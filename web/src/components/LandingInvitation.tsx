@@ -1,0 +1,56 @@
+import { useEffect, useState } from "react";
+import { usePostHog } from "@posthog/react";
+import { continueLandingDraft } from "../lib/landing-draft";
+import { CoolingPrediction } from "./CoolingPrediction";
+import { KeatingBot } from "./KeatingBot";
+import { LandingFirstTurn } from "./LandingFirstTurn";
+import { invitationModes, openings, type InvitationMode } from "./landing-first-lessons";
+import "./landing-invitation.css";
+
+function activityFromHash(): InvitationMode | undefined {
+  const id = typeof window === "undefined" ? "" : window.location.hash.slice(1);
+  if (!id) return "topic";
+  return invitationModes.find(mode => openings[mode].id === id);
+}
+
+export function LandingInvitation() {
+  const [activity, setActivity] = useState<InvitationMode>(() => activityFromHash() ?? "topic");
+  const posthog = usePostHog();
+  const current = openings[activity];
+
+  useEffect(() => {
+    function syncActivity() {
+      const target = activityFromHash();
+      if (target) setActivity(target);
+    }
+    window.addEventListener("hashchange", syncActivity);
+    return () => window.removeEventListener("hashchange", syncActivity);
+  }, []);
+
+  function continueExercise(draft: string) {
+    posthog?.capture("start_session_clicked", { source: "landing_opening", intent: activity });
+    continueLandingDraft(draft);
+  }
+
+  return <section className="lp-invitation" aria-labelledby="landing-title">
+    <div className="lp-invitation-intro">
+      <nav className="lp-activity-picker" aria-label="Choose a first lesson">
+        {invitationModes.map(mode => <a key={mode} id={openings[mode].id} href={"#" + openings[mode].id}
+          aria-current={activity === mode ? "location" : undefined}>{openings[mode].tab}</a>)}
+      </nav>
+      <h1 id="landing-title" data-landing-section="first_lesson">
+        {current.heading} <em>{current.accent}</em>
+      </h1>
+      <div className="lp-invitation-voice">
+        <KeatingBot variant="body" state={activity === "sentence" ? "reading" : "listening"} size={52} label="" />
+        <p className="lead">{current.lead}</p>
+      </div>
+    </div>
+    <div className="lp-invitation-work">
+      {invitationModes.map(mode => <div key={mode} hidden={activity !== mode}>
+        {mode === "sketch" ? <CoolingPrediction onContinue={continueExercise} />
+          : <LandingFirstTurn mode={mode} active={activity === mode} onContinue={continueExercise} />}
+      </div>)}
+    </div>
+  </section>;
+}

@@ -4,7 +4,7 @@ import { spawn } from "node:child_process";
 import { writeFileSync, readFileSync } from "node:fs";
 const [file, w = "1200", h = "800", scriptPath] = process.argv.slice(2);
 const steps = scriptPath ? JSON.parse(readFileSync(scriptPath, "utf8")) : [{ wait: 2500 }];
-const HS = process.env.HOME + "/.cache/ms-playwright/chromium_headless_shell-1248/chrome-headless-shell-linux64/chrome-headless-shell";
+const HS = process.env.KEATING_CDP_CHROMIUM ?? process.env.HOME + "/.cache/ms-playwright/chromium_headless_shell-1248/chrome-headless-shell-linux64/chrome-headless-shell";
 const port = 9400 + Math.floor(Math.random() * 400);
 const env = { ...process.env }; delete env.LD_LIBRARY_PATH;
 const proc = spawn(HS, ["--headless", "--no-sandbox", "--use-angle=swiftshader", "--enable-unsafe-swiftshader", "--ignore-gpu-blocklist", `--remote-debugging-port=${port}`, `--window-size=${w},${h}`, "--hide-scrollbars", "--blink-settings=primaryPointerType=4,availablePointerTypes=4,primaryHoverType=2,availableHoverTypes=2", "about:blank"], { env, stdio: "ignore" });

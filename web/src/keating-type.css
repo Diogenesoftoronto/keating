@@ -54,7 +54,8 @@ html[data-high-contrast="true"]:not([data-dyslexia-font="true"]) {
 
 /* Standard ligatures (ff fi fl ffi ffl) need letter-spacing at 0, so the tracked-in display rule is undone. */
 /* A plain list, not :is(), so each headline keeps its own specificity for the rules below. */
-html .lp-hero h1,
+html .lp-invitation h1,
+html .lp-hero h2,
 html .lp-close h2,
 html .pricing-page .pricing-heading h1 {
   font-family: var(--font-broadside);
@@ -67,7 +68,7 @@ html .pricing-page .pricing-heading h1 {
   text-wrap: balance;
 }
 
-html .lp-hero h1 {
+html .lp-invitation h1 {
   font-size: 3.05rem;
   line-height: .98;
   max-width: 11em;
@@ -101,13 +102,13 @@ html .rv-index-header [role=heading] > svg { align-self: center; }
 
 /* The face is condensed, so phones keep headlines larger than the old display face could manage. */
 @media (max-width: 800px) {
-  html .lp-hero h1 { max-width: 12em; }
+  html .lp-invitation h1 { max-width: 12em; }
 }
 @media (max-width: 760px) {
   html .pricing-page .pricing-heading h1 { font-size: clamp(46px, 10vw, 64px); }
 }
 @media (max-width: 600px) {
-  html .lp-hero h1 { font-size: 2.15rem; }
+  html .lp-invitation h1 { font-size: 2.15rem; }
   html .lp-close h2 { font-size: 2.45rem; }
   html .rv-index-header [role=heading] { font-size: 1.9rem; }
 }
@@ -118,6 +119,7 @@ html .rv-index-header [role=heading] > svg { align-self: center; }
 /* Margin: the tutor's own questions ---------------------------------------- */
 
 html .ch-greeting h1,
+html .lp-first-turn .lp-tutor-question,
 html :is(.lesson-frame, .activity-quiz, .activity-game) .activity-prompt.activity-prompt,
 html .rv-desk-read > span,
 html .rv-margin-note {

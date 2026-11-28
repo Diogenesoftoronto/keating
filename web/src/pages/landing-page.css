@@ -30,7 +30,8 @@
   padding-top: 2.5rem;
   padding-bottom: 2.1154rem;
 }
-.lp-hero h1 {
+.lp-hero h2 {
+  max-width: 13ch;
   font-size: 2.4038rem;
   line-height: 1.04;
 }
@@ -640,7 +641,7 @@
 .lp-pair .landing-learning__link { margin-top: .35rem; }
 @media (max-width: 800px) {
   .lp .lp-hero,.lp .lp-proof,.lp .lp-lesson { grid-template-columns: minmax(0,1fr); gap: 1.5rem; }
-  .lp-hero h1 { max-width: 16ch; }
+  .lp-hero h2 { max-width: 16ch; }
   .lp .lp-stack { max-width: 24rem; margin-inline: auto; }
   .lp .lp-hero,.lp > section { padding-block: 1.6rem; }
   .lp-chart { max-width: 27rem; }
@@ -648,11 +649,10 @@
 @media (max-width: 600px) {
   .lp > section { padding-inline: .77rem; }
   .lp .lp-hero { padding-top: .87rem; }
-  .lp-hero h1 { font-size: 1.54rem; }
+  .lp-hero h2 { font-size: 1.54rem; }
   .lp h2 { font-size: 1.25rem; }
   .lp .lead { font-size: .68rem; }
   .lp .lp-cta { margin-top: .7rem; }
-  .lp-hero .lp-cta .k-accent { width: 100%; justify-content: center; }
   .lp-stack { height: 13rem; overflow: clip; }
   .lp-win { width: 78%; }
   .lp-win.w0 { width: 92%; left: 4%; margin-left: 0; max-height: 12.5rem; }
@@ -691,23 +691,6 @@ html:is([data-reduce-motion=true],[data-fx=off]) .lp-play * { animation: none; t
 .lp .landing-practice .activity-back-action { min-height: 1.35rem; padding: .19rem; }
 @media (pointer: coarse) { .lp .landing-practice .activity-back-action { min-height: 44px; } }
 
-/* The shared top bar keeps its links. On this page its call to action is the page's own ink button, not the
-   retro double box (the inline styles on that button are why these need to be important). */
-.landing-page .nav-desktop > button.keating-btn-retro {
-  min-height: 0; height: 32px; padding: 0 12px !important; border: 1px solid var(--ink); border-radius: 4px;
-  background: var(--ink); color: var(--paper); box-shadow: none;
-  font: 500 11.5px/1 var(--mono-body) !important; letter-spacing: 0; text-transform: none;
-}
-.landing-page .nav-desktop > button.keating-btn-retro::before,
-.landing-page .nav-desktop > button.keating-btn-retro::after { display: none; }
-.landing-page .nav-desktop > button.keating-btn-retro:hover { transform: translate(-1px, -1px); box-shadow: 2px 2px 0 var(--green-deep); }
-.landing-page .nav-desktop > button.keating-btn-retro:active { transform: translate(1px, 1px); box-shadow: none; }
-/* The button carries inline styles and the shared sheet uses !important on phones, hence the same here. */
-.landing-page.retro-layout .nav-mobile-toggle {
-  min-height: 44px !important; padding: 0 12px !important; border: 1px solid var(--line) !important; border-radius: 4px; box-shadow: none;
-  font: 500 12px/1 var(--mono-body) !important; letter-spacing: 0;
-}
-
 /* Desktop reads like the original design at 150% browser zoom. CSS zoom lays the subtree out the same way
    browser zoom does; it steps down before the layout would cross the 800px single-column breakpoint, and
    phones keep their own layout. */
@@ -725,9 +708,6 @@ html.dark .landing-page {
   --muted-foreground: #b6cbbc;
 }
 html.dark .landing-page .lp h2 em { color: #7cf0aa; }
-
-/* The landing's own Menu trigger: centre the label on both axes. */
-.landing-page.retro-layout .nav-mobile-toggle { align-items: center !important; justify-content: center !important; }
 
 /* Phones: every non-title text on this surface is two steps (2px) larger than the desktop scale. Titles
    (h1-h4, tile names, the practice question) and the decorative hero demo keep their sizes. */

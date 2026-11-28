@@ -93,6 +93,7 @@
     "motion": "14.14.0",
     "nix-eval": "0.0.3",
     "onnxruntime-web": "1.30.0",
+    "p5": "2.4.0",
     "pdfjs-dist": "6.3.289",
     "posthog-js": "^1.435.6",
     "qrcode": "^1.5.4",

@@ -20,6 +20,33 @@ it.skipIf(!origin)("the landing story, examples, study, films and destinations w
   const beat = story + ".dataset.beat";
   const toggle = ".lp-play-toggle";
   const reaction = "document.querySelector('.frustration-clip video')";
+  const opening = "document.querySelector('.lp-invitation')";
+  const firstTurn = `[...${opening}.querySelectorAll('.lp-first-turn')].find(panel => panel.checkVisibility())`;
+  const turnText = `(${firstTurn}?.innerText ?? '')`;
+  function openingButton(label: string) {
+    return `[...${opening}.querySelectorAll('button')].find(button => button.checkVisibility() && button.textContent.trim() === ${JSON.stringify(label)})`;
+  }
+  function chooseOpening(id: string) {
+    steps.push({ eval: `${opening}.querySelector('a[href="#${id}"]').click()` }, { wait: 100 });
+  }
+  function clickOpeningButton(label: string) {
+    steps.push({ eval: openingButton(label) + ".click()" }, { wait: 80 });
+  }
+  function writeInOpening(value: string) {
+    steps.push({ eval: `(field => {
+      field.focus();
+      Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value').set.call(field, ${JSON.stringify(value)});
+      field.dispatchEvent(new Event('input', { bubbles: true }));
+    })(${firstTurn}.querySelector('textarea'))` }, { wait: 60 });
+  }
+  function waitForOpening(condition: string) {
+    steps.push({ eval: `(async () => {
+      const deadline = performance.now() + 8000;
+      while (!(${condition}) && performance.now() < deadline) {
+        await new Promise(resolve => setTimeout(resolve, 50));
+      }
+    })()` });
+  }
   steps.push({ eval: `new Promise(resolve => {
     const deadline = performance.now() + 12000;
     function waitForLanding() {
@@ -29,8 +56,12 @@ it.skipIf(!origin)("the landing story, examples, study, films and destinations w
     waitForLanding();
   })` });
   check("landing omits eyebrows and repeated example labels", "!document.querySelector('.lp .k-eyebrow, .lp-disc') && !document.querySelector('.lp').innerText.includes('Example lesson')");
-  check("hero uses the standard letterforms", "!/(^| )discretionary-ligatures( |$)/.test(getComputedStyle(document.querySelector('.lp-hero h1')).fontVariantLigatures)");
+  check("hero uses Keating Broadside with its standard letterforms", "((style) => style.fontFamily.includes('Keating Broadside') && !style.fontVariantLigatures.includes('discretionary-ligatures'))(getComputedStyle(document.querySelector('main h1')))");
   check("four real story buttons", buttons + ".length === 4");
+  check("the opening offers a personal topic and a one-click example above the fold",
+    `document.querySelector('main h1').innerText.replace(/\\s+/g, ' ').trim() === 'What do you keep looking up?' && ${openingButton("Ask me one question")}?.getBoundingClientRect().bottom <= innerHeight && !!${openingButton("Try an example")}`);
+  check("the cooling sketch is fetched on demand", "!performance.getEntriesByType('resource').some(entry => entry.name.includes('cooling-sketch'))");
+  steps.push({ scrollTo: ".lp-play", top: 85 }, { wait: 200 });
   steps.push({ eval: buttons + "[0].focus();" + buttons + "[0].click()" }, { wait: 1750 });
   check("selection holds the chosen beat", beat + " === '0' && " + buttons + "[0].getAttribute('aria-pressed') === 'true'");
   steps.push({ clickSel: toggle }, { hoverSel: ".lp-stack" }, { wait: 1800 });
@@ -56,6 +87,46 @@ it.skipIf(!origin)("the landing story, examples, study, films and destinations w
   steps.push({ scrollTo: ".lp-hero" });
   check("reduced motion rests on the last beat", beat + " === '3' && " + buttons + "[3].getAttribute('aria-pressed') === 'true'");
   check("visual play has a text alternative", story + ".querySelector('.lp-stack').ariaHidden === 'true' && " + story + ".querySelector('.lp-sr').textContent.includes('cannot recall')");
+  // The harness starts with a fresh profile. Disable the optional on-device model too.
+  steps.push({ eval: "void Object.defineProperty(window, 'LanguageModel', { configurable: true, value: undefined })" });
+  chooseOpening("try-a-topic");
+  clickOpeningButton("Try an example");
+  check("the Moon example starts with a question on the page", `/crescent/i.test(${turnText})`);
+  clickOpeningButton("Earth’s shadow");
+  check("the Moon follow-up builds on the selected explanation", `/lamp/i.test(${turnText})`);
+  chooseOpening("test-a-hunch");
+  clickOpeningButton("Try an example");
+  check("the hunch example asks how the learner measures the effect of music", `/music/i.test(${turnText}) && /fewer mistakes/i.test(${turnText})`);
+  clickOpeningButton("Use my own words");
+  writeInOpening("I seem to finish my drawing sooner with music.");
+  clickOpeningButton("Reply");
+  const nextHunch = `/what else could explain/i.test(${turnText})`;
+  waitForOpening(nextHunch);
+  check("a written reply to the example gets a guided follow-up", `${nextHunch} && /guided practice/i.test(${turnText}) && !!${openingButton("Continue in chat")}`);
+  chooseOpening("unpack-a-sentence");
+  clickOpeningButton("Try an example");
+  check("the sentence example asks about the learner’s reading of a recipe", `/egg whites/i.test(${turnText}) && /bubbles/i.test(${turnText})`);
+  clickOpeningButton("Edit sentence");
+  const passage = "A bike can keep moving when its pedals are still.";
+  writeInOpening(passage);
+  clickOpeningButton("Work through this line");
+  const guidedSentence = `/which words in that sentence/i.test(${turnText})`;
+  waitForOpening(guidedSentence);
+  check("a personal sentence starts guided practice without a model", `${guidedSentence} && ${turnText}.includes(${JSON.stringify(passage)}) && /guided practice/i.test(${turnText})`);
+  chooseOpening("draw-a-prediction");
+  clickOpeningButton("Evenly");
+  clickOpeningButton("Compare my curve");
+  check("the accessible cooling comparison uses the visitor's prediction",
+    `document.querySelector('.cooling-feedback[role=status]').innerText.includes('57.5°C') && document.querySelector('.cooling-feedback').innerText.includes('50°C') && !!${openingButton("Try again")}`);
+  const coolingCanvas = "document.querySelector('.cooling-board canvas')?.width > 1";
+  waitForOpening(coolingCanvas);
+  check("the prediction loads its p5 drawing with reduced motion", coolingCanvas);
+  clickOpeningButton("Try again");
+  steps.push({ scrollTo: ".cooling-board", top: 200 }, { wait: 200 }, { clickSel: ".cooling-board" });
+  clickOpeningButton("Compare my curve");
+  check("a pointer mark changes the prediction at ten minutes", "Math.abs(parseFloat(document.querySelector('.cooling-key--guess').innerText.replace('You ', '')) - 50) < 0.5");
+  chooseOpening("try-a-topic");
+  check("returning to a topic preserves its follow-up", `/lamp/i.test(${turnText})`);
   for (const [index, topic] of ["recursion", "photosynthesis", "probability"].entries()) {
     steps.push({ eval: `document.querySelectorAll('.lp-tabs button')[${index}].click()` }, { wait: 60 },
       { eval: "document.querySelector('.lp-guess button').click()" }, { wait: 60 });
@@ -111,7 +182,9 @@ it.skipIf(!origin)("the landing story, examples, study, films and destinations w
   check("phone fits", "document.documentElement.scrollWidth <= innerWidth");
   check("phone stacks the walkthroughs directly after one another", `(b => b.every((box, i) => i === 0 || (box.top - b[i - 1].bottom >= 0 && box.top - b[i - 1].bottom < 16 && Math.abs(box.left - b[0].left) < 2)))(${clipBoxes}) && document.querySelector('.lp-clip .landing-video').offsetWidth > ${rail}.clientWidth * 0.95`);
   check("phone keeps the original layout scale", "getComputedStyle(document.querySelector('.landing-page')).zoom === '1'");
-  check("phone menu label is centred in its trigger", "(b => { const r = b.getBoundingClientRect(); const range = document.createRange(); range.selectNodeContents(b); const t = range.getBoundingClientRect(); return Math.abs((r.top + r.bottom) / 2 - (t.top + t.bottom) / 2) < 1.5; })(document.querySelector('.nav-mobile-toggle'))");
+  steps.push({ eval: "document.querySelector('.pub-compact-toggle').click()" }, { wait: 100 });
+  check("phone publication menu exposes the site links and fits the viewport",
+    "document.querySelector('.pub-compact-toggle').getAttribute('aria-expanded') === 'true' && !!document.querySelector('#publication-menu a[href=\u0022/download\u0022]') && document.documentElement.scrollWidth <= innerWidth");
   try {
     const path = join(scratch, "steps.json");
     await writeFile(path, JSON.stringify(steps));

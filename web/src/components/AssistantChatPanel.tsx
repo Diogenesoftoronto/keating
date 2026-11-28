@@ -46,6 +46,7 @@ import "./chat-mascot.css";
 import { DraftReviewStatus } from "./DraftReviewStatus";
 import { receiptTimestamps, TurnProcessSummary, TurnProgressCard, useSearchStepCovered } from "./TurnProgress";
 import { clearTeachingDraftContents, getTeachingDraftStatus, subscribeTeachingDraftStatus, teachingDraftIsActive } from "../keating/judgement/draft-status";
+import { applyLandingDraft } from "../lib/landing-draft";
 import { prepareAudioAttachment } from "../lib/audio-attachment";
 import type { FlueConversation } from "../keating/flue/conversation";
 import {
@@ -476,13 +477,22 @@ interface AssistantChatPanelProps {
 function ComposerPrefill({ text }: { text?: string }) {
   const composer = useAui().composer;
   const appliedRef = useRef<string | null>(null);
+  const [offerExercise, setOfferExercise] = useState(false);
   useEffect(() => {
+    const exercise = applyLandingDraft(composer);
+    if (exercise !== "none") {
+      setOfferExercise(exercise === "occupied");
+      return;
+    }
     if (!text || appliedRef.current === text) return;
     appliedRef.current = text;
     if (composer.getState().text.trim()) return;
     composer.setText(text);
   }, [composer, text]);
-  return null;
+  return offerExercise ? <div><Chip as="button" type="button" onClick={() => {
+    applyLandingDraft(composer, "append");
+    setOfferExercise(false);
+  }}>Add my exercise</Chip></div> : null;
 }
 
 const OpenUISessionScopeContext = createContext<string | undefined>(undefined);

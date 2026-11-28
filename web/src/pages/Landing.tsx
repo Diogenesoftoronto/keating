@@ -12,6 +12,7 @@ import { KeatingGlyph, type GlyphName } from "../design-system/glyphs";
 import { useLandingAnalytics } from "../hooks/useLandingAnalytics";
 import { useSeo } from "../hooks/useSeo";
 import { DOCUMENTATION_URL } from "../lib/tutorial-links";
+import "./public-pages.css";
 import "./landing-page.css";
 
 const options: [GlyphName, string, string][] = [
@@ -23,21 +24,24 @@ const options: [GlyphName, string, string][] = [
 export function Landing() {
   const { root } = useLandingAnalytics();
   useSeo({
-    title: "Keating: it made sense yesterday",
-    description: "A chatbot explains it and you nod. The next day it is gone. Keating is an AI teacher that asks before it tells, checks what stuck, and remembers where you are. Start in the browser or download it.",
+    title: "Keating — What do you keep looking up?",
+    description: "Start a lesson with a topic you keep looking up, a sentence that puzzled you, or a hunch you want to test. You can also sketch a prediction and compare it with a model.",
     canonical: "https://keating.help/",
   });
-  return <div className="retro-layout retro-page landing-page"><Nav/>
-    <main className="lp" ref={root}>
-      <LandingOpening/><LandingStudy/><LandingIntro/><LandingLesson/><LandingLearning/><LandingRecess/>
-      <section className="lp-own"><h2 data-landing-section="setup">Make it your own.</h2>
-        <div className="lp-tiles">{options.map(([glyph, title, copy]) => <div key={title} data-glyph-host>
-          <KeatingGlyph name={glyph} size={22}/><b>{title}</b><p>{copy}</p>
-        </div>)}</div>
-        <div className="lp-cta"><a href={`${DOCUMENTATION_URL}start-here/`}>Setup guide</a>
-          <a href="https://github.com/Diogenesoftoronto/keating" target="_blank" rel="noreferrer">Explore the source</a></div>
-      </section>
-      <LandingWalkthroughs/><LandingClosing/>
-    </main><Footer/>
-  </div>;
+  return <>
+    <Nav publication />
+    <div className="retro-layout retro-page landing-page">
+      <main className="lp" ref={root}>
+        <LandingOpening/><LandingStudy/><LandingIntro/><LandingLesson/><LandingLearning/><LandingRecess/>
+        <section className="lp-own"><h2 data-landing-section="setup">Make it your own.</h2>
+          <div className="lp-tiles">{options.map(([glyph, title, copy]) => <div key={title} data-glyph-host>
+            <KeatingGlyph name={glyph} size={22}/><b>{title}</b><p>{copy}</p>
+          </div>)}</div>
+          <div className="lp-cta"><a href={`${DOCUMENTATION_URL}start-here/`}>Setup guide</a>
+            <a href="https://github.com/Diogenesoftoronto/keating" target="_blank" rel="noreferrer">Explore the source</a></div>
+        </section>
+        <LandingWalkthroughs/><LandingClosing/>
+      </main><Footer/>
+    </div>
+  </>;
 }

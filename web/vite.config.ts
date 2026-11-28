@@ -495,7 +495,8 @@ export default defineConfig({
         // Do not navigate live tabs on activation: that interrupts first-load
         // initialization, pending sign-in callbacks, and unsaved composers.
         importScripts: ["__sw__.js"],
-        globIgnores: ["**/__sw__.js", "**/sw-update-reload.js"],
+        // The illustrated cooling model loads when the learner makes a prediction.
+        globIgnores: ["**/__sw__.js", "**/sw-update-reload.js", "**/cooling-sketch-*.js"],
         // Let the navigation route below handle `/` instead of matching it to
         // the precached index.html before Workbox considers runtime routes.
         directoryIndex: null,

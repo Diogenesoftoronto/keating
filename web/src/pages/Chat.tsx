@@ -1,6 +1,7 @@
 import { ChatStorageLine } from "../components/chat/storage-line";
 import { RECESS_OPEN_SESSION_EVENT } from "../components/recess/recess-events";
 import { APP_ORIGIN } from "../lib/hosted-navigation";
+import { hasLandingDraft } from "../lib/landing-draft";
 import { Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { usePostHog } from "@posthog/react";
 import { KeatingGlyph } from "../design-system/glyphs";
@@ -907,6 +908,7 @@ function ChatContent() {
     ask?: string;
   };
   const [onboardingGoal, setOnboardingGoal] = useState<string>();
+  const [arrivedWithExercise] = useState(hasLandingDraft);
   const pendingPrompt = search.ask?.trim() || onboardingGoal;
   const [showOnboarding, setShowOnboarding] = useState(false);
   const [showTour, setShowTour] = useState(false);
@@ -925,13 +927,13 @@ function ChatContent() {
   // to close before there is anything to point at.
   useEffect(() => subscribeInterfaceTourRequests(() => setShowTour(true)), []);
   useEffect(() => {
-    if (hasCompletedChatOnboarding() || search.ask || search.course) return;
+    if (hasCompletedChatOnboarding() || arrivedWithExercise || search.ask || search.course) return;
     let cancelled = false;
     void getInitPromise().then(() => sessions.getAllMetadata()).then(metadata => {
       if (!cancelled && !hasCompletedChatOnboarding() && metadata.length === 0) setShowOnboarding(true);
     }).catch(() => { /* Storage problems must not prevent reaching chat. */ });
     return () => { cancelled = true; };
-  }, [search.ask, search.course]);
+  }, [arrivedWithExercise, search.ask, search.course]);
   const courseContext = useMemo(
     () => courseChatContext(search),
     [search.course, search.courseMode],

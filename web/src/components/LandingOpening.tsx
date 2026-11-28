@@ -1,9 +1,8 @@
 import { useEffect, useRef, useState } from "react";
-import { usePostHog } from "@posthog/react";
-import { AppLink } from "./AppLink";
 import { useMotionAllowed } from "../design-system/motion";
 import { KeatingGlyph } from "../design-system/glyphs";
 import { LANDING_EXAMPLES } from "./landing-examples";
+import { LandingInvitation } from "./LandingInvitation";
 
 const beats = ["You ask", "It answers", "You nod", "The next morning"];
 const holds = [1500, 2600, 1700, 5600];
@@ -60,15 +59,14 @@ export function LandingPlay() {
 }
 
 export function LandingOpening() {
-  const posthog = usePostHog();
-  return <section id="seen-this-before" className="lp-hero" aria-labelledby="landing-title">
-    <div>
-      <h1 id="landing-title" data-landing-section="overload">It made sense yesterday.</h1>
-      <p className="lead">You understood the chatbot’s answer yesterday. Can you explain it today?</p>
-      <div className="lp-cta">
-        <AppLink to="/chat" className="k-button k-accent" onClick={() => posthog?.capture("start_session_clicked", { source: "landing_opening", intent: "open_browser" })}>Open Keating in the browser <KeatingGlyph name="right" size={14}/></AppLink>
-        <AppLink to="/download" className="k-button k-outline" onClick={() => posthog?.capture("download_intent", { source: "landing_opening", destination: "download_page" })}><KeatingGlyph name="export" size={14}/>Download</AppLink>
+  return <>
+    <LandingInvitation />
+    <section id="seen-this-before" className="lp-hero" aria-labelledby="landing-story-title">
+      <div>
+        <h2 id="landing-story-title" data-landing-section="overload">It made sense yesterday.</h2>
+        <p className="lead">You understood the chatbot’s answer yesterday. Can you explain it today?</p>
       </div>
-    </div><LandingPlay/>
-  </section>;
+      <LandingPlay />
+    </section>
+  </>;
 }
