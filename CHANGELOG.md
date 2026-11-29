@@ -5,6 +5,12 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## 4.2.25
+
+- Replies to Keating's questions now come fast unless you are answering something. A quick check decides whether a reply needs a full review first.
+- Follow-up research can search the web again.
+- Quote parts of a tutor reply and add a comment to each quote, up to five per message. Tap a sent quote to jump to the passage.
+
 ## 4.2.24
 
 - A follow-up to an earlier reply no longer answers your newest question a second time. If you have moved on, it says which reply it is following up, and a suggested activity for a topic you have left is dropped.
