@@ -110,6 +110,13 @@ export interface TeachingFollowUpReceipt {
   /** From the fast reply's release to the follow-up turn starting. */
   readonly postedMs?: number;
 }
+export interface TeachingPacingCheck {
+  /** fast: answered at once with a background check. review: kept on the reviewed pipeline. */
+  readonly route: "fast" | "review";
+  /** P(check first) from the judge; null when the check failed or timed out. */
+  readonly reviewProbability: number | null;
+  readonly checkedMs: number;
+}
 export interface TeachingStateSample {
   readonly phase: TeachingDraftPhase;
   readonly attempt: number;
@@ -176,6 +183,8 @@ export interface TeachingDraftSnapshot {
   readonly resourceReview?: ResourceReview;
   /** Present on a fast reply once its background check finished. */
   readonly followUp?: TeachingFollowUpReceipt;
+  /** Fast/slow pacing: the quick judgement on whether a held turn could answer at once. */
+  readonly pacingCheck?: TeachingPacingCheck;
 }
 export interface TeachingDraftReceipt extends TeachingDraftSnapshot {
   readonly version: string;
@@ -356,7 +365,8 @@ export interface TeachingDraftResult<T> {
 export { blocksRelease, teachingDraftAttemptLimit } from "./teaching-drafts/policy.js";
 /** Hosts reuse the attempt-state question to tell a typed answer to an open card from ordinary chat. */
 export { attemptedCheckpointQuestions } from "./teaching-drafts/attempt-feedback.js";
-export { decideTeachingTriage, teachingTriageRequest, triageRequiresDraft, DIRECT_REPLY_MAX_PROBABILITY, type TeachingTriage } from "./teaching-drafts/triage.js";
+export { decideTeachingTriage, teachingTriageRequest, triageRequiresDraft, DIRECT_REPLY_MAX_PROBABILITY, type TeachingTriage,
+  fastReplyRoute, fastReplyCheckRequest, decideFastReplyCheck, FAST_REPLY_MAX_REVIEW_PROBABILITY, type FastReplyRoute, type FastReplyCheck } from "./teaching-drafts/triage.js";
 
 /** Run the shared private generation, review, selection, and release flow. */
 export async function runTeachingDrafts<T>(options: TeachingDraftOptions<T>): Promise<TeachingDraftResult<T>> {

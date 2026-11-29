@@ -2,7 +2,7 @@ import { describe, expect, test } from "bun:test";
 import type { AgentOptions } from "@earendil-works/pi-agent-core";
 import { createAssistantMessageEventStream, type Api, type AssistantMessage, type AssistantMessageEvent, type Context, type Model } from "@earendil-works/pi-ai";
 import type { JudgementCaller, JudgementRequest, TeachingDraftSnapshot } from "@keating/learner-contracts";
-import { FAST_REPLY_PROMPT, withTeachingDraftGate, type TeachingDraftGateOptions, type TeachingFollowUpTurn } from "../keating/judgement/draft-gate";
+import { FAST_CHECK_TIMEOUT_MS, FAST_REPLY_PROMPT, withTeachingDraftGate, type TeachingDraftGateOptions, type TeachingFollowUpTurn } from "../keating/judgement/draft-gate";
 import { DEFAULT_TEACHER_PERSONA } from "../keating/persona";
 import operationalProtocolMarkdown from "../keating/prompts/operational-protocol.md?raw";
 import { answerDraftGateReview } from "./helpers/teaching-draft-judge";
@@ -94,11 +94,44 @@ describe("fast/slow reply pacing in the draft gate", () => {
     expect(h.progress.some(snapshot => snapshot.reason === "fast-reply")).toBe(false);
   });
 
-  test("an answer to the tutor's question stays reviewed", async () => {
-    const h = harness("Close! Oxygen is right.");
-    await drain(await h.gate(MODEL, context("oxygen?", [{ role: "user", content: "Quiz me", timestamp: 0 }, reply("Which gas do plants release?", 0.5)])));
+  /** A judge whose quick pacing check answers `review`, or never answers when null. */
+  const pacingJudge = (calls: JudgementRequest[], review: number | null): JudgementCaller => async (request, signal) => {
+    calls.push(request);
+    if (!("review_first" in request.questions)) return answerDraftGateReview(request);
+    if (review === null) return new Promise(resolve => signal?.addEventListener("abort", () => resolve({ ok: false, error: { code: "cancelled", retryable: false } } as never)));
+    return { ok: true, response: { backend: { backend: "fixture", model: "fixture", calibrationSha256: null }, answers: { review_first: { type: "noul", noul: review } } } };
+  };
+  const quizzed = (answer: string, question: string) => context(answer, [{ role: "user", content: "Quiz me", timestamp: 0 }, reply(question, 0.5)]);
+
+  test("an answer the quick check wants checked stays reviewed", async () => {
+    const calls: JudgementRequest[] = [];
+    const h = harness("Close! Oxygen is right.", { makeCaller: () => pacingJudge(calls, 0.9) });
+    await drain(await h.gate(MODEL, quizzed("oxygen?", "Which gas do plants release?")));
+    expect(calls[0]!.questions).toHaveProperty("review_first");
     expect(h.releases.some(release => release.fast)).toBe(false);
-    expect(h.calls.some(request => "reply" in (request.state as object))).toBe(true);
+    expect(calls.some(request => "reply" in (request.state as object))).toBe(true);
+    expect(h.progress.at(-1)?.pacingCheck).toMatchObject({ route: "review", reviewProbability: 0.9 });
+  });
+
+  test("a conversational reply to the tutor's question answers at once after the quick check", async () => {
+    const calls: JudgementRequest[] = [];
+    const h = harness("Grade 10 chemistry, great. Let's start with moles.", { makeCaller: () => pacingJudge(calls, 0.1) });
+    await drain(await h.gate(MODEL, quizzed("grade 10", "Happy to help! What grade are you in?")));
+    expect(calls.map(request => Object.keys(request.questions))).toEqual([["review_first"]]);
+    expect(h.actor).toHaveLength(1);
+    expect(h.actor[0]!.context.systemPrompt).toContain(FAST_REPLY_PROMPT);
+    expect(h.releases[0]?.fast).toBeDefined();
+    expect(h.progress.at(-1)).toMatchObject({ phase: "released", reason: "fast-reply", pacingCheck: { route: "fast", reviewProbability: 0.1 } });
+  });
+
+  test("a quick check that does not answer in time keeps the turn reviewed", async () => {
+    const calls: JudgementRequest[] = [];
+    const h = harness("Close! Oxygen is right.", { makeCaller: () => pacingJudge(calls, null) });
+    const started = Date.now();
+    await drain(await h.gate(MODEL, quizzed("oxygen?", "Which gas do plants release?")));
+    expect(Date.now() - started).toBeGreaterThanOrEqual(FAST_CHECK_TIMEOUT_MS - 50);
+    expect(h.releases.some(release => release.fast)).toBe(false);
+    expect(h.progress.at(-1)?.pacingCheck).toMatchObject({ route: "review", reviewProbability: null });
   });
 
   test("reviewed pacing keeps today's triage-first pipeline", async () => {

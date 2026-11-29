@@ -122,6 +122,14 @@ function projectFollowUp(value: TeachingDraftSnapshot["followUp"]): Pick<Teachin
     ...(typeof value.postedMs === "number" && Number.isFinite(value.postedMs) ? { postedMs: Math.max(0, value.postedMs) } : {}) } };
 }
 
+/** Route, probability and time only. */
+function projectPacingCheck(value: TeachingDraftSnapshot["pacingCheck"]): Pick<TeachingDraftSnapshot, "pacingCheck"> {
+  if (!value || (value.route !== "fast" && value.route !== "review") || !Number.isFinite(value.checkedMs)) return {};
+  const probability = typeof value.reviewProbability === "number" && Number.isFinite(value.reviewProbability)
+    && value.reviewProbability >= 0 && value.reviewProbability <= 1 ? value.reviewProbability : null;
+  return { pacingCheck: { route: value.route, reviewProbability: probability, checkedMs: Math.max(0, value.checkedMs) } };
+}
+
 export function projectTeachingDraftSnapshot(snapshot: TeachingDraftSnapshot): TeachingDraftSnapshot {
   const activityLearning = projectActivitySelectionReceipt(snapshot.activityLearning);
   const selectionRule = projectTeachingDraftSelection(snapshot)?.rule;
@@ -153,6 +161,7 @@ export function projectTeachingDraftSnapshot(snapshot: TeachingDraftSnapshot): T
     ...projectPlanReview(snapshot.planReview),
     ...projectResourceReview(snapshot.resourceReview),
     ...projectFollowUp(snapshot.followUp),
+    ...projectPacingCheck(snapshot.pacingCheck),
     ...(snapshot.state ? { state: projectState(snapshot.state) } : {}),
     ...(snapshot.slides ? { slides: snapshot.slides.slice(-64).map(slide => ({
       phase: safePhase(slide.phase), attempt: nonnegative(slide.attempt), elapsedMs: nonnegative(slide.elapsedMs),

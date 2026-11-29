@@ -63,7 +63,12 @@ export function DraftReviewStatus({ sessionId, status, showDeveloperDetails = fa
     && (snapshot.repairSourceAttempt || snapshot.parallelAttempts?.includes(snapshot.attempt))
     ? learnerDraftGuidance(snapshot, 0) : undefined;
   const bestEffort = snapshot.phase === "released" && snapshot.reason === "best-effort-draft";
-  const description = snapshot.phase === "released"
+  const pacing = snapshot.pacingCheck;
+  const pacingNote = !pacing ? ""
+    : pacing.route === "fast" ? ` A quick check (${Math.round(pacing.checkedMs)} ms) found no need to check first.`
+    : pacing.reviewProbability === null ? ` The quick check could not finish (${Math.round(pacing.checkedMs)} ms), so this reply was checked before it appeared.`
+    : ` A quick check (${Math.round(pacing.checkedMs)} ms) judged this reply worth checking before it appeared.`;
+  const description = (snapshot.phase === "released"
     ? snapshot.reason === "direct-reply" ? "A quick check judged this a simple turn, so the tutor answered directly without drafting or review."
       : snapshot.reason === "fast-reply" ? fastReplyDescription(snapshot.followUp)
       : snapshot.reason === "follow-up-quick" ? "A quick follow-up written from the background check of the previous reply."
@@ -79,7 +84,7 @@ export function DraftReviewStatus({ sessionId, status, showDeveloperDetails = fa
       : combining ? "Combining the completed drafts into one coherent response. The merged response still awaits its own review."
       : staged?.detail ?? (snapshot.pairReviews && (snapshot.phase === "drafting" || snapshot.phase === "checking")
         ? "Candidate replies are generated and checked independently."
-        : descriptions[snapshot.phase]);
+        : descriptions[snapshot.phase])) + (snapshot.phase === "released" ? pacingNote : "");
   if (!showDeveloperDetails) return null;
   const feedback = (kind: TeachingDraftFeedbackKind) => recordTeachingDraftFeedback(sessionId, status.id, kind);
   const copy = async () => {

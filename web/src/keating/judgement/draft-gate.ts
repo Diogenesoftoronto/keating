@@ -52,6 +52,10 @@ import {
   decideTeachingTriage,
   teachingTriageRequest,
   triageRequiresDraft,
+  fastReplyRoute,
+  fastReplyCheckRequest,
+  decideFastReplyCheck,
+  type FastReplyCheck,
 } from "@keating/learner-contracts";
 import type { KeatingStreamOptions } from "../../hooks/keating-stream";
 import { DEFAULT_TEACHER_PERSONA } from "../persona";
@@ -78,6 +82,8 @@ import type { BackgroundActivityPolicy } from "../../../../packages/learner-cont
 type StreamFn = NonNullable<AgentOptions["streamFn"]>;
 /** Triage is the cheapest check; a slow answer drafts rather than delaying a simple reply. */
 const TRIAGE_TIMEOUT_MS = 6_000;
+/** The quick pacing check sits in front of a fast reply, so it gets far less time than triage. */
+export const FAST_CHECK_TIMEOUT_MS = 1_500;
 type Usage = AssistantMessage["usage"];
 
 const unavailable = (): JudgementOutcome => ({ ok: false, error: { code: "backend-unavailable", retryable: false } });
@@ -557,6 +563,25 @@ export function withTeachingDraftGate(stream: StreamFn, options: TeachingDraftGa
       if (!controller.signal.aborted) triageTurn = { learnerTurns, triage };
       return triage;
     };
+    const quickPacingCheck = async (turn: TeachingPolicyTurn,
+      reviewer: { readonly judge: JudgementCaller; readonly maxQuestionChars?: number; readonly fitsWire?: (request: JudgementRequest) => boolean }): Promise<FastReplyCheck> => {
+      const request = fastReplyCheckRequest(turn);
+      const fits = (reviewer.maxQuestionChars === undefined || JSON.stringify(request.questions).length <= reviewer.maxQuestionChars)
+        && (reviewer.fitsWire?.(request) ?? true);
+      if (!fits) return { route: "review", reviewProbability: null };
+      const local = new AbortController();
+      const stop = () => local.abort();
+      controller.signal.addEventListener("abort", stop, { once: true });
+      const deadline = setTimeout(stop, FAST_CHECK_TIMEOUT_MS);
+      try {
+        const outcome = await Promise.race([
+          reviewer.judge(request, local.signal),
+          new Promise<JudgementOutcome>((resolve) => local.signal.addEventListener("abort", () => resolve(cancelled()), { once: true })),
+        ]);
+        return decideFastReplyCheck(outcome);
+      } catch { return { route: "review", reviewProbability: null }; }
+      finally { clearTimeout(deadline); controller.signal.removeEventListener("abort", stop); local.abort(); }
+    };
     /**
      * A simple turn streams straight from the tutor at the triaged thinking
      * level; nothing is drafted or reviewed. Tool calls are still held until
@@ -797,10 +822,22 @@ export function withTeachingDraftGate(stream: StreamFn, options: TeachingDraftGa
       const freshTurn = lastMessage?.role === "user" && !priorGrade && !evidence?.submittedComprehension && !confirmedQuestionGrade;
       // Fast/slow: a turn the code-owned rules do not keep reviewed answers at once, with no
       // triage, planning or draft review in front of it. The reply goes to the background check.
-      if (!followUp && pacing?.mode === "fast-slow" && options.triage !== false && hostedModel && freshTurn && !triageRequiresDraft(turn)) {
+      const pacedTurn = !followUp && pacing?.mode === "fast-slow" && options.triage !== false && hostedModel && freshTurn;
+      let route = pacedTurn ? fastReplyRoute(turn) : "review";
+      let pacingCheck: TeachingDraftSnapshot["pacingCheck"];
+      if (route === "check") {
+        // A turn held only on suspicion (a reply to a prose question, an activity left open): ask once, quickly.
+        const checkStarted = Date.now();
+        const check = await quickPacingCheck(turn, reviewers?.[0] ?? { judge });
+        route = check.route;
+        pacingCheck = { ...check, checkedMs: Date.now() - checkStarted };
+        lastProgress = { ...lastProgress, pacingCheck };
+        if (controller.signal.aborted || !current()) return;
+      }
+      if (pacedTurn && route === "fast") {
         const background = loggingJudge(options.makeCaller?.() ?? createDraftGateJudgementCaller(runtime), options.sessionId, () => judgementModel.id);
         await answerDirectly(atMost("low", ceiling(options, streamOptions)), { ...draftContext, tools: [] }, activeWork, false,
-          { fast: { turn, judge: background }, ...(pacing.fastModel ? { model: pacing.fastModel } : {}) });
+          { fast: { turn, judge: background }, ...(pacing?.fastModel ? { model: pacing.fastModel } : {}) });
         return;
       }
       const roundModel = followUp ? pacing?.slowModel ?? model : model;
@@ -868,7 +905,7 @@ export function withTeachingDraftGate(stream: StreamFn, options: TeachingDraftGa
         ...(proceed ? { proceed } : {}),
         ...(priorPlan ? { priorPlan } : {}),
         // A turn triaged as direct reports its own progress, not the abandoned plan's.
-        onProgress: snapshot => { if (!direct) progress(snapshot); },
+        onProgress: snapshot => { if (!direct) progress(pacingCheck ? { ...snapshot, pacingCheck } : snapshot); },
         ...(captureDraftContent ? { onDraftContent: (candidate: import("@keating/learner-contracts").TeachingDraftCandidateText) => {
           if (!current() || options.captureDraftContent?.() !== true) { clearDraftContent(); return; }
           try { options.onDraftContent?.(candidate); } catch { /* Inspection cannot affect publication. */ }

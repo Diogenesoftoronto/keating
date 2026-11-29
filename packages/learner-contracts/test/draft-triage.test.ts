@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { decideTeachingTriage, teachingTriageRequest, triageRequiresDraft, type JudgementOutcome, type TeachingPolicyTurn } from "../src/index.js";
+import { decideFastReplyCheck, decideTeachingTriage, fastReplyCheckRequest, fastReplyRoute, followsSingleFeedbackQuestion, teachingTriageRequest, triageRequiresDraft, type JudgementOutcome, type TeachingPolicyTurn } from "../src/index.js";
 
 const turn = (overrides: Partial<TeachingPolicyTurn> = {}): TeachingPolicyTurn => ({
   learnerMessage: "thanks!", conversation: [{ role: "assistant", content: "Four factorial is 24." }],
@@ -63,5 +63,52 @@ describe("draft triage", () => {
     expect(state.turn.latestLearnerMessage.length).toBeLessThan(4_100);
     expect(state.turn.previousTutorMessage).toBe("Four factorial is 24.");
     expect(Object.keys(request.questions)).toEqual(["draft_needed", "thinking_level"]);
+  });
+});
+
+describe("fast reply pacing route", () => {
+  const asked = (prior: string, learnerMessage = "I'm in grade 10") => turn({ learnerMessage,
+    conversation: [{ role: "user", content: "Help me with chemistry" }, { role: "assistant", content: prior }] });
+  const open = { plan: null, focus: null, truncated: false,
+    openInteractions: [{ documentId: "d", nodeId: "n", component: "Question", presentedAt: 1, itemId: null, state: "awaiting" as const }] };
+
+  test("turns no rule holds answer at once", () => {
+    expect(fastReplyRoute(turn())).toBe("fast");
+  });
+
+  test("a reply to a prose question or a leftover open activity gets the quick check", () => {
+    expect(fastReplyRoute(asked("Happy to help! What grade are you in?"))).toBe("check");
+    expect(fastReplyRoute(turn({ learnerMessage: "what's a mole?", activeWork: open }))).toBe("check");
+  });
+
+  test("submissions, card answers, pending grades, assessment and unanswered messages stay reviewed", () => {
+    expect(fastReplyRoute(turn({ assessment: "practice" }))).toBe("review");
+    expect(fastReplyRoute(turn({ learnerMessage: "  " }))).toBe("review");
+    expect(fastReplyRoute(turn({ pendingSubmissions: [{ kind: "quiz", id: "q", questionIds: ["a"] }] } as Partial<TeachingPolicyTurn>))).toBe("review");
+    expect(fastReplyRoute(turn({ learnerMessage: "hi", conversation: [{ role: "user", content: "Explain entropy" }] }))).toBe("review");
+    expect(fastReplyRoute(turn({ activeWork: { ...open, openInteractions: [{ ...open.openInteractions[0]!, state: "pending-grade" as const }] } }))).toBe("review");
+    expect(fastReplyRoute(turn({ previousQuestionPresentation: { assistantTurnIndex: 0, documentId: "d", nodeId: "n" } } as Partial<TeachingPolicyTurn>))).toBe("review");
+  });
+
+  test("an answer to a single OpenUI question stays reviewed", () => {
+    const card = "```openui\nroot = LearningSurface([q], \"Answer\")\nq = Question([{header:\"One\", question:\"Which gas do plants take in?\", type:\"text\"}])\n```";
+    const answer = asked(card, "carbon dioxide");
+    expect(followsSingleFeedbackQuestion(answer)).toBe(true);
+    expect(fastReplyRoute(answer)).toBe("review");
+  });
+
+  test("the check request carries the latest exchange and open activity names only", () => {
+    const request = fastReplyCheckRequest(turn({ learnerMessage: "what's a mole?", activeWork: open }));
+    expect(Object.keys(request.questions)).toEqual(["review_first"]);
+    expect(request.state).toEqual({ turn: { latestLearnerMessage: "what's a mole?", previousTutorMessage: "Four factorial is 24.", openActivities: ["Question"], domain: "unknown" } });
+  });
+
+  test("a low review probability answers fast; doubt, a malformed answer or failure reviews", () => {
+    const noul = (value: number): JudgementOutcome => ({ ok: true, response: { backend: { backend: "fixture", model: "fixture", calibrationSha256: null },
+      answers: { review_first: { type: "noul", noul: value } } } });
+    expect(decideFastReplyCheck(noul(0.1))).toEqual({ route: "fast", reviewProbability: 0.1 });
+    expect(decideFastReplyCheck(noul(0.5)).route).toBe("review");
+    expect(decideFastReplyCheck(noul(Number.NaN))).toEqual({ route: "review", reviewProbability: null });
+    expect(decideFastReplyCheck({ ok: false, error: { code: "backend-unavailable", retryable: false } })).toEqual({ route: "review", reviewProbability: null });
   });
 });
