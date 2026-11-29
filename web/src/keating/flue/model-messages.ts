@@ -1,6 +1,7 @@
 import type { AgentMessage } from "@earendil-works/pi-agent-core";
 import type { AssistantMessage, ImageContent, Message, TextContent } from "@earendil-works/pi-ai";
 import { parseReviewNotice, stripReviewNotice } from "../judgement/review-notice";
+import { learnerTextForModel } from "../passage-quote";
 
 /** Persisted formats from older Keating sessions, independent of any UI kit. */
 export interface SavedAttachment {
@@ -56,6 +57,28 @@ function learnerContentKey(message: Message): string | null {
   return JSON.stringify(parts.filter(part => part.type !== "text" || !generatedTimeNotes.has(part)));
 }
 
+/**
+ * Quoted passages reach the model as tagged reference material with the
+ * learner's comments, never as the saved anchor comment (see passage-quote.ts).
+ * Ordinary turns are returned as they are, so cached prefixes stay identical.
+ */
+function withQuotesForModel(message: Extract<AgentMessage, { role: "user" }>): Message {
+  const content = message.content as Message["content"];
+  if (typeof content === "string") {
+    const text = learnerTextForModel(content);
+    return text === content ? message : { ...message, content: text } as Message;
+  }
+  let changed = false;
+  const parts = content.map(part => {
+    if (part.type !== "text") return part;
+    const text = learnerTextForModel(part.text);
+    if (text === part.text) return part;
+    changed = true;
+    return { ...part, text };
+  });
+  return changed ? { ...message, content: parts } as Message : message;
+}
+
 /** Prepare a provider request without modifying the saved conversation. */
 export function toModelMessages(messages: AgentMessage[]): Message[] {
   const result: Message[] = [];
@@ -89,7 +112,9 @@ export function toModelMessages(messages: AgentMessage[]): Message[] {
       const content = message.content as AssistantMessage["content"] | string;
       result.push(typeof content === "string" ? { ...message, content: stripReviewNotice(content) } as unknown as Message
         : { ...message, content: content.map(part => part.type === "text" ? { ...part, text: stripReviewNotice(part.text) } : part) });
-    } else if (message.role === "user" || message.role === "toolResult") {
+    } else if (message.role === "user") {
+      result.push(withQuotesForModel(message));
+    } else if (message.role === "toolResult") {
       result.push(message);
     }
     // Artifacts and other UI-only records never become provider messages.

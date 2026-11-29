@@ -89,7 +89,13 @@ export function appendMessageWithQuotes(message: AppendMessage, quotes: readonly
   if (quotes.length === 0) return message;
   const question = message.content.flatMap(part => part.type === "text" ? [part.text] : []).join("\n\n");
   const text = serializeQuotedTurn({
-    quotes: quotes.map(({ source, exact, prefix, suffix }) => ({ source, exact, ...(prefix ? { prefix } : {}), ...(suffix ? { suffix } : {}) })),
+    // Draft-only fields (draftId, truncated) stay out of the saved turn.
+    quotes: quotes.map(({ source, exact, prefix, suffix, start, end, comment }) => ({
+      source, exact,
+      ...(prefix ? { prefix } : {}), ...(suffix ? { suffix } : {}),
+      ...(start !== undefined && end !== undefined ? { start, end } : {}),
+      ...(comment ? { comment } : {}),
+    })),
     question,
   });
   return {

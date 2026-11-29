@@ -145,6 +145,8 @@ export function captureSelectionQuote(selection: Selection | null): CapturedQuot
 		exact: mapped.text.slice(mapped.start, mapped.end),
 		prefix: mapped.text.slice(Math.max(0, mapped.start - MAX_QUOTE_CONTEXT - 1), mapped.start),
 		suffix: mapped.text.slice(mapped.end, mapped.end + MAX_QUOTE_CONTEXT + 1),
+		start: mapped.start,
+		end: mapped.end,
 	});
 	return created ? { ...created, source: startSource } : null;
 }
@@ -153,7 +155,8 @@ export function captureSelectionQuote(selection: Selection | null): CapturedQuot
 export function captureWholeSource(element: HTMLElement): CapturedQuote | null {
 	const source = quoteSourceFromElement(element);
 	if (!source) return null;
-	const created = createPassageQuote({ source, exact: sourceText(element) });
+	const text = sourceText(element);
+	const created = createPassageQuote({ source, exact: text, start: 0, end: text.length });
 	return created ? { ...created, source: element } : null;
 }
 

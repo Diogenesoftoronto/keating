@@ -1,0 +1,85 @@
+/* Passage quotes in the chat. The composer is the only box: pending quotes are flat rows,
+   the comment field is a well, and a sent quote is a ruled passage inside the learner's bubble. */
+
+/* Selection toolbar: one dark pill, two actions. */
+.q-selection-bar {
+  position: fixed; z-index: 60; display: inline-flex; align-items: stretch; height: 2.75rem;
+  max-width: calc(100vw - 2rem); border-radius: 999px; overflow: hidden;
+  background: var(--foreground); color: var(--background); box-shadow: var(--shadow-card);
+}
+.q-selection-bar button {
+  display: inline-flex; align-items: center; gap: .375rem; padding-inline: .75rem;
+  font-size: .8125rem; font-weight: 600; color: inherit; background: transparent; cursor: pointer;
+}
+.q-selection-bar button + button { border-inline-start: 1px solid color-mix(in srgb, var(--background) 25%, transparent); }
+.q-selection-bar button:hover { background: color-mix(in srgb, var(--background) 14%, transparent); }
+.q-selection-bar button:focus-visible { outline: 2px solid var(--ring, var(--primary)); outline-offset: -3px; }
+
+/* Pending quotes in the composer. */
+.q-draft { display: grid; gap: .25rem; min-width: 0; font-family: var(--font-ui, system-ui); }
+.q-rows { display: grid; list-style: none; margin: 0; padding: 0; min-width: 0; }
+.q-row {
+  display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: start; gap: .125rem .5rem;
+  padding: .25rem .125rem .25rem .25rem; border-block-end: 1px solid var(--line-soft, var(--border));
+  font-size: .75rem; line-height: 1.125rem; min-width: 0;
+}
+.q-number {
+  display: inline-grid; place-items: center; min-width: 1.25rem; height: 1.25rem; margin-top: .5rem;
+  border-radius: .25rem; background: var(--paper-deep, var(--muted)); color: var(--muted-foreground);
+  font: 600 .6875rem/1 var(--font-mono, monospace);
+}
+.q-body { display: grid; gap: .125rem; min-width: 0; padding-block: .5rem; }
+.q-passage {
+  display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden;
+  text-align: start; font-family: var(--font-reading, Literata, serif); font-style: italic; color: var(--foreground);
+  overflow-wrap: anywhere; background: transparent; padding: 0; cursor: pointer;
+}
+.q-passage:hover { text-decoration: underline; text-underline-offset: .15em; }
+.q-passage:focus-visible { outline: 2px solid var(--ring, var(--primary)); outline-offset: 2px; }
+.q-comment, .q-meta { margin: 0; overflow-wrap: anywhere; white-space: pre-wrap; }
+.q-comment { color: var(--foreground); }
+.q-meta { color: var(--muted-foreground); font-size: .6875rem; }
+.q-actions { display: flex; align-items: center; }
+.q-row .q-actions button { width: 2rem; height: 2rem; }
+.q-draft-foot { display: flex; flex-wrap: wrap; align-items: center; gap: .5rem; font-size: .6875rem; color: var(--muted-foreground); }
+
+/* The comment field is a well. */
+.q-editor { display: grid; gap: .375rem; margin-top: .25rem; }
+.q-editor textarea {
+  width: 100%; min-height: 3.5rem; max-height: 10rem; resize: none; field-sizing: content;
+  border: 0; border-radius: .25rem; background: var(--paper-deep, var(--muted)); color: var(--foreground);
+  padding: .5rem .625rem; font: inherit; font-size: max(16px, .8125rem); line-height: 1.25rem; font-style: normal;
+}
+.q-editor textarea::placeholder { color: var(--muted-foreground); }
+.q-editor textarea:focus-visible { outline: 2px solid var(--ring, var(--primary)); outline-offset: 1px; }
+.q-editor-error { margin: 0; color: var(--destructive, var(--foreground)); font-size: .6875rem; }
+.q-editor-actions { display: flex; justify-content: flex-end; gap: .25rem; }
+.q-editor-actions button {
+  min-height: 2rem; padding-inline: .625rem; border-radius: .25rem; font-size: .75rem; font-weight: 600;
+  color: var(--foreground); background: transparent; cursor: pointer;
+}
+.q-editor-actions button:hover { background: var(--accent); }
+.q-editor-actions button[data-primary] { background: var(--foreground); color: var(--background); }
+.q-editor-actions button:disabled { opacity: .5; cursor: not-allowed; }
+.q-editor-actions button:focus-visible { outline: 2px solid var(--ring, var(--primary)); outline-offset: 2px; }
+
+/* A sent quoted turn. */
+.q-turn { display: grid; gap: .625rem; min-width: 0; }
+.q-sent { display: grid; gap: .25rem; margin: 0; min-width: 0; }
+.q-sent blockquote {
+  margin: 0; padding-inline-start: .625rem; border-inline-start: 2px solid var(--line, var(--border));
+  font-family: var(--font-reading, Literata, serif); font-style: italic; color: var(--foreground); overflow-wrap: anywhere; white-space: normal;
+}
+.q-sent .q-sent-passage { font: inherit; color: inherit; text-align: start; background: transparent; padding: 0; cursor: pointer; }
+.q-sent-passage:hover { text-decoration: underline; text-underline-offset: .15em; }
+.q-sent-passage:focus-visible { outline: 2px solid var(--ring, var(--primary)); outline-offset: 2px; }
+.q-sent-comment { margin: 0; font-family: var(--font-ui, system-ui); padding-inline-start: .75rem; white-space: pre-wrap; overflow-wrap: anywhere; }
+.q-sent figcaption {
+  display: flex; flex-wrap: wrap; align-items: center; gap: 0 .5rem; padding-inline-start: .75rem;
+  font-family: var(--font-ui, system-ui); font-size: .6875rem; color: var(--muted-foreground); font-style: normal;
+}
+.q-outdated { display: inline-flex; align-items: center; gap: .25rem; font-weight: 600; color: var(--foreground); }
+
+@media (pointer: coarse) {
+  .q-editor-actions button, .q-row .q-actions button { min-height: 44px; min-width: 44px; }
+}

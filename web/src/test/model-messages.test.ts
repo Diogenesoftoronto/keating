@@ -1,6 +1,7 @@
 import { expect, test } from "bun:test";
 import type { Message } from "@earendil-works/pi-ai";
 import { learnerTimeNote, toModelMessages, toModelMessagesWithTime, type SavedAttachmentMessage } from "../keating/flue/model-messages";
+import { serializeQuotedTurn } from "../keating/passage-quote";
 
 test("saved attachments remain usable by Flue without mutating session history", () => {
   const saved: SavedAttachmentMessage = {
@@ -86,4 +87,25 @@ test("withheld review notices never reach the model, and a resend replaces the t
   const timed = toModelMessagesWithTime([user("A", Date.UTC(2026, 10, 26, 7, 18)), withheld(Date.UTC(2026, 10, 26, 7, 19)),
     user("A", Date.UTC(2026, 10, 26, 7, 30))], "UTC");
   expect(timed.filter(message => message.role === "user")).toHaveLength(1);
+});
+
+test("quoted learner turns reach the model as tagged reference material, and history is untouched", () => {
+  const saved = serializeQuotedTurn({
+    quotes: [{ source: { kind: "message", id: "a-1", label: "Keating's reply" }, exact: "Heat flows from hot to cold.", prefix: "So ", start: 3, end: 31, comment: "Always?" }],
+    question: "And in a fridge?",
+  });
+  const plain: Message = { role: "user", content: [{ type: "text", text: "Hello" }], timestamp: 1 };
+  const quoted: Message = { role: "user", content: [{ type: "text", text: saved }, { type: "image", data: "aW1n", mimeType: "image/png" }], timestamp: 2 };
+  const asString = { role: "user", content: saved, timestamp: 3 } as Message;
+  const before = structuredClone([plain, quoted, asString]);
+  const [outPlain, outQuoted, outString] = toModelMessages([plain, quoted, asString]);
+  expect(outPlain).toBe(plain);
+  const text = (outQuoted!.content as { type: string; text?: string }[])[0]!.text!;
+  expect(text).toContain('<quote n="1" from="Keating\'s reply">\nHeat flows from hot to cold.\n</quote>\n<learner_comment on="1">\nAlways?\n</learner_comment>');
+  expect(text).toContain("<learner_message>\nAnd in a fridge?\n</learner_message>");
+  expect(text).not.toContain("keating-quotes");
+  expect((outQuoted!.content as { type: string }[])[1]!.type).toBe("image");
+  expect(outString!.content).toBe(text);
+  expect([plain, quoted, asString]).toEqual(before);
+  expect(toModelMessagesWithTime([quoted]).flatMap((message) => (message.content as { text?: string }[]).map((part) => part.text ?? "")).join("\n")).toContain("<learner_comment");
 });

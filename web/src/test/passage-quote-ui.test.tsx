@@ -7,8 +7,8 @@ import {
 	type ThreadMessageLike,
 	useExternalStoreRuntime,
 } from "@assistant-ui/react";
-import { REVEAL_QUOTE_SOURCE_EVENT, parseQuotedTurn, serializeQuotedTurn, type PassageQuote } from "../keating/passage-quote";
-import { addDraftQuote, clearDraftQuotes, getDraftQuotes, resetDraftQuoteMemory } from "../keating/passage-quote-draft";
+import { MAX_QUOTES_PER_TURN, REVEAL_QUOTE_SOURCE_EVENT, parseQuotedTurn, serializeQuotedTurn, type PassageQuote } from "../keating/passage-quote";
+import { addDraftQuote, clearDraftQuotes, getDraftQuotes, getEditingDraftQuote, removeDraftQuote, resetDraftQuoteMemory, setDraftQuoteComment, setEditingDraftQuote } from "../keating/passage-quote-draft";
 import { captureSelectionQuote, captureWholeSource, quoteSourceStatus, revealQuoteSource } from "../components/chat/quote-dom";
 import { LearnerQuotedText, QuoteComposerPreview, QuotedTurnView, sendWithDraftQuotes } from "../components/chat/QuoteParts";
 import { makeUserMessageFromAppend } from "../components/chat/user-message";
@@ -73,6 +73,8 @@ describe("selection capture", () => {
 			exact: "light into chemical energy",
 			prefix: "Photosynthesis turns ",
 			suffix: ". Plants store it as sugar.",
+			start: 21,
+			end: 47,
 		});
 	});
 
@@ -124,7 +126,7 @@ describe("composer preview and send", () => {
 	});
 
 	test("the quote count is capped", () => {
-		for (let index = 0; index < 3; index++) {
+		for (let index = 0; index < MAX_QUOTES_PER_TURN; index++) {
 			expect(addDraftQuote(SESSION, { source: { kind: "message", id: `m${index}` }, exact: `p${index}` })).toBe("added");
 		}
 		expect(addDraftQuote(SESSION, { source: { kind: "message", id: "m9" }, exact: "p9" })).toBe("full");
@@ -161,6 +163,87 @@ describe("composer preview and send", () => {
 		const turn = makeUserMessageFromAppend(sent!);
 		expect(turn).not.toBeNull();
 		expect(parseQuotedTurn(((turn as { content: { text: string }[] }).content)[0]!.text)).toMatchObject({ question: "" });
+	});
+});
+
+describe("comments on quotes", () => {
+	test("a comment is written in the composer row, saved, and survives a remount", async () => {
+		addDraftQuote(SESSION, { source: { kind: "message", id: "m1", label: "Keating's reply" }, exact: "the powerhouse of the cell" });
+		addDraftQuote(SESSION, { source: { kind: "message", id: "m2", label: "Keating's reply" }, exact: "ATP carries energy" });
+		const ui = mountRoomUi();
+		await ui.render(<Composer><QuoteComposerPreview sessionId={SESSION} /></Composer>);
+		ui.button("Add a comment to quote 2").props.onClick();
+		await settle();
+		const [field] = ui.all("textarea");
+		expect(field?.props["aria-label"]).toBe("Your comment on this quote");
+		field!.props.onChange({ currentTarget: { value: "  How is it made?  " } });
+		await settle();
+		ui.button("Save").props.onClick();
+		await settle();
+		expect(ui.all("textarea")).toHaveLength(0);
+		expect(ui.text()).toContain("How is it made?");
+		expect(ui.text()).toContain("Send");
+		expect(getDraftQuotes(SESSION).map((quote) => quote.comment)).toEqual([undefined, "How is it made?"]);
+		resetDraftQuoteMemory();
+		expect(getDraftQuotes(SESSION)[1]?.comment).toBe("How is it made?");
+		await ui.unmount();
+	});
+
+	test("the open comment field survives a remount and closes when its quote is removed", async () => {
+		addDraftQuote(SESSION, { source: { kind: "message", id: "m1" }, exact: "first" });
+		const id = getDraftQuotes(SESSION)[0]!.draftId;
+		setEditingDraftQuote(SESSION, id);
+		const ui = mountRoomUi();
+		await ui.render(<Composer><QuoteComposerPreview sessionId={SESSION} /></Composer>);
+		expect(ui.all("textarea")).toHaveLength(1);
+		await ui.unmount();
+		const again = mountRoomUi();
+		await again.render(<Composer><QuoteComposerPreview sessionId={SESSION} /></Composer>);
+		expect(again.all("textarea")).toHaveLength(1);
+		removeDraftQuote(SESSION, id);
+		expect(getEditingDraftQuote(SESSION)).toBeNull();
+		await again.unmount();
+	});
+
+	test("Escape cancels without saving and an empty comment removes it", async () => {
+		addDraftQuote(SESSION, { source: { kind: "message", id: "m1" }, exact: "keep me" });
+		const id = getDraftQuotes(SESSION)[0]!.draftId;
+		setDraftQuoteComment(SESSION, id, "first");
+		const ui = mountRoomUi();
+		await ui.render(<Composer><QuoteComposerPreview sessionId={SESSION} /></Composer>);
+		ui.button("Edit your comment on quote 1").props.onClick();
+		await settle();
+		const field = ui.all("textarea")[0]!;
+		field.props.onChange({ currentTarget: { value: "changed" } });
+		await settle();
+		const keyEvent = (key: string) => ({ key, shiftKey: false, metaKey: false, ctrlKey: false, nativeEvent: { isComposing: false }, preventDefault() {}, stopPropagation() {} });
+		ui.all("textarea")[0]!.props.onKeyDown(keyEvent("Escape"));
+		await settle();
+		expect(getDraftQuotes(SESSION)[0]!.comment).toBe("first");
+		setDraftQuoteComment(SESSION, id, "   ");
+		expect(getDraftQuotes(SESSION)[0]!.comment).toBeUndefined();
+		await ui.unmount();
+	});
+
+	test("two quotes with comments are sent as one turn the model and the chat both read", async () => {
+		addDraftQuote(SESSION, { source: { kind: "message", id: "a-1", label: "Keating's reply" }, exact: "Force equals mass times acceleration.", start: 0, end: 37 });
+		addDraftQuote(SESSION, { source: { kind: "message", id: "a-2", label: "Keating's reply" }, exact: "Momentum is conserved." });
+		const [first, second] = getDraftQuotes(SESSION);
+		setDraftQuoteComment(SESSION, first!.draftId, "Does this hold at high speed?");
+		setDraftQuoteComment(SESSION, second!.draftId, "Why?");
+		let sent: AppendMessage | undefined;
+		await sendWithDraftQuotes(SESSION, appendText(""), async (message) => { sent = message; return true; });
+		const turn = makeUserMessageFromAppend(sent!)!;
+		const text = ((turn as { content: { text: string }[] }).content)[0]!.text;
+		const parsed = parseQuotedTurn(text)!;
+		expect(parsed.quotes.map((quote) => quote.comment)).toEqual(["Does this hold at high speed?", "Why?"]);
+		expect(parsed.quotes[0]).toMatchObject({ start: 0, end: 37 });
+		expect(JSON.stringify(parsed)).not.toContain("draftId");
+		const html = renderToStaticMarkup(<LearnerQuotedText text={text} />);
+		expect(html.match(/From Keating&#x27;s reply/g)).toHaveLength(2);
+		expect(html).toContain("Does this hold at high speed?");
+		expect(html).toContain("Why?");
+		expect(html).not.toContain("Asked about");
 	});
 });
 

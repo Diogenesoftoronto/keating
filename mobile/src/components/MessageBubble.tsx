@@ -4,6 +4,7 @@ import Ionicons from "@expo/vector-icons/Ionicons";
 import { radii, spacing, useKeatingTheme } from "@/constants/theme";
 import type { ChatMessage, MessageFeedback } from "@/lib/types";
 import { MessageContent } from "./MessageContent";
+import { learnerDisplayText } from "@/lib/quoted-turn-text";
 import { AgentTrace } from "./AgentTrace";
 import { hasOrderedToolTrace } from "@/lib/agent-trace-order";
 
@@ -66,7 +67,7 @@ export function MessageBubble({
               ))}
             </View>
           ) : null}
-          {message.content ? <Text selectable style={styles.userText}>{message.content}</Text> : null}
+          {message.content ? <Text selectable style={styles.userText}>{learnerDisplayText(message.content)}</Text> : null}
         </View>
       </View>
     );
