@@ -13,7 +13,9 @@ import type { Api, Model } from "@earendil-works/pi-ai";
 import { FlueConversation } from "../../keating/flue/conversation";
 import { toModelMessagesWithTime } from "../../keating/flue/model-messages";
 import { withTeachingDraftGate, type ReplyPacingSettings, type TeachingFollowUpTurn } from "../../keating/judgement/draft-gate";
-import { createSlowFollowUpWorker, type SlowFollowUpHost } from "../../keating/judgement/slow-follow-up";
+import { createSlowFollowUpWorker, researchWithSearch, type SlowFollowUpHost } from "../../keating/judgement/slow-follow-up";
+import { searchClaim } from "../../keating/judgement/claim-citation-runtime";
+import { resolveProviderWebSearchRoute, shouldExposeClientWebSearch } from "../../keating/provider-web-search";
 import type { TeachingDraftSnapshot } from "@keating/learner-contracts";
 import { clearTeachingDraftStatus, projectTeachingDraftSnapshot, publishTeachingDraftContent, publishTeachingDraftStatus } from "../../keating/judgement/draft-status";
 import { rememberTurnReceipt } from "../../keating/judgement/turn-receipts";
@@ -172,12 +174,18 @@ export function createTeachingConversation({
     research: async (prompt, signal) => {
       const settings = loadKeatingUiSettings();
       const model = roleModel(settings.slowModel) ?? agent.context.model as Model<Api>;
-      const stream = await hybridStreamFn(model, { systemPrompt: "You check a tutor's reply for accuracy and missing facts.",
-        messages: [{ role: "user", content: prompt, timestamp: Date.now() }], tools: [] },
-        { signal, apiKey: await getProviderApiKey(model.provider), sessionId, reasoning: settings.slowReasoning });
-      const result = await stream.result();
-      if (result.stopReason !== "stop") return null;
-      return result.content.flatMap(part => part.type === "text" ? [part.text] : []).join("\n").trim() || null;
+      const apiKey = await getProviderApiKey(model.provider);
+      // Hosted search rides inside the model call; otherwise (Not Organic, custom providers) Keating runs the search.
+      const clientSearch = shouldExposeClientWebSearch(model);
+      const hostedSearch = !clientSearch && resolveProviderWebSearchRoute(model, Boolean(apiKey)).kind === "native";
+      return researchWithSearch(prompt, {
+        hostedSearch,
+        // Never prompts for sign-in or permission: this runs in the background.
+        ...(clientSearch ? { search: async (query, searchSignal) => (await searchClaim(query, searchSignal))?.text ?? null } : {}),
+        generate: async (messages, tools, roundSignal) => (await hybridStreamFn(model,
+          { systemPrompt: "You check a tutor's reply for accuracy and missing facts.", messages: [...messages], tools: [...tools] },
+          { signal: roundSignal, apiKey, sessionId, reasoning: settings.slowReasoning })).result(),
+      }, signal);
     },
     post: request => {
       const last = agent.context.messages.at(-1);

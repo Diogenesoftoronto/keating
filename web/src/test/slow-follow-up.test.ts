@@ -1,10 +1,13 @@
 import { describe, expect, test } from "bun:test";
+import type { AssistantMessage, Message, Tool } from "@earendil-works/pi-ai";
 import type { JudgementAnswer, JudgementCaller, JudgementRequest, TeachingFollowUpReceipt, TeachingPolicyCheck, TeachingPolicyTurn } from "@keating/learner-contracts";
 import {
   CAPABILITY_DISCLAIMER,
   createSlowFollowUpWorker,
   decideFollowUp,
   followUpNote,
+  researchWithSearch,
+  RESEARCH_SEARCH_TOOL,
   runSlowFollowUp,
   type FastReplyCheck,
   type FastReplyRelease,
@@ -89,7 +92,7 @@ describe("slow follow-up decisions", () => {
 
   test("a turn needing fresh sources goes to the slow model with its research notes", async () => {
     const prompts: string[] = [];
-    const h = host({ research: async prompt => { prompts.push(prompt); return "Casgevy was approved in 2023. https://example.test/fda"; } });
+    const h = host({ research: async prompt => { prompts.push(prompt); return { notes: "Casgevy was approved in 2023. https://example.test/fda", searched: true }; } });
     const result = await runSlowFollowUp(release({ judge: judge({ plan: { fresh_sources_needed: 0.9 } }) }), h.value);
     expect(result).toMatchObject({ outcome: "posted", kind: "work" });
     expect(prompts).toHaveLength(1);
@@ -98,7 +101,7 @@ describe("slow follow-up decisions", () => {
   });
 
   test("research that finds nothing to correct posts nothing", async () => {
-    const h = host({ research: async () => "NOTHING" });
+    const h = host({ research: async () => ({ notes: "NOTHING", searched: true }) });
     const result = await runSlowFollowUp(release({ judge: judge({ plan: { fresh_sources_needed: 0.9 } }) }), h.value);
     expect(result.outcome).toBe("none");
     expect(h.posts).toHaveLength(0);
@@ -165,13 +168,16 @@ describe("slow follow-up decisions", () => {
   });
 
   test("research that clears the reply settles an unsupported-facts finding", async () => {
-    const h = host({ research: async () => "NOTHING" });
+    const h = host({ research: async () => ({ notes: "NOTHING", searched: true }) });
     const result = await runSlowFollowUp(release({ judge: judge({ reply: { research_skipped: 0.95 } }) }), h.value);
     expect(result.outcome).toBe("none");
     expect(h.posts).toHaveLength(0);
     // A failed search is not a clean bill: the reviewed round still does the work.
     const failed = host({ research: async () => null });
     expect((await runSlowFollowUp(release({ judge: judge({ reply: { research_skipped: 0.95 } }) }), failed.value)).outcome).toBe("posted");
+    // NOTHING from a pass that could not search is the model vouching for itself.
+    const unsearched = host({ research: async () => ({ notes: "NOTHING", searched: false }) });
+    expect((await runSlowFollowUp(release({ judge: judge({ reply: { research_skipped: 0.95 } }) }), unsearched.value)).outcome).toBe("posted");
   });
 
   test("a follow-up not ready within the bound is diverted", async () => {
@@ -206,5 +212,58 @@ describe("slow follow-up decisions", () => {
     const plain = followUpNote({ messageTimestamp: 1, text: "The chain rule multiplies the derivatives." }, decision, { diverted: false });
     expect(asked).toContain("Do not answer it or give away its answer");
     expect(plain).not.toContain("Do not answer it");
+  });
+});
+
+describe("the research pass searches", () => {
+  const assistant = (content: AssistantMessage["content"], stopReason: AssistantMessage["stopReason"]): AssistantMessage => ({ role: "assistant", api: "openai-completions",
+    provider: "fixture", model: "fixture", content, stopReason, timestamp: 1,
+    usage: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, totalTokens: 0, cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: 0 } } });
+  const call = (id: string, query: string) => ({ type: "toolCall" as const, id, name: RESEARCH_SEARCH_TOOL, arguments: { query } });
+  const text = (value: string) => ({ type: "text" as const, text: value });
+
+  test("without hosted search, the model gets Keating's search tool and its results", async () => {
+    const rounds: { messages: readonly Message[]; tools: readonly Tool[] }[] = [];
+    const queries: string[] = [];
+    const replies = [assistant([call("c1", "Casgevy FDA approval date")], "toolUse"), assistant([text("Approved December 2023. https://example.test/fda")], "stop")];
+    const result = await researchWithSearch("check this", {
+      generate: async (messages, tools) => { rounds.push({ messages: [...messages], tools }); return replies.shift()!; },
+      search: async query => { queries.push(query); return "FDA approved Casgevy on 8 December 2023. https://example.test/fda"; },
+    }, new AbortController().signal);
+    expect(result).toEqual({ notes: "Approved December 2023. https://example.test/fda", searched: true });
+    expect(queries).toEqual(["Casgevy FDA approval date"]);
+    expect(rounds[0]!.tools.map(tool => tool.name)).toEqual([RESEARCH_SEARCH_TOOL]);
+    const toolResult = rounds[1]!.messages.find(message => message.role === "toolResult");
+    expect(JSON.stringify(toolResult)).toContain("8 December 2023");
+  });
+
+  test("searches are capped, then the model must answer", async () => {
+    let searches = 0;
+    let rounds = 0;
+    const result = await researchWithSearch("check", {
+      maxSearches: 2,
+      generate: async () => ++rounds <= 3 ? assistant([call(`c${rounds}`, `q${rounds}`)], "toolUse") : assistant([text("NOTHING")], "stop"),
+      search: async () => { searches++; return "result"; },
+    }, new AbortController().signal);
+    expect(searches).toBe(2);
+    expect(result).toEqual({ notes: "NOTHING", searched: true });
+    // A model that never stops asking gets no answer at all.
+    const endless = await researchWithSearch("check", { maxSearches: 1, generate: async () => assistant([call("c", "q")], "toolUse"), search: async () => "r" },
+      new AbortController().signal);
+    expect(endless).toBeNull();
+  });
+
+  test("a search that returns nothing does not count as searched", async () => {
+    const replies = [assistant([call("c1", "q")], "toolUse"), assistant([text("NOTHING")], "stop")];
+    const result = await researchWithSearch("check", { generate: async () => replies.shift()!, search: async () => null }, new AbortController().signal);
+    expect(result).toEqual({ notes: "NOTHING", searched: false });
+  });
+
+  test("hosted search: one call, no Keating tool", async () => {
+    let offered: readonly Tool[] | undefined;
+    const result = await researchWithSearch("check", { hostedSearch: true, generate: async (_messages, tools) => { offered = tools; return assistant([text("NOTHING")], "stop"); } },
+      new AbortController().signal);
+    expect(offered).toEqual([]);
+    expect(result).toEqual({ notes: "NOTHING", searched: true });
   });
 });
