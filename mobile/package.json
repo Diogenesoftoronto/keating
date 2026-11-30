@@ -1,6 +1,6 @@
 {
   "name": "keating-mobile",
-  "version": "4.2.25",
+  "version": "4.2.26",
   "private": true,
   "main": "expo-router/entry",
   "expo": {

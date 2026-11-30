@@ -1,6 +1,6 @@
 {
   "name": "keating-web",
-  "version": "4.2.25",
+  "version": "4.2.26",
   "type": "module",
   "private": true,
   "scripts": {

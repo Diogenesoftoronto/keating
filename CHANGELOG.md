@@ -5,6 +5,11 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## 4.2.26
+
+- Try Keating straight from the landing page. Pick a topic, a sentence that lost you, or a hunch, and Keating asks you a first question right there. Carry on into a full lesson when you're ready.
+- Sketch how a cup of coffee cools, then compare your guess with a cooling model.
+
 ## 4.2.25
 
 - Replies to Keating's questions now come fast unless you are answering something. A quick check decides whether a reply needs a full review first.
