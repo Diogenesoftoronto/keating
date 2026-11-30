@@ -5,6 +5,13 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## 4.2.27
+
+- Mercury 2 works in the CLI and the mobile app, with your own Inception key or through `keating login --model=mercury-2`.
+- Signed-in mobile learners can run, cancel and rate learning jobs from the account screen.
+- Teaching reports have shareable /s/reports links and an offline PDF.
+- Tables in chat scroll in their own labelled region, with clearer cells.
+
 ## 4.2.26
 
 - Try Keating straight from the landing page. Pick a topic, a sentence that lost you, or a hunch, and Keating asks you a first question right there. Carry on into a full lesson when you're ready.
