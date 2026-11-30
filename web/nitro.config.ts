@@ -1,6 +1,7 @@
 import { defineNitroConfig } from "nitro/config";
 import { readdirSync } from "node:fs";
 import { webBuildTarget } from "./scripts/web-build-target";
+import { SHARED_TEACHING_REPORTS_PATH, TEACHING_REPORTS_PATH, WEBSITE_ORIGIN } from "./src/lib/hosted-navigation";
 
 const crossOriginIsolationHeaders: Record<string, string> = {
   "Cross-Origin-Opener-Policy": "same-origin",
@@ -15,6 +16,21 @@ const staticAssetHeaders: Record<string, string> = {
 };
 
 const staticAssetRule = (headers = staticAssetHeaders) => ({ headers });
+export function teachingReportRouteRules(target: "site" | "app") {
+  const redirect = { static: false, redirect: `${WEBSITE_ORIGIN}${SHARED_TEACHING_REPORTS_PATH}/**` };
+  const share = target === "app" ? redirect : { static: false, proxy: `${TEACHING_REPORTS_PATH}/**` };
+  // Older workers already bypass /s/. Serve the original bytes at that URL
+  // so anchors, relative evidence links and screenshots stay within it.
+  return {
+    [`GET ${SHARED_TEACHING_REPORTS_PATH}/**`]: share,
+    [`HEAD ${SHARED_TEACHING_REPORTS_PATH}/**`]: share,
+    ...(target === "app" ? {
+      [`GET ${TEACHING_REPORTS_PATH}/**`]: redirect,
+      [`HEAD ${TEACHING_REPORTS_PATH}/**`]: redirect,
+    } : {}),
+  };
+}
+
 const publicAssetDirectories = ["brand", "tutorial", "avatars", "posters", "downloads", "tapes", "textures", "landing", "audio", "vendor", "reports"];
 const publicAssetFiles = readdirSync(new URL("./public/", import.meta.url), { withFileTypes: true })
   .filter((entry) => entry.isFile() && !entry.name.endsWith(".js"))
@@ -66,6 +82,7 @@ export default defineNitroConfig({
   // Ensure that /assets/* requests return 404 if not found, 
   // rather than falling back to index.html (SPA fallback).
   routeRules: {
+    ...teachingReportRouteRules(webBuildTarget()),
     // Only the retired page redirects; /tutorial/* screenshots remain assets.
     "/tutorial": { static: false, headers: { "Cache-Control": "no-store" } },
     "/tutorial/": { static: false, headers: { "Cache-Control": "no-store" } },

@@ -141,7 +141,7 @@ files.set(resolve(study, "../jev-feedback-scope-2026-11-18/summary.json"), "jev-
 for (const name of [
   "index.html", "summary.json", "protocol.json", "ledger.json", "settings-export.json", "typed-tile-answer.json", "wrong-tile-answer.json", "copper-symbol.json", "toy-train.json", "paper-fold.json",
   "typed-tile-answer-classroom.png", "wrong-tile-answer-classroom.png", "copper-symbol-classroom.png", "paper-fold-classroom.png",
-  "toy-train-classroom.png", "toy-train-after-action.png",
+  "toy-train-classroom.png", "toy-train-after-action.png", "final-report.pdf",
 ]) files.set(resolve(study, "../jev-paired-feedback-2026-11-18", name), "jev-pairs/" + name);
 for (const name of [
   "summary.json", "protocol.json", "ledger.json", "settings-export.json", "review-projection.json", "offline-routing.json", "paper-fold.json", "sock-draw.json",

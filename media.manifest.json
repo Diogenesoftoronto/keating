@@ -103,6 +103,10 @@
    "oid": "ab08d7dd092c5a1bccd13e2e84ed701328f40446",
    "size": 5794637
   },
+  "docs/benchmarks/jev-paired-feedback-2026-11-18/final-report.pdf": {
+   "oid": "0bbd87e2ac59fba1f521cb4432b36825cd45ce2c",
+   "size": 1225304
+  },
   "docs/benchmarks/minimax-m31-predictions-2026-11-18/viewport-comparison.png": {
    "oid": "97a8acc4fc03982b63538f36c77fd6834a59874f",
    "size": 249323
@@ -1714,6 +1718,10 @@
   "web/public/og-image.png": {
    "oid": "ccf75998c9d1e24142a347b50a18e7a355a3e81b",
    "size": 487218
+  },
+  "web/public/reports/teaching-interfaces/jev-pairs/final-report.pdf": {
+   "oid": "0bbd87e2ac59fba1f521cb4432b36825cd45ce2c",
+   "size": 1225304
   },
   "web/public/reports/teaching-interfaces/jev-pairs/minimax-flash/viewport-comparison.png": {
    "oid": "97a8acc4fc03982b63538f36c77fd6834a59874f",

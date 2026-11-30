@@ -6,11 +6,18 @@ const originalWindow = globalThis.window;
 afterEach(() => { globalThis.window = originalWindow; });
 
 describe("hosted site and application navigation", () => {
-  it("opens the teaching-interface report on the site from the chat host and packaged app, and locally in development", () => {
-    const path = "/reports/teaching-interfaces/index.html";
-    expect(hostedNavigationHref(path, "chat.keating.help", false)).toBe("https://keating.help" + path);
-    expect(hostedNavigationHref(path, "localhost", true)).toBe("https://keating.help" + path);
+  it.each(["/reports/teaching-interfaces/index.html", "/reports/teaching-interfaces/jev-pairs/index.html?source=demo#production-comparison"])("opens the public report %s through the shared document route", path => {
+    const share = "/s" + path;
+    for (const [host, appOnly] of [["chat.keating.help", false], ["keating.help", false], ["localhost", true]] as const) {
+      expect(hostedNavigationHref(path, host, appOnly)).toBe("https://keating.help" + share);
+      expect(hostedNavigationHref(share, host, appOnly)).toBe("https://keating.help" + share);
+    }
+    expect(isApplicationPath(share)).toBe(false);
     expect(hostedNavigationHref(path, "localhost", false)).toBe(path);
+  });
+  it("keeps ordinary shares and similarly named paths on their original routes", () => {
+    expect(hostedNavigationHref("/s/abcd1234", "keating.help", false)).toBe("https://chat.keating.help/s/abcd1234");
+    expect(hostedNavigationHref("/reports/teaching-interfaces-old/index.html", "chat.keating.help", false)).toBe("/reports/teaching-interfaces-old/index.html");
   });
   it("keeps the website root on the website", () => {
     expect(hostedNavigationHref("/", "keating.help", false)).toBe("/");
