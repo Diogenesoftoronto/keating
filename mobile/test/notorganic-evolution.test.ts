@@ -14,6 +14,7 @@ import {
   compareAndSwapLegacyActiveEvolutionPointer,
   createEvolutionJob,
   createLegacySchedulerEvolutionJob,
+  dispatchEvolutionJob,
   fetchEvolutionArtifactBytes,
   getEvolutionJob,
   listEvolutionJobs,
@@ -23,6 +24,7 @@ import {
   mapEvolutionJobToCanonicalRecord,
   readActiveEvolutionRevision,
   readLegacyActiveEvolutionPointer,
+  reviewEvolutionSuggestion,
   registerEvolutionArtifact,
   setEvolutionArtifactFetchForTests,
   setEvolutionDigestForTests,
@@ -168,6 +170,7 @@ describe("Not Organic mobile evolution transport", () => {
       if (url.pathname === "/v1/evolution/jobs" && method === "POST") return Response.json(body!.contract === "keating-account-evolution-job-v1" ? job("queued", 1_000, body!.request) : job());
       if (url.pathname === "/v1/evolution/jobs" && method === "GET") return Response.json([job()]);
       if (url.pathname.endsWith("/cancel")) return Response.json(job("cancelled", 1_200));
+      if (url.pathname.endsWith("/dispatch")) return Response.json(job("queued"), { status: 202 });
       if (url.pathname.startsWith("/v1/evolution/jobs/")) return Response.json(job("running", 1_050));
       if (url.pathname === "/v1/evolution/active-revision" && method === "PUT") return Response.json(activeRevision(2));
       if (url.pathname === "/v1/evolution/active-revision") return Response.json(activeRevision());
@@ -182,6 +185,8 @@ describe("Not Organic mobile evolution transport", () => {
     expect((await createLegacySchedulerEvolutionJob(legacyJobCreate, config)).status).toBe("queued");
     expect(await listEvolutionJobs(25, config)).toHaveLength(1);
     expect((await getEvolutionJob("job:mobile-1", config)).status).toBe("running");
+    await expect(dispatchEvolutionJob("job:mobile-1", "did:plc:other", config)).rejects.toThrow("different account");
+    expect((await dispatchEvolutionJob("job:mobile-1", "did:plc:learner", config)).id).toBe("job:mobile-1");
     expect((await cancelEvolutionJob("job:mobile-1", config)).status).toBe("cancelled");
     expect((await readLegacyActiveEvolutionPointer("keating-account", "prompt", config))?.revision).toBe(1);
     expect((await compareAndSwapLegacyActiveEvolutionPointer({ project_id: "keating-account", slot: "prompt", expected_revision: 1, artifact }, config)).revision).toBe(2);
@@ -192,6 +197,7 @@ describe("Not Organic mobile evolution transport", () => {
       ["POST", "/v1/evolution/artifacts"], ["POST", "/v1/evolution/evidence"],
       ["POST", "/v1/evolution/jobs"], ["POST", "/v1/evolution/jobs"],
       ["GET", "/v1/evolution/jobs?limit=25"], ["GET", "/v1/evolution/jobs/job%3Amobile-1"],
+      ["POST", "/v1/evolution/jobs/job%3Amobile-1/dispatch"],
       ["POST", "/v1/evolution/jobs/job%3Amobile-1/cancel"],
       ["GET", "/v1/evolution/active?project_id=keating-account&slot=prompt"], ["PUT", "/v1/evolution/active"],
       ["GET", "/v1/evolution/active-revision?project_id=keating-account"], ["PUT", "/v1/evolution/active-revision"],
@@ -234,6 +240,35 @@ describe("Not Organic mobile evolution transport", () => {
     expect(status).toMatchObject({ projectId: "keating-account", state: "attention", queuedJobs: 1, runningJobs: 0, failedJobs: 1, latestUpdatedAt: 1_300 });
     expect(status.jobs.map(({ id }) => id)).toEqual(["job:mobile-1", "job:mobile-2"]);
     expect(status.activeRevision?.manifest).toEqual(manifest);
+  });
+
+  test("reviews only verified feedback policy bytes with a known practice and matching provenance", async () => {
+    const source: AccountEvolutionJobRequest = { ...canonicalRequest, operation: "evaluate", evidence: [{ ...evidenceRef, kind: "explicit-feedback" }] };
+    const input: EvolutionArtifactRef = { ...artifact, kind: "policy" };
+    const payload = { schemaVersion: 1, parentRevision: source.baseRevision.id, baselineDigest: input.digest,
+      evidenceDigest: evidenceRef.digest, rating: "helpful", nextPractice: "independent-recall" };
+    let selected: EvolutionJob;
+    let content = new Uint8Array();
+    setEvolutionDigestForTests(sha256Digest);
+    setAccountFetchForTests((async () => Response.json(selected)) as typeof fetch);
+    setEvolutionArtifactFetchForTests((async () => new Response(content)) as typeof fetch);
+    async function provide(value: unknown) {
+      content = new TextEncoder().encode(JSON.stringify(value));
+      const output = { ...input, digest: await sha256Digest(content), size_bytes: content.length };
+      selected = { ...job("succeeded", 1_300, source), inputs: [input], outputs: [output], attestation: {
+        version: 1, job_id: "job:mobile-1", result_digest: output.digest, runner_key_id: "key:feedback", issued_at: 1_300, signature: "fixture",
+      } };
+    }
+    const read = () => reviewEvolutionSuggestion("did:plc:learner", "job:mobile-1", config);
+    await provide(payload);
+    expect(await read()).toEqual({ parentRevision: source.baseRevision.id, nextPractice: "independent-recall" });
+    content = content.slice();
+    content[0] = 0;
+    await expect(read()).rejects.toThrow("digest mismatch");
+    for (const changed of [{ nextPractice: "unknown-mode" }, { parentRevision: "different" }, { evidenceDigest: input.digest }]) {
+      await provide({ ...payload, ...changed });
+      expect(await read()).toBeNull();
+    }
   });
 
   test("loads only verified manifests compatible with mobile declarative capabilities", async () => {

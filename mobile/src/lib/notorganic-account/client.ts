@@ -104,13 +104,16 @@ export async function activeDeviceSession(config = defaultNotOrganicAccountConfi
   return refreshDeviceSession(config);
 }
 
-export async function notOrganicAccountRequest<T>(path: string, init: RequestInit = {}, config = defaultNotOrganicAccountConfig()): Promise<T> {
+export async function notOrganicAccountRequest<T>(path: string, init: RequestInit = {}, config = defaultNotOrganicAccountConfig(), expectedAccountId?: string): Promise<T> {
   const session = await activeDeviceSession(config);
+  const generation = deviceSessionGeneration();
+  if (expectedAccountId && (session.accountId !== expectedAccountId || session.issuer && session.issuer !== config.issuer)) throw new Error("The account changed.");
   const url = `${config.issuer}${path.startsWith("/") ? path : `/${path}`}`;
   const method = (init.method ?? "GET").toUpperCase();
   const headers = new Headers(init.headers);
   headers.set("authorization", `DPoP ${session.accessToken}`);
   headers.set("dpop", await createDpopProof({ url, method, boundToken: session.accessToken }));
+  if (expectedAccountId && generation !== deviceSessionGeneration()) throw new Error("The account changed.");
   const response = await accountFetch(url, { ...init, method, headers });
   return parseResponse<T>(response);
 }

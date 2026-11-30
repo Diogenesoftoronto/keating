@@ -15,6 +15,7 @@ import {
 } from "@keating/learner-contracts";
 import type * as ExpoCrypto from "expo-crypto";
 import { activeDeviceSession, notOrganicAccountRequest } from "./client";
+import { deviceSessionGeneration } from "./credentials";
 import { defaultNotOrganicAccountConfig, type NotOrganicAccountConfig } from "./contracts";
 import { createDpopProof } from "./dpop";
 
@@ -272,19 +273,20 @@ export async function verifyEvolutionArtifactBytes(artifact: EvolutionArtifactRe
 export async function registerEvolutionArtifact(
   input: Readonly<{ artifact: EvolutionArtifactRef; bytes: Uint8Array }>,
   config = defaultNotOrganicAccountConfig(),
+  expectedAccountId?: string,
 ): Promise<EvolutionArtifactRef> {
   assertArtifact(input.artifact, "artifact");
   await verifyEvolutionArtifactBytes(input.artifact, input.bytes);
   const registered = await notOrganicAccountRequest<unknown>(
     "/v1/evolution/artifacts",
     jsonRequest("POST", { artifact: input.artifact }),
-    config,
+    config, expectedAccountId,
   );
   const parsed = parseArtifact(registered, "artifact registration response");
   if (!sameArtifact(parsed, input.artifact)) {
     throw new EvolutionProtocolError("Not Organic returned artifact metadata different from the uploaded bytes.");
   }
-  await createAccountArtifactRequest(config)(artifactContentPath(parsed.digest), {
+  await createAccountArtifactRequest(config, expectedAccountId)(artifactContentPath(parsed.digest), {
     method: "PUT",
     headers: { "content-type": parsed.media_type },
     body: input.bytes.slice(),
@@ -295,9 +297,10 @@ export async function registerEvolutionArtifact(
 export async function fetchEvolutionArtifactBytes(
   artifact: EvolutionArtifactRef,
   config = defaultNotOrganicAccountConfig(),
+  expectedAccountId?: string,
 ): Promise<Uint8Array> {
   assertArtifact(artifact, "artifact");
-  const response = await createAccountArtifactRequest(config)(artifactContentPath(artifact.digest));
+  const response = await createAccountArtifactRequest(config, expectedAccountId)(artifactContentPath(artifact.digest));
   const bytes = new Uint8Array(await response.arrayBuffer());
   await verifyEvolutionArtifactBytes(artifact, bytes);
   return bytes.slice();
@@ -324,6 +327,7 @@ export async function fetchPedagogyArtifactBytes(
 export async function submitEvolutionEvidence(
   input: KeatingEvolutionEvidenceCreate,
   config = defaultNotOrganicAccountConfig(),
+  expectedAccountId?: string,
 ): Promise<EvolutionEvidence> {
   if (!validateLearnerEvidenceRef(input.evidence)) throw new EvolutionProtocolError("evidence is not a valid LearnerEvidenceRef.");
   const evidence: EvolutionEvidenceCreate = {
@@ -336,7 +340,7 @@ export async function submitEvolutionEvidence(
   const response = await notOrganicAccountRequest<unknown>(
     "/v1/evolution/evidence",
     jsonRequest("POST", evidence),
-    config,
+    config, expectedAccountId,
   );
   return parseEvidence(response, "evidence response");
 }
@@ -413,10 +417,11 @@ export async function listEvolutionJobs(
 export async function getEvolutionJob(
   jobId: string,
   config = defaultNotOrganicAccountConfig(),
+  expectedAccountId?: string,
 ): Promise<EvolutionJob> {
   assertIdentifier(jobId, "jobId");
   return parseJob(
-    await notOrganicAccountRequest<unknown>(`/v1/evolution/jobs/${encodeURIComponent(jobId)}`, {}, config),
+    await notOrganicAccountRequest<unknown>(`/v1/evolution/jobs/${encodeURIComponent(jobId)}`, {}, config, expectedAccountId),
     "job response",
   );
 }
@@ -424,16 +429,105 @@ export async function getEvolutionJob(
 export async function cancelEvolutionJob(
   jobId: string,
   config = defaultNotOrganicAccountConfig(),
+  expectedAccountId?: string,
 ): Promise<EvolutionJob> {
   assertIdentifier(jobId, "jobId");
   return parseJob(
     await notOrganicAccountRequest<unknown>(
       `/v1/evolution/jobs/${encodeURIComponent(jobId)}/cancel`,
       jsonRequest("POST", {}),
-      config,
+      config, expectedAccountId,
     ),
     "job cancellation response",
   );
+}
+
+/** Authorize one selected account job to run even after the app closes. */
+export async function dispatchEvolutionJob(
+  jobId: string,
+  expectedAccountId: string,
+  config = defaultNotOrganicAccountConfig(),
+): Promise<EvolutionJob> {
+  assertIdentifier(jobId, "jobId");
+  const session = await activeDeviceSession(config);
+  if (session.accountId !== expectedAccountId) throw new EvolutionProtocolError("The selected job belongs to a different account.");
+  const job = parseJob(await notOrganicAccountRequest<unknown>(
+    `/v1/evolution/jobs/${encodeURIComponent(jobId)}/dispatch`, { method: "POST" }, config, expectedAccountId,
+  ), "dispatch response");
+  if (job.id !== jobId) throw new EvolutionProtocolError("Not Organic returned a different evolution job.");
+  return job;
+}
+
+export interface EvolutionObservationRule { templateJobId: string; revisionId: string; generation: string; dailyLimit: number }
+
+export async function accountEvolutionObservationRule(
+  expectedAccountId: string, operation: "read" | "disable" | { jobId: string; dailyLimit: number },
+  config = defaultNotOrganicAccountConfig(),
+): Promise<EvolutionObservationRule | null> {
+  if ((await activeDeviceSession(config)).accountId !== expectedAccountId) throw new EvolutionProtocolError("The account changed.");
+  let init: RequestInit = { method: operation === "disable" ? "DELETE" : "GET" };
+  if (typeof operation === "object") {
+    assertIdentifier(operation.jobId, "jobId");
+    assertInteger(operation.dailyLimit, 1, 24, "dailyLimit");
+    init = jsonRequest("PUT", { job_id: operation.jobId, daily_limit: operation.dailyLimit });
+  }
+  const result = await notOrganicAccountRequest<unknown>("/v1/evolution/observation-rule", init, config, expectedAccountId);
+  if (result === null) return null;
+  if (!isRecord(result) || !exactKeys(result, ["templateJobId", "revisionId", "generation", "dailyLimit"])) throw new EvolutionProtocolError("Invalid observation rule.");
+  assertIdentifier(result.templateJobId, "templateJobId");
+  assertInteger(result.dailyLimit, 1, 24, "dailyLimit");
+  if (typeof result.revisionId !== "string" || typeof result.generation !== "string") throw new EvolutionProtocolError("Invalid observation rule revision.");
+  return result as unknown as EvolutionObservationRule;
+}
+
+export async function submitRevisionFeedback(accountId: string, rule: EvolutionObservationRule,
+  rating: "helpful" | "needs-practice", capturedAt: string, config = defaultNotOrganicAccountConfig()) {
+  const current = await accountEvolutionObservationRule(accountId, "read", config);
+  if (current?.generation !== rule.generation) throw new EvolutionProtocolError("The learning rule changed. Refresh your jobs.");
+  const baseline = await getEvolutionJob(rule.templateJobId, config, accountId);
+  if (baseline.source_request?.baseRevision.id !== rule.revisionId) throw new EvolutionProtocolError("The feedback revision changed.");
+  const candidate = baseline.inputs.find(item => item.kind === "policy") ?? baseline.inputs.find(item => item.kind === "prompt");
+  if (!candidate) throw new EvolutionProtocolError("This revision has no teacher policy or prompt to rate.");
+  const bytes = new TextEncoder().encode(JSON.stringify({ schemaVersion: 1, revision: rule.revisionId, rating, capturedAt }));
+  const digest = await digestBytes(bytes);
+  const artifact: EvolutionArtifactRef = { digest, kind: "evaluation_report", media_type: "application/json", size_bytes: bytes.byteLength, schema_version: 1 };
+  await registerEvolutionArtifact({ artifact, bytes }, config, accountId);
+  return submitEvolutionEvidence({ projectId: baseline.project_id, candidate, evidence: { id: "feedback-" + digest.slice(7),
+    digest, kind: "explicit-feedback", capturedAt, exposureCount: 1, sizeBytes: bytes.byteLength } }, config, accountId);
+}
+
+export const PRACTICE_SUGGESTIONS = Object.freeze({
+  "guided-recall": "Guided recall",
+  "independent-recall": "Independent recall",
+  "spaced-guided-recall": "Spaced guided recall",
+  "continue-current-approach": "Continue the current approach",
+});
+export interface EvolutionPracticeSuggestion { parentRevision: string; nextPractice: keyof typeof PRACTICE_SUGGESTIONS }
+
+export function hasReviewableSuggestion(job: EvolutionJob): boolean {
+  return job.status === "succeeded" && job.attestation?.job_id === job.id && job.source_request?.operation === "evaluate"
+    && job.source_request.evidence.length === 1 && job.source_request.evidence[0]?.kind === "explicit-feedback"
+    && Boolean(job.outputs?.some(artifact => artifact.kind === "policy" && artifact.media_type === "application/json" && artifact.size_bytes <= 4096));
+}
+
+export async function reviewEvolutionSuggestion(accountId: string, jobId: string, config = defaultNotOrganicAccountConfig()): Promise<EvolutionPracticeSuggestion | null> {
+  const job = await getEvolutionJob(jobId, config, accountId);
+  if (job.id !== jobId) throw new EvolutionProtocolError("Not Organic returned a different evolution job.");
+  if (!hasReviewableSuggestion(job)) return null;
+  const source = job.source_request!;
+  for (const artifact of job.outputs ?? []) {
+    if (artifact.kind !== "policy" || artifact.media_type !== "application/json" || artifact.size_bytes > 4096) continue;
+    const bytes = await fetchEvolutionArtifactBytes(artifact, config, accountId);
+    let output: unknown;
+    try { output = JSON.parse(new TextDecoder("utf-8", { fatal: true }).decode(bytes)); } catch { continue; }
+    if (!isRecord(output) || !exactKeys(output, ["schemaVersion", "parentRevision", "baselineDigest", "evidenceDigest", "rating", "nextPractice"])) continue;
+    if (output.schemaVersion !== 1 || output.parentRevision !== source.baseRevision.id || output.evidenceDigest !== source.evidence[0]!.digest
+      || !job.inputs.some(ref => ref.kind === "policy" && ref.digest === output.baselineDigest)
+      || (output.rating !== "helpful" && output.rating !== "needs-practice")
+      || typeof output.nextPractice !== "string" || !Object.hasOwn(PRACTICE_SUGGESTIONS, output.nextPractice)) continue;
+    return { parentRevision: source.baseRevision.id, nextPractice: output.nextPractice as keyof typeof PRACTICE_SUGGESTIONS };
+  }
+  return null;
 }
 
 export async function readLegacyActiveEvolutionPointer(
@@ -640,17 +734,20 @@ function assertMobileCompatibility(
   }
 }
 
-function createAccountArtifactRequest(config: NotOrganicAccountConfig): AccountAuthenticatedArtifactRequest {
+function createAccountArtifactRequest(config: NotOrganicAccountConfig, expectedAccountId?: string): AccountAuthenticatedArtifactRequest {
   return async (path, init = {}) => {
     if (!path.startsWith("/") || path.startsWith("//")) {
       throw new EvolutionProtocolError("Artifact-plane requests must use a same-issuer absolute path.");
     }
     const session = await activeDeviceSession(config);
+    const generation = deviceSessionGeneration();
+    if (expectedAccountId && (session.accountId !== expectedAccountId || session.issuer && session.issuer !== config.issuer)) throw new EvolutionProtocolError("The account changed.");
     const url = `${config.issuer}${path}`;
     const method = (init.method ?? "GET").toUpperCase();
     const headers = new Headers(init.headers);
     headers.set("authorization", `DPoP ${session.accessToken}`);
     headers.set("dpop", await createDpopProof({ url, method, boundToken: session.accessToken }));
+    if (expectedAccountId && generation !== deviceSessionGeneration()) throw new EvolutionProtocolError("The account changed.");
     const response = await artifactFetch(url, { ...init, method, headers });
     if (!response.ok) {
       const body = await response.json().catch(() => null) as { error?: { message?: string } } | null;

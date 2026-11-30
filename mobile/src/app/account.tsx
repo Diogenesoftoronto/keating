@@ -6,6 +6,7 @@ import { Screen } from "@/components/Screen";
 import { radii, spacing, useKeatingTheme } from "@/constants/theme";
 import { useNotOrganicAccount } from "@/state/NotOrganicAccountProvider";
 import { MobileKnowledgeSources } from "@/components/MobileKnowledgeSources";
+import { MobileEvolutionJobs } from "@/components/MobileEvolutionJobs";
 
 export default function AccountScreen() {
   const router = useRouter();
@@ -44,9 +45,13 @@ export default function AccountScreen() {
       </View>
 
       <MobileKnowledgeSources />
+      {signedIn && session?.accountId && session.scope.split(/\s+/).includes("evolution:read") ? (
+        <MobileEvolutionJobs key={session.accountId} accountId={session.accountId}
+          canExecute={session.scope.split(/\s+/).includes("evolution:execute")} canSubmitEvidence={session.scope.split(/\s+/).includes("evolution:write")} />
+      ) : null}
       <View style={styles.note}>
         <Text style={styles.noteTitle}>What connects</Text>
-        <Text style={styles.noteBody}>Your wallet, hosted model access, account sync key, and future prompt/MAP-Elites evolution records use this account. The signing key stays on this device.</Text>
+        <Text style={styles.noteBody}>Your wallet, hosted model access, account sync key, and learning jobs use this account. The signing key stays on this device.</Text>
       </View>
     </Screen>
   );
