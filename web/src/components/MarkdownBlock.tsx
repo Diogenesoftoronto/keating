@@ -263,6 +263,15 @@ const HighlightHandlers = createContext<Pick<MarkdownBlockProps,
 	"onHighlightReveal" | "onHighlightConceal" | "onHighlightOpen">>({});
 
 // Keep the mark component mounted when a hovercard or the active turn changes.
+const tableCellClass = css({
+	minWidth: "3.75rem",
+	paddingInline: "0.75rem",
+	paddingBlock: "0.5rem",
+	verticalAlign: "top",
+	textAlign: "start",
+	overflowWrap: "anywhere",
+});
+
 const COMPONENTS: Components = {
 	mark: function ReviewMark({ children, ...props }) {
 		const { onHighlightReveal, onHighlightConceal, onHighlightOpen } = useContext(HighlightHandlers);
@@ -366,13 +375,34 @@ const COMPONENTS: Components = {
 		</blockquote>
 	),
 	table: ({ children }) => (
-		<div className={css({ marginBlock: "0.75rem", maxWidth: "100%", overflowX: "auto" })}>
-			<table className={css({ width: "max-content", minWidth: "100%", borderCollapse: "collapse", fontSize: "0.875rem" })}>{children}</table>
+		<div
+			role="region"
+			aria-label="Markdown table"
+			tabIndex={0}
+			className={css({
+				marginBlock: "0.75rem",
+				minWidth: 0,
+				maxWidth: "100%",
+				overflowX: "auto",
+				border: "1px solid var(--border)",
+				borderRadius: "0.5rem",
+				_focusVisible: { outline: "2px solid var(--ring)", outlineOffset: "2px" },
+			})}
+		>
+			<table className={css({
+				width: "100%",
+				borderCollapse: "collapse",
+				fontSize: "0.875rem",
+				lineHeight: 1.45,
+				"& tbody tr": { borderTop: "1px solid var(--border)" },
+				"& tbody tr:nth-child(even)": { backgroundColor: "color-mix(in srgb, var(--muted) 28%, transparent)" },
+				"& tbody td:first-child": { fontWeight: 600 },
+			})}>{children}</table>
 		</div>
 	),
-	thead: ({ children }) => <thead className={css({ borderBottom: "1px solid var(--border)", backgroundColor: "color-mix(in srgb, var(--muted) 50%, transparent)" })}>{children}</thead>,
-	th: ({ children }) => <th className={css({ paddingInline: "0.75rem", paddingBlock: "0.5rem", textAlign: "left", fontWeight: 600 })}>{children}</th>,
-	td: ({ children }) => <td className={css({ borderBottom: "1px solid var(--border)", paddingInline: "0.75rem", paddingBlock: "0.5rem" })}>{children}</td>,
+	thead: ({ children }) => <thead className={css({ backgroundColor: "color-mix(in srgb, var(--muted) 60%, transparent)" })}>{children}</thead>,
+	th: ({ children, style }) => <th scope="col" style={style} className={cx(tableCellClass, css({ fontWeight: 650 }))}>{children}</th>,
+	td: ({ children, style }) => <td style={style} className={tableCellClass}>{children}</td>,
 };
 
 const reviewMarkClass = css({
