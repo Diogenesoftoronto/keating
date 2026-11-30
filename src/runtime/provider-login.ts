@@ -1,4 +1,6 @@
 import { join } from "node:path";
+import { MERCURY_2_PROFILE } from "../../packages/runtime-config/src/index.js";
+import { envApiKeyAuth } from "@earendil-works/pi-ai";
 
 import type {
   ApiKeyCredential as ModernApiKeyCredential,
@@ -86,9 +88,17 @@ function choiceFor(provider: LoginProvider): ProviderLoginChoice {
   };
 }
 
-/** Built-in catalog exposed by Pi, including its models.dev-generated providers. */
+function loginProviders(): readonly LoginProvider[] {
+  return [...builtinProviders(), {
+    id: "inception",
+    name: "Inception",
+    getModels: () => [MERCURY_2_PROFILE],
+    auth: { apiKey: envApiKeyAuth("Inception API key", ["INCEPTION_API_KEY"]) },
+  }];
+}
+
 export function interactiveProviderChoices(
-  providers: readonly LoginProvider[] = builtinProviders(),
+  providers: readonly LoginProvider[] = loginProviders(),
 ): ProviderLoginChoice[] {
   return providers
     .filter((provider) => methodsFor(provider).length > 0)
@@ -115,7 +125,7 @@ export async function loginProvider(
   ui: ProviderLoginUi,
   dependencies: ProviderLoginDependencies = {},
 ): Promise<ProviderLoginResult> {
-  const providers = dependencies.providers ?? builtinProviders();
+  const providers = dependencies.providers ?? loginProviders();
   const provider = providers.find((candidate) => candidate.id === providerId);
   if (!provider) throw new Error(`Unknown provider: ${providerId}`);
 

@@ -45,6 +45,14 @@ export const PROVIDERS: readonly ProviderDefinition[] = [
     requiresKey: true,
   },
   {
+    id: "inception",
+    label: "Inception",
+    description: "Mercury text models",
+    defaultModel: DEFAULT_MODELS.mobile.inception,
+    defaultBaseUrl: SERVICE_ENDPOINTS.inception,
+    requiresKey: true,
+  },
+  {
     id: "openrouter",
     label: "OpenRouter",
     description: "Models routed through OpenRouter",

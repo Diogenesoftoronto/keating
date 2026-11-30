@@ -12,7 +12,7 @@ import {
 } from "../core/teaching-episode-runner.js";
 import { configDir } from "../core/paths.js";
 import hyperteacher from "../pi/hyper-teacher/index.js";
-import { createNotOrganicProviderConfig } from "../pi/notorganic-provider.js";
+import registerKeatingProviders from "../pi/providers-extension.js";
 
 let failureStage = "initialization";
 
@@ -51,7 +51,7 @@ async function executeEpisode(request: TeachingEpisodeRequest): Promise<EpisodeE
   });
   const authStorage = AuthStorage.create(join(configDir(request.sourceCwd), "auth.json"));
   const modelRegistry = ModelRegistry.create(authStorage, join(configDir(request.sourceCwd), "models.json"));
-  modelRegistry.registerProvider("notorganic", createNotOrganicProviderConfig());
+  registerKeatingProviders(modelRegistry);
   const model = modelRegistry.find(request.provider, request.model);
   if (!model) throw new TeachingEpisodeError("episode_model_unavailable");
   const allowedTools: readonly string[] = request.mode === "teaching" ? TEACHING_EPISODE_TOOLS : [];

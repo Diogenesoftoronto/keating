@@ -234,6 +234,7 @@ exit 0
     ANTHROPIC_API_KEY: process.env.ANTHROPIC_API_KEY,
     ANTHROPIC_OAUTH_TOKEN: process.env.ANTHROPIC_OAUTH_TOKEN,
     OPENROUTER_API_KEY: process.env.OPENROUTER_API_KEY,
+    INCEPTION_API_KEY: process.env.INCEPTION_API_KEY,
     ZYPHRA_API_KEY: process.env.ZYPHRA_API_KEY
   };
   process.env.PATH = `${bindir}:${process.env.PATH ?? ""}`;
@@ -243,6 +244,7 @@ exit 0
   delete process.env.ANTHROPIC_API_KEY;
   delete process.env.ANTHROPIC_OAUTH_TOKEN;
   delete process.env.OPENROUTER_API_KEY;
+  delete process.env.INCEPTION_API_KEY;
   delete process.env.ZYPHRA_API_KEY;
 
   const previousError = console.error;

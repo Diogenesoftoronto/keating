@@ -16,6 +16,7 @@ const PROVIDERS: SetupChoice[] = [
   { label: "Not Organic Hosted", value: "notorganic", hint: "Balanced hosted inference; sign in with keating login" },
   { label: "OpenRouter (free)", value: "openrouter", hint: "Free models, no credit card required" },
   { label: "Zyphra Cloud", value: "zyphra", hint: "ZAYA1-8B local reasoning model" },
+  { label: "Inception", value: "inception", hint: "Mercury 2 text chat" },
   { label: "Google", value: "google", hint: "Recommended for best performance" },
   { label: "OpenAI", value: "openai" },
   { label: "Anthropic", value: "anthropic" },
@@ -27,6 +28,7 @@ const MODELS_BY_PROVIDER: Record<string, SetupChoice[]> = MODEL_CHOICES.cliSetup
 
 const THINKING: SetupChoice[] = [
   { label: "Medium", value: "medium", hint: "Recommended" },
+  { label: "Off", value: "off" },
   { label: "Low", value: "low" },
   { label: "High", value: "high" }
 ];

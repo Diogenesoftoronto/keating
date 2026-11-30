@@ -6,6 +6,7 @@ export type { RuntimeModelId } from "./model-identities.js";
 /** Intentional platform differences are independent defaults, not accidental drift. */
 export const DEFAULT_MODELS = {
   cli: {
+    inception: MODEL_IDS.mercury_2,
     notorganic: MODEL_IDS.inkling_2_small,
     openai: MODEL_IDS.gpt_5_5,
     google: MODEL_IDS.gemini_3_5_flash,
@@ -15,6 +16,7 @@ export const DEFAULT_MODELS = {
     minimax: MODEL_IDS.minimax_m2_7_highspeed,
   },
   mobile: {
+    inception: MODEL_IDS.mercury_2,
     openai: MODEL_IDS.gpt_5_4,
     anthropic: MODEL_IDS.claude_sonnet_4_6,
     google: MODEL_IDS.gemini_3_5_flash,
@@ -155,6 +157,7 @@ export const IMAGE_MODEL_IDS = {
 const SETUP_MODEL_LABELS: Record<string, string> = {
   [MODEL_IDS.minimax_m2_7_highspeed]: "MiniMax M2.7 Highspeed",
   [MINIMAX_M31_FLASH_PROFILE.id]: MINIMAX_M31_FLASH_PROFILE.name,
+  [MERCURY_2_PROFILE.id]: MERCURY_2_PROFILE.name,
   [MODEL_IDS.balanced]: "Balanced",
   [MODEL_IDS.inkling_2_small]: "Inkling 2 Small",
   [MODEL_IDS.zyphra_zaya1_8b]: "ZAYA1-8B",
@@ -236,8 +239,10 @@ const minimaxSetupChoices = menu([
 export const MODEL_CHOICES = {
   cliSetup: {
     minimax: minimaxSetupChoices,
+    inception: [setupChoice(DEFAULT_MODELS.cli.inception)],
     notorganic: menu([
       setupChoice(DEFAULT_MODELS.cli.notorganic, "Five-minute device-bound capability"),
+      setupChoice(MERCURY_2_PROFILE.id),
     ]),
     zyphra: menu([
       setupChoice(DEFAULT_MODELS.cli.zyphra, "Recommended"),
@@ -278,6 +283,7 @@ export const MODEL_CHOICES = {
   },
   piSetup: {
     minimax: minimaxSetupChoices,
+    inception: [setupChoice(DEFAULT_MODELS.cli.inception)],
     zyphra: menu([
       setupChoice(DEFAULT_MODELS.cli.zyphra, "Recommended"),
       setupChoice("custom", "Type a model name"),

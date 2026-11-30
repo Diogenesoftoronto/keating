@@ -8,6 +8,7 @@ import { info } from "./ui-helpers.js";
 const SETUP_PROVIDERS: SetupChoice[] = [
   { label: "OpenRouter (free)", value: "openrouter", hint: "Free models, no credit card required" },
   { label: "Zyphra Cloud", value: "zyphra", hint: "ZAYA1-8B reasoning model" },
+  { label: "Inception", value: "inception", hint: "Mercury 2 text chat" },
   { label: "Google", value: "google", hint: "Gemini models" },
   { label: "OpenAI", value: "openai" },
   { label: "Anthropic", value: "anthropic" },
@@ -19,6 +20,7 @@ const SETUP_MODELS_BY_PROVIDER: Record<string, SetupChoice[]> = MODEL_CHOICES.pi
 
 const SETUP_THINKING: SetupChoice[] = [
   { label: "Medium", value: "medium", hint: "Recommended" },
+  { label: "Off", value: "off" },
   { label: "Low", value: "low" },
   { label: "High", value: "high" }
 ];
@@ -81,7 +83,8 @@ export async function runKeatingSetupInTui(ctx: any): Promise<void> {
   }
 
   const models = SETUP_MODELS_BY_PROVIDER[defaultProvider] ?? SETUP_MODELS_BY_PROVIDER.custom;
-  const modelChoice = await selectSetupChoice(ctx, "Keating setup: choose default model", models, current.pi.defaultModel ?? models[0]?.value);
+  const currentModel = defaultProvider === current.pi.defaultProvider ? current.pi.defaultModel : undefined;
+  const modelChoice = await selectSetupChoice(ctx, "Keating setup: choose default model", models, currentModel);
   if (!modelChoice) {
     info(ctx, "Setup cancelled.");
     return;
@@ -143,6 +146,10 @@ export async function runKeatingSetupInTui(ctx: any): Promise<void> {
   ].join("\n"));
 
   if (!providerIsConfigured(ctx.cwd, envWithProviderAliases(process.env), defaultProvider)) {
+    if (defaultProvider === "inception") {
+      info(ctx, "Saved setup. Set INCEPTION_API_KEY before starting Keating, or connect Inception from the OpenTUI model picker.");
+      return;
+    }
     ctx.ui.setEditorText?.(`/login ${defaultProvider}`);
     info(ctx, `Saved setup. No ${defaultProvider} credentials found; press Enter to run /login ${defaultProvider}.`);
   } else {

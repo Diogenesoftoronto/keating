@@ -1,6 +1,6 @@
 import type { AgentStreamEvent } from "@keating/learner-contracts";
 
-export const NATIVE_PROVIDER_IDS = ["openai", "anthropic", "google", "openrouter", "minimax", "custom", "litert"] as const;
+export const NATIVE_PROVIDER_IDS = ["openai", "anthropic", "google", "inception", "openrouter", "minimax", "custom", "litert"] as const;
 export type ProviderId = (typeof NATIVE_PROVIDER_IDS)[number];
 
 export type MessageRole = "user" | "assistant";

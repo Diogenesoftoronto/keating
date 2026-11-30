@@ -39,7 +39,7 @@ import { registerKeatingTools, setActiveCtx } from "./tools/index.js";
 import { registerSpeechTool } from "./tools/speech.js";
 import { feedbackOnlyTopics } from "./tools/shared.js";
 import { registerPiUiActionCommand } from "../../tui/ui/rpc-action-transport.js";
-import registerNotOrganicProvider from "../notorganic-provider-extension.js";
+import registerKeatingProviders from "../providers-extension.js";
 import { activeTeachingPrompt, teachingBasePrompt } from "../../core/teaching-evolution.js";
 import { appendLearnerContext, loadLearnerContext, stripLearnerContext } from "../../core/learner-context.js";
 import { createCliMemoryAdmissionController } from "../../judgement/cli-memory-admission.js";
@@ -73,7 +73,7 @@ export default function hyperteacher(pi: any): void {
     memoryAdmission = undefined;
     memoryAdmissionCwd = undefined;
   });
-  if (typeof pi.registerProvider === "function") registerNotOrganicProvider(pi);
+  if (typeof pi.registerProvider === "function") registerKeatingProviders(pi);
   registerPiUiActionCommand(pi);
 
   pi.registerCommand("plan", {

@@ -46,6 +46,7 @@ export const FALLBACK_PI_MODELS: Record<string, string> = {
   anthropic: DEFAULT_MODELS.cli.anthropic,
   openrouter: DEFAULT_MODELS.cli.openrouter,
   zyphra: DEFAULT_MODELS.cli.zyphra,
+  inception: DEFAULT_MODELS.cli.inception,
 	minimax: DEFAULT_MODELS.cli.minimax
 };
 

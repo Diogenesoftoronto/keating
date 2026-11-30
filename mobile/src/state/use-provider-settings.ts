@@ -21,6 +21,7 @@ export const emptyKeyStatus: KeyStatus = {
   openai: false,
   anthropic: false,
   google: false,
+  inception: false,
   openrouter: false,
   minimax: false,
   custom: false,

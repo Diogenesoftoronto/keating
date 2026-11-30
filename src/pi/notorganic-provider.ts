@@ -9,8 +9,7 @@ import {
   type SimpleStreamOptions
 } from "@earendil-works/pi-ai/compat";
 import type { ProviderConfig } from "@earendil-works/pi-coding-agent";
-import { FLINT_PREVIEW_PROFILE, INKLING_2_SMALL_PROFILE } from "../../packages/runtime-config/src/index.js";
-import { TUTOR_CONSULTATION_SCOPE } from "../../shared/tutor-consultation.js";
+import { FLINT_PREVIEW_PROFILE, INKLING_2_SMALL_PROFILE, MERCURY_2_PROFILE } from "../../packages/runtime-config/src/index.js";
 
 import {
   createNotOrganicDpopProof,
@@ -19,6 +18,7 @@ import {
   NOTORGANIC_DEFAULT_MAX_COST_MICROUSD,
   NOTORGANIC_MODEL_ID,
   NOTORGANIC_PROVIDER_ID,
+  notOrganicLoginCommand,
   parseNotOrganicLoginScope,
   parseNotOrganicPrivateJwk,
   resolveNotOrganicIssuer
@@ -100,7 +100,7 @@ function assertCapability(env: Record<string, string> | undefined, now: () => nu
   }
   const expiresAt = Number(env[NOTORGANIC_AUTH_ENV.expiresAt]);
   if (!Number.isFinite(expiresAt) || expiresAt <= now()) {
-    const login = `keating login${scopes.has(`infer:${FLINT_PREVIEW_PROFILE.id}`) ? ` --model=${FLINT_PREVIEW_PROFILE.id}` : ""}${scopes.has("infer:balanced") && !scopes.has(`infer:${NOTORGANIC_MODEL_ID}`) ? " --model=balanced" : ""}${scopes.has(TUTOR_CONSULTATION_SCOPE) ? " --tutor" : ""}${scopes.has("judgement:evaluate") ? " --judgement" : ""}`;
+    const login = notOrganicLoginCommand(env[NOTORGANIC_AUTH_ENV.scope]);
     throw new Error(
       `Your five-minute Not Organic capability expired. Run \`${login}\` again; this CLI does not invent a refresh token.`
     );
@@ -275,6 +275,11 @@ export function createNotOrganicProviderConfig(
       {
         ...NOTORGANIC_FLINT_MODEL,
         input: [...NOTORGANIC_FLINT_MODEL.input],
+        api: NOTORGANIC_PI_API
+      },
+      {
+        ...MERCURY_2_PROFILE,
+        input: [...MERCURY_2_PROFILE.input],
         api: NOTORGANIC_PI_API
       }
     ],

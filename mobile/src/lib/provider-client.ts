@@ -1,4 +1,4 @@
-import { API_VERSIONS, MINIMAX_M31_FLASH_PROFILE } from "@keating/runtime-config";
+import { API_VERSIONS, MERCURY_2_PROFILE, MINIMAX_M31_FLASH_PROFILE, SERVICE_ENDPOINTS } from "@keating/runtime-config";
 import {
   anthropicMaxTokens,
   anthropicThinkingBudget,
@@ -57,7 +57,7 @@ export type ProviderToolContinuation =
   | { provider: "openai"; previousResponseId: string; results: ProviderToolResult[] }
   | { provider: "anthropic"; exchanges: Array<{ assistantContent: Array<Record<string, unknown>>; results: ProviderToolResult[] }> }
   | { provider: "google"; exchanges: Array<{ modelContent: Record<string, unknown>; results: ProviderToolResult[] }> }
-  | { provider: "openrouter" | "minimax" | "custom"; exchanges: Array<{ assistantMessage: Record<string, unknown>; results: ProviderToolResult[] }> };
+  | { provider: "inception" | "openrouter" | "minimax" | "custom"; exchanges: Array<{ assistantMessage: Record<string, unknown>; results: ProviderToolResult[] }> };
 
 const MAX_HISTORY_MESSAGES = 40;
 
@@ -331,6 +331,24 @@ function chatHistoryMessages(
   });
 }
 
+function chatReasoningParameters(provider: "inception" | "openrouter" | "minimax" | "custom", level: ReasoningLevel) {
+  if (provider === "minimax") {
+    const effort = MINIMAX_M31_FLASH_PROFILE.thinkingLevelMap[level];
+    return effort ? { reasoning_effort: effort } : {};
+  }
+  if (provider === "inception") {
+    const effort = level === "low" || level === "medium" || level === "high"
+      ? level : MERCURY_2_PROFILE.thinkingLevelMap[level];
+    return { reasoning_effort: effort };
+  }
+  if (provider === "openrouter") {
+    const effort = openRouterReasoningEffort(level);
+    return effort ? { reasoning: { effort } } : {};
+  }
+  const effort = openAiReasoningEffort(level);
+  return effort ? { reasoning_effort: effort } : {};
+}
+
 export function buildProviderRequest(
   settings: ProviderSettings,
   apiKey: string | null,
@@ -488,12 +506,11 @@ export function buildProviderRequest(
     };
   }
 
+  if (settings.provider === "inception" && history.some(message =>
+    message.attachments?.some(attachment => attachment.encoding !== "text"))) {
+    throw new Error("Inception chat accepts text attachments only. Use extracted text or select a model that supports the attachment.");
+  }
   const directMiniMax = settings.provider === MINIMAX_M31_FLASH_PROFILE.provider;
-  const chatEffort = settings.provider === "openrouter"
-    ? openRouterReasoningEffort(reasoningLevel)
-    : directMiniMax
-      ? MINIMAX_M31_FLASH_PROFILE.thinkingLevelMap[reasoningLevel]
-      : openAiReasoningEffort(reasoningLevel);
   if (apiKey) commonHeaders.Authorization = `Bearer ${apiKey}`;
   if (settings.provider === "openrouter") {
     commonHeaders["HTTP-Referer"] = "https://keating.help";
@@ -501,7 +518,7 @@ export function buildProviderRequest(
   }
 
   return {
-    url: openAiChatUrl(directMiniMax ? MINIMAX_M31_FLASH_PROFILE.baseUrl : settings.baseUrl),
+    url: openAiChatUrl(directMiniMax ? MINIMAX_M31_FLASH_PROFILE.baseUrl : settings.provider === "inception" ? SERVICE_ENDPOINTS.inception : settings.baseUrl),
     init: {
       method: "POST",
       headers: commonHeaders,
@@ -511,11 +528,7 @@ export function buildProviderRequest(
         ...(supportsTemperature ? { temperature: settings.temperature } : {}),
         ...(directMiniMax ? { max_completion_tokens: 4096 } : {}),
         ...(directMiniMax && stream ? { stream_options: { include_usage: true } } : {}),
-        ...(chatEffort
-          ? settings.provider === "openrouter"
-            ? { reasoning: { effort: chatEffort } }
-            : { reasoning_effort: chatEffort }
-          : {}),
+        ...chatReasoningParameters(settings.provider, reasoningLevel),
         ...(stream ? { stream: true } : {}),
         messages: [
           { role: "system", content: systemPrompt },
@@ -700,7 +713,7 @@ export type ProviderAssistantTurn =
   | { provider: "openai"; previousResponseId: string }
   | { provider: "anthropic"; assistantContent: Array<Record<string, unknown>> }
   | { provider: "google"; modelContent: Record<string, unknown> }
-  | { provider: "openrouter" | "minimax" | "custom"; assistantMessage: Record<string, unknown> };
+  | { provider: "inception" | "openrouter" | "minimax" | "custom"; assistantMessage: Record<string, unknown> };
 
 export interface ProviderRound {
   text: string;

@@ -101,6 +101,17 @@ describe("buildProviderRequest", () => {
     expect(JSON.parse(String(request.init.body)).temperature).toBe(settingsForProvider("openai").temperature);
   });
 
+  it("routes Mercury 2 to Inception with streaming and supported reasoning levels", () => {
+    const settings = settingsForProvider("inception");
+    for (const [level, effort] of [["off", "instant"], ["minimal", "low"], ["low", "low"], ["medium", "medium"], ["high", "high"], ["xhigh", "high"]] as const) {
+      const request = buildProviderRequest(settings, "inception-key", messages, { stream: true, reasoningLevel: level });
+      expect(request.url).toBe("https://api.inceptionlabs.ai/v1/chat/completions");
+      expect(new Headers(request.init.headers).get("Authorization")).toBe("Bearer inception-key");
+      expect(JSON.parse(String(request.init.body))).toMatchObject({ model: "mercury-2", reasoning_effort: effort, stream: true });
+    }
+    expect(() => buildProviderRequest(settings, "key", [attachmentMessage])).toThrow("accepts text attachments only");
+  });
+
   it("uses OpenRouter's nested reasoning effort shape", () => {
     const request = buildProviderRequest(settingsForProvider("openrouter"), "key", messages, {
       reasoningLevel: "xhigh",
@@ -292,16 +303,16 @@ describe("buildProviderRequest", () => {
     ]);
   });
 
-  it("declares and continues OpenAI-compatible tool calls", () => {
+  it.each(["openrouter", "inception"] as const)("declares and continues %s tool calls", (provider) => {
     const assistantMessage = {
       role: "assistant",
       content: null,
       tool_calls: [{ id: "call-1", type: "function", function: { name: tool.name, arguments: '{"topic":"closures"}' } }],
     };
     const body = JSON.parse(String(buildProviderRequest(
-      settingsForProvider("openrouter"), "key", messages, {
+      settingsForProvider(provider), "key", messages, {
         tools: [tool],
-        continuation: { provider: "openrouter", exchanges: [{ assistantMessage, results: [result] }] },
+        continuation: { provider, exchanges: [{ assistantMessage, results: [result] }] },
       },
     ).init.body));
     expect(body.tools[0]).toEqual({ type: "function", function: tool });
@@ -499,17 +510,17 @@ describe("requestProviderRound", () => {
     expect(round.assistantTurn).toEqual({ provider: "google", modelContent: content });
   });
 
-  it("retains an OpenAI-compatible assistant tool-call message", async () => {
+  it.each(["openrouter", "inception"] as const)("retains a %s assistant tool-call message", async (provider) => {
     const message = {
       content: null,
       tool_calls: [{ id: "call-1", type: "function", function: { name: tool.name, arguments: '{"topic":"closures"}' } }],
     };
-    const round = await requestProviderRound(settingsForProvider("openrouter"), "key", messages, {
+    const round = await requestProviderRound(settingsForProvider(provider), "key", messages, {
       tools: [tool],
       fetchImpl: async () => new Response(JSON.stringify({ choices: [{ message, finish_reason: "tool_calls" }] })),
     });
     expect(round.calls).toHaveLength(1);
-    expect(round.assistantTurn).toEqual({ provider: "openrouter", assistantMessage: { role: "assistant", ...message } });
+    expect(round.assistantTurn).toEqual({ provider, assistantMessage: { role: "assistant", ...message } });
   });
 
   it("supports Gemini's optional function-call id without inventing a provider correlation id", async () => {

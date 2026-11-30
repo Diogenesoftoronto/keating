@@ -137,6 +137,20 @@ describe("Not Organic CLI public-client login", () => {
     });
     expect(result.model).toBe("balanced"); expect(result.scope).toBe("infer:balanced");
   });
+  test("Mercury 2 requests its exact capability and preserves selected guardrail grants on reconnect", async () => {
+    const cwd = await temporaryProject();
+    const scope = "infer:mercury-2 infer:ampersand-tutor-v0.1 judgement:evaluate";
+    let authorization = "";
+    const result = await loginNotOrganic(cwd, { onAuth: ({ url }) => { authorization = url; } }, {
+      model: "mercury-2", tutor: true, judgement: true, callbackListenerFactory: listenerFactory(),
+      fetch: async () => Response.json({ access_token: "mercury-fixture-token", token_type: "DPoP", expires_in: 300, scope }),
+    });
+    expect(new URL(authorization).searchParams.get("scope")).toBe(scope);
+    expect(result.model).toBe("mercury-2");
+    expect(result.message).toContain("keating login --model=mercury-2 --tutor --judgement");
+    expect(notOrganicAuthStatus(cwd).scope).toBe(scope);
+    expect(parseNotOrganicLoginScope("infer:balanced infer:mercury-2")).toBeUndefined();
+  });
   test.each([false, true])("fresh Flint login requests only the selected model (judgement %s)", async (judgement) => {
     const cwd = await temporaryProject();
     let authorizationUrl = "";
@@ -515,7 +529,7 @@ describe("Not Organic DPoP and provider contract", () => {
     })).rejects.toThrow("five-minute Not Organic capability expired");
   });
 
-  test.each([{ index: 0, id: NOTORGANIC_MODEL_ID, scope: NOTORGANIC_SCOPE }, { index: 1, id: "balanced", scope: "infer:balanced" }, { index: 2, id: "flint", scope: NOTORGANIC_FLINT_SCOPE }])(
+  test.each([{ index: 0, id: NOTORGANIC_MODEL_ID, scope: NOTORGANIC_SCOPE }, { index: 1, id: "balanced", scope: "infer:balanced" }, { index: 2, id: "flint", scope: NOTORGANIC_FLINT_SCOPE }, { index: 3, id: "mercury-2", scope: "infer:mercury-2" }])(
     "serializes system and tool roles with protected account headers for $id", async ({ index, id, scope }) => {
     const originalFetch = globalThis.fetch;
     let requestHeaders: Headers | undefined;
@@ -594,7 +608,8 @@ describe("Not Organic DPoP and provider contract", () => {
       expect(requestBody?.max_completion_tokens).toBe(4096);
       expect(requestBody).not.toHaveProperty("max_tokens");
       expect(requestBody?.temperature).toBe(id === "flint" ? 0 : 0.7);
-      expect(requestBody).not.toHaveProperty("reasoning_effort");
+      if (id === "mercury-2") expect(requestBody?.reasoning_effort).toBe("instant");
+      else expect(requestBody).not.toHaveProperty("reasoning_effort");
       expect(requestBody).not.toHaveProperty("store");
       expect(done?.type === "done" ? done.message.api : undefined).toBe(NOTORGANIC_PI_API);
       expect(events.every((event) => !("partial" in event) || event.partial.api === NOTORGANIC_PI_API)).toBe(true);
@@ -613,6 +628,8 @@ describe("Not Organic DPoP and provider contract", () => {
     };
     await expect(createNotOrganicRequestHeaders({ accessToken: "balanced-capability", env,
       model: "flint", url: "https://gateway.test/v1/chat/completions" })).rejects.toThrow("fresh consent");
+    await expect(createNotOrganicRequestHeaders({ accessToken: "inkling-capability", env,
+      model: "mercury-2", url: "https://gateway.test/v1/chat/completions" })).rejects.toThrow("fresh consent");
     await expect(createNotOrganicRequestHeaders({ accessToken: "flint-capability", env: { ...env, [NOTORGANIC_AUTH_ENV.scope]: NOTORGANIC_FLINT_SCOPE },
       model: "balanced", url: "https://gateway.test/v1/chat/completions" })).rejects.toThrow("fresh consent");
   });
@@ -625,7 +642,8 @@ describe("Not Organic DPoP and provider contract", () => {
       apiKey: "$NOTORGANIC_ACCESS_TOKEN",
       api: NOTORGANIC_PI_API
     });
-    expect(config.models).toHaveLength(3);
+    expect(config.models).toHaveLength(4);
+    expect(config.models?.[3]).toMatchObject({ id: "mercury-2", name: "Mercury 2", input: ["text"], api: NOTORGANIC_PI_API });
     expect(config.models?.[1]).toMatchObject({ id: "balanced", name: "Not Organic Balanced" });
     expect(config.models?.[2]).toMatchObject({ id: "flint", name: "Flint (preview)", contextWindow: 12288,
       maxTokens: 4096, reasoning: false, api: NOTORGANIC_PI_API, compat: { maxTokensField: "max_completion_tokens" } });
@@ -721,18 +739,22 @@ describe("Not Organic CLI argument safety", () => {
     expect(existsSync(notOrganicAuthPath(cwd))).toBe(false);
   }, CLI_TEST_TIMEOUT_MS);
 
-  test("Flint selection reaches fresh authorization in both CLI argument forms", async () => {
+  test.each(["flint", "mercury-2"])("%s selection reaches fresh authorization in both CLI argument forms", async (model) => {
     const cwd = await temporaryProject();
-    for (const args of [["--model=flint"], ["--model", "flint"]]) {
+    for (const args of [[`--model=${model}`], ["--model", model]]) {
       const result = spawnSync(process.execPath, [cliEntry, "login", "--manual", ...args], {
         cwd, encoding: "utf8", input: "not-a-callback", timeout: 15_000, env: { ...process.env, NO_COLOR: "1" },
       });
       expect(result.status).toBe(1);
       const authorization = result.stdout.match(/https:\/\/id\.notorganic\.info\/authorize\?[^\s]+/u)?.[0];
       expect(authorization).toBeDefined();
-      expect(new URL(authorization!).searchParams.get("scope")).toBe(NOTORGANIC_FLINT_SCOPE);
+      expect(new URL(authorization!).searchParams.get("scope")).toBe(`infer:${model}`);
       expect(existsSync(notOrganicAuthPath(cwd))).toBe(false);
     }
+  }, CLI_TEST_TIMEOUT_MS);
+
+  test("ambiguous or unknown model requests are rejected before authorization", async () => {
+    const cwd = await temporaryProject();
     for (const args of [["--model=flint", "--status"], ["--model=unknown"], ["--model"], ["--model=flint", "--model=balanced"]]) {
       const result = runCli(cwd, "login", ...args);
       expect(result.status).toBe(1);

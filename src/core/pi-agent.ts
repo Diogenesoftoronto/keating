@@ -5,7 +5,7 @@ import { loadKeatingConfig, mergePiDefaultsWithOverrides } from "./config.js";
 import { configDir } from "./paths.js";
 import {
   detectAiRuntime,
-  resolveNotOrganicProviderExtensionPath,
+  resolvePiProviderExtensionPath,
   selectAuthenticatedProvider,
   syncExtraProviders
 } from "../runtime/pi.js";
@@ -37,9 +37,9 @@ export async function piComplete(cwd: string, prompt: string, options: PiComplet
   }
   const selectedRuntime = runtime.selected;
 
-  const providerExtensionPath = resolveNotOrganicProviderExtensionPath();
+  const providerExtensionPath = resolvePiProviderExtensionPath();
   if (!existsSync(providerExtensionPath)) {
-    throw new Error(`Missing built Not Organic provider extension: ${providerExtensionPath}. Run bun run build before using noninteractive completions.`);
+    throw new Error(`Missing Keating provider extension: ${providerExtensionPath}. Run bun run build before using noninteractive completions.`);
   }
   // Keep ambient/project extensions disabled. This explicit provider extension
   // is the only extension loaded for deterministic noninteractive completions.

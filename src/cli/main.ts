@@ -1,4 +1,4 @@
-import { DEFAULT_MODELS, FLINT_PREVIEW_PROFILE } from "../../packages/runtime-config/src/index.js";
+import { DEFAULT_MODELS, MERCURY_2_PROFILE } from "../../packages/runtime-config/src/index.js";
 import { relative } from "node:path";
 import { join, resolve } from "node:path";
 import { spawn } from "node:child_process";
@@ -61,6 +61,9 @@ import {
 import {
   loginNotOrganic,
   logoutNotOrganic,
+  isNotOrganicLoginModel,
+  notOrganicLoginCommand,
+  NOTORGANIC_LOGIN_MODELS,
   NOTORGANIC_MODEL_ID,
   NOTORGANIC_PROVIDER_ID,
   notOrganicAuthStatus
@@ -214,13 +217,14 @@ function validateNotOrganicProvider(provider: string, command: "login" | "logout
 
 function printNotOrganicLoginUsage(): void {
   console.log([
-    "Usage: keating login [notorganic] [--manual|--headless] [--model=inkling-2-small|balanced|flint] [--tutor] [--judgement] | --status",
+    `Usage: keating login [notorganic] [--manual|--headless] [--model=${NOTORGANIC_LOGIN_MODELS.join("|")}] [--tutor] [--judgement] | --status`,
     "",
     `Connect a five-minute Not Organic infer:${NOTORGANIC_MODEL_ID} capability.`,
     "  --manual, --headless  Print the URL and read the callback from stdin",
     "  --judgement           Also request judgement:evaluate access",
     "  --tutor               Also request fresh Ampersand Tutor consultation consent",
     "  --model=flint         Request fresh Flint preview consent (gateway activation required)",
+    `  --model=${MERCURY_2_PROFILE.id}     Authorize Mercury 2 text chat through Not Organic`,
     "  --status              Show the current capability status",
     "  --help, -h            Show this help without starting login"
   ].join("\n"));
@@ -313,8 +317,7 @@ function printNotOrganicStatus(cwd: string): void {
   const status = notOrganicAuthStatus(cwd);
   if (status.expired) {
     console.log(`${color.sepia}Not Organic is not configured: the stored five-minute capability expired.${color.reset}`);
-    const judgement = status.scope?.split(" ").includes("judgement:evaluate");
-    console.log(`Run ${color.primary}keating login${judgement ? " --judgement" : ""}${color.reset} to reconnect.`);
+    console.log(`Run ${color.primary}${notOrganicLoginCommand(status.scope)}${color.reset} to reconnect.`);
     return;
   }
   if (!status.configured) {
@@ -334,7 +337,7 @@ async function runLoginCommand(cwd: string, args: string[]): Promise<void> {
   args = args.filter((arg, index, all) => {
     if (arg === "--model") {
       const value = all[index + 1];
-      if (!value || value.startsWith("-")) throw new Error("--model requires inkling-2-small, balanced, or flint.");
+      if (!value || value.startsWith("-")) throw new Error(`--model requires one of ${NOTORGANIC_LOGIN_MODELS.join(", ")}.`);
       modelSelections.push(value);
       return false;
     }
@@ -344,7 +347,7 @@ async function runLoginCommand(cwd: string, args: string[]): Promise<void> {
   });
   if (modelSelections.length > 1) throw new Error("Specify --model only once.");
   const model = modelSelections[0] ?? NOTORGANIC_MODEL_ID;
-  if (model !== NOTORGANIC_MODEL_ID && model !== "balanced" && model !== FLINT_PREVIEW_PROFILE.id) throw new Error("--model requires inkling-2-small, balanced, or flint.");
+  if (!isNotOrganicLoginModel(model)) throw new Error(`--model requires one of ${NOTORGANIC_LOGIN_MODELS.join(", ")}.`);
   const knownFlags = new Set(["--manual", "--headless", "--status", "--judgement", "--tutor"]);
   const unknownFlag = args.find((arg) => arg.startsWith("-") && !knownFlags.has(arg));
   if (unknownFlag) throw unknownNotOrganicOption("login", unknownFlag);
@@ -732,7 +735,8 @@ async function setupProject(cwd: string, args: string[]): Promise<void> {
   await writeKeatingConfig(cwd, next);
   console.log(`${color.ok}Wrote ${relative(cwd, configPath(cwd))}${color.reset}`);
   if (next.pi.defaultProvider === NOTORGANIC_PROVIDER_ID) {
-    console.log(`Run ${color.primary}keating login${color.reset} to connect the five-minute infer:balanced capability.`);
+    const login = notOrganicLoginCommand(`infer:${next.pi.defaultModel}`);
+    console.log(`Run ${color.primary}${login}${color.reset} to authorize the selected hosted model for five minutes.`);
   }
   console.log(`Run ${color.primary}keating doctor${color.reset} to verify the runtime, then ${color.primary}keating shell${color.reset}.`);
 }

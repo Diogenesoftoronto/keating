@@ -1,4 +1,4 @@
-import { SERVICE_ENDPOINTS, SPENDING_LIMITS, DEFAULT_MODELS, FLINT_PREVIEW_PROFILE } from "../../packages/runtime-config/src/index.js";
+import { SERVICE_ENDPOINTS, SPENDING_LIMITS, DEFAULT_MODELS, FLINT_PREVIEW_PROFILE, MERCURY_2_PROFILE } from "../../packages/runtime-config/src/index.js";
 import { randomBytes, randomUUID, webcrypto } from "node:crypto";
 import { createServer, type Server } from "node:http";
 import type { AddressInfo } from "node:net";
@@ -16,7 +16,11 @@ export const NOTORGANIC_SCOPE = `infer:${DEFAULT_MODELS.cli.notorganic}` as cons
 export const NOTORGANIC_JUDGEMENT_LOGIN_SCOPE = `${NOTORGANIC_SCOPE} judgement:evaluate` as const;
 export const NOTORGANIC_FLINT_SCOPE = `infer:${FLINT_PREVIEW_PROFILE.id}` as const;
 export const NOTORGANIC_FLINT_JUDGEMENT_SCOPE = `${NOTORGANIC_FLINT_SCOPE} judgement:evaluate` as const;
-export type NotOrganicLoginModel = typeof NOTORGANIC_MODEL_ID | typeof FLINT_PREVIEW_PROFILE.id | "balanced";
+export const NOTORGANIC_LOGIN_MODELS = [NOTORGANIC_MODEL_ID, "balanced", FLINT_PREVIEW_PROFILE.id, MERCURY_2_PROFILE.id] as const;
+export type NotOrganicLoginModel = typeof NOTORGANIC_LOGIN_MODELS[number];
+export function isNotOrganicLoginModel(model: string): model is NotOrganicLoginModel {
+  return NOTORGANIC_LOGIN_MODELS.some(id => id === model);
+}
 export type NotOrganicLoginScope = `infer:${NotOrganicLoginModel}${"" | " judgement:evaluate" | ` ${typeof TUTOR_CONSULTATION_SCOPE}` | ` ${typeof TUTOR_CONSULTATION_SCOPE} judgement:evaluate`}`;
 export const NOTORGANIC_DEFAULT_ISSUER: string = SERVICE_ENDPOINTS.notorganic.api;
 export const NOTORGANIC_DEFAULT_AUTHORIZATION_URL: string = SERVICE_ENDPOINTS.notorganic.authorization;
@@ -433,13 +437,21 @@ export function parseNotOrganicLoginScope(value: unknown): NotOrganicLoginScope 
   if (typeof value !== "string") return undefined;
   const scopes = value.split(" ");
   if (scopes.some(scope => !scope) || new Set(scopes).size !== scopes.length) return undefined;
-  const models = [NOTORGANIC_MODEL_ID, "balanced", FLINT_PREVIEW_PROFILE.id] as const;
-  const selected = models.filter(model => scopes.includes(`infer:${model}`));
+  const selected = NOTORGANIC_LOGIN_MODELS.filter(model => scopes.includes(`infer:${model}`));
   if (selected.length !== 1) return undefined;
   const model = selected[0]!;
   const allowed = new Set([`infer:${model}`, TUTOR_CONSULTATION_SCOPE, "judgement:evaluate"]);
   if (scopes.some(scope => !allowed.has(scope))) return undefined;
   return [`infer:${model}`, ...(scopes.includes(TUTOR_CONSULTATION_SCOPE) ? [TUTOR_CONSULTATION_SCOPE] : []), ...(scopes.includes("judgement:evaluate") ? ["judgement:evaluate"] : [])].join(" ") as NotOrganicLoginScope;
+}
+
+/** Reconnect using the same model and optional grants as the previous login. */
+export function notOrganicLoginCommand(scope: unknown): string {
+  const scopes = parseNotOrganicLoginScope(scope)?.split(" ") ?? [];
+  const model = NOTORGANIC_LOGIN_MODELS.find(id => scopes.includes(`infer:${id}`));
+  return ["keating login", ...(model && model !== NOTORGANIC_MODEL_ID ? [`--model=${model}`] : []),
+    ...(scopes.includes(TUTOR_CONSULTATION_SCOPE) ? ["--tutor"] : []),
+    ...(scopes.includes("judgement:evaluate") ? ["--judgement"] : [])].join(" ");
 }
 
 function parseTokenResponse(value: unknown, requestedScope: NotOrganicLoginScope): NotOrganicTokenResponse {
@@ -494,7 +506,7 @@ export async function loginNotOrganic(
   const fetcher = options.fetch ?? globalThis.fetch;
   const now = options.now ?? Date.now;
   const model = options.model ?? NOTORGANIC_MODEL_ID;
-  if (model !== NOTORGANIC_MODEL_ID && model !== "balanced" && model !== FLINT_PREVIEW_PROFILE.id) throw new Error("Unsupported Not Organic CLI model.");
+  if (!isNotOrganicLoginModel(model)) throw new Error("Unsupported Not Organic CLI model.");
   const requestedScope = parseNotOrganicLoginScope([`infer:${model}`, ...(options.tutor ? [TUTOR_CONSULTATION_SCOPE] : []), ...(options.judgement ? ["judgement:evaluate"] : [])].join(" "))!;
   const maxCostMicrousd = validateMaxCost(
     options.maxCostMicrousd ?? NOTORGANIC_DEFAULT_MAX_COST_MICROUSD
@@ -595,7 +607,7 @@ export async function loginNotOrganic(
       expiresAt,
       expiresInSeconds: NOTORGANIC_CAPABILITY_SECONDS,
       authPath: notOrganicAuthPath(cwd),
-      message: `Not Organic ${options.judgement ? "inference and judgement are" : "inference is"} authorized for this session.${model === FLINT_PREVIEW_PROFILE.id ? " Flint is a preview and remains unavailable until the gateway enables it." : ""} The DPoP-bound capability expires in 300 seconds; run \`keating login${model !== NOTORGANIC_MODEL_ID ? ` --model=${model}` : ""}${options.tutor ? " --tutor" : ""}${options.judgement ? " --judgement" : ""}\` again after it expires.`
+      message: `Not Organic ${options.judgement ? "inference and judgement are" : "inference is"} authorized for this session.${model === FLINT_PREVIEW_PROFILE.id ? " Flint is a preview and remains unavailable until the gateway enables it." : ""} The DPoP-bound capability expires in 300 seconds; run \`${notOrganicLoginCommand(requestedScope)}\` again after it expires.`
     };
   } finally {
     callbacks.signal?.removeEventListener("abort", abortManualInput);

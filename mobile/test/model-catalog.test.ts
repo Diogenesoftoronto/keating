@@ -150,6 +150,7 @@ describe("models.dev mobile catalog", () => {
       openai: "openai-responses",
       anthropic: "anthropic-messages",
       google: "google-generative-ai",
+      inception: "openai-chat-completions",
       openrouter: "openai-chat-completions",
       minimax: "openai-chat-completions",
       custom: "openai-chat-completions",
@@ -159,6 +160,8 @@ describe("models.dev mobile catalog", () => {
     expect(isNativeTransportCompatible("openai", "text-embedding-3-small")).toBe(false);
     expect(isNativeTransportCompatible("google", "gemini-3.5-flash")).toBe(true);
     expect(isNativeTransportCompatible("google", "gemini-3.5-live-translate-preview")).toBe(false);
+    expect(isNativeTransportCompatible("inception", "mercury-2")).toBe(true);
+    expect(isNativeTransportCompatible("inception", "mercury-edit-2")).toBe(false);
     expect(isNativeTransportCompatible("openrouter", "openai/gpt-image-2")).toBe(false);
   });
 

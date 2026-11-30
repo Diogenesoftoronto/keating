@@ -161,6 +161,27 @@ rejects value-named model references there, while documenting exact frozen data
 and non-model UI/protocol strings as exceptions. Linking this guide from
 `docs/agent-reference.md` and regenerating the NodePod bootstrap remain OPS work.
 
+### Mercury 2 for text chat
+
+For account-backed web chat, sign in to Not Organic and select **Not Organic →
+Mercury 2** (or **Mercury 3**). The picker offers each one when the gateway's
+`/v1/models` lists it for your account.
+The gateway owns authorization, credit metering, and the upstream credential.
+For the account-backed CLI, use `keating login --model=mercury-2` followed by
+`keating shell --provider notorganic --model mercury-2 --thinking low`.
+
+For direct access, select **Inception** and **Mercury 2** and connect an
+Inception API key with access to `mercury-2`. On the CLI, set
+`INCEPTION_API_KEY` and choose Inception in `keating setup`. This sends chat
+and tool calls to Inception using your key. Judgement models keep their own
+configuration. The Not Organic defaults stay GPT-6 Luna on the web and
+Inkling 2 Small on the CLI.
+
+Mercury 2 accepts text input. Its `instant` and `low` reasoning efforts suit
+short interactive turns. Inception says its direct API will stop serving
+requests after **December 28, 2026**. [Reasoning effort](https://docs.inceptionlabs.ai/capabilities/reasoning-efforts)
+and [service dates](https://docs.inceptionlabs.ai/support/wind-down).
+
 ### Hosted tutor consultation
 
 Keating's web app defaults to `gpt-6-luna` (GPT-6 Luna) through Not Organic

@@ -11,12 +11,14 @@ const minimaxSetup = [
 const shipped = {
   "cliSetup": {
     "minimax": minimaxSetup,
+    "inception": [{ "value": "mercury-2", "label": "Mercury 2" }],
     "notorganic": [
       {
         "label": "Inkling 2 Small",
         "value": "inkling-2-small",
         "hint": "Five-minute device-bound capability"
-      }
+      },
+      { "value": "mercury-2", "label": "Mercury 2" }
     ],
     "zyphra": [
       {
@@ -144,6 +146,7 @@ const shipped = {
   },
   "piSetup": {
     "minimax": minimaxSetup,
+    "inception": [{ "value": "mercury-2", "label": "Mercury 2" }],
     "zyphra": [
       {
         "label": "ZAYA1-8B",

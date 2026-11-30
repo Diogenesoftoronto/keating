@@ -16,7 +16,7 @@ test("a first noninteractive completion prepares the selected MiniMax model befo
   const previousRoot = process.env.KEATING_PACKAGE_ROOT_OVERRIDE;
   try {
     const cli = join(packageRoot, "node_modules/@earendil-works/pi-coding-agent/dist/cli.js");
-    const extension = join(packageRoot, "src/pi/notorganic-provider-extension.ts");
+    const extension = join(packageRoot, "src/pi/providers-extension.ts");
     await mkdir(dirname(cli), { recursive: true });
     await mkdir(dirname(extension), { recursive: true });
     await writeFile(extension, "");

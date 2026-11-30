@@ -11,6 +11,7 @@ export const PROVIDER_ENV_KEYS: Record<string, string[]> = {
   anthropic: ["ANTHROPIC_OAUTH_TOKEN", "ANTHROPIC_API_KEY"],
   openrouter: ["OPENROUTER_API_KEY"],
   zyphra: ["ZYPHRA_API_KEY"],
+  inception: ["INCEPTION_API_KEY"],
   minimax: ["MINIMAX_API_KEY"]
 };
 
@@ -40,6 +41,10 @@ export const PROVIDER_SETUP_HINTS: Record<string, string[]> = {
     "export ZYPHRA_API_KEY=your_zyphra_key",
     "get a key at https://cloud.zyphra.com",
     "or run `/login zyphra` inside the Keating shell"
+  ],
+  inception: [
+    "export INCEPTION_API_KEY=your_inception_key",
+    "or connect Inception from the OpenTUI model picker"
   ],
   minimax: [
     "export MINIMAX_API_KEY=your_minimax_key",

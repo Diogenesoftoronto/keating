@@ -227,10 +227,13 @@ export function selectAuthenticatedProvider(cwd: string, config: KeatingConfig, 
     if (provider && !hasExplicitApiKey && PROVIDER_ENV_KEYS[provider] && !providerIsConfigured(cwd, env, provider)) {
       return { env, note: providerSetupMessage(provider), missingProvider: provider };
     }
+    if (provider === "inception" && provider !== configuredProvider && !hasExplicitModel) {
+      return { env, model: FALLBACK_PI_MODELS.inception };
+    }
     return { env };
   }
 
-  const candidates = [configuredProvider, "notorganic", "google", "openai", "anthropic", "openrouter", "zyphra", "minimax"].filter((provider, index, all) =>
+  const candidates = [configuredProvider, "notorganic", "google", "openai", "anthropic", "openrouter", "zyphra", "minimax", "inception"].filter((provider, index, all) =>
     provider && all.indexOf(provider) === index
   );
   const selected = candidates.find((provider) => providerIsConfigured(cwd, env, provider));
@@ -241,7 +244,7 @@ export function selectAuthenticatedProvider(cwd: string, config: KeatingConfig, 
       note: [
       providerSetupMessage(configuredProvider),
       "",
-      "Keating also checked for Not Organic, OpenAI, Anthropic, OpenRouter, Zyphra, and MiniMax credentials and did not find them.",
+      "Keating also checked for Not Organic, Google, OpenAI, Anthropic, OpenRouter, Zyphra, MiniMax, and Inception credentials and did not find them.",
       "Hosted fallback:",
       "  keating login (five-minute Not Organic infer:balanced capability)",
       "Supported fallback env vars:",
@@ -250,6 +253,7 @@ export function selectAuthenticatedProvider(cwd: string, config: KeatingConfig, 
       "  ANTHROPIC_API_KEY or ANTHROPIC_OAUTH_TOKEN",
       "  OPENROUTER_API_KEY (free models available at https://openrouter.ai)",
       "  ZYPHRA_API_KEY (ZAYA1-8B via https://cloud.zyphra.com)",
+      "  INCEPTION_API_KEY (Mercury 2)",
       `  MINIMAX_API_KEY (${MODEL_CHOICES.webCompatibility.minimax[1].value} via https://platform.minimax.io)`
     ].join("\n")
     };
@@ -265,16 +269,20 @@ export function selectAuthenticatedProvider(cwd: string, config: KeatingConfig, 
   };
 }
 
-export function resolveNotOrganicProviderExtensionPath(): string {
+export function resolvePiProviderExtensionPath(entry: "providers-extension" | "notorganic-provider-extension" = "providers-extension"): string {
   const packageRoot = resolvePackageRoot();
   const isDist = __dirname.replace(/\\/g, "/").includes("/dist/src/runtime");
   const built = isDist
-    ? join(__dirname, "..", "pi", "notorganic-provider-extension.js")
-    : join(packageRoot, "dist", "src", "pi", "notorganic-provider-extension.js");
+    ? join(__dirname, "..", "pi", `${entry}.js`)
+    : join(packageRoot, "dist", "src", "pi", `${entry}.js`);
   if (isDist || existsSync(built)) return built;
   // Pi's extension loader uses jiti, so source-checkout commands can load the
   // one explicit TypeScript extension before the first build.
-  return join(packageRoot, "src", "pi", "notorganic-provider-extension.ts");
+  return join(packageRoot, "src", "pi", `${entry}.ts`);
+}
+
+export function resolveNotOrganicProviderExtensionPath(): string {
+  return resolvePiProviderExtensionPath("notorganic-provider-extension");
 }
 
 function resolveAgentInNodeModules(nodeModulesDir: string): AiRuntimeDetails | null {

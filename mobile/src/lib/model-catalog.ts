@@ -1,4 +1,4 @@
-import { SERVICE_ENDPOINTS, DEFAULT_MODELS, MINIMAX_M31_FLASH_PROFILE, MODEL_CHOICES } from "@keating/runtime-config";
+import { SERVICE_ENDPOINTS, DEFAULT_MODELS, MERCURY_2_PROFILE, MINIMAX_M31_FLASH_PROFILE, MODEL_CHOICES } from "@keating/runtime-config";
 import { providerDefinition } from "./provider-config";
 import { NATIVE_PROVIDER_IDS, type ProviderId, type ProviderSettings } from "./types";
 import type { ReasoningLevel } from "./ui-settings";
@@ -27,6 +27,7 @@ export const NATIVE_PROVIDER_TRANSPORT: Readonly<Record<ProviderId, NativeModelT
   openai: "openai-responses",
   anthropic: "anthropic-messages",
   google: "google-generative-ai",
+  inception: "openai-chat-completions",
   openrouter: "openai-chat-completions",
   minimax: "openai-chat-completions",
   custom: "openai-chat-completions",
@@ -69,7 +70,7 @@ export interface CatalogSections {
 
 type ModelsDevProviderId = Exclude<ProviderId, "custom" | "litert">;
 
-const MODELS_DEV_PROVIDERS = new Set<ModelsDevProviderId>(["openai", "anthropic", "google", "openrouter", "minimax"]);
+const MODELS_DEV_PROVIDERS = new Set<ModelsDevProviderId>(["openai", "anthropic", "google", "inception", "openrouter", "minimax"]);
 const PROVIDER_IDS = new Set<ProviderId>(NATIVE_PROVIDER_IDS);
 const MODEL_SOURCES = new Set<CatalogModel["source"]>(["models.dev", "built-in", "custom"]);
 const REASONING_LEVELS = new Set<ReasoningLevel>(["off", "minimal", "low", "medium", "high", "xhigh"]);
@@ -79,6 +80,7 @@ const TRANSPORT_INCOMPATIBLE_ID_PATTERNS: Readonly<Record<Exclude<ModelsDevProvi
   openai: [/embedding/i, /realtime/i, /transcri/i, /whisper/i, /\btts\b/i, /moderation/i, /image/i, /audio/i],
   anthropic: [],
   google: [/embedding/i, /(?:^|[-/])live(?:[-/]|$)/i, /image/i, /lyria/i, /robotics/i, /deep-research/i],
+  inception: [/edit/i, /decide/i],
   openrouter: [/embedding/i, /realtime/i, /transcri/i, /whisper/i, /(?:^|[-/])tts(?:[-/]|$)/i, /moderation/i, /image/i, /audio/i],
 };
 
@@ -508,6 +510,27 @@ export const BUILT_IN_MODEL_CATALOG: readonly CatalogModel[] = [
     maxOutputTokens: 65_536,
     nativeProvider: "google",
     transport: NATIVE_PROVIDER_TRANSPORT.google,
+    callable: true,
+    unavailabilityReason: null,
+    recoveryHint: null,
+    source: "built-in",
+  },
+  {
+    key: `inception::${DEFAULT_MODELS.mobile.inception}`,
+    provider: "inception",
+    providerLabel: "Inception",
+    id: DEFAULT_MODELS.mobile.inception,
+    name: MERCURY_2_PROFILE.name,
+    description: "Text chat with tool calling",
+    reasoning: MERCURY_2_PROFILE.reasoning,
+    reasoningLevels: ["off", "low", "medium", "high"],
+    temperature: true,
+    toolCall: true,
+    vision: false,
+    contextWindow: MERCURY_2_PROFILE.contextWindow,
+    maxOutputTokens: MERCURY_2_PROFILE.maxTokens,
+    nativeProvider: "inception",
+    transport: NATIVE_PROVIDER_TRANSPORT.inception,
     callable: true,
     unavailabilityReason: null,
     recoveryHint: null,
