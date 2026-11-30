@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it } from "bun:test";
-import { authorizePendingChatTurn, claimPendingChatTurn, clearPendingChatTurn, pendingChatTurn, rememberChatTurn } from "../notorganic-provider/pending-chat-turn";
+import { authorizePendingChatTurn, claimInterruptedChatTurn, claimPendingChatTurn, clearPendingChatTurn, INTERRUPTED_TURN_RESUME_MS, noteSentChatTurn, pendingChatTurn, rememberChatTurn } from "../notorganic-provider/pending-chat-turn";
 
 const originalStorage = Object.getOwnPropertyDescriptor(globalThis, "sessionStorage");
 const user = (timestamp = 42) => ({ role: "user" as const, content: "Teach me derivatives", timestamp });
@@ -54,5 +54,27 @@ describe("chat send across Not Organic sign-in", () => {
     expect(pendingChatTurn()?.sessionId).toBe("old-chat");
     expect(claimPendingChatTurn("old-chat", [user()])?.messages).toEqual([user()]);
     expect(pendingChatTurn()).toBeNull();
+  });
+});
+
+describe("a turn cut off by a reload or redirect with no sign-in marker", () => {
+  it("resumes the message this tab sent when the chat still ends with it, once", () => {
+    noteSentChatTurn("chat", 42);
+    expect(claimInterruptedChatTurn("chat", [user()], 1_000)).toEqual({ messages: [user()], undelivered: true });
+    expect(claimInterruptedChatTurn("chat", [user()], 1_000)).toBeNull();
+  });
+  it("leaves alone a turn another tab sent, another chat, and a chat that has any reply row", () => {
+    // Nothing was sent from this tab: a chat opened here may still be answering elsewhere.
+    expect(claimInterruptedChatTurn("chat", [user()], 1_000)).toBeNull();
+    noteSentChatTurn("chat", 42);
+    expect(claimInterruptedChatTurn("other-chat", [user()], 1_000)).toBeNull();
+    expect(claimInterruptedChatTurn("chat", [user(), { role: "assistant", stopReason: "aborted", content: [] } as any], 1_000)).toBeNull();
+    expect(claimInterruptedChatTurn("chat", [user(), user(43)], 1_000)).toBeNull();
+    // Still claimable: none of the misses above consumed it.
+    expect(claimInterruptedChatTurn("chat", [user()], 1_000)?.undelivered).toBe(true);
+  });
+  it("does not resume a message from an earlier sitting", () => {
+    noteSentChatTurn("chat", 42);
+    expect(claimInterruptedChatTurn("chat", [user()], 42 + INTERRUPTED_TURN_RESUME_MS + 1)).toBeNull();
   });
 });

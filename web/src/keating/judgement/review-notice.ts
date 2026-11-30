@@ -13,13 +13,27 @@ export function withReviewNotice(kind: ReviewNoticeKind, text: string): string {
   return `<!--keating:review=${kind}-->\n${text}`;
 }
 
+/**
+ * A reply whose opening was on screen before its review finished cannot be
+ * re-marked from the start. The marker then sits where the unreviewed part begins.
+ */
+const CONTINUATION_MARKER = /\n<!--keating:review=unverified-->\n?/;
+
+/** Marks the part of `text` after an opening the learner has already seen as not fully verified. */
+export function withUnverifiedContinuation(opening: string, text: string): string {
+  if (!opening || !text.startsWith(opening)) return withReviewNotice("unverified", text);
+  const rest = text.slice(opening.length).replace(/^\s+/, "");
+  return rest ? `${opening}\n\n<!--keating:review=unverified-->\n${rest}` : opening;
+}
+
 export function parseReviewNotice(text: string): { kind: ReviewNoticeKind; text: string } | null {
   const match = MARKER.exec(text);
-  return match ? { kind: match[1] as ReviewNoticeKind, text: text.slice(match[0].length) } : null;
+  if (match) return { kind: match[1] as ReviewNoticeKind, text: text.slice(match[0].length) };
+  return CONTINUATION_MARKER.test(text) ? { kind: "unverified", text: text.replace(CONTINUATION_MARKER, "\n") } : null;
 }
 
 export function stripReviewNotice(text: string): string {
-  return text.replace(MARKER, "");
+  return text.replace(MARKER, "").replace(CONTINUATION_MARKER, "\n");
 }
 
 /**

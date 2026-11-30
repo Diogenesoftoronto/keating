@@ -90,6 +90,25 @@ describe("fast reply pacing route", () => {
     expect(fastReplyRoute(turn({ previousQuestionPresentation: { assistantTurnIndex: 0, documentId: "d", nodeId: "n" } } as Partial<TeachingPolicyTurn>))).toBe("review");
   });
 
+  test("work that is only waiting does not hold typed conversation on the slow path", () => {
+    const pending = { pendingSubmissions: [{ kind: "comprehension", id: "c", questionIds: ["c"] }] } as Partial<TeachingPolicyTurn>;
+    // An answer left ungraded in another conversation says nothing about this message.
+    expect(fastReplyRoute(turn(pending), { submits: false, pendingHere: false })).toBe("fast");
+    // Waiting in this conversation: one quick judgement decides whether this message is about it.
+    expect(fastReplyRoute(turn(pending), { submits: false, pendingHere: true })).toBe("check");
+    expect(fastReplyRoute(turn(pending), { submits: false })).toBe("check");
+    expect(fastReplyRoute(turn({ activeWork: { ...open, openInteractions: [{ ...open.openInteractions[0]!, state: "pending-grade" as const }] } }), { submits: false })).toBe("check");
+    // Handing work in is always reviewed first.
+    expect(fastReplyRoute(turn(pending), { submits: true, pendingHere: false })).toBe("review");
+    expect(fastReplyRoute(turn(), { submits: true })).toBe("review");
+  });
+
+  test("a message after one that never got a reply answers at once unless work was handed in", () => {
+    const unanswered = turn({ learnerMessage: "Hello?", conversation: [{ role: "user", content: "Explain entropy" }] });
+    expect(fastReplyRoute(unanswered, { submits: false })).toBe("fast");
+    expect(fastReplyRoute(unanswered, { submits: true })).toBe("review");
+  });
+
   test("an answer to a single OpenUI question stays reviewed", () => {
     const card = "```openui\nroot = LearningSurface([q], \"Answer\")\nq = Question([{header:\"One\", question:\"Which gas do plants take in?\", type:\"text\"}])\n```";
     const answer = asked(card, "carbon dioxide");

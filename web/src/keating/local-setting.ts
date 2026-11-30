@@ -1,12 +1,17 @@
 export function subscribeLocalSetting<T>(
-	config: { event: string; load: () => T },
+	config: { event: string; load: () => T; key?: string },
 	callback: (value: T) => void,
 ): () => void {
 	if (typeof window === "undefined") return () => {};
 	const onCustom = (event: Event) => {
 		callback((event as CustomEvent<T>).detail ?? config.load());
 	};
-	const onStorage = () => callback(config.load());
+	// Another tab writes many unrelated keys (sign-in tokens, analytics). Only this
+	// setting's own key, or a full clear (null key), is a change to this setting.
+	const onStorage = (event: StorageEvent) => {
+		if (config.key && event.key !== null && event.key !== config.key) return;
+		callback(config.load());
+	};
 	window.addEventListener(config.event, onCustom);
 	window.addEventListener("storage", onStorage);
 	return () => {
@@ -51,7 +56,7 @@ export function createLocalSetting<T>(config: {
 	};
 
 	const subscribe = (cb: (value: T) => void) => {
-		return subscribeLocalSetting({ event: config.event, load }, cb);
+		return subscribeLocalSetting({ event: config.event, load, key: config.key }, cb);
 	};
 
 	return { load, save, subscribe };

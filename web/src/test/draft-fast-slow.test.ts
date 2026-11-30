@@ -2,7 +2,8 @@ import { describe, expect, test } from "bun:test";
 import type { AgentOptions } from "@earendil-works/pi-agent-core";
 import { createAssistantMessageEventStream, type Api, type AssistantMessage, type AssistantMessageEvent, type Context, type Model } from "@earendil-works/pi-ai";
 import type { JudgementCaller, JudgementRequest, TeachingDraftSnapshot } from "@keating/learner-contracts";
-import { FAST_CHECK_TIMEOUT_MS, FAST_REPLY_PROMPT, withTeachingDraftGate, type TeachingDraftGateOptions, type TeachingFollowUpTurn } from "../keating/judgement/draft-gate";
+import { FAST_CHECK_TIMEOUT_MS, FAST_REPLY_PROMPT, HELD_OPENING_PROMPT, withTeachingDraftGate, type TeachingDraftGateOptions, type TeachingFollowUpTurn } from "../keating/judgement/draft-gate";
+import { parseReviewNotice } from "../keating/judgement/review-notice";
 import { DEFAULT_TEACHER_PERSONA } from "../keating/persona";
 import operationalProtocolMarkdown from "../keating/prompts/operational-protocol.md?raw";
 import { answerDraftGateReview } from "./helpers/teaching-draft-judge";
@@ -36,14 +37,16 @@ function recordingJudge(calls: JudgementRequest[]): JudgementCaller {
   return async request => { calls.push(request); return answerDraftGateReview(request); };
 }
 
-function harness(text: string, options: Partial<TeachingDraftGateOptions> = {}) {
+type Scripted = string | ((call: number, context: Context) => string);
+
+function harness(text: Scripted, options: Partial<TeachingDraftGateOptions> = {}) {
   const calls: JudgementRequest[] = [];
   const actor: { model: Model<Api>; context: Context; options: Record<string, unknown> }[] = [];
   const progress: TeachingDraftSnapshot[] = [];
   const releases: Release[] = [];
   const gate = withTeachingDraftGate(((model, ctx, opts) => {
     actor.push({ model, context: ctx, options: (opts ?? {}) as Record<string, unknown> });
-    return streamed(reply(text));
+    return streamed(reply(typeof text === "string" ? text : text(actor.length - 1, ctx)));
   }) as StreamFn, {
     sessionId: `fast-slow-${crypto.randomUUID()}`, basePrompt: () => BASE, makeCaller: () => recordingJudge(calls), maxReasoning: "high", maxAttempts: 1,
     onProgress: snapshot => progress.push(snapshot), onReleasedReply: release => releases.push(release),
@@ -65,8 +68,9 @@ describe("fast/slow reply pacing in the draft gate", () => {
     const { events, result } = await drain(await h.gate(MODEL, context("Can you explain the chain rule?")));
     expect(result.stopReason).toBe("stop");
     expect(events.some(event => event.type === "text_delta")).toBe(true);
-    // Nothing judged in front of the reply.
-    expect(h.calls).toHaveLength(0);
+    // Nothing is judged in front of the reply: the one depth judgement runs beside it, and found nothing more to do.
+    expect(h.calls.map(request => Object.keys(request.questions))).toEqual([["draft_needed", "thinking_level"]]);
+    expect(events.filter(event => event.type === "start")).toHaveLength(1);
     expect(h.actor).toHaveLength(1);
     expect(h.actor[0]!.options.reasoning).toBe("low");
     expect(h.actor[0]!.options.hostedWebSearch).toBe(false);
@@ -117,7 +121,7 @@ describe("fast/slow reply pacing in the draft gate", () => {
     const calls: JudgementRequest[] = [];
     const h = harness("Grade 10 chemistry, great. Let's start with moles.", { makeCaller: () => pacingJudge(calls, 0.1) });
     await drain(await h.gate(MODEL, quizzed("grade 10", "Happy to help! What grade are you in?")));
-    expect(calls.map(request => Object.keys(request.questions))).toEqual([["review_first"]]);
+    expect(calls.map(request => Object.keys(request.questions))).toEqual([["review_first"], ["draft_needed", "thinking_level"]]);
     expect(h.actor).toHaveLength(1);
     expect(h.actor[0]!.context.systemPrompt).toContain(FAST_REPLY_PROMPT);
     expect(h.releases[0]?.fast).toBeDefined();
@@ -210,5 +214,112 @@ describe("fast/slow reply pacing in the draft gate", () => {
     await drain(await h.gate(MODEL, ctx));
     expect(h.actor.every(call => !call.context.messages.some(message => typeof message.content === "string" && message.content.includes("PRIVATE NOTE")))).toBe(true);
     expect(h.progress.some(snapshot => snapshot.reason === "follow-up-quick" || snapshot.reason === "fast-reply")).toBe(false);
+  });
+  /** A judge that calls the turn deep (or not) and otherwise reviews as the fixture does. */
+  const depthJudge = (calls: JudgementRequest[], draftNeeded: number): JudgementCaller => async request => {
+    calls.push(request);
+    const fixture = answerDraftGateReview(request);
+    if (!("draft_needed" in request.questions) || !fixture.ok) return fixture;
+    const legend = request.questions.thinking_level;
+    if (legend?.type !== "score") throw new Error("fixture");
+    return { ok: true, response: { ...fixture.response, answers: { ...fixture.response.answers,
+      draft_needed: { type: "noul", noul: draftNeeded },
+      thinking_level: { type: "score", legend: Object.fromEntries(legend.criteria.map((criterion, index) => [String(index), criterion])),
+        probabilities: Object.fromEntries(legend.criteria.map((_, index) => [String(index), index === 2 ? 0.9 : 0.1 / 3])) } as never } } };
+  };
+  const textOf = (message: AssistantMessage) => message.content.flatMap(part => part.type === "text" ? [part.text] : []).join("\n");
+
+  test("a deep turn shows the quick answer at once, then appends the checked reply to the same message", async () => {
+    const calls: JudgementRequest[] = [];
+    const h = harness(call => call === 0 ? "Fine-tune a small model on labelled examples." : "Here is the full path: define fields, label data, train, evaluate.", {
+      makeCaller: () => depthJudge(calls, 0.9), pacing: () => ({ mode: "fast-slow", slowReasoning: "medium", slowModel: SLOW }) });
+    const { events, result } = await drain(await h.gate(MODEL, context("How would I train an extraction model?")));
+    expect(result.stopReason).toBe("stop");
+    // One message: the opening is its first text, and nothing replaces it.
+    expect(events.filter(event => event.type === "start")).toHaveLength(1);
+    const deltas = events.flatMap(event => event.type === "text_delta" ? [event.delta] : []);
+    expect(deltas[0]).toBe("Fine-tune a small model on labelled examples.");
+    expect(textOf(result)).toBe("Fine-tune a small model on labelled examples.\n\nHere is the full path: define fields, label data, train, evaluate.");
+    expect(parseReviewNotice(textOf(result))).toBeNull();
+    // The quick answer comes from the fast prompt; the deeper half is the slow role's work and is told what is on screen.
+    expect(h.actor[0]!.context.systemPrompt).toContain(FAST_REPLY_PROMPT);
+    expect(h.actor[0]!.model.id).toBe("fixture-actor");
+    expect(h.actor[1]!.model.id).toBe("fixture-slow");
+    expect(h.actor[1]!.context.messages.at(-1)?.content).toBe(JSON.stringify({ deliveryState: "opening-emitted", publishedText: "Fine-tune a small model on labelled examples." }));
+    // Review reads the whole visible message, not only the addition.
+    const reviews = calls.filter(request => "reply" in (request.state as object));
+    expect(reviews.length).toBeGreaterThan(0);
+    for (const request of reviews) expect((request.state as { reply: { text: string } }).reply.text.startsWith("Fine-tune a small model on labelled examples.\n\n")).toBe(true);
+    // It was reviewed here, so it is not handed to the background check as a bare fast reply.
+    expect(h.releases).toHaveLength(1);
+    expect(h.releases[0]!.fast).toBeUndefined();
+    // While the checked half was being prepared, progress said the opening was already on screen.
+    expect(h.progress.at(-1)).toMatchObject({ phase: "released", delivery: "opening-emitted" });
+  });
+
+  test("a turn held for review opens with an acknowledgement and continues with the checked reply", async () => {
+    const h = harness(call => call === 0 ? "You went with oxygen." : "Good try: what makes you think so?", { evidence: async () => ({ assessment: "practice" as const }) });
+    const { events, result } = await drain(await h.gate(MODEL, context("Is it oxygen?")));
+    expect(events.flatMap(event => event.type === "text_delta" ? [event.delta] : [])[0]).toBe("You went with oxygen.");
+    expect(textOf(result)).toBe("You went with oxygen.\n\nGood try: what makes you think so?");
+    // The acknowledgement is written under the held prompt, text only, with no search.
+    expect(h.actor[0]!.context.systemPrompt).toContain(HELD_OPENING_PROMPT);
+    expect(h.actor[0]!.context.systemPrompt).not.toContain(FAST_REPLY_PROMPT);
+    expect(h.actor[0]!.context.tools).toEqual([]);
+    expect(h.actor[0]!.options.hostedWebSearch).toBe(false);
+    // A held turn needs no depth judgement: the rules already decided.
+    expect(h.calls.some(request => "draft_needed" in request.questions)).toBe(false);
+    expect(h.releases.some(release => release.fast)).toBe(false);
+  });
+
+  test("a checked reply that fails review is appended with the warning where it starts", async () => {
+    const h = harness(call => call === 0 ? "You went with oxygen." : "REJECTED but still the only draft.", { evidence: async () => ({ assessment: "practice" as const }) });
+    const { result } = await drain(await h.gate(MODEL, context("Is it oxygen?")));
+    const text = textOf(result);
+    expect(text.startsWith("You went with oxygen.\n\n<!--keating:review=unverified-->\n")).toBe(true);
+    expect(parseReviewNotice(text)).toEqual({ kind: "unverified", text: "You went with oxygen.\n\nREJECTED but still the only draft." });
+  });
+
+  test("stopping during the checked reply keeps the opening the learner already read", async () => {
+    const stop = new AbortController();
+    const h = harness(call => call === 0 ? "You went with oxygen." : "never shown", { evidence: async () => ({ assessment: "practice" as const }),
+      makeCaller: () => async (request, signal) => {
+        // The learner presses Stop while planning is with the judge, after reading the opening.
+        setTimeout(() => stop.abort(), 20);
+        return new Promise(resolve => signal?.addEventListener("abort", () => resolve({ ok: false, error: { code: "cancelled", retryable: false } }), { once: true }));
+      } });
+    const { result } = await drain(await h.gate(MODEL, context("Is it oxygen?"), { signal: stop.signal }));
+    expect(result.stopReason).toBe("aborted");
+    expect(textOf(result)).toBe("You went with oxygen.");
+  });
+
+  test("a message after one that never got a reply answers at once, and both count toward depth", async () => {
+    const calls: JudgementRequest[] = [];
+    const h = harness("Hi! Short version: fine-tune on labelled examples.", { makeCaller: () => depthJudge(calls, 0.05) });
+    const ctx = context("Hello?", [{ role: "user", content: "How would I train an extraction model?", timestamp: 0 }]);
+    const { result } = await drain(await h.gate(MODEL, ctx));
+    expect(textOf(result)).toBe("Hi! Short version: fine-tune on labelled examples.");
+    expect(h.releases[0]?.fast).toBeDefined();
+    const depth = calls.find(request => "draft_needed" in request.questions)!;
+    expect((depth.state as { turn: { latestLearnerMessage: string } }).turn.latestLearnerMessage).toBe("How would I train an extraction model?\n\nHello?");
+    expect(calls.some(request => "reply" in (request.state as object))).toBe(false);
+  });
+
+  test("an answer left ungraded in another conversation does not slow this one", async () => {
+    const pendingElsewhere = async () => ({ pendingSubmissions: [{ kind: "comprehension" as const, id: "c", questionIds: ["c"] }], pendingInSession: false });
+    const h = harness("The chain rule multiplies the outer derivative by the inner one.", { evidence: pendingElsewhere });
+    await drain(await h.gate(MODEL, context("Can you explain the chain rule?")));
+    expect(h.releases[0]?.fast).toBeDefined();
+    expect(h.calls.some(request => "reply" in (request.state as object) || "review_first" in request.questions)).toBe(false);
+  });
+
+  test("a submitted card is reviewed first even with nothing else waiting", async () => {
+    const envelope = '<keating-learner-response version="1">\n' + JSON.stringify({ version: 1, kind: "question", id: "r", submittedAt: "2026-11-29T00:00:00.000Z",
+      review: { title: "Your response", items: [{ label: "Use case", value: "Fiction analysis" }] }, payload: { answers: [], source: "openui" } }) + "\n</keating-learner-response>";
+    const h = harness(call => call === 0 ? "Fiction analysis, noted." : "That shapes the fields you will need.");
+    const { result } = await drain(await h.gate(MODEL, context(envelope)));
+    expect(h.actor[0]!.context.systemPrompt).toContain(HELD_OPENING_PROMPT);
+    expect(textOf(result)).toBe("Fiction analysis, noted.\n\nThat shapes the fields you will need.");
+    expect(h.releases.some(release => release.fast)).toBe(false);
   });
 });

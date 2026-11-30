@@ -26,7 +26,7 @@ import type { TeachingDeliveryReceipt, TeachingDeliveryStage, TeachingDeliverySt
 
 export type { TeachingDraftPairReview } from "./teaching-drafts/pair-review.js";
 export { isTutorEmptyResponse, isTutorRateLimit, TUTOR_EMPTY_ERROR, TUTOR_EMPTY_REASON, TUTOR_RATE_LIMIT_MESSAGE, TUTOR_RATE_LIMIT_REASON } from "./teaching-drafts/generation-failure.js";
-export { advanceTeachingDelivery, NOTHING_SENT, teachingAttemptOutcome, teachingContinuationPrompt, teachingReviewFailure, TUTOR_TIMEOUT_ERROR, TUTOR_TOKEN_LIMIT_ERROR,
+export { advanceTeachingDelivery, NOTHING_SENT, teachingAttemptOutcome, teachingContinuationPrompt, teachingOpeningContinuationPrompt, teachingReviewFailure, TUTOR_TIMEOUT_ERROR, TUTOR_TOKEN_LIMIT_ERROR,
   type TeachingAttemptOutcome, type TeachingDeliveryReceipt, type TeachingDeliveryStage, type TeachingDeliveryState, type TeachingGenerationFinish, type TeachingReviewFailure } from "./teaching-drafts/delivery.js";
 export { DECISION_PLANNING_NOTICE, describeDecisionPlanningFailure, isDecisionPlanningFailure, type DecisionPlanningFailure } from "./teaching-drafts/planning-failure.js";
 
