@@ -9,6 +9,7 @@ import { KeatingBot } from "./KeatingBot";
 import { Chip, Prose } from "../design-system/kit";
 import { KeatingGlyph, playGlyph } from "../design-system/glyphs";
 import { ChatStorageLine } from "./chat/storage-line";
+import { QuestionFeedbackCues, QuestionFeedbackScope, QuestionFeedbackTip } from "./chat/QuestionFeedback";
 import { clearPendingChatTurn } from "../notorganic-provider/pending-chat-turn";
 import { LearningSourcePassage } from "./LearningIntelligenceDiagnostics";
 import { MessageDiagnostics } from "./JudgementDiagnostics";
@@ -55,6 +56,7 @@ import {
   useCallback,
   useContext,
   useEffect,
+  useId,
   useImperativeHandle,
   memo,
   useMemo,
@@ -3779,6 +3781,7 @@ function ThreadComposer({
 }) {
   const composer = useAui().composer;
   const input = useRef<HTMLTextAreaElement>(null);
+  const questionTipId = useId();
   const lastMessage = useAuiState(({ thread }) => thread.messages.at(-1));
   return (
     <>
@@ -3801,6 +3804,7 @@ function ThreadComposer({
         {studyActionsRef && <span className="ch-study-activities" ref={studyActionsRef} />}
         {checkingTypedAnswer && <span role="status" className="lesson-status" data-tone="none">Checking your answer against the question…</span>}
       </div></AuiIf>
+      <QuestionFeedbackScope>
       <ComposerPrimitive.Root
         data-composer-field={voiceComposerOpen ? undefined : ""}
         className={cx(
@@ -3868,6 +3872,7 @@ function ThreadComposer({
               }
             />
           )}
+        {voiceComposerOpen ? null : <QuestionFeedbackTip id={questionTipId} />}
         <div className="ch-toolbar">
           <ComposerPrimitive.AddAttachment className={cx(composerIconButtonClass, "ch-attach")} aria-label="Attach files" title="Attach files"><KeatingGlyph name="clip" /></ComposerPrimitive.AddAttachment>
           <SpeechComposerControl
@@ -3878,6 +3883,7 @@ function ThreadComposer({
             onRequestCredential={callbacks.onApiKeyRequired}
           />
           <span className="ch-spacer" />
+          {voiceComposerOpen ? null : <QuestionFeedbackCues tipId={questionTipId} />}
           {manualReasoning ? <ThinkingLevelSelect model={thinkingModel} level={thinkingLevel} disabled={isRunning} onChange={onThinkingLevelChange} /> : null}
           {/* Only show Send OR Cancel — never both */}
           {isRunning ? (
@@ -3904,6 +3910,7 @@ function ThreadComposer({
           )}
         </div>
       </ComposerPrimitive.Root>
+      </QuestionFeedbackScope>
       <ChatStorageLine.Consumer>{line => line}</ChatStorageLine.Consumer>
       <div
         className={cx(

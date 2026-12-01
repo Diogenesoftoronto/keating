@@ -1,0 +1,44 @@
+/* Draft feedback in the composer. Fill shows coverage; color only names the category. */
+.qf-cues,.qf-group,.qf-tip {display:flex;align-items:center;min-width:0}
+/* Takes only the toolbar's leftover space (basis 0), so the wrapping toolbar never pushes Send to a new row. */
+.qf-cues {flex:1 1 0;justify-content:flex-end;gap:.2885rem;container:qf-cues / inline-size}
+[data-key=focus] {--qf-tone:var(--series-2)}
+[data-key=context] {--qf-tone:var(--series-3)}
+[data-key=goal] {--qf-tone:var(--green-deep)}
+.qf-nudge {min-width:0;overflow:hidden;white-space:nowrap;text-overflow:ellipsis;font:.4808rem/1.4 var(--mono-body);color:var(--ink-soft)}
+.qf-group {flex:none;gap:.0769rem;padding:.0769rem;border:1px solid color-mix(in srgb,var(--line) 55%,transparent);border-radius:.2692rem}
+.ch-toolbar .qf-cue {display:inline-flex;align-items:center;gap:.1923rem;height:1.0769rem;padding:0 .3077rem 0 .2308rem;border:0;border-radius:.1923rem;background:transparent;color:var(--ink-soft);font:.4615rem var(--mono-body);cursor:pointer}
+.qf-cue .qf-glyph,.qf-tip .qf-glyph {flex:none;width:.6154rem;height:.6154rem;color:var(--qf-tone)}
+.ch-toolbar .qf-cue:hover {background:color-mix(in srgb,var(--ink) 5%,transparent);color:var(--ink)}
+.ch-toolbar .qf-cue[aria-expanded=true] {background:color-mix(in srgb,var(--qf-tone) 12%,transparent);color:var(--ink)}
+.qf-cue:focus-visible {outline:2px solid var(--green-deep);outline-offset:1px}
+.chat-page-panel .composer-root > .qf-tip {margin:.2885rem .2885rem 0}
+.qf-tip {gap:.2308rem;padding:.2308rem .3846rem;border-left:2px solid var(--qf-tone);border-radius:.1923rem;background:color-mix(in srgb,var(--qf-tone) 6%,var(--card));font:.5rem/1.4 var(--font-ui)}
+.qf-tip strong {font-weight:600;color:var(--ink)}
+.qf-tip span {min-width:0;overflow:hidden;white-space:nowrap;text-overflow:ellipsis;color:var(--ink-soft)}
+
+/* By the composer's own width (ch-composer): icons only when narrow; the narrowest keep only the top issue. */
+@container ch-composer (max-width: 560px) {
+  .qf-label {display:none}
+  .qf-group {border:0;padding:0;gap:0}
+  .ch-toolbar .qf-cue {justify-content:center;width:1.6923rem;height:1.6923rem;padding:0}
+  .qf-cue .qf-glyph {width:.6923rem;height:.6923rem}
+}
+@container ch-composer (max-width: 340px) {
+  .qf-group:has([data-priority]) .qf-cue:not([data-priority]),
+  .qf-group:not(:has([data-priority])) .qf-cue:not(:first-child) {display:none}
+}
+@media (pointer:coarse) {
+  .ch-toolbar .qf-cue {min-width:44px;min-height:44px}
+}
+
+/* Phone composer grid (chat-surface.css): while drafting, the tools sit right-aligned on the row under the field.
+   The feedback takes that row's empty first column; the tools come after it so nothing wraps. */
+@media (max-width:780px) {
+  .chat-page-panel .composer-root:has(> textarea) > .ch-toolbar > * {order:1}
+  .chat-page-panel .composer-root:has(> textarea) > .ch-toolbar > .qf-cues {order:0;grid-column:1;align-self:center;justify-content:flex-start;margin-top:4px;padding-left:8px}
+}
+/* A nudge cut to a few letters reads worse than none; the icons and tip still carry it. */
+@container qf-cues (max-width: 210px) {
+  .qf-nudge {display:none}
+}

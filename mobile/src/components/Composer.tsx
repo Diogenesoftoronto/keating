@@ -1,7 +1,16 @@
 import Ionicons from "@expo/vector-icons/Ionicons";
 import { RecordingPresets, requestRecordingPermissionsAsync, setAudioModeAsync, useAudioRecorder } from "expo-audio";
-import { useRef, useState } from "react";
-import { Image, Modal, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from "react-native";
+import { useMemo, useRef, useState } from "react";
+import { Image, Modal, Pressable, ScrollView, StyleSheet, Text, TextInput, useWindowDimensions, View } from "react-native";
+import {
+  assessQuestion,
+  QUESTION_FEEDBACK_CATEGORIES,
+  QUESTION_FEEDBACK_LABELS,
+  questionFeedbackAccessibleLabel,
+  questionFeedbackTip,
+  type QuestionFeedbackCategory,
+} from "@keating/learner-contracts";
+import { QuestionFeedbackGlyph } from "@/components/QuestionFeedbackGlyph";
 import { mergeDictation } from "@/lib/composer-dictation";
 import { radii, spacing, useKeatingTheme } from "@/constants/theme";
 import type { ChatAttachment } from "@/lib/types";
@@ -84,6 +93,16 @@ export function Composer({
   const dictationScopeRef = useRef<string | null>(null);
   valueRef.current = value;
   draftScopeRef.current = draftScope;
+  const { width: windowWidth } = useWindowDimensions();
+  const feedback = useMemo(() => (enabled ? assessQuestion(value) : null), [enabled, value]);
+  const [openCategory, setOpenCategory] = useState<QuestionFeedbackCategory | null>(null);
+  const selectedCategory = feedback ? openCategory : null;
+  // The narrowest phones keep only the top issue beside the nudge.
+  const feedbackCategories = windowWidth < 335
+    ? QUESTION_FEEDBACK_CATEGORIES.filter((category) => category === (feedback?.priority ?? "focus"))
+    : QUESTION_FEEDBACK_CATEGORIES;
+  const toneFor = (category: QuestionFeedbackCategory) =>
+    category === "focus" ? colors.info : category === "context" ? colors.warning : colors.success;
   const sendDisabled = !isGenerating && ((!value.trim() && attachments.length === 0) || !enabled || attachmentBusy);
 
   const setPhase = (phase: typeof dictationPhase) => {
@@ -202,6 +221,13 @@ export function Composer({
             ) : null}
           </View>
         ) : null}
+        {feedback && selectedCategory ? (
+          <View accessibilityLiveRegion="polite" style={[styles.feedbackTip, { borderLeftColor: toneFor(selectedCategory) }]}>
+            <QuestionFeedbackGlyph category={selectedCategory} state={feedback.states[selectedCategory]} color={toneFor(selectedCategory)} size={16} />
+            <Text style={styles.feedbackTipLabel}>{QUESTION_FEEDBACK_LABELS[selectedCategory]}</Text>
+            <Text numberOfLines={1} style={styles.feedbackTipText}>{questionFeedbackTip(selectedCategory, feedback.states[selectedCategory])}</Text>
+          </View>
+        ) : null}
         <View style={styles.row}>
           <Pressable
             accessibilityRole="button"
@@ -259,7 +285,6 @@ export function Composer({
             style={({ pressed }) => [styles.iconButton, styles.liveButton, pressed && styles.livePressed]}
           >
             <Ionicons name="pulse" size={19} color={colors.primaryInk} />
-            <Text style={styles.liveLabel}>Live</Text>
           </Pressable>
 
           {/* Send or stop — never both, so the control never shifts position. */}
@@ -284,9 +309,38 @@ export function Composer({
         </View>
       </View>
 
-      <Text style={styles.hint}>
-        keating won&apos;t give you the answer — <Text style={styles.hintAccent}>that&apos;s the point</Text>
-      </Text>
+      {feedback ? (
+        <View style={styles.feedbackRow}>
+          <Text numberOfLines={1} style={styles.feedbackNudge}>{feedback.nudge ?? ""}</Text>
+          <View accessibilityRole="toolbar" accessibilityLabel="Question check" style={styles.feedbackRail}>
+            {feedbackCategories.map((category) => {
+              const state = feedback.states[category];
+              const selected = selectedCategory === category;
+              return (
+                <Pressable
+                  key={category}
+                  accessibilityRole="button"
+                  accessibilityLabel={questionFeedbackAccessibleLabel(category, state)}
+                  accessibilityHint="Shows a short tip"
+                  accessibilityState={{ expanded: selected }}
+                  onPress={() => setOpenCategory(selected ? null : category)}
+                  style={styles.feedbackCue}
+                >
+                  {({ pressed }) => (
+                    <View style={[styles.feedbackSwatch, (selected || pressed) && { backgroundColor: theme.colors.surfacePressed }, selected && { borderColor: toneFor(category) }]}>
+                      <QuestionFeedbackGlyph category={category} state={state} color={toneFor(category)} />
+                    </View>
+                  )}
+                </Pressable>
+              );
+            })}
+          </View>
+        </View>
+      ) : (
+        <Text style={styles.hint}>
+          keating won&apos;t give you the answer — <Text style={styles.hintAccent}>that&apos;s the point</Text>
+        </Text>
+      )}
 
       <ActionSheet
         visible={menuOpen}
@@ -537,11 +591,35 @@ function createStyles(theme: ReturnType<typeof useKeatingTheme>) {
     stopButton: { borderWidth: 2, borderColor: colors.error, backgroundColor: "transparent" },
     stopPressed: { backgroundColor: colors.errorSurface },
     recordingButton: { borderWidth: 2, borderColor: colors.error, backgroundColor: colors.errorSurface },
-    liveButton: { width: 64, flexDirection: "row", gap: 4, borderColor: "transparent", backgroundColor: colors.primary },
-    liveLabel: { ...type.caption, ...type.monoBold, color: colors.primaryInk },
+    liveButton: { borderColor: "transparent", backgroundColor: colors.primary },
     livePressed: { backgroundColor: colors.primaryStrong },
     hint: { ...type.caption, color: colors.textFaint, paddingTop: spacing.xs, paddingHorizontal: spacing.xs },
     hintAccent: { color: colors.primaryText },
+    feedbackRow: { minHeight: 44, flexDirection: "row", alignItems: "center", gap: spacing.sm, paddingLeft: spacing.xs },
+    feedbackNudge: { ...type.caption, flex: 1, minWidth: 0, color: colors.textMuted },
+    feedbackRail: { flexDirection: "row", alignItems: "center" },
+    feedbackCue: { width: 44, height: 44, alignItems: "center", justifyContent: "center" },
+    feedbackSwatch: {
+      width: 28,
+      height: 28,
+      alignItems: "center",
+      justifyContent: "center",
+      borderRadius: radii.sm,
+      borderWidth: 1,
+      borderColor: "transparent",
+    },
+    feedbackTip: {
+      flexDirection: "row",
+      alignItems: "center",
+      gap: spacing.xs,
+      paddingVertical: spacing.xs,
+      paddingHorizontal: spacing.sm,
+      borderLeftWidth: 2,
+      borderRadius: radii.sm,
+      backgroundColor: colors.surfaceRaised,
+    },
+    feedbackTipLabel: { ...type.caption, ...type.monoBold, color: colors.text },
+    feedbackTipText: { ...type.caption, flex: 1, minWidth: 0, color: colors.textMuted },
     overlay: { flex: 1, justifyContent: "flex-end" },
     scrim: { position: "absolute", top: 0, right: 0, bottom: 0, left: 0, backgroundColor: colors.overlay },
     sheet: {

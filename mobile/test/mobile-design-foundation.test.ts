@@ -177,7 +177,9 @@ test("live is reachable from the composer rather than the tab bar", async () => 
   const tutor = await Bun.file("src/app/(tabs)/index.tsx").text();
   const composer = await Bun.file("src/components/Composer.tsx").text();
   expect(tutor).toContain('onStartLive={() => router.push("/live")}');
-  expect(composer).toContain('>Live</Text>');
+  // An icon-only control; the name lives in its accessibility label.
+  expect(composer).toContain('accessibilityLabel="Start a live conversation"');
+  expect(composer).not.toContain('>Live</Text>');
 });
 
 test("secondary mobile destinations use canonical links and native Live", async () => {
