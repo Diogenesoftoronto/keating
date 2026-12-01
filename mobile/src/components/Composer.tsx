@@ -1,9 +1,8 @@
 import Ionicons from "@expo/vector-icons/Ionicons";
 import { RecordingPresets, requestRecordingPermissionsAsync, setAudioModeAsync, useAudioRecorder } from "expo-audio";
-import { useMemo, useRef, useState } from "react";
+import { useRef, useState } from "react";
 import { Image, Modal, Pressable, ScrollView, StyleSheet, Text, TextInput, useWindowDimensions, View } from "react-native";
 import {
-  assessQuestion,
   QUESTION_FEEDBACK_CATEGORIES,
   QUESTION_FEEDBACK_LABELS,
   questionFeedbackAccessibleLabel,
@@ -11,6 +10,7 @@ import {
   type QuestionFeedbackCategory,
 } from "@keating/learner-contracts";
 import { QuestionFeedbackGlyph } from "@/components/QuestionFeedbackGlyph";
+import { useQuestionFeedback } from "@/lib/judgement/question-feedback";
 import { mergeDictation } from "@/lib/composer-dictation";
 import { radii, spacing, useKeatingTheme } from "@/constants/theme";
 import type { ChatAttachment } from "@/lib/types";
@@ -94,7 +94,7 @@ export function Composer({
   valueRef.current = value;
   draftScopeRef.current = draftScope;
   const { width: windowWidth } = useWindowDimensions();
-  const feedback = useMemo(() => (enabled ? assessQuestion(value) : null), [enabled, value]);
+  const feedback = useQuestionFeedback(enabled, value);
   const [openCategory, setOpenCategory] = useState<QuestionFeedbackCategory | null>(null);
   const selectedCategory = feedback ? openCategory : null;
   // The narrowest phones keep only the top issue beside the nudge.

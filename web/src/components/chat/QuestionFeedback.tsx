@@ -1,8 +1,9 @@
 import { createContext, useContext, useEffect, useMemo, useState, type ReactNode } from "react";
 import { useAuiState } from "@assistant-ui/react";
 import {
-  assessQuestion,
+  createQuestionFeedbackChecker,
   QUESTION_FEEDBACK_CATEGORIES,
+  QUESTION_FEEDBACK_DEBOUNCE_MS,
   QUESTION_FEEDBACK_GLYPHS,
   QUESTION_FEEDBACK_LABELS,
   questionFeedbackAccessibleLabel,
@@ -11,12 +12,15 @@ import {
   type QuestionFeedbackCategory,
   type QuestionFeedbackState,
 } from "@keating/learner-contracts";
+import { createDraftGateJudgementCaller } from "../../keating/judgement/draft-gate";
 import "./question-feedback.css";
 
 /**
  * Draft feedback in the composer: three quiet icons (focus, context, goal)
  * whose fill shows coverage, a short nudge for the top gap, and a one-line tip
- * when an icon is tapped. Purely local; it never blocks sending.
+ * when an icon is tapped. System One judges the draft after a typing pause,
+ * through the same privacy-respecting caller as the draft gate: with judgement
+ * off nothing is sent and nothing shows. It never blocks sending.
  */
 
 type Selection = readonly [QuestionFeedbackCategory | null, (key: QuestionFeedbackCategory | null) => void];
@@ -28,9 +32,22 @@ export function QuestionFeedbackScope({ children }: { children: ReactNode }) {
   return <SelectionContext.Provider value={value}>{children}</SelectionContext.Provider>;
 }
 
+// The caller is rebuilt per check so a judgement settings change applies at once.
+const checkDraft = createQuestionFeedbackChecker(() => createDraftGateJudgementCaller());
+
 function useDraftFeedback(): QuestionFeedback | null {
   const text = useAuiState(({ composer }) => composer.text);
-  return useMemo(() => assessQuestion(text), [text]);
+  const [feedback, setFeedback] = useState<QuestionFeedback | null>(null);
+  useEffect(() => {
+    if (!text.trim()) { setFeedback(null); return; }
+    // The last answer stays up while the learner types; a newer one replaces it.
+    const controller = new AbortController();
+    const timer = setTimeout(() => {
+      void checkDraft(text, controller.signal).then(next => { if (!controller.signal.aborted) setFeedback(next); });
+    }, QUESTION_FEEDBACK_DEBOUNCE_MS);
+    return () => { clearTimeout(timer); controller.abort(); };
+  }, [text]);
+  return feedback;
 }
 
 export function QuestionFeedbackGlyph({ category, state, size = 16 }: {
