@@ -7,12 +7,22 @@ import {
   QUESTION_FEEDBACK_CATEGORIES,
   QUESTION_FEEDBACK_MAX_CHARS,
   questionFeedbackAccessibleLabel,
+  questionFeedbackExtraction,
+  questionFeedbackPhrases,
+  questionFeedbackTipFor,
+  withQuestionFeedbackPhrases,
   questionFeedbackRequest,
   questionFeedbackTip,
   type QuestionFeedbackCategory,
   type QuestionFeedbackState,
 } from "../src/question-feedback.js";
 import { judgementRequestProblem } from "../src/judgement/contracts.js";
+import { validRequest, type ExtractionOutcome } from "../src/learning-extraction-contract.js";
+
+const extracted = (values: Record<string, string | null>): ExtractionOutcome => ({
+  ok: true, model: "fixture", truncated: false,
+  answers: Object.fromEntries(Object.entries(values).map(([key, value]) => [key, { type: "text" as const, value }])),
+});
 
 const words = (text: string) => text.trim().split(/\s+/).length;
 const choice = (value: string) => ({ type: "choice" as const, choice: value, probabilities: { [value]: 0.9 }, confidence: 0.9 });
@@ -108,6 +118,77 @@ describe("judgeQuestion and the checker", () => {
   });
 });
 
+describe("learner-worded tips from extraction", () => {
+  const vague = decideQuestionFeedback(answered({ focus: "missing", context: "missing", goal: "partial" }))!;
+  const broad = decideQuestionFeedback(answered({ focus: "partial", context: "optional", goal: "missing" }))!;
+
+  test("the extraction request is valid and bounded like the judgement", () => {
+    expect(questionFeedbackExtraction("hi", 0.25)).toBeNull();
+    const request = questionFeedbackExtraction("  Can you explain this step?  ", 0.25)!;
+    expect(validRequest(request)).toBe(true);
+    expect(request.state).toBe("Can you explain this step?");
+    expect(Object.keys(request.fields)).toEqual(["reference", "topic"]);
+  });
+
+  test("only short phrases are kept, without trailing punctuation", () => {
+    expect(questionFeedbackPhrases(extracted({ reference: "this step?", topic: "the whole history of the Roman empire" })))
+      .toEqual({ reference: "this step" });
+    expect(questionFeedbackPhrases({ ok: false, error: "unavailable" })).toEqual({});
+  });
+
+  test("an unclear reference is quoted in the nudge and both tips", () => {
+    const feedback = withQuestionFeedbackPhrases(vague, { reference: "this step" });
+    expect(feedback.nudge).toBe("What’s “this step”?");
+    expect(questionFeedbackTipFor(feedback, "focus")).toBe("Name “this step” exactly");
+    expect(questionFeedbackTipFor(feedback, "context")).toBe("Paste “this step” here");
+    expect(questionFeedbackTipFor(feedback, "goal")).toBe("Name the outcome");
+  });
+
+  test("a broad topic is quoted; states never change", () => {
+    const feedback = withQuestionFeedbackPhrases(broad, { topic: "inflation", reference: "it" });
+    expect(feedback.states).toEqual(broad.states);
+    expect(feedback.nudge).toBe("Narrow “inflation”");
+    expect(questionFeedbackTipFor(feedback, "focus")).toBe("Narrow down “inflation”");
+  });
+
+  test("without phrases the stock wording stays", () => {
+    expect(withQuestionFeedbackPhrases(vague, {})).toEqual(vague);
+    expect(questionFeedbackTipFor(vague, "focus")).toBe("Name the exact topic");
+  });
+
+  test("the checker merges phrases and shares one request between views", async () => {
+    const { judge, requests } = judgeWith({ focus: "partial", context: "optional", goal: "covered" });
+    let extractions = 0;
+    const check = createQuestionFeedbackChecker(() => judge, { phrases: async () => { extractions += 1; return { topic: "inflation" }; } });
+    const [a, b] = await Promise.all([check("Explain inflation to me"), check("Explain inflation to me")]);
+    expect(requests).toHaveLength(1);
+    expect(extractions).toBe(1);
+    expect(a?.nudge).toBe("Narrow “inflation”");
+    expect(b).toBe(a);
+  });
+
+  test("one view letting go does not cancel the other", async () => {
+    const { judge } = judgeWith({ focus: "covered", context: "optional", goal: "covered" });
+    const check = createQuestionFeedbackChecker(() => judge);
+    const gone = new AbortController();
+    const first = check("Why is the sky blue?", gone.signal);
+    const second = check("Why is the sky blue?");
+    gone.abort();
+    expect(await second).not.toBeNull();
+    await first;
+  });
+
+  test("a failing or slow extraction falls back to stock tips", async () => {
+    const { judge } = judgeWith({ focus: "partial", context: "optional", goal: "covered" });
+    const failing = createQuestionFeedbackChecker(() => judge, { phrases: async () => { throw new Error("down"); } });
+    expect((await failing("Explain inflation to me"))?.nudge).toBe("Narrow the topic");
+    const slow = createQuestionFeedbackChecker(() => judge, { phrases: () => new Promise(() => {}) });
+    const started = Date.now();
+    expect((await slow("Explain inflation please"))?.nudge).toBe("Narrow the topic");
+    expect(Date.now() - started).toBeLessThan(3_000);
+  });
+});
+
 describe("question feedback copy", () => {
   const states: QuestionFeedbackState[] = ["missing", "partial", "covered", "optional"];
 
@@ -119,6 +200,15 @@ describe("question feedback copy", () => {
         const nudge = decideQuestionFeedback(answered(others))!.nudge!;
         expect(words(nudge)).toBeLessThanOrEqual(5);
       }
+    }
+  });
+
+  test("quoted tips and nudges stay at five words with the longest allowed phrase", () => {
+    const phrase = { reference: "that second step", topic: "supply and demand" };
+    for (const focus of ["missing", "partial"]) {
+      const feedback = withQuestionFeedbackPhrases(decideQuestionFeedback(answered({ focus, context: "missing", goal: "covered" }))!, phrase);
+      expect(words(feedback.nudge!)).toBeLessThanOrEqual(5);
+      for (const category of QUESTION_FEEDBACK_CATEGORIES) expect(words(questionFeedbackTipFor(feedback, category))).toBeLessThanOrEqual(5);
     }
   });
 

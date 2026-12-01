@@ -7,12 +7,17 @@ import {
   QUESTION_FEEDBACK_GLYPHS,
   QUESTION_FEEDBACK_LABELS,
   questionFeedbackAccessibleLabel,
-  questionFeedbackTip,
+  questionFeedbackExtraction,
+  questionFeedbackPhrases,
+  questionFeedbackTipFor,
   type QuestionFeedback,
   type QuestionFeedbackCategory,
   type QuestionFeedbackState,
 } from "@keating/learner-contracts";
+import { LEARNING_EXTRACTION_NULL_THRESHOLD } from "../../../../packages/learner-contracts/src/learning-extraction-contract.js";
 import { createDraftGateJudgementCaller } from "../../keating/judgement/draft-gate";
+import { learningIntelligenceAccount, learningIntelligenceEnabled } from "../../keating/learning-intelligence/account";
+import { requestLearningExtraction } from "../../keating/learning-intelligence/provider";
 import "./question-feedback.css";
 
 /**
@@ -32,8 +37,21 @@ export function QuestionFeedbackScope({ children }: { children: ReactNode }) {
   return <SelectionContext.Provider value={value}>{children}</SelectionContext.Provider>;
 }
 
+/**
+ * The learner's own words for a tip, via Clairic extraction. Only with Learning
+ * Intelligence on and the account authorized, as for claim checks; otherwise
+ * the stock tips show.
+ */
+async function draftPhrases(draft: string, signal?: AbortSignal) {
+  if (!learningIntelligenceEnabled()) return {};
+  const account = learningIntelligenceAccount();
+  const request = questionFeedbackExtraction(draft, LEARNING_EXTRACTION_NULL_THRESHOLD);
+  if (!account.authorized || !account.scope || !request) return {};
+  return questionFeedbackPhrases(await requestLearningExtraction(request, account.scope, signal));
+}
+
 // The caller is rebuilt per check so a judgement settings change applies at once.
-const checkDraft = createQuestionFeedbackChecker(() => createDraftGateJudgementCaller());
+const checkDraft = createQuestionFeedbackChecker(() => createDraftGateJudgementCaller(), { phrases: draftPhrases });
 
 function useDraftFeedback(): QuestionFeedback | null {
   const text = useAuiState(({ composer }) => composer.text);
@@ -92,7 +110,7 @@ export function QuestionFeedbackCues({ tipId }: { tipId: string }) {
               data-priority={category === feedback.priority ? "" : undefined}
               aria-label={questionFeedbackAccessibleLabel(category, state)}
               aria-expanded={selected === category} aria-controls={tipId}
-              title={`${QUESTION_FEEDBACK_LABELS[category]}: ${questionFeedbackTip(category, state)}`}
+              title={`${QUESTION_FEEDBACK_LABELS[category]}: ${questionFeedbackTipFor(feedback, category)}`}
               onClick={() => setSelected(selected === category ? null : category)}>
               <QuestionFeedbackGlyph category={category} state={state} />
               <span className="qf-label" aria-hidden="true">{QUESTION_FEEDBACK_LABELS[category]}</span>
@@ -108,13 +126,13 @@ export function QuestionFeedbackCues({ tipId }: { tipId: string }) {
 export function QuestionFeedbackTip({ id }: { id: string }) {
   const feedback = useDraftFeedback();
   const [selected] = useContext(SelectionContext);
-  const state = selected && feedback ? feedback.states[selected] : null;
-  if (!selected || !state) return <div id={id} hidden />;
+  if (!selected || !feedback) return <div id={id} hidden />;
+  const state = feedback.states[selected];
   return (
     <div id={id} className="qf-tip" data-key={selected} role="status">
       <QuestionFeedbackGlyph category={selected} state={state} />
       <strong>{QUESTION_FEEDBACK_LABELS[selected]}</strong>
-      <span>{questionFeedbackTip(selected, state)}</span>
+      <span>{questionFeedbackTipFor(feedback, selected)}</span>
     </div>
   );
 }

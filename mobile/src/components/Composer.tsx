@@ -6,7 +6,7 @@ import {
   QUESTION_FEEDBACK_CATEGORIES,
   QUESTION_FEEDBACK_LABELS,
   questionFeedbackAccessibleLabel,
-  questionFeedbackTip,
+  questionFeedbackTipFor,
   type QuestionFeedbackCategory,
 } from "@keating/learner-contracts";
 import { QuestionFeedbackGlyph } from "@/components/QuestionFeedbackGlyph";
@@ -225,7 +225,7 @@ export function Composer({
           <View accessibilityLiveRegion="polite" style={[styles.feedbackTip, { borderLeftColor: toneFor(selectedCategory) }]}>
             <QuestionFeedbackGlyph category={selectedCategory} state={feedback.states[selectedCategory]} color={toneFor(selectedCategory)} size={16} />
             <Text style={styles.feedbackTipLabel}>{QUESTION_FEEDBACK_LABELS[selectedCategory]}</Text>
-            <Text numberOfLines={1} style={styles.feedbackTipText}>{questionFeedbackTip(selectedCategory, feedback.states[selectedCategory])}</Text>
+            <Text numberOfLines={1} style={styles.feedbackTipText}>{questionFeedbackTipFor(feedback, selectedCategory)}</Text>
           </View>
         ) : null}
         <View style={styles.row}>
