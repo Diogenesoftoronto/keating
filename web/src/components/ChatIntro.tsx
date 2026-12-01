@@ -12,7 +12,7 @@ const KEATING_ASCII = `
 `.trim();
 
 const INTRO_LINES = [
-  { text: "INIT SEQUENCE v4.2.27", delay: 100 },
+  { text: "INIT SEQUENCE v4.2.28", delay: 100 },
   { text: "─────────────────────────────────────────", delay: 200 },
   { text: "model   : Kimi k2.6", delay: 300 },
   { text: "policy  : keating-default", delay: 400 },

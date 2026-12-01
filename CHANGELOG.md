@@ -5,6 +5,11 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## 4.2.28
+
+- As you type a question, three small icons show whether it has a clear focus, enough context, and a goal, with a short nudge for what's missing. Tap an icon for a one-line tip. It runs on your device and never blocks sending.
+- The Live button in the mobile composer is now icon-only.
+
 ## 4.2.27
 
 - Mercury 2 works in the CLI and the mobile app, with your own Inception key or through `keating login --model=mercury-2`.

@@ -11,7 +11,7 @@ function loadVersion(): string {
 	} catch {
 		// fall through to fallback
 	}
-	return "4.2.27";
+	return "4.2.28";
 }
 
 /**
