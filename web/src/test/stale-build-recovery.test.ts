@@ -271,7 +271,7 @@ describe("stale build navigation", () => {
 		};
 		Object.assign(window, { sessionStorage: tab });
 		window.history.replaceState = (_state: unknown, _title: string, next?: string | URL | null) => { if (next) open(String(next)); };
-		open("/notorganic/callback?invite=INV-123&confirmed=1&state=attempt-state&returnTo=%2Fchat%3Flesson%3Dprivate");
+		open("/notorganic/callback?code=one-time-code&invite=INV-123&confirmed=1&state=attempt-state&returnTo=%2Fchat%3Flesson%3Dprivate");
 		captureSignInReturn();
 		expect(f.location.href).toBe("https://keating.test/notorganic/callback");
 
@@ -285,6 +285,9 @@ describe("stale build navigation", () => {
 
 		expect(f.location.href).toBe("https://keating.test/notorganic/callback");
 		const values = signInReturnSearch();
+		expect(new URL(f.location.replace.mock.calls[0]![0]).searchParams.has("keating-refresh")).toBe(true);
+		expect(values.has("keating-refresh")).toBe(false);
+		expect(values.get("code")).toBe("one-time-code");
 		expect(values.get("invite")).toBe("INV-123");
 		expect(values.get("state")).toBe("attempt-state");
 		expect(values.get("returnTo")).toBe("/chat?lesson=private");
