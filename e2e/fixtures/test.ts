@@ -2,7 +2,8 @@
  * Shared Playwright fixtures for the Keating browser suite.
  *
  * - `guard` (auto): fails the test on any console error, uncaught exception or unhandled rejection
- *   that the test did not explicitly allow with `guard.allow(pattern, reason)`.
+ *   that the test did not explicitly allow with `guard.allow(pattern, reason)`. Every line an allowance
+ *   let through is attached to the result as allowed-console-lines.json, with the pattern and reason.
  * - `network` (auto): every request leaves the browser only to the app under test or to the fixture
  *   authority. Anything else is aborted and recorded; any attempt to reach a notorganic.info host, a
  *   model provider or a payment provider fails the test.
@@ -29,6 +30,12 @@ export const FORBIDDEN_HOSTS = [/notorganic\.info$/i, /openai\.com$/i, /anthropi
 
 export interface GuardIssue { kind: "console" | "pageerror" | "rejection" | "fixture-network"; text: string; url?: string; page: string }
 
+/** A console line, page error or rejection that an allowance let through, and which allowance. */
+export interface AllowedLine { kind: GuardIssue["kind"]; page: string; line: string; pattern: string; reason: string }
+
+/** Guards made during the running test: the suite's own and any second browser's. A worker runs one test at a time. */
+let guardsOfTest: Guard[] = [];
+
 export class Guard {
 	readonly issues: GuardIssue[] = [];
 	/**
@@ -41,6 +48,10 @@ export class Guard {
 	];
 	/** URLs the network fixture aborted on purpose; console noise about them is not a defect. */
 	readonly blockedUrls = new Set<string>();
+
+	constructor() {
+		guardsOfTest.push(this);
+	}
 
 	/** Accept a console error or page error matching `pattern`. Give the reason; it ends up in the report. */
 	allow(pattern: RegExp, reason: string) {
@@ -60,6 +71,17 @@ export class Guard {
 			this.issues.push({ kind: "console", text: url ? `${text} [${url}]` : text, url, page: label() });
 		});
 		page.on("pageerror", error => this.issues.push({ kind: "pageerror", text: `${error.name}: ${error.message}`, page: label() }));
+	}
+
+	/** What `unexpected()` leaves out because an allowance matched it. Query and fragment values are not kept. */
+	allowedLines(): AllowedLine[] {
+		return this.issues.flatMap(issue => {
+			if (issue.kind === "fixture-network") return [];
+			const match = this.allowed.find(({ pattern }) => pattern.test(issue.text));
+			if (!match) return [];
+			const line = issue.text.replace(/([?&#][^=&#\s\]]+=)[^&#\s\]]+/g, "$1…");
+			return [{ kind: issue.kind, page: issue.page, line, pattern: String(match.pattern), reason: match.reason }];
+		});
 	}
 
 	unexpected() {
@@ -140,11 +162,14 @@ export const test = base.extend<Fixtures, WorkerFixtures>({
 	},
 
 	guard: [async ({ context }, use, testInfo) => {
+		guardsOfTest = [];
 		const guard = new Guard();
 		context.on("page", page => guard.attach(page));
 		for (const page of context.pages()) guard.attach(page);
 		await use(guard);
 		const unexpected = guard.unexpected();
+		const allowed = guardsOfTest.flatMap(made => made.allowedLines());
+		if (allowed.length) await testInfo.attach("allowed-console-lines.json", { body: JSON.stringify(allowed, null, 2), contentType: "application/json" });
 		const fixtureGaps = guard.issues.filter(issue => issue.kind === "fixture-network");
 		if (fixtureGaps.length) await testInfo.attach("fixture-gaps.json", { body: JSON.stringify(fixtureGaps, null, 2), contentType: "application/json" });
 		if (unexpected.length) await testInfo.attach("console-errors.json", { body: JSON.stringify(unexpected, null, 2), contentType: "application/json" });
