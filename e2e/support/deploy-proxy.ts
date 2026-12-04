@@ -11,6 +11,8 @@
  * `deploy({ entryUnreachable: true })` is a v2 whose entry cannot be fetched: "/", "/index.html", every
  * HTML navigation and the manifest answer 503. `offline(true)` drops every connection without an answer,
  * which also cuts off the service worker's own fetches (browser offline emulation need not reach those).
+ * `deploy({ removeOnly })` is a v2 that still serves the old assets, unchanged, except the paths that match: those
+ * answer as missing. The new build is under /assets-v2/ as usual.
  *
  * `requests` lists what really reached the network. Only the path and the recovery marker are kept: no
  * other query values and no headers, so sign-in codes and tokens never enter test output.
@@ -39,6 +41,7 @@ export async function startDeployProxy(appUrl: string) {
 	const upstream = new URL(appUrl);
 	let version = 1;
 	let entryUnreachable = false;
+	let removeOnly: RegExp | undefined;
 	let down = false;
 	const requests: ProxyRequest[] = [];
 
@@ -58,10 +61,15 @@ export async function startDeployProxy(appUrl: string) {
 			response.writeHead(503, { "content-type": "text/plain", "cache-control": "no-store" });
 			return response.end("entry unreachable");
 		}
+		// An old file this deploy kept: served as the old build wrote it, with no renaming inside.
+		let kept = false;
 		if (version === 2) {
 			if (path.startsWith(NEW_ASSETS)) path = `/assets/${path.slice(NEW_ASSETS.length)}`;
-			// The old files are gone; let the real server answer as it does for any missing asset.
-			else if (path.startsWith("/assets/")) path = `${path}.removed-by-deploy.js`;
+			else if (path.startsWith("/assets/")) {
+				if (removeOnly && !removeOnly.test(path)) kept = true;
+				// The old files are gone; let the real server answer as it does for any missing asset.
+				else path = `${path}.removed-by-deploy.js`;
+			}
 		}
 		const headers = { ...request.headers };
 		delete headers["accept-encoding"];
@@ -69,7 +77,7 @@ export async function startDeployProxy(appUrl: string) {
 		const forward = http.request({ host: upstream.hostname, port: upstream.port, method: request.method, path: path + url.search, headers }, answer => {
 			entry.status = answer.statusCode ?? 502;
 			const type = String(answer.headers["content-type"] ?? "");
-			const rewrite = version === 2 && answer.statusCode === 200 && /html|javascript|text\/css/.test(type);
+			const rewrite = version === 2 && !kept && answer.statusCode === 200 && /html|javascript|text\/css/.test(type);
 			if (!rewrite) {
 				response.writeHead(answer.statusCode ?? 502, answer.statusMessage, answer.headers);
 				return answer.pipe(response);
@@ -94,7 +102,7 @@ export async function startDeployProxy(appUrl: string) {
 	await new Promise<void>(resolve => server.listen(0, "127.0.0.1", resolve));
 	return {
 		origin: `http://127.0.0.1:${(server.address() as AddressInfo).port}`,
-		deploy: (options: { entryUnreachable?: boolean } = {}) => { version = 2; entryUnreachable = options.entryUnreachable ?? false; },
+		deploy: (options: { entryUnreachable?: boolean; removeOnly?: RegExp } = {}) => { version = 2; entryUnreachable = options.entryUnreachable ?? false; removeOnly = options.removeOnly; },
 		offline: (value: boolean) => { down = value; if (value) server.closeAllConnections(); },
 		requests,
 		close: () => new Promise<void>(resolve => { server.closeAllConnections(); server.close(() => resolve()); }),

@@ -759,3 +759,55 @@ test('case 6: stale build when Run boots the sandbox: the preload listener alone
   expect.soft(seen.refreshReloads, 'still one recovery reload after running again').toBeLessThanOrEqual(1);
   await expectNothingCleared(observer, before, seen, 'online stale build');
 });
+
+// Case 6 in the default runtime. The sandbox boots once per tab, with the first chat session, so a tab that has not
+// opened a chat still lacks its boot files. This deploy drops only those: the old Chat route itself still loads.
+test('case 6b: stale build when the first chat session boots the sandbox: the preload listener alone refreshes the tab into the new build', async ({ page, context, release, authority, guard }) => {
+  guard.allow(REMOVED_ASSET, 'the old tab asks for a chunk the deploy removed');
+  allowFailedImport(guard);
+  authority.appOrigin = release.origin;
+  authority.onModel(learnerCall, { text: CODE_REPLY }, 1);
+  // Signing in lands on /chat, which boots the sandbox in that document. So another tab signs in and is closed; the
+  // tab under test is a new document that goes to /courses.
+  const signer = await context.newPage();
+  await signIn(signer, '/chat', release.origin);
+  await reachComposer(signer);
+  await controlled(signer);
+  await signer.close();
+  const seen = await watchRecovery(context, page);
+  await page.goto(`${release.origin}/courses`);
+  await controlled(page);
+  const link = page.getByRole('link', { name: 'Chat', exact: true });
+  await expect(link).toBeVisible();
+
+  release.deploy({ removeOnly: /^\/assets\/nodepod-boot-files-[^/]+\.js$/ });
+  const other = await visitInAnotherTab(context, release.origin);
+  await newWorkerInstalled(other, NEW_ASSETS);
+  await other.close();
+  // So the old files this tab still needs come from the server as it is now, not from before the deploy.
+  await clearHttpCache(context, page);
+  const observer = await openObserver(context, release.origin);
+  const before = await buildState(observer);
+  expect(before.registrations.length, 'precondition: a registered service worker').toBe(1);
+  expect(await deployVersion(page), 'precondition: the tab is still on the old build').toBe('v1');
+  const since = release.requests.length;
+  // A client-side navigation: the old document opens its first chat.
+  await link.dispatchEvent('click');
+  await importFailed(seen);
+  await page.waitForTimeout(SETTLE_MS);
+  const asked = release.requests.slice(since);
+  expect(asked.some(request => request.status === 200 && /^\/assets\/Chat-[^/]+\.js$/.test(request.path)), 'precondition: the old Chat route chunk still loads').toBe(true);
+  const missing = asked.filter(request => request.status === 404 && request.path.startsWith('/assets/')).map(request => request.path);
+  expect(missing.length, 'precondition: the sandbox boot files were asked for and are gone').toBeGreaterThan(0);
+  expect(missing.filter(path => !path.startsWith('/assets/nodepod-boot-files-')), 'precondition: nothing else is missing').toEqual([]);
+  expect.soft(seen.refreshReloads, 'exactly one recovery reload (keating-refresh= document requests)').toBe(1);
+
+  await reachComposer(page);
+  expect.soft(await deployVersion(page), 'the tab is on the new build').toBe('v2');
+  await send(page, lesson);
+  await oneAnswer(page, CODE_INTRO);
+  await page.locator('.ch-code').getByRole('button', { name: 'Run', exact: true }).click();
+  await expect.soft(page.getByRole('region', { name: 'Snippet output' }), 'Run works').toContainText('0.5', { timeout: 30_000 });
+  expect.soft(seen.refreshReloads, 'still one recovery reload after running').toBeLessThanOrEqual(1);
+  await expectNothingCleared(observer, before, seen, 'online stale build');
+});
