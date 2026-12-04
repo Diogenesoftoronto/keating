@@ -76,7 +76,8 @@ describe("the production /ingest proxy", () => {
 	let limiterModule: { resetAnalyticsRedirectLogForTests?: () => void } | undefined;
 	beforeEach(() => resetRedirectLog?.());
 	beforeAll(async () => {
-		// Not a literal specifier, and optional: this file also runs against a tree with no limiter.
+		// Not a literal specifier, and optional: this file also runs against a tree with no limiter, where
+		// "the redirect limiter exports its reset for tests" fails on purpose and the rest still run.
 		const limiter = "../../server/utils/analytics-proxy";
 		limiterModule = (await import(limiter).catch(() => undefined)) as { resetAnalyticsRedirectLogForTests?: () => void } | undefined;
 		resetRedirectLog = limiterModule?.resetAnalyticsRedirectLogForTests;
@@ -161,7 +162,8 @@ describe("the production /ingest proxy", () => {
 	};
 
 	// The tests below share the limiter's state; without its reset they fail later on leftover entries,
-	// so a missing or renamed export is named here as the cause.
+	// so a missing or renamed export is named here as the cause. Keep this test first among the limiter
+	// tests, so its failure is the first one reported.
 	it("the redirect limiter exports its reset for tests", () => {
 		expect(limiterModule, "web/server/utils/analytics-proxy did not load").toBeDefined();
 		expect(typeof limiterModule?.resetAnalyticsRedirectLogForTests, "resetAnalyticsRedirectLogForTests is missing or renamed").toBe("function");
