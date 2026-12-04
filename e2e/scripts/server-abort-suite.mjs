@@ -14,6 +14,7 @@ const [work, results, ...rest] = process.argv.slice(2);
 const options = Object.fromEntries(rest.map((value) => value.replace(/^--/, "").split("=")));
 const ITERATIONS = Number(options.iterations ?? 200);
 const ONLY = options.only ? new RegExp(options.only) : null;
+const TRAP = options.trap !== "off";
 const PORTS = { site: 45981, app: 45991 };
 const STUB_PORT = 45993;
 const SERVERS = ["app", "site"];
@@ -93,7 +94,8 @@ const serverEnv = () => ({
   KEATING_CHAT_PORT: String(PORTS.app),
   HOST: "127.0.0.1",
   NODE_ENV: "production",
-  NODE_OPTIONS: `--import=${pathToFileURL(path.join(here, "server-abort-shim.mjs")).href}`,
+  NODE_OPTIONS: ["server-abort-shim.mjs", ...(TRAP ? [] : ["server-abort-no-trap.mjs"])]
+    .map((name) => `--import=${pathToFileURL(path.join(here, name)).href}`).join(" "),
   SV1_STUB_PORT: String(STUB_PORT),
   NOTORGANIC_ENABLED: "true",
   NOTORGANIC_ISSUER: "https://sv1-issuer.invalid",
@@ -115,6 +117,8 @@ async function startServers() {
     for (const name of SERVERS) if (command.includes(`.output-${name}/`)) pids[name] = Number(child);
   }
   if (!pids.app || !pids.site) throw new Error("Could not identify both server child processes");
+  // A restarted server may have lost the fixture courses.
+  for (const server of Object.keys(courses)) delete courses[server];
 }
 async function stop(child) {
   if (!child || child.exitCode !== null || child.signalCode !== null) return;
@@ -231,12 +235,32 @@ function proxyCases() {
   return cases;
 }
 
+// A real course account session, issued by the server against the stub account endpoint. It lasts
+// 60 s, so it is renewed before every warm-up, batch and health check.
+const courses = {};
+const issuedTokens = new Set();
+async function courseSession(server) {
+  const port = PORTS[server];
+  const course = courses[server] ??= {};
+  const post = async (target, headers, body) => {
+    const response = await fetchRaw({ port, request: buildRequest({ port, method: "POST", path: target, headers: { "x-keating-client": "native", "Content-Type": "application/json", ...headers }, body }) });
+    try { return JSON.parse(response.body.toString()); } catch { return {}; }
+  };
+  course.token = (await post("/api/courses/account-session", { Authorization: "DPoP sv1-fixture-token", DPoP: "sv1-fixture-proof" }, "")).sessionToken;
+  if (course.token) issuedTokens.add(course.token);
+  if (!course.id && course.token) {
+    const created = await post("/api/courses", { "x-keating-course-session": course.token }, JSON.stringify({ title: "sv1 course" }));
+    course.id = created.course?.id ?? created.snapshot?.course?.id;
+  }
+}
+
 function webSocketCases() {
   const cases = [];
   const upgrade = (server, target, headers = {}) => buildRequest({
     port: PORTS[server], path: target,
-    headers: { Connection: "Upgrade", Upgrade: "websocket", "Sec-WebSocket-Version": "13", "Sec-WebSocket-Key": "c3YxLWZpeHR1cmUta2V5IQ==", Origin: `http://127.0.0.1:${PORTS[server]}`, ...headers },
+    headers: Object.fromEntries(Object.entries({ Connection: "Upgrade", Upgrade: "websocket", "Sec-WebSocket-Version": "13", "Sec-WebSocket-Key": "c3YxLWZpeHR1cmUta2V5IQ==", Origin: `http://127.0.0.1:${PORTS[server]}`, ...headers }).filter(([, value]) => value !== undefined)),
   });
+  const largestScript = largest(listFiles(publicRoot("app")).filter((file) => file.path.startsWith("/assets/")), /\.js$/).path;
   const staleSession = { "x-keating-course-session": "a".repeat(64) };
   for (const server of SERVERS) {
     for (const [id, target, headers] of [
@@ -246,10 +270,23 @@ function webSocketCases() {
     ]) {
       cases.push({ group: "c-ws", id: `${id}@${server}`, server, ws: true, request: () => upgrade(server, target, headers), note: "upgrade the server refuses" });
     }
-    // These are accepted with 101 and then send nothing, so there is no body to drop in.
+    // Refused by crossws before the app sees it: the request URL cannot be parsed.
+    cases.push({ group: "c-ws", id: `ws-unparseable-host-refused@${server}`, server, ws: true, expect: 500, request: () => upgrade(server, "/api/rooms/realtime?roomId=sv1", { Host: "999.999.999.999" }), note: "refused before reaching the app" });
+    // Accepted: a member of a real course, authorised by a fixture session.
+    cases.push({
+      group: "c-ws", id: `ws-courses-member-accepted@${server}`, server, ws: true, expect: 101, framed: true,
+      prepare: () => courseSession(server),
+      request: () => upgrade(server, `/api/courses/realtime?courseId=${courses[server]?.id}`, { Origin: undefined, "x-keating-client": "native", "x-keating-course-session": courses[server]?.token ?? "" }),
+      note: "accepted course socket with a fixture session",
+    });
+    // These are accepted with 101 and then send nothing, so there is no body to drop in. The static
+    // and proxied paths read a file or call upstream before the handshake is answered.
     for (const [id, target, headers] of [
       ["ws-live-bad-origin", "/api/live", { Origin: "https://sv1-other.invalid" }],
       ["ws-unrouted-path", "/api/sv1-no-socket", {}],
+      ["ws-static-path-accepted", largestScript, {}],
+      ["ws-ingest-proxy-accepted", "/ingest/sv1-upgrade", {}],
+      ["ws-malformed-path", "/%zz", {}],
     ]) {
       cases.push({ group: "c-ws", id: `${id}@${server}`, server, ws: true, expect: 101, points: ["before-headers", "after-headers"], request: () => upgrade(server, target, headers), note: "answered 101, no data follows" });
     }
@@ -286,17 +323,19 @@ async function admit(server, count) {
   window.used += count;
 }
 
+const kept = (headers) => Object.fromEntries(Object.entries(headers).filter(([name]) => !["date", "set-cookie"].includes(name)).sort());
 const shape = (response, ws) => ws
-  ? { status: response.status }
+  ? { status: response.status, headers: kept(response.headers), ...(response.status === 101 ? {} : { bodyLength: response.bodyLength }) }
   : { status: response.status, bodyLength: response.bodyLength, encoding: response.headers["content-encoding"] ?? "identity" };
 const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
 
 async function probe(testCase) {
   const port = PORTS[testCase.server];
+  await testCase.prepare?.();
   if (testCase.limited) await admit(testCase.server, 1);
-  if (testCase.healthUpgrade) {
+  if (testCase.healthUpgrade || testCase.framed) {
     const result = await exchange({ port, request: testCase.request(), point: "mid-body", onUpgrade: testCase.healthUpgrade });
-    return { status: result.status, gotFrame: result.bodyBytes > 0 };
+    return { status: result.status, headers: kept(result.headers), gotFrame: result.bodyBytes > 0 };
   }
   const request = (testCase.healthRequest ?? testCase.request ?? (() => buildRequest({ port, path: testCase.path, headers: testCase.headers })))();
   return shape(await fetchRaw({ port, request }), testCase.ws);
@@ -307,6 +346,7 @@ async function runPoint(testCase, point, warm, gap) {
   const request = testCase.request ?? (() => buildRequest({ port, path: testCase.path, headers: testCase.headers }));
   if (testCase.limited) await admit(testCase.server, ITERATIONS);
   if (testCase.upstream) await stubReset();
+  await testCase.prepare?.();
   const offset = logSize();
   const rssBefore = rssKb(pids[testCase.server]);
   const summary = await runBatch({
@@ -334,7 +374,9 @@ async function runPoint(testCase, point, warm, gap) {
   const stalled = summary.outcomes.stalled ?? 0;
   // The Live relay dials upstream only after the client's auth frame, which follows the 101.
   const unreached = testCase.upstream && upstream.requests === 0 && !(testCase.onUpgrade && point === "before-headers");
-  const doubtful = unreached || upstream?.open > 0 || summary.statuses[429] || summary.iterations < ITERATIONS || stalled;
+  // A fixture session that stopped being accepted would turn an accepted upgrade into a refused one.
+  const refused = testCase.framed && Object.keys(summary.statuses).some((status) => status !== "none" && Number(status) !== testCase.expect);
+  const doubtful = refused || unreached || upstream?.open > 0 || summary.statuses[429] || summary.iterations < ITERATIONS || stalled;
   const verdict = crashed || !healthy ? "FAIL" : logFail ? "LOG-FAIL" : doubtful ? "CHECK" : "PASS";
   const row = {
     group: testCase.group, case: testCase.id, note: testCase.note, point, verdict,
@@ -360,7 +402,7 @@ async function runCase(testCase) {
   const gap = testCase.path ? Math.min(40, Number((process.hrtime.bigint() - started) / 1_000_000n)) : testCase.ws ? 10 : 0;
   const expected = testCase.expect ? warm.status === testCase.expect : warm.status > 0;
   const encoded = !testCase.encoding || warm.encoding === testCase.encoding;
-  const framed = !testCase.healthUpgrade || warm.gotFrame;
+  const framed = !(testCase.healthUpgrade || testCase.framed) || warm.gotFrame;
   if (!expected || !encoded || !framed) {
     rows.push({ group: testCase.group, case: testCase.id, note: testCase.note, point: "warm-up", verdict: "INVALID", warm, iterations: 0 });
     console.log(`INVALID  ${testCase.id} warm-up ${JSON.stringify(warm)}`);
@@ -446,9 +488,12 @@ async function fileCases() {
 
 function report(meta) {
   fs.writeFileSync(path.join(results, "results.json"), JSON.stringify({ ...meta, rows }, null, 2));
+  // What a client that stays is told, per upgrade case, for comparing trees.
+  const staying = Object.fromEntries(rows.filter((row) => row.group === "c-ws" && row.warm).map((row) => [row.case, row.warm]));
+  fs.writeFileSync(path.join(results, "staying-upgrades.json"), `${JSON.stringify(staying, null, 2)}\n`);
   const counted = (value) => Object.entries(value ?? {}).map(([key, count]) => `${key}:${count}`).join(" ") || "-";
   const lines = [
-    `# SV1 results`, "", `- ${meta.stamp.join("\n- ")}`, `- node ${process.version}; iterations per case and point: ${ITERATIONS}`,
+    `# SV1 results`, "", `- ${meta.stamp.join("\n- ")}`, `- node ${process.version}; iterations per case and point: ${ITERATIONS}; Nitro uncaughtException trap: ${TRAP ? "on" : "OFF (server-abort-no-trap.mjs)"}`,
     `- positive control (harness kills a deliberately defective server): ${meta.controls.map((item) => `${item.control} ${item.detected ? "detected" : "NOT DETECTED"}`).join("; ")}`,
     `- verdicts: ${counted(meta.totals)}`, `- sensitive-string grep of server.log: ${counted(meta.grep)}`, `- whole-log signatures: ${counted(meta.logTotals)}`, "",
     "| case | point | iterations | drops (response incomplete) | verdict | alive | health after | log signatures | error lines | upstream req/open/cancelled | RSS MB | note |",
@@ -497,6 +542,7 @@ async function main() {
       "prompt-marker": log.match(/sv1-prompt-marker/g)?.length ?? 0,
       "email-shaped": log.match(/[A-Za-z0-9._%+-]+@[A-Za-z0-9-]+(\.[A-Za-z0-9-]+)*\.[A-Za-z]{2,}/g)?.length ?? 0,
       "dpop-proof": log.match(/eyJ9\./g)?.length ?? 0,
+      "course-session-token": [...issuedTokens].filter((token) => log.includes(token)).length,
     };
     const totals = {};
     for (const row of rows) totals[row.verdict] = (totals[row.verdict] ?? 0) + 1;
