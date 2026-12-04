@@ -370,6 +370,9 @@ test('stale build with an unreachable new entry: recovery clears nothing and doe
   guard.allow(REMOVED_ASSET, 'the old tab asks for a chunk the deploy removed');
   allowFailedImport(guard);
   guard.allow(/Failed to load resource: .*503.*\[http:\/\/127\.0\.0\.1:\d+\/(index\.html|manifest\.webmanifest|chat(\?[^\]]*)?)?\]/, 'the proxy answers the entry and manifest with 503');
+  // Recovery checks for a new build before reloading; with the entry unreachable that probe gets the 503 above.
+  // Chrome logs every 503, so the probe's own line is expected here (KP 1c2db8ae). Only a 503, only this probe.
+  guard.allow(/^Failed to load resource: the server responded with a status of 503 .*\[http:\/\/127\.0\.0\.1:\d+\/index\.html\?keating-build-check=[^\]\s&#]*\]$/, 'recovery\'s own new-build probe meets the unreachable entry (503)');
   const seen = await watchRecovery(context, page);
   const observer = await context.newPage();
   const link = await openAcrossDeploy(page, context, release);
