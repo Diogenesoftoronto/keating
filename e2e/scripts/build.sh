@@ -32,4 +32,7 @@ export VITE_KEATING_GUN_PEERS=
 export VITE_GT_API_KEY=
 export NODE_OPTIONS="${NODE_OPTIONS:-} --dns-result-order=ipv4first --max-old-space-size=6144"
 bun run build
-echo "built $(git -C "$ROOT" rev-parse HEAD) target=$TARGET authority=$AUTHORITY precompress=${PRECOMPRESS:-0} posthog=${POSTHOG:-0}" > "$ROOT/web/.output/e2e-build.txt"
+# Record whether the build matches its commit: uncommitted changes make the stamp say "dirty".
+DIRTY=$(git -C "$ROOT" status --porcelain --untracked-files=normal | wc -l)
+TREE=clean; [ "$DIRTY" -eq 0 ] || TREE="dirty:$DIRTY"
+echo "built $(git -C "$ROOT" rev-parse HEAD) tree=$TREE target=$TARGET authority=$AUTHORITY precompress=${PRECOMPRESS:-0} posthog=${POSTHOG:-0}" > "$ROOT/web/.output/e2e-build.txt"
