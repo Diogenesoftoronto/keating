@@ -1,0 +1,113 @@
+import { describe, expect, test } from "bun:test";
+import { startGptLiveSession } from "../keating/speech-providers/gpt-live";
+import { classifyLiveFailure } from "../keating/live-errors";
+import { appendLiveTranscript, flushLiveTranscript, type LiveTranscriptState } from "../keating/live-transcript";
+import { DEFAULT_WEB_SPEECH_SETTINGS, type LiveSpeechState } from "../keating/speech";
+import type { PcmCaptureHandle } from "../keating/pcm-capture-worklet";
+
+/** What a GPT Live reply must produce, against a scripted gateway. No network. */
+
+class Socket {
+	readyState = 0;
+	bufferedAmount = 0;
+	onopen: (() => void) | null = null;
+	onmessage: ((event: { data: string }) => void) | null = null;
+	onerror: (() => void) | null = null;
+	onclose: (() => void) | null = null;
+	send() {}
+	close() { this.readyState = 3; }
+	open() { this.readyState = 1; this.onopen?.(); }
+	event(value: unknown) { this.onmessage?.({ data: JSON.stringify(value) }); }
+}
+
+const wait = (ms = 0) => new Promise<void>((resolve) => setTimeout(resolve, ms));
+
+async function session({ audible = true, graceMs = 15 } = {}) {
+	const socket = new Socket();
+	const chunks: string[] = [];
+	const states: LiveSpeechState[] = [];
+	const errors: Error[] = [];
+	let transcript: LiveTranscriptState = { turns: [], draft: { user: "", assistant: "" } };
+	const started = startGptLiveSession({
+		settings: { ...DEFAULT_WEB_SPEECH_SETTINGS, providerId: "gpt-live", model: "gpt-live-1" },
+		getApiKey: async () => undefined,
+		onState: (state) => states.push(state),
+		onError: (error) => errors.push(error),
+		onUserTranscript: (text, final) => { transcript = appendLiveTranscript(transcript, "user", text, final); },
+		onAssistantTranscript: (text, final) => { transcript = appendLiveTranscript(transcript, "assistant", text, final); },
+	}, {
+		credentials: async () => ({ type: "keating.live.connect", authorization: "DPoP fixture", dpop: "proof", idempotencyKey: "attempt", maxCostMicrousd: 1 }),
+		socket: () => socket as unknown as WebSocket,
+		capture: async () => ({ context: { sampleRate: 24_000 }, stream: { getAudioTracks: () => [{ enabled: true }] }, stop: () => {} }) as unknown as PcmCaptureHandle,
+		play: (chunk) => { chunks.push(chunk); return audible; },
+		stopPlayback: () => {},
+		waitPlayback: () => wait(5),
+		closeTimeoutMs: 5,
+		captionAudioGraceMs: graceMs,
+	});
+	await wait();
+	socket.open();
+	socket.event({ type: "keating.live.ready" });
+	socket.event({ type: "session.started", session: { id: "live_fixture" } });
+	const session = await started;
+	const stop = async () => {
+		const closing = session.stop();
+		socket.event({ type: "session.closed", usage: { seconds: 1 } });
+		await closing;
+	};
+	const say = (delta: string) => socket.event({ type: "session.output_transcript.delta", delta });
+	const audio = (delta = "AAAA") => socket.event({ type: "session.output_audio.delta", delta });
+	return { stop, chunks, states, errors, say, audio, transcript: () => transcript };
+}
+
+describe("GPT Live reply", () => {
+	test("the first audio chunk is played and reported as speaking until playback ends", async () => {
+		const h = await session();
+		h.audio();
+		expect(h.chunks).toEqual(["AAAA"]);
+		expect(h.states.at(-1)).toBe("speaking");
+		await wait(20);
+		expect(h.states.at(-1)).toBe("listening");
+		await h.stop();
+	});
+
+	test("audio that cannot be heard is never reported as speaking", async () => {
+		const h = await session({ audible: false });
+		h.audio();
+		expect(h.chunks).toEqual(["AAAA"]);
+		expect(h.states).not.toContain("speaking");
+		await h.stop();
+	});
+
+	test("caption deltas end up as exactly one caption", async () => {
+		const h = await session();
+		h.audio();
+		h.say("A derivative is ");
+		h.say("a rate of change.");
+		expect(flushLiveTranscript(h.transcript()).turns).toEqual([{ user: "", assistant: "A derivative is a rate of change." }]);
+		await wait(30);
+		expect(h.errors).toEqual([]);
+		await h.stop();
+	});
+
+	test("captions with no audio are reported once, as a voice failure that can be retried", async () => {
+		const h = await session();
+		h.say("A derivative is ");
+		await wait(30);
+		h.say("a rate of change.");
+		await wait(30);
+		expect(h.errors).toHaveLength(1);
+		const failure = classifyLiveFailure(h.errors[0], { providerId: "gpt-live", model: "gpt-live-1" });
+		expect(failure.kind).toBe("audio-missing");
+		expect(failure.retry).toBe(true);
+		await h.stop();
+	});
+
+	test("ending the session before the grace period raises no missing-audio notice", async () => {
+		const h = await session({ graceMs: 40 });
+		h.say("A derivative is ");
+		await h.stop();
+		await wait(60);
+		expect(h.errors).toEqual([]);
+	});
+});
