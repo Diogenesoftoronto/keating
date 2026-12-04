@@ -4434,7 +4434,7 @@ function AssistantMessage({
   const outputLimit = draftFailureReachedOutputLimit(failureMessage);
   const explainingSavedGrade = failureMessage?.startsWith(SAVED_GRADE_EXPLANATION_NOTICE) === true;
   const confirmHostedEmail = hostedFailure?.code === "email_not_verified";
-  const missingHostedProof = hostedFailure?.code === "verification_proof_missing";
+  const reconnectHostedAccount = hostedFailure?.code === "verification_unknown" || hostedFailure?.code === "verification_proof_missing";
   const creditFailure = provider === "notorganic" && !hostedFailure && llmFailure?.category === "billing";
   const retryAttempts = useAuiState(
     ({ message }) =>
@@ -4565,14 +4565,14 @@ function AssistantMessage({
               diagnostics={diagnostics && <ErrorDiagnosticsActions summary={diagnostics} />}
             /> : hostedFailure ? <FailedResponseRecovery
               title={confirmHostedEmail ? hostedFailure.message : hostedFailure.wallet ? "Not Organic wallet needs attention"
-                : hostedFailure.code === "verification_unknown" || missingHostedProof ? "Let’s reconnect"
+                : reconnectHostedAccount ? "Let’s reconnect"
                 : hostedFailure.code === "request_failed" ? "Not Organic request failed" : "Keating’s model provider is unavailable"}
               recovery={[
                 confirmHostedEmail ? "Follow the confirmation link from Not Organic, then return to Keating." : hostedFailure.message,
                 hostedFailure.supportId ? `Support reference ${hostedFailure.supportId}.` : "",
               ].filter(Boolean).join(" ")}
-              onRetry={confirmHostedEmail || missingHostedProof ? undefined : retry}
-              accountAction={(confirmHostedEmail || missingHostedProof) && failedLastTurn
+              onRetry={confirmHostedEmail || reconnectHostedAccount ? undefined : retry}
+              accountAction={(confirmHostedEmail || reconnectHostedAccount) && failedLastTurn
                 ? { label: confirmHostedEmail ? "Open Not Organic email recovery" : "Sign in again",
                   run: () => { void onAuthError("notorganic"); } }
                 : hostedFailure.wallet && failedLastTurn ? { label: "View Not Organic account",

@@ -1,7 +1,7 @@
 import { DEFAULT_NOTORGANIC_SCOPE, SPENDING_LIMITS, notOrganicInferenceScope } from "@keating/runtime-config";
 import { isNotOrganicDesktop, NOTORGANIC_DESKTOP_ORIGIN, NOTORGANIC_DESKTOP_CALLBACK } from "../keating/notorganic-desktop";
 import { APP_ORIGIN, WEBSITE_ORIGIN, isApplicationPath } from "../lib/hosted-navigation";
-import type { NotOrganicAuthorizationContinuation } from "./authorization-contract";
+import type { NotOrganicAuthorizationContinuation, NotOrganicAuthorizationError } from "./authorization-contract";
 
 /**
  * Browser-only Not Organic public-client boundary.
@@ -47,6 +47,17 @@ interface UnprovenRefresh {
 	unprovenRefresh: { issuer: string; owner: string; supportId?: string };
 }
 
+interface VerificationDenial {
+	verificationDenial: UnprovenRefresh["unprovenRefresh"] & { code: "email_not_verified" | "verification_unknown"; status?: number };
+}
+
+type UnavailableSession = UnprovenRefresh | VerificationDenial;
+type SessionRecord = NotOrganicProviderSession | UnavailableSession;
+
+function recoveryOwner(record: UnavailableSession) {
+	return "unprovenRefresh" in record ? record.unprovenRefresh : record.verificationDenial;
+}
+
 interface AuthorizationTransaction {
 	state: string;
 	verifier: string;
@@ -64,6 +75,7 @@ interface AuthorizationTransaction {
 
 interface AuthorizationReceipt extends Omit<AuthorizationTransaction, "verifier"> {
 	codeHash: string;
+	sessionId: string;
 }
 
 export function appAuthorizationReturnTo(value: unknown): string | undefined {
@@ -91,7 +103,7 @@ const DPOP_KEY = "browser-dpop";
 const DEVICE_NAME = "Keating web";
 const REFRESH_MARGIN = 15_000;
 const refreshes = new Map<string, Promise<NotOrganicProviderSession | null>>();
-const volatileRenewalRecovery = new WeakMap<Storage, UnprovenRefresh>();
+const volatileRenewalRecovery = new WeakMap<Storage, UnavailableSession>();
 
 function requestId(): string {
 	return `keating_${crypto.randomUUID()}`;
@@ -149,7 +161,7 @@ function sessionOwner(session: NotOrganicProviderSession): string {
 	return session.id ?? `legacy:${session.expiresAt}`;
 }
 
-function readSessionRecord(): NotOrganicProviderSession | UnprovenRefresh | null {
+function readSessionRecord(): SessionRecord | null {
 	const storage = sessionStore();
 	const recovery = volatileRenewalRecovery.get(storage);
 	let value: string | null;
@@ -157,9 +169,9 @@ function readSessionRecord(): NotOrganicProviderSession | UnprovenRefresh | null
 	catch (error) { if (recovery) return recovery; throw error; }
 	if (!value) return recovery ?? null;
 	try {
-		const record = JSON.parse(value) as NotOrganicProviderSession | UnprovenRefresh | null;
+		const record = JSON.parse(value) as SessionRecord | null;
 		if (!record || typeof record !== "object") return recovery ?? null;
-		if (recovery && !("unprovenRefresh" in record) && sessionOwner(record) === recovery.unprovenRefresh.owner) return recovery;
+		if (recovery && "accessToken" in record && sessionOwner(record) === recoveryOwner(recovery).owner) return recovery;
 		volatileRenewalRecovery.delete(storage);
 		return record;
 	} catch {
@@ -171,16 +183,16 @@ function readSessionRecord(): NotOrganicProviderSession | UnprovenRefresh | null
 
 function readSession(): NotOrganicProviderSession | null {
 	const record = readSessionRecord();
-	return record && !("unprovenRefresh" in record) ? record : null;
+	return record && "accessToken" in record ? record : null;
 }
 
-function writeSession(session: NotOrganicProviderSession | UnprovenRefresh): void {
+function writeSession(session: SessionRecord): void {
 	const storage = sessionStore();
 	storage.setItem(SESSION_KEY, JSON.stringify(session));
 	volatileRenewalRecovery.delete(storage);
 }
 
-function stopUnprovenRefresh(recovery: UnprovenRefresh): void {
+function stopSessionForVerification(recovery: UnavailableSession): void {
 	try { writeSession(recovery); }
 	catch {
 		const storage = sessionStore();
@@ -472,28 +484,42 @@ export class NotOrganicPublicClient {
 	turnOwner(): string | null {
 		const current = readSessionRecord();
 		if (!current) return null;
-		if ("unprovenRefresh" in current) return current.unprovenRefresh?.issuer === this.config.issuer ? current.unprovenRefresh.owner : null;
+		if (!("accessToken" in current)) {
+			const owner = recoveryOwner(current);
+			return owner?.issuer === this.config.issuer ? owner.owner : null;
+		}
 		const now = Date.now();
 		return accessValid(current, now) || refreshValid(current, now) ? sessionOwner(current) : null;
 	}
 
-	/** Renewal succeeded without the proof required to use either returned credential. */
-	async unprovenRefreshFailure() {
+	/** Return the safe recovery guidance without authorizing another request. */
+	async verificationRecovery() {
 		const current = readSessionRecord();
-		if (!current || !("unprovenRefresh" in current) || current.unprovenRefresh?.issuer !== this.config.issuer) return null;
-		const { authorizationTokenFailure } = await import("./authorization-contract");
-		return authorizationTokenFailure(null, {
+		if (!current || "accessToken" in current || recoveryOwner(current)?.issuer !== this.config.issuer) return null;
+		const { authorizationFailure, authorizationTokenFailure } = await import("./authorization-contract");
+		const options = {
 			authority: this.config.authorizationUrl,
 			continuation: { returnTo: "/chat" }, fallback: "Not Organic could not renew your session.",
-			supportId: current.unprovenRefresh.supportId,
-		});
+			supportId: recoveryOwner(current).supportId,
+		};
+		return "unprovenRefresh" in current ? authorizationTokenFailure(null, options)
+			: authorizationFailure(current.verificationDenial, { ...options, status: current.verificationDenial.status });
+	}
+
+	/** A late denial for an old credential cannot invalidate a newer login. */
+	recordVerificationDenial(failure: NotOrganicAuthorizationError, authorization: string | null): void {
+		const { code, supportId, status } = failure;
+		if (code !== "email_not_verified" && code !== "verification_unknown") return;
+		const current = readSession();
+		if (!current || authorization !== `DPoP ${current.accessToken}`) return;
+		stopSessionForVerification({ verificationDenial: { issuer: this.config.issuer, owner: sessionOwner(current), code, supportId, status } });
 	}
 
 	/** The session with a current access token, renewing it through the device session when needed. */
 	async activeSession(options: { refresh?: boolean } = {}): Promise<NotOrganicProviderSession | null> {
 		const session = this.getSession();
 		if (!session) {
-			const failure = await this.unprovenRefreshFailure();
+			const failure = await this.verificationRecovery();
 			if (failure) throw failure;
 			return null;
 		}
@@ -511,7 +537,7 @@ export class NotOrganicPublicClient {
 		// Another tab may have rotated the token while this one waited for the lock.
 		const current = this.getSession();
 		if (!current) {
-			const failure = await this.unprovenRefreshFailure();
+			const failure = await this.verificationRecovery();
 			if (failure) throw failure;
 			return null;
 		}
@@ -537,7 +563,10 @@ export class NotOrganicPublicClient {
 		if (isVerificationOverlap(token, response.status)) throw authorizationFailure(token, failureOptions);
 		if (response.status === 403 || response.status === 412 || response.status === 503) {
 			const failure = authorizationFailure(token, failureOptions);
-			if (failure.code === "email_not_verified" || failure.code === "verification_unknown") throw failure;
+			if (failure.code === "email_not_verified" || failure.code === "verification_unknown") {
+				this.recordVerificationDenial(failure, `DPoP ${current.accessToken}`);
+				throw failure;
+			}
 		}
 		if (response.status === 400 || response.status === 401 || response.status === 403) {
 			clearSession();
@@ -551,7 +580,7 @@ export class NotOrganicPublicClient {
 		if (!next || tokenFailure) {
 			// A successful response may already have rotated the old credential.
 			// Preserve only the safe recovery reference across reloads and tabs.
-			stopUnprovenRefresh({ unprovenRefresh: { issuer: this.config.issuer, owner: sessionOwner(current), supportId: tokenFailure?.supportId } });
+			stopSessionForVerification({ unprovenRefresh: { issuer: this.config.issuer, owner: sessionOwner(current), supportId: tokenFailure?.supportId } });
 			throw tokenFailure ?? new NotOrganicPublicClientError(failureOptions.fallback);
 		}
 		writeSession(next);
@@ -573,8 +602,10 @@ export class NotOrganicPublicClient {
 		if (!transaction && code && state && !search.has("error")) {
 			const receipt = readJson<AuthorizationReceipt>(RECEIPT_KEY);
 			if (receipt && matches(receipt) && receipt.codeHash === await sha256Base64Url(code)) {
-				const session = await this.activeSession().catch(() => this.getSession());
-				if (session) return session;
+				const session = readSession();
+				const now = Date.now();
+				if (session && receipt.sessionId && session.id === receipt.sessionId
+					&& (accessValid(session, now) || refreshValid(session, now))) return session;
 			}
 		}
 		if (!transaction) {
@@ -633,7 +664,7 @@ export class NotOrganicPublicClient {
 			throw new NotOrganicPublicClientError("Not Organic sign-in could not be verified. Start the connection again.");
 		}
 		writeSession(session);
-		writeJson(RECEIPT_KEY, { state: transaction.state, issuer: transaction.issuer, clientId: transaction.clientId, redirectUri: transaction.redirectUri, createdAt: transaction.createdAt, codeHash } satisfies AuthorizationReceipt);
+		writeJson(RECEIPT_KEY, { state: transaction.state, issuer: transaction.issuer, clientId: transaction.clientId, redirectUri: transaction.redirectUri, createdAt: transaction.createdAt, codeHash, sessionId: session.id! } satisfies AuthorizationReceipt);
 		requireBrowserStorage().removeItem(TRANSACTION_KEY);
 		return session;
 	}
@@ -658,7 +689,13 @@ export class NotOrganicPublicClient {
 		if (method !== "GET" && method !== "HEAD" && !headers.has("idempotency-key")) {
 			headers.set("idempotency-key", requestId());
 		}
-		return await this.fetcher(url, { ...init, headers });
+		const response = await this.fetcher(url, { ...init, headers });
+		if (response.status === 403 || response.status === 412 || response.status === 503) {
+			const { gatewayAuthorizationFailure } = await import("./authorization-contract");
+			const body = await response.clone().json().catch(() => null);
+			this.recordVerificationDenial(gatewayAuthorizationFailure(body, response, ""), headers.get("authorization"));
+		}
+		return response;
 	}
 
 	async headersFor(method: string, url: string, initial?: HeadersInit): Promise<Headers> {

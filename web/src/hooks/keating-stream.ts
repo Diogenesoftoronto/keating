@@ -510,7 +510,7 @@ export async function hybridStreamFn(
 			...streamOptions,
 			apiKey: undefined,
 			headers: Object.fromEntries(authenticated.entries()),
-			fetch: createNotOrganicInferenceFetch({ headersFor }, requestUrl, {
+			fetch: createNotOrganicInferenceFetch({ headersFor, recordVerificationDenial: client.recordVerificationDenial.bind(client) }, requestUrl, {
 				fetch: streamOptions?.fetch,
 				idempotencyKey: `keating_${crypto.randomUUID()}`,
 				maxCostMicrousd: publicClientMaxCostMicrousd(),

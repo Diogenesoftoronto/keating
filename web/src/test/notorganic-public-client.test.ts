@@ -681,7 +681,7 @@ describe("Not Organic public client", () => {
 		expect(client.getSession()?.refreshToken).toBe("refresh-1");
 	});
 
-	it.each([[403, "email_not_verified"], [503, "verification_unknown"]] as const)("preserves the session on a %i verification error during renewal", async (status, code) => {
+	it.each([[403, "email_not_verified"], [503, "verification_unknown"]] as const)("quarantines the session on a %i verification error during renewal", async (status, code) => {
 		installBrowser();
 		const client = new NotOrganicPublicClient(config, stubFetch(async input => String(input).endsWith("/v1/public/token")
 			? deviceToken("access-1", "refresh-1")
@@ -690,7 +690,51 @@ describe("Not Organic public client", () => {
 		await expect(client.activeSession({ refresh: true })).rejects.toMatchObject({
 			code, supportId: "sup_fixture", continuation: { returnTo: "/chat" },
 		});
-		expect(client.getSession()?.refreshToken).toBe("refresh-1");
+		expect(client.getSession()).toBeNull();
+		await expect(client.activeSession({ refresh: true })).rejects.toMatchObject({ code, supportId: "sup_fixture" });
+	});
+
+
+	it.each([[403, "email_not_verified"], [503, "verification_unknown"]] as const)("locks out a denied protected read without consuming its response: %i", async (status, code) => {
+		installBrowser();
+		let reads = 0;
+		const client = new NotOrganicPublicClient(config, stubFetch(async input => {
+			if (String(input).endsWith("/v1/public/token")) return deviceToken("verified-access", "verified-refresh");
+			expect(String(input)).toBe(`${config.issuer}/v1/account`);
+			reads++;
+			return Response.json({ error: { code, supportId: "protected_read" } }, { status });
+		}));
+		const result = callback(await client.authorizationUrl("/chat"));
+		await client.completeAuthorization(result);
+		const denied = await client.request("/v1/account");
+		expect(denied.status).toBe(status);
+		expect(await denied.json()).toEqual({ error: { code, supportId: "protected_read" } });
+		expect(client.getSession()).toBeNull();
+		await expect(client.request("/v1/account")).rejects.toMatchObject({ code, supportId: "protected_read" });
+		await expect(client.completeAuthorization(result)).rejects.toThrow("could not be verified");
+		expect(reads).toBe(1);
+	});
+
+	it("does not quarantine a newer sign-in on a late denial to the older credential", async () => {
+		installBrowser();
+		let signIns = 0;
+		let release: () => void = () => {};
+		let readStarted: () => void = () => {};
+		const started = new Promise<void>(resolve => { readStarted = resolve; });
+		const wait = new Promise<void>(resolve => { release = resolve; });
+		const client = new NotOrganicPublicClient(config, stubFetch(async input => {
+			if (String(input).endsWith("/v1/public/token")) return deviceToken(`verified-access-${++signIns}`, `verified-refresh-${signIns}`);
+			readStarted();
+			await wait;
+			return Response.json({ error: { code: "verification_unknown" } }, { status: 503 });
+		}));
+		await client.completeAuthorization(callback(await client.authorizationUrl()));
+		const read = client.request("/v1/account");
+		await started;
+		try { await client.completeAuthorization(callback(await client.authorizationUrl(), "new-code")); }
+		finally { release(); }
+		expect((await read).status).toBe(503);
+		expect(client.getSession()?.accessToken).toBe("verified-access-2");
 	});
 
 	it("does not replay a token renewal that returns an unexpected portal conflict", async () => {
