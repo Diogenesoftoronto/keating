@@ -128,18 +128,23 @@ describe("PostHog analytics privacy", () => {
 	}
 
 	// V2 review of 69893edf (F1): masking before URL parsing took a dot segment for the token, and parsing
-	// then removed the dot and kept the real token. 964f2c52 masked these.
-	for (const value of [
-		"/courses/join/./synthetic-token",
-		"/rooms/join/%2E/synthetic-token",
-		"/api/rooms/invites/./synthetic-token",
-		"/rooms/join/.//./synthetic-token",
-		"https://x/rooms/join/%2e%2E/synthetic-token",
-	]) {
+	// then removed the dot and kept the real token. 964f2c52 masked the "." forms but not the ".." forms
+	// (it gave /rooms/synthetic-token/...), and 69893edf leaked all of them; 6537e2cb masks each one.
+	// Exact values, with text after the token, so dropping or rewriting the rest of the path fails too.
+	const dotSegments: Array<[string, string]> = [
+		["/courses/join/./synthetic-token/keep/this", "/courses/join/:token/keep/this"],
+		["/rooms/join/%2E/synthetic-token/keep/this", "/rooms/join/:token/keep/this"],
+		["/api/rooms/invites/./synthetic-token/keep/this", "/api/rooms/invites/:token/keep/this"],
+		["/rooms/join/.//./synthetic-token/keep/this", "/rooms/join/:token/keep/this"],
+		// ".." climbs out of /join, so the URL reads /rooms/<token>; the token is still masked.
+		["https://x/rooms/join/%2e%2E/synthetic-token/keep/this", "https://x/rooms/:token/keep/this"],
+		["/rooms/join/../synthetic-token/keep/this", "/rooms/:token/keep/this"],
+	];
+	for (const [value, masked] of dotSegments) {
 		test(`masks the token after dot segments in ${value}, in every field`, () => {
 			const withQuery = `${value}?from=email#top`;
-			expect(String(analyticsUrl(withQuery))).not.toContain(SYNTHETIC);
-			expect(sanitizeReplayRequest({ name: withQuery }).name).not.toContain(SYNTHETIC);
+			expect(analyticsUrl(withQuery)).toBe(masked);
+			expect(sanitizeReplayRequest({ name: withQuery }).name).toBe(masked);
 			const event = sanitizePostHogEvent({ event: "$pageview", properties: { $pathname: value, $current_url: withQuery } } as any)!;
 			expect(JSON.stringify(event)).not.toContain(SYNTHETIC);
 			const store = { props: {} as Record<string, any>, register(values: object) { Object.assign(this.props, values); }, register_once(values: object) { Object.assign(this.props, values); } };
