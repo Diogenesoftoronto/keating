@@ -5,6 +5,7 @@ import { streamSimple } from "@earendil-works/pi-ai/compat";
 import { getSupportedThinkingLevels } from "@earendil-works/pi-ai";
 import { normalizeProviderStreamOptions } from "../src/hooks/keating-stream";
 import { classifyLlmError } from "../src/core/api-retry";
+import { readHostedFailure } from "../src/notorganic-provider/gateway-failure";
 import { createNotOrganicInferenceFetch } from "../src/notorganic-provider/inference-fetch";
 import { inklingFallbackModel, sameInferenceSession, withInklingFallback } from "../src/notorganic-provider/inkling-fallback";
 import { NOTORGANIC_INKLING_2_SMALL_MODEL, NOTORGANIC_SOL_MODEL, NOTORGANIC_LUNA_MODEL, NOTORGANIC_FLINT_MODEL, NOTORGANIC_MERCURY_2_MODEL } from "../src/notorganic-provider";
@@ -169,7 +170,8 @@ test("an Inkling billing block switches transports before publishing events, wit
 	expect(attempts.map(request => request.headers.get("dpop"))).toEqual(["proof-for-/v1/chat/completions", "proof-for-/v1/responses"]);
 
 	const unavailable = await withInklingFallback(start(selected, url, "legacy-attempt"), async () => null).result();
-	expect(unavailable.errorMessage).toBe("The selected hosted model is unavailable right now.");
+	// With no fallback the learner gets the typed billing failure, which chat shows with its own recovery copy.
+	expect(readHostedFailure(unavailable.errorMessage)).toMatchObject({ code: "provider_billing_error", wallet: false });
 });
 
 test("an Inkling fallback respects existing grants, media, and account changes", () => {
