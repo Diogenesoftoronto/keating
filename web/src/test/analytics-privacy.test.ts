@@ -127,6 +127,28 @@ describe("PostHog analytics privacy", () => {
 		});
 	}
 
+	// V2 review of 69893edf (F1): masking before URL parsing took a dot segment for the token, and parsing
+	// then removed the dot and kept the real token. 964f2c52 masked these.
+	for (const value of [
+		"/courses/join/./synthetic-token",
+		"/rooms/join/%2E/synthetic-token",
+		"/api/rooms/invites/./synthetic-token",
+		"/rooms/join/.//./synthetic-token",
+		"https://x/rooms/join/%2e%2E/synthetic-token",
+	]) {
+		test(`masks the token after dot segments in ${value}, in every field`, () => {
+			const withQuery = `${value}?from=email#top`;
+			expect(String(analyticsUrl(withQuery))).not.toContain(SYNTHETIC);
+			expect(sanitizeReplayRequest({ name: withQuery }).name).not.toContain(SYNTHETIC);
+			const event = sanitizePostHogEvent({ event: "$pageview", properties: { $pathname: value, $current_url: withQuery } } as any)!;
+			expect(JSON.stringify(event)).not.toContain(SYNTHETIC);
+			const store = { props: {} as Record<string, any>, register(values: object) { Object.assign(this.props, values); }, register_once(values: object) { Object.assign(this.props, values); } };
+			protectAnalyticsStore(store);
+			store.register({ $referrer: withQuery, $client_session_props: { props: { r: value, initialPathName: value } } });
+			expect(JSON.stringify(store.props)).not.toContain(SYNTHETIC);
+		});
+	}
+
 	test("keeps the rest of a masked path, and unmasked paths, as they were", () => {
 		expect(analyticsPath("/Courses/Course-123/Settings")).toBe("/courses/:courseId/Settings");
 		expect(analyticsPath("/rooms/join/private%2Ftoken")).toBe("/rooms/join/:token");
