@@ -72,6 +72,8 @@ export default defineConfig({
 			KEATING_PROFILE_MODERATION_STORAGE_DIR: path.join(state, "moderation"),
 			KEATING_SERVER_STATE_DIR: state,
 			KEATING_E2E_SERVER_BLOCKS: process.env.KEATING_E2E_SERVER_BLOCKS!,
+			// Optional: headers of every refused outbound fetch (see support/offline-guard.mjs), for proxy checks.
+			...(process.env.KEATING_E2E_SERVER_CAPTURE ? { KEATING_E2E_SERVER_CAPTURE: process.env.KEATING_E2E_SERVER_CAPTURE } : {}),
 			TMPDIR: state,
 			...(tls ? { NODE_EXTRA_CA_CERTS: tls.caFile } : {}),
 		},

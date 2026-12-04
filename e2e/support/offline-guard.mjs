@@ -24,10 +24,26 @@ net.Socket.prototype.connect = function (...args) {
 	}
 	return original.apply(this, args);
 };
+// KEATING_E2E_SERVER_CAPTURE (optional file): for each refused fetch, also record the method, URL and the
+// request headers the server would have sent. This is how a test sees what a proxy (e.g. /ingest -> PostHog)
+// forwards. Credentials are redacted; everything else is kept so a test can search it for a capability.
+const CAPTURE = process.env.KEATING_E2E_SERVER_CAPTURE;
+const REDACT = new Set(["authorization", "dpop", "x-api-key", "proxy-authorization"]);
+function capture(input, init, url) {
+	if (!CAPTURE) return;
+	try {
+		const headers = new Headers(init?.headers ?? (typeof input === "object" && !(input instanceof URL) ? input.headers : undefined));
+		const out = {};
+		for (const [name, value] of headers) out[name] = REDACT.has(name) ? "[redacted]" : value;
+		const method = init?.method ?? (typeof input === "object" && !(input instanceof URL) ? input.method : undefined) ?? "GET";
+		fs.appendFileSync(CAPTURE, JSON.stringify({ at: new Date().toISOString(), method, url: url.href, headers: out }) + "\n");
+	} catch {}
+}
 const originalFetch = globalThis.fetch;
 globalThis.fetch = async function (input, init) {
 	const url = new URL(typeof input === "string" ? input : input instanceof URL ? input.href : input.url);
 	if (!loopback(url.hostname)) {
+		capture(input, init, url);
 		record(url.hostname, url.port, "fetch");
 		throw new TypeError(`offline-guard: fetch to ${url.hostname} refused in tests`);
 	}

@@ -46,6 +46,9 @@ test.describe("sign-in", () => {
 // A2.8 (K1 pin 3cdb939b): a session refresh must carry top-level email_verified: true. The access token lives
 // 20 s and the client renews 15 s before expiry, so after ~6 s the next authenticated call renews first.
 const LESSON_ASK = "Teach me to compare one half and three eighths. Ref refresh-heron.";
+// Contract copy for a successful token or refresh response without the proof (K, cd3af181): the service
+// retry wording or the email-confirmation-status wording, never "Confirm your email".
+const PROOF_RECOVERY_COPY = /couldn.t verify your sign-in|Try again in a moment|couldn.t check your email confirmation status/i;
 async function signInWithShortToken(page: import("@playwright/test").Page) {
 	await signIn(page, "/chat");
 	await reachComposer(page);
@@ -68,11 +71,45 @@ test.describe("session refresh", () => {
 		authority.reset({ refresh: { accessTtlSeconds: 20, omitVerified: true } });
 		await signInWithShortToken(page);
 		await send(page, LESSON_ASK);
-		await expect(page.getByText(/couldn.t verify your sign-in|Try again in a moment/i).first(), "service retry copy").toBeVisible({ timeout: 60_000 });
+		await expect(page.getByText(PROOF_RECOVERY_COPY).first(), "proof-recovery copy").toBeVisible({ timeout: 60_000 });
 		await expect(page.locator("body")).not.toContainText(/Confirm your email/i);
 		expect(authority.refreshes.length, "the client attempted a refresh").toBeGreaterThan(0);
 		expect(authority.refreshes.some(r => r.status === 200 && !r.verified)).toBe(true);
 		expect(authority.callsFor("refresh-heron"), "no model call made with the unproven session").toHaveLength(0);
+		await expect.poll(async () => (await learnerBubbles(page).filter({ hasText: "refresh-heron" }).count()) > 0
+			|| (await composer(page).inputValue()).includes("refresh-heron"), { message: "the learner turn is kept (bubble or restored draft)" }).toBe(true);
+	});
+
+	// KQ-020 (K, pin bcce46e7): one unproven renewal in total, none after the copy, no inference, the session
+	// dropped, the learner turn kept, and exactly one explicit "Sign in again". cd3af181 repeated the unproven
+	// refresh 8 times in ~52 s, so this is expected to fail before bcce46e7.
+	test("A2.8 a refresh without email_verified is not repeated and leaves one explicit Sign in again", async ({ page, authority }) => {
+		authority.reset({ refresh: { accessTtlSeconds: 20, omitVerified: true } });
+		await signInWithShortToken(page);
+		await send(page, LESSON_ASK);
+		await expect(page.getByText(PROOF_RECOVERY_COPY).first(), "proof-recovery copy").toBeVisible({ timeout: 60_000 });
+		const shown = authority.refreshes.length;
+		const copyAt = Date.now();
+		// Watch for repeats for 30 s after the copy appears; a count, so a fixed window is the measure itself.
+		await page.waitForTimeout(30_000);
+		await test.info().attach("refreshes.json", { body: JSON.stringify(authority.refreshes, null, 2), contentType: "application/json" });
+		expect(authority.refreshes.filter(r => r.status === 200 && !r.verified).length, "exactly one unproven renewal").toBe(1);
+		expect(authority.refreshes.length - shown, "no renewal after the recovery copy is shown").toBe(0);
+		expect(authority.callsFor("refresh-heron"), "no model call made with the unproven session").toHaveLength(0);
+		// bcce46e7/28028002 keep one marker record `{unprovenRefresh: {issuer, owner, supportId?}}` (owner: a local non-secret login id) so the copy survives a reload
+		// and other tabs; it must carry no token, expiry, return destination or scope (no account capability).
+		const stored = await page.evaluate(() => localStorage.getItem("keating.notorganic.session"));
+		await test.info().attach("stored-session-shape.json", { body: JSON.stringify(stored ? Object.keys(JSON.parse(stored)) : null), contentType: "application/json" });
+		if (stored !== null) {
+			const record = JSON.parse(stored) as Record<string, unknown>;
+			expect(Object.keys(record), "only the unproven-refresh marker is stored").toEqual(["unprovenRefresh"]);
+			expect(Object.keys(record.unprovenRefresh as object).every(key => ["issuer", "owner", "supportId"].includes(key)), "the marker holds only issuer, owner and supportId").toBe(true);
+			expect(stored, "no token, expiry, return destination or scope is stored").not.toMatch(/token|expires|returnTo|scope|dpop/i);
+		}
+		// No active account capability: no account, wallet, inference, Jev or search call is made after the copy.
+		const authenticatedAfter = authority.requests.filter(r => r.at > copyAt && /^\/v1\/(account|wallet|responses|chat\/completions|judgement|web\/search)/.test(r.path));
+		expect(authenticatedAfter, "no authenticated call after the recovery copy").toEqual([]);
+		await expect(page.getByRole("button", { name: "Sign in again", exact: true }), "one explicit Sign in again").toHaveCount(1);
 		await expect.poll(async () => (await learnerBubbles(page).filter({ hasText: "refresh-heron" }).count()) > 0
 			|| (await composer(page).inputValue()).includes("refresh-heron"), { message: "the learner turn is kept (bubble or restored draft)" }).toBe(true);
 	});
