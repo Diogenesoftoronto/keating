@@ -1,6 +1,8 @@
 /** Runs the built app against browser fixtures or an isolated NotOrganic stack. */
 import assert from "node:assert/strict";
+import { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
+import { readFile } from "node:fs/promises";
 import { parseArgs } from "node:util";
 import { chromium, type Page, type Route } from "../../spikes/flue-host/node_modules/playwright-core/index.js";
 import { NOTORGANIC_DEFAULT_MODEL } from "../src/notorganic-provider";
@@ -44,6 +46,12 @@ assert.ok(!fixtureDelegation || (!mailSink && !tutorError), "Delegation injectio
 const invite = values.invite ?? (mailSink ? "synthetic-keating-invite" : "fixture-fractions");
 const buildSha = values["build-sha"];
 assert.match(buildSha ?? "", /^[0-9a-f]{40}$/, "Pass the full SHA for the running built app with --build-sha");
+assert.equal(execFileSync("git", ["-C", import.meta.dirname, "rev-parse", "HEAD"], { encoding: "utf8" }).trim(), buildSha);
+const builtPublic = new URL("../.output/public/", import.meta.url);
+const entryPath = (await readFile(new URL("index.html", builtPublic), "utf8"))
+	.match(/<script\b[^>]*type="module"[^>]*src="(\/assets\/[\w.-]+\.js)"/)?.[1];
+assert.ok(entryPath, "The local production artifact has no browser entry module.");
+const entryHash = createHash("sha256").update(await readFile(new URL(`.${entryPath}`, builtPublic))).digest("hex");
 const returnTo = "/chat?fixture=invite";
 const account = { id: "fixture-learner", did: "did:plc:fixture", emailVerificationStatus: "confirmed", emailConfirmed: true };
 const fixtureGrants = ["wallet:read", ...INVITE_LESSON_SCOPES];
@@ -61,8 +69,8 @@ async function assertIsolatedStarterGrant(sink: URL) {
 	assert.ok(response.ok, `Isolated grant state returned HTTP ${response.status}`);
 	const state = await response.json() as {
 		invites: { inviteId: string; product: string; uses: number }[];
-		redemptions: { inviteId: string }[];
-		grants: { program: string; productScope: string; amountMicros: number }[];
+		redemptions: { inviteId: string; did: string }[];
+		grants: { program: string; productScope: string; amountMicros: number; did: string }[];
 		heldGrants: unknown[];
 		starterCreditBudget: number;
 	};
@@ -74,9 +82,12 @@ async function assertIsolatedStarterGrant(sink: URL) {
 	const grants = state.grants.filter(item => item.program === "keating_welcome" && item.productScope === "keating");
 	assert.equal(grants.length, 1, "Expected one issued Keating starter grant. Check starter-budget initialization on the isolated stack.");
 	assert.equal(grants[0]?.amountMicros, starterCreditMicros);
+	assert.ok(grants[0]?.did && grants[0].did === redemptions[0]?.did, "Credit must belong to the invitee who redeemed the code.");
 	assert.equal(state.heldGrants.length, 0);
 	assert.equal(state.starterCreditBudget, starterCreditMicros);
-	return { invite: invites[0], redemptions, grants, heldGrants: state.heldGrants, starterCreditBudget: state.starterCreditBudget };
+	return { invite: { id: invites[0]?.inviteId, uses: invites[0]?.uses }, redemptions,
+		grants: grants.map(({ program, productScope, amountMicros, did }) => ({ program, productScope, amountMicros, did })),
+		heldGrants: state.heldGrants, starterCreditBudget: state.starterCreditBudget };
 }
 
 interface Authorization {
@@ -330,7 +341,11 @@ try {
 						if (mailSink) {
 							// Read the actual exchange before the browser navigates away.
 							const response = await route.fetch({ maxRedirects: 0 });
-							if (response.ok()) tokenScope = (await response.json()).scope;
+							if (response.ok()) {
+								const token = await response.json();
+								assert.equal(token.email_verified, true);
+								tokenScope = token.scope;
+							}
 							return await route.fulfill({ response });
 						}
 					}
@@ -366,7 +381,10 @@ try {
 	start.searchParams.set("returnTo", returnTo);
 	const originalTab = await context.newPage();
 	const started = performance.now();
+	const entry = originalTab.waitForResponse(response => response.url() === app + entryPath && response.ok());
 	await originalTab.goto(start.href);
+	const servedEntrySha256 = createHash("sha256").update(await (await entry).body()).digest("hex");
+	assert.equal(servedEntrySha256, entryHash, "Chromium did not receive the local production entry module.");
 	await originalTab.getByRole("button", { name: "Continue with Not Organic" }).click();
 	let confirmation = new URL("/confirm", authority);
 	if (mailSink) {
@@ -416,7 +434,7 @@ try {
 		assert.deepEqual(failures, []);
 		assert.deepEqual([...blockedRequests], []);
 		assert.deepEqual(browserErrors, []);
-		console.log(JSON.stringify({ buildSha, tutorErrorCode, tutorRequests: tutorModels.length, verifiedLessonScopes: INVITE_LESSON_SCOPES }));
+		console.log(JSON.stringify({ buildSha, servedEntrySha256, tutorErrorCode, tutorRequests: tutorModels.length, verifiedLessonScopes: INVITE_LESSON_SCOPES }));
 	} else {
 		const bubbles = confirmedTab.locator('.keating-bubble[data-quote-source-label="Keating\'s reply"]');
 		const initialReplies = await bubbles.count();
@@ -439,17 +457,20 @@ try {
 		let isolatedStarterGrantMicros: number | undefined;
 		const beforeReplay = mailSink && await assertIsolatedStarterGrant(mailSink);
 		const duplicateLinkTab = await context.newPage();
-		await duplicateLinkTab.goto(confirmation.href);
 		if (mailSink) {
+			const replayed = duplicateLinkTab.waitForResponse(response => response.url() === `${authority}/api/account/verification/confirm`
+				&& response.request().method() === "POST" && response.ok());
 			const returned = duplicateLinkTab.waitForURL(url => url.origin === app && url.pathname === "/notorganic/callback" && url.searchParams.get("confirmed") === "1");
+			await duplicateLinkTab.goto(confirmation.href);
 			const confirm = duplicateLinkTab.getByRole("button", { name: "Confirm email and continue", exact: true });
 			await Promise.race([returned, confirm.waitFor()]);
 			if (await confirm.isVisible()) await confirm.click();
-			await returned;
+			await Promise.all([replayed, returned]);
 			const afterReplay = await assertIsolatedStarterGrant(mailSink);
 			assert.deepEqual(afterReplay, beforeReplay, "Confirmation replay must preserve the issued starter grant and invite redemption.");
 			isolatedStarterGrantMicros = afterReplay.grants[0]?.amountMicros;
 		} else {
+			await duplicateLinkTab.goto(confirmation.href);
 			assert.equal(reviewQuestions.length > 0, true);
 			assert.equal(exchanges, 1);
 			assert.equal(redemptions, 1);
@@ -457,7 +478,7 @@ try {
 		assert.deepEqual(failures, []);
 		assert.deepEqual([...blockedRequests], []);
 		assert.deepEqual(browserErrors, []);
-		console.log(JSON.stringify({ buildSha, mode: mailSink ? "isolated-stack" : "browser-fixture", model: tutorModels[0],
+		console.log(JSON.stringify({ buildSha, servedEntrySha256, mode: mailSink ? "isolated-stack" : "browser-fixture", model: tutorModels[0],
 			tutorRequests: tutorModels.length, judgementRequests: gatewayRequests.judgement, exchanges: gatewayRequests.token,
 			verifiedLessonScopes: INVITE_LESSON_SCOPES, fixtureRedemptions: mailSink ? undefined : redemptions,
 			isolatedStarterGrantMicros, delegateRequests: fixtureDelegation ? delegateRequests : undefined,
