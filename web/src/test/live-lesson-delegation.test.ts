@@ -3,6 +3,7 @@ import { CourseAccountBridge } from "../courses/account-session";
 import { createCourseTools } from "../keating/browser-tools/courses";
 import { AuthorizedToolExecutor } from "../keating/security/authorized-execution";
 import { createOpenAIRealtimeProvider } from "../keating/speech-providers/openai-realtime";
+import { createToolFollowUpBatch } from "../keating/speech-providers/live-session-shared";
 import { DEFAULT_WEB_SPEECH_SETTINGS, resetSpeechAudio, type LiveSpeechRequest, type LiveSpeechTool, type LiveSpeechToolCall } from "../keating/speech";
 import { installFakeRealtime, type RealtimeFixture } from "./fake-realtime-peer";
 
@@ -155,6 +156,75 @@ describe("live voice lesson delegation", () => {
 		await tick(10);
 		expect(fixture.channel.ofType("response.create").length).toBe(1);
 		expect(fixture.channel.ofType("conversation.item.create").filter((item) => (item.item as any).type === "function_call_output").length).toBe(2);
+	});
+
+	const heldBridge = () => {
+		const releases: Array<() => void> = [];
+		const bridge = lessonBridge();
+		return {
+			releases,
+			tools: bridge.tools,
+			onToolCall: (pending: LiveSpeechToolCall) => new Promise((resolve) => { releases.push(() => resolve(bridge.execute(pending))); }),
+		};
+	};
+	const outputs = () => fixture.channel.ofType("conversation.item.create").filter((item) => (item.item as any).type === "function_call_output");
+	const created = (id: string) => ({ type: "response.created", response: { id } });
+	const done = (id: string, status = "completed") => ({ type: "response.done", response: { id, status } });
+
+	it("a result for a response the learner cut off is recorded but starts no reply", async () => {
+		const held = heldBridge();
+		await start(held);
+		fixture.channel.receive(created("resp_1"));
+		fixture.channel.receive(call("call_1"));
+		fixture.channel.receive({ type: "input_audio_buffer.speech_started" });
+		fixture.channel.receive(done("resp_1", "cancelled"));
+		held.releases[0]!();
+		await tick(10);
+		expect(outputs().length).toBe(1);
+		expect(fixture.channel.ofType("response.create")).toEqual([]);
+	});
+
+	it("a call that arrives after its response was cancelled starts no reply either", async () => {
+		let asked = 0;
+		const batch = createToolFollowUpBatch(() => { asked += 1; }, { failsafeMs: 5 });
+		batch.retire("resp_1");
+		batch.started("resp_1");
+		batch.settled("resp_1");
+		batch.responseDone("resp_1");
+		await tick(20); // past the failsafe that would otherwise ask
+		expect(asked).toBe(0);
+	});
+
+	it("retiring clears a failsafe already running", async () => {
+		let asked = 0;
+		const batch = createToolFollowUpBatch(() => { asked += 1; }, { failsafeMs: 5 });
+		batch.started("resp_1");
+		batch.settled("resp_1"); // waiting on response.done, failsafe armed
+		batch.retire();
+		await tick(20);
+		expect(asked).toBe(0);
+	});
+
+	it("barging in on buffered audio after response.done also retires that turn's tools", async () => {
+		const held = heldBridge();
+		await start(held);
+		fixture.channel.receive(created("resp_1"));
+		fixture.channel.receive({ type: "output_audio_buffer.started" });
+		fixture.channel.receive(call("call_1"));
+		fixture.channel.receive(done("resp_1"));
+		fixture.channel.receive({ type: "input_audio_buffer.speech_started" });
+		held.releases[0]!();
+		await tick(10);
+		expect(fixture.channel.ofType("output_audio_buffer.clear").length).toBe(1);
+		expect(fixture.channel.ofType("response.create")).toEqual([]);
+
+		// The next turn is unaffected.
+		fixture.channel.receive(created("resp_2"));
+		fixture.channel.receive(call("call_2", "resp_2"));
+		fixture.channel.receive(done("resp_2"));
+		held.releases[1]!();
+		await tick(10);
+		expect(fixture.channel.ofType("response.create").length).toBe(1);
 	});
 
 	it("the voice policy refuses a non-read-only tool without running it", async () => {

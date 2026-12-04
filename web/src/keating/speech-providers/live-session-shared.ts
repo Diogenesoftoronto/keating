@@ -161,6 +161,11 @@ export interface ToolFollowUpBatch {
 	settled(responseId: string | undefined): void;
 	/** The model finished generating `responseId`. */
 	responseDone(responseId: string | undefined): void;
+	/**
+	 * The learner cut this response off, so no follow-up is owed for it however
+	 * late its tools finish. Without an id, retires every batch still open.
+	 */
+	retire(responseId?: string): void;
 	/** Cancel everything, for the end of the session. */
 	dispose(): void;
 }
@@ -184,6 +189,14 @@ export function createToolFollowUpBatch(
 	const timers = options.timers ?? { setTimeout, clearTimeout };
 	const batches = new Map<string, { pending: number; done: boolean; timer?: ReturnType<typeof setTimeout> }>();
 	const keyOf = (responseId: string | undefined) => responseId ?? "unscoped";
+	const retired = new Set<string>();
+	const retireKey = (key: string) => {
+		const timer = batches.get(key)?.timer;
+		if (timer) timers.clearTimeout(timer);
+		batches.delete(key);
+		// "unscoped" is reused by later calls, so only real ids stay retired.
+		if (key !== "unscoped") retired.add(key);
+	};
 
 	const batch = (responseId: string | undefined) => {
 		const key = keyOf(responseId);
@@ -214,11 +227,13 @@ export function createToolFollowUpBatch(
 
 	return {
 		started(responseId) {
+			if (retired.has(keyOf(responseId))) return;
 			const { entry } = batch(responseId);
 			entry.pending += 1;
 			if (entry.timer) { timers.clearTimeout(entry.timer); entry.timer = undefined; }
 		},
 		settled(responseId) {
+			if (retired.has(keyOf(responseId))) return;
 			const { key, entry } = batch(responseId);
 			entry.pending = Math.max(0, entry.pending - 1);
 			settleIfComplete(key);
@@ -229,6 +244,10 @@ export function createToolFollowUpBatch(
 			if (!entry) return;
 			entry.done = true;
 			settleIfComplete(key);
+		},
+		retire(responseId) {
+			if (responseId !== undefined) retireKey(responseId);
+			else for (const key of [...batches.keys()]) retireKey(key);
 		},
 		dispose() {
 			for (const entry of batches.values()) if (entry.timer) timers.clearTimeout(entry.timer);

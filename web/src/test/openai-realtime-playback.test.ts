@@ -90,6 +90,29 @@ describe("OpenAI Realtime playback", () => {
 	});
 });
 
+describe("OpenAI Realtime barge-in", () => {
+	it("clears audio still buffered after the response finished generating", async () => {
+		await start();
+		fixture.channel.receive({ type: "response.created", response: { id: "resp_1" } });
+		fixture.channel.receive({ type: "output_audio_buffer.started" });
+		fixture.channel.receive({ type: "response.done", response: { id: "resp_1", status: "completed" } });
+		fixture.channel.receive({ type: "input_audio_buffer.speech_started" });
+		expect(fixture.channel.ofType("output_audio_buffer.clear").length).toBe(1);
+		expect(fixture.channel.ofType("response.cancel")).toEqual([]);
+	});
+
+	it("sends nothing when Keating is not generating or playing", async () => {
+		await start();
+		fixture.channel.receive({ type: "response.created", response: { id: "resp_1" } });
+		fixture.channel.receive({ type: "output_audio_buffer.started" });
+		fixture.channel.receive({ type: "response.done", response: { id: "resp_1", status: "completed" } });
+		fixture.channel.receive({ type: "output_audio_buffer.stopped" });
+		fixture.channel.receive({ type: "input_audio_buffer.speech_started" });
+		expect(fixture.channel.ofType("output_audio_buffer.clear")).toEqual([]);
+		expect(fixture.channel.ofType("response.cancel")).toEqual([]);
+	});
+});
+
 describe("OpenAI Realtime microphone ownership", () => {
 	function heldMicrophone() {
 		let grant!: () => void;

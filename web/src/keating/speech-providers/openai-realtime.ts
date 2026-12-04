@@ -539,6 +539,7 @@ async function startLiveSession(
 
 	const dataChannel = pc.createDataChannel("oai-events");
 	let responseActive = false;
+	let activeResponseId: string | undefined;
 	let outputBufferPlaying = false;
 	// Calls already running, so a repeated event cannot execute a tool twice.
 	const handledCalls = new Set<string>();
@@ -604,10 +605,17 @@ async function startLiveSession(
 			switch (msg.type) {
 			case "input_audio_buffer.speech_started":
 				turnTelemetry.startTurn();
-				if (responseActive) {
-					dataChannel.send(JSON.stringify({ type: "response.cancel" }));
-					dataChannel.send(JSON.stringify({ type: "output_audio_buffer.clear" }));
+				// Generation ends before playback does: the learner can still be
+				// interrupting audio buffered from a finished response.
+				if (responseActive || outputBufferPlaying) {
+					if (responseActive) {
+						send({ type: "response.cancel" });
+						if (activeResponseId) toolBatch.retire(activeResponseId);
+					}
+					send({ type: "output_audio_buffer.clear" });
+					toolBatch.retire();
 					responseActive = false;
+					outputBufferPlaying = false;
 					canonical.emit("conversation.interrupted", { by: "user", reason: "barge-in" });
 					telemetry.emit("speech.interrupted", { provider: "openai", reason: "barge-in", turn: turnTelemetry.turn });
 				}
@@ -615,6 +623,7 @@ async function startLiveSession(
 				break;
 			case "response.created":
 				responseActive = true;
+				activeResponseId = typeof msg.response?.id === "string" ? msg.response.id : undefined;
 				break;
 			// Over WebRTC the audio is a media track, not data-channel deltas;
 			// the output buffer events are what say when it is actually playing.
@@ -683,7 +692,11 @@ async function startLiveSession(
 				responseActive = false;
 				// Generation finishes before playback does; the buffer events own the end of speech.
 				if (!outputBufferPlaying) lifecycle.setState("listening");
-				toolBatch.responseDone(typeof msg.response?.id === "string" ? msg.response.id : undefined);
+				{
+					const doneId = typeof msg.response?.id === "string" ? msg.response.id : undefined;
+					if (msg.response?.status === "cancelled") { if (doneId) toolBatch.retire(doneId); }
+					else toolBatch.responseDone(doneId);
+				}
 				turnTelemetry.completeTurn();
 				break;
 			case "response.function_call_arguments.done": {
