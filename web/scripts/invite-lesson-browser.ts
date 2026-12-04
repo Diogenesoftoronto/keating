@@ -202,13 +202,19 @@ try {
 	const browserErrors: string[] = [];
 	const blockedRequests = new Set<string>();
 	let skippedSandboxSqlite = false;
+	let portalSignupComplete = false;
 	await context.addInitScript(() => {
 		window.addEventListener("unhandledrejection", () => console.error("Unhandled page promise rejection"));
 	});
 	context.on("page", page => {
 		page.on("pageerror", error => browserErrors.push(error.message));
 		page.on("console", message => {
-			if (message.type() === "error") browserErrors.push(message.text());
+			if (message.type() !== "error") return;
+			// The portal checks for an existing session during a new signup.
+			const expectedSignedOutProbe = mailSink && !portalSignupComplete
+				&& message.location().url === `${authority}/api/session`
+				&& /^Failed to load resource: the server responded with a status of 401(?: \([^)]*\))?$/.test(message.text());
+			if (!expectedSignedOutProbe) browserErrors.push(message.text());
 		});
 	});
 	const authorizationRequests: Authorization[] = [];
@@ -268,13 +274,17 @@ try {
 	await originalTab.goto(start.href);
 	await originalTab.getByRole("button", { name: "Continue with Not Organic" }).click();
 	let confirmation = new URL("/confirm", authority);
-	if (mailSink) confirmation = await startPortalSignup(originalTab, mailSink);
+	if (mailSink) {
+		confirmation = await startPortalSignup(originalTab, mailSink);
+		portalSignupComplete = true;
+	}
 	else {
 		await originalTab.getByRole("heading", { name: "Confirm your email to get started." }).waitFor();
 		await originalTab.getByRole("button", { name: "Open Not Organic email recovery" }).waitFor();
 	}
 	const confirmedTab = await context.newPage();
 	await confirmedTab.goto(confirmation.href);
+	if (mailSink) await confirmedTab.getByRole("button", { name: "Confirm email and continue", exact: true }).click();
 	await confirmedTab.waitForURL(url => url.origin === app && url.pathname === "/notorganic/callback" && url.searchParams.get("confirmed") === "1");
 	await confirmedTab.getByRole("button", { name: "Continue to Keating", exact: true }).click();
 	if (mailSink) {
