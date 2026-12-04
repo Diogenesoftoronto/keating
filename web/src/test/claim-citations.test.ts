@@ -53,6 +53,17 @@ test("a search with no results is unsupported, not unchecked", async () => {
   expect(result.status).toBe("unsupported");
 });
 
+test("a missing source link leaves only that claim unchecked", async () => {
+  const searches: string[] = [];
+  const result = await checkReplyClaims(reply, [], deps({ search: async quote => {
+    searches.push(quote);
+    return searches.length === 1 ? { text: "Provider findings without links", sites: [], sourcesUnobserved: true }
+      : { text: "Supporting evidence", sites: [{ url: "https://example.test/permit" }] };
+  } }), signal());
+  expect(searches).toHaveLength(2);
+  expect(result.claims.map(claim => claim.verdict)).toEqual(["common", "unchecked", "supported"]);
+});
+
 test("claims the turn's own sources support are not searched again", async () => {
   const d = deps({ judge: judge({ common_0: 0.95, common_1: 0.1, cited_1: 0.9, common_2: 0.1, cited_2: 0.9 }) });
   const result = await checkReplyClaims(reply, [{ id: "web-1", url: "https://source.test", text: "Completed in 1889 with a 20-year permit." }], d, signal());

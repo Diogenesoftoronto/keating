@@ -16,10 +16,11 @@ import { keatingLifecycle } from "../../keating/lifecycle";
 import { promptKeatingApiKey } from "../../components/KeatingApiKeyPromptDialog";
 import { getProviderApiKey } from "../../lib/provider-models";
 import { modelKey } from "../../lib/model-catalog";
-import { isNotOrganicProvider, notOrganicModelNeedsConsentAfterRefresh, notOrganicModelScopes } from "../../notorganic-provider";
+import { isNotOrganicProvider, notOrganicModelNeedsConsentAfterRefresh, notOrganicModelScopes, notOrganicPublicClient } from "../../notorganic-provider";
+import { rejectedHostedRequest } from "../../notorganic-provider/authorization-contract";
 import { clearPendingChatTurn, rememberChatTurn } from "../../notorganic-provider/pending-chat-turn";
 import type { ChatPanelSetupCallbacks } from "../../types/chat-panel";
-import { prepareMessagesForRetry } from "../session-recovery";
+import { learnerTurnFailedBeforeSubmission, prepareMessagesForRetry } from "../session-recovery";
 import type { AgentHostRefs } from "./host-refs";
 
 type Capture = Pick<PostHog, "capture">;
@@ -41,10 +42,11 @@ export async function retryLastTurn(
   if (agent.context.isStreaming) return;
   const retryMessages = prepareMessagesForRetry(agent.context.messages);
   if (!retryMessages) return;
+  const undelivered = retryMessages.at(-1)?.role === "user" && learnerTurnFailedBeforeSubmission(agent.context.messages.at(-1));
   refs.untrustedSearchProvenanceRef.current = false;
   agent.context.messages = retryMessages;
   refs.analyticsTurnIndexRef.current = retryTurnIndex(retryMessages);
-  await agent.resume(beforeResume);
+  await (undelivered ? agent.sendRestored(beforeResume) : agent.resume(beforeResume));
 }
 
 /** Runs before each learner send: session-start context, lifecycle hook, analytics. */
@@ -123,11 +125,21 @@ function credentialCallbacks({
         && modelKey(agent.context.model) === sourceModel;
       if (!isCurrent()) return false;
       if (provider === "browser") return true;
-      const needsModelConsent = await notOrganicModelNeedsConsentAfterRefresh(agent.context.model);
+      const needsModelConsent = await notOrganicModelNeedsConsentAfterRefresh(agent.context.model).catch(error => {
+        const failure = rejectedHostedRequest(error);
+        if (failure) throw new Error(failure.message);
+        throw error;
+      });
       if (!isCurrent()) return false;
       const apiKey = await getProviderApiKey(provider);
       if (!isCurrent()) return false;
       if (apiKey && !needsModelConsent) return true;
+      if (!apiKey && isNotOrganicProvider(provider)) {
+        const verification = await notOrganicPublicClient()?.unprovenRefreshFailure();
+        if (!isCurrent()) return false;
+        const failure = rejectedHostedRequest(verification);
+        if (failure) throw new Error(failure.message);
+      }
       if (mode === "existing-only") return false;
       if (isNotOrganicProvider(provider)) {
         await persistTurn(sourceSessionId);

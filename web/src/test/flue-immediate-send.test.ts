@@ -5,7 +5,8 @@ import { createAssistantMessageEventStream } from "@earendil-works/pi-ai";
 import type { AgentOptions } from "@earendil-works/pi-agent-core";
 import { createTool } from "../keating/browser-tools/shared";
 import { releaseSubmittedGrade, submittedGradeTarget } from "../keating/judgement/submitted-grade-execution";
-import { prepareMessagesForRetry } from "../hooks/session-recovery";
+import { INTERRUPTED_RESPONSE_MESSAGE, prepareMessagesForRetry } from "../hooks/session-recovery";
+import { claimInterruptedChatTurn, noteSentChatTurn } from "../notorganic-provider/pending-chat-turn";
 
 function deferred() {
   let resolve!: () => void;
@@ -108,6 +109,41 @@ describe("immediate learner turns", () => {
     expect(chat.legacyMessages).toEqual([]);
     expect(chat.context.messages.filter(item => item.role === "user")).toHaveLength(1);
     await chat.dispose();
+  });
+  it("replays one learner row when the old partial is saved without a Flue checkpoint", async () => {
+    const earlier = { ...message("Earlier learner question"), timestamp: 1 };
+    const sent = message("Resume this learner turn");
+    const partial = { role: "assistant", stopReason: "aborted", errorMessage: INTERRUPTED_RESPONSE_MESSAGE,
+      timestamp: sent.timestamp + 1, content: [{ type: "text", text: "Old partial" }] } as const;
+    const { chat, attach, calls } = fixture(undefined, true, undefined, [earlier, sent, partial]);
+    const state = chat as any;
+    state.bridge = null;
+    const originalStorage = Object.getOwnPropertyDescriptor(globalThis, "sessionStorage");
+    const storage = new Map<string, string>();
+    Object.defineProperty(globalThis, "sessionStorage", { configurable: true, writable: true, value: {
+      getItem: (key: string) => storage.get(key) ?? null,
+      setItem: (key: string, value: string) => storage.set(key, value),
+    } });
+    try {
+      noteSentChatTurn("restored-chat", sent.timestamp);
+      const captured = claimInterruptedChatTurn("restored-chat", chat.context.messages);
+      expect(captured?.undelivered).toBe(true);
+      chat.context.messages = captured!.messages;
+      await chat.sendRestored(async () => {
+        const fallbackHistory = state.initialHistory;
+        attach();
+        // The transport's missing-checkpoint path takes the supplied history.
+        state.bridge.legacyMessages = fallbackHistory;
+      });
+      expect(chat.legacyMessages).toEqual([earlier]);
+      const users = chat.getSnapshot().conversation?.messages.filter(item => item.role === "user");
+      expect(users?.map(item => item.parts.map(part => part.type === "text" ? part.text : part.type))).toEqual([[sent.content]]);
+      expect(calls()).toBe(1);
+    } finally {
+      if (originalStorage) Object.defineProperty(globalThis, "sessionStorage", originalStorage);
+      else Reflect.deleteProperty(globalThis, "sessionStorage");
+      await chat.dispose();
+    }
   });
   it("publishes the turn with running state before delayed preparation, then reconciles once", async () => {
     const { chat, calls } = fixture();

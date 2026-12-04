@@ -46,6 +46,7 @@ export interface ChatHeaderProps {
   messageCount?: number;
   isPending: boolean;
   modelLabel: string;
+  showModelPicker?: boolean;
   /** Short extra for the model, such as the thinking level, shown after its name. */
   modelDetail?: string;
   activeSessionId: string;
@@ -70,7 +71,7 @@ export interface ChatHeaderProps {
 
 export function ChatHeader({
   isPending,
-  modelLabel, modelDetail, sessionTitle, messageCount = 0,
+  modelLabel, modelDetail, showModelPicker, sessionTitle, messageCount = 0,
   activeSessionId,
   mobileSidebarOpen,
   speechEnabled,
@@ -162,7 +163,7 @@ export function ChatHeader({
           })}
         />
       </Link>}
-      {compact ? <button
+      {compact && showModelPicker ? <button
         key={activeSessionId}
         type="button"
         className="ch-title ch-title-model"
@@ -175,7 +176,7 @@ export function ChatHeader({
         <strong>{sessionTitle || "New session"}</strong>
         <small>Socratic{subject.key !== "general" && ` · ${subject.label}`} · {messageCount} {messageCount === 1 ? "message" : "messages"}</small>
       </div>}
-      {!compact && <button
+      {!compact && showModelPicker && <button
         type="button"
         onClick={openModelSelector}
         title={`Model: ${modelText}`}

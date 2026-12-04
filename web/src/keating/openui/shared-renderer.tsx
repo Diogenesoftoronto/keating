@@ -44,6 +44,7 @@ import { QuizGradesContext } from "../../components/quiz-grades-context";
 import { applyReview, formatInterval, initialSrsState } from "../srs";
 import { objectiveCredit, type QuizOutcome, quizOutcome, summarizeQuiz } from "./quiz-progress";
 import type { SharedUiActionIntent } from "./shared-actions";
+import { planFrameRepeats } from "./plan-frame-copy";
 
 export interface SharedUiActionEvent {
 	intent: SharedUiActionIntent;
@@ -74,22 +75,6 @@ export function SharedUiDocumentRenderer({ document, receipts = [], onAction }: 
 		</div> : null}
 		{document.nodes.map((node) => <SharedNode key={`${document.id}:${node.id}`} documentId={document.id} documentRevision={document.revision} persistent={document.retention !== "ephemeral"} node={node} receipts={receipts} disabled={!interactive} onAction={onAction} />)}
 	</section>;
-}
-
-const sameTitle = (a: string, b: string) => a.trim().toLowerCase() === b.trim().toLowerCase();
-
-/**
- * A surface holding only a study plan under the plan's own title would show that
- * title twice: once as the surface header and again in the plan's frame. The
- * frame is the current design, so it keeps the title and the header's title goes.
- * The description goes too when the plan shows its own overview; otherwise it
- * stays as the only lead-in.
- */
-export function planFrameRepeats(document: Pick<UiDocument, "title" | "nodes">): { title: boolean; description: boolean } {
-	const node = document.nodes.length === 1 ? document.nodes[0] : undefined;
-	if (node?.type !== "study-plan" || !node.items || !document.title) return { title: false, description: false };
-	const title = sameTitle(node.title ?? "Study plan", document.title);
-	return { title, description: title && Boolean(node.overview?.trim()) };
 }
 
 function SharedNode({ documentId, documentRevision, persistent = true, node, receipts, disabled, onAction }: { documentId: string; documentRevision: number; persistent?: boolean; node: UiDocumentNode; receipts: UiActionReceipt[]; disabled: boolean; onAction?: (event: SharedUiActionEvent) => boolean }) {

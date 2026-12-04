@@ -4,7 +4,8 @@ import { IDBFactory } from "fake-indexeddb";
 import { promptKeatingApiKey } from "../components/KeatingApiKeyPromptDialog";
 import { changeChatModel } from "../hooks/agent/chat-model";
 import { sessionPanelCallbacks, reattachedPanelCallbacks } from "../hooks/agent/panel-callbacks";
-import { NOTORGANIC_DEFAULT_MODEL, NOTORGANIC_SOL_MODEL, notOrganicModelScopes } from "../notorganic-provider";
+import { readHostedFailure } from "../notorganic-provider/gateway-failure";
+import { beginNotOrganicAuthorization, NOTORGANIC_DEFAULT_MODEL, NOTORGANIC_SOL_MODEL, notOrganicModelScopes, notOrganicPublicClient } from "../notorganic-provider";
 import {
 	closeNotOrganicPrompt,
 	connectNotOrganicPrompt,
@@ -69,6 +70,34 @@ afterEach(() => {
 });
 
 describe("Not Organic auth recovery", () => {
+	it.each(["/", "/chat"])("requests first-lesson grants on %s and accepts a narrower verified ordinary sign-in", async returnTo => {
+		localStorage.removeItem("keating.notorganic.session");
+		globalThis.fetch = Object.assign(async (input: RequestInfo | URL) => {
+			expect(String(input)).toBe("https://provider.test/v1/public/token");
+			return Response.json({ access_token: "verified", token_type: "DPoP", email_verified: true, expires_in: 300, scope: "wallet:read infer:text" });
+		}, { preconnect: originalFetch.preconnect });
+		await beginNotOrganicAuthorization(returnTo);
+		const authorize = new URL(authorizedUrl!);
+		expect(authorize.searchParams.get("scope")?.split(" ")).toEqual(expect.arrayContaining(["infer:text", "web:search", "judgement:evaluate"]));
+		const callback = new URLSearchParams({ state: authorize.searchParams.get("state")!, code: "ordinary-chat" });
+		const session = await notOrganicPublicClient()!.completeAuthorization(callback);
+		expect(session).toMatchObject({ scope: "wallet:read infer:text", returnTo });
+	});
+
+	it("shows lesson access recovery when ordinary first Chat sign-in receives only wallet access", async () => {
+		localStorage.removeItem("keating.notorganic.session");
+		globalThis.fetch = Object.assign(async (input: RequestInfo | URL) => {
+			expect(String(input)).toBe("https://provider.test/v1/public/token");
+			return Response.json({ access_token: "wallet", token_type: "DPoP", email_verified: true, expires_in: 300, scope: "wallet:read" });
+		}, { preconnect: originalFetch.preconnect });
+		await beginNotOrganicAuthorization("/chat");
+		const authorize = new URL(authorizedUrl!);
+		const client = notOrganicPublicClient()!;
+		const callback = new URLSearchParams({ state: authorize.searchParams.get("state")!, code: "wallet-only" });
+		await expect(client.completeAuthorization(callback)).rejects.toThrow("could not authorize Keating lesson access");
+		expect(client.getSession()).toBeNull();
+	});
+
 	for (const model of [NOTORGANIC_DEFAULT_MODEL, NOTORGANIC_SOL_MODEL]) {
 		it(`carries ${model.id} permission from model selection through account consent, then stops prompting`, async () => {
 			localStorage.setItem("keating.notorganic.session", JSON.stringify({ accessToken: "old-access", expiresAt: Date.now() + 300_000, scope: "infer:balanced web:search web:fetch" }));
@@ -111,7 +140,7 @@ describe("Not Organic auth recovery", () => {
         expect(String(input)).toBe("https://provider.test/v1/public/device/token");
         expect(JSON.parse(String(init?.body))).toEqual({ grant_type: "refresh_token", refresh_token: "old-refresh" });
         refreshes++;
-        return Response.json({ access_token: "renewed", token_type: "DPoP", expires_in: 300,
+        return Response.json({ access_token: "renewed", token_type: "DPoP", email_verified: true, expires_in: 300,
           scope: migrated ? "infer:balanced infer:text" : "infer:balanced", refresh_token: "new-refresh", refresh_expires_in: 86400 });
       }) as unknown as typeof fetch;
       const refs = {
@@ -153,7 +182,7 @@ describe("Not Organic auth recovery", () => {
     let refreshes = 0;
     globalThis.fetch = (async () => {
       refreshes++;
-      return Response.json({ access_token: "renewed", token_type: "DPoP", expires_in: 300, scope: "infer:balanced infer:text",
+      return Response.json({ access_token: "renewed", token_type: "DPoP", email_verified: true, expires_in: 300, scope: "infer:balanced infer:text",
         refresh_token: "new-refresh", refresh_expires_in: 86400 });
     }) as unknown as typeof fetch;
     const agent = { context: { model: NOTORGANIC_DEFAULT_MODEL, messages: [] } } as unknown as Parameters<typeof sessionPanelCallbacks>[0]["agent"];
@@ -166,6 +195,33 @@ describe("Not Organic auth recovery", () => {
     });
     expect(await callbacks.onApiKeyRequired!("notorganic")).toBe(true);
     expect(refreshes).toBe(1);
+    expect(getActiveNotOrganicPrompt()).toBeNull();
+    expect(authorizedUrl).toBeUndefined();
+  });
+
+  it("surfaces the first unproven proactive renewal as hosted recovery", async () => {
+    localStorage.setItem("keating.notorganic.session", JSON.stringify({ accessToken: "old-access", expiresAt: Date.now() + 300_000,
+      refreshToken: "old-refresh", refreshExpiresAt: Date.now() + 300_000, scope: "infer:balanced" }));
+    let refreshes = 0;
+    globalThis.fetch = (async () => {
+      refreshes++;
+      return Response.json({ access_token: "renewed", token_type: "DPoP", expires_in: 300, scope: "infer:balanced infer:text",
+        refresh_token: "new-refresh", refresh_expires_in: 86400 });
+    }) as unknown as typeof fetch;
+    const agent = { context: { model: NOTORGANIC_DEFAULT_MODEL, messages: [] } } as unknown as Parameters<typeof sessionPanelCallbacks>[0]["agent"];
+    const callbacks = sessionPanelCallbacks({
+      refs: callbackRefs(agent), agent,
+      posthog: { capture: () => undefined }, conversationRuntime: () => null,
+      applyThinkingLevel: () => {}, openModelSelector: () => {}, openImageModelSelector: () => {},
+      forkSession: async () => {}, sessionId: "learner-session", ensureSessionStartContext: async () => {},
+      persistSnapshot: async () => { throw new Error("No redirect should be prepared"); }, saveLocalMessages: async () => {},
+    });
+    for (let attempt = 0; attempt < 2; attempt++) {
+      const failure = await callbacks.onApiKeyRequired!("notorganic").then(() => null, (error: Error) => readHostedFailure(error.message));
+      expect(failure).toMatchObject({ code: "verification_proof_missing" });
+      expect(refreshes).toBe(1);
+    }
+    expect(notOrganicPublicClient()?.getSession()).toBeNull();
     expect(getActiveNotOrganicPrompt()).toBeNull();
     expect(authorizedUrl).toBeUndefined();
   });
@@ -186,7 +242,7 @@ describe("Not Organic auth recovery", () => {
       selectModel: selected => { refs.selectedModelRef.current = selected; }, createAgent: async () => { throw new Error("No active conversation"); } });
     await pending;
     refs.selectedModelRef.current = NOTORGANIC_SOL_MODEL;
-    finish(Response.json({ access_token: "renewed", token_type: "DPoP", expires_in: 300, scope: "infer:balanced",
+    finish(Response.json({ access_token: "renewed", token_type: "DPoP", email_verified: true, expires_in: 300, scope: "infer:balanced",
       refresh_token: "new-refresh", refresh_expires_in: 86400 }));
     await changing;
     expect(getActiveNotOrganicPrompt()).toBeNull();
@@ -216,7 +272,7 @@ describe("Not Organic auth recovery", () => {
       if (change === "session") refs.sessionIdRef.current = "new-session";
       if (change === "agent") refs.agentRef.current = null;
       if (change === "signout") localStorage.removeItem("keating.notorganic.session");
-      finish(Response.json({ access_token: "renewed", token_type: "DPoP", expires_in: 300, scope: "infer:balanced",
+      finish(Response.json({ access_token: "renewed", token_type: "DPoP", email_verified: true, expires_in: 300, scope: "infer:balanced",
         refresh_token: "new-refresh", refresh_expires_in: 86400 }));
       const outcome = await result;
       if (change === "signout") expect(outcome).toHaveProperty("error");

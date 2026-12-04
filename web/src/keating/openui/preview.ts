@@ -1,6 +1,7 @@
 import type { UiDocument, UiDocumentNode, UiStudyPlanItem } from "@keating/learner-contracts";
 import { INTERACTIVE_TITLES, MANIPULATIVE_TITLES, tryCompileOpenUISourceToSharedDocument } from "@keating/learner-contracts";
 import { parseOpenUIMessageSegments } from "./segments";
+import { planFrameRepeats } from "./plan-frame-copy";
 import type { OpenUIDocumentScope, OpenUIMessageSegment } from "./types";
 
 /**
@@ -19,6 +20,7 @@ export type OpenUIPreviewBlock =
 		type: "prose";
 		id: string;
 		markdown: string;
+		literal?: "heading" | "paragraph";
 		/**
 		 * Offset of `markdown` within the original message text, present only
 		 * when the prose is verbatim source. Review annotations anchor to these
@@ -160,7 +162,7 @@ const REVIEW_MARKER = /^<!--keating:review=(?:unverified|withheld)-->\n?/;
  * Split an assistant turn into readable prose and inert artifact chips,
  * preserving document order so the preview reads the way the thread did.
  */
-export function buildOpenUIPreview(text: string, scope: string | OpenUIDocumentScope = ""): OpenUIPreviewBlock[] {
+export function buildOpenUIPreview(text: string, scope: string | OpenUIDocumentScope = "", options?: { includeStudyPlanContext?: boolean }): OpenUIPreviewBlock[] {
 	const blocks: OpenUIPreviewBlock[] = [];
 	// The review marker is chat metadata, not prose. Skip it without moving the
 	// offsets that review annotations anchor to.
@@ -187,9 +189,22 @@ export function buildOpenUIPreview(text: string, scope: string | OpenUIDocumentS
 			blocks.push({ type: "artifact", id: `openui:${index}`, kind: "unavailable", label: "Interactive artifact", detail: "preview unavailable" });
 			return;
 		}
+		const includePlanContext = options?.includeStudyPlanContext && document.nodes.some(node => node.type === "study-plan" && node.items);
+		if (includePlanContext) {
+			const repeated = planFrameRepeats(document);
+			if (document.title && !repeated.title) {
+				blocks.push({ type: "prose", id: `openui:${index}:title`, markdown: document.title, literal: "heading" });
+			}
+			if (document.description && !repeated.description) {
+				blocks.push({ type: "prose", id: `openui:${index}:description`, markdown: document.description, literal: "paragraph" });
+			}
+		}
 		for (const node of document.nodes) {
 			const block = blockForNode(node, `openui:${index}`);
 			if (block) blocks.push(block);
+			if (includePlanContext && node.type === "study-plan" && node.overview) {
+				blocks.push({ type: "prose", id: `openui:${index}:${node.id}:overview`, markdown: node.overview });
+			}
 		}
 	});
 	return blocks;

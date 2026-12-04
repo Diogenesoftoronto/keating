@@ -1,5 +1,6 @@
 import type { NotOrganicPublicClient } from "./public-client";
 import { hostedInklingBillingCode, isTinkerBillingBlock } from "./provider-billing";
+import { hostedFailureMarker } from "./gateway-failure";
 
 /** One logical inference request; each transport attempt gets a fresh DPoP proof. */
 export function createNotOrganicInferenceFetch(
@@ -16,7 +17,14 @@ export function createNotOrganicInferenceFetch(
 		if (request.url !== expectedUrl || request.method !== "POST") {
 			throw new Error("Unexpected Not Organic inference request target");
 		}
-		const headers = await client.headersFor(request.method, request.url, request.headers);
+		const headers = await client.headersFor(request.method, request.url, request.headers).catch(async error => {
+			const { rejectedHostedRequest } = await import("./authorization-contract");
+			const failure = rejectedHostedRequest(error);
+			if (!failure) throw error;
+			// The SDK rewrites a thrown fetch error as a connection failure.
+			return Response.json({ error: { message: failure.message } }, { status: failure.status });
+		});
+		if (headers instanceof Response) return headers;
 		headers.set("idempotency-key", options.idempotencyKey);
 		headers.set("x-notorganic-max-cost-microusd", String(options.maxCostMicrousd));
 		// Firefox permits SDKs to set this header, triggering unnecessary preflights.
@@ -27,18 +35,25 @@ export function createNotOrganicInferenceFetch(
 			headers.delete(name);
 		}
 		const response = await fetcher(request, { headers });
-		if (response.status !== 402) return response;
+		if (![402, 403, 409, 412, 502, 503].includes(response.status)) return response;
 
 		// The chat SDK only reads the OpenAI error envelope. Tinker returns a
 		// top-level detail that also contains private billing-account metadata.
 		const body = await response.clone().json().catch(() => null);
-		if (typeof body?.detail !== "string" || !isTinkerBillingBlock(body.detail)) return response;
+		const tinkerBilling = response.status === 402 && typeof body?.detail === "string" && isTinkerBillingBlock(body.detail);
+		const { gatewayAuthorizationFailure, isVerificationOverlap } = await import("./authorization-contract");
+		const unexpectedOverlap = isVerificationOverlap(body, response.status);
+		if (response.status === 409 && !unexpectedOverlap) return response;
+		const failure = gatewayAuthorizationFailure(body, response, "");
+		const code = tinkerBilling ? hostedInklingBillingCode : unexpectedOverlap ? "request_failed" : failure.code;
+		const message = hostedFailureMarker(tinkerBilling ? "provider_billing_error" : code, failure.supportId);
+		if (!message) return response;
 		const responseHeaders = new Headers(response.headers);
 		for (const name of ["content-encoding", "content-length", "etag"]) responseHeaders.delete(name);
 		return Response.json({ error: {
-			code: hostedInklingBillingCode,
-			type: "provider_billing_error",
-			message: "Keating’s hosted Inkling provider account is blocked by a billing issue.",
+			code,
+			...(tinkerBilling ? { type: "provider_billing_error" } : {}),
+			message,
 		} }, { status: response.status, statusText: response.statusText, headers: responseHeaders });
 	}) as typeof globalThis.fetch;
 }

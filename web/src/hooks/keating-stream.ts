@@ -27,10 +27,12 @@ import { createNotOrganicInferenceFetch } from "../notorganic-provider/inference
 import { inklingFallbackModel, sameInferenceSession, withInklingFallback } from "../notorganic-provider/inkling-fallback";
 import { publicClientMaxCostMicrousd, type NotOrganicProviderSession } from "../notorganic-provider/public-client";
 import { searchNotOrganicWeb } from "../notorganic-provider/web";
+import { loadKeatingUiSettings } from "../keating/ui-settings";
 import {
 	isCodexSearchModel,
 	applyGoogleSearchGrounding,
 	applyProviderWebSearch,
+	canObserveNativeSearch,
 	resolveProviderWebSearchRoute,
 } from "../keating/provider-web-search";
 import {
@@ -62,6 +64,7 @@ export type KeatingStreamOptions = SimpleStreamOptions & {
 	 * Set this to false for isolated generations that must not invoke any tool.
 	 */
 	hostedWebSearch?: boolean;
+	onHostedSearchEvidence?: () => void;
 };
 
 export function withProviderWebSearch(
@@ -69,17 +72,28 @@ export function withProviderWebSearch(
 	model: Model<Api>,
 	hasApiKey: boolean,
 	signalActivation = true,
+	onHostedSearchEvidence?: () => void,
 ): SimpleStreamOptions | undefined {
 	if (model.provider !== "google" && model.provider !== "openai" && model.provider !== "anthropic" && !isCodexSearchModel(model)) {
 		return options;
 	}
 	let signalled = false;
+	const { api } = model;
+	const evidenceFetch = onHostedSearchEvidence
+		&& canObserveNativeSearch(api)
+		&& resolveProviderWebSearchRoute(model, hasApiKey).kind === "native"
+		? (async (input, init) => {
+			const { observeSearchFetch } = await import("../keating/search/native-search-fetch");
+			return observeSearchFetch(api, onHostedSearchEvidence, options?.fetch)(input, init);
+		}) as typeof fetch
+		: undefined;
 
 	return {
 		...options,
+		...(evidenceFetch ? { fetch: evidenceFetch } : {}),
 		...(isCodexSearchModel(model) && hasApiKey ? {
 			transport: "sse" as const,
-			fetch: createCodexSearchFetch(model, options?.fetch),
+			fetch: createCodexSearchFetch(model, evidenceFetch ?? options?.fetch),
 		} : {}),
 		onPayload: async (payload, payloadModel) => {
 			const userPayload = await options?.onPayload?.(payload, payloadModel);
@@ -129,13 +143,16 @@ export function selectAuxiliaryWebSearchModel(
 export async function resolveAuxiliaryWebSearchModel(dependencies: {
 	models?: readonly Model<Api>[];
 	getApiKey?: (provider: string) => Promise<string | undefined>;
+	requireEvidence?: boolean;
 } = {}): Promise<{ model: Model<Api>; apiKey: string } | undefined> {
 	const getApiKey = dependencies.getApiKey ?? getProviderApiKey;
-	const models = dependencies.models ?? [
+	const available = dependencies.models ?? [
 		...AUXILIARY_SEARCH_PROVIDERS.flatMap((provider) => getModels(provider as any) as Model<Api>[]),
 		LUNA_AUXILIARY_SEARCH_MODEL,
 	];
+	const models = dependencies.requireEvidence ? available.filter(model => canObserveNativeSearch(model.api)) : available;
 	for (const provider of AUXILIARY_SEARCH_PROVIDERS) {
+		if (!models.some(model => model.provider === provider)) continue;
 		const apiKey = await getApiKey(provider);
 		if (!apiKey) continue;
 		const model = selectAuxiliaryWebSearchModel(models, new Set([provider]));
@@ -165,18 +182,43 @@ function citationsFromSearchText(text: string): RawSearchCitation[] {
 	return citations;
 }
 
-/** Prefer account-hosted search; explicit provider keys remain available outside hosted deployments. */
+/** The signed-in Not Organic session can already search: no prompt, no reconnect. */
+export function notOrganicSearchSession(): { client: NonNullable<ReturnType<typeof notOrganicPublicClient>>; ready: boolean } | null {
+	const client = isNotOrganicFeatureEnabled() ? notOrganicPublicClient() : null;
+	if (!client) return null;
+	let ready = false;
+	try { ready = Boolean(client.getSession()?.scope.split(/\s+/).includes("web:search")); } catch { ready = false; }
+	return { client, ready };
+}
+
+/**
+ * The configured hosted route owns Auto search. Other deployments use a
+ * configured search-capable key for the client adapter.
+ */
 export async function searchWithConfiguredProvider(query: string, signal?: AbortSignal): Promise<string> {
 	if (!query) throw new Error("A web search query is required.");
 	signal?.throwIfAborted();
-	const hostedClient = isNotOrganicFeatureEnabled() ? notOrganicPublicClient() : null;
-	if (hostedClient) return searchNotOrganicWeb(hostedClient, query, signal);
+	if (loadKeatingUiSettings().webSearch === "off") throw new Error("Web search is turned off in Keating Settings.");
+	const hosted = notOrganicSearchSession();
+	if (hosted) return searchNotOrganicWeb(hosted.client, query, signal);
 	const resolved = await resolveAuxiliaryWebSearchModel();
 	if (!resolved) {
 		throw new Error("Web search needs an OpenAI, Gemini, or Anthropic API key with a supported search model.");
 	}
+	return searchWithAuxiliaryModel(query, resolved, signal);
+}
 
+/** One search through the learner's own key; never Not Organic. */
+export async function searchWithAuxiliaryModel(query: string, resolved: { model: Model<Api>; apiKey: string }, signal?: AbortSignal,
+	onHostedSearchEvidence?: () => void): Promise<string> {
+	if (!query) throw new Error("A web search query is required.");
+	signal?.throwIfAborted();
 	const { model, apiKey } = resolved;
+	// Without hosted search this would be the model answering from memory, reported as findings.
+	if (applyProviderWebSearch({}, model, true) === undefined) {
+		throw new Error(`Web search is not supported by ${model.provider}/${model.id}.`);
+	}
+	if (onHostedSearchEvidence && !canObserveNativeSearch(model.api)) throw new Error("Search results cannot be verified for this provider.");
 	const context: Context = {
 		systemPrompt: [
 			"Use the provider's web search capability to answer the research question.",
@@ -207,7 +249,7 @@ export async function searchWithConfiguredProvider(query: string, signal?: Abort
 			},
 		};
 	}
-	const searchOptions = withProviderWebSearch(requestOptions, requestModel, true, false);
+	const searchOptions = withProviderWebSearch(requestOptions, requestModel, true, false, onHostedSearchEvidence);
 	const stream = streamWithApiRetry(
 		requestModel,
 		context,
@@ -406,7 +448,7 @@ export async function hybridStreamFn(
 	model: Model<Api>, context: Context, options?: KeatingStreamOptions, requiredAccount?: NotOrganicProviderSession,
 ): Promise<AssistantMessageEventStream> {
 	if (model.provider === DESKTOP_OFFLINE_PROVIDER) return desktopOfflineStream(context, options, model);
-	const { hostedWebSearch = true, ...requestOptions } = options ?? {};
+	const { hostedWebSearch = true, onHostedSearchEvidence, ...requestOptions } = options ?? {};
 	const cleanOptions = normalizeProviderStreamOptions(model, requestOptions);
 	captureSessionModelContext(model, context);
 	if (model.provider === "browser") {
@@ -493,7 +535,7 @@ export async function hybridStreamFn(
 			console.log(`[keating:stream] proxy ${model.provider} -> ${model.baseUrl} (apiKey=${hasApiKey})`);
 		}
 		const mergedOptions = hostedWebSearch
-			? withProviderWebSearch(proxiedOptions, proxiedModel, !!apiKey)
+			? withProviderWebSearch(proxiedOptions, proxiedModel, !!apiKey, true, onHostedSearchEvidence)
 			: proxiedOptions;
 		recordSessionTransport({
 			provider: model.provider,
@@ -519,7 +561,7 @@ export async function hybridStreamFn(
 	}
 
 	const mergedOptions = hostedWebSearch
-		? withProviderWebSearch(streamOptions, model, !!apiKey)
+		? withProviderWebSearch(streamOptions, model, !!apiKey, true, onHostedSearchEvidence)
 		: streamOptions;
 	recordSessionTransport({
 		provider: model.provider,

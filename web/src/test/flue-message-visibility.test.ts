@@ -1,6 +1,6 @@
 import { describe, expect, it } from "bun:test";
 import type { FlueConversationMessage } from "@flue/sdk";
-import { interleaveLocalRows, shouldRenderFlueMessage } from "../components/assistant-chat-messages";
+import { interleaveLocalRows, shouldRenderFlueMessage, visibleFlueMessages } from "../components/assistant-chat-messages";
 
 function message(id: string, overrides: Partial<FlueConversationMessage> = {}): FlueConversationMessage {
   return { id, role: "assistant", purpose: "assistant", display: "visible", parts: [], ...overrides };
@@ -61,6 +61,19 @@ describe("dropped-request transcript rows", () => {
   it("does not remove learner turns, including attachments awaiting their URL", () => {
     const user = message("upload", { role: "user", purpose: "user", parts: [{ type: "file", mediaType: "image/png", id: "attachment" }] });
     expect(shouldRenderFlueMessage(user)).toBe(true);
+  });
+
+  it("retires the matching abort advisory when a retry replaces the stopped reply", () => {
+    const user = message("question", { role: "user", purpose: "user", submissionId: "stopped" });
+    const advisory = message("advisory", { role: "system", purpose: "advisory", display: "diagnostic",
+      settlement: { outcome: "aborted" }, signal: { attributes: { submissionId: "stopped" } },
+      parts: [{ type: "text", text: "Submission was aborted.", state: "done" }] });
+    const retry = message("resume", { role: "system", purpose: "dispatch", display: "hidden", submissionId: "retried",
+      parts: [{ type: "text", text: "Continue the preserved Keating conversation.", state: "done" }] });
+    const answer = message("answer", { submissionId: "retried", parts: [{ type: "text", text: "Complete reply", state: "done" }] });
+    const state = { conversationId: "fixture", messages: [user, advisory], settlements: [{ submissionId: "stopped", outcome: "aborted" as const }] };
+    expect(visibleFlueMessages(state, false).messages).toEqual([user, advisory]);
+    expect(visibleFlueMessages({ ...state, messages: [...state.messages, retry, answer] }, false).messages).toEqual([user, answer]);
   });
 });
 

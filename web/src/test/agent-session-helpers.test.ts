@@ -50,6 +50,19 @@ describe("session snapshot record", () => {
     expect(resolveSnapshotTitle(stored(), messages)).toMatchObject({ title: sessionTitle(messages), hasManualTitle: false });
   });
 
+  test.each([
+    { question: "Read the worksheet with me.", boundary: "<attachment name=" },
+    { question: "q".repeat(77) + "?", boundary: " <" },
+    { question: "q".repeat(78) + "?", boundary: " " },
+  ])("recognizes the old exact attachment title at boundary $boundary", ({ question, boundary }) => {
+    const wrapper = '<attachment name="worksheet.pdf" type="application/pdf">\nPDF source text\n</attachment>';
+    const messages = [{ ...user(question), content: [{ type: "text", text: question }, { type: "text", text: wrapper }] }] as AgentMessage[];
+    const previous = stored({ messages, title: sessionTitle(messages, { legacyAttachmentText: true }) });
+    expect(previous.title).toContain(boundary);
+    expect(resolveSnapshotTitle(previous, messages)).toMatchObject({ title: question, hasManualTitle: false });
+    expect(resolveSnapshotTitle({ ...previous, title: "My worksheet notes" }, messages)).toMatchObject({ title: "My worksheet notes", hasManualTitle: true });
+  });
+
   test("an accepted AI title is kept and not treated as a manual rename", () => {
     expect(resolveSnapshotTitle(stored({ title: "Fractions basics", aiGeneratedTitle: true }), [user("x")]))
       .toEqual({ title: "Fractions basics", hasManualTitle: false, aiGeneratedTitle: true });

@@ -25,6 +25,21 @@ import {
 import { FlueTransport, type FlueConfiguration } from "./transport";
 import { toModelMessages } from "./model-messages";
 import { prepareSubmittedGradeExecution } from "../judgement/submitted-grade-execution";
+import { isRetryableAssistantMessage, learnerTurnFailedBeforeSubmission } from "../../hooks/session-recovery";
+
+type LegacyRow = { message: AgentMessage; source: AgentMessage | undefined };
+
+function legacyRowKey(message: AgentMessage): string {
+  return `${message.role}:${"timestamp" in message ? message.timestamp : ""}`;
+}
+
+function sameSavedLegacyRow(snapshot: AgentMessage, source: AgentMessage): boolean {
+  if (snapshot.role === "assistant" && source.role === "assistant" && (snapshot.stopReason !== source.stopReason
+    || snapshot.errorMessage !== source.errorMessage || learnerTurnFailedBeforeSubmission(snapshot) !== learnerTurnFailedBeforeSubmission(source))) return false;
+  const before = "content" in snapshot ? snapshot.content : undefined;
+  const after = "content" in source ? source.content : undefined;
+  return before === after || JSON.stringify(before) === JSON.stringify(after);
+}
 
 type MutableState = { -readonly [K in keyof AgentState]: AgentState[K] };
 type Subscriber = (
@@ -145,16 +160,58 @@ export class FlueConversation {
     error: undefined as string | undefined,
   };
   getSnapshot = () => this.view;
+  private get legacySnapshot(): AgentMessage[] {
+    return (this.bridge?.legacyMessages ?? this.initialHistory) as AgentMessage[];
+  }
+  private legacyRows(): LegacyRow[] {
+    const snapshot = this.legacySnapshot;
+    const sources = this.initialHistorySources;
+    if (this.legacyMapping?.snapshot === snapshot && this.legacyMapping.sources === sources) return this.legacyMapping.rows;
+    const available = new Map<string, AgentMessage[]>();
+    for (const source of sources) {
+      const key = legacyRowKey(source);
+      const bucket = available.get(key);
+      if (bucket) bucket.push(source);
+      else available.set(key, [source]);
+    }
+    const retired = new Set<number>();
+    let learner: number | undefined;
+    const rows = snapshot.map((message, index) => {
+      const bucket = available.get(legacyRowKey(message));
+      const match = bucket?.findIndex(source => sameSavedLegacyRow(message, source)) ?? -1;
+      const source = match < 0 ? undefined : bucket?.splice(match, 1)[0];
+      if (message.role === "user" || message.role === "user-with-attachments") learner = index;
+      if (message.role === "assistant") {
+        // Retry replaced this failure in the saved transcript while the old
+        // checkpoint retained it. Unsent learners were also delivered anew.
+        if (!source && sources.length && isRetryableAssistantMessage(message)) {
+          retired.add(index);
+          if (learner !== undefined && learnerTurnFailedBeforeSubmission(message)) retired.add(learner);
+        }
+        learner = undefined;
+      }
+      return { message, source };
+    }).filter((_, index) => !retired.has(index));
+    this.legacyMapping = { snapshot, sources, rows };
+    return rows;
+  }
   get legacyMessages(): AgentMessage[] {
-    return (this.bridge?.legacyMessages ??
-      this.initialHistory) as AgentMessage[];
+    if (!this.legacySnapshot.length) return [];
+    const current = new Set(this.context.messages);
+    return this.legacyRows().filter(({ source }) => !source || current.has(source)).map(({ message }) => message);
+  }
+  get messagesAfterLegacy(): AgentMessage[] {
+    if (!this.legacySnapshot.length) return this.context.messages;
+    const copied = new Set(this.legacyRows().map(({ source }) => source));
+    return this.context.messages.filter(message => !copied.has(message));
   }
   get localMessages(): AgentMessage[] {
-    return this.context.messages.filter(
-      (message) => !this.recorded.has(message),
-    );
+    return this.messagesAfterLegacy.filter(message => !this.recorded.has(message));
   }
   private initialHistory: AgentMessage[];
+  // The snapshot is cloned, so keep the original identities that it copied.
+  private initialHistorySources: AgentMessage[];
+  private legacyMapping?: { snapshot: AgentMessage[]; sources: AgentMessage[]; rows: LegacyRow[] };
   private recorded = new WeakSet<object>();
   private files = new Map<string, string>();
   private loadingFiles = new Set<string>();
@@ -173,11 +230,7 @@ export class FlueConversation {
     };
   };
   private notify() {
-    const users = this.context.messages
-      .slice(this.legacyMessages.length)
-      .filter(
-        (message) => message.role === "user" && this.recorded.has(message),
-      );
+    const users = this.messagesAfterLegacy.filter(message => message.role === "user" && this.recorded.has(message));
     let userIndex = 0;
     const conversation = this.native && {
       ...this.native,
@@ -243,7 +296,19 @@ export class FlueConversation {
       isStreaming: false,
     };
     this.context.messages = structuredClone(this.initialHistory);
-    for (const message of this.context.messages) this.recorded.add(message);
+    this.initialHistorySources = [...this.context.messages];
+    let learner: AgentMessage | undefined;
+    for (const message of this.context.messages) {
+      this.recorded.add(message);
+      if (message.role === "user" || message.role === "user-with-attachments") learner = message;
+      if (message.role !== "assistant") continue;
+      // An undelivered learner and its error exist only in Keating's saved transcript.
+      if (learner && learnerTurnFailedBeforeSubmission(message)) {
+        this.recorded.delete(learner);
+        this.recorded.delete(message);
+      }
+      learner = undefined;
+    }
   }
   get signal(): AbortSignal | undefined {
     return this.controller?.signal;
@@ -328,9 +393,12 @@ export class FlueConversation {
     if (!last || last.role !== "user")
       return Promise.reject(new Error("No restored learner message to send."));
     this.context.messages = this.context.messages.slice(0, -1);
-    const restored = this.initialHistory.at(-1);
-    if (!this.bridge && restored?.role === "user" && restored.timestamp === last.timestamp)
-      this.initialHistory = this.initialHistory.slice(0, -1);
+    // Without native history, Flue falls back to this legacy prefix. A
+    // closed bridge can still have a native history after an earlier turn.
+    if (!this.bridge && !this.native?.messages.length) {
+      this.initialHistorySources = [...this.context.messages];
+      this.initialHistory = structuredClone(this.initialHistorySources);
+    }
     return this.run([last], prepare);
   }
   resume(prepare?: (signal: AbortSignal) => Promise<void>): Promise<void> {
@@ -410,6 +478,7 @@ export class FlueConversation {
       settle = resolve;
     });
     return (async () => {
+      let submissionStarted = false;
       try {
         await this.emit({ type: "agent_start" });
         for (const message of messages) {
@@ -498,6 +567,7 @@ export class FlueConversation {
               knownUserIds: new Set(this.native?.messages.filter(message => message.role === "user").map(message => message.id) ?? []),
             };
           }
+          submissionStarted = true;
           const admission = await this.client.send({
             message: delivery
               ? { kind: "user", body: body || (Array.isArray(content) && content.some(audioContent) ? "[Audio recording]" : ""), attachments }
@@ -537,16 +607,15 @@ export class FlueConversation {
         const message = error instanceof Error ? error.message : String(error);
         this.context.errorMessage = aborted ? "Response stopped" : message;
         const last = this.context.messages.at(-1);
-        if (
-          last?.role !== "assistant" ||
-          !["error", "aborted"].includes(last.stopReason)
-        )
-          await this.append(
-            this.errorMessage(
-              aborted ? "aborted" : "error",
-              this.context.errorMessage,
-            ),
+        if (last?.role !== "assistant" || !["error", "aborted"].includes(last.stopReason)) {
+          const failure: AssistantMessage & { __keatingUndeliveredTurn?: true } = this.errorMessage(
+            aborted ? "aborted" : "error", this.context.errorMessage,
           );
+          // Retry must deliver this learner message as input if preparation
+          // failed before Flue could record it. Keep that fact across reloads.
+          if (!submissionStarted && messages.at(-1)?.role === "user") failure.__keatingUndeliveredTurn = true;
+          await this.append(failure);
+        }
         const failure = this.context.messages.at(-1);
         if (failure) this.recorded.delete(failure);
         this.observation?.close();

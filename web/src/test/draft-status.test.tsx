@@ -2,12 +2,24 @@ import { afterEach, expect, test } from "bun:test";
 import { renderToStaticMarkup } from "react-dom/server";
 import { measureStateComposition, type TeachingDraftSnapshot } from "@keating/learner-contracts";
 import { DraftReviewStatus } from "../components/DraftReviewStatus";
-import { clearTeachingDraftStatuses, clearTeachingDraftTally, getTeachingDraftStatus, getTeachingDraftTally, projectTeachingDraftSnapshot, publishTeachingDraftStatus, recordTeachingDraftFeedback, teachingDraftIsActive } from "../keating/judgement/draft-status";
+import { clearTeachingDraftStatuses, clearTeachingDraftTally, getTeachingDraftStatus, getTeachingDraftTally, projectTeachingDraftSnapshot, publishTeachingDraftStatus, publishTeachingSearchFailure, recordTeachingDraftFeedback, teachingDraftIsActive } from "../keating/judgement/draft-status";
 import { clearDiagnostics, getDiagnosticsSnapshot } from "../lib/diagnostics";
 
 const snapshot: TeachingDraftSnapshot = { phase: "checking", attempt: 1, maxAttempts: 3, reasoning: "low", standard: "concise",
   elapsedMs: 500, attempts: [], judgeModel: "jev-1.13.0", selectedAttempt: null, reason: null };
 afterEach(clearTeachingDraftStatuses);
+
+test("a search recovery notice survives the same learner turn's follow-up and clears on the next turn", () => {
+  const failure = { message: "Not Organic web search could not check this reply. Your wallet needs credit.", action: "wallet" } as const;
+  publishTeachingDraftStatus("search", { ...snapshot, phase: "released" });
+  publishTeachingSearchFailure("search", failure);
+  for (const phase of ["planning", "checking", "released"] as const) {
+    publishTeachingDraftStatus("search", { ...snapshot, phase }, true);
+    expect(getTeachingDraftStatus("search")?.searchFailure).toEqual(failure);
+  }
+  publishTeachingDraftStatus("search", { ...snapshot, phase: "planning" });
+  expect(getTeachingDraftStatus("search")?.searchFailure).toBeUndefined();
+});
 
 test("conditional exercise issues survive status projection as closed check codes", () => {
   const ids = ["debug_example_unwitnessed", "debug_fix_disclosed", "debug_location_hint", "debug_static_example_masked", "debug_native_fix_disclosed"];

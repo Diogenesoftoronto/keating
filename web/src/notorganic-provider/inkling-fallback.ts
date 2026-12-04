@@ -9,6 +9,7 @@ import { hasNotOrganicInferenceScope } from "@keating/runtime-config";
 import { NOTORGANIC_LUNA_MODEL, NOTORGANIC_MERCURY_2_MODEL, NOTORGANIC_SOL_MODEL } from "./index";
 import type { NotOrganicProviderSession } from "./public-client";
 import { hostedInklingBillingCode, isTinkerBillingBlock } from "./provider-billing";
+import { hostedFailureMarker, readHostedFailure } from "./gateway-failure";
 
 export function inklingFallbackModel(scope: string, context: Context) {
   const scopes = new Set(scope.split(/\s+/));
@@ -32,7 +33,7 @@ export function sameInferenceSession(before: NotOrganicProviderSession | null, a
 function unavailable(message: AssistantMessage, signal?: AbortSignal): AssistantMessage {
   return signal?.aborted
     ? { ...message, stopReason: "aborted", errorMessage: "Request aborted" }
-    : { ...message, errorMessage: "The selected hosted model is unavailable right now." };
+    : { ...message, errorMessage: hostedFailureMarker("provider_billing_error", readHostedFailure(message.errorMessage)?.supportId) };
 }
 
 /** Replace a rejected request before any content or tool activity reaches chat. */

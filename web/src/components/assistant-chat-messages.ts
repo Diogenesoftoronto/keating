@@ -1,5 +1,5 @@
 import type { AgentMessage } from "@earendil-works/pi-agent-core";
-import type { FlueConversationMessage } from "@flue/sdk";
+import type { FlueConversationMessage, FlueConversationState } from "@flue/sdk";
 import type { FlueConversation } from "../keating/flue/conversation";
 
 export function textFromContent(content: unknown): string {
@@ -116,6 +116,40 @@ export function shouldRenderFlueMessage(message: FlueConversationMessage): boole
     if (part.type === "file") return Boolean(part.url);
     return false;
   });
+}
+
+/** A resume after failure replaces the failed text, while executed tool results stay visible. */
+export function flueReplyPartStart(parts: FlueConversationMessage["parts"]): number {
+  return parts.findLastIndex(part => part.type === "dynamic-tool") + 1;
+}
+
+export function visibleFlueMessages({ messages, settlements }: FlueConversationState, hasLocalError: boolean) {
+  const show = (message: FlueConversationMessage) => shouldRenderFlueMessage(message) && !(hasLocalError && message.settlement);
+  const failed = new Set(settlements?.filter(item => item.outcome === "failed" || item.outcome === "aborted")
+    .map(item => item.submissionId));
+  if (!failed.size) return { messages: messages.filter(show), hasFailedSubmissions: false };
+  const visible: FlueConversationMessage[] = [];
+  let nextResume = false;
+  for (let index = messages.length - 1; index >= 0; index--) {
+    const message = messages[index]!;
+    if (message.role === "user") nextResume = false;
+    else if (message.purpose === "dispatch") {
+      const [body] = message.parts;
+      nextResume = body?.type === "text" && body.text === "Continue the preserved Keating conversation.";
+    }
+    const submission = message.submissionId ?? (message.settlement ? message.signal?.attributes?.submissionId : undefined);
+    if (nextResume && submission && failed.has(submission)) {
+      if (message.settlement) continue;
+      if (message.role === "assistant") {
+        const tail = flueReplyPartStart(message.parts);
+        const evidence = { ...message, parts: message.parts.filter((part, index) => index < tail || part.type !== "text" && part.type !== "reasoning") };
+        if (show(evidence)) visible.push(evidence);
+        continue;
+      }
+    }
+    if (show(message)) visible.push(message);
+  }
+  return { messages: visible.reverse(), hasFailedSubmissions: true };
 }
 
 export function hasUserTextMessage(messages: AgentMessage[], text: string): boolean {

@@ -11,13 +11,14 @@ import { KeatingGlyph, playGlyph } from "../design-system/glyphs";
 import { ChatStorageLine } from "./chat/storage-line";
 import { QuestionFeedbackCues, QuestionFeedbackScope, QuestionFeedbackTip } from "./chat/QuestionFeedback";
 import { clearPendingChatTurn } from "../notorganic-provider/pending-chat-turn";
+import { learnerTurnFailedBeforeSubmission, prepareMessagesForRetry } from "../hooks/session-recovery";
 import { LearningSourcePassage } from "./LearningIntelligenceDiagnostics";
 import { MessageDiagnostics } from "./JudgementDiagnostics";
 import type { TeachingAdjustmentController } from "../keating/judgement/teaching-adjustment";
 import { LearningReferenceScope } from "./LearningReferenceLink";
 import { ConstraintPlanChips } from "./ConstraintPlanChips";
 import { PLAN_AROUND_CONSTRAINT_EVENT } from "../keating/learning-intelligence/outlook";
-import { learningMessageId, learningRowSourceIds } from "../keating/learning-intelligence/source-navigation";
+import { learningMessageId, learningMessageText, learningRowSourceIds } from "../keating/learning-intelligence/source-navigation";
 import { observeOpenUIRenderedRow } from "../keating/openui/render-diagnostics";
 import { observeNativeToolCards } from "../keating/openui/native-page-render";
 import { nativeRowOrigins } from "../keating/openui/native-page-evidence";
@@ -25,10 +26,11 @@ import { isPrivateForkContextMessage } from "../keating/private-fork-provenance"
 import { ImportedPrivateForkContext } from "./private-fork/ImportedPrivateForkContext";
 import {
   assistantTextParts,
+  flueReplyPartStart,
   interleaveLocalRows,
   textFromContent,
   mergeConsecutiveAssistantMessages,
-  shouldRenderFlueMessage,
+  visibleFlueMessages,
 } from "./assistant-chat-messages";
 import {
   generatedImageTagPattern,
@@ -90,6 +92,7 @@ import {
   MessagePrimitive,
   ThreadPrimitive,
   type AppendMessage,
+  type Attachment,
   type AttachmentAdapter,
   type ThreadMessageLike,
   useAui,
@@ -145,7 +148,7 @@ import { PlanRevisionCard } from "./PlanRevisionCard";
 import { recordAssistantPresentations } from "../keating/judgement/active-work-host";
 import { registerQuestionSourceRow } from "../keating/judgement/previous-question-presentation";
 import { recordWebActivityPresentation } from "../keating/judgement/activity-learning";
-import { parseReviewNotice, stripReviewNotice, withheldSummary } from "../keating/judgement/review-notice";
+import { parseReviewNotice, SAVED_GRADE_EXPLANATION_NOTICE, stripReviewNotice, withheldSummary } from "../keating/judgement/review-notice";
 import { RetryTurnContext, WithheldReplyRecovery } from "./WithheldReplyRecovery";
 import { ReviewNoticeCard, UnverifiedBadge, unsourcedClaimTip } from "./ReviewNoticeCard";
 import { getClaimCheck, subscribeClaimChecks } from "../keating/judgement/claim-citation-store";
@@ -171,6 +174,8 @@ import { isWebSearchToolName, splitSearchSources } from "./web-search-result";
 import { RetryResponseButton } from "./RetryResponseButton";
 import { Button as RecoveryButton } from "../design-system/kit";
 import { FailedResponseRecovery } from "./FailedResponseRecovery";
+import { readHostedFailure } from "../notorganic-provider/gateway-failure";
+import { draftFailureReachedOutputLimit, TUTOR_OUTPUT_LIMIT_NOTICE } from "../keating/judgement/draft-failure";
 import { NotOrganicCreditRecovery } from "./NotOrganicCreditRecovery";
 import { ProviderAuthRecovery } from "./ProviderAuthRecovery";
 import { ErrorDiagnosticsActions } from "./ErrorDiagnosticsActions";
@@ -211,7 +216,7 @@ import { NextQuestionChip } from "./chat/NextQuestionChip";
 import { passageQuoteDisplayText } from "../keating/passage-quote";
 import { classifyLlmError, type LlmErrorDetails } from "../core/api-retry";
 import { ATTACHMENT_DETAIL_PARAM, ATTACHMENT_PREVIEW_FIELD, attachmentCardOf, attachmentDetail, attachmentPreviewOf, attachmentSegments, attachmentText } from "../keating/attachment-text";
-import { readPdfAttachment } from "../keating/pdf-attachment";
+import { readPdfAttachment, readPdfPreview } from "../keating/pdf-attachment";
 import { composerIconButtonClass, srInteractiveClass } from "./chat/composer-styles";
 import { SpeechComposerControl } from "./chat/SpeechComposerControl";
 import {
@@ -387,9 +392,17 @@ function attachmentContentType(file: File): string {
   return file.type;
 }
 
-const keatingAttachmentAdapter: AttachmentAdapter = {
+const pendingPdfPreviews = new WeakMap<File, { controller: AbortController; image?: string }>();
+
+export const keatingAttachmentAdapter: AttachmentAdapter = {
   accept: `image/*,audio/*,.wav,.mp3,.m4a,.webm,${DOCUMENT_ATTACHMENT_ACCEPT}`,
   async add({ file }) {
+    if (fileIsPdf(file)) {
+      pendingPdfPreviews.get(file)?.controller.abort();
+      const pending: { controller: AbortController; image?: string } = { controller: new AbortController() };
+      pendingPdfPreviews.set(file, pending);
+      void readPdfPreview(file, { signal: pending.controller.signal }).then(image => { pending.image = image; });
+    }
     return {
       id: `${file.name}-${file.size}-${file.lastModified}`,
       type: file.type.startsWith("image/") ? "image" : "document",
@@ -399,7 +412,7 @@ const keatingAttachmentAdapter: AttachmentAdapter = {
       status: { type: "requires-action", reason: "composer-send" },
     };
   },
-  async send(attachment) {
+  async send(attachment, options) {
     const file = attachment.file;
     if (file.type.startsWith("audio/") || /\.(wav|mp3|m4a|webm|ogg|flac)$/i.test(file.name)) {
       const audio = await prepareAudioAttachment(file);
@@ -423,17 +436,31 @@ const keatingAttachmentAdapter: AttachmentAdapter = {
     }
 
     if (fileIsPdf(file)) {
-      const pdf = await readPdfAttachment(file);
-      return {
-        ...attachment,
-        type: "document",
-        contentType: "application/pdf",
-        status: { type: "complete" },
-        content: [
-          // The page picture is display-only: providers read `text` and nothing else.
-          { type: "text", text: pdf.text, ...(pdf.preview ? { [ATTACHMENT_PREVIEW_FIELD]: pdf.preview } : {}) },
-        ],
-      };
+      const pending = pendingPdfPreviews.get(file);
+      const selectionSignal = pending?.controller.signal;
+      const signal = options?.signal && selectionSignal
+        ? AbortSignal.any([options.signal, selectionSignal])
+        : options?.signal ?? selectionSignal;
+      try {
+        const pdf = await readPdfAttachment(file, { signal });
+        return {
+          ...attachment,
+          type: "document",
+          contentType: "application/pdf",
+          status: { type: "complete" },
+          content: [
+            // A finished display preview can ride along with the text.
+            { type: "text", text: pdf.text, ...(pending?.image ? { [ATTACHMENT_PREVIEW_FIELD]: pending.image } : {}) },
+          ],
+        };
+      } finally {
+        // Escape keeps the selection in the composer. A later Send can
+        // reuse its preview while the cancelled text read unwinds.
+        if (!options?.signal?.aborted && pendingPdfPreviews.get(file) === pending) {
+          pending?.controller.abort();
+          pendingPdfPreviews.delete(file);
+        }
+      }
     }
 
     if (!attachmentMatchesAccept(file, TEXT_ATTACHMENT_ACCEPT)) {
@@ -454,8 +481,11 @@ const keatingAttachmentAdapter: AttachmentAdapter = {
       ],
     };
   },
-  async remove() {
-    // Files are only read locally in the browser; there is no remote cleanup.
+  async remove(attachment) {
+    if (attachment.file) {
+      pendingPdfPreviews.get(attachment.file)?.controller.abort();
+      pendingPdfPreviews.delete(attachment.file);
+    }
   },
 };
 
@@ -827,7 +857,10 @@ function FilePart({
     </figure>;
   }
   const card = attachmentCardOf(mimeType);
-  if (card) return <AttachedFileRow name={filename ?? "attachment"} detail={card.detail} preview={data?.startsWith("data:image/") ? data : undefined} />;
+  if (card) return <div>
+    <AttachedFileRow name={filename ?? "attachment"} detail={card.detail} preview={data?.startsWith("data:image/") ? data : undefined} />
+    {card.warning && <div role="note" className={css({ fontSize: "0.75rem", color: "var(--muted-foreground)" })}>{card.warning}</div>}
+  </div>;
   return (
     <div
       className={css({
@@ -872,10 +905,13 @@ function FilePart({
 function ComposerAttachmentChip({
   attachment,
 }: {
-  attachment: { name: string; type?: string; contentType?: string };
+  attachment: Attachment;
 }) {
   const isImage = attachment.type === "image";
-  return (
+  const status = attachment.status;
+  const error = status.type === "incomplete" && status.reason === "error"
+    ? status.message || "This file could not be attached. Remove it or choose another file." : null;
+  const chip = (
     <div
       className={css({
         display: "inline-flex",
@@ -928,6 +964,10 @@ function ComposerAttachmentChip({
       </AttachmentPrimitive.Remove>
     </div>
   );
+  return error ? <>
+    {chip}
+    <p role="alert" className={css({ color: "var(--destructive)", fontSize: "0.75rem", overflowWrap: "anywhere" })}>{error}</p>
+  </> : chip;
 }
 
 type AuthErrorEntry = { provider: string; error: string };
@@ -2430,7 +2470,7 @@ function assistantContentFromAgentContent(content: unknown) {
         return segments.map(segment => segment.type === "text"
           ? { type: "text" as const, text: segment.text }
           : { type: "file" as const, filename: segment.file.name, data: preview ?? "",
-              mimeType: `${segment.file.type || "application/octet-stream"};${ATTACHMENT_DETAIL_PARAM}=${encodeURIComponent(attachmentDetail(segment.file))}` });
+              mimeType: `${segment.file.type || "application/octet-stream"};${ATTACHMENT_DETAIL_PARAM}=${encodeURIComponent(attachmentDetail(segment.file))}${segment.file.warning ? `;keating-warning=${encodeURIComponent(segment.file.warning)}` : ""}` });
       }
       if (part?.type === "audio") return {type: "file" as const, mimeType: part.mimeType, data: `data:${part.mimeType};base64,${part.data}`, filename: part.filename};
       if (part?.type === "image") {
@@ -2688,13 +2728,14 @@ function replyFailureMetadata(msg: any, status: ReplyStatus, isLastMessage: bool
   const llmFailure = incomplete
     ? classifyLlmError(msg.errorMessage ?? (cancelled ? "Request aborted" : "Assistant response failed"))
     : null;
-  const retryable = isLastMessage && incomplete && !NOT_RETRYABLE.has(llmFailure?.category ?? "");
+  const hostedFailure = msg.stopReason === "error" ? readHostedFailure(msg.errorMessage) : undefined;
+  const retryable = isLastMessage && incomplete && (hostedFailure?.wallet || !NOT_RETRYABLE.has(llmFailure?.category ?? ""));
   if (!authError && !llmFailure && !retryable && msg.__keatingPrefillStatus !== true) return undefined;
   return {
     custom: {
       keatingAuthError: authError,
       keatingLlmFailure: llmFailure,
-      keatingProvider: msg.provider ?? fallbackProvider,
+      keatingProvider: hostedFailure ? "notorganic" : msg.provider ?? fallbackProvider,
       keatingFailureMessage: msg.errorMessage,
       keatingFailedLastTurn: isLastMessage && incomplete,
       keatingRetryAttempts: typeof msg.__keatingRetryAttempts === "number" ? Math.max(1, Math.round(msg.__keatingRetryAttempts)) : 1,
@@ -3038,39 +3079,63 @@ function WebGroundingHint({
   );
 }
 
-/** Once Flue captures a streamed opening, its row can also carry the local stop controls. */
+/** Once Flue captures streamed text, one row can also carry the local stop or retry controls. */
 function capturedStoppedReplies(
   native: readonly FlueConversationMessage[],
   local: readonly AgentMessage[],
   originals: readonly AgentMessage[],
 ): Map<string, AgentMessage> {
   const captures = new Map<string, AgentMessage>();
-  const stopped = new Set(local.filter(message => message.role === "assistant" && message.stopReason === "aborted"
-    && message.content.length === 1 && message.content[0]?.type === "text" && message.content[0].text.length > 0));
+  const stopped = new Set(local.filter(message => message.role === "assistant" && (message.stopReason === "aborted" || message.stopReason === "error")
+    && message.content.every(part => part.type === "text") && learningMessageText(message).trim()));
   if (!stopped.size) return captures;
-  const stoppedBySource = new Map<string, { message: AgentMessage; learner: string }>();
+  const stoppedBySource = new Map<string, { message: AgentMessage; learner: string; text: string }>();
   let learner: string | undefined;
-  originals.forEach((message, index) => {
+  const sourceOriginals = originals.map((message, index) => {
     const id = learningMessageId(message, index);
     if (message.role === "user" || message.role === "user-with-attachments") learner = id;
-    else if (learner && stopped.has(message)) stoppedBySource.set(id, { message, learner });
+    else if (learner && message.role === "assistant" && stopped.has(message)) {
+      const normalized = { ...message, content: message.content.filter(part => part.type !== "text" || part.text.length > 0) };
+      stoppedBySource.set(id, { message, learner, text: learningMessageText(normalized) });
+      return normalized;
+    }
+    return message;
   });
-  const sources = learningRowSourceIds(native.map(message => ({ id: message.id, role: message.role, content: message.parts,
-    createdAt: message.role === "user" && typeof message.metadata?.timestamp === "number" ? new Date(message.metadata.timestamp) : undefined })), originals);
+  const sourceRows = native.map(message => ({ id: message.id, role: message.role,
+    content: (message.role === "assistant" ? message.parts.slice(flueReplyPartStart(message.parts)) : message.parts)
+      .filter(part => part.type !== "text" || part.text.length > 0),
+    createdAt: message.role === "user" && typeof message.metadata?.timestamp === "number" ? new Date(message.metadata.timestamp) : undefined }));
+  const sources = learningRowSourceIds(sourceRows, sourceOriginals);
   let learnerSources: readonly string[] = [];
   native.forEach((message, index) => {
     if (message.role === "user") { learnerSources = sources[index]!; return; }
-    const part = message.parts[0];
-    if (message.role !== "assistant" || message.parts.length !== 1 || part?.type !== "text") return;
+    if (message.role !== "assistant") return;
+    const text = learningMessageText(sourceRows[index]);
+    if (!text.trim()) return;
     const matching = sources[index]!.flatMap(id => {
       const source = stoppedBySource.get(id);
-      const original = source?.message;
-      return source && learnerSources.includes(source.learner) && original?.role === "assistant"
-        && original.content[0]?.type === "text" && original.content[0].text === part.text ? [original] : [];
+      return source && learnerSources.includes(source.learner) && source.text === text ? [source.message] : [];
     });
     if (matching.length === 1) captures.set(message.id, matching[0]!);
   });
   return captures;
+}
+
+/** Local-only replies still follow the learner boundaries in the saved transcript. */
+function localFlueReplies(messages: AgentMessage[], originals: AgentMessage[], speechEnabled: boolean): AgentMessage[] {
+  const merge = (turn: AgentMessage[]) => mergeConsecutiveAssistantMessages(foldToolResults(filterSpeechMessages(turn, speechEnabled)));
+  if (messages.length < 2) return merge(messages);
+  const remaining = new Set(messages);
+  const rows: AgentMessage[] = [];
+  let turn: AgentMessage[] = [];
+  for (const original of originals) {
+    if ((original.role === "user" || original.role === "user-with-attachments") && turn.length) {
+      rows.push(...merge(turn));
+      turn = [];
+    }
+    if (remaining.delete(original)) turn.push(original);
+  }
+  return [...rows, ...merge(turn), ...merge([...remaining])];
 }
 
 /**
@@ -3086,9 +3151,9 @@ export function projectThreadMessages(
   provider: string | undefined,
 ): ThreadMessageLike[] {
   const native = agent?.getSnapshot().conversation;
-  const decorate = (rows: ThreadMessageLike[]): ThreadMessageLike[] => {
+  const decorate = (rows: ThreadMessageLike[], nativeMessages?: readonly FlueConversationMessage[]): ThreadMessageLike[] => {
     const originals = agent?.context.messages ?? messages;
-    const nativeParts = new Map(native?.messages.map(message => [message.id, message.parts] as const));
+    const nativeParts = new Map(nativeMessages?.map(message => [message.id, message.parts] as const));
     const sourceRows = rows.map(row => {
       const parts = row.id && row.role === "assistant" ? nativeParts.get(row.id) : undefined;
       return parts ? { ...row, content: parts } : row;
@@ -3103,8 +3168,12 @@ export function projectThreadMessages(
         const source = nativeOrigins.get(part.toolCallId);
         return source ? [[part.toolCallId, source]] : [];
       }) : [];
+      const historicalFailure = row.status?.type === "incomplete" && (isRunning || index < rows.length - 1);
+      const retryUnavailable = historicalFailure || (row.metadata?.custom?.keatingRetryable === true && !prepareMessagesForRetry(originals));
       return { ...row, metadata: { ...row.metadata, custom: {
         ...row.metadata?.custom, keatingLearningSourceIds: sourceIds[index], ...(origins.length ? { keatingNativeOrigins: origins } : {}),
+        ...(historicalFailure ? { keatingFailedLastTurn: false } : {}),
+        ...(retryUnavailable ? { keatingRetryable: false } : {}),
         keatingDiagnosticTimestamps: sourceIds[index]?.flatMap(id => {
           const timestamp = timestamps.get(id);
           return timestamp === undefined ? [] : [timestamp];
@@ -3113,14 +3182,32 @@ export function projectThreadMessages(
     });
   };
   if (!native || !agent) return decorate(messages.map((message, index) => toAssistantMessage(message, index, messages.length, isRunning, provider)));
-  const legacy = mergeConsecutiveAssistantMessages(foldToolResults(filterSpeechMessages(agent.legacyMessages, speechEnabled)));
-  const localMessages = filterSpeechMessages(agent.localMessages, speechEnabled);
+  const legacyMessages = agent.legacyMessages;
+  const legacy = mergeConsecutiveAssistantMessages(foldToolResults(filterSpeechMessages(legacyMessages, speechEnabled)));
+  const originals = agent.context.messages;
+  const messagesAfterLegacy = agent.messagesAfterLegacy;
+  let localMessages = agent.localMessages;
+  // Native history has no visible assistant row for a failure before text.
+  // Restore that saved notice even after a subsequent turn has succeeded.
+  if (native.settlements?.some(item => item.outcome === "failed" || item.outcome === "aborted")) {
+    const savedReply = originals.at(-1);
+    const latest = native.settlements.at(-1)?.outcome;
+    const restoredFailures = messagesAfterLegacy.filter(message =>
+      message.role === "assistant" && ["error", "aborted"].includes(message.stopReason) && !localMessages.includes(message)
+      && !learnerTurnFailedBeforeSubmission(message)
+      && (message === savedReply ? !isRunning && (latest === "failed" || latest === "aborted")
+        : !learningMessageText(message).trim()));
+    if (restoredFailures.length) localMessages = [...localMessages, ...restoredFailures];
+  }
   const localError = localMessages.some(message => message.role === "assistant" && ["error", "aborted"].includes(message.stopReason));
-  const visibleNative = native.messages.filter(message => shouldRenderFlueMessage(message) && !(localError && message.settlement));
-  const nativeStops = capturedStoppedReplies(visibleNative, localMessages, agent.context.messages);
+  const { messages: visibleNative, hasFailedSubmissions } = visibleFlueMessages(native, localError);
+  // Restored older failures still annotate their matching native text rows.
+  // An earlier incomplete reply must not turn into a finished answer on reload.
+  const failureCandidates = hasFailedSubmissions
+    ? [...localMessages, ...messagesAfterLegacy] : localMessages;
+  const nativeStops = capturedStoppedReplies(visibleNative, failureCandidates, agent.context.messages);
   const captured = new Set(nativeStops.values());
-  const local = mergeConsecutiveAssistantMessages(foldToolResults(captured.size
-    ? localMessages.filter(message => !captured.has(message)) : localMessages));
+  const local = localFlueReplies(captured.size ? localMessages.filter(message => !captured.has(message)) : localMessages, originals, speechEnabled);
   // Native history replaces the legacy projection, but preparation and
   // provider latency still need the same immediate assistant activity cue.
   const pendingStatus = messages.at(-1) as (AgentMessage & { __keatingPrefillStatus?: boolean }) | undefined;
@@ -3142,7 +3229,7 @@ export function projectThreadMessages(
       at,
     ),
   ];
-  if (!nativeStops.size) return decorate(rows);
+  if (!nativeStops.size) return decorate(rows, visibleNative);
   return decorate(rows.map((row, index) => {
     const original = row.id && nativeStops.get(row.id);
     if (!original) return row;
@@ -3150,7 +3237,7 @@ export function projectThreadMessages(
     return { ...row, status: stoppedRow.status, metadata: { ...row.metadata, custom: {
       ...row.metadata?.custom, ...stoppedRow.metadata?.custom,
     } } };
-  }));
+  }), visibleNative);
 }
 
 function AssistantThread({
@@ -3549,7 +3636,10 @@ function AssistantThread({
                   <SnippetDiscussionProvider><MessagePartOptionsContext.Provider value={messagePartOptions}><ThreadMessagePropsContext.Provider value={threadMessageProps}>
                     <ThreadPrimitive.Messages components={THREAD_COMPONENTS} />
                   </ThreadMessagePropsContext.Provider></MessagePartOptionsContext.Provider></SnippetDiscussionProvider>
-                  {agent && <DraftReviewStatus sessionId={agent.sessionId} status={draftStatus} showDeveloperDetails={uiSettings.showDeveloperDetails} />}
+                  {agent && <DraftReviewStatus sessionId={agent.sessionId} status={draftStatus}
+                    showDeveloperDetails={uiSettings.showDeveloperDetails}
+                    onReconnectSearch={draftStatus?.searchFailure && callbacks.onAuthError
+                      ? () => { void callbacks.onAuthError?.("notorganic"); } : undefined} />}
                 </div>
                 {footer}
                 <AuiIf condition={state => state.thread.isEmpty}><div className="ch-empty-cards" ref={setCardsHost} /></AuiIf>
@@ -3781,6 +3871,7 @@ function ThreadComposer({
 }) {
   const composer = useAui().composer;
   const input = useRef<HTMLTextAreaElement>(null);
+  const [attachmentPreparationCancelled, setAttachmentPreparationCancelled] = useState(false);
   const questionTipId = useId();
   const lastMessage = useAuiState(({ thread }) => thread.messages.at(-1));
   return (
@@ -3839,8 +3930,9 @@ function ThreadComposer({
             <ComposerAttachmentChip attachment={attachment} />
           )}
         </ComposerPrimitive.Attachments>
+        {attachmentPreparationCancelled && <p role="status" className="lesson-status">Attachment preparation cancelled. Your draft is ready to send again.</p>}
           {voiceComposerOpen ? null : (
-            <ComposerPrimitive.Input ref={input}
+            <ComposerPrimitive.Input ref={input} cancelOnEscape={false}
               className={css({
                 maxHeight: "10rem",
                 minHeight: "2rem",
@@ -3863,6 +3955,18 @@ function ThreadComposer({
               })}
               placeholder="Message Keating"
               rows={1}
+              onKeyDown={event => {
+                if (event.defaultPrevented || event.nativeEvent.isComposing) return;
+                if (event.key === "Enter" && attachmentPreparationCancelled) setAttachmentPreparationCancelled(false);
+                if (event.key !== "Escape") return;
+                const { canCancel, submission } = composer.getState();
+                if (!canCancel) return;
+                event.preventDefault();
+                composer.cancel();
+                if (submission?.attachments.some(attachment => attachment.file && fileIsPdf(attachment.file))) {
+                  setAttachmentPreparationCancelled(true);
+                }
+              }}
               onChange={(event) =>
                 onComposerHasUrlChange(
                   URL_IN_TEXT_PATTERN.test(
@@ -3898,7 +4002,10 @@ function ThreadComposer({
             </ComposerPrimitive.Cancel>
           ) : voiceComposerOpen ? null : (
             <ComposerPrimitive.Send
-              onClick={event => sendSparks(event.currentTarget)}
+              onClick={event => {
+                if (attachmentPreparationCancelled) setAttachmentPreparationCancelled(false);
+                sendSparks(event.currentTarget);
+              }}
               aria-label="Send message"
               title="Send message"
               className={cx(composerIconButtonClass, "ch-send")}
@@ -4323,7 +4430,12 @@ function AssistantMessage({
   const provider = useAuiState(({ message }) => message.metadata.custom?.keatingProvider as string | undefined);
   const failureMessage = useAuiState(({ message }) => message.metadata.custom?.keatingFailureMessage as string | undefined);
   const failedLastTurn = useAuiState(({ message }) => message.metadata.custom?.keatingFailedLastTurn === true);
-  const creditFailure = provider === "notorganic" && llmFailure?.category === "billing";
+  const hostedFailure = provider === "notorganic" && llmFailure ? readHostedFailure(failureMessage) : undefined;
+  const outputLimit = draftFailureReachedOutputLimit(failureMessage);
+  const explainingSavedGrade = failureMessage?.startsWith(SAVED_GRADE_EXPLANATION_NOTICE) === true;
+  const confirmHostedEmail = hostedFailure?.code === "email_not_verified";
+  const missingHostedProof = hostedFailure?.code === "verification_proof_missing";
+  const creditFailure = provider === "notorganic" && !hostedFailure && llmFailure?.category === "billing";
   const retryAttempts = useAuiState(
     ({ message }) =>
       message.metadata.custom?.keatingRetryAttempts as number | undefined,
@@ -4451,14 +4563,31 @@ function AssistantMessage({
             {creditFailure && failedLastTurn ? <NotOrganicCreditRecovery
               onRetry={onRetry} onModelSelect={onModelSelect} details={failureMessage}
               diagnostics={diagnostics && <ErrorDiagnosticsActions summary={diagnostics} />}
+            /> : hostedFailure ? <FailedResponseRecovery
+              title={confirmHostedEmail ? hostedFailure.message : hostedFailure.wallet ? "Not Organic wallet needs attention"
+                : hostedFailure.code === "verification_unknown" || missingHostedProof ? "Let’s reconnect"
+                : hostedFailure.code === "request_failed" ? "Not Organic request failed" : "Keating’s model provider is unavailable"}
+              recovery={[
+                confirmHostedEmail ? "Follow the confirmation link from Not Organic, then return to Keating." : hostedFailure.message,
+                hostedFailure.supportId ? `Support reference ${hostedFailure.supportId}.` : "",
+              ].filter(Boolean).join(" ")}
+              onRetry={confirmHostedEmail || missingHostedProof ? undefined : retry}
+              accountAction={(confirmHostedEmail || missingHostedProof) && failedLastTurn
+                ? { label: confirmHostedEmail ? "Open Not Organic email recovery" : "Sign in again",
+                  run: () => { void onAuthError("notorganic"); } }
+                : hostedFailure.wallet && failedLastTurn ? { label: "View Not Organic account",
+                  run: () => window.dispatchEvent(new CustomEvent("keating:open-settings", { detail: "models-account" })) } : undefined}
+              diagnosticsSummary={diagnostics}
             /> : authError ? <ProviderAuthRecovery selectedProvider={selectedProvider} failedProvider={authError.provider}
               recovery={llmFailure?.recovery} onRecover={onAuthError} secondaryActions={<>
                 {retry && <RetryResponseButton onRetry={retry} />}
                 {chooseModel && <RecoveryButton size="sm" onClick={chooseModel}>Choose model</RecoveryButton>}
               </>} diagnostics={diagnostics && <ErrorDiagnosticsActions summary={diagnostics} />}
-            /> : llmFailure ? <FailedResponseRecovery
-              recovery={creditFailure ? "This response paused because credits were unavailable." : developerMode || !retry ? llmFailure.recovery : undefined}
-              onRetry={retry} onModelSelect={chooseModel} preferModel={llmFailure.category === "model-unavailable"}
+            /> : llmFailure ? <FailedResponseRecovery title={outputLimit ? TUTOR_OUTPUT_LIMIT_NOTICE : undefined}
+              recovery={creditFailure ? "This response paused because credits were unavailable."
+                : outputLimit && explainingSavedGrade ? SAVED_GRADE_EXPLANATION_NOTICE
+                  : developerMode || !retry ? llmFailure.recovery : undefined}
+              onRetry={retry} onModelSelect={outputLimit ? undefined : chooseModel} preferModel={llmFailure.category === "model-unavailable"}
               diagnosticsSummary={diagnostics}
             /> : null}
             {developerMode && llmFailure && retryAttempts && retryAttempts > 1 && (

@@ -16,6 +16,7 @@ import {
 	NOTORGANIC_MODEL_ALIAS,
 	NOTORGANIC_PROVIDER_ID,
 	createNotOrganicCheckout,
+	getNotOrganicAccount,
 	getNotOrganicUsage,
 	isNotOrganicProvider,
 	notOrganicOpenAiBaseUrl,
@@ -34,6 +35,18 @@ import {
 } from "../notorganic-provider/server";
 
 describe("Not Organic provider definition", () => {
+	it.each([
+		[403, "email_not_verified", "Confirm your email"],
+		[503, "verification_unknown", "couldn’t check"],
+		[402, "budget_exceeded", "Not Organic budget"],
+		[502, "provider_billing_error", "model provider has a billing issue"],
+	] as const)("keeps the account gateway code and support reference for HTTP %s %s", async (status, code, message) => {
+		const fetcher = Object.assign(async () => Response.json({ code, error: { code, message: "private upstream detail" } },
+			{ status, headers: { "x-notorganic-support-id": "sup_account" } }), { preconnect: fetch.preconnect });
+		await expect(getNotOrganicAccount(fetcher)).rejects.toMatchObject({
+			code, supportId: "sup_account", message: expect.stringContaining(message),
+		});
+	});
 	it("registers provisional Flint metadata without granting an existing session new authority", () => {
 		expect(NOTORGANIC_FLINT_MODEL).toMatchObject({ id: "flint", name: "Flint (preview)", api: "openai-completions",
 			provider: "notorganic", baseUrl: NOTORGANIC_DEFAULT_MODEL.baseUrl, input: ["text"], reasoning: false,

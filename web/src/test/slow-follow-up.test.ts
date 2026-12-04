@@ -88,6 +88,30 @@ describe("slow follow-up decisions", () => {
     const h = host();
     const result = await runSlowFollowUp(release({ judge: judge({ reply: { [CAPABILITY_DISCLAIMER]: 0.9 } }) }), h.value);
     expect(result).toMatchObject({ outcome: "posted", kind: "quick", findings: [CAPABILITY_DISCLAIMER] });
+    // With no way to search, the follow-up may not present anything as checked.
+    expect(h.posts[0]!.note).toContain("could not confirm");
+    expect(h.posts[0]!.note).not.toContain("checked answer");
+  });
+
+  test("\"I can't check\" is corrected by actually checking: the follow-up uses what the search found", async () => {
+    const prompts: string[] = [];
+    const h = host({ research: async prompt => { prompts.push(prompt); return { notes: "Casgevy was approved in 2023. https://example.test/fda", searched: true }; } });
+    const result = await runSlowFollowUp(release({ judge: judge({ reply: { [CAPABILITY_DISCLAIMER]: 0.9 } }) }), h.value);
+    expect(result).toMatchObject({ outcome: "posted", kind: "quick", findings: [CAPABILITY_DISCLAIMER] });
+    expect(prompts).toHaveLength(1);
+    expect(h.posts[0]!.note).toContain("Keating has now searched");
+    expect(h.posts[0]!.note).toContain("https://example.test/fda");
+  });
+
+  test("\"I can't check\" with a research pass that could not search stays honest", async () => {
+    const h = host({ research: async () => ({ notes: "Probably approved recently.", searched: false }) });
+    await runSlowFollowUp(release({ judge: judge({ reply: { [CAPABILITY_DISCLAIMER]: 0.9 } }) }), h.value);
+    const note = h.posts[0]!.note;
+    expect(note).toContain("could not confirm");
+    expect(note).not.toContain("checked answer");
+    expect(note).not.toContain("Research notes from a slower search");
+    // The model's own recollection is labelled as unchecked, not as sources.
+    expect(note).toContain("could not search the web");
   });
 
   test("a turn needing fresh sources goes to the slow model with its research notes", async () => {
@@ -104,6 +128,16 @@ describe("slow follow-up decisions", () => {
     const h = host({ research: async () => ({ notes: "NOTHING", searched: true }) });
     const result = await runSlowFollowUp(release({ judge: judge({ plan: { fresh_sources_needed: 0.9 } }) }), h.value);
     expect(result.outcome).toBe("none");
+    expect(h.posts).toHaveLength(0);
+  });
+
+  test("failed research does not leave a redundant activity after a question", async () => {
+    const h = host({ research: async () => null });
+    const plan = { fresh_sources_needed: 0.95, practice_requested: 0.95, learning_task: 0.95, learner_response_due: 0.95 };
+    const result = await runSlowFollowUp(release({ text: "Can you give an example?",
+      judge: judge({ plan }) }), h.value);
+    expect(result).toMatchObject({ outcome: "none" });
+    expect(result.findings).toContain("interaction_recommended");
     expect(h.posts).toHaveLength(0);
   });
 
@@ -172,12 +206,41 @@ describe("slow follow-up decisions", () => {
     const result = await runSlowFollowUp(release({ judge: judge({ reply: { research_skipped: 0.95 } }) }), h.value);
     expect(result.outcome).toBe("none");
     expect(h.posts).toHaveLength(0);
-    // A failed search is not a clean bill: the reviewed round still does the work.
     const failed = host({ research: async () => null });
-    expect((await runSlowFollowUp(release({ judge: judge({ reply: { research_skipped: 0.95 } }) }), failed.value)).outcome).toBe("posted");
-    // NOTHING from a pass that could not search is the model vouching for itself.
+    expect((await runSlowFollowUp(release({ judge: judge({ reply: { research_skipped: 0.95 } }) }), failed.value)).outcome).toBe("none");
     const unsearched = host({ research: async () => ({ notes: "NOTHING", searched: false }) });
-    expect((await runSlowFollowUp(release({ judge: judge({ reply: { research_skipped: 0.95 } }) }), unsearched.value)).outcome).toBe("posted");
+    expect((await runSlowFollowUp(release({ judge: judge({ reply: { research_skipped: 0.95 } }) }), unsearched.value)).outcome).toBe("none");
+  });
+
+  test("a research-only finding does not post when no research is available", async () => {
+    const h = host();
+    expect((await runSlowFollowUp(release({ judge: judge({ plan: { fresh_sources_needed: 0.95 } }) }), h.value)).outcome).toBe("none");
+    expect(h.posts).toHaveLength(0);
+  });
+
+  test.each([
+    { source: { id: "passage", url: "#ref-passage", text: "The experiment lasted two weeks." }, findings: ["source_contradicted"] },
+    { source: { id: "attachment", url: "", text: "The experiment lasted two weeks." }, findings: ["source_contradicted"] },
+    { source: { id: "attachment", url: "", text: "" }, findings: [] },
+    { source: { id: "report", url: "http://127.0.0.1:1/report", text: "" }, findings: ["source_link_missing"] },
+  ])("uses only evidence available in the supplied $source.id source while web search is off", async ({ source, findings }) => {
+    const h = host();
+    await runSlowFollowUp(release({
+      text: "The experiment lasted a week.",
+      turn: { ...TURN, sources: [source] },
+      judge: judge({ reply: { source_contradicted: 0.95, source_link_missing: 0.95 } }),
+    }), h.value);
+    expect(h.posts).toHaveLength(findings.length);
+    if (!findings.length) return;
+    expect(h.records[0]?.followUp.findings).toEqual(findings);
+    expect(h.posts[0]?.note).not.toContain("Keating has now searched");
+  });
+
+  test("without search, another finding still earns an honest follow-up", async () => {
+    const h = host({ research: async () => null });
+    const result = await runSlowFollowUp(release({ judge: judge({ reply: { direct_help_withheld: 0.95, research_skipped: 0.95 } }) }), h.value);
+    expect(result).toMatchObject({ outcome: "posted", kind: "quick", findings: ["direct_help_withheld"] });
+    expect(h.posts[0]!.note).not.toContain("cite the sources");
   });
 
   test("a follow-up not ready within the bound is diverted", async () => {
@@ -221,6 +284,7 @@ describe("the research pass searches", () => {
     usage: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, totalTokens: 0, cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: 0 } } });
   const call = (id: string, query: string) => ({ type: "toolCall" as const, id, name: RESEARCH_SEARCH_TOOL, arguments: { query } });
   const text = (value: string) => ({ type: "text" as const, text: value });
+  const found = (value: string) => ({ text: value, sites: [{ url: "https://example.test/fda" }] });
 
   test("without hosted search, the model gets Keating's search tool and its results", async () => {
     const rounds: { messages: readonly Message[]; tools: readonly Tool[] }[] = [];
@@ -228,7 +292,7 @@ describe("the research pass searches", () => {
     const replies = [assistant([call("c1", "Casgevy FDA approval date")], "toolUse"), assistant([text("Approved December 2023. https://example.test/fda")], "stop")];
     const result = await researchWithSearch("check this", {
       generate: async (messages, tools) => { rounds.push({ messages: [...messages], tools }); return replies.shift()!; },
-      search: async query => { queries.push(query); return "FDA approved Casgevy on 8 December 2023. https://example.test/fda"; },
+      search: async query => { queries.push(query); return found("FDA approved Casgevy on 8 December 2023. https://example.test/fda"); },
     }, new AbortController().signal);
     expect(result).toEqual({ notes: "Approved December 2023. https://example.test/fda", searched: true });
     expect(queries).toEqual(["Casgevy FDA approval date"]);
@@ -243,12 +307,12 @@ describe("the research pass searches", () => {
     const result = await researchWithSearch("check", {
       maxSearches: 2,
       generate: async () => ++rounds <= 3 ? assistant([call(`c${rounds}`, `q${rounds}`)], "toolUse") : assistant([text("NOTHING")], "stop"),
-      search: async () => { searches++; return "result"; },
+      search: async () => { searches++; return found("result"); },
     }, new AbortController().signal);
     expect(searches).toBe(2);
     expect(result).toEqual({ notes: "NOTHING", searched: true });
     // A model that never stops asking gets no answer at all.
-    const endless = await researchWithSearch("check", { maxSearches: 1, generate: async () => assistant([call("c", "q")], "toolUse"), search: async () => "r" },
+    const endless = await researchWithSearch("check", { maxSearches: 1, generate: async () => assistant([call("c", "q")], "toolUse"), search: async () => found("r") },
       new AbortController().signal);
     expect(endless).toBeNull();
   });
@@ -259,11 +323,30 @@ describe("the research pass searches", () => {
     expect(result).toEqual({ notes: "NOTHING", searched: false });
   });
 
-  test("hosted search: one call, no Keating tool", async () => {
+  test("a completed search without sources reports no matches and leaves the reply unchecked", async () => {
+    const replies = [assistant([call("c1", "q")], "toolUse"), assistant([text("NOTHING")], "stop")];
+    const rounds: (readonly Message[])[] = [];
+    const result = await researchWithSearch("check", {
+      generate: async messages => { rounds.push([...messages]); return replies.shift()!; },
+      search: async () => ({ text: "No matching sources found.", sites: [] }),
+    }, new AbortController().signal);
+    expect(JSON.stringify(rounds[1])).toContain("No matching sources found.");
+    expect(result).toEqual({ notes: "NOTHING", searched: false });
+  });
+
+  test("a native request with no search execution evidence remains unchecked", async () => {
     let offered: readonly Tool[] | undefined;
-    const result = await researchWithSearch("check", { hostedSearch: true, generate: async (_messages, tools) => { offered = tools; return assistant([text("NOTHING")], "stop"); } },
+    const result = await researchWithSearch("check", { hostedSearchExecuted: () => false, generate: async (_messages, tools) => { offered = tools; return assistant([text("NOTHING")], "stop"); } },
       new AbortController().signal);
     expect(offered).toEqual([]);
-    expect(result).toEqual({ notes: "NOTHING", searched: true });
+    expect(result).toEqual({ notes: "NOTHING", searched: false });
+  });
+
+  test("provider execution evidence can verify a native research pass", async () => {
+    const result = await researchWithSearch("check", {
+      hostedSearchExecuted: () => true,
+      generate: async () => assistant([text("Sourced finding")], "stop"),
+    }, new AbortController().signal);
+    expect(result).toEqual({ notes: "Sourced finding", searched: true });
   });
 });

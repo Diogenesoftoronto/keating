@@ -5,12 +5,14 @@ import { STATE_SECTION_KEYS, type StateComposition, type TeachingDraftPhase } fr
 import { ACTIVITY_KINDS, projectActivitySelectionReceipt } from "../../../../packages/learner-contracts/src/judgement/activity-learning";
 import { projectTeachingDraftSelection } from "../../../../packages/learner-contracts/src/judgement/teaching-selection";
 import { projectOpenUiPairReviews, projectOpenUiFinalComparison } from "../../../../packages/learner-contracts/src/openui-pair-reviews";
+import type { HostedSearchFailure } from "../../notorganic-provider/gateway-failure";
 
 export type TeachingDraftFeedbackKind = "helpful" | "too-strict" | "missed-problem";
 export interface TeachingDraftStatus {
   readonly id: number;
   readonly snapshot: TeachingDraftSnapshot;
   readonly feedback: TeachingDraftFeedbackKind | null;
+  readonly searchFailure?: HostedSearchFailure;
 }
 
 const GENERATION_FINISHES: ReadonlySet<string> = new Set(["token-limit", "timeout", "rate-limited", "empty", "provider-error", "invalid-reply"]);
@@ -56,6 +58,14 @@ export function subscribeTeachingDraftStatus(listener: () => void): () => void {
 
 export function getTeachingDraftStatus(sessionId: string | null | undefined): TeachingDraftStatus | null {
   return sessionId ? states.get(sessionId) ?? null : null;
+}
+
+/** Keep gateway search guidance on the live conversation only. */
+export function publishTeachingSearchFailure(sessionId: string, searchFailure: HostedSearchFailure): void {
+  const current = states.get(sessionId);
+  if (current?.snapshot.phase !== "released") return;
+  states.set(sessionId, { ...current, searchFailure });
+  emit();
 }
 
 function projectInteraction(interaction: TeachingDraftInteraction): TeachingDraftInteraction {
@@ -191,7 +201,7 @@ export function projectTeachingDraftSnapshot(snapshot: TeachingDraftSnapshot): T
 }
 
 /** Ephemeral, bounded, explicitly projected. No draft or learner content is retained. */
-export function publishTeachingDraftStatus(sessionId: string, snapshot: TeachingDraftSnapshot): void {
+export function publishTeachingDraftStatus(sessionId: string, snapshot: TeachingDraftSnapshot, sameLearnerTurn = false): void {
   const previous = states.get(sessionId);
   const isNew = !previous || snapshot.phase === "planning" && previous.snapshot.phase !== "planning";
   const safe = projectTeachingDraftSnapshot(snapshot);
@@ -199,7 +209,8 @@ export function publishTeachingDraftStatus(sessionId: string, snapshot: Teaching
   states.delete(sessionId);
   const id = isNew ? ++nextId : previous.id;
   if (terminal(safe) && !(previous && previous.id === id && terminal(previous.snapshot))) tallyTerminalTurn(safe);
-  states.set(sessionId, { id, snapshot: safe, feedback: isNew ? null : previous.feedback });
+  const searchFailure = !isNew || sameLearnerTurn ? previous?.searchFailure : undefined;
+  states.set(sessionId, { id, snapshot: safe, feedback: isNew ? null : previous.feedback, ...(searchFailure ? { searchFailure } : {}) });
   while (states.size > 20) states.delete(states.keys().next().value!);
   emit();
 }

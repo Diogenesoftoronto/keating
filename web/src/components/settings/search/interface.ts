@@ -11,6 +11,13 @@ function row(
 }
 export const interfaceEntries = [
 	row(
+		"model-picker",
+		"Show model picker",
+		"display",
+		"Show model controls in chat so you can choose a different tutor model.",
+		"advanced provider",
+	),
+	row(
 		"theme",
 		"Theme",
 		"display",

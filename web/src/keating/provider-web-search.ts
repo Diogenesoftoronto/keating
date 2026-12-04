@@ -76,6 +76,9 @@ export function applyAnthropicWebSearch(payload: unknown, model: Model<Api>, has
 /**
  * Resolve hosted search versus Keating's client adapter. This describes the
  * route only; adapter execution happens outside provider request payloads.
+ *
+ * Hosted Auto keeps search on the signed-in account. Models on deployments
+ * without Not Organic can use their provider's native search.
  */
 export function resolveProviderWebSearchRoute(
 	model: Model<Api>,
@@ -128,6 +131,10 @@ export function shouldExposeClientWebSearch(model: Model<Api>): boolean {
 		// Gemini 2.x supports grounding in isolation, but rejects it alongside
 		// Keating's function tools. Let the separate search request ground instead.
 		|| (route.kind === "native" && isGoogleModel(model) && !/^gemini-3/.test(model.id));
+}
+
+export function canObserveNativeSearch(api: Api): api is "openai-responses" | "openai-codex-responses" | "anthropic-messages" {
+	return api === "openai-responses" || api === "openai-codex-responses" || api === "anthropic-messages";
 }
 
 /** Add the active provider's hosted search tool without disturbing app tools. */

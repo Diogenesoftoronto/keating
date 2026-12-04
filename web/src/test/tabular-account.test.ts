@@ -44,7 +44,7 @@ function storeSession(id = "account-a", expired = false, scope = "tabular:predic
 function setFetch(handler: (...args: Parameters<typeof fetch>) => Promise<Response>) {
   globalThis.fetch = Object.assign(handler, { preconnect: globalThis.fetch.preconnect });
 }
-const renewedToken = () => Response.json({ access_token: "renewed-a", token_type: "DPoP", expires_in: 300,
+const renewedToken = () => Response.json({ access_token: "renewed-a", token_type: "DPoP", email_verified: true, expires_in: 300,
   refresh_token: "rotated-a", refresh_expires_in: 86_400, scope: "tabular:predict" });
 
 beforeEach(() => {

@@ -21,6 +21,7 @@ export type ShareLinkMode = "portable-short" | "compressed-hash" | "local-short"
 export interface KeatingUiSettings {
 	visualEffects: boolean;
 	showToolUi: boolean;
+	showModelPicker: boolean;
 	/** Explicit opt-in for chat review receipts and technical traces. */
 	showDeveloperDetails: boolean;
 	autoOpenArtifacts: boolean;
@@ -75,6 +76,7 @@ export const DEFAULT_UI_SETTINGS: KeatingUiSettings = {
 	// Tool call cards stay out of the transcript until the learner asks for them.
 	visualEffects: true,
 	showToolUi: false,
+	showModelPicker: false,
 	showDeveloperDetails: false,
 	autoOpenArtifacts: true,
 	limitInlineArtifactPreviews: true,
@@ -218,6 +220,7 @@ function normalizeSettings(value: LegacyUiSettingsInput | null): KeatingUiSettin
 	return {
 		visualEffects: value?.visualEffects !== false,
 		showToolUi: value?.showToolUi ?? DEFAULT_UI_SETTINGS.showToolUi,
+		showModelPicker: value?.showModelPicker === true,
 		showDeveloperDetails: value?.showDeveloperDetails === true,
 		autoOpenArtifacts: value?.autoOpenArtifacts ?? DEFAULT_UI_SETTINGS.autoOpenArtifacts,
 		limitInlineArtifactPreviews: value?.limitInlineArtifactPreviews ?? DEFAULT_UI_SETTINGS.limitInlineArtifactPreviews,

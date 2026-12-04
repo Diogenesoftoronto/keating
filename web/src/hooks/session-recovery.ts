@@ -36,6 +36,10 @@ export function isRetryableAssistantMessage(message: AgentMessage | undefined): 
 	return entry.role === "assistant" && (entry.stopReason === "error" || entry.stopReason === "aborted" || isWithheldNotice(entry));
 }
 
+export function learnerTurnFailedBeforeSubmission(message: AgentMessage | undefined): boolean {
+	return message?.role === "assistant" && "__keatingUndeliveredTurn" in message && message.__keatingUndeliveredTurn === true;
+}
+
 export function messagesForSessionSnapshot(
 	messages: AgentMessage[],
 	streamingMessage: AgentMessage | undefined,
@@ -58,7 +62,12 @@ export function prepareMessagesForRetry(messages: AgentMessage[]): AgentMessage[
 	if (!isRetryableAssistantMessage(messages.at(-1))) return null;
 	// Flue tracks admitted messages by object identity. Retrying removes the
 	// failure from the list; cloning retained turns makes them appear unsent.
-	const remaining = messages.slice(0, -1);
+	// Native automatic retries can leave several failed attempts for one learner.
+	// A completed step still marks the boundary of an automatic follow-up.
+	const previous = messages.findLastIndex(message =>
+		["user", "user-with-attachments", "toolResult", "assistant"].includes(message.role) && !isRetryableAssistantMessage(message));
+	if (previous < 0 || messages[previous]?.role === "assistant") return null;
+	const remaining = messages.filter((message, index) => index <= previous || !isRetryableAssistantMessage(message));
 	const hasUserTurn = remaining.some((message) => {
 		const role = (message as { role?: unknown }).role;
 		return role === "user" || role === "user-with-attachments";

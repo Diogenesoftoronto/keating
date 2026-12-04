@@ -64,6 +64,12 @@ describe("Keating UI Settings", () => {
 			expect(settings.animationRenderer).toBe("hyperframes");
 			expect(settings.alternativeResponseChance).toBe(0.01);
 			expect(settings.webSearch).toBe("auto");
+			expect(settings.showModelPicker).toBe(false);
+		});
+
+		it("persists an explicit opt-in to the model picker", () => {
+			saveKeatingUiSettings({ ...loadKeatingUiSettings(), showModelPicker: true });
+			expect(loadKeatingUiSettings().showModelPicker).toBe(true);
 		});
 
 		it("returns defaults when localStorage has invalid JSON", () => {

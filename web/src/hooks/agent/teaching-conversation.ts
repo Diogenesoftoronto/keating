@@ -15,9 +15,10 @@ import { toModelMessagesWithTime } from "../../keating/flue/model-messages";
 import { withTeachingDraftGate, type ReplyPacingSettings, type TeachingFollowUpTurn } from "../../keating/judgement/draft-gate";
 import { createSlowFollowUpWorker, researchWithSearch, type SlowFollowUpHost } from "../../keating/judgement/slow-follow-up";
 import { searchClaim } from "../../keating/judgement/claim-citation-runtime";
-import { resolveProviderWebSearchRoute, shouldExposeClientWebSearch } from "../../keating/provider-web-search";
+import { canObserveNativeSearch, resolveProviderWebSearchRoute, shouldExposeClientWebSearch } from "../../keating/provider-web-search";
 import type { TeachingDraftSnapshot } from "@keating/learner-contracts";
-import { clearTeachingDraftStatus, projectTeachingDraftSnapshot, publishTeachingDraftContent, publishTeachingDraftStatus } from "../../keating/judgement/draft-status";
+import { clearTeachingDraftStatus, projectTeachingDraftSnapshot, publishTeachingDraftContent, publishTeachingDraftStatus, publishTeachingSearchFailure } from "../../keating/judgement/draft-status";
+import { hostedSearchFailure, type HostedSearchFailure } from "../../notorganic-provider/gateway-failure";
 import { rememberTurnReceipt } from "../../keating/judgement/turn-receipts";
 import { rememberNextQuestionSuggestion } from "../../keating/judgement/next-question-suggestions";
 import { teachingDraftEvidence } from "../../keating/judgement/draft-evidence";
@@ -39,7 +40,7 @@ import { registerKeatingWebMcp } from "../../keating/webmcp";
 import { loadKeatingUiSettings } from "../../keating/ui-settings";
 import { getProviderApiKey, getSelectableModels } from "../../lib/provider-models";
 import { recordSessionHook } from "../../lib/session-debug";
-import { hybridStreamFn } from "../keating-stream";
+import { hybridStreamFn, notOrganicSearchSession } from "../keating-stream";
 import { keatingStorage, sessions } from "../keating-storage";
 import { availableToolsFor, type ToolOptionsFactory } from "./agent-tools";
 import type { AgentHostRefs, SessionStartRecord } from "./host-refs";
@@ -164,6 +165,7 @@ export function createTeachingConversation({
   };
   // The background check's direction for the next follow-up turn; never a saved message.
   let pendingFollowUp: TeachingFollowUpTurn | undefined;
+  let followUpRunning = false;
   const fastSnapshots = new Map<number, TeachingDraftSnapshot>();
   const followUpHost: SlowFollowUpHost = {
     isLive,
@@ -171,28 +173,51 @@ export function createTeachingConversation({
     whenIdle: () => agent.whenIdle(),
     learnerMessagesAfter: timestamp => agent.context.messages.filter(message =>
       (message.role === "user" || message.role === "user-with-attachments") && message.timestamp > timestamp).length,
-    research: async (prompt, signal) => {
+    research: async (prompt, signal, replyTimestamp) => {
       const settings = loadKeatingUiSettings();
+      const hosted = notOrganicSearchSession();
+      if (settings.webSearch === "off" || hosted?.ready === false) return null;
       const model = roleModel(settings.slowModel) ?? agent.context.model as Model<Api>;
       const apiKey = await getProviderApiKey(model.provider);
       // Hosted search rides inside the model call; otherwise (Not Organic, custom providers) Keating runs the search.
       const clientSearch = shouldExposeClientWebSearch(model);
-      const hostedSearch = !clientSearch && resolveProviderWebSearchRoute(model, Boolean(apiKey)).kind === "native";
-      return researchWithSearch(prompt, {
-        hostedSearch,
+      const hostedSearch = !clientSearch && canObserveNativeSearch(model.api)
+        && resolveProviderWebSearchRoute(model, Boolean(apiKey)).kind === "native";
+      if (!clientSearch && !hostedSearch) return null;
+      let hostedSearchExecuted = false;
+      let rejected: HostedSearchFailure | undefined;
+      const result = await researchWithSearch(prompt, {
+        hostedSearchExecuted: () => hostedSearchExecuted,
         // Never prompts for sign-in or permission: this runs in the background.
-        ...(clientSearch ? { search: async (query, searchSignal) => (await searchClaim(query, searchSignal))?.text ?? null } : {}),
+        ...(clientSearch ? { search: async (query, searchSignal) => {
+          try {
+            return await searchClaim(query, searchSignal);
+          } catch (error) {
+            if (hosted && !searchSignal.aborted) {
+              const { NotOrganicAuthorizationError } = await import("../../notorganic-provider/authorization-contract");
+              if (error instanceof NotOrganicAuthorizationError) rejected ??= hostedSearchFailure(error);
+            }
+            return null;
+          }
+        } } : {}),
         generate: async (messages, tools, roundSignal) => (await hybridStreamFn(model,
           { systemPrompt: "You check a tutor's reply for accuracy and missing facts.", messages: [...messages], tools: [...tools] },
-          { signal: roundSignal, apiKey, sessionId, reasoning: settings.slowReasoning })).result(),
+          { signal: roundSignal, apiKey, sessionId, reasoning: settings.slowReasoning, hostedWebSearch: hostedSearch,
+            ...(hostedSearch ? { onHostedSearchEvidence: () => { hostedSearchExecuted = true; } } : {}) })).result(),
       }, signal);
+      const latest = agent.context.messages.at(-1);
+      if (rejected && !result?.searched && !signal.aborted && isLive() && latest?.role === "assistant" && latest.timestamp === replyTimestamp) {
+        publishTeachingSearchFailure(sessionId, rejected);
+      }
+      return result;
     },
     post: request => {
       const last = agent.context.messages.at(-1);
       if (!isLive() || agent.context.isStreaming || last?.role !== "assistant" || ["error", "aborted"].includes(last.stopReason)) return false;
       pendingFollowUp = { kind: request.kind, note: request.note, turn: request.turn };
+      followUpRunning = true;
       void agent.continueAfterReply().catch(() => { /* A failed follow-up leaves the fast reply as published. */ })
-        .finally(() => { pendingFollowUp = undefined; });
+        .finally(() => { pendingFollowUp = undefined; followUpRunning = false; });
       return true;
     },
     record: (messageTimestamp, { checks, judgementMs, followUp }) => {
@@ -221,10 +246,7 @@ export function createTeachingConversation({
     isCurrent: isLive,
     // Compare only inside this round. A receipt belongs to the learner message
     // and sign-in that produced it, even if the chat remains open across a switch.
-    requestIdentity: () => {
-      const account = notOrganicPublicClient()?.getSession();
-      return JSON.stringify([latestLearnerMessage()?.timestamp, account?.id ?? account?.accessToken ?? null]);
-    },
+    requestIdentity: () => JSON.stringify([latestLearnerMessage()?.timestamp, notOrganicPublicClient()?.turnOwner() ?? null]),
     activityLearning: activityLearning.select,
     activityLearningState: activityLearning.turnSettings,
     onPublished: activityLearning.published,
@@ -243,7 +265,7 @@ export function createTeachingConversation({
       return { ...teachingDraftEvidence(profile, sessionId, latestSubmission), activeWork, ...(references.length ? { sources: references } : {}),
         ...(presentations ? { resourcePresentations: presentations.map(record => ({ component: record.component, presentedAt: record.createdAt })) } : {}) };
     },
-    onProgress: snapshot => { publishTeachingDraftStatus(sessionId, snapshot); try { noteTurnDraft(sessionId, snapshot); } catch { /* Diagnostics only. */ } },
+    onProgress: snapshot => { publishTeachingDraftStatus(sessionId, snapshot, followUpRunning); try { noteTurnDraft(sessionId, snapshot); } catch { /* Diagnostics only. */ } },
     captureDraftContent: () => loadKeatingUiSettings().showDeveloperDetails,
     onDraftContent: candidate => publishTeachingDraftContent(sessionId, candidate),
     pacing,

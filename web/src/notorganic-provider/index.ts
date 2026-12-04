@@ -3,6 +3,8 @@ import { checkoutSelection, subscriptionAvailable, subscriptionCheckoutEnabled }
 import type { Api, Model } from "@earendil-works/pi-ai";
 import { availableCreditPacks, normalizeCreditWallet } from "./credit-wallet";
 import { isNotOrganicDesktop, prepareNotOrganicDesktopAuthorization } from "../keating/notorganic-desktop";
+import { APP_ORIGIN } from "../lib/hosted-navigation";
+import type { NotOrganicAuthorizationContinuation } from "./authorization-contract";
 import {
 	NotOrganicPublicClient,
 	NotOrganicPublicClientError,
@@ -283,13 +285,14 @@ async function providerJson<T>(
 		: await fetcher(`/api/notorganic/provider/${path}`, init);
 	const body = await response.json().catch(() => ({}));
 	if (!response.ok) {
-		const message =
+		const { gatewayAuthorizationFailure } = await import("./authorization-contract");
+		const fallback =
 			typeof body?.error?.message === "string"
 				? body.error.message
 				: typeof body?.message === "string"
 					? body.message
 					: `Not Organic request failed (${response.status})`;
-		throw new Error(message);
+		throw gatewayAuthorizationFailure(body, response, fallback, publicConfig?.authorizationUrl);
 	}
 	return body as T;
 }
@@ -303,10 +306,15 @@ export async function beginNotOrganicAuthorization(
 	returnTo = `${window.location.pathname}${window.location.search}`,
 	requiredScopes: readonly string[] = [],
 	isCurrent: () => boolean = () => true,
+	inviteFlow?: Pick<NotOrganicAuthorizationContinuation, "invite" | "afterConfirmation" | "signup">,
 ): Promise<void> {
 	const client = notOrganicPublicClient();
 	if (!client) throw new Error("This Keating deployment has not enabled Not Organic sign-in.");
-	const url = await client.authorizationUrl(returnTo, requiredScopes);
+	const { firstChatSignInScopes } = await import("./authorization-contract");
+	const appRootIsChat = client.config.clientId === APP_ORIGIN
+		|| import.meta.env?.KEATING_WEB_BUILD_TARGET === "app";
+	const { required, ...scopeOptions } = firstChatSignInScopes(returnTo, !!client.getSession(), requiredScopes, appRootIsChat);
+	const url = await client.authorizationUrl(returnTo, required, { ...inviteFlow, ...scopeOptions });
 	if (!isCurrent()) return;
 	if (isNotOrganicDesktop()) await prepareNotOrganicDesktopAuthorization(url);
 	if (!isCurrent()) return;

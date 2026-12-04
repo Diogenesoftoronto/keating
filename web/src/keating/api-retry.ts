@@ -15,6 +15,7 @@ import {
 	retryDelayMs,
 	type ApiRetryPolicy,
 } from "../core/api-retry.js";
+import { readHostedFailure } from "../notorganic-provider/gateway-failure";
 
 export {
 	classifyLlmError,
@@ -165,6 +166,7 @@ export function streamWithApiRetry(
 
 			try {
 				await waitForApiTurn(policy, options?.signal);
+				options?.signal?.throwIfAborted();
 				const source = createStream({
 					...options,
 					maxRetries: options?.maxRetries ?? 0,
@@ -193,11 +195,12 @@ export function streamWithApiRetry(
 			if (!attemptError) return;
 			finalError = attemptError.errorMessage ?? "API request failed";
 
-			const details = classifyLlmError(finalError);
+			const needsRecovery = model.provider === "notorganic" && readHostedFailure(attemptError.errorMessage)?.needsRecovery;
+			const automaticRetry = !needsRecovery && classifyLlmError(finalError).automaticRetry;
 			const canRetry = !forwarded
 				&& !options?.signal?.aborted
 				&& attempt < policy.maxAttempts - 1
-				&& details.automaticRetry;
+				&& automaticRetry;
 
 			if (canRetry) {
 				await sleep(retryDelayMs(attempt, finalError, policy), options?.signal);
@@ -205,7 +208,7 @@ export function streamWithApiRetry(
 			}
 
 			forwardBuffered(target, pending);
-			const exhausted = details.automaticRetry && attempt >= policy.maxAttempts - 1;
+			const exhausted = automaticRetry && attempt >= policy.maxAttempts - 1;
 			target.push({
 				type: "error",
 				reason: attemptError.stopReason === "aborted" ? "aborted" : "error",

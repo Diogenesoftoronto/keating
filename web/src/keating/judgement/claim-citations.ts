@@ -30,7 +30,12 @@ export interface ClaimCheckDependencies {
   /** Exact factual claims copied from the reply; null when extraction is unavailable. */
   readonly extract: (reply: string, signal: AbortSignal) => Promise<readonly string[] | null>;
   /** One search per claim; null when web search is unavailable. */
-  readonly search: (query: string, signal: AbortSignal) => Promise<{ readonly text: string; readonly sites: readonly ClaimSource[] } | null>;
+  readonly search: (query: string, signal: AbortSignal) => Promise<{
+    readonly text: string;
+    readonly sites: readonly ClaimSource[];
+    /** The search ran but the provider did not supply observable source links. */
+    readonly sourcesUnobserved?: boolean;
+  } | null>;
   readonly judge: JudgementCaller;
 }
 
@@ -106,6 +111,7 @@ export async function checkReplyClaims(
     let found: Awaited<ReturnType<ClaimCheckDependencies["search"]>>;
     try { found = await dependencies.search(quote, signal); } catch { found = null; }
     if (!found) { searchAvailable = false; checked.push({ quote, verdict: "unchecked", sources: [] }); continue; }
+    if (found.sourcesUnobserved) { checked.push({ quote, verdict: "unchecked", sources: [] }); continue; }
     if (!found.sites.length) { checked.push({ quote, verdict: "unsupported", sources: [] }); continue; }
     let support: JudgementOutcome;
     try {
