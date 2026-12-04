@@ -536,9 +536,45 @@ describe("Not Organic public client", () => {
 			return successToken();
 		}));
 		const search = callback(await client.authorizationUrl());
-		await expect(client.completeAuthorization(search)).rejects.toThrow("Network unavailable");
+		await expect(client.completeAuthorization(search)).rejects.toMatchObject({
+			code: "connection_failed", message: "Not Organic could not finish sign-in. Check your connection and try again.",
+		});
 		await expect(client.completeAuthorization(search)).resolves.toMatchObject({ accessToken: "short-lived" });
 		expect(exchanges).toBe(2);
+	});
+
+
+	it("keeps the held confirmation and destination through missing code and unrelated Settings entry", async () => {
+		installBrowser();
+		const invite = "fixture-confirmed";
+		const client = new NotOrganicPublicClient(config, stubFetch(async () => inviteToken({ email_verified: true })));
+		const initial = new URL(await client.authorizationUrl("/chat?lesson=preserved", [], { invite, afterConfirmation: true }));
+		await expect(client.completeAuthorization(new URLSearchParams({ state: initial.searchParams.get("state")! }))).rejects.toMatchObject({
+			code: "connection_failed", continuation: { invite, returnTo: "/chat?lesson=preserved", afterConfirmation: true },
+		});
+		expect(client.retryAuthorizationContinuation(initial.searchParams)).toMatchObject({ invite, returnTo: "/chat?lesson=preserved" });
+		await client.authorizationUrl("/settings");
+		expect(client.retryAuthorizationContinuation(initial.searchParams)).toBeUndefined();
+		const held = client.pendingInvite();
+		expect(held).toEqual({ invite, returnTo: "/chat?lesson=preserved", afterConfirmation: true });
+		const reopened = await client.authorizationUrl(held!.returnTo, [], held);
+		expect(new URL(reopened).searchParams.get("state")).not.toBe(initial.searchParams.get("state"));
+		expect(client.retryAuthorizationContinuation(new URL(reopened).searchParams)).toMatchObject({ invite, returnTo: "/chat?lesson=preserved" });
+		await expect(client.completeAuthorization(callback(reopened))).resolves.toMatchObject({ returnTo: "/chat?lesson=preserved" });
+		expect(client.pendingInvite()).toBeUndefined();
+	});
+
+
+	it("does not reuse a mounted callback continuation after clearing browser storage", async () => {
+		installBrowser();
+		const client = new NotOrganicPublicClient(config, stubFetch(async () => { throw new Error("Offline fixture"); }));
+		const returned = callback(await client.authorizationUrl("/chat?lesson=private", [], { invite: "fixture-held" }));
+		await expect(client.completeAuthorization(returned)).rejects.toMatchObject({ code: "connection_failed" });
+		expect(client.retryAuthorizationContinuation(returned)?.invite).toBe("fixture-held");
+		sessionStorage.clear();
+		localStorage.clear();
+		expect(client.retryAuthorizationContinuation(returned)).toBeUndefined();
+		expect(client.pendingInvite()).toBeUndefined();
 	});
 
 	it("cannot restore a signed-out session using a completed callback", async () => {

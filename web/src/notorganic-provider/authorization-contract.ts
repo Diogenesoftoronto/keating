@@ -69,20 +69,23 @@ function singleParameter(search: URLSearchParams, field: string): string | undef
 	return values.length === 1 ? values[0] : undefined;
 }
 
-export function inviteEntry(search: URLSearchParams, pending?: { invite: string; returnTo?: string }): { invite?: string; returnTo?: string; afterConfirmation: boolean } | null {
+export function inviteEntry(search: URLSearchParams, pending?: { invite: string; returnTo?: string; afterConfirmation?: boolean }): { invite?: string; returnTo?: string; afterConfirmation: boolean } | null {
+	const held = singleParameter(search, "newInvite") === "1" ? undefined : pending;
 	const afterConfirmation = singleParameter(search, "confirmed") === "1";
 	if (search.has("confirmation_error") || search.has("error")) return null;
 	if (!afterConfirmation && (search.has("state") || search.has("code") || !search.has("invite"))) return null;
 	const invite = readInvite(search);
 	return {
-		invite: invite ?? pending?.invite,
-		returnTo: appAuthorizationReturnTo(singleParameter(search, "returnTo")) ?? (search.has("returnTo") ? undefined : pending?.returnTo),
-		afterConfirmation: afterConfirmation && Boolean(invite ?? pending?.invite),
+		invite: invite ?? held?.invite,
+		returnTo: appAuthorizationReturnTo(singleParameter(search, "returnTo")) ?? (search.has("returnTo") ? undefined : held?.returnTo),
+		afterConfirmation: (afterConfirmation || (!invite && held?.afterConfirmation === true)) && Boolean(invite ?? held?.invite),
 	};
 }
 
-export function inviteEntryHref(returnTo: string): string {
-	return `/notorganic/callback?${new URLSearchParams({ invite: "", returnTo })}`;
+export function inviteEntryHref(returnTo: string, options: { fresh?: boolean } = {}): string {
+	const search = new URLSearchParams({ invite: "", returnTo });
+	if (options.fresh) search.set("newInvite", "1");
+	return `/notorganic/callback?${search}`;
 }
 
 export function addInviteParameters(url: URL, invite: string, returnTo: string, redirectUri: string): void {

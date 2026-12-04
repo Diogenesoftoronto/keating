@@ -638,7 +638,7 @@ class Browser {
 				}
 				if (page.kind === "terminal" || (tab.issue && isTerminal(tab.issue.code))) {
 					// "Enter another invite" is a new blank form, with the safe terminal target.
-					const url = new URL(inviteEntryHref(tab.issue?.continuation.returnTo ?? "/chat"), app);
+					const url = new URL(inviteEntryHref(tab.issue?.continuation.returnTo ?? "/chat", { fresh: true }), app);
 					await this.continueEntry({ kind: "entry", url });
 					break;
 				}
@@ -646,7 +646,7 @@ class Browser {
 				const current = tab.active === page.attempt && this.now - page.attempt.started < 600_000;
 				const kept = current && tab.held?.invite === page.attempt.held?.invite ? tab.held : undefined;
 				const expected = { returnTo: current ? page.attempt.returnTo : "/chat", invite: kept?.invite };
-				const actual = tab.issue?.continuation ?? { returnTo: "/chat" };
+				const actual = this.client.retryAuthorizationContinuation(page.url.searchParams) ?? { returnTo: "/chat" };
 				await this.start(actual, expected);
 				break;
 			}
@@ -704,6 +704,7 @@ class Browser {
 		if (this.fixtureError) throw this.fixtureError;
 		this.mount();
 		const pending = this.client.pendingInvite();
+		if (this.tab.held && (this.refused.has(this.tab.held.invite) || this.credited.has(this.tab.held.invite))) this.tab.held = undefined;
 		const held = this.tab.held;
 		this.check("05/held-invite", !held || (pending?.invite === held.invite && pending.returnTo === held.returnTo),
 			"eligible invitation or its destination was lost");
