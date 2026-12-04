@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, mock, spyOn } from "bun:test";
 import type { Nodepod } from "@scelar/nodepod";
+import { loadAgentRuntimeConfig } from "../keating/agent-runtime";
 import { bootNodePod, getNodePod, isInstalledSandboxWorker, isNodePodActive, nodePodBootFailureMessage, nodePodGetAllFileContents, teardownNodePod } from "../keating/nodepod-runtime";
 
 function deferred<T>() {
@@ -51,6 +52,23 @@ describe("NodePod boot lifecycle", () => {
     } finally {
       if (descriptor) Object.defineProperty(globalThis, "navigator", descriptor);
       else Reflect.deleteProperty(globalThis, "navigator");
+    }
+  });
+
+  it("keeps an active NodePod in the runtime config when the config endpoint is unreachable", async () => {
+    const original = globalThis.fetch;
+    try {
+      globalThis.fetch = mock(async () => { throw new TypeError("Failed to fetch"); }) as unknown as typeof fetch;
+      expect((await loadAgentRuntimeConfig(true)).mode).toBe("browser-only");
+      const { dependencies } = fixture();
+      expect(await bootNodePod(async () => dependencies)).not.toBeNull();
+      const offline = await loadAgentRuntimeConfig(true);
+      expect(offline.mode).toBe("browser-nodepod");
+      expect(offline.capabilities.remoteSandbox).toBe(true);
+      globalThis.fetch = mock(async () => new Response("", { status: 503 })) as unknown as typeof fetch;
+      expect(await loadAgentRuntimeConfig(true)).toEqual(offline);
+    } finally {
+      globalThis.fetch = original;
     }
   });
 
