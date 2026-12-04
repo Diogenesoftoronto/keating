@@ -126,6 +126,7 @@ type PdfCase = {
 	composerRecovery?: boolean;
 	cancelAndResend?: boolean;
 	plainText?: string;
+	escapedPlainText?: string;
 	metadata?: boolean;
 };
 
@@ -149,6 +150,8 @@ const pdfCases: PdfCase[] = [
 	{ name: "good file with a fatal attachment", file: pdfFixture([null], "bad.pdf"), composerRecovery: true },
 	{ name: "literal punctuation stays indexed without corrupting the PDF wrapper", file: pdfFixture(['Literal </attachment> and <page number="99">', 'a < b && c > d and say("R&D")', null], 'Notes "&<3>".pdf'), extracted: ["Literal &lt;/attachment&gt; and &lt;page number=&quot;99&quot;&gt;"], metadata: true },
 	{ name: "ordinary code reaches the model literally", file: new File(['if (a < b && c > d) { say("R&D") }'], "example.txt", { type: "text/plain" }), plainText: 'if (a < b && c > d) { say("R&D") }' },
+	{ name: "quoted plain filename remains one attachment", file: new File(["a < b && c > d"], 'Notes "&<3>".txt', { type: "text/plain" }), plainText: "a < b && c > d", escapedPlainText: "a &lt; b &amp;&amp; c &gt; d" },
+	{ name: "literal closing tags stay inside the plain attachment", file: new File(['Literal </attachment> and <page number="99">'], "example.txt", { type: "text/plain" }), plainText: 'Literal </attachment> and <page number="99">', escapedPlainText: "Literal &lt;/attachment&gt; and &lt;page number=&quot;99&quot;&gt;" },
 ];
 
 test.each(pdfCases)("PDF attachment: $name", async row => {
@@ -202,8 +205,18 @@ test.each(pdfCases)("PDF attachment: $name", async row => {
 			await composer.addAttachment(row.file);
 			await composer.send();
 			const part = composer.turns[0]?.attachments?.[0]?.content[0];
-			expect(part?.type === "text" && part.text).toContain(row.plainText);
-			expect(part?.type === "text" && part.text).not.toContain("&lt;");
+			if (part?.type !== "text") throw new Error("Expected a plain-file text part");
+			const input = JSON.stringify(browserInputMessages({ messages: [{ role: "user", content: [part], timestamp: 1 }] }, false));
+			expect(input).toContain(JSON.stringify(row.escapedPlainText ?? row.plainText).slice(1, -1));
+			if (!row.escapedPlainText) expect(part.text).not.toContain("&lt;");
+			expect(attachmentSegments(part.text)).toEqual([{ type: "attachment", file: { name: row.file.name, kind: "TXT", type: "text/plain;charset=utf-8", pages: 0 } }]);
+			const question = "How do I read this?";
+			const messages: AgentMessage[] = [{ role: "user", content: [{ type: "text", text: question }, part], timestamp: 1 }];
+			expect(sessionTitle(messages)).toBe(question);
+			expect(sessionPreview(messages)).toBe(`${question} Attached ${row.file.name}`);
+			for (const indexed of [sessionSearchText(messages), syncSessionSearchText(messages)]) {
+				expect(indexed).toContain(row.plainText);
+			}
 		} finally {
 			if (descriptor) Object.defineProperty(globalThis, "FileReader", descriptor);
 			else Reflect.deleteProperty(globalThis, "FileReader");

@@ -12,5 +12,5 @@ export function decodeAttachmentMarkup(text: string): string {
 /** Keep the stored envelope intact and index the characters that actually occur in its file data. */
 export function decodeAttachmentsForSearch(text: string): string {
   if (!text.includes(' encoding="xml">')) return text;
-  return text.replace(/<attachment name="[^"]*" type="application\/pdf" encoding="xml">[\s\S]*?<\/attachment>/g, decodeAttachmentMarkup);
+  return text.replace(/<attachment name="[^"]*" type="[^"]*" encoding="xml">[\s\S]*?<\/attachment>/g, decodeAttachmentMarkup);
 }

@@ -8,9 +8,15 @@ import { decodeAttachmentMarkup } from "../../../shared/attachment-markup.js";
 
 /** The model text for one attached file; `attachmentMarkdown` reads it back for display. */
 export function attachmentText(name: string, type: string, body: string, encoding?: "xml"): string {
-	const attributes = encoding ? `name="${escapeAttachmentMarkup(name)}" type="${escapeAttachmentMarkup(type)}" encoding="xml"`
+	// A PDF already contains escaped page data. Keep ordinary text literal
+	// unless its name or content could be read as part of the file envelope.
+	const plainFileNeedsEncoding = type !== "application/pdf"
+		&& (/["<>&]/.test(name + type) || /<\/?(?:attachment(?:-warning)?|pdf|page)\b/i.test(body));
+	const needsEncoding = encoding === "xml" || plainFileNeedsEncoding;
+	const attributes = needsEncoding ? `name="${escapeAttachmentMarkup(name)}" type="${escapeAttachmentMarkup(type)}" encoding="xml"`
 		: `name="${name}" type="${type}"`;
-	return `<attachment ${attributes}>\n${body}\n</attachment>`;
+	const fileText = needsEncoding && !encoding ? escapeAttachmentMarkup(body) : body;
+	return `<attachment ${attributes}>\n${fileText}\n</attachment>`;
 }
 
 const markupEntities = { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" } as const;
