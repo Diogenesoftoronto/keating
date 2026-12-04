@@ -1,4 +1,5 @@
 import { describe, expect, test } from "bun:test";
+import { createMemoryHistory, createRootRoute, createRoute, createRouter } from "@tanstack/react-router";
 import {
 	analyticsPath,
 	analyticsUrl,
@@ -42,6 +43,60 @@ describe("PostHog analytics privacy", () => {
 			expect(analyticsPath(path)).toBe(path);
 			expect(analyticsUrl(`${path}?from=email#top`)).toBe(path);
 		}
+	});
+
+	test("masks every spelling of a private path that the app's router accepts", () => {
+		const root = createRootRoute();
+		const routes = ["/s/$shareId", "/courses/join/$token", "/rooms/join/$token", "/courses/$courseId", "/usage/evolution/$evolutionId"];
+		const router = createRouter({
+			routeTree: root.addChildren(routes.map((path) => createRoute({ getParentRoute: () => root, path }))),
+			history: createMemoryHistory(),
+		});
+		for (const [path, route] of [
+			["/Rooms/Join/private-token", "/rooms/join/$token"],
+			["/ROOMS/JOIN/private-token/", "/rooms/join/$token"],
+			["/%72ooms/%4Aoin/private-token", "/rooms/join/$token"],
+			["//Rooms/Join/private-token", "/rooms/join/$token"],
+			["/Courses/Join/private-token", "/courses/join/$token"],
+			["/COURSES/private-token", "/courses/$courseId"],
+			["/S/private-token", "/s/$shareId"],
+			["/%53/private-token", "/s/$shareId"],
+			["/Usage/Evolution/private-token", "/usage/evolution/$evolutionId"],
+		] as const) {
+			router.history.push(path);
+			const [matched] = router.getMatchedRoutes(router.parseLocation(router.history.location).pathname);
+			expect(matched.at(-1)?.fullPath).toBe(route);
+			expect(analyticsPath(path)).not.toContain("private-token");
+		}
+	});
+
+	test("masks mixed-case invite and share URLs with a query and hash", () => {
+		for (const [path, masked] of [
+			["/Rooms/Join/Private-Token", "/rooms/join/:token"],
+			["/API/Rooms/Invites/Private-Token", "/api/rooms/invites/:token"],
+			["/Courses/Join/Private-Token", "/courses/join/:token"],
+			["/Api/Courses/Join/Private-Token", "/api/courses/join/:token"],
+			["/S/Private-Token", "/s/:shareId"],
+		] as const) {
+			expect(analyticsUrl(`${path}?from=email#top`)).toBe(masked);
+			expect(analyticsUrl(`https://chat.keating.help${path}?from=email#top`)).toBe(`https://chat.keating.help${masked}`);
+			expect(sanitizeReplayRequest({ name: `https://chat.keating.help${path}?from=email#top` }).name).toBe(
+				`https://chat.keating.help${masked}`,
+			);
+		}
+	});
+
+	test("reads a doubled leading slash as a path, not as a host name", () => {
+		expect(analyticsUrl("//S/private-token?from=email#top")).toBe("/s/:shareId");
+		expect(analyticsUrl("//%53/private-token")).toBe("/s/:shareId");
+		expect(analyticsUrl("//cdn.example.test/app.js?v=1")).toBe("https://cdn.example.test/app.js");
+	});
+
+	test("keeps the rest of a masked path, and unmasked paths, as they were", () => {
+		expect(analyticsPath("/Courses/Course-123/Settings")).toBe("/courses/:courseId/Settings");
+		expect(analyticsPath("/rooms/join/private%2Ftoken")).toBe("/rooms/join/:token");
+		expect(analyticsPath("/rooms/join/private-token/")).toBe("/rooms/join/:token/");
+		for (const path of ["/Rooms", "/Rooms/Room-123", "/Chat//Today", "/%E0%A4%A", "$direct"]) expect(analyticsPath(path)).toBe(path);
 	});
 
 	test("drops learning content while retaining behavioral and AI metrics", () => {
@@ -169,12 +224,16 @@ describe("first-entry analytics properties", () => {
 		["room invite", "/rooms/join/private-token", "/rooms/join/:token"],
 		["course invite", "/courses/join/private-token", "/courses/join/:token"],
 		["share", "/s/private-token", "/s/:shareId"],
+		["mixed-case room invite", "/Rooms/Join/private-token", "/rooms/join/:token"],
+		["mixed-case course invite", "/Courses/Join/private-token", "/courses/join/:token"],
+		["mixed-case share", "/S/private-token", "/s/:shareId"],
+		["doubled-slash room invite", "//Rooms/Join/private-token", "/rooms/join/:token"],
 	] as const) {
 		test(`removes the ${name} from every part of a first $pageview`, () => {
 			const source = firstPageview(path);
 			const event = sanitizePostHogEvent(source)!;
 			// Free text keeps only the invite routes' mask: "/s/" is too common to rewrite inside a sentence.
-			if (name === "share") {
+			if (path.toLowerCase().startsWith("/s/")) {
 				delete event.properties.$elements_chain;
 				delete event.properties.note;
 				delete event.properties.next;
@@ -283,6 +342,16 @@ describe("posthog-js storage", () => {
 			$enabled_feature_flags: flags,
 		});
 		expect(JSON.stringify(store.props)).not.toContain("private-token");
+	});
+
+	test("masks a mixed-case landing URL as it is stored", () => {
+		const store = fakeStore();
+		protectAnalyticsStore(store);
+		store.register_once({ $initial_person_info: { r: "$direct", u: "https://chat.keating.help/Rooms/Join/private-token?x=1#y" } });
+		store.register({ $client_session_props: { props: { initialPathName: "/S/private-token" } } });
+
+		expect(JSON.stringify(store.props)).not.toContain("private-token");
+		expect(store.props.$initial_person_info.u).toBe("https://chat.keating.help/rooms/join/:token");
 	});
 
 	test("accepts a missing store", () => {

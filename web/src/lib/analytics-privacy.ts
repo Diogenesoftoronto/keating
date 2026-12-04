@@ -28,13 +28,13 @@ const PRIVATE_CONTENT_PROPERTIES = new Set([
 ]);
 
 const PRIVATE_ROUTE_PATTERNS: ReadonlyArray<[RegExp, string]> = [
-	[/^\/s\/[^/]+/, "/s/:shareId"],
-	[/^\/courses\/join\/[^/]+/, "/courses/join/:token"],
-	[/^\/rooms\/join\/[^/]+/, "/rooms/join/:token"],
-	[/^\/api\/rooms\/invites\/[^/]+/, "/api/rooms/invites/:token"],
-	[/^\/api\/courses\/join\/[^/]+/, "/api/courses/join/:token"],
-	[/^\/courses\/[^/]+/, "/courses/:courseId"],
-	[/^\/usage\/evolution\/[^/]+/, "/usage/evolution/:evolutionId"],
+	[/^\/s\/[^/]+/i, "/s/:shareId"],
+	[/^\/courses\/join\/[^/]+/i, "/courses/join/:token"],
+	[/^\/rooms\/join\/[^/]+/i, "/rooms/join/:token"],
+	[/^\/api\/rooms\/invites\/[^/]+/i, "/api/rooms/invites/:token"],
+	[/^\/api\/courses\/join\/[^/]+/i, "/api/courses/join/:token"],
+	[/^\/courses\/[^/]+/i, "/courses/:courseId"],
+	[/^\/usage\/evolution\/[^/]+/i, "/usage/evolution/:evolutionId"],
 ];
 
 /** Invite routes inside any text, including percent-encoded copies of them in another URL. */
@@ -53,18 +53,33 @@ const STORED_URL_KEYS = [
 
 const maskInvites = (text: string) => text.replace(EMBEDDED_INVITE, "$1:token");
 
+/**
+ * The app's router matches routes whatever their letter case, after percent-decoding, and with a
+ * doubled leading slash, so masking reads a path the same way. Segments stay in step with the original.
+ */
 export function analyticsPath(pathname: string): string {
+	const segments = pathname.replace(/\/{2,}/g, "/").split("/");
+	const route = segments.map((segment) => {
+		try {
+			return decodeURIComponent(segment).replaceAll("/", "%2F");
+		} catch {
+			return segment;
+		}
+	}).join("/");
 	for (const [pattern, replacement] of PRIVATE_ROUTE_PATTERNS) {
-		if (pattern.test(pathname)) return pathname.replace(pattern, replacement);
+		if (pattern.test(route)) return [replacement, ...segments.slice(replacement.split("/").length)].join("/");
 	}
 	return pathname;
 }
+
+/** A `$pathname` such as `//s/id`: no dot or port in what would be a host name, so it is a path. */
+const DOUBLED_ROOT = /^\/{2,}(?=[^/.:]*(?:\/|$))/;
 
 /** Remove query strings, hashes, share IDs, invite tokens, and course IDs. */
 export function analyticsUrl(value: unknown): unknown {
 	if (typeof value !== "string" || !value) return value;
 	try {
-		const url = new URL(value, "https://keating.invalid");
+		const url = new URL(value.replace(DOUBLED_ROOT, "/"), "https://keating.invalid");
 		url.pathname = analyticsPath(url.pathname);
 		url.search = "";
 		url.hash = "";
@@ -101,7 +116,7 @@ const eventText = (value: string) => maskInvites(URL_VALUE.test(value) ? String(
 function storedText(value: string): string {
 	if (!URL_VALUE.test(value)) return maskInvites(value);
 	try {
-		const url = new URL(value, "https://keating.invalid");
+		const url = new URL(value.replace(DOUBLED_ROOT, "/"), "https://keating.invalid");
 		url.pathname = analyticsPath(url.pathname);
 		for (const [name, param] of [...url.searchParams]) {
 			// `<masked>` marks a click id posthog-js has already redacted.

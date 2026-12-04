@@ -1,5 +1,6 @@
 import { defineNitroConfig } from "nitro/config";
 import { readdirSync } from "node:fs";
+import { analyticsRouteRule } from "./scripts/analytics-proxy";
 import { webBuildTarget } from "./scripts/web-build-target";
 import { SHARED_TEACHING_REPORTS_PATH, TEACHING_REPORTS_PATH, WEBSITE_ORIGIN } from "./src/lib/hosted-navigation";
 
@@ -103,12 +104,12 @@ export default defineNitroConfig({
     // These rules are separate from the asset directory rules below, so
     // PostHog's `array.js` / `static` asset requests reach the proxy instead
     // of hitting the `fallthrough: false` 404.
-    "/ingest/static": { proxy: { to: "https://us-assets.i.posthog.com/static" } },
-    "/ingest/static/**": { proxy: { to: "https://us-assets.i.posthog.com/static/**" } },
-    "/ingest/array": { proxy: { to: "https://us-assets.i.posthog.com/array" } },
-    "/ingest/array/**": { proxy: { to: "https://us-assets.i.posthog.com/array/**" } },
-    "/ingest": { proxy: { to: "https://us.i.posthog.com" } },
-    "/ingest/**": { proxy: { to: "https://us.i.posthog.com/**" } },
+    "/ingest/static": analyticsRouteRule("https://us-assets.i.posthog.com/static"),
+    "/ingest/static/**": analyticsRouteRule("https://us-assets.i.posthog.com/static/**"),
+    "/ingest/array": analyticsRouteRule("https://us-assets.i.posthog.com/array"),
+    "/ingest/array/**": analyticsRouteRule("https://us-assets.i.posthog.com/array/**"),
+    "/ingest": analyticsRouteRule("https://us.i.posthog.com"),
+    "/ingest/**": analyticsRouteRule("https://us.i.posthog.com/**"),
     // Assets under /assets/** are content-hashed, so they can be cached
     // immutably for a year — a new build emits new filenames.
     "/assets/**": {
