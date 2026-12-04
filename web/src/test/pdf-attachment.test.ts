@@ -1,9 +1,15 @@
 import { expect, test } from "bun:test";
+import type { AppendMessage } from "@assistant-ui/core";
+import { BaseComposerRuntimeCore } from "@assistant-ui/core/internal";
+import type { AgentMessage } from "@earendil-works/pi-agent-core";
 import { createCanvas, DOMMatrix as NodeDOMMatrix, Path2D as NodePath2D } from "@napi-rs/canvas";
 import { readPdfAttachment, readPdfPreview, type CreatePreviewCanvas } from "../keating/pdf-attachment";
 import { keatingAttachmentAdapter } from "../components/AssistantChatPanel";
 import { browserInputMessages } from "../lib/browser-model-input";
 import { attachmentSegments } from "../keating/attachment-text";
+import { sessionPreview, sessionSearchText, sessionTitle } from "../hooks/session-metadata";
+import { resolveSnapshotTitle } from "../hooks/agent/session-snapshot";
+import type { SessionData } from "../types/session";
 
 /** A real two-page PDF with a text layer, built byte by byte so offsets are exact. */
 function tinyPdf(pages: (string | null)[], locked = false): Uint8Array<ArrayBuffer> {
@@ -70,29 +76,148 @@ test("a page that cannot be drawn still attaches the text", async () => {
 }, 30_000);
 
 
-test("an image-only PDF is refused with an OCR explanation", async () => {
-	const file = new File([tinyPdf([null])], "scan.pdf", { type: "application/pdf" });
-	await expect(readPdfAttachment(file)).rejects.toThrow("Scanned PDFs need OCR");
+type PdfOptions = NonNullable<Parameters<typeof readPdfAttachment>[1]>;
+
+const pdfFixture = (pages: (string | null)[], name = "worksheet.pdf", locked = false) =>
+	new File([tinyPdf(pages, locked)], name, { type: "application/pdf" });
+const unreadable = "Pages without readable text in worksheet.pdf";
+const safeExport = "could not be opened. Export it as a new PDF and attach the new file.";
+const safeScan = "did not contain readable PDF text. Scanned PDFs need OCR before attaching.";
+const safeEmpty = "is empty. Attach a PDF that contains pages.";
+const parserDetail = "private parser stack, byte offset 542";
+const fallbackPdf = pdfFixture(["Real file for the PDF loader"]);
+const fakePages = (pages: (string | Error)[]): PdfOptions => ({
+	open: async () => ({
+		promise: Promise.resolve({
+			numPages: pages.length,
+			getPage: async page => ({
+				getTextContent: async () => {
+					const text = pages[page - 1];
+					if (text instanceof Error) throw text;
+					return { items: [{ str: text }] };
+				},
+				cleanup() {},
+			}),
+		}),
+		destroy: async () => {},
+	}),
+});
+const fatal = (error: unknown): PdfOptions => ({ open: async () => { throw error; } });
+
+class PdfComposerFixture extends BaseComposerRuntimeCore {
+	readonly turns: Omit<AppendMessage, "parentId" | "sourceId">[] = [];
+	override get canSend() { return !this.isEmpty; }
+	override get canCancel() { return this.isSubmitting; }
+	protected override getAttachmentAdapter() { return keatingAttachmentAdapter; }
+	protected override getDictationAdapter() { return undefined; }
+	protected override handleCancel() {}
+	protected override handleSend(message: Omit<AppendMessage, "parentId" | "sourceId">) { this.turns.push(message); }
+}
+
+type PdfCase = {
+	name: string;
+	file: File;
+	options?: PdfOptions;
+	extracted?: string[];
+	warning?: string;
+	error?: string;
+	composerRecovery?: boolean;
+	metadata?: boolean;
+};
+
+const pdfCases: PdfCase[] = [
+	{ name: "readable text", file: pdfFixture(["First page", "Second page"]), extracted: ["First page", "Second page"] },
+	{ name: "mixed scan and selectable text", file: pdfFixture([null, "After scan", null]), extracted: ["After scan"], warning: `${unreadable}: 1, 3. Use OCR if those pages are scanned.` },
+	{ name: "intentionally blank page", file: pdfFixture(["", "After blank"]), extracted: ["After blank"], warning: `${unreadable}: 1. Use OCR if those pages are scanned.` },
+	{ name: "one damaged page", file: fallbackPdf, options: fakePages([new Error(parserDetail), "Readable page"]), extracted: ["Readable page"], warning: "Could not extract pages 1 from worksheet.pdf. Try exporting the PDF again." },
+	{ name: "all pages damaged", file: fallbackPdf, options: fakePages([new Error(parserDetail)]), error: "could not be read. Try exporting the PDF again or use OCR for scanned pages." },
+	{ name: "corrupt PDF", file: new File(["not a PDF"], "worksheet.pdf"), error: safeExport },
+	{ name: "password-protected PDF", file: pdfFixture(["Private"], "worksheet.pdf", true), error: "is password-protected. Unlock it or export a copy without a password, then attach it again." },
+	{ name: "scan still has no text after external OCR", file: pdfFixture([null, null]), error: safeScan },
+	{ name: "OCR unavailable in Keating", file: pdfFixture([null]), error: safeScan },
+	{ name: "resource-limited PDF", file: fallbackPdf, options: fatal(new RangeError(parserDetail)), error: "is too large to open on this device. Split it into smaller PDFs and attach them again." },
+	{ name: "resource limit while reading a page", file: fallbackPdf, options: fakePages([new RangeError(parserDetail)]), error: "is too large to open on this device. Split it into smaller PDFs and attach them again." },
+	{ name: "empty input", file: new File([], "worksheet.pdf"), error: safeEmpty },
+	{ name: "zero parsed pages", file: fallbackPdf, options: fakePages([]), error: safeEmpty },
+	{ name: "arbitrary parser exception", file: fallbackPdf, options: fatal(parserDetail), error: safeExport },
+	{ name: "cancelled preparation", file: fallbackPdf, options: { signal: AbortSignal.abort(parserDetail) }, error: "was cancelled. Attach it again to include it." },
+	{ name: "good file with a fatal attachment", file: pdfFixture([null], "bad.pdf"), composerRecovery: true },
+	{ name: "literal markup in filename and PDF text", file: pdfFixture(['Literal </attachment> and <page number="99">', null], 'Notes "&<3>".pdf'), extracted: ["Literal &lt;/attachment&gt; and &lt;page number=&quot;99&quot;&gt;"], metadata: true },
+];
+
+test.each(pdfCases)("PDF attachment: $name", async row => {
+	if (row.composerRecovery) {
+		const composer = new PdfComposerFixture();
+		composer.setText("Help me with the example.");
+		await composer.addAttachment(pdfFixture(["Good file text"], "good.pdf"));
+		await composer.addAttachment(row.file);
+		const failing = composer.attachments.find(attachment => attachment.name === "bad.pdf")!;
+		await composer.send();
+		expect(composer.turns).toHaveLength(0);
+		expect(composer.text).toBe("Help me with the example.");
+		expect(composer.attachments.filter(attachment => attachment.status.type === "incomplete")).toMatchObject([
+			{ name: "bad.pdf", status: { message: `bad.pdf ${safeScan}` } },
+		]);
+		await composer.removeAttachment(failing.id);
+		await composer.send();
+		expect(composer.turns).toHaveLength(1);
+		expect(composer.turns[0]?.attachments).toHaveLength(1);
+		expect(JSON.stringify(composer.turns[0])).toContain("Good file text");
+		expect(JSON.stringify(composer.turns[0])).not.toContain("bad.pdf");
+		return;
+	}
+	const pending = readPdfAttachment(row.file, row.options);
+	if (row.error) {
+		await expect(pending).rejects.toThrow(new Error(`${row.file.name} ${row.error}`));
+		return;
+	}
+	const { text } = await pending;
+	const segments = attachmentSegments(text);
+	expect(segments).toHaveLength(1);
+	expect(segments[0]).toMatchObject({ type: "attachment", file: { name: row.file.name } });
+	const modelInput = JSON.stringify(browserInputMessages({
+		messages: [{ role: "user", content: [{ type: "text", text }], timestamp: 1 }],
+	}, false));
+	for (const contents of row.extracted ?? []) expect(modelInput).toContain(contents);
+	expect(modelInput).not.toContain(parserDetail);
+	if (row.warning) {
+		expect(segments[0]).toMatchObject({ file: { warning: row.warning } });
+		expect(modelInput).toContain(row.warning);
+	}
+	if (row.metadata) {
+		const learner = (content: string) => [{ role: "user", content: [{ type: "text", text: content }], timestamp: 1 }] as AgentMessage[];
+		const writtenQuestion = "How do I read this?";
+		const question = learner(`${writtenQuestion}\n${text}`);
+		const fileOnly = learner(text);
+		expect(segments[0]).toMatchObject({ file: { pages: 2 } });
+		expect(sessionTitle(fileOnly)).toBe(`Attached ${row.file.name}`);
+		expect(sessionTitle(question)).toBe(writtenQuestion);
+		expect(sessionPreview(question)).toBe(`${writtenQuestion} Attached ${row.file.name}`);
+		expect(sessionSearchText(question)).toContain("Literal");
+		const legacy = { title: sessionTitle(question, { legacyAttachmentText: true }), messages: question } as SessionData;
+		expect(resolveSnapshotTitle(legacy, question)).toMatchObject({ title: writtenQuestion, hasManualTitle: false });
+		expect(resolveSnapshotTitle({ ...legacy, title: "My own title" }, question)).toMatchObject({ title: "My own title", hasManualTitle: true });
+	}
 });
 
-test("invalid, empty and locked PDFs give the learner different recovery guidance", async () => {
-	const corrupt = new File(["not a PDF"], "bad.pdf", { type: "application/pdf" });
-	const empty = new File([], "empty.pdf", { type: "application/pdf" });
-	const locked = new File([tinyPdf(["Private"], true)], "locked.pdf", { type: "application/pdf" });
-	await expect(readPdfAttachment(corrupt)).rejects.toThrow("bad.pdf could not be opened. Export it as a new PDF");
-	await expect(readPdfAttachment(empty)).rejects.toThrow("empty.pdf is empty. Attach a PDF that contains pages.");
-	await expect(readPdfAttachment(locked)).rejects.toThrow("locked.pdf is password-protected. Unlock it or export a copy without a password");
-});
-
-test("a mixed PDF identifies unreadable pages beside the file card and keeps subsequent text", async () => {
-	const file = new File([tinyPdf([null, "Middle", null, "Last"])], "mixed.pdf", { type: "application/pdf" });
-	const { text } = await readPdfAttachment(file);
-	expect(text).toContain("Middle");
-	expect(text).toContain("Last");
-	expect(attachmentSegments(text)).toEqual([
-		{ type: "attachment", file: { name: "mixed.pdf", type: "application/pdf", kind: "PDF", pages: 4 } },
-		{ type: "text", text: "Pages without readable text in mixed.pdf: 1, 3. Scanned pages need OCR." },
-	]);
+test("cancelling during preparation stops the PDF text read and returns safe guidance", async () => {
+	const controller = new AbortController();
+	let stopLoad!: () => void;
+	let enterLoad!: () => void;
+	const loading = new Promise<void>(resolve => { enterLoad = resolve; });
+	const pending = readPdfAttachment(fallbackPdf, {
+		signal: controller.signal,
+		open: async () => ({
+			promise: new Promise((_, reject) => {
+				stopLoad = () => reject(new Error(parserDetail));
+				enterLoad();
+			}),
+			destroy: async () => stopLoad(),
+		}),
+	});
+	await loading;
+	controller.abort(parserDetail);
+	await expect(pending).rejects.toThrow("worksheet.pdf was cancelled. Attach it again to include it.");
 });
 
 test("the composer sends readable pages while the preview animation frame is held", async () => {

@@ -1,4 +1,4 @@
-import { attachmentText } from "./attachment-text";
+import { attachmentText, escapeAttachmentMarkup } from "./attachment-text";
 
 /**
  * Reads an attached PDF on this device: its text for the model, and a small
@@ -86,52 +86,88 @@ export async function readPdfPreview(file: Blob, options: { signal: AbortSignal;
 	}
 }
 
-export async function readPdfAttachment(file: Blob & { name: string }): Promise<{ text: string }> {
-	if (!file.size) throw new Error(`${file.name} is empty. Attach a PDF that contains pages.`);
-	let loadingTask: Awaited<ReturnType<typeof loadPdf>> | undefined;
+interface PdfTextTask {
+	promise: Promise<{
+		numPages: number;
+		getPage(number: number): Promise<{
+			getTextContent(): Promise<{ items: object[] }>;
+			cleanup(): unknown;
+		}>;
+	}>;
+	destroy(): Promise<void>;
+}
 
-	let extractedText = `<pdf filename="${file.name}">`;
+export async function readPdfAttachment(
+	file: Blob & { name: string },
+	{ signal, open = loadPdf }: {
+		signal?: AbortSignal;
+		open?: (file: Blob, signal?: AbortSignal) => Promise<PdfTextTask>;
+	} = {},
+): Promise<{ text: string }> {
+	const emptyMessage = `${file.name} is empty. Attach a PDF that contains pages.`;
+	if (!file.size && !signal?.aborted) throw new Error(emptyMessage);
+	let task: PdfTextTask | undefined;
+	let stopping: Promise<void> | undefined;
+	const stop = () => stopping ??= Promise.resolve().then(() => task?.destroy()).catch(() => {});
+	const abort = () => { void stop(); };
+	let extractedText = `<pdf filename="${escapeAttachmentMarkup(file.name)}">`;
 	const unreadable: number[] = [];
 	const failed: number[] = [];
 	let hasReadableText = false;
+	let pageCount = 0;
 	try {
-		loadingTask = await loadPdf(file);
-		const pdf = await loadingTask.promise;
-		for (let pageNumber = 1; pageNumber <= pdf.numPages; pageNumber += 1) {
+		signal?.throwIfAborted();
+		task = await open(file, signal);
+		signal?.addEventListener("abort", abort, { once: true });
+		signal?.throwIfAborted();
+		const pdf = await task.promise;
+		pageCount = pdf.numPages;
+		for (let pageNumber = 1; pageNumber <= pageCount; pageNumber += 1) {
 			let page: Awaited<ReturnType<typeof pdf.getPage>> | undefined;
 			let pageText = "";
 			try {
 				page = await pdf.getPage(pageNumber);
 				const content = await page.getTextContent();
-				pageText = content.items.flatMap(item => "str" in item && item.str.trim() ? [item.str] : []).join(" ");
-			} catch {
+				signal?.throwIfAborted();
+				pageText = content.items.flatMap(item => "str" in item && typeof item.str === "string" && item.str.trim() ? [item.str] : []).join(" ");
+			} catch (error) {
+				signal?.throwIfAborted();
+				if (error instanceof RangeError) throw error;
 				failed.push(pageNumber);
 			} finally {
-				page?.cleanup();
+				try { page?.cleanup(); } catch { /* Cleanup does not affect extracted text. */ }
 			}
 			if (pageText) hasReadableText = true;
 			else if (failed.at(-1) !== pageNumber) unreadable.push(pageNumber);
-			extractedText += `\n<page number="${pageNumber}">\n${pageText}\n</page>`;
+			extractedText += `\n<page number="${pageNumber}">\n${escapeAttachmentMarkup(pageText)}\n</page>`;
 		}
+		signal?.throwIfAborted();
 	} catch (error) {
+		if (signal?.aborted || (error instanceof Error && error.name === "AbortError")) {
+			throw new Error(`${file.name} was cancelled. Attach it again to include it.`);
+		}
 		if (error instanceof Error && error.name === "PasswordException") {
 			throw new Error(`${file.name} is password-protected. Unlock it or export a copy without a password, then attach it again.`);
 		}
+		if (error instanceof RangeError) {
+			throw new Error(`${file.name} is too large to open on this device. Split it into smaller PDFs and attach them again.`);
+		}
 		throw new Error(`${file.name} could not be opened. Export it as a new PDF and attach the new file.`);
 	} finally {
-		await loadingTask?.destroy().catch(() => {});
+		signal?.removeEventListener("abort", abort);
+		await stop();
 	}
+	if (!pageCount) throw new Error(emptyMessage);
 	extractedText += "\n</pdf>";
 
 	if (!hasReadableText) {
 		if (failed.length) throw new Error(`${file.name} could not be read. Try exporting the PDF again or use OCR for scanned pages.`);
 		throw new Error(`${file.name} did not contain readable PDF text. Scanned PDFs need OCR before attaching.`);
 	}
-	const text = attachmentText(file.name, "application/pdf", extractedText);
-	// Outside the attachment wrapper so the learner sees the same warning as the model.
 	const warnings = [
-		unreadable.length ? `Pages without readable text in ${file.name}: ${unreadable.join(", ")}. Scanned pages need OCR.` : "",
+		unreadable.length ? `Pages without readable text in ${file.name}: ${unreadable.join(", ")}. Use OCR if those pages are scanned.` : "",
 		failed.length ? `Could not extract pages ${failed.join(", ")} from ${file.name}. Try exporting the PDF again.` : "",
 	].filter(Boolean);
-	return { text: [text, ...warnings].join("\n\n") };
+	const context = [extractedText, ...warnings.map(warning => `<attachment-warning>${escapeAttachmentMarkup(warning)}</attachment-warning>`)];
+	return { text: attachmentText(file.name, "application/pdf", context.join("\n")) };
 }

@@ -44,6 +44,7 @@ import { QuizGradesContext } from "../../components/quiz-grades-context";
 import { applyReview, formatInterval, initialSrsState } from "../srs";
 import { objectiveCredit, type QuizOutcome, quizOutcome, summarizeQuiz } from "./quiz-progress";
 import type { SharedUiActionIntent } from "./shared-actions";
+import { planFrameRepeats } from "./plan-frame-copy";
 
 export interface SharedUiActionEvent {
 	intent: SharedUiActionIntent;
@@ -74,29 +75,6 @@ export function SharedUiDocumentRenderer({ document, receipts = [], onAction }: 
 		</div> : null}
 		{document.nodes.map((node) => <SharedNode key={`${document.id}:${node.id}`} documentId={document.id} documentRevision={document.revision} persistent={document.retention !== "ephemeral"} node={node} receipts={receipts} disabled={!interactive} onAction={onAction} />)}
 	</section>;
-}
-
-function normalizedFrameCopy(value: string | undefined): string {
-	return value?.normalize("NFC").replace(/\s+/g, " ").trim() ?? "";
-}
-
-function normalizedPlanTitle(value: string | undefined): string {
-	return normalizedFrameCopy(value).toLowerCase()
-		.replace(/^(?:study|lesson) plan(?: for)?(?:\s*[:–—]\s*| - | )/, "")
-		.replace(/(?:\s*[:–—]\s*| - | )(?:study|lesson) plan$/, "");
-}
-
-/** The plan frame carries repeated copy. A surface can also provide distinct context. */
-export function planFrameRepeats(document: Pick<UiDocument, "title" | "description" | "nodes">): { title: boolean; description: boolean } {
-	const plans = document.nodes.filter(node => node.type === "study-plan" && node.items);
-	const plan = plans.length === 1 ? plans[0] : undefined;
-	if (plan?.type !== "study-plan") return { title: false, description: false };
-	const title = normalizedPlanTitle(document.title);
-	const description = normalizedFrameCopy(document.description);
-	return {
-		title: Boolean(title) && title === normalizedPlanTitle(plan.title ?? "Study plan"),
-		description: Boolean(description) && description === normalizedFrameCopy(plan.overview),
-	};
 }
 
 function SharedNode({ documentId, documentRevision, persistent = true, node, receipts, disabled, onAction }: { documentId: string; documentRevision: number; persistent?: boolean; node: UiDocumentNode; receipts: UiActionReceipt[]; disabled: boolean; onAction?: (event: SharedUiActionEvent) => boolean }) {

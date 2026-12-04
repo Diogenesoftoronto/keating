@@ -211,7 +211,7 @@ import { NEXT_QUESTION_PROMPT } from "../keating/judgement/next-question-suggest
 import { NextQuestionChip } from "./chat/NextQuestionChip";
 import { passageQuoteDisplayText } from "../keating/passage-quote";
 import { classifyLlmError, type LlmErrorDetails } from "../core/api-retry";
-import { ATTACHMENT_DETAIL_PARAM, ATTACHMENT_PREVIEW_FIELD, attachmentCardOf, attachmentDetail, attachmentPreviewOf, attachmentSegments, attachmentText } from "../keating/attachment-text";
+import { ATTACHMENT_DETAIL_PARAM, ATTACHMENT_PREVIEW_FIELD, attachmentCardOf, attachmentDetail, attachmentPreviewOf, attachmentSegments, attachmentText, escapeAttachmentMarkup } from "../keating/attachment-text";
 import { readPdfAttachment, readPdfPreview } from "../keating/pdf-attachment";
 import { composerIconButtonClass, srInteractiveClass } from "./chat/composer-styles";
 import { SpeechComposerControl } from "./chat/SpeechComposerControl";
@@ -408,7 +408,7 @@ export const keatingAttachmentAdapter: AttachmentAdapter = {
       status: { type: "requires-action", reason: "composer-send" },
     };
   },
-  async send(attachment) {
+  async send(attachment, options) {
     const file = attachment.file;
     if (file.type.startsWith("audio/") || /\.(wav|mp3|m4a|webm|ogg|flac)$/i.test(file.name)) {
       const audio = await prepareAudioAttachment(file);
@@ -433,8 +433,12 @@ export const keatingAttachmentAdapter: AttachmentAdapter = {
 
     if (fileIsPdf(file)) {
       const pending = pendingPdfPreviews.get(file);
+      const selectionSignal = pending?.controller.signal;
+      const signal = options?.signal && selectionSignal
+        ? AbortSignal.any([options.signal, selectionSignal])
+        : options?.signal ?? selectionSignal;
       try {
-        const pdf = await readPdfAttachment(file);
+        const pdf = await readPdfAttachment(file, { signal });
         return {
           ...attachment,
           type: "document",
@@ -464,7 +468,7 @@ export const keatingAttachmentAdapter: AttachmentAdapter = {
       content: [
         {
           type: "text",
-          text: attachmentText(file.name, file.type || "text/plain", await readFileAsText(file)),
+          text: attachmentText(file.name, file.type || "text/plain", escapeAttachmentMarkup(await readFileAsText(file))),
         },
       ],
     };
@@ -845,7 +849,10 @@ function FilePart({
     </figure>;
   }
   const card = attachmentCardOf(mimeType);
-  if (card) return <AttachedFileRow name={filename ?? "attachment"} detail={card.detail} preview={data?.startsWith("data:image/") ? data : undefined} />;
+  if (card) return <div>
+    <AttachedFileRow name={filename ?? "attachment"} detail={card.detail} preview={data?.startsWith("data:image/") ? data : undefined} />
+    {card.warning && <div role="note" className={css({ fontSize: "0.75rem", color: "var(--muted-foreground)" })}>{card.warning}</div>}
+  </div>;
   return (
     <div
       className={css({
@@ -2455,7 +2462,7 @@ function assistantContentFromAgentContent(content: unknown) {
         return segments.map(segment => segment.type === "text"
           ? { type: "text" as const, text: segment.text }
           : { type: "file" as const, filename: segment.file.name, data: preview ?? "",
-              mimeType: `${segment.file.type || "application/octet-stream"};${ATTACHMENT_DETAIL_PARAM}=${encodeURIComponent(attachmentDetail(segment.file))}` });
+              mimeType: `${segment.file.type || "application/octet-stream"};${ATTACHMENT_DETAIL_PARAM}=${encodeURIComponent(attachmentDetail(segment.file))}${segment.file.warning ? `;keating-warning=${encodeURIComponent(segment.file.warning)}` : ""}` });
       }
       if (part?.type === "audio") return {type: "file" as const, mimeType: part.mimeType, data: `data:${part.mimeType};base64,${part.data}`, filename: part.filename};
       if (part?.type === "image") {

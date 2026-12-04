@@ -316,8 +316,8 @@ function TranscriptTurn({
 	// OpenUI artifacts collapse to inert chips here: the canvas is for marking a
 	// turn, not for driving the lesson the turn built.
 	const previewBlocks = useMemo(
-		() => buildOpenUIPreview(markdown, { sessionId: message.id, messageId: String(message.ordinal) }),
-		[markdown, message.id, message.ordinal],
+		() => buildOpenUIPreview(markdown, { sessionId: message.id, messageId: String(message.ordinal) }, { includeStudyPlanContext: readOnly }),
+		[markdown, message.id, message.ordinal, readOnly],
 	);
 	// Annotations anchor into `message.text`, while preview offsets are relative
 	// to `markdown`. They coincide for tutor turns and differ by the trimmed

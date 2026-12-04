@@ -22,7 +22,6 @@ import { parseSettingsDeepLink, requestedSettingsTab } from "../hooks/agent/sett
 import { answeredQuestions, feedbackSignal, messageFeedbackRecord } from "../hooks/agent/useLearnerSignalEvents";
 import { visiblePersistentStorageStatus } from "../hooks/agent/usePersistentStorage";
 import { sessionTitle } from "../hooks/session-metadata";
-import { attachmentText } from "../keating/attachment-text";
 
 const user = (text: string, timestamp = 1) => ({ role: "user", content: [{ type: "text", text }], timestamp }) as AgentMessage;
 const assistant = (text: string, timestamp = 2, stopReason = "stop") =>
@@ -51,11 +50,16 @@ describe("session snapshot record", () => {
     expect(resolveSnapshotTitle(stored(), messages)).toMatchObject({ title: sessionTitle(messages), hasManualTitle: false });
   });
 
-  test("an older automatic attachment title remains derived after upgrading", () => {
-    const messages = [user(`${attachmentText("worksheet.pdf", "application/pdf", "PDF source text")}\nRead the worksheet with me.`)];
+  test.each([
+    { question: "Read the worksheet with me.", boundary: "<attachment name=" },
+    { question: "q".repeat(77) + "?", boundary: " <" },
+    { question: "q".repeat(78) + "?", boundary: " " },
+  ])("recognizes the old exact attachment title at boundary $boundary", ({ question, boundary }) => {
+    const wrapper = '<attachment name="worksheet.pdf" type="application/pdf">\nPDF source text\n</attachment>';
+    const messages = [{ ...user(question), content: [{ type: "text", text: question }, { type: "text", text: wrapper }] }] as AgentMessage[];
     const previous = stored({ messages, title: sessionTitle(messages, { legacyAttachmentText: true }) });
-    expect(previous.title).toContain("<attachment name=");
-    expect(resolveSnapshotTitle(previous, messages)).toMatchObject({ title: "Read the worksheet with me.", hasManualTitle: false });
+    expect(previous.title).toContain(boundary);
+    expect(resolveSnapshotTitle(previous, messages)).toMatchObject({ title: question, hasManualTitle: false });
     expect(resolveSnapshotTitle({ ...previous, title: "My worksheet notes" }, messages)).toMatchObject({ title: "My worksheet notes", hasManualTitle: true });
   });
 

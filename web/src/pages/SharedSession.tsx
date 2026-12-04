@@ -11,7 +11,7 @@ import { learnerResponseReviewMarkdown } from "../keating/learner-response";
 import { stripReviewNotice } from "../keating/judgement/review-notice";
 import { AppBar, Button, Chip, EmptyState, Loading, Note, Prose } from "../design-system/kit";
 import "../components/trajectory/review.css";
-import { sharedSessionOmissionNotice, sharedSessionWorkspaceData } from "./shared-session-view-model";
+import { sharedSessionOmissionNotice, sharedSessionWorkspaceData, sharedTurnMarkdown } from "./shared-session-view-model";
 
 function SharedSessionLoading() {
 	return <main><div role="heading" aria-level={1}><Loading size="page" label="Loading shared session…" /></div></main>;
@@ -32,8 +32,12 @@ function formatDate(iso: string) {
  * summaries (a stranger's link must not mount live controls), and learner
  * answers read as their summary rather than raw JSON.
  */
-function sharedMessageBlocks(message: unknown) {
-	return buildOpenUIPreview(learnerResponseReviewMarkdown(stripReviewNotice(messageText(message))));
+export function sharedMessageBlocks(message: unknown) {
+	const text = messageText(message);
+	const markdown = (message as { role?: string } | null)?.role === "user"
+		? sharedTurnMarkdown("user", text)
+		: learnerResponseReviewMarkdown(stripReviewNotice(text));
+	return buildOpenUIPreview(markdown, "", { includeStudyPlanContext: true });
 }
 
 function messageText(message: unknown): string {

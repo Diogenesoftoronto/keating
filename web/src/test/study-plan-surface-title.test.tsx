@@ -1,7 +1,9 @@
-import { describe, expect, test } from "bun:test";
+import { expect, test } from "bun:test";
 import { renderToStaticMarkup } from "react-dom/server";
 import { OpenUIPreview } from "../components/OpenUIPreview";
-import { buildOpenUIPreview } from "../keating/openui/preview";
+import type { UiDocument } from "@keating/learner-contracts";
+import { SharedUiDocumentRenderer } from "../keating/openui/shared-renderer";
+import { sharedMessageBlocks } from "../pages/SharedSession";
 import { KeatingOpenUIRenderer } from "../keating/openui/renderer";
 
 const metadata = { id: "concept-proposal-path", lifecycle: "workspace" as const, revision: 0 };
@@ -14,70 +16,75 @@ const plan = (surfaceTitle: string, overview: string) => [
 ].join("\n");
 const count = (html: string, text: string) => html.split(text).length - 1;
 
-describe("a study plan surface", () => {
-	test("shows the plan's title once, in the plan frame", () => {
-		const html = renderToStaticMarkup(<KeatingOpenUIRenderer program={plan("Developing the concept proposal", "Times are estimates.")} metadata={metadata} sourceComplete />);
-		expect(count(html, "Developing the concept proposal")).toBe(1);
-		expect(html).not.toContain("lesson-document__title");
-		expect(html).toContain("lesson-frame");
-		expect(html).toContain("Times are estimates.");
-		expect(html).toContain("A short path from the early sketch");
-	});
+type PlanHeadingCase = {
+	name: string;
+	title: string;
+	planTitle?: string;
+	extraPlan?: string;
+	intro?: string;
+	overview?: string;
+	headings: string[];
+};
 
-	test("keeps the surface description when the plan has no overview of its own", () => {
-		const html = renderToStaticMarkup(<KeatingOpenUIRenderer program={plan("Developing the concept proposal", "")} metadata={metadata} sourceComplete />);
-		expect(count(html, "Developing the concept proposal")).toBe(1);
-		expect(html).toContain("A short path from the early sketch");
-	});
+const headingCases: PlanHeadingCase[] = [
+	{ name: "exact title with supporting node", title: "Fractions", planTitle: "Fractions", headings: ["Fractions"] },
+	{ name: "for prefix", title: "Study plan for fractions", planTitle: "Fractions", headings: ["Fractions"] },
+	{ name: "colon prefix", title: "Study plan: Fractions", planTitle: "Fractions", headings: ["Fractions"] },
+	{ name: "hyphen prefix", title: "Study plan - Fractions", planTitle: "Fractions", headings: ["Fractions"] },
+	{ name: "en dash prefix", title: "Study plan – Fractions", planTitle: "Fractions", headings: ["Fractions"] },
+	{ name: "em dash prefix", title: "Study plan — Fractions", planTitle: "Fractions", headings: ["Fractions"] },
+	{ name: "plan suffix", title: "Fractions — Lesson plan", planTitle: "Fractions", headings: ["Fractions"] },
+	{ name: "default plan title", title: "Study plan", headings: ["Study plan"] },
+	{ name: "slashes and hyphens", title: "A/B", planTitle: "A-B", headings: ["A/B", "A-B"] },
+	{ name: "math operators", title: "x - 3", planTitle: "x + 3", headings: ["x - 3", "x + 3"] },
+	{ name: "en dash used as a negative sign", title: "Study plan –3 to 3", planTitle: "3 to 3", headings: ["Study plan –3 to 3", "3 to 3"] },
+	{ name: "programming languages", title: "C++", planTitle: "C#", headings: ["C++", "C#"] },
+	{ name: "inequality in title and lede", title: "x < 3", planTitle: "x > 3", intro: "Negative side.", overview: "Positive side.", headings: ["x &lt; 3", "x &gt; 3"] },
+	{ name: "distinct title and repeated lede", title: "Getting started", planTitle: "Fractions", intro: "Start with a diagram.", overview: "Start with a diagram.", headings: ["Getting started", "Fractions"] },
+	{ name: "repeated title and distinct lede", title: "Fractions", planTitle: "Fractions", intro: "Start with a diagram.", overview: "Times are estimates.", headings: ["Fractions"] },
+	{ name: "two plans", title: "Math course", planTitle: "Fractions", extraPlan: "Decimals", headings: ["Math course", "Fractions", "Decimals"] },
+];
 
-	test("the plan card owns its repeated heading alongside supporting nodes in the lesson and share projection", () => {
-		const program = plan("Study plan for Developing the Concept Proposal", "A short path from the early sketch to a clear proposal.")
-			.replace("[proposalPlan]", "[intro, proposalPlan]")
-			+ '\nintro = Explanation("Write for a specific audience.")';
-		const html = renderToStaticMarkup(<KeatingOpenUIRenderer program={program} metadata={metadata} sourceComplete />);
-		expect(html).not.toContain("Study plan for Developing the Concept Proposal");
-		expect(html).not.toContain("lesson-document__lede");
-		expect(count(html, "Developing the concept proposal")).toBe(1);
-		expect(count(html, "A short path from the early sketch")).toBe(1);
-		expect(html).toContain("Define the reader and the ask");
-		expect(html).toContain("Write for a specific audience.");
+test.each(headingCases)("study plan headings in live and shared replies: $name", row => {
+	const items = [{ id: "first-step", title: "Try an example", status: "not_started" as const }];
+	const document: UiDocument = {
+		schemaVersion: 1, id: "plan-surface", revision: 0, lifecycle: "ready",
+		supportedSurfaces: ["web"], retention: "workspace",
+		createdAt: "2026-12-04T00:00:00.000Z", updatedAt: "2026-12-04T00:00:00.000Z",
+		title: row.title, description: row.intro,
+		nodes: [
+			{ type: "markdown", id: "support", markdown: "Supporting example." },
+			{ type: "study-plan", id: "plan", title: row.planTitle, overview: row.overview, items },
+			...(row.extraPlan ? [{ type: "study-plan" as const, id: "extra-plan", title: row.extraPlan, items }] : []),
+		],
+	};
+	const live = renderToStaticMarkup(<SharedUiDocumentRenderer document={document} />);
+	// The stored document schema requires a title; the source compiler supplies the default.
+	const sharedBody = row.planTitle === undefined
+		? ["```openui id=plan-surface lifecycle=workspace",
+			'root = LearningSurface([example, plan], "Study plan", "", "workspace")',
+			'example = Explanation("Supporting example.")',
+			'plan = StudyPlan("plan", null, [{ id: "first-step", title: "Try an example" }], "workspace")',
+			"```"].join("\n")
+		: ["```openui-json id=plan-surface", JSON.stringify(document), "```"].join("\n");
+	const sharedMessage = { role: "assistant", content: sharedBody };
+	const shared = renderToStaticMarkup(<OpenUIPreview blocks={sharedMessageBlocks(sharedMessage)} />);
+	const liveHeadings = [...live.matchAll(/<(?:h3 class="lesson-document__title"|strong)>([^<]+)<\/(?:h3|strong)>/g)]
+		.map(match => match[1]).filter(heading => heading !== "Try an example");
+	expect(liveHeadings).toEqual(row.headings);
+	expect(count(shared, 'data-openui-preview="study-plan"')).toBe(row.extraPlan ? 2 : 1);
+	expect(count(shared, ">Supporting example.<")).toBe(1);
+	for (const heading of row.headings) expect(count(shared, `>${heading}<`)).toBe(1);
+	if (liveHeadings.length === 1) expect(shared).not.toContain("<h3");
+	for (const description of new Set([row.intro, row.overview].filter(Boolean))) {
+		expect(count(live, `>${description}<`)).toBe(1);
+		expect(count(shared, `>${description}<`)).toBe(1);
+	}
+});
 
-		const blocks = buildOpenUIPreview(["```openui lifecycle=workspace id=concept-proposal-path", program, "```"].join("\n"));
-		const shared = renderToStaticMarkup(<OpenUIPreview blocks={blocks} />);
-		expect(shared).toContain('data-openui-preview="study-plan"');
-		expect(count(shared, "Developing the concept proposal")).toBe(1);
-		expect(shared).not.toContain("Study plan for Developing the Concept Proposal");
-	});
-
-	test("keeps lesson context that has different wording and purpose from the plan", () => {
-		const program = plan("Your next two weeks", "Times are estimates.").replace("[proposalPlan]", "[intro, proposalPlan]")
-			+ '\nintro = Explanation("Write for a specific audience.")';
-		const html = renderToStaticMarkup(<KeatingOpenUIRenderer program={program} metadata={metadata} sourceComplete />);
-		expect(html).toContain("Your next two weeks");
-		expect(html).toContain("Developing the concept proposal");
-		expect(html).toContain("A short path from the early sketch");
-		expect(html).toContain("Times are estimates.");
-	});
-
-	test("preserves symbols in distinct lesson headings and overviews", () => {
-		const program = plan("C++", "For values where x > 1.")
-			.replace("Developing the concept proposal", "C#")
-			.replace("A short path from the early sketch to a clear proposal.", "For values where x < 1.");
-		const html = renderToStaticMarkup(<KeatingOpenUIRenderer program={program} metadata={metadata} sourceComplete />);
-		expect(html).toContain("C++");
-		expect(html).toContain("C#");
-		expect(html).toContain("x &lt; 1");
-		expect(html).toContain("x &gt; 1");
-	});
-
-	test.each([
-		"Study plan — Developing the concept proposal",
-		"Study plan - Developing the concept proposal",
-		"Developing the concept proposal — Study plan",
-		"Developing the concept proposal: Lesson plan",
-	])("deduplicates conventional plan separators in %s", surfaceTitle => {
-		const html = renderToStaticMarkup(<KeatingOpenUIRenderer program={plan(surfaceTitle, "")} metadata={metadata} sourceComplete />);
-		expect(count(html, "Developing the concept proposal")).toBe(1);
-		expect(html).not.toContain("lesson-document__title");
-	});
+test("compiled OpenUI keeps the surface lede when the plan has no overview", () => {
+	const program = plan("Developing the concept proposal", "");
+	const html = renderToStaticMarkup(<KeatingOpenUIRenderer program={program} metadata={metadata} sourceComplete />);
+	expect(count(html, "Developing the concept proposal")).toBe(1);
+	expect(html).toContain("A short path from the early sketch");
 });
