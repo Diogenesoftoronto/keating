@@ -2728,13 +2728,14 @@ function replyFailureMetadata(msg: any, status: ReplyStatus, isLastMessage: bool
   const llmFailure = incomplete
     ? classifyLlmError(msg.errorMessage ?? (cancelled ? "Request aborted" : "Assistant response failed"))
     : null;
-  const retryable = isLastMessage && incomplete && !NOT_RETRYABLE.has(llmFailure?.category ?? "");
+  const hostedFailure = msg.stopReason === "error" ? readHostedFailure(msg.errorMessage) : undefined;
+  const retryable = isLastMessage && incomplete && (hostedFailure?.wallet || !NOT_RETRYABLE.has(llmFailure?.category ?? ""));
   if (!authError && !llmFailure && !retryable && msg.__keatingPrefillStatus !== true) return undefined;
   return {
     custom: {
       keatingAuthError: authError,
       keatingLlmFailure: llmFailure,
-      keatingProvider: readHostedFailure(msg.errorMessage) ? "notorganic" : msg.provider ?? fallbackProvider,
+      keatingProvider: hostedFailure ? "notorganic" : msg.provider ?? fallbackProvider,
       keatingFailureMessage: msg.errorMessage,
       keatingFailedLastTurn: isLastMessage && incomplete,
       keatingRetryAttempts: typeof msg.__keatingRetryAttempts === "number" ? Math.max(1, Math.round(msg.__keatingRetryAttempts)) : 1,

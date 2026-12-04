@@ -430,6 +430,9 @@ try {
 		assert.equal(await confirmedTab.getByText(prompt, { exact: true }).count(), 1);
 		assert.equal(await recovery.getByText(/Private fixture provider detail/).count(), 0);
 		assert.equal(await recovery.getByRole("button", { name: /Choose .*model/ }).count(), 0);
+		if (tutorErrorCode === "insufficient_funds") {
+			assert.equal(await recovery.getByRole("button", { name: "Retry response" }).count(), 1);
+		}
 		assert.ok(tutorModels.length > 0);
 		assert.deepEqual(failures, []);
 		assert.deepEqual([...blockedRequests], []);

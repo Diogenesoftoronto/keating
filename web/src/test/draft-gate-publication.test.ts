@@ -201,6 +201,10 @@ test.each([
       expect(terminal?.usage.output).toBeGreaterThan(0);
       expect(fixture.state.callCount).toBe(3);
       expect(receipts).toHaveLength(0);
+      if (scenario.code === "insufficient_funds") {
+        const rows = projectThreadMessages(null, [{ role: "user", timestamp: 1, content: query }, terminal!], false, false, undefined);
+        expect(rows.at(-1)?.metadata?.custom?.keatingRetryable).toBe(true);
+      }
       return;
     }
     expect(receipts).toHaveLength(1);
