@@ -149,6 +149,22 @@ describe("PostHog analytics privacy", () => {
 		});
 	}
 
+	// V2 review of 69893edf: pin the documented edges of the decoded matching.
+	test("leaves an encoded copy of another private route as written (documented limit)", () => {
+		expect(sanitizeReplayRequest({ name: "/%2Fs%2Fsynthetic-share" }).name).toBe("/%2Fs%2Fsynthetic-share");
+		const note = "go back with ?to=%2Fs%2Fsynthetic-share";
+		const event = sanitizePostHogEvent({ event: "note", properties: { note } } as any)!;
+		expect((event.properties as Record<string, unknown>).note).toBe(note);
+	});
+
+	test("removes encoded text running on from a token, and keeps literal parameters after it", () => {
+		expect(sanitizeReplayRequest({ name: "/rooms/join%2Fsynthetic%26next%3D1&b=2" }).name).toBe("/rooms/join%2F:token&b=2");
+	});
+
+	test("ends a token at a separator encoded no deeper than the one before it", () => {
+		expect(sanitizeReplayRequest({ name: "/%252Frooms%252Fjoin%252Fsyn%2Fthetic" }).name).toBe("/%252Frooms%252Fjoin%252F:token%2Fthetic");
+	});
+
 	test("keeps the rest of a masked path, and unmasked paths, as they were", () => {
 		expect(analyticsPath("/Courses/Course-123/Settings")).toBe("/courses/:courseId/Settings");
 		expect(analyticsPath("/rooms/join/private%2Ftoken")).toBe("/rooms/join/:token");
