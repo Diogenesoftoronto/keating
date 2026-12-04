@@ -7,8 +7,11 @@ import { setProvider, useModel, useTool } from "../../../spikes/flue-host/node_m
 import { start } from "../../../spikes/flue-host/node_modules/@flue/runtime/dist/node/index.mjs";
 import { createAgentRouter } from "../../../spikes/flue-host/node_modules/@flue/runtime/dist/routing.mjs";
 import { projectThreadMessages } from "../components/AssistantChatPanel";
+import { makeUserTextMessage } from "../components/chat/user-message";
+import { learningMessageId } from "../keating/learning-intelligence/source-navigation";
 import { retryLastTurn } from "../hooks/agent/panel-callbacks";
 import { FlueConversation } from "../keating/flue/conversation";
+import { attachmentText } from "../keating/attachment-text";
 import { readCheckpoint, writeCheckpoint } from "../keating/flue/persistence";
 import type { FlueTransport } from "../keating/flue/transport";
 import { hostedFailureMarker } from "../notorganic-provider/gateway-failure";
@@ -118,6 +121,79 @@ async function openRetryFixture(replies: readonly FixtureReply[]) {
   };
   return { runtime, chat, ready, reload, get responseIndex() { return responseIndex; }, get toolExecutions() { return toolExecutions; } };
 }
+
+test("Flue shows learner attachments and only saved matching previews before and after reopening", async () => {
+  const fixture = await openRetryFixture([
+    { text: "First answer", stopReason: "stop" },
+    { text: "Second answer", stopReason: "stop" },
+  ]);
+  const first = attachmentText("notes.pdf", "application/pdf", '<page number="1">Evidence</page>', "xml");
+  const second = attachmentText("scan.pdf", "application/pdf", '<page number="1">Other evidence</page>', "xml");
+  const preview = "data:image/jpeg;base64,/9j/4AAQSkZJRgABAQ==";
+  const contents = [
+    fauxText("Read these pages."),
+    { ...fauxText(first), keatingPreview: preview },
+    fauxText(second),
+  ];
+  let conversation = fixture.chat();
+  try {
+    fixture.ready(conversation);
+    await conversation.sendPrepared({ role: "user", content: contents, timestamp: Date.now() }, async () => {});
+    const check = () => {
+      const rows = projectThreadMessages(conversation, conversation.context.messages, false, false, undefined);
+      expect(rows.find(row => row.role === "user")?.content).toEqual([
+        { type: "text", text: "Read these pages." },
+        { type: "file", filename: "notes.pdf", mimeType: "application/pdf;keating-detail=PDF%2C%201%20page", data: preview },
+        { type: "file", filename: "scan.pdf", mimeType: "application/pdf;keating-detail=PDF%2C%201%20page", data: "" },
+      ]);
+    };
+    check();
+    conversation = await fixture.reload(conversation);
+    fixture.ready(conversation);
+    await conversation.send("What does it say?");
+    check();
+  } finally {
+    await conversation.dispose();
+    await fixture.runtime.stop();
+  }
+});
+
+test.each([
+  { example: '<attachment name="notes.txt" type="text/plain">', form: "incomplete" },
+  { example: '<attachment name="notes.txt" type="text/plain">example</attachment>', form: "complete" },
+])("Flue links an attachment-only learner source and preserves $form typed markup", async ({ example }) => {
+  const fixture = await openRetryFixture([
+    { text: "First answer", stopReason: "stop" },
+    { text: "Second answer", stopReason: "stop" },
+    { text: "Third answer", stopReason: "stop" },
+  ]);
+  let conversation = fixture.chat();
+  try {
+    fixture.ready(conversation);
+    const original: AgentMessage = { role: "user", timestamp: Date.now(),
+      content: [fauxText(attachmentText("notes.pdf", "application/pdf", '<page number="1">Evidence</page>', "xml"))] };
+    await conversation.sendPrepared(original, async () => {});
+    const plainText = `Explain this literal tag: ${example} and keep these words.`;
+    const typed = makeUserTextMessage(plainText);
+    await conversation.sendPrepared(typed, async () => {});
+    const check = () => {
+      const rows = projectThreadMessages(conversation, conversation.context.messages, false, false, undefined);
+      const [first, second] = rows.filter(row => row.role === "user");
+      expect(first?.content).toMatchObject([{ type: "file", filename: "notes.pdf" }]);
+      expect(first?.metadata?.custom?.keatingLearningSourceIds).toEqual([learningMessageId(original, 0)]);
+      expect(second?.content).toEqual([{ type: "text", text: plainText }]);
+      expect(second?.metadata?.custom?.keatingLiteralAttachmentText).toBe(true);
+    };
+    check();
+    conversation = await fixture.reload(conversation);
+    fixture.ready(conversation);
+    await conversation.send("Can you check both earlier turns?");
+    check();
+  } finally {
+    await conversation.dispose();
+    await fixture.runtime.stop();
+  }
+});
 
 const retryRefs = () => ({ untrustedSearchProvenanceRef: { current: false }, analyticsTurnIndexRef: { current: 0 } }) as Parameters<typeof retryLastTurn>[0];
 

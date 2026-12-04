@@ -51,7 +51,7 @@ import { receiptTimestamps, TurnProcessSummary, TurnProgressCard, useSearchStepC
 import { clearTeachingDraftContents, getTeachingDraftStatus, subscribeTeachingDraftStatus, teachingDraftIsActive } from "../keating/judgement/draft-status";
 import { applyLandingDraft } from "../lib/landing-draft";
 import { prepareAudioAttachment } from "../lib/audio-attachment";
-import type { FlueConversation } from "../keating/flue/conversation";
+import type { FlueConversation, KeatingFlueConversationMessage } from "../keating/flue/conversation";
 import {
   createContext,
   forwardRef,
@@ -549,7 +549,10 @@ function StreamingTextPart({
 }) {
   const posthog = usePostHog();
   const messageId = useAuiState(({ message }) => message.id);
-  const messageRole = useAuiState(({ message }) => message.role);
+  const presentation = useAuiState(({ message }) => message.metadata.custom?.keatingLiteralAttachmentText === true
+    ? "literal-learner-text" : message.role);
+  const literalAttachmentText = presentation === "literal-learner-text";
+  const messageRole = literalAttachmentText ? "user" : presentation;
   const messageCreatedAt = useAuiState(({ message }) => message.createdAt);
 	const sessionId = useContext(OpenUISessionScopeContext);
   const developerMode = useContext(DeveloperChatDetails);
@@ -665,6 +668,8 @@ function StreamingTextPart({
   if (messageRole === "user" && visibleText.includes("<!-- keating-quotes")) {
     return <LearnerQuotedText text={visibleText} />;
   }
+
+  if (literalAttachmentText) return <span>{visibleText}</span>;
 
   const learnerResponse = parseLearnerResponse(visibleText);
   if (learnerResponse) {
@@ -2452,7 +2457,7 @@ const MESSAGE_PART_COMPONENTS = {
 };
 type MessagePartComponents = typeof MESSAGE_PART_COMPONENTS;
 
-function assistantContentFromAgentContent(content: unknown) {
+function assistantContentFromAgentContent(content: unknown, formatAttachments = true) {
   if (typeof content === "string")
     return [{ type: "text" as const, text: content }];
   if (!Array.isArray(content)) return [{ type: "text" as const, text: "" }];
@@ -2463,6 +2468,7 @@ function assistantContentFromAgentContent(content: unknown) {
   return content
     .flatMap((part: any): LearnerPart | LearnerPart[] => {
       if (part?.type === "text") {
+        if (!formatAttachments) return { type: "text" as const, text: part.text ?? "" };
         // An attached file shows as the file (and its first page, when one was drawn), not its extracted text.
         const segments = attachmentSegments(part.text ?? "");
         // The picture belongs to the one file this part was made for.
@@ -2779,15 +2785,20 @@ function toolResultRow(msg: any, index: number, createdAt: Date): ThreadMessageL
 
 function learnerRow(message: AgentMessage, index: number, createdAt: Date): ThreadMessageLike {
   const msg = message as any;
+  const textOnly = msg.keatingTextOnlyComposer === true;
+  const content = assistantContentFromAgentContent(msg.content, !textOnly);
+  const literalAttachmentText = textOnly && content.some(part => part.type === "text" && part.text.includes('<attachment name="'));
+  const privateFork = isPrivateForkContextMessage(message);
   return {
     id: `user-${index}-${msg.timestamp ?? ""}`,
     role: "user",
     createdAt,
-    content: assistantContentFromAgentContent(msg.content),
+    content,
     // Presentation metadata only: preserve the full user-role seed for the model.
-    ...(isPrivateForkContextMessage(message) ? {
-      metadata: { custom: { keatingPrivateFork: msg.keatingPrivateFork } },
-    } : {}),
+    ...(privateFork || literalAttachmentText ? { metadata: { custom: {
+      ...(privateFork ? { keatingPrivateFork: msg.keatingPrivateFork } : {}),
+      ...(literalAttachmentText ? { keatingLiteralAttachmentText: true } : {}),
+    } } } : {}),
   };
 }
 
@@ -2807,9 +2818,19 @@ function toAssistantMessage(
 }
 
 /** Render the SDK projection directly: stable Flue identities and explicit tool states. */
-function flueThreadMessage(message: FlueConversationMessage, running: boolean): ThreadMessageLike {
+function flueThreadMessage(message: KeatingFlueConversationMessage, running: boolean): ThreadMessageLike {
+  let literalAttachmentText = false;
   const content = message.parts.flatMap((part): any[] => {
-    if (part.type === "text") return assistantTextParts(part.text);
+    if (part.type === "text") {
+      if (message.role === "user" && part.text.includes('<attachment name="')) {
+        if (message.keatingLiteralAttachmentText || !part.text.includes("</attachment>")) {
+          literalAttachmentText = true;
+          return [{ type: "text", text: part.text }];
+        }
+        return assistantContentFromAgentContent(message.keatingLearnerText ?? [part]);
+      }
+      return assistantTextParts(part.text);
+    }
     if (part.type === "reasoning") return [{ type: "reasoning", text: part.text }];
     if (part.type === "file" && part.url) return part.mediaType?.startsWith("audio/")
       ? [{type: "file", mimeType: part.mediaType, data: part.url, filename: part.filename}]
@@ -2831,7 +2852,9 @@ function flueThreadMessage(message: FlueConversationMessage, running: boolean): 
     ...(typeof message.metadata?.timestamp === "number" ? { createdAt: new Date(message.metadata.timestamp) } : {}),
     ...(message.role !== "user" ? { status: failed ? { type: "incomplete", reason: failed === "aborted" ? "cancelled" : "error" } :
       active ? { type: "running" } : { type: "complete", reason: "stop" } } : {}),
-    metadata: { custom: { ...message.metadata, keatingRetryable: !!failed } },
+    metadata: { custom: { ...message.metadata, keatingRetryable: !!failed,
+      ...(literalAttachmentText ? { keatingLiteralAttachmentText: true } : {}),
+    } },
   } as ThreadMessageLike;
 }
 
@@ -3151,11 +3174,12 @@ export function projectThreadMessages(
   provider: string | undefined,
 ): ThreadMessageLike[] {
   const native = agent?.getSnapshot().conversation;
-  const decorate = (rows: ThreadMessageLike[], nativeMessages?: readonly FlueConversationMessage[]): ThreadMessageLike[] => {
+  const decorate = (rows: ThreadMessageLike[], nativeMessages?: readonly KeatingFlueConversationMessage[]): ThreadMessageLike[] => {
     const originals = agent?.context.messages ?? messages;
-    const nativeParts = new Map(nativeMessages?.map(message => [message.id, message.parts] as const));
+    // Cards are only for display. Learning sources still refer to the original raw text.
+    const nativeParts = new Map(nativeMessages?.map(message => [message.id, message.keatingLearnerText ?? message.parts] as const));
     const sourceRows = rows.map(row => {
-      const parts = row.id && row.role === "assistant" ? nativeParts.get(row.id) : undefined;
+      const parts = row.id ? nativeParts.get(row.id) : undefined;
       return parts ? { ...row, content: parts } : row;
     });
     const sourceIds = learningRowSourceIds(sourceRows, originals);
@@ -4434,7 +4458,7 @@ function AssistantMessage({
   const outputLimit = draftFailureReachedOutputLimit(failureMessage);
   const explainingSavedGrade = failureMessage?.startsWith(SAVED_GRADE_EXPLANATION_NOTICE) === true;
   const confirmHostedEmail = hostedFailure?.code === "email_not_verified";
-  const missingHostedProof = hostedFailure?.code === "verification_proof_missing";
+  const reconnectHostedAccount = hostedFailure?.code === "verification_unknown" || hostedFailure?.code === "verification_proof_missing";
   const creditFailure = provider === "notorganic" && !hostedFailure && llmFailure?.category === "billing";
   const retryAttempts = useAuiState(
     ({ message }) =>
@@ -4565,14 +4589,14 @@ function AssistantMessage({
               diagnostics={diagnostics && <ErrorDiagnosticsActions summary={diagnostics} />}
             /> : hostedFailure ? <FailedResponseRecovery
               title={confirmHostedEmail ? hostedFailure.message : hostedFailure.wallet ? "Not Organic wallet needs attention"
-                : hostedFailure.code === "verification_unknown" || missingHostedProof ? "Let’s reconnect"
+                : reconnectHostedAccount ? "Let’s reconnect"
                 : hostedFailure.code === "request_failed" ? "Not Organic request failed" : "Keating’s model provider is unavailable"}
               recovery={[
                 confirmHostedEmail ? "Follow the confirmation link from Not Organic, then return to Keating." : hostedFailure.message,
                 hostedFailure.supportId ? `Support reference ${hostedFailure.supportId}.` : "",
               ].filter(Boolean).join(" ")}
-              onRetry={confirmHostedEmail || missingHostedProof ? undefined : retry}
-              accountAction={(confirmHostedEmail || missingHostedProof) && failedLastTurn
+              onRetry={confirmHostedEmail || reconnectHostedAccount ? undefined : retry}
+              accountAction={(confirmHostedEmail || reconnectHostedAccount) && failedLastTurn
                 ? { label: confirmHostedEmail ? "Open Not Organic email recovery" : "Sign in again",
                   run: () => { void onAuthError("notorganic"); } }
                 : hostedFailure.wallet && failedLastTurn ? { label: "View Not Organic account",

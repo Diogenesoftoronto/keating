@@ -3,6 +3,12 @@ export const verificationCopy = {
 	email_not_verified: "Confirm your email to get started.",
 	verification_unknown: "We couldn’t check your email confirmation status. Try signing in again.",
 };
+/** Only contract status/code pairs revoke the current browser capability. */
+export function isVerificationDenialCode(code: unknown, status: number | undefined): code is keyof typeof verificationCopy {
+	return (status === 403 && code === "email_not_verified")
+		|| ((status === 503 || status === 412) && code === "verification_unknown");
+}
+
 export const walletCopy = {
 	insufficient_funds: "Your Not Organic wallet doesn’t have enough credit to continue.",
 	outstanding_balance: "Settle the outstanding balance in your Not Organic wallet to continue.",

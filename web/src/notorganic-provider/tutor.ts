@@ -1,11 +1,8 @@
-import { NotOrganicPublicClient, publicClientConfig, publicClientMaxCostMicrousd, type NotOrganicProviderSession } from "./public-client";
+import { NotOrganicPublicClient, publicClientConfig, publicClientMaxCostMicrousd } from "./public-client";
 import { TUTOR_CONSULTATION_SCOPE, tutorConsultationInput, tutorConsultationResult, type TutorConsultationResult } from "../../../shared/tutor-consultation";
 
-interface TutorTransport {
-  getSession(): NotOrganicProviderSession | null;
-  activeSession(): Promise<NotOrganicProviderSession | null>;
-  headersFor(method: string, url: string, initial?: HeadersInit): Promise<Headers>;
-}
+type TutorTransport = Pick<NotOrganicPublicClient, "getSession" | "activeSession" | "headersFor">
+  & Partial<Pick<NotOrganicPublicClient, "observeVerificationResponse">>;
 
 /** One consultation, one signed attempt. Provider secrets remain in the gateway. */
 export class TutorConsultationClient {
@@ -42,7 +39,9 @@ export class TutorConsultationClient {
     const response = await this.fetcher(url, { method: "POST", headers, body: JSON.stringify(body), signal });
     sameAccount();
     if (!response.ok) {
+      const denial = await this.transport.observeVerificationResponse?.(response, headers.get("authorization"));
       await response.body?.cancel();
+      if (denial) throw denial;
       throw new Error(response.status === 401 || response.status === 403
         ? "Reconnect Not Organic with Ampersand Tutor permission. This consultation was not retried."
         : `Tutor consultation failed (${response.status}). It was not retried; its billing outcome may require checking Not Organic usage.`);

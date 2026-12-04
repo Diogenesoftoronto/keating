@@ -1,6 +1,6 @@
 /** Wire adapter for the NotOrganic invite, verification and authorization contract. */
 import { appAuthorizationReturnTo, NotOrganicPublicClientError } from "./public-client";
-import { hostedFailureMarker, hostedRequestFailedCopy, providerCopy, validSupportId, verificationCopy, walletCopy } from "./gateway-failure";
+import { hostedFailureMarker, hostedRequestFailedCopy, isVerificationDenialCode, providerCopy, validSupportId, verificationCopy, walletCopy } from "./gateway-failure";
 
 export interface NotOrganicAuthorizationContinuation {
 	invite?: string;
@@ -26,6 +26,19 @@ const inviteCopy = {
 	invite_expired: "This invite has expired. Ask for a new invite.",
 	invite_already_redeemed: "This invite was already used by another account. Use the original account or ask for a new invite.",
 };
+export type InviteRetirement = keyof typeof inviteCopy | "redeemed";
+
+export function isTerminalInviteRefusal(code: string): code is keyof typeof inviteCopy {
+	return Object.hasOwn(inviteCopy, code);
+}
+
+export function retiredInviteFailure(retirement: InviteRetirement, returnTo: string): NotOrganicAuthorizationError {
+	const code = retirement === "redeemed" ? "invite_already_redeemed" : retirement;
+	const message = retirement === "redeemed" ? "This invite has already been used. Sign in with the account that used it, or enter another invite."
+		: inviteCopy[retirement];
+	return new NotOrganicAuthorizationError(code, message, { returnTo }, {});
+}
+
 const copy = {
 	...verificationCopy, ...inviteCopy, ...walletCopy, ...providerCopy,
 	invalid_authorization: "Your Not Organic sign-in expired or was rejected. Try signing in again.",
@@ -56,20 +69,23 @@ function singleParameter(search: URLSearchParams, field: string): string | undef
 	return values.length === 1 ? values[0] : undefined;
 }
 
-export function inviteEntry(search: URLSearchParams, pending?: { invite: string; returnTo?: string }): { invite?: string; returnTo?: string; afterConfirmation: boolean } | null {
+export function inviteEntry(search: URLSearchParams, pending?: { invite: string; returnTo?: string; afterConfirmation?: boolean }): { invite?: string; returnTo?: string; afterConfirmation: boolean } | null {
+	const held = singleParameter(search, "newInvite") === "1" ? undefined : pending;
 	const afterConfirmation = singleParameter(search, "confirmed") === "1";
 	if (search.has("confirmation_error") || search.has("error")) return null;
 	if (!afterConfirmation && (search.has("state") || search.has("code") || !search.has("invite"))) return null;
 	const invite = readInvite(search);
 	return {
-		invite: invite ?? pending?.invite,
-		returnTo: appAuthorizationReturnTo(singleParameter(search, "returnTo")) ?? (search.has("returnTo") ? undefined : pending?.returnTo),
-		afterConfirmation: afterConfirmation && Boolean(invite ?? pending?.invite),
+		invite: invite ?? held?.invite,
+		returnTo: appAuthorizationReturnTo(singleParameter(search, "returnTo")) ?? (search.has("returnTo") ? undefined : held?.returnTo),
+		afterConfirmation: (afterConfirmation || (!invite && held?.afterConfirmation === true)) && Boolean(invite ?? held?.invite),
 	};
 }
 
-export function inviteEntryHref(returnTo: string): string {
-	return `/notorganic/callback?${new URLSearchParams({ invite: "", returnTo })}`;
+export function inviteEntryHref(returnTo: string, options: { fresh?: boolean } = {}): string {
+	const search = new URLSearchParams({ invite: "", returnTo });
+	if (options.fresh) search.set("newInvite", "1");
+	return `/notorganic/callback?${search}`;
 }
 
 export function addInviteParameters(url: URL, invite: string, returnTo: string, redirectUri: string): void {
@@ -118,7 +134,9 @@ export function authorizationFailure(
 	const envelope = record(payload);
 	const error = record(envelope.error);
 	const value = responseCode(envelope, error);
-	const code = typeof value === "string" && Object.hasOwn(copy, value)
+	const mismatchedVerification = typeof value === "string" && Object.hasOwn(verificationCopy, value)
+		&& options.status !== undefined && !isVerificationDenialCode(value, options.status);
+	const code = typeof value === "string" && Object.hasOwn(copy, value) && !mismatchedVerification
 		? value as keyof typeof copy
 		: options.status === 402 ? "insufficient_funds" : "connection_failed";
 	const fallback = value === VERIFICATION_IN_PROGRESS ? hostedRequestFailedCopy : options.fallback;
@@ -133,7 +151,8 @@ export function authorizationFailure(
 		emailHint: typeof hint === "string" && hint.length <= 254 ? hint : undefined,
 	} : {};
 	const continuation = returnTo ? { ...options.continuation, returnTo } : options.continuation;
-	return new NotOrganicAuthorizationError(code, message, continuation, recovery, supportId, options.status);
+	return new NotOrganicAuthorizationError(code, message,
+		isTerminalInviteRefusal(code) ? { returnTo: continuation.returnTo } : continuation, recovery, supportId, options.status);
 }
 
 export function callbackAuthorizationFailure(

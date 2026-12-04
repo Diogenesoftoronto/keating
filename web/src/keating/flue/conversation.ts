@@ -5,6 +5,7 @@ import {
   type FlueClient,
   type AgentConversationObservation,
   type FlueConversationState,
+  type FlueConversationMessage,
 } from "@flue/sdk";
 import {
   type AgentOptions,
@@ -17,6 +18,7 @@ import {
   validateToolArguments,
   type AssistantMessage,
   type ImageContent,
+  type TextContent,
   type ToolResultMessage,
   type AssistantMessageEvent,
   type Api,
@@ -145,6 +147,26 @@ export function audioPlaybackParts(message: AgentMessage | undefined) {
   })) : [];
 }
 
+export type KeatingFlueConversationMessage = FlueConversationMessage & {
+  /** Locally saved attachment source, separate from Flue's model submission. */
+  keatingLearnerText?: TextContent[];
+  keatingLiteralAttachmentText?: true;
+};
+type KeatingFlueConversationState = FlueConversationState & { messages: KeatingFlueConversationMessage[] };
+
+function learnerAttachmentSource(message: FlueConversationMessage, user: AgentMessage):
+  Pick<KeatingFlueConversationMessage, "keatingLearnerText" | "keatingLiteralAttachmentText"> | undefined {
+  if (user.role !== "user" || !Array.isArray(user.content)) return;
+  const body = message.parts.find(part => part.type === "text");
+  if (!body?.text.includes('<attachment name="') || message.parts.filter(part => part.type === "text").length !== 1) return;
+  const savedText = user.content.filter(part => part.type === "text");
+  if (savedText.map(part => part.text).join("\n") !== body.text) return;
+  return {
+    keatingLearnerText: savedText,
+    ...("keatingTextOnlyComposer" in user && user.keatingTextOnlyComposer === true ? { keatingLiteralAttachmentText: true } : {}),
+  };
+}
+
 /** Application conversation controller. UI state comes directly from Flue SDK observation. */
 export class FlueConversation {
   readonly chatRuntime = "flue-nodepod";
@@ -155,7 +177,7 @@ export class FlueConversation {
   private native?: FlueConversationState;
   private pendingDelivery?: { message: AgentMessage; knownUserIds: Set<string> };
   private view = {
-    conversation: undefined as FlueConversationState | undefined,
+    conversation: undefined as KeatingFlueConversationState | undefined,
     running: false,
     error: undefined as string | undefined,
   };
@@ -236,8 +258,10 @@ export class FlueConversation {
       ...this.native,
       messages: this.native.messages.map((message) => {
         const user = message.role === "user" ? users[userIndex++] : undefined;
+        const attachmentSource = user ? learnerAttachmentSource(message, user) : undefined;
         return {
           ...message,
+          ...attachmentSource,
           ...(user ? { metadata: { ...message.metadata, timestamp: (user as { timestamp?: number }).timestamp } } : {}),
           parts: [
             ...message.parts.map((part) => part.type === "file" && part.url ? { ...part, url: this.files.get(part.url) ?? part.url } : part),

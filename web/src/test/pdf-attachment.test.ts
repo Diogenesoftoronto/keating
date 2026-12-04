@@ -58,6 +58,12 @@ test("an attached PDF gives the model its text and the chat a picture of page 1"
 async function firstPageCase() {
 	const file = Object.assign(new Blob([tinyPdf(["Concept Proposal: Keating", "Second page"])], { type: "application/pdf" }), { name: "draft.pdf" });
 	const { text } = await readPdfAttachment(file);
+	const arrayBuffer = file.arrayBuffer.bind(file);
+	file.arrayBuffer = async () => {
+		// Initial PDF worker data may take longer than the old inline Send budget.
+		await new Promise(resolve => setTimeout(resolve, 650));
+		return await arrayBuffer();
+	};
 	const preview = await readPdfPreview(file, { signal: new AbortController().signal, createCanvas: nodeCanvas });
 	expect(text).toContain("Concept Proposal: Keating");
 	expect(text).toContain('<page number="2">');

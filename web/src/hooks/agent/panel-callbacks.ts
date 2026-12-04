@@ -135,7 +135,7 @@ function credentialCallbacks({
       if (!isCurrent()) return false;
       if (apiKey && !needsModelConsent) return true;
       if (!apiKey && isNotOrganicProvider(provider)) {
-        const verification = await notOrganicPublicClient()?.unprovenRefreshFailure();
+        const verification = await notOrganicPublicClient()?.verificationRecovery();
         if (!isCurrent()) return false;
         const failure = rejectedHostedRequest(verification);
         if (failure) throw new Error(failure.message);

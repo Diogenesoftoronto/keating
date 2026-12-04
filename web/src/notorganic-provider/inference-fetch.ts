@@ -4,7 +4,7 @@ import { hostedFailureMarker } from "./gateway-failure";
 
 /** One logical inference request; each transport attempt gets a fresh DPoP proof. */
 export function createNotOrganicInferenceFetch(
-	client: Pick<NotOrganicPublicClient, "headersFor">,
+	client: Pick<NotOrganicPublicClient, "headersFor"> & Partial<Pick<NotOrganicPublicClient, "recordVerificationDenial">>,
 	requestUrl: string,
 	options: { fetch?: typeof globalThis.fetch; idempotencyKey: string; maxCostMicrousd: number },
 ): typeof globalThis.fetch {
@@ -45,6 +45,7 @@ export function createNotOrganicInferenceFetch(
 		const unexpectedOverlap = isVerificationOverlap(body, response.status);
 		if (response.status === 409 && !unexpectedOverlap) return response;
 		const failure = gatewayAuthorizationFailure(body, response, "");
+		client.recordVerificationDenial?.(failure, headers.get("authorization"));
 		const code = tinkerBilling ? hostedInklingBillingCode : unexpectedOverlap ? "request_failed" : failure.code;
 		const message = hostedFailureMarker(tinkerBilling ? "provider_billing_error" : code, failure.supportId);
 		if (!message) return response;
