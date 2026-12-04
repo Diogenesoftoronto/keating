@@ -25,7 +25,21 @@ import {
 import { FlueTransport, type FlueConfiguration } from "./transport";
 import { toModelMessages } from "./model-messages";
 import { prepareSubmittedGradeExecution } from "../judgement/submitted-grade-execution";
-import { learnerTurnFailedBeforeSubmission } from "../../hooks/session-recovery";
+import { isRetryableAssistantMessage, learnerTurnFailedBeforeSubmission } from "../../hooks/session-recovery";
+
+type LegacyRow = { message: AgentMessage; source: AgentMessage | undefined };
+
+function legacyRowKey(message: AgentMessage): string {
+  return `${message.role}:${"timestamp" in message ? message.timestamp : ""}`;
+}
+
+function sameSavedLegacyRow(snapshot: AgentMessage, source: AgentMessage): boolean {
+  if (snapshot.role === "assistant" && source.role === "assistant" && (snapshot.stopReason !== source.stopReason
+    || snapshot.errorMessage !== source.errorMessage || learnerTurnFailedBeforeSubmission(snapshot) !== learnerTurnFailedBeforeSubmission(source))) return false;
+  const before = "content" in snapshot ? snapshot.content : undefined;
+  const after = "content" in source ? source.content : undefined;
+  return before === after || JSON.stringify(before) === JSON.stringify(after);
+}
 
 type MutableState = { -readonly [K in keyof AgentState]: AgentState[K] };
 type Subscriber = (
@@ -149,25 +163,37 @@ export class FlueConversation {
   private get legacySnapshot(): AgentMessage[] {
     return (this.bridge?.legacyMessages ?? this.initialHistory) as AgentMessage[];
   }
-  private legacyRows(): { message: AgentMessage; source: AgentMessage | undefined }[] {
+  private legacyRows(): LegacyRow[] {
+    const snapshot = this.legacySnapshot;
+    const sources = this.initialHistorySources;
+    if (this.legacyMapping?.snapshot === snapshot && this.legacyMapping.sources === sources) return this.legacyMapping.rows;
+    const available = new Map<string, AgentMessage[]>();
+    for (const source of sources) {
+      const key = legacyRowKey(source);
+      const bucket = available.get(key);
+      if (bucket) bucket.push(source);
+      else available.set(key, [source]);
+    }
     const retired = new Set<number>();
     let learner: number | undefined;
-    const rows = this.legacySnapshot.map((message, index) => {
-      const source = this.initialHistorySources[index];
+    const rows = snapshot.map((message, index) => {
+      const bucket = available.get(legacyRowKey(message));
+      const match = bucket?.findIndex(source => sameSavedLegacyRow(message, source)) ?? -1;
+      const source = match < 0 ? undefined : bucket?.splice(match, 1)[0];
       if (message.role === "user" || message.role === "user-with-attachments") learner = index;
       if (message.role === "assistant") {
-        // The checkpoint can still have an undelivered pair after Retry moved
-        // the learner into native history. A new row at that index is not its copy.
-        if (learnerTurnFailedBeforeSubmission(message) && (source?.role !== "assistant"
-          || !learnerTurnFailedBeforeSubmission(source) || source.timestamp !== message.timestamp || source.errorMessage !== message.errorMessage)) {
-          if (learner !== undefined) retired.add(learner);
+        // Retry replaced this failure in the saved transcript while the old
+        // checkpoint retained it. Unsent learners were also delivered anew.
+        if (!source && sources.length && isRetryableAssistantMessage(message)) {
           retired.add(index);
+          if (learner !== undefined && learnerTurnFailedBeforeSubmission(message)) retired.add(learner);
         }
         learner = undefined;
       }
       return { message, source };
-    });
-    return rows.filter((_, index) => !retired.has(index));
+    }).filter((_, index) => !retired.has(index));
+    this.legacyMapping = { snapshot, sources, rows };
+    return rows;
   }
   get legacyMessages(): AgentMessage[] {
     if (!this.legacySnapshot.length) return [];
@@ -185,6 +211,7 @@ export class FlueConversation {
   private initialHistory: AgentMessage[];
   // The snapshot is cloned, so keep the original identities that it copied.
   private initialHistorySources: AgentMessage[];
+  private legacyMapping?: { snapshot: AgentMessage[]; sources: AgentMessage[]; rows: LegacyRow[] };
   private recorded = new WeakSet<object>();
   private files = new Map<string, string>();
   private loadingFiles = new Set<string>();

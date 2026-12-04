@@ -451,3 +451,55 @@ test.each(["stop", "error"] as const)("Flue retires the copied preflight turn af
     else Reflect.deleteProperty(globalThis, "indexedDB");
   }
 }, 15_000);
+
+test.each([
+  { failures: 1, final: "stop" }, { failures: 1, final: "error" }, { failures: 2, final: "stop" },
+] as const)("Flue reopens a copied $failures-error suffix after a $final retry without retagging later audio", async ({ failures, final }) => {
+  const oldIndexedDb = Object.getOwnPropertyDescriptor(globalThis, "indexedDB");
+  Object.defineProperty(globalThis, "indexedDB", { configurable: true, value: new IDBFactory() });
+  const fixture = await openRetryFixture([
+    final === "stop" ? { text: "Restored first answer", stopReason: final }
+      : { text: "", stopReason: final, errorMessage: "Restored first attempt failed." },
+    { text: "Answer to the second question", stopReason: "stop" }, { text: "Answer to the third question", stopReason: "stop" },
+  ]);
+  const first = { role: "user", content: "First saved question", timestamp: Date.now() - 60_000 } as const;
+  const oldFailures = Array.from({ length: failures }, (_, index): AssistantMessage => ({ ...fauxAssistantMessage(""),
+    stopReason: "error", errorMessage: `Superseded failure ${index + 1}.`, timestamp: first.timestamp + index + 1,
+  }));
+  let conversation = fixture.chat([first, ...oldFailures]);
+  const record = (text: string, audio: string, timestamp: number): AgentMessage => ({ role: "user", timestamp,
+    content: [fauxText(text), { type: "audio", mimeType: "audio/webm", data: audio, filename: "question.webm", sendToModel: false }],
+  } as AgentMessage);
+  const second = record("Recorded second question", "AQ==", first.timestamp + 1_000);
+  const third = record("Recorded third question", "Ag==", first.timestamp + 2_000);
+  try {
+    const legacy = conversation.legacyMessages;
+    await writeCheckpoint(conversation.sessionId, { bytes: new Uint8Array(), savedAt: Date.now(), interrupted: false, legacyMessages: legacy });
+    fixture.ready(conversation, legacy);
+    await retryLastTurn(retryRefs(), conversation, async () => {});
+    fixture.ready(conversation, legacy);
+    await conversation.send(second);
+    conversation = await fixture.reload(conversation);
+    const checkpoint = await readCheckpoint(conversation.sessionId);
+    expect(checkpoint?.legacyMessages).toHaveLength(failures + 1);
+    fixture.ready(conversation, checkpoint?.legacyMessages as AgentMessage[]);
+    await conversation.send(third);
+    const nativeUsers = conversation.getSnapshot().conversation?.messages.filter(row => row.role === "user");
+    expect(nativeUsers).toHaveLength(2);
+    expect(nativeUsers?.map(row => [row.metadata?.timestamp, row.parts.find(part => part.type === "file")?.url])).toEqual([
+      [first.timestamp + 1_000, "data:audio/webm;base64,AQ=="], [first.timestamp + 2_000, "data:audio/webm;base64,Ag=="],
+    ]);
+    const projected = () => projectThreadMessages(conversation, conversation.context.messages, false, false, undefined);
+    expect(projected().map(row => [row.role, row.status?.type])).toEqual([
+      ["user", undefined], ["assistant", final === "stop" ? "complete" : "incomplete"],
+      ["user", undefined], ["assistant", "complete"], ["user", undefined], ["assistant", "complete"],
+    ]);
+    expect(JSON.stringify(projected())).not.toContain("Superseded failure");
+
+  } finally {
+    await conversation.dispose();
+    await fixture.runtime.stop();
+    if (oldIndexedDb) Object.defineProperty(globalThis, "indexedDB", oldIndexedDb);
+    else Reflect.deleteProperty(globalThis, "indexedDB");
+  }
+}, 15_000);
