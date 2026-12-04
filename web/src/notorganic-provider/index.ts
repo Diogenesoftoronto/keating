@@ -3,6 +3,7 @@ import { checkoutSelection, subscriptionAvailable, subscriptionCheckoutEnabled }
 import type { Api, Model } from "@earendil-works/pi-ai";
 import { availableCreditPacks, normalizeCreditWallet } from "./credit-wallet";
 import { isNotOrganicDesktop, prepareNotOrganicDesktopAuthorization } from "../keating/notorganic-desktop";
+import { APP_ORIGIN } from "../lib/hosted-navigation";
 import type { NotOrganicAuthorizationContinuation } from "./authorization-contract";
 import {
 	NotOrganicPublicClient,
@@ -310,7 +311,8 @@ export async function beginNotOrganicAuthorization(
 	const client = notOrganicPublicClient();
 	if (!client) throw new Error("This Keating deployment has not enabled Not Organic sign-in.");
 	const { firstChatSignInScopes } = await import("./authorization-contract");
-	const appRootIsChat = client.config.clientId === APP_ORIGIN || import.meta.env?.KEATING_WEB_BUILD_TARGET === "app";
+	const appRootIsChat = client.config.clientId === APP_ORIGIN
+		|| import.meta.env?.KEATING_WEB_BUILD_TARGET === "app";
 	const scopes = firstChatSignInScopes(returnTo, !!client.getSession(), requiredScopes, appRootIsChat);
 	const url = await client.authorizationUrl(returnTo, scopes, inviteFlow);
 	if (!isCurrent()) return;
