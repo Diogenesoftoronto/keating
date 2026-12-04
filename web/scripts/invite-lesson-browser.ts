@@ -32,6 +32,8 @@ const buildSha = values["build-sha"];
 assert.match(buildSha ?? "", /^[0-9a-f]{40}$/, "Pass the full SHA for the running built app with --build-sha");
 const returnTo = "/chat?fixture=invite";
 const account = { id: "fixture-learner", did: "did:plc:fixture", emailVerificationStatus: "confirmed", emailConfirmed: true };
+const fixtureGrants = ["wallet:read", ...INVITE_LESSON_SCOPES];
+const sandboxSqliteWasm = "https://cdn.jsdelivr.net/npm/wa-sqlite@1.0.0/dist/wa-sqlite.wasm";
 const lesson = "Half is four eighths, so it is greater than three eighths. To compare, rewrite both fractions with the same denominator. Practice: which is greater, one half or five eighths?";
 const coder = (value: string) => createHash("sha256").update(value).digest("base64url");
 
@@ -130,7 +132,8 @@ async function provider(route: Route, url: URL) {
 		assert.equal(body.dpop_jwk.crv, "P-256");
 		codes.delete(body.code);
 		exchanges++;
-		return json(route, { access_token: "fixture-access", token_type: "DPoP", expires_in: 300, scope: grant.scope,
+		return json(route, { access_token: "fixture-access", token_type: "DPoP", expires_in: 300,
+			scope: fixtureGrants.filter(scope => grant.scope.split(" ").includes(scope)).join(" "),
 			email_verified: true });
 	}
 	assert.equal(request.headers().authorization, "DPoP fixture-access");
@@ -197,7 +200,8 @@ try {
 	const context = await browser.newContext({ serviceWorkers: "block" });
 	const failures: unknown[] = [];
 	const browserErrors: string[] = [];
-	const blockedOrigins = new Set<string>();
+	const blockedRequests = new Set<string>();
+	let skippedSandboxSqlite = false;
 	await context.addInitScript(() => {
 		window.addEventListener("unhandledrejection", () => console.error("Unhandled page promise rejection"));
 	});
@@ -212,16 +216,22 @@ try {
 	await context.route("**/*", async route => {
 		try {
 			const url = new URL(route.request().url());
+			const method = route.request().method();
 			// The production shell references a public stylesheet. Keep the
 			// browser offline without losing visibility into unexpected hosts.
 			if (url.origin === "https://fonts.googleapis.com" && url.pathname === "/css2"
-				&& route.request().method() === "GET") return await route.fulfill({ body: "", contentType: "text/css" });
+				&& method === "GET") return await route.fulfill({ body: "", contentType: "text/css" });
+			// The first text lesson does not use the optional source sandbox's external database.
+			if (url.href === sandboxSqliteWasm && method === "GET") {
+				skippedSandboxSqlite = true;
+				return await route.abort();
+			}
 			if (url.origin === authority && url.pathname === "/authorize") {
 				assert.equal(url.searchParams.get("prompt"), authorizationRequests.length === 0 ? "create" : null);
 				authorizationRequests.push(checkAuthorization(url));
 			}
 			if (url.origin === authority || url.origin === gateway) {
-				if (url.origin === gateway && route.request().method() === "POST") {
+				if (url.origin === gateway && method === "POST") {
 					if (url.pathname === "/v1/public/token") gatewayRequests.token++;
 					if (url.pathname === "/v1/judgement") gatewayRequests.judgement++;
 					if (url.pathname === "/v1/responses") {
@@ -232,9 +242,18 @@ try {
 				}
 				return mailSink ? await route.continue() : await provider(route, url);
 			}
-			if (url.origin === app && route.request().method() === "GET"
-				&& !url.pathname.startsWith("/api/") && !url.pathname.startsWith("/ingest")) return await route.continue();
-			if (url.origin !== app) blockedOrigins.add(url.origin);
+			if (url.origin === app) {
+				// Course workspace cookie traffic is outside the tutor exercise.
+				if (url.pathname === "/api/courses/account-session") {
+					if (method === "DELETE") return await route.fulfill({ status: 204 });
+					if (method === "POST") return await json(route, { account, expiresAt: Date.now() + 300_000 });
+				}
+				if (method === "GET" && url.pathname === "/api/courses/session") return await json(route, { account });
+				if (method === "GET" && ["/api/agent-runtime/config", "/api/observability/v1/arize/config"].includes(url.pathname)) return await route.continue();
+				if ((method === "GET" || method === "HEAD") && !url.pathname.startsWith("/api/")
+					&& !url.pathname.startsWith("/ingest")) return await route.continue();
+			}
+			blockedRequests.add(`${method} ${url.origin}${url.pathname}`);
 			await route.abort();
 		} catch (error) {
 			failures.push(error);
@@ -297,11 +316,11 @@ try {
 		assert.equal(redemptions, 1);
 	}
 	assert.deepEqual(failures, []);
-	assert.deepEqual([...blockedOrigins], []);
+	assert.deepEqual([...blockedRequests], []);
 	assert.deepEqual(browserErrors, []);
 	console.log(JSON.stringify({ buildSha, mode: mailSink ? "isolated-stack" : "browser-fixture", model: tutorModels[0],
 		tutorRequests: tutorModels.length, judgementRequests: gatewayRequests.judgement, exchanges: gatewayRequests.token,
-		fixtureRedemptions: mailSink ? undefined : redemptions, visibleLessonReplies: await reply.count(), firstLessonMs }));
+		fixtureRedemptions: mailSink ? undefined : redemptions, skippedSandboxSqlite, visibleLessonReplies: await reply.count(), firstLessonMs }));
 } finally {
 	await browser.close();
 }
