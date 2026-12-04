@@ -10,9 +10,12 @@ export VOICE_OUT="${VOICE_OUT:-/tmp/voice-evidence}" VOICE_PORT="${VOICE_PORT:-5
 export VOICE_BASE="http://127.0.0.1:$VOICE_PORT"
 mkdir -p "$VOICE_OUT"
 exec env -u HTTP_PROXY -u HTTPS_PROXY -u ALL_PROXY -u http_proxy -u https_proxy -u all_proxy -u NODE_USE_ENV_PROXY \
-	unshare --user --map-root-user --net bash -c '
+	unshare --user --map-root-user --net --mount bash -c '
 		set -eu
 		ip link set lo up
+		# The host resolver listens on a unix socket, which a network namespace does
+		# not cut off: cover it, so no name lookup can leave either.
+		if [ -d /run/systemd/resolve ]; then mount -t tmpfs tmpfs /run/systemd/resolve; fi
 		node_modules/.bin/vite --config dev/voice-harness/vite.config.ts > "$VOICE_OUT/vite.log" 2>&1 &
 		vite=$!
 		trap "kill $vite 2>/dev/null || true" EXIT
