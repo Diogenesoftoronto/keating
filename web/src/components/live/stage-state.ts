@@ -37,6 +37,8 @@ export function liveStage(input: LiveStageInput): LiveStage {
 	// Providers that notice the block never report "speaking", so this cannot
 	// depend on the speech state: any other label would hide a silent reply.
 	if (audioBlocked) return { visual: "idle", label: "sound is off" };
+	// A provider can hand the session over before it is able to hear the learner.
+	if (speechState === "connecting") return { visual: "connecting", label: "connecting" };
 	if (speechState === "speaking") return { visual: "speaking", label: "speaking" };
 	if (awaitingReply) return { visual: "thinking", label: "thinking" };
 	if (muted) return { visual: "idle", label: "microphone muted" };

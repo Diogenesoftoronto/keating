@@ -319,7 +319,8 @@ export function useLiveSession(options: UseLiveSessionOptions): LiveSessionContr
 						setSpeechState(next);
 						if (next === "speaking") replyWatchRef.current?.keatingResponded();
 						if (next === "closed") review?.dispose();
-						if (next !== "closed") setPhase("live");
+						// Not on "connecting": the microphone may not be capturing yet.
+						if (next !== "closed" && next !== "connecting") setPhase("live");
 					},
 					onUserTranscript: (text, final) => {
 						if (!active || abort.signal.aborted) return;

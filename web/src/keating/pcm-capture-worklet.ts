@@ -66,6 +66,25 @@ export interface PcmCaptureHandle {
 	stop(): void;
 }
 
+/** Loading a blob module takes milliseconds; far past this it is not coming. */
+const WORKLET_LOAD_TIMEOUT_MS = 5_000;
+
+/** False where the worklet is unavailable, refuses to load, or never answers. */
+async function loadCaptureWorklet(context: AudioContext, timeoutMs: number): Promise<boolean> {
+	if (!context.audioWorklet) return false;
+	let timer: ReturnType<typeof setTimeout> | undefined;
+	try {
+		return await Promise.race([
+			context.audioWorklet.addModule(workletModuleUrl()).then(() => true),
+			new Promise<boolean>((resolve) => { timer = setTimeout(() => resolve(false), timeoutMs); }),
+		]);
+	} catch {
+		return false;
+	} finally {
+		clearTimeout(timer);
+	}
+}
+
 /** Base64-encode raw PCM bytes for transports that carry audio inside JSON. */
 export function encodePcmChunk(buffer: ArrayBuffer): string {
 	const bytes = new Uint8Array(buffer);
@@ -80,24 +99,40 @@ export function encodePcmChunk(buffer: ArrayBuffer): string {
 
 /**
  * Capture microphone audio as base64 PCM chunks at the requested sample rate.
- * Falls back to a ScriptProcessorNode where AudioWorklet is unavailable.
+ * Falls back to a ScriptProcessorNode where AudioWorklet cannot be loaded.
  */
 export async function startPcmCapture(options: {
 	sampleRate: number;
 	onChunk: (base64: string) => void;
+	workletTimeoutMs?: number;
 }): Promise<PcmCaptureHandle> {
 	if (typeof navigator === "undefined" || !navigator.mediaDevices?.getUserMedia) {
 		throw new Error("Microphone unavailable for live voice.");
 	}
 	const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
-	const context = new AudioContext({ sampleRate: options.sampleRate });
+	let context: AudioContext | undefined;
+	try {
+		context = new AudioContext({ sampleRate: options.sampleRate });
+		return await buildCapture(stream, context, options);
+	} catch (error) {
+		// Nobody else holds the stream yet: leaving it live keeps the microphone on.
+		stream.getTracks().forEach((track) => track.stop());
+		try { void context?.close(); } catch {}
+		throw error;
+	}
+}
+
+async function buildCapture(
+	stream: MediaStream,
+	context: AudioContext,
+	options: { onChunk: (base64: string) => void; workletTimeoutMs?: number },
+): Promise<PcmCaptureHandle> {
 	const source = context.createMediaStreamSource(stream);
 
 	let disposed = false;
 	let teardown = () => {};
 
-	if (context.audioWorklet) {
-		await context.audioWorklet.addModule(workletModuleUrl());
+	if (await loadCaptureWorklet(context, options.workletTimeoutMs ?? WORKLET_LOAD_TIMEOUT_MS)) {
 		const node = new AudioWorkletNode(context, PCM_CAPTURE_PROCESSOR, {
 			numberOfInputs: 1,
 			// AudioWorklet processors are only pulled when they participate in an

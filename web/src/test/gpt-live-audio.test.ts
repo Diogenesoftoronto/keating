@@ -22,7 +22,7 @@ class Socket {
 
 const wait = (ms = 0) => new Promise<void>((resolve) => setTimeout(resolve, ms));
 
-async function session({ audible = true, graceMs = 15 } = {}) {
+async function session({ audible = true, graceMs = 15, capturing = Promise.resolve(), whileStarting = undefined as undefined | ((h: { audio: () => void; states: LiveSpeechState[] }) => Promise<void>) } = {}) {
 	const socket = new Socket();
 	const chunks: string[] = [];
 	const states: LiveSpeechState[] = [];
@@ -39,7 +39,7 @@ async function session({ audible = true, graceMs = 15 } = {}) {
 	}, {
 		credentials: async () => ({ type: "keating.live.connect", authorization: "DPoP fixture", dpop: "proof", idempotencyKey: "attempt", maxCostMicrousd: 1 }),
 		socket: () => socket as unknown as WebSocket,
-		capture: async () => ({ context: { sampleRate: 24_000 }, stream: { getAudioTracks: () => [{ enabled: true }] }, stop: () => {} }) as unknown as PcmCaptureHandle,
+		capture: async () => { await capturing; return { context: { sampleRate: 24_000 }, stream: { getAudioTracks: () => [{ enabled: true }] }, stop: () => {} } as unknown as PcmCaptureHandle; },
 		play: (chunk) => { chunks.push(chunk); return audible; },
 		stopPlayback: () => { stops += 1; },
 		waitPlayback: () => wait(5),
@@ -50,6 +50,8 @@ async function session({ audible = true, graceMs = 15 } = {}) {
 	socket.open();
 	socket.event({ type: "keating.live.ready" });
 	socket.event({ type: "session.started", session: { id: "live_fixture" } });
+	const audio = (delta = "AAAA") => socket.event({ type: "session.output_audio.delta", delta });
+	await whileStarting?.({ audio, states });
 	const session = await started;
 	const stop = async () => {
 		const closing = session.stop();
@@ -57,7 +59,6 @@ async function session({ audible = true, graceMs = 15 } = {}) {
 		await closing;
 	};
 	const say = (delta: string) => socket.event({ type: "session.output_transcript.delta", delta });
-	const audio = (delta = "AAAA") => socket.event({ type: "session.output_audio.delta", delta });
 	return { stop, chunks, states, errors, say, audio, transcript: () => transcript, session, socket, stops: () => stops };
 }
 
@@ -120,6 +121,22 @@ describe("GPT Live reply", () => {
 		h.socket.event({ type: "session.closed", usage: { seconds: 1 } });
 		await closing;
 		expect(h.stops()).toBe(1);
+	});
+
+	test("a reply before the microphone is capturing never reports listening", async () => {
+		let captured!: () => void;
+		const h = await session({
+			capturing: new Promise<void>((resolve) => { captured = resolve; }),
+			whileStarting: async ({ audio, states }) => {
+				audio();
+				await wait(20);
+				expect(states).toContain("speaking");
+				expect(states).not.toContain("listening");
+				captured();
+			},
+		});
+		expect(h.states.at(-1)).toBe("listening");
+		await h.stop();
 	});
 
 	test("a session that fails on its own still silences its audio", async () => {

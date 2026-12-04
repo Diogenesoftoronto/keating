@@ -194,7 +194,8 @@ export async function startGptLiveSession(request: LiveSpeechRequest, dependenci
 			try {
 				if (play(event.delta, 24_000)) {
 					setState("speaking"); const generation = ++audioGeneration;
-					void waitPlayback().then(() => { if (!finished && !closing && generation === audioGeneration) setState("listening"); }).catch(() => {});
+					// "listening" only once the microphone is capturing.
+					void waitPlayback().then(() => { if (!finished && !closing && generation === audioGeneration) setState(capture ? "listening" : "connecting"); }).catch(() => {});
 				}
 			} catch { finish(new Error("GPT Live audio could not be played.")); }
 		}

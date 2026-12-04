@@ -113,6 +113,8 @@ describe("live stage", () => {
 
 	it("keeps connection and mute states readable", () => {
 		expect(liveStage({ ...base, phase: "connecting" })).toEqual({ visual: "connecting", label: "connecting" });
+		// Handed over, but the provider cannot hear the learner yet.
+		expect(liveStage({ ...base, speechState: "connecting" })).toEqual({ visual: "connecting", label: "connecting" });
 		expect(liveStage({ ...base, phase: "failed" }).label).toBe("not connected");
 		expect(liveStage({ ...base, phase: "ended" }).label).toBe("ended");
 		expect(liveStage({ ...base, muted: true })).toEqual({ visual: "idle", label: "microphone muted" });
