@@ -792,7 +792,8 @@ export class NotOrganicPublicClient {
 		}
 		writeSession(session);
 		if (consumedInvite) this.markInviteRetired(consumedInvite, "redeemed");
-		// A reloaded callback in this tab still returns to the destination; the receipt is tab-scoped and short-lived.
+		// The receipt is tab-scoped: it is honoured for AUTHORIZATION_TTL and removed only by the next sign-in or
+		// sign-out in this tab. It holds the destination until the callback page navigates (forgetCompletedDestination).
 		writeJson(RECEIPT_KEY, { state: transaction.state, issuer: transaction.issuer, clientId: transaction.clientId, redirectUri: transaction.redirectUri, createdAt: transaction.createdAt, codeHash, sessionId: session.id!, ...(session.returnTo ? { returnTo: session.returnTo } : {}) } satisfies AuthorizationReceipt);
 		requireBrowserStorage().removeItem(TRANSACTION_KEY);
 		return session;
