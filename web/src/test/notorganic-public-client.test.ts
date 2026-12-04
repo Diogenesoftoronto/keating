@@ -1,6 +1,10 @@
 import { describe, expect, it } from "bun:test";
 import { IDBFactory } from "fake-indexeddb";
 import { withTeachingDraftGate } from "../keating/judgement/draft-gate";
+import { createNotOrganicInferenceFetch } from "../notorganic-provider/inference-fetch";
+import { KnowledgeClient, knowledgeTransport } from "../notorganic-provider/knowledge";
+import { TutorConsultationClient } from "../notorganic-provider/tutor";
+import { TUTOR_CONSULTATION_SCOPE } from "../../../shared/tutor-consultation";
 import { readHostedFailure } from "../notorganic-provider/gateway-failure";
 import { answerDraftGateReview } from "./helpers/teaching-draft-judge";
 import { INVITE_LESSON_SCOPES, confirmationInviteFailure, firstChatSignInScopes, gatewayAuthorizationFailure, inviteEntry } from "../notorganic-provider/authorization-contract";
@@ -849,6 +853,60 @@ describe("Not Organic public client", () => {
 		await expect(client.request("/v1/account")).rejects.toMatchObject({ code, supportId: "protected_read" });
 		await expect(client.completeAuthorization(result)).rejects.toThrow("could not be verified");
 		expect(reads).toBe(1);
+	});
+
+	it.each([
+		[402, "email_not_verified"], [502, "verification_unknown"], [503, "provider_unavailable"],
+	] as const)("keeps a verified session after unrelated inference failure %i / %s", async (status, code) => {
+		installBrowser();
+		const client = new NotOrganicPublicClient(config, stubFetch(async () => deviceToken("access-1", "refresh-1")));
+		await client.completeAuthorization(callback(await client.authorizationUrl("/chat")));
+		const inference = `${config.issuer}/v1/responses`;
+		const send = createNotOrganicInferenceFetch(client, inference, {
+			idempotencyKey: "fixture-inference", maxCostMicrousd: 1000,
+			fetch: stubFetch(async () => Response.json({ error: { code, message: "fixture failure" } }, { status })),
+		});
+		const response = await send(inference, { method: "POST", body: "{}" });
+		expect(response.status).toBe(status);
+		const classification = readHostedFailure((await response.json()).error.message);
+		expect(classification?.code).not.toBe("email_not_verified");
+		expect(classification?.code).not.toBe("verification_unknown");
+		expect(client.getSession()?.accessToken).toBe("access-1");
+		expect(await client.verificationRecovery()).toBeNull();
+	});
+
+	it.each([
+		["tutor", 403, "email_not_verified"],
+		["knowledge", 503, "verification_unknown"],
+		["inference", 412, "verification_unknown"],
+	] as const)("quarantines a typed denial from %s without repeating the protected dispatch", async (path, status, code) => {
+		installBrowser();
+		const client = new NotOrganicPublicClient(config, stubFetch(async () => inviteToken({
+			email_verified: true, scope: `wallet:read knowledge:read ${TUTOR_CONSULTATION_SCOPE}`,
+		})));
+		await client.completeAuthorization(callback(await client.authorizationUrl("/chat")));
+		let dispatched = 0;
+		const fetcher = stubFetch(async (input, init) => {
+			dispatched++;
+			const request = new Request(input, init);
+			expect(request.headers.get("authorization")).toBe("DPoP short-lived");
+			return Response.json({ error: { code, supportId: "protected_fixture" } }, { status });
+		});
+		if (path === "tutor") {
+			const tutor = new TutorConsultationClient(client, config.issuer, 1000, fetcher);
+			await expect(tutor.consult({ question: "A hint?" })).rejects.toMatchObject({ code, supportId: "protected_fixture" });
+		} else if (path === "knowledge") {
+			const knowledge = new KnowledgeClient(knowledgeTransport(client, fetcher), "fixture");
+			await expect(knowledge.refresh()).rejects.toMatchObject({ code, supportId: "protected_fixture" });
+		} else {
+			const inference = `${config.issuer}/v1/responses`;
+			const send = createNotOrganicInferenceFetch(client, inference, { fetch: fetcher, idempotencyKey: "legacy", maxCostMicrousd: 1000 });
+			const response = await send(inference, { method: "POST", body: "{}" });
+			expect(readHostedFailure((await response.json()).error.message)).toMatchObject({ code, supportId: "protected_fixture" });
+		}
+		expect(client.getSession()).toBeNull();
+		await expect(client.request("/v1/account")).rejects.toMatchObject({ code, supportId: "protected_fixture" });
+		expect(dispatched).toBe(1);
 	});
 
 	it("does not quarantine a newer sign-in on a late denial to the older credential", async () => {

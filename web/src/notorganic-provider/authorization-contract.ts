@@ -1,6 +1,6 @@
 /** Wire adapter for the NotOrganic invite, verification and authorization contract. */
 import { appAuthorizationReturnTo, NotOrganicPublicClientError } from "./public-client";
-import { hostedFailureMarker, hostedRequestFailedCopy, providerCopy, validSupportId, verificationCopy, walletCopy } from "./gateway-failure";
+import { hostedFailureMarker, hostedRequestFailedCopy, isVerificationDenialCode, providerCopy, validSupportId, verificationCopy, walletCopy } from "./gateway-failure";
 
 export interface NotOrganicAuthorizationContinuation {
 	invite?: string;
@@ -134,7 +134,9 @@ export function authorizationFailure(
 	const envelope = record(payload);
 	const error = record(envelope.error);
 	const value = responseCode(envelope, error);
-	const code = typeof value === "string" && Object.hasOwn(copy, value)
+	const mismatchedVerification = typeof value === "string" && Object.hasOwn(verificationCopy, value)
+		&& options.status !== undefined && !isVerificationDenialCode(value, options.status);
+	const code = typeof value === "string" && Object.hasOwn(copy, value) && !mismatchedVerification
 		? value as keyof typeof copy
 		: options.status === 402 ? "insufficient_funds" : "connection_failed";
 	const fallback = value === VERIFICATION_IN_PROGRESS ? hostedRequestFailedCopy : options.fallback;

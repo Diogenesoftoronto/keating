@@ -1,4 +1,5 @@
 import { NotOrganicPublicClient, publicClientConfig, type NotOrganicProviderSession, type NotOrganicPublicClientConfig } from "./public-client";
+import { NotOrganicAuthorizationError } from "./authorization-contract";
 import { isNotOrganicDesktop, prepareNotOrganicDesktopAuthorization } from "../keating/notorganic-desktop";
 
 export interface KnowledgeTool { name: string; description?: string; inputSchema: Record<string, unknown> }
@@ -79,6 +80,7 @@ export class KnowledgeClient {
       this.persist();
       return this.state;
     } catch (error) {
+      if (error instanceof NotOrganicAuthorizationError) { this.snapshot(); throw error; }
       this.assertIdentity(key);
       if (sequence === this.sequence) { this.state = { ...this.state, sources: [], selected: {}, error: error instanceof Error ? error.message : "Could not load sources.", status: "disabled" }; this.persist(); }
       throw error;
@@ -151,7 +153,7 @@ export class KnowledgeClient {
     try {
       result = await this.request(key, `sources/${encodeURIComponent(id)}/tools/${encodeURIComponent(name)}/call`, { method: "POST", headers: { "content-type": "application/json" }, body: `{"arguments":${argumentsJson}}` }, signal, () => { if (this.snapshot().selected[id]?.tools[name] !== signature || !scopeHas(this.transport.getSession(), "knowledge:tools")) throw new KnowledgeAccessError("Tool access changed before the call could run."); });
     } catch (error) {
-      if (error instanceof KnowledgeAccessError) throw error;
+      if (error instanceof KnowledgeAccessError || error instanceof NotOrganicAuthorizationError) throw error;
       throw new KnowledgeAccessError("The source did not return a result. This call may already have acted; check the source before retrying. It was not retried.");
     }
     if (this.snapshot().selected[id]?.tools[name] !== signature) throw new KnowledgeAccessError("Tool access was removed while the call was running. It may already have acted; its result was withheld.");
@@ -169,7 +171,8 @@ export function knowledgeOutput(source: Pick<KnowledgeSource, "id" | "label">, r
 
 let singleton: KnowledgeClient | null = null;
 /** Keep the final account/selection check after async token renewal and DPoP signing, immediately before fetch. */
-export function knowledgeTransport(client: Pick<NotOrganicPublicClient, "config" | "getSession" | "headersFor">, fetcher: typeof fetch = globalThis.fetch): Transport {
+export function knowledgeTransport(client: Pick<NotOrganicPublicClient, "config" | "getSession" | "headersFor">
+  & Partial<Pick<NotOrganicPublicClient, "observeVerificationResponse">>, fetcher: typeof fetch = globalThis.fetch): Transport {
   const send = fetcher === globalThis.fetch ? fetcher.bind(globalThis) : fetcher;
   return {
     getSession: () => client.getSession(),
@@ -184,7 +187,10 @@ export function knowledgeTransport(client: Pick<NotOrganicPublicClient, "config"
       beforeDispatch?.();
       init.signal?.throwIfAborted();
       if (method !== "GET" && method !== "HEAD") headers.set("idempotency-key", `keating_${crypto.randomUUID()}`);
-      return await send(url, { ...init, headers });
+      const response = await send(url, { ...init, headers });
+      const denial = await client.observeVerificationResponse?.(response, headers.get("authorization"));
+      if (denial) throw denial;
+      return response;
     },
   };
 }

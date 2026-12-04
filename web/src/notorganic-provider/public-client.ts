@@ -1,6 +1,7 @@
 import { DEFAULT_NOTORGANIC_SCOPE, SPENDING_LIMITS, notOrganicInferenceScope } from "@keating/runtime-config";
 import { isNotOrganicDesktop, NOTORGANIC_DESKTOP_ORIGIN, NOTORGANIC_DESKTOP_CALLBACK } from "../keating/notorganic-desktop";
 import { APP_ORIGIN, WEBSITE_ORIGIN, isApplicationPath } from "../lib/hosted-navigation";
+import { isVerificationDenialCode } from "./gateway-failure";
 import type { InviteRetirement, NotOrganicAuthorizationContinuation, NotOrganicAuthorizationError } from "./authorization-contract";
 
 /**
@@ -572,12 +573,22 @@ export class NotOrganicPublicClient {
 	}
 
 	/** A late denial for an old credential cannot invalidate a newer login. */
-	recordVerificationDenial(failure: NotOrganicAuthorizationError, authorization: string | null): void {
+	recordVerificationDenial(failure: NotOrganicAuthorizationError, authorization: string | null): boolean {
 		const { code, supportId, status } = failure;
-		if (code !== "email_not_verified" && code !== "verification_unknown") return;
+		if (!isVerificationDenialCode(code, status)) return false;
 		const current = readSession();
-		if (!current || authorization !== `DPoP ${current.accessToken}`) return;
+		if (!current || authorization !== `DPoP ${current.accessToken}`) return false;
 		stopSessionForVerification({ verificationDenial: { issuer: this.config.issuer, owner: sessionOwner(current), code, supportId, status } });
+		return true;
+	}
+
+	/** Read without consuming the response used by a protected transport. */
+	async observeVerificationResponse(response: Response, authorization: string | null): Promise<NotOrganicAuthorizationError | undefined> {
+		if (response.status !== 403 && response.status !== 412 && response.status !== 503) return;
+		const { gatewayAuthorizationFailure } = await import("./authorization-contract");
+		const body = await response.clone().json().catch(() => null);
+		const failure = gatewayAuthorizationFailure(body, response, "", this.config.authorizationUrl);
+		if (this.recordVerificationDenial(failure, authorization)) return failure;
 	}
 
 	/** The session with a current access token, renewing it through the device session when needed. */
@@ -628,10 +639,8 @@ export class NotOrganicPublicClient {
 		if (isVerificationOverlap(token, response.status)) throw authorizationFailure(token, failureOptions);
 		if (response.status === 403 || response.status === 412 || response.status === 503) {
 			const failure = authorizationFailure(token, failureOptions);
-			if (failure.code === "email_not_verified" || failure.code === "verification_unknown") {
-				this.recordVerificationDenial(failure, `DPoP ${current.accessToken}`);
-				throw failure;
-			}
+			if (this.recordVerificationDenial(failure, `DPoP ${current.accessToken}`)) throw failure;
+			if (readSession()?.refreshToken !== refreshToken) return this.getSession();
 		}
 		if (response.status === 400 || response.status === 401 || response.status === 403) {
 			clearSession();
@@ -792,11 +801,7 @@ export class NotOrganicPublicClient {
 			headers.set("idempotency-key", requestId());
 		}
 		const response = await this.fetcher(url, { ...init, headers });
-		if (response.status === 403 || response.status === 412 || response.status === 503) {
-			const { gatewayAuthorizationFailure } = await import("./authorization-contract");
-			const body = await response.clone().json().catch(() => null);
-			this.recordVerificationDenial(gatewayAuthorizationFailure(body, response, ""), headers.get("authorization"));
-		}
+		await this.observeVerificationResponse(response, headers.get("authorization"));
 		return response;
 	}
 
