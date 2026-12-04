@@ -152,4 +152,23 @@ describe("remote media elements", () => {
 		expect(await playSpeechElement("test:element", element)).toBe(false);
 		expect(getSpeechOutputState().blocked).toBe(false);
 	});
+
+	it("ignores a refusal that lands after the output was released", async () => {
+		let refuse!: () => void;
+		const pending = new Promise<void>((_, reject) => { refuse = () => reject(new DOMException("refused", "NotAllowedError")); });
+		const playing = playSpeechElement("test:element", fakeElement(() => pending));
+		releaseSpeechOutput("test:element"); // the session ended while play() was pending
+		refuse();
+		expect(await playing).toBe(false);
+		expect(getSpeechOutputState().blocked).toBe(false);
+	});
+
+	it("does not let an older attempt clear the block a newer one raised", async () => {
+		let allow!: () => void;
+		const older = playSpeechElement("test:element", fakeElement(() => new Promise<void>((resolve) => { allow = resolve; })));
+		await playSpeechElement("test:element", fakeElement(async () => { throw new DOMException("refused", "NotAllowedError"); }));
+		allow();
+		expect(await older).toBe(false);
+		expect(getSpeechOutputState().blocked).toBe(true);
+	});
 });

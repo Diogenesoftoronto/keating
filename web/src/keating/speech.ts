@@ -306,6 +306,15 @@ export function blockSpeechOutput(key: string, reason: "suspended" | "autoplay",
 }
 
 export function releaseSpeechOutput(key: string): void {
+	// Also disowns a play() still pending for this key, so a session that has
+	// ended cannot raise its block against the next one.
+	playAttempts.delete(key);
+	clearSpeechBlock(key);
+}
+
+const playAttempts = new Map<string, symbol>();
+
+function clearSpeechBlock(key: string): void {
 	if (outputBlockers.delete(key)) publishOutputState();
 }
 
@@ -336,11 +345,15 @@ function syncAudioContextBlocker(): void {
 export async function playSpeechElement(key: string, element: HTMLMediaElement): Promise<boolean> {
 	element.muted = false;
 	if (element.volume === 0) element.volume = 1;
+	const attempt = Symbol(key);
+	playAttempts.set(key, attempt);
 	try {
 		await element.play();
-		releaseSpeechOutput(key);
+		if (playAttempts.get(key) !== attempt) return false;
+		clearSpeechBlock(key);
 		return !element.paused;
 	} catch (error) {
+		if (playAttempts.get(key) !== attempt) return false;
 		// A new srcObject interrupts the previous play(); that is not a refusal.
 		if (error instanceof DOMException && error.name === "AbortError") return false;
 		blockSpeechOutput(key, "autoplay", () => playSpeechElement(key, element));
@@ -386,6 +399,7 @@ export function resetSpeechAudio(): void {
 	}
 	audioContext = null;
 	outputBlockers.clear();
+	playAttempts.clear();
 	publishOutputState();
 }
 
