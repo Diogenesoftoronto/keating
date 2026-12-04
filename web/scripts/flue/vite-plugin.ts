@@ -51,7 +51,8 @@ export function flueBrowserRuntime(): Plugin {
       if (development) return `export default ${JSON.stringify(route)};`;
       const reference = this.emitFile({
         type: "asset",
-        name: "keating-flue-runtime.cjs",
+        // Nitro compresses JavaScript assets. The pod still executes the bytes as runtime.cjs.
+        name: "keating-flue-runtime.js",
         source: build(),
       });
       return `export default import.meta.ROLLUP_FILE_URL_${reference};`;

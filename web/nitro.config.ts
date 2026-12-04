@@ -15,7 +15,7 @@ const staticAssetHeaders: Record<string, string> = {
   "Cache-Control": "public, max-age=86400, no-transform",
 };
 
-const staticAssetRule = (headers = staticAssetHeaders) => ({ headers });
+const staticAssetRule = (headers = staticAssetHeaders) => ({ headers: { Vary: "Accept-Encoding", ...headers } });
 export function teachingReportRouteRules(target: "site" | "app") {
   const redirect = { static: false, redirect: `${WEBSITE_ORIGIN}${SHARED_TEACHING_REPORTS_PATH}/**` };
   const share = target === "app" ? redirect : { static: false, proxy: `${TEACHING_REPORTS_PATH}/**` };
@@ -38,6 +38,8 @@ const publicAssetFiles = readdirSync(new URL("./public/", import.meta.url), { wi
 
 export default defineNitroConfig({
   ignore: webBuildTarget() === "app" ? ["**/routes/blog/**", "**/api/blog/**", "**/routes/tutorial.ts", "**/routes/well-known/site-standard-publication.ts"] : [],
+  // Encode at the origin. Keep no-transform so the CDN preserves those bytes.
+  compressPublicAssets: process.env.KEATING_PRECOMPRESS_ASSETS === "true" ? { gzip: true } : false,
   features: {
     websocket: true,
   },
@@ -130,6 +132,7 @@ export default defineNitroConfig({
       headers: {
         ...crossOriginIsolationHeaders,
         "Cache-Control": "no-store, no-transform",
+        Vary: "Accept-Encoding",
       },
     },
   },

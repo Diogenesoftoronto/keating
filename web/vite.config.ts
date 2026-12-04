@@ -438,6 +438,27 @@ export default defineConfig({
   publicDir: webBuildTarget() === "app" ? false : "public",
   plugins: [
     applicationPublicAssetsPlugin(),
+    {
+      name: "verify-nodepod-lazy-loading",
+      apply: "build",
+      writeBundle(_options, bundle) {
+        const html = bundle["index.html"];
+        if (html?.type !== "asset") return;
+        // Start from the scripts and preloads in the emitted app shell.
+        const startup = new Set(Array.from(String(html.source).matchAll(
+          /(?:src|href)="\/(assets\/[^"]+\.js)"/g,
+        ), (match) => match[1]));
+        if (!startup.size) this.error("Could not identify the production startup chunks in index.html.");
+        for (const file of startup) {
+          const chunk = bundle[file];
+          if (chunk?.type !== "chunk") continue;
+          if (chunk.moduleIds.some((id) => id.includes("/@scelar/nodepod/"))) {
+            this.error(`index.html eagerly loads Nodepod through ${file}.`);
+          }
+          for (const dependency of chunk.imports) startup.add(dependency);
+        }
+      },
+    },
     flueBrowserRuntime(),
     react(),
     popmelt({ projectRoot: resolve(__dirname, "..") }),
@@ -501,14 +522,9 @@ export default defineConfig({
         // the precached index.html before Workbox considers runtime routes.
         directoryIndex: null,
         navigateFallback: null,
-        // vite-plugin-pwa FAILS the build if a precached file exceeds this
-        // limit (it does not silently skip), so it must stay above the largest
-        // emitted chunk. sandbox-export is currently ~4.3MB; we round up to
-        // 6MB for headroom. The asset-cache runtime rule below catches anything
-        // that still doesn't fit, so an offline reload still works for chunks
-        // exceeding this cap.
-        // The generated NodePod boot chunk must be available for offline startup.
-        maximumFileSizeToCacheInBytes: 6_500_000,
+        // Workbox rejects oversized entries. Reserve room for regenerated
+        // NodePod source snapshots, which must stay available offline.
+        maximumFileSizeToCacheInBytes: 8 * 1024 * 1024,
         runtimeCaching: [
           {
             // Online reloads must load the deployed page and its current
@@ -605,18 +621,16 @@ export default defineConfig({
     ssr: false,
     rollupOptions: {
       output: {
-        manualChunks(id) {
-          if (!id.includes("node_modules")) return;
-          if (id.includes("@scelar/nodepod")) return "nodepod-wasm";
-          if (
-            id.includes("react-syntax-highlighter") ||
-            id.includes("refractor") ||
-            id.includes("prismjs")
-          )
-            return "syntax-highlighter";
-          if (id.includes("@remotion")) return "remotion";
-          if (id.includes("cytoscape")) return "cytoscape";
-          if (id.includes("@react-pdf") || id.includes("pdf-lib")) return "pdf";
+        codeSplitting: {
+          groups: [
+            // Claim the shared helper before any vendor group collects its dependencies.
+            { name: "vite-preload-helper", test: /vite\/preload-helper\.js$/, priority: 10 },
+            { name: "nodepod-wasm", test: /node_modules\/@scelar\/nodepod/ },
+            { name: "syntax-highlighter", test: /node_modules\/(?:react-syntax-highlighter|refractor|prismjs)/ },
+            { name: "remotion", test: /node_modules\/@remotion/ },
+            { name: "cytoscape", test: /node_modules\/cytoscape/ },
+            { name: "pdf", test: /node_modules\/(?:@react-pdf|pdf-lib)/ },
+          ],
         },
       },
     },
