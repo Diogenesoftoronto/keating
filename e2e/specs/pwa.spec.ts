@@ -721,8 +721,9 @@ test('case 5: stale build in a lesson with a stepped quiz: an answer left behind
 test('case 6: stale build when Run boots the sandbox: the preload listener alone refreshes the tab into the new build', async ({ page, context, release, authority, guard }) => {
   guard.allow(REMOVED_ASSET, 'the old tab asks for a chunk the deploy removed');
   allowFailedImport(guard);
-  // The default runtime ("browser-only") boots the sandbox with the session, which loads its chunks before any deploy.
-  // A "host" deployment (KEATING_WEB_AGENT_MODE) boots it on the first Run, so that Run is what meets the stale build.
+  // In chat, the default runtime ("browser-only") boots the sandbox when the session starts, which loads its chunks
+  // before any deploy. A "host" deployment (KEATING_WEB_AGENT_MODE) boots it on the first Run, so that Run is what meets
+  // the stale build.
   let configAnswers = 0;
   await context.route(`${release.origin}/api/agent-runtime/config`, route => { configAnswers++; return route.fulfill({ json: { mode: 'host' } }); });
   const seen = await watchRecovery(context, page);
