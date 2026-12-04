@@ -252,9 +252,10 @@ try {
 	}
 	const confirmedTab = await context.newPage();
 	await confirmedTab.goto(confirmation.href);
-	await confirmedTab.getByRole("button", { name: "Continue to Keating" }).click();
+	await confirmedTab.waitForURL(url => url.origin === app && url.pathname === "/notorganic/callback" && url.searchParams.get("confirmed") === "1");
+	await confirmedTab.getByRole("button", { name: "Continue to Keating", exact: true }).click();
 	if (mailSink) {
-		const consent = confirmedTab.getByRole("button", { name: /^(allow|authorize|approve)( access)?$/i });
+		const consent = confirmedTab.locator('form[action="/authorize"] button[name="decision"][value="approve"]');
 		const chat = confirmedTab.waitForURL(app + returnTo);
 		await Promise.race([chat, consent.waitFor()]);
 		if (await consent.isVisible()) await consent.click();
