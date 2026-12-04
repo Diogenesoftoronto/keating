@@ -212,6 +212,10 @@ try {
 	await context.route("**/*", async route => {
 		try {
 			const url = new URL(route.request().url());
+			// The production shell references a public stylesheet. Keep the
+			// browser offline without losing visibility into unexpected hosts.
+			if (url.origin === "https://fonts.googleapis.com" && url.pathname === "/css2"
+				&& route.request().method() === "GET") return await route.fulfill({ body: "", contentType: "text/css" });
 			if (url.origin === authority && url.pathname === "/authorize") {
 				assert.equal(url.searchParams.get("prompt"), authorizationRequests.length === 0 ? "create" : null);
 				authorizationRequests.push(checkAuthorization(url));

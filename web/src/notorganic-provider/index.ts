@@ -284,13 +284,14 @@ async function providerJson<T>(
 		: await fetcher(`/api/notorganic/provider/${path}`, init);
 	const body = await response.json().catch(() => ({}));
 	if (!response.ok) {
-		const message =
+		const { gatewayAuthorizationFailure } = await import("./authorization-contract");
+		const fallback =
 			typeof body?.error?.message === "string"
 				? body.error.message
 				: typeof body?.message === "string"
 					? body.message
 					: `Not Organic request failed (${response.status})`;
-		throw new Error(message);
+		throw gatewayAuthorizationFailure(body, response, fallback, publicConfig?.authorizationUrl);
 	}
 	return body as T;
 }

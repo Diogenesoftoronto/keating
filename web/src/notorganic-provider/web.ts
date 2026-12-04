@@ -1,5 +1,5 @@
 import { normalizeProviderSearchResult } from "../keating/search";
-import { publicClientMaxCostMicrousd, type NotOrganicPublicClient } from "./public-client";
+import { publicClientConfig, publicClientMaxCostMicrousd, type NotOrganicPublicClient } from "./public-client";
 
 type WebClient = Pick<NotOrganicPublicClient, "getSession" | "request">;
 const MAX_RESULTS = 8;
@@ -55,10 +55,13 @@ export async function searchNotOrganicWeb(
 	});
 	signal?.throwIfAborted();
 	if (!response.ok) {
-		throw new NotOrganicWebError(response.status === 401 || response.status === 403
+		const body = await response.json().catch(() => null);
+		signal?.throwIfAborted();
+		const { gatewayAuthorizationFailure } = await import("./authorization-contract");
+		const fallback = response.status === 401 || response.status === 403
 			? "Reconnect Not Organic to allow web search access."
-			: response.status === 402 ? "Add Not Organic credits to use web search."
-			: "Not Organic web search is unavailable. Try again later.");
+			: "Not Organic web search is unavailable. Try again later.";
+		throw gatewayAuthorizationFailure(body, response, fallback, publicClientConfig()?.authorizationUrl);
 	}
 	const raw = await response.text();
 	signal?.throwIfAborted();

@@ -142,6 +142,21 @@ export function callbackAuthorizationFailure(
 	}, options);
 }
 
+export function gatewayAuthorizationFailure(
+	payload: unknown,
+	response: Response,
+	fallback: string,
+	authority = "",
+): NotOrganicAuthorizationError {
+	return authorizationFailure(payload, {
+		authority,
+		continuation: { returnTo: "/chat" },
+		fallback,
+		status: response.status,
+		supportId: response.headers.get("x-notorganic-support-id"),
+	});
+}
+
 export function authorizationAccountFailure(
 	payload: unknown,
 	options: Parameters<typeof authorizationFailure>[1],
