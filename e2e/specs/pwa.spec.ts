@@ -1,5 +1,5 @@
 import { writeFile } from 'node:fs/promises';
-import type { BrowserContext, Page } from '@playwright/test';
+import type { BrowserContext, Locator, Page } from '@playwright/test';
 import { test as base, expect, composer, replyBubbles, APP_URL, type Guard } from '../fixtures/test';
 import { reachComposer, send, settled, signIn } from '../fixtures/app';
 import { learnerCall, lesson, oneAnswer } from '../fixtures/chat-helpers';
@@ -604,15 +604,25 @@ const PRACTICE_REPLY = [
   '```',
 ].join('\n');
 
+// `data-open-work` is what recovery reads. These two show the marker comes from the person's answer: nothing in the
+// page carries it before one, and the activity carries it after (soft, so a build without it still shows its reload).
+const expectNothingMarked = (page: Page) =>
+  expect(page.locator('[data-open-work]'), 'precondition: nothing is marked as open work before the answer').toHaveCount(0);
+const expectMarked = (activity: Locator) =>
+  expect.soft(activity, 'the answer marks the activity as open work').toHaveAttribute('data-open-work', 'true', { timeout: 5_000 });
+
 test('case 5: stale build in a lesson with a scored quiz: an unsubmitted answer stops the recovery reload', async ({ page, context, release, authority, guard }) => {
   allowMissingDialog(guard);
   const seen = await watchRecovery(context, page);
   await openLesson(page, authority, release, SCORED_QUIZ_REPLY, SCORED_QUIZ_INTRO);
   await page.getByRole('button', { name: 'Start Quiz' }).click();
   const tile = page.locator('.quiz-frame').getByRole('button', { name: 'one half', exact: true });
+  await expect(tile).toBeVisible();
+  await expectNothingMarked(page);
   await tile.click();
   // Question 1 is answered and the quiz is not submitted; the tile is a button, so no field holds the answer.
   await expect(tile).toHaveAttribute('aria-pressed', 'true');
+  await expectMarked(page.locator('.quiz-frame'));
 
   await missDialogChunkAcrossDeploy(page, context, release, seen);
 
@@ -626,7 +636,10 @@ test('case 5: stale build in a lesson with a shared Quick check: answers given b
   await openLesson(page, authority, release, GROUP_REPLY, GROUP_INTRO);
   const check = page.locator('[data-question-group]');
   const choice = check.getByRole('radio', { name: 'one half' });
+  await expect(choice).toBeVisible();
+  await expectNothingMarked(page);
   await choice.check();
+  await expectMarked(check);
   await check.getByRole('button', { name: 'Next', exact: true }).click();
   // The answer is now only in the group's state: question 1's radios are gone.
   await expect(check.getByText('Why is that?')).toBeVisible();
@@ -649,8 +662,12 @@ test('case 5: stale build in a lesson with a language practice: words tapped in 
   const practice = replyBubbles(page).locator('[data-language-practice]');
   const bank = practice.getByRole('group', { name: 'Word bank' });
   const sentence = practice.getByRole('group', { name: 'Your sentence' }).getByRole('button');
+  await expect(bank.getByRole('button', { name: 'Quiero', exact: true })).toBeVisible();
+  await expectNothingMarked(page);
   for (const word of ['Quiero', 'un']) await bank.getByRole('button', { name: word, exact: true }).click();
   await expect(sentence).toHaveText(['Quiero', 'un']);
+  // The round in progress carries it; the practice's own frame is marked only once a round is finished.
+  await expectMarked(practice.locator('.language-round'));
 
   await missDialogChunkAcrossDeploy(page, context, release, seen);
 
@@ -679,9 +696,12 @@ test('case 5: stale build in a lesson with a stepped quiz: an answer left behind
   await openLesson(page, authority, release, STEPPED_REPLY, STEPPED_INTRO);
   const quiz = replyBubbles(page).locator('[data-quiz]');
   const choice = quiz.getByRole('radio', { name: 'one half' });
+  await expect(choice).toBeVisible();
+  await expectNothingMarked(page);
   // The radio sits under the choice's letter badge, so click the label's text as a learner does.
   await quiz.getByText('one half', { exact: true }).click();
   await expect(choice).toBeChecked();
+  await expectMarked(quiz);
   await quiz.getByRole('button', { name: 'Next', exact: true }).click();
   // The answer is now only in the quiz's state: question 1's radios are gone and nothing is submitted.
   await expect(quiz.getByText('Why is that?')).toBeVisible();
