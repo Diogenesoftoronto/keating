@@ -7,8 +7,9 @@
 // one) or against a VOICE_BASE that is not this machine.
 //
 // Scenarios: click, autostart (no user gesture at all), autostart-held (a browser
-// that holds the playback context until a tap), captions-only, and for the video
-// surface (local Daily stand-in): tavus-grant, tavus-deny-camera.
+// that holds the playback context until a tap), slow-mic (the permission answer
+// takes 3 s), captions-only, and for the video surface (local Daily stand-in):
+// tavus-grant, tavus-deny-camera.
 //
 // The page records its own samples: every Playwright evaluate counts as a user
 // gesture, which would unlock audio and hide exactly the failures looked for.
@@ -31,7 +32,7 @@ const { chromium } = require("playwright");
 
 const BASE = process.env.VOICE_BASE ?? "http://127.0.0.1:5199";
 const OUT = process.env.VOICE_OUT ?? "/tmp/voice-evidence";
-const scenarios = process.argv.slice(2).length ? process.argv.slice(2) : ["click", "autostart", "autostart-held", "captions-only", "tavus-grant", "tavus-deny-camera"];
+const scenarios = process.argv.slice(2).length ? process.argv.slice(2) : ["click", "autostart", "autostart-held", "slow-mic", "captions-only", "tavus-grant", "tavus-deny-camera"];
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 const LOOPBACK = ["localhost", "127.0.0.1", "[::1]"];
 const refuse = (why) => { console.error(`refusing to run: ${why}`); process.exit(2); };
@@ -40,18 +41,31 @@ if (target.protocol !== "http:" || !LOOPBACK.includes(target.hostname) || target
 if (Object.values(os.networkInterfaces()).flat().some((entry) => !entry.internal)) refuse("this network has a non-loopback interface; use dev/voice-harness/run.sh");
 const SCRIPT_PROCESSOR = process.env.VOICE_CAPTURE === "script-processor";
 // Fail closed in the browser too: no proxy, and no name but loopback resolves.
+const CAPTURE_GRACE_MS = SCRIPT_PROCESSOR ? 0 : 6000;
 const BROWSER_ARGS = ["--no-proxy-server", "--host-resolver-rules=MAP * ~NOTFOUND, EXCLUDE localhost, EXCLUDE 127.0.0.1"];
 const local = (path) => fetch(`${BASE}${path}`, { redirect: "error" });
 fs.mkdirSync(OUT, { recursive: true });
 
 /** Runs in the page before the app: instruments only. main.tsx seeds the fixture account. */
-function instrument({ holdPlayback, scriptProcessor }) {
+function instrument({ holdPlayback, scriptProcessor, micDelayMs }) {
 	if (scriptProcessor) Object.defineProperty(BaseAudioContext.prototype, "audioWorklet", { configurable: true, get: () => undefined });
 
+	const start = performance.now();
 	const getUserMedia = [];
 	const media = navigator.mediaDevices;
 	const original = media.getUserMedia.bind(media);
-	media.getUserMedia = (constraints) => { getUserMedia.push(JSON.parse(JSON.stringify(constraints ?? {}))); return original(constraints); };
+	media.getUserMedia = async (constraints) => {
+		getUserMedia.push(JSON.parse(JSON.stringify(constraints ?? {})));
+		if (micDelayMs) await new Promise((resolve) => setTimeout(resolve, micDelayMs));
+		const stream = await original(constraints);
+		window.__micGrantedMs ??= Math.round(performance.now() - start);
+		return stream;
+	};
+	// Which capture path really ran, rather than which one was meant to.
+	const scriptNode = BaseAudioContext.prototype.createScriptProcessor;
+	BaseAudioContext.prototype.createScriptProcessor = function (...args) { window.__capturePath = "ScriptProcessor"; return scriptNode.apply(this, args); };
+	const Worklet = window.AudioWorkletNode;
+	window.AudioWorkletNode = class extends Worklet { constructor(...args) { super(...args); window.__capturePath = "AudioWorklet"; } };
 
 	if (holdPlayback) {
 		// Only the default-rate output context is held; 24 kHz capture is left alone.
@@ -84,7 +98,6 @@ function instrument({ holdPlayback, scriptProcessor }) {
 	};
 
 	const buffer = new Float32Array(2048);
-	const start = performance.now();
 	window.__samples = [];
 	window.__getUserMedia = getUserMedia;
 	setInterval(() => {
@@ -120,7 +133,7 @@ async function run(scenario) {
 	});
 	try {
 		const context = await browser.newContext({ viewport: { width: 900, height: 900 }, colorScheme: process.env.VOICE_SCHEME ?? "light" });
-		await context.addInitScript(instrument, { holdPlayback: scenario === "autostart-held", scriptProcessor: SCRIPT_PROCESSOR });
+		await context.addInitScript(instrument, { holdPlayback: scenario === "autostart-held", scriptProcessor: SCRIPT_PROCESSOR, micDelayMs: scenario === "slow-mic" ? 3000 : 0 });
 		const page = await context.newPage();
 		const errors = [];
 		page.on("pageerror", (error) => errors.push(error.message));
@@ -131,6 +144,8 @@ async function run(scenario) {
 		// Without a click, nothing may touch the page until the reply has arrived:
 		// screenshots and locator queries count as user gestures too.
 		const pictured = async (ms, name) => { await sleep(ms); if (!autostart) await shot(name); };
+		// Where the worklet never loads, capture waits out its 5 s fallback first.
+		await sleep(CAPTURE_GRACE_MS + (scenario === "slow-mic" ? 3000 : 0));
 		await pictured(2000, "1-listening");
 		await pictured(2500, "2-thinking");
 		await pictured(1600, "3-speaking");
@@ -143,8 +158,9 @@ async function run(scenario) {
 		await sleep(3500);
 		const samples = await page.evaluate(() => window.__samples);
 		const getUserMedia = await page.evaluate(() => window.__getUserMedia);
+		const mic = await page.evaluate(() => ({ grantedMs: window.__micGrantedMs ?? null, path: window.__capturePath ?? "none" }));
 		const trace = await (await local("/__voice/trace")).json();
-		return { samples, getUserMedia, trace, tapped, errors };
+		return { samples, getUserMedia, mic, trace, tapped, errors };
 	} finally {
 		await browser.close();
 	}
@@ -203,16 +219,19 @@ const sequence = (samples) => samples.map((s) => s.label).filter((label, i, all)
 
 const autostart = (scenario) => scenario.startsWith("autostart");
 
-function expectations(scenario, { samples, getUserMedia, trace, tapped, errors }) {
+function expectations(scenario, { samples, getUserMedia, mic, trace, tapped, errors }) {
 	const labels = sequence(samples);
 	const last = samples.at(-1);
 	const checks = {
 		"the session started": trace.includes("in:session.start"),
+		"microphone audio reached the gateway": trace.includes("in:session.input_audio.append"),
+		"never said listening before the microphone was granted": mic.grantedMs !== null && !samples.some((s) => s.label === "listening" && s.ms < mic.grantedMs),
 		"no page errors": errors.length === 0,
 		"only the microphone was requested": getUserMedia.length > 0 && getUserMedia.every((c) => !c.video),
 		"exactly one learner caption and one Keating caption": last?.captions.length === 2,
 		"thinking was shown between listening and the reply": labels.includes("thinking") && labels.indexOf("thinking") > labels.indexOf("listening"),
 	};
+	if (scenario === "slow-mic") checks["said connecting while the permission answer was pending"] = samples.some((s) => s.label === "connecting" && s.ms > 1000 && s.ms < mic.grantedMs);
 	if (autostart(scenario)) checks["no user gesture while the reply arrived"] = !samples.some((s) => s.activated && s.captions.length < 2);
 	if (scenario === "captions-only") {
 		checks["the missing voice is reported"] = samples.some((s) => s.notice === "Keating's voice did not arrive");
@@ -235,7 +254,7 @@ function expectations(scenario, { samples, getUserMedia, trace, tapped, errors }
 let failed = 0;
 console.log(SCRIPT_PROCESSOR
 	? "capture: ScriptProcessor fallback (AudioWorklet hidden). The worklet path is NOT exercised."
-	: "capture: AudioWorklet, as shipped");
+	: "capture: as shipped (AudioWorklet, with the app's own fallback); the path used is printed per scenario");
 for (const scenario of scenarios) {
 	if (scenario.startsWith("tavus")) {
 		const result = await runTavus(scenario);
@@ -252,6 +271,7 @@ for (const scenario of scenarios) {
 	fs.writeFileSync(`${OUT}/${scenario}.json`, JSON.stringify({ ...result, checks }, null, 1));
 	let previous = "";
 	console.log(`\n== ${scenario}${process.env.VOICE_AUTOPLAY ? ` (${process.env.VOICE_AUTOPLAY})` : ""}`);
+	console.log(`  microphone granted at ${result.mic.grantedMs} ms; capture path used: ${result.mic.path}`);
 	for (const s of result.samples) {
 		const state = `${s.label} | button=${s.banner} | context=${s.contexts.join(",") || "none"} | heard=${s.signal} | gesture=${s.activated}`;
 		if (state !== previous) { console.log(`  ${String(s.ms).padStart(6)} ${state}`); previous = state; }

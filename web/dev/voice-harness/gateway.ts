@@ -28,6 +28,7 @@ function toneChunk(ms: number, startSample: number): string {
 export function fakeLiveGateway(): Plugin {
 	let scenario = "reply";
 	let trace: string[] = [];
+	const heard = new WeakSet<WebSocket>();
 
 	async function script(socket: WebSocket, send: (event: Record<string, unknown>) => void) {
 		await sleep(2500);
@@ -71,10 +72,18 @@ export function fakeLiveGateway(): Plugin {
 					};
 					live.on("message", (raw) => {
 						const message = JSON.parse(String(raw)) as { type?: string };
-						// Microphone chunks arrive many times a second; they are not interesting here.
-						if (message.type !== "session.input_audio.append") trace.push(`in:${message.type}`);
+						// Microphone chunks arrive many times a second: only the first is recorded.
+						// Like a real service, nothing is answered until audio arrives.
+						if (message.type === "session.input_audio.append") {
+							if (heard.has(live)) return;
+							heard.add(live);
+							trace.push(`in:${message.type}`);
+							void script(live, send);
+							return;
+						}
+						trace.push(`in:${message.type}`);
 						if (message.type === "keating.live.connect") send({ type: "keating.live.ready", maxCostMicrousd: 1 });
-						else if (message.type === "session.start") { send({ type: "session.started" }); void script(live, send); }
+						else if (message.type === "session.start") send({ type: "session.started" });
 						else if (message.type === "session.close") send({ type: "session.closed", usage: { seconds: 1 } });
 					});
 				});

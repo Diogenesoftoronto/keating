@@ -26,9 +26,10 @@ with no click.
 The dev config is separate from the app's: no proxy, service worker, analytics
 or `.env`.
 
-If a session never leaves "connecting" under the checks, the browser may not be
-loading audio worklets. `VOICE_CAPTURE=script-processor` runs them on the app's
-ScriptProcessor fallback and says so in the output.
+Each scenario prints the capture path that really ran. Some Chromium builds
+never finish loading an audio worklet; the app then falls back to a
+ScriptProcessor after 5 seconds, and that run says nothing about the worklet.
+`VOICE_CAPTURE=script-processor` takes the fallback at once.
 
 `tavus.html` mounts the video surface with a local stand-in for the Daily SDK.
 
