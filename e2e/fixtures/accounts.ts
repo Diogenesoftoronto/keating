@@ -56,7 +56,7 @@ export const test = base.extend<Fixtures, { gatewayWorker: HttpsGateway }>({
 		await use(HOST);
 	},
 
-	invitee: async ({ browser, gateway }, use) => {
+	invitee: async ({ browser, gateway }, use, testInfo) => {
 		const opened: Array<Awaited<ReturnType<typeof secondLearner>>> = [];
 		await use(async () => {
 			const guest = await secondLearner(browser as Browser);
@@ -64,8 +64,10 @@ export const test = base.extend<Fixtures, { gatewayWorker: HttpsGateway }>({
 			await connectAccount(guest.context, gateway, INVITEE);
 			return guest;
 		});
-		for (const guest of opened) {
+		for (const [n, guest] of opened.entries()) {
 			await guest.close();
+			// The invitee's own blocked-request record, like the main context's blocked-requests.json.
+			if (guest.blocked.length) await testInfo.attach(`invitee-${n + 1}-blocked-requests.json`, { body: JSON.stringify(guest.blocked, null, 2), contentType: "application/json" });
 			expect(guest.authority.failures, "invitee authority contract failures").toEqual([]);
 			expect(guest.guard.unexpected(), "invitee console errors").toEqual([]);
 			expect(guest.forbidden, "invitee requests aimed at live services").toEqual([]);

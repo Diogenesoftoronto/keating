@@ -1,5 +1,5 @@
 import { test, expect } from "../fixtures/test";
-import { DEFAULT_LESSON } from "../fixtures/authority";
+import { DEFAULT_LESSON, type ModelCall } from "../fixtures/authority";
 import { composer, reachComposer, replyBubbles, send, settled } from "../fixtures/app";
 import { enableHostedReview, learnerCall, lesson, nextHistory, nextQuestion, oneAnswer, partial, start } from "../fixtures/chat-helpers";
 
@@ -122,26 +122,61 @@ test("C6 failed continuation cannot leave an acknowledgement as a completed answ
 	expect((await nextHistory(page, authority)).includes(acknowledgement)).toBe(false);
 });
 
-test("C6 held length-limited answer yields content or an explicit notice", async ({ page, authority }) => {
+const LENGTH_NOTICE = /Both fractions can be written|length limit|output limit|cut short|truncated|couldn.t finish/i;
+
+test("C6 held length-limited answer yields content, an explicit notice, or one verified full fallback", async ({ page, authority }) => {
 	authority.onModel(learnerCall, { text: partial, incomplete: true });
 	await start(page);
 	await reviewedPacing(page);
 	await send(page, lesson);
 	await expect.poll(() => authority.modelCalls.some(learnerCall)).toBe(true);
 	await settled(page);
-	await expect(page.getByText(/Both fractions can be written|length limit|cut short|truncated|couldn.t finish/i).first()).toBeVisible();
+	// K (e4838fd7 trace): after the length-limited tutor requests, a text-only recovery request may complete
+	// with the full lesson. Accept that only as exactly one completed reply backed by such a recovery request.
+	const full = replyBubbles(page).filter({ hasText: DEFAULT_LESSON });
+	await expect(full.or(page.getByText(LENGTH_NOTICE).first()).first()).toBeVisible();
+	if (await full.count()) {
+		await expect(replyBubbles(page)).toHaveCount(1);
+		expect(authority.modelCalls.some(c => c.raw.includes(lesson) && !learnerCall(c)), "a recovery request produced the full reply").toBe(true);
+	}
 });
 
-test("C6 failed reasoning and text appear at most once in history and leave one reply", async ({ page, authority }) => {
+/** Tutor requests carry the full output budget; background helpers (titles, categories) ask for far less. */
+function tutorRequest(call: ModelCall) {
+	if (!call.raw.includes(lesson)) return false;
+	try {
+		const body = JSON.parse(call.raw) as Record<string, unknown>;
+		return Number(body.max_output_tokens ?? body.max_tokens ?? body.max_completion_tokens ?? 0) > 800;
+	} catch { return false; }
+}
+
+test("C6 length limit on every tutor request, recovery included, ends in the partial or an output-limit notice plus Retry", async ({ page, authority }) => {
+	// Every tutor request for this lesson, including hidden text-only recovery notes, ends response.incomplete.
+	authority.onModel(tutorRequest, { text: partial, incomplete: true });
+	await start(page);
+	await reviewedPacing(page);
+	await send(page, lesson);
+	await expect.poll(() => authority.modelCalls.filter(tutorRequest).length).toBeGreaterThan(0);
+	await settled(page);
+	await expect(page.getByText(LENGTH_NOTICE).first(), "the partial or an output-limit notice is shown").toBeVisible();
+	await expect(page.getByRole("button", { name: "Retry response" })).toBeVisible();
+	await expect(replyBubbles(page).filter({ hasText: DEFAULT_LESSON }), "no full answer can appear when every request was cut off").toHaveCount(0);
+});
+
+test("C6 failed reasoning and text appear at most once in history and leave one partial with a recovery notice", async ({ page, authority }) => {
 	authority.onModel(learnerCall, { reasoning: "Compare denominators.", text: partial, cutAt: partial.length, end: "error-event" }, 1);
 	authority.onModel(c => c.lastUserText.trimEnd().endsWith(nextQuestion), {status: 503}, 1);
 	await start(page);
 	await send(page, lesson);
 	await expect.poll(() => authority.modelCalls.some(learnerCall)).toBe(true);
 	await settled(page);
-	await expect(replyBubbles(page)).toHaveCount(1);
-	expect((await replyBubbles(page).innerText()).split(partial).length - 1).toBeLessThanOrEqual(1);
-	expect((await nextHistory(page, authority)).split(partial).length - 1).toBeLessThanOrEqual(1);
+	// A failed turn is shown as its visible partial plus a recovery notice, not as a completed reply bubble
+	// (K, e4838fd7 snapshot). Exactly one copy of the partial, the notice and Retry; no completed reply.
+	await expect(page.getByText(partial, { exact: true }), "the failed partial is shown exactly once").toHaveCount(1);
+	await expect(page.getByRole("alert").filter({ hasText: "This response did not finish" })).toHaveCount(1);
+	await expect(page.getByRole("button", { name: "Retry response" })).toHaveCount(1);
+	await expect(replyBubbles(page), "no completed reply is claimed for the failed turn").toHaveCount(0);
+	expect((await nextHistory(page, authority)).split(partial).length - 1, "later prompt history carries the partial at most once").toBeLessThanOrEqual(1);
 	expect(authority.requests.some(r => r.path === "/v1/responses" && r.status === 503)).toBe(true);
 });
 

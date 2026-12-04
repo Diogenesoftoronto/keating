@@ -33,9 +33,52 @@ test("TP1 with the CDN SQLite blocked, the lesson survives a reload and a second
 	const before = await replyBubbles(page).count();
 	authority.onModel(call => call.lastUserText.includes("five eighths"), { text: "Five eighths is greater than one half, because one half is four eighths." });
 	await send(page, "Which is greater, one half or five eighths?");
-	await expect(page.getByText(/Five eighths is greater than one half/)).toHaveCount(1, { timeout: 90_000 });
+	await expect(replyBubbles(page).filter({ hasText: /Five eighths is greater than one half/ }), "the second reply, counted inside reply bubbles only").toHaveCount(1, { timeout: 90_000 });
 	await settled(page);
+	await expect(page.getByText("This response did not finish")).toHaveCount(0);
 	await expect(replyBubbles(page)).toHaveCount(before + 1);
 	const second = authority.callsFor("five eighths").at(-1)!;
 	expect(second.raw, "second turn carries the first exchange").toContain("compare one half and three eighths");
+});
+
+// Control for the reload case above: the same two turns without a reload. If this passes and the reload case
+// fails, the defect is in resuming a reloaded conversation, not in second turns generally.
+test("TP1 control: a second turn without a reload ends in exactly one complete reply", async ({ page, authority }) => {
+	await signIn(page);
+	await reachComposer(page);
+	await send(page, "Teach me to compare one half and three eighths, then give me a practice question.");
+	await expect(page.getByText(DEFAULT_LESSON, { exact: true })).toHaveCount(1, { timeout: 90_000 });
+	await settled(page);
+	const before = await replyBubbles(page).count();
+	authority.onModel(call => call.lastUserText.includes("five eighths"), { text: "Five eighths is greater than one half, because one half is four eighths." });
+	await send(page, "Which is greater, one half or five eighths?");
+	await expect(replyBubbles(page).filter({ hasText: /Five eighths is greater than one half/ }), "the second reply, counted inside reply bubbles only").toHaveCount(1, { timeout: 90_000 });
+	await settled(page);
+	await expect(page.getByText("This response did not finish")).toHaveCount(0);
+	await expect(replyBubbles(page)).toHaveCount(before + 1);
+	expect(authority.callsFor("five eighths").at(-1)!.raw, "second turn carries the first exchange").toContain("compare one half and three eighths");
+});
+
+// Variant of the reload case with the production service worker running (KQ-D5 found NodePod never finishes
+// booting when service workers are blocked, the suite default). Separates KQ-012 from that harness condition.
+test.describe("with service workers allowed", () => {
+	test.use({ serviceWorkers: "allow" });
+	test("TP1 SW: the lesson survives a reload and a second turn ends in exactly one complete reply", async ({ page, authority }) => {
+		await signIn(page);
+		await reachComposer(page);
+		await send(page, "Teach me to compare one half and three eighths, then give me a practice question.");
+		await expect(page.getByText(DEFAULT_LESSON, { exact: true })).toHaveCount(1, { timeout: 90_000 });
+		await settled(page);
+		await page.reload();
+		await reachComposer(page);
+		await expect(page.getByText(DEFAULT_LESSON, { exact: true })).toHaveCount(1, { timeout: 30_000 });
+		const before = await replyBubbles(page).count();
+		authority.onModel(call => call.lastUserText.includes("five eighths"), { text: "Five eighths is greater than one half, because one half is four eighths." });
+		await send(page, "Which is greater, one half or five eighths?");
+		await expect(replyBubbles(page).filter({ hasText: /Five eighths is greater than one half/ }), "the second reply, counted inside reply bubbles only").toHaveCount(1, { timeout: 90_000 });
+		await settled(page);
+		await expect(page.getByText("This response did not finish")).toHaveCount(0);
+		await expect(replyBubbles(page)).toHaveCount(before + 1);
+		expect(authority.callsFor("five eighths").at(-1)!.raw, "second turn carries the first exchange").toContain("compare one half and three eighths");
+	});
 });

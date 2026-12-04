@@ -60,18 +60,21 @@ test.describe("gateway errors during a lesson", () => {
 	test("A6 wallet 402 on the tutor call is a credit message, not a sign-in or invite error", async ({ page, authority }) => {
 		await signIn(page, "/chat");
 		await reachComposer(page);
-		authority.onModel(() => true, { status: 402, errorBody: { error: { code: "insufficient_funds", category: "wallet", operation: "responses.create",
-			app: "keating", accountId: "did:plc:fixture", supportId: "sup_fixture_wallet" }, code: "insufficient_funds" } });
+		// The recovery card re-reads /v1/wallet; a funded fixture wallet would rightly say "enough credit, retry".
+		authority.options.walletMicros = 0;
+		authority.onModel(() => true, { status: 402, errorBody: { error: { code: "insufficient_funds", category: "wallet", message: "insufficient_funds", operation: "responses.create",
+			app: "keating", accountId: "did:plc:fixture", supportId: "sup_fixture_wallet" }, code: "insufficient_funds", message: "insufficient_funds" } });
 		await send(page, "Teach me to compare one half and three eighths.");
-		await expect(page.getByText(/credit|wallet|balance/i).first()).toBeVisible({ timeout: 60_000 });
+		// Keating's own credit copy (credit recovery card or the contract message), not an echo of the body.
+		await expect(page.getByText(/credits were unavailable|doesn.t have enough credit|Add (Keating )?credits/i).first()).toBeVisible({ timeout: 60_000 });
 		await expect(page.locator("body")).not.toContainText(/invite code is invalid|Confirm your email/i);
 	});
 
 	test("A6 upstream provider billing 502 is not shown as the learner's wallet problem", async ({ page, authority }) => {
 		await signIn(page, "/chat");
 		await reachComposer(page);
-		authority.onModel(() => true, { status: 502, errorBody: { error: { code: "provider_billing_error", category: "provider_billing", app: "keating",
-			supportId: "sup_fixture_upstream" }, code: "provider_billing_error" } });
+		authority.onModel(() => true, { status: 502, errorBody: { error: { code: "provider_billing_error", category: "provider_billing", message: "provider_billing_error", app: "keating",
+			supportId: "sup_fixture_upstream" }, code: "provider_billing_error", message: "provider_billing_error" } });
 		await send(page, "Teach me to compare one half and three eighths.");
 		await expect(page.getByText(/provider|try again/i).first()).toBeVisible({ timeout: 60_000 });
 		await expect(page.locator("body")).not.toContainText(/doesn.t have enough credit|Add Keating credits/i);

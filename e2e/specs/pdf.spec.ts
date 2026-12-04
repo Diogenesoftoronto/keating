@@ -103,6 +103,56 @@ test.describe("PDF submission", () => {
 		await settled(page);
 	});
 
+	// K's request for the next K3 range (after 72aeb17d): each composer Send makes its own PDF read, and Escape
+	// cancels a Send whose read has not finished. Expected to fail on builds before that range.
+	test("P6 Escape during a held PDF read cancels the Send; an immediate second Send delivers one turn with text and PDF", async ({ page, authority }) => {
+		await page.addInitScript(() => {
+			// Hold the adapter's read of a PDF's bytes (web/src/keating/pdf-attachment.ts: `await file.arrayBuffer()`),
+			// but only once the test arms the hold, so attaching is not affected.
+			const real = Blob.prototype.arrayBuffer;
+			const held: Array<() => void> = [];
+			let armed = false, started = 0;
+			(window as any).__armPdfReads = () => { armed = true; };
+			(window as any).__pdfReadsStarted = () => started;
+			(window as any).__heldPdfReads = () => held.length;
+			(window as any).__releasePdfReads = () => { armed = false; for (const go of held.splice(0)) go(); };
+			Blob.prototype.arrayBuffer = function (this: Blob) {
+				const isPdf = this.type === "application/pdf" || (this instanceof File && /\.pdf$/i.test(this.name));
+				if (!armed || !isPdf) return real.call(this);
+				started++;
+				return new Promise<ArrayBuffer>((resolve, reject) => held.push(() => real.call(this).then(resolve, reject)));
+			};
+		});
+		await openChat(page);
+		const replies = await replyBubbles(page).count();
+		await attach(page, pdfFile("cancel.pdf", [{ text: "Zebrafish regrow fin tissue QXCANCEL" }]));
+		await composer(page).fill(QUESTION);
+		await page.evaluate(() => (window as any).__armPdfReads());
+		await sendButton(page).click();
+		await expect.poll(() => page.evaluate(() => (window as any).__heldPdfReads()), { timeout: 20_000, message: "Send started a PDF read and it is held" }).toBe(1);
+
+		await composer(page).press("Escape");
+		await expect(page.getByText("Attachment preparation cancelled. Your draft is ready to send again.", { exact: true })).toBeVisible({ timeout: 10_000 });
+		await expect(composer(page), "the draft text is restored").toHaveValue(QUESTION);
+		await expect(page.getByRole("button", { name: "Remove cancel.pdf" }), "the PDF is still attached").toBeVisible();
+		expect(authority.callsFor(REF), "nothing dispatched after Escape").toHaveLength(0);
+		await expect(learnerBubbles(page)).toHaveCount(0);
+
+		// Send again at once, while the first read is still held.
+		await sendButton(page).click();
+		await expect.poll(() => page.evaluate(() => (window as any).__pdfReadsStarted()), { timeout: 20_000, message: "the second Send makes its own PDF read" }).toBe(2);
+		expect(authority.callsFor(REF), "nothing dispatched before the reads finish").toHaveLength(0);
+		await page.evaluate(() => (window as any).__releasePdfReads());
+
+		await expect.poll(() => authority.callsFor(REF).filter(call => call.raw.includes("QXCANCEL")).length, { timeout: 60_000 }).toBeGreaterThan(0);
+		await expect(replyBubbles(page)).toHaveCount(replies + 1, { timeout: 90_000 });
+		await settled(page);
+		await expect(learnerBubbles(page), "exactly one learner turn").toHaveCount(1);
+		await expect(learnerBubbles(page)).toContainText(REF);
+		await expect(learnerBubbles(page)).toContainText("cancel.pdf");
+		await expect(replyBubbles(page)).toHaveCount(replies + 1);
+	});
+
 	test("P2 scan-only PDF: visible OCR alert, nothing dispatched, typed text still sendable", async ({ page, authority, guard }) => {
 		// assistant-ui itself logs every attachment the adapter refuses. The refusal is intended here;
 		// what the learner sees is asserted below.

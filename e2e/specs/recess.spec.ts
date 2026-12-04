@@ -4,7 +4,7 @@
  */
 import type { Page } from "@playwright/test";
 import { test, expect, composer, APP_URL } from "../fixtures/test";
-import type { FixtureAuthority, ModelCall } from "../fixtures/authority";
+import type { FixtureAuthority, JudgementOverride, ModelCall } from "../fixtures/authority";
 import { reachComposer, settled, signIn } from "../fixtures/app";
 import { attach, sendButton, standInForMissingSpriteSheet, twoColourPng } from "../fixtures/content-helpers";
 
@@ -100,6 +100,36 @@ async function firstGate(page: Page) {
 	throw new Error("no question gate appeared in the flight");
 }
 
+/**
+ * Answer the gates until the picture question comes up (at most four gates). Quality-ranked curation can
+ * keep several questions, so the picture need not be the first gate.
+ */
+async function pictureGate(page: Page) {
+	for (let asked = 0; asked < 4; asked++) {
+		const current = await firstGate(page);
+		const text = (await current.textContent()) ?? "";
+		if (text.includes("left half of this picture")) return current;
+		await current.getByRole("button", { name: /^Answer 1:/ }).click();
+		// Wait for this gate to leave before looking for the next one.
+		await expect(gate(page).filter({ hasText: text.slice(0, 40) })).toHaveCount(0, { timeout: 15_000 });
+	}
+	throw new Error("the picture question was not among the first four gates");
+}
+
+/**
+ * Jev soundness for Recess curation is a noul whose `true` means sound, so the fixture's default (0.001)
+ * rejects every candidate. Mark the picture question and the two three-choice controls sound; every other
+ * candidate keeps the default. Items are read from the decoded state.
+ */
+const SOUND_ITEMS = [/left half of this picture/, /How many equal parts make a whole/, /What must equal parts cover/];
+const recessSoundness: JudgementOverride = (key, _question, state) => {
+	const index = /^recess\.item\.(\d+)\.sound$/.exec(key)?.[1];
+	if (index === undefined) return undefined;
+	const items = (state?.items ?? []) as Array<{ id?: number; question?: string }>;
+	const item = items.find(entry => String(entry.id) === index);
+	return { type: "noul", noul: SOUND_ITEMS.some(pattern => pattern.test(item?.question ?? "")) ? 0.99 : 0.001 };
+};
+
 async function expectPictureShown(page: Page) {
 	const picture = gate(page).getByRole("img");
 	await expect(picture).toBeVisible();
@@ -121,15 +151,30 @@ test.describe("Recess", () => {
 	test.describe.configure({ timeout: 300_000 });
 
 	test("R1 a question about an attached picture is asked with that picture loaded", async ({ page, authority }) => {
+		// Curation asks Jev noul (soundness) and score (depth) questions; answer both so a "picked by Jev" miss is
+		// the app's, not the fixture's (K, from the e4838fd7 trace).
+		authority.options.judgementScores = true;
+		authority.options.judgementOverride = recessSoundness;
 		await openChat(page);
 		scriptRecess(authority, true);
 		await teach(page, authority, LESSON, twoColourPng());
 		const start = await prepare(page, authority);
 		const written = authority.modelCalls.filter(generator);
 		expect(written.some(call => /Picture img_[0-9a-f]+:/.test(call.raw)), "the question writer was shown the picture with its id").toBe(true);
+		// Jev curation (ChatRecess, separate from the model's compile and check): the real /v1/judgement payload
+		// carries this question in state.items with shownWithPicture, and the ready panel credits Jev.
+		// `state` is decoded: the public-account route sends nested state as a JSON string.
+		const curated = authority.judgementCalls.flatMap(call => {
+			const items = (call.state as { items?: Array<{ question?: string; shownWithPicture?: unknown }> } | undefined)?.items;
+			return Array.isArray(items) ? items : [];
+		}).filter(item => item.question?.includes("left half of this picture"));
+		await test.info().attach("recess-curation-items.json", { body: JSON.stringify(curated, null, 2), contentType: "application/json" });
+		expect(curated.length, "the picture question reached Jev curation in state.items").toBeGreaterThan(0);
+		expect(curated.some(item => typeof item.shownWithPicture === "string" && item.shownWithPicture.length > 0),
+			"its state.items entry carries shownWithPicture").toBe(true);
+		await expect(recess(page).getByText(/picked by Jev/), "the ready panel says the questions were picked by Jev").toBeVisible({ timeout: 15_000 });
 		await start.click();
-		const first = await firstGate(page);
-		await expect(first).toContainText("left half of this picture");
+		await pictureGate(page);
 		const seen = await expectPictureShown(page);
 		expect(seen.pixel, "the picture in the game is the learner's own: left half blue").toEqual([0, 0, 255, 255]);
 	});

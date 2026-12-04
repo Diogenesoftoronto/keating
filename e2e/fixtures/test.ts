@@ -24,8 +24,8 @@ export const GATEWAY_URL = (process.env.KEATING_E2E_GATEWAY_URL ?? AUTHORITY_URL
 export const MAILSINK_URL = process.env.KEATING_E2E_MAILSINK_URL?.replace(/\/+$/, "");
 export const CONNECTED = process.env.KEATING_E2E_CONNECTED === "1";
 
-const FORBIDDEN_HOSTS = [/notorganic\.info$/i, /openai\.com$/i, /anthropic\.com$/i, /generativelanguage\.googleapis\.com$/i, /aiplatform\.googleapis\.com$/i, /typesafe\.ai$/i,
-	/stripe\.com$/i, /polar\.sh$/i, /tavus\.io$/i, /daily\.co$/i, /keating\.help$/i, /railway\.app$/i, /posthog\.com$/i];
+export const FORBIDDEN_HOSTS = [/notorganic\.info$/i, /openai\.com$/i, /anthropic\.com$/i, /generativelanguage\.googleapis\.com$/i, /aiplatform\.googleapis\.com$/i, /typesafe\.ai$/i,
+	/stripe\.com$/i, /polar\.sh$/i, /tavus\.io$/i, /daily\.co$/i, /keating\.help$/i, /twyne\.love$/i, /railway\.app$/i, /posthog\.com$/i];
 
 export interface GuardIssue { kind: "console" | "pageerror" | "rejection" | "fixture-network"; text: string; url?: string; page: string }
 

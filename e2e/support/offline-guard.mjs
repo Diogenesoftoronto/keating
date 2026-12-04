@@ -13,7 +13,9 @@ function record(host, port, via) {
 }
 const original = net.Socket.prototype.connect;
 net.Socket.prototype.connect = function (...args) {
-	const options = typeof args[0] === "object" && args[0] !== null ? args[0] : { port: args[0], host: typeof args[1] === "string" ? args[1] : undefined };
+	// net.connect()/net.createConnection() pass Node's normalized [options, callback] array as args[0].
+	const first = Array.isArray(args[0]) ? args[0][0] : args[0];
+	const options = typeof first === "object" && first !== null ? first : { port: first, host: typeof args[1] === "string" ? args[1] : undefined };
 	if (!options.path && !loopback(options.host)) {
 		record(options.host, options.port, "socket");
 		const error = Object.assign(new Error(`offline-guard: outbound connection to ${options.host} refused in tests`), { code: "ECONNREFUSED" });

@@ -63,7 +63,18 @@ export interface ModelCall {
 export type ModelMatcher = RegExp | ((call: ModelCall) => boolean);
 interface ModelRule { match: ModelMatcher; reply: ModelReply | ((call: ModelCall) => ModelReply); times: number }
 
-export interface JudgementCall { questions: string[]; at: number }
+/**
+ * One /v1/judgement request: its question keys, the whole request body as sent, and `state` decoded
+ * (the public-account route serialises nested state as a JSON string).
+ */
+export interface JudgementCall { questions: string[]; body: Record<string, unknown>; state: Record<string, unknown> | undefined; at: number }
+/** A per-question answer override; return undefined to fall back to the default answer. */
+export type JudgementOverride = (key: string, question: { type: string; criteria?: Record<string, string> | string[] }, state: Record<string, unknown> | undefined) => unknown;
+
+function decodeState(state: unknown): Record<string, unknown> | undefined {
+	if (typeof state === "string") { try { const parsed = JSON.parse(state); return parsed && typeof parsed === "object" ? parsed : undefined; } catch { return undefined; } }
+	return state && typeof state === "object" ? state as Record<string, unknown> : undefined;
+}
 export interface SearchCall { query: string; at: number }
 
 export interface AuthorityOptions {
@@ -81,6 +92,21 @@ export interface AuthorityOptions {
 	authorizeJsonError?: { status: number; code: string };
 	/** Answer the token exchange with this structured error (contract v2 §2.3 token hop). */
 	tokenError?: { status: number; code: string; category?: string };
+	/**
+	 * Issue a short-lived access token plus a refresh token, and answer refresh grants
+	 * (POST /v1/public/device/token {grant_type: "refresh_token"}). `omitVerified` answers a successful
+	 * refresh without the top-level email_verified proof (contract v2 §2.2.4 / §2.8 negative case).
+	 */
+	refresh?: { accessTtlSeconds: number; omitVerified?: boolean };
+	/** Also answer Jev "score" questions (highest level on pass, lowest on fail). Off by default so existing specs keep their behaviour. */
+	judgementScores?: boolean;
+	/** Answer chosen judgement questions differently (e.g. Recess soundness); others keep the default answer. */
+	judgementOverride?: JudgementOverride;
+	/**
+	 * Grant what /authorize asks for minus these scopes (the learner refused them at consent).
+	 * Judgement and search calls then answer 403 insufficient_scope when their scope was refused.
+	 */
+	refuseScopes?: string[];
 }
 
 export interface RecordedRequest { method: string; path: string; status: number; at: number }
@@ -129,7 +155,9 @@ export class FixtureAuthority {
 	exchanges = 0;
 	redemptions = 0;
 	confirmed = true;
-	options: Required<Omit<AuthorityOptions, "invite" | "authorizeError" | "authorizeJsonError" | "tokenError">> & Pick<AuthorityOptions, "invite" | "authorizeError" | "authorizeJsonError" | "tokenError">;
+	options: Required<Omit<AuthorityOptions, "invite" | "authorizeError" | "authorizeJsonError" | "tokenError" | "refresh" | "judgementScores" | "refuseScopes" | "judgementOverride">> & Pick<AuthorityOptions, "invite" | "authorizeError" | "authorizeJsonError" | "tokenError" | "refresh" | "judgementScores" | "refuseScopes" | "judgementOverride">;
+	/** Every refresh grant answered, in order: whether the response carried email_verified: true. */
+	readonly refreshes: Array<{ path: string; verified: boolean; status: number; at: number }> = [];
 	/** Query parameters of every /authorize request, in order. */
 	readonly authorizations: URLSearchParams[] = [];
 	/** The app origin the browser is using; set by the test fixture. */
@@ -138,6 +166,7 @@ export class FixtureAuthority {
 	publicOrigin = "http://127.0.0.1:45862";
 	private rules: ModelRule[] = [];
 	private codes = new Map<string, { callback: URL; challenge: string; scope: string }>();
+	private refreshTokens = new Map<string, string>();
 	private emailReturn?: URL;
 	fallbackReply: (call: ModelCall) => ModelReply = call => ({ text: call.lastUserText ? DEFAULT_LESSON : "Comparing fractions" });
 
@@ -157,6 +186,8 @@ export class FixtureAuthority {
 		this.redemptions = 0;
 		this.rules = [];
 		this.codes.clear();
+		this.refreshTokens.clear();
+		this.refreshes.length = 0;
 		this.emailReturn = undefined;
 		this.fallbackReply = call => ({ text: call.lastUserText ? DEFAULT_LESSON : "Comparing fractions" });
 		this.options = { emailConfirmed: true, judgement: "pass", search: "ok", walletMicros: 500_000, models: [DEFAULT_MODEL_ID], ...options };
@@ -244,7 +275,9 @@ export class FixtureAuthority {
 				callback.searchParams.set("support_id", supportId);
 			} else {
 				const code = `fixture-code-${randomUUID()}`;
-				this.codes.set(code, { callback, challenge: params.get("code_challenge") ?? "", scope: params.get("scope") ?? "" });
+				const asked = (params.get("scope") ?? "").split(/\s+/).filter(Boolean);
+				const granted = asked.filter(scope => !this.refused(scope));
+				this.codes.set(code, { callback, challenge: params.get("code_challenge") ?? "", scope: granted.join(" ") });
 				callback.searchParams.set("code", code);
 			}
 			return redirect(callback);
@@ -262,6 +295,17 @@ export class FixtureAuthority {
 			return redirect(resume);
 		}
 		if (url.pathname === "/v1/public/token" || url.pathname === "/v1/public/device/token") {
+			if (body.grant_type === "refresh_token") {
+				const scope = this.refreshTokens.get(String(body.refresh_token));
+				if (!scope || !this.options.refresh) {
+					this.refreshes.push({ path: url.pathname, verified: false, status: 400, at: Date.now() });
+					return json({ error: { code: "invalid_grant", category: "auth", message: "invalid_grant" }, code: "invalid_grant", message: "invalid_grant" }, 400);
+				}
+				const verified = !this.options.refresh.omitVerified;
+				this.refreshes.push({ path: url.pathname, verified, status: 200, at: Date.now() });
+				return json({ access_token: `fixture-access-${randomUUID()}`, token_type: "DPoP", expires_in: this.options.refresh.accessTtlSeconds, scope,
+					...(verified ? { email_verified: true } : {}) });
+			}
 			const grant = this.codes.get(String(body.code));
 			if (this.options.tokenError) {
 				const { status, code, category } = this.options.tokenError;
@@ -274,6 +318,12 @@ export class FixtureAuthority {
 			this.codes.delete(String(body.code));
 			this.exchanges++;
 			// Contract v2 §2.2.4: token success carries email_verified: true.
+			if (this.options.refresh) {
+				const refreshToken = `fixture-refresh-${randomUUID()}`;
+				this.refreshTokens.set(refreshToken, grant.scope);
+				return json({ access_token: `fixture-access-${randomUUID()}`, token_type: "DPoP", expires_in: this.options.refresh.accessTtlSeconds, scope: grant.scope,
+					refresh_token: refreshToken, refresh_expires_in: 3600, email_verified: true });
+			}
 			return json({ access_token: `fixture-access-${randomUUID()}`, token_type: "DPoP", expires_in: 3600, scope: grant.scope, email_verified: true });
 		}
 		if (url.pathname === "/v1/public/device/revoke" || url.pathname === "/v1/public/revoke") return json({ revoked: true });
@@ -285,8 +335,12 @@ export class FixtureAuthority {
 			case "/v1/account": return json({ account: { id: "fixture-learner", did: "did:plc:fixture", emailVerificationStatus: "confirmed", emailConfirmed: true } });
 			case "/v1/wallet": return json({ balance_microusd: this.options.walletMicros });
 			case "/v1/models": return json({ data: this.options.models.map(id => ({ id })) });
-			case "/v1/judgement": return this.judgement(body, json);
-			case "/v1/web/search": return this.search(body, json);
+			case "/v1/judgement":
+				if (this.refused("judgement:evaluate")) { this.judgementCalls.push({ questions: Object.keys((body.questions ?? {}) as object), body, state: decodeState(body.state), at: Date.now() }); return json(this.scopeError("judgement:evaluate"), 403); }
+				return this.judgement(body, json);
+			case "/v1/web/search":
+				if (this.refused("web:search")) { this.searchCalls.push({ query: String(body.query ?? body.q ?? ""), at: Date.now() }); return json(this.scopeError("web:search"), 403); }
+				return this.search(body, json);
 			case "/v1/responses":
 			case "/v1/chat/completions": return this.model(url.pathname, body, request, response, cors);
 		}
@@ -295,21 +349,39 @@ export class FixtureAuthority {
 	}
 
 	private async judgement(body: Record<string, unknown>, json: (payload: unknown, status?: number) => void) {
-		const questions = (body.questions ?? {}) as Record<string, { type: string; criteria?: Record<string, string> }>;
-		this.judgementCalls.push({ questions: Object.keys(questions), at: Date.now() });
+		const questions = (body.questions ?? {}) as Record<string, { type: string; criteria?: Record<string, string> | string[] }>;
+		const state = decodeState(body.state);
+		this.judgementCalls.push({ questions: Object.keys(questions), body, state, at: Date.now() });
 		if (this.options.judgement === "error") return json({ error: { code: "provider_unavailable", category: "provider_billing" } }, 503);
 		if (this.options.judgement === "hang") return new Promise<void>(() => {});
 		const pass = this.options.judgement === "pass";
 		const answers: Record<string, unknown> = {};
 		for (const [key, question] of Object.entries(questions)) {
 			if (question.type === "noul") answers[key] = { type: "noul", noul: pass ? 0.001 : 0.999 };
-			if (question.type === "choice" && question.criteria) {
+			if (this.options.judgementScores && question.type === "score" && Array.isArray(question.criteria) && question.criteria.length) {
+				// Score questions (e.g. Recess depth): highest level on pass, lowest on fail; legend echoes the criteria.
+				const level = pass ? question.criteria.length - 1 : 0;
+				answers[key] = { type: "score", score: level, legend: Object.fromEntries(question.criteria.map((text, i) => [String(i), text])),
+					probabilities: { [String(level)]: 0.99 }, confidence: 0.99 };
+			}
+			if (question.type === "choice" && question.criteria && !Array.isArray(question.criteria)) {
 				const keys = Object.keys(question.criteria);
 				const choice = pass ? keys[0] : keys[keys.length - 1];
 				if (choice) answers[key] = { type: "choice", choice, probabilities: { [choice]: 0.99 }, confidence: 0.99 };
 			}
+			const override = this.options.judgementOverride?.(key, question, state);
+			if (override !== undefined) answers[key] = override;
 		}
 		return json({ model: "fixture-jev-v1", answers });
+	}
+
+	private refused(scope: string): boolean {
+		return this.options.refuseScopes?.includes(scope) ?? false;
+	}
+
+	private scopeError(scope: string) {
+		const message = `${scope} scope missing`;
+		return { error: { code: "insufficient_scope", category: "auth", message, supportId: "fixture-support-scope" }, code: "insufficient_scope", message };
 	}
 
 	private search(body: Record<string, unknown>, json: (payload: unknown, status?: number) => void) {
@@ -329,8 +401,9 @@ export class FixtureAuthority {
 		request.on("close", () => { if (!response.writableEnded) call.aborted = true; });
 		if (reply.firstByteDelayMs) await sleep(reply.firstByteDelayMs);
 		if (status !== 200) {
-			response.writeHead(status, { "content-type": "application/json", ...cors });
-			return response.end(JSON.stringify(reply.errorBody ?? { error: { code: "provider_unavailable", category: "provider_billing" } }));
+			// Contract §3: every gateway error carries x-notorganic-support-id and the structured envelope.
+			response.writeHead(status, { "content-type": "application/json", "x-notorganic-support-id": `sup_fixture_${randomUUID().slice(0, 8)}`, ...cors });
+			return response.end(JSON.stringify(reply.errorBody ?? { error: { code: "provider_unavailable", category: "provider_billing", message: "provider_unavailable" }, code: "provider_unavailable", message: "provider_unavailable" }));
 		}
 		response.writeHead(200, { "content-type": "text/event-stream", "cache-control": "no-cache", ...cors });
 		const text = reply.text ?? "";

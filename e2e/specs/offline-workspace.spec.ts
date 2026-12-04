@@ -1,7 +1,7 @@
 import { test, expect } from "../fixtures/test";
 import { send, settled } from "../fixtures/app";
 import { start } from "../fixtures/chat-helpers";
-import { offlineReload } from "../fixtures/offline-helpers";
+import { installed, offlineReload } from "../fixtures/offline-helpers";
 
 test.use({ serviceWorkers: "allow" });
 
@@ -59,4 +59,41 @@ test("X8 reopened saved JavaScript runs offline", async ({ page, authority }) =>
 		await expect(page.getByRole("region", { name: "Snippet output" })).toContainText(marker, { timeout: 60_000 });
 		expect(authority.modelCalls).toHaveLength(calls);
 	});
+});
+
+// KP's launch boundary: connectivity lost in an open lesson, no reload. NodePod booted online (the workspace
+// tool is advertised), then the browser disconnects and the learner clicks Run on an already-rendered JS block
+// for the first time. A build that defers the first boot past this point would hit the offline /sw.js preflight (KQ-013).
+test("X9 open lesson: disconnect after the online boot, then the first Run of a rendered JS block works", async ({ page, authority }) => {
+	const lesson = "Show a runnable JavaScript example";
+	const marker = "x9-open-offline-2741";
+	authority.onModel(call => call.lastUserText.trimEnd().endsWith(lesson), {
+		text: 'Try this example.\n\n```js\nconsole.log("x9-open-offline-" + 2741)\n```',
+	});
+	await start(page);
+	await send(page, lesson);
+	const run = page.getByRole("button", { name: "Run", exact: true });
+	await expect(run).toBeVisible({ timeout: 60_000 });
+	await settled(page);
+	const name = "keating.workspace_inspect";
+	await expect.poll(() => page.evaluate(key => Boolean((window as WorkspaceRegistry).webMCP?.availableTools.has(key)), name),
+		{ timeout: 60_000, message: "online boot finished: the production workspace tool is advertised" }).toBe(true);
+	await installed(page);
+	const calls = authority.modelCalls.length;
+	await page.context().setOffline(true);
+	try {
+		expect(await page.evaluate(() => navigator.onLine), "the open page sees the disconnect").toBe(false);
+		await run.click();
+		await expect(page.getByRole("region", { name: "Snippet output" })).toContainText(marker, { timeout: 60_000 });
+		await expect(page.getByText("NodePod could not boot in this browser session.")).toHaveCount(0);
+		// The in-memory pod also still answers a local workspace inspection.
+		const result = await page.evaluate(key => (window as WorkspaceRegistry).webMCP!.availableTools.get(key)!.execute({
+			requests: [{ operation: "list", path: "src/core" }],
+		}), name);
+		expect(result.isError).toBeFalsy();
+		expect(result.content.map(part => part.text).join("\n")).toMatch(/\bproject\.ts\b/);
+		expect(authority.modelCalls, "no inference while offline").toHaveLength(calls);
+	} finally {
+		await page.context().setOffline(false);
+	}
 });

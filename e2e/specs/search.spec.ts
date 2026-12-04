@@ -108,3 +108,18 @@ test("W5 evidence-free research cannot authorize a checked follow-up", async ({p
 		&& /give the checked answer|a web search found nothing to correct/i.test(c.raw)),
 		"follow-up was instructed to claim a completed search with no evidence").toBe(false);
 });
+
+// W2 on the invite path (K: keep plain first Chat and invite coverage). Invite consent grants web:search.
+test("W2 invite Auto search handles ok through the hosted search route", async ({page, authority}) => {
+	authority.reset({search: "ok", invite: "fixture-fractions"});
+	await requireResearch(page, authority);
+	await page.goto(`/notorganic/callback?${new URLSearchParams({invite: "fixture-fractions", returnTo: "/chat"})}`);
+	await page.getByRole("button", {name: "Continue with Not Organic"}).click();
+	await page.waitForURL(url => url.pathname === "/chat", {timeout: 60_000});
+	await reachComposer(page);
+	await send(page, question);
+	await expect.poll(() => authority.searchCalls.length, {message: "hosted search attempts"}).toBeGreaterThan(0);
+	await expect(replyBubbles(page).filter({hasText: /common denominator/i}).last()).toBeVisible();
+	await expect(replyBubbles(page).locator('a[href="https://example.org/fractions"]').first()).toBeVisible();
+});
+
