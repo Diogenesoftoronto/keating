@@ -165,6 +165,7 @@ export function createTeachingConversation({
   };
   // The background check's direction for the next follow-up turn; never a saved message.
   let pendingFollowUp: TeachingFollowUpTurn | undefined;
+  let followUpRunning = false;
   const fastSnapshots = new Map<number, TeachingDraftSnapshot>();
   const followUpHost: SlowFollowUpHost = {
     isLive,
@@ -214,8 +215,9 @@ export function createTeachingConversation({
       const last = agent.context.messages.at(-1);
       if (!isLive() || agent.context.isStreaming || last?.role !== "assistant" || ["error", "aborted"].includes(last.stopReason)) return false;
       pendingFollowUp = { kind: request.kind, note: request.note, turn: request.turn };
+      followUpRunning = true;
       void agent.continueAfterReply().catch(() => { /* A failed follow-up leaves the fast reply as published. */ })
-        .finally(() => { pendingFollowUp = undefined; });
+        .finally(() => { pendingFollowUp = undefined; followUpRunning = false; });
       return true;
     },
     record: (messageTimestamp, { checks, judgementMs, followUp }) => {
@@ -266,7 +268,7 @@ export function createTeachingConversation({
       return { ...teachingDraftEvidence(profile, sessionId, latestSubmission), activeWork, ...(references.length ? { sources: references } : {}),
         ...(presentations ? { resourcePresentations: presentations.map(record => ({ component: record.component, presentedAt: record.createdAt })) } : {}) };
     },
-    onProgress: snapshot => { publishTeachingDraftStatus(sessionId, snapshot); try { noteTurnDraft(sessionId, snapshot); } catch { /* Diagnostics only. */ } },
+    onProgress: snapshot => { publishTeachingDraftStatus(sessionId, snapshot, followUpRunning); try { noteTurnDraft(sessionId, snapshot); } catch { /* Diagnostics only. */ } },
     captureDraftContent: () => loadKeatingUiSettings().showDeveloperDetails,
     onDraftContent: candidate => publishTeachingDraftContent(sessionId, candidate),
     pacing,

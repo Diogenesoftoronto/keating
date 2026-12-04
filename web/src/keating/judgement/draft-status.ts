@@ -201,7 +201,7 @@ export function projectTeachingDraftSnapshot(snapshot: TeachingDraftSnapshot): T
 }
 
 /** Ephemeral, bounded, explicitly projected. No draft or learner content is retained. */
-export function publishTeachingDraftStatus(sessionId: string, snapshot: TeachingDraftSnapshot): void {
+export function publishTeachingDraftStatus(sessionId: string, snapshot: TeachingDraftSnapshot, sameLearnerTurn = false): void {
   const previous = states.get(sessionId);
   const isNew = !previous || snapshot.phase === "planning" && previous.snapshot.phase !== "planning";
   const safe = projectTeachingDraftSnapshot(snapshot);
@@ -209,7 +209,8 @@ export function publishTeachingDraftStatus(sessionId: string, snapshot: Teaching
   states.delete(sessionId);
   const id = isNew ? ++nextId : previous.id;
   if (terminal(safe) && !(previous && previous.id === id && terminal(previous.snapshot))) tallyTerminalTurn(safe);
-  states.set(sessionId, { id, snapshot: safe, feedback: isNew ? null : previous.feedback });
+  const searchFailure = !isNew || sameLearnerTurn ? previous?.searchFailure : undefined;
+  states.set(sessionId, { id, snapshot: safe, feedback: isNew ? null : previous.feedback, ...(searchFailure ? { searchFailure } : {}) });
   while (states.size > 20) states.delete(states.keys().next().value!);
   emit();
 }
