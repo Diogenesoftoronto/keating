@@ -10,6 +10,7 @@ import type { FlueConversation } from "../keating/flue/conversation";
 import { projectThreadMessages } from "../components/AssistantChatPanel";
 import { shouldRenderFlueMessage } from "../components/assistant-chat-messages";
 import { answerDraftGateReview } from "./helpers/teaching-draft-judge";
+import { hostedFailureMarker, readHostedFailure } from "../notorganic-provider/gateway-failure";
 
 test("approved teaching text survives the real Flue native projection without exposing private drafts", async () => {
   const providerName = `draft-publication-${crypto.randomUUID()}`;
@@ -83,7 +84,16 @@ test("approved teaching text survives the real Flue native projection without ex
   } finally { await runtime.stop(); }
 }, 30_000);
 
-test.each(["finish", "stop", "error"] as const)("Flue keeps one visible opening and its receipt on %s during a private addition", async mode => {
+test.each([
+  { mode: "finish", label: "completed addition" },
+  { mode: "stop", label: "learner Stop" },
+  { mode: "error", label: "untyped provider failure" },
+  { mode: "hosted", code: "email_not_verified", label: "unconfirmed email" },
+  { mode: "hosted", code: "verification_unknown", label: "unavailable verification" },
+  { mode: "hosted", code: "insufficient_funds", label: "insufficient funds" },
+  { mode: "hosted", code: "provider_billing_error", label: "provider billing failure" },
+] as const)("Flue keeps one visible opening during a private addition after $label", async scenario => {
+  const { mode } = scenario;
   const name = `staged-publication-${crypto.randomUUID()}`;
   const query = "Define a square number and give a numeric example.";
   const opening = "A square number is an integer multiplied by itself.";
@@ -92,7 +102,8 @@ test.each(["finish", "stop", "error"] as const)("Flue keeps one visible opening 
   const stop = new AbortController();
   let stopReason: string | undefined;
   let terminal: AssistantMessage | undefined;
-  const fixture = fauxProvider({ provider: name, tokensPerSecond: 0, models: [{ id: "teacher" }] });
+  const base = fauxProvider({ provider: name, tokensPerSecond: 0, models: [{ id: "teacher" }] });
+  const fixture = mode === "hosted" ? fauxProvider({ provider: "notorganic", tokensPerSecond: 0, models: [{ id: "teacher" }] }) : base;
   let finishAddition!: () => void;
   const additionAllowed = new Promise<void>(resolve => { finishAddition = resolve; });
   let additionStarted = false;
@@ -106,6 +117,9 @@ test.each(["finish", "stop", "error"] as const)("Flue keeps one visible opening 
       expect(context.messages.at(-1)?.content).toBe(JSON.stringify({ deliveryState: "opening-emitted", publishedText: opening }));
       expect(context.systemPrompt).toContain("has shown the learner");
       await additionAllowed;
+      if (mode === "hosted") return fauxAssistantMessage([], {
+        stopReason: "error", errorMessage: hostedFailureMarker(scenario.code, "draft-reference"), timestamp: 3300,
+      });
       return fauxAssistantMessage([fauxThinking("PRIVATE continuation thought"), fauxText(addition)], { timestamp: 3300 });
     },
   ]);
@@ -143,7 +157,7 @@ test.each(["finish", "stop", "error"] as const)("Flue keeps one visible opening 
     })();
     return output;
   };
-  const provider = { ...fixture.provider, stream, streamSimple: stream } as unknown as Parameters<typeof setProvider>[0];
+  const provider = { ...base.provider, stream, streamSimple: stream } as unknown as Parameters<typeof setProvider>[0];
   setProvider(provider);
   function StagedTeacher() { useModel(`${name}/teacher`, { compaction: false }); return "Teach accurately."; }
   StagedTeacher.agentName = name;
@@ -171,7 +185,7 @@ test.each(["finish", "stop", "error"] as const)("Flue keeps one visible opening 
     } finally { observation.close(); }
     expect(additionStarted).toBe(true);
     expect(receipts).toHaveLength(0);
-    if (mode !== "finish") stop.abort();
+    if (mode === "stop" || mode === "error") stop.abort();
     finishAddition();
     const completion = teacher.read(request);
     if (mode === "finish") await completion;
@@ -181,6 +195,12 @@ test.each(["finish", "stop", "error"] as const)("Flue keeps one visible opening 
     expect(terminal?.stopReason).toBe(mode === "finish" ? "stop" : mode === "stop" ? "aborted" : "error");
     expect(publicText(final)).toBe(mode === "finish" ? opening + "\n\n" + addition : opening);
     expect(JSON.stringify(final)).not.toContain("PRIVATE");
+    if (mode === "hosted") {
+      expect(readHostedFailure(terminal?.errorMessage)).toMatchObject({ code: scenario.code, supportId: "draft-reference" });
+      expect(fixture.state.callCount).toBe(3);
+      expect(receipts).toHaveLength(0);
+      return;
+    }
     expect(receipts).toHaveLength(1);
     expect(receipts[0]!.messageTimestamp).toBe(1100);
     expect(receipts[0]!.snapshot.phase).toBe(mode === "finish" ? "released" : "cancelled");
@@ -229,6 +249,53 @@ test.each(["finish", "stop", "error"] as const)("Flue keeps one visible opening 
       }
     }
   } finally { finishAddition(); await runtime.stop(); }
+}, 15_000);
+
+test.each([
+  { code: "email_not_verified", supportId: "id429" },
+  { code: "verification_unknown", supportId: "id502" },
+  { code: "insufficient_funds", supportId: "id503" },
+  { code: "provider_billing_error", supportId: "network-error_123" },
+  { code: "request_failed", supportId: "opaque-timeout" },
+] as const)("Flue treats $supportId as a support reference, with no second attempt", async ({ code, supportId }) => {
+  const providerName = `denial-${crypto.randomUUID()}`;
+  const fixture = fauxProvider({ provider: providerName, models: [{ id: "teacher" }] });
+  const model = { ...fixture.getModel(), provider: "notorganic" } as Model<Api>;
+  let attempts = 0;
+  let terminal: AssistantMessage | undefined;
+  const gated = withTeachingDraftGate(() => {
+    attempts++;
+    const error = { ...fauxAssistantMessage([], { stopReason: "error", errorMessage: hostedFailureMarker(code, supportId) }),
+      provider: model.provider, model: model.id, api: model.api };
+    const output = createAssistantMessageEventStream();
+    output.push({ type: "error", reason: "error", error });
+    output.end(error);
+    return output;
+  }, { sessionId: providerName, basePrompt: () => "Teach accurately.", makeCaller: () => async request => answerDraftGateReview(request),
+    pacing: () => ({ mode: "fast-slow" }), maxAttempts: 4 });
+  const stream: typeof fixture.provider.stream = (_model, context, options) => {
+    const output = createAssistantMessageEventStream();
+    void (async () => {
+      const reviewed = await gated(model, context, { signal: options?.signal });
+      for await (const event of reviewed) output.push(event);
+      terminal = await reviewed.result();
+      output.end(terminal);
+    })();
+    return output;
+  };
+  const provider = { ...fixture.provider, stream, streamSimple: stream } as unknown as Parameters<typeof setProvider>[0];
+  setProvider(provider);
+  function Teacher() { useModel(`${providerName}/teacher`, { compaction: false }); return "Teach accurately."; }
+  Teacher.agentName = providerName;
+  const runtime = await start({ agents: [Teacher], providers: [provider] });
+  try {
+    const teacher = init(Teacher, { id: "denied" });
+    const request = await teacher.dispatch("Explain why two quarters equal one half.");
+    await expect(teacher.read(request)).rejects.toThrow();
+    expect(terminal?.stopReason).toBe("error");
+    expect(readHostedFailure(terminal?.errorMessage)).toMatchObject({ code, supportId });
+    expect(attempts).toBe(1);
+  } finally { await runtime.stop(); }
 }, 15_000);
 
 test("Flue keeps a streamed opening and its appended checked reply as one visible message", async () => {

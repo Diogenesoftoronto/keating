@@ -538,7 +538,7 @@ export function withTeachingDraftGate(streamModel: StreamFn, options: TeachingDr
     };
     /** No finished draft exists, so there is nothing to withhold: a retryable failure the learner can resend. */
     const providerFailure = (): AssistantMessage => {
-      if (hostedRejection) return { ...hostedRejection.message, content: shownOpening()?.message.content ?? [] };
+      if (hostedRejection) return { ...hostedRejection.message, content: publishedStage?.message.content ?? [] };
       const reason = describeDraftFailure(lastProgress);
       return { ...safeMessage(""), content: [], stopReason: "error", errorMessage: explainingSavedGrade ? `${SAVED_GRADE_EXPLANATION_NOTICE}\n\n${reason}` : reason };
     };
@@ -580,7 +580,7 @@ export function withTeachingDraftGate(streamModel: StreamFn, options: TeachingDr
         // After a streamed opening the checked reply may also carry its approved tool calls.
         const extendsStage = part?.type === "text" && part.text.startsWith(stage.text) && (stage.opening
           ? (message.stopReason === "stop" || message.stopReason === "toolUse" || showIncompleteText) && message.content.slice(1).every(next => next.type === "toolCall")
-          : message.stopReason === "stop" && message.content.length === 1);
+          : (message.stopReason === "stop" || showIncompleteText) && message.content.length === 1);
         message = extendsStage ? { ...message, timestamp: stage.message.timestamp } : {
           ...stage.message, usage: structuredClone(usage),
           ...(message.stopReason === "aborted" ? { stopReason: "aborted", errorMessage: "Response stopped" }

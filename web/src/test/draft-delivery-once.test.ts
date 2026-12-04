@@ -20,7 +20,7 @@ import { DEFAULT_TEACHER_PERSONA } from "../keating/persona";
 import operationalProtocolMarkdown from "../keating/prompts/operational-protocol.md?raw";
 import { answerDraftGateReview, DRAFT_GATE_JUDGE } from "./helpers/teaching-draft-judge";
 import { NOTORGANIC_LUNA_MODEL } from "../notorganic-provider";
-import { readHostedFailure } from "../notorganic-provider/gateway-failure";
+import { hostedFailureMarker, readHostedFailure } from "../notorganic-provider/gateway-failure";
 import { createNotOrganicInferenceFetch } from "../notorganic-provider/inference-fetch";
 import { NotOrganicAuthorizationError } from "../notorganic-provider/authorization-contract";
 import { streamWithApiRetry, WEB_API_RETRY_POLICY } from "../keating/api-retry";
@@ -166,6 +166,26 @@ test.each([
   expect(textOf(result)).toBe(row.pace === "after-opening" ? firstWords : "");
   expectOneFinalMatchingScreen(events, result);
 }, 10000);
+
+test("a hosted fast-model denial does not switch to the selected personal provider", async () => {
+  const providers: string[] = [];
+  const run = gate(async model => {
+    providers.push(model.provider);
+    if (model.provider !== "notorganic") return scripted("Unexpected personal inference", "done");
+    throw new NotOrganicAuthorizationError("email_not_verified", "Fixture gateway rejection.", { returnTo: "/chat" }, {}, "fixture_429");
+  }, { pacing: () => ({ mode: "fast-slow", fastModel: NOTORGANIC_LUNA_MODEL }), makeCaller: () => triageJudge(0.98) });
+  const { events, result } = await drain(await run(MODEL, context("Explain how similar triangles work.")));
+  expect(providers).toEqual(["notorganic"]);
+  expect(result.stopReason).toBe("error");
+  expect(readHostedFailure(result.errorMessage)).toMatchObject({ code: "email_not_verified", supportId: "fixture_429" });
+  expectOneFinalMatchingScreen(events, result);
+});
+
+test("an older saved denial still displays its original support reference", () => {
+  const saved = "Not Organic request failed [verification_unknown;Example-502].";
+  expect(readHostedFailure(saved)).toEqual(readHostedFailure(hostedFailureMarker("verification_unknown", "Example-502")));
+  expect(readHostedFailure(saved)?.supportId).toBe("Example-502");
+});
 
 test.each(["email_not_verified", "verification_unknown"] as const)("preserves a thrown hosted refresh rejection %s for a saved learner prompt", async code => {
   const turn = context("Keep this prompt if the hosted session fails.");

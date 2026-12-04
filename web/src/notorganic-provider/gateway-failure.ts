@@ -25,6 +25,10 @@ function isHostedFailureCode(value: string): value is HostedFailureCode {
 	return Object.hasOwn(hostedCopy, value);
 }
 
+// Flue classifies errors by matching words and HTTP status digits in their text.
+// Keep opaque references outside that vocabulary while they cross the runtime.
+const supportAlphabet = "abcdefghijklmnop";
+
 /**
  * Pi's transport carries rejected requests as text. Preserve only the
  * recognized code and support ID across that boundary and the draft gate.
@@ -32,14 +36,21 @@ function isHostedFailureCode(value: string): value is HostedFailureCode {
 export function hostedFailureMarker(code: string, supportId?: string): string | undefined {
 	if (!isHostedFailureCode(code)) return;
 	const id = validSupportId(supportId);
-	return `Not Organic request failed [${code}${id ? `;${id}` : ""}].`;
+	const encoded = id?.replace(/./g, character => {
+		const byte = character.charCodeAt(0);
+		return supportAlphabet[byte >> 4] + supportAlphabet[byte & 15];
+	});
+	return `Not Organic request failed [${code}${encoded ? `;~${encoded}` : ""}].`;
 }
 
 export function readHostedFailure(message: string | undefined) {
-	const match = message?.match(/Not Organic request failed \[([a-z_]{1,32})(?:;([a-zA-Z\d_-]{1,100}))?\]\./);
+	const match = message?.match(/Not Organic request failed \[([a-z_]{1,32})(?:;(~(?:[a-p]{2}){1,100}|[a-zA-Z\d_-]{1,100}))?\]\./);
 	if (!match) return undefined;
-	const [, code, supportId] = match;
+	const [, code, reference] = match;
 	if (!isHostedFailureCode(code)) return undefined;
+	// Messages saved before the codec used a plain support reference.
+	const supportId = reference?.startsWith("~") ? validSupportId(reference.slice(1).replace(/../g, pair =>
+		String.fromCharCode(supportAlphabet.indexOf(pair[0]) * 16 + supportAlphabet.indexOf(pair[1])))) : reference;
 	return {
 		code,
 		message: hostedCopy[code],
