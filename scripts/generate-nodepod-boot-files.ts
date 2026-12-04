@@ -161,7 +161,9 @@ async function main() {
   if (args.length && !check) throw new Error("Usage: bun scripts/generate-nodepod-boot-files.ts [--check]");
   const files = new Map<string, string>();
   const rootDir = process.cwd();
-  async function addSource(path: string, content: string) {
+  async function addSource(path: string, source: string) {
+    // A Git checkout may use CRLF. The NodePod VFS uses LF on every host.
+    const content = source.replace(/\r\n/g, "\n");
     files.set(path, content);
     if (path.endsWith(".ts") && !path.endsWith(".d.ts")) {
       files.set(path.replace(/\.ts$/, ".js"), await transpileWithTypeScript(content, path));
