@@ -553,3 +553,71 @@ test('case 5: stale build in a lesson with edited code: the edit stops the recov
 
   await expect.soft(preview, 'open work: the edited code is still shown').toBeVisible({ timeout: 5_000 });
 });
+
+// Activities whose answers KP marks as open work from 66e28dbd on.
+
+// A scored quiz in the chat: the tutor's tag opens a "Start Quiz" panel, and answers stay in the renderer until the quiz is submitted.
+const SCORED_QUIZ = {
+  topic: 'Halves and eighths',
+  slug: 'halves-and-eighths',
+  generatedAt: '2026-12-04T00:00:00.000Z',
+  totalPoints: 2,
+  questions: [
+    { id: 'q1', type: 'multiple_choice', level: 'recall', question: 'Which fraction is larger?', options: ['one half', 'three eighths'], correctAnswer: 'one half', explanation: 'One half is four eighths.' },
+    { id: 'q2', type: 'short_answer', level: 'comprehension', question: 'How did you compare them?', correctAnswer: 'Write both in eighths.', explanation: 'A shared denominator.' },
+  ],
+};
+const SCORED_QUIZ_INTRO = 'Here is a scored quiz on halves and eighths.';
+const SCORED_QUIZ_REPLY = `${SCORED_QUIZ_INTRO}\n\n<keating-quiz json=${JSON.stringify(JSON.stringify(SCORED_QUIZ))} />`;
+
+// A shared-document "Quick check" (QuestionGroup), which is not the keating-question form above.
+const GROUP_QUESTIONS = [
+  { question: 'Which is greater?', choices: ['one half', 'three eighths'] },
+  { question: 'Why is that?', type: 'text' },
+];
+const GROUP_INTRO = 'Here is a shared check on halves and eighths.';
+const GROUP_REPLY = [
+  GROUP_INTRO,
+  '',
+  '```openui id=halves-check',
+  'root = LearningSurface([check], "Halves and eighths", "", "ephemeral")',
+  `check = Question(${JSON.stringify(GROUP_QUESTIONS)}, "ephemeral", "Comparing fractions")`,
+  '```',
+].join('\n');
+
+test('case 5: stale build in a lesson with a scored quiz: an unsubmitted answer stops the recovery reload', async ({ page, context, release, authority, guard }) => {
+  allowMissingDialog(guard);
+  const seen = await watchRecovery(context, page);
+  await openLesson(page, authority, release, SCORED_QUIZ_REPLY, SCORED_QUIZ_INTRO);
+  await page.getByRole('button', { name: 'Start Quiz' }).click();
+  const tile = page.locator('.quiz-frame').getByRole('button', { name: 'one half', exact: true });
+  await tile.click();
+  // Question 1 is answered and the quiz is not submitted; the tile is a button, so no field holds the answer.
+  await expect(tile).toHaveAttribute('aria-pressed', 'true');
+
+  await missDialogChunkAcrossDeploy(page, context, release, seen);
+
+  // A reloaded tab shows "Start Quiz" again, with no tile.
+  await expect.soft(tile, 'open work: the answer to question 1 is still chosen').toHaveAttribute('aria-pressed', 'true', { timeout: 5_000 });
+});
+
+test('case 5: stale build in a lesson with a shared Quick check: answers given before Next stop the recovery reload', async ({ page, context, release, authority, guard }) => {
+  allowMissingDialog(guard);
+  const seen = await watchRecovery(context, page);
+  await openLesson(page, authority, release, GROUP_REPLY, GROUP_INTRO);
+  const check = page.locator('[data-question-group]');
+  const choice = check.getByRole('radio', { name: 'one half' });
+  await choice.check();
+  await check.getByRole('button', { name: 'Next', exact: true }).click();
+  // The answer is now only in the group's state: question 1's radios are gone.
+  await expect(check.getByText('Why is that?')).toBeVisible();
+  await expect(choice).toHaveCount(0);
+
+  await missDialogChunkAcrossDeploy(page, context, release, seen);
+
+  // Back to question 1. A reloaded tab starts there, with "Previous question" disabled.
+  const previous = check.getByRole('button', { name: 'Previous question' });
+  await expect(previous, 'the Quick check is on screen').toBeVisible({ timeout: 30_000 });
+  if (await previous.isEnabled()) await previous.click();
+  await expect.soft(choice, 'open work: the chosen answer is still chosen').toBeChecked({ timeout: 5_000 });
+});
