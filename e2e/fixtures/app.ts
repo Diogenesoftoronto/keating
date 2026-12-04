@@ -5,10 +5,11 @@ import { expect, composer, replyBubbles } from "./test";
 /**
  * Sign in through the fixture authority without an invite. Works on the base (callback error →
  * "Try sign-in again") and on candidates that add a "Continue with Not Organic" step.
- * Ends on `returnTo` (default /chat) with a DPoP session in the browser.
+ * Ends on `returnTo` (default /chat) with a DPoP session in the browser. `origin` signs in on another
+ * origin that serves the app (the deploy proxy); set `authority.appOrigin` to it too.
  */
-export async function signIn(page: Page, returnTo = "/chat") {
-	await page.goto(`/notorganic/callback?returnTo=${encodeURIComponent(returnTo)}`);
+export async function signIn(page: Page, returnTo = "/chat", origin = "") {
+	await page.goto(`${origin}/notorganic/callback?returnTo=${encodeURIComponent(returnTo)}`);
 	const start = page.getByRole("button", { name: /Continue with Not Organic|Try sign-in again|Sign in/i }).first();
 	await start.waitFor({ timeout: 30_000 });
 	await start.click();
