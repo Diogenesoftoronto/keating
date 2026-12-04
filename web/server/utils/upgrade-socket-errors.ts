@@ -13,12 +13,25 @@ import type { Duplex } from "node:stream";
  * once it is listening, before any connection is read.
  */
 export function guardUpgradeSockets(): void {
-  subscribe("tracing:net.server.listen:asyncEnd", (message) => {
-    const { server } = message as { server: Server };
-    // A server's first upgrade listener would change how Node treats upgrade requests.
-    if (server.listenerCount("upgrade") === 0) return;
+  const guarded = new WeakSet<Server>();
+  const guard = (server: Server) => {
+    if (guarded.has(server)) return;
+    guarded.add(server);
     server.prependListener("upgrade", (_request: unknown, socket: Duplex) => {
       socket.on("error", () => socket.destroy());
     });
+  };
+  subscribe("tracing:net.server.listen:asyncEnd", (message) => {
+    const { server } = message as { server: Server };
+    if (server.listenerCount("upgrade") > 0) return guard(server);
+    // With no host configured, Node can finish listen() before the app adds its upgrade handler.
+    // Guard at that moment instead, ahead of the app's handler. A server that never handles
+    // upgrades never gains a listener: its first one would change how Node treats upgrade requests.
+    const wait = (event: string | symbol) => {
+      if (event !== "upgrade") return;
+      server.off("newListener", wait);
+      guard(server);
+    };
+    server.on("newListener", wait);
   });
 }
