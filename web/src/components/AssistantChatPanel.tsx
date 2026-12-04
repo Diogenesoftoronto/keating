@@ -3157,7 +3157,16 @@ export function projectThreadMessages(
   };
   if (!native || !agent) return decorate(messages.map((message, index) => toAssistantMessage(message, index, messages.length, isRunning, provider)));
   const legacy = mergeConsecutiveAssistantMessages(foldToolResults(filterSpeechMessages(agent.legacyMessages, speechEnabled)));
-  const localMessages = filterSpeechMessages(agent.localMessages, speechEnabled);
+  let localMessages = filterSpeechMessages(agent.localMessages, speechEnabled);
+  const savedReply = agent.context.messages.at(-1);
+  const settlement = native.settlements?.at(-1);
+  // A restored Flue checkpoint can have a failed submission without a
+  // visible assistant or advisory. Use the saved local failure for recovery.
+  if (!isRunning && savedReply?.role === "assistant" && ["error", "aborted"].includes(savedReply.stopReason)
+    && (settlement?.outcome === "failed" || settlement?.outcome === "aborted") && !localMessages.includes(savedReply)
+    && !legacy.some(message => message.role === "assistant" && message.timestamp === savedReply.timestamp)) {
+    localMessages = [...localMessages, savedReply];
+  }
   const localError = localMessages.some(message => message.role === "assistant" && ["error", "aborted"].includes(message.stopReason));
   const visibleNative = visibleFlueMessages(native, localError);
   const nativeStops = capturedStoppedReplies(visibleNative, localMessages, agent.context.messages);

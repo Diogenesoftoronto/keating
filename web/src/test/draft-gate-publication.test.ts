@@ -287,7 +287,7 @@ test("Flue keeps a streamed opening and its appended checked reply as one visibl
   } finally { await runtime.stop(); }
 }, 30_000);
 
-test("retrying a failed reply with the same text replaces its prior native capture", async () => {
+test.each(["the same text", "no text"] as const)("Flue shows only the latest failed Retry with %s, including after reload", async retry => {
   const name = `failed-retry-${crypto.randomUUID()}`;
   const fixture = fauxProvider({ provider: name, models: [{ id: "teacher" }] });
   const query = "Explain ratios.";
@@ -295,12 +295,15 @@ test("retrying a failed reply with the same text replaces its prior native captu
   const terminals: AssistantMessage[] = [];
   const model = fixture.getModel();
   const stream: typeof fixture.provider.stream = () => {
-    const failed: AssistantMessage = { ...fauxAssistantMessage(text), provider: model.provider, model: model.id,
+    const attemptedText = terminals.length && retry === "no text" ? "" : text;
+    const failed: AssistantMessage = { ...fauxAssistantMessage(attemptedText), provider: model.provider, model: model.id,
       api: model.api, stopReason: "error", errorMessage: "Fixture interruption." };
     const output = createAssistantMessageEventStream();
     output.push({ type: "start", partial: { ...failed, content: [] } });
-    output.push({ type: "text_start", contentIndex: 0, partial: { ...failed, content: [fauxText("")] } });
-    output.push({ type: "text_delta", contentIndex: 0, delta: text, partial: failed });
+    if (attemptedText) {
+      output.push({ type: "text_start", contentIndex: 0, partial: { ...failed, content: [fauxText("")] } });
+      output.push({ type: "text_delta", contentIndex: 0, delta: attemptedText, partial: failed });
+    }
     output.push({ type: "error", reason: "error", error: failed });
     output.end(failed);
     terminals.push(failed);
@@ -326,9 +329,13 @@ test("retrying a failed reply with the same text replaces its prior native captu
     const messages = [{ role: "user", content: query, timestamp: Date.now() - 3000 } as const, ...local];
     const agent = { context: { messages }, legacyMessages: [], localMessages: local,
       getSnapshot: () => ({ conversation: native }) } as unknown as FlueConversation;
-    const rows = projectThreadMessages(agent, messages, false, false, undefined).filter(row => row.role === "assistant");
-    expect(rows).toHaveLength(1);
-    expect(rows[0]!.status).toMatchObject({ type: "incomplete", reason: "error" });
-    expect(rows[0]!.content).toContainEqual({ type: "text", text });
+    for (const instance of [agent, { ...agent, localMessages: [] } as unknown as FlueConversation]) {
+      const rows = projectThreadMessages(instance, messages, false, false, undefined).filter(row => row.role === "assistant");
+      expect(rows).toHaveLength(1);
+      expect(rows[0]!.status).toMatchObject({ type: "incomplete", reason: "error" });
+      expect(rows[0]!.metadata?.custom?.keatingRetryable).toBe(true);
+      if (retry === "the same text") expect(rows[0]!.content).toContainEqual({ type: "text", text });
+      else expect(JSON.stringify(rows[0]!.content)).not.toContain(text);
+    }
   } finally { await runtime.stop(); }
 }, 30_000);
