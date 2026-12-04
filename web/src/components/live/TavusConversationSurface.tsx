@@ -2,6 +2,7 @@ import { Loading } from "../../design-system/kit";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { DailyCall, DailyParticipant, DailyParticipantsObject } from "@daily-co/daily-js";
 
+import { playSpeechElement, releaseSpeechOutput } from "../../keating/speech";
 import "../../pages/live.css";
 
 export interface TavusConversationControls {
@@ -37,11 +38,35 @@ function playableTrack(participant: DailyParticipant | null, kind: "audio" | "vi
 	return track?.state === "playable" ? track.persistentTrack ?? track.track ?? null : null;
 }
 
-function attachTrack(element: HTMLMediaElement | null, track: MediaStreamTrack | null): void {
+const TAVUS_AUDIO_KEY = "tavus:audio";
+
+/**
+ * Point an element at a remote track and start it.
+ *
+ * The track is attached after an asynchronous join, long after the click that
+ * opened the call, so `autoPlay` alone is not enough: Safari and Firefox refuse
+ * it. An explicit play() both starts playback when allowed and reports a
+ * refusal as a "tap to enable sound" block instead of leaving a silent call.
+ */
+function attachTrack(element: HTMLMediaElement | null, track: MediaStreamTrack | null, audioKey?: string): void {
 	if (!element) return;
 	const current = element.srcObject;
 	if (track && current instanceof MediaStream && current.getTracks()[0] === track) return;
 	element.srcObject = track ? new MediaStream([track]) : null;
+	if (!track) {
+		if (audioKey) releaseSpeechOutput(audioKey);
+		return;
+	}
+	if (audioKey) void playSpeechElement(audioKey, element);
+	else void element.play().catch(() => {});
+}
+
+/** What to tell the learner when Daily could not open a device but the call carries on. */
+export function deviceNotice(audioLost: boolean, videoLost: boolean, type?: string): string {
+	if (audioLost && videoLost) return "Keating could not use your microphone or camera. You can still watch and read the captions; allow access in your browser to talk.";
+	if (audioLost) return "Keating could not use your microphone. Allow microphone access in your browser to talk; captions and Keating's replies continue.";
+	if (type === "cam-in-use") return "Your camera is in use by another app. Voice and captions continue without it.";
+	return "Your camera is off because access was not granted. Voice and captions continue without it.";
 }
 
 /**
@@ -70,6 +95,8 @@ export default function TavusConversationSurface({
 	const [cameraOn, setCameraOn] = useState(true);
 	const [screenOn, setScreenOn] = useState(false);
 	const [screenShareSupported, setScreenShareSupported] = useState(false);
+	// A problem that leaves the call usable, such as a refused camera.
+	const [notice, setNotice] = useState<string | null>(null);
 	onEventRef.current = onEvent;
 
 	const primaryRemote = useMemo(() => remoteParticipant(participants), [participants]);
@@ -79,7 +106,10 @@ export default function TavusConversationSurface({
 	const localVideoTrack = playableTrack(localParticipant, "video");
 
 	useEffect(() => attachTrack(remoteVideoRef.current, remoteVideoTrack), [remoteVideoTrack]);
-	useEffect(() => attachTrack(remoteAudioRef.current, remoteAudioTrack), [remoteAudioTrack]);
+	useEffect(() => {
+		attachTrack(remoteAudioRef.current, remoteAudioTrack, TAVUS_AUDIO_KEY);
+	}, [remoteAudioTrack]);
+	useEffect(() => () => releaseSpeechOutput(TAVUS_AUDIO_KEY), []);
 	useEffect(() => attachTrack(localVideoRef.current, localVideoTrack), [localVideoTrack]);
 
 	const reportLocalState = useCallback((call: DailyCall) => {
@@ -137,6 +167,25 @@ export default function TavusConversationSurface({
 					properties: { message },
 				});
 			};
+			// Daily reports a refused or missing camera and microphone here, and the
+			// call stays joined. The camera is an accessory, so the call must stay
+			// usable and say what is missing instead of being marked failed.
+			const handleDeviceError = (event: { errorMsg?: { audioOk?: boolean; videoOk?: boolean }; error?: { type?: string } }) => {
+				if (disposed) return;
+				const detail = event.errorMsg;
+				const audioLost = detail?.audioOk === false;
+				const videoLost = detail?.videoOk === false || (detail?.videoOk === undefined && !audioLost);
+				setNotice(deviceNotice(audioLost, videoLost, event.error?.type));
+				if (call && videoLost) {
+					try { call.setLocalVideo(false); } catch { /* the call may already be closing */ }
+					reportLocalState(call);
+				}
+			};
+			// Non-fatal means the call continues; only `error` ends it.
+			const handleNonfatal = (event: { errorMsg?: string }) => {
+				if (disposed) return;
+				setNotice(event.errorMsg || "Part of the Tavus connection had a problem. The conversation continues.");
+			};
 
 			call.on("joined-meeting", updateParticipants);
 			call.on("participant-joined", updateParticipants);
@@ -146,7 +195,8 @@ export default function TavusConversationSurface({
 			call.on("local-screen-share-stopped", updateParticipants);
 			call.on("app-message", handleAppMessage);
 			call.on("error", handleError);
-			call.on("nonfatal-error", handleError);
+			call.on("camera-error", handleDeviceError);
+			call.on("nonfatal-error", handleNonfatal);
 
 			await call.join({ url });
 			if (!disposed) updateParticipants();
@@ -224,7 +274,7 @@ export default function TavusConversationSurface({
 		? "Opening your camera and microphone…"
 		: callState === "waiting"
 			? "KeatingBot is joining…"
-			: error;
+			: error ?? notice;
 
 	return <section aria-label={title} className="lv-hosted">
 		<video ref={remoteVideoRef} autoPlay playsInline className="lv-remote"
