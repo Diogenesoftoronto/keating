@@ -689,6 +689,16 @@ export class NotOrganicPublicClient {
 		} catch { /* No retry authority when browser storage is inaccessible. */ }
 	}
 
+	/** The callback has navigated: the destination, which can hold an invite token, is spent in this tab too. */
+	forgetCompletedDestination(): void {
+		try {
+			const receipt = readJson<AuthorizationReceipt>(RECEIPT_KEY);
+			if (!receipt?.returnTo) return;
+			const { returnTo: _spent, ...kept } = receipt;
+			writeJson(RECEIPT_KEY, kept);
+		} catch { /* Nothing kept in this tab. */ }
+	}
+
 	async completeAuthorization(search: URLSearchParams): Promise<NotOrganicProviderSession> {
 		const code = search.get("code");
 		const state = search.get("state");
