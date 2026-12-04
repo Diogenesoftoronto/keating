@@ -1,6 +1,6 @@
 import { defineEventHandler, type HTTPResponse } from "h3";
 import { proxy } from "h3/rules/proxy";
-import { analyticsProxyHeaders } from "../utils/analytics-proxy";
+import { ANALYTICS_RESPONSE_HEADERS, analyticsProxyHeaders } from "../utils/analytics-proxy";
 
 /**
  * PostHog reverse proxy. The browser SDK is configured with `api_host: '/ingest'` so analytics
@@ -19,6 +19,8 @@ export default defineEventHandler(async (event) => {
   // h3's route-rule proxy resolves the target and rejects tails that escape it.
   const options = { ...(path === base ? { to } : { to: `${to}/**`, base }), ...analyticsProxyHeaders(event.req.headers) };
   const response = await (proxy.handler({ options } as Parameters<typeof proxy.handler>[0])(event, async () => {}) as Promise<HTTPResponse>);
-  response.headers.delete("set-cookie");
+  for (const name of [...response.headers.keys()]) {
+    if (!ANALYTICS_RESPONSE_HEADERS.has(name)) response.headers.delete(name);
+  }
   return response;
 });

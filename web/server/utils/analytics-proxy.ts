@@ -1,8 +1,8 @@
 /**
- * What the same-origin `/ingest` proxy may hand to PostHog. The browser sends this origin's cookies,
- * the learner's sign-in cookie among them, and often the whole page URL, which on an invitation or
- * share page is a capability. PostHog needs none of that, so this is an allow-list: a header that is
- * not named here does not leave, and the analytics hosts cannot set cookies on this origin.
+ * What the same-origin `/ingest` proxy may hand to PostHog, and what it may hand back. The browser
+ * sends this origin's cookies, the learner's sign-in cookie among them, and often the whole page URL,
+ * which on an invitation or share page is a capability. The browser also believes whatever headers
+ * come back as this origin's own. Both directions are allow-lists: a header not named does not pass.
  */
 import type { IncomingMessage } from "node:http";
 
@@ -53,9 +53,27 @@ export function filterAnalyticsRequest(request: IncomingMessage): undefined {
   }
 }
 
-/** Vite dev proxy `configure`: strips cookies from the analytics host's response. */
-export function stripAnalyticsCookies(proxy: { on(event: "proxyRes", listener: (response: IncomingMessage) => void): unknown }): void {
+/**
+ * Response headers the analytics hosts may set: how to read this one response and how long to cache
+ * it. Nothing here changes how the browser treats the rest of the origin, which rules out cookies,
+ * site data, security and reporting policies, CORS, redirects and preloads.
+ */
+export const ANALYTICS_RESPONSE_HEADERS: ReadonlySet<string> = new Set([
+  // The body. Nitro receives it decoded and states no encoding or length; the dev proxy passes both.
+  "content-type", "content-encoding", "content-length",
+  // Only makes the browser stricter about that content type.
+  "x-content-type-options",
+  // Caching of this response.
+  "age", "cache-control", "etag", "expires", "last-modified", "vary",
+  // posthog-js waits this long before it retries.
+  "retry-after",
+]);
+
+/** Vite dev proxy `configure`: applies the response allow-list before the headers are copied back. */
+export function filterAnalyticsResponse(proxy: { on(event: "proxyRes", listener: (response: IncomingMessage) => void): unknown }): void {
   proxy.on("proxyRes", (response) => {
-    delete response.headers["set-cookie"];
+    for (const name of Object.keys(response.headers)) {
+      if (!ANALYTICS_RESPONSE_HEADERS.has(name)) delete response.headers[name];
+    }
   });
 }
