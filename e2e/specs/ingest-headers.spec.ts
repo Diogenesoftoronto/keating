@@ -151,11 +151,11 @@ const RETRY_AFTER_SECONDS = 15;
 /** Every origin outside this server that the app asks for; each is aborted before it is resolved. */
 const KNOWN_OUTSIDE = ['https://fonts.googleapis.com'];
 /**
- * Faults that show an assertion of the response test can fail, none on unless named in
- * KEATING_E2E_INGEST_FAULTS (comma list). Each only makes the test harder to pass.
- * - late-reads: every header read is 25 s late.
- * - skip-read: the headers of the /flags response are never read.
- * - outside: the page asks for an origin the suite does not know (aborted like any other).
+ * Switches for checking the response test itself, none on unless named in KEATING_E2E_INGEST_FAULTS
+ * (comma list).
+ * - skip-read: the headers of the /flags response are never read. The test must fail.
+ * - outside: the page asks for an origin the suite does not know (aborted like any other). The test must fail.
+ * - late-reads: every header read is 25 s late. The test must still pass, because it waits for them.
  */
 const FAULT_NAMES = ['late-reads', 'skip-read', 'outside'];
 const FAULTS = (process.env.KEATING_E2E_INGEST_FAULTS ?? '').split(',').filter(Boolean);
@@ -320,7 +320,7 @@ globalThis.fetch = (input, init) => {
 			setCookieResponses: rawHeaders.filter(list => list.some(h => h.name.toLowerCase() === 'set-cookie')).length,
 			headerNames: [...new Set(seen.flatMap(r => Object.keys(r.headers)))].sort(),
 			refusedSeen: Object.entries(REFUSED).filter(([name, value]) => seen.some(r => r.headers[name]?.includes(value))).map(([name]) => name),
-			// A missing header gets a word: `toEqual` ignores a trailing `undefined`, so it would pass.
+			// Any row without the header is recorded as `(absent)`: `toEqual` can overlook an `undefined` in the list.
 			appOwn: Object.fromEntries(Object.keys(APP_OWN).map(name => [name, [...new Set(seen.map(r => r.headers[name] ?? '(absent)'))]])),
 			cookies, marker: sdk.marker, remoteConfigLoaded: sdk.remoteConfigLoaded, extensions: sdk.extensions, storageKeys: sdk.storageKeys, flags: sdk.flags,
 			assets: [...new Map(assets.map(a => [JSON.stringify(a), a])).values()],
