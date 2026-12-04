@@ -288,7 +288,9 @@ export function RunnableCodeBlock({
 	return (
 		// One frame: the code surface. The toolbar sits on open space above it and
 		// the output below it, separated by rules rather than nested boxes.
-		<div className="ch-code">
+		// data-open-work: the edits live only in state, and "Preview code" unmounts the
+		// textarea, so stale-build recovery must not reload over them.
+		<div className="ch-code" data-open-work={dirty || undefined}>
 			<div className="ch-code-toolbar">
 				<div className="ch-code-caption" data-glyph-host>
 					<b className="ch-code-language">

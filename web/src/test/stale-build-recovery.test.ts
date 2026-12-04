@@ -3,7 +3,7 @@ import { lazyRouteComponent } from "@tanstack/react-router";
 
 import { setCursorBusy } from "../design-system/cursors/preference";
 import { applyLandingDraft, captureLandingDraft } from "../lib/landing-draft";
-import { ChunkUnavailable, loadChunkOr, PlainCode } from "../lib/lazy-chunk";
+import { ChunkUnavailable, chunkUnavailableText, loadChunkOr, PlainCode } from "../lib/lazy-chunk";
 import { installStaleBuildRecovery, isStaleBuildError, loadRouteChunk, recoverFromStaleBuild } from "../lib/stale-build-recovery";
 
 describe("stale build recovery", () => {
@@ -56,7 +56,7 @@ function browserFixture() {
 		origin, href: origin + "/courses?session=lesson-a#current", pathname: "/courses", search: "?session=lesson-a", hash: "#current",
 		hostname: "keating.test", replace: mock((_url: string) => {}), reload: mock(() => {}),
 	};
-	const state = { online: true, entry: "/assets/v2.js", status: 200, type: "text/javascript", editing: false, composer: "", attachment: false, voice: false };
+	const state = { online: true, entry: "/assets/v2.js", status: 200, type: "text/javascript", editing: false, composer: "", attachment: false, voice: false, openWork: false };
 	const saved = new Map<string, string>();
 	const stored = { getItem: (k: string) => saved.get(k) ?? null, setItem: (k: string, v: string) => saved.set(k, v) };
 	// The notice is a status region holding its message and a Dismiss button.
@@ -82,6 +82,7 @@ function browserFixture() {
 	provide("document", {
 		// A chat page always has a mounted composer; only its contents count as open work.
 		querySelector: (selector: string) => selector.startsWith("script") ? moduleTag("/assets/v1.js")
+			: selector === "[data-open-work]" ? (state.openWork ? {} : null)
 			: selector.endsWith("textarea") ? (state.voice ? null : { value: state.editing ? "an unsent question" : state.composer })
 			: selector.includes("Remove attachment") ? (state.attachment ? {} : null)
 			: selector.includes(":not([data-composer-field])") ? (state.voice ? {} : null) : null,
@@ -205,6 +206,26 @@ describe("stale build navigation", () => {
 		expect(f.noticeText()).toContain("Finish your work");
 		expect(f.fetchAsset).not.toHaveBeenCalled();
 		answer.isConnected = false;
+		expect(await recoverFromStaleBuild(missingModule)).toBe(true);
+	});
+
+	it("keeps Quick check answers and edited code that live in component state, and says so in place", async () => {
+		// QuestionRenderer marks a frame with unsubmitted answers, RunnableCodeBlock a block
+		// with edits (they survive "Preview code" and Next unmounting their fields).
+		const f = browserFixture();
+		f.state.openWork = true;
+		expect(await recoverFromStaleBuild(missingModule)).toBe(false);
+		expect(f.noticeText()).toContain("Finish your work");
+		expect(f.fetchAsset).not.toHaveBeenCalled();
+		expect(chunkUnavailableText()).toContain("Finish your work, then refresh");
+		const missing = () => Promise.reject(new TypeError("Failed to fetch dynamically imported module: https://keating.test/assets/ActivityDialog.js"));
+		expect(await loadChunkOr(missing)).toEqual({ default: ChunkUnavailable });
+		expect(f.location.replace).not.toHaveBeenCalled();
+		f.state.openWork = false;
+		expect(chunkUnavailableText()).toBe("This part of Keating could not load. Refresh the page to try again.");
+		f.state.online = false;
+		expect(chunkUnavailableText()).toBe("This part needs a connection. Go online and try again.");
+		f.state.online = true;
 		expect(await recoverFromStaleBuild(missingModule)).toBe(true);
 	});
 

@@ -77,10 +77,13 @@ function fieldHasText(field: Element): boolean {
 	return (field.textContent ?? "").trim() !== "";
 }
 
-function hasOpenWork(): boolean {
+export function hasOpenWork(): boolean {
 	// A reply still arriving, unsent composer text or a pending attachment, or any
 	// other field the learner has typed into that still holds text.
 	if (cursorBusy()) return true;
+	// Work held in component state rather than a field: Quick check answers
+	// (choice tiles are buttons, and Next unmounts a typed answer) and edited code.
+	if (document.querySelector("[data-open-work]")) return true;
 	const composer = document.querySelector("[data-composer-field] textarea");
 	if (composer && fieldHasText(composer)) return true;
 	if (document.querySelector('.composer-root [title="Remove attachment"]')) return true;

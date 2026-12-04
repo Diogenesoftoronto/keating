@@ -1,14 +1,15 @@
 import { lazy, type ComponentType, type LazyExoticComponent } from "react";
-import { isStaleBuildError, recoverFromStaleBuild } from "./stale-build-recovery";
+import { hasOpenWork, isStaleBuildError, recoverFromStaleBuild } from "./stale-build-recovery";
+
+export function chunkUnavailableText(): string {
+	if (typeof navigator !== "undefined" && navigator.onLine === false) return "This part needs a connection. Go online and try again.";
+	// Recovery declined to reload over unsent work; a manual refresh would lose it too.
+	if (typeof document !== "undefined" && hasOpenWork()) return "This part of Keating could not load. Finish your work, then refresh the page to try again.";
+	return "This part of Keating could not load. Refresh the page to try again.";
+}
 
 function ChunkUnavailable() {
-	return (
-		<p role="status" className="app-status-chunk-unavailable">
-			{typeof navigator !== "undefined" && navigator.onLine === false
-				? "This part needs a connection. Go online and try again."
-				: "This part of Keating could not load. Refresh the page to try again."}
-		</p>
-	);
+	return <p role="status" className="app-status-chunk-unavailable">{chunkUnavailableText()}</p>;
 }
 
 export { ChunkUnavailable };
