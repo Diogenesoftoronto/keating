@@ -13,6 +13,7 @@ const { values } = parseArgs({ options: {
 	"mail-sink": { type: "string" },
 	invite: { type: "string" },
 	"build-sha": { type: "string" },
+	"fixture-tutor-error": { type: "string" },
 } });
 
 function loopback(value: string): URL {
@@ -27,6 +28,16 @@ const app = loopback(values.app).origin;
 const authority = loopback(values.authority).origin;
 const gateway = loopback(values.gateway ?? authority).origin;
 const mailSink = values["mail-sink"] ? loopback(values["mail-sink"]) : undefined;
+const tutorErrors = {
+	email_not_verified: { status: 403, copy: "Confirm your email to get started." },
+	verification_unknown: { status: 503, copy: "We couldn’t check your email confirmation status." },
+	insufficient_funds: { status: 402, copy: "Your message is safe" },
+	provider_billing_error: { status: 502, copy: "Keating’s model provider has a billing issue." },
+} as const;
+const tutorErrorCode = values["fixture-tutor-error"];
+assert.ok(!tutorErrorCode || (!mailSink && Object.hasOwn(tutorErrors, tutorErrorCode)),
+	"Tutor error injection requires a known code and the synthetic authority.");
+const tutorError = tutorErrorCode ? tutorErrors[tutorErrorCode as keyof typeof tutorErrors] : undefined;
 const invite = values.invite ?? (mailSink ? "synthetic-keating-invite" : "fixture-fractions");
 const buildSha = values["build-sha"];
 assert.match(buildSha ?? "", /^[0-9a-f]{40}$/, "Pass the full SHA for the running built app with --build-sha");
@@ -69,6 +80,7 @@ const reviewQuestions: string[][] = [];
 let confirmed = false;
 let redemptions = 0;
 let exchanges = 0;
+let tokenScope: unknown;
 let emailReturn: URL | undefined;
 
 function json(route: Route, payload: unknown, status = 200) {
@@ -132,9 +144,9 @@ async function provider(route: Route, url: URL) {
 		assert.equal(body.dpop_jwk.crv, "P-256");
 		codes.delete(body.code);
 		exchanges++;
+		tokenScope = fixtureGrants.filter(scope => grant.scope.split(" ").includes(scope)).join(" ");
 		return json(route, { access_token: "fixture-access", token_type: "DPoP", expires_in: 300,
-			scope: fixtureGrants.filter(scope => grant.scope.split(" ").includes(scope)).join(" "),
-			email_verified: true });
+			scope: tokenScope, email_verified: true });
 	}
 	assert.equal(request.headers().authorization, "DPoP fixture-access");
 	assert.ok(request.headers().dpop?.split(".").length === 3);
@@ -145,6 +157,9 @@ async function provider(route: Route, url: URL) {
 		const { model, input } = request.postDataJSON();
 		assert.equal(model, NOTORGANIC_DEFAULT_MODEL.id);
 		const isLesson = JSON.stringify(input).includes("compare one half and three eighths");
+		if (isLesson && tutorError) return json(route, { error: {
+			code: tutorErrorCode, message: "Private fixture provider detail", supportId: "fixture_support",
+		} }, tutorError.status);
 		return route.fulfill({ body: replyEvents(isLesson ? lesson : "Comparing fractions"),
 			headers: { "content-type": "text/event-stream", "access-control-allow-origin": app } });
 	}
@@ -214,7 +229,9 @@ try {
 			const expectedSignedOutProbe = mailSink && !portalSignupComplete
 				&& message.location().url === `${authority}/api/session`
 				&& /^Failed to load resource: the server responded with a status of 401(?: \([^)]*\))?$/.test(message.text());
-			if (!expectedSignedOutProbe) browserErrors.push(message.text());
+			const expectedTutorRejection = tutorError && message.location().url === `${gateway}/v1/responses`
+				&& message.text().startsWith(`Failed to load resource: the server responded with a status of ${tutorError.status}`);
+			if (!expectedSignedOutProbe && !expectedTutorRejection) browserErrors.push(message.text());
 		});
 	});
 	const authorizationRequests: Authorization[] = [];
@@ -232,13 +249,21 @@ try {
 				skippedSandboxSqlite = true;
 				return await route.abort();
 			}
-			if (url.origin === authority && url.pathname === "/authorize") {
+			if (url.origin === authority && url.pathname === "/authorize" && method === "GET") {
 				assert.equal(url.searchParams.get("prompt"), authorizationRequests.length === 0 ? "create" : null);
 				authorizationRequests.push(checkAuthorization(url));
 			}
 			if (url.origin === authority || url.origin === gateway) {
 				if (url.origin === gateway && method === "POST") {
-					if (url.pathname === "/v1/public/token") gatewayRequests.token++;
+					if (url.pathname === "/v1/public/token") {
+						gatewayRequests.token++;
+						if (mailSink) {
+							// Read the actual exchange before the browser navigates away.
+							const response = await route.fetch({ maxRedirects: 0 });
+							if (response.ok()) tokenScope = (await response.json()).scope;
+							return await route.fulfill({ response });
+						}
+					}
 					if (url.pathname === "/v1/judgement") gatewayRequests.judgement++;
 					if (url.pathname === "/v1/responses") {
 						const { model, input } = route.request().postDataJSON();
@@ -286,8 +311,6 @@ try {
 	await confirmedTab.goto(confirmation.href);
 	if (mailSink) await confirmedTab.getByRole("button", { name: "Confirm email and continue", exact: true }).click();
 	await confirmedTab.waitForURL(url => url.origin === app && url.pathname === "/notorganic/callback" && url.searchParams.get("confirmed") === "1");
-	const exchange = confirmedTab.waitForResponse(response => response.url() === gateway + "/v1/public/token"
-		&& response.request().method() === "POST" && response.ok());
 	await confirmedTab.getByRole("button", { name: "Continue to Keating", exact: true }).click();
 	if (mailSink) {
 		const consent = confirmedTab.locator('form[action="/authorize"] button[name="decision"][value="approve"]');
@@ -296,9 +319,8 @@ try {
 		if (await consent.isVisible()) await consent.click();
 	}
 	await confirmedTab.waitForURL(app + returnTo);
-	const token = await (await exchange).json();
-	assert.equal(typeof token.scope, "string");
-	const grantedScopes = new Set<string>(token.scope.split(/\s+/));
+	assert.ok(typeof tokenScope === "string", "The token exchange returned no scope.");
+	const grantedScopes = new Set(tokenScope.split(/\s+/));
 	for (const scope of INVITE_LESSON_SCOPES) assert.ok(grantedScopes.has(scope), `Missing first-lesson grant: ${scope}`);
 	assert.equal(authorizationRequests.length, 2);
 	assert.notEqual(authorizationRequests[0]?.challenge, authorizationRequests[1]?.challenge);
@@ -310,34 +332,49 @@ try {
 	await composer.waitFor();
 	assert.equal(await confirmedTab.getByRole("button", { name: /Change model/ }).count(), 0);
 	assert.equal(await confirmedTab.evaluate(() => localStorage.getItem("keating_ui_settings")), null);
-	const bubbles = confirmedTab.locator('.keating-bubble[data-quote-source-label="Keating\'s reply"]');
-	const initialReplies = await bubbles.count();
-	const judgement = confirmedTab.waitForResponse(response => response.url() === gateway + "/v1/judgement" && response.ok(), { timeout: 60_000 });
-	await composer.fill("Teach me to compare one half and three eighths, then give me a practice question.");
-	await confirmedTab.getByRole("button", { name: "Send message", exact: true }).click();
-	const reply = confirmedTab.getByText(lesson, { exact: true });
-	await Promise.all([judgement, reply.waitFor({ timeout: 60_000 })]);
-	await confirmedTab.getByRole("button", { name: "Stop generating" }).waitFor({ state: "hidden" });
-	assert.equal(await reply.count(), 1);
-	assert.equal(await bubbles.count(), initialReplies + 1);
-	assert.equal(tutorModels.length > 0, true);
-	assert.equal(gatewayRequests.judgement > 0, true);
-	assert.equal(gatewayRequests.token, 1);
-	const firstLessonMs = Math.round(performance.now() - started);
-	if (!mailSink) {
-		assert.equal(reviewQuestions.length > 0, true);
-		assert.equal(exchanges, 1);
-		const duplicateLinkTab = await context.newPage();
-		await duplicateLinkTab.goto(confirmation.href);
-		assert.equal(redemptions, 1);
+	if (tutorError) {
+		await composer.fill("Teach me to compare one half and three eighths, then give me a practice question.");
+		await confirmedTab.getByRole("button", { name: "Send message", exact: true }).click();
+		const recovery = confirmedTab.locator("[data-chat-recovery]");
+		await recovery.getByText(tutorError.copy, { exact: false }).waitFor({ timeout: 60_000 });
+		await confirmedTab.getByRole("button", { name: "Stop generating" }).waitFor({ state: "hidden" });
+		assert.equal(await recovery.getByText(/Private fixture provider detail/).count(), 0);
+		assert.equal(await recovery.getByRole("button", { name: /Choose .*model/ }).count(), 0);
+		assert.ok(tutorModels.length > 0);
+		assert.deepEqual(failures, []);
+		assert.deepEqual([...blockedRequests], []);
+		assert.deepEqual(browserErrors, []);
+		console.log(JSON.stringify({ buildSha, tutorErrorCode, tutorRequests: tutorModels.length, verifiedLessonScopes: INVITE_LESSON_SCOPES }));
+	} else {
+		const bubbles = confirmedTab.locator('.keating-bubble[data-quote-source-label="Keating\'s reply"]');
+		const initialReplies = await bubbles.count();
+		const judgement = confirmedTab.waitForResponse(response => response.url() === gateway + "/v1/judgement" && response.ok(), { timeout: 60_000 });
+		await composer.fill("Teach me to compare one half and three eighths, then give me a practice question.");
+		await confirmedTab.getByRole("button", { name: "Send message", exact: true }).click();
+		const reply = confirmedTab.getByText(lesson, { exact: true });
+		await Promise.all([judgement, reply.waitFor({ timeout: 60_000 })]);
+		await confirmedTab.getByRole("button", { name: "Stop generating" }).waitFor({ state: "hidden" });
+		assert.equal(await reply.count(), 1);
+		assert.equal(await bubbles.count(), initialReplies + 1);
+		assert.equal(tutorModels.length > 0, true);
+		assert.equal(gatewayRequests.judgement > 0, true);
+		assert.equal(gatewayRequests.token, 1);
+		const firstLessonMs = Math.round(performance.now() - started);
+		if (!mailSink) {
+			assert.equal(reviewQuestions.length > 0, true);
+			assert.equal(exchanges, 1);
+			const duplicateLinkTab = await context.newPage();
+			await duplicateLinkTab.goto(confirmation.href);
+			assert.equal(redemptions, 1);
+		}
+		assert.deepEqual(failures, []);
+		assert.deepEqual([...blockedRequests], []);
+		assert.deepEqual(browserErrors, []);
+		console.log(JSON.stringify({ buildSha, mode: mailSink ? "isolated-stack" : "browser-fixture", model: tutorModels[0],
+			tutorRequests: tutorModels.length, judgementRequests: gatewayRequests.judgement, exchanges: gatewayRequests.token,
+			verifiedLessonScopes: INVITE_LESSON_SCOPES, fixtureRedemptions: mailSink ? undefined : redemptions,
+			skippedSandboxSqlite, visibleLessonReplies: await reply.count(), firstLessonMs }));
 	}
-	assert.deepEqual(failures, []);
-	assert.deepEqual([...blockedRequests], []);
-	assert.deepEqual(browserErrors, []);
-	console.log(JSON.stringify({ buildSha, mode: mailSink ? "isolated-stack" : "browser-fixture", model: tutorModels[0],
-		tutorRequests: tutorModels.length, judgementRequests: gatewayRequests.judgement, exchanges: gatewayRequests.token,
-		verifiedLessonScopes: INVITE_LESSON_SCOPES, fixtureRedemptions: mailSink ? undefined : redemptions,
-		skippedSandboxSqlite, visibleLessonReplies: await reply.count(), firstLessonMs }));
 } finally {
 	await browser.close();
 }
