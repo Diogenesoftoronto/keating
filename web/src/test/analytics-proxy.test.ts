@@ -73,11 +73,13 @@ const upstreamHeaders = () => new Headers([...REFUSED, ...Object.entries(KEPT)] 
 describe("the production /ingest proxy", () => {
 	let app: H3;
 	let resetRedirectLog: (() => void) | undefined;
+	let limiterModule: { resetAnalyticsRedirectLogForTests?: () => void } | undefined;
 	beforeEach(() => resetRedirectLog?.());
 	beforeAll(async () => {
 		// Not a literal specifier, and optional: this file also runs against a tree with no limiter.
 		const limiter = "../../server/utils/analytics-proxy";
-		resetRedirectLog = ((await import(limiter).catch(() => ({}))) as { resetAnalyticsRedirectLogForTests?: () => void }).resetAnalyticsRedirectLogForTests;
+		limiterModule = (await import(limiter).catch(() => undefined)) as { resetAnalyticsRedirectLogForTests?: () => void } | undefined;
+		resetRedirectLog = limiterModule?.resetAnalyticsRedirectLogForTests;
 		const rules = Object.fromEntries(Object.entries(config.routeRules ?? {}).filter(([path]) => path.startsWith("/ingest")));
 		app = new H3().use(routeRules(rules, { handlers: { proxy } }));
 		for (const handler of config.handlers ?? []) {
@@ -157,6 +159,13 @@ describe("the production /ingest proxy", () => {
 		for (const path of paths) lines.push(...(await warnings(302, path)).map(([line]) => line));
 		return lines;
 	};
+
+	// The tests below share the limiter's state; without its reset they fail later on leftover entries,
+	// so a missing or renamed export is named here as the cause.
+	it("the redirect limiter exports its reset for tests", () => {
+		expect(limiterModule, "web/server/utils/analytics-proxy did not load").toBeDefined();
+		expect(typeof limiterModule?.resetAnalyticsRedirectLogForTests, "resetAnalyticsRedirectLogForTests is missing or renamed").toBe("function");
+	});
 
 	/** The limiter's clock, which is not the wall clock. */
 	const withClock = async (run: (at: (ms: number) => void) => Promise<void>) => {
