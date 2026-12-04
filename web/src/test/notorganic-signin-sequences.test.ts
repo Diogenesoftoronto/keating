@@ -395,6 +395,9 @@ class Browser {
 				"replayed callback exchanged or replaced the session");
 			this.check("07/replay-session", !exchange.value || (exchange.value.id === tab.completedSessionId && !!prior),
 				"replayed callback returned a different or invalidated session");
+			// Every replay here follows the navigation, so a course or room invite path must not come back.
+			this.check("07/replay-destination", !exchange.value || exchange.value.returnTo === undefined,
+				"replayed callback returned the sign-in destination after the callback page had navigated");
 			if (validRenewal) this.session = this.rotated(prior, this.nextId);
 		}
 		if (mayExchange && outcome === "ok" && !attempt.redeemed) {
@@ -410,6 +413,8 @@ class Browser {
 			tab.completedSessionId = exchange.value?.id;
 			tab.route = attempt.returnTo;
 			tab.page = undefined;
+			// As NotOrganicCallback does just before it navigates: the destination is spent.
+			this.client.forgetCompletedDestination();
 			if (attempt.held) {
 				this.credited.add(attempt.held.invite);
 				if (tab.held?.invite === attempt.held.invite) tab.held = undefined;

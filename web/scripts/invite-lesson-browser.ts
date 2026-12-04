@@ -31,6 +31,7 @@ const app = loopback(values.app).origin;
 const authority = loopback(values.authority).origin;
 const gateway = loopback(values.gateway ?? authority).origin;
 const mailSink = values["mail-sink"] ? loopback(values["mail-sink"]) : undefined;
+const isConfirmedCallback = (url: URL) => url.origin === app && url.pathname === "/notorganic/callback" && url.searchParams.get("confirmed") === "1";
 const tutorErrors = {
 	email_not_verified: { status: 403, copy: "Confirm your email to get started." },
 	verification_unknown: { status: 503, copy: "We couldn’t check your email confirmation status." },
@@ -396,10 +397,19 @@ try {
 		await originalTab.getByRole("button", { name: "Open Not Organic email recovery" }).waitFor();
 	}
 	const confirmedTab = await context.newPage();
+	// The entry takes the callback's one-time values off the address before analytics and the
+	// router start, so wait for the navigation request rather than for the address to show them.
+	const confirmedLanding = confirmedTab.waitForRequest(request => request.isNavigationRequest()
+		&& request.frame() === confirmedTab.mainFrame() && isConfirmedCallback(new URL(request.url())));
 	await confirmedTab.goto(confirmation.href);
 	if (mailSink) await confirmedTab.getByRole("button", { name: "Confirm email and continue", exact: true }).click();
-	await confirmedTab.waitForURL(url => url.origin === app && url.pathname === "/notorganic/callback" && url.searchParams.get("confirmed") === "1");
-	await confirmedTab.getByRole("button", { name: "Continue to Keating", exact: true }).click();
+	await confirmedLanding;
+	const continueToKeating = confirmedTab.getByRole("button", { name: "Continue to Keating", exact: true });
+	await continueToKeating.waitFor();
+	const landedAddress = new URL(confirmedTab.url());
+	assert.equal(landedAddress.pathname, "/notorganic/callback");
+	assert.equal(landedAddress.search + landedAddress.hash, "", "The callback kept its one-time values in the address.");
+	await continueToKeating.click();
 	if (mailSink) {
 		const consent = confirmedTab.locator('form[action="/authorize"] button[name="decision"][value="approve"]');
 		const chat = confirmedTab.waitForURL(app + returnTo);
@@ -463,7 +473,7 @@ try {
 		if (mailSink) {
 			const replayed = duplicateLinkTab.waitForResponse(response => response.url() === `${authority}/api/account/verification/confirm`
 				&& response.request().method() === "POST" && response.ok());
-			const returned = duplicateLinkTab.waitForURL(url => url.origin === app && url.pathname === "/notorganic/callback" && url.searchParams.get("confirmed") === "1");
+			const returned = duplicateLinkTab.waitForURL(isConfirmedCallback);
 			await duplicateLinkTab.goto(confirmation.href);
 			const confirm = duplicateLinkTab.getByRole("button", { name: "Confirm email and continue", exact: true });
 			await Promise.race([returned, confirm.waitFor()]);
