@@ -126,6 +126,45 @@ describe("Not Organic public client", () => {
 		expect(safeAuthorizationReturnTo("/pricing?pack=keating_pack_10")).toBe("/pricing?pack=keating_pack_10");
 		for (const path of ["https://example.com", "//example.com", "/\\example.com", "/notorganic/callback", undefined]) expect(safeAuthorizationReturnTo(path)).toBe("/pricing");
 	});
+	it("returns to a room invitation only when the value is app-local", () => {
+		const invite = "/rooms/join/AbC_123-token";
+		expect(safeAuthorizationReturnTo(invite)).toBe(invite);
+		expect(safeAuthorizationReturnTo(`${invite}?from=email`)).toBe(`${invite}?from=email`);
+		for (const value of [
+			`https://other.test${invite}`, `https://chat.keating.help${invite}`, `//other.test${invite}`,
+			`/\\other.test${invite}`, `\\\\other.test${invite}`, `/\t/other.test${invite}`, "javascript:alert(1)", `javascript:${invite}`,
+			"/%2F%2Fother.test/rooms/join/token", "/rooms%2Fjoin%2Ftoken", "/rooms/join%2Ftoken", "/rooms/join/%2F%2Fother.test",
+			"/rooms/join/token%2F..%2F..", "/rooms/join/token%5Cother", "/rooms/join/../token", "/rooms/join/%2e%2e",
+			"/rooms", "/rooms/room-id", "/rooms/join", "/rooms/join/", "/rooms/join/token/extra", invite.slice(1),
+		]) expect([value, safeAuthorizationReturnTo(value)]).toEqual([value, "/pricing"]);
+	});
+
+	it("keeps duplicate room return values on the existing invite fallbacks", () => {
+		const invite = "/rooms/join/AbC_123-token";
+		const entry = (...returns: string[]) => {
+			const search = new URLSearchParams({ invite: "fixture" });
+			for (const value of returns) search.append("returnTo", value);
+			return inviteEntry(search, { invite: "fixture", returnTo: "/chat?session=pending" });
+		};
+		expect(entry(invite)?.returnTo).toBe(invite);
+		for (const returns of [[invite, invite], [invite, "https://other.test"], ["//other.test", invite], [invite, "/rooms/join/another"]]) {
+			expect(entry(...returns)?.returnTo).toBeUndefined();
+			const failed = new URLSearchParams({ confirmation_error: "invite_expired" });
+			for (const value of returns) failed.append("returnTo", value);
+			expect(confirmationInviteFailure(failed)?.continuation.returnTo).toBe("/chat");
+		}
+	});
+
+	it("carries a room invitation through sign-in and back", async () => {
+		installBrowser();
+		const client = new NotOrganicPublicClient(config, stubFetch(async () => successToken()));
+		const invite = "/rooms/join/AbC_123-token";
+		const authorize = new URL(await client.authorizationUrl(invite));
+		expect(authorize.searchParams.getAll("return_to")).toEqual([invite]);
+		const session = await client.completeAuthorization(callback(authorize.toString()));
+		expect(safeAuthorizationReturnTo(session.returnTo)).toBe(invite);
+	});
+
 	it("requires explicit public-client deployment configuration", () => {
 		expect(publicClientConfig({})).toBeNull();
 		expect(publicClientConfig({ VITE_NOTORGANIC_PUBLIC_ISSUER: "https://provider.test/", VITE_NOTORGANIC_AUTHORIZATION_URL: "https://portal.test/authorize", VITE_NOTORGANIC_CLIENT_ID: "https://keating.test/client", VITE_NOTORGANIC_REDIRECT_URI: "https://keating.test/notorganic/callback" })).toMatchObject({

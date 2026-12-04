@@ -1,6 +1,6 @@
 import posthog from "posthog-js";
 import { createAnalyticsRequestErrorHandler } from "./analytics-diagnostics";
-import { sanitizePostHogEvent, sanitizeReplayRequest } from "./analytics-privacy";
+import { protectAnalyticsStore, sanitizePostHogEvent, sanitizeReplayRequest } from "./analytics-privacy";
 import { onSignInReturn } from "./sign-in-return";
 import {
 	readAnalyticsPreferences,
@@ -67,6 +67,9 @@ export function initPostHog() {
 		enable_recording_console_log: false,
 		before_send: sanitizePostHogEvent,
 		loaded: (client) => {
+			// Before the first capture: these stores feed the cookie and `/flags`, which `before_send` never sees.
+			protectAnalyticsStore(posthog.persistence);
+			protectAnalyticsStore(posthog.sessionPersistence);
 			client.register(postHogGlobalProperties());
 			client.register_once({ first_seen_app_version: postHogGlobalProperties().app_version });
 		},

@@ -11,7 +11,7 @@ import { H3, type EventHandler } from "h3";
 import { routeRules } from "h3/rules";
 import { proxy } from "h3/rules/proxy";
 import { createServer as createViteServer, type ProxyOptions } from "vite";
-import config from "../../nitro.config";
+import config, { teachingReportRouteRules } from "../../nitro.config";
 import { KEPT, REFUSED, REFUSED_NAMES } from "./fixtures/ingest-response";
 
 const APP = "https://chat.keating.help";
@@ -288,6 +288,7 @@ describe("the Vite dev /ingest proxy", () => {
 	const GZIPPED = gzipSync(BODY);
 	const closers: Array<() => unknown> = [];
 	const seen: IncomingHttpHeaders[] = [];
+	const urls: Array<string | undefined> = [];
 	let entries: Array<[string, ProxyOptions]> = [];
 	let origin = "";
 	let targetHost = "";
@@ -300,6 +301,7 @@ describe("the Vite dev /ingest proxy", () => {
 	beforeAll(async () => {
 		const target = await listen(createHttpServer((request, response) => {
 			seen.push(request.headers);
+			urls.push(request.url);
 			for (const name of REFUSED_NAMES) response.setHeader(name, REFUSED.filter(([n]) => n === name).map(([, value]) => value));
 			for (const [name, value] of Object.entries(KEPT)) response.setHeader(name, value);
 			response.setHeader("content-encoding", "gzip");
@@ -362,5 +364,39 @@ describe("the Vite dev /ingest proxy", () => {
 			expect(response.status).toBe(200);
 			expect(await response.text()).toBe(BODY);
 		}
+	});
+
+	it("copies the rewritten path upstream, without cookies or the page URL", async () => {
+		seen.length = 0;
+		urls.length = 0;
+		const response = await fetch(`${origin}/ingest/e/?ip=0`, { headers: { ...SIGNED_IN, referer: INVITE, "user-agent": "fixture-agent" } });
+		await response.arrayBuffer();
+		expect(urls).toEqual(["/e/?ip=0"]);
+		expect(seen).toHaveLength(1);
+		expect(seen[0]!.cookie).toBeUndefined();
+		expect(seen[0]!.referer).toBe(`${APP}/`);
+		expect(seen[0]!["user-agent"]).toBe("fixture-agent");
+	});
+});
+
+describe("the other proxies", () => {
+	const proxied = (rules: NonNullable<typeof config.routeRules>) => Object.entries(rules).filter(([, rule]) => rule?.proxy);
+
+	it("are left as they are: the Nitro allow-list runs on /ingest alone", () => {
+		const handled = (config.handlers ?? []).filter(handler => handler.handler === "server/routes/ingest.ts").map(handler => handler.route);
+		expect(handled).toEqual(["/ingest", "/ingest/**"]);
+		const rules = proxied(config.routeRules!);
+		// A proxy rule on /ingest would carry no allow-list.
+		expect(rules.filter(([path]) => path.startsWith("/ingest"))).toEqual([]);
+		const others = [...proxied(teachingReportRouteRules("site")), ...proxied(teachingReportRouteRules("app")), ...rules];
+		expect(others.length).toBeGreaterThan(0);
+		for (const [, rule] of others) expect(JSON.stringify(rule)).not.toContain("filterHeaders");
+	});
+
+	it("are left as they are: three Vite entries take the allow-lists, one for each /ingest entry", async () => {
+		const source = await Bun.file(new URL("../../vite.config.ts", import.meta.url)).text();
+		expect(source.match(/\bbypass: filterAnalyticsRequest\b/g)).toHaveLength(3);
+		expect(source.match(/\bconfigure: filterAnalyticsResponse\b/g)).toHaveLength(3);
+		expect(source.match(/\bfilterAnalytics(?:Request|Response)\b/g)).toHaveLength(8);
 	});
 });
