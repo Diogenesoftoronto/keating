@@ -715,3 +715,47 @@ test('case 5: stale build in a lesson with a stepped quiz: an answer left behind
   if (await previous.isEnabled()) await previous.click();
   await expect.soft(choice, 'open work: the chosen answer is still chosen').toBeChecked({ timeout: 5_000 });
 });
+
+// The sandbox boot catches its own failed import (web/src/keating/nodepod-runtime.ts, bootNodePod), so no route or
+// lazy-component wrapper and no unhandled rejection sees it: only the app's `vite:preloadError` listener does.
+test('case 6: stale build when Run boots the sandbox: the preload listener alone refreshes the tab into the new build', async ({ page, context, release, authority, guard }) => {
+  guard.allow(REMOVED_ASSET, 'the old tab asks for a chunk the deploy removed');
+  allowFailedImport(guard);
+  // The default runtime ("browser-only") boots the sandbox with the session, which loads its chunks before any deploy.
+  // A "host" deployment (KEATING_WEB_AGENT_MODE) boots it on the first Run, so that Run is what meets the stale build.
+  let configAnswers = 0;
+  await context.route(`${release.origin}/api/agent-runtime/config`, route => { configAnswers++; return route.fulfill({ json: { mode: 'host' } }); });
+  const seen = await watchRecovery(context, page);
+  await openLesson(page, authority, release, CODE_REPLY, CODE_INTRO);
+  expect(configAnswers, 'precondition: the app asked for its runtime mode and got "host"').toBeGreaterThan(0);
+  const run = page.locator('.ch-code').getByRole('button', { name: 'Run', exact: true });
+  const output = page.getByRole('region', { name: 'Snippet output' });
+  await expect(run).toBeEnabled();
+
+  release.deploy();
+  const other = await visitInAnotherTab(context, release.origin);
+  await newWorkerInstalled(other, NEW_ASSETS);
+  await other.close();
+  const observer = await openObserver(context, release.origin);
+  const before = await buildState(observer);
+  expect(before.registrations.length, 'precondition: a registered service worker').toBe(1);
+  await expect(composer(page), 'precondition: no unsent composer text').toHaveValue('');
+  await settled(page);
+  await expectNothingMarked(page);
+  expect(await deployVersion(page), 'precondition: the tab is still on the old build').toBe('v1');
+  const since = release.requests.length;
+  const earlierFailures = seen.importFailures.length;
+  await run.click();
+  await importFailed(seen, earlierFailures);
+  expect(release.requests.slice(since).some(request => request.status === 404 && /nodepod-boot-files/.test(request.path)), 'precondition: the sandbox boot files are gone from the new build').toBe(true);
+  await page.waitForTimeout(SETTLE_MS);
+  expect.soft(seen.refreshReloads, 'exactly one recovery reload (keating-refresh= document requests)').toBe(1);
+  await expect.soft(page.getByText('NodePod could not boot'), 'the learner is not left with a sandbox that could not boot').toHaveCount(0);
+
+  await composer(page).waitFor({ timeout: 30_000 });
+  expect.soft(await deployVersion(page), 'the tab is on the new build').toBe('v2');
+  await run.click();
+  await expect.soft(output, 'Run works').toContainText('0.5', { timeout: 30_000 });
+  expect.soft(seen.refreshReloads, 'still one recovery reload after running again').toBeLessThanOrEqual(1);
+  await expectNothingCleared(observer, before, seen, 'online stale build');
+});
