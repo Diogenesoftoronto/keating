@@ -5,7 +5,7 @@
   "private": true,
   "scripts": {
     "panda": "panda codegen && panda cssgen --outfile styled-system/styles.css",
-    "prebuild": "bun run panda && bun scripts/prepare-needle-wasm.mjs",
+    "prebuild": "bun run --cwd .. scripts/generate-nodepod-boot-files.ts --check && bun run panda && bun scripts/prepare-needle-wasm.mjs",
     "prebuild:analyze": "bun run panda && bun scripts/prepare-needle-wasm.mjs",
     "predev": "bun run panda && bun scripts/prepare-needle-wasm.mjs",
     "pretest": "bun run panda",

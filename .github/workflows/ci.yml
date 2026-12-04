@@ -32,7 +32,7 @@ jobs:
           bun install --frozen-lockfile
           cd ../..
           cd web
-          bun install
+          bun install --frozen-lockfile
           bun run build
 
       - name: Verify web build

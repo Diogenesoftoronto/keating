@@ -28,7 +28,7 @@ rtk bun scripts/ops.ts verify --only root,contracts,typecheck
 rtk devenv tasks run keating:ops-verify --input only=root,contracts
 ```
 
-Verification generates web Panda, regenerates `web/src/keating/nodepod-boot-files.ts` and explicitly reports changed generated content, then builds root TypeScript and copies templates. Root tests import `dist/`; a successful typecheck alone does not prepare those runtime files. Inspect any generated source diff before release.
+Verification and the production web build check both committed NodePod mirror files against their inputs. Install the compiler with `rtk bun install --cwd web --frozen-lockfile`. When a mirrored source changes, run `rtk bun scripts/generate-nodepod-boot-files.ts` from the repository root and commit the generated changes alongside the source. Verification also generates web Panda, builds root TypeScript and copies the runtime templates that root tests import from `dist/`.
 
 The `typecheck` group checks root, web, mobile and package tsconfigs. Root, package contracts, web, mobile, standalone Flue, and Flue persistence-contract tests run **sequentially** to avoid OOM. The final table records pass/fail counts and exact known failures. `.keating/ops/verify-*/` contains each phase's full output. Prerequisite build/codegen failures stop the run; after prerequisites, failed checks do not prevent later checks from running.
 
@@ -61,7 +61,7 @@ rtk bun scripts/ops.ts release --push --yes
 rtk bun scripts/ops.ts status --tag vX.Y.Z --wait
 ```
 
-Preparation requires a clean tree, fetches origin and requires HEAD to descend from `origin/main`. It accepts patch/minor/major or an exact newer X.Y.Z. With `--notes`, it inserts/replaces the `## X.Y.Z` changelog section, bumps via `bun pm version --no-git-tag-version`, synchronizes source/manifests and lock metadata, refreshes Bun's lock, checks graph changes, commits `Release X.Y.Z: <title>` through the existing hooks and creates annotated `vX.Y.Z`. A usable GitNexus CLI/index is required for the commit gate. It does not push.
+Preparation requires a clean tree, fetches origin and requires HEAD to descend from `origin/main`. It accepts patch/minor/major or an exact newer X.Y.Z. With `--notes`, it checks the current NodePod mirror with the installed web compiler, then inserts/replaces the `## X.Y.Z` changelog section, bumps via `bun pm version --no-git-tag-version`, synchronizes source/manifests and lock metadata, refreshes Bun's lock and the NodePod copy of the new version, checks graph changes, commits `Release X.Y.Z: <title>` through the existing hooks and creates annotated `vX.Y.Z`. A usable GitNexus CLI/index is required for the commit gate. It does not push.
 
 Without `--notes`, `--yes` writes a scaffold from commit subjects since the last tag and stops with exit 3 **before bumping, committing or tagging**. Review/edit the scaffold, save its reviewed body to a notes file, commit the reviewed changelog to restore a clean tree, then rerun with `--notes`. Notes containing TODO/scaffold markers are refused. Keep notes files outside the checkout or commit them; untracked files make the tree dirty.
 

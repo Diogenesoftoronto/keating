@@ -24,6 +24,8 @@ const allowedReleaseFiles = new Set([
   "packages/design-contract/package.json",
   "packages/browser-agent-runtime/package.json",
   "src/core/version.ts",
+  "web/src/keating/nodepod-boot-core.json",
+  "web/src/keating/nodepod-boot-files.ts",
   "bin/keating.js",
   "web/index.html",
   "web/src/components/ChatIntro.tsx",
@@ -171,6 +173,7 @@ async function prepareVersions(version: string): Promise<void> {
   await must(["bun", "scripts/sync-version.ts"]);
   await must(["bun", "install", "--lockfile-only", "--ignore-scripts"]);
   await must(["bun", "scripts/sync-version.ts", "--check"]);
+  await must(["bun", "scripts/generate-nodepod-boot-files.ts"]);
 }
 
 async function checkGraphChanges(): Promise<void> {
@@ -229,6 +232,7 @@ export async function release(options: Options): Promise<number> {
   if (push) return publishRelease(plan.tag);
 
   await requireNewTag(plan.tag);
+  if (options.flags.notes) await must(["bun", "scripts/generate-nodepod-boot-files.ts", "--check"]);
   await prepareChangelog(version, options);
   if (!options.flags.notes) {
     printScaffoldInstructions(version);

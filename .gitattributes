@@ -1,0 +1,3 @@
+# The generator verifies both tracked outputs byte for byte.
+web/src/keating/nodepod-boot-core.json text eol=lf
+web/src/keating/nodepod-boot-files.ts text eol=lf

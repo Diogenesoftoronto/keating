@@ -18,8 +18,8 @@ RUN bun install --frozen-lockfile
 COPY spikes/flue-host/src ./src
 
 WORKDIR /app/web
-COPY web/package.json web/bun.lock* ./
-RUN bun install
+COPY web/package.json web/bun.lock ./
+RUN bun install --frozen-lockfile
 
 # The Nitro course gateway bundles the shared Pear feed directly from the
 # monorepo. Keep that source and its native runtime dependencies inside the
@@ -30,6 +30,14 @@ RUN bun install --production
 COPY packages/p2p-core/src ./src
 
 WORKDIR /app
+# Inputs for the NodePod source mirror checked by the web prebuild.
+COPY scripts/generate-nodepod-boot-files.ts ./scripts/generate-nodepod-boot-files.ts
+COPY src/core/ ./src/core/
+COPY src/judgement/calibration-artifact.ts src/judgement/cli-lesson-plan.ts \
+     src/judgement/cli-prompt-evaluation.ts src/judgement/cli-prompt-evolution.ts \
+     src/judgement/cli-readiness.ts ./src/judgement/
+COPY src/observability/types.ts ./src/observability/types.ts
+COPY pi/prompts/ ./pi/prompts/
 COPY shared/ ./shared/
 COPY desktop/src/navigation.ts ./desktop/src/navigation.ts
 COPY web/ ./web/
@@ -80,6 +88,7 @@ ENV VITE_POSTHOG_PROJECT_TOKEN=$VITE_POSTHOG_PROJECT_TOKEN \
     VITE_NOTORGANIC_REDIRECT_URI=$VITE_NOTORGANIC_REDIRECT_URI \
     VITE_NOTORGANIC_SCOPE=$VITE_NOTORGANIC_SCOPE \
     VITE_NOTORGANIC_MAX_COST_MICROUSD=$VITE_NOTORGANIC_MAX_COST_MICROUSD \
+    KEATING_PRECOMPRESS_ASSETS=true \
     NITRO_PRESET=node-server
 # Each hostname gets its own build: the chat server contains only application
 # routes and assets, while the apex retains the public landing site.

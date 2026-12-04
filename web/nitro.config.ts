@@ -1,6 +1,5 @@
 import { defineNitroConfig } from "nitro/config";
 import { readdirSync } from "node:fs";
-import { analyticsRouteRule } from "./scripts/analytics-proxy";
 import { webBuildTarget } from "./scripts/web-build-target";
 import { SHARED_TEACHING_REPORTS_PATH, TEACHING_REPORTS_PATH, WEBSITE_ORIGIN } from "./src/lib/hosted-navigation";
 
@@ -16,7 +15,7 @@ const staticAssetHeaders: Record<string, string> = {
   "Cache-Control": "public, max-age=86400, no-transform",
 };
 
-const staticAssetRule = (headers = staticAssetHeaders) => ({ headers });
+const staticAssetRule = (headers = staticAssetHeaders) => ({ headers: { Vary: "Accept-Encoding", ...headers } });
 export function teachingReportRouteRules(target: "site" | "app") {
   const redirect = { static: false, redirect: `${WEBSITE_ORIGIN}${SHARED_TEACHING_REPORTS_PATH}/**` };
   const share = target === "app" ? redirect : { static: false, proxy: `${TEACHING_REPORTS_PATH}/**` };
@@ -39,6 +38,8 @@ const publicAssetFiles = readdirSync(new URL("./public/", import.meta.url), { wi
 
 export default defineNitroConfig({
   ignore: webBuildTarget() === "app" ? ["**/routes/blog/**", "**/api/blog/**", "**/routes/tutorial.ts", "**/routes/well-known/site-standard-publication.ts"] : [],
+  // Encode at the origin. Keep no-transform so the CDN preserves those bytes.
+  compressPublicAssets: process.env.KEATING_PRECOMPRESS_ASSETS === "true" ? { gzip: true } : false,
   features: {
     websocket: true,
   },
@@ -97,19 +98,6 @@ export default defineNitroConfig({
     "/__sw__.js": staticAssetRule({ ...crossOriginIsolationHeaders, "Cache-Control": "no-cache, no-transform" }),
     // APIs must never resolve to the SPA shell, including unknown/stale routes.
     "/api/**": { static: false, headers: { "Cache-Control": "no-store" } },
-    // PostHog reverse proxy. The browser SDK is configured with
-    // `api_host: '/ingest'` so analytics traffic is same-origin (avoids ad
-    // blockers / third-party cookie issues). In dev this is handled by
-    // web/vite.config.ts `server.proxy`; in production Nitro must proxy it.
-    // These rules are separate from the asset directory rules below, so
-    // PostHog's `array.js` / `static` asset requests reach the proxy instead
-    // of hitting the `fallthrough: false` 404.
-    "/ingest/static": analyticsRouteRule("https://us-assets.i.posthog.com/static"),
-    "/ingest/static/**": analyticsRouteRule("https://us-assets.i.posthog.com/static/**"),
-    "/ingest/array": analyticsRouteRule("https://us-assets.i.posthog.com/array"),
-    "/ingest/array/**": analyticsRouteRule("https://us-assets.i.posthog.com/array/**"),
-    "/ingest": analyticsRouteRule("https://us.i.posthog.com"),
-    "/ingest/**": analyticsRouteRule("https://us.i.posthog.com/**"),
     // Assets under /assets/** are content-hashed, so they can be cached
     // immutably for a year — a new build emits new filenames.
     "/assets/**": {
@@ -131,6 +119,7 @@ export default defineNitroConfig({
       headers: {
         ...crossOriginIsolationHeaders,
         "Cache-Control": "no-store, no-transform",
+        Vary: "Accept-Encoding",
       },
     },
   },
@@ -160,6 +149,10 @@ export default defineNitroConfig({
     // Register admission explicitly: this Nitro build relies on hand-declared
     // server handlers rather than automatic server/middleware discovery.
     { route: "/**", middleware: true, handler: "server/middleware/public-oauth-limits.ts" },
+    // PostHog reverse proxy with a request header allow-list. A handler, not route rules:
+    // it must also reach PostHog's `array.js` / `static` asset requests.
+    { route: "/ingest", handler: "server/routes/ingest.ts" },
+    { route: "/ingest/**", handler: "server/routes/ingest.ts" },
     { route: "/tutorial", handler: "server/routes/tutorial.ts" },
     { route: "/tutorial/", handler: "server/routes/tutorial.ts" },
     // Nitro serves existing static files before these handlers. A missing image
