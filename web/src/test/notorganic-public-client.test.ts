@@ -360,12 +360,82 @@ describe("Not Organic public client", () => {
 			await expect(client.completeAuthorization(callback(authorize, "late-code"))).rejects.toThrow("could not be verified");
 		}
 		expect(client.pendingInvite()).toBeUndefined();
-		expect(localStorage.getItem("keating.notorganic.invite-retirements")).not.toContain(invite);
+		const retirement = Array.from({ length: localStorage.length }, (_, index) => localStorage.key(index)!)
+			.find(key => key.startsWith("keating.notorganic.invite-retirements:"))!;
+		expect(retirement).toMatch(/^keating\.notorganic\.invite-retirements:[\w-]{43}$/);
+		expect(retirement).not.toContain(invite);
+		expect(localStorage.getItem(retirement)).toBe(source === "verified" ? "redeemed" : "invite_expired");
 		Object.defineProperty(globalThis, "sessionStorage", { configurable: true, writable: true, value: new MemoryStorage() });
 		await expect(client.authorizationUrl("/chat", [], { invite })).rejects.toMatchObject({
 			code: source === "verified" ? "invite_already_redeemed" : "invite_expired",
 		});
 		expect(exchanges).toBe(source === "callback" ? 0 : 1);
+	});
+
+	it.each(["callback", "token", "verified"] as const)("keeps the sign-in outcome when optional invite storage rejects writes: %s", async source => {
+		installBrowser();
+		let exchanges = 0;
+		const client = new NotOrganicPublicClient(config, stubFetch(async () => {
+			exchanges++;
+			return source === "verified" ? inviteToken({ email_verified: true })
+				: Response.json({ error: { code: "invite_expired", supportId: "storage_refusal" } }, { status: 410 });
+		}));
+		const invite = "fixture-storage-refusal";
+		const authorize = await client.authorizationUrl("/chat?lesson=kept", [], { invite });
+		const persistence = localStorage.setItem.bind(localStorage);
+		localStorage.setItem = (key, value) => {
+			if (key.startsWith("keating.notorganic.invite-retirements")) throw new DOMException("Storage blocked", "QuotaExceededError");
+			persistence(key, value);
+		};
+		const remove = sessionStorage.removeItem.bind(sessionStorage);
+		sessionStorage.removeItem = key => {
+			if (key === "keating.notorganic.invite-intent") throw new DOMException("Storage blocked", "SecurityError");
+			remove(key);
+		};
+		const returned = callback(authorize);
+		if (source === "callback") {
+			returned.delete("code");
+			returned.set("error", "invite_expired");
+			returned.set("support_id", "storage_refusal");
+		}
+		if (source === "verified") {
+			const session = await client.completeAuthorization(returned);
+			expect(client.getSession()?.id).toBe(session.id);
+			expect(session.returnTo).toBe("/chat?lesson=kept");
+		} else {
+			await expect(client.completeAuthorization(returned)).rejects.toMatchObject({ code: "invite_expired", supportId: "storage_refusal" });
+			await expect(client.completeAuthorization(callback(authorize, "late-code"))).rejects.toThrow("could not be verified");
+		}
+		expect(client.pendingInvite()).toBeUndefined();
+		await expect(client.authorizationUrl("/chat", [], { invite })).rejects.toMatchObject({
+			code: source === "verified" ? "invite_already_redeemed" : "invite_expired",
+		});
+		expect(exchanges).toBe(source === "callback" ? 0 : 1);
+	});
+
+	it("can restart a held invite after PKCE expires without accepting the old code", async () => {
+		installBrowser();
+		let exchanges = 0;
+		const client = new NotOrganicPublicClient(config, stubFetch(async () => {
+			exchanges++;
+			return inviteToken({ email_verified: true });
+		}));
+		const invite = "fixture-confirmed-after-ten-minutes";
+		const target = "/chat?lesson=long-confirmation";
+		const url = await client.authorizationUrl(target, [], { invite, afterConfirmation: true });
+		const returned = callback(url);
+		const now = Date.now;
+		Date.now = () => now() + 11 * 60_000;
+		try {
+			await expect(client.completeAuthorization(returned)).rejects.toThrow("could not be verified");
+			const next = client.retryAuthorizationContinuation(returned);
+			expect(next).toMatchObject({ invite, returnTo: target, afterConfirmation: true });
+			const restarted = new URL(await client.authorizationUrl(next!.returnTo, next!.requiredScopes, next));
+			expect(restarted.searchParams.get("invite")).toBe(invite);
+			expect(restarted.searchParams.get("state")).not.toBe(returned.get("state"));
+			expect(restarted.searchParams.get("code_challenge")).not.toBe(new URL(url).searchParams.get("code_challenge"));
+			expect(exchanges).toBe(0);
+		} finally { Date.now = now; }
 	});
 
 	it.each([undefined, false])("refuses an issued invite token with email_verified=%s without consulting account timestamps", async email_verified => {

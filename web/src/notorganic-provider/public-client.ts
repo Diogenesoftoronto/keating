@@ -110,6 +110,7 @@ const DEVICE_NAME = "Keating web";
 const REFRESH_MARGIN = 15_000;
 const refreshes = new Map<string, Promise<NotOrganicProviderSession | null>>();
 const volatileRenewalRecovery = new WeakMap<Storage, UnavailableSession>();
+const volatileInviteRetirements = new WeakMap<Storage, Map<string, InviteRetirement>>();
 
 function requestId(): string {
 	return `keating_${crypto.randomUUID()}`;
@@ -167,11 +168,14 @@ function sessionOwner(session: NotOrganicProviderSession): string {
 	return session.id ?? `legacy:${session.expiresAt}`;
 }
 
-function retiredInvites(storage: Storage): Record<string, InviteRetirement> {
+function inviteRetirement(key: string): InviteRetirement | undefined {
+	const storage = sessionStore();
+	const currentPage = volatileInviteRetirements.get(storage)?.get(key);
+	if (currentPage) return currentPage;
 	try {
-		const raw = JSON.parse(storage.getItem(RETIRED_INVITES_KEY) ?? "null");
-		return raw && typeof raw === "object" ? raw : {};
-	} catch { return {}; }
+		const saved = storage.getItem(`${RETIRED_INVITES_KEY}:${key}`);
+		if (saved) return saved as InviteRetirement;
+	} catch { /* The browser may block storage independently of sign-in. */ }
 }
 
 function readSessionRecord(): SessionRecord | null {
@@ -425,8 +429,18 @@ export class NotOrganicPublicClient {
 
 	private markInviteRetired(key: string, retirement: InviteRetirement): void {
 		const storage = sessionStore();
-		storage.setItem(RETIRED_INVITES_KEY, JSON.stringify({ ...retiredInvites(storage), [key]: retirement }));
-		if (readJson<InviteIntent>(INVITE_INTENT_KEY)?.inviteKey === key) requireBrowserStorage().removeItem(INVITE_INTENT_KEY);
+		// One key per invite keeps concurrent retirements in other tabs independent.
+		try {
+			storage.setItem(`${RETIRED_INVITES_KEY}:${key}`, retirement);
+			volatileInviteRetirements.get(storage)?.delete(key);
+		} catch {
+			let currentPage = volatileInviteRetirements.get(storage);
+			if (!currentPage) volatileInviteRetirements.set(storage, currentPage = new Map());
+			currentPage.set(key, retirement);
+		}
+		try {
+			if (readJson<InviteIntent>(INVITE_INTENT_KEY)?.inviteKey === key) requireBrowserStorage().removeItem(INVITE_INTENT_KEY);
+		} catch { /* The retirement also prevents reading back a retained intent. */ }
 	}
 
 	private async retireRefusedInvite(transaction: AuthorizationTransaction, retirement: InviteRetirement): Promise<void> {
@@ -434,18 +448,17 @@ export class NotOrganicPublicClient {
 		const key = transaction.inviteKey ?? await this.inviteKey(transaction.invite);
 		const current = readJson<AuthorizationTransaction>(TRANSACTION_KEY);
 		if (current?.state !== transaction.state) return;
-		// Retire the attempt before writing the replay marker. A late code must
-		// not be exchangeable even when optional browser storage is unavailable.
-		const { invite: _invite, inviteKey: _key, ...retired } = current;
-		writeJson(TRANSACTION_KEY, { ...retired, failedCallback: true });
 		this.markInviteRetired(key, retirement);
+		const { invite: _invite, inviteKey: _key, ...retired } = current;
+		try { writeJson(TRANSACTION_KEY, { ...retired, failedCallback: true }); }
+		catch { /* The retirement also rejects any later code for this invite. */ }
 	}
 
 	private eligibleInvite(): InviteIntent | undefined {
 		try {
 			const saved = readJson<InviteIntent>(INVITE_INTENT_KEY) ?? readJson<AuthorizationTransaction>(TRANSACTION_KEY);
 			if (typeof saved?.invite !== "string" || !saved.invite.trim()
-				|| (saved.inviteKey && retiredInvites(sessionStore())[saved.inviteKey])) return;
+				|| (saved.inviteKey && inviteRetirement(saved.inviteKey))) return;
 			const { issuer, clientId, redirectUri, createdAt, invite, inviteKey, returnTo, afterConfirmation } = saved;
 			const age = Date.now() - createdAt;
 			if (issuer !== this.config.issuer || clientId !== this.config.clientId || redirectUri !== this.config.redirectUri
@@ -472,7 +485,7 @@ export class NotOrganicPublicClient {
 		const inviteContract = inviteFlow.invite ? await import("./authorization-contract") : undefined;
 		const destination = safeAuthorizationReturnTo(returnTo);
 		const inviteKey = inviteFlow.invite ? await this.inviteKey(inviteFlow.invite) : undefined;
-		const retirement = inviteKey ? retiredInvites(sessionStore())[inviteKey] : undefined;
+		const retirement = inviteKey ? inviteRetirement(inviteKey) : undefined;
 		if (inviteContract && retirement && (retirement === "redeemed" || inviteContract.isTerminalInviteRefusal(retirement))) {
 			throw inviteContract.retiredInviteFailure(retirement, destination);
 		}
@@ -639,20 +652,25 @@ export class NotOrganicPublicClient {
 		return next;
 	}
 
-	private matchesAuthorization(value: AuthorizationTransaction | AuthorizationReceipt | null, state: string | null): boolean {
+	private matchesAuthorization(value: AuthorizationTransaction | AuthorizationReceipt | null, state: string | null, lifetime = AUTHORIZATION_TTL): boolean {
 		const now = Date.now();
 		return Boolean(value && state && value.state === state && value.issuer === this.config.issuer && value.clientId === this.config.clientId
 			&& value.redirectUri === this.config.redirectUri && Number.isFinite(value.createdAt)
-			&& value.createdAt <= now && now - value.createdAt < AUTHORIZATION_TTL);
+			&& value.createdAt <= now && now - value.createdAt < lifetime);
 	}
 
 	/** A mounted error can outlive the browser attempt that produced it. */
 	retryAuthorizationContinuation(search: URLSearchParams): NotOrganicAuthorizationContinuation | undefined {
 		try {
 			const transaction = readJson<AuthorizationTransaction>(TRANSACTION_KEY);
-			if (!transaction || !this.matchesAuthorization(transaction, search.get("state"))) return;
+			if (!transaction) return;
+			const held = this.eligibleInvite();
+			const invite = transaction.invite === held?.invite ? held : undefined;
+			// A held invite can start fresh PKCE after its previous code expires.
+			// Its bound transaction still identifies the destination for this Retry.
+			if (!this.matchesAuthorization(transaction, search.get("state"), invite ? INVITE_CONTINUATION_TTL : AUTHORIZATION_TTL)) return;
 			const continuation = this.failureOptions(transaction, "").continuation;
-			return { ...continuation, invite: transaction.invite === this.eligibleInvite()?.invite ? transaction.invite : undefined };
+			return { ...continuation, invite: invite?.invite };
 		} catch { /* No retry authority when browser storage is inaccessible. */ }
 	}
 
@@ -680,13 +698,14 @@ export class NotOrganicPublicClient {
 			throw new NotOrganicPublicClientError("Not Organic sign-in could not be verified. Start the connection again.");
 		}
 		if (search.has("error")) {
-			writeJson(TRANSACTION_KEY, { ...transaction, failedCallback: true });
+			try { writeJson(TRANSACTION_KEY, { ...transaction, failedCallback: true }); }
+			catch { /* Keep the matched refusal even if browser storage disallows writes. */ }
 			const { callbackAuthorizationFailure, isTerminalInviteRefusal } = await import("./authorization-contract");
 			const failure = callbackAuthorizationFailure(search, this.failureOptions(transaction, "Not Organic sign-in was not approved. Try connecting again."));
-			if (isTerminalInviteRefusal(failure.code)) await this.retireRefusedInvite(transaction, failure.code);
+			if (transaction.invite && isTerminalInviteRefusal(failure.code)) await this.retireRefusedInvite(transaction, failure.code);
 			throw failure;
 		}
-		if (!code || transaction.failedCallback) {
+		if (!code || transaction.failedCallback || (transaction.inviteKey && inviteRetirement(transaction.inviteKey))) {
 			const { authorizationFailure } = await import("./authorization-contract");
 			throw authorizationFailure(null, this.failureOptions(transaction, "Not Organic sign-in could not be verified. Start the connection again."));
 		}
@@ -744,8 +763,8 @@ export class NotOrganicPublicClient {
 			|| Date.now() - transaction.createdAt >= AUTHORIZATION_TTL) {
 			throw new NotOrganicPublicClientError("Not Organic sign-in could not be verified. Start the connection again.");
 		}
-		if (consumedInvite) this.markInviteRetired(consumedInvite, "redeemed");
 		writeSession(session);
+		if (consumedInvite) this.markInviteRetired(consumedInvite, "redeemed");
 		writeJson(RECEIPT_KEY, { state: transaction.state, issuer: transaction.issuer, clientId: transaction.clientId, redirectUri: transaction.redirectUri, createdAt: transaction.createdAt, codeHash, sessionId: session.id! } satisfies AuthorizationReceipt);
 		requireBrowserStorage().removeItem(TRANSACTION_KEY);
 		return session;

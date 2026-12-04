@@ -643,9 +643,10 @@ class Browser {
 					break;
 				}
 				// Mirrors the callback button using the actual typed continuation.
-				const current = tab.active === page.attempt && this.now - page.attempt.started < 600_000;
-				const kept = current && tab.held?.invite === page.attempt.held?.invite ? tab.held : undefined;
-				const expected = { returnTo: current ? page.attempt.returnTo : "/chat", invite: kept?.invite };
+				const matches = tab.active === page.attempt;
+				const held = matches && tab.held?.invite === page.attempt.held?.invite ? tab.held : undefined;
+				const current = matches && this.now - page.attempt.started < 600_000;
+				const expected = { returnTo: current || held ? page.attempt.returnTo : "/chat", invite: held?.invite };
 				const actual = this.client.retryAuthorizationContinuation(page.url.searchParams) ?? { returnTo: "/chat" };
 				await this.start(actual, expected);
 				break;
