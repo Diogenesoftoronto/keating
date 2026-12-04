@@ -430,3 +430,35 @@ describe("Not Organic auth recovery", () => {
 		expect(authorizedUrl).toBeUndefined();
 	});
 });
+
+for (const [returnTo, status, code] of [
+  ["/chat?session=learner-session", 403, "email_not_verified"],
+  ["/?session=learner-session", 503, "verification_unknown"],
+] as const) {
+  it(`requests first-lesson grants anew after a ${status} denial at ${returnTo}`, async () => {
+    process.env.VITE_NOTORGANIC_SCOPE = "wallet:read";
+    globalThis.fetch = (async (input: RequestInfo | URL) => {
+      const path = new URL(String(input)).pathname;
+      if (path === "/v1/public/token") return Response.json({
+        access_token: "verified-wallet", refresh_token: "fixture-refresh", refresh_expires_in: 3600,
+        token_type: "DPoP", expires_in: 300, scope: "wallet:read", email_verified: true,
+      });
+      expect(path).toBe("/v1/account");
+      return Response.json({ error: { code } }, { status });
+    }) as typeof fetch;
+    const client = notOrganicPublicClient()!;
+    const before = new URL(await client.authorizationUrl("/pricing"));
+    await client.completeAuthorization(new URLSearchParams({ state: before.searchParams.get("state")!, code: "fixture" }));
+    expect(client.getSession()?.scope).toBe("wallet:read");
+    expect((await client.request("/v1/account")).status).toBe(status);
+    expect(client.getSession()).toBeNull();
+    await beginNotOrganicAuthorization(returnTo);
+    const started = new URL(authorizedUrl!);
+    expect(started.searchParams.get("return_to")).toBe(returnTo);
+    expect(started.searchParams.get("scope")?.split(" ")).toEqual(expect.arrayContaining([
+      "wallet:read", "infer:text", "web:search", "judgement:evaluate",
+    ]));
+    await beginNotOrganicAuthorization("/pricing");
+    expect(new URL(authorizedUrl!).searchParams.get("scope")?.split(" ")).not.toContain("infer:text");
+  });
+}
