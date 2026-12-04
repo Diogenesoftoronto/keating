@@ -37,12 +37,14 @@ export function NotOrganicCallback() {
 			setError(new Error("This Keating deployment has not enabled Not Organic sign-in."));
 			return;
 		}
-		void new NotOrganicPublicClient(config).completeAuthorization(signInReturnSearch())
+		const client = new NotOrganicPublicClient(config);
+		void client.completeAuthorization(signInReturnSearch())
 			.then(session => {
 				// Return where sign-in began. A pending turn resumes only when its
 				// own chat is open, never by pulling the learner into it.
 				authorizePendingChatTurn();
 				finishSignInReturn();
+				client.forgetCompletedDestination();
 				window.location.replace(safeAuthorizationReturnTo(session.returnTo));
 			})
 			.catch((cause: unknown) => setError(cause instanceof Error ? cause : new Error("Not Organic sign-in could not be completed.")));

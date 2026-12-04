@@ -766,6 +766,10 @@ describe("Not Organic public client", () => {
 		expect((await client.completeAuthorization(search)).returnTo).toBe(destination);
 		expect((await new NotOrganicPublicClient(config, fetcher).completeAuthorization(search)).returnTo).toBe(destination);
 		expect(stored()).not.toContain("course-invite-fixture");
+		// Once the callback has navigated, the tab's completion receipt drops it too.
+		client.forgetCompletedDestination();
+		expect(sessionStorage.getItem("keating.notorganic.authorization-completed")).not.toContain("course-invite-fixture");
+		expect(JSON.parse(sessionStorage.getItem("keating.notorganic.authorization-completed")!)).toMatchObject({ state: search.get("state") });
 		// A session saved by an earlier build drops it at its next renewal.
 		localStorage.setItem("keating.notorganic.session", JSON.stringify({ ...JSON.parse(stored()), returnTo: destination }));
 		expireAccess();
