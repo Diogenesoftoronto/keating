@@ -13,33 +13,44 @@ import type { Duplex } from "node:stream";
  * once it is listening, before any connection is read.
  */
 export function guardUpgradeSockets(log: (message: string) => void = console.info): void {
-  const guarded = new WeakSet<Server>();
-  // Servers with a pending newListener hook, so a server that listens again before
-  // gaining an upgrade handler does not collect one hook per listen().
-  const waiting = new WeakSet<Server>();
+  // The guard listener per server. Checked against the server's listeners, so a server whose
+  // listeners were all removed (removeAllListeners) is guarded again when it next listens.
+  const guards = new WeakMap<Server, (request: unknown, socket: Duplex) => void>();
+  const guarded = (server: Server) => {
+    const listener = guards.get(server);
+    return listener !== undefined && server.listeners("upgrade").includes(listener);
+  };
+  // The pending newListener hook per server, so a server that listens again before gaining an
+  // upgrade handler does not collect one hook per listen(), and one whose hook was removed
+  // (removeAllListeners) gets a new one.
+  const waiting = new WeakMap<Server, (event: string | symbol) => void>();
   const guard = (server: Server) => {
-    if (guarded.has(server)) return;
-    guarded.add(server);
-    server.prependListener("upgrade", (_request: unknown, socket: Duplex) => {
+    if (guarded(server)) return;
+    const listener = (_request: unknown, socket: Duplex) => {
+      // Node has already destroyed a socket by the time it emits "error" (checked on 24.23);
+      // destroy() is a no-op kept in case a stream emits one without destroying.
       socket.on("error", () => socket.destroy());
-    });
+    };
+    guards.set(server, listener);
+    server.prependListener("upgrade", listener);
     log("[keating] upgrade socket error guard attached");
   };
   subscribe("tracing:net.server.listen:asyncEnd", (message) => {
     const { server } = message as { server: Server };
-    if (guarded.has(server)) return;
+    if (guarded(server)) return;
     if (server.listenerCount("upgrade") > 0) return guard(server);
     // With no host configured, Node can finish listen() before the app adds its upgrade handler.
     // Guard at that moment instead, ahead of the app's handler. A server that never handles
     // upgrades never gains a listener: its first one would change how Node treats upgrade requests.
-    if (waiting.has(server)) return;
-    waiting.add(server);
+    const pending = waiting.get(server);
+    if (pending && server.listeners("newListener").includes(pending)) return;
     const wait = (event: string | symbol) => {
       if (event !== "upgrade") return;
       server.off("newListener", wait);
       waiting.delete(server);
       guard(server);
     };
+    waiting.set(server, wait);
     server.on("newListener", wait);
   });
 }

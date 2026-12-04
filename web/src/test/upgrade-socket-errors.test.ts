@@ -4,7 +4,9 @@ import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import config from "../../nitro.config";
-// web/tsconfig.json leaves out server/**; importing the guard here brings it into `tsc`.
+// web/tsconfig.json leaves out server/**; importing the guard and (type-only, so Nitro does not
+// run here) the plugin brings both into `tsc`.
+import type upgradeSocketPlugin from "../../server/plugins/upgrade-socket-errors";
 import { guardUpgradeSockets } from "../../server/utils/upgrade-socket-errors";
 
 // Production runs on Node, whose upgrade sockets and diagnostics channels Bun
@@ -17,6 +19,8 @@ const logs = [];
 const warnings = [];
 process.on("warning", (warning) => warnings.push(warning.name));
 if (process.argv[2] === "guarded") guardUpgradeSockets((message) => logs.push(message));
+// "default": the production call, logging with its default logger (stdout).
+if (process.argv[2] === "default") guardUpgradeSockets();
 // "late": the upgrade handler is added only after listen() has finished, as with no host configured.
 const late = process.argv[3] === "late";
 let uncaught = 0;
@@ -57,8 +61,32 @@ const plainReply = await stay(await listen(plain));
 for (let round = 0; round < 15; round++) { await close(plain); await listen(plain); }
 const plainCounts = counts(plain);
 await close(plain);
+// A second server with upgrade handling is guarded (and logged) on its own.
+const second = http.createServer();
+second.on("upgrade", refuse);
+await listen(second);
+const secondIndex = second.listeners("upgrade").indexOf(refuse);
+await close(second);
+// removeAllListeners() drops the guard or the pending hook; the next listen must restore it.
+const stripped = http.createServer();
+stripped.on("upgrade", refuse);
+await listen(stripped);
+stripped.removeAllListeners("upgrade");
+stripped.on("upgrade", refuse);
+await close(stripped);
+await listen(stripped);
+const strippedIndex = stripped.listeners("upgrade").indexOf(refuse);
+await close(stripped);
+const reset = http.createServer();
+await listen(reset);
+reset.removeAllListeners("newListener");
+await close(reset);
+await listen(reset);
+reset.on("upgrade", refuse);
+const resetIndex = reset.listeners("upgrade").indexOf(refuse);
+await close(reset);
 console.log(JSON.stringify({
-  uncaught, stayed, appIndex, relisten, plainCounts, logs, warnings,
+  uncaught, stayed, appIndex, relisten, plainCounts, logs, warnings, secondIndex, strippedIndex, resetIndex,
   plainStatus: plainReply.split("\\r\\n")[0],
 }));
 process.exit(0);
@@ -68,9 +96,10 @@ type Counts = { upgrade: number; newListener: number };
 type Outcome = {
   uncaught: number; stayed: string; appIndex: number; relisten: Counts; plainCounts: Counts;
   logs: string[]; warnings: string[]; plainStatus: string;
+  secondIndex: number; strippedIndex: number; resetIndex: number; stdout: string[];
 };
 
-function run(mode: "guarded" | "unguarded", order: "early" | "late" = "early") {
+function run(mode: "guarded" | "unguarded" | "default", order: "early" | "late" = "early") {
   const directory = mkdtempSync(join(tmpdir(), "keating-upgrade-"));
   try {
     const source = readFileSync(new URL("../../server/utils/upgrade-socket-errors.ts", import.meta.url), "utf8");
@@ -78,13 +107,15 @@ function run(mode: "guarded" | "unguarded", order: "early" | "late" = "early") {
     writeFileSync(join(directory, "scenario.mjs"), SCENARIO);
     const child = spawnSync("node", ["scenario.mjs", mode, order], { cwd: directory, encoding: "utf8", timeout: 30_000 });
     expect(child.status, child.stderr).toBe(0);
-    return JSON.parse(child.stdout.trim().split("\n").at(-1)!) as Outcome;
+    const lines = child.stdout.trim().split("\n");
+    return { ...JSON.parse(lines.at(-1)!), stdout: lines.slice(0, -1) } as Outcome;
   } finally {
     rmSync(directory, { recursive: true, force: true });
   }
 }
 
 const REFUSAL = "HTTP/1.1 401 Unauthorized\r\n\r\nend";
+const ATTACHED = "[keating] upgrade socket error guard attached";
 
 function expectGuarded(guarded: Outcome, unguarded: Outcome) {
   expect(guarded.uncaught).toBe(0);
@@ -93,8 +124,13 @@ function expectGuarded(guarded: Outcome, unguarded: Outcome) {
   expect(guarded.appIndex).toBe(1);
   // One guard after a restart, and no leftover newListener hook.
   expect(guarded.relisten).toEqual({ upgrade: unguarded.relisten.upgrade + 1, newListener: unguarded.relisten.newListener });
-  // Attached once, to the upgrade server only, and said so.
-  expect(guarded.logs).toEqual(["[keating] upgrade socket error guard attached"]);
+  // One line per attach: the first server (not again on its restart), the second, the stripped
+  // server twice (before and after removeAllListeners), and the reset server.
+  expect(guarded.logs).toEqual(Array(5).fill(ATTACHED));
+  expect(guarded.secondIndex).toBe(1);
+  // After removeAllListeners(), the next listen guards the server again.
+  expect(guarded.strippedIndex).toBe(1);
+  expect(guarded.resetIndex).toBe(1);
   // A server without upgrade handling must not gain it, and repeated listens leave one pending hook.
   expect(guarded.plainCounts).toEqual({ upgrade: 0, newListener: unguarded.plainCounts.newListener + 1 });
   expect(guarded.warnings).not.toContain("MaxListenersExceededWarning");
@@ -115,6 +151,12 @@ test("the guard also covers a server whose upgrade handler is added after listen
   expect(unguarded.uncaught).toBeGreaterThan(0);
   expect(unguarded.stayed).toBe(REFUSAL);
   expectGuarded(run("guarded", "late"), unguarded);
+});
+
+test("the production call logs each attach with the default logger", () => {
+  const outcome = run("default");
+  expect(outcome.uncaught).toBe(0);
+  expect(outcome.stdout).toEqual(Array(5).fill(ATTACHED));
 });
 
 test("the guard plugin is registered", () => {
