@@ -23,6 +23,7 @@ import { NOTORGANIC_LUNA_MODEL } from "../notorganic-provider";
 import { readHostedFailure } from "../notorganic-provider/gateway-failure";
 import { createNotOrganicInferenceFetch } from "../notorganic-provider/inference-fetch";
 import { NotOrganicAuthorizationError } from "../notorganic-provider/authorization-contract";
+import { streamWithApiRetry, WEB_API_RETRY_POLICY } from "../keating/api-retry";
 
 type StreamFn = NonNullable<AgentOptions["streamFn"]>;
 type Tool = NonNullable<Context["tools"]>[number];
@@ -109,16 +110,27 @@ function gate(stream: StreamFn, options: Partial<TeachingDraftGateOptions> = {})
 }
 
 test.each([
-  { status: 403, code: "email_not_verified", heading: "Confirm your email to get started.", wallet: false, pace: "fast" },
-  { status: 503, code: "verification_unknown", heading: "We couldn’t check your email confirmation status.", wallet: false, pace: "direct" },
-  { status: 402, code: "insufficient_funds", heading: "Your Not Organic wallet", wallet: true, pace: "draft" },
-  { status: 502, code: "provider_billing_error", heading: "Keating’s model provider has a billing issue.", wallet: false, pace: "draft" },
-])("keeps a hosted $status $code failure through Pi and the $pace delivery path", async row => {
-  const model = { ...NOTORGANIC_LUNA_MODEL, baseUrl: "https://fixture.invalid/v1" };
-  const upstream = Object.assign(async (_request: Request, init?: RequestInit) => {
+  { status: 403, code: "email_not_verified", pace: "fast", maximumRequests: 1 },
+  { status: 503, code: "verification_unknown", pace: "direct", maximumRequests: 1 },
+  { status: 503, code: "verification_unknown", pace: "held", maximumRequests: 1 },
+  { status: 402, code: "insufficient_funds", pace: "draft", maximumRequests: 2 },
+  { status: 402, code: "outstanding_balance", pace: "direct", maximumRequests: 1 },
+  { status: 402, code: "budget_exceeded", pace: "direct", maximumRequests: 1 },
+  { status: 502, code: "provider_billing_error", pace: "draft", maximumRequests: 2 },
+  { status: 502, code: "provider_billing_error", pace: "after-opening", maximumRequests: 2 },
+  { status: 503, code: "provider_unavailable", pace: "direct", maximumRequests: 4 },
+])("bounds hosted $status $code requests through Pi and the $pace delivery path", async row => {
+  const model = { ...NOTORGANIC_LUNA_MODEL, baseUrl: "http://127.0.0.1:1/v1" };
+  const learner = context(row.pace === "held" || row.pace === "after-opening" ? "Is it oxygen?" : "Explain the chain rule.");
+  const firstWords = "You went with oxygen.";
+  let upstreamCalls = 0;
+  const upstream = Object.assign(async (request: Request, init?: RequestInit) => {
+    expect(request.url).toBe(`${model.baseUrl}/responses`);
+    expect(request.method).toBe("POST");
     const headers = new Headers(init?.headers);
     expect(headers.get("authorization")).toBe("DPoP test-token");
     expect(headers.get("dpop")).toBe("fresh-proof");
+    upstreamCalls++;
     return Response.json({ error: { code: row.code, message: "private upstream diagnostic" } }, {
       status: row.status, headers: { "x-notorganic-support-id": "example_support_1" },
     });
@@ -128,18 +140,26 @@ test.each([
   }, `${model.baseUrl}/responses`, {
     fetch: upstream, idempotencyKey: "local-fixture", maxCostMicrousd: 1000,
   });
-  const run = gate((providerModel, prompt, opts) => streamSimple(providerModel, prompt, {
-    ...opts, apiKey: "fixture-sdk-credential", maxRetries: 0, fetch: wrappedFetch,
-  }), {
+  let streams = 0;
+  const run = gate((providerModel, prompt, opts) => {
+    if (++streams === 1 && row.pace === "after-opening") return scripted(firstWords, "done");
+    return streamWithApiRetry(providerModel, prompt, opts, nextOptions => streamSimple(providerModel, prompt, {
+      ...nextOptions, apiKey: "fixture-sdk-credential", fetch: wrappedFetch,
+    }), { ...WEB_API_RETRY_POLICY, maxAttempts: 4, initialDelayMs: 0, maxDelayMs: 0, rateLimitIntervalMs: 0 });
+  }, {
+    maxAttempts: 4,
     makeCaller: () => triageJudge(row.pace === "direct" ? 0.02 : 0.98),
-    ...(row.pace === "fast" ? { pacing: () => ({ mode: "fast-slow" }) } : {}),
+    ...(row.pace !== "direct" && row.pace !== "draft" ? { pacing: () => ({ mode: "fast-slow" }) } : {}),
+    ...(row.pace === "held" || row.pace === "after-opening" ? { evidence: async () => ({ assessment: "practice" as const }) } : {}),
   });
-  const { events, result } = await drain(await run(model, context("Explain the chain rule.")));
+  const { events, result } = await drain(await run(model, learner));
   expect(result.stopReason).toBe("error");
   expect(result.errorMessage).not.toContain("private upstream diagnostic");
-  const issue = readHostedFailure(result.errorMessage);
-  expect(issue).toMatchObject({ code: row.code, supportId: "example_support_1", wallet: row.wallet });
-  expect(issue?.message).toContain(row.heading);
+  expect(readHostedFailure(result.errorMessage)).toMatchObject({ code: row.code, supportId: "example_support_1", wallet: row.status === 402 });
+  expect(upstreamCalls).toBeGreaterThanOrEqual(row.code === "provider_unavailable" ? 4 : 1);
+  expect(upstreamCalls).toBeLessThanOrEqual(row.maximumRequests);
+  expect(streams).toBeLessThanOrEqual(row.maximumRequests + Number(row.pace === "after-opening"));
+  expect(textOf(result)).toBe(row.pace === "after-opening" ? firstWords : "");
   expectOneFinalMatchingScreen(events, result);
 }, 10000);
 

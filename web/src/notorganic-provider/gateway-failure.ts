@@ -44,6 +44,7 @@ export function readHostedFailure(message: string | undefined) {
 		message: hostedCopy[code],
 		supportId,
 		wallet: Object.hasOwn(walletCopy, code),
+		needsRecovery: code !== "provider_unavailable",
 	};
 }
 

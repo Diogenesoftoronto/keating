@@ -525,19 +525,20 @@ export function withTeachingDraftGate(streamModel: StreamFn, options: TeachingDr
     let reviewedActiveWork: ActiveWork | undefined;
     /** What an unverified direct answer needs if review fails after these are known. */
     let fallbackInputs: { draftContext: Context; activeWork: string; note?: string } | undefined;
-    let hostedRejection: AssistantMessage | undefined;
+    let hostedRejection: { message: AssistantMessage; needsRecovery: boolean } | undefined;
+    const needsHostedRecovery = () => hostedRejection?.needsRecovery === true;
     const tutorError = (failed: AssistantMessage | null): string => {
       const issue = failed?.provider === "notorganic" ? readHostedFailure(failed.errorMessage) : undefined;
       if (issue && failed) {
         const errorMessage = hostedFailureMarker(issue.code, issue.supportId)!;
-        hostedRejection = { ...failed, content: [], errorMessage };
+        if (!needsHostedRecovery()) hostedRejection = { message: { ...failed, content: [], errorMessage }, needsRecovery: issue.needsRecovery };
         return errorMessage;
       }
       return isTutorRateLimit(failed?.errorMessage) ? "The tutor provider rate-limited the request." : "The tutor provider could not complete the request.";
     };
     /** No finished draft exists, so there is nothing to withhold: a retryable failure the learner can resend. */
     const providerFailure = (): AssistantMessage => {
-      if (hostedRejection) return { ...hostedRejection, content: shownOpening()?.message.content ?? [] };
+      if (hostedRejection) return { ...hostedRejection.message, content: shownOpening()?.message.content ?? [] };
       const reason = describeDraftFailure(lastProgress);
       return { ...safeMessage(""), content: [], stopReason: "error", errorMessage: explainingSavedGrade ? `${SAVED_GRADE_EXPLANATION_NOTICE}\n\n${reason}` : reason };
     };
@@ -915,6 +916,7 @@ export function withTeachingDraftGate(streamModel: StreamFn, options: TeachingDr
         if (!final && current()) final = await inner.result();
       } catch { /* An opening is optional. The turn carries on without one. */ }
       if (final) accumulateUsage(usage, final.usage);
+      if (final?.stopReason === "error") tutorError(final);
       // Some transports only settle a result: show its text now.
       if (final && !publishedStage && final.stopReason !== "error" && final.stopReason !== "aborted") {
         show(final.content.flatMap(part => part.type === "text" ? [part.text] : []).join("\n"), final);
@@ -1101,7 +1103,7 @@ export function withTeachingDraftGate(streamModel: StreamFn, options: TeachingDr
         opening = openingRun = streamOpening(quick ? "fast" : "held", draftContext, activeWork, pacing?.fastModel);
         if (quick) {
           const background = loggingJudge(options.makeCaller?.() ?? createDraftGateJudgementCaller(runtime), options.sessionId, () => judgementModel.id);
-          const grace = opening.then(() => new Promise<null>(resolve => setTimeout(() => resolve(null), DEPTH_GRACE_MS)));
+          const grace = opening.then(() => needsHostedRecovery() ? null : new Promise<null>(resolve => setTimeout(() => resolve(null), DEPTH_GRACE_MS)));
           const depth = await Promise.race([judgeDepth(turn, reviewers?.[0] ?? { judge }, ceiling(options, streamOptions)), grace]);
           if (!depth || !current()) { settleFastReply(await opening, { turn, judge: background }); return; }
           // Deep: the quick answer stays on screen and the reviewed reply is appended to it.
@@ -1124,7 +1126,7 @@ export function withTeachingDraftGate(streamModel: StreamFn, options: TeachingDr
       let direct: TeachingTriage | null = null;
       const fresh = lastMessage?.role === "user" && !priorGrade && !evidence?.submittedComprehension && !confirmedQuestionGrade;
       // With an opening on screen the turn is already decided: drafting only waits for the opening to finish.
-      const proceed = opening ? opening.then(() => current(), () => current()) : options.triage === false || followUp ? undefined
+      const proceed = opening ? opening.then(() => current() && !needsHostedRecovery(), () => current()) : options.triage === false || followUp ? undefined
         : triageRoute(snapshot, turn, reviewers?.[0] ?? { judge }, ceiling(options, streamOptions), fresh).then(triage => {
           if (triage.route !== "direct" || !current()) return true;
           direct = triage;
@@ -1242,6 +1244,7 @@ export function withTeachingDraftGate(streamModel: StreamFn, options: TeachingDr
             } };
           if (reasoning === "off") delete generationOptions.reasoning;
           else generationOptions.reasoning = reasoning;
+          signal.throwIfAborted();
           observation?.generationRequested(requestedTutor);
           const privateStream = await stream(roundModel, privateContext, generationOptions);
           // result() observes the private terminal result; its event queue is
@@ -1253,7 +1256,10 @@ export function withTeachingDraftGate(streamModel: StreamFn, options: TeachingDr
           // Retry incomplete or empty generations without asking the reviewer
           // to judge a fragment as if it were the model's complete answer.
           if (!["stop", "toolUse"].includes(message.stopReason)) {
-            if (message.stopReason === "error") tutorError(message);
+            if (message.stopReason === "error") {
+              tutorError(message);
+              if (needsHostedRecovery()) drafting.abort();
+            }
             const rateLimited = message.stopReason === "error" && isTutorRateLimit(message.errorMessage);
             // Keep the finish reason: a token limit and a timeout are different faults from a provider error.
             throw new Error(rateLimited ? TUTOR_RATE_LIMIT_REASON : message.stopReason === "length" ? TUTOR_TOKEN_LIMIT_ERROR
@@ -1275,6 +1281,7 @@ export function withTeachingDraftGate(streamModel: StreamFn, options: TeachingDr
       });
       controller.signal.removeEventListener("abort", stopDrafting);
       if (stopped()) { publish(safeMessage("", true)); return; }
+      if (needsHostedRecovery()) { publish(providerFailure(), undefined, Boolean(publishedStage)); return; }
       const directRoute = direct as TeachingTriage | null;
       if (directRoute?.route === "direct") { await answerDirectly(directRoute.reasoning, draftContext, activeWork); return; }
       if (result.plan) planMemo = { learnerTurns, plan: result.plan, gradeFirst: result.receipt.interaction?.action === "grade-first" };
@@ -1321,6 +1328,7 @@ export function withTeachingDraftGate(streamModel: StreamFn, options: TeachingDr
       }
       await openingRun?.catch(() => null);
       if (stopped()) { publish(safeMessage("", true)); return; }
+      if (needsHostedRecovery()) { publish(providerFailure(), undefined, Boolean(publishedStage)); return; }
       // A quick answer is already on screen and stands on its own; only its deeper half was lost.
       if (publishedStage?.opening === "fast" && publishedStage.text.trim() && current()) {
         progress({ ...lastProgress, phase: "released", reason: "fast-reply" });
