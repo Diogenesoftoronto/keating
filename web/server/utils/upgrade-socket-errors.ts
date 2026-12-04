@@ -15,6 +15,9 @@ import type { Duplex } from "node:stream";
 export function guardUpgradeSockets(log: (message: string) => void = console.info): void {
   // The guard listener per server. Checked against the server's listeners, so a server whose
   // listeners were all removed (removeAllListeners) is guarded again when it next listens.
+  // Not covered (Nitro does neither): removing upgrade listeners without listening again leaves
+  // the server unguarded until it does; removing only the app's handler leaves the guard as the
+  // sole upgrade listener, so Node no longer refuses upgrades on its own.
   const guards = new WeakMap<Server, (request: unknown, socket: Duplex) => void>();
   const guarded = (server: Server) => {
     const listener = guards.get(server);
@@ -37,7 +40,7 @@ export function guardUpgradeSockets(log: (message: string) => void = console.inf
   };
   subscribe("tracing:net.server.listen:asyncEnd", (message) => {
     const { server } = message as { server: Server };
-    if (guarded(server)) return;
+    // guard() ignores a server that is already guarded, as on a restart.
     if (server.listenerCount("upgrade") > 0) return guard(server);
     // With no host configured, Node can finish listen() before the app adds its upgrade handler.
     // Guard at that moment instead, ahead of the app's handler. A server that never handles
@@ -46,8 +49,8 @@ export function guardUpgradeSockets(log: (message: string) => void = console.inf
     if (pending && server.listeners("newListener").includes(pending)) return;
     const wait = (event: string | symbol) => {
       if (event !== "upgrade") return;
+      // Off first: guard() adds an upgrade listener, which would call this hook again.
       server.off("newListener", wait);
-      waiting.delete(server);
       guard(server);
     };
     waiting.set(server, wait);
