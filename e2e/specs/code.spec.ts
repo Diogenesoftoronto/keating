@@ -25,6 +25,9 @@ test('Linux snippet runs in the guest on first use', async ({ page, authority })
 });
 
 test('sandbox files, shell and snapshots work on first use', async ({ page }) => {
+  // X5: the NodePod runtime menu item exists only in dev builds (ChatActionsMenu.tsx, import.meta.env.DEV);
+  // the suite runs production builds, so this runs only against a dev server.
+  test.skip(process.env.KEATING_E2E_DEV_SERVER !== '1', 'dev-only: the NodePod runtime menu item is not in production builds');
   await signIn(page);
   await reachComposer(page);
   // The runtime is exposed through the chat actions menu.
@@ -50,17 +53,5 @@ test('sandbox files, shell and snapshots work on first use', async ({ page }) =>
   await expect(dialog.getByText(/Session \([1-9]/)).toBeVisible();
 });
 
-test('model receives the result of a cold workspace tool call', async ({ page, authority }, testInfo) => {
-  authority.onModel(c => c.lastUserText.includes('run workspace probe') && c.tools.includes('run_script'), { toolCalls: [{ name: 'run_script', arguments: { code: 'console.log("workspace-probe-result")' }, callId: 'qa_probe' }] }, 1);
-  authority.onModel(c => c.raw.includes('workspace-probe-result') && c.raw.includes('qa_probe'), { text: 'Workspace probe complete.' }, 1);
-  await signIn(page);
-  await reachComposer(page);
-  await send(page, 'run workspace probe');
-  try {
-    await expect.poll(() => authority.modelCalls.some(c => c.tools.includes('run_script')), { timeout: 30000, message: 'the model must be offered the workspace tool' }).toBe(true);
-    await expect.poll(() => authority.modelCalls.some(c => c.raw.includes('qa_probe') && c.raw.includes('workspace-probe-result')), { timeout: 30000 }).toBe(true);
-    await expect(page.getByText('Workspace probe complete.')).toBeVisible();
-  } finally {
-    await testInfo.attach('workspace-call-diagnostics.json', { contentType: 'application/json', body: JSON.stringify(authority.modelCalls.map(c => ({ tools: c.tools, hasCallId: c.raw.includes('qa_probe'), hasResult: c.raw.includes('workspace-probe-result'), inactive: c.raw.includes('NodePod sandbox is not active'), unknownTool: /unknown tool|tool not found/i.test(c.raw) }))) });
-  }
-});
+// The cold workspace tool call (X6) is covered by workspace-tool.spec.ts against the production tools
+// (keating.workspace_inspect with service workers allowed); the earlier run_script version here was superseded.

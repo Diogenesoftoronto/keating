@@ -55,12 +55,16 @@ test("W1 automatic web search starts enabled", async ({page}) => {
 	await expect(searchSwitch(page)).toBeChecked();
 });
 
-for (const [id, mode] of [["W2", "ok"], ["W2 authorized review", "ok"], ["W3", "unsupported"], ["W6", "insufficient_funds"]] as const) {
+// "W6 empty wallet" (K, 2026-12-04): the plain W6 case answers search 402 while /v1/wallet still shows a
+// balance; that mismatch is kept under test and recorded separately, and this variant makes the wallet agree.
+for (const [id, mode] of [["W2", "ok"], ["W2 authorized review", "ok"], ["W3", "unsupported"], ["W6", "insufficient_funds"], ["W6 empty wallet", "insufficient_funds"]] as const) {
 	test(`${id} Auto search handles ${mode} through the hosted search route`, async ({page, authority}) => {
 		authority.reset({search: mode});
 		await requireResearch(page, authority);
 		await start(page);
 		if (id !== "W2") await enableHostedReview(page);
+		// Empty the wallet only once signed in, so sign-in and the opening are unaffected.
+		if (id === "W6 empty wallet") authority.options.walletMicros = 0;
 		await send(page, question);
 		await expect.poll(() => authority.searchCalls.length, {message: "hosted search attempts"}).toBeGreaterThan(0);
 		if (mode === "ok") {
