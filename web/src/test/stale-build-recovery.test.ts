@@ -4,6 +4,7 @@ import { lazyRouteComponent } from "@tanstack/react-router";
 import { setCursorBusy } from "../design-system/cursors/preference";
 import { applyLandingDraft, captureLandingDraft } from "../lib/landing-draft";
 import { ChunkUnavailable, chunkUnavailableText, loadChunkOr, PlainCode } from "../lib/lazy-chunk";
+import { captureSignInReturn, finishSignInReturn, signInReturnSearch } from "../lib/sign-in-return";
 import { installStaleBuildRecovery, isStaleBuildError, loadRouteChunk, recoverFromStaleBuild } from "../lib/stale-build-recovery";
 
 describe("stale build recovery", () => {
@@ -258,6 +259,36 @@ describe("stale build navigation", () => {
 		expect(target.hash).toBe("#keating-practice=Explain+fractions+with+pizza");
 		expect(target.pathname).toBe("/chat");
 		applyLandingDraft({ getState: () => ({ text: "" }), setText() {} });
+	});
+
+	it("keeps the sign-in return's invite, state and destination across the reload", async () => {
+		const f = browserFixture();
+		// The sign-in return keeps its values in this tab's storage and takes them off the address.
+		const tab = { getItem: (k: string) => f.saved.get(k) ?? null, setItem: (k: string, v: string) => { f.saved.set(k, v); }, removeItem: (k: string) => { f.saved.delete(k); } };
+		const open = (href: string) => {
+			const next = new URL(href, f.location.href);
+			Object.assign(f.location, { href: next.href, pathname: next.pathname, search: next.search, hash: next.hash });
+		};
+		Object.assign(window, { sessionStorage: tab });
+		window.history.replaceState = (_state: unknown, _title: string, next?: string | URL | null) => { if (next) open(String(next)); };
+		open("/notorganic/callback?invite=INV-123&confirmed=1&state=attempt-state&returnTo=%2Fchat%3Flesson%3Dprivate");
+		captureSignInReturn();
+		expect(f.location.href).toBe("https://keating.test/notorganic/callback");
+
+		expect(await recoverFromStaleBuild(missingModule)).toBe(true);
+		// The recovered page loads in the same tab: module memory is gone, tab storage is not.
+		Object.assign(window, { sessionStorage: { getItem: () => null, setItem() {}, removeItem() {} } });
+		finishSignInReturn();
+		Object.assign(window, { sessionStorage: tab });
+		open(f.location.replace.mock.calls[0]![0]);
+		captureSignInReturn();
+
+		expect(f.location.href).toBe("https://keating.test/notorganic/callback");
+		const values = signInReturnSearch();
+		expect(values.get("invite")).toBe("INV-123");
+		expect(values.get("state")).toBe("attempt-state");
+		expect(values.get("returnTo")).toBe("/chat?lesson=private");
+		finishSignInReturn();
 	});
 
 	it("keeps the lesson when a chunk inside the page is missing and recovery declines", async () => {
