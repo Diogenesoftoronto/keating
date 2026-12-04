@@ -438,6 +438,27 @@ export default defineConfig({
   publicDir: webBuildTarget() === "app" ? false : "public",
   plugins: [
     applicationPublicAssetsPlugin(),
+    {
+      name: "verify-nodepod-lazy-loading",
+      apply: "build",
+      writeBundle(_options, bundle) {
+        const html = bundle["index.html"];
+        if (html?.type !== "asset") return;
+        // Start from the scripts and preloads in the emitted app shell.
+        const startup = new Set(Array.from(String(html.source).matchAll(
+          /(?:src|href)="\/(assets\/[^"]+\.js)"/g,
+        ), (match) => match[1]));
+        if (!startup.size) this.error("Could not identify the production startup chunks in index.html.");
+        for (const file of startup) {
+          const chunk = bundle[file];
+          if (chunk?.type !== "chunk") continue;
+          if (chunk.moduleIds.some((id) => id.includes("/@scelar/nodepod/"))) {
+            this.error(`index.html eagerly loads Nodepod through ${file}.`);
+          }
+          for (const dependency of chunk.imports) startup.add(dependency);
+        }
+      },
+    },
     flueBrowserRuntime(),
     react(),
     popmelt({ projectRoot: resolve(__dirname, "..") }),
