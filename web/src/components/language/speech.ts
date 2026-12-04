@@ -34,7 +34,7 @@ const defaults: LanguageSpeechDependencies = {
   getCustomProvider: async () => (await import("../../keating/speech-providers/custom-tts")).customTtsProvider,
   getApiKey: async (provider) => (await import("../../lib/provider-models")).getProviderApiKey(provider),
   createAudio: (url) => new Audio(url),
-  prime: primeSpeechAudio,
+  prime: async () => { await primeSpeechAudio(); },
   waitForPlayback: waitForSpeechPlayback,
   stopAudio: stopScheduledAudio,
 };
@@ -180,8 +180,8 @@ export function createLanguageReferencePlayer(overrides: Partial<LanguageSpeechD
 }
 
 /** Call directly from a user gesture when the UI starts other asynchronous work first. */
-export function primeLanguageAudio(): Promise<void> {
-  return primeSpeechAudio();
+export async function primeLanguageAudio(): Promise<void> {
+  await primeSpeechAudio();
 }
 
 /** Resolves after the reference ends, never just after synthesis is queued. */

@@ -373,8 +373,9 @@ async function startLiveSession(
 						const data = part.inlineData?.data;
 						if (typeof data === "string" && data.length > 0) {
 							turnTelemetry.observeFirstAudio();
-							lifecycle.setState("speaking");
-							schedulePcmAudio(data);
+							// Speaking is claimed only when the audio can actually be heard; a
+							// suspended context queues it and raises "tap to enable sound".
+							if (schedulePcmAudio(data)) lifecycle.setState("speaking");
 							canonical.emit("audio.delta", {
 								streamId: "assistant-audio",
 								role: "assistant",

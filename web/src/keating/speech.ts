@@ -256,17 +256,167 @@ export interface SpeechPlaybackOptions {
 	signal?: AbortSignal;
 }
 
+/**
+ * Why Keating's voice cannot currently be heard.
+ *
+ * Browsers refuse to start audio that was not unlocked by a click, and a
+ * running tab can lose that permission again (a locked phone, a switched
+ * output device). Nothing in the page can override that, but the page can say
+ * so: while any output is blocked the live surface must offer "Tap to enable
+ * sound" rather than claim that Keating is speaking.
+ */
+export interface SpeechOutputState {
+	blocked: boolean;
+	/** "suspended" is the Web Audio context; "autoplay" is a media element whose play() was refused. */
+	reason: "suspended" | "autoplay" | null;
+}
+
+const AUDIO_CONTEXT_BLOCKER = "audio-context";
+const outputBlockers = new Map<string, { reason: "suspended" | "autoplay"; retry: () => unknown }>();
+const outputListeners = new Set<() => void>();
+const OPEN_OUTPUT: SpeechOutputState = { blocked: false, reason: null };
+let outputState: SpeechOutputState = OPEN_OUTPUT;
+
+function publishOutputState(): void {
+	const first = outputBlockers.values().next().value;
+	if (!first) {
+		if (!outputState.blocked) return;
+		outputState = OPEN_OUTPUT;
+	} else {
+		if (outputState.blocked && outputState.reason === first.reason) return;
+		outputState = { blocked: true, reason: first.reason };
+	}
+	for (const listener of outputListeners) listener();
+}
+
+/** A stable snapshot, safe to hand to `useSyncExternalStore`. */
+export function getSpeechOutputState(): SpeechOutputState {
+	return outputState;
+}
+
+export function subscribeSpeechOutput(listener: () => void): () => void {
+	outputListeners.add(listener);
+	return () => { outputListeners.delete(listener); };
+}
+
+/** Record that `key` cannot be heard until `retry` runs inside a user gesture. */
+export function blockSpeechOutput(key: string, reason: "suspended" | "autoplay", retry: () => unknown): void {
+	outputBlockers.set(key, { reason, retry });
+	publishOutputState();
+}
+
+export function releaseSpeechOutput(key: string): void {
+	if (outputBlockers.delete(key)) publishOutputState();
+}
+
+/**
+ * Retry every blocked output. Call this synchronously from a click handler:
+ * `resume()` and `play()` are only honoured while the gesture is still active.
+ */
+export async function enableSpeechOutput(): Promise<boolean> {
+	const pending: unknown[] = [];
+	for (const blocker of [...outputBlockers.values()]) {
+		try { pending.push(blocker.retry()); } catch { /* still blocked; reported below */ }
+	}
+	await Promise.allSettled(pending);
+	syncAudioContextBlocker();
+	return !outputState.blocked;
+}
+
+function syncAudioContextBlocker(): void {
+	if (audioContext?.state === "running") releaseSpeechOutput(AUDIO_CONTEXT_BLOCKER);
+}
+
+/**
+ * Play a media element that carries a remote track, and say so if the browser
+ * refuses. WebRTC audio arrives long after the click that started the call, so
+ * Safari and Firefox treat its play() as unsolicited. A refused play() used to
+ * be swallowed, leaving a live session that looked healthy and was mute.
+ */
+export async function playSpeechElement(key: string, element: HTMLMediaElement): Promise<boolean> {
+	element.muted = false;
+	if (element.volume === 0) element.volume = 1;
+	try {
+		await element.play();
+		releaseSpeechOutput(key);
+		return !element.paused;
+	} catch (error) {
+		// A new srcObject interrupts the previous play(); that is not a refusal.
+		if (error instanceof DOMException && error.name === "AbortError") return false;
+		blockSpeechOutput(key, "autoplay", () => playSpeechElement(key, element));
+		return false;
+	}
+}
+
+let playbackChunks = 0;
+let playbackPeak = 0;
+
+/** What actually reached the Web Audio destination, for diagnostics and tests. */
+export function getSpeechPlaybackStats(): { chunks: number; peak: number } {
+	return { chunks: playbackChunks, peak: playbackPeak };
+}
+
 export function getAudioContext(): AudioContext | null {
 	if (typeof window === "undefined") return null;
 	const AudioContextCtor = window.AudioContext || window.webkitAudioContext;
 	if (!AudioContextCtor) return null;
-	audioContext ??= new AudioContextCtor();
+	if (!audioContext) {
+		audioContext = new AudioContextCtor();
+		if (typeof audioContext.addEventListener === "function") {
+			audioContext.addEventListener("statechange", syncAudioContextBlocker);
+		}
+	}
 	return audioContext;
 }
 
-export async function primeSpeechAudio(): Promise<void> {
+/**
+ * Drop the shared audio context and every pending block, so the next playback
+ * starts from a context created under whatever gesture is current. Tests rely
+ * on this; so can anything that must recover from a context the browser closed.
+ */
+export function resetSpeechAudio(): void {
+	for (const source of scheduledSources) { try { source.stop(); } catch { /* already stopped */ } }
+	scheduledSources.clear();
+	scheduledUntil = 0;
+	playbackChunks = 0;
+	playbackPeak = 0;
+	if (audioContext) {
+		if (typeof audioContext.removeEventListener === "function") audioContext.removeEventListener("statechange", syncAudioContextBlocker);
+		void Promise.resolve(audioContext.close?.()).catch(() => {});
+	}
+	audioContext = null;
+	outputBlockers.clear();
+	publishOutputState();
+}
+
+/**
+ * Unlock Web Audio from a click. Never hangs: without a user gesture Chrome
+ * leaves `resume()` pending forever, and an awaiting caller would then never
+ * open its session. Resolves true only when the context is actually running.
+ */
+export async function primeSpeechAudio(): Promise<boolean> {
 	const context = getAudioContext();
-	if (context && context.state === "suspended") await context.resume();
+	if (!context) return false;
+	if (context.state !== "running") {
+		await Promise.race([
+			context.resume().catch(() => {}),
+			new Promise<void>((resolve) => setTimeout(resolve, 300)),
+		]);
+	}
+	syncAudioContextBlocker();
+	return context.state === "running";
+}
+
+/**
+ * Queued audio on a context that is not running is silent. It will play once
+ * the context resumes, so keep it, but make the block visible and stop
+ * callers from claiming speech.
+ */
+function guardRunningContext(context: AudioContext): boolean {
+	if (context.state === "running") return true;
+	blockSpeechOutput(AUDIO_CONTEXT_BLOCKER, "suspended", () => context.resume());
+	void Promise.resolve(context.resume()).catch(() => {});
+	return false;
 }
 
 function decodeBase64Pcm(base64: string): Int16Array {
@@ -286,7 +436,15 @@ export function schedulePcmAudio(base64: string, sampleRate = RECEIVE_SAMPLE_RAT
 
 	const buffer = context.createBuffer(1, pcm.length, sampleRate);
 	const channel = buffer.getChannelData(0);
-	for (let i = 0; i < pcm.length; i += 1) channel[i] = pcm[i] / 32768;
+	let peak = 0;
+	for (let i = 0; i < pcm.length; i += 1) {
+		const sample = pcm[i] / 32768;
+		channel[i] = sample;
+		const magnitude = Math.abs(sample);
+		if (magnitude > peak) peak = magnitude;
+	}
+	playbackChunks += 1;
+	if (peak > playbackPeak) playbackPeak = peak;
 
 	const source = context.createBufferSource();
 	source.buffer = buffer;
@@ -295,7 +453,7 @@ export function schedulePcmAudio(base64: string, sampleRate = RECEIVE_SAMPLE_RAT
 	source.start(startAt);
 	scheduledUntil = startAt + buffer.duration;
 	trackScheduledSource(source, options.signal);
-	return true;
+	return guardRunningContext(context);
 }
 
 function trackScheduledSource(source: AudioBufferSourceNode, signal?: AbortSignal): void {
@@ -353,6 +511,9 @@ export function stopScheduledAudio(): void {
 		}
 	}
 	scheduledSources.clear();
+	// Nothing is waiting to be heard any more, so nothing is blocked either; the
+	// next chunk raises the notice again if the context is still suspended.
+	releaseSpeechOutput(AUDIO_CONTEXT_BLOCKER);
 	const context = getAudioContext();
 	scheduledUntil = context ? context.currentTime : 0;
 }
@@ -372,7 +533,7 @@ export async function scheduleAudioBlob(blob: Blob, options: SpeechPlaybackOptio
 	source.start(startAt);
 	scheduledUntil = startAt + audioBuffer.duration;
 	trackScheduledSource(source, options.signal);
-	return true;
+	return guardRunningContext(context);
 }
 
 export function speechErrorMessage(error: unknown, fallback: string): string {
