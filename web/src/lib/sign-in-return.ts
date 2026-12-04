@@ -5,6 +5,8 @@
  */
 const RETURN_PATH = /^\/notorganic\/callback\/?$/;
 const STORAGE_KEY = "keating.notorganic.sign-in-return.v1";
+/** Stale-build recovery reloads the current address with this marker; it is not a new return. */
+const RELOAD_MARKER = "keating-refresh";
 let returned = "";
 
 function tabStore(): Storage | undefined {
@@ -15,10 +17,13 @@ function tabStore(): Storage | undefined {
 export function captureSignInReturn(): void {
 	if (typeof window === "undefined" || !RETURN_PATH.test(window.location?.pathname ?? "")) return;
 	const { pathname, search, hash } = window.location;
-	if (search.length > 1) {
-		returned = search;
+	const query = new URLSearchParams(search);
+	query.delete(RELOAD_MARKER);
+	const arrived = query.toString();
+	if (arrived) {
+		returned = `?${arrived}`;
 		// If the tab cannot save it, this page still completes; a reload starts sign-in again.
-		try { tabStore()?.setItem(STORAGE_KEY, search); } catch { try { tabStore()?.removeItem(STORAGE_KEY); } catch { /* nothing saved */ } }
+		try { tabStore()?.setItem(STORAGE_KEY, returned); } catch { try { tabStore()?.removeItem(STORAGE_KEY); } catch { /* nothing saved */ } }
 	} else if (!returned) {
 		try { returned = tabStore()?.getItem(STORAGE_KEY) ?? ""; } catch { /* nothing saved */ }
 	}
