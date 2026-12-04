@@ -13,11 +13,15 @@
 import { describe, expect, test } from "bun:test";
 import type { AgentOptions } from "@earendil-works/pi-agent-core";
 import { createAssistantMessageEventStream, type Api, type AssistantMessage, type AssistantMessageEvent, type Context, type Model } from "@earendil-works/pi-ai";
+import { streamSimple } from "@earendil-works/pi-ai/compat";
 import type { JudgementCaller, JudgementOutcome, JudgementRequest } from "@keating/learner-contracts";
 import { FAST_REPLY_NO_SEARCH_NOTE, FAST_REPLY_PROMPT, FAST_REPLY_SEARCH_NOTE, withTeachingDraftGate, type TeachingDraftGateOptions } from "../keating/judgement/draft-gate";
 import { DEFAULT_TEACHER_PERSONA } from "../keating/persona";
 import operationalProtocolMarkdown from "../keating/prompts/operational-protocol.md?raw";
 import { answerDraftGateReview, DRAFT_GATE_JUDGE } from "./helpers/teaching-draft-judge";
+import { NOTORGANIC_LUNA_MODEL } from "../notorganic-provider";
+import { readHostedFailure } from "../notorganic-provider/gateway-failure";
+import { createNotOrganicInferenceFetch } from "../notorganic-provider/inference-fetch";
 
 type StreamFn = NonNullable<AgentOptions["streamFn"]>;
 type Tool = NonNullable<Context["tools"]>[number];
@@ -102,6 +106,41 @@ function expectOneFinalMatchingScreen(events: AssistantMessageEvent[], result: A
 function gate(stream: StreamFn, options: Partial<TeachingDraftGateOptions> = {}) {
   return withTeachingDraftGate(stream, { sessionId: `delivery-${crypto.randomUUID()}`, basePrompt: () => BASE, maxReasoning: "high", maxAttempts: 1, ...options });
 }
+
+test.each([
+  { status: 403, code: "email_not_verified", heading: "Confirm your email to get started.", wallet: false, pace: "fast" },
+  { status: 503, code: "verification_unknown", heading: "We couldn’t check your email confirmation status.", wallet: false, pace: "direct" },
+  { status: 402, code: "insufficient_funds", heading: "Your Not Organic wallet", wallet: true, pace: "draft" },
+  { status: 502, code: "provider_billing_error", heading: "Keating’s model provider has a billing issue.", wallet: false, pace: "draft" },
+])("keeps a hosted $status $code failure through Pi and the $pace delivery path", async row => {
+  const model = { ...NOTORGANIC_LUNA_MODEL, baseUrl: "https://fixture.invalid/v1" };
+  const upstream = Object.assign(async (_request: Request, init?: RequestInit) => {
+    const headers = new Headers(init?.headers);
+    expect(headers.get("authorization")).toBe("DPoP test-token");
+    expect(headers.get("dpop")).toBe("fresh-proof");
+    return Response.json({ error: { code: row.code, message: "private upstream diagnostic" } }, {
+      status: row.status, headers: { "x-notorganic-support-id": "example_support_1" },
+    });
+  }, { preconnect: fetch.preconnect }) as typeof fetch;
+  const wrappedFetch = createNotOrganicInferenceFetch({
+    headersFor: async () => new Headers({ authorization: "DPoP test-token", dpop: "fresh-proof" }),
+  }, `${model.baseUrl}/responses`, {
+    fetch: upstream, idempotencyKey: "local-fixture", maxCostMicrousd: 1000,
+  });
+  const run = gate((providerModel, prompt, opts) => streamSimple(providerModel, prompt, {
+    ...opts, apiKey: "fixture-sdk-credential", maxRetries: 0, fetch: wrappedFetch,
+  }), {
+    makeCaller: () => triageJudge(row.pace === "direct" ? 0.02 : 0.98),
+    ...(row.pace === "fast" ? { pacing: () => ({ mode: "fast-slow" }) } : {}),
+  });
+  const { events, result } = await drain(await run(model, context("Explain the chain rule.")));
+  expect(result.stopReason).toBe("error");
+  expect(result.errorMessage).not.toContain("private upstream diagnostic");
+  const issue = readHostedFailure(result.errorMessage);
+  expect(issue).toMatchObject({ code: row.code, supportId: "example_support_1", wallet: row.wallet });
+  expect(issue?.message).toContain(row.heading);
+  expectOneFinalMatchingScreen(events, result);
+}, 10000);
 
 describe("one final delivered reply", () => {
   test("a direct reply cut off by a dropped transport keeps the words already shown, as a failure", async () => {

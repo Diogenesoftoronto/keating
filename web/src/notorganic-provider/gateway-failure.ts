@@ -1,0 +1,64 @@
+/** Safe copy for account and upstream failures on hosted Not Organic operations. */
+export const verificationCopy = {
+	email_not_verified: "Confirm your email to get started.",
+	verification_unknown: "We couldn’t check your email confirmation status. Try signing in again.",
+};
+export const walletCopy = {
+	insufficient_funds: "Your Not Organic wallet doesn’t have enough credit to continue.",
+	outstanding_balance: "Settle the outstanding balance in your Not Organic wallet to continue.",
+	budget_exceeded: "This request exceeded your Not Organic budget.",
+};
+export const providerCopy = {
+	provider_billing_error: "Keating’s model provider has a billing issue. Try again later.",
+	provider_unavailable: "Keating’s model provider is temporarily unavailable. Try again later.",
+};
+
+const hostedCopy = { ...verificationCopy, ...walletCopy, ...providerCopy };
+type HostedFailureCode = keyof typeof hostedCopy;
+
+export function validSupportId(value: unknown): string | undefined {
+	return typeof value === "string" && /^[a-z\d_-]{1,100}$/i.test(value) ? value : undefined;
+}
+
+function isHostedFailureCode(value: string): value is HostedFailureCode {
+	return Object.hasOwn(hostedCopy, value);
+}
+
+/**
+ * Pi's transport carries rejected requests as text. Preserve only the
+ * recognized code and support ID across that boundary and the draft gate.
+ */
+export function hostedFailureMarker(code: string, supportId?: string): string | undefined {
+	if (!isHostedFailureCode(code)) return;
+	const id = validSupportId(supportId);
+	return `Not Organic request failed [${code}${id ? `;${id}` : ""}].`;
+}
+
+export function readHostedFailure(message: string | undefined) {
+	const match = message?.match(/Not Organic request failed \[([a-z_]{1,32})(?:;([a-zA-Z\d_-]{1,100}))?\]\./);
+	if (!match) return undefined;
+	const [, code, supportId] = match;
+	if (!isHostedFailureCode(code)) return undefined;
+	return {
+		code,
+		message: hostedCopy[code],
+		supportId,
+		wallet: Object.hasOwn(walletCopy, code),
+	};
+}
+
+export interface HostedSearchFailure {
+	message: string;
+	action?: "reconnect" | "wallet";
+}
+
+export function hostedSearchFailure(failure: { code: string; status?: number; supportId?: string }): HostedSearchFailure {
+	const { code, status } = failure;
+	const supportId = validSupportId(failure.supportId);
+	const message = isHostedFailureCode(code) ? hostedCopy[code]
+		: status === 401 || status === 403 ? "Reconnect Not Organic to allow web search access."
+			: "Try again in a moment.";
+	const action = Object.hasOwn(verificationCopy, code) || (status === 401 || status === 403) && !isHostedFailureCode(code)
+		? "reconnect" : Object.hasOwn(walletCopy, code) ? "wallet" : undefined;
+	return { message: `Not Organic web search could not check this reply. ${message}${supportId ? ` Support reference ${supportId}.` : ""}`, action };
+}

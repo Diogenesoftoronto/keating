@@ -172,6 +172,7 @@ import { isWebSearchToolName, splitSearchSources } from "./web-search-result";
 import { RetryResponseButton } from "./RetryResponseButton";
 import { Button as RecoveryButton } from "../design-system/kit";
 import { FailedResponseRecovery } from "./FailedResponseRecovery";
+import { readHostedFailure } from "../notorganic-provider/gateway-failure";
 import { NotOrganicCreditRecovery } from "./NotOrganicCreditRecovery";
 import { ProviderAuthRecovery } from "./ProviderAuthRecovery";
 import { ErrorDiagnosticsActions } from "./ErrorDiagnosticsActions";
@@ -3587,7 +3588,10 @@ function AssistantThread({
                   <SnippetDiscussionProvider><MessagePartOptionsContext.Provider value={messagePartOptions}><ThreadMessagePropsContext.Provider value={threadMessageProps}>
                     <ThreadPrimitive.Messages components={THREAD_COMPONENTS} />
                   </ThreadMessagePropsContext.Provider></MessagePartOptionsContext.Provider></SnippetDiscussionProvider>
-                  {agent && <DraftReviewStatus sessionId={agent.sessionId} status={draftStatus} showDeveloperDetails={uiSettings.showDeveloperDetails} />}
+                  {agent && <DraftReviewStatus sessionId={agent.sessionId} status={draftStatus}
+                    showDeveloperDetails={uiSettings.showDeveloperDetails}
+                    onReconnectSearch={draftStatus?.searchFailure && callbacks.onAuthError
+                      ? () => { void callbacks.onAuthError?.("notorganic"); } : undefined} />}
                 </div>
                 {footer}
                 <AuiIf condition={state => state.thread.isEmpty}><div className="ch-empty-cards" ref={setCardsHost} /></AuiIf>
@@ -4361,7 +4365,11 @@ function AssistantMessage({
   const provider = useAuiState(({ message }) => message.metadata.custom?.keatingProvider as string | undefined);
   const failureMessage = useAuiState(({ message }) => message.metadata.custom?.keatingFailureMessage as string | undefined);
   const failedLastTurn = useAuiState(({ message }) => message.metadata.custom?.keatingFailedLastTurn === true);
-  const creditFailure = provider === "notorganic" && llmFailure?.category === "billing";
+  const hostedFailure = provider === "notorganic" && llmFailure ? readHostedFailure(failureMessage) : undefined;
+  const confirmHostedEmail = hostedFailure?.code === "email_not_verified";
+  const creditFailure = provider === "notorganic" && (hostedFailure
+    ? hostedFailure.code === "insufficient_funds"
+    : llmFailure?.category === "billing");
   const retryAttempts = useAuiState(
     ({ message }) =>
       message.metadata.custom?.keatingRetryAttempts as number | undefined,
@@ -4487,8 +4495,18 @@ function AssistantMessage({
             <LearningSourcePassage sessionId={learningSessionId} sourceIds={learningSourceIds ?? []} />
             <ClaimCheckNote sessionId={learningSessionId} sourceIds={learningSourceIds} alreadyUnverified={parseReviewNotice(messageText)?.kind === "unverified"} />
             {creditFailure && failedLastTurn ? <NotOrganicCreditRecovery
-              onRetry={onRetry} onModelSelect={onModelSelect} details={failureMessage}
+              onRetry={onRetry} onModelSelect={hostedFailure ? undefined : onModelSelect} details={hostedFailure?.message ?? failureMessage}
               diagnostics={diagnostics && <ErrorDiagnosticsActions summary={diagnostics} />}
+            /> : hostedFailure ? <FailedResponseRecovery
+              title={confirmHostedEmail ? hostedFailure.message : hostedFailure.wallet ? "Not Organic wallet needs attention"
+                : hostedFailure.code === "verification_unknown" ? "Let’s reconnect" : "Keating’s model provider is unavailable"}
+              recovery={[
+                confirmHostedEmail ? "Follow the confirmation link from Not Organic, then return to Keating." : hostedFailure.message,
+                hostedFailure.supportId ? `Support reference ${hostedFailure.supportId}.` : "",
+              ].filter(Boolean).join(" ")}
+              onRetry={confirmHostedEmail ? undefined : retry}
+              accountAction={confirmHostedEmail && failedLastTurn ? { label: "Open Not Organic email recovery", run: () => { void onAuthError("notorganic"); } } : undefined}
+              diagnosticsSummary={diagnostics}
             /> : authError ? <ProviderAuthRecovery selectedProvider={selectedProvider} failedProvider={authError.provider}
               recovery={llmFailure?.recovery} onRecover={onAuthError} secondaryActions={<>
                 {retry && <RetryResponseButton onRetry={retry} />}

@@ -17,7 +17,8 @@ import { createSlowFollowUpWorker, researchWithSearch, type SlowFollowUpHost } f
 import { searchClaim } from "../../keating/judgement/claim-citation-runtime";
 import { canObserveNativeSearch, resolveProviderWebSearchRoute, shouldExposeClientWebSearch } from "../../keating/provider-web-search";
 import type { TeachingDraftSnapshot } from "@keating/learner-contracts";
-import { clearTeachingDraftStatus, projectTeachingDraftSnapshot, publishTeachingDraftContent, publishTeachingDraftStatus } from "../../keating/judgement/draft-status";
+import { clearTeachingDraftStatus, projectTeachingDraftSnapshot, publishTeachingDraftContent, publishTeachingDraftStatus, publishTeachingSearchFailure } from "../../keating/judgement/draft-status";
+import { hostedSearchFailure, type HostedSearchFailure } from "../../notorganic-provider/gateway-failure";
 import { rememberTurnReceipt } from "../../keating/judgement/turn-receipts";
 import { rememberNextQuestionSuggestion } from "../../keating/judgement/next-question-suggestions";
 import { teachingDraftEvidence } from "../../keating/judgement/draft-evidence";
@@ -171,9 +172,10 @@ export function createTeachingConversation({
     whenIdle: () => agent.whenIdle(),
     learnerMessagesAfter: timestamp => agent.context.messages.filter(message =>
       (message.role === "user" || message.role === "user-with-attachments") && message.timestamp > timestamp).length,
-    research: async (prompt, signal) => {
+    research: async (prompt, signal, replyTimestamp) => {
       const settings = loadKeatingUiSettings();
-      if (settings.webSearch === "off" || notOrganicSearchSession()?.ready === false) return null;
+      const hosted = notOrganicSearchSession();
+      if (settings.webSearch === "off" || hosted?.ready === false) return null;
       const model = roleModel(settings.slowModel) ?? agent.context.model as Model<Api>;
       const apiKey = await getProviderApiKey(model.provider);
       // Hosted search rides inside the model call; otherwise (Not Organic, custom providers) Keating runs the search.
@@ -182,15 +184,31 @@ export function createTeachingConversation({
         && resolveProviderWebSearchRoute(model, Boolean(apiKey)).kind === "native";
       if (!clientSearch && !hostedSearch) return null;
       let hostedSearchExecuted = false;
-      return researchWithSearch(prompt, {
+      let rejected: HostedSearchFailure | undefined;
+      const result = await researchWithSearch(prompt, {
         hostedSearchExecuted: () => hostedSearchExecuted,
         // Never prompts for sign-in or permission: this runs in the background.
-        ...(clientSearch ? { search: searchClaim } : {}),
+        ...(clientSearch ? { search: async (query, searchSignal) => {
+          try {
+            return await searchClaim(query, searchSignal);
+          } catch (error) {
+            if (hosted && !searchSignal.aborted) {
+              const { NotOrganicAuthorizationError } = await import("../../notorganic-provider/authorization-contract");
+              if (error instanceof NotOrganicAuthorizationError) rejected ??= hostedSearchFailure(error);
+            }
+            return null;
+          }
+        } } : {}),
         generate: async (messages, tools, roundSignal) => (await hybridStreamFn(model,
           { systemPrompt: "You check a tutor's reply for accuracy and missing facts.", messages: [...messages], tools: [...tools] },
           { signal: roundSignal, apiKey, sessionId, reasoning: settings.slowReasoning, hostedWebSearch: hostedSearch,
             ...(hostedSearch ? { onHostedSearchEvidence: () => { hostedSearchExecuted = true; } } : {}) })).result(),
       }, signal);
+      const latest = agent.context.messages.at(-1);
+      if (rejected && !result?.searched && !signal.aborted && isLive() && latest?.role === "assistant" && latest.timestamp === replyTimestamp) {
+        publishTeachingSearchFailure(sessionId, rejected);
+      }
+      return result;
     },
     post: request => {
       const last = agent.context.messages.at(-1);

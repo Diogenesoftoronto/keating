@@ -60,6 +60,7 @@ import {
   type FastReplyCheck,
 } from "@keating/learner-contracts";
 import { notOrganicSearchSession, type KeatingStreamOptions } from "../../hooks/keating-stream";
+import { hostedFailureMarker, readHostedFailure } from "../../notorganic-provider/gateway-failure";
 import { DEFAULT_TEACHER_PERSONA } from "../persona";
 import { learnerTextStart } from "../flue/model-messages";
 import { loadKeatingUiSettings } from "../ui-settings";
@@ -507,8 +508,19 @@ export function withTeachingDraftGate(stream: StreamFn, options: TeachingDraftGa
     let reviewedActiveWork: ActiveWork | undefined;
     /** What an unverified direct answer needs if review fails after these are known. */
     let fallbackInputs: { draftContext: Context; activeWork: string; note?: string } | undefined;
+    let hostedRejection: AssistantMessage | undefined;
+    const tutorError = (failed?: AssistantMessage): string => {
+      const issue = failed?.provider === "notorganic" ? readHostedFailure(failed.errorMessage) : undefined;
+      if (issue && failed) {
+        const errorMessage = hostedFailureMarker(issue.code, issue.supportId)!;
+        hostedRejection = { ...failed, content: [], errorMessage };
+        return errorMessage;
+      }
+      return isTutorRateLimit(failed?.errorMessage) ? "The tutor provider rate-limited the request." : "The tutor provider could not complete the request.";
+    };
     /** No finished draft exists, so there is nothing to withhold: a retryable failure the learner can resend. */
     const providerFailure = (): AssistantMessage => {
+      if (hostedRejection) return { ...hostedRejection, content: shownOpening()?.message.content ?? [] };
       const reason = describeDraftFailure(lastProgress);
       return { ...safeMessage(""), content: [], stopReason: "error", errorMessage: explainingSavedGrade ? `${SAVED_GRADE_EXPLANATION_NOTICE}\n\n${reason}` : reason };
     };
@@ -760,7 +772,7 @@ export function withTeachingDraftGate(stream: StreamFn, options: TeachingDraftGa
       if (!final || !current() || final.stopReason === "aborted") { endStopped(); return; }
       accumulateUsage(usage, final.usage);
       if (final.stopReason === "error") {
-        endFailed({ ...final, errorMessage: isTutorRateLimit(final.errorMessage) ? "The tutor provider rate-limited the request." : "The tutor provider could not complete the request." });
+        endFailed({ ...final, errorMessage: tutorError(final) });
         return;
       }
       if (final.stopReason === "length") {
@@ -901,7 +913,7 @@ export function withTeachingDraftGate(stream: StreamFn, options: TeachingDraftGa
         // Keep any visible text and allow a retry when the answer did not finish.
         const failed: AssistantMessage = { ...(final ?? safeMessage("")), content: stage?.message.content ?? [], stopReason: "error",
           errorMessage: !final || final.stopReason === "error"
-            ? isTutorRateLimit(final?.errorMessage) ? "The tutor provider rate-limited the request." : "The tutor provider could not complete the request."
+            ? tutorError(final)
             : final.stopReason === "length" ? "The tutor reply reached its output limit. Retry to receive a complete answer."
               : "The tutor provider returned an empty reply." };
         target.push({ type: "error", reason: "error", error: failed });
@@ -957,7 +969,7 @@ export function withTeachingDraftGate(stream: StreamFn, options: TeachingDraftGa
           .then(response => response.result()), interrupted]);
         if (!current() || result.stopReason === "aborted") { publish(safeMessage("", true)); return; }
         if (result.stopReason === "error") {
-          publish({ ...result, content: [], errorMessage: isTutorRateLimit(result.errorMessage) ? "The tutor provider rate-limited the request." : "The tutor provider could not complete the request." });
+          publish({ ...result, content: [], errorMessage: tutorError(result) });
           return;
         }
         const reply = policyReply(result);
@@ -1224,6 +1236,7 @@ export function withTeachingDraftGate(stream: StreamFn, options: TeachingDraftGa
           // Retry incomplete or empty generations without asking the reviewer
           // to judge a fragment as if it were the model's complete answer.
           if (!["stop", "toolUse"].includes(message.stopReason)) {
+            if (message.stopReason === "error") tutorError(message);
             const rateLimited = message.stopReason === "error" && isTutorRateLimit(message.errorMessage);
             // Keep the finish reason: a token limit and a timeout are different faults from a provider error.
             throw new Error(rateLimited ? TUTOR_RATE_LIMIT_REASON : message.stopReason === "length" ? TUTOR_TOKEN_LIMIT_ERROR
@@ -1273,7 +1286,7 @@ export function withTeachingDraftGate(stream: StreamFn, options: TeachingDraftGa
       } else if (shownOpening()?.opening === "fast" && current()) {
         // The deeper reply could not be produced. The quick answer stands and gets its background check.
         settleFastReply(await opening!, { turn, judge: loggingJudge(options.makeCaller?.() ?? createDraftGateJudgementCaller(runtime), options.sessionId, () => judgementModel.id) });
-      } else if (!shownOpening() && result.receipt.attempts.length && result.receipt.attempts.every(attempt => attempt.status === "generation-error")) {
+      } else if (hostedRejection || (!shownOpening() && result.receipt.attempts.length && result.receipt.attempts.every(attempt => attempt.status === "generation-error"))) {
         publish(providerFailure());
       } else if (current()) {
         // Planning could not run, or no draft had text to show (e.g. only rejected tool calls).

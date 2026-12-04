@@ -309,7 +309,9 @@ export async function beginNotOrganicAuthorization(
 ): Promise<void> {
 	const client = notOrganicPublicClient();
 	if (!client) throw new Error("This Keating deployment has not enabled Not Organic sign-in.");
-	const url = await client.authorizationUrl(returnTo, requiredScopes, inviteFlow);
+	const { firstChatSignInScopes } = await import("./authorization-contract");
+	const scopes = firstChatSignInScopes(returnTo, !!client.getSession(), requiredScopes);
+	const url = await client.authorizationUrl(returnTo, scopes, inviteFlow);
 	if (!isCurrent()) return;
 	if (isNotOrganicDesktop()) await prepareNotOrganicDesktopAuthorization(url);
 	if (!isCurrent()) return;

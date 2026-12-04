@@ -124,7 +124,7 @@ export interface SlowFollowUpHost {
   /** Learner messages sent after the fast reply. */
   learnerMessagesAfter(timestamp: number): number;
   /** Optional slow research pass; returns plain notes with source links, or null. */
-  research?(prompt: string, signal: AbortSignal): Promise<ResearchResult | null>;
+  research?(prompt: string, signal: AbortSignal, replyTimestamp: number): Promise<ResearchResult | null>;
   /** Start the follow-up as an agent turn. False if another turn started first. */
   post(request: SlowFollowUpRequest): boolean;
   /** Diagnostics: the fast reply's checks and the follow-up outcome, content-free. */
@@ -356,7 +356,8 @@ export async function runSlowFollowUp(release: FastReplyRelease, host: SlowFollo
     checked = true;
     const checkedMs = Math.max(0, now() - release.releasedAt);
     if (!live()) return finish({ outcome: "aborted", findings: [], checkedMs });
-    let decision = decideFollowUp(check, { asked: replyAsksLearner(release.text) });
+    const asked = replyAsksLearner(release.text);
+    let decision = decideFollowUp(check, { asked });
     if (!decision) return finish({ outcome: "none", findings: [], checkedMs });
     let research: string | null = null;
     let researchCleared = false;
@@ -369,7 +370,7 @@ export async function runSlowFollowUp(release: FastReplyRelease, host: SlowFollo
       const stopResearch = () => researching.abort();
       signal.addEventListener("abort", stopResearch, { once: true });
       try {
-        const found = await abortable(host.research(researchPrompt(release), researching.signal), researching.signal);
+        const found = await abortable(host.research(researchPrompt(release), researching.signal, release.messageTimestamp), researching.signal);
         const notes = found?.notes.trim() || null;
         const nothing = Boolean(notes && /^\s*NOTHING\.?\s*$/i.test(notes));
         // Only a pass that could look things up can clear a reply; without search it is the model vouching for itself.
@@ -382,12 +383,18 @@ export async function runSlowFollowUp(release: FastReplyRelease, host: SlowFollo
     }
     // A search-only correction needs evidence. A source already in the turn
     // can still support a missing link or correction when new search is off.
+    const usableSource = release.turn.sources.some(source => /^https?:\/\//i.test(source.url ?? ""));
     const eligible = decision.findings.filter(id => {
       if (!RESEARCH_FINDINGS.has(id)) return true;
       if (researchCleared && (id === "research_skipped" || id === "fresh_sources_needed")) return false;
-      return searched || (release.turn.sources.length > 0 && (id === "source_link_missing" || id === "source_contradicted"));
+      if (id === "source_link_missing" || id === "source_contradicted") {
+        return usableSource || (searched && Boolean(research && /https?:\/\//i.test(research)));
+      }
+      return searched;
     });
-    if (!eligible.length) return finish({ outcome: "none", kind: decision.kind, findings: decision.findings, checkedMs });
+    if (!eligible.length || (asked && eligible.length === 1 && eligible[0] === "interaction_recommended")) {
+      return finish({ outcome: "none", kind: decision.kind, findings: decision.findings, checkedMs });
+    }
     decision = followUpDecision(eligible);
     // Only publishing waits: never start a turn while the learner's exchange is running.
     const attempts = Math.max(1, options.postAttempts ?? 5);

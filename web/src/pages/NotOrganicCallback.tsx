@@ -6,7 +6,7 @@ import { Nav } from "../components/Nav";
 import { NotOrganicInviteForm } from "../components/NotOrganicInviteForm";
 import { NotOrganicPublicClient, publicClientConfig, safeAuthorizationReturnTo } from "../notorganic-provider/public-client";
 import { beginNotOrganicAuthorization } from "../notorganic-provider";
-import { inviteEntry, NotOrganicAuthorizationError, type NotOrganicAuthorizationContinuation } from "../notorganic-provider/authorization-contract";
+import { confirmationInviteFailure, inviteEntry, inviteEntryHref, NotOrganicAuthorizationError, type NotOrganicAuthorizationContinuation } from "../notorganic-provider/authorization-contract";
 import { authorizePendingChatTurn } from "../notorganic-provider/pending-chat-turn";
 import "./notorganic-callback.css";
 
@@ -14,13 +14,18 @@ import "./notorganic-callback.css";
 export function NotOrganicCallback() {
 	const navigate = useNavigate();
 	const [entry] = useState(() => typeof window === "undefined" ? null : inviteEntry(new URLSearchParams(window.location.search)));
-	const [error, setError] = useState<Error | null>(null);
+	const [terminalInviteIssue] = useState(() => {
+		if (typeof window === "undefined") return null;
+		const search = new URLSearchParams(window.location.search);
+		return confirmationInviteFailure(search, safeAuthorizationReturnTo(search.get("returnTo") || "/chat"));
+	});
+	const [error, setError] = useState<Error | null>(terminalInviteIssue);
 	const [startError, setStartError] = useState<string | null>(null);
 	const [retrying, setRetrying] = useState(false);
 	const started = useRef(false);
 
 	useEffect(() => {
-		if (started.current || entry) return;
+		if (started.current || entry || terminalInviteIssue) return;
 		started.current = true;
 		const config = publicClientConfig();
 		if (!config) {
@@ -35,7 +40,7 @@ export function NotOrganicCallback() {
 				window.location.replace(safeAuthorizationReturnTo(session.returnTo));
 			})
 			.catch((cause: unknown) => setError(cause instanceof Error ? cause : new Error("Not Organic sign-in could not be completed.")));
-	}, [entry]);
+	}, [entry, terminalInviteIssue]);
 
 	const start = async (continuation: NotOrganicAuthorizationContinuation) => {
 		setRetrying(true);
@@ -58,7 +63,7 @@ export function NotOrganicCallback() {
 			<Nav />
 			<main className="notorganic-callback">
 				<section aria-labelledby="connection-title" aria-busy={retrying || (!entry && !error)}>
-					{entry ? <>
+					{entry && !terminalInviteIssue ? <>
 						<KeatingGlyph name="key" size={28} className="connection-icon" />
 						<NotOrganicInviteForm invite={entry.invite} confirmed={entry.afterConfirmation} busy={retrying}
 							onContinue={invite => void start({
@@ -67,7 +72,8 @@ export function NotOrganicCallback() {
 							})} />
 					</> : <>
 						{error ? <KeatingGlyph name="alert" size={28} className="connection-icon" /> : <KeatingGlyph name="spin" size={28} className="connection-icon k-glyph-working" />}
-						<h1 id="connection-title" className="notorganic-callback-title">{confirmEmail ? error?.message : error ? "Let’s reconnect" : "Connecting your account"}</h1>
+						<h1 id="connection-title" className="notorganic-callback-title">{confirmEmail ? error?.message : terminalInviteIssue ? "Check your invite"
+							: error ? "Let’s reconnect" : "Connecting your account"}</h1>
 						<p className="connection-message" role={error ? "alert" : "status"}>{confirmEmail
 							? "Follow the confirmation link from Not Organic, then return to Keating."
 							: error?.message ?? "Confirming your Not Organic sign-in. You’ll return to Keating in a moment."}</p>
@@ -77,9 +83,10 @@ export function NotOrganicCallback() {
 							{recovery?.resendUrl && <a href={recovery.resendUrl} rel="noreferrer">Resend confirmation</a>}
 							{recovery?.updateEmailUrl && <a href={recovery.updateEmailUrl} rel="noreferrer">Correct email address</a>}
 							{recovery?.portalUrl && <a href={recovery.portalUrl} rel="noreferrer">Open email recovery</a>}
-							<button type="button" className="connection-primary" disabled={retrying} onClick={() => void retry()}>
+							{terminalInviteIssue ? <a className="connection-primary" href={inviteEntryHref(terminalInviteIssue.continuation.returnTo)}>Enter another invite</a>
+								: <button type="button" className="connection-primary" disabled={retrying} onClick={() => void retry()}>
 								{retrying ? "Opening sign-in…" : confirmEmail && !recovery?.resendUrl && !recovery?.portalUrl ? "Open Not Organic email recovery" : "Try sign-in again"}
-							</button>
+							</button>}
 							<button type="button" onClick={() => navigate({ to: "/chat" })}>Back to chat</button>
 						</div>}
 					</>}

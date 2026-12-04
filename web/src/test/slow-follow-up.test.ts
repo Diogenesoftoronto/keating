@@ -131,6 +131,16 @@ describe("slow follow-up decisions", () => {
     expect(h.posts).toHaveLength(0);
   });
 
+  test("failed research does not leave a redundant activity after a question", async () => {
+    const h = host({ research: async () => null });
+    const plan = { fresh_sources_needed: 0.95, practice_requested: 0.95, learning_task: 0.95, learner_response_due: 0.95 };
+    const result = await runSlowFollowUp(release({ text: "Can you give an example?",
+      judge: judge({ plan }) }), h.value);
+    expect(result).toMatchObject({ outcome: "none" });
+    expect(result.findings).toContain("interaction_recommended");
+    expect(h.posts).toHaveLength(0);
+  });
+
   test("a leaked checkpoint answer is recorded but never followed up", async () => {
     const h = host();
     const result = await runSlowFollowUp(release({ judge: judge({ reply: { checkpoint_answer_leaked: 0.95 } }) }), h.value);

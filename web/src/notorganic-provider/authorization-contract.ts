@@ -1,5 +1,6 @@
 /** Wire adapter for the NotOrganic invite, verification and authorization contract. */
 import { NotOrganicPublicClientError } from "./public-client";
+import { providerCopy, validSupportId, verificationCopy, walletCopy } from "./gateway-failure";
 
 export interface NotOrganicAuthorizationContinuation {
 	invite?: string;
@@ -11,23 +12,16 @@ export interface NotOrganicAuthorizationContinuation {
 
 export const INVITE_LESSON_SCOPES = ["infer:text", "web:search", "judgement:evaluate"] as const;
 
-const verificationCopy = {
-	email_not_verified: "Confirm your email to get started.",
-	verification_unknown: "We couldn’t check your email confirmation status. Try signing in again.",
-};
+export function firstChatSignInScopes(returnTo: string, hasSession: boolean, requested: readonly string[]): readonly string[] {
+	return !hasSession && /^\/chat(?:[?#]|$)/.test(returnTo)
+		? [...new Set([...requested, ...INVITE_LESSON_SCOPES])]
+		: requested;
+}
+
 const inviteCopy = {
 	invite_invalid: "This invite code is invalid. Check the code or ask for a new invite.",
 	invite_expired: "This invite has expired. Ask for a new invite.",
 	invite_already_redeemed: "This invite was already used by another account. Use the original account or ask for a new invite.",
-};
-const walletCopy = {
-	insufficient_funds: "Your Not Organic wallet doesn’t have enough credit to continue.",
-	outstanding_balance: "Settle the outstanding balance in your Not Organic wallet to continue.",
-	budget_exceeded: "This request exceeded your Not Organic budget.",
-};
-const providerCopy = {
-	provider_billing_error: "Keating’s model provider has a billing issue. Try again later.",
-	provider_unavailable: "Keating’s model provider is temporarily unavailable. Try again later.",
 };
 const copy = {
 	...verificationCopy, ...inviteCopy, ...walletCopy, ...providerCopy,
@@ -45,6 +39,7 @@ export class NotOrganicAuthorizationError extends NotOrganicPublicClientError {
 		readonly continuation: NotOrganicAuthorizationContinuation,
 		readonly recovery: { resendUrl?: string; updateEmailUrl?: string; portalUrl?: string; emailHint?: string },
 		readonly supportId?: string,
+		readonly status?: number,
 	) {
 		super(message);
 	}
@@ -121,8 +116,8 @@ export function authorizationFailure(
 		portalUrl: recoveryUrl(error.recoveryUrl ?? envelope.recoveryUrl, options.authority),
 		emailHint: typeof hint === "string" && hint.length <= 254 ? hint : undefined,
 	} : {};
-	const supportId = typeof id === "string" && /^[a-z\d_-]{1,100}$/i.test(id) ? id : undefined;
-	return new NotOrganicAuthorizationError(code, message, options.continuation, recovery, supportId);
+	const supportId = validSupportId(id);
+	return new NotOrganicAuthorizationError(code, message, options.continuation, recovery, supportId, options.status);
 }
 
 export function callbackAuthorizationFailure(
@@ -140,6 +135,16 @@ export function callbackAuthorizationFailure(
 		recoveryUrl: search.get("recovery_url") ?? search.get("recoveryUrl"),
 		supportId: search.get("support_id"),
 	}, options);
+}
+
+/** The portal can return a failed confirmation without an OAuth transaction. */
+export function confirmationInviteFailure(search: URLSearchParams, returnTo: string): NotOrganicAuthorizationError | null {
+	if (["state", "code", "error"].some(key => search.has(key))) return null;
+	const code = search.get("confirmation_error");
+	if (!code || !Object.hasOwn(inviteCopy, code)) return null;
+	return authorizationFailure({ code, supportId: search.get("support_id") }, {
+		authority: "", continuation: { returnTo }, fallback: "This invite could not be used.",
+	});
 }
 
 export function gatewayAuthorizationFailure(

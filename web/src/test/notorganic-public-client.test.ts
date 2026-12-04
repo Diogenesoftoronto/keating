@@ -1,6 +1,6 @@
 import { describe, expect, it } from "bun:test";
 import { IDBFactory } from "fake-indexeddb";
-import { INVITE_LESSON_SCOPES } from "../notorganic-provider/authorization-contract";
+import { INVITE_LESSON_SCOPES, confirmationInviteFailure, firstChatSignInScopes } from "../notorganic-provider/authorization-contract";
 import { NotOrganicPublicClient, publicClientConfig, publicClientMaxCostMicrousd, safeAuthorizationReturnTo } from "../notorganic-provider/public-client";
 import { NOTORGANIC_DEFAULT_MODEL, NOTORGANIC_SOL_MODEL, notOrganicModelNeedsConsent, notOrganicModelScopes } from "../notorganic-provider";
 
@@ -21,6 +21,25 @@ function installBrowser(): void {
 }
 
 const config = { issuer: "https://provider.test", authorizationUrl: "https://portal.test/authorize", clientId: "https://keating.test/client", redirectUri: "https://keating.test/notorganic/callback", scope: "wallet:read" };
+
+it("requests lesson capabilities during the first chat sign-in and leaves other consent selective", () => {
+	expect(firstChatSignInScopes("/chat?session=old", false, ["wallet:read"])).toEqual(["wallet:read", ...INVITE_LESSON_SCOPES]);
+	expect(firstChatSignInScopes("/chat", true, ["wallet:read"])).toEqual(["wallet:read"]);
+	expect(firstChatSignInScopes("/pricing", false, ["wallet:read"])).toEqual(["wallet:read"]);
+});
+
+it.each([
+	["invite_invalid", "invalid"],
+	["invite_expired", "expired"],
+	["invite_already_redeemed", "already used"],
+])("reads the terminal portal return for %s without OAuth state", (code, message) => {
+	const search = new URLSearchParams({ returnTo: "/chat", confirmation_error: code, support_id: "fixture_reference" });
+	expect(confirmationInviteFailure(search, "/chat")).toMatchObject({
+		code, message: expect.stringContaining(message), continuation: { returnTo: "/chat" }, supportId: "fixture_reference",
+	});
+	search.set("state", "original-transaction");
+	expect(confirmationInviteFailure(search, "/chat")).toBeNull();
+});
 const stubFetch = (handler: (...args: Parameters<typeof fetch>) => Promise<Response>): typeof fetch => Object.assign(handler, { preconnect: fetch.preconnect });
 const successToken = () => Response.json({ access_token: "short-lived", token_type: "DPoP", expires_in: 300, scope: "wallet:read" });
 const inviteScopes = ["wallet:read", ...INVITE_LESSON_SCOPES];

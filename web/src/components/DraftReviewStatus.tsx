@@ -46,11 +46,24 @@ function fastReplyDescription(followUp: TeachingDraftSnapshot["followUp"]): stri
   return `${lead} The check did not finish (${followUp.outcome}).`;
 }
 
-export function DraftReviewStatus({ sessionId, status, showDeveloperDetails = false }: { sessionId: string; status: TeachingDraftStatus | null; showDeveloperDetails?: boolean }) {
+export function DraftReviewStatus({ sessionId, status, showDeveloperDetails = false, onReconnectSearch }: {
+  sessionId: string;
+  status: TeachingDraftStatus | null;
+  showDeveloperDetails?: boolean;
+  onReconnectSearch?: () => void;
+}) {
   const [copiedId, setCopiedId] = useState<number | null>(null);
   const [copyFailed, setCopyFailed] = useState(false);
   const elapsed = useDraftElapsed(status);
   if (!status) return null;
+  const searchNotice = status.searchFailure ? <section role="status" aria-label="Web search" className="turn-failure">
+    <p>{status.searchFailure.message}</p>
+    {status.searchFailure.action === "reconnect" && onReconnectSearch &&
+      <button type="button" className={button} onClick={onReconnectSearch}>Reconnect Not Organic</button>}
+    {status.searchFailure.action === "wallet" &&
+      <button type="button" className={button} onClick={() => window.dispatchEvent(new CustomEvent("keating:open-settings", { detail: "models-cloud-providers" }))}>View Not Organic account</button>}
+  </section> : null;
+  if (!showDeveloperDetails) return searchNotice;
   const snapshot = status.snapshot;
   const active = teachingDraftIsActive(status);
   const canFeedback = snapshot.phase === "released" || snapshot.phase === "withheld";
@@ -85,14 +98,13 @@ export function DraftReviewStatus({ sessionId, status, showDeveloperDetails = fa
       : staged?.detail ?? (snapshot.pairReviews && (snapshot.phase === "drafting" || snapshot.phase === "checking")
         ? "Candidate replies are generated and checked independently."
         : descriptions[snapshot.phase])) + (snapshot.phase === "released" ? pacingNote : "");
-  if (!showDeveloperDetails) return null;
   const feedback = (kind: TeachingDraftFeedbackKind) => recordTeachingDraftFeedback(sessionId, status.id, kind);
   const copy = async () => {
     try { await navigator.clipboard.writeText(JSON.stringify(status, null, 2)); setCopiedId(status.id); setCopyFailed(false); }
     catch { setCopyFailed(true); }
   };
   const findings = diagnoseDraft(snapshot, elapsed);
-  return <section aria-label="Response review" className={css({ width: "100%", maxWidth: "56rem", marginInline: "auto", marginBlock: ".75rem", minWidth: 0,
+  return <>{searchNotice}<section aria-label="Response review" className={css({ width: "100%", maxWidth: "56rem", marginInline: "auto", marginBlock: ".75rem", minWidth: 0,
     display: "grid", gap: ".875rem", padding: "1rem", border: "1px solid var(--line-soft, var(--border))", borderRadius: ".75rem" })}>
     <div role="status" aria-live="polite" aria-atomic="true" className={css({ display: "grid", gap: ".375rem" })}>
       <div className={css({ display: "flex", alignItems: "center", gap: ".5rem", flexWrap: "wrap" })}>
@@ -136,5 +148,5 @@ export function DraftReviewStatus({ sessionId, status, showDeveloperDetails = fa
         <button className={button} type="button" onClick={() => { void copy(); }}>{copiedId === status.id ? "Review copied" : "Copy review"}</button>
         {copyFailed && <p role="status" className={muted}>Clipboard access was unavailable.</p>}
     </details>
-  </section>;
+  </section></>;
 }
