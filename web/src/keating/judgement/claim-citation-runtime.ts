@@ -47,7 +47,8 @@ export async function searchClaim(query: string, signal: AbortSignal) {
     if (!searched) return null;
   }
   const { sites } = parseWebSearchResult(text, { query }, "complete");
-  return { text, sites: sites.map(site => ({ url: site.url, ...(site.title ? { title: site.title } : {}) })) };
+  return { text, sites: sites.map(site => ({ url: site.url, ...(site.title ? { title: site.title } : {}) })),
+    ...(!hosted && !sites.length ? { sourcesUnobserved: true } : {}) };
 }
 
 export function claimCheckDependencies(): ClaimCheckDependencies {

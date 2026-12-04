@@ -193,10 +193,13 @@ export function decideFollowUp(check: FastReplyCheck, context: { readonly asked?
   if (check.interaction?.action === "create" && check.interaction.families.length) findings.add("interaction_recommended");
   if (context.asked && findings.size === 1 && findings.has("interaction_recommended")) return null;
   if (!findings.size) return null;
-  const ids = [...findings];
-  const research = ids.some(id => RESEARCH_FINDINGS.has(id));
-  const component = ids.some(id => COMPONENT_FINDINGS.has(id));
-  return { kind: research || component ? "work" : "quick", findings: ids, research, component };
+  return followUpDecision([...findings]);
+}
+
+function followUpDecision(findings: readonly string[]): FollowUpDecision {
+  const research = findings.some(id => RESEARCH_FINDINGS.has(id));
+  const component = findings.some(id => COMPONENT_FINDINGS.has(id));
+  return { kind: research || component ? "work" : "quick", findings, research, component };
 }
 
 const iso = (timestamp: number) => { try { return new Date(timestamp).toISOString(); } catch { return String(timestamp); } };
@@ -302,9 +305,10 @@ export async function researchWithSearch(prompt: string, deps: ResearchDependenc
         else {
           attempted++;
           const found = await deps.search!(query, signal).catch(() => null);
-          if (found?.sites.length) searches++;
-          text = found ? clip(found.text.trim() || "No matching sources were found.", 8_000)
-            : "Search is unavailable. Answer from what you have, and say what you could not check.";
+          if (found?.sites.length && !found.sourcesUnobserved) searches++;
+          if (found?.sourcesUnobserved) text = "The provider did not return source links. Treat this query as unchecked.";
+          else if (found) text = clip(found.text.trim() || "No matching sources were found.", 8_000);
+          else text = "Search is unavailable. Answer from what you have, and say what you could not check.";
         }
         messages.push({ role: "toolResult", toolCallId: call.id, toolName: call.name, content: [{ type: "text", text }], isError: false, timestamp: Date.now() });
       }
@@ -352,7 +356,7 @@ export async function runSlowFollowUp(release: FastReplyRelease, host: SlowFollo
     checked = true;
     const checkedMs = Math.max(0, now() - release.releasedAt);
     if (!live()) return finish({ outcome: "aborted", findings: [], checkedMs });
-    const decision = decideFollowUp(check, { asked: replyAsksLearner(release.text) });
+    let decision = decideFollowUp(check, { asked: replyAsksLearner(release.text) });
     if (!decision) return finish({ outcome: "none", findings: [], checkedMs });
     let research: string | null = null;
     let researchCleared = false;
@@ -375,14 +379,16 @@ export async function runSlowFollowUp(release: FastReplyRelease, host: SlowFollo
       } catch { research = null; }
       finally { clearTimeout(timer); signal.removeEventListener("abort", stopResearch); }
       if (!live()) return finish({ outcome: "aborted", kind: decision.kind, findings: decision.findings, checkedMs });
-      // Research was the only reason, and it found nothing to correct. A search that ran and
-      // cleared the reply settles "unsupported facts"; a contradicted source or missing link still needs the work.
-      const settled = new Set(researchCleared ? ["research_skipped", "fresh_sources_needed"] : []);
-      if (!research && !decision.component && decision.findings.every(id => RESEARCH_FINDINGS.has(id))
-        && !check.checks.some(entry => entry.status === "fail" && RESEARCH_FINDINGS.has(entry.id) && !settled.has(entry.id))) {
-        return finish({ outcome: "none", kind: decision.kind, findings: decision.findings, checkedMs });
-      }
     }
+    // A search-only correction needs evidence. A source already in the turn
+    // can still support a missing link or correction when new search is off.
+    const eligible = decision.findings.filter(id => {
+      if (!RESEARCH_FINDINGS.has(id)) return true;
+      if (researchCleared && (id === "research_skipped" || id === "fresh_sources_needed")) return false;
+      return searched || (release.turn.sources.length > 0 && (id === "source_link_missing" || id === "source_contradicted"));
+    });
+    if (!eligible.length) return finish({ outcome: "none", kind: decision.kind, findings: decision.findings, checkedMs });
+    decision = followUpDecision(eligible);
     // Only publishing waits: never start a turn while the learner's exchange is running.
     const attempts = Math.max(1, options.postAttempts ?? 5);
     for (let attempt = 0; attempt < attempts; attempt++) {

@@ -3073,17 +3073,22 @@ function capturedStoppedReplies(
   const stopped = new Set(local.filter(message => message.role === "assistant" && (message.stopReason === "aborted" || message.stopReason === "error")
     && message.content.every(part => part.type === "text") && learningMessageText(message).trim()));
   if (!stopped.size) return captures;
-  const stoppedBySource = new Map<string, { message: AgentMessage; learner: string }>();
+  const stoppedBySource = new Map<string, { message: AgentMessage; learner: string; text: string }>();
   let learner: string | undefined;
-  originals.forEach((message, index) => {
+  const sourceOriginals = originals.map((message, index) => {
     const id = learningMessageId(message, index);
     if (message.role === "user" || message.role === "user-with-attachments") learner = id;
-    else if (learner && stopped.has(message)) stoppedBySource.set(id, { message, learner });
+    else if (learner && message.role === "assistant" && stopped.has(message)) {
+      const normalized = { ...message, content: message.content.filter(part => part.type !== "text" || part.text.length > 0) };
+      stoppedBySource.set(id, { message, learner, text: learningMessageText(normalized) });
+      return normalized;
+    }
+    return message;
   });
   const sourceRows = native.map(message => ({ id: message.id, role: message.role,
     content: message.parts.filter(part => part.type !== "text" || part.text.length > 0),
     createdAt: message.role === "user" && typeof message.metadata?.timestamp === "number" ? new Date(message.metadata.timestamp) : undefined }));
-  const sources = learningRowSourceIds(sourceRows, originals);
+  const sources = learningRowSourceIds(sourceRows, sourceOriginals);
   let learnerSources: readonly string[] = [];
   native.forEach((message, index) => {
     if (message.role === "user") { learnerSources = sources[index]!; return; }
@@ -3092,9 +3097,7 @@ function capturedStoppedReplies(
     if (!text.trim()) return;
     const matching = sources[index]!.flatMap(id => {
       const source = stoppedBySource.get(id);
-      const original = source?.message;
-      return source && learnerSources.includes(source.learner) && original?.role === "assistant"
-        && learningMessageText(original) === text ? [original] : [];
+      return source && learnerSources.includes(source.learner) && source.text === text ? [source.message] : [];
     });
     if (matching.length === 1) captures.set(message.id, matching[0]!);
   });

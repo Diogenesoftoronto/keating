@@ -196,12 +196,23 @@ describe("slow follow-up decisions", () => {
     const result = await runSlowFollowUp(release({ judge: judge({ reply: { research_skipped: 0.95 } }) }), h.value);
     expect(result.outcome).toBe("none");
     expect(h.posts).toHaveLength(0);
-    // A failed search is not a clean bill: the reviewed round still does the work.
     const failed = host({ research: async () => null });
-    expect((await runSlowFollowUp(release({ judge: judge({ reply: { research_skipped: 0.95 } }) }), failed.value)).outcome).toBe("posted");
-    // NOTHING from a pass that could not search is the model vouching for itself.
+    expect((await runSlowFollowUp(release({ judge: judge({ reply: { research_skipped: 0.95 } }) }), failed.value)).outcome).toBe("none");
     const unsearched = host({ research: async () => ({ notes: "NOTHING", searched: false }) });
-    expect((await runSlowFollowUp(release({ judge: judge({ reply: { research_skipped: 0.95 } }) }), unsearched.value)).outcome).toBe("posted");
+    expect((await runSlowFollowUp(release({ judge: judge({ reply: { research_skipped: 0.95 } }) }), unsearched.value)).outcome).toBe("none");
+  });
+
+  test("a research-only finding does not post when no research is available", async () => {
+    const h = host();
+    expect((await runSlowFollowUp(release({ judge: judge({ plan: { fresh_sources_needed: 0.95 } }) }), h.value)).outcome).toBe("none");
+    expect(h.posts).toHaveLength(0);
+  });
+
+  test("without search, another finding still earns an honest follow-up", async () => {
+    const h = host({ research: async () => null });
+    const result = await runSlowFollowUp(release({ judge: judge({ reply: { direct_help_withheld: 0.95, research_skipped: 0.95 } }) }), h.value);
+    expect(result).toMatchObject({ outcome: "posted", kind: "quick", findings: ["direct_help_withheld"] });
+    expect(h.posts[0]!.note).not.toContain("cite the sources");
   });
 
   test("a follow-up not ready within the bound is diverted", async () => {

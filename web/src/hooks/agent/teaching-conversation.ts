@@ -39,7 +39,7 @@ import { registerKeatingWebMcp } from "../../keating/webmcp";
 import { loadKeatingUiSettings } from "../../keating/ui-settings";
 import { getProviderApiKey, getSelectableModels } from "../../lib/provider-models";
 import { recordSessionHook } from "../../lib/session-debug";
-import { hybridStreamFn } from "../keating-stream";
+import { hybridStreamFn, notOrganicSearchSession } from "../keating-stream";
 import { keatingStorage, sessions } from "../keating-storage";
 import { availableToolsFor, type ToolOptionsFactory } from "./agent-tools";
 import type { AgentHostRefs, SessionStartRecord } from "./host-refs";
@@ -173,6 +173,7 @@ export function createTeachingConversation({
       (message.role === "user" || message.role === "user-with-attachments") && message.timestamp > timestamp).length,
     research: async (prompt, signal) => {
       const settings = loadKeatingUiSettings();
+      if (settings.webSearch === "off" || notOrganicSearchSession()?.ready === false) return null;
       const model = roleModel(settings.slowModel) ?? agent.context.model as Model<Api>;
       const apiKey = await getProviderApiKey(model.provider);
       // Hosted search rides inside the model call; otherwise (Not Organic, custom providers) Keating runs the search.

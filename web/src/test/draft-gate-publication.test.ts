@@ -211,10 +211,10 @@ test.each(["finish", "stop", "error"] as const)("Flue keeps one visible opening 
       expect(awaiting).toHaveLength(2);
       expect(awaiting.find(row => row.id === "older-answer")?.status?.type).toBe("complete");
       expect(awaiting.find(row => row.id !== "older-answer")?.status).toMatchObject({ reason: mode === "stop" ? "cancelled" : "error" });
-      if (mode === "error") {
+      if (mode === "error") for (const emittedEmptyDelta of [false, true]) {
         const split = opening.indexOf(" is ");
         const text = [opening.slice(0, split), opening.slice(split)];
-        const local = { ...terminal!, content: text.map(part => fauxText(part)) };
+        const local = { ...terminal!, content: [...text.map(part => fauxText(part)), ...(emittedEmptyDelta ? [fauxText("")] : [])] };
         const durable = { ...nativeAnswer, parts: [
           { type: "reasoning", text: "Thinking", state: "done" },
           ...text.map(part => ({ type: "text", text: part, state: "done" })),
