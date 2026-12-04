@@ -51,7 +51,7 @@ import { receiptTimestamps, TurnProcessSummary, TurnProgressCard, useSearchStepC
 import { clearTeachingDraftContents, getTeachingDraftStatus, subscribeTeachingDraftStatus, teachingDraftIsActive } from "../keating/judgement/draft-status";
 import { applyLandingDraft } from "../lib/landing-draft";
 import { prepareAudioAttachment } from "../lib/audio-attachment";
-import type { FlueConversation } from "../keating/flue/conversation";
+import type { FlueConversation, KeatingFlueConversationMessage } from "../keating/flue/conversation";
 import {
   createContext,
   forwardRef,
@@ -2807,9 +2807,14 @@ function toAssistantMessage(
 }
 
 /** Render the SDK projection directly: stable Flue identities and explicit tool states. */
-function flueThreadMessage(message: FlueConversationMessage, running: boolean): ThreadMessageLike {
+function flueThreadMessage(message: KeatingFlueConversationMessage, running: boolean): ThreadMessageLike {
   const content = message.parts.flatMap((part): any[] => {
-    if (part.type === "text") return assistantTextParts(part.text);
+    if (part.type === "text") {
+      if (message.role === "user" && part.text.includes('<attachment name="')) {
+        return assistantContentFromAgentContent(message.keatingLearnerText ?? [part]);
+      }
+      return assistantTextParts(part.text);
+    }
     if (part.type === "reasoning") return [{ type: "reasoning", text: part.text }];
     if (part.type === "file" && part.url) return part.mediaType?.startsWith("audio/")
       ? [{type: "file", mimeType: part.mediaType, data: part.url, filename: part.filename}]

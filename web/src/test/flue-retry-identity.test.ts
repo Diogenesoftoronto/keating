@@ -9,6 +9,7 @@ import { createAgentRouter } from "../../../spikes/flue-host/node_modules/@flue/
 import { projectThreadMessages } from "../components/AssistantChatPanel";
 import { retryLastTurn } from "../hooks/agent/panel-callbacks";
 import { FlueConversation } from "../keating/flue/conversation";
+import { attachmentText } from "../keating/attachment-text";
 import { readCheckpoint, writeCheckpoint } from "../keating/flue/persistence";
 import type { FlueTransport } from "../keating/flue/transport";
 import { hostedFailureMarker } from "../notorganic-provider/gateway-failure";
@@ -118,6 +119,42 @@ async function openRetryFixture(replies: readonly FixtureReply[]) {
   };
   return { runtime, chat, ready, reload, get responseIndex() { return responseIndex; }, get toolExecutions() { return toolExecutions; } };
 }
+
+test("Flue shows learner attachments and only saved matching previews before and after reopening", async () => {
+  const fixture = await openRetryFixture([
+    { text: "First answer", stopReason: "stop" },
+    { text: "Second answer", stopReason: "stop" },
+  ]);
+  const first = attachmentText("notes.pdf", "application/pdf", '<page number="1">Evidence</page>', "xml");
+  const second = attachmentText("scan.pdf", "application/pdf", '<page number="1">Other evidence</page>', "xml");
+  const preview = "data:image/jpeg;base64,/9j/4AAQSkZJRgABAQ==";
+  const contents = [
+    fauxText("Read these pages."),
+    { ...fauxText(first), keatingPreview: preview },
+    fauxText(second),
+  ];
+  let conversation = fixture.chat();
+  try {
+    fixture.ready(conversation);
+    await conversation.sendPrepared({ role: "user", content: contents, timestamp: Date.now() }, async () => {});
+    const check = () => {
+      const rows = projectThreadMessages(conversation, conversation.context.messages, false, false, undefined);
+      expect(rows.find(row => row.role === "user")?.content).toEqual([
+        { type: "text", text: "Read these pages." },
+        { type: "file", filename: "notes.pdf", mimeType: "application/pdf;keating-detail=PDF%2C%201%20page", data: preview },
+        { type: "file", filename: "scan.pdf", mimeType: "application/pdf;keating-detail=PDF%2C%201%20page", data: "" },
+      ]);
+    };
+    check();
+    conversation = await fixture.reload(conversation);
+    fixture.ready(conversation);
+    await conversation.send("What does it say?");
+    check();
+  } finally {
+    await conversation.dispose();
+    await fixture.runtime.stop();
+  }
+});
 
 const retryRefs = () => ({ untrustedSearchProvenanceRef: { current: false }, analyticsTurnIndexRef: { current: 0 } }) as Parameters<typeof retryLastTurn>[0];
 
