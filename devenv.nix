@@ -412,12 +412,11 @@ in
   };
 
   tasks."keating:build-all" = {
-    description = "Sync versions, build root, generate nodepod boot, build web";
+    description = "Sync versions, build root, verify NodePod boot files and build web";
     exec = ''
       bun scripts/sync-version.ts
       bun x tsc -p tsconfig.json
       bun scripts/copy-core-templates.ts
-      bun scripts/generate-nodepod-boot-files.ts
       cd web && bun run build
     '';
   };
