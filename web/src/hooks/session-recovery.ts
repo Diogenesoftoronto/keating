@@ -63,6 +63,10 @@ export function prepareMessagesForRetry(messages: AgentMessage[]): AgentMessage[
 	// Flue tracks admitted messages by object identity. Retrying removes the
 	// failure from the list; cloning retained turns makes them appear unsent.
 	const remaining = messages.slice(0, -1);
+	const previous = remaining.findLast(message => ["user", "user-with-attachments", "toolResult", "assistant"].includes(message.role));
+	// A failed automatic follow-up has a completed assistant reply before it.
+	// It cannot be resumed as an unfinished learner or tool turn.
+	if (!previous || previous.role === "assistant") return null;
 	const hasUserTurn = remaining.some((message) => {
 		const role = (message as { role?: unknown }).role;
 		return role === "user" || role === "user-with-attachments";

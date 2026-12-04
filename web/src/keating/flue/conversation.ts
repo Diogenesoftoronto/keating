@@ -25,6 +25,7 @@ import {
 import { FlueTransport, type FlueConfiguration } from "./transport";
 import { toModelMessages } from "./model-messages";
 import { prepareSubmittedGradeExecution } from "../judgement/submitted-grade-execution";
+import { learnerTurnFailedBeforeSubmission } from "../../hooks/session-recovery";
 
 type MutableState = { -readonly [K in keyof AgentState]: AgentState[K] };
 type Subscriber = (
@@ -243,7 +244,18 @@ export class FlueConversation {
       isStreaming: false,
     };
     this.context.messages = structuredClone(this.initialHistory);
-    for (const message of this.context.messages) this.recorded.add(message);
+    let learner: AgentMessage | undefined;
+    for (const message of this.context.messages) {
+      this.recorded.add(message);
+      if (message.role === "user" || message.role === "user-with-attachments") learner = message;
+      if (message.role !== "assistant") continue;
+      // An undelivered learner and its error exist only in Keating's saved transcript.
+      if (learner && learnerTurnFailedBeforeSubmission(message)) {
+        this.recorded.delete(learner);
+        this.recorded.delete(message);
+      }
+      learner = undefined;
+    }
   }
   get signal(): AbortSignal | undefined {
     return this.controller?.signal;

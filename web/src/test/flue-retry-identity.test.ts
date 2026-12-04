@@ -9,6 +9,7 @@ import { projectThreadMessages } from "../components/AssistantChatPanel";
 import { retryLastTurn } from "../hooks/agent/panel-callbacks";
 import { FlueConversation } from "../keating/flue/conversation";
 import type { FlueTransport } from "../keating/flue/transport";
+import { hostedFailureMarker } from "../notorganic-provider/gateway-failure";
 
 type LocalTransport = Pick<FlueTransport, "legacyMessages" | "configure" | "beginTurn" | "checkpointSettled" | "close" | "fetch">;
 type FixtureConversation = {
@@ -18,7 +19,7 @@ type FixtureConversation = {
   executeTool(value: { name: string; args: unknown; toolCallId: string }, signal: AbortSignal): Promise<unknown>;
 };
 
-type FixtureReply = { text: string; stopReason: "stop" | "error" } | { tool: "lookup"; text?: string };
+type FixtureReply = { text: string; stopReason: "stop" | "error"; errorMessage?: string } | { tool: "lookup"; text?: string };
 
 async function openRetryFixture(replies: readonly FixtureReply[]) {
   const name = `retry-preflight-${crypto.randomUUID()}`;
@@ -50,6 +51,7 @@ async function openRetryFixture(replies: readonly FixtureReply[]) {
       return stream;
     }
     const message = response(reply.text, reply.stopReason);
+    if (reply.errorMessage) message.errorMessage = reply.errorMessage;
     stream.push({ type: "start", partial: { ...message, content: [] } });
     if (reply.text) {
       stream.push({ type: "text_start", contentIndex: 0, partial: { ...message, content: [fauxText("")] } });
@@ -98,11 +100,11 @@ async function openRetryFixture(replies: readonly FixtureReply[]) {
         return { content: [fauxText("found")], details: {} };
       } }] }, streamFn: streamReply,
   }, "fixture");
-  const ready = (conversation: FlueConversation) => {
+  const ready = (conversation: FlueConversation, legacyMessages: AgentMessage[] = []) => {
     // Run the actual SDK, agent and its durable history against the in-process transport.
     active = conversation as unknown as FixtureConversation;
     active.bridge ??= {
-      legacyMessages: [], configure() {}, async beginTurn() {}, async checkpointSettled() {}, async close() {},
+      legacyMessages, configure() {}, async beginTurn() {}, async checkpointSettled() {}, async close() {},
       fetch: ((input, init) => router.fetch(new Request(input, init))) as typeof fetch,
     };
     active.bridgeReady = Promise.resolve();
@@ -134,7 +136,13 @@ test.each([
       throw new Error("Fixture credentials unavailable before dispatch.");
     });
     expect(fixture.responseIndex).toBe(1);
-    if (reloadBeforeRetry) conversation = await fixture.reload(conversation);
+    if (reloadBeforeRetry) {
+      conversation = await fixture.reload(conversation);
+      const reopened = projectThreadMessages(conversation, conversation.context.messages, false, false, undefined);
+      expect(reopened.filter(row => row.role === "user")).toHaveLength(2);
+      expect(reopened.at(-1)?.status).toMatchObject({ type: "incomplete", reason: "error" });
+      expect(reopened.at(-1)?.metadata?.custom?.keatingRetryable).toBe(true);
+    }
     const refs = retryRefs();
     const retry = (prepare: () => Promise<void>) => retryLastTurn(
       refs, conversation, prepare,
@@ -257,7 +265,7 @@ test.each([
   }
 }, 15_000);
 
-test("Flue does not place an undelivered failure under a different learner after reload", async () => {
+test("Flue restores an undelivered learner and failure between the correct turns after reload", async () => {
   const fixture = await openRetryFixture([
     { text: "First partial", stopReason: "error" }, { text: "Third answer", stopReason: "stop" }, { text: "Fourth answer", stopReason: "stop" },
   ]);
@@ -274,12 +282,74 @@ test("Flue does not place an undelivered failure under a different learner after
     fixture.ready(conversation);
     await conversation.send("Fourth question");
     const rows = projectThreadMessages(conversation, conversation.context.messages, false, false, undefined);
-    expect(rows.filter(row => row.status?.type === "incomplete")).toMatchObject([
-      { content: [{ type: "text", text: "First partial" }] },
+    expect(rows.map(row => [row.role, row.status?.type])).toEqual([
+      ["user", undefined], ["assistant", "incomplete"], ["user", undefined], ["assistant", "incomplete"],
+      ["user", undefined], ["assistant", "complete"], ["user", undefined], ["assistant", "complete"],
     ]);
-    expect(JSON.stringify(conversation.context.messages)).toContain("Fixture preflight failure belongs only to the undelivered question.");
-    expect(JSON.stringify(rows)).not.toContain("Fixture preflight failure belongs only to the undelivered question.");
+    expect(rows[1]?.content).toEqual([{ type: "text", text: "First partial" }]);
+    expect(rows[2]?.content).toEqual([{ type: "text", text: "Undelivered question" }]);
+    expect(rows[3]?.metadata?.custom?.keatingFailureMessage).toBe("Fixture preflight failure belongs only to the undelivered question.");
+    expect(rows[3]?.metadata?.custom?.keatingRetryable).not.toBe(true);
+    expect(rows[4]?.content).toEqual([{ type: "text", text: "Third question" }]);
+    expect(rows[6]?.content).toEqual([{ type: "text", text: "Fourth question" }]);
     expect(fixture.responseIndex).toBe(3);
+  } finally {
+    await conversation.dispose();
+    await fixture.runtime.stop();
+  }
+}, 15_000);
+
+
+test("Flue renders a legacy preparation failure once alongside the first native turn", async () => {
+  const fixture = await openRetryFixture([{ text: "Native lesson", stopReason: "stop" }]);
+  let conversation = fixture.chat();
+  try {
+    await conversation.sendPrepared({ role: "user", content: "Legacy question", timestamp: Date.now() }, async () => {
+      throw new Error("Legacy preparation failed.");
+    });
+    conversation = await fixture.reload(conversation);
+    fixture.ready(conversation, conversation.legacyMessages);
+    await conversation.send("Native question");
+    const rows = projectThreadMessages(conversation, conversation.context.messages, false, false, undefined);
+    expect(rows.map(row => [row.role, row.status?.type])).toEqual([
+      ["user", undefined], ["assistant", "incomplete"], ["user", undefined], ["assistant", "complete"],
+    ]);
+    expect(rows[0]?.content).toEqual([{ type: "text", text: "Legacy question" }]);
+    expect(rows[1]?.metadata?.custom?.keatingFailureMessage).toBe("Legacy preparation failed.");
+    expect(rows[2]?.content).toEqual([{ type: "text", text: "Native question" }]);
+  } finally {
+    await conversation.dispose();
+    await fixture.runtime.stop();
+  }
+}, 15_000);
+
+test.each([{ followUp: false }, { followUp: true }])("Flue only offers learner Retry for an eligible wallet failure (follow-up: $followUp)", async ({ followUp }) => {
+  const denied = { text: "", stopReason: "error", errorMessage: hostedFailureMarker("insufficient_funds") } as const;
+  const fixture = await openRetryFixture([
+    ...(followUp ? [{ text: "Complete original lesson", stopReason: "stop" } as const] : []),
+    denied, { text: "Recovered lesson", stopReason: "stop" },
+  ]);
+  const conversation = fixture.chat();
+  try {
+    fixture.ready(conversation);
+    await conversation.send("Learner question");
+    if (followUp) await conversation.continueAfterReply();
+    const rows = () => projectThreadMessages(conversation, conversation.context.messages, false, false, undefined);
+    const failure = rows().at(-1);
+    expect(failure?.status).toMatchObject({ type: "incomplete", reason: "error" });
+    expect(failure?.metadata?.custom?.keatingProvider).toBe("notorganic");
+    expect(failure?.metadata?.custom?.keatingRetryable).toBe(!followUp);
+    await retryLastTurn(retryRefs(), conversation, async () => { fixture.ready(conversation); });
+    expect(rows().filter(row => row.role === "user")).toHaveLength(1);
+    if (followUp) {
+      expect(fixture.responseIndex).toBe(2);
+      expect(rows().at(-2)?.content).toEqual([{ type: "text", text: "Complete original lesson" }]);
+      expect(rows().at(-1)).toEqual(failure);
+    } else {
+      expect(fixture.responseIndex).toBe(2);
+      expect(rows().at(-1)?.status).toEqual({ type: "complete", reason: "stop" });
+      expect(rows().at(-1)?.content).toEqual([{ type: "text", text: "Recovered lesson" }]);
+    }
   } finally {
     await conversation.dispose();
     await fixture.runtime.stop();

@@ -11,7 +11,7 @@ import { KeatingGlyph, playGlyph } from "../design-system/glyphs";
 import { ChatStorageLine } from "./chat/storage-line";
 import { QuestionFeedbackCues, QuestionFeedbackScope, QuestionFeedbackTip } from "./chat/QuestionFeedback";
 import { clearPendingChatTurn } from "../notorganic-provider/pending-chat-turn";
-import { learnerTurnFailedBeforeSubmission } from "../hooks/session-recovery";
+import { learnerTurnFailedBeforeSubmission, prepareMessagesForRetry } from "../hooks/session-recovery";
 import { LearningSourcePassage } from "./LearningIntelligenceDiagnostics";
 import { MessageDiagnostics } from "./JudgementDiagnostics";
 import type { TeachingAdjustmentController } from "../keating/judgement/teaching-adjustment";
@@ -3168,10 +3168,12 @@ export function projectThreadMessages(
         const source = nativeOrigins.get(part.toolCallId);
         return source ? [[part.toolCallId, source]] : [];
       }) : [];
+      const historicalFailure = row.status?.type === "incomplete" && (isRunning || index < rows.length - 1);
+      const retryUnavailable = historicalFailure || (row.metadata?.custom?.keatingRetryable === true && !prepareMessagesForRetry(originals));
       return { ...row, metadata: { ...row.metadata, custom: {
         ...row.metadata?.custom, keatingLearningSourceIds: sourceIds[index], ...(origins.length ? { keatingNativeOrigins: origins } : {}),
-        ...(row.status?.type === "incomplete" && (isRunning || index < rows.length - 1)
-          ? { keatingFailedLastTurn: false, keatingRetryable: false } : {}),
+        ...(historicalFailure ? { keatingFailedLastTurn: false } : {}),
+        ...(retryUnavailable ? { keatingRetryable: false } : {}),
         keatingDiagnosticTimestamps: sourceIds[index]?.flatMap(id => {
           const timestamp = timestamps.get(id);
           return timestamp === undefined ? [] : [timestamp];
@@ -3182,8 +3184,12 @@ export function projectThreadMessages(
   if (!native || !agent) return decorate(messages.map((message, index) => toAssistantMessage(message, index, messages.length, isRunning, provider)));
   const legacyMessages = agent.legacyMessages;
   const legacy = mergeConsecutiveAssistantMessages(foldToolResults(filterSpeechMessages(legacyMessages, speechEnabled)));
-  let localMessages = agent.localMessages;
   const originals = agent.context.messages;
+  let localMessages = agent.localMessages;
+  if (legacyMessages.length && localMessages.length) {
+    const copiedToLegacy = new Set(originals.slice(0, legacyMessages.length));
+    localMessages = localMessages.filter(message => !copiedToLegacy.has(message));
+  }
   // Native history has no visible assistant row for a failure before text.
   // Restore that saved notice even after a subsequent turn has succeeded.
   if (native.settlements?.some(item => item.outcome === "failed" || item.outcome === "aborted")) {
