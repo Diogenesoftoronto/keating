@@ -3104,7 +3104,7 @@ function capturedStoppedReplies(
   let learnerSources: readonly string[] = [];
   native.forEach((message, index) => {
     if (message.role === "user") { learnerSources = sources[index]!; return; }
-    if (message.role !== "assistant" || message.parts.some(part => part.type !== "text" && part.type !== "reasoning")) return;
+    if (message.role !== "assistant") return;
     const text = learningMessageText(sourceRows[index]);
     if (!text.trim()) return;
     const matching = sources[index]!.flatMap(id => {
@@ -3148,6 +3148,8 @@ export function projectThreadMessages(
       }) : [];
       return { ...row, metadata: { ...row.metadata, custom: {
         ...row.metadata?.custom, keatingLearningSourceIds: sourceIds[index], ...(origins.length ? { keatingNativeOrigins: origins } : {}),
+        ...(row.status?.type === "incomplete" && (isRunning || index < rows.length - 1)
+          ? { keatingFailedLastTurn: false, keatingRetryable: false } : {}),
         keatingDiagnosticTimestamps: sourceIds[index]?.flatMap(id => {
           const timestamp = timestamps.get(id);
           return timestamp === undefined ? [] : [timestamp];
@@ -3159,14 +3161,17 @@ export function projectThreadMessages(
   const legacyMessages = agent.legacyMessages;
   const legacy = mergeConsecutiveAssistantMessages(foldToolResults(filterSpeechMessages(legacyMessages, speechEnabled)));
   let localMessages = filterSpeechMessages(agent.localMessages, speechEnabled);
-  const savedReply = agent.context.messages.at(-1);
-  const settlement = native.settlements?.at(-1);
-  // A restored Flue checkpoint can have a failed submission without a
-  // visible assistant or advisory. Use the saved local failure for recovery.
-  if (!isRunning && savedReply?.role === "assistant" && ["error", "aborted"].includes(savedReply.stopReason)
-    && (settlement?.outcome === "failed" || settlement?.outcome === "aborted") && !localMessages.includes(savedReply)
-    && !legacy.some(message => message.role === "assistant" && message.timestamp === savedReply.timestamp)) {
-    localMessages = [...localMessages, savedReply];
+  const originals = agent.context.messages;
+  // Native history has no visible assistant row for a failure before text.
+  // Restore that saved notice even after a subsequent turn has succeeded.
+  if (native.settlements?.some(item => item.outcome === "failed" || item.outcome === "aborted")) {
+    const savedReply = originals.at(-1);
+    const latest = native.settlements.at(-1)?.outcome;
+    const restoredFailures = originals.slice(legacyMessages.length).filter(message =>
+      message.role === "assistant" && ["error", "aborted"].includes(message.stopReason) && !localMessages.includes(message)
+      && (message === savedReply ? !isRunning && (latest === "failed" || latest === "aborted")
+        : !learningMessageText(message).trim()));
+    if (restoredFailures.length) localMessages = [...localMessages, ...restoredFailures];
   }
   const localError = localMessages.some(message => message.role === "assistant" && ["error", "aborted"].includes(message.stopReason));
   const { messages: visibleNative, hasFailedSubmissions } = visibleFlueMessages(native, localError);

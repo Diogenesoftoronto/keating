@@ -134,8 +134,14 @@ export function visibleFlueMessages({ messages, settlements }: FlueConversationS
       nextResume = body?.type === "text" && body.text === "Continue the preserved Keating conversation.";
     }
     const submission = message.submissionId ?? (message.settlement ? message.signal?.attributes?.submissionId : undefined);
-    if (nextResume && submission && failed.has(submission) && (message.settlement
-      || (message.role === "assistant" && message.parts.every(part => part.type === "text" || part.type === "reasoning")))) continue;
+    if (nextResume && submission && failed.has(submission)) {
+      if (message.settlement) continue;
+      if (message.role === "assistant") {
+        const evidence = { ...message, parts: message.parts.filter(part => part.type !== "text" && part.type !== "reasoning") };
+        if (show(evidence)) visible.push(evidence);
+        continue;
+      }
+    }
     if (show(message)) visible.push(message);
   }
   return { messages: visible.reverse(), hasFailedSubmissions: true };
