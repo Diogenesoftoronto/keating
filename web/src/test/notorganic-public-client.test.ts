@@ -1,6 +1,6 @@
 import { describe, expect, it } from "bun:test";
 import { IDBFactory } from "fake-indexeddb";
-import { INVITE_LESSON_SCOPES, confirmationInviteFailure, firstChatSignInScopes } from "../notorganic-provider/authorization-contract";
+import { INVITE_LESSON_SCOPES, confirmationInviteFailure, firstChatSignInScopes, gatewayAuthorizationFailure, inviteEntry } from "../notorganic-provider/authorization-contract";
 import { NotOrganicPublicClient, publicClientConfig, publicClientMaxCostMicrousd, safeAuthorizationReturnTo } from "../notorganic-provider/public-client";
 import { NOTORGANIC_DEFAULT_MODEL, NOTORGANIC_SOL_MODEL, notOrganicModelNeedsConsent, notOrganicModelScopes } from "../notorganic-provider";
 
@@ -34,11 +34,61 @@ it.each([
 	["invite_already_redeemed", "already used"],
 ])("reads the terminal portal return for %s without OAuth state", (code, message) => {
 	const search = new URLSearchParams({ returnTo: "/chat", confirmation_error: code, support_id: "fixture_reference" });
-	expect(confirmationInviteFailure(search, "/chat")).toMatchObject({
+	expect(confirmationInviteFailure(search)).toMatchObject({
 		code, message: expect.stringContaining(message), continuation: { returnTo: "/chat" }, supportId: "fixture_reference",
 	});
 	search.set("state", "original-transaction");
-	expect(confirmationInviteFailure(search, "/chat")).toBeNull();
+	expect(confirmationInviteFailure(search)).toBeNull();
+});
+
+it.each(["", "new_invite_issue", "email_not_verified"])("keeps unfamiliar confirmation_error %s display-only", value => {
+	const search = new URLSearchParams({ confirmation_error: value, support_id: "fixture_reference" });
+	expect(confirmationInviteFailure(search)).toMatchObject({
+		code: "connection_failed", message: "This invite could not be used.", supportId: "fixture_reference",
+	});
+	search.set("error", "verification_unknown");
+	expect(confirmationInviteFailure(search)).toBeNull();
+});
+
+it.each([
+	{ targets: ["/chat?session=one"], expected: "/chat?session=one" },
+	{ targets: ["https://other.example/chat"], expected: "/chat" },
+	{ targets: ["/live", "https://other.example/chat"], expected: "/chat" },
+	{ targets: ["/live", "/chat?session=two"], expected: "/chat" },
+])("rejects unsafe or ambiguous terminal return targets: $targets", ({ targets, expected }) => {
+	const search = new URLSearchParams({ confirmation_error: "invite_expired" });
+	for (const target of targets) search.append("returnTo", target);
+	expect(confirmationInviteFailure(search)?.continuation.returnTo).toBe(expected);
+});
+
+it.each([
+	{ name: "header only", header: "header_reference", local: "/chat?session=one", expectedId: "header_reference", expectedRoute: "/chat?session=one" },
+	{ name: "nested only", nested: "nested_reference", local: null, expectedId: "nested_reference", expectedRoute: "/chat" },
+	{ name: "both, different", header: "header_reference", nested: "nested_reference", local: "https://other.example/chat", expectedId: "header_reference", expectedRoute: "/chat" },
+	{ name: "invalid header and external slash form", header: "!header", nested: "nested_reference", local: "//other.example/chat", expectedId: "nested_reference", expectedRoute: "/chat" },
+])("uses the support header and an app-local optional recovery route: $name", row => {
+	const payload = { error: { code: "invite_expired", supportId: row.nested }, recovery: { returnTo: row.local } };
+	const response = Response.json(payload, { status: 410, headers: row.header ? { "x-notorganic-support-id": row.header } : undefined });
+	const failure = gatewayAuthorizationFailure(payload, response, "Invite failed.");
+	expect(failure).toMatchObject({ code: "invite_expired", supportId: row.expectedId, continuation: { returnTo: row.expectedRoute } });
+});
+
+it.each(["portal sends no return", "fresh confirmation contains stray OAuth parameters"])("starts fresh PKCE when the %s", async scenario => {
+	installBrowser();
+	const client = new NotOrganicPublicClient(config);
+	const initial = new URL(await client.authorizationUrl("/chat?session=one", [], { invite: "keating-fixture" }));
+	const query = scenario === "portal sends no return" ? new URLSearchParams({ invite: "" })
+		: new URLSearchParams({ confirmed: "1", invite: "keating-fixture", returnTo: "/chat?session=one",
+			state: initial.searchParams.get("state")!, code: "unused-foreign-code" });
+	const pending = client.pendingInvite();
+	const entry = inviteEntry(query, pending);
+	expect(entry).toMatchObject({ invite: "keating-fixture", returnTo: "/chat?session=one" });
+	const restarted = new URL(await client.authorizationUrl(entry!.returnTo, [], { invite: entry!.invite, afterConfirmation: entry!.afterConfirmation }));
+	expect(restarted.searchParams.get("invite")).toBe("keating-fixture");
+	expect(restarted.searchParams.get("state")).not.toBe(initial.searchParams.get("state"));
+	expect(restarted.searchParams.get("code_challenge")).not.toBe(initial.searchParams.get("code_challenge"));
+	expect(restarted.searchParams.has("code")).toBe(false);
+	expect(client.getSession()).toBeNull();
 });
 const stubFetch = (handler: (...args: Parameters<typeof fetch>) => Promise<Response>): typeof fetch => Object.assign(handler, { preconnect: fetch.preconnect });
 const successToken = () => Response.json({ access_token: "short-lived", token_type: "DPoP", expires_in: 300, scope: "wallet:read" });

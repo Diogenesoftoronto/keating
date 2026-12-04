@@ -60,11 +60,15 @@ interface AuthorizationReceipt extends Omit<AuthorizationTransaction, "verifier"
 	codeHash: string;
 }
 
-export function safeAuthorizationReturnTo(value: string | undefined): string {
-	if (!value?.startsWith("/") || value.startsWith("//")) return "/pricing";
+export function appAuthorizationReturnTo(value: unknown): string | undefined {
+	if (typeof value !== "string" || !value.startsWith("/") || value.startsWith("//")) return;
 	const url = new URL(value, "https://keating.help");
 	return url.origin === WEBSITE_ORIGIN && (["/", "/pricing"].includes(url.pathname) || isApplicationPath(url.pathname))
-		? `${url.pathname}${url.search}` : "/pricing";
+		? `${url.pathname}${url.search}` : undefined;
+}
+
+export function safeAuthorizationReturnTo(value: string | undefined): string {
+	return appAuthorizationReturnTo(value) ?? "/pricing";
 }
 
 export class NotOrganicPublicClientError extends Error {}
@@ -72,6 +76,7 @@ export class NotOrganicPublicClientError extends Error {}
 const TRANSACTION_KEY = "keating.notorganic.authorization";
 const RECEIPT_KEY = "keating.notorganic.authorization-completed";
 const AUTHORIZATION_TTL = 10 * 60_000;
+const INVITE_CONTINUATION_TTL = 7 * 24 * 60 * 60_000;
 const pendingExchanges = new WeakMap<Storage, Map<string, Promise<NotOrganicProviderSession>>>();
 const SESSION_KEY = "keating.notorganic.session";
 const DPOP_DATABASE = "keating-notorganic";
@@ -343,6 +348,19 @@ export class NotOrganicPublicClient {
 	// and invoking this.fetcher() incorrectly makes this client the Window.
 	constructor(readonly config: NotOrganicPublicClientConfig, fetcher: typeof fetch = globalThis.fetch) {
 		this.fetcher = fetcher === globalThis.fetch ? fetcher.bind(globalThis) : fetcher;
+	}
+
+	/** A revisit can reuse the invite without reusing this tab's authorization proof. */
+	pendingInvite(): { invite: string; returnTo?: string } | undefined {
+		try {
+			const transaction = readJson<AuthorizationTransaction>(TRANSACTION_KEY);
+			if (typeof transaction?.invite !== "string" || !transaction.invite.trim()) return;
+			const { issuer, clientId, redirectUri, createdAt, invite, returnTo } = transaction;
+			const age = Date.now() - createdAt;
+			if (issuer !== this.config.issuer || clientId !== this.config.clientId || redirectUri !== this.config.redirectUri
+				|| !Number.isFinite(age) || age < 0 || age >= INVITE_CONTINUATION_TTL) return;
+			return { invite, returnTo: appAuthorizationReturnTo(returnTo) };
+		} catch { /* The invite form is still usable without browser storage. */ }
 	}
 
 	async authorizationUrl(

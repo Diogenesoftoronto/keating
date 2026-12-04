@@ -13,11 +13,16 @@ import "./notorganic-callback.css";
 /** Completes the provider-owned redirect; it never accepts an account id from the URL. */
 export function NotOrganicCallback() {
 	const navigate = useNavigate();
-	const [entry] = useState(() => typeof window === "undefined" ? null : inviteEntry(new URLSearchParams(window.location.search)));
+	const [entry] = useState(() => {
+		if (typeof window === "undefined") return null;
+		const config = publicClientConfig();
+		const pending = config ? new NotOrganicPublicClient(config).pendingInvite() : undefined;
+		return inviteEntry(new URLSearchParams(window.location.search), pending);
+	});
 	const [terminalInviteIssue] = useState(() => {
 		if (typeof window === "undefined") return null;
 		const search = new URLSearchParams(window.location.search);
-		return confirmationInviteFailure(search, safeAuthorizationReturnTo(search.get("returnTo") || "/chat"));
+		return confirmationInviteFailure(search);
 	});
 	const [error, setError] = useState<Error | null>(terminalInviteIssue);
 	const [startError, setStartError] = useState<string | null>(null);

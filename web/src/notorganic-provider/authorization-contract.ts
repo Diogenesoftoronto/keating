@@ -1,5 +1,5 @@
 /** Wire adapter for the NotOrganic invite, verification and authorization contract. */
-import { NotOrganicPublicClientError } from "./public-client";
+import { appAuthorizationReturnTo, NotOrganicPublicClientError } from "./public-client";
 import { providerCopy, validSupportId, verificationCopy, walletCopy } from "./gateway-failure";
 
 export interface NotOrganicAuthorizationContinuation {
@@ -46,12 +46,24 @@ export class NotOrganicAuthorizationError extends NotOrganicPublicClientError {
 }
 
 export function readInvite(search: URLSearchParams): string | undefined {
-	return search.get("invite")?.trim() || undefined;
+	return singleParameter(search, "invite")?.trim() || undefined;
 }
 
-export function inviteEntry(search: URLSearchParams): { invite?: string; returnTo?: string; afterConfirmation: boolean } | null {
-	if (search.has("state") || search.has("code") || search.has("error") || !search.has("invite")) return null;
-	return { invite: readInvite(search), returnTo: search.get("returnTo") ?? undefined, afterConfirmation: search.get("confirmed") === "1" };
+function singleParameter(search: URLSearchParams, field: string): string | undefined {
+	const values = search.getAll(field);
+	return values.length === 1 ? values[0] : undefined;
+}
+
+export function inviteEntry(search: URLSearchParams, pending?: { invite: string; returnTo?: string }): { invite?: string; returnTo?: string; afterConfirmation: boolean } | null {
+	const afterConfirmation = singleParameter(search, "confirmed") === "1";
+	if (search.has("confirmation_error") || search.has("error")) return null;
+	if (!afterConfirmation && (search.has("state") || search.has("code") || !search.has("invite"))) return null;
+	const invite = readInvite(search);
+	return {
+		invite: invite ?? pending?.invite,
+		returnTo: appAuthorizationReturnTo(singleParameter(search, "returnTo")) ?? (search.has("returnTo") ? undefined : pending?.returnTo),
+		afterConfirmation: afterConfirmation && Boolean(invite ?? pending?.invite),
+	};
 }
 
 export function inviteEntryHref(returnTo: string): string {
@@ -109,15 +121,16 @@ export function authorizationFailure(
 		: options.status === 402 ? "insufficient_funds" : "connection_failed";
 	const message = code === "connection_failed" ? options.fallback : copy[code];
 	const hint = error.emailHint ?? envelope.emailHint;
-	const id = error.supportId ?? envelope.supportId ?? options.supportId;
+	const supportId = validSupportId(options.supportId) ?? validSupportId(error.supportId) ?? validSupportId(envelope.supportId);
+	const returnTo = appAuthorizationReturnTo(record(error.recovery ?? envelope.recovery).returnTo);
 	const recovery = code === "email_not_verified" ? {
 		resendUrl: recoveryUrl(error.resendUrl ?? envelope.resendUrl, options.authority),
 		updateEmailUrl: recoveryUrl(error.updateEmailUrl ?? envelope.updateEmailUrl, options.authority),
 		portalUrl: recoveryUrl(error.recoveryUrl ?? envelope.recoveryUrl, options.authority),
 		emailHint: typeof hint === "string" && hint.length <= 254 ? hint : undefined,
 	} : {};
-	const supportId = validSupportId(id);
-	return new NotOrganicAuthorizationError(code, message, options.continuation, recovery, supportId, options.status);
+	const continuation = returnTo ? { ...options.continuation, returnTo } : options.continuation;
+	return new NotOrganicAuthorizationError(code, message, continuation, recovery, supportId, options.status);
 }
 
 export function callbackAuthorizationFailure(
@@ -138,10 +151,11 @@ export function callbackAuthorizationFailure(
 }
 
 /** The portal can return a failed confirmation without an OAuth transaction. */
-export function confirmationInviteFailure(search: URLSearchParams, returnTo: string): NotOrganicAuthorizationError | null {
-	if (["state", "code", "error"].some(key => search.has(key))) return null;
-	const code = search.get("confirmation_error");
-	if (!code || !Object.hasOwn(inviteCopy, code)) return null;
+export function confirmationInviteFailure(search: URLSearchParams): NotOrganicAuthorizationError | null {
+	if (!search.has("confirmation_error") || ["state", "code", "error"].some(key => search.has(key))) return null;
+	const value = search.get("confirmation_error");
+	const code = value && Object.hasOwn(inviteCopy, value) ? value : undefined;
+	const returnTo = appAuthorizationReturnTo(singleParameter(search, "returnTo")) ?? "/chat";
 	return authorizationFailure({ code, supportId: search.get("support_id") }, {
 		authority: "", continuation: { returnTo }, fallback: "This invite could not be used.",
 	});

@@ -46,7 +46,30 @@ const account = { id: "fixture-learner", did: "did:plc:fixture", emailVerificati
 const fixtureGrants = ["wallet:read", ...INVITE_LESSON_SCOPES];
 const sandboxSqliteWasm = "https://cdn.jsdelivr.net/npm/wa-sqlite@1.0.0/dist/wa-sqlite.wasm";
 const lesson = "Half is four eighths, so it is greater than three eighths. To compare, rewrite both fractions with the same denominator. Practice: which is greater, one half or five eighths?";
+const starterCreditMicros = 500_000;
 const coder = (value: string) => createHash("sha256").update(value).digest("base64url");
+
+async function assertIsolatedStarterGrant(sink: URL): Promise<number> {
+	const response = await fetch(new URL("/_fixture/state", sink), { redirect: "error", signal: AbortSignal.timeout(10_000) });
+	assert.ok(response.ok, `Isolated grant state returned HTTP ${response.status}`);
+	const state = await response.json() as {
+		invites: { inviteId: string; product: string; uses: number }[];
+		redemptions: { inviteId: string }[];
+		grants: { program: string; productScope: string; amountMicros: number }[];
+		heldGrants: unknown[];
+		starterCreditBudget: number;
+	};
+	const invites = state.invites.filter(item => item.product === "keating");
+	assert.equal(invites.length, 1, "Expected one isolated Keating invite.");
+	assert.equal(invites[0]?.uses, 1, "Keating invite must be used once.");
+	assert.equal(state.redemptions.filter(item => item.inviteId === invites[0]?.inviteId).length, 1);
+	const grants = state.grants.filter(item => item.program === "keating_welcome" && item.productScope === "keating");
+	assert.equal(grants.length, 1, "Expected one issued Keating starter grant. Check starter-budget initialization on the isolated stack.");
+	assert.equal(grants[0]?.amountMicros, starterCreditMicros);
+	assert.equal(state.heldGrants.length, 0);
+	assert.equal(state.starterCreditBudget, starterCreditMicros);
+	return starterCreditMicros;
+}
 
 interface Authorization {
 	callback: URL;
@@ -233,7 +256,10 @@ try {
 				&& /^Failed to load resource: the server responded with a status of 401(?: \([^)]*\))?$/.test(message.text());
 			const expectedTutorRejection = tutorError && message.location().url === `${gateway}/v1/responses`
 				&& message.text().startsWith(`Failed to load resource: the server responded with a status of ${tutorError.status}`);
-			if (!expectedSignedOutProbe && !expectedTutorRejection) browserErrors.push(message.text());
+			if (!expectedSignedOutProbe && !expectedTutorRejection) {
+				const location = URL.canParse(message.location().url) ? new URL(message.location().url) : undefined;
+				browserErrors.push(location ? `${message.text()} (${location.origin}${location.pathname})` : message.text());
+			}
 		});
 	});
 	const authorizationRequests: Authorization[] = [];
@@ -362,11 +388,19 @@ try {
 		assert.equal(gatewayRequests.judgement > 0, true);
 		assert.equal(gatewayRequests.token, 1);
 		const firstLessonMs = Math.round(performance.now() - started);
-		if (!mailSink) {
+		let isolatedStarterGrantMicros: number | undefined;
+		const duplicateLinkTab = await context.newPage();
+		await duplicateLinkTab.goto(confirmation.href);
+		if (mailSink) {
+			const returned = duplicateLinkTab.waitForURL(url => url.origin === app && url.pathname === "/notorganic/callback" && url.searchParams.get("confirmed") === "1");
+			const confirm = duplicateLinkTab.getByRole("button", { name: "Confirm email and continue", exact: true });
+			await Promise.race([returned, confirm.waitFor()]);
+			if (await confirm.isVisible()) await confirm.click();
+			await returned;
+			isolatedStarterGrantMicros = await assertIsolatedStarterGrant(mailSink);
+		} else {
 			assert.equal(reviewQuestions.length > 0, true);
 			assert.equal(exchanges, 1);
-			const duplicateLinkTab = await context.newPage();
-			await duplicateLinkTab.goto(confirmation.href);
 			assert.equal(redemptions, 1);
 		}
 		assert.deepEqual(failures, []);
@@ -375,7 +409,7 @@ try {
 		console.log(JSON.stringify({ buildSha, mode: mailSink ? "isolated-stack" : "browser-fixture", model: tutorModels[0],
 			tutorRequests: tutorModels.length, judgementRequests: gatewayRequests.judgement, exchanges: gatewayRequests.token,
 			verifiedLessonScopes: INVITE_LESSON_SCOPES, fixtureRedemptions: mailSink ? undefined : redemptions,
-			skippedSandboxSqlite, visibleLessonReplies: await reply.count(), firstLessonMs }));
+			isolatedStarterGrantMicros, skippedSandboxSqlite, visibleLessonReplies: await reply.count(), firstLessonMs }));
 	}
 } finally {
 	await browser.close();
