@@ -150,6 +150,15 @@ const REMOTE_CONFIG = {
 const RETRY_AFTER_SECONDS = 15;
 /** Every origin outside this server that the app asks for; each is aborted before it is resolved. */
 const KNOWN_OUTSIDE = ['https://fonts.googleapis.com'];
+/**
+ * Faults that show an assertion of the response test can fail, none on unless named in
+ * KEATING_E2E_INGEST_FAULTS (comma list). Each only makes the test harder to pass.
+ * - late-reads: every header read is 25 s late.
+ * - skip-read: the headers of the /flags response are never read.
+ * - outside: the page asks for an origin the suite does not know (aborted like any other).
+ */
+const FAULT_NAMES = ['late-reads', 'skip-read', 'outside'];
+const FAULTS = (process.env.KEATING_E2E_INGEST_FAULTS ?? '').split(',').filter(Boolean);
 /** The app sets these on every response itself; its values, never the stub's, must be what arrives. */
 const APP_OWN: Record<string, string> = { 'cross-origin-opener-policy': 'same-origin', 'cross-origin-embedder-policy': 'credentialless' };
 
@@ -163,6 +172,7 @@ async function freePort() {
 
 test('KQ-024: what the analytics host answers cannot act on this origin, and analytics still works', async ({ browser }, testInfo) => {
 	test.setTimeout(240_000);
+	expect(FAULTS.filter(fault => !FAULT_NAMES.includes(fault)), 'unknown fault names').toEqual([]);
 	const arrived: Array<{ at: number; method: string; url: string }> = [];
 	const scripts = new Map<string, string>();
 	let failedAt = 0;
@@ -253,11 +263,17 @@ globalThis.fetch = (input, init) => {
 			const body = Promise.race([response.text().catch(() => '<unread>'), new Promise<string>(resolve => setTimeout(resolve, 20_000, '<unread>'))]);
 			seen.push({ path: pathname, status: response.status(), headers: {}, body });
 			const row = seen[seen.length - 1]!;
-			reads.push(response.allHeaders().then(headers => { row.headers = headers; }, () => undefined));
+			const read = async () => {
+				if (FAULTS.includes('late-reads')) await new Promise(resolve => setTimeout(resolve, 25_000));
+				if (FAULTS.includes('skip-read') && pathname === '/ingest/flags/') return;
+				row.headers = await response.allHeaders();
+			};
+			reads.push(read().catch(() => undefined));
 		};
 		page.on('response', collect);
 
 		await page.goto(origin);
+		if (FAULTS.includes('outside')) await page.evaluate(() => fetch('https://kq-unknown-origin.invalid/x').catch(() => undefined));
 		await page.evaluate(() => localStorage.setItem('kq_origin_marker', 'kept'));
 		await page.mouse.move(40, 40);
 		await page.mouse.move(200, 160, { steps: 5 });
@@ -298,6 +314,7 @@ globalThis.fetch = (input, init) => {
 		const posts = await Promise.all(seen.filter(r => /^\/ingest\/(e|flags|s)\/$/.test(r.path)).map(async r => ({ path: r.path, status: r.status, type: r.headers['content-type'], body: (await r.body).slice(0, 60) })));
 		const rawHeaders = await Promise.all(raw);
 		const findings = {
+			faults: FAULTS,
 			responses: seen.length,
 			upstreamResponses: arrived.length,
 			setCookieResponses: rawHeaders.filter(list => list.some(h => h.name.toLowerCase() === 'set-cookie')).length,
