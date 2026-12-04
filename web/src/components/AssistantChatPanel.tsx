@@ -90,6 +90,7 @@ import {
   MessagePrimitive,
   ThreadPrimitive,
   type AppendMessage,
+  type Attachment,
   type AttachmentAdapter,
   type ThreadMessageLike,
   useAui,
@@ -889,10 +890,13 @@ function FilePart({
 function ComposerAttachmentChip({
   attachment,
 }: {
-  attachment: { name: string; type?: string; contentType?: string };
+  attachment: Attachment;
 }) {
   const isImage = attachment.type === "image";
-  return (
+  const status = attachment.status;
+  const error = status.type === "incomplete" && status.reason === "error"
+    ? status.message || "This file could not be attached. Remove it or choose another file." : null;
+  const chip = (
     <div
       className={css({
         display: "inline-flex",
@@ -945,6 +949,10 @@ function ComposerAttachmentChip({
       </AttachmentPrimitive.Remove>
     </div>
   );
+  return error ? <>
+    {chip}
+    <p role="alert" className={css({ color: "var(--destructive)", fontSize: "0.75rem", overflowWrap: "anywhere" })}>{error}</p>
+  </> : chip;
 }
 
 type AuthErrorEntry = { provider: string; error: string };

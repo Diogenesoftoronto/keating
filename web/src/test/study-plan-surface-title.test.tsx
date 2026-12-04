@@ -58,4 +58,15 @@ describe("a study plan surface", () => {
 		expect(html).toContain("A short path from the early sketch");
 		expect(html).toContain("Times are estimates.");
 	});
+
+	test("preserves symbols in distinct lesson headings and overviews", () => {
+		const program = plan("C++", "For values where x > 1.")
+			.replace("Developing the concept proposal", "C#")
+			.replace("A short path from the early sketch to a clear proposal.", "For values where x < 1.");
+		const html = renderToStaticMarkup(<KeatingOpenUIRenderer program={program} metadata={metadata} sourceComplete />);
+		expect(html).toContain("C++");
+		expect(html).toContain("C#");
+		expect(html).toContain("x &lt; 1");
+		expect(html).toContain("x &gt; 1");
+	});
 });

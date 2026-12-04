@@ -77,12 +77,12 @@ export function SharedUiDocumentRenderer({ document, receipts = [], onAction }: 
 }
 
 function normalizedFrameCopy(value: string | undefined): string {
-	return value?.normalize("NFKC").toLowerCase().replace(/[^\p{L}\p{N}]+/gu, " ").trim() ?? "";
+	return value?.normalize("NFC").replace(/\s+/g, " ").trim() ?? "";
 }
 
 function normalizedPlanTitle(value: string | undefined): string {
-	return normalizedFrameCopy(value)
-		.replace(/^(?:study|lesson) plan(?: for)? /, "")
+	return normalizedFrameCopy(value).toLowerCase()
+		.replace(/^(?:study|lesson) plan(?: for)?(?:\s*:\s*| )/, "")
 		.replace(/ (?:study|lesson) plan$/, "");
 }
 
