@@ -716,9 +716,14 @@ test('case 5: stale build in a lesson with a stepped quiz: an answer left behind
   await expect.soft(choice, 'open work: the chosen answer is still chosen').toBeChecked({ timeout: 5_000 });
 });
 
+// Cases 6, 6b and 6c: when recovery is missing they wait out more timeouts before failing than a passing run does
+// (observed up to 1.9 min), so they get twice the suite's budget and a red run fails on its assertions.
+const SANDBOX_CASE_TIMEOUT = 240_000;
+
 // The sandbox boot catches its own failed import (web/src/keating/nodepod-runtime.ts, bootNodePod), so no route or
 // lazy-component wrapper and no unhandled rejection sees it: only the app's `vite:preloadError` listener does.
 test('case 6: stale build when Run boots the sandbox: the preload listener alone refreshes the tab into the new build', async ({ page, context, release, authority, guard }) => {
+  test.setTimeout(SANDBOX_CASE_TIMEOUT);
   guard.allow(REMOVED_ASSET, 'the old tab asks for a chunk the deploy removed');
   allowFailedImport(guard);
   // In chat, the default runtime ("browser-only") boots the sandbox when the session starts, which loads its chunks
@@ -764,6 +769,7 @@ test('case 6: stale build when Run boots the sandbox: the preload listener alone
 // Case 6 in the default runtime. The sandbox boots once per tab, with the first chat session, so a tab that has not
 // opened a chat still lacks its boot files. This deploy drops only those: the old Chat route itself still loads.
 test('case 6b: stale build when the first chat session boots the sandbox: the preload listener alone refreshes the tab into the new build', async ({ page, context, release, authority, guard }) => {
+  test.setTimeout(SANDBOX_CASE_TIMEOUT);
   guard.allow(REMOVED_ASSET, 'the old tab asks for a chunk the deploy removed');
   allowFailedImport(guard);
   authority.appOrigin = release.origin;
@@ -893,7 +899,7 @@ async function runAcrossDeploy(page: Page, context: BrowserContext, release: Rel
 }
 
 test('case 6c: stale build on a self-paced page: a typed answer keeps the tab when Run misses the sandbox files', async ({ page, context, release, authority, guard }) => {
-  test.setTimeout(180_000);
+  test.setTimeout(SANDBOX_CASE_TIMEOUT);
   guard.allow(REMOVED_ASSET, 'the old tab asks for a chunk the deploy removed');
   allowFailedImport(guard);
   const seen = await openSelfPacedActivity(page, context, authority, release);
@@ -912,7 +918,7 @@ test('case 6c: stale build on a self-paced page: a typed answer keeps the tab wh
 });
 
 test('case 6c: stale build on a self-paced page: with the answer submitted, Run refreshes the tab into the new build', async ({ page, context, release, authority, guard }) => {
-  test.setTimeout(180_000);
+  test.setTimeout(SANDBOX_CASE_TIMEOUT);
   guard.allow(REMOVED_ASSET, 'the old tab asks for a chunk the deploy removed');
   allowFailedImport(guard);
   const seen = await openSelfPacedActivity(page, context, authority, release);
