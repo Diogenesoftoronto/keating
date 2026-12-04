@@ -7,6 +7,7 @@ describe("stale build recovery", () => {
 	it("recognizes dynamic import chunk failures", () => {
 		expect(isStaleBuildError(new TypeError("Failed to fetch dynamically imported module"))).toBe(true);
 		expect(isStaleBuildError(new Error("ChunkLoadError: Loading chunk Chat failed"))).toBe(true);
+		expect(isStaleBuildError(new Error("Unable to preload CSS for /assets/ModelSelector-DtCgDwXD.css"))).toBe(true);
 	});
 
 	it("recognizes module MIME fallback failures", () => {

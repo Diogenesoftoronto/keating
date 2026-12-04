@@ -26,6 +26,8 @@ export function isStaleBuildError(error: unknown): boolean {
 		message.includes("failed to fetch dynamically imported module") ||
 		message.includes("importing a module script failed") ||
 		message.includes("error loading dynamically imported module") ||
+		// Vite's preload helper rejects with this when a route's stylesheet is gone.
+		message.includes("unable to preload css") ||
 		message.includes("mime type") ||
 		message.includes("text/html") ||
 		message.includes("chunkloaderror") ||
