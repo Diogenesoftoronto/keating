@@ -386,6 +386,10 @@ try {
 	await originalTab.goto(start.href);
 	const servedEntrySha256 = createHash("sha256").update(await (await entry).body()).digest("hex");
 	assert.equal(servedEntrySha256, entryHash, "Chromium did not receive the local production entry module.");
+	// A namespace with only loopback makes Chromium report offline, which sends the app down its offline paths.
+	const browserOnline = await originalTab.evaluate(() => navigator.onLine);
+	console.log(JSON.stringify({ browserOnline }));
+	assert.equal(browserOnline, true, "Chromium started offline; give the network namespace a dummy interface.");
 	await originalTab.getByRole("button", { name: "Continue with Not Organic" }).click();
 	let confirmation = new URL("/confirm", authority);
 	if (mailSink) {
