@@ -89,3 +89,36 @@ describe("OpenAI Realtime playback", () => {
 		expect(seen.assistant).toEqual([["Let's ", false], ["begin.", false], ["Let's begin.", true]]);
 	});
 });
+
+describe("OpenAI Realtime microphone ownership", () => {
+	function heldMicrophone() {
+		let grant!: () => void;
+		let live = true;
+		const track = { enabled: true, stop: () => { live = false; } };
+		const stream = { getAudioTracks: () => [track], getTracks: () => [track] };
+		Object.defineProperty(globalThis, "navigator", {
+			configurable: true,
+			value: { mediaDevices: { getUserMedia: () => new Promise((resolve) => { grant = () => resolve(stream); }) } },
+		});
+		return {
+			grant: () => grant(),
+			live: () => live,
+			// The key request is paced, so wait for the prompt itself.
+			async prompted() { while (!grant) await new Promise((resolve) => setTimeout(resolve, 5)); },
+		};
+	}
+
+	for (const closedConnectionRefusesTracks of [false, true]) {
+		it(`stops a microphone granted after the learner left${closedConnectionRefusesTracks ? ", when the closed connection refuses the track" : ""}`, async () => {
+			const microphone = heldMicrophone();
+			if (closedConnectionRefusesTracks) fixture.peer.addTrack = () => { throw new Error("InvalidStateError"); };
+			const abort = new AbortController();
+			const starting = start({ signal: abort.signal });
+			await microphone.prompted();
+			abort.abort();
+			microphone.grant();
+			await expect(starting).rejects.toThrow("cancelled");
+			expect(microphone.live()).toBe(false);
+		});
+	}
+});

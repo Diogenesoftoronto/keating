@@ -284,11 +284,16 @@ async function exchangeSdp(
 
 async function attachMicrophone(pc: RTCPeerConnection): Promise<MediaStream | null> {
 	if (typeof navigator === "undefined" || !navigator.mediaDevices?.getUserMedia) return null;
+	let stream: MediaStream | null = null;
 	try {
-		const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
-		stream.getAudioTracks().forEach((track) => pc.addTrack(track, stream));
-		return stream;
+		stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+		const opened = stream;
+		opened.getAudioTracks().forEach((track) => pc.addTrack(track, opened));
+		return opened;
 	} catch (err) {
+		// A connection closed while the permission prompt was open refuses the
+		// track; the microphone must not stay live.
+		stream?.getTracks().forEach((track) => track.stop());
 		console.warn("[keating:realtime] microphone unavailable", err);
 		return null;
 	}
@@ -541,6 +546,12 @@ async function startLiveSession(
 	const sessionTools = tools ?? [];
 
 	micStream = await attachMicrophone(pc);
+	// The learner may have left while the permission prompt was open, after this
+	// session's cleanup had already run.
+	if (lifecycle.state === "closed") {
+		micStream?.getTracks().forEach((track) => track.stop());
+		throw new DOMException("OpenAI Realtime was cancelled.", "AbortError");
+	}
 	if (!micStream) {
 		const error = new Error("Microphone unavailable for live voice.");
 		telemetry.emit("connection.setup.completed", {
