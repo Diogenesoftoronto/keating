@@ -30,6 +30,7 @@ export type LiveFailureKind =
 	| "screen-denied"
 	| "vision-unsupported"
 	| "network"
+	| "audio-missing"
 	| "unsupported-provider"
 	| "unknown";
 
@@ -92,6 +93,21 @@ export function classifyLiveFailure(
 	const isTavus = context.providerId === "tavus";
 	const isGptLive = context.providerId === "gpt-live";
 	const providerLabel = isGptLive ? "Not Organic" : isTavus ? "Tavus" : context.providerId === "openai-realtime" ? "OpenAI" : "Google";
+
+	// The conversation is healthy but its voice never arrived: say so, and offer
+	// a reconnect, rather than letting captions scroll by over silence.
+	if (/sent captions but no audio/.test(haystack)) {
+		return {
+			...BASE,
+			kind: "audio-missing",
+			title: "Keating's voice did not arrive",
+			message: `${providerLabel} sent Keating's reply as captions, but no sound came with it. The conversation is still open and the captions are accurate.`,
+			hint: "Reconnecting usually restores the voice. Check that your device volume is up.",
+			retry: true,
+			dictation: true,
+			detail,
+		};
+	}
 
 	if (isGptLive && /consent|consent_required/.test(haystack)) {
 		return {

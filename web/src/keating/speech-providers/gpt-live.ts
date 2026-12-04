@@ -49,6 +49,8 @@ interface GptLiveDependencies {
 	waitPlayback?: typeof waitForSpeechPlayback;
 	startupTimeoutMs?: number;
 	closeTimeoutMs?: number;
+	/** How long captions may run ahead of sound before the learner is told. */
+	captionAudioGraceMs?: number;
 }
 
 /** GPT-Live's session protocol is deliberately separate from Realtime's response protocol. */
@@ -79,6 +81,10 @@ export async function startGptLiveSession(request: LiveSpeechRequest, dependenci
 	let audioGeneration = 0;
 	let authenticated = false;
 	let closeTimer: ReturnType<typeof setTimeout> | undefined;
+	// Captions with no sound: a healthy-looking session that is mute.
+	let lastAudioAt = Number.NEGATIVE_INFINITY;
+	let captionAudioTimer: ReturnType<typeof setTimeout> | undefined;
+	let reportedMissingAudio = false;
 	let resolveReady!: (session: LiveSpeechSession) => void;
 	let rejectReady!: (error: Error) => void;
 	let resolveClosed!: () => void;
@@ -96,6 +102,7 @@ export async function startGptLiveSession(request: LiveSpeechRequest, dependenci
 		finished = true;
 		clearTimeout(startTimer);
 		clearTimeout(closeTimer);
+		clearTimeout(captionAudioTimer);
 		request.signal?.removeEventListener("abort", abort);
 		capture?.stop(); capture = null;
 		stopPlayback();
@@ -178,6 +185,10 @@ export async function startGptLiveSession(request: LiveSpeechRequest, dependenci
 		}
 		if (!started) return;
 		if (event.type === "session.output_audio.delta" && typeof event.delta === "string") {
+			lastAudioAt = Date.now();
+			reportedMissingAudio = false;
+			clearTimeout(captionAudioTimer);
+			captionAudioTimer = undefined;
 			try {
 				if (play(event.delta, 24_000)) {
 					setState("speaking"); const generation = ++audioGeneration;
@@ -188,6 +199,15 @@ export async function startGptLiveSession(request: LiveSpeechRequest, dependenci
 		if ((event.type === "session.input_transcript.delta" || event.type === "session.output_transcript.delta") && typeof event.delta === "string") {
 			const role = event.type === "session.input_transcript.delta" ? "user" : "assistant";
 			transcripts[role] = true;
+			if (role === "assistant" && !captionAudioTimer && !reportedMissingAudio && Date.now() - lastAudioAt > 5_000) {
+				const captionAt = Date.now();
+				captionAudioTimer = setTimeout(() => {
+					captionAudioTimer = undefined;
+					if (finished || closing || lastAudioAt >= captionAt) return;
+					reportedMissingAudio = true;
+					request.onError?.(new Error("GPT Live sent captions but no audio for Keating's reply."));
+				}, dependencies.captionAudioGraceMs ?? 2_500);
+			}
 			// GPT Live has no turn-completed event. Do not invent final turns from timing gaps.
 			(role === "user" ? request.onUserTranscript : request.onAssistantTranscript)?.(event.delta, false);
 			canonical.emit("transcript.delta", { transcriptId: `${canonical.runId}:${role}`, role, delta: event.delta, final: false });
