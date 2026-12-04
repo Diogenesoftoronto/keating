@@ -210,6 +210,18 @@ describe("PostHog analytics privacy", () => {
 		expect(result.responseBody).toBeUndefined();
 		expect(request.requestBody).toBe("private prompt");
 	});
+
+	// V2 review of afec4105: replay names had no embedded-invite fallback, unlike event text.
+	for (const name of [
+		" /rooms/join/synthetic-token",
+		"/%2Frooms%2Fjoin%2Fsynthetic-token",
+		"https:\\\\x\\rooms\\join\\synthetic-token",
+		"https://x/next?to=%2Frooms%2Fjoin%2Fsynthetic-token",
+	]) {
+		test(`masks the invite in replay name ${JSON.stringify(name)}`, () => {
+			expect(sanitizeReplayRequest({ name }).name).not.toContain("synthetic-token");
+		});
+	}
 });
 
 /** The first `$pageview` posthog-js 1.435.6 builds when this page is the first thing a browser loads. */

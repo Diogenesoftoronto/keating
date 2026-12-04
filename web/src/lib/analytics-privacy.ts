@@ -210,7 +210,8 @@ export function sanitizePostHogEvent(event: CaptureResult | null): CaptureResult
 export function sanitizeReplayRequest<T extends { name?: string }>(request: T): T {
 	const sanitized = {
 		...request,
-		...(request.name ? { name: String(analyticsUrl(request.name)) } : {}),
+		// The same fallback as event text: a name the URL reading leaves alone can still carry an invite route.
+		...(request.name ? { name: maskInvites(String(analyticsUrl(request.name))) } : {}),
 	} as T & Record<string, unknown>;
 	delete sanitized.requestHeaders;
 	delete sanitized.responseHeaders;
