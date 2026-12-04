@@ -307,6 +307,11 @@ test('KQ-014: a signed-out first landing on a room invite sends PostHog no invit
 			inviteApiTimingNames: [...new Set(networkNames(guestLog).filter(name => name.includes('/api/rooms/invites/')))],
 			flagsRequests: flagCalls(guestLog).length,
 			flagsPersonProperties: flagCalls(guestLog).map(entry => (entry.value as any).body?.person_properties?.$initial_current_url ?? null),
+			// Coordinator 07:20 (Gemini read of the sign-in range): the first address is kept in $set_once, in the SDK's
+			// storage ($initial_person_info) and as heatmap keys. Each is listed so a reader sees them, not only the scan.
+			initialCurrentUrls: [...new Set(all.flatMap(o => [o.$set_once?.$initial_current_url, o.$initial_current_url]).filter(Boolean))],
+			heatmapEvents: all.filter(o => o.event === '$$heatmap').length,
+			heatmapKeys: [...new Set(all.flatMap(o => o.properties?.$heatmap_data && typeof o.properties.$heatmap_data === 'object' ? Object.keys(o.properties.$heatmap_data) : []))],
 		},
 		unservedScripts: [...new Set(unserved)],
 		postWithoutBody: [...hostLog, ...guestLog].filter(entry => entry.method === 'POST' && !entry.hasBody).map(entry => entry.url.split('?')[0]),
@@ -333,7 +338,13 @@ test('KQ-014: a signed-out first landing on a room invite sends PostHog no invit
 	for (const [moment, state] of Object.entries(findings.persistence)) {
 		expect.soft(state.cookie.containsToken, `${moment}: PostHog cookie`).toBe(false);
 		expect.soft(state.localStorage.containsToken, `${moment}: PostHog localStorage`).toBe(false);
+		expect.soft(state.sessionStorage.containsToken, `${moment}: PostHog sessionStorage`).toBe(false);
 	}
+	// The three first-visit places, named: $initial_current_url, heatmap keys (storage is checked above).
+	expect(findings.ingest.initialCurrentUrls.length, 'the SDK sent a first-visit address ($initial_current_url)').toBeGreaterThan(0);
+	expect.soft(findings.ingest.initialCurrentUrls.filter(url => url.includes(secret)), 'first-visit address carries no token').toEqual([]);
+	expect(findings.ingest.heatmapEvents, 'heatmap data was sent and read').toBeGreaterThan(0);
+	expect.soft(findings.ingest.heatmapKeys.filter(key => key.includes(secret)), 'heatmap keys carry no token').toEqual([]);
 });
 
 const mixedCase = (pathname: string) => pathname.replace('/rooms/join/', '/Rooms/Join/');
