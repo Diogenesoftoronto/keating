@@ -224,8 +224,86 @@ describe("PostHog analytics privacy", () => {
 		});
 	}
 
+	// V2 review of 964f2c52: invite routes and tokens are matched on the fully decoded text.
+	// `synthetic-secret` is the token; neither half of it may survive anywhere.
+	for (const [name, masked] of <Array<[string, string]>>[
+		// Encoded letters inside an encoded or nested route.
+		["/%2F%52ooms%2F%4Aoin%2Fsynthetic-secret", "/%2F%52ooms%2F%4Aoin%2F:token"],
+		["/x/%2F%72ooms%2Fjoin%2Fsynthetic-secret", "/x/%2F%72ooms%2Fjoin%2F:token"],
+		// Encoded backslash.
+		["/%5Crooms%5Cjoin%5Csynthetic-secret", "/%5Crooms%5Cjoin%5C:token"],
+		["/%255Crooms%255cjoin%255Csynthetic-secret", "/%255Crooms%255cjoin%255C:token"],
+		// Doubled separators away from the root.
+		["/a/rooms//join/synthetic-secret", "/a/rooms//join/:token"],
+		["/a/rooms/join//synthetic-secret", "/a/rooms/join//:token"],
+		["/%2Frooms%2F%2Fjoin%2Fsynthetic-secret", "/%2Frooms%2F%2Fjoin%2F:token"],
+		// Encoded characters inside the token.
+		["/%2Frooms%2Fjoin%2Fsynthetic%2Dsecret", "/%2Frooms%2Fjoin%2F:token"],
+		["/%2Frooms%2Fjoin%2F%73ynthetic%2d%73ecret", "/%2Frooms%2Fjoin%2F:token"],
+		["/%2Frooms%2Fjoin%2Fsynthetic%252Dsecret", "/%2Frooms%2Fjoin%2F:token"],
+		["/x/rooms/invites/synthetic%5Fsecret", "/x/rooms/invites/:token"],
+		// Double and lower-case encoding, and any depth of it.
+		["/%252Frooms%252Fjoin%252Fsynthetic-secret", "/%252Frooms%252Fjoin%252F:token"],
+		["/%2frooms%2fjoin%2fsynthetic-secret", "/%2frooms%2fjoin%2f:token"],
+		[`/%${"25".repeat(40)}2Frooms%2Fjoin%2Fsynthetic-secret`, `/%${"25".repeat(40)}2Frooms%2Fjoin%2F:token`],
+		// Every invite route, trailing segments, and other hosts.
+		["/rooms/invites/synthetic-secret", "/rooms/invites/:token"],
+		["/api/rooms/invites/synthetic-secret", "/api/rooms/invites/:token"],
+		["/courses/join/synthetic-secret", "/courses/join/:token"],
+		["/api/courses/join/synthetic-secret", "/api/courses/join/:token"],
+		["/%2Fapi%2Fcourses%2Fjoin%2Fsynthetic-secret", "/%2Fapi%2Fcourses%2Fjoin%2F:token"],
+		["/rooms/join/synthetic-secret/x", "/rooms/join/:token/x"],
+		["/%2Frooms%2Fjoin%2Fsynthetic-secret%2Fx", "/%2Frooms%2Fjoin%2F:token%2Fx"],
+		["https://other.example/rooms/join/synthetic-secret", "https://other.example/rooms/join/:token"],
+		["https://other.example/%2Frooms%2Fjoin%2Fsynthetic%2Dsecret", "https://other.example/%2Frooms%2Fjoin%2F:token"],
+		// Masking another route first must not remove the words that mark the invite.
+		["/s/rooms/join/synthetic-secret", "/s/:shareId/join/:token"],
+		["/courses/rooms/join/synthetic-secret", "/courses/:courseId/join/:token"],
+		["/courses/%2Fjoin/synthetic-secret", "/courses/:courseId/:token"],
+		["/rooms/join/%2F/synthetic-secret", "/rooms/join/:token/:token"],
+		["/rooms/join/rooms/join/synthetic-secret", "/rooms/join/:token/join/:token"],
+	]) {
+		test(`masks the whole token in ${name}`, () => {
+			expect(sanitizeReplayRequest({ name }).name).toBe(masked);
+			const event = sanitizePostHogEvent({
+				event: "$pageview",
+				properties: { $current_url: name, $pathname: name, note: `opened ${name} today`, [name]: 1 },
+			} as any)!;
+			expect(JSON.stringify(event)).not.toMatch(/synthetic|secret/i);
+			const store = { props: {} as Record<string, any>, register(values: object) { Object.assign(this.props, values); }, register_once(values: object) { Object.assign(this.props, values); } };
+			protectAnalyticsStore(store);
+			store.register({ $referrer: name, $client_session_props: { props: { r: `opened ${name} today`, initialPathName: name } } });
+			expect(JSON.stringify(store.props)).not.toMatch(/synthetic|secret/i);
+		});
+	}
+
+	test("ends a token where the text or the URL holding it does", () => {
+		for (const [text, masked] of <Array<[string, string]>>[
+			["to=%2Frooms%2Fjoin%2Fsynthetic-secret%3Fx%3D1", "to=%2Frooms%2Fjoin%2F:token%3Fx%3D1"],
+			["to=%2Frooms%2Fjoin%2Fsynthetic-secret%23top&next=1", "to=%2Frooms%2Fjoin%2F:token%23top&next=1"],
+			['a:attr__href="/rooms/join/synthetic%2Dsecret"nth-child="1"', 'a:attr__href="/rooms/join/:token"nth-child="1"'],
+			["opened /rooms/join/synthetic%20secret then left", "opened /rooms/join/:token then left"],
+			["opened /rooms/join/synthetic%2Fsecret then left", "opened /rooms/join/:token then left"],
+			["opened /rooms/join/synthetic%3Fsecret then left", "opened /rooms/join/:token then left"],
+		]) {
+			expect(sanitizeAnalyticsProperties({ note: text }).note).toBe(masked);
+		}
+	});
+
 	// Names with nothing private stay as they are.
-	for (const name of ["/assets/index-AbC123.js", "/rooms/room-1", "https://chat.keating.help/assets/app-x1.css", "/brand/mascot-full.avif"]) {
+	for (const name of [
+		"/assets/index-AbC123.js",
+		"/rooms/room-1",
+		"https://chat.keating.help/assets/app-x1.css",
+		"/brand/mascot-full.avif",
+		"/assets/a%20b.js",
+		"/assets/100%25.css",
+		"/assets/%E2%9C%93.svg",
+		"/assets/join%20us%2Frooms.png",
+		"/rooms/room%2D1",
+		"/%2Frooms%2Froom-1%2Finvites",
+		"https://cdn.example.test/a%5Cb%252Fapp.js",
+	]) {
 		test(`keeps the replay name ${name}`, () => {
 			expect(sanitizeReplayRequest({ name }).name).toBe(name);
 		});

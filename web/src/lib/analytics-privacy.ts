@@ -38,11 +38,12 @@ const PRIVATE_ROUTE_PATTERNS: ReadonlyArray<[RegExp, string]> = [
 ];
 
 /**
- * Invite routes inside any text, including percent-encoded copies of them in another URL.
- * Nothing else is looked for there: a percent-encoded copy of a sign-in URL or its parameters,
+ * Invite routes inside any text, matched on its decoded reading with `\` for `/` and separators
+ * possibly doubled. The match is the separator alone, so routes that overlap are each found.
+ * Nothing else is looked for this way: a percent-encoded copy of a sign-in URL or its parameters,
  * or of another private route, inside other text or a path segment stays as it is.
  */
-const EMBEDDED_INVITE = /((?:\/|%(?:25)*2F)(?:rooms(?:\/|%(?:25)*2F)(?:join|invites)|courses(?:\/|%(?:25)*2F)join)(?:\/|%(?:25)*2F))[^/?#&%\s"'<>\\]+/gi;
+const EMBEDDED_INVITE = /\/(?=((?:rooms\/+(?:join|invites)|courses\/+join)\/+))/gi;
 /** An absolute URL with an authority, or a path from the root. */
 const URL_VALUE = /^(?:[a-z][a-z\d+.-]*:\/\/|\/)\S*$/i;
 /** Where posthog-js keeps the landing page and referrer. */
@@ -55,13 +56,77 @@ const STORED_URL_KEYS = [
 	"$stored_person_properties",
 ];
 
-const maskInvites = (text: string) => text.replace(EMBEDDED_INVITE, "$1:token");
+/** A character of decoded text, the span of the original that spells it, and how often it was encoded. */
+interface DecodedChar {
+	char: string;
+	start: number;
+	end: number;
+	depth: number;
+}
+
+/**
+ * Percent-decodes until nothing is left to decode. It takes one pass however deep the encoding
+ * is: each decoding turns three characters into one, so the length of the text bounds the work.
+ */
+function decodedChars(text: string): DecodedChar[] {
+	const chars: DecodedChar[] = [];
+	for (let index = 0; index < text.length; index++) {
+		chars.push({ char: text.charAt(index), start: index, end: index + 1, depth: 0 });
+		while (chars[chars.length - 3]?.char === "%") {
+			const [percent, high, low] = chars.slice(-3) as [DecodedChar, DecodedChar, DecodedChar];
+			const hex = high.char + low.char;
+			if (!/^[\da-f]{2}$/i.test(hex)) break;
+			chars.length -= 3;
+			chars.push({
+				char: String.fromCharCode(Number.parseInt(hex, 16)),
+				start: percent.start,
+				end: low.end,
+				depth: Math.max(percent.depth, high.depth, low.depth) + 1,
+			});
+		}
+	}
+	return chars;
+}
+
+/**
+ * Replaces the whole token segment of every invite route, however the route is spelled, and
+ * leaves the rest of the text as written. Tokens are base64url, but any of their characters can
+ * arrive encoded. A separator, `?` or `#` ends one only if it is encoded no deeper than the
+ * separator before the token; the characters that end a URL in running text only if literal.
+ */
+function maskInvites(text: string): string {
+	if (!/%|join|invites/i.test(text)) return text;
+	const chars = decodedChars(text);
+	const reading = chars.map(({ char }) => (char === "\\" ? "/" : char)).join("");
+	let masked = "";
+	let copied = 0;
+	for (const match of reading.matchAll(EMBEDDED_INVITE)) {
+		const first = match.index + 1 + match[1]!.length;
+		const depth = chars[first - 1]!.depth;
+		let next = first;
+		while (next < chars.length) {
+			const ends = chars[next]!.depth <= depth && /[/?#]/.test(reading[next]!);
+			if (ends || (chars[next]!.depth === 0 && /[&\s"'<>]/.test(reading[next]!))) break;
+			next++;
+		}
+		// An empty segment has no token, and one inside an earlier token is already gone.
+		if (next === first || chars[first]!.start < copied) continue;
+		masked += `${text.slice(copied, chars[first]!.start)}:token`;
+		copied = chars[next - 1]!.end;
+	}
+	return masked + text.slice(copied);
+}
 
 /**
  * The app's router matches routes whatever their letter case, after percent-decoding, and with a
  * doubled leading slash, so masking reads a path the same way. Segments stay in step with the original.
  */
 export function analyticsPath(pathname: string): string {
+	return privatePath(pathname) ?? pathname;
+}
+
+/** The masked path, or null if no private route matches. */
+function privatePath(pathname: string): string | null {
 	const segments = pathname.replace(/\/{2,}/g, "/").split("/");
 	const route = segments.map((segment) => {
 		try {
@@ -73,7 +138,7 @@ export function analyticsPath(pathname: string): string {
 	for (const [pattern, replacement] of PRIVATE_ROUTE_PATTERNS) {
 		if (pattern.test(route)) return [replacement, ...segments.slice(replacement.split("/").length)].join("/");
 	}
-	return pathname;
+	return null;
 }
 
 const LOCAL_ORIGIN = "https://keating.invalid";
@@ -85,12 +150,14 @@ const DOUBLED_ROOT = /^[/\\]{2}/;
  * readings, since nothing says which was meant; it becomes a path if the path reading is private.
  */
 function maskedUrl(value: string): URL {
-	const url = new URL(value, LOCAL_ORIGIN);
+	// Invites are masked before parsing too: masking another route can remove the words that mark one.
+	const url = new URL(maskInvites(value), LOCAL_ORIGIN);
 	url.pathname = analyticsPath(url.pathname);
 	if (!DOUBLED_ROOT.test(value)) return url;
 	const path = `/${url.host}${url.pathname}`;
-	const masked = analyticsPath(path);
-	if (masked === path) return url;
+	const masked = privatePath(path);
+	// Not a comparison with `path`: an invite masked above already reads as its own mask.
+	if (masked === null) return url;
 	const local = new URL(masked, LOCAL_ORIGIN);
 	local.search = url.search;
 	return local;
