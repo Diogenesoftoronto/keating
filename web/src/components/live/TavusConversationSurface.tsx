@@ -284,6 +284,6 @@ export default function TavusConversationSurface({
 		<div className="lv-inset k-grid"><video ref={localVideoRef} muted autoPlay playsInline aria-label="Your camera preview"
 			hidden={!cameraOn || !localVideoTrack} style={{transform: "scaleX(-1)"}}/>
 			<span>{screenOn ? "Sharing your screen" : cameraOn && localVideoTrack ? "Your camera is on" : "Your camera is off"}</span></div>
-		{status && (callState === "connecting" || callState === "waiting" ? <Loading size="inline" className="lv-host-status" aria-live="polite" label={status}/> : <p className="lv-host-status" role={callState === "failed" ? "alert" : "status"} aria-live="polite">{status}</p>)}
+		{status && (callState === "connecting" || callState === "waiting" ? <Loading size="inline" className="lv-host-status" aria-live="polite" label={status}/> : <p className={error ? "lv-host-status" : "lv-host-status lv-host-notice"} role={callState === "failed" ? "alert" : "status"} aria-live="polite">{status}</p>)}
 	</section>;
 }
