@@ -2,8 +2,13 @@
  * A stand-in for @daily-co/daily-js, shaped after its documented call-object
  * API, driven by real browser media APIs. It exists so TavusConversationSurface
  * can be exercised for autoplay, camera permission and mute without joining a
- * paid Tavus room. Behaviour for denied devices follows Daily's documented
- * `camera-error` event; the real service has not been exercised from here.
+ * paid Tavus room. The `camera-error` payload follows the types shipped in
+ * @daily-co/daily-js (DailyEventObjectCameraError).
+ *
+ * Not Daily's behaviour, only this stand-in's: when the combined request is
+ * refused it retries with the microphone alone. Whether real daily-js keeps the
+ * microphone after a camera refusal is decided in code it loads from Daily at
+ * run time and has not been exercised from here.
  */
 type Handler = (event: any) => void;
 
@@ -56,7 +61,9 @@ class FakeCall {
 			let audioOk = false;
 			try { stream = await navigator.mediaDevices.getUserMedia({ audio: this.audioOn }); audioOk = Boolean(stream); } catch { /* both refused */ }
 			this.videoOn = false;
-			this.emit("camera-error", { errorMsg: { errorMsg: String(error?.message ?? error), audioOk, videoOk: false }, error: { type } });
+			const msg = String(error?.message ?? error);
+			const blockedMedia = audioOk ? ["video"] : ["video", "audio"];
+			this.emit("camera-error", { errorMsg: { errorMsg: msg, audioOk, videoOk: false }, error: type === "permissions" ? { type, msg, blockedBy: "user", blockedMedia } : { type, msg } });
 			if (!audioOk) this.audioOn = false;
 		}
 		this.micTrack = stream?.getAudioTracks()[0];

@@ -25,6 +25,19 @@ import { primeSpeechAudio } from "../../src/keating/speech";
 
 initThemeSync();
 
+// A fixture account and provider, so a clean browser profile can run this by
+// hand. Only on this machine's own addresses; the issuer resolves nowhere.
+if (["localhost", "127.0.0.1", "[::1]"].includes(location.hostname)) {
+	localStorage.setItem("keating.notorganic.session", JSON.stringify({
+		accessToken: "at-test", expiresAt: Date.now() + 3600e3, scope: "openid realtime:connect", id: "acct-test",
+		refreshToken: "rt-test", refreshExpiresAt: Date.now() + 86400e3,
+	}));
+	localStorage.setItem("keating:web:speech", JSON.stringify({
+		enabled: true, providerId: "gpt-live", model: "gpt-live-1", voiceName: "marin", customModels: [],
+		microphoneEnabled: true, videoEnabled: false, videoSource: "camera", frameIntervalMs: 1000, reasoningEffort: "medium",
+	}));
+}
+
 declare global { interface Window { __voice?: ReturnType<typeof useLiveSession>; __voiceEnded?: unknown } }
 
 function Session({ onClose }: { onClose: () => void }) {

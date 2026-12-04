@@ -1,8 +1,10 @@
 // Drive the live voice harness in real Chromium and assert what a learner would
 // see and what reaches the speaker. No network leaves localhost, no credits.
 //
-//   bunx vite --config dev/voice-harness/vite.config.ts        # with the env in README
-//   node dev/voice-harness/check.mjs [scenario ...]
+//   dev/voice-harness/run.sh [scenario ...]
+//
+// It refuses to start outside a loopback-only network namespace (run.sh makes
+// one) or against a VOICE_BASE that is not this machine.
 //
 // Scenarios: click, autostart (no user gesture at all), autostart-held (a browser
 // that holds the playback context until a tap), captions-only, and for the video
@@ -14,7 +16,11 @@
 // VOICE_BASE, VOICE_OUT, VOICE_CHROME (browser binary), VOICE_PLAYWRIGHT (a directory whose
 // node_modules has playwright), VOICE_AUTOPLAY (--autoplay-policy value),
 // VOICE_REPORT=1 records without asserting (for a "before" run).
+// VOICE_CAPTURE=script-processor hides AudioWorklet so microphone capture takes
+// the app's ScriptProcessor fallback, for a browser whose worklets never load.
+// The worklet path is then NOT exercised, and the output says so.
 import fs from "node:fs";
+import os from "node:os";
 import { createRequire } from "node:module";
 import { fileURLToPath } from "node:url";
 import path from "node:path";
@@ -23,22 +29,24 @@ const here = path.dirname(fileURLToPath(import.meta.url));
 const require = createRequire(path.join(process.env.VOICE_PLAYWRIGHT ?? path.resolve(here, "../../../spikes/flue-host"), "package.json"));
 const { chromium } = require("playwright");
 
-const BASE = process.env.VOICE_BASE ?? "http://localhost:5199";
+const BASE = process.env.VOICE_BASE ?? "http://127.0.0.1:5199";
 const OUT = process.env.VOICE_OUT ?? "/tmp/voice-evidence";
 const scenarios = process.argv.slice(2).length ? process.argv.slice(2) : ["click", "autostart", "autostart-held", "captions-only", "tavus-grant", "tavus-deny-camera"];
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+const LOOPBACK = ["localhost", "127.0.0.1", "[::1]"];
+const refuse = (why) => { console.error(`refusing to run: ${why}`); process.exit(2); };
+const target = new URL(BASE);
+if (target.protocol !== "http:" || !LOOPBACK.includes(target.hostname) || target.username || target.password) refuse(`VOICE_BASE must be a loopback http address, not ${BASE}`);
+if (Object.values(os.networkInterfaces()).flat().some((entry) => !entry.internal)) refuse("this network has a non-loopback interface; use dev/voice-harness/run.sh");
+const SCRIPT_PROCESSOR = process.env.VOICE_CAPTURE === "script-processor";
+// Fail closed in the browser too: no proxy, and no name but loopback resolves.
+const BROWSER_ARGS = ["--no-proxy-server", "--host-resolver-rules=MAP * ~NOTFOUND, EXCLUDE localhost, EXCLUDE 127.0.0.1"];
+const local = (path) => fetch(`${BASE}${path}`, { redirect: "error" });
 fs.mkdirSync(OUT, { recursive: true });
 
-/** Runs in the page before the app: a fake signed-in account and instruments. */
-function instrument({ holdPlayback }) {
-	localStorage.setItem("keating.notorganic.session", JSON.stringify({
-		accessToken: "at-test", expiresAt: Date.now() + 3600e3, scope: "openid realtime:connect", id: "acct-test",
-		refreshToken: "rt-test", refreshExpiresAt: Date.now() + 86400e3,
-	}));
-	localStorage.setItem("keating:web:speech", JSON.stringify({
-		enabled: true, providerId: "gpt-live", model: "gpt-live-1", voiceName: "marin", customModels: [],
-		microphoneEnabled: true, videoEnabled: false, videoSource: "camera", frameIntervalMs: 1000, reasoningEffort: "medium",
-	}));
+/** Runs in the page before the app: instruments only. main.tsx seeds the fixture account. */
+function instrument({ holdPlayback, scriptProcessor }) {
+	if (scriptProcessor) Object.defineProperty(BaseAudioContext.prototype, "audioWorklet", { configurable: true, get: () => undefined });
 
 	const getUserMedia = [];
 	const media = navigator.mediaDevices;
@@ -103,20 +111,20 @@ function instrument({ holdPlayback }) {
 }
 
 async function run(scenario) {
-	await fetch(`${BASE}/__voice/scenario?name=${scenario === "captions-only" ? "captions-only" : "reply"}`);
+	await local(`/__voice/scenario?name=${scenario === "captions-only" ? "captions-only" : "reply"}`);
 	const autostart = scenario.startsWith("autostart");
 	const policy = process.env.VOICE_AUTOPLAY;
 	const browser = await chromium.launch({
 		executablePath: process.env.VOICE_CHROME || undefined,
-		args: ["--use-fake-device-for-media-stream", "--use-fake-ui-for-media-stream", ...(policy ? [`--autoplay-policy=${policy}`] : [])],
+		args: [...BROWSER_ARGS, "--use-fake-device-for-media-stream", "--use-fake-ui-for-media-stream", ...(policy ? [`--autoplay-policy=${policy}`] : [])],
 	});
 	try {
 		const context = await browser.newContext({ viewport: { width: 900, height: 900 }, colorScheme: process.env.VOICE_SCHEME ?? "light" });
-		await context.addInitScript(instrument, { holdPlayback: scenario === "autostart-held" });
+		await context.addInitScript(instrument, { holdPlayback: scenario === "autostart-held", scriptProcessor: SCRIPT_PROCESSOR });
 		const page = await context.newPage();
 		const errors = [];
 		page.on("pageerror", (error) => errors.push(error.message));
-		await page.route((url) => url.hostname !== "localhost", (route) => route.abort());
+		await page.route((url) => url.protocol.startsWith("http") && !LOOPBACK.includes(url.hostname), (route) => route.abort());
 		await page.goto(`${BASE}/dev/voice-harness/index.html${autostart ? "?autostart=1" : ""}`, { timeout: 120_000 });
 		if (!autostart) await page.getByRole("button", { name: "Start a live conversation" }).click({ timeout: 120_000 });
 		const shot = (name) => page.screenshot({ path: `${OUT}/${scenario}-${name}.png` });
@@ -135,7 +143,7 @@ async function run(scenario) {
 		await sleep(3500);
 		const samples = await page.evaluate(() => window.__samples);
 		const getUserMedia = await page.evaluate(() => window.__getUserMedia);
-		const trace = await (await fetch(`${BASE}/__voice/trace`)).json();
+		const trace = await (await local("/__voice/trace")).json();
 		return { samples, getUserMedia, trace, tapped, errors };
 	} finally {
 		await browser.close();
@@ -148,14 +156,14 @@ async function runTavus(scenario) {
 	const browser = await chromium.launch({
 		executablePath: process.env.VOICE_CHROME || undefined,
 		// With no auto-accept UI, only the permissions granted below succeed.
-		args: ["--use-fake-device-for-media-stream"],
+		args: [...BROWSER_ARGS, "--use-fake-device-for-media-stream"],
 	});
 	try {
 		const context = await browser.newContext({ viewport: { width: 900, height: 700 }, permissions: deny ? ["microphone"] : ["microphone", "camera"] });
 		const page = await context.newPage();
 		const errors = [];
 		page.on("pageerror", (error) => errors.push(error.message));
-		await page.route((url) => url.hostname !== "localhost", (route) => route.abort());
+		await page.route((url) => url.protocol.startsWith("http") && !LOOPBACK.includes(url.hostname), (route) => route.abort());
 		await page.goto(`${BASE}/dev/voice-harness/tavus.html`, { timeout: 120_000 });
 		await page.getByRole("button", { name: "Join" }).click({ timeout: 120_000 });
 		await sleep(4000);
@@ -225,6 +233,9 @@ function expectations(scenario, { samples, getUserMedia, trace, tapped, errors }
 }
 
 let failed = 0;
+console.log(SCRIPT_PROCESSOR
+	? "capture: ScriptProcessor fallback (AudioWorklet hidden). The worklet path is NOT exercised."
+	: "capture: AudioWorklet, as shipped");
 for (const scenario of scenarios) {
 	if (scenario.startsWith("tavus")) {
 		const result = await runTavus(scenario);
