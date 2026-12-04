@@ -8,21 +8,21 @@ import { NotOrganicPublicClient, publicClientConfig, safeAuthorizationReturnTo }
 import { beginNotOrganicAuthorization, notOrganicPublicClient } from "../notorganic-provider";
 import { confirmationInviteFailure, isTerminalInviteRefusal, inviteEntry, inviteEntryHref, NotOrganicAuthorizationError, type NotOrganicAuthorizationContinuation } from "../notorganic-provider/authorization-contract";
 import { authorizePendingChatTurn } from "../notorganic-provider/pending-chat-turn";
+import { finishSignInReturn, signInReturnSearch } from "../lib/sign-in-return";
 import "./notorganic-callback.css";
 
-/** Completes the provider-owned redirect; it never accepts an account id from the URL. */
+/** Completes the provider-owned redirect; it never accepts an account id from the URL. The entry has already taken the query off the address. */
 export function NotOrganicCallback() {
 	const navigate = useNavigate();
 	const [entry] = useState(() => {
 		if (typeof window === "undefined") return null;
 		const config = publicClientConfig();
 		const pending = config ? new NotOrganicPublicClient(config).pendingInvite() : undefined;
-		return inviteEntry(new URLSearchParams(window.location.search), pending);
+		return inviteEntry(signInReturnSearch(), pending);
 	});
 	const [terminalInviteIssue] = useState(() => {
 		if (typeof window === "undefined") return null;
-		const search = new URLSearchParams(window.location.search);
-		return confirmationInviteFailure(search);
+		return confirmationInviteFailure(signInReturnSearch());
 	});
 	const [error, setError] = useState<Error | null>(terminalInviteIssue);
 	const [startError, setStartError] = useState<string | null>(null);
@@ -37,11 +37,12 @@ export function NotOrganicCallback() {
 			setError(new Error("This Keating deployment has not enabled Not Organic sign-in."));
 			return;
 		}
-		void new NotOrganicPublicClient(config).completeAuthorization(new URLSearchParams(window.location.search))
+		void new NotOrganicPublicClient(config).completeAuthorization(signInReturnSearch())
 			.then(session => {
 				// Return where sign-in began. A pending turn resumes only when its
 				// own chat is open, never by pulling the learner into it.
 				authorizePendingChatTurn();
+				finishSignInReturn();
 				window.location.replace(safeAuthorizationReturnTo(session.returnTo));
 			})
 			.catch((cause: unknown) => setError(cause instanceof Error ? cause : new Error("Not Organic sign-in could not be completed.")));
@@ -62,7 +63,7 @@ export function NotOrganicCallback() {
 	const issue = error instanceof NotOrganicAuthorizationError ? error : null;
 	const confirmEmail = issue?.code === "email_not_verified";
 	const retiredInvite = issue && isTerminalInviteRefusal(issue.code) ? issue : null;
-	const retry = () => start(notOrganicPublicClient()?.retryAuthorizationContinuation(new URLSearchParams(window.location.search)) ?? { returnTo: "/chat" });
+	const retry = () => start(notOrganicPublicClient()?.retryAuthorizationContinuation(signInReturnSearch()) ?? { returnTo: "/chat" });
 	const recovery = issue?.recovery;
 	const inviteRecovery = terminalInviteIssue ?? retiredInvite;
 	const inviteDestination = inviteRecovery?.continuation.returnTo ?? "/chat";

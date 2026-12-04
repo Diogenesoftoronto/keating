@@ -1,6 +1,7 @@
 import posthog from "posthog-js";
 import { createAnalyticsRequestErrorHandler } from "./analytics-diagnostics";
 import { sanitizePostHogEvent, sanitizeReplayRequest } from "./analytics-privacy";
+import { onSignInReturn } from "./sign-in-return";
 import {
 	readAnalyticsPreferences,
 	type AnalyticsPreferences,
@@ -31,7 +32,10 @@ export function initPostHog() {
 	const token = import.meta.env.VITE_POSTHOG_PROJECT_TOKEN;
 	if (!token) return null;
 	const preferences = readAnalyticsPreferences(isSessionReplayAvailable());
-	const sessionReplayEnabled = preferences.captureEnabled && preferences.replayEnabled;
+	// The sign-in return shows an invite, recovery links and a destination: never record it. The
+	// browser's navigation timing keeps the address the page was loaded with, so no web vitals either.
+	const signInReturn = onSignInReturn();
+	const sessionReplayEnabled = preferences.captureEnabled && preferences.replayEnabled && !signInReturn;
 	posthog.init(token, {
 		api_host: '/ingest',
 		ui_host: import.meta.env.VITE_POSTHOG_HOST || 'https://us.posthog.com',
@@ -46,7 +50,7 @@ export function initPostHog() {
 		capture_dead_clicks: true,
 		capture_performance: {
 			network_timing: sessionReplayEnabled,
-			web_vitals: true,
+			web_vitals: !signInReturn,
 		},
 		disable_session_recording: !sessionReplayEnabled,
 		session_recording: {
