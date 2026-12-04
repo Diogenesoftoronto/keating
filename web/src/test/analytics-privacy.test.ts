@@ -175,6 +175,13 @@ describe("PostHog analytics privacy", () => {
 		["/courses/join\t/synthetic-token/k", "/courses/join/:token/k"],
 		["/courses/jo\tin/synthetic-token/k", "/courses/join/:token/k"],
 		["/courses/join/%\t2E/synthetic-token/k", "/courses/join/:token/k"],
+		// V2 review of a1409d94: LF and CR inside a percent escape too.
+		["/courses/join/%\n2E/synthetic-token/k", "/courses/join/:token/k"],
+		["/courses/join/%\r2E/synthetic-token/k", "/courses/join/:token/k"],
+		// Whitespace inside the route words before "..": only the strip before the invite mask finds these.
+		["/ro\toms/join/../synthetic-token/k", "/rooms/:token/k"],
+		["/ro\noms/join/../synthetic-token/k", "/rooms/:token/k"],
+		["/ro\roms/join/../synthetic-token/k", "/rooms/:token/k"],
 		["\\courses\\.\\join\\synthetic-token\\k", "/courses/join/:token/k"],
 		["\\courses\\join\\zz\\..\\synthetic-token\\k", "/courses/join/:token/k"],
 		["\\courses\\synthetic-token", "/courses/:courseId"],
@@ -191,11 +198,36 @@ describe("PostHog analytics privacy", () => {
 		});
 	}
 
-	test("keeps posthog-js's $direct referrer as written", () => {
-		const event = sanitizePostHogEvent({ event: "$pageview", properties: { $referrer: "$direct", $current_url: "/rooms/room-1" } } as any)!;
-		expect(event.properties.$referrer).toBe("$direct");
-		expect(event.properties.$current_url).toBe("/rooms/room-1");
+	test("keeps posthog-js's $direct as written in each page field", () => {
+		const keys = ["$current_url", "$referrer", "$pathname", "$prev_pageview_pathname"];
+		const event = sanitizePostHogEvent({ event: "$pageview", properties: Object.fromEntries(keys.map((key) => [key, "$direct"])) } as any)!;
+		for (const key of keys) expect(event.properties[key]).toBe("$direct");
 	});
+
+	// V2 review of a1409d94 (dot climb): ".." after an invite route climbs above the route words, so the
+	// value reaches another private route. That route is masked as production masks it, and an invite
+	// token that only the dotted reading finds stays masked too.
+	const climbs: Array<[string, string]> = [
+		["/courses/join/../../s/synthetic-id", "/s/:shareId"],
+		["/rooms/join/../../courses/synthetic-id", "/courses/:courseId"],
+		["/rooms/join/../../usage/evolution/synthetic-id", "/usage/evolution/:evolutionId"],
+		["/rooms/invites/../../s/synthetic-id", "/s/:shareId"],
+		["/rooms/join/./../../s/synthetic-id", "/s/:shareId"],
+		["/rooms/join/%2E%2E/%2e%2e/s/synthetic-id", "/s/:shareId"],
+		["\\rooms\\join\\..\\..\\s\\synthetic-id", "/s/:shareId"],
+		["https://chat.keating.help/rooms/join/../../s/synthetic-id", "https://chat.keating.help/s/:shareId"],
+		["/s/rooms/join/../synthetic-token", "/s/:shareId/:token"],
+		["/s//rooms//join/../synthetic-token/x", "/s/:shareId/:token/x"],
+	];
+	for (const [value, masked] of climbs) {
+		test(`masks the route ${JSON.stringify(value)} reaches, in each page field, the URL and the replay name`, () => {
+			const keys = ["$current_url", "$referrer", "$pathname", "$prev_pageview_pathname"];
+			const event = sanitizePostHogEvent({ event: "$pageview", properties: Object.fromEntries(keys.map((key) => [key, value])) } as any)!;
+			for (const key of keys) expect(event.properties[key]).toBe(masked);
+			expect(analyticsUrl(value)).toBe(masked);
+			expect(sanitizeReplayRequest({ name: value }).name).toBe(masked);
+		});
+	}
 
 	// V2 review of 69893edf: pin the documented edges of the decoded matching.
 	test("leaves an encoded copy of another private route as written (documented limit)", () => {

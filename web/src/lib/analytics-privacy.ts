@@ -150,6 +150,28 @@ const LOCAL_ORIGIN = "https://keating.invalid";
 const DOUBLED_ROOT = /^[/\\]{2}/;
 
 /**
+ * Masking first takes `..` after an invite route for part of the separator, and parsing then climbs
+ * above the route words, so that reading can miss the route the value really reaches:
+ * `/rooms/join/../../s/<id>` is `/s/<id>`, which the parsed path masks as `/s/:shareId`. Each segment
+ * keeps a mask from either reading, so neither loses what the other found.
+ */
+function withRouteMasks(masked: string, parsed: string): string {
+	const routed = analyticsPath(maskInvites(parsed));
+	if (routed === parsed) return masked;
+	// Compared by non-empty segment, since `analyticsPath` folds doubled slashes.
+	const [maskedParts, parsedParts, routedParts] = [masked, parsed, routed].map((path) => path.split("/").filter(Boolean));
+	// Placeholders from the masked reading are taken only after the parsed path's own first mask, so the
+	// route it found keeps its words (`/s/:shareId`, not `/:token/:shareId`).
+	const routeMask = routedParts.findIndex((part) => part.startsWith(":"));
+	const parts = maskedParts.length === routedParts.length && parsedParts.length === routedParts.length
+		? routedParts.map((part, index) => (index > routeMask && part === parsedParts[index] && maskedParts[index]!.startsWith(":") ? maskedParts[index]! : part))
+		: routedParts;
+	// Nothing new masked (the readings differ only in folded slashes): keep the masked reading as it was.
+	if (parts.join("/") === maskedParts.join("/")) return masked;
+	return `/${parts.join("/")}${parts.length && routed.endsWith("/") ? "/" : ""}`;
+}
+
+/**
  * Parses a URL or path and masks its route. A value with a doubled root is masked under both
  * readings, since nothing says which was meant; it becomes a path if the path reading is private.
  */
@@ -159,6 +181,7 @@ function maskedUrl(raw: string): URL {
 	// Invites are masked before parsing too: masking another route can remove the words that mark one.
 	const url = new URL(maskInvites(value), LOCAL_ORIGIN);
 	url.pathname = analyticsPath(url.pathname);
+	url.pathname = withRouteMasks(url.pathname, new URL(value, LOCAL_ORIGIN).pathname);
 	if (!DOUBLED_ROOT.test(value)) return url;
 	const path = `/${url.host}${url.pathname}`;
 	const masked = privatePath(path);
