@@ -419,7 +419,24 @@ function approvedMessage(message: AssistantMessage, reply: TeachingPolicyReply, 
  * pacing the one thing shown before review is the opening: a quick answer or acknowledgement
  * from the fast model, which the reviewed reply can only extend.
  */
-export function withTeachingDraftGate(stream: StreamFn, options: TeachingDraftGateOptions): StreamFn {
+export function withTeachingDraftGate(streamModel: StreamFn, options: TeachingDraftGateOptions): StreamFn {
+  const stream: StreamFn = async (model, context, settings) => {
+    try {
+      return await streamModel(model, context, settings);
+    } catch (error) {
+      // A session refresh can be rejected before the SDK starts streaming.
+      if (model.provider !== "notorganic") throw error;
+      const { rejectedHostedRequest } = await import("../../notorganic-provider/authorization-contract");
+      const marker = rejectedHostedRequest(error);
+      if (!marker) throw error;
+      const failure: AssistantMessage = { role: "assistant", api: model.api, provider: model.provider, model: model.id,
+        timestamp: Date.now(), usage: emptyUsage(), content: [], stopReason: "error", errorMessage: marker };
+      const rejected = createAssistantMessageEventStream();
+      rejected.push({ type: "error", reason: "error", error: failure });
+      rejected.end(failure);
+      return rejected;
+    }
+  };
   let round = 0;
   let precedingGrade: { committed: CommittedGrade; submittedAt: number } | undefined;
   // Plan-review triggers count learner turns, so a retried turn reuses its trigger.

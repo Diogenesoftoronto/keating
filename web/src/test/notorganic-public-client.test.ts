@@ -26,6 +26,8 @@ it("requests lesson capabilities during the first chat sign-in and leaves other 
 	expect(firstChatSignInScopes("/chat?session=old", false, ["wallet:read"])).toEqual(["wallet:read", ...INVITE_LESSON_SCOPES]);
 	expect(firstChatSignInScopes("/chat", true, ["wallet:read"])).toEqual(["wallet:read"]);
 	expect(firstChatSignInScopes("/pricing", false, ["wallet:read"])).toEqual(["wallet:read"]);
+	expect(firstChatSignInScopes("/?session=one", false, ["wallet:read"], true)).toEqual(["wallet:read", ...INVITE_LESSON_SCOPES]);
+	expect(firstChatSignInScopes("/", false, ["wallet:read"])).toEqual(["wallet:read"]);
 });
 
 it.each([
@@ -91,12 +93,12 @@ it.each(["portal sends no return", "fresh confirmation contains stray OAuth para
 	expect(client.getSession()).toBeNull();
 });
 const stubFetch = (handler: (...args: Parameters<typeof fetch>) => Promise<Response>): typeof fetch => Object.assign(handler, { preconnect: fetch.preconnect });
-const successToken = () => Response.json({ access_token: "short-lived", token_type: "DPoP", expires_in: 300, scope: "wallet:read" });
+const successToken = () => Response.json({ access_token: "short-lived", token_type: "DPoP", email_verified: true, expires_in: 300, scope: "wallet:read" });
 const inviteScopes = ["wallet:read", ...INVITE_LESSON_SCOPES];
 const inviteToken = (verification: Record<string, unknown> = {}) => Response.json({
 	access_token: "short-lived", token_type: "DPoP", expires_in: 300, scope: inviteScopes.join(" "), ...verification,
 });
-const deviceToken = (access: string, refresh: string, expiresIn = 300) => Response.json({ access_token: access, token_type: "DPoP", expires_in: expiresIn, scope: "wallet:read", refresh_token: refresh, refresh_expires_in: 30 * 86_400 });
+const deviceToken = (access: string, refresh: string, expiresIn = 300) => Response.json({ access_token: access, token_type: "DPoP", email_verified: true, expires_in: expiresIn, scope: "wallet:read", refresh_token: refresh, refresh_expires_in: 30 * 86_400 });
 const proofClaims = (proof: string | null) => JSON.parse(atob(proof!.split(".")[1]!.replace(/-/g, "+").replace(/_/g, "/")));
 const sha256 = async (value: string) => btoa(String.fromCharCode(...new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(value))))).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
 const expireAccess = () => {
@@ -155,7 +157,7 @@ describe("Not Organic public client", () => {
 		}, "https://chat.keating.help", false)!;
 		let approvedScope = "wallet:read infer:balanced web:search web:fetch";
 		const client = new NotOrganicPublicClient(appConfig, stubFetch(async () => Response.json({
-			access_token: "model-access", token_type: "DPoP", expires_in: 300, scope: approvedScope,
+			access_token: "model-access", token_type: "DPoP", email_verified: true, expires_in: 300, scope: approvedScope,
 		})));
 		localStorage.setItem("keating.notorganic.session", JSON.stringify({ accessToken: "previous-access", expiresAt: Date.now() + 300_000, scope: approvedScope }));
 		for (const model of [NOTORGANIC_DEFAULT_MODEL, NOTORGANIC_SOL_MODEL]) {
@@ -225,7 +227,7 @@ describe("Not Organic public client", () => {
 		const client = new NotOrganicPublicClient({ issuer: "https://provider.test", authorizationUrl: "https://portal.test/authorize", clientId: "https://keating.test/client", redirectUri: "https://keating.test/notorganic/callback", scope: "wallet:read" }, (async (input, init) => {
 			if (String(input).endsWith("/v1/public/token")) {
 				exchange = JSON.parse(String(init?.body));
-				return Response.json({ access_token: "short-lived", token_type: "DPoP", expires_in: 300, scope: "wallet:read" });
+				return Response.json({ access_token: "short-lived", token_type: "DPoP", email_verified: true, expires_in: 300, scope: "wallet:read" });
 			}
 			const headers = new Headers(init?.headers);
 			if (init?.method === "POST") checkoutHeaders = headers;
@@ -331,22 +333,46 @@ describe("Not Organic public client", () => {
 		}
 	});
 
-	it("checks the DPoP-bound account before saving an invite session when the token omits verification", async () => {
+	it.each([undefined, false])("refuses an issued invite token with email_verified=%s without consulting account timestamps", async email_verified => {
 		installBrowser();
-		let confirmed = false;
+		const requests: string[] = [];
+		const client = new NotOrganicPublicClient(config, stubFetch(async input => {
+			requests.push(String(input));
+			return inviteToken({ email_verified });
+		}));
+		const authorize = await client.authorizationUrl("/chat", [], { invite: "fixture-invite" });
+		await expect(client.completeAuthorization(callback(authorize))).rejects.toMatchObject({
+			code: "verification_unknown", message: "Not Organic couldn’t verify your sign-in. Try again in a moment.",
+		});
+		expect(client.getSession()).toBeNull();
+		expect(requests).toEqual([`${config.issuer}/v1/public/token`]);
+	});
+
+	it("does not let an account response without verification fields alter the issued proof", async () => {
+		installBrowser();
 		const client = new NotOrganicPublicClient(config, stubFetch(async (input, init) => {
-			if (String(input).endsWith("/v1/public/token")) return inviteToken();
-			expect(String(input)).toBe(`${config.issuer}/v1/account`);
+			if (String(input).endsWith("/v1/public/token")) return inviteToken({ email_verified: true });
 			const headers = new Headers(init?.headers);
 			expect(headers.get("authorization")).toBe("DPoP short-lived");
 			expect(proofClaims(headers.get("dpop"))).toMatchObject({ htm: "GET", htu: `${config.issuer}/v1/account` });
-			expect(client.getSession()).toBeNull();
-			return Response.json({ account: confirmed ? { emailVerificationStatus: "confirmed", emailConfirmed: true } : {} });
+			return Response.json({ account: { id: "fixture", emailCheckedAt: Date.now() } });
 		}));
-		const authorize = () => client.authorizationUrl("/chat", [], { invite: "fixture-invite" });
-		await expect(client.completeAuthorization(callback(await authorize()))).rejects.toMatchObject({ code: "verification_unknown" });
-		confirmed = true;
-		expect((await client.completeAuthorization(callback(await authorize(), "new-code"))).accessToken).toBe("short-lived");
+		const authorize = await client.authorizationUrl("/chat", [], { invite: "fixture-invite" });
+		await client.completeAuthorization(callback(authorize));
+		expect(await (await client.request("/v1/account")).json()).toMatchObject({ account: { id: "fixture" } });
+		expect(client.getSession()?.accessToken).toBe("short-lived");
+	});
+
+	it("does not replace the stored session with a device token missing proof", async () => {
+		installBrowser();
+		const client = new NotOrganicPublicClient(config, stubFetch(async input =>
+			String(input).endsWith("/device/token")
+				? Response.json({ ...await deviceToken("new-access", "new-refresh").json(), email_verified: undefined })
+				: deviceToken("old-access", "old-refresh")));
+		await client.completeAuthorization(callback(await client.authorizationUrl()));
+		expireAccess();
+		await expect(client.activeSession()).rejects.toMatchObject({ code: "verification_unknown" });
+		expect(client.getSession()?.refreshToken).toBe("old-refresh");
 	});
 
 	it.each(["issuer", "clientId", "redirectUri"] as const)("binds the callback to its original %s without consuming the valid transaction", async (field) => {
@@ -501,7 +527,7 @@ describe("Not Organic public client", () => {
       if (String(input).endsWith("/v1/public/token")) return deviceToken("access-1", "refresh-1");
       refreshes++;
       expect(JSON.parse(String(init?.body))).toEqual({ grant_type: "refresh_token", refresh_token: "refresh-1" });
-      return Response.json({ access_token: "migrated", token_type: "DPoP", expires_in: 300, scope: "wallet:read infer:text", refresh_token: "refresh-2", refresh_expires_in: 86400 });
+      return Response.json({ access_token: "migrated", token_type: "DPoP", email_verified: true, expires_in: 300, scope: "wallet:read infer:text", refresh_token: "refresh-2", refresh_expires_in: 86400 });
     }));
     await client.completeAuthorization(callback(await client.authorizationUrl("/chat")));
     const [a, b] = await Promise.all([client.activeSession({ refresh: true }), client.activeSession({ refresh: true })]);
@@ -541,7 +567,7 @@ describe("Not Organic public client", () => {
     const refreshing = client.activeSession({ refresh: true });
     await pending;
     await client.signOut();
-    complete(Response.json({ access_token: "migrated", token_type: "DPoP", expires_in: 300, scope: "infer:text", refresh_token: "refresh-2", refresh_expires_in: 86400 }));
+    complete(Response.json({ access_token: "migrated", token_type: "DPoP", email_verified: true, expires_in: 300, scope: "infer:text", refresh_token: "refresh-2", refresh_expires_in: 86400 }));
     expect(await refreshing).toBeNull();
     expect(client.getSession()).toBeNull();
   });

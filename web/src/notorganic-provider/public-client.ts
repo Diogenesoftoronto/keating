@@ -28,6 +28,7 @@ export interface NotOrganicPublicToken {
 	scope: string;
 	refresh_token?: string;
 	refresh_expires_in?: number;
+	email_verified?: boolean;
 }
 
 export interface NotOrganicProviderSession {
@@ -449,15 +450,16 @@ export class NotOrganicPublicClient {
 		const token = await response.json().catch(() => null) as Partial<NotOrganicPublicToken> | null;
 		// Signing out while the request was in flight cancels its authority to write.
 		if (readSession()?.refreshToken !== refreshToken) return this.getSession();
+		const { authorizationFailure, authorizationTokenFailure } = await import("./authorization-contract");
+		const failureOptions = {
+			authority: this.config.authorizationUrl,
+			continuation: { returnTo: safeAuthorizationReturnTo(current.returnTo) },
+			fallback: "Not Organic could not renew your session. Check your connection and try again.",
+			status: response.status,
+			supportId: response.headers.get("x-notorganic-support-id"),
+		};
 		if (response.status === 403 || response.status === 412 || response.status === 503) {
-			const { authorizationFailure } = await import("./authorization-contract");
-			const failure = authorizationFailure(token, {
-				authority: this.config.authorizationUrl,
-				continuation: { returnTo: safeAuthorizationReturnTo(current.returnTo) },
-				fallback: "Not Organic could not renew your session. Check your connection and try again.",
-				status: response.status,
-				supportId: response.headers.get("x-notorganic-support-id"),
-			});
+			const failure = authorizationFailure(token, failureOptions);
 			if (failure.code === "email_not_verified" || failure.code === "verification_unknown") throw failure;
 		}
 		if (response.status === 400 || response.status === 401 || response.status === 403) {
@@ -466,6 +468,9 @@ export class NotOrganicPublicClient {
 		}
 		const next = response.ok && token ? sessionFromToken(token, current) : null;
 		if (!next) throw new NotOrganicPublicClientError("Not Organic could not renew your session. Check your connection and try again.");
+		const tokenFailure = authorizationTokenFailure(token, failureOptions);
+		if (tokenFailure) throw tokenFailure;
+		if (readSession()?.refreshToken !== refreshToken) return this.getSession();
 		writeSession(next);
 		return next;
 	}
@@ -519,35 +524,21 @@ export class NotOrganicPublicClient {
 			body: JSON.stringify({ code, code_verifier: transaction.verifier, client_id: this.config.clientId, redirect_uri: this.config.redirectUri, dpop_jwk: await dpopPublicJwk(), device_session: true, device_name: DEVICE_NAME }),
 		});
 		const token = await response.json().catch(() => null) as Partial<NotOrganicPublicToken> | null;
-		const { authorizationAccountFailure, authorizationFailure, emailVerificationStatus } = await import("./authorization-contract");
-		const options = this.failureOptions(transaction, "Not Organic could not finish sign-in. Try connecting again.");
-		if (!response.ok) throw authorizationFailure(token, {
-			...options, status: response.status, supportId: response.headers.get("x-notorganic-support-id"),
-		});
+		const { INVITE_LESSON_SCOPES, authorizationFailure, authorizationTokenFailure } = await import("./authorization-contract");
+		const options = {
+			...this.failureOptions(transaction, "Not Organic could not finish sign-in. Try connecting again."),
+			status: response.status, supportId: response.headers.get("x-notorganic-support-id"),
+		};
+		if (!response.ok) throw authorizationFailure(token, options);
 		const session = token && sessionFromToken(token, { id: crypto.randomUUID(), returnTo: options.continuation.returnTo });
 		if (!session) throw new NotOrganicPublicClientError("Not Organic could not finish sign-in. Try connecting again.");
-		const tokenFailure = authorizationAccountFailure(token, options);
+		const tokenFailure = authorizationTokenFailure(token, options);
 		if (tokenFailure) throw tokenFailure;
-		if (transaction.invite && emailVerificationStatus(token) === undefined) {
-			const url = `${this.config.issuer}/v1/account`;
-			const accountResponse = await this.fetcher(url, {
-				headers: {
-					authorization: `DPoP ${session.accessToken}`,
-					dpop: await dpopProof({ method: "GET", url, accessToken: session.accessToken }),
-				},
-				redirect: "error",
-				signal: AbortSignal.timeout(10_000),
-			}).catch(() => null);
-			const account = await accountResponse?.json().catch(() => null);
-			if (accountResponse && !accountResponse.ok) throw authorizationFailure(account, {
-				...options, status: accountResponse.status, supportId: accountResponse.headers.get("x-notorganic-support-id"),
-			});
-			const accountFailure = authorizationAccountFailure(account, options, true);
-			if (accountFailure) throw accountFailure;
-		}
 		const granted = new Set(session.scope.split(/\s+/));
 		if (transaction.requiredScopes?.some(scope => !granted.has(scope))) {
-			if (transaction.invite) throw authorizationFailure(null, { ...options, fallback: "Not Organic could not authorize Keating lesson access. Try signing in again." });
+			if (transaction.invite || INVITE_LESSON_SCOPES.every(scope => transaction.requiredScopes?.includes(scope))) {
+				throw authorizationFailure(null, { ...options, fallback: "Not Organic could not authorize Keating lesson access. Try signing in again." });
+			}
 			throw new NotOrganicPublicClientError("Not Organic did not approve access to the selected model. Choose another model or try signing in again.");
 		}
 		const codeHash = await sha256Base64Url(code);

@@ -22,6 +22,7 @@ import { answerDraftGateReview, DRAFT_GATE_JUDGE } from "./helpers/teaching-draf
 import { NOTORGANIC_LUNA_MODEL } from "../notorganic-provider";
 import { readHostedFailure } from "../notorganic-provider/gateway-failure";
 import { createNotOrganicInferenceFetch } from "../notorganic-provider/inference-fetch";
+import { NotOrganicAuthorizationError } from "../notorganic-provider/authorization-contract";
 
 type StreamFn = NonNullable<AgentOptions["streamFn"]>;
 type Tool = NonNullable<Context["tools"]>[number];
@@ -141,6 +142,17 @@ test.each([
   expect(issue?.message).toContain(row.heading);
   expectOneFinalMatchingScreen(events, result);
 }, 10000);
+
+test.each(["email_not_verified", "verification_unknown"] as const)("preserves a thrown hosted refresh rejection %s for a saved learner prompt", async code => {
+  const turn = context("Keep this prompt if the hosted session fails.");
+  const run = gate(async () => {
+    throw new NotOrganicAuthorizationError(code, "Fixture gateway rejection.", { returnTo: "/chat" }, {}, "fixture_ref");
+  }, { makeCaller: () => triageJudge(0.02) });
+  const { events, result } = await drain(await run(NOTORGANIC_LUNA_MODEL, turn));
+  expect(readHostedFailure(result.errorMessage)).toMatchObject({ code, supportId: "fixture_ref" });
+  expect(turn.messages.at(-1)?.content).toBe("Keep this prompt if the hosted session fails.");
+  expectOneFinalMatchingScreen(events, result);
+});
 
 describe("one final delivered reply", () => {
   test("a direct reply cut off by a dropped transport keeps the words already shown, as a failure", async () => {

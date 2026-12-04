@@ -1,6 +1,6 @@
 /** Wire adapter for the NotOrganic invite, verification and authorization contract. */
 import { appAuthorizationReturnTo, NotOrganicPublicClientError } from "./public-client";
-import { providerCopy, validSupportId, verificationCopy, walletCopy } from "./gateway-failure";
+import { hostedFailureMarker, providerCopy, validSupportId, verificationCopy, walletCopy } from "./gateway-failure";
 
 export interface NotOrganicAuthorizationContinuation {
 	invite?: string;
@@ -12,8 +12,9 @@ export interface NotOrganicAuthorizationContinuation {
 
 export const INVITE_LESSON_SCOPES = ["infer:text", "web:search", "judgement:evaluate"] as const;
 
-export function firstChatSignInScopes(returnTo: string, hasSession: boolean, requested: readonly string[]): readonly string[] {
-	return !hasSession && /^\/chat(?:[?#]|$)/.test(returnTo)
+export function firstChatSignInScopes(returnTo: string, hasSession: boolean, requested: readonly string[], appRootIsChat = false): readonly string[] {
+	const route = returnTo.split(/[?#]/, 1)[0];
+	return !hasSession && (route === "/chat" || (appRootIsChat && route === "/"))
 		? [...new Set([...requested, ...INVITE_LESSON_SCOPES])]
 		: requested;
 }
@@ -30,7 +31,6 @@ const copy = {
 	storage_quota_exceeded: "Your Not Organic account is out of storage.",
 };
 type AuthorizationFailureCode = keyof typeof copy | "connection_failed";
-type EmailVerificationStatus = "confirmed" | "unconfirmed" | "unknown";
 
 export class NotOrganicAuthorizationError extends NotOrganicPublicClientError {
 	constructor(
@@ -80,18 +80,6 @@ export function addInviteParameters(url: URL, invite: string, returnTo: string, 
 
 function record(value: unknown): Record<string, unknown> {
 	return value && typeof value === "object" ? value as Record<string, unknown> : {};
-}
-
-export function emailVerificationStatus(value: unknown): EmailVerificationStatus | undefined {
-	const { emailVerificationStatus: status, emailConfirmed, email_verified: verifiedToken } = record(value);
-	if (emailConfirmed !== undefined && verifiedToken !== undefined && emailConfirmed !== verifiedToken) return "unknown";
-	const valueFromAuthority = emailConfirmed !== undefined ? emailConfirmed : verifiedToken;
-	if (valueFromAuthority !== undefined && valueFromAuthority !== null && typeof valueFromAuthority !== "boolean") return "unknown";
-	const fromConfirmed = valueFromAuthority === true ? "confirmed" : valueFromAuthority === false ? "unconfirmed"
-		: valueFromAuthority === null ? "unknown" : undefined;
-	if (status === undefined) return fromConfirmed;
-	if (status !== "confirmed" && status !== "unconfirmed" && status !== "unknown") return "unknown";
-	return fromConfirmed === undefined || fromConfirmed === status ? status : "unknown";
 }
 
 function recoveryUrl(value: unknown, authority: string): string | undefined {
@@ -176,15 +164,17 @@ export function gatewayAuthorizationFailure(
 	});
 }
 
-export function authorizationAccountFailure(
+/** The browser only trusts verification proof beside the issued access token. */
+export function authorizationTokenFailure(
 	payload: unknown,
 	options: Parameters<typeof authorizationFailure>[1],
-	requireStatus = false,
 ): NotOrganicAuthorizationError | null {
-	const envelope = record(payload);
-	const account = record(envelope.account ?? payload);
-	const status = emailVerificationStatus(account) ?? emailVerificationStatus(envelope);
-	if (status === "unconfirmed") return authorizationFailure({ ...envelope, ...account, code: "email_not_verified" }, options);
-	if (status === "unknown" || (requireStatus && status === undefined)) return authorizationFailure({ code: "verification_unknown" }, options);
-	return null;
+	return record(payload).email_verified === true ? null : new NotOrganicAuthorizationError(
+		"verification_unknown", "Not Organic couldn’t verify your sign-in. Try again in a moment.",
+		options.continuation, {}, validSupportId(options.supportId),
+	);
+}
+
+export function rejectedHostedRequest(error: unknown): string | undefined {
+	return error instanceof NotOrganicAuthorizationError ? hostedFailureMarker(error.code, error.supportId) : undefined;
 }

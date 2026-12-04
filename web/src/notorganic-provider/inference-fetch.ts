@@ -17,7 +17,11 @@ export function createNotOrganicInferenceFetch(
 		if (request.url !== expectedUrl || request.method !== "POST") {
 			throw new Error("Unexpected Not Organic inference request target");
 		}
-		const headers = await client.headersFor(request.method, request.url, request.headers);
+		const headers = await client.headersFor(request.method, request.url, request.headers).catch(async error => {
+			const { rejectedHostedRequest } = await import("./authorization-contract");
+			const marker = rejectedHostedRequest(error);
+			throw marker ? new Error(marker) : error;
+		});
 		headers.set("idempotency-key", options.idempotencyKey);
 		headers.set("x-notorganic-max-cost-microusd", String(options.maxCostMicrousd));
 		// Firefox permits SDKs to set this header, triggering unnecessary preflights.

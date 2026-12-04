@@ -310,7 +310,8 @@ export async function beginNotOrganicAuthorization(
 	const client = notOrganicPublicClient();
 	if (!client) throw new Error("This Keating deployment has not enabled Not Organic sign-in.");
 	const { firstChatSignInScopes } = await import("./authorization-contract");
-	const scopes = firstChatSignInScopes(returnTo, !!client.getSession(), requiredScopes);
+	const appRootIsChat = client.config.clientId === APP_ORIGIN || import.meta.env?.KEATING_WEB_BUILD_TARGET === "app";
+	const scopes = firstChatSignInScopes(returnTo, !!client.getSession(), requiredScopes, appRootIsChat);
 	const url = await client.authorizationUrl(returnTo, scopes, inviteFlow);
 	if (!isCurrent()) return;
 	if (isNotOrganicDesktop()) await prepareNotOrganicDesktopAuthorization(url);

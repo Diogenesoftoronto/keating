@@ -31,7 +31,7 @@ const mailSink = values["mail-sink"] ? loopback(values["mail-sink"]) : undefined
 const tutorErrors = {
 	email_not_verified: { status: 403, copy: "Confirm your email to get started." },
 	verification_unknown: { status: 503, copy: "We couldn’t check your email confirmation status." },
-	insufficient_funds: { status: 402, copy: "Your message is safe" },
+	insufficient_funds: { status: 402, copy: "Your Not Organic wallet doesn’t have enough credit to continue." },
 	provider_billing_error: { status: 502, copy: "Keating’s model provider has a billing issue." },
 } as const;
 const tutorErrorCode = values["fixture-tutor-error"];
@@ -360,12 +360,14 @@ try {
 	await composer.waitFor();
 	assert.equal(await confirmedTab.getByRole("button", { name: /Change model/ }).count(), 0);
 	assert.equal(await confirmedTab.evaluate(() => localStorage.getItem("keating_ui_settings")), null);
+	const prompt = "Teach me to compare one half and three eighths, then give me a practice question.";
 	if (tutorError) {
-		await composer.fill("Teach me to compare one half and three eighths, then give me a practice question.");
+		await composer.fill(prompt);
 		await confirmedTab.getByRole("button", { name: "Send message", exact: true }).click();
 		const recovery = confirmedTab.locator("[data-chat-recovery]");
 		await recovery.getByText(tutorError.copy, { exact: false }).waitFor({ timeout: 60_000 });
 		await confirmedTab.getByRole("button", { name: "Stop generating" }).waitFor({ state: "hidden" });
+		assert.equal(await confirmedTab.getByText(prompt, { exact: true }).count(), 1);
 		assert.equal(await recovery.getByText(/Private fixture provider detail/).count(), 0);
 		assert.equal(await recovery.getByRole("button", { name: /Choose .*model/ }).count(), 0);
 		assert.ok(tutorModels.length > 0);
@@ -377,7 +379,7 @@ try {
 		const bubbles = confirmedTab.locator('.keating-bubble[data-quote-source-label="Keating\'s reply"]');
 		const initialReplies = await bubbles.count();
 		const judgement = confirmedTab.waitForResponse(response => response.url() === gateway + "/v1/judgement" && response.ok(), { timeout: 60_000 });
-		await composer.fill("Teach me to compare one half and three eighths, then give me a practice question.");
+		await composer.fill(prompt);
 		await confirmedTab.getByRole("button", { name: "Send message", exact: true }).click();
 		const reply = confirmedTab.getByText(lesson, { exact: true });
 		await Promise.all([judgement, reply.waitFor({ timeout: 60_000 })]);

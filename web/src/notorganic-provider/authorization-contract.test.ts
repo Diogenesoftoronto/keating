@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import {
-	addInviteParameters, authorizationAccountFailure, authorizationFailure, callbackAuthorizationFailure, emailVerificationStatus, inviteEntry, readInvite,
+	addInviteParameters, authorizationFailure, authorizationTokenFailure, callbackAuthorizationFailure, inviteEntry, readInvite,
 } from "./authorization-contract";
 
 const continuation = { invite: "A+B / C", returnTo: "/chat?ask=fractions" };
@@ -23,6 +23,8 @@ describe("NotOrganic authorization contract", () => {
 		expect(inviteEntry(query)).toEqual({ ...continuation, afterConfirmation: true });
 		query.set("state", "previous-tab");
 		query.set("code", "previous-code");
+		expect(inviteEntry(query)).toEqual({ ...continuation, afterConfirmation: true });
+		query.delete("confirmed");
 		expect(inviteEntry(query)).toBeNull();
 	});
 
@@ -75,18 +77,15 @@ describe("NotOrganic authorization contract", () => {
 		expect(failure.supportId).toBe("sup_fixture");
 	});
 
-	test("preserves the three verification states with a conservative fallback", () => {
-		expect(emailVerificationStatus({ emailVerificationStatus: "confirmed", emailConfirmed: true })).toBe("confirmed");
-		expect(emailVerificationStatus({ emailConfirmed: false })).toBe("unconfirmed");
-		expect(emailVerificationStatus({ emailConfirmed: null })).toBe("unknown");
-		expect(emailVerificationStatus({ emailVerificationStatus: "confirmed", emailConfirmed: false })).toBe("unknown");
-		expect(emailVerificationStatus({})).toBeUndefined();
-	});
-
-	test("blocks explicitly unconfirmed and unknown account payloads even when the transport succeeds", () => {
-		expect(authorizationAccountFailure({ account: { emailConfirmed: false, resendUrl: "/verify/resend" } }, options))
-			.toMatchObject({ code: "email_not_verified", recovery: { resendUrl: "https://id.example.test/verify/resend" } });
-		expect(authorizationAccountFailure({ account: { emailConfirmed: null } }, options)).toMatchObject({ code: "verification_unknown" });
-		expect(authorizationAccountFailure({ account: { emailConfirmed: true } }, options)).toBeNull();
+	test("accepts only the top-level boolean token proof", () => {
+		expect(authorizationTokenFailure({ email_verified: true }, options)).toBeNull();
+		for (const payload of [
+			{}, { email_verified: false }, { email_verified: "true" },
+			{ account: { emailConfirmedAt: 1000, emailCheckedAt: 1100 } },
+			{ account: { emailVerificationStatus: "confirmed", emailConfirmed: true } },
+			{ access_token: "eyJhbGciOiJub25lIn0.eyJlbWFpbF92ZXJpZmllZCI6dHJ1ZX0." },
+		]) expect(authorizationTokenFailure(payload, options)).toMatchObject({
+			code: "verification_unknown", message: "Not Organic couldn’t verify your sign-in. Try again in a moment.", continuation,
+		});
 	});
 });

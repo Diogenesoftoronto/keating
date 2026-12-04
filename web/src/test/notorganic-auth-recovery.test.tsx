@@ -111,7 +111,7 @@ describe("Not Organic auth recovery", () => {
         expect(String(input)).toBe("https://provider.test/v1/public/device/token");
         expect(JSON.parse(String(init?.body))).toEqual({ grant_type: "refresh_token", refresh_token: "old-refresh" });
         refreshes++;
-        return Response.json({ access_token: "renewed", token_type: "DPoP", expires_in: 300,
+        return Response.json({ access_token: "renewed", token_type: "DPoP", email_verified: true, expires_in: 300,
           scope: migrated ? "infer:balanced infer:text" : "infer:balanced", refresh_token: "new-refresh", refresh_expires_in: 86400 });
       }) as unknown as typeof fetch;
       const refs = {
@@ -153,7 +153,7 @@ describe("Not Organic auth recovery", () => {
     let refreshes = 0;
     globalThis.fetch = (async () => {
       refreshes++;
-      return Response.json({ access_token: "renewed", token_type: "DPoP", expires_in: 300, scope: "infer:balanced infer:text",
+      return Response.json({ access_token: "renewed", token_type: "DPoP", email_verified: true, expires_in: 300, scope: "infer:balanced infer:text",
         refresh_token: "new-refresh", refresh_expires_in: 86400 });
     }) as unknown as typeof fetch;
     const agent = { context: { model: NOTORGANIC_DEFAULT_MODEL, messages: [] } } as unknown as Parameters<typeof sessionPanelCallbacks>[0]["agent"];
@@ -186,7 +186,7 @@ describe("Not Organic auth recovery", () => {
       selectModel: selected => { refs.selectedModelRef.current = selected; }, createAgent: async () => { throw new Error("No active conversation"); } });
     await pending;
     refs.selectedModelRef.current = NOTORGANIC_SOL_MODEL;
-    finish(Response.json({ access_token: "renewed", token_type: "DPoP", expires_in: 300, scope: "infer:balanced",
+    finish(Response.json({ access_token: "renewed", token_type: "DPoP", email_verified: true, expires_in: 300, scope: "infer:balanced",
       refresh_token: "new-refresh", refresh_expires_in: 86400 }));
     await changing;
     expect(getActiveNotOrganicPrompt()).toBeNull();
@@ -216,7 +216,7 @@ describe("Not Organic auth recovery", () => {
       if (change === "session") refs.sessionIdRef.current = "new-session";
       if (change === "agent") refs.agentRef.current = null;
       if (change === "signout") localStorage.removeItem("keating.notorganic.session");
-      finish(Response.json({ access_token: "renewed", token_type: "DPoP", expires_in: 300, scope: "infer:balanced",
+      finish(Response.json({ access_token: "renewed", token_type: "DPoP", email_verified: true, expires_in: 300, scope: "infer:balanced",
         refresh_token: "new-refresh", refresh_expires_in: 86400 }));
       const outcome = await result;
       if (change === "signout") expect(outcome).toHaveProperty("error");
