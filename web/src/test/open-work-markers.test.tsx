@@ -3,6 +3,7 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { LANGUAGE_PRACTICE_ROUNDS_FIXTURE, type UiDocument, type UiLanguagePracticeNode, type UiQuestion } from "@keating/learner-contracts";
 
 import { EXAM_FIXTURE_DOCUMENT } from "../components/exam/fixtures";
+import { languageRoundHasWork } from "../components/language/game";
 import { LanguagePractice } from "../components/LanguagePractice";
 import { QuizRenderer } from "../components/QuizRenderer";
 import { RunnableCodeBlock } from "../components/RunnableCodeBlock";
@@ -45,6 +46,23 @@ describe("which responses are the learner's work", () => {
 	});
 });
 
+describe("a language round in progress", () => {
+	// The practice frame is marked only after a finished round, so a first or only
+	// round must mark itself: tapped words are buttons, not fields.
+	const untouched = { selected: [], text: "", attempts: 0, recordingState: "idle" };
+	test("an untouched round holds no work", () => {
+		expect(languageRoundHasWork(untouched)).toBe(false);
+		expect(languageRoundHasWork({ ...untouched, text: "   " })).toBe(false);
+	});
+	test("tapped words, typed text, a checked attempt or a recording are work", () => {
+		expect(languageRoundHasWork({ ...untouched, selected: ["want"] })).toBe(true);
+		expect(languageRoundHasWork({ ...untouched, text: "Buenos días" })).toBe(true);
+		expect(languageRoundHasWork({ ...untouched, attempts: 1 })).toBe(true);
+		expect(languageRoundHasWork({ ...untouched, recordingState: "recording" })).toBe(true);
+		expect(languageRoundHasWork({ ...untouched, recordingUrl: "blob:recording" })).toBe(true);
+	});
+});
+
 describe("rendered surfaces", () => {
 	test("a standalone shared question is marked while it holds an unsent answer", () => {
 		const answered = { questionId: "why", type: "text", answer: "it is less dense" } as const;
@@ -69,6 +87,12 @@ describe("rendered surfaces", () => {
 		expect(marked(html)).toBe(false);
 		const practice: UiLanguagePracticeNode = { type: "language-practice", id: "language", title: "Spanish", language: "Spanish", rounds: LANGUAGE_PRACTICE_ROUNDS_FIXTURE };
 		expect(marked(renderToStaticMarkup(<LanguagePractice node={practice} />))).toBe(false);
+		// A first and only round of each kind, untouched: the round marker is off too.
+		for (const round of LANGUAGE_PRACTICE_ROUNDS_FIXTURE) {
+			const html = renderToStaticMarkup(<LanguagePractice node={{ ...practice, rounds: [round] }} />);
+			expect(html).toContain(`data-kind="${round.kind}"`);
+			expect(marked(html)).toBe(false);
+		}
 	});
 
 	test("an untouched scored quiz and an unedited code block are not marked", () => {

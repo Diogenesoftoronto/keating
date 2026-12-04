@@ -6,7 +6,7 @@ import type { UiActionReceipt, UiLanguagePracticeNode, UiLanguageRound, UiLangua
 import type { GlyphName } from "../design-system/glyphs";
 import type { SharedUiActionEvent } from "../keating/openui/shared-renderer";
 import { formatQuizDuration } from "./quiz/game";
-import { checkLanguageAnswer, languageCompletion, languageReferenceAnswer, type LanguageCompletion } from "./language/game";
+import { checkLanguageAnswer, languageCompletion, languageReferenceAnswer, languageRoundHasWork, type LanguageCompletion } from "./language/game";
 import { playLanguageReference } from "./language/speech";
 import { usePronunciationRecording } from "./language/usePronunciationRecording";
 import "./language/language-practice.css";
@@ -145,7 +145,9 @@ function LanguageRound({ round, language, disabled, last, onFinish }: { round: U
     onFinish({ roundId: round.id, outcome, attempts, ...(round.kind !== "pronunciation" && answer ? { answer } : {}) });
   };
 
-  return <section className="lesson-section language-round" data-kind={round.kind} data-feedback={feedback}>
+  // The outer frame is marked only once a round is finished; a first or only round holds its work here.
+  const openWork = languageRoundHasWork({ selected, text, attempts, recordingState: recording.state, recordingUrl: recording.url });
+  return <section className="lesson-section language-round" data-kind={round.kind} data-feedback={feedback} data-open-work={openWork || undefined}>
     <h4 data-glyph-host className="lesson-section-title" ref={heading} tabIndex={-1}><KeatingGlyph name={ROUND_GLYPH[round.kind] ?? "globe"} size={13} />{round.prompt}</h4>
     {round.kind === "translation" || round.kind === "pronunciation" ? <p className="language-phrase">{round.text}</p> : null}
     {isAudio ? <>
