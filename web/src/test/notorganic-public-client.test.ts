@@ -194,6 +194,77 @@ describe("Not Organic public client", () => {
 		await expect(reloaded.completeAuthorization(new URLSearchParams({ code: search.get("code")!, state: "different-state" }))).rejects.toThrow("could not be verified");
 	});
 
+	it("carries the invite and return destination through callback failure and new-tab authorization", async () => {
+		installBrowser();
+		let exchanges = 0;
+		const token = stubFetch(async () => {
+			exchanges++;
+			return Response.json({ ...await successToken().json(), emailVerificationStatus: "confirmed", emailConfirmed: true });
+		});
+		const client = new NotOrganicPublicClient(config, token);
+		const initial = new URL(await client.authorizationUrl("/chat?from=invite", ["wallet:read"], { invite: "fixture-invite" }));
+		expect(initial.searchParams.get("app")).toEqual("keating");
+		expect(initial.searchParams.get("invite")).toEqual("fixture-invite");
+		expect(initial.searchParams.get("return_to")).toBe("https://keating.test/notorganic/callback?invite=&returnTo=%2Fchat%3Ffrom%3Dinvite");
+		const error = new URLSearchParams({ state: initial.searchParams.get("state")!, error: "email_not_verified",
+			error_description: "Confirm your email to get started.", resendUrl: "/confirm/resend" });
+		await expect(client.completeAuthorization(error)).rejects.toMatchObject({
+			code: "email_not_verified", message: "Confirm your email to get started.",
+			continuation: { invite: "fixture-invite", returnTo: "/chat?from=invite", requiredScopes: ["wallet:read"] },
+			recovery: { resendUrl: "https://portal.test/confirm/resend" },
+		});
+		await expect(client.completeAuthorization(callback(initial.href))).rejects.toThrow("could not be verified");
+		Object.defineProperty(globalThis, "sessionStorage", { configurable: true, value: new MemoryStorage() });
+		await expect(client.completeAuthorization(callback(initial.href))).rejects.toThrow("could not be verified");
+		const resumed = new URL(await client.authorizationUrl("/chat?from=invite", ["wallet:read"], { invite: "fixture-invite", afterConfirmation: true }));
+		expect(resumed.searchParams.get("state")).not.toEqual(initial.searchParams.get("state"));
+		expect(resumed.searchParams.get("code_challenge")).not.toEqual(initial.searchParams.get("code_challenge"));
+		expect(resumed.searchParams.has("prompt")).toBe(false);
+		expect(resumed.searchParams.get("invite")).toEqual("fixture-invite");
+		const returned = callback(resumed.href);
+		expect((await client.completeAuthorization(returned)).returnTo).toEqual("/chat?from=invite");
+		expect((await client.completeAuthorization(returned)).returnTo).toEqual("/chat?from=invite");
+		expect(exchanges).toBe(1);
+	});
+
+	it("keeps token verification, wallet and provider failures separate and writes no session", async () => {
+		for (const [status, code, category] of [
+			[403, "email_not_verified", "verification"],
+			[503, "verification_unknown", "readiness"],
+			[410, "invite_expired", "invite"],
+			[402, "insufficient_funds", "wallet"],
+			[502, "provider_billing_error", "provider_billing"],
+		] as const) {
+			installBrowser();
+			const client = new NotOrganicPublicClient(config, stubFetch(async () => Response.json({
+				error: { code, category, supportId: "sup_fixture" }, code,
+			}, { status })));
+			const authorize = await client.authorizationUrl("/chat?from=invite", [], { invite: "fixture-invite" });
+			await expect(client.completeAuthorization(callback(authorize))).rejects.toMatchObject({
+				code, supportId: "sup_fixture", continuation: { returnTo: "/chat?from=invite", invite: "fixture-invite" },
+			});
+			expect(client.getSession()).toBeNull();
+		}
+	});
+
+	it("checks the DPoP-bound account before saving an invite session when the token omits verification", async () => {
+		installBrowser();
+		let confirmed = false;
+		const client = new NotOrganicPublicClient(config, stubFetch(async (input, init) => {
+			if (String(input).endsWith("/v1/public/token")) return successToken();
+			expect(String(input)).toBe(`${config.issuer}/v1/account`);
+			const headers = new Headers(init?.headers);
+			expect(headers.get("authorization")).toBe("DPoP short-lived");
+			expect(proofClaims(headers.get("dpop"))).toMatchObject({ htm: "GET", htu: `${config.issuer}/v1/account` });
+			expect(client.getSession()).toBeNull();
+			return Response.json({ account: confirmed ? { emailVerificationStatus: "confirmed", emailConfirmed: true } : {} });
+		}));
+		const authorize = () => client.authorizationUrl("/chat", [], { invite: "fixture-invite" });
+		await expect(client.completeAuthorization(callback(await authorize()))).rejects.toMatchObject({ code: "verification_unknown" });
+		confirmed = true;
+		expect((await client.completeAuthorization(callback(await authorize(), "new-code"))).accessToken).toBe("short-lived");
+	});
+
 	it.each(["issuer", "clientId", "redirectUri"] as const)("binds the callback to its original %s without consuming the valid transaction", async (field) => {
 		installBrowser();
 		let exchanges = 0;

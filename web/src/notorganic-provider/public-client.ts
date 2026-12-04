@@ -1,6 +1,7 @@
 import { DEFAULT_NOTORGANIC_SCOPE, SPENDING_LIMITS, notOrganicInferenceScope } from "@keating/runtime-config";
 import { isNotOrganicDesktop, NOTORGANIC_DESKTOP_ORIGIN, NOTORGANIC_DESKTOP_CALLBACK } from "../keating/notorganic-desktop";
 import { APP_ORIGIN, WEBSITE_ORIGIN, isApplicationPath } from "../lib/hosted-navigation";
+import type { NotOrganicAuthorizationContinuation } from "./authorization-contract";
 
 /**
  * Browser-only Not Organic public-client boundary.
@@ -50,6 +51,9 @@ interface AuthorizationTransaction {
 	createdAt: number;
 	returnTo?: string;
 	requiredScopes?: string[];
+	invite?: string;
+	afterConfirmation?: boolean;
+	failedCallback?: boolean;
 }
 
 interface AuthorizationReceipt extends Omit<AuthorizationTransaction, "verifier"> {
@@ -341,7 +345,11 @@ export class NotOrganicPublicClient {
 		this.fetcher = fetcher === globalThis.fetch ? fetcher.bind(globalThis) : fetcher;
 	}
 
-	async authorizationUrl(returnTo = "/pricing", requiredScopes: readonly string[] = []): Promise<string> {
+	async authorizationUrl(
+		returnTo = "/pricing",
+		requiredScopes: readonly string[] = [],
+		inviteFlow: Pick<NotOrganicAuthorizationContinuation, "invite" | "afterConfirmation"> = {},
+	): Promise<string> {
 		const verifier = randomBase64Url();
 		const state = randomBase64Url();
 		const session = this.getSession();
@@ -355,11 +363,12 @@ export class NotOrganicPublicClient {
 			...(session?.scope ?? "").split(/\s+/), ...required,
 		].filter(Boolean))].join(" ");
 		requireBrowserStorage().removeItem(RECEIPT_KEY);
-		writeJson(TRANSACTION_KEY, { state, verifier, issuer: this.config.issuer, clientId: this.config.clientId, redirectUri: this.config.redirectUri, createdAt: Date.now(), returnTo: safeAuthorizationReturnTo(returnTo), requiredScopes: required } satisfies AuthorizationTransaction);
+		const destination = safeAuthorizationReturnTo(returnTo);
+		writeJson(TRANSACTION_KEY, { state, verifier, issuer: this.config.issuer, clientId: this.config.clientId, redirectUri: this.config.redirectUri, createdAt: Date.now(), returnTo: destination, requiredScopes: required, ...inviteFlow } satisfies AuthorizationTransaction);
 		const url = new URL(this.config.authorizationUrl);
-		// A portal cookie can survive Keating sign-out. A fresh app session must
-		// start at the account chooser; adding scopes to a session can reuse it.
-		if (!session) url.searchParams.set("prompt", "select_account");
+		// Initial sign-in uses the account chooser. The post-confirmation tab can
+		// reuse the portal session created during signup.
+		if (!session && !inviteFlow.afterConfirmation) url.searchParams.set("prompt", "select_account");
 		url.searchParams.set("client_id", this.config.clientId);
 		url.searchParams.set("redirect_uri", this.config.redirectUri);
 		url.searchParams.set("response_type", "code");
@@ -367,7 +376,11 @@ export class NotOrganicPublicClient {
 		url.searchParams.set("code_challenge", await sha256Base64Url(verifier));
 		url.searchParams.set("scope", scope);
 		url.searchParams.set("state", state);
-		url.searchParams.set("return_to", safeAuthorizationReturnTo(returnTo));
+		url.searchParams.set("return_to", destination);
+		if (inviteFlow.invite) {
+			const { addInviteParameters } = await import("./authorization-contract");
+			addInviteParameters(url, inviteFlow.invite, destination, this.config.redirectUri);
+		}
 		return url.toString();
 	}
 
@@ -450,10 +463,11 @@ export class NotOrganicPublicClient {
 			throw new NotOrganicPublicClientError("Not Organic sign-in could not be verified. Start the connection again.");
 		}
 		if (search.has("error")) {
-			storage.removeItem(TRANSACTION_KEY);
-			throw new NotOrganicPublicClientError("Not Organic sign-in was not approved. Try connecting again.");
+			writeJson(TRANSACTION_KEY, { ...transaction, failedCallback: true });
+			const { callbackAuthorizationFailure } = await import("./authorization-contract");
+			throw callbackAuthorizationFailure(search, this.failureOptions(transaction, "Not Organic sign-in was not approved. Try connecting again."));
 		}
-		if (!code) throw new NotOrganicPublicClientError("Not Organic sign-in could not be verified. Start the connection again.");
+		if (!code || transaction.failedCallback) throw new NotOrganicPublicClientError("Not Organic sign-in could not be verified. Start the connection again.");
 		let exchanges = pendingExchanges.get(storage);
 		if (!exchanges) pendingExchanges.set(storage, exchanges = new Map());
 		const key = JSON.stringify([this.config.issuer, this.config.clientId, this.config.redirectUri, state, code]);
@@ -472,10 +486,32 @@ export class NotOrganicPublicClient {
 			body: JSON.stringify({ code, code_verifier: transaction.verifier, client_id: this.config.clientId, redirect_uri: this.config.redirectUri, dpop_jwk: await dpopPublicJwk(), device_session: true, device_name: DEVICE_NAME }),
 		});
 		const token = await response.json().catch(() => null) as Partial<NotOrganicPublicToken> | null;
-		const session = response.ok && token
-			? sessionFromToken(token, { id: crypto.randomUUID(), returnTo: safeAuthorizationReturnTo(transaction.returnTo) })
-			: null;
+		const { authorizationAccountFailure, authorizationFailure, emailVerificationStatus } = await import("./authorization-contract");
+		const options = this.failureOptions(transaction, "Not Organic could not finish sign-in. Try connecting again.");
+		if (!response.ok) throw authorizationFailure(token, {
+			...options, status: response.status, supportId: response.headers.get("x-notorganic-support-id"),
+		});
+		const session = token && sessionFromToken(token, { id: crypto.randomUUID(), returnTo: options.continuation.returnTo });
 		if (!session) throw new NotOrganicPublicClientError("Not Organic could not finish sign-in. Try connecting again.");
+		const tokenFailure = authorizationAccountFailure(token, options);
+		if (tokenFailure) throw tokenFailure;
+		if (transaction.invite && emailVerificationStatus(token) === undefined) {
+			const url = `${this.config.issuer}/v1/account`;
+			const accountResponse = await this.fetcher(url, {
+				headers: {
+					authorization: `DPoP ${session.accessToken}`,
+					dpop: await dpopProof({ method: "GET", url, accessToken: session.accessToken }),
+				},
+				redirect: "error",
+				signal: AbortSignal.timeout(10_000),
+			}).catch(() => null);
+			const account = await accountResponse?.json().catch(() => null);
+			if (accountResponse && !accountResponse.ok) throw authorizationFailure(account, {
+				...options, status: accountResponse.status, supportId: accountResponse.headers.get("x-notorganic-support-id"),
+			});
+			const accountFailure = authorizationAccountFailure(account, options, true);
+			if (accountFailure) throw accountFailure;
+		}
 		const granted = new Set(session.scope.split(/\s+/));
 		if (transaction.requiredScopes?.some(scope => !granted.has(scope))) {
 			throw new NotOrganicPublicClientError("Not Organic did not approve access to the selected model. Choose another model or try signing in again.");
@@ -483,7 +519,8 @@ export class NotOrganicPublicClient {
 		const codeHash = await sha256Base64Url(code);
 		// Signing out or starting a newer login while the request was in flight
 		// cancels its authority to replace the current session/transaction.
-		if (readJson<AuthorizationTransaction>(TRANSACTION_KEY)?.state !== transaction.state
+		const current = readJson<AuthorizationTransaction>(TRANSACTION_KEY);
+		if (current?.state !== transaction.state || current.failedCallback
 			|| Date.now() - transaction.createdAt >= AUTHORIZATION_TTL) {
 			throw new NotOrganicPublicClientError("Not Organic sign-in could not be verified. Start the connection again.");
 		}
@@ -491,6 +528,19 @@ export class NotOrganicPublicClient {
 		writeJson(RECEIPT_KEY, { state: transaction.state, issuer: transaction.issuer, clientId: transaction.clientId, redirectUri: transaction.redirectUri, createdAt: transaction.createdAt, codeHash } satisfies AuthorizationReceipt);
 		requireBrowserStorage().removeItem(TRANSACTION_KEY);
 		return session;
+	}
+
+	private failureOptions(transaction: AuthorizationTransaction, fallback: string) {
+		return {
+			authority: this.config.authorizationUrl,
+			continuation: {
+				returnTo: safeAuthorizationReturnTo(transaction.returnTo),
+				requiredScopes: transaction.requiredScopes,
+				invite: transaction.invite,
+				afterConfirmation: transaction.afterConfirmation,
+			},
+			fallback,
+		};
 	}
 
 	async request(path: string, init: RequestInit = {}): Promise<Response> {

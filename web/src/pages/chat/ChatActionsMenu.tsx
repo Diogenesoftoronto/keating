@@ -61,6 +61,7 @@ export interface ChatActionsMenuProps {
   tabBar?: boolean;
   reviewHref: string;
   modelLabel: string;
+  showModelPicker?: boolean;
   menuRef: RefObject<HTMLDivElement | null>;
   buttonRef: RefObject<HTMLButtonElement | null>;
   isPending: boolean;
@@ -77,7 +78,7 @@ export interface ChatActionsMenuProps {
 }
 
 export function ChatActionsMenu({
-  compact, tabBar = false, reviewHref, modelLabel, menuRef, buttonRef, isPending, speechEnabled, shareState,
+  compact, tabBar = false, reviewHref, modelLabel, showModelPicker, menuRef, buttonRef, isPending, speechEnabled, shareState,
   onClose, openModelSelector, openSettings, newSession, handleShare, toggleSpeech, onOpenOriginal, onOpenNodePod,
 }: ChatActionsMenuProps) {
   const posthog = usePostHog();
@@ -126,7 +127,7 @@ export function ChatActionsMenu({
         {compact && !tabBar && <Link to={reviewHref} className={itemClass} onClick={() => onClose(false)}>
           <KeatingGlyph name="pen" size={15} /><span className="ch-menu-text">Review session</span>
         </Link>}
-        {compact && <button type="button" className={itemClass} onClick={() => { onClose(false); openModelSelector(); }}>
+        {compact && showModelPicker && <button type="button" className={itemClass} onClick={() => { onClose(false); openModelSelector(); }}>
           <KeatingGlyph name="chip" size={15} /><span className="ch-menu-text">Change model<small>{modelLabel}</small></span>
         </button>}
         {!tabBar && <button type="button" className={itemClass} disabled={isPending} onClick={() => { onClose(); newSession(); }}>

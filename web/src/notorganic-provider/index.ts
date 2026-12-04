@@ -3,6 +3,7 @@ import { checkoutSelection, subscriptionAvailable, subscriptionCheckoutEnabled }
 import type { Api, Model } from "@earendil-works/pi-ai";
 import { availableCreditPacks, normalizeCreditWallet } from "./credit-wallet";
 import { isNotOrganicDesktop, prepareNotOrganicDesktopAuthorization } from "../keating/notorganic-desktop";
+import type { NotOrganicAuthorizationContinuation } from "./authorization-contract";
 import {
 	NotOrganicPublicClient,
 	NotOrganicPublicClientError,
@@ -303,10 +304,11 @@ export async function beginNotOrganicAuthorization(
 	returnTo = `${window.location.pathname}${window.location.search}`,
 	requiredScopes: readonly string[] = [],
 	isCurrent: () => boolean = () => true,
+	inviteFlow?: Pick<NotOrganicAuthorizationContinuation, "invite" | "afterConfirmation">,
 ): Promise<void> {
 	const client = notOrganicPublicClient();
 	if (!client) throw new Error("This Keating deployment has not enabled Not Organic sign-in.");
-	const url = await client.authorizationUrl(returnTo, requiredScopes);
+	const url = await client.authorizationUrl(returnTo, requiredScopes, inviteFlow);
 	if (!isCurrent()) return;
 	if (isNotOrganicDesktop()) await prepareNotOrganicDesktopAuthorization(url);
 	if (!isCurrent()) return;

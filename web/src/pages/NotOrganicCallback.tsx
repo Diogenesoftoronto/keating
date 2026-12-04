@@ -3,24 +3,28 @@ import { useNavigate } from "@tanstack/react-router";
 import { KeatingGlyph } from "../design-system/glyphs";
 import { Footer } from "../components/Footer";
 import { Nav } from "../components/Nav";
+import { NotOrganicInviteForm } from "../components/NotOrganicInviteForm";
 import { NotOrganicPublicClient, publicClientConfig, safeAuthorizationReturnTo } from "../notorganic-provider/public-client";
 import { beginNotOrganicAuthorization } from "../notorganic-provider";
+import { inviteEntry, NotOrganicAuthorizationError, type NotOrganicAuthorizationContinuation } from "../notorganic-provider/authorization-contract";
 import { authorizePendingChatTurn } from "../notorganic-provider/pending-chat-turn";
 import "./notorganic-callback.css";
 
 /** Completes the provider-owned redirect; it never accepts an account id from the URL. */
 export function NotOrganicCallback() {
 	const navigate = useNavigate();
-	const [error, setError] = useState<string | null>(null);
+	const [entry] = useState(() => typeof window === "undefined" ? null : inviteEntry(new URLSearchParams(window.location.search)));
+	const [error, setError] = useState<Error | null>(null);
+	const [startError, setStartError] = useState<string | null>(null);
 	const [retrying, setRetrying] = useState(false);
 	const started = useRef(false);
 
 	useEffect(() => {
-		if (started.current) return;
+		if (started.current || entry) return;
 		started.current = true;
 		const config = publicClientConfig();
 		if (!config) {
-			setError("This Keating deployment has not enabled Not Organic sign-in.");
+			setError(new Error("This Keating deployment has not enabled Not Organic sign-in."));
 			return;
 		}
 		void new NotOrganicPublicClient(config).completeAuthorization(new URLSearchParams(window.location.search))
@@ -30,31 +34,55 @@ export function NotOrganicCallback() {
 				authorizePendingChatTurn();
 				window.location.replace(safeAuthorizationReturnTo(session.returnTo));
 			})
-			.catch((cause: unknown) => setError(cause instanceof Error ? cause.message : "Not Organic sign-in could not be completed."));
-	}, [navigate]);
+			.catch((cause: unknown) => setError(cause instanceof Error ? cause : new Error("Not Organic sign-in could not be completed.")));
+	}, [entry]);
 
-	const retry = async () => {
+	const start = async (continuation: NotOrganicAuthorizationContinuation) => {
 		setRetrying(true);
+		setStartError(null);
 		try {
-			await beginNotOrganicAuthorization("/chat");
+			const { returnTo, requiredScopes, invite, afterConfirmation } = continuation;
+			await beginNotOrganicAuthorization(returnTo, requiredScopes, undefined, { invite, afterConfirmation });
 		} catch (cause) {
-			setError(cause instanceof Error ? cause.message : "Sign-in could not open. Please try again.");
+			setStartError(cause instanceof Error ? cause.message : "Sign-in could not open. Please try again.");
 			setRetrying(false);
 		}
 	};
+	const issue = error instanceof NotOrganicAuthorizationError ? error : null;
+	const confirmEmail = issue?.code === "email_not_verified";
+	const retry = () => start(issue?.continuation ?? { returnTo: "/chat" });
+	const recovery = issue?.recovery;
 
 	return (
 		<div className="retro-layout retro-page">
 			<Nav />
 			<main className="notorganic-callback">
-				<section aria-labelledby="connection-title" aria-busy={!error || retrying}>
-					{error ? <KeatingGlyph name="alert" size={28} className="connection-icon" /> : <KeatingGlyph name="spin" size={28} className="connection-icon k-glyph-working" />}
-					<h1 id="connection-title" className="notorganic-callback-title">{error ? "Let’s reconnect" : "Connecting your account"}</h1>
-					<p className="connection-message" role={error ? "alert" : "status"}>{error ?? "Confirming your Not Organic sign-in. You’ll return to Keating in a moment."}</p>
-					{error && <div className="connection-actions">
-						<button type="button" className="connection-primary" disabled={retrying} onClick={() => void retry()}>{retrying ? "Opening sign-in…" : "Try sign-in again"}</button>
-						<button type="button" onClick={() => navigate({ to: "/chat" })}>Back to chat</button>
-					</div>}
+				<section aria-labelledby="connection-title" aria-busy={retrying || (!entry && !error)}>
+					{entry ? <>
+						<KeatingGlyph name="key" size={28} className="connection-icon" />
+						<NotOrganicInviteForm invite={entry.invite} confirmed={entry.afterConfirmation} busy={retrying}
+							onContinue={invite => void start({
+								invite, afterConfirmation: entry.afterConfirmation, returnTo: safeAuthorizationReturnTo(entry.returnTo || "/chat"),
+							})} />
+					</> : <>
+						{error ? <KeatingGlyph name="alert" size={28} className="connection-icon" /> : <KeatingGlyph name="spin" size={28} className="connection-icon k-glyph-working" />}
+						<h1 id="connection-title" className="notorganic-callback-title">{confirmEmail ? error?.message : error ? "Let’s reconnect" : "Connecting your account"}</h1>
+						<p className="connection-message" role={error ? "alert" : "status"}>{confirmEmail
+							? "Follow the confirmation link from Not Organic, then return to Keating."
+							: error?.message ?? "Confirming your Not Organic sign-in. You’ll return to Keating in a moment."}</p>
+						{confirmEmail && recovery?.emailHint && <p className="connection-message">Check {recovery.emailHint}.</p>}
+						{issue?.supportId && <p className="connection-message">Support reference {issue.supportId}</p>}
+						{error && <div className="connection-actions">
+							{recovery?.resendUrl && <a href={recovery.resendUrl} rel="noreferrer">Resend confirmation</a>}
+							{recovery?.updateEmailUrl && <a href={recovery.updateEmailUrl} rel="noreferrer">Correct email address</a>}
+							{recovery?.portalUrl && <a href={recovery.portalUrl} rel="noreferrer">Open email recovery</a>}
+							<button type="button" className="connection-primary" disabled={retrying} onClick={() => void retry()}>
+								{retrying ? "Opening sign-in…" : confirmEmail && !recovery?.resendUrl && !recovery?.portalUrl ? "Open Not Organic email recovery" : "Try sign-in again"}
+							</button>
+							<button type="button" onClick={() => navigate({ to: "/chat" })}>Back to chat</button>
+						</div>}
+					</>}
+					{startError && <p className="connection-message" role="alert">{startError}</p>}
 				</section>
 			</main>
 			<Footer />

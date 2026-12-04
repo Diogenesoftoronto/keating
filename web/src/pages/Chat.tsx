@@ -1049,6 +1049,7 @@ function ChatContent() {
   const navigation: ChatHeaderProps = {
     isPending,
     modelLabel,
+    showModelPicker: uiSettings.showModelPicker,
     // Jev picks the thinking level unless the learner chose to set it, so only a chosen level is shown.
     modelDetail: uiSettings.manualReasoning ? thinkingLevelSummary(activeModel, activeThinkingLevel) : undefined,
     activeSessionId,

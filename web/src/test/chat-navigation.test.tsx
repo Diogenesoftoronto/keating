@@ -21,10 +21,12 @@ async function asPhone<T>(run: () => Promise<T>): Promise<T> {
   }
 }
 
-test("desktop header keeps review and the selected model, and drops the sources picker", async () => {
+test("desktop and phone hide the model picker by default while keeping session navigation", async () => {
   const html = await renderWithRouter(<ChatHeader {...props} />);
-  expect(html).toContain("Model selected");
-  expect(html).toContain('aria-label="Change model. Current model: Selected tutor"');
+  const phone = await asPhone(() => renderWithRouter(<ChatHeader {...props} />));
+  expect(html).not.toContain("Change model");
+  expect(phone).not.toContain("Change model");
+  expect(phone).toContain("New session");
   expect(html).toContain('href="/review/sessions/calculus"');
   expect(html).not.toContain("Materials · 0");
   expect(html).not.toContain("knowledge-sources-button");
@@ -48,15 +50,15 @@ test("Share is disabled while a link is being created and while a reply is pendi
 });
 
 test("thinking level is named in the desktop trigger's label and shown after the model on phones", async () => {
-  const desktop = await renderWithRouter(<ChatHeader {...props} modelDetail="Thinking: High" />);
+  const desktop = await renderWithRouter(<ChatHeader {...props} showModelPicker modelDetail="Thinking: High" />);
   expect(desktop).toContain('aria-label="Change model. Current model: Selected tutor · Thinking: High"');
   expect(desktop).toContain('title="Model: Selected tutor · Thinking: High"');
-  const phone = await asPhone(() => renderWithRouter(<ChatHeader {...props} modelDetail="Thinking: High" />));
+  const phone = await asPhone(() => renderWithRouter(<ChatHeader {...props} showModelPicker modelDetail="Thinking: High" />));
   expect(phone).toContain("<span>Selected tutor · Thinking: High</span>");
 });
 
 test("on phones the header is a thin bar: the title block is the model trigger, and Share is its only action", async () => {
-  const html = await asPhone(() => renderWithRouter(<ChatHeader {...props} />));
+  const html = await asPhone(() => renderWithRouter(<ChatHeader {...props} showModelPicker />));
   expect(html).toContain('class="ch-title ch-title-model"');
   expect(html).toContain('aria-label="Change model. Current model: Selected tutor"');
   expect(html).toContain('aria-label="Share session"');

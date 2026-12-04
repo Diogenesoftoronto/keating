@@ -125,10 +125,11 @@ export interface NotOrganicAccessPanelProps {
 	onDismiss(): void;
 	onCheckout?(): void;
 	creditContent?: ReactNode;
+	onUseInvite?(): void;
 }
 
 /** Native modal semantics keep keyboard focus here and make the page behind it inert. */
-export function NotOrganicAccessPanel({ loading = false, error, summary, connected = false, reconnect = false, consent = false, pack, onConnect, onDismiss, onCheckout, creditContent }: NotOrganicAccessPanelProps) {
+export function NotOrganicAccessPanel({ loading = false, error, summary, connected = false, reconnect = false, consent = false, pack, onConnect, onDismiss, onCheckout, creditContent, onUseInvite }: NotOrganicAccessPanelProps) {
 	const dialog = useRef<HTMLDialogElement>(null);
 	const titleId = useId();
 	const descriptionId = useId();
@@ -168,6 +169,7 @@ export function NotOrganicAccessPanel({ loading = false, error, summary, connect
 			</div>
 			{summary && <p role="status" className={css({ fontSize: "0.875rem", overflowWrap: "anywhere" })}>{summary}</p>}
 			{error && <p role="alert" className={css({ fontSize: "0.875rem", color: "var(--destructive)", overflowWrap: "anywhere" })}>{error}</p>}
+			{onUseInvite && <button type="button" disabled={loading} onClick={onUseInvite} className={css({ color: "var(--primary)", textDecoration: "underline", alignSelf: "flex-start" })}>Use a Keating invite</button>}
 			<div className={css({ display: "flex", flexWrap: "wrap", justifyContent: "flex-end", gap: "0.75rem" })}>
 				<button type="button" onClick={onDismiss} className={css({ minHeight: "2.75rem", paddingInline: "1rem", borderRadius: "0.375rem", border: "1px solid var(--border)", fontSize: "0.875rem", cursor: "pointer", _hover: { backgroundColor: "var(--secondary)" } })}>Not now</button>
 				<button type="button" autoFocus className={cx(primaryButton(), css({ minHeight: "2.75rem", paddingInline: "1rem" }))} onClick={onConnect} disabled={loading}>
@@ -217,9 +219,17 @@ export function NotOrganicAccessPromptDialog() {
 
 	let connected = false;
 	try { connected = !request.reconnect && !!notOrganicPublicClient()?.getSession(); } catch { /* Unavailable storage is signed out. */ }
+	const canUseInvite = !connected && !request.packId && !request.requiredScopes?.length && !request.checkoutReturned;
 	return <NotOrganicAccessPanel key={request.id} pack={request.packId ? pack : undefined}
 		connected={connected} reconnect={request.reconnect} consent={connected && request.consent} loading={loading} summary={summary} error={error}
 		creditContent={connected && (request.packId || request.checkoutReturned) ? <NotOrganicCreditRecovery initialPackId={request.packId} checkoutReturned={request.checkoutReturned} preserveMessage={false} onRetry={() => closeNotOrganicPrompt(true)} /> : undefined}
 		onConnect={() => void refreshSession()}
+		onUseInvite={canUseInvite ? () => {
+			void import("../notorganic-provider/authorization-contract").then(({ inviteEntryHref }) => {
+				if (activePrompt?.id === request.id) window.location.assign(inviteEntryHref(window.location.pathname + window.location.search));
+			}).catch(() => {
+				if (activePrompt?.id === request.id) setError("The invite page could not open. Please try again.");
+			});
+		} : undefined}
 		onDismiss={() => closeNotOrganicPrompt(false)} />;
 }

@@ -115,6 +115,13 @@ export function DisplaySettings() {
 					onChange={(highContrast) => updateDeclaredProfile({ highContrast })}
 				/>
 			</Row>
+			<Row id="model-picker">
+				<Switch
+					labelledBy="model-picker-label"
+					checked={settings.showModelPicker}
+					onChange={(showModelPicker) => update({ showModelPicker })}
+				/>
+			</Row>
 			<SavedHint />
 		</>
 	);

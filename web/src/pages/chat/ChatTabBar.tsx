@@ -18,7 +18,7 @@ import "./chat-tabbar.css";
 export const CHAT_COMPACT_QUERY = "(max-width: 780px)";
 
 export function ChatTabBar({
-  isPending, modelLabel, modelDetail, activeSessionId, mobileSidebarOpen, speechEnabled, canvasEnabled,
+  isPending, modelLabel, modelDetail, showModelPicker, activeSessionId, mobileSidebarOpen, speechEnabled, canvasEnabled,
   artifactBrowserOpen, materialCount = 0, shareState, toggleMobileSidebar, openModelSelector, openSettings,
   toggleArtifactBrowser, newSession, handleShare, toggleSpeech, onOpenOriginal, onOpenNodePod,
 }: ChatHeaderProps) {
@@ -78,7 +78,7 @@ export function ChatTabBar({
 
       {menu.open && (
         <ChatActionsMenu
-          compact tabBar reviewHref={reviewHref} modelLabel={modelText}
+          compact tabBar reviewHref={reviewHref} modelLabel={modelText} showModelPicker={showModelPicker}
           menuRef={menu.menuRef} buttonRef={menu.buttonRef}
           isPending={isPending}
           speechEnabled={speechEnabled}
