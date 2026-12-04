@@ -3172,7 +3172,7 @@ export function projectThreadMessages(
   const { messages: visibleNative, hasFailedSubmissions } = visibleFlueMessages(native, localError);
   // Restored older failures still annotate their matching native text rows.
   // An earlier incomplete reply must not turn into a finished answer on reload.
-  const failureCandidates = !isRunning && hasFailedSubmissions
+  const failureCandidates = hasFailedSubmissions
     ? [...localMessages, ...agent.context.messages.slice(legacyMessages.length)] : localMessages;
   const nativeStops = capturedStoppedReplies(visibleNative, failureCandidates, agent.context.messages);
   const captured = new Set(nativeStops.values());

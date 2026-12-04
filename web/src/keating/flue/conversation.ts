@@ -328,9 +328,9 @@ export class FlueConversation {
     if (!last || last.role !== "user")
       return Promise.reject(new Error("No restored learner message to send."));
     this.context.messages = this.context.messages.slice(0, -1);
-    // Without a checkpoint, Flue falls back to these messages. Use the
-    // recovered context after removing the learner turn we are resending.
-    if (!this.bridge) this.initialHistory = structuredClone(this.context.messages);
+    // Without native history, Flue falls back to this legacy prefix. A
+    // closed bridge can still have a native history after an earlier turn.
+    if (!this.bridge && !this.native?.messages.length) this.initialHistory = structuredClone(this.context.messages);
     return this.run([last], prepare);
   }
   resume(prepare?: (signal: AbortSignal) => Promise<void>): Promise<void> {
