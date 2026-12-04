@@ -219,6 +219,19 @@ describe("PostHog analytics privacy", () => {
 		["/s/rooms/join/../synthetic-token", "/s/:shareId/:token"],
 		["/s//rooms//join/../synthetic-token/x", "/s/:shareId/:token/x"],
 	];
+	// V2 review of 66d0300d: an invite route in the user-info part masked to a value that did not parse, and
+	// the raw value went out. User-info is now dropped, which production did not do either.
+	climbs.push(
+		["https://rooms%2Fjoin%2Fsynthetic-token@host.example/s/synthetic-id", "https://host.example/s/:shareId"],
+		["https://u%2Frooms%2Fjoin%2Fsynthetic-token@h/usage/evolution/synthetic-id", "https://h/usage/evolution/:evolutionId"],
+		["https://rooms%5Cjoin%5Csynthetic-token@h/s/synthetic-id", "https://h/s/:shareId"],
+		["foo://u\\rooms\\join\\synthetic-token@h/s/synthetic-id", "foo://h/s/:shareId"],
+		["https://user:synthetic-token@h/rooms/join/synthetic-token", "https://h/rooms/join/:token"],
+		// A placeholder ahead of the parsed path's route is kept unless it stands on that route's own words.
+		["/rooms/join/../../synthetic-id/rooms/join/synthetic-token", "/:token/rooms/join/:token"],
+		// Not a URL even as written (the backslash ends the authority, so "p" is a port): masked as text.
+		["https://u:p\\rooms\\join\\synthetic-token@h/s/x", "https://u:p\\rooms\\join\\:token/s/x"],
+	);
 	for (const [value, masked] of climbs) {
 		test(`masks the route ${JSON.stringify(value)} reaches, in each page field, the URL and the replay name`, () => {
 			const keys = ["$current_url", "$referrer", "$pathname", "$prev_pageview_pathname"];
@@ -226,6 +239,11 @@ describe("PostHog analytics privacy", () => {
 			for (const key of keys) expect(event.properties[key]).toBe(masked);
 			expect(analyticsUrl(value)).toBe(masked);
 			expect(sanitizeReplayRequest({ name: value }).name).toBe(masked);
+			const store = { props: {} as Record<string, any>, register(values: object) { Object.assign(this.props, values); }, register_once(values: object) { Object.assign(this.props, values); } };
+			protectAnalyticsStore(store);
+			store.register({ $referrer: value });
+			// A stored backslash-led value is text, not a URL (recorded limit; production stored it raw).
+			if (!value.startsWith("\\")) expect(store.props.$referrer).toBe(masked);
 		});
 	}
 

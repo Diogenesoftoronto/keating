@@ -149,6 +149,15 @@ const LOCAL_ORIGIN = "https://keating.invalid";
 /** `//x/...` is a URL on the host `x` to a URL parser, and a path with a doubled slash to the router. */
 const DOUBLED_ROOT = /^[/\\]{2}/;
 
+/** How many literal route words a masked path starts with, when it starts with a private route. */
+function leadingRouteWords(parts: string[]): number {
+	for (const [, replacement] of PRIVATE_ROUTE_PATTERNS) {
+		const words = replacement.split("/").filter(Boolean);
+		if (words.every((word, index) => (word.startsWith(":") ? parts[index] === word : parts[index]?.toLowerCase() === word))) return words.length - 1;
+	}
+	return 0;
+}
+
 /**
  * Masking first takes `..` after an invite route for part of the separator, and parsing then climbs
  * above the route words, so that reading can miss the route the value really reaches:
@@ -160,11 +169,11 @@ function withRouteMasks(masked: string, parsed: string): string {
 	if (routed === parsed) return masked;
 	// Compared by non-empty segment, since `analyticsPath` folds doubled slashes.
 	const [maskedParts, parsedParts, routedParts] = [masked, parsed, routed].map((path) => path.split("/").filter(Boolean));
-	// Placeholders from the masked reading are taken only after the parsed path's own first mask, so the
-	// route it found keeps its words (`/s/:shareId`, not `/:token/:shareId`).
-	const routeMask = routedParts.findIndex((part) => part.startsWith(":"));
+	// The literal words of the private route the parsed path starts with keep their place (`/s/:shareId`,
+	// not `/:token/:shareId`); any other segment takes a placeholder from the masked reading.
+	const routeWords = leadingRouteWords(routedParts);
 	const parts = maskedParts.length === routedParts.length && parsedParts.length === routedParts.length
-		? routedParts.map((part, index) => (index > routeMask && part === parsedParts[index] && maskedParts[index]!.startsWith(":") ? maskedParts[index]! : part))
+		? routedParts.map((part, index) => (index >= routeWords && part === parsedParts[index] && maskedParts[index]!.startsWith(":") ? maskedParts[index]! : part))
 		: routedParts;
 	// Nothing new masked (the readings differ only in folded slashes): keep the masked reading as it was.
 	if (parts.join("/") === maskedParts.join("/")) return masked;
@@ -178,10 +187,21 @@ function withRouteMasks(masked: string, parsed: string): string {
 function maskedUrl(raw: string): URL {
 	// The parser drops tab, CR and LF wherever they stand, so the invite mask must read the value without them.
 	const value = raw.replace(/[\t\n\r]/g, "");
+	const parsed = new URL(value, LOCAL_ORIGIN);
 	// Invites are masked before parsing too: masking another route can remove the words that mark one.
-	const url = new URL(maskInvites(value), LOCAL_ORIGIN);
+	// A route in the user-info part (`https://rooms%2Fjoin%2F<t>@host/...`) masks to a value that no longer
+	// parses; the path is then masked from the value as written.
+	let url: URL;
+	try {
+		url = new URL(maskInvites(value), LOCAL_ORIGIN);
+	} catch {
+		url = new URL(value, LOCAL_ORIGIN);
+	}
+	// Credentials never belong in analytics, and an invite route can hide there.
+	url.username = "";
+	url.password = "";
 	url.pathname = analyticsPath(url.pathname);
-	url.pathname = withRouteMasks(url.pathname, new URL(value, LOCAL_ORIGIN).pathname);
+	url.pathname = withRouteMasks(url.pathname, parsed.pathname);
 	if (!DOUBLED_ROOT.test(value)) return url;
 	const path = `/${url.host}${url.pathname}`;
 	const masked = privatePath(path);
@@ -201,7 +221,8 @@ export function analyticsUrl(value: unknown): unknown {
 		url.hash = "";
 		return url.origin === LOCAL_ORIGIN ? url.pathname : url.toString();
 	} catch {
-		return value.split(/[?#]/, 1)[0];
+		// Not a URL even as written (`https://u:p\rooms\join\<t>@h/`): masked as text.
+		return maskInvites(value.split(/[?#]/, 1)[0]!);
 	}
 }
 
