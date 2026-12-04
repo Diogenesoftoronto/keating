@@ -114,6 +114,15 @@ it("still completes on this page when the tab cannot save, and does not fall bac
 	expect(signInReturnSearch().toString()).toBe("");
 });
 
+it("treats the return address the way the router does, without regard to case", () => {
+	const browser = tab();
+	browser.open("http://localhost/NotOrganic/Callback/?invite=INV-123&confirmed=1");
+	expect(onSignInReturn()).toBe(true);
+	captureSignInReturn();
+	expect(browser.href()).toBe("http://localhost/NotOrganic/Callback/");
+	expect(signInReturnSearch().get("invite")).toBe("INV-123");
+});
+
 it("leaves every other page's address alone", () => {
 	const browser = tab();
 	for (const href of ["http://localhost/chat?invite=INV-123&code=c", "http://localhost/notorganic/callback/extra?code=c", "http://localhost/pricing#plans"]) {

@@ -3,7 +3,8 @@
  * a support reference and the learner's destination. The entry imports this module before
  * analytics and the router, so they only ever see the bare path. The values stay in this tab.
  */
-const RETURN_PATH = /^\/notorganic\/callback\/?$/;
+// The router matches paths without regard to case, so this does too.
+const RETURN_PATH = /^\/notorganic\/callback\/?$/i;
 const STORAGE_KEY = "keating.notorganic.sign-in-return.v1";
 /** Stale-build recovery reloads the current address with this marker; it is not a new return. */
 const RELOAD_MARKER = "keating-refresh";
