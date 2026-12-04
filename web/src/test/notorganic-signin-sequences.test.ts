@@ -472,9 +472,10 @@ class Browser {
 		} else if (outcome === "ok" && prior) {
 			const id = this.nextId;
 			const expectedToken = `fixture-${this.seed}-access-${id}`;
-			this.check("08/rotate", result.value?.accessToken === expectedToken && result.value?.returnTo === prior.returnTo
+			// KQ-017: the sign-in destination was spent by the callback; a renewal never brings it back.
+			this.check("08/rotate", result.value?.accessToken === expectedToken && result.value?.returnTo === undefined
 				&& result.value?.id === beforeSession?.id && result.value?.refreshToken !== beforeSession?.refreshToken,
-				"refresh did not rotate credentials or retain the session ID and destination");
+				"refresh did not rotate credentials or retain the session ID, or carried a sign-in destination");
 			this.session = this.rotated(prior, id);
 		} else if (outcome !== "ok") {
 			this.check("08/refresh-proof", !result.value, "failed or unproved refresh returned a usable session");
@@ -718,8 +719,9 @@ class Browser {
 			this.check(`10/live-after-${status[code]}`, denied !== code, "verification-denied token remained live or was restored");
 		}
 		this.check("09/live-after-cancellation", denied !== "cancelled", "cancelled token remained live or was restored");
-		this.check("07/session-identity", !this.session || (session?.accessToken === this.session.token && session.returnTo === this.session.returnTo),
-			"current session or its destination was replaced");
+		// KQ-017: the long-lived session never stores the destination, which can hold an invite token.
+		this.check("07/session-identity", !this.session || (session?.accessToken === this.session.token && session.returnTo === undefined),
+			"current session was replaced or stored its sign-in destination");
 	}
 }
 

@@ -204,9 +204,14 @@ function readSession(): NotOrganicProviderSession | null {
 	return record && "accessToken" in record ? record : null;
 }
 
+/** The destination can carry a course or room invite token: it never goes into the long-lived session. */
+function withoutDestination({ returnTo: _destination, ...session }: NotOrganicProviderSession): NotOrganicProviderSession {
+	return session;
+}
+
 function writeSession(session: SessionRecord): void {
 	const storage = sessionStore();
-	storage.setItem(SESSION_KEY, JSON.stringify(session));
+	storage.setItem(SESSION_KEY, JSON.stringify("accessToken" in session ? withoutDestination(session) : session));
 	volatileRenewalRecovery.delete(storage);
 }
 
@@ -631,7 +636,8 @@ export class NotOrganicPublicClient {
 		const { authorizationFailure, authorizationTokenFailure, isVerificationOverlap } = await import("./authorization-contract");
 		const failureOptions = {
 			authority: this.config.authorizationUrl,
-			continuation: { returnTo: safeAuthorizationReturnTo(current.returnTo) },
+			// As verificationRecovery: the sign-in destination was spent when the callback navigated.
+			continuation: { returnTo: "/chat" },
 			fallback: "Not Organic could not renew your session. Check your connection and try again.",
 			status: response.status,
 			supportId: response.headers.get("x-notorganic-support-id"),
@@ -697,7 +703,9 @@ export class NotOrganicPublicClient {
 				const session = readSession();
 				const now = Date.now();
 				if (session && receipt.sessionId && session.id === receipt.sessionId
-					&& (accessValid(session, now) || refreshValid(session, now))) return session;
+					&& (accessValid(session, now) || refreshValid(session, now))) {
+					return receipt.returnTo ? { ...session, returnTo: receipt.returnTo } : session;
+				}
 			}
 		}
 		if (!transaction) {
@@ -774,7 +782,8 @@ export class NotOrganicPublicClient {
 		}
 		writeSession(session);
 		if (consumedInvite) this.markInviteRetired(consumedInvite, "redeemed");
-		writeJson(RECEIPT_KEY, { state: transaction.state, issuer: transaction.issuer, clientId: transaction.clientId, redirectUri: transaction.redirectUri, createdAt: transaction.createdAt, codeHash, sessionId: session.id! } satisfies AuthorizationReceipt);
+		// A reloaded callback in this tab still returns to the destination; the receipt is tab-scoped and short-lived.
+		writeJson(RECEIPT_KEY, { state: transaction.state, issuer: transaction.issuer, clientId: transaction.clientId, redirectUri: transaction.redirectUri, createdAt: transaction.createdAt, codeHash, sessionId: session.id!, ...(session.returnTo ? { returnTo: session.returnTo } : {}) } satisfies AuthorizationReceipt);
 		requireBrowserStorage().removeItem(TRANSACTION_KEY);
 		return session;
 	}

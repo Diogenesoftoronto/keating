@@ -746,7 +746,32 @@ describe("Not Organic public client", () => {
 		expect(proofClaims(refresh.headers.get("dpop"))).toMatchObject({ htm: "POST", htu: "https://provider.test/v1/public/device/token", ath: await sha256("refresh-1") });
 		expect(calls.filter(call => call.url.endsWith("/v1/wallet")).map(call => call.headers.get("authorization"))).toEqual(["DPoP access-2", "DPoP access-2"]);
 		const renewed = client.getSession()!;
-		expect(renewed).toMatchObject({ accessToken: "access-2", refreshToken: "refresh-2", id: signedIn.id, returnTo: "/chat" });
+		expect(renewed).toMatchObject({ accessToken: "access-2", refreshToken: "refresh-2", id: signedIn.id });
+		expect(renewed.returnTo).toBeUndefined();
+	});
+
+	it("keeps a course invite destination out of the long-lived session, including one an earlier build saved (KQ-017)", async () => {
+		installBrowser();
+		const destination = "/courses/join/course-invite-fixture";
+		const fetcher = stubFetch(async input => {
+			const url = String(input);
+			if (url.endsWith("/v1/public/token")) return deviceToken("access-1", "refresh-1");
+			if (url.endsWith("/v1/public/device/token")) return deviceToken("access-2", "refresh-2");
+			return Response.json({ ok: true });
+		});
+		const client = new NotOrganicPublicClient(config, fetcher);
+		const search = callback(await client.authorizationUrl(destination));
+		const stored = () => localStorage.getItem("keating.notorganic.session")!;
+		// The callback still goes to the destination, and so does a reload of it in this tab.
+		expect((await client.completeAuthorization(search)).returnTo).toBe(destination);
+		expect((await new NotOrganicPublicClient(config, fetcher).completeAuthorization(search)).returnTo).toBe(destination);
+		expect(stored()).not.toContain("course-invite-fixture");
+		// A session saved by an earlier build drops it at its next renewal.
+		localStorage.setItem("keating.notorganic.session", JSON.stringify({ ...JSON.parse(stored()), returnTo: destination }));
+		expireAccess();
+		await client.request("/v1/wallet");
+		expect(JSON.parse(stored())).toMatchObject({ accessToken: "access-2", refreshToken: "refresh-2" });
+		expect(stored()).not.toContain("course-invite-fixture");
 	});
 
 	it("refreshes current capabilities once and adopts only the provider response", async () => {
