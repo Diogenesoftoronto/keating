@@ -123,6 +123,25 @@ describe("live visual input controls", () => {
 		expect(ended).toContain("Keating · ended");
 	});
 
+	test("a session the provider closed says disconnected, keeps its captions, and leaves End", () => {
+		const call = session("gemini-live");
+		call.speechState = "closed";
+		call.audioBlocked = true;
+		call.transcript = {turns: [], draft: {user: "and what about", assistant: ""}};
+		const html = renderToStaticMarkup(<LiveConversation session={call}/>);
+		expect(html).toContain("Disconnected");
+		expect(html).toContain("Keating · not connected");
+		expect(html).toContain("and what about");
+		expect(html).toContain("End saves this conversation");
+		expect(html).not.toContain("Keating is listening");
+		expect(html).not.toContain("Tap to enable sound");
+		expect(html).toMatch(/<button disabled=""[^>]*aria-label="Mute your microphone"/);
+		expect(html).toMatch(/<button disabled=""[^>]*aria-label="Turn your camera on"/);
+		call.videoSource = "camera";
+		expect(renderToStaticMarkup(<LiveConversation session={call}/>)).not.toMatch(/<button disabled=""[^>]*aria-label="Turn your camera off"/);
+		expect(html).toContain(">End<");
+	});
+
 	test("an interrupted session keeps its transcript and all applicable recovery actions", () => {
 		const call = session("gemini-live");
 		call.phase = "failed";

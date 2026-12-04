@@ -388,13 +388,13 @@ export function useLiveSession(options: UseLiveSessionOptions): LiveSessionContr
 
 	// Clock and frame counter, on one tick.
 	useEffect(() => {
-		if (phase !== "live") return;
+		if (phase !== "live" || speechState === "closed") return;
 		const timer = setInterval(() => {
 			setElapsedMs(Date.now() - startedAtRef.current);
 			setFramesSent(sessionRef.current?.framesSent ?? 0);
 		}, 1000);
 		return () => clearInterval(timer);
-	}, [phase]);
+	}, [phase, speechState]);
 
 	const enableAudio = useCallback(() => { void enableSpeechOutput(); }, []);
 

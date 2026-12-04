@@ -32,6 +32,14 @@ export function fakeLiveGateway(): Plugin {
 
 	async function script(socket: WebSocket, send: (event: Record<string, unknown>) => void) {
 		await sleep(2500);
+		// The provider ends the call while the learner is mid-sentence.
+		if (scenario === "provider-closes" || scenario === "network-drops") {
+			send({ type: "session.input_transcript.delta", delta: "What is a " });
+			await sleep(1500);
+			if (scenario === "provider-closes") send({ type: "session.closed", usage: { seconds: 4 } });
+			else socket.terminate();
+			return;
+		}
 		send({ type: "session.input_transcript.delta", delta: "What is a " });
 		await sleep(150);
 		send({ type: "session.input_transcript.delta", delta: "derivative?" });

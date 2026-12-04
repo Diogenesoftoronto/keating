@@ -75,27 +75,32 @@ export default function LiveConversation({session, diagnostics, connectEmbeddedS
 	const screen = embedded ? Boolean(host?.screenOn) : session.videoSource === "screen";
 	const failed = session.phase === "failed";
 	const live = session.phase === "live";
+	// Closed by the provider; the surface stays until End saves the conversation.
+	const disconnected = live && session.speechState === "closed";
+	const connected = live && !disconnected;
 	const tools = session.tools.filter(tool => tool.status === "running");
 	const stage = liveStage({phase: session.phase, speechState: session.speechState, muted, toolRunning: tools.length > 0,
 		awaitingReply: session.awaitingReply, audioBlocked: session.audioBlocked});
 	const visualState = stage.visual;
 	const stageState = stage.label;
-	const status = live ? "Live" : failed ? "Not connected" : session.phase === "ended" ? "Ended" : "Connecting…";
+	const status = disconnected ? "Disconnected" : live ? "Live" : failed ? "Not connected" : session.phase === "ended" ? "Ended" : "Connecting…";
 	const actions: Action[] = [{id: "mic", label: muted ? "Unmute your microphone" : "Mute your microphone",
-		glyph: muted ? "micoff" : "mic", onSelect: embedded ? () => host?.toggleMicrophone() : session.toggleMic, disabled: embedded ? !host?.ready : !live}];
+		glyph: muted ? "micoff" : "mic", onSelect: embedded ? () => host?.toggleMicrophone() : session.toggleMic, disabled: embedded ? !host?.ready : !connected}];
 	if (embedded || session.videoCapable) {
 		const disabled = embedded ? !host?.ready : session.videoStarting || failed;
 		actions.push({id: "camera", label: camera ? "Turn your camera off" : "Turn your camera on", glyph: camera ? "camera" : "cameraoff",
-			onSelect: embedded ? () => host?.toggleCamera() : () => camera ? session.stopVideo() : session.startVideo("camera"), disabled});
+			onSelect: embedded ? () => host?.toggleCamera() : () => camera ? session.stopVideo() : session.startVideo("camera"),
+			// A camera still on can always be turned off.
+			disabled: disabled || (!embedded && disconnected && !camera)});
 		actions.push({id: "screen", label: screen ? "Stop sharing your screen" : "Share your screen", glyph: "screen",
 			onSelect: embedded ? () => host?.toggleScreen() : () => screen ? session.stopVideo() : session.startVideo("screen"),
-			disabled: disabled || Boolean(embedded && !host?.screenShareSupported),
+			disabled: disabled || (!embedded && disconnected && !screen) || Boolean(embedded && !host?.screenShareSupported),
 			description: embedded && host && !host.screenShareSupported ? "Screen sharing is unavailable in this browser" : undefined});
 	}
 	if (embedded || camera) actions.push({id: "flip", label: "Flip your camera", glyph: "refresh",
-		onSelect: embedded ? () => host?.flipCamera() : session.flipCamera, disabled: embedded ? !host?.ready || !camera : session.videoStarting});
+		onSelect: embedded ? () => host?.flipCamera() : session.flipCamera, disabled: embedded ? !host?.ready || !camera : session.videoStarting || disconnected});
 	if (!embedded && session.imageCapable) actions.push({id: "photo", label: session.imageSending ? "Preparing image…" : "Add an image",
-		glyph: "image", onSelect: () => imageInputRef.current?.click(), disabled: session.imageSending || !live});
+		glyph: "image", onSelect: () => imageInputRef.current?.click(), disabled: session.imageSending || !connected});
 	const {turns, draft} = session.transcript;
 	const failure = failed ? session.failure : session.notice;
 	return <div className="lv-session">
@@ -115,17 +120,18 @@ export default function LiveConversation({session, diagnostics, connectEmbeddedS
 					<span>{screen ? "Sharing your screen" : camera ? "Your camera is on" : "Your camera is off"}</span></div>}
 				{tools.length > 0 && <Loading className="lv-tool" size="inline" label={`Working on ${tools.map(t => t.name).join(", ")}…`} />}
 			</section>
-			{live && session.audioBlocked && <div className="lv-sound" role="alert">
+			{connected && session.audioBlocked && <div className="lv-sound" role="alert">
 				<p><strong>Keating's voice is blocked.</strong> Your browser will not play sound until you allow it. Captions still work.</p>
 				<Button variant="primary" glyph="speaker" onClick={session.enableAudio}>Tap to enable sound</Button>
 			</div>}
-			<div className="lv-controls"><div className="lv-clock">{visualState === "connecting" ? <Loading size="inline" label={status}/> : <><StatusDot tone={failed ? "bad" : live ? "ok" : "idle"} aria-hidden="true"/>{status}</>}
+			<div className="lv-controls"><div className="lv-clock">{visualState === "connecting" ? <Loading size="inline" label={status}/> : <><StatusDot tone={failed ? "bad" : connected ? "ok" : "idle"} aria-hidden="true"/>{status}</>}
 				{live && <time>{formatElapsed(session.elapsedMs)}</time>}</div>
 				{actions.map((a,i) => <span className={i >= 2 && actions.length > 3 ? "lv-extra" : undefined} key={a.id} title={a.description}>
 					<IconButton glyph={a.glyph} label={a.label} aria-description={a.description} disabled={a.disabled} onClick={a.onSelect}/></span>)}
 				{actions.length > 3 && <Menu className="lv-more" label="More call controls" trigger={<IconButton glyph="more" label="More call controls"/>} items={actions.slice(2)}/>}
 				<Button glyph="hangup" className="lv-end k-lift" onClick={session.end}>End</Button>
 			</div>
+			{disconnected && <p className="lv-failure" role="status">The call has disconnected. End saves this conversation.</p>}
 			{!embedded && session.imageCapable && <input hidden ref={imageInputRef} type="file" accept={LIVE_IMAGE_ACCEPT} aria-label="Choose a still image" onChange={event => {
 				const file = event.currentTarget.files?.[0]; event.currentTarget.value = ""; if (file) void session.shareImage(file);
 			}}/>}
@@ -138,7 +144,7 @@ export default function LiveConversation({session, diagnostics, connectEmbeddedS
 			<section className="lv-said" aria-label="Transcript">
 				<div ref={transcriptRef} hidden={!captions} className="lv-lines" tabIndex={0}>
 					{!turns.length && !draft.user && !draft.assistant && <EmptyState heading={failed || session.phase === "ended" ? "Nothing was said." :
-						live && !muted ? "Say something to begin — Keating is listening." : "No transcript yet."} />}
+						connected && !muted ? "Say something to begin — Keating is listening." : "No transcript yet."} />}
 					{turns.map((t,i) => <div key={i}><TranscriptLine speaker="You" text={t.user}/><TranscriptLine speaker="Keating" text={t.assistant}/></div>)}
 					<div aria-live="polite"><TranscriptLine speaker="You" text={draft.user} draft/><TranscriptLine speaker="Keating" text={draft.assistant} draft/></div>
 				</div>

@@ -111,6 +111,20 @@ describe("live stage", () => {
 		expect(liveStage({ ...base, audioBlocked: true, awaitingReply: true }).label).toBe("sound is off");
 	});
 
+	// A session the provider has closed, while the learner has not pressed End:
+	//
+	//   | provider side             | stage         | header       | clock | mic      | transcript | End   |
+	//   | ends the session normally | not connected | Disconnected | stops | disabled | kept       | saves |
+	//   | ends it with an error     | the same, plus the error card as before                        |
+	//   | the network drops         | the same as with an error                                      |
+	//   | learner is mid-sentence   | the same; the unfinished caption stays and is saved            |
+	it("never shows listening, thinking or speaking once the session has closed", () => {
+		const closed = { ...base, speechState: "closed" as const };
+		for (const extra of [{}, { awaitingReply: true }, { toolRunning: true }, { muted: true }, { audioBlocked: true }]) {
+			expect(liveStage({ ...closed, ...extra })).toEqual({ visual: "idle", label: "not connected" });
+		}
+	});
+
 	it("keeps connection and mute states readable", () => {
 		expect(liveStage({ ...base, phase: "connecting" })).toEqual({ visual: "connecting", label: "connecting" });
 		// Handed over, but the provider cannot hear the learner yet.

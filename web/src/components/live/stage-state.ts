@@ -32,6 +32,8 @@ export function liveStage(input: LiveStageInput): LiveStage {
 	const { phase, speechState, muted, toolRunning, awaitingReply, audioBlocked } = input;
 	if (phase === "failed") return { visual: "idle", label: "not connected" };
 	if (phase === "ended") return { visual: "idle", label: "ended" };
+	// The provider is gone and End has not been pressed: nothing is being captured.
+	if (speechState === "closed") return { visual: "idle", label: "not connected" };
 	if (phase !== "live") return { visual: "connecting", label: "connecting" };
 	if (toolRunning) return { visual: "working", label: "working on it" };
 	// Providers that notice the block never report "speaking", so this cannot

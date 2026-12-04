@@ -8,7 +8,8 @@
 //
 // Scenarios: click, autostart (no user gesture at all), autostart-held (a browser
 // that holds the playback context until a tap), slow-mic (the permission answer
-// takes 3 s), captions-only, and for the video surface (local Daily stand-in):
+// takes 3 s), captions-only, provider-closes and network-drops (mid-sentence), and
+// for the video surface (local Daily stand-in):
 // tavus-grant, tavus-deny-camera.
 //
 // The page records its own samples: every Playwright evaluate counts as a user
@@ -30,7 +31,7 @@ const here = path.dirname(fileURLToPath(import.meta.url));
 
 const BASE = process.env.VOICE_BASE ?? "http://127.0.0.1:5199";
 const OUT = process.env.VOICE_OUT ?? "/tmp/voice-evidence";
-const scenarios = process.argv.slice(2).length ? process.argv.slice(2) : ["click", "autostart", "autostart-held", "slow-mic", "captions-only", "tavus-grant", "tavus-deny-camera"];
+const scenarios = process.argv.slice(2).length ? process.argv.slice(2) : ["click", "autostart", "autostart-held", "slow-mic", "captions-only", "provider-closes", "network-drops", "tavus-grant", "tavus-deny-camera"];
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 const LOOPBACK = ["localhost", "127.0.0.1", "[::1]"];
 const refuse = (why) => { console.error(`refusing to run: ${why}`); process.exit(2); };
@@ -125,7 +126,8 @@ function instrument({ holdPlayback, scriptProcessor, micDelayMs }) {
 }
 
 async function run(scenario) {
-	await local(`/__voice/scenario?name=${scenario === "captions-only" ? "captions-only" : "reply"}`);
+	const drops = scenario === "provider-closes" || scenario === "network-drops";
+	await local(`/__voice/scenario?name=${scenario === "captions-only" || drops ? scenario : "reply"}`);
 	const autostart = scenario.startsWith("autostart");
 	const policy = process.env.VOICE_AUTOPLAY;
 	const browser = await chromium.launch({
@@ -157,11 +159,27 @@ async function run(scenario) {
 			if (await button.isVisible()) { await shot("4-blocked"); await button.click(); tapped = true; await sleep(700); await shot("5-after-tap"); }
 		}
 		await sleep(3500);
+		let afterEnd = null;
+		if (drops) {
+			await shot("4-disconnected");
+			const read = () => page.evaluate(() => ({
+				label: document.querySelector(".lv-speaker")?.textContent?.replace("Keating · ", "") ?? null,
+				clock: document.querySelector(".lv-clock")?.textContent ?? null,
+				mic: document.querySelector('[aria-label="Mute your microphone"]')?.disabled ?? null,
+				captions: [...document.querySelectorAll(".lv-utterance")].map((node) => node.textContent),
+			}));
+			const first = await read();
+			await sleep(2500);
+			const second = await read();
+			await page.getByRole("button", { name: "End" }).click();
+			await sleep(1500);
+			afterEnd = { first, second, saved: await page.evaluate(() => window.__voiceEnded ?? null) };
+		}
 		const samples = await page.evaluate(() => window.__samples);
 		const getUserMedia = await page.evaluate(() => window.__getUserMedia);
 		const mic = await page.evaluate(() => ({ grantedMs: window.__micGrantedMs ?? null, startedMs: window.__captureStartedMs ?? null, path: window.__capturePath ?? "none" }));
 		const trace = await (await local("/__voice/trace")).json();
-		return { samples, getUserMedia, mic, trace, tapped, errors };
+		return { samples, getUserMedia, mic, trace, tapped, errors, afterEnd };
 	} finally {
 		await browser.close();
 	}
@@ -220,7 +238,7 @@ const sequence = (samples) => samples.map((s) => s.label).filter((label, i, all)
 
 const autostart = (scenario) => scenario.startsWith("autostart");
 
-function expectations(scenario, { samples, getUserMedia, mic, trace, tapped, errors }) {
+function expectations(scenario, { samples, getUserMedia, mic, trace, tapped, errors, afterEnd }) {
 	const labels = sequence(samples);
 	const last = samples.at(-1);
 	const checks = {
@@ -229,9 +247,18 @@ function expectations(scenario, { samples, getUserMedia, mic, trace, tapped, err
 		"never said listening before capture started": mic.startedMs !== null && !samples.some((s) => s.label === "listening" && s.ms < mic.startedMs),
 		"no page errors": errors.length === 0,
 		"only the microphone was requested": getUserMedia.length > 0 && getUserMedia.every((c) => !c.video),
-		"exactly one learner caption and one Keating caption": last?.captions.length === 2,
-		"thinking was shown between listening and the reply": labels.includes("thinking") && labels.indexOf("thinking") > labels.indexOf("listening"),
 	};
+	if (afterEnd) {
+		return Object.assign(checks, {
+			"says not connected": afterEnd.second.label === "not connected" && /Disconnected/.test(afterEnd.second.clock),
+			"the clock stopped": afterEnd.first.clock === afterEnd.second.clock,
+			"the microphone button is disabled": afterEnd.second.mic === true,
+			"the unfinished caption stayed": afterEnd.second.captions.length === 1 && afterEnd.second.captions[0].includes("What is a"),
+			"End saved it": JSON.stringify(afterEnd.saved ?? "").includes("What is a"),
+		});
+	}
+	checks["exactly one learner caption and one Keating caption"] = last?.captions.length === 2;
+	checks["thinking was shown between listening and the reply"] = labels.includes("thinking") && labels.indexOf("thinking") > labels.indexOf("listening");
 	if (scenario === "slow-mic") checks["said connecting while the permission answer was pending"] = samples.some((s) => s.label === "connecting" && s.ms > 1000 && s.ms < mic.grantedMs);
 	if (autostart(scenario)) checks["no user gesture while the reply arrived"] = !samples.some((s) => s.activated && s.captions.length < 2);
 	if (scenario === "captions-only") {
