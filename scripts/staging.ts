@@ -20,6 +20,19 @@ export function stagingSourcePath(path: string): boolean {
   if (path.startsWith("web/artwork/")) return false;
   if (path.split("/").some(part => part === ".." || part.startsWith(".env") || ["node_modules", "dist", ".output", ".git", ".keating", "styled-system"].includes(part))) return false;
   if (/\.(?:pem|key|p12|pfx|log|sqlite|db)$/i.test(path)) return false;
+  // The hosted prebuild checks the NodePod mirror before producing either target.
+  if (path.startsWith("src/core/") || path.startsWith("pi/prompts/")) {
+    return /\.(?:ts|md|py|sh|txt)$/.test(path) && !/\.(?:test|spec)\.ts$/.test(path);
+  }
+  if ([
+    "scripts/generate-nodepod-boot-files.ts",
+    "src/judgement/calibration-artifact.ts",
+    "src/judgement/cli-lesson-plan.ts",
+    "src/judgement/cli-prompt-evaluation.ts",
+    "src/judgement/cli-prompt-evolution.ts",
+    "src/judgement/cli-readiness.ts",
+    "src/observability/types.ts",
+  ].includes(path)) return true;
   return ["Dockerfile.web", "railway.toml", ".dockerignore", "desktop/src/navigation.ts", "media.manifest.json", "scripts/media.ts"].includes(path)
     || ["web/", "shared/", "packages/learner-contracts/", "packages/agent-runtime/", "packages/runtime-config/", "packages/p2p-core/", "spikes/flue-host/src/"].some(prefix => path.startsWith(prefix))
     || ["spikes/flue-host/package.json", "spikes/flue-host/bun.lock"].includes(path);

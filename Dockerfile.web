@@ -32,7 +32,11 @@ COPY packages/p2p-core/src ./src
 WORKDIR /app
 # Inputs for the NodePod source mirror checked by the web prebuild.
 COPY scripts/generate-nodepod-boot-files.ts ./scripts/generate-nodepod-boot-files.ts
-COPY src/ ./src/
+COPY src/core/ ./src/core/
+COPY src/judgement/calibration-artifact.ts src/judgement/cli-lesson-plan.ts \
+     src/judgement/cli-prompt-evaluation.ts src/judgement/cli-prompt-evolution.ts \
+     src/judgement/cli-readiness.ts ./src/judgement/
+COPY src/observability/types.ts ./src/observability/types.ts
 COPY pi/prompts/ ./pi/prompts/
 COPY shared/ ./shared/
 COPY desktop/src/navigation.ts ./desktop/src/navigation.ts

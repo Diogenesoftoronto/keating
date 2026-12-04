@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, test } from "bun:test";
-import { chmodSync, copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { chmodSync, copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, symlinkSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
 import { spawnSync } from "node:child_process";
@@ -149,6 +149,26 @@ describe("staging upload snapshots", () => {
     rmSync(join(root, "web/src"), { recursive: true });
     symlinkSync(external, join(root, "web/src"));
     await expect(makeStagingSnapshot(root, snapshot("upload"))).rejects.toThrow(/symlink|outside|contain/i);
+  });
+
+  test("copies each local Docker input into the snapshot used for staging and promotion", async () => {
+    const { root, write, snapshot } = fixture();
+    const repo = join(import.meta.dir, "..");
+    const dockerfile = readFileSync(join(repo, "Dockerfile.web"), "utf8").replace(/\\\r?\n/g, " ");
+    const inputs = new Set<string>();
+    for (const [, args] of dockerfile.matchAll(/^COPY (?!--from=)(.+)$/gm)) {
+      for (const source of args!.trim().split(/\s+/).slice(0, -1)) {
+        const path = statSync(join(repo, source)).isDirectory() ? join(source, "snapshot-fixture.ts") : source;
+        inputs.add(path);
+        write(path, path);
+      }
+    }
+    const excluded = ["src/cli/main.ts", "src/core/.npmrc", "pi/prompts/.env", "src/judgement/transport.ts", "src/observability/arize.ts", "pi/skills/private.md"];
+    for (const path of excluded) write(path, "outside the hosted build");
+    const destination = snapshot("hosted-build");
+    await makeStagingSnapshot(root, destination);
+    for (const path of inputs) expect(readFileSync(join(destination, path), "utf8")).toBe(path);
+    for (const path of excluded) expect(existsSync(join(destination, path)), path).toBe(false);
   });
 
   test("source allowlist covers Docker inputs and rejects traversal", () => {
