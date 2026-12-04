@@ -37,7 +37,11 @@ const PRIVATE_ROUTE_PATTERNS: ReadonlyArray<[RegExp, string]> = [
 	[/^\/usage\/evolution\/[^/]+/i, "/usage/evolution/:evolutionId"],
 ];
 
-/** Invite routes inside any text, including percent-encoded copies of them in another URL. */
+/**
+ * Invite routes inside any text, including percent-encoded copies of them in another URL.
+ * Nothing else is looked for there: a percent-encoded copy of a sign-in URL or its parameters,
+ * or of another private route, inside other text or a path segment stays as it is.
+ */
 const EMBEDDED_INVITE = /((?:\/|%(?:25)*2F)(?:rooms(?:\/|%(?:25)*2F)(?:join|invites)|courses(?:\/|%(?:25)*2F)join)(?:\/|%(?:25)*2F))[^/?#&%\s"'<>\\]+/gi;
 /** An absolute URL with an authority, or a path from the root. */
 const URL_VALUE = /^(?:[a-z][a-z\d+.-]*:\/\/|\/)\S*$/i;
@@ -72,18 +76,34 @@ export function analyticsPath(pathname: string): string {
 	return pathname;
 }
 
-/** A `$pathname` such as `//s/id`: no dot or port in what would be a host name, so it is a path. */
-const DOUBLED_ROOT = /^\/{2,}(?=[^/.:]*(?:\/|$))/;
+const LOCAL_ORIGIN = "https://keating.invalid";
+/** `//x/...` is a URL on the host `x` to a URL parser, and a path with a doubled slash to the router. */
+const DOUBLED_ROOT = /^[/\\]{2}/;
+
+/**
+ * Parses a URL or path and masks its route. A value with a doubled root is masked under both
+ * readings, since nothing says which was meant; it becomes a path if the path reading is private.
+ */
+function maskedUrl(value: string): URL {
+	const url = new URL(value, LOCAL_ORIGIN);
+	url.pathname = analyticsPath(url.pathname);
+	if (!DOUBLED_ROOT.test(value)) return url;
+	const path = `/${url.host}${url.pathname}`;
+	const masked = analyticsPath(path);
+	if (masked === path) return url;
+	const local = new URL(masked, LOCAL_ORIGIN);
+	local.search = url.search;
+	return local;
+}
 
 /** Remove query strings, hashes, share IDs, invite tokens, and course IDs. */
 export function analyticsUrl(value: unknown): unknown {
 	if (typeof value !== "string" || !value) return value;
 	try {
-		const url = new URL(value.replace(DOUBLED_ROOT, "/"), "https://keating.invalid");
-		url.pathname = analyticsPath(url.pathname);
+		const url = maskedUrl(value);
 		url.search = "";
 		url.hash = "";
-		return url.origin === "https://keating.invalid" ? url.pathname : url.toString();
+		return url.origin === LOCAL_ORIGIN ? url.pathname : url.toString();
 	} catch {
 		return value.split(/[?#]/, 1)[0];
 	}
@@ -116,14 +136,13 @@ const eventText = (value: string) => maskInvites(URL_VALUE.test(value) ? String(
 function storedText(value: string): string {
 	if (!URL_VALUE.test(value)) return maskInvites(value);
 	try {
-		const url = new URL(value.replace(DOUBLED_ROOT, "/"), "https://keating.invalid");
-		url.pathname = analyticsPath(url.pathname);
+		const url = maskedUrl(value);
 		for (const [name, param] of [...url.searchParams]) {
 			// `<masked>` marks a click id posthog-js has already redacted.
 			if (!/^(utm_\w+|gad_source|mc_cid)$/.test(name) && param !== "<masked>") url.searchParams.delete(name);
 		}
 		url.hash = "";
-		return maskInvites(url.origin === "https://keating.invalid" ? `${url.pathname}${url.search}` : url.toString());
+		return maskInvites(url.origin === LOCAL_ORIGIN ? `${url.pathname}${url.search}` : url.toString());
 	} catch {
 		return maskInvites(value.split(/[?#]/, 1)[0]);
 	}

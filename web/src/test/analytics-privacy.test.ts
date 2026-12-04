@@ -92,6 +92,41 @@ describe("PostHog analytics privacy", () => {
 		expect(analyticsUrl("//cdn.example.test/app.js?v=1")).toBe("https://cdn.example.test/app.js");
 	});
 
+	// `//x/...` is a URL on the one-label host `x`; `//rooms/...` can also be a pathname with a doubled slash.
+	const SYNTHETIC = "synthetic-token";
+	for (const [value, masked] of [
+		["//rooms/join/synthetic-token", "/rooms/join/:token"],
+		["//Rooms/Join/synthetic-token", "/rooms/join/:token"],
+		["//x/rooms/join/synthetic-token", "https://x/rooms/join/:token"],
+		["//x/Rooms/Join/synthetic-token", "https://x/rooms/join/:token"],
+		["///x/rooms/join/synthetic-token", "https://x/rooms/join/:token"],
+		["//x/api/rooms/invites/synthetic-token", "https://x/api/rooms/invites/:token"],
+		["//x/courses/join/synthetic-token", "https://x/courses/join/:token"],
+		["//x/api/courses/join/synthetic-token", "https://x/api/courses/join/:token"],
+		["//x/courses/synthetic-token", "https://x/courses/:courseId"],
+		["//x/s/synthetic-token", "https://x/s/:shareId"],
+		["//x/usage/evolution/synthetic-token", "https://x/usage/evolution/:evolutionId"],
+		["//x//s/synthetic-token", "https://x/s/:shareId"],
+		["//localhost:3000/s/synthetic-token", "https://localhost:3000/s/:shareId"],
+		// Private under both readings: neither copy may survive.
+		["//s/rooms/join/synthetic-token", "/s/:shareId/join/:token"],
+		["//courses/s/synthetic-token", "/courses/:courseId/:shareId"],
+		["/\\x/rooms/join/synthetic-token", "https://x/rooms/join/:token"],
+		["//rooms:443/join/synthetic-token", "/rooms/join/:token"],
+	] as const) {
+		test(`masks ${value} as a URL and as a pathname`, () => {
+			const withQuery = `${value}?from=email#top`;
+			expect(analyticsUrl(withQuery)).toBe(masked);
+			expect(sanitizeReplayRequest({ name: withQuery }).name).toBe(masked);
+			const event = sanitizePostHogEvent({ event: "$pageview", properties: { $pathname: value, $current_url: withQuery } } as any)!;
+			expect(JSON.stringify(event)).not.toContain(SYNTHETIC);
+			const store = { props: {} as Record<string, any>, register(values: object) { Object.assign(this.props, values); }, register_once(values: object) { Object.assign(this.props, values); } };
+			protectAnalyticsStore(store);
+			store.register({ $referrer: withQuery, $client_session_props: { props: { r: value, initialPathName: value } } });
+			expect(JSON.stringify(store.props)).not.toContain(SYNTHETIC);
+		});
+	}
+
 	test("keeps the rest of a masked path, and unmasked paths, as they were", () => {
 		expect(analyticsPath("/Courses/Course-123/Settings")).toBe("/courses/:courseId/Settings");
 		expect(analyticsPath("/rooms/join/private%2Ftoken")).toBe("/rooms/join/:token");
