@@ -32,9 +32,26 @@ const PRIVATE_ROUTE_PATTERNS: ReadonlyArray<[RegExp, string]> = [
 	[/^\/courses\/join\/[^/]+/, "/courses/join/:token"],
 	[/^\/rooms\/join\/[^/]+/, "/rooms/join/:token"],
 	[/^\/api\/rooms\/invites\/[^/]+/, "/api/rooms/invites/:token"],
+	[/^\/api\/courses\/join\/[^/]+/, "/api/courses/join/:token"],
 	[/^\/courses\/[^/]+/, "/courses/:courseId"],
 	[/^\/usage\/evolution\/[^/]+/, "/usage/evolution/:evolutionId"],
 ];
+
+/** Invite routes inside any text, including percent-encoded copies of them in another URL. */
+const EMBEDDED_INVITE = /((?:\/|%(?:25)*2F)(?:rooms(?:\/|%(?:25)*2F)(?:join|invites)|courses(?:\/|%(?:25)*2F)join)(?:\/|%(?:25)*2F))[^/?#&%\s"'<>\\]+/gi;
+/** An absolute URL with an authority, or a path from the root. */
+const URL_VALUE = /^(?:[a-z][a-z\d+.-]*:\/\/|\/)\S*$/i;
+/** Where posthog-js keeps the landing page and referrer. */
+const STORED_URL_KEYS = [
+	"$initial_person_info",
+	"$initial_referrer_info",
+	"$initial_campaign_params",
+	"$client_session_props",
+	"$referrer",
+	"$stored_person_properties",
+];
+
+const maskInvites = (text: string) => text.replace(EMBEDDED_INVITE, "$1:token");
 
 export function analyticsPath(pathname: string): string {
 	for (const [pattern, replacement] of PRIVATE_ROUTE_PATTERNS) {
@@ -57,6 +74,78 @@ export function analyticsUrl(value: unknown): unknown {
 	}
 }
 
+/**
+ * Applies `text` to every string and key in plain data. posthog-js puts URLs under
+ * many names (`$session_entry_*`, `$initial_*`, heatmap keys), so none are listed.
+ */
+function mapStrings(value: unknown, text: (value: string) => string): unknown {
+	if (typeof value === "string") return text(value);
+	if (Array.isArray(value)) return value.map((item) => mapStrings(item, text));
+	if (!value || typeof value !== "object") return value;
+	const prototype = Object.getPrototypeOf(value);
+	if (prototype !== Object.prototype && prototype !== null) return value;
+	const mapped: Record<string, unknown> = {};
+	for (const [key, item] of Object.entries(value)) {
+		const name = text(key);
+		// Replay snapshots mask their own URLs; rewriting recorded markup would break playback.
+		const next = key === "$snapshot_data" ? item : mapStrings(item, text);
+		const previous = mapped[name];
+		mapped[name] = Array.isArray(previous) && Array.isArray(next) ? [...previous, ...next] : next;
+	}
+	return mapped;
+}
+
+const eventText = (value: string) => maskInvites(URL_VALUE.test(value) ? String(analyticsUrl(value)) : value);
+
+/** Like `eventText`, but keeps the campaign parameters posthog-js later reads out of a stored URL. */
+function storedText(value: string): string {
+	if (!URL_VALUE.test(value)) return maskInvites(value);
+	try {
+		const url = new URL(value, "https://keating.invalid");
+		url.pathname = analyticsPath(url.pathname);
+		for (const [name, param] of [...url.searchParams]) {
+			// `<masked>` marks a click id posthog-js has already redacted.
+			if (!/^(utm_\w+|gad_source|mc_cid)$/.test(name) && param !== "<masked>") url.searchParams.delete(name);
+		}
+		url.hash = "";
+		return maskInvites(url.origin === "https://keating.invalid" ? `${url.pathname}${url.search}` : url.toString());
+	} catch {
+		return maskInvites(value.split(/[?#]/, 1)[0]);
+	}
+}
+
+function storedProperties(properties: Properties): Properties {
+	const sanitized: Properties = { ...properties };
+	for (const key of STORED_URL_KEYS) {
+		if (key in sanitized) sanitized[key] = mapStrings(sanitized[key], storedText) as Properties[string];
+	}
+	return sanitized;
+}
+
+interface AnalyticsStore {
+	props: Properties;
+	register(properties: Properties, days?: number): unknown;
+	register_once(properties: Properties, defaultValue?: unknown, days?: number): unknown;
+}
+
+/**
+ * posthog-js writes the landing URL to its storage and cookie, and sends it with
+ * `/flags` without calling `before_send`. Sanitize it on the way into storage.
+ */
+export function protectAnalyticsStore(store: AnalyticsStore | undefined): void {
+	if (!store) return;
+	const register = store.register.bind(store);
+	const registerOnce = store.register_once.bind(store);
+	store.register = (properties, days) => register(storedProperties(properties), days);
+	store.register_once = (properties, defaultValue, days) => registerOnce(storedProperties(properties), defaultValue, days);
+	// Rewrite what was stored before this call, including by an earlier visit.
+	const existing: Properties = {};
+	for (const key of STORED_URL_KEYS) {
+		if (store.props[key] !== undefined) existing[key] = store.props[key];
+	}
+	if (Object.keys(existing).length) store.register(existing);
+}
+
 export function sanitizeAnalyticsProperties(properties: Properties): Properties {
 	const sanitized: Properties = { ...properties };
 	for (const key of PRIVATE_CONTENT_PROPERTIES) delete sanitized[key];
@@ -71,11 +160,7 @@ export function sanitizeAnalyticsProperties(properties: Properties): Properties 
 		});
 	}
 
-	for (const key of ["$current_url", "$referrer", "$pathname", "$prev_pageview_pathname"]) {
-		if (key in sanitized) sanitized[key] = analyticsUrl(sanitized[key]);
-	}
-
-	return sanitized;
+	return mapStrings(sanitized, eventText) as Properties;
 }
 
 export function sanitizePostHogEvent(event: CaptureResult | null): CaptureResult | null {
@@ -83,6 +168,8 @@ export function sanitizePostHogEvent(event: CaptureResult | null): CaptureResult
 	return {
 		...event,
 		properties: sanitizeAnalyticsProperties(event.properties ?? {}),
+		...(event.$set ? { $set: sanitizeAnalyticsProperties(event.$set) } : {}),
+		...(event.$set_once ? { $set_once: sanitizeAnalyticsProperties(event.$set_once) } : {}),
 	};
 }
 
