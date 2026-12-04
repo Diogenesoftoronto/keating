@@ -210,7 +210,7 @@ test.each(pdfCases)("PDF attachment: $name", async row => {
 			if (part?.type !== "text") throw new Error("Expected a plain-file text part");
 			const input = JSON.stringify(browserInputMessages({ messages: [{ role: "user", content: [part], timestamp: 1 }] }, false));
 			expect(input).toContain(JSON.stringify(row.escapedPlainText ?? row.plainText).slice(1, -1));
-			const kind = row.file.name.split(".").at(-1)?.toUpperCase();
+			const kind = row.file.name.slice(row.file.name.lastIndexOf(".") + 1).toUpperCase();
 			expect(attachmentSegments(part.text)).toEqual([{ type: "attachment", file: { name: row.file.name, kind, type: "text/plain;charset=utf-8", pages: 0 } }]);
 			const question = "How do I read this?";
 			const messages: AgentMessage[] = [{ role: "user", content: [{ type: "text", text: question }, part], timestamp: 1 }];
