@@ -14,7 +14,32 @@ type WorkspaceRegistry = Window & {
 	}> };
 };
 
-test("X7 cold offline WebMCP inspection lists bundled source without inference", async ({ page, authority }) => {
+// Offline console noise that is not what these cases test. Each pattern is narrow: one origin, named paths.
+const APP = String.raw`\[https?:\/\/(?:127\.0\.0\.1|localhost):\d+`;
+const failed = (path: string) => new RegExp(String.raw`^Failed to load resource: net::ERR_(?:INTERNET_DISCONNECTED|FAILED) ` + APP + path + String.raw`\]$`);
+type Allow = { allow(pattern: RegExp, reason: string): void };
+function allowOfflineNoise(guard: Allow, removedSandbox = false) {
+	guard.allow(failed(String.raw`\/api\/(?:courses\/session|courses\/account-session|agent-runtime\/config|observability\/v1\/arize\/config)`),
+		"KQ-004 (after launch): online-only API requests log failures on an offline load; pwa.spec PW2 keeps this visible");
+	guard.allow(failed(String.raw`\/brand\/[\w./-]+\.avif`), "KQ-004 (after launch): brand images are not precached; KP follow-up");
+	guard.allow(failed(String.raw`\/assets\/__worker__-[\w-]+\.js`), "KQ-004 family: worker HEAD probe while offline; KP follow-up (HEAD on precached asset)");
+	if (removedSandbox) guard.allow(failed(String.raw`\/assets\/nodepod-(?:boot-core|boot-files|wasm)-[\w-]+\.js`),
+		"X10 deletes these chunks on purpose; the go-online message is what is under test");
+}
+
+/** Model-call count once no new call has arrived for two seconds (the returning-learner greeting lands after New session). */
+async function settledCalls(authority: { modelCalls: unknown[] }) {
+	let last = -1;
+	let since = Date.now();
+	await expect.poll(() => {
+		if (authority.modelCalls.length !== last) { last = authority.modelCalls.length; since = Date.now(); }
+		return Date.now() - since;
+	}, { timeout: 30_000, intervals: [250], message: "model calls settle before going offline" }).toBeGreaterThanOrEqual(2_000);
+	return authority.modelCalls.length;
+}
+
+test("X7 cold offline WebMCP inspection lists bundled source without inference", async ({ page, authority, guard }) => {
+	allowOfflineNoise(guard);
 	await start(page);
 	await offlineReload(page, async () => {
 		const name = "keating.workspace_inspect";
@@ -33,7 +58,8 @@ test("X7 cold offline WebMCP inspection lists bundled source without inference",
 	});
 });
 
-test("X8 reopened saved JavaScript runs offline", async ({ page, authority }) => {
+test("X8 reopened saved JavaScript runs offline", async ({ page, authority, guard }) => {
+	allowOfflineNoise(guard);
 	const lesson = "Show a runnable JavaScript example";
 	const marker = "d6-offline-result-1973";
 	authority.onModel(call => call.lastUserText.trimEnd().endsWith(lesson), {
@@ -51,7 +77,7 @@ test("X8 reopened saved JavaScript runs offline", async ({ page, authority }) =>
 	const savedName = await session.getAttribute("aria-label");
 	await page.getByRole("button", { name: "New session", exact: true }).click();
 	await expect(run).toBeHidden();
-	const calls = authority.modelCalls.length;
+	const calls = await settledCalls(authority);
 	await offlineReload(page, async () => {
 		if (await expand.isVisible()) await expand.click();
 		await page.getByRole("button", { name: savedName!, exact: true }).click();
@@ -105,7 +131,8 @@ test("X9 open lesson: disconnect after the online boot, then the first Run of a 
 // part of the chat shell. Its absence is a missing route import, covered with KQ-015 in pwa.spec.
 const SANDBOX_ASSET = /\/assets\/nodepod-(boot-core|boot-files|wasm)-[^/]*$/;
 const GO_ONLINE = "Go online once to set up the sandbox, then try again.";
-test("X10 offline Run without the cached sandbox boot data tells the learner to go online once", async ({ page, authority }) => {
+test("X10 offline Run without the cached sandbox boot data tells the learner to go online once", async ({ page, authority, guard }) => {
+	allowOfflineNoise(guard, true);
 	const lesson = "Show a runnable JavaScript example";
 	const marker = "x10-missing-cache-5309";
 	authority.onModel(call => call.lastUserText.trimEnd().endsWith(lesson), {
@@ -157,7 +184,7 @@ test("X10 offline Run without the cached sandbox boot data tells the learner to 
 	expect(removed.urls.length, "the build cached sandbox boot chunks that the test removed").toBeGreaterThan(0);
 	expect(removed.idb, "the NodePod snapshot store was deleted").toBe("deleted");
 	expect(removed.shell, "the app shell stays cached").toBe(true);
-	const calls = authority.modelCalls.length;
+	const calls = await settledCalls(authority);
 	await page.context().setOffline(true);
 	try {
 		await page.goto("/chat", { waitUntil: "domcontentloaded" });
