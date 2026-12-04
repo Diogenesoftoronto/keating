@@ -12,7 +12,7 @@ import http from 'node:http';
 import type { AddressInfo } from 'node:net';
 import path from 'node:path';
 import { gzipSync } from 'node:zlib';
-import type { Page } from '@playwright/test';
+import type { Page, Response } from '@playwright/test';
 import { test, expect } from '../fixtures/accounts';
 import { signIn } from '../fixtures/app';
 import { APP_URL } from '../fixtures/test';
@@ -148,6 +148,8 @@ const REMOTE_CONFIG = {
 	capturePerformance: { web_vitals: true, network_timing: true }, sessionRecording: { endpoint: '/s/' }, surveys: false,
 };
 const RETRY_AFTER_SECONDS = 15;
+/** Every origin outside this server that the app asks for; each is aborted before it is resolved. */
+const KNOWN_OUTSIDE = ['https://fonts.googleapis.com'];
 /** The app sets these on every response itself; its values, never the stub's, must be what arrives. */
 const APP_OWN: Record<string, string> = { 'cross-origin-opener-policy': 'same-origin', 'cross-origin-embedder-policy': 'credentialless' };
 
@@ -242,7 +244,8 @@ globalThis.fetch = (input, init) => {
 		page.on('console', message => { if (/posthog|ingest|CORS|MIME|Content Security|Failed to load/i.test(message.text())) logged.push(`${message.type()}: ${message.text()}`); });
 		const seen: Array<{ path: string; status: number; headers: Record<string, string>; body: Promise<string> }> = [];
 		const raw: Array<Promise<Array<{ name: string; value: string }>>> = [];
-		page.on('response', response => {
+		const reads: Array<Promise<void>> = [];
+		const collect = (response: Response) => {
 			const { pathname } = new URL(response.url());
 			if (!pathname.startsWith('/ingest')) return;
 			raw.push(response.headersArray().catch(() => []));
@@ -250,8 +253,9 @@ globalThis.fetch = (input, init) => {
 			const body = Promise.race([response.text().catch(() => '<unread>'), new Promise<string>(resolve => setTimeout(resolve, 20_000, '<unread>'))]);
 			seen.push({ path: pathname, status: response.status(), headers: {}, body });
 			const row = seen[seen.length - 1]!;
-			void response.allHeaders().then(headers => { row.headers = headers; }, () => undefined);
-		});
+			reads.push(response.allHeaders().then(headers => { row.headers = headers; }, () => undefined));
+		};
+		page.on('response', collect);
 
 		await page.goto(origin);
 		await page.evaluate(() => localStorage.setItem('kq_origin_marker', 'kept'));
@@ -267,6 +271,9 @@ globalThis.fetch = (input, init) => {
 		}, PATHS);
 		await expect.poll(() => arrived.filter(r => r.url.startsWith('us.i.posthog.com/e/') && r.url.includes('retry_count=1')).length, { timeout: 90_000 }).toBeGreaterThan(0).catch(() => undefined);
 		await page.waitForTimeout(3_000);
+		// No more rows, and every row's headers read before anything looks at them.
+		page.off('response', collect);
+		await Promise.all(reads);
 
 		const retried = arrived.find(r => r.url.startsWith('us.i.posthog.com/e/') && r.url.includes('retry_count=1'));
 		const sdk = await page.evaluate(token => {
@@ -308,6 +315,9 @@ globalThis.fetch = (input, init) => {
 		fs.writeFileSync(testInfo.outputPath('ingest-response-headers.json'), JSON.stringify(findings, null, 2));
 
 		expect(findings.responses).toBeGreaterThan(PATHS.length);
+		// Every stub answer has a content type, so a row without one is a row whose headers were not read.
+		expect.soft(seen.filter(r => !r.headers['content-type']).map(r => r.path), 'responses with no headers read').toEqual([]);
+		expect.soft(findings.outsideBlocked, 'origins outside this server').toEqual(KNOWN_OUTSIDE);
 		// `cache-control` and `vary` here are the app's too: its route rule overrides the host's.
 		expect.soft(findings.headerNames.filter(name => !own.has(name)).sort(), 'response header names the browser saw').toEqual(
 			['cache-control', 'content-type', ...Object.keys(APP_OWN), 'retry-after', 'vary', 'x-content-type-options'].sort());
