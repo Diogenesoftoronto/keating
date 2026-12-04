@@ -73,10 +73,12 @@ test.describe("PDF submission", () => {
 
 	test("P4 held preview: Send dispatches the PDF text while pdf.js animation frames are held", async ({ page, authority }) => {
 		await page.addInitScript(() => {
-			// A build that bounds the preview with AbortSignal.timeout(500) could give up on a loaded
-			// machine before pdf.js asks for a frame. Stretch only that budget so the hold takes effect.
+			// A build that bounds the preview with AbortSignal.timeout (500 ms before 59506890, 5 s for the attach-time
+			// preview since) could give up on a loaded machine before pdf.js asks for a frame. Stretch only those budgets,
+			// and far past this test's windows (30 s + 20 s), so a build whose Send waited for the preview timeout
+			// cannot pass the dispatch check by timing out instead of being independent.
 			const timeout = AbortSignal.timeout.bind(AbortSignal);
-			AbortSignal.timeout = ms => timeout(ms === 500 ? 10_000 : ms);
+			AbortSignal.timeout = ms => timeout(ms === 500 || ms === 5_000 ? 300_000 : ms);
 			const real = window.requestAnimationFrame.bind(window);
 			const held: FrameRequestCallback[] = [];
 			let holding = true;
@@ -204,4 +206,27 @@ test.describe("PDF submission", () => {
 			.filter(line => /\bpages?\b/i.test(line) && /\b2\b/.test(line) && /readable|(could|can)( ?not|n.t) (be )?read|unread|OCR/i.test(line)).length,
 			{ message: "learner is told that page 2 could not be read" }).toBeGreaterThan(0);
 	});
+});
+
+// P7 (K, after V2's PDF projection review): a typed message (no upload) that contains a literal, unclosed
+// attachment tag is the learner's own prose. It must be shown verbatim, and Copy your message returns it exactly.
+test("P7 typed text with a literal unclosed <attachment> tag is shown and copied verbatim", async ({ page, authority }) => {
+	const typed = 'Why does my file start with <attachment name="example.txt" type="text/plain"> and then stop? Ref literal-heron.';
+	await page.addInitScript(() => {
+		const copies: string[] = ((window as any).__copies = []);
+		const clipboard = navigator.clipboard;
+		const write = clipboard?.writeText?.bind(clipboard);
+		if (clipboard) clipboard.writeText = async (text: string) => { copies.push(text); try { await write?.(text); } catch { /* headless clipboard may refuse */ } };
+	});
+	await openChat(page);
+	await composer(page).fill(typed);
+	await sendButton(page).click();
+	await settled(page);
+	const bubble = learnerBubbles(page).filter({ hasText: "literal-heron" });
+	await expect(bubble, "the learner's message is shown").toHaveCount(1, { timeout: 60_000 });
+	await expect(bubble, "the literal tag and the full text are visible").toContainText(typed);
+	expect(authority.callsFor("literal-heron").length, "the message reached the tutor").toBeGreaterThan(0);
+	await bubble.hover();
+	await page.getByRole("button", { name: "Copy your message" }).last().click();
+	await expect.poll(() => page.evaluate(() => (window as any).__copies.at(-1)), { message: "Copy your message returns the exact text" }).toBe(typed);
 });

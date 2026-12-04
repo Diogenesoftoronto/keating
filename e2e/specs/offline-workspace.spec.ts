@@ -97,3 +97,85 @@ test("X9 open lesson: disconnect after the online boot, then the first Run of a 
 		await page.context().setOffline(false);
 	}
 });
+
+// X10 (KP, KQ-013 message case): the app shell and the saved JS lesson are cached, but the sandbox boot data is
+// not (NodePod boot-core, boot-files and wasm chunks gone from every cache and from the HTTP cache, NodePod snapshot store deleted). Offline,
+// Run must say plainly what to do, without inference and without a result. X7/X8/X9 stay the controls.
+// nodepod-runtime-* stays: Chat, AssistantChatPanel and MarkdownBlock import it statically (KP, 9ae1fc0e), so it is
+// part of the chat shell. Its absence is a missing route import, covered with KQ-015 in pwa.spec.
+const SANDBOX_ASSET = /\/assets\/nodepod-(boot-core|boot-files|wasm)-[^/]*$/;
+const GO_ONLINE = "Go online once to set up the sandbox, then try again.";
+test("X10 offline Run without the cached sandbox boot data tells the learner to go online once", async ({ page, authority }) => {
+	const lesson = "Show a runnable JavaScript example";
+	const marker = "x10-missing-cache-5309";
+	authority.onModel(call => call.lastUserText.trimEnd().endsWith(lesson), {
+		text: 'Try this example.\n\n```js\nconsole.log("x10-missing-cache-" + 5309)\n```',
+	});
+	const consoleLines: string[] = [];
+	page.on("console", message => { if (/nodepod|sandbox|sw\.js|service worker/i.test(message.text())) consoleLines.push(`${message.type()} ${message.text()}`); });
+	page.on("pageerror", error => consoleLines.push(`pageerror ${error.message}`));
+	await start(page);
+	await send(page, lesson);
+	const run = page.getByRole("button", { name: "Run", exact: true });
+	await expect(run).toBeVisible({ timeout: 60_000 });
+	await settled(page);
+	const session = page.getByRole("button", { name: /^Open session / });
+	const expand = page.getByRole("button", { name: "Expand session panel" });
+	if (await expand.isVisible()) await expand.click();
+	await expect(session).toHaveCount(1);
+	const savedName = await session.getAttribute("aria-label");
+	await installed(page);
+	// Remove the sandbox boot data from a page that holds no IndexedDB connection (the manifest), so the delete
+	// is not blocked by the app's open snapshot store.
+	const manifest = await page.locator('link[rel="manifest"]').getAttribute("href");
+	await page.goto(manifest!);
+	const removed = await page.evaluate(async source => {
+		const pattern = new RegExp(source);
+		const urls: string[] = [];
+		for (const key of await caches.keys()) {
+			const cache = await caches.open(key);
+			for (const request of await cache.keys()) {
+				if (pattern.test(new URL(request.url).pathname.replace(/\.gz$/, ""))) { await cache.delete(request); urls.push(`${key} ${new URL(request.url).pathname}`); }
+			}
+		}
+		const idb = await new Promise<string>(resolve => {
+			const request = indexedDB.deleteDatabase("keating-nodepod");
+			request.onsuccess = () => resolve("deleted");
+			request.onerror = () => resolve(`error ${request.error?.message}`);
+			request.onblocked = () => resolve("blocked");
+		});
+		let shell = false;
+		for (const key of await caches.keys()) {
+			if ((await (await caches.open(key)).keys()).some(entry => ["/", "/index.html"].includes(new URL(entry.url).pathname))) shell = true;
+		}
+		return { urls, idb, shell };
+	}, SANDBOX_ASSET.source);
+	const cdp = await page.context().newCDPSession(page);
+	await cdp.send("Network.clearBrowserCache");
+	await cdp.detach();
+	await test.info().attach("removed-sandbox-data.json", { body: JSON.stringify(removed, null, 2), contentType: "application/json" });
+	expect(removed.urls.length, "the build cached sandbox boot chunks that the test removed").toBeGreaterThan(0);
+	expect(removed.idb, "the NodePod snapshot store was deleted").toBe("deleted");
+	expect(removed.shell, "the app shell stays cached").toBe(true);
+	const calls = authority.modelCalls.length;
+	await page.context().setOffline(true);
+	try {
+		await page.goto("/chat", { waitUntil: "domcontentloaded" });
+		expect(await page.evaluate(() => navigator.onLine)).toBe(false);
+		if (await expand.isVisible()) await expand.click();
+		await page.getByRole("button", { name: savedName!, exact: true }).click();
+		await run.click();
+		const output = page.getByRole("region", { name: "Snippet output" });
+		try {
+			await expect(page.getByText(GO_ONLINE, { exact: true }), "plain go-online instruction").toBeVisible({ timeout: 60_000 });
+		} finally {
+			// The boot stage of any secondary failure: the app logs "[nodepod] Boot failed during <stage>".
+			const shown = await output.textContent({ timeout: 1_000 }).catch(() => null);
+			await test.info().attach("offline-run.txt", { body: [`snippet output: ${shown}`, ...consoleLines].join("\n"), contentType: "text/plain" });
+		}
+		await expect(output).not.toContainText(marker);
+		expect(authority.modelCalls, "no inference while offline").toHaveLength(calls);
+	} finally {
+		await page.context().setOffline(false);
+	}
+});

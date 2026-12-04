@@ -8,6 +8,11 @@ import { test, expect } from "../fixtures/test";
 import { DEFAULT_LESSON } from "../fixtures/authority";
 import { reachComposer, replyBubbles, send, settled, signIn } from "../fixtures/app";
 
+// The app also sends a one-shot topic classification for a new learner turn ("You classify learning topics");
+// it quotes the turn but not the conversation, so it must not stand in for the lesson call.
+type Authority = { callsFor(ref: string): { raw: string }[] };
+const lessonCall = (authority: Authority) => authority.callsFor("five eighths").filter(call => !call.raw.includes("You classify learning topics")).at(-1)!;
+
 const KNOWN_THIRD_PARTY = new Set(["fonts.googleapis.com", "fonts.gstatic.com", "cdn.jsdelivr.net"]);
 
 test("TP1 first lesson completes with every third-party host blocked; hosts contacted are only the known ones", async ({ page, network }, testInfo) => {
@@ -37,7 +42,7 @@ test("TP1 with the CDN SQLite blocked, the lesson survives a reload and a second
 	await settled(page);
 	await expect(page.getByText("This response did not finish")).toHaveCount(0);
 	await expect(replyBubbles(page)).toHaveCount(before + 1);
-	const second = authority.callsFor("five eighths").at(-1)!;
+	const second = lessonCall(authority);
 	expect(second.raw, "second turn carries the first exchange").toContain("compare one half and three eighths");
 });
 
@@ -56,7 +61,7 @@ test("TP1 control: a second turn without a reload ends in exactly one complete r
 	await settled(page);
 	await expect(page.getByText("This response did not finish")).toHaveCount(0);
 	await expect(replyBubbles(page)).toHaveCount(before + 1);
-	expect(authority.callsFor("five eighths").at(-1)!.raw, "second turn carries the first exchange").toContain("compare one half and three eighths");
+	expect(lessonCall(authority).raw, "second turn carries the first exchange").toContain("compare one half and three eighths");
 });
 
 // Variant of the reload case with the production service worker running (KQ-D5 found NodePod never finishes
@@ -79,6 +84,6 @@ test.describe("with service workers allowed", () => {
 		await settled(page);
 		await expect(page.getByText("This response did not finish")).toHaveCount(0);
 		await expect(replyBubbles(page)).toHaveCount(before + 1);
-		expect(authority.callsFor("five eighths").at(-1)!.raw, "second turn carries the first exchange").toContain("compare one half and three eighths");
+		expect(lessonCall(authority).raw, "second turn carries the first exchange").toContain("compare one half and three eighths");
 	});
 });
