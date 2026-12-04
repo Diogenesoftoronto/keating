@@ -2,7 +2,7 @@
  * What leaves through `/ingest`, and what comes back. Everything is read from the registered Nitro and
  * Vite configuration, so this file also runs against a tree that proxies in some other way.
  */
-import { afterEach, beforeAll, describe, expect, it, spyOn } from "bun:test";
+import { afterAll, beforeAll, describe, expect, it, spyOn } from "bun:test";
 import { createServer as createHttpServer, type IncomingHttpHeaders, type Server } from "node:http";
 import type { AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
@@ -12,6 +12,7 @@ import { routeRules } from "h3/rules";
 import { proxy } from "h3/rules/proxy";
 import { createServer as createViteServer, type ProxyOptions } from "vite";
 import config from "../../nitro.config";
+import { KEPT, REFUSED, REFUSED_NAMES } from "./fixtures/ingest-response";
 
 const APP = "https://chat.keating.help";
 const TOKEN = "fixture-invite-token";
@@ -67,59 +68,6 @@ const SIGNED_IN: Record<string, string> = {
 };
 const SIGNED_OUT: Record<string, string> = { cookie: `ph_fixture_posthog=${TOKEN}; theme=dark` };
 
-/** Headers a host could use to change how the browser treats this origin, and some it just has no use for. */
-const REFUSED: ReadonlyArray<[string, string]> = [
-	["set-cookie", "upstream_a=1; Path=/"],
-	["set-cookie", "keating_course_session=planted; Path=/; HttpOnly"],
-	["clear-site-data", '"cache", "cookies", "storage"'],
-	["content-security-policy", "default-src 'none'"],
-	["content-security-policy-report-only", "default-src 'none'; report-uri https://reports.example"],
-	["service-worker-allowed", "/"],
-	["access-control-allow-origin", "https://elsewhere.example"],
-	["access-control-allow-credentials", "true"],
-	["access-control-allow-headers", "authorization"],
-	["access-control-allow-methods", "DELETE"],
-	["access-control-expose-headers", "authorization"],
-	["access-control-max-age", "86400"],
-	["strict-transport-security", "max-age=63072000; includeSubDomains; preload"],
-	["permissions-policy", "microphone=()"],
-	["link", "<https://elsewhere.example/x.js>; rel=preload; as=script"],
-	["refresh", "0; url=https://elsewhere.example/"],
-	["location", "https://elsewhere.example/"],
-	["content-location", "https://elsewhere.example/"],
-	["content-disposition", "attachment; filename=update.exe"],
-	["cross-origin-opener-policy", "same-origin"],
-	["cross-origin-embedder-policy", "require-corp"],
-	["cross-origin-resource-policy", "cross-origin"],
-	["x-frame-options", "ALLOWALL"],
-	["origin-agent-cluster", "?1"],
-	["alt-svc", 'h3=":443"; ma=86400'],
-	["nel", '{"report_to":"x","max_age":86400}'],
-	["report-to", '{"group":"x","max_age":86400,"endpoints":[{"url":"https://reports.example"}]}'],
-	["reporting-endpoints", 'default="https://reports.example"'],
-	["timing-allow-origin", "*"],
-	["referrer-policy", "unsafe-url"],
-	["accept-ch", "sec-ch-ua-full-version-list"],
-	["www-authenticate", 'Basic realm="Keating"'],
-	["sourcemap", "https://elsewhere.example/x.map"],
-	["server-timing", "db;dur=1"],
-	["cdn-cache-control", "max-age=31536000"],
-	["x-upstream", "unlisted"],
-];
-const REFUSED_NAMES = [...new Set(REFUSED.map(([name]) => name))];
-
-/** What a response may keep. `content-encoding` and `content-length` depend on who decodes the body. */
-const KEPT: Record<string, string> = {
-	"content-type": "application/json",
-	"x-content-type-options": "nosniff",
-	age: "5",
-	"cache-control": "public, max-age=60",
-	etag: '"abc"',
-	expires: "Fri, 04 Dec 2026 13:00:00 GMT",
-	"last-modified": "Fri, 04 Dec 2026 11:00:00 GMT",
-	vary: "Accept-Encoding",
-	"retry-after": "7",
-};
 const upstreamHeaders = () => new Headers([...REFUSED, ...Object.entries(KEPT)] as Array<[string, string]>);
 
 describe("the production /ingest proxy", () => {
@@ -134,8 +82,8 @@ describe("the production /ingest proxy", () => {
 		}
 	});
 
-	const forward = async (method: string, path: string, headers: Record<string, string>) => {
-		const upstream = spyOn(globalThis, "fetch").mockImplementation((async () => new Response("{}", { headers: upstreamHeaders() })) as unknown as typeof fetch);
+	const forward = async (method: string, path: string, headers: Record<string, string>, answer: () => Response = () => new Response("{}", { headers: upstreamHeaders() })) => {
+		const upstream = spyOn(globalThis, "fetch").mockImplementation((async () => answer()) as unknown as typeof fetch);
 		try {
 			const response = await app.request(`${APP}${path}`, { method, headers, ...(method === "POST" ? { body: "{}" } : {}) });
 			expect(upstream).toHaveBeenCalledTimes(1);
@@ -169,6 +117,15 @@ describe("the production /ingest proxy", () => {
 		for (const value of ["null", "not a url", `/rooms/join/${TOKEN}`, "data:text/plain,x"]) {
 			const dropped = await forward("GET", "/ingest/array/phc_fixture/config", { referer: value, origin: value });
 			expect(dropped.headers).toEqual({});
+		}
+	});
+
+	it.each(PATHS)("%s %s relays the upstream body and status unchanged", async (method, path) => {
+		const body = new Uint8Array([123, 34, 0, 1, 127, 128, 254, 255, 34, 125]);
+		for (const status of [200, 503]) {
+			const { response } = await forward(method, path, {}, () => new Response(body, { status, headers: upstreamHeaders() }));
+			expect(response.status).toBe(status);
+			expect(new Uint8Array(await response.arrayBuffer())).toEqual(body);
 		}
 	});
 
@@ -209,30 +166,33 @@ describe("the production /ingest proxy", () => {
 });
 
 describe("the Vite dev /ingest proxy", () => {
+	const BODY = '{"status":1}';
+	const GZIPPED = gzipSync(BODY);
 	const closers: Array<() => unknown> = [];
-	afterEach(async () => { for (const close of closers.splice(0).reverse()) await close(); });
+	const seen: IncomingHttpHeaders[] = [];
+	let entries: Array<[string, ProxyOptions]> = [];
+	let origin = "";
+	let targetHost = "";
 	const listen = async (server: Server) => {
 		await new Promise<void>(resolve => server.listen(0, "127.0.0.1", resolve));
 		closers.push(() => { server.closeAllConnections(); server.close(); });
 		return `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
 	};
 
-	it("filters request and response headers on each entry, and passes a gzip body through", async () => {
-		const seen: IncomingHttpHeaders[] = [];
-		const body = gzipSync("ok");
+	beforeAll(async () => {
 		const target = await listen(createHttpServer((request, response) => {
 			seen.push(request.headers);
 			for (const name of REFUSED_NAMES) response.setHeader(name, REFUSED.filter(([n]) => n === name).map(([, value]) => value));
 			for (const [name, value] of Object.entries(KEPT)) response.setHeader(name, value);
 			response.setHeader("content-encoding", "gzip");
-			response.setHeader("content-length", body.length);
-			request.resume().on("end", () => response.end(body));
+			response.setHeader("content-length", GZIPPED.length);
+			request.resume().on("end", () => response.end(GZIPPED));
 		}));
+		targetHost = new URL(target).host;
 		// Not a literal specifier: the typecheck does not cover vite.config.ts.
 		const specifier = "../../vite.config";
 		const dev = ((await import(specifier)) as { default: { server: { proxy: Record<string, ProxyOptions> } } }).default.server.proxy;
-		const entries = Object.entries(dev).filter(([path]) => path.startsWith("/ingest"));
-		expect(entries.map(([path]) => path)).toEqual(["/ingest/static", "/ingest/array", "/ingest"]);
+		entries = Object.entries(dev).filter(([path]) => path.startsWith("/ingest"));
 		const vite = await createViteServer({
 			configFile: false,
 			root: tmpdir(),
@@ -241,25 +201,48 @@ describe("the Vite dev /ingest proxy", () => {
 			server: { middlewareMode: true, hmr: false, watch: null, proxy: Object.fromEntries(entries.map(([path, entry]) => [path, { ...entry, target }])) },
 		});
 		closers.push(() => vite.close());
-		const origin = await listen(createHttpServer(vite.middlewares));
-		const allowed = { ...FORWARDED, "accept-encoding": "gzip, br" };
+		origin = await listen(createHttpServer(vite.middlewares));
+	});
+	afterAll(async () => { for (const close of closers.splice(0).reverse()) await close(); });
 
+	const send = (path: string) => fetch(`${origin}${path}/x`, {
+		method: "POST",
+		headers: { ...WITHHELD, ...SIGNED_IN, ...FORWARDED, "accept-encoding": "gzip, br", origin: APP, referer: INVITE },
+		body: "hello",
+	});
+
+	it("has the three entries", () => {
+		expect(entries.map(([path]) => path)).toEqual(["/ingest/static", "/ingest/array", "/ingest"]);
+	});
+
+	it("sends only allow-listed request headers, on each entry", async () => {
 		for (const [path] of entries) {
-			const response = await fetch(`${origin}${path}/x`, {
-				method: "POST",
-				headers: { ...WITHHELD, ...SIGNED_IN, ...allowed, origin: APP, referer: INVITE },
-				body: "hello",
-			});
-			expect(await response.text()).toBe("ok");
+			seen.length = 0;
+			await (await send(path)).arrayBuffer();
+			expect(seen).toHaveLength(1);
+			const { host, connection, "content-length": length, ...headers } = seen[0]!;
+			expect(host).toBe(targetHost);
+			expect(length).toBe("5");
+			expect(headers).toEqual({ ...FORWARDED, "accept-encoding": "gzip, br", origin: APP, referer: `${APP}/` });
+		}
+	});
+
+	it("relays only allow-listed response headers, on each entry", async () => {
+		for (const [path] of entries) {
+			const response = await send(path);
+			await response.arrayBuffer();
 			expect(REFUSED_NAMES.filter(name => response.headers.has(name))).toEqual([]);
 			// `date`, `connection` and `keep-alive` are this server's own.
-			const { date, connection: _, "keep-alive": __, ...relayed } = Object.fromEntries(response.headers);
-			expect(relayed).toEqual({ ...KEPT, "content-encoding": "gzip", "content-length": String(body.length) });
-			const { host, connection, "content-length": length, ...headers } = seen.at(-1)!;
-			expect(host).toBe(new URL(target).host);
-			expect(length).toBe("5");
-			expect(headers).toEqual({ ...allowed, origin: APP, referer: `${APP}/` });
+			const { date, connection, "keep-alive": keepAlive, ...relayed } = Object.fromEntries(response.headers);
+			expect(relayed).toEqual({ ...KEPT, "content-encoding": "gzip", "content-length": String(GZIPPED.length) });
 		}
-		expect(seen).toHaveLength(entries.length);
+	});
+
+	it("relays the body, which still decodes, on each entry", async () => {
+		for (const [path] of entries) {
+			const response = await send(path);
+			expect(response.status).toBe(200);
+			expect(await response.text()).toBe(BODY);
+		}
 	});
 });

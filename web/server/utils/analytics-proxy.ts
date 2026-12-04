@@ -6,7 +6,10 @@
  */
 import type { IncomingMessage } from "node:http";
 
-/** Describe the request and its body. Server fetches state their own `accept-encoding`. */
+/**
+ * Describe the request and its body. `accept-encoding` leaves through the dev proxy only: h3 never
+ * forwards the browser's, so in production the server's fetch states its own.
+ */
 const REQUEST_HEADERS = ["accept", "accept-encoding", "content-encoding", "content-length", "content-type", "user-agent"];
 /** Cut to scheme, host and port. posthog-js sends the referring origin for PostHog's domain checks. */
 const ORIGIN_HEADERS = ["origin", "referer"];
