@@ -811,3 +811,127 @@ test('case 6b: stale build when the first chat session boots the sandbox: the pr
   expect.soft(seen.refreshReloads, 'still one recovery reload after running').toBeLessThanOrEqual(1);
   await expectNothingCleared(observer, before, seen, 'online stale build');
 });
+
+// Case 6c: a self-paced course page has no agent session, so in the default runtime nothing there boots the sandbox
+// until Run. A submitted answer is saved on the device; a typed one that is not yet submitted is open work (a field
+// the learner typed into that still holds text; the page sets no data-open-work).
+const COURSE_PLAN = {
+  title: 'Equivalent fractions',
+  promise: 'Compare two fractions by rewriting them over one denominator.',
+  prerequisites: [],
+  activities: [
+    { id: 'a1', title: 'Same value, new name', kind: 'learn', purpose: 'Explain why 1/2 equals 4/8.', source: { label: 'Basics' }, dependsOn: [] },
+    { id: 'a2', title: 'Rewrite and compare', kind: 'practice', purpose: 'Rewrite fractions to compare them.', source: { label: 'Basics' }, dependsOn: ['a1'] },
+    { id: 'a3', title: 'From memory', kind: 'recall', purpose: 'Recall the method.', source: { label: 'Basics' }, dependsOn: ['a2'] },
+    { id: 'a4', title: 'A new problem', kind: 'transfer', purpose: 'Compare fractions in a recipe.', source: { label: 'Basics' }, dependsOn: ['a2'] },
+  ],
+};
+// A ~~~ fence: preparation takes the first ``` pair in the model's reply for the JSON itself, so a ``` block fails.
+const COURSE_MATERIAL = {
+  explanation: 'A half is four eighths.\n\n~~~js\nconst half = 4 / 8;\nconsole.log(half);\n~~~',
+  questions: [{ prompt: 'Write 1/2 in eighths.', rubric: 'Answers 4/8.', hint: 'What times 2 makes 8?' }],
+};
+const TYPED_ANSWER = 'four eighths';
+
+const selfPacedActivity = (page: Page) => {
+  const question = page.getByRole('region', { name: 'Question 1' });
+  return {
+    question,
+    answer: question.getByLabel('Your answer'),
+    attempts: page.getByRole('list', { name: 'Your attempts' }),
+    run: page.locator('.self-paced__material .ch-code').getByRole('button', { name: 'Run', exact: true }),
+    output: page.getByRole('region', { name: 'Snippet output' }),
+  };
+};
+
+/** Another tab signs in and prepares a course; the tab under test then loads only the course page and opens its first activity. */
+async function openSelfPacedActivity(page: Page, context: BrowserContext, authority: FixtureAuthority, release: Release) {
+  authority.appOrigin = release.origin;
+  authority.onModel(/You design short self-paced courses/, { text: JSON.stringify(COURSE_PLAN) });
+  authority.onModel(/You prepare study material/, { text: JSON.stringify(COURSE_MATERIAL) });
+  authority.onModel(/You mark one short answer/, { text: JSON.stringify({ verdict: 'partly', feedback: 'Say how you got there.' }) });
+  const author = await context.newPage();
+  await signIn(author, '/chat', release.origin);
+  await reachComposer(author);
+  await author.goto(`${release.origin}/learn`);
+  await author.getByLabel('Paper or topic').fill(COURSE_PLAN.title);
+  await author.getByRole('button', { name: 'Draft a plan' }).click();
+  await expect(author).toHaveURL(/\/learn\/[^/]+$/);
+  await author.getByRole('button', { name: 'Approve and start preparing' }).click();
+  await expect(author.getByText('All 4 activities are prepared.')).toBeVisible({ timeout: 60_000 });
+  const course = new URL(author.url()).pathname;
+  await author.close();
+  const seen = await watchRecovery(context, page);
+  await page.goto(`${release.origin}${course}`);
+  await controlled(page);
+  await page.getByRole('button', { name: 'Continue', exact: true }).click();
+  await expect(selfPacedActivity(page).run).toBeEnabled();
+  return seen;
+}
+
+/** Deploy v2 (every old asset gone) under the open course page, then press Run and wait for the sandbox import to fail. */
+async function runAcrossDeploy(page: Page, context: BrowserContext, release: Release, seen: Awaited<ReturnType<typeof watchRecovery>>) {
+  release.deploy();
+  const other = await visitInAnotherTab(context, release.origin);
+  await newWorkerInstalled(other, NEW_ASSETS);
+  await other.close();
+  const observer = await openObserver(context, release.origin);
+  const before = await buildState(observer);
+  expect(before.registrations.length, 'precondition: a registered service worker').toBe(1);
+  expect(await deployVersion(page), 'precondition: the tab is still on the old build').toBe('v1');
+  await expectNothingMarked(page);
+  await page.evaluate(() => { (window as unknown as { qaSameDocument: boolean }).qaSameDocument = true; });
+  const documents = seen.documents;
+  const since = release.requests.length;
+  const earlierFailures = seen.importFailures.length;
+  await selfPacedActivity(page).run.click();
+  await importFailed(seen, earlierFailures);
+  expect(release.requests.slice(since).some(request => request.status === 404 && /nodepod-boot-files/.test(request.path)), 'precondition: this Run is the first to ask for the sandbox boot files, and they are gone').toBe(true);
+  await page.waitForTimeout(SETTLE_MS);
+  return { observer, before, documents };
+}
+
+test('case 6c: stale build on a self-paced page: a typed answer keeps the tab when Run misses the sandbox files', async ({ page, context, release, authority, guard }) => {
+  test.setTimeout(180_000);
+  guard.allow(REMOVED_ASSET, 'the old tab asks for a chunk the deploy removed');
+  allowFailedImport(guard);
+  const seen = await openSelfPacedActivity(page, context, authority, release);
+  const { answer } = selfPacedActivity(page);
+  await answer.fill(TYPED_ANSWER);
+
+  const { observer, before, documents } = await runAcrossDeploy(page, context, release, seen);
+
+  expect.soft(seen.refreshReloads, 'open work: no keating-refresh= reload').toBe(0);
+  expect.soft(seen.documents - documents, 'open work: the tab must not load another document').toBe(0);
+  expect.soft(await page.evaluate(() => (window as unknown as { qaSameDocument?: boolean }).qaSameDocument ?? false), 'open work: the learner is still in the same document').toBe(true);
+  await expect.soft(page.locator('#keating-build-recovery-notice[role="status"]'), 'open work: recovery\'s notice says to finish the work before reloading')
+    .toContainText('Finish your work before reloading this page', { timeout: 5_000 });
+  await expect.soft(answer, 'open work: the typed answer is still there').toHaveValue(TYPED_ANSWER, { timeout: 5_000 });
+  await expectNothingCleared(observer, before, seen, 'online stale build');
+});
+
+test('case 6c: stale build on a self-paced page: with the answer submitted, Run refreshes the tab into the new build', async ({ page, context, release, authority, guard }) => {
+  test.setTimeout(180_000);
+  guard.allow(REMOVED_ASSET, 'the old tab asks for a chunk the deploy removed');
+  allowFailedImport(guard);
+  const seen = await openSelfPacedActivity(page, context, authority, release);
+  const { question, answer, attempts, run, output } = selfPacedActivity(page);
+  await answer.fill(TYPED_ANSWER);
+  await question.getByRole('button', { name: 'Submit answer' }).click();
+  await expect(attempts).toContainText('Partly');
+  await expect(answer, 'precondition: nothing is left in the field').toHaveValue('');
+
+  const { observer, before } = await runAcrossDeploy(page, context, release, seen);
+
+  expect.soft(seen.refreshReloads, 'saved work: exactly one recovery reload (keating-refresh= document requests)').toBe(1);
+  await expect(page.getByRole('heading', { name: COURSE_PLAN.title, level: 1 })).toBeVisible({ timeout: 30_000 });
+  expect.soft(await deployVersion(page), 'the tab is on the new build').toBe('v2');
+  // Answering finished the first activity, and a freshly loaded page has its activities closed: open it again.
+  const review = page.getByRole('button', { name: 'Review', exact: true });
+  if (await review.isVisible()) await review.click();
+  await expect.soft(attempts, 'the submitted answer is back').toContainText(TYPED_ANSWER);
+  await run.click();
+  await expect.soft(output, 'Run works').toContainText('0.5', { timeout: 30_000 });
+  expect.soft(seen.refreshReloads, 'still one recovery reload after running').toBeLessThanOrEqual(1);
+  await expectNothingCleared(observer, before, seen, 'online stale build');
+});
