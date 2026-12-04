@@ -218,6 +218,24 @@ describe("slow follow-up decisions", () => {
     expect(h.posts).toHaveLength(0);
   });
 
+  test.each([
+    { source: { id: "passage", url: "#ref-passage", text: "The experiment lasted two weeks." }, findings: ["source_contradicted"] },
+    { source: { id: "attachment", url: "", text: "The experiment lasted two weeks." }, findings: ["source_contradicted"] },
+    { source: { id: "attachment", url: "", text: "" }, findings: [] },
+    { source: { id: "report", url: "http://127.0.0.1:1/report", text: "" }, findings: ["source_link_missing"] },
+  ])("uses only evidence available in the supplied $source.id source while web search is off", async ({ source, findings }) => {
+    const h = host();
+    await runSlowFollowUp(release({
+      text: "The experiment lasted a week.",
+      turn: { ...TURN, sources: [source] },
+      judge: judge({ reply: { source_contradicted: 0.95, source_link_missing: 0.95 } }),
+    }), h.value);
+    expect(h.posts).toHaveLength(findings.length);
+    if (!findings.length) return;
+    expect(h.records[0]?.followUp.findings).toEqual(findings);
+    expect(h.posts[0]?.note).not.toContain("Keating has now searched");
+  });
+
   test("without search, another finding still earns an honest follow-up", async () => {
     const h = host({ research: async () => null });
     const result = await runSlowFollowUp(release({ judge: judge({ reply: { direct_help_withheld: 0.95, research_skipped: 0.95 } }) }), h.value);

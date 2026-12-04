@@ -73,7 +73,7 @@ const DIRECTIONS: Readonly<Record<string, string>> = {
   [CAPABILITY_DISCLAIMER]: "The reply said it could not check, or that it was still checking. Give your best answer now from what you know, and say in a few words which detail you could not confirm. Do not present anything as checked.",
   research_skipped: "The reply stated current or source-specific facts without support. Check them; confirm or correct them, and cite the sources.",
   source_link_missing: "Link the sources behind the reply's facts.",
-  source_contradicted: "The reply contradicts a supplied source. Correct it and cite the source.",
+  source_contradicted: "The reply contradicts a supplied source. Correct it from that source. Name the source and link it when a link is available.",
   fresh_sources_needed: "The learner's question needs current or source-specific facts. Check them; confirm or correct the reply, and cite the sources.",
   practice_missing: "The learner asked for practice the reply did not give. Provide it now.",
   practice_withheld: "The learner asked for practice the reply put off. Provide it now.",
@@ -381,15 +381,15 @@ export async function runSlowFollowUp(release: FastReplyRelease, host: SlowFollo
       finally { clearTimeout(timer); signal.removeEventListener("abort", stopResearch); }
       if (!live()) return finish({ outcome: "aborted", kind: decision.kind, findings: decision.findings, checkedMs });
     }
-    // A search-only correction needs evidence. A source already in the turn
-    // can still support a missing link or correction when new search is off.
-    const usableSource = release.turn.sources.some(source => /^https?:\/\//i.test(source.url ?? ""));
+    // Supplied text can support a correction even when it has no public link.
+    const suppliedText = release.turn.sources.some(source => source.text?.trim());
+    const suppliedLink = release.turn.sources.some(source => /^https?:\/\//i.test(source.url ?? ""));
+    const linkedResearch = searched && Boolean(research && /https?:\/\//i.test(research));
     const eligible = decision.findings.filter(id => {
       if (!RESEARCH_FINDINGS.has(id)) return true;
       if (researchCleared && (id === "research_skipped" || id === "fresh_sources_needed")) return false;
-      if (id === "source_link_missing" || id === "source_contradicted") {
-        return usableSource || (searched && Boolean(research && /https?:\/\//i.test(research)));
-      }
+      if (id === "source_link_missing") return suppliedLink || linkedResearch;
+      if (id === "source_contradicted") return suppliedText || linkedResearch;
       return searched;
     });
     if (!eligible.length || (asked && eligible.length === 1 && eligible[0] === "interaction_recommended")) {
