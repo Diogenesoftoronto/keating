@@ -15,6 +15,9 @@ const options = Object.fromEntries(rest.map((value) => value.replace(/^--/, "").
 const ITERATIONS = Number(options.iterations ?? 200);
 const ONLY = options.only ? new RegExp(options.only) : null;
 const TRAP = options.trap !== "off";
+const SUITE = options.suite ?? "default";
+// --adapter=off runs the credit suite as the repository ships it: no session adapter registered.
+const ADAPTER = SUITE === "credit" && options.adapter !== "off";
 const PORTS = { site: 45981, app: 45991 };
 const STUB_PORT = 45993;
 const SERVERS = ["app", "site"];
@@ -94,7 +97,7 @@ const serverEnv = () => ({
   KEATING_CHAT_PORT: String(PORTS.app),
   HOST: "127.0.0.1",
   NODE_ENV: "production",
-  NODE_OPTIONS: ["server-abort-shim.mjs", ...(TRAP ? [] : ["server-abort-no-trap.mjs"])]
+  NODE_OPTIONS: ["server-abort-shim.mjs", ...(TRAP ? [] : ["server-abort-no-trap.mjs"]), ...(ADAPTER ? ["server-abort-adapter.mjs"] : [])]
     .map((name) => `--import=${pathToFileURL(path.join(here, name)).href}`).join(" "),
   SV1_STUB_PORT: String(STUB_PORT),
   NOTORGANIC_ENABLED: "true",
@@ -105,6 +108,7 @@ const serverEnv = () => ({
   KEATING_WEB_REMOTE_ENDPOINT: `http://127.0.0.1:${STUB_PORT}`,
   // Lets the harness spread requests over client identities so rate limits do not hide a case.
   KEATING_ABUSE_TRUST_PROXY_IP: "true",
+  NOTORGANIC_CHECKOUT_RETURN_ORIGINS: "https://sv1-return.invalid",
 });
 
 async function startServers() {
@@ -235,6 +239,65 @@ function proxyCases() {
   return cases;
 }
 
+// ---- routes that spend credit or reach the hosted provider ------------------------------------
+// Only /api/notorganic/openai/** reaches a handler that calls upstream in the built server. The
+// others answer 404 before any session or upstream work, even with an adapter, for the reasons
+// below; they are still dropped at every point against what they do answer.
+const UNREGISTERED = "no handler registered in nitro.config.ts";
+const NO_RESOURCE = "registered as provider/**, so the handler's `resource` router param is never set";
+function creditCases() {
+  const marker = "sv1-prompt-marker";
+  const json = (value) => JSON.stringify(value);
+  const code = `# ${marker}\nprint(1)`;
+  const judgement = json({ state: marker, questions: { q: { type: "noul", instructions: "sv1" } } });
+  const chat = json({ model: "sv1", stream: true, messages: [{ role: "user", content: marker }] });
+  const reachable = [
+    { name: "openai-chat", upstream: "no:chat", method: "POST", path: "/api/notorganic/openai/v1/chat/completions", body: chat },
+    { name: "openai-responses", upstream: "no:responses", method: "POST", path: "/api/notorganic/openai/v1/responses", body: json({ model: "sv1", stream: true, input: marker }) },
+    { name: "openai-models", upstream: "no:models", method: "GET", path: "/api/notorganic/openai/v1/models" },
+  ];
+  const unreachable = [
+    ["judgement", "POST", "/api/judgement", judgement, UNREGISTERED],
+    ["notorganic-judgement", "POST", "/api/notorganic/judgement", judgement, UNREGISTERED],
+    ["provider-account", "GET", "/api/notorganic/provider/account", undefined, NO_RESOURCE],
+    ["provider-wallet", "GET", "/api/notorganic/provider/wallet", undefined, NO_RESOURCE],
+    ["provider-usage", "GET", "/api/notorganic/provider/usage?limit=1", undefined, NO_RESOURCE],
+    ["provider-checkout", "POST", "/api/notorganic/provider/checkout", json({ pack_id: "keating_pack_10", return_url: "https://sv1-return.invalid/done" }), NO_RESOURCE],
+    ["notebook-run", "POST", "/api/notorganic/notebook/runs", json({ code, language: "python", execution: { device_class: "desktop", network_class: "normal", code_bytes: Buffer.byteLength(code) } }), UNREGISTERED],
+    ["notebook-read", "GET", "/api/notorganic/notebook/runs/sandbox_sv1?snapshot_id=00000000-0000-4000-8000-000000000000", undefined, UNREGISTERED],
+    ["sync-account-key", "POST", "/api/notorganic/sync/account-key", json({ client_public_jwk: { kty: "EC", crv: "P-256", x: "sv1x", y: "sv1y" } }), UNREGISTERED],
+  ];
+  const cases = [];
+  for (const server of SERVERS) {
+    const headers = (mode, body) => ({ "x-sv1-session": "sv1-fixture-session", "x-sv1-mode": mode, "x-real-ip": clientIp(), ...(body ? { "Content-Type": "application/json" } : {}) });
+    const request = (method, path, body, mode = "stream") => () => buildRequest({ port: PORTS[server], method, path, headers: headers(mode, body), body });
+    // The client leaves while it is still sending: the declared body never arrives.
+    const partial = (method, path, body) => () => Buffer.concat([
+      buildRequest({ port: PORTS[server], method, path, headers: { ...headers("stream", body), "Content-Length": "100000" } }),
+      Buffer.from(body.slice(0, 40)),
+    ]);
+    for (const route of reachable) {
+      const healthRequest = request(route.method, route.path, route.body);
+      const modes = ADAPTER ? ["stream", "hold", "die"] : ["stream"];
+      for (const mode of modes) {
+        cases.push({
+          group: "e", id: `e-${route.name}-${ADAPTER ? `upstream-${mode}` : "no-adapter"}@${server}`, server,
+          points: ADAPTER && mode === "die" ? [...POINTS, "none"] : POINTS, upstream: ADAPTER ? route.upstream : undefined,
+          request: request(route.method, route.path, route.body, mode), healthRequest, expect: ADAPTER ? 200 : 503,
+          note: !ADAPTER ? "no session adapter registered: refused before any upstream" : mode === "die" ? "upstream dies mid-stream" : `upstream ${mode}`,
+        });
+      }
+      if (route.body) {
+        cases.push({ group: "e", id: `e-${route.name}-upload-cut${ADAPTER ? "" : "-no-adapter"}@${server}`, server, points: ["before-headers"], request: partial(route.method, route.path, route.body), healthRequest, expect: ADAPTER ? 200 : 503, note: "client leaves mid-request-body" });
+      }
+    }
+    for (const [name, method, path, body, reason] of unreachable) {
+      cases.push({ group: "e", id: `e-${name}-unreachable@${server}`, server, request: request(method, path, body), expect: 404, note: `404: ${reason}` });
+    }
+  }
+  return cases;
+}
+
 // A real course account session, issued by the server against the stub account endpoint. It lasts
 // 60 s, so it is renewed before every warm-up, batch and health check.
 const courses = {};
@@ -356,10 +419,15 @@ async function runPoint(testCase, point, warm, gap) {
     shouldStop: () => !allAlive(),
   });
   let upstream;
+  let drainMs;
   if (testCase.upstream) {
-    const deadline = Date.now() + 5000;
+    const left = Date.now();
+    const deadline = left + 5000;
     do { await sleep(100); upstream = (await stubStats())[testCase.upstream] ?? { requests: 0, open: 0 }; }
     while (upstream.open > 0 && Date.now() < deadline);
+    drainMs = Date.now() - left;
+    // Record what the server left running, then close it so it cannot colour the next row.
+    if (upstream.open > 0) await fetchRaw({ port: STUB_PORT, request: buildRequest({ port: STUB_PORT, path: "/__sv1/drop" }) });
   } else await sleep(300);
 
   const alive = allAlive();
@@ -379,10 +447,11 @@ async function runPoint(testCase, point, warm, gap) {
   const doubtful = refused || unreached || upstream?.open > 0 || summary.statuses[429] || summary.iterations < ITERATIONS || stalled;
   const verdict = crashed || !healthy ? "FAIL" : logFail ? "LOG-FAIL" : doubtful ? "CHECK" : "PASS";
   const row = {
-    group: testCase.group, case: testCase.id, note: testCase.note, point, verdict,
+    group: testCase.group, case: testCase.id, point, verdict,
+    note: upstream?.open > 0 ? `${testCase.note}; ${upstream.open} upstream requests still open ${Math.round(drainMs / 1000)} s after the clients left` : testCase.note,
     iterations: summary.iterations, drops: summary.drops, droppedIncomplete: summary.droppedIncomplete,
     outcomes: summary.outcomes, statuses: summary.statuses, socketErrors: summary.socketErrors, stoppedAt: summary.stoppedAt,
-    crashed, healthy, warm, after, upstream,
+    crashed, healthy, warm, after, upstream, drainMs,
     log: log.counts, errorLines: log.errorLines, excerpt: log.excerpt,
     rssKb: [rssBefore, rssKb(pids[testCase.server])],
   };
@@ -493,7 +562,7 @@ function report(meta) {
   fs.writeFileSync(path.join(results, "staying-upgrades.json"), `${JSON.stringify(staying, null, 2)}\n`);
   const counted = (value) => Object.entries(value ?? {}).map(([key, count]) => `${key}:${count}`).join(" ") || "-";
   const lines = [
-    `# SV1 results`, "", `- ${meta.stamp.join("\n- ")}`, `- node ${process.version}; iterations per case and point: ${ITERATIONS}; Nitro uncaughtException trap: ${TRAP ? "on" : "OFF (server-abort-no-trap.mjs)"}`,
+    `# SV1 results${SUITE === "credit" ? `: credit routes, session adapter ${ADAPTER ? "synthetic" : "not registered"}` : ""}`, "", `- ${meta.stamp.join("\n- ")}`, `- node ${process.version}; iterations per case and point: ${ITERATIONS}; Nitro uncaughtException trap: ${TRAP ? "on" : "OFF (server-abort-no-trap.mjs)"}`,
     `- positive control (harness kills a deliberately defective server): ${meta.controls.map((item) => `${item.control} ${item.detected ? "detected" : "NOT DETECTED"}`).join("; ")}`,
     `- verdicts: ${counted(meta.totals)}`, `- sensitive-string grep of server.log: ${counted(meta.grep)}`, `- whole-log signatures: ${counted(meta.logTotals)}`, "",
     "| case | point | iterations | drops (response incomplete) | verdict | alive | health after | log signatures | error lines | upstream req/open/cancelled | RSS MB | note |",
@@ -527,10 +596,10 @@ async function main() {
   for (const server of SERVERS) baseline[server] = shape(await fetchRaw({ port: PORTS[server], request: rootRequest(server) }));
 
   try {
-    for (const testCase of [...assetCases(all), ...proxyCases(), ...webSocketCases()]) {
+    for (const testCase of SUITE === "credit" ? creditCases() : [...assetCases(all), ...proxyCases(), ...webSocketCases()]) {
       if (!ONLY || ONLY.test(testCase.id)) await runCase(testCase);
     }
-    if (!ONLY || ONLY.test("d-file")) await fileCases();
+    if (SUITE === "default" && (!ONLY || ONLY.test("d-file"))) await fileCases();
   } finally {
     const endAlive = allAlive();
     const samePids = pids.app === startPids.app && pids.site === startPids.site;

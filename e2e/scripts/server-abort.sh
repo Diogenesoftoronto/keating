@@ -1,7 +1,9 @@
 #!/usr/bin/env bash
 # SV1: does the production server survive clients that drop mid-response?
-# Usage: server-abort.sh <staged-dir> <results-dir> [--iterations=200] [--only=<regex>] [--trap=off]
+# Usage: server-abort.sh <staged-dir> <results-dir> [--iterations=200] [--only=<regex>] [--trap=off] [--suite=credit [--adapter=off]]
 #   --trap=off runs the servers without Nitro's process-wide uncaughtException trap.
+#   --suite=credit runs the credit-spending and provider routes with a synthetic session adapter
+#   (--adapter=off: as the repository ships, with none registered).
 #   <staged-dir> holds .output-site, .output-app and start-hosted.mjs, as Dockerfile.web lays them out.
 # Run inside a loopback-only namespace:
 #   hrun --wait 1800 -- <qa>/e2e/scripts/netns.sh <this script> <staged-dir> <results-dir>
