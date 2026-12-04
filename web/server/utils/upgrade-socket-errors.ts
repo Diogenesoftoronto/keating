@@ -17,7 +17,8 @@ export function guardUpgradeSockets(log: (message: string) => void = console.inf
   // listeners were all removed (removeAllListeners) is guarded again when it next listens.
   // Not covered (Nitro does neither): removing upgrade listeners without listening again leaves
   // the server unguarded until it does; removing only the app's handler leaves the guard as the
-  // sole upgrade listener, so Node no longer refuses upgrades on its own.
+  // sole upgrade listener, so Node no longer refuses upgrades on its own and they hang open
+  // until the client gives up.
   const guards = new WeakMap<Server, (request: unknown, socket: Duplex) => void>();
   const guarded = (server: Server) => {
     const listener = guards.get(server);
