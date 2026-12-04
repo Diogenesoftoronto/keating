@@ -317,11 +317,20 @@ export function useLiveSession(options: UseLiveSessionOptions): LiveSessionContr
 					onState: (next) => {
 						if (!active) return;
 						setSpeechState(next);
+						if (next === "speaking") replyWatchRef.current?.keatingResponded();
 						if (next === "closed") review?.dispose();
 						if (next !== "closed") setPhase("live");
 					},
-					onUserTranscript: (text, final) => { if (active && !abort.signal.aborted) review?.update(receiveTranscript("user", text, final)); },
-					onAssistantTranscript: (text, final) => { if (active && !abort.signal.aborted) review?.update(receiveTranscript("assistant", text, final)); },
+					onUserTranscript: (text, final) => {
+						if (!active || abort.signal.aborted) return;
+						if (text.trim()) replyWatchRef.current?.learnerSpoke();
+						review?.update(receiveTranscript("user", text, final));
+					},
+					onAssistantTranscript: (text, final) => {
+						if (!active || abort.signal.aborted) return;
+						if (text.trim()) replyWatchRef.current?.keatingResponded();
+						review?.update(receiveTranscript("assistant", text, final));
+					},
 					onError: (error) => {
 						// Mid-session provider errors are reported but do not by
 						// themselves end the conversation; the transport decides that.
