@@ -10,12 +10,12 @@ import { decodeAttachmentMarkup } from "../../../shared/attachment-markup.js";
 export function attachmentText(name: string, type: string, body: string, encoding?: "xml"): string {
 	// A PDF already contains escaped page data. Keep ordinary text literal
 	// unless its name or content could be read as part of the file envelope.
-	const plainFileNeedsEncoding = type !== "application/pdf"
-		&& (/["<>&]/.test(name + type) || /<\/?(?:attachment(?:-warning)?|pdf|page)\b/i.test(body));
-	const needsEncoding = encoding === "xml" || plainFileNeedsEncoding;
-	const attributes = needsEncoding ? `name="${escapeAttachmentMarkup(name)}" type="${escapeAttachmentMarkup(type)}" encoding="xml"`
+	const escapeBody = !encoding && /<\/attachment>|<attachment name="/i.test(body);
+	const escapeAttributes = /["<>&]/.test(name + type);
+	const format = encoding ?? (escapeBody ? "xml" : escapeAttributes ? "attributes" : undefined);
+	const attributes = format ? `name="${escapeAttachmentMarkup(name)}" type="${escapeAttachmentMarkup(type)}" encoding="${format}"`
 		: `name="${name}" type="${type}"`;
-	const fileText = needsEncoding && !encoding ? escapeAttachmentMarkup(body) : body;
+	const fileText = escapeBody ? escapeAttachmentMarkup(body) : body;
 	return `<attachment ${attributes}>\n${fileText}\n</attachment>`;
 }
 
@@ -50,7 +50,7 @@ export function attachmentPreviewOf(part: unknown): string | undefined {
 	return typeof value === "string" && /^data:image\/(?:jpeg|png|webp);base64,[A-Za-z0-9+/]+=*$/.test(value) && value.length <= 400_000 ? value : undefined;
 }
 
-const ATTACHMENT_BLOCK = /<attachment name="([^"]*)" type="([^"]*)"( encoding="xml")?>([\s\S]*?)(?:<\/attachment>|$)/g;
+const ATTACHMENT_BLOCK = /<attachment name="([^"]*)" type="([^"]*)"(?: encoding="(xml|attributes)")?>([\s\S]*?)(?:<\/attachment>|$)/g;
 
 function kindLabel(type: string, name: string): string {
 	if (type === "application/pdf" || /\.pdf$/i.test(name)) return "PDF";
@@ -76,12 +76,12 @@ export function attachmentSegments(text: string): AttachmentSegment[] {
 		const [block, nameAttr = "", typeAttr = "", encoded, body] = match;
 		const name = (encoded ? decodeAttachmentMarkup(nameAttr) : nameAttr) || "file";
 		const type = encoded ? decodeAttachmentMarkup(typeAttr) : typeAttr;
-		const warning = encoded && type === "application/pdf"
+		const warning = encoded === "xml" && type === "application/pdf"
 			? [...body.matchAll(/<attachment-warning>([^<]*)<\/attachment-warning>/g)]
 				.map(entry => decodeAttachmentMarkup(entry[1])).join(" ")
 			: "";
 		segments.push({ type: "attachment", file: { name, type, kind: kindLabel(type, name),
-			pages: block.match(/<page number="\d+">/g)?.length ?? 0, ...(warning ? { warning } : {}) } });
+			pages: type === "application/pdf" ? block.match(/<page number="\d+">/g)?.length ?? 0 : 0, ...(warning ? { warning } : {}) } });
 		cursor = match.index + block.length;
 	}
 	pushText(text.slice(cursor));

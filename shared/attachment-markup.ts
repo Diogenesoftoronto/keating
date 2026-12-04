@@ -11,6 +11,7 @@ export function decodeAttachmentMarkup(text: string): string {
 
 /** Keep the stored envelope intact and index the characters that actually occur in its file data. */
 export function decodeAttachmentsForSearch(text: string): string {
-  if (!text.includes(' encoding="xml">')) return text;
-  return text.replace(/<attachment name="[^"]*" type="[^"]*" encoding="xml">[\s\S]*?<\/attachment>/g, decodeAttachmentMarkup);
+  if (!text.includes(' encoding="')) return text;
+  return text.replace(/(<attachment name="[^"]*" type="[^"]*" encoding="(xml|attributes)">)([\s\S]*?<\/attachment>)/g,
+    (_attachment, tag, encoding, body) => decodeAttachmentMarkup(tag) + (encoding === "xml" ? decodeAttachmentMarkup(body) : body));
 }
