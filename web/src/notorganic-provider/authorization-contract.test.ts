@@ -13,7 +13,7 @@ describe("NotOrganic authorization contract", () => {
 		expect(Object.fromEntries(url.searchParams)).toEqual({
 			invite: continuation.invite,
 			app: "keating",
-			return_to: "https://keating.example.test/notorganic/callback?invite=&returnTo=%2Fchat%3Fask%3Dfractions",
+			return_to: "https://keating.example.test/notorganic/callback?returnTo=%2Fchat%3Fask%3Dfractions",
 		});
 		expect(readInvite(url.searchParams)).toBe(continuation.invite);
 	});

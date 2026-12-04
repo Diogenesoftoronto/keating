@@ -6,7 +6,10 @@ export interface NotOrganicAuthorizationContinuation {
 	returnTo: string;
 	requiredScopes?: readonly string[];
 	afterConfirmation?: boolean;
+	signup?: boolean;
 }
+
+export const INVITE_LESSON_SCOPES = ["infer:text", "web:search", "judgement:evaluate"] as const;
 
 const verificationCopy = {
 	email_not_verified: "Confirm your email to get started.",
@@ -63,7 +66,9 @@ export function inviteEntryHref(returnTo: string): string {
 export function addInviteParameters(url: URL, invite: string, returnTo: string, redirectUri: string): void {
 	url.searchParams.set("invite", invite);
 	url.searchParams.set("app", "keating");
-	url.searchParams.set("return_to", new URL(inviteEntryHref(returnTo), redirectUri).href);
+	const continuation = new URL(redirectUri);
+	continuation.searchParams.set("returnTo", returnTo);
+	url.searchParams.set("return_to", continuation.href);
 }
 
 function record(value: unknown): Record<string, unknown> {
@@ -71,10 +76,12 @@ function record(value: unknown): Record<string, unknown> {
 }
 
 export function emailVerificationStatus(value: unknown): EmailVerificationStatus | undefined {
-	const { emailVerificationStatus: status, emailConfirmed } = record(value);
-	if (emailConfirmed !== undefined && emailConfirmed !== null && typeof emailConfirmed !== "boolean") return "unknown";
-	const fromConfirmed = emailConfirmed === true ? "confirmed" : emailConfirmed === false ? "unconfirmed"
-		: emailConfirmed === null ? "unknown" : undefined;
+	const { emailVerificationStatus: status, emailConfirmed, email_verified: verifiedToken } = record(value);
+	if (emailConfirmed !== undefined && verifiedToken !== undefined && emailConfirmed !== verifiedToken) return "unknown";
+	const valueFromAuthority = emailConfirmed !== undefined ? emailConfirmed : verifiedToken;
+	if (valueFromAuthority !== undefined && valueFromAuthority !== null && typeof valueFromAuthority !== "boolean") return "unknown";
+	const fromConfirmed = valueFromAuthority === true ? "confirmed" : valueFromAuthority === false ? "unconfirmed"
+		: valueFromAuthority === null ? "unknown" : undefined;
 	if (status === undefined) return fromConfirmed;
 	if (status !== "confirmed" && status !== "unconfirmed" && status !== "unknown") return "unknown";
 	return fromConfirmed === undefined || fromConfirmed === status ? status : "unknown";

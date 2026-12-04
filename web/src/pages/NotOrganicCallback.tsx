@@ -41,8 +41,8 @@ export function NotOrganicCallback() {
 		setRetrying(true);
 		setStartError(null);
 		try {
-			const { returnTo, requiredScopes, invite, afterConfirmation } = continuation;
-			await beginNotOrganicAuthorization(returnTo, requiredScopes, undefined, { invite, afterConfirmation });
+			const { returnTo, requiredScopes, invite, afterConfirmation, signup } = continuation;
+			await beginNotOrganicAuthorization(returnTo, requiredScopes, undefined, { invite, afterConfirmation, signup });
 		} catch (cause) {
 			setStartError(cause instanceof Error ? cause.message : "Sign-in could not open. Please try again.");
 			setRetrying(false);
@@ -62,7 +62,8 @@ export function NotOrganicCallback() {
 						<KeatingGlyph name="key" size={28} className="connection-icon" />
 						<NotOrganicInviteForm invite={entry.invite} confirmed={entry.afterConfirmation} busy={retrying}
 							onContinue={invite => void start({
-								invite, afterConfirmation: entry.afterConfirmation, returnTo: safeAuthorizationReturnTo(entry.returnTo || "/chat"),
+								invite, afterConfirmation: entry.afterConfirmation, signup: !entry.afterConfirmation,
+								returnTo: safeAuthorizationReturnTo(entry.returnTo || "/chat"),
 							})} />
 					</> : <>
 						{error ? <KeatingGlyph name="alert" size={28} className="connection-icon" /> : <KeatingGlyph name="spin" size={28} className="connection-icon k-glyph-working" />}

@@ -1,12 +1,35 @@
-/** Runs against the built app with all provider traffic intercepted locally. */
+/** Runs the built app against browser fixtures or an isolated NotOrganic stack. */
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
-import { chromium, type Route } from "../../spikes/flue-host/node_modules/playwright-core/index.js";
+import { parseArgs } from "node:util";
+import { chromium, type Page, type Route } from "../../spikes/flue-host/node_modules/playwright-core/index.js";
 import { NOTORGANIC_DEFAULT_MODEL } from "../src/notorganic-provider";
+import { INVITE_LESSON_SCOPES } from "../src/notorganic-provider/authorization-contract";
 
-const app = "http://127.0.0.1:45861";
-const authority = "http://127.0.0.1:45862";
-const invite = "fixture-fractions";
+const { values } = parseArgs({ options: {
+	app: { type: "string", default: "http://127.0.0.1:45861" },
+	authority: { type: "string", default: "http://127.0.0.1:45862" },
+	gateway: { type: "string" },
+	"mail-sink": { type: "string" },
+	invite: { type: "string" },
+	"build-sha": { type: "string" },
+} });
+
+function loopback(value: string): URL {
+	const url = new URL(value);
+	assert.ok((url.protocol === "http:" || url.protocol === "https:")
+		&& ["localhost", "127.0.0.1", "[::1]"].includes(url.hostname) && !url.username && !url.password,
+	"The invite exercise requires isolated loopback endpoints");
+	return url;
+}
+
+const app = loopback(values.app).origin;
+const authority = loopback(values.authority).origin;
+const gateway = loopback(values.gateway ?? authority).origin;
+const mailSink = values["mail-sink"] ? loopback(values["mail-sink"]) : undefined;
+const invite = values.invite ?? (mailSink ? "synthetic-keating-invite" : "fixture-fractions");
+const buildSha = values["build-sha"];
+assert.match(buildSha ?? "", /^[0-9a-f]{40}$/, "Pass the full SHA for the running built app with --build-sha");
 const returnTo = "/chat?fixture=invite";
 const account = { id: "fixture-learner", did: "did:plc:fixture", emailVerificationStatus: "confirmed", emailConfirmed: true };
 const lesson = "Half is four eighths, so it is greater than three eighths. To compare, rewrite both fractions with the same denominator. Practice: which is greater, one half or five eighths?";
@@ -17,6 +40,27 @@ interface Authorization {
 	challenge: string;
 	scope: string;
 }
+function checkAuthorization(url: URL): Authorization {
+	const params = url.searchParams;
+	assert.equal(params.get("invite"), invite);
+	assert.equal(params.get("app"), "keating");
+	assert.equal(params.get("code_challenge_method"), "S256");
+	assert.equal(params.get("client_id"), app);
+	const callback = new URL(params.get("redirect_uri")!);
+	assert.equal(callback.origin, app);
+	const state = params.get("state");
+	const challenge = params.get("code_challenge");
+	assert.ok(state && challenge);
+	callback.searchParams.set("state", state);
+	const scope = params.get("scope") ?? "";
+	for (const grant of INVITE_LESSON_SCOPES) assert.ok(scope.split(" ").includes(grant), `Missing ${grant} from authorization`);
+	const resume = new URL(params.get("return_to")!);
+	assert.equal(resume.origin, app);
+	assert.equal(resume.pathname, "/notorganic/callback");
+	assert.equal(resume.searchParams.get("returnTo"), returnTo);
+	return { callback, challenge, scope };
+}
+
 const codes = new Map<string, Authorization>();
 const tutorModels: string[] = [];
 const reviewQuestions: string[][] = [];
@@ -52,32 +96,21 @@ async function provider(route: Route, url: URL) {
 		"access-control-allow-headers": request.headers()["access-control-request-headers"] ?? "",
 	} });
 	if (url.pathname === "/authorize") {
-		const params = url.searchParams;
-		assert.equal(params.get("invite"), invite);
-		assert.equal(params.get("app"), "keating");
-		assert.equal(params.get("code_challenge_method"), "S256");
-		assert.equal(params.get("client_id"), app);
-		const callback = new URL(params.get("redirect_uri")!);
-		assert.equal(callback.origin, app);
-		const state = params.get("state")!;
-		assert.ok(state);
-		callback.searchParams.set("state", state);
+		const grant = checkAuthorization(url);
+		const { callback } = grant;
 		if (!confirmed) {
-			emailReturn = new URL(params.get("return_to")!);
-			assert.equal(emailReturn.origin, app);
-			assert.equal(emailReturn.pathname, "/notorganic/callback");
-			assert.equal(emailReturn.searchParams.get("returnTo"), returnTo);
+			assert.equal(url.searchParams.get("prompt"), "create");
+			emailReturn = new URL(url.searchParams.get("return_to")!);
 			callback.searchParams.set("error", "email_not_verified");
-			callback.searchParams.set("error_description", "Confirm your email to get started.");
-			callback.searchParams.set("recovery_url", `${authority}/recovery`);
+			callback.searchParams.set("support_id", "sup_fixture");
 		} else {
-			const code = `fixture-code-${state}`;
-			codes.set(code, { callback, challenge: params.get("code_challenge")!, scope: params.get("scope")! });
+			assert.equal(url.searchParams.has("prompt"), false);
+			const code = `fixture-code-${callback.searchParams.get("state")}`;
+			codes.set(code, grant);
 			callback.searchParams.set("code", code);
 		}
 		return redirect(route, callback);
 	}
-	if (url.pathname === "/recovery") return route.fulfill({ body: "Resend or update the address for this invite.", contentType: "text/plain" });
 	if (url.pathname === "/confirm") {
 		if (!confirmed) redemptions++;
 		confirmed = true;
@@ -98,7 +131,7 @@ async function provider(route: Route, url: URL) {
 		codes.delete(body.code);
 		exchanges++;
 		return json(route, { access_token: "fixture-access", token_type: "DPoP", expires_in: 300, scope: grant.scope,
-			emailVerificationStatus: "confirmed", emailConfirmed: true });
+			email_verified: true });
 	}
 	assert.equal(request.headers().authorization, "DPoP fixture-access");
 	assert.ok(request.headers().dpop?.split(".").length === 3);
@@ -109,7 +142,6 @@ async function provider(route: Route, url: URL) {
 		const { model, input } = request.postDataJSON();
 		assert.equal(model, NOTORGANIC_DEFAULT_MODEL.id);
 		const isLesson = JSON.stringify(input).includes("compare one half and three eighths");
-		if (isLesson) tutorModels.push(model);
 		return route.fulfill({ body: replyEvents(isLesson ? lesson : "Comparing fractions"),
 			headers: { "content-type": "text/event-stream", "access-control-allow-origin": app } });
 	}
@@ -130,16 +162,75 @@ async function provider(route: Route, url: URL) {
 	return json(route, { error: { code: "provider_unavailable", category: "provider_billing" } }, 503);
 }
 
+async function startPortalSignup(page: Page, sink: URL): Promise<URL> {
+	await page.waitForURL(url => url.origin === authority && url.searchParams.has("request"));
+	const continuation = new URL(page.url()).searchParams.get("request")!;
+	const signup = await page.evaluate(async request => {
+		const response = await fetch("/api/auth/signup", {
+			method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ continuation: request }),
+		});
+		if (!response.ok) throw new Error(`Isolated portal signup returned HTTP ${response.status}`);
+		return await response.json() as { redirectUrl: string };
+	}, continuation);
+	const callback = new URL(signup.redirectUrl, authority);
+	assert.equal(callback.origin, authority);
+	await page.goto(callback.href);
+	await page.waitForURL(url => url.origin === authority && url.pathname === "/account/verify-email" && url.searchParams.has("flow"));
+	for (let attempt = 0; attempt < 100; attempt++) {
+		const response = await fetch(sink, { redirect: "error" });
+		assert.ok(response.ok, `Mail sink returned HTTP ${response.status}`);
+		const { url } = await response.json() as { url: string | null };
+		if (url) {
+			const confirmation = new URL(url);
+			assert.equal(confirmation.origin, authority);
+			assert.equal(confirmation.pathname, "/account/verify-email");
+			assert.ok(confirmation.hash);
+			return confirmation;
+		}
+		await new Promise(resolve => setTimeout(resolve, 100));
+	}
+	throw new Error("The isolated mail sink did not receive a confirmation link");
+}
+
 const browser = await chromium.launch({ executablePath: process.env.KEATING_FIXTURE_CHROME });
 try {
 	const context = await browser.newContext({ serviceWorkers: "block" });
 	const failures: unknown[] = [];
+	const browserErrors: string[] = [];
+	const blockedOrigins = new Set<string>();
+	await context.addInitScript(() => {
+		window.addEventListener("unhandledrejection", () => console.error("Unhandled page promise rejection"));
+	});
+	context.on("page", page => {
+		page.on("pageerror", error => browserErrors.push(error.message));
+		page.on("console", message => {
+			if (message.type() === "error") browserErrors.push(message.text());
+		});
+	});
+	const authorizationRequests: Authorization[] = [];
+	const gatewayRequests = { token: 0, judgement: 0 };
 	await context.route("**/*", async route => {
 		try {
 			const url = new URL(route.request().url());
-			if (url.origin === authority) return await provider(route, url);
+			if (url.origin === authority && url.pathname === "/authorize") {
+				assert.equal(url.searchParams.get("prompt"), authorizationRequests.length === 0 ? "create" : null);
+				authorizationRequests.push(checkAuthorization(url));
+			}
+			if (url.origin === authority || url.origin === gateway) {
+				if (url.origin === gateway && route.request().method() === "POST") {
+					if (url.pathname === "/v1/public/token") gatewayRequests.token++;
+					if (url.pathname === "/v1/judgement") gatewayRequests.judgement++;
+					if (url.pathname === "/v1/responses") {
+						const { model, input } = route.request().postDataJSON();
+						assert.equal(model, NOTORGANIC_DEFAULT_MODEL.id);
+						if (JSON.stringify(input).includes("compare one half and three eighths")) tutorModels.push(model);
+					}
+				}
+				return mailSink ? await route.continue() : await provider(route, url);
+			}
 			if (url.origin === app && route.request().method() === "GET"
 				&& !url.pathname.startsWith("/api/") && !url.pathname.startsWith("/ingest")) return await route.continue();
+			if (url.origin !== app) blockedOrigins.add(url.origin);
 			await route.abort();
 		} catch (error) {
 			failures.push(error);
@@ -153,12 +244,25 @@ try {
 	const started = performance.now();
 	await originalTab.goto(start.href);
 	await originalTab.getByRole("button", { name: "Continue with Not Organic" }).click();
-	await originalTab.getByRole("heading", { name: "Confirm your email to get started." }).waitFor();
-	assert.equal(await originalTab.getByRole("link", { name: "Open email recovery" }).getAttribute("href"), authority + "/recovery");
+	let confirmation = new URL("/confirm", authority);
+	if (mailSink) confirmation = await startPortalSignup(originalTab, mailSink);
+	else {
+		await originalTab.getByRole("heading", { name: "Confirm your email to get started." }).waitFor();
+		await originalTab.getByRole("button", { name: "Open Not Organic email recovery" }).waitFor();
+	}
 	const confirmedTab = await context.newPage();
-	await confirmedTab.goto(authority + "/confirm");
+	await confirmedTab.goto(confirmation.href);
 	await confirmedTab.getByRole("button", { name: "Continue to Keating" }).click();
+	if (mailSink) {
+		const consent = confirmedTab.getByRole("button", { name: /^(allow|authorize|approve)( access)?$/i });
+		const chat = confirmedTab.waitForURL(app + returnTo);
+		await Promise.race([chat, consent.waitFor()]);
+		if (await consent.isVisible()) await consent.click();
+	}
 	await confirmedTab.waitForURL(app + returnTo);
+	assert.equal(authorizationRequests.length, 2);
+	assert.notEqual(authorizationRequests[0]?.challenge, authorizationRequests[1]?.challenge);
+	assert.notEqual(authorizationRequests[0]?.callback.search, authorizationRequests[1]?.callback.search);
 	const skip = confirmedTab.getByRole("button", { name: "Go straight to chat" });
 	const composer = confirmedTab.getByPlaceholder("Message Keating");
 	await skip.or(composer).first().waitFor();
@@ -168,7 +272,7 @@ try {
 	assert.equal(await confirmedTab.evaluate(() => localStorage.getItem("keating_ui_settings")), null);
 	const bubbles = confirmedTab.locator('.keating-bubble[data-quote-source-label="Keating\'s reply"]');
 	const initialReplies = await bubbles.count();
-	const judgement = confirmedTab.waitForResponse(response => response.url() === authority + "/v1/judgement" && response.ok(), { timeout: 60_000 });
+	const judgement = confirmedTab.waitForResponse(response => response.url() === gateway + "/v1/judgement" && response.ok(), { timeout: 60_000 });
 	await composer.fill("Teach me to compare one half and three eighths, then give me a practice question.");
 	await confirmedTab.getByRole("button", { name: "Send message", exact: true }).click();
 	const reply = confirmedTab.getByText(lesson, { exact: true });
@@ -177,15 +281,22 @@ try {
 	assert.equal(await reply.count(), 1);
 	assert.equal(await bubbles.count(), initialReplies + 1);
 	assert.equal(tutorModels.length > 0, true);
-	assert.equal(reviewQuestions.length > 0, true);
-	assert.equal(exchanges, 1);
+	assert.equal(gatewayRequests.judgement > 0, true);
+	assert.equal(gatewayRequests.token, 1);
 	const firstLessonMs = Math.round(performance.now() - started);
-	const duplicateLinkTab = await context.newPage();
-	await duplicateLinkTab.goto(authority + "/confirm");
-	assert.equal(redemptions, 1);
+	if (!mailSink) {
+		assert.equal(reviewQuestions.length > 0, true);
+		assert.equal(exchanges, 1);
+		const duplicateLinkTab = await context.newPage();
+		await duplicateLinkTab.goto(confirmation.href);
+		assert.equal(redemptions, 1);
+	}
 	assert.deepEqual(failures, []);
-	console.log(JSON.stringify({ model: tutorModels[0], tutorRequests: tutorModels.length, judgementRequests: reviewQuestions.length,
-		exchanges, fixtureRedemptions: redemptions, visibleLessonReplies: await reply.count(), firstLessonMs }));
+	assert.deepEqual([...blockedOrigins], []);
+	assert.deepEqual(browserErrors, []);
+	console.log(JSON.stringify({ buildSha, mode: mailSink ? "isolated-stack" : "browser-fixture", model: tutorModels[0],
+		tutorRequests: tutorModels.length, judgementRequests: gatewayRequests.judgement, exchanges: gatewayRequests.token,
+		fixtureRedemptions: mailSink ? undefined : redemptions, visibleLessonReplies: await reply.count(), firstLessonMs }));
 } finally {
 	await browser.close();
 }

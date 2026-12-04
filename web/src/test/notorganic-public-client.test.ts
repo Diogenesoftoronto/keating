@@ -1,5 +1,6 @@
 import { describe, expect, it } from "bun:test";
 import { IDBFactory } from "fake-indexeddb";
+import { INVITE_LESSON_SCOPES } from "../notorganic-provider/authorization-contract";
 import { NotOrganicPublicClient, publicClientConfig, publicClientMaxCostMicrousd, safeAuthorizationReturnTo } from "../notorganic-provider/public-client";
 import { NOTORGANIC_DEFAULT_MODEL, NOTORGANIC_SOL_MODEL, notOrganicModelNeedsConsent, notOrganicModelScopes } from "../notorganic-provider";
 
@@ -22,6 +23,10 @@ function installBrowser(): void {
 const config = { issuer: "https://provider.test", authorizationUrl: "https://portal.test/authorize", clientId: "https://keating.test/client", redirectUri: "https://keating.test/notorganic/callback", scope: "wallet:read" };
 const stubFetch = (handler: (...args: Parameters<typeof fetch>) => Promise<Response>): typeof fetch => Object.assign(handler, { preconnect: fetch.preconnect });
 const successToken = () => Response.json({ access_token: "short-lived", token_type: "DPoP", expires_in: 300, scope: "wallet:read" });
+const inviteScopes = ["wallet:read", ...INVITE_LESSON_SCOPES];
+const inviteToken = (verification: Record<string, unknown> = {}) => Response.json({
+	access_token: "short-lived", token_type: "DPoP", expires_in: 300, scope: inviteScopes.join(" "), ...verification,
+});
 const deviceToken = (access: string, refresh: string, expiresIn = 300) => Response.json({ access_token: access, token_type: "DPoP", expires_in: expiresIn, scope: "wallet:read", refresh_token: refresh, refresh_expires_in: 30 * 86_400 });
 const proofClaims = (proof: string | null) => JSON.parse(atob(proof!.split(".")[1]!.replace(/-/g, "+").replace(/_/g, "/")));
 const sha256 = async (value: string) => btoa(String.fromCharCode(...new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(value))))).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
@@ -199,18 +204,20 @@ describe("Not Organic public client", () => {
 		let exchanges = 0;
 		const token = stubFetch(async () => {
 			exchanges++;
-			return Response.json({ ...await successToken().json(), emailVerificationStatus: "confirmed", emailConfirmed: true });
+			return inviteToken({ email_verified: true });
 		});
 		const client = new NotOrganicPublicClient(config, token);
-		const initial = new URL(await client.authorizationUrl("/chat?from=invite", ["wallet:read"], { invite: "fixture-invite" }));
+		const initial = new URL(await client.authorizationUrl("/chat?from=invite", ["wallet:read"], { invite: "fixture-invite", signup: true }));
 		expect(initial.searchParams.get("app")).toEqual("keating");
+		expect(initial.searchParams.get("prompt")).toEqual("create");
 		expect(initial.searchParams.get("invite")).toEqual("fixture-invite");
-		expect(initial.searchParams.get("return_to")).toBe("https://keating.test/notorganic/callback?invite=&returnTo=%2Fchat%3Ffrom%3Dinvite");
+		expect(initial.searchParams.get("scope")?.split(" ")).toEqual(inviteScopes);
+		expect(initial.searchParams.get("return_to")).toBe("https://keating.test/notorganic/callback?returnTo=%2Fchat%3Ffrom%3Dinvite");
 		const error = new URLSearchParams({ state: initial.searchParams.get("state")!, error: "email_not_verified",
 			error_description: "Confirm your email to get started.", resendUrl: "/confirm/resend" });
 		await expect(client.completeAuthorization(error)).rejects.toMatchObject({
 			code: "email_not_verified", message: "Confirm your email to get started.",
-			continuation: { invite: "fixture-invite", returnTo: "/chat?from=invite", requiredScopes: ["wallet:read"] },
+			continuation: { invite: "fixture-invite", returnTo: "/chat?from=invite", requiredScopes: inviteScopes },
 			recovery: { resendUrl: "https://portal.test/confirm/resend" },
 		});
 		await expect(client.completeAuthorization(callback(initial.href))).rejects.toThrow("could not be verified");
@@ -225,6 +232,14 @@ describe("Not Organic public client", () => {
 		expect((await client.completeAuthorization(returned)).returnTo).toEqual("/chat?from=invite");
 		expect((await client.completeAuthorization(returned)).returnTo).toEqual("/chat?from=invite");
 		expect(exchanges).toBe(1);
+	});
+
+	it("does not save an invite token missing lesson grants even when authority verifies the email", async () => {
+		installBrowser();
+		const client = new NotOrganicPublicClient(config, stubFetch(async () => inviteToken({ email_verified: true, scope: "wallet:read infer:text" })));
+		const authorize = await client.authorizationUrl("/chat", [], { invite: "fixture-invite" });
+		await expect(client.completeAuthorization(callback(authorize))).rejects.toThrow("could not authorize Keating lesson access");
+		expect(client.getSession()).toBeNull();
 	});
 
 	it("keeps token verification, wallet and provider failures separate and writes no session", async () => {
@@ -251,7 +266,7 @@ describe("Not Organic public client", () => {
 		installBrowser();
 		let confirmed = false;
 		const client = new NotOrganicPublicClient(config, stubFetch(async (input, init) => {
-			if (String(input).endsWith("/v1/public/token")) return successToken();
+			if (String(input).endsWith("/v1/public/token")) return inviteToken();
 			expect(String(input)).toBe(`${config.issuer}/v1/account`);
 			const headers = new Headers(init?.headers);
 			expect(headers.get("authorization")).toBe("DPoP short-lived");
@@ -479,6 +494,18 @@ describe("Not Organic public client", () => {
 		await client.completeAuthorization(callback(await client.authorizationUrl()));
 		expireAccess();
 		await expect(client.activeSession()).rejects.toThrow("could not renew");
+		expect(client.getSession()?.refreshToken).toBe("refresh-1");
+	});
+
+	it.each([[403, "email_not_verified"], [503, "verification_unknown"]] as const)("preserves the session on a %i verification error during renewal", async (status, code) => {
+		installBrowser();
+		const client = new NotOrganicPublicClient(config, stubFetch(async input => String(input).endsWith("/v1/public/token")
+			? deviceToken("access-1", "refresh-1")
+			: Response.json({ error: { code } }, { status, headers: { "x-notorganic-support-id": "sup_fixture" } })));
+		await client.completeAuthorization(callback(await client.authorizationUrl("/chat")));
+		await expect(client.activeSession({ refresh: true })).rejects.toMatchObject({
+			code, supportId: "sup_fixture", continuation: { returnTo: "/chat" },
+		});
 		expect(client.getSession()?.refreshToken).toBe("refresh-1");
 	});
 

@@ -348,12 +348,16 @@ export class NotOrganicPublicClient {
 	async authorizationUrl(
 		returnTo = "/pricing",
 		requiredScopes: readonly string[] = [],
-		inviteFlow: Pick<NotOrganicAuthorizationContinuation, "invite" | "afterConfirmation"> = {},
+		inviteFlow: Pick<NotOrganicAuthorizationContinuation, "invite" | "afterConfirmation" | "signup"> = {},
 	): Promise<string> {
 		const verifier = randomBase64Url();
 		const state = randomBase64Url();
 		const session = this.getSession();
-		const required = [...new Set(requiredScopes.flatMap(scope => scope.split(/\s+/)).filter(Boolean))];
+		const inviteContract = inviteFlow.invite ? await import("./authorization-contract") : undefined;
+		const required = [...new Set([
+			...requiredScopes.flatMap(scope => scope.split(/\s+/)).filter(Boolean),
+			...(inviteContract?.INVITE_LESSON_SCOPES ?? []),
+		])];
 		// A model explicitly chosen by the learner must survive legacy deployment
 		// scope overrides. Retain grants already approved when adding its permission.
 		const scope = [...new Set([
@@ -364,11 +368,12 @@ export class NotOrganicPublicClient {
 		].filter(Boolean))].join(" ");
 		requireBrowserStorage().removeItem(RECEIPT_KEY);
 		const destination = safeAuthorizationReturnTo(returnTo);
-		writeJson(TRANSACTION_KEY, { state, verifier, issuer: this.config.issuer, clientId: this.config.clientId, redirectUri: this.config.redirectUri, createdAt: Date.now(), returnTo: destination, requiredScopes: required, ...inviteFlow } satisfies AuthorizationTransaction);
+		const { invite, afterConfirmation, signup } = inviteFlow;
+		writeJson(TRANSACTION_KEY, { state, verifier, issuer: this.config.issuer, clientId: this.config.clientId, redirectUri: this.config.redirectUri, createdAt: Date.now(), returnTo: destination, requiredScopes: required, invite, afterConfirmation } satisfies AuthorizationTransaction);
 		const url = new URL(this.config.authorizationUrl);
 		// Initial sign-in uses the account chooser. The post-confirmation tab can
 		// reuse the portal session created during signup.
-		if (!session && !inviteFlow.afterConfirmation) url.searchParams.set("prompt", "select_account");
+		if (!session && !afterConfirmation) url.searchParams.set("prompt", invite && signup ? "create" : "select_account");
 		url.searchParams.set("client_id", this.config.clientId);
 		url.searchParams.set("redirect_uri", this.config.redirectUri);
 		url.searchParams.set("response_type", "code");
@@ -377,9 +382,8 @@ export class NotOrganicPublicClient {
 		url.searchParams.set("scope", scope);
 		url.searchParams.set("state", state);
 		url.searchParams.set("return_to", destination);
-		if (inviteFlow.invite) {
-			const { addInviteParameters } = await import("./authorization-contract");
-			addInviteParameters(url, inviteFlow.invite, destination, this.config.redirectUri);
+		if (invite && inviteContract) {
+			inviteContract.addInviteParameters(url, invite, destination, this.config.redirectUri);
 		}
 		return url.toString();
 	}
@@ -427,6 +431,17 @@ export class NotOrganicPublicClient {
 		const token = await response.json().catch(() => null) as Partial<NotOrganicPublicToken> | null;
 		// Signing out while the request was in flight cancels its authority to write.
 		if (readSession()?.refreshToken !== refreshToken) return this.getSession();
+		if (response.status === 403 || response.status === 412 || response.status === 503) {
+			const { authorizationFailure } = await import("./authorization-contract");
+			const failure = authorizationFailure(token, {
+				authority: this.config.authorizationUrl,
+				continuation: { returnTo: safeAuthorizationReturnTo(current.returnTo) },
+				fallback: "Not Organic could not renew your session. Check your connection and try again.",
+				status: response.status,
+				supportId: response.headers.get("x-notorganic-support-id"),
+			});
+			if (failure.code === "email_not_verified" || failure.code === "verification_unknown") throw failure;
+		}
 		if (response.status === 400 || response.status === 401 || response.status === 403) {
 			clearSession();
 			return null;
@@ -514,6 +529,7 @@ export class NotOrganicPublicClient {
 		}
 		const granted = new Set(session.scope.split(/\s+/));
 		if (transaction.requiredScopes?.some(scope => !granted.has(scope))) {
+			if (transaction.invite) throw authorizationFailure(null, { ...options, fallback: "Not Organic could not authorize Keating lesson access. Try signing in again." });
 			throw new NotOrganicPublicClientError("Not Organic did not approve access to the selected model. Choose another model or try signing in again.");
 		}
 		const codeHash = await sha256Base64Url(code);
