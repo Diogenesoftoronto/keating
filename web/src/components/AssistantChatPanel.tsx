@@ -28,7 +28,7 @@ import {
   interleaveLocalRows,
   textFromContent,
   mergeConsecutiveAssistantMessages,
-  shouldRenderFlueMessage,
+  visibleFlueMessages,
 } from "./assistant-chat-messages";
 import {
   generatedImageTagPattern,
@@ -3155,7 +3155,7 @@ export function projectThreadMessages(
   const legacy = mergeConsecutiveAssistantMessages(foldToolResults(filterSpeechMessages(agent.legacyMessages, speechEnabled)));
   const localMessages = filterSpeechMessages(agent.localMessages, speechEnabled);
   const localError = localMessages.some(message => message.role === "assistant" && ["error", "aborted"].includes(message.stopReason));
-  const visibleNative = native.messages.filter(message => shouldRenderFlueMessage(message) && !(localError && message.settlement));
+  const visibleNative = visibleFlueMessages(native, localError);
   const nativeStops = capturedStoppedReplies(visibleNative, localMessages, agent.context.messages);
   const captured = new Set(nativeStops.values());
   const local = mergeConsecutiveAssistantMessages(foldToolResults(captured.size

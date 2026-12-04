@@ -1,5 +1,5 @@
 import type { AgentMessage } from "@earendil-works/pi-agent-core";
-import type { FlueConversationMessage } from "@flue/sdk";
+import type { FlueConversationMessage, FlueConversationState } from "@flue/sdk";
 import type { FlueConversation } from "../keating/flue/conversation";
 
 export function textFromContent(content: unknown): string {
@@ -116,6 +116,28 @@ export function shouldRenderFlueMessage(message: FlueConversationMessage): boole
     if (part.type === "file") return Boolean(part.url);
     return false;
   });
+}
+
+/** A resume after failure replaces the failed text, while executed tool results stay visible. */
+export function visibleFlueMessages({ messages, settlements }: FlueConversationState, hasLocalError: boolean): FlueConversationMessage[] {
+  const show = (message: FlueConversationMessage) => shouldRenderFlueMessage(message) && !(hasLocalError && message.settlement);
+  const failed = new Set(settlements?.filter(item => item.outcome === "failed" || item.outcome === "aborted")
+    .map(item => item.submissionId));
+  if (!failed.size) return messages.filter(show);
+  const visible: FlueConversationMessage[] = [];
+  let nextResume = false;
+  for (let index = messages.length - 1; index >= 0; index--) {
+    const message = messages[index]!;
+    if (message.role === "user") nextResume = false;
+    else if (message.purpose === "dispatch") {
+      const [body] = message.parts;
+      nextResume = body?.type === "text" && body.text === "Continue the preserved Keating conversation.";
+    }
+    if (nextResume && message.submissionId && failed.has(message.submissionId) && (message.settlement
+      || (message.role === "assistant" && message.parts.every(part => part.type === "text" || part.type === "reasoning")))) continue;
+    if (show(message)) visible.push(message);
+  }
+  return visible.reverse();
 }
 
 export function hasUserTextMessage(messages: AgentMessage[], text: string): boolean {

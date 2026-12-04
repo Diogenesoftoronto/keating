@@ -286,3 +286,49 @@ test("Flue keeps a streamed opening and its appended checked reply as one visibl
     expect(JSON.stringify(native)).not.toContain("PRIVATE");
   } finally { await runtime.stop(); }
 }, 30_000);
+
+test("retrying a failed reply with the same text replaces its prior native capture", async () => {
+  const name = `failed-retry-${crypto.randomUUID()}`;
+  const fixture = fauxProvider({ provider: name, models: [{ id: "teacher" }] });
+  const query = "Explain ratios.";
+  const text = "A ratio compares two quantities.";
+  const terminals: AssistantMessage[] = [];
+  const model = fixture.getModel();
+  const stream: typeof fixture.provider.stream = () => {
+    const failed: AssistantMessage = { ...fauxAssistantMessage(text), provider: model.provider, model: model.id,
+      api: model.api, stopReason: "error", errorMessage: "Fixture interruption." };
+    const output = createAssistantMessageEventStream();
+    output.push({ type: "start", partial: { ...failed, content: [] } });
+    output.push({ type: "text_start", contentIndex: 0, partial: { ...failed, content: [fauxText("")] } });
+    output.push({ type: "text_delta", contentIndex: 0, delta: text, partial: failed });
+    output.push({ type: "error", reason: "error", error: failed });
+    output.end(failed);
+    terminals.push(failed);
+    return output;
+  };
+  const provider = { ...fixture.provider, stream, streamSimple: stream } as unknown as Parameters<typeof setProvider>[0];
+  setProvider(provider);
+  function RetryTeacher() { useModel(`${name}/teacher`, { compaction: false }); return "Teach accurately."; }
+  RetryTeacher.agentName = name;
+  const runtime = await start({ agents: [RetryTeacher], providers: [provider] });
+  try {
+    const fetcher = createAgentRouter(RetryTeacher);
+    const client = createFlueClient({ url: "http://fixture.test/retry", fetch: ((input, options) => fetcher.request(input, options)) as typeof fetch });
+    await expect(client.read(await client.send({ message: { kind: "user", body: query } }))).rejects.toThrow();
+    await expect(client.read(await client.send({
+      message: { kind: "signal", type: "resume", body: "Continue the preserved Keating conversation." },
+    }))).rejects.toThrow();
+    const native = await client.history();
+    expect(terminals).toHaveLength(2);
+    expect(native.messages.some(message => message.purpose === "dispatch")).toBe(true);
+    expect(native.settlements.map(item => item.outcome)).toEqual(["failed", "failed"]);
+    const local = [terminals[1]!];
+    const messages = [{ role: "user", content: query, timestamp: Date.now() - 3000 } as const, ...local];
+    const agent = { context: { messages }, legacyMessages: [], localMessages: local,
+      getSnapshot: () => ({ conversation: native }) } as unknown as FlueConversation;
+    const rows = projectThreadMessages(agent, messages, false, false, undefined).filter(row => row.role === "assistant");
+    expect(rows).toHaveLength(1);
+    expect(rows[0]!.status).toMatchObject({ type: "incomplete", reason: "error" });
+    expect(rows[0]!.content).toContainEqual({ type: "text", text });
+  } finally { await runtime.stop(); }
+}, 30_000);
