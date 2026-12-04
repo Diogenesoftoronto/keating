@@ -105,6 +105,12 @@ describe("live stage", () => {
 		expect(stage.label).toBe("sound is off");
 	});
 
+	it("says sound is off even when the provider never reports speaking", () => {
+		// GPT Live only reports speaking once audio can actually play.
+		expect(liveStage({ ...base, audioBlocked: true }).label).toBe("sound is off");
+		expect(liveStage({ ...base, audioBlocked: true, awaitingReply: true }).label).toBe("sound is off");
+	});
+
 	it("keeps connection and mute states readable", () => {
 		expect(liveStage({ ...base, phase: "connecting" })).toEqual({ visual: "connecting", label: "connecting" });
 		expect(liveStage({ ...base, phase: "failed" }).label).toBe("not connected");

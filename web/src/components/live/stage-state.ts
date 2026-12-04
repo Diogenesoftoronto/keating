@@ -34,11 +34,10 @@ export function liveStage(input: LiveStageInput): LiveStage {
 	if (phase === "ended") return { visual: "idle", label: "ended" };
 	if (phase !== "live") return { visual: "connecting", label: "connecting" };
 	if (toolRunning) return { visual: "working", label: "working on it" };
-	if (speechState === "speaking") {
-		return audioBlocked
-			? { visual: "idle", label: "sound is off" }
-			: { visual: "speaking", label: "speaking" };
-	}
+	// Providers that notice the block never report "speaking", so this cannot
+	// depend on the speech state: any other label would hide a silent reply.
+	if (audioBlocked) return { visual: "idle", label: "sound is off" };
+	if (speechState === "speaking") return { visual: "speaking", label: "speaking" };
 	if (awaitingReply) return { visual: "thinking", label: "thinking" };
 	if (muted) return { visual: "idle", label: "microphone muted" };
 	return { visual: "listening", label: "listening" };
