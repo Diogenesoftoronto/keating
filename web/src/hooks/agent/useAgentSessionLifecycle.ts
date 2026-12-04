@@ -31,7 +31,7 @@ import { loadKeatingUiSettings } from "../../keating/ui-settings";
 import { registerKeatingWebMcp } from "../../keating/webmcp";
 import { getProviderApiKey } from "../../lib/provider-models";
 import { isNotOrganicProvider } from "../../notorganic-provider";
-import { claimPendingChatTurn } from "../../notorganic-provider/pending-chat-turn";
+import { claimInterruptedChatTurn, claimPendingChatTurn } from "../../notorganic-provider/pending-chat-turn";
 import type { ChatPanelHandle } from "../../types/chat-panel";
 import type { SessionData, SessionMetadata } from "../../types/session";
 import { subscribeAgentEvents } from "../agent-subscriptions";
@@ -99,7 +99,7 @@ function replaceSubscription(
 }
 
 /**
- * Starts a signed-in turn that was interrupted by an account redirect, now
+ * Starts a turn that was interrupted by an account redirect or a reload, now
  * that credentials exist. Claimed before starting so StrictMode/remounts
  * cannot submit twice.
  */
@@ -110,9 +110,11 @@ async function resumeClaimedChatTurn(
   ensureSessionStartContext: () => Promise<void>,
   persistSnapshot: () => Promise<void>,
 ): Promise<void> {
-  if (!(isNotOrganicProvider(agent.context.model.provider) && await getProviderApiKey(agent.context.model.provider)
-    && refs.agentRef.current === agent && !agent.context.isStreaming)) return;
-  const pending = claimPendingChatTurn(sessionId, agent.context.messages);
+  const provider = agent.context.model.provider;
+  if (!(await getProviderApiKey(provider) && refs.agentRef.current === agent && !agent.context.isStreaming)) return;
+  // The sign-in marker first; otherwise the turn this tab sent just before the page went away.
+  const pending = (isNotOrganicProvider(provider) ? claimPendingChatTurn(sessionId, agent.context.messages) : null)
+    ?? claimInterruptedChatTurn(sessionId, agent.context.messages);
   if (!pending) return;
   agent.context.messages = pending.messages;
   const prepare = async (signal: AbortSignal) => {

@@ -40,9 +40,44 @@ export function claimPendingChatTurn(sessionId: string, messages: AgentMessage[]
   const retry = prepareMessagesForRetry(messages) ?? messages;
   const last = retry.at(-1);
   if (!last || last.role !== "user" || !("timestamp" in last) || last.timestamp !== pending.timestamp) {
+    // Say why: a silent miss here is a learner message that never gets its reply.
+    console.warn("Keating did not resume the signed-in message: the saved chat no longer ends with it.");
     clearPendingChatTurn(sessionId);
     return null;
   }
   clearPendingChatTurn(sessionId);
   return { messages: retry, undelivered: pending.undelivered === true };
+}
+
+const SENT_KEY = "keating:sent-chat-turn";
+/** A reload this long after the send is no longer the same sitting; the learner can resend. */
+export const INTERRUPTED_TURN_RESUME_MS = 30 * 60_000;
+
+/**
+ * Recorded when this tab hands a learner message to the tutor. It survives a
+ * reload and a same-tab sign-in redirect, and no other tab can read it, so a
+ * chat opened elsewhere never resumes a turn that this tab is still answering.
+ */
+export function noteSentChatTurn(sessionId: string, timestamp: number): void {
+  try { sessionStorage.setItem(SENT_KEY, JSON.stringify({ sessionId, timestamp, resumed: false })); }
+  catch { /* Without the note, an interrupted turn is simply not resumed. */ }
+}
+
+/**
+ * The turn this tab sent, when the page was reloaded or redirected before any
+ * reply was saved: the chat ends with that learner message and nothing after
+ * it. Covers every way a page can go away mid-turn (sign-in from a menu or a
+ * tool, a refresh, a crash), not only the credential prompt that leaves a
+ * pending marker. Claimed once per turn.
+ */
+export function claimInterruptedChatTurn(sessionId: string, messages: AgentMessage[], now = Date.now()): { messages: AgentMessage[]; undelivered: true } | null {
+  let sent: { sessionId?: unknown; timestamp?: unknown; resumed?: unknown } | null = null;
+  try { sent = JSON.parse(sessionStorage.getItem(SENT_KEY) ?? "null"); } catch { return null; }
+  if (!sent || sent.sessionId !== sessionId || typeof sent.timestamp !== "number" || sent.resumed !== false) return null;
+  const last = messages.at(-1);
+  // Any reply row, even a stopped or failed one, means the turn was answered or deliberately ended.
+  if (!last || last.role !== "user" || !("timestamp" in last) || last.timestamp !== sent.timestamp) return null;
+  if (now - sent.timestamp > INTERRUPTED_TURN_RESUME_MS) return null;
+  try { sessionStorage.setItem(SENT_KEY, JSON.stringify({ ...sent, resumed: true })); } catch { return null; }
+  return { messages, undelivered: true };
 }

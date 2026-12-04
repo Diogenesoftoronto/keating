@@ -204,3 +204,59 @@ test.each(["finish", "stop"] as const)("Flue keeps one visible opening and its r
     }
   } finally { finishAddition(); await runtime.stop(); }
 }, 15_000);
+
+test("Flue keeps a streamed opening and its appended checked reply as one visible message", async () => {
+  const providerName = `opening-publication-${crypto.randomUUID()}`;
+  const base = fauxProvider({ provider: providerName, models: [{ id: "teacher", name: "Opening fixture", reasoning: false, input: ["text"], contextWindow: 32_000, maxTokens: 4096 }] }).provider;
+  const model = base.getModels()[0] as Model<Api>;
+  const opening = "You went with oxygen.";
+  const checked = "Good try: what makes you think so?";
+  const seen: string[] = [];
+  let calls = 0;
+  const gated = withTeachingDraftGate(() => {
+    const first = ++calls === 1;
+    const text = first ? opening : checked;
+    const message: AssistantMessage = { role: "assistant", api: model.api, model: model.id, provider: model.provider, timestamp: Date.now(), stopReason: "stop",
+      content: [{ type: "thinking", thinking: "PRIVATE REASONING" }, { type: "text", text }], usage: { input: 1, output: 1, cacheRead: 0, cacheWrite: 0, totalTokens: 2, cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: 0 } } };
+    const stream = createAssistantMessageEventStream();
+    stream.push({ type: "thinking_delta", contentIndex: 0, delta: "PRIVATE REASONING", partial: message });
+    // The model's own text block sits after its thinking; the learner's message has only the words.
+    for (const delta of [text.slice(0, 8), text.slice(8)]) stream.push({ type: "text_delta", contentIndex: 1, delta, partial: message });
+    stream.push({ type: "done", reason: "stop", message });
+    stream.end(message);
+    return stream;
+  }, { sessionId: providerName, basePrompt: () => "Teach accurately.", makeCaller: () => async request => answerDraftGateReview(request), maxAttempts: 1,
+    pacing: () => ({ mode: "fast-slow" }), evidence: async () => ({ assessment: "practice" as const }) });
+  const stream: typeof base.stream = (_model, _context, options) => {
+    const output = createAssistantMessageEventStream();
+    void (async () => {
+      const reviewed = await gated(model, { systemPrompt: "Teach accurately.", messages: [{ role: "user", content: "Is it oxygen?", timestamp: 1 }], tools: [] }, { signal: options?.signal });
+      for await (const event of reviewed) {
+        if (event.type === "text_delta") seen.push(event.delta);
+        output.push(event);
+      }
+      output.end(await reviewed.result());
+    })();
+    return output;
+  };
+  const provider = { ...base, stream, streamSimple: stream } as unknown as Parameters<typeof setProvider>[0];
+  setProvider(provider);
+  function OpeningTeacher() { useModel(`${providerName}/teacher`, { compaction: false }); return "Teach accurately."; }
+  OpeningTeacher.agentName = providerName;
+  const runtime = await start({ agents: [OpeningTeacher], providers: [provider] });
+  try {
+    const teacher = init(OpeningTeacher, { id: "opening" });
+    const reply = await teacher.read(await teacher.dispatch("Is it oxygen?"));
+    const router = createAgentRouter(OpeningTeacher);
+    const client = createFlueClient({ url: "http://fixture.test/opening", fetch: ((input, options) => router.request(input, options)) as typeof fetch });
+    const native = await client.history();
+    const assistants = native.messages.filter(shouldRenderFlueMessage).filter(message => message.role === "assistant");
+    // The opening reached the learner first, in pieces; the checked reply arrived after it, in the same message.
+    expect(seen.slice(0, 2).join("")).toBe(opening);
+    expect(seen.join("")).toBe(`${opening}\n\n${checked}`);
+    expect(assistants).toHaveLength(1);
+    expect(assistants[0]!.parts.filter(part => part.type === "text").map(part => part.text).join("")).toBe(`${opening}\n\n${checked}`);
+    expect(reply.text).toBe(`${opening}\n\n${checked}`);
+    expect(JSON.stringify(native)).not.toContain("PRIVATE");
+  } finally { await runtime.stop(); }
+}, 30_000);

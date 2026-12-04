@@ -19,6 +19,7 @@ import {
   serializeLearnerResponse,
 } from "../../keating/learner-response";
 import type { ChatPanelSetupCallbacks } from "../../types/chat-panel";
+import { noteSentChatTurn } from "../../notorganic-provider/pending-chat-turn";
 import {
   makeAttachmentErrorMessage,
   makePromptErrorMessage,
@@ -79,6 +80,8 @@ export function useLearnerDelivery({
         // here, not when the reply finishes: a reload mid-reply must not
         // submit the same learner response a second time.
         await callbacks.onLocalMessagesChanged?.();
+        // If the page goes away before a reply is saved, this tab resumes the turn when it returns.
+        if (agent.sessionId && "timestamp" in userMessage && typeof userMessage.timestamp === "number") noteSentChatTurn(agent.sessionId, userMessage.timestamp);
         onAdmitted?.();
         const provider = agent.context.model.provider;
         if (callbacks.onApiKeyRequired) {

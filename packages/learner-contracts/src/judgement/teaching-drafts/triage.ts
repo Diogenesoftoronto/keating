@@ -104,24 +104,47 @@ export function decideTeachingTriage(outcome: JudgementOutcome, ceiling: Teachin
  *
  * "fast" answers straight away. "review" keeps the full pipeline for the code-owned
  * cases where a reply shown before review could leak an answer or grade wrongly:
- * a recorded submission, a typed answer to a card, a pending grade, assessment, or
- * an answer to a question card. "check" covers turns the rules above keep reviewed
- * only on suspicion (a reply to the tutor's prose question, or an activity still
- * open from earlier): one quick judgement decides, because most of these are
- * ordinary conversation ("I'm in grade 10", "sure", a new question).
+ * the turn itself hands in work (a submitted card, quiz or task), a typed answer to
+ * a card, assessment, or an answer to a question card. "check" covers turns that are
+ * held only on suspicion (a reply to the tutor's prose question, an activity still
+ * open, or graded work still waiting from earlier in this conversation): one quick
+ * judgement decides, because most of these are ordinary conversation ("I'm in
+ * grade 10", "sure", a new question).
+ *
+ * Work that is merely waiting does not hold a turn by itself. An answer the tutor
+ * chose to leave ungraded stays pending for good, and an answer pending in another
+ * conversation says nothing about this message; holding on either kept every later
+ * turn on the slow path.
  */
 export type FastReplyRoute = "fast" | "check" | "review";
 
-export function fastReplyRoute(turn: TeachingPolicyTurn): FastReplyRoute {
-  if (!triageRequiresDraft(turn)) return "fast";
-  if (turn.pendingSubmissions?.length || turn.previousQuestionPresentation
-    || turn.assessment === "practice" || turn.assessment === "assessed"
-    || !turn.learnerMessage.trim() || turn.conversation.at(-1)?.role === "user"
-    || turn.activeWork?.openInteractions.some(entry => entry.state === "pending-grade")) return "review";
+/** Facts only the host can observe. Left out, each falls back to the cautious reading of the turn. */
+export interface FastReplyRouteContext {
+  /**
+   * The latest learner message, or an unanswered one just before it, is a submitted
+   * response (a card, quiz or task handed in), not typed conversation.
+   */
+  readonly submits?: boolean;
+  /** Graded work is still waiting in this conversation, as opposed to an older one. */
+  readonly pendingHere?: boolean;
+}
+
+export function fastReplyRoute(turn: TeachingPolicyTurn, context: FastReplyRouteContext = {}): FastReplyRoute {
+  const pendingGrade = Boolean(turn.activeWork?.openInteractions.some(entry => entry.state === "pending-grade"));
+  const pending = Boolean(turn.pendingSubmissions?.length);
+  const unanswered = turn.conversation.at(-1)?.role === "user";
+  // Unknown to the host: any waiting work or unanswered message may be a submission.
+  const submits = context.submits ?? (pending || pendingGrade || unanswered);
+  if (submits || turn.previousQuestionPresentation
+    || turn.assessment === "practice" || turn.assessment === "assessed" || !turn.learnerMessage.trim()) return "review";
   const prior = turn.conversation.at(-1);
   // A single OpenUI question just asked: the typed reply is an answer to grade.
   if (prior?.role === "assistant" && /[`~]{3}/u.test(prior.content) && followsSingleFeedbackQuestion(turn)) return "review";
-  return "check";
+  if ((context.pendingHere ?? pending) || pendingGrade
+    || turn.activeWork?.openInteractions.some(entry => entry.state !== "graded")
+    || followsSingleFeedbackQuestion(turn)) return "check";
+  // Typed conversation with nothing open. An earlier message that never got a reply is answered with this one.
+  return "fast";
 }
 
 /** P(check first) below this answers at once; the background check still reads the reply. */

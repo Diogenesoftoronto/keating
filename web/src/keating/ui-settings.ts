@@ -299,5 +299,5 @@ export function saveKeatingUiSettings(next: KeatingUiSettings) {
 }
 
 export function subscribeKeatingUiSettings(callback: (settings: KeatingUiSettings) => void) {
-	return subscribeLocalSetting({ event: SETTINGS_CHANGED_EVENT, load: loadKeatingUiSettings }, callback);
+	return subscribeLocalSetting({ event: SETTINGS_CHANGED_EVENT, load: loadKeatingUiSettings, key: STORAGE_KEY }, callback);
 }

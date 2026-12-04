@@ -75,8 +75,11 @@ function currentDraftGuidance(snapshot: TeachingDraftSnapshot): readonly [string
     if (snapshot.phase === "checking") return ["Checking candidate replies", "Jev is reviewing how well each reply answers you."];
     if (snapshot.phase === "selecting") return ["Choosing your reply", "Keating is choosing among the eligible drafts."];
   }
+  // The first words are already on screen; what is being prepared continues them.
+  const shown = snapshot.delivery === "opening-emitted";
   switch (snapshot.phase) {
-    case "planning": return ["Planning the reply", "Deciding how much help this question needs."];
+    case "planning": return shown ? ["Planning the fuller reply", "The first part is above. The checked reply continues it."]
+      : ["Planning the reply", "Deciding how much help this question needs."];
     case "drafting":
     case "revising":
       if (snapshot.phase === "revising" && snapshot.synthesisSourceAttempts?.length) return ["Combining the best drafts", "Keating is bringing material from both drafts into one reply."];
@@ -85,11 +88,13 @@ function currentDraftGuidance(snapshot: TeachingDraftSnapshot): readonly [string
         : ["Writing two drafts", "Keating is trying two approaches to your question in parallel."];
       if (snapshot.repairSourceAttempt) return [`Revising draft ${snapshot.repairSourceAttempt}`, "Keating is addressing the part flagged in review."];
       if (snapshot.phase === "revising" || snapshot.attempt > 1) return ["Improving the reply", "Keating is writing another version of the answer."];
-      return ["Writing your reply", "Keating checks every reply before you see it."];
+      return shown ? ["Writing the fuller reply", "The first part is above. Keating checks the rest before adding it."]
+        : ["Writing your reply", "Keating checks every reply before you see it."];
     case "checking":
       return parallel || snapshot.repairSourceAttempt
         ? [`Checking draft ${snapshot.attempt}`, "Reviewing this version before choosing what to show."]
-        : ["Checking the reply", "Making sure it answers your question and its claims hold up."];
+        : shown ? ["Checking the fuller reply", "Making sure it answers your question and its claims hold up before adding it."]
+          : ["Checking the reply", "Making sure it answers your question and its claims hold up."];
     case "selecting": return ["Picking the best version", "Comparing the eligible drafts."];
     default: return ["Finishing up", ""];
   }

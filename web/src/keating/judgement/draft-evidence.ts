@@ -3,6 +3,7 @@ import { parseLearnerResponse } from "../learner-response";
 import { answerText, questionCheckIdsForUiAction, questionGroupResponseText } from "../storage";
 import type { CompleteLearnerStartupContext } from "../session-start-hooks";
 import type { QuestionCheckRecord, QuizResultRecord } from "../storage";
+import { fitJudgeEvidence, JUDGE_EVIDENCE_CHARS } from "./judge-context";
 
 /** Per-kind record cap; the active-work view carries the lesson plan, so history stays short. */
 export const DRAFT_EVIDENCE_RECENT = 10;
@@ -15,8 +16,8 @@ function recent<T extends { createdAt: number }>(records: readonly T[]): { kept:
   return { kept, omitted: records.length - kept.length };
 }
 
-function recordsContent(records: readonly unknown[], omitted: number): string {
-  return JSON.stringify(omitted > 0 ? { newest: records, olderRecordsOmitted: omitted } : records);
+function recordsContent(records: readonly unknown[], omitted: number, maxChars: number): string {
+  return fitJudgeEvidence(omitted > 0 ? { newest: records, olderRecordsOmitted: omitted } : records, maxChars);
 }
 
 const clippedQuiz = (result: QuizResultRecord): QuizResultRecord => result.answers
@@ -53,7 +54,9 @@ function submittedComprehensionAnswer(sessionId: string, learnerMessage: string,
 }
 
 export type DraftSubmissionEvidence = { submittedComprehension?: SubmittedComprehensionAnswer;
-  recordedComprehension?: SubmittedComprehensionAnswer & { score: number } };
+  recordedComprehension?: SubmittedComprehensionAnswer & { score: number };
+  /** Graded work is waiting in this conversation. Pending work from other conversations does not pace this one. */
+  pendingInSession?: boolean };
 
 /** Project observed records, not assertions parsed from model instructions. */
 export function teachingDraftEvidence(context: CompleteLearnerStartupContext, sessionId?: string, learnerMessage?: string):
@@ -63,16 +66,22 @@ export function teachingDraftEvidence(context: CompleteLearnerStartupContext, se
   const reviews = recent(context.evidence.cardReviews);
   const check = sessionId && learnerMessage ? submittedComprehensionAnswer(sessionId, learnerMessage, context.evidence.questionChecks) : undefined;
   const submitted = check && { id: check.id, topic: check.topic, question: check.question, answer: check.answer };
+  // A record without a session, or a caller without one, counts as this conversation's.
+  const here = (record: { sessionId?: string }) => !sessionId || !record.sessionId || record.sessionId === sessionId;
   return {
+    pendingInSession: context.evidence.quizResults.some(result => result.pendingGradeQuestionIds?.length && here(result))
+      || context.evidence.questionChecks.some(row => row.grading === "pending" && typeof row.score !== "number" && here(row)),
     ...(submitted && check?.grading === "pending" && check.score === undefined ? { submittedComprehension: submitted } : {}),
     ...(submitted && check?.grading === "model" && typeof check.score === "number" ? { recordedComprehension: { ...submitted, score: check.score } } : {}),
     learnerEvidence: [
-      { kind: "recorded learner state; beliefs are tentative, not performance proof", content: JSON.stringify(context.learnerState) },
-      { kind: "learner goals", content: JSON.stringify(context.goals) },
-      { kind: "submitted quiz records", content: recordsContent(quizzes.kept.map(clippedQuiz), quizzes.omitted) },
-      { kind: "submitted comprehension records", content: recordsContent(checks.kept.map(clippedCheck), checks.omitted) },
-      { kind: "delayed card review records", content: recordsContent(reviews.kept, reviews.omitted) },
-      { kind: "known evidence gaps", content: JSON.stringify(context.coverageGaps) },
+      // Each kind keeps a fixed share of the judge's window. Records that fit are sent as stored;
+      // larger ones keep their most recent entries and count what was left out.
+      { kind: "recorded learner state; beliefs are tentative, not performance proof", content: fitJudgeEvidence(context.learnerState, JUDGE_EVIDENCE_CHARS.learnerState) },
+      { kind: "learner goals", content: fitJudgeEvidence(context.goals, JUDGE_EVIDENCE_CHARS.goals) },
+      { kind: "submitted quiz records", content: recordsContent(quizzes.kept.map(clippedQuiz), quizzes.omitted, JUDGE_EVIDENCE_CHARS.quizzes) },
+      { kind: "submitted comprehension records", content: recordsContent(checks.kept.map(clippedCheck), checks.omitted, JUDGE_EVIDENCE_CHARS.checks) },
+      { kind: "delayed card review records", content: recordsContent(reviews.kept, reviews.omitted, JUDGE_EVIDENCE_CHARS.reviews) },
+      { kind: "known evidence gaps", content: fitJudgeEvidence(context.coverageGaps, JUDGE_EVIDENCE_CHARS.gaps) },
     ],
     // Pending work is never capped: the tutor must grade every waiting answer.
     pendingSubmissions: [

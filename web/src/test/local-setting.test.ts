@@ -82,6 +82,27 @@ describe("createLocalSetting", () => {
 		expect(seen.at(-1)).toEqual({ enabled: true });
 	});
 
+	it("ignores another tab's writes to unrelated keys", () => {
+		const setting = createLocalSetting({
+			key: "test-own-key",
+			event: "test-own-key-changed",
+			normalize: (raw) => (typeof raw === "string" && raw.length > 0 ? raw : "default"),
+		});
+		let count = 0;
+		const unsubscribe = setting.subscribe(() => { count += 1; });
+		const storage = (key: string | null) => (globalThis as any).window.dispatchEvent({ type: "storage", key });
+		// A sign-in token or analytics write elsewhere is not a change to this setting.
+		storage("keating:notorganic-session");
+		storage("ph_posthog");
+		expect(count).toBe(0);
+		storage("test-own-key");
+		expect(count).toBe(1);
+		// A full clear removes this setting too.
+		storage(null);
+		expect(count).toBe(2);
+		unsubscribe();
+	});
+
 	it("stops notifying after unsubscribe", () => {
 		const setting = createLocalSetting({
 			key: "test-string",

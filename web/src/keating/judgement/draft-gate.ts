@@ -32,6 +32,8 @@ import {
   NOTHING_SENT,
   advanceTeachingDelivery,
   teachingContinuationPrompt,
+  teachingOpeningContinuationPrompt,
+  DIRECT_REPLY_MAX_PROBABILITY,
   runTeachingDrafts,
   teachingDraftAttemptLimit,
   teachingToolHasRequiredSubmission,
@@ -67,8 +69,9 @@ import { WEB_JUDGEMENT_MODEL_ALIAS } from "./transport";
 import { markDiagnosticOperation, unmarkDiagnosticOperation } from "./diagnostics";
 import { createWebJudgementRuntime, type WebJudgementRuntime } from "./runtime";
 import { describeDraftFailure } from "./draft-failure";
+import { clipForJudge, EARLIER_TOOL_RESULT_CHARS, isLearnerSubmission, learnerMessageForJudge, TOOL_PLACEHOLDER_CHARS } from "./judge-context";
 import { DRAFT_TIME_BUDGET_MS } from "./draft-progress";
-import { SAVED_GRADE_EXPLANATION_NOTICE, withReviewNotice } from "./review-notice";
+import { SAVED_GRADE_EXPLANATION_NOTICE, withReviewNotice, withUnverifiedContinuation } from "./review-notice";
 import { activeOpenUIDiagnosticTurn } from "../openui/turn-observer";
 import { currentGradeFeedback, matchesSubmittedGrade, releaseSubmittedGrade, type CommittedGrade } from "./submitted-grade-execution";
 import type { DraftSubmissionEvidence } from "./draft-evidence";
@@ -231,7 +234,24 @@ export interface TeachingFollowUpTurn {
 }
 
 /** Added to the fast model's prompt. Live probes showed it otherwise disclaims checking or stalls. */
-export const FAST_REPLY_PROMPT = "Fast reply: answer now, briefly, from what you know. After you send this, a slower background check reads it and can add corrections, sources or an activity in a follow-up message. So do not say you cannot check, verify or look things up, and do not say you are checking: give your best answer now. If a detail is time-sensitive, give what you know and say in a few words that you will confirm it. Do not call tools in this reply.";
+export const FAST_REPLY_PROMPT = "Fast reply: answer now, briefly, from what you know. After you send this, a slower background check reads it and can add corrections, sources or an activity in a follow-up message. So do not say you cannot check, verify or look things up, and do not say you are checking: give your best answer now. If a detail is time-sensitive, give what you know and say in a few words that you will confirm it. When the question needs a long or careful answer, give the short version now: the fuller reply follows on its own, so do not ask whether the learner wants more detail. Do not call tools in this reply.";
+
+/**
+ * Added to the fast model's prompt on a turn that is held for review (handed-in work, an answer
+ * to grade). The learner sees these words at once; the checked reply continues the same message.
+ */
+export const HELD_OPENING_PROMPT = "Opening only: the learner has just handed in work or answered a question. A checked reply is being prepared and will continue this same message in a few seconds. Write one or two short sentences now that show you have read what they sent: name what they answered, chose or asked, in their own terms. Do not say or hint whether anything is right or wrong, do not grade, do not reveal or lead toward an answer, do not start explaining or teaching, and do not ask a question. Do not mention checking, review or waiting. Do not call tools.";
+
+/** A finished quick answer waits this long for the depth judgement before the turn simply ends. */
+export const DEPTH_GRACE_MS = 1_500;
+
+/** The checked reply appended to an opening: the opening's exact text, then the rest. */
+function afterOpening(opening: string, text: string): string {
+  const shown = opening.trim();
+  // A model that restates the opening would otherwise print it twice.
+  const body = shown && text.trimStart().startsWith(shown) ? text.trimStart().slice(shown.length) : text;
+  return body.trim() ? `${opening}\n\n${body.trim()}` : opening;
+}
 
 const REASONING_LEVELS: readonly TeachingDraftReasoning[] = ["off", "low", "medium", "high"];
 const atMost = (level: TeachingDraftReasoning, limit: TeachingDraftReasoning) =>
@@ -248,20 +268,27 @@ function projectedTurn(context: Context, evidence: Partial<TeachingPolicyTurn>, 
   while (latestIndex >= 0 && context.messages[latestIndex]!.role !== "user") latestIndex--;
   const latest = context.messages[latestIndex];
   const previousQuestion = previousQuestionPresentation(sessionId, context.messages, evidence.activeWork);
-  const results: TeachingPolicyTurn["toolResults"][number][] = context.messages.flatMap((message) => {
+  const results: TeachingPolicyTurn["toolResults"][number][] = context.messages.flatMap((message, index) => {
     if (message.role !== "toolResult" || isWebSearchToolName(message.toolName)) return [];
     const details = message.details === undefined ? "" : `\nStructured tool result: ${JSON.stringify(message.details)}`;
-    return [{ name: message.toolName, status: message.isError ? "error" as const : "success" as const, content: messageText(message) + details }];
+    const content = messageText(message) + details;
+    // This turn's results are the evidence under review; earlier turns' results keep their opening.
+    return [{ name: message.toolName, status: message.isError ? "error" as const : "success" as const,
+      content: index > latestIndex ? content : clipForJudge(content, EARLIER_TOOL_RESULT_CHARS, "earlier tool result shortened") }];
   });
   return {
-    learnerMessage: latest ? messageText(latest) : "",
+    // A submitted card reaches the judge as its readable review, not the transport envelope.
+    learnerMessage: latest ? learnerMessageForJudge(messageText(latest), "current") : "",
     conversation: context.messages.flatMap((message, index) => index === latestIndex ? [] : [{
       role: message.role === "toolResult" ? "tool" as const : message.role,
       ...(textStarts[index] !== undefined ? { learnerTextStart: textStarts[index] } : {}),
       // Preserve turn positions for checkpoint review without repeating raw search findings.
       content: message.role === "toolResult" && isWebSearchToolName(message.toolName)
         ? message.isError ? "Web search failed." : "Web search completed."
-        : messageText(message),
+        // The complete result is listed once, under toolResults.
+        : message.role === "toolResult" ? clipForJudge(messageText(message), TOOL_PLACEHOLDER_CHARS, "full result under toolResults")
+          : message.role === "user" ? learnerMessageForJudge(messageText(message), "history")
+            : messageText(message),
     }]),
     learnerEvidence: (evidence.learnerEvidence ?? []).map(({ kind, content }) => ({ kind, content })),
     inlineLabAvailable: true,
@@ -341,7 +368,7 @@ function checkSchemas(context: Context, reply: TeachingPolicyReply): readonly Te
   return [{ id: "runtime_tool_schema", source: "deterministic", severity: "critical", status: valid ? "pass" : "fail", probability: valid ? 0 : 1 }];
 }
 
-function approvedMessage(message: AssistantMessage, reply: TeachingPolicyReply, usage: Usage, unverified = false): AssistantMessage {
+function approvedMessage(message: AssistantMessage, reply: TeachingPolicyReply, usage: Usage, unverified = false, shownOpening?: string): AssistantMessage {
   // An unverified release is text only. Its draft's tool calls were never approved, so none are executed.
   const nativeCalls = unverified ? [] : message.content.filter((part) => part.type === "toolCall");
   if (unverified && reply.toolCalls.length) throw new Error("approved-tool-metadata-mismatch");
@@ -351,7 +378,9 @@ function approvedMessage(message: AssistantMessage, reply: TeachingPolicyReply, 
   return {
     role: "assistant",
     content: [
-      ...(reply.text ? [{ type: "text" as const, text: unverified ? withReviewNotice("unverified", reply.text) : reply.text }] : []),
+      // An opening already on screen cannot be re-marked: the warning starts where the unreviewed part does.
+      ...(reply.text ? [{ type: "text" as const, text: !unverified ? reply.text
+        : shownOpening !== undefined ? withUnverifiedContinuation(shownOpening, reply.text) : withReviewNotice("unverified", reply.text) }] : []),
       ...reply.toolCalls.map((call, index) => ({ type: "toolCall" as const, id: nativeCalls[index]!.id,
         name: call.name, arguments: structuredClone(call.arguments) as Record<string, unknown>,
         ...(nativeCalls[index]!.thoughtSignature ? { thoughtSignature: nativeCalls[index]!.thoughtSignature } : {}),
@@ -367,7 +396,11 @@ function approvedMessage(message: AssistantMessage, reply: TeachingPolicyReply, 
   };
 }
 
-/** Innermost tutor wrapper: no partial, reasoning, or tool event escapes review. */
+/**
+ * Innermost tutor wrapper. No draft, reasoning or tool event escapes review. Under fast/slow
+ * pacing the one thing shown before review is the opening: a quick answer or acknowledgement
+ * from the fast model, which the reviewed reply can only extend.
+ */
 export function withTeachingDraftGate(stream: StreamFn, options: TeachingDraftGateOptions): StreamFn {
   let round = 0;
   let precedingGrade: { committed: CommittedGrade; submittedAt: number } | undefined;
@@ -421,7 +454,9 @@ export function withTeachingDraftGate(stream: StreamFn, options: TeachingDraftGa
     const abort = () => controller.abort();
     streamOptions?.signal?.addEventListener("abort", abort, { once: true });
     if (streamOptions?.signal?.aborted) abort();
-    const unsubscribe = subscribeJudgementModelSettings(abort);
+    // A reply in progress stops only when the review settings it started with actually change.
+    const settingsAtStart = JSON.stringify(loadJudgementModelSettings());
+    const unsubscribe = subscribeJudgementModelSettings(next => { if (JSON.stringify(next) !== settingsAtStart) abort(); });
     const usage = emptyUsage();
     const budget = Math.min(180_000, Math.max(1, options.timeoutMs ?? DRAFT_TIME_BUDGET_MS));
     let timedOut = false;
@@ -433,6 +468,8 @@ export function withTeachingDraftGate(stream: StreamFn, options: TeachingDraftGa
     const progress = (next: TeachingDraftSnapshot) => {
       if (baseline) return;
       lastProgress = timedOut && next.phase === "cancelled" ? { ...next, phase: "withheld", reason: "time-budget" } : next;
+      // What is on screen is a host fact; the view words its waiting text around it.
+      if (delivery.stage !== "nothing-sent") lastProgress = { ...lastProgress, delivery: delivery.stage };
       try { observation?.plan(lastProgress, planningReviewer); } catch { /* Measurements cannot change publication. */ }
       // Cancellation is a terminal update for this session, even after abort.
       if (ownsTurn()) { try { options.onProgress?.(lastProgress); } catch { /* A view cannot change publication. */ } }
@@ -456,7 +493,12 @@ export function withTeachingDraftGate(stream: StreamFn, options: TeachingDraftGa
       const reason = describeDraftFailure(lastProgress);
       return { ...safeMessage(""), content: [], stopReason: "error", errorMessage: explainingSavedGrade ? `${SAVED_GRADE_EXPLANATION_NOTICE}\n\n${reason}` : reason };
     };
-    let publishedStage: { text: string; message: AssistantMessage; publishedAt: number } | undefined;
+    /**
+     * `opening`: streamed at once from the fast model, before any review. "fast" is a short first
+     * answer; "held" only acknowledges a turn that is held for review.
+     */
+    let publishedStage: { text: string; message: AssistantMessage; publishedAt: number; opening?: "fast" | "held" } | undefined;
+    const shownOpening = () => publishedStage?.opening ? publishedStage : undefined;
     /**
      * What this round has put on the learner's screen. It changes only where the public events are
      * pushed, below; prompts read it and never assume it.
@@ -486,8 +528,10 @@ export function withTeachingDraftGate(stream: StreamFn, options: TeachingDraftGa
         // The prefix is already visible on this message. A timeout or abort
         // must retain it, and a replacement candidate can never overwrite it.
         const part = message.content[0];
-        const extendsStage = message.stopReason === "stop" && message.content.length === 1
-          && part?.type === "text" && part.text.startsWith(stage.text);
+        // After a streamed opening the checked reply may also carry its approved tool calls.
+        const extendsStage = part?.type === "text" && part.text.startsWith(stage.text) && (stage.opening
+          ? (message.stopReason === "stop" || message.stopReason === "toolUse") && message.content.slice(1).every(next => next.type === "toolCall")
+          : message.stopReason === "stop" && message.content.length === 1);
         message = extendsStage ? { ...message, timestamp: stage.message.timestamp } : {
           ...stage.message, usage: structuredClone(usage),
           ...(message.stopReason === "aborted" ? { stopReason: "aborted", errorMessage: "Response stopped" } : {}),
@@ -563,6 +607,40 @@ export function withTeachingDraftGate(stream: StreamFn, options: TeachingDraftGa
       if (!controller.signal.aborted) triageTurn = { learnerTurns, triage };
       return triage;
     };
+    /**
+     * Does this turn need more than the quick answer? Asked while the quick answer streams, never
+     * in front of it. Only a positive judgement deepens the turn: doubt, failure or a slow judge
+     * leaves the quick answer and its background check, as before.
+     */
+    const judgeDepth = async (turn: TeachingPolicyTurn,
+      reviewer: { readonly judge: JudgementCaller; readonly maxQuestionChars?: number; readonly fitsWire?: (request: JudgementRequest) => boolean },
+      maxReasoning: TeachingDraftReasoning): Promise<TeachingTriage | null> => {
+      // An earlier message that never got a reply is part of what this turn answers.
+      let start = turn.conversation.length;
+      while (start > 0 && turn.conversation[start - 1]!.role === "user") start--;
+      const asked = start === turn.conversation.length ? turn : { ...turn, conversation: turn.conversation.slice(0, start),
+        learnerMessage: [...turn.conversation.slice(start).map(message => message.content), turn.learnerMessage].join("\n\n") };
+      const request = teachingTriageRequest(asked);
+      const fits = (reviewer.maxQuestionChars === undefined || JSON.stringify(request.questions).length <= reviewer.maxQuestionChars)
+        && (reviewer.fitsWire?.(request) ?? true);
+      if (!fits) return null;
+      const local = new AbortController();
+      const stop = () => local.abort();
+      controller.signal.addEventListener("abort", stop, { once: true });
+      const deadline = setTimeout(stop, TRIAGE_TIMEOUT_MS);
+      try {
+        const outcome = await Promise.race([
+          reviewer.judge(request, local.signal),
+          new Promise<JudgementOutcome>((resolve) => local.signal.addEventListener("abort", () => resolve(cancelled()), { once: true })),
+        ]);
+        if (!outcome.ok) return null;
+        const triage = decideTeachingTriage(outcome, maxReasoning);
+        // "draft" is also what an unreadable answer decodes to; require the judge to have said so.
+        return triage.route === "draft" && triage.draftProbability !== null
+          && (triage.draftProbability > DIRECT_REPLY_MAX_PROBABILITY || triage.reasoning !== null) ? triage : null;
+      } catch { return null; }
+      finally { clearTimeout(deadline); controller.signal.removeEventListener("abort", stop); local.abort(); }
+    };
     const quickPacingCheck = async (turn: TeachingPolicyTurn,
       reviewer: { readonly judge: JudgementCaller; readonly maxQuestionChars?: number; readonly fitsWire?: (request: JudgementRequest) => boolean }): Promise<FastReplyCheck> => {
       const request = fastReplyCheckRequest(turn);
@@ -590,10 +668,15 @@ export function withTeachingDraftGate(stream: StreamFn, options: TeachingDraftGa
     /** `unverified`: review was unavailable, so the reply is held until complete and published with the warning marker. */
     const answerDirectly = async (reasoning: TeachingDraftReasoning, draftContext: Context, activeWork: string, unverified = false,
       mode: { readonly fast?: { readonly turn: TeachingPolicyTurn; readonly judge: JudgementCaller }; readonly note?: string; readonly model?: Model<Api> } = {}) => {
+      // An opening may already be on screen (this is then the fallback when review could not run): continue it.
+      const shown = shownOpening();
+      const continued = shown ? teachingOpeningContinuationPrompt({ text: shown.text, kind: shown.opening === "fast" ? "answer" : "acknowledgement" }) : null;
       const directContext: Context = { ...draftContext,
-        systemPrompt: [draftContext.systemPrompt ?? "", activeWork, mode.fast ? FAST_REPLY_PROMPT : ""].filter(Boolean).join("\n\n"),
+        systemPrompt: [draftContext.systemPrompt ?? "", activeWork, mode.fast ? FAST_REPLY_PROMPT : "", continued?.instructions ?? ""].filter(Boolean).join("\n\n"),
         // A follow-up's direction is private context for this round only, like the draft revision directions.
-        ...(mode.note ? { messages: [...draftContext.messages, { role: "user" as const, timestamp: Date.now(), content: mode.note }] } : {}) };
+        ...(mode.note || continued ? { messages: [...draftContext.messages,
+          ...(mode.note ? [{ role: "user" as const, timestamp: Date.now(), content: mode.note }] : []),
+          ...(continued ? [{ role: "user" as const, timestamp: Date.now(), content: continued.data }] : [])] } : {}) };
       const directModel = mode.model ?? model;
       const logged = recordModelRequest({ sessionId: options.sessionId, kind: "draft", model: `${directModel.provider}/${directModel.id}`, context: directContext });
       const directOptions: KeatingStreamOptions = { ...streamOptions, signal: controller.signal,
@@ -619,7 +702,8 @@ export function withTeachingDraftGate(stream: StreamFn, options: TeachingDraftGa
           if (event.type === "done") { final = event.message; break; }
           if (event.type === "error") { final = event.error; break; }
           if (event.type === "toolcall_start" || event.type === "toolcall_delta" || event.type === "toolcall_end") continue;
-          if (unverified) continue;
+          // After an opening the message has already started: its continuation is published whole.
+          if (unverified || shown) continue;
           forwarded = true;
           target.push(event);
         }
@@ -649,7 +733,13 @@ export function withTeachingDraftGate(stream: StreamFn, options: TeachingDraftGa
       const valid = !unverified && checkSchemas(draftContext, policyReply(final)).every(check => check.status === "pass");
       const message: AssistantMessage = valid ? final : { ...final, stopReason: final.stopReason === "toolUse" ? "stop" : final.stopReason,
         content: final.content.filter(part => part.type !== "toolCall") };
-      if (unverified) {
+      if (shown) {
+        // One text part that extends the opening exactly, so publication appends instead of replacing.
+        const text = message.content.flatMap(part => part.type === "text" ? [part.text] : []).join("\n");
+        const combined = afterOpening(shown.text, text);
+        message.content = [{ type: "text", text: unverified ? withUnverifiedContinuation(shown.text, combined) : combined },
+          ...message.content.filter(part => part.type === "toolCall")];
+      } else if (unverified) {
         let marked = false;
         message.content = message.content.map(part => {
           if (marked || part.type !== "text" || !part.text.trim()) return part;
@@ -663,14 +753,7 @@ export function withTeachingDraftGate(stream: StreamFn, options: TeachingDraftGa
           return;
         }
       }
-      /** The background check starts as soon as the fast reply is complete, not when the chat is idle. */
-      const releaseFast = (released: AssistantMessage) => {
-        const text = released.content.flatMap(part => part.type === "text" ? [part.text] : []).join("\n");
-        if (!mode.fast || !text.trim() || !ownsTurn()) return;
-        try { options.onReleasedReply?.({ messageTimestamp: released.timestamp, text, sources: mode.fast.turn.sources, unverified: false,
-          fast: { turn: mode.fast.turn, judge: mode.fast.judge, snapshot: receiptSnapshot() } }); }
-        catch { /* Follow-up checks cannot change publication. */ }
-      };
+      const releaseFast = (released: AssistantMessage) => releaseFastReply(released, mode.fast);
       // Nothing streamed: replay the settled reply exactly as a reviewed one is published.
       if (!forwarded) {
         const settled = { ...message, content: message.content.filter(part => part.type !== "thinking") };
@@ -698,8 +781,91 @@ export function withTeachingDraftGate(stream: StreamFn, options: TeachingDraftGa
       target.end(message);
       releaseFast(message);
     };
+    /** The background check starts as soon as the fast reply is complete, not when the chat is idle. */
+    const releaseFastReply = (released: AssistantMessage, fast: { readonly turn: TeachingPolicyTurn; readonly judge: JudgementCaller } | undefined) => {
+      const text = released.content.flatMap(part => part.type === "text" ? [part.text] : []).join("\n");
+      if (!fast || !text.trim() || !ownsTurn()) return;
+      try { options.onReleasedReply?.({ messageTimestamp: released.timestamp, text, sources: fast.turn.sources, unverified: false,
+        fast: { turn: fast.turn, judge: fast.judge, snapshot: receiptSnapshot() } }); }
+      catch { /* Follow-up checks cannot change publication. */ }
+    };
+    /**
+     * The first words of a turn, streamed from the fast model the moment the turn starts. Nothing is
+     * judged in front of it. It becomes the published prefix of this message: whatever follows
+     * (nothing, or the checked reply) can only extend it, and a stop or timeout keeps it.
+     */
+    const streamOpening = async (kind: "fast" | "held", draftContext: Context, activeWork: string, fastModel?: Model<Api>): Promise<AssistantMessage | null> => {
+      const openingContext: Context = { ...draftContext, tools: [],
+        systemPrompt: [draftContext.systemPrompt ?? "", activeWork, kind === "fast" ? FAST_REPLY_PROMPT : HELD_OPENING_PROMPT].filter(Boolean).join("\n\n") };
+      const openingModel = fastModel ?? model;
+      const logged = recordModelRequest({ sessionId: options.sessionId, kind: "draft", model: `${openingModel.provider}/${openingModel.id}`, context: openingContext });
+      const openingOptions: KeatingStreamOptions = { ...streamOptions, signal: controller.signal,
+        // The first words matter more than a search; the checked reply or the background check searches.
+        hostedWebSearch: false,
+        onPayload: async (payload, payloadModel) => {
+          const next = await streamOptions?.onPayload?.(payload, payloadModel);
+          attachModelRequestPayload(logged, next ?? payload);
+          return next;
+        } };
+      const reasoning = atMost("low", ceiling(options, streamOptions));
+      if (reasoning === "off") delete openingOptions.reasoning;
+      else openingOptions.reasoning = reasoning;
+      const show = (delta: string, source: AssistantMessage) => {
+        if (!delta || !current()) return;
+        if (!publishedStage) {
+          const base: AssistantMessage = { role: "assistant", content: [], api: source.api, provider: source.provider, model: source.model,
+            stopReason: "stop", timestamp: source.timestamp ?? Date.now(), usage: emptyUsage() };
+          publishedStage = { text: "", message: base, publishedAt: Date.now(), opening: kind };
+          target.push({ type: "start", partial: base });
+          target.push({ type: "text_start", contentIndex: 0, partial: { ...base, content: [{ type: "text", text: "" }] } });
+        }
+        const text = publishedStage.text + delta;
+        const message: AssistantMessage = { ...publishedStage.message, content: [{ type: "text", text }] };
+        publishedStage = { ...publishedStage, text, message };
+        target.push({ type: "text_delta", contentIndex: 0, delta, partial: message });
+      };
+      let final: AssistantMessage | undefined;
+      try {
+        const inner = await stream(openingModel, openingContext, openingOptions);
+        for await (const event of inner) {
+          if (!current()) break;
+          if (event.type === "done") { final = event.message; break; }
+          if (event.type === "error") { final = event.error; break; }
+          // Only the words: the fast model's thinking and any tool call it tries stay private.
+          if (event.type === "text_delta") show(event.delta, event.partial);
+        }
+        if (!final && current()) final = await inner.result();
+      } catch { /* An opening is optional. The turn carries on without one. */ }
+      if (final) accumulateUsage(usage, final.usage);
+      // Some transports only settle a result: show its text now.
+      if (final && !publishedStage && final.stopReason !== "error" && final.stopReason !== "aborted") {
+        show(final.content.flatMap(part => part.type === "text" ? [part.text] : []).join("\n"), final);
+      }
+      if (publishedStage?.text.trim()) delivery = advanceTeachingDelivery(delivery, "opening-emitted", { text: publishedStage.text });
+      return final ?? null;
+    };
+    /** A quick answer that needs nothing more: close the message and hand it to the background check. */
+    const settleFastReply = (final: AssistantMessage | null, fast: { readonly turn: TeachingPolicyTurn; readonly judge: JudgementCaller }) => {
+      if (!current() || final?.stopReason === "aborted") { publish(safeMessage("", true)); return; }
+      const stage = shownOpening();
+      if (!stage?.text.trim() || !final || final.stopReason === "error") {
+        // Nothing usable was shown: the failed request it is, which the learner can retry.
+        const failed: AssistantMessage = { ...(final ?? safeMessage("")), content: stage?.message.content ?? [], stopReason: "error",
+          errorMessage: !final || final.stopReason === "error"
+            ? isTutorRateLimit(final?.errorMessage) ? "The tutor provider rate-limited the request." : "The tutor provider could not complete the request."
+            : "The tutor provider returned an empty reply." };
+        target.push({ type: "error", reason: "error", error: failed });
+        target.end(failed);
+        return;
+      }
+      const released: AssistantMessage = { ...stage.message, usage: structuredClone(usage) };
+      publish(released);
+      releaseFastReply(released, fast);
+    };
     let detachEvidenceAbort: (() => void) | undefined;
     let loadingEvidence = false;
+    /** The opening's stream, so a failure elsewhere never closes the message underneath it. */
+    let openingRun: Promise<AssistantMessage | null> | undefined;
     void (async () => {
       if (!current()) { publish(safeMessage("", true)); return; }
       progress(lastProgress);
@@ -820,10 +986,21 @@ export function withTeachingDraftGate(stream: StreamFn, options: TeachingDraftGa
         return;
       }
       const freshTurn = lastMessage?.role === "user" && !priorGrade && !evidence?.submittedComprehension && !confirmedQuestionGrade;
-      // Fast/slow: a turn the code-owned rules do not keep reviewed answers at once, with no
-      // triage, planning or draft review in front of it. The reply goes to the background check.
-      const pacedTurn = !followUp && pacing?.mode === "fast-slow" && options.triage !== false && hostedModel && freshTurn;
-      let route = pacedTurn ? fastReplyRoute(turn) : "review";
+      // Fast/slow: every learner message gets its first words at once. A turn the code-owned rules
+      // do not keep reviewed gets a quick answer; a held turn gets a short acknowledgement. The
+      // checked reply, when the turn needs one, continues that same message.
+      // Assessed work is the exception: nothing unreviewed is said while the learner is being examined.
+      const openingTurn = !followUp && pacing?.mode === "fast-slow" && options.triage !== false && hostedModel
+        && lastMessage?.role === "user" && Boolean(turn.learnerMessage.trim()) && turn.assessment !== "assessed";
+      const pacedTurn = openingTurn && freshTurn;
+      // Handed-in work is recognised from the saved messages, never from the judge's compact view of them.
+      const submits = (() => {
+        for (let index = snapshot.messages.length - 1; index >= 0 && snapshot.messages[index]!.role === "user"; index--) {
+          if (isLearnerSubmission(messageText(snapshot.messages[index]!))) return true;
+        }
+        return false;
+      })();
+      let route = pacedTurn ? fastReplyRoute(turn, { submits, ...(evidence?.pendingInSession === undefined ? {} : { pendingHere: evidence.pendingInSession }) }) : "review";
       let pacingCheck: TeachingDraftSnapshot["pacingCheck"];
       if (route === "check") {
         // A turn held only on suspicion (a reply to a prose question, an activity left open): ask once, quickly.
@@ -834,15 +1011,29 @@ export function withTeachingDraftGate(stream: StreamFn, options: TeachingDraftGa
         lastProgress = { ...lastProgress, pacingCheck };
         if (controller.signal.aborted || !current()) return;
       }
-      if (pacedTurn && route === "fast") {
-        const background = loggingJudge(options.makeCaller?.() ?? createDraftGateJudgementCaller(runtime), options.sessionId, () => judgementModel.id);
-        await answerDirectly(atMost("low", ceiling(options, streamOptions)), { ...draftContext, tools: [] }, activeWork, false,
-          { fast: { turn, judge: background }, ...(pacing?.fastModel ? { model: pacing.fastModel } : {}) });
-        return;
+      /** Set once an opening is streaming: drafting waits for it, so the checked reply can continue it. */
+      let opening: Promise<AssistantMessage | null> | undefined;
+      let deepening = false;
+      if (openingTurn) {
+        const quick = route === "fast";
+        // A quick answer is the reply unless the turn turns out to need more.
+        if (quick) progress({ ...lastProgress, phase: "released", reasoning: atMost("low", ceiling(options, streamOptions)), standard: "concise", attempt: 0,
+          elapsedMs: Date.now() - startedAt, reason: "fast-reply" });
+        opening = openingRun = streamOpening(quick ? "fast" : "held", draftContext, activeWork, pacing?.fastModel);
+        if (quick) {
+          const background = loggingJudge(options.makeCaller?.() ?? createDraftGateJudgementCaller(runtime), options.sessionId, () => judgementModel.id);
+          const grace = opening.then(() => new Promise<null>(resolve => setTimeout(() => resolve(null), DEPTH_GRACE_MS)));
+          const depth = await Promise.race([judgeDepth(turn, reviewers?.[0] ?? { judge }, ceiling(options, streamOptions)), grace]);
+          if (!depth || !current()) { settleFastReply(await opening, { turn, judge: background }); return; }
+          // Deep: the quick answer stays on screen and the reviewed reply is appended to it.
+          triageTurn = { learnerTurns: learnerCount, triage: depth };
+          deepening = true;
+        }
       }
-      const roundModel = followUp ? pacing?.slowModel ?? model : model;
-      const roundCeiling = followUp ? atMost(pacing?.slowReasoning ?? "medium", ceiling(options, streamOptions)) : ceiling(options, streamOptions);
-      if (!followUp && options.triage !== false && triageTurn?.learnerTurns === learnerCount && triageTurn.triage.route === "direct") {
+      // The deeper half of a quick answer is the slow role's work, like a background follow-up.
+      const roundModel = followUp || deepening ? pacing?.slowModel ?? model : model;
+      const roundCeiling = followUp || deepening ? atMost(pacing?.slowReasoning ?? "medium", ceiling(options, streamOptions)) : ceiling(options, streamOptions);
+      if (!opening && !followUp && options.triage !== false && triageTurn?.learnerTurns === learnerCount && triageTurn.triage.route === "direct") {
         await answerDirectly(triageTurn.triage.reasoning, draftContext, activeWork);
         return;
       }
@@ -853,7 +1044,8 @@ export function withTeachingDraftGate(stream: StreamFn, options: TeachingDraftGa
       if (controller.signal.aborted) stopDrafting();
       let direct: TeachingTriage | null = null;
       const fresh = lastMessage?.role === "user" && !priorGrade && !evidence?.submittedComprehension && !confirmedQuestionGrade;
-      const proceed = options.triage === false || followUp ? undefined
+      // With an opening on screen the turn is already decided: drafting only waits for the opening to finish.
+      const proceed = opening ? opening.then(() => current(), () => current()) : options.triage === false || followUp ? undefined
         : triageRoute(snapshot, turn, reviewers?.[0] ?? { judge }, ceiling(options, streamOptions), fresh).then(triage => {
           if (triage.route !== "direct" || !current()) return true;
           direct = triage;
@@ -951,6 +1143,13 @@ export function withTeachingDraftGate(stream: StreamFn, options: TeachingDraftGa
             privateContext.systemPrompt += "\n\n" + recovery;
             privateContext.messages.push({ role: "user", timestamp: Date.now(), content: recovery });
           }
+          // The opening on screen is a fact of this round: every draft continues it, and is reviewed with it.
+          const shown = shownOpening();
+          const continued = shown ? teachingOpeningContinuationPrompt({ text: shown.text, kind: shown.opening === "fast" ? "answer" : "acknowledgement" }) : null;
+          if (continued) {
+            privateContext.systemPrompt += "\n\n" + continued.instructions;
+            privateContext.messages.push({ role: "user", timestamp: Date.now(), content: continued.data });
+          }
           const logged = recordModelRequest({ sessionId: options.sessionId, kind: "draft", model: `${roundModel.provider}/${roundModel.id}`, context: privateContext });
           const generationOptions: KeatingStreamOptions = { ...streamOptions, signal,
             // Codex can cache a socket and previous_response_id per session.
@@ -990,7 +1189,8 @@ export function withTeachingDraftGate(stream: StreamFn, options: TeachingDraftGa
             const offered = !textOnlyRecovery && !continuation && !feedbackOnly && !gradeOnly && variant !== "prose";
             observation?.candidate(message, variant ? offered : null, attempt);
           } catch { /* A measurement cannot reject a tutor candidate. */ }
-          return { reply: policyReply(message), value: message };
+          const draft = policyReply(message);
+          return { reply: shown ? { text: afterOpening(shown.text, draft.text), toolCalls: draft.toolCalls } : draft, value: message };
         },
       });
       controller.signal.removeEventListener("abort", stopDrafting);
@@ -1000,7 +1200,7 @@ export function withTeachingDraftGate(stream: StreamFn, options: TeachingDraftGa
       if (result.plan) planMemo = { learnerTurns, plan: result.plan, gradeFirst: result.receipt.interaction?.action === "grade-first" };
       if (result.status === "released" && result.value && result.reply && current()) {
         const unverified = result.receipt.reason === "best-effort-draft";
-        const released = approvedMessage(result.value, result.reply, usage, unverified);
+        const released = approvedMessage(result.value, result.reply, usage, unverified, shownOpening()?.text);
         const checkedGrade = evidence?.submittedComprehension;
         if (checkedGrade && lastMessage?.role === "user") {
           const selected = result.receipt.attempts.find(attempt => attempt.attempt === result.receipt.selectedAttempt);
@@ -1020,7 +1220,10 @@ export function withTeachingDraftGate(stream: StreamFn, options: TeachingDraftGa
             ...(result.suggestNextQuestion ? { suggestNextQuestion: true as const } : {}) }); }
           catch { /* Follow-up checks cannot change publication. */ }
         }
-      } else if (result.receipt.attempts.length && result.receipt.attempts.every(attempt => attempt.status === "generation-error")) {
+      } else if (shownOpening()?.opening === "fast" && current()) {
+        // The deeper reply could not be produced. The quick answer stands and gets its background check.
+        settleFastReply(await opening!, { turn, judge: loggingJudge(options.makeCaller?.() ?? createDraftGateJudgementCaller(runtime), options.sessionId, () => judgementModel.id) });
+      } else if (!shownOpening() && result.receipt.attempts.length && result.receipt.attempts.every(attempt => attempt.status === "generation-error")) {
         publish(providerFailure());
       } else if (current()) {
         // Planning could not run, or no draft had text to show (e.g. only rejected tool calls).
@@ -1036,9 +1239,17 @@ export function withTeachingDraftGate(stream: StreamFn, options: TeachingDraftGa
           errorMessage: timedOut ? "The tutor request timed out." : "The tutor provider could not complete the request." });
         return;
       }
+      await openingRun?.catch(() => null);
       if (stopped()) { publish(safeMessage("", true)); return; }
+      // A quick answer is already on screen and stands on its own; only its deeper half was lost.
+      if (publishedStage?.opening === "fast" && publishedStage.text.trim() && current()) {
+        progress({ ...lastProgress, phase: "released", reason: "fast-reply" });
+        publish({ ...publishedStage.message, usage: structuredClone(usage) });
+        return;
+      }
       // Review failed before releasing anything. Answer directly, marked unverified, instead of withholding.
-      if (fallbackInputs && !publishedStage && current()) {
+      // An acknowledgement alone answers nothing, so a held opening still gets that answer appended.
+      if (fallbackInputs && (!publishedStage || publishedStage.opening === "held") && current()) {
         try { await answerDirectly(ceiling(options, streamOptions), fallbackInputs.draftContext, fallbackInputs.activeWork, true,
           fallbackInputs.note ? { note: fallbackInputs.note } : {}); return; }
         catch { /* Fall through to the retryable failure. */ }
