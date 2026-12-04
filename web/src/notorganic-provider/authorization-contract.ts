@@ -190,8 +190,9 @@ export function authorizationTokenFailure(
 	);
 }
 
-export function rejectedHostedRequest(error: unknown): string | undefined {
+export function rejectedHostedRequest(error: unknown): { message: string; status: number } | undefined {
 	if (!(error instanceof NotOrganicAuthorizationError)) return;
 	const code = error.status === 409 && error.code === "connection_failed" ? "request_failed" : error.code;
-	return hostedFailureMarker(code, error.supportId);
+	const message = hostedFailureMarker(code, error.supportId);
+	if (message) return { message, status: error.status ?? 503 };
 }

@@ -19,9 +19,12 @@ export function createNotOrganicInferenceFetch(
 		}
 		const headers = await client.headersFor(request.method, request.url, request.headers).catch(async error => {
 			const { rejectedHostedRequest } = await import("./authorization-contract");
-			const marker = rejectedHostedRequest(error);
-			throw marker ? new Error(marker) : error;
+			const failure = rejectedHostedRequest(error);
+			if (!failure) throw error;
+			// The SDK rewrites a thrown fetch error as a connection failure.
+			return Response.json({ error: { message: failure.message } }, { status: failure.status });
 		});
+		if (headers instanceof Response) return headers;
 		headers.set("idempotency-key", options.idempotencyKey);
 		headers.set("x-notorganic-max-cost-microusd", String(options.maxCostMicrousd));
 		// Firefox permits SDKs to set this header, triggering unnecessary preflights.

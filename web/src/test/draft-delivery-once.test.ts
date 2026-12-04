@@ -178,6 +178,47 @@ test.each(["email_not_verified", "verification_unknown"] as const)("preserves a 
   expectOneFinalMatchingScreen(events, result);
 });
 
+test.each([
+  { name: "email not verified", code: "email_not_verified", status: 403, expectedCode: "email_not_verified" },
+  { name: "verification unknown", code: "verification_unknown", status: 503, expectedCode: "verification_unknown" },
+  { name: "missing proof", code: "verification_unknown", status: undefined, expectedCode: "verification_unknown" },
+  { name: "unexpected overlap", code: "connection_failed", status: 409, expectedCode: "request_failed" },
+] as const)("preserves a refresh rejection inside the SDK fetch ($name) without replay", async row => {
+  const model = { ...NOTORGANIC_LUNA_MODEL, baseUrl: "http://127.0.0.1:1/v1" };
+  const learnerPrompt = "Keep this prompt if the hosted session fails.";
+  const turn = context(learnerPrompt);
+  let refreshAttempts = 0;
+  let streams = 0;
+  let upstreamCalls = 0;
+  const wrappedFetch = createNotOrganicInferenceFetch({
+    headersFor: async () => {
+      refreshAttempts++;
+      throw new NotOrganicAuthorizationError(row.code, "Private refresh diagnostic.", { returnTo: "/chat" }, {}, "fixture_ref", row.status);
+    },
+  }, `${model.baseUrl}/responses`, {
+    fetch: Object.assign(async () => {
+      upstreamCalls++;
+      throw new Error("The test must not send inference without fresh authorization.");
+    }, { preconnect: fetch.preconnect }),
+    idempotencyKey: "local-fixture", maxCostMicrousd: 1000,
+  });
+  const run = gate((providerModel, prompt, options) => {
+    streams++;
+    return streamWithApiRetry(providerModel, prompt, options, nextOptions => streamSimple(providerModel, prompt, {
+      ...nextOptions, apiKey: "fixture-sdk-credential", fetch: wrappedFetch,
+    }), { ...WEB_API_RETRY_POLICY, maxAttempts: 4, initialDelayMs: 0, maxDelayMs: 0, rateLimitIntervalMs: 0 });
+  }, { maxAttempts: 4, makeCaller: () => triageJudge(0.02) });
+  const { events, result } = await drain(await run(model, turn));
+  expect(result.stopReason).toBe("error");
+  expect(result.errorMessage).not.toContain("Private refresh diagnostic.");
+  expect(upstreamCalls).toBe(0);
+  expect(readHostedFailure(result.errorMessage)).toMatchObject({ code: row.expectedCode, supportId: "fixture_ref" });
+  expect(refreshAttempts).toBe(1);
+  expect(streams).toBe(1);
+  expect(turn.messages.at(-1)?.content).toBe(learnerPrompt);
+  expectOneFinalMatchingScreen(events, result);
+});
+
 describe("one final delivered reply", () => {
   test("a direct reply cut off by a dropped transport keeps the words already shown, as a failure", async () => {
     const run = gate((() => scripted("Derivatives measure", "throw")) as StreamFn, { makeCaller: () => triageJudge(0.02) });

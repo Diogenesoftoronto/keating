@@ -427,10 +427,10 @@ export function withTeachingDraftGate(streamModel: StreamFn, options: TeachingDr
       // A session refresh can be rejected before the SDK starts streaming.
       if (model.provider !== "notorganic") throw error;
       const { rejectedHostedRequest } = await import("../../notorganic-provider/authorization-contract");
-      const marker = rejectedHostedRequest(error);
-      if (!marker) throw error;
+      const denial = rejectedHostedRequest(error);
+      if (!denial) throw error;
       const failure: AssistantMessage = { role: "assistant", api: model.api, provider: model.provider, model: model.id,
-        timestamp: Date.now(), usage: emptyUsage(), content: [], stopReason: "error", errorMessage: marker };
+        timestamp: Date.now(), usage: emptyUsage(), content: [], stopReason: "error", errorMessage: denial.message };
       const rejected = createAssistantMessageEventStream();
       rejected.push({ type: "error", reason: "error", error: failure });
       rejected.end(failure);
