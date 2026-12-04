@@ -65,7 +65,9 @@ export async function loadAgentRuntimeConfig(force = false): Promise<KeatingAgen
   runtimeConfigPromise = fetch("/api/agent-runtime/config", { headers: { accept: "application/json" } })
     .then((response) => response.ok ? response.json() : DEFAULT_AGENT_RUNTIME_CONFIG)
     .then(normalizeAgentRuntimeConfig)
-    .then((config) => applyNodePodRuntimeOverlay(config, isNodePodActive()))
-    .catch(() => DEFAULT_AGENT_RUNTIME_CONFIG);
+    // Unreachable (offline) is treated like an error response: the default
+    // browser-only config, still with an already running NodePod applied.
+    .catch(() => DEFAULT_AGENT_RUNTIME_CONFIG)
+    .then((config) => applyNodePodRuntimeOverlay(config, isNodePodActive()));
   return runtimeConfigPromise;
 }

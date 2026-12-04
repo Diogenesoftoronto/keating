@@ -4,6 +4,15 @@ import { normalizeLanguagePracticeAnswer } from "@keating/learner-contracts";
 export type LanguageCompletion = Omit<Extract<UiAction, { type: "complete-language-practice" }>, "schemaVersion" | "documentId" | "documentRevision" | "idempotencyKey">;
 
 /** Case and sentence punctuation are forgiving; accents and words still matter. */
+/**
+ * Whether the round in progress holds the learner's work: tapped words, typed
+ * text, a checked attempt or a recording. These live only in state until the
+ * round finishes, so stale-build recovery must not reload over them.
+ */
+export function languageRoundHasWork(round: { selected: readonly string[]; text: string; attempts: number; recordingState: string; recordingUrl?: string }): boolean {
+  return round.selected.length > 0 || round.text.trim() !== "" || round.attempts > 0 || round.recordingState !== "idle" || Boolean(round.recordingUrl);
+}
+
 export function normalizeLanguageAnswer(value: string): string {
   return normalizeLanguagePracticeAnswer(value);
 }

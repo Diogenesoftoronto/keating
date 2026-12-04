@@ -1,4 +1,4 @@
-import { Component, Suspense, lazy, useState, type ComponentType, type ErrorInfo, type LazyExoticComponent, type ReactNode } from "react";
+import { Component, Suspense, useState, type ComponentType, type ErrorInfo, type LazyExoticComponent, type ReactNode } from "react";
 import {
 	INTERACTIVE_LIMITS,
 	INTERACTIVE_TITLES,
@@ -11,6 +11,7 @@ import { MarkdownBlock } from "../MarkdownBlock";
 import type { SharedUiActionEvent } from "../../keating/openui/shared-renderer";
 import { interactiveConfigProblems, loadInteractiveReply, type InteractiveReplySummary } from "./registry";
 import "./reply.css";
+import { lazyChunk } from "../../lib/lazy-chunk";
 
 export interface InteractiveReplyRendererProps {
 	node: UiInteractiveNode;
@@ -32,7 +33,7 @@ const views = new Map<InteractiveKind, LazyExoticComponent<ComponentType<ViewPro
 function viewFor(kind: InteractiveKind): LazyExoticComponent<ComponentType<ViewProps>> {
 	let view = views.get(kind);
 	if (!view) {
-		view = lazy(async () => {
+		view = lazyChunk(async () => {
 			const module = await loadInteractiveReply(kind);
 			function CheckedView({ config, onChange, onShare }: ViewProps) {
 				const problems = interactiveConfigProblems(module, config);

@@ -1,4 +1,4 @@
-import { createContext, lazy, Suspense, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { createContext, Suspense, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { KeatingGlyph } from "../design-system/glyphs";
 import { css, cx } from "../../styled-system/css";
 import "./runnable-code-figure.css";
@@ -6,6 +6,7 @@ import { Button, IconButton, Loading } from "../design-system/kit";
 
 import {
 	bootNodePod,
+	nodePodBootFailureMessage,
 	isNodePodActive,
 	nodePodRunScript,
 	transpileTsToJs,
@@ -24,8 +25,9 @@ import { DiscussSnippetRun } from "./DiscussSnippetRun";
 import { editableCodeLanguage } from "../keating/editable-code-language";
 import { MusicLab } from "./MusicLab";
 import type { UiMusicLabNode } from "@keating/learner-contracts";
+import { lazyChunk, PlainCode } from "../lib/lazy-chunk";
 
-const EditedCodePreview = lazy(() => import("./CodeHighlighter"));
+const EditedCodePreview = lazyChunk(() => import("./CodeHighlighter"), PlainCode);
 type LocalResult = Pick<ShellSession, "ok" | "exitCode" | "stdout" | "stderr">;
 
 function wasmArguments(argsText: string, exportName: string): (number | string)[] {
@@ -252,7 +254,7 @@ export function RunnableCodeBlock({
 			}
 			if (!isNodePodActive()) {
 				const pod = await bootNodePod();
-				if (!pod) throw new Error("NodePod could not boot in this browser session.");
+				if (!pod) throw new Error(nodePodBootFailureMessage("NodePod could not boot in this browser session."));
 			}
 			const prepared = await prepareRunnableCode(editableCode, language);
 			const session = await nodePodRunScript(prepared.code, prepared.filename);
@@ -286,7 +288,9 @@ export function RunnableCodeBlock({
 	return (
 		// One frame: the code surface. The toolbar sits on open space above it and
 		// the output below it, separated by rules rather than nested boxes.
-		<div className="ch-code">
+		// data-open-work: the edits live only in state, and "Preview code" unmounts the
+		// textarea, so stale-build recovery must not reload over them.
+		<div className="ch-code" data-open-work={dirty || undefined}>
 			<div className="ch-code-toolbar">
 				<div className="ch-code-caption" data-glyph-host>
 					<b className="ch-code-language">

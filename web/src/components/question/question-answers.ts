@@ -24,6 +24,19 @@ export function blankCount(template: string): number {
 	return matches ? matches.length : 0;
 }
 
+/**
+ * Whether the learner has answered anything yet. The answers live only in the
+ * renderer's reducer, so a page reload before submission would lose them.
+ */
+export function hasAnyAnswer(answers: readonly (BlankState | undefined)[]): boolean {
+	return answers.some((state) => !!state && (
+		state.selected.length > 0
+		|| state.text.trim() !== ""
+		|| state.values.some((value) => value.trim() !== "")
+		|| state.classifications.some((row) => row.choice !== "" || row.reason.trim() !== "")
+	));
+}
+
 /** The empty (nothing answered yet) state for one question. */
 export function createAnswerState(question: QuestionField): BlankState {
 	return {

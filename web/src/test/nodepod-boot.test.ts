@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, mock, spyOn } from "bun:test";
 import type { Nodepod } from "@scelar/nodepod";
-import { bootNodePod, getNodePod, isNodePodActive, nodePodGetAllFileContents, teardownNodePod } from "../keating/nodepod-runtime";
+import { loadAgentRuntimeConfig } from "../keating/agent-runtime";
+import { bootNodePod, getNodePod, isInstalledSandboxWorker, isNodePodActive, nodePodBootFailureMessage, nodePodGetAllFileContents, teardownNodePod } from "../keating/nodepod-runtime";
 
 function deferred<T>() {
   let resolve!: (value: T) => void;
@@ -28,6 +29,49 @@ beforeEach(() => { warning = spyOn(console, "warn").mockImplementation(() => {})
 afterEach(async () => { await teardownNodePod(); warning.mockRestore(); logging.mockRestore(); });
 
 describe("NodePod boot lifecycle", () => {
+  it("uses the installed worker only when the active controller is this origin's root app worker", () => {
+    const origin = "https://keating.test";
+    const scriptURL = origin + "/sw.js";
+    expect(isInstalledSandboxWorker(null, origin)).toBe(false);
+    expect(isInstalledSandboxWorker({ state: "installing", scriptURL }, origin)).toBe(false);
+    expect(isInstalledSandboxWorker({ state: "installed", scriptURL }, origin)).toBe(false);
+    expect(isInstalledSandboxWorker({ state: "activated", scriptURL: origin + "/__sw__.js" }, origin)).toBe(false);
+    expect(isInstalledSandboxWorker({ state: "activated", scriptURL: "https://other.test/sw.js" }, origin)).toBe(false);
+    expect(isInstalledSandboxWorker({ state: "activated", scriptURL }, origin)).toBe(true);
+  });
+
+  it("gives offline setup guidance when boot data is unavailable and resets it on success", async () => {
+    const descriptor = Object.getOwnPropertyDescriptor(globalThis, "navigator");
+    try {
+      Object.defineProperty(globalThis, "navigator", { configurable: true, value: { onLine: false } });
+      expect(await bootNodePod(async () => { throw new TypeError("module unavailable"); })).toBeNull();
+      expect(nodePodBootFailureMessage("Failed")).toBe("Go online once to set up the sandbox, then try again.");
+      const { dependencies } = fixture();
+      await bootNodePod(async () => dependencies);
+      expect(nodePodBootFailureMessage("Failed")).toBe("Failed");
+    } finally {
+      if (descriptor) Object.defineProperty(globalThis, "navigator", descriptor);
+      else Reflect.deleteProperty(globalThis, "navigator");
+    }
+  });
+
+  it("keeps an active NodePod in the runtime config when the config endpoint is unreachable", async () => {
+    const original = globalThis.fetch;
+    try {
+      globalThis.fetch = mock(async () => { throw new TypeError("Failed to fetch"); }) as unknown as typeof fetch;
+      expect((await loadAgentRuntimeConfig(true)).mode).toBe("browser-only");
+      const { dependencies } = fixture();
+      expect(await bootNodePod(async () => dependencies)).not.toBeNull();
+      const offline = await loadAgentRuntimeConfig(true);
+      expect(offline.mode).toBe("browser-nodepod");
+      expect(offline.capabilities.remoteSandbox).toBe(true);
+      globalThis.fetch = mock(async () => new Response("", { status: 503 })) as unknown as typeof fetch;
+      expect(await loadAgentRuntimeConfig(true)).toEqual(offline);
+    } finally {
+      globalThis.fetch = original;
+    }
+  });
+
   it("retries after module loading fails without requiring a page reload and preserves the stack", async () => {
     const failure = new TypeError("undefined has no properties");
     expect(await bootNodePod(async () => { throw failure; })).toBeNull();

@@ -1,4 +1,4 @@
-import { lazy, Suspense, useEffect, useState } from "react";
+import { Suspense, useEffect, useState } from "react";
 import { z } from "zod";
 import {
   RouterProvider,
@@ -16,6 +16,7 @@ import {
 // Landing is the entry page — keep it eager so first paint needs no extra
 // round-trip. (Its heavy 3D hero is already lazy-loaded inside the page.)
 import { Landing } from "./pages/Landing";
+import { lazyChunk, Nothing } from "./lib/lazy-chunk";
 // Vite aliases the eager landing entry and replaces this flag at build time.
 // Marketing dependencies disappear from the packaged application graph.
 const APP_ONLY = import.meta.env.KEATING_WEB_BUILD_TARGET === "app";
@@ -142,7 +143,7 @@ import {
   loadKeatingUiSettings,
   subscribeKeatingUiSettings,
 } from "./keating/ui-settings";
-import { loadRouteChunk } from "./lib/stale-build-recovery";
+import { isStaleBuildError, loadRouteChunk } from "./lib/stale-build-recovery";
 import { desktopMarketingUrl, isDesktopShell } from "./lib/desktop-navigation";
 import { hostedNavigationHref } from "./lib/hosted-navigation";
 import { tutorialRedirectBeforeLoad } from "./lib/tutorial-redirect";
@@ -151,7 +152,7 @@ import { AppStatusScreen, RouteLoadingScreen, RouteNotFoundScreen } from "./comp
 import { BrowserModelDownloadStatus } from "./components/ModelDownloadBar";
 import { KeatingCursors } from "./design-system/cursors";
 
-const PaperGlassOverlay = lazy(() => import("./design-system/shaders/PaperGlassOverlay"));
+const PaperGlassOverlay = lazyChunk(() => import("./design-system/shaders/PaperGlassOverlay"), Nothing);
 
 function AppShellOverlay() {
   const path = useRouterState({ select: (state) => state.location.pathname });
@@ -438,7 +439,7 @@ function RouteFailure({ error, reset }: ErrorComponentProps) {
   const currentRouter = useRouter();
   const statusCode = Number((error as { status?: number; statusCode?: number }).status
     ?? (error as { statusCode?: number }).statusCode);
-  const status = typeof navigator !== "undefined" && !navigator.onLine ? "offline"
+  const status = (typeof navigator !== "undefined" && !navigator.onLine) || isStaleBuildError(error) ? "offline"
     : statusCode === 403 ? "403" : statusCode === 404 ? "404" : "500";
   return <AppStatusScreen status={status} onRetry={() => {
     reset();

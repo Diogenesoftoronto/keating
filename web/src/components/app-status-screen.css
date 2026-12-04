@@ -56,3 +56,36 @@
 }
 html[data-motion="reduce"] .app-status__action:active { transform: none; }
 html[data-motion="reduce"] .app-status__screen-static { animation: none; }
+
+.app-status-recovery-notice {
+	position: fixed;
+	z-index: 1000;
+	inset-inline: 1rem;
+	bottom: 1rem;
+	margin: 0 auto;
+	width: fit-content;
+	max-width: calc(100% - 2rem);
+	padding: .65rem 1rem;
+	border: 1px solid var(--border);
+	border-radius: .5rem;
+	background: var(--background, Canvas);
+	color: var(--foreground, CanvasText);
+	display: flex;
+	align-items: center;
+	gap: .75rem;
+}
+.app-status-recovery-notice button {
+	font: inherit;
+	padding: .2rem .6rem;
+	border: 1px solid var(--border);
+	border-radius: .375rem;
+	background: transparent;
+	color: inherit;
+	cursor: pointer;
+}
+
+.app-status-chunk-unavailable {
+	margin: .5rem 0;
+	color: var(--muted-foreground, GrayText);
+	font-size: .875rem;
+}

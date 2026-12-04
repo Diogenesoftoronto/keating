@@ -102,7 +102,10 @@ async function learnerSummary(): Promise<string | null> {
  * generic "Start a conversation" experience.
  */
 export async function getTailoredOpening(model: Model<Api> | null | undefined): Promise<TailoredOpening | null> {
-	if (!model || !(await isUsableForBackgroundCalls(model))) return null;
+	if (!model) return null;
+	// Offline the request can only fail: show today's cached opening or the generic one.
+	if (typeof navigator !== "undefined" && navigator.onLine === false) return loadCached(model);
+	if (!(await isUsableForBackgroundCalls(model))) return null;
 
 	const cached = loadCached(model);
 	if (cached) return cached;

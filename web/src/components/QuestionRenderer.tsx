@@ -15,6 +15,7 @@ import {
 	isBlanksQuestion,
 	isClassificationQuestion,
 	isMatchingQuestion,
+	hasAnyAnswer,
 	isQuestionAnswered,
 	nextQuestionIndex,
 	prevQuestionIndex,
@@ -284,7 +285,7 @@ export function QuestionRenderer({ data, onSubmit, submitLabel }: QuestionRender
 	};
 
 	return (
-		<LessonFrame glyph="help" title={data.topic} kind="Quick check" className="activity-game question-frame" aria-busy={isQuestionPending} style={{ opacity: isQuestionPending ? 0.72 : 1, transition: "opacity 120ms ease-out" }}>
+		<LessonFrame glyph="help" title={data.topic} kind="Quick check" className="activity-game question-frame" data-open-work={hasAnyAnswer(states) || undefined} aria-busy={isQuestionPending} style={{ opacity: isQuestionPending ? 0.72 : 1, transition: "opacity 120ms ease-out" }}>
 					<div data-question-progress className="question-progress">
 						<RoundProgress current={current} total={total} label="Question progress" />
 						<button type="button" onClick={() => dispatch({ type: "toggle-collapsed" })} aria-expanded={!collapsed} aria-label={collapsed ? "Show questions" : "Hide questions"} className="lesson-quiet k-bloom activity-back-action">

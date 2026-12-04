@@ -1,4 +1,4 @@
-import { lazy, Suspense, useEffect, useRef, useState, useSyncExternalStore } from "react";
+import { Suspense, useEffect, useRef, useState, useSyncExternalStore } from "react";
 import type { Api, Model } from "@earendil-works/pi-ai/compat";
 import { Button, Sheet } from "../../design-system/kit";
 import { currentHabitsScope, dispatchHabits, readHabits, subscribeHabits } from "../../keating/habits/store";
@@ -7,8 +7,9 @@ import type { HabitLesson } from "../../keating/habits/lesson";
 import { HabitChallengeForm, type ChallengeGoal } from "./HabitChallengeForm";
 import { CarePanel, HabitsPanel, QuestsPanel } from "./HabitPanels";
 import "./study-game.css";
+import { lazyChunk } from "../../lib/lazy-chunk";
 
-const HabitRankings = lazy(() => import("./HabitRankings").then(module => ({ default: module.HabitRankings })));
+const HabitRankings = lazyChunk(() => import("./HabitRankings").then(module => ({ default: module.HabitRankings })));
 const areas = [
   { id: "care", label: "Care" }, { id: "quests", label: "Quests and kit" },
   { id: "habits", label: "Habits" }, { id: "rankings", label: "Rankings" },
