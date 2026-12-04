@@ -14,6 +14,7 @@ const { values } = parseArgs({ options: {
 	invite: { type: "string" },
 	"build-sha": { type: "string" },
 	"fixture-tutor-error": { type: "string" },
+	"fixture-delegation": { type: "boolean" },
 } });
 
 function loopback(value: string): URL {
@@ -38,6 +39,8 @@ const tutorErrorCode = values["fixture-tutor-error"];
 assert.ok(!tutorErrorCode || (!mailSink && Object.hasOwn(tutorErrors, tutorErrorCode)),
 	"Tutor error injection requires a known code and the synthetic authority.");
 const tutorError = tutorErrorCode ? tutorErrors[tutorErrorCode as keyof typeof tutorErrors] : undefined;
+const fixtureDelegation = values["fixture-delegation"];
+assert.ok(!fixtureDelegation || (!mailSink && !tutorError), "Delegation injection requires the synthetic authority's successful lesson.");
 const invite = values.invite ?? (mailSink ? "synthetic-keating-invite" : "fixture-fractions");
 const buildSha = values["build-sha"];
 assert.match(buildSha ?? "", /^[0-9a-f]{40}$/, "Pass the full SHA for the running built app with --build-sha");
@@ -46,10 +49,14 @@ const account = { id: "fixture-learner", did: "did:plc:fixture", emailVerificati
 const fixtureGrants = ["wallet:read", ...INVITE_LESSON_SCOPES];
 const sandboxSqliteWasm = "https://cdn.jsdelivr.net/npm/wa-sqlite@1.0.0/dist/wa-sqlite.wasm";
 const lesson = "Half is four eighths, so it is greater than three eighths. To compare, rewrite both fractions with the same denominator. Practice: which is greater, one half or five eighths?";
+const delegateTask = "Check that converting one half to eighths preserves its value.";
+const delegateResult = "The equivalent fraction is four eighths. Multiplying numerator and denominator by four preserves the value.";
+const delegateName = "keating_task";
+const delegateCallId = "call_fraction_check";
 const starterCreditMicros = 500_000;
 const coder = (value: string) => createHash("sha256").update(value).digest("base64url");
 
-async function assertIsolatedStarterGrant(sink: URL): Promise<number> {
+async function assertIsolatedStarterGrant(sink: URL) {
 	const response = await fetch(new URL("/_fixture/state", sink), { redirect: "error", signal: AbortSignal.timeout(10_000) });
 	assert.ok(response.ok, `Isolated grant state returned HTTP ${response.status}`);
 	const state = await response.json() as {
@@ -62,13 +69,14 @@ async function assertIsolatedStarterGrant(sink: URL): Promise<number> {
 	const invites = state.invites.filter(item => item.product === "keating");
 	assert.equal(invites.length, 1, "Expected one isolated Keating invite.");
 	assert.equal(invites[0]?.uses, 1, "Keating invite must be used once.");
-	assert.equal(state.redemptions.filter(item => item.inviteId === invites[0]?.inviteId).length, 1);
+	const redemptions = state.redemptions.filter(item => item.inviteId === invites[0]?.inviteId);
+	assert.equal(redemptions.length, 1);
 	const grants = state.grants.filter(item => item.program === "keating_welcome" && item.productScope === "keating");
 	assert.equal(grants.length, 1, "Expected one issued Keating starter grant. Check starter-budget initialization on the isolated stack.");
 	assert.equal(grants[0]?.amountMicros, starterCreditMicros);
 	assert.equal(state.heldGrants.length, 0);
 	assert.equal(state.starterCreditBudget, starterCreditMicros);
-	return starterCreditMicros;
+	return { invite: invites[0], redemptions, grants, heldGrants: state.heldGrants, starterCreditBudget: state.starterCreditBudget };
 }
 
 interface Authorization {
@@ -103,6 +111,8 @@ const reviewQuestions: string[][] = [];
 let confirmed = false;
 let redemptions = 0;
 let exchanges = 0;
+let delegateRequests = 0;
+let tutorReceivedDelegation = false;
 let tokenScope: unknown;
 let emailReturn: URL | undefined;
 
@@ -121,6 +131,19 @@ function replyEvents(text: string) {
 		{ type: "response.output_text.delta", output_index: 0, content_index: 0, delta: text },
 		{ type: "response.output_item.done", output_index: 0, item },
 		{ type: "response.completed", response: { id: "fixture-response", status: "completed", output: [item], usage: { input_tokens: 10, output_tokens: 25, total_tokens: 35 } } },
+	];
+	return events.map(event => `event: ${event.type}\ndata: ${JSON.stringify(event)}\n\n`).join("");
+}
+
+function delegateEvents() {
+	const args = JSON.stringify({ subagent: "lesson-critic", task: delegateTask });
+	const item = { id: "fc_fraction_check", type: "function_call", status: "completed", call_id: delegateCallId, name: delegateName, arguments: args };
+	const events = [
+		{ type: "response.output_item.added", output_index: 0, item: { ...item, status: "in_progress", arguments: "" } },
+		{ type: "response.function_call_arguments.delta", item_id: item.id, output_index: 0, delta: args },
+		{ type: "response.function_call_arguments.done", item_id: item.id, output_index: 0, arguments: args },
+		{ type: "response.output_item.done", output_index: 0, item },
+		{ type: "response.completed", response: { id: "fixture-delegation", status: "completed", output: [item], usage: { input_tokens: 10, output_tokens: 25, total_tokens: 35 } } },
 	];
 	return events.map(event => `event: ${event.type}\ndata: ${JSON.stringify(event)}\n\n`).join("");
 }
@@ -179,13 +202,32 @@ async function provider(route: Route, url: URL) {
 	});
 	if (url.pathname === "/v1/models") return json(route, { data: [{ id: NOTORGANIC_DEFAULT_MODEL.id }] });
 	if (url.pathname === "/v1/responses") {
-		const { model, input } = request.postDataJSON();
+		const { model, input, tools } = request.postDataJSON() as {
+			model: string;
+			input: { type?: string; call_id?: string; output?: unknown }[];
+			tools?: { name?: string }[];
+		};
 		assert.equal(model, NOTORGANIC_DEFAULT_MODEL.id);
-		const isLesson = JSON.stringify(input).includes("compare one half and three eighths");
+		const serialized = JSON.stringify(input);
+		const isLesson = serialized.includes("compare one half and three eighths");
 		if (isLesson && tutorError) return json(route, { error: {
 			code: tutorErrorCode, message: "Private fixture provider detail", supportId: "fixture_support",
 		} }, tutorError.status);
-		return route.fulfill({ body: replyEvents(isLesson ? lesson : "Comparing fractions"),
+		let body = replyEvents(isLesson ? lesson : "Comparing fractions");
+		if (fixtureDelegation) {
+			const result = input.find(item => item.type === "function_call_output" && item.call_id === delegateCallId);
+			if (isLesson && result) {
+				assert.ok(JSON.stringify(result.output).includes(delegateResult));
+				tutorReceivedDelegation = true;
+			} else if (!isLesson && serialized.includes(delegateTask)) {
+				assert.ok(!tools?.length, "The lesson critic does not get the parent tool list.");
+				delegateRequests++;
+				body = replyEvents(delegateResult);
+			} else if (isLesson) {
+				body = tools?.some(tool => tool.name === delegateName) ? delegateEvents() : replyEvents("");
+			}
+		}
+		return route.fulfill({ body,
 			headers: { "content-type": "text/event-stream", "access-control-allow-origin": app } });
 	}
 	if (url.pathname === "/v1/judgement") {
@@ -194,7 +236,7 @@ async function provider(route: Route, url: URL) {
 		const answers: Record<string, { type: "noul"; noul: number } |
 			{ type: "choice"; choice: string; probabilities: Record<string, number>; confidence: number }> = {};
 		for (const [key, question] of Object.entries(questions)) {
-			if (question.type === "noul") answers[key] = { type: "noul", noul: 0.001 };
+			if (question.type === "noul") answers[key] = { type: "noul", noul: fixtureDelegation && key === "draft_needed" ? 0.99 : 0.001 };
 			if (question.type === "choice" && question.criteria) {
 				const choice = Object.keys(question.criteria)[0];
 				if (choice) answers[key] = { type: "choice", choice, probabilities: { [choice]: 0.99 }, confidence: 0.99 };
@@ -389,8 +431,13 @@ try {
 		assert.equal(tutorModels.length > 0, true);
 		assert.equal(gatewayRequests.judgement > 0, true);
 		assert.equal(gatewayRequests.token, 1);
+		if (fixtureDelegation) {
+			assert.equal(delegateRequests, 1, "One fresh-context delegate must run with the same default tutor.");
+			assert.equal(tutorReceivedDelegation, true, "The tutor must consume the actual returned tool result.");
+		}
 		const firstLessonMs = Math.round(performance.now() - started);
 		let isolatedStarterGrantMicros: number | undefined;
+		const beforeReplay = mailSink && await assertIsolatedStarterGrant(mailSink);
 		const duplicateLinkTab = await context.newPage();
 		await duplicateLinkTab.goto(confirmation.href);
 		if (mailSink) {
@@ -399,7 +446,9 @@ try {
 			await Promise.race([returned, confirm.waitFor()]);
 			if (await confirm.isVisible()) await confirm.click();
 			await returned;
-			isolatedStarterGrantMicros = await assertIsolatedStarterGrant(mailSink);
+			const afterReplay = await assertIsolatedStarterGrant(mailSink);
+			assert.deepEqual(afterReplay, beforeReplay, "Confirmation replay must preserve the issued starter grant and invite redemption.");
+			isolatedStarterGrantMicros = afterReplay.grants[0]?.amountMicros;
 		} else {
 			assert.equal(reviewQuestions.length > 0, true);
 			assert.equal(exchanges, 1);
@@ -411,7 +460,8 @@ try {
 		console.log(JSON.stringify({ buildSha, mode: mailSink ? "isolated-stack" : "browser-fixture", model: tutorModels[0],
 			tutorRequests: tutorModels.length, judgementRequests: gatewayRequests.judgement, exchanges: gatewayRequests.token,
 			verifiedLessonScopes: INVITE_LESSON_SCOPES, fixtureRedemptions: mailSink ? undefined : redemptions,
-			isolatedStarterGrantMicros, skippedSandboxSqlite, visibleLessonReplies: await reply.count(), firstLessonMs }));
+			isolatedStarterGrantMicros, delegateRequests: fixtureDelegation ? delegateRequests : undefined,
+			skippedSandboxSqlite, visibleLessonReplies: await reply.count(), firstLessonMs }));
 	}
 } finally {
 	await browser.close();
