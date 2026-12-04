@@ -12,6 +12,7 @@ import { randomBytes } from "node:crypto";
 import * as https from "https";
 import * as http from "http";
 import { buildValidatedProxyUrl } from "./server/utils/proxy-target";
+import { filterAnalyticsRequest, stripAnalyticsCookies } from "./server/utils/analytics-proxy";
 import {
   buildAgentRuntimeConfig,
   type ServerAgentRuntimeMode,
@@ -672,16 +673,22 @@ export default defineConfig({
         target: "https://us-assets.i.posthog.com",
         changeOrigin: true,
         rewrite: (path) => path.replace(/^\/ingest/, ""),
+        bypass: filterAnalyticsRequest,
+        configure: stripAnalyticsCookies,
       },
       "/ingest/array": {
         target: "https://us-assets.i.posthog.com",
         changeOrigin: true,
         rewrite: (path) => path.replace(/^\/ingest/, ""),
+        bypass: filterAnalyticsRequest,
+        configure: stripAnalyticsCookies,
       },
       "/ingest": {
         target: "https://us.i.posthog.com",
         changeOrigin: true,
         rewrite: (path) => path.replace(/^\/ingest/, ""),
+        bypass: filterAnalyticsRequest,
+        configure: stripAnalyticsCookies,
       },
     },
     watch: {
