@@ -76,6 +76,9 @@ export function applyAnthropicWebSearch(payload: unknown, model: Model<Api>, has
 /**
  * Resolve hosted search versus Keating's client adapter. This describes the
  * route only; adapter execution happens outside provider request payloads.
+ *
+ * Hosted Auto keeps search on the signed-in account. Models on deployments
+ * without Not Organic can use their provider's native search.
  */
 export function resolveProviderWebSearchRoute(
 	model: Model<Api>,

@@ -1,3 +1,4 @@
+import { searchClaim } from "../keating/judgement/claim-citation-runtime";
 import { describe, expect, it, spyOn } from "bun:test";
 import * as providerModels from "../lib/provider-models";
 
@@ -7,6 +8,7 @@ import {
 	shouldExposeClientWebSearch,
 } from "../keating/provider-web-search";
 import { setSearchProvenanceSignalSink } from "../keating/search";
+import { observeSearchFetch } from "../keating/search/native-search-fetch";
 import {
 	resolveAuxiliaryWebSearchModel,
 	selectAuxiliaryWebSearchModel,
@@ -15,36 +17,68 @@ import {
 } from "../hooks/keating-stream";
 
 describe("provider-native web search", () => {
-	it("prefers hosted Not Organic search over native provider search and respects disabled/unconfigured fallback", () => {
+	it("reports a native search only from provider-owned execution events", async () => {
+		for (const [api, event] of [
+			["openai-responses", { type: "response.web_search_call.completed" }],
+			["anthropic-messages", { type: "content_block_start", content_block: { type: "web_search_tool_result", content: [{ type: "web_search_result" }] } }],
+		] as const) {
+			let observed = 0;
+			const text = 'data: {"type":"response.output_text.delta","delta":"I did a search."}\n\n';
+			let body = text;
+			const transport = Object.assign(async () => new Response(body, { headers: { "content-type": "text/event-stream" } }), { preconnect: fetch.preconnect });
+			const observedFetch = observeSearchFetch(api, () => { observed++; }, transport);
+			expect(await (await observedFetch("https://fixture.test")).text()).toBe(text);
+			expect(observed).toBe(0);
+			body = text + `data: ${JSON.stringify(event)}\n\n`;
+			expect(await (await observedFetch("https://fixture.test")).text()).toBe(body);
+			expect(observed).toBe(1);
+		}
+	});
+
+	it("keeps hosted Auto on Not Organic with or without a learner key and respects Off", () => {
 		const keys = ["VITE_NOTORGANIC_ENABLED", "VITE_NOTORGANIC_PUBLIC_ISSUER", "VITE_NOTORGANIC_AUTHORIZATION_URL", "VITE_NOTORGANIC_CLIENT_ID", "VITE_NOTORGANIC_REDIRECT_URI"];
 		const original = Object.fromEntries(keys.map(key => [key, process.env[key]]));
 		const storageDescriptor = Object.getOwnPropertyDescriptor(globalThis, "localStorage");
 		const values = new Map<string, string>();
 		Object.defineProperty(globalThis, "localStorage", { configurable: true, value: { getItem: (key: string) => values.get(key) ?? null } });
-		const model = { provider: "openai", api: "openai-responses", id: "gpt-5.6-sol" } as any;
+		const ownKey = { provider: "openai", api: "openai-responses", id: "gpt-5.6-sol" } as any;
+		const fresh = { provider: "notorganic", api: "openai-responses", id: "gpt-6-luna" } as any;
+		const unsupported = { provider: "private-provider", api: "openai-completions", id: "house-model" } as any;
+		const browser = { provider: "browser", api: "browser", id: "local" } as any;
 		try {
 			Object.assign(process.env, { VITE_NOTORGANIC_ENABLED: "true", VITE_NOTORGANIC_PUBLIC_ISSUER: "https://gateway.example.test", VITE_NOTORGANIC_AUTHORIZATION_URL: "https://accounts.example.test/authorize", VITE_NOTORGANIC_CLIENT_ID: "https://keating.example.test", VITE_NOTORGANIC_REDIRECT_URI: "https://keating.example.test/notorganic/callback" });
-			expect(resolveProviderWebSearchRoute(model, true).kind).toBe("client-adapter");
-			expect(resolveProviderWebSearchRoute(model, false).kind).toBe("client-adapter");
-			expect(shouldExposeClientWebSearch(model)).toBe(true);
-			expect(applyProviderWebSearch({}, model, true)).toBeUndefined();
+			// Fresh account on the default Auto setting: Keating's search tool, through Not Organic.
+			expect(resolveProviderWebSearchRoute(fresh, true).kind).toBe("client-adapter");
+			expect(shouldExposeClientWebSearch(fresh)).toBe(true);
+			expect(resolveProviderWebSearchRoute(ownKey, true)).toMatchObject({ kind: "client-adapter", tool: "client-web-search", providerNative: false });
+			expect(shouldExposeClientWebSearch(ownKey)).toBe(true);
+			expect(applyProviderWebSearch({}, ownKey, true)).toBeUndefined();
+			expect(resolveProviderWebSearchRoute(ownKey, false).kind).toBe("client-adapter");
+			expect(applyProviderWebSearch({}, ownKey, false)).toBeUndefined();
+			// A key for a provider that cannot search: Keating's search, never a pretend hosted tool.
+			expect(resolveProviderWebSearchRoute(unsupported, true).kind).toBe("client-adapter");
+			expect(applyProviderWebSearch({}, unsupported, true)).toBeUndefined();
+			expect(shouldExposeClientWebSearch(browser)).toBe(false);
 			values.set("keating_ui_settings", JSON.stringify({ webSearch: "off" }));
-			expect(resolveProviderWebSearchRoute(model, true).kind).toBe("unavailable");
-			expect(shouldExposeClientWebSearch(model)).toBe(false);
-			expect(applyProviderWebSearch({}, model, true)).toBeUndefined();
+			for (const model of [ownKey, fresh, unsupported]) {
+				expect(resolveProviderWebSearchRoute(model, true).kind).toBe("unavailable");
+				expect(shouldExposeClientWebSearch(model)).toBe(false);
+				expect(applyProviderWebSearch({}, model, true)).toBeUndefined();
+			}
 			values.clear();
 			process.env.VITE_NOTORGANIC_ENABLED = "false";
-			expect(resolveProviderWebSearchRoute(model, true).kind).toBe("native");
-			expect(applyProviderWebSearch({}, model, true)).toBeDefined();
+			expect(resolveProviderWebSearchRoute(ownKey, true).kind).toBe("native");
+			expect(applyProviderWebSearch({}, ownKey, true)).toBeDefined();
 			process.env.VITE_NOTORGANIC_ENABLED = "true";
 			delete process.env.VITE_NOTORGANIC_PUBLIC_ISSUER;
-			expect(resolveProviderWebSearchRoute(model, true).kind).toBe("native");
+			expect(resolveProviderWebSearchRoute(ownKey, true).kind).toBe("native");
 		} finally {
 			for (const key of keys) { if (original[key] === undefined) delete process.env[key]; else process.env[key] = original[key]; }
 			if (storageDescriptor) Object.defineProperty(globalThis, "localStorage", storageDescriptor);
 			else delete (globalThis as any).localStorage;
 		}
 	});
+
 	it("keeps the request transformer pure outside the production stream", () => {
 		const signals: unknown[] = [];
 		const cleanup = setSearchProvenanceSignalSink((signal) => signals.push(signal));
@@ -212,6 +246,33 @@ describe("provider-native web search", () => {
 			{ provider: "private-provider", api: "openai-responses", id: "gpt-6-luna" },
 		]) expect(applyProviderWebSearch({}, model as any, true)).toBeUndefined();
 		expect(applyProviderWebSearch({}, { provider: "openai", api: "openai-responses", id: "gpt-6-luna" } as any, false)).toBeUndefined();
+	});
+
+	it("does not search with a stored provider key on hosted Auto, or with the hosted account on Off", async () => {
+		const keys = ["VITE_NOTORGANIC_ENABLED", "VITE_NOTORGANIC_PUBLIC_ISSUER", "VITE_NOTORGANIC_AUTHORIZATION_URL", "VITE_NOTORGANIC_CLIENT_ID", "VITE_NOTORGANIC_REDIRECT_URI"];
+		const original = Object.fromEntries(keys.map(key => [key, process.env[key]]));
+		const storageDescriptor = Object.getOwnPropertyDescriptor(globalThis, "localStorage");
+		const values = new Map<string, string>();
+		Object.defineProperty(globalThis, "localStorage", { configurable: true, value: { getItem: (key: string) => values.get(key) ?? null } });
+		Object.assign(process.env, { VITE_NOTORGANIC_ENABLED: "true", VITE_NOTORGANIC_PUBLIC_ISSUER: "https://gateway.example.test", VITE_NOTORGANIC_AUTHORIZATION_URL: "https://accounts.example.test/authorize", VITE_NOTORGANIC_CLIENT_ID: "https://keating.example.test", VITE_NOTORGANIC_REDIRECT_URI: "https://keating.example.test/notorganic/callback" });
+		const apiKeys = spyOn(providerModels, "getProviderApiKey").mockResolvedValue("test-key");
+		const fetchSpy = spyOn(globalThis, "fetch").mockRejectedValue(new Error("unexpected network"));
+		try {
+			const signal = new AbortController().signal;
+			expect(await searchClaim("Private claim before sign-in", signal)).toBeNull();
+			values.set("keating.notorganic.session", JSON.stringify({ accessToken: "test-hosted-token", scope: "web:search", expiresAt: Date.now() + 300_000 }));
+			values.set("keating_ui_settings", JSON.stringify({ webSearch: "off" }));
+			expect(await searchClaim("Private claim while off", signal)).toBeNull();
+			await expect(searchWithConfiguredProvider("Private tool query while off", signal)).rejects.toThrow("turned off");
+			expect(apiKeys).not.toHaveBeenCalled();
+			expect(fetchSpy).not.toHaveBeenCalled();
+		} finally {
+			fetchSpy.mockRestore();
+			apiKeys.mockRestore();
+			for (const key of keys) { if (original[key] === undefined) delete process.env[key]; else process.env[key] = original[key]; }
+			if (storageDescriptor) Object.defineProperty(globalThis, "localStorage", storageDescriptor);
+			else Reflect.deleteProperty(globalThis, "localStorage");
+		}
 	});
 
 	it("sends a compatible Luna search through the real SDK without live inference", async () => {

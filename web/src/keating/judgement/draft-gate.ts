@@ -59,13 +59,14 @@ import {
   decideFastReplyCheck,
   type FastReplyCheck,
 } from "@keating/learner-contracts";
-import type { KeatingStreamOptions } from "../../hooks/keating-stream";
+import { notOrganicSearchSession, type KeatingStreamOptions } from "../../hooks/keating-stream";
 import { DEFAULT_TEACHER_PERSONA } from "../persona";
 import { learnerTextStart } from "../flue/model-messages";
 import { loadKeatingUiSettings } from "../ui-settings";
 import operationalProtocolMarkdown from "../prompts/operational-protocol.md?raw";
 import { loadJudgementModelSettings, subscribeJudgementModelSettings } from "../judgement-model";
 import { WEB_JUDGEMENT_MODEL_ALIAS } from "./transport";
+import { resolveProviderWebSearchRoute } from "../provider-web-search";
 import { markDiagnosticOperation, unmarkDiagnosticOperation } from "./diagnostics";
 import { createWebJudgementRuntime, type WebJudgementRuntime } from "./runtime";
 import { describeDraftFailure } from "./draft-failure";
@@ -234,7 +235,23 @@ export interface TeachingFollowUpTurn {
 }
 
 /** Added to the fast model's prompt. Live probes showed it otherwise disclaims checking or stalls. */
-export const FAST_REPLY_PROMPT = "Fast reply: answer now, briefly, from what you know. After you send this, a slower background check reads it and can add corrections, sources or an activity in a follow-up message. So do not say you cannot check, verify or look things up, and do not say you are checking: give your best answer now. If a detail is time-sensitive, give what you know and say in a few words that you will confirm it. When the question needs a long or careful answer, give the short version now: the fuller reply follows on its own, so do not ask whether the learner wants more detail. Do not call tools in this reply.";
+export const FAST_REPLY_PROMPT = "Fast reply: answer now, briefly, from what you know. After you send this, a slower background check reads it and can add corrections or an activity in a follow-up message. Do not say you are checking or will check: give your best answer now. When the question needs a long or careful answer, give the short version now: the fuller reply follows on its own, so do not ask whether the learner wants more detail. Do not call tools in this reply.";
+/** Appended when this conversation can search: the background check looks things up. */
+export const FAST_REPLY_SEARCH_NOTE = "That background check can search the web. If a detail is time-sensitive, give what you know and state what is still unconfirmed. Only the background check can report results it actually obtained.";
+/** Appended when search is off or unsupported: nothing will be looked up, so promising a check would be untrue. */
+export const FAST_REPLY_NO_SEARCH_NOTE = "Web search is not available in this conversation, so nothing will be looked up. Do not claim to have checked anything; if a detail is time-sensitive, give what you know and say in a few words that you could not confirm it.";
+
+/**
+ * Whether this round's conversation can search: Keating's search tool is offered, or the model's
+ * provider searches natively with the learner's key. Search set to off is neither.
+ */
+export function conversationCanSearch(model: Model<Api>, context: Context, hasApiKey: boolean): boolean {
+  if (loadKeatingUiSettings().webSearch === "off") return false;
+  const hosted = notOrganicSearchSession();
+  if (hosted) return hosted.ready && model.provider !== "browser";
+  if (context.tools?.some(tool => isWebSearchToolName(tool.name))) return true;
+  try { return resolveProviderWebSearchRoute(model, hasApiKey).kind === "native"; } catch { return false; }
+}
 
 /**
  * Added to the fast model's prompt on a turn that is held for review (handed-in work, an answer
@@ -458,6 +475,8 @@ export function withTeachingDraftGate(stream: StreamFn, options: TeachingDraftGa
     const settingsAtStart = JSON.stringify(loadJudgementModelSettings());
     const unsubscribe = subscribeJudgementModelSettings(next => { if (JSON.stringify(next) !== settingsAtStart) abort(); });
     const usage = emptyUsage();
+    /** The fast model is told the truth about whether anything will be looked up. */
+    const fastPrompt = () => FAST_REPLY_PROMPT + " " + (conversationCanSearch(model, context, Boolean(streamOptions?.apiKey)) ? FAST_REPLY_SEARCH_NOTE : FAST_REPLY_NO_SEARCH_NOTE);
     const budget = Math.min(180_000, Math.max(1, options.timeoutMs ?? DRAFT_TIME_BUDGET_MS));
     let timedOut = false;
     const timer = setTimeout(() => { timedOut = true; abort(); }, budget);
@@ -534,7 +553,11 @@ export function withTeachingDraftGate(stream: StreamFn, options: TeachingDraftGa
           : message.stopReason === "stop" && message.content.length === 1);
         message = extendsStage ? { ...message, timestamp: stage.message.timestamp } : {
           ...stage.message, usage: structuredClone(usage),
-          ...(message.stopReason === "aborted" ? { stopReason: "aborted", errorMessage: "Response stopped" } : {}),
+          ...(message.stopReason === "aborted" ? { stopReason: "aborted", errorMessage: "Response stopped" }
+            // An acknowledgement ("I've read your answer") answers nothing. Recorded as a normal stop it
+            // would stand as the whole reply in history and in the next request; as a failure the learner
+            // sees what was shown, why the rest is missing, and can retry.
+            : stage.opening === "held" ? { stopReason: "error", errorMessage: message.errorMessage || providerFailure().errorMessage } : {}),
         };
       }
       const aborted = message.stopReason === "aborted";
@@ -672,7 +695,7 @@ export function withTeachingDraftGate(stream: StreamFn, options: TeachingDraftGa
       const shown = shownOpening();
       const continued = shown ? teachingOpeningContinuationPrompt({ text: shown.text, kind: shown.opening === "fast" ? "answer" : "acknowledgement" }) : null;
       const directContext: Context = { ...draftContext,
-        systemPrompt: [draftContext.systemPrompt ?? "", activeWork, mode.fast ? FAST_REPLY_PROMPT : "", continued?.instructions ?? ""].filter(Boolean).join("\n\n"),
+        systemPrompt: [draftContext.systemPrompt ?? "", activeWork, mode.fast ? fastPrompt() : "", continued?.instructions ?? ""].filter(Boolean).join("\n\n"),
         // A follow-up's direction is private context for this round only, like the draft revision directions.
         ...(mode.note || continued ? { messages: [...draftContext.messages,
           ...(mode.note ? [{ role: "user" as const, timestamp: Date.now(), content: mode.note }] : []),
@@ -695,6 +718,26 @@ export function withTeachingDraftGate(stream: StreamFn, options: TeachingDraftGa
           : mode.fast ? "fast-reply" : mode.note ? "follow-up-quick" : "direct-reply" });
       let final: AssistantMessage | undefined;
       let forwarded = false;
+      /** The last partial pushed to the learner: a stop or failure must keep exactly this, no more and no less. */
+      const forwardedText = new Map<number, string>();
+      /**
+       * Flue's durable history is built from the pushed block events, while the local projection keeps the
+       * terminal message. Both must hold what the learner saw: the opening or the forwarded text, never an
+       * unseen continuation and never an empty row under visible words.
+       */
+      const visibleContent = (): AssistantMessage["content"] => shown ? structuredClone(shown.message.content)
+        : [...forwardedText.values()].map(text => ({ type: "text", text }));
+      const endStopped = () => {
+        const stoppedMessage: AssistantMessage = { ...safeMessage("", true), content: visibleContent() };
+        target.push({ type: "error", reason: "aborted", error: stoppedMessage });
+        target.end(stoppedMessage);
+      };
+      const endFailed = (failed: AssistantMessage) => {
+        // A provider error may carry the continuation it never finished; only what was shown is kept.
+        const visible: AssistantMessage = { ...failed, content: visibleContent() };
+        target.push({ type: "error", reason: "error", error: visible });
+        target.end(visible);
+      };
       try {
         const inner = await stream(directModel, directContext, directOptions);
         for await (const event of inner) {
@@ -705,6 +748,7 @@ export function withTeachingDraftGate(stream: StreamFn, options: TeachingDraftGa
           // After an opening the message has already started: its continuation is published whole.
           if (unverified || shown) continue;
           forwarded = true;
+          if (event.type === "text_delta") forwardedText.set(event.contentIndex, (forwardedText.get(event.contentIndex) ?? "") + event.delta);
           target.push(event);
         }
         // Some transports only settle the result without a terminal event.
@@ -713,20 +757,20 @@ export function withTeachingDraftGate(stream: StreamFn, options: TeachingDraftGa
         // Public events may already be visible, so end this stream here rather than in the draft fallback.
         if (current()) final = { ...safeMessage(""), content: [], stopReason: "error", errorMessage: "The tutor provider could not complete the request." };
       }
-      if (!final || !current() || final.stopReason === "aborted") { target.push({ type: "error", reason: "aborted", error: safeMessage("", true) }); target.end(safeMessage("", true)); return; }
+      if (!final || !current() || final.stopReason === "aborted") { endStopped(); return; }
       accumulateUsage(usage, final.usage);
       if (final.stopReason === "error") {
-        const failed: AssistantMessage = { ...final, errorMessage: isTutorRateLimit(final.errorMessage) ? "The tutor provider rate-limited the request." : "The tutor provider could not complete the request." };
-        target.push({ type: "error", reason: "error", error: failed });
-        target.end(failed);
+        endFailed({ ...final, errorMessage: isTutorRateLimit(final.errorMessage) ? "The tutor provider rate-limited the request." : "The tutor provider could not complete the request." });
+        return;
+      }
+      if (final.stopReason === "length") {
+        endFailed({ ...final, stopReason: "error", errorMessage: "The tutor reply reached its output limit. Retry to receive a complete answer." });
         return;
       }
       // A provider can "finish" with nothing. Publishing that would leave a blank turn the learner
       // cannot retry; report it as the failed request it is, as the drafted path does.
       if (!final.content.some(part => part.type === "text" && part.text.trim() || part.type === "toolCall")) {
-        const failed: AssistantMessage = { ...final, content: [], stopReason: "error", errorMessage: "The tutor provider returned an empty reply." };
-        target.push({ type: "error", reason: "error", error: failed });
-        target.end(failed);
+        endFailed({ ...final, content: [], stopReason: "error", errorMessage: "The tutor provider returned an empty reply." });
         return;
       }
       // Unreviewed fallback replies never run tools.
@@ -796,7 +840,7 @@ export function withTeachingDraftGate(stream: StreamFn, options: TeachingDraftGa
      */
     const streamOpening = async (kind: "fast" | "held", draftContext: Context, activeWork: string, fastModel?: Model<Api>): Promise<AssistantMessage | null> => {
       const openingContext: Context = { ...draftContext, tools: [],
-        systemPrompt: [draftContext.systemPrompt ?? "", activeWork, kind === "fast" ? FAST_REPLY_PROMPT : HELD_OPENING_PROMPT].filter(Boolean).join("\n\n") };
+        systemPrompt: [draftContext.systemPrompt ?? "", activeWork, kind === "fast" ? fastPrompt() : HELD_OPENING_PROMPT].filter(Boolean).join("\n\n") };
       const openingModel = fastModel ?? model;
       const logged = recordModelRequest({ sessionId: options.sessionId, kind: "draft", model: `${openingModel.provider}/${openingModel.id}`, context: openingContext });
       const openingOptions: KeatingStreamOptions = { ...streamOptions, signal: controller.signal,
@@ -848,12 +892,13 @@ export function withTeachingDraftGate(stream: StreamFn, options: TeachingDraftGa
     const settleFastReply = (final: AssistantMessage | null, fast: { readonly turn: TeachingPolicyTurn; readonly judge: JudgementCaller }) => {
       if (!current() || final?.stopReason === "aborted") { publish(safeMessage("", true)); return; }
       const stage = shownOpening();
-      if (!stage?.text.trim() || !final || final.stopReason === "error") {
-        // Nothing usable was shown: the failed request it is, which the learner can retry.
+      if (!stage?.text.trim() || !final || final.stopReason === "error" || final.stopReason === "length") {
+        // Keep any visible text and allow a retry when the answer did not finish.
         const failed: AssistantMessage = { ...(final ?? safeMessage("")), content: stage?.message.content ?? [], stopReason: "error",
           errorMessage: !final || final.stopReason === "error"
             ? isTutorRateLimit(final?.errorMessage) ? "The tutor provider rate-limited the request." : "The tutor provider could not complete the request."
-            : "The tutor provider returned an empty reply." };
+            : final.stopReason === "length" ? "The tutor reply reached its output limit. Retry to receive a complete answer."
+              : "The tutor provider returned an empty reply." };
         target.push({ type: "error", reason: "error", error: failed });
         target.end(failed);
         return;

@@ -178,13 +178,15 @@ export function createTeachingConversation({
       // Hosted search rides inside the model call; otherwise (Not Organic, custom providers) Keating runs the search.
       const clientSearch = shouldExposeClientWebSearch(model);
       const hostedSearch = !clientSearch && resolveProviderWebSearchRoute(model, Boolean(apiKey)).kind === "native";
+      let hostedSearchExecuted = false;
       return researchWithSearch(prompt, {
-        hostedSearch,
+        hostedSearchExecuted: () => hostedSearchExecuted,
         // Never prompts for sign-in or permission: this runs in the background.
         ...(clientSearch ? { search: async (query, searchSignal) => (await searchClaim(query, searchSignal))?.text ?? null } : {}),
         generate: async (messages, tools, roundSignal) => (await hybridStreamFn(model,
           { systemPrompt: "You check a tutor's reply for accuracy and missing facts.", messages: [...messages], tools: [...tools] },
-          { signal: roundSignal, apiKey, sessionId, reasoning: settings.slowReasoning })).result(),
+          { signal: roundSignal, apiKey, sessionId, reasoning: settings.slowReasoning, hostedWebSearch: hostedSearch,
+            ...(hostedSearch ? { onHostedSearchEvidence: () => { hostedSearchExecuted = true; } } : {}) })).result(),
       }, signal);
     },
     post: request => {

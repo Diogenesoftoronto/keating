@@ -83,7 +83,7 @@ test("approved teaching text survives the real Flue native projection without ex
   } finally { await runtime.stop(); }
 }, 30_000);
 
-test.each(["finish", "stop"] as const)("Flue keeps one visible opening and its receipt on %s during a private addition", async mode => {
+test.each(["finish", "stop", "error"] as const)("Flue keeps one visible opening and its receipt on %s during a private addition", async mode => {
   const name = `staged-publication-${crypto.randomUUID()}`;
   const query = "Define a square number and give a numeric example.";
   const opening = "A square number is an integer multiplied by itself.";
@@ -126,10 +126,19 @@ test.each(["finish", "stop"] as const)("Flue keeps one visible opening and its r
       const reviewed = await gated(fixture.getModel() as Model<Api>, { messages: [{ role: "user", content: query, timestamp: 1 }] },
         { signal: options?.signal ? AbortSignal.any([options.signal, stop.signal]) : stop.signal });
       for await (const event of reviewed) {
-        if (event.type === "error" && event.reason === "aborted") stopReason = event.error.errorMessage;
+        if (event.type === "error" && event.reason === "aborted") {
+          // Replay the same public boundary with a provider error. The draft-gate
+          // delivery tests independently exercise upstream terminal error payloads.
+          if (mode === "error") {
+            terminal = { ...event.error, stopReason: "error", errorMessage: "Provider failed." };
+            output.push({ type: "error", reason: "error", error: terminal });
+            continue;
+          }
+          stopReason = event.error.errorMessage;
+        }
         output.push(event);
       }
-      terminal = await reviewed.result();
+      terminal ??= await reviewed.result();
       output.end(terminal);
     })();
     return output;
@@ -162,22 +171,23 @@ test.each(["finish", "stop"] as const)("Flue keeps one visible opening and its r
     } finally { observation.close(); }
     expect(additionStarted).toBe(true);
     expect(receipts).toHaveLength(0);
-    if (mode === "stop") stop.abort();
+    if (mode !== "finish") stop.abort();
     finishAddition();
     const completion = teacher.read(request);
     if (mode === "finish") await completion;
     else await expect(completion).rejects.toThrow();
     const final = await client.history();
     expect(stopReason).toBe(mode === "stop" ? "Response stopped" : undefined);
-    expect(publicText(final)).toBe(mode === "stop" ? opening : opening + "\n\n" + addition);
+    expect(terminal?.stopReason).toBe(mode === "finish" ? "stop" : mode === "stop" ? "aborted" : "error");
+    expect(publicText(final)).toBe(mode === "finish" ? opening + "\n\n" + addition : opening);
     expect(JSON.stringify(final)).not.toContain("PRIVATE");
     expect(receipts).toHaveLength(1);
     expect(receipts[0]!.messageTimestamp).toBe(1100);
-    expect(receipts[0]!.snapshot.phase).toBe(mode === "stop" ? "cancelled" : "released");
+    expect(receipts[0]!.snapshot.phase).toBe(mode === "finish" ? "released" : "cancelled");
     // The stopped turn showed only the opening; the finished one committed the whole reply.
-    expect(receipts[0]!.snapshot.delivery).toBe(mode === "stop" ? "opening-emitted" : "reply-committed");
-    expect(receipts[0]!.snapshot.selectedAttempt).toBe(mode === "stop" ? 1 : 3);
-    if (mode === "stop") {
+    expect(receipts[0]!.snapshot.delivery).toBe(mode === "finish" ? "reply-committed" : "opening-emitted");
+    expect(receipts[0]!.snapshot.selectedAttempt).toBe(mode === "finish" ? 3 : 1);
+    if (mode !== "finish") {
       const nativeUser = final.messages.find(message => message.role === "user")!;
       const nativeAnswer = final.messages.find(message => message.role === "assistant" && shouldRenderFlueMessage(message))!;
       const olderQuestion = "What is a square number?";
@@ -193,14 +203,14 @@ test.each(["finish", "stop"] as const)("Flue keeps one visible opening and its r
       const answers = rows.filter(row => row.role === "assistant");
       expect(answers.map(row => row.id)).toEqual(["older-answer", nativeAnswer.id]);
       expect(answers.map(row => row.status?.type)).toEqual(["complete", "incomplete"]);
-      expect(answers[1]!.status).toMatchObject({ reason: "cancelled" });
+      expect(answers[1]!.status).toMatchObject({ reason: mode === "stop" ? "cancelled" : "error" });
       expect(answers[1]!.metadata?.custom?.keatingDiagnosticTimestamps).toEqual([1100]);
       expect(answers[1]!.metadata?.custom?.keatingFailedLastTurn).toBe(true);
       const beforeCapture = { ...agent, getSnapshot: () => ({ conversation: { messages: prior } }) } as unknown as FlueConversation;
       const awaiting = projectThreadMessages(beforeCapture, originals, false, false, undefined).filter(row => row.role === "assistant");
       expect(awaiting).toHaveLength(2);
       expect(awaiting.find(row => row.id === "older-answer")?.status?.type).toBe("complete");
-      expect(awaiting.find(row => row.id !== "older-answer")?.status).toMatchObject({ reason: "cancelled" });
+      expect(awaiting.find(row => row.id !== "older-answer")?.status).toMatchObject({ reason: mode === "stop" ? "cancelled" : "error" });
     }
   } finally { finishAddition(); await runtime.stop(); }
 }, 15_000);

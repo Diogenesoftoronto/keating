@@ -1,5 +1,5 @@
 import type { AgentMessage } from "@earendil-works/pi-agent-core";
-import { prepareMessagesForRetry } from "../hooks/session-recovery";
+import { INTERRUPTED_RESPONSE_MESSAGE, prepareMessagesForRetry } from "../hooks/session-recovery";
 
 const KEY = "keating:notorganic-pending-chat-turn";
 /** `undelivered`: the turn never reached Flue (credentials were missing before admission). */
@@ -64,18 +64,32 @@ export function noteSentChatTurn(sessionId: string, timestamp: number): void {
 }
 
 /**
- * The turn this tab sent, when the page was reloaded or redirected before any
- * reply was saved: the chat ends with that learner message and nothing after
- * it. Covers every way a page can go away mid-turn (sign-in from a menu or a
- * tool, a refresh, a crash), not only the credential prompt that leaves a
- * pending marker. Claimed once per turn.
+ * The partial reply a session save recorded while the page went away mid-stream
+ * (see messagesForSessionSnapshot). Not an answer and not a learner's Stop: the
+ * learner pressed nothing, and a Stop or a provider failure carries its own message.
+ */
+function isPageInterruptedReply(message: AgentMessage | undefined): boolean {
+  const entry = message as { role?: unknown; stopReason?: unknown; errorMessage?: unknown } | undefined;
+  return entry?.role === "assistant" && entry.stopReason === "aborted" && entry.errorMessage === INTERRUPTED_RESPONSE_MESSAGE;
+}
+
+/**
+ * The turn this tab sent, when the page was reloaded or redirected before the
+ * reply finished: the chat ends with that learner message, either alone or
+ * followed by the partial reply saved as the page went away. Covers every way
+ * a page can go away mid-turn (sign-in from a menu or a tool, a refresh, a
+ * crash), not only the credential prompt that leaves a pending marker. The
+ * partial is dropped so the resumed turn delivers one complete reply.
+ * Claimed once per turn.
  */
 export function claimInterruptedChatTurn(sessionId: string, messages: AgentMessage[], now = Date.now()): { messages: AgentMessage[]; undelivered: true } | null {
   let sent: { sessionId?: unknown; timestamp?: unknown; resumed?: unknown } | null = null;
   try { sent = JSON.parse(sessionStorage.getItem(SENT_KEY) ?? "null"); } catch { return null; }
   if (!sent || sent.sessionId !== sessionId || typeof sent.timestamp !== "number" || sent.resumed !== false) return null;
+  // Flue's checkpoint predates the turn, so the learner message is redelivered either way.
+  if (isPageInterruptedReply(messages.at(-1))) messages = messages.slice(0, -1);
   const last = messages.at(-1);
-  // Any reply row, even a stopped or failed one, means the turn was answered or deliberately ended.
+  // Any other reply row, even a stopped or failed one, means the turn was answered or deliberately ended.
   if (!last || last.role !== "user" || !("timestamp" in last) || last.timestamp !== sent.timestamp) return null;
   if (now - sent.timestamp > INTERRUPTED_TURN_RESUME_MS) return null;
   try { sessionStorage.setItem(SENT_KEY, JSON.stringify({ ...sent, resumed: true })); } catch { return null; }

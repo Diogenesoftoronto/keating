@@ -1,0 +1,219 @@
+/**
+ * Delivery invariants of the draft gate, on fixtures only:
+ *
+ * - every round ends with exactly one terminal event (done or error), and the
+ *   stream's result is that terminal message;
+ * - the terminal message holds exactly the words this round pushed to the learner.
+ *   Flue's durable history is rebuilt from the pushed block events while the
+ *   local projection keeps the terminal message, so the two must agree: an unseen
+ *   continuation never appears in a failure row, and visible words never sit
+ *   under an empty one;
+ * - an acknowledgement shown before review is never recorded as a complete reply.
+ */
+import { describe, expect, test } from "bun:test";
+import type { AgentOptions } from "@earendil-works/pi-agent-core";
+import { createAssistantMessageEventStream, type Api, type AssistantMessage, type AssistantMessageEvent, type Context, type Model } from "@earendil-works/pi-ai";
+import type { JudgementCaller, JudgementOutcome, JudgementRequest } from "@keating/learner-contracts";
+import { FAST_REPLY_NO_SEARCH_NOTE, FAST_REPLY_PROMPT, FAST_REPLY_SEARCH_NOTE, withTeachingDraftGate, type TeachingDraftGateOptions } from "../keating/judgement/draft-gate";
+import { DEFAULT_TEACHER_PERSONA } from "../keating/persona";
+import operationalProtocolMarkdown from "../keating/prompts/operational-protocol.md?raw";
+import { answerDraftGateReview, DRAFT_GATE_JUDGE } from "./helpers/teaching-draft-judge";
+
+type StreamFn = NonNullable<AgentOptions["streamFn"]>;
+type Tool = NonNullable<Context["tools"]>[number];
+const MODEL = { id: "fixture-actor", name: "Fixture", provider: "fixture", api: "openai-completions", baseUrl: "https://unused.test",
+  reasoning: true, input: ["text"], cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 }, contextWindow: 100_000, maxTokens: 1_000 } as Model<Api>;
+const BASE = DEFAULT_TEACHER_PERSONA + "\n\n" + operationalProtocolMarkdown.trim();
+const SEARCH_TOOL = { name: "client-web-search", description: "Search", parameters: { type: "object", properties: {} } } as unknown as Tool;
+const context = (text: string, tools: Tool[] = []): Context => ({ systemPrompt: BASE + "\n\nLIVE", messages: [{ role: "user", content: text, timestamp: 1 }], tools });
+
+const message = (text: string, stopReason: AssistantMessage["stopReason"] = "stop"): AssistantMessage => ({ role: "assistant", api: MODEL.api, provider: MODEL.provider,
+  model: MODEL.id, content: text ? [{ type: "text", text }] : [], stopReason, timestamp: 2,
+  ...(stopReason === "error" ? { errorMessage: "upstream 500" } : {}),
+  usage: { input: 1, output: 1, cacheRead: 0, cacheWrite: 0, totalTokens: 2, cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: 0 } } });
+
+/** Streams `shown`, then ends the way the scenario asks. */
+function scripted(shown: string, end: "done" | "length" | "error" | "throw" | "hang", options: { signal?: AbortSignal; errorText?: string } = {}) {
+  const stream = createAssistantMessageEventStream();
+  const partial = message(shown);
+  stream.push({ type: "start", partial: { ...partial, content: [] } });
+  if (shown) {
+    stream.push({ type: "text_start", contentIndex: 0, partial: { ...partial, content: [{ type: "text", text: "" }] } });
+    stream.push({ type: "text_delta", contentIndex: 0, delta: shown, partial });
+  }
+  if (end === "done" || end === "length") {
+    stream.push({ type: "text_end", contentIndex: 0, content: shown, partial });
+    const final = { ...partial, stopReason: end === "length" ? "length" as const : "stop" as const };
+    stream.push({ type: "done", reason: final.stopReason, message: final });
+    stream.end(final);
+  } else if (end === "error") {
+    // A provider error can carry text the learner never saw.
+    const failed = message(options.errorText ?? shown, "error");
+    stream.push({ type: "error", reason: "error", error: failed });
+    stream.end(failed);
+  } else if (end === "throw") {
+    // The transport drops: the iterator rejects and no terminal event arrives.
+    return { [Symbol.asyncIterator]: async function* () { for (const event of [{ type: "start", partial: { ...partial, content: [] } }, ...(shown ? [
+      { type: "text_start", contentIndex: 0, partial: { ...partial, content: [{ type: "text", text: "" }] } },
+      { type: "text_delta", contentIndex: 0, delta: shown, partial }] : [])]) yield event; throw new Error("socket closed"); },
+      result: () => Promise.reject(new Error("socket closed")) } as unknown as ReturnType<typeof createAssistantMessageEventStream>;
+  } else {
+    // Hangs until the learner stops it.
+    options.signal?.addEventListener("abort", () => {
+      const stopped = message(shown, "aborted");
+      stream.push({ type: "error", reason: "aborted", error: stopped });
+      stream.end(stopped);
+    }, { once: true });
+  }
+  return stream;
+}
+
+function triageJudge(draftNeeded: number): JudgementCaller {
+  return async (request): Promise<JudgementOutcome> => {
+    const thinking = request.questions.thinking_level;
+    if (!thinking || thinking.type !== "score") return answerDraftGateReview(request);
+    return { ok: true, response: { backend: DRAFT_GATE_JUDGE, answers: {
+      draft_needed: { type: "noul", noul: draftNeeded },
+      thinking_level: { type: "score", score: 0, confidence: 0.9,
+        probabilities: Object.fromEntries(thinking.criteria.map((_, index) => [String(index), index === 0 ? 0.97 : 0.01])),
+        legend: Object.fromEntries(thinking.criteria.map((criterion, index) => [String(index), criterion])) },
+    } } };
+  };
+}
+
+async function drain(stream: Awaited<ReturnType<StreamFn>>) {
+  const events: AssistantMessageEvent[] = [];
+  for await (const event of stream) events.push(event);
+  return { events, result: await stream.result() };
+}
+
+const textOf = (value: AssistantMessage) => value.content.flatMap(part => part.type === "text" ? [part.text] : []).join("");
+const shownText = (events: AssistantMessageEvent[]) => events.flatMap(event => event.type === "text_delta" ? [event.delta] : []).join("");
+
+/** The two invariants every scenario must hold. */
+function expectOneFinalMatchingScreen(events: AssistantMessageEvent[], result: AssistantMessage) {
+  const terminals = events.filter(event => event.type === "done" || event.type === "error");
+  expect(terminals).toHaveLength(1);
+  const terminal = terminals[0]!;
+  expect(terminal.type === "done" ? terminal.message : terminal.type === "error" ? terminal.error : null).toEqual(result);
+  expect(textOf(result)).toBe(shownText(events));
+}
+
+function gate(stream: StreamFn, options: Partial<TeachingDraftGateOptions> = {}) {
+  return withTeachingDraftGate(stream, { sessionId: `delivery-${crypto.randomUUID()}`, basePrompt: () => BASE, maxReasoning: "high", maxAttempts: 1, ...options });
+}
+
+describe("one final delivered reply", () => {
+  test("a direct reply cut off by a dropped transport keeps the words already shown, as a failure", async () => {
+    const run = gate((() => scripted("Derivatives measure", "throw")) as StreamFn, { makeCaller: () => triageJudge(0.02) });
+    const { events, result } = await drain(await run(MODEL, context("thanks, and what is a derivative?")));
+    expect(result.stopReason).toBe("error");
+    expect(result.errorMessage).toBe("The tutor provider could not complete the request.");
+    // Before: an empty error row under visible words, so the local and durable histories disagreed.
+    expect(textOf(result)).toBe("Derivatives measure");
+    expectOneFinalMatchingScreen(events, result);
+  });
+
+  test("stopping a direct reply mid-stream keeps exactly what was shown", async () => {
+    const stop = new AbortController();
+    const run = gate(((_model, _context, options) => {
+      setTimeout(() => stop.abort(), 10);
+      return scripted("Derivatives measure", "hang", { signal: options?.signal });
+    }) as StreamFn, { makeCaller: () => triageJudge(0.02) });
+    const { events, result } = await drain(await run(MODEL, context("thanks, and what is a derivative?"), { signal: stop.signal }));
+    expect(result.stopReason).toBe("aborted");
+    expect(textOf(result)).toBe("Derivatives measure");
+    expectOneFinalMatchingScreen(events, result);
+  });
+
+  test("a terminal provider error cannot add unstreamed text to a direct reply", async () => {
+    const run = gate((() => scripted("Derivatives measure", "error", { errorText: "Derivatives measure an unseen continuation" })) as StreamFn,
+      { makeCaller: () => triageJudge(0.02) });
+    const { events, result } = await drain(await run(MODEL, context("thanks, and what is a derivative?")));
+    expect(result.stopReason).toBe("error");
+    expect(textOf(result)).toBe("Derivatives measure");
+    expectOneFinalMatchingScreen(events, result);
+  });
+
+  test("a held acknowledgement whose answer could not be produced ends as a failure holding only the acknowledgement", async () => {
+    const calls: number[] = [];
+    const run = gate(((_model, _context) => {
+      calls.push(calls.length);
+      // The opening succeeds; every draft and the unverified fallback fail, the last with unseen text.
+      return calls.length === 1 ? scripted("You went with oxygen.", "done") : scripted("", "error", { errorText: "UNSEEN continuation" });
+    }) as StreamFn, { makeCaller: () => async request => answerDraftGateReview(request), pacing: () => ({ mode: "fast-slow" }),
+      evidence: async () => ({ assessment: "practice" as const }) });
+    const { events, result } = await drain(await run(MODEL, context("Is it oxygen?")));
+    expect(calls.length).toBeGreaterThan(1);
+    // Not "stop": an acknowledgement answers nothing, so it must not stand as the reply in history.
+    expect(result.stopReason).toBe("error");
+    expect(textOf(result)).toBe("You went with oxygen.");
+    expect(JSON.stringify(result)).not.toContain("UNSEEN");
+    expectOneFinalMatchingScreen(events, result);
+  });
+
+  test("a quick answer that fails mid-stream keeps the shown words and is retryable", async () => {
+    const run = gate((() => scripted("The chain rule multiplies", "error", { errorText: "The chain rule multiplies the outer UNSEEN" })) as StreamFn, {
+      makeCaller: () => async request => answerDraftGateReview(request), pacing: () => ({ mode: "fast-slow" }) });
+    const { events, result } = await drain(await run(MODEL, context("Can you explain the chain rule?")));
+    expect(result.stopReason).toBe("error");
+    expect(textOf(result)).toBe("The chain rule multiplies");
+    expectOneFinalMatchingScreen(events, result);
+  });
+
+  test("a fast answer stopped at the provider output limit is retryable", async () => {
+    const run = gate((() => scripted("The chain rule multiplies", "length")) as StreamFn, {
+      makeCaller: () => async request => answerDraftGateReview(request), pacing: () => ({ mode: "fast-slow" }),
+    });
+    const { events, result } = await drain(await run(MODEL, context("Can you explain the chain rule?")));
+    expect(result.stopReason).toBe("error");
+    expect(result.errorMessage).toContain("reached its output limit");
+    expectOneFinalMatchingScreen(events, result);
+  });
+
+  test("a finished reviewed reply is delivered once, whole", async () => {
+    const run = gate((() => scripted("Four factorial is 24.", "done")) as StreamFn, { makeCaller: () => triageJudge(0.9) });
+    const { events, result } = await drain(await run(MODEL, context("Derive the gamma function's reflection formula.")));
+    expect(result.stopReason).toBe("stop");
+    expect(events.filter(event => event.type === "start")).toHaveLength(1);
+    expectOneFinalMatchingScreen(events, result);
+  });
+
+  test("a judge that cannot answer is not a rejection: the draft is released, marked not fully verified", async () => {
+    const unavailable: JudgementCaller = async () => ({ ok: false, error: { code: "backend-unavailable", retryable: true } });
+    const receipts: { reason: string | null; checks: string[] }[] = [];
+    const run = gate((() => scripted("Photosynthesis makes glucose.", "done")) as StreamFn, { makeCaller: () => unavailable, triage: false,
+      onReceipt: receipt => receipts.push({ reason: receipt.snapshot.reason, checks: receipt.snapshot.attempts.flatMap(attempt => attempt.checks.map(check => check.status)) }) });
+    const { events, result } = await drain(await run(MODEL, context("What does photosynthesis make?")));
+    expect(result.stopReason).toBe("stop");
+    expect(textOf(result)).toContain("Photosynthesis makes glucose.");
+    expect(textOf(result)).toContain("<!--keating:review=unverified-->");
+    // Incomplete review never reads as failed checks.
+    expect(receipts.flatMap(receipt => receipt.checks)).not.toContain("fail");
+    expectOneFinalMatchingScreen(events, result);
+  });
+});
+
+describe("the fast reply is told the truth about search", () => {
+  const prompts = async (tools: Tool[]) => {
+    const seen: Context[] = [];
+    const run = gate(((_model, ctx) => { seen.push(ctx); return scripted("Hi!", "done"); }) as StreamFn, {
+      makeCaller: () => async (request: JudgementRequest) => answerDraftGateReview(request), pacing: () => ({ mode: "fast-slow" }) });
+    await drain(await run(MODEL, context("Who won the match last night?", tools)));
+    return seen[0]!.systemPrompt ?? "";
+  };
+
+  test("with Keating's search offered, the fast reply can state that details are still unconfirmed", async () => {
+    const prompt = await prompts([SEARCH_TOOL]);
+    expect(prompt).toContain(FAST_REPLY_PROMPT);
+    expect(prompt).toContain(FAST_REPLY_SEARCH_NOTE);
+    expect(prompt).not.toContain(FAST_REPLY_NO_SEARCH_NOTE);
+  });
+
+  test("without any search route, it must not claim or promise a check", async () => {
+    const prompt = await prompts([]);
+    expect(prompt).toContain(FAST_REPLY_PROMPT);
+    expect(prompt).toContain(FAST_REPLY_NO_SEARCH_NOTE);
+    expect(prompt).not.toContain(FAST_REPLY_SEARCH_NOTE);
+  });
+});

@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it } from "bun:test";
+import { INTERRUPTED_RESPONSE_MESSAGE, messagesForSessionSnapshot } from "../hooks/session-recovery";
 import { authorizePendingChatTurn, claimInterruptedChatTurn, claimPendingChatTurn, clearPendingChatTurn, INTERRUPTED_TURN_RESUME_MS, noteSentChatTurn, pendingChatTurn, rememberChatTurn } from "../notorganic-provider/pending-chat-turn";
 
 const originalStorage = Object.getOwnPropertyDescriptor(globalThis, "sessionStorage");
@@ -76,5 +77,27 @@ describe("a turn cut off by a reload or redirect with no sign-in marker", () => 
   it("does not resume a message from an earlier sitting", () => {
     noteSentChatTurn("chat", 42);
     expect(claimInterruptedChatTurn("chat", [user()], 42 + INTERRUPTED_TURN_RESUME_MS + 1)).toBeNull();
+  });
+  it("resumes a turn whose partial reply was saved as the page went away, dropping the partial", () => {
+    // The session save made while the reply was still streaming (useSessionPersistence).
+    const partial = { role: "assistant", content: [{ type: "text", text: "You went with" }], stopReason: "stop", timestamp: 50 } as any;
+    const saved = messagesForSessionSnapshot([user()], partial);
+    expect(saved.interrupted).toBe(true);
+    noteSentChatTurn("chat", 42);
+    const claimed = claimInterruptedChatTurn("chat", saved.messages, 1_000);
+    // One complete reply replaces the partial; the learner message is redelivered because Flue's checkpoint predates the turn.
+    expect(claimed).toEqual({ messages: [user()], undelivered: true });
+    expect(claimInterruptedChatTurn("chat", saved.messages, 1_000)).toBeNull();
+  });
+  it("never resumes over the learner's Stop, a provider failure, or a partial after tool work", () => {
+    noteSentChatTurn("chat", 42);
+    const stopped = { role: "assistant", stopReason: "aborted", errorMessage: "Response stopped", content: [{ type: "text", text: "You went" }] } as any;
+    const failed = { role: "assistant", stopReason: "error", errorMessage: "The tutor provider could not complete the request.", content: [] } as any;
+    const interrupted = { role: "assistant", stopReason: "aborted", errorMessage: INTERRUPTED_RESPONSE_MESSAGE, content: [] } as any;
+    const toolResult = { role: "toolResult", toolCallId: "t", toolName: "quiz", content: [], isError: false, timestamp: 45 } as any;
+    expect(claimInterruptedChatTurn("chat", [user(), stopped], 1_000)).toBeNull();
+    expect(claimInterruptedChatTurn("chat", [user(), failed], 1_000)).toBeNull();
+    expect(claimInterruptedChatTurn("chat", [user(), { role: "assistant", stopReason: "toolUse", content: [] } as any, toolResult, interrupted], 1_000)).toBeNull();
+    expect(claimInterruptedChatTurn("chat", [user(), interrupted], 1_000)?.messages).toEqual([user()]);
   });
 });

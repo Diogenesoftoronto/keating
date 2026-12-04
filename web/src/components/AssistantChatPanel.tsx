@@ -3055,14 +3055,14 @@ function WebGroundingHint({
   );
 }
 
-/** Once Flue captures a streamed opening, its row can also carry the local stop controls. */
+/** Once Flue captures streamed text, one row can also carry the local stop or retry controls. */
 function capturedStoppedReplies(
   native: readonly FlueConversationMessage[],
   local: readonly AgentMessage[],
   originals: readonly AgentMessage[],
 ): Map<string, AgentMessage> {
   const captures = new Map<string, AgentMessage>();
-  const stopped = new Set(local.filter(message => message.role === "assistant" && message.stopReason === "aborted"
+  const stopped = new Set(local.filter(message => message.role === "assistant" && (message.stopReason === "aborted" || message.stopReason === "error")
     && message.content.length === 1 && message.content[0]?.type === "text" && message.content[0].text.length > 0));
   if (!stopped.size) return captures;
   const stoppedBySource = new Map<string, { message: AgentMessage; learner: string }>();
