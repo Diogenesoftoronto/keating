@@ -36,6 +36,8 @@ test('a changed service worker activates an update', async ({ page }) => {
   await page.goto('/');
   await page.evaluate(() => navigator.serviceWorker.ready.then(() => undefined));
   let intercepted = false;
+  let navigations = 0;
+  page.on('framenavigated', frame => { if (frame === page.mainFrame()) navigations++; });
   await page.route('**/sw.js', async route => {
     intercepted = true;
     const response = await route.fetch();
@@ -52,4 +54,5 @@ test('a changed service worker activates an update', async ({ page }) => {
     const old = (window as unknown as { qaOldWorker: ServiceWorker | null }).qaOldWorker;
     return registration.active !== old || !!registration.waiting;
   }), { timeout: 15000 }).toBe(true);
+  await expect.poll(async () => navigations > 0 || await page.getByRole('button', { name: /refresh|reload|update/i }).isVisible(), { timeout: 15000 }).toBe(true);
 });

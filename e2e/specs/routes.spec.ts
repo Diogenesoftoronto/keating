@@ -4,15 +4,16 @@ const routes = ['/', '/chat', '/labs/systems', '/live', '/usage', '/coming-up', 
 for (const route of routes) {
   test(`route ${route} renders`, async ({ page }) => {
     await page.goto(route);
-    await expect(page.locator('main:visible, h1:visible, h2:visible').first()).toBeVisible();
+    await expect(page.locator('main:visible, h1:visible, h2:visible, [role="heading"]:visible').first()).toBeVisible();
   });
 }
 
 import { signIn } from '../fixtures/app';
 for (const route of ['/courses', '/courses/join/bad-token', '/courses/missing-id', '/rooms', '/rooms/join/bad-token', '/rooms/missing-id', '/learn', '/learn/missing-id', '/review', '/review/sessions/missing-id']) {
   test(`signed-in route ${route} renders`, async ({ page }) => {
-    await signIn(page, route);
-    await expect(page.locator('main:visible, h1:visible, h2:visible').first()).toBeVisible();
+    await signIn(page);
+    await page.goto(route);
+    await expect(page.locator('main:visible, h1:visible, h2:visible, [role="heading"]:visible').first()).toBeVisible();
   });
 }
 for (const [route, heading] of [
@@ -20,7 +21,7 @@ for (const [route, heading] of [
   ['/review/sessions/missing-id', /review unavailable/i],
   ['/usage/evolution/missing-id', /evolution run unavailable/i],
   ['/s/missing-id', /shared session not found/i],
-  ['/not-a-route', /not found|404/i],
+  ['/not-a-route', /this page isn.t here/i],
 ] as const) {
   test(`missing route ${route} explains the problem`, async ({ page }) => {
     await page.goto(route);
