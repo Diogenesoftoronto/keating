@@ -1,7 +1,7 @@
 import { DEFAULT_NOTORGANIC_SCOPE, SPENDING_LIMITS, notOrganicInferenceScope } from "@keating/runtime-config";
 import { isNotOrganicDesktop, NOTORGANIC_DESKTOP_ORIGIN, NOTORGANIC_DESKTOP_CALLBACK } from "../keating/notorganic-desktop";
 import { APP_ORIGIN, WEBSITE_ORIGIN, isApplicationPath } from "../lib/hosted-navigation";
-import type { NotOrganicAuthorizationContinuation, NotOrganicAuthorizationError } from "./authorization-contract";
+import type { InviteRetirement, NotOrganicAuthorizationContinuation, NotOrganicAuthorizationError } from "./authorization-contract";
 
 /**
  * Browser-only Not Organic public-client boundary.
@@ -69,6 +69,7 @@ interface AuthorizationTransaction {
 	requiredScopes?: string[];
 	lessonSignIn?: boolean;
 	invite?: string;
+	inviteKey?: string;
 	afterConfirmation?: boolean;
 	failedCallback?: boolean;
 }
@@ -93,6 +94,7 @@ export class NotOrganicPublicClientError extends Error {}
 
 const TRANSACTION_KEY = "keating.notorganic.authorization";
 const RECEIPT_KEY = "keating.notorganic.authorization-completed";
+const RETIRED_INVITES_KEY = "keating.notorganic.invite-retirements";
 const AUTHORIZATION_TTL = 10 * 60_000;
 const INVITE_CONTINUATION_TTL = 7 * 24 * 60 * 60_000;
 const pendingExchanges = new WeakMap<Storage, Map<string, Promise<NotOrganicProviderSession>>>();
@@ -159,6 +161,13 @@ function sessionOwner(session: NotOrganicProviderSession): string {
 	// Earlier stored sessions lacked the app-generated login ID. Their access
 	// lifetime still distinguishes them from every new, ID-bearing login.
 	return session.id ?? `legacy:${session.expiresAt}`;
+}
+
+function retiredInvites(storage: Storage): Record<string, InviteRetirement> {
+	try {
+		const raw = JSON.parse(storage.getItem(RETIRED_INVITES_KEY) ?? "null");
+		return raw && typeof raw === "object" ? raw : {};
+	} catch { return {}; }
 }
 
 function readSessionRecord(): SessionRecord | null {
@@ -406,11 +415,33 @@ export class NotOrganicPublicClient {
 		this.fetcher = fetcher === globalThis.fetch ? fetcher.bind(globalThis) : fetcher;
 	}
 
+	private inviteKey(invite: string): Promise<string> {
+		return sha256Base64Url(JSON.stringify([this.config.issuer, this.config.clientId, this.config.redirectUri, invite]));
+	}
+
+	private markInviteRetired(key: string, retirement: InviteRetirement): void {
+		const storage = sessionStore();
+		storage.setItem(RETIRED_INVITES_KEY, JSON.stringify({ ...retiredInvites(storage), [key]: retirement }));
+	}
+
+	private async retireRefusedInvite(transaction: AuthorizationTransaction, retirement: InviteRetirement): Promise<void> {
+		if (!transaction.invite) return;
+		const key = transaction.inviteKey ?? await this.inviteKey(transaction.invite);
+		const current = readJson<AuthorizationTransaction>(TRANSACTION_KEY);
+		if (current?.state !== transaction.state) return;
+		// Retire the attempt before writing the replay marker. A late code must
+		// not be exchangeable even when optional browser storage is unavailable.
+		const { invite: _invite, inviteKey: _key, ...retired } = current;
+		writeJson(TRANSACTION_KEY, { ...retired, failedCallback: true });
+		this.markInviteRetired(key, retirement);
+	}
+
 	/** A revisit can reuse the invite without reusing this tab's authorization proof. */
 	pendingInvite(): { invite: string; returnTo?: string } | undefined {
 		try {
 			const transaction = readJson<AuthorizationTransaction>(TRANSACTION_KEY);
-			if (typeof transaction?.invite !== "string" || !transaction.invite.trim()) return;
+			if (typeof transaction?.invite !== "string" || !transaction.invite.trim()
+				|| (transaction.inviteKey && retiredInvites(sessionStore())[transaction.inviteKey])) return;
 			const { issuer, clientId, redirectUri, createdAt, invite, returnTo } = transaction;
 			const age = Date.now() - createdAt;
 			if (issuer !== this.config.issuer || clientId !== this.config.clientId || redirectUri !== this.config.redirectUri
@@ -429,6 +460,12 @@ export class NotOrganicPublicClient {
 		const state = randomBase64Url();
 		const session = this.getSession();
 		const inviteContract = inviteFlow.invite ? await import("./authorization-contract") : undefined;
+		const destination = safeAuthorizationReturnTo(returnTo);
+		const inviteKey = inviteFlow.invite ? await this.inviteKey(inviteFlow.invite) : undefined;
+		const retirement = inviteKey ? retiredInvites(sessionStore())[inviteKey] : undefined;
+		if (inviteContract && retirement && (retirement === "redeemed" || inviteContract.isTerminalInviteRefusal(retirement))) {
+			throw inviteContract.retiredInviteFailure(retirement, destination);
+		}
 		const required = [...new Set([
 			...requiredScopes.flatMap(scope => scope.split(/\s+/)).filter(Boolean),
 			...(inviteContract?.INVITE_LESSON_SCOPES ?? []),
@@ -444,9 +481,8 @@ export class NotOrganicPublicClient {
 			...required,
 		].filter(Boolean))].join(" ");
 		requireBrowserStorage().removeItem(RECEIPT_KEY);
-		const destination = safeAuthorizationReturnTo(returnTo);
 		const { invite, afterConfirmation, signup, lessonSignIn } = inviteFlow;
-		writeJson(TRANSACTION_KEY, { state, verifier, issuer: this.config.issuer, clientId: this.config.clientId, redirectUri: this.config.redirectUri, createdAt: Date.now(), returnTo: destination, requiredScopes: required, invite, afterConfirmation, lessonSignIn } satisfies AuthorizationTransaction);
+		writeJson(TRANSACTION_KEY, { state, verifier, issuer: this.config.issuer, clientId: this.config.clientId, redirectUri: this.config.redirectUri, createdAt: Date.now(), returnTo: destination, requiredScopes: required, invite, inviteKey, afterConfirmation, lessonSignIn } satisfies AuthorizationTransaction);
 		const url = new URL(this.config.authorizationUrl);
 		// Initial sign-in uses the account chooser. The post-confirmation tab can
 		// reuse the portal session created during signup.
@@ -616,8 +652,10 @@ export class NotOrganicPublicClient {
 		}
 		if (search.has("error")) {
 			writeJson(TRANSACTION_KEY, { ...transaction, failedCallback: true });
-			const { callbackAuthorizationFailure } = await import("./authorization-contract");
-			throw callbackAuthorizationFailure(search, this.failureOptions(transaction, "Not Organic sign-in was not approved. Try connecting again."));
+			const { callbackAuthorizationFailure, isTerminalInviteRefusal } = await import("./authorization-contract");
+			const failure = callbackAuthorizationFailure(search, this.failureOptions(transaction, "Not Organic sign-in was not approved. Try connecting again."));
+			if (isTerminalInviteRefusal(failure.code)) await this.retireRefusedInvite(transaction, failure.code);
+			throw failure;
 		}
 		if (!code || transaction.failedCallback) throw new NotOrganicPublicClientError("Not Organic sign-in could not be verified. Start the connection again.");
 		let exchanges = pendingExchanges.get(storage);
@@ -638,12 +676,16 @@ export class NotOrganicPublicClient {
 			body: JSON.stringify({ code, code_verifier: transaction.verifier, client_id: this.config.clientId, redirect_uri: this.config.redirectUri, dpop_jwk: await dpopPublicJwk(), device_session: true, device_name: DEVICE_NAME }),
 		});
 		const token = await response.json().catch(() => null) as Partial<NotOrganicPublicToken> | null;
-		const { INVITE_LESSON_SCOPES, authorizationFailure, authorizationTokenFailure } = await import("./authorization-contract");
+		const { INVITE_LESSON_SCOPES, authorizationFailure, authorizationTokenFailure, isTerminalInviteRefusal } = await import("./authorization-contract");
 		const options = {
 			...this.failureOptions(transaction, "Not Organic could not finish sign-in. Try connecting again."),
 			status: response.status, supportId: response.headers.get("x-notorganic-support-id"),
 		};
-		if (!response.ok) throw authorizationFailure(token, options);
+		if (!response.ok) {
+			const failure = authorizationFailure(token, options);
+			if (isTerminalInviteRefusal(failure.code)) await this.retireRefusedInvite(transaction, failure.code);
+			throw failure;
+		}
 		const session = token && sessionFromToken(token, { id: crypto.randomUUID(), returnTo: options.continuation.returnTo });
 		if (!session) throw new NotOrganicPublicClientError("Not Organic could not finish sign-in. Try connecting again.");
 		const tokenFailure = authorizationTokenFailure(token, options);
@@ -656,6 +698,7 @@ export class NotOrganicPublicClient {
 			throw new NotOrganicPublicClientError("Not Organic did not approve access to the selected model. Choose another model or try signing in again.");
 		}
 		const codeHash = await sha256Base64Url(code);
+		const consumedInvite = transaction.invite ? transaction.inviteKey ?? await this.inviteKey(transaction.invite) : undefined;
 		// Signing out or starting a newer login while the request was in flight
 		// cancels its authority to replace the current session/transaction.
 		const current = readJson<AuthorizationTransaction>(TRANSACTION_KEY);
@@ -663,6 +706,7 @@ export class NotOrganicPublicClient {
 			|| Date.now() - transaction.createdAt >= AUTHORIZATION_TTL) {
 			throw new NotOrganicPublicClientError("Not Organic sign-in could not be verified. Start the connection again.");
 		}
+		if (consumedInvite) this.markInviteRetired(consumedInvite, "redeemed");
 		writeSession(session);
 		writeJson(RECEIPT_KEY, { state: transaction.state, issuer: transaction.issuer, clientId: transaction.clientId, redirectUri: transaction.redirectUri, createdAt: transaction.createdAt, codeHash, sessionId: session.id! } satisfies AuthorizationReceipt);
 		requireBrowserStorage().removeItem(TRANSACTION_KEY);

@@ -26,6 +26,19 @@ const inviteCopy = {
 	invite_expired: "This invite has expired. Ask for a new invite.",
 	invite_already_redeemed: "This invite was already used by another account. Use the original account or ask for a new invite.",
 };
+export type InviteRetirement = keyof typeof inviteCopy | "redeemed";
+
+export function isTerminalInviteRefusal(code: string): code is keyof typeof inviteCopy {
+	return Object.hasOwn(inviteCopy, code);
+}
+
+export function retiredInviteFailure(retirement: InviteRetirement, returnTo: string): NotOrganicAuthorizationError {
+	const code = retirement === "redeemed" ? "invite_already_redeemed" : retirement;
+	const message = retirement === "redeemed" ? "This invite has already been used. Sign in with the account that used it, or enter another invite."
+		: inviteCopy[retirement];
+	return new NotOrganicAuthorizationError(code, message, { returnTo }, {});
+}
+
 const copy = {
 	...verificationCopy, ...inviteCopy, ...walletCopy, ...providerCopy,
 	invalid_authorization: "Your Not Organic sign-in expired or was rejected. Try signing in again.",
@@ -133,7 +146,8 @@ export function authorizationFailure(
 		emailHint: typeof hint === "string" && hint.length <= 254 ? hint : undefined,
 	} : {};
 	const continuation = returnTo ? { ...options.continuation, returnTo } : options.continuation;
-	return new NotOrganicAuthorizationError(code, message, continuation, recovery, supportId, options.status);
+	return new NotOrganicAuthorizationError(code, message,
+		isTerminalInviteRefusal(code) ? { returnTo: continuation.returnTo } : continuation, recovery, supportId, options.status);
 }
 
 export function callbackAuthorizationFailure(

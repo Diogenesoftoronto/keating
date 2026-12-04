@@ -51,7 +51,7 @@ describe("NotOrganic authorization contract", () => {
 		expect(token.code).toBe(code);
 		expect(callback.code).toBe(code);
 		expect(callback.message).toBe(token.message);
-		expect(callback.continuation).toEqual(continuation);
+		expect(callback.continuation).toEqual(category === "invite" ? { returnTo: continuation.returnTo } : continuation);
 	});
 
 	test("limits recovery actions to the configured authority", () => {

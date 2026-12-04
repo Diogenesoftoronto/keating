@@ -255,6 +255,8 @@ class Browser {
 
 	private async start(actual: NotOrganicAuthorizationContinuation, expected: NotOrganicAuthorizationContinuation, entry?: Entry) {
 		const tab = this.tab;
+		const savedTab = tab.storage.snapshot();
+		const savedLocal = this.local.snapshot();
 		const priorInvite = tab.held;
 		const before = this.tokenCalls;
 		this.assigned = undefined;
@@ -263,7 +265,15 @@ class Browser {
 			// Pricing uses the public client directly to retain checkout selection.
 			this.assigned = new URL(await this.client.authorizationUrl(actual.returnTo));
 		} else {
-			await beginNotOrganicAuthorization(actual.returnTo, actual.requiredScopes, undefined, actual);
+			try { await beginNotOrganicAuthorization(actual.returnTo, actual.requiredScopes, undefined, actual); }
+			catch (error) {
+				if (!(error instanceof NotOrganicAuthorizationError) || !isTerminal(error.code) || !actual.invite
+					|| (!this.refused.has(actual.invite) && !this.credited.has(actual.invite))) throw error;
+				this.check("04/blocked-retired", !this.assigned && before === this.tokenCalls
+					&& savedTab === tab.storage.snapshot() && savedLocal === this.local.snapshot(),
+				"an obsolete invite click navigated or changed the active attempt");
+				return;
+			}
 		}
 		const wire: URL | undefined = this.assigned;
 		if (!wire) throw new Error("No authorize navigation in fixture");
@@ -331,6 +341,7 @@ class Browser {
 		const beforeRefresh = this.refreshCalls;
 		const savedTab = tab.storage.snapshot();
 		const savedLocal = this.local.snapshot();
+		const savedSession = this.local.getItem("keating.notorganic.session");
 		const terminal = confirmationInviteFailure(page.url.searchParams);
 		const entry = inviteEntry(page.url.searchParams, this.client.pendingInvite());
 		if (page.kind === "terminal") {
@@ -362,7 +373,7 @@ class Browser {
 		const code = wireCode(outcome);
 		if (exchange.error instanceof NotOrganicAuthorizationError) tab.issue = exchange.error;
 		if (matched && outcome.startsWith("callback:")) attempt.blocked = true;
-		if (matched && isTerminal(code)) {
+		if (matched && (mayExchange || outcome.startsWith("callback:")) && isTerminal(code)) {
 			attempt.blocked = true;
 			this.retire(tab, attempt.held);
 		}
@@ -404,7 +415,9 @@ class Browser {
 				if (tab.held?.invite === attempt.held.invite) tab.held = undefined;
 			}
 		} else if (!replay) {
-			this.check("07/reject-unproved", !exchange.value && this.local.snapshot() === savedLocal, "callback without current matching proof changed the session");
+			const unchanged = matched && isTerminal(code) ? this.local.getItem("keating.notorganic.session") === savedSession
+				: this.local.snapshot() === savedLocal;
+			this.check("07/reject-unproved", !exchange.value && unchanged, "callback without current matching proof changed the session");
 		}
 	}
 
@@ -536,7 +549,13 @@ class Browser {
 			}
 			bump(this.counts, `race/${operation}/${stop}`);
 			if (stop === "logout") await this.logout();
-			if (stop === "replace") await this.start({ returnTo: "/live" }, { returnTo: "/live" }, "live");
+			if (stop === "replace") {
+				await this.start({ returnTo: "/live" }, { returnTo: "/live" }, "live");
+				if (operation === "refresh" && this.tab.active) {
+					this.delay = undefined;
+					await this.display(this.returnPage(this.tab.active, "ok"));
+				}
+			}
 			if (stop === "clear") {
 				this.invalidate();
 				this.clearTab();
@@ -617,14 +636,14 @@ class Browser {
 					await this.continueEntry({ ...page, expected: eligible });
 					break;
 				}
-				if (page.kind === "terminal") {
+				if (page.kind === "terminal" || (tab.issue && isTerminal(tab.issue.code))) {
 					// "Enter another invite" is a new blank form, with the safe terminal target.
 					const url = new URL(inviteEntryHref(tab.issue?.continuation.returnTo ?? "/chat"), app);
 					await this.continueEntry({ kind: "entry", url });
 					break;
 				}
 				// Mirrors the callback button using the actual typed continuation.
-				const current = tab.active === page.attempt;
+				const current = tab.active === page.attempt && this.now - page.attempt.started < 600_000;
 				const kept = current && tab.held?.invite === page.attempt.held?.invite ? tab.held : undefined;
 				const expected = { returnTo: current ? page.attempt.returnTo : "/chat", invite: kept?.invite };
 				const actual = tab.issue?.continuation ?? { returnTo: "/chat" };

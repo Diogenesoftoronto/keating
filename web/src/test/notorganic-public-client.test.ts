@@ -332,10 +332,40 @@ describe("Not Organic public client", () => {
 			}, { status })));
 			const authorize = await client.authorizationUrl("/chat?from=invite", [], { invite: "fixture-invite" });
 			await expect(client.completeAuthorization(callback(authorize))).rejects.toMatchObject({
-				code, supportId: "sup_fixture", continuation: { returnTo: "/chat?from=invite", invite: "fixture-invite" },
+				code, supportId: "sup_fixture", continuation: { returnTo: "/chat?from=invite", ...(category === "invite" ? {} : { invite: "fixture-invite" }) },
 			});
 			expect(client.getSession()).toBeNull();
 		}
+	});
+
+
+	it.each(["callback", "token", "verified"] as const)("retires an invite across Back and a new tab after %s", async source => {
+		installBrowser();
+		let exchanges = 0;
+		const client = new NotOrganicPublicClient(config, stubFetch(async () => {
+			exchanges++;
+			return source === "verified" ? inviteToken({ email_verified: true })
+				: Response.json({ code: "invite_expired" }, { status: 410 });
+		}));
+		const invite = "confidential-invite-fixture";
+		const authorize = await client.authorizationUrl("/chat?lesson=kept", [], { invite });
+		const returned = callback(authorize);
+		if (source === "callback") {
+			returned.delete("code");
+			returned.set("error", "invite_expired");
+		}
+		if (source === "verified") await client.completeAuthorization(returned);
+		else {
+			await expect(client.completeAuthorization(returned)).rejects.toMatchObject({ code: "invite_expired", continuation: { returnTo: "/chat?lesson=kept" } });
+			await expect(client.completeAuthorization(callback(authorize, "late-code"))).rejects.toThrow("could not be verified");
+		}
+		expect(client.pendingInvite()).toBeUndefined();
+		expect(localStorage.getItem("keating.notorganic.invite-retirements")).not.toContain(invite);
+		Object.defineProperty(globalThis, "sessionStorage", { configurable: true, writable: true, value: new MemoryStorage() });
+		await expect(client.authorizationUrl("/chat", [], { invite })).rejects.toMatchObject({
+			code: source === "verified" ? "invite_already_redeemed" : "invite_expired",
+		});
+		expect(exchanges).toBe(source === "callback" ? 0 : 1);
 	});
 
 	it.each([undefined, false])("refuses an issued invite token with email_verified=%s without consulting account timestamps", async email_verified => {

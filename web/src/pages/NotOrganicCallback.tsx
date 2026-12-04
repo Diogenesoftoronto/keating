@@ -6,7 +6,7 @@ import { Nav } from "../components/Nav";
 import { NotOrganicInviteForm } from "../components/NotOrganicInviteForm";
 import { NotOrganicPublicClient, publicClientConfig, safeAuthorizationReturnTo } from "../notorganic-provider/public-client";
 import { beginNotOrganicAuthorization } from "../notorganic-provider";
-import { confirmationInviteFailure, inviteEntry, inviteEntryHref, NotOrganicAuthorizationError, type NotOrganicAuthorizationContinuation } from "../notorganic-provider/authorization-contract";
+import { confirmationInviteFailure, isTerminalInviteRefusal, inviteEntry, inviteEntryHref, NotOrganicAuthorizationError, type NotOrganicAuthorizationContinuation } from "../notorganic-provider/authorization-contract";
 import { authorizePendingChatTurn } from "../notorganic-provider/pending-chat-turn";
 import "./notorganic-callback.css";
 
@@ -60,6 +60,7 @@ export function NotOrganicCallback() {
 	};
 	const issue = error instanceof NotOrganicAuthorizationError ? error : null;
 	const confirmEmail = issue?.code === "email_not_verified";
+	const retiredInvite = issue && isTerminalInviteRefusal(issue.code) ? issue : null;
 	const retry = () => start(issue?.continuation ?? { returnTo: "/chat" });
 	const recovery = issue?.recovery;
 
@@ -77,7 +78,7 @@ export function NotOrganicCallback() {
 							})} />
 					</> : <>
 						{error ? <KeatingGlyph name="alert" size={28} className="connection-icon" /> : <KeatingGlyph name="spin" size={28} className="connection-icon k-glyph-working" />}
-						<h1 id="connection-title" className="notorganic-callback-title">{confirmEmail ? error?.message : terminalInviteIssue ? "Check your invite"
+						<h1 id="connection-title" className="notorganic-callback-title">{confirmEmail ? error?.message : terminalInviteIssue || retiredInvite ? "Check your invite"
 							: error ? "Let’s reconnect" : "Connecting your account"}</h1>
 						<p className="connection-message" role={error ? "alert" : "status"}>{confirmEmail
 							? "Follow the confirmation link from Not Organic, then return to Keating."
@@ -88,7 +89,7 @@ export function NotOrganicCallback() {
 							{recovery?.resendUrl && <a href={recovery.resendUrl} rel="noreferrer">Resend confirmation</a>}
 							{recovery?.updateEmailUrl && <a href={recovery.updateEmailUrl} rel="noreferrer">Correct email address</a>}
 							{recovery?.portalUrl && <a href={recovery.portalUrl} rel="noreferrer">Open email recovery</a>}
-							{terminalInviteIssue ? <a className="connection-primary" href={inviteEntryHref(terminalInviteIssue.continuation.returnTo)}>Enter another invite</a>
+							{(terminalInviteIssue ?? retiredInvite) ? <a className="connection-primary" href={inviteEntryHref(issue?.continuation.returnTo ?? "/chat")}>Enter another invite</a>
 								: <button type="button" className="connection-primary" disabled={retrying} onClick={() => void retry()}>
 								{retrying ? "Opening sign-in…" : confirmEmail && !recovery?.resendUrl && !recovery?.portalUrl ? "Open Not Organic email recovery" : "Try sign-in again"}
 							</button>}
