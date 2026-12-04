@@ -57,6 +57,7 @@ describe.skipIf(!OUTPUT)("the built server's /ingest proxy on the wire", () => {
 		});
 	});
 	let server: ChildProcess;
+	let errors = "";
 	let state = "";
 	let port = 0;
 	let app = "";
@@ -82,12 +83,13 @@ describe.skipIf(!OUTPUT)("the built server's /ingest proxy on the wire", () => {
 		state = mkdtempSync(join(tmpdir(), "keating-ingest-wire-"));
 		server = spawn("node", ["--import", join(import.meta.dirname, "fixtures/ingest-wire-stub.mjs"), entry], {
 			cwd: state,
-			stdio: "ignore",
+			stdio: ["ignore", "ignore", "pipe"],
 			env: {
 				PATH: process.env.PATH, PORT: String(port), HOST: "127.0.0.1", NITRO_PORT: String(port), NITRO_HOST: "127.0.0.1", NODE_ENV: "production",
 				KEATING_SERVER_STATE_DIR: state, KEATING_COURSES_STORAGE_DIR: join(state, "courses"), WIRE_RECORDER: `http://127.0.0.1:${recorderPort}`,
 			},
 		});
+		server.stderr!.on("data", chunk => { errors += chunk; });
 		for (let attempt = 0; ; attempt++) {
 			try { await send("GET", "/", {}); break; }
 			catch (error) {
@@ -150,6 +152,17 @@ describe.skipIf(!OUTPUT)("the built server's /ingest proxy on the wire", () => {
 				expect(Object.fromEntries(Object.entries(response.headers).filter(([name]) => !FRAMING.includes(name)))).toEqual(expected());
 			}
 		}
+	});
+
+	it("logs an upstream redirect by status and path, with no query or headers", async () => {
+		const logged = () => errors.split("\n").filter(line => line.includes("[ingest]"));
+		await new Promise(done => setTimeout(done, 200));
+		errors = "";
+		await send("GET", "/ingest/e/", { origin: app });
+		await send("GET", `/ingest/e/?redirect=302&token=${TOKEN}`, { origin: app, cookie: `a=${TOKEN}`, referer: `${app}/rooms/join/${TOKEN}` });
+		for (let attempt = 0; !logged().length && attempt < 20; attempt++) await new Promise(done => setTimeout(done, 100));
+		expect(logged()).toEqual(["[ingest] upstream 302 for /ingest/e/"]);
+		expect(errors).not.toContain(TOKEN);
 	});
 
 	it("the gzip body of the analytics host arrives decoded", async () => {

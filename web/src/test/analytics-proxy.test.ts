@@ -129,6 +129,30 @@ describe("the production /ingest proxy", () => {
 		}
 	});
 
+	const warnings = async (status: number, target: string) => {
+		const warn = spyOn(console, "warn").mockImplementation(() => {});
+		try {
+			await forward("GET", target, { ...SIGNED_IN, referer: INVITE }, () => new Response(null, { status, headers: { location: `https://elsewhere.example/${TOKEN}?q=${TOKEN}` } }));
+			return warn.mock.calls;
+		} finally {
+			warn.mockRestore();
+		}
+	};
+
+	it.each([301, 302, 303, 307, 308])("logs a %i from upstream, by status and path alone", async (status) => {
+		expect(await warnings(status, `/ingest/e/?ip=0&token=${TOKEN}`)).toEqual([[`[ingest] upstream ${status} for /ingest/e/`]]);
+	});
+
+	it.each([200, 204, 404, 503])("logs nothing for a %i", async (status) => {
+		expect(await warnings(status, "/ingest/e/")).toEqual([]);
+	});
+
+	it("keeps a logged path on one line", async () => {
+		const [[line]] = (await warnings(302, "/ingest/static/a%0A%0D%1B[2Jforged%20line")) as [[string]];
+		expect(line).toStartWith("[ingest] upstream 302 for /ingest/static/a");
+		expect(line.replace("[ingest] upstream 302 for ", "")).toMatch(/^[\x21-\x7e]+$/);
+	});
+
 	it.each([301, 302, 307, 308])("relays no redirect target from a %i, on another host or this one", async (status) => {
 		for (const location of ["https://elsewhere.example/x", "//elsewhere.example/x", "https://us.i.posthog.com/api/x", "/api/x"]) {
 			const upstream = spyOn(globalThis, "fetch").mockImplementation((async () => new Response(null, { status, headers: { location } })) as unknown as typeof fetch);
