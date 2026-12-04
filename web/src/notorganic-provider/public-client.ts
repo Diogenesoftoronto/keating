@@ -52,6 +52,7 @@ interface AuthorizationTransaction {
 	createdAt: number;
 	returnTo?: string;
 	requiredScopes?: string[];
+	lessonSignIn?: boolean;
 	invite?: string;
 	afterConfirmation?: boolean;
 	failedCallback?: boolean;
@@ -368,7 +369,7 @@ export class NotOrganicPublicClient {
 		returnTo = "/pricing",
 		requiredScopes: readonly string[] = [],
 		inviteFlow: Pick<NotOrganicAuthorizationContinuation, "invite" | "afterConfirmation" | "signup">
-			& { requestedScopes?: readonly string[] } = {},
+			& { requestedScopes?: readonly string[]; lessonSignIn?: boolean } = {},
 	): Promise<string> {
 		const verifier = randomBase64Url();
 		const state = randomBase64Url();
@@ -390,8 +391,8 @@ export class NotOrganicPublicClient {
 		].filter(Boolean))].join(" ");
 		requireBrowserStorage().removeItem(RECEIPT_KEY);
 		const destination = safeAuthorizationReturnTo(returnTo);
-		const { invite, afterConfirmation, signup } = inviteFlow;
-		writeJson(TRANSACTION_KEY, { state, verifier, issuer: this.config.issuer, clientId: this.config.clientId, redirectUri: this.config.redirectUri, createdAt: Date.now(), returnTo: destination, requiredScopes: required, invite, afterConfirmation } satisfies AuthorizationTransaction);
+		const { invite, afterConfirmation, signup, lessonSignIn } = inviteFlow;
+		writeJson(TRANSACTION_KEY, { state, verifier, issuer: this.config.issuer, clientId: this.config.clientId, redirectUri: this.config.redirectUri, createdAt: Date.now(), returnTo: destination, requiredScopes: required, invite, afterConfirmation, lessonSignIn } satisfies AuthorizationTransaction);
 		const url = new URL(this.config.authorizationUrl);
 		// Initial sign-in uses the account chooser. The post-confirmation tab can
 		// reuse the portal session created during signup.
@@ -540,7 +541,7 @@ export class NotOrganicPublicClient {
 		if (tokenFailure) throw tokenFailure;
 		const granted = new Set(session.scope.split(/\s+/));
 		if (transaction.requiredScopes?.some(scope => !granted.has(scope))) {
-			if (transaction.invite || INVITE_LESSON_SCOPES.every(scope => transaction.requiredScopes?.includes(scope))) {
+			if (transaction.invite || transaction.lessonSignIn || INVITE_LESSON_SCOPES.every(scope => transaction.requiredScopes?.includes(scope))) {
 				throw authorizationFailure(null, { ...options, fallback: "Not Organic could not authorize Keating lesson access. Try signing in again." });
 			}
 			throw new NotOrganicPublicClientError("Not Organic did not approve access to the selected model. Choose another model or try signing in again.");

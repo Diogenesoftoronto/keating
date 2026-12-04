@@ -23,11 +23,13 @@ function installBrowser(): void {
 const config = { issuer: "https://provider.test", authorizationUrl: "https://portal.test/authorize", clientId: "https://keating.test/client", redirectUri: "https://keating.test/notorganic/callback", scope: "wallet:read" };
 
 it("requests lesson capabilities during the first chat sign-in and leaves other consent selective", () => {
-	expect(firstChatSignInScopes("/chat?session=old", false, ["wallet:read"])).toEqual(["wallet:read", ...INVITE_LESSON_SCOPES]);
-	expect(firstChatSignInScopes("/chat", true, ["wallet:read"])).toEqual(["wallet:read"]);
-	expect(firstChatSignInScopes("/pricing", false, ["wallet:read"])).toEqual(["wallet:read"]);
-	expect(firstChatSignInScopes("/?session=one", false, ["wallet:read"], true)).toEqual(["wallet:read", ...INVITE_LESSON_SCOPES]);
-	expect(firstChatSignInScopes("/", false, ["wallet:read"])).toEqual(["wallet:read"]);
+	const lesson = { required: ["wallet:read", "infer:text"], requestedScopes: INVITE_LESSON_SCOPES, lessonSignIn: true };
+	const wallet = { required: ["wallet:read"] };
+	expect(firstChatSignInScopes("/chat?session=old", false, ["wallet:read"])).toEqual(lesson);
+	expect(firstChatSignInScopes("/chat", true, ["wallet:read"])).toEqual(wallet);
+	expect(firstChatSignInScopes("/pricing", false, ["wallet:read"])).toEqual(wallet);
+	expect(firstChatSignInScopes("/?session=one", false, ["wallet:read"], true)).toEqual(lesson);
+	expect(firstChatSignInScopes("/", false, ["wallet:read"])).toEqual(wallet);
 });
 
 it.each([

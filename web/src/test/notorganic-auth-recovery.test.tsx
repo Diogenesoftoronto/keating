@@ -83,6 +83,20 @@ describe("Not Organic auth recovery", () => {
 		expect(session).toMatchObject({ scope: "wallet:read infer:text", returnTo });
 	});
 
+	it("shows lesson access recovery when ordinary first Chat sign-in receives only wallet access", async () => {
+		localStorage.removeItem("keating.notorganic.session");
+		globalThis.fetch = Object.assign(async (input: RequestInfo | URL) => {
+			expect(String(input)).toBe("https://provider.test/v1/public/token");
+			return Response.json({ access_token: "wallet", token_type: "DPoP", email_verified: true, expires_in: 300, scope: "wallet:read" });
+		}, { preconnect: originalFetch.preconnect });
+		await beginNotOrganicAuthorization("/chat");
+		const authorize = new URL(authorizedUrl!);
+		const client = notOrganicPublicClient()!;
+		const callback = new URLSearchParams({ state: authorize.searchParams.get("state")!, code: "wallet-only" });
+		await expect(client.completeAuthorization(callback)).rejects.toThrow("could not authorize Keating lesson access");
+		expect(client.getSession()).toBeNull();
+	});
+
 	for (const model of [NOTORGANIC_DEFAULT_MODEL, NOTORGANIC_SOL_MODEL]) {
 		it(`carries ${model.id} permission from model selection through account consent, then stops prompting`, async () => {
 			localStorage.setItem("keating.notorganic.session", JSON.stringify({ accessToken: "old-access", expiresAt: Date.now() + 300_000, scope: "infer:balanced web:search web:fetch" }));

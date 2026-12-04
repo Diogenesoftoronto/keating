@@ -10,13 +10,15 @@ export interface NotOrganicAuthorizationContinuation {
 	signup?: boolean;
 }
 
-export const INVITE_LESSON_SCOPES = ["infer:text", "web:search", "judgement:evaluate"] as const;
+const CHAT_TEXT_SCOPE = "infer:text";
+export const INVITE_LESSON_SCOPES = [CHAT_TEXT_SCOPE, "web:search", "judgement:evaluate"] as const;
 
-export function firstChatSignInScopes(returnTo: string, hasSession: boolean, requested: readonly string[], appRootIsChat = false): readonly string[] {
+export function firstChatSignInScopes(returnTo: string, hasSession: boolean, required: readonly string[], appRootIsChat = false) {
 	const route = returnTo.split(/[?#]/, 1)[0];
-	return !hasSession && (route === "/chat" || (appRootIsChat && route === "/"))
-		? [...new Set([...requested, ...INVITE_LESSON_SCOPES])]
-		: requested;
+	const lessonSignIn = !hasSession && (route === "/chat" || (appRootIsChat && route === "/"));
+	return lessonSignIn
+		? { required: [...new Set([...required, CHAT_TEXT_SCOPE])], requestedScopes: INVITE_LESSON_SCOPES, lessonSignIn }
+		: { required };
 }
 
 const inviteCopy = {

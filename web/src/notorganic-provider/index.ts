@@ -313,8 +313,8 @@ export async function beginNotOrganicAuthorization(
 	const { firstChatSignInScopes } = await import("./authorization-contract");
 	const appRootIsChat = client.config.clientId === APP_ORIGIN
 		|| import.meta.env?.KEATING_WEB_BUILD_TARGET === "app";
-	const requestedScopes = firstChatSignInScopes(returnTo, !!client.getSession(), requiredScopes, appRootIsChat);
-	const url = await client.authorizationUrl(returnTo, requiredScopes, { ...inviteFlow, requestedScopes });
+	const { required, ...scopeOptions } = firstChatSignInScopes(returnTo, !!client.getSession(), requiredScopes, appRootIsChat);
+	const url = await client.authorizationUrl(returnTo, required, { ...inviteFlow, ...scopeOptions });
 	if (!isCurrent()) return;
 	if (isNotOrganicDesktop()) await prepareNotOrganicDesktopAuthorization(url);
 	if (!isCurrent()) return;
