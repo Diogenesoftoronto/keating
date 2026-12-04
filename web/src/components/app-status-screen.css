@@ -70,5 +70,22 @@ html[data-motion="reduce"] .app-status__screen-static { animation: none; }
 	border-radius: .5rem;
 	background: var(--background, Canvas);
 	color: var(--foreground, CanvasText);
-	pointer-events: none;
+	display: flex;
+	align-items: center;
+	gap: .75rem;
+}
+.app-status-recovery-notice button {
+	font: inherit;
+	padding: .2rem .6rem;
+	border: 1px solid var(--border);
+	border-radius: .375rem;
+	background: transparent;
+	color: inherit;
+	cursor: pointer;
+}
+
+.app-status-chunk-unavailable {
+	margin: .5rem 0;
+	color: var(--muted-foreground, GrayText);
+	font-size: .875rem;
 }

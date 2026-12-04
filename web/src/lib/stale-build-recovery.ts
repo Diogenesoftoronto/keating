@@ -1,7 +1,9 @@
 import { cursorBusy } from "../design-system/cursors/preference";
+import { pendingLandingDraftFragment } from "./landing-draft";
 
 const RECOVERY_PREFIX = "keating:stale-build-recovery";
 const CONNECTION_NOTICE = "This part needs a connection. Go online and try again.";
+const RELOAD_NOTICE = "This part of Keating could not load. Refresh the page to try again.";
 const WORK_NOTICE = "Finish your work before reloading this page to update Keating.";
 const NOTICE_ID = "keating-build-recovery-notice";
 // Fields the learner has typed into in this document. Only connected ones can
@@ -46,16 +48,31 @@ function showNotice(message: string): void {
 	if (!document.body) return;
 	let notice = document.getElementById(NOTICE_ID);
 	if (!notice) {
-		notice = document.createElement("p");
+		notice = document.createElement("div");
 		notice.id = NOTICE_ID;
 		notice.className = "app-status-recovery-notice";
 		notice.setAttribute("role", "status");
+		const text = document.createElement("span");
+		const dismiss = document.createElement("button");
+		dismiss.setAttribute("type", "button");
+		dismiss.textContent = "Dismiss";
+		dismiss.addEventListener("click", () => notice?.remove());
+		notice.append(text, dismiss);
 		document.body.append(notice);
 	}
-	notice.textContent = message;
+	const text = notice.firstElementChild;
+	if (text) text.textContent = message;
+}
+
+/** Offline: go online. Online: the build could not be confirmed, so refresh. */
+function showLoadNotice(): void {
+	showNotice(navigator.onLine === false ? CONNECTION_NOTICE : RELOAD_NOTICE);
 }
 
 function fieldHasText(field: Element): boolean {
+	// A chosen answer counts as work, like typed text.
+	if (typeof HTMLInputElement !== "undefined" && field instanceof HTMLInputElement
+		&& (field.type === "checkbox" || field.type === "radio")) return true;
 	if ("value" in field && typeof field.value === "string") return field.value.trim() !== "";
 	return (field.textContent ?? "").trim() !== "";
 }
@@ -66,7 +83,10 @@ function hasOpenWork(): boolean {
 	if (cursorBusy()) return true;
 	const composer = document.querySelector("[data-composer-field] textarea");
 	if (composer && fieldHasText(composer)) return true;
-	if (document.querySelector('[data-composer-field] [title="Remove attachment"]')) return true;
+	if (document.querySelector('.composer-root [title="Remove attachment"]')) return true;
+	// The voice composer unmounts the textarea (and drops data-composer-field)
+	// while it holds the typed draft, attachments and any recorded audio.
+	if (document.querySelector(".composer-root:not([data-composer-field])")) return true;
 	for (const field of editedFields) {
 		if (!field.isConnected) editedFields.delete(field);
 		else if (fieldHasText(field)) return true;
@@ -103,16 +123,16 @@ async function attemptRecovery(): Promise<boolean> {
 	try {
 		const current = moduleEntry(document);
 		if (!current) {
-			showNotice(CONNECTION_NOTICE);
+			showLoadNotice();
 			return false;
 		}
 		const key = `${RECOVERY_PREFIX}:${current.href}`;
 		if (sessionStorage.getItem(key)) {
-			showNotice(CONNECTION_NOTICE);
+			showLoadNotice();
 			return false;
 		}
 		if (!await replacementEntryIsReachable(current) || !navigator.onLine) {
-			showNotice(CONNECTION_NOTICE);
+			showLoadNotice();
 			return false;
 		}
 		if (hasOpenWork()) {
@@ -121,13 +141,16 @@ async function attemptRecovery(): Promise<boolean> {
 		}
 		const url = new URL(window.location.href);
 		url.searchParams.set("keating-refresh", Date.now().toString(36));
+		// A landing draft is removed from the address when captured; hand it on.
+		const draft = pendingLandingDraftFragment();
+		if (draft) url.hash = url.hash.length > 1 ? `${draft}&${url.hash.slice(1)}` : draft;
 		// Navigation already uses network-first HTML. Keep the installed worker,
 		// offline shell, previously downloaded models and the full session URL.
 		sessionStorage.setItem(key, "1");
 		window.location.replace(url.href);
 		return true;
 	} catch {
-		showNotice(CONNECTION_NOTICE);
+		showLoadNotice();
 		return false;
 	}
 }
@@ -147,6 +170,11 @@ export async function loadRouteChunk<T>(loader: () => Promise<T>): Promise<T> {
 				// Navigation has started. Keep the router from rendering a missing module.
 			});
 		}
+		// TanStack's lazyRouteComponent reloads the page itself on the browser's
+		// own module-fetch messages. Recovery declined (offline, same build or open
+		// work), so rename the error: isStaleBuildError still matches it and the
+		// route shows its connection screen, but the router does not reload.
+		if (isStaleBuildError(error)) throw new Error(`Loading chunk failed: ${errorMessage(error)}`, { cause: error });
 		throw error;
 	}
 }
@@ -156,8 +184,8 @@ export function installStaleBuildRecovery(): void {
 	const markEdited = (event: Event) => {
 		const target = event.target;
 		if (!(target instanceof Element)) return;
-		const field = target.closest("textarea, input, [contenteditable]:not([contenteditable=\"false\"])");
-		if (field && !(field instanceof HTMLInputElement && ["button", "submit", "reset", "checkbox", "radio", "range", "color"].includes(field.type))) editedFields.add(field);
+		const field = target.closest("textarea, input, select, [contenteditable]:not([contenteditable=\"false\"])");
+		if (field && !(field instanceof HTMLInputElement && ["button", "submit", "reset", "range", "color"].includes(field.type))) editedFields.add(field);
 	};
 	for (const type of ["input", "change", "compositionstart"]) {
 		window.addEventListener(type, markEdited, { capture: true });

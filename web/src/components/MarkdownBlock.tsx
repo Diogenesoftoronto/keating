@@ -1,4 +1,4 @@
-import { createContext, useContext, lazy, Suspense, useMemo, useState } from "react";
+import { createContext, useContext, Suspense, useMemo, useState } from "react";
 import type { ReactNode } from "react";
 import ReactMarkdown from "react-markdown";
 import type { Components } from "react-markdown";
@@ -11,10 +11,11 @@ import { css, cx } from "../../styled-system/css";
 import { RunnableCodeBlock, StreamingCodeContext, inProgressFenceCode } from "./RunnableCodeBlock";
 import { LearningReferenceLink } from "./LearningReferenceLink";
 import { learningReferenceFromHref } from "../keating/learning-intelligence/references";
+import { lazyChunk, PlainCode } from "../lib/lazy-chunk";
 
 // Syntax highlighter (react-syntax-highlighter + Prism language packs) is the
 // heaviest part of this module. Load it on demand only when a code block renders.
-const CodeHighlighter = lazy(() => import("./CodeHighlighter"));
+const CodeHighlighter = lazyChunk(() => import("./CodeHighlighter"), PlainCode);
 
 interface MarkdownBlockProps {
 	content: string;

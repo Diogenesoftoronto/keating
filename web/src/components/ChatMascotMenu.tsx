@@ -1,6 +1,6 @@
 import { useAui } from "@assistant-ui/react";
 import { createPortal } from "react-dom";
-import { lazy, Suspense, useContext, useEffect, useId, useLayoutEffect, useRef, useState } from "react";
+import { Suspense, useContext, useEffect, useId, useLayoutEffect, useRef, useState } from "react";
 import { useMotionAllowed } from "../design-system/motion";
 import { KeatingGlyph } from "../design-system/glyphs";
 import { useMediaQuery } from "../hooks/use-media-query";
@@ -23,6 +23,7 @@ import {
 	targetLabels,
 	type DropTarget,
 } from "./companion/drop-targets";
+import { lazyChunk } from "../lib/lazy-chunk";
 
 export { CompanionSetting } from "./companion/CompanionSetting";
 
@@ -31,8 +32,8 @@ const STUDY_CHOICES = [
 	["Quiz me", "Quiz me on the current topic, one question at a time."],
 	["Make flashcards", "Make flashcards to help me review the current topic."],
 ] as const;
-const StudyGameDialog = lazy(() => import("./habits/StudyGameDialog"));
-const ChatRecess = lazy(() => import("./recess/ChatRecess"));
+const StudyGameDialog = lazyChunk(() => import("./habits/StudyGameDialog"));
+const ChatRecess = lazyChunk(() => import("./recess/ChatRecess"));
 type Props = {
 	state: KeatingBotState;
 	busy: boolean;

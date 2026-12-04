@@ -37,6 +37,15 @@ export function hasLandingDraft(): boolean {
   return waitingDraft !== undefined;
 }
 
+/**
+ * The fragment that hands a not-yet-applied draft to the next page load. A
+ * stale-build reload uses it, since capture has already removed the draft
+ * from the address.
+ */
+export function pendingLandingDraftFragment(): string | null {
+  return waitingDraft === undefined ? null : new URLSearchParams({ [fragmentKey]: waitingDraft }).toString();
+}
+
 /** A populated composer keeps its text until the learner explicitly adds the exercise. */
 export function applyLandingDraft(
   composer: { getState(): { text: string }; setText(value: string): void },

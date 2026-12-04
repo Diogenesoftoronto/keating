@@ -1,7 +1,10 @@
 import { afterEach, describe, expect, it, mock } from "bun:test";
+import { lazyRouteComponent } from "@tanstack/react-router";
 
 import { setCursorBusy } from "../design-system/cursors/preference";
-import { isStaleBuildError, recoverFromStaleBuild } from "../lib/stale-build-recovery";
+import { applyLandingDraft, captureLandingDraft } from "../lib/landing-draft";
+import { ChunkUnavailable, loadChunkOr, PlainCode } from "../lib/lazy-chunk";
+import { installStaleBuildRecovery, isStaleBuildError, loadRouteChunk, recoverFromStaleBuild } from "../lib/stale-build-recovery";
 
 describe("stale build recovery", () => {
 	it("recognizes dynamic import chunk failures", () => {
@@ -38,32 +41,59 @@ function provide(name: string, value: unknown) {
 	});
 }
 
+class FakeElement {
+	isConnected = true;
+	value = "";
+	closest() { return this; }
+}
+class FakeInput extends FakeElement {
+	constructor(public type: string) { super(); }
+}
+
 function browserFixture() {
 	const origin = "https://keating.test";
-	const location = { origin, href: origin + "/courses?session=lesson-a#current", replace: mock((_url: string) => {}) };
-	const state = { online: true, entry: "/assets/v2.js", status: 200, type: "text/javascript", editing: false, composer: "", attachment: false };
+	const location = {
+		origin, href: origin + "/courses?session=lesson-a#current", pathname: "/courses", search: "?session=lesson-a", hash: "#current",
+		hostname: "keating.test", replace: mock((_url: string) => {}), reload: mock(() => {}),
+	};
+	const state = { online: true, entry: "/assets/v2.js", status: 200, type: "text/javascript", editing: false, composer: "", attachment: false, voice: false };
 	const saved = new Map<string, string>();
 	const stored = { getItem: (k: string) => saved.get(k) ?? null, setItem: (k: string, v: string) => saved.set(k, v) };
-	const notice = { textContent: "", setAttribute() {} };
+	// The notice is a status region holding its message and a Dismiss button.
+	let notice: { id?: string; children: { textContent: string }[] } | null = null;
+	const element = () => ({ textContent: "", children: [] as { textContent: string }[], setAttribute() {}, addEventListener() {}, remove() { notice = null; },
+		append(this: { children: unknown[] }, ...items: unknown[]) { this.children.push(...items); },
+		get firstElementChild() { return (this as unknown as { children: { textContent: string }[] }).children[0] ?? null; } });
+	const listeners = new Map<string, ((event: unknown) => void)[]>();
 	const moduleTag = (src: string) => ({ getAttribute: () => src });
 	const fetchAsset = mock(async (input: URL) => input.pathname === "/index.html"
 		? new Response("replacement document", { headers: { "content-type": "text/html" } })
 		: new Response("export {};", { status: state.status, headers: { "content-type": state.type } }));
 	const unregister = mock(), deleteCache = mock();
 	provide("navigator", { get onLine() { return state.online; }, serviceWorker: { getRegistrations: () => [{ unregister }] } });
-	provide("window", { location, caches: {} });
+	provide("window", {
+		location, caches: {}, history: { state: null, replaceState: mock() },
+		addEventListener: (type: string, listener: (event: unknown) => void) => listeners.set(type, [...listeners.get(type) ?? [], listener]),
+	});
+	provide("Element", FakeElement);
+	provide("HTMLInputElement", FakeInput);
 	provide("caches", { keys: () => ["installed-shell"], delete: deleteCache });
 	provide("sessionStorage", stored);
 	provide("document", {
 		// A chat page always has a mounted composer; only its contents count as open work.
 		querySelector: (selector: string) => selector.startsWith("script") ? moduleTag("/assets/v1.js")
-			: selector.endsWith("textarea") ? { value: state.editing ? "an unsent question" : state.composer }
-			: selector.includes("Remove attachment") && state.attachment ? {} : null,
-		createElement: () => notice, getElementById: () => notice, body: { append() {} },
+			: selector.endsWith("textarea") ? (state.voice ? null : { value: state.editing ? "an unsent question" : state.composer })
+			: selector.includes("Remove attachment") ? (state.attachment ? {} : null)
+			: selector.includes(":not([data-composer-field])") ? (state.voice ? {} : null) : null,
+		createElement: () => element(),
+		getElementById: () => notice,
+		body: { append(item: typeof notice) { notice = item; } },
 	});
 	provide("DOMParser", class { parseFromString() { return { querySelector: () => moduleTag(state.entry) }; } });
 	provide("fetch", fetchAsset);
-	return { location, state, saved, notice, fetchAsset, unregister, deleteCache };
+	const fire = (type: string, target: unknown) => { for (const listener of listeners.get(type) ?? []) listener({ target }); };
+	const noticeText = () => notice?.children[0]?.textContent ?? "";
+	return { location, state, saved, noticeText, fire, fetchAsset, unregister, deleteCache };
 }
 
 const missingModule = new TypeError("Failed to fetch dynamically imported module");
@@ -73,7 +103,7 @@ describe("stale build navigation", () => {
 		const f = browserFixture();
 		f.state.online = false;
 		expect(await recoverFromStaleBuild(missingModule)).toBe(false);
-		expect(f.notice.textContent).toContain("needs a connection");
+		expect(f.noticeText()).toContain("needs a connection");
 		expect(f.location.replace).not.toHaveBeenCalled();
 		expect(f.fetchAsset).not.toHaveBeenCalled();
 		expect(f.saved.size).toBe(0);
@@ -111,7 +141,7 @@ describe("stale build navigation", () => {
 		f.state.entry = "https://unrelated.test/injected.js";
 		expect(await recoverFromStaleBuild(missingModule)).toBe(false);
 		expect(f.fetchAsset.mock.calls.every(([url]) => url.origin === f.location.origin)).toBe(true);
-		expect(f.notice.textContent).toContain("needs a connection");
+		expect(f.noticeText()).toBe("This part of Keating could not load. Refresh the page to try again.");
 		expect(f.saved.size).toBe(0);
 		expect(f.location.replace).not.toHaveBeenCalled();
 		expect(f.deleteCache).not.toHaveBeenCalled();
@@ -129,7 +159,7 @@ describe("stale build navigation", () => {
 			return new Response("export {};", { headers: { "content-type": "text/javascript" } });
 		});
 		expect(await recoverFromStaleBuild(missingModule)).toBe(false);
-		expect(f.notice.textContent).toContain("Finish your work");
+		expect(f.noticeText()).toContain("Finish your work");
 		expect(f.location.replace).not.toHaveBeenCalled();
 		expect(f.saved.size).toBe(0);
 	});
@@ -150,10 +180,84 @@ describe("stale build navigation", () => {
 		} finally {
 			setCursorBusy(false);
 		}
-		expect(g.notice.textContent).toContain("Finish your work");
+		expect(g.noticeText()).toContain("Finish your work");
 		expect(g.fetchAsset).not.toHaveBeenCalled();
 		expect(g.location.replace).not.toHaveBeenCalled();
 		expect(g.unregister).not.toHaveBeenCalled();
 		expect(g.deleteCache).not.toHaveBeenCalled();
 	});
+
+	it("keeps an open voice composer, a field the learner typed into and a chosen answer", async () => {
+		const f = browserFixture();
+		installStaleBuildRecovery();
+		f.state.voice = true;
+		expect(await recoverFromStaleBuild(missingModule)).toBe(false);
+		f.state.voice = false;
+
+		const note = new FakeElement();
+		note.value = "my unsent reflection";
+		f.fire("input", note);
+		expect(await recoverFromStaleBuild(missingModule)).toBe(false);
+		note.value = " ";
+		const answer = new FakeInput("radio");
+		f.fire("change", answer);
+		expect(await recoverFromStaleBuild(missingModule)).toBe(false);
+		expect(f.noticeText()).toContain("Finish your work");
+		expect(f.fetchAsset).not.toHaveBeenCalled();
+		answer.isConnected = false;
+		expect(await recoverFromStaleBuild(missingModule)).toBe(true);
+	});
+
+	it("keeps TanStack from reloading a route itself when recovery declines", async () => {
+		for (const setup of ["offline", "composer text", "same build"] as const) {
+			const f = browserFixture();
+			if (setup === "offline") f.state.online = false;
+			if (setup === "composer text") f.state.composer = "half-written question";
+			if (setup === "same build") f.state.entry = "/assets/v1.js";
+			const Route = lazyRouteComponent(() => loadRouteChunk(() => Promise.reject(new TypeError("Failed to fetch dynamically imported module: https://keating.test/assets/Chat.js"))));
+			await Route.preload?.();
+			let thrown: unknown;
+			try { (Route as unknown as (props: object) => unknown)({}); } catch (error) { thrown = error; }
+			expect(f.location.reload).not.toHaveBeenCalled();
+			expect(f.location.replace).not.toHaveBeenCalled();
+			expect(isStaleBuildError(thrown)).toBe(true);
+			expect((thrown as Error).message.startsWith("Loading chunk failed")).toBe(true);
+		}
+	});
+
+	it("hands a landing draft that has not reached the composer to the recovered page", async () => {
+		const f = browserFixture();
+		f.location.pathname = "/chat";
+		f.location.search = "";
+		f.location.hash = "#keating-practice=Explain+fractions+with+pizza";
+		captureLandingDraft();
+		f.location.href = "https://keating.test/chat";
+		expect(await recoverFromStaleBuild(missingModule)).toBe(true);
+		const target = new URL(f.location.replace.mock.calls[0]![0]);
+		expect(target.hash).toBe("#keating-practice=Explain+fractions+with+pizza");
+		expect(target.pathname).toBe("/chat");
+		applyLandingDraft({ getState: () => ({ text: "" }), setText() {} });
+	});
+
+	it("keeps the lesson when a chunk inside the page is missing and recovery declines", async () => {
+		const missing = () => Promise.reject(new TypeError("Failed to fetch dynamically imported module: https://keating.test/assets/StudyGameDialog.js"));
+		const f = browserFixture();
+		f.state.online = false;
+		expect(await loadChunkOr(missing)).toEqual({ default: ChunkUnavailable });
+		f.state.online = true;
+		f.state.composer = "my unsent question";
+		expect(await loadChunkOr(missing, PlainCode)).toEqual({ default: PlainCode });
+		expect(f.location.replace).not.toHaveBeenCalled();
+		expect(f.unregister).not.toHaveBeenCalled();
+		expect(f.deleteCache).not.toHaveBeenCalled();
+		const unrelated = new Error("Dialog failed to initialise");
+		await expect(loadChunkOr(() => Promise.reject(unrelated))).rejects.toBe(unrelated);
+
+		f.state.composer = "";
+		const pendingNavigation = Symbol("pending");
+		const outcome = await Promise.race([loadChunkOr(missing), new Promise(resolve => setTimeout(resolve, 50, pendingNavigation))]);
+		expect(outcome).toBe(pendingNavigation);
+		expect(f.location.replace).toHaveBeenCalledTimes(1);
+	});
 });
+

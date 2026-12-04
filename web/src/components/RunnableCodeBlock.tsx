@@ -1,4 +1,4 @@
-import { createContext, lazy, Suspense, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { createContext, Suspense, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { KeatingGlyph } from "../design-system/glyphs";
 import { css, cx } from "../../styled-system/css";
 import "./runnable-code-figure.css";
@@ -25,8 +25,9 @@ import { DiscussSnippetRun } from "./DiscussSnippetRun";
 import { editableCodeLanguage } from "../keating/editable-code-language";
 import { MusicLab } from "./MusicLab";
 import type { UiMusicLabNode } from "@keating/learner-contracts";
+import { lazyChunk, PlainCode } from "../lib/lazy-chunk";
 
-const EditedCodePreview = lazy(() => import("./CodeHighlighter"));
+const EditedCodePreview = lazyChunk(() => import("./CodeHighlighter"), PlainCode);
 type LocalResult = Pick<ShellSession, "ok" | "exitCode" | "stdout" | "stderr">;
 
 function wasmArguments(argsText: string, exportName: string): (number | string)[] {
