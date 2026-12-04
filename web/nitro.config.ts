@@ -150,7 +150,7 @@ export default defineNitroConfig({
   // Nitro reserves "server" for its automatically mounted assets directory.
   // Storage bases above are compiled in; this remounts them from the runtime
   // environment so deployments can point them at a persistent volume.
-  plugins: ["server/plugins/persistent-storage.ts"],
+  plugins: ["server/plugins/persistent-storage.ts", "server/plugins/upgrade-socket-errors.ts"],
   serverAssets: [
     { baseName: "keating-og", dir: "server/assets" },
     // Share pages rewrite the built shell's meta tags. Bundle it so the lookup
