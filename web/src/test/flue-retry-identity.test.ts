@@ -18,7 +18,7 @@ type FixtureConversation = {
   executeTool(value: { name: string; args: unknown; toolCallId: string }, signal: AbortSignal): Promise<unknown>;
 };
 
-type FixtureReply = { text: string; stopReason: "stop" | "error" } | { tool: "lookup" };
+type FixtureReply = { text: string; stopReason: "stop" | "error" } | { tool: "lookup"; text?: string };
 
 async function openRetryFixture(replies: readonly FixtureReply[]) {
   const name = `retry-preflight-${crypto.randomUUID()}`;
@@ -35,10 +35,16 @@ async function openRetryFixture(replies: readonly FixtureReply[]) {
     const stream = createAssistantMessageEventStream();
     if ("tool" in reply) {
       const call = fauxToolCall(reply.tool, {}, { id: "fixture-lookup" });
-      const message: AssistantMessage = { ...response("", "stop"), content: [call], stopReason: "toolUse" };
+      const text = reply.text ? [fauxText(reply.text)] : [];
+      const message: AssistantMessage = { ...response("", "stop"), content: [...text, call], stopReason: "toolUse" };
       stream.push({ type: "start", partial: { ...message, content: [] } });
-      stream.push({ type: "toolcall_start", contentIndex: 0, partial: message });
-      stream.push({ type: "toolcall_end", contentIndex: 0, toolCall: call, partial: message });
+      if (reply.text) {
+        stream.push({ type: "text_start", contentIndex: 0, partial: { ...message, content: [fauxText("")] } });
+        stream.push({ type: "text_delta", contentIndex: 0, delta: reply.text, partial: { ...message, content: text } });
+        stream.push({ type: "text_end", contentIndex: 0, content: reply.text, partial: { ...message, content: text } });
+      }
+      stream.push({ type: "toolcall_start", contentIndex: text.length, partial: message });
+      stream.push({ type: "toolcall_end", contentIndex: text.length, toolCall: call, partial: message });
       stream.push({ type: "done", reason: "toolUse", message });
       stream.end(message);
       return stream;
@@ -73,7 +79,7 @@ async function openRetryFixture(replies: readonly FixtureReply[]) {
   function Teacher() {
     useModel(`${name}/teacher`, { compaction: false });
     useTool({ name: "lookup", description: "Fixture read-only lookup.", input: undefined, output: undefined, async run({ toolCallId, signal }) {
-      const result = await active.executeTool({ name: "lookup", toolCallId, args: {} }, signal) as {
+      const result = await active.executeTool({ name: "lookup", toolCallId, args: {} }, signal ?? new AbortController().signal) as {
         isError: boolean; result: { content: { type: "text"; text: string }[] };
       };
       if (result.isError) throw new Error("Fixture lookup failed.");
@@ -174,9 +180,12 @@ test.each([
   }
 }, 15_000);
 
-test.each(["retry", "later turn"] as const)("Flue keeps completed tool evidence when a partial fails before a %s", async next => {
+test.each([
+  { next: "retry", preamble: "" }, { next: "later turn", preamble: "" },
+  { next: "retry", preamble: "Here are the recorded facts." }, { next: "later turn", preamble: "Here are the recorded facts." },
+] as const)("Flue keeps completed tool evidence before a $next (preamble: $preamble)", async ({ next, preamble }) => {
   const fixture = await openRetryFixture([
-    { tool: "lookup" }, { text: "PART", stopReason: "error" },
+    { tool: "lookup", text: preamble }, { text: "PART", stopReason: "error" },
     next === "retry" ? { text: "", stopReason: "error" } : { text: "Second answer", stopReason: "stop" },
   ]);
   let conversation = fixture.chat();
@@ -206,6 +215,7 @@ test.each(["retry", "later turn"] as const)("Flue keeps completed tool evidence 
     }
     expect(byPart("tool-call")).toHaveLength(1);
     expect(byPart("tool-call")[0]?.content).toContainEqual(expect.objectContaining({ toolName: "lookup", result: "found" }));
+    if (preamble) expect(byPart("text", preamble)).toHaveLength(1);
     expect(fixture.toolExecutions).toBe(1);
   } finally {
     await conversation.dispose();
@@ -213,9 +223,13 @@ test.each(["retry", "later turn"] as const)("Flue keeps completed tool evidence 
   }
 }, 15_000);
 
-test("Flue restores an earlier empty failure without a Retry after a later lesson", async () => {
+test.each([
+  { second: "stop", third: "stop" }, { second: "stop", third: "error" }, { second: "error", third: "stop" },
+] as const)("Flue keeps separate empty failures when later turns finish with $second and $third", async ({ second, third }) => {
   const fixture = await openRetryFixture([
-    { text: "", stopReason: "error" }, { text: "Second answer", stopReason: "stop" }, { text: "Third answer", stopReason: "stop" },
+    { text: "", stopReason: "error" },
+    { text: second === "stop" ? "Second answer" : "", stopReason: second },
+    { text: third === "stop" ? "Third answer" : "", stopReason: third },
   ]);
   let conversation = fixture.chat();
   try {
@@ -228,12 +242,44 @@ test("Flue restores an earlier empty failure without a Retry after a later lesso
     await conversation.send("Third question");
     const rows = projectThreadMessages(conversation, conversation.context.messages, false, false, undefined);
     expect(rows.map(row => [row.role, row.status?.type])).toEqual([
-      ["user", undefined], ["assistant", "incomplete"], ["user", undefined], ["assistant", "complete"], ["user", undefined], ["assistant", "complete"],
+      ["user", undefined], ["assistant", "incomplete"], ["user", undefined], ["assistant", second === "stop" ? "complete" : "incomplete"],
+      ["user", undefined], ["assistant", third === "stop" ? "complete" : "incomplete"],
     ]);
     expect(rows[1]?.status).toMatchObject({ reason: "error" });
     expect(rows[1]?.metadata?.custom?.keatingRetryable).not.toBe(true);
-    expect(rows[3]?.content).toContainEqual({ type: "text", text: "Second answer" });
-    expect(rows[5]?.content).toContainEqual({ type: "text", text: "Third answer" });
+    if (second === "stop") expect(rows[3]?.content).toContainEqual({ type: "text", text: "Second answer" });
+    else expect(rows[3]?.metadata?.custom?.keatingRetryable).not.toBe(true);
+    if (third === "stop") expect(rows[5]?.content).toContainEqual({ type: "text", text: "Third answer" });
+    else expect(rows[5]?.metadata?.custom?.keatingRetryable).toBe(true);
+  } finally {
+    await conversation.dispose();
+    await fixture.runtime.stop();
+  }
+}, 15_000);
+
+test("Flue does not place an undelivered failure under a different learner after reload", async () => {
+  const fixture = await openRetryFixture([
+    { text: "First partial", stopReason: "error" }, { text: "Third answer", stopReason: "stop" }, { text: "Fourth answer", stopReason: "stop" },
+  ]);
+  let conversation = fixture.chat();
+  try {
+    fixture.ready(conversation);
+    await conversation.send("First question");
+    await conversation.sendPrepared({ role: "user", content: "Undelivered question", timestamp: Date.now() }, async () => {
+      throw new Error("Fixture preflight failure belongs only to the undelivered question.");
+    });
+    fixture.ready(conversation);
+    await conversation.send("Third question");
+    conversation = await fixture.reload(conversation);
+    fixture.ready(conversation);
+    await conversation.send("Fourth question");
+    const rows = projectThreadMessages(conversation, conversation.context.messages, false, false, undefined);
+    expect(rows.filter(row => row.status?.type === "incomplete")).toMatchObject([
+      { content: [{ type: "text", text: "First partial" }] },
+    ]);
+    expect(JSON.stringify(conversation.context.messages)).toContain("Fixture preflight failure belongs only to the undelivered question.");
+    expect(JSON.stringify(rows)).not.toContain("Fixture preflight failure belongs only to the undelivered question.");
+    expect(fixture.responseIndex).toBe(3);
   } finally {
     await conversation.dispose();
     await fixture.runtime.stop();

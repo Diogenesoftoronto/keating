@@ -11,6 +11,7 @@ import { KeatingGlyph, playGlyph } from "../design-system/glyphs";
 import { ChatStorageLine } from "./chat/storage-line";
 import { QuestionFeedbackCues, QuestionFeedbackScope, QuestionFeedbackTip } from "./chat/QuestionFeedback";
 import { clearPendingChatTurn } from "../notorganic-provider/pending-chat-turn";
+import { learnerTurnFailedBeforeSubmission } from "../hooks/session-recovery";
 import { LearningSourcePassage } from "./LearningIntelligenceDiagnostics";
 import { MessageDiagnostics } from "./JudgementDiagnostics";
 import type { TeachingAdjustmentController } from "../keating/judgement/teaching-adjustment";
@@ -25,6 +26,7 @@ import { isPrivateForkContextMessage } from "../keating/private-fork-provenance"
 import { ImportedPrivateForkContext } from "./private-fork/ImportedPrivateForkContext";
 import {
   assistantTextParts,
+  flueReplyPartStart,
   interleaveLocalRows,
   textFromContent,
   mergeConsecutiveAssistantMessages,
@@ -3099,7 +3101,8 @@ function capturedStoppedReplies(
     return message;
   });
   const sourceRows = native.map(message => ({ id: message.id, role: message.role,
-    content: message.parts.filter(part => part.type !== "text" || part.text.length > 0),
+    content: (message.role === "assistant" ? message.parts.slice(flueReplyPartStart(message.parts)) : message.parts)
+      .filter(part => part.type !== "text" || part.text.length > 0),
     createdAt: message.role === "user" && typeof message.metadata?.timestamp === "number" ? new Date(message.metadata.timestamp) : undefined }));
   const sources = learningRowSourceIds(sourceRows, sourceOriginals);
   let learnerSources: readonly string[] = [];
@@ -3117,6 +3120,23 @@ function capturedStoppedReplies(
   return captures;
 }
 
+/** Local-only replies still follow the learner boundaries in the saved transcript. */
+function localFlueReplies(messages: AgentMessage[], originals: AgentMessage[], speechEnabled: boolean): AgentMessage[] {
+  const merge = (turn: AgentMessage[]) => mergeConsecutiveAssistantMessages(foldToolResults(filterSpeechMessages(turn, speechEnabled)));
+  if (messages.length < 2) return merge(messages);
+  const remaining = new Set(messages);
+  const rows: AgentMessage[] = [];
+  let turn: AgentMessage[] = [];
+  for (const original of originals) {
+    if ((original.role === "user" || original.role === "user-with-attachments") && turn.length) {
+      rows.push(...merge(turn));
+      turn = [];
+    }
+    if (remaining.delete(original)) turn.push(original);
+  }
+  return [...rows, ...merge(turn), ...merge([...remaining])];
+}
+
 /**
  * Thread rows for assistant-ui. Without native Flue history the legacy agent
  * messages are projected directly; otherwise legacy, native and local messages
@@ -3130,9 +3150,9 @@ export function projectThreadMessages(
   provider: string | undefined,
 ): ThreadMessageLike[] {
   const native = agent?.getSnapshot().conversation;
-  const decorate = (rows: ThreadMessageLike[]): ThreadMessageLike[] => {
+  const decorate = (rows: ThreadMessageLike[], nativeMessages?: readonly FlueConversationMessage[]): ThreadMessageLike[] => {
     const originals = agent?.context.messages ?? messages;
-    const nativeParts = new Map(native?.messages.map(message => [message.id, message.parts] as const));
+    const nativeParts = new Map(nativeMessages?.map(message => [message.id, message.parts] as const));
     const sourceRows = rows.map(row => {
       const parts = row.id && row.role === "assistant" ? nativeParts.get(row.id) : undefined;
       return parts ? { ...row, content: parts } : row;
@@ -3161,7 +3181,7 @@ export function projectThreadMessages(
   if (!native || !agent) return decorate(messages.map((message, index) => toAssistantMessage(message, index, messages.length, isRunning, provider)));
   const legacyMessages = agent.legacyMessages;
   const legacy = mergeConsecutiveAssistantMessages(foldToolResults(filterSpeechMessages(legacyMessages, speechEnabled)));
-  let localMessages = filterSpeechMessages(agent.localMessages, speechEnabled);
+  let localMessages = agent.localMessages;
   const originals = agent.context.messages;
   // Native history has no visible assistant row for a failure before text.
   // Restore that saved notice even after a subsequent turn has succeeded.
@@ -3170,6 +3190,7 @@ export function projectThreadMessages(
     const latest = native.settlements.at(-1)?.outcome;
     const restoredFailures = originals.slice(legacyMessages.length).filter(message =>
       message.role === "assistant" && ["error", "aborted"].includes(message.stopReason) && !localMessages.includes(message)
+      && !learnerTurnFailedBeforeSubmission(message)
       && (message === savedReply ? !isRunning && (latest === "failed" || latest === "aborted")
         : !learningMessageText(message).trim()));
     if (restoredFailures.length) localMessages = [...localMessages, ...restoredFailures];
@@ -3182,8 +3203,7 @@ export function projectThreadMessages(
     ? [...localMessages, ...agent.context.messages.slice(legacyMessages.length)] : localMessages;
   const nativeStops = capturedStoppedReplies(visibleNative, failureCandidates, agent.context.messages);
   const captured = new Set(nativeStops.values());
-  const local = mergeConsecutiveAssistantMessages(foldToolResults(captured.size
-    ? localMessages.filter(message => !captured.has(message)) : localMessages));
+  const local = localFlueReplies(captured.size ? localMessages.filter(message => !captured.has(message)) : localMessages, originals, speechEnabled);
   // Native history replaces the legacy projection, but preparation and
   // provider latency still need the same immediate assistant activity cue.
   const pendingStatus = messages.at(-1) as (AgentMessage & { __keatingPrefillStatus?: boolean }) | undefined;
@@ -3205,7 +3225,7 @@ export function projectThreadMessages(
       at,
     ),
   ];
-  if (!nativeStops.size) return decorate(rows);
+  if (!nativeStops.size) return decorate(rows, visibleNative);
   return decorate(rows.map((row, index) => {
     const original = row.id && nativeStops.get(row.id);
     if (!original) return row;
@@ -3213,7 +3233,7 @@ export function projectThreadMessages(
     return { ...row, status: stoppedRow.status, metadata: { ...row.metadata, custom: {
       ...row.metadata?.custom, ...stoppedRow.metadata?.custom,
     } } };
-  }));
+  }), visibleNative);
 }
 
 function AssistantThread({

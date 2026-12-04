@@ -119,6 +119,10 @@ export function shouldRenderFlueMessage(message: FlueConversationMessage): boole
 }
 
 /** A resume after failure replaces the failed text, while executed tool results stay visible. */
+export function flueReplyPartStart(parts: FlueConversationMessage["parts"]): number {
+  return parts.findLastIndex(part => part.type === "dynamic-tool") + 1;
+}
+
 export function visibleFlueMessages({ messages, settlements }: FlueConversationState, hasLocalError: boolean) {
   const show = (message: FlueConversationMessage) => shouldRenderFlueMessage(message) && !(hasLocalError && message.settlement);
   const failed = new Set(settlements?.filter(item => item.outcome === "failed" || item.outcome === "aborted")
@@ -137,7 +141,8 @@ export function visibleFlueMessages({ messages, settlements }: FlueConversationS
     if (nextResume && submission && failed.has(submission)) {
       if (message.settlement) continue;
       if (message.role === "assistant") {
-        const evidence = { ...message, parts: message.parts.filter(part => part.type !== "text" && part.type !== "reasoning") };
+        const tail = flueReplyPartStart(message.parts);
+        const evidence = { ...message, parts: message.parts.filter((part, index) => index < tail || part.type !== "text" && part.type !== "reasoning") };
         if (show(evidence)) visible.push(evidence);
         continue;
       }
