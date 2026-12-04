@@ -2,8 +2,8 @@ import { writeFile } from 'node:fs/promises';
 import type { BrowserContext, Page } from '@playwright/test';
 import { test as base, expect, composer, APP_URL, type Guard } from '../fixtures/test';
 import { reachComposer, send, settled, signIn } from '../fixtures/app';
-import { lesson, oneAnswer } from '../fixtures/chat-helpers';
-import { DEFAULT_LESSON } from '../fixtures/authority';
+import { learnerCall, lesson, oneAnswer } from '../fixtures/chat-helpers';
+import { DEFAULT_LESSON, type FixtureAuthority } from '../fixtures/authority';
 import { startDeployProxy, NEW_ASSETS } from '../support/deploy-proxy';
 
 type Release = Awaited<ReturnType<typeof startDeployProxy>>;
@@ -428,4 +428,112 @@ test('stale build in an open lesson: unsent composer text survives the recovery'
   const replaced = await errorScreen.isVisible();
   await expect(composer(page), `unsent composer text was lost when the dialog's chunk was gone (${seen.refreshReloads} recovery reload(s); lesson replaced by the app error screen: ${replaced ? 'yes' : 'no'})`)
     .toHaveValue(draft);
+});
+
+/** Work that lives only in component state: no field holds it, so nothing but `data-open-work` can see it. */
+const KEPT_WORK_NOTICE = /Finish your work/;
+const QUICK_CHECK = {
+	topic: 'Comparing fractions',
+	questions: [
+		{ question: 'Which is greater?', choices: ['one half', 'three eighths'] },
+		{ question: 'Why is that?', allowText: true },
+		{ question: 'How sure are you?', choices: ['sure', 'not sure'] },
+	],
+};
+// The tutor's wire form of a Quick check: the form double-stringified into a tag in the reply text.
+const QUICK_CHECK_INTRO = 'Here is a quick check on halves and eighths.';
+const QUICK_CHECK_REPLY = `${QUICK_CHECK_INTRO}\n\n<keating-question json=${JSON.stringify(JSON.stringify(QUICK_CHECK))} />`;
+const CODE_INTRO = 'Here is a snippet to change.';
+const CODE_REPLY = `${CODE_INTRO}\n\n\`\`\`js\nconst half = 4 / 8;\nconsole.log(half);\n\`\`\``;
+
+/** Sign in on the proxy and get one finished lesson reply with `text`, the composer left empty. */
+async function openLesson(page: Page, authority: FixtureAuthority, release: Release, text: string, shown: string) {
+	authority.appOrigin = release.origin;
+	authority.onModel(learnerCall, { text }, 1);
+	await signIn(page, '/chat', release.origin);
+	await reachComposer(page);
+	await send(page, lesson);
+	await oneAnswer(page, shown);
+	await controlled(page);
+}
+
+/**
+ * Deploy under the open lesson, then open the lazily loaded study dialog, whose chunk the new build no
+ * longer has. The work in the tab must keep recovery from reloading it.
+ */
+async function missDialogChunkAcrossDeploy(page: Page, context: BrowserContext, release: Release, seen: Awaited<ReturnType<typeof watchRecovery>>) {
+	const progress = page.getByRole('button', { name: 'Study progress', exact: true });
+	await expect(progress).toBeVisible();
+	release.deploy();
+	const other = await visitInAnotherTab(context, release.origin);
+	await newWorkerInstalled(other, NEW_ASSETS);
+	await other.close();
+	await expect(composer(page), 'precondition: no unsent composer text').toHaveValue('');
+	await settled(page);
+	await page.evaluate(() => { (window as unknown as { qaSameDocument: boolean }).qaSameDocument = true; });
+	const documents = seen.documents;
+	const since = release.requests.length;
+	await progress.dispatchEvent('click');
+	await importFailed(seen);
+	expect(release.requests.slice(since).some(request => request.status === 404 && /StudyGameDialog/.test(request.path)), 'precondition: the dialog chunk is gone from the new build').toBe(true);
+	await page.waitForTimeout(SETTLE_MS);
+	expect.soft(seen.refreshReloads, 'open work: no keating-refresh= reload').toBe(0);
+	expect.soft(seen.documents - documents, 'open work: the tab must not load another document').toBe(0);
+	expect.soft(await page.evaluate(() => (window as unknown as { qaSameDocument?: boolean }).qaSameDocument ?? false), 'open work: the learner is still in the same document').toBe(true);
+	// A reloaded tab needs the lesson back before what it kept can be read.
+	await composer(page).waitFor({ timeout: 30_000 });
+	await expect.soft(page.getByText(KEPT_WORK_NOTICE).filter({ visible: true }).first(), 'open work: the page says to finish the work before reloading').toBeVisible({ timeout: 5_000 });
+}
+
+function allowMissingDialog(guard: Guard) {
+	guard.allow(REMOVED_ASSET, 'the old tab asks for a chunk the deploy removed');
+	allowFailedImport(guard);
+}
+
+test('case 5: stale build in a lesson with a Quick check: unsubmitted answers stop the recovery reload', async ({ page, context, release, authority, guard }) => {
+	allowMissingDialog(guard);
+	const seen = await watchRecovery(context, page);
+	await openLesson(page, authority, release, QUICK_CHECK_REPLY, QUICK_CHECK_INTRO);
+	const quiz = page.locator('.question-frame');
+	const tile = quiz.getByRole('button', { name: 'one half', exact: true });
+	const next = quiz.getByRole('button', { name: /^(Lock in & next|Skip for now)/ });
+	const back = quiz.getByRole('button', { name: 'Back', exact: true });
+	const typed = quiz.getByRole('textbox', { name: 'Your answer' });
+	await tile.click();
+	await expect(tile).toHaveAttribute('aria-pressed', 'true');
+	await next.click();
+	await typed.fill('four eighths is more than three eighths');
+	await next.click();
+	// Both answers are now only in the renderer's state: neither field nor tile is on the page.
+	await expect(page.getByText('How sure are you?')).toBeVisible();
+	await expect(typed).toHaveCount(0);
+	await expect(tile).toHaveCount(0);
+
+	await missDialogChunkAcrossDeploy(page, context, release, seen);
+
+	// Back to question 1. A reloaded tab starts again at question 1, where Back is disabled.
+	await expect(back, 'the Quick check is on screen').toBeVisible({ timeout: 30_000 });
+	for (let step = 0; step < 2 && await back.isEnabled(); step++) await back.click();
+	await expect.soft(tile, 'open work: the chosen tile is still chosen').toHaveAttribute('aria-pressed', 'true', { timeout: 5_000 });
+	if (await next.isEnabled()) await next.click();
+	await expect.soft(typed, 'open work: the typed answer is still there').toHaveValue('four eighths is more than three eighths', { timeout: 5_000 });
+});
+
+test('case 5: stale build in a lesson with edited code: the edit stops the recovery reload', async ({ page, context, release, authority, guard }) => {
+	allowMissingDialog(guard);
+	const seen = await watchRecovery(context, page);
+	await openLesson(page, authority, release, CODE_REPLY, CODE_INTRO);
+	const edited = 'const threeEighths = 3 / 8;';
+	await page.getByRole('button', { name: 'Edit code', exact: true }).click();
+	const editor = page.getByRole('textbox', { name: 'Editable code' });
+	await editor.fill(edited);
+	await page.getByRole('button', { name: 'Preview code', exact: true }).click();
+	// The edit is now only in the block's state: the textarea is gone.
+	await expect(editor).toHaveCount(0);
+	const preview = page.locator('.ch-code').getByText('threeEighths');
+	await expect(preview).toBeVisible();
+
+	await missDialogChunkAcrossDeploy(page, context, release, seen);
+
+	await expect.soft(preview, 'open work: the edited code is still shown').toBeVisible({ timeout: 5_000 });
 });
