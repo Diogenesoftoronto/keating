@@ -3,7 +3,7 @@ import { createTavusConversation, TavusServerError } from "../../../utils/tavus"
 
 export default defineEventHandler(async (event) => {
 	try {
-		const body = await readBody<{ conversationalContext?: unknown }>(event).catch(() => ({}));
+		const body = await readBody<{ conversationalContext?: unknown }>(event).catch((): { conversationalContext?: unknown } => ({}));
 		return await createTavusConversation({
 			authorization: getHeader(event, "authorization"),
 			dpop: getHeader(event, "x-notorganic-dpop"),

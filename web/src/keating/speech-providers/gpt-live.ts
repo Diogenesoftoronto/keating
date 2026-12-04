@@ -150,8 +150,9 @@ export async function startGptLiveSession(request: LiveSpeechRequest, dependenci
 		let event: Record<string, any>;
 		try { event = JSON.parse(String(message.data)); } catch { finish(new Error("GPT Live sent an invalid event.")); return; }
 		if (!event || typeof event !== "object") { finish(new Error("GPT Live sent an invalid event.")); return; }
-		// Only Keating's relay states an HTTP status; an in-session "error" event has none to trust.
-		if (event.type === "keating.live.error") {
+		// Only Keating's relay states an HTTP status, and a refused upgrade reaches it before
+		// "ready". Later frames are forwarded from upstream and are not trusted to claim one.
+		if (event.type === "keating.live.error" && !authenticated) {
 			const denied = (dependencies.observeDenial ?? relayedVerificationDenial)(event, credentials.authorization);
 			if (denied) { finish(denied); return; }
 		}
