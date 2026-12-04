@@ -4,6 +4,7 @@ import type { SessionData, SessionMetadata } from "../types/session";
 import { learnerResponseReviewText } from "../keating/learner-response";
 import { passageQuoteSummaryText } from "../keating/passage-quote";
 import { stripReviewNotice } from "../keating/judgement/review-notice";
+import { attachmentSegments } from "../keating/attachment-text";
 
 export function createSessionId(): string {
 	return globalThis.crypto?.randomUUID?.() ?? `${Date.now()}-${Math.random().toString(36).slice(2)}`;
@@ -95,28 +96,32 @@ const emptyUsage: SessionMetadata["usage"] = {
 	cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: 0 },
 };
 
-/** Titles, previews and search show what the learner meant, never envelope or anchor markup. */
+/** Remove the display-only quoting and review markup from message metadata. */
 function readableText(text: string): string {
 	return passageQuoteSummaryText(learnerResponseReviewText(stripReviewNotice(text)));
 }
 
-function messageText(message: AgentMessage): string {
+function messageText(message: AgentMessage, attachments?: "title" | "preview"): string {
 	const msg = message as any;
 	const content = msg.content;
-	if (typeof content === "string") return readableText(content);
-	if (Array.isArray(content)) {
-		return content
+	const text = typeof content === "string" ? readableText(content) : Array.isArray(content)
+		? content
 			.filter((part) => part?.type === "text" && typeof part.text === "string")
 			.map((part) => readableText(part.text))
-			.join(" ");
+			.join(" ") : "";
+	if (!attachments || !text.includes("<attachment name=")) return text;
+	const segments = attachmentSegments(text);
+	if (attachments === "title") {
+		const words = segments.flatMap(segment => segment.type === "text" ? [segment.text] : []).join(" ");
+		if (words.trim()) return words;
 	}
-	return "";
+	return segments.map(segment => segment.type === "text" ? segment.text : `Attached ${segment.file.name}`).join(" ");
 }
 
-export function sessionTitle(messages: AgentMessage[]) {
+export function sessionTitle(messages: AgentMessage[], options: { legacyAttachmentText?: boolean } = {}) {
 	const firstUserText = messages
 		.filter((message) => (message as any).role === "user" || (message as any).role === "user-with-attachments")
-		.map(messageText)
+		.map(message => messageText(message, options.legacyAttachmentText ? undefined : "title"))
 		.find((text) => text.trim().length > 0);
 	if (!firstUserText) return "New session";
 	return firstUserText.trim().replace(/\s+/g, " ").slice(0, 80);
@@ -124,7 +129,7 @@ export function sessionTitle(messages: AgentMessage[]) {
 
 export function sessionPreview(messages: AgentMessage[]) {
 	return messages
-		.map(messageText)
+		.map(message => messageText(message, "preview"))
 		.filter(Boolean)
 		.join("\n")
 		.slice(0, 8192);
@@ -132,7 +137,7 @@ export function sessionPreview(messages: AgentMessage[]) {
 
 export function sessionSearchText(messages: AgentMessage[]) {
 	return messages
-		.map(messageText)
+		.map(message => messageText(message))
 		.filter(Boolean)
 		.join("\n");
 }

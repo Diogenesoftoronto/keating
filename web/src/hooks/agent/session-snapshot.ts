@@ -40,11 +40,16 @@ export function resolveSnapshotTitle(
   const existingFallbackTitle = existing
     ? sessionTitle(existing.messages)
     : "";
+  // Before attachments had a readable title projection, an automatic title
+  // could store the raw envelope prefix. It is still a derived title.
+  const legacyAttachmentTitle = existing?.title.includes('<attachment name=')
+    ? sessionTitle(existing.messages, { legacyAttachmentText: true }) : "";
   const hasManualTitle = Boolean(
     existing &&
     existing.aiGeneratedTitle !== true &&
     existing.title.trim() &&
-    existing.title.trim() !== existingFallbackTitle.trim(),
+    existing.title.trim() !== existingFallbackTitle.trim() &&
+    existing.title.trim() !== legacyAttachmentTitle,
   );
   const title =
     existing && (hasManualTitle || existing.aiGeneratedTitle)

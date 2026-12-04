@@ -22,6 +22,7 @@ import { parseSettingsDeepLink, requestedSettingsTab } from "../hooks/agent/sett
 import { answeredQuestions, feedbackSignal, messageFeedbackRecord } from "../hooks/agent/useLearnerSignalEvents";
 import { visiblePersistentStorageStatus } from "../hooks/agent/usePersistentStorage";
 import { sessionTitle } from "../hooks/session-metadata";
+import { attachmentText } from "../keating/attachment-text";
 
 const user = (text: string, timestamp = 1) => ({ role: "user", content: [{ type: "text", text }], timestamp }) as AgentMessage;
 const assistant = (text: string, timestamp = 2, stopReason = "stop") =>
@@ -48,6 +49,14 @@ describe("session snapshot record", () => {
     const messages = [user("Something new entirely"), assistant("ok")];
     expect(resolveSnapshotTitle(stored({ title: "My own name" }), messages)).toMatchObject({ title: "My own name", hasManualTitle: true });
     expect(resolveSnapshotTitle(stored(), messages)).toMatchObject({ title: sessionTitle(messages), hasManualTitle: false });
+  });
+
+  test("an older automatic attachment title remains derived after upgrading", () => {
+    const messages = [user(`${attachmentText("worksheet.pdf", "application/pdf", "PDF source text")}\nRead the worksheet with me.`)];
+    const previous = stored({ messages, title: sessionTitle(messages, { legacyAttachmentText: true }) });
+    expect(previous.title).toContain("<attachment name=");
+    expect(resolveSnapshotTitle(previous, messages)).toMatchObject({ title: "Read the worksheet with me.", hasManualTitle: false });
+    expect(resolveSnapshotTitle({ ...previous, title: "My worksheet notes" }, messages)).toMatchObject({ title: "My worksheet notes", hasManualTitle: true });
   });
 
   test("an accepted AI title is kept and not treated as a manual rename", () => {

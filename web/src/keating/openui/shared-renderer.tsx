@@ -82,8 +82,8 @@ function normalizedFrameCopy(value: string | undefined): string {
 
 function normalizedPlanTitle(value: string | undefined): string {
 	return normalizedFrameCopy(value).toLowerCase()
-		.replace(/^(?:study|lesson) plan(?: for)?(?:\s*:\s*| )/, "")
-		.replace(/ (?:study|lesson) plan$/, "");
+		.replace(/^(?:study|lesson) plan(?: for)?(?:\s*[:–—]\s*| - | )/, "")
+		.replace(/(?:\s*[:–—]\s*| - | )(?:study|lesson) plan$/, "");
 }
 
 /** The plan frame carries repeated copy. A surface can also provide distinct context. */

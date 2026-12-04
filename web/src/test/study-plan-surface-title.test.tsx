@@ -69,4 +69,15 @@ describe("a study plan surface", () => {
 		expect(html).toContain("x &lt; 1");
 		expect(html).toContain("x &gt; 1");
 	});
+
+	test.each([
+		"Study plan — Developing the concept proposal",
+		"Study plan - Developing the concept proposal",
+		"Developing the concept proposal — Study plan",
+		"Developing the concept proposal: Lesson plan",
+	])("deduplicates conventional plan separators in %s", surfaceTitle => {
+		const html = renderToStaticMarkup(<KeatingOpenUIRenderer program={plan(surfaceTitle, "")} metadata={metadata} sourceComplete />);
+		expect(count(html, "Developing the concept proposal")).toBe(1);
+		expect(html).not.toContain("lesson-document__title");
+	});
 });

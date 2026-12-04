@@ -1,6 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import type { AgentMessage } from "@earendil-works/pi-agent-core";
 import { sessionPreview, sessionSearchText, sessionTitle } from "../hooks/session-metadata";
+import { attachmentText } from "../keating/attachment-text";
 import { createPassageQuote, passageQuoteSummaryText, serializeQuotedTurn } from "../keating/passage-quote";
 
 const { quote } = createPassageQuote({
@@ -55,4 +56,13 @@ describe("session metadata for quoted learner turns", () => {
 		expect(passageQuoteSummaryText(tampered)).not.toContain("keating-quotes");
 		expect(sessionTitle([learnerTurn(tampered)])).not.toContain("<!--");
 	});
+});
+
+test("a PDF is summarized in the title and preview without exposing its envelope or text", () => {
+	const attachment = attachmentText("fractions.pdf", "application/pdf", "<pdf>\n<page number=\"1\">Read this on the page.</page>\n</pdf>");
+	const content = [learnerTurn(`${attachment}\nWhich fraction is bigger?`)];
+	expect(sessionTitle(content)).toBe("Which fraction is bigger?");
+	expect(sessionPreview(content)).toBe("Attached fractions.pdf Which fraction is bigger?");
+	expect(sessionTitle([learnerTurn(attachment)])).toBe("Attached fractions.pdf");
+	expect(sessionSearchText(content)).toContain("Read this on the page.");
 });

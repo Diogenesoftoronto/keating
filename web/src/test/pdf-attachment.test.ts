@@ -6,10 +6,11 @@ import { browserInputMessages } from "../lib/browser-model-input";
 import { attachmentSegments } from "../keating/attachment-text";
 
 /** A real two-page PDF with a text layer, built byte by byte so offsets are exact. */
-function tinyPdf(pages: (string | null)[]): Uint8Array<ArrayBuffer> {
+function tinyPdf(pages: (string | null)[], locked = false): Uint8Array<ArrayBuffer> {
 	const objects: string[] = [];
 	const add = (body: string) => { objects.push(body); return objects.length; };
 	const font = add("<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>");
+	const encryption = locked ? add(`<< /Filter /Standard /V 1 /R 2 /O <${"01".repeat(32)}> /U <${"02".repeat(32)}> /P -4 >>`) : null;
 	const pagesId = objects.length + 1 + pages.length * 2;
 	const kids: number[] = [];
 	for (const text of pages) {
@@ -27,7 +28,8 @@ function tinyPdf(pages: (string | null)[]): Uint8Array<ArrayBuffer> {
 	objects.forEach((body, index) => { offsets.push(out.length); out += `${index + 1} 0 obj\n${body}\nendobj\n`; });
 	const xref = out.length;
 	out += `xref\n0 ${objects.length + 1}\n0000000000 65535 f \n${offsets.map(offset => `${String(offset).padStart(10, "0")} 00000 n \n`).join("")}`;
-	out += `trailer\n<< /Size ${objects.length + 1} /Root ${catalog} 0 R >>\nstartxref\n${xref}\n%%EOF\n`;
+	const protection = encryption ? ` /Encrypt ${encryption} 0 R /ID [<0011223344556677><0011223344556677>]` : "";
+	out += `trailer\n<< /Size ${objects.length + 1} /Root ${catalog} 0 R${protection} >>\nstartxref\n${xref}\n%%EOF\n`;
 	return new TextEncoder().encode(out) as Uint8Array<ArrayBuffer>;
 }
 
@@ -71,6 +73,15 @@ test("a page that cannot be drawn still attaches the text", async () => {
 test("an image-only PDF is refused with an OCR explanation", async () => {
 	const file = new File([tinyPdf([null])], "scan.pdf", { type: "application/pdf" });
 	await expect(readPdfAttachment(file)).rejects.toThrow("Scanned PDFs need OCR");
+});
+
+test("invalid, empty and locked PDFs give the learner different recovery guidance", async () => {
+	const corrupt = new File(["not a PDF"], "bad.pdf", { type: "application/pdf" });
+	const empty = new File([], "empty.pdf", { type: "application/pdf" });
+	const locked = new File([tinyPdf(["Private"], true)], "locked.pdf", { type: "application/pdf" });
+	await expect(readPdfAttachment(corrupt)).rejects.toThrow("bad.pdf could not be opened. Export it as a new PDF");
+	await expect(readPdfAttachment(empty)).rejects.toThrow("empty.pdf is empty. Attach a PDF that contains pages.");
+	await expect(readPdfAttachment(locked)).rejects.toThrow("locked.pdf is password-protected. Unlock it or export a copy without a password");
 });
 
 test("a mixed PDF identifies unreadable pages beside the file card and keeps subsequent text", async () => {

@@ -87,13 +87,15 @@ export async function readPdfPreview(file: Blob, options: { signal: AbortSignal;
 }
 
 export async function readPdfAttachment(file: Blob & { name: string }): Promise<{ text: string }> {
-	const loadingTask = await loadPdf(file);
+	if (!file.size) throw new Error(`${file.name} is empty. Attach a PDF that contains pages.`);
+	let loadingTask: Awaited<ReturnType<typeof loadPdf>> | undefined;
 
 	let extractedText = `<pdf filename="${file.name}">`;
 	const unreadable: number[] = [];
 	const failed: number[] = [];
 	let hasReadableText = false;
 	try {
+		loadingTask = await loadPdf(file);
 		const pdf = await loadingTask.promise;
 		for (let pageNumber = 1; pageNumber <= pdf.numPages; pageNumber += 1) {
 			let page: Awaited<ReturnType<typeof pdf.getPage>> | undefined;
@@ -111,8 +113,13 @@ export async function readPdfAttachment(file: Blob & { name: string }): Promise<
 			else if (failed.at(-1) !== pageNumber) unreadable.push(pageNumber);
 			extractedText += `\n<page number="${pageNumber}">\n${pageText}\n</page>`;
 		}
+	} catch (error) {
+		if (error instanceof Error && error.name === "PasswordException") {
+			throw new Error(`${file.name} is password-protected. Unlock it or export a copy without a password, then attach it again.`);
+		}
+		throw new Error(`${file.name} could not be opened. Export it as a new PDF and attach the new file.`);
 	} finally {
-		await loadingTask.destroy();
+		await loadingTask?.destroy().catch(() => {});
 	}
 	extractedText += "\n</pdf>";
 
