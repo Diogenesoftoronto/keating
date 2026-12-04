@@ -149,19 +149,34 @@ export class FlueConversation {
   private get legacySnapshot(): AgentMessage[] {
     return (this.bridge?.legacyMessages ?? this.initialHistory) as AgentMessage[];
   }
-  get legacyMessages(): AgentMessage[] {
-    const snapshot = this.legacySnapshot;
-    if (!snapshot.length) return snapshot;
-    const current = new Set(this.context.messages);
-    return snapshot.filter((_, index) => {
-      const original = this.initialHistorySources[index];
-      return !original || current.has(original);
+  private legacyRows(): { message: AgentMessage; source: AgentMessage | undefined }[] {
+    const retired = new Set<number>();
+    let learner: number | undefined;
+    const rows = this.legacySnapshot.map((message, index) => {
+      const source = this.initialHistorySources[index];
+      if (message.role === "user" || message.role === "user-with-attachments") learner = index;
+      if (message.role === "assistant") {
+        // The checkpoint can still have an undelivered pair after Retry moved
+        // the learner into native history. A new row at that index is not its copy.
+        if (learnerTurnFailedBeforeSubmission(message) && (source?.role !== "assistant"
+          || !learnerTurnFailedBeforeSubmission(source) || source.timestamp !== message.timestamp || source.errorMessage !== message.errorMessage)) {
+          if (learner !== undefined) retired.add(learner);
+          retired.add(index);
+        }
+        learner = undefined;
+      }
+      return { message, source };
     });
+    return rows.filter((_, index) => !retired.has(index));
+  }
+  get legacyMessages(): AgentMessage[] {
+    if (!this.legacySnapshot.length) return [];
+    const current = new Set(this.context.messages);
+    return this.legacyRows().filter(({ source }) => !source || current.has(source)).map(({ message }) => message);
   }
   get messagesAfterLegacy(): AgentMessage[] {
-    const copiedCount = this.legacySnapshot.length;
-    if (!copiedCount) return this.context.messages;
-    const copied = new Set(this.initialHistorySources.slice(0, copiedCount));
+    if (!this.legacySnapshot.length) return this.context.messages;
+    const copied = new Set(this.legacyRows().map(({ source }) => source));
     return this.context.messages.filter(message => !copied.has(message));
   }
   get localMessages(): AgentMessage[] {

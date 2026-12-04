@@ -1,4 +1,5 @@
 import { expect, test } from "bun:test";
+import { IDBFactory } from "fake-indexeddb";
 import type { AgentMessage } from "@earendil-works/pi-agent-core";
 import { createAssistantMessageEventStream, fauxAssistantMessage, fauxProvider, fauxText, fauxToolCall, type AssistantMessage, type AssistantMessageEvent } from "@earendil-works/pi-ai";
 import { Hono } from "hono";
@@ -8,6 +9,7 @@ import { createAgentRouter } from "../../../spikes/flue-host/node_modules/@flue/
 import { projectThreadMessages } from "../components/AssistantChatPanel";
 import { retryLastTurn } from "../hooks/agent/panel-callbacks";
 import { FlueConversation } from "../keating/flue/conversation";
+import { readCheckpoint, writeCheckpoint } from "../keating/flue/persistence";
 import type { FlueTransport } from "../keating/flue/transport";
 import { hostedFailureMarker } from "../notorganic-provider/gateway-failure";
 
@@ -406,5 +408,46 @@ test("Flue replaces a copied legacy failure with a new native failure", async ()
   } finally {
     await conversation.dispose();
     await fixture.runtime.stop();
+  }
+}, 15_000);
+
+
+test.each(["stop", "error"] as const)("Flue retires the copied preflight turn after reopening a persisted %s retry", async stopReason => {
+  const oldIndexedDb = Object.getOwnPropertyDescriptor(globalThis, "indexedDB");
+  Object.defineProperty(globalThis, "indexedDB", { configurable: true, value: new IDBFactory() });
+  const fixture = await openRetryFixture([
+    stopReason === "stop" ? { text: "Original recovered answer", stopReason }
+      : { text: "", stopReason, errorMessage: "Latest native failure." },
+    { text: "Later native answer", stopReason: "stop" },
+  ]);
+  let conversation = fixture.chat();
+  try {
+    await conversation.sendPrepared({ role: "user", content: "Original preflight question", timestamp: Date.now() }, async () => {
+      throw new Error("Superseded preflight error.");
+    });
+    conversation = await fixture.reload(conversation);
+    const legacy = conversation.legacyMessages;
+    await writeCheckpoint(conversation.sessionId, { bytes: new Uint8Array(), savedAt: Date.now(), interrupted: false, legacyMessages: legacy });
+    fixture.ready(conversation, legacy);
+    await retryLastTurn(retryRefs(), conversation, async () => {});
+    conversation = await fixture.reload(conversation);
+    const checkpoint = await readCheckpoint(conversation.sessionId);
+    expect(checkpoint?.legacyMessages).toHaveLength(2);
+    fixture.ready(conversation, checkpoint?.legacyMessages as AgentMessage[]);
+    await conversation.send("Later native question");
+    const rows = projectThreadMessages(conversation, conversation.context.messages, false, false, undefined);
+    expect(rows.map(row => [row.role, row.status?.type])).toEqual([
+      ["user", undefined], ["assistant", stopReason === "stop" ? "complete" : "incomplete"], ["user", undefined], ["assistant", "complete"],
+    ]);
+    expect(rows[0]?.content).toContainEqual({ type: "text", text: "Original preflight question" });
+    expect(JSON.stringify(rows)).not.toContain("Superseded preflight error.");
+    if (stopReason === "stop") expect(rows[1]?.content).toContainEqual({ type: "text", text: "Original recovered answer" });
+    else expect(rows[1]?.metadata?.custom?.keatingFailureMessage).toBe("Latest native failure.");
+    expect(rows[3]?.content).toContainEqual({ type: "text", text: "Later native answer" });
+  } finally {
+    await conversation.dispose();
+    await fixture.runtime.stop();
+    if (oldIndexedDb) Object.defineProperty(globalThis, "indexedDB", oldIndexedDb);
+    else Reflect.deleteProperty(globalThis, "indexedDB");
   }
 }, 15_000);
