@@ -21,6 +21,28 @@ describe("PostHog analytics privacy", () => {
 		expect(analyticsUrl("/s/private-share-id?from=email")).toBe("/s/:shareId");
 	});
 
+	test("masks room invite tokens on the page and API routes", () => {
+		expect(analyticsPath("/rooms/join/private-token")).toBe("/rooms/join/:token");
+		expect(analyticsPath("/api/rooms/invites/private-token")).toBe("/api/rooms/invites/:token");
+		expect(analyticsUrl("/rooms/join/private-token?from=email#top")).toBe("/rooms/join/:token");
+		expect(analyticsUrl("/api/rooms/invites/private-token?from=email#top")).toBe("/api/rooms/invites/:token");
+		expect(analyticsUrl("https://chat.keating.help/rooms/join/private-token?from=email#top")).toBe(
+			"https://chat.keating.help/rooms/join/:token",
+		);
+		expect(analyticsUrl("https://chat.keating.help/api/rooms/invites/private-token?from=email#top")).toBe(
+			"https://chat.keating.help/api/rooms/invites/:token",
+		);
+	});
+
+	test("leaves course masks and other room routes as they were", () => {
+		expect(analyticsUrl("/courses/join/private-token?from=email#top")).toBe("/courses/join/:token");
+		expect(analyticsUrl("/courses/course-123?lesson=intro#top")).toBe("/courses/:courseId");
+		for (const path of ["/rooms", "/rooms/room-123", "/api/rooms", "/api/rooms/room-123", "/api/rooms/room-123/invites"]) {
+			expect(analyticsPath(path)).toBe(path);
+			expect(analyticsUrl(`${path}?from=email#top`)).toBe(path);
+		}
+	});
+
 	test("drops learning content while retaining behavioral and AI metrics", () => {
 		const sanitized = sanitizeAnalyticsProperties({
 			prompt_text: "Teach me topology",

@@ -30,6 +30,8 @@ const PRIVATE_CONTENT_PROPERTIES = new Set([
 const PRIVATE_ROUTE_PATTERNS: ReadonlyArray<[RegExp, string]> = [
 	[/^\/s\/[^/]+/, "/s/:shareId"],
 	[/^\/courses\/join\/[^/]+/, "/courses/join/:token"],
+	[/^\/rooms\/join\/[^/]+/, "/rooms/join/:token"],
+	[/^\/api\/rooms\/invites\/[^/]+/, "/api/rooms/invites/:token"],
 	[/^\/courses\/[^/]+/, "/courses/:courseId"],
 	[/^\/usage\/evolution\/[^/]+/, "/usage/evolution/:evolutionId"],
 ];
