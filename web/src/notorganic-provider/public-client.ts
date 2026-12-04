@@ -367,7 +367,8 @@ export class NotOrganicPublicClient {
 	async authorizationUrl(
 		returnTo = "/pricing",
 		requiredScopes: readonly string[] = [],
-		inviteFlow: Pick<NotOrganicAuthorizationContinuation, "invite" | "afterConfirmation" | "signup"> = {},
+		inviteFlow: Pick<NotOrganicAuthorizationContinuation, "invite" | "afterConfirmation" | "signup">
+			& { requestedScopes?: readonly string[] } = {},
 	): Promise<string> {
 		const verifier = randomBase64Url();
 		const state = randomBase64Url();
@@ -383,7 +384,9 @@ export class NotOrganicPublicClient {
 			...this.config.scope.split(/\s+/).map(scope =>
 				(this.config.clientId === APP_ORIGIN || this.config.clientId === WEBSITE_ORIGIN) && scope.startsWith("infer:")
 					? notOrganicInferenceScope(scope.slice(6)) : scope),
-			...(session?.scope ?? "").split(/\s+/), ...required,
+			...(session?.scope ?? "").split(/\s+/),
+			...(inviteFlow.requestedScopes ?? []).flatMap(scope => scope.split(/\s+/)),
+			...required,
 		].filter(Boolean))].join(" ");
 		requireBrowserStorage().removeItem(RECEIPT_KEY);
 		const destination = safeAuthorizationReturnTo(returnTo);

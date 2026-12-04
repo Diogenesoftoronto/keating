@@ -4,7 +4,7 @@ import { IDBFactory } from "fake-indexeddb";
 import { promptKeatingApiKey } from "../components/KeatingApiKeyPromptDialog";
 import { changeChatModel } from "../hooks/agent/chat-model";
 import { sessionPanelCallbacks, reattachedPanelCallbacks } from "../hooks/agent/panel-callbacks";
-import { NOTORGANIC_DEFAULT_MODEL, NOTORGANIC_SOL_MODEL, notOrganicModelScopes } from "../notorganic-provider";
+import { beginNotOrganicAuthorization, NOTORGANIC_DEFAULT_MODEL, NOTORGANIC_SOL_MODEL, notOrganicModelScopes, notOrganicPublicClient } from "../notorganic-provider";
 import {
 	closeNotOrganicPrompt,
 	connectNotOrganicPrompt,
@@ -69,6 +69,20 @@ afterEach(() => {
 });
 
 describe("Not Organic auth recovery", () => {
+	it.each(["/", "/chat"])("requests first-lesson grants on %s and accepts a narrower verified ordinary sign-in", async returnTo => {
+		localStorage.removeItem("keating.notorganic.session");
+		globalThis.fetch = Object.assign(async (input: RequestInfo | URL) => {
+			expect(String(input)).toBe("https://provider.test/v1/public/token");
+			return Response.json({ access_token: "verified", token_type: "DPoP", email_verified: true, expires_in: 300, scope: "wallet:read infer:text" });
+		}, { preconnect: originalFetch.preconnect });
+		await beginNotOrganicAuthorization(returnTo);
+		const authorize = new URL(authorizedUrl!);
+		expect(authorize.searchParams.get("scope")?.split(" ")).toEqual(expect.arrayContaining(["infer:text", "web:search", "judgement:evaluate"]));
+		const callback = new URLSearchParams({ state: authorize.searchParams.get("state")!, code: "ordinary-chat" });
+		const session = await notOrganicPublicClient()!.completeAuthorization(callback);
+		expect(session).toMatchObject({ scope: "wallet:read infer:text", returnTo });
+	});
+
 	for (const model of [NOTORGANIC_DEFAULT_MODEL, NOTORGANIC_SOL_MODEL]) {
 		it(`carries ${model.id} permission from model selection through account consent, then stops prompting`, async () => {
 			localStorage.setItem("keating.notorganic.session", JSON.stringify({ accessToken: "old-access", expiresAt: Date.now() + 300_000, scope: "infer:balanced web:search web:fetch" }));
