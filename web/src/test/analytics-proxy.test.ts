@@ -77,7 +77,7 @@ describe("the production /ingest proxy", () => {
 	beforeAll(async () => {
 		// Not a literal specifier, and optional: this file also runs against a tree with no limiter.
 		const limiter = "../../server/utils/analytics-proxy";
-		resetRedirectLog = ((await import(limiter).catch(() => ({}))) as { resetAnalyticsRedirectLog?: () => void }).resetAnalyticsRedirectLog;
+		resetRedirectLog = ((await import(limiter).catch(() => ({}))) as { resetAnalyticsRedirectLogForTests?: () => void }).resetAnalyticsRedirectLogForTests;
 		const rules = Object.fromEntries(Object.entries(config.routeRules ?? {}).filter(([path]) => path.startsWith("/ingest")));
 		app = new H3().use(routeRules(rules, { handlers: { proxy } }));
 		for (const handler of config.handlers ?? []) {
@@ -177,13 +177,20 @@ describe("the production /ingest proxy", () => {
 		expect(await redirected(["/ingest/limit/a", "/ingest/limit/b"])).toEqual([`${line("/ingest/limit/a")} (3 more not logged)`, line("/ingest/limit/b")]);
 	}));
 
-	it("keeps limiting by elapsed time when the wall clock steps back", () => withClock(async (at) => {
+	// Only performance.now() moves the limit: a wall-clock step forward does not release it early, and a step
+	// back does not hold it longer. A limiter timed with Date.now() fails the first expectation after a step.
+	it("times the limit by elapsed time, whichever way the wall clock steps", () => withClock(async (at) => {
 		try {
 			setSystemTime(Date.parse("2027-01-01T00:00:00Z"));
 			expect(await redirected(["/ingest/clock"])).toEqual([line("/ingest/clock")]);
+			setSystemTime(Date.parse("2027-01-01T01:00:00Z"));
+			at(1_000);
+			// An hour later on the wall clock, one second elapsed.
+			expect(await redirected(["/ingest/clock"])).toEqual([]);
 			setSystemTime(Date.parse("2026-12-01T00:00:00Z"));
 			at(60_000);
-			expect(await redirected(["/ingest/clock"])).toEqual([line("/ingest/clock")]);
+			// A month earlier on the wall clock, a minute elapsed.
+			expect(await redirected(["/ingest/clock"])).toEqual([`${line("/ingest/clock")} (1 more not logged)`]);
 		} finally {
 			setSystemTime();
 		}

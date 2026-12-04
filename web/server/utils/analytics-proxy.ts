@@ -87,7 +87,7 @@ const REDIRECT_LOG_PATH_CHARS = 200;
 const redirectLog = new Map<string, { until: number; suppressed: number }>();
 
 /** For tests: forgets every tracked path and held-back count. */
-export function resetAnalyticsRedirectLog(): void {
+export function resetAnalyticsRedirectLogForTests(): void {
   redirectLog.clear();
 }
 
