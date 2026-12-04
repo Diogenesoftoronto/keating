@@ -2731,7 +2731,7 @@ function replyFailureMetadata(msg: any, status: ReplyStatus, isLastMessage: bool
     custom: {
       keatingAuthError: authError,
       keatingLlmFailure: llmFailure,
-      keatingProvider: msg.provider ?? fallbackProvider,
+      keatingProvider: readHostedFailure(msg.errorMessage) ? "notorganic" : msg.provider ?? fallbackProvider,
       keatingFailureMessage: msg.errorMessage,
       keatingFailedLastTurn: isLastMessage && incomplete,
       keatingRetryAttempts: typeof msg.__keatingRetryAttempts === "number" ? Math.max(1, Math.round(msg.__keatingRetryAttempts)) : 1,

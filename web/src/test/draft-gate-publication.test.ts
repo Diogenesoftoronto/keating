@@ -108,7 +108,7 @@ test.each([
   const additionAllowed = new Promise<void>(resolve => { finishAddition = resolve; });
   let additionStarted = false;
   fixture.setResponses([
-    fauxAssistantMessage([fauxThinking("PRIVATE opening thought"), fauxText(opening)], { timestamp: 1100 }),
+    fauxAssistantMessage([fauxThinking("PRIVATE opening thought"), fauxText(opening)], { timestamp: 1100, responseId: "fixture-visible-answer" }),
     fauxAssistantMessage("PRIVATE REJECTED alternative", { timestamp: 2200 }),
     async (context, options) => {
       additionStarted = true;
@@ -197,6 +197,8 @@ test.each([
     expect(JSON.stringify(final)).not.toContain("PRIVATE");
     if (mode === "hosted") {
       expect(readHostedFailure(terminal?.errorMessage)).toMatchObject({ code: scenario.code, supportId: "draft-reference" });
+      expect(terminal).toMatchObject({ responseId: "fixture-visible-answer", model: "teacher", timestamp: 1100 });
+      expect(terminal?.usage.output).toBeGreaterThan(0);
       expect(fixture.state.callCount).toBe(3);
       expect(receipts).toHaveLength(0);
       return;

@@ -538,7 +538,10 @@ export function withTeachingDraftGate(streamModel: StreamFn, options: TeachingDr
     };
     /** No finished draft exists, so there is nothing to withhold: a retryable failure the learner can resend. */
     const providerFailure = (): AssistantMessage => {
-      if (hostedRejection) return { ...hostedRejection.message, content: publishedStage?.message.content ?? [] };
+      if (hostedRejection) {
+        if (!publishedStage) return hostedRejection.message;
+        return { ...publishedStage.message, usage: structuredClone(usage), stopReason: "error", errorMessage: hostedRejection.message.errorMessage };
+      }
       const reason = describeDraftFailure(lastProgress);
       return { ...safeMessage(""), content: [], stopReason: "error", errorMessage: explainingSavedGrade ? `${SAVED_GRADE_EXPLANATION_NOTICE}\n\n${reason}` : reason };
     };
