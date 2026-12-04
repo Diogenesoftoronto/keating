@@ -1,6 +1,9 @@
 import { DEFAULT_MODELS, PROVIDER_ENDPOINTS } from "@keating/runtime-config";
 import {
 	getAudioContext,
+	getSpeechOutputState,
+	playSpeechElement,
+	releaseSpeechOutput,
 	type LiveHistoryTurn,
 	type LiveImageInput,
 	type LiveSpeechRequest,
@@ -19,6 +22,7 @@ import {
 } from "../observability";
 import {
 	createRealtimeCanonicalBridge,
+	createToolFollowUpBatch,
 	jsonRecord,
 	parseToolArguments,
 	protocolError as sharedProtocolError,
@@ -180,6 +184,8 @@ export function realtimeHistoryItem(turn: LiveHistoryTurn): Record<string, unkno
 }
 
 const REALTIME_MODELS = liveSpeechModelsFor("openai-realtime");
+const LIVE_OUTPUT_KEY = "openai-realtime:live";
+const SYNTH_OUTPUT_KEY = "openai-realtime:speech";
 
 const REALTIME_VOICES = [
 	"alloy",
@@ -278,11 +284,16 @@ async function exchangeSdp(
 
 async function attachMicrophone(pc: RTCPeerConnection): Promise<MediaStream | null> {
 	if (typeof navigator === "undefined" || !navigator.mediaDevices?.getUserMedia) return null;
+	let stream: MediaStream | null = null;
 	try {
-		const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
-		stream.getAudioTracks().forEach((track) => pc.addTrack(track, stream));
-		return stream;
+		stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+		const opened = stream;
+		opened.getAudioTracks().forEach((track) => pc.addTrack(track, opened));
+		return opened;
 	} catch (err) {
+		// A connection closed while the permission prompt was open refuses the
+		// track; the microphone must not stay live.
+		stream?.getTracks().forEach((track) => track.stop());
 		console.warn("[keating:realtime] microphone unavailable", err);
 		return null;
 	}
@@ -320,6 +331,7 @@ async function synthesize(request: SpeechSynthesisRequest): Promise<SpeechSynthe
 		detachAbort();
 		try { pc.close(); } catch {}
 		micStream?.getTracks().forEach((t) => t.stop());
+		releaseSpeechOutput(SYNTH_OUTPUT_KEY);
 		if (audioEl) {
 			try { audioEl.pause(); } catch {}
 			audioEl.srcObject = null;
@@ -337,7 +349,7 @@ async function synthesize(request: SpeechSynthesisRequest): Promise<SpeechSynthe
 		audioChunks += 1;
 		if (audioEl && event.streams[0]) {
 			audioEl.srcObject = event.streams[0];
-			audioEl.play().then(() => { playedChunks += 1; }).catch(() => {});
+			void playSpeechElement(SYNTH_OUTPUT_KEY, audioEl).then((played) => { if (played) playedChunks += 1; });
 		}
 	};
 
@@ -345,6 +357,11 @@ async function synthesize(request: SpeechSynthesisRequest): Promise<SpeechSynthe
 
 	if (settings.microphoneEnabled) {
 		micStream = await attachMicrophone(pc);
+		// An abort while this was pending has already run cleanup, without the stream.
+		if (cleanedUp) {
+			micStream?.getTracks().forEach((track) => track.stop());
+			throw new DOMException("OpenAI Realtime was cancelled.", "AbortError");
+		}
 	}
 
 	return await new Promise<SpeechSynthesisResult>(async (resolve, reject) => {
@@ -486,6 +503,7 @@ async function startLiveSession(
 	lifecycle.addCleanup(() => {
 		try { pc.close(); } catch {}
 		micStream?.getTracks().forEach((track) => track.stop());
+		releaseSpeechOutput(LIVE_OUTPUT_KEY);
 		if (audioEl) {
 			try { audioEl.pause(); } catch {}
 			audioEl.srcObject = null;
@@ -500,7 +518,9 @@ async function startLiveSession(
 	pc.ontrack = (event) => {
 		if (audioEl && event.streams[0]) {
 			audioEl.srcObject = event.streams[0];
-			audioEl.play().catch(() => {});
+			// A refused play() is surfaced as a "tap to enable sound" block by
+			// playSpeechElement; swallowing it left a healthy-looking mute session.
+			void playSpeechElement(LIVE_OUTPUT_KEY, audioEl);
 		}
 	};
 	pc.addEventListener("connectionstatechange", () => {
@@ -524,10 +544,20 @@ async function startLiveSession(
 
 	const dataChannel = pc.createDataChannel("oai-events");
 	let responseActive = false;
+	let activeResponseId: string | undefined;
+	let outputBufferPlaying = false;
+	// Calls already running, so a repeated event cannot execute a tool twice.
+	const handledCalls = new Set<string>();
 
 	const sessionTools = tools ?? [];
 
 	micStream = await attachMicrophone(pc);
+	// The learner may have left while the permission prompt was open, after this
+	// session's cleanup had already run.
+	if (lifecycle.state === "closed") {
+		micStream?.getTracks().forEach((track) => track.stop());
+		throw new DOMException("OpenAI Realtime was cancelled.", "AbortError");
+	}
 	if (!micStream) {
 		const error = new Error("Microphone unavailable for live voice.");
 		telemetry.emit("connection.setup.completed", {
@@ -539,6 +569,11 @@ async function startLiveSession(
 		throw error;
 	}
 
+	// Never claim Keating is speaking while the browser is refusing to play it.
+	const markSpeaking = () => {
+		if (!getSpeechOutputState().blocked) lifecycle.setState("speaking");
+	};
+
 	const send = (payload: Record<string, unknown>) => {
 		if (dataChannel.readyState !== "open") return;
 		try {
@@ -547,6 +582,9 @@ async function startLiveSession(
 			console.warn("[keating:realtime] send failed", error);
 		}
 	};
+	// One follow-up response after a whole batch of tool results, never one per result.
+	const toolBatch = createToolFollowUpBatch(() => send({ type: "response.create" }));
+	lifecycle.addCleanup(() => toolBatch.dispose());
 
 	dataChannel.addEventListener("open", () => {
 		// Re-sent even though the same config rode along with the SDP offer: the
@@ -572,10 +610,19 @@ async function startLiveSession(
 			switch (msg.type) {
 			case "input_audio_buffer.speech_started":
 				turnTelemetry.startTurn();
-				if (responseActive) {
-					dataChannel.send(JSON.stringify({ type: "response.cancel" }));
-					dataChannel.send(JSON.stringify({ type: "output_audio_buffer.clear" }));
+				// The learner has taken a new turn, so no earlier tool batch is owed a
+				// reply: not even one with no response or audio left to interrupt.
+				toolBatch.retire();
+				// Generation ends before playback does: the learner can still be
+				// interrupting audio buffered from a finished response.
+				if (responseActive || outputBufferPlaying) {
+					if (responseActive) {
+						send({ type: "response.cancel" });
+						if (activeResponseId) toolBatch.retire(activeResponseId);
+					}
+					send({ type: "output_audio_buffer.clear" });
 					responseActive = false;
+					outputBufferPlaying = false;
 					canonical.emit("conversation.interrupted", { by: "user", reason: "barge-in" });
 					telemetry.emit("speech.interrupted", { provider: "openai", reason: "barge-in", turn: turnTelemetry.turn });
 				}
@@ -583,11 +630,24 @@ async function startLiveSession(
 				break;
 			case "response.created":
 				responseActive = true;
+				activeResponseId = typeof msg.response?.id === "string" ? msg.response.id : undefined;
+				break;
+			// Over WebRTC the audio is a media track, not data-channel deltas;
+			// the output buffer events are what say when it is actually playing.
+			case "output_audio_buffer.started":
+				outputBufferPlaying = true;
+				turnTelemetry.observeFirstAudio();
+				markSpeaking();
+				break;
+			case "output_audio_buffer.stopped":
+			case "output_audio_buffer.cleared":
+				outputBufferPlaying = false;
+				lifecycle.setState("listening");
 				break;
 			case "response.output_audio.delta":
 			case "response.audio.delta":
 					turnTelemetry.observeFirstAudio();
-					lifecycle.setState("speaking");
+					markSpeaking();
 					if (typeof msg.delta === "string") canonical.emit("audio.delta", {
 						streamId: typeof msg.item_id === "string" ? `assistant-audio-${msg.item_id}` : "assistant-audio",
 						messageId: typeof msg.item_id === "string" ? msg.item_id : undefined,
@@ -637,11 +697,21 @@ async function startLiveSession(
 					break;
 			case "response.done":
 				responseActive = false;
-				lifecycle.setState("listening");
+				// Generation finishes before playback does; the buffer events own the end of speech.
+				if (!outputBufferPlaying) lifecycle.setState("listening");
+				{
+					const doneId = typeof msg.response?.id === "string" ? msg.response.id : undefined;
+					if (msg.response?.status === "cancelled") { if (doneId) toolBatch.retire(doneId); }
+					else toolBatch.responseDone(doneId);
+				}
 				turnTelemetry.completeTurn();
 				break;
 			case "response.function_call_arguments.done": {
 				if (typeof msg.name !== "string" || typeof msg.call_id !== "string") break;
+				if (handledCalls.has(msg.call_id)) break;
+				handledCalls.add(msg.call_id);
+				const responseId = typeof msg.response_id === "string" ? msg.response_id : undefined;
+				const settleCall = toolBatch.started(responseId);
 				const call = {
 					callId: msg.call_id,
 					name: msg.name,
@@ -658,11 +728,11 @@ async function startLiveSession(
 					},
 					respond: (callId, output) => {
 						send(realtimeFunctionOutput(callId, output));
-						send({ type: "response.create" });
+						settleCall();
 					},
 					respondError: (callId, message) => {
 						send(realtimeFunctionOutput(callId, { error: message }));
-						send({ type: "response.create" });
+						settleCall();
 					},
 				});
 				break;

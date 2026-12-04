@@ -49,6 +49,9 @@ function controller(
 			title: "KeatingBot interactive video conversation",
 		} : null,
 		handleEmbeddedEvent: fn(),
+		audioBlocked: false,
+		enableAudio: fn(),
+		awaitingReply: false,
 		micMuted: false,
 		toggleMic: fn(),
 		inputStream: null,
@@ -146,6 +149,41 @@ export const GptLive: Story = {
 			videoCapable: false,
 			imageCapable: false,
 			sharedImage: null,
+		}),
+	},
+};
+
+/** The learner has finished speaking and no answer has started. */
+export const GptLiveThinking: Story = {
+	args: {
+		connectEmbeddedSurface: false,
+		session: controller("openai-realtime", {
+			providerId: "gpt-live",
+			model: liveModelsFor("gpt-live")[0],
+			models: liveModelsFor("gpt-live"),
+			transcript,
+			tierLabel: "Audio only",
+			videoCapable: false,
+			imageCapable: false,
+			awaitingReply: true,
+		}),
+	},
+};
+
+/** The browser refuses to play sound; the recovery control is offered and Keating is not shown speaking. */
+export const GptLiveSoundBlocked: Story = {
+	args: {
+		connectEmbeddedSurface: false,
+		session: controller("openai-realtime", {
+			providerId: "gpt-live",
+			model: liveModelsFor("gpt-live")[0],
+			models: liveModelsFor("gpt-live"),
+			transcript,
+			tierLabel: "Audio only",
+			videoCapable: false,
+			imageCapable: false,
+			speechState: "speaking",
+			audioBlocked: true,
 		}),
 	},
 };
