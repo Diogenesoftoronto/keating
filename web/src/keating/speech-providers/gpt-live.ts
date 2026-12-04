@@ -1,5 +1,6 @@
 import { SPENDING_LIMITS, DEFAULT_MODELS, LIVE_MODEL_CHOICES } from "@keating/runtime-config";
 import { notOrganicPublicClient } from "../../notorganic-provider";
+import { relayedVerificationDenial } from "./relayed-denial";
 import { startPcmCapture, type PcmCaptureHandle } from "../pcm-capture-worklet";
 import { safeLiveContextText } from "../live-context";
 import {
@@ -51,6 +52,7 @@ interface GptLiveDependencies {
 	closeTimeoutMs?: number;
 	/** How long captions may run ahead of sound before the learner is told. */
 	captionAudioGraceMs?: number;
+	observeDenial?: typeof relayedVerificationDenial;
 }
 
 /** GPT-Live's session protocol is deliberately separate from Realtime's response protocol. */
@@ -157,6 +159,12 @@ export async function startGptLiveSession(request: LiveSpeechRequest, dependenci
 		let event: Record<string, any>;
 		try { event = JSON.parse(String(message.data)); } catch { finish(new Error("GPT Live sent an invalid event.")); return; }
 		if (!event || typeof event !== "object") { finish(new Error("GPT Live sent an invalid event.")); return; }
+		// Only Keating's relay states an HTTP status, and a refused upgrade reaches it before
+		// "ready". Later frames are forwarded from upstream and are not trusted to claim one.
+		if (event.type === "keating.live.error" && !authenticated) {
+			const denied = (dependencies.observeDenial ?? relayedVerificationDenial)(event, credentials.authorization);
+			if (denied) { finish(denied); return; }
+		}
 		if (event.type === "error" || event.type === "keating.live.error") {
 			const detail = event.error ?? event;
 			finish(new Error(`${typeof detail.code === "string" ? `${detail.code}: ` : ""}${typeof detail.message === "string" ? detail.message.slice(0, 400) : "GPT Live could not continue."}`));

@@ -1,6 +1,7 @@
 import { createRequire } from "node:module";
 import type { ClientRequest, IncomingMessage } from "node:http";
 import { getNotOrganicServerConfig, type NotOrganicServerConfig } from "../../src/notorganic-provider/server";
+import { isVerificationDenialCode, validSupportId, verificationCopy } from "../../src/notorganic-provider/gateway-failure";
 
 export const GPT_LIVE_FRAME_BYTES = 131072;
 export const GPT_LIVE_BUFFER_BYTES = 524288;
@@ -35,7 +36,7 @@ export type GptLiveConnect = (url: string, options: GptLiveUpstreamOptions) => G
 const NodeWebSocket = createRequire(import.meta.url)("ws") as new (url: string, options: GptLiveUpstreamOptions) => GptLiveUpstream;
 const connect: GptLiveConnect = (url, options) => new NodeWebSocket(url, options);
 export class GptLiveRelayError extends Error {
-  constructor(readonly code: string, readonly status: number, message: string) { super(message); }
+  constructor(readonly code: string, readonly status: number, message: string, readonly supportId?: string) { super(message); }
 }
 const object = (value: unknown): value is Record<string, unknown> => !!value && typeof value === "object" && !Array.isArray(value);
 
@@ -96,12 +97,18 @@ const recovery: Record<string, string> = {
   invalid_idempotency_key: "Start a new Live connection attempt with a fresh idempotency key.",
 };
 /** Never reflect upstream messages, URLs, response headers, or credential-bearing error details. */
-export function safeGptLiveUpgradeError(status: number, text: string): GptLiveRelayError {
+export function safeGptLiveUpgradeError(status: number, text: string, supportId?: unknown): GptLiveRelayError {
   const safeStatus = Number.isInteger(status) && status >= 400 && status <= 599 ? status : 502;
   let code = "";
   try {
     const value: unknown = JSON.parse(text);
-    if (object(value)) { const nested = object(value.error) ? value.error : value; if (typeof nested.code === "string" && Object.hasOwn(recovery, nested.code)) code = nested.code; }
+    if (object(value)) {
+      const nested = object(value.error) ? value.error : value;
+      // The browser retires its capability on these, so they keep their code and status.
+      const denial = nested.code ?? value.code ?? value.error;
+      if (isVerificationDenialCode(denial, safeStatus)) return new GptLiveRelayError(denial, safeStatus, verificationCopy[denial], validSupportId(supportId));
+      if (typeof nested.code === "string" && Object.hasOwn(recovery, nested.code)) code = nested.code;
+    }
   } catch { /* Only known codes are reflected. */ }
   if (code) return new GptLiveRelayError(code, safeStatus, recovery[code]!);
   const message = safeStatus === 401 ? "Reconnect your Not Organic account with Live access."
@@ -132,7 +139,7 @@ export function createGptLiveRelay(client: GptLiveClient, options: {
   };
   const fail = (error: GptLiveRelayError, code = 1008) => {
     if (phase === "closed") return;
-    const text = JSON.stringify({ type: "keating.live.error", code: error.code, status: error.status, message: error.message });
+    const text = JSON.stringify({ type: "keating.live.error", code: error.code, status: error.status, message: error.message, supportId: error.supportId });
     if (buffered() + Buffer.byteLength(text) <= GPT_LIVE_BUFFER_BYTES) { try { client.send(text); } catch { /* close below */ } }
     close(code, "Live connection closed");
   };
@@ -181,7 +188,7 @@ export function createGptLiveRelay(client: GptLiveClient, options: {
         upstream.on("unexpected-response", (request, response) => {
           let length = 0, parts: Buffer[] = [], complete = false;
           const finish = () => { if (complete) return; complete = true;
-            fail(safeGptLiveUpgradeError(response.statusCode ?? 502, Buffer.concat(parts).toString("utf8"))); parts = [];
+            fail(safeGptLiveUpgradeError(response.statusCode ?? 502, Buffer.concat(parts).toString("utf8"), response.headers?.["x-notorganic-support-id"])); parts = [];
             response.destroy(); request.destroy(); };
           response.on("data", (chunk: Buffer | string) => {
             const bytes = Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk); length += bytes.byteLength;
