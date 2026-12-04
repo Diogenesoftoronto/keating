@@ -151,7 +151,9 @@ async function provider(route: Route, url: URL) {
 	assert.equal(request.headers().authorization, "DPoP fixture-access");
 	assert.ok(request.headers().dpop?.split(".").length === 3);
 	if (url.pathname === "/v1/account") return json(route, { account });
-	if (url.pathname === "/v1/wallet") return json(route, { balance_microusd: 500_000 });
+	if (url.pathname === "/v1/wallet") return json(route, {
+		balance_microusd: tutorErrorCode === "insufficient_funds" ? 0 : 500_000,
+	});
 	if (url.pathname === "/v1/models") return json(route, { data: [{ id: NOTORGANIC_DEFAULT_MODEL.id }] });
 	if (url.pathname === "/v1/responses") {
 		const { model, input } = request.postDataJSON();
