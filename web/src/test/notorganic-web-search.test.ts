@@ -85,7 +85,7 @@ describe("Not Organic hosted web search", () => {
 			sessionId: "fixture", onReconnectSearch: () => {},
 			status: { id: 1, snapshot: {
 				phase: "released", reason: "fast-reply", attempt: 0, maxAttempts: 1,
-				elapsedMs: 100, reasoning: "low", standard: "concise", attempts: [],
+				elapsedMs: 100, reasoning: "low", standard: "concise", attempts: [], judgeModel: null, selectedAttempt: null,
 			}, feedback: null, searchFailure: hostedSearchFailure(error) },
 		}));
 		expect(html).toContain("Not Organic web search could not check this reply.");

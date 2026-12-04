@@ -509,7 +509,7 @@ export function withTeachingDraftGate(stream: StreamFn, options: TeachingDraftGa
     /** What an unverified direct answer needs if review fails after these are known. */
     let fallbackInputs: { draftContext: Context; activeWork: string; note?: string } | undefined;
     let hostedRejection: AssistantMessage | undefined;
-    const tutorError = (failed?: AssistantMessage): string => {
+    const tutorError = (failed: AssistantMessage | null): string => {
       const issue = failed?.provider === "notorganic" ? readHostedFailure(failed.errorMessage) : undefined;
       if (issue && failed) {
         const errorMessage = hostedFailureMarker(issue.code, issue.supportId)!;
