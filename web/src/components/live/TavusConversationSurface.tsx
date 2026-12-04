@@ -61,11 +61,33 @@ function attachTrack(element: HTMLMediaElement | null, track: MediaStreamTrack |
 	else void element.play().catch(() => {});
 }
 
+/** The parts of Daily's `camera-error` event that say which device failed. */
+export interface DeviceErrorEvent {
+	errorMsg?: { audioOk?: boolean; videoOk?: boolean };
+	error?: { type?: string; blockedMedia?: string[]; missingMedia?: string[]; failedMedia?: string[] };
+}
+
+/**
+ * `audioOk` and `videoOk` are optional in Daily's contract; the typed error may
+ * be the only thing naming the device, so both are read.
+ */
+export function deviceLoss({ errorMsg, error }: DeviceErrorEvent): { audio: boolean; video: boolean } {
+	const named = error?.blockedMedia ?? error?.missingMedia ?? error?.failedMedia ?? [];
+	const both = error?.type === "cam-mic-in-use" || error?.type === "undefined-mediadevices";
+	return {
+		audio: both || errorMsg?.audioOk === false || named.includes("audio") || error?.type === "mic-in-use",
+		video: both || errorMsg?.videoOk === false || named.includes("video") || error?.type === "cam-in-use",
+	};
+}
+
 /** What to tell the learner when Daily could not open a device but the call carries on. */
 export function deviceNotice(audioLost: boolean, videoLost: boolean, type?: string): string {
 	if (audioLost && videoLost) return "Keating could not use your microphone or camera. You can still watch and read the captions; allow access in your browser to talk.";
 	if (audioLost) return "Keating could not use your microphone. Allow microphone access in your browser to talk; captions and Keating's replies continue.";
+	// Daily did not say which device, so promise nothing about either.
+	if (!videoLost) return "Keating could not open your camera or microphone. Check this site's access to them in your browser.";
 	if (type === "cam-in-use") return "Your camera is in use by another app. Voice and captions continue without it.";
+	if (type === "not-found") return "No camera was found. Voice and captions continue without it.";
 	return "Your camera is off because access was not granted. Voice and captions continue without it.";
 }
 
@@ -170,16 +192,15 @@ export default function TavusConversationSurface({
 			// Daily reports a refused or missing camera and microphone here, and the
 			// call stays joined. The camera is an accessory, so the call must stay
 			// usable and say what is missing instead of being marked failed.
-			const handleDeviceError = (event: { errorMsg?: { audioOk?: boolean; videoOk?: boolean }; error?: { type?: string } }) => {
+			const handleDeviceError = (event: DeviceErrorEvent) => {
 				if (disposed) return;
-				const detail = event.errorMsg;
-				const audioLost = detail?.audioOk === false;
-				const videoLost = detail?.videoOk === false || (detail?.videoOk === undefined && !audioLost);
-				setNotice(deviceNotice(audioLost, videoLost, event.error?.type));
-				if (call && videoLost) {
+				const lost = deviceLoss(event);
+				setNotice(deviceNotice(lost.audio, lost.video, event.error?.type));
+				if (!call) return;
+				if (lost.video) {
 					try { call.setLocalVideo(false); } catch { /* the call may already be closing */ }
-					reportLocalState(call);
 				}
+				reportLocalState(call);
 			};
 			// Non-fatal means the call continues; only `error` ends it.
 			const handleNonfatal = (event: { errorMsg?: string }) => {
