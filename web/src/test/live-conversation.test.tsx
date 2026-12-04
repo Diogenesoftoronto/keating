@@ -140,6 +140,12 @@ describe("live visual input controls", () => {
 		call.videoSource = "camera";
 		expect(renderToStaticMarkup(<LiveConversation session={call}/>)).not.toMatch(/<button disabled=""[^>]*aria-label="Turn your camera off"/);
 		expect(html).toContain(">End<");
+		// Screen sharing follows the camera: it can be turned off, never on.
+		expect(html).toMatch(/<button disabled=""[^>]*aria-label="Share your screen"/);
+		call.videoSource = "screen";
+		const sharing = renderToStaticMarkup(<LiveConversation session={call}/>);
+		expect(sharing).toContain('aria-label="Stop sharing your screen"');
+		expect(sharing).not.toMatch(/<button disabled=""[^>]*aria-label="Stop sharing your screen"/);
 	});
 
 	test("an interrupted session keeps its transcript and all applicable recovery actions", () => {
