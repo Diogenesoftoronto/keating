@@ -105,7 +105,9 @@ export async function startGptLiveSession(request: LiveSpeechRequest, dependenci
 		clearTimeout(captionAudioTimer);
 		request.signal?.removeEventListener("abort", abort);
 		capture?.stop(); capture = null;
-		stopPlayback();
+		// Playback is shared. stop() already silenced this session, and its close
+		// receipt may arrive after a newer session has started talking.
+		if (!closing) stopPlayback();
 		for (const role of ["user", "assistant"] as const) {
 			if (!transcripts[role]) continue;
 			(role === "user" ? request.onUserTranscript : request.onAssistantTranscript)?.("", true);

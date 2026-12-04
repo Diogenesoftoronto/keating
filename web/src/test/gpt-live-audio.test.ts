@@ -27,6 +27,7 @@ async function session({ audible = true, graceMs = 15 } = {}) {
 	const chunks: string[] = [];
 	const states: LiveSpeechState[] = [];
 	const errors: Error[] = [];
+	let stops = 0;
 	let transcript: LiveTranscriptState = { turns: [], draft: { user: "", assistant: "" } };
 	const started = startGptLiveSession({
 		settings: { ...DEFAULT_WEB_SPEECH_SETTINGS, providerId: "gpt-live", model: "gpt-live-1" },
@@ -40,7 +41,7 @@ async function session({ audible = true, graceMs = 15 } = {}) {
 		socket: () => socket as unknown as WebSocket,
 		capture: async () => ({ context: { sampleRate: 24_000 }, stream: { getAudioTracks: () => [{ enabled: true }] }, stop: () => {} }) as unknown as PcmCaptureHandle,
 		play: (chunk) => { chunks.push(chunk); return audible; },
-		stopPlayback: () => {},
+		stopPlayback: () => { stops += 1; },
 		waitPlayback: () => wait(5),
 		closeTimeoutMs: 5,
 		captionAudioGraceMs: graceMs,
@@ -57,7 +58,7 @@ async function session({ audible = true, graceMs = 15 } = {}) {
 	};
 	const say = (delta: string) => socket.event({ type: "session.output_transcript.delta", delta });
 	const audio = (delta = "AAAA") => socket.event({ type: "session.output_audio.delta", delta });
-	return { stop, chunks, states, errors, say, audio, transcript: () => transcript };
+	return { stop, chunks, states, errors, say, audio, transcript: () => transcript, session, socket, stops: () => stops };
 }
 
 describe("GPT Live reply", () => {
@@ -109,5 +110,22 @@ describe("GPT Live reply", () => {
 		await h.stop();
 		await wait(60);
 		expect(h.errors).toEqual([]);
+	});
+
+	test("a close receipt that arrives late does not cut whatever is playing by then", async () => {
+		const h = await session();
+		const closing = h.session.stop();
+		expect(h.stops()).toBe(1);
+		// A newer session may be speaking now.
+		h.socket.event({ type: "session.closed", usage: { seconds: 1 } });
+		await closing;
+		expect(h.stops()).toBe(1);
+	});
+
+	test("a session that fails on its own still silences its audio", async () => {
+		const h = await session();
+		h.audio();
+		h.socket.event({ type: "keating.live.error", message: "gateway lost" });
+		expect(h.stops()).toBe(1);
 	});
 });
