@@ -11,7 +11,7 @@ export default defineEventHandler(async (event) => {
 		});
 	} catch (error) {
 		if (error instanceof TavusServerError) {
-			throw createError({ statusCode: error.statusCode, statusMessage: error.message });
+			throw createError({ statusCode: error.statusCode, statusMessage: error.message, data: error.denial });
 		}
 		console.error("[tavus] Conversation creation failed:", error instanceof Error ? error.message : "Unknown error");
 		throw createError({ statusCode: 502, statusMessage: "Tavus could not create the live conversation." });

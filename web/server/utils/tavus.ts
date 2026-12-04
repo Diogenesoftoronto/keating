@@ -1,4 +1,5 @@
 import { getNotOrganicServerConfig, NotOrganicOperationalError } from "../../src/notorganic-provider/server";
+import { isVerificationDenialCode, validSupportId, verificationCopy } from "../../src/notorganic-provider/gateway-failure";
 
 const MAX_AUTHORIZATION_LENGTH = 16_384;
 const MAX_DPOP_LENGTH = 16_384;
@@ -11,7 +12,7 @@ export interface TavusConversation {
 }
 
 export class TavusServerError extends Error {
-	constructor(message: string, readonly statusCode: number) {
+	constructor(message: string, readonly statusCode: number, readonly denial?: { code: string; supportId?: string }) {
 		super(message);
 		this.name = "TavusServerError";
 	}
@@ -69,6 +70,14 @@ async function providerRequest(
 	});
 	const payload = response.status === 204 ? null : await response.json().catch(() => null);
 	if (!response.ok) {
+		// The browser retires its capability on these, so they keep their code and status.
+		const envelope = (payload && typeof payload === "object" ? payload : {}) as Record<string, unknown>;
+		const nested = (envelope.error && typeof envelope.error === "object" ? envelope.error : {}) as Record<string, unknown>;
+		const code = nested.code ?? envelope.code ?? envelope.error;
+		if (isVerificationDenialCode(code, response.status)) {
+			const supportId = validSupportId(response.headers.get("x-notorganic-support-id"));
+			throw new TavusServerError(verificationCopy[code], response.status, { code, supportId });
+		}
 		throw new TavusServerError(
 			providerMessage(payload) ?? "Not Organic could not open the Tavus conversation.",
 			statusCode(response.status),

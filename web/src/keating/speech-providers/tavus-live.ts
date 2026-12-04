@@ -9,6 +9,7 @@ import { safeLiveContextText } from "../live-context";
 import { conversationEvent } from "../protocol";
 import { createRealtimeTelemetry } from "../observability";
 import { notOrganicPublicClient } from "../../notorganic-provider";
+import { relayedVerificationDenial } from "./relayed-denial";
 import {
 	createRealtimeCanonicalBridge,
 	jsonRecord,
@@ -103,8 +104,11 @@ function tavusPayload(value: unknown): Record<string, unknown> | null {
 	return data && typeof data === "object" ? data as Record<string, unknown> : record;
 }
 
-async function responseError(response: Response): Promise<Error> {
+async function responseError(response: Response, authorization: string, observeDenial: typeof relayedVerificationDenial): Promise<Error> {
 	const payload = await response.json().catch(() => null) as Record<string, unknown> | null;
+	const data = payload?.data as { code?: unknown; supportId?: unknown } | undefined;
+	const denied = data && observeDenial({ code: data.code, supportId: data.supportId, status: response.status }, authorization);
+	if (denied) return denied;
 	const message = typeof payload?.statusMessage === "string"
 		? payload.statusMessage
 		: typeof payload?.message === "string"
@@ -130,6 +134,7 @@ async function endConversation(
 	conversationId: string,
 	terminationToken: string,
 	capabilityHeaders: TavusCapabilityHeaders,
+	observeDenial: typeof relayedVerificationDenial,
 ): Promise<void> {
 	const providerPath = `/v1/tavus/conversations/${encodeURIComponent(conversationId)}/end`;
 	const headers = await capabilityHeaders(providerPath, "POST");
@@ -142,18 +147,19 @@ async function endConversation(
 			headers: { ...headers, "x-tavus-termination-token": terminationToken },
 		},
 	);
-	if (!response.ok) throw await responseError(response);
+	if (!response.ok) throw await responseError(response, headers.authorization ?? "", observeDenial);
 }
 
 export async function startTavusLiveSession(
 	request: LiveSpeechRequest,
-	options: { capabilityHeaders?: TavusCapabilityHeaders } = {},
+	options: { capabilityHeaders?: TavusCapabilityHeaders; observeDenial?: typeof relayedVerificationDenial } = {},
 ): Promise<LiveSpeechSession> {
 	if (request.signal?.aborted) throw new DOMException("The Tavus conversation was cancelled.", "AbortError");
 	request.onState?.("connecting");
 	const canonical = createRealtimeCanonicalBridge(request.onConversationEvent, request.conversationIds);
 	const telemetry = createRealtimeTelemetry();
 	const capabilityHeadersForRequest = options.capabilityHeaders ?? tavusCapabilityHeaders;
+	const observeDenial = options.observeDenial ?? relayedVerificationDenial;
 	const capabilityHeaders = await capabilityHeadersForRequest("/v1/tavus/conversations", "POST");
 	if (request.signal?.aborted) throw new DOMException("The Tavus conversation was cancelled.", "AbortError");
 	// Allocation can finish upstream after cancellation. Receive its cleanup
@@ -163,13 +169,13 @@ export async function startTavusLiveSession(
 		headers: { "content-type": "application/json", ...capabilityHeaders },
 		body: JSON.stringify({ conversationalContext: tavusConversationContext(request.history, request.context) }),
 	});
-	if (!response.ok) throw await responseError(response);
+	if (!response.ok) throw await responseError(response, capabilityHeaders.authorization ?? "", observeDenial);
 	const conversation = await response.json() as unknown;
 	if (!isConversationResponse(conversation)) {
 		throw new Error("KeatingBot returned an incomplete Tavus conversation.");
 	}
 	if (request.signal?.aborted) {
-		await endConversation(conversation.conversationId, conversation.terminationToken, capabilityHeadersForRequest).catch(() => {});
+		await endConversation(conversation.conversationId, conversation.terminationToken, capabilityHeadersForRequest, observeDenial).catch(() => {});
 		throw new DOMException("The Tavus conversation was cancelled.", "AbortError");
 	}
 
@@ -290,7 +296,7 @@ export async function startTavusLiveSession(
 			if (stopping) return stopping;
 			state = "closed";
 			request.onState?.("closed");
-			stopping = endConversation(conversation.conversationId, conversation.terminationToken, capabilityHeadersForRequest)
+			stopping = endConversation(conversation.conversationId, conversation.terminationToken, capabilityHeadersForRequest, observeDenial)
 				.then(() => { stopped = true; })
 				.finally(() => { stopping = null; });
 			return stopping;

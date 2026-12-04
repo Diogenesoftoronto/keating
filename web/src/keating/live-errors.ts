@@ -14,6 +14,7 @@
  * so it can be tested without a browser or a socket.
  */
 
+import { verificationCopy } from "../notorganic-provider/gateway-failure";
 import { describeLiveModel } from "./live-models";
 import type { VideoSource } from "./video-capture";
 
@@ -92,6 +93,20 @@ export function classifyLiveFailure(
 	const isTavus = context.providerId === "tavus";
 	const isGptLive = context.providerId === "gpt-live";
 	const providerLabel = isGptLive ? "Not Organic" : isTavus ? "Tavus" : context.providerId === "openai-realtime" ? "OpenAI" : "Google";
+
+	const code = (isGptLive || isTavus) ? haystack.match(/\b(email_not_verified|verification_unknown): /)?.[1] as keyof typeof verificationCopy | undefined : undefined;
+	if (code) {
+		return {
+			...BASE,
+			kind: "auth",
+			title: code === "email_not_verified" ? "Confirm your email" : "Not Organic sign-in needed",
+			message: verificationCopy[code],
+			hint: "Open Providers & Models to finish signing in, then start again.",
+			settings: "providers",
+			dictation: true,
+			detail,
+		};
+	}
 
 	if (isGptLive && /consent|consent_required/.test(haystack)) {
 		return {
