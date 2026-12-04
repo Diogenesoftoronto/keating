@@ -357,6 +357,11 @@ async function synthesize(request: SpeechSynthesisRequest): Promise<SpeechSynthe
 
 	if (settings.microphoneEnabled) {
 		micStream = await attachMicrophone(pc);
+		// An abort while this was pending has already run cleanup, without the stream.
+		if (cleanedUp) {
+			micStream?.getTracks().forEach((track) => track.stop());
+			throw new DOMException("OpenAI Realtime was cancelled.", "AbortError");
+		}
 	}
 
 	return await new Promise<SpeechSynthesisResult>(async (resolve, reject) => {

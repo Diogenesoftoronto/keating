@@ -131,6 +131,24 @@ describe("OpenAI Realtime microphone ownership", () => {
 		};
 	}
 
+	it("stops the microphone when a one-shot line is aborted as the microphone arrives", async () => {
+		const microphone = heldMicrophone();
+		const abort = new AbortController();
+		fixture.peer.addTrack = () => { abort.abort(); };
+		const speaking = createOpenAIRealtimeProvider().synthesize({
+			utterance: { text: "Hello.", affect: "neutral", pace: "normal", voice: "marin" } as any,
+			settings: { ...DEFAULT_WEB_SPEECH_SETTINGS, providerId: "openai-realtime", model: "gpt-realtime-2", microphoneEnabled: true },
+			getApiKey: async () => "sk-test",
+			signal: abort.signal,
+		});
+		// Settle by hand: bun's `.rejects` blocks, so it cannot be armed before the grant.
+		const outcome = speaking.then(() => "resolved", (error: Error) => error.message);
+		await microphone.prompted();
+		microphone.grant();
+		expect(await outcome).toContain("cancelled");
+		expect(microphone.live()).toBe(false);
+	});
+
 	for (const closedConnectionRefusesTracks of [false, true]) {
 		it(`stops a microphone granted after the learner left${closedConnectionRefusesTracks ? ", when the closed connection refuses the track" : ""}`, async () => {
 			const microphone = heldMicrophone();
