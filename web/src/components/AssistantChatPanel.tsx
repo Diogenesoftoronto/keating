@@ -211,7 +211,7 @@ import { NextQuestionChip } from "./chat/NextQuestionChip";
 import { passageQuoteDisplayText } from "../keating/passage-quote";
 import { classifyLlmError, type LlmErrorDetails } from "../core/api-retry";
 import { ATTACHMENT_DETAIL_PARAM, ATTACHMENT_PREVIEW_FIELD, attachmentCardOf, attachmentDetail, attachmentPreviewOf, attachmentSegments, attachmentText } from "../keating/attachment-text";
-import { readPdfAttachment } from "../keating/pdf-attachment";
+import { readPdfAttachment, readPdfPreview } from "../keating/pdf-attachment";
 import { composerIconButtonClass, srInteractiveClass } from "./chat/composer-styles";
 import { SpeechComposerControl } from "./chat/SpeechComposerControl";
 import {
@@ -387,9 +387,17 @@ function attachmentContentType(file: File): string {
   return file.type;
 }
 
-const keatingAttachmentAdapter: AttachmentAdapter = {
+const pendingPdfPreviews = new WeakMap<File, { controller: AbortController; image?: string }>();
+
+export const keatingAttachmentAdapter: AttachmentAdapter = {
   accept: `image/*,audio/*,.wav,.mp3,.m4a,.webm,${DOCUMENT_ATTACHMENT_ACCEPT}`,
   async add({ file }) {
+    if (fileIsPdf(file)) {
+      pendingPdfPreviews.get(file)?.controller.abort();
+      const pending: { controller: AbortController; image?: string } = { controller: new AbortController() };
+      pendingPdfPreviews.set(file, pending);
+      void readPdfPreview(file, { signal: pending.controller.signal }).then(image => { pending.image = image; });
+    }
     return {
       id: `${file.name}-${file.size}-${file.lastModified}`,
       type: file.type.startsWith("image/") ? "image" : "document",
@@ -423,17 +431,23 @@ const keatingAttachmentAdapter: AttachmentAdapter = {
     }
 
     if (fileIsPdf(file)) {
-      const pdf = await readPdfAttachment(file);
-      return {
-        ...attachment,
-        type: "document",
-        contentType: "application/pdf",
-        status: { type: "complete" },
-        content: [
-          // The page picture is display-only: providers read `text` and nothing else.
-          { type: "text", text: pdf.text, ...(pdf.preview ? { [ATTACHMENT_PREVIEW_FIELD]: pdf.preview } : {}) },
-        ],
-      };
+      const pending = pendingPdfPreviews.get(file);
+      try {
+        const pdf = await readPdfAttachment(file);
+        return {
+          ...attachment,
+          type: "document",
+          contentType: "application/pdf",
+          status: { type: "complete" },
+          content: [
+            // A finished display preview can ride along with the text.
+            { type: "text", text: pdf.text, ...(pending?.image ? { [ATTACHMENT_PREVIEW_FIELD]: pending.image } : {}) },
+          ],
+        };
+      } finally {
+        pending?.controller.abort();
+        if (pendingPdfPreviews.get(file) === pending) pendingPdfPreviews.delete(file);
+      }
     }
 
     if (!attachmentMatchesAccept(file, TEXT_ATTACHMENT_ACCEPT)) {
@@ -454,8 +468,11 @@ const keatingAttachmentAdapter: AttachmentAdapter = {
       ],
     };
   },
-  async remove() {
-    // Files are only read locally in the browser; there is no remote cleanup.
+  async remove(attachment) {
+    if (attachment.file) {
+      pendingPdfPreviews.get(attachment.file)?.controller.abort();
+      pendingPdfPreviews.delete(attachment.file);
+    }
   },
 };
 

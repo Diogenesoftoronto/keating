@@ -1,17 +1,22 @@
 import { expect, test } from "bun:test";
 import { createCanvas, DOMMatrix as NodeDOMMatrix, Path2D as NodePath2D } from "@napi-rs/canvas";
-import { readPdfAttachment, type CreatePreviewCanvas } from "../keating/pdf-attachment";
+import { readPdfAttachment, readPdfPreview, type CreatePreviewCanvas } from "../keating/pdf-attachment";
+import { keatingAttachmentAdapter } from "../components/AssistantChatPanel";
+import { browserInputMessages } from "../lib/browser-model-input";
 import { attachmentSegments } from "../keating/attachment-text";
 
 /** A real two-page PDF with a text layer, built byte by byte so offsets are exact. */
-function tinyPdf(pages: string[]): Uint8Array<ArrayBuffer> {
+function tinyPdf(pages: (string | null)[]): Uint8Array<ArrayBuffer> {
 	const objects: string[] = [];
 	const add = (body: string) => { objects.push(body); return objects.length; };
 	const font = add("<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>");
 	const pagesId = objects.length + 1 + pages.length * 2;
 	const kids: number[] = [];
 	for (const text of pages) {
-		const stream = `BT /F1 24 Tf 72 700 Td (${text}) Tj ET`;
+		// null draws a raster image with no text layer.
+		const stream = text === null
+			? "q 72 0 0 72 72 600 cm BI /W 1 /H 1 /CS /RGB /BPC 8 /F /AHx ID FF0000> EI Q"
+			: `BT /F1 24 Tf 72 700 Td (${text}) Tj ET`;
 		const content = add(`<< /Length ${stream.length} >>\nstream\n${stream}\nendstream`);
 		kids.push(add(`<< /Type /Page /Parent ${pagesId} 0 R /MediaBox [0 0 612 792] /Contents ${content} 0 R /Resources << /Font << /F1 ${font} 0 R >> >> >>`));
 	}
@@ -43,7 +48,8 @@ test("an attached PDF gives the model its text and the chat a picture of page 1"
 
 async function firstPageCase() {
 	const file = Object.assign(new Blob([tinyPdf(["Concept Proposal: Keating", "Second page"])], { type: "application/pdf" }), { name: "draft.pdf" });
-	const { text, preview } = await readPdfAttachment(file, { createCanvas: nodeCanvas });
+	const { text } = await readPdfAttachment(file);
+	const preview = await readPdfPreview(file, { signal: new AbortController().signal, createCanvas: nodeCanvas });
 	expect(text).toContain("Concept Proposal: Keating");
 	expect(text).toContain('<page number="2">');
 	expect(attachmentSegments(text)).toEqual([{ type: "attachment", file: { name: "draft.pdf", type: "application/pdf", kind: "PDF", pages: 2 } }]);
@@ -55,7 +61,60 @@ async function firstPageCase() {
 test("a page that cannot be drawn still attaches the text", async () => {
 	const file = Object.assign(new Blob([tinyPdf(["Only text"])], { type: "application/pdf" }), { name: "plain.pdf" });
 	const broken: CreatePreviewCanvas = () => { throw new Error("no canvas here"); };
-	const { text, preview } = await readPdfAttachment(file, { createCanvas: broken });
+	const { text } = await readPdfAttachment(file);
+	const preview = await readPdfPreview(file, { signal: new AbortController().signal, createCanvas: broken });
 	expect(text).toContain("Only text");
 	expect(preview).toBeUndefined();
 }, 30_000);
+
+
+test("an image-only PDF is refused with an OCR explanation", async () => {
+	const file = new File([tinyPdf([null])], "scan.pdf", { type: "application/pdf" });
+	await expect(readPdfAttachment(file)).rejects.toThrow("Scanned PDFs need OCR");
+});
+
+test("a mixed PDF identifies unreadable pages beside the file card and keeps subsequent text", async () => {
+	const file = new File([tinyPdf([null, "Middle", null, "Last"])], "mixed.pdf", { type: "application/pdf" });
+	const { text } = await readPdfAttachment(file);
+	expect(text).toContain("Middle");
+	expect(text).toContain("Last");
+	expect(attachmentSegments(text)).toEqual([
+		{ type: "attachment", file: { name: "mixed.pdf", type: "application/pdf", kind: "PDF", pages: 4 } },
+		{ type: "text", text: "Pages without readable text in mixed.pdf: 1, 3. Scanned pages need OCR." },
+	]);
+});
+
+test("the composer sends readable pages while the preview animation frame is held", async () => {
+	let frameScheduled!: () => void;
+	const scheduled = new Promise<void>(resolve => { frameScheduled = resolve; });
+	const previous = ["window", "document"].map(name => [name, Object.getOwnPropertyDescriptor(globalThis, name)] as const);
+	Object.defineProperty(globalThis, "window", { configurable: true, value: {
+		requestAnimationFrame: () => { frameScheduled(); return 1; },
+		cancelAnimationFrame: () => {},
+	} });
+	Object.defineProperty(globalThis, "document", { configurable: true, value: {
+		createElement: () => createCanvas(1, 1),
+	} });
+	try {
+		const file = new File([tinyPdf(["Send this page", null, "Send the last page"])], "stalled.pdf", { type: "application/pdf" });
+		const added = keatingAttachmentAdapter.add({ file });
+		if (Symbol.asyncIterator in added) throw new Error("Expected a single added attachment.");
+		const attachment = await added;
+		await scheduled;
+		const sent = await keatingAttachmentAdapter.send(attachment);
+		const part = sent.content.find(part => part.type === "text");
+		expect(part?.text).toContain("Send this page");
+		expect(part?.text).toContain("Send the last page");
+		expect(part?.text).toContain("Pages without readable text in stalled.pdf: 2.");
+		const messages = browserInputMessages({
+			messages: [{ role: "user", content: [{ type: "text", text: part!.text }], timestamp: 1 }],
+		}, false);
+		expect(JSON.stringify(messages)).toContain("Send this page");
+		expect(JSON.stringify(sent.content)).not.toContain("keatingPreview");
+	} finally {
+		for (const [name, descriptor] of previous) {
+			if (descriptor) Object.defineProperty(globalThis, name, descriptor);
+			else Reflect.deleteProperty(globalThis, name);
+		}
+	}
+});

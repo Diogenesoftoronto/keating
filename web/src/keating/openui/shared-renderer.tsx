@@ -76,20 +76,27 @@ export function SharedUiDocumentRenderer({ document, receipts = [], onAction }: 
 	</section>;
 }
 
-const sameTitle = (a: string, b: string) => a.trim().toLowerCase() === b.trim().toLowerCase();
+function normalizedFrameCopy(value: string | undefined): string {
+	return value?.normalize("NFKC").toLowerCase().replace(/[^\p{L}\p{N}]+/gu, " ").trim() ?? "";
+}
 
-/**
- * A surface holding only a study plan under the plan's own title would show that
- * title twice: once as the surface header and again in the plan's frame. The
- * frame is the current design, so it keeps the title and the header's title goes.
- * The description goes too when the plan shows its own overview; otherwise it
- * stays as the only lead-in.
- */
-export function planFrameRepeats(document: Pick<UiDocument, "title" | "nodes">): { title: boolean; description: boolean } {
-	const node = document.nodes.length === 1 ? document.nodes[0] : undefined;
-	if (node?.type !== "study-plan" || !node.items || !document.title) return { title: false, description: false };
-	const title = sameTitle(node.title ?? "Study plan", document.title);
-	return { title, description: title && Boolean(node.overview?.trim()) };
+function normalizedPlanTitle(value: string | undefined): string {
+	return normalizedFrameCopy(value)
+		.replace(/^(?:study|lesson) plan(?: for)? /, "")
+		.replace(/ (?:study|lesson) plan$/, "");
+}
+
+/** The plan frame carries repeated copy. A surface can also provide distinct context. */
+export function planFrameRepeats(document: Pick<UiDocument, "title" | "description" | "nodes">): { title: boolean; description: boolean } {
+	const plans = document.nodes.filter(node => node.type === "study-plan" && node.items);
+	const plan = plans.length === 1 ? plans[0] : undefined;
+	if (plan?.type !== "study-plan") return { title: false, description: false };
+	const title = normalizedPlanTitle(document.title);
+	const description = normalizedFrameCopy(document.description);
+	return {
+		title: Boolean(title) && title === normalizedPlanTitle(plan.title ?? "Study plan"),
+		description: Boolean(description) && description === normalizedFrameCopy(plan.overview),
+	};
 }
 
 function SharedNode({ documentId, documentRevision, persistent = true, node, receipts, disabled, onAction }: { documentId: string; documentRevision: number; persistent?: boolean; node: UiDocumentNode; receipts: UiActionReceipt[]; disabled: boolean; onAction?: (event: SharedUiActionEvent) => boolean }) {
