@@ -1,6 +1,9 @@
 import { DEFAULT_MODELS, PROVIDER_ENDPOINTS } from "@keating/runtime-config";
 import {
 	getAudioContext,
+	getSpeechOutputState,
+	playSpeechElement,
+	releaseSpeechOutput,
 	type LiveHistoryTurn,
 	type LiveImageInput,
 	type LiveSpeechRequest,
@@ -180,6 +183,8 @@ export function realtimeHistoryItem(turn: LiveHistoryTurn): Record<string, unkno
 }
 
 const REALTIME_MODELS = liveSpeechModelsFor("openai-realtime");
+const LIVE_OUTPUT_KEY = "openai-realtime:live";
+const SYNTH_OUTPUT_KEY = "openai-realtime:speech";
 
 const REALTIME_VOICES = [
 	"alloy",
@@ -320,6 +325,7 @@ async function synthesize(request: SpeechSynthesisRequest): Promise<SpeechSynthe
 		detachAbort();
 		try { pc.close(); } catch {}
 		micStream?.getTracks().forEach((t) => t.stop());
+		releaseSpeechOutput(SYNTH_OUTPUT_KEY);
 		if (audioEl) {
 			try { audioEl.pause(); } catch {}
 			audioEl.srcObject = null;
@@ -337,7 +343,7 @@ async function synthesize(request: SpeechSynthesisRequest): Promise<SpeechSynthe
 		audioChunks += 1;
 		if (audioEl && event.streams[0]) {
 			audioEl.srcObject = event.streams[0];
-			audioEl.play().then(() => { playedChunks += 1; }).catch(() => {});
+			void playSpeechElement(SYNTH_OUTPUT_KEY, audioEl).then((played) => { if (played) playedChunks += 1; });
 		}
 	};
 
@@ -486,6 +492,7 @@ async function startLiveSession(
 	lifecycle.addCleanup(() => {
 		try { pc.close(); } catch {}
 		micStream?.getTracks().forEach((track) => track.stop());
+		releaseSpeechOutput(LIVE_OUTPUT_KEY);
 		if (audioEl) {
 			try { audioEl.pause(); } catch {}
 			audioEl.srcObject = null;
@@ -500,7 +507,9 @@ async function startLiveSession(
 	pc.ontrack = (event) => {
 		if (audioEl && event.streams[0]) {
 			audioEl.srcObject = event.streams[0];
-			audioEl.play().catch(() => {});
+			// A refused play() is surfaced as a "tap to enable sound" block by
+			// playSpeechElement; swallowing it left a healthy-looking mute session.
+			void playSpeechElement(LIVE_OUTPUT_KEY, audioEl);
 		}
 	};
 	pc.addEventListener("connectionstatechange", () => {
@@ -524,6 +533,7 @@ async function startLiveSession(
 
 	const dataChannel = pc.createDataChannel("oai-events");
 	let responseActive = false;
+	let outputBufferPlaying = false;
 
 	const sessionTools = tools ?? [];
 
@@ -538,6 +548,11 @@ async function startLiveSession(
 		lifecycle.close("error");
 		throw error;
 	}
+
+	// Never claim Keating is speaking while the browser is refusing to play it.
+	const markSpeaking = () => {
+		if (!getSpeechOutputState().blocked) lifecycle.setState("speaking");
+	};
 
 	const send = (payload: Record<string, unknown>) => {
 		if (dataChannel.readyState !== "open") return;
@@ -584,10 +599,22 @@ async function startLiveSession(
 			case "response.created":
 				responseActive = true;
 				break;
+			// Over WebRTC the audio is a media track, not data-channel deltas;
+			// the output buffer events are what say when it is actually playing.
+			case "output_audio_buffer.started":
+				outputBufferPlaying = true;
+				turnTelemetry.observeFirstAudio();
+				markSpeaking();
+				break;
+			case "output_audio_buffer.stopped":
+			case "output_audio_buffer.cleared":
+				outputBufferPlaying = false;
+				lifecycle.setState("listening");
+				break;
 			case "response.output_audio.delta":
 			case "response.audio.delta":
 					turnTelemetry.observeFirstAudio();
-					lifecycle.setState("speaking");
+					markSpeaking();
 					if (typeof msg.delta === "string") canonical.emit("audio.delta", {
 						streamId: typeof msg.item_id === "string" ? `assistant-audio-${msg.item_id}` : "assistant-audio",
 						messageId: typeof msg.item_id === "string" ? msg.item_id : undefined,
@@ -637,7 +664,8 @@ async function startLiveSession(
 					break;
 			case "response.done":
 				responseActive = false;
-				lifecycle.setState("listening");
+				// Generation finishes before playback does; the buffer events own the end of speech.
+				if (!outputBufferPlaying) lifecycle.setState("listening");
 				turnTelemetry.completeTurn();
 				break;
 			case "response.function_call_arguments.done": {
