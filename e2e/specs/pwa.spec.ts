@@ -656,3 +656,42 @@ test('case 5: stale build in a lesson with a language practice: words tapped in 
 
   await expect.soft(sentence, 'open work: both tapped words are still in "Your sentence"').toHaveText(['Quiero', 'un'], { timeout: 5_000 });
 });
+
+// The stepped shared Quiz ([data-quiz]), one question at a time. A question without a timeLimit gets 120 s and then
+// advances on its own, and the contract takes no 0, so each question gets an hour.
+const STEPPED_QUESTIONS = [
+  { id: 'q1', type: 'multiple_choice', question: 'Which is greater?', options: ['one half', 'three eighths'], timeLimit: 3600 },
+  { id: 'q2', type: 'short_answer', question: 'Why is that?', timeLimit: 3600 },
+];
+const STEPPED_INTRO = 'Here is a stepped quiz on halves and eighths.';
+const STEPPED_REPLY = [
+  STEPPED_INTRO,
+  '',
+  '```openui id=stepped-quiz',
+  'root = LearningSurface([quiz], "Halves and eighths", "", "ephemeral")',
+  `quiz = Quiz("stepped-quiz", "Comparing fractions", ${JSON.stringify(STEPPED_QUESTIONS)}, "ephemeral")`,
+  '```',
+].join('\n');
+
+test('case 5: stale build in a lesson with a stepped quiz: an answer left behind by Next stops the recovery reload', async ({ page, context, release, authority, guard }) => {
+  allowMissingDialog(guard);
+  const seen = await watchRecovery(context, page);
+  await openLesson(page, authority, release, STEPPED_REPLY, STEPPED_INTRO);
+  const quiz = replyBubbles(page).locator('[data-quiz]');
+  const choice = quiz.getByRole('radio', { name: 'one half' });
+  // The radio sits under the choice's letter badge, so click the label's text as a learner does.
+  await quiz.getByText('one half', { exact: true }).click();
+  await expect(choice).toBeChecked();
+  await quiz.getByRole('button', { name: 'Next', exact: true }).click();
+  // The answer is now only in the quiz's state: question 1's radios are gone and nothing is submitted.
+  await expect(quiz.getByText('Why is that?')).toBeVisible();
+  await expect(choice).toHaveCount(0);
+
+  await missDialogChunkAcrossDeploy(page, context, release, seen);
+
+  // Back to question 1. A reloaded tab starts there, with "Previous question" disabled.
+  const previous = quiz.getByRole('button', { name: 'Previous question' });
+  await expect(previous, 'the quiz is on screen').toBeVisible({ timeout: 30_000 });
+  if (await previous.isEnabled()) await previous.click();
+  await expect.soft(choice, 'open work: the chosen answer is still chosen').toBeChecked({ timeout: 5_000 });
+});
