@@ -8,7 +8,8 @@ import { attachmentText, escapeAttachmentMarkup } from "./attachment-text";
 
 /** Long edge of the drawn first page, in CSS pixels at 2x: crisp at 3.25rem, about 10–30 KB as JPEG. */
 const PREVIEW_WIDTH = 240;
-const PREVIEW_BUDGET_MS = 500;
+// The preview runs after selection and can spend time starting a cold PDF worker.
+const PREVIEW_BUDGET_MS = 5_000;
 
 interface PreviewCanvas {
 	width: number;
