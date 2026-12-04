@@ -4,6 +4,7 @@ import {
 	classifyLiveFailure,
 	visionUnsupportedFailure,
 } from "../keating/live-errors";
+import { verificationCopy } from "../notorganic-provider/gateway-failure";
 
 const GEMINI = { providerId: "gemini-live", model: "gemini-3.1-flash-live-preview" };
 const OPENAI = { providerId: "openai-realtime", model: "gpt-realtime-2.1" };
@@ -176,5 +177,39 @@ describe("vision-unsupported notice", () => {
 		expect(failure.settings).toBe("speech");
 		expect(failure.switchModel).toBe(true);
 		expect(failure.videoOnly).toBe(true);
+	});
+});
+
+describe("missing voice and relayed verification denials", () => {
+	// The exact messages gpt-live.ts and relayed-denial.ts raise.
+	const noAudio = () => new Error("GPT Live sent captions but no audio for Keating's reply.");
+	const denial = (code: keyof typeof verificationCopy) => new Error(`${code}: ${verificationCopy[code]}`);
+
+	test("captions without audio offer a reconnect and keep the conversation", () => {
+		const failure = classifyLiveFailure(noAudio(), GPT_LIVE);
+		expect(failure.kind).toBe("audio-missing");
+		expect(failure.title).toBe("Keating's voice did not arrive");
+		expect(failure.message).toContain("Not Organic sent Keating's reply as captions");
+		expect(failure.retry).toBe(true);
+		expect(failure.dictation).toBe(true);
+		expect(failure.settings).toBeNull();
+	});
+
+	test("each relayed verification denial sends the learner to Providers & Models", () => {
+		for (const context of [GPT_LIVE, TAVUS]) {
+			const unverified = classifyLiveFailure(denial("email_not_verified"), context);
+			expect(unverified).toMatchObject({ kind: "auth", title: "Confirm your email", message: verificationCopy.email_not_verified, settings: "providers", retry: false });
+			const unknown = classifyLiveFailure(denial("verification_unknown"), context);
+			expect(unknown).toMatchObject({ kind: "auth", title: "Not Organic sign-in needed", message: verificationCopy.verification_unknown, settings: "providers", retry: false });
+		}
+	});
+
+	test("a denial outranks the missing-voice notice when one message carries both", () => {
+		// Reconnecting cannot fix an unconfirmed email, so the account step must win.
+		const both = new Error(`${denial("email_not_verified").message} ${noAudio().message}`);
+		const failure = classifyLiveFailure(both, GPT_LIVE);
+		expect(failure.kind).toBe("auth");
+		expect(failure.title).toBe("Confirm your email");
+		expect(failure.retry).toBe(false);
 	});
 });
