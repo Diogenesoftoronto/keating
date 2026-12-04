@@ -4,6 +4,8 @@
 //   stream  headers, then chunks, then a clean end
 //   hold    headers, then a chunk every few ms until the server cancels
 //   die     headers, two chunks, then the connection is dropped (upstream dies mid-stream)
+// Hosted-route requests carry the mode in their DPoP proof and are counted per /v1/<name>.
+// /__sv1/drop closes whatever is still open.
 // Never logs request bodies or credentials; it only counts them.
 import { createServer } from "node:http";
 import { createRequire } from "node:module";
@@ -17,16 +19,24 @@ const record = (key) => {
   if (!counters.has(key)) counters.set(key, { requests: 0, open: 0, serverCancelled: 0, completed: 0, died: 0, markerSeen: 0 });
   return counters.get(key);
 };
+const open = new Set();
 const CHUNK = "x".repeat(16 * 1024);
 const OPENING_MS = 3;
 
+const proofMode = (request) => /sv1-(stream|hold|die)\b/.exec(request.headers.dpop ?? "")?.[1];
+
 function modeOf(request, url, body) {
-  const explicit = request.headers["x-sv1-mode"] ?? url.searchParams.get("sv1");
+  const explicit = request.headers["x-sv1-mode"] ?? url.searchParams.get("sv1") ?? proofMode(request);
   if (explicit) return explicit;
   return /sv1-(stream|hold|die)\b/.exec(`${body}`)?.[1] ?? "stream";
 }
 
-const kindOf = (path) => path.split("/")[1] || "root";
+function kindOf(path) {
+  const [, first, second, third] = path.split("/");
+  if (first === "notorganic" && second === "pds") return "no:pds";
+  if (first === "notorganic" && second === "v1") return `no:${third}`;
+  return first || "root";
+}
 
 const server = createServer((request, response) => {
   const url = new URL(request.url, "http://stub.invalid");
@@ -38,7 +48,12 @@ const server = createServer((request, response) => {
     for (const value of counters.values()) Object.assign(value, { requests: 0, serverCancelled: 0, completed: 0, died: 0, markerSeen: 0 });
     return response.end("ok");
   }
+  if (url.pathname === "/__sv1/drop") {
+    for (const held of open) held.destroy();
+    return response.end("ok");
+  }
   const counter = record(kindOf(url.pathname));
+  open.add(response);
   counter.requests += 1;
   counter.open += 1;
   let finished = false;
@@ -49,6 +64,7 @@ const server = createServer((request, response) => {
     timers.add(timer);
   };
   response.on("close", () => {
+    open.delete(response);
     for (const timer of timers) clearTimeout(timer);
     if (finished) return;
     finished = true;
@@ -64,13 +80,19 @@ const server = createServer((request, response) => {
   request.on("end", () => {
     if (body.includes("sv1-prompt-marker")) counter.markerSeen += 1;
     const mode = modeOf(request, url, body);
-    if (url.pathname.startsWith("/notorganic/v1/account")) {
+    if (url.pathname.includes("/xrpc/")) {
+      outcome = "completed";
+      response.writeHead(200, { "content-type": "application/json" });
+      return response.end("{}");
+    }
+    // Course account verification; the hosted /api/notorganic/provider/account route sends a mode.
+    if (url.pathname === "/notorganic/v1/account" && !proofMode(request)) {
       outcome = "completed";
       response.writeHead(200, { "content-type": "application/json" });
       return response.end(JSON.stringify({ account: { did: "did:plc:sv1fixture" } }));
     }
-    const json = url.pathname.startsWith("/typesafe");
-    const payload = JSON.stringify({ answers: { q: true }, usage: { tokens: 1 }, model: "sv1", pad: "x".repeat(32 * 1024) });
+    const json = url.pathname.startsWith("/typesafe") || /^\/notorganic\/v1\/(judgement|sandbox)\b/.test(url.pathname);
+    const payload = JSON.stringify({ id: "sandbox_sv1", status: "succeeded", exit_code: 0, answers: { q: true }, usage: { tokens: 1 }, model: "sv1", pad: "x".repeat(32 * 1024) });
     const chunks = json
       ? [payload.slice(0, 16_384), payload.slice(16_384)]
       : Array.from({ length: 12 }, (_, index) => `data: {"i":${index},"d":"${CHUNK}"}\n\n`);
