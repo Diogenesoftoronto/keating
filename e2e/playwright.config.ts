@@ -2,6 +2,7 @@ import { defineConfig, devices } from "@playwright/test";
 import path from "node:path";
 import os from "node:os";
 import fs from "node:fs";
+import { prepareHttpsGateway } from "./support/https-gateway";
 
 /**
  * Keating browser suite. Runs against a production build (web/.output from e2e/scripts/build.sh),
@@ -12,6 +13,8 @@ import fs from "node:fs";
  *   KEATING_E2E_WORKERS  parallel workers (default 1, at most 3 on fedora)
  *   KEATING_E2E_CHROME   Chromium executable (default: Playwright's chromium-1255 in ~/.cache/ms-playwright)
  *   KEATING_E2E_APP_URL  set to an already-running app to skip the local server (connected run)
+ *   KEATING_E2E_HTTPS_GATEWAY=1  trust a loopback HTTPS gateway for the server's own account checks
+ *                        (rooms and courses; run those specs alone, with one worker)
  */
 const port = Number(process.env.KEATING_E2E_APP_PORT ?? 45961);
 const external = Boolean(process.env.KEATING_E2E_APP_URL);
@@ -20,6 +23,7 @@ const output = path.resolve(process.env.KEATING_E2E_OUTPUT ?? path.join(import.m
 const state = fs.mkdtempSync(path.join(os.tmpdir(), "keating-e2e-server-"));
 process.env.KEATING_E2E_SERVER_BLOCKS ??= path.join(state, "server-blocks.jsonl");
 const workers = Math.min(3, Number(process.env.KEATING_E2E_WORKERS ?? 1));
+const tls = process.env.KEATING_E2E_HTTPS_GATEWAY === "1" && !external ? prepareHttpsGateway() : undefined;
 
 export default defineConfig({
 	testDir: "./specs",
@@ -57,7 +61,7 @@ export default defineConfig({
 			NITRO_HOST: "127.0.0.1",
 			NODE_ENV: "production",
 			NOTORGANIC_ENABLED: "true",
-			NOTORGANIC_ISSUER: process.env.KEATING_E2E_GATEWAY_URL ?? process.env.KEATING_E2E_AUTHORITY_URL ?? "http://127.0.0.1:45862",
+			NOTORGANIC_ISSUER: tls?.origin ?? process.env.KEATING_E2E_GATEWAY_URL ?? process.env.KEATING_E2E_AUTHORITY_URL ?? "http://127.0.0.1:45862",
 			NOTORGANIC_CHECKOUT_RETURN_ORIGINS: "",
 			KEATING_JUDGEMENT_ENDPOINT: "http://127.0.0.1:9/v1/systemone",
 			KEATING_SHARE_STORAGE_DIR: path.join(state, "share"),
@@ -69,6 +73,7 @@ export default defineConfig({
 			KEATING_SERVER_STATE_DIR: state,
 			KEATING_E2E_SERVER_BLOCKS: process.env.KEATING_E2E_SERVER_BLOCKS!,
 			TMPDIR: state,
+			...(tls ? { NODE_EXTRA_CA_CERTS: tls.caFile } : {}),
 		},
 	},
 });
