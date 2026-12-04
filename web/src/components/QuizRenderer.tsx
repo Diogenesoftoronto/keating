@@ -129,8 +129,11 @@ export function QuizRenderer(props: QuizRendererProps) {
 		);
 	}
 
+	// Answers live only in state until the quiz is revealed; stale-build recovery
+	// must not reload over them.
+	const openWork = !revealed && Object.values(answers).some((answer) => answer.trim() !== "");
 	return (
-		<section className="lesson-frame activity-game quiz-frame" aria-label={`Quiz: ${quiz.topic}`}>
+		<section className="lesson-frame activity-game quiz-frame" aria-label={`Quiz: ${quiz.topic}`} data-open-work={openWork || undefined}>
 			{header}
 
 			{!revealed ? (

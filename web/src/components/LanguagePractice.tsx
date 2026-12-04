@@ -68,7 +68,8 @@ function LanguageRun({ node, receipt, disabled = false, onAction }: LanguagePrac
       <span className="lesson-foot-meta">Not saved yet</span>
       <button className="lesson-primary" data-glyph-surface="inverse" type="button" disabled={disabled} onClick={() => deliver(completion)}><KeatingGlyph name="refresh" size={13} />Retry save practice</button>
     </> : completion ? <span className="lesson-foot-meta"><KeatingGlyph name="clock" size={13} />{formatQuizDuration(completion.totalMs)} total</span> : undefined}
-    data-language-practice={node.id} data-language-phase={terminal ? "completed" : pending ? "saving" : "playing"}>
+    data-language-practice={node.id} data-language-phase={terminal ? "completed" : pending ? "saving" : "playing"}
+    data-open-work={(!terminal && rounds.length > 0) || undefined}>
     <div className="lesson-round language-progress">
       <span className="lesson-progress" role="progressbar" aria-label="Rounds completed" aria-valuemin={0} aria-valuemax={node.rounds.length} aria-valuenow={done} aria-valuetext={`${done} of ${node.rounds.length}`}>
         <i style={{ width: `${done / Math.max(1, node.rounds.length) * 100}%` }} />

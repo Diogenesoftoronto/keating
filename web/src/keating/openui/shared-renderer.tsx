@@ -138,6 +138,21 @@ function responseReady(node: UiQuestion, answer: string, selected: string[], bla
 	return answer.trim().length > 0;
 }
 
+/**
+ * Whether a response holds something the learner did, as opposed to what a
+ * question reports on mount (empty text, no choice, the items in their given
+ * order). Activities keep these only in state, so stale-build recovery must not
+ * reload over them; see `data-open-work`.
+ */
+export function questionResponseHasWork(question: UiQuestion, response: UiQuestionGroupResponse | undefined): boolean {
+	if (!response) return false;
+	if (response.type === "text") return response.answer.trim() !== "";
+	if (response.type === "choice") return response.optionIds.length > 0 || (response.text ?? "").trim() !== "";
+	if (response.type === "blanks") return response.answers.some((entry) => entry.trim() !== "");
+	if (response.type === "order") return response.items.join("\u0000") !== (question.items ?? []).join("\u0000");
+	return response.rows.some((row) => row.optionId !== "" || (row.reason ?? "").trim() !== "");
+}
+
 export function answerForQuizResponse(response: UiQuestionGroupResponse): string {
 	if (response.type === "text") return response.answer;
 	if (response.type === "choice") return response.optionIds.join(",") || (response.text ?? "");
@@ -197,7 +212,8 @@ export function Question({ node, receipt, disabled, onAction, groupResponse, hid
 	// A cloze question carries its prompt inside the inline blanks, so repeating
 	// it above would show the sentence twice.
 	const inlineBlanks = blanks && blankCount > 0 && parseQuestionTemplate(node.prompt).some((part) => part.isBlank);
-	return <fieldset className="shared-activity shared-activity__question" data-question-kind={node.kind ?? "text"} onKeyDown={event => {
+	const openWork = !hideSubmit && !completed && questionResponseHasWork(node, groupValue);
+	return <fieldset className="shared-activity shared-activity__question" data-question-kind={node.kind ?? "text"} data-open-work={openWork || undefined} onKeyDown={event => {
 		const target = event.target as HTMLElement;
 		if (disabled || completed || event.repeat || event.ctrlKey || event.altKey || event.metaKey || target.closest("textarea,select,input:not([type=radio]):not([type=checkbox]),summary,button")) return;
 		if (event.key === "Enter" && ready) {
@@ -462,7 +478,8 @@ function QuestionGroup({ node, receipt, disabled, onAction }: { node: Extract<Ui
 		setDelivered(attempt.delivered);
 		setPendingSubmission(attempt.pending);
 	};
-	return <LessonFrame glyph="help" title={node.title} kind="Quick check" data-question-group={node.id}>
+	const openWork = !finished && node.questions.some((question) => questionResponseHasWork(question, responses[question.id]));
+	return <LessonFrame glyph="help" title={node.title} kind="Quick check" data-question-group={node.id} data-open-work={openWork || undefined}>
 		{node.intro ? <details className="shared-activity__hint"><summary>Before you start</summary><p>{node.intro}</p></details> : null}
 		{finished ? <><CompletionMark detail="Answers saved.">Check complete</CompletionMark><details className="shared-activity__review"><summary>Your answers</summary>{node.questions.map((question) => <Question key={question.id} node={question} disabled hideSubmit completed groupResponse={responses[question.id]} />)}</details></> : current ? <>
 			<RoundProgress current={index} total={node.questions.length} resolved={Object.values(ready).filter(Boolean).length} label="Question progress" />
@@ -624,7 +641,8 @@ function Quiz({ documentId, documentRevision, node, receipt, disabled, onAction 
 		<QuizResults node={node} answers={answerText} skipped={skipped} flagged={flagged} timedOut={timedOut} timing={saved?.timing ?? finalTiming} showAll={showAll}/>
 		{(showAll || reviewMisses) && <div className="shared-activity__review">{(showAll ? node.questions : revisit).map(question => <Question key={question.id} node={question} disabled hideSubmit completed groupResponse={responses[question.id]}/>)}</div>}
 	</LessonFrame>;
-	return <LessonFrame glyph="quiz" kind="Quiz" title={node.title} tools={remaining !== undefined && <QuizCountdown key={current?.id} remaining={remaining} total={questionSeconds(node, index) ?? remaining}/>}
+	const openWork = node.questions.some((question) => questionResponseHasWork(question, responses[question.id]));
+	return <LessonFrame glyph="quiz" kind="Quiz" title={node.title} data-open-work={openWork || undefined} tools={remaining !== undefined && <QuizCountdown key={current?.id} remaining={remaining} total={questionSeconds(node, index) ?? remaining}/>}
 		data-quiz={node.id}
 		data-quiz-phase={reviewing ? "review" : "answering"}
 		onKeyDown={(event) => {
