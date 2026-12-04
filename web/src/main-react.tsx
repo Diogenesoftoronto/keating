@@ -1,5 +1,7 @@
 // Consume a private landing handoff before the router and analytics read the address.
 import "./lib/landing-draft";
+// Likewise the sign-in return: its invite, code and destination never reach analytics.
+import "./lib/sign-in-return";
 import { startSubmissionSync } from "./submissions/course-outbox";
 import ReactDOM from "react-dom/client";
 import { PostHogProvider } from "@posthog/react";
