@@ -71,6 +71,25 @@ it("gives a reload or Back in the same tab the values it arrived with, and nothi
 	expect(signInReturnSearch().toString()).toBe("");
 });
 
+it("keeps the values when stale-build recovery reloads the bare address with its marker", () => {
+	const browser = tab();
+	browser.open("http://localhost/notorganic/callback?invite=INV-123&confirmed=1&state=attempt-state&returnTo=%2Fchat%3Flesson%3Dprivate");
+	captureSignInReturn();
+	// stale-build-recovery builds its reload from location.href, which is now the bare path.
+	finishSignInReturnInMemoryOnly();
+	browser.open("http://localhost/notorganic/callback?keating-refresh=x");
+	captureSignInReturn();
+	expect(browser.href()).toBe("http://localhost/notorganic/callback");
+	expect(signInReturnSearch().get("invite")).toBe("INV-123");
+	expect(signInReturnSearch().get("state")).toBe("attempt-state");
+	expect(signInReturnSearch().get("returnTo")).toBe("/chat?lesson=private");
+	expect(signInReturnSearch().has("keating-refresh")).toBe(false);
+	// And a second reload still has them.
+	finishSignInReturnInMemoryOnly();
+	browser.open("http://localhost/notorganic/callback?keating-refresh=y");
+	expect(signInReturnSearch().get("invite")).toBe("INV-123");
+});
+
 it("replaces an earlier return with the newest one", () => {
 	const browser = tab();
 	browser.open("http://localhost/notorganic/callback?invite=FIRST&confirmed=1");
@@ -93,6 +112,15 @@ it("still completes on this page when the tab cannot save, and does not fall bac
 	finishSignInReturnInMemoryOnly();
 	browser.open("http://localhost/notorganic/callback");
 	expect(signInReturnSearch().toString()).toBe("");
+});
+
+it("treats the return address the way the router does, without regard to case", () => {
+	const browser = tab();
+	browser.open("http://localhost/NotOrganic/Callback/?invite=INV-123&confirmed=1");
+	expect(onSignInReturn()).toBe(true);
+	captureSignInReturn();
+	expect(browser.href()).toBe("http://localhost/NotOrganic/Callback/");
+	expect(signInReturnSearch().get("invite")).toBe("INV-123");
 });
 
 it("leaves every other page's address alone", () => {
