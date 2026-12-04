@@ -501,14 +501,9 @@ export default defineConfig({
         // the precached index.html before Workbox considers runtime routes.
         directoryIndex: null,
         navigateFallback: null,
-        // vite-plugin-pwa FAILS the build if a precached file exceeds this
-        // limit (it does not silently skip), so it must stay above the largest
-        // emitted chunk. sandbox-export is currently ~4.3MB; we round up to
-        // 6MB for headroom. The asset-cache runtime rule below catches anything
-        // that still doesn't fit, so an offline reload still works for chunks
-        // exceeding this cap.
-        // The generated NodePod boot chunk must be available for offline startup.
-        maximumFileSizeToCacheInBytes: 6_500_000,
+        // Workbox rejects oversized entries. Reserve room for regenerated
+        // NodePod source snapshots, which must stay available offline.
+        maximumFileSizeToCacheInBytes: 8 * 1024 * 1024,
         runtimeCaching: [
           {
             // Online reloads must load the deployed page and its current
