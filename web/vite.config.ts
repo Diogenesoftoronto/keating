@@ -605,18 +605,16 @@ export default defineConfig({
     ssr: false,
     rollupOptions: {
       output: {
-        manualChunks(id) {
-          if (!id.includes("node_modules")) return;
-          if (id.includes("@scelar/nodepod")) return "nodepod-wasm";
-          if (
-            id.includes("react-syntax-highlighter") ||
-            id.includes("refractor") ||
-            id.includes("prismjs")
-          )
-            return "syntax-highlighter";
-          if (id.includes("@remotion")) return "remotion";
-          if (id.includes("cytoscape")) return "cytoscape";
-          if (id.includes("@react-pdf") || id.includes("pdf-lib")) return "pdf";
+        codeSplitting: {
+          groups: [
+            // Claim the shared helper before any vendor group collects its dependencies.
+            { name: "vite-preload-helper", test: /vite\/preload-helper\.js$/, priority: 10 },
+            { name: "nodepod-wasm", test: /node_modules\/@scelar\/nodepod/ },
+            { name: "syntax-highlighter", test: /node_modules\/(?:react-syntax-highlighter|refractor|prismjs)/ },
+            { name: "remotion", test: /node_modules\/@remotion/ },
+            { name: "cytoscape", test: /node_modules\/cytoscape/ },
+            { name: "pdf", test: /node_modules\/(?:@react-pdf|pdf-lib)/ },
+          ],
         },
       },
     },
