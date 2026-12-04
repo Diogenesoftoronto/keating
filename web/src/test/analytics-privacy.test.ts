@@ -213,12 +213,12 @@ describe("PostHog analytics privacy", () => {
 
 	// V2 review of afec4105: replay names had no embedded-invite fallback, unlike event text.
 	// Only the percent-encoded path leaked on afec4105; the others are controls for the URL reading.
-	for (const [name, masked] of [
+	for (const [name, masked] of <Array<[string, string]>>[
 		[" /rooms/join/synthetic-token", "/rooms/join/:token"],
 		["/%2Frooms%2Fjoin%2Fsynthetic-token", "/%2Frooms%2Fjoin%2F:token"],
 		["https:\\\\x\\rooms\\join\\synthetic-token", "https://x/rooms/join/:token"],
 		["https://x/next?to=%2Frooms%2Fjoin%2Fsynthetic-token", "https://x/next"],
-	] as const) {
+	]) {
 		test(`masks the invite in replay name ${JSON.stringify(name)}`, () => {
 			expect(sanitizeReplayRequest({ name }).name).toBe(masked);
 		});
