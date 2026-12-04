@@ -1,4 +1,5 @@
 import { searchClaim } from "../keating/judgement/claim-citation-runtime";
+import { checkReplyClaims } from "../keating/judgement/claim-citations";
 import { describe, expect, it, spyOn } from "bun:test";
 import * as providerModels from "../lib/provider-models";
 import * as hostedSearch from "../notorganic-provider/web";
@@ -273,8 +274,17 @@ describe("provider-native web search", () => {
 			await expect(searchWithConfiguredProvider("Private tool query while off", signal)).rejects.toThrow("turned off");
 			expect(providerSearch).not.toHaveBeenCalled();
 			values.delete("keating_ui_settings");
-			expect(await searchClaim("A claim with no sources", signal)).toBeNull();
-			expect(providerSearch).toHaveBeenCalledTimes(1);
+			const claims = ["The Eiffel Tower opened to the public in 1889.", "Its original operating permit was issued for twenty years."];
+			const checked = await checkReplyClaims(claims.join(" "), [], {
+				extract: async () => claims,
+				search: searchClaim,
+				judge: async ({ questions }) => ({ ok: true, response: {
+					backend: { backend: "fixture", model: "fixture", calibrationSha256: null },
+					answers: Object.fromEntries(Object.keys(questions).map(key => [key, { type: "noul" as const, noul: 0 }])),
+				} }),
+			}, signal);
+			expect(checked.claims.map(claim => claim.verdict)).toEqual(["unsupported", "unsupported"]);
+			expect(providerSearch.mock.calls.map(([, query]) => query)).toEqual(claims);
 			expect(apiKeys).not.toHaveBeenCalled();
 			expect(fetchSpy).not.toHaveBeenCalled();
 		} finally {

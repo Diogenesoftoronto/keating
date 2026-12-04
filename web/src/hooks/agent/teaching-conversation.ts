@@ -184,7 +184,7 @@ export function createTeachingConversation({
       return researchWithSearch(prompt, {
         hostedSearchExecuted: () => hostedSearchExecuted,
         // Never prompts for sign-in or permission: this runs in the background.
-        ...(clientSearch ? { search: async (query, searchSignal) => (await searchClaim(query, searchSignal))?.text ?? null } : {}),
+        ...(clientSearch ? { search: searchClaim } : {}),
         generate: async (messages, tools, roundSignal) => (await hybridStreamFn(model,
           { systemPrompt: "You check a tutor's reply for accuracy and missing facts.", messages: [...messages], tools: [...tools] },
           { signal: roundSignal, apiKey, sessionId, reasoning: settings.slowReasoning, hostedWebSearch: hostedSearch,

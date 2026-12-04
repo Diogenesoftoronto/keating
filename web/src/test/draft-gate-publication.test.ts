@@ -218,6 +218,7 @@ test.each(["finish", "stop", "error"] as const)("Flue keeps one visible opening 
         const durable = { ...nativeAnswer, parts: [
           { type: "reasoning", text: "Thinking", state: "done" },
           ...text.map(part => ({ type: "text", text: part, state: "done" })),
+          { type: "text", text: "", state: "done" },
         ] };
         const context = [...originals.slice(0, -1), local];
         const withParts = { ...agent, context: { messages: context }, localMessages: [local],

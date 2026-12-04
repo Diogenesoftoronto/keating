@@ -267,9 +267,9 @@ export interface ResearchDependencies {
   generate(messages: readonly Message[], tools: readonly Tool[], signal: AbortSignal): Promise<AssistantMessage>;
   /**
    * Keating's own web search, for models whose provider does not search for them
-   * (Not Organic, custom providers). Returns result text, or null when it cannot search.
+   * (Not Organic, custom providers). Returns result text and sources, or null when unavailable.
    */
-  search?(query: string, signal: AbortSignal): Promise<string | null>;
+  search?: import("./claim-citations").ClaimCheckDependencies["search"];
   /** Evidence observed from the provider response for this research pass. */
   readonly hostedSearchExecuted?: () => boolean;
   readonly maxSearches?: number;
@@ -302,8 +302,9 @@ export async function researchWithSearch(prompt: string, deps: ResearchDependenc
         else {
           attempted++;
           const found = await deps.search!(query, signal).catch(() => null);
-          if (found?.trim()) searches++;
-          text = found?.trim() ? clip(found.trim(), 8_000) : "Search is unavailable. Answer from what you have, and say what you could not check.";
+          if (found?.sites.length) searches++;
+          text = found ? clip(found.text.trim() || "No matching sources were found.", 8_000)
+            : "Search is unavailable. Answer from what you have, and say what you could not check.";
         }
         messages.push({ role: "toolResult", toolCallId: call.id, toolName: call.name, content: [{ type: "text", text }], isError: false, timestamp: Date.now() });
       }

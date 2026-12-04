@@ -245,6 +245,7 @@ describe("the research pass searches", () => {
     usage: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, totalTokens: 0, cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: 0 } } });
   const call = (id: string, query: string) => ({ type: "toolCall" as const, id, name: RESEARCH_SEARCH_TOOL, arguments: { query } });
   const text = (value: string) => ({ type: "text" as const, text: value });
+  const found = (value: string) => ({ text: value, sites: [{ url: "https://example.test/fda" }] });
 
   test("without hosted search, the model gets Keating's search tool and its results", async () => {
     const rounds: { messages: readonly Message[]; tools: readonly Tool[] }[] = [];
@@ -252,7 +253,7 @@ describe("the research pass searches", () => {
     const replies = [assistant([call("c1", "Casgevy FDA approval date")], "toolUse"), assistant([text("Approved December 2023. https://example.test/fda")], "stop")];
     const result = await researchWithSearch("check this", {
       generate: async (messages, tools) => { rounds.push({ messages: [...messages], tools }); return replies.shift()!; },
-      search: async query => { queries.push(query); return "FDA approved Casgevy on 8 December 2023. https://example.test/fda"; },
+      search: async query => { queries.push(query); return found("FDA approved Casgevy on 8 December 2023. https://example.test/fda"); },
     }, new AbortController().signal);
     expect(result).toEqual({ notes: "Approved December 2023. https://example.test/fda", searched: true });
     expect(queries).toEqual(["Casgevy FDA approval date"]);
@@ -267,12 +268,12 @@ describe("the research pass searches", () => {
     const result = await researchWithSearch("check", {
       maxSearches: 2,
       generate: async () => ++rounds <= 3 ? assistant([call(`c${rounds}`, `q${rounds}`)], "toolUse") : assistant([text("NOTHING")], "stop"),
-      search: async () => { searches++; return "result"; },
+      search: async () => { searches++; return found("result"); },
     }, new AbortController().signal);
     expect(searches).toBe(2);
     expect(result).toEqual({ notes: "NOTHING", searched: true });
     // A model that never stops asking gets no answer at all.
-    const endless = await researchWithSearch("check", { maxSearches: 1, generate: async () => assistant([call("c", "q")], "toolUse"), search: async () => "r" },
+    const endless = await researchWithSearch("check", { maxSearches: 1, generate: async () => assistant([call("c", "q")], "toolUse"), search: async () => found("r") },
       new AbortController().signal);
     expect(endless).toBeNull();
   });
@@ -280,6 +281,17 @@ describe("the research pass searches", () => {
   test("a search that returns nothing does not count as searched", async () => {
     const replies = [assistant([call("c1", "q")], "toolUse"), assistant([text("NOTHING")], "stop")];
     const result = await researchWithSearch("check", { generate: async () => replies.shift()!, search: async () => null }, new AbortController().signal);
+    expect(result).toEqual({ notes: "NOTHING", searched: false });
+  });
+
+  test("a completed search without sources reports no matches and leaves the reply unchecked", async () => {
+    const replies = [assistant([call("c1", "q")], "toolUse"), assistant([text("NOTHING")], "stop")];
+    const rounds: (readonly Message[])[] = [];
+    const result = await researchWithSearch("check", {
+      generate: async messages => { rounds.push([...messages]); return replies.shift()!; },
+      search: async () => ({ text: "No matching sources found.", sites: [] }),
+    }, new AbortController().signal);
+    expect(JSON.stringify(rounds[1])).toContain("No matching sources found.");
     expect(result).toEqual({ notes: "NOTHING", searched: false });
   });
 

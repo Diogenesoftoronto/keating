@@ -3080,13 +3080,15 @@ function capturedStoppedReplies(
     if (message.role === "user" || message.role === "user-with-attachments") learner = id;
     else if (learner && stopped.has(message)) stoppedBySource.set(id, { message, learner });
   });
-  const sources = learningRowSourceIds(native.map(message => ({ id: message.id, role: message.role, content: message.parts,
-    createdAt: message.role === "user" && typeof message.metadata?.timestamp === "number" ? new Date(message.metadata.timestamp) : undefined })), originals);
+  const sourceRows = native.map(message => ({ id: message.id, role: message.role,
+    content: message.parts.filter(part => part.type !== "text" || part.text.length > 0),
+    createdAt: message.role === "user" && typeof message.metadata?.timestamp === "number" ? new Date(message.metadata.timestamp) : undefined }));
+  const sources = learningRowSourceIds(sourceRows, originals);
   let learnerSources: readonly string[] = [];
   native.forEach((message, index) => {
     if (message.role === "user") { learnerSources = sources[index]!; return; }
     if (message.role !== "assistant" || message.parts.some(part => part.type !== "text" && part.type !== "reasoning")) return;
-    const text = learningMessageText(message);
+    const text = learningMessageText(sourceRows[index]);
     if (!text.trim()) return;
     const matching = sources[index]!.flatMap(id => {
       const source = stoppedBySource.get(id);
