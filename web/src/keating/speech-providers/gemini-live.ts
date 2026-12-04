@@ -319,9 +319,21 @@ async function startLiveSession(
 		try { session?.close(); } catch {}
 	});
 
+	// "listening" only once the microphone is capturing.
+	const markListening = () => lifecycle.setState(capture ? "listening" : "connecting");
+
 	if (!lifecycle.start()) {
 		throw new Error("Gemini Live aborted before start.");
 	}
+	// Leaving while a step is pending runs cleanup before the step has anything to
+	// release, so what it hands back has to be released here.
+	const leftWhilePending = () => {
+		if (lifecycle.state !== "closed") return;
+		capture?.stop();
+		capture = null;
+		try { session?.close(); } catch {}
+		throw new DOMException("Gemini Live was cancelled.", "AbortError");
+	};
 
 	const handleToolCall = (functionCalls: any[]) => {
 		for (const functionCall of functionCalls) {
@@ -362,7 +374,7 @@ async function startLiveSession(
 						stopScheduledAudio();
 						canonical.emit("conversation.interrupted", { by: "user", reason: "barge-in" });
 						telemetry.emit("speech.interrupted", { provider: "google", reason: "barge-in", turn: turnTelemetry.turn });
-						lifecycle.setState("listening");
+						markListening();
 					}
 
 					if (Array.isArray(message?.toolCall?.functionCalls)) {
@@ -427,7 +439,7 @@ async function startLiveSession(
 							final: true,
 						});
 						turnTelemetry.completeTurn();
-						lifecycle.setState("listening");
+						markListening();
 					}
 				},
 				onerror: (event: ErrorEvent) => {
@@ -464,6 +476,8 @@ async function startLiveSession(
 		throw error;
 	}
 
+	leftWhilePending();
+
 	// Replay prior chat turns so the voice session continues the conversation
 	// rather than reintroducing itself.
 	const seedTurns = (history ?? []).filter((entry) => entry.text.trim());
@@ -495,6 +509,7 @@ async function startLiveSession(
 		lifecycle.close("error");
 		throw error;
 	}
+	leftWhilePending();
 
 	const sendFrame = (frame: CapturedFrame) => {
 		if (!session || lifecycle.state === "closed") return;
