@@ -36,6 +36,10 @@ export function isRetryableAssistantMessage(message: AgentMessage | undefined): 
 	return entry.role === "assistant" && (entry.stopReason === "error" || entry.stopReason === "aborted" || isWithheldNotice(entry));
 }
 
+export function learnerTurnFailedBeforeSubmission(message: AgentMessage | undefined): boolean {
+	return message?.role === "assistant" && "__keatingUndeliveredTurn" in message && message.__keatingUndeliveredTurn === true;
+}
+
 export function messagesForSessionSnapshot(
 	messages: AgentMessage[],
 	streamingMessage: AgentMessage | undefined,

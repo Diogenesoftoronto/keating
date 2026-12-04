@@ -41,6 +41,13 @@ describe("chat send across Not Organic sign-in", () => {
     authorizePendingChatTurn();
     expect(claimPendingChatTurn("chat", messages)).toEqual({ messages: [user()], undelivered: false });
   });
+  it("delivers the saved learner message after a pre-admission authentication error", () => {
+    const failure = { role: "assistant", stopReason: "error", errorMessage: "Authentication required", __keatingUndeliveredTurn: true } as const;
+    const messages = [user(), failure as unknown as Parameters<typeof rememberChatTurn>[1][number]];
+    rememberChatTurn("chat", messages);
+    authorizePendingChatTurn();
+    expect(claimPendingChatTurn("chat", messages)).toEqual({ messages: [user()], undelivered: true });
+  });
   it("never auto-sends after cancellation", () => {
     rememberChatTurn("chat", [user()]);
     clearPendingChatTurn("chat");

@@ -410,6 +410,7 @@ export class FlueConversation {
       settle = resolve;
     });
     return (async () => {
+      let submissionStarted = false;
       try {
         await this.emit({ type: "agent_start" });
         for (const message of messages) {
@@ -498,6 +499,7 @@ export class FlueConversation {
               knownUserIds: new Set(this.native?.messages.filter(message => message.role === "user").map(message => message.id) ?? []),
             };
           }
+          submissionStarted = true;
           const admission = await this.client.send({
             message: delivery
               ? { kind: "user", body: body || (Array.isArray(content) && content.some(audioContent) ? "[Audio recording]" : ""), attachments }
@@ -537,16 +539,15 @@ export class FlueConversation {
         const message = error instanceof Error ? error.message : String(error);
         this.context.errorMessage = aborted ? "Response stopped" : message;
         const last = this.context.messages.at(-1);
-        if (
-          last?.role !== "assistant" ||
-          !["error", "aborted"].includes(last.stopReason)
-        )
-          await this.append(
-            this.errorMessage(
-              aborted ? "aborted" : "error",
-              this.context.errorMessage,
-            ),
+        if (last?.role !== "assistant" || !["error", "aborted"].includes(last.stopReason)) {
+          const failure: AssistantMessage & { __keatingUndeliveredTurn?: true } = this.errorMessage(
+            aborted ? "aborted" : "error", this.context.errorMessage,
           );
+          // Retry must deliver this learner message as input if preparation
+          // failed before Flue could record it. Keep that fact across reloads.
+          if (!submissionStarted && messages.at(-1)?.role === "user") failure.__keatingUndeliveredTurn = true;
+          await this.append(failure);
+        }
         const failure = this.context.messages.at(-1);
         if (failure) this.recorded.delete(failure);
         this.observation?.close();

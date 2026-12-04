@@ -3156,7 +3156,8 @@ export function projectThreadMessages(
     });
   };
   if (!native || !agent) return decorate(messages.map((message, index) => toAssistantMessage(message, index, messages.length, isRunning, provider)));
-  const legacy = mergeConsecutiveAssistantMessages(foldToolResults(filterSpeechMessages(agent.legacyMessages, speechEnabled)));
+  const legacyMessages = agent.legacyMessages;
+  const legacy = mergeConsecutiveAssistantMessages(foldToolResults(filterSpeechMessages(legacyMessages, speechEnabled)));
   let localMessages = filterSpeechMessages(agent.localMessages, speechEnabled);
   const savedReply = agent.context.messages.at(-1);
   const settlement = native.settlements?.at(-1);
@@ -3168,8 +3169,12 @@ export function projectThreadMessages(
     localMessages = [...localMessages, savedReply];
   }
   const localError = localMessages.some(message => message.role === "assistant" && ["error", "aborted"].includes(message.stopReason));
-  const visibleNative = visibleFlueMessages(native, localError);
-  const nativeStops = capturedStoppedReplies(visibleNative, localMessages, agent.context.messages);
+  const { messages: visibleNative, hasFailedSubmissions } = visibleFlueMessages(native, localError);
+  // Restored older failures still annotate their matching native text rows.
+  // An earlier incomplete reply must not turn into a finished answer on reload.
+  const failureCandidates = !isRunning && hasFailedSubmissions
+    ? [...localMessages, ...agent.context.messages.slice(legacyMessages.length)] : localMessages;
+  const nativeStops = capturedStoppedReplies(visibleNative, failureCandidates, agent.context.messages);
   const captured = new Set(nativeStops.values());
   const local = mergeConsecutiveAssistantMessages(foldToolResults(captured.size
     ? localMessages.filter(message => !captured.has(message)) : localMessages));

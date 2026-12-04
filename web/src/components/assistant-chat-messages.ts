@@ -119,11 +119,11 @@ export function shouldRenderFlueMessage(message: FlueConversationMessage): boole
 }
 
 /** A resume after failure replaces the failed text, while executed tool results stay visible. */
-export function visibleFlueMessages({ messages, settlements }: FlueConversationState, hasLocalError: boolean): FlueConversationMessage[] {
+export function visibleFlueMessages({ messages, settlements }: FlueConversationState, hasLocalError: boolean) {
   const show = (message: FlueConversationMessage) => shouldRenderFlueMessage(message) && !(hasLocalError && message.settlement);
   const failed = new Set(settlements?.filter(item => item.outcome === "failed" || item.outcome === "aborted")
     .map(item => item.submissionId));
-  if (!failed.size) return messages.filter(show);
+  if (!failed.size) return { messages: messages.filter(show), hasFailedSubmissions: false };
   const visible: FlueConversationMessage[] = [];
   let nextResume = false;
   for (let index = messages.length - 1; index >= 0; index--) {
@@ -133,11 +133,12 @@ export function visibleFlueMessages({ messages, settlements }: FlueConversationS
       const [body] = message.parts;
       nextResume = body?.type === "text" && body.text === "Continue the preserved Keating conversation.";
     }
-    if (nextResume && message.submissionId && failed.has(message.submissionId) && (message.settlement
+    const submission = message.submissionId ?? (message.settlement ? message.signal?.attributes?.submissionId : undefined);
+    if (nextResume && submission && failed.has(submission) && (message.settlement
       || (message.role === "assistant" && message.parts.every(part => part.type === "text" || part.type === "reasoning")))) continue;
     if (show(message)) visible.push(message);
   }
-  return visible.reverse();
+  return { messages: visible.reverse(), hasFailedSubmissions: true };
 }
 
 export function hasUserTextMessage(messages: AgentMessage[], text: string): boolean {

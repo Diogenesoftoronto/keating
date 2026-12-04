@@ -19,7 +19,7 @@ import { modelKey } from "../../lib/model-catalog";
 import { isNotOrganicProvider, notOrganicModelNeedsConsentAfterRefresh, notOrganicModelScopes } from "../../notorganic-provider";
 import { clearPendingChatTurn, rememberChatTurn } from "../../notorganic-provider/pending-chat-turn";
 import type { ChatPanelSetupCallbacks } from "../../types/chat-panel";
-import { prepareMessagesForRetry } from "../session-recovery";
+import { learnerTurnFailedBeforeSubmission, prepareMessagesForRetry } from "../session-recovery";
 import type { AgentHostRefs } from "./host-refs";
 
 type Capture = Pick<PostHog, "capture">;
@@ -41,10 +41,11 @@ export async function retryLastTurn(
   if (agent.context.isStreaming) return;
   const retryMessages = prepareMessagesForRetry(agent.context.messages);
   if (!retryMessages) return;
+  const undelivered = retryMessages.at(-1)?.role === "user" && learnerTurnFailedBeforeSubmission(agent.context.messages.at(-1));
   refs.untrustedSearchProvenanceRef.current = false;
   agent.context.messages = retryMessages;
   refs.analyticsTurnIndexRef.current = retryTurnIndex(retryMessages);
-  await agent.resume(beforeResume);
+  await (undelivered ? agent.sendRestored(beforeResume) : agent.resume(beforeResume));
 }
 
 /** Runs before each learner send: session-start context, lifecycle hook, analytics. */

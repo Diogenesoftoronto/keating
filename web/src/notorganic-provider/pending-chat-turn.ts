@@ -1,5 +1,5 @@
 import type { AgentMessage } from "@earendil-works/pi-agent-core";
-import { INTERRUPTED_RESPONSE_MESSAGE, prepareMessagesForRetry } from "../hooks/session-recovery";
+import { INTERRUPTED_RESPONSE_MESSAGE, learnerTurnFailedBeforeSubmission, prepareMessagesForRetry } from "../hooks/session-recovery";
 
 const KEY = "keating:notorganic-pending-chat-turn";
 /** `undelivered`: the turn never reached Flue (credentials were missing before admission). */
@@ -18,8 +18,8 @@ export function rememberChatTurn(sessionId: string, messages: AgentMessage[]): v
   const message = [...messages].reverse().find(message => message.role === "user");
   if (!message || !("timestamp" in message) || typeof message.timestamp !== "number") return;
   // Do not navigate away if this write fails: the caller surfaces the error.
-  // A trailing learner turn has no model attempt yet; an auth failure leaves an error after it.
-  const undelivered = messages.at(-1) === message;
+  const tail = messages.at(-1);
+  const undelivered = tail === message || learnerTurnFailedBeforeSubmission(tail);
   sessionStorage.setItem(KEY, JSON.stringify({ sessionId, timestamp: message.timestamp, ready: false, undelivered }));
 }
 
