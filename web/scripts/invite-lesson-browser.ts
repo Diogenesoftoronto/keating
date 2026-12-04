@@ -286,6 +286,8 @@ try {
 	await confirmedTab.goto(confirmation.href);
 	if (mailSink) await confirmedTab.getByRole("button", { name: "Confirm email and continue", exact: true }).click();
 	await confirmedTab.waitForURL(url => url.origin === app && url.pathname === "/notorganic/callback" && url.searchParams.get("confirmed") === "1");
+	const exchange = confirmedTab.waitForResponse(response => response.url() === gateway + "/v1/public/token"
+		&& response.request().method() === "POST" && response.ok());
 	await confirmedTab.getByRole("button", { name: "Continue to Keating", exact: true }).click();
 	if (mailSink) {
 		const consent = confirmedTab.locator('form[action="/authorize"] button[name="decision"][value="approve"]');
@@ -294,6 +296,10 @@ try {
 		if (await consent.isVisible()) await consent.click();
 	}
 	await confirmedTab.waitForURL(app + returnTo);
+	const token = await (await exchange).json();
+	assert.equal(typeof token.scope, "string");
+	const grantedScopes = new Set<string>(token.scope.split(/\s+/));
+	for (const scope of INVITE_LESSON_SCOPES) assert.ok(grantedScopes.has(scope), `Missing first-lesson grant: ${scope}`);
 	assert.equal(authorizationRequests.length, 2);
 	assert.notEqual(authorizationRequests[0]?.challenge, authorizationRequests[1]?.challenge);
 	assert.notEqual(authorizationRequests[0]?.callback.search, authorizationRequests[1]?.callback.search);
@@ -330,7 +336,8 @@ try {
 	assert.deepEqual(browserErrors, []);
 	console.log(JSON.stringify({ buildSha, mode: mailSink ? "isolated-stack" : "browser-fixture", model: tutorModels[0],
 		tutorRequests: tutorModels.length, judgementRequests: gatewayRequests.judgement, exchanges: gatewayRequests.token,
-		fixtureRedemptions: mailSink ? undefined : redemptions, skippedSandboxSqlite, visibleLessonReplies: await reply.count(), firstLessonMs }));
+		verifiedLessonScopes: INVITE_LESSON_SCOPES, fixtureRedemptions: mailSink ? undefined : redemptions,
+		skippedSandboxSqlite, visibleLessonReplies: await reply.count(), firstLessonMs }));
 } finally {
 	await browser.close();
 }
