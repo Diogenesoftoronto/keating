@@ -23,7 +23,7 @@ function installBrowser(): void {
 const config = { issuer: "https://provider.test", authorizationUrl: "https://portal.test/authorize", clientId: "https://keating.test/client", redirectUri: "https://keating.test/notorganic/callback", scope: "wallet:read" };
 
 it("requests lesson capabilities during the first chat sign-in and leaves other consent selective", () => {
-	const lesson = { required: ["wallet:read", "infer:text"], requestedScopes: INVITE_LESSON_SCOPES, lessonSignIn: true };
+	const lesson = { required: ["wallet:read", "infer:text"], requestedScopes: INVITE_LESSON_SCOPES, lessonSignIn: true as const };
 	const wallet = { required: ["wallet:read"] };
 	expect(firstChatSignInScopes("/chat?session=old", false, ["wallet:read"])).toEqual(lesson);
 	expect(firstChatSignInScopes("/chat", true, ["wallet:read"])).toEqual(wallet);
