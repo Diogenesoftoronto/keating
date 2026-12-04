@@ -205,6 +205,8 @@ const CHAT_TYPE_ERROR = /Cannot read properties of undefined \(reading 'Chat'\)/
 /** What a failed route import may itself log. The TypeError of KQ-015 is allowed only where another test asserts it. */
 function allowFailedImport(guard: Guard) {
   guard.allow(/Failed to fetch dynamically imported module: http:\/\/127\.0\.0\.1:\d+\/assets\//, 'the import this test makes fail');
+  // The same failed import when Vite's stylesheet preload loses the race first (KP, 1c2db8ae case 3 under 759a8edb).
+  guard.allow(/Unable to preload CSS for http:\/\/127\.0\.0\.1:\d+\/assets\/[^\s/]+\.css\b/, 'the import this test makes fail, failing on its stylesheet first');
   guard.allow(CHAT_TYPE_ERROR, 'KQ-015, asserted by "PW3: that refresh happens without an application error"');
 }
 
