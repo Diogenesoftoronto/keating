@@ -77,6 +77,8 @@ export interface AuthorityOptions {
 	models?: string[];
 	/** Answer /authorize with this OAuth error code (contract v2 §2.3: 303 to the callback with state, error, error_description, support_id). */
 	authorizeError?: string;
+	/** Answer /authorize with a JSON error body instead of a redirect (contract v2 §2.5: invitation_unavailable is 503 JSON at consent). */
+	authorizeJsonError?: { status: number; code: string };
 	/** Answer the token exchange with this structured error (contract v2 §2.3 token hop). */
 	tokenError?: { status: number; code: string; category?: string };
 }
@@ -127,7 +129,7 @@ export class FixtureAuthority {
 	exchanges = 0;
 	redemptions = 0;
 	confirmed = true;
-	options: Required<Omit<AuthorityOptions, "invite" | "authorizeError" | "tokenError">> & Pick<AuthorityOptions, "invite" | "authorizeError" | "tokenError">;
+	options: Required<Omit<AuthorityOptions, "invite" | "authorizeError" | "authorizeJsonError" | "tokenError">> & Pick<AuthorityOptions, "invite" | "authorizeError" | "authorizeJsonError" | "tokenError">;
 	/** Query parameters of every /authorize request, in order. */
 	readonly authorizations: URLSearchParams[] = [];
 	/** The app origin the browser is using; set by the test fixture. */
@@ -226,6 +228,10 @@ export class FixtureAuthority {
 			if (this.options.invite && params.get("invite") !== this.options.invite) this.failures.push(`authorize: invite ${params.get("invite") ? "mismatch" : "missing"}`);
 			if (params.get("code_challenge_method") !== "S256") this.failures.push("authorize: PKCE method is not S256");
 			const supportId = `sup_fixture_${randomUUID().slice(0, 8)}`;
+			if (this.options.authorizeJsonError) {
+				const { status, code } = this.options.authorizeJsonError;
+				return json({ error: { code, category: "invite", message: `fixture ${code}`, supportId, app: "keating" }, code, message: `fixture ${code}` }, status);
+			}
 			if (this.options.authorizeError) {
 				callback.searchParams.set("error", this.options.authorizeError);
 				callback.searchParams.set("error_description", `fixture ${this.options.authorizeError}`);
