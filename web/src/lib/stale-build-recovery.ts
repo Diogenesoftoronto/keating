@@ -1,18 +1,20 @@
+import { cursorBusy } from "../design-system/cursors/preference";
+
 const RECOVERY_PREFIX = "keating:stale-build-recovery";
-
-function appVersion(): string {
-	return String(import.meta.env.APP_VERSION ?? "dev");
-}
-
-function recoveryKey(): string {
-	return `${RECOVERY_PREFIX}:${appVersion()}:${window.location.pathname}`;
-}
+const CONNECTION_NOTICE = "This part needs a connection. Go online and try again.";
+const WORK_NOTICE = "Finish your work before reloading this page to update Keating.";
+const NOTICE_ID = "keating-build-recovery-notice";
+// Fields the learner has typed into in this document. Only connected ones can
+// still hold text: an unmounted editor's content is already gone, and the
+// composer keeps no draft outside its mounted panel.
+const editedFields = new Set<Element>();
+let pending: Promise<boolean> | undefined;
 
 function errorMessage(error: unknown): string {
 	if (error instanceof Error) return `${error.name} ${error.message}`.trim();
 	if (typeof error === "string") return error;
 	try {
-		return JSON.stringify(error);
+		return JSON.stringify(error) ?? String(error);
 	} catch {
 		return String(error);
 	}
@@ -31,34 +33,107 @@ export function isStaleBuildError(error: unknown): boolean {
 	);
 }
 
-async function clearBrowserBuildState(): Promise<void> {
-	const registrations =
-		"serviceWorker" in navigator ? await navigator.serviceWorker.getRegistrations() : [];
-	await Promise.allSettled(registrations.map((registration) => registration.unregister()));
+function moduleEntry(doc: Document): URL | null {
+	const src = doc.querySelector('script[type="module"][src]')?.getAttribute("src");
+	if (!src) return null;
+	const url = new URL(src, window.location.origin);
+	return url.origin === window.location.origin ? url : null;
+}
 
-	if ("caches" in window) {
-		const cacheNames = await caches.keys();
-		await Promise.allSettled(cacheNames.map((name) => caches.delete(name)));
+function showNotice(message: string): void {
+	if (!document.body) return;
+	let notice = document.getElementById(NOTICE_ID);
+	if (!notice) {
+		notice = document.createElement("p");
+		notice.id = NOTICE_ID;
+		notice.className = "app-status-recovery-notice";
+		notice.setAttribute("role", "status");
+		document.body.append(notice);
+	}
+	notice.textContent = message;
+}
+
+function fieldHasText(field: Element): boolean {
+	if ("value" in field && typeof field.value === "string") return field.value.trim() !== "";
+	return (field.textContent ?? "").trim() !== "";
+}
+
+function hasOpenWork(): boolean {
+	// A reply still arriving, unsent composer text or a pending attachment, or any
+	// other field the learner has typed into that still holds text.
+	if (cursorBusy()) return true;
+	const composer = document.querySelector("[data-composer-field] textarea");
+	if (composer && fieldHasText(composer)) return true;
+	if (document.querySelector('[data-composer-field] [title="Remove attachment"]')) return true;
+	for (const field of editedFields) {
+		if (!field.isConnected) editedFields.delete(field);
+		else if (fieldHasText(field)) return true;
+	}
+	return false;
+}
+
+async function replacementEntryIsReachable(current: URL): Promise<boolean> {
+	const signal = AbortSignal.timeout(12_000);
+	const options = { cache: "no-store", redirect: "error", signal } as const;
+	const token = Date.now().toString(36);
+	const documentUrl = new URL("/index.html", window.location.origin);
+	// An exact precache match could return the old shell even with no-store.
+	documentUrl.searchParams.set("keating-build-check", token);
+	const shell = await fetch(documentUrl, options);
+	if (!shell.ok || !/^text\/html\b/i.test(shell.headers.get("content-type") ?? "")) return false;
+	const next = moduleEntry(new DOMParser().parseFromString(await shell.text(), "text/html"));
+	if (!next || next.href === current.href) return false;
+	next.searchParams.set("keating-build-check", token);
+	const entry = await fetch(next, options);
+	if (!entry.ok || !/^(?:text|application)\/(?:javascript|ecmascript)\b/i.test(entry.headers.get("content-type") ?? "")) return false;
+	return (await entry.arrayBuffer()).byteLength > 0;
+}
+
+async function attemptRecovery(): Promise<boolean> {
+	if (!navigator.onLine) {
+		showNotice(CONNECTION_NOTICE);
+		return false;
+	}
+	if (hasOpenWork()) {
+		showNotice(WORK_NOTICE);
+		return false;
+	}
+	try {
+		const current = moduleEntry(document);
+		if (!current) {
+			showNotice(CONNECTION_NOTICE);
+			return false;
+		}
+		const key = `${RECOVERY_PREFIX}:${current.href}`;
+		if (sessionStorage.getItem(key)) {
+			showNotice(CONNECTION_NOTICE);
+			return false;
+		}
+		if (!await replacementEntryIsReachable(current) || !navigator.onLine) {
+			showNotice(CONNECTION_NOTICE);
+			return false;
+		}
+		if (hasOpenWork()) {
+			showNotice(WORK_NOTICE);
+			return false;
+		}
+		const url = new URL(window.location.href);
+		url.searchParams.set("keating-refresh", Date.now().toString(36));
+		// Navigation already uses network-first HTML. Keep the installed worker,
+		// offline shell, previously downloaded models and the full session URL.
+		sessionStorage.setItem(key, "1");
+		window.location.replace(url.href);
+		return true;
+	} catch {
+		showNotice(CONNECTION_NOTICE);
+		return false;
 	}
 }
 
-function reloadWithCacheBuster(): void {
-	const url = new URL(window.location.href);
-	url.searchParams.set("keating-refresh", Date.now().toString(36));
-	window.location.replace(url.toString());
-}
-
 export async function recoverFromStaleBuild(error: unknown): Promise<boolean> {
-	if (typeof window === "undefined" || typeof navigator === "undefined") return false;
-	if (!isStaleBuildError(error)) return false;
-
-	const key = recoveryKey();
-	if (sessionStorage.getItem(key)) return false;
-	sessionStorage.setItem(key, Date.now().toString());
-
-	await clearBrowserBuildState();
-	reloadWithCacheBuster();
-	return true;
+	if (typeof window === "undefined" || typeof navigator === "undefined" || !isStaleBuildError(error)) return false;
+	pending ??= attemptRecovery().finally(() => { pending = undefined; });
+	return pending;
 }
 
 export async function loadRouteChunk<T>(loader: () => Promise<T>): Promise<T> {
@@ -67,7 +142,7 @@ export async function loadRouteChunk<T>(loader: () => Promise<T>): Promise<T> {
 	} catch (error) {
 		if (await recoverFromStaleBuild(error)) {
 			return new Promise<T>(() => {
-				// The page is being replaced with a cache-busted URL.
+				// Navigation has started. Keep the router from rendering a missing module.
 			});
 		}
 		throw error;
@@ -76,13 +151,22 @@ export async function loadRouteChunk<T>(loader: () => Promise<T>): Promise<T> {
 
 export function installStaleBuildRecovery(): void {
 	if (typeof window === "undefined") return;
-
+	const markEdited = (event: Event) => {
+		const target = event.target;
+		if (!(target instanceof Element)) return;
+		const field = target.closest("textarea, input, [contenteditable]:not([contenteditable=\"false\"])");
+		if (field && !(field instanceof HTMLInputElement && ["button", "submit", "reset", "checkbox", "radio", "range", "color"].includes(field.type))) editedFields.add(field);
+	};
+	for (const type of ["input", "change", "compositionstart"]) {
+		window.addEventListener(type, markEdited, { capture: true });
+	}
+	window.addEventListener("online", () => document.getElementById(NOTICE_ID)?.remove());
 	window.addEventListener("vite:preloadError", (event) => {
-		event.preventDefault();
 		const payload = (event as Event & { payload?: unknown }).payload;
-		void recoverFromStaleBuild(payload ?? new Error("Vite preload failed"));
+		// Vite must reject the import so loadRouteChunk can await this same
+		// recovery. Cancelling this event makes the module resolve to undefined.
+		void recoverFromStaleBuild(payload);
 	});
-
 	window.addEventListener("unhandledrejection", (event) => {
 		if (!isStaleBuildError(event.reason)) return;
 		event.preventDefault();

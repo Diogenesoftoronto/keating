@@ -26,6 +26,18 @@ type NodePodBootDependencies = Pick<Awaited<ReturnType<typeof loadNodePodBootDep
 // Baseline content for diff computation
 const baselineContent = new Map<string, string>();
 let bootFileCount = 0;
+let needsOnlineSetup = false;
+
+export function nodePodBootFailureMessage(fallback: string): string {
+	return needsOnlineSetup ? "Go online once to set up the sandbox, then try again." : fallback;
+}
+
+export function isInstalledSandboxWorker(
+	controller: Pick<ServiceWorker, "state" | "scriptURL"> | null | undefined,
+	origin: string,
+): boolean {
+	return controller?.state === "activated" && controller.scriptURL === new URL("/sw.js", origin).href;
+}
 
 export const NODEPOD_LOCAL_ENDPOINT = "nodepod://local";
 
@@ -45,6 +57,7 @@ export async function bootNodePod(loadDependencies: () => Promise<NodePodBootDep
 	if (nodePodBootPromise) return nodePodBootPromise;
 
 	const generation = bootGeneration;
+	needsOnlineSetup = false;
 	const attempt = (async () => {
 		let pod: Nodepod | null = null;
 		let closeRepository: (() => void) | null = null;
@@ -57,10 +70,15 @@ export async function bootNodePod(loadDependencies: () => Promise<NodePodBootDep
 			const { Nodepod, NODEPOD_BOOT_FILES, openSandboxRepo, closeSandboxRepo } = await loadDependencies();
 			checkActive();
 			stage = "starting sandbox";
+			const installed = import.meta.env?.PROD && typeof location !== "undefined"
+				&& isInstalledSandboxWorker(navigator.serviceWorker?.controller, location.origin);
 			pod = await Nodepod.boot({
 				files: {},
 				workdir: "/workspace",
 				swUrl: import.meta.env?.PROD ? "/sw.js" : "/__sw__.js",
+				// Its script identity is already known. The SDK still registers the
+				// worker, waits for readiness and establishes its authenticated channel.
+				...(installed ? { skipSWPreflight: true } : {}),
 			});
 			checkActive();
 			stage = "populating workspace";
@@ -144,6 +162,10 @@ globalThis.assertEq = assertEq;
 			console.log("[nodepod] Booted successfully with", bootFileCount, "source files, instanceId:", pod.instanceId);
 			return pod;
 		} catch (err) {
+			if (generation === bootGeneration && typeof navigator !== "undefined" && navigator.onLine === false) {
+				needsOnlineSetup = stage === "loading modules"
+					|| (stage === "starting sandbox" && err instanceof Error && err.name === "NodepodSWSetupError");
+			}
 			// Keep the original error object: Firefox's terse TypeErrors are only
 			// actionable with their stack and the initialization stage attached.
 			console.warn(`[nodepod] Boot failed during ${stage}:`, err);

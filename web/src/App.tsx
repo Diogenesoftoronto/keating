@@ -142,7 +142,7 @@ import {
   loadKeatingUiSettings,
   subscribeKeatingUiSettings,
 } from "./keating/ui-settings";
-import { loadRouteChunk } from "./lib/stale-build-recovery";
+import { isStaleBuildError, loadRouteChunk } from "./lib/stale-build-recovery";
 import { desktopMarketingUrl, isDesktopShell } from "./lib/desktop-navigation";
 import { hostedNavigationHref } from "./lib/hosted-navigation";
 import { tutorialRedirectBeforeLoad } from "./lib/tutorial-redirect";
@@ -438,7 +438,7 @@ function RouteFailure({ error, reset }: ErrorComponentProps) {
   const currentRouter = useRouter();
   const statusCode = Number((error as { status?: number; statusCode?: number }).status
     ?? (error as { statusCode?: number }).statusCode);
-  const status = typeof navigator !== "undefined" && !navigator.onLine ? "offline"
+  const status = (typeof navigator !== "undefined" && !navigator.onLine) || isStaleBuildError(error) ? "offline"
     : statusCode === 403 ? "403" : statusCode === 404 ? "404" : "500";
   return <AppStatusScreen status={status} onRetry={() => {
     reset();

@@ -56,3 +56,19 @@
 }
 html[data-motion="reduce"] .app-status__action:active { transform: none; }
 html[data-motion="reduce"] .app-status__screen-static { animation: none; }
+
+.app-status-recovery-notice {
+	position: fixed;
+	z-index: 1000;
+	inset-inline: 1rem;
+	bottom: 1rem;
+	margin: 0 auto;
+	width: fit-content;
+	max-width: calc(100% - 2rem);
+	padding: .65rem 1rem;
+	border: 1px solid var(--border);
+	border-radius: .5rem;
+	background: var(--background, Canvas);
+	color: var(--foreground, CanvasText);
+	pointer-events: none;
+}

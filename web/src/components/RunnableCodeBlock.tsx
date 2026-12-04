@@ -6,6 +6,7 @@ import { Button, IconButton, Loading } from "../design-system/kit";
 
 import {
 	bootNodePod,
+	nodePodBootFailureMessage,
 	isNodePodActive,
 	nodePodRunScript,
 	transpileTsToJs,
@@ -252,7 +253,7 @@ export function RunnableCodeBlock({
 			}
 			if (!isNodePodActive()) {
 				const pod = await bootNodePod();
-				if (!pod) throw new Error("NodePod could not boot in this browser session.");
+				if (!pod) throw new Error(nodePodBootFailureMessage("NodePod could not boot in this browser session."));
 			}
 			const prepared = await prepareRunnableCode(editableCode, language);
 			const session = await nodePodRunScript(prepared.code, prepared.filename);

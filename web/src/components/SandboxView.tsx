@@ -12,7 +12,7 @@ import { DesktopWorkspacePanel } from "./DesktopWorkspacePanel";
 import { isDesktopNativeRuntime } from "../lib/desktop-native";
 
 import { nodePodControlAction } from "../keating/agent-runtime";
-import { bootNodePod, teardownNodePod } from "../keating/nodepod-runtime";
+import { bootNodePod, nodePodBootFailureMessage, teardownNodePod } from "../keating/nodepod-runtime";
 import "@xterm/xterm/css/xterm.css";
 import { SandboxActivityPanel } from "./sandbox/SandboxActivityPanel";
 import { SandboxFilesPanel } from "./sandbox/SandboxFilesPanel";
@@ -44,6 +44,7 @@ export function SandboxView({
 }) {
   const dialogRef = useRef<HTMLDialogElement>(null);
   const [booting, setBooting] = useState(false);
+  const [bootError, setBootError] = useState("");
   const [activeTab, setActiveTab] = useState<TabId>("status");
   const [isTabPending, startTabTransition] = useTransition();
   const [nativeDirty, setNativeDirty] = useState(false);
@@ -104,15 +105,18 @@ export function SandboxView({
 
   const handleBoot = useCallback(async () => {
     setBooting(true);
+    setBootError("");
     const started = performance.now();
     try {
       const pod = await bootNodePod();
-      if (!pod) throw new Error("NodePod could not start. Try again or check Activity.");
+      if (!pod) throw new Error(nodePodBootFailureMessage("NodePod could not start. Try again or check Activity."));
       createAndAttachTerminal();
       await refreshConfig();
       pushEvent("status", "bootNodePod", true, { mode: "booted" }, Math.round(performance.now() - started));
     } catch (e) {
-      pushEvent("status", "bootNodePod", false, { error: errorMessage(e) }, Math.round(performance.now() - started));
+      const message = errorMessage(e);
+      setBootError(message);
+      pushEvent("status", "bootNodePod", false, { error: message }, Math.round(performance.now() - started));
     } finally {
       setBooting(false);
     }
@@ -168,6 +172,7 @@ export function SandboxView({
           </div>
         </div>
 
+        {bootError && !nodePodActive && <p role="alert" className="runtime-error">{bootError}</p>}
         <nav className="runtime-navigation" aria-label="Runtime views">
           {availableTabs.map((tab) => (
             <button type="button" key={tab.id} disabled={tab.disabled} onClick={() => startTabTransition(() => setActiveTab(tab.id))} aria-pressed={activeTab === tab.id} className="runtime-nav-button" title={tab.disabled ? "Start NodePod to open " + tab.label.toLowerCase() : undefined}>{tab.icon}<span>{tab.label}</span></button>
