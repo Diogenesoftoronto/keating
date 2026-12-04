@@ -1,5 +1,8 @@
 import { describe, expect, it } from "bun:test";
 import { IDBFactory } from "fake-indexeddb";
+import { withTeachingDraftGate } from "../keating/judgement/draft-gate";
+import { readHostedFailure } from "../notorganic-provider/gateway-failure";
+import { answerDraftGateReview } from "./helpers/teaching-draft-judge";
 import { INVITE_LESSON_SCOPES, confirmationInviteFailure, firstChatSignInScopes, gatewayAuthorizationFailure, inviteEntry } from "../notorganic-provider/authorization-contract";
 import { NotOrganicPublicClient, publicClientConfig, publicClientMaxCostMicrousd, safeAuthorizationReturnTo } from "../notorganic-provider/public-client";
 import { NOTORGANIC_DEFAULT_MODEL, NOTORGANIC_SOL_MODEL, notOrganicModelNeedsConsent, notOrganicModelScopes } from "../notorganic-provider";
@@ -365,7 +368,12 @@ describe("Not Organic public client", () => {
 		expect(client.getSession()?.accessToken).toBe("short-lived");
 	});
 
-	it("stops unproven renewal across protected reads, a reopened client and explicit reconnection", async () => {
+	it.each([
+		["missing proof", { email_verified: undefined }],
+		["invalid token lifetime with a proof", { expires_in: 0 }],
+		["malformed rotated device token", { refresh_expires_in: 0 }],
+		["empty success", null],
+	] as const)("blocks renewal across reads and reconnects after %s", async (_case, payload) => {
 		installBrowser();
 		let renewals = 0;
 		let signIns = 0;
@@ -375,7 +383,7 @@ describe("Not Organic public client", () => {
 			if (path === "/v1/public/token") return deviceToken(`verified-access-${++signIns}`, `verified-refresh-${signIns}`);
 			if (path === "/v1/public/device/token") {
 				renewals++;
-				return Response.json({ ...await deviceToken("unproven-access", "unproven-refresh").json(), email_verified: undefined }, {
+				return Response.json(payload && { ...await deviceToken("unproven-access", "unproven-refresh").json(), ...payload }, {
 					headers: { "x-notorganic-support-id": "fixture_recovery" },
 				});
 			}
@@ -402,6 +410,58 @@ describe("Not Organic public client", () => {
 		expect(reopened.getSession()?.accessToken).toBe("verified-access-2");
 		expect((await reopened.request("/v1/account")).ok).toBe(true);
 		expect(authorizedReads).toBe(1);
+	});
+
+
+	it.each(["normal storage", "write blocked", "write and removal blocked"] as const)("preserves the first tutor failure and its owner in %s", async storageState => {
+		installBrowser();
+		let renewals = 0;
+		let tutorRequests = 0;
+		const client = new NotOrganicPublicClient(config, stubFetch(async input => {
+			const path = new URL(String(input)).pathname;
+			if (path === "/v1/public/token") return deviceToken("proven-access", "proven-refresh");
+			if (path === "/v1/public/device/token") {
+				renewals++;
+				return Response.json({ ...await deviceToken("unproven-access", "unproven-refresh").json(), email_verified: undefined }, {
+					headers: { "x-notorganic-support-id": "first_failure" },
+				});
+			}
+			throw new Error(`Unexpected path ${path}`);
+		}));
+		await client.completeAuthorization(callback(await client.authorizationUrl("/chat")));
+		expireAccess();
+		const owner = client.turnOwner();
+		expect(owner).toBeTruthy();
+		const storage = localStorage;
+		const removeItem = storage.removeItem.bind(storage);
+		if (storageState !== "normal storage") {
+			storage.setItem = () => { throw new DOMException("Fixture storage quota", "QuotaExceededError"); };
+			if (storageState === "write and removal blocked") storage.removeItem = () => { throw new DOMException("Fixture storage is read-only", "SecurityError"); };
+		}
+		const learner = { role: "user", content: "Could you explain equivalent fractions?", timestamp: 42 } as const;
+		const draft = withTeachingDraftGate(async () => {
+			await client.headersFor("POST", `${config.issuer}/v1/responses`);
+			tutorRequests++;
+			throw new Error("Inference was unexpectedly authorized.");
+		}, {
+			sessionId: "unproven-tutor", basePrompt: () => "Teach clearly.", makeCaller: () => async request => answerDraftGateReview(request),
+			triage: false, maxAttempts: 1,
+			requestIdentity: () => JSON.stringify([learner.timestamp, client.turnOwner()]),
+		});
+		const stream = await draft(NOTORGANIC_DEFAULT_MODEL, { systemPrompt: "Teach clearly.", messages: [learner] });
+		const result = await stream.result();
+		expect(result.stopReason).toBe("error");
+		expect(readHostedFailure(result.errorMessage)).toMatchObject({ code: "verification_proof_missing", supportId: "first_failure" });
+		expect(client.getSession()).toBeNull();
+		expect(renewals).toBe(1);
+		expect(tutorRequests).toBe(0);
+		expect(client.turnOwner()).toBe(owner);
+		await expect(client.request("/v1/wallet")).rejects.toMatchObject({ code: "verification_unknown", supportId: "first_failure" });
+		expect(renewals).toBe(1);
+		storage.removeItem = removeItem;
+		await client.signOut();
+		expect(client.turnOwner()).toBeNull();
+		expect(await client.activeSession()).toBeNull();
 	});
 
 	it.each(["issuer", "clientId", "redirectUri"] as const)("binds the callback to its original %s without consuming the valid transaction", async (field) => {

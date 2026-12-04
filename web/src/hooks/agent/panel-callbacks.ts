@@ -125,7 +125,11 @@ function credentialCallbacks({
         && modelKey(agent.context.model) === sourceModel;
       if (!isCurrent()) return false;
       if (provider === "browser") return true;
-      const needsModelConsent = await notOrganicModelNeedsConsentAfterRefresh(agent.context.model);
+      const needsModelConsent = await notOrganicModelNeedsConsentAfterRefresh(agent.context.model).catch(error => {
+        const failure = rejectedHostedRequest(error);
+        if (failure) throw new Error(failure.message);
+        throw error;
+      });
       if (!isCurrent()) return false;
       const apiKey = await getProviderApiKey(provider);
       if (!isCurrent()) return false;

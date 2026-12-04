@@ -4,6 +4,7 @@ import { IDBFactory } from "fake-indexeddb";
 import { promptKeatingApiKey } from "../components/KeatingApiKeyPromptDialog";
 import { changeChatModel } from "../hooks/agent/chat-model";
 import { sessionPanelCallbacks, reattachedPanelCallbacks } from "../hooks/agent/panel-callbacks";
+import { readHostedFailure } from "../notorganic-provider/gateway-failure";
 import { beginNotOrganicAuthorization, NOTORGANIC_DEFAULT_MODEL, NOTORGANIC_SOL_MODEL, notOrganicModelScopes, notOrganicPublicClient } from "../notorganic-provider";
 import {
 	closeNotOrganicPrompt,
@@ -194,6 +195,33 @@ describe("Not Organic auth recovery", () => {
     });
     expect(await callbacks.onApiKeyRequired!("notorganic")).toBe(true);
     expect(refreshes).toBe(1);
+    expect(getActiveNotOrganicPrompt()).toBeNull();
+    expect(authorizedUrl).toBeUndefined();
+  });
+
+  it("surfaces the first unproven proactive renewal as hosted recovery", async () => {
+    localStorage.setItem("keating.notorganic.session", JSON.stringify({ accessToken: "old-access", expiresAt: Date.now() + 300_000,
+      refreshToken: "old-refresh", refreshExpiresAt: Date.now() + 300_000, scope: "infer:balanced" }));
+    let refreshes = 0;
+    globalThis.fetch = (async () => {
+      refreshes++;
+      return Response.json({ access_token: "renewed", token_type: "DPoP", expires_in: 300, scope: "infer:balanced infer:text",
+        refresh_token: "new-refresh", refresh_expires_in: 86400 });
+    }) as unknown as typeof fetch;
+    const agent = { context: { model: NOTORGANIC_DEFAULT_MODEL, messages: [] } } as unknown as Parameters<typeof sessionPanelCallbacks>[0]["agent"];
+    const callbacks = sessionPanelCallbacks({
+      refs: callbackRefs(agent), agent,
+      posthog: { capture: () => undefined }, conversationRuntime: () => null,
+      applyThinkingLevel: () => {}, openModelSelector: () => {}, openImageModelSelector: () => {},
+      forkSession: async () => {}, sessionId: "learner-session", ensureSessionStartContext: async () => {},
+      persistSnapshot: async () => { throw new Error("No redirect should be prepared"); }, saveLocalMessages: async () => {},
+    });
+    for (let attempt = 0; attempt < 2; attempt++) {
+      const failure = await callbacks.onApiKeyRequired!("notorganic").then(() => null, (error: Error) => readHostedFailure(error.message));
+      expect(failure).toMatchObject({ code: "verification_proof_missing" });
+      expect(refreshes).toBe(1);
+    }
+    expect(notOrganicPublicClient()?.getSession()).toBeNull();
     expect(getActiveNotOrganicPrompt()).toBeNull();
     expect(authorizedUrl).toBeUndefined();
   });

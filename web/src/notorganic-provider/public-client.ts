@@ -44,7 +44,7 @@ export interface NotOrganicProviderSession {
 }
 
 interface UnprovenRefresh {
-	unprovenRefresh: { issuer: string; supportId?: string };
+	unprovenRefresh: { issuer: string; owner: string; supportId?: string };
 }
 
 interface AuthorizationTransaction {
@@ -91,6 +91,7 @@ const DPOP_KEY = "browser-dpop";
 const DEVICE_NAME = "Keating web";
 const REFRESH_MARGIN = 15_000;
 const refreshes = new Map<string, Promise<NotOrganicProviderSession | null>>();
+const volatileRenewalRecovery = new WeakMap<Storage, UnprovenRefresh>();
 
 function requestId(): string {
 	return `keating_${crypto.randomUUID()}`;
@@ -142,14 +143,27 @@ function sessionStore(): Storage {
 	return requireBrowserStorage();
 }
 
+function sessionOwner(session: NotOrganicProviderSession): string {
+	// Earlier stored sessions lacked the app-generated login ID. Their access
+	// lifetime still distinguishes them from every new, ID-bearing login.
+	return session.id ?? `legacy:${session.expiresAt}`;
+}
+
 function readSessionRecord(): NotOrganicProviderSession | UnprovenRefresh | null {
 	const storage = sessionStore();
-	const value = storage.getItem(SESSION_KEY);
-	if (!value) return null;
+	const recovery = volatileRenewalRecovery.get(storage);
+	let value: string | null;
+	try { value = storage.getItem(SESSION_KEY); }
+	catch (error) { if (recovery) return recovery; throw error; }
+	if (!value) return recovery ?? null;
 	try {
-		const record = JSON.parse(value);
-		return record && typeof record === "object" ? record : null;
+		const record = JSON.parse(value) as NotOrganicProviderSession | UnprovenRefresh | null;
+		if (!record || typeof record !== "object") return recovery ?? null;
+		if (recovery && !("unprovenRefresh" in record) && sessionOwner(record) === recovery.unprovenRefresh.owner) return recovery;
+		volatileRenewalRecovery.delete(storage);
+		return record;
 	} catch {
+		if (recovery) return recovery;
 		storage.removeItem(SESSION_KEY);
 		return null;
 	}
@@ -161,11 +175,25 @@ function readSession(): NotOrganicProviderSession | null {
 }
 
 function writeSession(session: NotOrganicProviderSession | UnprovenRefresh): void {
-	sessionStore().setItem(SESSION_KEY, JSON.stringify(session));
+	const storage = sessionStore();
+	storage.setItem(SESSION_KEY, JSON.stringify(session));
+	volatileRenewalRecovery.delete(storage);
+}
+
+function stopUnprovenRefresh(recovery: UnprovenRefresh): void {
+	try { writeSession(recovery); }
+	catch {
+		const storage = sessionStore();
+		volatileRenewalRecovery.set(storage, recovery);
+		try { storage.removeItem(SESSION_KEY); }
+		catch { /* The current page still refuses the spent credential. */ }
+	}
 }
 
 function clearSession(): void {
-	sessionStore().removeItem(SESSION_KEY);
+	const storage = sessionStore();
+	storage.removeItem(SESSION_KEY);
+	volatileRenewalRecovery.delete(storage);
 	requireBrowserStorage().removeItem(SESSION_KEY);
 }
 
@@ -336,12 +364,16 @@ export function publicClientMaxCostMicrousd(env: Record<string, string | undefin
 	return configured;
 }
 
+function hasDeviceRefreshCredential(token: Partial<NotOrganicPublicToken>): boolean {
+	return typeof token.refresh_token === "string" && !!token.refresh_token
+		&& typeof token.refresh_expires_in === "number" && Number.isFinite(token.refresh_expires_in) && token.refresh_expires_in > 0;
+}
+
 function sessionFromToken(token: Partial<NotOrganicPublicToken>, base: Pick<NotOrganicProviderSession, "id" | "returnTo" | "refreshToken" | "refreshExpiresAt">): NotOrganicProviderSession | null {
 	if (typeof token.access_token !== "string" || !token.access_token || token.token_type !== "DPoP"
 		|| typeof token.expires_in !== "number" || !Number.isFinite(token.expires_in) || token.expires_in <= 0) return null;
 	const now = Date.now();
-	const rotated = typeof token.refresh_token === "string" && !!token.refresh_token
-		&& typeof token.refresh_expires_in === "number" && Number.isFinite(token.refresh_expires_in) && token.refresh_expires_in > 0;
+	const rotated = hasDeviceRefreshCredential(token);
 	return {
 		accessToken: token.access_token,
 		expiresAt: now + token.expires_in * 1_000,
@@ -436,6 +468,15 @@ export class NotOrganicPublicClient {
 		return session;
 	}
 
+	/** Same owner while an in-flight lesson reports a failed renewal. No capability is exposed. */
+	turnOwner(): string | null {
+		const current = readSessionRecord();
+		if (!current) return null;
+		if ("unprovenRefresh" in current) return current.unprovenRefresh?.issuer === this.config.issuer ? current.unprovenRefresh.owner : null;
+		const now = Date.now();
+		return accessValid(current, now) || refreshValid(current, now) ? sessionOwner(current) : null;
+	}
+
 	/** Renewal succeeded without the proof required to use either returned credential. */
 	async unprovenRefreshFailure() {
 		const current = readSessionRecord();
@@ -502,15 +543,16 @@ export class NotOrganicPublicClient {
 			clearSession();
 			return null;
 		}
-		const next = response.ok && token ? sessionFromToken(token, current) : null;
-		if (!next) throw new NotOrganicPublicClientError("Not Organic could not renew your session. Check your connection and try again.");
-		const tokenFailure = authorizationTokenFailure(token, failureOptions);
+		if (!response.ok) throw new NotOrganicPublicClientError(failureOptions.fallback);
+		const next = token && sessionFromToken(token, current);
+		const validRotation = token && (!(Object.hasOwn(token, "refresh_token") || Object.hasOwn(token, "refresh_expires_in")) || hasDeviceRefreshCredential(token));
+		const tokenFailure = authorizationTokenFailure(next && validRotation ? token : null, failureOptions);
 		if (readSession()?.refreshToken !== refreshToken) return this.getSession();
-		if (tokenFailure) {
+		if (!next || tokenFailure) {
 			// A successful response may already have rotated the old credential.
 			// Preserve only the safe recovery reference across reloads and tabs.
-			writeSession({ unprovenRefresh: { issuer: this.config.issuer, supportId: tokenFailure.supportId } });
-			throw tokenFailure;
+			stopUnprovenRefresh({ unprovenRefresh: { issuer: this.config.issuer, owner: sessionOwner(current), supportId: tokenFailure?.supportId } });
+			throw tokenFailure ?? new NotOrganicPublicClientError(failureOptions.fallback);
 		}
 		writeSession(next);
 		return next;
