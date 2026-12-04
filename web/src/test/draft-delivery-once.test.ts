@@ -307,6 +307,20 @@ describe("one final delivered reply", () => {
     expectOneFinalMatchingScreen(events, result);
   });
 
+  test("a turn where every private generation hits the output limit names the reason without publishing a draft", async () => {
+    let attempts = 0;
+    const run = gate(() => {
+      attempts++;
+      return scripted("A private unfinished explanation", "length");
+    }, { triage: false, maxAttempts: 3, makeCaller: () => async request => answerDraftGateReview(request) });
+    const { events, result } = await drain(await run(MODEL, context("Explain how similar triangles work.")));
+    expect(attempts).toBeGreaterThan(1);
+    expect(result.stopReason).toBe("error");
+    expect(result.errorMessage).toContain("reached its output limit");
+    expect(textOf(result)).toBe("");
+    expectOneFinalMatchingScreen(events, result);
+  });
+
   test("an unverified reply at the output limit publishes its partial text with retry", async () => {
     const run = gate((() => scripted("The diagram labels the horizontal axis", "length")) as StreamFn);
     const input: Context = { messages: [{ role: "user", timestamp: 1, content: [

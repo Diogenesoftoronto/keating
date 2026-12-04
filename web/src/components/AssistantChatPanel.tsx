@@ -173,6 +173,7 @@ import { RetryResponseButton } from "./RetryResponseButton";
 import { Button as RecoveryButton } from "../design-system/kit";
 import { FailedResponseRecovery } from "./FailedResponseRecovery";
 import { readHostedFailure } from "../notorganic-provider/gateway-failure";
+import { TUTOR_OUTPUT_LIMIT_NOTICE } from "../keating/judgement/draft-failure";
 import { NotOrganicCreditRecovery } from "./NotOrganicCreditRecovery";
 import { ProviderAuthRecovery } from "./ProviderAuthRecovery";
 import { ErrorDiagnosticsActions } from "./ErrorDiagnosticsActions";
@@ -4406,6 +4407,7 @@ function AssistantMessage({
   const failureMessage = useAuiState(({ message }) => message.metadata.custom?.keatingFailureMessage as string | undefined);
   const failedLastTurn = useAuiState(({ message }) => message.metadata.custom?.keatingFailedLastTurn === true);
   const hostedFailure = provider === "notorganic" && llmFailure ? readHostedFailure(failureMessage) : undefined;
+  const outputLimit = failureMessage?.startsWith(TUTOR_OUTPUT_LIMIT_NOTICE) === true;
   const confirmHostedEmail = hostedFailure?.code === "email_not_verified";
   const creditFailure = provider === "notorganic" && !hostedFailure && llmFailure?.category === "billing";
   const retryAttempts = useAuiState(
@@ -4554,9 +4556,9 @@ function AssistantMessage({
                 {retry && <RetryResponseButton onRetry={retry} />}
                 {chooseModel && <RecoveryButton size="sm" onClick={chooseModel}>Choose model</RecoveryButton>}
               </>} diagnostics={diagnostics && <ErrorDiagnosticsActions summary={diagnostics} />}
-            /> : llmFailure ? <FailedResponseRecovery
+            /> : llmFailure ? <FailedResponseRecovery title={outputLimit ? TUTOR_OUTPUT_LIMIT_NOTICE : undefined}
               recovery={creditFailure ? "This response paused because credits were unavailable." : developerMode || !retry ? llmFailure.recovery : undefined}
-              onRetry={retry} onModelSelect={chooseModel} preferModel={llmFailure.category === "model-unavailable"}
+              onRetry={retry} onModelSelect={outputLimit ? undefined : chooseModel} preferModel={llmFailure.category === "model-unavailable"}
               diagnosticsSummary={diagnostics}
             /> : null}
             {developerMode && llmFailure && retryAttempts && retryAttempts > 1 && (

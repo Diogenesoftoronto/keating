@@ -70,7 +70,7 @@ import { WEB_JUDGEMENT_MODEL_ALIAS } from "./transport";
 import { resolveProviderWebSearchRoute } from "../provider-web-search";
 import { markDiagnosticOperation, unmarkDiagnosticOperation } from "./diagnostics";
 import { createWebJudgementRuntime, type WebJudgementRuntime } from "./runtime";
-import { describeDraftFailure } from "./draft-failure";
+import { describeDraftFailure, TUTOR_OUTPUT_LIMIT_NOTICE } from "./draft-failure";
 import { clipForJudge, EARLIER_TOOL_RESULT_CHARS, isLearnerSubmission, learnerMessageForJudge, TOOL_PLACEHOLDER_CHARS } from "./judge-context";
 import { DRAFT_TIME_BUDGET_MS } from "./draft-progress";
 import { SAVED_GRADE_EXPLANATION_NOTICE, withReviewNotice, withUnverifiedContinuation } from "./review-notice";
@@ -797,7 +797,7 @@ export function withTeachingDraftGate(streamModel: StreamFn, options: TeachingDr
         return;
       }
       if (final.stopReason === "length") {
-        const failure: AssistantMessage = { ...final, stopReason: "error", errorMessage: "The tutor reply reached its output limit. Retry to receive a complete answer." };
+        const failure: AssistantMessage = { ...final, stopReason: "error", errorMessage: `${TUTOR_OUTPUT_LIMIT_NOTICE} Retry to receive a complete answer.` };
         const buffered = (unverified || shown) ? policyReply(final).text : "";
         if (buffered.trim()) {
           const text = shown ? withUnverifiedContinuation(shown.text, afterOpening(shown.text, buffered)) : withReviewNotice("unverified", buffered);
@@ -936,7 +936,7 @@ export function withTeachingDraftGate(streamModel: StreamFn, options: TeachingDr
         const failed: AssistantMessage = { ...(final ?? safeMessage("")), content: stage?.message.content ?? [], stopReason: "error",
           errorMessage: !final || final.stopReason === "error"
             ? tutorError(final)
-            : final.stopReason === "length" ? "The tutor reply reached its output limit. Retry to receive a complete answer."
+            : final.stopReason === "length" ? `${TUTOR_OUTPUT_LIMIT_NOTICE} Retry to receive a complete answer.`
               : "The tutor provider returned an empty reply." };
         target.push({ type: "error", reason: "error", error: failed });
         target.end(failed);
