@@ -1,6 +1,6 @@
 import { writeFile } from 'node:fs/promises';
 import type { BrowserContext, Page } from '@playwright/test';
-import { test as base, expect, composer, APP_URL, type Guard } from '../fixtures/test';
+import { test as base, expect, composer, replyBubbles, APP_URL, type Guard } from '../fixtures/test';
 import { reachComposer, send, settled, signIn } from '../fixtures/app';
 import { learnerCall, lesson, oneAnswer } from '../fixtures/chat-helpers';
 import { DEFAULT_LESSON, type FixtureAuthority } from '../fixtures/authority';
@@ -554,7 +554,8 @@ test('case 5: stale build in a lesson with edited code: the edit stops the recov
   await expect.soft(preview, 'open work: the edited code is still shown').toBeVisible({ timeout: 5_000 });
 });
 
-// Activities whose answers KP marks as open work from 66e28dbd on.
+// Activities whose answers KP marks as open work: the scored quiz and shared Quick check from 66e28dbd on,
+// a language round in progress from 1e637862 on.
 
 // A scored quiz in the chat: the tutor's tag opens a "Start Quiz" panel, and answers stay in the renderer until the quiz is submitted.
 const SCORED_QUIZ = {
@@ -582,6 +583,24 @@ const GROUP_REPLY = [
   '```openui id=halves-check',
   'root = LearningSurface([check], "Halves and eighths", "", "ephemeral")',
   `check = Question(${JSON.stringify(GROUP_QUESTIONS)}, "ephemeral", "Comparing fractions")`,
+  '```',
+].join('\n');
+
+// A one-round language practice: nothing is finished yet, so the tapped words are only in the round's state.
+const PRACTICE_ROUNDS = [{
+  id: 'coffee',
+  kind: 'word-order',
+  prompt: 'Build: I want a coffee',
+  tokens: [{ id: 'coffee', label: 'café' }, { id: 'a', label: 'un' }, { id: 'want', label: 'Quiero' }],
+  correctOrder: ['want', 'a', 'coffee'],
+}];
+const PRACTICE_INTRO = 'Here is a short word-order practice.';
+const PRACTICE_REPLY = [
+  PRACTICE_INTRO,
+  '',
+  '```openui id=coffee-practice',
+  'root = LearningSurface([practice], "A little Spanish", "", "ephemeral")',
+  `practice = LanguagePractice("coffee-practice", "A little Spanish", "Spanish", ${JSON.stringify(PRACTICE_ROUNDS)}, "ephemeral")`,
   '```',
 ].join('\n');
 
@@ -620,4 +639,20 @@ test('case 5: stale build in a lesson with a shared Quick check: answers given b
   await expect(previous, 'the Quick check is on screen').toBeVisible({ timeout: 30_000 });
   if (await previous.isEnabled()) await previous.click();
   await expect.soft(choice, 'open work: the chosen answer is still chosen').toBeChecked({ timeout: 5_000 });
+});
+
+test('case 5: stale build in a lesson with a language practice: words tapped in the first round stop the recovery reload', async ({ page, context, release, authority, guard }) => {
+  allowMissingDialog(guard);
+  const seen = await watchRecovery(context, page);
+  await openLesson(page, authority, release, PRACTICE_REPLY, PRACTICE_INTRO);
+  // The copy in the thread: the Materials panel that opens beside it holds its own.
+  const practice = replyBubbles(page).locator('[data-language-practice]');
+  const bank = practice.getByRole('group', { name: 'Word bank' });
+  const sentence = practice.getByRole('group', { name: 'Your sentence' }).getByRole('button');
+  for (const word of ['Quiero', 'un']) await bank.getByRole('button', { name: word, exact: true }).click();
+  await expect(sentence).toHaveText(['Quiero', 'un']);
+
+  await missDialogChunkAcrossDeploy(page, context, release, seen);
+
+  await expect.soft(sentence, 'open work: both tapped words are still in "Your sentence"').toHaveText(['Quiero', 'un'], { timeout: 5_000 });
 });
