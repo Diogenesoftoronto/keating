@@ -211,6 +211,21 @@ test.each(["finish", "stop", "error"] as const)("Flue keeps one visible opening 
       expect(awaiting).toHaveLength(2);
       expect(awaiting.find(row => row.id === "older-answer")?.status?.type).toBe("complete");
       expect(awaiting.find(row => row.id !== "older-answer")?.status).toMatchObject({ reason: mode === "stop" ? "cancelled" : "error" });
+      if (mode === "error") {
+        const split = opening.indexOf(" is ");
+        const text = [opening.slice(0, split), opening.slice(split)];
+        const local = { ...terminal!, content: text.map(part => fauxText(part)) };
+        const durable = { ...nativeAnswer, parts: [
+          { type: "reasoning", text: "Thinking", state: "done" },
+          ...text.map(part => ({ type: "text", text: part, state: "done" })),
+        ] };
+        const context = [...originals.slice(0, -1), local];
+        const withParts = { ...agent, context: { messages: context }, localMessages: [local],
+          getSnapshot: () => ({ conversation: { messages: [...prior, nativeUser, durable] } }) } as unknown as FlueConversation;
+        const reconciled = projectThreadMessages(withParts, context, false, false, undefined).filter(row => row.role === "assistant");
+        expect(reconciled.map(row => row.id)).toEqual(["older-answer", nativeAnswer.id]);
+        expect(reconciled[1]!.status).toMatchObject({ type: "incomplete", reason: "error" });
+      }
     }
   } finally { finishAddition(); await runtime.stop(); }
 }, 15_000);

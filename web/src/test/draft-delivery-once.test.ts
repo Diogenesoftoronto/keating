@@ -171,6 +171,19 @@ describe("one final delivered reply", () => {
     expectOneFinalMatchingScreen(events, result);
   });
 
+  test("an unverified reply at the output limit publishes its partial text with retry", async () => {
+    const run = gate((() => scripted("The diagram labels the horizontal axis", "length")) as StreamFn);
+    const input: Context = { messages: [{ role: "user", timestamp: 1, content: [
+      { type: "text", text: "Explain this diagram." }, { type: "image", data: "fixture", mimeType: "image/png" },
+    ] }] };
+    const { events, result } = await drain(await run(MODEL, input));
+    expect(result.stopReason).toBe("error");
+    expect(result.errorMessage).toContain("Retry to receive a complete answer");
+    expect(textOf(result)).toContain("The diagram labels the horizontal axis");
+    expect(textOf(result)).toContain("<!--keating:review=unverified-->");
+    expectOneFinalMatchingScreen(events, result);
+  });
+
   test("a finished reviewed reply is delivered once, whole", async () => {
     const run = gate((() => scripted("Four factorial is 24.", "done")) as StreamFn, { makeCaller: () => triageJudge(0.9) });
     const { events, result } = await drain(await run(MODEL, context("Derive the gamma function's reflection formula.")));

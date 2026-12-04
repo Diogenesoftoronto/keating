@@ -541,7 +541,7 @@ export function withTeachingDraftGate(stream: StreamFn, options: TeachingDraftGa
       const text = message.content.flatMap(part => part.type === "text" ? [part.text] : []).join("\n");
       delivery = advanceTeachingDelivery(delivery, "reply-committed", { text });
     };
-    const publish = (message: AssistantMessage, activitySelection?: ReleasedActivitySelection) => {
+    const publish = (message: AssistantMessage, activitySelection?: ReleasedActivitySelection, showIncompleteText = false) => {
       const stage = publishedStage;
       if (stage) {
         // The prefix is already visible on this message. A timeout or abort
@@ -549,7 +549,7 @@ export function withTeachingDraftGate(stream: StreamFn, options: TeachingDraftGa
         const part = message.content[0];
         // After a streamed opening the checked reply may also carry its approved tool calls.
         const extendsStage = part?.type === "text" && part.text.startsWith(stage.text) && (stage.opening
-          ? (message.stopReason === "stop" || message.stopReason === "toolUse") && message.content.slice(1).every(next => next.type === "toolCall")
+          ? (message.stopReason === "stop" || message.stopReason === "toolUse" || showIncompleteText) && message.content.slice(1).every(next => next.type === "toolCall")
           : message.stopReason === "stop" && message.content.length === 1);
         message = extendsStage ? { ...message, timestamp: stage.message.timestamp } : {
           ...stage.message, usage: structuredClone(usage),
@@ -573,8 +573,7 @@ export function withTeachingDraftGate(stream: StreamFn, options: TeachingDraftGa
             ...(!aborted && reviewedActiveWork ? { activeWork: reviewedActiveWork } : {}) });
         } catch { /* A receipt cannot change publication. */ }
       }
-      if (message.stopReason === "aborted" || message.stopReason === "error") target.push({ type: "error", reason: message.stopReason, error: message });
-      else {
+      if ((!aborted && message.stopReason !== "error") || showIncompleteText) {
         // Flue's durable history materializes content from block events, not
         // from done.message. Replay only the approved public content after
         // review; private generation events must never reach this stream.
@@ -597,8 +596,9 @@ export function withTeachingDraftGate(stream: StreamFn, options: TeachingDraftGa
             target.push({ type: "toolcall_end", contentIndex, toolCall: part, partial });
           }
         }
-        target.push({ type: "done", reason: message.stopReason === "toolUse" ? "toolUse" : message.stopReason === "length" ? "length" : "stop", message });
       }
+      if (message.stopReason === "aborted" || message.stopReason === "error") target.push({ type: "error", reason: message.stopReason, error: message });
+      else target.push({ type: "done", reason: message.stopReason === "toolUse" ? "toolUse" : message.stopReason === "length" ? "length" : "stop", message });
       target.end(message);
     };
     const stopped = () => !timedOut && (controller.signal.aborted || !ownsTurn());
@@ -764,7 +764,12 @@ export function withTeachingDraftGate(stream: StreamFn, options: TeachingDraftGa
         return;
       }
       if (final.stopReason === "length") {
-        endFailed({ ...final, stopReason: "error", errorMessage: "The tutor reply reached its output limit. Retry to receive a complete answer." });
+        const failure: AssistantMessage = { ...final, stopReason: "error", errorMessage: "The tutor reply reached its output limit. Retry to receive a complete answer." };
+        const buffered = (unverified || shown) ? policyReply(final).text : "";
+        if (buffered.trim()) {
+          const text = shown ? withUnverifiedContinuation(shown.text, afterOpening(shown.text, buffered)) : withReviewNotice("unverified", buffered);
+          publish({ ...failure, content: [{ type: "text", text }] }, undefined, true);
+        } else endFailed(failure);
         return;
       }
       // A provider can "finish" with nothing. Publishing that would leave a blank turn the learner

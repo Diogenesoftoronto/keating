@@ -17,7 +17,7 @@ import type { TeachingAdjustmentController } from "../keating/judgement/teaching
 import { LearningReferenceScope } from "./LearningReferenceLink";
 import { ConstraintPlanChips } from "./ConstraintPlanChips";
 import { PLAN_AROUND_CONSTRAINT_EVENT } from "../keating/learning-intelligence/outlook";
-import { learningMessageId, learningRowSourceIds } from "../keating/learning-intelligence/source-navigation";
+import { learningMessageId, learningMessageText, learningRowSourceIds } from "../keating/learning-intelligence/source-navigation";
 import { observeOpenUIRenderedRow } from "../keating/openui/render-diagnostics";
 import { observeNativeToolCards } from "../keating/openui/native-page-render";
 import { nativeRowOrigins } from "../keating/openui/native-page-evidence";
@@ -3063,7 +3063,7 @@ function capturedStoppedReplies(
 ): Map<string, AgentMessage> {
   const captures = new Map<string, AgentMessage>();
   const stopped = new Set(local.filter(message => message.role === "assistant" && (message.stopReason === "aborted" || message.stopReason === "error")
-    && message.content.length === 1 && message.content[0]?.type === "text" && message.content[0].text.length > 0));
+    && message.content.every(part => part.type === "text") && learningMessageText(message).trim()));
   if (!stopped.size) return captures;
   const stoppedBySource = new Map<string, { message: AgentMessage; learner: string }>();
   let learner: string | undefined;
@@ -3077,13 +3077,14 @@ function capturedStoppedReplies(
   let learnerSources: readonly string[] = [];
   native.forEach((message, index) => {
     if (message.role === "user") { learnerSources = sources[index]!; return; }
-    const part = message.parts[0];
-    if (message.role !== "assistant" || message.parts.length !== 1 || part?.type !== "text") return;
+    if (message.role !== "assistant" || message.parts.some(part => part.type !== "text" && part.type !== "reasoning")) return;
+    const text = learningMessageText(message);
+    if (!text.trim()) return;
     const matching = sources[index]!.flatMap(id => {
       const source = stoppedBySource.get(id);
       const original = source?.message;
       return source && learnerSources.includes(source.learner) && original?.role === "assistant"
-        && original.content[0]?.type === "text" && original.content[0].text === part.text ? [original] : [];
+        && learningMessageText(original) === text ? [original] : [];
     });
     if (matching.length === 1) captures.set(message.id, matching[0]!);
   });

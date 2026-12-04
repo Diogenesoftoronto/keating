@@ -32,6 +32,7 @@ import {
 	isCodexSearchModel,
 	applyGoogleSearchGrounding,
 	applyProviderWebSearch,
+	canObserveNativeSearch,
 	resolveProviderWebSearchRoute,
 } from "../keating/provider-web-search";
 import {
@@ -79,7 +80,7 @@ export function withProviderWebSearch(
 	let signalled = false;
 	const { api } = model;
 	const evidenceFetch = onHostedSearchEvidence
-		&& (api === "openai-responses" || api === "openai-codex-responses" || api === "anthropic-messages")
+		&& canObserveNativeSearch(api)
 		&& resolveProviderWebSearchRoute(model, hasApiKey).kind === "native"
 		? (async (input, init) => {
 			const { observeSearchFetch } = await import("../keating/search/native-search-fetch");
@@ -142,13 +143,16 @@ export function selectAuxiliaryWebSearchModel(
 export async function resolveAuxiliaryWebSearchModel(dependencies: {
 	models?: readonly Model<Api>[];
 	getApiKey?: (provider: string) => Promise<string | undefined>;
+	requireEvidence?: boolean;
 } = {}): Promise<{ model: Model<Api>; apiKey: string } | undefined> {
 	const getApiKey = dependencies.getApiKey ?? getProviderApiKey;
-	const models = dependencies.models ?? [
+	const available = dependencies.models ?? [
 		...AUXILIARY_SEARCH_PROVIDERS.flatMap((provider) => getModels(provider as any) as Model<Api>[]),
 		LUNA_AUXILIARY_SEARCH_MODEL,
 	];
+	const models = dependencies.requireEvidence ? available.filter(model => canObserveNativeSearch(model.api)) : available;
 	for (const provider of AUXILIARY_SEARCH_PROVIDERS) {
+		if (!models.some(model => model.provider === provider)) continue;
 		const apiKey = await getApiKey(provider);
 		if (!apiKey) continue;
 		const model = selectAuxiliaryWebSearchModel(models, new Set([provider]));
@@ -214,6 +218,7 @@ export async function searchWithAuxiliaryModel(query: string, resolved: { model:
 	if (applyProviderWebSearch({}, model, true) === undefined) {
 		throw new Error(`Web search is not supported by ${model.provider}/${model.id}.`);
 	}
+	if (onHostedSearchEvidence && !canObserveNativeSearch(model.api)) throw new Error("Search results cannot be verified for this provider.");
 	const context: Context = {
 		systemPrompt: [
 			"Use the provider's web search capability to answer the research question.",

@@ -15,7 +15,7 @@ import { toModelMessagesWithTime } from "../../keating/flue/model-messages";
 import { withTeachingDraftGate, type ReplyPacingSettings, type TeachingFollowUpTurn } from "../../keating/judgement/draft-gate";
 import { createSlowFollowUpWorker, researchWithSearch, type SlowFollowUpHost } from "../../keating/judgement/slow-follow-up";
 import { searchClaim } from "../../keating/judgement/claim-citation-runtime";
-import { resolveProviderWebSearchRoute, shouldExposeClientWebSearch } from "../../keating/provider-web-search";
+import { canObserveNativeSearch, resolveProviderWebSearchRoute, shouldExposeClientWebSearch } from "../../keating/provider-web-search";
 import type { TeachingDraftSnapshot } from "@keating/learner-contracts";
 import { clearTeachingDraftStatus, projectTeachingDraftSnapshot, publishTeachingDraftContent, publishTeachingDraftStatus } from "../../keating/judgement/draft-status";
 import { rememberTurnReceipt } from "../../keating/judgement/turn-receipts";
@@ -177,7 +177,9 @@ export function createTeachingConversation({
       const apiKey = await getProviderApiKey(model.provider);
       // Hosted search rides inside the model call; otherwise (Not Organic, custom providers) Keating runs the search.
       const clientSearch = shouldExposeClientWebSearch(model);
-      const hostedSearch = !clientSearch && resolveProviderWebSearchRoute(model, Boolean(apiKey)).kind === "native";
+      const hostedSearch = !clientSearch && canObserveNativeSearch(model.api)
+        && resolveProviderWebSearchRoute(model, Boolean(apiKey)).kind === "native";
+      if (!clientSearch && !hostedSearch) return null;
       let hostedSearchExecuted = false;
       return researchWithSearch(prompt, {
         hostedSearchExecuted: () => hostedSearchExecuted,

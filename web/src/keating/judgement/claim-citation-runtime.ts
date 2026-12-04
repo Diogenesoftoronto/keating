@@ -40,13 +40,14 @@ export async function searchClaim(query: string, signal: AbortSignal) {
     if (!hosted.ready) return null;
     text = await searchNotOrganicWeb(hosted.client, query, signal, undefined, async () => false);
   } else {
-    const own = await resolveAuxiliaryWebSearchModel();
+    const own = await resolveAuxiliaryWebSearchModel({ requireEvidence: true });
     if (!own) return null;
     let searched = false;
     text = await searchWithAuxiliaryModel(query, own, signal, () => { searched = true; });
     if (!searched) return null;
   }
-  return { text, sites: parseWebSearchResult(text, { query }).sites.map(site => ({ url: site.url, ...(site.title ? { title: site.title } : {}) })) };
+  const { sites } = parseWebSearchResult(text, { query }, "complete");
+  return sites.length ? { text, sites: sites.map(site => ({ url: site.url, ...(site.title ? { title: site.title } : {}) })) } : null;
 }
 
 export function claimCheckDependencies(): ClaimCheckDependencies {

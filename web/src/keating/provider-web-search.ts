@@ -133,6 +133,10 @@ export function shouldExposeClientWebSearch(model: Model<Api>): boolean {
 		|| (route.kind === "native" && isGoogleModel(model) && !/^gemini-3/.test(model.id));
 }
 
+export function canObserveNativeSearch(api: Api): api is "openai-responses" | "openai-codex-responses" | "anthropic-messages" {
+	return api === "openai-responses" || api === "openai-codex-responses" || api === "anthropic-messages";
+}
+
 /** Add the active provider's hosted search tool without disturbing app tools. */
 export function applyProviderWebSearch(payload: unknown, model: Model<Api>, hasApiKey: boolean): unknown | undefined {
 	const route = resolveProviderWebSearchRoute(model, hasApiKey);
