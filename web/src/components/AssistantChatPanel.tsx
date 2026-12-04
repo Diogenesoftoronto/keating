@@ -148,7 +148,7 @@ import { PlanRevisionCard } from "./PlanRevisionCard";
 import { recordAssistantPresentations } from "../keating/judgement/active-work-host";
 import { registerQuestionSourceRow } from "../keating/judgement/previous-question-presentation";
 import { recordWebActivityPresentation } from "../keating/judgement/activity-learning";
-import { parseReviewNotice, stripReviewNotice, withheldSummary } from "../keating/judgement/review-notice";
+import { parseReviewNotice, SAVED_GRADE_EXPLANATION_NOTICE, stripReviewNotice, withheldSummary } from "../keating/judgement/review-notice";
 import { RetryTurnContext, WithheldReplyRecovery } from "./WithheldReplyRecovery";
 import { ReviewNoticeCard, UnverifiedBadge, unsourcedClaimTip } from "./ReviewNoticeCard";
 import { getClaimCheck, subscribeClaimChecks } from "../keating/judgement/claim-citation-store";
@@ -175,7 +175,7 @@ import { RetryResponseButton } from "./RetryResponseButton";
 import { Button as RecoveryButton } from "../design-system/kit";
 import { FailedResponseRecovery } from "./FailedResponseRecovery";
 import { readHostedFailure } from "../notorganic-provider/gateway-failure";
-import { TUTOR_OUTPUT_LIMIT_NOTICE } from "../keating/judgement/draft-failure";
+import { draftFailureReachedOutputLimit, TUTOR_OUTPUT_LIMIT_NOTICE } from "../keating/judgement/draft-failure";
 import { NotOrganicCreditRecovery } from "./NotOrganicCreditRecovery";
 import { ProviderAuthRecovery } from "./ProviderAuthRecovery";
 import { ErrorDiagnosticsActions } from "./ErrorDiagnosticsActions";
@@ -4434,7 +4434,8 @@ function AssistantMessage({
   const failureMessage = useAuiState(({ message }) => message.metadata.custom?.keatingFailureMessage as string | undefined);
   const failedLastTurn = useAuiState(({ message }) => message.metadata.custom?.keatingFailedLastTurn === true);
   const hostedFailure = provider === "notorganic" && llmFailure ? readHostedFailure(failureMessage) : undefined;
-  const outputLimit = failureMessage?.startsWith(TUTOR_OUTPUT_LIMIT_NOTICE) === true;
+  const outputLimit = draftFailureReachedOutputLimit(failureMessage);
+  const explainingSavedGrade = failureMessage?.startsWith(SAVED_GRADE_EXPLANATION_NOTICE) === true;
   const confirmHostedEmail = hostedFailure?.code === "email_not_verified";
   const creditFailure = provider === "notorganic" && !hostedFailure && llmFailure?.category === "billing";
   const retryAttempts = useAuiState(
@@ -4584,7 +4585,9 @@ function AssistantMessage({
                 {chooseModel && <RecoveryButton size="sm" onClick={chooseModel}>Choose model</RecoveryButton>}
               </>} diagnostics={diagnostics && <ErrorDiagnosticsActions summary={diagnostics} />}
             /> : llmFailure ? <FailedResponseRecovery title={outputLimit ? TUTOR_OUTPUT_LIMIT_NOTICE : undefined}
-              recovery={creditFailure ? "This response paused because credits were unavailable." : developerMode || !retry ? llmFailure.recovery : undefined}
+              recovery={creditFailure ? "This response paused because credits were unavailable."
+                : outputLimit && explainingSavedGrade ? SAVED_GRADE_EXPLANATION_NOTICE
+                  : developerMode || !retry ? llmFailure.recovery : undefined}
               onRetry={retry} onModelSelect={outputLimit ? undefined : chooseModel} preferModel={llmFailure.category === "model-unavailable"}
               diagnosticsSummary={diagnostics}
             /> : null}

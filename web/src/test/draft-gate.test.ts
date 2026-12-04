@@ -130,9 +130,14 @@ describe("private teaching draft stream", () => {
       const rejected = await collect(await run(unintended));
       expect(shown(rejected.result)).toContain("unavailable tool");
       expect(rejected.events.some(e => e.type === "toolcall_end")).toBe(false);
+      const limited = await collect(await run({ ...message("An incomplete lesson"), stopReason: "length" }));
+      expect(limited.result.stopReason).toBe("error");
+      expect(shown(limited.result)).toContain("The tutor reply reached its output limit.");
+      expect(limited.events.filter(event => event.type === "done" || event.type === "error")).toHaveLength(1);
+      expect(limited.events.some(event => event.type === "toolcall_end" || event.type === "text_delta")).toBe(false);
       const stopped = await collect(await run(message("Should not start"), AbortSignal.abort()));
       expect(stopped.result.stopReason).toBe("aborted");
-      expect(seen).toHaveLength(2);
+      expect(seen).toHaveLength(3);
       expect(receipts).toEqual([]);
       expect(progress).toEqual([]);
     } finally {

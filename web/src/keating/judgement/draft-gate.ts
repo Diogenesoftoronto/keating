@@ -994,6 +994,10 @@ export function withTeachingDraftGate(streamModel: StreamFn, options: TeachingDr
           publish({ ...result, content: [], errorMessage: tutorError(result) });
           return;
         }
+        if (result.stopReason === "length") {
+          publish({ ...result, content: [], stopReason: "error", errorMessage: TUTOR_OUTPUT_LIMIT_NOTICE });
+          return;
+        }
         const reply = policyReply(result);
         if (checkSchemas(draftContext, reply).some(check => check.status !== "pass")) {
           // The invalid tool call cannot run, but the tutor's text can still be shown with a warning.

@@ -1,6 +1,13 @@
 import { blocksRelease, describeDecisionPlanningFailure, TUTOR_RATE_LIMIT_MESSAGE, TUTOR_RATE_LIMIT_REASON, type TeachingDraftSnapshot } from "@keating/learner-contracts";
 
+import { SAVED_GRADE_EXPLANATION_NOTICE } from "./review-notice";
+
 export const TUTOR_OUTPUT_LIMIT_NOTICE = "The tutor reply reached its output limit.";
+
+export function draftFailureReachedOutputLimit(message?: string): boolean {
+  return message?.startsWith(TUTOR_OUTPUT_LIMIT_NOTICE) === true
+    || message?.startsWith(`${SAVED_GRADE_EXPLANATION_NOTICE}\n\n${TUTOR_OUTPUT_LIMIT_NOTICE}`) === true;
+}
 
 const failures: Record<string, string> = {
   [TUTOR_RATE_LIMIT_REASON]: TUTOR_RATE_LIMIT_MESSAGE,
