@@ -63,6 +63,8 @@ test('manifest and service worker provide a cached app shell', async ({ page }) 
   expect(cached.some(url => url === '/' || url.endsWith('/index.html'))).toBe(true);
 });
 
+// The shell does render offline. The console guard fails this test on the requests the app still makes
+// while offline (KQ-004, an app defect, also on main d22b203f), so those errors are not allowed here.
 test('offline chat reload shows an app shell or offline screen', async ({ page, context }) => {
   await page.goto('/chat');
   await page.evaluate(() => navigator.serviceWorker.ready.then(() => undefined));
@@ -165,8 +167,9 @@ async function expectNothingCleared(observer: Page, before: Awaited<ReturnType<t
   expect.soft(lost.length, `${when}: ${lost.length} of ${before.entries.length} cached entries are gone, for example ${lost.slice(0, 3).join(', ')}`).toBe(0);
 }
 
-const importFailed = (seen: Awaited<ReturnType<typeof watchRecovery>>) =>
-  expect.poll(() => seen.importFailures.length, { message: 'precondition: the dynamic import failed, so stale-build recovery was triggered', timeout: 30_000 }).toBeGreaterThan(0);
+/** `earlier` is the number of failures already seen before the step under test. */
+const importFailed = (seen: Awaited<ReturnType<typeof watchRecovery>>, earlier = 0) =>
+  expect.poll(() => seen.importFailures.length, { message: 'precondition: the dynamic import failed, so stale-build recovery was triggered', timeout: 30_000 }).toBeGreaterThan(earlier);
 
 /** Wait until every file in the worker's precache manifest is cached. */
 const fullyPrecached = (page: Page) => expect.poll(async () => {
@@ -202,11 +205,16 @@ async function navigateAcrossDeploy(page: Page, context: BrowserContext, release
 }
 const REMOVED_ASSET = /Failed to load resource: .*404.*\/assets\//;
 const CHAT_TYPE_ERROR = /Cannot read properties of undefined \(reading 'Chat'\)/;
-/** What a failed route import may itself log. The TypeError of KQ-015 is allowed only where another test asserts it. */
+/**
+ * What a failed lazy import may itself log. Neither pattern is tied to the import a test aims at: both
+ * accept any lazy chunk of the removed build (any loopback /assets/ file).
+ * The TypeError of KQ-015 is allowed only where another test asserts it.
+ */
 function allowFailedImport(guard: Guard) {
-  guard.allow(/Failed to fetch dynamically imported module: http:\/\/127\.0\.0\.1:\d+\/assets\//, 'the import this test makes fail');
-  // The same failed import when Vite's stylesheet preload loses the race first (KP, 1c2db8ae case 3 under 759a8edb).
-  guard.allow(/Unable to preload CSS for http:\/\/127\.0\.0\.1:\d+\/assets\/[^\s/]+\.css\b/, 'the import this test makes fail, failing on its stylesheet first');
+  guard.allow(/Failed to fetch dynamically imported module: http:\/\/127\.0\.0\.1:\d+\/assets\//, 'a lazy import of the removed build fails');
+  // The same failure when Vite's stylesheet preload fails first. It names only a stylesheet, and not necessarily that of
+  // the chunk under test: the line recorded by KP (1c2db8ae case 3 under 759a8edb) was ModelSelector-*.css.
+  guard.allow(/Unable to preload CSS for http:\/\/127\.0\.0\.1:\d+\/assets\/[^\s/]+\.css\b/, 'any lazy chunk of the removed build, failing on its stylesheet first');
   guard.allow(CHAT_TYPE_ERROR, 'KQ-015, asserted by "PW3: that refresh happens without an application error"');
 }
 
@@ -431,7 +439,6 @@ test('stale build in an open lesson: unsent composer text survives the recovery'
 });
 
 /** Work that lives only in component state: no field holds it, so nothing but `data-open-work` can see it. */
-const KEPT_WORK_NOTICE = /Finish your work/;
 const QUICK_CHECK = {
   topic: 'Comparing fractions',
   questions: [
@@ -473,8 +480,9 @@ async function missDialogChunkAcrossDeploy(page: Page, context: BrowserContext, 
   await page.evaluate(() => { (window as unknown as { qaSameDocument: boolean }).qaSameDocument = true; });
   const documents = seen.documents;
   const since = release.requests.length;
+  const earlierFailures = seen.importFailures.length;
   await progress.dispatchEvent('click');
-  await importFailed(seen);
+  await importFailed(seen, earlierFailures);
   expect(release.requests.slice(since).some(request => request.status === 404 && /StudyGameDialog/.test(request.path)), 'precondition: the dialog chunk is gone from the new build').toBe(true);
   await page.waitForTimeout(SETTLE_MS);
   expect.soft(seen.refreshReloads, 'open work: no keating-refresh= reload').toBe(0);
@@ -482,7 +490,15 @@ async function missDialogChunkAcrossDeploy(page: Page, context: BrowserContext, 
   expect.soft(await page.evaluate(() => (window as unknown as { qaSameDocument?: boolean }).qaSameDocument ?? false), 'open work: the learner is still in the same document').toBe(true);
   // A reloaded tab needs the lesson back before what it kept can be read.
   await composer(page).waitFor({ timeout: 30_000 });
-  await expect.soft(page.getByText(KEPT_WORK_NOTICE).filter({ visible: true }).first(), 'open work: the page says to finish the work before reloading').toBeVisible({ timeout: 5_000 });
+  // The app says this twice, in separate elements with different text, and both are expected: recovery's own
+  // notice (web/src/lib/stale-build-recovery.ts) and the fallback where the missing dialog would have rendered
+  // (web/src/lib/lazy-chunk.tsx).
+  const recoveryNotice = page.locator('#keating-build-recovery-notice[role="status"]').filter({ visible: true });
+  await expect.soft(recoveryNotice, 'open work: recovery\'s notice says to finish the work before reloading')
+    .toContainText('Finish your work before reloading this page', { timeout: 5_000 });
+  const fallback = page.locator('.app-status-chunk-unavailable[role="status"]').filter({ visible: true });
+  await expect.soft(fallback, 'open work: the in-place fallback says to finish the work, then refresh')
+    .toContainText('Finish your work, then refresh the page', { timeout: 5_000 });
 }
 
 function allowMissingDialog(guard: Guard) {
