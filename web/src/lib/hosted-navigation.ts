@@ -6,6 +6,8 @@ export const TEACHING_INTERFACES_REPORT_PATH = `${TEACHING_REPORTS_PATH}/index.h
 
 const PUBLIC_PATHS = new Set(["/", "/download", "/pricing", "/paper", "/terms", "/privacy"]);
 const APP_PATHS = new Set(["/chat", "/usage", "/bench", "/courses", "/coming-up", "/live", "/training-data", "/review", "/s", "/u", "/l", "/learn", "/join", "/labs/systems"]);
+// Only room invitations: sign-in must return to them. /rooms and room workspaces keep their host.
+const ROOM_INVITE_PATH = /^\/rooms\/join\/[A-Za-z0-9_-]+$/;
 
 function isTeachingReport(pathname: string): boolean {
   return pathname === TEACHING_REPORTS_PATH || pathname.startsWith(TEACHING_REPORTS_PATH + "/");
@@ -14,6 +16,7 @@ function isTeachingReport(pathname: string): boolean {
 export function isApplicationPath(path: string): boolean {
   const pathname = path.split(/[?#]/, 1)[0];
   if (pathname.startsWith("/s/") && isTeachingReport(pathname.slice(2))) return false;
+  if (ROOM_INVITE_PATH.test(pathname)) return true;
   return APP_PATHS.has(pathname) || [...APP_PATHS].some(base => pathname.startsWith(`${base}/`));
 }
 

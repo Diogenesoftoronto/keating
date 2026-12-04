@@ -27,6 +27,19 @@ describe("hosted site and application navigation", () => {
     expect(isApplicationPath(path)).toBe(true);
     expect(hostedNavigationHref(path, "keating.help", false)).toBe(`https://chat.keating.help${path === "/chat" ? "/" : path}`);
   });
+  it("treats a room invitation as an application link", () => {
+    const path = "/rooms/join/AbC_123-token";
+    const link = `${path}?from=email#top`;
+    expect(isApplicationPath(link)).toBe(true);
+    expect(hostedNavigationHref(link, "keating.help", false)).toBe(`https://chat.keating.help${link}`);
+    expect(hostedNavigationHref(link, "chat.keating.help", true)).toBe(link);
+    expect(hostedNavigationHref(link, "localhost", true)).toBe(link);
+    expect(hostedNavigationHref(link, "localhost", false)).toBe(link);
+  });
+  it.each(["/rooms", "/rooms/room-id", "/rooms/join", "/rooms/join/", "/rooms/join/token/extra", "/rooms/join/token/", "/rooms/join/%2F%2Fother.test", "/rooms/join/token%5C..", "/rooms/join/to.ken", "/rooms/joined/token", "//other.test/rooms/join/token"])("leaves %s on its current host", path => {
+    expect(isApplicationPath(path)).toBe(false);
+    expect(hostedNavigationHref(path, "keating.help", false)).toBe(path);
+  });
   it("keeps direct chat root and compatible query links on the application", () => {
     expect(applicationRootHref("chat.keating.help", true)).toBe("/");
     expect(hostedNavigationHref("/chat?session=abc#turn", "chat.keating.help", true)).toBe("/?session=abc#turn");
