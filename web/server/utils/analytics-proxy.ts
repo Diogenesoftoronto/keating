@@ -80,3 +80,33 @@ export function filterAnalyticsResponse(proxy: { on(event: "proxyRes", listener:
     }
   });
 }
+
+const REDIRECT_LOG_MS = 60_000;
+const REDIRECT_LOG_PATHS = 100;
+const redirectLog = new Map<string, { until: number; suppressed: number }>();
+
+/**
+ * A redirect loses its Location on the way back, so this line is how one gets noticed. It names the
+ * status and the request path, with nothing from the query or any header. The path is logged as
+ * received: an encoded `%3F` stays literal, so whatever follows it is part of the path and is logged.
+ *
+ * One line per path per minute, with the number held back since the one before. Clients choose paths,
+ * so only so many are tracked apart and the rest share one line. A path dropped to make room loses
+ * its count.
+ */
+export function logAnalyticsRedirect(status: number, path: string): void {
+  const now = Date.now();
+  let key = path;
+  if (!redirectLog.has(key) && redirectLog.size >= REDIRECT_LOG_PATHS) {
+    for (const [tracked, entry] of redirectLog) if (entry.until <= now) redirectLog.delete(tracked);
+    if (redirectLog.size >= REDIRECT_LOG_PATHS) key = "other paths";
+  }
+  const last = redirectLog.get(key);
+  if (last && now < last.until) {
+    last.suppressed += 1;
+    return;
+  }
+  redirectLog.set(key, { until: now + REDIRECT_LOG_MS, suppressed: 0 });
+  const held = last?.suppressed ? ` (${last.suppressed} more not logged)` : "";
+  console.warn(`[ingest] upstream ${status} for ${key}${held}`);
+}

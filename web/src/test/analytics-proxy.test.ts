@@ -2,7 +2,7 @@
  * What leaves through `/ingest`, and what comes back. Everything is read from the registered Nitro and
  * Vite configuration, so this file also runs against a tree that proxies in some other way.
  */
-import { afterAll, beforeAll, describe, expect, it, spyOn } from "bun:test";
+import { afterAll, beforeAll, describe, expect, it, setSystemTime, spyOn } from "bun:test";
 import { createServer as createHttpServer, type IncomingHttpHeaders, type Server } from "node:http";
 import type { AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
@@ -139,8 +139,53 @@ describe("the production /ingest proxy", () => {
 		}
 	};
 
+	// One line per path per minute, so each of these uses a path of its own.
 	it.each([301, 302, 303, 307, 308])("logs a %i from upstream, by status and path alone", async (status) => {
-		expect(await warnings(status, `/ingest/e/?ip=0&token=${TOKEN}`)).toEqual([[`[ingest] upstream ${status} for /ingest/e/`]]);
+		expect(await warnings(status, `/ingest/e/s${status}?ip=0&token=${TOKEN}`)).toEqual([[`[ingest] upstream ${status} for /ingest/e/s${status}`]]);
+	});
+
+	it("logs an encoded %3F as part of the path", async () => {
+		expect(await warnings(302, "/ingest/e/q%3Fcode=synthetic?ip=0")).toEqual([["[ingest] upstream 302 for /ingest/e/q%3Fcode=synthetic"]]);
+	});
+
+	const redirected = async (paths: string[]) => {
+		const lines: unknown[] = [];
+		for (const path of paths) lines.push(...(await warnings(302, path)).map(([line]) => line));
+		return lines;
+	};
+
+	it("logs one line per path per minute, and counts the ones it held back", async () => {
+		const start = Date.parse("2027-01-01T00:00:00Z");
+		try {
+			setSystemTime(start);
+			expect(await redirected(["/ingest/limit/a", "/ingest/limit/a?x=1", "/ingest/limit/b", "/ingest/limit/a"])).toEqual([
+				"[ingest] upstream 302 for /ingest/limit/a",
+				"[ingest] upstream 302 for /ingest/limit/b",
+			]);
+			setSystemTime(start + 59_999);
+			expect(await redirected(["/ingest/limit/a"])).toEqual([]);
+			setSystemTime(start + 60_000);
+			expect(await redirected(["/ingest/limit/a", "/ingest/limit/b"])).toEqual([
+				"[ingest] upstream 302 for /ingest/limit/a (3 more not logged)",
+				"[ingest] upstream 302 for /ingest/limit/b",
+			]);
+		} finally {
+			setSystemTime();
+		}
+	});
+
+	it("tracks a bounded number of paths, since clients choose them", async () => {
+		try {
+			// Long after the other tests' entries have expired.
+			setSystemTime(Date.parse("2027-02-01T00:00:00Z"));
+			const lines = await redirected(Array.from({ length: 150 }, (_, i) => `/ingest/many/${i}`));
+			expect(lines).toHaveLength(101);
+			expect(lines.at(-1)).toBe("[ingest] upstream 302 for other paths");
+			setSystemTime(Date.parse("2027-02-01T00:01:00Z"));
+			expect(await redirected(["/ingest/many/149"])).toEqual(["[ingest] upstream 302 for /ingest/many/149"]);
+		} finally {
+			setSystemTime();
+		}
 	});
 
 	it.each([200, 204, 404, 503])("logs nothing for a %i", async (status) => {

@@ -158,10 +158,13 @@ describe.skipIf(!OUTPUT)("the built server's /ingest proxy on the wire", () => {
 		const logged = () => errors.split("\n").filter(line => line.includes("[ingest]"));
 		await new Promise(done => setTimeout(done, 200));
 		errors = "";
-		await send("GET", "/ingest/e/", { origin: app });
-		await send("GET", `/ingest/e/?redirect=302&token=${TOKEN}`, { origin: app, cookie: `a=${TOKEN}`, referer: `${app}/rooms/join/${TOKEN}` });
+		// A path no earlier test redirected: the line is limited to one per path per minute.
+		await send("GET", "/ingest/wire-log/", { origin: app });
+		for (let i = 0; i < 2; i++) await send("GET", `/ingest/wire-log/?redirect=302&token=${TOKEN}`, { origin: app, cookie: `a=${TOKEN}`, referer: `${app}/rooms/join/${TOKEN}` });
 		for (let attempt = 0; !logged().length && attempt < 20; attempt++) await new Promise(done => setTimeout(done, 100));
-		expect(logged()).toEqual(["[ingest] upstream 302 for /ingest/e/"]);
+		// Long enough for a second line to have arrived, had there been one.
+		await new Promise(done => setTimeout(done, 200));
+		expect(logged()).toEqual(["[ingest] upstream 302 for /ingest/wire-log/"]);
 		expect(errors).not.toContain(TOKEN);
 	});
 
