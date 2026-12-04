@@ -139,9 +139,15 @@ describe("PostHog analytics privacy", () => {
 		// ".." climbs out of /join, so the URL reads /rooms/<token>; the token is still masked.
 		["https://x/rooms/join/%2e%2E/synthetic-token/keep/this", "https://x/rooms/:token/keep/this"],
 		["/rooms/join/../synthetic-token/keep/this", "/rooms/:token/keep/this"],
+		// V2 review of 134ea169 (3): URL parsing drops a tab, CR or LF inside a dot segment. Production
+		// masks the course form. 134ea169 leaked all four; 69893edf leaked the first three.
+		["/courses/join/.\t/synthetic-token/keep/this", "/courses/join/:token/keep/this"],
+		["/rooms/join/.\n/synthetic-token/keep/this", "/rooms/join/:token/keep/this"],
+		["/rooms/join/%2E\r/synthetic-token/keep/this", "/rooms/join/:token/keep/this"],
+		["/rooms/join/%2E/\t../synthetic-token/keep/this", "/rooms/:token/keep/this"],
 	];
 	for (const [value, masked] of dotSegments) {
-		test(`masks the token after dot segments in ${value}, in every field`, () => {
+		test(`masks the token after dot segments in ${JSON.stringify(value)}, in every field`, () => {
 			const withQuery = `${value}?from=email#top`;
 			expect(analyticsUrl(withQuery)).toBe(masked);
 			expect(sanitizeReplayRequest({ name: withQuery }).name).toBe(masked);

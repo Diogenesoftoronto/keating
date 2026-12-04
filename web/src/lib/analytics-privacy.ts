@@ -40,11 +40,12 @@ const PRIVATE_ROUTE_PATTERNS: ReadonlyArray<[RegExp, string]> = [
 /**
  * Invite routes inside any text, matched on its decoded reading with `\` for `/` and separators
  * possibly doubled. Dot segments after the route (`./`, `%2E/`) belong to the separator, since URL
- * parsing removes them and would otherwise keep the real token. The match is the separator alone, so routes that overlap are each found.
+ * parsing removes them and would otherwise keep the real token; so do the tab, CR and LF that URL parsing
+ * drops from inside them (`.\t/`). The match is the separator alone, so routes that overlap are each found.
  * Nothing else is looked for this way: a percent-encoded copy of a sign-in URL or its parameters,
  * or of another private route, inside other text or a path segment stays as it is.
  */
-const EMBEDDED_INVITE = /\/(?=((?:rooms\/+(?:join|invites)|courses\/+join)\/+(?:\.{1,2}\/+)*))/gi;
+const EMBEDDED_INVITE = /\/(?=((?:rooms\/+(?:join|invites)|courses\/+join)\/+(?:[\t\n\r]*\.[\t\n\r]*(?:\.[\t\n\r]*)?\/+)*))/gi;
 /** An absolute URL with an authority, or a path from the root. */
 const URL_VALUE = /^(?:[a-z][a-z\d+.-]*:\/\/|\/)\S*$/i;
 /** Where posthog-js keeps the landing page and referrer. */
