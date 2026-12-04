@@ -39,7 +39,6 @@ import {
 	signalHostedSearchActivation,
 	type RawSearchCitation,
 } from "../keating/search";
-import { observeSearchFetch, supportsSearchEvidence } from "../keating/search/native-search-fetch";
 import { createCodexSearchFetch } from "../keating/search/codex-search-fetch";
 import { recordDiagnostic } from "../lib/diagnostics";
 import {
@@ -78,9 +77,14 @@ export function withProviderWebSearch(
 		return options;
 	}
 	let signalled = false;
-	const evidenceFetch = onHostedSearchEvidence && supportsSearchEvidence(model.api)
+	const { api } = model;
+	const evidenceFetch = onHostedSearchEvidence
+		&& (api === "openai-responses" || api === "openai-codex-responses" || api === "anthropic-messages")
 		&& resolveProviderWebSearchRoute(model, hasApiKey).kind === "native"
-		? observeSearchFetch(model.api, onHostedSearchEvidence, options?.fetch)
+		? (async (input, init) => {
+			const { observeSearchFetch } = await import("../keating/search/native-search-fetch");
+			return observeSearchFetch(api, onHostedSearchEvidence, options?.fetch)(input, init);
+		}) as typeof fetch
 		: undefined;
 
 	return {

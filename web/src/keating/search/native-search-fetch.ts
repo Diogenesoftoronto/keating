@@ -1,10 +1,4 @@
-import type { Api } from "@earendil-works/pi-ai";
-
 type SearchStreamApi = "openai-responses" | "openai-codex-responses" | "anthropic-messages";
-
-export function supportsSearchEvidence(api: Api): api is SearchStreamApi {
-	return api === "openai-responses" || api === "openai-codex-responses" || api === "anthropic-messages";
-}
 
 function executedSearch(api: SearchStreamApi, data: string): boolean {
 	try {

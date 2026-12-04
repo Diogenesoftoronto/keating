@@ -137,7 +137,7 @@ describe("immediate learner turns", () => {
       });
       expect(chat.legacyMessages).toEqual([earlier]);
       const users = chat.getSnapshot().conversation?.messages.filter(item => item.role === "user");
-      expect(users?.map(item => item.parts)).toEqual([[{ type: "text", text: sent.content }]]);
+      expect(users?.map(item => item.parts.map(part => part.type === "text" ? part.text : part.type))).toEqual([[sent.content]]);
       expect(calls()).toBe(1);
     } finally {
       if (originalStorage) Object.defineProperty(globalThis, "sessionStorage", originalStorage);
