@@ -153,3 +153,86 @@ export function parseToolArguments(raw: unknown): Record<string, unknown> {
 		return {};
 	}
 }
+
+export interface ToolFollowUpBatch {
+	/** A tool call from `responseId` started. */
+	started(responseId: string | undefined): void;
+	/** A tool call from `responseId` finished, successfully or not. */
+	settled(responseId: string | undefined): void;
+	/** The model finished generating `responseId`. */
+	responseDone(responseId: string | undefined): void;
+	/** Cancel everything, for the end of the session. */
+	dispose(): void;
+}
+
+/**
+ * Ask for exactly one spoken follow-up per batch of tool calls.
+ *
+ * A model may call several tools in one response. Requesting a new response
+ * after each result makes the tutor start talking after the first result, then
+ * be refused (Realtime rejects a second response while one is active) or talk
+ * again for every straggler. The follow-up belongs after the whole batch: the
+ * response that made the calls has finished AND every call it made has
+ * returned. If the model's `response.done` never arrives, a short failsafe
+ * still asks once so the learner is not left in silence.
+ */
+export function createToolFollowUpBatch(
+	requestFollowUp: () => void,
+	options: { failsafeMs?: number; timers?: { setTimeout: typeof setTimeout; clearTimeout: typeof clearTimeout } } = {},
+): ToolFollowUpBatch {
+	const failsafeMs = options.failsafeMs ?? 3_000;
+	const timers = options.timers ?? { setTimeout, clearTimeout };
+	const batches = new Map<string, { pending: number; done: boolean; timer?: ReturnType<typeof setTimeout> }>();
+	const keyOf = (responseId: string | undefined) => responseId ?? "unscoped";
+
+	const batch = (responseId: string | undefined) => {
+		const key = keyOf(responseId);
+		let entry = batches.get(key);
+		if (!entry) {
+			// Without a response id there is no `response.done` to wait for.
+			entry = { pending: 0, done: responseId === undefined };
+			batches.set(key, entry);
+		}
+		return { key, entry };
+	};
+	const settleIfComplete = (key: string) => {
+		const entry = batches.get(key);
+		if (!entry || entry.pending > 0) return;
+		if (entry.done) {
+			if (entry.timer) timers.clearTimeout(entry.timer);
+			batches.delete(key);
+			requestFollowUp();
+			return;
+		}
+		if (!entry.timer) {
+			entry.timer = timers.setTimeout(() => {
+				batches.delete(key);
+				requestFollowUp();
+			}, failsafeMs);
+		}
+	};
+
+	return {
+		started(responseId) {
+			const { entry } = batch(responseId);
+			entry.pending += 1;
+			if (entry.timer) { timers.clearTimeout(entry.timer); entry.timer = undefined; }
+		},
+		settled(responseId) {
+			const { key, entry } = batch(responseId);
+			entry.pending = Math.max(0, entry.pending - 1);
+			settleIfComplete(key);
+		},
+		responseDone(responseId) {
+			const key = keyOf(responseId);
+			const entry = batches.get(key);
+			if (!entry) return;
+			entry.done = true;
+			settleIfComplete(key);
+		},
+		dispose() {
+			for (const entry of batches.values()) if (entry.timer) timers.clearTimeout(entry.timer);
+			batches.clear();
+		},
+	};
+}

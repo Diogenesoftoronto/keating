@@ -22,6 +22,7 @@ import {
 } from "../observability";
 import {
 	createRealtimeCanonicalBridge,
+	createToolFollowUpBatch,
 	jsonRecord,
 	parseToolArguments,
 	protocolError as sharedProtocolError,
@@ -534,6 +535,8 @@ async function startLiveSession(
 	const dataChannel = pc.createDataChannel("oai-events");
 	let responseActive = false;
 	let outputBufferPlaying = false;
+	// Calls already running, so a repeated event cannot execute a tool twice.
+	const handledCalls = new Set<string>();
 
 	const sessionTools = tools ?? [];
 
@@ -562,6 +565,9 @@ async function startLiveSession(
 			console.warn("[keating:realtime] send failed", error);
 		}
 	};
+	// One follow-up response after a whole batch of tool results, never one per result.
+	const toolBatch = createToolFollowUpBatch(() => send({ type: "response.create" }));
+	lifecycle.addCleanup(() => toolBatch.dispose());
 
 	dataChannel.addEventListener("open", () => {
 		// Re-sent even though the same config rode along with the SDP offer: the
@@ -666,10 +672,15 @@ async function startLiveSession(
 				responseActive = false;
 				// Generation finishes before playback does; the buffer events own the end of speech.
 				if (!outputBufferPlaying) lifecycle.setState("listening");
+				toolBatch.responseDone(typeof msg.response?.id === "string" ? msg.response.id : undefined);
 				turnTelemetry.completeTurn();
 				break;
 			case "response.function_call_arguments.done": {
 				if (typeof msg.name !== "string" || typeof msg.call_id !== "string") break;
+				if (handledCalls.has(msg.call_id)) break;
+				handledCalls.add(msg.call_id);
+				const responseId = typeof msg.response_id === "string" ? msg.response_id : undefined;
+				toolBatch.started(responseId);
 				const call = {
 					callId: msg.call_id,
 					name: msg.name,
@@ -686,11 +697,11 @@ async function startLiveSession(
 					},
 					respond: (callId, output) => {
 						send(realtimeFunctionOutput(callId, output));
-						send({ type: "response.create" });
+						toolBatch.settled(responseId);
 					},
 					respondError: (callId, message) => {
 						send(realtimeFunctionOutput(callId, { error: message }));
-						send({ type: "response.create" });
+						toolBatch.settled(responseId);
 					},
 				});
 				break;
