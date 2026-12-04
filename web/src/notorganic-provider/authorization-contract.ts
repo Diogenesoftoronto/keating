@@ -180,11 +180,13 @@ export function gatewayAuthorizationFailure(
 }
 
 /** The browser only trusts verification proof beside the issued access token. */
+class MissingEmailVerificationProof extends NotOrganicAuthorizationError {}
+
 export function authorizationTokenFailure(
 	payload: unknown,
 	options: Parameters<typeof authorizationFailure>[1],
 ): NotOrganicAuthorizationError | null {
-	return record(payload).email_verified === true ? null : new NotOrganicAuthorizationError(
+	return record(payload).email_verified === true ? null : new MissingEmailVerificationProof(
 		"verification_unknown", "Not Organic couldn’t verify your sign-in. Try again in a moment.",
 		options.continuation, {}, validSupportId(options.supportId),
 	);
@@ -192,7 +194,8 @@ export function authorizationTokenFailure(
 
 export function rejectedHostedRequest(error: unknown): { message: string; status: number } | undefined {
 	if (!(error instanceof NotOrganicAuthorizationError)) return;
-	const code = error.status === 409 && error.code === "connection_failed" ? "request_failed" : error.code;
+	const code = error instanceof MissingEmailVerificationProof ? "verification_proof_missing"
+		: error.status === 409 && error.code === "connection_failed" ? "request_failed" : error.code;
 	const message = hostedFailureMarker(code, error.supportId);
 	if (message) return { message, status: error.status ?? 503 };
 }

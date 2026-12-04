@@ -14,7 +14,10 @@ export const providerCopy = {
 };
 
 export const hostedRequestFailedCopy = "Not Organic could not complete this request. Try again in a moment.";
-const hostedCopy = { ...verificationCopy, ...walletCopy, ...providerCopy, request_failed: hostedRequestFailedCopy };
+const hostedCopy = { ...verificationCopy, ...walletCopy, ...providerCopy,
+	verification_proof_missing: "Not Organic couldn’t verify your sign-in. Sign in again to continue.",
+	request_failed: hostedRequestFailedCopy,
+};
 type HostedFailureCode = keyof typeof hostedCopy;
 
 export function validSupportId(value: unknown): string | undefined {

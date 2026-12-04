@@ -43,6 +43,10 @@ export interface NotOrganicProviderSession {
 	id?: string;
 }
 
+interface UnprovenRefresh {
+	unprovenRefresh: { issuer: string; supportId?: string };
+}
+
 interface AuthorizationTransaction {
 	state: string;
 	verifier: string;
@@ -138,19 +142,25 @@ function sessionStore(): Storage {
 	return requireBrowserStorage();
 }
 
-function readSession(): NotOrganicProviderSession | null {
+function readSessionRecord(): NotOrganicProviderSession | UnprovenRefresh | null {
 	const storage = sessionStore();
 	const value = storage.getItem(SESSION_KEY);
 	if (!value) return null;
 	try {
-		return JSON.parse(value) as NotOrganicProviderSession;
+		const record = JSON.parse(value);
+		return record && typeof record === "object" ? record : null;
 	} catch {
 		storage.removeItem(SESSION_KEY);
 		return null;
 	}
 }
 
-function writeSession(session: NotOrganicProviderSession): void {
+function readSession(): NotOrganicProviderSession | null {
+	const record = readSessionRecord();
+	return record && !("unprovenRefresh" in record) ? record : null;
+}
+
+function writeSession(session: NotOrganicProviderSession | UnprovenRefresh): void {
 	sessionStore().setItem(SESSION_KEY, JSON.stringify(session));
 }
 
@@ -426,10 +436,26 @@ export class NotOrganicPublicClient {
 		return session;
 	}
 
+	/** Renewal succeeded without the proof required to use either returned credential. */
+	async unprovenRefreshFailure() {
+		const current = readSessionRecord();
+		if (!current || !("unprovenRefresh" in current) || current.unprovenRefresh?.issuer !== this.config.issuer) return null;
+		const { authorizationTokenFailure } = await import("./authorization-contract");
+		return authorizationTokenFailure(null, {
+			authority: this.config.authorizationUrl,
+			continuation: { returnTo: "/chat" }, fallback: "Not Organic could not renew your session.",
+			supportId: current.unprovenRefresh.supportId,
+		});
+	}
+
 	/** The session with a current access token, renewing it through the device session when needed. */
 	async activeSession(options: { refresh?: boolean } = {}): Promise<NotOrganicProviderSession | null> {
 		const session = this.getSession();
-		if (!session) return null;
+		if (!session) {
+			const failure = await this.unprovenRefreshFailure();
+			if (failure) throw failure;
+			return null;
+		}
 		if (accessValid(session, Date.now()) && (!options.refresh || !refreshValid(session, Date.now()))) return session;
 		const key = this.config.issuer;
 		const pending = refreshes.get(key);
@@ -443,7 +469,12 @@ export class NotOrganicPublicClient {
 	private async refreshSession(expectedRefreshToken?: string): Promise<NotOrganicProviderSession | null> {
 		// Another tab may have rotated the token while this one waited for the lock.
 		const current = this.getSession();
-		if (!current || (expectedRefreshToken ? current.refreshToken !== expectedRefreshToken : accessValid(current, Date.now()))) return current;
+		if (!current) {
+			const failure = await this.unprovenRefreshFailure();
+			if (failure) throw failure;
+			return null;
+		}
+		if (expectedRefreshToken ? current.refreshToken !== expectedRefreshToken : accessValid(current, Date.now())) return current;
 		const refreshToken = current.refreshToken!;
 		const url = `${this.config.issuer}/v1/public/device/token`;
 		const response = await this.fetcher(url, {
@@ -474,8 +505,13 @@ export class NotOrganicPublicClient {
 		const next = response.ok && token ? sessionFromToken(token, current) : null;
 		if (!next) throw new NotOrganicPublicClientError("Not Organic could not renew your session. Check your connection and try again.");
 		const tokenFailure = authorizationTokenFailure(token, failureOptions);
-		if (tokenFailure) throw tokenFailure;
 		if (readSession()?.refreshToken !== refreshToken) return this.getSession();
+		if (tokenFailure) {
+			// A successful response may already have rotated the old credential.
+			// Preserve only the safe recovery reference across reloads and tabs.
+			writeSession({ unprovenRefresh: { issuer: this.config.issuer, supportId: tokenFailure.supportId } });
+			throw tokenFailure;
+		}
 		writeSession(next);
 		return next;
 	}

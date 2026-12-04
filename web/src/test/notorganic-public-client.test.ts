@@ -365,16 +365,43 @@ describe("Not Organic public client", () => {
 		expect(client.getSession()?.accessToken).toBe("short-lived");
 	});
 
-	it("does not replace the stored session with a device token missing proof", async () => {
+	it("stops unproven renewal across protected reads, a reopened client and explicit reconnection", async () => {
 		installBrowser();
-		const client = new NotOrganicPublicClient(config, stubFetch(async input =>
-			String(input).endsWith("/device/token")
-				? Response.json({ ...await deviceToken("new-access", "new-refresh").json(), email_verified: undefined })
-				: deviceToken("old-access", "old-refresh")));
-		await client.completeAuthorization(callback(await client.authorizationUrl()));
+		let renewals = 0;
+		let signIns = 0;
+		let authorizedReads = 0;
+		const fetcher = stubFetch(async input => {
+			const path = new URL(String(input)).pathname;
+			if (path === "/v1/public/token") return deviceToken(`verified-access-${++signIns}`, `verified-refresh-${signIns}`);
+			if (path === "/v1/public/device/token") {
+				renewals++;
+				return Response.json({ ...await deviceToken("unproven-access", "unproven-refresh").json(), email_verified: undefined }, {
+					headers: { "x-notorganic-support-id": "fixture_recovery" },
+				});
+			}
+			if (path === "/v1/account" || path === "/v1/wallet") {
+				authorizedReads++;
+				return Response.json({ account: { id: "fixture" } });
+			}
+			throw new Error(`Unexpected path ${path}`);
+		});
+		const client = new NotOrganicPublicClient(config, fetcher);
+		await client.completeAuthorization(callback(await client.authorizationUrl("/chat")));
 		expireAccess();
-		await expect(client.activeSession()).rejects.toMatchObject({ code: "verification_unknown" });
-		expect(client.getSession()?.refreshToken).toBe("old-refresh");
+		const failed = { code: "verification_unknown", supportId: "fixture_recovery" };
+		await expect(client.request("/v1/account")).rejects.toMatchObject(failed);
+		const reopened = new NotOrganicPublicClient(config, fetcher);
+		await expect(reopened.request("/v1/wallet")).rejects.toMatchObject(failed);
+		await expect(reopened.headersFor("POST", `${config.issuer}/v1/responses`)).rejects.toMatchObject(failed);
+		expect(reopened.getSession()).toBeNull();
+		expect(localStorage.getItem("keating.notorganic.session")).not.toContain("-refresh");
+		expect(localStorage.getItem("keating.notorganic.session")).not.toContain("-access");
+		expect(renewals).toBe(1);
+		expect(authorizedReads).toBe(0);
+		await reopened.completeAuthorization(callback(await reopened.authorizationUrl("/chat")));
+		expect(reopened.getSession()?.accessToken).toBe("verified-access-2");
+		expect((await reopened.request("/v1/account")).ok).toBe(true);
+		expect(authorizedReads).toBe(1);
 	});
 
 	it.each(["issuer", "clientId", "redirectUri"] as const)("binds the callback to its original %s without consuming the valid transaction", async (field) => {

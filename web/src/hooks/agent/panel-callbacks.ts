@@ -16,7 +16,8 @@ import { keatingLifecycle } from "../../keating/lifecycle";
 import { promptKeatingApiKey } from "../../components/KeatingApiKeyPromptDialog";
 import { getProviderApiKey } from "../../lib/provider-models";
 import { modelKey } from "../../lib/model-catalog";
-import { isNotOrganicProvider, notOrganicModelNeedsConsentAfterRefresh, notOrganicModelScopes } from "../../notorganic-provider";
+import { isNotOrganicProvider, notOrganicModelNeedsConsentAfterRefresh, notOrganicModelScopes, notOrganicPublicClient } from "../../notorganic-provider";
+import { rejectedHostedRequest } from "../../notorganic-provider/authorization-contract";
 import { clearPendingChatTurn, rememberChatTurn } from "../../notorganic-provider/pending-chat-turn";
 import type { ChatPanelSetupCallbacks } from "../../types/chat-panel";
 import { learnerTurnFailedBeforeSubmission, prepareMessagesForRetry } from "../session-recovery";
@@ -129,6 +130,12 @@ function credentialCallbacks({
       const apiKey = await getProviderApiKey(provider);
       if (!isCurrent()) return false;
       if (apiKey && !needsModelConsent) return true;
+      if (!apiKey && isNotOrganicProvider(provider)) {
+        const verification = await notOrganicPublicClient()?.unprovenRefreshFailure();
+        if (!isCurrent()) return false;
+        const failure = rejectedHostedRequest(verification);
+        if (failure) throw new Error(failure.message);
+      }
       if (mode === "existing-only") return false;
       if (isNotOrganicProvider(provider)) {
         await persistTurn(sourceSessionId);
