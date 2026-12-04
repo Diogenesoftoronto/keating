@@ -212,14 +212,22 @@ describe("PostHog analytics privacy", () => {
 	});
 
 	// V2 review of afec4105: replay names had no embedded-invite fallback, unlike event text.
-	for (const name of [
-		" /rooms/join/synthetic-token",
-		"/%2Frooms%2Fjoin%2Fsynthetic-token",
-		"https:\\\\x\\rooms\\join\\synthetic-token",
-		"https://x/next?to=%2Frooms%2Fjoin%2Fsynthetic-token",
-	]) {
+	// Only the percent-encoded path leaked on afec4105; the others are controls for the URL reading.
+	for (const [name, masked] of [
+		[" /rooms/join/synthetic-token", "/rooms/join/:token"],
+		["/%2Frooms%2Fjoin%2Fsynthetic-token", "/%2Frooms%2Fjoin%2F:token"],
+		["https:\\\\x\\rooms\\join\\synthetic-token", "https://x/rooms/join/:token"],
+		["https://x/next?to=%2Frooms%2Fjoin%2Fsynthetic-token", "https://x/next"],
+	] as const) {
 		test(`masks the invite in replay name ${JSON.stringify(name)}`, () => {
-			expect(sanitizeReplayRequest({ name }).name).not.toContain("synthetic-token");
+			expect(sanitizeReplayRequest({ name }).name).toBe(masked);
+		});
+	}
+
+	// Names with nothing private stay as they are.
+	for (const name of ["/assets/index-AbC123.js", "/rooms/room-1", "https://chat.keating.help/assets/app-x1.css", "/brand/mascot-full.avif"]) {
+		test(`keeps the replay name ${name}`, () => {
+			expect(sanitizeReplayRequest({ name }).name).toBe(name);
 		});
 	}
 });
