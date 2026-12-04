@@ -75,6 +75,10 @@ export interface AuthorityOptions {
 	search?: "ok" | "unsupported" | "insufficient_funds" | "error";
 	walletMicros?: number;
 	models?: string[];
+	/** Answer /authorize with this OAuth error code (contract v2 §2.3: 303 to the callback with state, error, error_description, support_id). */
+	authorizeError?: string;
+	/** Answer the token exchange with this structured error (contract v2 §2.3 token hop). */
+	tokenError?: { status: number; code: string; category?: string };
 }
 
 export interface RecordedRequest { method: string; path: string; status: number; at: number }
@@ -123,7 +127,9 @@ export class FixtureAuthority {
 	exchanges = 0;
 	redemptions = 0;
 	confirmed = true;
-	options: Required<Omit<AuthorityOptions, "invite">> & { invite?: string };
+	options: Required<Omit<AuthorityOptions, "invite" | "authorizeError" | "tokenError">> & Pick<AuthorityOptions, "invite" | "authorizeError" | "tokenError">;
+	/** Query parameters of every /authorize request, in order. */
+	readonly authorizations: URLSearchParams[] = [];
 	/** The app origin the browser is using; set by the test fixture. */
 	appOrigin = "http://127.0.0.1:45861";
 	/** The authority origin baked into the bundle (what the browser thinks it is talking to). */
@@ -144,6 +150,7 @@ export class FixtureAuthority {
 		this.searchCalls.length = 0;
 		this.requests.length = 0;
 		this.failures.length = 0;
+		this.authorizations.length = 0;
 		this.exchanges = 0;
 		this.redemptions = 0;
 		this.rules = [];
@@ -212,17 +219,23 @@ export class FixtureAuthority {
 
 		if (url.pathname === "/authorize") {
 			const params = url.searchParams;
+			this.authorizations.push(new URLSearchParams(params));
 			const callback = new URL(params.get("redirect_uri") ?? `${this.appOrigin}/notorganic/callback`);
 			const state = params.get("state") ?? "";
 			callback.searchParams.set("state", state);
 			if (this.options.invite && params.get("invite") !== this.options.invite) this.failures.push(`authorize: invite ${params.get("invite") ? "mismatch" : "missing"}`);
 			if (params.get("code_challenge_method") !== "S256") this.failures.push("authorize: PKCE method is not S256");
-			if (!this.confirmed) {
-				const returnTo = params.get("return_to");
+			const supportId = `sup_fixture_${randomUUID().slice(0, 8)}`;
+			if (this.options.authorizeError) {
+				callback.searchParams.set("error", this.options.authorizeError);
+				callback.searchParams.set("error_description", `fixture ${this.options.authorizeError}`);
+				callback.searchParams.set("support_id", supportId);
+			} else if (!this.confirmed) {
+				const returnTo = params.get("return_to") ?? params.get("returnTo");
 				if (returnTo) this.emailReturn = new URL(returnTo);
 				callback.searchParams.set("error", "email_not_verified");
 				callback.searchParams.set("error_description", "Confirm your email to get started.");
-				callback.searchParams.set("recovery_url", `${this.publicOrigin}/recovery`);
+				callback.searchParams.set("support_id", supportId);
 			} else {
 				const code = `fixture-code-${randomUUID()}`;
 				this.codes.set(code, { callback, challenge: params.get("code_challenge") ?? "", scope: params.get("scope") ?? "" });
@@ -244,14 +257,20 @@ export class FixtureAuthority {
 		}
 		if (url.pathname === "/v1/public/token" || url.pathname === "/v1/public/device/token") {
 			const grant = this.codes.get(String(body.code));
+			if (this.options.tokenError) {
+				const { status, code, category } = this.options.tokenError;
+				return json({ error: { code, category: category ?? "auth", message: `fixture ${code}`, supportId: "sup_fixture_token", app: "keating",
+					operation: "public.token", ...(code === "email_not_verified" ? { invitePreserved: true } : {}) }, code, message: `fixture ${code}` }, status);
+			}
 			if (!grant || !this.confirmed) return json({ error: { code: "invalid_grant", category: "auth" }, code: "invalid_grant" }, 400);
 			const verifier = String(body.code_verifier ?? "");
 			if (createHash("sha256").update(verifier).digest("base64url") !== grant.challenge) this.failures.push("token: PKCE verifier mismatch");
 			this.codes.delete(String(body.code));
 			this.exchanges++;
-			return json({ access_token: `fixture-access-${randomUUID()}`, token_type: "DPoP", expires_in: 3600, scope: grant.scope,
-				emailVerificationStatus: "confirmed", emailConfirmed: true });
+			// Contract v2 §2.2.4: token success carries email_verified: true.
+			return json({ access_token: `fixture-access-${randomUUID()}`, token_type: "DPoP", expires_in: 3600, scope: grant.scope, email_verified: true });
 		}
+		if (url.pathname === "/v1/public/device/revoke" || url.pathname === "/v1/public/revoke") return json({ revoked: true });
 		const auth = String(request.headers.authorization ?? "");
 		if (!auth.startsWith("DPoP fixture-access")) return json({ error: { code: "invalid_authorization", category: "auth" }, code: "invalid_authorization" }, 401);
 		if (String(request.headers.dpop ?? "").split(".").length !== 3) this.failures.push(`${url.pathname}: missing DPoP proof`);
