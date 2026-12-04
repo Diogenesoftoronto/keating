@@ -320,7 +320,8 @@ globalThis.fetch = (input, init) => {
 			setCookieResponses: rawHeaders.filter(list => list.some(h => h.name.toLowerCase() === 'set-cookie')).length,
 			headerNames: [...new Set(seen.flatMap(r => Object.keys(r.headers)))].sort(),
 			refusedSeen: Object.entries(REFUSED).filter(([name, value]) => seen.some(r => r.headers[name]?.includes(value))).map(([name]) => name),
-			appOwn: Object.fromEntries(Object.keys(APP_OWN).map(name => [name, [...new Set(seen.map(r => r.headers[name]))]])),
+			// A missing header gets a word: `toEqual` ignores a trailing `undefined`, so it would pass.
+			appOwn: Object.fromEntries(Object.keys(APP_OWN).map(name => [name, [...new Set(seen.map(r => r.headers[name] ?? '(absent)'))]])),
 			cookies, marker: sdk.marker, remoteConfigLoaded: sdk.remoteConfigLoaded, extensions: sdk.extensions, storageKeys: sdk.storageKeys, flags: sdk.flags,
 			assets: [...new Map(assets.map(a => [JSON.stringify(a), a])).values()],
 			posts: [...new Map(posts.map(p => [`${p.path} ${p.status}`, p])).values()],
