@@ -15,6 +15,8 @@ import { installFakeRealtime, type RealtimeFixture } from "./fake-realtime-peer"
  *   | the learner spoke before the request was made | never              |
  *   | response ended "cancelled"                    | never              |
  *   | a call arriving for an interrupted response   | never              |
+ *   | a call returns after the session closed       | never              |
+ *   | a call from an earlier batch returns          | never counts toward a later batch |
  *
  * Calls without a response id form a batch that has nothing to wait for but its
  * own calls. Whatever happens to the follow-up, every distinct call returns
@@ -163,6 +165,15 @@ async function run(episodes: Step[][]): Promise<string | undefined> {
 				}
 			}
 		}
+		// Leave calls running, close the session, then let them return.
+		await apply({ kind: "turn" });
+		await apply({ kind: "call", scoped: true });
+		await apply({ kind: "done", status: "completed" });
+		await session.stop();
+		const sent = fixture.channel.sent.length;
+		for (const resolve of running.values()) resolve();
+		await tick();
+		if (fixture.channel.sent.length !== sent) return `episode ${episodes.length - 1} step 0: something was sent after the session closed`;
 	} finally {
 		await session.stop();
 	}

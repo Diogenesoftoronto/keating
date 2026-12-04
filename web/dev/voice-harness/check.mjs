@@ -63,9 +63,10 @@ function instrument({ holdPlayback, scriptProcessor, micDelayMs }) {
 	};
 	// Which capture path really ran, rather than which one was meant to.
 	const scriptNode = BaseAudioContext.prototype.createScriptProcessor;
-	BaseAudioContext.prototype.createScriptProcessor = function (...args) { window.__capturePath = "ScriptProcessor"; return scriptNode.apply(this, args); };
+	const capturing = (path) => { window.__capturePath = path; window.__captureStartedMs ??= Math.round(performance.now() - start); };
+	BaseAudioContext.prototype.createScriptProcessor = function (...args) { capturing("ScriptProcessor"); return scriptNode.apply(this, args); };
 	const Worklet = window.AudioWorkletNode;
-	window.AudioWorkletNode = class extends Worklet { constructor(...args) { super(...args); window.__capturePath = "AudioWorklet"; } };
+	window.AudioWorkletNode = class extends Worklet { constructor(...args) { super(...args); capturing("AudioWorklet"); } };
 
 	if (holdPlayback) {
 		// Only the default-rate output context is held; 24 kHz capture is left alone.
@@ -158,7 +159,7 @@ async function run(scenario) {
 		await sleep(3500);
 		const samples = await page.evaluate(() => window.__samples);
 		const getUserMedia = await page.evaluate(() => window.__getUserMedia);
-		const mic = await page.evaluate(() => ({ grantedMs: window.__micGrantedMs ?? null, path: window.__capturePath ?? "none" }));
+		const mic = await page.evaluate(() => ({ grantedMs: window.__micGrantedMs ?? null, startedMs: window.__captureStartedMs ?? null, path: window.__capturePath ?? "none" }));
 		const trace = await (await local("/__voice/trace")).json();
 		return { samples, getUserMedia, mic, trace, tapped, errors };
 	} finally {
@@ -225,7 +226,7 @@ function expectations(scenario, { samples, getUserMedia, mic, trace, tapped, err
 	const checks = {
 		"the session started": trace.includes("in:session.start"),
 		"microphone audio reached the gateway": trace.includes("in:session.input_audio.append"),
-		"never said listening before the microphone was granted": mic.grantedMs !== null && !samples.some((s) => s.label === "listening" && s.ms < mic.grantedMs),
+		"never said listening before capture started": mic.startedMs !== null && !samples.some((s) => s.label === "listening" && s.ms < mic.startedMs),
 		"no page errors": errors.length === 0,
 		"only the microphone was requested": getUserMedia.length > 0 && getUserMedia.every((c) => !c.video),
 		"exactly one learner caption and one Keating caption": last?.captions.length === 2,
@@ -271,7 +272,7 @@ for (const scenario of scenarios) {
 	fs.writeFileSync(`${OUT}/${scenario}.json`, JSON.stringify({ ...result, checks }, null, 1));
 	let previous = "";
 	console.log(`\n== ${scenario}${process.env.VOICE_AUTOPLAY ? ` (${process.env.VOICE_AUTOPLAY})` : ""}`);
-	console.log(`  microphone granted at ${result.mic.grantedMs} ms; capture path used: ${result.mic.path}`);
+	console.log(`  microphone granted at ${result.mic.grantedMs} ms, capture started at ${result.mic.startedMs} ms; capture path used: ${result.mic.path}`);
 	for (const s of result.samples) {
 		const state = `${s.label} | button=${s.banner} | context=${s.contexts.join(",") || "none"} | heard=${s.signal} | gesture=${s.activated}`;
 		if (state !== previous) { console.log(`  ${String(s.ms).padStart(6)} ${state}`); previous = state; }

@@ -63,7 +63,8 @@ class FakePeerConnection extends EventTarget {
 	async createOffer() { return { type: "offer", sdp: "v=0\r\n" }; }
 	async setLocalDescription() {}
 	async setRemoteDescription() {}
-	close() { this.connectionState = "closed"; }
+	// As in WebRTC, closing the connection closes its data channel.
+	close() { this.connectionState = "closed"; this.channel.readyState = "closed"; }
 }
 export type { FakePeerConnection };
 
