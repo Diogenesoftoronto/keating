@@ -39,7 +39,7 @@ const publicAssetFiles = readdirSync(new URL("./public/", import.meta.url), { wi
 export default defineNitroConfig({
   ignore: webBuildTarget() === "app" ? ["**/routes/blog/**", "**/api/blog/**", "**/routes/tutorial.ts", "**/routes/well-known/site-standard-publication.ts"] : [],
   // Encode at the origin. Keep no-transform so the CDN preserves those bytes.
-  compressPublicAssets: { gzip: true },
+  compressPublicAssets: process.env.KEATING_PRECOMPRESS_ASSETS === "true" ? { gzip: true } : false,
   features: {
     websocket: true,
   },

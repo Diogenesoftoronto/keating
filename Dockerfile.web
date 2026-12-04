@@ -80,6 +80,7 @@ ENV VITE_POSTHOG_PROJECT_TOKEN=$VITE_POSTHOG_PROJECT_TOKEN \
     VITE_NOTORGANIC_REDIRECT_URI=$VITE_NOTORGANIC_REDIRECT_URI \
     VITE_NOTORGANIC_SCOPE=$VITE_NOTORGANIC_SCOPE \
     VITE_NOTORGANIC_MAX_COST_MICROUSD=$VITE_NOTORGANIC_MAX_COST_MICROUSD \
+    KEATING_PRECOMPRESS_ASSETS=true \
     NITRO_PRESET=node-server
 # Each hostname gets its own build: the chat server contains only application
 # routes and assets, while the apex retains the public landing site.
