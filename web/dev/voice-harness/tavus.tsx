@@ -15,6 +15,11 @@ import TavusConversationSurface, { type TavusConversationControls } from "../../
 import { enableSpeechOutput, getSpeechOutputState, subscribeSpeechOutput } from "../../src/keating/speech";
 import { useSyncExternalStore } from "react";
 
+if (!import.meta.env.VOICE_HARNESS) {
+	document.body.textContent = "Open this page through web/dev/voice-harness/run.sh.";
+	throw new Error("The voice harness refuses to run outside its own dev server.");
+}
+
 initThemeSync();
 declare global { interface Window { __voiceTavus?: TavusConversationControls | null; __voiceEvents?: unknown[] } }
 

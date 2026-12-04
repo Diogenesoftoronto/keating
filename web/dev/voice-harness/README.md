@@ -11,20 +11,23 @@ bun run panda                      # once, from web/
 dev/voice-harness/run.sh           # needs playwright + chromium, unshare, ip
 ```
 
-By hand, in any browser (no account, no network needed), from `web/`:
+By hand (no account, no credits, no network), from `web/`:
 
 ```sh
 bun run panda
-bunx vite --config dev/voice-harness/vite.config.ts   # VOICE_PORT, default 5199
+dev/voice-harness/run.sh --manual
 ```
 
-Open `http://127.0.0.1:5199/dev/voice-harness/index.html`, press "Start a live
-conversation" and allow the microphone. A tone plays where Keating's reply
-would. The page seeds a fixture account itself. `?autostart=1` opens the session
-with no click.
+A Chromium window with a new, throwaway profile opens inside the same
+loopback-only namespace, with the microphone already allowed. Press "Start a
+live conversation": a tone plays where Keating's reply would. Close the window
+to stop. Another browser cannot be used for this, since it cannot reach into the
+namespace.
 
-The dev config is separate from the app's: no proxy, service worker, analytics
-or `.env`.
+The pages refuse to run anywhere else: the dev config will not start while a
+network is reachable, and the app's own dev server does not set the flag they
+require. The dev config is separate from the app's: no proxy, service worker,
+analytics or `.env`.
 
 Each scenario prints the capture path that really ran. Some Chromium builds
 never finish loading an audio worklet; the app then falls back to a

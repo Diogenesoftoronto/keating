@@ -6,9 +6,16 @@
 // The Daily SDK is swapped for a local stand-in so the Tavus surface can be
 // driven with real media APIs and no Tavus conversation (which is paid).
 import react from "@vitejs/plugin-react";
+import os from "node:os";
 import { fileURLToPath } from "node:url";
 import { defineConfig } from "vite";
 import { fakeLiveGateway } from "./gateway";
+
+// The pages drive the real provider code, so they are only ever served where a
+// mistake cannot leave this machine: run.sh makes that network namespace.
+if (Object.values(os.networkInterfaces()).flat().some((entry) => !entry!.internal)) {
+	throw new Error("The voice harness only runs without a network. Use dev/voice-harness/run.sh (or run.sh --manual).");
+}
 
 for (const name of Object.keys(process.env)) if (name.startsWith("VITE_")) delete process.env[name];
 process.env.VITE_NOTORGANIC_ENABLED = "true";
@@ -22,7 +29,8 @@ export default defineConfig({
 	// This directory holds no .env file, so none is read.
 	envDir: here("."),
 	cacheDir: here("../../node_modules/.vite-voice-harness"),
-	define: { "import.meta.env.APP_VERSION": JSON.stringify("voice-harness") },
+	// VOICE_HARNESS is how the pages know they are not on the app's own dev server.
+	define: { "import.meta.env.APP_VERSION": JSON.stringify("voice-harness"), "import.meta.env.VOICE_HARNESS": "true" },
 	plugins: [react(), fakeLiveGateway()],
 	resolve: { alias: { "@": here("../../src"), "@daily-co/daily-js": here("./fake-daily.ts") } },
 	optimizeDeps: { entries: ["dev/voice-harness/index.html", "dev/voice-harness/tavus.html"] },

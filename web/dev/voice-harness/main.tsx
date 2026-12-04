@@ -23,6 +23,13 @@ import LiveConversation from "../../src/components/live/LiveConversation";
 import { useLiveSession } from "../../src/components/live/use-live-session";
 import { primeSpeechAudio } from "../../src/keating/speech";
 
+// The app's dev server can serve this file too, and there it would overwrite a
+// developer's real session and open a real, paid one.
+if (!import.meta.env.VOICE_HARNESS) {
+	document.body.textContent = "Open this page through web/dev/voice-harness/run.sh.";
+	throw new Error("The voice harness refuses to run outside its own dev server.");
+}
+
 initThemeSync();
 
 // A fixture account and provider, so a clean browser profile can run this by

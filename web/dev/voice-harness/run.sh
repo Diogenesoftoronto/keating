@@ -1,9 +1,11 @@
 #!/usr/bin/env bash
 # Run the browser checks where nothing but loopback exists, so a mistake in the
 # harness cannot reach a real service. usage: dev/voice-harness/run.sh [scenario ...]
+# or, to listen by hand in a fresh browser profile: dev/voice-harness/run.sh --manual
 # Needs `bun run panda` once, and VOICE_PLAYWRIGHT / VOICE_CHROME if not the defaults.
 set -eu
 cd "$(dirname "$0")/../.."
+if [ "${1:-}" = "--manual" ]; then shift; export VOICE_CHECK=manual.mjs; fi
 export VOICE_OUT="${VOICE_OUT:-/tmp/voice-evidence}" VOICE_PORT="${VOICE_PORT:-5199}"
 export VOICE_BASE="http://127.0.0.1:$VOICE_PORT"
 mkdir -p "$VOICE_OUT"

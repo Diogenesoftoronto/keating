@@ -27,8 +27,6 @@ import { fileURLToPath } from "node:url";
 import path from "node:path";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
-const require = createRequire(path.join(process.env.VOICE_PLAYWRIGHT ?? path.resolve(here, "../../../spikes/flue-host"), "package.json"));
-const { chromium } = require("playwright");
 
 const BASE = process.env.VOICE_BASE ?? "http://127.0.0.1:5199";
 const OUT = process.env.VOICE_OUT ?? "/tmp/voice-evidence";
@@ -39,6 +37,8 @@ const refuse = (why) => { console.error(`refusing to run: ${why}`); process.exit
 const target = new URL(BASE);
 if (target.protocol !== "http:" || !LOOPBACK.includes(target.hostname) || target.username || target.password) refuse(`VOICE_BASE must be a loopback http address, not ${BASE}`);
 if (Object.values(os.networkInterfaces()).flat().some((entry) => !entry.internal)) refuse("this network has a non-loopback interface; use dev/voice-harness/run.sh");
+// Loaded only once the guards have passed.
+const { chromium } = createRequire(path.join(process.env.VOICE_PLAYWRIGHT ?? path.resolve(here, "../../../spikes/flue-host"), "package.json"))("playwright");
 const SCRIPT_PROCESSOR = process.env.VOICE_CAPTURE === "script-processor";
 // Fail closed in the browser too: no proxy, and no name but loopback resolves.
 const CAPTURE_GRACE_MS = SCRIPT_PROCESSOR ? 0 : 6000;
