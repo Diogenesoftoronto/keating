@@ -188,8 +188,7 @@ describe("live voice lesson delegation", () => {
 		let asked = 0;
 		const batch = createToolFollowUpBatch(() => { asked += 1; }, { failsafeMs: 5 });
 		batch.retire("resp_1");
-		batch.started("resp_1");
-		batch.settled("resp_1");
+		batch.started("resp_1")();
 		batch.responseDone("resp_1");
 		await tick(20); // past the failsafe that would otherwise ask
 		expect(asked).toBe(0);
@@ -198,11 +197,42 @@ describe("live voice lesson delegation", () => {
 	it("retiring clears a failsafe already running", async () => {
 		let asked = 0;
 		const batch = createToolFollowUpBatch(() => { asked += 1; }, { failsafeMs: 5 });
-		batch.started("resp_1");
-		batch.settled("resp_1"); // waiting on response.done, failsafe armed
+		batch.started("resp_1")(); // waiting on response.done, failsafe armed
 		batch.retire();
 		await tick(20);
 		expect(asked).toBe(0);
+	});
+
+	it("speaking again while a tool-only response's tool runs starts no stale reply", async () => {
+		const held = heldBridge();
+		await start(held);
+		fixture.channel.receive(created("resp_1"));
+		fixture.channel.receive(call("call_1"));
+		fixture.channel.receive(done("resp_1"));
+		fixture.channel.receive({ type: "input_audio_buffer.speech_started" });
+		held.releases[0]!();
+		await tick(10);
+		expect(outputs().length).toBe(1);
+		expect(fixture.channel.ofType("response.create")).toEqual([]);
+	});
+
+	it("a late result without a response id cannot rejoin or complete a newer batch", async () => {
+		let asked = 0;
+		const batch = createToolFollowUpBatch(() => { asked += 1; }, { failsafeMs: 5 });
+		const old = batch.started(undefined);
+		batch.retire();
+		old();
+		await tick(20);
+		expect(asked).toBe(0);
+
+		const stale = batch.started(undefined);
+		batch.retire();
+		const newer = batch.started(undefined);
+		stale();
+		stale();
+		expect(asked).toBe(0);
+		newer();
+		expect(asked).toBe(1);
 	});
 
 	it("barging in on buffered audio after response.done also retires that turn's tools", async () => {

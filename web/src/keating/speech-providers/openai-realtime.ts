@@ -605,6 +605,9 @@ async function startLiveSession(
 			switch (msg.type) {
 			case "input_audio_buffer.speech_started":
 				turnTelemetry.startTurn();
+				// The learner has taken a new turn, so no earlier tool batch is owed a
+				// reply: not even one with no response or audio left to interrupt.
+				toolBatch.retire();
 				// Generation ends before playback does: the learner can still be
 				// interrupting audio buffered from a finished response.
 				if (responseActive || outputBufferPlaying) {
@@ -613,7 +616,6 @@ async function startLiveSession(
 						if (activeResponseId) toolBatch.retire(activeResponseId);
 					}
 					send({ type: "output_audio_buffer.clear" });
-					toolBatch.retire();
 					responseActive = false;
 					outputBufferPlaying = false;
 					canonical.emit("conversation.interrupted", { by: "user", reason: "barge-in" });
@@ -704,7 +706,7 @@ async function startLiveSession(
 				if (handledCalls.has(msg.call_id)) break;
 				handledCalls.add(msg.call_id);
 				const responseId = typeof msg.response_id === "string" ? msg.response_id : undefined;
-				toolBatch.started(responseId);
+				const settleCall = toolBatch.started(responseId);
 				const call = {
 					callId: msg.call_id,
 					name: msg.name,
@@ -721,11 +723,11 @@ async function startLiveSession(
 					},
 					respond: (callId, output) => {
 						send(realtimeFunctionOutput(callId, output));
-						toolBatch.settled(responseId);
+						settleCall();
 					},
 					respondError: (callId, message) => {
 						send(realtimeFunctionOutput(callId, { error: message }));
-						toolBatch.settled(responseId);
+						settleCall();
 					},
 				});
 				break;

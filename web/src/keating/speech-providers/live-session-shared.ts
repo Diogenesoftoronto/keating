@@ -155,10 +155,12 @@ export function parseToolArguments(raw: unknown): Record<string, unknown> {
 }
 
 export interface ToolFollowUpBatch {
-	/** A tool call from `responseId` started. */
-	started(responseId: string | undefined): void;
-	/** A tool call from `responseId` finished, successfully or not. */
-	settled(responseId: string | undefined): void;
+	/**
+	 * A tool call from `responseId` started. Call the returned function when it
+	 * finishes, successfully or not: it counts only toward the batch it joined,
+	 * and does nothing once that batch has been retired.
+	 */
+	started(responseId: string | undefined): () => void;
 	/** The model finished generating `responseId`. */
 	responseDone(responseId: string | undefined): void;
 	/**
@@ -227,16 +229,19 @@ export function createToolFollowUpBatch(
 
 	return {
 		started(responseId) {
-			if (retired.has(keyOf(responseId))) return;
-			const { entry } = batch(responseId);
+			if (retired.has(keyOf(responseId))) return () => {};
+			const { key, entry } = batch(responseId);
 			entry.pending += 1;
 			if (entry.timer) { timers.clearTimeout(entry.timer); entry.timer = undefined; }
-		},
-		settled(responseId) {
-			if (retired.has(keyOf(responseId))) return;
-			const { key, entry } = batch(responseId);
-			entry.pending = Math.max(0, entry.pending - 1);
-			settleIfComplete(key);
+			let finished = false;
+			return () => {
+				// A retired or disposed batch is no longer the one under this key,
+				// even if a later unscoped call has since opened a new one.
+				if (finished || batches.get(key) !== entry) return;
+				finished = true;
+				entry.pending -= 1;
+				settleIfComplete(key);
+			};
 		},
 		responseDone(responseId) {
 			const key = keyOf(responseId);
