@@ -83,24 +83,36 @@ export function filterAnalyticsResponse(proxy: { on(event: "proxyRes", listener:
 
 const REDIRECT_LOG_MS = 60_000;
 const REDIRECT_LOG_PATHS = 100;
+const REDIRECT_LOG_PATH_CHARS = 200;
 const redirectLog = new Map<string, { until: number; suppressed: number }>();
+
+/** For tests: forgets every tracked path and held-back count. */
+export function resetAnalyticsRedirectLog(): void {
+  redirectLog.clear();
+}
 
 /**
  * A redirect loses its Location on the way back, so this line is how one gets noticed. It names the
  * status and the request path, with nothing from the query or any header. The path is logged as
  * received: an encoded `%3F` stays literal, so whatever follows it is part of the path and is logged.
+ * A long path is cut, with the number of characters left off.
  *
- * One line per path per minute, with the number held back since the one before. Clients choose paths,
- * so only so many are tracked apart and the rest share one line. A path dropped to make room loses
- * its count.
+ * One line per path per minute. The number held back is printed on the path's next line; if another
+ * path redirects first, once the minute is over, it gets a line of its own then. No timer runs, so a
+ * count waits for some redirect. Clients choose paths, so only so many are tracked apart and the rest
+ * share one line.
  */
 export function logAnalyticsRedirect(status: number, path: string): void {
-  const now = Date.now();
-  let key = path;
-  if (!redirectLog.has(key) && redirectLog.size >= REDIRECT_LOG_PATHS) {
-    for (const [tracked, entry] of redirectLog) if (entry.until <= now) redirectLog.delete(tracked);
-    if (redirectLog.size >= REDIRECT_LOG_PATHS) key = "other paths";
+  // Monotonic: with the wall clock, one that stepped back would silence a path for that much longer.
+  const now = performance.now();
+  const cut = path.length - REDIRECT_LOG_PATH_CHARS;
+  let key = cut > 0 ? `${path.slice(0, REDIRECT_LOG_PATH_CHARS)}…(+${cut})` : path;
+  for (const [tracked, entry] of redirectLog) {
+    if (tracked === key || now < entry.until) continue;
+    if (entry.suppressed) console.warn(`[ingest] upstream redirects for ${tracked}: ${entry.suppressed} more not logged`);
+    redirectLog.delete(tracked);
   }
+  if (!redirectLog.has(key) && redirectLog.size >= REDIRECT_LOG_PATHS) key = "other paths";
   const last = redirectLog.get(key);
   if (last && now < last.until) {
     last.suppressed += 1;

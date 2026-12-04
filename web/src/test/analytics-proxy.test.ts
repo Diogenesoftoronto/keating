@@ -2,7 +2,7 @@
  * What leaves through `/ingest`, and what comes back. Everything is read from the registered Nitro and
  * Vite configuration, so this file also runs against a tree that proxies in some other way.
  */
-import { afterAll, beforeAll, describe, expect, it, setSystemTime, spyOn } from "bun:test";
+import { afterAll, beforeAll, beforeEach, describe, expect, it, setSystemTime, spyOn } from "bun:test";
 import { createServer as createHttpServer, type IncomingHttpHeaders, type Server } from "node:http";
 import type { AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
@@ -72,7 +72,12 @@ const upstreamHeaders = () => new Headers([...REFUSED, ...Object.entries(KEPT)] 
 
 describe("the production /ingest proxy", () => {
 	let app: H3;
+	let resetRedirectLog: (() => void) | undefined;
+	beforeEach(() => resetRedirectLog?.());
 	beforeAll(async () => {
+		// Not a literal specifier, and optional: this file also runs against a tree with no limiter.
+		const limiter = "../../server/utils/analytics-proxy";
+		resetRedirectLog = ((await import(limiter).catch(() => ({}))) as { resetAnalyticsRedirectLog?: () => void }).resetAnalyticsRedirectLog;
 		const rules = Object.fromEntries(Object.entries(config.routeRules ?? {}).filter(([path]) => path.startsWith("/ingest")));
 		app = new H3().use(routeRules(rules, { handlers: { proxy } }));
 		for (const handler of config.handlers ?? []) {
@@ -139,7 +144,6 @@ describe("the production /ingest proxy", () => {
 		}
 	};
 
-	// One line per path per minute, so each of these uses a path of its own.
 	it.each([301, 302, 303, 307, 308])("logs a %i from upstream, by status and path alone", async (status) => {
 		expect(await warnings(status, `/ingest/e/s${status}?ip=0&token=${TOKEN}`)).toEqual([[`[ingest] upstream ${status} for /ingest/e/s${status}`]]);
 	});
@@ -154,38 +158,65 @@ describe("the production /ingest proxy", () => {
 		return lines;
 	};
 
-	it("logs one line per path per minute, and counts the ones it held back", async () => {
-		const start = Date.parse("2027-01-01T00:00:00Z");
+	/** The limiter's clock, which is not the wall clock. */
+	const withClock = async (run: (at: (ms: number) => void) => Promise<void>) => {
+		const clock = spyOn(performance, "now").mockReturnValue(1_000);
 		try {
-			setSystemTime(start);
-			expect(await redirected(["/ingest/limit/a", "/ingest/limit/a?x=1", "/ingest/limit/b", "/ingest/limit/a"])).toEqual([
-				"[ingest] upstream 302 for /ingest/limit/a",
-				"[ingest] upstream 302 for /ingest/limit/b",
-			]);
-			setSystemTime(start + 59_999);
-			expect(await redirected(["/ingest/limit/a"])).toEqual([]);
-			setSystemTime(start + 60_000);
-			expect(await redirected(["/ingest/limit/a", "/ingest/limit/b"])).toEqual([
-				"[ingest] upstream 302 for /ingest/limit/a (3 more not logged)",
-				"[ingest] upstream 302 for /ingest/limit/b",
-			]);
+			await run(ms => { clock.mockReturnValue(1_000 + ms); });
+		} finally {
+			clock.mockRestore();
+		}
+	};
+	const line = (path: string) => `[ingest] upstream 302 for ${path}`;
+
+	it("logs one line per path per minute, and counts the ones it held back", () => withClock(async (at) => {
+		expect(await redirected(["/ingest/limit/a", "/ingest/limit/a?x=1", "/ingest/limit/b", "/ingest/limit/a"])).toEqual([line("/ingest/limit/a"), line("/ingest/limit/b")]);
+		at(59_999);
+		expect(await redirected(["/ingest/limit/a"])).toEqual([]);
+		at(60_000);
+		expect(await redirected(["/ingest/limit/a", "/ingest/limit/b"])).toEqual([`${line("/ingest/limit/a")} (3 more not logged)`, line("/ingest/limit/b")]);
+	}));
+
+	it("keeps limiting by elapsed time when the wall clock steps back", () => withClock(async (at) => {
+		try {
+			setSystemTime(Date.parse("2027-01-01T00:00:00Z"));
+			expect(await redirected(["/ingest/clock"])).toEqual([line("/ingest/clock")]);
+			setSystemTime(Date.parse("2026-12-01T00:00:00Z"));
+			at(60_000);
+			expect(await redirected(["/ingest/clock"])).toEqual([line("/ingest/clock")]);
 		} finally {
 			setSystemTime();
 		}
+	}));
+
+	it("prints the held-back count of a path that stopped redirecting, once", () => withClock(async (at) => {
+		await redirected(["/ingest/gone", "/ingest/gone", "/ingest/gone"]);
+		at(59_999);
+		expect(await redirected(["/ingest/early"])).toEqual([line("/ingest/early")]);
+		at(60_000);
+		expect(await redirected(["/ingest/later"])).toEqual(["[ingest] upstream redirects for /ingest/gone: 2 more not logged", line("/ingest/later")]);
+		at(120_000);
+		expect(await redirected(["/ingest/gone"])).toEqual([line("/ingest/gone")]);
+	}));
+
+	it("tracks a bounded number of paths, since clients choose them", () => withClock(async (at) => {
+		const lines = await redirected(Array.from({ length: 150 }, (_, i) => `/ingest/many/${i}`));
+		expect(lines).toHaveLength(101);
+		expect(lines.at(-1)).toBe(line("other paths"));
+		at(60_000);
+		expect(await redirected(["/ingest/many/149"])).toEqual(["[ingest] upstream redirects for other paths: 49 more not logged", line("/ingest/many/149")]);
+	}));
+
+	it("cuts a long path, and says by how much", async () => {
+		const long = `/ingest/e/${"x".repeat(300)}`;
+		const longest = `/ingest/e/${"y".repeat(190)}`;
+		expect(await redirected([long, longest])).toEqual([line(`${long.slice(0, 200)}…(+110)`), line(longest)]);
 	});
 
-	it("tracks a bounded number of paths, since clients choose them", async () => {
-		try {
-			// Long after the other tests' entries have expired.
-			setSystemTime(Date.parse("2027-02-01T00:00:00Z"));
-			const lines = await redirected(Array.from({ length: 150 }, (_, i) => `/ingest/many/${i}`));
-			expect(lines).toHaveLength(101);
-			expect(lines.at(-1)).toBe("[ingest] upstream 302 for other paths");
-			setSystemTime(Date.parse("2027-02-01T00:01:00Z"));
-			expect(await redirected(["/ingest/many/149"])).toEqual(["[ingest] upstream 302 for /ingest/many/149"]);
-		} finally {
-			setSystemTime();
-		}
+	it("starts afresh after a reset, as each test here does", async () => {
+		expect(await redirected(["/ingest/reset", "/ingest/reset"])).toEqual([line("/ingest/reset")]);
+		resetRedirectLog?.();
+		expect(await redirected(["/ingest/reset"])).toEqual([line("/ingest/reset")]);
 	});
 
 	it.each([200, 204, 404, 503])("logs nothing for a %i", async (status) => {
