@@ -3185,17 +3185,14 @@ export function projectThreadMessages(
   const legacyMessages = agent.legacyMessages;
   const legacy = mergeConsecutiveAssistantMessages(foldToolResults(filterSpeechMessages(legacyMessages, speechEnabled)));
   const originals = agent.context.messages;
+  const messagesAfterLegacy = agent.messagesAfterLegacy;
   let localMessages = agent.localMessages;
-  if (legacyMessages.length && localMessages.length) {
-    const copiedToLegacy = new Set(originals.slice(0, legacyMessages.length));
-    localMessages = localMessages.filter(message => !copiedToLegacy.has(message));
-  }
   // Native history has no visible assistant row for a failure before text.
   // Restore that saved notice even after a subsequent turn has succeeded.
   if (native.settlements?.some(item => item.outcome === "failed" || item.outcome === "aborted")) {
     const savedReply = originals.at(-1);
     const latest = native.settlements.at(-1)?.outcome;
-    const restoredFailures = originals.slice(legacyMessages.length).filter(message =>
+    const restoredFailures = messagesAfterLegacy.filter(message =>
       message.role === "assistant" && ["error", "aborted"].includes(message.stopReason) && !localMessages.includes(message)
       && !learnerTurnFailedBeforeSubmission(message)
       && (message === savedReply ? !isRunning && (latest === "failed" || latest === "aborted")
@@ -3207,7 +3204,7 @@ export function projectThreadMessages(
   // Restored older failures still annotate their matching native text rows.
   // An earlier incomplete reply must not turn into a finished answer on reload.
   const failureCandidates = hasFailedSubmissions
-    ? [...localMessages, ...agent.context.messages.slice(legacyMessages.length)] : localMessages;
+    ? [...localMessages, ...messagesAfterLegacy] : localMessages;
   const nativeStops = capturedStoppedReplies(visibleNative, failureCandidates, agent.context.messages);
   const captured = new Set(nativeStops.values());
   const local = localFlueReplies(captured.size ? localMessages.filter(message => !captured.has(message)) : localMessages, originals, speechEnabled);

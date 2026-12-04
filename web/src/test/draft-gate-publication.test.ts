@@ -223,7 +223,7 @@ test.each([
       ];
       const prior = [{ ...nativeUser, id: "older-question", parts: [{ type: "text", text: olderQuestion, state: "done" }] },
         { ...nativeAnswer, id: "older-answer" }];
-      const agent = { context: { messages: originals }, legacyMessages: [], localMessages: [terminal!],
+      const agent = { context: { messages: originals }, legacyMessages: [], messagesAfterLegacy: originals, localMessages: [terminal!],
         getSnapshot: () => ({ conversation: { messages: [...prior, ...final.messages] } }) } as unknown as FlueConversation;
       const rows = projectThreadMessages(agent, originals, false, false, undefined);
       const answers = rows.filter(row => row.role === "assistant");
@@ -400,7 +400,7 @@ test.each(["the same text", "no text"] as const)("Flue shows only the latest fai
     expect(native.settlements.map(item => item.outcome)).toEqual(["failed", "failed"]);
     const local = [terminals[1]!];
     const messages = [{ role: "user", content: query, timestamp: Date.now() - 3000 } as const, ...local];
-    const agent = { context: { messages }, legacyMessages: [], localMessages: local,
+    const agent = { context: { messages }, legacyMessages: [], messagesAfterLegacy: messages, localMessages: local,
       getSnapshot: () => ({ conversation: native }) } as unknown as FlueConversation;
     for (const instance of [agent, { ...agent, localMessages: [] } as unknown as FlueConversation]) {
       const rows = projectThreadMessages(instance, messages, false, false, undefined).filter(row => row.role === "assistant");

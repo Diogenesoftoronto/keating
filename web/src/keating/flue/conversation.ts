@@ -146,16 +146,30 @@ export class FlueConversation {
     error: undefined as string | undefined,
   };
   getSnapshot = () => this.view;
+  private get legacySnapshot(): AgentMessage[] {
+    return (this.bridge?.legacyMessages ?? this.initialHistory) as AgentMessage[];
+  }
   get legacyMessages(): AgentMessage[] {
-    return (this.bridge?.legacyMessages ??
-      this.initialHistory) as AgentMessage[];
+    const snapshot = this.legacySnapshot;
+    if (!snapshot.length) return snapshot;
+    const current = new Set(this.context.messages);
+    return snapshot.filter((_, index) => {
+      const original = this.initialHistorySources[index];
+      return !original || current.has(original);
+    });
+  }
+  get messagesAfterLegacy(): AgentMessage[] {
+    const copiedCount = this.legacySnapshot.length;
+    if (!copiedCount) return this.context.messages;
+    const copied = new Set(this.initialHistorySources.slice(0, copiedCount));
+    return this.context.messages.filter(message => !copied.has(message));
   }
   get localMessages(): AgentMessage[] {
-    return this.context.messages.filter(
-      (message) => !this.recorded.has(message),
-    );
+    return this.messagesAfterLegacy.filter(message => !this.recorded.has(message));
   }
   private initialHistory: AgentMessage[];
+  // The snapshot is cloned, so keep the original identities that it copied.
+  private initialHistorySources: AgentMessage[];
   private recorded = new WeakSet<object>();
   private files = new Map<string, string>();
   private loadingFiles = new Set<string>();
@@ -174,11 +188,7 @@ export class FlueConversation {
     };
   };
   private notify() {
-    const users = this.context.messages
-      .slice(this.legacyMessages.length)
-      .filter(
-        (message) => message.role === "user" && this.recorded.has(message),
-      );
+    const users = this.messagesAfterLegacy.filter(message => message.role === "user" && this.recorded.has(message));
     let userIndex = 0;
     const conversation = this.native && {
       ...this.native,
@@ -244,6 +254,7 @@ export class FlueConversation {
       isStreaming: false,
     };
     this.context.messages = structuredClone(this.initialHistory);
+    this.initialHistorySources = [...this.context.messages];
     let learner: AgentMessage | undefined;
     for (const message of this.context.messages) {
       this.recorded.add(message);
@@ -342,7 +353,10 @@ export class FlueConversation {
     this.context.messages = this.context.messages.slice(0, -1);
     // Without native history, Flue falls back to this legacy prefix. A
     // closed bridge can still have a native history after an earlier turn.
-    if (!this.bridge && !this.native?.messages.length) this.initialHistory = structuredClone(this.context.messages);
+    if (!this.bridge && !this.native?.messages.length) {
+      this.initialHistorySources = [...this.context.messages];
+      this.initialHistory = structuredClone(this.initialHistorySources);
+    }
     return this.run([last], prepare);
   }
   resume(prepare?: (signal: AbortSignal) => Promise<void>): Promise<void> {

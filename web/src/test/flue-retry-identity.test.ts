@@ -355,3 +355,56 @@ test.each([{ followUp: false }, { followUp: true }])("Flue only offers learner R
     await fixture.runtime.stop();
   }
 }, 15_000);
+
+for (const [label, lastFailure] of [
+  ["nonretryable transport error", "Fixture transport failed."],
+  ["wallet denial", hostedFailureMarker("insufficient_funds")!],
+] as const) {
+  test(`Flue Retry follows the learner after an automatic error and ${label}`, async () => {
+    const fixture = await openRetryFixture([
+      { text: "", stopReason: "error", errorMessage: "429 rate limit: try again" },
+      { text: "", stopReason: "error", errorMessage: lastFailure },
+      { text: "Lesson after explicit Retry", stopReason: "stop" },
+    ]);
+    const conversation = fixture.chat();
+    try {
+      fixture.ready(conversation);
+      await conversation.send("Retry this learner");
+      const failures = conversation.context.messages.filter(message => message.role === "assistant" && message.stopReason === "error");
+      expect(failures).toHaveLength(2);
+      expect(fixture.responseIndex).toBe(2);
+      const rows = () => projectThreadMessages(conversation, conversation.context.messages, false, false, undefined);
+      expect(rows().at(-1)?.metadata?.custom?.keatingRetryable).toBe(true);
+      await retryLastTurn(retryRefs(), conversation, async () => { fixture.ready(conversation); });
+      expect(rows().map(row => [row.role, row.status?.type])).toEqual([["user", undefined], ["assistant", "complete"]]);
+      expect(rows().at(-1)?.content).toEqual([{ type: "text", text: "Lesson after explicit Retry" }]);
+      expect(fixture.responseIndex).toBe(3);
+    } finally {
+      await conversation.dispose();
+      await fixture.runtime.stop();
+    }
+  }, 15_000);
+}
+
+test("Flue replaces a copied legacy failure with a new native failure", async () => {
+  const fixture = await openRetryFixture([{ text: "", stopReason: "error", errorMessage: "Retry reached the tutor and failed." }]);
+  let conversation = fixture.chat();
+  try {
+    await conversation.sendPrepared({ role: "user", content: "Legacy question", timestamp: Date.now() }, async () => {
+      throw new Error("Old legacy preparation failure.");
+    });
+    conversation = await fixture.reload(conversation);
+    fixture.ready(conversation, conversation.legacyMessages);
+    await retryLastTurn(retryRefs(), conversation, async () => {});
+    const rows = projectThreadMessages(conversation, conversation.context.messages, false, false, undefined);
+    expect(rows.map(row => [row.role, row.status?.type])).toEqual([["user", undefined], ["assistant", "incomplete"]]);
+    expect(rows[0]?.content).toEqual([{ type: "text", text: "Legacy question" }]);
+    expect(rows[1]?.metadata?.custom).toMatchObject({
+      keatingFailureMessage: "Retry reached the tutor and failed.", keatingRetryable: true,
+    });
+    expect(fixture.responseIndex).toBe(1);
+  } finally {
+    await conversation.dispose();
+    await fixture.runtime.stop();
+  }
+}, 15_000);

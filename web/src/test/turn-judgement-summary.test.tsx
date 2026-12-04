@@ -222,7 +222,7 @@ test("a Flue reply and its search step use the receipt for the same projected tu
     nativeText("entry_U3", "user", "Another question?"), nativeText("entry_orphan", "assistant", "An unmatched response.", 200),
   ];
   const agent = { getSnapshot: () => ({ conversation: { messages: native } }), context: { messages: originals },
-    legacyMessages: [], localMessages: [] } as unknown as FlueConversation;
+    legacyMessages: [], messagesAfterLegacy: originals, localMessages: [] } as unknown as FlueConversation;
   const rows = projectThreadMessages(agent, originals, false, false, undefined);
   expect(rows.find(row => row.id === "entry_A1")?.metadata?.custom?.keatingDiagnosticTimestamps).toEqual([100]);
   expect(rows.find(row => row.id === "entry_A2")?.metadata?.custom?.keatingDiagnosticTimestamps).toEqual([190, 200]);
