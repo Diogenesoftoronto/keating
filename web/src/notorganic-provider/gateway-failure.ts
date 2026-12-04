@@ -13,7 +13,8 @@ export const providerCopy = {
 	provider_unavailable: "Keating’s model provider is temporarily unavailable. Try again later.",
 };
 
-const hostedCopy = { ...verificationCopy, ...walletCopy, ...providerCopy };
+export const hostedRequestFailedCopy = "Not Organic could not complete this request. Try again in a moment.";
+const hostedCopy = { ...verificationCopy, ...walletCopy, ...providerCopy, request_failed: hostedRequestFailedCopy };
 type HostedFailureCode = keyof typeof hostedCopy;
 
 export function validSupportId(value: unknown): string | undefined {

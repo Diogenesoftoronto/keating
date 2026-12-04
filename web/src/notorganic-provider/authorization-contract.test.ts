@@ -67,6 +67,13 @@ describe("NotOrganic authorization contract", () => {
 		expect(unknown.recovery).toEqual({});
 	});
 
+	test("treats a portal-only conflict as an unrecognized app failure without leaking the response", () => {
+		const payload = { error: { code: "verification_in_progress", message: "provider internals", supportId: "body_reference" } };
+		expect(authorizationFailure(payload, { ...options, status: 409, fallback: payload.error.message, supportId: "header_reference" })).toMatchObject({
+			code: "connection_failed", message: "Not Organic could not complete this request. Try again in a moment.", supportId: "header_reference", recovery: {},
+		});
+	});
+
 	test("keeps callback query email hints out of the page and retains a support reference", () => {
 		const failure = callbackAuthorizationFailure(new URLSearchParams({
 			error: "email_not_verified", emailHint: "fixture@example.test", support_id: "sup_fixture",

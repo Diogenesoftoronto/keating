@@ -453,7 +453,7 @@ export class NotOrganicPublicClient {
 		const token = await response.json().catch(() => null) as Partial<NotOrganicPublicToken> | null;
 		// Signing out while the request was in flight cancels its authority to write.
 		if (readSession()?.refreshToken !== refreshToken) return this.getSession();
-		const { authorizationFailure, authorizationTokenFailure } = await import("./authorization-contract");
+		const { authorizationFailure, authorizationTokenFailure, isVerificationOverlap } = await import("./authorization-contract");
 		const failureOptions = {
 			authority: this.config.authorizationUrl,
 			continuation: { returnTo: safeAuthorizationReturnTo(current.returnTo) },
@@ -461,6 +461,7 @@ export class NotOrganicPublicClient {
 			status: response.status,
 			supportId: response.headers.get("x-notorganic-support-id"),
 		};
+		if (isVerificationOverlap(token, response.status)) throw authorizationFailure(token, failureOptions);
 		if (response.status === 403 || response.status === 412 || response.status === 503) {
 			const failure = authorizationFailure(token, failureOptions);
 			if (failure.code === "email_not_verified" || failure.code === "verification_unknown") throw failure;

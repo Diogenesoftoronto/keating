@@ -118,6 +118,7 @@ test.each([
   { status: 402, code: "budget_exceeded", pace: "direct", maximumRequests: 1 },
   { status: 502, code: "provider_billing_error", pace: "draft", maximumRequests: 2 },
   { status: 502, code: "provider_billing_error", pace: "after-opening", maximumRequests: 2 },
+  { status: 409, code: "verification_in_progress", pace: "direct", maximumRequests: 1 },
   { status: 503, code: "provider_unavailable", pace: "direct", maximumRequests: 4 },
 ])("bounds hosted $status $code requests through Pi and the $pace delivery path", async row => {
   const model = { ...NOTORGANIC_LUNA_MODEL, baseUrl: "http://127.0.0.1:1/v1" };
@@ -155,9 +156,12 @@ test.each([
   const { events, result } = await drain(await run(model, learner));
   expect(result.stopReason).toBe("error");
   expect(result.errorMessage).not.toContain("private upstream diagnostic");
-  expect(readHostedFailure(result.errorMessage)).toMatchObject({ code: row.code, supportId: "example_support_1", wallet: row.status === 402 });
   expect(upstreamCalls).toBeGreaterThanOrEqual(row.code === "provider_unavailable" ? 4 : 1);
   expect(upstreamCalls).toBeLessThanOrEqual(row.maximumRequests);
+  expect(readHostedFailure(result.errorMessage)).toMatchObject({
+    code: row.status === 409 ? "request_failed" : row.code,
+    supportId: "example_support_1", wallet: row.status === 402,
+  });
   expect(streams).toBeLessThanOrEqual(row.maximumRequests + Number(row.pace === "after-opening"));
   expect(textOf(result)).toBe(row.pace === "after-opening" ? firstWords : "");
   expectOneFinalMatchingScreen(events, result);

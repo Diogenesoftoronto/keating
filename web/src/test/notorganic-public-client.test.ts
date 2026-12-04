@@ -604,6 +604,26 @@ describe("Not Organic public client", () => {
 		expect(client.getSession()?.refreshToken).toBe("refresh-1");
 	});
 
+	it("does not replay a token renewal that returns an unexpected portal conflict", async () => {
+		installBrowser();
+		let renewals = 0;
+		const client = new NotOrganicPublicClient(config, stubFetch(async input => {
+			if (String(input).endsWith("/v1/public/token")) return deviceToken("access-1", "refresh-1");
+			expect(String(input)).toBe(`${config.issuer}/v1/public/device/token`);
+			renewals++;
+			return Response.json({ error: { code: "verification_in_progress", message: "Provider internals" } }, {
+				status: 409, headers: { "x-notorganic-support-id": "fixture_overlap", "retry-after": "1" },
+			});
+		}));
+		await client.completeAuthorization(callback(await client.authorizationUrl("/chat")));
+		await expect(client.activeSession({ refresh: true })).rejects.toMatchObject({
+			code: "connection_failed", status: 409, supportId: "fixture_overlap",
+			message: "Not Organic could not complete this request. Try again in a moment.",
+		});
+		expect(renewals).toBe(1);
+		expect(client.getSession()?.refreshToken).toBe("refresh-1");
+	});
+
 	it("revokes the device session on sign-out", async () => {
 		installBrowser();
 		const calls: { url: string; body: unknown; dpop: string | null }[] = [];

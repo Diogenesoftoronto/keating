@@ -1,6 +1,6 @@
 /** Wire adapter for the NotOrganic invite, verification and authorization contract. */
 import { appAuthorizationReturnTo, NotOrganicPublicClientError } from "./public-client";
-import { hostedFailureMarker, providerCopy, validSupportId, verificationCopy, walletCopy } from "./gateway-failure";
+import { hostedFailureMarker, hostedRequestFailedCopy, providerCopy, validSupportId, verificationCopy, walletCopy } from "./gateway-failure";
 
 export interface NotOrganicAuthorizationContinuation {
 	invite?: string;
@@ -82,6 +82,18 @@ function record(value: unknown): Record<string, unknown> {
 	return value && typeof value === "object" ? value as Record<string, unknown> : {};
 }
 
+function responseCode(envelope: Record<string, unknown>, error: Record<string, unknown>): unknown {
+	return error.code ?? envelope.code ?? envelope.error;
+}
+
+const VERIFICATION_IN_PROGRESS = "verification_in_progress";
+
+export function isVerificationOverlap(payload: unknown, status: number): boolean {
+	if (status !== 409) return false;
+	const envelope = record(payload);
+	return responseCode(envelope, record(envelope.error)) === VERIFICATION_IN_PROGRESS;
+}
+
 function recoveryUrl(value: unknown, authority: string): string | undefined {
 	if (typeof value !== "string" || !value.trim()) return;
 	try {
@@ -103,11 +115,12 @@ export function authorizationFailure(
 ): NotOrganicAuthorizationError {
 	const envelope = record(payload);
 	const error = record(envelope.error);
-	const value = error.code ?? envelope.code ?? envelope.error;
+	const value = responseCode(envelope, error);
 	const code = typeof value === "string" && Object.hasOwn(copy, value)
 		? value as keyof typeof copy
 		: options.status === 402 ? "insufficient_funds" : "connection_failed";
-	const message = code === "connection_failed" ? options.fallback : copy[code];
+	const fallback = value === VERIFICATION_IN_PROGRESS ? hostedRequestFailedCopy : options.fallback;
+	const message = code === "connection_failed" ? fallback : copy[code];
 	const hint = error.emailHint ?? envelope.emailHint;
 	const supportId = validSupportId(options.supportId) ?? validSupportId(error.supportId) ?? validSupportId(envelope.supportId);
 	const returnTo = appAuthorizationReturnTo(record(error.recovery ?? envelope.recovery).returnTo);
@@ -176,5 +189,7 @@ export function authorizationTokenFailure(
 }
 
 export function rejectedHostedRequest(error: unknown): string | undefined {
-	return error instanceof NotOrganicAuthorizationError ? hostedFailureMarker(error.code, error.supportId) : undefined;
+	if (!(error instanceof NotOrganicAuthorizationError)) return;
+	const code = error.status === 409 && error.code === "connection_failed" ? "request_failed" : error.code;
+	return hostedFailureMarker(code, error.supportId);
 }

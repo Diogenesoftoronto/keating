@@ -4532,7 +4532,8 @@ function AssistantMessage({
               diagnostics={diagnostics && <ErrorDiagnosticsActions summary={diagnostics} />}
             /> : hostedFailure ? <FailedResponseRecovery
               title={confirmHostedEmail ? hostedFailure.message : hostedFailure.wallet ? "Not Organic wallet needs attention"
-                : hostedFailure.code === "verification_unknown" ? "Let’s reconnect" : "Keating’s model provider is unavailable"}
+                : hostedFailure.code === "verification_unknown" ? "Let’s reconnect"
+                : hostedFailure.code === "request_failed" ? "Not Organic request failed" : "Keating’s model provider is unavailable"}
               recovery={[
                 confirmHostedEmail ? "Follow the confirmation link from Not Organic, then return to Keating." : hostedFailure.message,
                 hostedFailure.supportId ? `Support reference ${hostedFailure.supportId}.` : "",

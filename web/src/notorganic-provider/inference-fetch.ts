@@ -32,15 +32,17 @@ export function createNotOrganicInferenceFetch(
 			headers.delete(name);
 		}
 		const response = await fetcher(request, { headers });
-		if (![402, 403, 412, 502, 503].includes(response.status)) return response;
+		if (![402, 403, 409, 412, 502, 503].includes(response.status)) return response;
 
 		// The chat SDK only reads the OpenAI error envelope. Tinker returns a
 		// top-level detail that also contains private billing-account metadata.
 		const body = await response.clone().json().catch(() => null);
 		const tinkerBilling = response.status === 402 && typeof body?.detail === "string" && isTinkerBillingBlock(body.detail);
-		const { gatewayAuthorizationFailure } = await import("./authorization-contract");
+		const { gatewayAuthorizationFailure, isVerificationOverlap } = await import("./authorization-contract");
+		const unexpectedOverlap = isVerificationOverlap(body, response.status);
+		if (response.status === 409 && !unexpectedOverlap) return response;
 		const failure = gatewayAuthorizationFailure(body, response, "");
-		const code = tinkerBilling ? hostedInklingBillingCode : failure.code;
+		const code = tinkerBilling ? hostedInklingBillingCode : unexpectedOverlap ? "request_failed" : failure.code;
 		const message = hostedFailureMarker(tinkerBilling ? "provider_billing_error" : code, failure.supportId);
 		if (!message) return response;
 		const responseHeaders = new Headers(response.headers);
