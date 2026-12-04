@@ -522,9 +522,8 @@ export default defineConfig({
         // the precached index.html before Workbox considers runtime routes.
         directoryIndex: null,
         navigateFallback: null,
-        // Workbox rejects oversized entries. Reserve room for regenerated
-        // NodePod source snapshots, which must stay available offline.
-        maximumFileSizeToCacheInBytes: 8 * 1024 * 1024,
+        // Both parts of the source workspace must fit the offline cache budget.
+        maximumFileSizeToCacheInBytes: 6_500_000,
         runtimeCaching: [
           {
             // Online reloads must load the deployed page and its current
@@ -625,6 +624,7 @@ export default defineConfig({
           groups: [
             // Claim the shared helper before any vendor group collects its dependencies.
             { name: "vite-preload-helper", test: /vite\/preload-helper\.js$/, priority: 10 },
+            { name: "nodepod-boot-core", test: /\/nodepod-boot-core\.json$/ },
             { name: "nodepod-wasm", test: /node_modules\/@scelar\/nodepod/ },
             { name: "syntax-highlighter", test: /node_modules\/(?:react-syntax-highlighter|refractor|prismjs)/ },
             { name: "remotion", test: /node_modules\/@remotion/ },

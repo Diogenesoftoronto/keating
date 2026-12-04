@@ -1,5 +1,5 @@
 /** Sequential verification with exact, visible known-failure matching. */
-import { mkdir, readFile, readdir } from "node:fs/promises";
+import { mkdir, readdir } from "node:fs/promises";
 import { existsSync } from "node:fs";
 import { resolve, join } from "node:path";
 import { OpsError, type Options } from "./args.js";
@@ -40,19 +40,13 @@ async function prepareVerification(state: Verification, selected: readonly strin
     return must(args, { cwd, log: nextLog(state, "prepare") });
   };
 
+  await prepare(["bun", "scripts/generate-nodepod-boot-files.ts", "--check"]);
   await prepare(["bun", "run", "panda"], resolve("web"));
   // The Nitro dev-asset test mounts web/dist, which only a client build creates.
   if (selected.includes("web") && !existsSync("web/dist/index.html")) {
     console.log("web/dist missing: building the web client for the Nitro asset test.");
     await prepare(["bun", "x", "vite", "build"], resolve("web"));
   }
-  const boot = "web/src/keating/nodepod-boot-files.ts";
-  const before = existsSync(boot) ? await readFile(boot, "utf8") : "";
-  await prepare(["bun", "scripts/generate-nodepod-boot-files.ts"]);
-  const unchanged = before === await readFile(boot, "utf8");
-  const outcome = unchanged ? "unchanged" : "CHANGED — review generated source before release";
-  console.log(`NodePod boot files: ${outcome}`);
-
   await prepare(["bun", "x", "tsc", "-p", "tsconfig.json"]);
   await prepare(["bun", "scripts/copy-core-templates.ts"]);
 }
@@ -180,8 +174,8 @@ export async function verify(options: Options): Promise<number> {
     .sort();
   console.log(
     `Verify sequentially: ${selected.join(", ")}\n`
-    + "Prerequisites: web Panda; web client build when web/dist is missing; "
-    + "regenerate NodePod boot files (report changes); root build + templates.\n"
+    + "Prerequisites: verify the committed NodePod boot files; web Panda; "
+    + "web client build when web/dist is missing; root build + templates.\n"
     + "Typechecks cover root, web, mobile and packages when typecheck is selected. "
     + "Contracts covers package tests; Flue covers standalone and persistence contracts. "
     + "Browser NodePod/E2E and native platform builds are separate.",
