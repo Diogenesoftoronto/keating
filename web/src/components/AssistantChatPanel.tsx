@@ -212,7 +212,7 @@ import { NEXT_QUESTION_PROMPT } from "../keating/judgement/next-question-suggest
 import { NextQuestionChip } from "./chat/NextQuestionChip";
 import { passageQuoteDisplayText } from "../keating/passage-quote";
 import { classifyLlmError, type LlmErrorDetails } from "../core/api-retry";
-import { ATTACHMENT_DETAIL_PARAM, ATTACHMENT_PREVIEW_FIELD, attachmentCardOf, attachmentDetail, attachmentPreviewOf, attachmentSegments, attachmentText, escapeAttachmentMarkup } from "../keating/attachment-text";
+import { ATTACHMENT_DETAIL_PARAM, ATTACHMENT_PREVIEW_FIELD, attachmentCardOf, attachmentDetail, attachmentPreviewOf, attachmentSegments, attachmentText } from "../keating/attachment-text";
 import { readPdfAttachment, readPdfPreview } from "../keating/pdf-attachment";
 import { composerIconButtonClass, srInteractiveClass } from "./chat/composer-styles";
 import { SpeechComposerControl } from "./chat/SpeechComposerControl";
@@ -451,8 +451,12 @@ export const keatingAttachmentAdapter: AttachmentAdapter = {
           ],
         };
       } finally {
-        pending?.controller.abort();
-        if (pendingPdfPreviews.get(file) === pending) pendingPdfPreviews.delete(file);
+        // Escape keeps the selection in the composer. A later Send can
+        // reuse its preview while the cancelled text read unwinds.
+        if (!options?.signal?.aborted && pendingPdfPreviews.get(file) === pending) {
+          pending?.controller.abort();
+          pendingPdfPreviews.delete(file);
+        }
       }
     }
 
@@ -469,7 +473,7 @@ export const keatingAttachmentAdapter: AttachmentAdapter = {
       content: [
         {
           type: "text",
-          text: attachmentText(file.name, file.type || "text/plain", escapeAttachmentMarkup(await readFileAsText(file))),
+          text: attachmentText(file.name, file.type || "text/plain", await readFileAsText(file)),
         },
       ],
     };
@@ -3823,6 +3827,7 @@ function ThreadComposer({
 }) {
   const composer = useAui().composer;
   const input = useRef<HTMLTextAreaElement>(null);
+  const [attachmentPreparationCancelled, setAttachmentPreparationCancelled] = useState(false);
   const questionTipId = useId();
   const lastMessage = useAuiState(({ thread }) => thread.messages.at(-1));
   return (
@@ -3881,8 +3886,9 @@ function ThreadComposer({
             <ComposerAttachmentChip attachment={attachment} />
           )}
         </ComposerPrimitive.Attachments>
+        {attachmentPreparationCancelled && <p role="status" className="lesson-status">Attachment preparation cancelled. Your draft is ready to send again.</p>}
           {voiceComposerOpen ? null : (
-            <ComposerPrimitive.Input ref={input}
+            <ComposerPrimitive.Input ref={input} cancelOnEscape={false}
               className={css({
                 maxHeight: "10rem",
                 minHeight: "2rem",
@@ -3905,6 +3911,18 @@ function ThreadComposer({
               })}
               placeholder="Message Keating"
               rows={1}
+              onKeyDown={event => {
+                if (event.defaultPrevented || event.nativeEvent.isComposing) return;
+                if (event.key === "Enter" && attachmentPreparationCancelled) setAttachmentPreparationCancelled(false);
+                if (event.key !== "Escape") return;
+                const { canCancel, submission } = composer.getState();
+                if (!canCancel) return;
+                event.preventDefault();
+                composer.cancel();
+                if (submission?.attachments.some(attachment => attachment.file && fileIsPdf(attachment.file))) {
+                  setAttachmentPreparationCancelled(true);
+                }
+              }}
               onChange={(event) =>
                 onComposerHasUrlChange(
                   URL_IN_TEXT_PATTERN.test(
@@ -3940,7 +3958,10 @@ function ThreadComposer({
             </ComposerPrimitive.Cancel>
           ) : voiceComposerOpen ? null : (
             <ComposerPrimitive.Send
-              onClick={event => sendSparks(event.currentTarget)}
+              onClick={event => {
+                if (attachmentPreparationCancelled) setAttachmentPreparationCancelled(false);
+                sendSparks(event.currentTarget);
+              }}
               aria-label="Send message"
               title="Send message"
               className={cx(composerIconButtonClass, "ch-send")}

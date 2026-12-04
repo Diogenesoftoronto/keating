@@ -20,6 +20,7 @@ export type OpenUIPreviewBlock =
 		type: "prose";
 		id: string;
 		markdown: string;
+		literal?: "heading" | "paragraph";
 		/**
 		 * Offset of `markdown` within the original message text, present only
 		 * when the prose is verbatim source. Review annotations anchor to these
@@ -192,11 +193,10 @@ export function buildOpenUIPreview(text: string, scope: string | OpenUIDocumentS
 		if (includePlanContext) {
 			const repeated = planFrameRepeats(document);
 			if (document.title && !repeated.title) {
-				const title = document.title.replace(/\s+/g, " ").replace(/[\\`*_#<>&\[\]]/g, "\\$&");
-				blocks.push({ type: "prose", id: `openui:${index}:title`, markdown: `### ${title}` });
+				blocks.push({ type: "prose", id: `openui:${index}:title`, markdown: document.title, literal: "heading" });
 			}
 			if (document.description && !repeated.description) {
-				blocks.push({ type: "prose", id: `openui:${index}:description`, markdown: document.description });
+				blocks.push({ type: "prose", id: `openui:${index}:description`, markdown: document.description, literal: "paragraph" });
 			}
 		}
 		for (const node of document.nodes) {

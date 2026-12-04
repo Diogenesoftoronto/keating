@@ -53,6 +53,8 @@ export function OpenUIPreview({
 		<div className={css({ display: "flex", flexDirection: "column", gap: "0.75rem" })}>
 			{blocks.map((block) => {
 				if (block.type === "prose") {
+					if (block.literal === "heading") return <h3 key={block.id}>{block.markdown}</h3>;
+					if (block.literal === "paragraph") return <p key={block.id}>{block.markdown}</p>;
 					return (
 						<MarkdownBlock
 							key={block.id}

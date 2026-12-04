@@ -4,26 +4,19 @@
  * `<pdf>`/`<page>` tags). That wrapper is for the model. A reader should see
  * the attachment, not the markup; the saved text stays the raw source.
  */
+import { decodeAttachmentMarkup } from "../../../shared/attachment-markup.js";
+
 /** The model text for one attached file; `attachmentMarkdown` reads it back for display. */
-export function attachmentText(name: string, type: string, body: string): string {
-	return `<attachment name="${escapeAttachmentMarkup(name)}" type="${escapeAttachmentMarkup(type)}" encoding="xml">\n${body}\n</attachment>`;
+export function attachmentText(name: string, type: string, body: string, encoding?: "xml"): string {
+	const attributes = encoding ? `name="${escapeAttachmentMarkup(name)}" type="${escapeAttachmentMarkup(type)}" encoding="xml"`
+		: `name="${name}" type="${type}"`;
+	return `<attachment ${attributes}>\n${body}\n</attachment>`;
 }
 
 const markupEntities = { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" } as const;
 
 export function escapeAttachmentMarkup(text: string): string {
 	return text.replace(/[&<>"]/g, character => markupEntities[character as keyof typeof markupEntities]);
-}
-
-function decodeAttachmentMarkup(text: string): string {
-	return text.replace(/&(amp|lt|gt|quot);/g, entity => {
-		switch (entity) {
-			case "&amp;": return "&";
-			case "&lt;": return "<";
-			case "&gt;": return ">";
-			default: return '"';
-		}
-	});
 }
 
 /**
@@ -60,7 +53,7 @@ function kindLabel(type: string, name: string): string {
 }
 
 function escapeMarkdown(text: string): string {
-	return text.replace(/[\\`*_[\]<>#|~]/g, "\\$&");
+	return text.replace(/[\\`*_[\]<>#|~$&]/g, "\\$&");
 }
 
 export interface AttachedFile { name: string; type: string; kind: string; pages: number; warning?: string }

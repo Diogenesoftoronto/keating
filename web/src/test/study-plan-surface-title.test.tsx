@@ -38,6 +38,11 @@ const headingCases: PlanHeadingCase[] = [
 	{ name: "slashes and hyphens", title: "A/B", planTitle: "A-B", headings: ["A/B", "A-B"] },
 	{ name: "math operators", title: "x - 3", planTitle: "x + 3", headings: ["x - 3", "x + 3"] },
 	{ name: "en dash used as a negative sign", title: "Study plan –3 to 3", planTitle: "3 to 3", headings: ["Study plan –3 to 3", "3 to 3"] },
+	...[".5 to 1", "x", "π", "(a+b)"].map(topic => ({
+		name: `en dash as a sign before ${topic}`, title: `Study plan –${topic}`, planTitle: topic,
+		headings: [`Study plan –${topic}`, topic],
+	})),
+	{ name: "public title and lede stay literal", title: "Costs of $5 and $9", planTitle: "Budget", intro: "1999. A year to remember.", headings: ["Costs of $5 and $9", "Budget"] },
 	{ name: "programming languages", title: "C++", planTitle: "C#", headings: ["C++", "C#"] },
 	{ name: "inequality in title and lede", title: "x < 3", planTitle: "x > 3", intro: "Negative side.", overview: "Positive side.", headings: ["x &lt; 3", "x &gt; 3"] },
 	{ name: "distinct title and repeated lede", title: "Getting started", planTitle: "Fractions", intro: "Start with a diagram.", overview: "Start with a diagram.", headings: ["Getting started", "Fractions"] },

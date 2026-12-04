@@ -5,6 +5,7 @@ import { learnerResponseReviewText } from "../keating/learner-response";
 import { passageQuoteSummaryText } from "../keating/passage-quote";
 import { stripReviewNotice } from "../keating/judgement/review-notice";
 import { attachmentSegments } from "../keating/attachment-text";
+import { decodeAttachmentsForSearch } from "../../../shared/attachment-markup.js";
 
 export function createSessionId(): string {
 	return globalThis.crypto?.randomUUID?.() ?? `${Date.now()}-${Math.random().toString(36).slice(2)}`;
@@ -137,7 +138,7 @@ export function sessionPreview(messages: AgentMessage[]) {
 
 export function sessionSearchText(messages: AgentMessage[]) {
 	return messages
-		.map(message => messageText(message))
+		.map(message => decodeAttachmentsForSearch(messageText(message)))
 		.filter(Boolean)
 		.join("\n");
 }

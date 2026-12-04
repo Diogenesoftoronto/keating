@@ -169,5 +169,5 @@ export async function readPdfAttachment(
 		failed.length ? `Could not extract pages ${failed.join(", ")} from ${file.name}. Try exporting the PDF again.` : "",
 	].filter(Boolean);
 	const context = [extractedText, ...warnings.map(warning => `<attachment-warning>${escapeAttachmentMarkup(warning)}</attachment-warning>`)];
-	return { text: attachmentText(file.name, "application/pdf", context.join("\n")) };
+	return { text: attachmentText(file.name, "application/pdf", context.join("\n"), "xml") };
 }
