@@ -38,6 +38,12 @@ export interface ModelReply {
 	/** Reply with this HTTP status and JSON body instead of a stream. */
 	status?: number;
 	errorBody?: unknown;
+	/** Reasoning summary text streamed before the answer (Responses API reasoning item). */
+	reasoning?: string;
+	/** End as `response.incomplete` with reason max_output_tokens after the text (length limit). */
+	incomplete?: boolean;
+	/** Send these SSE events verbatim (each needs a `type`) instead of anything generated. */
+	rawEvents?: Array<Record<string, unknown>>;
 }
 
 export interface ModelCall {
@@ -316,12 +322,25 @@ export class FixtureAuthority {
 			return !response.destroyed;
 		};
 		if (path === "/v1/chat/completions") return this.streamCompletions(call, reply, deltas, end, text, response, write);
+		if (reply.rawEvents) {
+			for (const event of reply.rawEvents) if (!await write(sse([event]))) return;
+			return response.end();
+		}
 		const itemId = `msg_${randomUUID().slice(0, 8)}`;
 		const message = (content: string) => ({ id: itemId, type: "message", role: "assistant", status: "completed", content: [{ type: "output_text", text: content, annotations: [] }] });
 		const output: unknown[] = [];
 		let index = 0;
+		await write(sse([{ type: "response.created", response: { id: "fixture-response", status: "in_progress", output: [] } }]));
+		if (reply.reasoning) {
+			const rid = `rs_${randomUUID().slice(0, 8)}`;
+			const item = { id: rid, type: "reasoning", summary: [{ type: "summary_text", text: reply.reasoning }] };
+			await write(sse([{ type: "response.output_item.added", output_index: index, item: { ...item, summary: [] } }]));
+			await write(sse([{ type: "response.reasoning_summary_text.delta", item_id: rid, output_index: index, summary_index: 0, delta: reply.reasoning }]));
+			await write(sse([{ type: "response.output_item.done", output_index: index, item }]));
+			output.push(item);
+			index++;
+		}
 		if (text) {
-			await write(sse([{ type: "response.created", response: { id: "fixture-response", status: "in_progress", output: [] } }]));
 			await write(sse([{ type: "response.output_item.added", output_index: index, item: { ...message(""), status: "in_progress", content: [] } }]));
 			for (const delta of deltas) if (!await write(sse([{ type: "response.output_text.delta", item_id: itemId, output_index: index, content_index: 0, delta }]))) return;
 			if (end === "drop") return response.destroy();
@@ -344,6 +363,11 @@ export class FixtureAuthority {
 			await write(sse([{ type: "response.output_item.done", output_index: index, item }]));
 			output.push(item);
 			index++;
+		}
+		if (reply.incomplete) {
+			await write(sse([{ type: "response.incomplete", response: { id: "fixture-response", status: "incomplete", incomplete_details: { reason: "max_output_tokens" }, output,
+				usage: { input_tokens: 10, output_tokens: 25, total_tokens: 35 } } }]));
+			return response.end();
 		}
 		await write(sse([{ type: "response.completed", response: { id: "fixture-response", status: "completed", output,
 			usage: { input_tokens: 10, output_tokens: 25, total_tokens: 35 } } }]));
