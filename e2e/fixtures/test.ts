@@ -9,7 +9,7 @@
  * - `authority`: the synthetic NotOrganic authority/gateway (fixtures/authority.ts), reset per test.
  *
  * Environment:
- *   KEATING_E2E_APP_URL        app origin (default http://127.0.0.1:45861)
+ *   KEATING_E2E_APP_URL        app origin (default http://127.0.0.1:45961)
  *   KEATING_E2E_AUTHORITY_URL  authority origin baked into the build (default http://127.0.0.1:45862)
  *   KEATING_E2E_GATEWAY_URL    gateway (API) origin baked into the build (default = authority)
  *   KEATING_E2E_CONNECTED=1    connected run: do not script the authority; allow the authority, gateway
@@ -18,7 +18,7 @@
 import { test as base, expect, type BrowserContext, type ConsoleMessage, type Page } from "@playwright/test";
 import { FixtureAuthority } from "./authority";
 
-export const APP_URL = (process.env.KEATING_E2E_APP_URL ?? "http://127.0.0.1:45861").replace(/\/+$/, "");
+export const APP_URL = (process.env.KEATING_E2E_APP_URL ?? "http://127.0.0.1:45961").replace(/\/+$/, "");
 export const AUTHORITY_URL = (process.env.KEATING_E2E_AUTHORITY_URL ?? "http://127.0.0.1:45862").replace(/\/+$/, "");
 export const GATEWAY_URL = (process.env.KEATING_E2E_GATEWAY_URL ?? AUTHORITY_URL).replace(/\/+$/, "");
 export const MAILSINK_URL = process.env.KEATING_E2E_MAILSINK_URL?.replace(/\/+$/, "");

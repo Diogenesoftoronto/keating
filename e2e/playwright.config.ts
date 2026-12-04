@@ -8,12 +8,12 @@ import fs from "node:fs";
  * served by the real Nitro server with outbound traffic refused (support/offline-guard.mjs).
  *
  *   KEATING_E2E_OUTPUT   path to a built web/.output (default ../web/.output)
- *   KEATING_E2E_APP_PORT app port (default 45861). Use a different port per concurrent run.
+ *   KEATING_E2E_APP_PORT app port (default 45961; K reserves 45861). Use a different port per concurrent run.
  *   KEATING_E2E_WORKERS  parallel workers (default 1, at most 3 on fedora)
  *   KEATING_E2E_CHROME   Chromium executable (default: Playwright's chromium-1255 in ~/.cache/ms-playwright)
  *   KEATING_E2E_APP_URL  set to an already-running app to skip the local server (connected run)
  */
-const port = Number(process.env.KEATING_E2E_APP_PORT ?? 45861);
+const port = Number(process.env.KEATING_E2E_APP_PORT ?? 45961);
 const external = Boolean(process.env.KEATING_E2E_APP_URL);
 if (!external) process.env.KEATING_E2E_APP_URL = `http://127.0.0.1:${port}`;
 const output = path.resolve(process.env.KEATING_E2E_OUTPUT ?? path.join(import.meta.dirname, "../web/.output"));
