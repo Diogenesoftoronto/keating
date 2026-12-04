@@ -25,7 +25,6 @@ import {
   type Model,
 } from "@earendil-works/pi-ai";
 import { FlueTransport, type FlueConfiguration } from "./transport";
-import { ATTACHMENT_PREVIEW_FIELD } from "../attachment-text";
 import { toModelMessages } from "./model-messages";
 import { prepareSubmittedGradeExecution } from "../judgement/submitted-grade-execution";
 import { isRetryableAssistantMessage, learnerTurnFailedBeforeSubmission } from "../../hooks/session-recovery";
@@ -149,17 +148,23 @@ export function audioPlaybackParts(message: AgentMessage | undefined) {
 }
 
 export type KeatingFlueConversationMessage = FlueConversationMessage & {
-  /** Locally saved display metadata. Never added to Flue's model submission. */
+  /** Locally saved attachment source, separate from Flue's model submission. */
   keatingLearnerText?: TextContent[];
+  keatingLiteralAttachmentText?: true;
 };
 type KeatingFlueConversationState = FlueConversationState & { messages: KeatingFlueConversationMessage[] };
 
-function learnerTextWithPreview(message: FlueConversationMessage, user: AgentMessage | undefined): TextContent[] | undefined {
-  if (user?.role !== "user" || !Array.isArray(user.content)) return;
+function learnerAttachmentSource(message: FlueConversationMessage, user: AgentMessage):
+  Pick<KeatingFlueConversationMessage, "keatingLearnerText" | "keatingLiteralAttachmentText"> | undefined {
+  if (user.role !== "user" || !Array.isArray(user.content)) return;
   const body = message.parts.find(part => part.type === "text");
   if (!body?.text.includes('<attachment name="') || message.parts.filter(part => part.type === "text").length !== 1) return;
   const savedText = user.content.filter(part => part.type === "text");
-  if (savedText.some(part => ATTACHMENT_PREVIEW_FIELD in part) && savedText.map(part => part.text).join("\n") === body.text) return savedText;
+  if (savedText.map(part => part.text).join("\n") !== body.text) return;
+  return {
+    keatingLearnerText: savedText,
+    ...("keatingTextOnlyComposer" in user && user.keatingTextOnlyComposer === true ? { keatingLiteralAttachmentText: true } : {}),
+  };
 }
 
 /** Application conversation controller. UI state comes directly from Flue SDK observation. */
@@ -253,10 +258,10 @@ export class FlueConversation {
       ...this.native,
       messages: this.native.messages.map((message) => {
         const user = message.role === "user" ? users[userIndex++] : undefined;
-        const keatingLearnerText = user ? learnerTextWithPreview(message, user) : undefined;
+        const attachmentSource = user ? learnerAttachmentSource(message, user) : undefined;
         return {
           ...message,
-          ...(keatingLearnerText ? { keatingLearnerText } : {}),
+          ...attachmentSource,
           ...(user ? { metadata: { ...message.metadata, timestamp: (user as { timestamp?: number }).timestamp } } : {}),
           parts: [
             ...message.parts.map((part) => part.type === "file" && part.url ? { ...part, url: this.files.get(part.url) ?? part.url } : part),
