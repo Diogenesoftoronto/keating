@@ -48,6 +48,8 @@ const PRIVATE_ROUTE_PATTERNS: ReadonlyArray<[RegExp, string]> = [
 const EMBEDDED_INVITE = /\/(?=((?:rooms\/+(?:join|invites)|courses\/+join)\/+(?:[\t\n\r]*\.[\t\n\r]*(?:\.[\t\n\r]*)?\/+)*))/gi;
 /** An absolute URL with an authority, or a path from the root. */
 const URL_VALUE = /^(?:[a-z][a-z\d+.-]*:\/\/|\/)\S*$/i;
+/** Event properties that always hold a page URL or path. */
+const PAGE_URL_KEYS = ["$current_url", "$referrer", "$pathname", "$prev_pageview_pathname"];
 /** Where posthog-js keeps the landing page and referrer. */
 const STORED_URL_KEYS = [
 	"$initial_person_info",
@@ -151,7 +153,9 @@ const DOUBLED_ROOT = /^[/\\]{2}/;
  * Parses a URL or path and masks its route. A value with a doubled root is masked under both
  * readings, since nothing says which was meant; it becomes a path if the path reading is private.
  */
-function maskedUrl(value: string): URL {
+function maskedUrl(raw: string): URL {
+	// The parser drops tab, CR and LF wherever they stand, so the invite mask must read the value without them.
+	const value = raw.replace(/[\t\n\r]/g, "");
 	// Invites are masked before parsing too: masking another route can remove the words that mark one.
 	const url = new URL(maskInvites(value), LOCAL_ORIGIN);
 	url.pathname = analyticsPath(url.pathname);
@@ -263,6 +267,11 @@ export function sanitizeAnalyticsProperties(properties: Properties): Properties 
 		});
 	}
 
+	// The page fields are URLs whatever they look like, as production treated them: `eventText` would leave a
+	// value with whitespace or a leading backslash unparsed. `$direct` is posthog-js's mark for no referrer.
+	for (const key of PAGE_URL_KEYS) {
+		if (typeof sanitized[key] === "string" && sanitized[key] !== "$direct") sanitized[key] = analyticsUrl(sanitized[key]);
+	}
 	return mapStrings(sanitized, eventText) as Properties;
 }
 

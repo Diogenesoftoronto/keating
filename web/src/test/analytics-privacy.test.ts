@@ -145,6 +145,8 @@ describe("PostHog analytics privacy", () => {
 		["/rooms/join/.\n/synthetic-token/keep/this", "/rooms/join/:token/keep/this"],
 		["/rooms/join/%2E\r/synthetic-token/keep/this", "/rooms/join/:token/keep/this"],
 		["/rooms/join/%2E/\t../synthetic-token/keep/this", "/rooms/:token/keep/this"],
+		// V2 review of 3ed67597 (3): a tab after the second dot.
+		["/rooms/join/..\t/synthetic-token/keep/this", "/rooms/:token/keep/this"],
 	];
 	for (const [value, masked] of dotSegments) {
 		test(`masks the token after dot segments in ${JSON.stringify(value)}, in every field`, () => {
@@ -152,13 +154,48 @@ describe("PostHog analytics privacy", () => {
 			expect(analyticsUrl(withQuery)).toBe(masked);
 			expect(sanitizeReplayRequest({ name: withQuery }).name).toBe(masked);
 			const event = sanitizePostHogEvent({ event: "$pageview", properties: { $pathname: value, $current_url: withQuery } } as any)!;
+			expect(event.properties.$pathname).toBe(masked);
+			expect(event.properties.$current_url).toBe(masked);
 			expect(JSON.stringify(event)).not.toContain(SYNTHETIC);
 			const store = { props: {} as Record<string, any>, register(values: object) { Object.assign(this.props, values); }, register_once(values: object) { Object.assign(this.props, values); } };
 			protectAnalyticsStore(store);
 			store.register({ $referrer: withQuery, $client_session_props: { props: { r: value, initialPathName: value } } });
-			expect(JSON.stringify(store.props)).not.toContain(SYNTHETIC);
+			// Stored values with whitespace are text, not URLs: the token is masked where it stands and the rest kept.
+			const stored = /\s/.test(value) ? value.replace(SYNTHETIC, ":token") : masked;
+			expect(store.props.$referrer).toBe(/\s/.test(value) ? `${stored}?from=email#top` : masked);
+			expect(store.props.$client_session_props).toEqual({ props: { r: stored, initialPathName: stored } });
 		});
 	}
+
+	// V2 review of 3ed67597 (1-3): production parsed these four page fields as URLs whatever they held, so a tab
+	// or newline anywhere, or a leading backslash, still had its token masked there. Every field is exact.
+	const pageFieldShapes: Array<[string, string]> = [
+		["/courses/join/\tsynthetic-token/k", "/courses/join/:token/k"],
+		["/courses/join/./\tsynthetic-token/k", "/courses/join/:token/k"],
+		["/courses/join\t/synthetic-token/k", "/courses/join/:token/k"],
+		["/courses/jo\tin/synthetic-token/k", "/courses/join/:token/k"],
+		["/courses/join/%\t2E/synthetic-token/k", "/courses/join/:token/k"],
+		["\\courses\\.\\join\\synthetic-token\\k", "/courses/join/:token/k"],
+		["\\courses\\join\\zz\\..\\synthetic-token\\k", "/courses/join/:token/k"],
+		["\\courses\\synthetic-token", "/courses/:courseId"],
+		["\\s\\synthetic-token", "/s/:shareId"],
+		["\\courses\\join\\\\\t\\synthetic-token", "/courses/join/:token"],
+	];
+	for (const [value, masked] of pageFieldShapes) {
+		test(`masks ${JSON.stringify(value)} in each page field, the URL and the replay name`, () => {
+			const keys = ["$current_url", "$referrer", "$pathname", "$prev_pageview_pathname"];
+			const event = sanitizePostHogEvent({ event: "$pageview", properties: Object.fromEntries(keys.map((key) => [key, value])) } as any)!;
+			for (const key of keys) expect(event.properties[key]).toBe(masked);
+			expect(analyticsUrl(value)).toBe(masked);
+			expect(sanitizeReplayRequest({ name: value }).name).toBe(masked);
+		});
+	}
+
+	test("keeps posthog-js's $direct referrer as written", () => {
+		const event = sanitizePostHogEvent({ event: "$pageview", properties: { $referrer: "$direct", $current_url: "/rooms/room-1" } } as any)!;
+		expect(event.properties.$referrer).toBe("$direct");
+		expect(event.properties.$current_url).toBe("/rooms/room-1");
+	});
 
 	// V2 review of 69893edf: pin the documented edges of the decoded matching.
 	test("leaves an encoded copy of another private route as written (documented limit)", () => {
