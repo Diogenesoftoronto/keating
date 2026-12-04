@@ -1,12 +1,15 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 
 import {
+	enableSpeechOutput,
 	getLiveSpeechBridge,
+	getSpeechOutputState,
 	getSpeechProvider,
 	loadWebSpeechSettings,
 	primeSpeechAudio,
 	resolveSpeechRealtimeTier,
 	saveWebSpeechSettings,
+	subscribeSpeechOutput,
 	type LiveSpeechSession,
 	type LiveSpeechState,
 	type WebSpeechSettings,
@@ -39,6 +42,7 @@ import type { ConversationEvent } from "../../keating/protocol";
 import { prepareLiveImage } from "../../keating/live-image";
 import { getProviderApiKey } from "../../lib/provider-models";
 import { createLiveTranscriptJudgementObserver } from "../../keating/judgement/live-review";
+import { createReplyWatch, type ReplyWatch } from "./reply-watch";
 
 /**
  * The whole runtime of a live conversation, minus the pixels.
@@ -98,6 +102,16 @@ export interface LiveSessionController {
 	embeddedSurface: LiveSpeechSession["embeddedSurface"] | null;
 	handleEmbeddedEvent: (event: unknown) => unknown | Promise<unknown>;
 
+	/**
+	 * The browser is refusing to play Keating's voice (a suspended audio context
+	 * or a media element whose play() was rejected). Captions may still flow.
+	 */
+	audioBlocked: boolean;
+	/** Retry blocked audio. Must run from a click so the browser honours it. */
+	enableAudio: () => void;
+	/** The learner has finished speaking and Keating has not started to answer. */
+	awaitingReply: boolean;
+
 	micMuted: boolean;
 	toggleMic: () => void;
 	/** The live microphone, for the visualizer's level meter. */
@@ -151,6 +165,8 @@ export function useLiveSession(options: UseLiveSessionOptions): LiveSessionContr
 	const [videoCapable, setVideoCapable] = useState(false);
 	const [imageCapable, setImageCapable] = useState(false);
 	const [embeddedSurface, setEmbeddedSurface] = useState<LiveSpeechSession["embeddedSurface"] | null>(null);
+	const [awaitingReply, setAwaitingReply] = useState(false);
+	const output = useSyncExternalStore(subscribeSpeechOutput, getSpeechOutputState, getSpeechOutputState);
 	const [sharedImage, setSharedImage] = useState<{ previewUrl: string; filename: string } | null>(null);
 	const [imageSending, setImageSending] = useState(false);
 	const [imageError, setImageError] = useState<string | null>(null);
@@ -170,6 +186,8 @@ export function useLiveSession(options: UseLiveSessionOptions): LiveSessionContr
 	const startedAtRef = useRef(Date.now());
 	// Consumed exactly once: a reconnect must not re-await a settled handle.
 	const pendingVideoRef = useRef(initialVideoPromise ?? null);
+	const replyWatchRef = useRef<ReplyWatch | null>(null);
+	replyWatchRef.current ??= createReplyWatch(setAwaitingReply);
 
 	const model = useMemo(
 		() => describeLiveModel(settings.providerId, settings.model),
@@ -248,10 +266,14 @@ export function useLiveSession(options: UseLiveSessionOptions): LiveSessionContr
 		setVideoCapable(false);
 		setImageCapable(false);
 		setEmbeddedSurface(null);
+		replyWatchRef.current?.reset();
 
 		(async () => {
 			try {
-				await primeSpeechAudio();
+				// Not awaited: outside a click, resume() can stay pending forever and
+				// would keep the session from ever connecting. The click that opened
+				// this surface already unlocked audio; a block is reported via audioBlocked.
+				void primeSpeechAudio().catch(() => {});
 				const provider = await getSpeechProvider(settings.providerId);
 				if (!provider?.startLiveSession) {
 					throw new Error(`${settings.providerId} does not support live voice.`);
@@ -334,6 +356,7 @@ export function useLiveSession(options: UseLiveSessionOptions): LiveSessionContr
 			abort.abort();
 			void sessionRef.current?.stop().catch(() => {});
 			sessionRef.current = null;
+			replyWatchRef.current?.reset();
 			// The tracks are gone with the session; leaving the stream referenced
 			// would have the meter analysing a corpse.
 			setInputStream(null);
@@ -362,6 +385,8 @@ export function useLiveSession(options: UseLiveSessionOptions): LiveSessionContr
 		}, 1000);
 		return () => clearInterval(timer);
 	}, [phase]);
+
+	const enableAudio = useCallback(() => { void enableSpeechOutput(); }, []);
 
 	const toggleMic = useCallback(() => {
 		setMicMuted((current) => {
@@ -474,6 +499,7 @@ export function useLiveSession(options: UseLiveSessionOptions): LiveSessionContr
 		if (finishedRef.current) return;
 		finishedRef.current = true;
 		abortRef.current?.abort();
+		replyWatchRef.current?.reset();
 		const activeSession = sessionRef.current;
 		sessionRef.current = null;
 		videoRef.current?.stop();
@@ -516,6 +542,9 @@ export function useLiveSession(options: UseLiveSessionOptions): LiveSessionContr
 		imageCapable,
 		embeddedSurface,
 		handleEmbeddedEvent,
+		audioBlocked: output.blocked,
+		enableAudio,
+		awaitingReply,
 		micMuted,
 		toggleMic,
 		inputStream,

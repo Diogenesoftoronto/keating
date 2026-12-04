@@ -5,7 +5,8 @@ import { ChartFrame } from "../../design-system/charts";
 import { KeatingGlyph, type GlyphName } from "../../design-system/glyphs";
 import type { LiveFailure } from "../../keating/live-errors";
 import { LIVE_IMAGE_ACCEPT } from "../../keating/live-image";
-import LiveVisualizer, { type VisualizerState } from "./LiveVisualizer";
+import LiveVisualizer from "./LiveVisualizer";
+import { liveStage } from "./stage-state";
 import TavusConversationSurface, { type TavusConversationControls } from "./TavusConversationSurface";
 import type { LiveSessionController } from "./use-live-session";
 import "../../pages/live.css";
@@ -75,10 +76,10 @@ export default function LiveConversation({session, diagnostics, connectEmbeddedS
 	const failed = session.phase === "failed";
 	const live = session.phase === "live";
 	const tools = session.tools.filter(tool => tool.status === "running");
-	const visualState: VisualizerState = failed || session.phase === "ended" ? "idle" : !live ? "connecting" :
-		tools.length ? "working" : session.speechState === "speaking" ? "speaking" : muted ? "idle" : "listening";
-	const stageState = visualState === "working" ? "thinking" : failed ? "not connected" :
-		session.phase === "ended" ? "ended" : muted && visualState === "idle" ? "microphone muted" : visualState;
+	const stage = liveStage({phase: session.phase, speechState: session.speechState, muted, toolRunning: tools.length > 0,
+		awaitingReply: session.awaitingReply, audioBlocked: session.audioBlocked});
+	const visualState = stage.visual;
+	const stageState = stage.label;
 	const status = live ? "Live" : failed ? "Not connected" : session.phase === "ended" ? "Ended" : "Connecting…";
 	const actions: Action[] = [{id: "mic", label: muted ? "Unmute your microphone" : "Mute your microphone",
 		glyph: muted ? "micoff" : "mic", onSelect: embedded ? () => host?.toggleMicrophone() : session.toggleMic, disabled: embedded ? !host?.ready : !live}];
@@ -114,6 +115,10 @@ export default function LiveConversation({session, diagnostics, connectEmbeddedS
 					<span>{screen ? "Sharing your screen" : camera ? "Your camera is on" : "Your camera is off"}</span></div>}
 				{tools.length > 0 && <Loading className="lv-tool" size="inline" label={`Working on ${tools.map(t => t.name).join(", ")}…`} />}
 			</section>
+			{live && session.audioBlocked && <div className="lv-sound" role="alert">
+				<p><strong>Keating's voice is blocked.</strong> Your browser will not play sound until you allow it. Captions still work.</p>
+				<Button variant="primary" glyph="speaker" onClick={session.enableAudio}>Tap to enable sound</Button>
+			</div>}
 			<div className="lv-controls"><div className="lv-clock">{visualState === "connecting" ? <Loading size="inline" label={status}/> : <><StatusDot tone={failed ? "bad" : live ? "ok" : "idle"} aria-hidden="true"/>{status}</>}
 				{live && <time>{formatElapsed(session.elapsedMs)}</time>}</div>
 				{actions.map((a,i) => <span className={i >= 2 && actions.length > 3 ? "lv-extra" : undefined} key={a.id} title={a.description}>

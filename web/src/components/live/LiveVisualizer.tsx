@@ -8,14 +8,16 @@ import { KeatingBot } from "../KeatingBot";
 /**
  * The one thing on the live surface that shows the conversation is alive.
  *
- * Four states, each with its own motion, so whose turn it is can be read at a
+ * Five states, each with its own motion, so whose turn it is can be read at a
  * glance from across a desk:
  *
  *   connecting — a slow, dim breath; nothing is happening yet
  *   listening  — rings driven by the real microphone level, so a learner can
  *                see they are being heard rather than guessing
+ *   thinking   — one segment slowly orbiting the rim; the learner has finished
+ *                and Keating has not started to answer
  *   speaking   — an outward travelling wave; Keating has the floor
- *   working    — a segment orbiting the rim; a tool is running and an answer
+ *   working    — two segments orbiting faster; a tool is running and an answer
  *                is coming, which otherwise looks identical to a dead session
  *
  * Drawn on a canvas from a single rAF loop and never through React state:
@@ -24,7 +26,10 @@ import { KeatingBot } from "../KeatingBot";
  * sensible render cadence.
  */
 
-export type VisualizerState = "connecting" | "listening" | "speaking" | "working" | "idle";
+export type VisualizerState = "connecting" | "listening" | "thinking" | "speaking" | "working" | "idle";
+
+/** States that keep moving on their own clock until they change. */
+const CONTINUOUS_STATES: ReadonlySet<VisualizerState> = new Set(["listening", "thinking", "speaking", "working"]);
 
 export interface LiveVisualizerProps {
 	state: VisualizerState;
@@ -85,14 +90,16 @@ export default function LiveVisualizer({ state, inputStream, size = 208 }: LiveV
 			const radius = size / 2;
 			context.clearRect(0, 0, size, size);
 
-			if (current === "working") {
-				drawWorking(context, centre, radius, phase, accent, true);
+			if (current === "working" || current === "thinking") {
+				drawWorking(context, centre, radius, phase, accent, reduceMotion, current === "working" ? 2 : 1);
 			} else {
 				drawRings(context, centre, radius, phase, level, current, accent, reduceMotion || current === "connecting");
 			}
 
-			// Static preferences and idle/hidden sessions do not need a render loop.
-			if ((current === "listening" || (!reduceMotion && current === "speaking")) && !document.hidden) frame = requestAnimationFrame(draw);
+			// Reduced motion and idle or hidden sessions do not need a render loop;
+			// listening still redraws because it follows the microphone, not a clock.
+			const moving = current === "listening" || (!reduceMotion && CONTINUOUS_STATES.has(current));
+			if (moving && !document.hidden) frame = requestAnimationFrame(draw);
 		};
 
 		const refresh = () => {
@@ -128,7 +135,7 @@ export default function LiveVisualizer({ state, inputStream, size = 208 }: LiveV
 			<KeatingBot
 				state={state === "connecting" || state === "working" ? "thinking" : state}
 				size={Math.round(size * 0.58)}
-				animated={allowMotion && state === "speaking"}
+				animated={allowMotion && state !== "idle"}
 				label=""
 			/>
 		</div>
@@ -195,6 +202,7 @@ function drawWorking(
 	phase: number,
 	accent: string,
 	reduceMotion: boolean,
+	segments: 1 | 2,
 ): void {
 	const ringRadius = radius * 0.88;
 
@@ -207,13 +215,18 @@ function drawWorking(
 
 	// Reduced motion still gets a static indicator: the state must remain
 	// distinguishable, it just stops moving.
-	const start = reduceMotion ? -Math.PI / 2 : phase * 2.2;
-	const sweep = Math.PI * 0.45;
+	// One segment turns slowly for thinking; a tool run turns two, faster.
+	const speed = segments === 2 ? 2.6 : 1.4;
+	const start = reduceMotion ? -Math.PI / 2 : phase * speed;
+	const sweep = Math.PI * (segments === 2 ? 0.4 : 0.55);
 
 	stroke(context, accent, 0.85, 3);
 	context.lineCap = "round";
-	context.beginPath();
-	context.arc(centre, centre, ringRadius, start, start + sweep);
-	context.stroke();
+	for (let index = 0; index < segments; index += 1) {
+		const offset = start + (index * Math.PI * 2) / segments;
+		context.beginPath();
+		context.arc(centre, centre, ringRadius, offset, offset + sweep);
+		context.stroke();
+	}
 	context.globalAlpha = 1;
 }

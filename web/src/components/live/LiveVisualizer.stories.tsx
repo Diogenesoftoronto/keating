@@ -18,7 +18,7 @@ const meta = {
 	decorators: [(Story) => <div className={frameClass}><Story /></div>],
 	args: { state: "listening", inputStream: null, size: 208 },
 	argTypes: {
-		state: { control: "select", options: ["connecting", "listening", "speaking", "working", "idle"] },
+		state: { control: "select", options: ["connecting", "listening", "thinking", "speaking", "working", "idle"] },
 	},
 } satisfies Meta<typeof LiveVisualizer>;
 
@@ -27,6 +27,7 @@ type Story = StoryObj<typeof meta>;
 
 export const Listening: Story = {};
 export const Connecting: Story = { args: { state: "connecting" } };
+export const Thinking: Story = { args: { state: "thinking" } };
 export const Speaking: Story = { args: { state: "speaking" } };
 export const UsingATool: Story = { args: { state: "working" } };
 export const Idle: Story = { args: { state: "idle" } };

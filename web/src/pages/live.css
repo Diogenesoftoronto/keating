@@ -21,6 +21,8 @@
 .lv-failure .k-button,.lv-recover,.lv-failure details {margin-top:.35rem}
 .lv-failure details {font-family:var(--mono-body);font-size:.55rem}
 .lv-recover {flex-wrap:wrap}
+.lv-sound {display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:.5rem;margin-top:.6rem;padding:.58rem .72rem;border-inline-start:3px solid var(--amber,var(--destructive));background:color-mix(in srgb,var(--amber,var(--destructive)) 10%,var(--paper))}
+.lv-sound p {margin:0;flex:1 1 12rem;overflow-wrap:anywhere}
 .lv-footer {gap:.4rem}
 .lv-overlay {position:fixed;inset:0;z-index:60;background:var(--paper)}
 .lv-session {height:100%;min-height:0;overflow:auto;overscroll-behavior:contain}
