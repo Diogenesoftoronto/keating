@@ -12,6 +12,7 @@ test("MIDI opt-in, filtering, recovery and the on-screen keyboard", async () => 
   const browser = await chromium.launch();
   const server = Bun.serve({ hostname: "127.0.0.1", port: 0, fetch(request) {
     const path = new URL(request.url).pathname;
+    if (path === "/favicon.ico") return new Response(null, { status: 204 });
     if (path === "/") return new Response('<div id="root"></div><script type="module" src="/main.js"></script>', {
       headers: { "Content-Type": "text/html" },
     });

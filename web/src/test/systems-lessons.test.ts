@@ -35,6 +35,7 @@ test("bundled lessons run the learner's edits, report traces and surface compile
     hostname: "127.0.0.1", port: 0,
     fetch(request) {
       const path = new URL(request.url).pathname;
+      if (path === "/favicon.ico") return new Response(null, { status: 204 });
       if (path === "/") return new Response("<!doctype html>", { headers: { "content-type": "text/html" } });
       if (blockRuntime && path.endsWith(".wasm")) return new Response("Runtime unavailable", { status: 503 });
       return new Response(Bun.file(join(dist, path)));

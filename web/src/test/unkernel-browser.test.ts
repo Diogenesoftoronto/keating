@@ -16,6 +16,7 @@ test("the bundled Linux lesson loads on demand and isolates each run", async () 
     port: 0,
     fetch(request) {
       const path = new URL(request.url).pathname;
+      if (path === "/favicon.ico") return new Response(null, { status: 204 });
       requests.push(path);
       if (path === "/") return new Response("<!doctype html>", { headers: { "Content-Type": "text/html" } });
       return new Response(Bun.file(join(dist, path)));
