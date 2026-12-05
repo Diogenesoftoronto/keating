@@ -10,6 +10,7 @@ import { answerDraftGateReview } from "./helpers/teaching-draft-judge";
 import { INVITE_LESSON_SCOPES, confirmationInviteFailure, firstChatSignInScopes, gatewayAuthorizationFailure, inviteEntry } from "../notorganic-provider/authorization-contract";
 import { NotOrganicPublicClient, publicClientConfig, publicClientMaxCostMicrousd, safeAuthorizationReturnTo } from "../notorganic-provider/public-client";
 import { NOTORGANIC_DEFAULT_MODEL, NOTORGANIC_SOL_MODEL, notOrganicModelNeedsConsent, notOrganicModelScopes } from "../notorganic-provider";
+import { leaveCompletedCallback } from "../pages/NotOrganicCallback";
 
 class MemoryStorage implements Storage {
 	private readonly values = new Map<string, string>();
@@ -135,8 +136,30 @@ describe("Not Organic public client", () => {
 			`/\\other.test${invite}`, `\\\\other.test${invite}`, `/\t/other.test${invite}`, "javascript:alert(1)", `javascript:${invite}`,
 			"/%2F%2Fother.test/rooms/join/token", "/rooms%2Fjoin%2Ftoken", "/rooms/join%2Ftoken", "/rooms/join/%2F%2Fother.test",
 			"/rooms/join/token%2F..%2F..", "/rooms/join/token%5Cother", "/rooms/join/../token", "/rooms/join/%2e%2e",
-			"/rooms", "/rooms/room-id", "/rooms/join", "/rooms/join/", "/rooms/join/token/extra", invite.slice(1),
+			"/rooms/", "/rooms/room-id", "/rooms/join", "/rooms/join/", "/rooms/join/token/extra", invite.slice(1),
 		]) expect([value, safeAuthorizationReturnTo(value)]).toEqual([value, "/pricing"]);
+	});
+
+	const roomPages = ["/rooms", "/rooms/room_0123456789abcdef0123456789abcdef"];
+
+	it("returns to the room library and a room workspace only when the value is app-local", () => {
+		for (const page of roomPages) {
+			expect(safeAuthorizationReturnTo(page)).toBe(page);
+			expect(safeAuthorizationReturnTo(`${page}?from=email`)).toBe(`${page}?from=email`);
+			for (const value of [
+				`https://other.test${page}`, `https://chat.keating.help${page}`, `//other.test${page}`, `/\\other.test${page}`,
+				`/\t/other.test${page}`, `javascript:${page}`, `${page}/extra`, `${page}%2F..`, page.slice(1),
+			]) expect([value, safeAuthorizationReturnTo(value)]).toEqual([value, "/pricing"]);
+		}
+	});
+
+	it.each(roomPages)("carries %s through sign-in and back", async (page) => {
+		installBrowser();
+		const client = new NotOrganicPublicClient(config, stubFetch(async () => successToken()));
+		const authorize = new URL(await client.authorizationUrl(page));
+		expect(authorize.searchParams.getAll("return_to")).toEqual([page]);
+		const session = await client.completeAuthorization(callback(authorize.toString()));
+		expect(safeAuthorizationReturnTo(session.returnTo)).toBe(page);
 	});
 
 	it("keeps duplicate room return values on the existing invite fallbacks", () => {
@@ -801,15 +824,21 @@ describe("Not Organic public client", () => {
 		const client = new NotOrganicPublicClient(config, fetcher);
 		const search = callback(await client.authorizationUrl(destination));
 		const stored = () => localStorage.getItem("keating.notorganic.session")!;
-		// The callback still goes to the destination, and so does a reload of it in this tab.
-		expect((await client.completeAuthorization(search)).returnTo).toBe(destination);
+		// The callback still goes to the destination, and so does the same callback mounted again
+		// in this document before the page leaves.
+		const completed = await client.completeAuthorization(search);
+		expect(completed.returnTo).toBe(destination);
 		expect((await new NotOrganicPublicClient(config, fetcher).completeAuthorization(search)).returnTo).toBe(destination);
 		expect(stored()).not.toContain("course-invite-fixture");
-		// Once the callback has navigated, the tab's completion receipt drops it too.
-		client.forgetCompletedDestination();
+		// The callback page's last step sends the learner there and drops it from the tab's receipt.
+		const went: string[] = [];
+		leaveCompletedCallback(client, completed, to => went.push(to));
+		expect(went).toEqual([destination]);
 		expect(sessionStorage.getItem("keating.notorganic.authorization-completed")).not.toContain("course-invite-fixture");
 		expect(JSON.parse(sessionStorage.getItem("keating.notorganic.authorization-completed")!)).toMatchObject({ state: search.get("state") });
-		// A session saved by an earlier build drops it at its next renewal.
+		// Reopening the callback after that still finds the session, without the destination.
+		expect((await new NotOrganicPublicClient(config, fetcher).completeAuthorization(search)).returnTo).toBeUndefined();
+		// A session saved by an earlier build loses it when the session is next rewritten, here by a renewal.
 		localStorage.setItem("keating.notorganic.session", JSON.stringify({ ...JSON.parse(stored()), returnTo: destination }));
 		expireAccess();
 		await client.request("/v1/wallet");

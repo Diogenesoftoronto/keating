@@ -9,12 +9,12 @@ import os from "node:os";
 import { createRequire } from "node:module";
 import { fileURLToPath } from "node:url";
 import path from "node:path";
+import { couldLeaveThisMachine } from "./isolation.mjs";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const BASE = process.env.VOICE_BASE ?? "http://127.0.0.1:5199";
 const target = new URL(BASE);
-if (target.protocol !== "http:" || !["localhost", "127.0.0.1", "[::1]"].includes(target.hostname) || target.username || target.password
-	|| Object.values(os.networkInterfaces()).flat().some((entry) => !entry.internal)) {
+if (target.protocol !== "http:" || !["localhost", "127.0.0.1", "[::1]"].includes(target.hostname) || target.username || target.password || couldLeaveThisMachine()) {
 	console.error("refusing to run: use dev/voice-harness/run.sh --manual");
 	process.exit(2);
 }
@@ -34,6 +34,7 @@ try {
 	const page = context.pages()[0] ?? await context.newPage();
 	await page.goto(`${BASE}/dev/voice-harness/index.html`, { timeout: 120_000 });
 	await page.getByRole("button", { name: "Start a live conversation" }).waitFor({ timeout: 120_000 });
+	console.log(`navigator.onLine ${await page.evaluate(() => navigator.onLine)}`);
 	console.log("The harness is open. Close the browser window to stop.");
 	if (!headless) await new Promise((resolve) => context.on("close", resolve));
 	await context.close();

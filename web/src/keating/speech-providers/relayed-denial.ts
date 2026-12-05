@@ -19,5 +19,7 @@ export function relayedVerificationDenial(
 	const supportId = validSupportId(denial.supportId);
 	const response = Response.json({ code }, { status, headers: supportId ? { "x-notorganic-support-id": supportId } : {} });
 	void client?.observeVerificationResponse(response, authorization).catch(() => {});
-	return new Error(`${code}: ${verificationCopy[code]}`);
+	// The mark, not the wording, is what the failure card trusts: a frame forwarded
+	// from upstream can spell out the same code.
+	return Object.assign(new Error(`${code}: ${verificationCopy[code]}`), { verificationDenial: code });
 }

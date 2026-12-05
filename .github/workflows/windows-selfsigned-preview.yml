@@ -25,6 +25,11 @@ concurrency:
   group: windows-selfsigned-preview-${{ inputs.release_tag }}
   cancel-in-progress: false
 
+# Keep OpenUI lang-core and other tools' telemetry off on every runner.
+env:
+  OPENUI_TELEMETRY_DISABLED: "1"
+  DO_NOT_TRACK: "1"
+
 jobs:
   windows-preview:
     runs-on: windows-latest

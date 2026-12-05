@@ -13,13 +13,18 @@ import type { IncomingMessage } from "node:http";
 const REQUEST_HEADERS = ["accept", "accept-encoding", "content-encoding", "content-length", "content-type", "user-agent"];
 /** Cut to scheme, host and port. posthog-js sends the referring origin for PostHog's domain checks. */
 const ORIGIN_HEADERS = ["origin", "referer"];
-/** Client address headers, passed on as before. Whether PostHog should get them is a separate question. */
-const CLIENT_ADDRESS_HEADERS = ["cf-connecting-ip", "forwarded", "true-client-ip", "x-client-ip", "x-forwarded-for", "x-real-ip"];
+/**
+ * Client address headers are withheld: with them PostHog would store and geolocate the learner's IP address,
+ * which the privacy notice mentions only for infrastructure logs. PostHog then sees this server's address,
+ * so analytics location is the server's. Listed so the tests can name them; not part of the allow-list.
+ */
+export const CLIENT_ADDRESS_HEADERS: readonly string[] = ["cf-connecting-ip", "forwarded", "true-client-ip", "x-client-ip", "x-forwarded-for", "x-real-ip"];
 
-export const ANALYTICS_HEADERS: ReadonlySet<string> = new Set([...REQUEST_HEADERS, ...ORIGIN_HEADERS, ...CLIENT_ADDRESS_HEADERS]);
+export const ANALYTICS_HEADERS: ReadonlySet<string> = new Set([...REQUEST_HEADERS, ...ORIGIN_HEADERS]);
 
-/** The value to forward for a request header, or `undefined` to drop the header. */
-export function analyticsHeaderValue(name: string, value: string): string | undefined {
+/** The value to forward for a request header, or `undefined` to drop the header. Names match in any letter case. */
+export function analyticsHeaderValue(rawName: string, value: string): string | undefined {
+  const name = rawName.toLowerCase();
   if (!ANALYTICS_HEADERS.has(name)) return undefined;
   if (!ORIGIN_HEADERS.includes(name)) return value;
   try {

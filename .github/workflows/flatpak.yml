@@ -31,6 +31,11 @@ concurrency:
   group: keating-flatpak-stable
   cancel-in-progress: false
 
+# Keep OpenUI lang-core and other tools' telemetry off on every runner.
+env:
+  OPENUI_TELEMETRY_DISABLED: "1"
+  DO_NOT_TRACK: "1"
+
 jobs:
   package:
     if: github.event_name != 'workflow_run' || (github.event.workflow_run.conclusion == 'success' && github.event.workflow_run.head_repository.full_name == github.repository)

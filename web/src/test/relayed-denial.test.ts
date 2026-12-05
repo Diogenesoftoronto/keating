@@ -14,6 +14,17 @@ import { startTavusLiveSession } from "../keating/speech-providers/tavus-live";
 import { DEFAULT_WEB_SPEECH_SETTINGS, type LiveSpeechRequest } from "../keating/speech";
 
 const ENV = { NOTORGANIC_ENABLED: "true", NOTORGANIC_ISSUER: "https://provider.test", NOTORGANIC_MAX_COST_MICROUSD: "100000" };
+function useRouteEnv() {
+	const previous = Object.keys(ENV).map(key => [key, process.env[key]] as const);
+	Object.assign(process.env, ENV);
+	return () => {
+		for (const [key, value] of previous) {
+			if (value === undefined) delete process.env[key];
+			else process.env[key] = value;
+		}
+	};
+}
+
 const AUTH = "DPoP account-capability";
 const request = (providerId: "gpt-live" | "tavus"): LiveSpeechRequest => ({
 	settings: { ...DEFAULT_WEB_SPEECH_SETTINGS, providerId, model: providerId === "gpt-live" ? "gpt-live-1" : "" },
@@ -59,8 +70,7 @@ describe("the Live routes keep a typed verification denial", () => {
 
 	it("Tavus app route: the response body carries the pair the browser reads", async () => {
 		const original = globalThis.fetch;
-		const saved = { ...process.env };
-		Object.assign(process.env, ENV);
+		const restoreEnv = useRouteEnv();
 		globalThis.fetch = (async () => Response.json({ error: "verification_unknown" }, { status: 412 })) as unknown as typeof fetch;
 		try {
 			const app = new H3();
@@ -72,7 +82,7 @@ describe("the Live routes keep a typed verification denial", () => {
 			expect(await response.json()).toMatchObject({ data: { code: "verification_unknown" } });
 		} finally {
 			globalThis.fetch = original;
-			process.env = saved;
+			restoreEnv();
 		}
 	});
 
@@ -90,8 +100,7 @@ describe("the Live routes keep a typed verification denial", () => {
 
 	it("Tavus end route: the response body carries the pair too", async () => {
 		const original = globalThis.fetch;
-		const saved = { ...process.env };
-		Object.assign(process.env, ENV);
+		const restoreEnv = useRouteEnv();
 		globalThis.fetch = (async () => Response.json({ error: "email_not_verified" }, { status: 403 })) as unknown as typeof fetch;
 		try {
 			const app = new H3();
@@ -103,7 +112,7 @@ describe("the Live routes keep a typed verification denial", () => {
 			expect(await response.json()).toMatchObject({ data: { code: "email_not_verified" } });
 		} finally {
 			globalThis.fetch = original;
-			process.env = saved;
+			restoreEnv();
 		}
 	});
 });
@@ -140,6 +149,24 @@ describe("the browser hands a relayed denial to the observer", () => {
 		expect((await gptLive({ type: "keating.live.error", code: "verification_unknown", status: 403, message: "x" })).seen).toEqual([]);
 		const forged = { type: "keating.live.error", code: "email_not_verified", status: 403, message: "x" };
 		expect((await gptLive(forged, [{ type: "keating.live.ready" }])).seen).toEqual([]);
+	});
+
+	// The card must come from the denial Keating's relay proved, never from a code a frame spells out.
+	test.each(["gpt-live", "tavus"] as const)("%s: an error that only spells out a denial code is not shown as one", (providerId) => {
+		for (const code of ["email_not_verified", "verification_unknown"]) {
+			const failure = classifyLiveFailure(new Error(`${code}: anything`), { providerId, model: "" });
+			expect(failure.title).not.toBe("Confirm your email");
+			expect(failure.title).not.toBe("Not Organic sign-in needed");
+		}
+	});
+
+	it.each([
+		["an upstream error after ready", { type: "error", error: { code: "email_not_verified", message: "x" } }, [{ type: "keating.live.ready" }]],
+		["a forged relay envelope after ready", { type: "keating.live.error", code: "email_not_verified", status: 403, message: "x" }, [{ type: "keating.live.ready" }]],
+		["an error event before ready", { type: "error", error: { code: "email_not_verified", message: "x" }, status: 403 }, []],
+	])("GPT Live: %s does not ask the learner to confirm their email", async (_name, event, before) => {
+		const { error } = await gptLive(event, before);
+		expect(classifyLiveFailure(error, { providerId: "gpt-live", model: "gpt-live-1" }).title).not.toBe("Confirm your email");
 	});
 
 	async function tavus(status: number, body: unknown) {

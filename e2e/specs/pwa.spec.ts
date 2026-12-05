@@ -876,8 +876,23 @@ async function openSelfPacedActivity(page: Page, context: BrowserContext, author
   return seen;
 }
 
-/** Deploy v2 (every old asset gone) under the open course page, then press Run and wait for the sandbox import to fail. */
-async function runAcrossDeploy(page: Page, context: BrowserContext, release: Release, seen: Awaited<ReturnType<typeof watchRecovery>>) {
+/**
+ * Answering finishes the first activity, and a freshly loaded page has its activities closed: open it again. Its toggle
+ * reads "Review" when closed and "Close" when open (a tab that did not reload).
+ */
+async function openAnsweredActivity(page: Page) {
+  const toggle = page.getByRole('button', { name: /^(Review|Close)$/ });
+  await expect(toggle).toBeVisible();
+  if (await toggle.getAttribute('aria-expanded') !== 'true') await toggle.click();
+  await expect(toggle).toHaveAttribute('aria-expanded', 'true');
+}
+
+/**
+ * Deploy v2 (every old asset gone) under the open page, then press a Run button and wait for the import to fail. `chunk`
+ * is a file this press is the first to ask for; the defaults are the course page's Run and the sandbox boot files.
+ */
+async function runAcrossDeploy(page: Page, context: BrowserContext, release: Release, seen: Awaited<ReturnType<typeof watchRecovery>>,
+  button: Locator = selfPacedActivity(page).run, chunk = /nodepod-boot-files/) {
   release.deploy();
   const other = await visitInAnotherTab(context, release.origin);
   await newWorkerInstalled(other, NEW_ASSETS);
@@ -891,9 +906,9 @@ async function runAcrossDeploy(page: Page, context: BrowserContext, release: Rel
   const documents = seen.documents;
   const since = release.requests.length;
   const earlierFailures = seen.importFailures.length;
-  await selfPacedActivity(page).run.click();
+  await button.click();
   await importFailed(seen, earlierFailures);
-  expect(release.requests.slice(since).some(request => request.status === 404 && /nodepod-boot-files/.test(request.path)), 'precondition: this Run is the first to ask for the sandbox boot files, and they are gone').toBe(true);
+  expect(release.requests.slice(since).some(request => request.status === 404 && chunk.test(request.path)), `precondition: this press is the first to ask for ${chunk.source}, and it is gone`).toBe(true);
   await page.waitForTimeout(SETTLE_MS);
   return { observer, before, documents };
 }
@@ -933,12 +948,166 @@ test('case 6c: stale build on a self-paced page: with the answer submitted, Run 
   expect.soft(seen.refreshReloads, 'saved work: exactly one recovery reload (keating-refresh= document requests)').toBe(1);
   await expect(page.getByRole('heading', { name: COURSE_PLAN.title, level: 1 })).toBeVisible({ timeout: 30_000 });
   expect.soft(await deployVersion(page), 'the tab is on the new build').toBe('v2');
-  // Answering finished the first activity, and a freshly loaded page has its activities closed: open it again.
-  const review = page.getByRole('button', { name: 'Review', exact: true });
-  if (await review.isVisible()) await review.click();
+  await openAnsweredActivity(page);
   await expect.soft(attempts, 'the submitted answer is back').toContainText(TYPED_ANSWER);
   await run.click();
   await expect.soft(output, 'Run works').toContainText('0.5', { timeout: 30_000 });
   expect.soft(seen.refreshReloads, 'still one recovery reload after running').toBeLessThanOrEqual(1);
+  await expectNothingCleared(observer, before, seen, 'online stale build');
+});
+
+// The typed case carried on: the first Run's import failed while the answer was only typed, so recovery declined. The
+// learner submits, then presses Run again. What follows depends on whether this tab has marked an answer before the
+// deploy, because marking loads its own chunks on first use.
+
+/** Typed answer, deploy, a Run that fails to import the sandbox, and recovery declining for the open work. */
+async function failedRunWithTypedAnswer(page: Page, context: BrowserContext, release: Release, seen: Awaited<ReturnType<typeof watchRecovery>>, typed: string) {
+  const { answer, run } = selfPacedActivity(page);
+  await answer.fill(typed);
+  const across = await runAcrossDeploy(page, context, release, seen);
+  expect(seen.refreshReloads, 'precondition: the typed answer kept the tab').toBe(0);
+  // Soft, so that without recovery the test goes on and fails on the second Run's missing reload.
+  await expect.soft(page.locator('#keating-build-recovery-notice'), 'recovery declines for the typed answer, and says so').toContainText('Finish your work before reloading this page', { timeout: 5_000 });
+  await expect(run, 'precondition: Run can be pressed again after the failed boot').toBeEnabled();
+  return across;
+}
+
+/** Press Run again and expect recovery: one reload into the new build, `answers` still listed, and Run working. */
+async function retryReachesRecovery(page: Page, seen: Awaited<ReturnType<typeof watchRecovery>>, { observer, before }: Awaited<ReturnType<typeof runAcrossDeploy>>, answers: string[]) {
+  const { attempts, run, output } = selfPacedActivity(page);
+  const earlierFailures = seen.importFailures.length;
+  await run.click();
+  await importFailed(seen, earlierFailures);
+  await page.waitForTimeout(SETTLE_MS);
+  expect(seen.refreshReloads, 'saved work: the second Run brings exactly one recovery reload (keating-refresh= document requests)').toBe(1);
+  await expect(page.getByRole('heading', { name: COURSE_PLAN.title, level: 1 })).toBeVisible({ timeout: 30_000 });
+  expect.soft(await deployVersion(page), 'the tab is on the new build').toBe('v2');
+  await openAnsweredActivity(page);
+  for (const text of answers) await expect.soft(attempts, 'the submitted answer is back').toContainText(text);
+  await run.click();
+  await expect.soft(output, 'Run works').toContainText('0.5', { timeout: 30_000 });
+  expect.soft(seen.refreshReloads, 'still one recovery reload after running').toBeLessThanOrEqual(1);
+  await expectNothingCleared(observer, before, seen, 'online stale build');
+}
+
+test('case 6c: stale build on a self-paced page: in a tab that has marked an answer, submitting and running again refreshes the tab', async ({ page, context, release, authority, guard }) => {
+  test.setTimeout(SANDBOX_CASE_TIMEOUT);
+  guard.allow(REMOVED_ASSET, 'the old tab asks for a chunk the deploy removed');
+  allowFailedImport(guard);
+  const seen = await openSelfPacedActivity(page, context, authority, release);
+  const { question, answer, attempts } = selfPacedActivity(page);
+  const submit = question.getByRole('button', { name: 'Submit answer' });
+  // Marking this first answer loads the marking chunks while they are still there.
+  await answer.fill(TYPED_ANSWER);
+  await submit.click();
+  await expect(attempts).toContainText('Partly');
+  await expect(answer, 'precondition: nothing is left in the field').toHaveValue('');
+  const second = 'two quarters is four eighths';
+
+  const across = await failedRunWithTypedAnswer(page, context, release, seen, second);
+  await submit.click();
+  await expect(attempts.getByRole('listitem').filter({ hasText: second }), 'the second answer is marked in the old tab').toContainText('Partly');
+  await expect(answer, 'precondition: nothing is left in the field').toHaveValue('');
+  expect(seen.refreshReloads, 'precondition: submitting does not itself reload').toBe(0);
+
+  await retryReachesRecovery(page, seen, across, [TYPED_ANSWER, second]);
+});
+
+// Fails on 1e637862. The tab has not marked anything, and the marking code is gone with the old build: the answer is
+// saved "Not marked", the field keeps its text, so recovery still sees open work. A later Run reloads the tab only
+// after the learner empties the field themselves.
+test('case 6c: stale build on a self-paced page: after the failed Run, a first submit and another Run refreshes the tab', async ({ page, context, release, authority, guard }) => {
+  test.setTimeout(SANDBOX_CASE_TIMEOUT);
+  guard.allow(REMOVED_ASSET, 'the old tab asks for a chunk the deploy removed');
+  allowFailedImport(guard);
+  const seen = await openSelfPacedActivity(page, context, authority, release);
+  const { question, answer, attempts } = selfPacedActivity(page);
+
+  const across = await failedRunWithTypedAnswer(page, context, release, seen, TYPED_ANSWER);
+  await question.getByRole('button', { name: 'Submit answer' }).click();
+  await expect(attempts, 'the answer is saved on the device').toContainText(TYPED_ANSWER);
+  await expect.soft(attempts, 'the answer is marked').toContainText('Partly');
+  await expect.soft(answer, 'a submitted answer leaves the field').toHaveValue('', { timeout: 5_000 });
+  observed.push({ afterSubmit: { attempts: await attempts.innerText(), field: await answer.inputValue(), page: (await page.locator('.self-paced__work').innerText()).split('\n').filter(line => /fail|could not|not marked/i.test(line)) } });
+
+  await retryReachesRecovery(page, seen, across, [TYPED_ANSWER]);
+});
+
+// Case 6d: a Labs coding challenge in TypeScript, in a chat lesson, default runtime. The chat session has booted the
+// sandbox already; the TypeScript compiler is its own chunk, first asked for by "Run tests" (labs/coding-runner.ts,
+// transpileTsToJs). The challenge catches the failure and shows it, so only the preload listener starts recovery. The
+// challenge marks nothing as open work: only a solution the learner typed in counts (a field that holds their text).
+const CODING_STARTER = 'function double(n: number): number {\n  return n * 2;\n}';
+const CODING_SOLUTION = 'function double(n: number): number {\n  return n + n;\n}';
+const CODING_INTRO = 'Here is a small TypeScript exercise.';
+const CODING_REPLY = [
+  CODING_INTRO,
+  '',
+  '```openui id=doubling-challenge',
+  'root = LearningSurface([challenge], "Doubling", "", "ephemeral")',
+  `challenge = CodingChallenge("double-it", "Double it", "Return twice n.", "typescript", ${JSON.stringify(CODING_STARTER)}, "double", ${JSON.stringify([{ id: 'two', label: 'two', args: [2], expected: 4 }])}, "ephemeral")`,
+  '```',
+].join('\n');
+const TYPESCRIPT_CHUNK = /\/typescript-[^/]+\.js$/;
+const PASSED = '1 / 1 sample tests passed';
+
+async function openCodingChallenge(page: Page, context: BrowserContext, authority: FixtureAuthority, release: Release) {
+  const seen = await watchRecovery(context, page);
+  await openLesson(page, authority, release, CODING_REPLY, CODING_INTRO);
+  const frame = page.locator('[data-coding-challenge]');
+  const challenge = {
+    solution: frame.getByRole('textbox', { name: 'Your TypeScript solution' }),
+    run: frame.getByRole('button', { name: 'Run tests', exact: true }),
+    status: frame.locator('.coding-challenge__status'),
+  };
+  await expect(challenge.solution).toHaveValue(CODING_STARTER);
+  await expect(challenge.run).toBeEnabled();
+  await expect(composer(page), 'precondition: no unsent composer text').toHaveValue('');
+  await settled(page);
+  return { seen, ...challenge };
+}
+
+test('case 6d: stale build in a TypeScript coding challenge: with the starter code, Run tests refreshes the tab into the new build', async ({ page, context, release, authority, guard }) => {
+  test.setTimeout(SANDBOX_CASE_TIMEOUT);
+  guard.allow(REMOVED_ASSET, 'the old tab asks for a chunk the deploy removed');
+  allowFailedImport(guard);
+  const { seen, solution, run, status } = await openCodingChallenge(page, context, authority, release);
+
+  const { observer, before } = await runAcrossDeploy(page, context, release, seen, run, TYPESCRIPT_CHUNK);
+
+  expect.soft(seen.refreshReloads, 'nothing typed: exactly one recovery reload (keating-refresh= document requests)').toBe(1);
+  await composer(page).waitFor({ timeout: 30_000 });
+  expect.soft(await deployVersion(page), 'the tab is on the new build').toBe('v2');
+  await expect(solution, 'the challenge is back').toHaveValue(CODING_STARTER);
+  await run.click();
+  await expect.soft(status, 'Run tests works').toContainText(PASSED, { timeout: 30_000 });
+  expect.soft(seen.refreshReloads, 'still one recovery reload after running').toBeLessThanOrEqual(1);
+  await expectNothingCleared(observer, before, seen, 'online stale build');
+});
+
+test('case 6d: stale build in a TypeScript coding challenge: a typed solution keeps the tab when Run tests misses the compiler', async ({ page, context, release, authority, guard }) => {
+  test.setTimeout(SANDBOX_CASE_TIMEOUT);
+  guard.allow(REMOVED_ASSET, 'the old tab asks for a chunk the deploy removed');
+  allowFailedImport(guard);
+  const { seen, solution, run, status } = await openCodingChallenge(page, context, authority, release);
+  await solution.fill(CODING_SOLUTION);
+
+  const { observer, before, documents } = await runAcrossDeploy(page, context, release, seen, run, TYPESCRIPT_CHUNK);
+
+  expect.soft(seen.refreshReloads, 'open work: no keating-refresh= reload').toBe(0);
+  expect.soft(seen.documents - documents, 'open work: the tab must not load another document').toBe(0);
+  expect.soft(await page.evaluate(() => (window as unknown as { qaSameDocument?: boolean }).qaSameDocument ?? false), 'open work: the learner is still in the same document').toBe(true);
+  await expect.soft(page.locator('#keating-build-recovery-notice[role="status"]'), 'open work: recovery\'s notice says to finish the work before reloading')
+    .toContainText('Finish your work before reloading this page', { timeout: 5_000 });
+  await expect.soft(solution, 'open work: the typed solution is still there').toHaveValue(CODING_SOLUTION, { timeout: 5_000 });
+  await expect.soft(status, 'the tests did not pass: the compiler is gone').not.toContainText(PASSED);
+  // Recorded, not asserted: what the challenge says, and whether another Run tests asks for the compiler again.
+  const first = { status: await status.innerText(), importFailures: seen.importFailures.length, requests: release.requests.length };
+  await run.click();
+  await page.waitForTimeout(SETTLE_MS);
+  observed.push({ firstRun: first.status, secondRun: { status: await status.innerText(), newImportFailures: seen.importFailures.length - first.importFailures,
+    compilerRequests: release.requests.slice(first.requests).filter(request => TYPESCRIPT_CHUNK.test(request.path)).length } });
+  expect.soft(seen.refreshReloads, 'open work: still no reload after running again').toBe(0);
+  await expect.soft(solution, 'open work: the typed solution is still there').toHaveValue(CODING_SOLUTION, { timeout: 5_000 });
   await expectNothingCleared(observer, before, seen, 'online stale build');
 });

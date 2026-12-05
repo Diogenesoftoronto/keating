@@ -22,10 +22,10 @@
 // the app's ScriptProcessor fallback, for a browser whose worklets never load.
 // The worklet path is then NOT exercised, and the output says so.
 import fs from "node:fs";
-import os from "node:os";
 import { createRequire } from "node:module";
 import { fileURLToPath } from "node:url";
 import path from "node:path";
+import { couldLeaveThisMachine } from "./isolation.mjs";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 
@@ -37,7 +37,7 @@ const LOOPBACK = ["localhost", "127.0.0.1", "[::1]"];
 const refuse = (why) => { console.error(`refusing to run: ${why}`); process.exit(2); };
 const target = new URL(BASE);
 if (target.protocol !== "http:" || !LOOPBACK.includes(target.hostname) || target.username || target.password) refuse(`VOICE_BASE must be a loopback http address, not ${BASE}`);
-if (Object.values(os.networkInterfaces()).flat().some((entry) => !entry.internal)) refuse("this network has a non-loopback interface; use dev/voice-harness/run.sh");
+if (couldLeaveThisMachine()) refuse("this network can reach further than this machine; use dev/voice-harness/run.sh");
 // Loaded only once the guards have passed.
 const { chromium } = createRequire(path.join(process.env.VOICE_PLAYWRIGHT ?? path.resolve(here, "../../../spikes/flue-host"), "package.json"))("playwright");
 const SCRIPT_PROCESSOR = process.env.VOICE_CAPTURE === "script-processor";
@@ -283,6 +283,14 @@ let failed = 0;
 console.log(SCRIPT_PROCESSOR
 	? "capture: ScriptProcessor fallback (AudioWorklet hidden). The worklet path is NOT exercised."
 	: "capture: as shipped (AudioWorklet, with the app's own fallback); the path used is printed per scenario");
+// A browser that thinks it is offline takes the app's offline paths, so say which it is.
+{
+	const probe = await chromium.launch({ executablePath: process.env.VOICE_CHROME || undefined, args: BROWSER_ARGS });
+	const online = await (await probe.newPage()).evaluate(() => navigator.onLine);
+	await probe.close();
+	console.log(`navigator.onLine ${online}`);
+	if (!online) refuse("the browser reports itself offline; run.sh adds the interface that prevents this");
+}
 for (const scenario of scenarios) {
 	if (scenario.startsWith("tavus")) {
 		const result = await runTavus(scenario);

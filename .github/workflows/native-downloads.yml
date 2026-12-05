@@ -42,6 +42,11 @@ concurrency:
   group: native-downloads-${{ github.ref }}-${{ inputs.release_tag }}-${{ inputs.platform || 'all' }}
   cancel-in-progress: false
 
+# Keep OpenUI lang-core and other tools' telemetry off on every runner.
+env:
+  OPENUI_TELEMETRY_DISABLED: "1"
+  DO_NOT_TRACK: "1"
+
 jobs:
   validate-native-version:
     runs-on: ubuntu-latest

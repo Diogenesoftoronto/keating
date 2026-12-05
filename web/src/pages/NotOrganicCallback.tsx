@@ -4,12 +4,29 @@ import { KeatingGlyph } from "../design-system/glyphs";
 import { Footer } from "../components/Footer";
 import { Nav } from "../components/Nav";
 import { NotOrganicInviteForm } from "../components/NotOrganicInviteForm";
-import { NotOrganicPublicClient, publicClientConfig, safeAuthorizationReturnTo } from "../notorganic-provider/public-client";
+import { NotOrganicPublicClient, publicClientConfig, safeAuthorizationReturnTo, type NotOrganicProviderSession } from "../notorganic-provider/public-client";
 import { beginNotOrganicAuthorization, notOrganicPublicClient } from "../notorganic-provider";
 import { confirmationInviteFailure, isTerminalInviteRefusal, inviteEntry, inviteEntryHref, NotOrganicAuthorizationError, type NotOrganicAuthorizationContinuation } from "../notorganic-provider/authorization-contract";
 import { authorizePendingChatTurn } from "../notorganic-provider/pending-chat-turn";
 import { finishSignInReturn, signInReturnSearch } from "../lib/sign-in-return";
 import "./notorganic-callback.css";
+
+/**
+ * The callback's last step once sign-in completes. The one-time values and the destination
+ * (which can carry an invite token) are spent before the tab leaves for the destination.
+ */
+export function leaveCompletedCallback(
+	client: Pick<NotOrganicPublicClient, "forgetCompletedDestination">,
+	session: Pick<NotOrganicProviderSession, "returnTo">,
+	go: (destination: string) => void = destination => window.location.replace(destination),
+): void {
+	// Return where sign-in began. A pending turn resumes only when its
+	// own chat is open, never by pulling the learner into it.
+	authorizePendingChatTurn();
+	finishSignInReturn();
+	client.forgetCompletedDestination();
+	go(safeAuthorizationReturnTo(session.returnTo));
+}
 
 /** Completes the provider-owned redirect; it never accepts an account id from the URL. The entry has already taken the query off the address. */
 export function NotOrganicCallback() {
@@ -39,14 +56,7 @@ export function NotOrganicCallback() {
 		}
 		const client = new NotOrganicPublicClient(config);
 		void client.completeAuthorization(signInReturnSearch())
-			.then(session => {
-				// Return where sign-in began. A pending turn resumes only when its
-				// own chat is open, never by pulling the learner into it.
-				authorizePendingChatTurn();
-				finishSignInReturn();
-				client.forgetCompletedDestination();
-				window.location.replace(safeAuthorizationReturnTo(session.returnTo));
-			})
+			.then(session => leaveCompletedCallback(client, session))
 			.catch((cause: unknown) => setError(cause instanceof Error ? cause : new Error("Not Organic sign-in could not be completed.")));
 	}, [entry, terminalInviteIssue]);
 

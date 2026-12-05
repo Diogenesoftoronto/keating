@@ -137,7 +137,7 @@ describe("document schemas", () => {
 
   test("question metadata cannot smuggle malformed choices, ranges or grading fields", () => {
     const q = { type: "question", ...question, choices: [option], kind: "choice" };
-    rejectChanges(q, [{ prompt: "" }, { prompt: "x".repeat(4097) }, { kind: "unknown" }, { level: "expert" }, { choices: [] }, { choices: [option, option] }, { choices: [{ ...option, label: "" }] }, { choices: [{ ...option, extra: true }] }, { choices: [null] }, { timeLimit: 0 }, { timeLimit: 0.5 }, { min: 1, max: 1 }, { min: 1, max: 0 }, { step: 0 }, { min: Infinity }, { step: "1" }]);
+    rejectChanges(q, [{ prompt: "" }, { prompt: "x".repeat(4097) }, { kind: "unknown" }, { level: "expert" }, { choices: [] }, { choices: [option, option] }, { choices: [{ ...option, label: "" }] }, { choices: [{ ...option, extra: true }] }, { choices: [null] }, { timeLimit: -1 }, { timeLimit: 0.5 }, { min: 1, max: 1 }, { min: 1, max: 0 }, { step: 0 }, { min: Infinity }, { step: "1" }]);
     for (const kind of ["choice", "multiple_choice", "multi_select", "dropdown"]) {
       expect(validateUiDocument(documentWith({ ...q, kind, choices: undefined }))).toBe(false);
       expect(validateUiDocument(documentWith({ ...q, kind, choices: undefined, allowText: true }))).toBe(true);

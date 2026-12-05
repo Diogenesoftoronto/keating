@@ -6,15 +6,15 @@
 // The Daily SDK is swapped for a local stand-in so the Tavus surface can be
 // driven with real media APIs and no Tavus conversation (which is paid).
 import react from "@vitejs/plugin-react";
-import os from "node:os";
 import { fileURLToPath } from "node:url";
 import { defineConfig } from "vite";
 import { fakeLiveGateway } from "./gateway";
+import { couldLeaveThisMachine } from "./isolation.mjs";
 
 // The pages drive the real provider code, so they are only ever served where a
 // mistake cannot leave this machine: run.sh makes that network namespace.
-if (Object.values(os.networkInterfaces()).flat().some((entry) => !entry!.internal)) {
-	throw new Error("The voice harness only runs without a network. Use dev/voice-harness/run.sh (or run.sh --manual).");
+if (couldLeaveThisMachine()) {
+	throw new Error("The voice harness only runs where nothing can leave this machine. Use dev/voice-harness/run.sh (or run.sh --manual).");
 }
 
 for (const name of Object.keys(process.env)) if (name.startsWith("VITE_")) delete process.env[name];

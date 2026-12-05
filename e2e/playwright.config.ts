@@ -35,6 +35,7 @@ export default defineConfig({
 	retries: 0,
 	forbidOnly: true,
 	reporter: [["list"], ["json", { outputFile: path.join(process.env.KEATING_E2E_RESULTS ?? "./test-results", "results.json") }]],
+	globalSetup: "./support/global-setup.ts",
 	globalTeardown: "./support/global-teardown.ts",
 	use: {
 		baseURL: process.env.KEATING_E2E_APP_URL,

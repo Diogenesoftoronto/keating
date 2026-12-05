@@ -4,6 +4,7 @@ import {
 	classifyLiveFailure,
 	visionUnsupportedFailure,
 } from "../keating/live-errors";
+import { relayedVerificationDenial } from "../keating/speech-providers/relayed-denial";
 import { verificationCopy } from "../notorganic-provider/gateway-failure";
 
 const GEMINI = { providerId: "gemini-live", model: "gemini-3.1-flash-live-preview" };
@@ -181,9 +182,10 @@ describe("vision-unsupported notice", () => {
 });
 
 describe("missing voice and relayed verification denials", () => {
-	// The exact messages gpt-live.ts and relayed-denial.ts raise.
+	// The errors gpt-live.ts and relayed-denial.ts raise, from the code that raises them.
 	const noAudio = () => new Error("GPT Live sent captions but no audio for Keating's reply.");
-	const denial = (code: keyof typeof verificationCopy) => new Error(`${code}: ${verificationCopy[code]}`);
+	const denial = (code: keyof typeof verificationCopy) =>
+		relayedVerificationDenial({ code, status: code === "email_not_verified" ? 403 : 503 }, "DPoP fixture", null)!;
 
 	test("captions without audio offer a reconnect and keep the conversation", () => {
 		const failure = classifyLiveFailure(noAudio(), GPT_LIVE);
@@ -206,7 +208,8 @@ describe("missing voice and relayed verification denials", () => {
 
 	test("a denial outranks the missing-voice notice when one message carries both", () => {
 		// Reconnecting cannot fix an unconfirmed email, so the account step must win.
-		const both = new Error(`${denial("email_not_verified").message} ${noAudio().message}`);
+		const both = denial("email_not_verified");
+		both.message = `${both.message} ${noAudio().message}`;
 		const failure = classifyLiveFailure(both, GPT_LIVE);
 		expect(failure.kind).toBe("auth");
 		expect(failure.title).toBe("Confirm your email");

@@ -20,8 +20,10 @@ import { APP_URL } from '../fixtures/test';
 const PH_TOKEN = 'phc_keating_e2e_fixture';
 const CAPTURE = process.env.KEATING_E2E_SERVER_CAPTURE!;
 const PATHS = ['/ingest', '/ingest/e/', '/ingest/array', `/ingest/array/${PH_TOKEN}/config.js`, '/ingest/static', '/ingest/static/web-vitals.js'];
-const ALLOWED = ['accept', 'accept-encoding', 'content-encoding', 'content-length', 'content-type', 'user-agent', 'origin', 'referer',
-	'cf-connecting-ip', 'forwarded', 'true-client-ip', 'x-client-ip', 'x-forwarded-for', 'x-real-ip'];
+const ALLOWED = ['accept', 'accept-encoding', 'content-encoding', 'content-length', 'content-type', 'user-agent', 'origin', 'referer'];
+/** The learner's address: withheld, so PostHog neither stores nor geolocates it (coordinator, 2026-12-04). */
+const CLIENT_ADDRESS = ['cf-connecting-ip', 'forwarded', 'true-client-ip', 'x-client-ip', 'x-forwarded-for', 'x-real-ip'];
+const ADDRESS = '203.0.113.7';
 
 interface Outbound { method: string; url: string; headers: Record<string, string> }
 const captured = (): Outbound[] => fs.existsSync(CAPTURE)
@@ -76,7 +78,9 @@ for (const account of ['signed out', 'signed in'] as const) {
 		await guestPage.mouse.move(200, 160, { steps: 5 });
 		// From the invitation page: every proxy rule, with headers an app request might carry.
 		await guestPage.evaluate(async paths => {
-			const headers = { authorization: 'DPoP fixture-access-token', dpop: 'fixture-proof', 'x-keating-course-account': 'fixture-account', 'x-api-key': 'fixture-key' };
+			// Client address headers too, as an edge proxy would add them, in mixed letter case.
+			const headers = { authorization: 'DPoP fixture-access-token', dpop: 'fixture-proof', 'x-keating-course-account': 'fixture-account', 'x-api-key': 'fixture-key',
+				'X-Forwarded-For': '203.0.113.7, 10.0.0.1', 'X-REAL-IP': '203.0.113.7', 'Cf-Connecting-Ip': '203.0.113.7', Forwarded: 'for=203.0.113.7', 'TRUE-CLIENT-IP': '203.0.113.7', 'x-client-ip': '203.0.113.7' };
 			for (const path of paths) {
 				await fetch(path, { headers, referrerPolicy: 'unsafe-url' }).catch(() => undefined);
 				await fetch(path, { method: 'POST', headers: { ...headers, 'content-type': 'text/plain', 'content-encoding': 'identity' }, body: 'x' }).catch(() => undefined);
@@ -98,10 +102,13 @@ for (const account of ['signed out', 'signed in'] as const) {
 				appCookie: browser.filter(h => h.cookie?.includes('keating_e2e_app_cookie')).length,
 				authorization: browser.filter(h => h.authorization).length,
 				tokenInReferer: browser.filter(h => h.referer?.includes(secret)).length,
+				clientAddress: browser.filter(h => CLIENT_ADDRESS.every(name => h[name]?.includes(ADDRESS))).length,
 			},
 			outboundRequests: outbound.length,
 			outboundHeaderNames: names,
 			notAllowed: names.filter(name => !ALLOWED.includes(name)),
+			clientAddressOut: names.filter(name => CLIENT_ADDRESS.includes(name.toLowerCase())),
+			requestsWithAddress: outbound.filter(r => Object.values(r.headers).some(v => v.includes(ADDRESS))).length,
 			headersWithToken: [...new Set(outbound.flatMap(r => Object.entries(r.headers).filter(([, v]) => v.includes(secret)).map(([n]) => n)))],
 			urlsWithToken: outbound.filter(r => r.url.includes(secret)).length,
 			originValues: [...new Set(outbound.map(r => r.headers.origin ?? '(none)'))],
@@ -117,11 +124,14 @@ for (const account of ['signed out', 'signed in'] as const) {
 		expect(findings.browserSent.authorization).toBeGreaterThan(0);
 		expect(findings.browserSent.tokenInReferer).toBeGreaterThan(0);
 		if (account === 'signed in') expect(findings.browserSent.courseSessionCookie).toBeGreaterThan(0);
+		expect(findings.browserSent.clientAddress, 'control: the page sent all six client address headers').toBeGreaterThan(0);
 		for (const path of PATHS) {
 			const upstream = path.replace(/^\/ingest/, '') || '/';
 			for (const method of ['GET', 'POST']) expect(outbound.some(r => r.method === method && new URL(r.url).pathname === upstream), `${method} ${path} forwarded`).toBe(true);
 		}
 		expect.soft(findings.notAllowed, 'outbound header names outside the allow-list').toEqual([]);
+		expect.soft(findings.clientAddressOut, 'client address headers sent to PostHog').toEqual([]);
+		expect.soft(findings.requestsWithAddress, 'PostHog requests carrying the learner address').toBe(0);
 		expect.soft(findings.headersWithToken, 'outbound headers carrying the room token').toEqual([]);
 		expect.soft(findings.urlsWithToken).toBe(0);
 		for (const value of findings.originValues) expect.soft(['(none)', new URL(APP_URL).origin]).toContain(value);

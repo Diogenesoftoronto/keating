@@ -34,6 +34,10 @@ const FORWARDED: Record<string, string> = {
 	"content-encoding": "gzip",
 	"content-type": "text/plain",
 	"user-agent": "fixture-agent",
+};
+
+/** The learner's address: withheld, so PostHog neither stores nor geolocates it (it sees this server's address). */
+const CLIENT_ADDRESS: Record<string, string> = {
 	forwarded: "for=203.0.113.7",
 	"x-forwarded-for": "203.0.113.7, 10.0.0.1",
 	"x-real-ip": "203.0.113.7",
@@ -41,6 +45,14 @@ const FORWARDED: Record<string, string> = {
 	"true-client-ip": "203.0.113.7",
 	"x-client-ip": "203.0.113.7",
 };
+const ADDRESS = "203.0.113.7";
+/** Header names reach the server in whatever case the client or an edge proxy wrote them. */
+const SPELLINGS = [
+	["lower case", (name: string) => name],
+	["upper case", (name: string) => name.toUpperCase()],
+	["title case", (name: string) => name.replace(/(^|-)([a-z])/g, (_, dash: string, letter: string) => dash + letter.toUpperCase())],
+] as const;
+const spelled = (spell: (name: string) => string) => Object.fromEntries(Object.entries(CLIENT_ADDRESS).map(([name, value]) => [spell(name), value]));
 
 /** Must stay on this origin. `accept-encoding` is the server fetch's own business. */
 const WITHHELD: Record<string, string> = {
@@ -60,6 +72,7 @@ const WITHHELD: Record<string, string> = {
 	"x-keating-session": TOKEN,
 	dpop: "fixture-proof",
 	traceparent: "00-fixture",
+	...CLIENT_ADDRESS,
 };
 
 const SIGNED_IN: Record<string, string> = {
@@ -109,6 +122,15 @@ describe("the production /ingest proxy", () => {
 			expect(Object.keys(sent.headers).sort()).toEqual([...Object.keys(FORWARDED), "origin", "referer"].sort());
 			expect(sent.headers).toEqual({ ...FORWARDED, origin: APP, referer: `${APP}/` });
 			expect(JSON.stringify([sent.url, sent.headers])).not.toContain(TOKEN);
+		});
+
+		it.each(PATHS)(`${account}: %s %s sends no client address header, in any letter case`, async (method, path) => {
+			for (const [, spell] of SPELLINGS) {
+				const sent = await forward(method, path, { ...FORWARDED, ...spelled(spell), ...session, origin: APP });
+				expect(Object.keys(sent.headers).filter(name => name.toLowerCase() in CLIENT_ADDRESS)).toEqual([]);
+				expect(JSON.stringify(sent.headers)).not.toContain(ADDRESS);
+				expect(sent.headers).toEqual({ ...FORWARDED, origin: APP });
+			}
 		});
 
 		it.each(PATHS)(`${account}: %s %s relays only allow-listed response headers`, async (method, path) => {
@@ -344,6 +366,21 @@ describe("the Vite dev /ingest proxy", () => {
 			expect(host).toBe(targetHost);
 			expect(length).toBe("5");
 			expect(headers).toEqual({ ...FORWARDED, "accept-encoding": "gzip, br", origin: APP, referer: `${APP}/` });
+		}
+	});
+
+	it("sends no client address header, in any letter case, on each entry", async () => {
+		for (const [path] of entries) {
+			for (const [, spell] of SPELLINGS) {
+				seen.length = 0;
+				const response = await fetch(`${origin}${path}/x`, { method: "POST", headers: { ...FORWARDED, ...spelled(spell), "accept-encoding": "gzip, br", origin: APP }, body: "hello" });
+				await response.arrayBuffer();
+				expect(seen).toHaveLength(1);
+				const { host, connection, "content-length": length, ...headers } = seen[0]!;
+				expect(Object.keys(headers).filter(name => name.toLowerCase() in CLIENT_ADDRESS)).toEqual([]);
+				expect(JSON.stringify(headers)).not.toContain(ADDRESS);
+				expect(headers).toEqual({ ...FORWARDED, "accept-encoding": "gzip, br", origin: APP });
+			}
 		}
 	});
 

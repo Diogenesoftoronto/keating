@@ -6,6 +6,11 @@ on:
   pull_request:
     branches: [main]
 
+# Keep OpenUI lang-core and other tools' telemetry off on every runner.
+env:
+  OPENUI_TELEMETRY_DISABLED: "1"
+  DO_NOT_TRACK: "1"
+
 jobs:
   build:
     runs-on: ubuntu-latest

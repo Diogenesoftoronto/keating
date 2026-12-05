@@ -95,7 +95,8 @@ export function classifyLiveFailure(
 	const isGptLive = context.providerId === "gpt-live";
 	const providerLabel = isGptLive ? "Not Organic" : isTavus ? "Tavus" : context.providerId === "openai-realtime" ? "OpenAI" : "Google";
 
-	const code = (isGptLive || isTavus) ? haystack.match(/\b(email_not_verified|verification_unknown): /)?.[1] as keyof typeof verificationCopy | undefined : undefined;
+	// Set only by relayedVerificationDenial, for a denial Keating's relay stated with its status.
+	const code = (isGptLive || isTavus) ? (error as { verificationDenial?: keyof typeof verificationCopy } | null | undefined)?.verificationDenial : undefined;
 	if (code) {
 		return {
 			...BASE,

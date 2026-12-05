@@ -1,6 +1,12 @@
 # Build stage
 FROM oven/bun:1 AS builder
 
+# OpenUI's lang-core sends installation telemetry from its postinstall (Bun
+# leaves that script untrusted, so it does not run) and, on a server that opts
+# in, sampled runtime telemetry. Keep both off for the build and the server.
+ENV OPENUI_TELEMETRY_DISABLED=1 \
+    DO_NOT_TRACK=1
+
 # The web package consumes the shared learner contracts through a local file
 # dependency, so the package must exist before Bun resolves web dependencies.
 WORKDIR /app/packages/learner-contracts
@@ -99,6 +105,9 @@ RUN KEATING_WEB_BUILD_TARGET=app bun run build && mv .output .output-app
 # intentionally refuses to run under Bun. Keep Bun in the builder, then run the
 # generated server on the Node version used by the release workflow.
 FROM node:24-bookworm-slim
+
+ENV OPENUI_TELEMETRY_DISABLED=1 \
+    DO_NOT_TRACK=1
 
 WORKDIR /app
 # Keep the servers in the same working directory so persistent storage paths

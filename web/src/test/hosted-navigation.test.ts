@@ -36,7 +36,14 @@ describe("hosted site and application navigation", () => {
     expect(hostedNavigationHref(link, "localhost", true)).toBe(link);
     expect(hostedNavigationHref(link, "localhost", false)).toBe(link);
   });
-  it.each(["/rooms", "/rooms/room-id", "/rooms/join", "/rooms/join/", "/rooms/join/token/extra", "/rooms/join/token/", "/rooms/join/%2F%2Fother.test", "/rooms/join/token%5C..", "/rooms/join/to.ken", "/rooms/joined/token", "//other.test/rooms/join/token"])("leaves %s on its current host", path => {
+  it.each(["/rooms", "/rooms/room_0123456789abcdef0123456789abcdef"])("accepts %s as an application path and leaves a link to it on its host", path => {
+    const link = `${path}?from=email#top`;
+    expect(isApplicationPath(link)).toBe(true);
+    for (const [host, appOnly] of [["keating.help", false], ["chat.keating.help", true], ["chat.keating.help", false], ["localhost", true], ["localhost", false]] as const) {
+      expect(hostedNavigationHref(link, host, appOnly)).toBe(link);
+    }
+  });
+  it.each(["/rooms/", "/roomsx", "/rooms/room_", "/rooms/room_0123456789abcdef", "/rooms/room_0123456789abcdef0123456789abcdeF", "/rooms/room_0123456789abcdef0123456789abcdef/extra", "/rooms/room_0123456789abcdef0123456789abcdef/", "//other.test/rooms", "/rooms/room-id", "/rooms/join", "/rooms/join/", "/rooms/join/token/extra", "/rooms/join/token/", "/rooms/join/%2F%2Fother.test", "/rooms/join/token%5C..", "/rooms/join/to.ken", "/rooms/joined/token", "//other.test/rooms/join/token"])("leaves %s on its current host", path => {
     expect(isApplicationPath(path)).toBe(false);
     expect(hostedNavigationHref(path, "keating.help", false)).toBe(path);
   });

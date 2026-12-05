@@ -65,9 +65,13 @@ async function acceptInvite(page: import("@playwright/test").Page, context: impo
 	await page.getByRole("button", { name: "Continue with Not Organic" }).click();
 	await expect(page.getByRole("heading", { name: "Confirm your email to get started." })).toBeVisible();
 	const confirmed = await context.newPage();
+	// The confirmation link lands on the sign-in return with the invite and `confirmed=1`. Since 61dec288 the app takes
+	// those values off the address as it loads, so the link is the address the browser arrived at, not the one shown.
+	const arrival = confirmed.waitForRequest(request => request.isNavigationRequest() && new URL(request.url()).pathname === "/notorganic/callback");
 	await confirmed.goto(`${authority.publicOrigin}/confirm`);
 	await expect(confirmed.getByRole("button", { name: "Continue to Keating" })).toBeVisible();
-	const link = confirmed.url();
+	const link = (await arrival).url();
+	expect(new URL(link).searchParams.get("confirmed"), "the confirmation link carries its one-time values").toBe("1");
 	await confirmed.getByRole("button", { name: "Continue to Keating" }).click();
 	await confirmed.waitForURL(url => url.pathname === "/chat");
 	await reachComposer(confirmed);

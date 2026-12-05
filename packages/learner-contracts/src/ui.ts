@@ -95,6 +95,7 @@ export interface UiQuestion {
   correctAnswers?: string[];
   explanation?: string;
   rubric?: string;
+  /** Seconds for this question, overriding the quiz's limit; 0 means untimed. */
   timeLimit?: number;
   min?: number;
   max?: number;
@@ -691,7 +692,7 @@ function validateQuestionFields(value: Record<string, unknown>): boolean {
     const entries = value[key];
     if (entries !== undefined && !(boundedArray(entries, MAX_CHOICES) && entries.every((entry) => boundedString(entry, 4096, true)))) return false;
   }
-  if (value.timeLimit !== undefined && !(typeof value.timeLimit === "number" && Number.isSafeInteger(value.timeLimit) && value.timeLimit > 0)) return false;
+  if (value.timeLimit !== undefined && !(typeof value.timeLimit === "number" && Number.isSafeInteger(value.timeLimit) && value.timeLimit >= 0)) return false;
   for (const key of ["min", "max", "step"] as const) if (value[key] !== undefined && !(typeof value[key] === "number" && Number.isFinite(value[key]))) return false;
   if (typeof value.min === "number" && typeof value.max === "number" && value.min >= value.max) return false;
   if (typeof value.step === "number" && value.step <= 0) return false;

@@ -6,8 +6,11 @@ export const TEACHING_INTERFACES_REPORT_PATH = `${TEACHING_REPORTS_PATH}/index.h
 
 const PUBLIC_PATHS = new Set(["/", "/download", "/pricing", "/paper", "/terms", "/privacy"]);
 const APP_PATHS = new Set(["/chat", "/usage", "/bench", "/courses", "/coming-up", "/live", "/training-data", "/review", "/s", "/u", "/l", "/learn", "/join", "/labs/systems"]);
-// Only room invitations: sign-in must return to them. /rooms and room workspaces keep their host.
+// Room invitations are application links: sign-in returns to them, and the website sends them to the app.
 const ROOM_INVITE_PATH = /^\/rooms\/join\/[A-Za-z0-9_-]+$/;
+// The room library and a room workspace (`room_` and 32 hex digits): sign-in returns to them too,
+// but they keep their host, so a link to one is not moved to the app origin.
+const ROOM_HOME_PATH = /^\/rooms(?:\/room_[0-9a-f]{32})?$/;
 
 function isTeachingReport(pathname: string): boolean {
   return pathname === TEACHING_REPORTS_PATH || pathname.startsWith(TEACHING_REPORTS_PATH + "/");
@@ -16,7 +19,7 @@ function isTeachingReport(pathname: string): boolean {
 export function isApplicationPath(path: string): boolean {
   const pathname = path.split(/[?#]/, 1)[0];
   if (pathname.startsWith("/s/") && isTeachingReport(pathname.slice(2))) return false;
-  if (ROOM_INVITE_PATH.test(pathname)) return true;
+  if (ROOM_INVITE_PATH.test(pathname) || ROOM_HOME_PATH.test(pathname)) return true;
   return APP_PATHS.has(pathname) || [...APP_PATHS].some(base => pathname.startsWith(`${base}/`));
 }
 
@@ -30,7 +33,7 @@ export function hostedNavigationHref(path: string, hostname: string, appOnly: bo
     // Even older service workers send /s/ document requests to the server.
     return `${WEBSITE_ORIGIN}/s${reportPath}${suffix}`;
   }
-  if (hostname === "keating.help" && isApplicationPath(path)) {
+  if (hostname === "keating.help" && isApplicationPath(path) && !ROOM_HOME_PATH.test(pathname)) {
     return `${APP_ORIGIN}${pathname === "/chat" ? "/" : pathname}${suffix}`;
   }
   if (appOnly || hostname === "chat.keating.help") {

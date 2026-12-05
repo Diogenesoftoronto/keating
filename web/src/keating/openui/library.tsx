@@ -162,7 +162,8 @@ const quizQuestionSchema = z.object({
 	correctAnswers: z.array(z.string()).optional(),
 	explanation: z.string(),
 	rubric: z.string().optional(),
-	timeLimit: z.number().int().positive().optional(),
+	// 0 means untimed, as the timing guidance below tells the tutor.
+	timeLimit: z.number().int().nonnegative().optional(),
 });
 
 const quizPropsSchema = z.object({

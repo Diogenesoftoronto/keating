@@ -4,7 +4,9 @@ Mounts the real `useLiveSession` and `LiveConversation` in a bare page, with a
 scripted GPT Live gateway served by the dev server. No network, no paid session.
 Nothing in a build imports this directory.
 
-Browser checks, in a network namespace that has loopback and nothing else:
+Browser checks, in a namespace where nothing can leave the machine: loopback, a
+dummy interface with no route (so the browser reports itself online), and all of
+`/run` covered so no host service can be asked to reach out:
 
 ```sh
 bun run panda                      # once, from web/
@@ -19,7 +21,7 @@ dev/voice-harness/run.sh --manual
 ```
 
 A Chromium window with a new, throwaway profile opens inside the same
-loopback-only namespace, with the microphone already allowed. Press "Start a
+namespace (only the sound and display sockets are put back), with the microphone already allowed. Press "Start a
 live conversation": a tone plays where Keating's reply would. Close the window
 to stop. Another browser cannot be used for this, since it cannot reach into the
 namespace.

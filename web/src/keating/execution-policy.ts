@@ -18,6 +18,15 @@ export interface ExecutionSignals {
 
 const SMALL_LOCAL_TYPESCRIPT_BYTES = 8_000;
 
+/**
+ * Whether this build serves the hosted notebook route,
+ * `/api/notorganic/notebook/runs`. It does not: nitro.config.ts registers no
+ * handler for it, so a run sent there answers 404, whether or not Not Organic is
+ * switched on. Registering the route and turning this on belong together; the
+ * handler also needs a Not Organic server session.
+ */
+export const HOSTED_NOTEBOOK_ROUTE_SERVED: boolean = false;
+
 export function chooseCodeExecutor(language: string, code: string, signals: ExecutionSignals): CodeExecutor {
 	const normalized = language.trim().toLowerCase();
 	const hosted = signals.hostedAvailable ?? true;
@@ -37,7 +46,7 @@ export function chooseCodeExecutor(language: string, code: string, signals: Exec
 	return hosted ? "cloud" : "local";
 }
 
-export function browserExecutionSignals(hostedAvailable = isNotOrganicFeatureEnabled()): ExecutionSignals {
+export function browserExecutionSignals(hostedAvailable = HOSTED_NOTEBOOK_ROUTE_SERVED && isNotOrganicFeatureEnabled()): ExecutionSignals {
 	const connection = (navigator as Navigator & { connection?: { effectiveType?: string } }).connection;
 	const effectiveType = connection?.effectiveType;
 	const networkClass: NetworkClass = effectiveType === "slow-2g" || effectiveType === "2g"
