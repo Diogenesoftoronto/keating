@@ -283,8 +283,10 @@ function ActivityWork({ course, item, material, evidence, after, onChanged }: { 
 	const [materialOpen, setMaterialOpen] = useState(!assessed);
 	const [hintOpen, setHintOpen] = useState<Record<string, boolean>>({});
 	const [answers, setAnswers] = useState<Record<string, string>>(() => Object.fromEntries((material?.questions ?? []).map((question) => [question.id, readAnswerDraft(course.id, question.id)])));
+	const currentAnswers = useRef(answers);
 	const setAnswer = (questionId: string, value: string) => {
-		setAnswers((current) => ({ ...current, [questionId]: value }));
+		currentAnswers.current = { ...currentAnswers.current, [questionId]: value };
+		setAnswers(currentAnswers.current);
 		writeAnswerDraft(course.id, questionId, value);
 	};
 	// Verdicts that were already here when the activity was opened do not replay their receipt.
@@ -298,13 +300,15 @@ function ActivityWork({ course, item, material, evidence, after, onChanged }: { 
 	if (!material) return <EmptyState role="status" heading="This activity is not prepared yet.">It appears here as soon as it is ready.</EmptyState>;
 
 	const submit = async (questionId: string) => {
+		const answer = answers[questionId] ?? "";
+		let saved = false;
 		setBusy(questionId); setError("");
 		try {
-			await submitAnswer(store(), { courseId: course.id, activityId: activity.id, questionId, answer: answers[questionId] ?? "", help: { hintShown: !!hintOpen[questionId], materialVisible: assessed && materialOpen } }, material, browserComplete());
-			setAnswer(questionId, "");
+			await submitAnswer(store(), { courseId: course.id, activityId: activity.id, questionId, answer, help: { hintShown: !!hintOpen[questionId], materialVisible: assessed && materialOpen } }, material, browserComplete(), { onSaved: () => { saved = true; } });
 		} catch (problem) {
 			setError(errorText(problem, "Your answer could not be marked. It is saved; try marking it again."));
 		} finally {
+			if (saved && currentAnswers.current[questionId] === answer) setAnswer(questionId, "");
 			setBusy(null); onChanged();
 		}
 	};

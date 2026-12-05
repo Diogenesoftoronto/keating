@@ -1013,9 +1013,6 @@ test('case 6c: stale build on a self-paced page: in a tab that has marked an ans
   await retryReachesRecovery(page, seen, across, [TYPED_ANSWER, second]);
 });
 
-// Fails on 1e637862. The tab has not marked anything, and the marking code is gone with the old build: the answer is
-// saved "Not marked", the field keeps its text, so recovery still sees open work. A later Run reloads the tab only
-// after the learner empties the field themselves.
 test('case 6c: stale build on a self-paced page: after the failed Run, a first submit and another Run refreshes the tab', async ({ page, context, release, authority, guard }) => {
   test.setTimeout(SANDBOX_CASE_TIMEOUT);
   guard.allow(REMOVED_ASSET, 'the old tab asks for a chunk the deploy removed');
@@ -1026,11 +1023,13 @@ test('case 6c: stale build on a self-paced page: after the failed Run, a first s
   const across = await failedRunWithTypedAnswer(page, context, release, seen, TYPED_ANSWER);
   await question.getByRole('button', { name: 'Submit answer' }).click();
   await expect(attempts, 'the answer is saved on the device').toContainText(TYPED_ANSWER);
-  await expect.soft(attempts, 'the answer is marked').toContainText('Partly');
+  await expect(attempts.getByRole('button', { name: 'Mark this answer' })).toBeVisible();
   await expect.soft(answer, 'a submitted answer leaves the field').toHaveValue('', { timeout: 5_000 });
   observed.push({ afterSubmit: { attempts: await attempts.innerText(), field: await answer.inputValue(), page: (await page.locator('.self-paced__work').innerText()).split('\n').filter(line => /fail|could not|not marked/i.test(line)) } });
 
   await retryReachesRecovery(page, seen, across, [TYPED_ANSWER]);
+  await attempts.getByRole('button', { name: 'Mark this answer' }).click();
+  await expect(attempts, 'the saved answer is marked on the new build').toContainText('Partly');
 });
 
 // Case 6d: a Labs coding challenge in TypeScript, in a chat lesson, default runtime. The chat session has booted the
@@ -1054,7 +1053,7 @@ const PASSED = '1 / 1 sample tests passed';
 async function openCodingChallenge(page: Page, context: BrowserContext, authority: FixtureAuthority, release: Release) {
   const seen = await watchRecovery(context, page);
   await openLesson(page, authority, release, CODING_REPLY, CODING_INTRO);
-  const frame = page.locator('[data-coding-challenge]');
+  const frame = replyBubbles(page).locator('[data-coding-challenge]');
   const challenge = {
     solution: frame.getByRole('textbox', { name: 'Your TypeScript solution' }),
     run: frame.getByRole('button', { name: 'Run tests', exact: true }),

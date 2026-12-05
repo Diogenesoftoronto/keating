@@ -110,7 +110,7 @@ export async function submitAnswer(
 	input: { courseId: string; activityId: string; questionId: string; answer: string; help: { hintShown: boolean; materialVisible: boolean } },
 	material: ActivityMaterial,
 	complete: Complete,
-	options: { now?: number; signal?: AbortSignal } = {},
+	options: { now?: number; signal?: AbortSignal; onSaved?: () => void } = {},
 ): Promise<CourseEvidence> {
 	const now = options.now ?? Date.now();
 	const course = await store.getCourse(input.courseId);
@@ -128,6 +128,7 @@ export async function submitAnswer(
 		questionId: question.id, answer, help: input.help,
 	};
 	await store.addEvidence(pending);
+	options.onSaved?.();
 	return markAnswer(store, pending, question, complete, options);
 }
 

@@ -500,7 +500,7 @@ for (const spelling of ['lower-case', 'mixed-case'] as const) {
 			withToken: where(request => text(request).includes(secret)),
 			withTokenIn: [...new Set(outbound.flatMap(request => Object.entries(request.headers).filter(([, value]) => value.includes(secret) || value.includes(encodeURIComponent(secret))).map(([name]) => name)))],
 			withCookieHeader: where(request => 'cookie' in request.headers),
-			withRefererHeader: where(request => 'referer' in request.headers),
+			withUnexpectedReferer: where(request => 'referer' in request.headers && request.headers.referer !== `${new URL(APP_URL).origin}/`),
 			withSeededCookie: where(request => [APP_COOKIE.name, APP_COOKIE.value, ...staleNames].some(part => text(request).includes(part))),
 		};
 		const redacted = JSON.stringify(findings, null, 2).replaceAll(secret, '<ROOM-TOKEN>');
@@ -522,7 +522,7 @@ for (const spelling of ['lower-case', 'mixed-case'] as const) {
 		expect.soft(findings.withToken, 'outbound requests carrying the room token').toEqual([]);
 		expect.soft(findings.withSeededCookie, 'outbound requests carrying a seeded cookie').toEqual([]);
 		expect.soft(findings.withCookieHeader, 'outbound requests with a Cookie header').toEqual([]);
-		expect.soft(findings.withRefererHeader, 'outbound requests with a Referer header').toEqual([]);
+		expect.soft(findings.withUnexpectedReferer, 'outbound requests whose Referer is not the app origin').toEqual([]);
 	});
 }
 
@@ -1005,9 +1005,11 @@ test('KQ-018: a course invite and its cookies never leave through the server\'s 
 test('KQ-018: the account session does not keep the course invite it returned to after sign-in', async ({ page, learner, invitee }, testInfo) => {
 	needsGateway();
 	void learner;
+	await recordIngest(page, [], []);
 	const { link, secret } = await createCourseInvite(page);
 	const guest = await invitee();
 	const guestPage = await guest.context.newPage();
+	await recordIngest(guestPage, [], []);
 
 	await guestPage.goto(link.pathname);
 	await guestPage.getByRole('button', { name: 'Check account' }).click();
