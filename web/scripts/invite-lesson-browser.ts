@@ -14,6 +14,7 @@ const { values } = parseArgs({ options: {
 	gateway: { type: "string" },
 	"mail-sink": { type: "string" },
 	invite: { type: "string" },
+	"return-to": { type: "string" },
 	"build-sha": { type: "string" },
 	"fixture-tutor-error": { type: "string" },
 	"fixture-delegation": { type: "boolean" },
@@ -53,7 +54,11 @@ const entryPath = (await readFile(new URL("index.html", builtPublic), "utf8"))
 	.match(/<script\b[^>]*type="module"[^>]*src="(\/assets\/[\w.-]+\.js)"/)?.[1];
 assert.ok(entryPath, "The local production artifact has no browser entry module.");
 const entryHash = createHash("sha256").update(await readFile(new URL(`.${entryPath}`, builtPublic))).digest("hex");
-const returnTo = "/chat?fixture=invite";
+// A fresh verification link carries a provider-validated plain path. Use a distinct
+// destination to catch a silent fallback to /chat. Keep the query case for the
+// synthetic authority and for explicit provider interoperability checks.
+const returnTo = values["return-to"] ?? (mailSink ? "/labs/systems" : "/chat?fixture=invite");
+assert.ok(["/labs/systems", "/chat", "/chat?fixture=invite"].includes(returnTo), "Choose a fixture return destination.");
 const account = { id: "fixture-learner", did: "did:plc:fixture", emailVerificationStatus: "confirmed", emailConfirmed: true };
 const fixtureGrants = ["wallet:read", ...INVITE_LESSON_SCOPES];
 const sandboxSqliteWasm = "https://cdn.jsdelivr.net/npm/wa-sqlite@1.0.0/dist/wa-sqlite.wasm";
@@ -421,6 +426,10 @@ try {
 		if (await consent.isVisible()) await consent.click();
 	}
 	await confirmedTab.waitForURL(app + returnTo);
+	if (returnTo === "/labs/systems") {
+		await confirmedTab.getByRole("heading", { name: "Systems lab" }).waitFor();
+		await confirmedTab.getByRole("link", { name: "Back to chat" }).click();
+	}
 	assert.ok(typeof tokenScope === "string", "The token exchange returned no scope.");
 	const grantedScopes = new Set(tokenScope.split(/\s+/));
 	for (const scope of INVITE_LESSON_SCOPES) assert.ok(grantedScopes.has(scope), `Missing first-lesson grant: ${scope}`);
@@ -495,7 +504,7 @@ try {
 		assert.deepEqual(failures, []);
 		assert.deepEqual([...blockedRequests], []);
 		assert.deepEqual(browserErrors, []);
-		console.log(JSON.stringify({ buildSha, servedEntrySha256, mode: mailSink ? "isolated-stack" : "browser-fixture", model: tutorModels[0],
+		console.log(JSON.stringify({ buildSha, servedEntrySha256, returnTo, mode: mailSink ? "isolated-stack" : "browser-fixture", model: tutorModels[0],
 			tutorRequests: tutorModels.length, judgementRequests: gatewayRequests.judgement, exchanges: gatewayRequests.token,
 			verifiedLessonScopes: INVITE_LESSON_SCOPES, fixtureRedemptions: mailSink ? undefined : redemptions,
 			isolatedStarterGrantMicros, delegateRequests: fixtureDelegation ? delegateRequests : undefined,
