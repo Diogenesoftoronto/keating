@@ -1,3 +1,4 @@
+import { hasOcrConsent } from "./ocr-consent";
 import type { ReaderReply, ReaderRequest } from "./reader.worker";
 import type { ReadPage, ReadProgress } from "./types";
 
@@ -122,6 +123,7 @@ export function dealPages(pages: readonly number[], hands: number): number[][] {
 /** Reads the named scanned pages from their images. */
 export async function readScannedPages(bytes: Uint8Array, pages: readonly number[], options: ReadOptions = {}): Promise<ReadPage[]> {
 	if (!pages.length) return [];
+	if (!hasOcrConsent()) throw new Error("Enable scanned-page reading to read these pages.");
 	const { onProgress, signal } = options;
 	// One failed share should stop the others instead of leaving them reading for nothing.
 	const group = new AbortController();
@@ -151,8 +153,15 @@ export async function readScannedPages(bytes: Uint8Array, pages: readonly number
 export async function readDocument(bytes: Uint8Array, options: ReadOptions = {}): Promise<ReadPage[]> {
 	options.onProgress?.({ stage: "opening" });
 	const pages = await ask({ kind: "survey", bytes }, options.signal);
+	return readAttachedScans(bytes, pages, options);
+}
+
+/** Resume scans after consent and respect the per-attachment limit across retries. */
+export async function readAttachedScans(bytes: Uint8Array, pages: ReadPage[], options: ReadOptions = {}): Promise<ReadPage[]> {
+	if (!hasOcrConsent()) return pages;
 	const scanned = pages.filter((page) => page.source === "pending").map((page) => page.number);
-	const now = scanned.slice(0, options.scannedPageLimit ?? SCANNED_PAGES_AT_ATTACH);
+	const remaining = (options.scannedPageLimit ?? SCANNED_PAGES_AT_ATTACH) - pages.filter(page => page.source === "ocr").length;
+	const now = scanned.slice(0, Math.max(0, remaining));
 	if (!now.length) return pages;
 	return mergePages(pages, await readScannedPages(bytes, now, options));
 }

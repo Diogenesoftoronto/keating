@@ -1,3 +1,4 @@
+import { hasOcrConsent } from "./ocr-consent";
 import { ingestDocument, type IngestedDocument } from "./ingest-document";
 import type { ReadProgress } from "./types";
 
@@ -10,6 +11,7 @@ export interface AttachmentRead {
 	progress?: ReadProgress;
 	/** Pages read from scans, once reading has finished. */
 	scannedPages?: number;
+	pendingPages?: number;
 	done?: boolean;
 	error?: string;
 }
@@ -17,6 +19,7 @@ export interface AttachmentRead {
 interface Entry {
 	promise: Promise<IngestedDocument>;
 	controller: AbortController;
+	consented: boolean;
 	state: AttachmentRead;
 }
 
@@ -41,16 +44,16 @@ export function attachmentReadOf(id: string): AttachmentRead {
 /** Starts reading `file`, or returns the read already under way for this attachment. */
 export function readAttachment(id: string, file: Blob & { name: string }): Promise<IngestedDocument> {
 	const current = entries.get(id);
-	if (current) return current.promise;
+	if (current && !(current.state.pendingPages && !current.consented && hasOcrConsent())) return current.promise;
 	const controller = new AbortController();
-	const entry: Entry = { controller, state: { progress: { stage: "opening" } }, promise: undefined as unknown as Promise<IngestedDocument> };
+	const entry: Entry = { controller, consented: hasOcrConsent(), state: { progress: { stage: "opening" } }, promise: undefined as unknown as Promise<IngestedDocument> };
 	entry.promise = ingestDocument(file, {
 		preview: false,
 		signal: controller.signal,
 		onProgress: (progress) => publish(entry, { progress }),
 	}).then(
 		(document) => {
-			publish(entry, { done: true, scannedPages: document.pages.filter((page) => page.source === "ocr").length });
+			publish(entry, { done: true, pendingPages: document.pages.filter(page => page.source === "pending").length, scannedPages: document.pages.filter((page) => page.source === "ocr").length });
 			return document;
 		},
 		(error: unknown) => {

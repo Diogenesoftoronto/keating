@@ -1,7 +1,7 @@
 import { attachmentText, escapeAttachmentMarkup } from "../attachment-text";
-import { documentId, loadDocument, saveDocument } from "./document-store";
+import { documentId, loadDocument, saveDocument, saveDocumentPages } from "./document-store";
 import { drawPdfPreview } from "./pdf-pages";
-import { readDocument, type ReadOptions } from "./read-document";
+import { readAttachedScans, readDocument, type ReadOptions } from "./read-document";
 import type { ReadPage } from "./types";
 
 /**
@@ -66,12 +66,12 @@ export async function ingestDocument(file: Blob & { name: string }, options: Rea
 	const bytes = new Uint8Array(await file.arrayBuffer());
 	const id = await documentId(bytes);
 	const stored = await loadDocument(id).catch(() => undefined);
-	const pages = stored?.pages ?? await readDocument(bytes, options);
-	if (!pages.some((page) => page.markdown.trim())) {
+	const pages = stored ? await readAttachedScans(bytes, stored.pages, options) : await readDocument(bytes, options);
+	if (!pages.some((page) => page.markdown.trim() || page.source === "pending")) {
 		throw new Error(`${file.name} has no text Keating could read, even from its page images.`);
 	}
 	const saved = stored
-		? true
+		? (stored.pages === pages || await saveDocumentPages(id, pages).then(() => true, () => false))
 		: await saveDocument({ id, name: file.name, type: "application/pdf", size: bytes.byteLength, addedAt: new Date().toISOString(), pages }, file)
 			.then(() => true, () => false);
 	return {
