@@ -376,9 +376,29 @@ describe("model calls", () => {
 		expect(prepared.questions).toHaveLength(1);
 	});
 
-	test("only a JSON object is accepted from a reply", () => {
-		for (const text of ["null", "42", "\"text\"", "[]", "true"]) expect(() => extractJson(text)).toThrow(CourseValidationError);
+	test("a code block before the object does not hide it, and only an object is accepted", () => {
+		// Production reads the first fence (the code) and finds no object.
+		const material = { explanation: "Call it with `f({x})`.", questions: [{ prompt: "What is passed?", rubric: "An object", hint: "Braces." }] };
+		expect(extractJson(`Here is a snippet first:\n\`\`\`python\nprint(1)\n\`\`\`\nAnd the material: ${JSON.stringify(material)}`)).toEqual(material);
+		for (const text of ["null", "42", "\"text\"", "[]", "true", "```json\n[1, 2]\n```"]) expect(() => extractJson(text)).toThrow(CourseValidationError);
 		expect(extractJson("[{\"verdict\": \"met\"}]")).toEqual({ verdict: "met" });
+	});
+
+	// V2's hold on 66566912: replies production reads must stay readable, with the same result.
+	test("every reply shape production reads still gives production's object", () => {
+		const mark = { verdict: "met", feedback: "Good." };
+		const other = { verdict: "not-met", feedback: "Second block." };
+		const json = JSON.stringify(mark, null, 2);
+		const shapes: Record<string, string> = {
+			"prose with braces, then fenced JSON": `My mark {as asked}:\n\`\`\`json\n${json}\n\`\`\``,
+			"fenced JSON, then prose with braces": `Mark:\n\`\`\`json\n${json}\n\`\`\`\nKeep {this} in mind.`,
+			"fenced JSON, then a code fence with braces": `\`\`\`json\n${json}\n\`\`\`\nFor example:\n\`\`\`js\nconst point = { x: 1 };\n\`\`\``,
+			"two JSON fences": `\`\`\`json\n${json}\n\`\`\`\n\`\`\`json\n${JSON.stringify(other)}\n\`\`\``,
+			"object on the opening fence line": `\`\`\`json ${JSON.stringify(mark)}\n\`\`\``,
+			"object on the opening fence line, then an example fence": `\`\`\`json ${JSON.stringify(mark)}\n\`\`\`\nFor example:\n\`\`\`json\n${JSON.stringify(other)}\n\`\`\``,
+			"one-line fenced object, then an example fence": `\`\`\`${JSON.stringify(mark)}\`\`\`\nFor example:\n\`\`\`json\n${JSON.stringify(other)}\n\`\`\``,
+		};
+		for (const [shape, text] of Object.entries(shapes)) expect({ shape, value: extractJson(text) }).toEqual({ shape, value: mark });
 	});
 
 	test("source text and answers are fenced as material, not instructions", () => {

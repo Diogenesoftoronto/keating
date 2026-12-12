@@ -437,3 +437,23 @@ describe("the other proxies", () => {
 		expect(source.match(/\bfilterAnalytics(?:Request|Response)\b/g)).toHaveLength(8);
 	});
 });
+
+/**
+ * The allow-list itself, called with raw names. Both live callers hand it names that are already lower case
+ * (Node's IncomingMessage and the Fetch `Headers`), so neither proxy test can show the case rule; this does.
+ */
+describe("analyticsHeaderValue", () => {
+	it("keeps an allowed header and drops a client address header, in any letter case", async () => {
+		const { analyticsHeaderValue } = await import("../../server/utils/analytics-proxy");
+		for (const [, spell] of SPELLINGS) {
+			expect(analyticsHeaderValue(spell("user-agent"), "fixture-agent")).toBe("fixture-agent");
+			expect(analyticsHeaderValue(spell("content-type"), "text/plain")).toBe("text/plain");
+			expect(analyticsHeaderValue(spell("origin"), `${APP}/rooms/join/${TOKEN}`)).toBe(APP);
+			expect(analyticsHeaderValue(spell("referer"), INVITE)).toBe(`${APP}/`);
+			for (const name of Object.keys(CLIENT_ADDRESS)) expect(analyticsHeaderValue(spell(name), ADDRESS)).toBeUndefined();
+			expect(analyticsHeaderValue(spell("cookie"), "keating_session=fixture")).toBeUndefined();
+		}
+		expect(analyticsHeaderValue("X-Real-IP", ADDRESS)).toBeUndefined();
+		expect(analyticsHeaderValue("User-Agent", "fixture-agent")).toBe("fixture-agent");
+	});
+});

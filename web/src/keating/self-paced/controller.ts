@@ -132,6 +132,15 @@ export async function submitAnswer(
 	return markAnswer(store, pending, question, complete, options);
 }
 
+/**
+ * What the answer field holds once a submit settles. It empties only when the answer was saved
+ * (marked or not: the saved attempt keeps the text) and the learner has not typed since submitting.
+ * Text typed while the answer was being marked stays, and so does an answer that was not saved.
+ */
+export function answerFieldAfterSubmit(submitted: string, current: string, saved: boolean): string {
+	return saved && current === submitted ? "" : current;
+}
+
 /** Marks (or re-marks) a saved answer. Used after a marking failure, without asking the learner to retype. */
 export async function markAnswer(
 	store: SelfPacedStore,

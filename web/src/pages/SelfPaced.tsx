@@ -27,6 +27,7 @@ import {
 	type SelfPacedCourse,
 } from "../keating/self-paced/contract";
 import {
+	answerFieldAfterSubmit,
 	editCoursePlan,
 	markAnswer,
 	proposeCourse,
@@ -70,6 +71,14 @@ function writeAnswerDraft(courseId: string, questionId: string, value: string): 
 		if (value) sessionStorage.setItem(draftKey(courseId, questionId), value);
 		else sessionStorage.removeItem(draftKey(courseId, questionId));
 	} catch { /* The answer is still on screen. */ }
+}
+/**
+ * Whether this tab's stored draft still holds `value`. It may not when the activity was closed and
+ * reopened while an answer was being marked: the reopened copy stores what the learner types next.
+ * When storage cannot be read, nothing else can have stored newer text.
+ */
+function answerDraftHolds(courseId: string, questionId: string, value: string): boolean {
+	try { return (sessionStorage.getItem(draftKey(courseId, questionId)) ?? "") === value; } catch { return true; }
 }
 
 function errorText(error: unknown, fallback: string): string {
@@ -308,7 +317,10 @@ function ActivityWork({ course, item, material, evidence, after, onChanged }: { 
 		} catch (problem) {
 			setError(errorText(problem, "Your answer could not be marked. It is saved; try marking it again."));
 		} finally {
-			if (saved && currentAnswers.current[questionId] === answer) setAnswer(questionId, "");
+			const current = currentAnswers.current[questionId] ?? "";
+			const next = answerFieldAfterSubmit(answer, current, saved);
+			// A copy of this activity closed during marking must not empty text typed in the reopened copy.
+			if (next !== current && answerDraftHolds(course.id, questionId, current)) setAnswer(questionId, next);
 			setBusy(null); onChanged();
 		}
 	};
