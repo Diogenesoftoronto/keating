@@ -334,6 +334,10 @@ export default defineNitroConfig({
       handler: "server/api/notorganic/openai/[...path].ts",
     },
     {
+      route: "/api/notorganic/verification/:action",
+      handler: "server/api/notorganic/verification/[action].ts",
+    },
+    {
       route: "/api/notorganic/provider/**",
       handler: "server/api/notorganic/provider/[resource].ts",
     },

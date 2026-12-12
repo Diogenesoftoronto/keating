@@ -4,6 +4,7 @@ import { defaultNotOrganicAccountConfig } from "./contracts";
 import { clearPendingAuthorization, loadDeviceSession, loadPendingAuthorization, savePendingAuthorization } from "./credentials";
 import { randomBase64Url, sha256Base64Url } from "./crypto";
 import { exchangeAuthorizationCode } from "./client";
+import { mobileAccountRefusalError } from "./verification";
 
 const PENDING_TTL_MS = 10 * 60_000;
 const authorizationCompletions = new Map<string, Promise<NotOrganicDeviceSession>>();
@@ -12,13 +13,14 @@ function webBrowser(): typeof WebBrowserModule {
   return require("expo-web-browser") as typeof WebBrowserModule;
 }
 
-export async function createAuthorizationRequest(config = defaultNotOrganicAccountConfig()): Promise<{ url: string; state: string }> {
+/** `selectAccount: false` resumes the portal session (after confirming an email) instead of opening the account chooser. */
+export async function createAuthorizationRequest(config = defaultNotOrganicAccountConfig(), options: { selectAccount?: boolean } = {}): Promise<{ url: string; state: string }> {
   const state = await randomBase64Url(24);
   const verifier = await randomBase64Url(48);
   const challenge = await sha256Base64Url(verifier);
   await savePendingAuthorization({ state, verifier, redirectUri: config.redirectUri, createdAt: Date.now() });
   const url = new URL(config.authorizationUrl);
-  url.searchParams.set("prompt", "select_account");
+  if (options.selectAccount !== false) url.searchParams.set("prompt", "select_account");
   url.searchParams.set("response_type", "code");
   url.searchParams.set("client_id", config.clientId);
   url.searchParams.set("redirect_uri", config.redirectUri);
@@ -50,6 +52,9 @@ export async function completeAuthorizationFromUrl(callbackUrl: string, config =
   }
   if (error) {
     await clearPendingAuthorization();
+    if (error === "email_not_verified") {
+      throw mobileAccountRefusalError(403, { error: { code: error, message: callback.searchParams.get("error_description") ?? undefined } }, "exchange")!;
+    }
     throw new Error(callback.searchParams.get("error_description") ?? "Not Organic sign-in was denied.");
   }
   if (!code) throw new Error("Not Organic did not return an authorization code.");
@@ -70,8 +75,8 @@ export async function completeAuthorizationFromUrl(callbackUrl: string, config =
   }
 }
 
-export async function beginNotOrganicLogin(config = defaultNotOrganicAccountConfig()): Promise<NotOrganicDeviceSession | null> {
-  const request = await createAuthorizationRequest(config);
+export async function beginNotOrganicLogin(config = defaultNotOrganicAccountConfig(), options: { selectAccount?: boolean } = {}): Promise<NotOrganicDeviceSession | null> {
+  const request = await createAuthorizationRequest(config, options);
   const result = await webBrowser().openAuthSessionAsync(request.url, config.redirectUri);
   if (result.type !== "success") return null;
   return completeAuthorizationFromUrl(result.url, config);

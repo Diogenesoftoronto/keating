@@ -1,4 +1,4 @@
-import { useEffect, useId, useRef, useState, type ReactNode } from "react";
+import { useEffect, useId, useMemo, useRef, useState, type ReactNode } from "react";
 import { KeatingGlyph } from "../design-system/glyphs";
 import { KeatingBot } from "./KeatingBot";
 import { css, cx } from "../../styled-system/css";
@@ -14,6 +14,13 @@ import {
 } from "../notorganic-provider";
 import { formatCreditBalance, normalizeCreditWallet } from "../notorganic-provider/credit-wallet";
 import { NotOrganicCreditRecovery } from "./NotOrganicCreditRecovery";
+import { EmailConfirmSheet } from "./NotOrganicEmailConfirm";
+import {
+	EMAIL_UNCONFIRMED_EVENT,
+	clearPendingEmailVerification,
+	createEmailVerificationApi,
+	pendingEmailVerification,
+} from "../notorganic-provider/email-verification";
 import {
 	DEFAULT_NOTORGANIC_PACK_ID,
 	getNotOrganicPack,
@@ -30,6 +37,8 @@ type NotOrganicPromptRequest = {
 	consent?: boolean;
 	requiredScopes?: readonly string[];
 	checkoutReturned?: boolean;
+	/** Not Organic refused an unconfirmed email; show the confirm-email sheet. */
+	emailConfirmation?: boolean;
 	resolve: (success: boolean) => void;
 };
 
@@ -66,6 +75,8 @@ export async function promptNotOrganicAccess(
 	return new Promise((resolve) => {
 		activePrompt = {
 			id: crypto.randomUUID(),
+			// A refusal recorded earlier in this tab (sign-in or refresh) still blocks the account.
+			emailConfirmation: !options.packId && !options.consent && pendingEmailVerification() !== null,
 			packId: options.packId,
 			allowSignIn: options.allowSignIn,
 			reconnect: options.reconnect,
@@ -74,6 +85,30 @@ export async function promptNotOrganicAccess(
 			checkoutReturned: options.checkoutReturned,
 			resolve,
 		};
+		emitPromptChange();
+	});
+}
+
+/**
+ * Ask the learner to confirm their email. Resolves true once confirmed and the
+ * session renewed, so the blocked action can carry on; false if dismissed.
+ * An open access prompt switches to confirm mode and keeps its caller waiting.
+ */
+export function promptNotOrganicEmailConfirmation(): Promise<boolean> {
+	if (typeof window === "undefined") return Promise.resolve(false);
+	const current = activePrompt;
+	if (current) {
+		if (!current.emailConfirmation) {
+			activePrompt = { ...current, emailConfirmation: true };
+			emitPromptChange();
+		}
+		return new Promise(resolve => {
+			const original = activePrompt!.resolve;
+			activePrompt!.resolve = success => { original(success); resolve(success); };
+		});
+	}
+	return new Promise(resolve => {
+		activePrompt = { id: crypto.randomUUID(), emailConfirmation: true, resolve };
 		emitPromptChange();
 	});
 }
@@ -194,11 +229,17 @@ export function NotOrganicAccessPromptDialog() {
 			setError("");
 			setLoading(false);
 		};
+		const unconfirmed = () => { if (!/^\/notorganic\/callback\/?$/i.test(window.location?.pathname ?? "") && !activePrompt?.emailConfirmation) void promptNotOrganicEmailConfirmation(); };
 		window.addEventListener("keating:notorganic-prompt-changed", sync);
-		return () => window.removeEventListener("keating:notorganic-prompt-changed", sync);
+		window.addEventListener(EMAIL_UNCONFIRMED_EVENT, unconfirmed);
+		return () => {
+			window.removeEventListener("keating:notorganic-prompt-changed", sync);
+			window.removeEventListener(EMAIL_UNCONFIRMED_EVENT, unconfirmed);
+		};
 	}, []);
 
 	if (!request) return null;
+	if (request.emailConfirmation) return <NotOrganicEmailConfirmPrompt key={`${request.id}:email`} request={request} />;
 	const pack = getNotOrganicPack(request.packId ?? DEFAULT_NOTORGANIC_PACK_ID);
 
 	const refreshSession = async () => {
@@ -208,6 +249,11 @@ export function NotOrganicAccessPromptDialog() {
 			const nextSummary = await connectNotOrganicPrompt(request);
 			if (activePrompt?.id === request.id && nextSummary) setSummary(nextSummary);
 		} catch (cause) {
+			if (pendingEmailVerification() && activePrompt?.id === request.id) {
+				activePrompt = { ...activePrompt, emailConfirmation: true };
+				emitPromptChange();
+				return;
+			}
 			if (activePrompt?.id === request.id) {
 				setSummary("");
 				setError(cause instanceof Error ? cause.message : "Sign-in could not open. Please try again.");
@@ -231,5 +277,33 @@ export function NotOrganicAccessPromptDialog() {
 				if (activePrompt?.id === request.id) setError("The invite page could not open. Please try again.");
 			});
 		} : undefined}
+		onDismiss={() => closeNotOrganicPrompt(false)} />;
+}
+
+/** The confirm-email mode of the access prompt. */
+function NotOrganicEmailConfirmPrompt({ request }: { request: NotOrganicPromptRequest }) {
+	const pending = useMemo(() => pendingEmailVerification(), []);
+	const client = useMemo(() => notOrganicPublicClient(), []);
+	const api = useMemo(() => createEmailVerificationApi({ pending, client }), [pending, client]);
+	const isCurrent = () => activePrompt?.id === request.id;
+	const reauthorize = async () => {
+		// Confirmation unblocks the portal's existing session; skip the account chooser.
+		await beginNotOrganicAuthorization(pending?.returnTo ?? `${window.location.pathname}${window.location.search}`,
+			request.requiredScopes, isCurrent, { selectAccount: false });
+	};
+	const resume = async () => {
+		let session = null;
+		try { session = client?.getSession() ?? null; } catch { /* Storage blocked. */ }
+		if (!session) { clearPendingEmailVerification(); await reauthorize(); return; }
+		// Renew now so the blocked request carries a credential issued after confirmation.
+		if (!await client!.activeSession({ refresh: true })) { await reauthorize(); return; }
+		clearPendingEmailVerification();
+		if (isCurrent()) closeNotOrganicPrompt(true);
+	};
+	return <EmailConfirmSheet api={api}
+		emailHint={pending?.verification?.emailHint}
+		resendAvailableAt={pending?.verification?.resendAvailableAt}
+		onConfirmed={resume}
+		onContinueWithoutCode={resume}
 		onDismiss={() => closeNotOrganicPrompt(false)} />;
 }

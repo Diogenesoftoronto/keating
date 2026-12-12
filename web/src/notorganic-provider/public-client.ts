@@ -1,6 +1,7 @@
 import { DEFAULT_NOTORGANIC_SCOPE, SPENDING_LIMITS, notOrganicInferenceScope } from "@keating/runtime-config";
 import { isNotOrganicDesktop, NOTORGANIC_DESKTOP_ORIGIN, NOTORGANIC_DESKTOP_CALLBACK } from "../keating/notorganic-desktop";
 import { APP_ORIGIN, WEBSITE_ORIGIN, isApplicationPath } from "../lib/hosted-navigation";
+import { captureEmailVerification, clearPendingEmailVerification } from "./email-verification-store";
 import { isVerificationDenialCode } from "./gateway-failure";
 import type { InviteRetirement, NotOrganicAuthorizationContinuation, NotOrganicAuthorizationError } from "./authorization-contract";
 
@@ -483,7 +484,7 @@ export class NotOrganicPublicClient {
 		returnTo = "/pricing",
 		requiredScopes: readonly string[] = [],
 		inviteFlow: Pick<NotOrganicAuthorizationContinuation, "invite" | "afterConfirmation" | "signup">
-			& { requestedScopes?: readonly string[]; lessonSignIn?: boolean } = {},
+			& { requestedScopes?: readonly string[]; lessonSignIn?: boolean; selectAccount?: boolean } = {},
 	): Promise<string> {
 		const verifier = randomBase64Url();
 		const state = randomBase64Url();
@@ -521,7 +522,7 @@ export class NotOrganicPublicClient {
 		const url = new URL(this.config.authorizationUrl);
 		// Initial sign-in uses the account chooser. The post-confirmation tab can
 		// reuse the portal session created during signup.
-		if (!session && !afterConfirmation) url.searchParams.set("prompt", invite && signup ? "create" : "select_account");
+		if (!session && !afterConfirmation && inviteFlow.selectAccount !== false) url.searchParams.set("prompt", invite && signup ? "create" : "select_account");
 		url.searchParams.set("client_id", this.config.clientId);
 		url.searchParams.set("redirect_uri", this.config.redirectUri);
 		url.searchParams.set("response_type", "code");
@@ -593,7 +594,10 @@ export class NotOrganicPublicClient {
 		const { gatewayAuthorizationFailure } = await import("./authorization-contract");
 		const body = await response.clone().json().catch(() => null);
 		const failure = gatewayAuthorizationFailure(body, response, "", this.config.authorizationUrl);
-		if (this.recordVerificationDenial(failure, authorization)) return failure;
+		if (this.recordVerificationDenial(failure, authorization)) {
+			if (failure.code === "email_not_verified") captureEmailVerification(body, "request");
+			return failure;
+		}
 	}
 
 	/** The session with a current access token, renewing it through the device session when needed. */
@@ -645,7 +649,10 @@ export class NotOrganicPublicClient {
 		if (isVerificationOverlap(token, response.status)) throw authorizationFailure(token, failureOptions);
 		if (response.status === 403 || response.status === 412 || response.status === 503) {
 			const failure = authorizationFailure(token, failureOptions);
-			if (this.recordVerificationDenial(failure, `DPoP ${current.accessToken}`)) throw failure;
+			if (this.recordVerificationDenial(failure, `DPoP ${current.accessToken}`)) {
+				if (failure.code === "email_not_verified") captureEmailVerification(token, "refresh");
+				throw failure;
+			}
 			if (readSession()?.refreshToken !== refreshToken) return this.getSession();
 		}
 		if (response.status === 400 || response.status === 401 || response.status === 403) {
@@ -729,6 +736,7 @@ export class NotOrganicPublicClient {
 			catch { /* Keep the matched refusal even if browser storage disallows writes. */ }
 			const { callbackAuthorizationFailure, isTerminalInviteRefusal } = await import("./authorization-contract");
 			const failure = callbackAuthorizationFailure(search, this.failureOptions(transaction, "Not Organic sign-in was not approved. Try connecting again."));
+			if (failure.code === "email_not_verified") captureEmailVerification({ code: failure.code }, "callback", transaction.returnTo, transaction.requiredScopes);
 			if (transaction.invite && isTerminalInviteRefusal(failure.code)) await this.retireRefusedInvite(transaction, failure.code);
 			throw failure;
 		}
@@ -767,6 +775,9 @@ export class NotOrganicPublicClient {
 		};
 		if (!response.ok) {
 			const failure = authorizationFailure(token, options);
+			if (failure.code === "email_not_verified" && readJson<AuthorizationTransaction>(TRANSACTION_KEY)?.state === transaction.state) {
+				captureEmailVerification(token, "exchange", transaction.returnTo, transaction.requiredScopes);
+			}
 			if (isTerminalInviteRefusal(failure.code)) await this.retireRefusedInvite(transaction, failure.code);
 			throw failure;
 		}
@@ -791,6 +802,7 @@ export class NotOrganicPublicClient {
 			throw new NotOrganicPublicClientError("Not Organic sign-in could not be verified. Start the connection again.");
 		}
 		writeSession(session);
+		clearPendingEmailVerification();
 		if (consumedInvite) this.markInviteRetired(consumedInvite, "redeemed");
 		// The receipt is tab-scoped: it is honoured for AUTHORIZATION_TTL and removed only by the next sign-in or
 		// sign-out in this tab. It holds the destination until the callback page navigates (forgetCompletedDestination).
@@ -835,6 +847,7 @@ export class NotOrganicPublicClient {
 	}
 
 	async signOut(): Promise<void> {
+		clearPendingEmailVerification();
 		const refreshToken = readSession()?.refreshToken;
 		clearSession();
 		// Invalidate callback authority immediately, even if revocation is slow.

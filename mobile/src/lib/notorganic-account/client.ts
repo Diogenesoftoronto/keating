@@ -10,6 +10,7 @@ import { defaultNotOrganicAccountConfig } from "./contracts";
 import { deviceSessionGeneration, loadDeviceSession, saveDeviceSessionIfCurrent } from "./credentials";
 import { randomBase64Url } from "./crypto";
 import { createDpopProof, getDevicePublicJwk } from "./dpop";
+import { mobileAccountRefusalError, type MobileVerificationTransport, type PendingMobileVerification } from "./verification";
 import type { OnlineDecisionRequest } from "../../../../packages/learner-contracts/src/judgement/online-decision-policy";
 
 export type AccountFetch = typeof fetch;
@@ -37,9 +38,13 @@ export function setAccountFetchForTests(next: AccountFetch | null): void {
   accountFetch = next ?? globalThis.fetch.bind(globalThis);
 }
 
-async function parseResponse<T>(response: Response): Promise<T> {
+async function parseResponse<T>(response: Response, reason: PendingMobileVerification["reason"] = "request"): Promise<T> {
   const body = await response.json().catch(() => null) as ({ error?: { message?: string } } & T) | null;
-  if (!response.ok) throw new Error(body?.error?.message ?? `Not Organic request failed (${response.status}).`);
+  if (!response.ok) {
+    // email_not_verified keeps the device session and opens the confirm-email screen.
+    throw mobileAccountRefusalError(response.status, body, reason)
+      ?? new Error(body?.error?.message ?? `Not Organic request failed (${response.status}).`);
+  }
   return body as T;
 }
 
@@ -71,7 +76,7 @@ export async function exchangeAuthorizationCode(input: { code: string; verifier:
       device_name: input.deviceName ?? "Keating mobile",
     }),
   });
-  const session = tokenSession(await parseResponse<NotOrganicTokenResponse>(response), config.issuer);
+  const session = tokenSession(await parseResponse<NotOrganicTokenResponse>(response, "exchange"), config.issuer);
   await saveDeviceSessionIfCurrent(session, generation);
   return session;
 }
@@ -89,7 +94,7 @@ export async function refreshDeviceSession(config = defaultNotOrganicAccountConf
       headers: { "content-type": "application/json", dpop: await createDpopProof({ url, method: "POST", boundToken: current.refreshToken }) },
       body: JSON.stringify({ grant_type: "refresh_token", refresh_token: current.refreshToken }),
     });
-    const next = tokenSession(await parseResponse<NotOrganicTokenResponse>(response), current.issuer);
+    const next = tokenSession(await parseResponse<NotOrganicTokenResponse>(response, "refresh"), current.issuer);
     next.accountId = current.accountId;
     await saveDeviceSessionIfCurrent(next, generation);
     return next;
@@ -270,4 +275,19 @@ export async function loadMobileTabularModels(signal?: AbortSignal, config = def
     && value.task === "regression" && typeof value.available === "boolean" && typeof value.name === "string" && typeof value.provider === "string"
     && (value.priceMicrousd === null || Number.isSafeInteger(value.priceMicrousd) && value.priceMicrousd >= 0)
     && !!value.limits && Number.isSafeInteger(value.limits.maxTrainRows) && Number.isSafeInteger(value.limits.maxTestRows) && Number.isSafeInteger(value.limits.maxFeatures));
+}
+
+/** Transport for the email-confirmation endpoints: the account fetch plus DPoP headers for a signed-in device. */
+export function mobileVerificationTransport(config = defaultNotOrganicAccountConfig()): MobileVerificationTransport {
+  return {
+    fetch: (input, init) => accountFetch(input, init),
+    async sessionHeaders(url, method) {
+      if (!await loadDeviceSession()) return null;
+      const session = await activeDeviceSession(config);
+      const headers = new Headers();
+      headers.set("authorization", `DPoP ${session.accessToken}`);
+      headers.set("dpop", await createDpopProof({ url, method, boundToken: session.accessToken }));
+      return headers;
+    },
+  };
 }
