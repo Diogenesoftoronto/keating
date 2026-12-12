@@ -45,7 +45,9 @@ export function injectBlogDocumentMeta(html: string, origin: string, post: Atpro
 	next = setMeta(next, "name", "twitter:description", post.description);
 	if (post.coverImageUrl) {
 		next = setMeta(next, "property", "og:image", post.coverImageUrl);
+		next = setMeta(next, "property", "og:image:alt", post.title);
 		next = setMeta(next, "name", "twitter:image", post.coverImageUrl);
+		next = setMeta(next, "name", "twitter:image:alt", post.title);
 	}
 	return next;
 }

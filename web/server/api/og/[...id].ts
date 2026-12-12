@@ -28,7 +28,7 @@ export default defineEventHandler(async (event) => {
 
 	// Any problem (bad id, missing share, render failure) falls back to the
 	// branded static card so embeds always resolve to a real image.
-	const fallback = () => sendRedirect(event, "/og-image.png", 302);
+	const fallback = () => sendRedirect(event, "https://keating.help/keating-share-v1.png", 302);
 
 	if (!SHARE_ID_PATTERN.test(id)) return fallback();
 
