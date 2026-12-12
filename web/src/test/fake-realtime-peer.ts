@@ -110,7 +110,10 @@ export function installFakeRealtime(options: { audioRefuses?: DOMException } = {
 		sessionConfig: () => sessionConfig,
 		courseRequests,
 		channel, audio, peer,
-		deliverTrack() { peer.ontrack?.({ streams: [{ id: "remote" }] }); },
+		deliverTrack() {
+			const track = { kind: "audio", enabled: true };
+			peer.ontrack?.({ streams: [{ id: "remote", getAudioTracks: () => [track] }] });
+		},
 		restore() {
 			g.fetch = saved.fetch;
 			g.RTCPeerConnection = saved.RTCPeerConnection;
