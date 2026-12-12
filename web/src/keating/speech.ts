@@ -4,6 +4,7 @@ import { createLocalSetting } from "./local-setting";
 import { isLiveProviderId, liveSpeechModelsFor } from "./live-models";
 import type { ConversationEvent } from "./protocol";
 import type { VideoCaptureHandle, VideoSource } from "./video-capture";
+import { speechOutputNode } from "./live-output-level";
 import {
 	resolveRealtimeTier,
 	type ProviderModelDescriptor,
@@ -462,7 +463,8 @@ export function schedulePcmAudio(base64: string, sampleRate = RECEIVE_SAMPLE_RAT
 
 	const source = context.createBufferSource();
 	source.buffer = buffer;
-	source.connect(context.destination);
+	// Through the output tap, so the live stage can move the bot's mouth with the voice.
+	source.connect(speechOutputNode(context));
 	const startAt = Math.max(context.currentTime + 0.03, scheduledUntil);
 	source.start(startAt);
 	scheduledUntil = startAt + buffer.duration;
@@ -750,6 +752,11 @@ export interface LiveSpeechSession {
 	 * Resolves only after the active transport accepts the image payload.
 	 */
 	sendImage?(image: LiveImageInput): Promise<void>;
+	/**
+	 * Say something to the model on the learner's behalf, as text, and let it answer.
+	 * Used when the learner acts on the board (taps an answer) instead of speaking.
+	 */
+	sendText?(text: string): Promise<void>;
 	stop(): Promise<void>;
 }
 

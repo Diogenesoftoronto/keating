@@ -6,8 +6,11 @@ import {
   EARLIER_AFTER_MS,
   emptySessionPlacement,
   pageEarlierSessions,
+  pinnedSessionOrder,
   readSessionPlacement,
   reduceSessionPlacement,
+  resolveSessionDropTarget,
+  sessionDropVerb,
   SESSION_PLACEMENT_STORAGE_KEY,
   writeSessionPlacement,
   type SessionPlacementAction,
@@ -129,7 +132,7 @@ describe("session placement", () => {
     const partial = readSessionPlacement(
       memoryStorage(JSON.stringify({ version: 1, pinned: { a: ago(0), b: 4, c: "nope" }, earlier: [], earlierOpen: "yes" })),
     );
-    expect(partial).toEqual({ ...emptySessionPlacement(), pinned: { a: ago(0) } });
+    expect(partial).toEqual({ ...emptySessionPlacement(), pinned: { a: ago(0) }, pinnedOrder: ["a"] });
     const throwing = {
       getItem: () => { throw new Error("blocked"); },
       setItem: () => { throw new Error("blocked"); },
@@ -143,9 +146,11 @@ describe("session placement", () => {
     const state = apply(
       emptySessionPlacement(),
       { type: "pin", id: "a" },
+      { type: "pin", id: "z", index: 0 },
       { type: "moveToEarlier", id: "b" },
       { type: "setEarlierOpen", open: true },
     );
+    expect(state.pinnedOrder).toEqual(["z", "a"]);
     writeSessionPlacement(storage, state);
     expect([...storage.values.keys()]).toEqual([SESSION_PLACEMENT_STORAGE_KEY]);
     expect(readSessionPlacement(storage)).toEqual(state);
@@ -160,6 +165,115 @@ describe("session placement", () => {
     );
     const cleaned = apply(state, { type: "forget", id: "a" }, { type: "forget", id: "b" }, { type: "forget", id: "c" });
     expect(cleaned).toEqual(emptySessionPlacement());
+  });
+});
+
+describe("pinned order", () => {
+  // Recency would list these c, b, a; the learner's order must win.
+  const roots = buildSessionTree([session("a", ago(3 * DAY)), session("b", ago(2 * DAY)), session("c", ago(DAY))]);
+  const pinnedIds = (state: SessionPlacementState) => ids(buildSessionSections(roots, state, NOW).pinned);
+
+  it("adds a new pin at the end and keeps the learner's order over recency", () => {
+    const state = apply(emptySessionPlacement(), { type: "pin", id: "a" }, { type: "pin", id: "c" }, { type: "pin", id: "b" });
+    expect(pinnedIds(state)).toEqual(["a", "c", "b"]);
+  });
+
+  it("pins at a chosen position and moves a pin without unpinning it", () => {
+    const pinned = apply(emptySessionPlacement(), { type: "pin", id: "a" }, { type: "pin", id: "b" }, { type: "pin", id: "c", index: 0 });
+    expect(pinnedIds(pinned)).toEqual(["c", "a", "b"]);
+    const moved = apply(pinned, { type: "pin", id: "b", index: 0 });
+    expect(pinnedIds(moved)).toEqual(["b", "c", "a"]);
+    expect(moved.pinned.b).toBe(pinned.pinned.b);
+    expect(pinnedIds(apply(moved, { type: "pin", id: "b", index: 99 }))).toEqual(["c", "a", "b"]);
+    expect(pinnedIds(apply(moved, { type: "pin", id: "c", index: -4 }))).toEqual(["c", "b", "a"]);
+  });
+
+  it("changes nothing when a pin is repeated or dropped where it already sits", () => {
+    const pinned = apply(emptySessionPlacement(), { type: "pin", id: "a" }, { type: "pin", id: "b" });
+    expect(apply(pinned, { type: "pin", id: "a" })).toBe(pinned);
+    expect(apply(pinned, { type: "pin", id: "b", index: 1 })).toBe(pinned);
+  });
+
+  it("forgets the position of a family that leaves Pinned", () => {
+    const pinned = apply(emptySessionPlacement(), { type: "pin", id: "a" }, { type: "pin", id: "b" }, { type: "pin", id: "c" });
+    expect(apply(pinned, { type: "unpin", id: "b" }).pinnedOrder).toEqual(["a", "c"]);
+    expect(apply(pinned, { type: "moveToEarlier", id: "a" }).pinnedOrder).toEqual(["b", "c"]);
+    expect(apply(pinned, { type: "forget", id: "c" }).pinnedOrder).toEqual(["a", "b"]);
+  });
+
+  it("orders pins saved before ordering existed by when they were pinned", () => {
+    const stored = JSON.stringify({ version: 1, pinned: { c: ago(DAY), a: ago(3 * DAY), b: ago(2 * DAY) }, earlier: {}, kept: {}, earlierOpen: false });
+    const state = readSessionPlacement(memoryStorage(stored));
+    expect(state.pinnedOrder).toEqual(["a", "b", "c"]);
+    expect(pinnedIds(state)).toEqual(["a", "b", "c"]);
+  });
+
+  it("ignores stale and repeated ids in a stored order", () => {
+    const pinned = { a: ago(DAY), b: ago(2 * DAY) };
+    expect(pinnedSessionOrder({ pinned, pinnedOrder: ["gone", "a", "a"] })).toEqual(["a", "b"]);
+    const stored = JSON.stringify({ version: 1, pinned, pinnedOrder: ["gone", 7, "a"], earlier: {}, kept: {}, earlierOpen: false });
+    expect(readSessionPlacement(memoryStorage(stored)).pinnedOrder).toEqual(["a", "b"]);
+  });
+});
+
+describe("dropping a session", () => {
+  it("takes a family out of Pinned, and keeps a quiet one out of Earlier only when asked", () => {
+    const roots = buildSessionTree([session("quiet", ago(40 * DAY))]);
+    const pinned = apply(emptySessionPlacement(), { type: "pin", id: "quiet" });
+    const kept = apply(pinned, { type: "placeInRecent", id: "quiet", keep: true });
+    expect(ids(buildSessionSections(roots, kept, NOW).recent)).toEqual(["quiet"]);
+    expect(kept.pinnedOrder).toEqual([]);
+    const left = apply(pinned, { type: "placeInRecent", id: "quiet", keep: false });
+    expect(ids(buildSessionSections(roots, left, NOW).earlier)).toEqual(["quiet"]);
+    const back = apply(apply(emptySessionPlacement(), { type: "moveToEarlier", id: "quiet" }), { type: "placeInRecent", id: "quiet", keep: true });
+    expect(ids(buildSessionSections(roots, back, NOW).recent)).toEqual(["quiet"]);
+  });
+
+  it("names the move a drop would make, and nothing for a drop that changes nothing", () => {
+    expect(sessionDropVerb("recent", { section: "pinned", index: 0 })).toBe("pin");
+    expect(sessionDropVerb("earlier", { section: "pinned", index: 2 })).toBe("pin");
+    expect(sessionDropVerb("pinned", { section: "pinned", index: 0 }, 1)).toBe("reorder");
+    expect(sessionDropVerb("pinned", { section: "pinned", index: 1 }, 1)).toBeNull();
+    expect(sessionDropVerb("pinned", { section: "recent" }, 0)).toBe("unpin");
+    expect(sessionDropVerb("earlier", { section: "recent" })).toBe("toRecent");
+    expect(sessionDropVerb("recent", { section: "earlier" })).toBe("toEarlier");
+    expect(sessionDropVerb("pinned", { section: "earlier" }, 0)).toBe("toEarlier");
+    expect(sessionDropVerb("recent", { section: "recent" })).toBeNull();
+    expect(sessionDropVerb("earlier", { section: "earlier" })).toBeNull();
+  });
+
+  // Pinned holds a (0–60), b with one fork (60–180) and c (180–240); Recent follows with a 20px label gap.
+  const zones = [
+    { section: "pinned" as const, top: 0, bottom: 240 },
+    { section: "recent" as const, top: 260, bottom: 600 },
+    { section: "earlier" as const, top: 600, bottom: 640 },
+  ];
+  const families = [
+    { id: "a", top: 0, bottom: 60 },
+    { id: "b", top: 60, bottom: 180 },
+    { id: "c", top: 180, bottom: 240 },
+  ];
+
+  it("finds the position among the other pins from the pointer", () => {
+    expect(resolveSessionDropTarget(10, zones, families, "new")).toEqual({ section: "pinned", index: 0 });
+    expect(resolveSessionDropTarget(50, zones, families, "new")).toEqual({ section: "pinned", index: 1 });
+    // A family with forks is one block: its midpoint, not its root row's, decides.
+    expect(resolveSessionDropTarget(100, zones, families, "new")).toEqual({ section: "pinned", index: 1 });
+    expect(resolveSessionDropTarget(130, zones, families, "new")).toEqual({ section: "pinned", index: 2 });
+    expect(resolveSessionDropTarget(235, zones, families, "new")).toEqual({ section: "pinned", index: 3 });
+    // The dragged family does not count toward its own position.
+    expect(resolveSessionDropTarget(235, zones, families, "a")).toEqual({ section: "pinned", index: 2 });
+    expect(resolveSessionDropTarget(10, zones, families, "c")).toEqual({ section: "pinned", index: 0 });
+  });
+
+  it("takes the nearest section between and beyond them", () => {
+    expect(resolveSessionDropTarget(-80, zones, families, "new")).toEqual({ section: "pinned", index: 0 });
+    expect(resolveSessionDropTarget(248, zones, families, "new")).toEqual({ section: "pinned", index: 3 });
+    expect(resolveSessionDropTarget(254, zones, families, "new")).toEqual({ section: "recent" });
+    expect(resolveSessionDropTarget(400, zones, families, "a")).toEqual({ section: "recent" });
+    expect(resolveSessionDropTarget(620, zones, families, "a")).toEqual({ section: "earlier" });
+    expect(resolveSessionDropTarget(9000, zones, families, "a")).toEqual({ section: "earlier" });
+    expect(resolveSessionDropTarget(100, [], [], "a")).toBeNull();
   });
 });
 

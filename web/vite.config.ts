@@ -648,7 +648,8 @@ export default defineConfig({
   optimizeDeps: {
     // Discover the lab workers' packages before a learner's first run. A late
     // optimizer reload would discard the running snippet and its editor state.
-    include: ["unkernel/web", "wabt", "yaml"],
+    // The document reader's worker is in the same position: a reload would drop the file being read.
+    include: ["unkernel/web", "wabt", "yaml", "@llamaindex/liteparse-wasm"],
     exclude: ["@huggingface/transformers", "@keating/learner-contracts", "nix-eval"],
   },
   server: {

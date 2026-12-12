@@ -55,6 +55,8 @@ import type { FlueConversation, KeatingFlueConversationMessage } from "../keatin
 import {
   createContext,
   forwardRef,
+  lazy,
+  Suspense,
   useCallback,
   useContext,
   useEffect,
@@ -160,6 +162,7 @@ import {
   KEATING_VOICE_TOOL_NAME,
 } from "../keating/speech";
 import { type LiveTranscriptTurn } from "../keating/live-transcript";
+import { liveTurnsWithBoard, type LiveBoardCard } from "../keating/live-board";
 import {
   IMAGE_PROGRESS_EVENT,
   type ImageProgressDetail,
@@ -215,8 +218,10 @@ import { NEXT_QUESTION_PROMPT } from "../keating/judgement/next-question-suggest
 import { NextQuestionChip } from "./chat/NextQuestionChip";
 import { passageQuoteDisplayText } from "../keating/passage-quote";
 import { classifyLlmError, type LlmErrorDetails } from "../core/api-retry";
-import { ATTACHMENT_DETAIL_PARAM, ATTACHMENT_PREVIEW_FIELD, attachmentCardOf, attachmentDetail, attachmentPreviewOf, attachmentSegments, attachmentText } from "../keating/attachment-text";
+import { ATTACHMENT_DETAIL_PARAM, ATTACHMENT_DOCUMENT_FIELD, ATTACHMENT_DOCUMENT_PARAM, ATTACHMENT_PREVIEW_FIELD, attachmentCardOf, attachmentDetail, attachmentDocumentOf, attachmentPreviewOf, attachmentSegments, attachmentText } from "../keating/attachment-text";
 import { readPdfAttachment, readPdfPreview } from "../keating/pdf-attachment";
+import { attachmentReadOf, forgetAttachmentRead, readAttachment, subscribeAttachmentReads } from "../keating/documents/attachment-reads";
+import { progressLabel } from "../keating/documents/types";
 import { composerIconButtonClass, srInteractiveClass } from "./chat/composer-styles";
 import { SpeechComposerControl } from "./chat/SpeechComposerControl";
 import {
@@ -394,17 +399,43 @@ function attachmentContentType(file: File): string {
 
 const pendingPdfPreviews = new WeakMap<File, { controller: AbortController; image?: string }>();
 
+// The reader pulls in the PDF painter and the Markdown renderer; load it when a learner opens a document.
+const DocumentReader = lazy(() => import("./documents/DocumentReader").then((module) => ({ default: module.DocumentReader })));
+
+/**
+ * A PDF's text, its first page as a picture, and the id it is stored under.
+ * Scanned pages are read on this device. If that reader cannot run here, the
+ * file's text layer alone is used, as before.
+ */
+async function readPdf(id: string, file: File, signal?: AbortSignal): Promise<{ text: string; document?: string }> {
+  if (typeof window === "undefined" || typeof window.Worker !== "function") return readPdfAttachment(file, { signal });
+  try {
+    signal?.throwIfAborted();
+    const read = await readAttachment(id, file);
+    signal?.throwIfAborted();
+    return { text: read.text, document: read.saved ? read.id : undefined };
+  } catch (error) {
+    if (error instanceof DOMException && error.name === "AbortError") throw error;
+    signal?.throwIfAborted();
+    return await readPdfAttachment(file, { signal });
+  } finally {
+    if (!signal?.aborted) forgetAttachmentRead(id);
+  }
+}
+
 export const keatingAttachmentAdapter: AttachmentAdapter = {
   accept: `image/*,audio/*,.wav,.mp3,.m4a,.webm,${DOCUMENT_ATTACHMENT_ACCEPT}`,
   async add({ file }) {
+    const id = crypto.randomUUID();
     if (fileIsPdf(file)) {
+      if (typeof window !== "undefined" && typeof window.Worker === "function") void readAttachment(id, file).catch(() => {});
       pendingPdfPreviews.get(file)?.controller.abort();
       const pending: { controller: AbortController; image?: string } = { controller: new AbortController() };
       pendingPdfPreviews.set(file, pending);
       void readPdfPreview(file, { signal: pending.controller.signal }).then(image => { pending.image = image; });
     }
     return {
-      id: `${file.name}-${file.size}-${file.lastModified}`,
+      id,
       type: file.type.startsWith("image/") ? "image" : "document",
       name: file.name,
       contentType: attachmentContentType(file),
@@ -441,19 +472,27 @@ export const keatingAttachmentAdapter: AttachmentAdapter = {
       const signal = options?.signal && selectionSignal
         ? AbortSignal.any([options.signal, selectionSignal])
         : options?.signal ?? selectionSignal;
+      const cancelRead = () => forgetAttachmentRead(attachment.id);
+      signal?.addEventListener("abort", cancelRead, { once: true });
       try {
-        const pdf = await readPdfAttachment(file, { signal });
+        const pdf = await readPdf(attachment.id, file, signal);
         return {
           ...attachment,
           type: "document",
           contentType: "application/pdf",
           status: { type: "complete" },
           content: [
-            // A finished display preview can ride along with the text.
-            { type: "text", text: pdf.text, ...(pending?.image ? { [ATTACHMENT_PREVIEW_FIELD]: pending.image } : {}) },
+            // The page picture and the stored document's id are display-only: providers read `text` and nothing else.
+            {
+              type: "text",
+              text: pdf.text,
+              ...(pending?.image ? { [ATTACHMENT_PREVIEW_FIELD]: pending.image } : {}),
+              ...(pdf.document ? { [ATTACHMENT_DOCUMENT_FIELD]: pdf.document } : {}),
+            },
           ],
         };
       } finally {
+        signal?.removeEventListener("abort", cancelRead);
         // Escape keeps the selection in the composer. A later Send can
         // reuse its preview while the cancelled text read unwinds.
         if (!options?.signal?.aborted && pendingPdfPreviews.get(file) === pending) {
@@ -486,6 +525,8 @@ export const keatingAttachmentAdapter: AttachmentAdapter = {
       pendingPdfPreviews.get(attachment.file)?.controller.abort();
       pendingPdfPreviews.delete(attachment.file);
     }
+    // Files are only read locally in the browser; stop a read that is still under way.
+    forgetAttachmentRead(attachment.id);
   },
 };
 
@@ -826,10 +867,30 @@ function ImagePart({ image, filename }: { image: string; filename?: string }) {
   );
 }
 
-/** A file the learner attached: its first page when one was drawn, then its name and kind. A flat row, not a card. */
-function AttachedFileRow({ name, detail, preview }: { name: string; detail: string; preview?: string }) {
+/**
+ * A file the learner attached: its first page when one was drawn, then its name and kind. A flat row, not a card.
+ * A document stored on this device opens in the reader when the row is pressed.
+ */
+function AttachedFileRow({ name, detail, preview, documentId }: { name: string; detail: string; preview?: string; documentId?: string }) {
+  const [open, setOpen] = useState(false);
+  const rowClass = css({ marginBlock: "0.5rem", display: "flex", maxWidth: "100%", alignItems: "center", gap: "0.625rem" });
+  const content = <AttachedFileContent name={name} detail={documentId ? `${detail} · open to read` : detail} preview={preview} />;
+  if (!documentId) return <div data-attached-file="" className={rowClass}>{content}</div>;
   return (
-    <div data-attached-file="" className={css({ marginBlock: "0.5rem", display: "flex", maxWidth: "100%", alignItems: "center", gap: "0.625rem" })}>
+    <>
+      <button type="button" data-attached-file="" aria-label={`Open ${name}`} onClick={() => setOpen(true)}
+        className={cx(rowClass, css({ padding: 0, border: 0, background: "none", color: "inherit", font: "inherit", textAlign: "left", cursor: "pointer", borderRadius: "0.25rem",
+          _hover: { "& [data-attached-name]": { textDecoration: "underline" } }, _focusVisible: { outline: "2px solid var(--green-deep)", outlineOffset: "3px" } }))}>
+        {content}
+      </button>
+      {open ? <Suspense fallback={null}><DocumentReader documentId={documentId} onClose={() => setOpen(false)} /></Suspense> : null}
+    </>
+  );
+}
+
+function AttachedFileContent({ name, detail, preview }: { name: string; detail: string; preview?: string }) {
+  return (
+    <>
       {preview ? (
         <img src={preview} alt={`First page of ${name}`} loading="lazy" decoding="async"
           className={css({ flexShrink: 0, width: "3.25rem", height: "auto", maxHeight: "4.5rem", objectFit: "cover", objectPosition: "top",
@@ -838,10 +899,10 @@ function AttachedFileRow({ name, detail, preview }: { name: string; detail: stri
         <KeatingGlyph name="clip" size={14} className={css({ flexShrink: 0, color: "var(--muted-foreground)" })} />
       )}
       <span className={css({ display: "grid", minWidth: 0, lineHeight: 1.35 })}>
-        <span className={css({ overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap", fontWeight: 500 })}>{name}</span>
+        <span data-attached-name="" className={css({ overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap", fontWeight: 500 })}>{name}</span>
         <span className={css({ fontSize: "0.75rem", color: "var(--muted-foreground)" })}>{detail}</span>
       </span>
-    </div>
+    </>
   );
 }
 
@@ -863,7 +924,7 @@ function FilePart({
   }
   const card = attachmentCardOf(mimeType);
   if (card) return <div>
-    <AttachedFileRow name={filename ?? "attachment"} detail={card.detail} preview={data?.startsWith("data:image/") ? data : undefined} />
+    <AttachedFileRow name={filename ?? "attachment"} detail={card.detail} documentId={card.document} preview={data?.startsWith("data:image/") ? data : undefined} />
     {card.warning && <div role="note" className={css({ fontSize: "0.75rem", color: "var(--muted-foreground)" })}>{card.warning}</div>}
   </div>;
   return (
@@ -916,11 +977,21 @@ function ComposerAttachmentChip({
   const status = attachment.status;
   const error = status.type === "incomplete" && status.reason === "error"
     ? status.message || "This file could not be attached. Remove it or choose another file." : null;
+  // A PDF is read as soon as it is attached; say how far that has got.
+  const read = useSyncExternalStore(subscribeAttachmentReads, () => attachmentReadOf(attachment.id ?? ""), () => attachmentReadOf(""));
+  const reading = read.error
+    ? "could not be read"
+    : read.progress
+      ? `${progressLabel(read.progress)}…`
+      : read.done
+        ? read.scannedPages ? `read, ${read.scannedPages} from scans` : "read"
+        : "";
   const chip = (
     <div
+      data-reading={read.progress ? "" : undefined}
       className={css({
         display: "inline-flex",
-        maxWidth: "12rem",
+        maxWidth: reading ? "22rem" : "12rem",
         alignItems: "center",
         gap: "0.375rem",
         borderRadius: "0.375rem",
@@ -950,6 +1021,11 @@ function ComposerAttachmentChip({
           className={css({ flexShrink: 0, color: "var(--muted-foreground)" })}
         >
           image
+        </span>
+      ) : null}
+      {reading ? (
+        <span role="status" title={read.error} className={css({ flexShrink: 0, color: read.error ? "var(--destructive)" : "var(--muted-foreground)" })}>
+          {reading}
         </span>
       ) : null}
       <AttachmentPrimitive.Remove
@@ -2471,12 +2547,14 @@ function assistantContentFromAgentContent(content: unknown, formatAttachments = 
         if (!formatAttachments) return { type: "text" as const, text: part.text ?? "" };
         // An attached file shows as the file (and its first page, when one was drawn), not its extracted text.
         const segments = attachmentSegments(part.text ?? "");
-        // The picture belongs to the one file this part was made for.
-        const preview = segments.filter(segment => segment.type === "attachment").length === 1 ? attachmentPreviewOf(part) : undefined;
+        // The picture and the stored document belong to the one file this part was made for.
+        const single = segments.filter(segment => segment.type === "attachment").length === 1;
+        const preview = single ? attachmentPreviewOf(part) : undefined;
+        const document = single ? attachmentDocumentOf(part) : undefined;
         return segments.map(segment => segment.type === "text"
           ? { type: "text" as const, text: segment.text }
           : { type: "file" as const, filename: segment.file.name, data: preview ?? "",
-              mimeType: `${segment.file.type || "application/octet-stream"};${ATTACHMENT_DETAIL_PARAM}=${encodeURIComponent(attachmentDetail(segment.file))}${segment.file.warning ? `;keating-warning=${encodeURIComponent(segment.file.warning)}` : ""}` });
+              mimeType: `${segment.file.type || "application/octet-stream"};${ATTACHMENT_DETAIL_PARAM}=${encodeURIComponent(attachmentDetail(segment.file))}${segment.file.warning ? `;keating-warning=${encodeURIComponent(segment.file.warning)}` : ""}${document ? `;${ATTACHMENT_DOCUMENT_PARAM}=${document}` : ""}` });
       }
       if (part?.type === "audio") return {type: "file" as const, mimeType: part.mimeType, data: `data:${part.mimeType};base64,${part.data}`, filename: part.filename};
       if (part?.type === "image") {
@@ -2861,10 +2939,11 @@ function flueThreadMessage(message: KeatingFlueConversationMessage, running: boo
 function messagesFromLiveTranscript(
   agent: FlueConversation,
   turns: LiveTranscriptTurn[],
+  board: readonly LiveBoardCard[] = [],
 ): AgentMessage[] {
   const messages: AgentMessage[] = [];
   let timestamp = Date.now();
-  for (const turn of turns) {
+  for (const turn of liveTurnsWithBoard(turns, board)) {
     if (turn.user.trim()) {
       messages.push({
         role: "user",
@@ -3321,9 +3400,9 @@ function AssistantThread({
     setSelectedThinkingLevel(currentThinkingLevel);
   }, [currentThinkingLevel]);
   const preserveLiveConversation = useCallback(
-    async (turns: LiveTranscriptTurn[]) => {
-      if (!agent || turns.length === 0) return;
-      const messages = messagesFromLiveTranscript(agent, turns);
+    async (turns: LiveTranscriptTurn[], board: LiveBoardCard[] = []) => {
+      if (!agent || (turns.length === 0 && board.length === 0)) return;
+      const messages = messagesFromLiveTranscript(agent, turns, board);
       if (messages.length === 0) return;
       agent.context.messages.push(...messages);
       setLocalVersion((current) => current + 1);
@@ -3891,7 +3970,7 @@ function ThreadComposer({
   voiceComposerOpen: boolean;
   onVoiceComposerOpenChange: (open: boolean) => void;
   onMicRecordingChange: (recording: boolean) => void;
-  onConversationComplete: (turns: LiveTranscriptTurn[]) => void | Promise<void>;
+  onConversationComplete: (turns: LiveTranscriptTurn[], board: LiveBoardCard[]) => void | Promise<void>;
 }) {
   const composer = useAui().composer;
   const input = useRef<HTMLTextAreaElement>(null);

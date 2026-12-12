@@ -17,6 +17,10 @@ function session(providerId: "tavus" | "openai-realtime" | "gemini-live"): LiveS
 		dismissNotice() {},
 		transcript: emptyLiveTranscript(),
 		tools: [],
+		boardCapable: providerId !== "tavus",
+		board: [],
+		async answerBoard() { return true; },
+		removeBoardCard() {},
 		providerId,
 		model,
 		models: liveModelsFor(providerId),
@@ -59,7 +63,7 @@ describe("live visual input controls", () => {
 	test("GPT Live exposes audio controls without images, video, or a hosted room", () => {
 		const audioSession: LiveSessionController = {
 			...session("openai-realtime"), providerId: "gpt-live", model: liveModelsFor("gpt-live")[0],
-			models: liveModelsFor("gpt-live"), tierLabel: "Audio duplex", imageCapable: false,
+			models: liveModelsFor("gpt-live"), tierLabel: "Audio duplex", imageCapable: false, boardCapable: false,
 		};
 		const html = renderToStaticMarkup(<LiveConversation session={audioSession} />);
 		expect(html).toContain('aria-label="Mute your microphone"');

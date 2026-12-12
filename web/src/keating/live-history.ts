@@ -1,5 +1,6 @@
 import type { LiveHistoryTurn } from "./speech";
 import { safeLiveContextText } from "./live-context";
+import { stripOpenUIPrograms } from "./openui/segments";
 
 /**
  * Build the conversation seed for a live voice session.
@@ -15,11 +16,13 @@ export const DEFAULT_LIVE_HISTORY_CHARS = 6000;
 
 function turnText(message: unknown): string {
 	const content = (message as { content?: unknown }).content;
-	if (typeof content === "string") return content.trim();
+	// Interactive documents in a reply (including board cards kept from an earlier call) are
+	// dropped: only what was said is replayed.
+	if (typeof content === "string") return stripOpenUIPrograms(content);
 	if (Array.isArray(content)) {
 		return content
 			.filter((part) => part?.type === "text" && typeof part.text === "string")
-			.map((part) => (part.text as string).trim())
+			.map((part) => stripOpenUIPrograms(part.text as string))
 			.filter(Boolean)
 			.join(" ")
 			.trim();

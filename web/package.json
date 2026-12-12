@@ -64,6 +64,7 @@
     "@keating/agent-runtime": "file:../packages/agent-runtime",
     "@keating/learner-contracts": "file:../packages/learner-contracts",
     "@keating/runtime-config": "file:../packages/runtime-config",
+    "@llamaindex/liteparse-wasm": "2.23.3",
     "@opentelemetry/api": "^1.9.1",
     "@opentelemetry/exporter-trace-otlp-proto": "^0.222.0",
     "@opentelemetry/resources": "^2.11.0",

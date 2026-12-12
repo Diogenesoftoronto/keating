@@ -4,10 +4,12 @@ import {
 	buildGeminiToolConfig,
 	geminiFunctionResponse,
 	geminiHistoryTurn,
+	geminiTextTurn,
 	negotiateGeminiLiveSession,
 	supportsNonBlockingTools,
 } from "../keating/speech-providers/gemini-live";
 import type { LiveSpeechTool } from "../keating/speech";
+import { LIVE_BOARD_TOOL } from "../keating/live-board";
 
 const QUIZ_TOOL: LiveSpeechTool = {
 	name: "quiz",
@@ -41,6 +43,22 @@ describe("Gemini Live tool declarations", () => {
 
 		const sync = buildGeminiToolConfig([QUIZ_TOOL], "gemini-3.1-flash-live-preview");
 		expect((sync![0].functionDeclarations as any[])[0].behavior).toBeUndefined();
+	});
+});
+
+describe("Gemini Live board", () => {
+	it("declares the board tool as written, nested card list included", () => {
+		const config = buildGeminiToolConfig([LIVE_BOARD_TOOL], "gemini-3.1-flash-live-preview");
+		const declaration = (config![0].functionDeclarations as any[])[0];
+		expect(declaration.name).toBe("show_on_board");
+		expect(declaration.parameters.properties.cards.items.required).toEqual(["front", "back"]);
+	});
+
+	it("sends a tapped answer as a finished learner turn, so the tutor replies", () => {
+		expect(geminiTextTurn("On the board, the learner chose: Its direction.")).toEqual({
+			turns: [{ role: "user", parts: [{ text: "On the board, the learner chose: Its direction." }] }],
+			turnComplete: true,
+		});
 	});
 });
 

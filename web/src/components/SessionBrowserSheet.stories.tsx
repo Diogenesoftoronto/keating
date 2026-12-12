@@ -268,3 +268,40 @@ export const LongTitlesAndDeepForks: Story = {
     activeSessionId: "deep",
   },
 };
+
+const manySubjects = [
+  makeSession("fr", "French for a weekend in Montréal", "Ordering coffee and finding your way around the city.", 1),
+  makeSession("ja", "Japanese: the particles wa and ga", "Which one marks the topic, and which the subject.", 3),
+  makeSession("es", "Spanish verbs: the past tenses", "Preterite or imperfect, with examples.", 5),
+  makeSession("ar", "Arabic alphabet", "The letters and how they join.", 8),
+  makeSession("de", "German for beginners", "Cases, one at a time.", 20),
+  makeSession("anatomy", "The human nervous system", "Neurons, synapses and what a reflex is.", 26),
+  makeSession("astro", "How black holes form", "From a collapsing star to an event horizon.", 30),
+  makeSession("rome", "Roman history: the republic", "How a system built to share power became an empire.", 48),
+  makeSession("algebra", "Linear algebra, visually", "Matrices as movements.", 50),
+];
+
+/**
+ * Each language being learned is its own subject, with a letter of its own writing as its emblem. However many
+ * subjects there are, the filter stays on one line that scrolls sideways.
+ */
+export const ManySubjects: Story = {
+  args: {
+    store: { ...store, items: manySubjects, roots: buildSessionTree(manySubjects), heroes: new Map() },
+    activeSessionId: "ja",
+  },
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    const filter = canvas.getByRole("group", { name: "Filter sessions by subject" });
+    const chips = within(filter).getAllByRole("button");
+    await expect(chips.map((chip) => chip.textContent)).toEqual([
+      "All9", "Anatomy1", "Arabic1", "Astronomy1", "French1", "German1", "History1", "Japanese1", "Math1", "Spanish1",
+    ]);
+    const tops = new Set(chips.map((chip) => Math.round(chip.getBoundingClientRect().top)));
+    await expect(tops.size).toBe(1);
+    await expect(filter.scrollWidth).toBeGreaterThan(filter.clientWidth);
+    await userEvent.click(within(filter).getByRole("button", { name: /^Japanese/ }));
+    await expect(canvas.getByRole("status")).toHaveTextContent("1 match");
+    await expect(canvas.getByRole("button", { name: "Clear filters" })).toBeVisible();
+  },
+};

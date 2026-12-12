@@ -1,8 +1,9 @@
-import { memo, useEffect, useId, useRef, useState } from "react";
+import { memo, useEffect, useId, useRef, useState, type CSSProperties } from "react";
 import { KeatingGlyph } from "../design-system/glyphs";
 import type { SessionMetadata } from "../types/session";
 import { shortSubject } from "./SessionLibraryTools";
 import { type ArtifactHero, categorize } from "./session-card-visuals";
+import { SubjectEmblem } from "./session-emblems/SubjectEmblem";
 import { formatRelativeSessionDate } from "../lib/session-date";
 import { Spinner } from "./Spinner";
 import "./session-library.css";
@@ -43,6 +44,8 @@ export interface SessionCardProps {
   onMoveSection?: (sessionId: string) => void;
   /** Also offer pin/move as hover- and focus-revealed buttons on the row (desktop). */
   quickActions?: boolean;
+  /** Lead the row with the subject's emblem. Forks leave it to their root and keep a colour dot. */
+  emblem?: boolean;
 }
 
 export const SessionCard = memo(function SessionCard({
@@ -64,6 +67,7 @@ export const SessionCard = memo(function SessionCard({
   onTogglePin,
   onMoveSection,
   quickActions = false,
+  emblem = true,
 }: SessionCardProps) {
   const category = categorize(session.title);
   const [panel, setPanel] = useState<"actions" | "rename" | "delete" | null>(
@@ -122,6 +126,7 @@ export const SessionCard = memo(function SessionCard({
       data-arriving={justForked || undefined}
       data-context={contextOnly || undefined}
       data-pinned={pinned || undefined}
+      style={{ "--session-accent": category.accent } as CSSProperties}
     >
       <div className="session-entry__row">
         <button
@@ -132,15 +137,18 @@ export const SessionCard = memo(function SessionCard({
           disabled={busy}
           onClick={() => void run(() => onLoad(session.id), false)}
         >
+          {emblem ? <SubjectEmblem subject={category} /> : null}
           <span className="session-entry__title">{title}</span>
           <span className="session-entry__meta">
             <span className="session-entry__eyeline">
               <span className="session-entry__category" title={category.label}>
-                <span
-                  className="session-entry__category-dot"
-                  style={{ background: category.accent }}
-                  aria-hidden="true"
-                />
+                {emblem ? null : (
+                  <span
+                    className="session-entry__category-dot"
+                    style={{ background: category.accent }}
+                    aria-hidden="true"
+                  />
+                )}
                 {shortSubject(category)}
               </span>
               {active ? (

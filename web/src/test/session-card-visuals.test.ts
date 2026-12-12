@@ -14,7 +14,34 @@ describe("categorize", () => {
 		expect(categorize("Photosynthesis in plant cells").key).toBe("science");
 		expect(categorize("The fall of the Roman empire").key).toBe("history");
 		expect(categorize("Color theory and pigments").key).toBe("design");
-		expect(categorize("Spanish grammar basics").key).toBe("language-learning");
+		expect(categorize("Vocabulary drills").key).toBe("language-learning");
+	});
+
+	it("files a language being learned under that language", () => {
+		expect(categorize("Spanish grammar basics").key).toBe("spanish");
+		expect(categorize("French for a weekend in Montréal").label).toBe("French");
+		expect(categorize("How to say thank you in Japanese").key).toBe("japanese");
+		expect(categorize("Italian with Marco").key).toBe("italian");
+		// The language's own name counts, with or without spaces around it.
+		expect(categorize("Practising my español").key).toBe("spanish");
+		expect(categorize("日本語の文法").key).toBe("japanese");
+		// Studying the language outranks a word another subject would claim ("motion", "particles").
+		expect(categorize("German verbs of motion").key).toBe("german");
+		expect(categorize("Japanese: particles は and が").key).toBe("japanese");
+	});
+
+	it("leaves a title that only mentions a people or a place to its own subject", () => {
+		expect(categorize("The French Revolution").key).toBe("history");
+		expect(categorize("Chinese dynasties").key).toBe("history");
+		expect(categorize("The Meiji restoration in Japanese history").key).toBe("history");
+		expect(categorize("Russian literature: Tolstoy").key).toBe("literature");
+		expect(categorize("Germany's economy").key).toBe("economics");
+		expect(categorize("Latin America after independence").key).toBe("general");
+	});
+
+	it("keeps revolutions out of science and still finds evolution as a first word", () => {
+		expect(categorize("Industrial revolution").key).toBe("history");
+		expect(categorize("Evolution of whales").key).toBe("science");
 	});
 
 	it("falls back to general for unknown or empty titles", () => {

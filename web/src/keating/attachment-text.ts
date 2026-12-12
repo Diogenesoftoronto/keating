@@ -33,16 +33,33 @@ export function escapeAttachmentMarkup(text: string): string {
  */
 export const ATTACHMENT_PREVIEW_FIELD = "keatingPreview";
 
+/**
+ * Id of the document as stored on this device (keating/documents), so the
+ * file row can open it again. Like the preview: saved with the chat, shown in
+ * it, never sent to a model.
+ */
+export const ATTACHMENT_DOCUMENT_FIELD = "keatingDocument";
+
 /** Display-only MIME parameter carrying "PDF, 2 pages" from the saved text to the file card. */
 export const ATTACHMENT_DETAIL_PARAM = "keating-detail";
+/** Display-only MIME parameter carrying the stored document's id to the file card. */
+export const ATTACHMENT_DOCUMENT_PARAM = "keating-doc";
 
-export function attachmentCardOf(mimeType: string | undefined): { type: string; detail: string; warning?: string } | null {
-	const match = mimeType?.match(new RegExp(`^([^;]*);${ATTACHMENT_DETAIL_PARAM}=([^;]*)(?:;keating-warning=([^;]*))?$`));
+const DOCUMENT_ID = /^[a-f0-9]{32}$/;
+
+export function attachmentCardOf(mimeType: string | undefined): { type: string; detail: string; warning?: string; document?: string } | null {
+	const match = mimeType?.match(new RegExp(`^([^;]*);${ATTACHMENT_DETAIL_PARAM}=([^;]*)(?:;keating-warning=([^;]*))?(?:;${ATTACHMENT_DOCUMENT_PARAM}=([a-f0-9]{32}))?$`));
 	if (!match) return null;
 	try {
 		return { type: match[1], detail: decodeURIComponent(match[2]),
+			...(match[4] ? { document: match[4] } : {}),
 			...(match[3] ? { warning: decodeURIComponent(match[3]) } : {}) };
 	} catch { return null; }
+}
+
+export function attachmentDocumentOf(part: unknown): string | undefined {
+	const value = part && typeof part === "object" ? (part as Record<string, unknown>)[ATTACHMENT_DOCUMENT_FIELD] : undefined;
+	return typeof value === "string" && DOCUMENT_ID.test(value) ? value : undefined;
 }
 
 export function attachmentPreviewOf(part: unknown): string | undefined {
@@ -60,6 +77,12 @@ function kindLabel(type: string, name: string): string {
 
 function escapeMarkdown(text: string): string {
 	return text.replace(/[\\`*_[\]<>#|~$&]/g, "\\$&");
+}
+
+/** A PDF states its length on `<pdf pages="…">`, because unread and over-long pages are left out of the text; older ones are counted. */
+function pageCount(block: string): number {
+	const stated = Number(block.match(/<pdf filename="[^"]*" pages="(\d+)">/)?.[1]);
+	return stated > 0 ? stated : block.match(/<page number="\d+">/g)?.length ?? 0;
 }
 
 export interface AttachedFile { name: string; type: string; kind: string; pages: number; warning?: string }
@@ -81,7 +104,7 @@ export function attachmentSegments(text: string): AttachmentSegment[] {
 				.map(entry => decodeAttachmentMarkup(entry[1])).join(" ")
 			: "";
 		segments.push({ type: "attachment", file: { name, type, kind: kindLabel(type, name),
-			pages: type === "application/pdf" ? block.match(/<page number="\d+">/g)?.length ?? 0 : 0, ...(warning ? { warning } : {}) } });
+			pages: type === "application/pdf" ? pageCount(block) : 0, ...(warning ? { warning } : {}) } });
 		cursor = match.index + block.length;
 	}
 	pushText(text.slice(cursor));

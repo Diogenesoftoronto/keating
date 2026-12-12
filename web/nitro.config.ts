@@ -31,7 +31,7 @@ export function teachingReportRouteRules(target: "site" | "app") {
   };
 }
 
-const publicAssetDirectories = ["brand", "tutorial", "avatars", "posters", "downloads", "tapes", "textures", "landing", "audio", "vendor", "reports"];
+const publicAssetDirectories = ["brand", "models", "tutorial", "avatars", "posters", "downloads", "tapes", "textures", "landing", "audio", "vendor", "reports"];
 const publicAssetFiles = readdirSync(new URL("./public/", import.meta.url), { withFileTypes: true })
   .filter((entry) => entry.isFile() && !entry.name.endsWith(".js"))
   .map((entry) => entry.name);

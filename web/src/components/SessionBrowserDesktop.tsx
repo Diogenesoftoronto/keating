@@ -11,12 +11,17 @@ import {
   type KeyboardEvent,
   type PointerEvent,
 } from "react";
-import { KeatingGlyph } from "../design-system/glyphs";
+import { createPortal } from "react-dom";
+import { KeatingGlyph, type GlyphName } from "../design-system/glyphs";
 import { SessionCard, type SessionCardProps } from "./SessionCard";
+import { categorize } from "./session-card-visuals";
+import { SubjectEmblem } from "./session-emblems/SubjectEmblem";
 import { flattenSessionTree, type SessionTreeNode } from "./session-tree";
 import type { SessionBrowserSurfaceProps } from "./SessionBrowser";
-import type { SessionSection } from "./session-placement";
+import type { SessionDropTarget, SessionDropVerb, SessionSection } from "./session-placement";
 import { SessionLibraryEmpty, SessionSearch, SessionSubjectChips, useSubjectLibrary } from "./SessionLibraryTools";
+import { SessionRail } from "./SessionRail";
+import { useSessionDrag } from "./use-session-drag";
 import "./session-panel.css";
 
 const expandedChevron = css({ "&&&": { transform: "rotate(0)" } });
@@ -79,6 +84,12 @@ interface SessionTreeRowProps extends SessionCardProps {
   onTogglePin: (id: string) => void;
   onMoveSection: (id: string) => void;
   rowId: string;
+  /** Root of this row's fork family; a drag moves the whole family. */
+  familyId: string;
+  /** The root row can be picked up and dropped on another section. */
+  draggable: boolean;
+  /** This row's family is in the learner's hand. */
+  lifted: boolean;
   depth: number;
   branchCount: number;
   expanded: boolean;
@@ -93,6 +104,31 @@ const SECTION_LABELS: Record<SessionSection, string> = {
   earlier: "Earlier",
 };
 
+/** What the drag badge says, and the glyph beside it. */
+const DROP_VERBS: Record<SessionDropVerb, { label: string; glyph: GlyphName }> = {
+  pin: { label: "Pin", glyph: "bookmark" },
+  reorder: { label: "Move", glyph: "grip" },
+  unpin: { label: "Unpin", glyph: "bookmark" },
+  toRecent: { label: "Move to Recent", glyph: "rise" },
+  toEarlier: { label: "Move to Earlier", glyph: "down" },
+};
+
+/** Shown in a section that has no rows yet, only while a session is being dragged. */
+const EMPTY_SECTION_HINTS: Record<"pinned" | "recent", string> = {
+  pinned: "Drop here to pin",
+  recent: "Drop here to unpin",
+};
+
+function dropAnnouncement(verb: SessionDropVerb, title: string, target: SessionDropTarget, pinnedCount: number) {
+  switch (verb) {
+    case "pin": return `Pinned ${title}.`;
+    case "reorder": return `Moved ${title} to position ${(target.section === "pinned" ? target.index : 0) + 1} of ${pinnedCount} in Pinned.`;
+    case "unpin": return `Unpinned ${title}.`;
+    case "toRecent": return `Moved ${title} to Recent.`;
+    case "toEarlier": return `Moved ${title} to Earlier.`;
+  }
+}
+
 interface SessionGroup {
   key: SessionSection | "results";
   rows: SessionTreeNode[];
@@ -101,7 +137,7 @@ interface SessionGroup {
 // Updating the current session should only revisit the old and new rows.
 // Offscreen content-visibility saves layout work, but does not skip React work.
 const SessionTreeRow = memo(function SessionTreeRow({
-  rowId, depth, branchCount, expanded, filtering, focused, onToggle, onTogglePin, onMoveSection, ...cardProps
+  rowId, familyId, draggable, lifted, depth, branchCount, expanded, filtering, focused, onToggle, onTogglePin, onMoveSection, ...cardProps
 }: SessionTreeRowProps) {
   const { session, active } = cardProps;
   const placementActions = depth === 0 ? { onTogglePin, onMoveSection } : {};
@@ -114,10 +150,13 @@ const SessionTreeRow = memo(function SessionTreeRow({
     aria-selected={active}
     data-cursor={focused || undefined}
     data-branch={depth > 0 || undefined}
+    data-family={familyId}
+    data-drag-root={draggable ? familyId : undefined}
+    data-lifted={lifted || undefined}
     className="session-panel__row"
     style={{ marginLeft: Math.min(depth, 3) * 12 }}
   >
-    <SessionCard {...cardProps} {...placementActions} pinned={depth === 0 && cardProps.pinned} quickActions />
+    <SessionCard {...cardProps} {...placementActions} pinned={depth === 0 && cardProps.pinned} emblem={depth === 0} quickActions />
     {branchCount ? <button
       type="button"
       className="session-panel__forks"
@@ -150,6 +189,9 @@ export function SessionBrowserDesktop({
   const [sidebarWidth, setSidebarWidth] = useState(loadSidebarWidth);
   const searchInput = useRef<HTMLInputElement>(null);
   const panel = useRef<HTMLElement>(null);
+  const tree = useRef<HTMLDivElement>(null);
+  const scroller = useRef<HTMLDivElement>(null);
+  const [announcement, setAnnouncement] = useState("");
   useEffect(() => {
     const focusOnSlash = (event: globalThis.KeyboardEvent) => {
       if (event.key !== "/" || event.defaultPrevented || event.ctrlKey || event.altKey || event.metaKey) return;
@@ -201,6 +243,24 @@ export function SessionBrowserDesktop({
     visible.findIndex((item) => item.session.id === focusedId),
   );
   const rowId = (id: string) => `${treeId}-${id}`;
+  // Dragging and the keyboard moves below share one path, so both are announced the same way.
+  const placementRef = useRef({ sections, sectionOf, titles, dropSession: library.dropSession });
+  placementRef.current = { sections, sectionOf, titles, dropSession: library.dropSession };
+  const placeSession = useCallback((id: string, wanted: SessionDropTarget) => {
+    const { sections: current, titles: names, dropSession } = placementRef.current;
+    const moved = dropSession(id, wanted);
+    if (!moved) return;
+    setAnnouncement(dropAnnouncement(moved.verb, names.get(id) || "Untitled session", moved.target, current.pinned.length));
+  }, []);
+  const { drag, ghostRef, onPointerDown: startRowDrag } = useSessionDrag({
+    treeRef: tree,
+    scrollRef: scroller,
+    panelRef: panel,
+    enabled: !filtering,
+    sectionOf: useCallback((id: string) => placementRef.current.sectionOf.get(id), []),
+    pinnedPosition: useCallback((id: string) => placementRef.current.sections.pinned.findIndex((root) => root.session.id === id), []),
+    onDrop: placeSession,
+  });
 
   const toggleNode = useCallback((id: string) => {
     setCollapsedNodes((current) => {
@@ -266,6 +326,20 @@ export function SessionBrowserDesktop({
     const expanded =
       item.children.length > 0 &&
       (filtering || !collapsedNodes.has(item.session.id));
+    // Keyboard counterparts of dragging: P pins or unpins, Alt+arrows reorder within Pinned.
+    if (!filtering && item.depth === 0) {
+      const position = sections.pinned.findIndex((root) => root.session.id === item.session.id);
+      if (event.altKey && (event.key === "ArrowUp" || event.key === "ArrowDown")) {
+        event.preventDefault();
+        if (position >= 0) placeSession(item.session.id, { section: "pinned", index: position + (event.key === "ArrowUp" ? -1 : 1) });
+        return;
+      }
+      if ((event.key === "p" || event.key === "P") && !event.altKey && !event.ctrlKey && !event.metaKey) {
+        event.preventDefault();
+        placeSession(item.session.id, position >= 0 ? { section: "recent" } : { section: "pinned", index: sections.pinned.length });
+        return;
+      }
+    }
     switch (event.key) {
       case "ArrowDown":
         event.preventDefault();
@@ -340,6 +414,8 @@ export function SessionBrowserDesktop({
     window.addEventListener("blur", finish);
   };
   const { resetFilters } = library;
+  // A section lights up only when letting go there would change something.
+  const dropOver = drag?.verb && drag.target && drag.lineTop == null ? drag.target.section : null;
   const newButton = onNewSession ? (
     <button
       type="button"
@@ -376,6 +452,8 @@ export function SessionBrowserDesktop({
           onClick={() => { focusSearch.current = true; onCollapsedChange?.(false); }}>
           <KeatingGlyph name="search" size={15} />
         </button>
+        <SessionRail sections={sections} activeSessionId={activeSessionId} onOpen={(id) => void loadFocused(id)} />
+        {error ? <p className="session-entry__sr" role="alert">{error}</p> : null}
       </aside>
     );
 
@@ -421,7 +499,7 @@ export function SessionBrowserDesktop({
           ) : null}
         </div>
       ) : null}
-      <div className="session-panel__scroll">
+      <div className="session-panel__scroll" ref={scroller}>
         {store.loading ? (
           <div
             className="session-library__skeletons"
@@ -448,10 +526,14 @@ export function SessionBrowserDesktop({
               </p>
             ) : null}
             <div
+              ref={tree}
               id={treeId}
               className="session-panel__tree"
               role="tree"
               aria-label="Session library"
+              aria-keyshortcuts="P Alt+ArrowUp Alt+ArrowDown"
+              data-dragging={drag ? "" : undefined}
+              onPointerDown={startRowDrag}
               tabIndex={0}
               aria-activedescendant={
                 visible[focusedIndex]
@@ -465,11 +547,16 @@ export function SessionBrowserDesktop({
               onBlur={() => setTreeFocused(false)}
             >
               {groups.map((group) => {
+                let familyId = "";
                 const rows = group.rows.map(({ session, depth, children }) => {
+                  if (depth === 0) familyId = session.id;
                   const rootSection = depth === 0 ? sectionOf.get(session.id) : undefined;
                   return <SessionTreeRow
                     key={session.id}
                     rowId={rowId(session.id)}
+                    familyId={familyId}
+                    draggable={depth === 0 && !filtering}
+                    lifted={drag?.id === familyId}
                     session={session}
                     depth={depth}
                     branchCount={children.length}
@@ -498,7 +585,7 @@ export function SessionBrowserDesktop({
                 if (group.key === "earlier") {
                   if (!sections.earlier.length) return null;
                   const headingId = `${treeId}-earlier`;
-                  return <div key="earlier" role="group" aria-labelledby={headingId} className="session-panel__section" data-section="earlier">
+                  return <div key="earlier" role="group" aria-labelledby={headingId} className="session-panel__section" data-section="earlier" data-drop-zone="earlier" data-drop-over={dropOver === "earlier" || undefined}>
                     <h3 className="session-panel__section-label">
                       <button
                         id={headingId}
@@ -523,20 +610,37 @@ export function SessionBrowserDesktop({
                     </button> : null}
                   </div>;
                 }
-                if (!rows.length) return null;
+                if (!rows.length) {
+                  // An empty section still has to be somewhere to drop while a session is in hand.
+                  if (!drag || drag.from === group.key) return null;
+                  return <div key={group.key} role="none" className="session-panel__section session-panel__drop-slot" data-section={group.key} data-drop-zone={group.key} data-drop-over={dropOver === group.key || undefined}>
+                    <h3 className="session-panel__section-label">{SECTION_LABELS[group.key]}</h3>
+                    <p><KeatingGlyph name={group.key === "pinned" ? "bookmark" : "rise"} size={13} />{EMPTY_SECTION_HINTS[group.key]}</p>
+                  </div>;
+                }
                 const headingId = `${treeId}-${group.key}`;
-                const labelled = group.key === "pinned" || sections.pinned.length > 0 || sections.earlier.length > 0;
-                return <div key={group.key} role="group" aria-labelledby={labelled ? headingId : undefined} aria-label={labelled ? undefined : SECTION_LABELS[group.key]} className="session-panel__section" data-section={group.key}>
-                  {labelled ? <h3 id={headingId} className="session-panel__section-label">{SECTION_LABELS[group.key]}</h3> : null}
+                const labelled = group.key === "pinned" || sections.pinned.length > 0 || sections.earlier.length > 0 || drag !== null;
+                return <div key={group.key} role="group" aria-labelledby={labelled ? headingId : undefined} aria-label={labelled ? undefined : SECTION_LABELS[group.key]} className="session-panel__section" data-section={group.key} data-drop-zone={group.key} data-drop-over={dropOver === group.key || undefined}>
+                  {labelled ? <h3 id={headingId} className="session-panel__section-label">{SECTION_LABELS[group.key]}{group.key === "pinned" ? <span className="session-panel__count" aria-hidden="true">{sections.pinned.length}</span> : null}</h3> : null}
                   <ul role="none" className="session-panel__rows">{rows}</ul>
                 </div>;
               })}
+              {drag?.lineTop != null ? <div className="session-panel__drop-line" style={{ top: drag.lineTop }} aria-hidden="true" /> : null}
             </div>
           </>
         ) : (
           <SessionLibraryEmpty desktop filtering={filtering} resetFilters={resetFilters} />
         )}
       </div>
+      <p className="session-entry__sr" role="status" aria-live="polite">{announcement}</p>
+      {drag ? createPortal(
+        <div ref={ghostRef} className="session-drag-ghost" data-verb={drag.verb ?? undefined} aria-hidden="true">
+          <SubjectEmblem subject={categorize(titles.get(drag.id))} size={28} />
+          <span className="session-drag-ghost__title">{titles.get(drag.id) || "Untitled session"}</span>
+          {drag.verb ? <span className="session-drag-ghost__verb"><KeatingGlyph name={DROP_VERBS[drag.verb].glyph} size={12} />{DROP_VERBS[drag.verb].label}</span> : null}
+        </div>,
+        document.body,
+      ) : null}
       <ChatStorageLine.Consumer>{line => line}</ChatStorageLine.Consumer>
       <div
         className="session-panel__resize"

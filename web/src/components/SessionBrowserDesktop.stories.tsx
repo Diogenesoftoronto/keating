@@ -1,6 +1,6 @@
 import { useMemo, useState } from "react";
 import type { Meta, StoryObj } from "@storybook/react-vite";
-import { expect, fn, userEvent, within } from "storybook/test";
+import { expect, fn, userEvent, waitFor, within } from "storybook/test";
 import type { SessionMetadata } from "../types/session";
 import type { SessionBrowserSurfaceProps } from "./SessionBrowser";
 import { SessionBrowserDesktop } from "./SessionBrowserDesktop";
@@ -221,6 +221,27 @@ export const LatestForkHandlers: Story = {
   },
 };
 export const Collapsed: Story = { args: { collapsed: true } };
+/**
+ * Collapsed, the panel is icons only: one subject emblem per session family under the New button.
+ * The open family is marked, a click opens a session, and arrow keys walk the emblems.
+ */
+export const CollapsedRail: Story = {
+  args: { collapsed: true },
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    const rail = within(canvas.getByRole("navigation", { name: "Open a session" }));
+    await expect(canvas.getByRole("button", { name: "New session" })).toBeVisible();
+    await expect(rail.getAllByRole("button")).toHaveLength(4);
+    // The open session is a fork, so its family's emblem carries the mark.
+    await expect(rail.getByRole("button", { name: "Open session Wave mechanics" })).toHaveAttribute("aria-current", "true");
+    const rome = rail.getByRole("button", { name: "Open session Roman history: the republic" });
+    await userEvent.click(rome);
+    await waitFor(() => expect(rome).toHaveAttribute("aria-current", "true"));
+    await userEvent.keyboard("{ArrowDown}");
+    await expect(rail.getByRole("button", { name: "Open session French for a weekend in Montréal" })).toHaveFocus();
+    await expect(document.querySelector(".session-rail__tip")).toHaveTextContent("French for a weekend in Montréal");
+  },
+};
 export const Empty: Story = {
   args: { store: { ...store, items: [], roots: [], heroes: new Map() } },
 };
@@ -297,15 +318,81 @@ export const PinnedRecentAndEarlier: Story = {
   },
   play: async ({ canvasElement }) => {
     const canvas = within(canvasElement);
-    const earlier = canvas.getByRole("button", { name: /Earlier/ });
+    // Rows also carry "Move to Earlier" buttons; the section header's name starts with the word.
+    const earlier = canvas.getByRole("button", { name: /^Earlier/ });
     await expect(earlier).toHaveAttribute("aria-expanded", "false");
     await userEvent.click(earlier);
     await expect(earlier).toHaveAttribute("aria-expanded", "true");
     await userEvent.click(canvas.getByRole("button", { name: "Show 4 more" }));
     await expect(canvas.queryByRole("button", { name: /^Show \d+ more$/ })).not.toBeInTheDocument();
-    await userEvent.click(canvas.getByRole("button", { name: "Pin Roman history: the republic" }));
+    // Pin and unpin sit hidden until the row is hovered or holds focus.
+    const pin = canvas.getByRole("button", { name: "Pin Roman history: the republic" });
+    pin.focus();
+    await userEvent.click(pin);
     await expect(canvas.getByRole("heading", { name: "Pinned" })).toBeVisible();
-    await userEvent.click(canvas.getByRole("button", { name: "Unpin Roman history: the republic" }));
+    const unpin = canvas.getByRole("button", { name: "Unpin Roman history: the republic" });
+    unpin.focus();
+    await userEvent.click(unpin);
     await userEvent.click(earlier);
+  },
+};
+
+/**
+ * A root session can be carried to Pinned, placed among the other pins, and carried back out.
+ * P and Alt+arrow keys make the same moves from the keyboard, and each move is announced.
+ */
+export const DragToPin: Story = {
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    const tree = canvas.getByRole("tree", { name: "Session library" });
+    const pointer = (type: string, x: number, y: number, target: EventTarget = window) =>
+      target.dispatchEvent(new PointerEvent(type, { bubbles: true, button: 0, pointerType: "mouse", clientX: x, clientY: y }));
+    const carry = async (title: string, to: () => DOMRect, offset: number) => {
+      const row = canvas.getByRole("button", { name: `Open session ${title}` });
+      const from = row.getBoundingClientRect();
+      pointer("pointerdown", from.left + 80, from.top + 20, row);
+      pointer("pointermove", from.left + 84, from.top + 34);
+      const target = to();
+      pointer("pointermove", target.left + 80, target.top + offset);
+      return () => pointer("pointerup", target.left + 80, target.top + offset);
+    };
+    const pinnedTitles = () =>
+      [...canvasElement.querySelectorAll('[data-section="pinned"] [data-drag-root]')].map((row) => row.getAttribute("aria-label"));
+
+    // With nothing pinned, picking a row up opens a place to drop it.
+    const dropFirst = await carry("Roman history: the republic", () => tree.getBoundingClientRect(), 12);
+    await expect(await canvas.findByText("Drop here to pin")).toBeVisible();
+    await waitFor(() => expect(document.querySelector(".session-drag-ghost")).toHaveTextContent("Pin"));
+    dropFirst();
+    await expect(await canvas.findByRole("heading", { name: "Pinned" })).toBeVisible();
+    await expect(canvas.getByText("Pinned Roman history: the republic.")).toBeInTheDocument();
+
+    // A second pin dropped above the first goes first.
+    const dropSecond = await carry("Linear algebra, visually", () => canvasElement.querySelector('[data-section="pinned"] ul')!.getBoundingClientRect(), 4);
+    dropSecond();
+    await expect(await canvas.findByText("Pinned Linear algebra, visually.")).toBeInTheDocument();
+    await expect(pinnedTitles()).toEqual(["Linear algebra, visually", "Roman history: the republic"]);
+
+    // Escape puts a carried session back.
+    const abandoned = await carry("Roman history: the republic", () => canvasElement.querySelector('[data-section="recent"]')!.getBoundingClientRect(), 60);
+    await userEvent.keyboard("{Escape}");
+    abandoned();
+    await expect(pinnedTitles()).toEqual(["Linear algebra, visually", "Roman history: the republic"]);
+
+    // Carrying a pin to Recent unpins it.
+    const dropBack = await carry("Roman history: the republic", () => canvasElement.querySelector('[data-section="recent"]')!.getBoundingClientRect(), 60);
+    await waitFor(() => expect(document.querySelector(".session-drag-ghost")).toHaveTextContent("Unpin"));
+    dropBack();
+    await expect(await canvas.findByText("Unpinned Roman history: the republic.")).toBeInTheDocument();
+    await expect(pinnedTitles()).toEqual(["Linear algebra, visually"]);
+
+    // The same moves from the keyboard: P pins the focused session, Alt+ArrowUp raises it.
+    tree.focus();
+    await userEvent.keyboard("{Home}{ArrowDown}p");
+    await expect(pinnedTitles()).toHaveLength(2);
+    const lowered = pinnedTitles()[1];
+    await userEvent.keyboard("{Alt>}{ArrowUp}{/Alt}");
+    await expect(pinnedTitles()[0]).toBe(lowered);
+    await expect(canvas.getByText(`Moved ${lowered} to position 1 of 2 in Pinned.`)).toBeInTheDocument();
   },
 };

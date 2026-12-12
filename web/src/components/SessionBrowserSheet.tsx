@@ -57,6 +57,7 @@ function SessionFamily({
           : undefined
       }
       contextOnly={filtering && !matches.has(node.session.id)}
+      emblem={node === root}
       onLoad={props.onLoad}
       onFork={props.onFork}
       onSuggestTitle={props.onSuggestTitle}
@@ -189,6 +190,21 @@ export function SessionBrowserSheet(props: SessionBrowserSurfaceProps) {
         <div className="session-library__heading">
           <h2 id={headingId}>Sessions</h2>
         </div>
+        {/* "All" already shows the total, so this line is only seen while it has news: loading, or what a filter found. */}
+        <div className="session-library__browse-row" data-quiet={store.loading || filtering ? undefined : ""}>
+          <p role="status" aria-live="polite">
+            {store.loading
+              ? "Loading sessions"
+              : filtering
+                ? `${result.matches.size} ${result.matches.size === 1 ? "match" : "matches"}`
+                : `${store.items.length} ${store.items.length === 1 ? "session" : "sessions"}`}
+          </p>
+          {filtering ? (
+            <button type="button" onClick={resetFilters}>
+              Clear filters
+            </button>
+          ) : null}
+        </div>
         {onMobileClose ? (
           <button
             type="button"
@@ -220,20 +236,6 @@ export function SessionBrowserSheet(props: SessionBrowserSurfaceProps) {
           ) : null}
         </div>
         <SessionSubjectChips library={library} total={store.items.length} />
-        <div className="session-library__browse-row">
-          <p role="status" aria-live="polite">
-            {store.loading
-              ? "Loading sessions"
-              : filtering
-                ? `${result.matches.size} ${result.matches.size === 1 ? "match" : "matches"}`
-                : `${store.items.length} ${store.items.length === 1 ? "session" : "sessions"}`}
-          </p>
-          {filtering ? (
-            <button type="button" onClick={resetFilters}>
-              Clear filters
-            </button>
-          ) : null}
-        </div>
       </div>
       <div className="session-library__scroll">
         {store.error ? (

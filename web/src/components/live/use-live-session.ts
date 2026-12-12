@@ -43,6 +43,19 @@ import { prepareLiveImage } from "../../keating/live-image";
 import { getProviderApiKey } from "../../lib/provider-models";
 import { createLiveTranscriptJudgementObserver } from "../../keating/judgement/live-review";
 import { createReplyWatch, type ReplyWatch } from "./reply-watch";
+import {
+	LIVE_BOARD_INSTRUCTIONS,
+	LIVE_BOARD_TOOL,
+	LIVE_BOARD_TOOL_NAME,
+	addLiveBoardCard,
+	emptyLiveBoard,
+	liveBoardAnswerText,
+	liveBoardToolResult,
+	readLiveBoardCard,
+	removeLiveBoardCard,
+	type LiveBoardCard,
+	type LiveBoardState,
+} from "../../keating/live-board";
 
 /**
  * The whole runtime of a live conversation, minus the pixels.
@@ -70,8 +83,8 @@ export interface LiveToolActivity {
 }
 
 export interface UseLiveSessionOptions {
-	/** Called once, on a clean end, with everything that was said. */
-	onConversationComplete: (turns: LiveTranscriptTurn[]) => void | Promise<void>;
+	/** Called once, on a clean end, with everything that was said and what was on the board. */
+	onConversationComplete: (turns: LiveTranscriptTurn[], board: LiveBoardCard[]) => void | Promise<void>;
 	/**
 	 * A capture request already in flight from the opening click. Screen sharing
 	 * needs transient user activation, which is gone by the time the provider
@@ -91,6 +104,14 @@ export interface LiveSessionController {
 	transcript: LiveTranscriptState;
 	judgementSessionId?: string;
 	tools: LiveToolActivity[];
+
+	/** True when this session's tutor can put cards on the board. */
+	boardCapable: boolean;
+	/** What the tutor has put up, oldest first. */
+	board: LiveBoardCard[];
+	/** Tell the tutor which choice the learner tapped. Resolves false when it could not be told. */
+	answerBoard: (cardId: string, optionIds: readonly string[]) => Promise<boolean>;
+	removeBoardCard: (cardId: string) => void;
 
 	providerId: string;
 	model: LiveModelOption;
@@ -137,6 +158,14 @@ export interface LiveSessionController {
 	end: () => void;
 }
 
+/**
+ * Providers whose model takes Keating's tools directly, and so can be handed the board.
+ * GPT Live runs without tools, and Tavus draws on its own canvas inside the video.
+ */
+export function liveBoardSupported(providerId: string): boolean {
+	return providerId === "gemini-live" || providerId === "openai-realtime";
+}
+
 /** Which stored credential a live provider needs. */
 export function liveCredentialProvider(providerId: string): "google" | "openai" | null {
 	if (providerId === "gemini-live") return "google";
@@ -155,6 +184,8 @@ export function useLiveSession(options: UseLiveSessionOptions): LiveSessionContr
 	const [transcript, setTranscript] = useState<LiveTranscriptState>(emptyLiveTranscript);
 	const [judgementSessionId, setJudgementSessionId] = useState<string>();
 	const [tools, setTools] = useState<LiveToolActivity[]>([]);
+	const [board, setBoard] = useState<LiveBoardState>(emptyLiveBoard);
+	const [boardCapable, setBoardCapable] = useState(false);
 	const [micMuted, setMicMuted] = useState(false);
 	const [videoSource, setVideoSource] = useState<VideoSource | null>(null);
 	const [videoStarting, setVideoStarting] = useState(false);
@@ -181,6 +212,9 @@ export function useLiveSession(options: UseLiveSessionOptions): LiveSessionContr
 	const videoRef = useRef<VideoCaptureHandle | null>(null);
 	const previewRef = useRef<HTMLVideoElement | null>(null);
 	const transcriptRef = useRef<LiveTranscriptState>(transcript);
+	const boardRef = useRef<LiveBoardState>(board);
+	// Card ids must be unique in the saved conversation, not just in this call.
+	const boardIdsRef = useRef({ prefix: `board-${crypto.randomUUID().slice(0, 8)}`, next: 1 });
 	const micMutedRef = useRef(micMuted);
 	const finishedRef = useRef(false);
 	const startedAtRef = useRef(Date.now());
@@ -205,6 +239,23 @@ export function useLiveSession(options: UseLiveSessionOptions): LiveSessionContr
 		transcriptRef.current = next;
 		setTranscript(next);
 		return next;
+	}, []);
+
+	/** The board tool. Runs here, not in the chat agent: a card is part of the call, not a saved artifact. */
+	const showOnBoard = useCallback((args: Record<string, unknown>): string => {
+		const ids = boardIdsRef.current;
+		const read = readLiveBoardCard(args, {
+			id: `${ids.prefix}-${ids.next}`,
+			turn: transcriptRef.current.turns.length,
+			interactive: typeof sessionRef.current?.sendText === "function",
+		});
+		// The sentence goes back to the tutor, which can correct the card and try again.
+		if ("error" in read) return read.error;
+		ids.next += 1;
+		const next = addLiveBoardCard(boardRef.current, read.card);
+		boardRef.current = next;
+		setBoard(next);
+		return liveBoardToolResult(read.card, next);
 	}, []);
 
 	/** Point the preview element and the live session at a capture handle. */
@@ -233,6 +284,8 @@ export function useLiveSession(options: UseLiveSessionOptions): LiveSessionContr
 		window.dispatchEvent(new CustomEvent("keating:conversation-event", { detail: event }));
 		switch (event.type) {
 			case "tool.requested":
+				// A card appears at once; "Working on show_on_board" would only flicker.
+				if (event.payload.name === LIVE_BOARD_TOOL_NAME) break;
 				setTools((prev) => [
 					...prev.filter((entry) => entry.callId !== event.payload.callId),
 					{ callId: event.payload.callId, name: event.payload.name, status: "running" },
@@ -267,6 +320,8 @@ export function useLiveSession(options: UseLiveSessionOptions): LiveSessionContr
 		setImageCapable(false);
 		setEmbeddedSurface(null);
 		replyWatchRef.current?.reset();
+		const withBoard = liveBoardSupported(settings.providerId);
+		setBoardCapable(withBoard);
 
 		(async () => {
 			try {
@@ -306,12 +361,20 @@ export function useLiveSession(options: UseLiveSessionOptions): LiveSessionContr
 					settings,
 					getApiKey: getProviderApiKey,
 					signal: abort.signal,
-					instructions: bridge?.instructions,
+					instructions: withBoard
+						? [bridge?.instructions, LIVE_BOARD_INSTRUCTIONS].filter(Boolean).join("\n\n")
+						: bridge?.instructions,
 					history: bridge?.history,
 					context,
-					tools: settings.providerId === "gpt-live" ? undefined : bridge?.tools,
+					tools: withBoard
+						? [...(bridge?.tools ?? []).filter((tool) => tool.name !== LIVE_BOARD_TOOL_NAME), LIVE_BOARD_TOOL]
+						: settings.providerId === "gpt-live" ? undefined : bridge?.tools,
 					video,
-					onToolCall: bridge && settings.providerId !== "gpt-live" ? (call) => bridge.execute(call, abort.signal) : undefined,
+					onToolCall: withBoard || (bridge && settings.providerId !== "gpt-live") ? async (call) => {
+						if (withBoard && call.name === LIVE_BOARD_TOOL_NAME) return showOnBoard(call.arguments);
+						if (!bridge) throw new Error(`Unknown live voice tool: ${call.name}`);
+						return bridge.execute(call, abort.signal);
+					} : undefined,
 					onConversationEvent,
 					conversationIds: conversationDetail.ids,
 					onState: (next) => {
@@ -371,7 +434,7 @@ export function useLiveSession(options: UseLiveSessionOptions): LiveSessionContr
 			// would have the meter analysing a corpse.
 			setInputStream(null);
 		};
-	}, [attempt, bindVideo, onConversationEvent, receiveTranscript, settings]);
+	}, [attempt, bindVideo, onConversationEvent, receiveTranscript, settings, showOnBoard]);
 
 	// A live session holds a microphone, possibly a camera, and a metered socket.
 	// None of that may outlive the surface.
@@ -490,6 +553,26 @@ export function useLiveSession(options: UseLiveSessionOptions): LiveSessionContr
 		}
 	}, []);
 
+	const answerBoard = useCallback(async (cardId: string, optionIds: readonly string[]) => {
+		const card = boardRef.current.cards.find((entry) => entry.id === cardId);
+		const said = card && liveBoardAnswerText(card, optionIds);
+		const session = sessionRef.current;
+		if (!said || !session?.sendText) return false;
+		try {
+			await session.sendText(said);
+			return true;
+		} catch (error) {
+			console.warn("[keating:live] the board answer did not reach the tutor", error);
+			return false;
+		}
+	}, []);
+
+	const removeBoardCard = useCallback((cardId: string) => {
+		const next = removeLiveBoardCard(boardRef.current, cardId);
+		boardRef.current = next;
+		setBoard(next);
+	}, []);
+
 	const retry = useCallback(() => {
 		setNotice(null);
 		setAttempt((value) => value + 1);
@@ -525,8 +608,9 @@ export function useLiveSession(options: UseLiveSessionOptions): LiveSessionContr
 			});
 			const completed = flushLiveTranscript(transcriptRef.current);
 			transcriptRef.current = completed;
-			if (completed.turns.length > 0) {
-				await Promise.resolve(onConversationComplete(completed.turns)).catch((error) => {
+			const cards = boardRef.current.cards;
+			if (completed.turns.length > 0 || cards.length > 0) {
+				await Promise.resolve(onConversationComplete(completed.turns, cards)).catch((error) => {
 					console.error("Could not preserve the live conversation in chat:", error);
 				});
 			}
@@ -543,6 +627,10 @@ export function useLiveSession(options: UseLiveSessionOptions): LiveSessionContr
 		transcript,
 		judgementSessionId,
 		tools,
+		boardCapable,
+		board: board.cards,
+		answerBoard,
+		removeBoardCard,
 		providerId: settings.providerId,
 		model,
 		models,

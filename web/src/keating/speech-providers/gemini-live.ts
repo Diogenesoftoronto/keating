@@ -22,6 +22,7 @@ import { startPcmCapture } from "../pcm-capture-worklet";
 import type { CapturedFrame } from "../video-capture";
 import {
 	createRealtimeCanonicalBridge,
+	LIVE_VOICE_DIRECTION,
 	parseToolArguments,
 	protocolError as sharedProtocolError,
 	runLiveToolCall,
@@ -33,7 +34,7 @@ import {
 	createLiveVideoSubscription,
 } from "./live-session-lifecycle";
 
-const GEMINI_VOICES = ["Kore", "Puck", "Charon", "Fenrir", "Leda", "Orus", "Aoede"];
+const GEMINI_VOICES = ["Puck", "Kore", "Charon", "Fenrir", "Leda", "Orus", "Aoede"];
 
 /** Gemini Live expects 16 kHz mono PCM on the input stream. */
 const GEMINI_INPUT_SAMPLE_RATE = 16_000;
@@ -112,6 +113,11 @@ export function geminiHistoryTurn(turn: LiveHistoryTurn): Record<string, unknown
 		role: turn.role === "assistant" ? "model" : "user",
 		parts: [{ text: turn.text }],
 	};
+}
+
+/** A typed learner turn, completed so the model answers it. */
+export function geminiTextTurn(text: string): Record<string, unknown> {
+	return { turns: [{ role: "user", parts: [{ text }] }], turnComplete: true };
 }
 
 function contentParts(message: any): any[] {
@@ -455,15 +461,16 @@ async function startLiveSession(
 				outputAudioTranscription: {},
 				inputAudioTranscription: {},
 				speechConfig: {
-					voiceConfig: { prebuiltVoiceConfig: { voiceName: settings.voiceName || "Kore" } },
+					voiceConfig: { prebuiltVoiceConfig: { voiceName: settings.voiceName || GEMINI_VOICES[0] } },
 				},
 				// Frames are already downscaled client-side; low resolution keeps
 				// the token cost of continuous vision manageable.
 				...(visionCapable ? { mediaResolution: MediaResolution.MEDIA_RESOLUTION_LOW } : {}),
 				...(buildGeminiToolConfig(tools ?? [], model) ? { tools: buildGeminiToolConfig(tools ?? [], model) } : {}),
-				systemInstruction:
-					instructions ||
-					"You are Keating, a warm Socratic tutor on a live voice call with a learner. Keep replies natural, concise, and conversational.",
+				systemInstruction: [
+					instructions || "You are Keating, a warm Socratic tutor on a live voice call with a learner. Keep replies concise.",
+					LIVE_VOICE_DIRECTION,
+				].join("\n\n"),
 			},
 		}), { signal });
 	} catch (error) {
@@ -556,6 +563,12 @@ async function startLiveSession(
 		},
 		setVideo(next) {
 			videoSubscription?.attach(next);
+		},
+		async sendText(text: string) {
+			const said = text.trim();
+			if (!said) return;
+			if (!session || lifecycle.state === "closed") throw new Error("The Gemini Live session is closed.");
+			session.sendClientContent(geminiTextTurn(said));
 		},
 		async stop() {
 			lifecycle.close("cancelled");

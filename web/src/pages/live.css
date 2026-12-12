@@ -1,10 +1,10 @@
 .lv-page, .lv-session {color:var(--ink);background:var(--paper);font-size:.625rem;line-height:1.5;font-family:var(--font-ui)}
 .lv-page {min-height:100dvh}
-.lv-setup,.lv-call {max-width:34rem;margin-inline:auto;padding:clamp(.72rem,3vw,1.5rem);display:grid;gap:.77rem}
+.lv-setup {max-width:34rem;margin-inline:auto;padding:clamp(.72rem,3vw,1.5rem);display:grid;gap:.77rem}
 .lv-setup {padding-top:clamp(1.25rem,6vh,3rem)}
 .lv-intro,.lv-row,.lv-footer,.lv-header,.lv-controls,.lv-clock,.lv-recover,.lv-image {display:flex;align-items:center;gap:.58rem}
 .lv-intro {margin-bottom:.3rem;padding-block:.38rem}
-.lv-intro>div,.lv-header>b {background:var(--paper)}
+.lv-intro>div {background:var(--paper)}
 .lv-intro h1 {font-size:1rem;font-weight:600;line-height:1.15;letter-spacing:-.025em}
 .lv-intro p,.lv-choice p,.lv-failure p,.lv-lines>p {color:var(--ink-soft)}
 .lv-intro p,.lv-choice p {margin-top:.24rem}
@@ -24,103 +24,255 @@
 .lv-sound {display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:.5rem;margin-top:.6rem;padding:.58rem .72rem;border-inline-start:3px solid var(--amber,var(--destructive));background:color-mix(in srgb,var(--amber,var(--destructive)) 10%,var(--paper))}
 .lv-sound p {margin:0;flex:1 1 12rem;overflow-wrap:anywhere}
 .lv-footer {gap:.4rem}
-.lv-overlay {position:fixed;inset:0;z-index:60;background:var(--paper)}
-.lv-session {height:100%;min-height:0;overflow:auto;overscroll-behavior:contain}
-.lv-header {padding:.45rem .8rem;border-bottom:1px solid var(--line);background:var(--card)}
-.lv-header>b {margin-right:auto}
-.lv-header .k-select-field {min-width:0}
-.lv-call {max-width:42rem;gap:0;padding-bottom:calc(1rem + env(safe-area-inset-bottom))}
-.lv-stage,.lv-hosted,.lv-visualizer {display:grid;place-items:center;position:relative}
-.lv-stage {height:clamp(12rem,40vh,19rem);background:var(--crt);color:var(--phosphor-dim);overflow:hidden;border:1px solid var(--line)}
-.lv-stage .kc-frame {margin:0;padding:0;border:0;background:transparent}
-.lv-stage figcaption {position:absolute;clip-path:inset(50%);width:1px;height:1px;overflow:hidden}
-.lv-canvas,.lv-hosted,.lv-remote {position:absolute;inset:0}
-.lv-canvas {color:var(--phosphor)}
-.lv-remote {width:100%;height:100%}
-.lv-speaker,.lv-inset,.lv-tool,.lv-host-status {background:var(--crt);color:var(--phosphor-dim);font: .5rem/1.4 var(--mono-body)}
-.lv-speaker,.lv-tool {position:absolute;left:.5rem;padding:.15rem .28rem}
-.lv-speaker {top:.42rem;letter-spacing:.065em;text-transform:uppercase}
-.lv-tool {bottom:.42rem;max-width:55%}
-.lv-inset {position:absolute;right:.48rem;bottom:.48rem;width:clamp(4.2rem,20%,7rem);min-height:2.75rem;border:1px solid var(--line);display:grid;place-items:center;text-align:center}
-.lv-inset video {width:100%;max-height:4rem;object-fit:contain}
-.lv-inset span,.lv-host-status {background:var(--crt);padding:.18rem .28rem}
-.lv-host-status {position:relative}
-/* A notice about a call that is still running must not sit over the replica's face. */
+.lv-state {display:inline-flex;align-items:center;gap:.35rem;font-weight:650}
+.lv-setup,.lv-intro :is(h1,p),.lv-choice p,.lv-utterance>p {font-family:var(--font-ui)}
+.lv-setup .k-note {padding:.58rem .7rem;border:0;border-inline-start:3px solid var(--green-deep);background:var(--k-wash);margin:0}
+.lv-header .k-select-field label {white-space:nowrap}
+body :is(.lv-header,.lv-choice) button.keating-select.keating-select {background:transparent;color:var(--ink);border:0;border-radius:.1923rem;font: .6rem/1.4 var(--font-ui);box-shadow:none}
+html:has(.lv-page), html:has(.lv-overlay) {overflow-x:clip}
+.lv-choice .k-seg {border-color:var(--line)}
+.lv-choice .keating-select:focus-visible,.lv-header .keating-select:focus-visible {outline:2px solid var(--green-deep);outline-offset:-2px}
+.lv-footer button .k-busy-inline, .lv-footer button .k-busy-label {
+  min-height: 0; padding: 0; border: 0; background: transparent; color: inherit;
+}
+
 .lv-host-status.lv-host-notice {position:absolute;left:.48rem;bottom:.48rem;max-width:calc(100% - 8.5rem);margin:0}
-.lv-controls {position:relative;padding:.45rem 0;gap:.0962rem;border-bottom:1px solid var(--line-soft)}
-.lv-clock {margin-right:auto;gap:.35rem;font: .55rem var(--mono-body);font-variant-numeric:tabular-nums}
-.lv-clock time {white-space:nowrap}
-.lv-controls .lv-end {color:var(--destructive-foreground);background:var(--destructive);border-color:var(--destructive)}
-.lv-controls .lv-more {display:none}
-.lv-said {padding:.68rem 0}
-.lv-lines {max-height:32vh;overflow:auto}
-.lv-utterance {margin-bottom:.5rem}
-.lv-utterance p {margin:0;white-space:pre-wrap;overflow-wrap:anywhere}
-.lv-utterance .k-prose {font-size:.7rem}
-.lv-said .lv-footer {padding-top:.4rem;align-items:center}
-.lv-said .lv-footer>span {display:flex;align-items:center;gap:.24rem;font:.5rem/1.45 var(--mono-body);color:var(--ink-soft)}
-.lv-said .lv-footer .k-button {border:0;text-decoration:underline}
-.lv-call>.lv-failure,.lv-image {margin-top:.6rem}
-.lv-image img {height:3rem;width:3rem;object-fit:cover}
-.lv-image figcaption {overflow-wrap:anywhere}
 @media(max-width:600px) {
 	.lv-setup .lv-footer,.lv-choice .k-select-field,.lv-choice .lv-row {align-items:stretch;flex-direction:column}
 	.lv-choice .keating-select {max-width:100%;width:100%}
 	.lv-setup .lv-footer>.k-button {min-height:44px}
-	.lv-stage {height:clamp(11rem,34vh,15rem)}
-	.lv-controls .lv-extra {display:none}
-	.lv-controls .lv-more {display:block}
-	.lv-controls .k-icon,.lv-controls .k-button,.lv-header .k-icon {min-width:44px;min-height:44px}
-	.lv-clock {flex-wrap:wrap;row-gap:0}
-	.lv-header {gap:.24rem}
-	.lv-header .k-select-field {max-width:50%}
-	.lv-header .k-select-field label {position:absolute;clip-path:inset(50%);width:1px;height:1px;overflow:hidden}
-	.lv-header .keating-select {max-width:100%}
+	.lv-setup {padding-top:.77rem}
+	.lv-setup .lv-footer {flex-direction:row;flex-wrap:wrap;align-items:center}
+	.lv-setup .lv-footer > :last-child {margin-inline-start:auto}
 }
 @media(pointer:coarse) {
 	.lv-page :is(button,a.k-button),.lv-session :is(button,summary) {min-height:44px}
 	.lv-session .k-icon {min-width:44px}
 }
 @media(prefers-reduced-motion:no-preference) {
-	html:not([data-reduce-motion="true"]) :is(.lv-setup,.lv-call) {animation:lv-arrive .25s cubic-bezier(.2,.8,.2,1)}
+	html:not([data-reduce-motion="true"]) .lv-setup {animation:lv-arrive .25s cubic-bezier(.2,.8,.2,1)}
 }
 @keyframes lv-arrive {from {transform:translateY(4px)} to {transform:translateY(0)}}
-
-.lv-state {display:inline-flex;align-items:center;gap:.35rem;font-weight:650}
-.lv-setup,.lv-call,.lv-intro :is(h1,p),.lv-choice p,.lv-utterance>p {font-family:var(--font-ui)}
-.lv-utterance .k-prose p {font-family:var(--k-reading)}
-.lv-setup .k-note {padding:.58rem .7rem;border:0;border-inline-start:3px solid var(--green-deep);background:var(--k-wash);margin:0}
-.lv-header .k-select-field label {white-space:nowrap}
-body :is(.lv-header,.lv-choice) button.keating-select.keating-select {background:transparent;color:var(--ink);border:0;border-radius:.1923rem;font: .6rem/1.4 var(--font-ui);box-shadow:none}
-@media(max-width:360px) {
-	.lv-clock {display:grid;grid-template-columns:auto auto;column-gap:.2rem}
-	.lv-clock time {grid-column:2}
-	.lv-controls {gap:.18rem}
-}
-html:has(.lv-page), html:has(.lv-overlay) {overflow-x:clip}
-.lv-choice .k-seg {border-color:var(--line)}
-.lv-header > b {background:var(--card)}
-.lv-lines .k-empty {min-height:3.46rem;padding:.58rem}
-.lv-image {width:fit-content}
-.lv-image figcaption {background:var(--paper)}
-.lv-said .lv-footer button {white-space:nowrap}
-.lv-inset.k-grid {--line-soft:color-mix(in srgb,var(--phosphor-dim) 16%,transparent)}
-.lv-choice .keating-select:focus-visible,.lv-header .keating-select:focus-visible {outline:2px solid var(--green-deep);outline-offset:-2px}
-@media (max-width:600px) {
-  .lv-setup {padding-top:.77rem}
-  .lv-setup .lv-footer {flex-direction:row;flex-wrap:wrap;align-items:center}
-  .lv-setup .lv-footer > :last-child {margin-inline-start:auto}
-}
-@media (forced-colors:active) {
-  .lv-inset.k-grid {background-image:none}
-}
-html[data-fx=off] :is(.lv-inset,.lv-image).k-grid {background-image:none}
-html[data-fx=off] :is(.lv-intro,.lv-header).k-halftone::after {display:none}
-
-.lv-footer button .k-busy-inline, .lv-footer button .k-busy-label {
-  min-height: 0; padding: 0; border: 0; background: transparent; color: inherit;
-}
 @media (forced-colors:active), (prefers-reduced-motion:reduce) {
-  :is(.lv-intro,.lv-header).k-halftone::after {display:none}
-  :is(.lv-image,.lv-inset).k-grid {background-image:none}
+	.lv-intro.k-halftone::after {display:none}
+}
+html[data-fx=off] .lv-intro.k-halftone::after {display:none}
+
+/* ———————————————————————————————————————————————————————————————————————————
+   The call is a room. Keating Bot stands at the back of a felt desk; what it
+   shows you lies on glass beside it; what is being said runs along the desk's
+   front edge; the controls sit under that. Nothing here is a meter: the bot is
+   how you read the call, and two numbers from the audio (--lv-in for your
+   microphone, --lv-out for Keating's voice) tint the room so it answers sound.
+   ——————————————————————————————————————————————————————————————————————————— */
+.lv-overlay {position:fixed;inset:0;z-index:60;overflow:hidden;outline:0;background:var(--paper)}
+/* A band of screen-green light that runs just inside the edge of the room as it opens and closes. */
+.lv-overlay::after {content:"";position:absolute;z-index:9;left:var(--lv-ox,50%);top:var(--lv-oy,100%);width:calc(var(--lv-or,150vmax) * 2);aspect-ratio:1;border-radius:50%;pointer-events:none;
+	background:radial-gradient(closest-side,transparent 84%,rgb(75 227 136/.34) 95%,rgb(196 255 214/.9) 99.4%,transparent 100%);opacity:0;transform:translate(-50%,-50%) scale(0)}
+.lv-session {
+	--lv-wall:var(--paper);--lv-lamp:rgb(255 255 255/.7);--lv-felt:#1d4a31;--lv-on-felt:#f4efe2;
+	--lv-glass:rgb(250 247 240/.6);--lv-glass-strong:rgb(250 247 240/.9);--lv-glass-line:rgb(28 33 27/.16);--lv-glass-fill:rgb(255 255 255/.46);
+	--lv-in:0;--lv-out:0;
+	position:relative;isolation:isolate;height:100%;min-height:0;overflow:hidden;display:grid;grid-template-columns:minmax(0,1fr);grid-template-rows:auto minmax(0,1fr);background:var(--lv-wall)
+}
+html.dark .lv-session {
+	--lv-wall:#0b1410;--lv-lamp:rgb(75 227 136/.1);--lv-felt:#10291c;
+	--lv-glass:rgb(17 32 26/.58);--lv-glass-strong:rgb(14 26 21/.92);--lv-glass-line:rgb(75 227 136/.26);--lv-glass-fill:rgb(255 255 255/.05)
+}
+.lv-session[data-embedded] {--lv-wall:#0b1410;--lv-lamp:transparent}
+.lv-scene {position:absolute;inset:0;z-index:-1;background:radial-gradient(85% 68% at 50% 6%,var(--lv-lamp),transparent 72%),url(/textures/keating-paper.webp) 0 0/9.85rem,var(--lv-wall);background-blend-mode:normal,multiply,normal}
+
+.lv-header {position:relative;z-index:3;min-width:0;padding:.4rem .7rem;gap:.3rem;transition:margin .4s cubic-bezier(.2,.8,.2,1)}
+.lv-header .k-select-field {min-width:0;flex:0 1 auto}
+.lv-header .keating-select {overflow:hidden}
+.lv-clock {margin-right:auto;gap:.35rem;padding:.16rem .5rem;border:1px solid var(--lv-glass-line);border-radius:999px;background:var(--lv-glass);font: .55rem var(--mono-body);font-variant-numeric:tabular-nums;white-space:nowrap}
+.lv-header .k-icon {border-radius:50%}
+.lv-header .k-icon[aria-pressed=true] {background:var(--lv-glass);box-shadow:inset 0 0 0 1px var(--lv-glass-line)}
+.lv-session[data-embedded] .lv-header {color:var(--lv-on-felt);--ink:var(--lv-on-felt)}
+
+.lv-call {position:relative;min-height:0;display:grid;grid-template-columns:minmax(0,1fr) minmax(0,0fr);grid-template-rows:minmax(0,1fr) auto auto;column-gap:0;
+	padding:0 clamp(.6rem,3vw,1.4rem) calc(.62rem + env(safe-area-inset-bottom));
+	transition:grid-template-columns .5s cubic-bezier(.2,.8,.2,1),grid-template-rows .5s cubic-bezier(.2,.8,.2,1),margin .4s cubic-bezier(.2,.8,.2,1)}
+.lv-session[data-board] .lv-call {grid-template-columns:minmax(0,1fr) minmax(0,1.15fr);column-gap:clamp(.6rem,2.5vw,1.6rem)}
+/* The light at the desk's front edge comes up with the learner's voice: you are being heard. */
+.lv-call::after {content:"";position:absolute;z-index:1;inset:auto -2rem 0;height:8rem;pointer-events:none;
+	background:radial-gradient(62% 100% at 50% 100%,rgb(140 255 170/.55),transparent 74%);opacity:var(--lv-in)}
+
+.lv-stage {grid-column:1;grid-row:1;position:relative;z-index:0;container-type:size;min-height:0;display:grid;justify-items:center;align-content:end;--lv-bot:min(86cqh,94cqw,21rem)}
+/* The desk. It belongs to the stage so its far edge always passes behind the bot's legs, wherever
+   the layout puts the bot, and it runs out past every edge of the room. */
+.lv-stage::before {content:"";position:absolute;z-index:-1;left:-150vw;right:-150vw;top:calc(100% - 2.1rem - var(--lv-bot) * .34);height:220vh;
+	background:linear-gradient(to bottom,rgb(0 0 0/.36),transparent 8rem),url(/textures/recall-felt-v1.webp) center top/19.7rem,var(--lv-felt);
+	box-shadow:inset 0 1px 0 rgb(255 255 255/.2)}
+.lv-session[data-embedded] .lv-stage::before {display:none}
+.lv-session[data-embedded] .lv-stage {align-content:stretch;justify-items:stretch}
+.lv-hosted,.lv-remote {position:absolute;inset:0}
+.lv-hosted {display:grid;place-items:center}
+.lv-remote {width:100%;height:100%}
+.lv-host-status {position:relative;padding:.18rem .28rem;background:rgb(8 20 13/.5);color:var(--lv-on-felt);font: .5rem/1.4 var(--mono-body)}
+
+.lv-character {position:relative;width:var(--lv-bot);aspect-ratio:1}
+/* A glow behind the bot's head that swells with its own voice. */
+.lv-character::before {content:"";position:absolute;left:50%;top:32%;width:92%;aspect-ratio:1;border-radius:50%;pointer-events:none;
+	background:radial-gradient(closest-side,rgb(75 227 136/.5),transparent);
+	transform:translate(-50%,-50%) scale(calc(.8 + var(--lv-out) * .32));opacity:calc(.2 + var(--lv-out) * .55)}
+.lv-character-shadow {position:absolute;left:50%;top:92.5%;width:56%;height:9%;transform:translate(-50%,-50%);border-radius:50%;background:radial-gradient(closest-side,rgb(0 0 0/.55),transparent);transition:opacity .35s}
+.lv-character-sprite {position:absolute;inset:0;display:block;transform-origin:50% 92%;transform:scale(calc(1 + var(--lv-out) * .014));transition:opacity .35s}
+.lv-character-sprite .keating-bot {width:100%;height:100%}
+.lv-rig {position:absolute;inset:0;width:100%;height:100%;opacity:0;transition:opacity .35s}
+.lv-character[data-renderer=rig] .lv-rig {opacity:1}
+.lv-character[data-renderer=rig] :is(.lv-character-sprite,.lv-character-shadow) {opacity:0}
+/* The sprite's mouth runs only while Keating is audible, so it stops between words. */
+.lv-session[data-voiced=false] .lv-character[data-state=speaking] .keating-bot__sprite {animation-play-state:paused}
+
+.lv-plate {position:relative;display:flex;flex-wrap:wrap;justify-content:center;align-content:start;align-items:center;gap:.3rem;min-height:2.1rem;padding-top:.42rem}
+.lv-speaker,.lv-tool {padding:.14rem .5rem;border-radius:999px;background:rgb(8 20 13/.46);color:var(--lv-on-felt);font: .5rem/1.4 var(--mono-body)}
+.lv-speaker {letter-spacing:.065em;text-transform:uppercase}
+.lv-tool {max-width:100%;min-height:0;border:0}
+
+/* Glass: what Keating puts up, and anything else that floats over the room. */
+.lv-board {grid-column:2;grid-row:1;position:relative;z-index:2;align-self:center;justify-self:start;min-width:0;width:min(100%,24rem);max-height:calc(100% - .6rem);overflow:auto;
+	border:1px solid var(--lv-glass-line);border-radius:.42rem;background:var(--lv-glass);-webkit-backdrop-filter:blur(16px) saturate(1.2);backdrop-filter:blur(16px) saturate(1.2);
+	box-shadow:0 .7rem 2rem rgb(0 0 0/.24),inset 0 1px 0 rgb(255 255 255/.4);--card:var(--lv-glass-fill);--paper:var(--lv-glass-fill)}
+.lv-board-bar {display:flex;align-items:center;gap:.4rem;min-height:1.6rem;padding:.2rem .3rem .2rem .7rem;border-bottom:1px solid var(--lv-glass-line)}
+.lv-board-bar>.k-eyebrow {margin-right:auto}
+.lv-board-pager {display:flex;align-items:center;gap:.32rem;font:.5rem/1 var(--mono-body);font-variant-numeric:tabular-nums;white-space:nowrap}
+.lv-board-live {position:absolute;clip-path:inset(50%);width:1px;height:1px;overflow:hidden}
+.lv-board-card {padding:.7rem .8rem .8rem;min-width:0;overflow-x:auto}
+.lv-flash {display:grid;gap:.5rem}
+.lv-flash>.lv-row>span {font:.5rem/1.4 var(--mono-body);color:var(--ink-soft);font-variant-numeric:tabular-nums}
+.lv-flash-face {min-height:5.4rem;padding:.8rem .85rem;border:1px solid var(--lv-glass-line);border-radius:.3rem;background:var(--lv-glass-fill);font-size:.8rem;display:grid;align-content:center;gap:.55rem}
+.lv-flash-back {padding-top:.55rem;border-top:1px dashed var(--line);color:var(--green-deep)}
+
+/* The learner's own camera or shared screen, and anything they have handed over. */
+.lv-yours {position:absolute;z-index:3;left:clamp(.6rem,3vw,1.4rem);bottom:calc(3.7rem + env(safe-area-inset-bottom));display:grid;gap:.4rem;justify-items:start;pointer-events:none}
+.lv-pip {display:none;position:relative;width:clamp(6.5rem,20vw,11rem);overflow:hidden;border:1px solid rgb(255 255 255/.28);border-radius:.42rem;background:#06100b;box-shadow:0 .5rem 1.4rem rgb(0 0 0/.36)}
+.lv-pip[data-on=true] {display:block}
+.lv-pip video {display:block;width:100%;max-height:8rem;object-fit:cover}
+.lv-session[data-share=screen] .lv-pip {width:clamp(8rem,26vw,15rem)}
+.lv-session[data-share=screen] .lv-pip video {object-fit:contain;max-height:10rem}
+.lv-pip span {position:absolute;left:.3rem;bottom:.3rem;padding:.08rem .32rem;border-radius:.2rem;background:rgb(0 0 0/.58);color:#fff;font: .45rem/1.5 var(--mono-body)}
+.lv-image {width:fit-content;padding:.25rem .5rem .25rem .25rem;border:1px solid var(--lv-glass-line);border-radius:.42rem;background:var(--lv-glass);-webkit-backdrop-filter:blur(12px);backdrop-filter:blur(12px)}
+.lv-image img {height:3rem;width:3rem;object-fit:cover;border-radius:.25rem}
+.lv-image figcaption {overflow-wrap:anywhere}
+
+.lv-notices {position:absolute;z-index:4;top:.1rem;left:50%;transform:translateX(-50%);width:min(100% - 1.2rem,30rem);max-height:78%;overflow:auto;display:grid;gap:.4rem}
+.lv-notices:empty {display:none}
+.lv-notices .lv-failure {border-radius:.3rem;background:color-mix(in srgb,var(--destructive) 7%,var(--lv-glass-strong));box-shadow:0 .5rem 1.6rem rgb(0 0 0/.22)}
+
+/* What is being said, at the front edge of the desk. Only the last few lines: the box is anchored
+   to its bottom, so a long answer scrolls up out of it instead of pushing the room around. */
+.lv-captions {grid-column:1 / -1;grid-row:2;position:relative;z-index:2;justify-self:center;width:min(100%,32rem);min-height:2.4rem;max-height:4.9rem;overflow:hidden;
+	display:flex;flex-direction:column;justify-content:flex-end;padding:.25rem .4rem 0;text-align:center;color:var(--lv-on-felt);--ink:var(--lv-on-felt);text-shadow:0 1px 3px rgb(0 0 0/.4)}
+.lv-captions[hidden] {display:none}
+.lv-captions .lv-utterance {margin:0}
+.lv-captions .k-eyebrow {color:color-mix(in srgb,var(--lv-on-felt) 68%,transparent)}
+.lv-captions .lv-utterance p {margin:0;font-size:.7rem;line-height:1.42;color:var(--lv-on-felt);white-space:pre-wrap;overflow-wrap:anywhere}
+.lv-captions .k-prose {color:var(--lv-on-felt)}
+.lv-hint {margin:0;color:color-mix(in srgb,var(--lv-on-felt) 78%,transparent);font-size:.6rem}
+
+.lv-controls {grid-column:1 / -1;grid-row:3;position:relative;z-index:2;justify-self:center;gap:.26rem;margin-top:.5rem;padding:.28rem;border:1px solid rgb(255 255 255/.16);border-radius:999px;
+	background:rgb(8 20 13/.5);-webkit-backdrop-filter:blur(14px);backdrop-filter:blur(14px);box-shadow:0 .5rem 1.4rem rgb(0 0 0/.3)}
+.lv-controls>span {display:flex}
+.lv-controls .k-icon {width:1.85rem;height:1.85rem;min-width:44px;min-height:44px;border:0;border-radius:50%;background:rgb(255 255 255/.12);color:var(--lv-on-felt)}
+.lv-controls .k-icon:hover:not(:disabled) {background:rgb(255 255 255/.22)}
+.lv-controls .k-icon[aria-pressed=true] {background:var(--lv-on-felt);color:#12301f}
+.lv-controls .k-icon:disabled {opacity:.45}
+.lv-controls .lv-end {min-height:44px;margin-left:.2rem;padding-inline:.85rem;border-radius:999px;color:var(--destructive-foreground);background:var(--destructive);border-color:var(--destructive)}
+.lv-controls .lv-more {display:none}
+
+/* The whole transcript, on a pane that slides in from the side. */
+.lv-said {position:absolute;z-index:5;top:0;right:0;bottom:0;width:min(21rem,100%);display:grid;grid-template-rows:auto minmax(0,1fr) auto auto;gap:.3rem;
+	padding:.5rem .7rem calc(.6rem + env(safe-area-inset-bottom));border-left:1px solid var(--lv-glass-line);background:var(--lv-glass-strong);
+	-webkit-backdrop-filter:blur(18px);backdrop-filter:blur(18px);box-shadow:-.6rem 0 1.8rem rgb(0 0 0/.16)}
+.lv-said[hidden] {display:none}
+.lv-lines {min-height:0;overflow:auto}
+.lv-lines .k-empty {min-height:3.46rem;padding:.58rem}
+.lv-utterance {margin-bottom:.5rem}
+.lv-utterance p {margin:0;white-space:pre-wrap;overflow-wrap:anywhere}
+.lv-utterance .k-prose {font-size:.7rem}
+.lv-utterance .k-prose p {font-family:var(--k-reading)}
+.lv-said .lv-footer>span {display:flex;align-items:center;gap:.24rem;font:.5rem/1.45 var(--mono-body);color:var(--ink-soft)}
+
+@media(min-width:761px) {
+	.lv-session[data-said] :is(.lv-call,.lv-header) {margin-right:min(21rem,42vw)}
+}
+/* Narrow: the bot steps back to the top of the desk and the card lies in front of it. */
+@media(max-width:760px) {
+	/* The card takes the height it needs, up to a little over half the room; the bot has the rest. */
+	.lv-call,.lv-session[data-board] .lv-call {grid-template-columns:minmax(0,1fr);grid-template-rows:minmax(6.5rem,1fr) fit-content(56%) auto auto;column-gap:0}
+	.lv-board {grid-column:1;grid-row:2;align-self:start;justify-self:center;width:100%;max-height:100%}
+	.lv-captions {grid-row:3;max-height:3.6rem}
+	.lv-controls {grid-row:4}
+	.lv-yours {left:auto;right:.6rem;top:.2rem;bottom:auto;justify-items:end}
+	.lv-pip,.lv-session[data-share=screen] .lv-pip {width:5.6rem}
+	.lv-said {top:auto;left:0;width:auto;height:min(72%,30rem);border-left:0;border-top:1px solid var(--lv-glass-line);border-radius:.6rem .6rem 0 0}
+	.lv-controls .lv-extra {display:none}
+	.lv-controls .lv-more {display:block}
+	.lv-header {gap:.2rem;padding-inline:.5rem}
+	.lv-header .k-select-field {flex:1 1 0;max-width:none}
+	.lv-header .k-select-field label {position:absolute;clip-path:inset(50%);width:1px;height:1px;overflow:hidden}
+	.lv-header .keating-select {max-width:100%}
+	.lv-header .k-icon {min-width:44px;min-height:44px}
+}
+@media(max-width:360px) {
+	.lv-controls {gap:.14rem}
+	.lv-clock time {display:none}
+}
+
+/* Coming in and going out. The room opens out of the button that started the call and closes back
+   into it; the desk rises, the bot hops up onto it, and the rest settles in after. */
+@keyframes lv-open {from {clip-path:circle(0 at var(--lv-ox,50%) var(--lv-oy,100%))} to {clip-path:circle(var(--lv-or,150vmax) at var(--lv-ox,50%) var(--lv-oy,100%))}}
+@keyframes lv-close {from {clip-path:circle(var(--lv-or,150vmax) at var(--lv-ox,50%) var(--lv-oy,100%))} to {clip-path:circle(0 at var(--lv-ox,50%) var(--lv-oy,100%))}}
+/* The band keeps pace with the edge because both run from nothing to the same radius on the same curve. */
+@keyframes lv-ring-open {from {transform:translate(-50%,-50%) scale(0);opacity:1} 60% {opacity:.9} to {transform:translate(-50%,-50%) scale(1);opacity:0}}
+@keyframes lv-ring-close {from {transform:translate(-50%,-50%) scale(1);opacity:0} 40% {opacity:.9} to {transform:translate(-50%,-50%) scale(0);opacity:1}}
+@keyframes lv-desk-in {from {transform:translateY(18vh)} to {transform:none}}
+@keyframes lv-bot-in {from {transform:translateY(42%) scale(.84);opacity:0} to {transform:none;opacity:1}}
+@keyframes lv-rise {from {transform:translateY(.5rem);opacity:0} to {transform:none;opacity:1}}
+@keyframes lv-card-in {from {transform:translateX(-1.4rem) scale(.95);opacity:0} to {transform:none;opacity:1}}
+@keyframes lv-card-down {from {transform:translateY(-1rem) scale(.96);opacity:0} to {transform:none;opacity:1}}
+@keyframes lv-pane-in {from {transform:translateX(1.2rem);opacity:0} to {transform:none;opacity:1}}
+@media(prefers-reduced-motion:no-preference) {
+	html:not([data-reduce-motion="true"]) .lv-overlay {animation:lv-open .72s cubic-bezier(.3,.6,.3,1) backwards}
+	html:not([data-reduce-motion="true"]) .lv-overlay::after {animation:lv-ring-open .72s cubic-bezier(.3,.6,.3,1) backwards}
+	html:not([data-reduce-motion="true"]) .lv-overlay[data-closing] {animation:lv-close .36s cubic-bezier(.55,0,.85,.35) forwards}
+	html:not([data-reduce-motion="true"]) .lv-overlay[data-closing]::after {animation:lv-ring-close .36s cubic-bezier(.55,0,.85,.35) forwards}
+	html:not([data-reduce-motion="true"]) .lv-stage::before {animation:lv-desk-in .75s .1s cubic-bezier(.2,.8,.2,1) backwards}
+	html:not([data-reduce-motion="true"]) .lv-character {animation:lv-bot-in .75s .3s cubic-bezier(.2,1.25,.35,1) backwards}
+	html:not([data-reduce-motion="true"]) :is(.lv-header,.lv-plate,.lv-captions,.lv-controls) {animation:lv-rise .45s .55s cubic-bezier(.2,.8,.2,1) backwards}
+	html:not([data-reduce-motion="true"]) .lv-board {animation:lv-card-in .44s cubic-bezier(.2,.9,.25,1) backwards}
+	html:not([data-reduce-motion="true"]) .lv-board-card:not([hidden]) {animation:lv-arrive .22s cubic-bezier(.2,.8,.2,1)}
+	html:not([data-reduce-motion="true"]) .lv-said:not([hidden]) {animation:lv-pane-in .3s cubic-bezier(.2,.8,.2,1)}
+	html:not([data-reduce-motion="true"]) .lv-pip[data-on=true] {animation:lv-rise .3s cubic-bezier(.2,.8,.2,1)}
+}
+@media(prefers-reduced-motion:no-preference) and (max-width:760px) {
+	html:not([data-reduce-motion="true"]) .lv-board {animation-name:lv-card-down}
+}
+@media(prefers-reduced-motion:reduce) {
+	.lv-call,.lv-header {transition:none}
+}
+html[data-reduce-motion="true"] :is(.lv-call,.lv-header) {transition:none}
+/* Effects off, or a system that asks for plain colours: no textures, no blur, solid panes. */
+html[data-fx=off] .lv-scene {background:var(--lv-wall)}
+html[data-fx=off] .lv-stage::before {background:var(--lv-felt)}
+html[data-fx=off] :is(.lv-board,.lv-controls,.lv-said,.lv-image) {-webkit-backdrop-filter:none;backdrop-filter:none}
+html[data-fx=off] .lv-session {--lv-glass:var(--card);--lv-glass-strong:var(--card)}
+@media (forced-colors:active) {
+	.lv-scene,.lv-stage::before {background:Canvas}
+	.lv-call::after,.lv-character::before {display:none}
+	.lv-captions,.lv-speaker,.lv-tool,.lv-controls .k-icon {color:CanvasText;text-shadow:none}
+	:is(.lv-board,.lv-controls,.lv-said,.lv-clock,.lv-speaker,.lv-tool) {background:Canvas;border:1px solid CanvasText}
+}
+
+.lv-chest:not([hidden]) {position:absolute;display:flex;transform:translate(-50%,-50%);z-index:1}
+.lv-chest button {width:clamp(28px,6cqw,44px);height:36px;cursor:pointer;border:0;background:transparent;padding:0;border-radius:9px;touch-action:manipulation}
+.lv-chest button:focus-visible {outline:2px solid currentColor;outline-offset:1px}
+.lv-chest button:is(:hover,:focus-visible)::after {content:"";display:block;width:8px;height:8px;border-radius:50%;margin-left:auto;margin-right:3px;box-shadow:0 0 10px 3px #b1ffab}
+.lv-chest button + button:is(:hover,:focus-visible)::after {margin-left:3px;margin-right:auto}
+
+.lv-boots {position:absolute;z-index:1;left:34%;bottom:6%;width:32%;height:15%;min-height:32px;border:0;padding:0;border-radius:16px;background:transparent;cursor:pointer;touch-action:manipulation}
+.lv-boots:focus-visible {outline:2px solid currentColor;outline-offset:3px}
+@media (hover:hover) {
+	.lv-boots:hover {box-shadow:inset 0 -5px 8px -5px #b1ffab}
 }
