@@ -18,7 +18,7 @@ import { createNotOrganicCheckout, createNotOrganicSubscriptionCheckout } from "
 import { availableCreditPacks, formatCreditBalance, normalizeCreditWallet, type CreditWallet } from "../notorganic-provider/credit-wallet";
 import { KEATING_PERSONAL_PLAN, subscriptionAvailable, subscriptionCheckoutEnabled } from "../notorganic-provider/plans";
 import { KEATING_SUBSCRIBER_BENEFITS } from "../notorganic-provider/subscriber-benefits";
-import { purchaseWaitlistUrl } from "../notorganic-provider/purchase-waitlist";
+import { purchaseWaitlistEntryUrl } from "../notorganic-provider/purchase-waitlist";
 import { PROVIDER_CREDENTIALS_CHANGED_EVENT } from "../keating/model-prefs";
 import "./public-pages.css";
 import "./pricing-page.css";
@@ -152,8 +152,8 @@ export function Pricing() {
 	useEffect(() => {
 		const selected = new URLSearchParams(window.location.search).get("pack");
 		const pack = NOTORGANIC_PACKS.find(item => item.id === selected);
-		if (pack && !checkoutConfigured) window.location.assign(purchaseWaitlistUrl("credits", pack.id));
-	}, [checkoutConfigured]);
+		if (pack && !checkoutConfigured) window.location.assign(purchaseWaitlistEntryUrl("credits", pack.id, Boolean(providerSession)));
+	}, [checkoutConfigured, providerSession]);
 	useSeo({
 		title: "Pricing — Keating",
 		description: "Keating is free with your own API keys. Personal is $25 per month with $5 hosted credit. One-time top-ups start at $10.",
@@ -232,7 +232,7 @@ export function Pricing() {
 		if (action === "balance_error") { void refreshWallet(); return; }
 		recordPackIntent(pack);
 		if (!publicClient || action === "waitlist" || action === "unavailable") {
-			window.location.assign(purchaseWaitlistUrl("credits", pack.id));
+			window.location.assign(purchaseWaitlistEntryUrl("credits", pack.id, Boolean(providerSession)));
 			return;
 		}
 		checkoutPending.current = true;
@@ -345,7 +345,7 @@ export function Pricing() {
 							<li>Includes ${KEATING_PERSONAL_PLAN.monthlyCreditUsd} in hosted AI credit each month.</li>
 							<li>Unused monthly credit rolls forward one billing cycle.</li>
 						</ul>
-						{planAction === "waitlist" ? <a className="pricing-button pricing-button--outline" href={purchaseWaitlistUrl("subscription", KEATING_PERSONAL_PLAN.id)}>Join the Personal waitlist<KeatingGlyph name="ext" size={17} /></a> : <button type="button" className="pricing-button" disabled={pendingPack !== null || planAction === "loading" || planAction === "unavailable"} onClick={() => void (planAction === "balance_error" ? refreshWallet() : buySubscription())}>{planAction === "loading" ? "Checking availability…" : planAction === "balance_error" ? "Retry checking availability" : planAction === "unavailable" ? "Couldn't check availability" : pendingPack === KEATING_PERSONAL_PLAN.id ? "Opening…" : providerSession ? "Choose Personal" : "Connect for Personal"}<KeatingGlyph name="right" size={17} /></button>}
+						{planAction === "waitlist" ? <a className="pricing-button pricing-button--outline" href={purchaseWaitlistEntryUrl("subscription", KEATING_PERSONAL_PLAN.id, Boolean(providerSession))}>Join the Personal waitlist<KeatingGlyph name="ext" size={17} /></a> : <button type="button" className="pricing-button" disabled={pendingPack !== null || planAction === "loading" || planAction === "unavailable"} onClick={() => void (planAction === "balance_error" ? refreshWallet() : buySubscription())}>{planAction === "loading" ? "Checking availability…" : planAction === "balance_error" ? "Retry checking availability" : planAction === "unavailable" ? "Couldn't check availability" : pendingPack === KEATING_PERSONAL_PLAN.id ? "Opening…" : providerSession ? "Choose Personal" : "Connect for Personal"}<KeatingGlyph name="right" size={17} /></button>}
 						{billingError?.offerId === KEATING_PERSONAL_PLAN.id && <p className="pricing-error" role="alert">{billingError.message}</p>}
 					</section>
 				</div>
@@ -362,7 +362,7 @@ export function Pricing() {
 							return <article key={pack.id} className={`pricing-pack${pack.popular ? " pricing-pack--featured" : ""}`}>
 							<h3 data-glyph-host><KeatingGlyph name="card" size={18} />{pack.label}</h3>
 							<p className="pricing-pack-amount"><strong><span>$</span>{pack.priceUsd}</strong> <span className="pricing-pack-unit">of hosted AI credit</span></p>
-							{action === "waitlist" || action === "unavailable" ? <a className={`pricing-button${pack.popular ? "" : " pricing-button--outline"}`} href={purchaseWaitlistUrl("credits", pack.id)} onClick={() => recordPackIntent(pack)}>Join waitlist for ${pack.priceUsd} credit<KeatingGlyph name="ext" size={17} /></a> : <button type="button" className={`pricing-button${pack.popular ? "" : " pricing-button--outline"}`} disabled={pendingPack !== null || action === "loading"} onClick={() => void buyPack(pack)}>{pendingPack === pack.id ? (providerSession ? "Opening checkout…" : "Opening sign-in…") : action === "loading" ? "Checking availability…" : action === "balance_error" ? `Retry for ${pack.label}` : pricingWaitlistCta(pack, pricingVariant)}<KeatingGlyph name="right" size={17} /></button>}
+							{action === "waitlist" || action === "unavailable" ? <a className={`pricing-button${pack.popular ? "" : " pricing-button--outline"}`} href={purchaseWaitlistEntryUrl("credits", pack.id, Boolean(providerSession))} onClick={() => recordPackIntent(pack)}>Join waitlist for ${pack.priceUsd} credit<KeatingGlyph name="ext" size={17} /></a> : <button type="button" className={`pricing-button${pack.popular ? "" : " pricing-button--outline"}`} disabled={pendingPack !== null || action === "loading"} onClick={() => void buyPack(pack)}>{pendingPack === pack.id ? (providerSession ? "Opening checkout…" : "Opening sign-in…") : action === "loading" ? "Checking availability…" : action === "balance_error" ? `Retry for ${pack.label}` : pricingWaitlistCta(pack, pricingVariant)}<KeatingGlyph name="right" size={17} /></button>}
 							{billingError?.offerId === pack.id && <p className="pricing-error" role="alert">{billingError.message}</p>}
 							</article>; })}
 					</div>

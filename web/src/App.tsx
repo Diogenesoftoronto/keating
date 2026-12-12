@@ -82,6 +82,10 @@ const Pricing = APP_ONLY ? () => null : lazyRouteComponent(
   () => loadRouteChunk(() => import("./pages/Pricing")),
   "Pricing",
 );
+const PurchaseWaitlist = lazyRouteComponent(
+  () => loadRouteChunk(() => import("./pages/PurchaseWaitlist")),
+  "PurchaseWaitlist",
+);
 const NotOrganicCallback = lazyRouteComponent(
   () => loadRouteChunk(() => import("./pages/NotOrganicCallback")),
   "NotOrganicCallback",
@@ -311,6 +315,12 @@ const privacyRoute = createRoute({
   component: Privacy,
 });
 
+const purchaseWaitlistRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: "/waitlist/join",
+  component: PurchaseWaitlist,
+});
+
 const pricingRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: "/pricing",
@@ -417,6 +427,7 @@ const routeTree = rootRoute.addChildren([
   sharedSessionRoute,
   oauthCallbackRoute,
   notOrganicCallbackRoute,
+  purchaseWaitlistRoute,
   learningProfileRoute,
   publicProfileRoute,
   selfPacedIndexRoute,
