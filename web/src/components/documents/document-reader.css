@@ -1,0 +1,80 @@
+/* A stored document: page list, the page as the file shows it, and the text read from it.
+   Wide screens put page and text side by side; narrow ones show one at a time. */
+.document-reader {
+  width: min(1180px, 96vw);
+  height: min(900px, 92dvh);
+  max-width: none;
+  max-height: none;
+  /* The app's reset zeroes margins, which would park a modal dialog in the top-left corner. */
+  inset: 0;
+  margin: auto;
+  padding: 0;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--paper);
+  color: var(--ink);
+  font: 15px/1.5 var(--font-ui);
+  overflow: hidden;
+}
+.document-reader[open] { display: grid; grid-template-rows: auto auto auto minmax(0, 1fr) auto; }
+.document-reader:focus { outline: none; }
+.document-reader::backdrop { background: color-mix(in srgb, var(--ink) 38%, transparent); }
+.document-reader * { box-sizing: border-box; }
+
+.document-reader__header { display: flex; align-items: center; gap: 10px; padding: 10px 10px 10px 16px; border-bottom: 1px solid var(--line); background: var(--paper-deep, var(--card)); }
+.document-reader__title { display: grid; flex: 1; min-width: 0; gap: 1px; }
+.document-reader__title h2 { margin: 0; overflow: hidden; font: 600 16px/1.3 var(--font-ui); text-overflow: ellipsis; white-space: nowrap; }
+.document-reader__title select { max-width: 100%; justify-self: start; padding: 2px 4px; border: 1px solid var(--line); border-radius: 4px; background: var(--paper); color: var(--ink); font: 600 15px/1.3 var(--font-ui); }
+.document-reader__title p { margin: 0; color: var(--ink-soft); font: 400 12px/1.4 var(--mono-body); }
+.document-reader__actions { display: flex; flex: none; gap: 2px; }
+.document-reader__actions .k-icon { width: 36px; height: 36px; }
+
+.document-reader__banner { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 16px; padding: 8px 16px; border-bottom: 1px solid var(--line); background: color-mix(in srgb, var(--green) 8%, var(--paper)); font-size: 14px; }
+.document-reader__banner .k-button { min-height: 32px; padding-inline: 12px; font-size: 13px; }
+.document-reader__notice { margin: 0; padding: 6px 16px; border-bottom: 1px solid var(--line); color: var(--ink-soft); font-size: 13px; }
+.document-reader__empty { margin: 0; padding: 28px 20px; color: var(--ink-soft); }
+.document-reader > .k-busy { grid-row: 4; }
+.document-reader > .document-reader__empty { grid-row: 4; }
+
+.document-reader__body { grid-row: 4; display: grid; grid-template-columns: 56px minmax(0, 1fr) minmax(0, 1fr); min-height: 0; }
+.document-reader__switch { display: none; }
+.document-reader__pages { min-height: 0; border-right: 1px solid var(--line); overflow-y: auto; scrollbar-width: thin; }
+.document-reader__pages ol { display: grid; gap: 2px; margin: 0; padding: 8px 6px; list-style: none; }
+.document-reader__pages button {
+  position: relative; width: 100%; height: 34px; padding: 0; border: 1px solid transparent; border-radius: 4px;
+  background: none; color: var(--ink-soft); font: 500 13px/1 var(--mono-body); cursor: pointer;
+}
+.document-reader__pages button:hover { background: color-mix(in srgb, var(--ink) 6%, transparent); color: var(--ink); }
+.document-reader__pages button[aria-current] { border-color: var(--ink); background: var(--card); color: var(--ink); }
+.document-reader__pages button:focus-visible { outline: 2px solid var(--green-deep); outline-offset: 1px; }
+/* A dot marks pages read from a scan; a ring marks scans not read yet. */
+.document-reader__pages button:not([data-source="text"])::after { position: absolute; top: 4px; right: 4px; width: 6px; height: 6px; border: 1.5px solid var(--green-deep); border-radius: 50%; content: ""; }
+.document-reader__pages button[data-source="ocr"]::after { background: var(--green-deep); }
+
+.document-reader__original { min-height: 0; padding: 16px; border-right: 1px solid var(--line); background: color-mix(in srgb, var(--ink) 5%, var(--paper)); overflow: auto; }
+.document-reader__sheet { position: relative; width: 100%; max-width: 760px; margin: 0 auto; background: #fff; box-shadow: 0 0 0 1px color-mix(in srgb, var(--ink) 16%, transparent), 3px 3px 0 color-mix(in srgb, var(--ink) 10%, transparent); }
+.document-reader__sheet canvas { display: block; width: 100%; height: 100%; }
+.document-reader__line { position: absolute; border: 1px solid color-mix(in srgb, #1d7a46 80%, transparent); background: color-mix(in srgb, #1d7a46 10%, transparent); }
+.document-reader__line[data-unsure] { border-color: #b4540a; border-style: dashed; background: color-mix(in srgb, #b4540a 14%, transparent); }
+
+.document-reader__text { min-width: 0; min-height: 0; padding: 14px 22px 28px; overflow: auto; }
+.document-reader__source { margin: 0 0 10px; color: var(--ink-soft); font: 400 12px/1.4 var(--mono-body); }
+.document-reader__text .document-reader__empty { padding: 12px 0; }
+
+.document-reader__footer { grid-row: 5; display: flex; flex-wrap: wrap; justify-content: space-between; gap: 2px 16px; padding: 7px 16px; border-top: 1px solid var(--line); color: var(--ink-soft); font: 400 12px/1.4 var(--mono-body); }
+.document-reader__footer a { color: inherit; text-decoration: underline; text-underline-offset: 2px; }
+
+@media (max-width: 820px) {
+  .document-reader { width: 100vw; height: 100dvh; max-width: 100vw; max-height: 100dvh; border: 0; border-radius: 0; }
+  .document-reader__body { grid-template-columns: minmax(0, 1fr); grid-template-rows: auto auto minmax(0, 1fr); }
+  .document-reader__pages { border-right: 0; border-bottom: 1px solid var(--line); overflow: auto hidden; }
+  .document-reader__pages ol { display: flex; padding: 6px 10px; }
+  .document-reader__pages button { width: 44px; height: 44px; flex: none; }
+  .document-reader__switch { display: flex; gap: 0; padding: 8px 16px 0; }
+  .document-reader__switch button { flex: 1; min-height: 44px; border: 1px solid var(--ink); background: var(--card); color: var(--ink); font: 500 14px/1 var(--mono-body); }
+  .document-reader__switch button + button { border-left: 0; }
+  .document-reader__switch button[aria-checked="true"] { background: var(--ink); color: var(--paper); }
+  .document-reader__body[data-side="text"] .document-reader__original,
+  .document-reader__body[data-side="page"] .document-reader__text { display: none; }
+  .document-reader__original { border-right: 0; }
+}

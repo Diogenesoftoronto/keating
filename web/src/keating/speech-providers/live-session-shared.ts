@@ -19,6 +19,14 @@ import type { LiveSpeechToolCall } from "../speech";
 
 export type LiveProviderId = "openai" | "google" | "tavus";
 
+/** Delivery only. Each provider keeps its own permissions, tools and lesson context. */
+export const LIVE_VOICE_DIRECTION = [
+	"Speak as Keating, a small robot with a young adult voice and a teacher's warmth. Use the learner's language and requested pace.",
+	"Give consonants a crisp edge and let a little wonder lift the key word. Keep the rhythm natural, with no sound effects.",
+	"When an idea clicks, name the detail the learner noticed. A dry aside is welcome when it helps. Be gentle with mistakes.",
+	"Let one vivid question land, then stop and give the learner room to think.",
+].join(" ");
+
 export function randomId(prefix: string): string {
 	const id = typeof crypto !== "undefined" && typeof crypto.randomUUID === "function"
 		? crypto.randomUUID()

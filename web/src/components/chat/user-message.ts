@@ -9,7 +9,7 @@ import type { KeatingAudioContent } from "../../keating/flue/conversation";
 import { modelSupportsAudio } from "../../lib/provider-models";
 import { recordingHasTranscript } from "../../lib/recording-transcripts";
 import { serializeQuotedTurn, type PassageQuote } from "../../keating/passage-quote";
-import { ATTACHMENT_PREVIEW_FIELD, attachmentPreviewOf } from "../../keating/attachment-text";
+import { ATTACHMENT_DOCUMENT_FIELD, ATTACHMENT_PREVIEW_FIELD, attachmentDocumentOf, attachmentPreviewOf } from "../../keating/attachment-text";
 
 export type PromptContent = TextContent | ImageContent | KeatingAudioContent;
 
@@ -58,9 +58,15 @@ export function contentFromAppendMessage(message: AppendMessage): PromptContent[
   for (const attachment of message.attachments ?? []) {
     for (const part of attachment.content ?? []) {
       if (part.type === "text" && part.text.trim()) {
-        // A drawn first page stays with the saved turn for display; providers read `text` only.
+        // A drawn first page and the stored document's id stay with the saved turn for display; providers read `text` only.
         const preview = attachmentPreviewOf(part);
-        content.push(preview ? { type: "text", text: part.text, [ATTACHMENT_PREVIEW_FIELD]: preview } as TextContent : { type: "text", text: part.text });
+        const document = attachmentDocumentOf(part);
+        content.push({
+          type: "text",
+          text: part.text,
+          ...(preview ? { [ATTACHMENT_PREVIEW_FIELD]: preview } : {}),
+          ...(document ? { [ATTACHMENT_DOCUMENT_FIELD]: document } : {}),
+        } as TextContent);
       } else if (part.type === "image") {
         const image = dataUrlToImageContent(part.image);
         if (image) content.push(image);

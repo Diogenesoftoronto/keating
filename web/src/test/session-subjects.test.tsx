@@ -42,3 +42,13 @@ for (const Surface of [SessionBrowserDesktop, SessionBrowserSheet]) {
     expect(empty).toContain("Clear filters");
   });
 }
+
+test("a language gets its own chip and long subject names are shortened", () => {
+  const mixed = [session("a", "French for a weekend"), session("b", "Japanese: particles"), session("c", "The human nervous system")];
+  const html = renderToStaticMarkup(<SessionBrowserSheet onFork={done} onLoad={done}
+    store={{ ...store, items: mixed, roots: buildSessionTree(mixed) }} />);
+  expect(html).toMatch(/data-subject="french"[^>]*>.*?<\/span>French<b>1<\/b>/);
+  expect(html).toMatch(/data-subject="japanese"[^>]*>.*?<\/span>Japanese<b>1<\/b>/);
+  expect(html).toMatch(/title="Human Anatomy &amp; Physiology"[^>]*>.*?<\/span>Anatomy<b>1<\/b>/);
+  expect(html).not.toContain("Language Learning");
+});

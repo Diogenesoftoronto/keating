@@ -14,6 +14,7 @@ import {
 	type SpeechSynthesisResult,
 } from "../speech";
 import { liveSpeechModelsFor } from "../live-models";
+import { meterOutputStream } from "../live-output-level";
 import { withApiRetry } from "../api-retry";
 import { negotiateProviderCapabilities } from "../providers";
 import {
@@ -23,6 +24,7 @@ import {
 import {
 	createRealtimeCanonicalBridge,
 	createToolFollowUpBatch,
+	LIVE_VOICE_DIRECTION,
 	jsonRecord,
 	parseToolArguments,
 	protocolError as sharedProtocolError,
@@ -85,7 +87,7 @@ export function buildRealtimeSessionConfig(
 			},
 		},
 		...(supportsReasoningEffort(settings.model) ? { reasoning: { effort: settings.reasoningEffort } } : {}),
-		...(instructions ? { instructions } : {}),
+		instructions: [instructions, LIVE_VOICE_DIRECTION].filter(Boolean).join("\n\n"),
 		...(tools.length > 0 ? {
 			tools: tools.map((tool) => ({ type: "function", ...tool })),
 			tool_choice: "auto",
@@ -130,6 +132,18 @@ export function realtimeImageItem(dataUrl: string): Record<string, unknown> {
 			type: "message",
 			role: "user",
 			content: [{ type: "input_image", image_url: dataUrl }],
+		},
+	};
+}
+
+/** A typed learner turn. The caller follows it with `response.create` so the model answers it. */
+export function realtimeTextItem(text: string): Record<string, unknown> {
+	return {
+		type: "conversation.item.create",
+		item: {
+			type: "message",
+			role: "user",
+			content: [{ type: "input_text", text }],
 		},
 	};
 }
@@ -188,6 +202,7 @@ const LIVE_OUTPUT_KEY = "openai-realtime:live";
 const SYNTH_OUTPUT_KEY = "openai-realtime:speech";
 
 const REALTIME_VOICES = [
+	"verse",
 	"alloy",
 	"ash",
 	"ballad",
@@ -197,7 +212,6 @@ const REALTIME_VOICES = [
 	"marin",
 	"sage",
 	"shimmer",
-	"verse",
 ];
 
 function cleanRealtimeVoice(value: string | undefined): string {
@@ -485,6 +499,7 @@ async function startLiveSession(
 	}
 
 	let micStream: MediaStream | null = null;
+	let stopOutputMeter = () => {};
 	const lifecycle = createLiveSessionLifecycle({
 		signal,
 		onState,
@@ -501,6 +516,7 @@ async function startLiveSession(
 		},
 	});
 	lifecycle.addCleanup(() => {
+		stopOutputMeter();
 		try { pc.close(); } catch {}
 		micStream?.getTracks().forEach((track) => track.stop());
 		releaseSpeechOutput(LIVE_OUTPUT_KEY);
@@ -521,6 +537,9 @@ async function startLiveSession(
 			// A refused play() is surfaced as a "tap to enable sound" block by
 			// playSpeechElement; swallowing it left a healthy-looking mute session.
 			void playSpeechElement(LIVE_OUTPUT_KEY, audioEl);
+			// The element plays the track; this only listens, so the live stage can follow the voice.
+			stopOutputMeter();
+			stopOutputMeter = meterOutputStream(getAudioContext(), event.streams[0]);
 		}
 	};
 	pc.addEventListener("connectionstatechange", () => {
@@ -801,6 +820,14 @@ async function startLiveSession(
 			} catch (error) {
 				throw new Error("OpenAI Realtime could not accept the image payload.", { cause: error });
 			}
+		},
+		async sendText(text: string) {
+			const said = text.trim();
+			if (!said) return;
+			await waitForRealtimeDataChannel(dataChannel, signal);
+			if (lifecycle.state === "closed") throw new Error("The Realtime session is closed.");
+			dataChannel.send(JSON.stringify(realtimeTextItem(said)));
+			dataChannel.send(JSON.stringify({ type: "response.create" }));
 		},
 		async stop() {
 			lifecycle.close("cancelled");

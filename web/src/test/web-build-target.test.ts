@@ -7,12 +7,12 @@ describe("application build assets", () => {
     expect(isApplicationPublicAsset("private-client-metadata.json")).toBe(false);
   });
   test("keeps assets required by chat, activities, status and local runtimes", () => {
-    for (const path of ["brand/logo-lockup-compact.avif", "brand/mascot-full.avif", "brand/stop-motion-v1/keatingbot-body-thinking.avif", "brand/bot-status-v1/loading.avif", "brand/keatingbot-insufficient-funds-v3.png", "textures/recall-felt-v1.webp", "vendor/strudel-web-1.3.0/index.js", "needle-wasm/needle.wasm", "pwa-192x192.png", "favicon.svg", "sw-update-reload.js"]) {
+    for (const path of ["brand/logo-lockup-compact.avif", "brand/mascot-full.avif", "brand/stop-motion-v1/keatingbot-body-thinking.avif", "brand/bot-status-v1/loading.avif", "brand/keatingbot-insufficient-funds-v3.png", "textures/recall-felt-v1.webp", "vendor/strudel-web-1.3.0/index.js", "needle-wasm/needle.wasm", "models/keating-bot/manifest.json", "models/keating-bot/keating-bot.glb", "models/keating-bot/meshy-trial.manifest.json", "pwa-192x192.png", "favicon.svg", "sw-update-reload.js"]) {
       expect(isApplicationPublicAsset(path)).toBe(true);
     }
   });
   test("excludes video, reports, tutorials, downloads and source artwork", () => {
-    for (const path of ["tapes/launch.mp4", "posters/launch.jpg", "reports/evaluation.json", "tutorial/chat.webp", "downloads/installer.deb", "landing/hero.png", "brand/masters/source.png", "brand/mascot-full.png", "keating-metaharness.pdf", "sitemap.xml"]) {
+    for (const path of ["tapes/launch.mp4", "posters/launch.jpg", "reports/evaluation.json", "tutorial/chat.webp", "downloads/installer.deb", "landing/hero.png", "brand/masters/source.png", "brand/mascot-full.png", "keating-metaharness.pdf", "sitemap.xml", "models/keating-bot/source.glb"]) {
       expect(isApplicationPublicAsset(path)).toBe(false);
     }
   });

@@ -4,10 +4,11 @@ import { KeatingGlyph } from "../design-system/glyphs";
 import type { UseSessionsResult } from "../hooks/use-sessions";
 import type { SessionMetadata } from "../types/session";
 import { categorize, type CategoryKey, type CategoryMeta } from "./session-card-visuals";
+import { SubjectEmblem } from "./session-emblems/SubjectEmblem";
 import { useSessionLibrarySections } from "./use-session-library-sections";
 
 export function shortSubject(subject: CategoryMeta) {
-  return subject.key === "cs" ? "CS" : subject.label;
+  return subject.short ?? subject.label;
 }
 
 export function countSessionSubjects(items: SessionMetadata[]) {
@@ -18,7 +19,8 @@ export function countSessionSubjects(items: SessionMetadata[]) {
     if (entry) entry.count++;
     else counts.set(subject.key, { subject, count: 1 });
   }
-  return Array.from(counts.values()).sort((a, b) => a.subject.label.localeCompare(b.subject.label));
+  // In the order of the names the chips show, so "Anatomy" is not filed under H for "Human Anatomy".
+  return Array.from(counts.values()).sort((a, b) => shortSubject(a.subject).localeCompare(shortSubject(b.subject)));
 }
 
 export function sessionsInSubject(store: Pick<UseSessionsResult, "flatResults" | "items">, subject: CategoryKey | null) {
@@ -47,7 +49,7 @@ export function SessionSubjectChips({ library, total }: { library: SubjectContro
     <Chip as="button" count={total} selected={library.subject === null} onClick={() => library.select(null)}>All</Chip>
     {library.subjects.map(({ subject, count }) =>
       <Chip as="button" key={subject.key} title={subject.label} count={count} selected={library.subject === subject.key} onClick={() => library.select(subject.key)}>
-        <span className="session-entry__category-dot" style={{ background: subject.accent }} aria-hidden="true" />
+        <SubjectEmblem subject={subject} size={18} bare />
         {shortSubject(subject)}
       </Chip>)}
   </div>;

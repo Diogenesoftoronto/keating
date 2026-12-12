@@ -1,0 +1,25 @@
+{
+	"version": 1,
+	"name": "Keating Bot",
+	"model": "keating-bot.glb",
+	"clips": {
+		"arriving": "Greet",
+		"connecting": "Connect",
+		"idle": "Idle",
+		"listening": "Listen",
+		"thinking": "Think",
+		"speaking": "Talk",
+		"presenting": "Present",
+		"watching": "Watch",
+		"celebrating": "Celebrate",
+		"troubled": "Troubled",
+		"leaving": "Goodbye"
+	},
+	"nodes": {
+		"head": "Head",
+		"faceScreen": "FaceScreen",
+		"antenna": "Antenna",
+		"earLeft": "EarLeft",
+		"earRight": "EarRight"
+	}
+}

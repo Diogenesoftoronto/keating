@@ -12,7 +12,7 @@ import { describeLiveModel, isLiveProviderId, liveModelsFor, recommendedLiveMode
 import { gptLiveMaxCostMicrousd } from "../keating/speech-providers/gpt-live";
 import { GptLiveConsentSettings } from "../components/GptLiveConsentSettings";
 import { getProviderApiKey } from "../lib/provider-models";
-import { liveCredentialProvider } from "../components/live/use-live-session";
+import { liveBoardSupported, liveCredentialProvider } from "../components/live/use-live-session";
 import { useSeo } from "../hooks/useSeo";
 import {
 	beginNotOrganicAuthorization,
@@ -139,6 +139,9 @@ export function Live() {
 		: liveTier.video ? "Voice stays on. You can turn camera or screen sharing on or off during the conversation."
 		: liveTier.image ? "Add an image once the conversation starts. This model accepts still images, but it does not receive live video."
 		: "This session uses audio only. Choose a provider with visual input to share images or video.";
+	const board = liveBoardSupported(settings.providerId)
+		? "Keating can put notes, steps, quick checks and flashcards on a board while you talk."
+		: null;
 
 	return <div className="lv-page">
 		<AppBar back={{ label: "Conversation", to: "/chat" }} title="Live with Keating" />
@@ -171,7 +174,7 @@ export function Live() {
 				<div className="lv-choice"><div className="lv-row"><b>Start with</b>
 					<Segmented label="Start with" value={startMode} options={startOptions(!providerHostedLive && liveTier.video)}
 						onChange={value => update(value === "voice" ? {videoEnabled: false} : {videoEnabled: true, videoSource: value})} />
-				</div><p>{hint}</p></div>
+				</div><p>{hint}</p>{board && <p>{board}</p>}</div>
 			</div>
 			<Note data-glyph-host glyph="info"><strong>What is kept</strong>
 				<p>Your transcript is saved to this conversation when you end.</p>

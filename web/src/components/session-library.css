@@ -747,12 +747,12 @@ dialog.session-library .session-library__more {
    a sans title over one line of metadata, a green bar on the open session, hairlines instead of boxes.
    Row actions stay visible here because there is no hover. */
 dialog.session-library { --session-quiet: var(--ink-faint); background: var(--paper-deep); color: var(--ink); font-family: var(--font-ui); }
-dialog.session-library .session-library__header { align-items: center; padding: calc(env(safe-area-inset-top) + 10px) 6px 6px 16px; }
+dialog.session-library .session-library__header { align-items: center; gap: 8px; padding: calc(env(safe-area-inset-top) + 4px) 6px 2px 16px; }
 dialog.session-library .session-library__heading h2 { font: 700 17px/1.2 var(--mono-display); letter-spacing: -0.01em; }
 dialog.session-library .session-library__icon-button { border-radius: 4px; color: var(--ink-soft); }
 dialog.session-library .session-library__icon-button:hover { background: transparent; color: var(--ink); }
 dialog.session-library .session-library__icon-button svg { width: 15px; height: 15px; }
-dialog.session-library .session-library__tools { padding: 0; }
+dialog.session-library .session-library__tools { padding: 0 0 2px; }
 dialog.session-library .session-library__search-row { gap: 8px; padding: 0 16px; }
 dialog.session-library .session-library__search { height: 44px; border: 1px solid var(--line); border-radius: 4px; background: var(--paper); color: var(--ink-faint); }
 dialog.session-library .session-library__search:focus-within { outline: 2px solid var(--green-deep); outline-offset: 1px; }
@@ -760,12 +760,17 @@ dialog.session-library .session-library__search svg { width: 15px; height: 15px;
 dialog.session-library .session-library__search input { font: 16px/1.3 var(--font-ui); color: var(--ink); }
 dialog.session-library .session-library__new,
 dialog.session-library .session-library__new:hover { width: 44px; min-width: 44px; height: 44px; min-height: 44px; border-radius: 4px; background: var(--ink); color: var(--paper); --glyph-accent: var(--phosphor); }
-dialog.session-library .session-subjects { flex-wrap: nowrap; gap: 6px; padding: 10px 16px 0; overflow-x: auto; scrollbar-width: none; }
+/* One line of subjects that scrolls sideways and fades where it runs off. The bottom padding and the margin that
+   takes it back leave room for a focused chip's outline inside the scrolling box. */
+dialog.session-library .session-subjects { display: flex; align-items: center; flex-wrap: nowrap; gap: 5px; padding: 8px 30px 4px 16px; margin-bottom: -4px; overflow-x: auto; overscroll-behavior-x: contain; scrollbar-width: none; -webkit-mask: linear-gradient(90deg, #000 calc(100% - 26px), transparent); mask: linear-gradient(90deg, #000 calc(100% - 26px), transparent); }
 dialog.session-library .session-subjects::-webkit-scrollbar { display: none; }
-dialog.session-library .session-subjects .k-chip { flex: none; gap: 5px; height: 30px; min-height: 30px; min-width: 0; padding: 0 9px; font: 12px/1 var(--mono-body); }
+dialog.session-library .session-subjects .k-chip { flex: none; gap: 4px; height: 28px; min-height: 28px; min-width: 0; padding: 0 8px; font: 12px/1 var(--mono-body); }
 dialog.session-library .session-subjects .k-chip b { font-weight: 500; opacity: .65; }
 dialog.session-library .session-entry__category-dot { width: 7px; height: 7px; border-radius: 1px; }
-dialog.session-library .session-library__browse-row { min-height: 0; padding: 10px 16px 4px; }
+/* The status sits in the header, between the title and the close button. */
+dialog.session-library .session-library__heading { flex: none; }
+dialog.session-library .session-library__browse-row { flex: 1; flex-wrap: nowrap; justify-content: flex-end; gap: 2px; min-width: 0; min-height: 0; padding: 0; }
+dialog.session-library .session-library__browse-row[data-quiet] p { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 dialog.session-library .session-library__browse-row p { font: 10.5px/1.4 var(--mono-body); color: var(--ink-faint); }
 dialog.session-library .session-library__browse-row button { color: var(--ink); font: 11px/1.4 var(--mono-body); text-decoration: underline; text-underline-offset: 2px; }
 dialog.session-library .session-library__scroll { padding-inline: 0; }
@@ -823,3 +828,22 @@ dialog.session-library .session-family__branch::before { top: 26px; background: 
 :is(dialog.session-library, .session-panel) .session-entry .session-entry__meta svg { display: inline-block; vertical-align: -2px; margin-right: 3px; }
 :is(dialog.session-library, .session-panel) .session-entry .session-entry__meta .session-entry__context { margin-left: 5px; }
 :is(dialog.session-library, .session-panel) .session-entry .session-entry__meta .session-entry__context::before { content: none; }
+
+/* ── Subject emblem ───────────────────────────────────────────────────────
+   A root row leads with its subject's emblem; the title and the metadata line share the second column.
+   Forks keep the plain column and their colour dot. The open session's leading bar takes the subject's colour,
+   so the bar and the emblem say the same thing. */
+.session-entry .session-entry__open:has(> .subject-emblem),
+:is(dialog.session-library, .session-panel) .session-entry .session-entry__open:has(> .subject-emblem) {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  column-gap: 10px;
+  align-content: center;
+}
+.session-entry__open > .subject-emblem { grid-row: 1 / span 2; align-self: center; }
+.session-entry[data-active] { box-shadow: inset .15rem 0 var(--session-accent, var(--primary)); }
+:is(dialog.session-library, .session-panel) .session-entry[data-active] { border-left-color: var(--session-accent, var(--green)); }
+.session-subjects .subject-emblem { margin-inline-start: -1px; }
+:is(dialog.session-library, .session-panel) .session-entry .session-entry__meta .session-entry__pinned { margin-left: 4px; }
+/* The artifact note is plain text on this line; a filled chip shows as a stray block where the line is cut off. */
+:is(dialog.session-library, .session-panel) .session-entry .session-entry__meta > .session-entry__artifact { background: none; }

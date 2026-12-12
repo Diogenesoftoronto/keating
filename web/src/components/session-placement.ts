@@ -15,6 +15,11 @@ export interface SessionPlacementState {
   version: 1;
   /** Root session id → when it was pinned (ISO). */
   pinned: Record<string, string>;
+  /**
+   * Pinned root ids in the learner's own order, top first. Pins made before
+   * ordering existed are absent here and follow in the order they were pinned.
+   */
+  pinnedOrder: string[];
   /** Root session id → when the learner moved it to Earlier (ISO). */
   earlier: Record<string, string>;
   /** Root session id → when the learner moved it back to Recent (ISO). Blocks the 14-day rule. */
@@ -23,20 +28,39 @@ export interface SessionPlacementState {
   earlierOpen: boolean;
 }
 
+export type SessionSection = "pinned" | "recent" | "earlier";
+
+/** Where a dragged family lands. `index` counts the other pinned families above it. */
+export type SessionDropTarget =
+  | { section: "pinned"; index: number }
+  | { section: "recent" }
+  | { section: "earlier" };
+
 export type SessionPlacementAction =
-  | { type: "pin"; id: string }
+  /** Pin at the end, or at `index` among the other pins. Pinning a pinned family again only moves it. */
+  | { type: "pin"; id: string; index?: number }
   | { type: "unpin"; id: string }
   | { type: "moveToEarlier"; id: string }
   | { type: "moveToRecent"; id: string }
+  /** Take a family out of Pinned or Earlier. `keep` also exempts it from the 14-day rule. */
+  | { type: "placeInRecent"; id: string; keep: boolean }
   | { type: "forget"; id: string }
   | { type: "setEarlierOpen"; open: boolean };
-
-export type SessionSection = "pinned" | "recent" | "earlier";
 
 type StorageLike = Pick<Storage, "getItem" | "setItem">;
 
 export function emptySessionPlacement(): SessionPlacementState {
-  return { version: 1, pinned: {}, earlier: {}, kept: {}, earlierOpen: false };
+  return { version: 1, pinned: {}, pinnedOrder: [], earlier: {}, kept: {}, earlierOpen: false };
+}
+
+/** Every pinned id, top first: the learner's order, then unordered pins by when they were pinned. */
+export function pinnedSessionOrder(state: Pick<SessionPlacementState, "pinned" | "pinnedOrder">): string[] {
+  const ordered = [...new Set(state.pinnedOrder)].filter((id) => id in state.pinned);
+  const placed = new Set(ordered);
+  const rest = Object.keys(state.pinned)
+    .filter((id) => !placed.has(id))
+    .sort((left, right) => state.pinned[left].localeCompare(state.pinned[right]) || left.localeCompare(right));
+  return [...ordered, ...rest];
 }
 
 function stringRecord(value: unknown): Record<string, string> {
@@ -58,9 +82,13 @@ export function readSessionPlacement(storage: StorageLike | undefined): SessionP
       return emptySessionPlacement();
     }
     const value = parsed as Record<string, unknown>;
+    const pinned = stringRecord(value.pinned);
+    const order = Array.isArray(value.pinnedOrder) ? value.pinnedOrder.filter((id): id is string => typeof id === "string") : [];
     return {
       version: 1,
-      pinned: stringRecord(value.pinned),
+      pinned,
+      // Storage written before ordering existed has no list; this fills it in.
+      pinnedOrder: pinnedSessionOrder({ pinned, pinnedOrder: order }),
       earlier: stringRecord(value.earlier),
       kept: stringRecord(value.kept),
       earlierOpen: value.earlierOpen === true,
@@ -86,6 +114,11 @@ function without(record: Record<string, string>, id: string): Record<string, str
   return next;
 }
 
+function withoutPin(state: SessionPlacementState, id: string): Pick<SessionPlacementState, "pinned" | "pinnedOrder"> {
+  if (!(id in state.pinned)) return { pinned: state.pinned, pinnedOrder: state.pinnedOrder };
+  return { pinned: without(state.pinned, id), pinnedOrder: pinnedSessionOrder(state).filter((entry) => entry !== id) };
+}
+
 export function reduceSessionPlacement(
   state: SessionPlacementState,
   action: SessionPlacementAction,
@@ -93,23 +126,43 @@ export function reduceSessionPlacement(
 ): SessionPlacementState {
   const at = new Date(now).toISOString();
   switch (action.type) {
-    case "pin":
-      return { ...state, pinned: { ...state.pinned, [action.id]: at }, earlier: without(state.earlier, action.id) };
+    case "pin": {
+      const wasPinned = action.id in state.pinned;
+      const current = pinnedSessionOrder(state);
+      const others = current.filter((id) => id !== action.id);
+      // A second pin without a position leaves the family where it is.
+      const wanted = action.index ?? (wasPinned ? current.indexOf(action.id) : others.length);
+      const index = Math.max(0, Math.min(others.length, Math.trunc(wanted)));
+      if (wasPinned && current[index] === action.id) return state;
+      return {
+        ...state,
+        pinned: wasPinned ? state.pinned : { ...state.pinned, [action.id]: at },
+        pinnedOrder: [...others.slice(0, index), action.id, ...others.slice(index)],
+        earlier: without(state.earlier, action.id),
+      };
+    }
     case "unpin":
-      return { ...state, pinned: without(state.pinned, action.id) };
+      return { ...state, ...withoutPin(state, action.id) };
     case "moveToEarlier":
       return {
         ...state,
-        pinned: without(state.pinned, action.id),
+        ...withoutPin(state, action.id),
         earlier: { ...state.earlier, [action.id]: at },
         kept: without(state.kept, action.id),
       };
     case "moveToRecent":
       return { ...state, earlier: without(state.earlier, action.id), kept: { ...state.kept, [action.id]: at } };
+    case "placeInRecent":
+      return {
+        ...state,
+        ...withoutPin(state, action.id),
+        earlier: without(state.earlier, action.id),
+        kept: action.keep ? { ...state.kept, [action.id]: at } : state.kept,
+      };
     case "forget":
       return {
         ...state,
-        pinned: without(state.pinned, action.id),
+        ...withoutPin(state, action.id),
         earlier: without(state.earlier, action.id),
         kept: without(state.kept, action.id),
       };
@@ -154,7 +207,10 @@ export interface SessionSections {
   earlier: SessionTreeNode[];
 }
 
-/** Split recency-sorted fork-tree roots into sections without splitting a family. */
+/**
+ * Split recency-sorted fork-tree roots into sections without splitting a family.
+ * Recent and Earlier keep recency order; Pinned follows the learner's own order.
+ */
 export function buildSessionSections(
   roots: SessionTreeNode[],
   state: SessionPlacementState,
@@ -163,7 +219,63 @@ export function buildSessionSections(
 ): SessionSections {
   const sections: SessionSections = { pinned: [], recent: [], earlier: [] };
   for (const root of roots) sections[sessionSection(root, state, now, activeSessionId)].push(root);
+  if (sections.pinned.length > 1) {
+    const position = new Map(pinnedSessionOrder(state).map((id, index) => [id, index]));
+    sections.pinned.sort((left, right) => (position.get(left.session.id) ?? 0) - (position.get(right.session.id) ?? 0));
+  }
   return sections;
+}
+
+/** What a drop would do to a family that sits in `from`, in words the row can show. Null changes nothing. */
+export type SessionDropVerb = "pin" | "reorder" | "unpin" | "toRecent" | "toEarlier";
+
+/** `position` is where the family already sits in Pinned, when it does. */
+export function sessionDropVerb(from: SessionSection, target: SessionDropTarget, position?: number): SessionDropVerb | null {
+  if (target.section === "pinned") {
+    if (from !== "pinned") return "pin";
+    return position === undefined || position === target.index ? null : "reorder";
+  }
+  if (target.section === from) return null;
+  if (target.section === "earlier") return "toEarlier";
+  return from === "pinned" ? "unpin" : "toRecent";
+}
+
+export interface DropZoneBox {
+  section: SessionSection;
+  top: number;
+  bottom: number;
+}
+
+export interface PinnedFamilyBox {
+  id: string;
+  top: number;
+  bottom: number;
+}
+
+/**
+ * The drop a pointer at `y` means. `zones` are the sections on screen and
+ * `pinned` the pinned families, both top to bottom in one coordinate space.
+ * A pointer between or beyond zones takes the nearest one, so a drop is never lost.
+ */
+export function resolveSessionDropTarget(
+  y: number,
+  zones: readonly DropZoneBox[],
+  pinned: readonly PinnedFamilyBox[],
+  draggedId: string,
+): SessionDropTarget | null {
+  let nearest: DropZoneBox | undefined;
+  let distance = Infinity;
+  for (const zone of zones) {
+    const gap = y < zone.top ? zone.top - y : y > zone.bottom ? y - zone.bottom : 0;
+    if (gap < distance) {
+      nearest = zone;
+      distance = gap;
+    }
+  }
+  if (!nearest) return null;
+  if (nearest.section !== "pinned") return { section: nearest.section };
+  const others = pinned.filter((family) => family.id !== draggedId);
+  return { section: "pinned", index: others.filter((family) => y > (family.top + family.bottom) / 2).length };
 }
 
 export interface EarlierPage {

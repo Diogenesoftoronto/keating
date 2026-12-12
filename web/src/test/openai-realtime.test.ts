@@ -10,6 +10,7 @@ import {
 	realtimeFunctionOutput,
 	realtimeHistoryItem,
 	realtimeImageItem,
+	realtimeTextItem,
 	waitForRealtimeDataChannel,
 } from "../keating/speech-providers/openai-realtime";
 
@@ -87,6 +88,17 @@ describe("OpenAI Realtime 2.1 payloads", () => {
 		expect(item.item.content).toEqual([
 			{ type: "input_image", image_url: "data:image/jpeg;base64,AAAA" },
 		]);
+	});
+
+	it("sends a tapped board answer as a learner's text turn", () => {
+		expect(realtimeTextItem("On the board, the learner chose: Its direction.") as any).toEqual({
+			type: "conversation.item.create",
+			item: {
+				type: "message",
+				role: "user",
+				content: [{ type: "input_text", text: "On the board, the learner chose: Its direction." }],
+			},
+		});
 	});
 
 	it("waits for the Realtime data channel instead of dropping an early image", async () => {

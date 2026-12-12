@@ -21,6 +21,7 @@
         "@keating/agent-runtime": "file:../packages/agent-runtime",
         "@keating/learner-contracts": "file:../packages/learner-contracts",
         "@keating/runtime-config": "file:../packages/runtime-config",
+        "@llamaindex/liteparse-wasm": "2.23.3",
         "@opentelemetry/api": "^1.9.1",
         "@opentelemetry/exporter-trace-otlp-proto": "^0.222.0",
         "@opentelemetry/resources": "^2.11.0",
@@ -631,6 +632,8 @@
     "@keating/learner-contracts": ["@keating/learner-contracts@file:../packages/learner-contracts", {}],
 
     "@keating/runtime-config": ["@keating/runtime-config@file:../packages/runtime-config", {}],
+
+    "@llamaindex/liteparse-wasm": ["@llamaindex/liteparse-wasm@2.23.3", "", {}, "sha512-dYIzQ8zthJkN9Cwth7B9kP0a04vLWOp6Q+UvSk30WlZ3qUgbo/hBgV2N+Pz7/tOKRxRi8MCwgvw+wrBO5p93kA=="],
 
     "@mermaid-js/parser": ["@mermaid-js/parser@2.0.0", "", { "dependencies": { "@chevrotain/types": "~11.1.2" } }, "sha512-K8BeapFUfrfxbRAUQAG5oBOCwo1+bNWzaVnPxTCutkfrTBn6T/j91FIhqxWJ32SUeQ9T3iy1zcmPZ5ROZEvDrg=="],
 

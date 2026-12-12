@@ -13,6 +13,8 @@ import { KeatingBot } from "../KeatingBot";
 import { RecordingWaveform } from "../RecordingWaveform";
 import { ErrorDiagnosticsActions } from "../ErrorDiagnosticsActions";
 import LiveConversation from "../live/LiveConversation";
+import LiveRoom from "../live/LiveRoom";
+import type { LiveBoardCard } from "../../keating/live-board";
 import { liveCredentialProvider, useLiveSession } from "../live/use-live-session";
 import { rememberRecordingTranscript } from "../../lib/recording-transcripts";
 import { getProviderApiKey } from "../../lib/provider-models";
@@ -47,7 +49,7 @@ export function SpeechComposerControl({
   expanded: boolean;
   onExpandedChange: (expanded: boolean) => void;
   onRecordingChange?: (recording: boolean) => void;
-  onConversationComplete: (turns: LiveTranscriptTurn[]) => void | Promise<void>;
+  onConversationComplete: (turns: LiveTranscriptTurn[], board: LiveBoardCard[]) => void | Promise<void>;
   onRequestCredential?: (provider: string) => Promise<boolean>;
 }) {
   const composer = useAui().composer;
@@ -62,6 +64,9 @@ export function SpeechComposerControl({
   const [audioError, setAudioError] = useState("");
   const retryAudioRef = useRef<Blob | null>(null);
   const [liveOpen, setLiveOpen] = useState(false);
+  // Where the call opens from and closes back into: the centre of the button that started it.
+  const liveButtonRef = useRef<HTMLButtonElement>(null);
+  const liveOriginRef = useRef<{ x: number; y: number } | null>(null);
   const [forceStt, setForceStt] = useState(false);
   const recorderRef = useRef<MicRecorder | null>(null);
   const recordingPromiseRef = useRef<Promise<MicRecorder> | null>(null);
@@ -120,6 +125,7 @@ export function SpeechComposerControl({
       // has no transient user activation to spend, and the learner can turn
       // sharing on from inside the session.
       pendingLiveVideoRef.current = null;
+      liveOriginRef.current = null;
       void primeSpeechAudio().catch(() => {});
       setLiveOpen(true);
     };
@@ -224,6 +230,8 @@ export function SpeechComposerControl({
     } else {
       pendingLiveVideoRef.current = null;
     }
+    const button = liveButtonRef.current?.getBoundingClientRect();
+    liveOriginRef.current = button && button.width > 0 ? { x: button.left + button.width / 2, y: button.top + button.height / 2 } : null;
     setLiveOpen(true);
   };
 
@@ -259,6 +267,7 @@ export function SpeechComposerControl({
           <LiveVoiceOverlay
             onClose={() => { setLiveOpen(false); window.dispatchEvent(new Event("keating:live-overlay-closed")); }}
             onConversationComplete={onConversationComplete}
+            origin={liveOriginRef.current}
             initialVideoPromise={pendingLiveVideoRef.current}
             onOpenSettings={(tab) => {
               window.dispatchEvent(
@@ -324,6 +333,7 @@ export function SpeechComposerControl({
           <KeatingGlyph name="mic" size={15} />
         </button>
         <button
+          ref={liveButtonRef}
           type="button"
           onClick={activateVoice}
           title="Start a live conversation"
@@ -449,9 +459,12 @@ function LiveVoiceOverlay({
   onFallback,
   initialVideoPromise,
   onOpenSettings,
+  origin,
 }: {
+  /** The point on screen the room opens out of and closes back into. Omitted: the bottom edge. */
+  origin?: { x: number; y: number } | null;
   onClose: () => void;
-  onConversationComplete: (turns: LiveTranscriptTurn[]) => void | Promise<void>;
+  onConversationComplete: (turns: LiveTranscriptTurn[], board: LiveBoardCard[]) => void | Promise<void>;
   onFallback: () => void;
   initialVideoPromise?: Promise<VideoCaptureHandle | null> | null;
   onOpenSettings?: (tab: "providers" | "speech") => void;
@@ -464,28 +477,19 @@ function LiveVoiceOverlay({
     ? diagnosticsSummaryForFailure(session.failure, "live session")
     : undefined;
 
-  // Ending is the learner's decision, so the surface closes only once the
-  // session has flushed its transcript into the chat.
-  useEffect(() => {
-    if (session.phase === "ended") onClose();
-  }, [session.phase, onClose]);
-
   // Escape ends the call rather than abandoning an open microphone.
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
-      if (event.key === "Escape") session.end();
+      if (event.key === "Escape" && session.phase !== "ended") session.end();
     };
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
   }, [session]);
 
+  // Ending is the learner's decision, so the room closes only once the session
+  // has flushed its transcript into the chat.
   return (
-    <div
-      role="dialog"
-      aria-modal="true"
-      aria-label="Live voice conversation"
-      className="lv-overlay"
-    >
+    <LiveRoom origin={origin} ended={session.phase === "ended"} onClosed={onClose}>
       <LiveConversation
         diagnostics={liveDiagnosticsSummary && <ErrorDiagnosticsActions summary={liveDiagnosticsSummary} />}
         session={session}
@@ -493,7 +497,6 @@ function LiveVoiceOverlay({
         onOpenSettings={onOpenSettings}
         onUseDictation={onFallback}
       />
-
-    </div>
+    </LiveRoom>
   );
 }

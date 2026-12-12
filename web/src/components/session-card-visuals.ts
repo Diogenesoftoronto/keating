@@ -5,6 +5,25 @@ import type { KeatingStorage } from "../keating/storage";
  * so the categorisation + sizing logic stays unit-testable.
  */
 
+/** A language someone is learning. Each is a subject of its own, so French is not filed with Japanese. */
+export type LanguageKey =
+	| "spanish"
+	| "french"
+	| "german"
+	| "italian"
+	| "portuguese"
+	| "english"
+	| "dutch"
+	| "russian"
+	| "greek"
+	| "latin"
+	| "turkish"
+	| "arabic"
+	| "hindi"
+	| "chinese"
+	| "japanese"
+	| "korean";
+
 export type CategoryKey =
 	| "science"
 	| "math"
@@ -33,11 +52,14 @@ export type CategoryKey =
 	| "literature"
 	| "creative-writing"
 	| "language-learning"
+	| LanguageKey
 	| "general";
 
 export interface CategoryMeta {
 	key: CategoryKey;
 	label: string;
+	/** A shorter name for narrow places such as a filter chip or a row's fact line. */
+	short?: string;
 	/** Accent hex used to tint the hero band gradient (theme-agnostic via opacity). */
 	accent: string;
 }
@@ -47,31 +69,49 @@ const CATEGORY_META: Record<CategoryKey, CategoryMeta> = {
 	math: { key: "math", label: "Math", accent: "#2563eb" },
 	physics: { key: "physics", label: "Physics", accent: "#4f46e5" },
 	chemistry: { key: "chemistry", label: "Chemistry", accent: "#0891b2" },
-	astronomy: { key: "astronomy", label: "Astronomy & Space", accent: "#1e40af" },
-	"earth-science": { key: "earth-science", label: "Earth Science", accent: "#0d9488" },
-	"materials-science": { key: "materials-science", label: "Materials Science", accent: "#9333ea" },
+	astronomy: { key: "astronomy", label: "Astronomy & Space", short: "Astronomy", accent: "#1e40af" },
+	"earth-science": { key: "earth-science", label: "Earth Science", short: "Earth", accent: "#0d9488" },
+	"materials-science": { key: "materials-science", label: "Materials Science", short: "Materials", accent: "#9333ea" },
 	history: { key: "history", label: "History", accent: "#f59e0b" },
-	cs: { key: "cs", label: "Computer Science", accent: "#8b5cf6" },
+	cs: { key: "cs", label: "Computer Science", short: "CS", accent: "#8b5cf6" },
 	language: { key: "language", label: "Language", accent: "#f43f5e" },
 	arts: { key: "arts", label: "Arts", accent: "#ec4899" },
-	"molecular-biology": { key: "molecular-biology", label: "Molecular Biology", accent: "#059669" },
-	"ecology-environment": { key: "ecology-environment", label: "Ecology & Environment", accent: "#65a30d" },
-	"human-anatomy": { key: "human-anatomy", label: "Human Anatomy & Physiology", accent: "#dc2626" },
-	microbiology: { key: "microbiology", label: "Microbiology & Disease", accent: "#7c3aed" },
+	"molecular-biology": { key: "molecular-biology", label: "Molecular Biology", short: "Mol. Biology", accent: "#059669" },
+	"ecology-environment": { key: "ecology-environment", label: "Ecology & Environment", short: "Ecology", accent: "#65a30d" },
+	"human-anatomy": { key: "human-anatomy", label: "Human Anatomy & Physiology", short: "Anatomy", accent: "#dc2626" },
+	microbiology: { key: "microbiology", label: "Microbiology & Disease", short: "Microbiology", accent: "#7c3aed" },
 	law: { key: "law", label: "Law", accent: "#ea580c" },
-	politics: { key: "politics", label: "Politics & Governance", accent: "#dc2626" },
+	politics: { key: "politics", label: "Politics & Governance", short: "Politics", accent: "#dc2626" },
 	economics: { key: "economics", label: "Economics", accent: "#ca8a04" },
-	philosophy: { key: "philosophy", label: "Philosophy & Ethics", accent: "#7c3aed" },
+	philosophy: { key: "philosophy", label: "Philosophy & Ethics", short: "Philosophy", accent: "#7c3aed" },
 	"visual-arts": { key: "visual-arts", label: "Visual Arts", accent: "#ec4899" },
 	music: { key: "music", label: "Music", accent: "#d946ef" },
 	"performing-arts": { key: "performing-arts", label: "Performing Arts", accent: "#f43f5e" },
 	design: { key: "design", label: "Design", accent: "#fb7185" },
 	linguistics: { key: "linguistics", label: "Linguistics", accent: "#f59e0b" },
 	literature: { key: "literature", label: "Literature", accent: "#f97316" },
-	"creative-writing": { key: "creative-writing", label: "Creative Writing", accent: "#fb923c" },
-	"language-learning": { key: "language-learning", label: "Language Learning", accent: "#fbbf24" },
+	"creative-writing": { key: "creative-writing", label: "Creative Writing", short: "Writing", accent: "#fb923c" },
+	"language-learning": { key: "language-learning", label: "Language Learning", short: "Languages", accent: "#fbbf24" },
+	spanish: { key: "spanish", label: "Spanish", accent: "#e8590c" },
+	french: { key: "french", label: "French", accent: "#3b5bdb" },
+	german: { key: "german", label: "German", accent: "#b08900" },
+	italian: { key: "italian", label: "Italian", accent: "#2f9e44" },
+	portuguese: { key: "portuguese", label: "Portuguese", accent: "#0c9488" },
+	english: { key: "english", label: "English", accent: "#6741d9" },
+	dutch: { key: "dutch", label: "Dutch", accent: "#f08c00" },
+	russian: { key: "russian", label: "Russian", accent: "#a61e4d" },
+	greek: { key: "greek", label: "Greek", accent: "#0b7285" },
+	latin: { key: "latin", label: "Latin", accent: "#8d6e4a" },
+	turkish: { key: "turkish", label: "Turkish", accent: "#15aabf" },
+	arabic: { key: "arabic", label: "Arabic", accent: "#1b7f5c" },
+	hindi: { key: "hindi", label: "Hindi", accent: "#ae3ec9" },
+	chinese: { key: "chinese", label: "Chinese", accent: "#e03131" },
+	japanese: { key: "japanese", label: "Japanese", accent: "#e64980" },
+	korean: { key: "korean", label: "Korean", accent: "#1c7ed6" },
 	general: { key: "general", label: "General", accent: "#64748b" },
 };
+
+export const CATEGORY_KEYS = Object.keys(CATEGORY_META) as CategoryKey[];
 
 // Ordered so earlier categories win ties. Keywords are matched as whole-ish
 // tokens against the lower-cased title.
@@ -95,24 +135,102 @@ const CATEGORY_KEYWORDS: Array<[CategoryKey, string[]]> = [
 	["music", ["music", "composition", "melody", "harmony", "rhythm", "orchestra", "symphony", "jazz", "classical", "opera", "piano", "violin", "guitar", "drum", "singing", "choir", "band", "music theory", "notation", "improvisation", "conducting", "recording", "mixing"]],
 	["performing-arts", ["theatre", "drama", "acting", "dance", "ballet", "modern dance", "choreography", "play", "scene", "monologue", "stage", "directing", "playwright", "improvisation", "mime", "puppetry", "circus", "performance art", "stand-up", "opera", "musical theatre"]],
 	["design", ["design", "graphic design", "ui design", "ux design", "interior design", "industrial design", "fashion design", "typography", "layout", "branding", "logo", "illustration", "3d modeling", "animation", "motion graphics", "color theory", "grid system", "wireframe", "prototype", "user research"]],
-	["language-learning", ["language learning", "spanish", "french", "german", "chinese", "japanese", "arabic", "russian", "portuguese", "italian", "korean", "vocabulary", "conjugation", "tense", "pronunciation", "listening", "speaking", "reading", "translation", "bilingual", "multilingual", "fluency"]],
+	["language-learning", ["language learning", "vocabulary", "conjugation", "tense", "pronunciation", "listening", "speaking", "reading", "translation", "bilingual", "multilingual", "fluency"]],
 	["linguistics", ["linguistics", "phonology", "phonetic", "morphology", "syntax", "semantics", "pragmatics", "sociolinguistics", "psycholinguistics", "historical linguistics", "language acquisition", "dialect", "accent", "register", "discourse", "generative", "transformational", " corpus", "phoneme", "morpheme"]],
 	["literature", ["literature", "novel", "short story", "fiction", "nonfiction", "poetry", "poem", "drama", "play", "literary criticism", "genre", "narrative", "protagonist", "antagonist", "theme", "symbolism", "metaphor", "allegory", "satire", "romanticism", "modernism", "postmodernism"]],
 	["creative-writing", ["creative writing", "fiction writing", "storytelling", "plot", "character", "setting", "dialogue", "narrative arc", "worldbuilding", "fan fiction", "flash fiction", "memoir", "autobiography", "journal", "blog", "copywriting", "scriptwriting", "screenplay", "pitch", "outline", "draft"]],
-	["science", ["biology", "cell", "photosynthesis", "chemistry", "molecule", "atom", "reaction", "evolution", "neuron", "physiology", "organism"]],
-	["history", ["history", "historical", "empire", "revolution", "ancient", "medieval", "war", "dynasty", "civilization", "century", "renaissance", "treaty", "colonial"]],
+	["science", ["biology", "cell", "photosynthesis", "chemistry", "molecule", "atom", "reaction", " evolution", "neuron", "physiology", "organism"]],
+	["history", ["history", "historical", "empire", "revolution", "ancient", "medieval", "war", "dynast", "civilization", "century", "renaissance", "treaty", "colonial"]],
 	["arts", ["art", "painting", "music", "pigment", "color theory", "composition", "sculpture", "design", "architecture", "film", "cinema", "photography", "drawing"]],
-	["language", ["language", "grammar", "vocabulary", "essay", "writing", "poetry", "literature", "spanish", "french", "german", "rhetoric", "syntax", "verb", "sentence"]],
+	["language", ["language", "grammar", "vocabulary", "essay", "writing", "poetry", "literature", "rhetoric", "syntax", "verb", "sentence"]],
 ];
 
-export function categorize(title: string | undefined | null): CategoryMeta {
-	const text = (title ?? "").toLowerCase();
-	if (text.trim()) {
-		for (const [key, keywords] of CATEGORY_KEYWORDS) {
-			if (keywords.some((kw) => text.includes(kw))) return CATEGORY_META[key];
+/** How a title may name each language: in English and in the language itself, lower-cased. */
+const LANGUAGE_NAMES: Array<[LanguageKey, string[]]> = [
+	["spanish", ["spanish", "español", "espanol", "castellano"]],
+	["french", ["french", "français", "francais"]],
+	["german", ["german", "deutsch"]],
+	["italian", ["italian", "italiano"]],
+	["portuguese", ["portuguese", "português", "portugues"]],
+	["english", ["english"]],
+	["dutch", ["dutch", "nederlands"]],
+	["russian", ["russian", "русский"]],
+	["greek", ["greek", "ελληνικά"]],
+	["latin", ["latin"]],
+	["turkish", ["turkish", "türkçe"]],
+	["arabic", ["arabic", "العربية"]],
+	["hindi", ["hindi", "हिन्दी", "हिंदी"]],
+	["chinese", ["chinese", "mandarin", "中文", "汉语", "漢語", "普通话"]],
+	["japanese", ["japanese", "nihongo", "日本語"]],
+	["korean", ["korean", "한국어"]],
+];
+
+const WORD_CHARACTER = /[\p{L}\p{N}]/u;
+/** Kana, Han and Hangul names sit inside running text without spaces around them. */
+const WRITTEN_WITHOUT_SPACES = /[\u3040-\u30ff\u3400-\u9fff\uac00-\ud7af]/;
+/** "Latin America" and "Greek mythology" name a place or a culture, not a language being learned. */
+const NOT_THE_LANGUAGE = /^\s+(?:americ|mytholog|cuisine|food|cooking|culture)/;
+/** Words that only turn up when the language itself is being studied. */
+const STUDY_WORDS = /vocab|grammar|conjugat|pronunc|phrase|fluen|translat|subjunctive|\btenses?\b|\bverbs?\b|\b[abc][12]\b|kanji|hiragana|katakana|hanzi|pinyin|cyrillic|hangul|devanagari/;
+const STUDY_VERB_BEFORE = /\b(?:learn|study|studying|practi[cs]|speak)\w*\s+$/;
+const STUDY_NOUN_AFTER = /^\s+(?:for|lessons?|class|course|practice|basics|101|homework)\b/;
+/** The general language subjects; a named language is more exact than either. */
+const ANY_LANGUAGE = new Set<CategoryKey>(["language-learning", "language"]);
+
+interface LanguageMention {
+	key: LanguageKey;
+	start: number;
+	end: number;
+}
+
+/** The first language a lower-cased title names, if any. */
+function namedLanguage(text: string): LanguageMention | null {
+	let first: LanguageMention | null = null;
+	for (const [key, names] of LANGUAGE_NAMES) {
+		for (const name of names) {
+			for (let start = text.indexOf(name); start >= 0; start = text.indexOf(name, start + 1)) {
+				const end = start + name.length;
+				const standsAlone = WRITTEN_WITHOUT_SPACES.test(name)
+					|| (!WORD_CHARACTER.test(text.charAt(start - 1)) && !WORD_CHARACTER.test(text.charAt(end)));
+				if (!standsAlone || NOT_THE_LANGUAGE.test(text.slice(end))) continue;
+				if (!first || start < first.start) first = { key, start, end };
+				break;
+			}
 		}
 	}
-	return CATEGORY_META.general;
+	return first;
+}
+
+/**
+ * Whether the title is about learning the language it names: "French for a weekend", "say thanks in Japanese",
+ * or the language as a heading, "Japanese: particles".
+ */
+function studiesLanguage(text: string, { start, end }: LanguageMention): boolean {
+	const before = text.slice(0, start);
+	const after = text.slice(end);
+	return STUDY_WORDS.test(text)
+		|| STUDY_VERB_BEFORE.test(before)
+		|| STUDY_NOUN_AFTER.test(after)
+		|| (!before.trim() && /^\s*[:–—-]\s/.test(after))
+		|| (/\bin\s+$/.test(before) && /^\s*(?:$|[:;,.!?–—-])/.test(after));
+}
+
+/**
+ * The subject a session title belongs to. A language being learned is its own subject. A title that names a
+ * language without clearly studying it goes to whichever other subject claims it first ("The French Revolution" is
+ * history) and to the language only when none does.
+ */
+export function categorize(title: string | undefined | null): CategoryMeta {
+	if (!title?.trim()) return CATEGORY_META.general;
+	// The leading space lets a keyword written with one (" evolution", so "revolution" stays history) match the first word too.
+	const text = ` ${title.toLowerCase()}`;
+	const language = namedLanguage(text);
+	if (language && studiesLanguage(text, language)) return CATEGORY_META[language.key];
+	for (const [key, keywords] of CATEGORY_KEYWORDS) {
+		if (!keywords.some((kw) => text.includes(kw))) continue;
+		return CATEGORY_META[language && ANY_LANGUAGE.has(key) ? language.key : key];
+	}
+	return CATEGORY_META[language?.key ?? "general"];
 }
 
 export function categoryMeta(key: CategoryKey): CategoryMeta {

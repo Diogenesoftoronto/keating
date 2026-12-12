@@ -4,9 +4,14 @@ import { useSessionPlacement } from "../hooks/use-session-placement";
 import { filterSessionLibrary } from "./session-library";
 import {
   buildSessionSections,
+  EARLIER_AFTER_MS,
   EARLIER_INITIAL_COUNT,
   EARLIER_PAGE_COUNT,
+  familyActivity,
   pageEarlierSessions,
+  sessionDropVerb,
+  type SessionDropTarget,
+  type SessionDropVerb,
   type SessionSection,
 } from "./session-placement";
 
@@ -70,6 +75,34 @@ export function useSessionLibrarySections(
     },
     [dispatch],
   );
+  const sectionsRef = useRef(sections);
+  sectionsRef.current = sections;
+  /** Apply a drag-and-drop or keyboard move. Returns what happened and where, or null when nothing changed. */
+  const dropSession = useCallback(
+    (id: string, wanted: SessionDropTarget): { verb: SessionDropVerb; target: SessionDropTarget } | null => {
+      const from = sectionOfRef.current.get(id);
+      if (!from) return null;
+      const pinned = sectionsRef.current.pinned;
+      const position = pinned.findIndex((root) => root.session.id === id);
+      // A position past either end of Pinned means the end, so "down" on the last pin is not a move.
+      const last = pinned.length - (position < 0 ? 0 : 1);
+      const target: SessionDropTarget = wanted.section === "pinned"
+        ? { section: "pinned", index: Math.max(0, Math.min(last, Math.trunc(wanted.index))) }
+        : wanted;
+      const verb = sessionDropVerb(from, target, position < 0 ? undefined : position);
+      if (!verb) return null;
+      if (target.section === "pinned") dispatch({ type: "pin", id, index: target.index });
+      else if (target.section === "earlier") dispatch({ type: "moveToEarlier", id });
+      else {
+        // Leaving Earlier by hand always sticks; leaving Pinned only needs it when the family has gone quiet.
+        const root = sectionsRef.current[from].find((entry) => entry.session.id === id);
+        const quiet = root ? Date.now() - familyActivity(root) >= EARLIER_AFTER_MS : false;
+        dispatch({ type: "placeInRecent", id, keep: from === "earlier" || quiet });
+      }
+      return { verb, target };
+    },
+    [dispatch],
+  );
   const setEarlierOpen = useCallback(
     (open: boolean) => {
       if (!open) setEarlierLimit(EARLIER_INITIAL_COUNT);
@@ -88,6 +121,7 @@ export function useSessionLibrarySections(
     sectionOf,
     togglePin,
     moveSection,
+    dropSession,
     remove,
     setEarlierOpen,
     showMoreEarlier,

@@ -1,0 +1,324 @@
+[
+  {
+    "subject": "chemistry",
+    "model": "openai/gpt-image-2.6/flare/text-to-image",
+    "prompt": "06d2d6fd0b883cab",
+    "costUsd": null,
+    "at": "2026-12-10T23:41:06.063Z"
+  },
+  {
+    "subject": "science",
+    "model": "openai/gpt-image-2.6/flare/text-to-image",
+    "prompt": "99d3fafcff376d95",
+    "costUsd": null,
+    "at": "2026-12-10T23:41:06.615Z"
+  },
+  {
+    "subject": "math",
+    "model": "openai/gpt-image-2.6/flare/text-to-image",
+    "prompt": "29d576cd51806e02",
+    "costUsd": null,
+    "at": "2026-12-10T23:41:06.822Z"
+  },
+  {
+    "subject": "physics",
+    "model": "openai/gpt-image-2.6/flare/text-to-image",
+    "prompt": "c91e1b6b1aa1d671",
+    "costUsd": null,
+    "at": "2026-12-10T23:41:07.268Z"
+  },
+  {
+    "subject": "astronomy",
+    "model": "openai/gpt-image-2.6/flare/text-to-image",
+    "prompt": "2e20678be2db4c5c",
+    "costUsd": null,
+    "at": "2026-12-10T23:41:22.520Z"
+  },
+  {
+    "subject": "materials-science",
+    "model": "openai/gpt-image-2.6/flare/text-to-image",
+    "prompt": "f56168ffa0be05df",
+    "costUsd": null,
+    "at": "2026-12-10T23:41:23.209Z"
+  },
+  {
+    "subject": "history",
+    "model": "openai/gpt-image-2.6/flare/text-to-image",
+    "prompt": "72615e92df7d5cd7",
+    "costUsd": null,
+    "at": "2026-12-10T23:41:23.324Z"
+  },
+  {
+    "subject": "earth-science",
+    "model": "openai/gpt-image-2.6/flare/text-to-image",
+    "prompt": "398b3a33502958be",
+    "costUsd": null,
+    "at": "2026-12-10T23:41:23.413Z"
+  },
+  {
+    "subject": "cs",
+    "model": "openai/gpt-image-2.6/flare/text-to-image",
+    "prompt": "cda3b2e51f453bff",
+    "costUsd": null,
+    "at": "2026-12-10T23:41:40.870Z"
+  },
+  {
+    "subject": "molecular-biology",
+    "model": "openai/gpt-image-2.6/flare/text-to-image",
+    "prompt": "53ae469190cb65ee",
+    "costUsd": null,
+    "at": "2026-12-10T23:41:41.423Z"
+  },
+  {
+    "subject": "arts",
+    "model": "openai/gpt-image-2.6/flare/text-to-image",
+    "prompt": "62bdd12e75744fee",
+    "costUsd": null,
+    "at": "2026-12-10T23:41:42.097Z"
+  },
+  {
+    "subject": "language",
+    "model": "openai/gpt-image-2.6/flare/text-to-image",
+    "prompt": "a64e71e985647cc7",
+    "costUsd": null,
+    "at": "2026-12-10T23:41:42.322Z"
+  },
+  {
+    "subject": "microbiology",
+    "model": "openai/gpt-image-2.6/flare/text-to-image",
+    "prompt": "40853c9bd72c85a6",
+    "costUsd": null,
+    "at": "2026-12-10T23:42:00.594Z"
+  },
+  {
+    "subject": "law",
+    "model": "openai/gpt-image-2.6/flare/text-to-image",
+    "prompt": "def741e4430a1d47",
+    "costUsd": null,
+    "at": "2026-12-10T23:42:01.341Z"
+  },
+  {
+    "subject": "ecology-environment",
+    "model": "openai/gpt-image-2.6/flare/text-to-image",
+    "prompt": "2a81ef474097fef2",
+    "costUsd": null,
+    "at": "2026-12-10T23:42:01.460Z"
+  },
+  {
+    "subject": "human-anatomy",
+    "model": "openai/gpt-image-2.6/flare/text-to-image",
+    "prompt": "5b53db66842e7081",
+    "costUsd": null,
+    "at": "2026-12-10T23:42:01.705Z"
+  },
+  {
+    "subject": "economics",
+    "model": "openai/gpt-image-2.6/flare/text-to-image",
+    "prompt": "44a8ba960bad8737",
+    "costUsd": null,
+    "at": "2026-12-10T23:42:19.477Z"
+  },
+  {
+    "subject": "politics",
+    "model": "openai/gpt-image-2.6/flare/text-to-image",
+    "prompt": "b1bced40c58b85c6",
+    "costUsd": null,
+    "at": "2026-12-10T23:42:19.496Z"
+  },
+  {
+    "subject": "visual-arts",
+    "model": "openai/gpt-image-2.6/flare/text-to-image",
+    "prompt": "01c11196cb9d9118",
+    "costUsd": null,
+    "at": "2026-12-10T23:42:19.566Z"
+  },
+  {
+    "subject": "philosophy",
+    "model": "openai/gpt-image-2.6/flare/text-to-image",
+    "prompt": "19b71b3899e823c7",
+    "costUsd": null,
+    "at": "2026-12-10T23:42:19.946Z"
+  },
+  {
+    "subject": "linguistics",
+    "model": "openai/gpt-image-2.6/flare/text-to-image",
+    "prompt": "ad0aa12a26bae651",
+    "costUsd": null,
+    "at": "2026-12-10T23:42:37.703Z"
+  },
+  {
+    "subject": "music",
+    "model": "openai/gpt-image-2.6/flare/text-to-image",
+    "prompt": "e48d7f7a0f0ca628",
+    "costUsd": null,
+    "at": "2026-12-10T23:42:37.978Z"
+  },
+  {
+    "subject": "design",
+    "model": "openai/gpt-image-2.6/flare/text-to-image",
+    "prompt": "7914c56720653cb4",
+    "costUsd": null,
+    "at": "2026-12-10T23:42:38.423Z"
+  },
+  {
+    "subject": "performing-arts",
+    "model": "openai/gpt-image-2.6/flare/text-to-image",
+    "prompt": "e1425b10a882fca8",
+    "costUsd": null,
+    "at": "2026-12-10T23:42:38.786Z"
+  },
+  {
+    "subject": "literature",
+    "model": "openai/gpt-image-2.6/flare/text-to-image",
+    "prompt": "1cbef837ee17cb0a",
+    "costUsd": null,
+    "at": "2026-12-10T23:42:54.229Z"
+  },
+  {
+    "subject": "language-learning",
+    "model": "openai/gpt-image-2.6/flare/text-to-image",
+    "prompt": "65fd5e869d12d592",
+    "costUsd": null,
+    "at": "2026-12-10T23:42:54.872Z"
+  },
+  {
+    "subject": "creative-writing",
+    "model": "openai/gpt-image-2.6/flare/text-to-image",
+    "prompt": "452191312121abcd",
+    "costUsd": null,
+    "at": "2026-12-10T23:42:56.465Z"
+  },
+  {
+    "subject": "general",
+    "model": "openai/gpt-image-2.6/flare/text-to-image",
+    "prompt": "4e9c9e6fb13bff4c",
+    "costUsd": null,
+    "at": "2026-12-10T23:42:56.799Z"
+  },
+  {
+    "subject": "politics",
+    "model": "openai/gpt-image-2.6/flare/text-to-image",
+    "prompt": "3ca49432185f7de8",
+    "costUsd": null,
+    "at": "2026-12-10T23:43:34.084Z"
+  },
+  {
+    "subject": "general",
+    "model": "openai/gpt-image-2.6/flare/text-to-image",
+    "prompt": "cda561b33749e877",
+    "costUsd": null,
+    "at": "2026-12-10T23:43:34.279Z"
+  },
+  {
+    "subject": "italian",
+    "model": "openai/gpt-image-2.6/flare/text-to-image",
+    "prompt": "f74e25904a3f5c8d",
+    "costUsd": null,
+    "at": "2026-12-11T00:11:48.072Z"
+  },
+  {
+    "subject": "spanish",
+    "model": "openai/gpt-image-2.6/flare/text-to-image",
+    "prompt": "cc7f9c8a1f48d359",
+    "costUsd": null,
+    "at": "2026-12-11T00:11:48.236Z"
+  },
+  {
+    "subject": "arabic",
+    "model": "openai/gpt-image-2.6/flare/text-to-image",
+    "prompt": "5fb4fc84d4ba5e3c",
+    "costUsd": null,
+    "at": "2026-12-11T00:11:48.863Z"
+  },
+  {
+    "subject": "japanese",
+    "model": "openai/gpt-image-2.6/flare/text-to-image",
+    "prompt": "8a45747f486a0ec9",
+    "costUsd": null,
+    "at": "2026-12-11T00:11:49.090Z"
+  },
+  {
+    "subject": "french",
+    "model": "openai/gpt-image-2.6/flare/text-to-image",
+    "prompt": "b2449436f2f92846",
+    "costUsd": null,
+    "at": "2026-12-11T00:12:18.027Z"
+  },
+  {
+    "subject": "english",
+    "model": "openai/gpt-image-2.6/flare/text-to-image",
+    "prompt": "ce48348870c97b65",
+    "costUsd": null,
+    "at": "2026-12-11T00:12:18.198Z"
+  },
+  {
+    "subject": "german",
+    "model": "openai/gpt-image-2.6/flare/text-to-image",
+    "prompt": "3648ebe9f8fe13b3",
+    "costUsd": null,
+    "at": "2026-12-11T00:12:19.064Z"
+  },
+  {
+    "subject": "portuguese",
+    "model": "openai/gpt-image-2.6/flare/text-to-image",
+    "prompt": "7071b62aaa380edb",
+    "costUsd": null,
+    "at": "2026-12-11T00:12:20.839Z"
+  },
+  {
+    "subject": "russian",
+    "model": "openai/gpt-image-2.6/flare/text-to-image",
+    "prompt": "45ac3336b9bea478",
+    "costUsd": null,
+    "at": "2026-12-11T00:12:32.298Z"
+  },
+  {
+    "subject": "dutch",
+    "model": "openai/gpt-image-2.6/flare/text-to-image",
+    "prompt": "1082cd5cefa52a1c",
+    "costUsd": null,
+    "at": "2026-12-11T00:12:32.616Z"
+  },
+  {
+    "subject": "greek",
+    "model": "openai/gpt-image-2.6/flare/text-to-image",
+    "prompt": "8bc6ff837ddfde5a",
+    "costUsd": null,
+    "at": "2026-12-11T00:12:32.938Z"
+  },
+  {
+    "subject": "latin",
+    "model": "openai/gpt-image-2.6/flare/text-to-image",
+    "prompt": "1769d3680d2bdfb1",
+    "costUsd": null,
+    "at": "2026-12-11T00:12:34.489Z"
+  },
+  {
+    "subject": "korean",
+    "model": "openai/gpt-image-2.6/flare/text-to-image",
+    "prompt": "cb5c583fa00b3d31",
+    "costUsd": null,
+    "at": "2026-12-11T00:12:50.962Z"
+  },
+  {
+    "subject": "chinese",
+    "model": "openai/gpt-image-2.6/flare/text-to-image",
+    "prompt": "6e887c2384ec5d93",
+    "costUsd": null,
+    "at": "2026-12-11T00:12:50.974Z"
+  },
+  {
+    "subject": "hindi",
+    "model": "openai/gpt-image-2.6/flare/text-to-image",
+    "prompt": "dc62804085b87e69",
+    "costUsd": null,
+    "at": "2026-12-11T00:12:50.977Z"
+  },
+  {
+    "subject": "turkish",
+    "model": "openai/gpt-image-2.6/flare/text-to-image",
+    "prompt": "696da7e99bdaa81c",
+    "costUsd": null,
+    "at": "2026-12-11T00:12:52.511Z"
+  }
+]

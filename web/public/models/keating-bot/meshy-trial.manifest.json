@@ -1,0 +1,18 @@
+{
+	"version": 1,
+	"name": "Keating Bot trial: Meshy 7.5 with Meshy Rigging",
+	"model": "meshy-trial.glb",
+	"clips": {
+		"arriving": "Greet",
+		"idle": "Idle",
+		"listening": "Listen",
+		"thinking": "Think",
+		"speaking": "Talk",
+		"celebrating": "Celebrate",
+		"leaving": "Goodbye"
+	},
+	"nodes": {
+		"head": "Head",
+		"faceScreen": "FaceScreen"
+	}
+}
