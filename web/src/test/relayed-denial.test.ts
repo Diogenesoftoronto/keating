@@ -255,3 +255,14 @@ describe("with the real Not Organic client", () => {
 		expect((await relayed({ status: 403, code: "email_not_verified" }, "DPoP previous-access")).session).not.toBeNull();
 	});
 });
+
+// Bun's import.meta.env stays on the original process.env object. Reassigning process.env in a test
+// hides every later test file's VITE_* values from the app code, so this runs last in the file.
+it("leaves process.env as the object import.meta.env reads", () => {
+	process.env.RELAYED_DENIAL_ENV_PROBE = "seen";
+	try {
+		expect(import.meta.env.RELAYED_DENIAL_ENV_PROBE).toBe("seen");
+	} finally {
+		delete process.env.RELAYED_DENIAL_ENV_PROBE;
+	}
+});

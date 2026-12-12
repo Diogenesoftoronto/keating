@@ -426,6 +426,17 @@ try {
 		if (await consent.isVisible()) await consent.click();
 	}
 	await confirmedTab.waitForURL(app + returnTo);
+	// KQ-017, the page's wiring: the callback page spent the destination and the one-time values
+	// before it left, so the tab's receipt no longer holds the destination once the learner has arrived.
+	const arrived = await confirmedTab.evaluate(() => ({
+		receipt: sessionStorage.getItem("keating.notorganic.authorization-completed"),
+		signInReturn: sessionStorage.getItem("keating.notorganic.sign-in-return.v1"),
+	}));
+	assert.ok(arrived.receipt, "The tab kept no sign-in receipt after the callback.");
+	const arrivedReceipt = JSON.parse(arrived.receipt) as Record<string, unknown>;
+	console.log(JSON.stringify({ receiptKeysAfterArrival: Object.keys(arrivedReceipt).sort() }));
+	assert.equal(arrivedReceipt.returnTo, undefined, "The tab's sign-in receipt still holds the destination after the callback page left.");
+	assert.equal(arrived.signInReturn, null, "The callback's one-time values outlived the callback page.");
 	if (returnTo === "/labs/systems") {
 		await confirmedTab.getByRole("heading", { name: "Systems lab" }).waitFor();
 		await confirmedTab.getByRole("link", { name: "Back to chat" }).click();

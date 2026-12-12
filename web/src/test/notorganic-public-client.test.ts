@@ -831,9 +831,30 @@ describe("Not Organic public client", () => {
 		expect((await new NotOrganicPublicClient(config, fetcher).completeAuthorization(search)).returnTo).toBe(destination);
 		expect(stored()).not.toContain("course-invite-fixture");
 		// The callback page's last step sends the learner there and drops it from the tab's receipt.
-		const went: string[] = [];
-		leaveCompletedCallback(client, completed, to => went.push(to));
-		expect(went).toEqual([destination]);
+		sessionStorage.setItem("keating.notorganic.sign-in-return.v1", JSON.stringify({ search: search.toString() }));
+		sessionStorage.setItem("keating:notorganic-pending-chat-turn", JSON.stringify({ sessionId: "s1", timestamp: 1, ready: false }));
+		const testGlobal = globalThis as { window?: unknown };
+		const hadWindow = "window" in testGlobal;
+		const previousWindow = testGlobal.window;
+		testGlobal.window = { sessionStorage }; // the sign-in return module reads window.sessionStorage
+		const went: Array<{ to: string; receipt: string | null; signInReturn: string | null; pendingTurn: string | null }> = [];
+		try {
+			leaveCompletedCallback(client, completed, to => went.push({
+				to,
+				receipt: sessionStorage.getItem("keating.notorganic.authorization-completed"),
+				signInReturn: sessionStorage.getItem("keating.notorganic.sign-in-return.v1"),
+				pendingTurn: sessionStorage.getItem("keating:notorganic-pending-chat-turn"),
+			}));
+		} finally {
+			if (hadWindow) testGlobal.window = previousWindow;
+			else delete testGlobal.window;
+		}
+		expect(went.map(call => call.to)).toEqual([destination]);
+		expect(went[0]!.receipt).not.toBeNull();
+		expect(went[0]!.receipt).not.toContain("course-invite-fixture");
+		expect(went[0]!.signInReturn).toBeNull();
+		expect(JSON.parse(went[0]!.pendingTurn!)).toMatchObject({ sessionId: "s1", ready: true });
+		sessionStorage.removeItem("keating:notorganic-pending-chat-turn");
 		expect(sessionStorage.getItem("keating.notorganic.authorization-completed")).not.toContain("course-invite-fixture");
 		expect(JSON.parse(sessionStorage.getItem("keating.notorganic.authorization-completed")!)).toMatchObject({ state: search.get("state") });
 		// Reopening the callback after that still finds the session, without the destination.
