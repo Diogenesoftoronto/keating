@@ -114,9 +114,11 @@ export default defineEventHandler(async (event) => {
 			html = setMeta(html, "property", "og:description", description);
 			html = setMeta(html, "property", "og:url", shareUrl);
 			html = setMeta(html, "property", "og:image", image);
+			html = setMeta(html, "property", "og:image:alt", title);
 			html = setMeta(html, "name", "twitter:title", title);
 			html = setMeta(html, "name", "twitter:description", description);
 			html = setMeta(html, "name", "twitter:image", image);
+			html = setMeta(html, "name", "twitter:image:alt", title);
 		}
 	}
 

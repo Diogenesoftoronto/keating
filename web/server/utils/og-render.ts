@@ -3,7 +3,7 @@
 // rasterizes those paths to PNG (this resvg build has no font support of its
 // own, which is fine because satori has already emitted glyph paths). Both the
 // font and the wasm binary ship as server assets (web/server/assets/**).
-// Callers MUST fall back to the static /og-image.png if this throws.
+// Callers MUST fall back to the branded static card if this throws.
 import { useStorage } from "nitro/storage";
 
 let wasmReady: Promise<void> | null = null;
