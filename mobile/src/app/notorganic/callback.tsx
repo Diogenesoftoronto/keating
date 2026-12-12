@@ -5,6 +5,7 @@ import { Screen } from "@/components/Screen";
 import { useKeatingTheme } from "@/constants/theme";
 import { NOTORGANIC_MOBILE_REDIRECT_URI } from "@/lib/notorganic-account/contracts";
 import { useNotOrganicAccount } from "@/state/NotOrganicAccountProvider";
+import { NotOrganicEmailNotVerifiedError } from "@/lib/notorganic-account/verification";
 
 export default function NotOrganicCallbackScreen() {
   const params = useLocalSearchParams<Record<string, string | string[]>>();
@@ -21,7 +22,15 @@ export default function NotOrganicCallbackScreen() {
   }, [params]);
 
   useEffect(() => {
-    void completeLogin(callbackUrl).then(() => router.replace("/account" as never)).catch(() => undefined);
+    const search = new URL(callbackUrl).searchParams;
+    // The hosted confirmation page deep-links back with confirmed=1 or confirmation_error.
+    if (search.has("confirmed") || search.has("confirmation_error")) {
+      router.replace({ pathname: "/confirm-email", params: Object.fromEntries(search) } as never);
+      return;
+    }
+    void completeLogin(callbackUrl).then(() => router.replace("/account" as never)).catch((cause: unknown) => {
+      if (cause instanceof NotOrganicEmailNotVerifiedError) router.replace("/confirm-email" as never);
+    });
   }, [callbackUrl, completeLogin, router]);
 
   return (

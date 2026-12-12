@@ -33,3 +33,4 @@ export * from "./text-distance.js";
 export * from "./question-response.js";
 export * from "./learning-intelligence.js";
 export * from "./question-feedback.js";
+export * from "./email-verification.js";

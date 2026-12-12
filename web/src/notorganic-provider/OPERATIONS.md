@@ -109,6 +109,16 @@ Nitro server:
 - `NOTORGANIC_MAX_COST_MICROUSD` — positive per-request reservation ceiling in
   micro-USD.
 
+Email confirmation relay (`web/server/api/notorganic/verification/[action].ts`):
+the browser calls `/v1/account/verification*` on the gateway directly with the
+learner's `Authorization: Verification <ticket>`. Only if that fetch fails at
+the network/CORS layer does it retry through this same-origin relay. Like
+public-client sign-in, it is independent of `NOTORGANIC_ENABLED`; it adds no
+server credential, accepts only the `Verification` scheme, forwards to
+`NOTORGANIC_ISSUER` (or `VITE_NOTORGANIC_PUBLIC_ISSUER`), and never logs the
+ticket. Tickets stay in tab `sessionStorage` (web) or memory (mobile), never
+`localStorage`.
+
 ## Why server-proxied hosted calls still fail
 
 Enabling the legacy server route gate is **not sufficient to authenticate a user**. A Nitro

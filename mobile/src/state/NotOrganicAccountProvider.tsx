@@ -2,7 +2,14 @@ import { createContext, type PropsWithChildren, useCallback, useContext, useEffe
 import { defaultNotOrganicAccountConfig, mobileJudgementAccountConfig, mobileTabularAccountConfig } from "@/lib/notorganic-account/contracts";
 import type { NotOrganicAccountSnapshot, NotOrganicDeviceSession } from "@/lib/notorganic-account/contracts";
 import { beginNotOrganicLogin, completeAuthorizationFromUrl } from "@/lib/notorganic-account/auth";
-import { loadAccountSnapshot, revokeDeviceSession } from "@/lib/notorganic-account/client";
+import { loadAccountSnapshot, refreshDeviceSession, revokeDeviceSession } from "@/lib/notorganic-account/client";
+import {
+  NotOrganicEmailNotVerifiedError,
+  clearMobileVerification,
+  pendingMobileVerification,
+  subscribeMobileVerification,
+  type PendingMobileVerification,
+} from "@/lib/notorganic-account/verification";
 import { clearDeviceSession, clearPendingAuthorization, loadDeviceSession } from "@/lib/notorganic-account/credentials";
 import { deleteDeviceKey } from "@/lib/notorganic-account/dpop";
 import { mobileKnowledgeAccountConfig } from "@/lib/notorganic-account/knowledge";
@@ -25,7 +32,9 @@ export interface ActiveAccountPedagogy {
   teacherPolicy: string | null;
 }
 
-type AccountStatus = "loading" | "signed-out" | "authorizing" | "signed-in" | "error";
+/** `unconfirmed`: Not Organic refused sign-in until the learner confirms their email (no session yet). */
+type AccountStatus = "loading" | "signed-out" | "authorizing" | "signed-in" | "unconfirmed" | "error";
+type LoginOptions = { judgement?: boolean; tabular?: boolean; knowledge?: boolean; knowledgeTools?: boolean; selectAccount?: boolean };
 
 interface NotOrganicAccountContextValue {
   status: AccountStatus;
@@ -34,7 +43,11 @@ interface NotOrganicAccountContextValue {
   activePedagogy: ActiveAccountPedagogy | null;
   evolutionError: string | null;
   error: string | null;
-  login(options?: { judgement?: boolean; tabular?: boolean; knowledge?: boolean; knowledgeTools?: boolean }): Promise<void>;
+  /** Set while Not Organic is waiting for the learner to confirm their email. */
+  verification: PendingMobileVerification | null;
+  /** After confirmation: renew the kept session, or finish sign-in without the account chooser. */
+  resumeAfterEmailConfirmation(): Promise<void>;
+  login(options?: LoginOptions): Promise<void>;
   completeLogin(callbackUrl: string): Promise<void>;
   logout(): Promise<void>;
   refresh(): Promise<void>;
@@ -49,6 +62,8 @@ export function NotOrganicAccountProvider({ children }: PropsWithChildren) {
   const [activePedagogy, setActivePedagogy] = useState<ActiveAccountPedagogy | null>(null);
   const [evolutionError, setEvolutionError] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [verification, setVerification] = useState<PendingMobileVerification | null>(() => pendingMobileVerification());
+  useEffect(() => subscribeMobileVerification(setVerification), []);
 
   const hydratePedagogy = useCallback(async () => {
     try {
@@ -117,7 +132,7 @@ export function NotOrganicAccountProvider({ children }: PropsWithChildren) {
     });
   }, [hydrateAccount]);
 
-  const login = useCallback(async (options?: { judgement?: boolean; tabular?: boolean; knowledge?: boolean; knowledgeTools?: boolean }) => {
+  const login = useCallback(async (options?: LoginOptions) => {
     setStatus("authorizing");
     setError(null);
     try {
@@ -126,25 +141,43 @@ export function NotOrganicAccountProvider({ children }: PropsWithChildren) {
       if (options?.judgement || granted.includes("judgement:evaluate")) config = mobileJudgementAccountConfig(config);
       if (options?.tabular || granted.includes("tabular:predict")) config = mobileTabularAccountConfig(config);
       if (options?.knowledge || options?.knowledgeTools || granted.includes("knowledge:read")) config = mobileKnowledgeAccountConfig(config, options?.knowledgeTools || granted.includes("knowledge:tools"), session?.scope);
-      const next = await beginNotOrganicLogin(config);
-      if (!next) { setStatus(session ? "signed-in" : "signed-out"); return; }
+      const next = await beginNotOrganicLogin(config, { selectAccount: options?.selectAccount });
+      if (!next) { setStatus(session ? "signed-in" : pendingMobileVerification() ? "unconfirmed" : "signed-out"); return; }
+      clearMobileVerification();
       await hydrateAccount(next);
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : "Not Organic sign-in failed.");
-      setStatus(session ? "signed-in" : "error");
+      setStatus(session ? "signed-in" : cause instanceof NotOrganicEmailNotVerifiedError ? "unconfirmed" : "error");
     }
   }, [hydrateAccount, session]);
 
   const completeLogin = useCallback(async (callbackUrl: string) => {
     setStatus("authorizing");
     setError(null);
-    try { await hydrateAccount(await completeAuthorizationFromUrl(callbackUrl)); }
-    catch (cause) {
+    try {
+      const next = await completeAuthorizationFromUrl(callbackUrl);
+      clearMobileVerification();
+      await hydrateAccount(next);
+    } catch (cause) {
       setError(cause instanceof Error ? cause.message : "Not Organic sign-in failed.");
-      setStatus(session ? "signed-in" : "error");
+      setStatus(session ? "signed-in" : cause instanceof NotOrganicEmailNotVerifiedError ? "unconfirmed" : "error");
       throw cause;
     }
   }, [hydrateAccount, session]);
+
+  const resumeAfterEmailConfirmation = useCallback(async () => {
+    const stored = await loadDeviceSession();
+    if (!stored) {
+      clearMobileVerification();
+      await login({ selectAccount: false });
+      return;
+    }
+    // Renew now so later requests carry a credential issued after confirmation.
+    const renewed = await refreshDeviceSession();
+    clearMobileVerification();
+    setError(null);
+    await hydrateAccount(renewed);
+  }, [hydrateAccount, login]);
 
   const logout = useCallback(async () => {
     // Hide account-bound predictions and cancel opted-in work immediately, including during a slow revoke.
@@ -154,6 +187,7 @@ export function NotOrganicAccountProvider({ children }: PropsWithChildren) {
     setEvolutionError(null);
     setError(null);
     setStatus("signed-out");
+    clearMobileVerification();
     await revokeDeviceSession().catch(() => undefined);
     await Promise.all([clearDeviceSession(), clearPendingAuthorization(), deleteDeviceKey().catch(() => undefined)]);
   }, []);
@@ -165,8 +199,8 @@ export function NotOrganicAccountProvider({ children }: PropsWithChildren) {
   }, [hydrateAccount]);
 
   const value = useMemo(
-    () => ({ status, session, account, activePedagogy, evolutionError, error, login, completeLogin, logout, refresh }),
-    [status, session, account, activePedagogy, evolutionError, error, login, completeLogin, logout, refresh],
+    () => ({ status, session, account, activePedagogy, evolutionError, error, verification, resumeAfterEmailConfirmation, login, completeLogin, logout, refresh }),
+    [status, session, account, activePedagogy, evolutionError, error, verification, resumeAfterEmailConfirmation, login, completeLogin, logout, refresh],
   );
   return <Context.Provider value={value}>{children}</Context.Provider>;
 }

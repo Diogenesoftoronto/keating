@@ -306,7 +306,7 @@ export async function beginNotOrganicAuthorization(
 	returnTo = `${window.location.pathname}${window.location.search}`,
 	requiredScopes: readonly string[] = [],
 	isCurrent: () => boolean = () => true,
-	inviteFlow?: Pick<NotOrganicAuthorizationContinuation, "invite" | "afterConfirmation" | "signup">,
+	inviteFlow?: Pick<NotOrganicAuthorizationContinuation, "invite" | "afterConfirmation" | "signup"> & { selectAccount?: boolean },
 ): Promise<void> {
 	const client = notOrganicPublicClient();
 	if (!client) throw new Error("This Keating deployment has not enabled Not Organic sign-in.");
