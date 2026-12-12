@@ -9,7 +9,8 @@ import { progressLabel, type ReadPage, type ReadProgress, type StoredDocument } 
 import { MarkdownBlock } from "../MarkdownBlock";
 import "./document-reader.css";
 
-const MODEL_CARD = "https://huggingface.co/llamaindex/OCRia-nano";
+import { hasOcrConsent, OCR_LICENSE, OCR_MODEL } from "../../keating/documents/ocr-consent";
+import { OcrConsent } from "./OcrConsent";
 /** Lines the model was less sure of than this are outlined differently, so the learner knows where to check. */
 const UNSURE_BELOW = 0.85;
 
@@ -215,7 +216,9 @@ export function DocumentReader({ documentId, onClose }: DocumentReaderProps) {
 					) : (
 						<>
 							<span>{pending.length === 1 ? `Page ${pending[0]} is a scan` : `Pages ${pageRanges(pending)} are scans`} that Keating has not read yet.</span>
-							<Button size="sm" variant="primary" glyph="scan" onClick={() => void readPending()}>Read {pending.length === 1 ? "it" : "them"} now</Button>
+							{hasOcrConsent()
+								? <Button size="sm" variant="primary" glyph="scan" onClick={() => void readPending()}>Read {pending.length === 1 ? "it" : "them"} now</Button>
+								: <OcrConsent onEnable={() => void readPending()} />}
 						</>
 					)}
 				</div>
@@ -273,7 +276,7 @@ export function DocumentReader({ documentId, onClose }: DocumentReaderProps) {
 
 			<footer className="document-reader__footer">
 				<span>Read on this device; the file is not uploaded.</span>
-				<span>Scanned pages are read by <a href={MODEL_CARD} target="_blank" rel="noreferrer">OCRia-nano-1.5</a> from LlamaIndex.</span>
+				<span>Scanned pages are read by <a href={OCR_MODEL} target="_blank" rel="noreferrer">OCRia-nano-1.5</a> from LlamaIndex. <a href={OCR_LICENSE} target="_blank" rel="noreferrer">Model license</a> · <a href="/vendor/document-reader/LiteParse-LICENSE.txt" target="_blank" rel="noreferrer">LiteParse license</a></span>
 			</footer>
 		</dialog>
 	);

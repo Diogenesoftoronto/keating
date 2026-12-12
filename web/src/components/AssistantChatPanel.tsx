@@ -221,6 +221,8 @@ import { classifyLlmError, type LlmErrorDetails } from "../core/api-retry";
 import { ATTACHMENT_DETAIL_PARAM, ATTACHMENT_DOCUMENT_FIELD, ATTACHMENT_DOCUMENT_PARAM, ATTACHMENT_PREVIEW_FIELD, attachmentCardOf, attachmentDetail, attachmentDocumentOf, attachmentPreviewOf, attachmentSegments, attachmentText } from "../keating/attachment-text";
 import { readPdfAttachment, readPdfPreview } from "../keating/pdf-attachment";
 import { attachmentReadOf, forgetAttachmentRead, readAttachment, subscribeAttachmentReads } from "../keating/documents/attachment-reads";
+import { OcrConsent } from "./documents/OcrConsent";
+import { hasOcrConsent } from "../keating/documents/ocr-consent";
 import { progressLabel } from "../keating/documents/types";
 import { composerIconButtonClass, srInteractiveClass } from "./chat/composer-styles";
 import { SpeechComposerControl } from "./chat/SpeechComposerControl";
@@ -984,7 +986,8 @@ function ComposerAttachmentChip({
     : read.progress
       ? `${progressLabel(read.progress)}…`
       : read.done
-        ? read.scannedPages ? `read, ${read.scannedPages} from scans` : "read"
+        ? read.pendingPages ? `${read.pendingPages} scanned ${read.pendingPages === 1 ? "page" : "pages"} unread`
+          : read.scannedPages ? `read, ${read.scannedPages} from scans` : "read"
         : "";
   const chip = (
     <div
@@ -1045,6 +1048,10 @@ function ComposerAttachmentChip({
       </AttachmentPrimitive.Remove>
     </div>
   );
+  if (read.pendingPages && attachment.file && !hasOcrConsent()) return <>
+    {chip}
+    <OcrConsent onEnable={() => { if (attachment.file) void readAttachment(attachment.id, attachment.file).catch(() => {}); }} />
+  </>;
   return error ? <>
     {chip}
     <p role="alert" className={css({ color: "var(--destructive)", fontSize: "0.75rem", overflowWrap: "anywhere" })}>{error}</p>
