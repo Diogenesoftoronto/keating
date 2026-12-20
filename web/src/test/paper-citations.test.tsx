@@ -1,12 +1,24 @@
 import { expect, test } from "bun:test";
 import { renderToStaticMarkup } from "react-dom/server";
-import { MarkdownBlock, ReaderContext } from "../components/MarkdownBlock";
+import { MarkdownBlock } from "../components/MarkdownBlock";
+import { ReaderReply } from "../components/documents/ReaderReply";
 import { pageReferences } from "../keating/paper-reader";
 
 test("page links become buttons only inside the paper reader", () => {
-	const reply = <MarkdownBlock content={pageReferences("See [p. 4] and [the site](https://example.org)", 15)} />;
+	const content = "See [p. 4] and [the site](https://example.org)";
+	const reply = <MarkdownBlock content={pageReferences(content, 15)} />;
 	expect(renderToStaticMarkup(reply)).toContain('href="#paper-page-4"');
-	const reader = renderToStaticMarkup(<ReaderContext.Provider value={{ pageCount: 15, onPage: () => {} }}>{reply}</ReaderContext.Provider>);
+	const reader = renderToStaticMarkup(<ReaderReply reader={{ pageCount: 15, onPage: () => {} }} content={content} />);
 	expect(reader).toContain('class="rd-cite"');
 	expect(reader).toContain('href="https://example.org"');
+});
+
+import { PaperPassage } from "../components/documents/PaperPassage";
+
+test("only matching author and year references link to the bibliography", () => {
+	const markup = renderToStaticMarkup(<PaperPassage text="Results (Bloom, 1984) and (Bloom, 2000)"
+		bibliography="Bloom, B. S. (1984). The 2 Sigma Problem." jump={() => {}} />);
+	expect(markup).toContain('href="#section-7"');
+	expect(markup).toContain("(Bloom, 1984)</a>");
+	expect(markup).not.toContain("(Bloom, 2000)</a>");
 });

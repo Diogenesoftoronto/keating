@@ -11,17 +11,18 @@ import { useKeatingAgent } from "../hooks/useKeatingAgent";
 import { openPdfPages, type TextPdfPages } from "../keating/documents/pdf-pages";
 import type { ReadPage } from "../keating/documents/types";
 import { marks, pageId, questionIn, findPassages, paperId, quoteAttributes, sections, transition, type Mark } from "../keating/paper-reader";
-import { REVEAL_QUOTE_SOURCE_EVENT, serializeQuotedTurn, passageQuoteDisplayText, type PassageQuote, type RevealQuoteSourceDetail } from "../keating/passage-quote";
+import { REVEAL_QUOTE_SOURCE_EVENT, resolveQuote, parseQuotedTurn, serializeQuotedTurn, passageQuoteDisplayText, type PassageQuote, type RevealQuoteSourceDetail } from "../keating/passage-quote";
 import { addDraftQuote } from "../keating/passage-quote-draft";
 import type { StarterPrompt } from "../keating/starter-prompts";
 import "./chat/chat-surface.css";
 import "./paper-reader.css";
 
-const pdfUrl = "/keating-metaharness.pdf";
 import { KeatingApiKeyPromptDialog, promptKeatingApiKey } from "../components/KeatingApiKeyPromptDialog";
 import { getAppStorage } from "../keating/app-storage";
-import type { ReaderPanel } from "../components/MarkdownBlock";
+import type { ReaderPanel } from "../components/documents/ReaderReply";
+import { PaperPassage, passageShortcut } from "../components/documents/PaperPassage";
 
+const pdfUrl = "/keating-metaharness.pdf";
 const starters: StarterPrompt[] = [
 	{ label: "Start here", text: "What do I need to know first?", detail: "three questions, then we begin", domain: "paper" },
 	{ label: "Predict", text: "Guess the main claim from the title", detail: "Keating holds it until Results", domain: "paper" },
@@ -29,7 +30,7 @@ const starters: StarterPrompt[] = [
 	{ label: "Rebuild", text: "Hide the results table until I've guessed it", detail: "you sketch it, then compare", domain: "paper" },
 ];
 type Book = { pdf: TextPdfPages; pages: ReadPage[] };
-type SelectionInfo = { quote: PassageQuote; truncated: boolean; rect: DOMRect; section: number };
+type SelectionInfo = { quote: PassageQuote; truncated: boolean; rect: DOMRect; section: number; origin?: HTMLElement };
 type Intent = "learn" | "use";
 type Position = { section: number; page: number; paragraph: string };
 type Saved = { quote: PassageQuote; section: number; kind: "lost" | "highlight" | "explained"; answer?: string };
@@ -64,8 +65,8 @@ function IntentPicker({ intent, change }: { intent: Intent; change: (value: Inte
 type ChatProps = {
 	pages: ReadPage[]; jump: (page: number) => void; request: Request | null; consumed: () => void;
 	keyProvider?: string; intent: Intent; change: (intent: Intent) => void; keepReading: () => void;
-	setProvider: (name: string) => void; onTold: () => void; checked: (index: number) => void;
-	onQuestion: (text: string) => void;
+	setProvider: (name: string) => void; onTold: (index: number) => void; questionSection: number; section: number; checked: (index: number) => void;
+	onQuestion: (text: string, section: number) => void;
 };
 
 function ReaderActions({ turn, props, switchModel, session }: {
@@ -74,7 +75,9 @@ function ReaderActions({ turn, props, switchModel, session }: {
 	const sent = useRef<Request | null>(null);
 	const [full, setFull] = useState(false);
 	const [checking, setChecking] = useState<Request>();
-	const question = turn.failed ? "" : questionIn(turn.reply);
+	const question = questionIn(turn.reply);
+	const [telling, setTelling] = useState<number>();
+	const asking = useRef<number | undefined>(undefined);
 	useEffect(() => {
 		const request = props.request;
 		if (!session || !request || turn.busy || sent.current === request) return;
@@ -88,13 +91,27 @@ function ReaderActions({ turn, props, switchModel, session }: {
 		}
 	}, [props, session, turn]);
 	useEffect(() => {
-		if (!session || turn.busy) return;
-		props.onQuestion(question);
+		if (!session) return;
+		if (turn.busy) {
+			asking.current ??= props.section;
+			return;
+		}
+		if (turn.failed || !turn.reply) return;
+		const source = parseQuotedTurn(turn.draft)?.quotes[0]?.source;
+		const quotedSection = source?.kind === "document" ? sections.findIndex(s => source.label?.endsWith(" · " + s.name)) : -1;
+		const followUp = turn.draft === "Give me a hint" || turn.draft === "Just tell me";
+		props.onQuestion(question, quotedSection >= 0 ? quotedSection
+			: checking?.check ?? (followUp ? props.questionSection : asking.current ?? props.section));
+		asking.current = undefined;
+		if (telling !== undefined && turn.draft === "Just tell me") {
+			props.onTold(telling);
+			setTelling(undefined);
+		}
 		if (checking?.check !== undefined && turn.draft === checking.text && turn.reply && !turn.failed) {
 			props.checked(checking.check);
 			setChecking(undefined);
 		}
-	}, [session, question, turn.busy, turn.failed, turn.reply, turn.draft, checking, props]);
+	}, [session, question, turn.busy, turn.failed, turn.reply, turn.draft, checking, telling, props]);
 	if (turn.busy) return null;
 	if (turn.failed) return <section className="rd-recovery" role="alert">
 		<strong>Keating couldn't reply. Your draft is still here.</strong>
@@ -106,7 +123,7 @@ function ReaderActions({ turn, props, switchModel, session }: {
 		{full && <p role="alert">Remove a quote before adding another.</p>}
 		{question && <div className="rd-chips">
 			<button onClick={() => void turn.send("Give me a hint")}>Give me a hint</button>
-			<button onClick={() => { props.onTold(); void turn.send("Just tell me"); }}>Just tell me</button>
+			<button onClick={() => { setTelling(props.questionSection); void turn.send("Just tell me"); }}>Just tell me</button>
 		</div>}
 	</>;
 }
@@ -123,7 +140,7 @@ function PaperChat(props: ChatProps) {
 		<AssistantChatPanel ref={agent.chatPanelRef} reader={{
 			pageCount: props.pages.length, onPage: props.jump,
 			controls: <IntentPicker intent={props.intent} change={props.change} />,
-			footer: turn => <ReaderActions turn={turn} props={props} switchModel={agent.openModelSelector} session={agent.activeSessionId} />,
+			footer: turn => <ReaderActions turn={turn} props={props} switchModel={agent.openModelSelector} session={turn.session} />,
 		}} className="chat-page-panel" initialPrompts={starters} teachingAdjustment={agent.teachingAdjustment}
 			emptyStateTitle="What do you want to understand here?"
 			emptyStateDescription="Ask in your own words, quote a passage, or pick a starting point." />
@@ -154,14 +171,16 @@ function Moves({ selection, host, locked, pick, dismiss }: {
 			node.style.top = box.top + point.top + "px";
 		}
 		position();
+		if (selection.origin) node.focus({ preventScroll: true });
 		const observer = new ResizeObserver(position);
 		observer.observe(host); observer.observe(node);
 		return () => observer.disconnect();
 	}, [selection, host]);
 	return <div ref={bar} className="rd-selection" role="toolbar" aria-label="Passage moves" tabIndex={0}
 		onMouseDown={e => e.preventDefault()} onKeyDown={e => {
-			if (e.key === "Escape") dismiss();
-			if (/^[123]$/.test(e.key)) { e.preventDefault(); pick(Number(e.key)); }
+			if (e.key === "Escape") { dismiss(); selection.origin?.focus({ preventScroll: true }); }
+			const shortcut = passageShortcut(e, e.currentTarget.contains(document.activeElement));
+			if (shortcut) { e.preventDefault(); pick(shortcut); }
 		}}>
 		{["I'm lost", "Say it in my words", "Ask"].map((label, i) => <button key={label} onClick={() => pick(i + 1)}>
 			{label} {locked ? <small>Sign in to use</small> : <kbd>{i + 1}</kbd>}</button>)}
@@ -204,7 +223,10 @@ export function PaperReader() {
 	const scroll = useRef<HTMLElement>(null);
 	const target = useRef<string | null>(null);
 	const resumed = useRef(false);
+	const toggle = useRef<HTMLButtonElement>(null);
+	const close = useRef<HTMLButtonElement>(null);
 	const previous = useRef(0);
+	const navigating = useRef(false);
 	const signedIn = !!access;
 	const tabs = saved.some(item => item.kind === "explained") ? ["Chat", "Notes", "In your words"] : ["Chat", "Notes"];
 	useEffect(() => {
@@ -256,7 +278,9 @@ export function PaperReader() {
 		document.getElementById(resume.paragraph)?.scrollIntoView();
 	}, [book, resume]);
 	function jump(id: string) {
-		document.getElementById(id)?.scrollIntoView({ block: "start" });
+		navigating.current = true;
+		document.getElementById(id)?.scrollIntoView({ block: "start", behavior: "instant" });
+		requestAnimationFrame(() => { navigating.current = false; });
 		if (window.matchMedia("(max-width:1099px)").matches) setPanel(false);
 	}
 	useLayoutEffect(() => {
@@ -277,14 +301,12 @@ export function PaperReader() {
 			if (!node) return;
 			stopWaiting();
 			if (window.matchMedia("(max-width:1099px)").matches) setPanel(false);
-			// The shared quote control already highlighted a mounted passage.
-			if (node.hasAttribute("data-quote-revealed")) return;
 			jump(detail.id);
 			function show(element: HTMLElement) {
-				const start = sourceText(element).indexOf(detail.exact);
-				if (start < 0) return false;
+				const result = resolveQuote({ ...detail, source: detail }, sourceText(element));
+				if (result.status !== "found") return false;
 				stopWaiting();
-				return highlightPassage(element, start, start + detail.exact.length);
+				return highlightPassage(element, result.start, result.end);
 			}
 			if (!show(node)) {
 				observer = new MutationObserver(() => show(node));
@@ -305,14 +327,16 @@ export function PaperReader() {
 			const index = Array.from(scroll.current.querySelectorAll("[data-section]")).filter(el => el.getBoundingClientRect().top <= rect.top + 4).length - 1;
 			const current = Math.max(0, index);
 			const source = picked.quote.source;
-			source.label = source.label?.split(" · ")[0] + " · " + sections[current].name;
-			setSelection({ ...picked, rect, section: current });
+			source.label = (source.label?.split(" · ")[0] + " · " + sections[current].name).slice(0, 80);
+			setSelection(existing => existing?.origin && existing.quote.exact === picked.quote.exact
+				? existing : { ...picked, rect, section: current });
 		}
 		document.addEventListener("selectionchange", capture);
 		return () => document.removeEventListener("selectionchange", capture);
 	}, []);
 	function openTab(name: string) {
 		setResume(null); setCheck(undefined); setPanel(true); setTab(name);
+		if (!panel || scroll.current?.contains(document.activeElement)) requestAnimationFrame(() => close.current?.focus());
 	}
 	function pick(action: number) {
 		if (!selection) return;
@@ -339,14 +363,14 @@ export function PaperReader() {
 		let nextPage = 1, nextSection = 0, paragraph = "";
 		for (const node of host.querySelectorAll<HTMLElement>("[data-page],[data-section],[data-paragraph]")) {
 			if (node.getBoundingClientRect().top > y) break;
-			if (node.dataset.page) nextPage = Number(node.dataset.page);
+			if (node.dataset.page) { nextPage = Number(node.dataset.page); paragraph = ""; }
 			if (node.dataset.section) nextSection = Number(node.dataset.section);
 			if (node.dataset.paragraph) paragraph = node.id;
 		}
 		if (previous.current !== nextSection) {
 			const ended = previous.current;
 			previous.current = nextSection;
-			if (signedIn && !resume && ended > 0 && nextSection === ended + 1 && states[ended] !== "skipped" && states[ended] !== "checked"
+			if (!navigating.current && signedIn && !resume && ended > 0 && nextSection === ended + 1 && states[ended] !== "skipped" && states[ended] !== "checked"
 				&& (checks === "on" || (checks === "new" && ended === 1))) {
 				if (checks === "new") setChecks("offered");
 				setResponse(""); setCheck(ended); setPanel(false);
@@ -379,10 +403,14 @@ export function PaperReader() {
 		range.selectNodeContents(node);
 		const selection = window.getSelection();
 		selection?.removeAllRanges(); selection?.addRange(range);
-		requestAnimationFrame(() => document.querySelector<HTMLElement>(".rd-selection")?.focus());
+		const picked = captureSelectionQuote(selection);
+		if (!picked) return;
+		const current = Number(node.dataset.index);
+		picked.quote.source.label = quoteAttributes(Number(node.closest("article")?.dataset.page), sections[current].name)["data-quote-source-label"];
+		setSelection({ ...picked, rect: node.getBoundingClientRect(), section: current, origin: node });
 	}
 	function goQuote(quote: PassageQuote) {
-		window.dispatchEvent(new CustomEvent(REVEAL_QUOTE_SOURCE_EVENT, { detail: { ...quote.source, exact: quote.exact } }));
+		window.dispatchEvent(new CustomEvent(REVEAL_QUOTE_SOURCE_EVENT, { detail: { ...quote.source, exact: quote.exact, prefix: quote.prefix, suffix: quote.suffix } }));
 	}
 	const hitText = find && results[hit];
 	return <div className="rd">
@@ -407,7 +435,10 @@ export function PaperReader() {
 					</button>
 				</>}
 			</div></details>
-			<button aria-expanded={panel} onClick={() => { setCheck(undefined); setPanel(!panel); }}>Keating</button>
+			<button ref={toggle} aria-expanded={panel} onClick={() => {
+				setCheck(undefined); setPanel(!panel);
+				if (!panel) requestAnimationFrame(() => close.current?.focus());
+			}}>Keating</button>
 		</header>
 		{find && <div role="search" className="rd-find">
 			<input autoFocus type="search" aria-label="Find in paper" value={query} onChange={e => setQuery(e.target.value)}
@@ -439,7 +470,7 @@ export function PaperReader() {
 					let current = Math.max(0, sections.findLastIndex(s => s.page < p.number));
 					const id = pageId(p.number);
 					return <article data-reader-page="" id={id} key={id} data-page={p.number} {...quoteAttributes(p.number, sections[current].name)}
-						style={original ? { width: zoom * 100 + "%" } : { maxWidth: 780, fontSize: zoom * .9 + "rem" }}>
+						style={original ? { width: zoom * 100 + "%" } : { maxWidth: 780, fontSize: "max(10px," + zoom * .9 + "rem)" }}>
 						{original ? <>
 							{sections.map((s, i) => s.page === p.number && <span key={i} data-section={i} id={"section-" + i}
 								style={{ position: "absolute", top: (i ? (p.lines.find(l => l.text === s.name)?.y ?? 0) / p.height * 100 : 0) + "%" }} />)}
@@ -452,9 +483,11 @@ export function PaperReader() {
 								const Tag = heading >= 0 ? "h2" : "p";
 								const annotation = signedIn && saved.find(item => item.quote.source.id === id && text.includes(item.quote.exact));
 								const found = hitText && hitText.page === p.number && hitText.paragraph === i;
-								return <div key={i} id={id + "-" + i} tabIndex={0} data-paragraph="true" aria-keyshortcuts="Enter"
+								return <div key={i} id={id + "-" + i} tabIndex={0} data-paragraph="true" data-index={current} aria-keyshortcuts="Enter"
 									title="Press Enter for passage moves" data-highlight={found ? "find" : annotation && annotation.kind}>
-									<Tag id={heading >= 0 ? "section-" + heading : undefined} data-section={heading >= 0 ? heading : undefined}>{text}</Tag>
+									<Tag id={heading >= 0 ? "section-" + heading : undefined} data-section={heading >= 0 ? heading : undefined}>
+										{p.number === 15 ? text : <PaperPassage text={text} bibliography={book.pages[14].markdown} jump={() => jump("section-7")} />}
+									</Tag>
 								</div>;
 							})}
 						</div>}
@@ -481,9 +514,11 @@ export function PaperReader() {
 					<button onClick={() => { mark(check, "skipped"); setSkips(skips + 1); if (skips < 2) setCheck(undefined); }}>Skip</button>
 				</>}
 			</section>}
-			<aside hidden={!panel} aria-label="Keating">
+			<aside hidden={!panel} aria-label="Keating" onKeyDown={event => {
+				if (!event.defaultPrevented && event.key === "Escape") { setPanel(false); toggle.current?.focus(); }
+			}}>
 				<header><strong>Keating</strong>{signedIn && <small>only you see this chat · via {provider || (access === "account" ? "Not Organic" : access)}</small>}
-					<button aria-label="Close Keating" onClick={() => setPanel(false)}>×</button></header>
+					<button ref={close} aria-label="Close Keating" onClick={() => { setPanel(false); toggle.current?.focus(); }}>×</button></header>
 				{signedIn ? <>
 					<div className="rd-tabs" role="tablist" aria-label="Keating tools">{tabs.map((name, index) =>
 						<button key={name} id={"rd-tab-" + index} role="tab" aria-selected={tab === name} aria-controls={"rd-pane-" + index} tabIndex={tab === name ? 0 : -1}
@@ -497,15 +532,15 @@ export function PaperReader() {
 						<strong>You stopped at §{resume.section}, p. {resume.page}.</strong>
 						{question && <p>{question}</p>}
 						{saved.filter(item => item.kind === "lost").map((item, i) => <button key={i} onClick={() => { setResume(null); goQuote(item.quote); }}>? {item.quote.exact}</button>)}
-						<button onClick={() => setResume(null)}>Pick up at p. {resume.page}</button>
+						<button onClick={() => { jump(resume.paragraph); setResume(null); }}>Pick up at p. {resume.page}</button>
 						{question && <button onClick={() => openTab("Chat")}>Answer the open question</button>}
 						<button onClick={() => { jump("section-" + resume.section); setResume(null); }}>Start §{resume.section} again</button>
 					</section>}
 					<div hidden={tab !== "Chat" || !!resume} className="rd-chat" role="tabpanel" id="rd-pane-0" aria-labelledby="rd-tab-0">
 						{book && <PaperChat pages={book.pages} request={pending} consumed={() => setPending(null)} jump={n => jump(pageId(n))}
 							keyProvider={access === "account" ? undefined : access} setProvider={setProvider} intent={intent} change={setIntent}
-							keepReading={() => setPanel(false)} onTold={() => mark(questionSection, "told")} checked={index => mark(index, "checked")} onQuestion={value => {
-								if (value !== question) { setQuestion(value); setQuestionSection(section); }
+							keepReading={() => setPanel(false)} section={section} questionSection={questionSection} onTold={index => mark(index, "told")} checked={index => mark(index, "checked")} onQuestion={(value, index) => {
+								if (value !== question) { setQuestion(value); setQuestionSection(index); }
 							}} />}
 					</div>
 					{tabs.slice(1).map((name, i) => <div key={name} role="tabpanel" id={"rd-pane-" + (i + 1)} aria-labelledby={"rd-tab-" + (i + 1)} hidden={tab !== name} className="rd-notes">

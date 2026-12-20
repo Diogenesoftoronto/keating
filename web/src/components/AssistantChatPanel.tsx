@@ -187,7 +187,7 @@ import type { FlashcardDeck } from "../keating/srs";
 import { MermaidRenderer } from "./MermaidRenderer";
 import { MarkdownBlock } from "./MarkdownBlock";
 import { SnippetDiscussionContext } from "./DiscussSnippetRun";
-import { normalizeLatexDelimiters, ReaderContext, type ReaderPanel } from "./MarkdownBlock";
+import { normalizeLatexDelimiters } from "./MarkdownBlock";
 import {
   pickDiverseStarterPrompts,
   STARTER_PROMPTS,
@@ -216,7 +216,7 @@ import { LearnerQuotedText, QuoteComposerPreview, QuoteMessageButton, QuoteSelec
 import { answerOpenCardFromComposer } from "../keating/openui/chat-answer-host";
 import { NEXT_QUESTION_PROMPT } from "../keating/judgement/next-question-suggestions";
 import { NextQuestionChip } from "./chat/NextQuestionChip";
-import { pageReferences } from "../keating/paper-reader";
+import { ReaderContext, ReaderReply, type ReaderPanel } from "./documents/ReaderReply";
 import { passageQuoteDisplayText } from "../keating/passage-quote";
 import { classifyLlmError, type LlmErrorDetails } from "../core/api-retry";
 import { ATTACHMENT_DETAIL_PARAM, ATTACHMENT_DOCUMENT_FIELD, ATTACHMENT_DOCUMENT_PARAM, ATTACHMENT_PREVIEW_FIELD, attachmentCardOf, attachmentDetail, attachmentDocumentOf, attachmentPreviewOf, attachmentSegments, attachmentText } from "../keating/attachment-text";
@@ -598,7 +598,6 @@ function StreamingTextPart({
     ? "literal-learner-text" : message.role);
   const literalAttachmentText = presentation === "literal-learner-text";
   const messageRole = literalAttachmentText ? "user" : presentation;
-  const reader = useContext(ReaderContext);
   const messageCreatedAt = useAuiState(({ message }) => message.createdAt);
 	const sessionId = useContext(OpenUISessionScopeContext);
   const developerMode = useContext(DeveloperChatDetails);
@@ -738,7 +737,7 @@ function StreamingTextPart({
   const reply = (
     <>
     <MarkdownText
-      text={reader && messageRole === "assistant" ? pageReferences(searchContent.text, reader.pageCount) : searchContent.text}
+      text={searchContent.text}
       diagnosticPart={diagnosticPart}
 		documentScope={sessionId ? { sessionId, messageId } : messageId}
       isRunning={status?.type === "running"}
@@ -2070,6 +2069,7 @@ const MarkdownText = memo(function MarkdownText({
   learnerRequest?: string;
 }) {
   const developerMode = useContext(DeveloperChatDetails);
+  const reader = useContext(ReaderContext);
   const displayText = stripArtifactLinks(text);
   // OpenUI is the streamable path. Text segments still flow through the legacy
   // tag parser so saved sessions and existing tools remain compatible.
@@ -2122,10 +2122,9 @@ const MarkdownText = memo(function MarkdownText({
             );
             if (card !== null) return card;
             return <Prose className="ch-reading" key={`${i}-${legacyIndex}`}>
-              <MarkdownBlock
-              content={legacy.type === "text" ? legacy.content : ""}
-              streaming={isRunning}
-              />
+              {reader && diagnosticPart && legacy.type === "text"
+                ? <ReaderReply reader={reader} content={legacy.content} streaming={isRunning} />
+                : <MarkdownBlock content={legacy.type === "text" ? legacy.content : ""} streaming={isRunning} />}
             </Prose>;
           });
   });
@@ -3630,6 +3629,7 @@ function AssistantThread({
     >
       <AuiIf condition={state => !state.thread.isEmpty}><LatestReplyControl key={callbacks.sessionId} viewport={viewport} /></AuiIf>
       {reader?.footer?.({
+        session: callbacks.sessionId ?? agent?.sessionId,
         reply: last?.role === "assistant" ? textFromContent(last.content.filter(part => part.type === "text")) : "",
         draft: lastDraft?.role === "user" ? textFromContent(lastDraft.content) : "",
         failed: last?.role === "assistant" && (last.stopReason === "error" || !!last.errorMessage),

@@ -286,7 +286,7 @@ export function useAgentSessionLifecycle({
           return saveSessionSnapshot(agent, agentSessionId, agentCreatedAt);
         },
       }));
-      if (!refs.document) rememberTabSession(agentSessionId);
+      rememberTabSession(agentSessionId, refs.document?.id);
       await resumeClaimedChatTurn(refs, agent, agentSessionId, ensureSessionStartContext, persistSnapshot);
     },
     [

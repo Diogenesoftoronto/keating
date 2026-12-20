@@ -41,7 +41,8 @@ export function latestRestorableSessionId(items: readonly SessionMetadata[], doc
 const TAB_SESSION_KEY = "keating:tab-chat-session";
 
 /** Records the chat this tab shows, so a same-tab redirect (such as sign-in) returns to it. */
-export function rememberTabSession(sessionId: string): void {
+export function rememberTabSession(sessionId: string, documentId?: string): void {
+  if (documentId !== undefined) return;
   try { sessionStorage.setItem(TAB_SESSION_KEY, sessionId); } catch { /* restore falls back to the latest session */ }
 }
 

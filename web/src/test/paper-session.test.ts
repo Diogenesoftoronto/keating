@@ -48,3 +48,21 @@ test("snapshots keep the document on both indexes, including after a title chang
 	expect(next.data.documentId).toBe("paper");
 	expect(buildSessionSnapshotRecord(base).metadata).not.toHaveProperty("documentId");
 });
+
+import { rememberTabSession, tabSessionId } from "../hooks/agent/session-restore";
+
+test("visiting the reader cannot replace the chat restored on reload", () => {
+	const original = Object.getOwnPropertyDescriptor(globalThis, "sessionStorage");
+	const values = new Map<string, string>();
+	Object.defineProperty(globalThis, "sessionStorage", { configurable: true, value: {
+		getItem: (key: string) => values.get(key), setItem: (key: string, value: string) => values.set(key, value),
+	} });
+	try {
+		rememberTabSession("chat");
+		rememberTabSession("reading", "paper");
+		expect(tabSessionId()).toBe("chat");
+	} finally {
+		if (original) Object.defineProperty(globalThis, "sessionStorage", original);
+		else Reflect.deleteProperty(globalThis, "sessionStorage");
+	}
+});

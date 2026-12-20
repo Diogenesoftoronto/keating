@@ -35,3 +35,30 @@ test("quick help is available for questions even with a trailing citation", () =
 	expect(questionIn("What would change? [p. 4]")).toBe("What would change? [p. 4]");
 	expect(questionIn("The study ends here.")).toBe("");
 });
+
+import { passageShortcut } from "../components/documents/PaperPassage";
+
+test("the moves bar handles only its focused, unmodified shortcuts", () => {
+	for (const key of ["1", "2", "3", "4"]) {
+		const event = { key, altKey: false, ctrlKey: false, metaKey: false, repeat: false };
+		expect(passageShortcut(event, false)).toBeUndefined();
+		expect(passageShortcut({ ...event, ctrlKey: true }, true)).toBeUndefined();
+		expect(passageShortcut(event, true)).toBe(key === "4" ? undefined : Number(key));
+	}
+});
+
+test("only explicit section actions record learning progress", () => {
+	let state: Mark = "unstarted";
+	for (const action of ["lost", "told", "explained", "checked", "skipped"] as const) {
+		state = transition(state, action, 1);
+		expect(state).toBe(action);
+		expect(transition(state, "scroll", 1)).toBe(action);
+	}
+});
+
+test("the signed-out reader loads all pages without starting an agent", async () => {
+	const path = new URL("./fixtures/paper-signed-out.tsx", import.meta.url).pathname;
+	const child = Bun.spawn([process.execPath, path], { stderr: "pipe" });
+	const [code, errors] = await Promise.all([child.exited, new Response(child.stderr).text()]);
+	expect(code, errors).toBe(0);
+});
