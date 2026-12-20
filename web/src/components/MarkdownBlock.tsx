@@ -273,6 +273,21 @@ const tableCellClass = css({
 	overflowWrap: "anywhere",
 });
 
+export interface ReaderPanel {
+  pageCount: number;
+  controls?: import("react").ReactNode;
+  footer?: (turn: {
+    reply: string;
+    draft: string;
+    failed: boolean;
+    busy: boolean;
+    send: (text: string) => Promise<void>;
+    retry?: () => void | Promise<void>;
+  }) => import("react").ReactNode;
+  onPage: (page: number) => void;
+}
+export const ReaderContext = createContext<ReaderPanel | undefined>(undefined);
+
 const COMPONENTS: Components = {
 	mark: function ReviewMark({ children, ...props }) {
 		const { onHighlightReveal, onHighlightConceal, onHighlightOpen } = useContext(HighlightHandlers);
@@ -362,7 +377,12 @@ const COMPONENTS: Components = {
 	h3: ({ children }) => <h3 className={css({ marginBottom: "0.25rem", marginTop: "0.5rem", fontSize: "0.875rem", fontWeight: 600 })}>{children}</h3>,
 	strong: ({ children }) => <strong className={css({ fontWeight: 600 })}>{children}</strong>,
 	em: ({ children }) => <em className={css({ fontStyle: "italic" })}>{children}</em>,
-	a: ({ children, href }) => {
+	a: function ReaderLink({ children, href }) {
+		const reader = useContext(ReaderContext);
+		const page = Number(/^#paper-page-([1-9]\d*)$/.exec(href ?? "")?.[1]);
+		if (reader && page <= reader.pageCount) {
+			return <button type="button" className="rd-cite" onClick={() => reader.onPage(page)}>{children}</button>;
+		}
 		// Clairic citations ([text](#ref-…)) open the cited message in place.
 		const reference = learningReferenceFromHref(href);
 		if (reference) return <LearningReferenceLink id={reference}>{children}</LearningReferenceLink>;

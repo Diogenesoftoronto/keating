@@ -29,7 +29,7 @@ export function forgetRecentSelection(): void {
 function readSelection(): PassageSelection | null {
 	const selection = typeof window === "undefined" ? null : window.getSelection();
 	const captured = captureSelectionQuote(selection);
-	if (!captured || !selection) return null;
+	if (!captured || !selection || captured.source.closest("[data-reader-selection]")) return null;
 	lastSelection = { captured, at: Date.now() };
 	const range = selection.getRangeAt(0);
 	const rects = typeof range.getClientRects === "function" ? [...range.getClientRects()] : [];

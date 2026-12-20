@@ -170,9 +170,15 @@ export type QuoteSourceStatus = "found" | "changed" | "absent";
 
 /** Whether the quoted passage is still where it was quoted from, in the rendered DOM. */
 export function quoteSourceStatus(quote: PassageQuote, root: ParentNode = document): { status: QuoteSourceStatus; element?: HTMLElement; start?: number; end?: number } {
-	const elements = findQuoteSourceElements(quote.source.kind, quote.source.id, root);
+	const matches = findQuoteSourceElements(quote.source.kind, quote.source.id, root);
+	// A reader page and its paragraphs share one page anchor. Resolve at the page boundary.
+	const elements = quote.source.kind === "document"
+		? matches.filter(node => !matches.some(parent => parent !== node && parent.contains(node)))
+		: matches;
 	if (elements.length !== 1) return { status: elements.length ? "changed" : "absent" };
 	const element = elements[0]!;
+	// An offscreen PDF page may have released its text layer. Let the reader restore it.
+	if (element.dataset.readerPage !== undefined && !element.textContent) return { status: "absent" };
 	const current = quoteSourceFromElement(element);
 	if (quote.source.revision !== undefined && current?.revision !== undefined && current.revision !== quote.source.revision) {
 		return { status: "changed", element };

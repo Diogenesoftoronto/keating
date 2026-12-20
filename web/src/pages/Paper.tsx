@@ -32,7 +32,8 @@ export function Paper() {
               <span>By Dio the Debugger</span>
               <time dateTime="2026-09-06">September 6, 2026</time>
             </p>
-            <a className="k-button k-accent" href="/keating-metaharness.pdf" download="keating-metaharness.pdf">
+            <a className="k-button k-accent" href="/paper/read">Read with Keating</a>
+            <a className="k-button" href="/keating-metaharness.pdf" download="keating-metaharness.pdf">
               <KeatingGlyph name="export" size={17} /> Download PDF
             </a>
           </div>

@@ -187,7 +187,7 @@ import type { FlashcardDeck } from "../keating/srs";
 import { MermaidRenderer } from "./MermaidRenderer";
 import { MarkdownBlock } from "./MarkdownBlock";
 import { SnippetDiscussionContext } from "./DiscussSnippetRun";
-import { normalizeLatexDelimiters } from "./MarkdownBlock";
+import { normalizeLatexDelimiters, ReaderContext, type ReaderPanel } from "./MarkdownBlock";
 import {
   pickDiverseStarterPrompts,
   STARTER_PROMPTS,
@@ -216,6 +216,7 @@ import { LearnerQuotedText, QuoteComposerPreview, QuoteMessageButton, QuoteSelec
 import { answerOpenCardFromComposer } from "../keating/openui/chat-answer-host";
 import { NEXT_QUESTION_PROMPT } from "../keating/judgement/next-question-suggestions";
 import { NextQuestionChip } from "./chat/NextQuestionChip";
+import { pageReferences } from "../keating/paper-reader";
 import { passageQuoteDisplayText } from "../keating/passage-quote";
 import { classifyLlmError, type LlmErrorDetails } from "../core/api-retry";
 import { ATTACHMENT_DETAIL_PARAM, ATTACHMENT_DOCUMENT_FIELD, ATTACHMENT_DOCUMENT_PARAM, ATTACHMENT_PREVIEW_FIELD, attachmentCardOf, attachmentDetail, attachmentDocumentOf, attachmentPreviewOf, attachmentSegments, attachmentText } from "../keating/attachment-text";
@@ -533,6 +534,7 @@ export const keatingAttachmentAdapter: AttachmentAdapter = {
 };
 
 interface AssistantChatPanelProps {
+  reader?: ReaderPanel;
   teachingAdjustment?: TeachingAdjustmentController | null;
   className?: string;
   speechEnabled?: boolean;
@@ -596,6 +598,7 @@ function StreamingTextPart({
     ? "literal-learner-text" : message.role);
   const literalAttachmentText = presentation === "literal-learner-text";
   const messageRole = literalAttachmentText ? "user" : presentation;
+  const reader = useContext(ReaderContext);
   const messageCreatedAt = useAuiState(({ message }) => message.createdAt);
 	const sessionId = useContext(OpenUISessionScopeContext);
   const developerMode = useContext(DeveloperChatDetails);
@@ -735,7 +738,7 @@ function StreamingTextPart({
   const reply = (
     <>
     <MarkdownText
-      text={searchContent.text}
+      text={reader && messageRole === "assistant" ? pageReferences(searchContent.text, reader.pageCount) : searchContent.text}
       diagnosticPart={diagnosticPart}
 		documentScope={sessionId ? { sessionId, messageId } : messageId}
       isRunning={status?.type === "running"}
@@ -3104,7 +3107,7 @@ export function SuggestedPrompts({
     <div className="ch-starters">
       {visible.map((p, position) => <button type="button" key={p.text} data-position={position} ref={enterStarter}
         onClick={() => onSelect(p.text, { label: p.label, domain: p.domain, position })}>
-        <small>{p.label}</small>{p.text}
+        <small>{p.label}</small>{p.text}{p.detail && <span className="rd-detail">{p.detail}</span>}
       </button>)}
     </div>
     <div className="ch-empty-footer">
@@ -3384,6 +3387,7 @@ function AssistantThread({
   const [dismissedQuizId, setDismissedQuizId] = useState<string | null>(null);
   const hasGoogleKey = useGoogleKeyForUrls(composerHasUrl);
   const isRunning = agent?.getSnapshot().running ?? false;
+  const reader = useContext(ReaderContext);
   const gameSession = callbacks.sessionId ?? agent?.sessionId;
   useEffect(() => {
     if (!studyGames) return;
@@ -3607,6 +3611,8 @@ function AssistantThread({
   const [seated, setSeated] = useState(false);
   const [cardsHost, setCardsHost] = useState<HTMLDivElement | null>(null);
   const [studyActionsHost, setStudyActionsHost] = useState<HTMLSpanElement | null>(null);
+  const last = reader ? messages.at(-1) : undefined;
+  const lastDraft = reader && [...messages].reverse().find(message => message.role === "user");
   const footer = (
     <ThreadPrimitive.ViewportFooter
       className={cx("ch-footer", css({
@@ -3623,6 +3629,14 @@ function AssistantThread({
       }))}
     >
       <AuiIf condition={state => !state.thread.isEmpty}><LatestReplyControl key={callbacks.sessionId} viewport={viewport} /></AuiIf>
+      {reader?.footer?.({
+        reply: last?.role === "assistant" ? textFromContent(last.content.filter(part => part.type === "text")) : "",
+        draft: lastDraft?.role === "user" ? textFromContent(lastDraft.content) : "",
+        failed: last?.role === "assistant" && (last.stopReason === "error" || !!last.errorMessage),
+        busy: !agent || isRunning,
+        send: sendText,
+        retry: callbacks.onRetry,
+      })}
       {responseComparison}
       <ActiveInteractionPanels
         visibleActiveQuiz={visibleActiveQuiz}
@@ -3652,7 +3666,7 @@ function AssistantThread({
         thinkingLevel={selectedThinkingLevel}
         thinkingModel={agent?.context.model}
         onThinkingLevelChange={handleThinkingLevelChange}
-        manualReasoning={uiSettings.manualReasoning}
+        manualReasoning={!!reader || uiSettings.manualReasoning}
         isRunning={isRunning}
         voiceComposerOpen={voiceComposerOpen}
         onVoiceComposerOpenChange={setVoiceComposerOpen}
@@ -3719,6 +3733,7 @@ function AssistantThread({
                   }))}
                 >
                   <AuiIf condition={(state) => state.thread.isEmpty}>
+                    {reader?.controls}
                     <SuggestedPrompts seated={seated} cardsHost={cardsHost}
                       model={agent?.context.model ?? null}
                       initialPrompts={initialPrompts}
@@ -4844,6 +4859,7 @@ export const AssistantChatPanel = forwardRef<
   (
     {
       className,
+      reader,
       teachingAdjustment,
       speechEnabled = false,
       responseComparison,
@@ -4874,7 +4890,8 @@ export const AssistantChatPanel = forwardRef<
     );
 
     return (
-      <div className={className}>
+      <ReaderContext.Provider value={reader}>
+      <div className={className} data-compact={reader ? "reader" : undefined}>
         <ConversationSubscription agent={agent} onChange={refresh} />
         <AssistantThread
           agent={agent}
@@ -4890,6 +4907,7 @@ export const AssistantChatPanel = forwardRef<
           studyGames={studyGames}
         />
       </div>
+      </ReaderContext.Provider>
     );
   },
 );

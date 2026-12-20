@@ -285,6 +285,12 @@ const blogPostRoute = createRoute({
   beforeLoad: blogRedirectBeforeLoad,
 });
 
+const paperReaderRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: "/paper/read",
+  component: lazyRouteComponent(() => loadRouteChunk(() => import("./pages/PaperReader")), "PaperReader"),
+});
+
 const paperRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: "/paper",
@@ -441,7 +447,7 @@ const routeTree = rootRoute.addChildren([
   comingUpRoute,
   trajectoryReviewIndexRoute,
   trajectoryReviewRoute,
-  ...(!APP_ONLY ? [tutorialRoute, blogRoute, blogPostRoute, paperRoute, downloadRoute, termsRoute, privacyRoute, pricingRoute, latestCommitReviewRoute] : []),
+  ...(!APP_ONLY ? [tutorialRoute, blogRoute, blogPostRoute, paperRoute, paperReaderRoute, downloadRoute, termsRoute, privacyRoute, pricingRoute, latestCommitReviewRoute] : []),
 ]);
 
 // Shown while a lazily-loaded route chunk is in flight (after defaultPendingMs)

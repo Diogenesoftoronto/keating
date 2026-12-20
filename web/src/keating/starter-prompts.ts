@@ -1,5 +1,6 @@
 export interface StarterPrompt {
-	label: "Learn" | "Plan" | "Map" | "Assess" | "Create";
+	detail?: string;
+	label: "Start here" | "Rebuild" | "Diagnose" | "Predict" | "Learn" | "Plan" | "Map" | "Assess" | "Create";
 	text: string;
 	domain: string;
 }
