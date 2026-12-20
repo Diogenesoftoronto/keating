@@ -8,7 +8,7 @@ import { DocumentReader, DocumentViewSwitch } from "../components/documents/Docu
 import { placeAgainstAnchor } from "../components/trajectory/anchor-position";
 import { KeatingGlyph } from "../design-system/glyphs";
 import { useKeatingAgent } from "../hooks/useKeatingAgent";
-import { openPdfPages, type PdfPages } from "../keating/documents/pdf-pages";
+import { openPdfPages, type TextPdfPages } from "../keating/documents/pdf-pages";
 import type { ReadPage } from "../keating/documents/types";
 import { marks, pageId, questionIn, findPassages, paperId, quoteAttributes, sections, transition, type Mark } from "../keating/paper-reader";
 import { REVEAL_QUOTE_SOURCE_EVENT, serializeQuotedTurn, passageQuoteDisplayText, type PassageQuote, type RevealQuoteSourceDetail } from "../keating/passage-quote";
@@ -28,7 +28,7 @@ const starters: StarterPrompt[] = [
 	{ label: "Plan", text: "Give me a route through 15 pages", detail: "what to read closely, what to skim", domain: "paper" },
 	{ label: "Rebuild", text: "Hide the results table until I've guessed it", detail: "you sketch it, then compare", domain: "paper" },
 ];
-type Book = { pdf: PdfPages; pages: ReadPage[] };
+type Book = { pdf: TextPdfPages; pages: ReadPage[] };
 type SelectionInfo = { quote: PassageQuote; truncated: boolean; rect: DOMRect; section: number };
 type Intent = "learn" | "use";
 type Position = { section: number; page: number; paragraph: string };
@@ -217,8 +217,8 @@ export function PaperReader() {
 		})().catch(() => {});
 	}, []);
 	useEffect(() => {
-let stale = false;
-		let pdf: PdfPages | undefined;
+		let stale = false;
+		let pdf: TextPdfPages | undefined;
 		const controller = new AbortController();
 
 		void (async () => {
