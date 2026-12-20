@@ -130,7 +130,7 @@ function useAgentUiStore() {
 }
 
 export function useKeatingAgent(
-  options: { courseContext?: KeatingToolsOptions["course"] } = {},
+  options: { document?: import("./agent/system-prompt").AgentDocument; courseContext?: KeatingToolsOptions["course"] } = {},
 ): UseKeatingAgentReturn {
   // Use React 19's use() for suspense handling of asynchronous init
   use(getInitPromise());
@@ -146,6 +146,7 @@ export function useKeatingAgent(
   const store = useAgentUiStore();
   const { speechSettings } = store;
   const refs = useAgentHostRefs(courseContext, speechSettings.enabled);
+  refs.document = options.document;
   const [teachingAdjustment, setTeachingAdjustment] = useState<TeachingAdjustmentController | null>(null);
   // The ref is what the agent reads; this mirrors it for anything that has to
   // re-render when the model changes, such as the chat header's model button.

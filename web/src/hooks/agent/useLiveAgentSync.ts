@@ -120,6 +120,8 @@ export function useLiveAgentSync({
           sessionStartContextRef.current.context,
           agentRuntime,
           courseContext,
+          undefined,
+          refs.document,
         );
         const authored = await authorKeatingBrowserAgent({
           instanceId: `browser-teacher-${refs.sessionIdRef.current}-capabilities`,
@@ -140,7 +142,7 @@ export function useLiveAgentSync({
         if (cancelled || agentRef.current !== agent) return;
         agent.context.tools = [...authored.tools];
         agent.context.systemPrompt = authored.systemPrompt;
-        registerKeatingWebMcp(keatingStorage, availableTools).catch(
+        if (!refs.document) registerKeatingWebMcp(keatingStorage, availableTools).catch(
           console.warn,
         );
       })
@@ -201,13 +203,15 @@ export function useLiveAgentSync({
           sessionStartContextRef.current.context,
           agentRuntimeRef.current,
           courseContext,
+          undefined,
+          refs.document,
         ));
       }
     });
   }, [speechSettings.enabled]);
 
   useEffect(() => {
-    return subscribeLearnerContext((context) => {
+    const refresh = (context: string) => {
       if (agentRef.current) {
         agentRef.current.context.systemPrompt = appendKeatingPortableCatalog(buildAgentSystemPrompt(
           speechSettings.enabled,
@@ -216,10 +220,14 @@ export function useLiveAgentSync({
           sessionStartContextRef.current.context,
           agentRuntimeRef.current,
           courseContext,
+          undefined,
+          refs.document,
         ));
       }
-    });
-  }, [speechSettings.enabled]);
+    };
+    if (refs.document) refresh(loadLearnerContext());
+    return subscribeLearnerContext(refresh);
+  }, [speechSettings.enabled, refs.document?.intent]);
 
   // Declared profile edits in Settings reach the live conversation the same way
   // free-text context edits already do.
@@ -234,6 +242,7 @@ export function useLiveAgentSync({
           agentRuntimeRef.current,
           courseContext,
           profile,
+          refs.document,
         ));
       }
     });

@@ -28,6 +28,7 @@ import { getRecentModels, loadModelPrefs } from "../../keating/model-prefs";
 import { modelKey } from "../../lib/model-catalog";
 import {
   getProviderApiKey,
+  fallbackChatModelIds,
   getSelectableModels,
   resolveAvailableChatModel,
 } from "../../lib/provider-models";
@@ -70,6 +71,8 @@ export function createToolOptions(
           refs.sessionStartContextRef.current.context,
           agentRuntime,
           courseContext,
+          undefined,
+          refs.document,
         ));
       }
     },
@@ -177,6 +180,15 @@ export async function prepareAgentRuntime({
         refs.explicitModelSelectionRef.current = true;
       }
     }
+  }
+  const keyProvider = refs.document?.keyProvider;
+  if (keyProvider && !refs.agentRef.current && requestedModel.provider !== keyProvider) {
+    const models = await getSelectableModels(provider => provider === keyProvider);
+    const candidates = models.filter(model => model.provider === keyProvider);
+    const selected = fallbackChatModelIds(keyProvider)
+      .map(id => candidates.find(model => model.id === id)).find(Boolean) ?? candidates[0];
+    if (!selected) throw new Error("No chat model available for the selected API key.");
+    requestedModel = selected;
   }
   const [promptBase, agentRuntime, resolvedModel] = await Promise.all([
     (initialState?.systemPrompt && refs.systemPromptBaseRef.current) || initialState?.systemPrompt

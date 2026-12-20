@@ -18,6 +18,7 @@ export interface SessionUsage {
 }
 
 export interface SessionMetadata {
+	documentId?: string;
 	id: string;
 	title: string;
 	parentSessionId?: string | null;
@@ -47,6 +48,7 @@ export interface SessionMetadata {
 }
 
 export interface SessionData {
+	documentId?: string;
 	nativeSession?: NativeSessionTree;
 	id: string;
 	title: string;

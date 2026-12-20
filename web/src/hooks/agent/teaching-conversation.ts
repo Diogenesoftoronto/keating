@@ -366,6 +366,8 @@ export function createSessionStartContextLoader({
       record.context,
       refs.agentRuntimeRef.current,
       courseContext,
+      undefined,
+      refs.document,
     ));
   };
 }
@@ -423,6 +425,8 @@ export function refreshToolsForNodePod({
             refs.sessionStartContextRef.current.context,
             runtime,
             courseContext,
+            undefined,
+            refs.document,
           );
           const refreshed = await authorKeatingBrowserAgent({
             instanceId: `browser-teacher-${sessionId}-nodepod`,
@@ -434,7 +438,7 @@ export function refreshToolsForNodePod({
           if (refs.agentRef.current !== agent) return;
           agent.context.tools = [...refreshed.tools];
           agent.context.systemPrompt = refreshed.systemPrompt;
-          registerKeatingWebMcp(keatingStorage, availableTools).catch(
+          if (!refs.document) registerKeatingWebMcp(keatingStorage, availableTools).catch(
             console.warn,
           );
         });

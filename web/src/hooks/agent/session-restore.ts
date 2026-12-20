@@ -30,9 +30,9 @@ export async function withSessionRestoreTimeout<T>(
 }
 
 /** The most recently modified session the learner can see (not a hidden alternative). */
-export function latestRestorableSessionId(items: readonly SessionMetadata[]): string | null {
+export function latestRestorableSessionId(items: readonly SessionMetadata[], documentId?: string): string | null {
   return items
-    .filter((item) => !item.hiddenAlternative)
+    .filter((item) => !item.hiddenAlternative && item.documentId === documentId)
     .sort((left, right) =>
       right.lastModified.localeCompare(left.lastModified),
     )[0]?.id ?? null;

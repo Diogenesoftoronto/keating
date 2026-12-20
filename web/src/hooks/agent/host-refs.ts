@@ -49,6 +49,7 @@ export interface AgentHostRefs {
   untrustedSearchProvenanceRef: MutableRefObject<boolean>;
   selectedModelRef: MutableRefObject<Model<Api>>;
   explicitModelSelectionRef: MutableRefObject<boolean>;
+  document?: import("./system-prompt").AgentDocument;
   courseContextRef: MutableRefObject<KeatingToolsOptions["course"]>;
   speechEnabledRef: MutableRefObject<boolean>;
   systemPromptBaseRef: MutableRefObject<string>;

@@ -71,6 +71,7 @@ export async function updateSessionTitle(
 	const now = new Date().toISOString();
 	const metadata: SessionMetadata = {
 		id: data.id,
+		...(data.documentId ? { documentId: data.documentId } : {}),
 		title,
 		parentSessionId: data.parentSessionId,
 		forkedAt: data.forkedAt,

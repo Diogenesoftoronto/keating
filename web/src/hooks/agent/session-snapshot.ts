@@ -60,6 +60,7 @@ export function resolveSnapshotTitle(
 
 export function buildSessionSnapshotRecord({
   sessionId,
+  documentId,
   createdAt,
   now,
   model,
@@ -69,6 +70,7 @@ export function buildSessionSnapshotRecord({
   ancestry,
 }: {
   sessionId: string;
+  documentId?: string;
   createdAt: string;
   now: string;
   model: Model<any>;
@@ -78,8 +80,10 @@ export function buildSessionSnapshotRecord({
   ancestry: SessionAncestry | undefined;
 }): { data: SessionData; metadata: SessionMetadata } & SnapshotTitle {
   const { title, hasManualTitle, aiGeneratedTitle } = resolveSnapshotTitle(existing, messages);
+  const paper = existing?.documentId ?? documentId;
   const metadata: SessionMetadata = {
     id: sessionId,
+    ...(paper ? { documentId: paper } : {}),
     title,
     parentSessionId: ancestry ? ancestry.parentSessionId : existing?.parentSessionId ?? null,
     forkedAt: ancestry ? ancestry.forkedAt : existing?.forkedAt,
@@ -102,6 +106,7 @@ export function buildSessionSnapshotRecord({
   const data: SessionData = {
     nativeSession: existing?.nativeSession,
     id: sessionId,
+    ...(paper ? { documentId: paper } : {}),
     title,
     parentSessionId: ancestry ? ancestry.parentSessionId : existing?.parentSessionId ?? null,
     forkedAt: ancestry ? ancestry.forkedAt : existing?.forkedAt,

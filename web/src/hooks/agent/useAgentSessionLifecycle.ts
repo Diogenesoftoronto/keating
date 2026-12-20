@@ -192,7 +192,7 @@ export function useAgentSessionLifecycle({
       }
       const sessionStartRecord = refs.sessionStartContextRef.current;
       refs.agentRuntimeRef.current = agentRuntime;
-      registerKeatingWebMcp(keatingStorage, tools).catch(console.warn);
+      if (!refs.document) registerKeatingWebMcp(keatingStorage, tools).catch(console.warn);
       selectModel(resolvedModel);
       const thinkingLevel =
         initialState?.thinkingLevel ?? loadKeatingUiSettings().reasoningLevel;
@@ -203,6 +203,8 @@ export function useAgentSessionLifecycle({
         sessionStartRecord.context,
         agentRuntime,
         courseContext,
+        undefined,
+        refs.document,
       );
       const portableHosts = portableHostsFor(resolvedModel, thinkingLevel);
       const authored = await authorKeatingBrowserAgent({
@@ -284,7 +286,7 @@ export function useAgentSessionLifecycle({
           return saveSessionSnapshot(agent, agentSessionId, agentCreatedAt);
         },
       }));
-      rememberTabSession(agentSessionId);
+      if (!refs.document) rememberTabSession(agentSessionId);
       await resumeClaimedChatTurn(refs, agent, agentSessionId, ensureSessionStartContext, persistSnapshot);
     },
     [
@@ -403,13 +405,13 @@ export function useChatPanelAttachment({
 
         void (async () => {
           try {
-            const requestedId = requestedSessionId(window.location.search, tabSessionId);
+            const requestedId = refs.document ? null : requestedSessionId(window.location.search, tabSessionId);
             const latestSessionId = await withSessionRestoreTimeout(
               requestedId
                 ? Promise.resolve(requestedId)
                 : (
                     sessions.getAllMetadata() as Promise<SessionMetadata[]>
-                  ).then(latestRestorableSessionId),
+                  ).then(items => latestRestorableSessionId(items, refs.document?.id)),
               "Restoring latest session",
             );
             if (!mayProceed()) return;
