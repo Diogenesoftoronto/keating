@@ -1,5 +1,5 @@
 <div class="wrap">
-<p class="lede"><b>A paper reader for Keating.</b> It starts from alphaXiv's layout: the paper in the middle, an outline rail on the left, and an assistant on the right. Each part is rebuilt around Keating's rule that the learner does the reconstructing. The rail records what you have explained, not how far you scrolled. Selecting text offers learning moves rather than a summary. The panel asks before it tells. A reading leaves behind your own account of the argument, and the paper comes back later for recall. The frames use the 2026-11-19 chat board's tokens, header, composer and starter cards, at a 1120&times;720 viewport scaled to fit. The paper shown is Keating's own, from <code>/keating-metaharness.pdf</code>.</p>
+<p class="lede"><b>A paper reader for Keating, revision 2.</b> It keeps alphaXiv's layout (the paper in the middle, a table of contents on the left, an assistant on the right) and rebuilds each part around Keating's rule that the learner does the reconstructing. The contents rail shows what you have put in your own words, not how far you scrolled. Selecting text offers learning moves instead of a summary. Keating asks before it tells, and "just tell me" always works. This revision applies a ten-way review (learning science, usability, accessibility, visual system, copy, responsive, code feasibility, edge cases, privacy, and a devil's advocate). The changes are listed in D. Frames are a 1120&times;720 viewport scaled to fit. The paper is Keating's own, <code>/keating-metaharness.pdf</code>.</p>
 <div class="controls">
   <label>Theme <span class="tog" data-tog="theme"><button data-v="paper" aria-pressed="true">Paper</button><button data-v="dark" aria-pressed="false">Terminal</button></span></label>
   <label>Tutor voice <span class="tog" data-tog="voice"><button data-v="serif" aria-pressed="true">Serif</button><button data-v="mono" aria-pressed="false">Mono</button></span></label>
@@ -7,110 +7,112 @@
 
 <!-- ═══════════════ R1 ═══════════════ -->
 <section class="board">
-  <div class="board-h"><span class="n">R1</span><h2>Opening a paper</h2><p>Before reading, the starters ask what you know and what you expect to find.</p></div>
+  <div class="board-h"><span class="n">R1</span><h2>Opening a paper</h2><p>The reader opens in Read mode. Keating asks why you are here, then offers starting points.</p></div>
   <div class="fit"><div class="canvas"><div class="kt scr rd" style="height:720px">
     <header class="top">
       <i class="logo" role="img" aria-label="Keating"></i>
       <div class="ttl"><b>Keating: A Metaharness for Agency-Preserving AI Instruction</b><span>Dio the Debugger &middot; Sep 2026 &middot; 15 pages</span></div>
       <span class="sp"></span>
-      <span class="rd-seg" role="radiogroup" aria-label="View"><span>{{i:doc:s}}Read</span><span class="on">Original</span></span>
+      <span class="rd-seg" role="radiogroup" aria-label="View"><span class="on">Read</span><span>PDF</span></span>
       <span class="vr"></span>
-      <span class="rd-pg">1 / 15 <small>&sect; Introduction</small></span>
-      <button class="ib" title="Zoom out">{{i:minus}}</button><button class="ib" title="Zoom in">{{i:plus}}</button>
+      <span class="rd-pg">p. 1 of 15 <small>Abstract</small></span>
+      <button class="ib" title="Find in paper (Ctrl+F)">{{i:search}}</button>
+      <button class="ib" title="Text size, download, print, start a study room">{{i:more}}</button>
       <span class="vr"></span>
-      <span class="rd-pass" title="Three passes: skim, grasp, challenge">Pass <b>1</b> of 3 &middot; Skim {{i:chev:s}}</span>
-      <button class="b gh">{{i:people:s}}Read with&hellip;</button>
-      <button class="ib" title="Download, print, share">{{i:more}}</button>
-      <span class="rd-k"><i class="bot"></i>Keating</span>
+      <span class="rd-k" role="button" aria-pressed="true"><i class="bot"></i>Keating</span>
     </header>
     <div class="body">
-      <nav class="rd-rail" aria-label="Sections"><ol>
-        <li class="here" style="top:2%"><i class="mk read"></i><b>Abstract</b></li>
-        <li style="top:5%"><i class="mk unread"></i><b>1 Introduction</b></li>
-        <li style="top:9%"><i class="mk unread"></i><b>2 System</b></li>
-        <li style="top:22%"><i class="mk unread"></i><b>3 Methods</b><span class="tip"><b>3 Methods</b>p. 4&ndash;7 &middot; not read yet<br>4 subsections &middot; 2 equations</span></li>
-        <li style="top:42%"><i class="mk unread"></i><b>4 Results</b></li>
-        <li style="top:68%"><i class="mk unread"></i><b>5 Discussion</b></li>
-        <li style="top:82%"><i class="mk unread"></i><b>6 Limitations</b></li>
-        <li style="top:95%"><i class="mk unread"></i><b>References</b></li>
+      <nav class="rd-rail" aria-label="Contents"><ol>
+        <li class="here" style="top:2%"><i class="mk none"></i></li>
+        <li style="top:6.5%"><i class="mk none"></i></li>
+        <li style="top:11%"><i class="mk none"></i></li>
+        <li style="top:22%"><i class="mk none"></i><span class="tip"><strong>3 Methods</strong>p. 4&ndash;7 &middot; not started<br>4 subsections</span></li>
+        <li style="top:42%"><i class="mk none"></i></li>
+        <li style="top:68%"><i class="mk none"></i></li>
+        <li style="top:82%"><i class="mk none"></i></li>
+        <li style="top:95%"><i class="mk skip"></i></li>
       </ol></nav>
-      <div class="rd-pane"><div class="rd-sheet"><img src="{{page:01}}" alt="Page 1 of the Keating paper"></div></div>
+      <div class="rd-read"><article class="prose">
+        <div class="kicker"><span class="eb mu">Abstract &middot; p. 1</span></div>
+        <p>AI tutors can generate persuasive explanations without establishing that learners can reconstruct, retain, or transfer an idea. Keating addresses this measurement problem through a teaching metaharness: a control layer around live instruction, learner records, artifacts, and revisable teaching procedures.</p>
+        <p>This revision replaces automatic promotion from policy-dependent proxy scores with fresh tutor executions, fixed rubric judgments, persistent hypotheses, and content-addressed skill revisions.</p>
+        <div class="kicker" style="margin-top:18px"><span class="eb mu">Section 1 &middot; p. 1</span></div>
+        <h2>Introduction</h2>
+        <p style="position:relative">One-to-one tutoring and intelligent tutoring systems provide important evidence that instructional support can improve learning <span style="color:var(--green-deep);text-decoration:underline dotted;text-underline-offset:3px">(Bloom, 1984)</span>; (Ma et al., 2014).
+          <span style="position:absolute;left:150px;top:66px;width:330px;padding:9px 11px;border:1px solid var(--line);border-radius:4px;background:var(--card);box-shadow:0 10px 24px -14px rgba(0,0,0,.55);font-family:var(--ui);font-size:12px;line-height:1.45;font-style:normal;color:var(--ink)"><b style="display:block;font-size:12.5px">The 2 Sigma Problem</b>Bloom, B. S. (1984). Educational Researcher, 13(6).<span style="display:flex;gap:10px;margin-top:6px"><span class="lnk">References, p. 15</span><span class="lnk">{{i:quote:s}} Ask about this source</span></span></span></p>
+      </article></div>
       <aside class="rd-kp" aria-label="Keating">
-        <div class="rd-kp-h"><i class="bot"></i><div class="ttl"><b>Keating</b><span>this paper &middot; private to you</span></div><span class="sp"></span><button class="ib sm" title="Open in full chat">{{i:ext:s}}</button><button class="ib sm" title="Close panel">{{i:x:s}}</button></div>
-        <div class="rd-tabs"><span class="on">{{i:message:s}}Chat</span><span>{{i:pen:s}}Notes <span class="cnt">0</span></span><span>{{i:layers:s}}Made while reading</span></div>
+        <div class="rd-kp-h"><i class="bot"></i><div class="ttl"><b>Keating</b><span>only you see this chat &middot; via Not Organic</span></div><span class="sp"></span><button class="ib sm" title="Open in full chat">{{i:ext:s}}</button><button class="ib sm" title="Close panel (.)">{{i:x:s}}</button></div>
+        <div class="rd-tabs" role="tablist"><span class="on" role="tab">{{i:message:s}}Chat</span><span role="tab">{{i:pen:s}}Notes <span class="cnt">0</span></span><span role="tab">{{i:layers:s}}In your words</span></div>
         <div class="rd-kp-b">
           <div class="rd-empty">
-            <div class="rd-phase"><span style="color:var(--green-deep);font-weight:700">Before reading</span><i></i><span>During</span><i></i><span>After</span></div>
             <h3>What do you want to understand here?</h3>
-            <p>Quote a line, ask in your own words, or pick a starting point. Keating starts from what you already know, and asks before it tells.</p>
+            <p>Ask in your own words, quote a passage, or pick a starting point.</p>
+            <div class="rd-intent"><span>I'm reading this to</span><span class="rd-seg" role="radiogroup"><span class="on">Learn it<small>Keating asks first</small></span><span>Use it<small>Keating answers first, with pages</small></span></span></div>
             <div class="rd-starts">
-              <div class="st-c"><span class="eb">Diagnose</span><span>What do I need to know first?</span><small>three questions, then we start</small></div>
-              <div class="st-c"><span class="eb">Predict</span><span>Guess the main claim from the title</span><small>kept until you reach Results</small></div>
-              <div class="st-c"><span class="eb">Plan</span><span>Give me a route through 15 pages</span><small>what to read, what to skim</small></div>
-              <div class="st-c"><span class="eb">Map</span><span>Map the argument as I read</span><small>you place the nodes</small></div>
+              <div class="st-c"><span class="eb">Start here</span><span>What do I need to know first?</span><small>three questions, then we begin</small></div>
+              <div class="st-c"><span class="eb">Predict</span><span>Guess the main claim from the title</span><small>Keating holds it until Results</small></div>
+              <div class="st-c"><span class="eb">Plan</span><span>Give me a route through 15 pages</span><small>what to read closely, what to skim</small></div>
+              <div class="st-c"><span class="eb">Rebuild</span><span>Hide the results table until I've guessed it</span><small>you sketch it, then compare</small></div>
             </div>
-            <div class="row"><span class="lnk">{{i:refresh:s}} Other suggestions</span></div>
           </div>
         </div>
-        <div class="dock"><div class="comp"><div class="ta">Ask in your own words, or select a passage to quote it&hellip;</div><div class="ta2">@ another paper, a course reading or a past session</div><div class="cbar"><button class="ib" title="Attach">{{i:clip}}</button><button class="ib" title="Record">{{i:mic}}</button><button class="ib" title="Talk it through live">{{i:wave}}</button><span class="sp"></span><span class="rd-mode" title="How Keating answers">SOCRATIC {{i:chev:s}}</span><button class="b sm gh" title="Reasoning level">{{i:bulb:s}}Medium</button><button class="send" aria-label="Send">{{i:send}}</button></div></div><div class="hint"><span>keating won't give you the answer &mdash;&nbsp;<em>that's the point</em></span></div></div>
+        <div class="dock"><div class="comp"><div class="ta">Ask in your own words, or select a passage to quote it&hellip;</div><div class="cbar"><button class="ib" title="Attach">{{i:clip}}</button><button class="ib" title="Record">{{i:mic}}</button><button class="ib" title="Talk it through live">{{i:wave}}</button><span class="sp"></span><button class="b sm gh" title="Thinking level">{{i:bulb:s}}Thinking: Medium</button><button class="send" aria-label="Send">{{i:send}}</button></div></div><div class="hint"><span>keating asks before it tells &mdash;&nbsp;<em>&ldquo;just tell me&rdquo; always works</em></span></div></div>
       </aside>
     </div>
   </div></div></div>
   <ol class="pts">
-    <li><b>The toolbar is for reading.</b> Read | Original replaces Abstract | Paper, because the abstract is the first section of either view. The page count names the section you are in. Download, print and share go in the overflow menu. The like count is gone.</li>
-    <li><b>Three passes.</b> The pass chip follows Keshav's method: skim, then grasp, then challenge. Starters and help change with the pass, and help fades as you go. You can skip ahead whenever you like.</li>
-    <li><b>Starters that need you.</b> alphaXiv's four cards (reading path, authors' later work, results chart, follow-up critiques) all send you away from the page or hand you the analysis. Before reading, Keating's ask for a guess, a gap or a plan. "Chart the results" comes back as a check after you have predicted them.</li>
-    <li><b>A mode chip, not "Smart".</b> SOCRATIC, EXPLAIN, CHALLENGE and QUIZ set how Keating answers. Reasoning level stays a separate control, as it is in chat today. The panel keeps one private session per paper. Open it in full chat with the arrow.</li>
+    <li><b>Read mode is the default.</b> The reflowed paper takes the dyslexia font, text size, dark theme and screen readers, and every paragraph gets an id for quoting. PDF is one click away. The toolbar is a single row: view, page and section, Find, an overflow menu (text size, zoom, download, print, study room) and the Keating toggle. The like count, pass chip and "Read with&hellip;" are gone.</li>
+    <li><b>One question sets the stance.</b> "I'm reading this to Learn it / Use it" replaces the Socratic mode chip. Learn it asks before telling. Use it answers directly, cites pages, and offers a check afterwards. It is set once per paper and can be changed. Reasoning stays as "Thinking: Medium", the app's existing term.</li>
+    <li><b>The empty panel offers four ways in.</b> "Start here" diagnoses gaps (/diagnose). "Predict" and "Rebuild" ask you to commit to a guess before reading, and Keating keeps it for later. "Plan" gives a route through the paper and borrows Keshav's three passes as advice, not as a tracked state. The heading uses the Margin face, as chat's greeting does.</li>
+    <li><b>Reader basics.</b> Citations open a card with the reference, a jump to the bibliography, and "Ask about this source". Find works in Read mode. The paper reopens where you stopped (see R6 B). The narrow rail names each section on hover and focus. With the panel closed it widens into a labelled contents list (R3).</li>
   </ol>
-  <div class="rd-legend"><span>Rail marks:</span><span><i class="kt mk unread"></i>not read</span><span><i class="kt mk read"></i>read (no evidence yet)</span><span><i class="kt mk lost"></i>you marked it confusing</span><span><i class="kt mk told"></i>explained in your words</span><span><i class="kt mk checked"></i>explained and checked</span><span><i class="kt mk held"></i>held up days later</span><span><i class="kt mk due"></i>due for recall</span></div>
+  <div class="rd-legend"><span>Rail:</span><span><i class="kt mk none"></i>not started</span><span><i class="kt mk lost">?</i>you marked it confusing</span><span><i class="kt mk told"></i>in your words</span><span><i class="kt mk checked"></i>checked by Keating</span><span><i class="kt mk given"></i>Keating told you</span><span><i class="kt mk skip"></i>skipped / not for me</span><span class="later">later: held up days later, due for recall</span></div>
 </section>
 
 <!-- ═══════════════ R2 ═══════════════ -->
 <section class="board">
-  <div class="board-h"><span class="n">R2</span><h2>Quoting a passage</h2><p>Selecting text offers learning moves. A quote takes the page with it, and the reply points back into the paper.</p></div>
+  <div class="board-h"><span class="n">R2</span><h2>Quoting a passage</h2><p>Selecting text offers three moves. A quote carries its page with it, and the reply points back into the paper.</p></div>
   <div class="fit"><div class="canvas"><div class="kt scr rd" style="height:720px">
     <header class="top">
       <i class="logo" role="img" aria-label="Keating"></i>
       <div class="ttl"><b>Keating: A Metaharness for Agency-Preserving AI Instruction</b><span>Dio the Debugger &middot; Sep 2026 &middot; 15 pages</span></div>
       <span class="sp"></span>
-      <span class="rd-seg"><span>{{i:doc:s}}Read</span><span class="on">Original</span></span>
+      <span class="rd-seg"><span>Read</span><span class="on">PDF</span></span>
       <span class="vr"></span>
-      <span class="rd-pg">4 / 15 <small>&sect; Methods</small></span>
-      <button class="ib">{{i:minus}}</button><button class="ib">{{i:plus}}</button>
+      <span class="rd-pg">p. 4 of 15 <small>Methods</small></span>
+      <button class="ib" title="Find in paper">{{i:search}}</button>
+      <button class="ib" title="Zoom, download, print, start a study room">{{i:more}}</button>
       <span class="vr"></span>
-      <span class="rd-pass">Pass <b>2</b> of 3 &middot; Grasp {{i:chev:s}}</span>
-      <button class="b gh">{{i:people:s}}Read with&hellip;</button>
-      <button class="ib">{{i:more}}</button>
       <span class="rd-k"><i class="bot"></i>Keating</span>
     </header>
     <div class="body">
       <nav class="rd-rail"><ol>
         <li style="top:2%"><i class="mk told"></i></li>
-        <li style="top:5%"><i class="mk read"></i></li>
-        <li style="top:9%"><i class="mk read"></i></li>
-        <li class="here" style="top:22%"><i class="mk lost"></i></li>
-        <li style="top:42%"><i class="mk unread"></i></li>
-        <li style="top:68%"><i class="mk unread"></i></li>
-        <li style="top:82%"><i class="mk unread"></i></li>
-        <li style="top:95%"><i class="mk unread"></i></li>
+        <li style="top:6.5%"><i class="mk none"></i></li>
+        <li style="top:11%"><i class="mk none"></i></li>
+        <li class="here" style="top:22%"><i class="mk lost">?</i></li>
+        <li style="top:42%"><i class="mk none"></i></li>
+        <li style="top:68%"><i class="mk none"></i></li>
+        <li style="top:82%"><i class="mk none"></i></li>
+        <li style="top:95%"><i class="mk skip"></i></li>
       </ol></nav>
-      <div class="rd-pane"><div class="rd-sheet" style="margin-top:-250px">
+      <div class="rd-pane"><div class="rd-sheet" style="margin-top:-400px">
         <img src="{{page:04}}" alt="Page 4 of the Keating paper">
         <span class="hl" style="left:24.6%;top:81.6%;width:43.7%;height:1.45%"></span>
-        <span class="anchor" style="top:81.3%" title="Quoted in chat, turn 1">1</span>
-        <span class="lostmark" style="top:56.8%" title="You marked this confusing"></span>
-        <div class="rd-pop" style="left:-12%;top:calc(81.6% - 44px)">
-          <button class="lead">{{i:pen:s}}Explain it back <kbd>1</kbd></button>
-          <button>{{i:help:s}}I'm lost here <kbd>2</kbd></button>
-          <button>{{i:quote:s}}Ask Keating <kbd>3</kbd></button>
-          <button>{{i:target:s}}Challenge <kbd>4</kbd></button>
+        <span class="anchor" style="top:81.1%" title="Quoted in chat, turn 1">1</span>
+        <span class="lostmark" style="top:56.3%" title="You marked this confusing">{{i:help}}</span>
+        <div class="rd-pop" role="toolbar" aria-label="Learning moves" style="left:10%;top:calc(81.6% - 46px)">
+          <button class="b sm gh" title="I'm lost here (1)">{{i:help:s}}I'm lost</button>
+          <button class="b sm gh" title="Say it in my words (2)">{{i:pen:s}}Say it in my words</button>
+          <button class="b sm gh" title="Ask Keating (3)">{{i:quote:s}}Ask</button>
           <span class="vr"></span>
-          <button title="Make a card from this">{{i:card:s}}<kbd>5</kbd></button>
+          <button class="ib sm" title="Push back, make a card, highlight" aria-label="More moves">{{i:more:s}}</button>
         </div>
       </div></div>
       <aside class="rd-kp" aria-label="Keating">
-        <div class="rd-kp-h"><i class="bot"></i><div class="ttl"><b>Keating</b><span>this paper &middot; private to you</span></div><span class="sp"></span><button class="ib sm">{{i:ext:s}}</button><button class="ib sm">{{i:x:s}}</button></div>
-        <div class="rd-tabs"><span class="on">{{i:message:s}}Chat</span><span>{{i:pen:s}}Notes <span class="cnt">2</span></span><span>{{i:layers:s}}Made while reading</span></div>
+        <div class="rd-kp-h"><i class="bot"></i><div class="ttl"><b>Keating</b><span>only you see this chat &middot; via Not Organic</span></div><span class="sp"></span><button class="ib sm">{{i:ext:s}}</button><button class="ib sm">{{i:x:s}}</button></div>
+        <div class="rd-tabs"><span class="on">{{i:message:s}}Chat</span><span>{{i:pen:s}}Notes <span class="cnt">2</span></span><span>{{i:layers:s}}In your words</span></div>
         <div class="rd-kp-b end">
           <div class="me" style="flex-direction:column;align-items:flex-end">
             <div class="rd-qt"><blockquote>&ldquo;A release holdout is consulted only after validation passes.&rdquo;</blockquote><div>{{i:quote:s}}p. 4 &middot; Case construction<a>Go to source</a></div></div>
@@ -118,62 +120,59 @@
           </div>
           <article class="tu">
             <div class="who"><i class="bot"></i><span class="eb">Keating</span><span class="t">12:41</span></div>
-            <p class="rd-ask">Suppose the holdout were checked every round, and each failing candidate was tweaked and checked again. After ten rounds, what would a pass tell you?</p>
+            <p class="rd-ask">If you tested a change on the same six cases after every tweak, until it passed, what would you know about cases it has never seen?</p>
             <div class="rd-refs"><span class="rd-ref"><b>p. 4</b> Case construction</span><span class="rd-ref"><b>p. 6</b> Holdout accounting</span></div>
-            <div class="rd-check"><span class="eb">Your guess first</span>
-              <div class="opt"><i></i>The change works on cases it hasn't seen</div>
-              <div class="opt"><i></i>The change was fitted to the holdout</div>
-              <div class="opt"><i></i>Not sure yet</div></div>
+            <div class="rd-wait"><i></i>Waiting for your guess. A hint or a straight answer is one tap away.</div>
           </article>
         </div>
-        <div class="dock"><div class="comp"><div class="ta">Answer in your own words&hellip;</div><div class="cbar"><button class="ib">{{i:clip}}</button><button class="ib">{{i:mic}}</button><button class="ib">{{i:wave}}</button><span class="sp"></span><span class="rd-mode">SOCRATIC {{i:chev:s}}</span><button class="b sm gh">{{i:bulb:s}}Medium</button><button class="send">{{i:send}}</button></div></div><div class="hint"><span>keating won't give you the answer &mdash;&nbsp;<em>that's the point</em></span></div></div>
+        <div class="dock">
+          <div class="quick"><span class="chip">{{i:bulb:s}}Give me a hint</span><span class="chip">{{i:right:s}}Just tell me</span></div>
+          <div class="comp"><div class="ta">Your guess, in a few words&hellip;</div><div class="cbar"><button class="ib">{{i:clip}}</button><button class="ib">{{i:mic}}</button><button class="ib">{{i:wave}}</button><span class="sp"></span><button class="b sm gh">{{i:bulb:s}}Thinking: Medium</button><button class="send">{{i:send}}</button></div></div><div class="hint"><span>keating asks before it tells &mdash;&nbsp;<em>&ldquo;just tell me&rdquo; always works</em></span></div></div>
       </aside>
     </div>
   </div></div></div>
   <ol class="pts">
-    <li><b>Learning moves on selection.</b> The bar has the same shape as the review toolbar ("Mark as &middot; Problem 1 &middot; Strength 2&hellip;"), with numbered shortcuts. It offers Explain it back, I'm lost here, Ask Keating, Challenge, and Card. It has no Summarize. Plain highlighting stays on the H key without a button, because highlighting alone does little for learning.</li>
-    <li><b>I'm lost here costs one key press.</b> It leaves an amber dot on the page and a ? on the rail, and Keating answers with a diagnostic question ("which word stops you?"). The dots collect into a list of where you were lost for the next sitting.</li>
-    <li><b>Quotes travel both ways.</b> The quote reaches chat with its page and section, through the passage-quote system, which already has a "document" source kind. Keating cites only page numbers it was given. Each p. chip scrolls the page and pulses the passage, and the numbered tab on the page jumps back to the turn.</li>
-    <li><b>The tutor's question is in the pen.</b> Keating Margin is kept for the questions Keating puts to you, as keating-type.css already specifies. The check card is the existing question card, and the reply waits for your guess.</li>
+    <li><b>Three moves on selection, more under &hellip;</b> "I'm lost" comes first because it takes one tap. "Say it in my words" opens a note for you to write. "Ask" quotes the passage into chat. Push back, Card and Highlight are under the menu. Shortcuts 1&ndash;3 are in the tooltips and work only while the bar has focus. The bar stays inside the page and flips below the selection when there is no room above. There is no Summarize.</li>
+    <li><b>Guess first, never trapped.</b> The guess is free text, not multiple choice, so it can't give the answer away. "Give me a hint" and "Just tell me" sit above the composer. Just tell me answers at once with page chips and marks the section "Keating told you" (dashed square), so the rail stays honest. After two missed guesses Keating explains anyway, then asks for a one-line restatement.</li>
+    <li><b>I'm lost gets help first.</b> It leaves a ? on the page and the rail. Keating answers with a short explanation tied to the passage, then asks what was missing: "Holdout means cases kept unseen until the end, so a pass means something. Was it the word, or why it matters here?"</li>
+    <li><b>Quotes travel both ways.</b> Each PDF page is one quote source (<code>keating-paper:p4</code>), and its label carries the page number. Keating cites only page numbers present in the text it was given. Page chips scroll and highlight the passage, and the numbered tab on the page jumps back to the turn. The global Quote pill from chat is switched off here, so only one bar appears.</li>
   </ol>
 </section>
 
 <!-- ═══════════════ R3 ═══════════════ -->
 <section class="board">
-  <div class="board-h"><span class="n">R3</span><h2>Read mode, panel closed</h2><p>The paper reflowed in the reading face. Questions sit in the margin and checks come at section ends.</p></div>
+  <div class="board-h"><span class="n">R3</span><h2>Read mode, panel closed</h2><p>The rail widens into the contents. Section checks are opt-in, and margin questions are answerable in place.</p></div>
   <div class="fit"><div class="canvas"><div class="kt scr rd" style="height:720px">
     <header class="top">
       <i class="logo" role="img" aria-label="Keating"></i>
       <div class="ttl"><b>Keating: A Metaharness for Agency-Preserving AI Instruction</b><span>Dio the Debugger &middot; Sep 2026 &middot; 15 pages</span></div>
       <span class="sp"></span>
-      <span class="rd-seg"><span class="on">{{i:doc:s}}Read</span><span>Original</span></span>
-      <button class="ib" title="Text settings: size, dyslexia font, contrast">{{i:gear}}</button>
+      <span class="rd-seg"><span class="on">Read</span><span>PDF</span></span>
       <span class="vr"></span>
-      <span class="rd-pg">p. 4 <small>&sect; 3 Methods</small></span>
+      <span class="rd-pg">p. 4 of 15 <small>Methods</small></span>
+      <button class="ib" title="Find in paper">{{i:search}}</button>
+      <button class="ib" title="Text size, download, print, start a study room">{{i:more}}</button>
       <span class="vr"></span>
-      <span class="rd-pass">Pass <b>2</b> of 3 &middot; Grasp {{i:chev:s}}</span>
-      <button class="b gh">{{i:people:s}}Read with&hellip;</button>
-      <button class="ib">{{i:more}}</button>
-      <span class="rd-k off"><i class="bot"></i>Keating</span>
+      <span class="rd-k off" role="button" aria-pressed="false"><i class="bot"></i>Keating</span>
     </header>
     <div class="body">
-      <nav class="rd-rail wide"><ol>
+      <nav class="rd-rail wide" aria-label="Contents"><ol>
         <li style="top:2%"><i class="mk checked"></i><b>Abstract</b><small>checked</small></li>
-        <li style="top:7%"><i class="mk told"></i><b>1 Introduction</b><small>in your words</small></li>
-        <li style="top:12%"><i class="mk read"></i><b>2 System</b><small>read</small></li>
-        <li class="here" style="top:24%"><i class="mk lost"></i><b>3 Methods</b><small>1 open</small></li>
-        <li style="top:42%"><i class="mk unread"></i><b>4 Results</b><small>p. 7</small></li>
-        <li style="top:68%"><i class="mk unread"></i><b>5 Discussion</b><small>p. 11</small></li>
-        <li style="top:82%"><i class="mk unread"></i><b>6 Limitations</b><small>p. 13</small></li>
-        <li style="top:95%"><i class="mk unread"></i><b>References</b><small>p. 15</small></li>
+        <li style="top:7%"><i class="mk told"></i><b>1 Introduction</b><small>your words</small></li>
+        <li style="top:12%"><i class="mk none"></i><b>2 System</b><small></small></li>
+        <li class="here" style="top:24%"><i class="mk lost">?</i><b>3 Methods</b><small class="lost">1 open</small></li>
+        <li style="top:42%"><i class="mk none"></i><b>4 Results</b></li>
+        <li style="top:68%"><i class="mk none"></i><b>5 Discussion</b></li>
+        <li style="top:82%"><i class="mk none"></i><b>6 Limitations</b></li>
+        <li style="top:95%"><i class="mk skip"></i><b>References</b><small>not counted</small></li>
       </ol></nav>
       <div class="rd-read">
         <article class="prose">
           <div class="rd-back">
-            <span class="eb">End of &sect;2 &middot; before Methods</span>
-            <p class="rd-ask" style="margin-top:4px">What does &sect;2 change, in one sentence of your own?</p>
-            <div class="ans">Keating used to promote a prompt from a score its own policy could move, so now a change has to beat the old one on fresh cases<span class="caret"></span></div>
-            <div class="row"><button class="b sm pri">{{i:check:s}}Check it</button><button class="b sm ln">Later</button><button class="b sm gh">Skip, I know this</button><span class="sp"></span><span class="cnt" style="font-size:9.5px">Keating compares it with &sect;2 and asks one follow-up. It won't rewrite it.</span></div>
+            <span class="eb">End of &sect;2 &middot; section checks are on</span>
+            <p class="rd-ask">Why did the paper need &sect;2? Say what it fixes, and how.</p>
+            <div class="ans">The old loop promoted prompts from a score its own policy could move, so now a change has to beat the current one on fresh cases<span class="caret"></span></div>
+            <div class="row"><button class="b sm pri">{{i:check:s}}Check it</button><button class="b sm ln">Later</button><button class="b sm gh">Skip</button><span class="sp"></span><span class="cnt">Keating compares it with &sect;2 and asks one follow-up. Your sentence stays yours.</span></div>
           </div>
           <div class="kicker" style="margin-top:18px"><span class="eb mu">Section 3 &middot; p. 4</span></div>
           <h2>Methods</h2>
@@ -181,145 +180,211 @@
           <p>The revised method asks whether a specified change improves tutor behavior on fixed cases before permitting experimental teaching use. It does not estimate learning gain from the tutor&rsquo;s prose.</p>
           <h4>Case construction and information separation</h4>
           <p>The bundled teaching-behavior-v1 suite contains 18 curated cases across mathematics and programming. Each split has six distinct family labels, with three cases from each domain.</p>
-          <div class="para"><span class="lostmark"></span><p>Training cases supply examples for reflection. Validation compares incumbent and candidate after the proposal is fixed. A release holdout is consulted only after validation passes. The actor does not receive rubric contents; the proposer does not receive validation or holdout conversations or judgments.</p></div>
+          <div class="para"><span class="lostmark">{{i:help}}</span><p>Training cases supply examples for reflection. Validation compares incumbent and candidate after the proposal is fixed. A release holdout is consulted only after validation passes.</p></div>
         </article>
         <aside aria-label="Margin">
-          <div class="rd-note pen" style="top:232px"><small>KEATING &middot; ASKED</small>A score on fixed cases, or a learning gain: which one does this section measure?<div class="row"><span class="lnk" style="font-family:var(--mono);font-size:10px">answer</span><span class="lnk" style="font-family:var(--mono);font-size:10px">dismiss</span></div></div>
-          <div class="rd-note" style="top:372px"><small>YOU &middot; 2 MIN AGO</small>the actor never sees the rubric, but the judge sees the reply. could a reply flatter the judge?</div>
-          <div class="rd-note pen kept" style="top:468px"><small>KEATING &middot; KEPT</small>Good doubt. The paper admits it on this page. Find the sentence.</div>
+          <div class="rd-note pen" style="top:210px"><small>KEATING &middot; ASKED</small>This section scores tutor replies on fixed cases. What would you need to see to claim learners learned more?<div class="row"><button class="b sm ln">Answer</button><button class="b sm gh">Dismiss</button></div></div>
+          <div class="rd-note" style="top:392px"><small>YOU &middot; 2 MIN AGO</small>could a reply flatter the judge?</div>
+          <div class="rd-note pen kept" style="top:466px"><small>KEATING &middot; REPLIED</small>The paper raises this itself on this page. Find the sentence.</div>
         </aside>
       </div>
-      <div class="rd-fab"><i class="seat"></i><div><b>Keating</b>2 questions waiting</div><span class="badge">2</span></div>
+      <div class="rd-fab"><i class="seat"></i><div><b>Keating</b>2 questions waiting</div></div>
     </div>
   </div></div></div>
   <ol class="pts">
-    <li><b>Read is the default, and Original is one click away.</b> A PDF canvas ignores the dyslexia font, text size, dark theme and screen readers. The reflowed view honours all of them. It also gives each paragraph an id, so margin notes and quotes anchor reliably. The paper is Typst, and Typst can emit HTML. For arXiv papers, the arXiv HTML version has sections, MathML and a linked bibliography.</li>
-    <li><b>A wide rail is the table of contents.</b> Each label says what you have done there, in words, so colour never carries the state alone. Shift-click marks a section "not for me" so the rail stops asking about it.</li>
-    <li><b>Explain it back comes at section ends.</b> It never appears mid-paragraph, only once per section, and you can always choose Later or Skip. Your sentence becomes the section's mark and, at the end, part of your reconstruction.</li>
-    <li><b>Margin voices.</b> Your notes are set in ink with a solid rule. Keating's questions are in the pen with a dashed rule until you keep or answer them. With the panel closed, KeatingBot waits in the corner with a count of questions. The panel opens when you quote something, click a question, or press <code>.</code>.</li>
+    <li><b>The contents rail is the table of contents.</b> Full section names, with what you have done in words. References are not counted. Recall states come in a later milestone. Every row is a link with its state in its accessible name ("3 Methods, page 4, 1 question open"). "Not for me" is a menu item on each row.</li>
+    <li><b>Section checks are opt-in.</b> After &sect;1 Keating offers once: "Want a one-line check at the end of each section?" The prompt asks why and how, not for a summary. Later and Skip are as visible as Check. After three skips in a row Keating offers to turn checks off. Only one Keating prompt is on screen at a time.</li>
+    <li><b>Margin voices.</b> Your notes have a solid rule. Keating's questions use the Margin face at 17px or more, with a dashed rule until you answer them. They take the dyslexia and high-contrast swaps from keating-type.css. Answer and Dismiss are real buttons. Notes follow their paragraph in reading order for screen readers.</li>
+    <li><b>Panel closed.</b> KeatingBot sits in the corner, clear of the margin, and says how many questions are waiting. The panel opens when you quote something, answer a margin question, or press the full stop key while the reader has focus.</li>
+  </ol>
+</section>
+
+<!-- ═══════════════ R6 ═══════════════ -->
+<section class="board">
+  <div class="board-h"><span class="n">R6</span><h2>States the first milestone needs</h2><p>Signed out, coming back, a failed reply, and a file Keating can't read.</p></div>
+  <div class="fit"><div class="canvas"><div class="kt rd-states">
+    <div class="rd-state">
+      <span class="eb mu">A &middot; signed out, public /paper</span>
+      <h4>Read freely. Sign in to think it through with Keating.</h4>
+      <p>The paper, the contents and Read mode are open to everyone. Keating's questions, your notes and the rail's progress need an account or your own model key.</p>
+      <p style="font-size:11.5px">Selecting text still shows the moves, each locked with "Sign in to use".</p>
+      <div class="col2"><button class="b pri">{{i:signin:s}}Sign in with Not Organic</button><button class="b ln">{{i:key:s}}Use my own API key</button><span class="lnk" style="justify-content:center">What gets sent where</span></div>
+    </div>
+    <div class="rd-state">
+      <span class="eb mu">B &middot; reopening the next day</span>
+      <h4>You stopped at &sect;3, p. 5.</h4>
+      <p>One question is still open: "What would you know about cases it has never seen?" You marked one passage confusing last time.</p>
+      <div class="col2"><button class="b pri">{{i:right:s}}Pick up at p. 5</button><button class="b ln">Answer the open question</button><button class="b gh">Start &sect;3 again</button></div>
+    </div>
+    <div class="rd-state">
+      <span class="eb mu">C &middot; reply failed</span>
+      <div class="rd-err"><b>Keating couldn't reply.</b>The rate limit on your key resets in about 40 s. Your answer is saved.</div>
+      <p>The section check keeps your sentence and shows "saved &middot; not checked yet". Reading, the rail and notes keep working. Only the model actions wait.</p>
+      <div class="col2"><button class="b pri">{{i:refresh:s}}Retry</button><button class="b ln">Switch model</button><button class="b gh">Keep reading</button></div>
+    </div>
+    <div class="rd-state">
+      <span class="eb mu">D &middot; a scanned PDF (later milestone)</span>
+      <h4>This PDF is a scan.</h4>
+      <p>Read mode and quoting need text. Keating can recognise it on this device, about two minutes for 40 pages. Equations may come out wrong, so check them before quoting.</p>
+      <div class="track"><i></i></div><span class="cnt" style="font-family:var(--mono)">page 14 of 40</span>
+      <div class="col2"><button class="b pri">{{i:scan:s}}Recognise text</button><button class="b ln">Read the original only</button></div>
+    </div>
+  </div></div></div>
+  <ol class="pts">
+    <li><b>Signed out (A).</b> /paper is public, so this is milestone 1. The agent doesn't start until there is an account or a key, so no session is made or saved and no send fails with an auth error.</li>
+    <li><b>Coming back (B).</b> The paper reopens at your last paragraph. Open questions and confusing passages carry over. This follows PRODUCT.md's principle 2.</li>
+    <li><b>Failures (C).</b> Anything you write is saved on the page before it is sent, so a failed or slow reply never loses it. Offline, every model action shows the same message.</li>
   </ol>
 </section>
 
 <!-- ═══════════════ R4 ═══════════════ -->
 <section class="board">
-  <div class="board-h"><span class="n">R4</span><h2>Two days later</h2><p>Coming up brings the paper back for recall, and the panel shows what you built while reading.</p></div>
+  <div class="board-h"><span class="n">R4</span><h2>Two days later</h2><span class="later">later milestone</span><p>Coming up brings the paper back for recall. The panel shows what you have built.</p></div>
   <div class="fit"><div class="canvas"><div class="kt scr rd" style="height:720px">
     <header class="top">
       <i class="logo" role="img" aria-label="Keating"></i>
-      <div class="ttl"><b>Keating: A Metaharness for Agency-Preserving AI Instruction</b><span>second sitting &middot; Thu &middot; from Coming up</span></div>
+      <div class="ttl"><b>Keating: A Metaharness for Agency-Preserving AI Instruction</b><span>back from Coming up &middot; Thu</span></div>
       <span class="sp"></span>
-      <span class="rd-seg"><span>{{i:doc:s}}Read</span><span class="on">Original</span></span>
+      <span class="rd-seg"><span>Read</span><span class="on">PDF</span></span>
       <span class="vr"></span>
-      <span class="rd-pg">11 / 15 <small>&sect; Discussion</small></span>
-      <button class="ib">{{i:minus}}</button><button class="ib">{{i:plus}}</button>
-      <span class="vr"></span>
-      <span class="rd-pass">Pass <b>3</b> of 3 &middot; Challenge {{i:chev:s}}</span>
-      <button class="b gh">{{i:people:s}}Read with&hellip;</button>
+      <span class="rd-pg">p. 11 of 15 <small>Discussion</small></span>
+      <button class="ib">{{i:search}}</button>
       <button class="ib">{{i:more}}</button>
+      <span class="vr"></span>
       <span class="rd-k"><i class="bot"></i>Keating</span>
     </header>
     <div class="body">
       <nav class="rd-rail"><ol>
         <li style="top:2%"><i class="mk checked"></i></li>
-        <li style="top:5%"><i class="mk held"></i></li>
-        <li style="top:9%"><i class="mk checked"></i></li>
-        <li style="top:22%"><i class="mk due"></i></li>
+        <li style="top:6.5%"><i class="mk held"></i></li>
+        <li style="top:11%"><i class="mk checked"></i></li>
+        <li style="top:22%"><i class="mk due">{{i:refresh:s}}</i></li>
         <li style="top:42%"><i class="mk told"></i></li>
-        <li class="here" style="top:68%"><i class="mk read"></i></li>
-        <li style="top:82%"><i class="mk unread"></i></li>
-        <li style="top:95%"><i class="mk unread"></i></li>
+        <li class="here" style="top:68%"><i class="mk none"></i></li>
+        <li style="top:82%"><i class="mk none"></i></li>
+        <li style="top:95%"><i class="mk skip"></i></li>
       </ol></nav>
       <div class="rd-pane"><div class="rd-sheet"><img src="{{page:11}}" alt="Page 11 of the Keating paper"></div></div>
       <aside class="rd-kp" aria-label="Keating">
-        <div class="rd-kp-h"><i class="bot"></i><div class="ttl"><b>Keating</b><span>this paper &middot; private to you</span></div><span class="sp"></span><button class="ib sm">{{i:ext:s}}</button><button class="ib sm">{{i:x:s}}</button></div>
-        <div class="rd-tabs"><span>{{i:message:s}}Chat</span><span>{{i:pen:s}}Notes <span class="cnt">5</span></span><span class="on">{{i:layers:s}}Made while reading</span></div>
+        <div class="rd-kp-h"><i class="bot"></i><div class="ttl"><b>Keating</b><span>only you see this chat &middot; via Not Organic</span></div><span class="sp"></span><button class="ib sm">{{i:ext:s}}</button><button class="ib sm">{{i:x:s}}</button></div>
+        <div class="rd-tabs"><span>{{i:message:s}}Chat</span><span>{{i:pen:s}}Notes <span class="cnt">5</span></span><span class="on">{{i:layers:s}}In your words</span></div>
         <div class="rd-kp-b">
-          <div class="rd-sec"><span class="eb">Evidence, not scrolling</span>
-            <div class="rd-meter"><span style="width:140px">In your own words</span><span class="bar"><i style="width:50%"></i></span><b>4 / 8</b></div>
-            <div class="rd-meter"><span style="width:140px">Held up after 2 days</span><span class="bar"><i style="width:50%"></i></span><b>1 / 2</b></div>
-            <div class="rd-meter"><span style="width:140px">Open questions</span><span class="bar"><i style="width:0"></i></span><b>2</b></div>
+          <div class="rd-sec"><span class="eb">What you've shown</span>
+            <div class="rd-meter"><span style="width:150px">In your words</span><span class="bar"><i style="width:57%"></i></span><b>4 of 7</b></div>
+            <div class="rd-meter"><span style="width:150px">Held up two days later</span><span class="bar"><i style="width:50%"></i></span><b>1 of 2</b></div>
+            <div class="rd-meter"><span style="width:150px">Questions still open</span><span style="flex:1"></span><b>2</b></div>
           </div>
-          <div class="rd-sec"><span class="eb">The argument in your words</span>
+          <div class="rd-sec"><span class="eb">The argument, in your words</span>
             <div class="rd-own"><i class="mk held"></i><em>&sect;1</em><span>Fluent answers don't show a learner can rebuild an idea, so Keating puts teaching inside a layer that decides when a change may be used.</span></div>
-            <div class="rd-own"><i class="mk checked"></i><em>&sect;2</em><span>A change now has to beat the old one on fresh tutor runs, judged by a fixed rubric, not on a score its own policy can move.</span></div>
-            <div class="rd-own"><i class="mk due"></i><em>&sect;3</em><span>Training for ideas, validation to compare, holdout once at the end, because peeking lets the change fit the holdout.</span></div>
+            <div class="rd-own"><i class="mk checked"></i><em>&sect;2</em><span>A change has to beat the current one on fresh tutor runs, judged by a fixed rubric, not on a score its own policy can move.</span></div>
+            <div class="rd-own"><i class="mk due">{{i:refresh:s}}</i><em>&sect;3</em><span>Training for ideas, validation to compare, holdout at the end, because peeking lets a change fit the holdout.</span></div>
             <div class="rd-gap"><b>&sect;4 RESULTS &middot; NOT IN YOUR WORDS YET</b>What did 30 standardised reruns show, and why did that lead to the redesign?</div>
           </div>
-          <div class="rd-sec"><span class="eb">Cards from your sentences</span>
-            <div class="rd-card"><span>Why is the holdout consulted only once?</span><button class="b sm ln">Keep</button></div>
-            <div class="rd-card"><span>What does the per-case score measure, and what can't it measure?</span><button class="b sm ln">Keep</button></div>
-            <div class="row" style="margin-top:8px"><button class="b sm pri">{{i:calendar:s}}Add to Coming up</button><button class="b sm ln">{{i:export:s}}Anki</button><button class="b sm gh">{{i:share:s}}Share</button></div>
+          <div class="rd-sec"><span class="eb">Cards from checked sections</span>
+            <div class="rd-card"><span>What must a change beat before Keating uses it, and on what?</span><button class="b sm gh">Keep</button></div>
+            <div class="rd-card"><span style="color:var(--ink-soft)">&sect;3 isn't checked yet. Check it first so a card doesn't fix a mistake in place.</span><button class="b sm ln">Check &sect;3</button></div>
+            <div class="row" style="margin-top:9px"><button class="b sm pri">{{i:calendar:s}}Add to Coming up</button><button class="b sm gh">{{i:export:s}}Anki</button><button class="b sm gh">{{i:doc:s}}Markdown</button></div>
           </div>
-          <div class="rd-sec"><p class="rd-cal">You predicted 3 of 4 on &sect;2 and scored 2 of 4. Two predictions so far is too few to show a trend.</p></div>
         </div>
       </aside>
     </div>
   </div></div></div>
   <ol class="pts">
-    <li><b>The paper returns as recall.</b> Coming up lists it as one item ("Keating paper: &sect;3 due, ~4 min"). The first step is a blank page with no peeking. The answer is compared with what you wrote while reading, and the rail updates: &sect;1 now shows a diamond, and &sect;3 shows as due.</li>
-    <li><b>What you leave with is in your words.</b> Your section sentences, stitched together and never rewritten. Keating only marks the gaps. Cards come from your own sentences and go to Coming up or Anki. Open questions carry into the next sitting.</li>
-    <li><b>Measures that mean something.</b> Sections in your own words, how many held up later, open questions, and calibration (what you predicted against what you scored), each with its count. No percent scrolled, no time read, no streaks, no "papers read".</li>
-    <li><b>Pass 3 is Challenge.</b> After you have a view of your own, Keating will argue against the paper or against you. alphaXiv's follow-up and critique cards belong here, behind "Guess the strongest objection first".</li>
+    <li><b>Recall rides on Coming up.</b> The paper appears there as one item ("Keating paper: &sect;3 due, about 4 min"). The first step is a blank page with no peeking, and "I'm stuck, show my notes" is always available. Feedback compares your answer with the paper, not just with what you wrote before.</li>
+    <li><b>Cards only from checked sections.</b> Retrieval strengthens whatever you retrieve, mistakes included. Unchecked sentences get "Check this first" in place of Keep. You can edit each card's question. Notes export as Markdown as well as Anki.</li>
+    <li><b>Honest measures.</b> Sections in your words, how many held up, and questions open, each with its count. Calibration (a "How sure? Guessing, Fairly, Sure" tap before checks) only shows after five rated checks. No percent scrolled, time read, streaks or "papers read".</li>
   </ol>
 </section>
 
 <!-- ═══════════════ R5 ═══════════════ -->
 <section class="board">
-  <div class="board-h"><span class="n">R5</span><h2>On a phone, and for a teacher</h2><p>Keating becomes a bottom sheet over Read mode. A teacher who assigned the paper sees where the class got lost, not who.</p></div>
+  <div class="board-h"><span class="n">R5</span><h2>On a phone, and for a teacher</h2><p>On the phone the moves dock in the bottom sheet, clear of the system's selection menu. The class view counts places, never people.</p></div>
   <div class="fit"><div class="canvas"><div class="kt rd-duo">
     <div class="rd-phone">
-      <header class="top"><button class="ib">{{i:left}}</button><div class="ttl"><b>Keating paper</b><span>p. 4 &middot; Methods</span></div><span class="sp"></span><span class="rd-seg"><span class="on">Read</span><span>PDF</span></span><button class="ib">{{i:more}}</button></header>
+      <header class="top"><button class="ib" aria-label="Back">{{i:left}}</button><span class="rd-secbtn">&sect;3 Methods {{i:chev:s}}</span><span class="sp"></span><button class="ib" aria-label="Find">{{i:search}}</button><button class="ib" aria-label="More: PDF view, text size">{{i:more}}</button></header>
       <div class="rd-read"><article class="prose">
         <div class="kicker"><span class="eb mu">Section 3 &middot; p. 4</span></div>
         <h2>Methods</h2>
         <p>The bundled teaching-behavior-v1 suite contains 18 curated cases across mathematics and programming.</p>
-        <p style="margin-top:11px"><span style="background:color-mix(in srgb,var(--green) 28%,transparent)">Training cases supply examples for reflection. Validation compares incumbent and candidate after the proposal is fixed. A release holdout is consulted only after validation passes.</span></p>
+        <p style="margin-top:11px"><span class="selp">Training cases supply examples for reflection. Validation compares incumbent and candidate after the proposal is fixed. A release holdout is consulted only after validation passes.</span></p>
       </article></div>
       <div class="rd-sheetup">
-        <div class="grab"></div>
-        <div class="row" style="align-items:flex-start;gap:9px"><i class="bot" style="width:26px;height:26px"></i><p class="rd-ask" style="font-size:16px">After ten peeks at the holdout, what would a pass tell you?</p></div>
-        <div class="comp" style="margin-top:10px"><div class="ta" style="font-size:13px">Answer in your own words&hellip;</div><div class="cbar"><button class="ib">{{i:quote}}</button><button class="ib">{{i:mic}}</button><span class="sp"></span><button class="b sm gh">Later</button><button class="send">{{i:send}}</button></div></div>
+        <button class="grab" aria-label="Expand Keating" style="border:0;background:none"></button>
+        <div class="row"><span class="eb mu">This passage</span><span class="sp"></span><button class="b sm gh">Clear</button></div>
+        <div class="rd-moves"><button class="b ln">{{i:help:s}}I'm lost</button><button class="b ln">{{i:pen:s}}Say it in my words</button><button class="b ln">{{i:quote:s}}Ask Keating</button><button class="b ln">{{i:more:s}}More</button></div>
       </div>
     </div>
     <div class="rd-teach">
-      <header class="top"><i class="logo"></i><div class="ttl"><b>Number Theory &middot; Week 4 reading</b><span>Keating paper &middot; due Fri &middot; 18 of 24 started</span></div><span class="sp"></span><button class="b gh">{{i:people:s}}Class</button></header>
-      <div class="rd-tabs"><span>{{i:message:s}}Keating</span><span class="on">{{i:help:s}}Where they got lost</span><span>{{i:reply:s}}Class threads <span class="cnt">4</span></span></div>
+      <header class="top"><i class="logo"></i><div class="ttl"><b>Number Theory &middot; Week 4 reading</b><span>Keating paper &middot; due Fri &middot; counts update daily</span></div><span class="sp"></span><span class="later" style="border-color:var(--line);color:var(--ink-faint)">later milestone</span></header>
+      <div class="rd-tabs"><span>{{i:message:s}}Keating</span><span class="on">{{i:help:s}}Where the class got lost</span><span>{{i:reply:s}}Class threads <span class="cnt">4</span></span></div>
       <div class="rd-kp-b">
-        <div class="rd-sec"><span class="eb">Passages marked "I'm lost here"</span>
+        <div class="rd-sec"><span class="eb">Passages marked "I'm lost"</span>
           <div class="rd-heat">
-            <span>&sect;1</span><span class="h"><i style="width:8%"></i></span><span>1</span>
-            <span>&sect;2</span><span class="h"><i style="width:22%"></i></span><span>3</span>
-            <span>&sect;3</span><span class="h"><i style="width:82%"></i></span><span>11</span>
-            <span>&sect;4</span><span class="h"><i style="width:45%"></i></span><span>6</span>
-            <span>&sect;5</span><span class="h"><i style="width:15%"></i></span><span>2</span>
+            <span>&sect;1</span><span class="h"></span><span>fewer than 5</span>
+            <span>&sect;2</span><span class="h"></span><span>fewer than 5</span>
+            <span>&sect;3</span><span class="h"><i style="width:80%"></i></span><span>about 10</span>
+            <span>&sect;4</span><span class="h"><i style="width:40%"></i></span><span>about 5</span>
+            <span>&sect;5</span><span class="h"></span><span>fewer than 5</span>
           </div>
         </div>
         <div class="rd-sec"><span class="eb">Most marked</span>
-          <div class="rd-qt" style="max-width:none;margin:0"><blockquote>&ldquo;A release holdout is consulted only after validation passes.&rdquo;</blockquote><div>p. 4 &middot; 9 learners marked this<a>Open in reader</a></div></div>
-          <div class="row" style="margin-top:8px"><button class="b sm pri">{{i:people:s}}Start a room on this passage</button><button class="b sm ln">{{i:pen:s}}Pin a question here</button></div>
+          <div class="rd-qt" style="max-width:none;margin:0"><blockquote>&ldquo;A release holdout is consulted only after validation passes.&rdquo;</blockquote><div>p. 4 &middot; about 10 learners<a>Open in reader</a></div></div>
+          <div class="row" style="margin-top:9px"><button class="b sm pri">{{i:people:s}}Start a room on this passage</button><button class="b sm gh">{{i:pen:s}}Pin a question here</button></div>
         </div>
         <div class="rd-sec"><span class="eb">Class threads</span>
           <div class="rd-thread"><div class="who">p. 4 &middot; 3 replies</div>is the holdout the same idea as a test set in ML?</div>
           <div class="rd-thread"><div class="who">p. 9 &middot; 1 reply</div>what is MAP-Elites and why does the paper keep it?</div>
         </div>
-        <p class="rd-cal" style="margin-top:6px">Counts appear once 5 or more learners have read. Names stay private unless a learner gives full access.</p>
+        <p class="rd-cal" style="margin-top:8px">Counts update daily. Passages with fewer than 5 marks show as "fewer than 5". You never see who marked a passage.</p>
       </div>
     </div>
   </div></div></div>
   <ol class="pts">
-    <li><b>Phone.</b> Read mode fills the screen, and the panel is a bottom sheet with three heights: peek (the current question), half (chat with the passage still visible) and full. Every drag has a button alternative. Quote sits on the sheet's edge so it doesn't fight the system's selection menu.</li>
-    <li><b>The class view replaces likes and public comments.</b> A teacher assigns the paper as a course reading. Passage threads are visible only inside the course or room. The confusion map counts places, never people, following Perusall's confusion report. It reuses course discussions, reactions, rooms and private forks.</li>
+    <li><b>Phone.</b> Read mode only, with PDF under the menu for figures. The section button opens the contents with its states. When you select text, the system menu stays where it is, and the bottom sheet swaps its peek for the moves as 44px buttons. "Ask Keating" turns the selection into a quote chip and opens the sheet with the composer above the keyboard. A tap on a paragraph's gutter selects the whole paragraph.</li>
+    <li><b>Class view (later milestone).</b> "I'm lost" marks are their own record, never course reactions, which carry names. Only the server computes counts, once a day. Counts under 5 show as "fewer than 5", and the rest are rounded. Names never appear, whatever access a learner has granted. The first time a learner marks a passage in an assigned reading, a one-time note says: "Your teacher sees how many learners marked each passage, never who." It offers "Mark privately only".</li>
   </ol>
 </section>
 
 <!-- ═══════════════ Decisions ═══════════════ -->
 <section class="board">
-  <div class="board-h"><span class="n">D</span><h2>Decisions before building</h2><p>Research from ten parallel reviews (competitor teardown, learning science, Keating's features, chat architecture, annotation, panel copy, layout and accessibility, ingestion, social, progress).</p></div>
+  <div class="board-h"><span class="n">D</span><h2>What changed in revision 2, and what is still open</h2></div>
   <ol class="pts">
-    <li><b>First paper: Keating's own, or any paper.</b> Starting with /paper is the smallest step: Typst gives HTML for Read mode, and 15 pages fit in context whole. An open-any-paper field (URL, arXiv id, DOI, upload) can follow. It would read uploads on the device with the PDF and OCR pipeline on <code>release/keating-dec12</code>, which is not merged yet.</li>
-    <li><b>Chat in the panel.</b> Reuse <code>AssistantChatPanel</code> in a compact variant, driven by <code>useKeatingAgent</code> with a <code>document</code> context next to the existing <code>courseContext</code>, and keep one session per paper. Quotes, question cards, judgement and saving come with it. Roughly 1.5 to 2 weeks. A hand-off link to /chat stays as the fallback.</li>
-    <li><b>Public page or app page.</b> /paper is public, but a live panel needs a model key or a Not Organic account. Visitors who are signed out could get Read mode, the rail and a sign-in prompt in the panel.</li>
-    <li><b>Open to research.</b> Whether to show the margin gutter only on screens 1440px and wider (otherwise a Notes tab), and how strongly to gate Explain behind an attempt. The evidence favours a visible "try first" with a skip, since forcing questions on a learner who needs an explanation is its own failure.</li>
+    <li><b>Removed.</b>
+      <ul>
+        <li>The pass chip and Before/During/After stepper: three progress models was one too many.</li>
+        <li>The Socratic / Explain / Challenge / Quiz chip: there was nothing in the code behind it, and its words collided.</li>
+        <li>"Read with&hellip;": moved into the menu as "Start a study room".</li>
+        <li>The "read after dwell" rail state: dwell time isn't evidence.</li>
+        <li>Multiple-choice guesses, which gave the answer away.</li>
+      </ul></li>
+    <li><b>Added.</b>
+      <ul>
+        <li>"Learn it / Use it" intent.</li>
+        <li>"Just tell me" and "Give me a hint" on every guess.</li>
+        <li>Help-first replies to "I'm lost".</li>
+        <li>A "Keating told you" rail state.</li>
+        <li>Opt-in section checks.</li>
+        <li>Find in paper and citation cards.</li>
+        <li>Resume where you stopped.</li>
+        <li>States A&ndash;D, with the signed-out panel in milestone 1.</li>
+        <li>Fit-to-width PDF.</li>
+        <li>Darker faint ink (#5c6459), at least 10px text, the Margin face at 17px or more with its accessibility swaps, and at least 24px between rail rows.</li>
+      </ul></li>
+    <li><b>Milestone 1 engineering notes from the code review.</b>
+      <ul>
+        <li>Paper sessions must not write the /chat tab's session key, and must be filtered out of "restore latest".</li>
+        <li>The document context has to reach all seven places that build the system prompt.</li>
+        <li><code>documentId</code> must be added to the session snapshot's field list.</li>
+        <li>The chat panel's global Quote pill must be off on the reader.</li>
+        <li>Read mode text comes from a generated sections-and-paragraphs JSON with page numbers, not experimental Typst HTML.</li>
+        <li>The dec12 port is limited to canvas drawing: it has no text layer, and its parser isn't a dependency on main.</li>
+      </ul></li>
+    <li><b>Still yours to decide.</b>
+      <ul>
+        <li><b>The first paper.</b> The devil's advocate argued milestone 1 should open any arXiv id through arXiv's HTML version, because nobody's real task is to read Keating's paper. Keating's own paper is the smaller, safer start.</li>
+        <li>The names "Learn it / Use it" and "In your words".</li>
+        <li>Whether "Rebuild" (hide a key equation or result until you have sketched it) should become the reader's signature move in milestone 2.</li>
+      </ul></li>
   </ol>
 </section>
 </div>
