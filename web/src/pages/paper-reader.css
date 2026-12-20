@@ -45,7 +45,7 @@
 .rd .ch-empty-footer,.rd .ch-other { display:none }
 .rd .ch-greeting h1,.rd-sign h2 { font:max(17px,1.1rem)/1.2 var(--font-margin); margin-bottom:.6rem }
 .rd-sign { padding:2rem .55rem }
-.rd-sign button { margin-top:.55rem }
+.rd .rd-sign button { margin-top:.55rem; background:var(--foreground); color:var(--background) }
 .rd-mode { font:.51rem var(--mono-body); padding-top:.35rem }
 
 .rd-cite { padding:0 .25rem; border-radius:.2rem; font:.6rem var(--mono-body) }
