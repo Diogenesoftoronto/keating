@@ -29,7 +29,16 @@ const percent = (part: number, whole: number) => `${(100 * part) / Math.max(1, w
 const plural = (count: number, one: string, many: string) => `${count} ${count === 1 ? one : many}`;
 
 /** One page as the file shows it, with the lines that were read outlined on request. */
-function PageSheet({ pages, page, marks }: { pages: PdfPages | null; page: ReadPage; marks: boolean }) {
+function PageSheet({ pages, page, marks, selectable = false }: { pages: PdfPages | null; page: ReadPage; marks: boolean; selectable?: boolean }) {
+	const layer = useRef<HTMLDivElement>(null);
+	const [visible, setVisible] = useState(!selectable);
+	const [failed, setFailed] = useState(false);
+	useEffect(() => {
+		if (!selectable || !frame.current) return;
+		const observer = new IntersectionObserver(([entry]) => setVisible(entry.isIntersecting), { rootMargin: "800px" });
+		observer.observe(frame.current);
+		return () => observer.disconnect();
+	}, [selectable]);
 	const frame = useRef<HTMLDivElement>(null);
 	const canvas = useRef<HTMLCanvasElement>(null);
 	const [width, setWidth] = useState(0);
@@ -41,22 +50,33 @@ function PageSheet({ pages, page, marks }: { pages: PdfPages | null; page: ReadP
 		return () => observer.disconnect();
 	}, []);
 	useEffect(() => {
+		if (!visible) {
+			if (canvas.current) canvas.current.width = 0;
+			layer.current?.replaceChildren();
+			return;
+		}
 		if (!pages || width < 40) return;
 		let stale = false;
 		// Paint off screen first, so a slow page never shows half-drawn over the one before it.
 		const scratch = document.createElement("canvas");
-		void pages.draw(page.number, scratch, width, Math.min(2, window.devicePixelRatio || 1)).then(() => {
+		const text = selectable ? document.createElement("div") : undefined;
+		if (text) text.className = "textLayer";
+		void pages.draw(page.number, scratch, width, Math.min(2, window.devicePixelRatio || 1), text).then(() => {
 			const target = canvas.current;
 			if (stale || !target) return;
+			if (text) layer.current?.replaceChildren(text);
+			setFailed(false);
 			target.width = scratch.width;
 			target.height = scratch.height;
 			target.getContext("2d")?.drawImage(scratch, 0, 0);
-		}, () => {});
+		}, () => { if (!stale) setFailed(true); });
 		return () => { stale = true; };
-	}, [pages, page.number, width]);
+	}, [pages, page.number, width, selectable, visible]);
 	return (
 		<div ref={frame} className="document-reader__sheet" style={{ aspectRatio: `${page.width} / ${page.height}` }}>
 			<canvas ref={canvas} role="img" aria-label={`Page ${page.number} as it appears in the file`} />
+			{selectable && <div ref={layer} />}
+			{failed && <p role="alert">Could not draw page {page.number}. The text is still available.</p>}
 			{marks ? page.lines.map((line, index) => (
 				<span
 					key={index}
@@ -75,7 +95,31 @@ function PageSheet({ pages, page, marks }: { pages: PdfPages | null; page: ReadP
  * file beside the text Keating read from it. Scanned pages left unread when the
  * file was attached can be read from here.
  */
-export function DocumentReader({ documentId, onClose }: DocumentReaderProps) {
+export function DocumentReader(props: DocumentReaderProps | { pages: PdfPages; page: ReadPage }) {
+	if ("page" in props) return <PageSheet {...props} marks={false} selectable />;
+	return <StoredDocumentView {...props} />;
+}
+
+export function DocumentViewSwitch({ side, onChange, paper = false }: {
+	side: "page" | "text"; onChange: (value: "page" | "text") => void; paper?: boolean;
+}) {
+	return <div className={paper ? "rd-seg" : "document-reader__switch"} role="radiogroup" aria-label="Show">
+		{(["text", "page"] as const).map(value => (
+			<button key={value} type="button" role="radio" aria-checked={side === value} tabIndex={side === value ? 0 : -1}
+				onKeyDown={event => {
+					if (!["ArrowLeft", "ArrowRight", "ArrowUp", "ArrowDown"].includes(event.key)) return;
+					event.preventDefault();
+					onChange(value === "text" ? "page" : "text");
+					(event.currentTarget.parentElement?.querySelector<HTMLButtonElement>('[aria-checked="false"]'))?.focus();
+				}}
+				onClick={() => onChange(value)}>
+				{paper ? (value === "text" ? "Read" : "PDF") : (value === "text" ? "Text" : "Page")}
+			</button>
+		))}
+	</div>;
+}
+
+function StoredDocumentView({ documentId, onClose }: DocumentReaderProps) {
 	const dialog = useRef<HTMLDialogElement>(null);
 	const [id, setId] = useState(documentId);
 	const [loaded, setLoaded] = useState<Loaded>({ status: "loading" });
@@ -248,13 +292,7 @@ export function DocumentReader({ documentId, onClose }: DocumentReaderProps) {
 							))}
 						</ol>
 					</nav>
-					<div className="document-reader__switch" role="radiogroup" aria-label="Show">
-						{(["text", "page"] as const).map((value) => (
-							<button key={value} type="button" role="radio" aria-checked={side === value} onClick={() => setSide(value)}>
-								{value === "text" ? "Text" : "Page"}
-							</button>
-						))}
-					</div>
+					<DocumentViewSwitch side={side} onChange={setSide} />
 					<section className="document-reader__original" aria-label={`Page ${page.number} in the file`}>
 						<PageSheet pages={pdf} page={page} marks={marks} />
 					</section>

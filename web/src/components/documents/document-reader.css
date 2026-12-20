@@ -78,3 +78,19 @@
   .document-reader__body[data-side="page"] .document-reader__text { display: none; }
   .document-reader__original { border-right: 0; }
 }
+
+.document-reader__sheet .textLayer {
+	position:absolute; inset:0; overflow:clip; line-height:1;
+	text-align:initial; letter-spacing:normal; word-spacing:normal;
+	text-size-adjust:none; forced-color-adjust:none;
+	--min-font-size:1;
+	--text-scale-factor:calc(var(--total-scale-factor) * var(--min-font-size));
+	--min-font-size-inv:calc(1 / var(--min-font-size));
+}
+.document-reader__sheet .textLayer :is(span,br) {
+	color:transparent; position:absolute; white-space:pre; cursor:text;
+	transform-origin:0 0; user-select:text; -webkit-user-select:text;
+	font-size:calc(var(--text-scale-factor) * var(--font-height));
+	transform:rotate(var(--rotate,0deg)) scaleX(var(--scale-x,1)) scale(var(--min-font-size-inv));
+}
+.document-reader__sheet .textLayer ::selection { background:#447bdd55; color:transparent }
