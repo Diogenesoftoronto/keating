@@ -34,6 +34,7 @@ const STUDY_CHOICES = [
 ] as const;
 const StudyGameDialog = lazyChunk(() => import("./habits/StudyGameDialog"));
 const ChatRecess = lazyChunk(() => import("./recess/ChatRecess"));
+const Arcade = lazyChunk(() => import("./arcade/Arcade"));
 type Props = {
 	state: KeatingBotState;
 	busy: boolean;
@@ -66,6 +67,7 @@ function Companion({ state, busy, session, onSeatedChange, games, studyActionsHo
 	const [position, setPosition] = useState({ left: 8, bottom: 8 });
 	const [activity, setActivity] = useState<{ area: StudyGameArea; context: StudyGameContext } | null>(null);
 	const [recess, setRecess] = useState<StudyGameContext | null>(null);
+	const [arcade, setArcade] = useState<StudyGameContext | null>(null);
 	const expanded = desktop && room && mode !== "off";
 	useEffect(() => { onSeatedChange?.(expanded); }, [expanded, onSeatedChange]);
 	const lively = expanded && mode === "lively";
@@ -86,7 +88,15 @@ function Companion({ state, busy, session, onSeatedChange, games, studyActionsHo
 	const openRecess = () => {
 		if (!games) return;
 		close();
+		setArcade(null);
 		setRecess(games());
+	};
+	// The arcade opens over this thread and lists every game, Recess among them.
+	const openArcade = () => {
+		if (!games) return;
+		close();
+		setRecess(null);
+		setArcade(games());
 	};
 	// Arriving from "Practise another chat" opens Recess here once this chat's lesson has loaded.
 	useEffect(() => {
@@ -299,6 +309,9 @@ function Companion({ state, busy, session, onSeatedChange, games, studyActionsHo
 		return () => walk.cancel();
 	}, [pose, reaction, motion]);
 	const studyActions = games && <>
+		<button type="button" className="ch-study-activity" data-glyph-host aria-expanded={!!arcade} onClick={openArcade}>
+			<KeatingGlyph name="shapes" size={13} />Arcade
+		</button>
 		<button type="button" className="ch-study-activity" data-glyph-host
 			aria-expanded={!!recess} onClick={() => recess ? setRecess(null) : openRecess()}>
 			<KeatingGlyph name="play" size={13} />Recess
@@ -318,6 +331,19 @@ function Companion({ state, busy, session, onSeatedChange, games, studyActionsHo
 				onClose={() => { setRecess(null); trigger.current?.focus({ preventScroll: true }); }}
 				onDraft={draft => {
 					setRecess(null);
+					addDraft(draft);
+					requestAnimationFrame(() => chat()?.querySelector<HTMLTextAreaElement>(".composer-root textarea")?.focus());
+				}}
+			/>
+		</Suspense>}
+		{games && arcade && <Suspense fallback={<span className="chat-mascot-menu" role="status">Opening the arcade…</span>}>
+			<Arcade
+				lesson={games().lesson} sessionId={arcade.sessionId} mode={mode}
+				host={anchor.current?.closest<HTMLElement>("[data-chat-thread]") ?? null}
+				onRecess={openRecess}
+				onClose={() => { setArcade(null); trigger.current?.focus({ preventScroll: true }); }}
+				onDraft={draft => {
+					setArcade(null);
 					addDraft(draft);
 					requestAnimationFrame(() => chat()?.querySelector<HTMLTextAreaElement>(".composer-root textarea")?.focus());
 				}}
@@ -450,6 +476,7 @@ function Companion({ state, busy, session, onSeatedChange, games, studyActionsHo
 								{games && (
 									<>
 										<div className="chat-mascot-menu__divider" role="separator" />
+										<button type="button" role="menuitem" onClick={openArcade}>Open the arcade</button>
 										<button type="button" role="menuitem" onClick={openRecess}>Take a recess</button>
 										{mode !== "off" && <>
 											<button type="button" role="menuitem" onClick={() => openActivity("care")}>Look after Keating</button>
