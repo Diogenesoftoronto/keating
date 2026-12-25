@@ -2,8 +2,9 @@ import { useEffect, useRef, useState } from "react";
 import type { Api, Model } from "@earendil-works/pi-ai/compat";
 import { Link } from "@tanstack/react-router";
 import { Button } from "../../design-system/kit";
+import { howToEarn } from "../../keating/habits/collection";
 import type { CareNeed, HabitsCommand, HabitsSnapshot } from "../../keating/habits/contracts";
-import { HABIT_KIT, HABIT_QUESTS } from "../../keating/habits/quest-catalog";
+import { HABIT_KIT, HABIT_QUESTS, type KitSlot } from "../../keating/habits/quest-catalog";
 import { writeHabitAdvice } from "../../keating/habits/director";
 import type { ChallengeGoal } from "./HabitChallengeForm";
 import dusty from "./art/care-dusty.webp";
@@ -76,15 +77,13 @@ export function CarePanel({ state, pending, act, solve, onClose }: PanelProps & 
   </div>;
 }
 
-const slotLabels: Record<string, string> = {
+const slotLabels: Record<KitSlot, string> = {
   blaster: "Weapon",
   helper: "Companion",
   pack: "Pack",
   topper: "Topper",
+  antenna: "Antenna",
   boots: "Boots",
-  visor: "Visor",
-  trail: "Trail",
-  perch: "Perch",
 };
 
 export function QuestsPanel({ state, pending, act, solve }: PanelProps) {
@@ -107,7 +106,7 @@ export function QuestsPanel({ state, pending, act, solve }: PanelProps) {
       const pieces = state.blueprints[piece.id] ?? 0;
       const craftable = piece.blueprints > 0 || piece.parts > 0;
       const costLine = !craftable
-        ? "Earned on your first completed quest"
+        ? howToEarn(piece.source)
         : piece.blueprints > 0
           ? `${pieces}/${piece.blueprints} blueprint pieces · ${piece.parts} parts`
           : `${piece.parts} parts`;
@@ -115,7 +114,7 @@ export function QuestsPanel({ state, pending, act, solve }: PanelProps) {
         {piece.art && <Sprite url={catalogueArt[piece.art.sheet]} cell={piece.art.cell} />}
         <div>
           <strong>{piece.name}</strong>
-          <p className="habit-muted">{built ? (slotLabels[piece.slot] ?? piece.slot) : `${slotLabels[piece.slot] ?? piece.slot} · ${costLine}`}</p>
+          <p className="habit-muted">{built ? slotLabels[piece.slot] : `${slotLabels[piece.slot]} · ${costLine}`}</p>
           {piece.recessEffect && <p className="habit-muted">{piece.recessEffect}</p>}
         </div>
         {built ? <Button variant="outline" disabled={pending || equipped} onClick={() => act({ type: "equip", kitId: piece.id })}>{equipped ? "Equipped" : "Put it on"}</Button>
@@ -200,7 +199,7 @@ export function HabitsPanel({ state, pending, act, solve, hasLesson, model }: Pa
       </li>)}</ul>
       <details><summary>Drop chances</summary><p className="habit-muted">A qualifying result has a 15–30% chance to earn a crate, with a guaranteed drop after five eligible misses. Base rarity weights are 60% common, 28% uncommon, 10% rare, and 2% masterwork. Strong transfer work can raise the rare chance to 14%.</p></details>
       {state.inventory.vouchers > 0 && <Button variant="outline" disabled={pending} onClick={() => act({ type: "activateWorkshopBonus" })}>Use workshop bonus voucher</Button>}
-      {(state.collectedTints.length > 0 || state.collectedFinishes.length > 0 || state.collectedRelics.length > 0) && <p className="habit-muted">Collected {state.collectedTints.length} tints, {state.collectedFinishes.length} finishes, and {state.collectedRelics.length} relics.</p>}
+      {state.cosmetics.length > 0 && <p className="habit-muted">Colours, faces and relics collected so far: {state.cosmetics.length}.</p>}
     </section>
     <section className="habit-preferences"><h3>Plan your study days</h3>
       <label>Away messages <select value={state.tone} disabled={pending} onChange={event => act({ type: "tone", value: event.target.value as HabitsSnapshot["tone"] })}>

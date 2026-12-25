@@ -1,6 +1,9 @@
 import { DAY_MS, HOUR_MS, calendarDay, dayName, habitBoundary, habitDay, habitTimeZone, weekendBounty } from "./calendar";
-import type { AwayTone, CareCondition, CareNeed, CrateRarity, HabitCrate, HabitInventory, HabitKeepsake, HabitQuestProgress, HabitsCommand, HabitsGrade, HabitsMode, HabitsSnapshot } from "./contracts";
-import { HABIT_KIT, HABIT_QUESTS } from "./quest-catalog";
+import { BOT_NAME, STANDARD_KIT, STANDARD_LOOK, type BotLook, type LookPart } from "./bot-look";
+import { COLLECTION, collectionPiece, crateHoldings, milestoneCount, ownsPiece } from "./collection";
+import type { AwayTone, CareCondition, CareNeed, CrateRarity, HabitCrate, HabitInventory, HabitKeepsake, HabitLoadout, HabitLookCommand, HabitQuestProgress, HabitsCommand, HabitsGrade, HabitsMode, HabitsSnapshot } from "./contracts";
+import { CRATE_NAMES, LEGACY_COLLECTIBLES, LOADOUT_NAME_LIMIT, TEMPERAMENTS, cleanBotName, cleanLabel, cosmetic } from "./look-catalog";
+import { HABIT_KIT, HABIT_QUESTS, kitPiece } from "./quest-catalog";
 
 const STANDARD: CareCondition = { charge: 0.75, tune: 0.75, shine: 0.75 };
 const NEEDS = ["charge", "tune", "shine"] as const;
@@ -10,7 +13,10 @@ const CARE = {
   shine: { resource: "polish", gain: 0.3, decay: 1 / 7 },
 } as const;
 const CRATE_RARITIES = ["common", "uncommon", "rare", "masterwork"] as const;
+/** What a crate holds once it has nothing new to give. */
+const CRATE_SHARDS: Readonly<Record<CrateRarity, number>> = { common: 1, uncommon: 2, rare: 3, masterwork: 5 };
 const MISS_CAP = 3;
+const LOADOUT_CAP = 6;
 
 export interface PrivateStudyEvidence {
   id: string;
@@ -29,7 +35,7 @@ type IssuedCrate = HabitCrate & { gift: number };
 type DayCounter = { day: number; total: number };
 
 export interface HabitsState {
-  version: 1;
+  version: 2;
   startedAt: number;
   activityFloor: number;
   checkedAt: number;
@@ -56,9 +62,10 @@ export interface HabitsState {
   blueprints: Record<string, number>;
   ownedKit: string[];
   equippedKit: Record<string, string>;
-  collectedFinishes: string[];
-  collectedTints: string[];
-  collectedRelics: string[];
+  look: BotLook;
+  cosmetics: string[];
+  fresh: string[];
+  loadouts: HabitLoadout[];
   workshopLP: number;
   workshopBoost: { endsAt: number; uses: number } | null;
   overchargeUntil: number | null;
@@ -73,16 +80,68 @@ export interface HabitsState {
 
 export function createHabitsState(now: number, mode: HabitsMode, seed: string, zone = habitTimeZone()): HabitsState {
   return {
-    version: 1, startedAt: now, activityFloor: now, checkedAt: now, zone: habitTimeZone(zone), seed, mode, tone: "spirited",
+    version: 2, startedAt: now, activityFloor: now, checkedAt: now, zone: habitTimeZone(zone), seed, mode, tone: "spirited",
     condition: { ...STANDARD }, actual: {}, rescued: [], rest: [], bridges: [], bestStreak: 0,
     pauseUntil: null, lastRescueAt: null, rescueAttempts: null, awayDismissals: [],
     inventory: { sparks: 0, cogs: 0, polish: 0, parts: 0, shards: 0, shields: 0, vouchers: 0 },
     crates: [], pity: { misses: 0, belowRare: 0, belowMasterwork: 0 }, draws: null,
     keepsakes: [], quests: {}, blueprints: {}, ownedKit: ["jetpack", "blaster", "drone"],
-    equippedKit: { pack: "jetpack", blaster: "blaster", helper: "drone" }, collectedFinishes: [], collectedTints: [], collectedRelics: [],
+    equippedKit: { ...STANDARD_KIT }, look: { ...STANDARD_LOOK }, cosmetics: [], fresh: [], loadouts: [],
     workshopLP: 0, workshopBoost: null, overchargeUntil: null, shelfBonus: null,
     dailyBountyClaimed: null, weekendBountyClaimed: null, shortcuts: null, recessRewards: null, recessBest: 0, lastResult: "",
   };
+}
+
+type Holdings = Pick<HabitsState, "cosmetics" | "ownedKit">;
+const strings = (value: unknown): string[] => Array.isArray(value) ? value.filter(item => typeof item === "string") : [];
+const list = (items: readonly string[]) => new Intl.ListFormat("en").format(items);
+
+function holds(state: Holdings, id: string): boolean {
+  const piece = collectionPiece(id);
+  return !!piece && ownsPiece(state, piece);
+}
+
+/** Colours and a face that both the catalogue and the learner's collection stand behind. The rest is standard issue. */
+function soundParts(state: Holdings, saved: unknown): Pick<BotLook, LookPart> {
+  const look = (saved ?? {}) as Partial<Record<LookPart, unknown>>;
+  const sound = (part: LookPart) => {
+    const id = look[part];
+    return typeof id === "string" && cosmetic(id)?.part === part && holds(state, id) ? id : STANDARD_LOOK[part];
+  };
+  return { paint: sound("paint"), trim: sound("trim"), screen: sound("screen"), face: sound("face") };
+}
+
+function soundKit(state: Holdings, saved: unknown): Record<string, string> {
+  const pieces = Object.values(saved ?? {}).flatMap(id => typeof id === "string" && holds(state, id) ? kitPiece(id) ?? [] : []);
+  return { ...STANDARD_KIT, ...Object.fromEntries(pieces.map(piece => [piece.slot, piece.id])) };
+}
+
+/**
+ * Brings a saved state up to the current schema, or returns null when this build cannot read it.
+ *
+ * Version 1 kept crate finds as display names in three lists, only to count them. Version 2 keeps them as
+ * catalogue ids in `cosmetics` and adds the look, the pieces not seen yet and the saved loadouts.
+ */
+export function migrateHabitsState(value: unknown): HabitsState | null {
+  if (!value || typeof value !== "object") return null;
+  let saved = value as Record<string, unknown>;
+  if (saved.version === 1) {
+    const { collectedTints, collectedFinishes, collectedRelics, ...kept } = saved;
+    const cosmetics = [collectedTints, collectedFinishes, collectedRelics].flatMap(strings).flatMap(name => LEGACY_COLLECTIBLES[name] ?? []);
+    // Finds that could only be counted before can be worn now, so they are worth a second look.
+    saved = { ...kept, version: 2, look: { ...STANDARD_LOOK }, cosmetics, fresh: [...cosmetics], loadouts: [] };
+  }
+  if (saved.version !== 2 || !Array.isArray(saved.cosmetics) || !Array.isArray(saved.ownedKit)) return null;
+  const state = saved as unknown as HabitsState;
+  const temperament = TEMPERAMENTS.find(item => item.id === state.look?.temperament)?.id ?? STANDARD_LOOK.temperament;
+  state.look = { name: cleanBotName(state.look?.name), ...soundParts(state, state.look), temperament };
+  state.equippedKit = soundKit(state, state.equippedKit);
+  state.fresh = strings(state.fresh).filter(id => holds(state, id));
+  state.loadouts = (Array.isArray(state.loadouts) ? state.loadouts : []).flatMap((item: Partial<HabitLoadout> | null) => {
+    const name = cleanLabel(item?.name, LOADOUT_NAME_LIMIT);
+    return typeof item?.id === "string" && name ? [{ id: item.id, name, look: soundParts(state, item.look), kit: soundKit(state, item.kit) }] : [];
+  });
+  return state;
 }
 
 function unit(value: number): number {
@@ -142,6 +201,7 @@ export function reconcileHabits(state: HabitsState, now: number, mode: HabitsMod
   if (state.rescueAttempts && state.rescueAttempts.day < today - 1) state.rescueAttempts = null;
   // If a delayed grade fills yesterday's gap, the recorded best is still accurate.
   state.bestStreak = Math.max(state.bestStreak, streakStatus(state, today).streak);
+  grantMilestones(state);
 }
 
 function worked(state: HabitsState, day: number): boolean {
@@ -223,7 +283,7 @@ export function habitsSnapshot(state: HabitsState, scope: string, gentleOnly = f
     crates: state.crates.map(({ gift: _gift, ...crate }) => crate),
     keepsakes: state.keepsakes.map(keepsake => ({ ...keepsake, dusty: keepsake.dueAt <= state.checkedAt })),
     quests: state.quests, blueprints: state.blueprints, ownedKit: state.ownedKit, equippedKit: state.equippedKit,
-    collectedFinishes: state.collectedFinishes, collectedTints: state.collectedTints, collectedRelics: state.collectedRelics,
+    look: state.look, cosmetics: state.cosmetics, fresh: state.fresh, loadouts: state.loadouts,
     workshopLP: state.workshopLP, overchargeUntil: active ? state.overchargeUntil : null,
     shelfBonusUntil: active ? state.shelfBonus?.endsAt ?? null : null,
     dailyBountyUntil: active && state.dailyBountyClaimed !== today.day ? today.end : null,
@@ -299,7 +359,9 @@ function settleStudy(state: HabitsState, evidence: PrivateStudyEvidence): boolea
 export function admitPrivateStudy(state: HabitsState, evidence: PrivateStudyEvidence): boolean {
   if (state.mode === "off") return false;
   state.lastResult = "Study recorded.";
-  return settleStudy(state, evidence);
+  const settled = settleStudy(state, evidence);
+  grantMilestones(state);
+  return settled;
 }
 
 function say(state: HabitsState, message: string): true {
@@ -321,34 +383,46 @@ function applyCare(state: HabitsState, need: CareNeed, finish: boolean) {
   return true;
 }
 
+/** Adds a piece to the collection and marks it unseen. Returns its name, or null when there was nothing to add. */
+function grant(state: HabitsState, id: string): string | null {
+  const piece = collectionPiece(id);
+  if (!piece || ownsPiece(state, piece)) return null;
+  ("part" in piece ? state.cosmetics : state.ownedKit).push(id);
+  state.fresh.push(id);
+  return piece.name;
+}
+
+const MILESTONES = COLLECTION.flatMap(({ id, source }) => source.kind === "milestone" ? [{ id, ...source }] : []);
+
+/** Hands over every milestone piece the learner's record already supports. It can follow any change. */
+function grantMilestones(state: HabitsState) {
+  const record = { bestStreak: state.bestStreak, totalStudyDays: Object.keys(state.actual).length, workshopLP: state.workshopLP, quests: state.quests };
+  const names = MILESTONES.flatMap(({ id, metric, count }) => milestoneCount(record, metric) >= count ? grant(state, id) ?? [] : []);
+  if (!names.length) return;
+  const news = names.length > 3 ? `${names.length} new pieces are waiting in the workshop.` : `New in the workshop: ${list(names)}.`;
+  state.lastResult = `${state.lastResult} ${news}`.trim();
+}
+
+/** A crate looks first for a piece the learner does not have. Its gift was drawn when it arrived, so waiting cannot change it. */
 function claimCrate(state: HabitsState, crate: IssuedCrate): true {
   state.crates = state.crates.filter(current => current.id !== crate.id);
-  if (crate.rarity === "common") {
-    const tint = ["Chalk matte", "Anodized copper", "Green enamel"].find(item => !state.collectedTints.includes(item));
-    if (tint) state.collectedTints.push(tint);
-    else state.inventory.shards++;
-    return say(state, tint ? `The Study parcel held ${tint}.` : "The Study parcel held a blueprint shard.");
-  }
-  if (crate.rarity === "uncommon") {
-    const finish = ["Library buckram", "Hammered brass"].find(item => !state.collectedFinishes.includes(item));
-    if (finish && crate.gift < 0.55) state.collectedFinishes.push(finish);
-    else state.inventory.shards++;
-    return say(state, finish && crate.gift < 0.55 ? `The Field box held ${finish}.` : "The Field box held a blueprint shard.");
-  }
+  const missing = crateHoldings(crate.rarity).filter(piece => !ownsPiece(state, piece));
+  // A Field box holds a piece seven times in ten. Past that point the draw lands beyond the end of the list.
+  const drawn = Math.floor(missing.length * (crate.rarity === "uncommon" ? crate.gift / 0.7 : crate.gift));
+  const found = (crate.rarity === "masterwork" ? missing : missing.slice(drawn, drawn + 1)).flatMap(piece => grant(state, piece.id) ?? []);
   if (crate.rarity === "rare" && crate.gift < 1 / 3 && state.inventory.shields === 0) {
     state.inventory.shields = 1;
-    return say(state, "The Phosphor crate held a Streak Rescue Shield.");
-  }
-  if (crate.rarity === "rare" && crate.gift < 2 / 3) {
+    found.push("a Streak Rescue Shield");
+  } else if (crate.rarity === "rare" && crate.gift < 2 / 3) {
     state.inventory.vouchers++;
-    return say(state, "The Phosphor crate held a 2× Workshop Points voucher.");
+    found.push("a 2× Workshop Points voucher");
   }
-  const relic = crate.rarity === "masterwork" ? "Gold-leaf bookmark" : "Phosphor bookplate";
-  const finish = "Gilded cloth";
-  if (!state.collectedRelics.includes(relic)) state.collectedRelics.push(relic);
-  else state.inventory.shards++;
-  if (crate.rarity === "masterwork" && !state.collectedFinishes.includes(finish)) state.collectedFinishes.push(finish);
-  return say(state, `The crate held a ${relic}.`);
+  if (!found.length) {
+    const shards = CRATE_SHARDS[crate.rarity];
+    state.inventory.shards += shards;
+    found.push(shards === 1 ? "a blueprint shard" : `${shards} blueprint shards`);
+  }
+  return say(state, `Inside the ${CRATE_NAMES[crate.rarity]}: ${list(found)}.`);
 }
 
 function passGrade(command: HabitsGrade) {
@@ -387,7 +461,6 @@ function makeQuestProgress(state: HabitsState, id: string, today: number): boole
   state.blueprints[quest.kitId] = (state.blueprints[quest.kitId] ?? 0) + quest.blueprints;
   state.inventory.parts += quest.parts;
   state.inventory.sparks++;
-  if (!state.ownedKit.includes("star")) state.ownedKit.push("star");
   const weekend = weekendBounty(today, state.zone);
   if (state.dailyBountyClaimed !== today) {
     state.dailyBountyClaimed = today;
@@ -422,21 +495,21 @@ function useShortcut(state: HabitsState, grade: HabitsGrade, today: number): boo
     state.shelfBonus = { endsAt: state.checkedAt + 48 * HOUR_MS, keepsakeId: keepsake.id };
     state.condition.tune = unit(state.condition.tune + 0.25);
     state.overchargeUntil = state.checkedAt + 120 * 60_000;
-    say(state, "Keepsake dusted. Keating is overcharged for two hours or one run.");
+    say(state, `Keepsake dusted. ${state.look.name} is overcharged for two hours or one run.`);
   } else if (target.kind === "care" && (target.id === "condition" && (grade.kind === "teach" || grade.kind === "lesson"))) {
     for (const need of NEEDS) state.condition[need] = Math.max(0.75, state.condition[need]);
     if (grade.kind === "teach") state.overchargeUntil = state.checkedAt + 120 * 60_000;
-    say(state, "The lesson brought Keating’s condition back up.");
+    say(state, `The lesson brought ${state.look.name}’s condition back up.`);
   } else if (target.kind === "care" && ((target.id === "charge" && grade.kind === "micro") || (target.id === "tune" && grade.kind === "repair"))) {
     const need = target.id;
     state.condition[need] = unit(state.condition[need] + CARE[need].gain);
-    say(state, need === "charge" ? "Keating’s charge is up." : "Keating is tuned up.");
+    say(state, need === "charge" ? `${state.look.name}’s charge is up.` : `${state.look.name} is tuned up.`);
   } else if (target.kind === "workshop" && (grade.kind === "assignment" || grade.kind === "teach")) {
     const piece = HABIT_KIT.find(kit => kit.id === target.id && kit.parts > 0 && !state.ownedKit.includes(kit.id));
     if (!piece || (state.blueprints[piece.id] ?? 0) < piece.blueprints || piece.parts - state.inventory.parts > 2) return false;
     state.inventory.parts -= Math.max(0, piece.parts - 2);
-    state.blueprints[piece.id] -= piece.blueprints;
-    state.ownedKit.push(piece.id);
+    if (piece.blueprints > 0) state.blueprints[piece.id] -= piece.blueprints;
+    grant(state, piece.id);
     say(state, `Your learning covered the last parts for ${piece.name}.`);
   } else return false;
   used.push(key);
@@ -463,7 +536,87 @@ function applyGrade(state: HabitsState, command: HabitsGrade, today: number): bo
   return settled;
 }
 
+const LOOK_COMMANDS: readonly HabitsCommand["type"][] = [
+  "equip", "unequip", "style", "rename", "temperament", "seen", "saveLoadout", "applyLoadout", "deleteLoadout",
+] satisfies HabitLookCommand["type"][];
+
+export function isLookCommand(command: HabitsCommand): command is HabitLookCommand {
+  return LOOK_COMMANDS.includes(command.type);
+}
+
+function applyLookCommand(state: HabitsState, command: HabitLookCommand): boolean {
+  switch (command.type) {
+    case "equip": {
+      const piece = kitPiece(command.kitId);
+      if (!piece || !ownsPiece(state, piece)) return false;
+      // Saves from before the Spark drone was standard issue do not list it.
+      if (!state.ownedKit.includes(piece.id)) state.ownedKit.push(piece.id);
+      state.equippedKit[piece.slot] = piece.id;
+      state.fresh = state.fresh.filter(id => id !== piece.id);
+      return say(state, `${piece.name} fitted.`);
+    }
+    case "unequip": {
+      const piece = kitPiece(state.equippedKit[command.slot] ?? "");
+      const standard = STANDARD_KIT[command.slot];
+      if (!piece || piece.id === standard) return false;
+      if (standard) state.equippedKit[command.slot] = standard;
+      else delete state.equippedKit[command.slot];
+      return say(state, `${piece.name} put away.`);
+    }
+    case "style": {
+      const item = cosmetic(command.id);
+      if (!item || item.part !== command.part) return false;
+      if (!ownsPiece(state, item)) return reject(state, `${item.name} isn’t in your collection yet.`);
+      state.look[command.part] = item.id;
+      state.fresh = state.fresh.filter(id => id !== item.id);
+      return say(state, { paint: `Housing painted ${item.name}.`, trim: `Trim painted ${item.name}.`,
+        screen: `Screen changed to ${item.name}.`, face: `${item.name} face fitted.` }[command.part]);
+    }
+    case "rename":
+      state.look.name = cleanBotName(command.name);
+      return say(state, `He answers to ${state.look.name}${state.look.name === BOT_NAME ? "" : " now"}.`);
+    case "temperament": {
+      const temperament = TEMPERAMENTS.find(item => item.id === command.value);
+      if (!temperament) return false;
+      state.look.temperament = temperament.id;
+      return say(state, `Manner set to ${temperament.name}.`);
+    }
+    case "seen":
+      state.fresh = state.fresh.filter(id => !command.ids.includes(id));
+      return true;
+    case "saveLoadout": {
+      const name = cleanLabel(command.name, LOADOUT_NAME_LIMIT);
+      if (!name) return reject(state, "Give the loadout a name first.");
+      const outfit = { name, look: soundParts(state, state.look), kit: { ...state.equippedKit } };
+      const existing = state.loadouts.find(item => item.name.toLowerCase() === name.toLowerCase());
+      if (!existing && state.loadouts.length >= LOADOUT_CAP) return reject(state, `The rack holds ${LOADOUT_CAP} loadouts. Remove one to save another.`);
+      if (existing) Object.assign(existing, outfit);
+      else state.loadouts.push({ id: `loadout-${Math.max(0, ...state.loadouts.map(item => Number(item.id.split("-")[1]) || 0)) + 1}`, ...outfit });
+      return say(state, `Loadout “${name}” ${existing ? "updated" : "saved"}.`);
+    }
+    case "applyLoadout": {
+      const loadout = state.loadouts.find(item => item.id === command.id);
+      if (!loadout) return false;
+      Object.assign(state.look, soundParts(state, loadout.look));
+      state.equippedKit = soundKit(state, loadout.kit);
+      return say(state, `Loadout “${loadout.name}” fitted.`);
+    }
+    case "deleteLoadout": {
+      const loadout = state.loadouts.find(item => item.id === command.id);
+      if (!loadout) return false;
+      state.loadouts = state.loadouts.filter(item => item !== loadout);
+      return say(state, `Loadout “${loadout.name}” removed.`);
+    }
+  }
+}
+
 export function applyHabitsCommand(state: HabitsState, command: HabitsCommand): boolean {
+  const accepted = isLookCommand(command) ? applyLookCommand(state, command) : applyStudyCommand(state, command);
+  grantMilestones(state);
+  return accepted;
+}
+
+function applyStudyCommand(state: HabitsState, command: Exclude<HabitsCommand, HabitLookCommand>): boolean {
   const day = habitDay(state.checkedAt, state.zone).day;
   if (command.type === "tone") {
     if (!["off", "gentle", "spirited", "dramatic"].includes(command.value)) return false;
@@ -501,11 +654,11 @@ export function applyHabitsCommand(state: HabitsState, command: HabitsCommand): 
     }
     case "care":
       return NEEDS.includes(command.need) && applyCare(state, command.need, false)
-        ? say(state, "Keating feels better.")
+        ? say(state, `${state.look.name} feels better.`)
         : reject(state, "There’s no care resource to use here.");
     case "topUp": {
       const toppedUp = NEEDS.map(need => applyCare(state, need, true)).some(Boolean);
-      return toppedUp ? say(state, "Keating is ready for Recess.") : reject(state, "No care resources were needed or available.");
+      return toppedUp ? say(state, `${state.look.name} is ready for Recess.`) : reject(state, "No care resources were needed or available.");
     }
     case "claim": {
       const crate = state.crates.find(item => item.id === command.crateId);
@@ -532,16 +685,16 @@ export function applyHabitsCommand(state: HabitsState, command: HabitsCommand): 
       }
       state.inventory.parts -= piece.parts;
       if (piece.blueprints > 0) state.blueprints[piece.id] -= piece.blueprints;
-      state.ownedKit.push(piece.id);
-      return say(state, `${piece.name} crafted.`);
+      grant(state, piece.id);
+      return say(state, `${piece.name} built.`);
     }
-    case "equip": {
-      const piece = HABIT_KIT.find(item => item.id === command.kitId);
-      if (!piece || (!state.ownedKit.includes(piece.id) && !(piece.parts === 0 && piece.blueprints === 0 && piece.id === "drone"))) return false;
-      if (!state.ownedKit.includes(piece.id)) state.ownedKit.push(piece.id);
-      if (state.equippedKit[piece.slot] === piece.id) delete state.equippedKit[piece.slot];
-      else state.equippedKit[piece.slot] = piece.id;
-      return true;
+    case "unlock": {
+      const piece = collectionPiece(command.id);
+      if (!piece || piece.source.kind !== "shards" || ownsPiece(state, piece)) return false;
+      if (state.inventory.shards < piece.source.cost) return reject(state, `${piece.name} takes ${piece.source.cost} blueprint shards.`);
+      state.inventory.shards -= piece.source.cost;
+      grant(state, piece.id);
+      return say(state, `${piece.name} is yours.`);
     }
     case "runEnd": {
       const result = command.result;

@@ -4,11 +4,13 @@ import { getAppStorage } from "../app-storage";
 import { learningIntelligenceAccount } from "../learning-intelligence/account";
 import { PROVIDER_CREDENTIALS_CHANGED_EVENT } from "../model-prefs";
 import { DECLARED_PROFILE_CHANGED_EVENT, DECLARED_PROFILE_STORAGE_KEY, loadDeclaredProfile } from "../learner-profile-store";
+import { STANDARD_KIT, STANDARD_LOOK, publishBotLook } from "./bot-look";
 import type { HabitsCommand, HabitsDispatchResult, HabitsMode, HabitsSnapshot } from "./contracts";
 import { collectQuestionEvidence, HABIT_EVIDENCE_EVENTS } from "./evidence";
-import { admitPrivateStudy, applyHabitsCommand, createHabitsState, habitsCommandId, habitsSnapshot, reconcileHabits, type HabitsState, type PrivateStudyEvidence } from "./engine";
+import { admitPrivateStudy, applyHabitsCommand, createHabitsState, habitsCommandId, habitsSnapshot, migrateHabitsState, reconcileHabits, type HabitsState, type PrivateStudyEvidence } from "./engine";
 
 const STORE = "settings";
+/** Names the store's keys, receipts included. The saved state carries its own schema version. */
 const PREFIX = "keating:habits:v1:";
 const HABITS_CHANGED = "keating:habits-changed";
 const COMPANION_CHANGED = "keating:companion-mode-changed";
@@ -22,6 +24,8 @@ interface HabitsDependencies {
   zone?: () => string;
   mode?: () => HabitsMode;
   gentleOnly?: () => boolean;
+  /** Told how the bot looks, in the order the writes land. */
+  publish?: typeof publishBotLook;
   evidence: (sessionId: string, since: number, now: number) => Promise<PrivateStudyEvidence[]>;
 }
 
@@ -30,13 +34,12 @@ function safeId(value: string): boolean {
 }
 
 function habitState(value: unknown): HabitsState {
-  if (!value || typeof value !== "object") throw new Error("Saved Habits data is unavailable.");
-  const state = value as HabitsState;
-  if (state.version !== 1 || !Number.isSafeInteger(state.startedAt) || !Number.isSafeInteger(state.checkedAt)
+  const state = migrateHabitsState(value);
+  if (!state || !Number.isSafeInteger(state.startedAt) || !Number.isSafeInteger(state.checkedAt)
       || !Number.isSafeInteger(state.activityFloor) || typeof state.zone !== "string" || typeof state.seed !== "string"
       || !state.actual || !state.condition || !state.inventory || !state.quests || !state.pity
       || !Array.isArray(state.crates) || !Array.isArray(state.keepsakes) || !Array.isArray(state.bridges)
-      || !Array.isArray(state.ownedKit) || !Array.isArray(state.rescued) || !Array.isArray(state.rest)) {
+      || !Array.isArray(state.rescued) || !Array.isArray(state.rest)) {
     throw new Error("Saved Habits data is unavailable.");
   }
   return state;
@@ -60,7 +63,7 @@ export class HabitsRepository {
     operation: (state: HabitsState, tx: StorageTransaction, key: string) => Promise<T>,
   ): Promise<T> {
     const key = PREFIX + encodeURIComponent(scope);
-    const result = await this.options.backend().transaction([STORE], "readwrite", async tx => {
+    const { result, look, equippedKit } = await this.options.backend().transaction([STORE], "readwrite", async tx => {
       this.requireScope(scope);
       const saved = await tx.get<unknown>(STORE, key);
       this.requireScope(scope);
@@ -71,10 +74,20 @@ export class HabitsRepository {
       const result = await operation(state, tx, key);
       this.requireScope(scope);
       await tx.set(STORE, key, state);
-      return result;
+      return { result, look: state.look, equippedKit: state.equippedKit };
     });
     this.requireScope(scope);
+    this.options.publish?.(look, equippedKit);
     return result;
+  }
+
+  /** Publishes the saved look for a surface that has no other use for Habits. It writes nothing. */
+  async peek(): Promise<void> {
+    const scope = this.options.scope();
+    const saved = await this.options.backend().get<unknown>(STORE, PREFIX + encodeURIComponent(scope));
+    if (scope !== this.options.scope()) return;
+    const { look, equippedKit } = saved === null ? { look: STANDARD_LOOK, equippedKit: STANDARD_KIT } : habitState(saved);
+    this.options.publish?.(look, equippedKit);
   }
 
   async read(mode: HabitsMode, sessionId?: string): Promise<HabitsSnapshot> {
@@ -134,8 +147,14 @@ const repository = new HabitsRepository({
   seed: () => crypto.randomUUID(),
   mode: readMode,
   gentleOnly: () => loadDeclaredProfile().ageBand === "under-13",
+  publish: publishBotLook,
   evidence: collectQuestionEvidence,
 });
+
+/** Reads the current learner's saved look into `currentBotLook()`. See `subscribeBotLook`. */
+export function peekBotLook(): Promise<void> {
+  return repository.peek();
+}
 
 export function readHabits(mode: HabitsMode, sessionId?: string): Promise<HabitsSnapshot> {
   return repository.read(mode, sessionId);
