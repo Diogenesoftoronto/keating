@@ -5,6 +5,7 @@ import { useKeatingUiSettings } from "../../hooks/use-ui-settings";
 import { playReviewSound, ratingSound } from "../../components/flashcards/review-feedback";
 import { IconButton } from "../../design-system/kit";
 import { LessonFrame, LessonCallout, LessonScore } from "../../components/lesson/LessonFrame";
+import { CodeSpans, withoutCodeSpans } from "../../components/lesson/CodeSpans";
 import { SourceCitations } from "../../components/lesson/SourceCitations";
 import { LessonSlider } from "../../components/lesson/LessonSlider";
 import { Meter } from "../../design-system/charts";
@@ -211,7 +212,7 @@ export function Question({ node, receipt, disabled, onAction, groupResponse, hid
 			if (input) { event.preventDefault(); input.focus(); input.click(); }
 		}
 	}}>
-		<legend>{inlineBlanks ? node.header ?? "Fill in the blanks" : node.prompt}</legend>
+		<legend>{inlineBlanks ? node.header ?? "Fill in the blanks" : <CodeSpans text={node.prompt} />}</legend>
 		{ordering ? <OrderingList
 			node={node}
 			order={order}
@@ -235,7 +236,7 @@ export function Question({ node, receipt, disabled, onAction, groupResponse, hid
 			: blanks ? inlineBlanks
 				? <InlineBlanks node={node} values={blankAnswers} disabled={disabled || completed} onChange={(index, value) => setBlankAnswers((current) => current.map((entry, entryIndex) => entryIndex === index ? value : entry))} />
 				: <ol className="shared-blanks">{blankAnswers.map((value, index) => <li key={`${node.id}-blank-${index}`}><span className="lesson-index" aria-hidden="true">{index + 1}</span><input disabled={disabled || completed} aria-label={`Blank ${index + 1}`} value={value} onChange={(event) => setBlankAnswers((current) => current.map((entry, entryIndex) => entryIndex === index ? event.currentTarget.value : entry))} placeholder={node.blanks?.[index]?.placeholder ?? `Blank ${index + 1}`} /></li>)}</ol>
-				: node.choices ? <div className="shared-activity__choices">{multiple ? <small className="shared-activity__meta">Choose all that fit</small> : null}{node.choices.map((choice, choiceIndex) => <label key={choice.id} className="shared-activity__choice" data-state={checked ? (node.correctAnswers ?? [node.correctAnswer]).includes(choice.id) ? "correct" : selected.includes(choice.id) ? "wrong" : undefined : undefined}><input disabled={disabled || completed} type={multiple ? "checkbox" : "radio"} name={node.id} checked={selected.includes(choice.id)} onChange={() => setSelected((current) => multiple ? current.includes(choice.id) ? current.filter((id) => id !== choice.id) : [...current, choice.id] : [choice.id])} /><span className="shared-activity__letter" aria-hidden="true">{String.fromCharCode(65 + choiceIndex)}</span><span>{choice.label}</span>{checked && ((node.correctAnswers ?? [node.correctAnswer]).includes(choice.id) || selected.includes(choice.id)) ? <span className="lesson-verdict"><KeatingGlyph name={(node.correctAnswers ?? [node.correctAnswer]).includes(choice.id) ? "check" : "x"} size={13}/>{(node.correctAnswers ?? [node.correctAnswer]).includes(choice.id) ? "Correct" : "Your answer"}</span> : null}</label>)}{node.allowText ? <textarea aria-label="Your own answer" disabled={disabled || completed} value={answer} onChange={(event) => setAnswer(event.currentTarget.value)} placeholder="Or explain your own answer" /> : null}</div>
+				: node.choices ? <div className="shared-activity__choices">{multiple ? <small className="shared-activity__meta">Choose all that fit</small> : null}{node.choices.map((choice, choiceIndex) => <label key={choice.id} className="shared-activity__choice" data-state={checked ? (node.correctAnswers ?? [node.correctAnswer]).includes(choice.id) ? "correct" : selected.includes(choice.id) ? "wrong" : undefined : undefined}><input disabled={disabled || completed} type={multiple ? "checkbox" : "radio"} name={node.id} checked={selected.includes(choice.id)} onChange={() => setSelected((current) => multiple ? current.includes(choice.id) ? current.filter((id) => id !== choice.id) : [...current, choice.id] : [choice.id])} /><span className="shared-activity__letter" aria-hidden="true">{String.fromCharCode(65 + choiceIndex)}</span><span><CodeSpans text={choice.label} /></span>{checked && ((node.correctAnswers ?? [node.correctAnswer]).includes(choice.id) || selected.includes(choice.id)) ? <span className="lesson-verdict"><KeatingGlyph name={(node.correctAnswers ?? [node.correctAnswer]).includes(choice.id) ? "check" : "x"} size={13}/>{(node.correctAnswers ?? [node.correctAnswer]).includes(choice.id) ? "Correct" : "Your answer"}</span> : null}</label>)}{node.allowText ? <textarea aria-label="Your own answer" disabled={disabled || completed} value={answer} onChange={(event) => setAnswer(event.currentTarget.value)} placeholder="Or explain your own answer" /> : null}</div>
 					: node.kind === "slider" ? <LessonSlider className="shared-activity__slider" label="Your answer" disabled={disabled || completed} min={node.min ?? 0} max={node.max ?? 100} step={node.step ?? 1} start={node.min ?? 0} value={Number(answer || node.min || 0)} format={formatSliderValue} onChange={(value) => setAnswer(String(value))} />
 						: <textarea aria-label="Your answer" disabled={disabled || completed} value={answer} onChange={(event) => setAnswer(event.currentTarget.value)} placeholder="Type your answer" />}
 		{node.hint ? <details className="shared-activity__hint" onToggle={(event) => { if (event.currentTarget.open) onHint?.(); }}><summary onClick={onHint}><KeatingGlyph name="bulb" size={15} />Hint</summary><p>{node.hint}</p></details> : null}
@@ -294,9 +295,9 @@ function OrderingList({ node, order, disabled, onReorder }: { node: UiQuestion; 
 		>
 			<KeatingGlyph name="grip" size={13} className="shared-order__grip" />
 			<span className="lesson-index">{index + 1}</span>
-			<span className="shared-order__text">{item}</span>
-			<IconButton size="sm" glyph="chevu" disabled={disabled || index === 0} label={`Move ${item} up`} onClick={() => move(index, index - 1)} />
-			<IconButton size="sm" glyph="down" disabled={disabled || index === order.length - 1} label={`Move ${item} down`} onClick={() => move(index, index + 1)} />
+			<span className="shared-order__text"><CodeSpans text={item} /></span>
+			<IconButton size="sm" glyph="chevu" disabled={disabled || index === 0} label={`Move ${withoutCodeSpans(item)} up`} onClick={() => move(index, index - 1)} />
+			<IconButton size="sm" glyph="down" disabled={disabled || index === order.length - 1} label={`Move ${withoutCodeSpans(item)} down`} onClick={() => move(index, index + 1)} />
 		</li>)}
 	</ol>;
 }
@@ -357,16 +358,16 @@ function RowAssignment({ node, selections, reasons, disabled, onAssign, onReason
 		onDragEnd={() => { setDragging(undefined); setOver(undefined); }}
 	>
 		<KeatingGlyph name="grip" size={13} className="shared-sort__grip" />
-		<span className="shared-sort__text">{item}</span>
+		<span className="shared-sort__text"><CodeSpans text={item} /></span>
 		<Select
 			disabled={disabled}
 			className="shared-sort__select"
-			aria-label={`${node.choiceLabel ?? "Choice"} for ${item}`}
+			aria-label={`${node.choiceLabel ?? "Choice"} for ${withoutCodeSpans(item)}`}
 			value={choiceOf(rowIndex)}
 			onValueChange={(value) => onAssign(rowIndex, value)}
 		>
 			<option value="">Unassigned</option>
-			{node.choices?.map((choice) => <option key={choice.id} value={choice.id}>{choice.label}</option>)}
+			{node.choices?.map((choice) => <option key={choice.id} value={choice.id}>{withoutCodeSpans(choice.label)}</option>)}
 		</Select>
 	</div>;
 
@@ -381,13 +382,13 @@ function RowAssignment({ node, selections, reasons, disabled, onAssign, onReason
 			{node.choices?.map((choice) => {
 				const assigned = items.map((item, index) => ({ item, index })).filter(({ index }) => choiceOf(index) === choice.id);
 				return <div key={choice.id} {...dropProps(choice.id)} className="shared-sort__column k-grid">
-					<span className="lesson-label">{choice.label}<span className="lesson-meta"> · {assigned.length}</span></span>
+					<span className="lesson-label"><CodeSpans text={choice.label} /><span className="lesson-meta"> · {assigned.length}</span></span>
 					{assigned.map(({ item, index }) => <div key={`${node.id}-assigned-${index}`} className="shared-sort__placed">
 						{itemChip(item, index)}
 						{node.requireReasons ? <input
 							disabled={disabled}
 							className="shared-sort__reason"
-							aria-label={`${node.reasonLabel ?? "Reason"} for ${item}`}
+							aria-label={`${node.reasonLabel ?? "Reason"} for ${withoutCodeSpans(item)}`}
 							value={reasons[index] ?? ""}
 							onChange={(event) => onReason(index, event.currentTarget.value)}
 							placeholder={node.reasonLabel ?? "Reason"}
@@ -673,7 +674,7 @@ function Quiz({ documentId, documentRevision, node, receipt, disabled, onAction 
 			{timedOut.includes(current.id) ? <p role="status" className="lesson-status" data-tone="bad">Time ran out here — you can still answer it.</p> : null}
 			{flagged.includes(current.id) ? <p role="status" className="lesson-status" data-tone="warn">Flagged for review.</p> : null}
 			<div className="shared-activity__round" key={current.id} onPointerDownCapture={prediction.touch} onKeyDownCapture={prediction.touch} onInputCapture={prediction.touch}><Question node={current} disabled={locked} hideSubmit groupResponse={responses[current.id]} onResponseChange={update} onHint={() => prediction.hint(current.id)} checked={checked} onAdvance={checkOrAdvance} /></div>
-			{checked && <div className="lesson-feedback" role="status" data-result={credit === 1 ? "correct" : "wrong"}><KeatingGlyph name={credit === 1 ? "check" : "x"} size={14}/><b>{credit === 1 ? "Correct" : "Not quite"}.</b> {current.explanation}<SourceCitations citations={current.citations} /></div>}
+			{checked && <div className="lesson-feedback" role="status" data-result={credit === 1 ? "correct" : "wrong"}><KeatingGlyph name={credit === 1 ? "check" : "x"} size={14}/><b>{credit === 1 ? "Correct" : "Not quite"}.</b> {current.explanation && <CodeSpans text={current.explanation} />}<SourceCitations citations={current.citations} /></div>}
 			<div className="shared-activity__nav">
 				<button className="shared-activity__quiet" data-icon type="button" disabled={locked || index === 0} onClick={() => goTo(index - 1)} aria-label="Previous question"><KeatingGlyph name="left" size={18} /></button>
 				<button className="shared-activity__quiet" data-icon type="button" disabled={locked} onClick={toggleFlag} aria-label={flagged.includes(current.id) ? "Unflag" : "Flag for review"} aria-pressed={flagged.includes(current.id)}><KeatingGlyph name="flag" size={18} /></button>
