@@ -2,6 +2,9 @@
 // filtered noise; a layered loop runs under play. No audio files.
 // Owner: the sound lane. Core never plays a sound: it emits events, and the table at the
 // bottom of this file decides what each one sounds like. Notes on why: research/sound.md.
+import { categoryGain, masterGain } from "../../../keating/sound/settings";
+import { loadKeatingUiSettings, subscribeKeatingUiSettings } from "../../../keating/ui-settings";
+
 export const RecessAudio = (function () {
   "use strict";
   const st = (n) => Math.pow(2, n / 12), rnd = (a, b) => a + Math.random() * (b - a);
@@ -19,8 +22,14 @@ export const RecessAudio = (function () {
   };
   const WH = { beam: 260, stop: 420, shell: 500, fan: 800, list: 1000, stream: 1300, dodge: 900, break: 700 };
   const PENT = [0, 3, 5, 7, 10, 12, 15, 17, 19, 22, 24]; // minor pentatonic: every note fits every chord above
+  // The game keeps its own Sound switch. Under it, the learner's Settings hold: one mute and one volume for
+  // everything, "Game sounds" for the effects and "Music" for the bed. All of them are 1 at the default volumes.
+  const volumes = (s) => ({ all: masterGain(s), games: categoryGain(s, "games"), music: categoryGain(s, "music") });
   function create() {
-    let ac = null, master, bed, bedLP, duckG, verbIn, noiseBuf, pans = [], bus = null, on = false, want = false;
+    let ac = null, master, sfx, bed, bedLP, duckG, verbIn, noiseBuf, pans = [], bus = null, on = false, want = false;
+    let mix = volumes(loadKeatingUiSettings().sound);
+    const unfollow = subscribeKeatingUiSettings(({ sound }) => { mix = volumes(sound); settle(); });
+    const heard = () => on && mix.all > 0 && !document.hidden;
     let timer = 0, step = 0, bar = 0, nextT = 0, shotN = 0, sec = "", held = 1, cut = null;
     const last = {};
     const cleanupTimers = new Set();
@@ -36,7 +45,8 @@ export const RecessAudio = (function () {
       const A = window.AudioContext || window.webkitAudioContext; if (!A) return false;
       try { ac = new A(); } catch (e) { return false; }
       const node = (type, o) => { const n = ac["create" + type](); for (const k in o) n[k].value = o[k]; return n; };
-      master = node("Gain", { gain: on ? 0.24 : 0 });
+      document.addEventListener("visibilitychange", settle);
+      master = node("Gain", { gain: 0.24 * mix.all });
       // Laptop speakers stop near 200 Hz; anything under ~110 Hz only eats headroom there.
       const hp = node("BiquadFilter", { frequency: 110, Q: 0.7 }); hp.type = "highpass";
       const comp = node("DynamicsCompressor", { threshold: -18, knee: 12, ratio: 4, attack: 0.004, release: 0.2 });
@@ -44,12 +54,12 @@ export const RecessAudio = (function () {
       // A small room: one darkened feedback delay that everything sends a little into.
       verbIn = node("Gain", { gain: 0.3 }); const dl = node("Delay", { delayTime: 0.17 }), fb = node("Gain", { gain: 0.3 }), dlp = node("BiquadFilter", { frequency: 2200 }), wet = node("Gain", { gain: 0.5 });
       verbIn.connect(dl); dl.connect(dlp); dlp.connect(fb); fb.connect(dl); dlp.connect(wet); wet.connect(master);
-      const sfx = node("Gain", { gain: 1 }); sfx.connect(master); sfx.connect(verbIn);
+      sfx = node("Gain", { gain: mix.games }); sfx.connect(master); sfx.connect(verbIn);
       // Five fixed pan positions instead of a panner per voice: bounded, and plenty for a chat column.
       pans = [-0.6, -0.3, 0, 0.3, 0.6].map((p) => { if (!ac.createStereoPanner) return sfx; const s = ac.createStereoPanner(); s.pan.value = p; s.connect(sfx); return s; });
       bus = pans[2];
       // The bed: its own low-pass (muffled when the bot is hit) and a duck (for big moments).
-      bed = node("Gain", { gain: 0.5 }); bedLP = node("BiquadFilter", { frequency: 9000 }); duckG = node("Gain", { gain: 1 });
+      bed = node("Gain", { gain: 0.5 * mix.music }); bedLP = node("BiquadFilter", { frequency: 9000 }); duckG = node("Gain", { gain: 1 });
       bed.connect(bedLP); bedLP.connect(duckG); duckG.connect(master); duckG.connect(verbIn);
       const n = (ac.sampleRate * 0.6) | 0; noiseBuf = ac.createBuffer(1, n, ac.sampleRate);
       const d = noiseBuf.getChannelData(0); for (let i = 0; i < n; i++) d[i] = Math.random() * 2 - 1;
@@ -234,10 +244,18 @@ export const RecessAudio = (function () {
     function startBed() { if (timer || !ensure()) return; step = 0; bar = 0; nextT = ac.currentTime + 0.08; timer = setInterval(schedule, 25); }
     function stopBed() { clearInterval(timer); timer = 0; }
     M.tick = 7000;
+    // Brings the mix in line with both switches, the volumes and the tab. Mute is instant and total:
+    // the master drops to zero now and the context suspends.
+    function settle() {
+      if (!ac) return;
+      const live = heard(), now = ac.currentTime;
+      for (const [g, v] of [[master, live ? 0.24 * mix.all : 0], [sfx, mix.games], [bed, 0.5 * mix.music]]) { g.gain.cancelScheduledValues(now); g.gain.setValueAtTime(v, now); }
+      if (live) { void ac.resume().catch(() => {}); if (want) startBed(); } else { stopBed(); void ac.suspend().catch(() => {}); }
+    }
     return {
       // x is -1 (left edge of the arena) to 1 (right edge); it picks one of five pan buses.
       play(name, arg, x) {
-        if (!on || !ensure() || !S[name]) return; if (ac.state === "suspended") void ac.resume().catch(() => {});
+        if (!heard() || !ensure() || !S[name]) return; if (ac.state === "suspended") void ac.resume().catch(() => {});
         const now = performance.now(), gap = GAP[name] || 0;
         if (gap && now - (last[name] || 0) < gap) return;
         if (activeVoices > (LOW[name] ? 36 : 64)) { return; } // a voice cap: busy moments drop the small stuff first
@@ -249,7 +267,7 @@ export const RecessAudio = (function () {
       music(run, bpm) {
         if (bpm) M.tempo = bpm;
         want = !!run; sec = run ? sec || "play" : "";
-        if (run && on) startBed(); else if (!run) stopBed();
+        if (run && heard()) startBed(); else if (!run) stopBed();
       },
       // section(name, opts): what the bed should become. Chords, key, meter and tempo wait for
       // the next bar line; layer targets apply at once and fade in over a few eighths.
@@ -259,23 +277,19 @@ export const RecessAudio = (function () {
         for (const k of ["key", "meter", "tempo", "wave", "tick"]) if (o[k] !== undefined) p[k] = o[k];
         if (o.now) { Object.assign(M, p); bar = 0; } else M.pend = p;
       },
-      // Mute is instant and total: the master drops to zero now and the context suspends.
-      set(v) {
-        on = v; if (!ac) return;
-        master.gain.cancelScheduledValues(ac.currentTime); master.gain.setValueAtTime(v ? 0.24 : 0, ac.currentTime);
-        if (v) { void ac.resume().catch(() => {}); if (want) startBed(); } else { stopBed(); void ac.suspend().catch(() => {}); }
-      },
+      set(v) { on = v; settle(); },
       // flag({stuck, halt, rev}): set the bed's move flags (to clear them when a move ends early).
       flag(o) { Object.assign(M, o); if (ac && o.halt === 0 && cut) { cut.gain.setTargetAtTime(0, ac.currentTime, 0.05); cut = null; } },
       bed(v) { if (ac) bedTo(v, 0.1); },
       get on() { return on; },
-      unlock() { if (on && ensure() && ac.state === "suspended") void ac.resume().catch(() => {}); },
+      unlock() { if (heard() && ensure() && ac.state === "suspended") void ac.resume().catch(() => {}); },
       dispose() {
         on = false; want = false;
+        unfollow();
         stopBed();
         for (const timer of cleanupTimers) clearTimeout(timer);
         cleanupTimers.clear();
-        if (ac) void ac.close().catch(() => {});
+        if (ac) { document.removeEventListener("visibilitychange", settle); void ac.close().catch(() => {}); }
         ac = null;
       },
       get beat() { return ac ? beat() : 0; },
