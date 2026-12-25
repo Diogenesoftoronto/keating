@@ -20,6 +20,7 @@ import { RecessInlineMarkdown } from "./RecessLessonMarkdown";
 import { KeatingGlyph } from "../../design-system/glyphs";
 import { Select } from "../Select";
 import { loadRecessArt } from "./assets";
+import { citeInChat } from "./cite";
 import { RECESS_BOMBS, resolveBombKind } from "./engine/bombs.js";
 import { RECESS_OPEN_SESSION_EVENT, RECESS_PENDING_KEY } from "./recess-events";
 import { packs } from "./engine/packs.js";
@@ -357,24 +358,11 @@ export default function ChatRecess({ lesson, sessionId, model, mode, host, onDra
     window.dispatchEvent(new CustomEvent(RECESS_OPEN_SESSION_EVENT, { detail: { sessionId: chat.id } }));
   }
 
-  /** Scroll the real chat to the tutor's words behind a question and mark them for a moment. */
+  /** Show the tutor's words behind a question in the real chat. */
   function showSource(check: RecessCheckResult) {
-    setCiteNote("");
     const item = landed && [...landed.pack.gates, ...(landed.pack.revive ?? [])].find(question => question.id && question.id === check.id);
     const quote = item?.source?.quote;
-    if (!quote || !host) { setCiteNote("Keating can’t point to one place in the chat for that one."); return; }
-    // Probe with the longest run of plain words: maths renders differently on the page than in the quote.
-    const runs = quote.split(/[^\p{L}\p{N}'’ -]+/u).map(part => part.trim().replace(/\s+/g, " ")).filter(part => part.split(" ").length >= 2);
-    const probe = (runs.sort((a, b) => b.length - a.length)[0] ?? quote).toLowerCase().slice(0, 60);
-    const bubble = [...host.querySelectorAll<HTMLElement>(".keating-bubble")].reverse()
-      .find(node => (node.textContent ?? "").replace(/\s+/g, " ").toLowerCase().includes(probe));
-    if (!bubble) { setCiteNote("That part of the chat isn’t loaded any more."); return; }
-    // Top of the view: the Recess strip covers the bottom of the thread.
-    bubble.scrollIntoView({ block: "start", behavior: effective.calm ? "auto" : "smooth" });
-    bubble.classList.remove("recess-cited");
-    void bubble.offsetWidth;
-    bubble.classList.add("recess-cited");
-    window.setTimeout(() => bubble.classList.remove("recess-cited"), 2600);
+    setCiteNote(!quote || !host ? "Keating can’t point to one place in the chat for that one." : citeInChat(host, quote, effective.calm) ? "" : "That part of the chat isn’t loaded any more.");
   }
   const askDraft = (check: RecessCheckResult) => check.picked
     ? `In Recess I picked “${check.picked}” for “${check.q}”, but the answer was “${check.right}”. Can you help me see why?`
