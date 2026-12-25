@@ -15,8 +15,10 @@ export interface RoundOptions {
 	kinds?: readonly QuestionKind[];
 	module?: string;
 	stopId?: string;
+	/** Only questions settled by this file. */
+	path?: string;
 	/** Only these questions, for a round about one change. */
-	only?: ReadonlySet<string>;
+	only?: readonly string[];
 }
 
 export const ROUND_SIZE = 6;
@@ -37,7 +39,8 @@ export function questionsFor(bank: QuestionBank, options: Omit<RoundOptions, "no
 		(!options.kinds?.length || options.kinds.includes(question.kind))
 		&& (options.module === undefined || question.module === options.module)
 		&& (options.stopId === undefined || question.stopId === options.stopId)
-		&& (!options.only || options.only.has(question.id)));
+		&& (options.path === undefined || question.citations.some((citation) => citation.path === options.path))
+		&& (!options.only || options.only.includes(question.id)));
 }
 
 /**

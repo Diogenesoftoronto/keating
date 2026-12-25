@@ -2,7 +2,8 @@ import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useStat
 import type { CodeLine } from "../../../../shared/code-highlight/index.js";
 import { motionAllowed } from "../../design-system/motion";
 import { identifierAt } from "../../keating/codebase/navigate";
-import { CodeText, splitLines, toneName, useCodeLines, type CodeRange, type CodeTone } from "./code-text";
+import { splitSource } from "../../keating/codebase/text";
+import { CodeText, toneName, useCodeLines, type CodeRange, type CodeTone } from "./code-text";
 
 /** Lines drawn together. Only blocks near the window carry colours, so a long file stays light. */
 const BLOCK = 60;
@@ -107,7 +108,7 @@ const ordered = (a: number, b: number): CodeRange => ({ startLine: Math.min(a, b
 /** One file, with line numbers that select, names that lead to their definitions, and marks for what matters. */
 export function CodePane({ path, text, language, marks, notes = NO_NOTES, reveal, place, picked, onPick, leads, onName }: CodePaneProps) {
 	const scroller = useRef<HTMLDivElement>(null);
-	const lines = useMemo(() => splitLines(text), [text]);
+	const lines = useMemo(() => splitSource(text), [text]);
 	const tokens = useCodeLines(text, language, path);
 	const [near, setNear] = useState<ReadonlySet<number>>(() => new Set([1]));
 	const [cursor, setCursor] = useState(1);
@@ -150,10 +151,12 @@ export function CodePane({ path, text, language, marks, notes = NO_NOTES, reveal
 		if (!root || !reveal) return;
 		const line = root.querySelector<HTMLElement>(`[data-line="${reveal.startLine}"]`);
 		if (!line) return;
-		const height = line.offsetHeight * (reveal.endLine - reveal.startLine + 1);
+		// Measured on screen: each block of lines is its own frame, so an offset would count from the block.
+		const at = line.getBoundingClientRect();
+		const height = at.height * (reveal.endLine - reveal.startLine + 1);
 		// Lines that fit are centred; more than fits starts near the top.
 		const margin = Math.max(root.clientHeight * 0.14, (root.clientHeight - height) / 2);
-		const top = line.offsetTop - Math.min(margin, root.clientHeight * 0.34);
+		const top = at.top - root.getBoundingClientRect().top + root.scrollTop - Math.min(margin, root.clientHeight * 0.34);
 		const distance = Math.abs(top - root.scrollTop);
 		root.scrollTo({ top, left: 0, behavior: motionAllowed() && distance < root.clientHeight * 6 ? "smooth" : "auto" });
 		setCursor(reveal.startLine);

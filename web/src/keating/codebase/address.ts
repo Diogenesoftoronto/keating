@@ -22,12 +22,25 @@ export const codebaseSearch = z.object({
 	/** `12` or `12-30`. */
 	lines: optional(z.union([z.string(), z.number()]).transform(String).pipe(z.string().regex(/^[1-9]\d{0,6}(?:-[1-9]\d{0,6})?$/))),
 	module: optional(z.string().min(1).max(1024)),
+	/** The commit an update led to, when its walkthrough is open. */
+	change: optional(z.string().regex(/^[0-9a-f]{7,64}$/i)),
 });
 export type CodebaseSearch = z.infer<typeof codebaseSearch>;
 
 /** Reads the part of the address after `/code/`. */
 export function parseCodePath(splat: string, hash = ""): ParsedRepoRef {
 	return parseRepoRef(`https://github.com/${splat.replace(/^\/+/, "")}${hash && !hash.startsWith("#") ? `#${hash}` : hash}`);
+}
+
+/**
+ * The indexed file a GitHub file link points at. A branch name can hold slashes,
+ * so the link alone cannot say where the path starts; the list of files can.
+ */
+export function linkedFile(ref: Pick<RepoRef, "file" | "refPath">, holds: (path: string) => boolean): string | undefined {
+	if (!ref.file) return undefined;
+	if (holds(ref.file)) return ref.file;
+	const parts = (ref.refPath ?? "").split("/");
+	return parts.map((_, index) => parts.slice(index + 1).join("/")).find((path) => path && holds(path));
 }
 
 /** The reader's address for a reference, without the page origin. */

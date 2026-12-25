@@ -170,7 +170,11 @@ export interface CodeTexts {
 	read(path: string, signal?: AbortSignal): Promise<string>;
 	/** Every file in memory, for search. Files saved earlier are loaded first. */
 	all(): Promise<ReadonlyMap<string, string>>;
+	/** Downloads the files among these that are not held yet, until about `bytes` have been read. */
+	fill(paths: readonly string[], bytes: number, signal?: AbortSignal): Promise<void>;
 }
+
+const FILLS_AT_ONCE = 8;
 
 /** File text at one commit: from memory, then this device, then GitHub's raw file host, which no quota counts. */
 export function createTexts(repo: RepoIdentity, held: Iterable<readonly [path: string, text: string]> = []): CodeTexts {
@@ -209,6 +213,20 @@ export function createTexts(repo: RepoIdentity, held: Iterable<readonly [path: s
 			stored ??= loadTexts(snapshot).then((texts) => { for (const [path, text] of texts) if (!memory.has(path)) memory.set(path, text); }).catch(() => undefined);
 			await stored;
 			return memory;
+		},
+		async fill(paths, bytes, signal) {
+			await this.all();
+			const missing = paths.filter((path) => !memory.has(path));
+			let read = 0;
+			let next = 0;
+			await Promise.all(Array.from({ length: Math.min(FILLS_AT_ONCE, missing.length) }, async () => {
+				while (next < missing.length && read < bytes) {
+					signal?.throwIfAborted();
+					// One unreadable file should not end the search of all the others.
+					read += (await this.read(missing[next++]!, signal).catch(() => "")).length;
+				}
+			}));
+			signal?.throwIfAborted();
 		},
 	};
 }

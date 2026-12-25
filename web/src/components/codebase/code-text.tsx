@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState, type ReactNode } from "react";
 import { codeLines, type CodeLine } from "../../../../shared/code-highlight/index.js";
 import { classes } from "../../design-system/kit/primitives";
+import { splitSource } from "../../keating/codebase/text";
 
 /** Lines of code as the codebase pages draw them: in the reader, beside a question, and before and after a change. */
 
@@ -24,13 +25,6 @@ function colour(text: string, language: string | null, path: string): CodeLine[]
 	const lines = codeLines(text, language, path);
 	highlighted.set(key, lines);
 	for (const old of [...highlighted.keys()].slice(0, -KEPT_FILES)) highlighted.delete(old);
-	return lines;
-}
-
-/** Source lines without the empty one a final newline would add. */
-export function splitLines(text: string): string[] {
-	const lines = text.replace(/\r\n?/g, "\n").split("\n");
-	if (lines.length > 1 && lines[lines.length - 1] === "") lines.pop();
 	return lines;
 }
 
@@ -72,7 +66,7 @@ interface ExcerptProps {
 
 /** A few lines of a file, numbered as they are there. */
 export function CodeExcerpt({ text, path, language, startLine, label, tones, onPick, picked, disabled, className }: ExcerptProps) {
-	const lines = splitLines(text);
+	const lines = splitSource(text);
 	const tokens = useCodeLines(text, language, path);
 	const row = (line: string, index: number): ReactNode => {
 		const number = startLine + index;
@@ -130,7 +124,7 @@ export function diffLines(before: string[], after: string[], beforeStart = 1, af
 export function CodeDiff({ before, after, path, language, label }: {
 	before?: { text: string; startLine: number }; after?: { text: string; startLine: number }; path: string; language: string | null; label: string;
 }) {
-	const rows = useMemo(() => diffLines(before ? splitLines(before.text) : [], after ? splitLines(after.text) : [], before?.startLine, after?.startLine), [before, after]);
+	const rows = useMemo(() => diffLines(before ? splitSource(before.text) : [], after ? splitSource(after.text) : [], before?.startLine, after?.startLine), [before, after]);
 	const old = useCodeLines(before?.text ?? "", language, path);
 	const now = useCodeLines(after?.text ?? "", language, path);
 	const digits = String(Math.max(before ? before.startLine + rows.length : 0, after ? after.startLine + rows.length : 0)).length;

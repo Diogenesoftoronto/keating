@@ -3,6 +3,7 @@ import type { CodebaseQuestion, CodebaseTour, QuestionBank, RepoIdentity } from 
 import type { CodebaseView } from "../../keating/codebase/address";
 import type { CodeTexts } from "../../keating/codebase/library";
 import type { CodebaseNavigator, CodeLocation } from "../../keating/codebase/navigate";
+import type { RoundOptions } from "../../keating/codebase/practice";
 import type { CodebaseProgress } from "../../keating/codebase/progress";
 import type { CodeRange } from "./code-text";
 
@@ -12,6 +13,9 @@ export interface AskRequest {
 	text?: string;
 	lines?: CodeLocation;
 }
+
+/** What a practice round is limited to. Empty means the whole repository. */
+export type PracticeAbout = Pick<RoundOptions, "module" | "stopId" | "path" | "kinds"> & { only?: readonly string[] };
 
 /** One repository at one commit, and everything the views beside it can do. */
 export interface CodebaseDesk {
@@ -29,7 +33,7 @@ export interface CodebaseDesk {
 	openModule(path: string): void;
 	show(view: CodebaseView): void;
 	/** Starts a practice round limited to what is named. */
-	practise(about: { module?: string; stopId?: string }): void;
+	practise(about: PracticeAbout): void;
 	ask(request: AskRequest): void;
 	markRead(stopId: string): void;
 	answered(question: CodebaseQuestion, credit: number): void;
