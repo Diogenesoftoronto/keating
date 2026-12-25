@@ -93,7 +93,6 @@ export interface TraceState {
   waitMs: number;
   /** Where the pulse is, in hops along the wire. The loose end is at `wired.length`. */
   pulse: number;
-  circuitMs: number;
   totalMs: number;
   warned: boolean;
   fuses: number;
@@ -158,7 +157,7 @@ const nodeAt = (circuit: TraceCircuit, step: number) => circuit.nodes.find(node 
 const fresh = (circuit: TraceCircuit) => ({
   circuit, phase: "play" as const, wired: Array.from({ length: circuit.given }, (_, step) => nodeAt(circuit, step).id),
   tried: [], hint: null, slip: null, missedHops: 0, hopFresh: true,
-  waitMs: circuit.leadMs, pulse: 0, circuitMs: 0, warned: false, fuses: TRACE_FUSES,
+  waitMs: circuit.leadMs, pulse: 0, warned: false, fuses: TRACE_FUSES,
 });
 
 export function createTrace(content: GameContent, options: { seed: number; level?: number }): TraceState {
@@ -181,7 +180,7 @@ function checkFor(state: TraceState): GameCheck {
   const { item, back } = circuit;
   const hops = circuit.steps.length - circuit.given;
   const place = (hop: number) => back ? circuit.offset + circuit.steps.length - 1 - hop : circuit.offset + hop;
-  const base = { itemId: item.id, skill: "ordering" as const, kind: "order", ms: Math.round(state.circuitMs), format: item.format };
+  const base = { itemId: item.id, skill: "ordering" as const, kind: "order", format: item.format };
   if (!slip) {
     const order = (back ? [...circuit.steps].reverse() : circuit.steps).join(" → ");
     return { ...base, prompt: `${item.prompt}: put the steps in order.`, right: order, picked: order, ok: true, credit: 1, source: item.source };
@@ -252,7 +251,7 @@ export function traceAdvance(state: TraceState, ms: number): TraceState {
   const waited = Math.min(ms, state.waitMs);
   const next: TraceState = {
     ...state, waitMs: state.waitMs - waited, pulse: state.pulse + (ms - waited) / state.circuit.hopMs,
-    circuitMs: state.circuitMs + ms, totalMs: state.totalMs + ms, events: [],
+    totalMs: state.totalMs + ms, events: [],
   };
   if (next.waitMs <= 0 && next.pulse >= state.wired.length) {
     // The wire laid so far stays; the pulse has to come all the way from the battery again.
@@ -289,5 +288,6 @@ export function traceSummary(state: TraceState, quit = false): GameSummary {
     game: "trace", contentId: state.content.id, topic: state.content.topic, seed: state.seed,
     won: state.phase === "done" && state.won, quit: quit && state.phase !== "done",
     score: state.score, bestCombo: state.bestCombo, level: state.difficulty.level, durationMs: Math.round(state.totalMs), checks: state.checks,
+    notes: [`${state.outcomes.filter(outcome => outcome === "lit").length} of ${state.outcomes.length || state.runs.length} lamps lit`],
   };
 }

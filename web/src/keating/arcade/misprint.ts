@@ -1,5 +1,5 @@
 import type { RecessQuestionKind } from "../../components/recess/types";
-import { gameItemsOf, type GameChoice, type GameContent, type GameFault, type GameSkill, type GameSource } from "./content";
+import { gameItemsOf, textKey, type GameChoice, type GameContent, type GameFault, type GameSkill, type GameSource } from "./content";
 import { randomInt, roundRng, shuffled, type Rng } from "./rng";
 import {
   adaptDifficulty, answerPoints, plainLength, readingMs, startDifficulty,
@@ -47,9 +47,8 @@ export interface PrintedLine {
   print: PrintText;
   text: string;
   misprint: boolean;
-  /** How many times the paper has moved since it was printed, and the session clock when it was. */
+  /** How many times the paper has moved since it was printed. */
   age: number;
-  at: number;
   mark: "open" | "struck" | "stet";
 }
 
@@ -135,7 +134,6 @@ export interface MisprintState {
 /** Kinds whose question and answer read as a statement. Orderings belong to Trace, and "which was not listed" has no true line to print. */
 const PRINTABLE: readonly (RecessQuestionKind | undefined)[] = [undefined, "cloze", "name", "formula", "meaning", "compare", "apply", "example", "correction", "why"];
 const BLANK = /_{3,}/;
-const said = (text: string) => text.replace(/[^\p{L}\p{N}]+/gu, " ").trim().toLowerCase();
 const capital = (text: string) => text.replace(/^([*_“"]*)(\p{Ll})/u, (_, marks: string, letter: string) => marks + letter.toUpperCase());
 
 /** A question as something that can be printed: its sentence filled in, or its answer under it. */
@@ -158,7 +156,7 @@ export function printTexts(content: GameContent): PrintText[] {
   const questions = gameItemsOf(content, "choice").map(printFromChoice).filter((print): print is PrintText => print !== null);
   const out: PrintText[] = [], seen: string[] = [];
   for (const print of [...claims, ...questions]) {
-    const whole = `${print.lead ?? ""} ${print.right}`, key = said(whole);
+    const whole = `${print.lead ?? ""} ${print.right}`, key = textKey(whole);
     if (plainLength(whole) > LINE_LIMIT || seen.some(other => other.includes(key) || key.includes(other))) continue;
     seen.push(key);
     out.push(print);
@@ -263,11 +261,11 @@ function withCheck(checks: readonly GameCheck[], check: GameCheck): readonly Gam
 const asked = (line: { lead?: string; text: string }) => `Right, or a misprint? “${line.lead ? `${line.lead} ` : ""}${line.text}”`;
 const shouldRead = (right: string) => `A misprint. It should read: ${right}`;
 
-function lineCheck(state: MisprintState, line: PrintedLine, ok: boolean): GameCheck {
+function lineCheck(line: PrintedLine, ok: boolean): GameCheck {
   const { itemId, kind, lead, right, source } = line.print;
   return {
     itemId, skill: "discrimination", kind: kind ?? "truefalse", prompt: asked({ lead, text: line.text }), right: line.misprint ? shouldRead(right) : "It was right as printed.",
-    picked: line.misprint === ok ? "Struck it out" : "Let it through", ok, credit: ok ? 1 : 0, ms: Math.round(state.totalMs - line.at), ...(source ? { source } : {}),
+    picked: line.misprint === ok ? "Struck it out" : "Let it through", ok, credit: ok ? 1 : 0, ...(source ? { source } : {}),
   };
 }
 
@@ -285,7 +283,7 @@ function feed(state: MisprintState): MisprintState {
     events.push({ type: "print", key });
     return {
       ...next, queue, left: next.left - 1, nextKey: key + 1, waitMs, feedMs: waitMs,
-      paper: [...next.paper, { key, print, text, misprint: entry.misprint, age: 0, at: next.totalMs, mark: "open" }],
+      paper: [...next.paper, { key, print, text, misprint: entry.misprint, age: 0, mark: "open" }],
     };
   }
   if (next.paper.length) return { ...next, left: 0, waitMs: TAIL_MS, feedMs: TAIL_MS };
@@ -301,7 +299,7 @@ function roll(state: MisprintState, events: MisprintEvent[]): MisprintState {
     return { ...state, paper, score: state.score + 20 };
   }
   events.push({ type: "slip", line, ink: state.ink - 1 });
-  return mistake({ ...state, paper, missed: state.missed + 1, checks: withCheck(state.checks, lineCheck(state, line, false)) }, line.print, events);
+  return mistake({ ...state, paper, missed: state.missed + 1, checks: withCheck(state.checks, lineCheck(line, false)) }, line.print, events);
 }
 
 /** A mistake of any kind costs ink and the combo, and its statement comes round again near the end. */
@@ -335,7 +333,7 @@ export function misprintStrike(state: MisprintState, key: number): MisprintState
   const line = state.phase === "edition" ? state.paper.find(item => item.key === key) : undefined;
   if (!line || line.mark !== "open") return state;
   const marked = (mark: PrintedLine["mark"]) => state.paper.map(item => item === line ? { ...item, mark } : item);
-  const checks = withCheck(state.checks, lineCheck(state, line, line.misprint));
+  const checks = withCheck(state.checks, lineCheck(line, line.misprint));
   if (line.misprint) {
     const age = line.age + 1 - state.feedMs / state.waitMs;
     return caught({ ...state, paper: marked("struck"), checks }, 1 - age / MISPRINT_PAPER, (combo, points) => ({ type: "strike", key, combo, points }));
@@ -348,14 +346,14 @@ export function misprintFeed(state: MisprintState): MisprintState {
   return state.phase === "edition" ? feed(state) : state;
 }
 
-function proofCheck(state: MisprintState, proof: PageProof, picked: number | null): GameCheck {
+function proofCheck(proof: PageProof, picked: number | null): GameCheck {
   const code = proof.format === "code", ok = picked === proof.wrong;
   const line = (index: number) => `Line ${index + (proof.firstLine ?? 1)}: ${proof.lines[index].text.trim()}`;
   return {
     itemId: proof.itemId, skill: "discrimination", kind: proof.kind ?? "truefalse", prompt: code ? `${proof.prompt}: which line is wrong?` : asked(proof.lines[proof.wrong]),
     right: code ? `Line ${proof.wrong + (proof.firstLine ?? 1)}: ${proof.fix.trim()}` : shouldRead(proof.fix),
     picked: picked === null ? null : code ? line(picked) : ok ? "Struck it out" : "Struck a line that was right",
-    ok, credit: ok ? 1 : 0, ms: Math.round(state.proofMs), ...(proof.source ? { source: proof.source } : {}), ...(code ? { format: "code" as const } : {}),
+    ok, credit: ok ? 1 : 0, ...(proof.source ? { source: proof.source } : {}), ...(code ? { format: "code" as const } : {}),
   };
 }
 
@@ -367,7 +365,7 @@ const prove = (state: MisprintState): MisprintState =>
 export function misprintMark(state: MisprintState, line: number): MisprintState {
   const { proof, tried } = state;
   if (state.phase !== "proof" || !proof || !proof.lines[line] || tried.includes(line)) return state;
-  const checks = tried.length ? state.checks : withCheck(state.checks, proofCheck(state, proof, line));
+  const checks = tried.length ? state.checks : withCheck(state.checks, proofCheck(proof, line));
   if (line === proof.wrong) {
     if (!tried.length) return prove(caught({ ...state, checks }, 1 - state.proofMs / proof.budgetMs, (combo, points) => ({ type: "found", combo, points })));
     return prove({ ...state, score: state.score + 25, caught: state.caught + 1, events: [{ type: "found", combo: 0, points: 25 }] });
@@ -386,7 +384,7 @@ export function misprintAdvance(state: MisprintState, ms: number): MisprintState
   }
   const proof = state.proof!, proofMs = state.proofMs + ms;
   if (proofMs >= proof.budgetMs) {
-    const checks = state.tried.length ? state.checks : withCheck(state.checks, proofCheck({ ...next, proofMs: proof.budgetMs }, proof, null));
+    const checks = state.tried.length ? state.checks : withCheck(state.checks, proofCheck(proof, null));
     return prove(mistake({ ...next, proofMs: proof.budgetMs, missed: state.missed + 1, checks }, null, [{ type: "shown", ink: state.ink - 1 }]));
   }
   const warned = state.warned || proofMs >= proof.budgetMs * 0.75;
@@ -414,5 +412,6 @@ export function misprintSummary(state: MisprintState, quit = false): GameSummary
     game: "misprint", contentId: state.content.id, topic: state.content.topic, seed: state.seed, won: state.phase === "done" && state.won,
     quit: quit && state.phase !== "done", score: state.score, bestCombo: state.bestCombo, level: state.difficulty.level,
     durationMs: Math.round(state.totalMs), checks: state.checks,
+    notes: [`${state.caught} ${state.caught === 1 ? "misprint" : "misprints"} caught`, state.missed ? `${state.missed} went to print` : "none went to print"],
   };
 }

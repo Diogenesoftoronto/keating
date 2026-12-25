@@ -61,7 +61,6 @@ export interface GameCheck {
   ok: boolean;
   /** 0 to 1: the share of the item answered right first time. */
   credit: number;
-  ms: number;
   source?: GameSource;
   /** How `right` and `picked` are drawn. A prompt is always Markdown. */
   format?: "markdown" | "code";
@@ -81,6 +80,8 @@ export interface GameSummary {
   level: number;
   durationMs: number;
   checks: readonly GameCheck[];
+  /** What happened, in the game's own terms: "3 of 4 lamps lit". */
+  notes: readonly string[];
 }
 
 export function summaryAccuracy(summary: Pick<GameSummary, "checks">): number {

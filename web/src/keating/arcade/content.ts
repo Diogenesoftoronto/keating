@@ -2,9 +2,9 @@ import type { RecessQuestionKind } from "../../components/recess/types";
 import type { HabitLesson } from "../habits/lesson";
 
 /* The arcade's one content contract. Every game is fed a GameContent and nothing else, so anything that
- * can describe a lesson in these five item shapes can be played: a chat (lesson-content.ts), a flashcard
- * deck (deck-content.ts), an authored demo (demo-content.ts) or another feature's own lesson, such as
- * one about a code repository whose items cite a file and a line range. */
+ * can describe a lesson in these five item shapes can be played: a chat or a flashcard deck
+ * (lesson-content.ts), an authored demo (demo-content.ts) or another feature's own lesson, such as one
+ * about a code repository whose items cite a file and a line range. */
 
 /** What playing an item exercises. The arcade says which of these each game trains. */
 export type GameSkill = "recall" | "ordering" | "discrimination" | "transfer";
@@ -109,6 +109,11 @@ export function gameItemId(prefix: string, ...parts: readonly string[]): string 
   return `${prefix}_${hash.toString(16).padStart(8, "0")}`;
 }
 
+/** Two texts that say the same thing, apart from emphasis, case and a closing stop, share a key. Signs in a formula always count. */
+export function textKey(text: string): string {
+  return text.replace(/\*+|`|[“”"]/g, "").replace(/\s+/g, " ").trim().replace(/[.,;:]+$/, "").toLowerCase();
+}
+
 /** "src/auth/login.ts:12–18", or the quoted words, for a results list. */
 export function gameSourceLabel(source: GameSource | undefined): string | null {
   if (!source) return null;
@@ -175,9 +180,10 @@ function cleanItem(value: unknown): GameItem | null {
       return truth && falsehoods && distinct([truth, ...falsehoods]) ? { ...base, type: "claim", truth, falsehoods } : null;
     }
     case "fault": {
-      const lines = texts(raw.lines, 2, 12, 320), fix = text(raw.fix, 320), prompt = text(raw.prompt);
-      const wrong = raw.wrong;
-      if (!lines || !fix || !Number.isInteger(wrong) || (wrong as number) < 0 || (wrong as number) >= lines.length) return null;
+      // A listing may hold blank lines: dropping one would put the lines after it under the wrong number.
+      const lines = Array.isArray(raw.lines) && raw.lines.every(line => typeof line === "string" && line.length <= 320) ? (raw.lines as string[]).slice(0, 12) : [];
+      const fix = text(raw.fix, 320), prompt = text(raw.prompt), wrong = raw.wrong;
+      if (lines.length < 2 || !fix || !Number.isInteger(wrong) || !lines[wrong as number]?.trim()) return null;
       if (lines[wrong as number].trim() === fix.trim()) return null;
       const decoys = (texts(raw.decoys, 0, 3, 320) ?? []).filter(decoy => distinct([fix, lines[wrong as number], decoy]));
       return {
