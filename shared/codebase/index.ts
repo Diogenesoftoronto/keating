@@ -4,8 +4,9 @@
  * TypeScript with no Node or browser dependency; every read goes through a
  * `RepoSource`. The full guide is `docs/codebase-learning.md`.
  *
- * Exported below: the document types, reference parsing, path classification,
- * and the source interface with its GitHub and in-memory implementations.
+ * Exported below: the document types and their validators, reference parsing,
+ * path classification, the source interface with its GitHub and in-memory
+ * implementations, and the gallery catalogue.
  *
  * Landing on this branch, with these signatures:
  *
@@ -15,7 +16,6 @@
  *   }): Promise<{ index: CodebaseIndex; files: FileTexts; blobs: ReadonlyMap<string, string>; repository: RepoDescription }>
  *     `known` maps git blob ids to text already held, which is then not fetched
  *     again; `blobs` maps each analysed path to its blob id, to store for next time.
- *   validateCodebaseIndex(value: unknown): value is CodebaseIndex
  *   searchCodebase(index: CodebaseIndex, query: string, options?: { files?: FileTexts; limit?: number }): SearchResult[]
  *   buildTour(index: CodebaseIndex, files: FileTexts, options?: { maxStops?: number }): CodebaseTour
  *   buildQuestions(index: CodebaseIndex, files: FileTexts, options?: {
@@ -30,6 +30,7 @@
  */
 export * from "./types.js";
 export { classifyPath, languageOfPath, type PathClass } from "./classify.js";
+export { isGalleryCatalogue, type GalleryCatalogue, type GalleryEntry, type GalleryPick } from "./gallery.js";
 export { createGitHubSource, type FetchLike, type FetchResponse, type GitHubSourceOptions, type GitHubTarget } from "./github.js";
 export { gitHubUrl, parseRepoRef, type ParsedRepoRef, type RepoRef, type RepoRefRejection } from "./ref.js";
 export {
@@ -37,3 +38,4 @@ export {
   type MemorySourceInput, type RepoChange, type RepoChangeRequest, type RepoCommit, type RepoDescription, type RepoDiffFile,
   type RepoFileEntry, type RepoSource, type RepoSourceErrorDetail,
 } from "./source.js";
+export { validateCodebaseIndex, validateCodebaseTour, validateQuestionBank } from "./validate.js";
