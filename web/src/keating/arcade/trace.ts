@@ -73,6 +73,8 @@ export type TraceEvent =
 export interface TraceState {
   content: GameContent;
   seed: number;
+  /** With the clock off the pulse waits in the battery, and only a wrong step blows a fuse. */
+  timed: boolean;
   /** The circuits this session plays, fixed at the start. */
   runs: readonly TraceRun[];
   index: number;
@@ -160,9 +162,9 @@ const fresh = (circuit: TraceCircuit) => ({
   waitMs: circuit.leadMs, pulse: 0, warned: false, fuses: TRACE_FUSES,
 });
 
-export function createTrace(content: GameContent, options: { seed: number; level?: number }): TraceState {
+export function createTrace(content: GameContent, options: { seed: number; level?: number; timed?: boolean }): TraceState {
   const difficulty = startDifficulty(options.level);
-  const plan = { content, seed: options.seed, runs: planRuns(content, options.seed) };
+  const plan = { content, seed: options.seed, timed: options.timed ?? true, runs: planRuns(content, options.seed) };
   if (!plan.runs.length) throw new Error("Trace needs a sequence to play.");
   return {
     ...plan, ...fresh(deal(plan, 0, difficulty.level)), index: 0, totalMs: 0, outcomes: [], score: 0, combo: 0, bestCombo: 0,
@@ -228,7 +230,7 @@ export function tracePick(state: TraceState, nodeId: number): TraceState {
   }
   const combo = state.hopFresh ? state.combo + 1 : 0;
   // Two hops in hand is as quick as it pays to be.
-  const quickness = traceTimeLeft(state) / (state.circuit.hopMs * 2);
+  const quickness = state.timed ? traceTimeLeft(state) / (state.circuit.hopMs * 2) : 0;
   const points = state.hopFresh ? answerPoints({ combo, level: state.difficulty.level, quickness }) : 25;
   const wired = [...state.wired, nodeId];
   const next: TraceState = {
@@ -248,6 +250,7 @@ export function tracePick(state: TraceState, nodeId: number): TraceState {
 /** The session clock moved on by `ms` of play. Paused time is never passed in. */
 export function traceAdvance(state: TraceState, ms: number): TraceState {
   if (state.phase !== "play" || !(ms > 0)) return state;
+  if (!state.timed) return { ...state, totalMs: state.totalMs + ms, events: [] };
   const waited = Math.min(ms, state.waitMs);
   const next: TraceState = {
     ...state, waitMs: state.waitMs - waited, pulse: state.pulse + (ms - waited) / state.circuit.hopMs,

@@ -98,6 +98,16 @@ describe("Misprint", () => {
     expect(order(4)).not.toBe(order(5));
   });
 
+  test("with the clock off the paper moves only when it is fed, and a proof waits", () => {
+    let state = createMisprint(leaf, { seed: 3, timed: false });
+    const [line] = state.paper;
+    state = misprintAdvance(state, 600_000);
+    expect(state.paper).toEqual([line]);
+    expect(misprintFeed(state).paper).toHaveLength(2);
+    while (state.phase !== "proof") state = state.phase === "rest" ? misprintNext(state) : misprintFeed(state);
+    expect(misprintAdvance(state, 600_000).phase).toBe("proof");
+  });
+
   test("two versions of a statement are never on the paper together, and right and wrong stay mixed", () => {
     for (let seed = 1; seed <= 60; seed++) {
       let state = createMisprint(leaf, { seed }), wrong = 0, lines = 0;

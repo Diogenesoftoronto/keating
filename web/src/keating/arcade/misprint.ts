@@ -76,7 +76,7 @@ export type MisprintEvent =
   | { type: "strike"; key: number; combo: number; points: number }
   | { type: "stet"; key: number; ink: number }
   | { type: "slip"; line: PrintedLine; ink: number }
-  | { type: "pass"; key: number }
+  | { type: "pass"; line: PrintedLine }
   | { type: "found"; combo: number; points: number }
   | { type: "wrongline"; line: number; ink: number }
   | { type: "shown"; ink: number }
@@ -91,6 +91,8 @@ interface Queued { print: number; misprint: boolean; again: boolean }
 export interface MisprintState {
   content: GameContent;
   seed: number;
+  /** With the clock off the paper moves only when the learner feeds it, and a proof waits. */
+  timed: boolean;
   prints: readonly PrintText[];
   /** Listings from the lesson still to be set as proofs. */
   faults: readonly GameFault[];
@@ -191,11 +193,11 @@ function planQueue(count: number, rng: Rng): Queued[] {
   return [...first, ...second.filter(line => !recent.has(line.print)), ...second.filter(line => recent.has(line.print))];
 }
 
-export function createMisprint(content: GameContent, options: { seed: number; level?: number }): MisprintState {
+export function createMisprint(content: GameContent, options: { seed: number; level?: number; timed?: boolean }): MisprintState {
   if (!misprintReady(content)) throw new Error("Misprint needs statements or listings to print.");
   const prints = printTexts(content), faults = shuffled(gameItemsOf(content, "fault"), roundRng(options.seed, -2));
   const state = openSheet({
-    content, seed: options.seed, prints, faults, sheets: planSheets(prints.length, faults.length), index: 0, phase: "rest",
+    content, seed: options.seed, timed: options.timed ?? true, prints, faults, sheets: planSheets(prints.length, faults.length), index: 0, phase: "rest",
     queue: planQueue(prints.length, roundRng(options.seed, -1)), left: 0, paper: [], nextKey: 0, feedMs: 0, waitMs: 1, proof: null, tried: [],
     proofMs: 0, warned: false, ink: MISPRINT_INK, caught: 0, missed: 0, outcomes: [], sheetClean: true, score: 0, combo: 0, bestCombo: 0,
     difficulty: startDifficulty(options.level), checks: [], won: false, totalMs: 0, events: [],
@@ -295,7 +297,7 @@ function roll(state: MisprintState, events: MisprintEvent[]): MisprintState {
   const [line, ...paper] = state.paper;
   if (line.mark !== "open") return { ...state, paper };
   if (!line.misprint) {
-    events.push({ type: "pass", key: line.key });
+    events.push({ type: "pass", line });
     return { ...state, paper, score: state.score + 20 };
   }
   events.push({ type: "slip", line, ink: state.ink - 1 });
@@ -319,7 +321,7 @@ function mistake(state: MisprintState, print: PrintText | null, events: Misprint
 
 /** A misprint caught at the first look. */
 function caught(state: MisprintState, quickness: number, event: (combo: number, points: number) => MisprintEvent): MisprintState {
-  const combo = state.combo + 1, points = answerPoints({ combo, level: state.difficulty.level, quickness });
+  const combo = state.combo + 1, points = answerPoints({ combo, level: state.difficulty.level, quickness: state.timed ? quickness : 0 });
   const refill = combo % INK_STREAK === 0 && state.ink < MISPRINT_INK;
   const ink = state.ink + (refill ? 1 : 0);
   return {
@@ -378,6 +380,7 @@ export function misprintMark(state: MisprintState, line: number): MisprintState 
 export function misprintAdvance(state: MisprintState, ms: number): MisprintState {
   if (!(ms > 0) || (state.phase !== "edition" && state.phase !== "proof")) return state;
   const next: MisprintState = { ...state, totalMs: state.totalMs + ms, events: [] };
+  if (!state.timed) return next;
   if (state.phase === "edition") {
     const feedMs = state.feedMs - ms;
     return feedMs > 0 ? { ...next, feedMs } : feed(next);

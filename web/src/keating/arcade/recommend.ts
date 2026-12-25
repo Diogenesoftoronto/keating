@@ -14,7 +14,7 @@ export interface ArcadeSituation {
   lesson: GameContent | null;
   /** Whether Recess has enough of this chat to fly on. */
   recess: boolean;
-  /** Due cards as game content, and how many are due altogether. */
+  /** The deck with the most cards due, as game content, and how many of its cards are due. */
   due: GameContent | null;
   dueCount: number;
   /** How the learner has done on each kind of question, from the games they have played. */
@@ -79,7 +79,7 @@ export function recommendGame(situation: ArcadeSituation): ArcadePick | null {
   const { lesson, due, dueCount, mastery, memory, now, recess } = situation;
   const justPlayed = (id: ArcadeGameId) => now - (memory[id]?.at ?? -Infinity) < HOUR;
   if (due && dueCount >= DUE_ENOUGH && gameFit("bookmoth", due).ready && !justPlayed("bookmoth")) {
-    return { game: "bookmoth", feed: "due", reason: `${dueCount} cards are due. Bookmoth deals the ones due soonest first.` };
+    return { game: "bookmoth", feed: "due", reason: `${dueCount} cards are due in “${due.title}”, and Bookmoth deals those first.` };
   }
   const options = (["trace", "misprint", "bookmoth"] as const).map(id => {
     const fit = gameFit(id, lesson);
@@ -89,6 +89,6 @@ export function recommendGame(situation: ArcadeSituation): ArcadePick | null {
   const [best] = options;
   if (best) return { game: best.id, feed: "lesson", reason: reasonFor(best.id, situation, best.fit.has) };
   if (recess) return { game: "recess", feed: "lesson", reason: "This chat has enough in it to fly through." };
-  if (due && dueCount && gameFit("bookmoth", due).ready) return { game: "bookmoth", feed: "due", reason: `${dueCount === 1 ? "1 card is" : `${dueCount} cards are`} due.` };
+  if (due && dueCount && gameFit("bookmoth", due).ready) return { game: "bookmoth", feed: "due", reason: `${dueCount === 1 ? "1 card is" : `${dueCount} cards are`} due in “${due.title}”.` };
   return null;
 }

@@ -38,6 +38,17 @@ describe("Trace", () => {
     expect(boards(a)).not.toBe(boards(c));
   });
 
+  test("with the clock off the pulse waits, and being quick pays nothing", () => {
+    let state = createTrace(leaf, { seed: 5, level: 2, timed: false });
+    state = traceAdvance(state, 600_000);
+    expect(state.phase).toBe("play");
+    expect(state.fuses).toBe(TRACE_FUSES);
+    expect(state.totalMs).toBe(600_000);
+    const slow = tracePick(state, nextNode(state)), quick = tracePick(createTrace(leaf, { seed: 5, level: 2 }), nextNode(state));
+    expect(slow.score).toBeLessThan(quick.score);
+    expect(tracePick(state, wrongNode(state)).fuses).toBe(TRACE_FUSES - 1);
+  });
+
   test("a board never shows its steps in the right order, and every step is on it once", () => {
     for (let seed = 1; seed <= 40; seed++) {
       const { circuit } = createTrace(leaf, { seed, level: 2 });

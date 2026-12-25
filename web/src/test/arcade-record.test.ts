@@ -175,7 +175,7 @@ describe("Memory and recommendation", () => {
 
   test("a pile of due cards comes first; a game just played steps back", () => {
     const due = gameContentFromDeck(deck(["uno", "dos", "tres", "cuatro", "cinco", "seis"].map((front, index) => ({ front, back: `number ${index + 1}`, dueAt: now - DAY }))), now);
-    expect(recommendGame(situation({ due, dueCount: 6 }))).toEqual({ game: "bookmoth", feed: "due", reason: "6 cards are due. Bookmoth deals the ones due soonest first." });
+    expect(recommendGame(situation({ due, dueCount: 6 }))).toEqual({ game: "bookmoth", feed: "due", reason: "6 cards are due in “Spanish”, and Bookmoth deals those first." });
     const first = recommendGame(situation())!.game;
     const memory = { [first]: { best: 1, level: 2, plays: 1, at: now - 60_000 } };
     expect(recommendGame(situation({ memory }))!.game).not.toBe(first);

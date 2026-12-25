@@ -43,3 +43,14 @@ export function openingLevel(memory: ArcadeMemory, game: ArcadeGameId): number {
   const last = memory[game];
   return last ? clampLevel(last.level - 1) : FIRST_LEVEL;
 }
+
+const CLOCK_KEY = "keating:arcade-clock";
+
+/** Whether games run against the clock on this device. On until the learner takes it off. */
+export function readClock(): boolean {
+  try { return storage()?.getItem(CLOCK_KEY) !== "off"; } catch { return true; }
+}
+
+export function keepClock(on: boolean): void {
+  try { if (on) storage()?.removeItem(CLOCK_KEY); else storage()?.setItem(CLOCK_KEY, "off"); } catch { /* per-device convenience only */ }
+}
