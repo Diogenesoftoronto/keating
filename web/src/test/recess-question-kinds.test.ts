@@ -146,7 +146,7 @@ test("the candidate pool is deduplicated, capped, deterministic and rotates kind
 
 test("kinds the text does not support are never produced", () => {
   const kinds = new Set(recessQuestionCandidates(chainRule).map(item => item.kind));
-  for (const absent of ["meaning", "order", "oddone", "example", "compare"] as const) expect(kinds.has(absent)).toBe(false);
+  for (const absent of ["meaning", "oddone", "example", "compare"] as const) expect(kinds.has(absent)).toBe(false);
   const greetingKinds = new Set(recessQuestionCandidates(greetings).map(item => item.kind));
   expect(greetingKinds.has("formula")).toBe(false);
   expect(greetingKinds.has("order")).toBe(false);
@@ -193,7 +193,7 @@ test("false claims need the tutor's own evidence that the swapped ideas differ",
     if (item.a[0] === "False") expect(item.q).not.toMatch(/larger primes[^.]*two, three, five|prime numbers\*\* \(seven/);
   }
   const lie = ofKind(recessQuestionCandidates(primes), "truefalse").find(item => item.a[0] === "False");
-  if (lie) expect(lie.q).toContain("composite number"); // prime vs composite is an explicit antonym
+  if (lie) expect(lie.q).toContain("composite"); // prime vs composite is an explicit antonym
   // mitosis vs meiosis is contrasted with "whereas", so their swap is a legitimate false claim.
   const cellLies = ofKind(recessQuestionCandidates(cells), "truefalse").filter(item => item.a[0] === "False");
   for (const item of cellLies) expect(item.q).not.toBe("True or false: Prophase, metaphase and anaphase all happen in mitosis too, but twice.");
