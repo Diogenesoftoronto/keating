@@ -2,6 +2,7 @@ import { evaluateSimulationExpression, isValidSimulationExpression, parseSimulat
 import { isInteractiveKind, validateInteractiveNode, validateInteractiveShare, type InteractiveKind, type UiInteractiveNode, type UiInteractiveShare } from "./interactive-replies.js";
 import { manipulativeStateFitsNode, validateManipulativeNode, validateManipulativeStateShape, type UiManipulativeNode, type UiManipulativeState } from "./manipulatives.js";
 import { checkedMathQuestion } from "./math-question.js";
+import { validateSourceCitations, type UiSourceCitation } from "./source-citation.js";
 import { systemDesignSubmissionIsComplete, validateSystemDesignSpec, type SystemDesignSpec } from "./system-design.js";
 import { codePointCompare, compareContractTimestamps, hasOnlyKeys, isBoundedJsonValue, isContractId, isContractTimestamp, isRecord } from "./validation.js";
 
@@ -100,6 +101,8 @@ export interface UiQuestion {
   min?: number;
   max?: number;
   step?: number;
+  /** Source lines that settle the answer. Surfaces show them after it, since a path can give it away. */
+  citations?: UiSourceCitation[];
 }
 
 export interface UiGoalStep {
@@ -551,7 +554,7 @@ const RECEIPT_STATES = new Set<UiActionReceipt["state"]>(["pending", "accepted",
 const DOCUMENT_KEYS = new Set(["schemaVersion", "id", "revision", "lifecycle", "retention", "supportedSurfaces", "title", "description", "nodes", "createdAt", "updatedAt"]);
 const OPTION_KEYS = new Set(["id", "label"]);
 const ROW_ANSWER_KEYS = new Set(["item", "optionId", "reason"]);
-const QUESTION_FIELD_KEYS = ["id", "prompt", "kind", "header", "choices", "items", "blanks", "hint", "allowText", "multiSelect", "requireReasons", "itemLabel", "choiceLabel", "reasonLabel", "uniqueMatches", "correctMatches", "level", "correctAnswer", "correctAnswers", "explanation", "rubric", "timeLimit", "min", "max", "step", "mathProblem"];
+const QUESTION_FIELD_KEYS = ["id", "prompt", "kind", "header", "choices", "items", "blanks", "hint", "allowText", "multiSelect", "requireReasons", "itemLabel", "choiceLabel", "reasonLabel", "uniqueMatches", "correctMatches", "level", "correctAnswer", "correctAnswers", "explanation", "rubric", "timeLimit", "min", "max", "step", "mathProblem", "citations"];
 const QUESTION_KEYS = new Set(["type", ...QUESTION_FIELD_KEYS]);
 const NESTED_QUESTION_KEYS = new Set(QUESTION_FIELD_KEYS);
 const QUESTION_GROUP_KEYS = new Set(["type", "id", "title", "intro", "topic", "questions"]);
@@ -696,6 +699,7 @@ function validateQuestionFields(value: Record<string, unknown>): boolean {
   for (const key of ["min", "max", "step"] as const) if (value[key] !== undefined && !(typeof value[key] === "number" && Number.isFinite(value[key]))) return false;
   if (typeof value.min === "number" && typeof value.max === "number" && value.min >= value.max) return false;
   if (typeof value.step === "number" && value.step <= 0) return false;
+  if (value.citations !== undefined && !validateSourceCitations(value.citations)) return false;
   if (value.multiSelect === true && choices === undefined) return false;
   if ((questionType === "classification" || questionType === "matching") && (items === undefined || choices === undefined)) return false;
   if (questionType === "ordering" && items === undefined) return false;

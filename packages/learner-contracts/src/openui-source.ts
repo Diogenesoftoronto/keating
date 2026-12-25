@@ -1,4 +1,5 @@
 import { checkedMathQuestion } from "./math-question.js";
+import { readSourceCitations } from "./source-citation.js";
 import {
   UI_CONTRACT_VERSION,
   MIN_EXAM_QUESTIONS,
@@ -525,25 +526,77 @@ function blanks(value: unknown): UiQuestion["blanks"] {
   });
 }
 
+/**
+ * Rows that do not show their own answer. Authors tend to list steps in the right
+ * order and an answer bank beside its matching rows, and every surface opens on
+ * the list as given. The deal depends only on the rows, so compiling the same
+ * source again opens the same way and a saved arrangement still fits.
+ */
+function unsolved<T>(rows: readonly T[], words: (row: T) => string, solved: (rows: readonly T[]) => boolean): T[] {
+  if (rows.length < 2 || !solved(rows)) return [...rows];
+  let state = 0x811c9dc5;
+  for (const character of rows.map(words).join("\n")) state = Math.imul(state ^ character.codePointAt(0)!, 0x01000193);
+  state ||= 1;
+  const dealt = [...rows];
+  for (let last = dealt.length - 1; last > 0; last -= 1) {
+    state ^= state << 13;
+    state ^= state >>> 17;
+    state ^= state << 5;
+    const pick = (state >>> 0) % (last + 1);
+    [dealt[last], dealt[pick]] = [dealt[pick]!, dealt[last]!];
+  }
+  return solved(dealt) ? [...dealt.slice(1), dealt[0]!] : dealt;
+}
+
+/** The key in the rows' own words. A key no arrangement can reach would mark every learner wrong, so it is refused. */
+function orderingKey(rows: readonly string[], key: readonly string[]): string[] {
+  const folded = (value: string) => value.trim().replace(/\s+/g, " ").toLocaleLowerCase();
+  const left = [...rows];
+  const ordered = key.map((entry) => {
+    const near = left.filter((row) => folded(row) === folded(entry));
+    const match = left.includes(entry) ? entry : near.length === 1 ? near[0]! : undefined;
+    if (match === undefined) throw new OpenUISourceError("invalid", `Ordering answers must name every item once: ${JSON.stringify(entry)} does not.`);
+    left.splice(left.indexOf(match), 1);
+    return match;
+  });
+  if (left.length) throw new OpenUISourceError("invalid", `Ordering answers must name every item once: ${JSON.stringify(left[0])} is missing.`);
+  return ordered;
+}
+
+/** Quiz rows may arrive as `options`, the field its other formats use. */
+function orderingParts(item: Record<string, unknown>): Pick<UiQuestion, "items" | "correctAnswers"> {
+  const key = textArray(item.correctAnswers);
+  const rows = textArray(item.items) ?? textArray(item.options) ?? textArray(item.choices) ?? key;
+  if (!rows) return {};
+  if (!key) return { items: rows };
+  const correctAnswers = orderingKey(rows, key);
+  return { items: unsolved(rows, (row) => row, (shown) => shown.every((row, index) => row === correctAnswers[index])), correctAnswers };
+}
+
 function question(parent: string, value: unknown, index: number, quiz = false): UiQuestion {
   const item = record(value);
   const fallbackId = childId(parent, "question", index);
   const id = quiz ? contractId(`${parent}-${text(item.id, `question-${index + 1}`)}`, fallbackId) : fallbackId;
   const rawKind = text(item.type, quiz ? "short_answer" : "choice") as UiQuestionType;
-  const mappedChoices = choices(id, quiz ? item.options : item.choices)
+  const ordering = rawKind === "ordering" ? orderingParts(item) : undefined;
+  const mappedChoices = ordering ? undefined : choices(id, quiz ? item.options : item.choices)
     ?? (rawKind === "true_false" ? [{ id: childId(id, "true"), label: "True" }, { id: childId(id, "false"), label: "False" }] : undefined);
-  const rawCorrectMatches = textArray(item.correctMatches);
-  const rawCorrectAnswers = textArray(item.correctAnswers);
+  const correctMatches = textArray(item.correctMatches)?.map((answer) => normalizeChoiceAnswer(answer, mappedChoices, "correctMatches"));
+  const shownChoices = mappedChoices && rawKind === "matching" && correctMatches
+    ? unsolved(mappedChoices, (choice) => choice.label, (shown) => correctMatches.every((answer, row) => shown[row]?.id === answer))
+    : mappedChoices;
+  const rawCorrectAnswers = ordering ? undefined : textArray(item.correctAnswers);
   const rawCorrectAnswer = optionalText(item.correctAnswer);
   const math = item.mathProblem !== undefined ? checkedMathQuestion(item.mathProblem, rawCorrectAnswer ?? "") : undefined;
+  const citations = readSourceCitations(item.citations);
   return {
     id,
     prompt: math?.question ?? text(item.question, "Question"),
     ...(math ? { mathProblem: math.mathProblem } : {}),
     kind: rawKind,
     ...(optionalText(item.header) !== undefined ? { header: text(item.header) } : {}),
-    ...(mappedChoices ? { choices: mappedChoices } : {}),
-    ...(textArray(item.items) ? { items: textArray(item.items) } : {}),
+    ...(shownChoices ? { choices: shownChoices } : {}),
+    ...(ordering ?? (textArray(item.items) ? { items: textArray(item.items) } : {})),
     ...(blanks(item.blanks) ? { blanks: blanks(item.blanks) } : {}),
     ...(optionalText(item.hint) !== undefined ? { hint: text(item.hint) } : {}),
     ...(booleanValue(item.allowText) !== undefined ? { allowText: booleanValue(item.allowText) } : {}),
@@ -553,7 +606,7 @@ function question(parent: string, value: unknown, index: number, quiz = false): 
     ...(optionalText(item.choiceLabel) !== undefined ? { choiceLabel: text(item.choiceLabel) } : {}),
     ...(optionalText(item.reasonLabel) !== undefined ? { reasonLabel: text(item.reasonLabel) } : {}),
     ...(booleanValue(item.uniqueMatches) !== undefined ? { uniqueMatches: booleanValue(item.uniqueMatches) } : {}),
-    ...(rawCorrectMatches ? { correctMatches: rawCorrectMatches.map((answer) => normalizeChoiceAnswer(answer, mappedChoices, "correctMatches")) } : {}),
+    ...(correctMatches ? { correctMatches } : {}),
     ...(optionalText(item.level) !== undefined ? { level: text(item.level) as UiQuestionLevel } : {}),
     ...(rawCorrectAnswer !== undefined ? { correctAnswer: math ? rawCorrectAnswer : normalizeChoiceAnswer(rawCorrectAnswer, mappedChoices, "correctAnswer") } : {}),
     ...(rawCorrectAnswers ? { correctAnswers: rawCorrectAnswers.map((answer) => normalizeChoiceAnswer(answer, mappedChoices, "correctAnswers")) } : {}),
@@ -563,6 +616,7 @@ function question(parent: string, value: unknown, index: number, quiz = false): 
     ...(numberValue(item.min) !== undefined ? { min: numberValue(item.min) } : {}),
     ...(numberValue(item.max) !== undefined ? { max: numberValue(item.max) } : {}),
     ...(numberValue(item.step) !== undefined ? { step: numberValue(item.step) } : {}),
+    ...(citations.length ? { citations } : {}),
   };
 }
 

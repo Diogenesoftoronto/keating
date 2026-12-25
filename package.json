@@ -94,6 +94,7 @@
     "node-pty": "^1.1.0",
     "onnxruntime-node": "1.30.0",
     "react": "^19.3.0",
+    "refractor": "5.0.0",
     "three": "0.186.1",
     "zod": "^4.6.5"
   },

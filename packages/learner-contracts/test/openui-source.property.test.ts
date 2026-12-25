@@ -30,6 +30,21 @@ describe("OpenUI source properties", () => {
     }), { numRuns: 30 });
   });
 
+  test("no ordering question opens on its own answer, and none loses or gains a row", () => {
+    const rows = fc.uniqueArray(fc.string({ minLength: 1, maxLength: 24 }).filter((row) => row.trim().length > 0), {
+      minLength: 2, maxLength: 8, selector: (row) => row.trim().toLocaleLowerCase(),
+    });
+    fc.assert(fc.property(rows, (steps) => {
+      const question = JSON.stringify({ question: "Order these.", type: "ordering", items: steps, correctAnswers: steps });
+      const document = compileOpenUISourceToSharedDocument(`root = LearningSurface([check])\ncheck = Question([${question}])`, options);
+      const node = document.nodes[0];
+      const compiled = node?.type === "question-group" ? node.questions[0]! : undefined;
+      expect(compiled?.correctAnswers).toEqual(steps);
+      expect(compiled?.items).not.toEqual(steps);
+      expect([...compiled!.items!].sort()).toEqual([...steps].sort());
+    }), { numRuns: 60 });
+  });
+
   test("authored expressions never execute, regardless of generated operands", () => {
     const marker = "__openUiPropertyExecutionCount";
     const scope = globalThis as typeof globalThis & { __openUiPropertyExecutionCount?: number };
