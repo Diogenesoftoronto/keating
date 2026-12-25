@@ -66,7 +66,7 @@ export type TraceEvent =
   | { type: "warning" }
   | { type: "lit"; clean: boolean; bonus: number }
   | { type: "dark" }
-  | { type: "deal"; level: number; change: number; back: boolean }
+  | { type: "deal"; back: boolean }
   | { type: "won" }
   | { type: "lost" };
 
@@ -272,7 +272,7 @@ export function traceNext(state: TraceState): TraceState {
     return { ...state, phase: "done", won, events: [{ type: won ? "won" : "lost" }] };
   }
   const circuit = deal(state, index, state.difficulty.level);
-  return { ...state, ...fresh(circuit), index, events: [{ type: "deal", level: circuit.level, change: circuit.level - state.circuit.level, back: circuit.back }] };
+  return { ...state, ...fresh(circuit), index, events: [{ type: "deal", back: circuit.back }] };
 }
 
 export function traceHud(state: TraceState): GameHud {
