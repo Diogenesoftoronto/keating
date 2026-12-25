@@ -6,6 +6,8 @@ import { AppBar, Button, ButtonLink, Card, Chip, EmptyState, Loading, ConfirmDia
 import { Meter, Progress } from "../design-system/charts";
 import { LessonFrame } from "../components/lesson/LessonFrame";
 import { fireCompletionConfetti } from "../components/flashcards/review-feedback";
+import { playCue } from "../keating/sound/cue";
+import { answerCue } from "../keating/sound/cue-ids";
 import { scrollBehavior } from "../lib/motion";
 import { MarkdownBlock } from "../components/MarkdownBlock";
 import { useSeo } from "../hooks/useSeo";
@@ -63,6 +65,8 @@ function when(at: number, now: number): string {
 
 /** An answer being written is kept for this tab, so a reload or a slip of the hand does not lose it. */
 const draftKey = (courseId: string, questionId: string) => `keating:self-paced-answer:${courseId}:${questionId}`;
+const verdictCue = (verdict: CourseEvidence["verdict"]) => answerCue(verdict === "met" ? 1 : verdict === "partly" ? 0.5 : 0);
+
 function readAnswerDraft(courseId: string, questionId: string): string {
 	try { return sessionStorage.getItem(draftKey(courseId, questionId)) ?? ""; } catch { return ""; }
 }
@@ -313,7 +317,8 @@ function ActivityWork({ course, item, material, evidence, after, onChanged }: { 
 		let saved = false;
 		setBusy(questionId); setError("");
 		try {
-			await submitAnswer(store(), { courseId: course.id, activityId: activity.id, questionId, answer, help: { hintShown: !!hintOpen[questionId], materialVisible: assessed && materialOpen } }, material, browserComplete(), { onSaved: () => { saved = true; } });
+			const marked = await submitAnswer(store(), { courseId: course.id, activityId: activity.id, questionId, answer, help: { hintShown: !!hintOpen[questionId], materialVisible: assessed && materialOpen } }, material, browserComplete(), { onSaved: () => { saved = true; } });
+			playCue(verdictCue(marked.verdict));
 		} catch (problem) {
 			setError(errorText(problem, "Your answer could not be marked. It is saved; try marking it again."));
 		} finally {
@@ -328,7 +333,7 @@ function ActivityWork({ course, item, material, evidence, after, onChanged }: { 
 		const question = material.questions.find((candidate) => candidate.id === record.questionId);
 		if (!question) return;
 		setBusy(record.id); setError("");
-		try { await markAnswer(store(), record, question, browserComplete()); }
+		try { playCue(verdictCue((await markAnswer(store(), record, question, browserComplete())).verdict)); }
 		catch (problem) { setError(errorText(problem, "Marking failed again. Your answer is still saved.")); }
 		finally { setBusy(null); onChanged(); }
 	};
@@ -417,7 +422,8 @@ export function SelfPacedCourse() {
 		if (finished) setFresh(finished.activity.id);
 		seenStates.current = new Map(progress.map((item) => [item.activity.id, item.state]));
 		const completed = course.status === "completed";
-		if (wasCompleted.current === false && completed) void fireCompletionConfetti();
+		if (wasCompleted.current === false && completed) { playCue("course.complete"); void fireCompletionConfetti(); }
+		else if (finished) playCue("course.activity.complete");
 		wasCompleted.current = completed;
 	}, [progress, course]);
 	const act = (work: Promise<unknown>) => { setActionError(""); void work.then(reload).catch((problem) => setActionError(errorText(problem, "That change could not be saved. Nothing was lost; try again."))); };
@@ -464,7 +470,7 @@ export function SelfPacedCourse() {
 			{course.status === "draft" && <Card as="section" aria-labelledby="review-heading">
 				<h2 id="review-heading">Review this plan</h2>
 				<p>Skip anything you already know, then approve the plan. Keating starts preparing activities after you approve.</p>
-				<div className="sp-footer"><Button variant="ghost" onClick={() => setDiscard(true)}>Discard</Button><Button variant="primary" onClick={() => act(startCourse(store(), course.id))}>Approve and start preparing</Button></div>
+				<div className="sp-footer"><Button variant="ghost" onClick={() => setDiscard(true)}>Discard</Button><Button variant="primary" onClick={() => { playCue("course.start"); act(startCourse(store(), course.id)); }}>Approve and start preparing</Button></div>
 				<ConfirmDialog open={discard} title="Discard this draft plan?" description="This removes the draft from this device." confirmLabel="Discard" onCancel={() => setDiscard(false)} onConfirm={() => {
 					setDiscard(false);
 					void store().deleteCourse(course.id).then(() => window.location.assign("/learn")).catch(problem => setActionError(errorText(problem, "The draft could not be deleted.")));

@@ -17,6 +17,7 @@ function recordTurn(work: () => void) {
 }
 import { keatingLifecycle } from "../../keating/lifecycle";
 import { recordAgentEvent, type ConversationRuntime } from "../../keating/integration";
+import { observeChatSounds } from "../../keating/sound/chat-cues";
 import { toolExecutionSucceeded } from "../../keating/tool-result";
 import { subscribeAgentAnalytics } from "../../lib/agent-analytics";
 import { readAnalyticsPreferences } from "../../lib/analytics-preferences";
@@ -169,7 +170,9 @@ export function observeConversationPersistence({
       });
     },
   });
+  const chatSounds = observeChatSounds();
   const unsubscribePersistence = agent.observeExecution((ev) => {
+    chatSounds(ev);
     recordTurn(() => uiTurns.observe(ev));
     if (ev.type === "agent_start") {
       intelligence.cancel();

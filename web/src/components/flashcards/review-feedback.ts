@@ -1,8 +1,8 @@
 /**
- * Juice for flashcard review: confetti on deck completion and tiny synthesized
- * WebAudio ticks for flip/grade events. Everything here is decorative — every
- * entry point is gated on user settings and prefers-reduced-motion, and
- * failures are swallowed so feedback can never break the review flow.
+ * Juice for flashcard review: streaks, and confetti on deck completion. The
+ * confetti is decorative — it is gated on prefers-reduced-motion, and failures
+ * are swallowed so feedback can never break the review flow. The sounds of a
+ * review are cues (`keating/sound`).
  */
 
 import { motionReduced } from "../../lib/motion";
@@ -41,71 +41,4 @@ export async function fireCompletionConfetti(): Promise<void> {
 	} catch {
 		/* decorative only */
 	}
-}
-
-// ---------------------------------------------------------------------------
-// Sound (synthesized — no assets; context created lazily on a user gesture)
-// ---------------------------------------------------------------------------
-
-export type ReviewSound = "flip" | "again" | "hard" | "good" | "easy" | "complete";
-
-let audioCtx: AudioContext | null = null;
-
-function getAudioContext(): AudioContext | null {
-	if (typeof window === "undefined") return null;
-	const Ctor = window.AudioContext ?? (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
-	if (!Ctor) return null;
-	if (!audioCtx) {
-		try {
-			audioCtx = new Ctor();
-		} catch {
-			return null;
-		}
-	}
-	if (audioCtx.state === "suspended") void audioCtx.resume().catch(() => {});
-	return audioCtx;
-}
-
-function tone(ctx: AudioContext, freq: number, startAt: number, duration: number, gainPeak = 0.08) {
-	const osc = ctx.createOscillator();
-	const gain = ctx.createGain();
-	osc.type = "triangle";
-	osc.frequency.value = freq;
-	gain.gain.setValueAtTime(0, startAt);
-	gain.gain.linearRampToValueAtTime(gainPeak, startAt + 0.01);
-	gain.gain.exponentialRampToValueAtTime(0.0001, startAt + duration);
-	osc.connect(gain).connect(ctx.destination);
-	osc.start(startAt);
-	osc.stop(startAt + duration + 0.02);
-}
-
-const SOUND_RECIPES: Record<ReviewSound, Array<[freq: number, offset: number, duration: number]>> = {
-	flip: [[660, 0, 0.07]],
-	again: [[180, 0, 0.16]],
-	hard: [[330, 0, 0.09]],
-	good: [[523, 0, 0.08], [659, 0.07, 0.1]],
-	easy: [[523, 0, 0.07], [659, 0.06, 0.07], [784, 0.12, 0.12]],
-	complete: [[523, 0, 0.1], [659, 0.1, 0.1], [784, 0.2, 0.1], [1047, 0.3, 0.22]],
-};
-
-/** Play a review tick. No-op unless `enabled` (the user setting) is true. */
-export function playReviewSound(sound: ReviewSound, enabled: boolean): void {
-	if (!enabled) return;
-	try {
-		const ctx = getAudioContext();
-		if (!ctx) return;
-		const now = ctx.currentTime;
-		for (const [freq, offset, duration] of SOUND_RECIPES[sound]) {
-			tone(ctx, freq, now + offset, duration);
-		}
-	} catch {
-		/* decorative only */
-	}
-}
-
-export function ratingSound(rating: number): ReviewSound {
-	if (rating <= 0) return "again";
-	if (rating === 1) return "hard";
-	if (rating === 2) return "good";
-	return "easy";
 }

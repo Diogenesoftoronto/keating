@@ -17,6 +17,7 @@ import { App } from "./App";
 import { initializeKeatingGT, KeatingGTProvider } from "./i18n/general-translation";
 import { applyKeatingUiTypography, loadKeatingUiSettings } from "./keating/ui-settings";
 import { initLearnerAccessibility } from "./keating/learner-accessibility";
+import { installSound } from "./keating/sound/install";
 import { loadJudgementModelSettings, subscribeJudgementModelSettings } from "./keating/judgement-model";
 import { installBrowserDiagnosticsCapture, recordDiagnostic } from "./lib/diagnostics";
 import { initPostHog } from "./lib/posthog";
@@ -41,6 +42,8 @@ initThemeSync();
 installStaleBuildRecovery();
 applyKeatingUiTypography(loadKeatingUiSettings().fontFamily);
 initLearnerAccessibility();
+const stopSound = installSound();
+if (import.meta.hot) import.meta.hot.dispose(stopSound);
 // Warm verified device-local thresholds without delaying the first rendered view.
 const preloadCalibration = () => {
   if (loadJudgementModelSettings().backend === "off") return;

@@ -19,6 +19,7 @@ import {
   serializeLearnerResponse,
 } from "../../keating/learner-response";
 import type { ChatPanelSetupCallbacks } from "../../types/chat-panel";
+import { playCue } from "../../keating/sound/cue";
 import { noteSentChatTurn } from "../../notorganic-provider/pending-chat-turn";
 import {
   makeAttachmentErrorMessage,
@@ -74,6 +75,7 @@ export function useLearnerDelivery({
   const sendUserMessage = useCallback(async (userMessage: AgentMessage, onAdmitted?: () => void, credentialMode?: "existing-only") => {
     if (!agent || agent.context.isStreaming) return false;
     onSendStarted();
+    if (credentialMode !== "existing-only") playCue("chat.send");
     try {
       await agent.sendPrepared(userMessage, async (signal) => {
         // The turn is in the saved transcript now. Durable deliveries settle
@@ -94,6 +96,7 @@ export function useLearnerDelivery({
       });
     } catch (error) {
       console.error("Keating send failed:", error);
+      playCue("chat.error");
       posthog.capture("message_send_failed", { error_type: "prompt_error" });
       agent.context.messages.push(makePromptErrorMessage(agent, error));
       onLocalMessagesShown();
