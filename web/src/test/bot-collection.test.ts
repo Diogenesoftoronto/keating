@@ -103,7 +103,7 @@ test("a version 1 save migrates in place, keeps its record and turns counted fin
   const saved = await backend.get<Record<string, unknown>>("settings", key);
   expect(saved).toMatchObject({ version: 2, seed: "seed" });
   expect(saved).not.toHaveProperty("collectedTints");
-  expect(await backend.get("settings", `${key}:receipt:grade%3Aone`)).toEqual(receipt);
+  expect(await backend.get<typeof receipt>("settings", `${key}:receipt:grade%3Aone`)).toEqual(receipt);
   // A second read finds nothing left to migrate or to grant.
   expect(await store.read("calm")).toEqual(snapshot);
 
@@ -126,7 +126,7 @@ test("a save from a newer build is refused and left as it was", async () => {
   await backend.set("settings", `keating:habits:v1:${scope}`, newer);
   await expect(store.read("calm")).rejects.toThrow("Saved Habits data is unavailable");
   await expect(store.peek()).rejects.toThrow("Saved Habits data is unavailable");
-  expect(await backend.get("settings", `keating:habits:v1:${scope}`)).toEqual(newer);
+  expect(await backend.get<typeof newer>("settings", `keating:habits:v1:${scope}`)).toEqual(newer);
   for (const value of [null, "text", {}, { version: 2 }, { ...newer, version: 2, cosmetics: "all" }]) expect(migrateHabitsState(value)).toBeNull();
 });
 
