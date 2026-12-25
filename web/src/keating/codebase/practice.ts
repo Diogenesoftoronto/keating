@@ -1,0 +1,83 @@
+import type { CodebaseQuestion, QuestionBank, QuestionDifficulty, QuestionKind } from "../../../../shared/codebase/index.js";
+import { dueQuestions, isDue, type CodebaseProgress } from "./progress";
+
+export const QUESTION_KIND_LABELS: Record<QuestionKind, { name: string; does: string }> = {
+	locate: { name: "Locate", does: "Find where something lives" },
+	structure: { name: "Structure", does: "Say what depends on what" },
+	trace: { name: "Trace", does: "Follow the path the code takes" },
+	read: { name: "Read", does: "Work out what a name refers to" },
+	"bug-hunt": { name: "Bug hunt", does: "Spot the line that was changed" },
+};
+
+export interface RoundOptions {
+	now: number;
+	size?: number;
+	kinds?: readonly QuestionKind[];
+	module?: string;
+	stopId?: string;
+	/** Only these questions, for a round about one change. */
+	only?: ReadonlySet<string>;
+}
+
+export const ROUND_SIZE = 6;
+/** Answers that decide how hard the next questions are. */
+const RECENT_ANSWERS = 8;
+const LEVELS: Record<QuestionDifficulty, number> = { easy: 0, medium: 1, hard: 2 };
+
+/** How hard new questions should be: up when recent answers were right, down when they were not. */
+export function targetLevel(progress: CodebaseProgress | undefined): number {
+	const recent = Object.values(progress?.questions ?? {}).sort((a, b) => b.answeredAt - a.answeredAt).slice(0, RECENT_ANSWERS);
+	if (recent.length < 3) return LEVELS.easy;
+	const right = recent.filter((record) => record.right).length / recent.length;
+	return right > 0.8 ? LEVELS.hard : right >= 0.5 ? LEVELS.medium : LEVELS.easy;
+}
+
+export function questionsFor(bank: QuestionBank, options: Omit<RoundOptions, "now" | "size">): CodebaseQuestion[] {
+	return bank.questions.filter((question) =>
+		(!options.kinds?.length || options.kinds.includes(question.kind))
+		&& (options.module === undefined || question.module === options.module)
+		&& (options.stopId === undefined || question.stopId === options.stopId)
+		&& (!options.only || options.only.has(question.id)));
+}
+
+/**
+ * A short round. What is due comes back first, then new questions about what the
+ * learner has read, at a difficulty that follows their recent answers, without
+ * asking the same kind or about the same file twice running when it can help it.
+ */
+export function composeRound(bank: QuestionBank, progress: CodebaseProgress | undefined, options: RoundOptions): CodebaseQuestion[] {
+	const size = options.size ?? ROUND_SIZE;
+	const pool = questionsFor(bank, options);
+	const due = progress ? dueQuestions({ ...bank, questions: pool }, progress, options.now) : [];
+	const fresh = pool.filter((question) => !progress?.questions[question.id]);
+	// Review never crowds out everything new while there is something new to ask.
+	const review = due.slice(0, Math.max(size - fresh.length, Math.ceil(size / 2)));
+	const level = targetLevel(progress);
+	const position = new Map(bank.questions.map((question, index) => [question.id, index]));
+	const readStop = (question: CodebaseQuestion) => Boolean(question.stopId && progress?.stops[question.stopId]);
+	const cost = (question: CodebaseQuestion, previous: CodebaseQuestion | undefined) =>
+		(readStop(question) ? 0 : 2)
+		+ Math.abs(LEVELS[question.difficulty] - level)
+		+ (previous?.kind === question.kind ? 1.5 : 0)
+		+ (previous && previous.citations[0]?.path === question.citations[0]?.path ? 1.5 : 0);
+
+	const round = [...review];
+	const remaining = [...fresh];
+	while (round.length < size && remaining.length) {
+		const previous = round[round.length - 1];
+		let best = 0;
+		for (let index = 1; index < remaining.length; index += 1) {
+			const difference = cost(remaining[index]!, previous) - cost(remaining[best]!, previous);
+			if (difference < 0 || (difference === 0 && position.get(remaining[index]!.id)! < position.get(remaining[best]!.id)!)) best = index;
+		}
+		round.push(...remaining.splice(best, 1));
+	}
+	if (round.length < size && progress) {
+		const chosen = new Set(round.map((question) => question.id));
+		round.push(...pool
+			.filter((question) => !chosen.has(question.id) && progress.questions[question.id] && !isDue(progress.questions[question.id], options.now))
+			.sort((a, b) => progress.questions[a.id]!.answeredAt - progress.questions[b.id]!.answeredAt)
+			.slice(0, size - round.length));
+	}
+	return round;
+}
