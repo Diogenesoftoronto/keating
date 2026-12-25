@@ -7,10 +7,10 @@ import { EXPLAINER_FONTS, MEASURED_CHARACTERS } from "./assets.js";
 export type FontKey = keyof typeof EXPLAINER_FONTS;
 
 const places = new Map(Array.from(MEASURED_CHARACTERS, (character, index) => [character, index]));
-const WIDE = /[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Hangul}\p{Emoji_Presentation}　-〿！-｠￠-￦]/u;
+const WIDE = /[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Hangul}\p{Emoji_Presentation}\u3000-\u303f\uff01-\uff60\uffe0-\uffe6]/u;
 const CLUSTER = /\P{M}(?:[\p{M}\u{1f3fb}-\u{1f3ff}]|\u200d\P{M})*|\p{M}+/gu;
 // Control, zero-width and bidirectional characters can make source read differently from what it does.
-const HIDDEN = /[\u0000-\u0008\u000b-\u001f\u007f-\u009f­\u200b\u200c\u200e\u200f\u2028-\u202e\u2060-\u2069\ufeff]|\p{Surrogate}/gu;
+const HIDDEN = /[\u0000-\u0008\u000b-\u001f\u007f-\u009f\u00ad\u200b\u200c\u200e\u200f\u2028-\u202e\u2060-\u2069\ufeff]|\p{Surrogate}/gu;
 
 export const escapeHtml = (text: string): string =>
   text.replace(/[&<>"']/g, (character) => `&#${character.charCodeAt(0)};`);
@@ -22,7 +22,7 @@ export const round = (value: number, digits = 2): number => {
 };
 
 /** Shows a stand-in for characters that hide or reorder their neighbours. */
-export const revealHidden = (text: string): string => text.replace(HIDDEN, "�");
+export const revealHidden = (text: string): string => text.replace(HIDDEN, "\ufffd");
 
 /** What a reader would call one character: a letter with its accents, or a joined emoji. */
 export const splitCharacters = (text: string): string[] => text.match(CLUSTER) ?? [];

@@ -1,0 +1,395 @@
+/**
+ * Places a flow diagram. Nodes sit in layers that follow the arrows; a chain too
+ * long for one row folds back under itself. The same graph always lands in the
+ * same places, and every node and edge keeps its id, so motion can find it.
+ */
+import type { CodeExplainerEdge, CodeExplainerGraph, CodeExplainerNode } from "../../packages/learner-contracts/src/code-explainer.js";
+import { textWidth, wrapText } from "./text.js";
+
+export interface FlowPoint { x: number; y: number }
+export interface FlowRect { x: number; y: number; width: number; height: number }
+
+export interface PlacedNode extends FlowRect {
+  id: string;
+  label: string[];
+  /** The symbol or file a node stands for, cut to fit on one line. */
+  detail: string;
+}
+
+export interface PlacedEdge {
+  id: string;
+  from: string;
+  to: string;
+  /** SVG path from the source to the base of the arrowhead. */
+  path: string;
+  /** Points along the path, close enough together to test for collisions. */
+  trace: FlowPoint[];
+  tip: FlowPoint;
+  /** Direction of travel at the tip, in degrees clockwise from the right. */
+  angle: number;
+  label?: FlowRect & { lines: string[] };
+}
+
+export interface FlowPlan {
+  nodes: PlacedNode[];
+  edges: PlacedEdge[];
+  /** Type size of the node labels. */
+  size: number;
+  /** Draw every coordinate at this scale to fit the area. Below 1 only for a crowded diagram. */
+  scale: number;
+}
+
+export const EDGE_LABEL_SIZE = 20;
+export const NODE_PADDING = 24;
+export const DETAIL_RATIO = 0.7;
+const HEAD = 16;
+const LABEL_LINE = 26;
+const TURN = 72;
+/** Type sizes worth reading from across a room, large to small. Anything smaller is reached by scaling the whole diagram. */
+const SIZES = [32, 30, 28, 26, 24, 22];
+/** How many nodes may share a layer. The natural layers come first; narrower ones trade height for width. */
+const LAYER_CAPS = [Infinity, 4, 3, 2, 1];
+
+/** A node, or the room an edge needs to pass a layer it only crosses. */
+interface Item { node?: CodeExplainerNode; layer: number; order: number; cross: number; above: Item[]; below: Item[] }
+interface Route { edge: CodeExplainerEdge; items: Item[]; backward: boolean }
+
+function assignLayers(graph: CodeExplainerGraph, cap: number): { layers: Map<string, number>; backward: Set<string> } {
+  const layers = new Map(graph.nodes.map((node) => [node.id, 0]));
+  const backward = new Set<string>();
+  if (!graph.edges.length) {
+    graph.nodes.forEach((node, index) => layers.set(node.id, index));
+    return { layers, backward };
+  }
+  const state = new Map<string, "open" | "done">();
+  const ordered: string[] = [];
+  const visit = (id: string) => {
+    state.set(id, "open");
+    for (const edge of graph.edges) {
+      if (edge.from !== id) continue;
+      if (state.get(edge.to) === "open") backward.add(edge.id);
+      else if (!state.has(edge.to)) visit(edge.to);
+    }
+    state.set(id, "done");
+    ordered.unshift(id);
+  };
+  // Start from the nodes nothing points at, so an arrow is only called backward when it closes a loop.
+  const targets = new Set(graph.edges.map((edge) => edge.to));
+  for (const node of [...graph.nodes.filter((entry) => !targets.has(entry.id)), ...graph.nodes]) if (!state.has(node.id)) visit(node.id);
+  const forward = graph.edges.map((edge) => backward.has(edge.id) ? { from: edge.to, to: edge.from } : edge);
+  const sharing = (layer: number) => [...layers.values()].filter((other) => other === layer).length;
+  for (const id of ordered) layers.set(id, -1);
+  for (const id of ordered) {
+    let layer = Math.max(0, ...forward.filter((edge) => edge.to === id).map((edge) => layers.get(edge.from)! + 1));
+    while (sharing(layer) >= cap) layer++;
+    layers.set(id, layer);
+  }
+  // A start that only feeds a later layer sits right before it instead of at the far end.
+  for (const id of [...ordered].reverse()) {
+    if (forward.some((edge) => edge.to === id)) continue;
+    const next = Math.min(...forward.filter((edge) => edge.from === id).map((edge) => layers.get(edge.to)!)) - 1;
+    if (Number.isFinite(next) && sharing(next) < cap) layers.set(id, next);
+  }
+  const used = [...new Set(layers.values())].sort((left, right) => left - right);
+  for (const [id, layer] of layers) layers.set(id, used.indexOf(layer));
+  return { layers, backward };
+}
+
+function crossings(layers: readonly Item[][]): number {
+  let count = 0;
+  for (const layer of layers) {
+    const links = layer.flatMap((item) => item.below.map((below) => [item.order, below.order] as const));
+    links.forEach(([from, to], index) => {
+      for (const [otherFrom, otherTo] of links.slice(index + 1)) if ((from - otherFrom) * (to - otherTo) < 0) count++;
+    });
+  }
+  return count;
+}
+
+/** Orders each layer so arrows cross as little as a few sweeps can manage. */
+function orderLayers(layers: Item[][]): void {
+  const number = (layer: Item[]) => layer.forEach((item, order) => { item.order = order; });
+  layers.forEach(number);
+  let best = layers.map((layer) => [...layer]);
+  let fewest = crossings(layers);
+  for (let sweep = 0; sweep < 8 && fewest > 0; sweep++) {
+    const down = sweep % 2 === 0;
+    for (const index of down ? layers.keys() : [...layers.keys()].reverse()) {
+      const weight = new Map(layers[index]!.map((item) => {
+        const near = down ? item.above : item.below;
+        return [item, near.length ? near.reduce((sum, other) => sum + other.order, 0) / near.length : item.order];
+      }));
+      layers[index]!.sort((left, right) => weight.get(left)! - weight.get(right)! || left.order - right.order);
+      number(layers[index]!);
+    }
+    const count = crossings(layers);
+    if (count < fewest) {
+      fewest = count;
+      best = layers.map((layer) => [...layer]);
+    }
+  }
+  best.forEach((layer, index) => {
+    layers[index] = layer;
+    number(layer);
+  });
+}
+
+/** The closest positions to `wanted` that keep their order and spacing and stay between the bounds. */
+function spread(wanted: readonly number[], halves: readonly number[], gap: number, extent: number): number[] {
+  const offsets = halves.map((_, index) => halves.slice(0, index).reduce((sum, half, position) => sum + half + gap + halves[position + 1]!, 0));
+  const blocks: Array<{ sum: number; count: number }> = [];
+  wanted.forEach((position, index) => {
+    blocks.push({ sum: position - offsets[index]!, count: 1 });
+    while (blocks.length > 1) {
+      const last = blocks.at(-1)!;
+      const before = blocks.at(-2)!;
+      if (before.sum / before.count <= last.sum / last.count) break;
+      blocks.splice(-2, 2, { sum: before.sum + last.sum, count: before.count + last.count });
+    }
+  });
+  const lowest = halves[0]!;
+  const highest = extent - offsets.at(-1)! - halves.at(-1)!;
+  const settled = blocks.flatMap((block) => Array.from({ length: block.count }, () => Math.max(lowest, Math.min(highest, block.sum / block.count))));
+  return settled.map((position, index) => position + offsets[index]!);
+}
+
+function detailText(node: CodeExplainerNode, size: number, width: number): string {
+  const text = node.symbol ?? node.path ?? "";
+  if (textWidth(text, "code", size) <= width) return text;
+  const keep = Math.max(1, Math.floor(width / textWidth("m", "code", size)) - 1);
+  return node.symbol ? `${text.slice(0, keep)}…` : `…${text.slice(-keep)}`;
+}
+
+interface Shape { horizontal: boolean; bands: number; perBand: number; size: number; width: number; height: number; mainGap: number; crossGap: number; bandGap: number; extents: number[] }
+
+const nodeHeight = (lines: number, size: number, hasDetail: boolean): number =>
+  Math.round(NODE_PADDING * 2 + lines * size * 1.25 + (hasDetail ? size * DETAIL_RATIO * 1.25 + 8 : 0));
+
+/** Node size and spacing for one way of arranging the layers, or null when it does not fit the area. */
+function shapeFor(graph: CodeExplainerGraph, layers: readonly Item[][], area: { width: number; height: number }, horizontal: boolean, bands: number, size: number, maximumLines: number): Shape | null {
+  const labelled = graph.edges.some((edge) => edge.label);
+  const perBand = Math.ceil(layers.length / bands);
+  const mainGap = horizontal ? labelled ? 184 : 104 : labelled ? 78 : 60;
+  const crossGap = horizontal ? 40 : 44;
+  const bandGap = labelled ? 104 : 84;
+  const turns = bands > 1 ? TURN * 2 : 0;
+  const main = (horizontal ? area.width : area.height) - turns;
+  const cross = horizontal ? area.height : area.width;
+  const counts = Array.from({ length: bands }, (_, band) => Math.max(1, ...layers.slice(band * perBand, (band + 1) * perBand).map((layer) => layer.length)));
+  const hasDetail = graph.nodes.some((node) => node.symbol || node.path);
+  const widest = Math.min(440, horizontal ? (main - (perBand - 1) * mainGap) / perBand
+    : (cross - (bands - 1) * bandGap - counts.reduce((sum, count) => sum + (count - 1) * crossGap, 0)) / counts.reduce((sum, count) => sum + count, 0));
+  const longestWord = Math.max(...graph.nodes.flatMap((node) => node.label.trim().split(/\s+/).map((word) => textWidth(word, "code", size))));
+  for (let width = 200; width <= widest; width += 20) {
+    const inner = width - NODE_PADDING * 2;
+    if (longestWord > inner) continue;
+    const lines = Math.max(...graph.nodes.map((node) => wrapText(node.label, "code", size, inner).length));
+    if (lines > maximumLines) continue;
+    const height = nodeHeight(lines, size, hasDetail);
+    const crossSize = horizontal ? height : width;
+    const extents = counts.map((count) => count * crossSize + (count - 1) * crossGap);
+    if (extents.reduce((sum, extent) => sum + extent, 0) + (bands - 1) * bandGap > cross) continue;
+    if (perBand * (horizontal ? width : height) + (perBand - 1) * mainGap > main) continue;
+    return { horizontal, bands, perBand, size, width, height, mainGap, crossGap, bandGap, extents };
+  }
+  return null;
+}
+
+/** The items of a graph in ordered layers, with the way each edge runs through them. */
+interface Arrangement { layers: Item[][]; items: Map<string, Item>; routes: Route[] }
+
+function arrange(graph: CodeExplainerGraph, cap: number): Arrangement {
+  const { layers: layerOf, backward } = assignLayers(graph, cap);
+  const layers: Item[][] = Array.from({ length: Math.max(...layerOf.values()) + 1 }, () => []);
+  const add = (layer: number, node?: CodeExplainerNode): Item => {
+    const item: Item = { node, layer, order: 0, cross: 0, above: [], below: [] };
+    layers[layer]!.push(item);
+    return item;
+  };
+  const items = new Map(graph.nodes.map((node) => [node.id, add(layerOf.get(node.id)!, node)]));
+  const routes = graph.edges.map((edge): Route => {
+    const isBackward = backward.has(edge.id);
+    const [start, end] = (isBackward ? [edge.to, edge.from] : [edge.from, edge.to]).map((id) => items.get(id)!);
+    const path = [start!];
+    for (let layer = start!.layer + 1; layer < end!.layer; layer++) path.push(add(layer));
+    path.push(end!);
+    path.slice(1).forEach((item, index) => {
+      path[index]!.below.push(item);
+      item.above.push(path[index]!);
+    });
+    return { edge, items: path, backward: isBackward };
+  });
+  orderLayers(layers);
+  return { layers, items, routes };
+}
+
+/** The arrangement with the largest type that fits, preferring natural layers and few rows. */
+function chooseShape(graph: CodeExplainerGraph, area: { width: number; height: number }): { arrangement: Arrangement; shape: Shape } | null {
+  const directions = area.width >= area.height ? [true, false] : [false, true];
+  const arrangements = LAYER_CAPS.map((cap) => arrange(graph, cap));
+  // Natural layers may give up some type size before narrower ones get a turn.
+  for (const [choices, sizes] of [[arrangements.slice(0, 1), SIZES.slice(0, 4)], [arrangements, SIZES]] as const) {
+    for (const maximumLines of [2, 3, 5]) {
+      for (const size of sizes) {
+        for (const arrangement of choices) {
+          for (let bands = 1; bands <= Math.min(3, arrangement.layers.length); bands++) {
+            for (const horizontal of directions) {
+              const shape = shapeFor(graph, arrangement.layers, area, horizontal, bands, size, maximumLines);
+              if (shape) return { arrangement, shape };
+            }
+          }
+        }
+      }
+    }
+  }
+  return null;
+}
+
+const distance = (left: FlowPoint, right: FlowPoint): number => Math.sqrt((left.x - right.x) ** 2 + (left.y - right.y) ** 2);
+const overlaps = (left: FlowRect, right: FlowRect, margin: number): boolean =>
+  left.x < right.x + right.width + margin && right.x < left.x + left.width + margin && left.y < right.y + right.height + margin && right.y < left.y + left.height + margin;
+
+export function layoutFlow(graph: CodeExplainerGraph, area: { width: number; height: number }): FlowPlan {
+  // A crowded diagram is laid out on a larger sheet and shown smaller.
+  let scale = 1;
+  let chosen = chooseShape(graph, area);
+  while (!chosen) {
+    scale *= 1.15;
+    chosen = chooseShape(graph, { width: area.width * scale, height: area.height * scale });
+  }
+  return { ...placeFlow(graph, { width: area.width * scale, height: area.height * scale }, chosen), scale: 1 / scale };
+}
+
+function placeFlow(graph: CodeExplainerGraph, area: { width: number; height: number }, { arrangement: { layers, items, routes }, shape }: { arrangement: Arrangement; shape: Shape }): Omit<FlowPlan, "scale"> {
+  const { horizontal, perBand, width, height } = shape;
+  const mainSize = horizontal ? width : height;
+  const crossSize = horizontal ? height : width;
+  const bandOf = (item: Item) => Math.floor(item.layer / perBand);
+  const halfOf = (item: Item) => item.node ? crossSize / 2 : 18;
+
+  // Settle positions across the layers: start centred, then let neighbours pull each other straight.
+  const extents = shape.extents.map((extent, band) => Math.max(extent, ...layers.slice(band * perBand, (band + 1) * perBand).map((layer) =>
+    layer.reduce((sum, item) => sum + halfOf(item) * 2, 0) + (layer.length - 1) * shape.crossGap)));
+  const settle = (layer: Item[], wanted: (item: Item) => number) => {
+    const positions = spread(layer.map(wanted), layer.map(halfOf), shape.crossGap, extents[bandOf(layer[0]!)]!);
+    layer.forEach((item, index) => { item.cross = positions[index]!; });
+  };
+  for (const layer of layers) settle(layer, () => extents[bandOf(layer[0]!)]! / 2);
+  for (let pass = 0; pass < 6; pass++) {
+    const down = pass % 2 === 0;
+    for (const layer of down ? layers : [...layers].reverse()) {
+      settle(layer, (item) => {
+        const near = (down ? item.above : item.below).filter((other) => bandOf(other) === bandOf(item));
+        return near.length ? near.reduce((sum, other) => sum + other.cross, 0) / near.length : item.cross;
+      });
+    }
+  }
+
+  const columns = Math.min(perBand, layers.length);
+  const mainLength = columns * mainSize + (columns - 1) * shape.mainGap;
+  const crossLength = extents.reduce((sum, extent) => sum + extent, 0) + (extents.length - 1) * shape.bandGap;
+  const mainStart = ((horizontal ? area.width : area.height) - mainLength) / 2;
+  const crossStart = ((horizontal ? area.height : area.width) - crossLength) / 2;
+  const directionOf = (item: Item) => bandOf(item) % 2 ? -1 : 1;
+  const mainOf = (item: Item) => {
+    const column = item.layer % perBand;
+    return mainStart + (directionOf(item) > 0 ? column : columns - 1 - column) * (mainSize + shape.mainGap);
+  };
+  const crossOf = (item: Item) => crossStart + extents.slice(0, bandOf(item)).reduce((sum, extent) => sum + extent + shape.bandGap, 0) + item.cross;
+  const point = (main: number, cross: number): FlowPoint => horizontal ? { x: main, y: cross } : { x: cross, y: main };
+
+  const nodes = graph.nodes.map((node): PlacedNode => {
+    const item = items.get(node.id)!;
+    const corner = point(mainOf(item), crossOf(item) - crossSize / 2);
+    const inner = width - NODE_PADDING * 2;
+    return {
+      id: node.id, x: corner.x, y: corner.y, width, height,
+      label: wrapText(node.label, "code", shape.size, inner), detail: detailText(node, shape.size * DETAIL_RATIO, inner),
+    };
+  });
+
+  // Arrows that share a side of a node leave and arrive a little apart, in the order they will fan out.
+  const ports = new Map<Item, { out: Route[]; in: Route[] }>([...items.values()].map((item) => [item, { out: [], in: [] }]));
+  for (const route of routes) {
+    ports.get(route.items[0]!)!.out.push(route);
+    ports.get(route.items.at(-1)!)!.in.push(route);
+  }
+  const portOffset = (item: Item, side: "out" | "in", route: Route): number => {
+    const shared = ports.get(item)![side].map((entry, index) => ({ entry, index, next: side === "out" ? entry.items[1]! : entry.items.at(-2)! }))
+      .sort((left, right) => crossOf(left.next) - crossOf(right.next) || left.index - right.index);
+    const step = Math.min(34, (crossSize - 40) / shared.length);
+    return (shared.findIndex((entry) => entry.entry === route) - (shared.length - 1) / 2) * step;
+  };
+
+  const taken: FlowRect[] = [...nodes];
+  const edges = routes.map((route): PlacedEdge => {
+    // Each hop is a cubic from the far side of one item to the near side of the next.
+    const hops: Array<[FlowPoint, FlowPoint, FlowPoint, FlowPoint]> = [];
+    route.items.slice(1).forEach((item, index) => {
+      const previous = route.items[index]!;
+      const direction = directionOf(previous);
+      const leaving = crossOf(previous) + (index === 0 ? portOffset(previous, "out", route) : 0);
+      const arriving = crossOf(item) + (index === route.items.length - 2 ? portOffset(item, "in", route) : 0);
+      const start = mainOf(previous) + (direction > 0 ? mainSize : 0);
+      const end = mainOf(item) + (directionOf(item) > 0 ? 0 : mainSize);
+      const reach = bandOf(previous) === bandOf(item) ? Math.abs(end - start) / 2 : TURN;
+      if (index > 0) {
+        const enter = mainOf(previous) + (direction > 0 ? 0 : mainSize);
+        hops.push([point(enter, leaving), point(enter, leaving), point(start, leaving), point(start, leaving)]);
+      }
+      hops.push([point(start, leaving), point(start + direction * reach, leaving), point(end - directionOf(item) * reach, arriving), point(end, arriving)]);
+    });
+    if (route.backward) hops.reverse().forEach((hop) => hop.reverse());
+    const last = hops.at(-1)!;
+    const tip = last[3];
+    // The last control point lies straight behind the tip, along the way the arrow arrives.
+    const reach = distance(last[2], tip) || distance(last[0], tip);
+    const from = distance(last[2], tip) ? last[2] : last[0];
+    const along = { x: (tip.x - from.x) / reach, y: (tip.y - from.y) / reach };
+    const base = { x: tip.x - along.x * HEAD, y: tip.y - along.y * HEAD };
+    last[3] = base;
+    const trace = hops.flatMap((hop) => Array.from({ length: 17 }, (_, index) => cubic(hop, index / 16)));
+    const numbers = (value: FlowPoint) => `${Math.round(value.x * 10) / 10} ${Math.round(value.y * 10) / 10}`;
+    const path = hops.map((hop, index) => `${index ? "" : `M${numbers(hop[0])}`}C${numbers(hop[1])} ${numbers(hop[2])} ${numbers(hop[3])}`).join("");
+    const placed: PlacedEdge = {
+      id: route.edge.id, from: route.edge.from, to: route.edge.to, path, trace, tip,
+      angle: Math.abs(along.x) > Math.abs(along.y) ? along.x > 0 ? 0 : 180 : along.y > 0 ? 90 : 270,
+    };
+    if (route.edge.label) {
+      placed.label = placeLabel(route.edge.label, trace, shape, taken, area);
+      taken.push(placed.label);
+    }
+    return placed;
+  });
+  return { nodes, edges, size: shape.size };
+}
+
+function cubic([start, first, second, end]: readonly [FlowPoint, FlowPoint, FlowPoint, FlowPoint], at: number): FlowPoint {
+  const rest = 1 - at;
+  const [a, b, c, d] = [rest * rest * rest, 3 * rest * rest * at, 3 * rest * at * at, at * at * at];
+  return { x: a * start.x + b * first.x + c * second.x + d * end.x, y: a * start.y + b * first.y + c * second.y + d * end.y };
+}
+
+/** Puts a label on its line, as near the middle as it can be without covering a node or another label. */
+function placeLabel(text: string, trace: readonly FlowPoint[], shape: Shape, taken: readonly FlowRect[], area: { width: number; height: number }): FlowRect & { lines: string[] } {
+  const spots = [...trace.keys()].sort((left, right) => Math.abs(left - trace.length / 2) - Math.abs(right - trace.length / 2) || left - right);
+  let fallback: (FlowRect & { lines: string[] }) | undefined;
+  for (const limit of shape.horizontal ? [shape.mainGap - 44, 96] : [220, 140, 96]) {
+    const lines = wrapText(text, "code", EDGE_LABEL_SIZE, limit);
+    const width = Math.ceil(Math.max(...lines.map((line) => textWidth(line, "code", EDGE_LABEL_SIZE)))) + 20;
+    const height = lines.length * LABEL_LINE + 10;
+    // On the line first, then beside it.
+    for (const [dx, dy] of [[0, 0], [0, -1], [0, 1], [-1, 0], [1, 0]] as const) {
+      for (const index of spots) {
+        const at = trace[index]!;
+        const rect = {
+          x: Math.max(0, Math.min(area.width - width, at.x - width / 2 + dx * (width / 2 + 14))),
+          y: Math.max(0, Math.min(area.height - height, at.y - height / 2 + dy * (height / 2 + 14))), width, height, lines,
+        };
+        fallback ??= rect;
+        if (!taken.some((other) => overlaps(rect, other, 6))) return rect;
+      }
+    }
+  }
+  return fallback!;
+}
