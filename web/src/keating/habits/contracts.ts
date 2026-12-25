@@ -110,6 +110,7 @@ export type HabitsCommand =
   | { type: "acceptQuest"; questId: string }
   | { type: "craft"; kitId: string }
   | { type: "equip"; kitId: string }
-  | { type: "runEnd"; runId: string; scope?: string; result: { quit: boolean; score?: number; care: { used: number; cogs: number; sparks: number; chargeDelta?: number } } }
+  /** `game` names an arcade game other than Recess: it earns the same rewards under the same daily limit, and leaves the charge and the Recess best alone. */
+  | { type: "runEnd"; runId: string; scope?: string; game?: string; result: { quit: boolean; score?: number; care: { used: number; cogs: number; sparks: number; chargeDelta?: number } } }
   | { type: "rankedStudy"; scope: string; receipt: RankedHabitReceipt }
   | HabitsGrade;
