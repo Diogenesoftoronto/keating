@@ -1,0 +1,66 @@
+#!/usr/bin/env python3
+"""Load and check documents.
+
+class InDocstring: pass
+"""
+from __future__ import annotations
+
+import os.path as p, sys
+from . import helpers
+from ..core.models import (
+    Document,  # the thing we load
+    Section as Part,
+)
+from .shapes import *
+
+MAX_SIZE: int = 10 * 1024
+_CACHE = {}
+query = f"""def in_string(): {"class X:"} """
+
+if sys.version_info >= (3, 8):
+    from typing import Literal
+else:
+    from typing_extensions import Literal
+
+
+@decorator(name="def fake(): pass")
+@another
+async def load(
+    path: str,
+    *,
+    limit: int = MAX_SIZE,
+) -> Document:
+    """Load a document from `path`.
+
+    Longer text.
+    """
+    def inner(x): return x
+    return inner(Document(path))
+
+
+class Loader(Base[Document], metaclass=Meta):
+    """Loads documents one at a time."""
+
+    count = 0
+
+    def __init__(self, root: str) -> None:
+        self.root = root
+
+    @property
+    def name(self): return "class Fake:"
+
+    def _private(self):
+        lines = [
+line for line in self.root
+        ]
+        return lines
+
+    class Meta:
+        def check(self): pass
+
+
+def _hidden(): ...
+
+
+if __name__ == "__main__":
+    load(sys.argv[1])

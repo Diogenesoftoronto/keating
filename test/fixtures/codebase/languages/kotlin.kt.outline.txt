@@ -1,0 +1,22 @@
+kotlin: 39 lines, 27 code, 3 comment, complexity 2
+package: com.example.shop
+main: line 39
+import 3 name com.example.model.Item { Item }
+import 4 wildcard com.example.util { * }
+import 5 name kotlin.math.max { max as larger }
+8-8 + constant MAX | const val MAX = 100 // The most a cart may hold.
+9-9 + constant names | val names: List<String>
+13-30 + class Cart | class Cart<T : Item> private constructor(private val items: MutableList<T> = mutableListOf()) : Iterable<T> by items // Keeps the items a customer wants.
+20-22 + method Cart.add | fun <R> add(item: T, then: (T) -> R): R // Add an item.
+24-24 - method Cart.settle | private suspend fun settle()
+27-27 + constant Cart.EMPTY | const val EMPTY = 0
+28-28 + method Cart.empty | fun <T : Item> empty(): Cart<T>
+32-32 + interface State | sealed interface State
+32-32 + class State.Open | object Open : State
+32-32 + class State.Paid | data class Paid(val by: String) : State
+33-33 + enum Size
+33-33 + method Size.next | fun next()
+34-34 + type Carts | typealias Carts = Map<String, Cart<*>>
+36-36 + method Cart.isEmpty | fun Cart<*>.isEmpty(): Boolean
+37-37 + function also | internal inline fun <reified T> T.also(block: (T) -> Unit): T
+39-39 + function main | fun main()

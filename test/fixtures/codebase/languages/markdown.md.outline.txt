@@ -1,0 +1,8 @@
+markdown: 39 lines, 24 code, 0 comment, complexity 1
+summary: Shop keeps items in a cart.
+7-37 - heading Shop cart
+17-23 - heading Shop cart.Install
+21-23 - heading Install.From source
+25-33 - heading Shop cart.Usage
+35-37 - heading Shop cart.More detail
+39-39 - heading Licence

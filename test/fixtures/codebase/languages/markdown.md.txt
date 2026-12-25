@@ -1,0 +1,39 @@
+---
+title: Front matter
+---
+
+<p align="center"><img src="logo.png"></p>
+
+# Shop &nbsp; `cart` ##
+
+[![Build][badge]](https://example.com) ![License](x.svg)
+
+**Shop** keeps [items](docs/items.md) in a cart. It is small.
+
+```sh
+# not a heading
+```
+
+## Install
+
+Run the installer.
+
+### From source
+
+Text
+
+Usage
+-----
+
+| a | b |
+|---|---|
+
+<!--
+# hidden
+-->
+
+<h2 id="more">More <em>detail</em></h2>
+
+1. one
+
+# Licence

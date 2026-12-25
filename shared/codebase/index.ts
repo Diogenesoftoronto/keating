@@ -6,7 +6,8 @@
  *
  * Exported below: the document types and their validators, reference parsing,
  * path classification, the source interface with its GitHub and in-memory
- * implementations, and the gallery catalogue.
+ * implementations, `analyseFile` for one file's full outline, and the gallery
+ * catalogue.
  *
  * Landing on this branch, with these signatures:
  *
@@ -29,6 +30,7 @@
  *   buildChangeQuestions(older: { index; files }, newer: { index; files }, walkthrough: ChangeWalkthrough, options?: { seed?; count? }): QuestionBank
  */
 export * from "./types.js";
+export { analyseFile, type FileOutline } from "./analyse/index.js";
 export { classifyPath, languageOfPath, type PathClass } from "./classify.js";
 export { isGalleryCatalogue, type GalleryCatalogue, type GalleryEntry, type GalleryPick } from "./gallery.js";
 export { createGitHubSource, type FetchLike, type FetchResponse, type GitHubSourceOptions, type GitHubTarget } from "./github.js";

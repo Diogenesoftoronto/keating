@@ -1,0 +1,53 @@
+// Copyright 2020 The Authors. All rights reserved.
+// Use of this source code is governed by a license that can be found in the LICENSE file.
+
+// Package store keeps values by key. It is safe for concurrent use.
+package store
+
+import "context"
+
+import (
+	"fmt"
+	str "strings"
+	_ "embed"
+
+	"example.com/demo/internal/codec"
+)
+
+const (
+	// DefaultSize is used when no size is given.
+	DefaultSize = 16
+	minSize
+)
+
+var ErrMissing = fmt.Errorf("missing: %s", `func inRaw() {`)
+
+// Store is a map with a lock.
+type Store[K comparable, V any] struct {
+	items map[K]V
+	hook  func(key K) error
+}
+
+type (
+	// Getter reads a value.
+	Getter interface{ Get(ctx context.Context, key string) (string, error) }
+	reader = Getter
+)
+
+// New makes a store. The size is a hint.
+func New[K comparable, V any](size int) *Store[K, V] {
+	helper := func() { fmt.Println("type Fake struct {") }
+	helper()
+	return &Store[K, V]{items: make(map[K]V, size)}
+}
+
+func (s *Store[K, V]) Get(ctx context.Context, key K) (value V, err error) {
+	if v, ok := s.items[key]; ok && ctx != nil {
+		return v, nil
+	}
+	return value, ErrMissing
+}
+
+func (Store[K, V]) name() string { return str.ToUpper('{', "x") }
+
+func main() { codec.Run() }

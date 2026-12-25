@@ -104,6 +104,9 @@ export function splitLines(text: string): string[] {
   return lines;
 }
 
+/** Interpolations nested deeper than this are read as plain text. */
+const MAX_INTERPOLATION = 16;
+
 /** Where the lexer is when it is not in plain code. `depth` counts open braces inside an interpolation. */
 type Mode =
   | { in: "template" }
@@ -180,8 +183,21 @@ function scan(text: string, rules: Rules, jsx: boolean): { code: string; comment
     }
     return -1;
   };
+  /** Answers by offset. Without them, code that never closes would be walked twice at every level it nests. */
+  const closings = new Map<number, number>();
+  let nested = 0;
   /** Offset after the bracket that ends interpolated code, or -1. */
   const closeInterpolation = (from: number): number => {
+    const known = closings.get(from);
+    if (known !== undefined) return known;
+    if (nested >= MAX_INTERPOLATION) return -1;
+    nested += 1;
+    const end = findInterpolationEnd(from);
+    nested -= 1;
+    closings.set(from, end);
+    return end;
+  };
+  const findInterpolationEnd = (from: number): number => {
     const round = interpolation!.endsWith("(");
     let depth = 1;
     for (let index = from; index < length; index += 1) {

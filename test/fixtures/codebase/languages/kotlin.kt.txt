@@ -1,0 +1,39 @@
+package com.example.shop
+
+import com.example.model.Item
+import com.example.util.*
+import kotlin.math.max as larger
+
+/** The most a cart may hold. */
+const val MAX = 100
+val names: List<String>
+  get() = listOf("fun fake() {")
+
+/** Keeps the items a customer wants. */
+class Cart<T : Item> private constructor(
+  private val items: MutableList<T> = mutableListOf(),
+) : Iterable<T> by items {
+  var note: String? = null
+
+  /** Add an item. Fails when full. */
+  @Throws(IllegalStateException::class)
+  fun <R> add(item: T, then: (T) -> R): R =
+    if (items.size >= MAX) error("full: ${items.joinToString { "}" }}")
+    else then(item)
+
+  private suspend fun settle() { note = """class Fake { }""" }
+
+  companion object {
+    const val EMPTY = 0
+    fun <T : Item> empty(): Cart<T> = Cart()
+  }
+}
+
+sealed interface State { object Open : State; data class Paid(val by: String) : State }
+enum class Size { SMALL, LARGE; fun next() = values()[larger(0, ordinal)] }
+typealias Carts = Map<String, Cart<*>>
+
+fun Cart<*>.isEmpty(): Boolean = none()
+internal inline fun <reified T> T.also(block: (T) -> Unit): T { block(this); return this }
+
+fun main() = println("hello")
