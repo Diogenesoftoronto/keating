@@ -36,9 +36,10 @@ export const TOKEN_COLOURS: Readonly<Record<string, string>> = {
   property: "#c3e6cd", tag: PALETTE.phosphor, operator: "#9ab8a5", punctuation: "#9ab8a5",
 };
 
-/** How strongly something off topic still shows. */
-export const DIMMED = 0.4;
+/** How strongly something off topic still shows: plainly in the background, and still legible. */
+export const DIMMED = 0.5;
 
+/** `geometricPrecision` keeps letters at their real widths. Without it some browsers round each one to a whole pixel, and lines stop fitting where they were measured to. */
 export function explainerCss(theme: CodeExplainerTheme): string {
   const faces = Object.values(EXPLAINER_FONTS).map((font) =>
     `@font-face{font-family:"${font.family}";font-weight:${font.weight};src:url(data:font/woff2;base64,${font.woff2}) format("woff2")}`);
@@ -52,7 +53,7 @@ export function explainerCss(theme: CodeExplainerTheme): string {
 :root{${tokens}}
 *{box-sizing:border-box;margin:0;padding:0}
 html,body{background:var(--paper)}
-#explainer{position:relative;width:${STAGE.width}px;height:${STAGE.height}px;overflow:hidden;color:var(--ink);font-family:${mono};font-variant-ligatures:none;font-synthesis:none;-webkit-font-smoothing:antialiased;background-color:var(--paper);background-image:linear-gradient(var(--grid) 1px,transparent 1px),linear-gradient(90deg,var(--grid) 1px,transparent 1px);background-size:48px 48px;background-position:23px 11px}
+#explainer{position:relative;width:${STAGE.width}px;height:${STAGE.height}px;overflow:hidden;color:var(--ink);font-family:${mono};font-variant-ligatures:none;font-synthesis:none;text-rendering:geometricPrecision;-webkit-font-smoothing:antialiased;background-color:var(--paper);background-image:linear-gradient(var(--grid) 1px,transparent 1px),linear-gradient(90deg,var(--grid) 1px,transparent 1px);background-size:48px 48px;background-position:23px 11px}
 .clip{position:absolute;inset:0}
 .in,.cap p,.note,.tick{visibility:hidden;opacity:0}
 .first>.in{visibility:inherit;opacity:1}
@@ -68,12 +69,12 @@ ul,ol{list-style:none}
 .bar b{font-weight:700;color:#fff}
 .bar span{font-size:20px}
 .view{position:relative;overflow:hidden}
-.view.long::before,.view.long::after{content:"";position:absolute;z-index:3;left:0;right:0;height:30px}
-.view.long::before{top:0;background:linear-gradient(var(--pane),transparent)}
-.view.long::after{bottom:0;background:linear-gradient(transparent,var(--pane))}
+.fade{position:absolute;z-index:3;left:0;right:0;height:34px;opacity:0;--back:var(--pane)}
+.fade.above{top:0;background:linear-gradient(var(--back),transparent)}
+.fade.below{bottom:0;background:linear-gradient(transparent,var(--back))}
 .roll{position:absolute;top:0;left:0;right:0}
 .line{position:relative;display:flex;overflow:hidden;white-space:pre;padding-right:20px}
-.no{flex:none;padding-right:26px;text-align:right;font-size:.85em;color:#7f9f8b}
+.no{flex:none;padding-right:24px;text-align:right;font-size:.85em;color:#7f9f8b}
 .line code{font:inherit;flex:none}
 .line i{display:inline-block;font-style:normal;text-align:center}
 .wrap{display:block}
@@ -83,7 +84,7 @@ ${colours}
 .wash{position:absolute;inset:0}
 .removed .wash{background:rgb(213 96 75 / .24)}.added .wash{background:rgb(75 227 136 / .15)}
 .band{position:absolute;left:0;right:0;top:0;opacity:0;border-left:7px solid ${PALETTE.phosphor};background:rgb(75 227 136 / .1)}
-.thumb{position:absolute;z-index:4;top:0;right:7px;width:5px;background:${PALETTE.phosphorDim}}
+.thumb{position:absolute;z-index:4;top:0;right:8px;width:5px;background:#2c5a41}
 .note{position:absolute;font-family:${margin};font-size:42px;line-height:52px;white-space:pre;border-left:5px solid var(--accent);padding:2px 0 6px 24px}
 .note span,.lines span{display:block}
 .tick{position:absolute;height:5px;background:var(--accent);transform-origin:0 50%}
@@ -91,10 +92,9 @@ ${colours}
 .board .bar{color:var(--soft);border-color:var(--faint)}
 .board .bar b{color:var(--ink)}
 .board .band{border-color:var(--accent);background:var(--wash)}
-.board .thumb{background:var(--accent)}
-.board .view.long::before{background:linear-gradient(var(--card),transparent)}
-.board .view.long::after{background:linear-gradient(transparent,var(--card))}
-.tree li{position:relative}
+.board .thumb{background:var(--soft)}
+.board .fade{--back:var(--card)}
+.tree,.tree li{position:relative}
 .row{position:relative;display:flex;align-items:center;gap:22px;padding-right:32px;white-space:pre}
 .row .dir{color:var(--soft)}
 .row .more{color:var(--soft);font-size:.82em}
@@ -119,11 +119,12 @@ ${colours}
 .cover .lines{font-size:33px;line-height:48px;color:var(--soft)}
 .from{margin-top:46px;font-size:20px;color:var(--soft)}
 .from b{color:var(--ink)}
-.sheet{position:absolute;width:470px;height:540px;overflow:hidden;border:3px solid var(--rule);background:var(--pane);box-shadow:10px 10px 0 var(--shade)}
+.from span{margin-left:22px;letter-spacing:.06em;text-transform:none}
+.sheet{position:absolute;width:470px;overflow:hidden;border:3px solid var(--rule);background:var(--pane);box-shadow:10px 10px 0 var(--shade)}
 .sheet .bar{height:46px;padding:0 18px;font-size:19px}
 .sheet svg{display:block}
 .point{position:absolute;display:flex;gap:26px;align-items:flex-start}
-.point .num{flex:none;margin-top:4px}
+.point .num{flex:none}
 .ask{position:absolute;border:3px solid var(--accent-dim);background:var(--wash);box-shadow:10px 10px 0 var(--shade-on);padding:34px 38px}
 .ask .kicker{margin-bottom:22px}
 .ask .lines{font-family:${margin}}

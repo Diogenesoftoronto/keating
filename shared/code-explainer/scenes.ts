@@ -4,14 +4,14 @@
  * in the validator, and a builder here.
  */
 import {
-  codeExplainerWords, findCodeExplainerCue, type CodeExplainerCodeLayout, type CodeExplainerDiffLayout, type CodeExplainerFlowLayout, type CodeExplainerGraph,
+  codeExplainerWords, findCodeExplainerCue, type CodeExplainerCodeLayout, type CodeExplainerDiffLayout, type CodeExplainerGraph,
   type CodeExplainerLayout, type CodeExplainerLineRange, type CodeExplainerRecapLayout, type CodeExplainerScene, type CodeExplainerSpec,
   type CodeExplainerSplitLayout, type CodeExplainerTitleLayout, type CodeExplainerTreeLayout, type CodeExplainerWindow,
 } from "../../packages/learner-contracts/src/code-explainer.js";
 import { DETAIL_RATIO, EDGE_LABEL_SIZE, layoutFlow } from "./flow-layout.js";
 import { EASE, type MotionTrack } from "./motion.js";
 import { diffRows, PANE_PADDING, placePane, rowsInRanges, windowRows, type PaneRow, type SourceRow } from "./pane.js";
-import { balanceText, escapeHtml, fitText, round, textWidth, wrapText } from "./text.js";
+import { balanceText, escapeHtml, fitText, plainText, round, textWidth, wrapText } from "./text.js";
 import { DIMMED, MAIN, TOKEN_COLOURS } from "./theme.js";
 import { planSteps, type ExplainerSceneTiming } from "./timing.js";
 import { buildTree, countRows, flattenRows, type TreeRow } from "./tree.js";
@@ -34,6 +34,8 @@ const CHROME = BORDER * 2 + BAR + PANE_MARGIN * 2;
 const NOTE_WIDTH = 430;
 const NOTE_SIZE = 42;
 const NOTE_LINE = 52;
+/** How far the hard shadow of a box in a diagram reaches. */
+const SHADE = 8;
 
 const at = (box: Partial<Box>): string => Object.entries(box).map(([side, value]) => `${side}:${round(value, 1)}px`).join(";");
 const spans = (lines: readonly string[]): string => lines.map((line) => `<span>${escapeHtml(line)}</span>`).join("");
@@ -77,18 +79,24 @@ function runsOf(rows: readonly number[]): Array<[first: number, last: number]> {
 }
 
 /** Moves the highlight, dims what is off topic and scrolls it into view. Returns the markup of the moving parts and where each step's focus ends up. */
-function focusRows(context: SceneContext, focus: FocusRows): { bands: string; thumb: string; centres: number[]; long: boolean } {
+function focusRows(context: SceneContext, focus: FocusRows): { bands: string; edges: string; centres: number[] } {
   const { track } = context;
   const { ids, steps, view } = focus;
   const count = Math.max(0, ...steps.map((step) => runsOf(step.rows).length));
   const bands = Array.from({ length: count }, (_, index) => identifier(context, "b", index));
   const roll = identifier(context, "v");
   const thumb = identifier(context, "h");
-  const total = Math.max(...[-1, ...steps.keys()].map((step) => focus.heights(step).reduce((sum, height) => sum + height, 0)));
+  // Fades over the first and last row tell the viewer that more lies beyond them.
+  const [above, below] = [identifier(context, "u"), identifier(context, "d")];
+  const lengthAt = (step: number) => focus.heights(step).reduce((sum, height) => sum + height, 0);
+  const total = Math.max(...[-1, ...steps.keys()].map(lengthAt));
   const long = total > view;
+  const opensLong = lengthAt(-1) > view;
   track.rest(bands, { y: 0, height: 0, opacity: 0 });
   track.rest(ids, { opacity: 1 });
   track.rest([roll, thumb], { y: 0 });
+  track.rest([above], { opacity: 0 });
+  track.rest([below], { opacity: opensLong ? 1 : 0 });
   const lit = new Set<string>();
   let scroll = 0;
   const centres = steps.map((step, index) => {
@@ -103,7 +111,11 @@ function focusRows(context: SceneContext, focus: FocusRows): { bands: string; th
     if (!inView) scroll = last - first > view - room * 2 ? first - room : (first + last) / 2 - view / 2;
     scroll = Math.max(0, Math.min(scroll, content - view));
     track.move([roll], { y: -scroll }, step.at, 0.7, EASE.glide);
-    if (long) track.move([thumb], { y: scroll / total * view }, step.at, 0.7, EASE.glide);
+    if (long) {
+      track.move([thumb], { y: scroll / total * view }, step.at, 0.7, EASE.glide);
+      track.move([above], { opacity: scroll > 1 ? 1 : 0 }, step.at, 0.7, EASE.glide);
+      track.move([below], { opacity: scroll + view < content - 1 ? 1 : 0 }, step.at, 0.7, EASE.glide);
+    }
     const runs = runsOf(step.rows);
     bands.forEach((band, position) => {
       const run = runs[position];
@@ -123,21 +135,31 @@ function focusRows(context: SceneContext, focus: FocusRows): { bands: string; th
   });
   return {
     bands: bands.map((id) => `<div class="band" id="${id}"></div>`).join(""),
-    thumb: long ? `<div class="thumb" id="${thumb}" style="height:${round(view / total * view, 1)}px"></div>` : "",
-    centres, long,
+    edges: long ? `<i class="fade above" id="${above}"></i><i class="fade below" id="${below}"${opensLong ? ' style="opacity:1"' : ""}></i><div class="thumb" id="${thumb}" style="height:${round(view / total * view, 1)}px"></div>` : "",
+    centres,
   };
 }
 
 interface TimedNote { note?: string; at: number; centre: number }
 
+const noteLines = (note: string, width: number): string[] => balanceText(plainText(note), "margin", NOTE_SIZE, width);
+/** Left edge of a note's text, past its rule. */
+const NOTE_INSET = 29;
+/** Room between a pane and its notes, crossed by a tick. */
+const NOTE_GAP = 58;
+
+/** The width a scene's notes take up beside a pane when their lines are as even as they can be. */
+const noteColumn = (notes: readonly (string | undefined)[]): number =>
+  Math.ceil(Math.max(0, ...notes.flatMap((note) => note ? noteLines(note, NOTE_WIDTH - NOTE_INSET).map((line) => textWidth(line, "margin", NOTE_SIZE)) : []))) + NOTE_INSET + 8;
+
 /** Margin notes beside a pane, each tied to the middle of what it is about. */
 function notesBeside(context: SceneContext, pane: Box, steps: readonly TimedNote[]): string {
   const { track, timing } = context;
   const edge = pane.left + pane.width;
-  const left = edge + 58;
+  const left = edge + NOTE_GAP;
   return steps.map(({ note, at: start, centre }, index) => {
     if (!note) return "";
-    const lines = balanceText(note, "margin", NOTE_SIZE, MAIN.left + MAIN.width - left - 29);
+    const lines = noteLines(note, MAIN.left + MAIN.width - left - NOTE_INSET);
     const height = lines.length * NOTE_LINE + 8;
     const middle = pane.top + BORDER + BAR + PANE_MARGIN + centre;
     const top = Math.max(MAIN.top, Math.min(MAIN.top + MAIN.height - height, middle - height / 2));
@@ -155,18 +177,19 @@ function notesBeside(context: SceneContext, pane: Box, steps: readonly TimedNote
 }
 
 /** Notes under a diagram, one at a time. */
-function notesBelow(context: SceneContext, box: Box, steps: readonly { note?: string; at: number }[]): string {
+function notesBelow(context: SceneContext, box: Pick<Box, "left" | "top" | "width">, steps: readonly { note?: string }[]): string {
   const { track, timing } = context;
-  return steps.map(({ note, at: start }, index) => {
+  const times = stepTimes(context);
+  return steps.map(({ note }, index) => {
     if (!note) return "";
-    const lines = balanceText(note, "margin", NOTE_SIZE, box.width - 40);
-    const width = Math.max(...lines.map((line) => textWidth(line, "margin", NOTE_SIZE))) + 29;
+    const lines = noteLines(note, box.width - 40);
+    const width = Math.max(...lines.map((line) => textWidth(line, "margin", NOTE_SIZE))) + NOTE_INSET;
     const id = identifier(context, "n", index);
-    const until = steps[index + 1]?.at ?? timing.duration;
+    const until = times[index + 1] ?? timing.duration;
     track.rest([id], { autoAlpha: 0, y: 12 });
-    track.move([id], { autoAlpha: 1, y: 0 }, start + 0.2, 0.4);
+    track.move([id], { autoAlpha: 1, y: 0 }, times[index]! + 0.2, 0.4);
     if (until < timing.duration) track.move([id], { autoAlpha: 0 }, until, 0.2, EASE.fade);
-    return `<p class="note" id="${id}" style="${at({ left: box.left + (box.width - width) / 2, top: box.top + (box.height - lines.length * NOTE_LINE - 8) / 2 })}">${spans(lines)}</p>`;
+    return `<p class="note" id="${id}" style="${at({ left: box.left + (box.width - width) / 2, top: box.top })}">${spans(lines)}</p>`;
   }).join("");
 }
 
@@ -176,8 +199,6 @@ interface SourcePane {
   rows: SourceRow[];
   steps: ReadonlyArray<{ note?: string; pick: (rows: readonly PaneRow[]) => number[]; opens?: "removed" | "added" }>;
   box: Box;
-  /** Leaves a column for margin notes. */
-  notes: boolean;
   diff: boolean;
 }
 
@@ -185,8 +206,12 @@ function sourcePane(context: SceneContext, pane: SourcePane): string {
   const { track } = context;
   const { box, steps, diff } = pane;
   const times = stepTimes(context);
-  const widest = pane.notes ? box.width - NOTE_WIDTH - 58 : box.width;
-  const placed = placePane(pane.rows, { width: widest - BORDER * 2, height: box.height - CHROME }, diff);
+  const notes = steps.map((step) => step.note);
+  const place = (width: number) => ({ widest: width, placed: placePane(pane.rows, { width: width - BORDER * 2, height: box.height - CHROME }, diff) });
+  // Panes keep one width from scene to scene, unless short notes leave room that saves lines from breaking.
+  const usual = place(notes.some(Boolean) ? box.width - NOTE_WIDTH - NOTE_GAP : box.width);
+  const wider = notes.some(Boolean) && usual.placed.wrapped ? place(box.width - noteColumn(notes) - NOTE_GAP) : usual;
+  const { widest, placed } = wider.placed.wrapped < usual.placed.wrapped ? wider : usual;
   const view = Math.min(placed.height, box.height - CHROME);
   const ids = placed.rows.map((_, index) => identifier(context, "r", index));
 
@@ -224,28 +249,31 @@ function sourcePane(context: SceneContext, pane: SourcePane): string {
   }).join("");
   const labelWidth = textWidth(pane.label, "code", 20);
   const html = `<div class="pane" data-path="${escapeHtml(pane.path)}" style="${at(frame)}"><div class="bar">${pathHtml(pane.path, widest - PANE_PADDING * 2 - labelWidth - 40, 23)}<span>${escapeHtml(pane.label)}</span></div>`
-    + `<div class="view${focus.long ? " long" : ""}" style="height:${view}px;margin:${PANE_MARGIN}px 0"><div class="roll" id="${identifier(context, "v")}">${focus.bands}<ol style="font-size:${placed.size}px;line-height:${placed.lineHeight}px">${lines}</ol></div>${focus.thumb}</div></div>`;
-  return html + (pane.notes ? notesBeside(context, frame, steps.map((step, index) => ({ note: step.note, at: times[index]!, centre: focus.centres[index]! }))) : "");
+    + `<div class="view" style="height:${view}px;margin:${PANE_MARGIN}px 0"><div class="roll" id="${identifier(context, "v")}">${focus.bands}<ol style="font-size:${placed.size}px;line-height:${placed.lineHeight}px">${lines}</ol></div>${focus.edges}</div></div>`;
+  return html + notesBeside(context, frame, notes.map((note, index) => ({ note, at: times[index]!, centre: focus.centres[index]! })));
 }
 
-const lineLabel = ({ startLine, endLine }: CodeExplainerLineRange): string => startLine === endLine ? `line ${startLine}` : `lines ${startLine}–${endLine}`;
+const lineLabel = ({ startLine, endLine, revision }: CodeExplainerLineRange & { revision?: "before" }): string =>
+  `${revision ? "before · " : ""}${startLine === endLine ? `line ${startLine}` : `lines ${startLine}–${endLine}`}`;
 
 function codeScene(context: SceneContext, layout: CodeExplainerCodeLayout): string {
   return sourcePane(context, {
-    path: layout.path, label: `${layout.revision === "before" ? "before · " : ""}${lineLabel(layout)}`, rows: windowRows(context.spec.files, layout), box: MAIN, diff: false,
-    notes: layout.steps.some((step) => step.note),
+    path: layout.path, label: lineLabel(layout), rows: windowRows(context.spec.files, layout), box: MAIN, diff: false,
     steps: layout.steps.map((step) => ({ note: step.note, pick: (rows) => rowsInRanges(rows, step.highlight) })),
   });
 }
 
 function diffScene(context: SceneContext, layout: CodeExplainerDiffLayout): string {
   const rows = diffRows(context.spec.files, layout);
-  const count = (side: SourceRow["side"]) => rows.filter((row) => row.side === side).length;
+  const count = (sign: string, side: SourceRow["side"]) => {
+    const total = rows.filter((row) => row.side === side).length;
+    return total ? `${sign}${total}` : "";
+  };
+  const totals = [count("−", "removed"), count("+", "added")].filter(Boolean).join(" ");
   const shown = (layout.after ?? layout.before)!;
   const renamed = layout.before && layout.after && layout.before.path !== layout.after.path ? `was ${layout.before.path.slice(layout.before.path.lastIndexOf("/") + 1)} · ` : "";
   return sourcePane(context, {
-    path: shown.path, label: `${renamed}−${count("removed")} +${count("added")} · ${lineLabel(shown)}`, rows, box: MAIN, diff: true,
-    notes: layout.steps.some((step) => step.note),
+    path: shown.path, label: `${renamed}${totals ? `${totals} · ` : ""}${lineLabel(shown)}`, rows, box: MAIN, diff: true,
     steps: layout.steps.map((step) => ({
       note: step.note,
       pick: (placed) => [...new Set([...rowsInRanges(placed, step.before ?? [], "before"), ...rowsInRanges(placed, step.after ?? [])])].sort((left, right) => left - right),
@@ -273,7 +301,7 @@ function treeScene(context: SceneContext, layout: CodeExplainerTreeLayout): stri
     ids, view, heights: () => rows.map(() => rowHeight),
     steps: layout.steps.map((step, index) => ({ at: times[index]!, rows: rows.flatMap((row, position) => step.paths.some((path) => inside(row, path)) ? [position] : []) })),
   });
-  const width = notes ? MAIN.width - NOTE_WIDTH - 58 : 1240;
+  const width = MAIN.width - NOTE_WIDTH - NOTE_GAP;
   const frame: Box = { left: notes ? MAIN.left : MAIN.left + (MAIN.width - width) / 2, top: MAIN.top + (MAIN.height - view - CHROME) / 2, width, height: view + CHROME };
   const indent = Math.round(size * 1.35);
   const list = (entries: readonly TreeRow[]): string => entries.map((row) => {
@@ -284,7 +312,7 @@ function treeScene(context: SceneContext, layout: CodeExplainerTreeLayout): stri
       : `<span class="name"><span class="dir">${escapeHtml(row.name.slice(0, cut))}</span>${escapeHtml(row.name.slice(cut))}</span>`;
     const change = row.change ? `<span class="tag ${row.change}">${row.change}</span>` : "";
     const path = row.path ? ` data-path="${escapeHtml(row.path)}"` : "";
-    const nested = row.children.length ? `<ul><i class="guide" style="${at({ left: PANE_PADDING + indent * row.depth + size * 0.4, top: 0, height: countRows(row.children) * rowHeight - rowHeight / 2 })}"></i>${list(row.children)}</ul>` : "";
+    const nested = row.children.length ? `<ul><i class="guide" style="${at({ left: PANE_PADDING + indent * row.depth + size * 0.4, top: rowHeight, height: countRows(row.children) * rowHeight })}"></i>${list(row.children)}</ul>` : "";
     return `<li><div class="row${row.change === "removed" ? " gone" : ""}" id="${ids[index]}"${path} style="height:${rowHeight}px;padding-left:${PANE_PADDING + indent * row.depth}px">${name}${change}</div>${nested}</li>`;
   }).join("");
   const summary = (["added", "changed", "removed"] as const).flatMap((change) => {
@@ -293,34 +321,48 @@ function treeScene(context: SceneContext, layout: CodeExplainerTreeLayout): stri
   }).join(" · ");
   const heading = layout.root ?? spec.repo?.name ?? spec.title;
   const html = `<div class="board" style="${at(frame)}"><div class="bar"><p><b>${escapeHtml(heading)}</b></p><span>${summary}</span></div>`
-    + `<div class="view${focus.long ? " long" : ""}" style="height:${view}px;margin:${PANE_MARGIN}px 0"><div class="roll" id="${identifier(context, "v")}">${focus.bands}<div class="tree" style="position:relative;font-size:${size}px"><ul>${list(tree)}</ul></div></div>${focus.thumb}</div></div>`;
+    + `<div class="view" style="height:${view}px;margin:${PANE_MARGIN}px 0"><div class="roll" id="${identifier(context, "v")}">${focus.bands}<div class="tree" style="font-size:${size}px"><ul>${list(tree)}</ul></div></div>${focus.edges}</div></div>`;
   return html + (notes ? notesBeside(context, frame, layout.steps.map((step, index) => ({ note: step.note, at: times[index]!, centre: focus.centres[index]! }))) : "");
 }
 
-function flowDiagram(context: SceneContext, graph: CodeExplainerGraph, steps: readonly { nodes?: string[]; edges?: string[] }[], box: Box): string {
+/** A diagram with its notes underneath, centred in `box` as one group. */
+function flowDiagram(context: SceneContext, graph: CodeExplainerGraph, steps: readonly { note?: string; nodes?: string[]; edges?: string[] }[], box: Box): string {
   const { track } = context;
-  const plan = layoutFlow(graph, box);
+  const noteHeight = Math.max(0, ...steps.map(({ note }) => note ? noteLines(note, box.width - 40).length * NOTE_LINE + 8 : 0));
+  const below = noteHeight ? noteHeight + 40 : 0;
+  // Every box casts a shadow past its right and lower edge.
+  const area = { width: box.width - SHADE, height: box.height - below - SHADE };
+  const plan = layoutFlow({
+    nodes: graph.nodes.map((entry) => ({ ...entry, label: plainText(entry.label) })),
+    edges: graph.edges.map((entry) => entry.label ? { ...entry, label: plainText(entry.label) } : entry),
+  }, area);
+  const drawn = { top: plan.bounds.y * plan.scale, height: plan.bounds.height * plan.scale + SHADE };
+  const top = box.top + (box.height - drawn.height - below) / 2;
   const times = stepTimes(context);
   const node = (id: string) => identifier(context, "g", graph.nodes.findIndex((entry) => entry.id === id));
   const edge = (id: string) => identifier(context, "e", graph.edges.findIndex((entry) => entry.id === id));
-  track.rest([...graph.nodes.map((entry) => node(entry.id)), ...graph.edges.map((entry) => edge(entry.id))], { opacity: 1 });
+  // Everything that dims, each with the part of the walk it belongs to.
+  const parts = [
+    ...graph.nodes.map((entry) => ({ id: node(entry.id), owner: node(entry.id) })),
+    ...graph.edges.flatMap((entry) => [edge(entry.id), ...(entry.label ? [`${edge(entry.id)}l`] : [])].map((id) => ({ id, owner: edge(entry.id) }))),
+  ];
+  track.rest(parts.map((part) => part.id), { opacity: 1 });
   track.rest(graph.nodes.map((entry) => `${node(entry.id)}o`), { opacity: 0 });
   track.rest(graph.edges.flatMap((entry) => [`${edge(entry.id)}w`, `${edge(entry.id)}a`]), { opacity: 0 });
   track.rest(graph.edges.map((entry) => `${edge(entry.id)}w`), { strokeDashoffset: 1 });
   const visited = new Set<string>();
-  let drawn = new Set<string>();
+  let lit = new Set<string>();
   steps.forEach((step, index) => {
     const start = times[index]!;
     const activeEdges = graph.edges.filter((entry) => step.edges?.includes(entry.id));
     const activeNodes = new Set([...(step.nodes ?? []), ...activeEdges.flatMap((entry) => [entry.from, entry.to])]);
     const overview = !activeNodes.size;
-    for (const id of activeNodes) visited.add(id);
-    for (const entry of activeEdges) visited.add(entry.id);
-    const shows = (id: string) => overview || visited.has(id);
+    for (const id of activeNodes) visited.add(node(id));
+    for (const entry of activeEdges) visited.add(edge(entry.id));
     // Where the walk has been stays readable; where it has yet to go waits in the background.
-    const parts = [...graph.nodes.map((entry) => [entry.id, node(entry.id)] as const), ...graph.edges.map((entry) => [entry.id, edge(entry.id)] as const)];
-    track.move(parts.filter(([id]) => shows(id)).map(([, id]) => id), { opacity: 1 }, start, 0.4, EASE.fade);
-    track.move(parts.filter(([id]) => !shows(id)).map(([, id]) => id), { opacity: DIMMED }, start, 0.4, EASE.fade);
+    const shows = (part: { owner: string }) => overview || visited.has(part.owner);
+    track.move(parts.filter(shows).map((part) => part.id), { opacity: 1 }, start, 0.4, EASE.fade);
+    track.move(parts.filter((part) => !shows(part)).map((part) => part.id), { opacity: DIMMED }, start, 0.4, EASE.fade);
     const arrives = new Set(activeEdges.map((entry) => entry.to));
     const leaves = new Set(activeEdges.map((entry) => entry.from));
     for (const entry of graph.nodes) {
@@ -332,16 +374,16 @@ function flowDiagram(context: SceneContext, graph: CodeExplainerGraph, steps: re
     const next = new Set(activeEdges.map((entry) => entry.id));
     for (const entry of graph.edges) {
       const id = edge(entry.id);
-      if (next.has(entry.id) && !drawn.has(entry.id)) {
+      if (next.has(entry.id) && !lit.has(entry.id)) {
         track.move([`${id}w`], { opacity: 1 }, start, 0, EASE.steady);
         track.move([`${id}w`], { strokeDashoffset: 0 }, start, 0.6, EASE.glide);
         track.move([`${id}a`], { opacity: 1 }, start + 0.5, 0.15, EASE.fade);
-      } else if (!next.has(entry.id) && drawn.has(entry.id)) {
+      } else if (!next.has(entry.id) && lit.has(entry.id)) {
         track.move([`${id}w`, `${id}a`], { opacity: 0 }, start, 0.3, EASE.fade);
         track.move([`${id}w`], { strokeDashoffset: 1 }, start + 0.3, 0, EASE.steady);
       }
     }
-    drawn = next;
+    lit = next;
   });
 
   const detailSize = round(plan.size * DETAIL_RATIO, 1);
@@ -355,7 +397,7 @@ function flowDiagram(context: SceneContext, graph: CodeExplainerGraph, steps: re
     const rect = (name: string, dx = 0) => `<rect class="${name}" x="${round(x + dx, 1)}" y="${round(y + dx, 1)}" width="${width}" height="${height}"/>`;
     const text = entry.label.map((line, index) => `<text x="${round(middle, 1)}" y="${round(top + (index + 0.78) * lineHeight, 1)}" text-anchor="middle" font-size="${plan.size}" font-weight="700">${escapeHtml(line)}</text>`).join("");
     const detail = entry.detail ? `<text class="detail" x="${round(middle, 1)}" y="${round(y + (height + block) / 2 - detailSize * 0.3, 1)}" text-anchor="middle" font-size="${detailSize}">${escapeHtml(entry.detail)}</text>` : "";
-    return `<g id="${id}" data-node="${escapeHtml(entry.id)}">${rect("shade", 8)}${rect("box")}<g class="on" id="${id}o">${rect("shade-on", 8)}${rect("box-on")}</g>${text}${detail}</g>`;
+    return `<g id="${id}" data-node="${escapeHtml(entry.id)}">${rect("shade", SHADE)}${rect("box")}<g class="on" id="${id}o">${rect("shade-on", SHADE)}${rect("box-on")}</g>${text}${detail}</g>`;
   }).join("");
   const edges = plan.edges.map((entry) => {
     const id = edge(entry.id);
@@ -365,32 +407,22 @@ function flowDiagram(context: SceneContext, graph: CodeExplainerGraph, steps: re
   const labels = plan.edges.map((entry) => {
     if (!entry.label) return "";
     const { x, y, width, height, lines } = entry.label;
-    return `<g><rect class="plate" x="${round(x, 1)}" y="${round(y, 1)}" width="${width}" height="${height}"/>${lines.map((line, index) => `<text x="${round(x + width / 2, 1)}" y="${round(y + 24 + index * 26, 1)}" text-anchor="middle" font-size="${EDGE_LABEL_SIZE}" font-weight="600">${escapeHtml(line)}</text>`).join("")}</g>`;
+    // The plate keeps covering the line while its words dim.
+    return `<rect class="plate" x="${round(x, 1)}" y="${round(y, 1)}" width="${width}" height="${height}"/><g id="${edge(entry.id)}l">${lines.map((line, index) => `<text x="${round(x + width / 2, 1)}" y="${round(y + 24 + index * 26, 1)}" text-anchor="middle" font-size="${EDGE_LABEL_SIZE}" font-weight="600">${escapeHtml(line)}</text>`).join("")}</g>`;
   }).join("");
-  return `<svg class="flow" style="${at(box)}" viewBox="0 0 ${round(box.width / plan.scale, 1)} ${round(box.height / plan.scale, 1)}">${edges}${labels}${nodes}</svg>`;
-}
-
-function flowScene(context: SceneContext, layout: CodeExplainerFlowLayout): string {
-  const notes = layout.steps.some((step) => step.note);
-  const box: Box = { left: MAIN.left, top: MAIN.top, width: MAIN.width - 10, height: MAIN.height - (notes ? 150 : 10) };
-  const times = stepTimes(context);
-  return flowDiagram(context, layout, layout.steps, box)
-    + (notes ? notesBelow(context, { left: MAIN.left, top: MAIN.top + MAIN.height - 140, width: MAIN.width, height: 140 }, layout.steps.map((step, index) => ({ note: step.note, at: times[index]! }))) : "");
+  const place = at({ left: box.left, top: top - drawn.top, ...area });
+  return `<svg class="flow" style="${place}" viewBox="0 0 ${round(area.width / plan.scale, 1)} ${round(area.height / plan.scale, 1)}">${edges}${labels}${nodes}</svg>`
+    + (below ? notesBelow(context, { left: box.left, top: top + drawn.height + 40, width: box.width }, steps) : "");
 }
 
 function splitScene(context: SceneContext, layout: CodeExplainerSplitLayout): string {
-  const width = 1090;
-  const aside = MAIN.left + width + 70;
-  const notes = layout.steps.some((step) => step.note);
-  const below = notes ? 230 : 0;
-  const times = stepTimes(context);
+  const width = 1120;
+  const left = MAIN.left + width + 64;
   const window: CodeExplainerWindow = layout.code;
-  const right = MAIN.left + MAIN.width - aside;
   return sourcePane(context, {
-    path: window.path, label: lineLabel(window), rows: windowRows(context.spec.files, window), box: { ...MAIN, width }, diff: false, notes: false,
+    path: window.path, label: lineLabel(window), rows: windowRows(context.spec.files, window), box: { ...MAIN, width }, diff: false,
     steps: layout.steps.map((step) => ({ pick: (rows) => rowsInRanges(rows, step.highlight) })),
-  }) + flowDiagram(context, layout.flow, layout.steps, { left: aside, top: MAIN.top, width: right - 10, height: MAIN.height - below - 10 })
-    + (notes ? notesBelow(context, { left: aside, top: MAIN.top + MAIN.height - below, width: right, height: below }, layout.steps.map((step, index) => ({ note: step.note, at: times[index]! }))) : "");
+  }) + flowDiagram(context, layout.flow, layout.steps, { ...MAIN, left, width: MAIN.left + MAIN.width - left });
 }
 
 function recapScene(context: SceneContext, layout: CodeExplainerRecapLayout): string {
@@ -401,7 +433,7 @@ function recapScene(context: SceneContext, layout: CodeExplainerRecapLayout): st
   const textWidthLimit = width - 84;
   const gap = 34;
   const sizes = [44, 40, 37, 34, 31];
-  const set = (size: number) => layout.points.map((point) => wrapText(point.text, "code", size, textWidthLimit));
+  const set = (size: number) => layout.points.map((point) => wrapText(plainText(point.text), "code", size, textWidthLimit));
   const heightOf = (size: number) => set(size).reduce((sum, lines) => sum + lines.length * size * 1.36, 0) + (layout.points.length - 1) * gap;
   const size = sizes.find((candidate) => heightOf(candidate) <= MAIN.height) ?? sizes.at(-1)!;
   const line = size * 1.36;
@@ -410,14 +442,14 @@ function recapScene(context: SceneContext, layout: CodeExplainerRecapLayout): st
     const id = identifier(context, "p", index);
     track.rest([id], { autoAlpha: 0, x: -20 });
     track.move([id], { autoAlpha: 1, x: 0 }, Math.max(0.2, times[index]! - (index ? 0 : 0.4)), 0.5);
-    const html = `<li class="point" id="${id}" style="visibility:hidden;opacity:0;${at({ left: MAIN.left, top })}"><b class="num">${index + 1}</b><p class="lines" style="font-size:${size}px;line-height:${round(line, 1)}px">${spans(lines)}</p></li>`;
+    const html = `<li class="point" id="${id}" style="visibility:hidden;opacity:0;${at({ left: MAIN.left, top })}"><b class="num" style="margin-top:${round((line - 44) / 2, 1)}px">${index + 1}</b><p class="lines" style="font-size:${size}px;line-height:${round(line, 1)}px">${spans(lines)}</p></li>`;
     top += lines.length * line + gap;
     return html;
   }).join("");
   if (!asks) return `<ol>${points}</ol>`;
   const left = MAIN.left + width + 60;
   const box = MAIN.left + MAIN.width - left;
-  const question = fitText(asks.question, "margin", [52, 48, 44, 40], box - 82, 7);
+  const question = fitText(plainText(asks.question), "margin", [52, 48, 44, 40], box - 82, 7);
   const questionLine = Math.round(question.size * 1.22);
   const height = 34 * 2 + 46 + 22 + question.lines.length * questionLine + 6;
   // The question appears as it is asked, or once the points are made.
@@ -431,18 +463,25 @@ function recapScene(context: SceneContext, layout: CodeExplainerRecapLayout): st
   return `<ol>${points}</ol><div class="ask" id="${id}" style="visibility:hidden;opacity:0;${at({ left, top: MAIN.top + (MAIN.height - height) / 2, width: box, height })}"><p class="kicker">Check yourself</p><p class="lines" style="font-size:${question.size}px;line-height:${questionLine}px">${spans(question.lines)}</p></div>`;
 }
 
-/** The windows of code an explainer shows, in the order it shows them. */
-function shownWindows(spec: CodeExplainerSpec): CodeExplainerWindow[] {
+const linesOf = (window: CodeExplainerWindow): number => window.endLine - window.startLine + 1;
+
+/** The fullest windows of code an explainer shows, one per file, ending with the fullest. */
+function fullestWindows(spec: CodeExplainerSpec, count: number): CodeExplainerWindow[] {
   const windows = spec.scenes.flatMap(({ layout }): CodeExplainerWindow[] => layout.type === "code" ? [layout] : layout.type === "split" ? [layout.code]
     : layout.type === "diff" ? layout.after ? [layout.after] : [{ ...layout.before!, revision: "before" }] : []);
-  return windows.filter((window, index) => windows.findIndex((other) => other.path === window.path) === index);
+  return windows.sort((left, right) => linesOf(right) - linesOf(left))
+    .filter((window, index, all) => all.findIndex((other) => other.path === window.path) === index).slice(0, count).reverse();
 }
 
+const SHEET_ROWS = 32;
+/** Borders and title bar of a sheet. */
+const SHEET_CHROME = 52;
+
 /** A page of code too small to read, drawn from the real lines, to show what the explainer is about to open. */
-function sheet(context: SceneContext, window: CodeExplainerWindow, box: { left: number; top: number }, index: number): string {
+function sheet(context: SceneContext, window: CodeExplainerWindow, box: { left: number; top: number; height: number }, index: number): string {
   const [columnWidth, rowHeight, bar] = [6.2, 15, 7];
   const shapes = new Map<string, string>();
-  windowRows(context.spec.files, window).slice(0, 32).forEach((row, line) => {
+  windowRows(context.spec.files, window).slice(0, SHEET_ROWS).forEach((row, line) => {
     let column = 0;
     for (const token of row.tokens) {
       for (const part of token.text.replace(/\t/g, "  ").split(/(\s+)/)) {
@@ -458,21 +497,21 @@ function sheet(context: SceneContext, window: CodeExplainerWindow, box: { left: 
   const id = identifier(context, "m", index);
   context.track.rest([id], { y: 0, opacity: 1 });
   const paths = [...shapes].map(([kind, d]) => `<path fill="${TOKEN_COLOURS[kind] ?? "#dcefe0"}" opacity=".85" d="${d}"/>`).join("");
-  return `<div class="sheet" id="${id}" style="${at(box)}"><div class="bar">${pathHtml(window.path.slice(window.path.lastIndexOf("/") + 1), 420, 19)}</div><svg width="464" height="486" viewBox="-20 -18 464 486">${paths}</svg></div>`;
+  return `<div class="sheet" id="${id}" style="${at(box)}"><div class="bar">${pathHtml(window.path.slice(window.path.lastIndexOf("/") + 1), 420, 19)}</div><svg width="464" height="${box.height - SHEET_CHROME}" viewBox="-20 -18 464 ${box.height - SHEET_CHROME}">${paths}</svg></div>`;
 }
 
 function titleScene(context: SceneContext, layout: CodeExplainerTitleLayout): string {
   const { spec, track } = context;
-  const heading = layout.heading ?? spec.title;
+  const heading = plainText(layout.heading ?? spec.title);
   const subheading = layout.subheading ?? (layout.heading === undefined ? spec.subtitle : undefined);
-  const windows = shownWindows(spec).slice(0, 3);
+  const windows = fullestWindows(spec, 3);
   const width = windows.length ? 1040 : 1500;
   const title = fitText(heading, "display", [128, 116, 104, 92, 82, 72], width, 3);
-  const lines = subheading ? wrapText(subheading, "code", 33, Math.min(width, 980)) : [];
+  const lines = subheading ? wrapText(plainText(subheading), "code", 33, Math.min(width, 980)) : [];
   const { name, commit, baseCommit } = spec.repo ?? {};
   const short = (id: string) => /^[0-9a-f]{12,}$/.test(id) ? id.slice(0, 7) : id;
   const versions = [baseCommit, commit].filter((id): id is string => Boolean(id)).map(short).join(" to ");
-  const from = name ? `<p class="from"><b>${escapeHtml(name)}</b>${versions ? ` · ${escapeHtml(versions)}` : ""}</p>` : "";
+  const from = name ? `<p class="from"><b>${escapeHtml(name)}</b>${versions ? `<span>${escapeHtml(versions)}</span>` : ""}</p>` : "";
   const parts = ["k", "h", "l"].map((part) => identifier(context, part));
   // The first frame is also the poster, so the heading is there from the start and only the supporting parts arrive.
   if (context.index > 0) {
@@ -480,19 +519,22 @@ function titleScene(context: SceneContext, layout: CodeExplainerTitleLayout): st
     parts.forEach((id, index) => track.move([id], { opacity: 1, y: 0 }, 0.1 + index * 0.12, 0.6));
   }
   const hidden = context.index > 0 ? ' style="opacity:0"' : "";
-  const sheets = windows.map((window, index) => sheet(context, window, { left: 1250 + (windows.length - 1 - index) * 52 - (windows.length - 1) * 20, top: 190 + index * 74 }, index)).join("");
+  const height = SHEET_CHROME + 36 + Math.min(SHEET_ROWS, Math.max(16, ...windows.map(linesOf))) * 15;
+  const [across, down] = [52, 74];
+  const behind = windows.length - 1;
+  const sheets = windows.map((window, index) => sheet(context, window, { left: 1250 + (behind - index) * across - behind * 20, top: 500 - (height + behind * down) / 2 + index * down, height }, index)).join("");
   windows.forEach((_, index) => {
     const id = identifier(context, "m", index);
     track.move([id], { y: -14 }, 0.2 + index * 0.1, Math.max(2, context.timing.duration - 0.6), "sine.inOut");
   });
-  return `<div class="cover"${windows.length ? "" : ' style="width:1728px"'}>${layout.kicker ? `<p class="kicker" id="${parts[0]}"${hidden}>${escapeHtml(layout.kicker)}</p>` : ""}`
+  return `<div class="cover"${windows.length ? "" : ' style="width:1728px"'}>${layout.kicker ? `<p class="kicker" id="${parts[0]}"${hidden}>${escapeHtml(plainText(layout.kicker))}</p>` : ""}`
     + `<h1 id="${parts[1]}" class="lines-h" style="font-size:${title.size}px;line-height:${Math.round(title.size * 1.04)}px${context.index > 0 ? ";opacity:0" : ""}">${title.lines.map(escapeHtml).join("<br>")}</h1>`
     + `<div id="${parts[2]}"${hidden}><p class="lines">${spans(lines)}</p>${from}</div></div>${sheets}`;
 }
 
 /** The chapter heading above every scene but a title card, which has its own. */
 function chapterHead(context: SceneContext, chapter: number): string {
-  const title = fitText(context.scene.title, "display", [52, 46, 40, 35], 1240, 1);
+  const title = fitText(plainText(context.scene.title), "display", [52, 46, 40, 35], 1240, 1);
   const { repo } = context.spec;
   return `<header class="head"><b class="num">${String(chapter).padStart(2, "0")}</b><h2 style="font-size:${title.size}px">${escapeHtml(title.lines.join(" "))}</h2>${repo ? `<span class="repo">${escapeHtml(repo.name.slice(0, 28))}</span>` : ""}</header>`;
 }
@@ -503,7 +545,7 @@ function layoutHtml(context: SceneContext, layout: CodeExplainerLayout): string 
     case "tree": return treeScene(context, layout);
     case "code": return codeScene(context, layout);
     case "diff": return diffScene(context, layout);
-    case "flow": return flowScene(context, layout);
+    case "flow": return flowDiagram(context, layout, layout.steps, MAIN);
     case "split": return splitScene(context, layout);
     case "recap": return recapScene(context, layout);
   }

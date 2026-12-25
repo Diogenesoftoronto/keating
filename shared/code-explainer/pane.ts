@@ -97,6 +97,29 @@ const indentOf = (cells: readonly Cell[]): number => {
 
 interface WrappedRow { lines: Cell[][]; hang: number }
 
+const PROSE = new Set(["string", "comment"]);
+
+/** How awkward it is to start a new line at `at`; lower is better. */
+function breakCost(cells: readonly Cell[], at: number): number {
+  const [before, after] = [cells[at - 1]!, cells[at]!];
+  if (before.text === " ") {
+    if (PROSE.has(before.kind ?? "")) return 30;
+    if (/[,;]/.test(cells[at - 2]?.text ?? "")) return 0;
+    return /[&|?:+*=.<>-]/.test(after.text) ? 8 : 20;
+  }
+  return /[,;(){}[\]|&=+*/?:>]/.test(before.text) && !/[)\],;]/.test(after.text) ? 45 : 200;
+}
+
+/** Where to end a line that has room up to `to`: at the most natural place that does not leave it half empty. */
+function breakBefore(cells: readonly Cell[], from: number, to: number): number {
+  let best = { at: to, cost: Infinity };
+  for (let at = to; at > from + (to - from) * 0.45; at--) {
+    const cost = breakCost(cells, at) + (to - at) / (to - from) * 80;
+    if (cost < best.cost) best = { at, cost };
+  }
+  return best.at;
+}
+
 const MAXIMUM_WRAPS = 5;
 
 function wrapCells(cells: readonly Cell[], columns: number): WrappedRow {
@@ -112,16 +135,10 @@ function wrapCells(cells: readonly Cell[], columns: number): WrappedRow {
       lines.push([...cells.slice(from, to - 1), { text: "…", columns: 1, kind: "comment" }]);
       break;
     }
-    if (to < cells.length) {
-      // Break after a space or an operator, as long as that leaves a reasonably full line.
-      for (let at = to; at > from + (to - from) * 0.45; at--) {
-        if (/[\s,;(){}[\]|&=+*/?:>]/.test(cells[at - 1]!.text) && !/[)\],;]/.test(cells[at]!.text)) {
-          to = at;
-          break;
-        }
-      }
-    }
-    lines.push(cells.slice(from, to));
+    if (to < cells.length) to = breakBefore(cells, from, to);
+    let end = to;
+    while (cells[end - 1]!.text === " ") end--;
+    lines.push(cells.slice(from, end));
     from = to;
     while (from < cells.length && cells[from]!.text === " ") from++;
   }
@@ -157,8 +174,10 @@ export interface PlacedPane {
   /** Type size of the code. */
   size: number;
   lineHeight: number;
-  /** Width of the line-number column. */
+  /** Width of the line-number column, its margins included. */
   gutter: number;
+  /** How many rows had to break. */
+  wrapped: number;
   rows: PaneRow[];
   height: number;
 }
@@ -166,6 +185,8 @@ export interface PlacedPane {
 const SIZES = [34, 32, 30, 28, 26];
 const CODE_ADVANCE = 0.6;
 export const PANE_PADDING = 28;
+/** Space on both sides of the line numbers; the left part also keeps them clear of the highlight's edge. */
+const GUTTER_MARGINS = 22 + 24;
 
 /**
  * Sets rows at the largest type that shows all of them, and otherwise at a size
@@ -176,10 +197,10 @@ export function placePane(rows: readonly SourceRow[], area: { width: number; hei
   const shared = Math.min(...cells.filter((row) => row.length).map(indentOf));
   const dedented = Number.isFinite(shared) ? cells.map((row) => row.slice(Math.min(shared, row.length))) : cells;
   const digits = Math.max(2, ...rows.map((row) => String(Math.max(row.line, row.oldLine ?? 0)).length));
-  const at = (size: number): PlacedPane & { wraps: boolean } => {
+  const at = (size: number): PlacedPane => {
     const lineHeight = Math.round(size * 1.5);
-    const gutter = Math.ceil((digits + (signs ? 2 : 0)) * CODE_ADVANCE * size * 0.85 + 26);
-    const columns = Math.floor((area.width - PANE_PADDING * 2 - gutter) / (CODE_ADVANCE * size));
+    const gutter = Math.ceil((digits + (signs ? 2 : 0)) * CODE_ADVANCE * size * 0.85 + GUTTER_MARGINS);
+    const columns = Math.floor((area.width - gutter - PANE_PADDING) / (CODE_ADVANCE * size));
     const wrapped = dedented.map((row) => wrapCells(row, columns));
     const placed = rows.map((row, index): PaneRow => {
       const { lines, hang } = wrapped[index]!;
@@ -189,14 +210,13 @@ export function placePane(rows: readonly SourceRow[], area: { width: number; hei
         html: lines.map((line, position) => position ? `<span class="wrap" style="padding-left:${hang}ch">${cellsHtml(line)}</span>` : cellsHtml(line)).join(""),
       };
     });
-    return { size, lineHeight, gutter, rows: placed, height: placed.reduce((sum, row) => sum + row.height, 0), wraps: wrapped.some((row) => row.lines.length > 1) };
+    return { size, lineHeight, gutter, rows: placed, height: placed.reduce((sum, row) => sum + row.height, 0), wrapped: wrapped.filter((row) => row.lines.length > 1).length };
   };
   const options = SIZES.map(at);
-  const { wraps: _wraps, ...pane } = options.find((option) => !option.wraps && option.height <= area.height)
-    ?? options.find((option) => !option.wraps && option.size <= 30)
+  return options.find((option) => !option.wrapped && option.height <= area.height)
+    ?? options.find((option) => !option.wrapped && option.size <= 30)
     ?? options.find((option) => option.height <= area.height && option.size <= 30)
     ?? options.at(-1)!;
-  return pane;
 }
 
 /** Indexes of the rows a set of line ranges names on one side of the pane. */

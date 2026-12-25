@@ -37,6 +37,8 @@ export interface FlowPlan {
   size: number;
   /** Draw every coordinate at this scale to fit the area. Below 1 only for a crowded diagram. */
   scale: number;
+  /** The part of the area the diagram fills. */
+  bounds: FlowRect;
 }
 
 export const EDGE_LABEL_SIZE = 20;
@@ -45,14 +47,30 @@ export const DETAIL_RATIO = 0.7;
 const HEAD = 16;
 const LABEL_LINE = 26;
 const TURN = 72;
-/** Type sizes worth reading from across a room, large to small. Anything smaller is reached by scaling the whole diagram. */
-const SIZES = [32, 30, 28, 26, 24, 22];
+/** Widest a label may be where it sits between two columns, and the arrow that must stay visible around it. */
+const LABEL_ROOM = 140;
+const LABEL_MARGIN = 44;
 /** How many nodes may share a layer. The natural layers come first; narrower ones trade height for width. */
 const LAYER_CAPS = [Infinity, 4, 3, 2, 1];
+
+/** One way to set a diagram, with how much is given up by choosing it. */
+interface Choice { along: boolean; bands: number; cap: number; size: number; lines: number; cost: number }
+
+/**
+ * Every way worth trying, the best first: large type, natural layers, few rows, arrows that run along the
+ * longer side of the area. Type smaller than the last size is reached by scaling the whole diagram.
+ */
+const CHOICES: readonly Choice[] = [[32, 0], [30, 1], [28, 2], [26, 3.5], [24, 5.5], [22, 8]].flatMap(([size, small]) =>
+  [[2, 0], [3, 2], [5, 5]].flatMap(([lines, tall]) => [0, 4, 4.5, 5, 6].flatMap((narrow, cap) => [1, 2, 3].flatMap((bands) => [true, false].map((along): Choice =>
+    ({ along, bands, cap, size: size!, lines: lines!, cost: small! + tall! + narrow + (bands - 1) * 0.8 + (along ? 0 : 2.2) })))))).sort((left, right) => left.cost - right.cost);
 
 /** A node, or the room an edge needs to pass a layer it only crosses. */
 interface Item { node?: CodeExplainerNode; layer: number; order: number; cross: number; above: Item[]; below: Item[] }
 interface Route { edge: CodeExplainerEdge; items: Item[]; backward: boolean }
+
+/** Where a row folds, an arrow drops straight down when nothing sits between its ends. */
+const dropsStraight = (layers: readonly Item[][], from: Item, to: Item): boolean =>
+  Boolean(from.node && to.node) && layers[from.layer]!.at(-1) === from && layers[to.layer]![0] === to;
 
 function assignLayers(graph: CodeExplainerGraph, cap: number): { layers: Map<string, number>; backward: Set<string> } {
   const layers = new Map(graph.nodes.map((node) => [node.id, 0]));
@@ -154,31 +172,57 @@ function spread(wanted: readonly number[], halves: readonly number[], gap: numbe
 }
 
 function detailText(node: CodeExplainerNode, size: number, width: number): string {
-  const text = node.symbol ?? node.path ?? "";
+  // A symbol the label already names would only repeat it.
+  const symbol = node.symbol && node.symbol !== node.label.replace(/\(\)$/, "") ? node.symbol : undefined;
+  const text = symbol ?? node.path ?? "";
   if (textWidth(text, "code", size) <= width) return text;
   const keep = Math.max(1, Math.floor(width / textWidth("m", "code", size)) - 1);
-  return node.symbol ? `${text.slice(0, keep)}…` : `…${text.slice(-keep)}`;
+  if (symbol) return `${text.slice(0, keep)}…`;
+  const folder = text.indexOf("/", text.length - keep);
+  return `…${text.slice(folder < 0 ? -keep : folder)}`;
 }
 
-interface Shape { horizontal: boolean; bands: number; perBand: number; size: number; width: number; height: number; mainGap: number; crossGap: number; bandGap: number; extents: number[] }
+interface Shape { horizontal: boolean; perBand: number; size: number; width: number; height: number; gaps: number[]; crossGap: number; bandGap: number; extents: number[] }
 
 const nodeHeight = (lines: number, size: number, hasDetail: boolean): number =>
   Math.round(NODE_PADDING * 2 + lines * size * 1.25 + (hasDetail ? size * DETAIL_RATIO * 1.25 + 8 : 0));
 
+const total = (numbers: readonly number[]): number => numbers.reduce((sum, value) => sum + value, 0);
+
+/** Space between neighbouring columns (or rows, when arrows run down): enough for the labels that sit there. */
+function columnGaps({ layers, routes }: Arrangement, horizontal: boolean, perBand: number): number[] {
+  const columns = Math.min(perBand, layers.length);
+  const gaps = new Array<number>(columns - 1).fill(horizontal ? 104 : 60);
+  for (const { edge, items } of routes) {
+    if (!edge.label) continue;
+    const room = horizontal ? Math.min(LABEL_ROOM, textWidth(edge.label, "code", EDGE_LABEL_SIZE) + 20) + LABEL_MARGIN : 78;
+    for (const { layer } of items.slice(0, -1)) {
+      const column = layer % perBand;
+      if (column === perBand - 1) continue;
+      const place = Math.floor(layer / perBand) % 2 ? columns - 2 - column : column;
+      gaps[place] = Math.max(gaps[place]!, Math.ceil(room));
+    }
+  }
+  return gaps;
+}
+
 /** Node size and spacing for one way of arranging the layers, or null when it does not fit the area. */
-function shapeFor(graph: CodeExplainerGraph, layers: readonly Item[][], area: { width: number; height: number }, horizontal: boolean, bands: number, size: number, maximumLines: number): Shape | null {
+function shapeFor(graph: CodeExplainerGraph, arrangement: Arrangement, area: { width: number; height: number }, horizontal: boolean, bands: number, size: number, maximumLines: number): Shape | null {
+  const { layers } = arrangement;
   const labelled = graph.edges.some((edge) => edge.label);
   const perBand = Math.ceil(layers.length / bands);
-  const mainGap = horizontal ? labelled ? 184 : 104 : labelled ? 78 : 60;
+  const gaps = columnGaps(arrangement, horizontal, perBand);
   const crossGap = horizontal ? 40 : 44;
   const bandGap = labelled ? 104 : 84;
-  const turns = bands > 1 ? TURN * 2 : 0;
+  const folds = Array.from({ length: bands - 1 }, (_, band) => layers[(band + 1) * perBand - 1] ?? []).flat();
+  const loops = !horizontal || folds.some((item) => item.below.some((next) => !dropsStraight(layers, item, next)));
+  const turns = bands > 1 && loops ? TURN * 2 : 0;
   const main = (horizontal ? area.width : area.height) - turns;
   const cross = horizontal ? area.height : area.width;
   const counts = Array.from({ length: bands }, (_, band) => Math.max(1, ...layers.slice(band * perBand, (band + 1) * perBand).map((layer) => layer.length)));
   const hasDetail = graph.nodes.some((node) => node.symbol || node.path);
-  const widest = Math.min(440, horizontal ? (main - (perBand - 1) * mainGap) / perBand
-    : (cross - (bands - 1) * bandGap - counts.reduce((sum, count) => sum + (count - 1) * crossGap, 0)) / counts.reduce((sum, count) => sum + count, 0));
+  const widest = Math.min(440, horizontal ? (main - total(gaps)) / perBand
+    : (cross - (bands - 1) * bandGap - total(counts.map((count) => (count - 1) * crossGap))) / total(counts));
   const longestWord = Math.max(...graph.nodes.flatMap((node) => node.label.trim().split(/\s+/).map((word) => textWidth(word, "code", size))));
   for (let width = 200; width <= widest; width += 20) {
     const inner = width - NODE_PADDING * 2;
@@ -188,9 +232,9 @@ function shapeFor(graph: CodeExplainerGraph, layers: readonly Item[][], area: { 
     const height = nodeHeight(lines, size, hasDetail);
     const crossSize = horizontal ? height : width;
     const extents = counts.map((count) => count * crossSize + (count - 1) * crossGap);
-    if (extents.reduce((sum, extent) => sum + extent, 0) + (bands - 1) * bandGap > cross) continue;
-    if (perBand * (horizontal ? width : height) + (perBand - 1) * mainGap > main) continue;
-    return { horizontal, bands, perBand, size, width, height, mainGap, crossGap, bandGap, extents };
+    if (total(extents) + (bands - 1) * bandGap > cross) continue;
+    if (perBand * (horizontal ? width : height) + total(gaps) > main) continue;
+    return { horizontal, perBand, size, width, height, gaps, crossGap, bandGap, extents };
   }
   return null;
 }
@@ -223,24 +267,14 @@ function arrange(graph: CodeExplainerGraph, cap: number): Arrangement {
   return { layers, items, routes };
 }
 
-/** The arrangement with the largest type that fits, preferring natural layers and few rows. */
-function chooseShape(graph: CodeExplainerGraph, area: { width: number; height: number }): { arrangement: Arrangement; shape: Shape } | null {
-  const directions = area.width >= area.height ? [true, false] : [false, true];
-  const arrangements = LAYER_CAPS.map((cap) => arrange(graph, cap));
-  // Natural layers may give up some type size before narrower ones get a turn.
-  for (const [choices, sizes] of [[arrangements.slice(0, 1), SIZES.slice(0, 4)], [arrangements, SIZES]] as const) {
-    for (const maximumLines of [2, 3, 5]) {
-      for (const size of sizes) {
-        for (const arrangement of choices) {
-          for (let bands = 1; bands <= Math.min(3, arrangement.layers.length); bands++) {
-            for (const horizontal of directions) {
-              const shape = shapeFor(graph, arrangement.layers, area, horizontal, bands, size, maximumLines);
-              if (shape) return { arrangement, shape };
-            }
-          }
-        }
-      }
-    }
+/** The first choice that fits the area. */
+function chooseShape(graph: CodeExplainerGraph, arrangements: readonly Arrangement[], area: { width: number; height: number }): { arrangement: Arrangement; shape: Shape } | null {
+  const landscape = area.width >= area.height;
+  for (const { along, bands, cap, size, lines } of CHOICES) {
+    const arrangement = arrangements[cap]!;
+    if (bands > arrangement.layers.length) continue;
+    const shape = shapeFor(graph, arrangement, area, along === landscape, bands, size, lines);
+    if (shape) return { arrangement, shape };
   }
   return null;
 }
@@ -251,16 +285,22 @@ const overlaps = (left: FlowRect, right: FlowRect, margin: number): boolean =>
 
 export function layoutFlow(graph: CodeExplainerGraph, area: { width: number; height: number }): FlowPlan {
   // A crowded diagram is laid out on a larger sheet and shown smaller.
+  const arrangements = LAYER_CAPS.map((cap) => arrange(graph, cap));
   let scale = 1;
-  let chosen = chooseShape(graph, area);
+  let chosen = chooseShape(graph, arrangements, area);
   while (!chosen) {
     scale *= 1.15;
-    chosen = chooseShape(graph, { width: area.width * scale, height: area.height * scale });
+    chosen = chooseShape(graph, arrangements, { width: area.width * scale, height: area.height * scale });
   }
-  return { ...placeFlow(graph, { width: area.width * scale, height: area.height * scale }, chosen), scale: 1 / scale };
+  const plan = placeFlow(graph, { width: area.width * scale, height: area.height * scale }, chosen);
+  const corners = [...plan.nodes, ...plan.edges.flatMap((edge) => edge.label ?? [])].flatMap((rect) => [{ x: rect.x, y: rect.y }, { x: rect.x + rect.width, y: rect.y + rect.height }]);
+  const reached = [...corners, ...plan.edges.flatMap((edge) => edge.trace)];
+  const [left, top] = [Math.min(...reached.map((point) => point.x)), Math.min(...reached.map((point) => point.y))];
+  const bounds = { x: left, y: top, width: Math.max(...reached.map((point) => point.x)) - left, height: Math.max(...reached.map((point) => point.y)) - top };
+  return { ...plan, scale: 1 / scale, bounds };
 }
 
-function placeFlow(graph: CodeExplainerGraph, area: { width: number; height: number }, { arrangement: { layers, items, routes }, shape }: { arrangement: Arrangement; shape: Shape }): Omit<FlowPlan, "scale"> {
+function placeFlow(graph: CodeExplainerGraph, area: { width: number; height: number }, { arrangement: { layers, items, routes }, shape }: { arrangement: Arrangement; shape: Shape }): Omit<FlowPlan, "scale" | "bounds"> {
   const { horizontal, perBand, width, height } = shape;
   const mainSize = horizontal ? width : height;
   const crossSize = horizontal ? height : width;
@@ -286,14 +326,15 @@ function placeFlow(graph: CodeExplainerGraph, area: { width: number; height: num
   }
 
   const columns = Math.min(perBand, layers.length);
-  const mainLength = columns * mainSize + (columns - 1) * shape.mainGap;
-  const crossLength = extents.reduce((sum, extent) => sum + extent, 0) + (extents.length - 1) * shape.bandGap;
+  const mainLength = columns * mainSize + total(shape.gaps);
+  const crossLength = total(extents) + (extents.length - 1) * shape.bandGap;
   const mainStart = ((horizontal ? area.width : area.height) - mainLength) / 2;
   const crossStart = ((horizontal ? area.height : area.width) - crossLength) / 2;
   const directionOf = (item: Item) => bandOf(item) % 2 ? -1 : 1;
   const mainOf = (item: Item) => {
     const column = item.layer % perBand;
-    return mainStart + (directionOf(item) > 0 ? column : columns - 1 - column) * (mainSize + shape.mainGap);
+    const place = directionOf(item) > 0 ? column : columns - 1 - column;
+    return mainStart + place * mainSize + total(shape.gaps.slice(0, place));
   };
   const crossOf = (item: Item) => crossStart + extents.slice(0, bandOf(item)).reduce((sum, extent) => sum + extent + shape.bandGap, 0) + item.cross;
   const point = (main: number, cross: number): FlowPoint => horizontal ? { x: main, y: cross } : { x: cross, y: main };
@@ -309,10 +350,11 @@ function placeFlow(graph: CodeExplainerGraph, area: { width: number; height: num
   });
 
   // Arrows that share a side of a node leave and arrive a little apart, in the order they will fan out.
+  const drops = (from: Item, to: Item) => horizontal && bandOf(from) !== bandOf(to) && dropsStraight(layers, from, to);
   const ports = new Map<Item, { out: Route[]; in: Route[] }>([...items.values()].map((item) => [item, { out: [], in: [] }]));
   for (const route of routes) {
-    ports.get(route.items[0]!)!.out.push(route);
-    ports.get(route.items.at(-1)!)!.in.push(route);
+    if (!drops(route.items[0]!, route.items[1]!)) ports.get(route.items[0]!)!.out.push(route);
+    if (!drops(route.items.at(-2)!, route.items.at(-1)!)) ports.get(route.items.at(-1)!)!.in.push(route);
   }
   const portOffset = (item: Item, side: "out" | "in", route: Route): number => {
     const shared = ports.get(item)![side].map((entry, index) => ({ entry, index, next: side === "out" ? entry.items[1]! : entry.items.at(-2)! }))
@@ -327,6 +369,12 @@ function placeFlow(graph: CodeExplainerGraph, area: { width: number; height: num
     const hops: Array<[FlowPoint, FlowPoint, FlowPoint, FlowPoint]> = [];
     route.items.slice(1).forEach((item, index) => {
       const previous = route.items[index]!;
+      if (drops(previous, item)) {
+        const main = mainOf(item) + mainSize / 2;
+        const [from, to] = [crossOf(previous) + crossSize / 2, crossOf(item) - crossSize / 2];
+        hops.push([point(main, from), point(main, from + (to - from) / 3), point(main, to - (to - from) / 3), point(main, to)]);
+        return;
+      }
       const direction = directionOf(previous);
       const leaving = crossOf(previous) + (index === 0 ? portOffset(previous, "out", route) : 0);
       const arriving = crossOf(item) + (index === route.items.length - 2 ? portOffset(item, "in", route) : 0);
@@ -356,7 +404,8 @@ function placeFlow(graph: CodeExplainerGraph, area: { width: number; height: num
       angle: Math.abs(along.x) > Math.abs(along.y) ? along.x > 0 ? 0 : 180 : along.y > 0 ? 90 : 270,
     };
     if (route.edge.label) {
-      placed.label = placeLabel(route.edge.label, trace, shape, taken, area);
+      const upright = !horizontal || (route.items.length === 2 && drops(route.items[0]!, route.items[1]!));
+      placed.label = placeLabel(route.edge.label, trace, upright ? [220, LABEL_ROOM, 96] : [LABEL_ROOM, 96], taken, area);
       taken.push(placed.label);
     }
     return placed;
@@ -370,11 +419,13 @@ function cubic([start, first, second, end]: readonly [FlowPoint, FlowPoint, Flow
   return { x: a * start.x + b * first.x + c * second.x + d * end.x, y: a * start.y + b * first.y + c * second.y + d * end.y };
 }
 
-/** Puts a label on its line, as near the middle as it can be without covering a node or another label. */
-function placeLabel(text: string, trace: readonly FlowPoint[], shape: Shape, taken: readonly FlowRect[], area: { width: number; height: number }): FlowRect & { lines: string[] } {
+/** Puts a label on its line, as near the middle as it can be without covering a node or another label. `limits` are the widths to try, widest first. */
+function placeLabel(text: string, trace: readonly FlowPoint[], limits: readonly number[], taken: readonly FlowRect[], area: { width: number; height: number }): FlowRect & { lines: string[] } {
   const spots = [...trace.keys()].sort((left, right) => Math.abs(left - trace.length / 2) - Math.abs(right - trace.length / 2) || left - right);
+  const covered = (rect: FlowRect) => taken.reduce((sum, other) => sum
+    + Math.max(0, Math.min(rect.x + rect.width, other.x + other.width) - Math.max(rect.x, other.x)) * Math.max(0, Math.min(rect.y + rect.height, other.y + other.height) - Math.max(rect.y, other.y)), 0);
   let fallback: (FlowRect & { lines: string[] }) | undefined;
-  for (const limit of shape.horizontal ? [shape.mainGap - 44, 96] : [220, 140, 96]) {
+  for (const limit of limits) {
     const lines = wrapText(text, "code", EDGE_LABEL_SIZE, limit);
     const width = Math.ceil(Math.max(...lines.map((line) => textWidth(line, "code", EDGE_LABEL_SIZE)))) + 20;
     const height = lines.length * LABEL_LINE + 10;
@@ -386,8 +437,8 @@ function placeLabel(text: string, trace: readonly FlowPoint[], shape: Shape, tak
           x: Math.max(0, Math.min(area.width - width, at.x - width / 2 + dx * (width / 2 + 14))),
           y: Math.max(0, Math.min(area.height - height, at.y - height / 2 + dy * (height / 2 + 14))), width, height, lines,
         };
-        fallback ??= rect;
         if (!taken.some((other) => overlaps(rect, other, 6))) return rect;
+        if (!fallback || covered(rect) < covered(fallback)) fallback = rect;
       }
     }
   }

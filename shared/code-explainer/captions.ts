@@ -1,6 +1,6 @@
 /** Captions: which words are on screen together, and for how long. */
 import { codeExplainerWords, type CodeExplainerSpec } from "../../packages/learner-contracts/src/code-explainer.js";
-import { balanceText, textWidth, wrapText } from "./text.js";
+import { balanceText, plainText, textWidth, wrapText } from "./text.js";
 import { spreadWords, type ExplainerTiming } from "./timing.js";
 
 export const CAPTION_SIZE = 38;
@@ -28,7 +28,7 @@ function breakCost(text: string, next: string): number {
 /** Groups words into captions of up to two lines that break where a reader would breathe. */
 function groupWords(text: string): Array<{ from: number; to: number; text: string }> {
   const words = codeExplainerWords(text);
-  const slice = (from: number, to: number) => text.slice(from === 0 ? 0 : words[from]!.start, words[to + 1]?.start ?? text.length).replace(/\s+/g, " ").trim();
+  const slice = (from: number, to: number) => plainText(text.slice(from === 0 ? 0 : words[from]!.start, words[to + 1]?.start ?? text.length)).replace(/\s+/g, " ").trim();
   // best[index] is the cheapest way to caption every word before `index`.
   const best: Array<{ cost: number; from: number }> = [{ cost: 0, from: 0 }];
   for (let end = 1; end <= words.length; end++) {

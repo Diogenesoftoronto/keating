@@ -21,6 +21,9 @@ export const round = (value: number, digits = 2): number => {
   return Math.round(value * scale) / scale + 0;
 };
 
+/** Words meant for reading, without the backticks an author may put around code. */
+export const plainText = (text: string): string => text.replaceAll("`", "");
+
 /** Shows a stand-in for characters that hide or reorder their neighbours. */
 export const revealHidden = (text: string): string => text.replace(HIDDEN, "\ufffd");
 
@@ -42,12 +45,28 @@ export function textWidth(text: string, font: FontKey, size: number): number {
   return width * size / 1000;
 }
 
-/** Breaks a word that is wider than its line, after a separator or at a capital when it can. */
+const SEPARATOR = /[/._:=,-]/;
+
+/** Cuts a word where it may break: after a separator, before a capital inside a name, and around wide characters. */
+function wordParts(word: string): string[] {
+  const parts: string[] = [];
+  let previous = "";
+  for (const character of splitCharacters(word)) {
+    const opens = !previous || WIDE.test(character) || WIDE.test(previous) || (/[a-z0-9]/.test(previous) && /[A-Z]/.test(character))
+      || (SEPARATOR.test(previous) && !SEPARATOR.test(character));
+    if (opens) parts.push(character);
+    else parts[parts.length - 1] += character;
+    previous = character;
+  }
+  return parts;
+}
+
+/** Breaks a word that is wider than its line, at one of its natural places when it can. */
 function breakWord(word: string, font: FontKey, size: number, width: number): string[] {
+  if (textWidth(word, font, size) <= width) return [word];
   const pieces: string[] = [];
   let piece = "";
-  const parts = word.match(new RegExp(`${WIDE.source}|[^\\s/._:=,-]*?(?:[/._:=,-]+|(?<=[a-z0-9])(?=[A-Z])|(?=${WIDE.source})|$)`, "gu")) ?? [word];
-  for (const part of parts) {
+  for (const part of wordParts(word)) {
     if (textWidth(piece + part, font, size) <= width) {
       piece += part;
       continue;
