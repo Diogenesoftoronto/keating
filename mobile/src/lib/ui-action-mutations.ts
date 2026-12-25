@@ -2,7 +2,11 @@ import {
   applyReview,
   compareContractTimestamps,
   dueAtAfterReview,
+  gradeSubmittedAnswer,
+  isSemanticAssessmentQuestion,
+  objectiveCredit,
   parseSystemDesignSubmission,
+  responseForQuestionAction,
   type LearnerQuestionCheck,
   type PortableLearnerData,
   type UiAnswer,
@@ -13,7 +17,6 @@ import {
   type UiQuestionGroupResponse,
   type UiStudyPlanItem,
 } from "@keating/learner-contracts";
-import { isMobileSemanticQuestion } from "./judgement/grading";
 import { createDeckWithCards } from "./learner-decks";
 import { appendQuestionChecks, appendQuizResult, recordCardReview } from "./learner-mutations";
 import type { UiActionMutationResult } from "./learner-repository";
@@ -89,23 +92,6 @@ function upsertArtifact(current: PortableLearnerData, artifact: PortableLearnerD
   };
 }
 
-function autoGrade(question: UiQuestion, values: readonly string[], rows?: readonly { optionId: string }[]):
-  | { grading: "auto"; score: number }
-  | { grading: "pending" } {
-  if (isMobileSemanticQuestion(question)) return { grading: "pending" };
-  const expected = question.correctAnswers ?? (question.correctAnswer === undefined ? undefined : [question.correctAnswer]);
-  if (expected?.length) {
-    const normalize = (value: string) => value.trim().toLocaleLowerCase();
-    const actual = new Set(values.map(normalize));
-    const required = new Set(expected.map(normalize));
-    return { grading: "auto", score: actual.size === required.size && [...actual].every((value) => required.has(value)) ? 1 : 0 };
-  }
-  if (question.correctMatches && rows) {
-    return { grading: "auto", score: rows.every((row, index) => row.optionId === question.correctMatches?.[index]) ? 1 : 0 };
-  }
-  return { grading: "pending" };
-}
-
 function questionGroupAnswerText(response: UiQuestionGroupResponse, question: UiQuestion): string {
   switch (response.type) {
     case "text": return response.answer;
@@ -121,18 +107,6 @@ function questionGroupAnswerText(response: UiQuestionGroupResponse, question: Ui
       return response.rows.map((row) => `${row.item}: ${labels.get(row.optionId) ?? row.optionId}${row.reason ? ` — ${row.reason}` : ""}`).join("\n");
     }
     case "order": return response.items.map((item, index) => `${index + 1}. ${item}`).join("\n");
-  }
-}
-
-function autoGradeQuestionGroupResponse(response: UiQuestionGroupResponse, question: UiQuestion):
-  | { grading: "auto"; score: number }
-  | { grading: "pending" } {
-  switch (response.type) {
-    case "text": return autoGrade(question, [response.answer]);
-    case "choice": return autoGrade(question, response.optionIds);
-    case "blanks": return autoGrade(question, response.answers);
-    case "rows": return autoGrade(question, response.rows.map((row) => row.optionId), response.rows);
-    case "order": return autoGrade(question, [response.items.join(",")]);
   }
 }
 
@@ -169,16 +143,14 @@ export function nativeQuestionRecordsForAction(
 ): LearnerQuestionCheck[] {
   if (action.type === "submit-answer" || action.type === "choose-option") {
     const target = actionTarget(document, action.nodeId);
-    const answer = answerText(action, document);
+    const question = target.node.type === "question" ? target.node : target.question;
     return [{
       id: stableId("ui-answer", document.id, action.idempotencyKey),
       topic: target.node.type === "quiz" ? target.node.title : "Interactive check",
       question: target.questionPrompt ?? "OpenUI question",
-      answer,
+      answer: answerText(action, document),
       createdAt: now,
-      ...((target.node.type === "question" || target.question)
-        ? autoGrade(target.node.type === "question" ? target.node : target.question!, action.type === "choose-option" ? action.optionIds : [answer])
-        : { grading: "pending" as const }),
+      ...(question ? gradeSubmittedAnswer(question, responseForQuestionAction(action, question)) : { grading: "pending" as const }),
       ...(sessionId ? { sessionId } : {}),
     }];
   }
@@ -194,7 +166,7 @@ export function nativeQuestionRecordsForAction(
       topic: group.topic?.trim() || question.header?.trim() || document.title?.trim() || `OpenUI ${document.id}`,
       question: question.prompt,
       answer: questionGroupAnswerText(response, question),
-      ...autoGradeQuestionGroupResponse(response, question),
+      ...gradeSubmittedAnswer(question, response),
       createdAt: now,
       ...(sessionId ? { sessionId } : {}),
     };
@@ -256,25 +228,31 @@ export function applyLocalUiAction(
   if (action.type === "complete-quiz") {
     const target = actionTarget(document, action.nodeId);
     if (target.node.type !== "quiz") throw new Error("Quiz action target is invalid.");
+    const quiz = target.node;
+    const answers = Object.fromEntries(action.answers.map((answer) => [answer.questionId, answer.answer]));
+    // Credit comes from the answers themselves. The totals an action claims are not evidence.
+    const credits = quiz.questions.map((question) => [question.id, action.skippedQuestionIds.includes(question.id)
+      ? 0 : objectiveCredit(question, answers[question.id] ?? "")] as const);
+    const partialCredits = Object.fromEntries(credits.flatMap(([id, credit]) => credit === undefined ? [] : [[id, credit]]));
     const result = {
       id: stableId("ui-quiz", document.id, action.resultId),
-      topic: target.node.title,
+      topic: quiz.title,
       createdAt: now,
-      score: action.score,
-      totalQuestions: target.node.questions.length,
-      answers: Object.fromEntries(action.answers.map((answer) => [answer.questionId, answer.answer])),
-      partialCreditPoints: action.partialCreditPoints,
-      partialCredits: { ...action.partialCredits },
+      score: Object.values(partialCredits).filter((credit) => credit === 1).length,
+      totalQuestions: quiz.questions.length,
+      answers,
+      partialCreditPoints: Object.values(partialCredits).reduce((total, credit) => total + credit, 0),
+      partialCredits,
       timing: { totalMs: action.timing.totalMs, perQuestionMs: { ...action.timing.perQuestionMs } },
       flaggedQuestionIds: [...action.flaggedQuestionIds],
-      pendingGradeQuestionIds: [...action.pendingGradeQuestionIds],
+      pendingGradeQuestionIds: credits.flatMap(([id, credit]) => credit === undefined ? [id] : []),
       skippedQuestionIds: [...action.skippedQuestionIds],
       ...(sessionId ? { sessionId } : {}),
     };
-    const pendingChecks = target.node.questions.filter(isMobileSemanticQuestion).flatMap(question => {
-      const answer = action.answers.find(answer => answer.questionId === question.id)?.answer;
+    const pendingChecks = quiz.questions.filter(isSemanticAssessmentQuestion).flatMap(question => {
+      const answer = answers[question.id];
       return answer === undefined ? [] : [{ id: stableId("ui-quiz-check", document.id, action.idempotencyKey, question.id),
-        topic: target.node.type === "quiz" ? target.node.title : "Quiz", question: question.prompt, answer,
+        topic: quiz.title, question: question.prompt, answer,
         grading: "pending" as const, createdAt: now, ...(sessionId ? { sessionId } : {}) }];
     });
     return {

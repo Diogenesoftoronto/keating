@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import type { PortableLearnerData, UiAction, UiDocument } from "@keating/learner-contracts";
+import type { PortableLearnerData, UiAction, UiDocument, UiQuestion } from "@keating/learner-contracts";
 import { applyLocalUiAction, uiActionLearnerMessage } from "../src/lib/ui-action-mutations";
 
 const AT = "2026-08-10T00:00:00.000Z";
@@ -106,9 +106,43 @@ describe("native OpenUI semantic actions", () => {
     expect(uiActionLearnerMessage(action, source)).toContain("Bayes diagnostic");
   });
 
-  test("materializes one aggregate quiz result with its supplied outcome fields", () => {
+  test("grades ordering, blanks and rows by position, alone or in a group", () => {
+    const options = [{ id: "solid", label: "Solid" }, { id: "gas", label: "Gas" }];
+    const rows = (...ids: string[]) => ["ice", "snow", "steam"].map((item, index) => ({ item, optionId: ids[index]! }));
+    const cases: Array<{ question: UiQuestion; answers: Array<[Record<string, unknown>, unknown, number]> }> = [
+      { question: { id: "steps", kind: "ordering", prompt: "Order the steps", items: ["hit, or miss", "ask"], correctAnswers: ["ask", "hit, or miss"] },
+        answers: [["ask", "hit, or miss"], ["hit, or miss", "ask"]].map((items, index) => [{ type: "order", items }, items, 1 - index]) },
+      { question: { id: "gaps", kind: "blanks", prompt: "A ___ maps to a ___.", blanks: [{}, {}], correctAnswers: ["key", "value"] },
+        answers: [["Key", "value"], ["value", "key"]].map((answers, index) => [{ type: "blanks", answers }, answers, 1 - index]) },
+      { question: { id: "states", kind: "classification", prompt: "Sort", items: ["ice", "snow", "steam"], choices: options, correctAnswers: ["solid", "solid", "gas"] },
+        answers: [rows("solid", "solid", "gas"), rows("solid", "gas", "gas")].map((given, index) => [{ type: "rows", rows: given }, given, 1 - index]) },
+    ];
+    for (const { question, answers } of cases) for (const [response, answer, score] of answers) {
+      const base = { schemaVersion: 1, documentId: "document-1", documentRevision: 0, idempotencyKey: "once" };
+      const alone = applyLocalUiAction(empty, { ...base, type: "submit-answer", nodeId: question.id, answer } as UiAction, document([{ ...question, type: "question" }]), AT);
+      const grouped = applyLocalUiAction(empty, { ...base, type: "submit-question-group", nodeId: "group", responses: [{ questionId: question.id, ...response }] } as UiAction,
+        document([{ type: "question-group", id: "group", questions: [question] }]), AT);
+      expect({ kind: question.kind, scores: [alone, grouped].map(({ data }) => data.questionChecks[0]?.score) }).toEqual({ kind: question.kind, scores: [score, score] });
+    }
+  });
+
+  test("a quiz result is worked out from the answers, not from the credit the action claims", () => {
+    const source = document([{ type: "quiz", id: "quiz-1", title: "Caching", questions: [
+      { id: "steps", kind: "ordering", prompt: "Order the steps", items: ["hit, or miss", "ask"], correctAnswers: ["ask", "hit, or miss"] },
+      { id: "ttl", kind: "multiple_choice", prompt: "What expires?", choices: [{ id: "entry", label: "The entry" }, { id: "client", label: "The client" }], correctAnswer: "entry" },
+      { id: "why", kind: "short_answer", prompt: "Why cache?", correctAnswer: "Reads repeat." },
+    ] }]);
+    const result = applyLocalUiAction(empty, { schemaVersion: 1, type: "complete-quiz", documentId: source.id, documentRevision: 0, nodeId: "quiz-1", resultId: "r",
+      answers: [{ questionId: "steps", answer: "ask,hit, or miss" }, { questionId: "ttl", answer: "client" }, { questionId: "why", answer: "It is faster." }],
+      score: 3, partialCreditPoints: 3, partialCredits: { steps: 0, ttl: 1, why: 1 }, timing: { totalMs: 0, perQuestionMs: {} },
+      flaggedQuestionIds: [], pendingGradeQuestionIds: [], skippedQuestionIds: [], idempotencyKey: "quiz" }, source, AT).data;
+    expect(result.quizResults[0]).toMatchObject({ score: 1, partialCreditPoints: 1, partialCredits: { steps: 1, ttl: 0 }, pendingGradeQuestionIds: ["why"] });
+    expect(result.quizResults[0]?.partialCredits).not.toHaveProperty("why");
+  });
+
+  test("materializes one aggregate quiz result, once, with its timing, flags and waiting answers", () => {
     const source = document([{ type: "quiz", id: "quiz-1", title: "Bayes quiz", questions: [
-      { id: "quiz-prior", kind: "short_answer", prompt: "What is a prior?" },
+      { id: "quiz-prior", kind: "multiple_choice", prompt: "What is a prior?", choices: [{ id: "before", label: "A belief before evidence" }, { id: "after", label: "A belief after it" }], correctAnswer: "before" },
       { id: "quiz-posterior", kind: "short_answer", prompt: "What changes?" },
     ] }]);
     const action: UiAction = {
@@ -118,10 +152,10 @@ describe("native OpenUI semantic actions", () => {
       documentRevision: 0,
       nodeId: "quiz-1",
       resultId: "quiz-result-1",
-      answers: [{ questionId: "quiz-prior", answer: "A belief." }, { questionId: "quiz-posterior", answer: "Evidence." }],
+      answers: [{ questionId: "quiz-prior", answer: "before" }, { questionId: "quiz-posterior", answer: "Evidence." }],
       score: 1,
-      partialCreditPoints: 1.5,
-      partialCredits: { "quiz-prior": 1, "quiz-posterior": 0.5 },
+      partialCreditPoints: 1,
+      partialCredits: { "quiz-prior": 1 },
       timing: { totalMs: 1200, perQuestionMs: { "quiz-prior": 600, "quiz-posterior": 600 } },
       flaggedQuestionIds: ["quiz-posterior"],
       pendingGradeQuestionIds: ["quiz-posterior"],
@@ -136,9 +170,9 @@ describe("native OpenUI semantic actions", () => {
       topic: "Bayes quiz",
       score: 1,
       totalQuestions: 2,
-      answers: { "quiz-prior": "A belief.", "quiz-posterior": "Evidence." },
-      partialCreditPoints: 1.5,
-      partialCredits: { "quiz-prior": 1, "quiz-posterior": 0.5 },
+      answers: { "quiz-prior": "before", "quiz-posterior": "Evidence." },
+      partialCreditPoints: 1,
+      partialCredits: { "quiz-prior": 1 },
       timing: { totalMs: 1200, perQuestionMs: { "quiz-prior": 600, "quiz-posterior": 600 } },
       flaggedQuestionIds: ["quiz-posterior"],
       pendingGradeQuestionIds: ["quiz-posterior"],
