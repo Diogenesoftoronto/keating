@@ -1,0 +1,265 @@
+import { describe, expect, test } from "bun:test";
+import {
+  checkGameContent, gameItemsOf, gameSourceLabel, mergeGameContent, registerGameContentSource, registeredGameContent, type GameContent,
+} from "../keating/arcade/content";
+import { codeFaults, lineFaults } from "../keating/arcade/code-faults";
+import { ARCADE_DEMOS } from "../keating/arcade/demo-content";
+import { SKILL_BY_KIND, choiceFromQuestion, dueCardCount, gameContentFromDeck, gameContentFromLesson } from "../keating/arcade/lesson-content";
+import type { FlashcardDeck } from "../keating/flashcard-types";
+import type { HabitLesson } from "../keating/habits/lesson";
+import { recessDollarsBalanced, recessPlainText, recessQuestionCandidates } from "../keating/habits/recess-lesson";
+import { initialSrsState } from "../keating/srs";
+
+const cells: HabitLesson = [
+  { role: "learner", text: "What is the difference between mitosis and meiosis?" },
+  { role: "tutor", text: "**Mitosis** produces two identical daughter cells, whereas **meiosis** produces four genetically different gametes.\n\nMitosis happens in four stages:\n\n1. **Prophase** condenses the chromosomes.\n2. **Metaphase** lines the chromosomes up in the middle.\n3. **Anaphase** pulls the sister chromatids apart.\n4. **Telophase** forms two new nuclei.\n\nYour body uses mitosis for growth and repair, for example healing a cut. Meiosis makes sex cells, for example sperm and egg cells." },
+  { role: "learner", text: "Why are the gametes different from each other?" },
+  { role: "tutor", text: "Gametes differ because **crossing over** swaps DNA between paired chromosomes. Meiosis halves the chromosome number, so a fertilised egg ends up with a full set. Prophase, metaphase and anaphase all happen in meiosis too, but twice. A common mistake is to think meiosis copies cells; it is not copying but reshuffling." },
+];
+
+const chainRule: HabitLesson = [
+  { role: "learner", text: "Can you explain the chain rule? I keep getting derivatives of nested functions wrong." },
+  { role: "tutor", text: "The **chain rule** tells you how to differentiate a *composition* of functions. If $y = f(g(x))$, then\n\n$$\\frac{dy}{dx} = f'(g(x)) \\cdot g'(x)$$\n\nThink of it as: differentiate the **outer function**, leave the inside alone, then multiply by the derivative of the **inner function**.\n\nA common mistake is to forget the inner derivative. For $\\sin(3x)$ the derivative is not $\\cos(3x)$ but $3\\cos(3x)$." },
+  { role: "learner", text: "So for (x^2+1)^5 I would get 5(x^2+1)^4 times 2x?" },
+  { role: "tutor", text: "Exactly right. The outer function is $u^5$, whose derivative is $5u^4$. The inner function is $u = x^2 + 1$, whose derivative is $2x$. Multiply them: $10x(x^2+1)^4$.\n\nA **composition** is just a function inside another function. You are applying the chain rule correctly now." },
+];
+
+const plain = (text: string) => recessPlainText(text).toLowerCase();
+
+describe("game content from a chat", () => {
+  test("a taught procedure arrives as one whole sequence, cited to the turn that taught it", () => {
+    const content = gameContentFromLesson(cells)!;
+    expect(content.origin).toBe("chat");
+    expect(content.topic).toBe("Mitosis and meiosis");
+    const [stages] = gameItemsOf(content, "sequence");
+    expect(stages.steps.map(plain)).toEqual([
+      "prophase condenses the chromosomes", "metaphase lines the chromosomes up in the middle",
+      "anaphase pulls the sister chromatids apart", "telophase forms two new nuclei",
+    ]);
+    expect(stages.prompt).toBe("Mitosis happens in four stages");
+    expect(stages.skill).toBe("ordering");
+    expect(stages.source).toMatchObject({ turn: 1 });
+    expect(recessPlainText(cells[1].text)).toContain(stages.source!.quote!);
+  });
+
+  test("a lesson with no list still offers the order a sentence states", () => {
+    const [told] = gameItemsOf(gameContentFromLesson(chainRule)!, "sequence");
+    expect(told.steps.map(plain)).toEqual([
+      "differentiate the outer function", "leave the inside alone", "multiply by the derivative of the inner function",
+    ]);
+    expect(told.prompt).toBe("Think of it as");
+  });
+
+  test("dated events become a timeline without their dates", () => {
+    const [events] = gameItemsOf(gameContentFromLesson([
+      { role: "learner", text: "Walk me through the French Revolution" },
+      { role: "tutor", text: "The **monarchy** was bankrupt. In 1792, France became a republic. In May 1789, the Estates-General met at Versailles. In July 1789 a Paris crowd stormed the Bastille. In 1799 Napoleon seized power in a coup." },
+    ])!, "sequence");
+    expect(events.prompt).toBe("In the order they happened");
+    expect(events.steps).toEqual([
+      "The Estates-General met at Versailles", "A Paris crowd stormed the Bastille", "France became a republic", "Napoleon seized power in a coup",
+    ]);
+  });
+
+  test("claims keep the tutor's sentence and change one idea in each false version", () => {
+    const content = gameContentFromLesson(cells)!;
+    const claims = gameItemsOf(content, "claim");
+    expect(claims.length).toBeGreaterThanOrEqual(4);
+    for (const claim of claims) {
+      expect(recessPlainText(cells.filter(turn => turn.role === "tutor").map(turn => turn.text).join(" "))).toContain(recessPlainText(claim.truth));
+      expect(claim.falsehoods.length).toBeGreaterThanOrEqual(1);
+      expect(claim.falsehoods.length).toBeLessThanOrEqual(3);
+      for (const lie of claim.falsehoods) {
+        expect(plain(lie)).not.toBe(plain(claim.truth));
+        expect(recessDollarsBalanced(lie)).toBe(true);
+        // One idea changed: the lie is about as long as the truth, never a different sentence.
+        expect(Math.abs(lie.length - claim.truth.length)).toBeLessThan(24);
+      }
+      expect(claim.source).toBeDefined();
+    }
+    // The two sides the lesson set against each other change places: the most believable corruptions.
+    const contrast = claims.find(claim => claim.truth.startsWith("**Mitosis** produces"))!;
+    expect(contrast.falsehoods.slice(0, 2)).toEqual([
+      "**Mitosis** produces two different daughter cells, whereas **meiosis** produces four genetically identical gametes.",
+      "**Meiosis** produces two identical daughter cells, whereas **mitosis** produces four genetically different gametes.",
+    ]);
+    // What one listed stage does is said of another.
+    expect(claims.find(claim => claim.truth.startsWith("**Metaphase** lines"))!.falsehoods).toContain("**Anaphase** lines the chromosomes up in the middle.");
+  });
+
+  test("code in the lesson yields lines changed the way real bugs change them", () => {
+    const code = "async function loadUser(id) {\n  const response = await fetch(`/users/${id}`);\n  if (!response.ok) {\n    throw new Error(\"not > found\");\n  }\n  return response.json();\n}";
+    const content = gameContentFromLesson([
+      { role: "learner", text: "How do I fetch in JavaScript?" },
+      { role: "tutor", text: `An **async function** always returns a **promise**.\n\n\`\`\`js\n${code}\n\`\`\`` },
+    ])!;
+    const faults = gameItemsOf(content, "fault");
+    expect(faults.map(fault => [fault.wrong, fault.lines[fault.wrong].trim()])).toEqual([
+      [1, "const response = fetch(`/users/${id}`);"], [2, "if (response.ok) {"], [5, "response.json();"],
+    ]);
+    for (const fault of faults) {
+      expect(fault).toMatchObject({ format: "code", prompt: "`loadUser`, from the lesson", source: { turn: 1 } });
+      expect(fault.lines.with(fault.wrong, fault.fix).join("\n")).toBe(code);
+    }
+    // Two lines is a snippet, not a listing to search.
+    expect(codeFaults("let low = 0;\nlow += 1;")).toEqual([]);
+    // Nothing inside a string or a comment is a bug.
+    expect(lineFaults('print("a < b and c")  # x == 1')).toEqual([]);
+  });
+
+  test("a vocabulary lesson yields pairs, and statements that match a word with the wrong meaning", () => {
+    const content = gameContentFromLesson([
+      { role: "learner", text: "Teach me some Spanish greetings" },
+      { role: "tutor", text: "Here are the essentials:\n\n- *hola* — hello\n- *adiós* — goodbye\n- *gracias* — thank you" },
+    ])!;
+    expect(gameItemsOf(content, "pair").map(pair => [pair.cue, pair.answer])).toEqual([["*hola*", "hello"], ["*adiós*", "goodbye"], ["*gracias*", "thank you"]]);
+    const [hola] = gameItemsOf(content, "claim");
+    expect(hola).toMatchObject({ truth: "*hola*: hello", falsehoods: ["*hola*: goodbye", "*hola*: thank you"] });
+  });
+
+  test("praise and pointers are never offered as claims about the subject", () => {
+    const truths = gameItemsOf(gameContentFromLesson(chainRule)!, "claim").map(claim => claim.truth);
+    expect(truths.some(truth => /^You are applying/.test(truth))).toBe(false);
+    expect(truths.some(truth => /^Multiply them/.test(truth))).toBe(false);
+    expect(truths).toContain("The outer function is $u^5$, whose derivative is $5u^4$.");
+  });
+
+  test("every Recess question becomes a choice with its kind's skill, except pictures and true-or-false", () => {
+    const content = gameContentFromLesson(cells)!;
+    const choices = gameItemsOf(content, "choice");
+    const candidates = recessQuestionCandidates(cells).filter(question => question.kind !== "truefalse");
+    expect(choices.map(choice => choice.id)).toEqual(candidates.map(question => question.id));
+    for (const choice of choices) {
+      const question = candidates.find(item => item.id === choice.id)!;
+      expect([choice.answer, ...choice.distractors]).toEqual([...question.a]);
+      expect(choice.skill).toBe(SKILL_BY_KIND[question.kind]);
+    }
+    expect(new Set(choices.map(choice => choice.skill))).toEqual(new Set(["recall", "ordering", "discrimination", "transfer"]));
+    expect(choiceFromQuestion({ q: "True or false: x", kind: "truefalse", a: ["True", "False"] })).toBeNull();
+    expect(choiceFromQuestion({ q: "What colour is it?", a: ["Blue", "Red"], image: { id: "i", alt: "", src: "data:," } })).toBeNull();
+  });
+
+  test("the same chat always yields the same content, and extra questions join it once", () => {
+    const first = gameContentFromLesson(cells)!, again = gameContentFromLesson(cells)!;
+    expect(again).toEqual(first);
+    const extra = { q: "Which phase comes last in mitosis?", a: ["Telophase", "Prophase", "Anaphase"], kind: "order" as const, id: "model_1" };
+    const more = gameContentFromLesson(cells, { questions: [extra, extra] })!;
+    expect(more.items.length).toBe(first.items.length + 1);
+    expect(more.id).not.toBe(first.id);
+    expect(new Set(more.items.map(item => item.id)).size).toBe(more.items.length);
+  });
+
+  test("a chat that has taught nothing yet has no content", () => {
+    expect(gameContentFromLesson([])).toBeNull();
+    expect(gameContentFromLesson([{ role: "learner", text: "hello" }])).toBeNull();
+  });
+});
+
+describe("game content from a deck", () => {
+  const now = 1_800_000_000_000;
+  const card = (id: string, front: string, back: string, dueAt: number) => ({ id, front, back, srs: { ...initialSrsState(now), dueAt }, createdAt: now, updatedAt: now });
+  const deck: FlashcardDeck = {
+    id: "d1", topic: "Spanish", slug: "greetings", title: "Greetings", createdAt: now, updatedAt: now,
+    cards: [
+      card("later", "adiós", "goodbye", now + 86_400_000),
+      card("due", "hola", "hello", now - 1000),
+      card("overdue", "gracias", "thank you", now - 86_400_000),
+      card("html", "<b>por favor</b>", "please", now - 5),
+      card("long", "Explain the subjunctive", "x".repeat(200), now - 5),
+    ],
+  };
+
+  test("due cards come first, soonest due first, and cards a playing card cannot hold stay in the deck", () => {
+    const content = gameContentFromDeck(deck, now)!;
+    expect(content).toMatchObject({ id: "deck:d1", origin: "deck", topic: "Spanish", title: "Greetings" });
+    expect(gameItemsOf(content, "pair").map(pair => [pair.cue, pair.answer])).toEqual([["gracias", "thank you"], ["hola", "hello"], ["adiós", "goodbye"]]);
+    expect(dueCardCount([deck], now)).toBe(4);
+    expect(gameContentFromDeck({ ...deck, cards: [] }, now)).toBeNull();
+    // Every card also reads as a printed line, right or matched with another card's answer.
+    expect(gameItemsOf(content, "claim").map(claim => [claim.truth, claim.falsehoods])).toEqual([
+      ["gracias: thank you", ["gracias: goodbye", "gracias: hello"]], ["hola: hello", ["hola: goodbye", "hola: thank you"]],
+      ["adiós: goodbye", ["adiós: thank you", "adiós: hello"]],
+    ]);
+  });
+});
+
+describe("the content contract", () => {
+  test("the authored demos are valid as written, and each feeds every game", () => {
+    for (const demo of ARCADE_DEMOS) {
+      expect(checkGameContent(demo)).toEqual(demo);
+      for (const type of ["sequence", "claim", "choice", "pair"] as const) expect(gameItemsOf(demo, type).length).toBeGreaterThanOrEqual(3);
+      for (const item of demo.items) for (const text of Object.values(item).filter((value): value is string => typeof value === "string")) {
+        expect(recessDollarsBalanced(text)).toBe(true);
+      }
+    }
+    const repository = ARCADE_DEMOS.find(demo => demo.id === "demo:binary-search")!;
+    const faults = gameItemsOf(repository, "fault");
+    expect(faults.length).toBeGreaterThanOrEqual(3);
+    for (const fault of faults) {
+      expect(fault.source?.path).toBe("src/search/binary-search.ts");
+      expect(fault.lines.length).toBe(fault.source!.lines![1] - fault.source!.lines![0] + 1);
+      expect(fault.lines[fault.wrong]).not.toBe(fault.fix);
+    }
+  });
+
+  test("items from outside are checked: malformed, ambiguous and repeated ones are dropped, never repaired", () => {
+    const content = checkGameContent({
+      id: "repo:1", title: "Auth flow", topic: "Auth", origin: "repository",
+      items: [
+        { type: "sequence", id: "s1", skill: "ordering", prompt: "Login", steps: ["a", "b", "c"], decoys: ["b", "z"], stepSources: [{ path: "a.ts", lines: [1, 2] }, null, { path: "c.ts", lines: [9, 3] }] },
+        { type: "sequence", id: "s2", skill: "ordering", prompt: "Too short", steps: ["a", "b"] },
+        { type: "sequence", id: "s3", skill: "ordering", prompt: "Repeats", steps: ["a", "A ", "c"] },
+        { type: "fault", id: "f1", skill: "discrimination", format: "code", lines: ["x = 1", "y = 3"], wrong: 1, fix: "y = 2", firstLine: 10, source: { path: "m.ts", lines: [10, 11], turn: -1 } },
+        { type: "fault", id: "f2", skill: "discrimination", lines: ["x = 1", "y = 2"], wrong: 5, fix: "y = 3" },
+        { type: "fault", id: "f3", skill: "discrimination", lines: ["x = 1", "y = 2"], wrong: 1, fix: "y = 2" },
+        { type: "choice", id: "c1", skill: "recall", prompt: "Q", answer: "A", distractors: ["B", "a"] },
+        { type: "choice", id: "c2", skill: "recall", prompt: "Q", answer: "A", distractors: ["B"], kind: "name" },
+        { type: "choice", id: "c2", skill: "recall", prompt: "Again", answer: "A", distractors: ["B"] },
+        { type: "claim", id: "k1", skill: "sorcery", truth: "T", falsehoods: ["F"] },
+        { type: "pair", id: "p1", skill: "recall", cue: "cue", answer: "" },
+        { type: "riddle", id: "r1", skill: "recall" },
+        null,
+      ],
+    })!;
+    expect(content.items.map(item => item.id)).toEqual(["s1", "f1", "c2"]);
+    const [sequence] = gameItemsOf(content, "sequence");
+    // A decoy that is really a step is removed; a backwards line range is not a source.
+    expect(sequence.decoys).toEqual(["z"]);
+    expect(sequence.stepSources).toEqual([{ path: "a.ts", lines: [1, 2] }, undefined, { path: "c.ts" }]);
+    expect(gameItemsOf(content, "fault")[0]).toMatchObject({ format: "code", firstLine: 10, source: { path: "m.ts", lines: [10, 11] } });
+    expect(gameItemsOf(content, "fault")[0].source).not.toHaveProperty("turn");
+    expect(gameItemsOf(content, "choice")[0].prompt).toBe("Q");
+    expect(checkGameContent({ id: "x", title: "t", topic: "t", origin: "repository", items: [] })).toBeNull();
+    expect(checkGameContent({ id: "x", title: "t", topic: "t", origin: "elsewhere", items: content.items })).toBeNull();
+    expect(checkGameContent(null)).toBeNull();
+  });
+
+  test("a source reads as a file and its lines, or as the quoted words", () => {
+    expect(gameSourceLabel({ path: "src/a.ts", lines: [12, 18] })).toBe("src/a.ts:12–18");
+    expect(gameSourceLabel({ path: "src/a.ts", lines: [7, 7] })).toBe("src/a.ts:7");
+    expect(gameSourceLabel({ path: "src/a.ts" })).toBe("src/a.ts");
+    expect(gameSourceLabel({ turn: 1, quote: "Prophase condenses the chromosomes." })).toBe("Prophase condenses the chromosomes.");
+    expect(gameSourceLabel(undefined)).toBeNull();
+  });
+
+  test("another feature's lesson joins a chat's own content through a registered source", () => {
+    const repository: GameContent = { ...ARCADE_DEMOS[2], id: "repo:demo", origin: "repository" };
+    const calls: (string | undefined)[] = [];
+    const remove = registerGameContentSource(context => { calls.push(context.sessionId); return context.sessionId === "s1" ? repository : null; });
+    const broken = registerGameContentSource(() => { throw new Error("offline"); });
+    try {
+      expect(registeredGameContent({ sessionId: "s2", lesson: [] })).toEqual([]);
+      const [found] = registeredGameContent({ sessionId: "s1", lesson: [] });
+      expect(found.id).toBe("repo:demo");
+      const chat = gameContentFromLesson(cells)!;
+      const merged = mergeGameContent(chat, found, found);
+      expect(merged).toMatchObject({ id: chat.id, origin: "chat", title: chat.title });
+      expect(merged.items.length).toBe(chat.items.length + repository.items.length);
+      expect(calls).toEqual(["s2", "s1"]);
+    } finally {
+      remove();
+      broken();
+    }
+    expect(registeredGameContent({ sessionId: "s1", lesson: [] })).toEqual([]);
+  });
+});
