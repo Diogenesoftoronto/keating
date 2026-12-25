@@ -1,6 +1,6 @@
 import type { RecessQuestionKind } from "../../components/recess/types";
 import { gameItemsOf, textKey, type GameContent, type GameSkill, type GameSource } from "./content";
-import { onlyChange } from "./marks";
+import { GAP, lineGap } from "./marks";
 import { randomInt, roundRng, shuffled } from "./rng";
 import {
   adaptDifficulty, answerPoints, plainLength, startDifficulty,
@@ -29,7 +29,6 @@ const SLACK = [0, 2, 1, 1, 0, 0];
 /** At the top level some bites come too quickly to be mended in turn; smoke is for those. */
 const QUICK_BITE = 0.3;
 const BITES = [[], [1, 1, 2], [1, 2, 2], [2, 2, 3], [2, 3, 3], [2, 3, 3]];
-const GAP = "____";
 
 export interface MothCard {
   itemId: string;
@@ -147,14 +146,10 @@ export function mothCards(content: GameContent): MothCard[] {
   const paired = new Set(pairs.map(pair => `${pair.id}:line`));
   for (const claim of gameItemsOf(content, "claim")) {
     if (paired.has(claim.id) || claim.format === "code") continue;
-    const changes = claim.falsehoods.map(falsehood => onlyChange(falsehood, claim.truth)).filter(change => change !== null);
-    const [first] = changes;
-    if (!first || plainLength(first.before + first.after) < 12 || first.add.trim().split(/\s+/).length > 5) continue;
-    const [lead, tail] = [/^\s*/.exec(first.add)![0], /\s*$/.exec(first.add)![0]];
-    add({
-      ...from(claim), kind: "cloze", cue: `${first.before}${lead}${GAP}${tail}${first.after}`, answer: first.add.trim(),
-      decoys: changes.filter(change => change.before === first.before && change.after === first.after).map(change => change.cut.trim()),
-    });
+    const gaps = claim.falsehoods.map(falsehood => lineGap(falsehood, claim.truth)).filter(gap => gap !== null);
+    const [first] = gaps;
+    if (!first || first.answer.split(/\s+/).length > 5) continue;
+    add({ ...from(claim), kind: "cloze", cue: first.line, answer: first.answer, decoys: gaps.filter(gap => gap.line === first.line).map(gap => gap.wrong) });
   }
   return cards;
 }

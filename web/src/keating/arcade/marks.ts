@@ -51,12 +51,26 @@ function joinNear(marks: readonly ProofMark[]): ProofMark[] {
   return out;
 }
 
-/** The one place two versions of a line differ, or null when they differ in several places or in length only. */
-export function onlyChange(printed: string, right: string): { before: string; cut: string; add: string; after: string } | null {
+/** Where the words were. */
+export const GAP = "____";
+
+export interface LineGap {
+  /** The right line with `____` in place of the words that were changed. */
+  line: string;
+  answer: string;
+  wrong: string;
+}
+
+/**
+ * The right line with a hole where a wrong version differs from it. Null when the two differ in several
+ * places or by a word left out, and when so little is left around the hole that it asks nothing.
+ */
+export function lineGap(printed: string, right: string): LineGap | null {
   const marks = proofMarks(printed, right);
   const changes = marks.filter(mark => mark.same === undefined);
-  if (changes.length !== 1 || !changes[0].cut?.trim() || !changes[0].add?.trim()) return null;
-  const at = marks.indexOf(changes[0]);
-  const same = (list: readonly ProofMark[]) => list.map(mark => mark.same).join("");
-  return { before: same(marks.slice(0, at)), cut: changes[0].cut, add: changes[0].add, after: same(marks.slice(at + 1)) };
+  const [change] = changes;
+  if (changes.length !== 1 || !change.cut?.trim() || !change.add?.trim()) return null;
+  const line = marks.map(mark => mark.same ?? change.add!.replace(/\S(?:[\s\S]*\S)?/, GAP)).join("");
+  if (line.replace(GAP, "").replace(/[^\p{L}\p{N}]/gu, "").length < 10) return null;
+  return { line, answer: change.add.trim(), wrong: change.cut.trim() };
 }

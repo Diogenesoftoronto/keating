@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import type { GameChoice, GameContent, GameFault, GameItem } from "../keating/arcade/content";
 import { ARCADE_DEMOS } from "../keating/arcade/demo-content";
-import { onlyChange, proofMarks } from "../keating/arcade/marks";
+import { lineGap, proofMarks } from "../keating/arcade/marks";
 import {
   MISPRINT_INK, MISPRINT_PAPER, createMisprint, misprintAdvance, misprintFeed, misprintHud, misprintMark, misprintNext, misprintReady,
   misprintStrike, misprintSummary, printFromChoice, printTexts, type MisprintState,
@@ -43,9 +43,16 @@ describe("Proof marks", () => {
 
   test("a word added or left out is a mark with only one side", () => {
     expect(proofMarks("const a = load();", "const a = await load();")).toContainEqual({ add: "await " });
-    expect(onlyChange("const a = load();", "const a = await load();")).toBeNull();
-    expect(onlyChange("It halves the number", "It doubles the number")).toEqual({ before: "It ", cut: "halves", add: "doubles", after: " the number" });
-    expect(onlyChange("less heat, more light", "more heat, less light")).toBeNull();
+  });
+
+  test("a single change leaves a line with a hole in it, spaced as it was", () => {
+    expect(lineGap("Meiosis doubles the number", "Meiosis halves the number")).toEqual({ line: "Meiosis ____ the number", answer: "halves", wrong: "doubles" });
+    expect(lineGap("The current is different everywhere", "The current is the same everywhere")).toMatchObject({ line: "The current is ____ everywhere", answer: "the same" });
+    expect(lineGap("It pulls the chromatids together.", "It pulls the chromatids apart.")!.line).toBe("It pulls the chromatids ____.");
+    // Two changes, a word left out, or nothing around the hole: there is no one gap to fill.
+    expect(lineGap("less heat, more light", "more heat, less light")).toBeNull();
+    expect(lineGap("const total = load();", "const total = await load();")).toBeNull();
+    expect(lineGap("$2x = 4$", "$3x = 4$")).toBeNull();
   });
 });
 
