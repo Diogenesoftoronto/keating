@@ -18,6 +18,7 @@ export * from "./portable.js";
 export * from "./pursuit.js";
 export * from "./rendering.js";
 export * from "./sessions.js";
+export * from "./source-citation.js";
 export * from "./srs.js";
 export * from "./stream.js";
 export * from "./ui.js";

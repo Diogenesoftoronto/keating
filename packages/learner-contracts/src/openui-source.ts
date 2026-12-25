@@ -1,4 +1,5 @@
 import { checkedMathQuestion } from "./math-question.js";
+import { readSourceCitations } from "./source-citation.js";
 import {
   UI_CONTRACT_VERSION,
   MIN_EXAM_QUESTIONS,
@@ -587,6 +588,7 @@ function question(parent: string, value: unknown, index: number, quiz = false): 
   const rawCorrectAnswers = ordering ? undefined : textArray(item.correctAnswers);
   const rawCorrectAnswer = optionalText(item.correctAnswer);
   const math = item.mathProblem !== undefined ? checkedMathQuestion(item.mathProblem, rawCorrectAnswer ?? "") : undefined;
+  const citations = readSourceCitations(item.citations);
   return {
     id,
     prompt: math?.question ?? text(item.question, "Question"),
@@ -614,6 +616,7 @@ function question(parent: string, value: unknown, index: number, quiz = false): 
     ...(numberValue(item.min) !== undefined ? { min: numberValue(item.min) } : {}),
     ...(numberValue(item.max) !== undefined ? { max: numberValue(item.max) } : {}),
     ...(numberValue(item.step) !== undefined ? { step: numberValue(item.step) } : {}),
+    ...(citations.length ? { citations } : {}),
   };
 }
 

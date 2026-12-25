@@ -5,6 +5,7 @@ import { useKeatingUiSettings } from "../../hooks/use-ui-settings";
 import { playReviewSound, ratingSound } from "../../components/flashcards/review-feedback";
 import { IconButton } from "../../design-system/kit";
 import { LessonFrame, LessonCallout, LessonScore } from "../../components/lesson/LessonFrame";
+import { SourceCitations } from "../../components/lesson/SourceCitations";
 import { LessonSlider } from "../../components/lesson/LessonSlider";
 import { Meter } from "../../design-system/charts";
 import { questionResponse as responseForQuestion } from "@keating/learner-contracts";
@@ -239,6 +240,7 @@ export function Question({ node, receipt, disabled, onAction, groupResponse, hid
 						: <textarea aria-label="Your answer" disabled={disabled || completed} value={answer} onChange={(event) => setAnswer(event.currentTarget.value)} placeholder="Type your answer" />}
 		{node.hint ? <details className="shared-activity__hint" onToggle={(event) => { if (event.currentTarget.open) onHint?.(); }}><summary onClick={onHint}><KeatingGlyph name="bulb" size={15} />Hint</summary><p>{node.hint}</p></details> : null}
 		{completed ? !hideSubmit ? <p role="status" className="lesson-status" data-tone="ok">Answer saved.</p> : null : !hideSubmit ? <button className="shared-activity__primary" type="button" disabled={disabled || !ready} onClick={submit}>Send answer <KeatingGlyph name="send" size={17} /></button> : null}
+		{completed ? <SourceCitations citations={node.citations} /> : null}
 	</fieldset>;
 }
 
@@ -671,7 +673,7 @@ function Quiz({ documentId, documentRevision, node, receipt, disabled, onAction 
 			{timedOut.includes(current.id) ? <p role="status" className="lesson-status" data-tone="bad">Time ran out here — you can still answer it.</p> : null}
 			{flagged.includes(current.id) ? <p role="status" className="lesson-status" data-tone="warn">Flagged for review.</p> : null}
 			<div className="shared-activity__round" key={current.id} onPointerDownCapture={prediction.touch} onKeyDownCapture={prediction.touch} onInputCapture={prediction.touch}><Question node={current} disabled={locked} hideSubmit groupResponse={responses[current.id]} onResponseChange={update} onHint={() => prediction.hint(current.id)} checked={checked} onAdvance={checkOrAdvance} /></div>
-			{checked && <div className="lesson-feedback" role="status" data-result={credit === 1 ? "correct" : "wrong"}><KeatingGlyph name={credit === 1 ? "check" : "x"} size={14}/><b>{credit === 1 ? "Correct" : "Not quite"}.</b> {current.explanation}</div>}
+			{checked && <div className="lesson-feedback" role="status" data-result={credit === 1 ? "correct" : "wrong"}><KeatingGlyph name={credit === 1 ? "check" : "x"} size={14}/><b>{credit === 1 ? "Correct" : "Not quite"}.</b> {current.explanation}<SourceCitations citations={current.citations} /></div>}
 			<div className="shared-activity__nav">
 				<button className="shared-activity__quiet" data-icon type="button" disabled={locked || index === 0} onClick={() => goTo(index - 1)} aria-label="Previous question"><KeatingGlyph name="left" size={18} /></button>
 				<button className="shared-activity__quiet" data-icon type="button" disabled={locked} onClick={toggleFlag} aria-label={flagged.includes(current.id) ? "Unflag" : "Flag for review"} aria-pressed={flagged.includes(current.id)}><KeatingGlyph name="flag" size={18} /></button>
