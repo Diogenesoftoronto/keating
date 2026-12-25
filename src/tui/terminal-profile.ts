@@ -6,6 +6,7 @@ import {
   type TerminalDesignProfile,
   type TerminalGlyphMode,
 } from "./design-contract.js";
+import { createTuiPalette, type TuiPalette } from "./palette.js";
 
 export type TerminalEnvironment = Readonly<Record<string, string | undefined>>;
 
@@ -21,6 +22,8 @@ export interface TuiTerminalMarks {
 export interface TuiPresentationProfile {
   theme: DesignThemeName;
   design: TerminalDesignProfile;
+  /** Colour roles for this theme at this colour depth. */
+  palette: TuiPalette;
   marks: TuiTerminalMarks;
 }
 
@@ -71,10 +74,12 @@ export function createTuiPresentationProfile(
 ): TuiPresentationProfile {
   const theme = detectTerminalTheme(env);
   const glyphMode = detectTerminalGlyphMode(env);
-  const design = terminalDesignProfile(theme, detectTerminalColorMode(env), glyphMode);
+  const colorMode = detectTerminalColorMode(env);
+  const design = terminalDesignProfile(theme, colorMode, glyphMode);
   return {
     theme,
     design,
+    palette: createTuiPalette(theme, colorMode),
     marks: glyphMode === "ascii"
       ? { user: ">", assistant: "K", tool: "->", artifact: "#", notice: ".", error: "X" }
       : { user: ">", assistant: "◆", tool: "→", artifact: "▣", notice: "·", error: design.states.error.glyph },
