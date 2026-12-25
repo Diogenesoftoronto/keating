@@ -108,6 +108,15 @@ export const TOOL_REGISTRATION_ORDER = [
   "workspace_change",
   "evaluate_teaching",
   "request_teaching_improvement",
+  // Only in a conversation about a repository (codebase/tutor.ts).
+  "current_view",
+  "search_code",
+  "read_code",
+  "trace_code",
+  "show_code",
+  "start_practice",
+  "learner_progress",
+  "read_change",
 ] as const;
 
 const rawToolExecutions = new WeakMap<
@@ -179,8 +188,13 @@ export async function createKeatingTools(
     );
   }
 
-  if (!security) return tools;
-  return tools.map((tool) => {
+  const source = options.source;
+  const callable = source
+    ? [...source.tools(), ...tools.filter((tool) => source.keeps.includes(tool.name))]
+    : tools;
+
+  if (!security) return callable;
+  return callable.map((tool) => {
     if (!tool.execute) return tool;
     const execute = tool.execute.bind(tool) as (
       ...args: any[]

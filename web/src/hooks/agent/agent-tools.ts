@@ -54,6 +54,7 @@ export function createToolOptions(
   return {
     agentRuntime,
     course: courseContext,
+    source: refs.document?.source,
     webSearch: {
       search: searchWithConfiguredProvider,
     },

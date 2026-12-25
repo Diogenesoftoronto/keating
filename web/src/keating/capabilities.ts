@@ -49,6 +49,15 @@ export const BASELINE_TEACHING_TOOLS = new Set([
   "knowledge_sources",
   "knowledge_read_resource",
   "knowledge_call_tool",
+  // Created only for a conversation about a repository.
+  "current_view",
+  "search_code",
+  "read_code",
+  "trace_code",
+  "show_code",
+  "start_practice",
+  "learner_progress",
+  "read_change",
 ]);
 
 const TOOL_NAMES: Record<KeatingCapabilityId, string[]> = {
