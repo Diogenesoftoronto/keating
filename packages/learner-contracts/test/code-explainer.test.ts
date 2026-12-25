@@ -84,7 +84,7 @@ describe("code explainer spec", () => {
     ["a path that climbs out of the repository", (value) => { value.files[0].path = "../../etc/passwd"; }, "files[0].path must be a path relative to the repository root"],
     ["an absolute path", (value) => { value.paths[0] = "/etc/passwd"; }, "paths[0] must be a path relative to the repository root"],
     ["a script address for the repository", (value) => { value.repo = { name: "x", url: "javascript:alert(1)" }; }, "repo.url must be an https address."],
-    ["overlapping excerpts of one file", (value) => { value.files.push({ path: "src/server.ts", language: "typescript", source: "a\nb", startLine: 120 }); }, 'files[3] repeats lines of "src/server.ts" that another entry already holds.'],
+    ["excerpts that disagree about a line", (value) => { value.files.push({ path: "src/server.ts", language: "typescript", source: "a\nb", startLine: 120 }); }, 'files[3] gives line 120 of "src/server.ts" a different text than another entry does.'],
     ["a binary file", (value) => { value.files[1].source = "PNG\u0000"; }, "files[1].source is not a text file."],
     ["text with hidden direction controls", (value) => { value.scenes[0].title = "gate\u202eetag"; }, "scenes[0].title contains characters that cannot be shown."],
     ["repeated scene ids", (value) => { value.scenes[1].id = "scene-0"; }, 'scenes[1].id repeats "scene-0".'],
@@ -117,8 +117,6 @@ describe("code explainer spec", () => {
       value.files[0].source = numbered(200);
       value.scenes[6].layout.code = { path: "src/gate.ts", startLine: 1, endLine: 200 };
     })).toContain(`shows 200 lines; the limit is ${limits.windowLines}.`);
-    expect(issues((value) => { value.files[1].source = `short\n${"x".repeat(limits.windowLineCharacters + 1)}\n${numbered(20)}`; value.scenes[2].layout.startLine = 101; }))
-      .toContain('shows line 102 of "src/server.ts", which is longer than');
   });
 
   test("reports a bounded number of short issues for hopeless input", () => {
@@ -146,6 +144,13 @@ describe("code explainer outline", () => {
     expect(validateCodeExplainerOutline(outline(), files())).toBe(true);
   });
 
+  test("accepts excerpts that overlap, and ids minted from paths", () => {
+    const value = outline();
+    value.steps[1]!.id = "entry:src/server.ts#listen";
+    const overlapping = [...files(), { path: "src/server.ts", language: "typescript", source: numbered(20).split("\n").slice(15).join("\n"), startLine: 116 }];
+    expect(codeExplainerOutlineIssues(value, overlapping)).toEqual([]);
+  });
+
   test("a removed step reads its own lines from the old side", () => {
     const value = outline();
     value.steps = [{ title: "Gone", why: "It is no longer needed.", path: "src/gate.ts", startLine: 20, endLine: 30, change: "removed" }];
@@ -158,11 +163,11 @@ describe("code explainer outline", () => {
     const value: any = outline();
     value.steps[0].endLine = 60;
     value.steps[1].focus = [{ startLine: 90, endLine: 95 }];
-    value.steps[1].symbols = ["not a symbol"];
+    value.steps[1].symbols = [""];
     expect(codeExplainerOutlineIssues(value, files())).toEqual([
       'steps[0] asks for lines 1-60 of "src/gate.ts", but files only has lines 1-41.',
       "steps[1].focus[0] is lines 90-95, outside the step (lines 101-110).",
-      "steps[1].symbols[0] must be one identifier, such as parseOptions or Store.save.",
+      "steps[1].symbols[0] must be text.",
     ]);
   });
 });

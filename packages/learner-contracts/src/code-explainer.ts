@@ -32,8 +32,6 @@ export const CODE_EXPLAINER_LIMITS = {
   totalCharacters: 480_000,
   contextPaths: 400,
   windowLines: 80,
-  /** The longest line a pane may show. Longer ones wrap into a wall of text nobody can follow. */
-  windowLineCharacters: 400,
   nodes: 10,
   edges: 16,
   nodeLabel: 48,
@@ -41,8 +39,10 @@ export const CODE_EXPLAINER_LIMITS = {
   recapPoints: 5,
   recapPoint: 140,
   question: 220,
-  outlineSteps: 12,
-  outlineWhy: 600,
+  outlineSteps: 16,
+  /** Outlines come from other tools, so their text may run long; `outlineToSpec` trims it to what fits on screen. */
+  outlineLabel: 240,
+  outlineText: 2_000,
 } as const;
 
 export type CodeExplainerTheme = typeof CODE_EXPLAINER_THEMES[number];
@@ -192,10 +192,10 @@ export interface CodeExplainerSpec {
 
 /** One place to look at, in a tour of how something works or in a walk through a change. */
 export interface CodeExplainerOutlineStep extends CodeExplainerLineRange {
-  /** Defaults to `step-1`, `step-2` and so on. */
+  /** Becomes the id of this step's scene. Defaults to `step-1`, `step-2` and so on. */
   id?: string;
   title: string;
-  /** Why the learner is looking here, in one to three plain sentences. */
+  /** Why the learner is looking here, in one to three sentences. Code spans are fine. */
   why: string;
   path: string;
   /** Parts of the range to take in turn, each with an optional margin note. */
@@ -204,9 +204,9 @@ export interface CodeExplainerOutlineStep extends CodeExplainerLineRange {
   before?: CodeExplainerLineRange & { path: string };
   /** What happened here in a change. A removed step's own range is on the old side, so it needs no `before`. */
   change?: CodeExplainerChange;
-  /** Identifiers this step is about. The first one names it in diagrams. */
+  /** Names of what is defined here, the most important first. */
   symbols?: string[];
-  /** Calls or data that leave this step, for another step's id, path or symbol, or for something outside the outline. */
+  /** Calls or data that leave this step, to another step's id, path or symbol, or to something outside the outline. */
   edges?: Array<{ to: string; label?: string }>;
 }
 
@@ -267,7 +267,8 @@ export function findCodeExplainerFile(files: readonly CodeExplainerFile[], windo
 }
 
 const MAX_ISSUES = 24;
-const ID = /^[A-Za-z][A-Za-z0-9_-]{0,63}$/;
+// Wide enough for ids other tools mint from a path, such as `entry:src/main.ts#run`.
+const ID = /^[A-Za-z0-9][A-Za-z0-9._:/#@-]{0,127}$/;
 const LANGUAGE = /^[a-z0-9][a-z0-9+#.-]{0,23}$/;
 const COMMIT = /^[A-Za-z0-9][A-Za-z0-9._/-]{0,79}$/;
 const SYMBOL = /^[\p{L}\p{N}_$#@.:<>~!?*-]{1,80}$/u;
@@ -338,7 +339,7 @@ function checkOptionalText(report: Report, at: string, value: unknown, maximum: 
 
 function checkId(report: Report, at: string, value: unknown, taken: Set<string>): value is string {
   if (typeof value !== "string" || !ID.test(value)) {
-    report.add(at, "must start with a letter and use only letters, digits, - and _ (64 at most).");
+    report.add(at, "must start with a letter or digit and use only letters, digits and . _ : / # @ - (128 at most).");
     return false;
   }
   if (taken.has(value)) report.add(at, `repeats ${quote(value)}.`);
@@ -403,13 +404,7 @@ function checkWindow(report: Report, at: string, value: Record<string, unknown>,
     report.add(at, `shows ${count} lines; the limit is ${CODE_EXPLAINER_LIMITS.windowLines}.`);
     return null;
   }
-  const file = checkBundled(report, at, sources, window);
-  if (!file) return null;
-  const offset = range.startLine - (file.startLine ?? 1);
-  const long = codeExplainerSourceLines(file.source).slice(offset, offset + count)
-    .findIndex((line) => line.length > CODE_EXPLAINER_LIMITS.windowLineCharacters);
-  if (long >= 0) report.add(at, `shows line ${range.startLine + long} of ${quote(window.path)}, which is longer than ${CODE_EXPLAINER_LIMITS.windowLineCharacters} characters.`);
-  return window;
+  return checkBundled(report, at, sources, window) ? window : null;
 }
 
 function checkRevision(report: Report, at: string, value: unknown): "before" | undefined {
@@ -641,6 +636,16 @@ function checkChange(report: Report, at: string, value: unknown): void {
   if (!(CODE_EXPLAINER_CHANGES as readonly unknown[]).includes(value)) report.add(at, `must be ${CODE_EXPLAINER_CHANGES.join(", ")}.`);
 }
 
+/** Excerpts of one file may overlap, as neighbouring tour stops do, but they have to tell the same story. */
+function conflictingLine(left: CodeExplainerFile, right: CodeExplainerFile): number | undefined {
+  if (left.path !== right.path || left.revision !== right.revision) return undefined;
+  const [first, second] = [left, right].map((file) => ({ ...fileRange(file), lines: codeExplainerSourceLines(file.source) }));
+  for (let line = Math.max(first!.startLine, second!.startLine); line <= Math.min(first!.endLine, second!.endLine); line++) {
+    if (first!.lines[line - first!.startLine] !== second!.lines[line - second!.startLine]) return line;
+  }
+  return undefined;
+}
+
 function checkFiles(report: Report, value: unknown): CodeExplainerFile[] {
   if (!checkList(report, "files", value, 0, CODE_EXPLAINER_LIMITS.files)) return [];
   const files: CodeExplainerFile[] = [];
@@ -658,10 +663,8 @@ function checkFiles(report: Report, value: unknown): CodeExplainerFile[] {
     else total += file.source.length;
     if (report.issues.length > before) return;
     const candidate = file as unknown as CodeExplainerFile;
-    const range = fileRange(candidate);
-    const overlap = files.find((other) => other.path === candidate.path && other.revision === candidate.revision
-      && fileRange(other).startLine <= range.endLine && fileRange(other).endLine >= range.startLine);
-    if (overlap) report.add(at, `repeats lines of ${quote(candidate.path)} that another entry already holds.`);
+    const conflict = files.map((other) => conflictingLine(candidate, other)).find((line) => line !== undefined);
+    if (conflict !== undefined) report.add(at, `gives line ${conflict} of ${quote(candidate.path)} a different text than another entry does.`);
     else files.push(candidate);
   });
   if (total > CODE_EXPLAINER_LIMITS.totalCharacters) report.add("files", `hold ${total} characters in total; the limit is ${CODE_EXPLAINER_LIMITS.totalCharacters}.`);
@@ -669,9 +672,9 @@ function checkFiles(report: Report, value: unknown): CodeExplainerFile[] {
 }
 
 /** Checks what a spec and an outline have in common, and returns the context paths. */
-function checkHeader(report: Report, value: Record<string, unknown>): string[] {
-  checkText(report, "title", value.title, CODE_EXPLAINER_LIMITS.title);
-  checkOptionalText(report, "subtitle", value.subtitle, CODE_EXPLAINER_LIMITS.subtitle);
+function checkHeader(report: Report, value: Record<string, unknown>, limits: { title: number; subtitle: number }): string[] {
+  checkText(report, "title", value.title, limits.title);
+  checkOptionalText(report, "subtitle", value.subtitle, limits.subtitle, true);
   if (value.theme !== undefined && !(CODE_EXPLAINER_THEMES as readonly unknown[]).includes(value.theme)) {
     report.add("theme", `must be ${CODE_EXPLAINER_THEMES.join(" or ")}.`);
   }
@@ -693,7 +696,7 @@ export function codeExplainerSpecIssues(value: unknown): string[] {
   const report = createReport();
   if (!checkRecord(report, "The spec", value, SPEC_KEYS)) return report.issues;
   if (value.version !== CODE_EXPLAINER_VERSION) report.add("version", `must be ${CODE_EXPLAINER_VERSION}.`);
-  const paths = checkHeader(report, value);
+  const paths = checkHeader(report, value, CODE_EXPLAINER_LIMITS);
   const sources = sourcesOf(checkFiles(report, value.files), paths);
   if (!checkList(report, "scenes", value.scenes, 1, CODE_EXPLAINER_LIMITS.scenes)) return report.issues;
   const ids = new Set<string>();
@@ -727,7 +730,8 @@ export function codeExplainerOutlineIssues(value: unknown, files: unknown): stri
   const report = createReport();
   if (!checkRecord(report, "The outline", value, OUTLINE_KEYS)) return report.issues;
   if (value.kind !== "tour" && value.kind !== "change") report.add("kind", "must be tour or change.");
-  const paths = checkHeader(report, value);
+  const { outlineLabel, outlineText } = CODE_EXPLAINER_LIMITS;
+  const paths = checkHeader(report, value, { title: outlineLabel, subtitle: outlineText });
   const sources = sourcesOf(checkFiles(report, files), paths);
   checkQuestion(report, "check", value.check);
   if (!checkList(report, "steps", value.steps, 1, CODE_EXPLAINER_LIMITS.outlineSteps)) return report.issues;
@@ -736,8 +740,8 @@ export function codeExplainerOutlineIssues(value: unknown, files: unknown): stri
     const at = `steps[${index}]`;
     if (!checkRecord(report, at, step, OUTLINE_STEP_KEYS)) return;
     if (step.id !== undefined) checkId(report, `${at}.id`, step.id, ids);
-    checkText(report, `${at}.title`, step.title, CODE_EXPLAINER_LIMITS.sceneTitle);
-    checkText(report, `${at}.why`, step.why, CODE_EXPLAINER_LIMITS.outlineWhy, true);
+    checkText(report, `${at}.title`, step.title, outlineLabel);
+    checkText(report, `${at}.why`, step.why, outlineText, true);
     // A removed file has only an old side, so its own range is read from there.
     const window = checkWindow(report, at, step, sources, step.change === "removed" ? "before" : undefined);
     if (step.change !== undefined) checkChange(report, `${at}.change`, step.change);
@@ -756,17 +760,15 @@ export function codeExplainerOutlineIssues(value: unknown, files: unknown): stri
         }
       });
     }
-    if (step.symbols !== undefined && checkList(report, `${at}.symbols`, step.symbols, 0, CODE_EXPLAINER_LIMITS.steps)) {
-      step.symbols.forEach((symbol, position) => {
-        if (typeof symbol !== "string" || !SYMBOL.test(symbol)) report.add(`${at}.symbols[${position}]`, "must be one identifier, such as parseOptions or Store.save.");
-      });
+    if (step.symbols !== undefined && checkList(report, `${at}.symbols`, step.symbols, 0, CODE_EXPLAINER_LIMITS.contextPaths)) {
+      step.symbols.forEach((symbol, position) => checkText(report, `${at}.symbols[${position}]`, symbol, outlineLabel));
     }
-    if (step.edges !== undefined && checkList(report, `${at}.edges`, step.edges, 0, CODE_EXPLAINER_LIMITS.steps)) {
+    if (step.edges !== undefined && checkList(report, `${at}.edges`, step.edges, 0, CODE_EXPLAINER_LIMITS.edges)) {
       step.edges.forEach((edge, position) => {
         const place = `${at}.edges[${position}]`;
         if (!checkRecord(report, place, edge, new Set(["to", "label"]))) return;
-        checkText(report, `${place}.to`, edge.to, 240);
-        checkOptionalText(report, `${place}.label`, edge.label, CODE_EXPLAINER_LIMITS.edgeLabel);
+        checkText(report, `${place}.to`, edge.to, outlineLabel);
+        checkOptionalText(report, `${place}.label`, edge.label, outlineLabel);
       });
     }
   });
