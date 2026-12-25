@@ -114,12 +114,14 @@ export interface CodeExplainerTitleLayout {
   subheading?: string;
 }
 
+export interface CodeExplainerMark { path: string; change: CodeExplainerChange }
+
 export interface CodeExplainerTreeLayout {
   type: "tree";
   /** Show only this directory. */
   root?: string;
   /** What happened to each path, for an update. */
-  marks?: Array<{ path: string; change: CodeExplainerChange }>;
+  marks?: CodeExplainerMark[];
   steps: CodeExplainerTreeStep[];
 }
 
@@ -219,6 +221,8 @@ export interface CodeExplainerOutline {
   theme?: CodeExplainerTheme;
   /** Repository paths without source, for context in the file tree. */
   paths?: string[];
+  /** What happened to whole files in a change. Files the steps visit count as changed unless this says otherwise. */
+  marks?: CodeExplainerMark[];
   steps: CodeExplainerOutlineStep[];
   /** A question to close on. */
   check?: { question: string; answer?: string };
@@ -286,7 +290,7 @@ const EDGE_KEYS = new Set(["id", "from", "to", "label"]);
 const CHECK_KEYS = new Set(["question", "answer"]);
 const SCENE_KEYS = new Set(["id", "title", "narration", "caption", "minSeconds", "layout"]);
 const SPEC_KEYS = new Set(["version", "title", "subtitle", "repo", "theme", "files", "paths", "scenes"]);
-const OUTLINE_KEYS = new Set(["title", "kind", "subtitle", "repo", "theme", "paths", "steps", "check"]);
+const OUTLINE_KEYS = new Set(["title", "kind", "subtitle", "repo", "theme", "paths", "marks", "steps", "check"]);
 const OUTLINE_STEP_KEYS = new Set([...PLACE_KEYS, "id", "title", "why", "focus", "before", "change", "symbols", "edges"]);
 
 interface Report { issues: string[]; add: (at: string, problem: string) => void }
@@ -555,14 +559,7 @@ function checkLayout(report: Report, at: string, value: unknown, sources: Source
       if (value.root !== undefined && checkPath(report, `${at}.root`, value.root) && !sources.directories.has(value.root)) {
         report.add(`${at}.root`, `names ${quote(value.root)}, which is not a directory in files or paths.`);
       }
-      if (value.marks !== undefined && checkList(report, `${at}.marks`, value.marks, 0, CODE_EXPLAINER_LIMITS.files)) {
-        value.marks.forEach((mark, index) => {
-          const place = `${at}.marks[${index}]`;
-          if (!checkRecord(report, place, mark, new Set(["path", "change"]))) return;
-          checkKnownPath(report, `${place}.path`, mark.path, sources, false);
-          checkChange(report, `${place}.change`, mark.change);
-        });
-      }
+      checkMarks(report, `${at}.marks`, value.marks, sources);
       checkSteps(report, steps, value.steps, narration, ["paths"], (place, step) => {
         if (!checkList(report, `${place}.paths`, step.paths, 0, CODE_EXPLAINER_LIMITS.steps)) return;
         step.paths.forEach((path, index) => {
@@ -634,6 +631,16 @@ function checkLayout(report: Report, at: string, value: unknown, sources: Source
 
 function checkChange(report: Report, at: string, value: unknown): void {
   if (!(CODE_EXPLAINER_CHANGES as readonly unknown[]).includes(value)) report.add(at, `must be ${CODE_EXPLAINER_CHANGES.join(", ")}.`);
+}
+
+function checkMarks(report: Report, at: string, value: unknown, sources: Sources): void {
+  if (value === undefined || !checkList(report, at, value, 0, CODE_EXPLAINER_LIMITS.files)) return;
+  value.forEach((mark, index) => {
+    const place = `${at}[${index}]`;
+    if (!checkRecord(report, place, mark, new Set(["path", "change"]))) return;
+    checkKnownPath(report, `${place}.path`, mark.path, sources, false);
+    checkChange(report, `${place}.change`, mark.change);
+  });
 }
 
 /** Excerpts of one file may overlap, as neighbouring tour stops do, but they have to tell the same story. */
@@ -733,6 +740,7 @@ export function codeExplainerOutlineIssues(value: unknown, files: unknown): stri
   const { outlineLabel, outlineText } = CODE_EXPLAINER_LIMITS;
   const paths = checkHeader(report, value, { title: outlineLabel, subtitle: outlineText });
   const sources = sourcesOf(checkFiles(report, files), paths);
+  checkMarks(report, "marks", value.marks, sources);
   checkQuestion(report, "check", value.check);
   if (!checkList(report, "steps", value.steps, 1, CODE_EXPLAINER_LIMITS.outlineSteps)) return report.issues;
   const ids = new Set<string>();

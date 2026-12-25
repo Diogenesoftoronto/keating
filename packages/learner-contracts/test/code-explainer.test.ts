@@ -159,6 +159,19 @@ describe("code explainer outline", () => {
     expect(codeExplainerOutlineIssues(value, files())).toEqual(['steps[0] asks for lines 20-35 of "src/gate.ts", but files with revision "before" only has lines 1-30.']);
   });
 
+  test("says what happened to whole files, visited or not", () => {
+    const value = outline();
+    value.kind = "change";
+    value.paths = ["src/old.ts"];
+    value.marks = [{ path: "src/gate.ts", change: "changed" }, { path: "src/old.ts", change: "removed" }];
+    expect(codeExplainerOutlineIssues(value, files())).toEqual([]);
+    value.marks = [{ path: "src/ghost.ts", change: "added" }, { path: "src/old.ts", change: "renamed" as "removed" }];
+    expect(codeExplainerOutlineIssues(value, files())).toEqual([
+      'marks[0].path names "src/ghost.ts", which is not in files or paths.',
+      "marks[1].change must be added, changed, removed.",
+    ]);
+  });
+
   test("rejects steps that point outside the sources", () => {
     const value: any = outline();
     value.steps[0].endLine = 60;
