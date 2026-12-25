@@ -48,6 +48,12 @@ function isolatedStorage(fixture: ToolStepCase) {
     table(name).set(record.id, record); effects.push({ store: name, id: record.id });
     return record.id;
   };
+  internal.updateRecord = async (name: string, id: string, change: (current: RecordData) => RecordData | null) => {
+    const current = table(name).get(id);
+    const updated = current ? change(clone(current)) : null;
+    if (updated) await internal.put(name, updated);
+    return updated && clone(updated);
+  };
   storage.getLearnerState = async () => clone(learner);
   internal.updateLearnerState = async (mutate: (state: LearnerState) => unknown) => {
     await mutate(learner);
@@ -145,13 +151,8 @@ export async function stepBenchmarkTools(input: ToolStepInput) {
         }
         const result = await tool.execute(id, args);
         content = result.content.filter(item => item.type === 'text').map(item => (item as { text: string }).text).join('\n');
-        if (name === 'grade_quiz') {
-          // The real handler emits this card update; the app applies it with saveQuizGrades.
-          const match = content.match(/<keating-quiz-grade\s+json=("(?:\\.|[^"\\])*")\s*\/>/);
-          assert(match, 'The real quiz handler returned no parseable grade update.');
-          const payload = JSON.parse(JSON.parse(match[1]!));
-          assert(await isolated.storage.saveQuizGrades(payload.resultId, payload.grades), 'The real grade update did not match an isolated result.');
-        }
+        // The real handler saves the grades itself and emits this tag for the result card.
+        if (name === 'grade_quiz') assert(/<keating-quiz-grade\s+json=("(?:\\.|[^"\\])*")\s*\/>/.test(content), 'The real quiz handler did not save its grades.');
       } catch (error) {
         status = 'error'; content = JSON.stringify({ ok: false, error: { code: 'isolated-tool-error', message: error instanceof Error ? error.message : String(error) }, scope: 'No external tools or persistence are available.' });
       }

@@ -57,6 +57,11 @@ export function gradeSubmittedAnswer(question: UiQuestion, response: UiQuestionG
 	return score === undefined ? { grading: "pending" } : { grading: "auto", score };
 }
 
+/** What a teacher's or model's verdict on an open answer is worth. */
+export function verdictCredit(verdict: "correct" | "partial" | "incorrect"): number {
+	return verdict === "correct" ? 1 : verdict === "partial" ? 0.5 : 0;
+}
+
 function openAnswerCredit(question: UiQuestion, response: UiQuestionGroupResponse): number | undefined {
 	if (!isSemanticAssessmentQuestion(question)) return undefined;
 	if (!responseHasAnswer(response)) return 0;

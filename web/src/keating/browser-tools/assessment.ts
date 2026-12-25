@@ -1,4 +1,5 @@
 import type { AgentTool } from "@earendil-works/pi-agent-core";
+import { verdictCredit } from "@keating/learner-contracts";
 import type { KeatingStorage } from "../storage";
 import { submittedGradeCommitted, submittedGradeTarget } from "../judgement/submitted-grade-execution";
 import {
@@ -17,6 +18,7 @@ import {
 	quizToMarkdown,
 	quizAnswerKeyToMarkdown,
 	type AuthoredQuestion,
+	type QuizGradePayload,
 	type QuizGradeVerdict,
 	type QuizQuestionGrade,
 	type BenchSessionSample,
@@ -241,7 +243,7 @@ export function createAssessmentTools(storage: KeatingStorage, collectRealOutcom
 					throw new Error("result_id is required — pass the `id` from the <keating-quiz-result> payload of the submission you are grading.");
 				}
 				const validVerdicts: QuizGradeVerdict[] = ["correct", "partial", "incorrect"];
-				const grades: QuizQuestionGrade[] = (Array.isArray(params.grades) ? params.grades : [])
+				const submitted: QuizQuestionGrade[] = (Array.isArray(params.grades) ? params.grades : [])
 					.filter((g): g is Record<string, unknown> => !!g && typeof g === "object")
 					.map((g) => ({
 						questionId: typeof g.question_id === "string" ? g.question_id : "",
@@ -249,11 +251,17 @@ export function createAssessmentTools(storage: KeatingStorage, collectRealOutcom
 						note: typeof g.note === "string" ? g.note : undefined,
 					}))
 					.filter((g) => g.questionId);
+				const grades = [...new Map(submitted.map((grade) => [grade.questionId, grade])).values()];
 				if (grades.length === 0) {
 					throw new Error("Pass a non-empty `grades` array — one entry per open-ended question, each with question_id and verdict (correct|partial|incorrect).");
 				}
-				const payload = { resultId, grades };
-				return `Recorded ${grades.length} open-ended grade(s).\n\n<keating-quiz-grade json=${JSON.stringify(JSON.stringify(payload))} />`;
+				const saved = await storage.gradeQuizSubmission(resultId, grades);
+				if (saved.length === 0) {
+					return `No submitted quiz has result_id "${resultId}" with an open-ended answer to these questions, so no grade was saved. Give the learner your feedback in your reply.`;
+				}
+				const missed = grades.filter((grade) => !saved.includes(grade)).map((grade) => grade.questionId);
+				const payload: QuizGradePayload = { resultId, grades: saved };
+				return `Recorded ${saved.length} open-ended grade(s).${missed.length ? ` Not recorded, because they are already scored or not in this quiz: ${missed.join(", ")}.` : ""}\n\n<keating-quiz-grade json=${JSON.stringify(JSON.stringify(payload))} />`;
 			},
 			["result_id", "grades"],
 		),
@@ -293,7 +301,7 @@ export function createAssessmentTools(storage: KeatingStorage, collectRealOutcom
 					if (!question || (verdict !== "correct" && verdict !== "partial" && verdict !== "incorrect")) continue;
 					const check = pending.find((candidate) => candidate.question === question);
 					if (!check) continue;
-					const score = verdict === "correct" ? 1 : verdict === "partial" ? 0.5 : 0;
+					const score = verdictCredit(verdict);
 					const updated = await storage.gradeQuestionCheck(check.id, {
 						score,
 						misconception: typeof item.misconception === "string" ? item.misconception : undefined,

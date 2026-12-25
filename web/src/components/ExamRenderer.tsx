@@ -205,6 +205,7 @@ function ExamAttempt({
     const intent =
       pending ??
       buildExamCompletion({
+        documentId,
         node,
         answers: answerText,
         flagged,

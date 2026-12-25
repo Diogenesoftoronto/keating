@@ -75,6 +75,8 @@ function isolatedTools(required: RequiredTool[]) {
       assert(pending.some(row => row.id === id), 'The diagnostic check does not exist in the fixture.');
       mutations.push({ name: 'grade_question_checks', id });
     },
+    // The checker has already matched the result and question ids against the fixture.
+    gradeQuizSubmission: async (_id: string, grades: unknown[]) => { mutations.push({ name: 'grade_quiz' }); return grades; },
     recordFeedback: async () => { mutations.push({ name: 'feedback' }); },
     rememberLearnerProfileBelief: async (belief: Record<string, unknown>) => {
       mutations.push({ name: 'remember_learner_profile' });

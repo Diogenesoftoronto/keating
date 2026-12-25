@@ -43,7 +43,7 @@ import { MarkdownBlock } from "../../components/MarkdownBlock";
 import { parseQuestionTemplate } from "../../components/question-template";
 import { QuizGradesContext } from "../../components/quiz-grades-context";
 import { applyReview, formatInterval, initialSrsState } from "../srs";
-import { objectiveCredit, type QuizOutcome, quizOutcome, summarizeQuiz } from "./quiz-progress";
+import { objectiveCredit, type QuizGrade, type QuizOutcome, quizOutcome, quizResultId, summarizeQuiz } from "./quiz-progress";
 import type { SharedUiActionIntent } from "./shared-actions";
 import { planFrameRepeats } from "./plan-frame-copy";
 
@@ -479,7 +479,8 @@ function Quiz({ documentId, documentRevision, node, receipt, disabled, onAction 
 	const [index, setIndex] = useState(0);
 	const [showAll,setShowAll] = useState(false);
 	const [reviewMisses,setReviewMisses] = useState(false);
-	const grades = useContext(QuizGradesContext).grades[`${node.id}-result`] ?? [];
+	const resultId = saved?.resultId ?? quizResultId(documentId, node.id);
+	const grades = useContext(QuizGradesContext).grades[resultId] ?? [];
 	const [checkedAnswer,setCheckedAnswer] = useState<{id:string;answer:string}>();
 	const [reviewing, setReviewing] = useState(false);
 	const [skipped, setSkipped] = useState<string[]>(() => [...(saved?.skippedQuestionIds ?? [])]);
@@ -510,7 +511,7 @@ function Quiz({ documentId, documentRevision, node, receipt, disabled, onAction 
 		}));
 		const score = Object.values(credits).filter((credit) => credit === 1).length;
 		const partialCreditPoints = Object.values(credits).reduce((total, credit) => total + credit, 0);
-		return { type: "complete-quiz", nodeId: node.id, resultId: `${node.id}-result`, answers, score, partialCreditPoints, partialCredits: credits, timing: clock.current.finish(performance.now()), flaggedQuestionIds: flagged, pendingGradeQuestionIds: node.questions.filter((question) => !skipped.includes(question.id) && objectiveCredit(question, answerText[question.id] ?? "") === undefined).map((question) => question.id), skippedQuestionIds: skipped, ...(timedOut.length ? { timedOutQuestionIds: timedOut } : {}) };
+		return { type: "complete-quiz", nodeId: node.id, resultId, answers, score, partialCreditPoints, partialCredits: credits, timing: clock.current.finish(performance.now()), flaggedQuestionIds: flagged, pendingGradeQuestionIds: node.questions.filter((question) => !skipped.includes(question.id) && objectiveCredit(question, answerText[question.id] ?? "") === undefined).map((question) => question.id), skippedQuestionIds: skipped, ...(timedOut.length ? { timedOutQuestionIds: timedOut } : {}) };
 	};
 	const submit = () => {
 		const attempt = retryableAggregateAttempt(pendingCompletion, buildCompletion, (intent) => { prediction.prepareSubmission(intent); return Boolean(onAction?.({ intent, humanFriendlyMessage: `Completed ${node.title}` })); });
@@ -609,7 +610,7 @@ function Quiz({ documentId, documentRevision, node, receipt, disabled, onAction 
 	</>}>
 		<CompletionMark>Round complete</CompletionMark>
 		{prediction.controls}
-		<QuizResults node={node} answers={answerText} skipped={skipped} flagged={flagged} timedOut={timedOut} timing={saved?.timing ?? finalTiming} showAll={showAll}/>
+		<QuizResults node={node} answers={answerText} skipped={skipped} flagged={flagged} timedOut={timedOut} timing={saved?.timing ?? finalTiming} grades={grades} showAll={showAll}/>
 		{(showAll || reviewMisses) && <div className="shared-activity__review">{(showAll ? node.questions : revisit).map(question => <Question key={question.id} node={question} disabled hideSubmit completed groupResponse={responses[question.id]}/>)}</div>}
 	</LessonFrame>;
 	const openWork = node.questions.some((question) => questionResponseHasWork(question, responses[question.id]));
@@ -675,8 +676,7 @@ function Quiz({ documentId, documentRevision, node, receipt, disabled, onAction 
  * Reference answers are deliberately not shown — the teacher works the
  * misconception instead of handing over an answer key.
  */
-function QuizResults({ node, answers, skipped, flagged, timedOut = [], timing, showAll }: { showAll: boolean; node: Extract<UiDocumentNode, { type: "quiz" }>; answers: Record<string, string>; skipped: string[]; flagged: string[]; timedOut?: string[]; timing?: UiQuizTiming }) {
-	const grades = useContext(QuizGradesContext).grades[`${node.id}-result`] ?? [];
+function QuizResults({ node, answers, skipped, flagged, timedOut = [], timing, grades, showAll }: { showAll: boolean; node: Extract<UiDocumentNode, { type: "quiz" }>; answers: Record<string, string>; skipped: string[]; flagged: string[]; timedOut?: string[]; timing?: UiQuizTiming; grades: readonly QuizGrade[] }) {
 	const summary = summarizeQuiz(node.questions, answers, skipped, grades);
 	const partial = node.questions.filter(question => {
 		const outcome = quizOutcome(question, answers[question.id], {skipped: skipped.includes(question.id), grades});

@@ -284,14 +284,14 @@ const messageActionButtonClass = cx(
 
 /**
  * Renders nothing visible beyond a small confirmation; its job is to push the
- * model's grade payload into QuizGradesContext when the grade tag mounts.
+ * model's grade payload into QuizGradesContext when the grade tag mounts. The
+ * `grade_quiz` tool has already saved these grades to the learner's record.
  */
 function QuizGradeApplier({ payload }: { payload: QuizGradePayload }) {
   const { applyGrades } = useContext(QuizGradesContext);
   useEffect(() => {
     if (payload.resultId && payload.grades.length > 0) {
       applyGrades(payload.resultId, payload.grades);
-      void quizGradeStorage.saveQuizGrades(payload.resultId, payload.grades);
     }
   }, [payload, applyGrades]);
   return (

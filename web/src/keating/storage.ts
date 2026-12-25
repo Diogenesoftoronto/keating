@@ -40,6 +40,7 @@ import {
 	type UiQuestionGroupResponse,
 	type UiStudyPlanItem,
 	type OpenResponseGradeInput,
+	verdictCredit,
 } from "@keating/learner-contracts";
 export type { Flashcard, FlashcardDeck, FlashcardSrsState } from "./flashcard-types";
 
@@ -324,7 +325,7 @@ export interface QuizResultDetails {
 export function quizEvidenceScore(result: QuizResultRecord): number {
 	const grades = (result.openEndedGrades ?? []).filter(grade => !Object.prototype.hasOwnProperty.call(result.mathVerification ?? {}, grade.questionId));
 	const openEndedPoints = grades.reduce((sum, grade) =>
-		sum + (grade.verdict === "correct" ? 1 : grade.verdict === "partial" ? 0.5 : 0), 0);
+		sum + verdictCredit(grade.verdict), 0);
 	const totalQuestions = result.totalQuestions + grades.length;
 	const objectivePoints = typeof result.partialCreditPoints === "number"
 		? result.partialCreditPoints
@@ -397,6 +398,8 @@ export interface QuestionCheckRecord {
 	sessionId?: string;
 	/** Top-level OpenUI node that produced this answer; absent on legacy records. */
 	source?: OpenUiRecordSource;
+	/** The quiz submission this answer belongs to, as `grade_quiz` addresses it. */
+	quiz?: { resultId: string; questionId: string };
 }
 
 export interface OpenUiRecordSource {
@@ -476,6 +479,18 @@ function emptyOpenUiJournal(documentId: string): UiActionJournal {
 
 function stableOpenUiRecordId(kind: string, documentId: string, value: string): string {
 	return `openui:${kind}:${documentId}:${value}`;
+}
+
+/**
+ * Which question of the named quiz a saved answer replies to. Answers saved before
+ * they carried their submission are read from their node and record id; those ids
+ * were shared between lessons, so they only count within the same chat.
+ */
+function quizAnswerId(check: QuestionCheckRecord, resultId: string, sessionId: string | null): string | undefined {
+	if (check.quiz) return check.quiz.resultId === resultId ? check.quiz.questionId : undefined;
+	return check.source && `${check.source.nodeId}-result` === resultId && check.sessionId === (sessionId ?? undefined)
+		? check.id.slice(check.id.lastIndexOf(":") + 1)
+		: undefined;
 }
 
 /** Exact record identities; never join reviews to another attempt by question text. */
@@ -793,6 +808,24 @@ export class KeatingStorage {
 		return records.length;
 	}
 
+	/** Change one record in a single transaction, so writers that overlap cannot drop each other's change. */
+	private async updateRecord<T extends { id: string }>(storeName: string, id: string, change: (current: T) => T | null): Promise<T | null> {
+		const store = await this.getStore(storeName, "readwrite");
+		const complete = transactionCompletion(store.transaction);
+		let updated: T | null = null;
+		try {
+			const current = await requestValue(store.get(id)) as T | undefined;
+			updated = current ? change(current) : null;
+			if (updated) await requestValue(store.put(updated));
+		} catch (error) {
+			try { store.transaction.abort(); } catch { /* transaction already ended */ }
+			await complete.catch(() => undefined);
+			throw error;
+		}
+		await complete;
+		return updated;
+	}
+
 	private async deleteById(storeName: string, id: string): Promise<void> {
 		const store = await this.getStore(storeName, "readwrite");
 		return new Promise((resolve, reject) => {
@@ -1088,6 +1121,7 @@ export class KeatingStorage {
 							createdAt: timestamp,
 							sessionId: this.currentSessionId ?? undefined,
 							source: { documentId: sourceDocument.id, revision: sourceDocument.revision, nodeId: quiz.id },
+							quiz: { resultId: action.resultId, questionId: question.id },
 						};
 						await requestValue(questionChecks.put(check));
 						queueReview(check, question);
@@ -1616,19 +1650,44 @@ export class KeatingStorage {
 		return record;
 	}
 
-	async saveQuizGrades(resultId: string, grades: QuizQuestionGrade[]): Promise<QuizResultRecord | null> {
-		const current = (await this.getQuizResults()).find((result) => result.id === resultId);
-		if (!current) return null;
-		const byQuestionId = new Map((current.openEndedGrades ?? []).map((grade) => [grade.questionId, grade]));
-		for (const grade of grades) byQuestionId.set(grade.questionId, { ...grade });
-		const gradedIds = new Set(grades.map((grade) => grade.questionId));
-		const updated: QuizResultRecord = {
-			...current,
-			openEndedGrades: [...byQuestionId.values()],
-			pendingGradeQuestionIds: (current.pendingGradeQuestionIds ?? []).filter((id) => !gradedIds.has(id)),
-		};
-		await this.put(STORES.QUIZ_RESULTS, updated);
-		await this.refreshDerivedLearnerProfile();
+	/**
+	 * Save the teacher's verdicts on one submitted quiz and return those that reached an answer.
+	 * A lesson quiz keeps every answer as a question check; the older quiz card keeps one result.
+	 * A score worked out from the key is never replaced.
+	 */
+	async gradeQuizSubmission(resultId: string, grades: readonly QuizQuestionGrade[]): Promise<QuizQuestionGrade[]> {
+		const result = await this.saveQuizGrades(resultId, grades);
+		if (result) return grades.filter((grade) => result.openEndedGrades?.some((saved) => saved.questionId === grade.questionId));
+
+		const verdicts = new Map(grades.map((grade) => [grade.questionId, grade]));
+		const answers = (await this.getQuestionChecks())
+			.flatMap((check) => {
+				const grade = verdicts.get(quizAnswerId(check, resultId, this.currentSessionId) ?? "");
+				return grade ? [{ check, grade }] : [];
+			})
+			.sort((left, right) => right.check.createdAt - left.check.createdAt);
+		const newest = answers[0]?.check;
+		const saved: QuizQuestionGrade[] = [];
+		for (const { check, grade } of answers) {
+			if (check.createdAt !== newest!.createdAt || check.source?.documentId !== newest!.source?.documentId || check.grading === "auto") continue;
+			if (await this.gradeQuestionCheck(check.id, { score: verdictCredit(grade.verdict) })) saved.push(grade);
+		}
+		return saved;
+	}
+
+	async saveQuizGrades(resultId: string, grades: readonly QuizQuestionGrade[]): Promise<QuizResultRecord | null> {
+		const updated = await this.updateRecord<QuizResultRecord>(STORES.QUIZ_RESULTS, resultId, (current) => {
+			const byQuestionId = new Map((current.openEndedGrades ?? []).map((grade) => [grade.questionId, grade]));
+			for (const grade of grades) {
+				if (!Object.hasOwn(current.partialCredits ?? {}, grade.questionId)) byQuestionId.set(grade.questionId, { ...grade });
+			}
+			return {
+				...current,
+				openEndedGrades: [...byQuestionId.values()],
+				pendingGradeQuestionIds: (current.pendingGradeQuestionIds ?? []).filter((id) => !byQuestionId.has(id)),
+			};
+		});
+		if (updated) await this.refreshDerivedLearnerProfile();
 		return updated;
 	}
 
@@ -2229,23 +2288,12 @@ export class KeatingStorage {
 	}
 
 	async gradeQuestionCheck(id: string, grade: { score: number; misconception?: string }, expected?: SubmittedGradeTarget): Promise<QuestionCheckRecord | null> {
-		const store = await this.getStore(STORES.QUESTION_CHECKS, "readwrite");
-		const complete = transactionCompletion(store.transaction);
-		let updated: QuestionCheckRecord | null = null;
-		try {
-			const current = await requestValue(store.get(id)) as QuestionCheckRecord | undefined;
-			if (current && (!expected || (id === expected.id && current.sessionId === expected.sessionId && this.currentSessionId === expected.sessionId
+		const updated = await this.updateRecord<QuestionCheckRecord>(STORES.QUESTION_CHECKS, id, (current) =>
+			expected && !(id === expected.id && current.sessionId === expected.sessionId && this.currentSessionId === expected.sessionId
 				&& current.topic === expected.topic && current.question === expected.question && current.answer === expected.answer
-				&& current.grading === "pending" && current.score === undefined))) {
-				updated = { ...current, score: Math.max(0, Math.min(1, grade.score)), grading: "model", misconception: grade.misconception?.trim() || undefined };
-				await requestValue(store.put(updated));
-			}
-		} catch (error) {
-			try { store.transaction.abort(); } catch { /* transaction already ended */ }
-			await complete.catch(() => undefined);
-			throw error;
-		}
-		await complete;
+				&& current.grading === "pending" && current.score === undefined)
+				? null
+				: { ...current, score: Math.max(0, Math.min(1, grade.score)), grading: "model", misconception: grade.misconception?.trim() || undefined });
 		if (updated) {
 			try {
 				if (typeof window !== "undefined" && typeof window.CustomEvent === "function" && typeof window.dispatchEvent === "function") {

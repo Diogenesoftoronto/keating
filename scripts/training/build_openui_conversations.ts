@@ -62,6 +62,7 @@ export async function buildConversations() {
       saveLessonPlan:async(topic:string,markdown:string,metadata:any)=>{const saved={id:`${id}-quiz-${plans.length}`,topic,markdown,metadata};plans.push(saved);return saved;},
       getQuestionChecks:async(topic:string)=>checks.filter(c=>c.topic===topic),
       gradeQuestionCheck:async(checkId:string,g:any)=>{const c=checks.find(c=>c.id===checkId);if(!c)throw Error("Unknown check");Object.assign(c,g,{grading:"graded"});},
+      gradeQuizSubmission:async(_id:string,grades:any[])=>grades,
       recordFeedback:async()=>{},
       rememberLearnerProfileBelief:async(d:any)=>({...d,confidence:1}),
     } as unknown as KeatingStorage;
