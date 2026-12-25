@@ -7,7 +7,8 @@ import { IconButton } from "../../design-system/kit";
 import { LessonFrame, LessonCallout, LessonScore } from "../../components/lesson/LessonFrame";
 import { LessonSlider } from "../../components/lesson/LessonSlider";
 import { Meter } from "../../design-system/charts";
-import { questionResponse as responseForQuestion } from "@keating/learner-contracts";
+import { answerForQuizResponse, questionResponse as responseForQuestion, quizResponseForAnswer } from "@keating/learner-contracts";
+export { answerForQuizResponse } from "@keating/learner-contracts";
 import { openUiDiagnosticComponentForNode } from "../../../../packages/learner-contracts/src/openui-diagnostic-turn";
 import { useQuizPerformance } from "../../components/QuizPerformanceEstimate";
 import { MAX_RECORDING_SECONDS, ResponseCapture } from "../../components/ResponseCapture";
@@ -138,26 +139,11 @@ export function questionResponseHasWork(question: UiQuestion, response: UiQuesti
 	return response.rows.some((row) => row.optionId !== "" || (row.reason ?? "").trim() !== "");
 }
 
-export function answerForQuizResponse(response: UiQuestionGroupResponse): string {
-	if (response.type === "text") return response.answer;
-	if (response.type === "choice") return response.optionIds.join(",") || (response.text ?? "");
-	if (response.type === "blanks") return response.answers.join(",");
-	if (response.type === "order") return response.items.join(",");
-	return response.rows.map((row) => `${row.item}:${row.optionId}${row.reason ? ` (${row.reason})` : ""}`).join("; ");
-}
-
-export function quizResponseForAnswer(question: UiQuestion, answer: string): UiQuestionGroupResponse {
-	if (question.kind === "ordering") return { questionId: question.id, type: "order", items: answer ? answer.split(",") : [...(question.items ?? [])] };
-	if (question.kind === "blanks" || question.kind === "fill_in") return { questionId: question.id, type: "blanks", answers: answer ? answer.split(",") : [] };
-	if (question.choices) return { questionId: question.id, type: "choice", optionIds: answer ? answer.split(",") : [] };
-	return { questionId: question.id, type: "text", answer };
-}
-
 export function Question({ node, receipt, disabled, onAction, groupResponse, hideSubmit = false, completed: completedOverride = false, onResponseChange, onHint, checked = false, onAdvance }: { node: UiQuestion; receipt?: UiActionReceipt; disabled: boolean; onAction?: (event: SharedUiActionEvent) => boolean; groupResponse?: UiQuestionGroupResponse; hideSubmit?: boolean; completed?: boolean; onResponseChange?: (response: UiQuestionGroupResponse, ready: boolean) => void; onHint?: () => void; checked?: boolean; onAdvance?: () => void }) {
 	const savedAction = receipt?.action;
 	const savedAnswer = savedAction?.type === "submit-answer" ? savedAction.answer : undefined;
 	const initialRows = groupResponse?.type === "rows" ? groupResponse.rows : undefined;
-	const initialOrder = groupResponse?.type === "order" ? groupResponse.items : undefined;
+	const initialOrder = groupResponse?.type === "order" && groupResponse.items.length ? groupResponse.items : undefined;
 	const initialBlanks = groupResponse?.type === "blanks" ? groupResponse.answers : undefined;
 	const initialSelected = groupResponse?.type === "choice" ? groupResponse.optionIds : undefined;
 	const initialText = groupResponse?.type === "text" ? groupResponse.answer : groupResponse?.type === "choice" ? groupResponse.text : undefined;

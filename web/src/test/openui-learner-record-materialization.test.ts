@@ -209,7 +209,10 @@ describe("canonical OpenUI learner-record materialization", () => {
 			topic: "databases", answer: "Atomic\nEvery write is included.", grading: "auto", score: 1,
 		});
 		expect(checks.find((check) => check.question === "What commits together?")).toMatchObject({ topic: "Transaction quiz", score: 1, grading: "auto" });
-		expect(checks.find((check) => check.question === "What does a rollback prevent?")).toMatchObject({ score: 0.5, grading: "auto" });
+		// The client claimed half credit for an open answer nobody has read yet.
+		const unread = checks.find((check) => check.question === "What does a rollback prevent?");
+		expect(unread).toMatchObject({ answer: "rollback avoids half-written state", grading: "pending" });
+		expect(unread?.score).toBeUndefined();
 		expect(checks.find((check) => check.question === "Explain another property.")).toMatchObject({ answer: "It survives a crash." });
 	});
 

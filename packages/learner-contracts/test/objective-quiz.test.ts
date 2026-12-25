@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import fc from "fast-check";
-import { answerForQuizResponse, gradeQuestionResponse, objectiveCredit, quizResponseForAnswer, responseForQuestionAction,
+import { answerForQuizResponse, gradeQuestionResponse, gradeSubmittedAnswer, isSemanticAssessmentQuestion, objectiveCredit, quizResponseForAnswer, responseForQuestionAction, responseHasAnswer,
   type UiQuestion, type UiQuestionGroupResponse } from "../src/index.js";
 
 const question = (fields: Partial<UiQuestion>): UiQuestion => ({ id: "item", prompt: "Answer this", ...fields });
@@ -145,6 +145,36 @@ describe("credit for a structured answer", () => {
   });
 });
 
+describe("the grade an answer is saved with", () => {
+  const text = (answer: string): UiQuestionGroupResponse => ({ questionId: "item", type: "text", answer });
+  const pending = { grading: "pending" } as const;
+  const auto = (score: number) => ({ grading: "auto", score }) as const;
+
+  test("an open answer waits for a reader unless it is blank or repeats a reference", () => {
+    const open = question({ kind: "short_answer", correctAnswers: ["It commits together.", "All or nothing"] });
+    expect(gradeSubmittedAnswer(open, text("Every write lands or none does."))).toEqual(pending);
+    expect(gradeSubmittedAnswer(open, text(" all or nothing "))).toEqual(auto(1));
+    expect(gradeSubmittedAnswer(open, text("  "))).toEqual(auto(0));
+    const gaps = question({ kind: "fill_in", correctAnswers: ["TTL", "300"] });
+    expect(gradeSubmittedAnswer(gaps, { questionId: "item", type: "blanks", answers: ["ttl", "300"] })).toEqual(auto(1));
+    expect(gradeSubmittedAnswer(gaps, { questionId: "item", type: "blanks", answers: ["time to live", "300"] })).toEqual(pending);
+  });
+
+  test("a question with nothing to judge against stays ungraded, even when it is left blank", () => {
+    const preference = question({ prompt: "What would you like to learn?" });
+    expect(isSemanticAssessmentQuestion(preference)).toBe(false);
+    expect(gradeSubmittedAnswer(preference, text(""))).toEqual(pending);
+    expect(gradeSubmittedAnswer(preference, text("Chess"))).toEqual(pending);
+    expect(isSemanticAssessmentQuestion(question({ rubric: "Names both sides of the trade." }))).toBe(true);
+  });
+
+  test("objective answers are settled at once", () => {
+    const choice = question({ kind: "choice", choices: options("a", "b"), correctAnswer: "a", allowText: true });
+    expect(gradeSubmittedAnswer(choice, { questionId: "item", type: "choice", optionIds: ["b"] })).toEqual(auto(0));
+    expect(gradeSubmittedAnswer(choice, { questionId: "item", type: "choice", optionIds: [], text: "Neither." })).toEqual(pending);
+  });
+});
+
 describe("reading a saved quiz answer back", () => {
   // Short words over a small alphabet that includes the separators make collisions common.
   const word = fc.string({ unit: fc.constantFrom("a", "b", ",", ":", ";", " ", "("), minLength: 1, maxLength: 6 })
@@ -180,6 +210,14 @@ describe("reading a saved quiz answer back", () => {
     const rows: UiQuestionGroupResponse = { questionId: "item", type: "rows", rows: [
       { item: "ice", optionId: "solid", reason: "it holds (mostly); steam: does not" }, { item: "steam", optionId: "" }, { item: "fog: thick", optionId: "gas" }] };
     expect(round(sorting, rows)).toEqual(rows);
+  });
+
+  test("only an untouched response counts as no answer", () => {
+    const has = (response: Record<string, unknown>) => responseHasAnswer({ questionId: "item", ...response } as UiQuestionGroupResponse);
+    expect([{ type: "text", answer: " " }, { type: "choice", optionIds: [], text: "" }, { type: "blanks", answers: ["", " "] },
+      { type: "order", items: [] }, { type: "rows", rows: [{ item: "ice", optionId: "" }] }].map(has)).toEqual([false, false, false, false, false]);
+    expect([{ type: "text", answer: "0" }, { type: "choice", optionIds: [], text: "Neither" }, { type: "blanks", answers: ["", "b"] },
+      { type: "order", items: ["a"] }, { type: "rows", rows: [{ item: "ice", optionId: "", reason: "unsure" }] }].map(has)).toEqual([true, true, true, true, true]);
   });
 
   test("an old string that names no arrangement is still shown, and still wrong", () => {

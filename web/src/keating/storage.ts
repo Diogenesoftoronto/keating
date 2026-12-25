@@ -11,8 +11,7 @@ import { deriveLearnerProfile, type LearnerTopicProfile } from "./learner-profil
 import type { Flashcard, FlashcardDeck, FlashcardSrsState } from "./flashcard-types";
 import { applyReview, initialSrsState } from "./srs";
 import { isPresentationTwin, withoutPresentationTwins } from "./openui/presentation-twins";
-import { browserQuestionGradeInput, isSemanticAssessmentQuestion, reviewBrowserQuestionChecks,
-	type BrowserQuestionJudgement } from "./judgement/browser-grading";
+import { browserQuestionGradeInput, reviewBrowserQuestionChecks, type BrowserQuestionJudgement } from "./judgement/browser-grading";
 import { createWebJudgementRuntime, type WebJudgementRuntime } from "./judgement/runtime";
 import type { JudgementLabelRecord, TurnJudgementRecord } from "./judgement/turn-records";
 export type { JudgementLabelRecord, TurnJudgementRecord } from "./judgement/turn-records";
@@ -22,7 +21,11 @@ import {
 	UiActionReplayConflictError,
 	canonicalUiAction,
 	compareContractTimestamps,
+	gradeSubmittedAnswer,
+	isSemanticAssessmentQuestion,
+	quizResponseForAnswer,
 	receiptForUiAction,
+	responseForQuestionAction,
 	validateUiActionAgainstDocument,
 	validateUiActionJournal,
 	validateUiDocument,
@@ -35,7 +38,6 @@ import {
 	type UiDocumentNode,
 	type UiQuestion,
 	type UiQuestionGroupResponse,
-	type UiRowAnswer,
 	type UiStudyPlanItem,
 	type OpenResponseGradeInput,
 } from "@keating/learner-contracts";
@@ -532,53 +534,6 @@ export function answerText(action: Extract<UiAction, { type: "submit-answer" | "
 	return action.answer.map((row) => `${row.item}: ${labels.get(row.optionId) ?? row.optionId}${row.reason ? ` — ${row.reason}` : ""}`).join("\n");
 }
 
-function isRowAnswerList(answer: unknown): answer is UiRowAnswer[] {
-	return Array.isArray(answer) && answer.every((value) => !!value && typeof value === "object" && typeof value.item === "string" && typeof value.optionId === "string");
-}
-
-function automaticallyGrade(
-	action: Extract<UiAction, { type: "submit-answer" | "choose-option" }>,
-	question: UiQuestion,
-): { grading: "auto"; score: number } | { grading: "pending"; score?: undefined } {
-	const actual = action.type === "choose-option"
-		? action.optionIds
-		: typeof action.answer === "string"
-			? [action.answer]
-			: action.answer.every((value): value is string => typeof value === "string")
-				? action.answer
-				: action.answer.map((row) => row.optionId);
-	const rows = action.type === "submit-answer" && isRowAnswerList(action.answer) ? action.answer : undefined;
-	return automaticallyGradeValues(question, actual, rows);
-}
-
-function automaticallyGradeValues(
-	question: UiQuestion,
-	actual: readonly string[],
-	rows?: readonly UiRowAnswer[],
-): { grading: "auto"; score: number } | { grading: "pending"; score?: undefined } {
-	const semantic = isSemanticAssessmentQuestion(question);
-	if (semantic && actual.every(value => !value.trim())) return { grading: "auto", score: 0 };
-	const expected = question.correctAnswers ?? (question.correctAnswer === undefined ? undefined : [question.correctAnswer]);
-	if (expected && expected.length > 0) {
-		const normalize = (value: string) => value.trim().toLocaleLowerCase();
-		const actualSet = new Set(actual.map(normalize));
-		const expectedSet = new Set(expected.map(normalize));
-		const exact = actualSet.size === expectedSet.size && [...actualSet].every(value => expectedSet.has(value));
-		if (semantic && !exact) return { grading: "pending" };
-		return {
-			grading: "auto",
-			 score: exact ? 1 : 0,
-		};
-	}
-	if (question.correctMatches && rows) {
-		return {
-			grading: "auto",
-			score: rows.every((row, index) => row.optionId === question.correctMatches?.[index]) ? 1 : 0,
-		};
-	}
-	return { grading: "pending" };
-}
-
 export function questionGroupResponseText(response: UiQuestionGroupResponse, question: UiQuestion): string {
 	switch (response.type) {
 		case "text": return response.answer;
@@ -596,20 +551,6 @@ export function questionGroupResponseText(response: UiQuestionGroupResponse, que
 		}
 		// The arrangement reads as the sequence the learner settled on.
 		case "order": return response.items.map((item, index) => `${index + 1}. ${item}`).join("\n");
-	}
-}
-
-function automaticallyGradeQuestionGroupResponse(
-	response: UiQuestionGroupResponse,
-	question: UiQuestion,
-): { grading: "auto"; score: number } | { grading: "pending"; score?: undefined } {
-	switch (response.type) {
-		case "text": return automaticallyGradeValues(question, [response.answer]);
-		case "choice": return automaticallyGradeValues(question, response.optionIds);
-		case "blanks": return automaticallyGradeValues(question, response.answers);
-		case "rows": return automaticallyGradeValues(question, response.rows.map((row) => row.optionId), response.rows);
-		// An arrangement is graded as a whole: the sequence is right or it is not.
-		case "order": return automaticallyGradeValues(question, [response.items.join(",")]);
 	}
 }
 
@@ -1089,13 +1030,12 @@ export class KeatingStorage {
 				if (action.type === "submit-answer" || action.type === "choose-option") {
 					const question = target && actionQuestion(target);
 					if (!question) throw new Error("OpenUI question action has no question target.");
-					const grade = automaticallyGrade(action, question);
 					const check: QuestionCheckRecord = {
 						id: stableOpenUiRecordId("question-check", sourceDocument.id, action.idempotencyKey),
 						topic: sourceDocument.title?.trim() || question.header?.trim() || `OpenUI ${sourceDocument.id}`,
 						question: question.prompt,
 						answer: answerText(action, question),
-						...grade,
+						...gradeSubmittedAnswer(question, responseForQuestionAction(action, question)),
 						createdAt: timestamp,
 						sessionId: this.currentSessionId ?? undefined,
 						source: { documentId: sourceDocument.id, revision: sourceDocument.revision, nodeId: target!.node.id },
@@ -1115,7 +1055,7 @@ export class KeatingStorage {
 							topic: group.topic?.trim() || question.header?.trim() || sourceDocument.title?.trim() || `OpenUI ${sourceDocument.id}`,
 							question: question.prompt,
 							answer: questionGroupResponseText(response, question),
-							...automaticallyGradeQuestionGroupResponse(response, question),
+							...gradeSubmittedAnswer(question, response),
 							createdAt: timestamp,
 							sessionId: this.currentSessionId ?? undefined,
 							source: { documentId: sourceDocument.id, revision: sourceDocument.revision, nodeId: group.id },
@@ -1131,19 +1071,14 @@ export class KeatingStorage {
 					if (!target || target.node.type !== "quiz") throw new Error("OpenUI quiz action has no quiz target.");
 					const quiz = target.node;
 					const answers = new Map(action.answers.map((answer) => [answer.questionId, answer.answer]));
-					const pending = new Set(action.pendingGradeQuestionIds);
 					const skipped = new Set(action.skippedQuestionIds);
 					const questionChecks = transaction.objectStore(STORES.QUESTION_CHECKS);
 					for (const question of quiz.questions) {
 						const answer = answers.get(question.id) ?? "";
-						const reportedPartialCredit = action.partialCredits[question.id];
-						const grade = pending.has(question.id)
-							? { grading: "pending" as const }
-							: typeof reportedPartialCredit === "number"
-								? { grading: "auto" as const, score: Math.max(0, Math.min(1, reportedPartialCredit)) }
-								: skipped.has(question.id)
-									? { grading: "auto" as const, score: 0 }
-									: automaticallyGradeValues(question, [answer]);
+						// The answer is the evidence. A credit the client claims for it is not.
+						const grade = skipped.has(question.id)
+							? { grading: "auto" as const, score: 0 }
+							: gradeSubmittedAnswer(question, quizResponseForAnswer(question, answer));
 						const check: QuestionCheckRecord = {
 							id: stableOpenUiRecordId("question-check", sourceDocument.id, `${action.idempotencyKey}:${question.id}`),
 							topic: quiz.title.trim() || question.header?.trim() || sourceDocument.title?.trim() || `OpenUI ${sourceDocument.id}`,

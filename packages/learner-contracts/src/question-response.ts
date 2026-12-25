@@ -35,6 +35,15 @@ export function responseForQuestionAction(
   return { questionId, type: "blanks", answers: answer as string[] };
 }
 
+/** Whether the learner answered at all: chose, wrote, or filled at least one gap or row. */
+export function responseHasAnswer(response: UiQuestionGroupResponse): boolean {
+  if (response.type === "text") return response.answer.trim() !== "";
+  if (response.type === "choice") return response.optionIds.length > 0 || Boolean(response.text?.trim());
+  if (response.type === "blanks") return response.answers.some((answer) => answer.trim() !== "");
+  if (response.type === "order") return response.items.length > 0;
+  return response.rows.some((row) => row.optionId !== "" || Boolean(row.reason?.trim()));
+}
+
 /** A quiz records every answer as one string; `quizResponseForAnswer` reads it back. */
 export function answerForQuizResponse(response: UiQuestionGroupResponse): string {
   if (response.type === "text") return response.answer;

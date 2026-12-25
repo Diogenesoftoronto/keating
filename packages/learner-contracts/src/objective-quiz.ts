@@ -1,7 +1,7 @@
 /** Portable objective quiz grading. Open-ended and unverifiable answers remain unknown. */
 import type { UiQuestion, UiQuestionGroupResponse, UiRowAnswer } from "./ui.js";
 import { mathQuestionCredit } from "./math-question.js";
-import { answerForQuizResponse, quizResponseForAnswer } from "./question-response.js";
+import { answerForQuizResponse, quizResponseForAnswer, responseHasAnswer } from "./question-response.js";
 import type { NoulQuestion } from "./judgement/contracts.js";
 
 /** Free text: the reference answer guides a reader, it is not a string to match. */
@@ -11,6 +11,16 @@ export function isOpenEndedQuestion(question: UiQuestion): boolean {
 		|| question.kind === "text"
 		|| (question.kind === undefined && !question.choices?.length)
 		|| (question.kind === "fill_in" && !question.blanks?.length);
+}
+
+/** What the author wrote down as the answer; several blanks or accepted answers are one per line. */
+export function referenceAnswer(question: UiQuestion): string | undefined {
+	return question.correctAnswer?.trim() ? question.correctAnswer : question.correctAnswers?.join("\n") || undefined;
+}
+
+/** Open questions with something to judge an answer against. Preferences and goals have nothing, so they stay ungraded. */
+export function isSemanticAssessmentQuestion(question: UiQuestion): boolean {
+	return !question.mathProblem && isOpenEndedQuestion(question) && Boolean(referenceAnswer(question) || question.rubric?.trim());
 }
 
 /**
@@ -36,6 +46,25 @@ export function gradeQuestionResponse(question: UiQuestion, response: UiQuestion
 /** Auto-scored credit for a saved quiz answer, or undefined when only the teacher can decide. */
 export function objectiveCredit(question: UiQuestion, answer: string): number | undefined {
 	return gradeQuestionResponse(question, quizResponseForAnswer(question, answer));
+}
+
+/**
+ * The grade an answer is saved with when it arrives. An open answer waits for a
+ * reader, unless it is blank or repeats a reference answer word for word.
+ */
+export function gradeSubmittedAnswer(question: UiQuestion, response: UiQuestionGroupResponse): { grading: "auto"; score: number } | { grading: "pending" } {
+	const score = gradeQuestionResponse(question, response) ?? openAnswerCredit(question, response);
+	return score === undefined ? { grading: "pending" } : { grading: "auto", score };
+}
+
+function openAnswerCredit(question: UiQuestion, response: UiQuestionGroupResponse): number | undefined {
+	if (!isSemanticAssessmentQuestion(question)) return undefined;
+	if (!responseHasAnswer(response)) return 0;
+	const answers = response.type === "blanks" ? response.answers : [answerForQuizResponse(response)];
+	const key = keyedAnswers(question);
+	const repeats = answers.length === 1 ? key.some((reference) => sameText(answers[0]!, reference))
+		: answers.length === key.length && answers.every((answer, index) => sameText(answer, key[index]!));
+	return repeats ? 1 : undefined;
 }
 
 const sameText = (left: string, right: string) => left.trim().toLocaleLowerCase() === right.trim().toLocaleLowerCase();
