@@ -1,6 +1,7 @@
 import { DEFAULT_IMAGE_GENERATOR_ID, isImageGeneratorId, type ImageGeneratorId } from "../lib/image-generators";
 import type { ThinkingLevel } from "@earendil-works/pi-agent-core";
 import { subscribeLocalSetting } from "./local-setting";
+import { DEFAULT_SOUND_SETTINGS, normalizeSoundSettings, type SoundSettings } from "./sound/settings";
 export {
 	addCustomModel,
 	addRecentModel,
@@ -64,7 +65,8 @@ export interface KeatingUiSettings {
 	slowModel: string;
 	/** Thinking level for background follow-up work. */
 	slowReasoning: "medium" | "high";
-	flashcardSoundEnabled: boolean;
+	/** Mute, volumes and what plays, for every sound Keating makes by itself. */
+	sound: SoundSettings;
 	/**
 	 * Opt-in consent to send sanitized crash diagnostics to Keating. Off until
 	 * the learner agrees, and revocable at any time.
@@ -104,7 +106,7 @@ export const DEFAULT_UI_SETTINGS: KeatingUiSettings = {
 	fastModel: "",
 	slowModel: "",
 	slowReasoning: "medium",
-	flashcardSoundEnabled: true,
+	sound: DEFAULT_SOUND_SETTINGS,
 	diagnosticsReporting: false,
 };
 
@@ -209,7 +211,7 @@ function normalizeAlternativeResponseChance(value: unknown): number {
 
 type LegacyUiSettingsInput = Partial<KeatingUiSettings>
 	& Partial<Record<LegacyGroundingKey, "auto" | "off">>
-	& { schemaVersion?: number };
+	& { schemaVersion?: number; flashcardSoundEnabled?: boolean };
 
 function normalizeSettings(value: LegacyUiSettingsInput | null): KeatingUiSettings {
 	const webSearch =
@@ -259,10 +261,7 @@ function normalizeSettings(value: LegacyUiSettingsInput | null): KeatingUiSettin
 		fastModel: typeof value?.fastModel === "string" ? value.fastModel.trim() : DEFAULT_UI_SETTINGS.fastModel,
 		slowModel: typeof value?.slowModel === "string" ? value.slowModel.trim() : DEFAULT_UI_SETTINGS.slowModel,
 		slowReasoning: value?.slowReasoning === "high" ? "high" : DEFAULT_UI_SETTINGS.slowReasoning,
-		// Flashcard sounds default to on, but an explicit off survives a reload.
-		flashcardSoundEnabled: typeof value?.flashcardSoundEnabled === "boolean"
-			? value.flashcardSoundEnabled
-			: DEFAULT_UI_SETTINGS.flashcardSoundEnabled,
+		sound: normalizeSoundSettings(value?.sound, value?.flashcardSoundEnabled),
 		// Diagnostic reporting is consent-gated: only an explicit true turns it on.
 		diagnosticsReporting: value?.diagnosticsReporting === true,
 	};
