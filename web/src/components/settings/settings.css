@@ -222,6 +222,34 @@
 .st-why {
 	grid-column: 1 / -1;
 }
+/* Rows that a switch above them turns on and off together. */
+.st-rows {
+	min-width: 0;
+	margin: 0.55rem 0 0;
+	padding: 0;
+	border: 0;
+}
+.st-rows:disabled :is(.k-seg, .st-volume) {
+	opacity: 0.45;
+}
+.st-control:has(> .st-volume),
+.st-volume {
+	display: flex;
+	align-items: center;
+	gap: 0.4rem;
+}
+.st-volume input {
+	flex: 1 1 6.5rem;
+	min-width: 0;
+	margin: 0;
+	accent-color: var(--primary);
+}
+.st-volume output {
+	min-width: 4ch;
+	text-align: end;
+	font: 400 0.56rem / 1 var(--mono-body, monospace);
+	font-variant-numeric: tabular-nums;
+}
 .st-status {
 	padding-block: 0.55rem;
 }

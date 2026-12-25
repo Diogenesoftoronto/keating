@@ -59,7 +59,7 @@ Desktop takes use 1280×800 and phone takes use 390×844, both at 30 fps. Phone 
 | 1 | Drag **Study with Keating** over the paragraph about a paused call. Release when targeted. | Drop Keating onto a passage. |
 | 2 | **Give me an example**. The composer shows the quoted paragraph and draft request. | Choose a suggestion to quote the passage. |
 | 3 | Throw **Study with Keating** into clear space with a quick desktop release. | Try a quick release in the margin. |
-| 4 | **More menu** → **Settings** → **Interface** → **Companion and sound**. Show **Lively** selected. | Find Keating’s companion setting. |
+| 4 | **More menu** → **Settings** → **Interface** → **Companion**. Show **Lively** selected. | Find Keating’s companion setting. |
 | 5 | **Calm**. Show the description and return to Chat. | Calm keeps Keating in place. |
 | 6 | Reopen the Companion section → **Off**. Return to the composer. | Choose Off to turn the companion off. |
 
