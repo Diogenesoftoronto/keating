@@ -169,7 +169,8 @@ describe("OpenUI learner-visible payloads", () => {
       { type: "slider", question: "Estimate", min: -2, max: 3.5, step: 0.5 },
     ] })).toEqual({
       type: "question-group", id: "node", topic: "Review", intro: "Try these", questions: [
-        { id: "node-question-1", kind: "matching", prompt: "Match mammals", choices: [{ id: "node-question-1-choice-1", label: "Mammal" }, { id: "node-question-1-choice-2", label: "Bird" }], items: ["Whale", "Owl"], correctMatches: ["node-question-1-choice-1", "node-question-1-choice-2"], header: "Animals", hint: "Warm blood is not enough", allowText: false, multiSelect: false, requireReasons: true, itemLabel: "Animal", choiceLabel: "Group", reasonLabel: "Evidence", uniqueMatches: true, level: "analysis", explanation: "Check anatomy", rubric: "Explain each link", timeLimit: 90 },
+        // The source lists the bank beside its answers, so the bank is dealt again; the ids still name the source position.
+        { id: "node-question-1", kind: "matching", prompt: "Match mammals", choices: [{ id: "node-question-1-choice-2", label: "Bird" }, { id: "node-question-1-choice-1", label: "Mammal" }], items: ["Whale", "Owl"], correctMatches: ["node-question-1-choice-1", "node-question-1-choice-2"], header: "Animals", hint: "Warm blood is not enough", allowText: false, multiSelect: false, requireReasons: true, itemLabel: "Animal", choiceLabel: "Group", reasonLabel: "Evidence", uniqueMatches: true, level: "analysis", explanation: "Check anatomy", rubric: "Explain each link", timeLimit: 90 },
         { id: "node-question-2", kind: "blanks", prompt: "Water is ___", blanks: [{ placeholder: "state", hint: "At room temperature" }, {}], hint: "Think of a glass", allowText: true, requireReasons: false, uniqueMatches: false },
         { id: "node-question-3", kind: "slider", prompt: "Estimate", min: -2, max: 3.5, step: 0.5 },
       ],

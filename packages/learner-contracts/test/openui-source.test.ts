@@ -6,6 +6,7 @@ import {
   SHARED_OPENUI_COMPONENT_MAPPERS,
   WEB_OPENUI_COMPONENTS,
   compileOpenUISourceToSharedDocument,
+  objectiveCredit,
   tryCompileOpenUISourceToSharedDocument,
   validateUiDocument,
 } from "../src/index.js";
@@ -162,6 +163,76 @@ describe("trusted OpenUI source compiler", () => {
     } finally {
       delete scope.__openUiCompilerExecuted;
     }
+  });
+
+  describe("ordering questions", () => {
+    const steps = ["Resolve the name", "Open a connection", "Send the request", "Read the response"];
+    const compile = (fields: Record<string, unknown>, component: "Question" | "Quiz" = "Question") => {
+      const entry = JSON.stringify({ question: "Put the request in order.", type: "ordering", ...fields });
+      const document = compileOpenUISourceToSharedDocument([
+        'root = LearningSurface([check], "Requests")',
+        component === "Quiz" ? `check = Quiz("steps", "Requests", [${entry}])` : `check = Question([${entry}])`,
+      ].join("\n"), { documentId: "ordering", createdAt: AT });
+      expect(validateUiDocument(document)).toBe(true);
+      const node = document.nodes[0]!;
+      if (node.type !== "question-group" && node.type !== "quiz") throw new Error(`Unexpected ${node.type} node.`);
+      return node.questions[0]!;
+    };
+
+    test("deals out a list the author left in its right order", () => {
+      const first = compile({ items: steps, correctAnswers: steps });
+      expect(first.items).not.toEqual(steps);
+      expect([...first.items!].sort()).toEqual([...steps].sort());
+      expect(first.correctAnswers).toEqual(steps);
+      // Compiling again must open the same way, or a saved arrangement would move under the learner.
+      expect(compile({ items: steps, correctAnswers: steps }).items).toEqual(first.items);
+    });
+
+    test("keeps an arrangement the author already mixed up", () => {
+      const mixed = [steps[2], steps[0], steps[3], steps[1]];
+      expect(compile({ items: mixed, correctAnswers: steps }).items).toEqual(mixed as string[]);
+      expect(compile({ items: steps }).items).toEqual(steps);
+    });
+
+    test("reads the rows and the key in the item's own words", () => {
+      expect(compile({ items: [steps[1], steps[0]], correctAnswers: [" resolve the name", "OPEN A CONNECTION "] }).correctAnswers)
+        .toEqual([steps[0]!, steps[1]!]);
+      const quiz = compile({
+        id: "steps", level: "comprehension", options: [steps[1], steps[0]],
+        correctAnswer: steps[0], correctAnswers: [steps[0], steps[1]], explanation: "The name comes first.",
+      }, "Quiz");
+      expect(quiz.items).toEqual([steps[1]!, steps[0]!]);
+      expect(quiz.choices).toBeUndefined();
+      expect(objectiveCredit(quiz, "Resolve the name,Open a connection")).toBe(1);
+    });
+
+    test("rejects a key no arrangement could satisfy", () => {
+      for (const correctAnswers of [steps.slice(0, 3), [...steps, "Close"], [...steps.slice(0, 3), "Close"], [steps[0], ...steps.slice(0, 3)]]) {
+        expect(() => compile({ items: steps, correctAnswers })).toThrow("every item once");
+      }
+    });
+  });
+
+  test("a matching answer bank is not listed in row order", () => {
+    const compile = (choices: string[], correctMatches: string[]) => {
+      const document = compileOpenUISourceToSharedDocument([
+        'root = LearningSurface([check], "Codes")',
+        `check = Question([${JSON.stringify({ question: "Match", type: "matching", items: ["200", "404", "500"], choices, correctMatches })}])`,
+      ].join("\n"), { documentId: "matching", createdAt: AT });
+      expect(validateUiDocument(document)).toBe(true);
+      const node = document.nodes[0]!;
+      if (node.type !== "question-group") throw new Error(`Unexpected ${node.type} node.`);
+      const question = node.questions[0]!;
+      const label = (id: string) => question.choices!.find((choice) => choice.id === id)!.label;
+      return { shown: question.choices!.map((choice) => choice.label), key: question.correctMatches!.map(label) };
+    };
+    const right = ["It worked", "Nothing is there", "The server failed"];
+    const leaked = compile(right, right);
+    expect(leaked.key).toEqual(right);
+    expect(leaked.shown).not.toEqual(right);
+    expect([...leaked.shown].sort()).toEqual([...right].sort());
+    const mixed = [right[1]!, right[2]!, right[0]!];
+    expect(compile(mixed, right)).toEqual({ shown: mixed, key: right });
   });
 
   test("uses caller-owned session scope without cross-session identity reuse", () => {
