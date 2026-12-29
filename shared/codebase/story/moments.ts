@@ -153,7 +153,7 @@ export function buildMoments(material: Material, sources: Sources, bounds: Reado
     const isWeighty = change.share >= 0.02 || (change.discussion !== null && change.discussion.comments + change.discussion.support * 2 >= 20);
     if (!reasons.some(({ basis }) => basis !== "inferred") && isWeighty) {
       const said = describes(change, held);
-      if (said) reasons.splice(0, reasons.length, { kind: change.kind ?? "design", basis: "inferred", text: "Nobody wrote down why. This is how its makers describe it.", quotes: [said] });
+      if (said) reasons.splice(0, reasons.length, { kind: change.kind ?? "design", basis: "inferred", text: "Keating found no reason in what was written. This is how its makers describe it.", quotes: [said] });
     }
     const title = shortTitle(change.title);
     // A title that says why is a reason, but quoting it below itself says it twice.

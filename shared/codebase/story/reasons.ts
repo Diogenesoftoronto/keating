@@ -227,7 +227,7 @@ export function inferReason(kind: StoryReasonKind | null, changed: readonly Hist
   const { files, kinds, added, removed, tests, isNew } = measure(changed);
   const guess = kind ?? (files && kinds.size === 1 && kinds.has("docs") ? "docs" : files && kinds.size === 1 && kinds.has("test") ? "upkeep" : removed > 20 && removed > added * 2 ? "simplify" : isNew ? "need" : null);
   if (guess === null) return null;
-  const nobody = `${LOOKS.undo}, and nobody wrote down why.`;
+  const nobody = `${LOOKS.undo}. Keating found no reason for that in what was written.`;
   if (!files) return guess === "undo" ? { kind: guess, basis: "inferred", text: nobody, quotes: [] } : null;
   const size = `it changes ${counted(added + removed, "line")} in ${counted(files, "file")}`;
   const facts = guess === "docs" && kinds.size === 1 ? "it changes only documents" : guess === "simplify" && removed > added ? `it removes ${counted(removed, "line")} and adds ${inWords(added)}`

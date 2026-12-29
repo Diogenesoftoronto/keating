@@ -255,7 +255,7 @@ export function storyToMarkdown(story: CodebaseStory, { repo }: Pick<CodebaseInd
   return page([
     `# The story of ${code(repo.name)}`,
     `${repo.dirty ? "The files as they were when this was written, with changes that were not committed." : `Commit \`${shortId(repo.sha)}\`${repo.committedAt ? ` of ${dayOf(repo.committedAt)}` : ""}.`} ${reachOf(story, repo.kind)} Put together on ${dayOf(readAt)}.`,
-    "The words in quote marks were written by the people who were there, and under each of them stands where. The rest is Keating's. Where nobody wrote down why something was done, it says so and guesses from the change itself.",
+    "The words in quote marks were written by the people who were there, and under each of them stands where. The rest is Keating's. Where it found no reason in what they wrote, it says what the change itself suggests, and calls that a guess.",
     ...(purpose.length ? ["## Why it exists", ...purpose.map(quote)] : []),
     ...(eras.length || moments.length ? ["## How it got here"] : []),
     ...eras.flatMap(({ title, from, to, summary, moments: ids, joined }) => [
