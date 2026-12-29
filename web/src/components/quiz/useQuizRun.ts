@@ -14,6 +14,7 @@ import { createQuizResultId } from "./quiz-result-id";
 import { quizStorage, useQuizBookmarks, useQuizShaderPreset, useTopicStats } from "./useQuizPreferences";
 import { useAdaptiveSkipEffect, useSkippedQuestionIds } from "./useQuizAdaptiveSkips";
 import { useQuizTimers, useQuizTimingState } from "./useQuizTiming";
+import { playCue } from "../../keating/sound/cue";
 
 export function useQuizRun({ quiz, onSubmit, topicStats, defaultShaderPreset }: QuizRendererProps) {
 	const posthog = usePostHog();
@@ -61,6 +62,7 @@ export function useQuizRun({ quiz, onSubmit, topicStats, defaultShaderPreset }: 
 		submittedRef.current = true;
 		const submittedTiming = finishTiming(Date.now());
 		setRevealed(true);
+		playCue("quiz.complete");
 		posthog.capture("quiz_completed", {
 			question_count: questions.length,
 			score: rawScore,

@@ -15,16 +15,23 @@ import { keatingOpenUIPrompt } from "../../keating/openui/library";
 import { loadDeclaredProfile } from "../../keating/learner-profile-store";
 import { composeSessionStartSystemPrompt } from "../../keating/session-start-hooks";
 
+/** What a conversation in a reader is about. Saved chats are kept apart by its id. */
 export interface AgentDocument {
   id: string;
-  pages: readonly string[];
-  intent?: "learn" | "use";
+  /** Text given to the tutor whole, one entry a page. */
+  pages?: readonly string[];
+  intent?: string;
   keyProvider?: string;
+  /** Instructions for a source too large to give whole, in place of the page text. */
+  prompt?: () => string;
+  /** The tools that read such a source, and the general ones that stay useful beside it. */
+  source?: KeatingToolsOptions["source"];
 }
 
 export function appendDocumentPrompt(prompt: string, paper?: AgentDocument): string {
   if (!paper) return prompt;
-  const text = paper.pages.map((page, i) => page.trim() && `[p. ${i + 1}] ${page}`).filter(Boolean).join("\n\n");
+  if (paper.prompt) return `${prompt}\n\n${paper.prompt()}`;
+  const text = (paper.pages ?? []).map((page, i) => page.trim() && `[p. ${i + 1}] ${page}`).filter(Boolean).join("\n\n");
   return `${prompt}
 
 The learner is reading Keating's paper. ${paper.intent === "use"

@@ -16,7 +16,7 @@ export function isApplicationPublicAsset(path: string): boolean {
   const name = path.replaceAll("\\", "/");
   if (/^models\/keating-bot\/(?:manifest\.json|keating-bot\.glb|(?:blockout|meshy-trial)\.(?:glb|manifest\.json))$/.test(name)) return true;
   if (name === "learning-profile-client-metadata.json") return true;
-  if (/^(avatars|audio|textures|vendor|needle-wasm)\//.test(name)) return true;
+  if (/^(avatars|audio|sounds|textures|vendor|needle-wasm)\//.test(name)) return true;
   if (/^brand\/(stop-motion-v1|bot-status-v1|bot-frames-v1)\//.test(name)) return true;
   if (/^brand\/(logo-lockup-compact\.avif|mascot-(full|head-v2|lotus)\.avif|keatingbot-(credits-ready|insufficient-funds|wallet-refresh)-v\d+\.png)$/.test(name)) return true;
   return /^(favicon[^/]*\.(png|svg)|apple-touch-icon[^/]*\.(png|svg)|pwa-[^/]*\.(png|svg)|sw-update-reload\.js)$/.test(name);

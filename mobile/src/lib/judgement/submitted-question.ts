@@ -1,12 +1,11 @@
 import {
-  canonicalUiAction, validateUiActionAgainstDocument, validateUiActionReceipt,
+  canonicalUiAction, isSemanticAssessmentQuestion, validateUiActionAgainstDocument, validateUiActionReceipt,
   type LearnerQuestionCheck, type PortableLearnerData, type TeachingPolicyTurn, type UiAction, type UiActionJournal, type UiDocument,
 } from "@keating/learner-contracts";
 import type { ProviderToolDefinition, ProviderToolResult } from "../provider-client";
 import { mobileToolIdempotencyKey, type MobileToolExecutionContext, type MobileToolExecutionResult } from "../mobile-tools";
 import { nativeQuestionRecordsForAction, uiActionLearnerMessage } from "../ui-action-mutations";
 import type { ChatMessage } from "../types";
-import { isMobileSemanticQuestion } from "./grading";
 
 export const NATIVE_GRADE_TOOL = "grade_question_checks";
 
@@ -72,7 +71,7 @@ export async function submittedNativeQuestion(
       const node = document.nodes.find(entry => entry.id === action.nodeId);
       const question = node?.type === "question" ? node : node?.type === "question-group" && node.questions.length === 1 ? node.questions[0] : null;
       if (!question || question.mathProblem || question.correctAnswer || question.correctAnswers?.length
-        || question.correctMatches?.length || isMobileSemanticQuestion(question)) continue;
+        || question.correctMatches?.length || isSemanticAssessmentQuestion(question)) continue;
       const expected = nativeQuestionRecordsForAction(action, document, receipt.createdAt, sessionId);
       if (expected.length !== 1) continue;
       const record: LearnerQuestionCheck | undefined = data.questionChecks.find(item => item.id === expected[0]!.id);

@@ -1,0 +1,66 @@
+# frozen_string_literal: true
+
+require 'json'
+require_relative '../lib/item'
+autoload :Money, 'shop/money'
+
+module Shop
+  # The most a cart may hold.
+  MAX = 100
+  RATES = {
+    low: 1,
+    high: 2
+  }.freeze
+  Line = Struct.new(:item, :count) do
+    def total; item * count; end
+  end
+
+  # Keeps the items a customer wants. Not thread safe.
+  class Cart < Base::Store
+    include Enumerable
+    attr_reader :items
+
+    def initialize(items = [], **options, &block)
+      @items = items
+      @label = "def fake; #{items.map { |i| "end #{i}" }.join} end"
+    end
+
+    # Add an item, unless the cart is full.
+    def <<(item)
+      return self if full?
+      if item =~ /end/ then puts <<~TEXT end
+        def in_heredoc
+        end
+      TEXT
+      @items << item
+    end
+
+    def full? = @items.size >= MAX
+    def self.empty() new([]) end
+
+    class << self
+      def open(path)
+        File.open(path) do |file|
+          new(JSON.parse(file.read))
+        end
+      end
+    end
+
+    private
+
+    def reset!
+      @items = []
+    end
+
+    public def size; @items.size; end
+
+    def helper; end
+    private :helper
+  end
+end
+
+def main(*) Shop::Cart.empty end
+
+__END__
+class InData
+end

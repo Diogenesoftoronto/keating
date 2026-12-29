@@ -10,9 +10,9 @@ import { cardRatings, checkRows, missCard, missCards, missDeck, missDraft, misse
 import type { GameCheck, GameSummary } from "../keating/arcade/session";
 import { createTrace, traceNext, tracePick, traceSummary } from "../keating/arcade/trace";
 import { buildChatRecessPack } from "../keating/habits/recess-lesson";
-import type { FlashcardDeck } from "../keating/flashcard-types";
+import type { Flashcard, FlashcardDeck, SrsRating } from "../keating/flashcard-types";
 import { applyHabitsCommand, createHabitsState, habitsSnapshot } from "../keating/habits/engine";
-import { initialSrsState } from "../keating/srs";
+import { applyReview, initialSrsState } from "../keating/srs";
 
 const now = Date.UTC(2026, 11, 25, 15);
 const DAY = 86_400_000;
@@ -34,12 +34,13 @@ function fakeStore(decks: FlashcardDeck[] = []) {
     getQuestionChecks: async () => [...checks.values()] as never,
     recordQuestionCheck: async (row: { id?: string }) => { checks.set(row.id!, row); return row as never; },
     getDecks: async () => decks,
-    updateDeckCardSrs: async (deckId: string, cardId: string, srs: FlashcardDeck["cards"][number]["srs"]) => {
-      const card = decks.find(item => item.id === deckId)!.cards.find(item => item.id === cardId)!;
-      card.srs = srs;
-      return null;
+    reviewDeckCard: async (from: Pick<FlashcardDeck, "id">, { id }: Flashcard, rating: SrsRating, at = now) => {
+      const card = decks.find(item => item.id === from.id)!.cards.find(item => item.id === id)!;
+      const outcome = applyReview(card.srs, rating, at);
+      card.srs = outcome.next;
+      reviews.push({ cardId: id, rating, isLapse: outcome.isLapse });
+      return outcome;
     },
-    recordCardReview: async (review: Record<string, unknown>) => { reviews.push(review); return review as never; },
   };
 }
 

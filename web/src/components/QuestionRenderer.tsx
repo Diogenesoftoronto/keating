@@ -8,6 +8,8 @@ import { LessonFrame } from "./lesson/LessonFrame";
 import { useCallback, useMemo, useReducer, useRef, useTransition } from "react";
 import { KeatingGlyph } from "../design-system/glyphs";
 import { RoundProgress } from "./quiz/ActivityGame";
+import { playCue } from "../keating/sound/cue";
+import { answerCue } from "../keating/sound/cue-ids";
 import {
 	type BlankState,
 	buildAnsweredQuestion,
@@ -256,6 +258,8 @@ export function QuestionRenderer({ data, onSubmit, submitLabel }: QuestionRender
 		if (submitted || !allAnswered) return;
 		const answers: AnsweredQuestion[] = questions.map((q, index) => buildAnsweredQuestion(q, states[index]));
 		dispatch({ type: "submit" });
+		// Answers a tutor still has to read have no verdict yet; sending them makes its own sound.
+		if (answers.every((answer) => answer.score !== undefined)) playCue(answerCue(answers.reduce((total, answer) => total + answer.score!, 0) / answers.length));
 		onSubmit?.(answers);
 	}, [submitted, allAnswered, questions, onSubmit, states]);
 

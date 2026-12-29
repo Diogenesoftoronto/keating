@@ -1,0 +1,56 @@
+//! A small parser. Everything starts at [`parse`].
+
+use std::{fmt, io::{self, Read as _}};
+use crate::lexer::{Lexer, Token};
+use super::shared::*;
+pub use self::error::Error;
+
+mod error;
+#[cfg(test)]
+mod tests;
+mod inline {
+    pub fn helper<'a>(input: &'a str) -> &'a str { input }
+}
+
+/// The deepest nesting allowed.
+pub const MAX_DEPTH: usize = 64;
+static NAME: &str = r#"fn in_raw() { "quoted" }"#;
+
+/// Anything that can be parsed.
+pub trait Parse: Sized {
+    /// Parse one value.
+    fn parse(tokens: &mut Lexer<'_>) -> Result<Self, Error>;
+    fn boxed(self) -> Box<Self> { Box::new(self) }
+}
+
+#[derive(Debug, Clone)]
+pub enum Value<'a> { Null, Text(&'a str), List(Vec<Value<'a>>) }
+
+pub(crate) struct Unit;
+struct Pair(char, char);
+
+impl<'a, T> Parse for Wrapper<'a, T>
+where
+    T: Parse + 'a,
+{
+    fn parse(tokens: &mut Lexer<'_>) -> Result<Self, Error> { let c = '{'; T::parse(tokens).map(Wrapper) }
+}
+
+impl Unit {
+    /// Make one.
+    pub const fn new() -> Self { Unit }
+    async unsafe fn poll(&self) {}
+}
+
+/// Parse a whole text. Fails on trailing input.
+pub fn parse<T>(text: &str) -> Result<T, Error>
+where
+    T: Parse,
+{
+    /* fn commented() { /* nested } */ } */
+    T::parse(&mut Lexer::new(text))
+}
+
+macro_rules! token { ($name:ident) => { fn $name() {} }; }
+
+fn main() { crate::inline::helper("x"); }

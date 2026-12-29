@@ -78,6 +78,10 @@
 .shared-activity__choice .lesson-verdict{margin-inline-start:auto}
 .lesson-feedback{border-inline-start:2px solid var(--line);padding:.28rem .45rem}
 .lesson-feedback svg{display:inline-block;margin-inline-end:.24rem;vertical-align:middle}
+.lesson-citations{display:flex;flex-wrap:wrap;gap:.2rem .5rem;margin:.24rem 0 0;padding:0;list-style:none}
+.lesson-citation{display:inline-flex;align-items:center;gap:.2rem;max-width:100%;border:0;background:none;padding:.1rem 0;color:var(--ink-soft);font:.52rem/1.5 var(--font-mono);text-align:start;overflow-wrap:anywhere}
+.lesson-citation svg{flex:none;margin:0}
+:is(a,button).lesson-citation{color:var(--ink);text-decoration:underline;text-decoration-color:var(--line);text-underline-offset:.2em;cursor:pointer}
 .lesson-head .quiz-countdown .kc-meter-row>span{font:.48rem var(--font-mono)}
 .lesson-foot small:last-child{margin-inline-start:auto}
 

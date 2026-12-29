@@ -1,4 +1,4 @@
-import { useCallback, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { KeatingGlyph } from "../design-system/glyphs";
 import { css } from "../../styled-system/css";
 import { Progress } from "../design-system/charts";
@@ -35,13 +35,19 @@ export function GoalRenderer({ goal: initialGoal }: GoalRendererProps) {
 	const [savingStep, setSavingStep] = useState<string | null>(null);
 	const progress = computeGoalProgress(goal);
 
+	// A chat keeps its goal as it was first shown. The progress is the saved one.
+	useEffect(() => {
+		let shown = true;
+		void keatingStorage.getGoal(initialGoal.id).then((saved) => { if (shown && saved) setGoal(saved); }).catch(() => { /* the copy at hand is still usable */ });
+		return () => { shown = false; };
+	}, [initialGoal.id]);
+
 	const cycleStep = useCallback(
 		async (step: GoalStep) => {
-			const next = advanceGoalStep(goal, step.id, NEXT_STATUS[step.status]);
-			setGoal(next);
+			setGoal(advanceGoalStep(goal, step.id, NEXT_STATUS[step.status]));
 			setSavingStep(step.id);
 			try {
-				const saved = await keatingStorage.saveGoal(next);
+				const saved = await keatingStorage.setGoalStep(goal, step.id, NEXT_STATUS[step.status]);
 				setGoal(saved);
 				// Let the agent know progress changed so it can react / re-plan.
 				window.dispatchEvent(

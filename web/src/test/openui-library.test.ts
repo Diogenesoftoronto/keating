@@ -17,8 +17,12 @@ import {
 import { normalizeQuestionForm } from "../components/QuestionRenderer";
 import {
 	OPENUI_SOURCE_PARITY_FIXTURE,
+	UI_QUESTION_TYPES,
 	WEB_OPENUI_COMPONENTS,
 } from "../../../packages/learner-contracts/src/index";
+
+const QUESTION_TYPES = ["choice", "text", "blanks", "classification", "matching", "ordering"] as const;
+const QUIZ_TYPES = ["multiple_choice", "multi_select", "true_false", "fill_in", "short_answer", "transfer", "slider", "dropdown", "ordering"] as const;
 
 class MemoryStorage {
 	private readonly values = new Map<string, string>();
@@ -67,21 +71,11 @@ describe("Keating OpenUI library", () => {
 	});
 
 	it("documents every available Question and Quiz format for the model", () => {
-		for (const type of ["choice", "text", "blanks", "classification", "matching"]) {
-			expect(keatingOpenUIQuestionTypeGuide).toContain(`\`${type}\``);
-		}
-		for (const type of [
-			"multiple_choice",
-			"multi_select",
-			"true_false",
-			"fill_in",
-			"short_answer",
-			"transfer",
-			"slider",
-			"dropdown",
-		]) {
-			expect(keatingOpenUIQuestionTypeGuide).toContain(`\`${type}\``);
-		}
+		const [conversational, scored] = keatingOpenUIQuestionTypeGuide
+			.split("Conversational `Question` types:")[1]!
+			.split("Scored `Quiz` types:") as [string, string];
+		for (const type of QUESTION_TYPES) expect(conversational).toContain(`\`${type}\``);
+		for (const type of QUIZ_TYPES) expect(scored).toContain(`\`${type}\``);
 
 		const generatedGrammar = keatingOpenUILibrary.prompt({
 			inlineMode: true,
@@ -92,6 +86,42 @@ describe("Keating OpenUI library", () => {
 		expect(generatedGrammar).toContain("choiceLabel?: string");
 		expect(generatedGrammar).toContain("reasonLabel?: string");
 		expect(generatedGrammar).toContain("uniqueMatches?: boolean");
+	});
+
+	it("accepts every format the shared learner contract can render", () => {
+		expect([...new Set([...QUESTION_TYPES, ...QUIZ_TYPES])].sort()).toEqual([...UI_QUESTION_TYPES].sort());
+		const parser = createParser(keatingOpenUILibrary.toJSONSchema());
+		const errors = (component: string) => {
+			const result = parser.parse(`root = LearningSurface([check])\ncheck = ${component}`);
+			return [...result.meta.errors, ...result.meta.unresolved];
+		};
+		for (const type of QUESTION_TYPES) {
+			expect(errors(`Question([{ question: "Try ___", type: "${type}", items: ["a", "b"], choices: ["x", "y"] }])`)).toEqual([]);
+		}
+		for (const type of QUIZ_TYPES) {
+			expect(errors(`Quiz("q", "Topic", [{ id: "one", type: "${type}", level: "recall", question: "Try", options: ["x", "y"], items: ["a", "b"], correctAnswer: "x", correctAnswers: ["x"], explanation: "Because." }])`)).toEqual([]);
+		}
+		expect(errors('Question([{ question: "Try", type: "short_answer" }])')).not.toEqual([]);
+		expect(errors('Quiz("q", "Topic", [{ id: "one", type: "text", level: "recall", question: "Try", correctAnswer: "x", explanation: "Because." }])')).not.toEqual([]);
+	});
+
+	it("holds an ordering question to rows and a key the learner can reach", () => {
+		const question = keatingOpenUILibrary.components.Question!.props;
+		const quiz = keatingOpenUILibrary.components.Quiz!.props;
+		const ask = (fields: object) => question.safeParse({ questions: [{ question: "Order these", type: "ordering", ...fields }] }).success;
+		const score = (fields: object) => quiz.safeParse({
+			id: "q", topic: "Topic",
+			questions: [{ id: "one", type: "ordering", level: "recall", question: "Order these", correctAnswer: "a", explanation: "Because.", ...fields }],
+		}).success;
+		expect(ask({ items: ["b", "a"], correctAnswers: ["a", "b"] })).toBe(true);
+		expect(ask({ items: ["b", "a"] })).toBe(true);
+		expect(ask({})).toBe(false);
+		expect(ask({ items: ["a"] })).toBe(false);
+		expect(ask({ items: ["b", "a"], correctAnswers: ["a", "c"] })).toBe(false);
+		// A scored round cannot leave the right order out: nothing else could grade it.
+		expect(score({ items: ["b", "a"], correctAnswers: ["a", "b"] })).toBe(true);
+		expect(score({ items: ["b", "a"] })).toBe(false);
+		expect(score({ items: ["b", "a"], correctAnswers: ["a"] })).toBe(false);
 	});
 
 	it("keeps the all-types Question example valid against the live component grammar", () => {

@@ -17,6 +17,7 @@ import type {
 } from "@keating/learner-contracts";
 import { clearComposerAttachmentFiles } from "@/lib/composer-attachments";
 import { clearAllComposerDrafts } from "@/lib/composer-draft-storage";
+import { clearMobileMemoryBanks } from "@/lib/judgement/memory-admission";
 import { saveLearnerContext } from "@/lib/learner-context-storage";
 import { resumePendingLearningDataClear } from "@/lib/learner-repository/clear-recovery";
 import { projectPortableToNativeState } from "@/lib/learner-repository/portable-native-state";
@@ -228,6 +229,7 @@ export function useLearnerDataActions(inputs: LearnerDataInputs): LearnerDataAct
         clearComposerDrafts: clearAllComposerDrafts,
         clearComposerAttachmentFiles,
         clearLearnerContext: () => saveLearnerContext(""),
+        clearSavedMemories: clearMobileMemoryBanks,
       }));
       clearCardState();
       const next = initialState();

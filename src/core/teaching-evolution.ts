@@ -26,7 +26,16 @@ export async function teachingBasePrompt(): Promise<string> {
   throw new Error("teaching_system_prompt_missing");
 }
 
-export async function activeTeachingPrompt(cwd: string, pinned?: { revisionId: string; experimentId?: string }): Promise<{ prompt: string; revisionId: string; basePrompt: string; experimentId?: string }> {
+export interface SessionTeaching { prompt: string; revisionId: string; basePrompt: string; experimentId?: string }
+
+/** The teaching every project starts from, before any experiment. */
+export async function standardTeachingPrompt(): Promise<SessionTeaching> {
+  const revision = await createTeachingRevision(await teachingBasePrompt());
+  return { prompt: composeTeachingPrompt(revision), revisionId: revision.id, basePrompt: revision.basePrompt };
+}
+
+/** Throws when the saved teaching or its evidence cannot be verified: such a revision must not teach. */
+export async function activeTeachingPrompt(cwd: string, pinned?: { revisionId: string; experimentId?: string }): Promise<SessionTeaching> {
   const basePrompt = await teachingBasePrompt();
   const store = new FileEvolutionStore(cwd);
   const state = await readEvolutionState(store);

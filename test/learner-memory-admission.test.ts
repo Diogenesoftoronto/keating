@@ -3,7 +3,7 @@ import { randomUUID } from "node:crypto";
 import { mkdtemp, readFile, rm, symlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { admitJudgedLearnerMemory, learnerMemoryDigest, loadLearnerMemory, rememberLearnerMemory, type LearnerMemoryFact } from "../src/core/learner-memory.js";
+import { admitJudgedLearnerMemory, forgetLearnerMemory, learnerMemoryDigest, loadLearnerMemory, rememberLearnerMemory, type LearnerMemoryFact } from "../src/core/learner-memory.js";
 import { learnerMemoryPath } from "../src/core/paths.js";
 import { memoryAdmissionQuestions, type MemoryAdmissionDecision } from "../packages/learner-contracts/src/judgement/memory-admission.js";
 import { questionDigest, type JudgementBackendKey } from "../packages/learner-contracts/src/judgement/contracts.js";
@@ -112,4 +112,19 @@ test("older rubric receipts remain readable but cannot authorize current admissi
   const next = decision("new", 1);
   expect((await admitJudgedLearnerMemory(cwd, [next], session([next]), options())).skipped).toBe(1);
   await expect(admitJudgedLearnerMemory(cwd, [historical.judgement!], session([historical.judgement!]), options())).rejects.toThrow("invalid_admission");
+});
+
+test("a fact the learner had forgotten or corrected does not come back from the same words", async () => {
+  const cwd = await workspace(), row = decision("diagrams"), other = decision("music"), said = session([row, other]);
+  const [saved] = (await admitJudgedLearnerMemory(cwd, [row], said, options())).saved;
+  await forgetLearnerMemory(cwd, saved!.id);
+  expect(await admitJudgedLearnerMemory(cwd, [row], said, options())).toMatchObject({ saved: [], skipped: 1 });
+  const [music] = (await admitJudgedLearnerMemory(cwd, [other], said, options())).saved;
+  const correction = decision("quiet"), later = session([row, other, correction]);
+  const corrected = await rememberLearnerMemory(cwd, { category: "learning-preference", value: "Prefers quiet examples", source: "explicit", evidence: correction.candidate.evidence, supersedes_id: music!.id }, later);
+  expect(await admitJudgedLearnerMemory(cwd, [row, other], later, options())).toMatchObject({ saved: [], skipped: 2 });
+  expect(await loadLearnerMemory(cwd)).toEqual([corrected]);
+  // The learner can still tell the tutor the same thing again.
+  await rememberLearnerMemory(cwd, { category: "learning-preference", value: "Prefers diagrams", source: "explicit", evidence: row.candidate.evidence }, later);
+  expect(await loadLearnerMemory(cwd)).toHaveLength(2);
 });

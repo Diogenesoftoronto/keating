@@ -13,12 +13,6 @@ import { z } from "zod";
 import { KeatingGlyph } from "../../design-system/glyphs";
 import { css, cx } from "../../../styled-system/css";
 import { MarkdownBlock } from "../../components/MarkdownBlock";
-import {
-	QuestionRenderer,
-	normalizeQuestionForm,
-	type AnsweredQuestion,
-} from "../../components/QuestionRenderer";
-import { QuizRenderer } from "../../components/QuizRenderer";
 import { LanguagePractice as LanguagePracticeRenderer } from "../../components/LanguagePractice";
 import { ExamRenderer } from "../../components/ExamRenderer";
 import { CodingChallenge as CodingChallengeRenderer } from "../../components/CodingChallenge";
@@ -26,7 +20,6 @@ import { MusicLab as MusicLabRenderer } from "../../components/MusicLab";
 import { compileOpenUISourceToSharedDocument, MIN_EXAM_QUESTIONS, validateSystemDesignSpec, type UiDocumentNode } from "@keating/learner-contracts";
 import { FlashcardRenderer } from "../../components/FlashcardRenderer";
 import { initialSrsState, type FlashcardDeck } from "../srs";
-import type { Quiz } from "../core";
 import { StudyPlan } from "./study-plan";
 
 const lifecycleSchema = z
@@ -44,13 +37,6 @@ const surfaceClass = css({
 });
 
 const bodyClass = css({ padding: "1rem", sm: { padding: "1.25rem" } });
-
-function formatAnswers(answers: AnsweredQuestion[]): string {
-	if (answers.length === 1 && !answers[0]?.header) return answers[0]?.answer ?? "";
-	return answers
-		.map((answer) => `- ${answer.header ? `${answer.header}: ` : ""}${answer.question}: ${answer.answer}`)
-		.join("\n");
-}
 
 export const Explanation = defineComponent({
 	name: "Explanation",
@@ -73,12 +59,18 @@ export const Callout = defineComponent({
 	component: ({props}) => <LessonCallout tone={props.tone} title={props.title ?? ({info:"Note",hint:"Hint",check:"Check",warning:"Watch for"})[props.tone]}><MarkdownBlock content={props.markdown}/></LessonCallout>,
 });
 
+/** An ordering key is the same rows in their right order, or no learner could ever reach it. */
+function reachableOrder(items: string[], key: string[]): boolean {
+	const [rows, answers] = [[...items].sort(), [...key].sort()];
+	return rows.length === answers.length && rows.every((row, index) => row === answers[index]);
+}
+
 const questionFieldSchema = z.object({
 	header: z.string().optional().describe("Short label for this question"),
 	question: z.string().min(1).describe("Learner-facing prompt"),
-	type: z.enum(["choice", "text", "blanks", "classification", "matching"]).optional().describe("Interaction format; defaults to choice"),
+	type: z.enum(["choice", "text", "blanks", "classification", "matching", "ordering"]).optional().describe("Interaction format; defaults to choice"),
 	choices: z.array(z.string().min(1)).min(1).optional().describe("Shared answer choices for choice, classification, or matching"),
-	items: z.array(z.string().min(1)).min(1).optional().describe("Rows to classify or match"),
+	items: z.array(z.string().min(1)).min(1).optional().describe("Rows to classify, match, or put in order"),
 	multiSelect: z.boolean().optional().describe("Allow more than one choice answer"),
 	allowText: z.boolean().optional().describe("Show an open response field; text questions enable this automatically"),
 	blanks: z.array(z.object({ placeholder: z.string().optional(), hint: z.string().optional() })).optional().describe("Input metadata for blanks in prompt order"),
@@ -88,6 +80,7 @@ const questionFieldSchema = z.object({
 	reasonLabel: z.string().optional().describe("Heading for classification justifications"),
 	uniqueMatches: z.boolean().optional().describe("Use each matching choice at most once; defaults to true"),
 	correctMatches: z.array(z.string()).optional().describe("Correct matching choice for each item, in item order"),
+	correctAnswers: z.array(z.string()).optional().describe("Ordering only: every item once, in the right order"),
 	hint: z.string().optional().describe("Brief scaffold that does not reveal the answer"),
 }).superRefine((field, context) => {
 	const type = field.type ?? "choice";
@@ -110,6 +103,12 @@ const questionFieldSchema = z.object({
 	if (type === "matching" && field.correctMatches?.some((answer) => !field.choices?.includes(answer))) {
 		context.addIssue({ code: "custom", message: "Every matching answer-key entry must come from choices." });
 	}
+	if (type === "ordering" && (field.items?.length ?? 0) < 2) {
+		context.addIssue({ code: "custom", message: "Ordering questions require at least two items." });
+	}
+	if (type === "ordering" && field.items && field.correctAnswers && !reachableOrder(field.items, field.correctAnswers)) {
+		context.addIssue({ code: "custom", message: "The ordering answer key must name every item once." });
+	}
 });
 
 const questionPropsSchema = z.object({
@@ -121,39 +120,31 @@ const questionPropsSchema = z.object({
 
 function OpenUIQuestion({ props }: { props: z.infer<typeof questionPropsSchema> }) {
 	const triggerAction = useTriggerAction();
-	const data = normalizeQuestionForm({
-		intro: props.intro,
-		topic: props.topic,
-		questions: props.questions,
-	});
-	if (!data) return null;
-	return (
-		<QuestionRenderer
-			data={data}
-			onSubmit={(answers) => {
-				const message = formatAnswers(answers);
-				void triggerAction(message, undefined, {
-					type: "continue_conversation",
-					params: { interaction: "question", topic: props.topic, answers },
-				});
-			}}
-		/>
-	);
+	const streaming = useIsStreaming();
+	const document = useMemo(() => compileOpenUISourceToSharedDocument(
+		`root = LearningSurface([question])\nquestion = Question(${JSON.stringify(props)})`,
+		{ documentId: "question-preview", retention: props.lifecycle },
+	), [props]);
+	return <SharedUiDocumentRenderer document={{ ...document, lifecycle: streaming ? "streaming" : "ready" }} onAction={(event) => {
+		void triggerAction(event.humanFriendlyMessage, undefined, { type: "continue_conversation", params: { interaction: "question", topic: props.topic, ...event.intent } });
+		return true;
+	}} />;
 }
 
 export const Question = defineComponent({
 	name: "Question",
-	description: "A conversational check using choice, open text, blanks, classification, or matching. Use Quiz for scored assessments.",
+	description: "A conversational check using choice, open text, blanks, classification, matching, or ordering. Use Quiz for scored assessments.",
 	props: questionPropsSchema,
 	component: OpenUIQuestion,
 });
 
 const quizQuestionSchema = z.object({
 	id: z.string(),
-	type: z.enum(["multiple_choice", "short_answer", "true_false", "fill_in", "transfer", "slider", "dropdown", "multi_select"]),
+	type: z.enum(["multiple_choice", "short_answer", "true_false", "fill_in", "transfer", "slider", "dropdown", "multi_select", "ordering"]),
 	level: z.enum(["recall", "comprehension", "application", "analysis", "transfer"]),
 	question: z.string(),
 	options: z.array(z.string()).optional(),
+	items: z.array(z.string().min(1)).optional().describe("Ordering only: the rows to put in order"),
 	blanks: z.array(z.object({ placeholder: z.string().optional(), hint: z.string().optional() })).optional(),
 	min: z.number().optional(),
 	max: z.number().optional(),
@@ -164,7 +155,11 @@ const quizQuestionSchema = z.object({
 	rubric: z.string().optional(),
 	// 0 means untimed, as the timing guidance below tells the tutor.
 	timeLimit: z.number().int().nonnegative().optional(),
-});
+}).refine(
+	(question) => question.type !== "ordering"
+		|| ((question.items?.length ?? 0) >= 2 && reachableOrder(question.items!, question.correctAnswers ?? [])),
+	"Ordering questions require at least two items and a `correctAnswers` key that names every item once.",
+);
 
 const quizPropsSchema = z.object({
 	id: z.string(),
@@ -176,38 +171,15 @@ const quizPropsSchema = z.object({
 
 function OpenUIQuiz({ props }: { props: z.infer<typeof quizPropsSchema> }) {
 	const triggerAction = useTriggerAction();
-	const quiz = useMemo<Quiz>(() => ({
-		topic: props.topic,
-		slug: props.id,
-		generatedAt: new Date().toISOString(),
-		questions: props.questions,
-		totalPoints: props.questions.length,
-		review: {
-			status: "passed",
-			issues: [],
-			duplicatesRemoved: 0,
-			maxQuestionChars: Math.max(0, ...props.questions.map((question) => question.question.length)),
-			maxAnswerChars: Math.max(0, ...props.questions.map((question) => question.correctAnswer.length)),
-			maxExplanationChars: Math.max(0, ...props.questions.map((question) => question.explanation.length)),
-			maxRubricChars: Math.max(0, ...props.questions.map((question) => question.rubric?.length ?? 0)),
-			maxOptionChars: Math.max(0, ...props.questions.flatMap((question) => question.options ?? []).map((option) => option.length)),
-			limits: { questionChars: 320, answerChars: 500, explanationChars: 500, rubricChars: 220, optionChars: 220 },
-		},
-	}), [props]);
-
-	return (
-		<QuizRenderer
-			quiz={quiz}
-			onSubmit={(result) => {
-				const detail = { quizId: quiz.slug, topic: quiz.topic, total: quiz.questions.length, ...result };
-				void triggerAction(
-					`I finished the quiz on ${quiz.topic}. Score: ${result.score}/${quiz.questions.length}. Please review my answers and guide what to study next.`,
-					undefined,
-					{ type: "continue_conversation", params: { interaction: "quiz", ...detail } },
-				);
-			}}
-		/>
-	);
+	const streaming = useIsStreaming();
+	const document = useMemo(() => compileOpenUISourceToSharedDocument(
+		`root = LearningSurface([quiz])\nquiz = Quiz(${JSON.stringify(props)})`,
+		{ documentId: "quiz-preview", retention: props.lifecycle },
+	), [props]);
+	return <SharedUiDocumentRenderer document={{ ...document, lifecycle: streaming ? "streaming" : "ready" }} onAction={(event) => {
+		void triggerAction(event.humanFriendlyMessage, undefined, { type: "continue_conversation", params: { interaction: "quiz", topic: props.topic, ...event.intent } });
+		return true;
+	}} />;
 }
 
 export const QuizDocument = defineComponent({
@@ -1119,13 +1091,14 @@ export const keatingOpenUIQuestionTypeGuide = [
 	'- `blanks`: retrieve exact terms, values, syntax, or ordered parts inside a meaningful sentence. Put `___` or `{{blank}}` in the prompt and optionally provide one `blanks` entry per input.',
 	'- `classification`: assign several `items` to shared `choices`. Use `requireReasons: true` when the classification reasoning matters. Optional `itemLabel`, `choiceLabel`, and `reasonLabel` make the worksheet clearer.',
 	'- `matching`: pair several `items` with shared `choices`. `uniqueMatches` defaults to true. Add `correctMatches` in item order only when immediate objective feedback is appropriate.',
-	'- `ordering`: arrange `items` into a sequence. The learner drags the rows, or moves them with per-row up and down controls. Use it when the order *is* the understanding — a process, a proof, a causal chain, a sort — and supply `correctAnswers` as the correct sequence when objective feedback is appropriate. An arrangement is scored whole: a near-miss sequence is still wrong, so do not use it where several orders are defensible.',
+	'- `ordering`: arrange `items` into a sequence. The learner drags the rows, or moves them with per-row up and down controls. Use it when the order *is* the understanding — a process, a proof, a causal chain, a sort. List `items` out of order and give `correctAnswers` as the same items, word for word, in the right order. An arrangement is scored whole: a near-miss sequence is still wrong, so do not use it where several orders are defensible.',
 	"",
 	"Scored `Quiz` types:",
 	'- `multiple_choice`: one correct option; `multi_select`: several correct options; `true_false`: evaluate one precise claim.',
 	'- `fill_in`: retrieve exact missing parts; `short_answer`: explain within the taught context; `transfer`: apply the idea in a new context.',
 	'- `slider`: choose a bounded numeric value; `dropdown`: make a compact single selection from options.',
-	"Question uses `choices`; Quiz uses `options`. Quiz questions require `correctAnswer` and `explanation`; use `correctAnswers` for multi-select or multi-blank answers. Prefer Question when the tutor should interpret the response conversationally.",
+	'- `ordering`: arrange `items` into the sequence in `correctAnswers`, scored whole. Both fields are required, and `correctAnswer` names the first step.',
+	"Question uses `choices`; Quiz uses `options`. Quiz questions require `correctAnswer` and `explanation`; use `correctAnswers` for multi-select, multi-blank, or ordering answers. Prefer Question when the tutor should interpret the response conversationally.",
 ].join("\n");
 
 /** Parser-valid sampler showing every Question renderer type and its type-specific fields. */
@@ -1136,7 +1109,8 @@ export const keatingOpenUIQuestionVarietyExampleProgram = [
 	'  { header: "Reasoning", question: "Explain why a cached answer can be fast and still become stale.", type: "text", hint: "Connect reuse to the remaining TTL." },',
 	'  { header: "Recall", question: "A cached record can be reused until its ___ reaches zero.", type: "blanks", blanks: [{ placeholder: "term", hint: "three letters" }] },',
 	'  { header: "Sort", question: "Classify each observation by the layer it most directly tests.", type: "classification", items: ["The stub sends no query", "The recursive resolver returns SERVFAIL", "The authoritative server lacks the record"], choices: ["client", "resolver", "authoritative"], requireReasons: true, itemLabel: "Observation", choiceLabel: "Layer", reasonLabel: "Evidence" },',
-	'  { header: "Match", question: "Match each response code to its closest meaning.", type: "matching", items: ["NOERROR", "NXDOMAIN", "SERVFAIL"], choices: ["The name does not exist", "The server could not complete resolution", "The response completed without that error"], uniqueMatches: true, correctMatches: ["The response completed without that error", "The name does not exist", "The server could not complete resolution"], itemLabel: "Response code", choiceLabel: "Meaning" }',
+	'  { header: "Match", question: "Match each response code to its closest meaning.", type: "matching", items: ["NOERROR", "NXDOMAIN", "SERVFAIL"], choices: ["The name does not exist", "The server could not complete resolution", "The response completed without that error"], uniqueMatches: true, correctMatches: ["The response completed without that error", "The name does not exist", "The server could not complete resolution"], itemLabel: "Response code", choiceLabel: "Meaning" },',
+	'  { header: "Order", question: "Put a cold lookup in order.", type: "ordering", items: ["The resolver asks an authoritative server", "The stub asks its resolver", "The resolver caches the answer"], correctAnswers: ["The stub asks its resolver", "The resolver asks an authoritative server", "The resolver caches the answer"] }',
 	'], "ephemeral", "DNS diagnosis", "Answer each prompt in its intended format.")',
 ].join("\n");
 

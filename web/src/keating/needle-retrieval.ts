@@ -1,6 +1,7 @@
 import { createNeedleRetrieval, needleRecallPrompt, needleSourceWindows, needleQueryText, type NeedleEmbedding, type NeedleSource, type NeedleSearchResult } from "@keating/learner-contracts";
 import type { AgentOptions } from "@earendil-works/pi-agent-core";
 import { desktopNativeBridge, executeDesktopNative } from "../lib/desktop-native";
+import { isPrivateForkContextMessage, learnerWordRanges } from "./learner-words";
 import { createLocalSetting } from "./local-setting";
 import { browserNeedleAvailable, browserNeedleStatus, browserNeedleEmbed, subscribeBrowserNeedle } from "./browser-needle-runtime";
 
@@ -51,12 +52,15 @@ export async function desktopNeedleSources(store: NeedleSessionStore, cutoff: nu
     for (let index = session.messages.length - 1; index >= Math.max(0, session.messages.length - 64) && sources.length < 128; index--) {
       const message = session.messages[index];
       if (!record(message) || (message.role !== "user" && message.role !== "user-with-attachments")
-        || typeof message.timestamp !== "number" || !Number.isFinite(message.timestamp) || message.timestamp >= cutoff) continue;
+        || typeof message.timestamp !== "number" || !Number.isFinite(message.timestamp) || message.timestamp >= cutoff || isPrivateForkContextMessage(message)) continue;
       const blocks = textBlocks(message);
       for (let block = 0; block < Math.min(blocks.length, 8) && sources.length < 128; block++) {
-        sources.push(...needleSourceWindows({ id: JSON.stringify([entry.id, index, message.timestamp, block]), kind: "learner-message",
+        const id = JSON.stringify([entry.id, index, message.timestamp, block]);
+        const windows = learnerWordRanges(blocks[block]).flatMap(range => needleSourceWindows({ id, kind: "learner-message",
           sessionId: entry.id, messageId: typeof message.id === "string" ? message.id : `index:${index}:timestamp:${message.timestamp}`,
-          text: blocks[block] }, 4).slice(0, 128 - sources.length));
+          text: blocks[block].slice(range.start, range.end) }, 4).map(window => ({ ...window, id: `${id}:${range.start + window.start}`,
+            start: range.start + window.start, end: range.start + window.end })));
+        sources.push(...windows.slice(0, 128 - sources.length));
       }
     }
     if (sources.length >= 128) break;

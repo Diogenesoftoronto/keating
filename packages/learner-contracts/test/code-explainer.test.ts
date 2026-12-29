@@ -1,0 +1,208 @@
+import { describe, expect, test } from "bun:test";
+import {
+  CODE_EXPLAINER_LIMITS,
+  codeExplainerOutlineIssues,
+  codeExplainerSourceLines,
+  codeExplainerSpecIssues,
+  codeExplainerWords,
+  findCodeExplainerCue,
+  findCodeExplainerFile,
+  validateCodeExplainerOutline,
+  validateCodeExplainerSpec,
+  type CodeExplainerFile,
+  type CodeExplainerLayout,
+  type CodeExplainerOutline,
+  type CodeExplainerSpec,
+} from "../src/index.js";
+
+const numbered = (count: number, text = "const value") => Array.from({ length: count }, (_, index) => `${text}${index + 1} = ${index + 1};`).join("\n");
+
+const files = (): CodeExplainerFile[] => [
+  { path: "src/gate.ts", language: "typescript", source: `${numbered(40)}\nexport function allow(path) {}\n` },
+  { path: "src/server.ts", language: "typescript", source: numbered(20), startLine: 101 },
+  { path: "src/gate.ts", language: "typescript", source: numbered(30), revision: "before" },
+];
+
+const scene = (layout: CodeExplainerLayout, narration = "First the gate opens, then the server answers.") =>
+  ({ id: "one", title: "The gate", narration, layout });
+
+function spec(...layouts: CodeExplainerLayout[]): CodeExplainerSpec {
+  return {
+    version: 1, title: "How a request gets in", files: files(), paths: ["README.md", "src/deep/other.ts"],
+    scenes: layouts.map((layout, index) => ({ ...scene(layout), id: `scene-${index}` })),
+  };
+}
+
+const flow = {
+  nodes: [
+    { id: "gate", label: "Check the path", path: "src/gate.ts", startLine: 38, endLine: 41, symbol: "allow" },
+    { id: "server", label: "Answer", path: "src/server.ts" },
+    { id: "disk", label: "Disk" },
+  ],
+  edges: [{ id: "a", from: "gate", to: "server", label: "allowed" }, { id: "b", from: "server", to: "disk" }],
+};
+
+const everyLayout: CodeExplainerLayout[] = [
+  { type: "title", kicker: "Guided tour" },
+  { type: "tree", root: "src", marks: [{ path: "src/gate.ts", change: "changed" }], steps: [{ paths: ["src/gate.ts"] }, { cue: "the server", paths: ["src/server.ts", "src/deep"] }] },
+  { type: "code", path: "src/server.ts", startLine: 105, endLine: 118, steps: [{ highlight: [] }, { cue: "then the server", note: "Answers here.", highlight: [{ startLine: 105, endLine: 107 }, { startLine: 118, endLine: 118 }] }] },
+  { type: "code", path: "src/gate.ts", revision: "before", startLine: 1, endLine: 30, steps: [{ highlight: [{ startLine: 30, endLine: 30 }] }] },
+  { type: "diff", before: { path: "src/gate.ts", startLine: 1, endLine: 10 }, after: { path: "src/gate.ts", startLine: 1, endLine: 12 }, steps: [{ before: [{ startLine: 2, endLine: 3 }] }, { after: [{ startLine: 2, endLine: 5 }] }] },
+  { type: "flow", ...flow, steps: [{ nodes: ["gate"] }, { cue: "answers", edges: ["a", "b"] }] },
+  { type: "split", code: { path: "src/gate.ts", startLine: 1, endLine: 41 }, flow, steps: [{ highlight: [{ startLine: 41, endLine: 41 }], nodes: ["gate"] }] },
+  { type: "recap", points: [{ text: "The gate decides." }, { text: "The server only answers.", cue: "server answers" }], check: { question: "What if the gate says no?", answer: "The server never runs." } },
+];
+
+describe("code explainer spec", () => {
+  test("accepts every layout, and survives a round trip through JSON", () => {
+    const value = spec(...everyLayout);
+    expect(codeExplainerSpecIssues(value)).toEqual([]);
+    expect(validateCodeExplainerSpec(JSON.parse(JSON.stringify(value)))).toBe(true);
+  });
+
+  const rejected: Array<[string, (value: any) => void, string]> = [
+    ["an unknown version", (value) => { value.version = 2; }, "version must be 1."],
+    ["markup smuggled in as a new field", (value) => { value.scenes[0].html = "<script>alert(1)</script>"; }, 'scenes[0] has an unknown field "html".'],
+    ["a prototype key", (value) => { value.scenes[0] = JSON.parse(JSON.stringify(value.scenes[0]).replace("{", '{"__proto__":{"a":1},')); }, 'scenes[0] has an unknown field "__proto__".'],
+    ["a file that is not bundled", (value) => { value.scenes[2].layout.path = "src/ghost.ts"; }, 'scenes[2].layout names "src/ghost.ts", which is not in files.'],
+    ["lines past the end of the file", (value) => { value.scenes[2].layout.endLine = 140; }, 'scenes[2].layout asks for lines 105-140 of "src/server.ts", but files only has lines 101-120.'],
+    ["lines before an excerpt starts", (value) => { value.scenes[2].layout.startLine = 90; }, 'scenes[2].layout asks for lines 90-118 of "src/server.ts", but files only has lines 101-120.'],
+    ["an old version that was not bundled", (value) => { value.scenes[2].layout.revision = "before"; }, 'scenes[2].layout names "src/server.ts", which is not in files with revision "before".'],
+    ["a highlight outside the window", (value) => { value.scenes[2].layout.steps[1].highlight[0].startLine = 101; }, "scenes[2].layout.steps[1].highlight[0] is lines 101-107, outside the window (lines 105-118)."],
+    ["a backwards range", (value) => { value.scenes[2].layout.startLine = 119; }, "scenes[2].layout needs whole numbers startLine and endLine, counted from 1, with endLine not before startLine."],
+    ["fractional lines", (value) => { value.scenes[2].layout.startLine = 105.5; }, "scenes[2].layout needs whole numbers"],
+    ["a cue nobody says", (value) => { value.scenes[2].layout.steps[1].cue = "the database"; }, 'scenes[2].layout.steps[1].cue "the database" does not appear in the scene\'s narration.'],
+    ["cues out of order", (value) => { value.scenes[1].layout.steps[0].cue = "server answers"; }, 'scenes[1].layout.steps[1].cue "the server" is spoken before the previous step\'s cue'],
+    ["a diff with nothing to compare", (value) => { delete value.scenes[4].layout.before; delete value.scenes[4].layout.after; }, "scenes[4].layout needs lines to show: before, after or both."],
+    ["a diff step on a side that is not shown", (value) => { delete value.scenes[4].layout.before; }, "scenes[4].layout.steps[0].before points at lines the diff does not show."],
+    ["an edge to nowhere", (value) => { value.scenes[5].layout.edges[0].to = "moon"; }, 'scenes[5].layout.edges[0].to names "moon", which is not a node.'],
+    ["an edge that loops on its node", (value) => { value.scenes[5].layout.edges[0].to = "gate"; }, "scenes[5].layout.edges[0] starts and ends at the same node."],
+    ["a symbol the file does not contain", (value) => { value.scenes[5].layout.nodes[0].symbol = "permit"; }, 'scenes[5].layout.nodes[0].symbol "permit" does not appear in the bundled source of "src/gate.ts".'],
+    ["a step that lights an unknown edge", (value) => { value.scenes[5].layout.steps[1].edges[1] = "z"; }, 'scenes[5].layout.steps[1].edges[1] names "z", which is not in the diagram.'],
+    ["a tree path nobody listed", (value) => { value.scenes[1].layout.steps[0].paths[0] = "src/ghost.ts"; }, 'scenes[1].layout.steps[0].paths[0] names "src/ghost.ts", which is not in files or paths.'],
+    ["a tree path outside the shown directory", (value) => { value.scenes[1].layout.steps[0].paths[0] = "README.md"; }, 'scenes[1].layout.steps[0].paths[0] is outside the shown directory "src".'],
+    ["a path that climbs out of the repository", (value) => { value.files[0].path = "../../etc/passwd"; }, "files[0].path must be a path relative to the repository root"],
+    ["an absolute path", (value) => { value.paths[0] = "/etc/passwd"; }, "paths[0] must be a path relative to the repository root"],
+    ["a script address for the repository", (value) => { value.repo = { name: "x", url: "javascript:alert(1)" }; }, "repo.url must be an https address."],
+    ["excerpts that disagree about a line", (value) => { value.files.push({ path: "src/server.ts", language: "typescript", source: "a\nb", startLine: 120 }); }, 'files[3] gives line 120 of "src/server.ts" a different text than another entry does.'],
+    ["a binary file", (value) => { value.files[1].source = "PNG\u0000"; }, "files[1].source is not a text file."],
+    ["text with hidden direction controls", (value) => { value.scenes[0].title = "gate\u202eetag"; }, "scenes[0].title contains characters that cannot be shown."],
+    ["repeated scene ids", (value) => { value.scenes[1].id = "scene-0"; }, 'scenes[1].id repeats "scene-0".'],
+    ["an unknown layout", (value) => { value.scenes[0].layout = { type: "iframe", src: "https://example.com" }; }, "scenes[0].layout needs a type: title, tree, code, diff, flow, split, recap."],
+    ["no scenes", (value) => { value.scenes = []; }, "scenes needs at least 1 entry."],
+    ["narration without words", (value) => { value.scenes[0].narration = "… — !"; }, "scenes[0].narration has no words to say."],
+    ["a list with a hole in it", (value) => { value.scenes = [value.scenes[0], , value.scenes[1]]; }, "scenes has an empty entry."],
+  ];
+  for (const [name, change, message] of rejected) {
+    test(`rejects ${name}`, () => {
+      const value = structuredClone(spec(...everyLayout));
+      change(value);
+      expect(codeExplainerSpecIssues(value).join("\n")).toContain(message);
+      expect(validateCodeExplainerSpec(value)).toBe(false);
+    });
+  }
+
+  test("enforces size limits before it looks inside", () => {
+    const limits = CODE_EXPLAINER_LIMITS;
+    const issues = (change: (value: any) => void) => {
+      const value = structuredClone(spec(...everyLayout));
+      change(value);
+      return codeExplainerSpecIssues(value).join("\n");
+    };
+    expect(issues((value) => { value.scenes = Array.from({ length: limits.scenes + 1 }, (_, index) => ({ ...value.scenes[0], id: `s${index}` })); })).toContain(`the limit is ${limits.scenes}`);
+    expect(issues((value) => { value.files[0].source = "x".repeat(limits.fileCharacters + 1); })).toContain("Bundle an excerpt with startLine instead.");
+    expect(issues((value) => { value.scenes[0].narration = "word ".repeat(400); })).toContain(`the limit is ${limits.narration}`);
+    expect(issues((value) => { value.scenes = Array.from({ length: 12 }, (_, index) => ({ ...value.scenes[0], id: `s${index}`, narration: "word ".repeat(170) })); })).toContain("of narration in total");
+    expect(issues((value) => {
+      value.files[0].source = numbered(200);
+      value.scenes[6].layout.code = { path: "src/gate.ts", startLine: 1, endLine: 200 };
+    })).toContain(`shows 200 lines; the limit is ${limits.windowLines}.`);
+  });
+
+  test("reports a bounded number of short issues for hopeless input", () => {
+    for (const value of [null, 7, "spec", [], new Date(0), { version: 1 }]) expect(validateCodeExplainerSpec(value)).toBe(false);
+    const value: any = spec(...everyLayout);
+    value.scenes = Array.from({ length: 24 }, () => ({ ["k".repeat(5_000)]: 1 }));
+    const issues = codeExplainerSpecIssues(value);
+    expect(issues.length).toBeLessThanOrEqual(24);
+    expect(Math.max(...issues.map((issue) => issue.length))).toBeLessThan(400);
+  });
+});
+
+describe("code explainer outline", () => {
+  const outline = (): CodeExplainerOutline => ({
+    title: "How a request gets in", kind: "tour", repo: { name: "example", url: "https://example.com/repo", commit: "abc1234" },
+    steps: [
+      { title: "The gate", why: "Every path is checked here.", path: "src/gate.ts", startLine: 1, endLine: 41, symbols: ["allow"], focus: [{ startLine: 41, endLine: 41, note: "Runs first." }], edges: [{ to: "src/server.ts", label: "allowed" }] },
+      { id: "answer", title: "The answer", why: "Only then does it read.", path: "src/server.ts", startLine: 101, endLine: 110, before: { path: "src/gate.ts", startLine: 1, endLine: 10 } },
+    ],
+    check: { question: "What runs first?" },
+  });
+
+  test("accepts steps whose lines are bundled", () => {
+    expect(codeExplainerOutlineIssues(outline(), files())).toEqual([]);
+    expect(validateCodeExplainerOutline(outline(), files())).toBe(true);
+  });
+
+  test("accepts excerpts that overlap, and ids minted from paths", () => {
+    const value = outline();
+    value.steps[1]!.id = "entry:src/server.ts#listen";
+    const overlapping = [...files(), { path: "src/server.ts", language: "typescript", source: numbered(20).split("\n").slice(15).join("\n"), startLine: 116 }];
+    expect(codeExplainerOutlineIssues(value, overlapping)).toEqual([]);
+  });
+
+  test("a removed step reads its own lines from the old side", () => {
+    const value = outline();
+    value.steps = [{ title: "Gone", why: "It is no longer needed.", path: "src/gate.ts", startLine: 20, endLine: 30, change: "removed" }];
+    expect(codeExplainerOutlineIssues(value, files())).toEqual([]);
+    value.steps[0]!.endLine = 35;
+    expect(codeExplainerOutlineIssues(value, files())).toEqual(['steps[0] asks for lines 20-35 of "src/gate.ts", but files with revision "before" only has lines 1-30.']);
+  });
+
+  test("says what happened to whole files, visited or not", () => {
+    const value = outline();
+    value.kind = "change";
+    value.paths = ["src/old.ts"];
+    value.marks = [{ path: "src/gate.ts", change: "changed" }, { path: "src/old.ts", change: "removed" }];
+    expect(codeExplainerOutlineIssues(value, files())).toEqual([]);
+    value.marks = [{ path: "src/ghost.ts", change: "added" }, { path: "src/old.ts", change: "renamed" as "removed" }];
+    expect(codeExplainerOutlineIssues(value, files())).toEqual([
+      'marks[0].path names "src/ghost.ts", which is not in files or paths.',
+      "marks[1].change must be added, changed, removed.",
+    ]);
+  });
+
+  test("rejects steps that point outside the sources", () => {
+    const value: any = outline();
+    value.steps[0].endLine = 60;
+    value.steps[1].focus = [{ startLine: 90, endLine: 95 }];
+    value.steps[1].symbols = [""];
+    expect(codeExplainerOutlineIssues(value, files())).toEqual([
+      'steps[0] asks for lines 1-60 of "src/gate.ts", but files only has lines 1-41.',
+      "steps[1].focus[0] is lines 90-95, outside the step (lines 101-110).",
+      "steps[1].symbols[0] must be text.",
+    ]);
+  });
+});
+
+describe("narration words and source lines", () => {
+  test("cues match whole words, whatever their case and punctuation", () => {
+    const narration = "First the gate opens. Then `the gate` closes — for good.";
+    expect(codeExplainerWords(narration).map((word) => narration.slice(word.start, word.end))).toEqual(["First", "the", "gate", "opens.", "Then", "`the", "gate`", "closes", "for", "good."]);
+    expect(findCodeExplainerCue(narration, "The gate")).toBe(1);
+    expect(findCodeExplainerCue(narration, "the gate", 2)).toBe(5);
+    expect(findCodeExplainerCue(narration, "gate clos")).toBe(-1);
+    expect(findCodeExplainerCue(narration, "—")).toBe(-1);
+  });
+
+  test("scripts without spaces still have words to time", () => {
+    expect(codeExplainerWords("門を開く。done").map((word) => word.text)).toEqual(["門", "を", "開", "く", "。done"]);
+  });
+
+  test("line numbers match an editor's", () => {
+    expect(codeExplainerSourceLines("a\r\nb\n")).toEqual(["a", "b"]);
+    expect(codeExplainerSourceLines("a\n\n")).toEqual(["a", ""]);
+    expect(findCodeExplainerFile(files(), { path: "src/server.ts", startLine: 120, endLine: 120 })?.startLine).toBe(101);
+    expect(findCodeExplainerFile(files(), { path: "src/server.ts", startLine: 120, endLine: 121 })).toBeUndefined();
+  });
+});

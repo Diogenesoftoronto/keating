@@ -386,6 +386,12 @@ export async function buildAnkiPackage(decks: FlashcardDeck[], now: number = Dat
 	}
 }
 
+/** When a schedule was last set by a review. An imported one only says when the card is due again; a card never studied has none. */
+function scheduledAt({ lastReviewedAt, reps, dueAt, intervalDays }: FlashcardSrsState): number {
+	return lastReviewedAt || (reps > 0 ? dueAt - intervalDays * MS_PER_DAY : 0);
+}
+
+/** Take the newer wording and the later review of each card. They can come from different sides. */
 export function mergeAnkiDeck(existing: FlashcardDeck | null, incoming: FlashcardDeck): AnkiMergeResult {
 	if (!existing) return { deck: incoming, added: incoming.cards.length, updated: 0, unchanged: 0 };
 	const byId = new Map(existing.cards.map((card) => [card.id, card]));
@@ -397,11 +403,20 @@ export function mergeAnkiDeck(existing: FlashcardDeck | null, incoming: Flashcar
 		if (!current) {
 			byId.set(card.id, card);
 			added += 1;
-		} else if (card.updatedAt > current.updatedAt) {
-			byId.set(card.id, card);
-			updated += 1;
-		} else {
+			continue;
+		}
+		const merged: Flashcard = {
+			...(card.updatedAt > current.updatedAt ? card : current),
+			srs: scheduledAt(card.srs) > scheduledAt(current.srs) ? card.srs : current.srs,
+			createdAt: current.createdAt,
+			updatedAt: Math.max(card.updatedAt, current.updatedAt),
+		};
+		const contents = ({ front, back, tags, srs }: Flashcard) => JSON.stringify([front, back, tags ?? [], srs]);
+		if (contents(merged) === contents(current)) {
 			unchanged += 1;
+		} else {
+			byId.set(card.id, merged);
+			updated += 1;
 		}
 	}
 	return {

@@ -5,6 +5,7 @@ export interface LearningDataClearDependencies {
   clearComposerDrafts(): Promise<void>;
   clearComposerAttachmentFiles(): Promise<void> | void;
   clearLearnerContext(): Promise<void>;
+  clearSavedMemories(): Promise<void>;
 }
 
 /**
@@ -22,6 +23,7 @@ export async function resumePendingLearningDataClear(
   await dependencies.clearComposerDrafts();
   await dependencies.clearComposerAttachmentFiles();
   await dependencies.clearLearnerContext();
+  await dependencies.clearSavedMemories();
   await records.clear();
   await records.completeClear(intent.id);
   return intent;

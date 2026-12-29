@@ -7,7 +7,7 @@ import { readFile } from "node:fs/promises";
 import { DEFAULT_KEATING_CONFIG, configPath, loadKeatingConfig, writeKeatingConfig } from "../core/config.js";
 import { learnerStatePath } from "../core/paths.js";
 import { learnerProfileEnvironment, withLearnerProfileArgs } from "../core/learner-profile-selection.js";
-import { loadLearnerState, recordFeedback, saveLearnerState } from "../core/learner-state.js";
+import { loadLearnerState, recordFeedback, updateLearnerState } from "../core/learner-state.js";
 import {
   animateTopicArtifact,
   autoImproveArtifact,
@@ -1167,10 +1167,7 @@ async function runSelectedCommand(rawArgs: string[]): Promise<void> {
         return true;
       });
       const topic = filtered.slice(1).join(" ") || "general";
-      const statePath = learnerStatePath(cwd);
-      const state = await loadLearnerState(statePath);
-      recordFeedback(state, topic, signal, comment);
-      await saveLearnerState(statePath, state);
+      await updateLearnerState(learnerStatePath(cwd), (state) => recordFeedback(state, topic, signal, comment));
       const sigLabel = { "thumbs-up": "👍 up", "thumbs-down": "👎 down", "confused": "🤔 confused" }[signal];
       const commentHint = comment ? ` (comment: "${comment}")` : "";
       console.log(`${color.ok}Recorded ${sigLabel} feedback for "${topic}"${commentHint}.${color.reset}`);

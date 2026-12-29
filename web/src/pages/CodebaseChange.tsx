@@ -1,0 +1,122 @@
+import { useEffect, useMemo, useState } from "react";
+import { useNavigate } from "@tanstack/react-router";
+import type { RepoRef } from "../../../shared/codebase/index.js";
+import { AskPanel } from "../components/codebase/AskPanel";
+import { ChangeCode, ChangeNote, ChangeRail } from "../components/codebase/ChangeReview";
+import { CodeReader } from "../components/codebase/CodeReader";
+import type { CodeRange } from "../components/codebase/code-text";
+import { DeskProvider, type AskRequest, type CodebaseDesk } from "../components/codebase/desk";
+import { ago, plural } from "../components/codebase/labels";
+import { FailurePage, OpeningPage } from "../components/codebase/Opening";
+import { Panes } from "../components/codebase/Panes";
+import { PracticeRoundView, type PracticeRound } from "../components/codebase/PracticeView";
+import { AppBar, Button, Chip } from "../design-system/kit";
+import { useMediaQuery } from "../hooks/use-media-query";
+import { useSeo } from "../hooks/useSeo";
+import { codebaseSearch, repositoryKey } from "../keating/codebase/address";
+import { createTexts, explainFailure, keepProgress, openChange, openProgress, type OpenFailure, type OpenStage } from "../keating/codebase/library";
+import { createNavigator } from "../keating/codebase/navigate";
+import { composeRound } from "../keating/codebase/practice";
+import { emptyProgress, withAnswer, type CodebaseProgress } from "../keating/codebase/progress";
+import type { ReviewedChange } from "../keating/codebase/indexer";
+
+const STATE: Record<"open" | "merged" | "closed", string> = { open: "Open", merged: "Merged", closed: "Closed without merging" };
+
+/** What the change is, in its author's words, before Keating says anything about it. */
+function About({ reviewed, begin }: { reviewed: ReviewedChange; begin(): void }) {
+	const { change, walkthrough } = reviewed;
+	const added = change.files.reduce((sum, file) => sum + file.additions, 0);
+	const removed = change.files.reduce((sum, file) => sum + file.deletions, 0);
+	return <div className="cb-about">
+		<header>
+			<p className="cb-byline">{change.kind === "pull" ? `Pull request #${change.number}` : `Commit ${change.to.slice(0, 7)}`}{change.author && ` by ${change.author}`}{change.date && `, ${ago(change.date)}`}{change.state && <Chip>{STATE[change.state]}</Chip>}</p>
+			<h2>{change.title}</h2>
+			<p className="cb-lede">{walkthrough.summary}</p>
+			<div className="cb-actions">{walkthrough.steps.length > 0 && <Button variant="primary" glyph="right" onClick={begin}>Walk through it</Button>}<span className="cb-faint">{plural(walkthrough.steps.length, "step")} · {plural(change.files.length, "file")} · <span className="cb-added">+{added.toLocaleString()}</span> <span className="cb-removed">−{removed.toLocaleString()}</span></span></div>
+		</header>
+		{change.body && <section><h3>What the author wrote</h3><p className="cb-author-words">{change.body}</p></section>}
+		{walkthrough.affected.modules.length > 0 && <section><h3>Parts of the code it touches</h3><p className="cb-packages">{walkthrough.affected.modules.map((module) => <code key={module}>{module === "." ? "top folder" : module}</code>)}</p></section>}
+		{!walkthrough.steps.length && <p className="cb-problem">Nothing in it changes code that Keating reads, so there is nothing to walk through.</p>}
+		{change.incomplete && <p className="cb-faint">GitHub listed only some of the changed files, because there are so many.</p>}
+	</div>;
+}
+
+function Review({ link, reviewed, saved }: { link: RepoRef; reviewed: ReviewedChange; saved: CodebaseProgress }) {
+	const { change, walkthrough, questions, newer } = reviewed;
+	const navigate = useNavigate();
+	const narrow = useMediaQuery("(max-width: 760px)");
+	const [now] = useState(() => Date.now());
+	const [progress, setProgress] = useState(saved);
+	const [position, setPosition] = useState<number>();
+	const [seen, setSeen] = useState<ReadonlySet<string>>(new Set());
+	const [file, setFile] = useState<{ path: string; request: number } & Partial<CodeRange>>();
+	const [picked, setPicked] = useState<CodeRange>();
+	const [round, setRound] = useState<PracticeRound>();
+	const [asking, setAsking] = useState<{ open: boolean; request?: AskRequest; count: number }>({ open: false, count: 0 });
+	const navigator = useMemo(() => createNavigator(newer.index), [newer]);
+	const texts = useMemo(() => createTexts(newer.index.repo, newer.texts), [newer]);
+	const home = `${link.owner}/${link.repo}`;
+	const desk = useMemo((): CodebaseDesk => {
+		const leave = (search: Record<string, string>) => void navigate({ to: "/code/$", params: { _splat: home }, search: codebaseSearch.parse(search) });
+		const practise = (about: { only?: readonly string[] }) => setRound({ about, questions: composeRound(questions, undefined, { ...about, now: Date.now() }), position: 0, credits: {} });
+		return {
+			repo: newer.index.repo, navigator, texts, tour: { schemaVersion: 1, repo: questions.repo, stops: [] }, questions, progress, now,
+			open: (location) => { setPicked(undefined); setFile((current) => ({ ...location, request: (current?.request ?? 0) + 1 })); },
+			openStop: (stop) => leave({ view: "tour", stop }),
+			openModule: (module) => leave({ view: "map", module }),
+			show: (view) => leave({ view }),
+			practise,
+			ask: (asked) => setAsking((current) => ({ open: true, request: asked, count: current.count + 1 })),
+			markRead: () => undefined,
+			answered: (question, credit) => setProgress((current) => { const next = withAnswer(current, question, credit, Date.now()); void keepProgress(next); return next; }),
+		};
+	}, [navigate, home, newer, navigator, texts, questions, progress, now]);
+	useSeo({ title: `${change.title} — ${home} | Keating`, description: `What ${change.kind === "pull" ? `pull request #${change.number}` : `commit ${change.to.slice(0, 7)}`} did to ${home}, one step at a time.` });
+	const step = (next: number) => { setFile(undefined); setPicked(undefined); if (position !== undefined) setSeen((known) => new Set([...known, walkthrough.steps[position]!.id])); setPosition(next); };
+	const focus = file?.startLine && file.endLine ? { startLine: file.startLine, endLine: file.endLine } : undefined;
+	const beside = file && <CodeReader path={file.path} focus={focus} request={String(file.request)} marks={focus ? [{ ...focus, tone: "cited" }] : []} picked={picked} onPicked={setPicked} lead={<Button size="sm" glyph="left" onClick={() => setFile(undefined)}>{round ? "Close" : `Step ${(position ?? 0) + 1}`}</Button>} />;
+	const panes = round ? { main: <PracticeRoundView round={round} change={(next) => { if (next.position !== round.position) setFile(undefined); setRound(next); }} start={desk.practise} leave={() => { setFile(undefined); setRound(undefined); }} />, margin: beside }
+		: position === undefined ? { main: beside ?? <About reviewed={reviewed} begin={() => step(0)} /> }
+			: { side: <ChangeRail walkthrough={walkthrough} current={position} seen={seen} open={step} />, sideLabel: "Steps", main: beside ?? <ChangeCode step={walkthrough.steps[position]!} />,
+				margin: <ChangeNote walkthrough={walkthrough} position={position} questions={questions.questions} open={step} finish={questions.questions.length ? { label: "Test yourself on it", run: () => desk.practise({}) } : undefined} /> };
+	const current = position === undefined ? undefined : walkthrough.steps[position];
+	const asked = round?.questions[round.position];
+	const sight = {
+		shown: file ? { path: file.path, ...focus } : current && { path: current.path, startLine: current.after?.startLine, endLine: current.after?.endLine },
+		question: asked && round!.credits[asked.id] === undefined ? asked.question.prompt : undefined,
+	};
+	return <DeskProvider value={desk}><div className="cb">
+		<AppBar back={{ label: home, to: `/code/${home}` }} title={change.title} subtitle={`${change.kind === "pull" ? `#${change.number}` : change.to.slice(0, 7)} · ${plural(walkthrough.steps.length, "step")}`}>
+			{(position !== undefined || round) && <Button variant="ghost" onClick={() => { setRound(undefined); setFile(undefined); setPosition(undefined); }} data-collapse="" glyph="doc">Overview</Button>}
+			<Button glyph="message" variant={asking.open ? "primary" : "outline"} aria-expanded={asking.open} onClick={() => setAsking((current) => ({ ...current, open: !current.open }))} data-collapse="">Ask</Button>
+		</AppBar>
+		<div className="cb-work" data-asking={asking.open || undefined}>
+			<Panes view={round ? "practice" : position === undefined ? "about" : "changes"} {...panes} margin={asking.open && !narrow ? undefined : panes.margin} />
+			<AskPanel open={asking.open} request={asking.request} count={asking.count} view="changes" change={reviewed} sight={sight} looking={picked && file ? { path: file.path, ...picked } : undefined} close={() => setAsking((current) => ({ ...current, open: false }))} sheet={narrow} />
+		</div>
+	</div></DeskProvider>;
+}
+
+/** One commit or pull request, walked through step by step. */
+export function ChangePage({ link, change }: { link: RepoRef; change: { pull: number } | { commit: string } }) {
+	const [stage, setStage] = useState<OpenStage>({ kind: "indexing", progress: null });
+	const [ready, setReady] = useState<{ reviewed: ReviewedChange; progress: CodebaseProgress }>();
+	const [failure, setFailure] = useState<OpenFailure>();
+	const [attempt, setAttempt] = useState(0);
+	const home = `${link.owner}/${link.repo}`;
+	useEffect(() => {
+		const controller = new AbortController();
+		const key = repositoryKey({ owner: link.owner, name: link.repo });
+		setFailure(undefined);
+		Promise.all([openChange(link, change, { signal: controller.signal, onStage: (next) => { if (!controller.signal.aborted) setStage(next); } }), openProgress(key)]).then(([reviewed, progress]) => {
+			if (!controller.signal.aborted) setReady({ reviewed, progress: progress ?? emptyProgress(key, reviewed.change.to, Date.now()) });
+		}, (error: unknown) => { if (!controller.signal.aborted) setFailure(explainFailure(error, link)); });
+		return () => controller.abort();
+	}, [link, attempt]);
+	if (ready) return <Review link={link} reviewed={ready.reviewed} saved={ready.progress} />;
+	const name = "pull" in change ? `pull request #${change.pull}` : `commit ${change.commit.slice(0, 7)}`;
+	return <div className="cb"><AppBar back={{ label: home, to: `/code/${home}` }} title={home} subtitle={name} />
+		{failure ? <FailurePage failure={failure} retry={() => setAttempt((count) => count + 1)} owner={link.owner} repo={link.repo} />
+			: <OpeningPage name={name} stage={stage} note="Keating reads the code on both sides of the change, so it can say what depends on it." />}</div>;
+}
+

@@ -1,0 +1,18 @@
+swift: 45 lines, 29 code, 8 comment, complexity 4
+import 6 module Foundation
+import 7 module Model.Item
+10-10 + constant maxItems | public let maxItems = 100 // The most a cart may hold.
+11-11 + type Items | public typealias Items = [String: Item]
+15-38 + class Cart | open class Cart<Element: Item>: Sequence, @unchecked Sendable where Element: Hashable // Keeps the items a customer wants.
+16-16 + constant Cart.shared | public static let shared = Cart()
+21-21 + method Cart.init | public required init?(_ items: [Element] = []) // Make an empty cart.
+25-32 + method Cart.add | public func add<R>(_ item: Element, then: (Element) throws -> R) rethrows -> R? // Add an item.
+34-34 - method Cart.hidden | fileprivate func hidden()
+35-35 + method Cart.make | override class func make() -> Cart
+36-36 + method Cart.subscript | subscript(at index: Int) -> Element
+37-37 + enum Cart.State
+37-37 + method State.next | func next() -> State
+41-41 + method Cart.== | public static func == (left: Cart, right: Cart) -> Bool
+44-44 + interface Priced
+44-44 + method Priced.price | func price() -> Money
+45-45 + function helper | func helper() -> Int

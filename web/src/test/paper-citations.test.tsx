@@ -1,14 +1,14 @@
 import { expect, test } from "bun:test";
 import { renderToStaticMarkup } from "react-dom/server";
 import { MarkdownBlock } from "../components/MarkdownBlock";
-import { ReaderReply } from "../components/documents/ReaderReply";
+import { pageCitations, ReaderReply } from "../components/documents/ReaderReply";
 import { pageReferences } from "../keating/paper-reader";
 
 test("page links become buttons only inside the paper reader", () => {
 	const content = "See [p. 4] and [the site](https://example.org)";
 	const reply = <MarkdownBlock content={pageReferences(content, 15)} />;
 	expect(renderToStaticMarkup(reply)).toContain('href="#paper-page-4"');
-	const reader = renderToStaticMarkup(<ReaderReply reader={{ pageCount: 15, onPage: () => {} }} content={content} />);
+	const reader = renderToStaticMarkup(<ReaderReply reader={{ cite: pageCitations(15, () => {}) }} content={content} />);
 	expect(reader).toContain('class="rd-cite"');
 	expect(reader).toContain('href="https://example.org"');
 });

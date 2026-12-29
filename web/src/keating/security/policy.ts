@@ -69,6 +69,15 @@ export const KEATING_TOOL_RISKS: Readonly<Record<string, ToolRiskClass>> = {
   evaluate_teaching: "informational",
   "client-web-search": "informational",
   keating_voice: "informational",
+  // Reading one public repository, and moving the learner's own view of it.
+  current_view: "informational",
+  search_code: "informational",
+  read_code: "informational",
+  trace_code: "informational",
+  show_code: "informational",
+  start_practice: "informational",
+  learner_progress: "sensitive-read",
+  read_change: "informational",
 };
 
 export function classifyTool(name: string): ToolSecurityDescriptor {

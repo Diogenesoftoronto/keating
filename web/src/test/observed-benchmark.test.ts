@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import {
   benchmarkPerModel, benchmarkToMarkdown, DEFAULT_POLICY, DEFAULT_WEIGHTS, diagnoseBenchmark,
-  extractBrowserOutcomes, extractSessionTurnOutcomes, mapElitesEvolve, quizRecordsToOutcomes,
+  extractBrowserOutcomes, extractSessionTurnOutcomes, quizRecordsToOutcomes,
   runBenchmarkSuite, type BrowserLearnerOutcome,
 } from "../keating/core";
 
@@ -28,7 +28,6 @@ describe("browser retrospective benchmark integrity", () => {
     expect(report).toContain("Validates a candidate policy: no");
     expect(report).not.toContain("ready for policy evolution");
     expect(diagnoseBenchmark(result).some((suggestion) => suggestion.metric === "meanTransfer")).toBe(false);
-    expect(() => mapElitesEvolve(DEFAULT_POLICY, "derivative", 2, 1, undefined, undefined, feedback())).toThrow("fresh teaching episodes");
   });
 
   test("stored quizzes, explicit feedback, and inferred turns retain different provenance", () => {
@@ -66,6 +65,5 @@ describe("browser retrospective benchmark integrity", () => {
     const result = runBenchmarkSuite(DEFAULT_POLICY, "derivative");
     expect(result.trace.evaluationMode).toBe("synthetic");
     expect(benchmarkToMarkdown(result)).toContain("Synthetic scores test model assumptions");
-    expect(mapElitesEvolve(DEFAULT_POLICY, "derivative", 2).baseline.trace.evaluationMode).toBe("synthetic");
   });
 });

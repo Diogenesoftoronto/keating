@@ -1,0 +1,41 @@
+/*
+ * Copyright 2020 the original author or authors.
+ */
+package com.example.shop;
+
+import java.util.List;
+import java.util.function.*;
+import static com.example.util.Checks.notNull;
+import com.example.model.Item;
+
+/**
+ * Keeps the items a customer wants. Not thread safe.
+ */
+@Component("class Fake {}")
+public final class Cart<T extends Item> implements Iterable<T> {
+
+	/** The most a cart may hold. */
+	public static final int MAX = 100;
+	private final List<T> items = new ArrayList<>() {{ add(null); }};
+
+	public Cart() { this(new Item[] {}); }
+
+	/**
+	 * Add an item.
+	 * @param item what to add
+	 */
+	@Override
+	public <R> R add(final T item, Function<? super T, R> then) throws IllegalStateException {
+		if (item == null || items.size() >= MAX) { throw new IllegalStateException("void fake() {"); }
+		return then.apply(item);
+	}
+
+	abstract static class Rule { protected abstract boolean allows(Item item); }
+	enum State { OPEN { boolean done() { return false; } }, PAID; boolean done() { return true; } }
+	record Line(Item item, int count) { Line { notNull(item); } }
+	@interface Tested { String value() default ""; }
+
+	public static void main(String[] args) { char c = '"'; System.out.println(c); }
+}
+
+interface Priced { int price(); default int twice() { return price() * 2; } }

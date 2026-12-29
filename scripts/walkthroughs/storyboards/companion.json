@@ -146,8 +146,8 @@
     },
     {
       "kind": "click",
-      "label": "Companion and sound",
-      "contains": true
+      "label": "Companion",
+      "contains": false
     },
     {
       "kind": "wait-for",
@@ -215,8 +215,8 @@
     },
     {
       "kind": "click",
-      "label": "Companion and sound",
-      "contains": true
+      "label": "Companion",
+      "contains": false
     },
     {
       "kind": "click",

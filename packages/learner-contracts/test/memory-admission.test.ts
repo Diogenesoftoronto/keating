@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { isAcceptedMemoryAdmissionDecision, isConsistentMemoryAdmissionDecision, memoryAdmissionQuestions, reviewMemoryCandidates, type MemoryAdmissionCandidate } from "../src/judgement/memory-admission.js";
+import { isAcceptedMemoryAdmissionDecision, isConsistentMemoryAdmissionDecision, memoryAdmissionQuestions, memoryQuotes, reviewMemoryCandidates, type MemoryAdmissionCandidate } from "../src/judgement/memory-admission.js";
 import { questionDigest, type JudgementBackendKey, type JudgementCaller, type JudgementOutcome } from "../src/judgement/contracts.js";
 import { thresholdKey, type CalibrationTable } from "../src/judgement/projections.js";
 
@@ -168,4 +168,18 @@ describe("memory admission", () => {
     const failure = await reviewMemoryCandidates([candidate()], async () => { throw new Error("offline"); });
     expect(failure[0]?.reason).toBe("unavailable");
   });
+});
+
+test("reviewed quotes are whole sentences, statements first and shared between the recalled passages", () => {
+  const first = "Hi! Can you explain fractions with a really long example? I have 1.5 hours a week for maths. I like chess.";
+  const second = "It was fun. I am preparing for the nursing exam in June.";
+  const passage = (messageId: string, message: string, start = 0, end = message.length) => ({ sessionId: "s1", messageId, message, start, end });
+  const quotes = memoryQuotes([passage("m1", first), passage("m2", second)]);
+  expect(quotes.map(quote => quote.evidence)).toEqual(["I have 1.5 hours a week for maths.", "I am preparing for the nursing exam in June.", "I like chess.", "It was fun."]);
+  for (const quote of quotes) expect(quote.message.slice(quote.start, quote.end)).toBe(quote.evidence);
+  // A window that opens in the middle of a sentence offers only the sentences that begin in it.
+  const cut = first.indexOf("1.5");
+  expect(memoryQuotes([passage("m1", first, cut)]).map(quote => quote.evidence)).toEqual(["I like chess."]);
+  expect(memoryQuotes([passage("m1", first), passage("m1", first)])).toHaveLength(4);
+  expect(memoryQuotes([passage("m1", "x".repeat(241)), passage("m2", "... 42.")])).toEqual([]);
 });

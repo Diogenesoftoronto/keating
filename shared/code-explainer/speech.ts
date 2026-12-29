@@ -1,0 +1,61 @@
+/** Turns narration as it is written, code names included, into words a voice can say. */
+import { codeExplainerWords } from "../../packages/learner-contracts/src/code-explainer.js";
+
+const EXTENSIONS: Readonly<Record<string, string>> = {
+  ts: "T S", tsx: "T S X", js: "J S", jsx: "J S X", mjs: "M J S", cjs: "C J S", py: "P Y", rs: "R S", rb: "R B", kt: "K T", cs: "C S", go: "go",
+  json: "JSON", md: "M D", css: "C S S", html: "H T M L", yml: "YAML", yaml: "YAML", toml: "TOML", sh: "S H", sql: "S Q L", vtt: "V T T", mp4: "M P 4",
+};
+const ACRONYMS = new Set(["api", "url", "uri", "http", "https", "html", "css", "pdf", "cli", "sql", "ui", "ux", "id", "ip", "cdn", "sdk", "jwt", "csv", "xml", "rss", "ts", "js", "tls", "ssh", "dns", "cpu", "gpu", "ai", "db", "io"]);
+const SYMBOLS: Readonly<Record<string, string>> = { "→": "to", "->": "to", "=>": "to", "===": "equals", "==": "equals", "=": "equals", "!==": "is not", "!=": "is not", "&&": "and", "||": "or", "&": "and", "+": "plus", "%": "percent" };
+const ORDINARY = /^(?:e\.g|i\.e|etc|vs|a\.m|p\.m|u\.s|[\d.,:%]+(?:st|nd|rd|th|x|s|ms|kb|mb|gb|am|pm)?)$/i;
+
+/** Splits an identifier at its underscores, hyphens and capitals. */
+function spokenName(name: string): string {
+  const parts = name.split(/[_-]+|(?<=[a-z\d])(?=[A-Z])|(?<=[A-Z])(?=[A-Z][a-z])/).filter(Boolean);
+  // One ordinary word, or an acronym that is already in capitals, is said as it is written.
+  if (parts.length === 1 && !(name === name.toUpperCase() && name.length > 4)) return ACRONYMS.has(name.toLowerCase()) ? spelled(name) : name;
+  return parts.map((part) => ACRONYMS.has(part.toLowerCase()) ? spelled(part) : part.toLowerCase()).join(" ");
+}
+
+const spelled = (acronym: string): string => acronym.length <= 3 ? acronym.toUpperCase().split("").join(" ") : acronym.toUpperCase();
+
+function spokenCode(core: string): string {
+  const flag = /^(--?)(?=[A-Za-z])/.exec(core)?.[1];
+  const body = flag ? core.slice(flag.length) : core;
+  const said: string[] = flag ? [flag === "--" ? "dash dash" : "dash"] : [];
+  const pieces = body.match(/\.{2,}|[./]|[^\s./()[\]{}<>"'`,;=]+/g) ?? [];
+  pieces.forEach((piece, index) => {
+    if (/^\.{2,}$/.test(piece)) return;
+    if (piece === "/") {
+      if (index < pieces.length - 1 || pieces.length === 1) said.push("slash");
+    } else if (piece === ".") {
+      if (index < pieces.length - 1) said.push("dot");
+    } else {
+      const extension = pieces[index - 1] === "." && index === pieces.length - 1 && !/\($/.test(body) ? EXTENSIONS[piece.toLowerCase()] : undefined;
+      said.push(extension ?? spokenName(piece.replace(/^[#$@:]+|[!?:]+$/g, "")));
+    }
+  });
+  return said.filter(Boolean).join(" ");
+}
+
+function spokenWord(word: string): string {
+  const bare = word.replaceAll("`", "");
+  if (Object.hasOwn(SYMBOLS, bare)) return SYMBOLS[bare]!;
+  const [, before = "", core = "", after = ""] = /^(["'“‘(]*)(.*?)([.,;:!?…"'”’)]*)$/su.exec(bare) ?? [];
+  if (!core) return bare;
+  const isCode = !ORDINARY.test(core) && (/^--?[A-Za-z]|[_/\\()[\]{}<>#$@=]|[a-z\d][A-Z]|[\p{L}\d]\.[\p{L}\d]/u.test(core) || word.includes("`"));
+  if (!isCode) return bare;
+  // The closing bracket of a call belongs to the name, not to the sentence.
+  const said = spokenCode(core);
+  return `${before.replace(/\($/, "")}${said}${after.replace(/^\)+/, "")}`;
+}
+
+/** The narration with its code names spelled out: `--root` becomes "dash dash root". */
+export function speakable(text: string): string {
+  return text.replace(/\S+/g, spokenWord).replace(/\s+/g, " ").trim();
+}
+
+/** How many words a voice says for each written word, in order. */
+export function spokenWordCounts(text: string): number[] {
+  return codeExplainerWords(text).map((word) => Math.max(1, codeExplainerWords(speakable(word.text)).length));
+}

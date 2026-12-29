@@ -21,4 +21,14 @@ describe("mobile quiz response submission and restoration", () => {
     ];
     for (const { question, response } of cases) expect(quizResponseForAnswer(question, answerForQuizResponse(response))).toEqual(response);
   });
+  test("answers with commas and matched rows come back as they were given", () => {
+    const steps: UiQuestion = { id: "steps", kind: "ordering", prompt: "Order the steps", items: ["hit, or miss", "ask"], correctAnswers: ["ask", "hit, or miss"] };
+    const states: UiQuestion = { id: "states", kind: "classification", prompt: "Sort", items: ["ice", "steam"], choices: [{ id: "solid", label: "Solid" }, { id: "gas", label: "Gas" }] };
+    const cases: Array<{ question: UiQuestion; response: ReturnType<typeof questionResponse> }> = [
+      { question: steps, response: { questionId: "steps", type: "order", items: ["ask", "hit, or miss"] } },
+      { question: states, response: { questionId: "states", type: "rows", rows: [{ item: "ice", optionId: "solid" }, { item: "steam", optionId: "gas" }] } },
+      { question: { id: "sum", kind: "fill_in", prompt: "A gross is ___.", blanks: [{}] }, response: { questionId: "sum", type: "blanks", answers: ["1,000"] } },
+    ];
+    for (const { question, response } of cases) expect(quizResponseForAnswer(question, answerForQuizResponse(response))).toEqual(response);
+  });
 });

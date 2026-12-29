@@ -7,7 +7,6 @@ import {
 	MAX_DECLARED_NOTES_LENGTH,
 	answeredDeclaredProfileFields,
 	currentPursuit,
-	defaultDeclaredProfile,
 } from "@keating/learner-contracts";
 import {
 	Button,
@@ -41,6 +40,8 @@ import {
 	PedagogyFields,
 } from "./profile/ProfileFieldGroups";
 import type { SettingsSection } from "./SettingsSectionNav";
+import { keatingStorage } from "../hooks/keating-storage";
+import type { KeatingStorage } from "../keating/storage";
 
 export const LEARNER_PROFILE_SECTIONS: SettingsSection[] = [
 	{ id: "profile-identity", label: "About you" },
@@ -56,7 +57,7 @@ export const LEARNER_PROFILE_SECTIONS: SettingsSection[] = [
 export interface LearnerProfileStore {
 	load: () => string;
 	save: (context: string) => void;
-	reset: () => void;
+	reset: () => void | Promise<void>;
 	subscribe: (listener: (context: string) => void) => () => void;
 }
 
@@ -69,12 +70,22 @@ export interface DeclaredProfileStore {
 	) => () => void;
 }
 
-const browserLearnerProfileStore: LearnerProfileStore = {
-	load: loadLearnerContext,
-	save: saveLearnerContext,
-	reset: resetLearnerContext,
-	subscribe: subscribeLearnerContext,
-};
+export function createLearnerProfileStore(
+	storage: Pick<KeatingStorage, "forgetLearnerProfileBeliefs">,
+): LearnerProfileStore {
+	return {
+		load: loadLearnerContext,
+		save: saveLearnerContext,
+		// What the learner said about themselves in chats counts as told, too.
+		reset: () => {
+			resetLearnerContext();
+			return storage.forgetLearnerProfileBeliefs();
+		},
+		subscribe: subscribeLearnerContext,
+	};
+}
+
+const browserLearnerProfileStore = createLearnerProfileStore(keatingStorage);
 
 const browserDeclaredProfileStore: DeclaredProfileStore = {
 	load: loadDeclaredProfile,
@@ -214,6 +225,20 @@ export function LearnerProfileTab({
 		setEdits({});
 		setNotice("Profile saved");
 	}, [edits, profileStore, store]);
+	const clear = useCallback(async () => {
+		setConfirming(false);
+		setEdits({});
+		setNotice("");
+		let outcome = "Profile cleared";
+		try {
+			profileStore.reset();
+			await store.reset();
+		} catch {
+			outcome = "Not everything could be cleared. Try again.";
+		}
+		setStored({ ...profileStore.load(), notes: store.load() });
+		setNotice(outcome);
+	}, [profileStore, store]);
 	useSectionStatus("profile", { count, save });
 	const answered = new Set(answeredDeclaredProfileFields(draft));
 	if (draft.examplesFirst === false) answered.add("examplesFirst");
@@ -414,14 +439,7 @@ export function LearnerProfileTab({
 				confirmLabel="Clear profile"
 				cancelLabel="Keep my profile"
 				onCancel={() => setConfirming(false)}
-				onConfirm={() => {
-					profileStore.reset();
-					store.reset();
-					setStored(defaultDeclaredProfile());
-					setEdits({});
-					setConfirming(false);
-					setNotice("Profile cleared");
-				}}
+				onConfirm={() => void clear()}
 			/>
 		</div>
 	);

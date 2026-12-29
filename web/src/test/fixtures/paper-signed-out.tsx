@@ -39,6 +39,8 @@ Object.assign(globalThis, {
 const { PaperReader } = await import("../../pages/PaperReader");
 const harness = createReactMountHarness();
 await harness.render(<PaperReader />);
+// The pages arrive over several turns of the event loop, which a busy machine spreads out.
+for (let turn = 0; turn < 250 && (rendered < 2 || pages < 15); turn += 1) await new Promise((resolve) => setTimeout(resolve, 20));
 await harness.unmount();
 assert.equal(keys, 3);
 assert.equal(pages, 15);

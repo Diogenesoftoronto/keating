@@ -22,6 +22,8 @@ export interface KeatingToolsOptions {
   runTeachingExperiment?: (options: { force?: boolean; signal?: AbortSignal }) => Promise<string>;
   /** Loads stored chat sessions so benchmarks can mine real transcripts and attribute signals to the model that taught them. */
   getSessionSamples?: () => Promise<BenchSessionSample[]>;
+  /** A conversation about one source gets the tools that read it, and only the general tools it names. */
+  source?: { tools(): AgentTool[]; keeps: readonly string[] };
 }
 
 export type OutcomeCollector = () => Promise<BrowserLearnerOutcome[]>;

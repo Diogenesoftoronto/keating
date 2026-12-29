@@ -1,0 +1,19 @@
+cpp: 44 lines, 33 code, 3 comment, complexity 3
+summary: A cache with a fixed size.
+import 2 path cache.h
+import 3 module memory
+7-7 - constant kSlots | constexpr int kSlots = 8
+8-8 - function Hash | int Hash(const std::string& key)
+12-25 + class Cache | template <typename K, typename V = std::string> class EXPORT Cache final : public Base<K>, private Lock // Keeps recently used values.
+15-15 + method Cache.Cache | explicit Cache(size_t size)
+16-16 + method Cache.~Cache | ~Cache() override
+18-18 + method Cache.Find | const V* Find(const K& key) const // Look a value up.
+19-19 + method Cache.operator== | bool operator==(const Cache& other) const
+20-20 + method Cache.New | static Cache* New()
+23-23 - method Cache.Evict | void Evict()
+27-27 + enum Policy | enum class Policy : int
+28-28 + struct Slot
+29-29 + type Text | using Text = std::string
+31-35 + method Cache.Find | template <typename K, typename V> const V* Cache<K, V>::Find(const K& key) const
+37-40 + method DB.Open | Status DB::Open(const Options& options, DB** out)
+44-44 + function demo_run | extern "C" int demo_run(void)
