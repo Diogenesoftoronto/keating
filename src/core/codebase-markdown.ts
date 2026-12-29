@@ -9,8 +9,24 @@ export interface PageOptions {
   link(citation: Pick<Citation, "path" | "startLine" | "endLine" | "sha">): string | null;
 }
 
-/** Sentences in which backticks mark code and nothing else has a meaning. */
-export const prose = (text: string) => plainText(text).split(/(`[^`]*`)/).map((part, at) => at % 2 ? part : part.replace(/[\\*[\]<]|(?<!\w)_|_(?!\w)/g, "\\$&")).join("");
+/**
+ * Sentences in which backticks mark code and nothing else has a meaning. A
+ * Markdown reader takes a backtick beside another one for the start of something
+ * longer, so only one that stands alone marks code here, and all others are
+ * characters. The start of the text is no heading and no list either.
+ */
+export const prose = (text: string) => plainText(text).trim().replace(/\s*\n\s*/g, " ").split(/((?<!`)`[^`]+`(?!`))/)
+  .map((part, at) => at % 2 ? part : part.replace(/[\\`*[\]<~]|(?<!\w)_|_(?!\w)/g, "\\$&")).join("")
+  .replace(/^[#>+-]/, "\\$&").replace(/^(\d+)(?=[.)])/, "$1\\");
+
+/** Characters as numbers, which no Markdown reader takes for anything but themselves. */
+const asNumbers = (text: string, which: RegExp) => text.replace(which, (one) => `&#${one.charCodeAt(0)};`);
+
+/** A name or a path as code. One with a backtick in it, which hardly any has, stands as plain text. */
+export function code(text: string): string {
+  const plain = plainText(text).replace(/\s+/g, " ");
+  return plain.includes("`") ? asNumbers(plain, /[!-/:-@[-`{-~]/g) : `\`${plain}\``;
+}
 
 export function block(text: string, path: string): string {
   // Longer than any run of backticks inside, so that the text cannot end it.
@@ -23,13 +39,16 @@ export const shortId = (sha: string) => sha.slice(0, 7);
 export const dayOf = (date: string) => new Date(date).toLocaleDateString("en-GB", { day: "numeric", month: "long", year: "numeric", timeZone: "UTC" });
 
 export function place(citation: Pick<Citation, "path" | "startLine" | "endLine" | "sha">, { link }: PageOptions): string {
-  const words = `\`${citation.path}\`, ${lineWords(citation.startLine, citation.endLine)}`;
+  const words = `${code(citation.path)}, ${lineWords(citation.startLine, citation.endLine)}`;
   const url = link(citation);
-  return url ? `[${words}](${url})` : words;
+  return url ? `[${words}](${address(url)})` : words;
 }
 
-/** Words that lead to an address on the web, and stay words when it is none. */
-export const linked = (words: string, url: string | null) => url && /^https?:\/\//.test(url) ? `[${prose(words)}](${url.replace(/[\s()<>\\]/g, (one) => `%${one.charCodeAt(0).toString(16).padStart(2, "0")}`)})` : prose(words);
+/** An address that no character of it can end early. */
+const address = (url: string) => url.replace(/[\s()<>\\]/g, (one) => `%${one.charCodeAt(0).toString(16).padStart(2, "0")}`);
+
+/** Words that lead to an address on the web, and stay words when it is none. Some readers undo `\\[` between the brackets of a link, so there it is written as a number. */
+export const linked = (words: string, url: string | null) => url && /^https?:\/\//.test(url) ? `[${prose(words).replace(/\\([[\]])/g, (_, one: string) => asNumbers(one, /./))}](${address(url)})` : prose(words);
 
 /** What somebody wrote, with where it stands when that is known. */
 export function quoted({ text, title, url = null, date = null }: Pick<QuestionQuote, "text"> & Partial<QuestionQuote>): string {
@@ -44,7 +63,7 @@ export function tourToMarkdown(tour: CodebaseTour, index: CodebaseIndex, options
   const order = new Map(tour.stops.map(({ id }, at) => [id, at + 1]));
   const what = index.readme?.summary;
   return page([
-    `# A tour of \`${repo.name}\``,
+    `# A tour of ${code(repo.name)}`,
     what && prose(what),
     `${repo.dirty ? "The files as they were when this was written, with changes that were not committed." : `Commit \`${shortId(repo.sha)}\`${repo.committedAt ? ` of ${dayOf(repo.committedAt)}` : ""}.`} The ${tour.stops.length} stops build on each other, so take them in order.`,
     ...tour.stops.flatMap((stop, at) => [

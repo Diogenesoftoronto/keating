@@ -9,7 +9,7 @@ import {
   passMark, studyTime,
   type ArrangeActivity, type BuiltIndex, type ChangeActivity, type ChangeFacts, type ChangeSource, type CodeActivity, type CodebaseCourse, type CourseLesson, type CourseUnit, type StoryPerson, type TraceActivity,
 } from "../../shared/codebase/index.js";
-import { ask, block, dayOf, KINDS, letter, linked, numbered, page, place, prose, quoted, shortId, solve, type PageOptions } from "./codebase-markdown.js";
+import { ask, block, code, dayOf, KINDS, letter, linked, numbered, page, place, prose, quoted, shortId, solve, type PageOptions } from "./codebase-markdown.js";
 import { openRepository, readCommits } from "./codebase-git.js";
 import { createLocalSource, findCommit } from "./codebase-source.js";
 
@@ -27,7 +27,6 @@ interface Posed {
   answer?: string;
 }
 
-const code = (text: string) => `\`${text}\``;
 const listed = (all: readonly string[]) => all.map((one) => `- ${one}`).join("\n");
 /** Choices with a letter each, one to a line. */
 const lettered = (all: readonly string[]) => all.map((one, at) => `${letter(at)}. ${one}`).join("  \n");
