@@ -17,6 +17,7 @@ export { createHistoryReader } from "./story/reader.js";
 export { reasonsBehind, type Behind, type Note, type Reasoning } from "./story/reasons.js";
 export { buildStoryQuestions, type BuildStoryQuestionsOptions } from "./story/questions.js";
 export { createSources, type SourceOptions, type Sources } from "./story/sources.js";
+export { buildStoryUnits } from "./story/units.js";
 export { isStoryOf, validateCodebaseStory } from "./story/validate.js";
 export { analyseFile, type FileOutline } from "./analyse/index.js";
 export { buildCodebaseIndex, type BuildIndexOptions, type BuiltIndex } from "./build.js";

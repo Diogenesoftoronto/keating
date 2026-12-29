@@ -1,7 +1,7 @@
 /** The story of a repository: read from git, told in one document, true to what was read. */
 import { describe, expect, test } from "bun:test";
 import fc from "fast-check";
-import { buildStory, buildStoryQuestions, checkCitation, createGitLogParser, isStoryOf, parseGitLog, parseGitTags, stepAt, validateCodebaseStory, validateQuestionBank, type BuiltIndex, type CodebaseStory, type HistoryDiscussion, type RepositoryHistory } from "../shared/codebase/index.js";
+import { buildStory, buildStoryQuestions, buildStoryUnits, checkCitation, courseProblems, createGitLogParser, isStoryOf, parseGitLog, parseGitTags, stepAt, validateCodebaseStory, validateQuestionBank, type BuiltIndex, type CodebaseStory, type HistoryDiscussion, type RepositoryHistory } from "../shared/codebase/index.js";
 import { cleanWords } from "../shared/codebase/plain.js";
 import { withoutReferences } from "../shared/codebase/story/text.js";
 import { COMMITS, FILES, gitLog, history, index, sha, TAGS } from "./fixtures/codebase/story-repository.js";
@@ -58,7 +58,11 @@ function check(one: CodebaseStory, read: RepositoryHistory, files: ReadonlyMap<s
   const questions = buildStoryQuestions(one, built.index);
   expect(validateQuestionBank({ schemaVersion: 1, repo: one.repo, seed: "keating", questions })).toBe(true);
   const stated = new Set([...one.moments, ...one.threads].flatMap((told) => [...("problem" in told && told.problem ? [told.problem] : []), ...("turnedDown" in told ? told.turnedDown : []), ...told.reasons.filter(({ basis }) => basis !== "inferred").flatMap(({ quotes }) => quotes)]).map(({ text }) => text));
-  for (const { quotes = [] } of questions) for (const { text } of quotes) expect(stated.has(text)).toBe(true);
+  const titles = new Set(one.sources.map(({ title }) => title));
+  for (const { id, quotes = [] } of questions) for (const { text } of quotes) expect((id.startsWith("why-order") ? titles : stated).has(text)).toBe(true);
+  // Its units hold together as a course of their own, however little there is.
+  const units = buildStoryUnits(one, built.index, questions, built.files).map(({ unit }) => unit);
+  expect(courseProblems({ schemaVersion: 1, repo: one.repo, seed: "keating", title: "Postbox", promise: "Say why it exists.", units }, built.index, built.files)).toEqual([]);
   // Eras cover the record from end to end, each beginning where the one before it stopped.
   expect(one.eras.length).toBeLessThanOrEqual(7);
   one.eras.forEach((era, at) => {
