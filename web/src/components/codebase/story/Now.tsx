@@ -35,7 +35,7 @@ export function Now() {
 		{threads.length > 0 && <ul className="cs-threads">{threads.map((thread) => <li key={thread.id} data-open={thread.open || undefined}>
 			<h3><CodeSpans text={thread.title} /></h3>
 			<p className="cs-when">{thread.open ? <>Going on since {sentence.month(thread.from)}, last change {ago(thread.to, now)}</> : <>Finished {ago(thread.to, now)}</>}</p>
-			{thread.reasons.slice(0, 2).map((reason) => <Because key={reason.text} reason={reason} quotes />)}
+			{thread.reasons.slice(0, 2).map((reason) => <Because key={reason.text} reason={reason} full />)}
 			{(thread.people.length > 0 || thread.modules.length > 0) && <p className="cs-who">{thread.people.length > 0 && <Names ids={thread.people} />}{thread.modules.length > 0 && <>{thread.people.length > 0 ? ", in " : "In "}<Parts paths={thread.modules} /></>}.</p>}
 			{thread.changes.length > 0 && <details className="cb-more"><summary>{plural(thread.changes.length, "change")}</summary><ul className="cb-links">{thread.changes.map((id) => <Entry key={id} id={id} />)}</ul></details>}
 		</li>)}</ul>}

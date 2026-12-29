@@ -4,8 +4,10 @@ import { stepStart, type CodebaseStory, type StoryPulse } from "../../../shared/
 import { DeskProvider, type CodebaseDesk } from "../components/codebase/desk";
 import { Moment } from "../components/codebase/story/Moment";
 import { OverviewPanes } from "../components/codebase/story/OverviewPanes";
+import { Because } from "../components/codebase/story/parts";
 import { People } from "../components/codebase/story/People";
 import type { History } from "../components/codebase/use-story";
+import { flowing, Written } from "../components/codebase/WrittenWords";
 import { codebaseMap } from "../keating/codebase/map";
 import { createNavigator } from "../keating/codebase/navigate";
 import { emptyProgress, summarise } from "../keating/codebase/progress";
@@ -135,6 +137,31 @@ describe("parts, people and questions", () => {
 	});
 });
 
+describe("other people's words", () => {
+	const shown = (words: string) => renderToStaticMarkup(<Written text={words} />);
+
+	test("marks are shown as what they mean, and a link is only its words", () => {
+		expect(shown("it replaces our *voice*. **Not** `thought`")).toBe("it replaces our <em>voice</em>. <strong>Not</strong> <code>thought</code>");
+		expect(shown("**The goal is `mastery`.**")).toBe("<strong>The goal is <code>mastery</code>.</strong>");
+		expect(shown("see [the guide](https://example.com/a?b=1) and _this_ ![a map](map.png)")).toBe("see the guide and <em>this</em> a map");
+		expect(shown("a ``b`c`` d")).toBe("a <code>b`c</code> d");
+	});
+
+	test("code and sums that only look like marks are left alone", () => {
+		for (const words of ["src/**/*.ts and lib/**/*.js", "a * b * c", "a*b*c", "snake_case_name and __init__", "[not a link] (here)", "5 ** 2 ** 3"]) expect(shown(words)).toBe(words);
+	});
+
+	test("lines broken to fit a terminal are joined; paragraphs and lists are not", () => {
+		expect(flowing("The socket stayed open after\nthe worker had gone, so the\r\nport was never free.")).toBe("The socket stayed open after the worker had gone, so the port was never free.");
+		expect(flowing("One idea.\n\nAnother one,\non two lines.")).toBe("One idea.\n\nAnother one, on two lines.");
+		expect(flowing("It drops:\n- the old flag\n- the retry,\n  which never ran\n2. and this")).toBe("It drops:\n- the old flag\n- the retry,\n  which never ran\n2. and this");
+	});
+
+	test("markup in them stays text", () => {
+		expect(shown("<img src=x onerror=alert(1)> [x](javascript:alert)")).toBe("&lt;img src=x onerror=alert(1)&gt; x");
+	});
+});
+
 describe("the overview", () => {
 	const codebase = { key: "acme/serve", repo: INDEX.repo, description: null, files: 3, lines: 33, languages: ["typescript"], documents: { index: INDEX, tour: TOUR, questions: BANK } } as unknown as SavedCodebase;
 	const progress = emptyProgress("acme/serve", SHA, NOW);
@@ -193,6 +220,12 @@ describe("the overview", () => {
 		const words = text(opened("finish-answers"));
 		expect(words).toContain("Why, as far as anyone can tell");
 		expect(words).toContain("Keating’s guess");
+	});
+
+	test("in short, a reason is the words that say so; only a guess is in Keating's", () => {
+		const because = (id: string) => text(renderToStaticMarkup(<DeskProvider value={deskWith({ story: STORY })}><Because reason={STORY.moments.find((moment) => moment.id === id)!.reasons[0]!} /></DeskProvider>));
+		expect(because("check-first").trim()).toBe("So a mistake stops the program, instead of a server nobody can reach.");
+		expect(because("finish-answers")).toContain("Keating’s guess");
 	});
 
 	test("a change can be walked through only where it can be read", () => {
