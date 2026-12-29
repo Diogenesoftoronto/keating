@@ -34,8 +34,10 @@ the application's account or file actions.
 - Home: a returning learner, a first visit, a topic that is fading, a short
   terminal.
 - Tour: the first page, the keys, no provider yet, the last page.
-- Dialogs: a question, a card to rate, a long list with its filter, a panel that
-  stays up, something to lose, a line to write, a secret.
+- Composer: empty, a long question, a pasted passage that scrolls.
+- Dialogs: a question, several answers, something to put in order, a card to
+  rate, a long list with its filter, a panel that stays up, something to lose, a
+  line and a passage to write, a secret.
 - Celebrations: a quiz, days in a row, a step, a goal reached.
 - Transcript: empty, teaching conversation, Markdown table/code, a worked
   derivation, streaming, generated components, tool failure.

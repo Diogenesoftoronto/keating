@@ -163,11 +163,11 @@ export function reviewCardRow(card: TuiReviewCard, now: string): SacredMenuRow {
 export const REVIEW_RATINGS = ["0 · Again", "1 · Hard", "2 · Good", "3 · Easy"] as const;
 const RATING_MEANS = ["it did not come back", "it took some digging", "it came back", "it was there at once"] as const;
 
-/** Each rating with what it means and when it would bring the card back. */
-export function ratingRows(card: TuiReviewCard, now: string): ReadonlyMap<string, SacredMenuRow> {
+/** Each rating with what it means and, for a card that is on a schedule, when it would bring the card back. */
+export function ratingRows(srs: CardSrsState | undefined, now: string): ReadonlyMap<string, SacredMenuRow> {
   return new Map(REVIEW_RATINGS.map((option, rating) => [option, {
     ...overlayOptionRow(option, RATING_MEANS[rating]),
-    hint: formatDueIn(applyReview(card.srs, rating as SrsRating, now).next.dueAt, now),
+    ...(srs ? { hint: formatDueIn(applyReview(srs, rating as SrsRating, now).next.dueAt, now) } : {}),
   }]));
 }
 

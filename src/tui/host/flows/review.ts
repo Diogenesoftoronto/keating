@@ -4,13 +4,13 @@
  */
 import { flashcardsTopicArtifact } from "../../../core/project.js";
 import { roundCelebration } from "../../celebration.js";
-import { type SrsRating, formatDueIn } from "../../learner-contracts.js";
-import { REVIEW_RATINGS, type TuiReviewCard, type TuiReviewDashboard, loadTuiReviewDashboard, rateTuiReviewCard, ratingRows, reviewCardOption, reviewCardRow, topicsWithoutCards } from "../../review.js";
+import { formatDueIn } from "../../learner-contracts.js";
+import { REVIEW_RATINGS, type TuiReviewCard, type TuiReviewDashboard, loadTuiReviewDashboard, rateTuiReviewCard, reviewCardOption, reviewCardRow, topicsWithoutCards } from "../../review.js";
 import { readable } from "../../terminal-words.js";
 import { sanitizeDiagnostic } from "../../view-model.js";
 import type { HostContext } from "../context.js";
 import { countToday } from "../state.js";
-import { busySurfaceNotice, chooseFrom, restoreIdleStatus } from "./common.js";
+import { busySurfaceNotice, chooseFrom, recallCard, restoreIdleStatus } from "./common.js";
 
 export type ReviewDeps = Pick<HostContext, "cwd" | "dialogs" | "state" | "surface" | "theme" | "view">;
 
@@ -36,7 +36,6 @@ function roundSummary(rated: readonly RatedCard[], due: number): string {
 /** From the card chosen on, a question and an answer at a time, until every due card is done or the learner stops. */
 async function reviewDueCards(deps: ReviewDeps, dueCards: readonly TuiReviewCard[], now: string): Promise<void> {
   const { cwd, dialogs } = deps;
-  const { presentSelect } = dialogs;
   const words = (text: string) => readable(text, deps.theme.profile.design.glyphMode);
   const due = dueCards.map((card) => ({ ...card, front: words(card.front), back: words(card.back) }));
   const first = await chooseFrom(dialogs, `Review · ${cards(due.length)} due, longest overdue first`, due, (card, index) => ({
@@ -48,19 +47,10 @@ async function reviewDueCards(deps: ReviewDeps, dueCards: readonly TuiReviewCard
   const rated: RatedCard[] = [];
   try {
     for (const [index, card] of queue.entries()) {
-      const title = `Card ${index + 1} of ${queue.length}\n${card.front}`;
-      const reveal = await presentSelect(title, ["Reveal answer", "Stop here"], {
-        descriptions: new Map([["Reveal answer", "once you have said it to yourself"]]),
-      });
-      if (reveal !== "Reveal answer") return;
-      const shownAt = new Date().toISOString();
-      const choice = await presentSelect(title, [...REVIEW_RATINGS, "Stop here"], {
-        message: card.back, rows: ratingRows(card, shownAt), selected: "2 · Good",
-      });
-      const rating = REVIEW_RATINGS.findIndex((option) => option === choice);
-      if (rating < 0) return;
-      const { next } = await rateTuiReviewCard(cwd, card, rating as SrsRating, shownAt);
-      rated.push({ rating, ratedAt: shownAt, dueAt: next.dueAt });
+      const recall = await recallCard(dialogs, `Card ${index + 1} of ${queue.length}\n${card.front}`, card.back, card.srs);
+      if (!recall) return;
+      const { next } = await rateTuiReviewCard(cwd, card, recall.rating, recall.at);
+      rated.push({ rating: recall.rating, ratedAt: recall.at, dueAt: next.dueAt });
     }
   } finally {
     if (rated.length > 0) {
