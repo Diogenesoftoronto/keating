@@ -1,3 +1,4 @@
+import { parts, paint } from "./parts.js";
 // Recess bullets: how each kind of enemy bullet moves and how it is drawn.
 // Owner: the patterns lane. Readability comes first: a bullet must stand out from the page,
 // the enemies and the bot's own shots at a glance, in both themes.
@@ -21,7 +22,8 @@
 export function install(G) {
     const TAU = G.TAU, spr = {}; let key = "";
     function sprites() {
-      const k = G.theme + ":" + G.dpr; if (k === key) return; key = k;
+      const atlas = parts(G);
+      const k = G.theme + ":" + G.dpr + ":" + Boolean(atlas); if (k === key) return; key = k;
       const pal = G.pal, dark = G.dark, dpr = G.dpr;
       const mk = (r, col, pad) => {
         const s = Math.ceil((r + pad) * 2), cv = document.createElement("canvas"); cv.width = cv.height = s * dpr; const x = cv.getContext("2d"); x.scale(dpr, dpr); const m = s / 2;
@@ -36,6 +38,22 @@ export function install(G) {
       x.beginPath(); x.arc(13, 13, 8, 0, TAU); x.fillStyle = dark ? pal.paper : pal.core; x.fill(); x.lineWidth = 3.4; x.strokeStyle = pal.red; x.stroke();
       if (!dark) { x.lineWidth = 1.2; x.strokeStyle = pal.ink; x.beginPath(); x.arc(13, 13, 9.9, 0, TAU); x.stroke(); }
       cv._s = s; spr.orb = cv;
+      // Bake contrast rims into the cached stamps, once per theme and resolution.
+      // The same danger shapes must survive losing the emissive pass on a slow device.
+      if (atlas) for (const [name, size] of [["dot", 11], ["point", 15], ["orb", 21]]) {
+        const canvas = spr[name], ctx = canvas.getContext("2d"), mid = canvas._s / 2;
+        ctx.fillStyle = dark ? "#fff0c1" : pal.ink;
+        ctx.beginPath();
+        if (name === "point") {
+          ctx.moveTo(mid, mid - 7); ctx.lineTo(mid + 8, mid - 2);
+          ctx.lineTo(mid, mid + 7); ctx.lineTo(mid - 8, mid - 2); ctx.closePath();
+        } else ctx.arc(mid, mid, size / 2 + .5, 0, TAU);
+        ctx.fill();
+        if (name === "orb") {
+          ctx.beginPath(); ctx.arc(mid, mid, 5.5, 0, TAU); ctx.fillStyle = pal.paper; ctx.fill();
+        }
+        paint(ctx, atlas, name, mid, mid, size);
+      }
     }
     const stamp = (name) => (c, list) => { sprites(); const im = spr[name], s = im._s; for (const b of list) c.drawImage(im, b.x - s / 2, b.y - s / 2, s, s); };
     // many short strokes in one path: len is half the stroke length, star draws three crossing strokes

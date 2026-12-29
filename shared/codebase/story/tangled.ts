@@ -9,6 +9,7 @@
  */
 import { readArchive } from "../archive.js";
 import { commitOf, type SentCommit, type SentPerson } from "../forge-diff.js";
+import type { GitHubCommit } from "../github-history.js";
 import { isObject, isoTime, once, parts, textOf, type FetchLike, type Json } from "../http.js";
 import { cleanWords } from "../plain.js";
 import { isDid, isTangledHandle, tangledUrl } from "../ref.js";
@@ -39,7 +40,7 @@ const FIRST_LIMITS = { download: 12 * 1024 * 1024, unpacked: 96 * 1024 * 1024, f
 const DISCUSSED = 4;
 const MOST_ASKED = 12;
 /** Work is often finished before anybody is asked to take it in, but not by more than this. */
-const MADE_BEFORE = 60 * DAY;
+export const MADE_BEFORE = 60 * DAY;
 
 export interface TangledHistoryTarget {
   /** The repository's own DID. */
@@ -57,7 +58,8 @@ export interface TangledHistoryOptions {
   now?: () => number;
 }
 
-const TICKET = "org.tangled.track.ticket";
+/** The record of an issue or a pull request, which share their numbers. */
+export const TICKET = "org.tangled.track.ticket";
 const STATES: Readonly<Record<string, HistoryDiscussion["state"]>> = { open: "open", closed: "closed", completed: "merged" };
 
 const listOf = (value: unknown): Json[] => (Array.isArray(value) ? value : []).filter(isObject);
@@ -190,23 +192,16 @@ export function createTangledHistoryReader({ id, name, sha }: TangledHistoryTarg
       for (const { handles } of [pulls, issues]) called.learn(handles);
       // Most who look after a repository have opened something there. The names of the others are asked for one by one.
       const strangers = keeping?.filter((did) => !called.knows(did)).slice(0, MOST_ASKED) ?? [];
-      for (const one of await Promise.all(strangers.map((did) => attempt("the names of those who look after it", account(did, signal), null)))) if (one?.handle) called.learn(new Map([[one.did, one.handle]]));
-      // Tangled itself writes the account into a commit made on its pages, the name it had then as the name.
-      for (const { author, committer } of [...sent, ...first]) for (const person of [author, committer]) {
-        const [did, handle] = [accountIn(person), textOf(person?.name)?.replace(/^@/, "").toLowerCase()];
-        if (did && handle && isTangledHandle(handle)) called.learn(new Map([[did, handle]]));
-      }
+      for (const one of await Promise.all(strangers.map((did) => attempt("the names of those who look after it", account(did, signal), null)))) if (one?.handle) called.learn([[one.did, one.handle]]);
+      called.learnFrom([...sent, ...first]);
       // An organisation has a domain too, but it opens nothing itself.
       const here = new Set([...[...pulls.hits, ...issues.hits].map(({ author }) => author), ...keeping ?? []].map(called.name));
       const atHome = ownDomains([...sent, ...first].map(({ author }) => author), here);
       const commitsIn = (list: readonly SentCommit[]): HistoryCommit[] => list.flatMap((one) => {
-        const read = commitOf(byPeople(one), (at) => tangledUrl(id, { commit: at }));
+        const read = commitBy(one, id, called.name, atHome);
         if (!read) return [];
-        const { parent: _first, appliedBy, ...commit } = read;
-        const [author, applied] = [called.name(accountIn(one.author)) ?? atHome(one.author), called.name(accountIn(one.committer)) ?? appliedBy];
-        // Without a name of their own, people are called what their account is.
-        const goesBy = author && (!commit.author || commit.author.startsWith("@")) ? author : commit.author;
-        return [{ ...commit, author: goesBy, handle: author ?? commit.handle, ...(applied && applied !== author && applied !== goesBy ? { appliedBy: applied } : {}) }];
+        const { parent: _first, ...commit } = read;
+        return [commit];
       });
       const [commits, beginnings] = [commitsIn(sent), commitsIn(first)];
       markMerges(commits, parents);
@@ -266,14 +261,22 @@ interface Tickets extends Omit<Enriched, "output"> {
 type NameOf = (did: unknown) => string | null;
 
 /** What to call each account, and its page. Without a handle it goes by the start of its id, which is said to be one. */
-function createNames() {
+export function createNames() {
   const handles = new Map<string, string>();
   const pages: Record<string, string> = {};
+  const learn = (found: Iterable<readonly [did: string, handle: string]>): void => { for (const [did, handle] of found) if (!handles.has(did)) handles.set(did, handle); };
   return {
     pages: pages as Readonly<Record<string, string>>,
     knows: (did: string) => handles.has(did),
     /** What is learned first counts: a handle that an account has today before one that it had when it made a commit. */
-    learn(found: ReadonlyMap<string, string>): void { for (const [did, handle] of found) if (!handles.has(did)) handles.set(did, handle); },
+    learn,
+    /** Tangled itself writes the account into a commit made on its pages, the name it had then as the name. */
+    learnFrom(commits: readonly SentCommit[]): void {
+      for (const { author, committer } of commits) for (const person of [author, committer]) {
+        const [did, handle] = [accountIn(person), textOf(person?.name)?.replace(/^@/, "").toLowerCase()];
+        if (did && handle && isTangledHandle(handle)) learn([[did, handle]]);
+      }
+    },
     name(did: unknown): string | null {
       if (typeof did !== "string" || !isDid(did)) return null;
       const handle = handles.get(did);
@@ -310,6 +313,17 @@ function ownDomains(authors: ReadonlyArray<SentPerson | undefined>, accounts: Re
 function byPeople(commit: SentCommit): SentCommit {
   const person = (one: SentPerson | undefined): SentPerson => typeof one?.email === "string" && /^noreply@tangled\.[a-z]+$/i.test(one.email) ? { date: one.date } : one ?? {};
   return { ...commit, author: person(commit.author), committer: person(commit.committer) };
+}
+
+/** A commit with whoever made it and took it in. `atHome` knows more accounts than those Tangled wrote into it. */
+export function commitBy(sent: SentCommit, id: string, nameOf: NameOf, atHome: (person: SentPerson | undefined) => string | null = () => null): GitHubCommit | null {
+  const read = commitOf(byPeople(sent), (at) => tangledUrl(id, { commit: at }));
+  if (!read) return null;
+  const { appliedBy, ...commit } = read;
+  const [author, applied] = [nameOf(accountIn(sent.author)) ?? atHome(sent.author), nameOf(accountIn(sent.committer)) ?? appliedBy];
+  // Without a name of their own, people are called what their account is.
+  const goesBy = author && (!commit.author || commit.author.startsWith("@")) ? author : commit.author;
+  return { ...commit, author: goesBy, handle: author ?? commit.handle, ...(applied && applied !== author && applied !== goesBy ? { appliedBy: applied } : {}) };
 }
 
 /**
@@ -355,7 +369,7 @@ function linesIn(bytes: Uint8Array | undefined): number {
 }
 
 /** An issue or a pull request. Tangled does not tell when one was closed. */
-function ticketOf(kind: "issue" | "pull", hit: Json, reactions: Readonly<Record<string, number>> | undefined, name: NameOf, labels: ReadonlyMap<string, string>, id: string): HistoryDiscussion | null {
+export function ticketOf(kind: "issue" | "pull", hit: Json, reactions: Readonly<Record<string, number>> | undefined, name: NameOf, labels: ReadonlyMap<string, string>, id: string): HistoryDiscussion | null {
   const value = isObject(hit.value) ? hit.value : {};
   const number = lastWord(hit.uri);
   const [openedAt, state] = [isoTime(value.createdAt), typeof hit.state === "string" && Object.hasOwn(STATES, hit.state) ? STATES[hit.state]! : null];
@@ -367,6 +381,12 @@ function ticketOf(kind: "issue" | "pull", hit: Json, reactions: Readonly<Record<
     labels: listOf(value.tangledLabels).flatMap(({ key }) => labels.get(lastWord(key)) ?? (/^[2-7a-z]{13}$/.test(lastWord(key)) ? [] : plainLine(lastWord(key), 60) || [])).slice(0, 20), comments: countOf(hit.commentCount) ?? 0,
     support: Object.entries(reactions ?? {}).reduce((sum, [sign, count]) => sum + (IN_FAVOUR.test(sign) ? count : 0), 0),
   };
+}
+
+/** The request that a commit was made of, by the number and the title that Tangled writes into it when it makes one commit of them all. */
+export function requestIn(message: string): { number: string; title: string } | null {
+  const [, number, title] = /^Merge pull request #(\d{1,9})\s*\n\s*(\S[^\n]*)/.exec(message) ?? [];
+  return number ? { number, title: plainLine(title!) } : null;
 }
 
 /**
@@ -382,8 +402,8 @@ function tieToCommits(requests: readonly HistoryDiscussion[], commits: readonly 
   const titled = new Map<string, HistoryCommit[]>();
   const numbered = new Map<string, HistoryCommit>();
   for (const commit of commits) {
-    const [, number, about] = /^Merge pull request #(\d{1,9})\s*\n\s*(\S[^\n]*)/.exec(commit.message) ?? [];
-    if (number) numbered.set(`${number} ${plainLine(about!)}`, commit);
+    const made = requestIn(commit.message);
+    if (made) numbered.set(`${made.number} ${made.title}`, commit);
     const title = plainLine(commit.message.split("\n")[0]!);
     const same = titled.get(title);
     if (same) same.push(commit); else titled.set(title, [commit]);

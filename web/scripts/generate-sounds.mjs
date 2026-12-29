@@ -34,7 +34,6 @@ import { basename, dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
 const WEB = resolve(dirname(fileURLToPath(import.meta.url)), "..");
-const OUT = join(WEB, "public/sounds");
 const args = process.argv.slice(2);
 const flag = (name) => args.includes(`--${name}`);
 const option = (name, fallback) => {
@@ -168,7 +167,33 @@ const CLICK = /click|clack|key|switch|button|latch|snap|clip|lock|mechan|relay|l
 const PHRASE = "Played dry and close in a small room. No drums, no bass, no strings, no voice, no reverb.";
 /** A tune has to be played on something that could stand in the room. */
 const WOOD = /piano|marimba|xylophone|kalimba|wood/i;
-const ASSETS = {
+// A flight has its own bank and manifest. Generate with --recess --work .keating/sound-work.
+// Three different takes for the things that can happen repeatedly in one flight.
+const OUT = join(WEB, "public/sounds", flag("recess") ? "recess" : "");
+const prop = (prompt, hears, keep, centroid, extra = {}) => ({
+  category: "games", ship: 3, takes: 5, seconds: Math.max(0.5, keep / 1000 + 0.1),
+  active: [Math.min(100, keep / 4), keep], centroid, keep, fade: Math.min(80, keep / 4),
+  hears, prompt: `${prompt} ${DRY}`, ...extra,
+});
+const ASSETS = flag("recess") ? {
+  launch: prop("A spring-loaded toy launcher releases with one heavy mechanical clunk and a fast low rush of compressed air.", /clunk|thud|mechan|spring|air|whoosh|puff|release|snap|switch|clack/i, 650, [260, 3200], { ship: 1 }),
+  thrust: prop("A short low soft puff of air from a small leather bellows, a warm smooth rushing whoosh.", /air|whoosh|puff|rush|wind|swoosh|swish|spray|blow/i, 340, [240, 3000]),
+  nib: prop("One small spring-loaded brass button clicked once, very soft and close, one tiny muted dry tick.", CLICK, 85, [850, 3800], { attack: 6, events: [1, 2] }),
+  tap: prop("One short hollow knock on a solid wooden toy with a wood mallet. A single warm low tap.", /wood|mallet|knock|thud|tap|thump|drum|block|clunk/i, 130, [170, 1600], { attack: 8, events: [1, 2] }),
+  scatter: prop("A small handful of wooden toy blocks tumbling together onto a desk, a quick chunky clattering impact.", /block|wood|drop|clatter|rattl|tumb|knock|clack|fall|scatter/i, 340, [350, 3100], { attack: 45 }),
+  ink: prop("One single large water droplet falling into a cup of water. A short wet plop, with a tiny splash and a very distinct watery tail.", /paint|wet|liquid|water|plop|drip|spla|drop|bubble|squelch/i, 190, [260, 3200], { attack: 20, lowpass: 2300 }),
+  gate: prop("One sturdy old brass sliding bolt latch opening in two quick mechanical clicks with a little metal slide.", /bolt|latch|slide|metal|lock|mechan|click|clack/i, 360, [600, 3600], { lowpass: 1700 }),
+  eureka: prop("One big soft deep bass drum struck with a felt beater, low rich round booming impact decaying away.", /^(?!.*buzz).*(drum|thud|boom|thump|kick|impact)/i, 580, [85, 1000], { attack: 15, takes: 9 }),
+  wall: prop("A thick heavy hardback book slammed shut on a solid wood desk. One weighty muffled impact.", /book|paper|door|slam|thud|thump|knock|wood|impact/i, 320, [160, 1800], { attack: 20 }),
+  compass: prop("A pencil jotting down one short word on paper: a few quick, light scratches.", PENCIL, 560, [1100, 4300], { seconds: 0.7, takes: 14, models: ["fal-ai/elevenlabs/sound-effects/v2"] }),
+  cell: prop("Two large soft water bubbles rising through thick liquid with a quick double gurgling bloop.", /water|bubble|gurg|liquid|bloop|plop|drip|drop/i, 400, [180, 2400]),
+  metronome: prop("A hardwood stick tapping a hollow wooden block once. One clean hollow wooden tick with a short woody decay.", /wood|tick|clock|tap|metronome|knock/i, 145, [390, 2500], { attack: 10, takes: 9, models: ["elevenlabs/sound-effects/v3"] }),
+  carbon: prop("One sheet of paper being rapidly pulled through a mechanical typewriter roller with a brief ratcheting chatter.", /paper|typewriter|ratchet|mechan|roller|printer|gear|crank|machine|rattl|motor|wind/i, 465, [520, 3750], { lowpass: 2150 }),
+  projector: prop("An old film projector starting with a short fast steady flutter of mechanical clicks from its spinning reel.", /projector|mechan|film|rattl|click|camera|machine|gear|whir/i, 465, [520, 3500], { lowpass: 1750 }),
+  clip: prop("A big sprung metal binder clip snapping shut once, a quick sharp mechanical snap with a little metallic tail.", CLICK, 175, [750, 4000], { attack: 10 }),
+  pinwheel: prop("A little wooden propeller swings rapidly through the air. One short fast airy whoosh, a low gust of wind.", /flutter|flap|wind|air|fan|whoosh|swoosh|swish|propeller|gust/i, 380, [220, 3500], { takes: 12, models: ["fal-ai/elevenlabs/sound-effects/v2"] }),
+  magnet: prop("Several small heavy brass coins dropping together on a metal tray. A brief metallic clinking rattle.", /metal|washer|coin|steel|chain|clink|jingle|rattl/i, 375, [850, 4200], { lowpass: 2350 }),
+} : {
   // The desk: what the learner's own hands do.
   card: {
     category: "interface", ship: 3, takes: 8, seconds: 0.6, active: [50, 420], centroid: [1200, 5500], hears: PAPER,
@@ -529,7 +554,7 @@ function limit(samples, ceilingDb) {
 
 /** Filter, tune, trim to the onset, cap the length, fade both ends and set the level. Returns the samples and what was done. */
 function shape(samples, asset) {
-  let work = Float32Array.from(biquad(biquad(samples, butterworth(HIGHPASS_HZ, 1)), butterworth(LOWPASS_HZ, -1)));
+  let work = Float32Array.from(biquad(biquad(samples, butterworth(HIGHPASS_HZ, 1)), butterworth(asset.lowpass ?? LOWPASS_HZ, -1)));
   let tunedBy = 0;
   if (asset.ring) tunedBy = toNearest(measure(work).peakHz, asset.ring);
   // Moving a phrase further than this would change its instruments too.

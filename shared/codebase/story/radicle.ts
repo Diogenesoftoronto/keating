@@ -25,8 +25,8 @@ const FIRST_COMMITS = 100;
 const TALKS = 500;
 const MOST_TALKS = 2 * TALKS;
 const MAX_TAGS = 300;
-/** Commits of one patch that are looked through for the one it is named after. */
-const MAX_PATCH_COMMITS = 200;
+/** Commits of one patch that are looked through. */
+export const MAX_PATCH_COMMITS = 200;
 
 export interface RadicleHistoryTarget {
   /** The repository's id: `rad:z…`. */
@@ -122,7 +122,7 @@ export function createRadicleHistoryReader({ id, host, sha }: RadicleHistoryTarg
         const read = patchOf(patch, called.name, pageOf("patches", patch.id));
         if (!read) continue;
         const { base, head, merger, ...discussion } = read;
-        const own = head ? broughtIn(head, base, parents) : [];
+        const own = head ? broughtIn(head, base, (one) => parents.get(one)) : [];
         const named = own.find((one) => plainLine(bySha.get(one)?.message ?? "") === discussion.title);
         const became = bySha.get(named ?? head ?? "");
         discussions.push(became ? { ...discussion, mergeCommit: became.sha } : discussion);
@@ -151,7 +151,7 @@ export function createRadicleHistoryReader({ id, host, sha }: RadicleHistoryTarg
  * One name for each person. An alias is anybody's to choose, so when a second
  * key goes by one that is taken, its id is added to tell the two apart.
  */
-function createNames(pageOf: (key: string) => string) {
+export function createNames(pageOf: (key: string) => string) {
   const [names, taken] = [new Map<string, string>(), new Set<string>()];
   const pages: Record<string, string> = {};
   return {
@@ -190,7 +190,7 @@ function aboutOf(talk: Json, name: NameOf, opening: Json) {
 }
 
 /** An issue, whose first comment is what it says. A seed does not tell when one was closed. */
-function issueOf(issue: Json, name: NameOf, url: string): HistoryDiscussion | null {
+export function issueOf(issue: Json, name: NameOf, url: string): HistoryDiscussion | null {
   const [opening, ...comments] = listOf(issue.discussion);
   const [openedAt, state] = [isoTime(opening?.timestamp), stateOf(issue.state)];
   if (!opening || !openedAt || !state) return null;
@@ -199,7 +199,9 @@ function issueOf(issue: Json, name: NameOf, url: string): HistoryDiscussion | nu
 }
 
 /** A patch, with the ends of the version that was merged and who took it in. */
-function patchOf(patch: Json, name: NameOf, url: string): HistoryDiscussion & { base: string | null; head: string | null; merger: string | null } | null {
+export type SentPatch = HistoryDiscussion & { base: string | null; head: string | null; merger: string | null };
+
+export function patchOf(patch: Json, name: NameOf, url: string): SentPatch | null {
   const revisions = listOf(patch.revisions);
   const [opening] = revisions;
   const [openedAt, state, [merge]] = [isoTime(opening?.timestamp), stateOf(patch.state), listOf(patch.merges)];
@@ -222,10 +224,10 @@ function patchOf(patch: Json, name: NameOf, url: string): HistoryDiscussion & { 
  * last alone when that cannot be told: Radicle's own tool can add a version
  * after the merge that begins where it ends.
  */
-function broughtIn(head: string, base: string | null, parents: ReadonlyMap<string, readonly string[]>): string[] {
+export function broughtIn(head: string, base: string | null, parentsOf: (sha: string) => readonly string[] | undefined): string[] {
   const own: string[] = [];
   let at: string | undefined = head;
-  for (; at && at !== base && own.length < MAX_PATCH_COMMITS; at = parents.get(at)?.[0]) own.push(at);
+  for (; at && at !== base && own.length < MAX_PATCH_COMMITS; at = parentsOf(at)?.[0]) own.push(at);
   return own.length && base && at === base ? own : [head];
 }
 

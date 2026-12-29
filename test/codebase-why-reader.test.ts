@@ -308,7 +308,6 @@ describe("the reader for one place", () => {
     expect((await reader.commits("src/a b.ts", sha(9), { page: 7 })).pages).toBe(7);
     expect(asked).toHaveLength(2);
     expect((await reader.commits("nothing", sha(9)).catch((error: unknown) => error) as RepoSourceError).detail).toEqual({ code: "not_found", what: "ref" });
-    expect(createWhyReader({ kind: "tangled", owner: "acme", name: "tool" })).toBeNull();
     expect(createWhyReader({ kind: "local", owner: null, name: "tool" })).toBeNull();
   });
 

@@ -34,6 +34,7 @@ A link that names an IP address, `localhost` or a private zone is refused, and a
 | Review a commit | Yes | Yes | Yes, by its whole id |
 | Review a proposed change | Pull requests | Pull requests, in their latest version | Patches, by their whole id |
 | Who made it, why, and where it is going | Yes, for about 10 of the 60 questions that GitHub answers in an hour | Yes | Yes, but not where in the code the work went |
+| Why a file is there and why it changed, beside it | Yes, for two or three of those questions | Yes | No |
 | Look for newer commits | Yes | Yes | Yes |
 | Private repositories | With a token, outside the browser | No | No |
 
@@ -79,9 +80,18 @@ The Overview tells who makes a repository, why, and where it is going. It is put
 - **A pull request and its commit.** Tangled puts the commits of a request on the main branch as they are, without its number, and does not say when that was. So a request is known by its title: the first line of one commit and of no other. That commit also says when the request was merged. A request whose title no commit carries keeps its own words and has no such date.
 - **Where in the code the work went.** Tangled sends the patches of many commits as one text. Keating asks for up to nine such texts of 60 commits each, from the latest back, and counts the lines in them. When one cannot be had, the older ones are left out too. So the record of what changed never has a hole in the middle.
 
+## The note beside a file
+
+Beside a file, Keating says why it is there and why it changed, in the words of the people who made it ([why the code is this way](codebase-history.md)). `createWhyReader` ([`reader.ts`](../shared/codebase/why/reader.ts)) finds those words. It asks nobody before the learner does.
+
+**Tangled** ([`why/tangled.ts`](../shared/codebase/why/tangled.ts)). Two questions for most files: which commits changed it, and whether it was there before the oldest of them. A third shows whether that commit only gave it a new name. Tangled looks for the commits of a file for a second and sends what it has found by then. In its own repository, with 7,800 commits, that was all of them. When it did not get to the end, Keating goes on from the last commit that was found.
+
+- **The pull request of a commit.** Tangled does not say which one a commit came in with, so Keating searches for the title: a merged pull request that is called what the first line of the commit says, and that was opened within 60 days of it. When Tangled made one commit of a whole request, that commit names the number. A commit that came in with others and does not have the title is not found.
+- **The issue.** It is the one that the pull request says it closes. A number in a commit message counts only when that issue was open before the commit and is closed by now. A repository that came from another forge still names the numbers it had there, and they belong to other issues here.
+
 ## What does not work
 
-- **The note beside a file on Tangled and Radicle.** `createWhyReader` can ask only GitHub so far. A review does quote what the author of a change wrote, in its description and in its commits, on every forge.
+- **The note beside a file on Radicle.** `createWhyReader` cannot ask a seed yet. A review does quote what the author of a change wrote, in its description and in its commits, on every forge.
 - **Where in the code the work went, on Radicle.** A seed tells which files a commit changed for one commit at a time, and sends the whole text of those files with it. Asking that of a volunteer's machine for every commit would be too much, so the story of a Radicle repository tells who, when and why, and says that it cannot tell where.
 - **Very large repositories.** From Tangled and Radicle, Keating reads archives of up to 100 MiB that unpack to at most 1 GiB. Choosing a folder does not help, because the archive is always of the whole repository. On GitHub it does, and Keating offers the folders of a repository that GitHub will not list whole.
 - **Files marked `export-ignore`** in `.gitattributes` are missing from the archives of Tangled and Radicle, and so from everything Keating makes of them.
