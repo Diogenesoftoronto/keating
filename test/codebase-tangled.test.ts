@@ -107,6 +107,16 @@ describe("Tangled source", () => {
     expect((await failure(empty.source.describe())).message).toBe("bomb.sh/args has no commits yet.");
   });
 
+  test("does not wait for the end of an error page that has none", async () => {
+    let sent = 0;
+    const endless = () => new Response(new ReadableStream({ pull(stream) { sent += 1; stream.enqueue(new Uint8Array(16 * 1024).fill(32)); } }), { status: 404 });
+    const { fetch } = replay(replies());
+    const source = createTangledSource({ owner: "bomb.sh", repo: "args" }, { fetch: async (url, init) => /org\.tangled\.(?:temp\.)?git\./.test(url) ? endless() : fetch(url, init) });
+    expect((await failure(source.describe())).detail).toEqual({ code: "not_found", what: "ref" });
+    // Of each of the two servers a little more than 64 kB.
+    expect(sent).toBeLessThan(20);
+  });
+
   test("reads from the repository's own knot when the API cannot answer", async () => {
     for (const reply of [new TypeError("offline"), { status: 503 }, refused("RepoNotFound"), { status: 429 }]) {
       const { source, asked } = open(noGit(reply));
