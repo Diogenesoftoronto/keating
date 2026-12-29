@@ -63,7 +63,7 @@
 
 /* ── What else is made of the same code ─────────────────────────────────── */
 .lp-codebase-more { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 1.1rem; margin-top: 1.4rem; }
-.lp-codebase-more > li { display: grid; grid-template-rows: minmax(8.4rem, 1fr) auto auto; min-width: 0; }
+.lp-codebase-more > li { display: grid; grid-row: span 3; grid-template-rows: subgrid; row-gap: 0; min-width: 0; }
 .lp-codebase-more h3 { margin-top: .6rem; font-size: .92rem; line-height: 1.2; }
 .lp-codebase-more > li > p { margin-top: .2rem; color: var(--ink-soft); font-size: max(14px, .6rem); }
 .lp-piece { display: grid; align-content: center; gap: .4rem; min-width: 0; padding: .6rem .7rem; border: 1px solid var(--line); border-radius: .2rem; background: var(--card); }
@@ -105,7 +105,7 @@
 @media (min-width: 761px) and (max-width: 880px) { .lp-map { height: 47rem; } }
 @media (max-width: 800px) {
   .lp-codebase-more { grid-template-columns: minmax(0, 1fr); gap: 1.3rem; }
-  .lp-codebase-more > li { grid-template-rows: auto; }
+  .lp-codebase-more > li { grid-row: auto; grid-template-rows: auto; }
   .lp-codebase-yours { grid-template-columns: minmax(0, 1fr); gap: .7rem; }
 }
 /* A phone shows a window onto the map until it is asked for the whole. */
