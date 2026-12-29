@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
 import {
-	authorsWords, FORGES, isForge, isSilent, isTold, readMessage, saysMore, targetOf, whatWasSaid, whyReview,
-	type IndexedFile, type LocatedRepo, type RepoChange, type SaidOptions, type StoryQuote, type StorySource, type WhyChange,
+	asShown, authorsWords, FORGES, isForge, isSilent, isTold, readMessage, saysMore, targetOf, whatWasSaid, whyReview,
+	type IndexedFile, type LocatedRepo, type RepoChange, type CutQuote, type SaidOptions, type StorySource, type WhyChange,
 } from "../../../../shared/codebase/index.js";
 import { KeatingGlyph } from "../../design-system/glyphs";
 import { Button } from "../../design-system/kit";
@@ -46,7 +46,7 @@ function sourceName({ kind, id, title }: StorySource): string {
 function Voices({ change, options, known, heading: Heading = "h5" }: { change: WhyChange; options?: SaidOptions; known?: string; heading?: "h3" | "h5" }) {
 	const { now } = useDesk();
 	const { sources, turnedDown, reasons } = change;
-	const words = (quote: StoryQuote, source: StorySource) => <WrittenWords key={quote.text} text={quote.text} title={sourceName(source)} url={source.url}
+	const words = (quote: CutQuote, source: StorySource) => <WrittenWords key={quote.text} text={asShown(quote)} title={sourceName(source)} url={source.url}
 		date={source.id === known ? null : source.date} by={source.id === known ? undefined : source.by ?? undefined} now={now} />;
 	const guess = reasons.find(({ basis }) => basis === "inferred");
 	return <>
@@ -161,15 +161,15 @@ function FilePart({ history, path, isAside }: { history: CodeHistory; path: stri
 	const [isWhole, setWhole] = useState(false);
 	const known = history.file(path);
 	if (!known) return <Ask work={() => history.readFile(path, { toFirst: true })}>Why is this file here?</Ask>;
-	const { first, since, unread, unasked } = known;
+	const { first, since, times, unread, unasked } = known;
 	const told = since.filter(isTold);
 	const silent = since.filter((change) => !isTold(change));
 	return <>
 		<section><h4>Why this file is here</h4>
 			{first ? <ol className="cw-changes"><Change history={history} change={first} /></ol> : <Ask quiet work={() => history.readFirst(path)}>Find the change it came with</Ask>}
-			{first && !since.length && !unread && <p className="cb-faint">It has not changed since.</p>}
+			{first && !times && !unread && <p className="cb-faint">It has not changed since.</p>}
 		</section>
-		{since.length > 0 && <details key={String(isAside)} open={!isAside} className="cw-since"><summary><h4>Why it changed since <span>{unread ? `latest ${since.length}` : since.length}</span></h4></summary><div>
+		{since.length > 0 && <details key={String(isAside)} open={!isAside} className="cw-since"><summary><h4>Why it changed since <span>{unread ? `latest ${times}` : times}</span></h4></summary><div>
 			{told.length > 0 ? <ol className="cw-changes">{(isWhole ? told : told.slice(0, SHOWN)).map((change) => <Change key={change.commit.sha} history={history} change={change} />)}</ol>
 				: <p className="cw-silence">Keating found no reason in what was written about {since.length > 1 ? "these" : "this one"}.</p>}
 			{!isWhole && told.length > SHOWN && <div className="cw-ask"><button type="button" className="cb-link" onClick={() => setWhole(true)}>Show {told.length - SHOWN} more with a reason</button></div>}

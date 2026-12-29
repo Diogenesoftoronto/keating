@@ -1,7 +1,7 @@
 import type { AgentTool } from "@earendil-works/pi-agent-core";
 import {
-	authorsWords, clip, FORGES, isForge, isTold, readMessage, saysMore, whatWasSaid, whyReview,
-	type Discussion, type RepoChange, type StorySource, type WhyChange,
+	asShown, authorsWords, clip, FORGES, isForge, isTold, readMessage, saysMore, whatWasSaid, whyReview,
+	type CutQuote, type Discussion, type RepoChange, type StorySource, type WhyChange,
 } from "../../../../shared/codebase/index.js";
 import { createTool } from "../browser-tools/shared";
 import type { CodeHistory, FileHistory, LineHistory, Lines } from "./history";
@@ -52,7 +52,7 @@ const headOf = ({ commit, title }: WhyChange, lines?: readonly Lines[]) =>
 	`<change${attributes({ commit: seven(commit.sha), by: commit.author, on: day(commit.date), link: commit.url, wrote: lines && `lines ${spans(lines)}` })}>\n<title>${quoted(title)}</title>`;
 const quote = (says: string, text: string, { place, by, date, url }: { place?: string | null; by?: string | null; date?: string | null; url?: string | null } = {}) =>
 	`<quote${attributes({ says, in: place, by, on: day(date), link: url })}>${quoted(text)}</quote>`;
-const quoteFrom = (says: string, text: string, { kind, title, ...source }: StorySource) => quote(says, text, { ...source, place: kind === "session" || kind === "issue" ? title : null });
+const quoteFrom = (says: string, words: CutQuote, { kind, title, ...source }: StorySource) => quote(says, asShown(words), { ...source, place: kind === "session" || kind === "issue" ? title : null });
 
 interface Telling {
 	lines?: readonly Lines[];
@@ -99,8 +99,8 @@ function tell(change: WhyChange, telling: Telling): string {
 	return [
 		headOf(change, lines),
 		...(isWhole ? everything(change, telling) : []),
-		...said.filter(({ source }) => !isWhole || isApart(source)).flatMap(({ label, quotes, source }) => quotes.map(({ text }) => quoteFrom(label, text, source))),
-		...(isWhole ? [] : turnedDown.flatMap(({ text, source: id }) => { const source = sources.find((one) => one.id === id); return source ? [quoteFrom("What was turned down", text, source)] : []; })),
+		...said.filter(({ source }) => !isWhole || isApart(source)).flatMap(({ label, quotes, source }) => quotes.map((quote) => quoteFrom(label, quote, source))),
+		...(isWhole ? [] : turnedDown.flatMap((quote) => { const source = sources.find(({ id }) => id === quote.source); return source ? [quoteFrom("What was turned down", quote, source)] : []; })),
 		askedWith && `<note>It was made for the same request as "${quoted(askedWith)}", which is told below.</note>`,
 		also.length > 0 && `<note>The same request also led to ${also.map(({ sha }) => seven(sha)).join(", ")}.</note>`,
 		guess && `<guess>${quoted(guess.text)}</guess>`,
@@ -149,12 +149,12 @@ export function createWhyTool({ navigator, texts, history, change, missing }: Wh
 		await history!.readFile(path, { toFirst: true });
 		const all = ({ first, since }: FileHistory) => [...(first ? [first] : []), ...since];
 		await lookBehind(all(history!.file(path)!));
-		const { first, since, unread } = history!.file(path)!;
+		const { first, since, times, unread } = history!.file(path)!;
 		const told = since.filter(isTold);
 		const silent = since.filter((one) => !isTold(one));
 		return [
 			first ? `${path} came with this change:\n${telling(first)}` : `The change that ${path} came with was not found.`,
-			since.length ? `It changed ${since.length === 1 ? "once" : `${since.length} times`} since${unread ? ", as far as was read" : ""}.` : "It has not changed since.",
+			times ? `It changed ${times === 1 ? "once" : `${times} times`} since${unread ? ", as far as was read" : ""}.` : "It has not changed since.",
 			told.length > 0 && `These say why, newest first:\n${told.slice(0, TOLD).map((one) => telling(one)).join("\n")}`,
 			told.length > TOLD && `So do these:\n${named(told.slice(TOLD))}`,
 			silent.length > 0 && `No reason was found in the words of these. Ask about one by its commit to read them:\n${named(silent)}`,

@@ -1,6 +1,6 @@
 import {
-	checkpointIds, createWhyReader, tellOnce, traceLines, whyChange, whyReview,
-	type AskedSession, type Discussion, type HistoryCommit, type LineTrace, type LocatedRepo, type RepoChange, type WhyChange, type WhyCommit, type WhyReader,
+	checkpointIds, createWhyReader, tellApart, tellOnce, traceLines, whyChange, whyReview,
+	type AskedSession, type Discussion, type HistoryCommit, type LineTrace, type LocatedRepo, type RepoChange, type ToldChange, type WhyChange, type WhyCommit, type WhyReader,
 } from "../../../../shared/codebase/index.js";
 import { repositoryKey } from "./address";
 import { loadHistory, saveHistory, snapshotId, type HistoryRow } from "./store";
@@ -22,8 +22,10 @@ export interface Lines {
 export interface FileHistory {
 	/** The change the file came with, under the name it has now. Null while that is further back than what was read. */
 	first: WhyChange | null;
-	/** The changes after it, newest first, as far as they were read. Merges are left out. */
+	/** The changes after it, newest first, as far as they were read. Merges are left out, and so is one that is told with its request. */
 	since: WhyChange[];
+	/** How many changes after it were read, those told with others among them. */
+	times: number;
 	/** Hundreds of older changes that were not read. */
 	unread: number;
 	/** Changes that name a recorded session nobody has looked at yet. */
@@ -31,11 +33,8 @@ export interface FileHistory {
 }
 
 export interface LineHistory {
-	/**
-	 * The changes that wrote the lines, newest first. `began`: the file came with this one, so the lines can be older than it says.
-	 * `askedWith`: the title of the earlier one among them that tells what was asked for behind both.
-	 */
-	changes: Array<{ change: WhyChange; lines: Lines[]; began: boolean; askedWith?: string }>;
+	/** The changes that wrote the lines, newest first. `began`: the file came with this one, so the lines can be older than it says. */
+	changes: Array<ToldChange & { lines: Lines[]; began: boolean }>;
 	/** Lines that were there before the oldest change that was read. */
 	older: Lines[];
 	/** Lines nobody could tell about. */
@@ -207,10 +206,12 @@ export function createHistory(repo: LocatedRepo, reader: WhyReader): CodeHistory
 			const record = files.get(path);
 			if (!record) return undefined;
 			const first = beginning(record);
-			const told = tellOnce([...record.commits.filter((commit) => isPlain(commit) && commit.sha !== first?.sha), ...(first ? [first] : [])].map((commit) => why(commit, path)));
+			const later = record.commits.filter((commit) => isPlain(commit) && commit.sha !== first?.sha);
+			const told = tellOnce([...later, ...(first ? [first] : [])].map((commit) => why(commit, path)));
 			return {
 				first: first ? told.pop()! : null,
 				since: told,
+				times: later.length,
 				unread: Math.max(0, record.pages - record.read - (record.oldest ? 1 : 0)),
 				unasked: hasRecords ? unasked(record.commits).length : 0,
 			};
@@ -239,13 +240,8 @@ export function createHistory(repo: LocatedRepo, reader: WhyReader): CodeHistory
 			const record = files.get(path);
 			if (!trace || !record) return undefined;
 			const commits = new Map(record.commits.map((commit) => [commit.sha, commit]));
-			const changes = trace.changes.map(({ commit, lines, began = false }) => ({ change: why(commits.get(commit)!, path), lines, began }));
-			const tellers = new Map(changes.map(({ change }) => [change.asked[0]?.text, change]));
-			return { ...trace, changes: changes.map(({ change, ...rest }) => {
-				const [request, ...others] = change.asked;
-				const teller = request && tellers.get(request.text)!;
-				return teller && teller !== change ? { change: { ...change, asked: others }, ...rest, askedWith: teller.title } : { change, ...rest };
-			}) };
+			const told = tellApart(trace.changes.map(({ commit }) => why(commits.get(commit)!, path)));
+			return { ...trace, changes: trace.changes.map(({ lines, began = false }, at) => ({ ...told[at]!, lines, began })) };
 		}),
 		async readLines(path, lines, text, signal) {
 			const name = `${path}#${lines.startLine}-${lines.endLine}`;
