@@ -129,7 +129,7 @@ const text = await source.readText("src/index.ts");
 
 `GALLERY_PICKS` in [`gallery.ts`](../shared/codebase/gallery.ts) lists the repositories chosen for it, three from each forge. Every licence there was read in the repository's own licence file.
 
-To build one, open `targetOf(galleryRepo(pick))`, index it, and write `index.json`, `tour.json` and `questions.json` to `web/public/codebases/<galleryFolder(pick)>/`. Refuse a repository whose `index.license.spdx` is not the pick's `license`. The folders are `owner/name`, `tangled.org/handle/name` and `radicle.network/z…`.
+`bun scripts/build-codebase-gallery.ts` makes their documents and refuses a repository whose licence file does not say what the list says. [Learning a codebase](codebase-learning.md#the-gallery) tells how it is kept up to date. The folders under `web/public/codebases` are `owner/name`, `tangled.org/handle/name` and `radicle.network/z…`.
 
 ## Add another forge
 

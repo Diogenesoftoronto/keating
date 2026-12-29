@@ -18,7 +18,7 @@ import { CODEBASE_SCHEMA_VERSION, type CodebaseIndex, type CodebaseTour, type Fi
 import { MAX_EXCERPT_LINES, MAX_EXCERPT_TEXT } from "./validate.js";
 
 export interface BuildTourOptions {
-  /** Most stops to make; by default 8 to 20, by the size of the repository. */
+  /** Most stops to make; by default 10 to 20, by the size of the repository. */
   maxStops?: number;
 }
 

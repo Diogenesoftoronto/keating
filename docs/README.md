@@ -48,6 +48,7 @@ Short entry points into the repository documentation.
 - [Verification](case-study/verification.md)
 - [Chat Ux Improvement Plan](chat-ux-improvement-plan.md)
 - [Code Explainers](code-explainers.md)
+- [Learning A Codebase](codebase-learning.md)
 - [Codebases On GitHub, Tangled And Radicle](codebase-forges.md)
 - [Why The Code Is This Way](codebase-history.md)
 - [Credit Waitlist](credit-waitlist.md)
