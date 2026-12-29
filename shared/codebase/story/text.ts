@@ -277,7 +277,7 @@ export function readability(sentence: string): number {
 }
 
 /** Words that only make sense after the sentence before them. */
-const LEANS_BACK = /^(?:[-–—]\s*)?(?:(?:if|when|since|because|although|though|while|unless|until|once|as) (?:it|this|that|they|these|those|so|not)|th(?:is|at|ese|ose)|its?|they|their|so|thus|therefore|hence|otherwise|but|however|instead|also|then|here|such|and|or|nor|yet|as (?:a result|such)|because of (?:this|that|it)|for (?:this|that) reason|in (?:that|this|these|those|such) \w+|in either case|either way|which|whereas|both|neither|doing so|again|likewise|similarly|consequently|additionally|furthermore|moreover|still|even so|in part|partly|mainly|mostly|in particular|namely|the (?:latter|former|other)|(?:i|we) (?:want|need|did|do|added?|made|like|think|chose) (?:this|that|it|so))\b/i;
+const LEANS_BACK = /^(?:[-–—]\s*)?(?:(?:if|when|since|because|although|though|while|unless|until|once|as) (?:it|this|that|they|these|those|so|not)|th(?:is|at|ese|ose)|its?|they|their|so|thus|therefore|hence|otherwise|but|however|instead|also|then|here|such|and|or|nor|yet|as (?:a result|such)|because of (?:this|that|it)|for (?:this|that) reason|in (?:that|this|these|those|such) \w+|in either case|either way|which|whereas|both|neither|doing so|each (?:one|of (?:them|these|those))|again|likewise|similarly|consequently|additionally|furthermore|moreover|still|even so|in part|partly|mainly|mostly|in particular|namely|the (?:latter|former|other)|(?:i|we) (?:want|need|did|do|added?|made|like|think|chose) (?:this|that|it|so))\b/i;
 
 /** These begin a paragraph as well, and still speak of the end of the one before. */
 const POINTS_UP = /^this (?:is because|is why|means|way|was because|happen(?:s|ed) (?:because|when|since))\b/i;

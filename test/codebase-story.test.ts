@@ -139,8 +139,33 @@ describe("reading git's log", () => {
 });
 
 describe("the story of a small repository", () => {
-  test("tells why it exists in its makers' words", () => {
-    expect(story.purpose.map(({ text }) => text)).toEqual(["Postbox is a small job queue for web shops. It exists because sending mail while a customer waits makes every order slow.", "Shops wanted to add jobs from other languages, and could not do that through a TypeScript function."]);
+  test("tells why it exists in its makers' words", async () => {
+    const readme = "Postbox is a small job queue for web shops. It exists because sending mail while a customer waits makes every order slow.";
+    // Why one of its first abilities was added says nothing about the whole.
+    expect(story.purpose.map(({ text }) => text)).toEqual([readme]);
+    const said = async (first: string, second: string, more = "") => {
+      const { index: made, files } = await index({ ...FILES, "README.md": FILES["README.md"]! + more });
+      return buildStory(made, files, history(COMMITS.map((commit) => ({ ...commit, message: commit.sha === sha(1) ? first : commit.sha === sha(2) ? second : commit.message })))).purpose.map(({ text }) => text);
+    };
+    const linter = "Pin the linter\n\nThe goal is to stop the linter from changing its mind every week.";
+    expect(await said("Initial commit", linter)).toEqual([readme]);
+    expect(await said("Initial commit\n\nI needed a queue that runs without a database.", linter)).toEqual([readme, "I needed a queue that runs without a database."]);
+    expect(await said("Initial commit", "Add a queue\n\nThe goal of this project is to answer a customer at once.")).toEqual([readme, "The goal of this project is to answer a customer at once."]);
+    // "It" is the other project here, and the sentence that says so cannot be quoted.
+    const other = "\n## More\n\nSee [bigqueue](https://example.com/big), which holds a million jobs. It is designed to be the complete queue in one file, because that is easier to read.\n";
+    expect(await said("Initial commit", "Add a queue", other)).toEqual([readme]);
+  });
+
+  test("does not take the issue of another repository for one of its own", () => {
+    const onGitHub = { ...built.index, repo: { ...built.index.repo, kind: "github" as const, owner: "acme" } };
+    const told = (fixes: string) => buildStory(onGitHub, built.files, {
+      ...history([{ sha: sha(15), parents: [sha(14)], date: "2025-05-20T12:00:00Z", message: `Work around a stream bug\n\nFixes ${fixes}`, files: ["200 30 src/server.ts"] }, ...COMMITS]),
+      discussions: [{ kind: "issue", number: 123, title: "Orders are sent twice", body: "Every order is sent twice when the shop is slow, because the worker forgets what it has sent.", author: "zoe", url: "https://github.com/acme/postbox/issues/123", openedAt: "2024-01-01T00:00:00Z", closedAt: null, state: "closed", labels: [], comments: 9, support: 5 }],
+    });
+    for (const own of ["#123", "https://github.com/acme/postbox/issues/123", "https://github.com/Acme/Postbox/issues/123"]) expect(told(own).moments.find(({ title }) => title === "Work around a stream bug")!.problem?.source).toBe("issue:123");
+    const other = told("https://github.com/nodejs/node/issues/123");
+    expect(other.people.map(({ name }) => name)).not.toContain("zoe");
+    expect(JSON.stringify(other)).not.toContain("Orders are sent twice");
   });
 
   test("ties a problem to the change that answered it, and says who did what", () => {

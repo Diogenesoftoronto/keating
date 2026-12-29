@@ -1,5 +1,6 @@
 /** Reading commit messages and titles: what a change was for, what it closes, and whether it is routine. */
 import type { StoryReasonKind } from "../story-types.js";
+import type { RepoIdentity } from "../types.js";
 import { plainLine } from "./text.js";
 
 export interface ReadMessage {
@@ -90,8 +91,21 @@ const unique = (items: readonly string[]) => [...new Set(items)];
 /** On Radicle an issue or a patch has an id instead of a number, and is spoken of by its address. */
 const BY_ID = /(\b(?:close[sd]?|fix(?:e[sd])?|resolve[sd]?)\b:?\s*(?:issues?\s*)?)?https:\/\/[^\s<>()"'`]{1,300}\/(?:issues|patches)\/([0-9a-f]{40})\b/gi;
 
-/** Numbers of the issues a text says it settles, and of those it only mentions. Where they have ids instead, those. */
-export function numbersIn(text: string): { closes: string[]; mentions: string[] } {
+/** The link to a numbered issue or pull request, with the repository it belongs to. */
+const NUMBERED = /https:\/\/([\w.-]+\/[\w.-]+\/[\w.-]+)\/(?:-\/)?(?:issues|pull|merge_requests)\/\d+/gi;
+
+/** How links to a repository on its forge begin, without `https://`; null where that is not known. On Radicle nothing has a number, so a link to one leads elsewhere. */
+export function homeOf({ kind, owner, name }: Pick<RepoIdentity, "kind" | "owner" | "name">): string | null {
+  return kind === "radicle" ? "" : owner === null || (kind !== "github" && kind !== "tangled") ? null : `${kind === "github" ? "github.com" : "tangled.org"}/${owner}/${name}`;
+}
+
+/**
+ * Numbers of the issues a text says it settles, and of those it only mentions.
+ * Where they have ids instead, those. "Fixes https://github.com/other/project/issues/12"
+ * does not mean issue 12 of the repository that `home` names.
+ */
+export function numbersIn(raw: string, home: string | null = null): { closes: string[]; mentions: string[] } {
+  const text = home === null ? raw : raw.replace(NUMBERED, (link, place: string) => place.toLowerCase() === home.toLowerCase() ? link : "");
   const closes = unique([...text.matchAll(CLOSING)].flatMap(([, list]) => [...list!.matchAll(/(\d+)\b/g)].map(([, number]) => number!).filter((number, at, all) => all.indexOf(number) === at)).filter((number) => new RegExp(`(?:#|gh-|/)${number}\\b`, "i").test(text)));
   const named = [...text.matchAll(BY_ID)].map(([, closing, id]) => ({ isClosed: Boolean(closing), id: id!.toLowerCase() }));
   closes.push(...unique(named.flatMap(({ isClosed, id }) => isClosed ? [id] : [])));
@@ -99,7 +113,8 @@ export function numbersIn(text: string): { closes: string[]; mentions: string[] 
   return { closes: closes.slice(0, 20), mentions: mentions.slice(0, 40) };
 }
 
-export function readMessage(message: string): ReadMessage {
+/** `home` is the repository it was written in, as `homeOf` gives it. */
+export function readMessage(message: string, home: string | null = null): ReadMessage {
   const lines = message.split("\n");
   let subject = plainLine(lines[0] ?? "", 400);
   let body = lines.slice(1).join("\n").trim();
@@ -137,7 +152,7 @@ export function readMessage(message: string): ReadMessage {
   // "Fixed the order of middleware. Closes #345": the number is kept in `closes`.
   const bare = subject.slice(0, 400).replace(/[\s.,;–—-]*\(?\b(?:close[sd]?|fix(?:e[sd])?|resolve[sd]?|refs?|see)\s+(?:gh-|#)\d+\)?[.\s]*$/i, "");
   if (bare.length >= 8) subject = bare;
-  const { closes, mentions } = numbersIn(`${whole}\n${body}`);
+  const { closes, mentions } = numbersIn(`${whole}\n${body}`, home);
   const sha = /\bThis reverts commit ([0-9a-f]{7,40})/i.exec(body)?.[1] ?? null;
   const reverts = reverted || sha ? { sha, title: reverted ? plainLine(reverted[1]!, 400) : null } : null;
   const isRelease = RELEASE.test(whole) || RELEASE.test(subject);

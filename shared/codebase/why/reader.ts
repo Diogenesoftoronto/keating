@@ -12,7 +12,7 @@ import { createGitHubSource } from "../github.js";
 import { ask, encodePath, isObject, once, readBytes, type FetchLike, type FetchResponse } from "../http.js";
 import { isMissing } from "../servers.js";
 import { isSafeRepoPath, RepoSourceError, type RepoChange } from "../source.js";
-import { numbersIn, readMessage } from "../story/messages.js";
+import { homeOf, numbersIn, readMessage } from "../story/messages.js";
 import type { HistoryCommit, HistoryDiscussion } from "../story-types.js";
 import { createRadicleWhyReader } from "./radicle.js";
 import { createTangledWhyReader } from "./tangled.js";
@@ -120,6 +120,7 @@ const RAW_HOST = { who: "GitHub", host: "raw.githubusercontent.com" };
 export function createGitHubWhyReader({ owner, repo }: GitHubPlace, { fetch: send = (url, init) => fetch(url, init), token }: WhyReaderOptions = {}): WhyReader {
   const gitHub = createGitHubAsk({ fetch: send, ...(token ? { token } : {}) });
   const repository = `repos/${owner}/${repo}`;
+  const home = homeOf({ kind: "github", owner, name: repo });
   const { read, addressOf } = createRecordReader({ owner, repo }, send);
 
   const discussion = async (number: string, signal?: AbortSignal) => {
@@ -146,7 +147,7 @@ export function createGitHubWhyReader({ owner, repo }: GitHubPlace, { fetch: sen
     return found.sort((a, b) => a.closedAt! < b.closedAt! ? -1 : 1)[0] ?? null;
   };
   const issues: WhyReader["issues"] = async (text, signal) => {
-    const found = await Promise.all(numbersIn(text).closes.slice(0, 2).map((number) => discussion(number, signal)));
+    const found = await Promise.all(numbersIn(text, home).closes.slice(0, 2).map((number) => discussion(number, signal)));
     return found.filter((one) => one?.kind === "issue") as HistoryDiscussion[];
   };
 
@@ -179,7 +180,7 @@ export function createGitHubWhyReader({ owner, repo }: GitHubPlace, { fetch: sen
     async discussion(commit, signal) {
       const pull = await pullOf(commit, signal);
       // One issue is enough to say what the trouble was.
-      const [first] = numbersIn(`${pull ? `${pull.title}\n${pull.body}\n` : ""}${commit.message}`).closes;
+      const [first] = numbersIn(`${pull ? `${pull.title}\n${pull.body}\n` : ""}${commit.message}`, home).closes;
       const issue = first ? await discussion(first, signal) : null;
       return { pull, issues: issue?.kind === "issue" ? [issue] : [] };
     },
