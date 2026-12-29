@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, test } from "bun:test";
 import { IDBFactory } from "fake-indexeddb";
 import { quizSubmissionText } from "../components/chat/quiz-conversation";
-import { saveAnsweredQuestions } from "../hooks/agent/useLearnerSignalEvents";
+import { feedbackSignal, messageFeedbackRecord, saveAnsweredQuestions } from "../hooks/agent/useLearnerSignalEvents";
 import { attachmentText } from "../keating/attachment-text";
 import { createKeatingTools } from "../keating/browser-tools";
 import { buildComingUpQueue } from "../keating/coming-up";
@@ -154,4 +154,26 @@ describe("what a reaction says about a topic", () => {
 		expect(text).toContain("**Topics tracked:** 1");
 		expect(text).toMatch(/\*\*Knots\*\*[^\n]*\| 35% \|/);
 	});
+});
+
+test("a learner who changes the rating of a reply is taken at their last word", async () => {
+	const storage = new KeatingStorage();
+	const reply = "assistant-1-2000";
+	const rate = async (type: "up" | "down", comment = "") => {
+		await storage.recordFeedback("Tides", feedbackSignal({ type })!, messageFeedbackRecord({ type, comment, messageId: reply }, "sea"));
+		await Bun.sleep(2);
+	};
+	await rate("up");
+	await storage.recordFeedback("Tides", "thumbs-up", messageFeedbackRecord({ type: "up", messageId: reply }, "another chat"));
+	await rate("down", "It skipped a step");
+
+	const feedback = await storage.getFeedback();
+	expect(feedback.filter((entry) => entry.sessionId === "sea").map((entry) => entry.signal)).toEqual(["thumbs-down"]);
+	expect(feedback).toHaveLength(2);
+	expect(computeSessionRewardedTurns({
+		sessionId: "sea", title: "Tides", feedback, quizResults: [], usedFeedbackIds: new Set(),
+		messages: [{ role: "user", content: "Teach me tides", timestamp: 1_000 }, { role: "assistant", content: "The moon pulls the sea.", timestamp: 2_000 }],
+	})[0].signals.explicit?.signal).toBe("thumbs-down");
+	const profile = (await storage.getLearnerState()).topicProfiles.find((entry) => entry.topic === "Tides")!;
+	expect(profile.evidenceCount).toBe(2);
 });
