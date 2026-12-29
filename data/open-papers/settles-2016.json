@@ -168,7 +168,7 @@
         ["The word labels could also do harm", "Some words faded fast however often students practised them"],
         ["Dropping the word labels was good for engagement", "All three measures of return rose in a two-week trial"]
       ],
-      "why": "The first two come from the tests on past records. The last two could only come from students using the app.",
+      "why": "What helped or did not help prediction comes from the tests on past records. The harm and the rise in engagement could only come from students using the app.",
       "quotes": [
         "MAE more than doubles without it",
         "Since the top two HLR variants were virtually tied in our §4.1 experiments",

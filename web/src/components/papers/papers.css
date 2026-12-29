@@ -148,6 +148,7 @@ nav[data-wide=false] > div > .rd-row :is(span, details) { display: none; }
 .pp-question .shared-sort__pool { flex-direction: column; flex-wrap: nowrap; align-items: stretch; }
 .pp-question .shared-activity__choice { border: 1px solid var(--line); border-inline-start-width: 3px; border-radius: .1923rem; background: var(--card); overflow-wrap: anywhere; }
 .pp-question .shared-activity__choice:has(input:checked) { border-color: var(--green-deep); background: var(--k-wash); }
+.pp-question .shared-activity__choice[data-state=wrong]:has(input:checked) { border: 1px solid var(--line); border-inline-start: 3px dashed var(--destructive); background: var(--card); }
 .pp .pp-question :is(.activity-prompt, legend) { font: var(--margin-weight) .8173rem/1.38 var(--font-margin); letter-spacing: var(--keating-type-tracking); font-synthesis: none; }
 .pp-verdict { display: grid; gap: .5rem; padding: .55rem .62rem; border-inline-start: 3px solid var(--green); background: var(--paper-deep); color: var(--ink); }
 .pp-verdict[data-result=wrong] { border-inline-start: 3px dashed var(--destructive); color: var(--ink); }
