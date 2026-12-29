@@ -54,7 +54,7 @@ export function Because({ reason, full = false }: { reason: StoryReason; full?: 
 	const [said] = reason.quotes;
 	if (!full && said) return <p className="cs-because cs-said"><q><Written text={said.text} /></q></p>;
 	return <div className="cs-because">
-		<p><CodeProse text={reason.text} /> {reason.basis === "inferred" && <em className="cs-guess" title="Nobody wrote down a reason. This is what the change itself suggests.">Keating’s guess</em>}</p>
+		<p><CodeProse text={reason.text} /> {reason.basis === "inferred" && <em className="cs-guess" title="Keating found no reason in what was written. This is what the change itself suggests.">Keating’s guess</em>}</p>
 		{full && reason.quotes.map((quote) => <Quote key={quote.text} quote={quote} />)}
 	</div>;
 }
