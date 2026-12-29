@@ -1,10 +1,12 @@
+import { Glob } from "bun";
 import { beforeAll, describe, expect, test } from "bun:test";
+import { join } from "node:path";
 import fc from "fast-check";
-import { isChecked, unitActivities, type CheckedActivity, type CodebaseCourse, type QuestionActivity, type QuestionBank } from "../../../shared/codebase/index.js";
+import { isChecked, unitActivities, type CheckedActivity, type CodebaseCourse, type CodebaseIndex, type CodebaseStory, type QuestionActivity, type QuestionBank } from "../../../shared/codebase/index.js";
 import { wasHelped, HelpLog } from "../keating/codebase/help";
 import { answerWords, creditFor, isComplete, NOT_KNOWN, promptOf, rightAnswer, startingAnswer, type Answer } from "../keating/codebase/course-answers";
 import { emptyCourse, NO_HELP, reservedQuestions, withSittingAnswer, withSittingBegun } from "../keating/codebase/course-progress";
-import { composeRound, practiceBank } from "../keating/codebase/practice";
+import { composeRound, practiceBank, withReasons } from "../keating/codebase/practice";
 import { emptyProgress, withAnswer, type CodebaseProgress } from "../keating/codebase/progress";
 import { jotter } from "./fixtures/jotter";
 
@@ -91,6 +93,23 @@ describe("practice beside the course", () => {
 		expect(bank.questions.length).toBeGreaterThan(3);
 		for (const about of [{}, { only: [...reserved] }, { kinds: ["locate" as const] }]) for (const question of composeRound(bank, begun(), { ...about, now: NOW })) expect(reserved.has(question.id)).toBe(false);
 		expect(practiceBank(bankOf(), undefined, begun())).toEqual(bankOf());
+	});
+
+	test("asks for the reasons too, once the record of a repository has been read", async () => {
+		const ready = join(import.meta.dir, "..", "..", "public", "codebases");
+		const told = await Array.fromAsync(new Glob("**/story.json").scan(ready));
+		let reasons = 0;
+		for (const path of told) {
+			const [story, index, bank] = await Promise.all(["story", "index", "questions"].map((name) => Bun.file(join(ready, path, "..", `${name}.json`)).json())) as [CodebaseStory, CodebaseIndex, QuestionBank];
+			const asked = withReasons(bank, index, story).questions;
+			expect(asked.slice(0, bank.questions.length)).toEqual(bank.questions);
+			expect(new Set(asked.map(({ id }) => id)).size).toBe(asked.length);
+			const added = asked.slice(bank.questions.length);
+			expect(added.every(({ kind, quotes }) => kind === "why" && quotes!.length > 0)).toBe(true);
+			reasons += added.length;
+			expect(withReasons(bank, index, undefined)).toBe(bank);
+		}
+		expect(reasons).toBeGreaterThan(5);
 	});
 
 	test("gets a checkpoint question once it has been asked, and course questions once they were answered", () => {

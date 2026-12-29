@@ -46,7 +46,7 @@
     {
       "id": "guess",
       "kind": "predict",
-      "ask": "The hollows in the silt are taken to be footprints about a million years old. Who do you expect the authors to say made them?",
+      "ask": "The hollows in the silt are taken to be footprints, between about 780,000 and a million years old. Who do you expect the authors to say made them?",
       "options": [
         "A few people of different ages",
         "One adult who crossed the mud alone",

@@ -313,7 +313,7 @@
 			"question": {
 				"id": "evidence",
 				"prompt": "Match each claim with the test or finding behind it.",
-				"explanation": "The first comes from validation, the second and third from rerunning the method on altered data, and the last from a survey of taxonomists.",
+				"explanation": "That the totals are sensible comes from validation. The points about reshuffling and about chromists come from rerunning the method on altered data, and the one about duplicate names from a survey of taxonomists.",
 				"level": "comprehension",
 				"kind": "matching",
 				"itemLabel": "Claim",

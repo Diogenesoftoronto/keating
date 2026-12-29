@@ -51,7 +51,7 @@ function Entry({ entry, position, progress }: { entry: IndexedPaper; position: n
 }
 
 function Group({ group, papers, progress }: { group: PaperGroup; papers: readonly IndexedPaper[]; progress(entry: IndexedPaper): PaperProgress | undefined }) {
-	return <section className="pp-group" aria-labelledby={`about-${group.id}`} id={group.id}>
+	return <section className="pp-group" aria-labelledby={`about-${group.id}`} id={group.id} tabIndex={-1}>
 		<header><h2 id={`about-${group.id}`}>{group.question}</h2><p>{group.about}</p></header>
 		<ol>{papers.map((entry) => <Entry key={entry.slug} entry={entry} position={group.papers.indexOf(entry.slug) + 1} progress={progress(entry)} />)}</ol>
 	</section>;
@@ -89,10 +89,17 @@ export function Papers() {
 	const [shelf, setShelf] = useState<{ entries: ShelfEntry[]; records: PaperProgress[] }>({ entries: [], records: [] });
 	const [field, setField] = useState<string>();
 	const [forgetting, setForgetting] = useState<ShelfEntry>();
+	const [shelved, setShelved] = useState(false);
 	useEffect(() => {
 		loadIndex().then(setIndex, () => setMissing(true));
-		void loadShelf(Date.now()).then(setShelf);
+		void loadShelf(Date.now()).then((found) => { setShelf(found); setShelved(true); });
 	}, []);
+	// A link to one of the questions arrives before the list does, so it is followed once everything above it is in place.
+	useEffect(() => {
+		const target = index && shelved ? document.getElementById(location.hash.slice(1)) : null;
+		target?.focus({ preventScroll: true });
+		target?.scrollIntoView();
+	}, [index, shelved]);
 	const fields = useMemo(() => {
 		const counts = new Map<string, number>();
 		for (const { field: name } of index?.papers ?? []) counts.set(name, (counts.get(name) ?? 0) + 1);
