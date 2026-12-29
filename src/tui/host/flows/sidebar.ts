@@ -10,6 +10,7 @@ import { createSacredSidebar, type SacredSidebarNavigationItem } from "../../sac
 import { sessionTreeRow, tuiSessionTreeRows } from "../../session-browser.js";
 import { TUI_COMMANDS } from "../../view-model.js";
 import type { HostSidebarControl } from "../context.js";
+import { inBackground } from "../state.js";
 import { runCommand, type CommandDeps } from "./commands.js";
 import { showCommandPalette } from "./pickers.js";
 
@@ -60,7 +61,7 @@ export function createSidebarControl(deps: SidebarDeps, mount: SidebarMount): Ho
   };
   const activateNavigation = (item: SacredSidebarNavigationItem) => {
     synchronizeFocusArea("sidebar");
-    void (async () => {
+    inBackground(state, (async () => {
       if (item.id === "commands") {
         await showCommandPalette(deps);
         return;
@@ -68,11 +69,11 @@ export function createSidebarControl(deps: SidebarDeps, mount: SidebarMount): Ho
       const command = TUI_COMMANDS.find((candidate) => candidate.id === item.id);
       if (command) await runCommand(deps, command);
       if (!state.settled && state.sidebar?.visible) setFocusArea("sidebar");
-    })();
+    })());
   };
   const activateSession = (path: string) => {
     synchronizeFocusArea("sidebar");
-    void (async () => {
+    inBackground(state, (async () => {
       if (state.busy) {
         appendEntry({
           id: `sidebar-session-busy-${Date.now()}`,
@@ -86,7 +87,7 @@ export function createSidebarControl(deps: SidebarDeps, mount: SidebarMount): Ho
       await controller.resumeSession(path);
       await refreshSessions();
       setFocusArea("composer");
-    })();
+    })());
   };
 
   const sidebar = createSacredSidebar<string>(renderer, {

@@ -6,18 +6,18 @@ import { sanitizeDiagnostic } from "../../view-model.js";
 import type { HostContext } from "../context.js";
 import { busySurfaceNotice, restoreIdleStatus } from "./common.js";
 
-export type ShareDeps = Pick<HostContext, "client" | "dialogs" | "state" | "surface" | "view">;
+export type ShareDeps = Pick<HostContext, "client" | "dialogs" | "state" | "view">;
 
 export async function showShareSession(deps: ShareDeps): Promise<void> {
-  const { client, surface, state } = deps;
+  const { client, dialogs, state } = deps;
   const { appendEntry, status, composer: input } = deps.view;
   if (busySurfaceNotice(deps, "Session sharing")) return;
   try {
-    const confirmed = await surface.presentConfirm(
-      "Publish a read-only session?",
-      `What you and Keating wrote in this session goes to ${new URL(shareOrigin()).host}, where anyone with the link can read it. What the tools did, your keys, and your files stay here.`,
-    );
-    if (!confirmed) return;
+    const [keep, publish] = ["Keep it here", "Publish it"] as const;
+    const decision = await dialogs.presentSelect("Publish a read-only session?", [keep, publish], {
+      message: `What you and Keating wrote in this session goes to ${new URL(shareOrigin()).host}, where anyone with the link can read it. What the tools did, your keys, and your files stay here.`,
+    });
+    if (decision !== publish) return;
     status.content = "Publishing read-only session…";
     const shared = await publishTuiSession(await client.getMessages(), {
       model: state.headerState.model,

@@ -2,7 +2,7 @@ import { describe, expect, test } from "bun:test";
 import { execFileSync } from "node:child_process";
 import { readFileSync } from "node:fs";
 import {
-  codeExplainerSourceLines, codeExplainerSpecIssues, codeExplainerWords, findCodeExplainerCue, type CodeExplainerGraph, type CodeExplainerScene, type CodeExplainerSpec,
+  codeExplainerSourceLines, codeExplainerSpecIssues, codeExplainerWords, findCodeExplainerCue, type CodeExplainerGraph, type CodeExplainerMapLevel, type CodeExplainerScene, type CodeExplainerSpec,
 } from "../packages/learner-contracts/src/code-explainer.js";
 import { CAPTION_SIZE, CAPTION_WIDTH } from "../shared/code-explainer/captions.js";
 import {
@@ -21,12 +21,20 @@ const HOSTILE = `</script><img src=x onerror=alert(1)>"'&`;
 const graph: CodeExplainerGraph = { nodes: [{ id: "a", label: HOSTILE, symbol: "Gate.allow" }, { id: "b", label: "Disk", path: "src/gate.ts" }], edges: [{ id: "ab", from: "a", to: "b", label: HOSTILE.slice(0, 28) }] };
 const source = `// ${HOSTILE}\nexport const allow = (path) => !path.startsWith("..");\n`;
 const before = { startLine: 1, endLine: 2 };
+const whole: CodeExplainerMapLevel = {
+  rows: [
+    [{ id: "a", label: HOSTILE, purpose: HOSTILE, lines: 900, inside: { rows: [[{ id: "b", label: "b", inside: { rows: [[{ id: "c", label: "c" }], [{ id: HOSTILE, label: HOSTILE }]], links: [{ from: "c", to: HOSTILE }] } }, { id: "d", label: "d" }]] } }],
+    [{ id: "e", label: "e", purpose: "Reads one file." }, { id: "f", label: "f" }],
+  ],
+  links: [{ from: "a", to: "e" }, { from: "e", to: "a" }, { from: "a", to: "f" }],
+};
 /** Every layout there is, with markup wherever a person or a model may write. */
 const every: CodeExplainerSpec = {
   version: 1, title: HOSTILE, subtitle: HOSTILE, theme: "terminal", repo: { name: HOSTILE, commit: "main" },
   files: [{ path: "src/gate.ts", language: "typescript", source }, { path: "src/gate.ts", language: "typescript", source: `let open = true; // ${HOSTILE}\n`, revision: "before" }],
   scenes: ([
     { type: "title", kicker: HOSTILE },
+    { type: "map", name: HOSTILE, whole, steps: [{}, { into: "b", note: HOSTILE }, { into: "b", boxes: [HOSTILE] }, { into: "a", boxes: ["d"] }, { boxes: ["a", "e"] }] },
     { type: "tree", marks: [{ path: "src/gate.ts", change: "changed" }], steps: [{ paths: ["src/gate.ts"], note: HOSTILE }] },
     { type: "code", path: "src/gate.ts", ...before, steps: [{ highlight: [{ startLine: 2, endLine: 2 }], note: HOSTILE }] },
     { type: "diff", before: { path: "src/gate.ts", startLine: 1, endLine: 1 }, after: { path: "src/gate.ts", ...before }, steps: [{ after: [{ startLine: 2, endLine: 2 }], note: HOSTILE }] },
@@ -39,7 +47,7 @@ const films: Array<[string, CodeExplainerSpec]> = [["a tour", tour], ["a change"
 
 const freeze = <T>(value: T): T => { if (value && typeof value === "object") Object.values(Object.freeze(value)).forEach(freeze); return value; };
 const attribute = (html: string, name: string) => [...html.matchAll(new RegExp(` ${name}="([^"]*)"`, "g"))].map((match) => match[1]!);
-const motions = (html: string): Array<[string, Record<string, number>, Record<string, number>, number, number, string]> =>
+const motions = (html: string): Array<[string, Record<string, number>, Record<string, number>, number, number, string | [number, string]]> =>
   JSON.parse(/<script type="application\/json" id="motion">(.*?)<\/script>/s.exec(html)![1]!);
 
 describe("the compiled document", () => {
@@ -105,10 +113,30 @@ describe("the compiled document", () => {
         expect(known.has(target.slice(1)), target).toBe(true);
         for (const [property, value] of Object.entries(from)) {
           const key = `${target} ${property}`;
-          if (left.has(key)) expect(value, `${key} at ${at}`).toBe(left.get(key)!);
+          // What is out of sight may be put anywhere before it comes back.
+          if (left.has(key) && left.get(`${target} autoAlpha`) !== 0) expect(value, `${key} at ${at}`).toBe(left.get(key)!);
           left.set(key, to[property]!);
         }
       }
+    }
+  });
+
+  test("a camera carries the level it leaves and the one it goes to as one picture, in and out", () => {
+    const flights = motions(compileExplainer(every, planTiming(every))).filter((motion) => typeof motion[5] !== "string");
+    const at = [...new Set(flights.map((motion) => motion[3]))];
+    // Two boxes in, one back out, and out again.
+    expect(at.length).toBeGreaterThanOrEqual(3);
+    for (const start of at) {
+      const [outer, inner] = flights.filter((motion) => motion[3] === start) as [typeof flights[number], typeof flights[number]];
+      expect([outer[4], outer[5]]).toEqual([inner[4], inner[5]]);
+      /** Where the inner level lies on the outer one, part of the way there. */
+      const joint = (part: number) => {
+        const [o, i] = [outer, inner].map(([, from, to]) => Object.fromEntries(Object.keys(from).map((key) => [key, from[key]! + (to[key]! - from[key]!) * part])));
+        return [(i!.x! - o!.x!) / o!.scale!, (i!.y! - o!.y!) / o!.scale!, i!.scale! / o!.scale!];
+      };
+      for (const part of [0.1, 0.5, 0.9, 1]) joint(part).forEach((value, index) => expect(Math.abs(value - joint(0)[index]!), `${outer[0]} at ${part}`).toBeLessThan(index < 2 ? 1 : 0.001));
+      // It ends, or began, with one of the two filling the view.
+      expect([outer[1].scale, outer[2].scale, inner[1].scale, inner[2].scale].filter((scale) => scale === 1)).toHaveLength(2);
     }
   });
 
@@ -119,7 +147,7 @@ describe("the compiled document", () => {
       expect(html).not.toContain("onerror=alert(1)>\"");
       const own = html.replace(/<script data-gsap="inline">[\s\S]*?<\/script>/, "").replace(/<style>[\s\S]*?<\/style>/, "");
       expect(own.match(/<script/g)!.length).toBe(own.match(/<\/script>/g)!.length);
-      expect(own).not.toMatch(/https?:|\/\/[a-z]|@import|url\(/i);
+      expect(own).not.toMatch(/https?:|\/\/[a-z]|@import|url\((?!#)/i);
       expect(/<style>([\s\S]*?)<\/style>/.exec(html)![1]).not.toMatch(/url\((?!data:font)|@import/);
       for (const audio of attribute(html, "src")) expect(audio).toBe("&#60;/script&#62;&#60;img src=x onerror=alert(1)&#62;&#34;&#39;&#38;");
     }

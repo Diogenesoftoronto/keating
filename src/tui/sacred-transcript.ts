@@ -522,10 +522,3 @@ export class SacredTranscriptRenderable extends BoxRenderable {
     return quiet(`${summary}${more}`);
   }
 }
-
-export function createSacredTranscript(
-  ctx: RenderContext,
-  options: SacredTranscriptOptions,
-): SacredTranscriptRenderable {
-  return new SacredTranscriptRenderable(ctx, options);
-}

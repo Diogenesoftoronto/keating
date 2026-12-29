@@ -2,18 +2,21 @@
 import { compareText, shortHash } from "../hash.js";
 import type { StoryMoment, StoryMomentKind, StoryQuote, StoryReason } from "../story-types.js";
 import type { Change, Material } from "./changes.js";
-import { codeShare } from "./cues.js";
+import { ASIDE, codeShare, DOING, PROOF } from "./cues.js";
 import type { ChangelogEntry, ChangelogItem, DecisionRecord } from "./documents.js";
 import { kindOfTitle, readMessage, shortTitle } from "./messages.js";
 import type { Someone } from "./people.js";
-import { reasonsBehind, strengthOf, wordsOf, type Note } from "./reasons.js";
+import { reasonsBehind, strengthOf, type Note } from "./reasons.js";
 import { findReleases, versionLabel, type ReleaseRecord } from "./releases.js";
 import { decisionReasoning } from "./decisions.js";
 import { isSameQuote, type Sources } from "./sources.js";
-import { fitQuote, isWhole, plainLine, quoteAround, readability, readable, sentencesOf } from "./text.js";
+import { fitQuote, holdsPrivate, isWhole, plainLine, quoteAround, readability, readable, sentencesOf } from "./text.js";
+import { overlap, shared } from "./topics.js";
 import { counted, DAY, span } from "./words.js";
 
 const MOST_MOMENTS = 40;
+/** What a change has to be worth to be a turning point at all: a big one, a much discussed one, or a small one whose reason somebody wrote down well. */
+const LEAST = 2;
 /** Reading every message closely takes time that a very long history does not need. */
 const MOST_READ = 700;
 
@@ -66,7 +69,7 @@ function glance(change: Change): number {
 }
 
 export function buildMoments(material: Material, sources: Sources, bounds: ReadonlyArray<{ from: number; to: number }>, written: Written): FoundMoments {
-  const { changes, history, index, issues, people } = material;
+  const { changes, history, index, people } = material;
   const notes = notesByNumber(written.changelogs, sources);
   const releases = findReleases(material, written.changelogs);
   const versions = new Set(releases.map(({ label }) => label));
@@ -99,7 +102,11 @@ export function buildMoments(material: Material, sources: Sources, bounds: Reado
   const wanted = Math.min(MOST_MOMENTS, Math.max(8, Math.round(Math.sqrt(real.length) * 0.9)));
   const chosen = choose(candidates, wanted - 1, bounds);
   const first = history.complete ? fromBeginning(changes, sources) : null;
-  if (first && !chosen.some(({ change }) => change === first.change)) chosen.push(first);
+  if (first) {
+    const same = chosen.findIndex(({ change }) => change === first.change);
+    // The first commit can matter for more than being the first.
+    chosen.push(same < 0 ? first : { ...chosen.splice(same, 1)[0]!, kind: first.kind, id: first.id, title: first.title });
+  }
   chosen.sort((a, b) => a.time - b.time || compareText(a.id, b.id));
 
   const named = new Set<Someone>();
@@ -138,31 +145,25 @@ export function buildMoments(material: Material, sources: Sources, bounds: Reado
   }
 
   function fromChange(change: Change, worth: number, { placeOf }: Material, held: Sources, noted: ReadonlyMap<string, Note[]>): Candidate | null {
-    const settled = change.closes.flatMap((number) => { const issue = issues.get(number); return issue?.kind === "issue" ? [issue] : []; });
-    const part = modulesOf(change, index)[0] ?? null;
-    const numbers = [...new Set([change.pull, ...change.closes].filter((number) => number !== null))];
-    // One line of the changelog among many that a change settled is a detail of it.
-    const own = numbers.flatMap((number) => noted.get(number) ?? []).map((note, _, all) => ({ ...note, weight: 0.85 / Math.sqrt(all.length) }));
     const undone = change.kind === "undo" ? changes.find(({ undoneBy }) => undoneBy === change) ?? null : null;
-    const { problem, reasons, turnedDown } = reasonsBehind({
-      commit: change.commit, commits: change.messages.slice(1).map(({ commit }) => commit), pull: change.discussion, issues: settled, sessions: history.sessions, notes: own, part: part === "." ? null : part, left: leftOf(change, material.to),
-    }, held);
+    const { problem, reasons, turnedDown, settled, notes: own } = reasonsOf(change, material, held, noted);
     if (!reasons.some(({ basis }) => basis !== "inferred") && change.share >= 0.02) {
-      const said = [change.discussion?.body ? { text: readable(change.discussion.body), source: () => held.discussion(change.discussion!) } : null, { text: readable(wordsOf(change.commit)), source: () => held.commit(change.commit) }].filter((one) => one !== null);
-      for (const { text, source } of said) {
-        const sentences = sentencesOf(text);
-        const at = sentences.slice(0, 4).findIndex((sentence) => readability(sentence.text) >= 0.7);
-        const words = at < 0 ? null : quoteAround(text, sentences, at);
-        if (words) { reasons.splice(0, reasons.length, { kind: change.kind ?? "design", basis: "stated", text: "This says what it is. Why it was needed, nobody wrote down.", quotes: [{ text: words, source: source() }] }); break; }
-      }
+      const said = describes(change, held);
+      if (said) reasons.splice(0, reasons.length, { kind: change.kind ?? "design", basis: "inferred", text: "Nobody wrote down why. This is how its makers describe it.", quotes: [said] });
     }
-    const strength = strengthOf(reasons[0]?.basis);
+    const title = shortTitle(change.title);
+    // A title that says why is a reason, but quoting it below itself says it twice.
+    const repeats = reasons.length === 1 && reasons[0]!.quotes.length === 1 && overlap(reasons[0]!.quotes[0]!.text, title) > 0.75;
+    const strength = repeats ? 1 : strengthOf(reasons[0]?.basis);
+    if (repeats) reasons.length = 0;
     const size = change.added + change.removed;
     const only = (pattern: RegExp) => change.files.size > 0 && [...change.files.keys()].every((path) => pattern.test(placeKind(path)));
     let score = worth + (strength === 2 ? 1.6 : strength === 1 ? 1 : -1.6) + Math.min(1, turnedDown.length * 0.7) + (problem ? 0.4 : 0) + (own.length ? 0.5 : 0);
     if (settled.length) score += Math.min(1.6, Math.log2(1 + settled.reduce((sum, { comments, support }) => sum + comments + support, 0)) * 0.25);
-    if (only(/^docs$/)) score -= 1.6; else if (only(/^(?:docs|test|config)$/)) score -= 1.1;
-    if (change.kind === "upkeep" || change.kind === "docs") score -= 1;
+    if (only(/^docs$/)) score -= 1.6; else if (only(/^(?:docs|test|config)$/)) score -= 2.4;
+    if (change.kind === "docs") score -= 2; else if (change.kind === "upkeep") score -= 1;
+    // "Address #175 and #176", "X10 offline, A7b invite": a title made of numbers that only its makers know.
+    if ((change.title.match(/#\d+|\b[A-Z]{1,3}\d+[a-z]?\b/g)?.length ?? 0) > 1) score -= 1.5;
     if (size < 12) score -= 1.4; else if (size < 40) score -= 0.5;
     if (change.undoneBy && !change.undoneBy.undoneBy) score -= 1;
     // Nobody wrote down why, and little of today's code comes from it: there is nothing to tell.
@@ -175,12 +176,12 @@ export function buildMoments(material: Material, sources: Sources, bounds: Reado
     const isRewrite = (change.replaced > 0.45 && change.added > 100 && change.kind !== "undo") || (/\b(?:rewr(?:ite|ote|itten)|overhaul|redesign|from scratch)\b/i.test(change.title) && size > 400);
     if (isSerious) score += 0.6;
     if (undone) { if (undone.share + change.share < 0.0001 && strength === 0) return null; score += 1.6; }
-    const kind = version ? "release" as const : undone ? "undo" as const : isRewrite ? "rewrite" as const : isIncident ? "incident" as const : "decision" as const;
+    const kind: StoryMomentKind = version ? "release" : undone ? "undo" : isRewrite ? "rewrite" : isSerious ? "incident" : isIncident ? "fix" : turnedDown.length ? "decision" : (change.kind ?? reasons[0]?.kind) === "need" ? "ability" : "change";
     const itself = [change.discussion ? held.discussion(change.discussion) : null, held.commit(change.commit)].filter((id) => id !== null);
     return {
       kind, score, change, problem, reasons, turnedDown, time: change.time, id: change.pull ? `pull-${change.pull}` : `commit-${change.commit.sha.slice(0, 12)}`,
       ...(version ? { label: version.label } : {}),
-      title: version ? `Version ${version.label}: ${shortTitle(lowerFirst(version.about), 50 - version.label.length)}` : undone ? `Taken back: ${shortTitle(lowerFirst(undone.title), 48)}` : shortTitle(change.title),
+      title: version ? `Version ${version.label}: ${shortTitle(lowerFirst(version.about), 50 - version.label.length)}` : undone ? `Taken back: ${shortTitle(lowerFirst(undone.title), 48)}` : title,
       sources: [...reasons.flatMap(({ quotes }) => quotes.map(({ source }) => source)), ...(problem ? [problem.source] : []), ...turnedDown.map(({ source }) => source), ...itself, ...settled.map((issue) => held.discussion(issue))],
       people: takingPart(change, settled.map(({ author }) => author)),
     };
@@ -203,24 +204,27 @@ export function buildMoments(material: Material, sources: Sources, bounds: Reado
   }
 
   function fromRelease(release: ReleaseRecord, all: readonly ReleaseRecord[], held: Sources): Candidate | null {
-    const items = release.items.map((item) => ({ item, worth: itemWorth(item, changes) })).sort((a, b) => b.worth - a.worth);
+    const { intro, change } = release;
+    const said = intro ? introQuote(intro.text) : null;
+    const items = release.items.map((item) => ({ item, worth: itemWorth(item, changes, said) })).sort((a, b) => b.worth - a.worth);
     const best = items[0];
     if (!best && !release.isFirst) return null;
-    const { intro } = release;
-    const said = intro ? introQuote(intro.text) : null;
-    const quotes = [
-      ...(said ? [{ text: said, source: release.cite(held, intro!) }] : []),
-      ...items.filter(({ worth }, at) => at < 2 && worth > (at ? 1.2 : -Infinity)).flatMap(({ item }) => { const text = itemQuote(item.text); return text && !isSameQuote({ text }, said ? { text: said } : null) ? [{ text, source: release.cite(held, item) }] : []; }),
-    ].slice(0, 2);
     const name = `Version ${release.label}`;
-    const lines = items.slice(0, 8).filter(({ worth }) => worth > 0).map(({ item }) => itemTitle(item.text, 58 - name.length)).filter(Boolean);
-    // One that fits as it is says more than a weightier one that has to be cut.
-    const what = lines.find((line) => !line.endsWith("…")) ?? lines[0] ?? "";
-    const change = release.change;
+    // When nothing in a long list stands out, its first line would pass one detail off as the whole version.
+    const standsOut = best && best.worth >= (release.items.length > 8 ? 1 : 0.5);
+    const titled = !standsOut ? [] : items.slice(0, 8).filter(({ worth }) => worth > 0 && worth >= best.worth - 0.7).flatMap(({ item }) => { const line = itemTitle(item, 58 - name.length); return line ? [{ item, line }] : []; });
+    // Of those that matter as much, one that fits as it is says more than one that has to be cut.
+    const what = titled.find(({ line }) => !line.endsWith("…")) ?? titled[0];
+    const quotes: StoryQuote[] = said ? [{ text: said, source: release.cite(held, intro!) }] : [];
+    // What the title names is quoted first.
+    for (const [at, item] of [...new Set([...(what ? [what.item] : []), ...items.filter(({ worth }, position) => worth > (position ? 1.2 : 0)).map(({ item }) => item)])].slice(0, 3).entries()) {
+      const found = quotes.length < 2 && (at < 2 || !quotes.length) ? itemQuote(item) : null;
+      if (found && !quotes.some((quote) => isSameQuote(quote, found))) quotes.push({ text: found.text, source: release.cite(held, item, found.line) });
+    }
     return {
       kind: "release", label: release.label, change, problem: null, turnedDown: [], time: release.time, id: `release-${slug(release.label)}`,
       reasons: quotes.length ? [{ kind: kindOfTitle(quotes[0]!.text) ?? "need", basis: "stated", text: sinceThen(release, all), quotes }] : [],
-      title: what ? `${name}: ${what}` : release.isFirst ? `${name}, the first release` : name,
+      title: what ? `${name}: ${what.line}` : release.isFirst ? `${name}, the first release` : name,
       score: 2.6 + (release.isFirst ? 0.8 : 0) + (release.weight === "major" ? 1.6 : 0) + Math.min(1.5, (best?.worth ?? 0) * 0.4) + Math.min(1, release.items.length / 30),
       sources: [...quotes.map(({ source }) => source), ...release.sources(held)],
       people: change ? takingPart(change, []).filter(({ part }) => part === "made") : [],
@@ -239,6 +243,33 @@ export function buildMoments(material: Material, sources: Sources, bounds: Reado
   }
 }
 
+/** The reasons behind a change, with everything that was read about it: the issues it settles and what the changelog says of them. */
+export function reasonsOf(change: Change, material: Material, sources: Sources, noted: ReadonlyMap<string, Note[]>) {
+  const { history, index, issues, to } = material;
+  const settled = change.closes.flatMap((number) => { const issue = issues.get(number); return issue?.kind === "issue" ? [issue] : []; });
+  const part = modulesOf(change, index)[0] ?? null;
+  const numbers = [...new Set([change.pull, ...change.closes].filter((number) => number !== null))];
+  // One line of the changelog among many that a change settled is a detail of it.
+  const notes = numbers.flatMap((number) => noted.get(number) ?? []).map((note, _, all) => ({ ...note, weight: 0.9 / Math.sqrt(all.length) }));
+  const reasoning = reasonsBehind({
+    commit: change.commit, kind: change.kind, commits: change.messages.slice(1).map(({ commit }) => commit), pull: change.discussion, issues: settled, sessions: history.sessions, notes, part: part === "." ? null : part, left: leftOf(change, to),
+  }, sources);
+  return { ...reasoning, settled, notes };
+}
+
+/** The first words that say what a change is, when nothing says why it was made. */
+function describes({ discussion, commit, title }: Change, sources: Sources): StoryQuote | null {
+  for (const { raw, source } of [...(discussion?.body ? [{ raw: discussion.body, source: () => sources.discussion(discussion) }] : []), { raw: readMessage(commit.message).body, source: () => sources.commit(commit) }]) {
+    const text = readable(raw);
+    const sentences = sentencesOf(text);
+    // The title of a step or a point of a list describes no whole.
+    const at = sentences.slice(0, 3).findIndex((sentence) => !sentence.isItem && readability(sentence.text) >= 0.7 && /[.!:]$/.test(sentence.text) && !ASIDE.test(sentence.text) && !PROOF.test(sentence.text));
+    const quote = at < 0 ? null : quoteAround(text, sentences, at);
+    if (quote && !isSameQuote({ text: quote }, { text: title })) return { text: quote, source: source() };
+  }
+  return null;
+}
+
 /** The version that a change says it is, with what the title says about it: "Release 4.0: time-aware tutoring". A bare number counts when a version has it. */
 function releaseIn({ commit, discussion, title }: Change, versions: ReadonlySet<string>): { label: string; about: string } | null {
   for (const line of [discussion?.title, commit.message.split("\n", 1)[0], title]) {
@@ -248,11 +279,13 @@ function releaseIn({ commit, discussion, title }: Change, versions: ReadonlySet<
   return null;
 }
 
-/** A changelog item without the reference in front of it: `[BUG #820](https://…): `. The rest stays as it was written. */
-const withoutReference = (text: string) => text.replace(/^(?:\[[^\]]{1,60}\]\([^)]{1,300}\)|\*\*\[?[^*]{1,60}\]?(?:\([^)]{1,300}\))?\*\*|\[?(?:gh-|#)\d+\]?|[A-Z]{3,12} #?\d+)\s*[:.–-]?\s+/, "");
+/** References at the end of a changelog item: ":pr:`2352`", "(#1799, #1810)", "by @name in https://…". */
+const LAST_REFERENCES = /(?:[\s,;(]+(?::(?:pr|issue|gh\w*|ticket|pull|user)s?:`[^`]*`|(?:gh-|#)\d+|\[(?:gh-|#)?\d+\](?:\([^)\s]*\))?|by @[\w-]+|(?:in )?https?:\/\/\S+))+[\s).,;]*$/i;
+/** A changelog item without the references in front of it and behind it: `[BUG #820](https://…): `. The rest stays as it was written. */
+const withoutReference = (text: string) => text.replace(LAST_REFERENCES, "").replace(/^(?:\[[^\]]{1,60}\]\([^)]{1,300}\)|\*\*\[?[^*]{1,60}\]?(?:\([^)]{1,300}\))?\*\*|\[?(?:gh-|#)\d+\]?|[A-Z]{3,12} #?\d+)\s*[:.–-]?\s+/, "");
 
 /** Items of a changelog by the number they name, ready to be quoted. */
-function notesByNumber(changelogs: readonly ChangelogEntry[], sources: Sources): ReadonlyMap<string, Note[]> {
+export function notesByNumber(changelogs: readonly ChangelogEntry[], sources: Sources): ReadonlyMap<string, Note[]> {
   const found = new Map<string, Note[]>();
   for (const { path, version, items } of changelogs) for (const { text, line, endLine, numbers } of items) for (const number of numbers.slice(0, 5)) {
     const note: Note = { text: withoutReference(text), weight: 0.95, source: () => sources.lines("document", path, line, endLine, version ? `Version ${version}` : "Not released yet") };
@@ -262,21 +295,35 @@ function notesByNumber(changelogs: readonly ChangelogEntry[], sources: Sources):
   return found;
 }
 
-function itemWorth(item: ChangelogItem, changes: readonly Change[]): number {
+/** What an item says without the ones around it: "remove:" has to be read with the thing that was removed. "change: `req.params` is now an object" can do without. */
+const isVerb = (label: string) => !/^(?:breaking|chang\w*)$/i.test(label) && new RegExp(`^(?:${DOING}|new|deprecate|(?:\\w+(?:ed|es|ing)))$`, "i").test(label);
+
+function itemWorth(item: ChangelogItem, changes: readonly Change[], intro: string | null): number {
   const text = withoutReference(item.text);
-  const first = sentencesOf(readable(text))[0]?.text ?? text;
-  if (!readability(first)) return -1;
+  const first = sentencesOf(readable(text), true)[0]?.text ?? text;
+  if (/^(?:deps?|dependenc(?:y|ies))\b|^[\w./@-]+@[~^]?\d/i.test(first)) return -1;
+  const whole = item.lead && isVerb(item.lead.label) ? `${item.lead.label} ${first}` : first;
+  if (!readability(first) && !readability(whole)) return -1;
   const linked = item.numbers.length ? changes.filter(({ pull, closes }) => (pull && item.numbers.includes(pull)) || closes.some((number) => item.numbers.includes(number))) : [];
-  return (/break|incompatib|highlight|major|important/i.test(item.under) ? 1.5 : /feature|added|new|change/i.test(item.under) ? 0.8 : /fix|bug|internal|deprecat/i.test(item.under) ? -0.4 : 0)
-    + (/\b(?:drop(?:s|ped)?|remov\w+|rewr\w+|new|introduc\w+|replac\w+|now|no longer|requires?|support(?:s|ed)?|add(?:s|ed)?|default)\b/i.test(first) ? 0.6 : 0)
+  const under = `${item.under} ${item.lead?.label ?? ""}`;
+  return (/break|incompatib|highlight|major|important/i.test(under) ? 1.5 : /feature|added|new|change/i.test(under) ? 0.8 : /fix|bug|internal|deprecat/i.test(under) ? -0.4 : 0)
+    + (/\b(?:drop(?:s|ped)?|remov\w+|rewr\w+|new|introduc\w+|replac\w+|now|no longer|requires?|support(?:s|ed)?|add(?:s|ed)?|default)\b/i.test(whole) ? 0.6 : 0)
     + (/\b(?:because|so that|in order to|to avoid|instead of)\b/i.test(text) ? 0.7 : 0)
+    // What the notes say first about the whole version is what it was about.
+    + (intro ? Math.min(2, shared(intro, whole)) * 0.9 : 0)
     + Math.min(2.5, linked.reduce((sum, change) => sum + effect(change), 0)) + (first.length > 200 ? -0.5 : 0) - (/^(?:in order|when|if|while|because|since|as|after|before|to|for)\b/i.test(first) ? 0.8 : 0) + (/\b(?:typo|docs?|documentation|lint|ci)\b/i.test(first) ? -0.8 : 0);
 }
 
-function itemQuote(raw: string): string | null {
-  const text = readable(withoutReference(raw));
-  const first = sentencesOf(text).find((sentence) => readability(sentence.text) >= 0.4);
-  return first ? fitQuote(first.text) : null;
+/** The words to quote for an item, with the line they begin on when that is above it. */
+function itemQuote(item: ChangelogItem): { text: string; line?: number } | null {
+  if (item.lead && isVerb(item.lead.label)) {
+    const whole = readable(item.lead.text);
+    return whole.length <= 320 && isWhole(whole) && !holdsPrivate(whole) && !whole.includes("\u0000") ? { text: whole, line: item.lead.line } : null;
+  }
+  const text = readable(withoutReference(item.text));
+  const first = sentencesOf(text, true).find((sentence) => !sentence.isCut && readability(sentence.text) >= 0.4);
+  const quote = first ? fitQuote(first.text) : null;
+  return quote ? { text: quote } : null;
 }
 
 /** The sentence that says what a version is about, from what its notes say before they list anything. */
@@ -285,20 +332,23 @@ function introQuote(raw: string): string | null {
   const best = sentences.map((sentence, at) => ({
     at, worth: (readability(sentence.text) >= 0.6 ? 0 : -9) - at * 0.12 + (/\b(?:headlin\w+|notabl[ey]|highlight\w*|biggest|most (?:important|significant|notable)|main (?:change|feature|goal|focus)|focus\w*|brings?|introduc\w+|rewr\w+|drop(?:s|ped)?|first (?:stable|public)?\s*(?:version|release))\b/i.test(sentence.text) ? 2 : 0)
       + (/\b(?:because|so that|in order to|goal|reason|motivat\w+|which means)\b/i.test(sentence.text) ? 1.2 : 0) + (/\b(?:new|feature|support|breaking|performance|faster)\b/i.test(sentence.text) ? 0.6 : 0)
-      - (/\b(?:thank|sponsor|download|install|upgrade (?:guide|now)|see (?:the|below)|changelog|bug fix(?:es)? release|if you|please|released on|patch release)\b/i.test(sentence.text) ? 2.5 : 0),
+      - (/:$/.test(sentence.text) ? 3 : 0) - (/\b(?:thank|sponsor|download|install|upgrade (?:guide|now)|see (?:the|below)|changelog|bug fix(?:es)? release|if you|please|released on|patch release)\b/i.test(sentence.text) ? 2.5 : 0),
   })).sort((a, b) => b.worth - a.worth)[0];
   return best && best.worth > 1 ? quoteAround(raw, sentences, best.at) : null;
 }
 
 /** The start of a changelog item as part of a title. */
-function itemTitle(raw: string, max: number): string {
-  const plain = plainLine((sentencesOf(readable(withoutReference(raw)))[0]?.text ?? raw).replace(/\s+/g, " "), 400)
+function itemTitle({ text: raw, lead }: ChangelogItem, max: number): string {
+  const said = (sentencesOf(readable(withoutReference(raw)), true)[0]?.text ?? raw).replace(/\s+/g, " ");
+  const plain = plainLine(lead && isVerb(lead.label) ? `${lead.label} ${said}` : said, 400)
     .replace(/[\s,(]*:(?:pr|issue|ghpr|ghissue|gh|pull|ticket|user)s?:`[^`]*`\)?/gi, "").replace(/:[a-z]+:`~?([^`<]+?)(?:\s*<[^>]*>)?`/gi, "$1").replace(/\[([^\]]+)\]\([^)]*\)/g, "$1").replace(/[*_]{2}([^*_]+)[*_]{2}/g, "$1").replace(/`{2}([^`]+)`{2}/g, "`$1`")
     .replace(/^\W*(?:\[?#\d+\]?|(?:BUG|FEATURE|PERF|BREAKING CHANGES?|Feature|Bug)\s*(?:#?\d+)?)\s*[:.]?\s*/i, "").replace(/^(?:\*\*)?[\w /-]{2,20}(?:\*\*)?:\s+/, "").replace(/\s*\(?#\d+\)?/g, "").trim();
   // A title made of paths and names from the code says nothing to someone who is new to it.
   if (plain.split(/\s+/).length < 2 || codeShare(plain) > 0.3) return "";
   const title = shortTitle(lowerFirst(plain), Math.max(20, max));
-  return codeShare(title) > 0.2 || !isWhole(title) ? "" : title;
+  // What is cut off must not take back what is left: "is still part of the API, but …".
+  const isCut = title.length < plain.replace(/[.\s]+$/, "").length;
+  return codeShare(title) > (title.split(/\s+/).length < 8 ? 0.26 : 0.2) || !isWhole(title) || (isCut && /\b(?:but|except|unless|however|only)\b/i.test(plain)) ? "" : title;
 }
 
 const lowerFirst = (text: string) => /^[A-Z][a-z]+(?:\s|$)/.test(text) && !/^(?:I|Python|Windows|Linux|Rust|Node|Git|React|Docker|Go|Java|Ruby|Swift|English|Chrome|Safari|Firefox|Mac)\b/.test(text) ? text[0]!.toLowerCase() + text.slice(1) : text;
@@ -344,7 +394,7 @@ function choose(candidates: readonly Candidate[], wanted: number, bounds: Readon
   const chosen: typeof left = [];
   const quota = Math.max(1, wanted / Math.max(1, bounds.length));
   while (chosen.length < wanted && left.length) {
-    let [best, value] = [-1, 1.2];
+    let [best, value] = [-1, LEAST];
     left.forEach((one, at) => {
       const same = chosen.filter(({ era }) => era === one.era).length;
       let worth = one.candidate.score - Math.max(0, same - quota) * 0.5 / Math.sqrt(quota) + (same === 0 ? 1 : 0);

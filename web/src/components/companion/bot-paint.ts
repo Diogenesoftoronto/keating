@@ -135,7 +135,7 @@ export function guessParts({ data, width, height }: Pixels, columns: number, row
 const [CREAM_IN, TRIM_IN] = unmixer(STOCK.housing, STOCK.trim);
 const [LIGHT_IN, GLARE_IN] = unmixer(STOCK.screen, [255, 255, 255]);
 /** How much brighter or darker than satin a polished coat is, for a pixel this well lit. 1 is his housing in plain light. */
-const FLARE: readonly Point[] = [[0, -0.12], [0.6, -0.24], [0.86, -0.21], [1, 0.03], [1.1, 0.34], [1.2, 0.5]];
+const FLARE: readonly Point[] = [[0, -0.1], [0.6, -0.26], [0.88, -0.24], [1, -0.1], [1.07, 0], [1.12, 0.42]];
 function flare(shade: number): number {
 	const next = FLARE.findIndex(([at]) => at > shade);
 	if (next <= 0) return next ? FLARE.at(-1)![1] : FLARE[0]![1];
@@ -184,7 +184,7 @@ export function paintSheet({ data, width, height }: Pixels, parts: Uint8Array, c
 	};
 	const trimReach = colors.trim ? 1.05 - 0.55 * (Math.max(...colors.trim) / 255) : 1;
 	const screenReach = colors.screen ? 1 - 0.35 * (Math.max(...colors.screen) / 255) : 1;
-	const mixed: [number, number, number] = [0, 0, 0];
+	const mixed: [number, number, number] = [0, 0, 0], lit = new Float64Array(3);
 	for (let i = 0, p = 0; i < parts.length; i++, p += 4) {
 		const part = parts[i]!;
 		if (part === PART.other || data[p + 3]! < 4) continue;
@@ -227,16 +227,18 @@ export function paintSheet({ data, width, height }: Pixels, parts: Uint8Array, c
 		for (let c = 0; c < 3; c++) mixed[c]! *= keep;
 		if (green > 0 && colors.trim) {
 			const shade = greenShade ** trimReach;
-			for (let c = 0; c < 3; c++) { const lit = Math.min(255, colors.trim[c]! * shade); mixed[c]! += (lit + (255 - lit) * glint) * green; }
+			for (let c = 0; c < 3; c++) { const tone = Math.min(255, colors.trim[c]! * shade); mixed[c]! += (tone + (255 - tone) * glint) * green; }
 		}
 		if (cream > 0 && coat) {
 			const { contrast, gloss, polish } = coat.finish;
 			const shade = creamShade ** (contrast - 1) * (1 + polish * flare(creamShade)), shine = smooth(0.93, 1, value) * (1 - smooth(0.1, 0.24, saturation)) * gloss;
 			const split = green > 0;
+			for (let c = 0; c < 3; c++) lit[c] = ((split ? STOCK.housing[c]! * creamShade : data[p + c]!) * coat.color[c]! / STOCK.housing[c]!) * shade;
+			// Metal lit past full brightness pales. Cut off one channel at a time, gold would turn to lemon.
+			const over = polish * Math.max(0, Math.max(lit[0]!, lit[1]!, lit[2]!) / 255 - 1), glare = Math.min(0.7, shine + over * 0.8);
 			for (let c = 0; c < 3; c++) {
-				const old = split ? STOCK.housing[c]! * creamShade : data[p + c]!;
-				const lit = Math.min(255, (old * coat.color[c]! / STOCK.housing[c]!) * shade);
-				mixed[c]! += (lit + (255 - lit) * shine) * cream;
+				const tone = Math.min(255, lit[c]! / (1 + over));
+				mixed[c]! += (tone + (255 - tone) * glare) * cream;
 			}
 		}
 		data[p] = mixed[0]; data[p + 1] = mixed[1]; data[p + 2] = mixed[2];

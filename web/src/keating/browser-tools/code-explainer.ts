@@ -72,7 +72,7 @@ const FILM = {
 const clock = (seconds: number) => `${Math.floor(seconds / 60)}:${String(Math.floor(seconds % 60)).padStart(2, "0")}`;
 
 const PICTURES: Record<CodeExplainerSpec["scenes"][number]["layout"]["type"], string> = {
-	title: "The title card.", tree: "The file tree.", code: "Code.", diff: "Code before and after.", flow: "A diagram.", split: "Code beside a diagram.", recap: "What to remember.",
+	title: "The title card.", map: "A map of the repository.", tree: "The file tree.", code: "Code.", diff: "Code before and after.", flow: "A diagram.", split: "Code beside a diagram.", recap: "What to remember.",
 };
 
 /** The film written out, for every place that lists, searches or reviews animations as text. */
