@@ -1,6 +1,5 @@
 import { useEffect, useRef, useState } from "react";
 import { ChartFrame } from "../design-system/charts";
-import { FrustrationClip } from "./FrustrationClip";
 
 const results = [
   { title: "Practice", condition: "with a chatbot", value: "+48%", mark: "up", width: "48%" },
@@ -23,12 +22,7 @@ export function LandingStudy() {
     return () => observer.disconnect();
   }, []);
 
-  return <>
-    <section className="lp-line">
-      <FrustrationClip />
-      <h2 data-landing-section="frustration">You asked to learn.<br/>You got more to read.</h2>
-    </section>
-    <section className="lp-proof"><div>
+  return <section className="lp-proof"><div>
       <h2 data-landing-section="study">It felt like learning.<br/>The exam disagreed.</h2>
       <p className="lead">In a trial of nearly 1,000 students, those who got answers from a chatbot did better in practice and worse on the exam.</p>
     </div><div className="lp-chart" ref={chart} data-entered={entered}>
@@ -40,6 +34,5 @@ export function LandingStudy() {
           <a target="_blank" rel="noreferrer" href="https://www.pnas.org/doi/10.1073/pnas.2422633122">Read the study</a>
         </p>
       </ChartFrame>
-    </div></section>
-  </>;
+    </div></section>;
 }

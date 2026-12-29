@@ -121,7 +121,7 @@ html .rv-index-header [role=heading] > svg { align-self: center; }
 /* Margin: the tutor's own questions ---------------------------------------- */
 
 html .ch-greeting h1,
-html .lp-first-turn .lp-tutor-question,
+html .lp-tutor-question,
 html :is(.lesson-frame, .activity-quiz, .activity-game) .activity-prompt.activity-prompt,
 html .rv-desk-read > span,
 html .rv-margin-note {
