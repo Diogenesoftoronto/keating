@@ -490,16 +490,17 @@ async function launchSelectedShell(cwd: string, args: string[]): Promise<number>
 /**
  * Start the same configured Pi runtime as `keating shell`, but over the
  * headless RPC transport so alternate hosts can render it. The caller owns
- * the returned client's lifecycle and must call `stop()`.
+ * the returned client's lifecycle and must call `stop()`. Aborting `signal`
+ * calls a start off that is still under way; the call then rejects.
  */
 export type KeatingRpcClient = KeatingPtyRpcClient;
 export type { KeatingRpcExtensionUiResponse };
 
-export async function launchRpcClient(cwd: string, args: string[] = []): Promise<KeatingRpcClient> {
-  return withLearnerProfileArgs(cwd, args, (selectedArgs) => launchSelectedRpcClient(cwd, selectedArgs));
+export async function launchRpcClient(cwd: string, args: string[] = [], options: { signal?: AbortSignal } = {}): Promise<KeatingRpcClient> {
+  return withLearnerProfileArgs(cwd, args, (selectedArgs) => launchSelectedRpcClient(cwd, selectedArgs, options.signal));
 }
 
-async function launchSelectedRpcClient(cwd: string, args: string[]): Promise<KeatingRpcClient> {
+async function launchSelectedRpcClient(cwd: string, args: string[], signal?: AbortSignal): Promise<KeatingRpcClient> {
   validateProfileSessionArgs(cwd, args);
   const accountSessionDirectory = args.flatMap((arg, index) => {
     const value = arg === "--session-dir" ? args[index + 1] : arg.startsWith("--session-dir=") ? arg.slice("--session-dir=".length) : undefined;
@@ -574,11 +575,16 @@ async function launchSelectedRpcClient(cwd: string, args: string[]): Promise<Kea
       PI_CODING_AGENT_DIR: configDir(cwd),
     } as Record<string, string>,
   });
+  signal?.throwIfAborted();
+  const callOff = () => { void client.stop(); };
+  signal?.addEventListener("abort", callOff, { once: true });
   try {
     await client.start();
   } catch (error) {
     await client.stop();
     throw error;
+  } finally {
+    signal?.removeEventListener("abort", callOff);
   }
   return client;
 }
