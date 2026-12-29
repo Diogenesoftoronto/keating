@@ -9,7 +9,6 @@ import {
   detectTerminalColorMode,
   detectTerminalGlyphMode,
   detectTerminalTheme,
-  terminalLayoutProfile,
 } from "../src/tui/terminal-profile.js";
 import {
   TUI_COMMANDS,
@@ -17,7 +16,7 @@ import {
   transcriptMarkdown,
 } from "../src/tui/view-model.js";
 
-describe("OpenTUI terminal capability and layout profiles", () => {
+describe("OpenTUI terminal capability profiles", () => {
   test("detects truecolor, indexed, basic, no-color, Unicode, and ASCII deterministically", () => {
     expect(detectTerminalColorMode({ COLORTERM: "truecolor", TERM: "xterm-256color" })).toBe("truecolor");
     expect(detectTerminalColorMode({ TERM: "xterm-256color" })).toBe("ansi256");
@@ -30,16 +29,7 @@ describe("OpenTUI terminal capability and layout profiles", () => {
     expect(detectTerminalTheme({ COLORFGBG: "0;15" })).toBe("light");
   });
 
-  test("projects exact 80x24, 100x30, and 140x40 layouts without color-only meaning", () => {
-    expect(terminalLayoutProfile(80, 24)).toMatchObject({
-      size: "compact", showActivityRail: false, shellPadding: 0, compactStatus: true,
-    });
-    expect(terminalLayoutProfile(100, 30)).toMatchObject({
-      size: "regular", showActivityRail: true, activityRailWidth: 26, transcriptTableStyle: "columns",
-    });
-    expect(terminalLayoutProfile(140, 40)).toMatchObject({
-      size: "wide", showActivityRail: true, activityRailWidth: 32, transcriptTableStyle: "grid",
-    });
+  test("gives every state a glyph and a word besides its colour", () => {
     const profile = createTuiPresentationProfile({ TERM: "xterm", NO_COLOR: "", KEATING_ASCII: "1" });
     expect(profile.design.colorMode).toBe("none");
     expect(profile.design.glyphMode).toBe("ascii");

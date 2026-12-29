@@ -9,11 +9,11 @@
  * error and throws.
  */
 import type { CliRenderer } from "@opentui/core";
-import type { KeatingRpcClient } from "../../runtime/pi.js";
 import type { HostController, HostSurface } from "../host-controller.js";
 import type { TuiPromptRecovery } from "../prompt-recovery.js";
 import type { TuiSessionInfo } from "../session-browser.js";
 import type { TuiDialogs } from "./dialogs.js";
+import type { HostClient } from "./pending-client.js";
 import type { HostState } from "./state.js";
 import type { TuiTheme } from "./theme.js";
 import type { HostView } from "./view.js";
@@ -29,7 +29,7 @@ export interface HostSidebarControl {
 export interface HostContext {
   readonly cwd: string;
   readonly renderer: CliRenderer;
-  readonly client: KeatingRpcClient;
+  readonly client: HostClient;
   readonly state: HostState;
   readonly theme: TuiTheme;
   readonly view: HostView;

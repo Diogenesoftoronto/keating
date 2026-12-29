@@ -1,23 +1,29 @@
 /**
- * Painting for the OpenTUI host: status line, focus hints, splash, onboarding
- * page, transcript, header, responsive layout and the busy indicator. It is
- * the only module that writes to the shell's renderables on behalf of flows;
- * flows call `HostView` methods instead of touching widgets.
+ * Painting for the OpenTUI host: which surface is up, the header, the
+ * transcript, the composer's frame and the status line, laid out for the
+ * terminal at hand. It is the only module that writes to the shell's
+ * renderables on behalf of flows; flows call `HostView` methods instead of
+ * touching widgets.
+ *
+ * Nothing here runs a loop. OpenTUI draws a frame when something changed, and
+ * whatever moves is a track on the shared `MotionScheduler`.
  */
+import { homedir } from "node:os";
+import { CliRenderEvents, InputRenderableEvents, RenderableEvents, type CliRenderer } from "@opentui/core";
 import { KEATING_VERSION } from "../../core/version.js";
-import { SPINNER_INTERVAL_MS, activityIndicatorText } from "../activity-indicator.js";
+import type { Celebration } from "../celebration.js";
+import { headerSpans, placeName, sessionTitle, statusSpans } from "../chrome.js";
 import { type VimInputAction, type VimState, editorModeLabel } from "../editor-mode.js";
-import { keatingLogoFrame, keatingLogoLabel, keatingObjectFrame, keatingSplashMode, keatingWordmarkHeight, shouldAnimateLogo } from "../logo.js";
-import { tuiOnboardingLayout, tuiOnboardingPages } from "../onboarding.js";
-import { terminalLayoutProfile } from "../terminal-profile.js";
-import { type TranscriptEntry, activityText, headerText } from "../view-model.js";
-import { CliRenderEvents, RGBA, RenderableEvents, type CliRenderer } from "@opentui/core";
-import { currentSidebarWidth, terminalCanShowSidebar, type TuiShell } from "./shell.js";
-import { applyVimEdit } from "./vim-edit.js";
+import { isAside, type HomeFacts } from "../home.js";
+import { tuiOnboardingPages } from "../onboarding.js";
+import { sidePanelFits, sidePanelWidth, tuiPage, type TuiPage } from "../page.js";
 import type { TuiPromptRecovery } from "../prompt-recovery.js";
-import type { TuiTheme } from "./theme.js";
-import { dispatchInteraction, type HostState } from "./state.js";
+import { NO_MODEL, type TranscriptEntry } from "../view-model.js";
 import type { TuiFocusArea } from "./interaction.js";
+import type { TuiShell } from "./shell.js";
+import { dispatchInteraction, type HostState } from "./state.js";
+import { chromeText, type TuiTheme } from "./theme.js";
+import { applyVimEdit } from "./vim-edit.js";
 
 /** The composer surface flows use; the real `InputRenderable` satisfies it. */
 export interface HostComposer {
@@ -26,7 +32,7 @@ export interface HostComposer {
   blur(): void;
 }
 
-/** Write-only status line; reading yields the visible text. */
+/** The status line as plain words; `statusSpans` decides how much of it fits. */
 export interface HostStatusLine {
   content: string;
 }
@@ -35,9 +41,16 @@ export interface HostView {
   readonly composer: HostComposer;
   readonly status: HostStatusLine;
   appendEntry(entry: TranscriptEntry): void;
+  /** Repaint the transcript now, or with the next few tokens when `coalesce` is set. */
   renderTranscript(coalesce?: boolean): void;
   renderHeader(): void;
+  /** Bring the composer's frame up to date with what Keating is doing. */
+  renderActivity(): void;
+  /** Make something of what the learner has just done, as soon as it would not be in the way. */
+  celebrate(earned: Celebration): void;
   idleStatus(): string;
+  /** True while the status line reads out a notice that the home screen has no other place for. */
+  readsAside(): boolean;
   statusLine(hints: string): string;
   synchronizeFocusArea(next: TuiFocusArea): void;
   applyFocusArea(area: TuiFocusArea): void;
@@ -47,10 +60,23 @@ export interface HostView {
   /** Apply a Vim normal-mode edit to the composer. */
   vimEdit(action: VimInputAction): void;
   renderOnboarding(): void;
-  /** Rewind the onboarding mark to its first frame. */
-  resetOnboardingObject(): void;
-  paintIndicator(): void;
+  /** True while the home screen stands where the conversation will be. */
+  atHome(): boolean;
+  /** True while the home screen is up and the composer is empty, so its keys are the home screen's. */
+  homeHasKeys(): boolean;
+  /** Whether nothing has been begun yet: home is up, no dialog, and at most blanks in the composer. */
+  untouched(): boolean;
+  /** Tell the home screen something more about the learner. */
+  learnHome(facts: Partial<HomeFacts>): void;
+  /** A command has run: if the home screen is up, have it look again at what there is to do. */
+  recheckHome(): void;
+  moveHomeSelection(direction: -1 | 1): void;
+  chooseHomeSelection(): void;
   updateResponsiveLayout(): void;
+  /** Lay everything out again and, unless something else is using the status line, say what the keys do. */
+  updateHints(): void;
+  /** A dialog opened or the last one closed: the page steps back, or takes over again. */
+  modalChanged(): void;
   refreshSidebarIdentity(): void;
   refreshSidebarActivity(): void;
   /** Scroll the transcript to entry `index` of the committed entries. */
@@ -67,55 +93,129 @@ export interface HostViewDeps {
   promptRecovery: Pick<TuiPromptRecovery, "draft">;
 }
 
+/**
+ * Re-parsing the transcript on every token is the expensive part of streaming,
+ * so tokens that arrive within this many milliseconds share one repaint.
+ */
+const STREAM_REPAINT_MS = 40;
+
 export function createHostView(deps: HostViewDeps): HostView {
   const { renderer, theme, parts, state, cwd, promptRecovery } = deps;
-  const presentationProfile = theme.profile;
-  const { accentColor, mutedColor } = theme;
-  const {
-    shell, header, onboarding, onboardingObject, onboardingCopy, onboardingProgress,
-    splash, logo, splashHint, indicator, status, workspace, scroll, transcript,
-    activityRail, activity, inputPrompt, inputFrame, input,
-  } = parts;
-  let activeSplashMode: ReturnType<typeof keatingSplashMode> = "hidden";
-  state.currentLayout = terminalLayoutProfile(renderer.terminalWidth, renderer.terminalHeight);
-  state.sidebarWidth = currentSidebarWidth(renderer.terminalWidth);
-  const refreshSidebarIdentity = () => {
-    // The model already sits in the header; the panel only names the learner.
-    state.sidebar?.setIdentity({ label: state.tuiProfile.displayName });
+  const { page, header, tour, home, workspace, scroll, transcript, composer, inputFrame, inputPrompt, input, signal, celebration } = parts;
+  const { marks } = theme.profile;
+  const place = placeName(cwd, homedir());
+  let layout: TuiPage = tuiPage(renderer.terminalWidth, renderer.terminalHeight);
+  let statusText = "";
+  let aside: string | null = null;
+  /** The window has the desktop's focus, as far as the terminal has said. */
+  let windowFocused = true;
+
+  const paintStatus = () => {
+    parts.status.content = chromeText(theme, statusSpans(statusText, layout.columns, theme.profile.design.glyphMode));
   };
-  const refreshSidebarActivity = () => {
-    if (!state.sidebar) return;
-    // Conversation turns are already on screen; Recent lists what happened around them.
-    const recent = state.entries
-      .filter((entry) => entry.kind !== "user" && entry.kind !== "assistant")
-      .slice(-3)
-      .reverse()
-      .map((entry) => `${presentationProfile.marks[entry.kind]} ${entry.title.replace(/\s+/g, " ").trim() || entry.kind}`);
-    state.sidebar.setActivity(recent.length > 0 ? recent : [`${presentationProfile.marks.notice} Nothing yet`]);
+  const status: HostStatusLine = {
+    get content() { return statusText; },
+    set content(text: string) {
+      statusText = text;
+      paintStatus();
+    },
   };
-  const retryHint = () => promptRecovery.draft === null ? "" : " · ^R retry";
-  // Emacs is the default and goes unsaid; Vim states earn their place.
+
+  const touring = () => state.interaction.onboarding.active;
+  const atHome = () => !touring() && state.streaming === null && state.entries.every(isAside);
+  const readsAside = () => atHome() && statusText === aside;
+  const untouched = () => atHome() && state.interaction.modal === null && state.interaction.focusArea === "composer" && input.value.trim() === "";
+  const homeHasKeys = () => untouched() && input.value === "";
+
+  // --- which surface is up ----------------------------------------------------
+  const showSurface = () => {
+    const resting = atHome();
+    tour.root.visible = touring();
+    home.visible = resting;
+    workspace.visible = !touring() && !resting;
+    header.visible = !touring() && layout.header > 0;
+    composer.visible = !touring();
+    parts.status.visible = !touring();
+    home.armed = homeHasKeys();
+    home.stage.watched = resting && windowFocused && state.interaction.modal === null;
+  };
+
+  // --- header, status, activity -------------------------------------------------
+  const renderHeader = () => {
+    const resting = atHome();
+    const { model } = state.headerState;
+    if (model !== "") home.learn({ hasModel: model !== NO_MODEL });
+    header.content = chromeText(theme, headerSpans({
+      title: resting ? place : state.headerLabel || sessionTitle(state.headerState.session, state.entries),
+      model,
+      thinking: state.headerState.thinking,
+      mark: !resting,
+    }, layout.columns, theme.profile.design.glyphMode));
+  };
   const statusLine = (hints: string) => {
+    // Emacs is the default and goes unsaid; Vim states earn their place.
     const mode = state.editorMode === "vim" ? `${editorModeLabel(state.editorMode, state.interaction.vimState)} · ` : "";
     return `${mode}${hints}`;
   };
+  /** The idle hints as last given out: a status line that still says so is showing them. */
+  let hintsShown = "";
   const idleStatus = () => {
-    const shortcuts = state.currentLayout.compactStatus
-      ? state.activeUiDocument
-        ? `^U ${state.activeUiControls.length} actions · :p commands${retryHint()}`
-        : `:p commands · :m model${retryHint()}`
-      : state.activeUiDocument
-        ? `^U ${state.activeUiControls.length} actions · :p commands · :m model · :s sessions · ^B panel${retryHint()}`
-        : `:p commands · :m model · :s sessions · :n new · ^B panel${retryHint()}`;
-    return statusLine(shortcuts);
+    if (state.starting && state.heldActivity === null && !atHome()) return hintsShown = statusLine("Starting the tutor… · :p commands");
+    const actions = state.activeUiControls.length;
+    return hintsShown = statusLine([
+      ...(promptRecovery.draft === null ? [] : ["^R retry"]),
+      ...(state.activeUiDocument && actions > 0 ? [`^U ${actions} action${actions === 1 ? "" : "s"}`] : []),
+      ...(homeHasKeys() ? ["↑/↓ choose", "↵ open"] : []),
+      // A colon only calls a command while there is nothing in front of it.
+      ...(input.value === "" ? [":p commands", ":m model", ":s sessions", ...(atHome() ? [] : [":n new"])] : ["↵ ask", "@ attach a file", "^P commands"]),
+      "^B panel",
+    ].join(" · "));
   };
+  const renderActivity = () => {
+    signal.activity = touring() ? null : state.busy ? state.activity : state.heldActivity;
+    // An answer that starts to arrive has the page to itself.
+    if (state.streaming !== null && celebration.inTheWay) celebration.cut();
+    paintComposer();
+    celebrateNext();
+  };
+  const paintComposer = () => {
+    const focused = state.interaction.focusArea === "composer" && state.interaction.modal === null;
+    // While the signal runs, the frame underneath steps back and lets it show.
+    inputFrame.borderColor = theme.ink(focused && signal.activity === null && !celebration.playing ? "border" : "rule");
+    const { fg, attributes } = theme.type(focused ? "accent" : "muted");
+    inputPrompt.fg = fg;
+    inputPrompt.attributes = attributes;
+    scroll.verticalScrollBar.slider.foregroundColor = theme.ink(state.interaction.focusArea === "transcript" ? "accent" : "rule");
+  };
+
+  // --- celebrations -----------------------------------------------------------------
+  const earned: Celebration[] = [];
+  /** Play what has been earned: one at a time, and not over a dialog or an answer that is still arriving. */
+  const celebrateNext = () => {
+    if (celebration.playing || touring() || state.streaming !== null || state.interaction.modal !== null) return;
+    const next = earned.shift();
+    if (!next) return;
+    // The two share the frame, so what Keating is doing waits its turn.
+    signal.visible = false;
+    if (atHome()) home.stage.turn();
+    celebration.play(next, () => {
+      signal.visible = true;
+      renderActivity();
+    });
+    paintComposer();
+  };
+  const celebrate = (next: Celebration) => {
+    earned.push(next);
+    celebrateNext();
+  };
+
+  // --- focus ----------------------------------------------------------------------
   const synchronizeFocusArea = (next: TuiFocusArea) => {
     dispatchInteraction(state, { type: "focus-observed", area: next });
-    // Focus moves the composer's prompt colour and the status line, never a box:
-    // assigning borderColor on a borderless OpenTUI box switches its border on.
-    inputPrompt.fg = next === "composer" ? accentColor ?? RGBA.defaultForeground() : mutedColor ?? RGBA.defaultForeground();
+    paintComposer();
+    home.armed = homeHasKeys();
     if (next === "composer") {
-      if (!state.busy) status.content = idleStatus();
+      if (!state.busy && !readsAside()) status.content = idleStatus();
     } else if (next === "transcript") {
       status.content = statusLine(`↑/↓ scroll · ^F search · tab ${state.sidebar?.visible ? "panel" : "composer"}`);
     } else {
@@ -141,6 +241,7 @@ export function createHostView(deps: HostViewDeps): HostView {
       type: "focus-request",
       area: next,
       sidebarVisible: state.sidebar?.visible === true,
+      transcriptVisible: !atHome(),
     });
     applyFocusArea(resolved.focusArea);
   };
@@ -150,6 +251,18 @@ export function createHostView(deps: HostViewDeps): HostView {
   scroll.on(RenderableEvents.FOCUSED, () => {
     if (state.interaction.modal === null) synchronizeFocusArea("transcript");
   });
+  input.on(InputRenderableEvents.INPUT, () => {
+    home.armed = homeHasKeys();
+    home.stage.hurry();
+    home.stage.stir();
+    earned.length = 0;
+    celebration.cut();
+    // A failure stands until the learner does something about it.
+    if (state.heldActivity?.phase === "error") {
+      state.heldActivity = null;
+      renderActivity();
+    }
+  });
   const paintVimMode = (mode: VimState) => {
     input.cursorStyle = { style: mode === "normal" ? "block" : "line", blinking: true };
     if (state.interaction.focusArea === "composer" && !state.busy) status.content = idleStatus();
@@ -158,170 +271,52 @@ export function createHostView(deps: HostViewDeps): HostView {
     dispatchInteraction(state, { type: "vim-mode", mode: next });
     paintVimMode(next);
   };
-  /** The welcome mark owns the workspace until the transcript has something in it. */
-  const updateSplash = () => {
-    const empty = state.entries.length === 0 && state.streaming === null && !state.suppressEmptySplash;
-    const hintLines = 2;
-    const mode = keatingSplashMode({
-      width: renderer.terminalWidth,
-      height: renderer.terminalHeight,
-      glyphMode: presentationProfile.design.glyphMode,
-      shellPadding: state.currentLayout.shellPadding,
-      hintLines,
-    });
-    activeSplashMode = mode;
-    logo.content = mode === "full"
-      ? keatingLogoFrame(0, presentationProfile.design.glyphMode)
-      : keatingLogoLabel(presentationProfile.design.glyphMode);
-    logo.height = mode === "full"
-      ? keatingWordmarkHeight(presentationProfile.design.glyphMode)
-      : 1;
-    splashHint.height = hintLines;
-    splash.visible = !state.interaction.onboarding.active && empty && mode !== "hidden";
-    workspace.visible = !state.interaction.onboarding.active && !splash.visible;
-    inputFrame.visible = !state.interaction.onboarding.active;
-    status.visible = !state.interaction.onboarding.active;
-    indicator.visible = !state.interaction.onboarding.active && state.busy;
+
+  // --- side panel --------------------------------------------------------------------
+  const refreshSidebarIdentity = () => {
+    // The model already sits in the header; the panel only names the learner.
+    state.sidebar?.setIdentity(state.tuiProfile.displayName);
+  };
+  const refreshSidebarActivity = () => {
+    // Conversation turns are already on screen; Recent lists what happened around them.
+    state.sidebar?.setActivity(state.entries
+      .filter((entry) => entry.kind !== "user" && entry.kind !== "assistant")
+      .slice(-3)
+      .reverse()
+      .map((entry) => ({ mark: marks[entry.kind], label: entry.title || entry.kind })));
   };
 
-  const renderOnboarding = () => {
-    const pages = tuiOnboardingPages({ version: KEATING_VERSION, hasProvider: state.firstRunHasProvider });
-    const page = pages[Math.min(state.interaction.onboarding.pageIndex, pages.length - 1)]!;
-    const layout = tuiOnboardingLayout(renderer.terminalWidth, renderer.terminalHeight);
-    onboarding.visible = state.interaction.onboarding.active;
-    onboardingObject.visible = state.interaction.onboarding.active && layout === "full";
-    onboardingObject.height = 10;
-    onboardingCopy.width = layout === "minimal" ? "100%" : layout === "compact" ? "94%" : "82%";
-    onboardingProgress.width = Math.max(20, Math.min(72, renderer.terminalWidth - (2 * state.currentLayout.shellPadding)));
-    onboardingCopy.content = layout === "minimal"
-      ? `${page.title.toUpperCase()}\n\nResize to at least 42 × 15 to read this step.`
-      : `${page.title.toUpperCase()}\n\n${page.body.join("\n\n")}`;
-    const finalPage = state.interaction.onboarding.pageIndex === pages.length - 1;
-    onboardingProgress.content = [
-      `${state.interaction.onboarding.pageIndex + 1}/${pages.length}`,
-      `${finalPage ? "Space  choose name + image" : "Space  continue"}  ·  Backspace/←  back  ·  S/Esc  ${finalPage ? "skip to prompt" : "skip"}`,
-    ].join("\n");
-    updateSplash();
-  };
-  /**
-   * Re-parsing the whole transcript on every token is the expensive part of
-   * state.streaming, so deltas coalesce onto one trailing frame instead.
-   */
-  let transcriptDirty = false;
+  // --- transcript ----------------------------------------------------------------------
+  let repaint: ReturnType<typeof setTimeout> | null = null;
   const paintTranscript = () => {
-    transcriptDirty = false;
-    const panelWidth = state.sidebar?.visible ? state.sidebar.width + 1 : 0;
-    const legacyRailWidth = activityRail.visible ? state.currentLayout.activityRailWidth + 1 : 0;
-    const transcriptWidth = renderer.terminalWidth
-      - (2 * state.currentLayout.shellPadding)
-      - panelWidth
-      - legacyRailWidth
-      - 4;
-    transcript.reconcile(state.entries, state.streaming, transcriptWidth);
-    activity.content = activityText(state.entries, state.headerState, presentationProfile, state.currentLayout.activityRailWidth);
+    if (repaint !== null) clearTimeout(repaint);
+    repaint = null;
+    // The tutor may still be talking while the terminal is being put back.
+    if (renderer.isDestroyed) return;
+    const wasAtHome = home.visible;
+    transcript.reconcile(state.entries, state.streaming, layout.columns);
     refreshSidebarActivity();
-    updateSplash();
+    showSurface();
+    if (wasAtHome !== home.visible) {
+      renderHeader();
+      if (home.visible && state.interaction.focusArea === "transcript" && state.interaction.modal === null) setFocusArea("composer");
+      // The home screen's keys come and go with it.
+      if (statusText === hintsShown && !state.busy && state.interaction.modal === null) status.content = idleStatus();
+    }
     scroll.scrollTo({ y: scroll.scrollHeight, x: 0 });
   };
   const renderTranscript = (coalesce = false) => {
-    if (!coalesce) {
-      paintTranscript();
-      return;
-    }
-    transcriptDirty = true;
-  };
-  const renderHeader = () => {
-    header.content = headerText(state.headerState, presentationProfile, {
-      width: Math.max(20, renderer.terminalWidth - 2 * state.currentLayout.shellPadding),
-      label: state.headerLabel,
-    });
+    if (!coalesce) paintTranscript();
+    else repaint ??= setTimeout(paintTranscript, STREAM_REPAINT_MS);
   };
   const appendEntry = (entry: TranscriptEntry) => {
     state.entries.push(entry);
-    if (state.busy && entry.kind === "tool") {
-      state.activityPhase = "tool";
-      state.activityDetail = entry.title;
-    }
     renderTranscript();
-  };
-  const updateResponsiveLayout = () => {
-    state.currentLayout = terminalLayoutProfile(renderer.terminalWidth, renderer.terminalHeight);
-    const sidebarEligible = terminalCanShowSidebar(renderer.terminalWidth, renderer.terminalHeight);
-    const showSidebar = sidebarEligible && state.sidebarExpanded;
-    state.sidebar?.setVisible(showSidebar);
-    if (!showSidebar && state.interaction.focusArea === "sidebar") setFocusArea("composer");
-    if (!state.sidebarWasResized) state.sidebarWidth = currentSidebarWidth(renderer.terminalWidth);
-    if (state.sidebar) state.sidebarWidth = state.sidebar.setWidth(state.sidebarWidth);
-    // Recent activity now lives in the layered side panel. The legacy rail is
-    // retained as a construction fallback, but never competes for width.
-    activityRail.visible = state.currentLayout.showActivityRail && !sidebarEligible;
-    activityRail.width = state.currentLayout.activityRailWidth;
-    shell.padding = state.currentLayout.shellPadding;
-    transcript.tableOptions = {
-      ...transcript.tableOptions,
-      style: state.currentLayout.transcriptTableStyle,
-      borders: presentationProfile.design.colorMode !== "none"
-        && presentationProfile.design.glyphMode === "unicode"
-        && state.currentLayout.size === "wide",
-    };
-    splashHint.content = [
-      `${cwd}`,
-      state.currentLayout.compactStatus
-        ? "Ctrl+P commands  ·  Ctrl+M model"
-        : "Ctrl+P commands  ·  Ctrl+S sessions  ·  Ctrl+M model  ·  Ctrl+T thinking",
-    ].join("\n");
-    renderOnboarding();
     renderHeader();
-    if (!state.busy) status.content = idleStatus();
-    renderTranscript();
+    if (atHome()) status.content = aside = [entry.title, entry.body.trim()].filter(Boolean).join(" · ");
   };
-  updateResponsiveLayout();
-  renderer.on(CliRenderEvents.RESIZE, updateResponsiveLayout);
-
-  const motion = shouldAnimateLogo(process.env, process.stdout.isTTY === true);
-  let spinnerElapsed = 0;
-  let logoElapsed = 0;
-  let logoFrame = 0;
-  const paintIndicator = () => {
-    indicator.visible = !state.interaction.onboarding.active && state.busy;
-    if (!state.busy) return;
-    indicator.content = activityIndicatorText({
-      phase: state.activityPhase,
-      detail: state.activityDetail,
-      elapsedMs: state.busyStartedAt === null ? 0 : Date.now() - state.busyStartedAt,
-      frame: state.spinnerFrame,
-      glyphMode: presentationProfile.design.glyphMode,
-      hint: "Ctrl+X stops",
-    });
-  };
-  renderer.setFrameCallback(async (deltaTime) => {
-    if (transcriptDirty) paintTranscript();
-    if (state.busy) {
-      spinnerElapsed += deltaTime;
-      if (spinnerElapsed >= SPINNER_INTERVAL_MS) {
-        spinnerElapsed = 0;
-        if (motion) state.spinnerFrame += 1;
-        paintIndicator();
-      }
-    }
-    if (motion && state.interaction.onboarding.active && onboardingObject.visible) {
-      state.onboardingElapsed += deltaTime;
-      if (state.onboardingElapsed >= 180) {
-        state.onboardingElapsed = 0;
-        state.onboardingFrame += 1;
-        onboardingObject.content = keatingObjectFrame(state.onboardingFrame, presentationProfile.design.glyphMode);
-      }
-    }
-    if (!motion || !splash.visible || activeSplashMode !== "full") return;
-    logoElapsed += deltaTime;
-    if (logoElapsed < 900) return;
-    logoElapsed = 0;
-    logoFrame += 1;
-    logo.content = keatingLogoFrame(logoFrame, presentationProfile.design.glyphMode);
-  });
-
   const revealEntry = (index: number) => {
-    const entries = state.entries;
+    const { entries } = state;
     const matchedEntry = transcript.getEntryRenderable(entries[index]!.id);
     // Reconciled message layers expose their measured content position. The
     // proportional fallback covers the first frame before layout has measured.
@@ -330,23 +325,78 @@ export function createHostView(deps: HostViewDeps): HostView {
       : entries.length <= 1 ? 0 : Math.round((index / (entries.length - 1)) * scroll.scrollHeight);
     scroll.scrollTo({ y: target, x: 0 });
   };
-  const resetOnboardingObject = () => {
-    state.onboardingFrame = 0;
-    state.onboardingElapsed = 0;
-    onboardingObject.content = keatingObjectFrame(0, presentationProfile.design.glyphMode);
+
+  // --- tour --------------------------------------------------------------------------------
+  const renderOnboarding = () => {
+    const { active, pageIndex } = state.interaction.onboarding;
+    if (active) {
+      const pages = tuiOnboardingPages({ version: KEATING_VERSION, hasProvider: state.firstRunHasProvider });
+      tour.show(pages, pageIndex, { columns: layout.columns, height: renderer.terminalHeight - (2 * layout.margin) });
+    } else {
+      tour.hide();
+    }
+    showSurface();
+    renderHeader();
+    renderActivity();
   };
-  const statusProxy: HostStatusLine = {
-    get content() { return status.plainText; },
-    set content(text: string) { status.content = text; },
+
+  // --- layout --------------------------------------------------------------------------------
+  const updateResponsiveLayout = () => {
+    const { terminalWidth: width, terminalHeight: height } = renderer;
+    const showSidebar = sidePanelFits(width, height) && state.sidebarExpanded;
+    state.sidebar?.setVisible(showSidebar);
+    if (!showSidebar && state.interaction.focusArea === "sidebar") setFocusArea("composer");
+    if (!state.sidebarWasResized) state.sidebarWidth = sidePanelWidth(width);
+    if (state.sidebar) state.sidebarWidth = state.sidebar.setWidth(state.sidebarWidth);
+    layout = tuiPage(width, height, showSidebar ? state.sidebarWidth : 0);
+    page.marginLeft = layout.left;
+    page.width = layout.columns;
+    page.paddingTop = layout.margin;
+    page.paddingBottom = layout.margin;
+    state.sidebar?.setMargin(layout.margin);
+    header.marginBottom = Math.max(0, layout.header - 1);
+    composer.marginTop = layout.rest;
+    celebration.top = layout.margin + layout.header;
+    celebration.height = layout.rows + layout.rest + 1;
+    home.setPage(layout);
+    renderOnboarding();
+    renderTranscript();
+    status.content = statusText || idleStatus();
   };
+  const modalChanged = () => {
+    showSurface();
+    paintComposer();
+    // A dialog prints its own keys; the ones down here would not work.
+    if (state.interaction.modal === null) paintStatus();
+    else parts.status.content = "";
+    celebrateNext();
+  };
+  const updateHints = () => {
+    updateResponsiveLayout();
+    if (!state.busy && state.interaction.modal === null) status.content = idleStatus();
+  };
+  updateHints();
+  renderer.on(CliRenderEvents.RESIZE, updateHints);
+  renderer.on(CliRenderEvents.FOCUS, () => { windowFocused = true; showSurface(); });
+  renderer.on(CliRenderEvents.BLUR, () => { windowFocused = false; showSurface(); });
+  renderer.on(CliRenderEvents.DESTROY, () => { if (repaint !== null) clearTimeout(repaint); });
 
   return {
     composer: input,
-    status: statusProxy,
-    appendEntry, renderTranscript, renderHeader, idleStatus, statusLine,
+    status,
+    appendEntry, renderTranscript, renderHeader, renderActivity, celebrate, idleStatus, statusLine,
     synchronizeFocusArea, applyFocusArea, setFocusArea, paintVimMode, setVimState,
     vimEdit: (action) => applyVimEdit(input, action),
-    renderOnboarding, resetOnboardingObject, paintIndicator, updateResponsiveLayout,
+    renderOnboarding, updateResponsiveLayout, updateHints, modalChanged,
+    atHome, homeHasKeys, untouched, readsAside,
+    learnHome: (facts) => home.learn(facts),
+    recheckHome: () => home.recheck(),
+    moveHomeSelection(direction) {
+      if (readsAside()) status.content = idleStatus();
+      home.move(direction);
+      home.stage.stir();
+    },
+    chooseHomeSelection: () => home.choose(),
     refreshSidebarIdentity, refreshSidebarActivity, revealEntry,
   };
 }

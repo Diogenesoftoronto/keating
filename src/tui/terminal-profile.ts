@@ -1,11 +1,13 @@
+import type { CellEncoding } from "./brand/cells.js";
+import { logoEncoding } from "./brand/logo.js";
 import {
-  keatingDesignContract,
   terminalDesignProfile,
   type DesignThemeName,
   type TerminalColorMode,
   type TerminalDesignProfile,
   type TerminalGlyphMode,
 } from "./design-contract.js";
+import { createTuiPalette, type TuiPalette } from "./palette.js";
 
 export type TerminalEnvironment = Readonly<Record<string, string | undefined>>;
 
@@ -21,20 +23,11 @@ export interface TuiTerminalMarks {
 export interface TuiPresentationProfile {
   theme: DesignThemeName;
   design: TerminalDesignProfile;
+  /** Colour roles for this theme at this colour depth. */
+  palette: TuiPalette;
   marks: TuiTerminalMarks;
-}
-
-export type TuiLayoutSize = "compact" | "regular" | "wide";
-
-export interface TuiLayoutProfile {
-  width: number;
-  height: number;
-  size: TuiLayoutSize;
-  showActivityRail: boolean;
-  activityRailWidth: number;
-  shellPadding: number;
-  transcriptTableStyle: "columns" | "grid";
-  compactStatus: boolean;
+  /** What the logo and its animations are drawn with. */
+  encoding: CellEncoding;
 }
 
 function envFlag(value: string | undefined): boolean {
@@ -71,40 +64,15 @@ export function createTuiPresentationProfile(
 ): TuiPresentationProfile {
   const theme = detectTerminalTheme(env);
   const glyphMode = detectTerminalGlyphMode(env);
-  const design = terminalDesignProfile(theme, detectTerminalColorMode(env), glyphMode);
+  const colorMode = detectTerminalColorMode(env);
+  const design = terminalDesignProfile(theme, colorMode, glyphMode);
   return {
     theme,
     design,
+    palette: createTuiPalette(theme, colorMode),
     marks: glyphMode === "ascii"
       ? { user: ">", assistant: "K", tool: "->", artifact: "#", notice: ".", error: "X" }
       : { user: ">", assistant: "◆", tool: "→", artifact: "▣", notice: "·", error: design.states.error.glyph },
-  };
-}
-
-export function terminalSurfaceColor(
-  profile: TuiPresentationProfile,
-): string | undefined {
-  return profile.design.colorMode === "truecolor"
-    ? keatingDesignContract.themes[profile.theme].colors.surface
-    : undefined;
-}
-
-export function terminalLayoutProfile(width: number, height: number): TuiLayoutProfile {
-  const safeWidth = Math.max(20, Math.floor(width));
-  const safeHeight = Math.max(8, Math.floor(height));
-  const size: TuiLayoutSize = safeWidth >= 140 && safeHeight >= 35
-    ? "wide"
-    : safeWidth >= 100 && safeHeight >= 28
-      ? "regular"
-      : "compact";
-  return {
-    width: safeWidth,
-    height: safeHeight,
-    size,
-    showActivityRail: size !== "compact",
-    activityRailWidth: size === "wide" ? 32 : 26,
-    shellPadding: size === "compact" ? 0 : 1,
-    transcriptTableStyle: size === "wide" ? "grid" : "columns",
-    compactStatus: size === "compact",
+    encoding: logoEncoding(glyphMode, env),
   };
 }

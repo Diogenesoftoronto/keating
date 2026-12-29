@@ -25,7 +25,7 @@ const LEADER_ACTIONS: Readonly<Record<string, TuiLeaderAction>> = {
   f: "search",
 };
 
-export const TUI_LEADER_HINT = ":m models  :p commands  :s sessions  :l library  :o courses  :t thinking  :n new  :x stop";
+export const TUI_LEADER_HINT = ":m models · :p commands · :s sessions · :l library · :o courses · :t thinking · :n new · :x stop";
 
 export function tuiLeaderAction(keyName: string): TuiLeaderAction | undefined {
   return LEADER_ACTIONS[keyName.toLowerCase()];
