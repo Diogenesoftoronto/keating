@@ -399,7 +399,11 @@ export interface SymbolRef {
   parent?: string;
 }
 
-/** Structural differences between two indexes of the same repository. */
+/**
+ * Structural differences between two indexes of the same repository. When one of
+ * them ran out of room, only what is certain is listed: a file the other index
+ * may merely have left out is neither added nor removed.
+ */
 export interface IndexDiff {
   /** Older and newer commit. */
   from: string;
@@ -415,7 +419,7 @@ export interface IndexDiff {
   symbols: {
     added: SymbolRef[];
     removed: SymbolRef[];
-    /** Same name and kind, now defined in a different file. */
+    /** Same name and kind, now defined in a different file. What came along with a moved file is not repeated here. */
     moved: Array<{ name: string; kind: SymbolKind; from: string; to: string }>;
     /** Same symbol, different declaration head. */
     signatureChanged: Array<SymbolRef & { before: string; after: string }>;
@@ -424,10 +428,11 @@ export interface IndexDiff {
     added: Array<{ from: string; to: string }>;
     removed: Array<{ from: string; to: string }>;
   };
+  /** Names of ways in (`EntryPoint.name`). */
   entryPoints: { added: string[]; removed: string[] };
   /** External packages that appeared or disappeared. */
   dependencies: { added: string[]; removed: string[] };
-  /** Paths of modules holding any changed file, in the newer index where they still exist. */
+  /** Paths of modules of the newer index that hold a changed file or lost one. */
   modules: string[];
 }
 
@@ -447,11 +452,14 @@ export interface ChangeStep {
   module: string;
   /** Names of the symbols this step is about. */
   symbols: string[];
-  /** The lines to look at in the older commit, when there are any. */
+  /** The lines to look at in the older commit, when there are any and their text was at hand. */
   before: Citation | null;
   /** The lines to look at in the newer commit; null when the change only removed something. */
   after: Citation | null;
-  /** The cited lines of `before` and `after`, at most 40 each. */
+  /**
+   * The cited lines of `before` and `after`, at most 40 each. In a longer
+   * declaration both sides are cut to the same stretch, around the lines that differ.
+   */
   excerpts: { before?: string; after?: string };
 }
 

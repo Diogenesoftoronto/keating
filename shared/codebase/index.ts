@@ -8,20 +8,21 @@
  * path classification, the source interface with its GitHub and in-memory
  * implementations, `buildCodebaseIndex`, `analyseFile` for one file's full
  * outline, citations and quotes (`citeLines`, `checkCitation`, `verifyQuote`),
- * `buildTour`, `buildQuestions`, and the gallery catalogue.
+ * `buildTour`, `buildQuestions`, `diffIndexes` and `buildChangeWalkthrough` for
+ * two commits, and the gallery catalogue.
  *
  * Landing on this branch, with these signatures:
  *
+ *   buildChangeQuestions(older: ChangeSide | undefined, newer: ChangeSide, walkthrough: ChangeWalkthrough, options?: { seed?; count? }): QuestionBank
  *   searchCodebase(index: CodebaseIndex, query: string, options?: { files?: FileTexts; limit?: number }): SearchResult[]
- *   diffIndexes(older: CodebaseIndex, newer: CodebaseIndex): IndexDiff
- *   buildChangeWalkthrough(older: { index; files }, newer: { index; files }, options?: { tour?; questions? }): ChangeWalkthrough
- *   buildChangeQuestions(older: { index; files }, newer: { index; files }, walkthrough: ChangeWalkthrough, options?: { seed?; count? }): QuestionBank
  */
 export * from "./types.js";
 export { analyseFile, type FileOutline } from "./analyse/index.js";
 export { buildCodebaseIndex, type BuildIndexOptions, type BuiltIndex } from "./build.js";
+export { buildChangeWalkthrough, type BuildChangeOptions, type ChangeSide } from "./changes.js";
 export { checkCitation, citeLines, verifyQuote, type CitationCheck, type CitationProblem } from "./cite.js";
 export { classifyPath, languageOfPath, type PathClass } from "./classify.js";
+export { diffIndexes } from "./diff.js";
 export { isGalleryCatalogue, type GalleryCatalogue, type GalleryEntry, type GalleryPick } from "./gallery.js";
 export { createGitHubSource, type FetchLike, type FetchResponse, type GitHubSourceOptions, type GitHubTarget } from "./github.js";
 export { gitHubUrl, parseRepoRef, type ParsedRepoRef, type RepoRef, type RepoRefRejection } from "./ref.js";
@@ -33,4 +34,4 @@ export {
 } from "./source.js";
 export { buildQuestions, type BuildQuestionsOptions } from "./questions.js";
 export { buildTour, type BuildTourOptions } from "./tour.js";
-export { validateCodebaseIndex, validateCodebaseTour, validateQuestionBank } from "./validate.js";
+export { validateChangeWalkthrough, validateCodebaseIndex, validateCodebaseTour, validateQuestionBank } from "./validate.js";
