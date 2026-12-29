@@ -161,7 +161,7 @@ export function createHostView(deps: HostViewDeps): HostView {
   let hintsShown = "";
   const idleStatus = () => {
     if (state.starting && state.heldActivity === null && !atHome()) return hintsShown = statusLine("Starting the tutor… · :p commands");
-    const actions = state.activeUiControls.length;
+    const actions = state.activeUiControls.filter(({ aside }) => !aside).length;
     return hintsShown = statusLine([
       ...(promptRecovery.draft === null ? [] : ["^R retry"]),
       ...(state.activeUiDocument && actions > 0 ? [`^U ${actions} action${actions === 1 ? "" : "s"}`] : []),

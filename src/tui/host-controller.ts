@@ -77,6 +77,8 @@ export interface UiDocumentControl {
   id: string;
   label: string;
   description?: string;
+  /** There for whoever looks for it. The learner is neither waited for nor pointed to it. */
+  aside?: boolean;
   /** Cancelling never dispatches; failures retain the entered action for retry. */
   run(): Promise<void>;
 }
@@ -721,12 +723,12 @@ export class HostController {
     }
     if (document.lifecycle === "ready") for (const node of document.nodes) controls.push(...this.nodeControls(document, worded(node, this.words)));
     // Below everything there is to learn from: the first of these is what Enter does.
-    if (this.quizOptions.exportQuizPerformanceEvidence && this.knownQuizDocuments.has(JSON.stringify([document.id, document.createdAt]))) controls.push(this.control("quiz-evidence-export", "Export quiz prediction evidence", async () => {
+    if (this.quizOptions.exportQuizPerformanceEvidence && this.knownQuizDocuments.has(JSON.stringify([document.id, document.createdAt]))) controls.push({ ...this.control("quiz-evidence-export", "Export quiz prediction evidence", async () => {
       try {
         const result = await this.quizOptions.exportQuizPerformanceEvidence!(document.id);
         this.append("notice", "Quiz prediction evidence exported", result.path);
       } catch { this.append("notice", "Export unavailable", "Quiz prediction evidence could not be exported."); }
-    }));
+    }), aside: true });
     return controls;
   }
 

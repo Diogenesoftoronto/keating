@@ -73,8 +73,9 @@ export function createHostSurface(deps: HostSurfaceDeps): HostSurface {
       const isNew = document !== null && document.id !== state.activeUiDocument?.id;
       state.activeUiDocument = document;
       state.activeUiControls = [...controls];
-      if (isNew && controls.length > 0) state.heldActivity = waitingActivity(document.nodes.map((node) => node.type));
-      else if (!document || controls.length === 0) state.heldActivity = state.heldActivity?.phase === "waiting" ? null : state.heldActivity;
+      const wanted = document !== null && controls.some(({ aside }) => !aside);
+      if (isNew && wanted) state.heldActivity = waitingActivity(document.nodes.map((node) => node.type));
+      else if (!wanted && state.heldActivity?.phase === "waiting") state.heldActivity = null;
       if (!state.busy) view.status.content = view.idleStatus();
       view.renderActivity();
     },

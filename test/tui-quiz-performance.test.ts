@@ -204,7 +204,7 @@ test("quiz evidence export survives the receiver replacing quiz with result call
 
 test("restoring a quiz source from a completed journal preserves export without quiz nodes", async () => {
   const h = harness(); h.restored = completedQuizCallout(); await h.host.initialize();
-  expect(h.controls.map((control) => control.id)).toEqual(["quiz-evidence-export"]);
+  expect(h.controls.map(({ id, aside }) => [id, aside])).toEqual([["quiz-evidence-export", true]]);
   await h.run("quiz-evidence-export"); expect(h.events).toContain("export:prediction-quiz");
 });
 
