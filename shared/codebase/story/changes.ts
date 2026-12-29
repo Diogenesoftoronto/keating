@@ -6,7 +6,7 @@ import type { CodebaseIndex, FileTexts } from "../types.js";
 import { kindFromLabels, kindOfTitle, numbersIn, readMessage, type ReadMessage } from "./messages.js";
 import { readPeople, type People, type Someone } from "./people.js";
 import { createPlaces, followFiles, type FollowedFiles } from "./places.js";
-import { DAY } from "./words.js";
+import { DAY, isPlausible } from "./words.js";
 
 /** One piece of work: a commit, or a pull request with every commit it brought in. */
 export interface Change {
@@ -110,12 +110,12 @@ function unbrokenSince(times: readonly number[]): number {
 export function gather(index: CodebaseIndex, files: FileTexts, history: RepositoryHistory): Material {
   const { complete } = history;
   const readAt = Date.parse(history.readAt);
-  const timesOf = (list: readonly HistoryCommit[]) => list.map(({ date }) => Date.parse(date)).filter((time) => !Number.isNaN(time) && !(time > readAt + DAY));
+  const timesOf = (list: readonly HistoryCommit[]) => list.map(({ date }) => Date.parse(date)).filter((time) => isPlausible(time) && !(time > readAt + DAY));
   const earliest = (times: readonly number[]) => times.reduce((a, b) => Math.min(a, b));
   const latest = (times: readonly number[]) => times.reduce((a, b) => Math.max(a, b));
   // Only a count of every week joins the first commits to the latest ones. Without it the story begins where the unbroken part of the record does.
   const activity = complete ? [] : history.activity ?? [];
-  const weeks = activity.flatMap((one) => one.weeks.map(([start]) => Date.parse(start))).filter((time) => !Number.isNaN(time));
+  const weeks = activity.flatMap((one) => one.weeks.map(([start]) => Date.parse(start))).filter(isPlausible);
   const listed = new Set(history.commits.map(({ sha }) => sha));
   const beginnings = complete ? [] : (history.beginnings ?? []).filter(({ sha }) => !listed.has(sha));
   const commits = weeks.length ? [...history.commits, ...beginnings] : history.commits;

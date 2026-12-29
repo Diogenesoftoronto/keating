@@ -1,7 +1,7 @@
 /** Why a change was made, put together from whatever was read about it. Everything here is made up. */
 import { describe, expect, test } from "bun:test";
-import type { AskedSession, HistoryCommit, HistoryDiscussion, RepoChange } from "../shared/codebase/index.js";
-import { asShown, authorsWords, isSilent, isTold, saysMore, shortNumber, tellOnce, whatWasSaid, whyChange, whyReview } from "../shared/codebase/index.js";
+import type { AskedSession, Discussion, HistoryCommit, HistoryDiscussion, RepoChange } from "../shared/codebase/index.js";
+import { asShown, authorsWords, isSilent, isTold, saysMore, shortNumber, silenceOf, tellOnce, titleOf, whatWasSaid, whyChange, whyReview } from "../shared/codebase/index.js";
 
 const id = (letter: string) => letter.repeat(40);
 const commit = (letter: string, message: string, more: Partial<HistoryCommit> = {}): HistoryCommit =>
@@ -150,6 +150,14 @@ describe("a list of changes", () => {
   });
 });
 
+test("two requests behind one commit are told apart, whatever kind of id their records have", () => {
+  const [first, second] = ["01K7QH5M9XJ3D8F2S6V1B4N0ZC", "01K8AB5M9XJ3D8F2S6V1B4N0QT"];
+  const why = whyChange(commit("a", "Retry failed jobs"), { sessions: [
+    session("a", "Retry a job three times before giving up, because the database restarts at night.", { id: `${first}-0` }), session("a", "Tell the shop when a job is given up, so that nobody waits for a mail.", { id: `${second}-1`, agent: "Codex" }),
+  ] });
+  expect(whatWasSaid(why).map(({ source, quotes }) => [source.id, source.title, quotes.length])).toEqual([[`session:${first}-0`, "Asked of Claude Code", 1], [`session:${second}-1`, "Asked of Codex", 1]]);
+});
+
 describe("a change that is open for review", () => {
   const files: RepoChange["files"] = [{ path: "src/worker.ts", status: "modified", additions: 20, deletions: 3 }, { path: "test/worker.test.ts", status: "added", additions: 30, deletions: 0 }];
   const change: RepoChange = {
@@ -175,11 +183,47 @@ describe("a change that is open for review", () => {
     expect(why.reasons[0]!.quotes[0]).toEqual({ text: "The shop could not tell a slow order from a lost one, because both looked the same.", source: `commit:${id("a")}` });
   });
 
+  test("a commit of a pull request without words speaks for it, also when no reason is found in what it says", () => {
+    const quiet = { ...change, title: "Try jobs again", body: null, commits: [commit("b", "Try jobs again"), commit("a", "Count the tries\n\nThree tries, then the job is put aside.")] };
+    const why = whyReview(quiet);
+    expect([isTold(why), isSilent(why), why.isBare]).toEqual([false, false, false]);
+    expect(whatWasSaid(why)).toMatchObject([{ label: "The commit message says", quotes: [{ text: "Three tries, then the job is put aside." }], source: { id: `commit:${id("a")}` } }]);
+    // The pull request speaks for itself when it has words.
+    expect(whatWasSaid(whyReview({ ...quiet, body: "It works like the mail queue does." })).map(({ label }) => label)).toEqual(["The pull request says"]);
+  });
+
+  test("that nobody wrote down why is said only when nothing is left that could tell", () => {
+    const [one, many] = [{ ...change, kind: "commit" as const, number: null, title: "Wip", body: null, files: [], commits: [commit("a", "Wip")] }, { ...change, title: "Wip", body: null, files: [], commits: [commit("b", "Wip"), commit("a", "More")] }];
+    const nothing = { pull: null, issues: [] };
+    const [pull, issue] = [{ ...PULL, body: "" }, { ...ISSUE, body: "" }];
+    const say = (under: RepoChange, discussion?: Discussion, proposal?: string) => silenceOf(whyReview(under, { discussion }), { under, discussion, proposal });
+    expect(say(one)).toBe("The commit says no more than that.");
+    expect(say(one, nothing)).toBe("Nobody wrote down why this was done.");
+    expect(say(one, { pull, issues: [] })).toBe("The commit says no more than that, and the pull request was opened with only a title.");
+    expect(say(one, { pull: null, issues: [issue] })).toBe("The commit says no more than that, and the issue was opened with only a title.");
+    // Its comments may say why, so nobody can be said to have kept silent.
+    expect(say(many, nothing)).toBe("The pull request says no more than that, and neither does any of its commits.");
+    expect(say({ ...many, commits: undefined }, nothing, "patch")).toBe("The patch says no more than that.");
+    expect(silenceOf(whyChange(commit("a", "Wip\n\n| a | b |")))).toBe("Keating found no reason in what was written.");
+    expect(silenceOf(whyChange(commit("a", "Wip"), { discussion: nothing }), { discussion: nothing })).toBe("The commit says no more than that.");
+  });
+
   test("a commit speaks for itself, with the name its host gave it when there is one", () => {
     const itself: RepoChange = { ...change, kind: "commit", number: null, title: "Retry failed jobs", body: RETRIES.message.split("\n\n")[1]!, state: null, commits: [RETRIES] };
     expect(whatWasSaid(whyReview(itself))).toMatchObject([{ label: "The commit message says", source: { id: `commit:${id("a")}`, by: "Mira Olsen" } }]);
     const { commits: _, ...elsewhere } = itself;
     expect(whatWasSaid(whyReview(elsewhere))).toMatchObject([{ label: "The commit message says", source: { by: "mira", url: PULL.url } }]);
+  });
+
+  test("is called by its title, and a merge by the title of what it brought in", () => {
+    const called = (message: string) => titleOf({ ...change, kind: "commit", number: null, title: message.split("\n")[0]!, body: null, commits: [commit("a", message)] });
+    expect(called("fix(queue): try again (#3)\n\nIt failed.")).toBe("fix(queue): try again (#3)");
+    expect(called("Merge pull request #25 from acme/prune\n\nSay how to run it")).toBe("Say how to run it");
+    expect(called("Merge pull request #25 from acme/prune")).toBe("Merge pull request #25 from acme/prune");
+    expect(called("Merge branch 'main' into sorted")).toBe("Merge branch 'main' into sorted");
+    // Some hosts give the message in two parts only.
+    expect(titleOf({ ...change, kind: "commit", number: null, title: "Merge pull request #25 from acme/prune", body: "Say how to run it", commits: undefined })).toBe("Say how to run it");
+    expect(titleOf({ ...change, title: "Merge the two queues", body: "They do the same." })).toBe("Merge the two queues");
   });
 
   test("a number is written with a sign, and an id by how it begins", () => {

@@ -1,0 +1,424 @@
+{
+	"version": 1,
+	"slug": "weinstein-2018",
+	"questions": [
+		{
+			"id": "guess",
+			"kind": "predict",
+			"question": {
+				"id": "guess",
+				"prompt": "The authors chose six strategies with decades of research behind them. How ready do you expect them to find these strategies for teachers to use?",
+				"explanation": "The review is positive about the six, but it says plainly that for elaborative interrogation too much is unknown to tell teachers to use it. It also reports classroom studies and work with young children.",
+				"level": "analysis",
+				"kind": "multiple_choice",
+				"choices": [
+					{
+						"id": "a",
+						"label": "Unevenly: for one technique it may still be too early to tell teachers to use it"
+					},
+					{
+						"id": "b",
+						"label": "Hardly: nearly all the evidence seems to come from laboratories and not from classes"
+					},
+					{
+						"id": "c",
+						"label": "Fully: each of the six comes with tested rules for how often and how long to use it"
+					},
+					{
+						"id": "d",
+						"label": "Partly: all six seem safe for adults, but hardly any have been tried with children"
+					}
+				],
+				"correctAnswer": "a"
+			},
+			"passages": [
+				{
+					"page": 11,
+					"quote": "Without knowing the answers to these questions, it may be too early for us to instruct teachers to use this technique in their classes."
+				}
+			]
+		},
+		{
+			"id": "strength",
+			"kind": "passage",
+			"section": 2,
+			"question": {
+				"id": "strength",
+				"prompt": "Ana read a fact a minute ago and recalls it easily. Ben read it last week and can only just recall it. Both now study it again. By the theory in this section, who gains more storage strength?",
+				"explanation": "The theory ties the two strengths together the other way round from what most people expect: the easier the recall at the moment of study, the less the storage strength grows. That is why cramming fades.",
+				"level": "comprehension",
+				"kind": "multiple_choice",
+				"choices": [
+					{
+						"id": "a",
+						"label": "Ana, because a fresh memory can take in more"
+					},
+					{
+						"id": "b",
+						"label": "Neither, because it is stored only on the first study"
+					},
+					{
+						"id": "c",
+						"label": "Both the same, because each studies it one more time"
+					},
+					{
+						"id": "d",
+						"label": "Ben, because the ease of recall has had time to fall"
+					}
+				],
+				"correctAnswer": "d"
+			},
+			"passages": [
+				{
+					"page": 2,
+					"quote": "the extent to which storage strength is boosted depends upon retrieval strength, and the relationship is negative: the greater the current retrieval strength, the smaller the gains in storage strength."
+				}
+			]
+		},
+		{
+			"id": "mixing",
+			"kind": "passage",
+			"section": 3,
+			"question": {
+				"id": "mixing",
+				"prompt": "One class does twenty problems on one shape in a row, then twenty on the next. Another mixes the shapes. By the explanation given, what does only the second class get to practise?",
+				"explanation": "In a block, the method is known before the problem is read. When the shapes are mixed, choosing the method is part of every problem.",
+				"level": "comprehension",
+				"kind": "multiple_choice",
+				"choices": [
+					{
+						"id": "a",
+						"label": "Holding each formula in mind for longer"
+					},
+					{
+						"id": "b",
+						"label": "Carrying out each method without slips"
+					},
+					{
+						"id": "c",
+						"label": "Telling which method a problem calls for"
+					},
+					{
+						"id": "d",
+						"label": "Using one method on ever harder cases"
+					}
+				],
+				"correctAnswer": "c"
+			},
+			"passages": [
+				{
+					"page": 7,
+					"quote": "The proposed explanation for the benefit of interleaving is that switching between different problem types allows students to acquire the ability to choose the right method for solving different types of problems rather than learning only the method itself, and not when to apply it."
+				}
+			]
+		},
+		{
+			"id": "recite",
+			"kind": "passage",
+			"section": 4,
+			"question": {
+				"id": "recite",
+				"prompt": "A pupil reads a sentence, covers it at once, says it aloud and gets every word right. Why might this do little for memory?",
+				"explanation": "Success that costs nothing may not be retrieval at all: the words never left working memory. Feedback is not the point, since the section reports gains from recall without it, and silent recall did as well as spoken.",
+				"level": "comprehension",
+				"kind": "multiple_choice",
+				"choices": [
+					{
+						"id": "a",
+						"label": "Saying words aloud helps much less than writing them out"
+					},
+					{
+						"id": "b",
+						"label": "Getting every word right shows the sentence was known before"
+					},
+					{
+						"id": "c",
+						"label": "With no teacher to give feedback, recall cannot strengthen memory"
+					},
+					{
+						"id": "d",
+						"label": "The words were still in mind, so nothing had to be retrieved"
+					}
+				],
+				"correctAnswer": "d"
+			},
+			"passages": [
+				{
+					"page": 8,
+					"quote": "they are likely not retrieving the information but rather just keeping the information in their working memory long enough to recite it again"
+				}
+			]
+		},
+		{
+			"id": "check-answers",
+			"kind": "passage",
+			"section": 5,
+			"question": {
+				"id": "check-answers",
+				"prompt": "A student writes how and why questions about a chapter and answers them all by guessing, without ever looking anything up. What does the review warn?",
+				"explanation": "The student may remember their own wrong answer. The review asks for a check against the material or the teacher, and leaves open whether the questions must be the student's own.",
+				"level": "comprehension",
+				"kind": "multiple_choice",
+				"choices": [
+					{
+						"id": "a",
+						"label": "Only questions written by a teacher can make this work"
+					},
+					{
+						"id": "b",
+						"label": "Looking answers up would spoil the effort that makes this work"
+					},
+					{
+						"id": "c",
+						"label": "Poor answers can hurt learning, so they need to be checked"
+					},
+					{
+						"id": "d",
+						"label": "Any answer deepens processing, so its accuracy matters little"
+					}
+				],
+				"correctAnswer": "c"
+			},
+			"passages": [
+				{
+					"page": 10,
+					"quote": "it is important that students check their answers with their materials or with the teacher; when the content generated through elaborative interrogation is poor, it can actually hurt learning"
+				}
+			]
+		},
+		{
+			"id": "examples",
+			"kind": "passage",
+			"section": 6,
+			"question": {
+				"id": "examples",
+				"prompt": "A teacher wants pupils to use one rule on problems that look nothing like those done in class. Which choice of examples does this section support?",
+				"explanation": "Novices hold on to what an example looks like. When the looks change from one example to the next, what stays the same is the structure. Examples that all look alike let the looks pass for the rule.",
+				"level": "comprehension",
+				"kind": "multiple_choice",
+				"choices": [
+					{
+						"id": "a",
+						"label": "One vivid example, repeated until pupils know it well"
+					},
+					{
+						"id": "b",
+						"label": "No examples, so that no surface detail can mislead them"
+					},
+					{
+						"id": "c",
+						"label": "Several examples that differ in their surface details"
+					},
+					{
+						"id": "d",
+						"label": "Several examples that look alike, so the rule stands out"
+					}
+				],
+				"correctAnswer": "c"
+			},
+			"passages": [
+				{
+					"page": 11,
+					"quote": "They found that providing multiple examples helped with this transfer process compared to only using one example – especially when the examples provided had different surface details."
+				}
+			]
+		},
+		{
+			"id": "picture-word",
+			"kind": "passage",
+			"section": 7,
+			"question": {
+				"id": "picture-word",
+				"prompt": "A worksheet swaps the word “syringe” for a picture of one, and pupils get no other version. Why would this not count as dual coding?",
+				"explanation": "Dual coding means words with a picture that complements them. Swapping one for the other leaves a single representation. Preference for pictures belongs to learning styles, which the section sets apart.",
+				"level": "comprehension",
+				"kind": "multiple_choice",
+				"choices": [
+					{
+						"id": "a",
+						"label": "A picture of a single tool is too plain to add a second code"
+					},
+					{
+						"id": "b",
+						"label": "The information still comes in one form, not in two side by side"
+					},
+					{
+						"id": "c",
+						"label": "Pictures only help the pupils who prefer to learn by looking"
+					},
+					{
+						"id": "d",
+						"label": "Dual coding is meant for word learning and not for lab work"
+					}
+				],
+				"correctAnswer": "b"
+			},
+			"passages": [
+				{
+					"page": 12,
+					"quote": "Dual coding follows from the notion of text being accompanied by complementary visual information to enhance learning."
+				},
+				{
+					"page": 13,
+					"quote": "because there were no longer two different representations of the information."
+				}
+			]
+		},
+		{
+			"id": "argument",
+			"kind": "argument",
+			"question": {
+				"id": "argument",
+				"prompt": "Put the argument of the review in order.",
+				"explanation": "The gap between research and teaching is the reason to write the review, and the gaps in the research are what the writing turns up. That is why the call for more work comes last.",
+				"level": "analysis",
+				"kind": "ordering",
+				"items": [
+					"Research on learning has turned up strategies with solid support",
+					"So each strategy is explained, with its research and ways to use it in class",
+					"Yet the books that train teachers rarely pass these strategies on",
+					"Going through them shows where research cannot yet guide a teacher",
+					"So researchers are asked to close those gaps and to test the strategies together"
+				],
+				"correctAnswers": [
+					"Research on learning has turned up strategies with solid support",
+					"Yet the books that train teachers rarely pass these strategies on",
+					"So each strategy is explained, with its research and ways to use it in class",
+					"Going through them shows where research cannot yet guide a teacher",
+					"So researchers are asked to close those gaps and to test the strategies together"
+				]
+			},
+			"passages": [
+				{
+					"page": 1,
+					"quote": "our field has made significant advances in applying cognitive processes to education."
+				},
+				{
+					"page": 1,
+					"quote": "found that very few teacher-training textbooks cover any of these six principles"
+				},
+				{
+					"page": 13,
+					"quote": "Thus, future research needs to (a) better formalize the definition of each strategy"
+				}
+			]
+		},
+		{
+			"id": "evidence",
+			"kind": "claims",
+			"question": {
+				"id": "evidence",
+				"prompt": "Match each claim with the evidence the review gives for it.",
+				"explanation": "Each piece of evidence is a comparison that isolates one thing: feedback, the order of study, the richness of a picture, or pressure.",
+				"level": "comprehension",
+				"kind": "matching",
+				"itemLabel": "Claim",
+				"choiceLabel": "Evidence",
+				"uniqueMatches": true,
+				"items": [
+					"Mixing helps with telling things apart, not only with sums",
+					"Detail in a picture can get in the way",
+					"Pressure can eat into what a quiz gives",
+					"Recall helps even when no answer is shown afterwards"
+				],
+				"choices": [
+					{
+						"id": "a",
+						"label": "Quiz scores matched, but the pressed group did worse later"
+					},
+					{
+						"id": "b",
+						"label": "Silent or spoken recall without feedback beat doing no recall"
+					},
+					{
+						"id": "c",
+						"label": "Visually rich examples led to worse results than no visual example"
+					},
+					{
+						"id": "d",
+						"label": "Painters were matched to works better after mixed study"
+					}
+				],
+				"correctMatches": [
+					"d",
+					"c",
+					"a",
+					"b"
+				],
+				"correctAnswer": "Mixing helps with telling things apart, not only with sums:d; Detail in a picture can get in the way:c; Pressure can eat into what a quiz gives:a; Recall helps even when no answer is shown afterwards:b"
+			},
+			"passages": [
+				{
+					"page": 8,
+					"quote": "both overt and covert retrieval practice improved memory over control groups without retrieval practice, even when feedback was not provided."
+				},
+				{
+					"page": 7,
+					"quote": "Students who studied different painters’ paintings interleaved at study were more successful on a later identification test"
+				},
+				{
+					"page": 12,
+					"quote": "they performed more poorly than students who were not given any visual example"
+				},
+				{
+					"page": 9,
+					"quote": "those in the high-pressure condition did not perform as well on a criterion test later compared to the low-pressure group."
+				}
+			]
+		},
+		{
+			"id": "limits",
+			"kind": "limits",
+			"question": {
+				"id": "limits",
+				"prompt": "Sort these by what the review says about them.",
+				"explanation": "Support for a strategy in one form does not carry over to every form. Mixing has been tested with related material, not with unrelated subjects. Each strategy has support alone, but how they add up has not been settled.",
+				"level": "analysis",
+				"kind": "classification",
+				"itemLabel": "Statement",
+				"choiceLabel": "What it is",
+				"items": [
+					"Alternating between unrelated school subjects helps learning",
+					"Spreading repeats of the same material over time helps it last",
+					"Homework built on self-testing beats ordinary homework",
+					"The gains from the six strategies add up when combined",
+					"Short questions in an online module help a later test of it",
+					"Mixing related kinds of maths problems can raise later test scores"
+				],
+				"choices": [
+					{
+						"id": "a",
+						"label": "It reports evidence for this"
+					},
+					{
+						"id": "b",
+						"label": "It says this is not yet shown"
+					}
+				],
+				"correctMatches": [
+					"b",
+					"a",
+					"b",
+					"b",
+					"a",
+					"a"
+				],
+				"correctAnswer": "Alternating between unrelated school subjects helps learning:b; Spreading repeats of the same material over time helps it last:a; Homework built on self-testing beats ordinary homework:b; The gains from the six strategies add up when combined:b; Short questions in an online module help a later test of it:a; Mixing related kinds of maths problems can raise later test scores:a"
+			},
+			"passages": [
+				{
+					"page": 7,
+					"quote": "a practice that has not received empirical support"
+				},
+				{
+					"page": 13,
+					"quote": "it has not yet been established whether the benefits of the strategies to learning are additive, superadditive, or, in some cases, incompatible."
+				},
+				{
+					"page": 9,
+					"quote": "Perhaps amending homework to involve retrieval practice might make it more effective; this remains an open empirical question."
+				}
+			]
+		}
+	]
+}

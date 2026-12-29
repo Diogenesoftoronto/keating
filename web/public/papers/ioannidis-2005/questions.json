@@ -1,0 +1,395 @@
+{
+	"version": 1,
+	"slug": "ioannidis-2005",
+	"questions": [
+		{
+			"id": "guess",
+			"kind": "predict",
+			"question": {
+				"id": "guess",
+				"prompt": "The title gives the verdict. But suppose a field gets hot and many teams chase the same questions. What does the author expect for one team’s positive finding?",
+				"explanation": "With more teams there are more chances for a link that is not there to pass the test, and the team that found something gets the attention. So a single claim is worth less.",
+				"level": "analysis",
+				"kind": "multiple_choice",
+				"choices": [
+					{
+						"id": "a",
+						"label": "It becomes more likely to be true, as rivals keep watch"
+					},
+					{
+						"id": "b",
+						"label": "It stays as likely as before, as each study stands alone"
+					},
+					{
+						"id": "c",
+						"label": "It becomes more likely at first and then stays level"
+					},
+					{
+						"id": "d",
+						"label": "It becomes less likely to be true, as rivals multiply"
+					}
+				],
+				"correctAnswer": "d"
+			},
+			"passages": [
+				{
+					"page": 3,
+					"quote": "the PPV of isolated findings decreases when many teams of investigators are involved in the same field."
+				}
+			]
+		},
+		{
+			"id": "two-fields",
+			"kind": "passage",
+			"section": 1,
+			"question": {
+				"id": "two-fields",
+				"prompt": "Two fields run studies of the same power and use the same cut-off. One tests well-founded hunches, the other screens thousands of long shots. What follows for a significant result?",
+				"explanation": "How likely the link was before the study is one of the things that decide whether the claim is true. The same test passed by a long shot leaves it a long shot, though a better one than before.",
+				"level": "comprehension",
+				"kind": "multiple_choice",
+				"choices": [
+					{
+						"id": "a",
+						"label": "Both results are equally likely to be true, as the test is the same"
+					},
+					{
+						"id": "b",
+						"label": "Neither can be judged until the effect sizes are known"
+					},
+					{
+						"id": "c",
+						"label": "A result from the screen is far less likely to be true"
+					},
+					{
+						"id": "d",
+						"label": "A result from the screen is more surprising and so more solid"
+					}
+				],
+				"correctAnswer": "c"
+			},
+			"passages": [
+				{
+					"page": 1,
+					"quote": "the probability that a research finding is indeed true depends on the prior probability of it being true (before doing the study), the statistical power of the study, and the level of statistical significance"
+				}
+			]
+		},
+		{
+			"id": "bias",
+			"kind": "passage",
+			"section": 2,
+			"question": {
+				"id": "bias",
+				"prompt": "Which of these is bias in the author’s sense?",
+				"explanation": "Bias comes from how a study is designed, analysed and reported, and pushes towards findings that should not appear. Chance can mislead even a perfect study, and that is not bias.",
+				"level": "comprehension",
+				"kind": "multiple_choice",
+				"choices": [
+					{
+						"id": "a",
+						"label": "Getting a rough estimate from a study that was small but well run"
+					},
+					{
+						"id": "b",
+						"label": "Trying many subgroups afterwards and reporting the one that works"
+					},
+					{
+						"id": "c",
+						"label": "Missing a real link because the sample happened to be unlucky"
+					},
+					{
+						"id": "d",
+						"label": "Finding a false link by chance in a study run without any fault"
+					}
+				],
+				"correctAnswer": "b"
+			},
+			"passages": [
+				{
+					"page": 2,
+					"quote": "Bias should not be confused with chance variability that causes some findings to be false by chance even though the study design, data, analysis, and presentation are perfect."
+				},
+				{
+					"page": 2,
+					"quote": "Selective or distorted reporting is a typical form of such bias."
+				}
+			]
+		},
+		{
+			"id": "outcomes",
+			"kind": "passage",
+			"section": 4,
+			"question": {
+				"id": "outcomes",
+				"prompt": "One set of trials counts deaths. Another scores symptoms on scales that can be built in many ways. Other things equal, which should yield more true findings?",
+				"explanation": "Freedom in what to measure and how lets a negative result be turned into a positive one. An outcome everyone agrees on closes that door. More chances to find something is the problem, not a strength.",
+				"level": "comprehension",
+				"kind": "multiple_choice",
+				"choices": [
+					{
+						"id": "a",
+						"label": "The trials with scales, which give more chances to find an effect"
+					},
+					{
+						"id": "b",
+						"label": "The trials of deaths, since they leave far less room to choose"
+					},
+					{
+						"id": "c",
+						"label": "Neither, since being randomized protects both of them alike"
+					},
+					{
+						"id": "d",
+						"label": "The trials with scales, which can pick up finer changes"
+					}
+				],
+				"correctAnswer": "b"
+			},
+			"passages": [
+				{
+					"page": 3,
+					"quote": "Flexibility increases the potential for transforming what would be “negative” results into “positive” results"
+				},
+				{
+					"page": 3,
+					"quote": "True findings may be more common when outcomes are unequivocal and universally agreed (e.g., death)"
+				}
+			]
+		},
+		{
+			"id": "null-field",
+			"kind": "passage",
+			"section": 6,
+			"question": {
+				"id": "null-field",
+				"prompt": "Picture two fields with nothing real to find. One reports far stronger effects than the other. What does the author say follows?",
+				"explanation": "If nothing is there, whatever goes beyond chance was put there by the way the research was done. A bigger claimed effect then means a bigger push.",
+				"level": "comprehension",
+				"kind": "multiple_choice",
+				"choices": [
+					{
+						"id": "a",
+						"label": "The field with stronger claims has run the larger studies"
+					},
+					{
+						"id": "b",
+						"label": "Nothing follows, as chance alone sets the size of each"
+					},
+					{
+						"id": "c",
+						"label": "The field with stronger claims is closer to a real discovery"
+					},
+					{
+						"id": "d",
+						"label": "The field with stronger claims has had the worse bias"
+					}
+				],
+				"correctAnswer": "d"
+			},
+			"passages": [
+				{
+					"page": 5,
+					"quote": "It even follows that between “null fields,” the fields that claim stronger effects (often with accompanying claims of medical or public health importance) are simply those that have sustained the worst biases."
+				}
+			]
+		},
+		{
+			"id": "large-study",
+			"kind": "passage",
+			"section": 7,
+			"question": {
+				"id": "large-study",
+				"prompt": "A funder can pay for one very large study. Where does the author think it is well spent?",
+				"explanation": "Where the odds are already good, a significant result can bring near certainty. Large studies cannot be run for millions of questions, and one chosen to help sell a drug is called largely wasted.",
+				"level": "comprehension",
+				"kind": "multiple_choice",
+				"choices": [
+					{
+						"id": "a",
+						"label": "On the longest shot in the field, to catch a surprise"
+					},
+					{
+						"id": "b",
+						"label": "On the drug whose maker plans to promote it most"
+					},
+					{
+						"id": "c",
+						"label": "On a claim that is already fairly likely to be true"
+					},
+					{
+						"id": "d",
+						"label": "On a narrow point that bears on no other question"
+					}
+				],
+				"correctAnswer": "c"
+			},
+			"passages": [
+				{
+					"page": 5,
+					"quote": "Large-scale evidence should be targeted for research questions where the pre-study probability is already considerably high"
+				}
+			]
+		},
+		{
+			"id": "argument",
+			"kind": "argument",
+			"question": {
+				"id": "argument",
+				"prompt": "Put the argument of the essay in order.",
+				"explanation": "The bare model comes first, then what worsens it, then the numbers for real kinds of study. The thought about empty fields and the advice rest on those.",
+				"level": "analysis",
+				"kind": "ordering",
+				"items": [
+					"So in a field with nothing to find, the claims would only measure its bias",
+					"Whether a claim is true depends on its odds beforehand, on power and on the cut-off",
+					"Readers should then weigh the prior odds and all the evidence, not one p-value",
+					"Put together for common kinds of study, the chance is often below one half",
+					"Bias and many competing teams pull that chance down further"
+				],
+				"correctAnswers": [
+					"Whether a claim is true depends on its odds beforehand, on power and on the cut-off",
+					"Bias and many competing teams pull that chance down further",
+					"Put together for common kinds of study, the chance is often below one half",
+					"So in a field with nothing to find, the claims would only measure its bias",
+					"Readers should then weigh the prior odds and all the evidence, not one p-value"
+				]
+			},
+			"passages": [
+				{
+					"page": 1,
+					"quote": "the probability that a research finding is indeed true depends on the prior probability of it being true"
+				},
+				{
+					"page": 2,
+					"quote": "bias and the extent of repeated independent testing by different teams of investigators around the globe may further distort this picture"
+				},
+				{
+					"page": 4,
+					"quote": "In the described framework, a PPV exceeding 50% is quite difficult to get."
+				},
+				{
+					"page": 5,
+					"quote": "The extent that observed findings deviate from what is expected by chance alone would be simply a pure measure of the prevailing bias."
+				},
+				{
+					"page": 6,
+					"quote": "Finally, instead of chasing statistical significance, we should improve our understanding of the range of R values"
+				}
+			]
+		},
+		{
+			"id": "reasons",
+			"kind": "claims",
+			"question": {
+				"id": "reasons",
+				"prompt": "Match each claim with the reason the essay gives for it.",
+				"explanation": "Each rule works through a different part of the model: power, the odds before the study, or bias. Flexibility and interests both act through bias, but by different routes.",
+				"level": "comprehension",
+				"kind": "matching",
+				"itemLabel": "Claim",
+				"choiceLabel": "Evidence",
+				"uniqueMatches": true,
+				"items": [
+					"Free choice of methods lowers trust",
+					"Fields with small studies have fewer true findings",
+					"Screening huge numbers of links does badly",
+					"Strong interests in a field lower trust"
+				],
+				"choices": [
+					{
+						"id": "a",
+						"label": "A small sample often misses links that are really there"
+					},
+					{
+						"id": "b",
+						"label": "A negative result can be turned into a positive one"
+					},
+					{
+						"id": "c",
+						"label": "They push results and reports in a favoured direction"
+					},
+					{
+						"id": "d",
+						"label": "Very few of the things tested can be real"
+					}
+				],
+				"correctMatches": [
+					"b",
+					"a",
+					"d",
+					"c"
+				],
+				"correctAnswer": "Free choice of methods lowers trust:b; Fields with small studies have fewer true findings:a; Screening huge numbers of links does badly:d; Strong interests in a field lower trust:c"
+			},
+			"passages": [
+				{
+					"page": 2,
+					"quote": "Small sample size means smaller power and, for all functions above, the PPV for a true research finding decreases"
+				},
+				{
+					"page": 3,
+					"quote": "research findings are more likely true in confirmatory designs, such as large phase III randomized controlled trials, or meta-analyses thereof, than in hypothesis-generating experiments."
+				},
+				{
+					"page": 3,
+					"quote": "Flexibility increases the potential for transforming what would be “negative” results into “positive” results"
+				},
+				{
+					"page": 3,
+					"quote": "Such nonfinancial conflicts may also lead to distorted reported results and interpretations."
+				}
+			]
+		},
+		{
+			"id": "limits",
+			"kind": "limits",
+			"question": {
+				"id": "limits",
+				"prompt": "Which of these does the essay work out from its model, and which would it take other work to know?",
+				"explanation": "The model says how the chance behaves once you feed it odds, power and bias. It cannot supply those numbers for a real field or judge a single paper, and about old classics the author only voices a suspicion.",
+				"level": "analysis",
+				"kind": "classification",
+				"itemLabel": "Statement",
+				"choiceLabel": "What it is",
+				"items": [
+					"One hit among many teams counts for less",
+					"What the odds before a study really are in your field",
+					"Added bias lowers the chance that a claim is true",
+					"A significant result can still be more likely false than true",
+					"Whether famous old findings would pass a large new test",
+					"Which particular published finding is false"
+				],
+				"choices": [
+					{
+						"id": "a",
+						"label": "The model says this"
+					},
+					{
+						"id": "b",
+						"label": "It takes other work to know"
+					}
+				],
+				"correctMatches": [
+					"a",
+					"b",
+					"a",
+					"a",
+					"b",
+					"b"
+				],
+				"correctAnswer": "One hit among many teams counts for less:a; What the odds before a study really are in your field:b; Added bias lowers the chance that a claim is true:a; A significant result can still be more likely false than true:a; Whether famous old findings would pass a large new test:b; Which particular published finding is false:b"
+			},
+			"passages": [
+				{
+					"page": 6,
+					"quote": "it is unavoidable that one should make approximate assumptions on how many relationships are expected to be true among those probed across the relevant research fields and research designs."
+				},
+				{
+					"page": 6,
+					"quote": "I suspect several established “classics” will fail the test"
+				}
+			]
+		}
+	]
+}

@@ -1,0 +1,197 @@
+{
+  "key": "doi:10.1038/s41586-020-2649-2",
+  "field": "Scientific computing",
+  "level": 2,
+  "summary": "Much of science works on long lists, tables and larger grids of numbers, and in Python the library that holds them is usually NumPy. In this review, people who build it explain the few ideas its arrays rest on and how so many other tools came to stand on it. They then ask what becomes of it now that data and processors have outgrown the memory of one computer.",
+  "before": [
+    "A little Python: variables, functions and importing a library",
+    "What a matrix is: numbers laid out in rows and columns",
+    "That a computer’s memory is one long row of bytes"
+  ],
+  "after": [
+    "How a shape and strides turn a flat stretch of memory into rows and columns",
+    "What broadcasting does with two arrays of different shapes",
+    "When changing part of an array changes the original as well",
+    "What it means for another kind of array to work with NumPy’s functions"
+  ],
+  "about": {
+    "who": "Charles Harris, K. Jarrod Millman, Stéfan van der Walt, Ralf Gommers, Travis Oliphant and many co-authors, all of whom have contributed to NumPy.",
+    "why": "NumPy was made in 2005 to unite two earlier array packages. Fifteen years later a great deal of scientific work depended on it, while deep learning and new processors had brought many new array libraries."
+  },
+  "sections": {
+    "Opening": "Says what array programming is and how NumPy came out of two earlier packages.",
+    "NumPy arrays": "Explains the data structure and the few kinds of operation that programs are built from.",
+    "Scientific Python ecosystem": "Shows what is built on top of NumPy, with one large example, and the working habits around it.",
+    "Array proliferation and interoperability": "Describes new hardware and new kinds of array, and how NumPy deals with them.",
+    "Discussion": "Looks at where the project came from, how it is run and what lies ahead."
+  },
+  "terms": [
+    { "term": "data type", "meaning": "What kind of thing each element of an array is, such as a whole number or a real number." },
+    { "term": "strides", "meaning": "How many bytes to step forward in memory to reach the next item along each direction of an array." },
+    { "term": "view", "meaning": "A second window onto the same data, not a copy of it." },
+    { "term": "vectorization", "meaning": "Writing one operation on a whole array in place of a loop over its elements." },
+    { "term": "broadcasting", "meaning": "Treating a smaller array as if it were repeated, so that its shape matches a larger one." },
+    { "term": "reductions", "meaning": "Operations that collapse many values into fewer, such as a sum or a maximum." },
+    { "term": "protocols", "meaning": "Agreed rules that let an object from another library take part in NumPy’s functions." },
+    { "term": "interoperability", "meaning": "The ability of separate libraries to work together on the same program and data." }
+  ],
+  "figures": {
+    "Figure 1": "Work out each small example yourself before reading its result. Note which kinds of indexing give a view and which a copy.",
+    "Figure 2": "Read from the base upward and find what each layer rests on.",
+    "Figure 3": "Compare the code with the example in the first figure, line by line."
+  },
+  "questions": [
+    {
+      "id": "guess",
+      "kind": "predict",
+      "ask": "Fifteen years on, with a great deal of science resting on NumPy, who do you expect its development still leans on heavily?",
+      "options": [
+        "Graduate students and researchers in their free time",
+        "A paid team of engineers at a large technology company",
+        "Staff at the universities that hold the rights to it",
+        "A foundation that employs all of its main developers"
+      ],
+      "why": "The project has had funded work, which let it stay on large features for months at a time. Even so, the authors say it still depends heavily on what students and researchers give in their free time.",
+      "quotes": ["the development of NumPy still depends heavily on contributions made by graduate students and researchers in their free time"]
+    },
+    {
+      "id": "strides",
+      "kind": "passage",
+      "ask": "An array of shape (5, 10) holds numbers of 4 bytes each, stored row by row. What are its strides?",
+      "options": ["(40, 4)", "(20, 4)", "(4, 40)", "(10, 5)"],
+      "why": "The next column is one number further on, 4 bytes. The next row is a whole row further on, 10 numbers of 4 bytes, which is 40. The paper works the same sum for shape (4, 3).",
+      "quotes": ["To move between consecutive columns, we need to jump forward 8 bytes in memory, and to access the next row, 3 × 8 = 24 bytes."]
+    },
+    {
+      "id": "slice",
+      "kind": "passage",
+      "ask": "You take a slice of an array and set one element of the slice to zero. What happens to the original array?",
+      "options": [
+        "It changes as well, since the two share data",
+        "It stays as it was, since a slice is a copy",
+        "It changes only once the slice is saved",
+        "It stays as it was, since slices are read only"
+      ],
+      "why": "A slice is normally a view: the same memory seen with another shape and strides. That saves memory, and it means a change through one is seen through the other.",
+      "quotes": ["Wherever possible, indexing that retrieves a subarray returns a ‘view’ on the original array such that data are shared between the two arrays."]
+    },
+    {
+      "id": "broadcast",
+      "kind": "passage",
+      "ask": "You scale each column of a large table by its own factor, giving NumPy the table and one row of factors. What happens to that row?",
+      "options": [
+        "It is used as if repeated down the table, without copies",
+        "It is first copied once for every row into a new table",
+        "It is applied to the first row and the rest are left alone",
+        "It must first be built into a table of the same size by hand"
+      ],
+      "why": "Broadcasting makes the shapes match on paper only. The work is done as though the row were written out again and again, while memory holds it once.",
+      "quotes": ["In broadcasting, one or both arrays are virtually duplicated (that is, without copying any data in memory), so that the shapes of the operands match"]
+    },
+    {
+      "id": "outside",
+      "kind": "passage",
+      "ask": "NumPy is not part of Python’s standard library. What does that leave the project free to do?",
+      "options": [
+        "Set its own timing of releases and way of developing",
+        "Run on machines that have no Python installed at all",
+        "Go without the documentation that Python would require",
+        "Add new symbols to the Python language on its own"
+      ],
+      "why": "A part of the standard library would have to move with the language. Being outside it, NumPy keeps its own schedule, while still having a good relationship with the Python developers, who have added notation for it.",
+      "quotes": ["because it is not part of the standard library, NumPy is able to dictate its own release policies and development patterns."]
+    },
+    {
+      "id": "mimic",
+      "kind": "passage",
+      "ask": "Why do many new array libraries copy the names and behaviour of NumPy’s interface?",
+      "options": [
+        "Newcomers have less to learn and the community holds together",
+        "Their arrays then run on one processor as fast as NumPy’s do",
+        "The license of NumPy requires that the same names be kept",
+        "They are then spared from supporting any new hardware"
+      ],
+      "why": "A familiar interface costs users little to try. It also guards against the kind of split there once was between two earlier packages.",
+      "quotes": [
+        "Such libraries often mimic the NumPy API, because this lowers the barrier to entry for newcomers and provides the wider community with a stable array programming interface.",
+        "This, in turn, prevents disruptive schisms such as the divergence between Numeric and Numarray."
+      ]
+    },
+    {
+      "id": "dispatch",
+      "kind": "passage",
+      "ask": "A program calls NumPy’s mean function on a Dask array, which follows the protocols. What happens?",
+      "options": [
+        "NumPy hands the work to Dask and a Dask array comes back",
+        "NumPy first gathers all the data into one of its own arrays",
+        "Python stops with an error because the types do not match",
+        "Dask turns the call into a loop over every single element"
+      ],
+      "why": "The call is passed back to the library that made the array, which knows how its data are spread out. So the same line of code works on both kinds of array.",
+      "quotes": ["NumPy, in turn, dispatches operations to the originating library, as required."]
+    },
+    {
+      "id": "argument",
+      "kind": "argument",
+      "ask": "Put the story that the paper tells in order.",
+      "steps": [
+        "Two array packages that differed divided users until one library joined them",
+        "That shared array then became the base for much of scientific Python",
+        "Later, data and processors went beyond what its in-memory design could reach",
+        "New array libraries arose to fill the gap, many copying its interface",
+        "NumPy then added protocols so that one program could run on those arrays"
+      ],
+      "why": "Each stage sets up the next: the union made a base, the base met limits, the limits brought new libraries, and the protocols answer them.",
+      "quotes": [
+        "in 2005 NumPy emerged as a ‘best of both worlds’ unification7",
+        "NumPy is the foundation upon which the scientific Python ecosystem is constructed.",
+        "Owing to its in-memory data model, NumPy is currently unable to directly utilize such storage and specialized hardware.",
+        "The community’s efforts to fill this gap led to a proliferation of new array implementations.",
+        "To facilitate this interoperability, NumPy provides ‘protocols’ (or contracts of operation), that allow for specialized arrays to be passed to NumPy functions"
+      ]
+    },
+    {
+      "id": "evidence",
+      "kind": "claims",
+      "ask": "Match each claim with what the paper offers in support of it.",
+      "pairs": [
+        ["Array code can be much shorter than code in C", "One expression can stand for many tens of lines"],
+        ["It serves front-line research", "It held the data at every step of imaging a black hole"],
+        ["Its good working habits have spread", "An award to Astropy praised how it trained junior scientists"],
+        ["The project is no longer run informally", "It now has a roadmap and formal governance"],
+        ["Its future is not secured by code alone", "It will need steady funding and new contributors"]
+      ],
+      "why": "The claims cover what the arrays let a programmer do, where they are used, what grew around them and what keeps the project going.",
+      "quotes": [
+        "This means that operations that would take many tens of lines to express in languages such as C can often be implemented as a single, clear Python expression.",
+        "NumPy arrays are used to store and manipulate numerical data at every step in the processing chain",
+        "“The Astropy Project has provided hundreds of junior scientists with experience in professional-standard software development practices",
+        "NumPy now has a roadmap and a process for proposing and discussing large changes.",
+        "although to do so will require sustained funding from government, academia and industry."
+      ]
+    },
+    {
+      "id": "limits",
+      "kind": "limits",
+      "ask": "Which of these can NumPy’s own arrays do, and which calls on another library’s arrays?",
+      "groups": {
+        "NumPy’s own arrays": [
+          "Hold numbers of one type in the memory of one machine",
+          "Give a part of an array without copying its data"
+        ],
+        "Another library’s arrays": [
+          "Spread data too large for one machine over several",
+          "Run a calculation on a graphics processor",
+          "Name the dimensions of an array instead of numbering them"
+        ]
+      },
+      "why": "NumPy’s arrays are held in memory, worked on by the central processor and addressed by position. Libraries such as Dask, CuPy and xarray supply the rest, and the protocols let them be used through NumPy’s functions.",
+      "quotes": [
+        "NumPy provides in-memory, multidimensional, homogeneously typed (that is, single-pointer and strided) arrays on CPUs.",
+        "Owing to its in-memory data model, NumPy is currently unable to directly utilize such storage and specialized hardware.",
+        "Distributed arrays are made possible that way by Dask",
+        "indexing that retrieves a subarray returns a ‘view’ on the original array"
+      ]
+    }
+  ]
+}

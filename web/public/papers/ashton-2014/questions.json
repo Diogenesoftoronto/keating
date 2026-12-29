@@ -1,0 +1,432 @@
+{
+	"version": 1,
+	"slug": "ashton-2014",
+	"questions": [
+		{
+			"id": "guess",
+			"kind": "predict",
+			"question": {
+				"id": "guess",
+				"prompt": "The hollows in the silt are taken to be footprints about a million years old. Who do you expect the authors to say made them?",
+				"explanation": "The lengths of the clearest prints run from a small child’s foot to an adult’s, and suggest a group of adults and young of perhaps five or more. Nothing shows that they were hunting.",
+				"level": "analysis",
+				"kind": "multiple_choice",
+				"choices": [
+					{
+						"id": "a",
+						"label": "A party of grown hunters on the move"
+					},
+					{
+						"id": "b",
+						"label": "One adult who crossed the mud alone"
+					},
+					{
+						"id": "c",
+						"label": "A few people of different ages"
+					},
+					{
+						"id": "d",
+						"label": "A large band of many dozens of people"
+					}
+				],
+				"correctAnswer": "c"
+			},
+			"passages": [
+				{
+					"page": 7,
+					"quote": "Print lengths vary from ca. 140 to 260 mm, indicating that they were made by several people of different ages."
+				}
+			]
+		},
+		{
+			"id": "survival",
+			"kind": "passage",
+			"section": 1,
+			"question": {
+				"id": "survival",
+				"prompt": "Where would a footprint have the best chance of lasting for a very long time?",
+				"explanation": "The ground must be soft enough to take a mark, quiet enough not to wear it away, and it must be covered quickly. Firm ground takes no print and runny mud cannot hold one.",
+				"level": "comprehension",
+				"kind": "multiple_choice",
+				"choices": [
+					{
+						"id": "a",
+						"label": "Wet runny mud at the edge of a fast and rising river"
+					},
+					{
+						"id": "b",
+						"label": "Firm dry ground that stays open to the air for many years"
+					},
+					{
+						"id": "c",
+						"label": "Soft mud by calm water that soon lays more silt on top"
+					},
+					{
+						"id": "d",
+						"label": "Loose sand on a beach where strong waves break each day"
+					}
+				],
+				"correctAnswer": "c"
+			},
+			"passages": [
+				{
+					"page": 1,
+					"quote": "The preservation of a footprint requires the combination of soft sediments to allow an imprint to be made, a low-energy environment in which minimal erosion of the imprinted surface takes place and rapid burial of the surface"
+				}
+			]
+		},
+		{
+			"id": "modern",
+			"kind": "passage",
+			"section": 3,
+			"question": {
+				"id": "modern",
+				"prompt": "Someone suggests that people walking the beach that spring made the hollows. What is the authors’ answer?",
+				"explanation": "The layers have been pressed tight and hold little water, so a foot today leaves no mark in them. Sizes would not settle it, since the hollows fall within human foot sizes.",
+				"level": "comprehension",
+				"kind": "multiple_choice",
+				"choices": [
+					{
+						"id": "a",
+						"label": "Fresh prints would all point in one straight line"
+					},
+					{
+						"id": "b",
+						"label": "The silt is now too firm to take a fresh footprint"
+					},
+					{
+						"id": "c",
+						"label": "The beach was closed to walkers while they worked"
+					},
+					{
+						"id": "d",
+						"label": "Modern feet are far larger than any of the hollows"
+					}
+				],
+				"correctAnswer": "b"
+			},
+			"passages": [
+				{
+					"page": 7,
+					"quote": "A recent origin for these features from human or animal activity can be excluded as the exposed sediments are compacted, have low moisture content and are therefore too firm to preserve recent imprints."
+				}
+			]
+		},
+		{
+			"id": "record",
+			"kind": "passage",
+			"section": 2,
+			"question": {
+				"id": "record",
+				"prompt": "The surface was destroyed within weeks. What let the authors measure the prints afterwards?",
+				"explanation": "Tide, sand and rain left no time for measuring by hand. Photographs from many positions could be taken quickly and processed later. A later laser scan found the shapes already badly worn.",
+				"level": "comprehension",
+				"kind": "multiple_choice",
+				"choices": [
+					{
+						"id": "a",
+						"label": "A block of the silt that was cut out and taken to a museum"
+					},
+					{
+						"id": "b",
+						"label": "Tape measurements taken of every print on the beach"
+					},
+					{
+						"id": "c",
+						"label": "A model in three dimensions built from many photographs"
+					},
+					{
+						"id": "d",
+						"label": "Plaster casts that were poured into each of the hollows"
+					}
+				],
+				"correctAnswer": "c"
+			},
+			"passages": [
+				{
+					"page": 4,
+					"quote": "This method uses digital photographs taken from multiple positions around and above a subject, which are then processed to produce a 3D record of the surface"
+				},
+				{
+					"page": 4,
+					"quote": "Fieldmeasurement of the hollows was not possible because of the time constraints"
+				}
+			]
+		},
+		{
+			"id": "height",
+			"kind": "passage",
+			"section": 3,
+			"question": {
+				"id": "height",
+				"prompt": "Using the paper’s ratio, how tall would you take the maker of a print 150 mm long to have been?",
+				"explanation": "Foot length is taken to be 0.15 of height, so height is the length divided by 0.15: 150 mm gives 1000 mm. It is a rough guide, since a print is not exactly as long as the foot.",
+				"level": "comprehension",
+				"kind": "multiple_choice",
+				"choices": [
+					{
+						"id": "a",
+						"label": "About 1.0 metres"
+					},
+					{
+						"id": "b",
+						"label": "About 2.2 metres"
+					},
+					{
+						"id": "c",
+						"label": "About 1.5 metres"
+					},
+					{
+						"id": "d",
+						"label": "About 0.7 metres"
+					}
+				],
+				"correctAnswer": "a"
+			},
+			"passages": [
+				{
+					"page": 10,
+					"quote": "produce a mean ratio of 0.15 for foot length:stature"
+				},
+				{
+					"page": 10,
+					"quote": "Although there will be variation between foot and footprint length"
+				}
+			]
+		},
+		{
+			"id": "direction",
+			"kind": "passage",
+			"section": 3,
+			"question": {
+				"id": "direction",
+				"prompt": "Far more prints could be used to tell the line a foot lay along than to tell which way it was going. Why?",
+				"explanation": "A long hollow shows an axis but not which end is the toe. Only where the arch or the ends could be made out was a direction given. Depths could not be measured at all.",
+				"level": "comprehension",
+				"kind": "multiple_choice",
+				"choices": [
+					{
+						"id": "a",
+						"label": "Which way needs at least two prints from the same person"
+					},
+					{
+						"id": "b",
+						"label": "Which way needs the depth of each print to be measured"
+					},
+					{
+						"id": "c",
+						"label": "Which way needs the front of the foot told from the back"
+					},
+					{
+						"id": "d",
+						"label": "Which way needs a print made by someone who was running"
+					}
+				],
+				"correctAnswer": "c"
+			},
+			"passages": [
+				{
+					"page": 10,
+					"quote": "In 29 cases where the arch and the front/back of the foot can be identified, the direction of movement can also be assessed"
+				}
+			]
+		},
+		{
+			"id": "species",
+			"kind": "passage",
+			"section": 4,
+			"question": {
+				"id": "species",
+				"prompt": "Can the estimated heights alone tell us which kind of human made the prints?",
+				"explanation": "The adult heights lie within the range of Homo antecessor, but also of Homo heidelbergensis and Neanderthals. The case for Homo antecessor also leans on age: it is the only kind known in western Europe from about then.",
+				"level": "comprehension",
+				"kind": "multiple_choice",
+				"choices": [
+					{
+						"id": "a",
+						"label": "No, they would fit more than one known kind of early human"
+					},
+					{
+						"id": "b",
+						"label": "Yes, the tallest print is too large for any later kind of human"
+					},
+					{
+						"id": "c",
+						"label": "Yes, only one known kind of early human was ever that tall"
+					},
+					{
+						"id": "d",
+						"label": "No, the heights fit none of the kinds that are known from fossils"
+					}
+				],
+				"correctAnswer": "a"
+			},
+			"passages": [
+				{
+					"page": 11,
+					"quote": "The adult stature estimates fall within the range of Homo antecessor [41] but also of Homo heidelbergensis and early and late Neanderthals"
+				},
+				{
+					"page": 1,
+					"quote": "The only known species in western Europe of a similar age is Homo antecessor"
+				}
+			]
+		},
+		{
+			"id": "argument",
+			"kind": "argument",
+			"question": {
+				"id": "argument",
+				"prompt": "Put the argument of the paper in order.",
+				"explanation": "Something odd is noticed, the other causes are set aside, the idea of footprints is tested, and only then can the prints be read for who walked and where.",
+				"level": "analysis",
+				"kind": "ordering",
+				"items": [
+					"From the sizes and headings the authors describe a group on the move",
+					"Their shapes and sizes match human feet, with arches and toes in places",
+					"So they are recorded and measured to test if they are footprints",
+					"One layer of old silt carries hollows unlike the layers around it",
+					"Neither moving water nor anything recent explains them"
+				],
+				"correctAnswers": [
+					"One layer of old silt carries hollows unlike the layers around it",
+					"Neither moving water nor anything recent explains them",
+					"So they are recorded and measured to test if they are footprints",
+					"Their shapes and sizes match human feet, with arches and toes in places",
+					"From the sizes and headings the authors describe a group on the move"
+				]
+			},
+			"passages": [
+				{
+					"page": 7,
+					"quote": "The marked dissimilarity of Area A to adjacent areas of laminated silts"
+				},
+				{
+					"page": 7,
+					"quote": "Given the similarity of the hollows observed in Area A to Holocene footprint surfaces, the most likely explanation is that the majority of hollows can be interpreted as ancient footprints."
+				},
+				{
+					"page": 7,
+					"quote": "To test this hypothesis, the surface was analysed using vertical images produced from the MIP."
+				}
+			]
+		},
+		{
+			"id": "evidence",
+			"kind": "claims",
+			"question": {
+				"id": "evidence",
+				"prompt": "Match each claim with the kind of evidence behind it.",
+				"explanation": "Age, origin, state of the ground and setting are each read from a different sort of trace.",
+				"level": "comprehension",
+				"kind": "matching",
+				"itemLabel": "Claim",
+				"choiceLabel": "Evidence",
+				"uniqueMatches": true,
+				"items": [
+					"The mud was fairly firm when walked on",
+					"The layers date to the Early Pleistocene",
+					"The climate was on the cool side",
+					"The hollows are not marks left by water"
+				],
+				"choices": [
+					{
+						"id": "a",
+						"label": "Plant remains point to open conifer forest with heath"
+					},
+					{
+						"id": "b",
+						"label": "Remains of living things and the magnetism of the sediments"
+					},
+					{
+						"id": "c",
+						"label": "None of the usual ripples or object marks appear on this surface"
+					},
+					{
+						"id": "d",
+						"label": "The prints are deep and have kept their shape"
+					}
+				],
+				"correctMatches": [
+					"d",
+					"b",
+					"a",
+					"c"
+				],
+				"correctAnswer": "The mud was fairly firm when walked on:d; The layers date to the Early Pleistocene:b; The climate was on the cool side:a; The hollows are not marks left by water:c"
+			},
+			"passages": [
+				{
+					"page": 2,
+					"quote": "This interglacial is dated on the basis of biostratigraphical and palaeomagnetic evidence to the latter part of the Early Pleistocene"
+				},
+				{
+					"page": 7,
+					"quote": "None of these depositional features or surface marks is visible in Area A"
+				},
+				{
+					"page": 7,
+					"quote": "The depth of the imprints is consistent with formation in a soft-stiff muddy substrate, as firm mud does not retain footprint impressions and semi-liquid mud has insufficient strength to retain a clear, undeformed impression"
+				},
+				{
+					"page": 11,
+					"quote": "This vegetation is characteristic of the cooler climate typically found at the beginning or end of an interglacial or during an interstadial period"
+				}
+			]
+		},
+		{
+			"id": "limits",
+			"kind": "limits",
+			"question": {
+				"id": "limits",
+				"prompt": "Which of these do the authors find support for, and which can the prints not settle?",
+				"explanation": "Sizes and headings can be read from the hollows. The sizes also fit other kinds of human, the count of walkers is only a suggestion from worn prints, and nothing measured here shows a purpose.",
+				"level": "analysis",
+				"kind": "classification",
+				"itemLabel": "Statement",
+				"choiceLabel": "What it is",
+				"items": [
+					"What they were going there to do",
+					"Their feet and heights would suit Homo antecessor",
+					"Which species of human they were",
+					"People of more than one size crossed this mud",
+					"Exactly how many people passed",
+					"Those whose direction shows were mostly heading south"
+				],
+				"choices": [
+					{
+						"id": "a",
+						"label": "Supported by the study"
+					},
+					{
+						"id": "b",
+						"label": "Not settled by the prints"
+					}
+				],
+				"correctMatches": [
+					"b",
+					"a",
+					"b",
+					"a",
+					"b",
+					"a"
+				],
+				"correctAnswer": "What they were going there to do:b; Their feet and heights would suit Homo antecessor:a; Which species of human they were:b; People of more than one size crossed this mud:a; Exactly how many people passed:b; Those whose direction shows were mostly heading south:a"
+			},
+			"passages": [
+				{
+					"page": 11,
+					"quote": "but also of Homo heidelbergensis and early and late Neanderthals"
+				},
+				{
+					"page": 7,
+					"quote": "Taking into account slippage and erosion of the footprints, the lengths possibly indicate five individuals."
+				},
+				{
+					"page": 10,
+					"quote": "showing a preferred direction of movement to the south"
+				}
+			]
+		}
+	]
+}

@@ -1,0 +1,191 @@
+{
+  "key": "doi:10.1371/journal.pmed.0020124",
+  "field": "Research methods",
+  "level": 2,
+  "summary": "Studies report a new link, and later studies often fail to find it again. How can that happen so much, when each result passed a statistical test? John Ioannidis builds a simple model of the chance that a claimed finding is true, and works through what raises and lowers it. This is an essay with calculations, not a new experiment.",
+  "before": [
+    "What it means to call a result significant at a p-value below 0.05",
+    "What a false positive is",
+    "How to read a ratio, such as one true link for every thousand false ones"
+  ],
+  "after": [
+    "What the chance that a claim is true depends on, besides its p-value",
+    "What bias means here, and how it differs from bad luck",
+    "Why the same significance test can deserve different trust in different fields",
+    "What researchers and readers can do about it"
+  ],
+  "about": {
+    "who": "John P. A. Ioannidis was at the University of Ioannina School of Medicine in Greece and at Tufts University in Boston when this appeared.",
+    "why": "Findings from clinical trials, from studies of who falls ill and from molecular research were being overturned by later work, and concern was growing that false claims were common. Others had already blamed the habit of treating one significant study as the last word."
+  },
+  "sections": {
+    "Modeling the Framework for False Positive Findings": "Sets up the model: what goes into the chance that a claimed finding is true.",
+    "Bias": "Defines bias and adds it to the model.",
+    "Testing by Several Independent Teams": "Adds the case of many teams working on the same question.",
+    "Corollaries": "Draws six rules of thumb about which fields to trust more and which less.",
+    "Most Research Findings Are False for Most Research Designs and for Most Fields": "Puts numbers into the model for several kinds of study.",
+    "Claimed Research Findings May Often Be Simply Accurate Measures of the Prevailing Bias": "A thought experiment about a field in which there is nothing to find.",
+    "How Can We Improve the Situation?": "Says what might help, and what cannot be known."
+  },
+  "terms": [
+    { "term": "p-value", "meaning": "If there were no real link, the chance of data at least as striking as these. Below 0.05 is often called significant." },
+    { "term": "statistical power", "meaning": "The chance that a study detects a link that is really there." },
+    { "term": "pre-study odds", "meaning": "Before the study is done, the number of real links for each non-existent one among those a field tests." },
+    { "term": "positive predictive value", "meaning": "Of the claims of a link, the share that are true. Shortened to PPV." },
+    { "term": "effect sizes", "meaning": "How large the links or differences are, for instance how much a gene raises the risk of a disease." },
+    { "term": "data dredging", "meaning": "Searching the data in many ways until something passes the significance test." },
+    { "term": "null field", "meaning": "An imagined field in which none of the links being studied is real." }
+  ],
+  "figures": {
+    "Figure 1": "The panels differ in power. Follow one level of bias as the odds before the study rise.",
+    "Figure 2": "Compare the curve for a single study with the curves for many studies of the same question.",
+    "Box 1": "Follow one number through the example: the chance that a given link is real.",
+    "Table 4": "Each row is a kind of study. See what differs between the rows that fare well and badly."
+  },
+  "questions": [
+    {
+      "id": "guess",
+      "kind": "predict",
+      "ask": "The title gives the verdict. But suppose a field gets hot and many teams chase the same questions. What does the author expect for one team’s positive finding?",
+      "options": [
+        "It becomes less likely to be true, as rivals multiply",
+        "It becomes more likely to be true, as rivals keep watch",
+        "It stays as likely as before, as each study stands alone",
+        "It becomes more likely at first and then stays level"
+      ],
+      "why": "With more teams there are more chances for a link that is not there to pass the test, and the team that found something gets the attention. So a single claim is worth less.",
+      "quotes": ["the PPV of isolated findings decreases when many teams of investigators are involved in the same field."]
+    },
+    {
+      "id": "two-fields",
+      "kind": "passage",
+      "ask": "Two fields run studies of the same power and use the same cut-off. One tests well-founded hunches, the other screens thousands of long shots. What follows for a significant result?",
+      "options": [
+        "A result from the screen is far less likely to be true",
+        "Both results are equally likely to be true, as the test is the same",
+        "A result from the screen is more surprising and so more solid",
+        "Neither can be judged until the effect sizes are known"
+      ],
+      "why": "How likely the link was before the study is one of the things that decide whether the claim is true. The same test passed by a long shot leaves it a long shot, though a better one than before.",
+      "quotes": ["the probability that a research finding is indeed true depends on the prior probability of it being true (before doing the study), the statistical power of the study, and the level of statistical significance"]
+    },
+    {
+      "id": "bias",
+      "kind": "passage",
+      "ask": "Which of these is bias in the author’s sense?",
+      "options": [
+        "Trying many subgroups afterwards and reporting the one that works",
+        "Missing a real link because the sample happened to be unlucky",
+        "Finding a false link by chance in a study run without any fault",
+        "Getting a rough estimate from a study that was small but well run"
+      ],
+      "why": "Bias comes from how a study is designed, analysed and reported, and pushes towards findings that should not appear. Chance can mislead even a perfect study, and that is not bias.",
+      "quotes": [
+        "Bias should not be confused with chance variability that causes some findings to be false by chance even though the study design, data, analysis, and presentation are perfect.",
+        "Selective or distorted reporting is a typical form of such bias."
+      ]
+    },
+    {
+      "id": "outcomes",
+      "kind": "passage",
+      "ask": "One set of trials counts deaths. Another scores symptoms on scales that can be built in many ways. Other things equal, which should yield more true findings?",
+      "options": [
+        "The trials of deaths, since they leave far less room to choose",
+        "The trials with scales, which can pick up finer changes",
+        "The trials with scales, which give more chances to find an effect",
+        "Neither, since being randomized protects both of them alike"
+      ],
+      "why": "Freedom in what to measure and how lets a negative result be turned into a positive one. An outcome everyone agrees on closes that door. More chances to find something is the problem, not a strength.",
+      "quotes": [
+        "Flexibility increases the potential for transforming what would be “negative” results into “positive” results",
+        "True findings may be more common when outcomes are unequivocal and universally agreed (e.g., death)"
+      ]
+    },
+    {
+      "id": "null-field",
+      "kind": "passage",
+      "ask": "Picture two fields with nothing real to find. One reports far stronger effects than the other. What does the author say follows?",
+      "options": [
+        "The field with stronger claims has had the worse bias",
+        "The field with stronger claims is closer to a real discovery",
+        "The field with stronger claims has run the larger studies",
+        "Nothing follows, as chance alone sets the size of each"
+      ],
+      "why": "If nothing is there, whatever goes beyond chance was put there by the way the research was done. A bigger claimed effect then means a bigger push.",
+      "quotes": ["It even follows that between “null fields,” the fields that claim stronger effects (often with accompanying claims of medical or public health importance) are simply those that have sustained the worst biases."]
+    },
+    {
+      "id": "large-study",
+      "kind": "passage",
+      "ask": "A funder can pay for one very large study. Where does the author think it is well spent?",
+      "options": [
+        "On a claim that is already fairly likely to be true",
+        "On the longest shot in the field, to catch a surprise",
+        "On the drug whose maker plans to promote it most",
+        "On a narrow point that bears on no other question"
+      ],
+      "why": "Where the odds are already good, a significant result can bring near certainty. Large studies cannot be run for millions of questions, and one chosen to help sell a drug is called largely wasted.",
+      "quotes": ["Large-scale evidence should be targeted for research questions where the pre-study probability is already considerably high"]
+    },
+    {
+      "id": "argument",
+      "kind": "argument",
+      "ask": "Put the argument of the essay in order.",
+      "steps": [
+        "Whether a claim is true depends on its odds beforehand, on power and on the cut-off",
+        "Bias and many competing teams pull that chance down further",
+        "Put together for common kinds of study, the chance is often below one half",
+        "So in a field with nothing to find, the claims would only measure its bias",
+        "Readers should then weigh the prior odds and all the evidence, not one p-value"
+      ],
+      "why": "The bare model comes first, then what worsens it, then the numbers for real kinds of study. The thought about empty fields and the advice rest on those.",
+      "quotes": [
+        "the probability that a research finding is indeed true depends on the prior probability of it being true",
+        "bias and the extent of repeated independent testing by different teams of investigators around the globe may further distort this picture",
+        "In the described framework, a PPV exceeding 50% is quite difficult to get.",
+        "The extent that observed findings deviate from what is expected by chance alone would be simply a pure measure of the prevailing bias.",
+        "Finally, instead of chasing statistical significance, we should improve our understanding of the range of R values"
+      ]
+    },
+    {
+      "id": "reasons",
+      "kind": "claims",
+      "ask": "Match each claim with the reason the essay gives for it.",
+      "pairs": [
+        ["Fields with small studies have fewer true findings", "A small sample often misses links that are really there"],
+        ["Screening huge numbers of links does badly", "Very few of the things tested can be real"],
+        ["Free choice of methods lowers trust", "A negative result can be turned into a positive one"],
+        ["Strong interests in a field lower trust", "They push results and reports in a favoured direction"]
+      ],
+      "why": "Each rule works through a different part of the model: power, the odds before the study, or bias. Flexibility and interests both act through bias, but by different routes.",
+      "quotes": [
+        "Small sample size means smaller power and, for all functions above, the PPV for a true research finding decreases",
+        "research findings are more likely true in confirmatory designs, such as large phase III randomized controlled trials, or meta-analyses thereof, than in hypothesis-generating experiments.",
+        "Flexibility increases the potential for transforming what would be “negative” results into “positive” results",
+        "Such nonfinancial conflicts may also lead to distorted reported results and interpretations."
+      ]
+    },
+    {
+      "id": "limits",
+      "kind": "limits",
+      "ask": "Which of these does the essay work out from its model, and which would it take other work to know?",
+      "groups": {
+        "The model says this": [
+          "A significant result can still be more likely false than true",
+          "Added bias lowers the chance that a claim is true",
+          "One hit among many teams counts for less"
+        ],
+        "It takes other work to know": [
+          "What the odds before a study really are in your field",
+          "Which particular published finding is false",
+          "Whether famous old findings would pass a large new test"
+        ]
+      },
+      "why": "The model says how the chance behaves once you feed it odds, power and bias. It cannot supply those numbers for a real field or judge a single paper, and about old classics the author only voices a suspicion.",
+      "quotes": [
+        "it is unavoidable that one should make approximate assumptions on how many relationships are expected to be true among those probed across the relevant research fields and research designs.",
+        "I suspect several established “classics” will fail the test"
+      ]
+    }
+  ]
+}

@@ -1,0 +1,247 @@
+{
+	"version": 1,
+	"slug": "becker-2025",
+	"about": {
+		"who": "Joel Becker, Nate Rush, Beth Barnes and David Rein work at METR, short for Model Evaluation & Threat Research. Becker and Rush contributed equally.",
+		"why": "AI systems did well on software tests and in laboratory tasks, but those tasks were mostly small and self-contained. Earlier studies in real workplaces counted output that AI can swell without more work being done. The authors saw software as a key place to watch what AI can do, and wanted a measure of time on real tasks."
+	},
+	"sections": [
+		{
+			"title": "Abstract",
+			"page": 1
+		},
+		{
+			"title": "Introduction",
+			"number": "1",
+			"page": 1,
+			"says": "Says why benchmarks and earlier field studies leave the question open, and what this study does differently."
+		},
+		{
+			"title": "Methodology",
+			"number": "2",
+			"page": 4,
+			"says": "Describes the developers and their projects, how tasks were listed and assigned, what the tools were and what was recorded."
+		},
+		{
+			"title": "Results",
+			"number": "3",
+			"page": 8,
+			"says": "Reports the measured effect, sets it beside what developers and experts forecast, shows where the time went and examines possible causes."
+		},
+		{
+			"title": "Discussion",
+			"number": "4",
+			"page": 10,
+			"says": "Says what the authors think the result shows and warns against stretching it."
+		},
+		{
+			"title": "Notes and references",
+			"page": 12,
+			"back": true
+		},
+		{
+			"title": "Extended Discussion",
+			"number": "B",
+			"page": 17,
+			"says": "Lists readings of the study that its evidence does not support and compares it with other studies."
+		},
+		{
+			"title": "Factor Analysis",
+			"number": "C",
+			"page": 18,
+			"says": "Goes through each possible cause of the result and weighs the evidence for and against it."
+		},
+		{
+			"title": "Empirical Strategy",
+			"number": "D",
+			"page": 28,
+			"says": "Sets out the statistical model, the intervals around the estimates and checks on both."
+		},
+		{
+			"title": "Open-Source Development and AI Tooling Primers",
+			"number": "F",
+			"page": 35,
+			"says": "Explains how open-source projects work and what the AI tools do."
+		},
+		{
+			"title": "Recruitment and Onboarding",
+			"number": "G",
+			"page": 37,
+			"says": "Gives the messages, instructions, training and questions used with the developers, and describes who they were."
+		}
+	],
+	"terms": [
+		{
+			"term": "repository",
+			"meaning": "The store of a software project's code and its history of changes.",
+			"page": 4
+		},
+		{
+			"term": "issue",
+			"meaning": "A written task on a project, such as a bug to fix or a feature to add. It is the unit that was randomized here.",
+			"page": 4
+		},
+		{
+			"term": "pull request",
+			"meaning": "A proposed change to a project, sent for another developer to review before it is merged.",
+			"page": 3
+		},
+		{
+			"term": "Cursor Pro",
+			"meaning": "A code editor with AI built in: a chat, and an agent that can edit files and run commands.",
+			"page": 1
+		},
+		{
+			"term": "slowdown",
+			"meaning": "The authors' word for tasks taking longer when AI was allowed than when it was not.",
+			"page": 1
+		},
+		{
+			"term": "experimental artifact",
+			"meaning": "A result produced by the way the study was set up, not by the thing being studied.",
+			"page": 1
+		},
+		{
+			"term": "tacit",
+			"meaning": "Known from experience but not written down, as much knowledge of an old project is.",
+			"page": 20
+		},
+		{
+			"term": "greenfield",
+			"meaning": "A project started from nothing, with no old code to fit into.",
+			"page": 12
+		}
+	],
+	"figures": [
+		{
+			"label": "Figure 1",
+			"page": 2,
+			"says": "See who forecast what, and at which moment, before comparing it with what was measured."
+		},
+		{
+			"label": "Figure 2",
+			"page": 4,
+			"says": "Find the point where tasks are assigned by chance and what had already been written down by then."
+		},
+		{
+			"label": "Figure 3",
+			"page": 5
+		},
+		{
+			"label": "Figure 4",
+			"page": 8
+		},
+		{
+			"label": "Figure 5",
+			"page": 9,
+			"says": "Each curve shows the share of tasks done within a given time. Compare them at short and at long tasks."
+		},
+		{
+			"label": "Figure 6",
+			"page": 10,
+			"says": "Compare how working time is divided in the two conditions. These are shares, not minutes."
+		},
+		{
+			"label": "Table 1",
+			"page": 11,
+			"says": "The possible causes, grouped by how much evidence there is. Keep the marks apart from the verdicts."
+		},
+		{
+			"label": "Table 2",
+			"page": 17,
+			"says": "Claims the authors say they do not support. Check your own summary of the paper against this list."
+		},
+		{
+			"label": "Table 3",
+			"page": 18
+		},
+		{
+			"label": "Figure 7",
+			"page": 19
+		},
+		{
+			"label": "Figure 8",
+			"page": 21
+		},
+		{
+			"label": "Figure 9",
+			"page": 22
+		},
+		{
+			"label": "Figure 10",
+			"page": 23
+		},
+		{
+			"label": "Figure 11",
+			"page": 24
+		},
+		{
+			"label": "Figure 12",
+			"page": 24
+		},
+		{
+			"label": "Figure 13",
+			"page": 27
+		},
+		{
+			"label": "Figure 14",
+			"page": 29
+		},
+		{
+			"label": "Figure 15",
+			"page": 29
+		},
+		{
+			"label": "Table 4",
+			"page": 31
+		},
+		{
+			"label": "Table 5",
+			"page": 31
+		},
+		{
+			"label": "Figure 16",
+			"page": 32
+		},
+		{
+			"label": "Figure 17",
+			"page": 32
+		},
+		{
+			"label": "Figure 18",
+			"page": 33
+		},
+		{
+			"label": "Figure 19",
+			"page": 33
+		},
+		{
+			"label": "Figure 20",
+			"page": 34
+		},
+		{
+			"label": "Figure 21",
+			"page": 34
+		},
+		{
+			"label": "Table 6",
+			"page": 34
+		},
+		{
+			"label": "Figure 22",
+			"page": 35
+		},
+		{
+			"label": "Figure 23",
+			"page": 35
+		},
+		{
+			"label": "Table 7",
+			"page": 46
+		},
+		{
+			"label": "Table 8",
+			"page": 46
+		}
+	]
+}

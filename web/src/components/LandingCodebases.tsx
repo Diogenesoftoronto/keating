@@ -1,7 +1,7 @@
 import { Suspense, useEffect, useRef, useState } from "react";
 import { lazyChunk } from "../lib/lazy-chunk";
 import { CodeSpans } from "./lesson/CodeSpans";
-import { LandingRepository } from "./LandingRepository";
+import { LandingAddress } from "./LandingAddress";
 import { courseUnits, FLASK } from "./landing-codebase";
 import "./landing-codebases.css";
 
@@ -55,7 +55,7 @@ export function LandingCodebases() {
     </ul>
     <div className="lp-first-turn lp-codebase-yours" id="your-codebase">
       <h3>Whose code do you have to read?</h3>
-      <LandingRepository source="map" label="Address of the repository" />
+      <LandingAddress kind="repository" source="codebases" label="Address of the repository" />
     </div>
     <p className="lp-codebase-credit"><a href={github}>Flask</a> is © 2010 Pallets, under the <a href={`${github}/blob/${FLASK.commit}/LICENSE.txt`}>BSD 3-Clause licence</a>, shown as it was at commit {FLASK.commit.slice(0, 7)}. The Pallets project has no part in Keating.</p>
   </section>;

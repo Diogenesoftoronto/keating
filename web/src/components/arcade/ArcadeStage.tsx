@@ -10,6 +10,7 @@ import BookmothBoard from "./bookmoth/BookmothBoard";
 import { Effects } from "./effects";
 import MisprintBoard from "./misprint/MisprintBoard";
 import TraceBoard from "./trace/TraceBoard";
+import { Vignette } from "./vignettes";
 
 const BOARDS: Record<ArcadeGameId, (props: BoardProps) => ReactNode> = { trace: TraceBoard, misprint: MisprintBoard, bookmoth: BookmothBoard };
 /** What a mistake costs in each game, and how it is drawn. */
@@ -49,16 +50,18 @@ export function ArcadeStage({ game, content, seed, level, timed, onTimed, calm, 
   const [hud, setHud] = useState<GameHud | null>(null);
   const [spoken, setSpoken] = useState({ text: "", turn: 0 });
   const [effects] = useState(() => new Effects());
-  const stage = useRef<HTMLElement>(null), board = useRef<HTMLDivElement>(null), canvas = useRef<HTMLCanvasElement>(null), first = useRef<HTMLButtonElement>(null);
+  const stage = useRef<HTMLElement>(null), canvas = useRef<HTMLCanvasElement>(null), first = useRef<HTMLButtonElement>(null);
   const standing = useRef<(() => GameSummary) | null>(null);
   const ended = useRef(false);
   const clocked = game !== "bookmoth";
 
-  effects.calm = calm;
+  const running = phase === "play";
+  effects.calm = calm || !running;
   useLayoutEffect(() => {
-    effects.attach(canvas.current, board.current);
-    return () => effects.attach(null, null);
-  }, [effects]);
+    if (calm || !running) return;
+    effects.attach(canvas.current);
+    return () => effects.attach(null);
+  }, [effects, calm, running]);
 
   const start = () => { setCount(3); setPhase("count"); };
   const go = () => { playCue(`arcade.${game}.start`); setPhase("play"); };
@@ -112,22 +115,26 @@ export function ArcadeStage({ game, content, seed, level, timed, onTimed, calm, 
     return () => window.removeEventListener("keydown", onKey, true);
   });
 
-  const running = phase === "play";
   return <section ref={stage} className="arc-stage" data-game={game} data-phase={phase} tabIndex={-1} aria-label={info.name}>
     <Hud game={game} name={info.name} hud={hud}>
       <button type="button" className="arc-icon" aria-label="Pause" disabled={phase !== "play" && phase !== "count"} onClick={pause} data-glyph-host><KeatingGlyph name="pause" size={16} /></button>
       {onFill && <button type="button" className="arc-icon" aria-label={filled ? "Back to the page" : "Fill the window"} aria-pressed={filled} onClick={onFill} data-glyph-host><KeatingGlyph name={filled ? "collapse" : "expand"} size={16} /></button>}
     </Hud>
     <div className="arc-field">
-      <div ref={board} className="arc-board" inert={!running} data-covered={!running || undefined}>
+      <div className="arc-board" inert={!running} data-covered={!running || undefined}>
         <Board key={`${seed}-${timed}`} content={content} seed={seed} level={level} running={running} timed={timed || !clocked} calm={calm} effects={effects}
           onHud={setHud} onEnd={finish} say={say} standing={standing} />
       </div>
-      <canvas ref={canvas} className="arc-sparks" aria-hidden="true" />
+      {running && !calm && <canvas ref={canvas} className="arc-sparks" aria-hidden="true" />}
       {phase === "count" && <div className="arc-cover"><span key={count} className="arc-count" role="status">{count}</span></div>}
       {phase === "ready" && <div className="arc-cover"><div className="arc-card" role="group" aria-labelledby="arc-ready">
-        <h2 id="arc-ready">{info.name}</h2>
-        <p className="arc-card-from">On <GameText text={content.title} /></p>
+        <header className="arc-title">
+          <Vignette game={game} />
+          <div>
+            <h2 id="arc-ready">{info.name}</h2>
+            <p className="arc-card-from">On <GameText text={content.title} /></p>
+          </div>
+        </header>
         <Rules rules={info.rules} />
         {clocked && <ClockSwitch timed={timed} onTimed={onTimed} />}
         <div className="arc-row">
@@ -136,7 +143,10 @@ export function ArcadeStage({ game, content, seed, level, timed, onTimed, calm, 
         </div>
       </div></div>}
       {phase === "paused" && <div className="arc-cover"><div className="arc-card" role="group" aria-labelledby="arc-paused">
-        <h2 id="arc-paused">Paused</h2>
+        <header className="arc-title">
+          <Vignette game={game} />
+          <h2 id="arc-paused">Paused</h2>
+        </header>
         <Rules rules={info.rules} />
         <div className="arc-row">
           <button ref={first} type="button" className="arc-key" data-primary onClick={start}>Resume</button>

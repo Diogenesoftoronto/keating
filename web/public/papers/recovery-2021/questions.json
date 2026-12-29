@@ -1,0 +1,444 @@
+{
+	"version": 1,
+	"slug": "recovery-2021",
+	"questions": [
+		{
+			"id": "guess",
+			"kind": "predict",
+			"question": {
+				"id": "guess",
+				"prompt": "Azithromycin was added to the usual care of patients in hospital with COVID-19. How do you expect the share who died within 28 days to compare with usual care alone?",
+				"explanation": "About 22 in every 100 died in each group. The interval around the rate ratio, 0.87 to 1.07, leaves little room for a large gain or a large harm.",
+				"level": "analysis",
+				"kind": "multiple_choice",
+				"choices": [
+					{
+						"id": "a",
+						"label": "Higher, as side effects outweighed gains"
+					},
+					{
+						"id": "b",
+						"label": "About the same as with usual care"
+					},
+					{
+						"id": "c",
+						"label": "Lower by a little, but clearly so"
+					},
+					{
+						"id": "d",
+						"label": "Lower, by about a fifth of the deaths"
+					}
+				],
+				"correctAnswer": "b"
+			},
+			"passages": [
+				{
+					"page": 2,
+					"quote": "561 (22%) patients allocated to azithromycin and 1162 (22%) patients allocated to usual care died within 28 days (rate ratio 0·97, 95% CI 0·87–1·07; p=0·50)"
+				}
+			]
+		},
+		{
+			"id": "kept-out",
+			"kind": "passage",
+			"section": 2,
+			"question": {
+				"id": "kept-out",
+				"prompt": "A doctor judges that a patient definitely needs azithromycin for another infection. What happens to that patient in this comparison?",
+				"explanation": "Chance can only be allowed to decide when either result is acceptable. It follows that the trial says nothing about patients whose need, or whose danger, was already clear.",
+				"level": "comprehension",
+				"kind": "multiple_choice",
+				"choices": [
+					{
+						"id": "a",
+						"label": "The patient is left out of the comparison of this drug"
+					},
+					{
+						"id": "b",
+						"label": "The patient is counted with those who get usual care"
+					},
+					{
+						"id": "c",
+						"label": "The patient is placed in the group that gets the drug"
+					},
+					{
+						"id": "d",
+						"label": "The patient is randomised, and the doctor may overrule it"
+					}
+				],
+				"correctAnswer": "a"
+			},
+			"passages": [
+				{
+					"page": 4,
+					"quote": "These patients were excluded from the randomised comparison between azithromycin and usual care."
+				}
+			]
+		},
+		{
+			"id": "masked-stop",
+			"kind": "passage",
+			"section": 2,
+			"question": {
+				"id": "masked-stop",
+				"prompt": "The committee that decided how many patients were enough had not seen any results. What danger does that avoid?",
+				"explanation": "Results wander up and down as patients come in. Someone who can see them might stop at a flattering point, or keep going until one appears.",
+				"level": "comprehension",
+				"kind": "multiple_choice",
+				"choices": [
+					{
+						"id": "a",
+						"label": "Patients leaving the trial once they learn how others fared"
+					},
+					{
+						"id": "b",
+						"label": "Staff recording deaths differently in one of the two groups"
+					},
+					{
+						"id": "c",
+						"label": "Doctors guessing which group their next patient will join"
+					},
+					{
+						"id": "d",
+						"label": "Stopping at a moment when the numbers happen to look good"
+					}
+				],
+				"correctAnswer": "d"
+			},
+			"passages": [
+				{
+					"page": 5,
+					"quote": "the trial steering committee, whose members were unaware of the results of the trial comparisons, determined that sufficient patients should be enrolled"
+				}
+			]
+		},
+		{
+			"id": "crossover",
+			"kind": "passage",
+			"section": 3,
+			"question": {
+				"id": "crossover",
+				"prompt": "Some patients in the usual care group got a drug of the same family anyway, and were still counted as usual care. If the drug did help, how would this change what the trial saw?",
+				"explanation": "About 17 in 100 of the usual care group got a macrolide, against 94 in 100 of the other group. The contrast is still large, but each such patient dilutes it a little. Chance assignment does not undo that.",
+				"level": "comprehension",
+				"kind": "multiple_choice",
+				"choices": [
+					{
+						"id": "a",
+						"label": "The two groups would look further apart than they should"
+					},
+					{
+						"id": "b",
+						"label": "Nothing would change, since chance had divided the groups"
+					},
+					{
+						"id": "c",
+						"label": "The comparison would be void, since the groups had mixed"
+					},
+					{
+						"id": "d",
+						"label": "The two groups would look more alike than they should"
+					}
+				],
+				"correctAnswer": "d"
+			},
+			"passages": [
+				{
+					"page": 6,
+					"quote": "2347 (94%) versus 837 (17%) received any macrolide antibiotic"
+				},
+				{
+					"page": 8,
+					"quote": "Following random assignment, 17% of patients in the usual care group were given azithromycin or another macrolide antibiotic."
+				}
+			]
+		},
+		{
+			"id": "open",
+			"kind": "passage",
+			"section": 4,
+			"question": {
+				"id": "open",
+				"prompt": "Doctors and patients knew who got the drug. Why does that matter little for the main outcome?",
+				"explanation": "Knowing the treatment can sway a judgement, such as how ill someone seems. A death is not a judgement, and it was checked against routine health records for both groups.",
+				"level": "comprehension",
+				"kind": "multiple_choice",
+				"choices": [
+					{
+						"id": "a",
+						"label": "Those who analysed the data never learned the groups"
+					},
+					{
+						"id": "b",
+						"label": "The drug has no side effects that anyone could notice"
+					},
+					{
+						"id": "c",
+						"label": "Whether a person has died is not open to opinion"
+					},
+					{
+						"id": "d",
+						"label": "Doctors were told to treat both groups in the same way"
+					}
+				],
+				"correctAnswer": "c"
+			},
+			"passages": [
+				{
+					"page": 8,
+					"quote": "the outcomes are unambiguous and were ascertained through linkage to routine health data systems (regardless of treatment allocation"
+				}
+			]
+		},
+		{
+			"id": "bacteria",
+			"kind": "passage",
+			"section": 4,
+			"question": {
+				"id": "bacteria",
+				"prompt": "The drug also kills some bacteria, yet no gain showed from that either. What explanations do the authors leave open?",
+				"explanation": "The trial did not record who had a bacterial infection or which other antibiotics they got. So it cannot choose between there being little to treat and its being treated already.",
+				"level": "comprehension",
+				"kind": "multiple_choice",
+				"choices": [
+					{
+						"id": "a",
+						"label": "The virus may stop antibiotics from acting inside the lungs"
+					},
+					{
+						"id": "b",
+						"label": "The bacteria may already have grown resistant to this drug"
+					},
+					{
+						"id": "c",
+						"label": "The dose may have been too small to reach the patients’ lungs"
+					},
+					{
+						"id": "d",
+						"label": "Few may have had such infections, or other drugs covered them"
+					}
+				],
+				"correctAnswer": "d"
+			},
+			"passages": [
+				{
+					"page": 7,
+					"quote": "This absence of meaningful effect could either reflect the relatively low rate of secondary bacterial infection in COVID-19 or the widespread use of β-lactam or other antibiotics"
+				}
+			]
+		},
+		{
+			"id": "resistance",
+			"kind": "passage",
+			"section": 4,
+			"question": {
+				"id": "resistance",
+				"prompt": "Almost no harm was seen in the patients given the drug. Why do the authors still warn against giving it without a clear reason?",
+				"explanation": "The harm in question falls on people who were never in the trial. The more an antibiotic is used, the more chances bacteria have to adapt, and this one is on a list of those to be used with care.",
+				"level": "comprehension",
+				"kind": "multiple_choice",
+				"choices": [
+					{
+						"id": "a",
+						"label": "It costs too much to give to everyone admitted"
+					},
+					{
+						"id": "b",
+						"label": "Harm to the heart often shows only years later"
+					},
+					{
+						"id": "c",
+						"label": "Wide use can help bacteria grow resistant to it"
+					},
+					{
+						"id": "d",
+						"label": "It blunts the effect of the steroid given with it"
+					}
+				],
+				"correctAnswer": "c"
+			},
+			"passages": [
+				{
+					"page": 7,
+					"quote": "there is a risk of harm at a societal level from widespread use of"
+				},
+				{
+					"page": 8,
+					"quote": "antibiotics that have higher resistance potential and should be prioritised as key targets of antimicrobial stewardship programmes"
+				}
+			]
+		},
+		{
+			"id": "argument",
+			"kind": "argument",
+			"question": {
+				"id": "argument",
+				"prompt": "Put the argument of the paper in order.",
+				"explanation": "A weak basis makes a test needed, the failings of earlier tests set its size, and only its result can carry the advice at the end.",
+				"level": "analysis",
+				"kind": "ordering",
+				"items": [
+					"The trials that tested it in patients were too small to rule out a modest gain",
+					"Hopes for the drug rested mostly on laboratory and observational work",
+					"So a far larger trial let chance decide who got it on top of usual care",
+					"In that trial, deaths and other outcomes were much the same with or without it",
+					"So it should be kept for patients who clearly need an antibiotic"
+				],
+				"correctAnswers": [
+					"Hopes for the drug rested mostly on laboratory and observational work",
+					"The trials that tested it in patients were too small to rule out a modest gain",
+					"So a far larger trial let chance decide who got it on top of usual care",
+					"In that trial, deaths and other outcomes were much the same with or without it",
+					"So it should be kept for patients who clearly need an antibiotic"
+				]
+			},
+			"passages": [
+				{
+					"page": 7,
+					"quote": "this hypothesis has been based on in-vitro, animal, and observational data, with very little evidence of benefit in clinical trials."
+				},
+				{
+					"page": 3,
+					"quote": "however, all were underpowered to exclude moderate but clinically relevant treatment effects."
+				},
+				{
+					"page": 2,
+					"quote": "several possible treatments were compared with usual care in patients admitted to hospital with COVID-19 in the UK"
+				},
+				{
+					"page": 6,
+					"quote": "We observed no significant difference in the proportion of patients who met the primary outcome of 28-day mortality between the two randomised groups"
+				},
+				{
+					"page": 2,
+					"quote": "Azithromycin use in patients admitted to hospital with COVID-19 should be restricted to patients in whom there is a clear antimicrobial indication."
+				}
+			]
+		},
+		{
+			"id": "evidence",
+			"kind": "claims",
+			"question": {
+				"id": "evidence",
+				"prompt": "Match each claim with the evidence the paper gives for it.",
+				"explanation": "Each claim answers one way the comparison could have failed: the groups not differing, patients going missing, a hidden subgroup, too few events, or biased reporting.",
+				"level": "comprehension",
+				"kind": "matching",
+				"itemLabel": "Claim",
+				"choiceLabel": "Evidence",
+				"uniqueMatches": true,
+				"items": [
+					"The two groups really differed in what they received",
+					"The trial was big enough to see a modest gain",
+					"Few patients were lost from view",
+					"The result does not hide a gain in one kind of patient",
+					"Knowing who got the drug did not bend the main outcome"
+				],
+				"choices": [
+					{
+						"id": "a",
+						"label": "Age, sex, illness stage and steroid use made no clear difference"
+					},
+					{
+						"id": "b",
+						"label": "It had 1723 deaths, where earlier trials together had 130"
+					},
+					{
+						"id": "c",
+						"label": "The drug reached 91% of one group and 1% of the other"
+					},
+					{
+						"id": "d",
+						"label": "Deaths are clear and were traced in routine health records"
+					},
+					{
+						"id": "e",
+						"label": "Follow-up forms came back for 97% and 98% of the groups"
+					}
+				],
+				"correctMatches": [
+					"c",
+					"b",
+					"e",
+					"a",
+					"d"
+				],
+				"correctAnswer": "The two groups really differed in what they received:c; The trial was big enough to see a modest gain:b; Few patients were lost from view:e; The result does not hide a gain in one kind of patient:a; Knowing who got the drug did not bend the main outcome:d"
+			},
+			"passages": [
+				{
+					"page": 6,
+					"quote": "2269 (91%) allocated to azithromycin versus 68 (1%) allocated to usual care received at least one dose"
+				},
+				{
+					"page": 6,
+					"quote": "The follow-up form was completed for 2506 (97%) patients in the azithromycin group and 5054 (98%) patients in the usual care group."
+				},
+				{
+					"page": 6,
+					"quote": "We observed similar results across all prespecified subgroups (figure 3"
+				},
+				{
+					"page": 8,
+					"quote": "The RECOVERY trial, with 7763 participants and 1723 deaths in this assessment of azithromycin, is well powered to detect modest treatment benefits"
+				},
+				{
+					"page": 8,
+					"quote": "the outcomes are unambiguous and were ascertained through linkage to routine health data systems"
+				}
+			]
+		},
+		{
+			"id": "limits",
+			"kind": "limits",
+			"question": {
+				"id": "limits",
+				"prompt": "Which of these does the trial show, and which can it not tell?",
+				"explanation": "Only patients admitted to hospital were studied, no virus or infection tests were collected, and those who clearly needed the drug were kept out.",
+				"level": "analysis",
+				"kind": "classification",
+				"itemLabel": "Statement",
+				"choiceLabel": "What it is",
+				"items": [
+					"In hospital patients, adding the drug did not clearly cut deaths",
+					"Whether it helps a patient known to have a bacterial infection",
+					"Whether it changed the amount of virus in the body",
+					"Adding it did not clearly shorten the stay in hospital",
+					"Whether it helps people with mild illness who stay at home"
+				],
+				"choices": [
+					{
+						"id": "a",
+						"label": "The trial shows it"
+					},
+					{
+						"id": "b",
+						"label": "The trial cannot tell"
+					}
+				],
+				"correctMatches": [
+					"a",
+					"b",
+					"b",
+					"a",
+					"b"
+				],
+				"correctAnswer": "In hospital patients, adding the drug did not clearly cut deaths:a; Whether it helps a patient known to have a bacterial infection:b; Whether it changed the amount of virus in the body:b; Adding it did not clearly shorten the stay in hospital:a; Whether it helps people with mild illness who stay at home:b"
+			},
+			"passages": [
+				{
+					"page": 8,
+					"quote": "Although our findings do not address the use of macrolides for the treatment of patients with COVID-19 who had not been admitted to hospital with early, mild disease"
+				},
+				{
+					"page": 8,
+					"quote": "Detailed information on laboratory markers of viral load, inflammatory status, immune response, coexistent bacterial infection, or use of non-macrolide antibiotics was not collected"
+				},
+				{
+					"page": 7,
+					"quote": "Allocation to azithromycin was not associated with reductions in mortality, duration of hospital stay, or the risk of being ventilated or dying for those not on ventilation at baseline."
+				}
+			]
+		}
+	]
+}

@@ -108,7 +108,7 @@ export function Papers() {
 				<OpenPaper /></header>
 			{shelf.entries.length > 0 && <Shelf entries={shelf.entries} forget={setForgetting} />}
 			{index ? <>
-				<header className="pp-list-head"><h2>Papers worth learning from</h2><p>{plural(index.papers.length, "paper")} that are free to read and share, grouped by the question they help to answer. Inside a group, the first is the best one to begin with.</p>
+				<header className="pp-list-head"><h2>Papers worth learning from</h2><p>{plural(index.papers.length, "paper")}, all free to read and share, grouped by the question they help to answer. Inside a group, the first is the best one to begin with.</p>
 					<nav aria-label="Questions"><ul>{groups.map(({ group }) => <li key={group.id}><a href={`#${group.id}`}>{group.question}</a></li>)}</ul></nav>
 					{fields.length > 1 && <div role="group" aria-label="Field">{fields.map(([name, count]) => <Chip as="button" key={name} selected={field === name} count={count} onClick={() => setField(field === name ? undefined : name)}>{name}</Chip>)}</div>}</header>
 				{groups.map(({ group, papers }) => <Group key={group.id} group={group} papers={papers} progress={progress} />)}

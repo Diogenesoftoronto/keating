@@ -341,7 +341,7 @@ export class SacredMenuRenderable extends SelectRenderable {
         buffer.drawText(cell.text, cell.x, y, fg, cell.x >= bar ? band : ground, onBar ? attributes | inverse : attributes);
       }
     }
-    paintThumb(buffer, theme, width - 1, 0, { first: this.firstLine, visible: height, total: lines.length }, ground);
+    paintThumb(buffer, theme, width - 1, 0, { first: this.firstLine, visible: height, total: lines.length });
   }
 
   protected override onMouseEvent(event: MouseEvent): void {

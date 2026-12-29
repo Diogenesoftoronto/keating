@@ -4,12 +4,13 @@
  * It answers only what the text settles. A call it cannot place is left out
  * rather than guessed, because a lesson would teach the guess.
  */
-import { analyseFile, readCode } from "./analyse/index.js";
+import { readCode } from "./analyse/index.js";
 import { headText, type SourceText } from "./analyse/source-text.js";
 import { baseName, directoryOf } from "./classify.js";
 import { GAP } from "./course-types.js";
 import { shortHash } from "./hash.js";
 import { lineAt, splitLines } from "./lex.js";
+import { projectOf, type Declared, type Project } from "./project.js";
 import type { Citation, CodebaseIndex, FileTexts, IndexedFile, IndexedSymbol, QuestionCode } from "./types.js";
 import { MAX_EXCERPT_LINES } from "./validate.js";
 
@@ -23,6 +24,8 @@ export interface Call {
   /** What is called, as it is written there. */
   name: string;
   line: number;
+  /** `new Reader()` creates one, and `<Panel />` renders one. */
+  how: "calls" | "creates" | "renders";
   target: Site;
 }
 
@@ -42,16 +45,33 @@ export interface Body {
   tail: string;
 }
 
-/** Languages in which a method calls its neighbours without naming the object. */
-const IMPLICIT_SELF = new Set(["java", "kotlin", "csharp", "swift", "ruby", "cpp"]);
-const SELF = new Set(["this", "self", "Self", "cls", "$this", "static"]);
-const NOT_CALLS = new Set([
-  "if", "for", "while", "switch", "return", "catch", "function", "func", "fun", "fn", "def", "typeof", "await", "sizeof", "super", "elif", "else", "raise", "throw", "yield",
-  "lambda", "defer", "go", "case", "unless", "until", "async", "import", "require", "using", "foreach", "not", "and", "or", "in",
-]);
 const CONSTRUCTORS = new Set(["constructor", "__init__", "initialize", "init", "__construct", "new"]);
-/** Files a re-exported name is followed through. */
-const MAX_HOPS = 6;
+/** How web frameworks know the functions they hand a request to: by file and name, by what stands above them, or by what they take. */
+const HANDLERS: ReadonlyArray<{ languages: string; path?: RegExp; name?: RegExp; above?: RegExp; head?: RegExp }> = [
+  { languages: "typescript javascript", path: /(?:^|\/)(?:route|\+server)\.[cm]?[jt]sx?$/, name: /^(?:GET|POST|PUT|PATCH|DELETE)$/ },
+  { languages: "typescript javascript", path: /(?:^|\/)routes\/.+\.[jt]sx?$/, name: /^(?:loader|action)$/ },
+  { languages: "typescript javascript", path: /(?:^|\/)pages\/api\/.+\.[jt]sx?$/, name: /^(?:default|handler)$/ },
+  { languages: "typescript", above: /^\s*@(?:Get|Post|Put|Patch|Delete|All)\(/ },
+  { languages: "python", above: /^\s*@[\w.]+\.(?:route|get|post|put|patch|delete)\(/ },
+  { languages: "python", path: /(?:^|\/)views?(?:\.py$|\/)/, head: /\(\s*(?:self\s*,\s*)?request\b/ },
+  { languages: "ruby", path: /(?:^|\/)controllers\//, name: /^(?:index|show|create|update|destroy)$/ },
+  { languages: "php", path: /(?:^|\/)Controllers\//, name: /^(?:index|show|store|update|destroy)$/ },
+  { languages: "go", head: /\bhttp\.ResponseWriter\b|\bgin\.Context\b|\becho\.Context\b|\bfiber\.Ctx\b/ },
+  { languages: "java kotlin", above: /^\s*@(?:Get|Post|Put|Patch|Delete|Request)Mapping\b/ },
+  { languages: "csharp", above: /^\s*\[Http(?:Get|Post|Put|Patch|Delete)\b/ },
+  { languages: "rust", above: /^\s*#\[(?:\w+::)?(?:get|post|put|patch|delete)\(/ },
+];
+/** What the index calls an export that has no name of its own. Elsewhere, and inside a class, "default" is a name like any other. */
+const NAMELESS = "default";
+const SCRIPTS = new Set(["typescript", "javascript", "vue", "svelte", "astro"]);
+/** Files called the same in every folder: the folder says which one is meant. */
+const EVERYWHERE = /^(?:index|main|mod|init|default)$/;
+const TOP_FOLDERS = /^(?:|src|lib|dist|source|app)$/;
+/** Calls that belong to the language or to a test, whoever else has a function of that name. */
+const BUILT_IN = /^(?:print\w*|open|require|import|len|str|int|list|dict|set|map|filter|range|super|assert\w*|describe|it|test|expect|log|eval|exec|run|main|new|if|for|while|switch|function|func|fn|def)$/;
+/** Functions looked through to tell how much work one sets off, and how many calls deep. */
+const MOST_BEHIND = 300;
+const DEEPEST = 8;
 const NO_BODY: [number, number] = [0, 0];
 
 const patterns = new Map<string, RegExp>();
@@ -66,19 +86,28 @@ export function wordOf(name: string): RegExp {
 }
 export const everyWord = (name: string) => new RegExp(wordOf(name).source, "g");
 export const isFunction = (symbol: IndexedSymbol) => symbol.kind === "function" || symbol.kind === "method";
-const isType = (symbol: IndexedSymbol) => symbol.kind === "class" || symbol.kind === "struct" || symbol.kind === "interface" || symbol.kind === "trait" || symbol.kind === "enum";
 
 /** Take a name out of code, comments and strings alike, so nothing on the screen gives it away. */
 export const hide = (text: string, name: string) => text.replace(everyWord(name), GAP);
 
 export class CourseCode {
   readonly files: readonly IndexedFile[];
+  readonly #project: Project;
   readonly #texts: FileTexts;
   readonly #lines = new Map<number, string[] | null>();
   readonly #sources = new Map<number, SourceText | null>();
   readonly #symbols = new Map<number, IndexedSymbol[]>();
-  readonly #taken = new Map<number, Map<string, Site | null>>();
-  readonly #calls = new Map<string, Call[]>();
+  /** The symbols as a course names them, by the ones the project knows, and back. */
+  readonly #shown = new WeakMap<IndexedSymbol, IndexedSymbol>();
+  readonly #written = new WeakMap<IndexedSymbol, IndexedSymbol>();
+  readonly #nameless = new Map<number, string>();
+  readonly #taken = new Map<number, Map<string, Site>>();
+  readonly #calls = new WeakMap<IndexedSymbol, Call[]>();
+  readonly #work = new WeakMap<IndexedSymbol, number>();
+  readonly #called = new Map<number, Map<string, number>>();
+  readonly #packages = new Map<string, number[]>();
+  #declared: Map<string, number> | undefined;
+  #shownOff: Set<string> | undefined;
   readonly #at: Map<string, number>;
   readonly #importers: number[][];
   readonly #modules: number[][];
@@ -86,6 +115,7 @@ export class CourseCode {
 
   constructor(readonly index: CodebaseIndex, texts: FileTexts) {
     this.files = index.files;
+    this.#project = projectOf(index, texts);
     this.#texts = texts;
     this.#at = new Map(index.files.map((file, at) => [file.path, at]));
     this.#importers = index.files.map(() => []);
@@ -125,20 +155,58 @@ export class CourseCode {
     return source;
   }
 
-  /** Every symbol of a file. A large index leaves out comments, then symbols, which the text gives back. */
+  /** Every symbol of a file. An export without a name of its own goes by the name of its file. */
   symbols(file: number): IndexedSymbol[] {
     let symbols = this.#symbols.get(file);
     if (!symbols) {
-      const entry = this.files[file]!;
-      const text = entry.symbolsOmitted || !entry.symbols.some((symbol) => symbol.doc || symbol.signature) ? this.#texts.get(entry.path) : undefined;
-      const uses = new Map(entry.symbols.map((symbol) => [`${symbol.name}:${symbol.line}`, symbol.uses]));
-      symbols = text === undefined ? entry.symbols : analyseFile(entry.path, text).symbols.map((symbol) => {
-        const count = uses.get(`${symbol.name}:${symbol.line}`);
-        return count ? { ...symbol, uses: count } : symbol;
+      const written = this.#project.symbols(file);
+      const unnamed = SCRIPTS.has(this.files[file]!.language ?? "") ? written.find((symbol) => symbol.name === NAMELESS && !symbol.parent) : undefined;
+      const name = unnamed && this.#nameFor(file, written);
+      if (name) this.#nameless.set(file, name);
+      symbols = written.map((symbol) => {
+        const uses = this.#project.uses(file, symbol);
+        const shown = { ...symbol, ...(uses ? { uses } : {}), ...(name && symbol === unnamed ? { name } : {}), ...(name && symbol.parent === NAMELESS ? { parent: name } : {}) };
+        this.#shown.set(symbol, shown);
+        this.#written.set(shown, symbol);
+        return shown;
       });
       this.#symbols.set(file, symbols);
     }
     return symbols;
+  }
+
+  /** What to call an export without a name: `parse` for the one in `parse.js`, and for one in `button/index.js` the folder. */
+  #nameFor(file: number, symbols: readonly IndexedSymbol[]): string {
+    const { path } = this.files[file]!;
+    const base = baseName(path);
+    const stem = base.replace(/\.\w+$/, "") || base;
+    const beside = baseName(directoryOf(path));
+    const name = !EVERYWHERE.test(stem) ? stem : TOP_FOLDERS.test(beside) ? this.index.repo.name : beside;
+    return symbols.some((symbol) => symbol.name === name && !symbol.parent) ? base : name;
+  }
+
+  /** Whether the program declares a name in one place only, so that it says which declaration is meant. */
+  isOnlyOne({ symbol }: Site): boolean {
+    const key = (one: IndexedSymbol) => `${one.parent ?? ""} ${one.name}`;
+    if (!this.#declared) {
+      this.#declared = new Map();
+      this.files.forEach((file, at) => {
+        if (file.category === "source") for (const name of new Set(this.#project.symbols(at).map(key))) this.#declared!.set(name, (this.#declared!.get(name) ?? 0) + 1);
+      });
+    }
+    return (this.#declared.get(key(this.#written.get(symbol) ?? symbol)) ?? 0) <= 1;
+  }
+
+  /** Whether a declaration has no name of its own and goes by that of its file. */
+  isNameless({ file, symbol }: Site): boolean { return !symbol.parent && this.#written.get(symbol)?.name === NAMELESS && this.#nameless.has(file); }
+
+  /** What the export without a name of a file is called here, if it has one. */
+  namelessOf(file: number): string | undefined { this.symbols(file); return this.#nameless.get(file); }
+
+  #site({ file, symbol }: Declared): Site | null {
+    this.symbols(file);
+    const shown = this.#shown.get(symbol);
+    return shown ? { file, symbol: shown } : null;
   }
 
   cite(file: number, startLine: number, endLine: number): Citation | null {
@@ -179,33 +247,39 @@ export class CourseCode {
     return { code: source.code.slice(from, source.lineStarts[symbol.endLine] ?? source.code.length), from };
   }
 
-  /** Where a file's name is declared, following files that only pass it on. */
-  declaration(file: number, name: string, hops = 0): Site | null {
-    const symbols = this.symbols(file).filter((symbol) => symbol.name === name && !symbol.parent && symbol.kind !== "heading");
-    const own = symbols.find((symbol) => symbol.exported) ?? symbols[0];
-    if (own) return { file, symbol: own };
-    if (hops >= MAX_HOPS) return null;
-    for (const edge of this.files[file]!.imports) {
-      if (!edge.names?.includes(name)) continue;
-      const found = this.declaration(edge.to, name, hops + 1);
-      if (found) return found;
-    }
-    return null;
+  /** What a file calls the nameless exports it takes: `const parse = require("./parse")`. */
+  #given(file: number): Array<[local: string, site: Site]> {
+    const facts = this.#project.analysis(file)?.facts.imports ?? [];
+    return this.files[file]!.imports.flatMap((edge) => {
+      const local = edge.names?.length ? undefined : facts.find((fact) => fact.line === edge.line)?.names.find(({ name }) => name === NAMELESS)?.local;
+      const symbol = local && local !== NAMELESS ? this.symbols(edge.to).find((one) => this.isNameless({ file: edge.to, symbol: one })) : undefined;
+      return symbol ? [[local!, { file: edge.to, symbol }] as [string, Site]] : [];
+    });
   }
 
-  /** Names a file takes from others, by the name it calls them; null where two files offer the same one. */
-  taken(file: number): Map<string, Site | null> {
+  /** What a file takes from others, by the name it writes for each. A name that two files offer is left out. */
+  taken(file: number): ReadonlyMap<string, Site> {
     let taken = this.#taken.get(file);
     if (!taken) {
-      taken = new Map();
-      for (const edge of this.files[file]!.imports) for (const name of edge.names ?? []) {
-        const site = this.declaration(edge.to, name);
+      taken = new Map(this.#given(file));
+      const unsure = new Set<string>();
+      for (const [local, { target, certain }] of this.#project.imported(file)) {
+        // `module.name` for what a file reaches through the module.
+        const name = local.slice(local.lastIndexOf(".") + 1);
+        const site = certain ? this.#site(target) : null;
         const known = taken.get(name);
-        if (site) taken.set(name, known === undefined || (known && same(known, site)) ? site : null);
+        if (!site || (known && !same(known, site))) unsure.add(name); else taken.set(name, site);
       }
+      for (const name of unsure) taken.delete(name);
       this.#taken.set(file, taken);
     }
     return taken;
+  }
+
+  /** What a file writes for something it takes: its own name, unless the import gives it another. */
+  #nameIn(file: number, site: Site): string {
+    const names = [...this.taken(file)].flatMap(([name, one]) => same(one, site) ? [name] : []);
+    return names.length && !names.includes(site.symbol.name) ? names[0]! : site.symbol.name;
   }
 
   /** Files that take a declaration by name, tests included, best connected first. */
@@ -221,12 +295,15 @@ export class CourseCode {
       });
     }
     const users = new Map<number, number>();
-    for (const { file, to, line } of this.#takers.get(site.symbol.name) ?? []) {
+    if (this.isNameless(site)) {
+      for (const file of this.#importers[site.file]!) if (this.#given(file).some(([, one]) => same(one, site))) users.set(file, this.files[file]!.imports.find((edge) => edge.to === site.file)!.line);
+    } else for (const { file, to, line } of this.#takers.get(site.symbol.name) ?? []) {
       if (file === site.file || users.has(file)) continue;
-      const declared = to === site.file ? site : this.declaration(to, site.symbol.name);
+      const found = to === site.file ? null : this.#project.declaration(to, site.symbol.name);
+      const declared = to === site.file ? site : found && this.#site(found);
       if (declared && same(declared, site)) users.set(file, line);
     }
-    return [...users].map(([file, line]) => ({ file, line: this.useLine(file, site.symbol.name) ?? line }))
+    return [...users].map(([file, line]) => ({ file, line: this.useLine(file, this.#nameIn(file, site)) ?? line }))
       .sort((a, b) => this.files[b.file]!.rank - this.files[a.file]!.rank || a.file - b.file);
   }
 
@@ -250,108 +327,113 @@ export class CourseCode {
     return first;
   }
 
+  /** A method of a Go type, which any file of its folder may hold. */
+  #beside(file: number, type: string, name: string): Site | null {
+    const folder = directoryOf(this.files[file]!.path);
+    if (!this.#packages.has(folder)) this.#packages.set(folder, this.files.flatMap(({ path, language }, at) => language === "go" && directoryOf(path) === folder ? [at] : []));
+    for (const at of this.#packages.get(folder)!) { const symbol = this.symbols(at).find((one) => one.parent === type && one.name === name && isFunction(one)); if (symbol) return { file: at, symbol }; }
+    return null;
+  }
+
   /** The calls inside a function whose target the text settles, in the order they are written. */
   calls(site: Site): Call[] {
-    const key = `${site.file}:${site.symbol.line}:${site.symbol.name}`;
-    const known = this.#calls.get(key);
+    const known = this.#calls.get(site.symbol);
     if (known) return known;
+    const { file, symbol } = site;
+    const { language } = this.files[file]!;
+    const analysis = this.#project.analysis(file);
     const calls: Call[] = [];
-    this.#calls.set(key, calls);
-    const view = this.masked(site);
-    const source = this.source(site.file);
-    if (!view || !source) return calls;
-    const { code, from } = view;
-    const receivers = this.#receivers(site, code);
-    const bound = boundIn(code);
-    for (const match of code.matchAll(/(?<![\w$.]|::|->)(?:(\$?[A-Za-z_][\w$]*)\s*(\?\.|\.|::|->)\s*)?(#?[A-Za-z_$][\w$]*[!?]?)\s*(?:(?:::)?<[^<>(){};]{0,80}>)?\s*\(/g)) {
-      const [, qualifier, , name] = match as unknown as [string, string | undefined, string | undefined, string];
-      const at = match.index + match[0].lastIndexOf(name);
-      if (NOT_CALLS.has(name) || /\b(?:function|func|fun|fn|def|sub)\s+$/.test(code.slice(Math.max(0, match.index - 12), match.index))) continue;
-      const line = lineAt(source.lineStarts, from + at);
-      if (line === site.symbol.line && name === site.symbol.name) continue;
-      const target = this.#resolve(site, bound, name, qualifier, receivers);
-      // A function declared inside this one is already on the screen.
-      if (target && !(target.file === site.file && target.symbol.line >= site.symbol.line && target.symbol.endLine <= site.symbol.endLine)) calls.push({ name, line, target });
+    this.#calls.set(symbol, calls);
+    if (!analysis?.masked) return calls;
+    const { masked, lineStarts } = analysis;
+    const placed = new Set<number>();
+    /** Each name counts once, whoever found it. A function declared inside this one is already on the screen. */
+    const add = (at: number, call: Omit<Call, "line">) => {
+      if (placed.has(at) || (call.target.file === file && call.target.symbol.line >= symbol.line && call.target.symbol.endLine <= symbol.endLine)) return;
+      placed.add(at);
+      calls.push({ ...call, line: lineAt(lineStarts, at) });
+    };
+    for (const { to, at, how, certain } of this.#project.references(file, this.#written.get(symbol) ?? symbol)) {
+      const target = certain && how !== "uses" ? this.#site(to) : null;
+      // `filter! :before` hands over a name; it does not call `before`.
+      if (!target || how === "uses" || (language === "ruby" && /(?<!:):$/.test(masked.slice(Math.max(0, at - 2), at)))) continue;
+      const written = /^#?[\w$]+/.exec(masked.slice(at, at + 200))?.[0] ?? "";
+      const name = language === "ruby" && /^[!?](?!=)/.test(masked.slice(at + written.length)) ? written + masked[at + written.length] : written;
+      // `Reply{…}` fills in a value; nothing runs.
+      if (how === "creates" && language !== "ruby" && !/^\s*(?:<[^<>(){};]{0,80}>)?\s*\(/.test(masked.slice(at + name.length, at + name.length + 100)) && !/\bnew\s+$/.test(masked.slice(Math.max(0, at - 12), at))) continue;
+      if (name) add(at, { name, how, target });
     }
-    if (source.language === "ruby" && site.symbol.parent) {
-      // Ruby needs no brackets to call a method. Its own name is enough, unless the function binds it, or it differs from another in its last mark only.
-      const methods = this.symbols(site.file).filter((symbol) => symbol.parent === site.symbol.parent && isFunction(symbol));
-      const beside = new Map(methods.filter(({ name }) => name !== site.symbol.name && !methods.some((other) => other.name === `${name}!` || other.name === `${name}?`)).map((symbol) => [symbol.name, symbol]));
-      for (const { 1: name, index } of code.matchAll(/(?<![\w$.@:&])(?:self\.)?([a-z_]\w*[!?]?)(?![\w(:!?]|\s*(?:=(?![=~])|[-+*/|&]{1,2}=))/g)) {
-        const symbol = beside.get(name!);
-        if (symbol && !bound.has(name!)) calls.push({ name: name!, line: lineAt(source.lineStarts, from + index), target: { file: site.file, symbol } });
+    const from = lineStarts[symbol.line - 1]!;
+    const code = masked.slice(from, lineStarts[symbol.endLine] ?? masked.length);
+    // `app, err := NewApp(…)` and then `app.Run(…)`: a method of the type that `NewApp` says it returns.
+    if (language === "go") for (const { 1: local, 2: maker } of code.matchAll(/(?<![\w.])(\w+)\s*,\s*\w+\s*:=\s*(?:\w+\.)?(\w+)\(/g)) {
+      const made = this.taken(file).get(maker!) ?? this.symbols(file).filter((one) => one.name === maker && !one.parent).map((one) => ({ file, symbol: one }))[0];
+      const type = made && /\)\s*\(\s*(?:\w+\s+)?\*?(\w+)\s*,/.exec(made.symbol.signature ?? "")?.[1];
+      if (type) for (const { 1: name, index } of code.matchAll(new RegExp(`(?<![\\w.])${local}\\.(\\w+)\\(`, "g"))) {
+        const target = this.#beside(made.file, type, name!);
+        if (target) add(from + index + local!.length + 1, { name: name!, how: "calls", target });
       }
-      calls.sort((a, b) => a.line - b.line);
     }
+    for (const [local, target] of this.#given(file)) if (isFunction(target.symbol) && wordOf(local).test(code) && !boundIn(code).has(local)) {
+      for (const { index } of code.matchAll(everyWord(local))) if (!/[.#]\s*$/.test(code.slice(Math.max(0, index - 4), index)) && /^\s*\(/.test(code.slice(index + local.length, index + local.length + 20))) add(from + index, { name: local, how: "calls", target });
+    }
+    calls.sort((a, b) => a.line - b.line);
     return calls;
   }
 
-  #resolve(site: Site, bound: ReadonlySet<string>, name: string, qualifier: string | undefined, receivers: ReadonlyMap<string, Site>): Site | null {
-    const { file, symbol } = site;
-    const language = this.files[file]!.language ?? "";
-    const own = this.symbols(file);
-    const method = (owner: Site) => {
-      const found = this.symbols(owner.file).find((one) => one.name === name && one.parent === owner.symbol.name && isFunction(one));
-      return found ? { file: owner.file, symbol: found } : null;
-    };
-    if (qualifier === undefined) {
-      if (bound.has(name)) return null;
-      const top = own.find((one) => one.name === name && !one.parent && (isFunction(one) || isType(one)));
-      if (top) return { file, symbol: top };
-      if (symbol.parent && IMPLICIT_SELF.has(language)) {
-        const beside = own.find((one) => one.name === name && one.parent === symbol.parent && isFunction(one));
-        if (beside) return { file, symbol: beside };
-      }
-      const taken = this.taken(file).get(name) ?? null;
-      return taken && (isFunction(taken.symbol) || isType(taken.symbol)) ? taken : null;
+  /** How much work a function sets off, in lines: its own, and those of what it calls, which count for less the further away they are. */
+  work(site: Site): number {
+    const known = this.#work.get(site.symbol);
+    if (known !== undefined) return known;
+    const seen = new Set([site.symbol]);
+    let total = 0;
+    let front = [site];
+    for (let depth = 0; front.length && depth <= DEEPEST; depth += 1) {
+      total += front.reduce((sum, { symbol }) => sum + Math.min(150, symbol.endLine - symbol.line + 1), 0) * 0.85 ** depth;
+      front = front.flatMap((one) => this.calls(one)).flatMap(({ target }) => {
+        const next = this.entered(target);
+        if (!next || seen.has(next.symbol) || seen.size >= MOST_BEHIND) return [];
+        seen.add(next.symbol);
+        return [next];
+      });
     }
-    if (SELF.has(qualifier) && symbol.parent) return method({ file, symbol: { ...symbol, name: symbol.parent } });
-    const receiver = receivers.get(qualifier);
-    if (receiver) return method(receiver);
-    const type = own.find((one) => one.name === qualifier && isType(one));
-    if (type) return method({ file, symbol: type });
-    const taken = this.taken(file).get(qualifier);
-    if (taken && isType(taken.symbol)) return method(taken);
-    if (bound.has(qualifier)) return null;
-    // `config.load(` where the file imports `config` and takes `load` from it.
-    const lines = this.lines(file);
-    const through = this.files[file]!.imports.filter((edge) => edge.names?.includes(name) && !edge.reference
-      && (wordOf(qualifier).test(lines?.[edge.line - 1] ?? "") || [baseName(this.files[edge.to]!.path).replace(/\.\w+$/, ""), baseName(directoryOf(this.files[edge.to]!.path))].includes(qualifier)));
-    const found = [...new Set(through.map((edge) => this.declaration(edge.to, name)))].filter((one) => one !== null);
-    const [first] = found;
-    return first && found.every((one) => same(one, first)) && (isFunction(first.symbol) || isType(first.symbol)) ? first : null;
+    this.#work.set(site.symbol, total);
+    return total;
   }
 
-  /** Local names whose class the function itself states: `const app = new App()`, `app: App`, `func (s *Server)`. */
-  #receivers({ file, symbol }: Site, code: string): Map<string, Site> {
-    const found = new Map<string, Site>();
-    const types = new Map<string, Site | null>();
-    const typeOf = (name: string): Site | null => {
-      if (!types.has(name)) {
-        const own = this.symbols(file).find((one) => one.name === name && isType(one));
-        const taken = this.taken(file).get(name);
-        types.set(name, own ? { file, symbol: own } : taken && isType(taken.symbol) ? taken : null);
-      }
-      return types.get(name)!;
-    };
-    const add = (name: string | undefined, type: string | undefined) => { const site = name && type ? typeOf(type) : null; if (site) found.set(name!, site); };
-    for (const [, name, type] of code.matchAll(/\b(\w+)\s*(?::[^=;(){}]{1,80})?=\s*(?:await\s+)?new\s+([A-Z]\w*)\s*[(<]/g)) add(name, type);
-    for (const [, name, type] of code.matchAll(/\b(\w+)\s*:\s*&?(?:mut\s+)?([A-Z]\w*)\b(?!\s*[.<:|&[])/g)) add(name, type);
-    if (this.files[file]!.language === "python") for (const [, name, type] of code.matchAll(/^\s*(\w+)\s*(?::[^=\n]{1,80})?=\s*([A-Z]\w*)\(/gm)) add(name, type);
-    if (this.files[file]!.language === "rust") for (const [, name, type] of code.matchAll(/\blet\s+(?:mut\s+)?(\w+)\s*=\s*([A-Z]\w*)::\w+\(/g)) add(name, type);
-    if (this.files[file]!.language === "go") {
-      const receiver = /^\s*func\s*\(\s*(\w+)\s+\*?(\w+)/.exec(code);
-      // Go methods sit beside their type under the type's name, wherever the type itself is declared.
-      if (receiver && symbol.parent) found.set(receiver[1]!, { file, symbol: { ...symbol, name: symbol.parent } });
-      for (const [, name, type] of code.matchAll(/\b(\w+)\s*:=\s*&?([A-Z]\w*)\{/g)) add(name, type);
+  /** In how many places a function is called, going by its name: those in its own file, and the files that take it. */
+  demand({ file, symbol }: Site): number {
+    let called = this.#called.get(file);
+    if (!called) {
+      called = new Map();
+      for (const [, name] of (this.source(file)?.code ?? "").matchAll(/([A-Za-z_$][\w$]*[!?]?)\s*\(/g)) called.set(name!, (called.get(name!) ?? 0) + 1);
+      this.#called.set(file, called);
     }
-    return found;
+    return Math.max(0, (called.get(symbol.name) ?? 0) - 1) + (symbol.uses ?? 0);
+  }
+
+  /** Whether a web framework calls a function with the requests that come in. */
+  answersRequests(site: Site): boolean {
+    const { path, language } = this.files[site.file]!;
+    const name = this.#written.get(site.symbol)?.name ?? site.symbol.name;
+    return HANDLERS.some((sort) => sort.languages.split(" ").includes(language ?? "") && (!sort.path || sort.path.test(path)) && (!sort.name || sort.name.test(name)) && (!sort.head || sort.head.test(this.signature(site)))
+      && (!sort.above || (this.lines(site.file) ?? []).slice(Math.max(0, site.symbol.line - 6), site.symbol.line).some((line) => sort.above!.test(line))));
+  }
+
+  /** Whether the README's code calls a function of this name: that is where its users come in. */
+  isShownOff(name: string): boolean {
+    if (!this.#shownOff) {
+      const readme = this.index.readme && this.file(this.index.readme.path);
+      const text = readme === undefined || readme === null ? "" : (this.lines(readme) ?? []).join("\n");
+      this.#shownOff = new Set([...text.matchAll(/^ {0,3}(```+|~~~+)[^\n]*\n([\s\S]*?)^ {0,3}\1/gm), ...text.matchAll(/(`)([^`\n]+)`/g)].flatMap((block) => [...block[2]!.matchAll(/([A-Za-z_$][\w$]*[!?]?)\s*\(/g)].map((match) => match[1]!)));
+    }
+    return this.#shownOff.has(name) && !BUILT_IN.test(name);
   }
 
   /** The function to step into when a class is called: its constructor, when it writes one. */
   entered({ file, symbol }: Site): Site | null {
     if (isFunction(symbol)) return { file, symbol };
-    const made = this.symbols(file).find((one) => one.parent === symbol.name && CONSTRUCTORS.has(one.name) && one.line >= symbol.line && one.endLine <= symbol.endLine);
+    const made = this.symbols(file).find((one) => one.parent === symbol.name && (CONSTRUCTORS.has(one.name) || one.name === symbol.name) && isFunction(one) && one.line >= symbol.line && one.endLine <= symbol.endLine);
     return made ? { file, symbol: made } : null;
   }
 

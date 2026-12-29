@@ -1,0 +1,108 @@
+{
+	"version": 1,
+	"slug": "kohda-2019",
+	"about": {
+		"who": "Masanori Kohda and colleagues at Osaka City University, with co-authors at universities in Okayama and Bern and at a Max Planck institute in Konstanz.",
+		"why": "No animal outside mammals and one bird had passed the test, though fish do well at other demanding tasks. The journal says that expert reviewers were divided on this report, and it published a second view alongside it."
+	},
+	"sections": [
+		{
+			"title": "Abstract",
+			"page": 1
+		},
+		{
+			"title": "Author summary",
+			"page": 2,
+			"says": "A short plain account of the question."
+		},
+		{
+			"title": "Introduction",
+			"page": 2,
+			"says": "Asks what could count as passing for an animal without hands, and why this fish can be tried."
+		},
+		{
+			"title": "Results and discussion",
+			"page": 4,
+			"says": "Goes through the stages of the test one at a time, then weighs three ways of reading the outcome."
+		},
+		{
+			"title": "Materials and methods",
+			"page": 11,
+			"says": "Covers the fish, the mirror, the marks and the scoring."
+		},
+		{
+			"title": "Notes and references",
+			"page": 14,
+			"back": true
+		}
+	],
+	"terms": [
+		{
+			"term": "mirror self-recognition",
+			"meaning": "Taking the image in a mirror to be oneself and not another animal. Shortened to MSR.",
+			"page": 1
+		},
+		{
+			"term": "contingency testing",
+			"meaning": "Trying out movements to see whether the image moves along with them.",
+			"page": 1
+		},
+		{
+			"term": "idiosyncratic",
+			"meaning": "Peculiar to one individual: each animal has its own way.",
+			"page": 1
+		},
+		{
+			"term": "sham",
+			"meaning": "A stand-in treatment, here a clear injection that cannot be seen.",
+			"page": 7
+		},
+		{
+			"term": "conspecific",
+			"meaning": "Another animal of the same species.",
+			"page": 4
+		},
+		{
+			"term": "ectoparasites",
+			"meaning": "Parasites that live on the outside of another animal.",
+			"page": 3
+		},
+		{
+			"term": "self-referencing",
+			"meaning": "Treating what one observes, for instance in a mirror, as part of one’s own body.",
+			"page": 11
+		},
+		{
+			"term": "theory of mind",
+			"meaning": "Grasping that others have knowledge and intentions of their own.",
+			"page": 11
+		}
+	],
+	"figures": [
+		{
+			"label": "Figure 1",
+			"page": 5,
+			"says": "Follow each line over the days, and compare the mirror with a real fish behind a clear divider."
+		},
+		{
+			"label": "Figure 2",
+			"page": 6,
+			"says": "Compare the time spent showing marked and unmarked sides across the three periods."
+		},
+		{
+			"label": "Table 1",
+			"page": 7,
+			"says": "See whether all the fish show the same unusual movements."
+		},
+		{
+			"label": "Table 2",
+			"page": 8,
+			"says": "Go through the fish one at a time and look for exceptions."
+		},
+		{
+			"label": "Figure 3",
+			"page": 10,
+			"says": "For each period, check whether there was a coloured mark, a mirror or both."
+		}
+	]
+}

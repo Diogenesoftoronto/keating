@@ -1,0 +1,424 @@
+{
+	"version": 1,
+	"slug": "carey-2020",
+	"questions": [
+		{
+			"id": "guess",
+			"kind": "predict",
+			"question": {
+				"id": "guess",
+				"prompt": "Ten rules for reading a scientific paper. Which advice do you expect to come first?",
+				"explanation": "The first rule is about the reader’s own goal, since that should shape how the paper is read. Looking at figures first is offered later, as one way among others, and the authors’ side comes second.",
+				"level": "analysis",
+				"kind": "multiple_choice",
+				"choices": [
+					{
+						"id": "a",
+						"label": "Study every figure and table before the text"
+					},
+					{
+						"id": "b",
+						"label": "Read the summary and pick out the main claim"
+					},
+					{
+						"id": "c",
+						"label": "Find out who wrote it and where it appeared"
+					},
+					{
+						"id": "d",
+						"label": "Decide what you want to get out of the paper"
+					}
+				],
+				"correctAnswer": "d"
+			},
+			"passages": [
+				{
+					"page": 1,
+					"quote": "What you want to get out of an article should influence your approach to reading it."
+				}
+			]
+		},
+		{
+			"id": "kind-of-article",
+			"kind": "passage",
+			"section": 2,
+			"question": {
+				"id": "kind-of-article",
+				"prompt": "An article takes one side in a dispute and reports no new data of its own. How does noticing what kind of article it is help you?",
+				"explanation": "This is a commentary, which is meant to take a stand or give a broad view. Each kind of article has its own purpose, and that guides how to judge what it says.",
+				"level": "comprehension",
+				"kind": "multiple_choice",
+				"choices": [
+					{
+						"id": "a",
+						"label": "You can skip it, since only new data can change what you know"
+					},
+					{
+						"id": "b",
+						"label": "You can weigh it as a stand someone takes, not as a new finding"
+					},
+					{
+						"id": "c",
+						"label": "You can read it as neutral, since it has no results to defend"
+					},
+					{
+						"id": "d",
+						"label": "You can trust it more, since it rests on the whole of the field"
+					}
+				],
+				"correctAnswer": "b"
+			},
+			"passages": [
+				{
+					"page": 2,
+					"quote": "Is it a commentary, intended to take a stand on a controversy or give a big picture perspective on a problem?"
+				},
+				{
+					"page": 2,
+					"quote": "Knowing the article type will help guide your evaluation of the information presented."
+				}
+			]
+		},
+		{
+			"id": "what-next",
+			"kind": "passage",
+			"section": 3,
+			"question": {
+				"id": "what-next",
+				"prompt": "A paper’s discussion ends by saying which experiment should be done next. What does the third rule ask of you then?",
+				"explanation": "Authors may suggest next steps, but the sixth question is put to the reader. Taking over their plan skips the thinking the question is there for.",
+				"level": "comprehension",
+				"kind": "multiple_choice",
+				"choices": [
+					{
+						"id": "a",
+						"label": "Take their plan, as they know the work best"
+					},
+					{
+						"id": "b",
+						"label": "Work out what you yourself think should come next"
+					},
+					{
+						"id": "c",
+						"label": "Leave that question for people who work in the field"
+					},
+					{
+						"id": "d",
+						"label": "Check whether they have already run that experiment"
+					}
+				],
+				"correctAnswer": "b"
+			},
+			"passages": [
+				{
+					"page": 2,
+					"quote": "the author(s) may provide some suggestions in the discussion, but the key is to ask yourself what you think should come next."
+				}
+			]
+		},
+		{
+			"id": "figure",
+			"kind": "passage",
+			"section": 4,
+			"question": {
+				"id": "figure",
+				"prompt": "You can read both axes of a graph, but the legend does not make clear how the points were measured. What do the authors want you to do?",
+				"explanation": "The aim for each figure is to understand what is shown and how it was obtained. When the legend does not say enough, that means digging into the methods. The authors’ account of the graph does not replace this.",
+				"level": "comprehension",
+				"kind": "multiple_choice",
+				"choices": [
+					{
+						"id": "a",
+						"label": "Read what the discussion says the graph means and go on"
+					},
+					{
+						"id": "b",
+						"label": "Take the point of the graph from the sentence that cites it"
+					},
+					{
+						"id": "c",
+						"label": "Go back to the methods and find how the data were obtained"
+					},
+					{
+						"id": "d",
+						"label": "Leave the graph until you have read the rest twice over"
+					}
+				],
+				"correctAnswer": "c"
+			},
+			"passages": [
+				{
+					"page": 3,
+					"quote": "This is typically summarized in the legend or caption but often requires digging deeper into the methods"
+				}
+			]
+		},
+		{
+			"id": "objective",
+			"kind": "passage",
+			"section": 5,
+			"question": {
+				"id": "objective",
+				"prompt": "A results section states each finding flatly, with no words of opinion. How should you take it?",
+				"explanation": "Results are meant to describe the data, but people wrote them. That is a reason to read them with care, not to throw them out.",
+				"level": "comprehension",
+				"kind": "multiple_choice",
+				"choices": [
+					{
+						"id": "a",
+						"label": "As opinion, to be set aside until the data are checked"
+					},
+					{
+						"id": "b",
+						"label": "As a description that the authors’ view has still shaped"
+					},
+					{
+						"id": "c",
+						"label": "As plain fact, with opinion kept for the discussion"
+					},
+					{
+						"id": "d",
+						"label": "As a summary that someone at the journal has made neutral"
+					}
+				],
+				"correctAnswer": "b"
+			},
+			"passages": [
+				{
+					"page": 3,
+					"quote": "Remember though that even “objective” sections are written by and, therefore, influenced by the authors interpretations."
+				}
+			]
+		},
+		{
+			"id": "agrees",
+			"kind": "passage",
+			"section": 6,
+			"question": {
+				"id": "agrees",
+				"prompt": "A new paper fits your own results nicely, and you find it convincing at once. What does the sixth rule ask you to do?",
+				"explanation": "The rule warns that a paper which agrees with you is no more settled than any other, and asks you to look at your own leaning. A famous journal does not settle it either.",
+				"level": "comprehension",
+				"kind": "multiple_choice",
+				"choices": [
+					{
+						"id": "a",
+						"label": "Trust it, since two sets of results that agree support each other"
+					},
+					{
+						"id": "b",
+						"label": "Cite it, and keep your doubts for papers that disagree with you"
+					},
+					{
+						"id": "c",
+						"label": "Check the standing of the journal before you rely on it"
+					},
+					{
+						"id": "d",
+						"label": "Ask whether you like it because it says what you already think"
+					}
+				],
+				"correctAnswer": "d"
+			},
+			"passages": [
+				{
+					"page": 4,
+					"quote": "Do I find this paper compelling because it affirms something I already think (or wish) is true?"
+				},
+				{
+					"page": 3,
+					"quote": "Published papers that seem to agree with your own hypothesis or data are not etched in stone."
+				}
+			]
+		},
+		{
+			"id": "slip",
+			"kind": "passage",
+			"section": 7,
+			"question": {
+				"id": "slip",
+				"prompt": "The text points you to the wrong panel of a supplemental figure. What does this tell you about the study?",
+				"explanation": "The seventh rule names this very case among small annoyances that should not sway your judgement of the work.",
+				"level": "comprehension",
+				"kind": "multiple_choice",
+				"choices": [
+					{
+						"id": "a",
+						"label": "Little, since a slip of this kind is no sign of poor work"
+					},
+					{
+						"id": "b",
+						"label": "That nobody checked the paper before it was printed"
+					},
+					{
+						"id": "c",
+						"label": "That the authors did not expect the figure to be read"
+					},
+					{
+						"id": "d",
+						"label": "That the data were probably handled with the same haste"
+					}
+				],
+				"correctAnswer": "a"
+			},
+			"passages": [
+				{
+					"page": 5,
+					"quote": "none are an indication that the quality of work is poor."
+				}
+			]
+		},
+		{
+			"id": "argument",
+			"kind": "argument",
+			"question": {
+				"id": "argument",
+				"prompt": "Put the line of thought of the paper in order.",
+				"explanation": "The difficulty comes first, then why the usual advice does not remove it, then the rules that answer it, and last what practising them should bring.",
+				"level": "analysis",
+				"kind": "ordering",
+				"items": [
+					"The usual advice, to read actively, names a skill that still has to be learned",
+					"Yet a paper is not read like a story or a textbook, and can seem hard to enter",
+					"New researchers are handed papers and expected to learn from them",
+					"With practice of these rules, reading should get easier and faster",
+					"So the authors set out their own way of doing it, as ten rules"
+				],
+				"correctAnswers": [
+					"New researchers are handed papers and expected to learn from them",
+					"Yet a paper is not read like a story or a textbook, and can seem hard to enter",
+					"The usual advice, to read actively, names a skill that still has to be learned",
+					"So the authors set out their own way of doing it, as ten rules",
+					"With practice of these rules, reading should get easier and faster"
+				]
+			},
+			"passages": [
+				{
+					"page": 1,
+					"quote": "the purpose and approach to reading a scientific article is unlike that of reading a news story, novel, or even a textbook and can initially seem unapproachable."
+				},
+				{
+					"page": 1,
+					"quote": "However, active reading, or reading with an intent to understand, is both a learned skill and a level of effort."
+				},
+				{
+					"page": 6,
+					"quote": "In summary, practice these rules to learn how to read a scientific article, keeping in mind that this process will get easier (and faster) with experience."
+				}
+			]
+		},
+		{
+			"id": "reasons",
+			"kind": "claims",
+			"question": {
+				"id": "reasons",
+				"prompt": "Match each piece of advice with the reason the paper gives for it.",
+				"explanation": "The reasons are of different kinds: fairness to a person, a way of learning, a known trap of the mind, and the way knowledge is built up.",
+				"level": "comprehension",
+				"kind": "matching",
+				"itemLabel": "Claim",
+				"choiceLabel": "Evidence",
+				"uniqueMatches": true,
+				"items": [
+					"Watch for your own leanings as you read",
+					"Criticise kindly when you share your view",
+					"Talk the paper over with others",
+					"Join what you read with other sources"
+				],
+				"choices": [
+					{
+						"id": "a",
+						"label": "People often find exactly what they are looking for"
+					},
+					{
+						"id": "b",
+						"label": "A lead author may have given years to this one paper"
+					},
+					{
+						"id": "c",
+						"label": "Each piece gives the next one something to stand on"
+					},
+					{
+						"id": "d",
+						"label": "Explaining it firms up what you know and shows the gaps"
+					}
+				],
+				"correctMatches": [
+					"a",
+					"b",
+					"d",
+					"c"
+				],
+				"correctAnswer": "Watch for your own leanings as you read:a; Criticise kindly when you share your view:b; Talk the paper over with others:d; Join what you read with other sources:c"
+			},
+			"passages": [
+				{
+					"page": 5,
+					"quote": "An author (especially the lead author) may invest years of their time into a single paper."
+				},
+				{
+					"page": 5,
+					"quote": "All of these descriptions will solidify your understanding, while highlighting gaps in your knowledge and informing those around you."
+				},
+				{
+					"page": 4,
+					"quote": "as humans and scientists, we often find exactly what we are looking for."
+				},
+				{
+					"page": 6,
+					"quote": "effective learning requires that you integrate knowledge from multiple sources"
+				}
+			]
+		},
+		{
+			"id": "limits",
+			"kind": "limits",
+			"question": {
+				"id": "limits",
+				"prompt": "Which of these does the paper itself offer, and which would take a study to find out?",
+				"explanation": "The rules rest on the authors’ experience. That makes them advice worth trying, but nobody here compared readers who used them with readers who did not.",
+				"level": "analysis",
+				"kind": "classification",
+				"itemLabel": "Statement",
+				"choiceLabel": "What it is",
+				"items": [
+					"Whether students who follow the rules understand more",
+					"The view that there is no single best way to read",
+					"Whether these rules work better than other ways of reading",
+					"Questions to ask of a paper and of each of its figures",
+					"Which of the ten rules helps a reader most",
+					"A way of reading that its authors use and teach"
+				],
+				"choices": [
+					{
+						"id": "a",
+						"label": "The paper offers this"
+					},
+					{
+						"id": "b",
+						"label": "It would take a study"
+					}
+				],
+				"correctMatches": [
+					"b",
+					"a",
+					"b",
+					"a",
+					"b",
+					"a"
+				],
+				"correctAnswer": "Whether students who follow the rules understand more:b; The view that there is no single best way to read:a; Whether these rules work better than other ways of reading:b; Questions to ask of a paper and of each of its figures:a; Which of the ten rules helps a reader most:b; A way of reading that its authors use and teach:a"
+			},
+			"passages": [
+				{
+					"page": 1,
+					"quote": "we present 10 simple rules, relevant to novices and seasoned scientists alike, to teach our strategy for active reading based on our experience as readers and as mentors"
+				},
+				{
+					"page": 1,
+					"quote": "Although there is no one best way to do this"
+				}
+			]
+		}
+	]
+}

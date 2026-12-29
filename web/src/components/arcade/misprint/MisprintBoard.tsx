@@ -1,4 +1,5 @@
-import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import { type CSSProperties, useEffect, useLayoutEffect, useRef, useState } from "react";
+import { preload } from "react-dom";
 import {
   MISPRINT_PAPER, createMisprint, misprintAdvance, misprintFeed, misprintHud, misprintMark, misprintNext, misprintStrike, misprintSummary,
   type MisprintSheet, type MisprintState, type PageProof, type PrintedLine,
@@ -7,6 +8,7 @@ import { recessPlainText } from "../../../keating/habits/recess-lesson";
 import { playCue } from "../../../keating/sound/cue";
 import { GameText, MarkedText } from "../ArcadeText";
 import { plainKey, type BoardProps } from "../board";
+import { GameArt } from "../GameArt";
 import { useRules } from "../use-rules";
 import "./misprint.css";
 
@@ -18,10 +20,8 @@ const lineKey = (key: number) => key % LINE_KEYS + 1;
 /** A listing keeps the numbers its lines have in the file, so its keys are letters: beside those, digits would name the wrong line. */
 const proofKey = (proof: PageProof, index: number) => proof.firstLine === undefined ? String(index + 1) : String.fromCharCode(65 + index);
 const proofNumber = (proof: PageProof, index: number) => (proof.firstLine ?? 1) + index;
-/** A platen turns in steps. */
-const FEED = { duration: 170, easing: "steps(4, end)" };
-/** Points stay on the paper: a line can be right under the roller. */
-const POP_BELOW = 46;
+const WARNING_MS = 650;
+const PENCIL = "/games/misprint/pencil-1.webp", BLOT = "/games/misprint/blot-1.webp", STAMP = "/games/misprint/stamp-1.webp";
 
 /** The last line to go under the roller unmarked. */
 interface Departed { line: PrintedLine; wrong: boolean }
@@ -39,10 +39,12 @@ const plain = (text: string, format?: PageProof["format"]) => format === "code" 
 const spoken = (line: { lead?: string; text: string }, format?: PageProof["format"]) => plain(`${line.lead ? `${line.lead} ` : ""}${line.text}`, format);
 
 export default function MisprintBoard({ content, seed, level, running, timed, calm, effects, onHud, onEnd, say, standing }: BoardProps) {
+  // These appear for the first time on a hit. Fetch them while the start card is up.
+  for (const src of [PENCIL, BLOT, STAMP]) preload(src, { as: "image" });
   const root = useRef<HTMLDivElement>(null);
-  const lines = useRef(new Map<number, HTMLButtonElement>()), tops = useRef(new Map<number, number>());
+  const wheel = useRef<HTMLSpanElement>(null);
   const rail = useRef<HTMLSpanElement>(null), head = useRef<HTMLSpanElement>(null), left = useRef<HTMLSpanElement>(null);
-  const next = useRef<HTMLButtonElement>(null), paper = useRef<HTMLDivElement>(null);
+  const next = useRef<HTMLButtonElement>(null);
   /** Play time since the sheet in view was finished. */
   const held = useRef(0);
   const [departed, setDeparted] = useState<Departed | null>(null);
@@ -52,35 +54,26 @@ export default function MisprintBoard({ content, seed, level, running, timed, ca
   const { proof } = state;
   const sheet = state.sheets[state.index], coming = state.sheets[state.index + 1];
   const waiting = state.phase === "rest" || state.phase === "proved";
+  const [turn, setTurn] = useState(0);
+  const near = useRef(false);
   // A proof that was missed waits for the learner; everything else moves on by itself.
   const missedProof = state.phase === "proved" && !state.sheetClean;
 
   useEffect(() => { standing.current = () => misprintSummary(rules.live.current, true); });
   useEffect(() => { onHud(misprintHud(state)); }, [state, onHud]);
   useEffect(() => {
-    if (state.phase !== "done") return;
+    if (state.phase !== "done" || !running) return;
     const timer = setTimeout(() => onEnd(misprintSummary(rules.live.current)), END_MS);
     return () => clearTimeout(timer);
-  }, [state.phase]);
-  useEffect(() => { if (missedProof) next.current?.focus({ preventScroll: true }); }, [missedProof]);
+  }, [state.phase, running]);
+  // A moving sheet can take the focused line or the Feed button away with it.
+  useLayoutEffect(() => {
+    if (!running) return;
+    if (missedProof) next.current?.focus({ preventScroll: true });
+    else if (document.activeElement === document.body) root.current?.closest<HTMLElement>(".arc-stage")?.focus({ preventScroll: true });
+  }, [running, state.paper, state.phase, missedProof]);
   // The first line's words have to be heard too, and it was printed before anything was running.
   useEffect(() => { if (running && state.nextKey === 1 && state.paper[0]) say(`Line ${lineKey(0)}: ${spoken(lineWords(state.paper[0]))}`); }, [running]);
-
-  // The paper moves up, and the lines on it with it.
-  useLayoutEffect(() => {
-    const now = new Map<number, number>();
-    let moved = false;
-    for (const [key, element] of lines.current) {
-      const top = element.offsetTop, was = tops.current.get(key);
-      now.set(key, top);
-      if (calm || was === undefined || was <= top) continue;
-      element.animate?.([{ transform: `translateY(${was - top}px)` }, { transform: "none" }], FEED);
-      moved = true;
-    }
-    tops.current = now;
-    // Its holes go up with it, a whole number of them, so they end where they began.
-    if (moved) for (const pseudoElement of ["::before", "::after"]) paper.current?.animate?.([{ backgroundPositionY: "0px" }, { backgroundPositionY: "-112px" }], { ...FEED, pseudoElement });
-  }, [state.paper, calm]);
 
   function paint(now: MisprintState, ms: number) {
     const resting = now.phase === "rest" || now.phase === "proved";
@@ -88,9 +81,14 @@ export default function MisprintBoard({ content, seed, level, running, timed, ca
     if (now.phase === "rest" && held.current > REST_MS) act(misprintNext);
     if (now.phase === "proved" && now.sheetClean && held.current > PROVED_MS) act(misprintNext);
     const share = !now.timed || resting || now.phase === "done" ? 0 : now.phase === "proof" ? now.proofMs / now.proof!.budgetMs : 1 - now.feedMs / now.waitMs;
+    const approaching = now.phase === "edition" && now.timed && now.feedMs <= WARNING_MS;
+    if (near.current !== approaching) {
+      near.current = approaching;
+      root.current?.toggleAttribute("data-near", approaching);
+      if (approaching) playCue("arcade.misprint.warning", { intensity: 0.65 });
+    }
     if (rail.current && head.current) {
-      const at = calm ? Math.floor(share * 8) / 8 : share;
-      head.current.style.transform = `translateX(${(at * (rail.current.clientWidth - head.current.offsetWidth)).toFixed(1)}px)`;
+      head.current.style.transform = calm ? "none" : `translateX(${(share * (rail.current.clientWidth - head.current.offsetWidth)).toFixed(1)}px)`;
     }
     const seconds = now.phase === "proof" ? Math.ceil((now.proof!.budgetMs - now.proofMs) / 1000) : Math.ceil(now.feedMs / 1000);
     const words = !now.timed || resting || now.phase === "done" ? "" : now.phase === "proof" ? `${seconds} s left` : `Paper moves in ${seconds} s`;
@@ -101,52 +99,53 @@ export default function MisprintBoard({ content, seed, level, running, timed, ca
     for (const event of now.events) switch (event.type) {
       case "sheet":
         setDeparted(null);
-        tops.current = new Map();
-        if (event.sheet.type === "proof") say(`Page proof. ${recessPlainText(now.proof!.prompt)}. ${now.proof!.lines.map((line, index) => `Line ${proofNumber(now.proof!, index)}: ${spoken(line, now.proof!.format)}.`).join(" ")}`);
+        if (event.sheet.type === "proof") {
+          playCue("arcade.misprint.type");
+          say(`Page proof. ${recessPlainText(now.proof!.prompt)}. ${now.proof!.lines.map((line, index) => `Line ${proofNumber(now.proof!, index)}: ${spoken(line, now.proof!.format)}.`).join(" ")}`);
+        }
+        break;
+      case "feed":
+        setTurn(value => value + 1);
+        playCue("arcade.misprint.move", { intensity: 0.65 });
+        if (now.phase === "rest") playCue("arcade.misprint.stamp");
         break;
       case "print": {
         const line = now.paper.find(item => item.key === event.key);
-        playCue("arcade.misprint.move", { intensity: 0.5 });
+        playCue("arcade.misprint.type");
         if (line) say(`Line ${lineKey(line.key)}: ${spoken(lineWords(line))}`);
         break;
       }
       case "strike": {
-        const line = lines.current.get(event.key), print = now.paper.find(item => item.key === event.key)!.print;
+        const print = now.paper.find(item => item.key === event.key)!.print;
         playCue("arcade.misprint.correct", { pitch: Math.min(12, event.combo - 1) });
         if (event.combo >= 3) playCue("arcade.misprint.combo", { pitch: Math.min(12, event.combo - 1) });
-        if (line) { effects.burst(line, "bad", 12); effects.pop(line, `+${event.points}`, POP_BELOW); }
+        if (wheel.current) effects.burst(wheel.current, "dust", Math.min(18, 4 + event.combo * 2));
         say(`Struck. It should read: ${recessPlainText(print.right)}`);
         break;
       }
       case "stet": {
-        const line = lines.current.get(event.key);
         playCue("arcade.misprint.wrong");
-        effects.shake(4);
-        if (line) effects.burst(line, "scrap", 8);
         say(`That one was true. ${inkLeft(event.ink)}`);
         break;
       }
       case "slip":
         playCue("arcade.misprint.wrong");
-        effects.shake(5);
         setDeparted({ line: event.line, wrong: true });
         say(`A misprint got through. It should read: ${recessPlainText(event.line.print.right)}. ${inkLeft(event.ink)}`);
         break;
       case "pass": setDeparted({ line: event.line, wrong: false }); break;
       case "found": {
-        const line = lines.current.get(now.proof!.wrong);
+        if (wheel.current) effects.burst(wheel.current, "dust", Math.min(18, 4 + event.combo * 2));
         playCue("arcade.misprint.correct", { pitch: Math.min(12, Math.max(0, event.combo - 1)) });
-        if (line) { effects.burst(line, "bad", 18); effects.pop(line, `+${event.points}`, POP_BELOW); }
         say(`Found it. It should read: ${plain(now.proof!.fix, now.proof!.format)}`);
         break;
       }
       case "wrongline":
         playCue("arcade.misprint.wrong");
-        effects.shake(4);
         say(`Line ${proofNumber(now.proof!, event.line)} is right. ${inkLeft(event.ink)}`);
         break;
       case "shown":
-        if (now.events.length === 1) { playCue("arcade.misprint.wrong"); effects.shake(4); }
+        if (!now.events.some(item => item.type === "wrongline")) playCue("arcade.misprint.wrong");
         say(`It was line ${proofNumber(now.proof!, now.proof!.wrong)}. It should read: ${plain(now.proof!.fix, now.proof!.format)}`);
         break;
       case "ink": playCue("arcade.misprint.streak"); say("Five clean strikes: a drop of ink back."); break;
@@ -194,18 +193,19 @@ export default function MisprintBoard({ content, seed, level, running, timed, ca
     // A line is printed at the foot of the paper and moves up a place at a time, until it is the one under the roller.
     return <li key={line.key} data-bar={line.key % 2} style={{ gridRow: (state.left ? MISPRINT_PAPER - state.paper.length : 0) + index + 1 }}>
       <button type="button" className="mp-line" data-mark={line.mark} aria-disabled={line.mark !== "open" || undefined}
-        ref={element => { if (element) lines.current.set(line.key, element); else lines.current.delete(line.key); }} onClick={() => strike(line.key)}>
+        onClick={() => strike(line.key)}>
         <span className="mp-key" aria-hidden="true">{lineKey(line.key)}</span>
         <span className="mp-text">
           {lead && <span className="mp-lead"><GameText text={lead} /></span>}
-          {line.mark === "struck" ? <MarkedText printed={line.text} right={right} /> : <GameText text={line.text} />}
+          {line.mark === "struck" ? <><MarkedText printed={line.text} right={right} /><Stroke /></> : <GameText text={line.text} />}
         </span>
         {line.mark === "stet" && <span className="mp-note">stet: this one was true</span>}
       </button>
     </li>;
   });
 
-  return <div ref={root} className="mp" data-sheet={proof ? "proof" : "edition"}>
+  return <div ref={root} className="mp" data-sheet={proof ? "proof" : "edition"}
+    style={{ "--mp-run": Math.min(6, state.combo) } as CSSProperties}>
     <div className="mp-tray" data-wrong={departed?.wrong || undefined}>
       {departed ? <p key={departed.line.key} className="mp-out">
         <strong>{departed.wrong ? "Went to print wrong" : "Printed, and true"}</strong>
@@ -216,8 +216,19 @@ export default function MisprintBoard({ content, seed, level, running, timed, ca
       </p> : <p className="mp-out mp-out--rule"><strong>Sheet {state.index + 1} of {state.sheets.length}</strong><span>{SHEETS[kindOf(sheet)].rule}</span></p>}
     </div>
     <div className="mp-press">
-      <div className="mp-roller" aria-hidden="true"><i /><i /></div>
-      <div ref={paper} className="mp-paper">
+      <div className="mp-roller" aria-hidden="true">
+        <GameArt className="mp-cap" src="/games/misprint/left-1.webp" />
+        <GameArt className="mp-drum" src="/games/misprint/roller-1.webp" />
+        <GameArt className="mp-cap mp-cap--right" src="/games/misprint/right-1.webp" />
+        <span key={turn} className="mp-shine" />
+        <span className="mp-wheel" ref={wheel} style={{ transform: calm ? "none" : `rotate(${turn * 88}deg)` }}>
+          <GameArt src="/games/misprint/wheel-1.webp" />
+        </span>
+      </div>
+      <div className="mp-paper">
+        <span key={`feed-${turn}`} className="mp-holes" aria-hidden="true" />
+        {state.events.some(event => ["stet", "slip", "wrongline", "shown"].includes(event.type)) &&
+          <span className="mp-blot" key={`ink-${state.ink}`} aria-hidden="true"><GameArt src={BLOT} /></span>}
         {proof ? <div key={state.index} className="mp-proof" data-format={proof.format} data-numbered={proof.firstLine !== undefined || undefined}>
           <p className="mp-prompt"><GameText text={proof.prompt} /></p>
           <ol>
@@ -225,12 +236,12 @@ export default function MisprintBoard({ content, seed, level, running, timed, ca
               const wrong = index === proof.wrong, shown = state.phase !== "proof" && wrong, tried = state.tried.includes(index);
               return <li key={index}>
                 <button type="button" className="mp-line" data-mark={shown ? "struck" : tried ? "stet" : state.phase === "proof" ? "open" : "plain"} aria-disabled={state.phase !== "proof" || tried || undefined}
-                  ref={element => { if (element) lines.current.set(index, element); else lines.current.delete(index); }} onClick={() => mark(index)}>
+                  onClick={() => mark(index)}>
                   <span className="mp-key" aria-hidden="true">{proofKey(proof, index)}</span>
                   {proof.firstLine !== undefined && <span className="mp-number" aria-hidden="true">{proofNumber(proof, index)}</span>}
                   <span className="mp-text">
                     {line.lead && <span className="mp-lead"><GameText text={line.lead} /></span>}
-                    {shown ? <MarkedText printed={line.text} right={proof.fix} format={proof.format} /> : <GameText text={line.text || " "} format={proof.format} />}
+                    {shown ? <><MarkedText printed={line.text} right={proof.fix} format={proof.format} />{state.events.some(event => event.type === "found") && <Stroke />}</> : <GameText text={line.text || " "} format={proof.format} />}
                   </span>
                   {tried && <span className="mp-note">stet: this one is right</span>}
                 </button>
@@ -238,11 +249,14 @@ export default function MisprintBoard({ content, seed, level, running, timed, ca
             })}
           </ol>
         </div> : rows!.length ? <ol className="mp-lines" style={{ gridTemplateRows: `repeat(${MISPRINT_PAPER}, minmax(min-content, 1fr))` }}>{rows}</ol> : <div className="mp-rest">
+          <span className="mp-stamp" aria-hidden="true"><GameArt src={STAMP} /></span>
           <strong>{state.phase === "done" ? "That was the last sheet." : state.sheetClean ? "A clean sheet." : "Out it goes, mistakes and all."}</strong>
           {state.phase !== "done" && coming && <span>{SHEETS[kindOf(coming)].coming}</span>}
         </div>}
       </div>
-      <span ref={rail} className="mp-rail" aria-hidden="true"><span ref={head} className="mp-head" /></span>
+      <span ref={rail} className="mp-rail" aria-hidden="true">
+        <span ref={head} className="mp-head"><GameArt src="/games/misprint/carriage-1.webp" /></span>
+      </span>
     </div>
     <div className="mp-foot">
       {waiting ? <button ref={next} type="button" className="arc-key" data-primary={missedProof || undefined} onClick={() => act(misprintNext)}>{coming ? "Next sheet" : "See the results"}</button>
@@ -254,3 +268,20 @@ export default function MisprintBoard({ content, seed, level, running, timed, ca
 
 const lineWords = (line: PrintedLine) => ({ ...(line.print.lead ? { lead: line.print.lead } : {}), text: line.text });
 const inkLeft = (ink: number) => ink === 1 ? "One drop of ink left." : `${Math.max(0, ink)} drops of ink left.`;
+
+/** Follow the first real correction, including a wrapped phrase or a line of code. */
+function Stroke() {
+  const stroke = useRef<HTMLSpanElement>(null);
+  useLayoutEffect(() => {
+    const node = stroke.current, text = node?.parentElement;
+    const mark = text?.querySelector("del, ins")?.getClientRects()[0];
+    if (!node || !text || !mark) return;
+    const box = text.getBoundingClientRect();
+    node.style.left = `${mark.left - box.left}px`;
+    node.style.top = `${mark.top - box.top + mark.height / 2}px`;
+    node.style.width = `${mark.width}px`;
+  }, []);
+  return <span className="mp-stroke" ref={stroke} aria-hidden="true">
+    <span><GameArt src={PENCIL} /></span>
+  </span>;
+}

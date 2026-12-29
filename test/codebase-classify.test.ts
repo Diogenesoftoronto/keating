@@ -11,6 +11,7 @@ const cases: Array<[string, string, string | null]> = [
   ["test/app.test.ts", "test", "typescript"], ["tests/test_basic.py", "test", "python"], ["mux_test.go", "test", "go"],
   ["src/test/java/org/x/OwnerTests.java", "test", "java"], ["src/OwnerControllerTest.java", "test", "java"], ["spec/helpers_spec.rb", "test", "ruby"],
   ["src/__tests__/a.jsx", "test", "javascript"], ["test/fixtures/data.json", "test", "json"], ["src/latest.ts", "source", "typescript"], ["src/contest.py", "source", "python"],
+  ["test-d/index.ts", "test", "typescript"], ["type-tests/get.ts", "test", "typescript"], ["tests-proc-macro/src/lib.rs", "test", "rust"], ["src/test-runner/run.ts", "source", "typescript"],
   ["README.md", "docs", "markdown"], ["LICENSE", "docs", "text"], ["docs/guide.rst", "docs", "restructuredtext"], ["CHANGELOG", "docs", "text"], [".github/CODEOWNERS", "docs", "text"], ["src/history.ts", "source", "typescript"],
   ["package.json", "config", "json"], ["tsconfig.json", "config", "json"], [".eslintrc", "config", "json"], [".npmrc", "config", "ini"], ["vite.config.ts", "config", "typescript"],
   ["Makefile", "build", "makefile"], ["Dockerfile", "build", "dockerfile"], [".github/workflows/ci.yml", "build", "yaml"], ["setup.py", "build", "python"],
@@ -41,8 +42,8 @@ describe("classifyPath", () => {
 });
 
 test("examples and documentation sites are recognised as peripheral", () => {
-  for (const path of ["examples/auth/index.js", "_examples/rest/main.go", "docs/conf.py", "benches/run.rs"]) expect(isExamplePath(path)).toBe(true);
-  for (const path of ["src/examples.ts", "lib/index.js", "src/main/java/org/acme/samples/App.java"]) expect(isExamplePath(path)).toBe(false);
+  for (const path of ["examples/auth/index.js", "_examples/rest/main.go", "docs/conf.py", "benches/run.rs", "benchmark_build_times.sh", "bench.js"]) expect(isExamplePath(path)).toBe(true);
+  for (const path of ["src/examples.ts", "src/benchmark.ts", "src/bench_rows.rs", "lib/index.js", "src/main/java/org/acme/samples/App.java"]) expect(isExamplePath(path)).toBe(false);
 });
 
 test("a shebang names the language of a script without an extension", () => {

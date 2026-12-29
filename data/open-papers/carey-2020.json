@@ -1,0 +1,203 @@
+{
+  "key": "doi:10.1371/journal.pcbi.1008032",
+  "field": "Research methods",
+  "level": 1,
+  "summary": "A scientific paper is not read like a news story or a textbook, and newcomers are often handed a stack of them with little help. Three researchers ask how to read one so that you understand it. They set out ten rules, drawn from their own time as readers and as mentors.",
+  "before": [
+    "That a research paper is split into parts such as methods, results and discussion",
+    "What the legend or caption under a figure is for"
+  ],
+  "after": [
+    "How to keep a long paper from becoming too much at once",
+    "What to ask of a whole paper, and of each figure in it",
+    "What reading critically asks of you, about the paper and about yourself",
+    "How to carry what you read into your own work"
+  ],
+  "about": {
+    "who": "Maureen A. Carey, Kevin L. Steiner and William A. Petri Jr work on infectious diseases at the University of Virginia School of Medicine. They write as readers and as mentors of students, fellows and early career faculty.",
+    "why": "A new member of a lab is often given papers and told that reading enough will bring understanding. The usual advice is to read actively and to read often. The authors point out that reading actively is itself a skill that has to be learned."
+  },
+  "sections": {
+    "Introduction": "Says why reading papers is hard at first, and how the ten rules are grouped.",
+    "Rule 1: Pick your reading goal": "The first rule, with a table of example cases.",
+    "Rule 2: Understand the author’s goal": "Turns to the writers and to the kind of article they wrote.",
+    "Rule 3: Ask six questions": "Gives a short list of questions to carry through a paper.",
+    "Rule 4: Unpack each figure and table": "Shows how to work through the data.",
+    "Rule 5: Understand the formatting intentions": "Looks at what each part of a research article is meant to do.",
+    "Rule 6: Be critical": "Asks how far to trust what you read, and your own reaction to it.",
+    "Rule 7: Be kind": "Is about how to judge the people behind a paper, and how to speak to them.",
+    "Rule 8: Be ready to go the extra mile": "Describes the extra work that understanding can take.",
+    "Rule 9: Talk about it": "Suggests where and how to discuss a paper.",
+    "Rule 10: Build on it": "Asks what you do with a paper once you have read it."
+  },
+  "terms": [
+    { "term": "active reading", "meaning": "Reading with the aim of understanding: asking questions of the text as you go, not only taking it in." },
+    { "term": "review article", "meaning": "An article that sums up what is known about a field or problem." },
+    { "term": "generalizability", "meaning": "How far a finding holds beyond the cases that were studied." },
+    { "term": "confounders", "meaning": "Other things that differ along with what is being studied, and could explain the result instead." },
+    { "term": "selection bias", "meaning": "A distortion that comes from how the people or things studied were picked." },
+    { "term": "self-fulfilling prophecy", "meaning": "Expecting something and then acting in a way that makes it seem true." },
+    { "term": "journal club", "meaning": "A regular meeting where a group reads one paper and discusses it." }
+  ],
+  "figures": {
+    "Table 1": "A handful of example cases. Find the one closest to your own.",
+    "Table 2": "For each part of a paper, compare what it is meant to do with what you had expected of it."
+  },
+  "questions": [
+    {
+      "id": "guess",
+      "kind": "predict",
+      "ask": "Ten rules for reading a scientific paper. Which advice do you expect to come first?",
+      "options": [
+        "Decide what you want to get out of the paper",
+        "Read the summary and pick out the main claim",
+        "Study every figure and table before the text",
+        "Find out who wrote it and where it appeared"
+      ],
+      "why": "The first rule is about the reader’s own goal, since that should shape how the paper is read. Looking at figures first is offered later, as one way among others, and the authors’ side comes second.",
+      "quotes": ["What you want to get out of an article should influence your approach to reading it."]
+    },
+    {
+      "id": "kind-of-article",
+      "kind": "passage",
+      "ask": "An article takes one side in a dispute and reports no new data of its own. How does noticing what kind of article it is help you?",
+      "options": [
+        "You can weigh it as a stand someone takes, not as a new finding",
+        "You can skip it, since only new data can change what you know",
+        "You can trust it more, since it rests on the whole of the field",
+        "You can read it as neutral, since it has no results to defend"
+      ],
+      "why": "This is a commentary, which is meant to take a stand or give a broad view. Each kind of article has its own purpose, and that guides how to judge what it says.",
+      "quotes": [
+        "Is it a commentary, intended to take a stand on a controversy or give a big picture perspective on a problem?",
+        "Knowing the article type will help guide your evaluation of the information presented."
+      ]
+    },
+    {
+      "id": "what-next",
+      "kind": "passage",
+      "ask": "A paper’s discussion ends by saying which experiment should be done next. What does the third rule ask of you then?",
+      "options": [
+        "Work out what you yourself think should come next",
+        "Take their plan, as they know the work best",
+        "Leave that question for people who work in the field",
+        "Check whether they have already run that experiment"
+      ],
+      "why": "Authors may suggest next steps, but the sixth question is put to the reader. Taking over their plan skips the thinking the question is there for.",
+      "quotes": ["the author(s) may provide some suggestions in the discussion, but the key is to ask yourself what you think should come next."]
+    },
+    {
+      "id": "figure",
+      "kind": "passage",
+      "ask": "You can read both axes of a graph, but the legend does not make clear how the points were measured. What do the authors want you to do?",
+      "options": [
+        "Go back to the methods and find how the data were obtained",
+        "Read what the discussion says the graph means and go on",
+        "Take the point of the graph from the sentence that cites it",
+        "Leave the graph until you have read the rest twice over"
+      ],
+      "why": "The aim for each figure is to understand what is shown and how it was obtained. When the legend does not say enough, that means digging into the methods. The authors’ account of the graph does not replace this.",
+      "quotes": ["This is typically summarized in the legend or caption but often requires digging deeper into the methods"]
+    },
+    {
+      "id": "objective",
+      "kind": "passage",
+      "ask": "A results section states each finding flatly, with no words of opinion. How should you take it?",
+      "options": [
+        "As a description that the authors’ view has still shaped",
+        "As plain fact, with opinion kept for the discussion",
+        "As opinion, to be set aside until the data are checked",
+        "As a summary that someone at the journal has made neutral"
+      ],
+      "why": "Results are meant to describe the data, but people wrote them. That is a reason to read them with care, not to throw them out.",
+      "quotes": ["Remember though that even “objective” sections are written by and, therefore, influenced by the authors interpretations."]
+    },
+    {
+      "id": "agrees",
+      "kind": "passage",
+      "ask": "A new paper fits your own results nicely, and you find it convincing at once. What does the sixth rule ask you to do?",
+      "options": [
+        "Ask whether you like it because it says what you already think",
+        "Trust it, since two sets of results that agree support each other",
+        "Cite it, and keep your doubts for papers that disagree with you",
+        "Check the standing of the journal before you rely on it"
+      ],
+      "why": "The rule warns that a paper which agrees with you is no more settled than any other, and asks you to look at your own leaning. A famous journal does not settle it either.",
+      "quotes": [
+        "Do I find this paper compelling because it affirms something I already think (or wish) is true?",
+        "Published papers that seem to agree with your own hypothesis or data are not etched in stone."
+      ]
+    },
+    {
+      "id": "slip",
+      "kind": "passage",
+      "ask": "The text points you to the wrong panel of a supplemental figure. What does this tell you about the study?",
+      "options": [
+        "Little, since a slip of this kind is no sign of poor work",
+        "That the data were probably handled with the same haste",
+        "That nobody checked the paper before it was printed",
+        "That the authors did not expect the figure to be read"
+      ],
+      "why": "The seventh rule names this very case among small annoyances that should not sway your judgement of the work.",
+      "quotes": ["none are an indication that the quality of work is poor."]
+    },
+    {
+      "id": "argument",
+      "kind": "argument",
+      "ask": "Put the line of thought of the paper in order.",
+      "steps": [
+        "New researchers are handed papers and expected to learn from them",
+        "Yet a paper is not read like a story or a textbook, and can seem hard to enter",
+        "The usual advice, to read actively, names a skill that still has to be learned",
+        "So the authors set out their own way of doing it, as ten rules",
+        "With practice of these rules, reading should get easier and faster"
+      ],
+      "why": "The difficulty comes first, then why the usual advice does not remove it, then the rules that answer it, and last what practising them should bring.",
+      "quotes": [
+        "the purpose and approach to reading a scientific article is unlike that of reading a news story, novel, or even a textbook and can initially seem unapproachable.",
+        "However, active reading, or reading with an intent to understand, is both a learned skill and a level of effort.",
+        "In summary, practice these rules to learn how to read a scientific article, keeping in mind that this process will get easier (and faster) with experience."
+      ]
+    },
+    {
+      "id": "reasons",
+      "kind": "claims",
+      "ask": "Match each piece of advice with the reason the paper gives for it.",
+      "pairs": [
+        ["Criticise kindly when you share your view", "A lead author may have given years to this one paper"],
+        ["Talk the paper over with others", "Explaining it firms up what you know and shows the gaps"],
+        ["Watch for your own leanings as you read", "People often find exactly what they are looking for"],
+        ["Join what you read with other sources", "Each piece gives the next one something to stand on"]
+      ],
+      "why": "The reasons are of different kinds: fairness to a person, a way of learning, a known trap of the mind, and the way knowledge is built up.",
+      "quotes": [
+        "An author (especially the lead author) may invest years of their time into a single paper.",
+        "All of these descriptions will solidify your understanding, while highlighting gaps in your knowledge and informing those around you.",
+        "as humans and scientists, we often find exactly what we are looking for.",
+        "effective learning requires that you integrate knowledge from multiple sources"
+      ]
+    },
+    {
+      "id": "limits",
+      "kind": "limits",
+      "ask": "Which of these does the paper itself offer, and which would take a study to find out?",
+      "groups": {
+        "The paper offers this": [
+          "A way of reading that its authors use and teach",
+          "Questions to ask of a paper and of each of its figures",
+          "The view that there is no single best way to read"
+        ],
+        "It would take a study": [
+          "Whether students who follow the rules understand more",
+          "Whether these rules work better than other ways of reading",
+          "Which of the ten rules helps a reader most"
+        ]
+      },
+      "why": "The rules rest on the authors’ experience. That makes them advice worth trying, but nobody here compared readers who used them with readers who did not.",
+      "quotes": [
+        "we present 10 simple rules, relevant to novices and seasoned scientists alike, to teach our strategy for active reading based on our experience as readers and as mentors",
+        "Although there is no one best way to do this"
+      ]
+    }
+  ]
+}

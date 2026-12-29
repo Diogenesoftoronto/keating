@@ -2,9 +2,8 @@
 /// and `main` takes them.
 namespace keating
 
-const MAX_NATIVE_REQUESTS: u64 = 16
-const NATIVE_BUSY: str = "Native runtime is busy."
-const USED_ID: str = "RPC id has already been used."
+/// Requests of the page's tools that may be under way at once.
+const MAX_ERRANDS: u64 = 16
 const ZOOM_STEPS: [i32; 13] = [50, 67, 75, 80, 90, 100, 110, 125, 150, 175, 200, 250, 300]
 const ZOOM_NONE: u64 = 5
 /// Time for what the page has begun to save once the window is closed.
@@ -18,8 +17,10 @@ pub enum News {
     HostGone,
     /// Somebody started the app while it runs.
     StartedAgain,
-    /// The workspace has answered the request `id` with the message `text`.
-    Answered { id: str, text: str },
+    /// A request of the page to `side` has its answer.
+    Answered { side: Side, text: str },
+    /// The credentials need something of the host process.
+    AskHost { call: HostCall },
 }
 
 /// One step of the main loop.
@@ -30,6 +31,12 @@ pub enum Act {
     Tell { text: str },
     /// Send the host a line.
     ToHost { line: str },
+    /// Do something in the workspace.
+    Run { errand: Errand },
+    /// Do something with the credentials.
+    Unlock { order: CredentialOrder },
+    /// Give the credentials what the host said.
+    ToCredentials { line: str },
     /// Open an address in the system's browser.
     Browse { address: str },
     Go { address: str },
@@ -44,18 +51,39 @@ pub enum Act {
     Quit,
 }
 
-/// Who asked the host something.
+/// What the page asked the host for.
+enum Asked {
+    Store,
+    /// The embedder. `without` is the answer when there is none.
+    Embedder { without: str },
+}
+
+/// What the app itself asked the host for.
 @derive(Copy)
-enum Asker { Store, Server, Page }
+enum Needed {
+    /// Without these two there is no page.
+    Store,
+    Server,
+    /// The app goes on whatever the answer is.
+    Embedder,
+    Credentials,
+}
 
 /// What the main loop remembers.
 pub struct Shell {
     priv origin: str,
     priv key: str,
+    /// The workspace's folder.
+    priv workspace: str,
     priv opening: Vec<HostCall>,
     priv unopened: u64,
-    priv asked: std.Map<str, Asker>,
+    /// The page's requests to the host. Their ids are texts, and the app's own are numbers.
+    priv asked: std.Map<str, Asked>,
+    priv needed: std.Map<u64, Needed>,
+    priv sequence: u64,
     priv used: UsedIds,
+    priv errands: u64,
+    priv credential_orders: u64,
     /// Whether the page's script is there to be told something.
     priv listening: bool,
     priv stats: str,
@@ -67,15 +95,24 @@ pub struct Shell {
 /// The keys the app keeps for itself.
 pub fn shortcuts() -> Vec<str> { ["Ctrl+R", "F5", "Ctrl++", "Ctrl+=", "Ctrl+-", "Ctrl+0", "F11", "Ctrl+Q", "Ctrl+W"] }
 
-/// `opening` is asked of the host as soon as it runs, and the page is shown when all of it is done.
-pub fn Shell.new(origin: str, key: str, move opening: Vec<HostCall>) -> Shell {
+/// `opening` is asked of the host as soon as it runs, and the page is shown when the store and the server are open.
+pub fn Shell.new(origin: str, key: str, workspace: str, move opening: Vec<HostCall>) -> Shell {
     Shell {
-        origin: origin.clone(), key: key.clone(), unopened: opening.len(), opening, asked: std.Map.new(), used: UsedIds.new(REMEMBERED_IDS),
+        origin: origin.clone(), key: key.clone(), workspace: workspace.clone(), unopened: 0, opening, asked: std.Map.new(), needed: std.Map.new(), sequence: 0,
+        used: UsedIds.new(REMEMBERED_IDS), errands: 0, credential_orders: 0,
         listening: false, stats: "", zoom: ZOOM_NONE, full_screen: false, closing: false,
     }
 }
 
-priv fn host_line(id: str, call: HostCall) -> str { "{\"id\":${json_text(id)},\"method\":${json_text(call.method)},\"params\":${call.params}}" }
+/// `id` is JSON.
+priv fn host_line(id: str, call: HostCall) -> str { "{\"id\":$id,\"method\":${json_text(call.method)},\"params\":${call.params}}" }
+
+/// Asks the host for something the app itself needs.
+priv fn Shell.ask(mut s: Shell, call: HostCall, what: Needed) -> Act {
+    s.sequence += 1
+    s.needed.insert(s.sequence, what)
+    .ToHost { line: host_line("${s.sequence}", call) }
+}
 
 /// What to do about something the window reported.
 pub fn Shell.on_event(mut s: Shell, event: Event) -> Vec<Act> {
@@ -114,7 +151,7 @@ priv fn Shell.on_crash(mut s: Shell) -> Vec<Act> {
 
 /// The window goes at once. The app stays until the store has answered: a page saves without waiting.
 priv fn Shell.on_close(mut s: Shell) -> Vec<Act> {
-    if s.closing || s.asked.is_empty() { return [.Quit] }
+    if s.closing || !s.is_saving() { return [.Quit] }
     s.closing = true
     [.Hide]
 }
@@ -160,15 +197,72 @@ priv fn Shell.on_request(mut s: Shell, request: Request) -> Vec<Act> {
         s.listening = true
         return if s.stats.is_empty() { [] } else { [.Tell { text: event_message("peerstats", s.stats) }] }
     }
-    if js_len(request.id) > MAX_ID || !s.used.claim(request.id) { return [.Tell { text: answer_error(request.id, USED_ID) }] }
-    match request.side {
-        .Store => try {
-            let line = host_line(request.id, store_call(request)?)
-            s.asked.insert(request.id.clone(), .Page)
-            [.ToHost { line }]
-        } catch { Refused { message } => [.Tell { text: answer_error(request.id, message) }] },
-        .Credentials | .Desktop | .Offline | .Channel => [.Tell { text: answer_error(request.id, "This is not available yet.") }],
+    try {
+        if js_len(request.id) > MAX_ID || !s.used.claim(request.id) {
+            fail Refused { message: if request.side is .Credentials { "Credential request id has already been used." } else { "RPC id has already been used." } }
+        }
+        match request.side {
+            .Store => {
+                let line = host_line(json_text(request.id), store_call(request)?)
+                s.asked.insert(request.id.clone(), .Store)
+                [.ToHost { line }]
+            },
+            .Credentials => {
+                let order = CredentialOrder { request: request.id.clone(), call: credential_call(request)? }
+                s.credential_orders += 1
+                [.Unlock { order }]
+            },
+            .Desktop => s.on_desktop_request(request)?,
+            .Offline | .Channel => fail Refused { message: "This is not available yet." },
+        }
+    } catch { Refused { message } => [.Tell { text: answer_error(request.id, message) }] }
+}
+
+priv fn Shell.on_desktop_request(mut s: Shell, request: Request) -> Vec<Act> fails { Refused } {
+    match request.name() {
+        "getNativeRuntime" => [.Tell { text: answer_ok(request.id, "{\"projectRoot\":${json_text(s.workspace)}}") }],
+        "executeNative" => {
+            if s.errands >= MAX_ERRANDS { fail Refused { message: "Native runtime is busy." } }
+            let errand = errand_of(request)?
+            let act: Act = if errand.operation.starts_with("needle.") { s.ask_embedder(errand)? } else { .Run { errand } }
+            s.errands += 1
+            [act]
+        },
+        _ => fail Refused { message: "Desktop method is not supported." },
     }
+}
+
+/// The embedder is one of the host's parts, not a program of the workspace.
+priv fn Shell.ask_embedder(mut s: Shell, errand: Errand) -> Act fails { Refused } {
+    let without = match errand.operation {
+        "needle.status" => "{\"available\":false,\"model\":null}",
+        "needle.embed" => "null",
+        "needle.install" | "needle.cancelDownload" | "needle.remove" => "",
+        _ => fail Refused { message: "Unsupported native operation." },
+    }
+    let params = payload_object(.Some(errand.payload))?.encode()
+    s.asked.insert(errand.id.clone(), .Embedder { without: without.clone() })
+    .ToHost { line: host_line(json_text(errand.id), HostCall { method: errand.operation.clone(), params }) }
+}
+
+/// What the page is told when the embedder fails. Its own failures are short names that the page knows; anything
+/// else may say something about this computer.
+priv fn embedder_failure(id: str, without: str, answer: std.json.DocNode) -> str {
+    let name = ""
+    if answer.get("error") is .Some(error) {
+        if error.get("message") is .Some(message) { name = message.as_str() ?? "" }
+    }
+    if name.starts_with("needle_") && name.len() <= 64 && !name.contains(" ") { return answer_error(id, name) }
+    if without.is_empty() { answer_error(id, "needle_runtime_unavailable") } else { answer_ok(id, without) }
+}
+
+/// Whether something that the page wants to keep is still on its way.
+priv fn Shell.is_saving(s: Shell) -> bool { s.credential_orders > 0 || (s.asked.values().any { what => what is .Store }) }
+
+/// Quits when the window is closed and nothing is on its way any more.
+priv fn Shell.after_answer(s: Shell, move acts: Vec<Act>) -> Vec<Act> {
+    if s.closing && !s.is_saving() { acts.push(.Quit) }
+    acts
 }
 
 /// What to do about something another task said.
@@ -176,7 +270,11 @@ pub fn Shell.on_news(mut s: Shell, move news: News) -> Vec<Act> {
     match move news {
         .FromHost { line } => s.on_host_line(line),
         .StartedAgain => [.Raise],
-        .Answered { text, .. } => [.Tell { text }],
+        .Answered { side, text } => {
+            if side is .Credentials { s.credential_orders -= 1 } else { s.errands -= 1 }
+            s.after_answer([.Tell { text }])
+        },
+        .AskHost { call } => [s.ask(call, .Credentials)],
         .HostGone => if s.closing { [.Quit] } else { [.GiveUp { message: "Part of Keating stopped working. Close this window and start it again." }] },
     }
 }
@@ -189,15 +287,25 @@ priv fn Shell.on_host_line(mut s: Shell, line: str) -> Vec<Act> {
         let payload = if root.get("payload") is .Some(node) { std.text.from_utf8_lossy(node.raw_bytes()) } else { "null" }
         return s.on_host_event(event.as_str() ?? "", payload)
     }
-    let id = if root.get("id") is .Some(node) { node.as_str() ?? "" } else { "" }
     let done = if root.get("ok") is .Some(node) { node.as_bool() ?? false } else { false }
+    let .Some(name) = root.get("id") else { return [] }
+    if name.as_u64() is .Some(number) { return s.on_needed(number, done, line) }
+    let id = name.as_str() ?? ""
     match move s.asked.remove(id) {
         .None => [],
-        .Some(.Page) => {
-            let acts: Vec<Act> = [.Tell { text: if done { line.clone() } else { answer_error(id, STORE_FAILED) } }]
-            if s.closing && s.asked.is_empty() { acts.push(.Quit) }
-            acts
+        .Some(.Store) => s.after_answer([.Tell { text: if done { line.clone() } else { answer_error(id, STORE_FAILED) } }]),
+        .Some(.Embedder { without }) => {
+            s.errands -= 1
+            [.Tell { text: if done { line.clone() } else { embedder_failure(id, without, root) } }]
         },
+    }
+}
+
+/// What to do when the host has answered the app itself.
+priv fn Shell.on_needed(mut s: Shell, number: u64, done: bool, line: str) -> Vec<Act> {
+    match s.needed.remove(number) {
+        .None | .Some(.Embedder) => [],
+        .Some(.Credentials) => [.ToCredentials { line: line.clone() }],
         .Some(.Store) if !done => [.GiveUp { message: "Keating could not open your lessons. If another Keating is open, close it and start this one again." }],
         .Some(.Server) if !done => [.GiveUp { message: "Keating's local server did not start. Close this window and start it again." }],
         .Some(.Store) | .Some(.Server) => {
@@ -211,13 +319,16 @@ priv fn Shell.on_host_event(mut s: Shell, name: str, payload: str) -> Vec<Act> {
     match name {
         "host.ready" => {
             let acts: Vec<Act> = []
-            for i in 0..s.opening.len() {
-                let id = "opening-$i"
-                acts.push(.ToHost { line: host_line(id, s.opening[i]) })
-                s.asked.insert(id, if s.opening[i].method == "store.open" { .Store } else { .Server })
-            }
             // They hold the learner's secret, which nothing needs twice.
-            s.opening.clear()
+            for call in std.mem.take(mut s.opening) {
+                let what: Needed = match call.method {
+                    "store.open" => .Store,
+                    "server.start" => .Server,
+                    _ => .Embedder,
+                }
+                if !(what is .Embedder) { s.unopened += 1 }
+                acts.push(s.ask(call, what))
+            }
             acts
         },
         "store.stats" => {

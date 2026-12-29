@@ -4,7 +4,7 @@ import { KeatingGlyph } from "../design-system/glyphs";
 import { useMediaQuery } from "../hooks/use-media-query";
 import { codebaseMap, type CodebaseMap } from "../keating/codebase/map";
 import { emptyRecord } from "../keating/codebase/progress";
-import { appHref } from "../lib/landing-repository";
+import { appHref } from "../lib/landing-address";
 import { MapStage } from "./codebase/atlas/MapStage";
 import { CodeSpans } from "./lesson/CodeSpans";
 import { CODEBASE_FILE, codebaseChoices, codebaseQuestion, codebaseReply, FLASK, lineAddress, type LandingCodebase } from "./landing-codebase";
@@ -36,6 +36,7 @@ function Explorer({ codebase, map }: { codebase: LandingCodebase; map: CodebaseM
   const [whole, setWhole] = useState(false);
   const narrow = useMediaQuery("(max-width: 760px)");
   const frame = useRef<HTMLDivElement>(null);
+  const told = useRef<HTMLDivElement>(null);
   const posthog = usePostHog();
   const { nodes } = map.atlas;
   const node = nodes.get(level)!;
@@ -58,6 +59,9 @@ function Explorer({ codebase, map }: { codebase: LandingCodebase; map: CodebaseM
     if (box) frame.current!.scrollTop += box.getBoundingClientRect().top - frame.current!.getBoundingClientRect().top - 90;
   }, [settled, whole, level]);
 
+  // The button that was pressed is gone, so the answer takes its place for the keyboard and a screen reader.
+  useEffect(() => { if (settled) told.current?.focus({ preventScroll: true }); }, [settled]);
+
   function settle(how: "answered" | "shown") {
     setSettled(how);
     setLevel(FLASK.level);
@@ -77,7 +81,7 @@ function Explorer({ codebase, map }: { codebase: LandingCodebase; map: CodebaseM
   return <>
     <div className="lp-map-note">
       {looked && <p className="lp-map-looked" role="status"><b>{nodes.get(looked)!.name}</b> {nodes.get(looked)!.lines.toLocaleString("en")} lines. <CodeSpans text={nodes.get(looked)!.purpose} /> <a href={appHref(lineAddress(looked))}>Read it</a></p>}
-      {settled ? <div className="lp-map-answer" role="status">
+      {settled ? <div className="lp-map-answer" ref={told} tabIndex={-1}>
         <p className="lp-map-said"><KeatingGlyph name={settled === "answered" ? "check" : "bulb"} size={16} /><span>{settled === "answered" ? "Yes." : <>It is <code>{answer.name}</code>.</>} {answer.lines} lines, and eight of its neighbours need it.</span></p>
         <p>The code settles it, not the tutor:</p>
         <ul className="lp-map-proof">{codebase.proof.map(({ path, line, text }) => <li key={path}><a href={appHref(lineAddress(path, line))}><span>{path.slice(FLASK.level.length + 1)}:{line}</span><code>{text}</code></a></li>)}</ul>

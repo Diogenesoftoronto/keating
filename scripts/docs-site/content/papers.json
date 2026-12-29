@@ -1,0 +1,209 @@
+[
+  {
+    "slug": "read-a-paper",
+    "title": "Read a paper",
+    "description": "Open any paper by its link, guess what it found, and read it with its sections, sources and figures at hand.",
+    "group": "Papers",
+    "sections": [
+      {
+        "heading": "Open a paper",
+        "paragraphs": [
+          "Go to https://chat.keating.help/papers/ and paste a link, a DOI or an arXiv number. Under the field, Keating says what it recognized before you choose Open. It knows arXiv, bioRxiv, medRxiv, PubMed, PubMed Central, OpenReview, the ACL Anthology, any DOI, and a link to a PDF.",
+          "You can also choose a PDF from your device, or drop one on the page. It is not uploaded.",
+          "Every paper has an address you can keep or send to somebody. These two open at once:"
+        ],
+        "code": "https://chat.keating.help/papers/arxiv/2201.11903\nhttps://chat.keating.help/papers/doi/10.1371/journal.pone.0120644",
+        "language": "Addresses",
+        "screenshots": [
+          {
+            "src": "/assets/screenshots/papers-open.png",
+            "alt": "The page Read any paper, with an arXiv address in the field and the line This is arXiv paper 2201.11903 below it.",
+            "caption": "Keating says what it recognized before it opens anything.",
+            "width": 1180,
+            "height": 440
+          }
+        ],
+        "links": [
+          {
+            "label": "Open the papers page",
+            "href": "https://chat.keating.help/papers/"
+          }
+        ]
+      },
+      {
+        "heading": "Guess before you read",
+        "paragraphs": [
+          "About says what the paper is. When Keating can tell where the abstract begins to give the result, it folds that part away, so that you can think first.",
+          "Write what you expect them to have found, and why, and choose Keep my guess. Nobody marks it. Having guessed, you read for the answer, and your guess waits for you under Check yourself.",
+          "Below that stand the sections, the figures and tables, and how long the paper takes to read. Any of them opens at its place."
+        ],
+        "screenshots": [
+          {
+            "src": "/assets/screenshots/paper-about.png",
+            "alt": "The view About of a paper, with a guess written under Before you read and the list of its sections.",
+            "caption": "A guess, before reading. The paper is Keating's own.",
+            "width": 1280,
+            "height": 640
+          }
+        ]
+      },
+      {
+        "heading": "Read it",
+        "paragraphs": [
+          "Read sets the text in one column that fits your screen. PDF shows the pages as they were printed. The list at the left holds the sections, with a sign for what you did about each. On a phone, Contents is in the reading options.",
+          "Point at a citation, or at the name of a figure, and Keating shows the source or the figure where you are. Select it to go there. Back to, above the text, returns you to the page you came from.",
+          "Search with the magnifying glass or with Ctrl+F. The reading options beside it make the text larger or smaller, print it, download the PDF, and open the paper's page at its source. When you come back another day, Keating opens the place where you stopped."
+        ],
+        "screenshots": [
+          {
+            "src": "/assets/screenshots/paper-phone.png",
+            "alt": "A page of a paper on a phone, with a table and the text below it in one column.",
+            "caption": "The same text on a phone, with its table in place.",
+            "width": 390,
+            "height": 844
+          }
+        ]
+      },
+      {
+        "heading": "Do something with a passage",
+        "paragraphs": [
+          "Select some words, and a small bar appears beside them."
+        ],
+        "bullets": [
+          "I'm lost marks the place and asks Keating to explain it.",
+          "Say it in my words keeps what you think the passage means, next to the passage.",
+          "Ask puts the passage into a message to Keating.",
+          "The three dots hold Highlight."
+        ],
+        "screenshots": [
+          {
+            "src": "/assets/screenshots/paper-read.png",
+            "alt": "A paragraph of a paper is selected, with a bar above it that offers I'm lost, Say it in my words and Ask.",
+            "caption": "What you can do with a passage. The sections stand at the left.",
+            "width": 1280,
+            "height": 760
+          }
+        ]
+      },
+      {
+        "heading": "Use the keyboard",
+        "paragraphs": [
+          "In the text, the up and down arrows move from paragraph to paragraph. Enter opens the same bar for the whole paragraph, and 1, 2 and 3 choose from it. A full stop opens Keating. Escape closes what is open."
+        ]
+      },
+      {
+        "heading": "Talk with Keating about it",
+        "paragraphs": [
+          "Keating, at the top right, opens the tutor beside the text. The paper, your notes and the questions are open to everyone. The conversation needs an account or a key of your own.",
+          "The tutor cites the page after each claim, and a citation opens that page. It can look something up in the paper, show you a passage, and write a question for you. It is told to keep apart what the authors measured, what they conclude, and what it thinks itself.",
+          "Below the message box you say what you are reading for. With Learn it, Keating asks first. With Use it, Keating answers first, with pages. Just tell me gets you an explanation at once in either."
+        ],
+        "links": [
+          {
+            "label": "Choose and connect a model",
+            "href": "/choose-a-model/"
+          },
+          {
+            "label": "Accounts and credit",
+            "href": "/accounts-and-credits/"
+          }
+        ]
+      },
+      {
+        "heading": "When a paper does not open",
+        "paragraphs": [
+          "Keating takes a paper from its own source, and only when it is free to read there. When there is no free copy, the page says why. If you have the PDF, choose it on that page and go on from there."
+        ],
+        "bullets": [
+          "OpenReview gives its papers only to a person at a browser. Download the PDF there and choose it here.",
+          "For a PDF on any other website, Keating asks you before your browser fetches it from there.",
+          "A scanned paper holds pictures of pages and no text. You can read it, but Keating cannot quote from it or ask about it.",
+          "A file may have up to 300 pages and 40 MB."
+        ]
+      },
+      {
+        "heading": "What stays on your device",
+        "paragraphs": [
+          "Your browser fetches the paper from its source. bioRxiv, medRxiv and the ACL Anthology refuse that, so those files pass through Keating's server. A file you chose yourself goes nowhere. When you talk with the tutor, the text of the paper goes to the model you use.",
+          "The last twelve papers stay in this browser, and so does what you marked, wrote and answered in them. Carry on, on the papers page, lists them. The bin beside a paper removes its file and keeps what you did, for the day you open it again."
+        ],
+        "links": [
+          {
+            "label": "Check what you took from it",
+            "href": "/check-a-paper/"
+          },
+          {
+            "label": "Keep control of your learning data",
+            "href": "/privacy-and-data/"
+          }
+        ]
+      }
+    ]
+  },
+  {
+    "slug": "check-a-paper",
+    "title": "Check what you took from a paper",
+    "description": "Stop at the end of a section, answer questions that the paper's own words settle, and say the paper back.",
+    "group": "Papers",
+    "sections": [
+      {
+        "heading": "Stop at the end of a section",
+        "paragraphs": [
+          "After each section there is a place to stop, for when you want one. Say what it was for: why did the paper need this part, and what does it settle? If you use the tutor, it can check your answer against the text.",
+          "I'm lost marks the section and asks for help. Not for me passes it by. If you would rather read without stops, choose No questions between sections in the reading options."
+        ]
+      },
+      {
+        "heading": "Answer from memory",
+        "paragraphs": [
+          "Check yourself holds the questions about the paper. Start takes up to six at a time, and the text is out of sight while you answer. If you do not know, say so: I don't know shows the answer.",
+          "Once you have answered, you see the words of the paper that settle the question, and a link to their page."
+        ],
+        "screenshots": [
+          {
+            "src": "/assets/screenshots/paper-question.png",
+            "alt": "An answered question about a paper. Below it stand the word Right, a quotation from page 2 and the button Next question.",
+            "caption": "The passage that settles the question appears once you have answered.",
+            "width": 1280,
+            "height": 700
+          }
+        ]
+      },
+      {
+        "heading": "Know where a question comes from",
+        "paragraphs": [
+          "Under every question Keating says who made it."
+        ],
+        "bullets": [
+          "Made from how the paper is built. Such a question asks which section holds a sentence, in which order the sections open, or what a figure shows. It tells whether you read with attention, not whether you understood.",
+          "Written by Keating while you talked. Ask the tutor to test you, and it writes one. Keating takes it only when the passage it quotes really is in the paper. The tutor can still be wrong about what a passage means, so read the passage."
+        ]
+      },
+      {
+        "heading": "Say it back",
+        "paragraphs": [
+          "In three sentences: what did they ask, what did they do, and what did they find? Keating keeps your words without a mark, because nobody but you can judge them here. Ask the tutor to compare them with the paper when you want a second opinion.",
+          "If you made a guess before reading, it stands here too, beside what the paper found."
+        ]
+      },
+      {
+        "heading": "What counts, and what does not",
+        "paragraphs": [
+          "A section counts as read when its end was on your screen and there had been time to read it. That says what you saw, and nothing about what you understood.",
+          "An answer counts as right from memory when neither the paper nor Keating was in view while you worked on it. With one of them in view, or a few minutes after you saw the answer, it is kept as answered with help.",
+          "A question you missed comes back soon, and one you got right comes back after a few days. The tab shows how many are due. One right answer shows one right answer. Whether you will remember it next month, or can use it somewhere else, Keating does not know."
+        ],
+        "links": [
+          {
+            "label": "Return to sessions and review",
+            "href": "/sessions-and-review/"
+          },
+          {
+            "label": "Make a course about a paper",
+            "href": "/courses-and-sharing/"
+          }
+        ]
+      }
+    ]
+  }
+]

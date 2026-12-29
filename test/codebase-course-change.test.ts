@@ -42,7 +42,9 @@ describe("a commit as a question", () => {
   test("is left alone when guessing would be pointless or hopeless", () => {
     const small = [touch("src/search/rank.ts")];
     expect(courseChange(index, commit("Rank newer notes first", small))).not.toBeNull();
-    expect(courseChange(index, commit("Change rank.ts again", small))).toBeNull();
+    // A title that names every file leaves nothing to guess; one that names some of them does.
+    for (const title of ["Change rank.ts again", "Change `rank` again", "rank: keep the newest first"]) expect([title, courseChange(index, commit(title, small))]).toEqual([title, null]);
+    expect(courseChange(index, commit("rank: keep the newest first", [...small, touch("src/search/words.ts")]))).not.toBeNull();
     expect(courseChange(index, commit("Rank newer notes first", [touch("src/search/rank.ts", 400)]))).toBeNull();
     expect(courseChange(index, commit("Say more in the documents", [touch("README.md"), touch("docs/format.md")]))).toBeNull();
     expect(courseChange(index, commit("Test the notebook more", [touch("test/notebook.test.ts")]))).toBeNull();
