@@ -549,7 +549,7 @@ export default defineConfig({
           },
           {
             urlPattern: ({ url, sameOrigin }) => sameOrigin &&
-              /^\/(?:brand|tutorial|avatars|posters|downloads|tapes|textures|landing)\/.*\.(?:avif|webp|png|jpe?g|svg)$/i.test(url.pathname),
+              /^\/(?:brand|tutorial|avatars|posters|downloads|tapes|textures|landing|games)\/.*\.(?:avif|webp|png|jpe?g|svg)$/i.test(url.pathname),
             handler: "StaleWhileRevalidate",
             options: {
               cacheName: "image-cache",
