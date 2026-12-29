@@ -110,19 +110,7 @@ export interface HabitsGrade {
   lesson?: { sessionId: string; title: string };
 }
 
-/** Dressing the bot. It costs nothing and risks nothing, so these commands work in every companion mode. */
-export type HabitLookCommand =
-  | { type: "equip"; kitId: string }
-  | { type: "unequip"; slot: string }
-  | { type: "style"; part: LookPart; id: string }
-  | { type: "rename"; name: string }
-  | { type: "temperament"; value: Temperament }
-  | { type: "seen"; ids: readonly string[] }
-  | { type: "saveLoadout"; name: string }
-  | { type: "applyLoadout"; id: string }
-  | { type: "deleteLoadout"; id: string };
-
-export type HabitsCommand = HabitLookCommand
+export type HabitsCommand =
   | { type: "tone"; value: AwayTone }
   | { type: "planRest"; day: string }
   | { type: "pause"; days: number }
@@ -132,9 +120,21 @@ export type HabitsCommand = HabitLookCommand
   | { type: "topUp" }
   | { type: "claim"; crateId: string }
   | { type: "activateWorkshopBonus" }
+  | { type: "unlock"; id: string }
+  | { type: "unequip"; slot: string }
+  | { type: "style"; part: LookPart; id: string }
+  | { type: "rename"; name: string }
+  | { type: "temperament"; value: Temperament }
+  | { type: "seen"; ids: readonly string[] }
+  | { type: "saveLoadout"; name: string }
+  | { type: "applyLoadout"; id: string }
+  | { type: "deleteLoadout"; id: string }
   | { type: "acceptQuest"; questId: string }
   | { type: "craft"; kitId: string }
-  | { type: "unlock"; id: string }
+  | { type: "equip"; kitId: string }
   | { type: "runEnd"; runId: string; scope?: string; result: { quit: boolean; score?: number; care: { used: number; cogs: number; sparks: number; chargeDelta?: number } } }
   | { type: "rankedStudy"; scope: string; receipt: RankedHabitReceipt }
   | HabitsGrade;
+
+/** Dressing the bot. It costs nothing and risks nothing, so these commands work in every companion mode. */
+export type HabitLookCommand = Extract<HabitsCommand, { type: "equip" | "unequip" | "style" | "rename" | "temperament" | "seen" | "saveLoadout" | "applyLoadout" | "deleteLoadout" }>;
