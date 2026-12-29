@@ -1,0 +1,17 @@
+c: 42 lines, 32 code, 2 comment, complexity 5
+summary: Tiny hash map.
+main: line 42
+import 2 module stdio.h
+import 3 path map.h
+import 4 path util/hash.h
+6-6 - constant LIMIT | #define LIMIT 64
+7-7 - macro EACH | #define EACH(map, item)
+10-13 + struct entry_t | typedef struct entry
+15-15 + struct map
+16-16 + enum mode
+17-17 + type visitor | typedef int (*visitor)(void *context, const char *key)
+19-19 - constant names | static const char *names[] = { "int fake(void) {", "}" }
+20-20 + variable map_count | int map_count = 0
+25-38 + function map_find | struct entry * map_find(const struct map *map, const char *key) // Find an entry by key.
+40-40 - function same | static inline int same(const char *a, const char *b)
+42-42 + function main | int main(int argc, char **argv)

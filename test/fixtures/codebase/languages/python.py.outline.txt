@@ -1,0 +1,22 @@
+python: 66 lines, 47 code, 1 comment, complexity 4
+summary: Load and check documents.
+main: line 65
+import 6 module __future__ { annotations }
+import 8 module os.path { * as p }
+import 8 module sys { * as sys }
+import 9 module . { helpers }
+import 10 module ..core.models { Document, Section as Part }
+import 14 module .shapes { * }
+import 21 module typing { Literal }
+import 23 module typing_extensions { Literal }
+16-16 + constant MAX_SIZE | MAX_SIZE: int = 10 * 1024
+17-17 - constant _CACHE | _CACHE = {}
+18-18 + variable query | query = f"""def in_string(): {"class X:"} """
+28-38 + function load | async def load(path: str, *, limit: int = MAX_SIZE) -> Document // Load a document from `path`.
+41-59 + class Loader | class Loader(Base[Document], metaclass=Meta) // Loads documents one at a time.
+46-47 + method Loader.__init__ | def __init__(self, root: str) -> None
+50-50 + method Loader.name | def name(self)
+52-56 - method Loader._private | def _private(self)
+58-59 + class Loader.Meta
+59-59 + method Meta.check | def check(self)
+62-62 - function _hidden | def _hidden()

@@ -1,0 +1,12 @@
+javascript: 55 lines, 23 code, 20 comment, complexity 3
+import 14 module ./utils { default as utils, * as utils }
+import 15 module ./compile { compile, merge as combine }
+import 16 module node:http { default as http, * as http }
+32-36 + function createServer | function createServer(handler)
+38-38 - variable app | var app = exports.application = {}
+41-43 - method app.listen | app.listen = function listen(port) // Start listening on `port`.
+47-47 + constant flatten | exports.flatten = utils.flatten
+48-48 + constant VERSION | exports.VERSION = '1.2.3'
+50-54 + class Queue
+51-51 + method Queue.of | static of(...items)
+53-53 + method Queue.drain | async drain()

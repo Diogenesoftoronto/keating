@@ -1,0 +1,64 @@
+/**
+ * @fileoverview Reading settings, and one component that shows them.
+ */
+import type { Reader } from "./reader.js";
+import { load as loadFile, type Options } from "./load";
+import * as path from "node:path";
+import React, { useState } from "react";
+export { parse, parse as parseAgain } from "./parse";
+export * from "./shared";
+
+// class NotAClass { function notAFunction() {} }
+const text = "export function inString() { return 1 }";
+const nested = `outer ${`inner ${"}" + '`'} class Fake {}`} done`;
+const pattern = /[/"'`]export class InPattern \{/g;
+
+/** Where settings are kept when none are given. */
+export const DEFAULT_PATH = "settings.json";
+
+export interface Settings<T extends object = {}> {
+  name: string;
+  nested: { deep: T };
+}
+
+export type Mode = "read" | "write";
+export enum Level { Low = 1, High }
+
+/**
+ * Load settings, falling back to defaults. A second sentence is not kept.
+ * @param path where to look
+ */
+export async function loadSettings(
+  path: string,
+  { strict = false, ...rest }: Options & { strict?: boolean } = {},
+): Promise<Settings> {
+  const helper = () => path;
+  function inner(value: number): number { return value; }
+  return JSON.parse(helper()) as Settings;
+}
+
+export function overloaded(value: string): string;
+export function overloaded(value: number): number;
+export function overloaded(value: unknown): unknown { return value; }
+
+@sealed({ reason: "class Decorated {}" })
+export abstract class Store<T> extends Base<T> implements Reader {
+  static readonly VERSION = 2;
+  #secret = 1;
+  private hidden = (value: T): T => value;
+  constructor(private readonly path: string) { super(); }
+  get size(): number { return 0; }
+  /** Read one value by key. */
+  @memo() async read<K extends keyof T>(key: K): Promise<T[K]> { if (key) { return this.items[key]; } throw new Error("no"); }
+  protected abstract flush(): void;
+}
+
+/** Shows the settings as a list. */
+export const SettingsView = React.memo(function SettingsView({ settings }: { settings: Settings }) {
+  const [open, setOpen] = useState(false);
+  return <ul className="function fake() {}">{open && <li>class Text {settings.name}</li>}</ul>;
+});
+
+const local = { method() { return 1; } };
+export default loadSettings;
+const lazy = () => import("./lazy.js");

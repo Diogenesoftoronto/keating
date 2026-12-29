@@ -1,0 +1,22 @@
+java: 41 lines, 22 code, 11 comment, complexity 4
+package: com.example.shop
+main: line 38
+import 6 name java.util.List { List }
+import 7 wildcard java.util.function { * }
+import 8 name com.example.util.Checks.notNull { notNull }
+import 9 name com.example.model.Item { Item }
+15-39 + class Cart | public final class Cart<T extends Item> implements Iterable<T> // Keeps the items a customer wants.
+18-18 + constant Cart.MAX | public static final int MAX = 100; // The most a cart may hold.
+21-21 + method Cart.Cart | public Cart()
+28-31 + method Cart.add | public <R> R add(final T item, Function<? super T, R> then) throws IllegalStateException // Add an item.
+33-33 + class Cart.Rule
+33-33 + method Rule.allows | protected abstract boolean allows(Item item)
+34-34 + enum Cart.State
+34-34 + method State.done | boolean done()
+35-35 + class Cart.Line | record Line(Item item, int count)
+36-36 + interface Cart.Tested | @interface Tested
+36-36 + method Tested.value | String value() default ""
+38-38 + method Cart.main | public static void main(String[] args)
+41-41 + interface Priced
+41-41 + method Priced.price | int price()
+41-41 + method Priced.twice | default int twice()

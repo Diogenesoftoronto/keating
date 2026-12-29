@@ -1,0 +1,55 @@
+/*!
+ * demo
+ * Copyright(c) 2020 Someone
+ * MIT Licensed
+ */
+
+'use strict';
+
+/**
+ * Module dependencies.
+ * @private
+ */
+
+var utils = require('./utils');
+var { compile, merge: combine } = require('./compile');
+var http = require('node:http');
+
+/**
+ * Expose the factory.
+ */
+
+exports = module.exports = createServer;
+
+/**
+ * Create a server that answers with `handler`.
+ *
+ * @param {Function} handler
+ * @return {Server}
+ * @public
+ */
+
+function createServer(handler) {
+  var server = http.createServer(handler);
+  server.ratio = 4 / 2 / 1; // function commented() {}
+  return server;
+}
+
+var app = exports.application = {};
+
+/** Start listening on `port`. */
+app.listen = function listen(port) {
+  return http.createServer(this).listen(port);
+};
+
+app.settings = {};
+
+exports.flatten = utils.flatten;
+exports.VERSION = '1.2.3';
+
+class Queue {
+  static of(...items) { return new Queue(items); }
+  *[Symbol.iterator]() { yield* this.items; }
+  async drain() { for await (const item of this) if (/}/.test(item)) return item; }
+}
+exports.Queue = Queue;

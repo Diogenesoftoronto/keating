@@ -61,7 +61,10 @@ export interface IndexedSymbol {
   line: number;
   /** Last line of the declaration, inclusive. */
   endLine: number;
-  /** Present when the symbol is visible outside its file. */
+  /**
+   * Present when the file offers the symbol to others, by its language's own rule: `export`, `pub`,
+   * `public`, a capital letter in Go, no leading underscore in Python, not `static` in C.
+   */
   exported?: true;
   /** Enclosing class, impl, trait, namespace, object or parent heading. */
   parent?: string;
