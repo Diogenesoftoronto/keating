@@ -153,7 +153,7 @@ describe("the desktop host", () => {
       const about = { env: { ...process.env }, near: readFileSync("near.txt", "utf8") };
       createServer((request, response) => {
         if (request.url === "/end") setTimeout(() => process.exit(3), 10);
-        response.end(JSON.stringify(request.url === "/api/courses/session" ? {} : about));
+        response.end(JSON.stringify(request.url === "/chat" ? {} : about));
       }).listen(Number(process.env.NITRO_PORT), process.env.NITRO_HOST);
     `);
     await writeFile(join(data, "nitro", "near.txt"), "found");
