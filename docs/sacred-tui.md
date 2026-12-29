@@ -37,6 +37,16 @@ While the composer is empty the arrow keys and Enter belong to the list, and the
 
 With no model connected the header says so and connecting one is the first row. A question asked anyway stays in the composer while the list of providers opens, so nothing has to be typed twice; `/login` opens the same list at any time.
 
+## Writing and answering
+
+The composer grows with what is written in it, up to eight lines or half of a small page, and after that follows the cursor with a thumb at its edge. Lines that are pasted stay lines. While something is written the status line says how to start another one.
+
+A quiz or a group of questions is asked one at a time, each in the way its kind wants to be answered: a choice from a list; several, marked with `●` and taken back the same way; a line for each blank; an order, picked place by place; or a passage, with room for a few lines from the start. The frame says which question of how many it is.
+
+Esc keeps the answers given so far. `Ctrl+U` then says how many there are and goes on from there, or begins again. What was half written for the tutor moves to the composer, under anything already begun there.
+
+What is handed in reads as the learner's own turn, with each question quoted above its answer. The result says what was right and which questions to look at again; talking them over is left to the tutor.
+
 ## Answers
 
 ![A worked derivation: stacked fractions, a brace over three cases, a table, a nested list and Python in color](assets/screenshots/tui-answer.png)
@@ -72,7 +82,9 @@ Settings stay up while their values change. Review walks through the due cards o
 
 | Key | What it does |
 | --- | --- |
-| Enter | Sends the question; on the home screen opens the selected row |
+| Enter | Sends the question, or finishes an answer; on the home screen opens the selected row |
+| `Ctrl+J` | Starts a new line in the composer or in an answer. So do Shift+Enter and Alt+Enter, where the terminal reports them |
+| Home, End | The ends of the line; with Ctrl, the ends of the text |
 | Tab, Shift+Tab | Tab moves on to the transcript and the side panel; in a dialog both move between its parts |
 | Tab while typing | Finishes a `/command`, or browses project files for an `@reference` |
 | Esc | Closes a dialog, or leaves the side panel |
@@ -146,6 +158,7 @@ Keating asks the terminal's environment and takes the best it can be sure of. Th
 | Message, MessageViewer (gutter glyphs, no bubbles) | `src/tui/sacred-transcript.ts` |
 | Generated components as Markdown | `src/tui/ui/render.ts`, `src/core/cards.ts` (`toolResultCard`) |
 | ListItem, ActionListItem, selection state | `src/tui/sacred-menu.ts` |
+| Input, TextArea | `src/tui/host/growing-input.ts` |
 | Card, Window, Dialog, Popover behavior | `src/tui/overlay.ts` (what is said and how large), `src/tui/host/dialogs.ts`, `src/tui/host/dialog-frame.ts` |
 | SidebarLayout, draggable handle | `src/tui/sacred-sidebar.ts` |
 | TreeView | `src/tui/session-browser.ts` |
@@ -165,7 +178,7 @@ Opaque values such as session paths remain separate from bounded display labels.
 3. Put what its choices do in a module under `src/tui/host/flows/`, and its command in `TUI_COMMANDS`; the palette, the slash command, and Tab completion follow from that.
 4. Give it a story in `textbook/`.
 
-A flow that only asks needs none of this: hand `presentSelect` its rows. A new tool gets its phase and its words in `src/tui/activity.ts`, and something new worth celebrating goes in `src/tui/celebration.ts`.
+A flow that only asks needs none of this: hand `presentSelect` its rows, or `chooseSeveral` in `src/tui/host/flows/common.ts` its options. A new tool gets its phase and its words in `src/tui/activity.ts`, and something new worth celebrating goes in `src/tui/celebration.ts`.
 
 ## Portrait assets
 

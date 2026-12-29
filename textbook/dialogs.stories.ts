@@ -1,6 +1,7 @@
 import type { CliRenderer } from "@opentui/core";
 import { defineStories, story } from "textbook-sh";
 import { createTuiDialogs, type TuiDialogs } from "../src/tui/host/dialogs.js";
+import { chooseSeveral } from "../src/tui/host/flows/common.js";
 import { modelChoices, modelPickerTitle } from "../src/tui/model-picker.js";
 import { parseTuiFlashcardDeck, ratingRows, REVIEW_RATINGS } from "../src/tui/review.js";
 import { settingsRows, TUI_SETTINGS_ACTIONS, type TuiRuntimeSettings } from "../src/tui/settings.js";
@@ -46,6 +47,16 @@ function dialog(renderer: CliRenderer, present: Present, env?: TerminalEnvironme
 
 const choose: Present = (dialogs, signal) => dialogs.presentSelect("Question\nWhich quantity grows four times when speed doubles?", ["A · Momentum", "B · Kinetic energy", "C · Braking force", "D · Friction"], { signal });
 
+const several: Present = async (dialogs, signal) => (
+  (await chooseSeveral(dialogs, "Question 1 of 3\nWhich of these grow when speed doubles?", ["a · Momentum", "b · Kinetic energy", "c · Mass", "d · Stopping distance"], signal))?.join(", ")
+);
+const order: Present = (dialogs, signal) => dialogs.presentSelect("Question 2 of 3\nPut these from the shortest stopping distance to the longest.", ["At 60 km/h on ice", "At 60 km/h on a dry road"], {
+  message: "1. At 30 km/h on a dry road\n2. What comes next?", signal,
+});
+const passage: Present = (dialogs, signal) => dialogs.presentTextInput("Question 3 of 3\nThe brakes do ___ on the car, which takes away its ___ energy.", undefined, undefined, {
+  breaks: "keep", message: "Write one line for each of the 2 blanks.", signal,
+});
+
 const CARD = parseTuiFlashcardDeck("braking.md", "# Flash Cards: Braking\n\n## energy [recall]\n**Front:** Why does doubling speed make stopping distance four times longer?\n\n**Back:** The brakes do work equal to the kinetic energy, which grows with the square of the speed.\n", EVENING.toISOString())[0]!;
 const review: Present = (dialogs, signal) => dialogs.presentSelect(`Card 1 of 6\n${CARD.front}`, [...REVIEW_RATINGS, "Stop here"], {
   message: CARD.back, rows: ratingRows(CARD, EVENING.toISOString()), selected: "2 · Good", signal,
@@ -90,11 +101,14 @@ const secret: Present = async (dialogs, signal) => (
 );
 
 export const Choose = story({ name: "A question", description: "A short list answers to its letters as well as to the arrow keys.", render: (renderer) => dialog(renderer, choose) });
+export const Several = story({ name: "Several answers", description: "A chosen row is marked and can be taken back; Done says how many there are.", render: (renderer) => dialog(renderer, several) });
+export const Order = story({ name: "Something to put in order", description: "Picked place by place, with the order so far above the choices.", render: (renderer) => dialog(renderer, order) });
 export const Review = story({ name: "Rating a card", description: "The answer above, and what each rating does to the card at the right.", render: (renderer) => dialog(renderer, review) });
 export const LongList = story({ name: "A long list", description: "Grouped rows in columns, with a filter. The model in use is marked.", render: (renderer) => dialog(renderer, models) });
 export const Settings = story({ name: "A panel that stays up", description: "The two automatic settings change in place; the other rows close the panel here.", render: (renderer) => dialog(renderer, settings) });
 export const Discard = story({ name: "Something to lose", description: "The answer that removes something is the only one in red, and never the first.", render: (renderer) => dialog(renderer, discard) });
 export const TextInput = story({ name: "A line to write", description: "One field; Enter answers.", render: (renderer) => dialog(renderer, name) });
+export const Passage = story({ name: "A passage to write", description: "Room for a few lines from the start, and more as they are needed. Ctrl+J starts a line.", render: (renderer) => dialog(renderer, passage) });
 export const Secret = story({ name: "A secret", description: "What is typed is hidden and never echoed.", render: (renderer) => dialog(renderer, secret) });
 export const Ascii = story({ name: "ASCII and no color", description: "The long list in plain characters.", render: (renderer) => dialog(renderer, models, ASCII) });
 export const Light = story({ name: "Light theme", description: "The rating dialog on the shared light palette.", render: (renderer) => dialog(renderer, review, LIGHT) });
