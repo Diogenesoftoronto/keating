@@ -9,14 +9,14 @@ import type { CodeLocation } from "./navigate";
  * parameters, so a view can be linked and Back works.
  */
 
-export const CODEBASE_VIEWS = ["tour", "map", "files", "practice", "changes"] as const;
+export const CODEBASE_VIEWS = ["overview", "tour", "map", "files", "practice", "changes"] as const;
 export type CodebaseView = typeof CODEBASE_VIEWS[number];
 
 const optional = <T extends z.ZodType>(schema: T) => schema.optional().catch(undefined);
 
 export const codebaseSearch = z.object({
 	view: optional(z.enum(CODEBASE_VIEWS)),
-	/** Tour stop or change step. */
+	/** Tour stop, change step, or turning point in the overview. */
 	stop: optional(z.string().min(1).max(200)),
 	path: optional(z.string().min(1).max(1024)),
 	/** `12` or `12-30`. */

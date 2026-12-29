@@ -23,7 +23,8 @@
 /* ── Frame ─────────────────────────────────────────────────────────────── */
 .cb { height: 100dvh; display: flex; flex-direction: column; overflow: hidden; background: var(--paper); color: var(--ink); font: .673rem/1.5 var(--font-ui); }
 .cb > .k-top .k-title { flex: 0 1 auto; }
-.cb-tabs { flex: none; background: var(--paper); }
+.cb-tabs { flex: none; background: var(--paper); scrollbar-width: none; }
+.cb-tabs > button { flex: none; }
 .cb-find { display: flex; align-items: center; gap: 1.2rem; min-height: 1.3462rem; padding: 0 .24rem 0 .48rem; border: 1px solid var(--line); border-radius: .1923rem; background: var(--card); color: var(--ink-soft); font: .5529rem/1 var(--font-ui); cursor: pointer; }
 .cb-find:hover { border-color: var(--ink); color: var(--ink); }
 .cb-find-small { display: none; }
