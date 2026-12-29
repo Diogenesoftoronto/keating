@@ -70,6 +70,7 @@ describe("the boxes", () => {
         if (!node.children.length) continue;
         const inside = node.children.map((id) => atlas.nodes.get(id)!);
         if (index.files.length > 1) expect(inside.length).toBeGreaterThan(1);
+        for (const child of inside) if (child.kind !== "group") expect(`/${child.path}`.endsWith(`/${child.name}`)).toBe(true);
         expect(inside.every((child) => child.parent === node.id)).toBe(true);
         expect(inside.flatMap((child) => child.files).sort((a, b) => a - b)).toEqual(node.files);
         expect(inside.reduce((sum, child) => sum + child.lines, 0)).toBe(node.lines);
@@ -99,6 +100,15 @@ describe("the boxes", () => {
     expect(atlas.locate("src/main/java/com/acme/serve/http").name).toBe("http");
     expect(atlas.locate("src/main/java/com/acme/serve/http/Missing.java").name).toBe("http");
     expect(atlas.locate("nowhere/at/all").id).toBe("");
+  });
+
+  test("settings beside a lone source folder keep their whole names", () => {
+    const atlas = buildAtlas(indexOf({
+      "packages/kit/src/a.ts": {}, "packages/kit/src/b.ts": {}, "packages/kit/package.json": { category: "config" }, "packages/kit/assets/logo.md": { category: "docs" }, "packages/kit/assets/more.md": { category: "docs" }, "packages/app/main.ts": {}, "packages/app/view.ts": {},
+    }, { packages: [{ path: "packages/kit/package.json", kind: "npm", name: "kit", description: null }] }));
+    const plate = atlasPlate(atlas, "packages/kit");
+    expect(plate.rows.flat().map((node) => node.name).sort()).toEqual(["a.ts", "b.ts"]);
+    expect(plate.around.map((node) => node.name).sort()).toEqual(["assets", "package.json"]);
   });
 
   test("a folder around a single file is that file", () => {
