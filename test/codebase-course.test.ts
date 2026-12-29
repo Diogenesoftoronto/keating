@@ -285,6 +285,21 @@ describe("a tour and a question bank", () => {
     expect(stops.filter((stop) => lessonOfStop(taught, stop.id)).length).toBeGreaterThan(stops.length / 2);
   });
 
+  test("an export without a name is called the same wherever a learner meets it", async () => {
+    const named = synthetic(14, 2, 3, "nameless");
+    const first = Object.entries(named).flatMap(([path, text]) => path.startsWith("src/") ? [/export function (\w+)/.exec(text)![1]!] : []);
+    const nameless = Object.fromEntries(Object.entries(named).map(([path, text]) => [path, first.reduce((made, name) => made.replace(`export function ${name}(`, "export default function (").replace(`import { ${name} }`, `import ${name}`), text)]));
+    const { index, files } = await build(nameless);
+    const tour = buildTour(index, files);
+    const questions = buildQuestions(index, files, { tour });
+    // The index, the tour and the bank can only say "default".
+    expect(JSON.stringify([tour, questions])).toContain("`default`");
+    const course = buildCourse(index, files, { tour, questions });
+    expectSoundCourse(course, index, files);
+    expect(JSON.stringify(course)).not.toMatch(/`default[`.]/);
+    expect(JSON.stringify(course)).toMatch(/`file\d+`/);
+  });
+
   test("bank questions are asked at most once, and a lesson never follows the lines that answer them", async () => {
     const { index, files } = await build(synthetic(16, 3, 3, "bank"));
     const code = new CourseCode(index, files);
