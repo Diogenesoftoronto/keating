@@ -93,12 +93,15 @@ export interface RepoSource {
 export type RepoSourceErrorDetail =
   | { code: "not_found"; what: "repository" | "ref" | "path" }
   /** `resetAt` is epoch milliseconds, when the host said when the quota returns. */
-  | { code: "rate_limited"; resetAt: number | null; authenticated: boolean }
+  | { code: "rate_limited"; resetAt: number | null; authenticated: boolean; host?: string }
   /** The host could not list the whole tree. Any of `directories` can be indexed on its own as a subpath. */
   | { code: "tree_truncated"; directories: string[] }
+  /** More than a page should download: a whole repository, or one file or reply. */
+  | { code: "too_large" }
   | { code: "forbidden" }
-  | { code: "network"; status: number | null }
-  | { code: "invalid_response" };
+  /** `host` names the server that failed on forges that have many. */
+  | { code: "network"; status: number | null; host?: string }
+  | { code: "invalid_response"; host?: string };
 
 export class RepoSourceError extends Error {
   readonly detail: RepoSourceErrorDetail;
