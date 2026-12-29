@@ -1,22 +1,80 @@
-.lp-papers {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) minmax(0, 1.2fr);
-  align-items: center;
-  gap: 1.3rem 2.2rem;
+/* A page of a paper to try. The app's reader draws it, so it keeps the app's size: the page's own zoom is taken back here. */
+.lp-paper-example { grid-template-columns: minmax(0, 1fr) clamp(12rem, 31%, 15rem); min-height: calc(36rem * var(--lp-unzoom, 1)); }
+.lp-paper-example > .lp-margin { grid-area: 1 / 2; }
+.lp-paper-example > .lp-paper { grid-area: 1 / 1; }
+.lp-paper-example > .lp-example-more { grid-column: 1; }
+.lp-paper {
+  --pp-mark: color-mix(in srgb, #eab308 30%, transparent);
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  height: 36rem;
+  zoom: var(--lp-unzoom, 1);
+  overflow: hidden;
+  border: 1px solid var(--line);
+  border-radius: .3rem;
+  background: var(--card);
 }
-.lp-papers .lead { margin-top: .5rem; max-width: 36ch; }
-.lp-paper-questions { grid-column: 1 / -1; display: grid; gap: .5rem; }
+.lp-paper[data-whole] { height: auto; }
+.lp-paper:not([data-whole])::after { content: ""; position: absolute; inset: auto 0 0; height: 2.6rem; background: linear-gradient(transparent, var(--card)); pointer-events: none; }
+.lp-paper > header { flex: none; display: grid; gap: .05rem; padding: .5rem .82rem .45rem; border-bottom: 1px solid var(--line-soft); }
+.lp-paper > header > b { font: 600 .673rem/1.35 var(--font-ui); }
+.lp-paper > header > span { color: var(--ink-soft); font: .5529rem/1.4 var(--mono-body); }
+.lp-paper-page { flex: 1; min-height: 0; overflow: hidden; }
+.lp-paper .pp-text { padding-block: .9rem 1.6rem; }
+.lp-paper .pp-folio { display: none; }
+.lp-paper .pp-figure { margin-top: 0; }
+.lp-paper .k-sheet h2 { font: 600 .82rem/1.3 var(--font-ui); letter-spacing: 0; }
+
+/* ── The answer in the margin ───────────────────────────────────────────── */
+.lp-paper-marks { display: grid; gap: .25rem; font: max(14px, .58rem)/1.4 var(--font-ui); }
+.lp-paper-marks li { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: .3rem; color: var(--ink-soft); }
+.lp-paper-marks li:not([data-right]) > span { text-decoration: line-through; }
+.lp-paper-marks li[data-right] { color: var(--ink); }
+.lp-paper-marks svg { margin-top: .15em; }
+.lp-paper-marks li[data-right] svg { color: var(--green-deep); }
+
+/* ── What else is done with a paper ─────────────────────────────────────── */
+.lp-paper-words { gap: .5rem; font-size: max(13px, .56rem); line-height: 1.45; }
+.lp-paper-words dt { font: 600 max(16px, .72rem)/1.35 var(--k-reading); }
+.lp-paper-words small, .lp-paper-code dt { color: var(--ink-soft); font: max(12px, .5rem)/1.45 var(--mono-body); }
+.lp-paper-words dd { color: var(--ink-soft); }
+.lp-paper-note blockquote { font: max(16px, .72rem)/1.45 var(--k-reading); text-decoration: underline 1.5px var(--green-deep); text-underline-offset: .22em; }
+.lp-paper-note p { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: .35rem; padding-top: .4rem; border-top: 1px solid var(--line-soft); font-size: max(14px, .6rem); }
+.lp-paper-note svg { margin-top: .2em; color: var(--green-deep); }
+.lp-paper-code { gap: 0; font: max(14px, .62rem)/1.4 var(--k-reading); }
+.lp-paper-code > div { padding-block: .28rem; }
+.lp-paper-code > div + div { border-top: 1px solid var(--line-soft); }
+.lp-paper-code code { font: .92em var(--font-code); }
+
+/* ── The open index ─────────────────────────────────────────────────────── */
+.lp-paper-questions { margin-top: 1.4rem; }
 .lp-paper-questions h3 { font-size: .92rem; line-height: 1.2; }
-.lp-paper-questions ul { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); column-gap: 2.2rem; }
+.lp-paper-questions ul { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); column-gap: 1.6rem; margin-top: .4rem; }
 .lp-paper-questions li { display: grid; border-top: 1px solid var(--line-soft); }
-.lp-paper-questions li a { display: flex; align-items: center; min-height: max(44px, 1.9rem); padding-block: .3rem; color: var(--ink); font: max(17px, .79rem)/1.35 var(--k-reading); }
-.lp-paper-questions li a:hover { color: var(--green-deep); text-decoration: underline; text-underline-offset: .2em; }
-.lp-paper-questions > p { color: var(--ink-soft); font-size: max(14px, .6rem); }
+.lp-paper-questions li a { display: flex; align-items: center; justify-content: space-between; gap: .8rem; min-height: max(44px, 1.8rem); padding-block: .25rem; color: var(--ink); }
+.lp-paper-questions li span { font: max(16px, .74rem)/1.35 var(--k-reading); }
+.lp-paper-questions li small { flex: none; color: var(--ink-soft); font: max(12px, .5rem)/1.4 var(--mono-body); }
+.lp-paper-questions li a:hover span { color: var(--green-deep); text-decoration: underline; text-underline-offset: .2em; }
+.lp-paper-questions > p { padding-top: .5rem; border-top: 1px solid var(--line-soft); color: var(--ink-soft); font-size: max(14px, .6rem); }
 .lp-paper-questions > p a { color: var(--green-deep); text-decoration: underline; text-underline-offset: .15em; }
-@media (max-width: 800px) {
-  .lp-papers { grid-template-columns: minmax(0, 1fr); gap: 1rem; }
-  .lp-papers .lead { max-width: none; }
+
+/* Below this the page needs the whole width, and the question goes above it. */
+@media (max-width: 1279px) {
+  .lp-paper-example { grid-template-columns: minmax(0, 1fr); }
+  .lp-paper-example > :is(.lp-margin, .lp-paper) { grid-area: auto; }
+  .lp-paper { height: 30rem; }
 }
+@media (max-width: 760px) {
+  .lp-paper { height: 24rem; }
+}
+/* A phone names half of the questions, and the index has the rest. */
 @media (max-width: 600px) {
   .lp-paper-questions ul { grid-template-columns: minmax(0, 1fr); }
+  .lp-paper-questions li:nth-child(n + 6) { display: none; }
+}
+html[data-high-contrast=true] .lp-paper { --pp-mark: transparent; --line-soft: var(--ink); }
+@media (forced-colors: active) {
+  .lp-paper:not([data-whole])::after { display: none; }
 }

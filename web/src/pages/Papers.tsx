@@ -93,6 +93,8 @@ export function Papers() {
 		loadIndex().then(setIndex, () => setMissing(true));
 		void loadShelf(Date.now()).then(setShelf);
 	}, []);
+	// A link to one question arrives before the questions do.
+	useEffect(() => { if (index && window.location.hash) document.getElementById(window.location.hash.slice(1))?.scrollIntoView(); }, [index]);
 	const fields = useMemo(() => {
 		const counts = new Map<string, number>();
 		for (const { field: name } of index?.papers ?? []) counts.set(name, (counts.get(name) ?? 0) + 1);
