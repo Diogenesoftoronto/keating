@@ -140,10 +140,7 @@ export default function TraceBoard({ content, seed, level, running, timed, calm,
       case "hint": say(`It is ${recessPlainText(textOf(now, event.node))}.`); break;
       case "warning": playCue("arcade.trace.warning"); break;
       case "lit": say(event.clean ? "Lamp lit, every step right first time." : "Lamp lit."); break;
-      case "dark":
-        playCue("arcade.trace.lose", { intensity: 0.6 });
-        say(`Out of fuses. In order: ${now.wired.map(id => recessPlainText(textOf(now, id))).join(", then ")}.`);
-        break;
+      case "dark": say(`Out of fuses. In order: ${now.wired.map(id => recessPlainText(textOf(now, id))).join(", then ")}.`); break;
       case "deal":
         lit.current = false;
         field.current?.removeAttribute("data-lit");
