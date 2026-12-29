@@ -57,6 +57,7 @@ const browserOnlyToolOrder = [
   "agent_runtime",
   "remote_execute",
   "animate",
+  "code_explainer",
   "interactive_page",
   "deck",
   "course_list",
@@ -277,6 +278,7 @@ describe("browser tool assembly contract", () => {
 
     for (const expected of [
       "animate",
+      "code_explainer",
       "interactive_page",
       "course_list",
       "course_inspect",

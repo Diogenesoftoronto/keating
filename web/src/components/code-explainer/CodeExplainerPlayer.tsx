@@ -24,8 +24,15 @@ export interface CodeExplainerPlayerProps {
 
 /** The compiler and its animation library arrive with the first film, so a page can offer one without loading them. */
 const Film = lazyChunk(() => import("./FilmView"));
+const Stored = lazyChunk(() => import("./StoredFilm"));
+const waiting = <div className="cx cx-waiting"><Loading label="Preparing the film" /></div>;
 
 /** A narrated walkthrough of code that plays, scrubs and shows its captions in any page. */
 export function CodeExplainerPlayer(props: CodeExplainerPlayerProps) {
-	return <Suspense fallback={<div className="cx cx-waiting"><Loading label="Preparing the film" /></div>}><Film {...props} /></Suspense>;
+	return <Suspense fallback={waiting}><Film {...props} /></Suspense>;
+}
+
+/** The same for a film kept as JSON, in a conversation or the library. It is checked first, and says so when it cannot be played. */
+export function StoredCodeExplainer({ source }: { source: string }) {
+	return <Suspense fallback={waiting}><Stored source={source} /></Suspense>;
 }

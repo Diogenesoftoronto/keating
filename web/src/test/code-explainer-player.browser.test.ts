@@ -36,6 +36,8 @@ beforeAll(async () => {
 		entrypoints: [entry], target: "browser", external: ["*.woff2"], define: { "process.env.NODE_ENV": '"production"' }, naming: "[name].[ext]",
 		files: { [entry]: `
 			import { createRoot } from "react-dom/client";
+			import { AnimationPlayer } from "../components/AnimationPlayer";
+			import { CodeExplainerCard } from "../components/code-explainer/CodeExplainerCard";
 			import { CodeExplainerPlayer } from "../components/code-explainer/CodeExplainerPlayer";
 			const get = async (path) => (await fetch(path)).json();
 			const narrated = location.pathname === "/narrated";
@@ -43,7 +45,10 @@ beforeAll(async () => {
 			const audio = narrated ? URL.createObjectURL(await (await fetch("/narration.wav")).blob()) : undefined;
 			const props = { spec: await get("/spec.json"), audio, timing: narrated ? await get("/timing.json") : undefined };
 			window.chapters = [];
-			createRoot(document.querySelector("main")).render(<CodeExplainerPlayer {...props} onChapter={(chapter) => window.chapters.push(chapter)} />);
+			const source = JSON.stringify(props.spec);
+			createRoot(document.querySelector("main")).render(location.pathname === "/stored"
+				? <><CodeExplainerCard source={source} /><AnimationPlayer scene={source} renderer="hyperframes" manifest={JSON.stringify({ kind: "code-explainer", topic: props.spec.title })} /></>
+				: <CodeExplainerPlayer {...props} onChapter={(chapter) => window.chapters.push(chapter)} />);
 		` },
 	});
 	if (!built.success) throw new AggregateError(built.logs, "The player fixture did not build");
@@ -57,7 +62,7 @@ beforeAll(async () => {
 			if (pathname === "/spec.json") return Response.json(spec);
 			if (pathname === "/timing.json") return Response.json(spoken);
 			if (pathname === "/narration.wav") return new Response(silence(spoken.total));
-			if (pathname !== "/" && pathname !== "/narrated") return new Response(null, { status: 404 });
+			if (!["/", "/narrated", "/stored"].includes(pathname)) return new Response(null, { status: 404 });
 			const styles = [...outputs.keys()].filter((path) => path.endsWith(".css")).map((path) => `<link rel="stylesheet" href="${path}">`).join("");
 			return new Response(`<!doctype html>${styles}<main></main><script type="module" src="/code-explainer-player-fixture.js"></script>`, { headers: { "Content-Type": "text/html" } });
 		},
@@ -215,5 +220,18 @@ test("a recording leads the picture: together they play, pause, jump and find ba
 	await page.getByRole("button", { name: "Narration", exact: true }).click();
 	expect(await sound()).toMatchObject({ paused: false, muted: true });
 	expect(problems).toEqual([]);
+	await page.close();
+}, 60_000);
+
+test("the same film plays in a conversation and from the library, one at a time", async () => {
+	const page = await browser.newPage({ viewport: { width: 760, height: 1400 } });
+	page.setDefaultTimeout(10_000);
+	await page.goto(new URL("/stored", server.url).href);
+	const [chat, library] = [page.locator(".cx-card .cx"), page.locator(".animation-player .cx")];
+	await chat.getByRole("button", { name: "Play", exact: true }).click();
+	await chat.getByRole("button", { name: "Pause", exact: true }).waitFor();
+	await library.getByRole("button", { name: "Play", exact: true }).click();
+	await library.getByRole("button", { name: "Pause", exact: true }).waitFor();
+	await chat.getByRole("button", { name: "Play", exact: true }).waitFor();
 	await page.close();
 }, 60_000);

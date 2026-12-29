@@ -14,6 +14,7 @@ import {
   type CodeExplainerOutline,
   type CodeExplainerSpec,
 } from "../src/index.js";
+import { projectTeachingPolicyDecision, teachingPolicyDecisionRequest, type TeachingPolicyTurn } from "../src/judgement/teaching-policy.js";
 
 const numbered = (count: number, text = "const value") => Array.from({ length: count }, (_, index) => `${text}${index + 1} = ${index + 1};`).join("\n");
 
@@ -195,6 +196,17 @@ describe("code explainer outline", () => {
       "steps[1].edges[0].line must be a whole number, counted from 1.",
     ]);
   });
+});
+
+test("a tutor may make a film only when the learner asks to see motion", () => {
+  const turn = { learnerMessage: "Make me a video of how this file works.", conversation: [], learnerEvidence: [], availableTools: ["code_explainer"], toolResults: [], sources: [], assessment: "none", improvementRuns: 0, domain: "coding" } as const satisfies TeachingPolicyTurn;
+  const { questions } = teachingPolicyDecisionRequest(turn);
+  const allowed = (motion: number) => projectTeachingPolicyDecision(turn, { ok: true, response: {
+    backend: { backend: "fixture", model: "fixture-v1", calibrationSha256: null },
+    answers: Object.fromEntries(Object.keys(questions).map((id) => [id, { type: "noul", noul: id === "motion_requested" ? motion : 0.01 }])),
+  } }).allowedTools;
+  expect(allowed(0.95)).toEqual(["code_explainer"]);
+  expect(allowed(0.3)).toEqual([]);
 });
 
 describe("narration words and source lines", () => {

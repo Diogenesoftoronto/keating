@@ -34,6 +34,7 @@ import type { TeachingConversation } from "./teaching-conversation";
 // plans/maps alongside media and self-improvement work.
 export const ARTIFACT_TOOL_NAMES = new Set([
   "animate",
+  "code_explainer",
   "quiz",
   "deck",
   "generate_image",
