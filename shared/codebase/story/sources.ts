@@ -1,7 +1,7 @@
 /** Everything a story refers to, each thing once, and the exact words taken from it. */
 import { citeLines } from "../cite.js";
 import type { HistoryCommit, HistoryDiscussion, HistoryRelease, HistorySession, StoryQuote, StorySource } from "../story-types.js";
-import type { Material } from "./changes.js";
+import type { CodebaseIndex, FileTexts } from "../types.js";
 import { MAX_TITLE, plainLine, webAddress } from "./text.js";
 
 export interface Sources {
@@ -16,12 +16,18 @@ export interface Sources {
   pick(ids: ReadonlySet<string>): StorySource[];
 }
 
+export interface SourceOptions {
+  /** The id of whoever a name or an account belongs to. Without it nobody is named. */
+  personOf?: (name: string | null, handle: string | null) => string | null;
+  /** What lines of a document or of code are cited from. */
+  cite?: { index: CodebaseIndex; files: FileTexts };
+}
+
 const isoDate = (date: string | null): string | null => { const time = date === null ? NaN : Date.parse(date); return Number.isNaN(time) ? null : new Date(time).toISOString(); };
 
-export function createSources({ index, files, people }: Material): Sources {
+export function createSources({ personOf = () => null, cite }: SourceOptions = {}): Sources {
   const held = new Map<string, StorySource>();
   const hold = (source: StorySource): string => { if (!held.has(source.id)) held.set(source.id, source); return source.id; };
-  const personOf = (name: string | null, handle: string | null) => { const one = people.find(name, handle); return one ? one.id : null; };
   return {
     commit: (commit) => hold({
       id: `commit:${commit.sha}`, kind: "commit", title: plainLine(commit.message) || commit.sha.slice(0, 7), url: commit.url ? webAddress(commit.url) : null, date: isoDate(commit.date), by: personOf(commit.author, commit.handle),
@@ -32,16 +38,18 @@ export function createSources({ index, files, people }: Material): Sources {
     }),
     release: ({ tag, title, url, date, author }) => hold({ id: `release:${plainLine(tag, 120)}`, kind: "release", title: plainLine(title) || plainLine(tag), url: url ? webAddress(url) : null, date: isoDate(date), by: author ? personOf(author, author) : null }),
     session: ({ id, prompts, url, date }) => hold({ id: `session:${plainLine(id, 120)}`, kind: "session", title: plainLine(prompts[0] ?? "", 120) || "A recorded session", url: url ? webAddress(url) : null, date: isoDate(date), by: null }),
-    lines: (kind, path, startLine, endLine, title, date = null) => hold({
-      id: `${kind}:${path}#${startLine}`, kind, title: plainLine(title, MAX_TITLE) || path, url: null, date: isoDate(date), by: null, citation: citeLines(index, path, files.get(path)!, startLine, endLine),
-    }),
+    lines: (kind, path, startLine, endLine, title, date = null) => {
+      const text = cite?.files.get(path);
+      if (!cite || text === undefined) throw new RangeError(`${path} is not among the files that can be cited.`);
+      return hold({ id: `${kind}:${path}#${startLine}`, kind, title: plainLine(title, MAX_TITLE) || path, url: null, date: isoDate(date), by: null, citation: citeLines(cite.index, path, text, startLine, endLine) });
+    },
     get: (id) => held.get(id),
     pick: (ids) => [...ids].flatMap((id) => held.get(id) ?? []).sort((a, b) => (a.date === null ? 1 : 0) - (b.date === null ? 1 : 0) || (a.date! < b.date! ? -1 : a.date! > b.date! ? 1 : 0) || (a.id < b.id ? -1 : 1)),
   };
 }
 
 /** Whether two quotes say the same thing, so that one of them can go. */
-export function isSameQuote(a: StoryQuote | null, b: StoryQuote | null): boolean {
+export function isSameQuote(a: Pick<StoryQuote, "text"> | null, b: Pick<StoryQuote, "text"> | null): boolean {
   if (!a || !b) return false;
   const [one, other] = [a.text, b.text].map((text) => text.toLowerCase().replace(/\W+/g, " ").trim());
   return one === other || one!.includes(other!) || other!.includes(one!);

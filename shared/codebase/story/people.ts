@@ -14,6 +14,8 @@ export interface Someone extends Pick<StoryPerson, "id" | "name" | "handle" | "u
 export interface People {
   /** The one behind a name, an account, or both; null when neither says anything. */
   find(name: string | null, handle?: string | null): Someone | null;
+  /** Everyone in the record, each once, in the order they came. */
+  all: ReadonlySet<Someone>;
 }
 
 /** What is the same about one name written in different ways. */
@@ -102,5 +104,5 @@ export function readPeople(history: RepositoryHistory, repository: string): Peop
     if (agent) agents.set(agent, someone);
     people.set(key, someone);
   }
-  return { find: (name, handle = null) => { const key = keyOf(name, handle); return key === null ? null : people.get(key) ?? null; } };
+  return { all: new Set(people.values()), find: (name, handle = null) => { const key = keyOf(name, handle); return key === null ? null : people.get(key) ?? null; } };
 }

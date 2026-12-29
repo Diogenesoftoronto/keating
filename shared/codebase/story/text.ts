@@ -5,49 +5,30 @@
  */
 import { clip } from "../analyse/source-text.js";
 import { normaliseNewlines } from "../hash.js";
+import { ADDRESS_REMOVED, cleanWords, KEY_REMOVED, plainText, redact } from "../plain.js";
 
 /** Most of one message, description or document that is looked at. */
 export const MAX_READ = 24_000;
 export const MAX_QUOTE = 400;
 export const MAX_TITLE = 200;
 
-/** Control characters, and characters that show nothing or turn the text around them. */
-const HIDDEN = /[\u0000-\u0008\u000b-\u001f\u007f-\u009f\u00ad\u200b\u200e\u200f\u2028-\u202e\u2060-\u2069\ufeff\ufff9-\ufffb]|[\u{e0000}-\u{e0fff}]/gu;
 /** Stands where something was taken out, so that no sentence can run across the gap. */
 const GAP = "\u0000";
 
-const ADDRESS = /[\p{L}\p{N}._%+'-]+(?:@|\s?[[({<]\s?at\s?[\])}>]\s?)[\p{L}\p{N}-]+(?:(?:\.|\s?[[({<]\s?dot\s?[\])}>]\s?)[\p{L}\p{N}-]+)*(?:\.|\s?[[({<]\s?dot\s?[\])}>]\s?)[\p{L}]{2,}|[\w.+-]+@(?:localhost|[\w-]+\.local)\b/giu;
-const SECRET = new RegExp([
-  "-----BEGIN [A-Z ]*PRIVATE KEY",
-  "\\b(?:gh[pousr]_|github_pat_|glpat-|npm_|hf_|xox[abeoprs]-|sk-|sk_live_|sk_test_|rk_live_|pk_live_|whsec_|shpat_|dop_v1_|figd_|lin_api_|phc_|phx_|pypi-|sntrys_|AGE-SECRET-KEY-)[A-Za-z0-9_-]{12,}",
-  "\\b(?:AKIA|ASIA|AROA|AIDA)[A-Z0-9]{14,}\\b", "\\bAIza[A-Za-z0-9_-]{30,}", "\\bya29\\.[A-Za-z0-9_-]{20,}", "\\bSG\\.[A-Za-z0-9_-]{16,}",
-  "\\beyJ[A-Za-z0-9_-]{8,}\\.[A-Za-z0-9_-]{8,}", "\\b(?:Bearer|Basic) +[A-Za-z0-9+/._~=-]{16,}",
-  "\\b(?:pass(?:word|wd|phrase)?|secret|token|api[_-]?key|access[_-]?key|private[_-]?key|credentials?)[\"']? ?[:=] ?[\"']?[^\\s\"'`<>,;]{8,}",
-  "\\b[a-z][a-z0-9+.-]*://[^\\s/:@]+:[^\\s/@]+@",
-].join("|"), "gi");
-/** A long run without a break that mixes letters of both cases with digits, as keys do and words do not. */
-const LONG_RUN = /[A-Za-z0-9_+/=-]{28,}/g;
+/** Parts of an address that follow the reader about and name no page. */
+const FOLLOWING = "utm_\\w+|fbclid|gclid|dclid|msclkid|mc_[ce]id|igshid|ref_src|ref_url|_hs(?:enc|mi)|vero_\\w+|yclid|spm|si|trk|cmpid|ncid";
+const TRACKING = new RegExp(`^(?:${FOLLOWING})$`, "i");
+const TRACKED = new RegExp(`[?&](?:${FOLLOWING})=[^\\s&#"'<>)\\]]*`, "gi");
 
-function isKeyLike(run: string): boolean {
-  if (/^[0-9a-f]+$/i.test(run)) return run.length !== 40 && run.length !== 64 && run.length >= 32;
-  if (run.includes("/") && /[a-z]{3,}\/|\/[a-z]{3,}/.test(run)) return false;
-  const digits = run.match(/\d/g)?.length ?? 0;
-  return digits >= 4 && /[a-z]/.test(run) && /[A-Z]/.test(run) && !/^[A-Za-z]+(?:[-_][A-Za-z]+)+\d*$/.test(run);
-}
-
-/** Whether a text holds an e-mail address or anything that looks like a key, a password or a token. */
+/** Whether a text holds an e-mail address, a key, an address that follows its reader, or a character that nobody sees. */
 export function holdsPrivate(text: string): boolean {
-  if (text.search(ADDRESS) >= 0 || text.search(SECRET) >= 0) return true;
-  for (const [run] of text.matchAll(LONG_RUN)) if (isKeyLike(run)) return true;
-  return false;
+  return cleanWords(text) !== text || text.search(TRACKED) >= 0;
 }
 
 /** A text without the addresses and keys in it, for names and titles, which cannot be left out as a sentence can. */
 export function withoutPrivate(text: string): string {
-  return text.replace(SECRET, "…").replace(/<\s*[^<>\s]*@[^<>\s]*\s*>/g, "").replace(ADDRESS, "…").replace(LONG_RUN, (run) => isKeyLike(run) ? "…" : run);
+  return redact(text).replaceAll(ADDRESS_REMOVED, "…").replaceAll(KEY_REMOVED, "…").replace(/\s*<\s*…\s*>/g, "").replace(TRACKED, "");
 }
-
-const TRACKING = /^(?:utm_\w+|fbclid|gclid|dclid|msclkid|mc_[ce]id|igshid|ref_src|ref_url|_hs(?:enc|mi)|vero_\w+|yclid|spm|si|trk|cmpid|ncid)$/i;
 
 /** An address fit to put behind a link: `https`, no account in it and nothing that follows the reader about. Null for anything else. */
 export function webAddress(raw: string): string | null {
@@ -66,7 +47,7 @@ function decodeSafely(text: string): string {
 
 /** One line of a stranger's words, for a title or a name: no hidden characters, addresses or keys. */
 export function plainLine(raw: string, max = MAX_TITLE): string {
-  const first = normaliseNewlines(raw.slice(0, MAX_READ)).replace(/<!--[\s\S]*?(?:-->|$)/g, " ").replace(HIDDEN, "").trim().split("\n")[0]!;
+  const first = plainText(raw.slice(0, MAX_READ)).replace(/<!--[\s\S]*?(?:-->|$)/g, " ").normalize("NFC").trim().split("\n")[0]!;
   return clip(withoutPrivate(first).replace(/\s+/g, " ").trim(), max);
 }
 
@@ -80,14 +61,13 @@ export interface Sentence {
   paragraph: number;
   /** Title of the section it stands in; "" before the first heading. */
   section: string;
+  /** It is an item of a list, or part of one. */
+  isItem: boolean;
 }
 
-/**
- * A text ready to be cut into sentences: no more of it than is worth reading,
- * and a gap where HTML comments and hidden characters were.
- */
+/** A text ready to be cut into sentences: no more of it than is worth reading, and a gap where HTML comments were. */
 export function readable(raw: string, max = MAX_READ): string {
-  return normaliseNewlines(raw.slice(0, max)).replace(/<!--[\s\S]*?(?:-->|$)/g, `\n${GAP}\n`).replace(HIDDEN, GAP);
+  return normaliseNewlines(raw.slice(0, max)).replaceAll(GAP, " ").replace(/<!--[\s\S]*?(?:-->|$)/g, `\n${GAP}\n`);
 }
 
 /** Lines that name things for programs, not for readers: trailers, and references alone on their line. */
@@ -112,10 +92,10 @@ export function sentencesOf(text: string): Sentence[] {
   let open: { start: number; end: number; indent: number } | null = null;
   const close = () => {
     if (!open) return;
-    const { start, end } = open;
+    const { start, end, indent } = open;
     open = null;
     paragraph += 1;
-    for (const [from, to] of splitSentences(text.slice(start, end))) found.push({ text: text.slice(start + from, start + to), start: start + from, end: start + to, paragraph, section });
+    for (const [from, to] of splitSentences(text.slice(start, end))) found.push({ text: text.slice(start + from, start + to), start: start + from, end: start + to, paragraph, section, isItem: indent > 0 });
   };
   const lines = text.split("\n");
   let offset = 0;
@@ -135,6 +115,7 @@ export function sentencesOf(text: string): Sentence[] {
     // Indented text is an example, unless it carries on a list item.
     const isCode = indent >= 4 && !item && !(open && (open as { indent: number }).indent > 0);
     if (isCode || CHECKBOX.test(line) || NOT_PROSE.test(trimmed) || TRAILER.test(trimmed) || REFERENCE.test(trimmed.replace(/^(?:[-*+•]|\d+[.)])\s+/, ""))) { close(); continue; }
+    if (!item && open && isBreak(lines, at)) close();
     if (item) {
       close();
       open = { start: start + item[0].length, end: start + line.trimEnd().length, indent: indent + 1 };
@@ -143,6 +124,17 @@ export function sentencesOf(text: string): Sentence[] {
   }
   close();
   return found;
+}
+
+/** Whether a line ends early on purpose: the first word of the next one would have fitted, so what follows is a new note and not the same sentence. */
+function isBreak(lines: readonly string[], at: number): boolean {
+  const above = lines[at - 1]!.trimEnd();
+  if (/(?:[,(–—-]|\b(?:and|or|the|an?|of|to|in|for|with|that|by|on|is|are|as|from))$/i.test(above)) return false;
+  let [from, to] = [at - 1, at];
+  while (from > 0 && lines[from - 1]!.trim() && at - from < 40) from -= 1;
+  while (to + 1 < lines.length && lines[to + 1]!.trim() && to - at < 40) to += 1;
+  const widest = Math.min(100, Math.max(...lines.slice(from, to + 1).map((line) => line.trimEnd().length)));
+  return above.length + 1 + (/^\s*(\S+)/.exec(lines[at]!)?.[1]?.length ?? 0) <= Math.max(42, widest - 14);
 }
 
 /** Where each sentence of a paragraph starts and ends. */
@@ -172,16 +164,25 @@ export function readability(sentence: string): number {
 }
 
 /** Words that only make sense after the sentence before them. */
-const LEANS_BACK = /^(?:[-–—]\s*)?(?:th(?:is|at|ese|ose)|it|they|so|thus|therefore|hence|otherwise|but|however|instead|also|then|here|such|and|or|nor|yet|as (?:a result|such)|because of (?:this|that|it)|for (?:this|that) reason|in (?:that|this|these|those) cases?|in either case|either way|which|whereas|both|neither|doing so|again|likewise|similarly|consequently|additionally|furthermore|moreover)\b/i;
+const LEANS_BACK = /^(?:[-–—]\s*)?(?:(?:if|when|since|because|although|though|while|unless|until|once|as) (?:it|this|that|they|these|those|so|not)|th(?:is|at|ese|ose)|it|they|so|thus|therefore|hence|otherwise|but|however|instead|also|then|here|such|and|or|nor|yet|as (?:a result|such)|because of (?:this|that|it)|for (?:this|that) reason|in (?:that|this|these|those) cases?|in either case|either way|which|whereas|both|neither|doing so|again|likewise|similarly|consequently|additionally|furthermore|moreover)\b/i;
+
+/** A paragraph this short is quoted whole: its sentences explain each other. */
+const SHORT_PARAGRAPH = 240;
 
 /**
- * The words to quote for one sentence: the sentence itself, with the one before
- * it when it cannot be understood alone, cut at the ends to fit. An exact part
- * of the text. Null when nothing there can be quoted.
+ * The words to quote for one sentence: the sentence itself, with the rest of a
+ * short paragraph or with the sentence before it when it cannot be understood
+ * alone, cut at the ends to fit. An exact part of the text. Null when nothing
+ * there can be quoted.
  */
 export function quoteAround(text: string, sentences: readonly Sentence[], at: number, cue?: RegExp): string | null {
   const sentence = sentences[at];
   if (!sentence || !readability(sentence.text)) return null;
+  const around = sentences.filter(({ paragraph }) => paragraph === sentence.paragraph);
+  if (around.length > 1 && around.length < 4 && around.at(-1)!.end - around[0]!.start <= SHORT_PARAGRAPH && around.every((one) => readability(one.text) >= 0.6)) {
+    const whole = text.slice(around[0]!.start, around.at(-1)!.end);
+    if (!holdsPrivate(whole)) return whole;
+  }
   const before = sentences[at - 1];
   if (LEANS_BACK.test(sentence.text) && before?.paragraph === sentence.paragraph && sentence.end - before.start <= MAX_QUOTE) {
     const both = text.slice(before.start, sentence.end);
