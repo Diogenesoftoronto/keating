@@ -23,6 +23,7 @@ import {
 	UI_CONTRACT_VERSION,
 	UiActionReplayConflictError,
 	canonicalUiAction,
+	cardReviewEvidence,
 	compareContractTimestamps,
 	gradeSubmittedAnswer,
 	isSemanticAssessmentQuestion,
@@ -957,9 +958,8 @@ export class KeatingStorage {
 			...cardReviews.map((review) => ({
 				topic: review.topic,
 				kind: "review" as const,
-				score: review.rating === 0 ? 0.05 : review.rating === 1 ? 0.45 : review.rating === 2 ? 0.75 : 0.9,
 				createdAt: review.createdAt,
-				weight: 0.3 + Math.min(0.7, Math.max(0, review.previousIntervalDays ?? 0) / 21),
+				...cardReviewEvidence(review),
 			})),
 		]);
 		return this.changeLearnerRecord((state) => {
