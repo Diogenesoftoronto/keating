@@ -94,7 +94,7 @@ Guides for learners are at [docs.keating.help](https://docs.keating.help). The d
 
 ## Research and records
 
-These say what was planned, tried or measured at a certain time, mostly on saved or synthetic lessons. They are kept as they were written, so some describe code that has changed since. None of them shows that people learn more with Keating.
+These say what was planned, tried or measured at a certain time, mostly on saved or synthetic lessons. They are kept as they were written, so some describe code that has changed since. None of them shows that people learn more with Keating. Where a command in them begins with `rtk` or `rtk proxy`, leave that out: it is a wrapper from the computer they were written on.
 
 ### Reports
 
