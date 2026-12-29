@@ -9,7 +9,7 @@ import { checkpointIds, ENTIRE_SETTINGS, readSessions, recordsHome, type AskedSe
 import type { LocatedRepo } from "../forge.js";
 import { createGitHubAsk, gitHubCommit, gitHubDiscussion, notUnderstood, type GitHubCommit } from "../github-history.js";
 import { createGitHubSource } from "../github.js";
-import { ask, encodePath, isObject, once, type FetchLike } from "../http.js";
+import { ask, encodePath, isObject, once, readBytes, type FetchLike, type FetchResponse } from "../http.js";
 import { isMissing } from "../servers.js";
 import { isSafeRepoPath, RepoSourceError, type RepoChange } from "../source.js";
 import { numbersIn, readMessage } from "../story/messages.js";
@@ -197,17 +197,18 @@ function createRecordReader(code: GitHubPlace, send: FetchFile): { read: ReadRec
   };
   /** The end of a file, or all of a short one. A page cannot ask for "the last part" without asking the host for permission first, so a long file is measured. */
   const tail = async (address: string, last: number, signal?: AbortSignal): Promise<{ text: string; cut?: true } | null> => {
+    const textIn = async (reply: FetchResponse) => new TextDecoder().decode(await readBytes(reply, { ...RAW_HOST, ...(signal ? { signal } : {}) }));
     const response = await get(address, { range: `bytes=0-${last - 1}` }, signal);
     // An empty file has no first byte to give.
     if (response.status === 416) return { text: "" };
     if (response.status === 404) return null;
     if (!response.ok) throw new RepoSourceError({ code: "network", status: response.status }, `GitHub did not serve a recorded session (${response.status}).`);
-    const text = await response.text();
+    const text = await textIn(response);
     if (new TextEncoder().encode(text).length < last) return { text };
     const size = Number((await get(address, { method: "HEAD", range: "bytes=0-" }, signal)).headers.get("content-length") ?? NaN);
     if (!(size > last)) return { text };
     const end = await get(address, { range: `bytes=${size - last}-` }, signal);
-    return end.ok ? { text: await end.text(), cut: true } : null;
+    return end.ok ? { text: await textIn(end), cut: true } : null;
   };
 
   /** Records can be kept in a repository of their own. The settings that say so are read once, and only after a commit has named a record. */

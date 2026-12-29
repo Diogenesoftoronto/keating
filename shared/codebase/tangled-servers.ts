@@ -5,7 +5,7 @@
  * that holds a repository, can be somebody's own small machine.
  */
 import type { SentCommit } from "./forge-diff.js";
-import { ask, isObject, isoTime, readBytes, textOf, type FetchLike, type FetchResponse, type Json } from "./http.js";
+import { ask, isObject, isoTime, readBytes, readRefusal, textOf, type FetchLike, type FetchResponse, type Json } from "./http.js";
 import { cleanWords } from "./plain.js";
 import { isDid, isTangledHandle } from "./ref.js";
 import { commitId, notUnderstood, type Server } from "./servers.js";
@@ -103,8 +103,9 @@ export function createTangledServers(label: string, send: FetchLike = (url, init
     const response = await ask(send, url, { ...server, signal, ...(body === undefined ? {} : { body }) });
     if (response.ok) return response;
     const { status } = response;
+    const why = await readRefusal(response, { ...server, signal });
     let error = "";
-    try { error = String((JSON.parse(await response.text()) as Json).error); } catch { /* Not every refusal comes with a reason. */ }
+    try { error = String((JSON.parse(why) as Json).error); } catch { /* Not every refusal comes with a reason. */ }
     if (error.endsWith("TooLarge") || status === 413) throw new RepoSourceError({ code: "too_large" }, `${label} is too large to download into a page.`);
     if (status === 401 || status === 403 || status === 451) throw new RepoSourceError({ code: "forbidden" }, `${server.who} does not allow reading ${label}.`);
     if (status === 404 || status === 400) {

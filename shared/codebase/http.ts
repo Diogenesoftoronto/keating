@@ -89,7 +89,7 @@ export interface AskOptions {
   body?: string;
 }
 
-/** One question to a server that may be slow, busy or gone. Resolves with any answer that is not the server's own failure. */
+/** One question to a server that may be slow, busy or gone, asked again only where a failure came quickly. Resolves with any answer that is not the server's own failure. */
 export async function ask(send: FetchLike, url: string, options: AskOptions): Promise<FetchResponse> {
   const { who, host, signal, patience = PATIENCE_MS, retries = [], body } = options;
   for (let attempt = 0; ; attempt += 1) {
@@ -111,7 +111,7 @@ export async function ask(send: FetchLike, url: string, options: AskOptions): Pr
     } finally {
       clearTimeout(timer);
     }
-    const delay = retries[attempt];
+    const delay = request.signal.aborted ? undefined : retries[attempt];
     if (delay === undefined) throw failure;
     await pause(delay, signal);
   }
@@ -175,6 +175,17 @@ export async function readBytes(response: FetchResponse, options: Pick<AskOption
   let at = 0;
   for (const chunk of chunks) { bytes.set(chunk, at); at += chunk.length; }
   return bytes;
+}
+
+/** Most bytes of a page that says why a server refuses. Whoever runs it could also send one without an end. */
+const MAX_REFUSAL_BYTES = 64 * 1024;
+
+/** What a server says next to a refusal; empty when that cannot be read, because not every refusal comes with a reason. */
+export async function readRefusal(response: FetchResponse, options: Pick<AskOptions, "who" | "host" | "signal" | "patience">): Promise<string> {
+  try { return new TextDecoder().decode(await readBytes(response, { ...options, limit: MAX_REFUSAL_BYTES })); } catch {
+    options.signal?.throwIfAborted();
+    return "";
+  }
 }
 
 /** ISO-8601 in UTC, from a date in any zone; null when it is not one. */

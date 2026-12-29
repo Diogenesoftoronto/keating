@@ -3,7 +3,7 @@
  * are made from: commits, issues and pull requests. Text and names are cleaned
  * here, so that no e-mail address or key travels any further.
  */
-import { ask, isObject, isoTime, readBytes, textOf, type FetchLike, type FetchResponse } from "./http.js";
+import { ask, isObject, isoTime, readBytes, readRefusal, textOf, type FetchLike, type FetchResponse } from "./http.js";
 import { cleanWords } from "./plain.js";
 import { commitId } from "./servers.js";
 import { RepoSourceError } from "./source.js";
@@ -12,8 +12,8 @@ import type { HistoryCommit, HistoryDiscussion } from "./story-types.js";
 import { MAX_READ, plainLine, plainName, webAddress } from "./story/text.js";
 
 const API = "https://api.github.com";
-const GITHUB = { who: "GitHub", host: "api.github.com" };
-const RETRY_DELAYS_MS = [250, 1000];
+export const GITHUB = { who: "GitHub", host: "api.github.com" };
+export const RETRY_DELAYS_MS = [250, 1000];
 /** A hundred commits with their signatures take about half a megabyte. */
 const MAX_REPLY_BYTES = 16 * 1024 * 1024;
 
@@ -46,9 +46,15 @@ export interface GitHubWant {
 export type GitHubAsk = (path: string, signal?: AbortSignal, want?: GitHubWant) => Promise<GitHubReply | null>;
 
 /** The error for a limit that is used up, from the headers that say when it returns; null for any other answer. */
-function usedUp({ status, headers }: FetchResponse, authenticated: boolean): RepoSourceError | null {
+async function usedUp(response: FetchResponse, authenticated: boolean, signal?: AbortSignal): Promise<RepoSourceError | null> {
+  const { status, headers } = response;
+  if (status !== 429 && status !== 403) return null;
   const wait = headers.get("retry-after");
-  if (status !== 429 && (status !== 403 || (headers.get("x-ratelimit-remaining") !== "0" && wait === null))) return null;
+  if (wait === null && headers.get("x-ratelimit-remaining") !== "0") {
+    // Too many questions at once, which GitHub may say in its words alone. The hour is not used up then: it asks for a minute's rest.
+    if (status === 403 && !/rate limit|abuse detection/i.test(await readRefusal(response, { ...GITHUB, ...(signal ? { signal } : {}) }))) return null;
+    return new RepoSourceError({ code: "rate_limited", resetAt: Date.now() + 60_000, authenticated }, "GitHub is asking visitors to slow down.");
+  }
   const reset = Number(headers.get("x-ratelimit-reset") ?? NaN);
   const resetAt = wait !== null && Number.isFinite(Number(wait)) ? Date.now() + Number(wait) * 1000 : reset > 0 ? reset * 1000 : null;
   // Searches have a limit of their own, which returns within a minute.
@@ -56,14 +62,19 @@ function usedUp({ status, headers }: FetchResponse, authenticated: boolean): Rep
   return new RepoSourceError({ code: "rate_limited", resetAt, authenticated }, `${what} for ${authenticated ? "this token" : "visitors without a token"} is used up for now.`);
 }
 
-export function createGitHubAsk({ fetch: send = (url, init) => fetch(url, init), token }: GitHubAskOptions = {}): GitHubAsk {
+/** A `fetch` for the API: signed, with the kind of answer that is wanted, and with an error for a limit that is used up. */
+export function signedFetch(send: FetchLike, token?: string): (accept: string) => FetchLike {
   const key = token?.trim();
-  const signed = (accept: string): FetchLike => async (url, init) => {
+  return (accept) => async (url, init) => {
     const response = await send(url, { ...init, headers: { Accept: accept, ...(key ? { Authorization: `Bearer ${key}` } : {}) } });
-    const failure = usedUp(response, Boolean(key));
+    const failure = await usedUp(response, Boolean(key), init?.signal);
     if (failure) throw failure;
     return response;
   };
+}
+
+export function createGitHubAsk({ fetch: send = (url, init) => fetch(url, init), token }: GitHubAskOptions = {}): GitHubAsk {
+  const signed = signedFetch(send, token);
   return async (path, signal, { patch, limit = MAX_REPLY_BYTES } = {}) => {
     const response = await ask(signed(patch ? "application/vnd.github.patch" : "application/vnd.github+json"), `${API}/${path}`, { ...GITHUB, retries: RETRY_DELAYS_MS, ...(signal ? { signal } : {}) });
     const { status } = response;
