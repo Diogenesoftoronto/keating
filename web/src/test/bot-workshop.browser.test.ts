@@ -161,6 +161,7 @@ test("the bot dressed in the workshop is the one met everywhere else", async () 
 		const found = await open("uncommon");
 		await page.getByRole("button", { name: "See it in the workshop" }).click();
 		await card.getByRole("heading", { name: found.name }).waitFor();
+		expect(await page.evaluate(() => document.activeElement?.className)).toBe("habit-content");
 		expect(await page.evaluate(() => (window as never as { cues: string[] }).cues)).toEqual(["kit.paint", "kit.paint", "kit.equip", "kit.crate.open.common", "kit.crate.open.uncommon"]);
 
 		// After a reload he is himself before storage has answered. With no worker to dress him, the page does it.
