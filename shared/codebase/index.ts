@@ -63,7 +63,7 @@ export { GALLERY_PICKS, galleryFolder, galleryRepo, isGalleryCatalogue, type Gal
 export * from "./course.js";
 export { createGitHubSource, type FetchLike, type FetchResponse, type GitHubSourceOptions, type GitHubTarget } from "./github.js";
 export { askOnce } from "./http.js";
-export { RADICLE_SEEDS } from "./radicle.js";
+export { RADICLE_SEEDS } from "./radicle-seeds.js";
 export { gitHubUrl, isCommitName, parseRepoRef, repoAddress, type ParsedRepoRef, type RepoPlace, type RepoRef, type RepoRefRejection } from "./ref.js";
 export { DEFAULT_LIMITS } from "./select.js";
 export {
