@@ -95,7 +95,7 @@ function controller(
 		embeddedSurface: providerId === "tavus" ? {
 			kind: "tavus",
 			url: "https://tavus.daily.co/storybook-preview?t=not-a-real-token",
-			title: "KeatingBot interactive video conversation",
+			title: "Keating Bot interactive video conversation",
 		} : null,
 		handleEmbeddedEvent: fn(),
 		audioBlocked: false,

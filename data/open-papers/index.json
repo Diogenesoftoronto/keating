@@ -1,0 +1,106 @@
+{
+  "title": "Open papers worth learning from",
+  "about": "Each paper here may be read, copied and shared by anyone. For each we say what it asks, what to know first and what you can explain afterwards, and we ask questions that its own words settle. The papers stay with their sources; the index holds only what was written about them, with the page of every passage it quotes.",
+  "licence": "https://creativecommons.org/licenses/by/4.0/",
+  "groups": [
+    {
+      "id": "learning",
+      "question": "How do people learn, and how do we know?",
+      "about": "What helps things stay in memory, how that was measured, and an idea about learning that is popular and wrong. Keating's own way of teaching rests on findings like these.",
+      "papers": [
+        "weinstein-2018",
+        "murre-2015",
+        "karpicke-2016",
+        "settles-2016",
+        "newton-2017"
+      ]
+    },
+    {
+      "id": "help",
+      "question": "Does help from a machine also teach you?",
+      "about": "Three experiments on people who hand part of their thinking to a machine. They measure different things, so compare what each could have seen.",
+      "papers": [
+        "grinschgl-2021",
+        "wang-2024",
+        "becker-2025"
+      ]
+    },
+    {
+      "id": "trust",
+      "question": "How do we know a published result will hold up?",
+      "about": "Begin with how to read a paper at all. Then come the reasons why many findings fail when someone repeats them, and a test of a whole field's methods on something we understand completely.",
+      "papers": [
+        "carey-2020",
+        "ioannidis-2005",
+        "head-2015",
+        "jonas-2017"
+      ]
+    },
+    {
+      "id": "count",
+      "question": "How do we count what nobody can count?",
+      "about": "Cells in a body, species on Earth, deaths that did not happen. Each paper reaches its number from things that can be counted, and says how far off it may be.",
+      "papers": [
+        "sender-2016",
+        "mora-2011",
+        "shattock-2024"
+      ]
+    },
+    {
+      "id": "animals",
+      "question": "How do we know what an animal knows?",
+      "about": "One test, two species and a disagreement about what passing it means. Read them in this order.",
+      "papers": [
+        "prior-2008",
+        "kohda-2019"
+      ]
+    },
+    {
+      "id": "unseen",
+      "question": "How do we know what happened when nobody was there?",
+      "about": "Footprints that lasted for hours after they were found, and a tremor from a billion years ago. Both papers turn a trace into an event, step by step.",
+      "papers": [
+        "ashton-2014",
+        "abbott-2016"
+      ]
+    },
+    {
+      "id": "treatment",
+      "question": "How do we know that a treatment works?",
+      "about": "Two trials that divided patients by chance. One could not hide the treatment from them, and that was the point. The other had to answer quickly, and give a clear answer.",
+      "papers": [
+        "kaptchuk-2010",
+        "recovery-2021"
+      ]
+    },
+    {
+      "id": "pattern",
+      "question": "Is the pattern real, or do we see it because we look for one?",
+      "about": "A coin toss, a small word and the insects of 63 nature reserves. Each team suspected a pattern, and each shows what it takes to believe one.",
+      "papers": [
+        "bartos-2023",
+        "dingemanse-2013",
+        "hallmann-2017"
+      ]
+    },
+    {
+      "id": "examples",
+      "question": "What can a machine learn from examples?",
+      "about": "Two ideas that language models still use, each simple enough to work out by hand.",
+      "papers": [
+        "sennrich-2015",
+        "wei-2022"
+      ]
+    },
+    {
+      "id": "tools",
+      "question": "What does it take to make a tool that everyone can use?",
+      "about": "Habits for work that others can repeat, a library under much of science, and an enzyme from bacteria that became a way to edit genomes.",
+      "papers": [
+        "wilson-2017",
+        "harris-2020",
+        "jinek-2013"
+      ]
+    }
+  ]
+}

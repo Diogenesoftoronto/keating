@@ -1,4 +1,4 @@
-import { afterAll, describe, expect, mock, test } from "bun:test";
+import { afterAll, describe, expect, test } from "bun:test";
 import { execFile } from "node:child_process";
 import { chmod, lstat, mkdir, mkdtemp, readFile, realpath, rm, symlink, writeFile } from "node:fs/promises";
 import { createDecipheriv, pbkdf2Sync } from "node:crypto";
@@ -18,6 +18,7 @@ import { nitroEnvironment, resolveDesktopRuntimePaths } from "../src/runtime-pat
 import { assertBoundedSerializablePayload, createRequestIdTracker } from "../src/security.js";
 import { cases, contractDirectory, expand, matches } from "./support/contract.js";
 import { plant } from "./support/contract-tree.js";
+import { electron } from "./support/electron.js";
 
 const temporary: string[] = [];
 afterAll(async () => { await Promise.all(temporary.map((path) => rm(path, { recursive: true, force: true }))); });
@@ -76,8 +77,7 @@ describe("the shared desktop cases hold for the Electron app", () => {
   });
 
   const origin = "http://127.0.0.1:43117";
-  const handlers = new Map<string, (event: unknown, request: unknown) => Promise<any>>();
-  mock.module("electron", () => ({ ipcMain: { handle: (channel: string, handler: any) => handlers.set(channel, handler), removeHandler: (channel: string) => handlers.delete(channel) } }));
+  const { handlers } = electron;
   const contents = { id: 1, once() {}, removeListener() {}, send() {}, isDestroyed: () => false, getURL: () => origin };
   const window = { webContents: contents, once() {}, removeListener() {}, isDestroyed: () => false } as any;
   const event = { sender: contents, senderFrame: { url: `${origin}/chat` } };

@@ -1,0 +1,213 @@
+{
+  "key": "arxiv:2201.11903",
+  "field": "Machine learning",
+  "level": 1,
+  "summary": "A large language model can take up a task from a few examples written into its prompt, yet it often stumbles when an answer needs several steps, as in a school word problem. This paper asks what happens when the examples show the working and not only the answer. The authors compare the two kinds of prompt on arithmetic, everyday knowledge and symbol puzzles, across models of many sizes.",
+  "before": [
+    "That a language model works by continuing a text",
+    "What a prompt is, and what it means to put worked examples in one",
+    "That the size of a model is counted in parameters"
+  ],
+  "after": [
+    "What a chain of thought is, and how such a prompt differs from one that only shows answers",
+    "Why the authors also try prompts with dots, with a bare equation and with the reasons after the answer",
+    "Why a test on longer inputs than the examples asks more than a test on inputs like them",
+    "What a better score does and does not show about whether a model reasons"
+  ],
+  "about": {
+    "who": "Jason Wei, Denny Zhou and colleagues on the Brain Team at Google Research.",
+    "why": "Making models bigger had brought many gains, but not good reasoning by itself. Earlier ways to have a model write out its steps meant training it on many written explanations, which are costly to produce. Examples placed in a prompt need no training at all."
+  },
+  "sections": {
+    "Introduction": "Joins two ideas, written reasoning steps and learning from examples in the prompt.",
+    "Chain-of-Thought Prompting": "Says what the method is and why it might help.",
+    "Arithmetic Reasoning": "Tests word problems, then alters the prompt piece by piece to see what matters.",
+    "Commonsense Reasoning": "Tries the same method on questions that need everyday knowledge.",
+    "Symbolic Reasoning": "Uses two simple puzzles, tested on cases like the examples and on longer ones.",
+    "Discussion": "Sums up and names what the study leaves open.",
+    "Related Work": "Places the method beside earlier work.",
+    "Conclusions": "States what the authors take from the experiments.",
+    "Frequently Asked Questions": "Takes up doubts a reader may have, about model size and wording among other things.",
+    "All Experimental Results": "Gives the full tables for every model and benchmark.",
+    "Appendix: Additional Analysis": "Reads chains of thought by hand and sorts what went wrong in them.",
+    "Appendix: Full Prompts": "Prints the examples that the models were shown."
+  },
+  "terms": [
+    { "term": "chain of thought", "meaning": "The steps of reasoning written out in words between a question and its answer." },
+    { "term": "exemplars", "meaning": "The worked examples placed in a prompt before the question to be answered." },
+    { "term": "few-shot", "meaning": "Showing a model only a handful of examples, in the prompt, without training it further." },
+    { "term": "finetuning", "meaning": "Training an existing model further on examples of one task, which changes the model itself." },
+    { "term": "greedy decoding", "meaning": "Writing a text by always taking the most likely next piece." },
+    { "term": "ablation", "meaning": "Removing or altering one part of a method to see whether it was doing the work." },
+    { "term": "benchmark", "meaning": "A set of test questions with known answers, used to compare models." },
+    { "term": "out-of-domain", "meaning": "Said here of test cases with more steps than any example in the prompt." }
+  ],
+  "figures": {
+    "Figure 1": "Compare the two prompts line by line, then the two replies.",
+    "Figure 3": "See what a chain of thought looks like for each kind of task.",
+    "Figure 4": "Follow each curve from small models on the left to large ones on the right.",
+    "Figure 5": "Each variant changes one thing about the prompt. Ask what each change takes away.",
+    "Figure 6": "Different people wrote the examples. Set the spread among them against the plain prompt.",
+    "Figure 7": "Compare the size of the change from one task to another.",
+    "Figure 8": "Set the test on cases like the examples beside the test on longer ones."
+  },
+  "questions": [
+    {
+      "id": "guess",
+      "kind": "predict",
+      "ask": "Large models are shown examples with the working written out. How do you expect small models to respond to the same prompts?",
+      "options": [
+        "They gain little or even do worse than without",
+        "They gain the most, having the most to make up",
+        "They gain about as much as the large ones do",
+        "They get the same scores but take longer to answer"
+      ],
+      "why": "Small models wrote chains that read smoothly and did not hold together, and scored lower than with the plain prompt. The gains came only with models of around 100 billion parameters.",
+      "quotes": [
+        "chain-of-thought prompting does not positively impact performance for small models",
+        "models of smaller scale produced fluent but illogical chains of thought, leading to lower performance than standard prompting."
+      ]
+    },
+    {
+      "id": "debug",
+      "kind": "passage",
+      "ask": "A model gets a problem wrong. What can you do with its written steps that a bare answer would not allow?",
+      "options": [
+        "Look for where the reasoning went astray",
+        "Know for certain how the network computed it",
+        "Change the model at exactly the faulty step",
+        "Tell whether the question was badly worded"
+      ],
+      "why": "The steps give something to inspect. They suggest how the answer may have come about, but the authors are careful to say that they do not fully show what the network computes.",
+      "quotes": ["suggesting how it might have arrived at a particular answer and providing opportunities to debug where the reasoning path went wrong (although fully characterizing a model’s computations that support an answer remains an open question)."]
+    },
+    {
+      "id": "one-step",
+      "kind": "passage",
+      "ask": "On which of these would you expect worked steps in the prompt to help least?",
+      "options": [
+        "A problem that a single sum solves",
+        "A problem that needs four sums in a row",
+        "A problem the plain prompt mostly gets wrong",
+        "A problem from the hardest of the benchmarks"
+      ],
+      "why": "The gains were larger for more complicated problems. Where one step is enough, there is little to break down, and the change was small or even for the worse.",
+      "quotes": ["for SingleOp, the easiest subset of MAWPS which only requires a single step to solve, performance improvements were either negative or very small"]
+    },
+    {
+      "id": "dots",
+      "kind": "passage",
+      "ask": "Prompted to write only dots before answering, the model did about as well as with the plain prompt. What follows?",
+      "options": [
+        "More computing by itself does not explain the gain",
+        "The model cannot spend more computing on any problem",
+        "Steps in words are no better than steps in symbols",
+        "Longer replies make a model answer less accurately"
+      ],
+      "why": "Dots make the model produce more before it answers, without any reasoning in it. If extra work alone were the cause, this should have helped too.",
+      "quotes": ["This variant performs about the same as the baseline, which suggests that variable computation by itself is not the reason for the success of chainof-thought prompting"]
+    },
+    {
+      "id": "after",
+      "kind": "passage",
+      "ask": "With the steps placed after the answer, the gain was lost. What does this suggest about the method?",
+      "options": [
+        "The answer leans on the steps written before it",
+        "Reasons written afterwards are mostly false",
+        "The model stops reading once it has an answer",
+        "The gain comes from facts that the steps recall"
+      ],
+      "why": "The same knowledge is brought up in both orders. Only when the steps come first can the answer be built on them.",
+      "quotes": ["which suggests that the sequential reasoning embodied in the chain of thought is useful for reasons beyond just activating knowledge."]
+    },
+    {
+      "id": "toy",
+      "kind": "passage",
+      "ask": "The authors call the tests on two-word names “toy tasks”, although small models fail them. In what sense are they toys?",
+      "options": [
+        "The examples already show every step to repeat",
+        "The names were made up by joining others at random",
+        "The answers are only a few letters long each",
+        "The plain prompt solves them just as often"
+      ],
+      "why": "The model is shown the whole way to the answer and has only to apply it to new letters. That small models cannot do even this says something about them.",
+      "quotes": ["all the model has to do is repeat the same steps with the new symbols in the test-time example."]
+    },
+    {
+      "id": "lower-bound",
+      "kind": "passage",
+      "ask": "A model scores badly on a task with a plain prompt. Going by the discussion, what may you conclude about its ability?",
+      "options": [
+        "It may be able to do more than that prompt shows",
+        "It probably lacks the ability until trained further",
+        "It will likely do well once given any longer prompt",
+        "The task is likely too badly posed to tell anything"
+      ],
+      "why": "What a model does with one kind of prompt is the least it can do. A different prompt may draw out more, though nothing promises that it will.",
+      "quotes": ["our work underscores that standard prompting only provides a lower bound on the capabilities of large language models."]
+    },
+    {
+      "id": "argument",
+      "kind": "argument",
+      "ask": "Put the argument of the paper in order.",
+      "steps": [
+        "Examples that show only answers do poorly on tasks that need reasoning",
+        "People solve such tasks in steps, so the examples could show the steps",
+        "With the steps shown, large models do much better than with answers alone",
+        "Variants with only dots, or with steps after the answer, lose that gain",
+        "So the gain seems to come from reasoning written out before the answer"
+      ],
+      "why": "The failure prompts the idea, the idea is tested, and the variants are there to find out which part of it does the work.",
+      "quotes": [
+        "it works poorly on tasks that require reasoning abilities",
+        "It is typical to decompose the problem into intermediate steps and solve each before giving the final answer",
+        "chain-of-thought prompting outperforms standard prompting, sometimes to a striking degree.",
+        "This variant performs about the same as the baseline, which suggests that variable computation by itself is not the reason",
+        "the sequential reasoning embodied in the chain of thought is useful for reasons beyond just activating knowledge."
+      ]
+    },
+    {
+      "id": "evidence",
+      "kind": "claims",
+      "ask": "Match each claim with the evidence the paper gives for it.",
+      "pairs": [
+        ["The method pays off only in large models", "Gains appear at around 100 billion parameters"],
+        ["Success does not hang on one person’s wording", "Examples written by three annotators all beat the plain prompt"],
+        ["Right answers were seldom reached by luck", "Among 50 right answers read by hand, the reasoning was nearly always sound"],
+        ["The method reaches beyond arithmetic", "On a sports task a large model passed an unaided enthusiast"],
+        ["The skill can carry over to longer inputs", "Shown two-word names, models gained on longer ones as they grew larger"]
+      ],
+      "why": "Each pair answers a different doubt: about size, about the writer of the examples, about luck, about the range of tasks and about going past the examples.",
+      "quotes": [
+        "only yields performance gains when used with models of ∼100B parameters.",
+        "chain of thought performed better than the baseline by a large margin for all three annotators",
+        "all of the generated chains of thought were also logically and mathematically correct except two",
+        "outperforming an unaided sports enthusiast on sports understanding (95.4% vs 84%).",
+        "chain-of-thought prompting facilitates length generalization beyond seen chains of thought for language models of sufficient scale."
+      ]
+    },
+    {
+      "id": "limits",
+      "kind": "limits",
+      "ask": "Which of these does the paper show, and which does it leave open?",
+      "groups": {
+        "The paper shows it": [
+          "Worked steps in the prompt raised scores of large models on many tasks",
+          "A chain of thought gives no guarantee that the reasoning is right"
+        ],
+        "The paper leaves it open": [
+          "Whether the network is really reasoning",
+          "How much further reasoning will improve as models grow",
+          "How to bring out the same effect in small models"
+        ]
+      },
+      "why": "Scores show what came out, not what happened inside. The authors list the nature of the process, the effect of further growth and small models as questions for others.",
+      "quotes": [
+        "this does not answer whether the neural network is actually “reasoning,” which we leave as an open question.",
+        "there is no guarantee of correct reasoning paths, which can lead to both correct and incorrect answers",
+        "how much more can we expect reasoning ability to improve with a further increase in model scale?",
+        "further research could explore how to induce reasoning in smaller models."
+      ]
+    }
+  ]
+}

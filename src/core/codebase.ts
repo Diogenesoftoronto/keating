@@ -4,16 +4,17 @@ import { mkdir, readdir, readFile, rm, stat, writeFile } from "node:fs/promises"
 import { join, relative, resolve } from "node:path";
 
 import {
-  buildChangeQuestions, buildChangeWalkthrough, buildCodebaseIndex, buildQuestions, buildTour, changeName, createRepoSource, FORGES, forgeLink, isCommitName, isForge, parseRepoRef, plainText, QUESTION_DIFFICULTIES,
-  RepoSourceError, searchCodebase, validateCodebaseIndex,
-  type BuiltIndex, type ChangeWalkthrough, type CodebaseIndex, type CodebaseTour, type FetchLike, type IndexProgress, type QuestionBank, type QuestionKind, type RepoChange, type RepoChangeRequest, type RepoDescription, type RepoRef,
+  buildChangeQuestions, buildChangeWalkthrough, buildCodebaseIndex, buildCourse, buildQuestions, buildTour, changeName, courseLessons, createRepoSource, findCourseChange, FORGES, forgeLink, isCommitName, isForge, parseRepoRef, plainText,
+  QUESTION_DIFFICULTIES, repoAddress, RepoSourceError, searchCodebase, studyTime, titleOf, validateCodebaseIndex, withChange,
+  type BuiltIndex, type ChangeFacts, type ChangeSource, type ChangeWalkthrough, type CodebaseCourse, type CodebaseIndex, type CodebaseTour, type FetchLike, type IndexProgress, type QuestionBank, type QuestionKind, type RepoChange, type RepoChangeRequest, type RepoDescription, type RepoRef,
   type RepoSource, type SearchResult, type SkipReason,
 } from "../../shared/codebase/index.js";
 import { topicSlug } from "../../shared/pedagogy/topic-slug.js";
 import { languageName } from "../../shared/codebase/tour.js";
+import { changesIn, courseToMarkdown } from "./codebase-course.js";
 import { changesToMarkdown, dayOf, lineWords, quizToMarkdown, shortId, tourToMarkdown, type PageOptions } from "./codebase-markdown.js";
 import { createLocalSource, findCommit } from "./codebase-source.js";
-import { setIn } from "./codebase-why.js";
+import { setIn, tellReason, whyCommitted, whyProposed, type ChangeReason } from "./codebase-why.js";
 import { codebasesDir, keatingRoot } from "./paths.js";
 import { color } from "./theme.js";
 
@@ -40,8 +41,9 @@ const HELP = `Usage: keating codebase <command> <repository> [options]
   index <repository>                 Read a repository, and say what is in it and where it starts.
   tour <repository>                  A tour of how it is built, stop by stop.
   quiz <repository>                  Questions about it. Lines of its code settle every one of them.
+  course <repository>                A whole course about it on one page: lessons, exercises and checkpoints.
   search <repository> <words>        Find a file, a function or a text in it.
-  diff <repository> [<old> [<new>]]  What a change did, why it matters, and questions about it.
+  diff <repository> [<old> [<new>]]  Why a change was made, what it did, and questions about it.
   why <file>[:<name>|:<lines>]       Why code of this project is there, in the words of whoever wrote it.
 
 A repository is a folder on this computer, or an address on GitHub, Tangled or Radicle:
@@ -70,10 +72,10 @@ The guide is docs/codebase-learning.md.`;
 
 interface Options { ref?: string; out?: string; json?: boolean; count?: number; seed?: string; kind?: QuestionKind; limit?: number }
 type Option = keyof Options;
-type Command = "index" | "tour" | "quiz" | "search" | "diff";
+type Command = "index" | "tour" | "quiz" | "course" | "search" | "diff";
 
 const TAKES: Readonly<Record<Command, readonly Option[]>> = {
-  index: ["ref", "out", "json"], tour: ["ref", "out", "json"], quiz: ["ref", "out", "json", "count", "seed", "kind"], search: ["ref", "json", "limit"], diff: ["out", "json", "count", "seed"],
+  index: ["ref", "out", "json"], tour: ["ref", "out", "json"], quiz: ["ref", "out", "json", "count", "seed", "kind"], course: ["ref", "out", "json", "seed"], search: ["ref", "json", "limit"], diff: ["out", "json", "count", "seed"],
 };
 const isCommand = (word: string): word is Command => Object.hasOwn(TAKES, word);
 const seeHelp = "Run keating codebase --help.";
@@ -281,13 +283,21 @@ function tellTour({ stops }: CodebaseTour, index: CodebaseIndex, { strong, wrap 
 
 const tallied = ({ questions }: QuestionBank) => QUESTION_DIFFICULTIES.flatMap((level) => { const count = questions.filter(({ difficulty }) => difficulty === level).length; return count ? [`${count} ${level}`] : []; }).join(", ");
 
+function tellCourse({ units }: CodebaseCourse, index: CodebaseIndex, { strong, wrap }: Voice): string[] {
+  return [
+    strong(`A course in ${index.repo.name}: ${counted(units.length, "unit")}, ${studyTime(...units)}`), `${stateOf(index.repo)}.`,
+    ...units.flatMap((unit, at) => ["", ...wrap(`${at + 1}. ${unit.title}`).map(strong), ...wrap(`You will be able to ${unit.outcome}.`, "   "), `   ${counted(unit.lessons.length, "lesson")}, ${studyTime(unit)}`]),
+  ];
+}
+
 function tellPlaces(results: readonly SearchResult[], { strong, wrap }: Voice): string[] {
   return results.flatMap(({ path, startLine, endLine, symbol, preview }) => [strong(`${path}:${startLine}${endLine > startLine ? `-${endLine}` : ""}${symbol ? `  ${symbol}` : ""}`), ...wrap(preview, "    ").slice(0, 3)]);
 }
 
-function tellChange({ steps, summary }: ChangeWalkthrough, title: string, { strong, wrap }: Voice): string[] {
+function tellChange({ steps, summary }: ChangeWalkthrough, title: string, why: ChangeReason | null, { strong, wrap }: Voice): string[] {
   return [
-    ...wrap(title).map(strong), ...wrap(summary),
+    ...wrap(title).map(strong),
+    ...(why ? ["", strong("Why it was made"), ...tellReason(why, wrap), "", strong("What it did"), ...wrap(summary, "  ")] : wrap(summary)),
     ...steps.flatMap(({ title: name, what, why, before, after, path }, at) => {
       const seen = after ?? before;
       return ["", ...wrap(`${at + 1}. ${name}`).map(strong), ...wrap(seen ? `${seen.path}, ${lineWords(seen.startLine, seen.endLine)}${after ? "" : ", before the change"}` : path, "   "), ...wrap([what, why].filter(Boolean).join(" "), "   ")];
@@ -297,7 +307,13 @@ function tellChange({ steps, summary }: ChangeWalkthrough, title: string, { stro
 
 /* What changed */
 
-interface Compared { older: BuiltIndex | undefined; newer: BuiltIndex; title: string }
+interface Compared {
+  older: BuiltIndex | undefined;
+  newer: BuiltIndex;
+  title: string;
+  /** Null for all that happened between two states, and for what is not committed yet: no one reason is behind that. */
+  why: ChangeReason | null;
+}
 
 /** The change that some words name on a forge: its number, its id or its link. */
 async function changeOn(source: RepoSource, link: RepoRef, word: string | undefined): Promise<RepoChange> {
@@ -321,22 +337,48 @@ async function createdAt(source: RepoSource, name: string): Promise<RepoDescript
 
 async function compare(cwd: string, place: Place, [first, second]: readonly string[], tools: CodebaseTools): Promise<Compared> {
   const { folder, link } = place;
-  const pair = async (from: string | null, to: string | null, titleOf: (older: BuiltIndex | undefined, newer: BuiltIndex) => string): Promise<Compared> => {
+  const pair = async (from: string | null, to: string | null, title: string, why: ChangeReason | null = null): Promise<Compared> => {
     const newer = await read(cwd, place, { ref: to, isNew: true }, tools);
     const older = from === null ? undefined : await read(cwd, place, { ref: from, isNew: true, beside: newer }, tools);
-    return { older, newer, title: titleOf(older, newer) };
+    return { older, newer, title, why };
   };
-  if (second !== undefined) return pair(first!, second, () => `What changed from ${first} to ${second}`);
+  if (second !== undefined) return pair(first!, second, `What changed from ${first} to ${second}`);
   if (folder) {
-    if (first === undefined) return pair("HEAD", null, () => "What is not committed yet");
+    if (first === undefined) return pair("HEAD", null, "What is not committed yet");
     const { commit, parent } = await findCommit(folder, first);
-    const [named] = await createLocalSource(folder, { ref: commit }).listCommits!(1);
-    return pair(parent, commit, () => `Commit ${shortId(commit)}${named?.sha === commit ? `: ${named.subject}` : ""}`);
+    const why = await whyCommitted(folder, commit);
+    return pair(parent, commit, `Commit ${shortId(commit)}${why.title && `: ${why.title}`}`, why);
   }
   tools.progress("Asking for the change");
   const change = await changeOn(place.open(first !== undefined && !isCommitName(first) && !/^#?\d+$/.test(first) ? first : link!.ref), link!, first).finally(() => tools.progress(null));
   const name = changeName(link!.forge, change);
-  return pair(change.from, change.to, () => `${name[0]!.toUpperCase()}${name.slice(1)}: ${change.title}`);
+  const compared = await pair(change.from, change.to, `${name[0]!.toUpperCase()}${name.slice(1)}: ${titleOf(change)}`);
+  // The code comes first, in case the forge has only a few answers left.
+  tools.progress("Looking up why it was made");
+  return { ...compared, why: await whyProposed(change, compared.newer.index.repo, { fetch: tools.fetch, token: tools.token }).finally(() => tools.progress(null)) };
+}
+
+/* The change that a course asks about */
+
+/**
+ * The last unit of a course asks about a small change that really happened, and
+ * finding one takes a few questions more. Without one the learner is asked to
+ * look for it, in what `history` says; that is null where nothing was recorded.
+ */
+async function withRealChange(course: CodebaseCourse, { index, repository }: BuiltIndex, place: Place, { ref }: Options, { progress }: CodebaseTools): Promise<{ course: CodebaseCourse; history: string | null; trouble?: string }> {
+  const { folder, link } = place;
+  const history = link ? `Its commits are listed on [${FORGES[link.forge].name}](${forgeLink(repository)}).` : "`git log --oneline` lists what changed, the newest first.";
+  if (!courseLessons(course).some(({ lesson }) => lesson.activities.some((one) => one.kind === "change"))) return { course, history };
+  progress("Looking for a small change that really happened");
+  try {
+    const { listCommits, readChange }: Partial<ChangeSource<ChangeFacts>> = folder ? await changesIn(folder, ref ?? null) ?? {} : place.open(index.repo.sha);
+    if (!listCommits || !readChange) return { course, history: null };
+    const found = await findCourseChange(index, { listCommits, readChange }, { seed: course.seed });
+    return { course: found ? withChange(course, found.question) : course, history };
+  } catch (error) {
+    if (!(error instanceof RepoSourceError)) throw error;
+    return { course, history, trouble: (explain(error, place) as Error).message };
+  } finally { progress(null); }
 }
 
 /* The commands */
@@ -373,6 +415,21 @@ const RUN: Readonly<Record<Command, Run>> = {
     tools.say(voice.strong(`${counted(bank.questions.length, "question")} about ${built.index.repo.name}: ${tallied(bank)}`));
     tools.say(`${stateOf(built.index.repo)}.\n\nThe questions, with all answers at the end: ${shown(cwd, page!)}\nThe same as data: ${shown(cwd, data!)}`);
   },
+  async course({ cwd, place, options, tools, voice }) {
+    const { seed } = options;
+    const built = await read(cwd, place, { ref: options.ref }, tools);
+    const { index, files } = built;
+    const tour = buildTour(index, files);
+    const { course, history, trouble } = await withRealChange(buildCourse(index, files, { tour, seed, questions: buildQuestions(index, files, { tour, seed }) }), built, place, options, tools);
+    if (options.json) return tools.say(JSON.stringify(course));
+    if (!course.units.length) throw new Error(`There is too little code in ${place.name} for a course. ${again("tour", place.name)} shows what there is.`);
+    const commit = (sha: string) => { const page = place.link && forgeLink(built.repository, { commit: sha }); return page ? `[commit \`${shortId(sha)}\`](${page})` : `\`git show ${shortId(sha)}\``; };
+    const [page, data] = await save(folderFor(cwd, index, options.out), { "course.md": courseToMarkdown(course, built, { ...pageOptions(built), commit, history }), "course.json": `${JSON.stringify(course, null, 2)}\n` });
+    for (const line of tellCourse(course, index, voice)) tools.say(line);
+    if (trouble) tools.say(["", ...voice.wrap(`${trouble} So the last unit asks you to look for a change yourself.`)].join("\n"));
+    tools.say(`\nThe whole course, with all answers at the end: ${shown(cwd, page!)}\nThe same as data: ${shown(cwd, data!)}`);
+    if (place.link) tools.say(`In the browser it checks your answers and shows what you still know later. Run keating web, and open /code/${repoAddress(place.link)}?view=course there.`);
+  },
   async search({ cwd, place, rest, options, tools, voice }) {
     const query = rest.join(" ").trim();
     if (!query) throw new Error(`search needs something to look for, as in ${again("search", place.name)} retry.`);
@@ -383,13 +440,13 @@ const RUN: Readonly<Record<Command, Run>> = {
     for (const line of tellPlaces(results, voice)) tools.say(line);
   },
   async diff({ cwd, place, rest, options, tools, voice }) {
-    const { older, newer, title } = await compare(cwd, place, rest, tools);
+    const { older, newer, title, why } = await compare(cwd, place, rest, tools);
     const walkthrough = buildChangeWalkthrough(older, newer);
     const bank = buildChangeQuestions(older, newer, walkthrough, { seed: options.seed, count: options.count });
-    if (options.json) return tools.say(JSON.stringify({ title, walkthrough, questions: bank }));
+    if (options.json) return tools.say(JSON.stringify({ title, why, walkthrough, questions: bank }));
     if (!walkthrough.steps.length) return tools.say(`${title}: nothing that Keating reads is different.`);
-    const [saved] = await save(folderFor(cwd, newer.index, options.out), { "changes.md": changesToMarkdown(walkthrough, bank, title, pageOptions(newer)) });
-    for (const line of tellChange(walkthrough, title, voice)) tools.say(line);
+    const [saved] = await save(folderFor(cwd, newer.index, options.out), { "changes.md": changesToMarkdown(walkthrough, bank, title, why, pageOptions(newer)) });
+    for (const line of tellChange(walkthrough, title, why, voice)) tools.say(line);
     tools.say(`\nWith the code before and after${bank.questions.length ? `, and ${counted(bank.questions.length, "question")} to check yourself` : ""}: ${shown(cwd, saved!)}`);
   },
 };

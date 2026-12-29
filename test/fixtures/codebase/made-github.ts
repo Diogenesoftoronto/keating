@@ -55,6 +55,8 @@ export function madeGitHub(name: string, hub: MadeHub) {
       const [login, repo] = name.split("/");
       return reply(200, { name: repo, owner: { login }, default_branch: "main", description: hub.description ?? null, homepage: "", license: hub.license ? { spdx_id: hub.license } : null });
     }
+    const [, newest, most] = /^\/commits\?sha=([0-9a-f]{40})&per_page=(\d+)$/.exec(path) ?? [];
+    if (newest) return reply(200, Array.from({ length: find(newest) + 1 }, (_, at) => commitAt(at)).reverse().slice(0, Number(most)));
     const [, commit] = /^\/commits\/(.+)$/.exec(path) ?? [];
     if (commit) { const at = find(decodeURIComponent(commit)); return at < 0 ? missing() : reply(200, commitAt(at)); }
     const [, tree, folder = "", deep] = /^\/git\/trees\/([0-9a-f]{40})(?::([^?]+))?(\?recursive=1)?$/.exec(path) ?? [];

@@ -37,18 +37,18 @@ describe("chat account action", () => {
     const html = render();
     expect(html).toContain("<button");
     expect(html).toContain("type=\"button\"");
-    expect(html).toContain("Log out</button>");
+    expect(html).toContain("Sign out</button>");
     expect(html).not.toContain("href=");
     expect(html).not.toContain("Sign in</button>");
   });
 
   it("keeps logout available while the short-lived access token needs renewal", () => {
     savedSession = JSON.stringify({ accessToken: "expired-access", expiresAt: Date.now() - 1, refreshToken: "test-refresh", refreshExpiresAt: Date.now() + 86_400_000 });
-    expect(render()).toContain("Log out</button>");
+    expect(render()).toContain("Sign out</button>");
   });
 
   it("offers account sign-in after the local session is removed", () => {
     expect(render()).toContain("Sign in</button>");
-    expect(render()).not.toContain("Log out</button>");
+    expect(render()).not.toContain("Sign out</button>");
   });
 });

@@ -1,0 +1,70 @@
+/// Only one app may use the learner's folder at a time. A second start shows the window of the first.
+namespace keating
+
+const INSTANCE_NAME: str = "blood-app"
+/// An app that is closing keeps the folder until the store is put away.
+const PREDECESSOR_NS: u64 = 12_000_000_000
+
+/// Waits until `line` can be read. `false` when `stop` was closed at its other end, or the time was up, first.
+pub fn wait_readable(line: std.os.Fd, stop: std.os.Fd, timeout_ns: Option<u64>) -> bool needs { std.sys.Poll } {
+    let ready: Vec<std.sys.PollEvent> = []
+    try {
+        let poller = std.sys.Poll.open()?
+        defer std.sys.Poll.close(mut poller) ?? ()
+        std.sys.Poll.register_fd(mut poller, line.borrow(), std.sys.Token { raw: 0 }, std.sys.Interest.of(.Readable))?
+        std.sys.Poll.register_fd(mut poller, stop.borrow(), std.sys.Token { raw: 1 }, std.sys.Interest.of(.Readable))?
+        let _ = std.sys.Poll.wait(mut poller, mut ready, timeout_ns)?
+    } catch { std.sys.IoError { .. } => return false }
+    ready.any { event => event.token.raw == 0 } && !(ready.any { event => event.token.raw == 1 })
+}
+
+/// Takes the learner's folder for this app. The second result is a socket that rings when somebody starts the
+/// app again. `.None` when another app has the folder: its window is on top now.
+pub fn take_folder(data: str) -> Option<(std.sys.Fs.Lock, std.os.Fd)> needs { std.sys.Fs, std.sys.Unix, std.sys.Net, std.sys.Clock } fails { CannotStart, std.sys.IoError } {
+    let door = std.path.join(data, "$INSTANCE_NAME.sock")
+    let deadline = std.sys.Clock.now() + PREDECESSOR_NS
+    while std.sys.Clock.now() < deadline {
+        if move std.sys.Fs.try_lock_path(std.path.join(data, INSTANCE_NAME))? is .Some(lock) {
+            errdefer std.sys.Fs.Lock.release(move lock)
+            // An app that ended badly leaves one here. If it stays, listening fails with a reason.
+            std.sys.Fs.remove(door) ?? ()
+            return .Some((lock, std.sys.Unix.listen_with_mode(door, 8, 0o600)?))
+        }
+        if ring(door) { return .None }
+        std.sys.Clock.sleep(std.time.millis(100))
+    }
+    fail CannotStart { message: "Keating is still closing. Try again in a moment." }
+}
+
+/// Rings at the running app. `true` when it has answered, and not when it is about to end.
+priv fn ring(door: str) -> bool needs { std.sys.Unix, std.sys.Net, std.sys.Clock } {
+    let .Some(line) = move (try std.sys.Unix.connect(door)).ok() else { return false }
+    defer std.sys.Net.close_quiet(move line)
+    std.sys.Net.set_nonblocking(line, true) ?? ()
+    let answer = std.bytes.Bytes.new()
+    for _ in 0..40 {
+        let got = try { std.sys.Net.recv_upto(line, mut answer, 1)? } catch {
+            std.sys.IoError { kind: .WouldBlock, .. } => {
+                std.sys.Clock.sleep(std.time.millis(50))
+                continue
+            },
+            std.sys.IoError { .. } => 0,
+        }
+        return got > 0
+    }
+    false
+}
+
+/// Whoever starts the app from now on waits for this one to end.
+pub fn close_door(data: str) needs { std.sys.Fs } { std.sys.Fs.remove(std.path.join(data, "$INSTANCE_NAME.sock")) ?? () }
+
+/// Tells the main loop whenever somebody rings, until `stop` closes.
+pub fn answer_bell(bell: std.os.Fd, stop: std.os.Fd, news: std.sync.Channel<News>) needs { std.sys.Net, std.sys.Poll, Window } {
+    while wait_readable(bell, stop, .None) {
+        if move (try std.sys.Net.accept(bell)).ok() is .Some(visitor) {
+            tell(news, .StartedAgain)
+            std.sys.Net.send(visitor, "1") ?? ()
+            std.sys.Net.close_quiet(move visitor)
+        }
+    }
+}

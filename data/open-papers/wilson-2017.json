@@ -1,0 +1,213 @@
+{
+  "key": "doi:10.1371/journal.pcbi.1005510",
+  "field": "Scientific computing",
+  "level": 1,
+  "summary": "Researchers in every science now work with data and programs, yet most were never taught how to look after them. Files get overwritten, steps are forgotten, and work cannot be done again. This paper offers newcomers a list of habits, from keeping data to writing up, and gives reasons for them.",
+  "before": [
+    "That research data is usually kept in files and processed by programs",
+    "What a folder and a plain text file are"
+  ],
+  "after": [
+    "Why raw data is kept untouched and each step of processing is recorded",
+    "How to lay out a project so that someone else, or you in a few months, can find things",
+    "What a version control system does that copying folders by hand does not",
+    "Why advice that suits large software teams may not suit a newcomer"
+  ],
+  "about": {
+    "who": "Greg Wilson, Jennifer Bryan, Karen Cranston, Justin Kitzes, Lex Nederbragt and Tracy Teal, from Software Carpentry, Data Carpentry, RStudio and several universities.",
+    "why": "An earlier paper from their community spoke to researchers who already did much computing. As computing became part of all research, far more people needed to know where to start. Since 2010, volunteer organisations the authors work with have run workshops for over 11,000 people."
+  },
+  "sections": {
+    "Author summary": "Puts the problem and the aim in a few sentences.",
+    "Overview": "Says what the recommendations draw on and whom they are for.",
+    "Introduction": "Sets the rule for what gets onto the list and names its six topics.",
+    "Data management": "Follows data from the moment it arrives to the form that is analysed and shared.",
+    "Software": "Gives habits for writing scripts that others, and you, can read and reuse.",
+    "Collaboration": "Says what a project needs so that others can join it, reuse it and give credit.",
+    "Project organization": "Proposes one layout of folders and file names.",
+    "Keeping track of changes": "Offers two ways to record how files change, one by hand and one with a tool.",
+    "Manuscripts": "Offers two ways to write a paper together.",
+    "What we left out": "Names tools the authors did not put on the list, and why.",
+    "Conclusion": "Turns to what labs, universities and funders can do."
+  },
+  "terms": [
+    { "term": "raw data", "meaning": "Data exactly as it first arrived, from an instrument or a survey, before anyone changed it." },
+    { "term": "tidy data", "meaning": "A table in which each column holds one variable and each row one observation." },
+    { "term": "metadata", "meaning": "Information about data, such as what was measured, how and when." },
+    { "term": "dependencies", "meaning": "The other software that a program needs before it will run." },
+    { "term": "README", "meaning": "A short file that greets whoever opens a project and says what it is and how to use it." },
+    { "term": "DOI", "meaning": "A lasting identifier for a published thing, so that it can be found and cited." },
+    { "term": "version control", "meaning": "Software that records each saved change to files, with who made it and when." },
+    { "term": "repository", "meaning": "A place where files are deposited and kept, such as the store a version control system builds, or an online archive." }
+  ],
+  "figures": {
+    "Box 1": "The whole list in one place. Use it as a map of the paper.",
+    "Figure 1": "Compare the table before and after, and ask what counts as one observation.",
+    "Box 2": "Read the script line by line and find the name that is set once and then reused.",
+    "Box 3": "For each file in the layout, find the rule that puts it there.",
+    "Box 4": "Note what the system records without being asked."
+  },
+  "questions": [
+    {
+      "id": "guess",
+      "kind": "predict",
+      "ask": "The title promises practices that are “good enough”. What rule do you expect the authors used to choose them?",
+      "options": [
+        "Many use it, and still do months after trying it",
+        "Experiments have shown that it prevents errors",
+        "Teams who build large software depend on it",
+        "It can be learnt in less than a single afternoon"
+      ],
+      "why": "The authors want habits that last. A practice that is admired and soon dropped helps nobody, however well it works for those who keep it.",
+      "quotes": [
+        "A practice is included in our list if large numbers of researchers use it and large numbers of people are still using it months after first trying it out.",
+        "there is no point in recommending something that people won’t actually adopt."
+      ]
+    },
+    {
+      "id": "typo",
+      "kind": "passage",
+      "ask": "You spot a typing error in a data file just as it came from a survey. What fits the advice?",
+      "options": [
+        "Leave the file alone and correct the value in a script",
+        "Correct it in the file and tell your colleagues by email",
+        "Delete the whole row, since one value in it is doubtful",
+        "Save a cleaned copy over the file, under the same name"
+      ],
+      "why": "The raw file stays as it arrived, so that everything can be run again from the start. A script makes the correction and also records that it was made.",
+      "quotes": [
+        "faithful retention is essential for rerunning analyses from start to finish, for recovery from analytical mishaps, and for experimenting without fear.",
+        "The best way to do this is to write scripts for every stage of data processing."
+      ]
+    },
+    {
+      "id": "tidy",
+      "kind": "passage",
+      "ask": "A table has one row for each field site and a column of bird counts for each of three years. What would tidying it do?",
+      "options": [
+        "Give every site and year a row of its own",
+        "Give every one of the sites its own column",
+        "Join the three counts into one cell per site",
+        "Add a column with the total over the years"
+      ],
+      "why": "The year is a variable, so it belongs in a column and not in the column headings. Each count then makes one observation, on one row.",
+      "quotes": ["Be prepared to gather such columns into a variable of measurements, plus a new variable for time point."]
+    },
+    {
+      "id": "comment-out",
+      "kind": "passage",
+      "ask": "To run an analysis without outliers, you turn one line of the program into a comment, and later turn it back. Why does the paper advise against this?",
+      "options": [
+        "It invites mistakes and stops the run being automated",
+        "It makes the program run more slowly each time",
+        "It deletes the line, so that it cannot be got back",
+        "It hides the change from the computer but not from you"
+      ],
+      "why": "The behaviour of the program then depends on what someone last edited by hand. A switch written into the program can be set from outside and leaves both runs repeatable.",
+      "quotes": ["since this is error prone and makes it difficult or impossible to automate analyses."]
+    },
+    {
+      "id": "no-license",
+      "kind": "passage",
+      "ask": "You find a data set online with no license anywhere. May you build on it?",
+      "options": [
+        "No, since the author then keeps all the rights",
+        "Yes, since nothing there forbids any use",
+        "Yes, as long as you say where it came from",
+        "Only if your own work earns no money from it"
+      ],
+      "why": "Permission has to be given. Saying nothing gives none, so a project that wants to be reused has to say so in a license file.",
+      "quotes": ["it implies the author is keeping all rights and others are not allowed to reuse or modify the material."]
+    },
+    {
+      "id": "word-files",
+      "kind": "passage",
+      "ask": "All of these are put under version control. For which can it not show exactly what changed?",
+      "options": [
+        "A manuscript saved as a Word file",
+        "A script that cleans the raw data",
+        "A manuscript written in Markdown",
+        "A list of tasks kept as plain text"
+      ],
+      "why": "These systems compare plain text line by line. A Word file is stored as binary data, so the system can keep its versions but cannot point to the changes inside.",
+      "quotes": ["it is not possible to pinpoint specific changes from 1 version to the next."]
+    },
+    {
+      "id": "two-ways",
+      "kind": "passage",
+      "ask": "The authors at first told everyone to write papers in plain text under version control. Why did they add online editors as a second way?",
+      "options": [
+        "The tools were too much to learn for some coauthors",
+        "Plain text cannot hold references or equations",
+        "Version control loses the comments of reviewers",
+        "Journals will not accept a paper written in plain text"
+      ],
+      "why": "A way of working helps only if every author will use it. Members of their community said that the tools kept colleagues out.",
+      "quotes": ["However, several members of our community felt strongly that the learning curve associated with this recommendation was a significant barrier to entry."]
+    },
+    {
+      "id": "argument",
+      "kind": "argument",
+      "ask": "Put the argument of the paper in order.",
+      "steps": [
+        "Computing is part of most research, but most researchers were never taught it",
+        "So newcomers need to know where to start, not every good practice there is",
+        "A starting list helps only if people go on using what is on it",
+        "So practices that pay off only after much effort are left off the list",
+        "What stays on it still takes time to learn, so training deserves to be paid for"
+      ],
+      "why": "The gap defines the audience, the audience sets the rule for the list, the rule decides what is left out, and the closing plea is for help with what remains.",
+      "quotes": [
+        "most researchers are never taught the equivalent of basic lab skills for research computing.",
+        "there is a larger group of people new to scientific computing, and the question then becomes, \"where to start?\"",
+        "there is no point in recommending something that people won’t actually adopt.",
+        "or because it takes a larger investment before they start to pay off.",
+        "it is unfair as well as counterproductive to insist that researchers do things without teaching them how."
+      ]
+    },
+    {
+      "id": "evidence",
+      "kind": "claims",
+      "ask": "Match each recommendation with the reason the paper gives for it.",
+      "pairs": [
+        ["Keep the raw data as it first arrived", "Everything can be run again and mistakes can be undone"],
+        ["Break programs into short functions", "A person can hold only about seven things in mind"],
+        ["Give the project an explicit license", "Saying nothing means that the author keeps all rights"],
+        ["Use a tool to track versions", "It asks less self-discipline and gives surer results"],
+        ["Do not number your files in sequence", "The numbers will shift as the project changes"]
+      ],
+      "why": "Each habit answers a particular failure: lost originals, code too large to follow, data that nobody may reuse, lapses of discipline and names that stop being true.",
+      "quotes": [
+        "faithful retention is essential for rerunning analyses from start to finish",
+        "Human short-term memory is famously incapable of holding more than about 7 items at once",
+        "Lack of an explicit license does not mean there isn’t one",
+        "thereby require less self-discipline for more reliable results.",
+        "since those numbers will almost certainly change as the project evolves."
+      ]
+    },
+    {
+      "id": "limits",
+      "kind": "limits",
+      "ask": "For its newcomers, which of these does the paper put on the list, and which does it leave for later?",
+      "groups": {
+        "On the list": [
+          "A comment at the start of each program that shows how to use it",
+          "A small example input to check that a program works"
+        ],
+        "Left for later": [
+          "A small test for each feature of the code",
+          "A service that runs the tests after every change",
+          "Separate branches for trying changes side by side"
+        ]
+      },
+      "why": "What is on the list pays back quickly, even for someone working alone. The rest mainly earns its cost as a project and its team grow, though the authors use some of it themselves.",
+      "quotes": [
+        "While unit tests are essential to the health of large libraries and programs, we have found that they usually aren’t compelling for solo exploratory work",
+        "CI systems are invaluable in large projects with many contributors but pay fewer dividends in smaller projects",
+        "They are central to the way that experienced developers use systems like Git, but they add an extra layer of complexity to version control for newcomers.",
+        "They will, however, quickly see the point of a brief explanatory comment at the start of each script",
+        "Provide a simple example or test data set (2i)"
+      ]
+    }
+  ]
+}

@@ -1,0 +1,268 @@
+/// Holds the app to the cases that every Keating desktop shell shares: `desktop/contract/cases`.
+namespace keating
+
+const NO_VALUE: std.json.Value = .Null
+
+priv fn cases(name: str) -> std.json.Value needs { std.sys.Fs } {
+    let text = std.sys.Fs.read_text("../contract/cases/$name.json") ?? ""
+    std.json.Value.parse(text) ?? .Null
+}
+
+priv fn text_of(value: std.json.Value, name: str) -> str { field_of(value, name).as_str() ?? "" }
+
+/// The text or the texts that a recipe describes.
+priv fn joined(value: std.json.Value) -> str { (std.json.Value.parse(expand(value)) ?? .Null).as_str() ?? "" }
+
+/// A value of a case file as JSON, with its recipes carried out. `desktop/contract/README.md` lists them.
+priv fn expand(value: std.json.Value) -> str {
+    match value {
+        .List { items } => {
+            let parts: Vec<str> = []
+            for i in 0..items.len() { parts.push(expand(items[i])) }
+            "[${std.text.join(parts, ",")}]"
+        },
+        .Object { keys, values } => {
+            if keys.len() == 1 && keys[0].starts_with("$$") && keys[0] != "$$any" { return expand_recipe(keys[0], values[0]) }
+            let parts: Vec<str> = []
+            for i in 0..keys.len() { parts.push("${json_text(keys[i])}:${expand(values[i])}") }
+            "{${std.text.join(parts, ",")}}"
+        },
+        .Str { value: text } => json_text(text),
+        other => other.encode(),
+    }
+}
+
+priv fn repeated(part: str, times: u64, between: str) -> str {
+    let out = std.bytes.Bytes.with_capacity(times * (part.len() + between.len()))
+    for i in 0..times {
+        if i > 0 { out.push_str(between) }
+        out.push_str(part)
+    }
+    out.to_str() ?? ""
+}
+
+priv fn expand_recipe(name: str, given: std.json.Value) -> str {
+    let first = given.at_view(0) ?? NO_VALUE
+    let second = given.at_view(1) ?? NO_VALUE
+    match name {
+        "$$repeat" => json_text(repeated(first.as_str() ?? "", second.as_u64() ?? 0, "")),
+        "$$join" => {
+            let whole = ""
+            for i in 0..given.len() { whole.push(joined(given.at_view(i) ?? NO_VALUE)) }
+            json_text(whole)
+        },
+        "$$fill" => "[${repeated(expand(first), second.as_u64() ?? 0, ",")}]",
+        "$$fields" => {
+            let parts: Vec<str> = []
+            let value = expand(given.at_view(2) ?? NO_VALUE)
+            for i in 0..(first.as_u64() ?? 0) { parts.push("${json_text("${joined(second)}$i")}:$value") }
+            "{${std.text.join(parts, ",")}}"
+        },
+        "$$nest" => {
+            let levels = first.as_u64() ?? 0
+            "${repeated("[", levels, "")}${expand(second)}${repeated("]", levels, "")}"
+        },
+        _ => "null",
+    }
+}
+
+/// Whether two JSON texts say the same. `{"$any":true}` in `expected` stands for any value, and unless the
+/// match is `exact`, fields that `expected` does not name are ignored.
+priv fn same(actual: std.json.Value, expected: std.json.Value, exact: bool) -> bool {
+    match expected {
+        .List { items } => {
+            if !actual.is_array() || actual.len() != items.len() { return false }
+            for i in 0..items.len() {
+                if !same(actual.at_view(i) ?? NO_VALUE, items[i], exact) { return false }
+            }
+            true
+        },
+        .Object { keys, values } => {
+            if keys.len() == 1 && keys[0] == "$$any" { return true }
+            if !actual.is_object() || (exact && actual.len() != keys.len()) { return false }
+            for i in 0..keys.len() {
+                let .Some(found) = actual.get_view(keys[i]) else { return false }
+                if !same(found, values[i], exact) { return false }
+            }
+            true
+        },
+        other => actual.encode() == other.encode(),
+    }
+}
+
+/// Fails with every case that went wrong, not only the first.
+priv fn expect_none(problems: Vec<str>) needs { std.test.Asserts } {
+    if !problems.is_empty() { std.test.fail_msg("\n${std.text.join(problems, "\n")}") }
+}
+
+priv fn short(text: str) -> str {
+    if text.len() <= 160 { return text.clone() }
+    "${std.text.from_utf8_lossy(std.bytes.of_str(text)[..160])}…"
+}
+
+test "texts from the raw channel" {
+    provide { std.sys.SystemFs } {
+        let all = cases("channel")
+        let key = text_of(all, "key")
+        let problems: Vec<str> = []
+        let list = field_of(all, "cases")
+        assert list.len() > 0
+        for i in 0..list.len() {
+            let item = list.at_view(i) ?? NO_VALUE
+            let text = text_of(item, "text").replace("{key}", key)
+            let expected = field_of(item, "request")
+            let request = read_request(text, key)
+            let right = match request {
+                .None => expected.is_null(),
+                .Some(got) => got.id == text_of(expected, "id") && got.name() == text_of(expected, "method")
+                    && same(got.params, expected.get_view("params") ?? std.json.object().finish(), true)
+                    && match text_of(expected, "bridge") {
+                        "p2p" => got.side == .Store,
+                        "credentials" => got.side == .Credentials,
+                        "desktop" => got.side == .Desktop,
+                        "offline" => got.side == .Offline,
+                        "channel" => got.side == .Channel,
+                        _ => false,
+                    },
+            }
+            if !right { problems.push(short(text)) }
+        }
+        expect_none(problems)
+    }
+}
+
+test "size and shape of a request" {
+    provide { std.sys.SystemFs } {
+        let list = field_of(cases("payloads"), "cases")
+        assert list.len() > 0
+        let problems: Vec<str> = []
+        for i in 0..list.len() {
+            let item = list.at_view(i) ?? NO_VALUE
+            let text = expand(field_of(item, "value"))
+            let tally = Tally {}
+            let error = try {
+                tally.count(std.json.Value.parse(text)?, 0)?
+                if text.len() > MAX_PAYLOAD_BYTES { "RPC payload is too large." } else { "" }
+            } catch {
+                Refused { message } => message,
+                std.json.Bad { .. } => "not JSON",
+            }
+            if error != text_of(item, "error") { problems.push("${text_of(item, "name")}: $error") }
+        }
+        expect_none(problems)
+    }
+}
+
+test "request ids that were used before" {
+    provide { std.sys.SystemFs } {
+        let all = cases("request-ids")
+        assert field_of(all, "limit").as_u64() == .Some(REMEMBERED_IDS)
+        let list = field_of(all, "cases")
+        assert list.len() > 0
+        for i in 0..list.len() {
+            let item = list.at_view(i) ?? NO_VALUE
+            let used = UsedIds.new(field_of(item, "limit").as_u64() ?? 0)
+            let ids = field_of(item, "ids")
+            for n in 0..ids.len() {
+                let fresh = (field_of(item, "fresh").at_view(n) ?? NO_VALUE).as_bool()
+                assert fresh == .Some(used.claim((ids.at_view(n) ?? NO_VALUE).as_str() ?? ""))
+            }
+        }
+    }
+}
+
+test "what the page may ask of the store" {
+    provide { std.sys.SystemFs } {
+        let all = cases("store-requests")
+        assert text_of(field_of(all, "failure"), "message") == STORE_FAILED
+        let list = field_of(all, "cases")
+        assert list.len() > 0
+        let problems: Vec<str> = []
+        for i in 0..list.len() {
+            let item = list.at_view(i) ?? NO_VALUE
+            let params = if item.get_view("params") is .Some(given) { ",\"params\":${expand(given)}" } else { "" }
+            let text = "k{\"id\":\"case-$i\",\"bridge\":\"p2p\",\"method\":${expand(field_of(item, "method"))}$params}"
+            let .Some(request) = read_request(text, "k") else { problems.push("not read: ${short(text)}"); continue }
+            let (reached, error) = try { (store_call(request)?, "") } catch { Refused { message } => (HostCall { method: "", params: "" }, message) }
+            if error != text_of(item, "error") { problems.push("${short(text)}: $error") }
+            let expected = expand(field_of(item, "call"))
+            let actual = if error.is_empty() { positional(reached) } else { "null" }
+            if !same(std.json.Value.parse(actual) ?? .Null, std.json.Value.parse(expected) ?? .Null, true) { problems.push("${short(text)}: reached ${short(actual)}") }
+        }
+        expect_none(problems)
+    }
+}
+
+/// A call to the host in the form of the cases: the operation of the store and its arguments in order.
+priv fn positional(call: HostCall) -> str {
+    let params = std.json.Value.parse(call.params) ?? .Null
+    let operation = call.method.replace("store.", "")
+    let names: Vec<str> = match operation {
+        "get" | "has" | "delete" => ["storeName", "key"],
+        "set" => ["storeName", "key", "value"],
+        "keys" => ["storeName", "prefix"],
+        "getAllFromIndex" => ["storeName", "indexName", "direction"],
+        "clear" => ["storeName"],
+        "batch" => ["mutations"],
+        _ => [],
+    }
+    let parts: Vec<str> = [json_text(if operation == "quota" { "getQuotaInfo" } else { operation })]
+    for name in names {
+        parts.push(if params.get_view(name) is .Some(given) { given.encode() } else if name == "direction" { "\"asc\"" } else { "null" })
+    }
+    "[${std.text.join(parts, ",")}]"
+}
+
+test "where an address may go" {
+    provide { std.sys.SystemFs } {
+        let all = cases("navigation")
+        let origin = text_of(all, "appOrigin")
+        let problems: Vec<str> = []
+        for kind in ["navigate", "newWindow"] {
+            let list = field_of(all, kind)
+            assert list.len() > 0
+            for i in 0..list.len() {
+                let item = list.at_view(i) ?? NO_VALUE
+                let url = text_of(item, "url")
+                let to = if kind == "navigate" { destination(url, origin) } else { popup_destination(url, origin) }
+                let got = match to {
+                    .App => "app",
+                    .Nowhere => "refuse",
+                    .Browser { address } => address,
+                }
+                if got != text_of(item, "to") { problems.push("$kind $url: $got") }
+            }
+        }
+        expect_none(problems)
+    }
+}
+
+test "what a page may use" {
+    provide { std.sys.SystemFs } {
+        let all = cases("permissions")
+        let origin = text_of(all, "appOrigin")
+        let list = field_of(all, "cases")
+        assert list.len() > 0
+        let problems: Vec<str> = []
+        for i in 0..list.len() {
+            let item = list.at_view(i) ?? NO_VALUE
+            // Neither another window nor a request from a child frame reaches this rule: there is one window,
+            // and WebKit refuses the frames. test/window.test.mjs shows that in the real web view.
+            if field_of(item, "mainFrame").as_bool() != .Some(true) || field_of(item, "ownWindow").as_bool() != .Some(true) { continue }
+            let wants: u32 = 0
+            let media = field_of(item, "media")
+            for n in 0..media.len() {
+                wants = wants | match (media.at_view(n) ?? NO_VALUE).as_str() ?? "" { "audio" => 1, "video" => 2, _ => 8 }
+            }
+            if text_of(item, "permission") != "media" { wants = wants | 8 }
+            if field_of(item, "allow").as_bool() != .Some(may_use(text_of(item, "origin"), wants, origin)) { problems.push(item.encode()) }
+        }
+        expect_none(problems)
+    }
+}
+
+test "the rules for documents name the app's own server only" {
+    let rules = std.json.Value.parse(document_rules("http://127.0.0.1:43117"))?
+    assert rules.len() == 2
+    assert text_of(field_of(rules.at_view(1) ?? NO_VALUE, "trigger"), "url-filter") == "^http://127\\.0\\.0\\.1:43117/"
+}

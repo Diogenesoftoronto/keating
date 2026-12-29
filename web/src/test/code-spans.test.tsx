@@ -9,6 +9,16 @@ test("only text in backticks becomes code, and markup in it stays text", () => {
 	expect(withoutCodeSpans("Move `src/a.ts` up")).toBe("Move src/a.ts up");
 });
 
+test("a long name may go on to the next line between its parts, and nowhere else", () => {
+	const parts = (name: string) => renderToStaticMarkup(<CodeSpans text={`\`${name}\``} />).replace(/<\/?code>/g, "").split("<wbr/>");
+	expect(parts("src/middleware/__init__.py")).toEqual(["src/", "middleware/", "__init__.py"]);
+	expect(parts("../lib/parse-options.test.ts")).toEqual(["../lib/", "parse-options.", "test.ts"]);
+	expect(parts("get_connection_with_tls_context")).toEqual(["get_", "connection_", "with_", "tls_", "context"]);
+	expect(parts("XMLHttpRequestBuilder.withHeaders")).toEqual(["XML", "Http", "Request", "Builder.", "with", "Headers"]);
+	// A short one stays whole: it fits on a line of its own.
+	expect(parts("Notebook.addNote")).toEqual(["Notebook.addNote"]);
+});
+
 test("a question shows code in its prompt, choices and rows, and reads it aloud without backticks", () => {
 	const choice = renderToStaticMarkup(<Question disabled={false} node={{ id: "q", kind: "multiple_choice", prompt: "Which file defines `main`?", choices: [{ id: "a", label: "`src/cli.ts`" }, { id: "b", label: "None" }] }} />);
 	expect(choice).toContain("Which file defines <code>main</code>?");

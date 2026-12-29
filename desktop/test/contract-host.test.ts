@@ -1,6 +1,7 @@
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, test } from "bun:test";
 import { spawn, type ChildProcessWithoutNullStreams } from "node:child_process";
 import { mkdir, mkdtemp, readFile, realpath, rm, writeFile } from "node:fs/promises";
+import { createServer as createHttpServer } from "node:http";
 import { createServer } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -152,7 +153,7 @@ describe("the desktop host", () => {
       const about = { env: { ...process.env }, near: readFileSync("near.txt", "utf8") };
       createServer((request, response) => {
         if (request.url === "/end") setTimeout(() => process.exit(3), 10);
-        response.end(JSON.stringify(request.url === "/api/courses/session" ? {} : about));
+        response.end(JSON.stringify(request.url === "/chat" ? {} : about));
       }).listen(Number(process.env.NITRO_PORT), process.env.NITRO_HOST);
     `);
     await writeFile(join(data, "nitro", "near.txt"), "found");
@@ -169,6 +170,29 @@ describe("the desktop host", () => {
     expect(await shell.request("store.get", { storeName: "s", key: "k" })).toBe(1);
     await expect(shell.request("server.start", { entry: join(data, "missing.mjs"), environment })).rejects.toThrow();
     await expect(shell.request("server.start", { entry, environment: { NITRO_PORT: 1 } })).rejects.toThrow("The server needs an environment of text values.");
+  }, 20_000);
+
+  test("never takes another program on the port for its own server", async () => {
+    const entry = join(data, "server", "index.mjs");
+    await mkdir(join(data, "server"));
+    await writeFile(entry, `
+      import { createServer } from "node:http";
+      // Slow to open, so that the stranger answers first.
+      await new Promise((resolve) => setTimeout(resolve, 300));
+      createServer((request, response) => response.end("{}")).listen(Number(process.env.NITRO_PORT), process.env.NITRO_HOST);
+    `);
+    let visits = 0;
+    const stranger = createHttpServer((_request, response) => { visits += 1; response.end("{}"); });
+    const port = await new Promise<number>((resolve) => stranger.listen(0, "127.0.0.1", () => resolve((stranger.address() as { port: number }).port)));
+    const environment = { NITRO_HOST: "127.0.0.1", NITRO_PORT: String(port) };
+    await expect(shell.request("server.start", { entry, environment })).rejects.toThrow("The server's port is already in use.");
+    expect(visits).toBe(0);
+    await new Promise((resolve) => stranger.close(resolve));
+    // The same port works once it is free, and a server that never opens it is given up.
+    expect(await shell.request("server.start", { entry, environment })).toEqual({ origin: `http://127.0.0.1:${port}` });
+    await shell.request("server.stop");
+    await writeFile(entry, "setInterval(() => {}, 1000);");
+    await expect(shell.request("server.start", { entry, environment, timeoutMs: 200 })).rejects.toThrow("did not become ready in time");
   }, 20_000);
 
   test("answers for Needle and Julia before anything is installed", async () => {

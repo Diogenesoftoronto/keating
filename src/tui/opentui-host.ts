@@ -89,6 +89,7 @@ function withUnsent(error: unknown, words: string): unknown {
  */
 interface HostTeardown {
   disposeQuizPredictions?: () => void;
+  detachController?: () => void;
   detachRecoveryEvents?: () => void;
 }
 
@@ -139,6 +140,7 @@ export async function launchOpenTui(cwd: string, initialPrompt?: string, options
       teardown.disposeQuizPredictions?.();
       state.sidebar?.destroy();
       state.sidebar = null;
+      teardown.detachController?.();
       teardown.detachRecoveryEvents?.();
       if (!state.settled) {
         state.settled = true;
@@ -207,7 +209,7 @@ export async function launchOpenTui(cwd: string, initialPrompt?: string, options
   });
   bindController(controller);
   teardown.disposeQuizPredictions = () => controller.dispose();
-  controller.attach();
+  teardown.detachController = controller.attach();
 
   // --- wiring: side panel, home screen, composer, keyboard -------------------
   bindSidebar(createSidebarControl(context, parts.shell));

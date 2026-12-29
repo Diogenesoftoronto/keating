@@ -1,7 +1,8 @@
-import { beforeEach, describe, expect, mock, test } from "bun:test";
+import { beforeEach, describe, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { cases, contractDirectory } from "./support/contract.js";
+import { electron } from "./support/electron.js";
 
 const KEY = "8f0c5b1e6a7d4c3b2a190817263544536271809fa0b1c2d3e4f5061728394a5b";
 const ORIGIN = "http://127.0.0.1:43117";
@@ -52,29 +53,18 @@ function contractShell(): Shell {
   return shell;
 }
 
-let listeners: Map<string, Set<(event: unknown, value: unknown) => void>>;
-let exposed: Record<string, unknown>;
-let invoke: (channel: string, ...values: any[]) => Promise<unknown>;
-mock.module("electron", () => ({
-  contextBridge: { exposeInMainWorld: (name: string, api: unknown) => { exposed[name] = api; } },
-  ipcRenderer: {
-    invoke: (channel: string, ...values: unknown[]) => invoke(channel, ...values),
-    on: (channel: string, listener: any) => { const set = listeners.get(channel) ?? new Set(); listeners.set(channel, set.add(listener)); },
-    removeListener: (channel: string, listener: any) => { listeners.get(channel)?.delete(listener); },
-  },
-}));
 let copies = 0;
 async function electronShell(): Promise<Shell> {
-  listeners = new Map();
-  exposed = {};
+  electron.listeners.clear();
+  electron.exposed = {};
   const calls: Call[] = [];
-  const shell: Shell = { page: exposed, calls, answer: () => undefined, event: (name, payload) => {
+  const shell: Shell = { page: electron.exposed, calls, answer: () => undefined, event: (name, payload) => {
     const [channel, value] = name === "peerstats" ? ["keating:p2p:event", { type: "peerstats", payload }] : ["keating:oauth-callback", payload];
-    for (const listener of [...(listeners.get(channel as string) ?? [])]) listener({}, value);
+    for (const listener of [...(electron.listeners.get(channel as string) ?? [])]) listener({}, value);
   } };
   const plain = (value: any) => value === undefined ? undefined : JSON.parse(JSON.stringify(value));
   const ask = async (bridge: string, method: string, params?: any) => { const call = { bridge, method, params: plain(params) }; calls.push(call); return shell.answer(call); };
-  invoke = async (channel, first, second) => {
+  electron.invoke = async (channel, first, second) => {
     switch (channel) {
       case "keating:p2p:rpc": case "keating:credentials:rpc":
         try { return { id: first.id, ok: true, result: await ask(channel.split(":")[1]!, first.method, first.params) }; }

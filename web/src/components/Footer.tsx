@@ -14,15 +14,12 @@ export function Footer() {
           <div className="foot-brand">
 			<img src="/brand/logo-lockup-compact.avif" alt="Keating" />
             <p>
-              <T>An AI tutor for explanations, practice, and review.</T>
+              <T>An AI tutor for what you keep looking up, and for the code you have to read.</T>
             </p>
           </div>
           <div className="foot-col">
             <h5><T>Product</T></h5>
             <ul>
-              <li>
-                <Link to="/download"><T>Download</T></Link>
-              </li>
               <li>
                 <Link to="/chat"><T>Open Keating</T></Link>
               </li>
@@ -30,10 +27,19 @@ export function Footer() {
                 <Link to="/code"><T>Codebases</T></Link>
               </li>
               <li>
+                <Link to="/papers"><T>Papers</T></Link>
+              </li>
+              <li>
+                <Link to="/courses"><T>Courses</T></Link>
+              </li>
+              <li>
                 <Link to="/live"><T>Live sessions</T></Link>
               </li>
               <li>
-                <Link to="/bench"><T>Bench</T></Link>
+                <Link to="/download"><T>Download</T></Link>
+              </li>
+              <li>
+                <Link to="/pricing"><T>Pricing</T></Link>
               </li>
             </ul>
           </div>
@@ -44,10 +50,13 @@ export function Footer() {
                 <Link to={DOCUMENTATION_URL}><T>Documentation</T></Link>
               </li>
               <li>
-                <Link to="/paper"><T>Paper</T></Link>
+                <Link to={BLOG_URL}><T>Blog</T></Link>
               </li>
               <li>
-                <Link to={BLOG_URL}><T>Blog</T></Link>
+                <Link to="/paper"><T>Research paper</T></Link>
+              </li>
+              <li>
+                <Link to="/bench"><T>Bench</T></Link>
               </li>
               <li>
                 <Link to="/usage"><T>Usage</T></Link>

@@ -1,0 +1,214 @@
+{
+  "key": "arxiv:1602.03837",
+  "field": "Physics",
+  "level": 2,
+  "summary": "Einstein’s theory says that masses in motion can send out ripples that stretch space, but by the time such a ripple reaches Earth the stretch is extremely small. This paper reports a signal that two detectors in the United States recorded on 14 September 2015. The authors ask what made it, and how to tell it from noise when no detector can be shielded from gravitational waves.",
+  "before": [
+    "What the frequency and the amplitude of a wave are",
+    "That in Einstein’s theory, gravity is a matter of space and time being bent",
+    "What it means that chance alone would give a result only once in very many tries"
+  ],
+  "after": [
+    "Why a detector has two long arms, and why a second detector stands far away",
+    "How to count false alarms when the detector cannot be shielded from the thing it looks for",
+    "Why a signal that rises in pitch can tell how heavy and how small its source is",
+    "How one recorded signal can be used to test a theory"
+  ],
+  "about": {
+    "who": "Two large teams writing together, the LIGO Scientific Collaboration and the Virgo Collaboration. The two detectors that recorded the signal are LIGO’s, in the United States. Virgo’s detector in Italy was being upgraded at the time.",
+    "why": "Einstein predicted gravitational waves in 1916, and until 1957 physicists argued about whether they were real. A pair of stars losing energy later showed that they exist, but none had been detected directly, and no merger of black holes had been observed. In 2015 the upgraded LIGO detectors began observing, far more sensitive than the ones before."
+  },
+  "sections": {
+    "Introduction": "Tells the story from Einstein’s prediction to the detectors of 2015.",
+    "Observation": "Describes the signal as recorded and reasons from its shape about what kind of objects could make it.",
+    "Detectors": "Explains how a wave is turned into light on a sensor, and how the mirrors are kept still.",
+    "Detector validation": "Asks whether something in the instruments or their surroundings could have produced the signal.",
+    "Searches": "Shows two ways of looking for signals and how each works out how often noise would fool it.",
+    "Source discussion": "Works out the properties of the source, then checks them against general relativity.",
+    "Outlook": "Says what further detectors would add.",
+    "Conclusion": "Sums up what the authors claim."
+  },
+  "terms": [
+    { "term": "strain", "meaning": "The fraction by which a passing wave stretches or squeezes a length. Multiply it by the length of a detector’s arm to get the change in that arm." },
+    { "term": "interferometer", "meaning": "An instrument that splits light, sends it along two paths and brings it back together, so that a tiny difference between the paths shows up." },
+    { "term": "inspiral", "meaning": "The stage in which two objects circle each other and draw closer, before they touch." },
+    { "term": "ringdown", "meaning": "The fading vibration of the single object left after a merger, as it settles." },
+    { "term": "Schwarzschild radii", "meaning": "For each mass, the Schwarzschild radius is the size it would have to be squeezed to in order to be a black hole. For one that does not spin, it marks the edge." },
+    { "term": "chirp mass", "meaning": "A combination of the two masses that sets how fast the pitch of the signal rises while the objects spiral inward." },
+    { "term": "matched filtering", "meaning": "Sliding a predicted wave shape along the noisy record and measuring how well the two agree at each moment." },
+    { "term": "false alarm rate", "meaning": "How often noise alone would be expected to produce a candidate at least as strong as the one in hand." }
+  ],
+  "figures": {
+    "Figure 1": "Compare the two sites, and see how one record is shifted and flipped to lay it over the other. Then look at what is left in the row of residuals.",
+    "Figure 2": "Match the shape of the wave above to the distance and speed of the two objects below.",
+    "Figure 3": "Follow the light from the laser to the output, and find what a passing wave does to the two arms.",
+    "Figure 4": "The black line is what noise alone gives. See where the orange points stand beside it.",
+    "Table I": "Read the uncertainty of each value as well as the value."
+  },
+  "questions": [
+    {
+      "id": "guess",
+      "kind": "predict",
+      "ask": "The signal is put down to two black holes merging into one. How much mass do you expect left them as gravitational waves?",
+      "options": [
+        "About three times the mass of the Sun",
+        "Nothing, since nothing escapes a black hole",
+        "About half of the two masses put together",
+        "No more than the mass of a single planet"
+      ],
+      "why": "The two black holes had about 36 and 29 times the mass of the Sun, and the one left behind about 62. The missing 3 left as waves. The waves come from the masses moving around each other, so nothing has to come out from inside a black hole.",
+      "quotes": [
+        "The estimated total energy radiated in gravitational waves is 3.0+0.5−0.5 M⊙c2.",
+        "the initial black hole masses are 36+5−4 M⊙ and 29+4−4 M⊙, and the final black hole mass is 62+4−4 M⊙"
+      ]
+    },
+    {
+      "id": "compact",
+      "kind": "passage",
+      "ask": "Suppose two objects with the same masses were each thousands of kilometres wide. Why could they not have made this signal?",
+      "options": [
+        "They would collide long before circling that fast",
+        "Their waves would be too weak to leave their galaxy",
+        "Wide objects give off no gravitational waves at all",
+        "They would circle faster and sweep past the detectors"
+      ],
+      "why": "The signal shows the pair circling about 75 times a second, which for these masses puts them only a few hundred kilometres apart. Only very compact objects can come that close without touching. Ordinary stars are far too wide.",
+      "quotes": [
+        "To reach an orbital frequency of 75 Hz (half the gravitational-wave frequency) the objects must have been very close and very compact; equal Newtonian point masses orbiting at this frequency would be only ≃350 km apart.",
+        "This leaves black holes as the only known objects compact enough to reach an orbital frequency of 75 Hz without contact."
+      ]
+    },
+    {
+      "id": "volume",
+      "kind": "passage",
+      "ask": "A detector is improved until it can sense a strain half as large as before. For sources fairly close by, how much more space can it now search?",
+      "options": [
+        "About eight times as much",
+        "About twice as much",
+        "About four times as much",
+        "The same, but with more detail"
+      ],
+      "why": "The strain of a wave is what the detector responds to, so twice the sensitivity reaches sources twice as far. A ball with twice the radius holds eight times the volume.",
+      "quotes": ["at low redshift the volume of space to which they are sensitive increases as the cube of strain sensitivity"]
+    },
+    {
+      "id": "sensors",
+      "kind": "passage",
+      "ask": "The sensors around both sites recorded nothing that looked like the signal. Why does that silence count as evidence?",
+      "options": [
+        "Tests showed that they would catch any cause that large",
+        "The detectors are sealed off from every outside influence",
+        "The sensors would have recorded the wave itself if it were real",
+        "Both sites are too remote for anything nearby to disturb them"
+      ],
+      "why": "Silence means something only if the sensor would have spoken. The team made magnetic, radio, sound and vibration disturbances on purpose to learn how the detectors and sensors respond to them.",
+      "quotes": ["These tests indicated that any external disturbance large enough to have caused the observed signal would have been clearly recorded by the array of environmental sensors."]
+    },
+    {
+      "id": "shared-noise",
+      "kind": "passage",
+      "ask": "To count chance matches, one detector’s record is shifted in time against the other. Which kind of false signal would this count miss?",
+      "options": [
+        "A disturbance that reaches both sites at the same moment",
+        "A loud glitch that happens at only one of the two sites",
+        "A weak glitch that comes back again and again at one site",
+        "Two unrelated glitches that happen to fall close together"
+      ],
+      "why": "Shifting breaks up anything the two sites truly share, so shared noise would drop out of the count. The method works for noise that is separate at each site. That is why the authors also searched for disturbances that could reach both.",
+      "quotes": [
+        "For instrumental noise that is uncorrelated between detectors this is an effective way to estimate the background.",
+        "Special care was taken to search for long-range correlated disturbances that might produce nearly simultaneous signals at the two sites."
+      ]
+    },
+    {
+      "id": "conservative",
+      "kind": "passage",
+      "ask": "In the shifted records, the real signal at one site can pair up with noise at the other. What does this do to the reported significance?",
+      "options": [
+        "It makes the event look less surprising than it is",
+        "It makes the event look more surprising than it is",
+        "It has no effect, since such pairs are far apart in time",
+        "It cancels the signal, so that the event drops out"
+      ],
+      "why": "These pairs are counted as noise, so noise seems able to produce strong candidates more often than it really can. The error runs in the cautious direction.",
+      "quotes": ["This leads to an overestimate of the noise background and therefore to a more conservative assessment of the significance of candidate events."]
+    },
+    {
+      "id": "twice",
+      "kind": "passage",
+      "ask": "The mass and spin of the final black hole are worked out twice, from the early part of the signal and from the late part. Why does that test general relativity?",
+      "options": [
+        "A wrong theory could make the two results disagree",
+        "Two results could halve the uncertainty of the final mass",
+        "It could show that both detectors were calibrated alike",
+        "It could tell which of the two black holes was spinning"
+      ],
+      "why": "The theory fixes what the late part must show once the early part is known. So there was a way for the theory to fail, and no disagreement was found. That is not the same as proving it right in every case.",
+      "quotes": ["we verified that the remnant mass and spin deduced from the early stage of the coalescence and those inferred independently from the late stage are consistent with each other, with no evidence for disagreement from general relativity."]
+    },
+    {
+      "id": "argument",
+      "kind": "argument",
+      "ask": "Put the reasoning of the paper in order.",
+      "steps": [
+        "Two detectors far apart record the same signal, a few thousandths of a second apart",
+        "Sensors and checks find no outside cause that the two sites could share",
+        "So chance matches of separate noise can be counted by shifting one record in time",
+        "Such chance matches prove very rare, so the signal is taken to be a real wave",
+        "Models of a real wave can then be fitted to find the masses and distance of its source"
+      ],
+      "why": "Each step needs the one before. Time shifts only measure noise that the sites do not share, and it makes sense to work out what the source was only once noise is very unlikely.",
+      "quotes": [
+        "On September 14, 2015 at 09:50:45 UTC, the LIGO Hanford, WA, and Livingston, LA, observatories detected the coincident signal GW150914 shown in Fig. 1.",
+        "No significant disturbances were found.",
+        "the time stamps of one detector’s data are artificially shifted by an offset that is large compared to the intersite propagation time",
+        "This translates to a false alarm probability < 2 × 10−7, corresponding to 5.1σ.",
+        "for each model perform a coherent Bayesian analysis to derive posterior distributions of the source parameters"
+      ]
+    },
+    {
+      "id": "evidence",
+      "kind": "claims",
+      "ask": "Match each claim with the evidence the paper gives for it.",
+      "pairs": [
+        ["The two objects were far more compact than ordinary stars", "They reached 75 orbits a second without touching"],
+        ["The surroundings of the sites did not make the signal", "What the sensors picked up could explain 6% of its strength at most"],
+        ["Chance is a very poor explanation of the event", "Nothing in shifted data worth 608 000 years was as strong"],
+        ["Finding it did not depend on assuming the shape of the wave", "A search with no waveform model ranked it first of all events"],
+        ["General relativity holds up under these strong fields", "Early and late parts of the signal point to the same final black hole"]
+      ],
+      "why": "Each claim answers a different doubt: what the source was, whether it was local, whether it was luck, whether the method built in the answer, and whether the theory fits.",
+      "quotes": [
+        "This leaves black holes as the only known objects compact enough to reach an orbital frequency of 75 Hz without contact.",
+        "all environmental fluctuations during the second that contained GW150914 were too small to account for more than 6% of its strain amplitude",
+        "The GW150914 detection-statistic value of ˆρc = 23.6 is larger than any background event",
+        "Detected with ηc = 20.0, GW150914 is the strongest event of the entire search.",
+        "no evidence for disagreement from general relativity"
+      ]
+    },
+    {
+      "id": "limits",
+      "kind": "limits",
+      "ask": "Which of these does this observation show, and which would take more observations or more study?",
+      "groups": {
+        "This observation shows it": [
+          "Black holes heavier than about 25 Suns exist",
+          "Two black holes can merge in less than the age of the universe",
+          "This signal agrees with what general relativity predicts"
+        ],
+        "It would take more to know": [
+          "How often black holes merge, to better than a very wide range",
+          "Whether these two were born as a pair or met in a crowded cluster",
+          "Where in the sky the source was, to within a few degrees"
+        ]
+      },
+      "why": "One event is enough to show that something can happen. How often it happens and how the pair came about need more events or other evidence, and two detectors fix the position only to a large patch of sky.",
+      "quotes": [
+        "establishes that binary black holes can form in nature and merge within a Hubble time",
+        "we obtain rate estimates ranging from 2–400 Gpc−3 yr−1 in the comoving frame",
+        "Binary black holes have been predicted to form both in isolated binaries [102–104] and in dense environments by dynamical interactions [105–107].",
+        "With only two detectors the source position is primarily determined by the relative arrival time and localized to an area of approximately 600 deg2"
+      ]
+    }
+  ]
+}

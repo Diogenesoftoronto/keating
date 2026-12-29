@@ -7,6 +7,8 @@ import {
   type UiAction,
   type UiActionResult,
   type UiDocument,
+  type UiDocumentNode,
+  type UiQuestion,
 } from "@keating/learner-contracts";
 
 import {
@@ -17,6 +19,7 @@ import {
   encodeUiActionEnvelope,
   registerPiUiActionCommand,
 } from "../src/tui/ui/rpc-action-transport.js";
+import { uiDocumentPresentation } from "../src/tui/ui/render.js";
 
 function fixture(): { document: UiDocument; action: UiAction } {
   const document = structuredClone(OPENUI_JSON_PARITY_FIXTURE);
@@ -33,6 +36,91 @@ function fixture(): { document: UiDocument; action: UiAction } {
     },
   };
 }
+
+/** Hand `fields` in for the only node of a document, and read what the learner is shown for it: their turn, and what came of it. */
+async function handIn(node: UiDocumentNode, fields: Record<string, unknown>) {
+  const cwd = await mkdtemp(join(tmpdir(), "keating-ui-receiver-"));
+  try {
+    let handler!: Parameters<Parameters<typeof registerPiUiActionCommand>[0]["registerCommand"]>[1]["handler"];
+    let turn = "";
+    const notices: string[] = [];
+    registerPiUiActionCommand({
+      registerCommand(_name, command) { handler = command.handler; },
+      sendMessage(message) { turn = (message.details as { learnerSummary: string }).learnerSummary; },
+    });
+    const { description: _description, ...fixture } = structuredClone(OPENUI_JSON_PARITY_FIXTURE);
+    const document: UiDocument = { ...fixture, title: "Entropy", nodes: [node], revision: 0, lifecycle: "ready" };
+    const action = { schemaVersion: 1, documentId: document.id, documentRevision: 0, nodeId: node.id, idempotencyKey: "hand-in", ...fields } as UiAction;
+    await handler(encodeUiActionEnvelope(action, document), { cwd, ui: { notify(message: string) { notices.push(message); } } });
+    const result = decodeUiActionResultNotification(notices[0]!)!.resultingDocument!;
+    return { turn, result: uiDocumentPresentation(result).body.join("\n") };
+  } finally {
+    await rm(cwd, { recursive: true, force: true });
+  }
+}
+
+const blanks: UiQuestion = { id: "blanks", kind: "fill_in", prompt: "A state with ___ ways has more than one with ___.", blanks: [{}, {}], correctAnswers: ["many", "few"] };
+const order: UiQuestion = { id: "order", kind: "ordering", prompt: "From the fewest to the most.", items: ["Two heads", "Four heads"], correctAnswers: ["Four heads", "Two heads"] };
+const why: UiQuestion = { id: "why", kind: "short_answer", prompt: "Why is that?" };
+const horns: UiQuestion = { id: "horns", kind: "multi_select", prompt: "Which have horns?", choices: [{ id: "cow", label: "A cow" }, { id: "hen", label: "A hen" }, { id: "goat", label: "A goat" }], correctAnswers: ["cow", "goat"] };
+const kinds: UiQuestion = { id: "kinds", kind: "matching", prompt: "Which is which?", items: ["salmon", "sparrow"], requireReasons: true, choices: [{ id: "fish", label: "Fish" }, { id: "bird", label: "Bird" }], correctMatches: ["fish", "bird"] };
+
+describe("what the learner reads of an answer", () => {
+  const quiz = (credits: Record<string, number>, answers: Array<[string, string]>, pending: string[]) => ({
+    type: "complete-quiz", resultId: "result", answers: answers.map(([questionId, answer]) => ({ questionId, answer })),
+    score: 0, partialCreditPoints: 0, partialCredits: credits, timing: { totalMs: 1, perQuestionMs: {} },
+    flaggedQuestionIds: [], pendingGradeQuestionIds: pending, skippedQuestionIds: [],
+  });
+
+  test("a quiz quotes each question over its answer, and says what to look at again without giving it away", async () => {
+    const { turn, result } = await handIn({ type: "quiz", id: "quiz", title: "Counting", questions: [why, blanks, order, horns, kinds] }, quiz(
+      { why: 0, blanks: 1, order: 0, horns: 1, kinds: 0 },
+      [["why", "There is one way,\nand there are six."], ["blanks", "many,few"], ["order", "Two heads,Four heads"], ["horns", "cow,goat"], ["kinds", "salmon:fish (It has fins; look.); sparrow:bird (It flies.)"]],
+      ["why", "kinds"],
+    ));
+    expect(turn).toBe([
+      "> Why is that?", "", "There is one way,", "and there are six.", "",
+      "> A state with ___ ways has more than one with ___.", "", "1. many", "2. few", "",
+      "> From the fewest to the most.", "", "1. Two heads", "2. Four heads", "",
+      "> Which have horns?", "", "- A cow", "- A goat", "",
+      "> Which is which?", "", "- salmon: Fish — It has fins; look.", "- sparrow: Bird — It flies.",
+    ].join("\n"));
+    expect(result).toBe([
+      "### Quiz submitted", "Objective score: 2/3", "", "2 responses pending tutor review.", "", "Look again at:", "", "3. From the fewest to the most.",
+    ].join("\n"));
+  });
+
+  test("a recorded answer that cannot be told apart is read back as it was written", async () => {
+    const { turn } = await handIn({ type: "quiz", id: "quiz", title: "Counting", questions: [blanks, order, kinds] }, quiz(
+      { blanks: 0, order: 0, kinds: 0 }, [["blanks", "many, or so, and few"], ["order", "Two heads"], ["kinds", "salmon is the fish"]], ["kinds"],
+    ));
+    expect(turn.split("\n").filter((line) => line !== "" && !line.startsWith(">"))).toEqual(["many, or so, and few", "Two heads", "salmon is the fish"]);
+  });
+
+  test("a single question says what was answered and, when that was not it, what was expected", async () => {
+    const wrong = await handIn({ type: "question", ...horns, explanation: "Hens have combs." }, { type: "choose-option", optionIds: ["cow", "hen"] });
+    expect(wrong.turn).toBe("> Which have horns?\n\n- A cow\n- A hen");
+    expect(wrong.result).toBe("### Answer recorded: not quite\nYour answer:\n\n- A cow\n- A hen\n\nExpected:\n\n- A cow\n- A goat\n\nHens have combs.");
+    const right = await handIn({ type: "question", ...kinds, requireReasons: false }, { type: "submit-answer", answer: [{ item: "salmon", optionId: "fish" }, { item: "sparrow", optionId: "bird" }] });
+    expect(right.result).toBe("### Answer recorded: correct\nYour answer:\n\n- salmon: Fish\n- sparrow: Bird");
+    const one = await handIn({ type: "question", ...horns, kind: "choice", correctAnswers: ["goat"] }, { type: "choose-option", optionIds: ["goat"] });
+    expect(one.result).toBe("### Answer recorded: correct\nYour answer: A goat");
+  });
+
+  test("a group of questions reads like a quiz, with what was added to a choice under it", async () => {
+    const { turn, result } = await handIn({ type: "question-group", id: "group", questions: [{ ...horns, allowText: true }, order] }, { type: "submit-question-group", responses: [
+      { questionId: "horns", type: "choice", optionIds: ["goat"], text: "I am not sure about cows." }, { questionId: "order", type: "order", items: ["Four heads", "Two heads"] },
+    ] });
+    expect(turn).toBe("> Which have horns?\n\nA goat\n\nI am not sure about cows.\n\n> From the fewest to the most.\n\n1. Four heads\n2. Two heads");
+    expect(result).toBe("### Answers submitted\n2 responses pending tutor review.");
+  });
+
+  test("a card comes back in so many days, not at a time to work out", async () => {
+    const { result } = await handIn({ type: "deck", id: "deck", title: "Deck", topic: "Horns", cards: [{ id: "card", front: "Goat?", back: "Yes" }] }, { type: "rate-card", cardId: "card", rating: 2 });
+    expect(result).toContain("Card rated 2");
+    expect(result).toContain("Next review: in 1d");
+  });
+});
 
 describe("Pi canonical UI action transport", () => {
   test("round-trips only bounded, correlated shared-contract envelopes", () => {

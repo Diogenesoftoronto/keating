@@ -120,6 +120,7 @@ export const TOOL_REGISTRATION_ORDER = [
   "read_change",
   "why_code",
   "read_story",
+  "make_film",
 ] as const;
 
 const rawToolExecutions = new WeakMap<
