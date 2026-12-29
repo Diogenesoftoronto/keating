@@ -4,6 +4,7 @@ import {
 	inferBrowserLearnerTurnSignal,
 	type SimulationWeights,
 } from "./core";
+import { learnerWords } from "./learner-words";
 import type { FeedbackEntry, QuizResultRecord } from "./storage";
 
 export const REWARD_NEUTRAL = 0.5;
@@ -170,6 +171,8 @@ export function computeSessionRewardedTurns({
 }): RewardedTurn[] {
 	const turns: RewardedTurn[] = [];
 	const topicFallback = title?.trim() || "general";
+	// A reaction inferred from the learner's next turn is read from that turn below, not from its saved copy.
+	const explicitFeedback = feedback.filter((entry) => entry.source !== "turn-analysis");
 
 	for (let index = 0; index < messages.length; index += 1) {
 		const message = messages[index];
@@ -194,7 +197,7 @@ export function computeSessionRewardedTurns({
 	}
 
 	for (const turn of turns) {
-		const explicit = findExplicitSignal(turn, messages, feedback, usedFeedbackIds);
+		const explicit = findExplicitSignal(turn, messages, explicitFeedback, usedFeedbackIds);
 		if (explicit) turn.signals.explicit = explicit;
 		if (!explicit) {
 			const inferred = findInferredSignal(turn, messages, topicFallback);
@@ -277,7 +280,7 @@ function findInferredSignal(
 		&& message.timestamp > turn.messageTimestamp!
 	));
 	if (!nextUser) return null;
-	const inferred = inferBrowserLearnerTurnSignal(nextUser.content, topicFallback);
+	const inferred = inferBrowserLearnerTurnSignal(learnerWords(nextUser), topicFallback);
 	if (!inferred) return null;
 	return {
 		score: feedbackToOutcomeScore(inferred.signal),

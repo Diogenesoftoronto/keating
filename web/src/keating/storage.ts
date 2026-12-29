@@ -9,6 +9,7 @@ import { advanceGoalStep, type GoalStepStatus, type LearnerGoal } from "./goals"
 import { studyPriorityKey, topicLabels } from "../../../shared/pedagogy/topic-slug";
 import { inferBrowserLearnerTurnSignal, type QuizQuestionGrade } from "./core";
 import { deriveLearnerProfile, type LearnerTopicProfile } from "./learner-profile";
+import { learnerWords } from "./learner-words";
 import type { Flashcard, FlashcardDeck, FlashcardSrsState, SrsRating } from "./flashcard-types";
 import { applyReview, initialSrsState, type ReviewOutcome } from "./srs";
 import { isPresentationTwin, withoutPresentationTwins } from "./openui/presentation-twins";
@@ -1815,27 +1816,52 @@ export class KeatingStorage {
 		return entry;
 	}
 
-	async recordLearnerTurnFeedback(messages: Array<{ role?: unknown; content?: unknown }>): Promise<number> {
-		const state = await this.getLearnerState();
-		const fallbackTopic = state.topicsExplored.at(-1) ?? state.feedbackHistory.at(-1)?.topic ?? "general";
+	/** What a chat was about by a given time: the last topic planned, mapped, answered or reviewed in it. */
+	async chatTopic(sessionId: string, by = Infinity): Promise<string | undefined> {
+		const stores = [STORES.LESSON_PLANS, STORES.LESSON_MAPS, STORES.DECKS, STORES.QUIZ_RESULTS, STORES.QUESTION_CHECKS, STORES.CARD_REVIEWS];
+		const work = await Promise.all(stores.map((store) => this.getAll<{ topic?: string; createdAt: number; sessionId?: string }>(store)));
+		return work.flat()
+			.filter((entry) => entry.sessionId === sessionId && entry.createdAt <= by && entry.topic?.trim() && entry.topic !== "general")
+			.sort((a, b) => a.createdAt - b.createdAt).at(-1)?.topic;
+	}
+
+	/**
+	 * Reads the learner's remarks in one chat ("I'm lost") as reactions to what it was teaching.
+	 * `title` is the chat's title once the learner or the model chose one. A remark waits while
+	 * the chat has no topic: every save of the chat reads all of its messages again.
+	 */
+	async recordLearnerTurnFeedback(
+		messages: ReadonlyArray<{ role?: unknown; content?: unknown; timestamp?: unknown }>,
+		chat: { sessionId?: string; title?: string } = {},
+	): Promise<number> {
+		const sessionId = chat.sessionId ?? this.currentSessionId ?? undefined;
+		const known = (await this.getFeedback()).filter((entry) => entry.source === "turn-analysis");
 		let count = 0;
 
 		for (const message of messages) {
-			const role = message.role;
-			if (role !== "user" && role !== "user-with-attachments") continue;
-			const text = browserMessageText(message);
-			const inferred = inferBrowserLearnerTurnSignal(text, fallbackTopic);
-			if (!inferred || inferred.topic === "general") continue;
-			if (state.feedbackHistory.some((entry) => entry.source === "turn-analysis" && entry.evidence === inferred.evidence)) continue;
+			if (message.role !== "user" && message.role !== "user-with-attachments") continue;
+			const inferred = inferBrowserLearnerTurnSignal(learnerWords(message));
+			if (!inferred) continue;
+			const saidAt = typeof message.timestamp === "number" && Number.isFinite(message.timestamp) ? message.timestamp : undefined;
+			if (known.some((entry) => entry.evidence === inferred.evidence && (entry.sessionId
+				? entry.createdAt === saidAt || (saidAt === undefined && entry.sessionId === sessionId)
+				// Earlier versions kept neither the chat nor the time of a remark, only when it was saved.
+				: saidAt === undefined || saidAt <= entry.createdAt))) continue;
+			const worked = sessionId ? await this.chatTopic(sessionId, saidAt) : undefined;
+			const topic = worked ?? chat.title?.trim();
+			if (!topic) continue;
 			const entry: FeedbackEntry = {
 				id: this.generateId(),
-				topic: inferred.topic,
+				topic,
 				signal: inferred.signal,
-				createdAt: Date.now(),
+				createdAt: saidAt ?? Date.now(),
 				source: "turn-analysis",
 				evidence: inferred.evidence,
+				sessionId,
+				topicSource: worked ? "turn-analysis" : "session-title",
 			};
 			await this.put(STORES.FEEDBACK, entry);
+			known.push(entry);
 			count += 1;
 		}
 
@@ -2334,25 +2360,6 @@ export class KeatingStorage {
 			})),
 		].sort((a, b) => b.createdAt - a.createdAt);
 	}
-}
-
-function browserMessageText(message: { content?: unknown }): string {
-	const content = message.content;
-	if (typeof content === "string") return content.trim();
-	if (Array.isArray(content)) {
-		return content
-			.map((item) => {
-				if (typeof item === "string") return item;
-				if (item && typeof item === "object" && typeof (item as { text?: unknown }).text === "string") {
-					return (item as { text: string }).text;
-				}
-				return "";
-			})
-			.filter(Boolean)
-			.join(" ")
-			.trim();
-	}
-	return "";
 }
 
 // Default policy for browser

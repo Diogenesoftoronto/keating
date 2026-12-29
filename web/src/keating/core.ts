@@ -5,6 +5,7 @@
 
 import { checkedMathQuestion } from "@keating/learner-contracts";
 import { classifyLearnerTurnSignal } from "../../../shared/pedagogy/learner-turn-signal";
+import { learnerWords } from "./learner-words";
 import {
 	MIN_REAL_OUTCOMES,
 	blendRealSyntheticScore,
@@ -554,23 +555,6 @@ export function benchModelLabel(model?: BenchSessionSample["model"]): string {
 	return model.provider ? `${model.provider}/${name}` : name;
 }
 
-function benchMessageText(message: unknown): string {
-	const content = (message as { content?: unknown }).content;
-	if (typeof content === "string") return content.trim();
-	if (!Array.isArray(content)) return "";
-	return content
-		.map((item) => {
-			if (typeof item === "string") return item;
-			if (item && typeof item === "object" && typeof (item as { text?: unknown }).text === "string") {
-				return (item as { text: string }).text;
-			}
-			return "";
-		})
-		.filter(Boolean)
-		.join(" ")
-		.trim();
-}
-
 export function extractSessionTurnOutcomes(samples: BenchSessionSample[]): BrowserLearnerOutcome[] {
 	const outcomes: BrowserLearnerOutcome[] = [];
 	for (const sample of samples) {
@@ -579,9 +563,7 @@ export function extractSessionTurnOutcomes(samples: BenchSessionSample[]): Brows
 			if (!message || typeof message !== "object") continue;
 			const role = (message as { role?: unknown }).role;
 			if (role !== "user" && role !== "user-with-attachments") continue;
-			const text = benchMessageText(message);
-			if (!text) continue;
-			const inferred = inferBrowserLearnerTurnSignal(text, sample.title);
+			const inferred = inferBrowserLearnerTurnSignal(learnerWords(message), sample.title);
 			if (!inferred || inferred.topic === "general") continue;
 			outcomes.push({
 				topic: inferred.topic,

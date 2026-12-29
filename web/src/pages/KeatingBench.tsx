@@ -10,6 +10,7 @@ import type { FeedbackEntry, QuizResultRecord } from "../keating/storage";
 import { sessionUsage } from "../hooks/session-metadata";
 import type { SessionData } from "../types/session";
 import { feedbackToOutcomeScore, inferBrowserLearnerTurnSignal, MIN_REAL_OUTCOMES } from "../keating/core";
+import { learnerWords } from "../keating/learner-words";
 import { listCachedSharedSessions, type SharedModelInfo } from "../keating/shared-sessions";
 import { downloadTextFile } from "../lib/browser-download";
 import { describeRanking, meanInterval, rankByEvidence, type RankResult, type ScoreInterval } from "../keating/bench-stats";
@@ -278,7 +279,7 @@ function extractReplayCases(sample: SessionSample, model: SharedModelInfo): Repl
 		const message = sample.messages[index];
 		const role = (message as any).role;
 		if (role !== "user" && role !== "user-with-attachments") continue;
-		const learnerText = textFromMessage(message);
+		const learnerText = learnerWords(message as { content?: unknown });
 		const inferred = inferBrowserLearnerTurnSignal(learnerText, sample.title);
 		if (!inferred) continue;
 		const beforeAssistantText = [...sample.messages.slice(0, index)].reverse().find((candidate) => (candidate as any).role === "assistant");
