@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import type { CodebaseStory } from "../../../../shared/codebase/index.js";
+import { targetOf, type CodebaseStory } from "../../../../shared/codebase/index.js";
 import { explainFailure, openStory, type OpenFailure } from "../../keating/codebase/library";
 import type { SavedCodebase } from "../../keating/codebase/store";
 
@@ -15,7 +15,7 @@ export type History = { read?: () => void } & (
 export function useStoryOf(codebase: SavedCodebase): History {
 	const [state, setState] = useState<Exclude<History, { read: never }>>({ status: "looking" });
 	const reading = useRef<AbortController>(undefined);
-	const { key, repo: { sha, owner, name } } = codebase;
+	const { key, repo } = codebase;
 	const start = useCallback((fresh: boolean) => {
 		reading.current?.abort();
 		const controller = reading.current = new AbortController();
@@ -23,10 +23,10 @@ export function useStoryOf(codebase: SavedCodebase): History {
 		const settle = (next: typeof state) => { if (!signal.aborted) setState(next); };
 		openStory(codebase, { signal, fresh, onReading: () => settle({ status: "reading" }) }).then(
 			(story) => settle(story ? { status: "ready", story } : { status: "unread" }),
-			(error: unknown) => settle({ status: "failed", failure: explainFailure(error, { owner: owner ?? "", repo: name }) }),
+			(error: unknown) => settle({ status: "failed", failure: explainFailure(error, targetOf(repo)!) }),
 		);
 		// The key and the commit name everything about it that decides what its story is.
-	}, [key, sha]);
+	}, [key, repo.sha]);
 	useEffect(() => {
 		setState({ status: "looking" });
 		start(false);

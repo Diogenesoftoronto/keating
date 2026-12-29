@@ -4,8 +4,8 @@
  * app wrote after an activity, or context imported from other people's work.
  * None of that may be recalled, remembered or read as something the learner said.
  */
-import { textOutsideAttachments } from "../../../shared/attachment-markup.js";
-import { quotedTurnWords } from "./passage-quote";
+import { textOutsideAttachments } from "./attachment-markup.js";
+import { quotedTurnWords } from "./passage-quote.js";
 
 export interface TextRange { start: number; end: number }
 
@@ -39,12 +39,23 @@ export function learnerWordRanges(text: string): TextRange[] {
 	return textOutsideAttachments(text);
 }
 
+/** One saved learner message as a single text, its parts on separate lines, and the exact ranges of it the learner wrote. */
+export function learnerMessage(message: { content?: unknown }): { text: string; words: TextRange[] } {
+	const parts = (Array.isArray(message.content) ? message.content : [message.content]).flatMap((part) => {
+		const text = typeof part === "string" ? part : (part as { text?: unknown } | null | undefined)?.text;
+		return typeof text === "string" ? [text] : [];
+	});
+	let from = 0;
+	const words = isPrivateForkContextMessage(message) ? [] : parts.flatMap((part) => {
+		const at = from;
+		from += part.length + 1;
+		return learnerWordRanges(part).map(({ start, end }) => ({ start: at + start, end: at + end }));
+	});
+	return { text: parts.join("\n"), words };
+}
+
 /** The learner's own words in one saved learner message; empty when it holds none. */
 export function learnerWords(message: { content?: unknown }): string {
-	if (isPrivateForkContextMessage(message)) return "";
-	const parts = Array.isArray(message.content) ? message.content : [message.content];
-	return parts.flatMap((part) => {
-		const text = typeof part === "string" ? part : (part as { text?: unknown } | null | undefined)?.text;
-		return typeof text === "string" ? learnerWordRanges(text).map(({ start, end }) => text.slice(start, end).trim()) : [];
-	}).join("\n");
+	const { text, words } = learnerMessage(message);
+	return words.map(({ start, end }) => text.slice(start, end).trim()).join("\n");
 }

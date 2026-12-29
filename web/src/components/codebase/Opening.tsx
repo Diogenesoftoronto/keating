@@ -3,7 +3,7 @@ import type { IndexPhase } from "../../../../shared/codebase/index.js";
 import { KeatingGlyph } from "../../design-system/glyphs";
 import { Button, ButtonLink, Meter } from "../../design-system/kit";
 import { ShaderSurface } from "../../design-system/shaders";
-import { codePath } from "../../keating/codebase/address";
+import { codePath, wholeRepository, type AnyRef } from "../../keating/codebase/address";
 import type { OpenFailure, OpenStage } from "../../keating/codebase/library";
 import { plural } from "./labels";
 
@@ -15,6 +15,8 @@ const STEPS: Array<{ phases: IndexPhase[]; doing: string }> = [
 	{ phases: ["linking"], doing: "Working out how they connect" },
 ];
 
+const megabytes = (bytes: number) => `${(bytes / 1_000_000).toLocaleString(undefined, { minimumFractionDigits: 1, maximumFractionDigits: 1 })} MB`;
+
 export function StageReport({ stage }: { stage: OpenStage }) {
 	const progress = stage.kind === "indexing" ? stage.progress : null;
 	const at = progress ? STEPS.findIndex((step) => step.phases.includes(progress.phase)) : stage.kind === "looking" ? -1 : 0;
@@ -22,9 +24,10 @@ export function StageReport({ stage }: { stage: OpenStage }) {
 	return <div className="cb-stage-report" role="status">
 		<ol>{STEPS.map((step, index) => <li key={step.doing} data-state={index < at ? "done" : index === at ? "now" : undefined}>
 			<span>{index < at ? <KeatingGlyph name="check" size={12} label="Done" /> : index + 1}</span><b>{step.doing}</b>
+			{index === at && progress?.received !== undefined && <small>{megabytes(progress.received)} so far</small>}
 			{index === at && progress && progress.filesTotal > 0 && <><small>{progress.filesDone.toLocaleString()} of {plural(progress.filesTotal, "file")}</small><Meter label={step.doing} value={progress.filesDone} max={progress.filesTotal} progress /></>}
 		</li>)}</ol>
-		{side && <p>{side === "before" ? "First the code as it was, then as it is after the change." : "Now the code after the change."}</p>}
+		{side && <p>{side === "after" ? "First the code as it is after the change, then as it was before." : "Now the code as it was before the change."}</p>}
 	</div>;
 }
 
@@ -36,10 +39,11 @@ export function OpeningPage({ name, stage, note }: { name: string; stage: OpenSt
 	</div></div>;
 }
 
-export function FailurePage({ failure, retry, owner, repo }: { failure: OpenFailure; retry(): void; owner: string; repo: string }) {
+/** `link` is the repository that would not open, for the folders of it that would. */
+export function FailurePage({ failure, retry, link }: { failure: OpenFailure; retry(): void; link?: AnyRef }) {
 	return <div className="cb-opening"><div role="alert">
 		<h2>{failure.title}</h2><p>{failure.message}</p>
-		{failure.folders && <ul className="cb-folders">{failure.folders.map((folder) => <li key={folder}><ButtonLink href={codePath({ owner, repo, ref: "HEAD", subpath: folder })} glyph="folder">{folder}</ButtonLink></li>)}</ul>}
+		{failure.folders && link && <ul className="cb-folders">{failure.folders.map((folder) => <li key={folder}><ButtonLink href={codePath({ ...wholeRepository(link), ref: "HEAD", subpath: folder })} glyph="folder">{folder}</ButtonLink></li>)}</ul>}
 		<div className="cb-actions">{failure.retry && <Button variant="primary" glyph="refresh" onClick={retry}>Try again</Button>}<ButtonLink to="/code">All codebases</ButtonLink></div>
 	</div></div>;
 }

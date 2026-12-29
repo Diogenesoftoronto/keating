@@ -1,11 +1,8 @@
 import { documentsFromMessage, splitAssistantOpenUiDocuments, TUI_SUBMISSION_MESSAGE } from "./ui/assistant-documents.js";
 import { uiDocumentPresentation } from "./ui/render.js";
 import { toolResultCard } from "../core/cards.js";
-import {
-  createTuiPresentationProfile,
-  terminalLayoutProfile,
-  type TuiPresentationProfile,
-} from "./terminal-profile.js";
+import type { SacredMenuRow } from "./sacred-menu.js";
+import { createTuiPresentationProfile, type TuiPresentationProfile } from "./terminal-profile.js";
 import {
   hasMeaningfulToolResult,
   MISSING_TOOL_RESULT_MESSAGE,
@@ -31,7 +28,11 @@ export interface TranscriptEntry {
   detail?: string;
 }
 
+/** What the header holds for a model when none that is connected can answer. */
+export const NO_MODEL = "model unavailable";
+
 export interface TuiHeaderState {
+  /** `provider/model`, `NO_MODEL` when none can answer, or empty until that is known. */
   model: string;
   thinking: string;
   session: string;
@@ -39,7 +40,7 @@ export interface TuiHeaderState {
 }
 
 export const EMPTY_HEADER_STATE: TuiHeaderState = {
-  model: "model unavailable",
+  model: "",
   thinking: "off",
   session: "new session",
   busy: false,
@@ -48,26 +49,30 @@ export const EMPTY_HEADER_STATE: TuiHeaderState = {
 export interface TuiCommand {
   id: "onboarding" | "setup" | "sessions" | "library" | "review" | "courses" | "share" | "settings" | "debug" | "model" | "thinking" | "new-session" | "abort" | "retry" | "shell";
   label: string;
+  /** What the palette files it under. */
+  group: "Study" | "Tutor" | "Keating";
   shortcut?: string;
+  /** Few enough words to stand beside the label at 80 columns. */
   description: string;
 }
 
+/** In the order they are read: what a learner does, how the tutor answers, how Keating is set up. */
 export const TUI_COMMANDS: readonly TuiCommand[] = [
-  { id: "onboarding", label: "Replay onboarding", description: "Reset and replay the keyboard-first Keating tour" },
-  { id: "setup", label: "Profile & setup", description: "Change your name or profile image; configure providers, model, thinking, and runtime defaults" },
-  { id: "sessions", label: "Sessions", shortcut: "Ctrl+S", description: "Resume, rename, or fork a saved learning session" },
-  { id: "library", label: "Library", shortcut: "Ctrl+L", description: "Preview, export, or recoverably remove a saved artifact" },
-  { id: "review", label: "Review", description: "Review due cards and inspect estimated topic urgency" },
-  { id: "courses", label: "Courses", shortcut: "Ctrl+O", description: "Browse local or hosted courses and continue a lesson" },
-  { id: "share", label: "Share session", description: "Publish a read-only web rendering of this session" },
-  { id: "settings", label: "Settings", description: "Inspect capabilities and change real Pi runtime behavior" },
-  { id: "debug", label: "Debug service", description: "Inspect context, runtime events, tools, and Pi process diagnostics" },
-  { id: "model", label: "Select model", shortcut: ":m", description: "Search and select an authenticated Pi model" },
-  { id: "thinking", label: "Change thinking", shortcut: "Ctrl+T", description: "Cycle the reasoning level" },
-  { id: "new-session", label: "New session", shortcut: "Ctrl+N", description: "Start a fresh learning session" },
-  { id: "abort", label: "Stop response", shortcut: "Ctrl+X", description: "Abort the active response" },
-  { id: "retry", label: "Retry last prompt", shortcut: "Ctrl+R", description: "Resend the exact draft preserved after a failed send" },
-  { id: "shell", label: "Classic Pi shell", description: "Switch to the classic Pi interface" },
+  { group: "Study", id: "new-session", label: "New session", shortcut: "Ctrl+N", description: "Start fresh; this one stays saved" },
+  { group: "Study", id: "sessions", label: "Sessions", shortcut: "Ctrl+S", description: "Resume, rename or fork" },
+  { group: "Study", id: "review", label: "Review", description: "Due cards and fading topics" },
+  { group: "Study", id: "courses", label: "Courses", shortcut: "Ctrl+O", description: "Pick up a lesson" },
+  { group: "Study", id: "library", label: "Library", shortcut: "Ctrl+L", description: "Plans, maps, decks and exports" },
+  { group: "Tutor", id: "model", label: "Select model", shortcut: ":m", description: "Choose which model answers" },
+  { group: "Tutor", id: "thinking", label: "Change thinking", shortcut: "Ctrl+T", description: "Cycle the reasoning level" },
+  { group: "Tutor", id: "abort", label: "Stop response", shortcut: "Ctrl+X", description: "End the answer in progress" },
+  { group: "Tutor", id: "retry", label: "Retry last prompt", shortcut: "Ctrl+R", description: "Send the last failed draft again" },
+  { group: "Tutor", id: "share", label: "Share session", description: "Publish a read-only copy" },
+  { group: "Keating", id: "setup", label: "Profile & setup", description: "Your name or profile image, provider" },
+  { group: "Keating", id: "settings", label: "Settings", description: "Model, runtime, capabilities, privacy" },
+  { group: "Keating", id: "onboarding", label: "Replay onboarding", description: "Take the keyboard tour again" },
+  { group: "Keating", id: "debug", label: "Debug service", description: "Context, events, tools, processes" },
+  { group: "Keating", id: "shell", label: "Classic Pi shell", description: "Leave for Pi's own interface" },
 ] as const;
 
 function asRecord(value: unknown): Record<string, unknown> {
@@ -195,14 +200,6 @@ function isInlineBody(body: string): boolean {
 
 function blockquote(text: string): string {
   return text.split("\n").map((line) => (line ? `> ${line}` : ">")).join("\n");
-}
-
-/** Pad `left` so `right` ends at `width`; falls back to a separator when tight. */
-export function justifyLine(left: string, right: string, width: number): string {
-  if (!right) return left;
-  if (!left) return right;
-  const gap = Math.floor(width) - [...left].length - [...right].length;
-  return gap >= 2 ? `${left}${" ".repeat(gap)}${right}` : `${left}  ·  ${right}`;
 }
 
 function explicitMarkdownTargets(source: string): string[] {
@@ -359,66 +356,11 @@ export function transcriptMarkdown(
     .join("\n\n");
 }
 
-export interface HeaderTextOptions {
-  /** Terminal width; when given, the runtime facts are flushed right. */
-  width?: number;
-  label?: string;
-}
-
-const PI_SESSION_FILE = /^\d{4}-\d{2}-\d{2}T\d{2}-\d{2}-\d{2}-\d{3}Z_[0-9a-f-]{8,}$/i;
-
-/** Pi names unnamed sessions after a timestamp and UUID; that is storage, not a title. */
-export function readableSessionLabel(session: string): string {
-  const trimmed = session.trim();
-  return !trimmed || PI_SESSION_FILE.test(trimmed) ? "untitled" : trimmed;
-}
-
-export function headerText(
-  state: TuiHeaderState,
-  profile = createTuiPresentationProfile(),
-  options: HeaderTextOptions = {},
-): string {
-  const label = options.label ?? "keating";
-  const session = readableSessionLabel(state.session);
-  const left = `${profile.marks.assistant} ${label} · ${session}`;
-  // Only facts that change what the learner should expect earn a slot: idle
-  // "ready" and a disabled thinking level are the default and go unsaid.
-  const right = [
-    state.model,
-    state.thinking && state.thinking !== "off" ? `thinking ${state.thinking}` : "",
-    state.busy ? `${profile.design.states.active.glyph} working` : "",
-  ].filter(Boolean).join(" · ");
-  return options.width ? justifyLine(left, right, options.width) : `${left} · ${right}`;
-}
-
-function truncate(text: string, width: number): string {
-  const glyphs = [...text.replace(/\s+/g, " ").trim()];
-  return glyphs.length <= width ? glyphs.join("") : `${glyphs.slice(0, Math.max(1, width - 1)).join("")}…`;
-}
-
-export function activityText(
-  entries: readonly TranscriptEntry[],
-  state: TuiHeaderState,
-  profile = createTuiPresentationProfile(),
-  width = 30,
-): string {
-  const inner = Math.max(8, Math.floor(width) - 2);
-  const recent = entries.filter((entry) => entry.kind !== "user" && entry.kind !== "assistant").slice(-8);
-  return [
-    "SESSION",
-    truncate(state.session, inner),
-    "",
-    "ACTIVITY",
-    ...(recent.length
-      ? recent.map((entry) => truncate(`${entryMark(entry.kind, profile)} ${entry.title}`, inner))
-      : [`${profile.marks.notice} No tool activity yet`]),
-  ].join("\n");
-}
-
-export function showActivityRail(terminalWidth: number): boolean {
-  return terminalLayoutProfile(terminalWidth, 30).showActivityRail;
-}
-
 export function commandOption(command: TuiCommand): string {
   return `${command.label}${command.shortcut ? `  ·  ${command.shortcut}` : ""}  —  ${command.description}`;
+}
+
+/** A command as the palette lists it. */
+export function commandRow({ group, label, description, shortcut }: TuiCommand): SacredMenuRow {
+  return { group, label, detail: description, ...(shortcut ? { hint: shortcut.replace("Ctrl+", "^") } : {}) };
 }

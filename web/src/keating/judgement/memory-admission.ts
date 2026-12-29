@@ -3,7 +3,7 @@ import { MEMORY_CATEGORIES, admitMemoryBank, memoryBankPrompt, memoryQuotes, rev
   type MemoryAdmissionCandidate, type MemoryAdmissionDecision, type MemoryCategory, type RecalledPassage, type ReviewerMemory,
   type JudgementCaller, type NeedleSearchResult } from "@keating/learner-contracts";
 import type { AgentOptions } from "@earendil-works/pi-agent-core";
-import { isPrivateForkContextMessage, learnerWordRanges } from "../learner-words";
+import { isPrivateForkContextMessage, learnerWordRanges } from "../../../../shared/learner-words";
 import { createLocalSetting } from "../local-setting";
 import type { NeedleSessionStore } from "../needle-retrieval";
 import { notOrganicPublicClient } from "../../notorganic-provider";

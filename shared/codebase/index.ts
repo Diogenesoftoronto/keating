@@ -5,13 +5,18 @@
  * `RepoSource`. The full guide is `docs/codebase-learning.md`.
  *
  * Exported below: the document types and their validators, reference parsing,
- * path classification, the source interface with its GitHub and in-memory
- * implementations, `buildCodebaseIndex`, `analyseFile` for one file's full
- * outline, citations and quotes (`citeLines`, `checkCitation`, `verifyQuote`),
- * `buildTour`, `buildQuestions`, the gallery catalogue, the shape of a repository's
- * story (`story-types.ts`: its people, reasons and direction), and the atlas: the
- * repository as nested levels of boxes (`buildAtlas`, `atlasPlate`) and where each one
- * is drawn (`layoutPlate`).
+ * path classification, the source interface with `createRepoSource` to open a
+ * repository on GitHub, Tangled or Radicle and `createMemorySource` for text at
+ * hand, `buildCodebaseIndex`, `analyseFile` for one file's full outline,
+ * citations and quotes (`citeLines`, `checkCitation`, `verifyQuote`),
+ * `buildTour`, `buildQuestions`, the gallery catalogue, the shape of a
+ * repository's story (`story-types.ts`: its people, reasons and direction), the
+ * story itself (`buildStory`, from the `RepositoryHistory` a reader brings back;
+ * `createGitLogParser` reads git's own log, and `reasonsBehind` says why a single
+ * change was made), the sessions recorded behind its commits (`readCheckpoint`,
+ * `readSessions`), the atlas: the repository as nested levels of boxes
+ * (`buildAtlas`, `atlasPlate`) and where each one is drawn (`layoutPlate`), and
+ * the course: units, lessons, activities and checkpoints (`buildCourse`).
  *
  * Landing on this branch, with these signatures:
  *
@@ -23,18 +28,36 @@
 export * from "./types.js";
 export * from "./story-types.js";
 export { stepAt, stepStart, storyClock } from "./story-time.js";
+export { buildStory } from "./story/build.js";
+export { createGitLogParser, GIT_LOG_ARGUMENTS, GIT_TAG_ARGUMENTS, parseGitLog, parseGitTags, type GitLogOptions, type GitLogParser } from "./story/git-log.js";
+export { createGitHubHistoryReader, type GitHubHistoryOptions, type GitHubHistoryTarget } from "./story/github.js";
+export type { HistoryReader } from "./story/history.js";
+export { numbersIn, readMessage, type ReadMessage } from "./story/messages.js";
+export { reasonsBehind, type Behind, type Note, type Reasoning } from "./story/reasons.js";
+export { createSources, type SourceOptions, type Sources } from "./story/sources.js";
 export { analyseFile, type FileOutline } from "./analyse/index.js";
 export { buildCodebaseIndex, type BuildIndexOptions, type BuiltIndex } from "./build.js";
 export { checkCitation, citeLines, verifyQuote, type CitationCheck, type CitationProblem } from "./cite.js";
+export {
+  checkpointIds, checkpointPlaces, ENTIRE_SETTINGS, isCheckpointId, readCheckpoint, readSessions, recordsHome, sessionsBehind,
+  type BehindOptions, type CheckpointPlace, type ReadRecordFile, type ReadSessionsOptions, type RecordedCheckpoint, type RecordedSession, type RecordFile, type RecordsHome,
+} from "./entire.js";
 export {
   arrange, atlasPlate, buildAtlas, linkKey, plateCaption,
   type Atlas, type AtlasDoor, type AtlasKind, type AtlasLibrary, type AtlasLink, type AtlasNeighbour, type AtlasNode, type AtlasPlate, type AtlasProof,
 } from "./atlas.js";
 export { layoutPlate, PLATE_SPACE, trackBetween, type PlacedBox, type PlacedLine, type PlateLayout, type PlateRow, type PlateSpace, type Point, type Rect } from "./atlas-layout.js";
 export { classifyPath, languageOfPath, type PathClass } from "./classify.js";
-export { isGalleryCatalogue, type GalleryCatalogue, type GalleryEntry, type GalleryPick } from "./gallery.js";
+export {
+  changeName, createRepoSource, FORGES, forgeLink, isForge, targetOf,
+  type Forge, type LocatedRepo, type RepoSourceOptions, type RepoTarget,
+} from "./forge.js";
+export { GALLERY_PICKS, galleryFolder, galleryRepo, isGalleryCatalogue, type GalleryCatalogue, type GalleryEntry, type GalleryPick } from "./gallery.js";
+export * from "./course.js";
 export { createGitHubSource, type FetchLike, type FetchResponse, type GitHubSourceOptions, type GitHubTarget } from "./github.js";
-export { gitHubUrl, parseRepoRef, type ParsedRepoRef, type RepoRef, type RepoRefRejection } from "./ref.js";
+export { askOnce } from "./http.js";
+export { RADICLE_SEEDS } from "./radicle.js";
+export { gitHubUrl, isCommitName, parseRepoRef, repoAddress, type ParsedRepoRef, type RepoPlace, type RepoRef, type RepoRefRejection } from "./ref.js";
 export { DEFAULT_LIMITS } from "./select.js";
 export {
   createMemorySource, isSafeRepoPath, RepoSourceError,

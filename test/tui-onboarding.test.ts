@@ -3,31 +3,32 @@ import { mkdtemp, rm, stat } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
+import { spansWidth } from "../src/tui/chrome.js";
 import {
   KEATING_RESOURCES,
+  TOUR_FOOT,
+  TOUR_GUTTER,
   hasOnboardingState,
   loadTuiOnboardingState,
   markTuiOnboardingSeen,
   navigateTuiOnboarding,
   resetTuiOnboarding,
   shouldShowTuiOnboarding,
+  tourKeys,
+  tourLayout,
+  tourProgress,
+  tourProse,
+  tourText,
   tuiOnboardingActionForKey,
-  tuiOnboardingLayout,
   tuiOnboardingPages,
 } from "../src/tui/onboarding.js";
-import {
-  keatingLogoFrame,
-  keatingObjectFrame,
-  keatingSplashMode,
-  keatingWordmarkHeight,
-  shouldAnimateLogo,
-} from "../src/tui/logo.js";
+import { sacredWrapText } from "../src/tui/sacred.js";
 import { TUI_COMMANDS } from "../src/tui/view-model.js";
 
 describe("TUI keyboard-first onboarding", () => {
   test("covers Keating capabilities, auth, keys, files/tools, panels, extensions, and verified resources", () => {
     const pages = tuiOnboardingPages({ hasProvider: false });
-    const text = pages.flatMap((page) => [page.title, ...page.body]).join("\n");
+    const text = pages.flatMap((page) => [page.title, ...page.body, ...(page.keys ?? []).flat()]).join("\n");
     expect(pages).toHaveLength(8);
     expect(text).toContain("local-first hyperteacher");
     expect(text).toContain("keating login");
@@ -90,37 +91,54 @@ describe("TUI keyboard-first onboarding", () => {
     expect(shouldShowTuiOnboarding({ schemaVersion: 1 }, { hasSavedSession: true })).toBe(false);
     expect(shouldShowTuiOnboarding({ schemaVersion: 1, completedAt: "now" })).toBe(false);
   });
-
-  test("degrades onboarding and splash geometry across terminal sizes", () => {
-    expect(tuiOnboardingLayout(100, 30)).toBe("full");
-    expect(tuiOnboardingLayout(60, 18)).toBe("compact");
-    expect(tuiOnboardingLayout(40, 12)).toBe("minimal");
-    expect(keatingSplashMode({ width: 86, height: 31, glyphMode: "unicode", shellPadding: 1, hintLines: 3 })).toBe("full");
-    expect(keatingSplashMode({ width: 20, height: 9, glyphMode: "unicode", shellPadding: 0, hintLines: 3 })).toBe("hidden");
-  });
-
-  test("runs a large K stereogram only for interactive, motion-enabled terminals", () => {
-    const unicodeFrame = keatingObjectFrame(0, "unicode");
-    const asciiFrame = keatingObjectFrame(0, "ascii");
-    expect(unicodeFrame.split("\n")).toHaveLength(10);
-    expect(Math.max(...unicodeFrame.split("\n").map((line) => [...line].length))).toBeGreaterThanOrEqual(32);
-    expect(unicodeFrame).toMatch(/[●◆]/);
-    expect(keatingObjectFrame(1, "unicode")).not.toBe(keatingObjectFrame(0, "unicode"));
-    expect(asciiFrame).toMatch(/[oO@]/);
-    expect(asciiFrame).not.toMatch(/[⠂•●◆]/);
-    expect(shouldAnimateLogo({ TERM: "xterm-256color" }, true)).toBe(true);
-    expect(shouldAnimateLogo({ TERM: "dumb" }, true)).toBe(false);
-    expect(shouldAnimateLogo({ REDUCE_MOTION: "1" }, true)).toBe(false);
-    expect(shouldAnimateLogo({}, false)).toBe(false);
-  });
 });
 
-describe("TUI full splash compatibility", () => {
-  test("retains ASCII and Unicode brand fallbacks", () => {
-    expect(keatingLogoFrame(0, "ascii")).not.toContain("█");
-    expect(keatingWordmarkHeight("ascii")).toBe(31);
-    expect(keatingLogoFrame(0, "ascii")).toContain("*@@@@@@@@*%@%");
-    expect(keatingWordmarkHeight("unicode")).toBe(20);
-    expect(keatingLogoFrame(0, "unicode")).toContain("⣿⡆⣠⣾⠟⢰⣿⡿⠿⠿");
+describe("tour pages", () => {
+  const pages = tuiOnboardingPages({ hasProvider: false });
+
+  test("stand still from page to page and fit the terminals the tour can be read on", () => {
+    for (const [columns, height] of [[116, 38], [100, 40], [76, 24], [60, 30], [56, 24]] as const) {
+      const layout = tourLayout({ columns, height }, pages);
+      expect(layout.readable).toBe(true);
+      expect(layout.rows + TOUR_FOOT).toBeLessThanOrEqual(height);
+      for (const page of pages) {
+        const words = sacredWrapText(page.title, layout.text).length + sacredWrapText(tourText(page).map((span) => span.text).join(""), layout.text).length;
+        // The counter above, a blank row under the title, and the mark on top of both where it is not beside them.
+        const above = layout.beside || layout.mark === 0 ? 0 : layout.mark + 1;
+        expect(words + 2 + above).toBeLessThanOrEqual(layout.rows);
+      }
+    }
+    // Beside the text where there is width for both, above it where there is height, gone before the words are.
+    expect(tourLayout({ columns: 116, height: 38 }, pages)).toMatchObject({ beside: true, mark: 11 });
+    expect(tourLayout({ columns: 60, height: 30 }, pages)).toMatchObject({ beside: false });
+    expect(tourLayout({ columns: 60, height: 30 }, pages).mark).toBeGreaterThan(0);
+    expect(tourLayout({ columns: 56, height: 22 }, pages).mark).toBe(0);
+    expect(tourLayout({ columns: 40, height: 12 }, pages)).toMatchObject({ readable: false, mark: 0 });
+  });
+
+  test("print code without its backticks and pick out keys and addresses", () => {
+    expect(tourProse("Press Ctrl+P, or `keating login` at https://keating.help now.")).toEqual([
+      { text: "Press ", ink: "text" },
+      { text: "Ctrl+P", ink: "accent" },
+      { text: ", or ", ink: "text" },
+      { text: "keating login", ink: "info" },
+      { text: " at ", ink: "text" },
+      { text: "https://keating.help", ink: "info" },
+      { text: " now.", ink: "text" },
+    ]);
+  });
+
+  test("count themselves off below the text and say what the keys do", () => {
+    for (const width of [24, 44, 58, 84]) {
+      const bar = tourProgress(2, pages.length, width, "unicode");
+      expect(bar).toHaveLength(pages.length);
+      expect(bar.map((span) => span.ink)).toEqual(["accent", "accent", "accent", "border", "border", "border", "border", "border"]);
+      expect(spansWidth(bar)).toBeLessThanOrEqual(width + 1);
+    }
+    expect(tourProgress(0, 2, 20, "ascii").map((span) => span.text)).toEqual(["===== ", "----- "]);
+    expect(tourKeys(0, 8)).toBe("Space next · Esc skip");
+    expect(tourKeys(3, 8)).toBe("Space next · ← back · Esc skip");
+    expect(tourKeys(7, 8)).toBe("Space name and portrait · ← back · Esc start asking");
+    expect(TOUR_GUTTER).toBeGreaterThan(0);
   });
 });

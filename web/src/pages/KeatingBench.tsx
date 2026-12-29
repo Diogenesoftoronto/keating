@@ -10,7 +10,7 @@ import type { FeedbackEntry, QuizResultRecord } from "../keating/storage";
 import { sessionUsage } from "../hooks/session-metadata";
 import type { SessionData } from "../types/session";
 import { feedbackToOutcomeScore, inferBrowserLearnerTurnSignal, MIN_REAL_OUTCOMES } from "../keating/core";
-import { learnerWords } from "../keating/learner-words";
+import { learnerWords } from "../../../shared/learner-words";
 import { answeredCards, quizEvidenceScore } from "../keating/quiz-evidence";
 import { listCachedSharedSessions, type SharedModelInfo } from "../keating/shared-sessions";
 import { downloadTextFile } from "../lib/browser-download";

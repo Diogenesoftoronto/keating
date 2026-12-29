@@ -173,7 +173,7 @@ export async function buildCodebaseIndex(source: RepoSource, options: BuildIndex
     };
   });
 
-  const { kind, owner, name, sha, committedAt, dirty } = repository;
+  const { kind, id, owner, name, sha, committedAt, dirty } = repository;
   const languages = new Map<string, { files: number; lines: number }>();
   for (const { category, language, lines } of indexed) {
     if (!language || (category !== "source" && category !== "test")) continue;
@@ -182,7 +182,7 @@ export async function buildCodebaseIndex(source: RepoSource, options: BuildIndex
   }
   const index: CodebaseIndex = {
     schemaVersion: CODEBASE_SCHEMA_VERSION, analyser: CODEBASE_ANALYSER_VERSION,
-    repo: { kind, owner, name, sha, subpath, committedAt: isTimestamp(committedAt) ? committedAt : null, ...(dirty ? { dirty } : {}) },
+    repo: { kind, ...(id ? { id } : {}), owner, name, sha, subpath, committedAt: isTimestamp(committedAt) ? committedAt : null, ...(dirty ? { dirty } : {}) },
     limits,
     stats: {
       listedFiles: entries.length, listedBytes: entries.reduce((sum, { size }) => sum + size, 0),

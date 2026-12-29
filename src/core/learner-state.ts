@@ -1,8 +1,9 @@
 import { readFile } from "node:fs/promises";
-import { LearnerProfile, LearnerState, TopicDefinition } from "./types.js";
+import { LearnerProfile, LearnerState, QuizResultRecord, TopicDefinition } from "./types.js";
 import { clamp } from "./util.js";
 import { learnerProfileNameFromPath } from "./learner-profile-selection.js";
 import { createFile, saveJsonState, withLock } from "./state-file.js";
+import { resolveTopic } from "./topics.js";
 
 const DEFAULT_LEARNER_STATE: Omit<LearnerState, "id"> = {
   coveredTopics: [],
@@ -52,7 +53,20 @@ function parseLearnerState(parsed: unknown, name: string | undefined): LearnerSt
     if ((value.id !== undefined && (typeof value.id !== "string" || !value.id.trim())) ||
       (profile?.id !== undefined && (typeof profile.id !== "string" || !profile.id.trim()))) throw new Error(`Invalid learner profile ${name}: ids must be nonempty text.`);
   }
-  return { ...defaults, ...value, profile: { ...defaults.profile, ...profile } } as LearnerState;
+  const state = { ...defaults, ...value, profile: { ...defaults.profile, ...profile } } as LearnerState;
+  state.coveredTopics = state.coveredTopics.filter(Boolean);
+  coverSavedQuizzes(state);
+  return state;
+}
+
+/** Quizzes saved before a quiz counted as coverage still cover their topics. */
+function coverSavedQuizzes(state: LearnerState): void {
+  const known = new Set(state.coveredTopics.map((topic) => topic.slug));
+  const missing = (state.quizResults ?? [])
+    .filter((quiz) => typeof quiz?.topic === "string" && Number.isFinite(quiz.score) && Number.isFinite(Date.parse(quiz.timestamp)))
+    .filter((quiz) => !known.has(resolveTopic(quiz.topic).slug))
+    .sort((left, right) => Date.parse(left.timestamp) - Date.parse(right.timestamp));
+  for (const quiz of missing) coverQuizzedTopic(state, quiz);
 }
 
 /**
@@ -99,23 +113,54 @@ export async function ensureNamedLearnerState(filePath: string): Promise<void> {
 export function recordTopicCoverage(
   state: LearnerState,
   topic: TopicDefinition,
-  masteryEstimate: number
+  masteryEstimate: number,
+  seenAt: string = new Date().toISOString()
 ): LearnerState {
   const existing = state.coveredTopics.find(t => t.slug === topic.slug);
   if (existing) {
-    existing.lastSeen = new Date().toISOString();
+    existing.lastSeen = seenAt;
     existing.masteryEstimate = clamp(masteryEstimate);
     existing.sessionCount += 1;
   } else {
     state.coveredTopics.push({
       slug: topic.slug,
       domain: topic.domain,
-      lastSeen: new Date().toISOString(),
+      lastSeen: seenAt,
       masteryEstimate: clamp(masteryEstimate),
       sessionCount: 1
     });
   }
   return state;
+}
+
+/** A quiz is also a visit to its topic, and the only thing here that says how well the topic is known. */
+function coverQuizzedTopic(state: LearnerState, quiz: QuizResultRecord): void {
+  const topic = resolveTopic(quiz.topic);
+  const before = state.coveredTopics.find((covered) => covered.slug === topic.slug)?.masteryEstimate;
+  const mastery = typeof before === "number" && Number.isFinite(before) ? before * 0.6 + quiz.score * 0.4 : quiz.score;
+  recordTopicCoverage(state, topic, mastery, quiz.timestamp);
+}
+
+/**
+ * Topics the learner has reacted to and never been quizzed on, the latest
+ * last. A reaction is about a reply, so it leaves mastery unknown; confusion
+ * the learner has not taken back is still a reason to return to the topic.
+ */
+export function feedbackOnlyTopics(
+  state: LearnerState
+): Array<Omit<LearnerState["coveredTopics"][number], "masteryEstimate"> & { masteryEstimate: null; confused: boolean }> {
+  const covered = new Set(state.coveredTopics.map((topic) => topic.slug));
+  const topics = new Map<string, ReturnType<typeof feedbackOnlyTopics>[number]>();
+  for (const feedback of state.feedback) {
+    const label = typeof feedback?.topic === "string" ? feedback.topic.trim() : "";
+    if (!label || label === "general") continue;
+    const { slug, domain } = resolveTopic(label);
+    if (covered.has(slug)) continue;
+    const sessionCount = (topics.get(slug)?.sessionCount ?? 0) + 1;
+    topics.delete(slug);
+    topics.set(slug, { slug, domain, lastSeen: feedback.timestamp, masteryEstimate: null, sessionCount, confused: feedback.signal === "confused" });
+  }
+  return [...topics.values()];
 }
 
 export function recordMisconception(
@@ -155,18 +200,15 @@ export function recordQuizResult(
 ): LearnerState {
   if (total <= 0) return state;
   if (!state.quizResults) state.quizResults = [];
-  const score = clamp(correct / total);
-  state.quizResults.push({
+  const quiz: QuizResultRecord = {
     topic: topicSlug,
     timestamp: new Date().toISOString(),
     correct,
     total,
-    score
-  });
-  const covered = state.coveredTopics.find((t) => t.slug === topicSlug);
-  if (covered) {
-    covered.masteryEstimate = clamp(covered.masteryEstimate * 0.6 + score * 0.4);
-  }
+    score: clamp(correct / total)
+  };
+  state.quizResults.push(quiz);
+  coverQuizzedTopic(state, quiz);
   return state;
 }
 

@@ -7,11 +7,13 @@ import { tmpdir } from "node:os";
 import { emptyEvolutionState } from "../shared/evolution/loop.js";
 import { configPath } from "../src/core/config.js";
 import { stripLearnerContext } from "../src/core/learner-context.js";
+import { recordQuizResult, updateLearnerState } from "../src/core/learner-state.js";
+import { currentPolicyPath, learnerStatePath } from "../src/core/paths.js";
 import { ensureProjectScaffold } from "../src/core/project.js";
 import { FileEvolutionStore } from "../src/core/teaching-evolution-store.js";
 import { teachingBasePrompt } from "../src/core/teaching-evolution.js";
 import hyperteacher, { createKeatingHeaderComponent } from "../src/pi/hyper-teacher/index.js";
-import { registerKeatingTools } from "../src/pi/hyper-teacher/tools/index.js";
+import { registerKeatingTools, setActiveCtx } from "../src/pi/hyper-teacher/tools/index.js";
 
 const ANSI_RE = /\x1b\[[0-9;]*[a-zA-Z]/g;
 
@@ -188,6 +190,44 @@ test("/bench with empty args runs suite", async () => {
   const { pi, ctx } = await setup();
   await pi.commands.get("bench")!.handler("" as any, ctx);
   assert.ok(ctx.notifications.some((n) => n.message.includes("Benchmark score")));
+});
+
+test("/improve accept and reject decide the named proposal instead of writing another", async () => {
+  const { pi, ctx } = await setup();
+  const improve = async (args: string) => {
+    ctx.notifications.length = 0;
+    await pi.commands.get("improve")!.handler(args, ctx);
+    return ctx.notifications.map((n) => n.message).join("\n");
+  };
+  await updateLearnerState(learnerStatePath(ctx.cwd), (state) => recordQuizResult(state, "derivative", 1, 5));
+  const first = (await improve("")).match(/improve-\S+/)![0];
+  const second = (await improve("")).match(/improve-\S+/)![0];
+  assert.equal(await improve(`accept ${first}`), `Accepted ${first}.`);
+  assert.equal(await improve(`reject ${second}`), `Rejected ${second}. Its files had not changed.`);
+  assert.match(await improve("accept"), /Usage: \/improve accept/);
+  await improve("history");
+  assert.match(ctx.editorText, /Proposals: 2 \(0 pending, 1 accepted, 1 rejected\)/);
+});
+
+test("/evolve and the evolve tool name the saved proposals and claim no change of policy", async () => {
+  const { pi, ctx } = await setup();
+  await updateLearnerState(learnerStatePath(ctx.cwd), (state) => {
+    for (let index = 0; index < 5; index += 1) recordQuizResult(state, "derivative", 3, 5);
+  });
+  const policy = await readFile(currentPolicyPath(ctx.cwd), "utf8");
+  await pi.commands.get("evolve")!.handler("derivative", ctx);
+  const told = ctx.notifications.map((n) => n.message).join("\n");
+  assert.match(told, /active policy is unchanged/);
+  assert.match(told, /outputs\/evolution\/derivative\.proposals\.json/);
+  assert.doesNotMatch(told, /evolved|current-policy/);
+
+  registerKeatingTools(pi);
+  setActiveCtx(ctx);
+  try {
+    const result = await pi.tools.get("evolve")!.execute("evolve", { topic: "derivative" });
+    assert.match(result.content[0].text, /Proposals: \S*outputs\/evolution\/derivative\.proposals\.json/);
+  } finally { setActiveCtx(null); }
+  assert.equal(await readFile(currentPolicyPath(ctx.cwd), "utf8"), policy);
 });
 
 test("/policy shows current policy", async () => {

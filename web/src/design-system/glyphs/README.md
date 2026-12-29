@@ -27,4 +27,5 @@ and motion preference helpers from `@/design-system/motion`.
 | Basics | plus, x, check, more, menu, search, filter, refresh |
 | Chat | clip, mic, wave, copy, quote, up, dn, fork, bulb, book, layers, panel, panelr, play |
 | Review | pen, edit, feather, ruler, compass, pattern, route, eye, lock, save, export, trash |
+| Forges | cat (GitHub), sheep (Tangled), sprout (Radicle) |
 | Status and mark | shield, alert, kmark |

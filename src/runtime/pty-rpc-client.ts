@@ -332,7 +332,10 @@ export class KeatingPtyRpcClient {
       const pending = this.pending.get(candidate.id);
       if (pending) {
         this.pending.delete(candidate.id);
-        pending.resolve(candidate as RpcResponse);
+        const response = candidate as RpcResponse;
+        // Every caller hears a refusal, those that expect no data back as well.
+        if (response.success) pending.resolve(response);
+        else pending.reject(new Error(response.error ?? "Pi RPC request failed."));
         return;
       }
     }
@@ -375,7 +378,6 @@ export class KeatingPtyRpcClient {
   }
 
   private data<T>(response: RpcResponse): T {
-    if (!response.success) throw new Error(response.error ?? "Pi RPC request failed.");
     return response.data as T;
   }
 

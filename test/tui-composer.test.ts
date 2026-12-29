@@ -5,6 +5,7 @@ import { describe, expect, test } from "bun:test";
 import {
   activeComposerFileReference,
   commandSuggestions,
+  completedCommand,
   composerReferenceErrors,
   parseComposerInput,
   projectFileSuggestions,
@@ -21,6 +22,14 @@ describe("TUI composer grammar", () => {
   test("ranks slash completions without requiring an exact prefix", () => {
     const suggestions = commandSuggestions("/set", [{ name: "sessions" }, { name: "settings" }, { name: "courses" }]);
     expect(suggestions[0]?.name).toBe("settings");
+  });
+
+  test("offers commands in their own order before anything is typed, and finishes the one begun", () => {
+    const commands = [{ name: "sessions" }, { name: "settings" }, { name: "/skill:review" }, { name: "courses" }];
+    expect(commandSuggestions("", commands).map((command) => command.name)).toEqual(["sessions", "settings", "/skill:review", "courses"]);
+    expect(completedCommand("/set", commands)).toBe("/settings ");
+    expect(completedCommand("/SKI", commands)).toBe("/skill:review ");
+    for (const raw of ["/", "/zzz", "/settings now", "/settings ", "plain", ""]) expect(completedCommand(raw, commands)).toBeNull();
   });
 
   test("expands bounded text references and preserves failures", async () => {

@@ -5,6 +5,7 @@ export {
   computeRealOutcomeScore,
   feedbackToOutcomeScore,
   hasEnoughRealData,
+  recordedBenchmarkScore,
   simulateDeterministicTeaching,
 } from "../../shared/pedagogy/benchmark-real.js";
 

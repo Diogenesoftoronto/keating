@@ -33,10 +33,12 @@ describe("showSetupWizard", () => {
       "Set your learner name\nShown in the side panel. Change it later with /setup.",
       "Choose your profile image\nUse a built-in portrait, initials, or a local file. Change it later with /setup.",
       "Initials · one or two characters",
-      "No connected inference provider",
+      "Connect a model\nNothing can answer without one. Connect it later with /login.",
       "Thinking effort",
       "Runtime behavior",
     ]);
+    // Escape leaves a list, so none of them has a row for it.
+    expect(harness.dialogs[3]!.kind === "select" && harness.dialogs[3]!.options).toEqual(["Connect a provider in OpenTUI", "Continue with local interface tour"]);
     const thinking = harness.dialogs[4]!;
     expect(thinking.kind === "select" && thinking.options).toEqual(["off", "minimal", "low", "medium", "high", "xhigh"]);
 
@@ -51,6 +53,7 @@ describe("showSetupWizard", () => {
     const saved = JSON.parse(await readFile(tuiProfilePath(harness.cwd), "utf8"));
     expect(saved).toMatchObject({ displayName: "Ada Lovelace", avatar: { kind: "initials", initials: "AL" } });
     expect(harness.entryTitles()).toContain("Keating setup complete");
+    expect(harness.entries().at(-1)!.body).toContain("No model is connected yet. Type /login to connect one.");
   });
 
   test("keeps the current name and image when the learner cancels those steps", async () => {
@@ -87,8 +90,22 @@ describe("onboarding", () => {
     await beginOnboarding(harness.ctx);
     expect(harness.state.firstRunHasProvider).toBe(true);
     expect(harness.state.interaction.onboarding).toEqual({ active: true, pageIndex: 0 });
-    expect(harness.parts.onboarding.visible).toBe(true);
-    expect(harness.parts.inputFrame.visible).toBe(false);
+    expect(harness.parts.tour.root.visible).toBe(true);
+    expect(harness.parts.home.visible).toBe(false);
+    expect(harness.parts.composer.visible).toBe(false);
+  });
+
+  test("the tour gives way to a learner who has begun, and a stray blank is no beginning", async () => {
+    harness = await createFlowHarness();
+    const { view } = harness.ctx;
+    expect(view.untouched()).toBe(true);
+    harness.composer.value = "  ";
+    expect([view.untouched(), view.homeHasKeys()]).toEqual([true, false]);
+    harness.composer.value = "Why";
+    expect(view.untouched()).toBe(false);
+    harness.composer.value = "";
+    view.appendEntry({ id: "asked", kind: "user", title: "You", body: "Why does ice float?" });
+    expect(view.untouched()).toBe(false);
   });
 
   test("beginOnboarding treats an unreachable catalog as no provider", async () => {
@@ -103,10 +120,11 @@ describe("onboarding", () => {
     await finishOnboarding(harness.ctx, "skipped");
     expect(harness.state.interaction.onboarding.active).toBe(false);
     expect(harness.state.interaction.focusArea).toBe("composer");
-    expect(harness.state.suppressEmptySplash).toBe(true);
     expect(harness.status()).toContain("Tour skipped");
     expect(harness.dialogs).toEqual([]);
-    expect(harness.parts.inputFrame.visible).toBe(true);
+    expect(harness.parts.tour.root.visible).toBe(false);
+    expect(harness.parts.home.visible).toBe(true);
+    expect(harness.parts.composer.visible).toBe(true);
   });
 
   test("completing the tour continues into setup without the confirm step", async () => {

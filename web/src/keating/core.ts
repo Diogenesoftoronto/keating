@@ -5,7 +5,7 @@
 
 import { checkedMathQuestion } from "@keating/learner-contracts";
 import { classifyLearnerTurnSignal } from "../../../shared/pedagogy/learner-turn-signal";
-import { learnerWords } from "./learner-words";
+import { learnerWords } from "../../../shared/learner-words";
 import { quizEvidenceScore, type QuizEvidence } from "./quiz-evidence";
 import {
 	MIN_REAL_OUTCOMES,
@@ -16,9 +16,9 @@ import {
 	hasEnoughRealData,
 	simulateDeterministicTeaching,
 } from "../../../shared/pedagogy/benchmark-real";
-import { DEFAULT_ENGAGEMENT_POLICY, formatDaysAgo } from "../../../shared/pedagogy/engagement";
 import { DEFAULT_WEIGHTS } from "../../../shared/pedagogy/policy";
 import { familyOf, guessField } from "../../../shared/pedagogy/domains";
+import { decidePromptWinner, promptHeuristicBaseline, promptRevisions, type PromptDiagnostic } from "../../../shared/pedagogy/prompt-proposals";
 import { slugIdStem, topicSlug, topicTitle } from "../../../shared/pedagogy/topic-slug";
 import type { ScoreableLearnerOutcome } from "../../../shared/pedagogy/benchmark-real";
 import type {
@@ -26,7 +26,6 @@ import type {
 	BenchmarkResult,
 	BenchmarkTopicTrace,
 	Domain,
-	EngagementPolicy,
 	LearnerProfile,
 	LearnerTurnSignal,
 	LessonPhase,
@@ -71,15 +70,10 @@ export type {
 	TopicBenchmark,
 	TopicDefinition,
 } from "../../../shared/pedagogy/types";
-export { DEFAULT_ENGAGEMENT_POLICY } from "../../../shared/pedagogy/engagement";
 
 // ============================================================================
 // Utilities
 // ============================================================================
-
-function clamp(value: number, min = 0, max = 1): number {
-	return Math.max(min, Math.min(max, value));
-}
 
 function mean(values: number[]): number {
 	if (values.length === 0) return 0;
@@ -819,50 +813,6 @@ export function benchmarkToMarkdown(result: BenchmarkResult): string {
 }
 
 // ============================================================================
-// Prompt Evolution (simplified for browser)
-// ============================================================================
-
-export interface PromptEvaluationResult {
-	score: number;
-	objectives: PromptObjectiveVector;
-	feedback: string[];
-}
-
-function heuristicPromptEvaluation(promptContent: string): PromptEvaluationResult {
-	const body = promptContent.toLowerCase();
-
-	const objectives: PromptObjectiveVector = {
-		voice_divergence: clamp(0.35 + (body.includes("own words") ? 0.18 : 0) + (body.includes("personal") ? 0.15 : 0)),
-		diagnosis: clamp(0.4 + (body.includes("prerequisite") ? 0.16 : 0) + (body.includes("misconception") ? 0.12 : 0)),
-		verification: clamp(0.2 + (body.includes("verify") ? 0.18 : 0) + (body.includes("source") ? 0.15 : 0)),
-		retrieval: clamp(0.35 + (body.includes("retrieval") ? 0.18 : 0) + (body.includes("recall") ? 0.12 : 0)),
-		transfer: clamp(0.3 + (body.includes("transfer") ? 0.18 : 0) + (body.includes("bridge") ? 0.12 : 0)),
-		structure: clamp(0.45 + (body.includes("diagnose") ? 0.09 : 0) + (body.includes("reflect") ? 0.09 : 0)),
-	};
-
-	const feedback: string[] = [];
-	if (objectives.voice_divergence < 0.7) feedback.push("Add an explicit requirement that the learner restate the idea in their own words.");
-	if (objectives.diagnosis < 0.7) feedback.push("Strengthen diagnosis of prerequisite gaps and misconceptions before teaching.");
-	if (objectives.verification < 0.7) feedback.push("Include a step that distinguishes verified claims from claims that still need checking.");
-	if (objectives.retrieval < 0.7) feedback.push("Add a retrieval checkpoint that requires reconstruction rather than agreement.");
-	if (objectives.transfer < 0.7) feedback.push("Bridge the concept into a different domain or practical context before ending.");
-
-	const score =
-		objectives.voice_divergence * 14 +
-		objectives.diagnosis * 20 +
-		objectives.verification * 18 +
-		objectives.retrieval * 18 +
-		objectives.transfer * 16 +
-		objectives.structure * 14;
-
-	return { score, objectives, feedback };
-}
-
-export function evaluatePrompt(promptContent: string): PromptEvaluationResult {
-	return heuristicPromptEvaluation(promptContent);
-}
-
-// ============================================================================
 // Prompt Evolution (iterative, PROSPER-style — browser-compatible)
 // ============================================================================
 
@@ -887,75 +837,29 @@ export interface PromptEvolutionRun {
 	acceptedCandidates: PromptEvolutionCandidate[];
 }
 
-function heuristicEvolvePrompt(basePrompt: string, evaluation: PromptEvaluationResult): string {
-	const body = basePrompt.trimEnd();
-	const additions = [
-		'4a. If the learner echoes your phrasing, stop and ask them to explain the idea again in their own words.',
-		'4b. Separate missing prerequisite, misconception, and partial intuition before choosing the next teaching move.',
-		'5a. Add one short retrieval checkpoint that the learner must answer without relying on your wording.',
-		'6a. Bridge the idea into a new domain, personal example, or practical consequence before ending.',
-		'6b. Mark any factual claim that still needs verification instead of presenting it as settled.',
-	].filter((line) => !body.includes(line));
-
-	if (additions.length === 0) {
-		return `${body}\n7a. Keep the learner cognitively active at every step. Challenge them to predict before you reveal.`;
-	}
-
-	const weakAreas: string[] = [];
-	if (evaluation.objectives.voice_divergence < 0.7) weakAreas.push("Force the learner to re-explain in their own words after each major concept.");
-	if (evaluation.objectives.diagnosis < 0.7) weakAreas.push("Before teaching, explicitly assess what the learner already knows and where gaps lie.");
-	if (evaluation.objectives.verification < 0.7) weakAreas.push("Flag unverified claims explicitly. Never present speculation as settled fact.");
-	if (evaluation.objectives.retrieval < 0.7) weakAreas.push("After each explanation, ask the learner to reconstruct the idea without looking at your words.");
-	if (evaluation.objectives.transfer < 0.7) weakAreas.push("Before concluding, bridge the concept into a different domain or practical setting.");
-
-	const targeted = weakAreas.length > 0 ? weakAreas : additions;
-	return `${body}\n${targeted.join("\n")}`;
-}
-
-function pairwisePreference(left: PromptEvolutionCandidate, right: PromptEvolutionCandidate): number {
-	const leftVector = [
-		left.objectives.voice_divergence,
-		left.objectives.diagnosis,
-		left.objectives.verification,
-		left.objectives.retrieval,
-		left.objectives.transfer,
-		left.objectives.structure,
-	];
-	const rightVector = [
-		right.objectives.voice_divergence,
-		right.objectives.diagnosis,
-		right.objectives.verification,
-		right.objectives.retrieval,
-		right.objectives.transfer,
-		right.objectives.structure,
-	];
-	let wins = 0;
-	let losses = 0;
-	for (let index = 0; index < leftVector.length; index += 1) {
-		if (leftVector[index] > rightVector[index]) wins += 1;
-		if (leftVector[index] < rightVector[index]) losses += 1;
-	}
-	const aggregateDelta = left.score - right.score;
-	return wins - losses + aggregateDelta / 25;
-}
-
-function prosperStyleWinner(candidates: PromptEvolutionCandidate[]): PromptEvolutionCandidate {
-	let best = candidates[0];
-	let bestScore = -Infinity;
-
-	for (const candidate of candidates) {
-		const score = candidates.reduce((sum, opponent) => {
-			if (candidate === opponent) return sum;
-			return sum + pairwisePreference(candidate, opponent);
-		}, 0);
-		candidate.preferenceScore = score;
-		if (score > bestScore) {
-			best = candidate;
-			bestScore = score;
-		}
-	}
-
-	return best;
+function promptEvolutionRun(
+	promptName: string,
+	baseline: PromptDiagnostic,
+	revisions: Array<{ prompt: string; evaluation: PromptDiagnostic }>,
+): PromptEvolutionRun {
+	const candidates = revisions.map(({ prompt, evaluation }, index): PromptEvolutionCandidate => ({
+		iteration: index + 1,
+		label: `${promptName}-candidate-${index + 1}`,
+		prompt,
+		...evaluation,
+		parentLabel: promptName,
+		accepted: false,
+		preferenceScore: 0,
+	}));
+	const best = decidePromptWinner(candidates, baseline.score, (candidate) => candidate);
+	return {
+		promptName,
+		baselineScore: baseline.score,
+		baselineObjectives: baseline.objectives,
+		best,
+		exploredCandidates: candidates,
+		acceptedCandidates: candidates.filter((candidate) => candidate.accepted),
+	};
 }
 
 export function evolvePromptTemplate(
@@ -963,68 +867,28 @@ export function evolvePromptTemplate(
 	promptName = "learn",
 	iterations = 4
 ): PromptEvolutionRun {
-	const baseline = heuristicPromptEvaluation(basePrompt);
-	const candidates: PromptEvolutionCandidate[] = [];
-
-	let currentPrompt = basePrompt;
-	for (let iteration = 1; iteration <= iterations; iteration += 1) {
-		const currentEval = heuristicPromptEvaluation(currentPrompt);
-		const candidatePrompt = heuristicEvolvePrompt(currentPrompt, currentEval);
-		const evaluation = heuristicPromptEvaluation(candidatePrompt);
-		candidates.push({
-			iteration,
-			label: `${promptName}-candidate-${iteration}`,
-			prompt: candidatePrompt,
-			score: evaluation.score,
-			objectives: evaluation.objectives,
-			feedback: evaluation.feedback,
-			parentLabel: promptName,
-			accepted: false,
-			preferenceScore: 0,
-		});
-		currentPrompt = candidatePrompt;
-	}
-
-	const best = prosperStyleWinner(candidates);
-	for (const candidate of candidates) {
-		candidate.accepted = candidate.label === best.label && candidate.score >= baseline.score;
-	}
-
-	return {
-		promptName,
-		baselineScore: baseline.score,
-		baselineObjectives: baseline.objectives,
-		best,
-		exploredCandidates: candidates,
-		acceptedCandidates: candidates.filter((c) => c.accepted),
-	};
+	const baseline = promptHeuristicBaseline(basePrompt);
+	return promptEvolutionRun(promptName, baseline, promptRevisions(basePrompt, baseline.objectives, iterations)
+		.map((prompt) => ({ prompt, evaluation: promptHeuristicBaseline(prompt) })));
 }
 
 /** Async scoring companion; retains the synchronous API's proposals and preference/acceptance rules. */
 export async function evolvePromptTemplateWithEvaluator(
 	basePrompt: string,
 	promptName: string,
-	evaluate: (prompt: string) => Promise<PromptEvaluationResult>,
+	evaluate: (prompt: string) => Promise<PromptDiagnostic>,
 	signal?: AbortSignal,
 ): Promise<PromptEvolutionRun> {
 	signal?.throwIfAborted();
 	const baseline = await evaluate(basePrompt);
-	const candidates: PromptEvolutionCandidate[] = [];
-	let currentPrompt = basePrompt;
-	for (let iteration = 1; iteration <= 4; iteration += 1) {
+	const revisions: Array<{ prompt: string; evaluation: PromptDiagnostic }> = [];
+	// Proposal generation stays deterministic and independent of model feedback prose.
+	for (const prompt of promptRevisions(basePrompt, promptHeuristicBaseline(basePrompt).objectives, 4)) {
 		signal?.throwIfAborted();
-		// Proposal generation stays deterministic and independent of model feedback prose.
-		const prompt = heuristicEvolvePrompt(currentPrompt, heuristicPromptEvaluation(currentPrompt));
-		const evaluation = await evaluate(prompt);
-		candidates.push({ iteration, label: `${promptName}-candidate-${iteration}`, prompt,
-			...evaluation, parentLabel: promptName, accepted: false, preferenceScore: 0 });
-		currentPrompt = prompt;
+		revisions.push({ prompt, evaluation: await evaluate(prompt) });
 	}
 	signal?.throwIfAborted();
-	const best = prosperStyleWinner(candidates);
-	for (const candidate of candidates) candidate.accepted = candidate.label === best.label && candidate.score >= baseline.score;
-	return { promptName, baselineScore: baseline.score, baselineObjectives: baseline.objectives,
-		best, exploredCandidates: candidates, acceptedCandidates: candidates.filter(candidate => candidate.accepted) };
+	return promptEvolutionRun(promptName, baseline, revisions);
 }
 
 export function promptEvolutionToMarkdown(run: PromptEvolutionRun): string {
@@ -1044,6 +908,7 @@ export function promptEvolutionToMarkdown(run: PromptEvolutionRun): string {
 		`- Best candidate: ${run.best.label}`,
 		`- Best candidate score: ${run.best.score.toFixed(2)}`,
 		`- PROSPER-style preference score: ${run.best.preferenceScore.toFixed(2)}`,
+		`- Accepted: ${run.best.accepted ? "yes" : "no, because no candidate scored above the baseline"}`,
 		"",
 		"## Candidates",
 		"",
@@ -1058,7 +923,7 @@ export function promptEvolutionToMarkdown(run: PromptEvolutionRun): string {
 		lines.push("");
 	}
 
-	lines.push("## Evolved Prompt");
+	lines.push(run.best.accepted ? "## Proposed Prompt" : "## Best Candidate Prompt (Not Proposed)");
 	lines.push("```md");
 	lines.push(run.best.prompt.trimEnd());
 	lines.push("```");
@@ -1258,212 +1123,14 @@ export function diagnoseBenchmark(benchmark: BenchmarkResult): ImprovementSugges
 // Engagement Timeline (spaced revisit system)
 // ============================================================================
 
-export type UrgencyLabel = "critical" | "high" | "moderate" | "low" | "fresh";
-
-export interface TopicEngagement {
-	slug: string;
-	title: string;
-	domain: string;
-	lastSeenAt: number;
-	daysSinceLastSeen: number;
-	masteryEstimate: number;
-	estimatedRetention: number;
-	isDue: boolean;
-	urgency: number;
-	urgencyLabel: UrgencyLabel;
-	sessionCount: number;
-	nextReviewAt: number;
-}
-
-export interface EngagementTimeline {
-	generatedAt: number;
-	policy: EngagementPolicy;
-	topics: TopicEngagement[];
-	summary: {
-		totalTopics: number;
-		dueCount: number;
-		criticalCount: number;
-		averageRetention: number;
-		oldestUnreviewedDays: number;
-	};
-}
-
-const MS_PER_DAY = 86_400_000;
-
-function estimateRetention(mastery: number, daysSince: number, halfLifeDays: number): number {
-	const masteryFactor = 0.5 + mastery * 1.5;
-	const effectiveHalfLife = halfLifeDays * masteryFactor;
-	const decay = Math.exp((-daysSince * Math.LN2) / effectiveHalfLife);
-	return Math.max(0, Math.min(1, mastery * decay));
-}
-
-function computeUrgencyLabel(
-	retention: number,
-	dueThreshold: number,
-	daysSince: number,
-	tiers: [number, number, number, number]
-): { urgency: number; label: UrgencyLabel } {
-	if (daysSince < 1) return { urgency: 0, label: "fresh" };
-	if (retention >= dueThreshold) {
-		return { urgency: Math.max(0, 1 - retention / dueThreshold) * 0.3, label: "low" };
-	}
-	const deficit = dueThreshold - retention;
-	const rawUrgency = Math.min(1, deficit / dueThreshold + 0.3);
-	let label: UrgencyLabel;
-	if (daysSince >= tiers[0]) label = "critical";
-	else if (daysSince >= tiers[1]) label = "high";
-	else if (daysSince >= tiers[2]) label = "moderate";
-	else label = "low";
-	return { urgency: rawUrgency, label };
-}
-
-function estimateNextReviewMs(lastSeenAt: number, mastery: number, halfLifeDays: number, dueThreshold: number): number {
-	if (mastery <= dueThreshold) return Date.now();
-	const masteryFactor = 0.5 + mastery * 1.5;
-	const effectiveHalfLife = halfLifeDays * masteryFactor;
-	const daysUntilDue = (-effectiveHalfLife * Math.log(dueThreshold / mastery)) / Math.LN2;
-	return lastSeenAt + daysUntilDue * MS_PER_DAY;
-}
-
-export interface CoveredTopic {
-	slug: string;
-	domain: string;
-	lastSeenAt: number;
-	masteryEstimate: number;
-	sessionCount: number;
-}
-
-export function computeTopicEngagement(
-	topic: CoveredTopic,
-	policy: EngagementPolicy,
-	now: number = Date.now()
-): TopicEngagement {
-	const daysSince = (now - topic.lastSeenAt) / MS_PER_DAY;
-	const retention = estimateRetention(topic.masteryEstimate, daysSince, policy.retentionHalfLifeDays);
-	const isDue = retention < policy.dueThreshold && daysSince >= policy.minReviewIntervalDays;
-	const { urgency, label } = computeUrgencyLabel(retention, policy.dueThreshold, daysSince, policy.urgencyTiers);
-	const nextReview = estimateNextReviewMs(topic.lastSeenAt, topic.masteryEstimate, policy.retentionHalfLifeDays, policy.dueThreshold);
-	return {
-		slug: topic.slug,
-		title: topicTitle(topic.slug.replace(/-/g, " ")),
-		domain: topic.domain,
-		lastSeenAt: topic.lastSeenAt,
-		daysSinceLastSeen: daysSince,
-		masteryEstimate: topic.masteryEstimate,
-		estimatedRetention: retention,
-		isDue,
-		urgency,
-		urgencyLabel: label,
-		sessionCount: topic.sessionCount,
-		nextReviewAt: nextReview,
-	};
-}
-
-export function buildEngagementTimeline(
-	coveredTopics: CoveredTopic[],
-	policy: EngagementPolicy = DEFAULT_ENGAGEMENT_POLICY,
-	now: number = Date.now()
-): EngagementTimeline {
-	const topics = coveredTopics.map((t) => computeTopicEngagement(t, policy, now));
-	topics.sort((a, b) => b.urgency - a.urgency);
-	const dueCount = topics.filter((t) => t.isDue).length;
-	const criticalCount = topics.filter((t) => t.urgencyLabel === "critical").length;
-	const averageRetention = topics.length > 0 ? mean(topics.map((t) => t.estimatedRetention)) : 1;
-	const oldestDays = topics.length > 0 ? Math.max(...topics.map((t) => t.daysSinceLastSeen)) : 0;
-	return {
-		generatedAt: now,
-		policy,
-		topics,
-		summary: { totalTopics: topics.length, dueCount, criticalCount, averageRetention, oldestUnreviewedDays: oldestDays },
-	};
-}
-
-export function getDueTopics(
-	coveredTopics: CoveredTopic[],
-	policy: EngagementPolicy = DEFAULT_ENGAGEMENT_POLICY,
-	now: number = Date.now()
-): TopicEngagement[] {
-	return buildEngagementTimeline(coveredTopics, policy, now).topics.filter((t) => t.isDue);
-}
-
-function urgencyEmoji(label: UrgencyLabel): string {
-	switch (label) {
-		case "critical": return "🔴";
-		case "high": return "🟠";
-		case "moderate": return "🟡";
-		case "low": return "🟢";
-		case "fresh": return "✨";
-	}
-}
-
-function retentionBar(retention: number): string {
-	const filled = Math.round(retention * 10);
-	return "█".repeat(filled) + "░".repeat(10 - filled);
-}
-
-export function engagementTimelineToMarkdown(timeline: EngagementTimeline): string {
-	const lines = [
-		"# 📅 Engagement Timeline",
-		"",
-		`Generated: ${new Date(timeline.generatedAt).toLocaleString()}`,
-		"",
-		"## Summary",
-		"",
-		`- **Topics tracked:** ${timeline.summary.totalTopics}`,
-		`- **Due for review:** ${timeline.summary.dueCount}`,
-		`- **Critical:** ${timeline.summary.criticalCount}`,
-		`- **Average retention:** ${(timeline.summary.averageRetention * 100).toFixed(1)}%`,
-		`- **Oldest unreviewed:** ${formatDaysAgo(timeline.summary.oldestUnreviewedDays)}`,
-		"",
-	];
-
-	if (timeline.topics.length === 0) {
-		lines.push("No topics covered yet. Start a lesson to begin tracking.");
-		return lines.join("\n") + "\n";
-	}
-
-	lines.push("## Topics");
-	lines.push("");
-	lines.push("| Status | Topic | Last Seen | Retention | Mastery | Sessions | Next Review |");
-	lines.push("| :---: | --- | --- | --- | ---: | ---: | --- |");
-	for (const topic of timeline.topics) {
-		const nextReview = topic.isDue ? "**NOW**" : new Date(topic.nextReviewAt).toLocaleDateString();
-		lines.push(
-			`| ${urgencyEmoji(topic.urgencyLabel)} | **${topic.title}** (${topic.domain}) | ${formatDaysAgo(topic.daysSinceLastSeen)} | ${retentionBar(topic.estimatedRetention)} ${(topic.estimatedRetention * 100).toFixed(0)}% | ${(topic.masteryEstimate * 100).toFixed(0)}% | ${topic.sessionCount} | ${nextReview} |`
-		);
-	}
-	lines.push("");
-	lines.push("### Legend");
-	lines.push("- 🔴 Critical — severely overdue");
-	lines.push("- 🟠 High — significantly overdue");
-	lines.push("- 🟡 Moderate — approaching review threshold");
-	lines.push("- 🟢 Low — retention adequate");
-	lines.push("- ✨ Fresh — recently covered");
-	lines.push("");
-	return lines.join("\n") + "\n";
-}
-
-export function dueTopicsToMarkdown(topics: TopicEngagement[]): string {
-	if (topics.length === 0) {
-		return "# Due Topics\n\n✅ All topics are up to date! No reviews needed right now.\n";
-	}
-	const lines = [
-		"# 📋 Due Topics",
-		"",
-		`${topics.length} topic${topics.length === 1 ? "" : "s"} due for review:`,
-		"",
-	];
-	for (const topic of topics) {
-		lines.push(`### ${urgencyEmoji(topic.urgencyLabel)} ${topic.title}`);
-		lines.push(`- Domain: ${topic.domain}`);
-		lines.push(`- Last seen: ${formatDaysAgo(topic.daysSinceLastSeen)}`);
-		lines.push(`- Retention: ${retentionBar(topic.estimatedRetention)} ${(topic.estimatedRetention * 100).toFixed(0)}%`);
-		lines.push(`- Mastery at last review: ${(topic.masteryEstimate * 100).toFixed(0)}%`);
-		lines.push(`- Sessions: ${topic.sessionCount}`);
-		lines.push("");
-	}
-	return lines.join("\n") + "\n";
-}
+export {
+	DEFAULT_ENGAGEMENT_POLICY,
+	buildEngagementTimeline,
+	dueTopicsToMarkdown,
+	engagementTimelineToMarkdown,
+	getDueTopics,
+	type CoveredTopic,
+} from "../../../shared/pedagogy/engagement";
 
 // ============================================================================
 // Quiz Engine (from src/core/quiz.ts)

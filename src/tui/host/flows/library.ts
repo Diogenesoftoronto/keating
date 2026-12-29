@@ -1,32 +1,38 @@
 /**
  * Artifact library: preview, copy path, export and recoverable trash.
  */
-import { exportTuiArtifact, libraryArtifactOption, listTuiLibraryArtifacts, previewTuiArtifact, trashTuiArtifact } from "../../library.js";
+import { exportTuiArtifact, libraryArtifactOption, libraryArtifactRow, listTuiLibraryArtifacts, previewTuiArtifact, shelvedArtifacts, trashTuiArtifact } from "../../library.js";
 import { sanitizeDiagnostic } from "../../view-model.js";
 import type { HostContext } from "../context.js";
-import { busySurfaceNotice, restoreIdleStatus, sourceBlock } from "./common.js";
+import { busySurfaceNotice, chooseFrom, restoreIdleStatus, sourceBlock } from "./common.js";
 
-export type LibraryDeps = Pick<HostContext, "cwd" | "dialogs" | "state" | "surface" | "view">;
+export type LibraryDeps = Pick<HostContext, "cwd" | "dialogs" | "state" | "view">;
+
+const ACTION_MEANS = {
+  "Open preview": "read it here",
+  "Copy path to composer": "to ask about it, or to take it elsewhere",
+  "Export copy": "a separate copy under exports",
+  "Move to recoverable trash": "out of the library, not off the disk",
+} as const;
 
 export async function showLibrary(deps: LibraryDeps): Promise<void> {
-  const { cwd, surface, dialogs } = deps;
+  const { cwd, dialogs } = deps;
   const { appendEntry, status, composer: input } = deps.view;
   const { presentSelect } = dialogs;
   if (busySurfaceNotice(deps, "Library")) return;
   status.content = "Loading artifact library…";
   try {
-    const artifacts = await listTuiLibraryArtifacts(cwd);
+    const artifacts = shelvedArtifacts(await listTuiLibraryArtifacts(cwd));
     if (artifacts.length === 0) {
-      appendEntry({ id: `library-empty-${Date.now()}`, kind: "notice", title: "Library is empty", body: "Generated plans, maps, decks, exports, benchmarks, and other artifacts will appear here." });
+      appendEntry({ id: `library-empty-${Date.now()}`, kind: "notice", title: "Library is empty", body: "Plans, maps, decks, quizzes and exports gather here as you study." });
       return;
     }
-    const artifactOptions = artifacts.map(libraryArtifactOption);
-    const selected = await presentSelect("Library · newest artifacts first", artifactOptions);
-    if (selected === undefined) return;
-    const artifact = artifacts[artifactOptions.indexOf(selected)];
+    const now = new Date();
+    const artifact = await chooseFrom(dialogs, "Library · newest first on each shelf", artifacts, (candidate, index) => ({
+      option: libraryArtifactOption(candidate, index), row: libraryArtifactRow(candidate, now),
+    }));
     if (!artifact) return;
-    const action = await presentSelect(artifact.path, ["Open preview", "Copy path to composer", "Export copy", "Move to recoverable trash", "Cancel"]);
-    if (action === undefined || action === "Cancel") return;
+    const action = await presentSelect(`Artifact\n${artifact.path}`, Object.keys(ACTION_MEANS), { descriptions: new Map(Object.entries(ACTION_MEANS)) });
     if (action === "Open preview") {
       const preview = await previewTuiArtifact(cwd, artifact.path);
       appendEntry({
@@ -38,26 +44,19 @@ export async function showLibrary(deps: LibraryDeps): Promise<void> {
           : `${preview.message}\n\nSaved path: ${preview.path}`,
         detail: preview.kind === "text" && !preview.sourceOnly ? "Rendered through terminal Markdown" : "Safe handoff",
       });
-      return;
-    }
-    if (action === "Copy path to composer") {
+    } else if (action === "Copy path to composer") {
       input.value = artifact.path;
-      appendEntry({
-        id: `library-copy-${Date.now()}`,
-        kind: "notice",
-        title: "Artifact path prepared",
-        body: `${artifact.path}\n\nThe path is in the composer. Edit or send it when ready.`,
-      });
-      return;
-    }
-    if (action === "Export copy") {
+      appendEntry({ id: `library-copy-${Date.now()}`, kind: "notice", title: "Artifact path prepared", body: "It is in the composer. Edit or send it when ready." });
+    } else if (action === "Export copy") {
       const exported = await exportTuiArtifact(cwd, artifact.path);
       appendEntry({ id: `library-export-${Date.now()}`, kind: "notice", title: "Artifact exported", body: `Saved a separate copy at ${exported}. The source remains unchanged.` });
-      return;
-    }
-    if (action === "Move to recoverable trash") {
-      const confirmed = await surface.presentConfirm("Move artifact to trash?", `${artifact.path}\n\nThe file leaves the Library but remains recoverable under .keating/state/trash/.`);
-      if (!confirmed) return;
+    } else if (action === "Move to recoverable trash") {
+      const [keep, move] = ["Keep it", "Move it to the trash"] as const;
+      const decision = await presentSelect("Move artifact to trash?", [keep, move], {
+        message: `${artifact.path}\n\nThe file leaves the Library but remains recoverable under .keating/state/trash/.`,
+        rows: new Map([[move, { label: move, ink: "danger" }]]),
+      });
+      if (decision !== move) return;
       const trashPath = await trashTuiArtifact(cwd, artifact.path);
       appendEntry({ id: `library-trash-${Date.now()}`, kind: "notice", title: "Artifact moved to trash", body: `Recoverable path: ${trashPath}` });
     }

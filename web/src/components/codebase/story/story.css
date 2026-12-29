@@ -115,6 +115,7 @@ li[data-followed] > .cs-part { font-weight: 700; }
 .cs-chapter-text > header > b { flex: none; min-width: 1.3462rem; color: var(--green-deep); font: var(--margin-weight) 2.1rem/.82 var(--font-margin); font-synthesis: none; text-align: center; }
 .cs-chapter-text > header h3 { font: 600 .9615rem/1.25 var(--k-reading); overflow-wrap: anywhere; }
 .cs-chapter-main { grid-column: 1; display: grid; align-content: start; gap: .72rem; padding-inline-start: 2.0673rem; }
+.cs-chapter-text > aside > .k-button { justify-self: start; margin-inline-start: -.5rem; }
 .cs-chapter-text > aside { grid-column: 2; grid-row: 1 / 3; display: grid; align-content: start; gap: .8rem; padding-top: .2rem; font-size: .5769rem; }
 .cs-chapter-text dl { margin: 0; display: grid; gap: .5rem; }
 .cs-chapter-text dt { color: var(--ink-soft); font: 600 .5048rem/1.5 var(--mono-body); }
@@ -137,7 +138,8 @@ li[data-followed] > .cs-part { font-weight: 700; }
 .cs-moment h4 > button > svg { display: inline-block; margin-inline-start: .25em; vertical-align: -.12em; color: var(--k-ink-faint); }
 .cs-moment h4 code { font-size: .92em; }
 .cs-because { display: grid; gap: .48rem; margin-top: .2rem; max-width: 40em; }
-.cs-because > p { font: .6731rem/1.55 var(--k-reading); color: var(--ink-soft); }
+.cs-because > p, .cs-said { font: .6731rem/1.55 var(--k-reading); color: var(--ink-soft); }
+.cs-said > q { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; overflow-wrap: anywhere; }
 .cs-moment-body .cs-because > p { color: var(--ink); }
 .cs-because code { font-size: .86em; }
 .cs-guess { display: inline-block; padding: 0 .3rem; border: 1px dashed var(--amber); border-radius: .4rem; color: var(--ink-soft); font: var(--margin-weight) .6rem/1.35 var(--font-margin); font-synthesis: none; white-space: nowrap; }

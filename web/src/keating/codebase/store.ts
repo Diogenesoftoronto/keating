@@ -1,4 +1,4 @@
-import type { ChangeWalkthrough, CodebaseIndex, CodebaseStory, CodebaseTour, QuestionBank, RepoIdentity } from "../../../../shared/codebase/index.js";
+import type { ChangeWalkthrough, CodebaseIndex, CodebaseStory, CodebaseTour, LocatedRepo, QuestionBank, RepoIdentity } from "../../../../shared/codebase/index.js";
 import type { CodebaseProgress } from "./progress";
 
 /**
@@ -33,7 +33,7 @@ export interface CodebaseDocuments {
 export interface ShelfEntry {
 	/** `repositoryKey` of the repository. */
 	key: string;
-	repo: RepoIdentity;
+	repo: LocatedRepo;
 	/** Branch, tag or commit the learner asked for; null follows the default branch. */
 	ref: string | null;
 	defaultBranch: string | null;
@@ -46,7 +46,7 @@ export interface ShelfEntry {
 	questions: number;
 	savedAt: number;
 	openedAt: number;
-	/** When GitHub was last asked whether the repository had moved on. */
+	/** When its forge was last asked whether the repository had moved on. */
 	checkedAt: number;
 }
 
@@ -99,8 +99,8 @@ export function resetCodebaseStore() {
 }
 
 /** One commit of one repository, however the learner wrote its name. */
-export function snapshotId(repo: Pick<RepoIdentity, "owner" | "name" | "sha">): string {
-	return `${repo.owner ?? "local"}/${repo.name}@${repo.sha}`.toLowerCase();
+export function snapshotId(repo: Pick<RepoIdentity, "owner" | "name" | "id" | "sha">): string {
+	return repo.id ? `${repo.id}@${repo.sha}` : `${repo.owner ?? "local"}/${repo.name}@${repo.sha}`.toLowerCase();
 }
 
 const textsOf = (snapshot: string) => IDBKeyRange.bound([snapshot], [snapshot, []]);
