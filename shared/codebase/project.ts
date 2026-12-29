@@ -49,6 +49,19 @@ const WORD = /[A-Za-z_$][\w$]*[!?]?/g;
 /** The longest documentation shown above a declaration; more would push the code out of sight. */
 const MAX_LEADING_LINES = 12;
 
+/** Languages with a form of comment that documents what comes next. A plain `//` there may be about anything. */
+const DOCUMENTED = new Set(["typescript", "javascript", "vue", "svelte", "astro", "rust", "java", "kotlin", "csharp", "swift", "php"]);
+/** How a sentence starts that says what a function does: with a verb and what it is done to. */
+const DOES = new RegExp([
+  "^(?:Whether\\b|(?:Add|Append|Appl(?:y|ie)|Build|Calculate|Check|Clean|Clear|Clone|Close|Collect|Compare|Compute|Convert|Cop(?:y|ie)|Count|Create|Decode|Delete|Download|Draw|Encode|Execute|Fetch|Filter|Find|Format|Generate|Get|Handle|Initiali[sz]e|Insert|Join|Load|Merge|Move|Normali[sz]e|Open|Parse|Print|Process|Read|Register|Remove|Render|Replace|Resolve|Retrieve|Return|Run|Save|Search|Send|Set|Sort|Split|Start|Stop|Store|Strip|Transform|Trim|Update|Validate|Verif(?:y|ie)|Wait|Wrap|Write)(?:e?s)?\\b(?! (?:are|is|was|were|must|can|may|should|will|do|does|have|has|never|always|only)\\b)",
+  "(?!(?:About|Above|After|All|Also|As|At|Before|Below|Between|Both|But|By|Despite|During|Either|Even|For|From|If|In|Inside|Into|Like|Neither|Not|Of|On|Once|Only|Outside|Over|Per|Same|Since|Than|Then|To|Under|Unless|Until|When|Where|While|With|Without|\\w+ing)\\b)[A-Z][a-z]+ (?:(?:the|an?|its|all|each|every|any|one|two|this|whether|what|how|out|up|back|into|like)\\b|[`“\"]))",
+].join("|"));
+const NAMES_IT = /^(?:An?|The) (?!.*\b(?:is|are|was|were|must|not)\b)/;
+/** How a sentence starts that tells what a function does not do, or what is wrong with it. */
+const ASIDE = /^(?:No|Not|Other|Personal|But|And|Because|Since|Also|Mutants)\b|^(?:The|An?) .*\b(?:is|are) not\b/;
+/** A sentence that stops where an example or a list begins, and words that help no learner. */
+const UNFIT = /(?<!-)\b(?:like|the|an?|following)$|\b(?:shit\w*|fuck\w*|crap\w*|damn\w*|bullshit)\b/i;
+
 interface Imported {
   target: Declared;
   certain: boolean;
@@ -157,6 +170,17 @@ export class Project {
       if (at >= 0) return firstSentence(words.slice(at), 320) || doc;
     }
     return doc;
+  }
+
+  /** What a declaration is for, by its own comment; "" when that is a remark on how it is written rather than what it does. */
+  purpose(file: number, symbol: IndexedSymbol): string {
+    const doc = this.doc(file, symbol);
+    if (!doc || !(isCallable(symbol) || isType(symbol))) return doc;
+    if (UNFIT.test(doc.replace(/`[^`]*`/g, "x").replace(/[.…]+$/, "")) || (isCallable(symbol) && ASIDE.test(doc))) return "";
+    if (!DOCUMENTED.has(this.file(file).language ?? "")) return doc;
+    const { startLine } = this.range(file, symbol);
+    const last = this.lines(file).slice(startLine - 1, symbol.line - 1).filter((_, row) => !this.code(file, startLine + row, startLine + row).trim()).at(-1) ?? "";
+    return !/^\s*\/\/(?![/!])/.test(last) || (DOES.test(doc) || (isType(symbol) && NAMES_IT.test(doc))) ? doc : "";
   }
 
   /** Lines of a declaration, with the comment and decorators directly above it. */

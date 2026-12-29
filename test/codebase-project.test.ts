@@ -141,3 +141,17 @@ test("an import whose address is written as a URL names what is taken from it, n
     ["./hand.js", ["hand"], true], ["./main.js", [], true], ["./worker.js", [], false], ["./run.js", ["run"], true],
   ]);
 });
+
+test("a remark in the code is not taken for what a function is for", async () => {
+  const purposes = async (path: string, comments: readonly string[], head = (at: number) => `export function part${at}(row) {\n  return row;\n}\n`) => {
+    const { index, files } = await buildCodebaseIndex(createMemorySource({ files: { [path]: comments.map((comment, at) => `${comment}\n${head(at)}`).join("\n") }, name: "sample" }));
+    const project = projectOf(index, files);
+    return project.symbols(0).map((symbol) => project.purpose(0, symbol));
+  };
+  expect(await purposes("rows.js", [
+    "// `NaN` fails the comparison, so it is rejected too.", "// Errors contain a position, which has to fit the rows.", "// Only plain rows are merged.", "// Outside the recorder, so each try counts.", "// Writes are never read back.",
+    "// Joins the rows with a comma.", "// Whether a row is empty.", "// Settles like the first row.", "// Write rows to the disk.", "/** Every row that is left. */", "/** Not through the cache. */",
+  ])).toEqual(["", "", "", "", "", "Joins the rows with a comma.", "Whether a row is empty.", "Settles like the first row.", "Write rows to the disk.", "Every row that is left.", ""]);
+  // C has no other form for what documents a function.
+  expect(await purposes("rows.c", ["/* Raw mode: 1960 magic shit. */", "/* Free row heap allocated stuff. */"], (at) => `void part${at}(int row) {\n  row = 1;\n}\n`)).toEqual(["", "Free row heap allocated stuff."]);
+});

@@ -184,7 +184,7 @@ export class Examiner {
   }
 
   private readJob({ file, symbol }: Declared): string | null {
-    const said = symbol.doc ? aboutSymbol(symbol.name, this.project.doc(file, symbol)) : "";
+    const said = symbol.doc ? aboutSymbol(symbol.name, this.project.purpose(file, symbol)) : "";
     const text = said.slice(symbol.name.length + 2).replace(/^:?\s+/, "").replace(/\.$/, "");
     if (!said || said.endsWith("…") || text.length < 16 || text.length > 180 || hasWord(text, symbol.name) || text.split("`").length % 2 === 0 || /https?:|\b(?:todo|fixme|deprecated|experimental|same as|see|internal use)\b|^[^a-z]*$/i.test(text) || stems(text).size < 2) return null;
     return `${/^[a-z][a-z'-]*(?:[\s,]|$)/.test(text) ? text[0]!.toUpperCase() + text.slice(1) : text}.`;
