@@ -60,7 +60,7 @@ It holds nothing else about them:
 - No e-mail addresses, not even as hashes. Git gives them, and they are dropped while its output is being read.
 - Nothing from a profile, no photograph, nothing from outside this repository, and no guess about who somebody is.
 
-A name and an account become one person only on clear evidence, such as an address that GitHub gives out for that account. Otherwise they stay two. Automated accounts and AI coding agents are recognised and named apart from people. Where somebody worked with an agent, the person is named first.
+A name and an account become one person only on clear evidence, such as an address that GitHub gives out for that account, or a name that the account spells in one word. Otherwise they stay two. Where accounts look after a repository and no commit names them, as often on Radicle and Tangled, the page and the tutor say that each may belong to somebody who is listed under another name. Automated accounts and AI coding agents are recognised and named apart from people. Where somebody worked with an agent, the person is named first.
 
 ## Questions and units
 
@@ -122,7 +122,7 @@ A clone that was made with `--depth` has only its latest commits, and one that w
 ## What does not work
 
 - **Small projects have few turning points.** One with a few dozen commits gets at most eight, and often too few reasons for questions or a unit.
-- **One person can appear as two,** when a file spells their name in another way than their commits do. python-tuf lists "Lukas Puehringer", who commits as "Lukas Pühringer".
+- **One person can appear as two,** when a file spells their name in another way than their commits do. python-tuf lists "Lukas Puehringer", who commits as "Lukas Pühringer". On Radicle, "liw" stands beside "Lars Wirzenius" when no patch ties the two together.
 - **Reasons in other words, and in other languages.** Keating knows the usual ways of giving a reason in English. That is why it says that it found no reason, and not that there is none.
 - **Long messages that an AI agent wrote** often list many details, and a detail can be taken for the reason.
 - **Comments in the code** that say why something is there are read for what the code rests on, and not for the reasons of a change.
