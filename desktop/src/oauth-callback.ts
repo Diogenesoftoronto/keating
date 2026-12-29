@@ -22,7 +22,9 @@ export const DEFAULT_OAUTH_CALLBACK_REQUEST_TIMEOUT_MS = 5_000;
 export const DEFAULT_OAUTH_CALLBACK_HEADERS_TIMEOUT_MS = 2_000;
 export const DEFAULT_OAUTH_CALLBACK_KEEP_ALIVE_TIMEOUT_MS = 1_000;
 
-const MAX_OAUTH_CALLBACK_HEADERS = 16;
+// Node answers 400 above this count, and a browser that adds cookies and privacy
+// headers sends more than 16. The size of all headers together is bounded too.
+const MAX_OAUTH_CALLBACK_HEADERS = 64;
 export const OAUTH_CALLBACK_ATTEMPT_TTL_MS = 10 * 60 * 1_000;
 
 export function validOAuthCallbackState(state: unknown): state is string {

@@ -76,6 +76,12 @@ function tryOpenExternalUrl(url: string): void {
   }
 }
 
+/** A tutor that cannot start takes the screen along, but not the words already on it. */
+function withUnsent(error: unknown, words: string): unknown {
+  if (!words) return error;
+  return new Error(`${error instanceof Error ? error.message : String(error)}\n\nNot sent: ${words}`, { cause: error });
+}
+
 /**
  * The pieces of the Pi RPC client's ownership that outlive the renderer: the
  * quiz-prediction controller, the recovery subscription and the UI-action
@@ -241,7 +247,7 @@ export async function launchOpenTui(cwd: string, initialPrompt?: string, options
     }
   } catch (error) {
     // Closed by the learner before the tutor was up, there is nothing to report.
-    if (!state.settled) failure = error;
+    if (!state.settled) failure = withUnsent(error, promptRecovery.draft ?? promptRecovery.pendingDraft ?? parts.input.value.trim());
     renderer.destroy();
   }
 

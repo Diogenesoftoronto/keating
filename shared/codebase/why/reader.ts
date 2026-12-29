@@ -8,7 +8,7 @@
 import { checkpointIds, ENTIRE_SETTINGS, readSessions, recordsHome, type AskedSession, type CheckpointPlace, type ReadRecordFile } from "../entire.js";
 import { createGitHubAsk, gitHubCommit, gitHubDiscussion, notUnderstood, type GitHubCommit } from "../github-history.js";
 import { createGitHubSource } from "../github.js";
-import { ask, encodePath, isObject, once, type FetchLike, type FetchResponse } from "../http.js";
+import { ask, encodePath, isObject, once, type FetchLike } from "../http.js";
 import { isMissing } from "../servers.js";
 import { isSafeRepoPath, RepoSourceError } from "../source.js";
 import { numbersIn, readMessage } from "../story/messages.js";
@@ -59,7 +59,7 @@ export interface WhyReaderOptions {
 }
 
 /** `FetchLike` that can also ask for the size of a file alone. */
-export type FetchFile = (url: string, init?: { method?: "HEAD"; headers?: Record<string, string>; signal?: AbortSignal }) => Promise<FetchResponse>;
+export type FetchFile = FetchLike;
 
 /** A reader for a repository, or null when its forge cannot say what changed one file. */
 export function createWhyReader(repo: Pick<RepoIdentity, "kind" | "owner" | "name">, options: WhyReaderOptions = {}): WhyReader | null {

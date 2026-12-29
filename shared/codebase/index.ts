@@ -1,32 +1,8 @@
 /**
- * Learning a codebase: a deterministic index of one repository at one commit,
- * and the tours, questions, search and change outlines derived from it. Pure
- * TypeScript with no Node or browser dependency; every read goes through a
- * `RepoSource`. The full guide is `docs/codebase-learning.md`.
- *
- * Exported below: the document types and their validators, reference parsing,
- * path classification, the source interface with `createRepoSource` to open a
- * repository on GitHub, Tangled or Radicle and `createMemorySource` for text at
- * hand, `buildCodebaseIndex`, `analyseFile` for one file's full outline,
- * citations and quotes (`citeLines`, `checkCitation`, `verifyQuote`),
- * `buildTour`, `buildQuestions`, `searchCodebase`, `diffIndexes` and
- * `buildChangeWalkthrough` for two commits, the gallery catalogue, the shape of a
- * repository's story (`story-types.ts`: its people, reasons and direction), the
- * story itself (`buildStory`, from the `RepositoryHistory` that a reader brings
- * back: `createHistoryReader` for a forge, `storyDocuments` for its documents;
- * `createGitLogParser` reads git's own log, and `reasonsBehind` says why a single
- * change was made), the sessions recorded behind its commits (`readCheckpoint`,
- * `readSessions`), why one place is the way it is (`createWhyReader` reads the
- * changes to a file and what was said about one, `traceLines` finds the changes
- * that wrote some lines, and with `declaredAt` the one a function came with,
- * `whyChange` and `whatWasSaid` tell it), the atlas: the repository as nested
- * levels of boxes (`buildAtlas`, `atlasPlate`) and where each one is drawn
- * (`layoutPlate`), and the course: units, lessons, activities and checkpoints
- * (`buildCourse`).
- *
- * Landing on this branch, with this signature:
- *
- *   buildChangeQuestions(older: ChangeSide | undefined, newer: ChangeSide, walkthrough: ChangeWalkthrough, options?: { seed?; count? }): QuestionBank
+ * Learning a codebase: an index of one repository at one commit, and everything made from it: tours,
+ * questions, search, changes, the map, the story of its people and reasons, and the course. Pure
+ * TypeScript with no Node or browser dependency: files are read through a `RepoSource`, the past
+ * through a `HistoryReader`. The full guide is `docs/codebase-learning.md`.
  */
 export * from "./types.js";
 export * from "./story-types.js";
@@ -42,13 +18,14 @@ export { reasonsBehind, type Behind, type Note, type Reasoning } from "./story/r
 export { createSources, type SourceOptions, type Sources } from "./story/sources.js";
 export { analyseFile, type FileOutline } from "./analyse/index.js";
 export { buildCodebaseIndex, type BuildIndexOptions, type BuiltIndex } from "./build.js";
+export { buildChangeQuestions, type BuildChangeQuestionsOptions } from "./change-questions.js";
 export { buildChangeWalkthrough, type BuildChangeOptions, type ChangeSide } from "./changes.js";
 export { checkCitation, citeLines, verifyQuote, type CitationCheck, type CitationProblem } from "./cite.js";
 export {
   checkpointIds, checkpointPlaces, ENTIRE_SETTINGS, isCheckpointId, readCheckpoint, readSessions, recordsHome, sessionsBehind,
   type AskedSession, type CheckpointPlace, type ReadRecordFile, type ReadSessionsOptions, type RecordAddress, type RecordedCheckpoint, type RecordedSession, type RecordFile, type RecordsHome,
 } from "./entire.js";
-export { clip } from "./plain.js";
+export { clip, plainText } from "./plain.js";
 export {
   arrange, atlasPlate, buildAtlas, linkKey, plateCaption,
   type Atlas, type AtlasDoor, type AtlasKind, type AtlasLibrary, type AtlasLink, type AtlasNeighbour, type AtlasNode, type AtlasPlate, type AtlasProof,
@@ -64,7 +41,7 @@ export { GALLERY_PICKS, galleryFolder, galleryRepo, isGalleryCatalogue, type Gal
 export * from "./course.js";
 export { createGitHubSource, type FetchLike, type FetchResponse, type GitHubSourceOptions, type GitHubTarget } from "./github.js";
 export { askOnce } from "./http.js";
-export { RADICLE_SEEDS } from "./radicle.js";
+export { RADICLE_SEEDS } from "./radicle-seeds.js";
 export { gitHubUrl, isCommitName, parseRepoRef, repoAddress, type ParsedRepoRef, type RepoPlace, type RepoRef, type RepoRefRejection } from "./ref.js";
 export { DEFAULT_LIMITS } from "./select.js";
 export {

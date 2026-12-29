@@ -12,7 +12,7 @@ export interface FetchResponse {
 }
 
 /** The part of `fetch` a source uses. Any runtime's own `fetch` fits. */
-export type FetchLike = (url: string, init?: { headers?: Record<string, string>; signal?: AbortSignal }) => Promise<FetchResponse>;
+export type FetchLike = (url: string, init?: { method?: string; headers?: Record<string, string>; body?: string; signal?: AbortSignal }) => Promise<FetchResponse>;
 
 /**
  * A `fetch` that asks for the same thing once. Reading both sides of a change
@@ -25,7 +25,7 @@ export function askOnce<R extends FetchResponse & { clone(): FetchResponse }>(se
   // Runtimes disagree about the type of a clone, but it is always what it was made from.
   const copy = (answer: R) => answer.clone() as R;
   return async (url, init) => {
-    const question = JSON.stringify([url, init?.headers]);
+    const question = JSON.stringify([url, init?.headers, init?.body]);
     const held = answers.get(question);
     if (held) return copy(held);
     const answer = await send(url, init);
@@ -85,11 +85,13 @@ export interface AskOptions {
   patience?: number;
   /** Pauses before trying again when the connection or the server fails. */
   retries?: readonly number[];
+  /** A question in JSON, for a server that takes long ones only this way. It is sent as a POST. */
+  body?: string;
 }
 
-/** One GET to a server that may be slow, busy or gone. Resolves with any answer that is not the server's own failure. */
+/** One question to a server that may be slow, busy or gone. Resolves with any answer that is not the server's own failure. */
 export async function ask(send: FetchLike, url: string, options: AskOptions): Promise<FetchResponse> {
-  const { who, host, signal, patience = PATIENCE_MS, retries = [] } = options;
+  const { who, host, signal, patience = PATIENCE_MS, retries = [], body } = options;
   for (let attempt = 0; ; attempt += 1) {
     signal?.throwIfAborted();
     let failure: RepoSourceError;
@@ -98,7 +100,7 @@ export async function ask(send: FetchLike, url: string, options: AskOptions): Pr
     signal?.addEventListener("abort", () => request.abort(signal.reason), { once: true });
     const timer = setTimeout(() => request.abort(new Error("No answer in time.")), patience);
     try {
-      const response = await send(url, { signal: request.signal });
+      const response = await send(url, { signal: request.signal, ...(body === undefined ? {} : { method: "POST", body, headers: { "Content-Type": "application/json" } }) });
       if (response.status === 429) throw rateLimited(response, who, host);
       if (response.status < 500) return response;
       failure = new RepoSourceError({ code: "network", status: response.status, host }, `${who} answered with an error (${response.status}).`);

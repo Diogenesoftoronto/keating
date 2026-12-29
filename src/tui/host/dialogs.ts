@@ -1,5 +1,5 @@
 /**
- * Modal overlays for the OpenTUI host: a list to choose from and a line to
+ * Modal overlays for the OpenTUI host: a list to choose from and something to
  * write. `createTuiDialogs` owns their lifecycle (build, abort-signal wiring,
  * full teardown) and returns focus to the area that was focused when the first
  * one opened. A dialog that opens while another is up lies over it; only the
@@ -35,6 +35,7 @@ import { SacredMenuRenderable, menuHeight, menuLines, menuOption, menuWidth, typ
 import { asciiText, sacredTextWidth, sacredTruncateText, sacredWrapText } from "../sacred.js";
 import { DialogFrame } from "./dialog-frame.js";
 import type { TuiFocusArea } from "./interaction.js";
+import { GrowingInput, writingStyle, type LineBreaks } from "./growing-input.js";
 import { createScrollBox } from "./scroll-box.js";
 import { chromeText, type TuiTheme } from "./theme.js";
 import type { HostComposer, HostStatusLine } from "./view.js";
@@ -70,7 +71,10 @@ export interface SelectPresentationOptions {
 export interface TextInputPresentationOptions {
   secret?: boolean;
   signal?: AbortSignal;
-  preserveOnCancel?: boolean;
+  /** What becomes of line breaks. "keep" asks for a passage, and the keys on the frame say how to start a line. */
+  breaks?: LineBreaks;
+  /** The text answers the tutor: when the learner turns away from it halfway, it moves to the composer. */
+  keepDraft?: boolean;
 }
 
 export interface TuiDialogDeps {
@@ -121,12 +125,26 @@ interface LiveDialog {
   move?(direction: -1 | 1): void;
 }
 
+/** Something to write on in a dialog. */
+interface TextField {
+  readonly row: BoxRenderable;
+  readonly line: InputRenderable;
+  /** Rows it would like in a frame `inside` cells wide. */
+  rows(inside: number): number;
+  /** Give it the rows it gets. */
+  fit(rows: number): void;
+}
+
 /** Up to this many options are read at a glance and need no filter. */
 const SHORT_LIST = 7;
 /** Rows kept under a list for the words that did not fit in the selected row. */
 const MAX_REST = 3;
 /** With fewer rows than this, they are worth one at most to a list that has to scroll. */
 const SHORT_TERMINAL = 30;
+/** Cells in front of the text of a field: its glyph and a blank. */
+const FIELD_MARK = 2;
+/** Rows a passage has from the start, which says better than words that there is room for more than one line. */
+const PASSAGE_ROWS = 3;
 
 export function createTuiDialogs(deps: TuiDialogDeps): TuiDialogs {
   const { renderer, theme, motion, shell, desk, input, status, getFocusArea, setFocusArea, onOpen, onClose } = deps;
@@ -213,38 +231,46 @@ export function createTuiDialogs(deps: TuiDialogDeps): TuiDialogs {
     };
   };
 
-  const field = (id: string, options: { value?: string; placeholder: string; secret?: boolean }) => {
-    const row = new BoxRenderable(renderer, { id: `${id}-field`, width: "100%", height: 1, flexDirection: "row", gap: 1, flexShrink: 0 });
+  /** The row a field stands in, begun with the glyph that says it can be written on. */
+  const fieldRow = (id: string) => {
+    const row = new BoxRenderable(renderer, { id: `${id}-field`, width: "100%", flexDirection: "row", gap: FIELD_MARK - 1, flexShrink: 0 });
     row.add(new TextRenderable(renderer, { id: `${id}-prompt`, content: ascii ? ">" : "›", ...theme.type("accent"), width: 1, height: 1, flexShrink: 0 }));
-    const line = new InputRenderable(renderer, {
-      id: `${id}-input`,
-      // A secret is typed off screen; what shows in its place is only how long it is.
-      ...(options.secret ? { position: "absolute", left: -1_000, width: 40 } as const : { flexGrow: 1 }),
-      value: options.value ?? "",
-      maxLength: 100_000,
-      placeholder: plain(options.placeholder),
-      textColor: theme.ink("text"),
-      placeholderColor: theme.ink("muted"),
-      backgroundColor: theme.ground("surface"),
-      focusedBackgroundColor: theme.ground("surface"),
-      focusedTextColor: theme.ink("text"),
-      cursorColor: theme.ink("accent"),
-      showCursor: !options.secret,
-    });
+    return row;
+  };
+  const filterField = (id: string) => {
+    const row = fieldRow(id);
+    const line = new InputRenderable(renderer, { ...writingStyle(theme), id: `${id}-input`, placeholder: "Type to filter" });
     row.add(line);
-    if (options.secret) {
-      const shown = new TextRenderable(renderer, { id: `${id}-hidden`, content: "", flexGrow: 1, height: 1, wrapMode: "none" });
-      const paint = () => {
-        const length = [...line.value].length;
-        shown.content = chromeText(theme, length === 0
-          ? [{ text: plain(options.placeholder), ink: "muted" }]
-          : [{ text: (ascii ? "*" : "•").repeat(Math.min(length, 24)), ink: "text" }, { text: `  ${length} character${length === 1 ? "" : "s"}`, ink: "muted" }]);
-      };
-      line.on(InputRenderableEvents.INPUT, paint);
-      paint();
-      row.add(shown);
-    }
     return { row, line };
+  };
+  /** Something to write that grows with its text. */
+  const textField = (id: string, placeholder: string, breaks: LineBreaks, value?: string): TextField => {
+    const row = fieldRow(id);
+    const line = new GrowingInput(renderer, { id: `${id}-input`, theme, breaks, value, placeholder: plain(placeholder) });
+    const least = breaks === "keep" ? PASSAGE_ROWS : 1;
+    row.add(line);
+    return {
+      row, line,
+      rows: (inside) => Math.max(least, line.rowsAt(inside - FIELD_MARK)),
+      fit(rows) { row.height = line.rows = rows; },
+    };
+  };
+  /** A secret is typed off screen; what shows in its place is only how long it is. */
+  const secretField = (id: string, placeholder: string): TextField => {
+    const row = fieldRow(id);
+    const line = new InputRenderable(renderer, { ...writingStyle(theme), id: `${id}-input`, position: "absolute", left: -1_000, width: 40, showCursor: false });
+    const shown = new TextRenderable(renderer, { id: `${id}-hidden`, content: "", flexGrow: 1, height: 1, wrapMode: "none" });
+    const paint = () => {
+      const length = [...line.value].length;
+      shown.content = chromeText(theme, length === 0
+        ? [{ text: plain(placeholder), ink: "muted" }]
+        : [{ text: (ascii ? "*" : "•").repeat(Math.min(length, 24)), ink: "text" }, { text: `  ${length} character${length === 1 ? "" : "s"}`, ink: "muted" }]);
+    };
+    line.on(InputRenderableEvents.INPUT, paint);
+    paint();
+    row.add(line);
+    row.add(shown);
+    return { row, line, rows: () => 1, fit() {} };
   };
 
   const presentSelect = (title: string, options: string[], presentation: SelectPresentationOptions = {}): Promise<string | undefined> => {
@@ -273,7 +299,7 @@ export function createTuiDialogs(deps: TuiDialogDeps): TuiDialogs {
         frame.content.add(body.box);
       }
 
-      const search = filtered ? field(id, { placeholder: "Type to filter" }) : undefined;
+      const search = filtered ? filterField(id) : undefined;
       const count = new TextRenderable(renderer, { id: `${id}-count`, content: "", ...theme.type("muted"), height: 1, flexShrink: 0 });
       if (search) {
         search.row.marginBottom = 1;
@@ -434,30 +460,34 @@ export function createTuiDialogs(deps: TuiDialogDeps): TuiDialogs {
     presentation: TextInputPresentationOptions = {},
   ): Promise<string | undefined> => {
     const titled = overlayTitle(title);
+    const { breaks = "join", keepDraft, secret } = presentation;
+    const passage = breaks === "keep";
+    const words = placeholder ?? "Write here…";
     let typed = () => prefill ?? "";
     const closing = (cancelled: boolean) => {
       const draft = typed();
-      if (!cancelled || !draft || presentation.preserveOnCancel === false) return undefined;
+      if (!cancelled || !keepDraft || draft.trim() === "" || draft === prefill) return undefined;
       return () => {
-        input.value = draft;
-        status.content = "Draft preserved in the composer · ^U reopens the document's actions";
+        // Under a question the learner had already begun there, never in its place.
+        input.value = input.value.trim() === "" ? draft : `${input.value}\n${draft}`;
+        status.content = "What you wrote is in the composer";
       };
     };
     return present({ heading: titled.heading, signal: presentation.signal, closing }, (frame, id, finish) => {
       const lead = leadText(id, titled);
-      const { row, line } = field(id, { value: prefill, placeholder: placeholder ?? "Type a response…", secret: presentation.secret });
+      const { row, line, rows, fit } = secret ? secretField(id, words) : textField(id, words, breaks, prefill);
       typed = () => line.value;
       frame.content.add(lead.text);
       frame.content.add(row);
-      line.on(InputRenderableEvents.ENTER, () => finish(line.value));
-      return {
-        stops: [line],
-        place() {
-          const box = boxFor(Math.max(56, sacredTextWidth(titled.lead) + 3), (width) => ({ fixed: lead.rows(width) + 1, body: 0, list: 0 }));
-          lead.fit(box.width - OVERLAY_FRAME.columns);
-          frame.place(box, "↵ save · esc close");
-        },
+      const place = () => {
+        const box = boxFor(Math.max(passage ? 76 : 56, sacredTextWidth(titled.lead) + 3), (inside) => ({ fixed: lead.rows(inside), body: rows(inside), list: 0 }));
+        lead.fit(box.width - OVERLAY_FRAME.columns);
+        fit(Math.max(1, box.body));
+        frame.place(box, ["↵ done", ...(passage ? ["^J new line"] : []), "esc close"].join(" · "));
       };
+      line.on(InputRenderableEvents.INPUT, place);
+      line.on(InputRenderableEvents.ENTER, () => finish(line.value));
+      return { stops: [line], place };
     });
   };
 

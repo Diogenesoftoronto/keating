@@ -16,8 +16,8 @@ import { counted, inWords, span } from "./words.js";
 
 /** One change, with whatever was read about it. */
 export interface Behind {
-  /** The commit, or the merge of a pull request. */
-  commit: HistoryCommit;
+  /** The commit, or the merge of a pull request. Null when only the page of the pull request was read. */
+  commit: HistoryCommit | null;
   /** What kind of change it was, when more is known about that than its title, its labels and its issues say. */
   kind?: StoryReasonKind | null;
   /** The commits a pull request brought in. */
@@ -253,8 +253,8 @@ function titleQuote(raw: string): string | null {
  */
 export function reasonsBehind(change: Behind, sources: Sources = createSources()): Reasoning {
   const { commit, commits = [], pull = null, issues = [], sessions = [], notes = [], part = null, left = null } = change;
-  const everyCommit = [commit, ...commits.filter(({ sha }) => sha !== commit.sha)];
-  const message = readMessage(commit.message);
+  const everyCommit = [...(commit ? [commit] : []), ...commits.filter(({ sha }) => sha !== commit?.sha)];
+  const message = readMessage(commit?.message ?? pull?.title ?? "");
   const title = pull ? readMessage(pull.title).title || message.title : message.title;
   const known = (pull ? kindFromLabels(pull.labels) ?? kindOfTitle(title) : null) ?? message.kind ?? change.kind ?? null;
   const linesOf = ({ files = [] }: HistoryCommit) => files.filter(isCode).reduce((sum, { additions, deletions }) => sum + additions + deletions, 0);
@@ -321,7 +321,7 @@ export function reasonsBehind(change: Behind, sources: Sources = createSources()
 
   // A title can hold the whole reason: "Handle errors on sockets so a leaving client cannot crash the server".
   if (!reasons.length) {
-    const lines: Array<readonly [string, () => string]> = [...(pull ? [[pull.title, () => sources.discussion(pull)] as const] : []), [commit.message, () => sources.commit(commit)]];
+    const lines: Array<readonly [string, () => string]> = [...(pull ? [[pull.title, () => sources.discussion(pull)] as const] : []), ...(commit ? [[commit.message, () => sources.commit(commit)] as const] : [])];
     for (const [line, source] of lines) {
       const text = titleQuote(line);
       if (!text || !BECAUSE.test(text) || message.isRoutine || isSameQuote(problem, { text })) continue;
@@ -333,7 +333,7 @@ export function reasonsBehind(change: Behind, sources: Sources = createSources()
     }
   }
   // What the makers said comes first; without it, the problem they answered is the reason.
-  if (!reasons.length && problem && raised) { const told = kindOf(known, [problem.text], issues, size); reasons.push({ kind: told, basis: "linked", text: reported(raised, commit.date, told), quotes: [problem] }); }
+  if (!reasons.length && problem && raised) { const told = kindOf(known, [problem.text], issues, size); reasons.push({ kind: told, basis: "linked", text: reported(raised, commit?.date ?? pull?.closedAt ?? "", told), quotes: [problem] }); }
   if (!reasons.length) { const guess = inferReason(known, everyCommit.flatMap(({ files = [] }) => files)); if (guess) reasons.push(guess); }
 
   const turnedDown: StoryQuote[] = [];

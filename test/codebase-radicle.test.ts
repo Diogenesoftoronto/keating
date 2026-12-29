@@ -1,6 +1,7 @@
 /** The Radicle source over recorded replies about rad-ci. Never touches the network. */
 import { describe, expect, test } from "bun:test";
-import { createRadicleSource, RADICLE_SEEDS, type RadicleTarget } from "../shared/codebase/radicle.js";
+import { createRadicleSource, type RadicleTarget } from "../shared/codebase/radicle.js";
+import { RADICLE_SEEDS } from "../shared/codebase/radicle-seeds.js";
 import { parseRepoRef } from "../shared/codebase/ref.js";
 import { RepoSourceError } from "../shared/codebase/source.js";
 import { recorded, replay, type Replies, type Reply } from "./fixtures/codebase/replay.js";
@@ -208,7 +209,7 @@ describe("changes on Radicle", () => {
     Object.assign(patch.revisions[1], { base: "b".repeat(40), author: { id: `did:key:${NODE}` } });
     const diff = json("/diff/ee9ab3d97691e904ee5c39405041cb933bb29e69/92b34a783ee7a4d6b489a6c6a4bdafc4aab2a8bd");
     const { source } = open({ [api(OAK, `/patches/${TWICE}`)]: { json: patch }, [api(OAK, `/diff/${"b".repeat(40)}/${patch.revisions[1].oid}`)]: { json: diff } });
-    expect(await source.readChange!({ pull: TWICE })).toMatchObject({ state: "open", revision: { number: 2, of: 2, author: NODE.slice(0, 12) }, date: "2026-09-04T14:03:43Z" });
+    expect(await source.readChange!({ pull: TWICE })).toMatchObject({ state: "open", revision: { number: 2, of: 2, author: `id ${NODE.slice(0, 12)}` }, date: "2026-09-04T14:03:43Z" });
   });
 
   test("reads a commit with its parent, in every form its lines come in", async () => {

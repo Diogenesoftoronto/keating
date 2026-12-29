@@ -210,7 +210,7 @@ export async function openStory(codebase: SavedCodebase, options: StoryOptions =
 		}
 	}
 	const reader = createHistoryReader(repo, options.fetch ? { fetch: options.fetch } : {});
-	if (!reader) return { why: isForge(repo.kind) ? `Keating cannot read the history of a repository on ${FORGES[repo.kind].name} yet, only on GitHub. So it cannot say here who made this code, or why.` : "This copy did not come from a forge, so there is nobody to ask who made this code, or why." };
+	if (!reader) return { why: isForge(repo.kind) ? `Keating cannot read the history of a repository on ${FORGES[repo.kind].name} yet. So it cannot say here who made this code, or why.` : "This copy did not come from a forge, so there is nobody to ask who made this code, or why." };
 	if (!read) return {};
 	// Only a source that counts what it is asked can run out of answers.
 	if (read === "spare" && reader.cost > 0) {
