@@ -218,6 +218,12 @@ describe("the top of a review", () => {
 		expect(review(silent).top).toBe("Nobody wrote down why this was done.");
 	});
 
+	test("does not repeat the title of what a merge brought in, which stands above", () => {
+		const merge: RepoChange = { ...change, kind: "commit", number: null, title: "Merge pull request #25 from acme/prune", body: "Say how to run it", state: null, files: [] };
+		expect(review(merge).rest).toBe("");
+		expect(words(review({ ...merge, body: "Say how to run it\n\n| a | b |\n|---|---|\n| 1 | 2 |" }).rest)).toContain("| 1 | 2 |");
+	});
+
 	test("shows the way to a pull request that has only a title, because its comments may say more", async () => {
 		const answer = globalThis.fetch;
 		const pull = { number: 21, title: "Wip", body: null, html_url: "https://github.com/acme/serve/pull/21", user: { login: "mira" }, state: "closed", created_at: "2026-03-01T00:00:00Z", closed_at: "2026-03-02T00:00:00Z", merged_at: "2026-03-02T00:00:00Z", comments: 7 };

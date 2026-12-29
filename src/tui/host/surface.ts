@@ -17,7 +17,7 @@ export interface HostSurfaceDeps {
 }
 
 /** Hints while a response is on its way; the composer's frame says what it is doing. */
-const BUSY_STATUS = "↵ queues a follow-up · ^X stops · :p commands";
+const BUSY_STATUS = "↵ queues a follow-up · ^X stops · :p commands · PgUp earlier";
 
 export function createHostSurface(deps: HostSurfaceDeps): HostSurface {
   const { state, view, dialogs } = deps;
@@ -32,9 +32,11 @@ export function createHostSurface(deps: HostSurfaceDeps): HostSurface {
       // What the learner sent while the tutor was starting comes after what was saved.
       const sent = state.starting ? [...state.entries] : [];
       state.entries.splice(0, state.entries.length, ...next, ...sent);
+      view.followTranscript();
       view.renderTranscript();
     },
-    appendEntry: view.appendEntry,
+    // With the tutor at work, what is added is its doing. Otherwise it answers to something the learner has just done.
+    appendEntry(entry) { view.appendEntry(entry, state.busy); },
     setStreaming(entry) {
       state.streaming = entry;
       if (entry) state.activity = SPEAKING;

@@ -177,18 +177,34 @@ function withoutEmphasis(text: string): string {
     .replace(/(?<![\w\\])_(?=[^\s_])([^_]*[^\s_])_(?!\w)/g, "$1")).join("");
 }
 
+/** Mark-up that needs no closing tag to be told from a placeholder such as `<name>` or a type list such as `Map<K, V>`. */
+const HTML = /^(?:a|abbr|b|big|blockquote|br|center|code|dd|del|details|div|dl|dt|em|figcaption|figure|font|footer|h[1-6]|header|hr|i|img|ins|kbd|li|mark|nobr|ol|p|para|picture|pre|q|remarks|s|samp|section|small|span|strong|sub|summary|sup|table|tbody|td|th|thead|tr|tt|u|ul|wbr)$/i;
+
+/** Text without HTML and XML tags. What only looks like one stays, and so does anything in a code span. */
+export function withoutTags(text: string): string {
+  return text.split(/(`[^`]*`)/).map((part, at) => at % 2 ? part : part
+    .replace(/<(\/?)([a-zA-Z][\w:-]*)((?:\s[^<>]*)?)\/?>/g, (tag, closing: string, name: string, attributes: string) => closing || HTML.test(name) || /=/.test(attributes) || text.includes(`</${name}>`) ? " " : tag)).join("");
+}
+
+/** What `{@link Vet#visits the visits}` and its like stand for: the label, or else the name as code. */
+function inlineTag(tag: string, inner: string): string {
+  const [, target = "", label = ""] = /^([^\s|(]+(?:\([^)]*\))?)[\s|]*([\s\S]*)$/.exec(inner.trim()) ?? [];
+  if (/^(?:code|literal)$/i.test(tag)) return inner.includes("`") ? inner.trim() : `\`${inner.trim()}\``;
+  const name = target.replace(/^#/, "").replace(/#/g, ".");
+  return label.trim() || (/^https?:/.test(target) || name.includes("`") ? name : `\`${name}\``);
+}
+
 /** Characters nobody can see, other than the ones that end a line or stand for a space. */
 const CONTROLS = /[\u0000-\u0008\u000e-\u001f\u007f]+/g;
 
 /** Plain words from the mark-up used in documents and doc comments: only code spans stay. */
 export function plainWords(text: string): string {
-  return withoutEmphasis(text.slice(0, MAX_PROSE).replace(CONTROLS, "")
+  return withoutEmphasis(withoutTags(text.slice(0, MAX_PROSE).replace(CONTROLS, "")
     .replace(/&(nbsp|amp|lt|gt|quot|#39);/g, (_, entity: string) => ENTITIES[entity]!)
     .replace(/\{?@inheritdoc\}?|<inheritdoc\s*\/>/gi, "")
-    .replace(/\{@(?:link|linkplain|code|literal|see|value)\s+([^}|]+)(?:\|[^}]*)?\}/g, (_, inner: string) => inner.trim())
+    .replace(/\{@(link|linkcode|linkplain|code|literal|see|value)\s+([^{}]+)\}/g, (_, tag: string, inner: string) => inlineTag(tag, inner))
     .replace(/<see(?:also)?\s+cref="(?:[A-Z]:)?([^"]+)"\s*\/?>/g, "$1").replace(/<(?:paramref|typeparamref)\s+name="([^"]+)"\s*\/?>/g, "$1")
-    .replace(/:(?:[a-z]+:)?[a-z]+:`~?([^`<]+?)(?:\s*<[^>]*>)?`/g, "`$1`").replace(/``([^`]+)``/g, "`$1`")
-    .replace(/<\/?[a-zA-Z][^<>]*>/g, " ")
+    .replace(/:(?:[a-z]+:)?[a-z]+:`~?([^`<]+?)(?:\s*<[^>]*>)?`/g, "`$1`").replace(/``([^`]+)``/g, "`$1`"))
     .replace(/\[!\[[^\]]*\](?:\([^)]*\)|\[[^\]]*\])?\](?:\([^)]*\)|\[[^\]]*\])?|!\[[^\]]*\](?:\([^)]*\)|\[[^\]]*\])?/g, " ").replace(/\[([^\]]+)\]\((?:[^()]|\([^()]*\))*\)/g, "$1").replace(/\[([^[\]]+)\]\[[^[\]]*\]/g, "$1").replace(/\[(`[^`]+`|[\w:]+)\]/g, "$1"))
     .replace(/\s+/g, " ").replace(/ (?=[.,;](?: |$))/g, "").trim();
 }
@@ -199,7 +215,8 @@ const ABBREVIATION = /(?:\b(?:e\.g|i\.e|etc|vs|cf|approx|incl|resp|esp|Dr|Mr|Ms|
 export function firstSentence(text: string, max = MAX_DOC): string {
   const words = plainWords(text);
   let end = words.length;
-  for (const match of words.matchAll(/[.!?]["')\]]?(?=\s+["'(`[]?[A-Z0-9`]|$)/g)) {
+  // Whoever starts a comment with a small letter starts its other sentences with one too.
+  for (const match of words.matchAll(/^[a-z]/.test(words) ? /[.!?]["')\]]?(?=\s|$)/g : /[.!?]["')\]]?(?=\s+["'(`[]?[A-Z0-9`]|$)/g)) {
     const upTo = match.index + match[0].length;
     if (upTo < 12 || ABBREVIATION.test(words.slice(0, match.index + 1))) continue;
     end = upTo;

@@ -4,6 +4,7 @@ import { distancesFrom, type Graph } from "./graph.js";
 import { compareText } from "./hash.js";
 import type { LinkFile, Links } from "./link.js";
 import type { DeclaredEntry, Manifest } from "./manifest.js";
+import { talkOf, type Talk } from "./readme.js";
 import type { Resolver } from "./resolve.js";
 import type { EntryPoint, EntryPointKind } from "./types.js";
 
@@ -14,6 +15,8 @@ export interface EntryInput {
   resolver: Resolver;
   manifests: readonly Manifest[];
   repoName: string;
+  /** Text of the README, or "" when there is none. */
+  readme: string;
 }
 
 export const MAX_ENTRIES = 40;
@@ -40,7 +43,8 @@ function lineOf({ analysis }: LinkFile, name: string | undefined): number | unde
 }
 
 /** Best first; at most 40, one per file. */
-export function findEntryPoints({ files, graph, reaches, resolver, manifests, repoName }: EntryInput): EntryPoint[] {
+export function findEntryPoints({ files, graph, reaches, resolver, manifests, repoName, readme }: EntryInput): EntryPoint[] {
+  const talk = talkOf(readme);
   const position = new Map(files.map(({ path }, at) => [path, at]));
   const found: EntryPoint[] = [];
   const add = (path: string | null | undefined, kind: EntryPointKind, name: string, reason: string, line?: number) => {
@@ -148,15 +152,20 @@ export function findEntryPoints({ files, graph, reaches, resolver, manifests, re
 
   // A library in Python, Go, Ruby or Java need not say anywhere which file its users meet first.
   if (!found.some(({ file, kind }) => !isExamplePath(files[file]!.path) && kind !== "script")) {
-    const top = libraryFile(files, graph, manifests, repoName);
+    const top = libraryFile(files, graph, manifests, repoName) ?? likelyFile(files, graph, repoName, talk);
     if (top) add(files[top.file]!.path, "exports", top.name, top.reason, top.line);
   } else if (!found.some(({ kind }) => kind === "exports")) {
-    const top = libraryFile(files, graph, manifests, repoName, true);
+    const top = libraryFile(files, graph, manifests, repoName);
     if (top) add(files[top.file]!.path, "exports", top.name, top.reason, top.line);
   }
 
   const users = files.map(({ path, category, analysis }, at) => analysis.masked && (category === "test" || isExamplePath(path)) ? at : -1).filter((at) => at >= 0);
   const sources = Math.max(1, files.filter(({ path, category }) => category === "source" && !isExamplePath(path)).length);
+  // Of several programs a README names the one to start with before the tools beside it.
+  const [foremost] = found.filter(({ file, kind }) => (kind === "bin" || kind === "main-function") && !isExamplePath(files[file]!.path)).flatMap(({ file, name }) => {
+    const at = talk.code.search(new RegExp(`(?<![\\w-])${name.replace(/[^\w]/g, "\\$&")}(?![\\w-])`));
+    return at < 0 ? [] : [{ file, at }];
+  }).sort((a, b) => a.at - b.at || a.file - b.file);
   const scores = new Map<EntryPoint, number>();
   const measured = new Map<number, number>();
   const connection = (file: number): number => {
@@ -173,7 +182,7 @@ export function findEntryPoints({ files, graph, reaches, resolver, manifests, re
     const depth = path.split("/").length - 1;
     // A Rust crate's `lib.rs` often exists to serve the programs beside it, and those are where things happen.
     const servesPrograms = entry.kind === "exports" && baseName(path) === "lib.rs" && found.some((other) => other.kind === "bin" && directoryOf(files[other.file]!.path).startsWith(directoryOf(path)));
-    scores.set(entry, BASE[entry.kind] - (servesPrograms ? 25 : 0) + (/^(?:server|app|daemon)$/i.test(stem(path)) ? 4 : 0) - 2 * Math.min(depth, 8) + connection(entry.file) - (category !== "source" || isExamplePath(path) ? 60 : 0) - (/(?:^|\/)(?:scripts?|tools?|hack|ci|bench\w*|dev)\//i.test(path) ? 20 : 0));
+    scores.set(entry, BASE[entry.kind] + (entry.file === foremost?.file ? 8 : 0) - (servesPrograms ? 25 : 0) + (/^(?:server|app|daemon)$/i.test(stem(path)) ? 4 : 0) - 2 * Math.min(depth, 8) + connection(entry.file) - (category !== "source" || isExamplePath(path) ? 60 : 0) - (/(?:^|\/)(?:scripts?|tools?|hack|ci|bench\w*|dev)\//i.test(path) ? 20 : 0));
   }
   const best = new Map<number, EntryPoint>();
   for (const entry of [...found].sort((a, b) => scores.get(b)! - scores.get(a)! || compareText(files[a.file]!.path, files[b.file]!.path) || compareText(a.name, b.name))) {
@@ -192,10 +201,14 @@ export function findEntryPoints({ files, graph, reaches, resolver, manifests, re
   return [...best.values()].sort((a, b) => scores.get(b)! - scores.get(a)!).slice(0, MAX_ENTRIES);
 }
 
-/** The file a library's users meet first, where no manifest names it. */
-function libraryFile(files: readonly LinkFile[], graph: Graph, manifests: readonly Manifest[], repoName: string, onlyCertain = false): { file: number; name: string; reason: string; line?: number } | null {
-  const plain = (text: string) => text.toLowerCase().replace(/[^a-z\d]/g, "");
-  const candidates = files.map((file, at) => ({ ...file, at })).filter(({ path, category, analysis }) => category === "source" && !isExamplePath(path) && analysis.masked !== "");
+interface LibraryFile { file: number; name: string; reason: string; line?: number }
+
+const plain = (text: string) => text.toLowerCase().replace(/[^a-z\d]/g, "");
+const candidatesOf = (files: readonly LinkFile[]) => files.map((file, at) => ({ ...file, at })).filter(({ path, category, analysis }) => category === "source" && !isExamplePath(path) && analysis.masked !== "");
+
+/** The file a library's users meet first, where its language settles that and no manifest does. */
+function libraryFile(files: readonly LinkFile[], graph: Graph, manifests: readonly Manifest[], repoName: string): LibraryFile | null {
+  const candidates = candidatesOf(files);
   const python = candidates.filter(({ path }) => baseName(path) === "__init__.py" && !files.some((other) => other.path === `${directoryOf(directoryOf(path))}/__init__.py`) && !/(?:^|\/)(?:docs?|scripts?)\//.test(path))
     .sort((a, b) => b.analysis.facts.imports.length - a.analysis.facts.imports.length || compareText(a.path, b.path))[0];
   if (python && (python.analysis.facts.imports.length || python.analysis.facts.symbols.length)) {
@@ -209,10 +222,20 @@ function libraryFile(files: readonly LinkFile[], graph: Graph, manifests: readon
     const [first] = here.sort((a, b) => Number(Boolean(b.analysis.facts.summary)) - Number(Boolean(a.analysis.facts.summary)) || Number(plain(stem(b.path)) === plain(name)) - Number(plain(stem(a.path)) === plain(name)) || graph[b.at]!.length - graph[a.at]!.length || a.at - b.at);
     if (first) return { file: first.at, name, reason: `Programs that import ${code(module.name!)} use the ${code(name)} package, which this file introduces.` };
   }
-  if (onlyCertain) return null;
-  // Failing all else: a file named after the project, or the one that draws on the most of the rest.
+  return null;
+}
+
+/** Where to start when nothing says so: with what the README shows, in a file named after the project, or in the one that draws on the most of the rest. */
+function likelyFile(files: readonly LinkFile[], graph: Graph, repoName: string, { names }: Talk): LibraryFile | null {
+  const candidates = candidatesOf(files);
+  const isNamed = ({ path }: LinkFile) => plain(stem(path)) === plain(repoName);
   const reach = new Map(candidates.map(({ at }) => [at, distancesFrom(graph, at).size]));
-  const named = candidates.filter(({ path }) => plain(stem(path)) === plain(repoName));
+  const [shown] = candidates.some(isNamed) ? [] : candidates.flatMap(({ at, analysis }) => {
+    const known = analysis.facts.symbols.filter(({ name, exported, kind }) => exported && kind !== "heading" && name.length > 3 && names.has(name)).sort((a, b) => Number(Boolean(a.parent)) - Number(Boolean(b.parent)) || names.get(b.name)! - names.get(a.name)! || a.line - b.line);
+    return known.length ? [{ at, first: known[0]!, count: [...new Set(known.map(({ name }) => name))].reduce((sum, name) => sum + names.get(name)!, 0) }] : [];
+  }).filter(({ count }) => count > 2).sort((a, b) => b.count * Math.sqrt(reach.get(b.at)!) - a.count * Math.sqrt(reach.get(a.at)!) || a.at - b.at);
+  if (shown) return { file: shown.at, name: stem(files[shown.at]!.path), reason: `The README shows how to use ${code(shown.first.name)}, which this file declares.`, line: shown.first.line };
+  const named = candidates.filter(isNamed);
   const [first] = (named.length ? named : candidates).sort((a, b) => reach.get(b.at)! - reach.get(a.at)! || graph[b.at]!.length - graph[a.at]!.length || a.path.length - b.path.length || a.at - b.at);
   if (!first) return null;
   return { file: first.at, name: stem(first.path), reason: named.length ? "The file named after the project is where its users start." : "No file declares a start; this one draws on more of the rest than any other." };

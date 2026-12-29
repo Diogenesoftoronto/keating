@@ -80,7 +80,7 @@ export function readRoles({ activity, changes, history, index, people, root, sea
       const own = of(one);
       const roles: StoryRole[] = [];
       if (one.kind === "person") {
-        // Where the forge names nobody, whoever makes most of a year's changes, puts out its versions or takes in the work of others looks after it.
+        // Where nobody is named, whoever makes most of a year's changes, puts out its versions or takes in the work of others looks after it.
         const carried = [...own.years].some(([year, count]) => count >= 8 && count >= yearly.get(year)! * 0.3);
         const isKeeper = isNamed || (keepers ? keepers.has(one) : carried || own.took >= 10 || (releasers.get(one) ?? 0) >= 2);
         if (starters.includes(one)) roles.push("started");

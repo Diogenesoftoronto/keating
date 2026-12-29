@@ -47,7 +47,7 @@ export const ANALYSED_LANGUAGES = [
   "typescript", "javascript", "vue", "svelte", "astro", "python", "go", "rust", "java", "kotlin", "c", "cpp", "csharp", "ruby", "php", "swift", "shell", "markdown",
 ] as const;
 
-const PROGRAMMING_LANGUAGES = new Set<string>([
+export const PROGRAMMING_LANGUAGES: ReadonlySet<string> = new Set<string>([
   ...ANALYSED_LANGUAGES.filter((language) => language !== "markdown"),
   "template", "sql", "graphql", "protobuf", "prisma", "lua", "dart", "scala", "elixir", "erlang", "haskell",
   "ocaml", "clojure", "zig", "nim", "julia", "r", "perl", "objective-c", "terraform", "groovy", "powershell",
@@ -161,7 +161,8 @@ export function languageOfShebang(text: string): string | null {
 export function isExamplePath(path: string): boolean {
   // Below `src/main/java` the directories spell a package name, such as `org.springframework.samples`.
   const directories = path.toLowerCase().replace(/((?:^|\/)src\/\w+\/(?:java|kotlin|scala|groovy)\/).*/, "$1").split("/").slice(0, -1);
-  return directories.some((segment) => EXAMPLE_SEGMENTS.has(segment.replace(/^_+/, "")) || /[\s_.-](?:examples?|samples?|demos?)$|^(?:examples?|samples?|demos?)[\s_-](?:apps?|projects?|code)$/.test(segment));
+  // A benchmark lying at the very top measures the project; one among the sources may be what the project does.
+  return /^bench(?:mark)?s?(?:[_-][^/]*)?\.\w+$/i.test(path) || directories.some((segment) => EXAMPLE_SEGMENTS.has(segment.replace(/^_+/, "")) || /[\s_.-](?:examples?|samples?|demos?)$|^(?:examples?|samples?|demos?)[\s_-](?:apps?|projects?|code)$/.test(segment));
 }
 
 /**
@@ -183,7 +184,8 @@ export function classifyPath(path: string): PathClass {
   if (BINARY_EXTENSIONS.has(extension) || name === ".ds_store") return { category: "binary", language: null };
   if (ASSET_EXTENSIONS.has(extension)) return { category: "asset", language: null };
 
-  const inTests = directories.some((segment) => TEST_SEGMENTS.has(segment));
+  // `test-d` holds tests of types, and `tests-` begins the name of nothing that a project is made of.
+  const inTests = directories.some((segment) => TEST_SEGMENTS.has(segment) || /^(?:tests[_-].+|test-d|type-tests)$/.test(segment));
   const isCode = language !== null && PROGRAMMING_LANGUAGES.has(language);
   if (DOC_NAMES.test(name) && !isCode) return { category: "docs", language: language ?? "text" };
   if (isCode && (inTests || TEST_FILE.test(path))) return { category: "test", language };
