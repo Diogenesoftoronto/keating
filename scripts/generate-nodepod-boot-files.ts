@@ -128,6 +128,10 @@ const EXCLUDE_PATTERNS = [
   // the sandbox, and the analysers of its languages are too large for the same budget.
   /^shared\/codebase\//,
   /^src\/core\/codebase(?:-\w+)?\.ts$/,
+  // Repositories, papers, courses made from them and the arcade have pages of their own, which
+  // read their files, keep their progress and draw. The sandbox opens none of them.
+  /^shared\/papers\//,
+  /^web\/src\/keating\/(?:codebase|papers|documents|self-paced|arcade)\//,
 ];
 
 async function* walkDir(dir: string): AsyncGenerator<string> {
