@@ -37,6 +37,14 @@ describe("a problem", () => {
   });
 });
 
+describe("a reason", () => {
+  test("is not a pointer to where it was discussed", () => {
+    const { problem, reasons } = why("Keep lists as they are\n\nMajor discussion of the issue is in #248.\n\nPeople expect the same list back, because that is what every other library does.");
+    expect(problem).toBeNull();
+    expect(reasons.flatMap(({ quotes }) => quotes.map(({ text }) => text))).toEqual(["People expect the same list back, because that is what every other library does."]);
+  });
+});
+
 describe("an alternative", () => {
   test.each([
     "We considered a second connection, but it would have doubled the load.",

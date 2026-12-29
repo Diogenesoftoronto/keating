@@ -2,63 +2,49 @@
   {
     "slug": "learning-with-keating",
     "title": "Learn with Keating",
-    "description": "Turn a topic into a lesson, explain your thinking, and decide what to practice next.",
+    "description": "Turn a question into a lesson, explain what you think, and tell Keating what helps you.",
     "group": "Learning",
     "sections": [
       {
-        "heading": "Start with something you want to be able to do",
+        "heading": "Begin with something you want to be able to do",
         "paragraphs": [
-          "Open chat and describe your goal, what you already know, and where you get stuck. A concrete goal gives Keating more to work with than a subject name alone. You can ask for an explanation, a lesson plan, a concept map, a quiz, or flashcards in ordinary language.",
-          "For example: I understand fractions, but I get lost when solving equations. Help me solve a simple equation, then give me a new one to try without showing the answer."
+          "Say what you want to be able to do, what you know already, and where you get stuck. That gives Keating more to work with than the name of a subject.",
+          "For example: I understand fractions, but I get lost when I solve equations. Help me solve a simple one, then give me a new one to try, without the answer.",
+          "You can ask for an explanation, a plan, a map of how ideas connect, a quiz or flashcards, all in ordinary words."
         ],
         "links": [
           {
-            "label": "Open Keating chat",
+            "label": "Open the chat",
             "href": "https://chat.keating.help/"
+          },
+          {
+            "label": "Learn a codebase instead",
+            "href": "/learn-a-codebase/"
+          },
+          {
+            "label": "Read a paper instead",
+            "href": "/read-a-paper/"
           }
         ]
       },
       {
-        "heading": "Choose a useful first prompt",
+        "heading": "Questions that work well",
         "paragraphs": [
-          "Copy one of these examples into chat and replace the subject with your own. They are starting points for a conversation; the response depends on your selected model."
+          "Copy one and put your own subject in it. What comes back depends on the model you use."
         ],
         "bullets": [
-          "Learn: Teach me supply and demand using a familiar example. Ask me to predict what happens before explaining it.",
-          "Plan: Plan four weeks of beginner machine learning study. Ask about my available time and maths background first.",
-          "Map: Show me how probability, statistics, and linear algebra connect in data science.",
-          "Explain back: Ask me to explain async/await from scratch, then help me find gaps in my explanation.",
-          "Create practice: Make flashcards for the Spanish verb forms I keep confusing."
+          "Learn: Teach me supply and demand with a familiar example. Ask me what I think will happen before you explain it.",
+          "Plan: Plan four weeks of beginner machine learning. Ask first how much time I have and what mathematics I know.",
+          "Map: Show me how probability, statistics and linear algebra connect in data science.",
+          "Explain back: Ask me to explain async and await from the beginning, then help me find the gaps.",
+          "Practice: Make flashcards for the Spanish verb forms I keep confusing."
         ]
       },
       {
-        "heading": "Work through the question before moving on",
-        "screenshots": [
-          {
-            "src": "/assets/screenshots/classroom-openui.png",
-            "alt": "A tutor reply with a two-choice quick check about recursive calls.",
-            "caption": "A scripted tutor asks for a prediction in Chat before explaining how a call returns.",
-            "width": 1280,
-            "height": 800
-          }
-        ],
+        "heading": "Work through the question",
         "paragraphs": [
-          "When Keating presents an interactive question, answer in that activity. A single question uses Send answer; a grouped check ends with Finish check. Explain the step you are unsure about instead of guessing what the tutor wants to hear.",
-          "If the explanation moves too quickly, ask for one smaller step, a different example, or a hint. If it feels familiar, ask for a new case that changes an assumption. Finish by explaining the idea without looking back, then compare your explanation with the lesson."
-        ],
-        "links": [
-          {
-            "label": "Use quizzes and practice",
-            "href": "/quizzes-and-practice/"
-          },
-          {
-            "label": "Review a saved lesson",
-            "href": "/sessions-and-review/"
-          },
-          {
-            "label": "Walkthrough chapters · Make a prediction",
-            "href": "https://keating.help/landing/walkthroughs/lesson-in-chat.html#lesson-in-chat-step-predict"
-          }
+          "When a reply holds a question, answer inside it. One question ends with Send answer, and a group of them with Finish check. Say which step you are unsure of. That helps more than a guess at what the tutor wants to hear.",
+          "If it goes too fast, ask for a smaller step, another example or a hint. If it feels familiar, ask for a case where something is different. At the end, explain the idea without looking back, and compare what you wrote with the lesson."
         ],
         "videos": [
           {
@@ -66,54 +52,75 @@
             "poster": "/assets/tapes/posters/lesson-in-chat.jpg",
             "captions": "/assets/tapes/captions/lesson-in-chat.vtt",
             "title": "A lesson in chat",
-            "caption": "Watch Alex answer a quick check, rate flashcard recall, run a countdown and retry a reply from the scripted demo tutor."
+            "caption": "Alex, a made-up learner, answers a quick check, rates flashcards and retries a reply. The tutor's replies are scripted. Recorded in November 2026. The bar above the chat has changed since."
           }
-        ]
-      },
-      {
-        "heading": "Tell Keating what helps you learn",
-        "screenshots": [
-          {
-            "src": "/assets/screenshots/settings-learning-about-you.png",
-            "alt": "What Keating is told appears beside the Teaching preferences in Your profile.",
-            "caption": "Review the context that accompanies tutor requests before you save your profile.",
-            "width": 1280,
-            "height": 800
-          },
-          {
-            "src": "/assets/screenshots/current-public-profile-preview.png",
-            "alt": "The signed-out public profile editor shows Alex’s draft and the sign-in notice.",
-            "caption": "You can preview changes before signing in. Sign in before leaving to keep them.",
-            "width": 1280,
-            "height": 800
-          }
-        ],
-        "paragraphs": [
-          "Open Settings, choose Learning, and open Your profile. Add useful context such as your goals, prior knowledge, preferred examples, languages, or accessibility needs, then choose Save profile. The saved setting lives in this browser and applies to the current conversation on your next message and to new sessions.",
-          "Within Your profile, open Teaching to choose how Keating helps when you get stuck. Expand What Keating is told before saving to see the context Keating uses."
         ],
         "links": [
           {
-            "label": "Use voice and attachments",
-            "href": "/voice-and-attachments/"
-          }
-        ],
-        "videos": [
+            "label": "Use quizzes and practice",
+            "href": "/quizzes-and-practice/"
+          },
           {
-            "src": "/assets/tapes/profile.mp4",
-            "poster": "/assets/tapes/posters/profile.jpg",
-            "captions": "/assets/tapes/captions/profile.vtt",
-            "title": "Set your learning preferences",
-            "caption": "Choose a teaching preference and read the tutor context. See how the separate public-profile preview looks without publishing."
+            "label": "Go back to a saved lesson",
+            "href": "/sessions-and-review/"
           }
         ]
       },
       {
-        "heading": "Check what the feedback actually establishes",
+        "heading": "Tell Keating what helps you",
         "paragraphs": [
-          "A tutor explanation or model verdict is feedback to examine. Ask which step supports the conclusion and try the problem yourself. A generated answer key, a model review, and an independently computed mathematical result provide different kinds of evidence.",
-          "Some structured arithmetic and linear-equation answers can be checked by a separate exact calculator. Other mathematics can continue through the lesson and receive model feedback with the label Not independently checked. That label means the independent checker did not establish the result; it does not by itself mean your answer is wrong.",
-          "After a useful session, return later and try a fresh problem without the explanation in front of you. An encouraging response or a high quiz score alone does not establish that you will retain the idea or apply it elsewhere."
+          "Open Settings → Learning → Your profile. Write down your goals, what you know, the kind of examples you like, your languages, and what makes reading easier for you. Under Teaching you choose what Keating does when you are stuck. Choose Save profile, and it holds from your next message on.",
+          "What Keating is told shows how your profile reads to the tutor. On a phone you open it first. Show exactly what is sent prints the text itself.",
+          "Keating also remembers what you say about yourself in a chat. Ask what it has noted about you. Clear profile forgets those notes together with your profile. Your answers and reviews stay."
+        ],
+        "screenshots": [
+          {
+            "src": "/assets/screenshots/settings-profile.png",
+            "alt": "Your profile in Settings, with the Teaching choices at the left and What Keating is told beside them.",
+            "caption": "Your profile, and how it reads to the tutor.",
+            "width": 1236,
+            "height": 850
+          }
+        ]
+      },
+      {
+        "heading": "Know what goes to the tutor",
+        "paragraphs": [
+          "At the start of each session the model you use as tutor gets your profile and the learning record in this browser: your goals, topics, answers, quiz results, card reviews and decks. That is how it can begin where you are.",
+          "If you want a session without that, use another browser profile, or a model on your own device."
+        ],
+        "links": [
+          {
+            "label": "What leaves your device",
+            "href": "/privacy-and-data/"
+          },
+          {
+            "label": "Prepare an offline tutor",
+            "href": "/offline-tutor/"
+          }
+        ]
+      },
+      {
+        "heading": "Show your profile to others, if you want",
+        "paragraphs": [
+          "The public profile is a page of its own, and it is empty until you fill it. Sign in to Not Organic, then open Settings → Models and connections → Your account → Public learning profile. You see how it looks before anything is published."
+        ],
+        "screenshots": [
+          {
+            "src": "/assets/screenshots/current-public-profile-preview.png",
+            "alt": "The editor of the public profile, with the draft of a made-up learner and the notice to sign in.",
+            "caption": "A draft, before signing in. Sign in before you leave the page, or it is lost.",
+            "width": 1280,
+            "height": 800
+          }
+        ]
+      },
+      {
+        "heading": "Read the feedback with care",
+        "paragraphs": [
+          "An explanation or a mark from a model is something to look into. Ask which step supports it, and try the problem yourself.",
+          "Some arithmetic and simple equations are also checked by a calculator that is no model. When it could not check something, the answer says Not independently checked. That does not mean your answer is wrong.",
+          "A kind reply or a high score shows how one session went. To find out what stayed with you, come back another day and try a new problem without the explanation in front of you."
         ],
         "links": [
           {
@@ -127,113 +134,198 @@
   {
     "slug": "quizzes-and-practice",
     "title": "Use quizzes and practice",
-    "description": "Answer interactive questions, interpret grading, and use flashcards for honest recall practice.",
+    "description": "Answer a quiz, read its result, take an exam, and rate flashcards by what you remembered.",
     "group": "Learning",
     "sections": [
       {
-        "heading": "Ask for practice that targets a gap",
+        "heading": "Ask for practice",
         "paragraphs": [
-          "Tell Keating the topic and what you want to test. For example: Quiz me on the Krebs cycle. Ask questions that test deeper understanding, then help me revisit the parts I miss. For a shorter check, ask one question at a time and explain your reasoning.",
-          "Questions may ask you to choose an answer, choose several answers, fill blanks, arrange items, or write an explanation. Follow the instructions on the current activity; a text explanation needs different review from a choice with a supplied answer key."
-        ],
-        "videos": [
-          {
-            "src": "/assets/tapes/lesson-in-chat.mp4",
-            "poster": "/assets/tapes/posters/lesson-in-chat.jpg",
-            "captions": "/assets/tapes/captions/lesson-in-chat.vtt",
-            "title": "Try a quick check in chat",
-            "caption": "Alex makes a prediction and tries the check again after a hint from the scripted demo tutor."
-          }
-        ],
-        "screenshots": [
-          {
-            "src": "/assets/screenshots/current-learner-response.png",
-            "alt": "Your response in the chat transcript shows the answer submitted to the recursion check.",
-            "caption": "After you choose Finish check, your answer appears in the conversation.",
-            "width": 1280,
-            "height": 800
-          }
+          "Say what you want to test and how. For example: Quiz me on the Krebs cycle. Ask questions that test whether I understand it, then help me with the ones I miss.",
+          "A question may ask you to choose one or several answers, fill in blanks, put things in order, mark a passage or explain in your own words. If you want a short check, ask for one question at a time."
         ]
       },
       {
-        "heading": "Answer, flag, and review before submitting",
+        "heading": "Answer the questions",
         "paragraphs": [
-          "In an interactive chat quiz, use Next to move forward and Previous question to return. Flag for review marks a question you want to revisit. Skip records that you are leaving it unanswered. Review opens the answer list, where you can return to a question before choosing Submit quiz.",
-          "Answer or skip every question to submit. If the quiz has a timer, running out of time advances to the next question and keeps the answer already entered. You can return and answer the timed-out question. A Quick marker describes timing; accuracy is scored separately."
-        ]
-      },
-      {
-        "heading": "Read the score and the grading status together",
-        "paragraphs": [
-          "Questions with a usable objective check can be scored immediately. Open-ended answers wait for the tutor model to grade them. Awaiting your teacher's review and awaiting grading refer to this pending model feedback; they do not mean a human teacher has reviewed your work.",
-          "The summary counts answers that have been scored and keeps pending answers separate until a grade arrives. Open Your answers to revisit what you submitted. If feedback is unclear, ask Keating to explain the specific step behind its correct, partial, or incorrect verdict."
+          "In a quiz, choose an answer and press Check. You see at once whether it is right, and why. The button then says Next, and on the last question Review. An answer in your own words has no Check: the tutor marks it after you hand the quiz in.",
+          "Previous question takes you back, and Flag for review marks a question you want to see again. Skip leaves one out. Review lists all of them before you choose Submit quiz.",
+          "Each question has two minutes, unless the tutor sets another limit. When they are over, the quiz goes on to the next question and keeps what you had entered. You can still go back and answer. If you would rather not be timed, ask for an untimed quiz."
         ],
         "screenshots": [
           {
-            "src": "/assets/screenshots/current-quiz-graded.png",
-            "alt": "Quiz with completed grading and feedback.",
-            "caption": "Current component capture with authored fixture data (2026-10-01). A graded quiz displays feedback alongside the learner response.",
-            "width": 1062,
-            "height": 907
+            "src": "/assets/screenshots/quiz-check.png",
+            "alt": "A question about percentages in a chat. The chosen answer is marked Correct, with the reason below it and the button Next.",
+            "caption": "Check says whether it is right, and why.",
+            "width": 780,
+            "height": 512
           }
         ]
       },
       {
-        "heading": "Understand independently checked maths",
+        "heading": "Use the keyboard",
         "paragraphs": [
-          "For supported structured arithmetic and single-variable linear equations, Keating can compute an exact result separately from the model and compare your numeric answer with it. This checks the represented problem and final answer; it does not independently verify every explanation or proof in the conversation.",
-          "If a problem or answer format is outside the checker's supported range, continue answering normally. Unsupported maths may receive a model verdict while keeping Not independently checked beside it. An unsupported check is not an automatic incorrect answer.",
-          "For a supported numeric problem, try a plain number or fraction if your answer was not understood. For a proof, a more general equation, or another unsupported problem, include your reasoning and ask for model review. Keep the distinction between that feedback and independent verification visible."
+          "In a quiz, a letter or a digit chooses an answer, Enter presses Check or Next, and the left and right arrows move between questions.",
+          "With flashcards, Space turns the card and 1 to 4 rate it. In Coming up on a touch screen, swipe left for Again, down for Hard, right for Good and up for Easy."
         ]
       },
       {
-        "heading": "Rate flashcards by what you recalled",
+        "heading": "Read the result",
         "paragraphs": [
-          "Try to recall the answer before choosing Reveal answer or turning the card over. Then choose Again if you missed it, Hard if recall was strained, Good if you recalled it, or Easy if it was immediate. Your rating helps schedule the card's next review.",
-          "Use Coming up to find cards that are due. Start due review works through due cards, while Review this deck focuses on one deck. Rate the recall you actually managed, rather than how familiar the answer looks after revealing it."
+          "The result says how many of the questions are scored and lists the ones to look at again. Review and its number opens just those. All answers shows everything you handed in.",
+          "Each answer is Correct, Partly or Not quite. Partly counts as half, and a skipped question as nothing. If a mark is not clear, ask Keating about the step behind it.",
+          "Awaiting your teacher's review means that the tutor model has not marked an answer yet. No person looks at it. Answers that wait are left out of the score until they are marked."
+        ],
+        "screenshots": [
+          {
+            "src": "/assets/screenshots/quiz-result.png",
+            "alt": "The result of a quiz: how many questions are scored, the ones to look at again, and the buttons All answers and Review.",
+            "caption": "The result begins with the questions worth another look.",
+            "width": 780,
+            "height": 550
+          }
+        ]
+      },
+      {
+        "heading": "Take an exam",
+        "paragraphs": [
+          "Ask for an exam when you want more than a quiz. It has at least 20 questions and one clock for all of them, usually 30 minutes. The clock starts when you choose Start exam.",
+          "When the time is over, your answers are locked. Look at them and choose Submit exam."
+        ]
+      },
+      {
+        "heading": "Know what was checked, and by whom",
+        "paragraphs": [
+          "A choice, a blank or an order is marked by its answer key. For arithmetic and simple equations with one unknown, Keating also computes the result itself, apart from the model, and compares it with yours.",
+          "Everything else is marked by a model. In mathematics such an answer carries the words Not independently checked. A proof or a longer problem always does, so write down your reasoning and ask about the step you doubt."
+        ]
+      },
+      {
+        "heading": "Rate flashcards by what you remembered",
+        "paragraphs": [
+          "Try to remember the answer before you turn the card. Then choose Again if you missed it, Hard if it took effort, Good if you had it, and Easy if it came at once. Each button says when the card comes back. Rate what you managed, not how familiar the answer looks once you see it.",
+          "In a chat, go through the whole deck. Its ratings are saved when you rate the last card, and only then does the deck appear in Coming up. In Coming up every rating is saved at once, and a card you rated Again returns once more before the round ends."
+        ],
+        "screenshots": [
+          {
+            "src": "/assets/screenshots/flashcard-review.png",
+            "alt": "A flashcard with its answer shown and the buttons Again, Hard, Good and Easy, each with the time until the card returns.",
+            "caption": "Four ratings, each with the day the card comes back.",
+            "width": 1000,
+            "height": 820
+          }
+        ]
+      },
+      {
+        "heading": "Find what is due",
+        "paragraphs": [
+          "Coming up, in the chat's More menu, lists the cards that are due. They come from your chats, from repositories, and from what you missed in a game. Start due review goes through all of them, and Review this deck takes one deck.",
+          "Tasks from your sessions that are still open stand there too."
         ],
         "links": [
           {
             "label": "Plan your next review",
             "href": "/sessions-and-review/"
-          }
-        ],
-        "screenshots": [
-          {
-            "src": "/assets/screenshots/current-flashcard-review.png",
-            "alt": "The desktop inline card has a revealed answer and recall rating buttons.",
-            "caption": "Reveal a card in Chat and rate how well you remembered the answer.",
-            "width": 1280,
-            "height": 800
           },
           {
-            "src": "/assets/screenshots/current-flashcard-mobile.png",
-            "alt": "The answer and recall ratings on a flashcard in narrow Chat.",
-            "caption": "Reveal the card’s answer, then estimate how well you recalled it.",
-            "width": 390,
-            "height": 844
-          }
-        ],
-        "videos": [
-          {
-            "src": "/assets/tapes/activity-and-benchmark.mp4",
-            "poster": "/assets/tapes/posters/activity-and-benchmark.jpg",
-            "captions": "/assets/tapes/captions/activity-and-benchmark.vtt",
-            "title": "Find cards that are due",
-            "caption": "Open Coming up, reveal a sample card, and rate your recall. The same walkthrough also shows the private benchmark case bank."
+            "label": "Play games made from your lesson",
+            "href": "/study-games/"
           }
         ]
       },
       {
-        "heading": "Recover a quiz or answer that did not save",
+        "heading": "When something was not saved",
         "paragraphs": [
-          "If completion could not be delivered, the activity may offer Retry save quiz, Retry save answers, or Retry save deck. Use the retry control after restoring the connection or provider access. Keep the activity open while recovering the saved attempt.",
-          "If the activity itself cannot be displayed, use Retry interaction when offered. You can also tell Keating which question failed and ask for a simpler presentation. A broken activity display or a pending grade does not establish that your answer was incorrect."
+          "If a finished activity could not be saved, it offers Retry save quiz, Retry save answers or Retry save deck. Keep it open until that worked.",
+          "If an activity cannot be shown, choose Retry interaction, or tell Keating which question failed and ask for it as plain text. Neither means that your answer was wrong."
         ],
         "links": [
           {
-            "label": "Troubleshoot connection and saving problems",
+            "label": "Trouble with saving and connections",
             "href": "/troubleshooting/"
+          }
+        ]
+      }
+    ]
+  },
+  {
+    "slug": "self-paced-courses",
+    "title": "Take a course at your own pace",
+    "navTitle": "Courses at your own pace",
+    "description": "Name a paper, a topic or a repository and a goal. Keating drafts a short course, and you decide what is in it.",
+    "group": "Learning",
+    "sections": [
+      {
+        "heading": "Start a course",
+        "paragraphs": [
+          "Go to https://chat.keating.help/learn, or choose Study it at your own pace at the foot of the Courses page. Write the name of a paper or a topic, and what you want to be able to do in the end. Say what you know already, so that the course does not begin with it.",
+          "For example: the paper Attention Is All You Need, with the goal: write one attention head and explain why it is scaled.",
+          "Keating does not open the link of a paper here. Paste the text you want to study under Text to study from. The questions are then made from those passages and show them. Without a text the course rests on what the model knows about the source, and each activity says so."
+        ],
+        "links": [
+          {
+            "label": "Open your courses",
+            "href": "https://chat.keating.help/learn"
+          },
+          {
+            "label": "Read the paper itself in Keating",
+            "href": "/read-a-paper/"
+          }
+        ]
+      },
+      {
+        "heading": "Start from a repository",
+        "paragraphs": [
+          "Paste a link to a repository on GitHub, Tangled or Radicle, and Open its course takes you to the course of the whole project.",
+          "If that repository is already on your device, you can also say what you want to do with the code, for example: add a middleware and know what else it touches. Keating then drafts a short course toward that from the copy you have."
+        ],
+        "links": [
+          {
+            "label": "Take the course in a codebase",
+            "href": "/codebase-course/"
+          }
+        ]
+      },
+      {
+        "heading": "Look at the plan first",
+        "paragraphs": [
+          "Draft a plan gives you between three and twelve activities, each with its purpose and the part of the source it comes from. Nothing else is prepared until you agree.",
+          "Choose I already know this to leave an activity out, and Bring back to take it in again. Then choose Approve and start preparing. The last activity cannot be left out, because it is the one that finishes the course."
+        ]
+      },
+      {
+        "heading": "Work through it",
+        "paragraphs": [
+          "Keating prepares the activities while the page of the course is open. You can begin with the first one that is ready. If you leave, preparation goes on when you come back."
+        ],
+        "bullets": [
+          "Learn: read the explanation and choose Mark as read.",
+          "Practice: answer two questions correctly without the hint and without the notes in view.",
+          "Recall: the same from memory, at least 12 hours after the work it returns to.",
+          "Apply: solve two new problems without help."
+        ]
+      },
+      {
+        "heading": "Know what an answer counts as",
+        "paragraphs": [
+          "Most questions have an answer key. You see at once whether you were right, with the passage or the lines that settle it.",
+          "For an answer in your own words, Keating shows what a good answer contains, once you have written yours. You can compare the two yourself. That is practice, and it counts as answered with help. A model may read your answer too. Its mark counts only when that model was tested on such answers. Otherwise Keating says that it is a guess.",
+          "You can open the notes or a hint at any time. An answer given with them in view, or soon after, is kept as answered with help and does not finish the activity. Ask other questions gets you new ones."
+        ]
+      },
+      {
+        "heading": "Keep the cost in view",
+        "paragraphs": [
+          "The course is written by the model of your chat. Preparation stops at 60,000 tokens and asks before it uses more. You can pause it or stop it at any time.",
+          "Your courses stay in the browser where you made them. Download as Markdown, in the More menu of a course, gives you a copy with the plan, the texts and your answers."
+        ],
+        "links": [
+          {
+            "label": "Models and what they cost",
+            "href": "/choose-a-model/"
+          },
+          {
+            "label": "Courses with a teacher or a group",
+            "href": "/courses-and-sharing/"
           }
         ]
       }
@@ -242,23 +334,22 @@
   {
     "slug": "courses-and-sharing",
     "title": "Work with courses and sharing",
-    "description": "Find course work, save submissions, invite collaborators, and choose between shared study rooms and private continuations.",
+    "description": "Follow or teach a course, hand in work, invite people with the right role, and share a session as a link.",
     "group": "Learning",
     "sections": [
       {
-        "heading": "Open a course workspace",
+        "heading": "Open a course",
         "paragraphs": [
-          "Courses brings lessons, source material, practice, notes, and assignments together. Open an existing course or follow the invitation link supplied by its organiser. Which editing and collaboration controls you see depends on your course role and permissions.",
-          "If an access screen appears, read its message. Retry course access checks a failed connection again; Check account is shown when account access is needed. Hosted course workspaces may be unavailable in the running deployment. These controls do not establish that a hosted subscription is available to buy."
+          "Courses, in the chat's More menu, holds the courses you follow or teach. Each one keeps its lessons, sources, notes, cards and assignments in one place. If somebody invited you, open their link. You need a Not Organic account to accept.",
+          "What you can change depends on your role in the course. If the page says that access could not be checked, Retry course access tries again, and Check account opens your account."
         ],
-        "links": [
+        "screenshots": [
           {
-            "label": "Open Courses",
-            "href": "https://chat.keating.help/courses"
-          },
-          {
-            "label": "Walkthrough chapters · Post a lesson comment",
-            "href": "https://keating.help/landing/walkthroughs/courses.html#courses-step-discussion"
+            "src": "/assets/screenshots/current-course-sticky-tabs.png",
+            "alt": "A lesson in a course, with the outline at the left and the tabs of the lesson above it.",
+            "caption": "A lesson, with the outline of the course beside it.",
+            "width": 390,
+            "height": 844
           }
         ],
         "videos": [
@@ -267,109 +358,93 @@
             "poster": "/assets/tapes/posters/courses.jpg",
             "captions": "/assets/tapes/captions/courses.vtt",
             "title": "Build and use a course",
-            "caption": "Create a blank course, then use a sample outline to read a lesson, mark it complete, comment, and inspect the owner-entered work."
+            "caption": "Alex, a made-up teacher, assembles a course and opens it as a learner would. Recorded in November 2026."
           }
-        ],
-        "screenshots": [
-          {
-            "src": "/assets/screenshots/current-course-sticky-tabs.png",
-            "alt": "The Read, Discuss, Review and Build tabs stay at the top when Lesson complete appears at the bottom.",
-            "caption": "After marking a lesson complete, use the tabs at the top to switch to Discuss or Review.",
-            "width": 390,
-            "height": 844
-          }
-        ]
-      },
-      {
-        "heading": "Use a course to organise repeated study",
-        "screenshots": [
-          {
-            "src": "/assets/screenshots/surface-course-builder.png",
-            "alt": "The course assembler with title, description and available building blocks.",
-            "caption": "Use Or assemble manually to open the assembler and choose how to start the course.",
-            "width": 1280,
-            "height": 800
-          }
-        ],
-        "paragraphs": [
-          "Select a lesson in the course workspace to read its material and work with the practice or assignments attached to it. Check the task instructions, deliverables, and any opening or due dates before beginning. Keep a question tied to the lesson specific: ask about the passage or step that is blocking you.",
-          "When creating a course, give it a concrete learning goal and a manageable scope. The New course builder is a starting point for assembling material you can return to. Review generated lessons and questions for accuracy and fit before inviting other people to rely on them."
-        ]
-      },
-      {
-        "heading": "Save a draft, then submit deliberately",
-        "paragraphs": [
-          "In an assignment, write your response and attach any required files. Save draft keeps a working revision; Submit records a submission. The attachment control allows up to 10 files of 25 MB each. Wait for files to finish saving before submitting.",
-          "Saved on this device confirms local saving. Delivered to course confirms that the course received the work. If delivery is queued or fails, keep your local copy and use Retry delivery after reconnecting. A local save is useful protection, but it is not confirmation that a teacher can see the submission.",
-          "Check Share submission with peers only when you want peer sharing for that submission. Review that choice before sending, especially when your response or attachments contain personal material."
         ],
         "links": [
           {
-            "label": "Recover a queued submission",
-            "href": "/troubleshooting/"
+            "label": "Open Courses",
+            "href": "https://chat.keating.help/courses"
+          },
+          {
+            "label": "Take a course at your own pace, alone",
+            "href": "/self-paced-courses/"
           }
+        ]
+      },
+      {
+        "heading": "Make a course",
+        "paragraphs": [
+          "Plan with Keating opens a chat in which you work out the outline together. Assemble manually builds the course from lessons, plans, decks and files you already have. While you have no course yet, it stands under Plan with Keating as Or assemble manually.",
+          "Give the course a goal you could check, and keep it small. Read the lessons and questions a model wrote before other people rely on them."
+        ]
+      },
+      {
+        "heading": "Do the work of a lesson",
+        "paragraphs": [
+          "A worked exercise in a lesson has one button, Save work. The line above it says who can see your answer once it is saved. Share with peers shows it to the others too."
+        ]
+      },
+      {
+        "heading": "Hand in an assignment",
+        "paragraphs": [
+          "Read the task and its dates. Write your answer and add files if it asks for them, up to 10 of 25 MB each. Save draft keeps what you have, and Submit hands it in. Share submission with peers is a separate choice, so look at it before you send.",
+          "Saved on this device means that the text is safe here. Delivered to course means that the course has it. If it could not be delivered, Retry delivery sends it again once you are connected."
         ],
-        "screenshots": [
+        "links": [
           {
-            "src": "/assets/screenshots/current-assignment-submitted.png",
-            "alt": "Assignment showing a submitted learner response.",
-            "caption": "Current component capture with authored fixture data (2026-10-01). The task displays a submitted fixture response.",
-            "width": 1062,
-            "height": 599
-          },
-          {
-            "src": "/assets/screenshots/current-submission-local.png",
-            "alt": "Submission status reading Saved on this device.",
-            "caption": "Current component capture with authored fixture data (2026-10-01). Local saving and course delivery have separate visible states.",
-            "width": 212,
-            "height": 76
-          },
-          {
-            "src": "/assets/screenshots/current-submission-delivered.png",
-            "alt": "Submission status reading Delivered to course.",
-            "caption": "Current component capture with authored fixture data (2026-10-01). The delivered status is demonstrated with fixture state; no real course receives a submission.",
-            "width": 202,
-            "height": 76
+            "label": "When work is saved but not delivered",
+            "href": "/troubleshooting/#section-course-work-is-saved-but-not-delivered"
           }
         ]
       },
       {
         "heading": "Invite people with the right role",
         "paragraphs": [
-          "If your course permissions include inviting members, choose Invite. In Invite to this course, choose a role and use Create link and QR code, then Copy link. The dialog states the invitation's expiry and use limit.",
-          "Students work through lessons and control teacher access. Peers can co-work and comment, with deck editing governed by course settings. Teachers can edit lessons, invite members, and request fuller learner visibility. Choose the role that matches the work the person should be able to do."
+          "Choose Invite, pick a role, and then Create link and QR code. A link works for 7 days and for up to 25 people. Whoever opens it signs in to Not Organic first."
+        ],
+        "bullets": [
+          "Students work through the lessons and decide what teachers may see.",
+          "Peers can work along and comment. The settings of the course say whether they may change decks.",
+          "Teachers can change lessons, invite people, and ask a student to let them see more."
         ]
       },
       {
-        "heading": "Study with a group or continue privately",
+        "heading": "Study with a group",
         "paragraphs": [
-          "A study room is a shared conversation with classmates, teachers, and Keating. Course teachers can create a room from a lesson's Study rooms section; course members can review its join disclosure and join without another invitation. Standalone study groups use role-based invitation links and QR codes.",
-          "To work through a passage on your own, choose Continue privately below the lesson reading or on a public message when you are a learner in a room. Choose an exact excerpt, optionally prepare a question, and open your own Chat. The source stays shared; the private continuation does not complete a lesson or submit course work."
+          "Study rooms stands beside the lesson. On a phone, choose People first. Teachers open a room there, and members of the course join it after reading who can see what.",
+          "To go through a passage alone, choose Continue privately below the text of the lesson. Your own chat opens with that passage in it, and the course does not see it."
         ],
         "links": [
           {
-            "label": "Use study rooms and private continuations",
+            "label": "Study rooms and private chats",
             "href": "/study-rooms/"
           }
         ]
       },
       {
-        "heading": "Share a tutoring session as a snapshot",
+        "heading": "Share a session as a link",
         "paragraphs": [
-          "Open the Chat More menu and choose Share session to share a conversation. The Share session sheet describes what will be included and who can open the link. To change the link mode, open Settings → Data and support → What leaves this device. Public modes upload or embed the visible conversation, supported session artifacts, and finalized review feedback so anyone with the link can read them. Local links work only from that browser's cache.",
-          "Review the visible conversation and any finalized feedback before confirming public sharing. The snapshot excludes drafts and hidden tool traffic, and unsupported or oversized artifacts may be omitted. Read the sharing result and any omission notice instead of assuming every attachment or artifact travelled with the link."
+          "Choose Share session at the top of the chat or in the More menu. What the link includes lists what goes along: the conversation, the activities in it, and finished review notes. Drafts and the tool calls behind a reply stay out.",
+          "Tick I understand anyone with the link can read this, choose Share publicly, and then Copy. If something could not be included, the sheet says so.",
+          "A public link cannot be taken back. Keating keeps the shared copy, and deleting the session does not remove it. So read the conversation before you share it.",
+          "For a link that works only in this browser, choose Local short under Settings → Data and support → What leaves this device → Public links."
         ]
       },
       {
-        "heading": "Continue from a shared lesson",
+        "heading": "Go on from a shared session",
         "paragraphs": [
-          "A shared session opens as a read-only view. Choose Start from this to create your own chat from the shared conversation. This gives you a place to ask follow-up questions without editing the shared snapshot.",
-          "If someone cannot open your link, check whether you selected a local link. For a portable link, copy the complete URL and ask the recipient to try it again. A missing session snapshot may require a fresh share link."
+          "Whoever opens the link can read the session and change nothing. Start from this makes a chat of their own from it.",
+          "If a link does not open for somebody, check that you copied all of it and that it is not a local one."
         ],
         "links": [
           {
-            "label": "Manage sessions and review feedback",
+            "label": "Return to sessions and review",
             "href": "/sessions-and-review/"
+          },
+          {
+            "label": "What leaves your device",
+            "href": "/privacy-and-data/"
           }
         ]
       }
@@ -378,24 +453,16 @@
   {
     "slug": "study-rooms",
     "title": "Study together and continue privately",
-    "description": "Join a shared study room, understand teacher oversight, and take a chosen passage into your own Chat.",
+    "navTitle": "Study rooms",
+    "description": "Learn in a room with other people and Keating, know who sees what, and take a passage into your own chat.",
     "group": "Learning",
     "sections": [
       {
-        "heading": "Join or create a room",
+        "heading": "Join or open a room",
         "paragraphs": [
-          "Open Rooms in the web app, or follow an invitation link from the organiser. Before joining, read who can see the transcript, which teachers oversee the room, and whose AI provider processes messages. Choose a display name and confirm the role shown on the join screen.",
-          "To start a standalone group, choose New room and set its title, topic, and goal. The Invite panel creates links and QR codes with a role, expiry, and use limit. A course owner or teacher can also open a room from a lesson's Study rooms section. Course members can join through that section after reviewing the disclosure."
-        ],
-        "links": [
-          {
-            "label": "Open Rooms",
-            "href": "https://chat.keating.help/rooms"
-          },
-          {
-            "label": "Work with courses and invitations",
-            "href": "/courses-and-sharing/"
-          }
+          "A study room is one conversation that classmates, teachers and Keating share. Open the invitation link somebody sent you, or go to https://chat.keating.help/rooms. In the chat, More → Courses and then More → Rooms leads there too.",
+          "Everybody signs in to Not Organic first. Before you join, the page says who can read the conversation, which teachers watch over the room, and whose model Keating uses there. Choose the name others will see, and check your role.",
+          "New room starts a group of your own, with a title, a topic and a goal. Invite makes a link and a QR code, with a role, an end date and a number of uses. Copy a new link at once, because it is shown only once. You can revoke it later in the same place."
         ],
         "videos": [
           {
@@ -403,59 +470,78 @@
             "poster": "/assets/tapes/posters/study-rooms.jpg",
             "captions": "/assets/tapes/captions/study-rooms.vtt",
             "title": "A study room with a teacher and learner",
-            "caption": "Morgan sets a one-use invitation and approves a scripted reply that Alex sees in a separate browser profile."
+            "caption": "Two made-up people work in one room, and one of them takes a passage into a private chat. Recorded in November 2026."
+          }
+        ],
+        "links": [
+          {
+            "label": "Open Rooms",
+            "href": "https://chat.keating.help/rooms"
+          },
+          {
+            "label": "Rooms that belong to a course",
+            "href": "/courses-and-sharing/"
           }
         ]
       },
       {
-        "heading": "Understand what the room shares",
+        "heading": "Know who sees what",
         "paragraphs": [
-          "The room has one shared transcript, including earlier messages and replies from Keating. Members can export what they can see. Hosts and teachers can moderate the room, mute or remove members, pause Keating, and review held replies. Observers can read but cannot post or run Keating.",
-          "Private teacher guidance and held replies are visible only to hosts and teachers. Joining a room does not give them access to your personal Chat history or course progress. Participation counts describe contributions in the loaded transcript; they do not measure your understanding."
+          "Everybody in the room sees the whole conversation, also what was written before they came. Members can export it.",
+          "Hosts and teachers can mute or remove somebody, pause Keating, and look at replies that were held back. Private guidance from a teacher is seen by hosts and teachers only. Observers read and do not write.",
+          "Nobody in the room sees your own chats or your progress in a course. The counts beside a name say how much somebody wrote. They do not say what anybody understood."
         ]
       },
       {
-        "heading": "Run Keating from one browser",
+        "heading": "Run Keating for the room",
         "paragraphs": [
-          "A permitted member chooses Run Keating from this tab, reads the disclosure naming their configured Chat model, then confirms Use my model access. That browser sends the room context to its chosen model provider and uses its own provider access or credits. Keep the tab open while facilitating.",
-          "Teachers' facilitating browsers also send private teacher guidance. Learners' facilitating browsers receive only shared context. The room settings decide who may facilitate; teacher review restricts facilitation to teachers. Members can keep talking while Keating is off."
+          "Keating answers in a room through the browser of one member. Run Keating from this tab says which model it will use and whose account pays. Use my model access starts it. Keep that tab open while you study together.",
+          "The settings of the room say who may do this. Where a teacher reviews replies first, only teachers can. While Keating is off, you can go on talking with each other."
         ]
       },
       {
-        "heading": "Take a chosen passage into private Chat",
+        "heading": "Take a passage into your own chat",
+        "paragraphs": [
+          "Do this when you want to work on something alone, or ask what you would rather not ask in front of others."
+        ],
         "bullets": [
-          "As a room learner, choose Continue privately on a visible public message from a person or Keating. In a course, choose Continue privately below the lesson reading.",
-          "Review the source. Expand Choose a passage to select text in the original-source field; the excerpt above it shows exactly what will be used. Select a nonempty passage of up to 8,000 characters. Use whole source restores the full message or reading when it fits; longer readings require an excerpt.",
-          "Optionally enter Your question, then choose Open private Chat. The source stays in the room or lesson. Room context ends at your chosen message and excludes later messages, hidden content, private guidance, and held replies.",
-          "Chat opens with the imported context and your question prepared in the composer. Nothing is sent and no model runs merely by opening it. Press Send message when you are ready; the conversation uses your own chosen Chat model."
+          "As a learner in a room, open the menu with the three dots on a message and choose Continue privately. In a course, the button stands below the text of the lesson.",
+          "Choose a passage, up to 8,000 characters, or Use whole source. Write your question if you have one already.",
+          "Open private Chat puts both into your message box. Nothing is sent, and no model runs, until you choose Send message.",
+          "From a room, the messages before yours come along, up to the last 40. Later messages, hidden ones and the teachers' guidance do not."
         ]
       },
       {
-        "heading": "Accept or dismiss an offer from Keating",
+        "heading": "Answer an offer from Keating",
         "paragraphs": [
-          "Keating may offer you a private continuation from an existing public message. Only you receive it under Your private study offers. Choose Review private offer to inspect its source, or Dismiss offer. Opening it remains your choice.",
-          "When teacher review is enabled, a teacher first uses Approve private-study offer or Reject offer. Pausing Keating during a turn can also hold its offer for review. The teacher reviews an invitation to continue privately; they do not edit a private message body or gain access to your subsequent Chat.",
-          "Opened offers show Reopen private Chat, which checks your room membership and source access before returning to the same saved continuation without replacing its history. Dismissed offers disappear. An existing saved continuation remains available through normal Chat history even when the room offer cannot reopen it."
+          "Keating may offer you a private chat about something said in the room. Only you see it, under Your private study offers. Review private offer shows what it is about, and Dismiss offer puts it away.",
+          "In a room with teacher review, a teacher approves the offer first. They approve the invitation. They do not see the chat that comes of it. Reopen private Chat takes you back to it later."
         ]
       },
       {
-        "heading": "Keep the source and privacy boundaries clear",
+        "heading": "Keep what is copied apart from what is yours",
         "paragraphs": [
-          "Imported room context and Imported lesson context identify copied source material separately from your own answers. Expand View full imported context to inspect the saved quotation and attribution. Those imported quotations are excluded from learner-evidence extraction; your later answers follow your normal learning settings.",
-          "The continuation is saved in normal Chat history with the usual storage, sync, export, and explicit-sharing controls. Room teachers and classmates cannot read it through the room. A shared browser profile can still contain the same local history, and sharing or exporting the private chat may include the copied source. Opening it never completes a lesson or sends a course submission."
+          "The copied text stands in your chat as Imported room context or Imported lesson context, with the names of those who wrote it. It is left out when Keating looks for what you know. Your own answers count as in any other chat.",
+          "The private chat is saved with your other chats. If you share or export it, the copied text goes along. It never finishes a lesson and hands nothing in."
         ],
         "links": [
           {
-            "label": "Understand storage, sync, and sharing",
+            "label": "Keep control of your learning data",
             "href": "/privacy-and-data/"
           }
         ]
       },
       {
-        "heading": "Return to the source or recover an error",
+        "heading": "Go back to the source",
         "paragraphs": [
-          "Return to source room or Return to source lesson opens a new tab at the exact message or lesson reading. For older room messages, use Load earlier source messages until the requested message is loaded. A lesson's current reading may have changed since your private copy was saved.",
-          "If the source changed, was hidden, or is no longer available to you, return to the source and choose it again. Keating does not substitute a nearby passage. Your saved private copy remains in Chat history. If no model is configured or your selected model is unavailable, choose or connect one in Chat settings, then retry Open private Chat."
+          "Return to source room or Return to source lesson opens the place it came from, in a new tab. In a long room, choose Load earlier source messages until you reach it.",
+          "If the source was changed or hidden since, or you may no longer see it, Keating says so and does not put another passage in its place. Your copy stays in your chats. If no model is connected, connect one and choose Try again."
+        ],
+        "links": [
+          {
+            "label": "Choose and connect a model",
+            "href": "/choose-a-model/"
+          }
         ]
       }
     ]
@@ -463,14 +549,14 @@
   {
     "slug": "sessions-and-review",
     "title": "Return to sessions and review",
-    "description": "Find an earlier lesson, revisit due practice, and record evidence about what helped or hindered your learning.",
+    "description": "Find an earlier lesson, go over what is due, and write notes on how a lesson went.",
     "group": "Learning",
     "sections": [
       {
-        "heading": "Find a conversation you want to continue",
+        "heading": "Find a conversation",
         "paragraphs": [
-          "Use Find a session in the sessions panel, or filter by subject. Select a session to reopen it. Open the row’s More menu and choose Rename to give the session a useful title.",
-          "Use New in the sessions panel for a fresh topic. Use Fork session when you want a separate continuation of an existing conversation, or Fork session from here on a response to explore a different direction from that point."
+          "Type a word into Find a session, or choose one of the subjects below it. The / key takes you there. Choose a session to go on with it.",
+          "The menu of a session has Fork session, Rename, Suggest title, Pin, Move to Earlier and Delete. P pins the session you are on, and pinned ones stay at the top. A fork is a copy in which you try another direction. Fork session from here, under a reply, begins the copy at that reply."
         ],
         "videos": [
           {
@@ -478,79 +564,51 @@
             "poster": "/assets/tapes/posters/sessions-and-materials.jpg",
             "captions": "/assets/tapes/captions/sessions-and-materials.vtt",
             "title": "Find, pin and fork a session",
-            "caption": "Use search and subject filters, pin a session, fork a reply, open saved materials, and review the sharing consent sheet."
+            "caption": "Alex, a made-up learner, finds a lesson, forks it and opens its materials. Recorded in November 2026. The bar above the chat has changed since."
           }
         ]
       },
       {
-        "heading": "Pick the next useful review",
+        "heading": "Delete a conversation",
+        "paragraphs": [
+          "Delete also removes what Keating kept from it: memories, passages it had picked out, and marks saved for review. Your answers, reviews and goals stay. With a Not Organic account, the session disappears from your other devices as well."
+        ]
+      },
+      {
+        "heading": "Go over what is due",
+        "paragraphs": [
+          "Coming up, in the chat's More menu, puts together the cards that are due, topics that need attention, and checks that are still open. Start due review begins with the cards. Practice in chat takes a topic back to the tutor.",
+          "Learning priority says what matters to you now. It does not change the day a card comes back. That depends on how well you remembered it."
+        ],
         "screenshots": [
           {
-            "src": "/assets/screenshots/surface-coming-up.png",
-            "alt": "Coming up shows two due cards, Start due review and an open sample assignment.",
-            "caption": "Start due review or return to the assignment shown in Coming up.",
-            "width": 1280,
-            "height": 800
+            "src": "/assets/screenshots/coming-up.png",
+            "alt": "Coming up, with three cards due, open assignments and the board where topics are ordered by priority.",
+            "caption": "What is due, and what matters to you now.",
+            "width": 1180,
+            "height": 860
           }
-        ],
-        "paragraphs": [
-          "Coming up combines due flashcards with topics and open checks that may need attention. Start due review begins the cards currently due. Review this deck selects one deck; Practice in chat returns a topic to the tutor.",
-          "Changing Learning priority changes what receives attention without changing a card's review date. Recall ratings determine when cards are due. Use this distinction to focus on an upcoming need while keeping an honest record of what you can remember."
         ],
         "links": [
           {
-            "label": "Use flashcards and quiz feedback",
+            "label": "Use quizzes and practice",
             "href": "/quizzes-and-practice/"
           }
         ]
       },
       {
-        "heading": "Read the original lesson before judging it",
-        "screenshots": [
-          {
-            "src": "/assets/screenshots/review-workspace.png",
-            "alt": "The Turns list, transcript, selection toolbar and Margin beside a sample recursion lesson.",
-            "caption": "Open Review session to read the transcript beside notes and rubric ratings.",
-            "width": 1280,
-            "height": 800
-          }
-        ],
+        "heading": "Read a lesson again",
         "paragraphs": [
-          "Choose Review session in chat to inspect the teaching record. Use Turns to move between messages and read the learner's question alongside the tutor response. Tool calls and their results help you distinguish what the tutor said it checked from what actually ran.",
-          "Use Rendered for normal reading and Raw when you need the exact source text. A useful review points to a concrete moment: an unexplained step, a misleading example, a helpful question, or an answer the tutor accepted too quickly."
+          "Review session, at the top of the chat, opens the lesson for a closer look. On a phone it is Review in the bar at the bottom. Turns takes you from message to message, and what the tutor looked up or ran stands between them. So you can tell what it checked from what it only said it checked.",
+          "Rendered is the normal view, and Raw shows the text exactly as it was sent."
         ]
       },
       {
-        "heading": "Leave an anchored note",
-        "screenshots": [
-          {
-            "src": "/assets/screenshots/review-selection-menu.png",
-            "alt": "The selected passage has Problem, Strength, Suggestion and Rewrite actions.",
-            "caption": "Select a passage in Transcript to open the annotation toolbar.",
-            "width": 1280,
-            "height": 800
-          },
-          {
-            "src": "/assets/screenshots/review-annotation.png",
-            "alt": "The Margin shows a Problem note anchored to a passage with its rationale filled in.",
-            "caption": "Explain why a passage matters, then choose Add note.",
-            "width": 1280,
-            "height": 800
-          }
-        ],
+        "heading": "Leave a note",
         "paragraphs": [
-          "Select text in the transcript or an artifact, then choose Problem, Strength, or Suggestion. Explain Why does this matter? and choose Add note. Add detail such as severity or an alternative only when it helps explain your judgement.",
-          "Reselect a marked passage and choose Rewrite to open Revise this text. The draft keeps the original text alongside Replacement text. Open Rubric in the Margin to record the ratings and verdict you can support with evidence. Set the review status to Final when you have finished. Choose Save review, then Export to keep a copy."
-        ],
-        "links": [
-          {
-            "label": "Choose a model for assisted review",
-            "href": "/judgement-model/"
-          },
-          {
-            "label": "Walkthrough chapters · Open a rewrite draft",
-            "href": "https://keating.help/landing/walkthroughs/review-a-session.html#review-a-session-step-rewrite"
-          }
+          "Select some words and choose Problem, Strength or Suggestion. Say under Why does this matter? what you saw, and choose Add note. The best notes point at one moment: a step that was skipped, an example that misled, a question that helped.",
+          "To propose better words, select a passage and choose Rewrite. The original stands beside your version. On the keyboard, 1, 2 and 3 choose the kind of note, R rewrites, and N starts a note about the whole lesson.",
+          "Rubric, in the margin, holds the ratings. Set the review to Final when you are done, choose Save review, and Export if you want a copy."
         ],
         "videos": [
           {
@@ -558,50 +616,37 @@
             "poster": "/assets/tapes/posters/review-a-session.jpg",
             "captions": "/assets/tapes/captions/review-a-session.vtt",
             "title": "Annotate a saved session",
-            "caption": "Select a passage, add Problem, Strength and Suggestion notes, revisit a marked passage to open a rewrite draft, then inspect the rubric and export."
+            "caption": "Alex, a made-up reviewer, marks a passage, writes a note and proposes better words. Recorded in November 2026. The bar above the chat has changed since."
           }
         ]
       },
       {
-        "heading": "Treat model-assisted review as a proposal",
-        "screenshots": [
-          {
-            "src": "/assets/screenshots/review-socratic-pass.png",
-            "alt": "The Socratic pass menu offers Read the session, Score the rubric and Finish this note.",
-            "caption": "Open Socratic pass to see the proposal actions.",
-            "width": 1280,
-            "height": 800
-          }
-        ],
+        "heading": "Let a model propose notes",
         "paragraphs": [
-          "The review tools include Read the session, Score the rubric, and Finish this note. These ask a model to propose notes or ratings. Inspect the cited passage, accept the notes you agree with, dismiss the others, and use Apply only when you agree with a proposed rubric assessment.",
-          "A model judging another model's lesson is still model review. It does not independently verify all facts or demonstrate that a learner retained the material. Running a model-assisted pass sends review material to the selected model; check the provider you have chosen before starting it.",
-          "Use the review to decide what to try next: a clearer explanation, a smaller step, or a new problem that tests whether the idea carries over."
-        ],
-        "videos": [
-          {
-            "src": "/assets/tapes/activity-and-benchmark.mp4",
-            "poster": "/assets/tapes/posters/activity-and-benchmark.jpg",
-            "captions": "/assets/tapes/captions/activity-and-benchmark.vtt",
-            "title": "Inspect private benchmark evidence",
-            "caption": "The case bank shows sample replay cases and the benchmark shows that the evidence is too sparse to rank the demo model."
-          }
-        ]
-      },
-      {
-        "heading": "Protect work stored in your browser",
-        "paragraphs": [
-          "Use the same browser profile and app address when returning to local sessions. Another browser, a private window, or another device may not have those records. Clearing site data can remove local work.",
-          "If chat warns that storage persistence is not enabled, choose Try again to request it again. The browser may still decline, and local records may be removed under storage pressure. Keep separate copies of work you cannot afford to lose; a local share link is not a backup outside the browser."
+          "Read the session proposes notes, and Finish this note completes one you began. Both go to the model chosen under Socratic pass. Score the rubric goes to the model you set under Settings → Models and connections → Checking replies.",
+          "Look at the passage each note cites. Accept what you agree with and dismiss the rest. Nothing counts until you choose Apply. A model that judges another model's lesson is still a model, and it cannot tell what you will remember next month."
         ],
         "links": [
           {
-            "label": "Troubleshoot local storage",
-            "href": "/troubleshooting/"
+            "label": "Set up a judgement model",
+            "href": "/judgement-model/"
+          }
+        ]
+      },
+      {
+        "heading": "Protect what you made",
+        "paragraphs": [
+          "Without an account, your sessions exist in this browser only. A private window or another device does not have them, and clearing the site's data removes them. With a Not Organic account your chats follow you. Your flashcards, quiz results, reviews and profile do not.",
+          "If Keating says Storage is not persistent, choose Fix. That asks the browser not to clear Keating's data when space runs short. For a copy of your own, open Settings → Data and support → Your data."
+        ],
+        "links": [
+          {
+            "label": "Keep control of your learning data",
+            "href": "/privacy-and-data/"
           },
           {
-            "label": "Understand session sharing",
-            "href": "/courses-and-sharing/"
+            "label": "When sessions are missing",
+            "href": "/troubleshooting/"
           }
         ]
       }
@@ -610,56 +655,78 @@
   {
     "slug": "voice-and-attachments",
     "title": "Use voice and attachments",
-    "description": "Bring a document, image, or recording into a lesson and recover when speech or file handling fails.",
+    "description": "Bring a picture, a PDF or a recording into a lesson, have replies read aloud, or talk with Keating.",
     "group": "Learning",
     "sections": [
       {
-        "heading": "Attach material with a question",
+        "heading": "Attach a file",
         "paragraphs": [
-          "In the Chat composer, choose the paperclip button labelled Attach files. Add your file, then say what you want to do with it: explain a passage, examine a diagram, compare two approaches, or make practice from a section. Check the attachment chips before sending and use Remove attachment if you selected the wrong file.",
-          "Chat accepts images, audio, readable text files, and PDFs. The selected model must support the input you send. For an image, choose a model that accepts images; a model that only accepts text cannot inspect the picture just because it is attached."
+          "Choose the clip in the message box. Then say what you want with it: explain this passage, look at this diagram, make practice from this chapter. Each file stands above the message box until you send it, and Remove attachment takes it away again.",
+          "Keating takes pictures, sound files, text files and PDFs. A picture needs a model that can see pictures. If yours cannot, Keating says so before it sends anything."
         ]
       },
       {
-        "heading": "Use PDFs with readable text",
+        "heading": "Attach a PDF",
         "paragraphs": [
-          "Keating extracts text from PDFs for the conversation. A scanned PDF with no readable text needs optical character recognition before attaching. PDF text extraction is not a guarantee that every diagram, layout detail, or equation was preserved.",
-          "If a file fails or the model says the conversation is too large, try a smaller excerpt or remove the newest attachment. For a diagram, attach an image with an image-capable model and identify the part you want to discuss. Keep the original file available so you can check the response against it."
-        ]
-      },
-      {
-        "heading": "Record a message and check the transcript",
-        "paragraphs": [
-          "Choose Record an audio message to open the recording controls. Use Hold to speak, allow microphone access when your browser requests it, and release when finished. Keating attaches the recording and attempts transcription when speech credentials are available.",
-          "Read the transcript in the composer before sending and correct names, numbers, or technical terms. Switch to keyboard returns to text input. If transcription fails, the recording can remain attached; the notice says Your audio is still attached when that is the case."
-        ]
-      },
-      {
-        "heading": "Set up speech or a live conversation",
-        "screenshots": [
-          {
-            "src": "/assets/screenshots/surface-live.png",
-            "alt": "Live with Keating preflight with a provider picker and a local deployment readiness notice.",
-            "caption": "Open Live sessions to check provider readiness before pressing Start talking.",
-            "width": 1280,
-            "height": 800
-          }
-        ],
-        "paragraphs": [
-          "Open Settings → Learning → Voice and Live to choose speech options. The speech provider can differ from the main chat model and may need its own credentials. Live conversation requires a compatible live provider and browser microphone access; speech output alone does not establish live conversation support.",
-          "To check setup first, open the Chat More menu and choose Live sessions. Check Who you talk to and the readiness message before choosing Start talking. The waveform button labelled Start a live conversation in the composer opens the call directly. Available visual inputs depend on the live provider and model, so use the options shown for your current configuration."
-        ]
-      },
-      {
-        "heading": "Recover without losing your recording",
-        "paragraphs": [
-          "For Transcript unavailable, check the speech provider credentials and use the offered transcription retry. You may instead send the recording to an audio-capable model. If you want to send only a transcript you typed yourself, remove the audio attachment first.",
-          "For a microphone error, check the site's microphone permission and your selected input device, then try recording again. If the optional speech layer fails, turn speech off and continue with text; the main chat model may still work.",
-          "An attached recording, a completed transcript, and a successful model response are separate steps. Check which one failed before recording again or removing the attachment."
+          "Keating reads the text out of the PDF in your browser and sends the text. Select the file in the conversation to see the pages beside the text that was read from them. That is the place to check a reply. Drawings, formulas and layout do not always survive, so attach a picture of a diagram that matters.",
+          "A scanned page has no text. Choose Enable scanned-page reading under the file, and Keating reads up to 40 of them on your device. It loads a reading model of about 55 MB the first time. Wait until the file says read, and expect a wrong letter here and there.",
+          "A very long PDF is cut. The tutor is told which pages are missing, so say which ones matter. To study a paper from end to end, open it as a paper instead."
         ],
         "links": [
           {
-            "label": "Troubleshoot provider and connection errors",
+            "label": "Read a paper",
+            "href": "/read-a-paper/"
+          }
+        ]
+      },
+      {
+        "heading": "Record a message",
+        "paragraphs": [
+          "Choose the microphone, hold Hold to speak, and let go when you are done. The browser asks for the microphone the first time.",
+          "Turning a recording into text needs a key for OpenAI or Google, under Providers and keys. A Not Organic account is not enough for that. Read the text before you send it, and correct names and numbers. Without such a key, send the recording to a model that can listen, or type. Switch to keyboard takes you back."
+        ],
+        "links": [
+          {
+            "label": "Use your own provider key",
+            "href": "/choose-a-model/#section-use-your-own-provider-key"
+          }
+        ]
+      },
+      {
+        "heading": "Have replies read aloud",
+        "paragraphs": [
+          "Choose Read replies aloud in the chat's More menu. The voice is set under Settings → Learning → Voice and Live."
+        ]
+      },
+      {
+        "heading": "Talk with Keating",
+        "paragraphs": [
+          "Live sessions, in the More menu, is a conversation by voice. Who you talk to lists what is possible, and a line below it says whether everything is ready. Then choose Start talking. When you end the call, what was said is kept as a conversation."
+        ],
+        "bullets": [
+          "GPT Live and Tavus use your Not Organic account. GPT Live asks you to read a note on what is logged and to choose Approve first. The page shows the most that a call can cost.",
+          "Gemini Live and OpenAI Realtime use your own key for Google or OpenAI.",
+          "With some of them, Keating puts notes, steps, quick checks and flashcards on a board while you talk."
+        ],
+        "screenshots": [
+          {
+            "src": "/assets/screenshots/live-voice.png",
+            "alt": "The page of a live session before the call, with Who you talk to and the button Start talking.",
+            "caption": "Before a call: who you talk to, and whether it is ready.",
+            "width": 710,
+            "height": 690
+          }
+        ]
+      },
+      {
+        "heading": "When something goes wrong",
+        "paragraphs": [
+          "Your audio is still attached means that the recording is safe and only the text is missing. Choose Retry transcription, or send the recording to a model that can listen. To send only words you typed yourself, remove the recording first.",
+          "For a microphone error, look at the permission the browser gave this site and at the microphone it uses. If the voice fails, go on in text. The model you write to is not affected."
+        ],
+        "links": [
+          {
+            "label": "Troubleshoot a learning session",
             "href": "/troubleshooting/"
           }
         ]
@@ -719,7 +786,7 @@
         "screenshots": [
           {
             "src": "/assets/screenshots/games-misprint.png",
-            "alt": "Four printed lines about cell division, one of them struck and corrected from four to two new nuclei",
+            "alt": "Four printed lines about cell division under the roller of a press. In the first, metaphase is struck and meiosis is written in",
             "caption": "A struck line shows the right word beside the wrong one.",
             "width": 1080,
             "height": 820
@@ -735,7 +802,7 @@
         "screenshots": [
           {
             "src": "/assets/screenshots/games-bookmoth.png",
-            "alt": "A moth beside a line about anaphase with a word missing, five word slips below and the three tools",
+            "alt": "A moth at a lamp-lit desk. Beside it one line is mended and one still misses a word, with five word slips and the three tools below",
             "caption": "The slips carry numbers, so you can play with the keyboard.",
             "width": 1080,
             "height": 820
@@ -751,17 +818,19 @@
         ],
         "bullets": [
           "Move with the pointer, by dragging, or with the arrow keys. Flight settings also offers a twin-stick and a thrust mode.",
-          "Space uses your bomb, P pauses and Escape lands.",
+          "Space uses your bomb, P pauses and Escape lands. The button at the foot of the screen carries the name of the bomb you chose. It is Eureka until you choose another.",
           "On a touch screen, drag to fly. A second finger aims, and a tap with two fingers uses the bomb.",
-          "A flight may stop once and ask you to explain something in a sentence of your own. You can skip it.",
+          "A flight may stop once and ask you to explain something in a sentence of your own. There is no clock on it, and you can skip it.",
+          "When your last heart goes, Second Wind asks one question from the lesson. Answer it right and the robot is back with two hearts. This happens once in a flight.",
+          "Flight settings holds the weapon, the companion and the bomb, the controls, the artwork and the sound.",
           "Calm effects makes the flight quieter to look at. It is always on when you have asked for reduced motion or turned visual effects off."
         ],
         "screenshots": [
           {
             "src": "/assets/screenshots/games-recess.png",
-            "alt": "The robot flying over a chat towards a gate that asks which idea produces two identical daughter cells",
+            "alt": "The robot flying over a chat towards four gates that carry the answers to a question about daughter cells",
             "caption": "The conversation stays in view under the flight.",
-            "width": 1180,
+            "width": 1280,
             "height": 860
           }
         ]
@@ -776,7 +845,7 @@
         "screenshots": [
           {
             "src": "/assets/screenshots/games-results.png",
-            "alt": "The results of a Bookmoth round with six of seven right first time and the missed line below",
+            "alt": "The results of a Bookmoth round with five of six right first time and the missed line below",
             "caption": "Leaving early keeps what you answered.",
             "width": 900,
             "height": 640
@@ -973,29 +1042,65 @@
   {
     "slug": "privacy-and-data",
     "title": "Keep control of your learning data",
-    "description": "Understand local storage, choose what leaves your device, and export or restore your lessons.",
     "group": "Privacy",
+    "description": "Know where your work is kept, choose what may leave your device, and copy, move or remove your lessons.",
     "sections": [
       {
-        "heading": "Know where your work is saved",
+        "heading": "Know where your work is kept",
         "paragraphs": [
-          "Keating keeps browser conversations, learning artifacts, and settings in browser storage. Provider keys you enter in the website are stored locally too. Another browser profile or device has separate storage.",
-          "Study rooms also keep a shared transcript on the room server. A private continuation from a room or lesson is saved in your normal Chat history, with its usual sync, export, and sharing settings. Room membership does not grant access to that private history; using a shared browser profile can still expose the same local records.",
-          "A Not Organic account manages hosted access and account credit; signing in is not an automatic backup of your browser's lesson library. Native mobile learning storage is also local to the device. Desktop peer-to-peer sync is a separate device-connection feature, not a promise of account-based cloud backup.",
-          "Clearing site data or losing a device can remove local work. Export a copy before changing browsers, deleting app data, or uninstalling."
+          "Keating keeps your chats, what it made for you, your answers and your settings in the browser where you work. A key that you entered for a model company stays there too. Another browser, another profile and a private window each have a store of their own. Clearing the site's data empties it.",
+          "When you are signed in to Not Organic, Keating also copies your chats to that account, encrypted, so that they appear in the other browsers and on the phone where you sign in. Settings → Models and connections → Your account says whether that is working. Only the chats travel. Flashcards, quiz results, reviews, saved memories, your profile, your settings and your keys stay where you made them.",
+          "The copying has no switch of its own. To keep your chats on one device, do not sign in. If you work signed out for a while and then sign in again, the chats from that time are copied as well.",
+          "A study room keeps its conversation on the room's server, for everyone in it. When you go on in private, that chat is yours and is kept like any other."
         ]
       },
       {
-        "heading": "Understand what leaves the device",
+        "heading": "Know what a model gets to see",
         "paragraphs": [
-          "When you use a remote model, the prompt and relevant conversation material are sent through the configured connection to the service providing the response. Attachments and speech may also be sent to the services used for those features. Review your chosen provider's data practices before submitting private material.",
-          "In a study room, Keating runs from one permitted member's browser using that member's chosen model provider. Review the join disclosure before posting. Continuing privately uses your own chosen Chat model; opening the copied source does not run inference or send a question until you choose Send message.",
-          "A browser or native offline model generates locally. Other features you choose, such as sharing, online speech, or optional evaluation sharing, can still send data out. Local generation does not turn those features off.",
-          "Keep API keys in credential fields. A key pasted into a conversation becomes conversation content and can be included in a model request, share, or export."
+          "A model on a server belongs to a company. It gets your messages and what goes with them: the conversation so far, the files and recordings you attach, and passages that Keating looked up. When a session starts, it also gets your profile and the learning record in this browser, such as your goals, topics, quiz results and the ratings of your cards. With that it can take up where you stopped.",
+          "With a key of your own, most requests go straight from your browser to the company. Some of them, Anthropic's for example, pass through Keating's server on the way, together with your key.",
+          "A model on your own device writes its answers there. If you are signed in to Not Organic, three things still go out: your chats are copied to the account, a judgement model checks the tutor's answers, and learning extraction picks out passages. For a lesson that stays on the device, sign out first.",
+          "Keep keys in the fields that are made for them. A key pasted into a chat is part of the chat, and goes wherever the chat goes."
+        ],
+        "links": [
+          {
+            "label": "Check the tutor's replies",
+            "href": "/judgement-model/"
+          },
+          {
+            "label": "Use a model on your own device",
+            "href": "/offline-tutor/"
+          }
         ]
       },
       {
-        "heading": "Choose analytics and evaluation settings",
+        "heading": "Know who is asked for code and papers",
+        "paragraphs": [
+          "When you open a repository or a paper, your browser asks the site that holds it. That site sees the request, as with any page you visit. Papers from bioRxiv, medRxiv and the ACL Anthology come through Keating's server, because those sites answer no other page. A PDF that you choose from your device is not uploaded."
+        ],
+        "links": [
+          {
+            "label": "What stays on your device when you read code",
+            "href": "/learn-a-codebase/#section-what-is-read-and-what-stays-on-your-device"
+          }
+        ]
+      },
+      {
+        "heading": "Choose what may leave",
+        "paragraphs": [
+          "Open Settings → Data and support → What leaves this device. For each thing, the table says what is sent, where it goes and how to stop it. Your choice holds for the browser you are in."
+        ],
+        "bullets": [
+          "Your lessons go to the model you chose. This row has no switch. It is there so that you know.",
+          "Anonymous usage analytics counts which pages and features are used and how fast answers come. Your messages, the answers, your files and your keys are left out.",
+          "Session replay records how the page was used, with texts and fields masked. It works only where it is offered, and only together with analytics.",
+          "Crash and error reports are off until you turn them on.",
+          "Learning extraction is on once you sign in to Not Organic. It sends passages of your lessons there, so that feedback, quizzes and memories can quote them. Turn it off here if you do not want that.",
+          "Save judgements for review stays on this device.",
+          "Arize evaluation is off until you turn it on. The row says whether it would send your message and the answer, or only facts about them.",
+          "Live audio and content logging belongs to calls with GPT Live. You approve it before the first one.",
+          "Public links decides how the links are made that you share."
+        ],
         "screenshots": [
           {
             "src": "/assets/screenshots/settings-privacy-diagnostics.png",
@@ -1004,18 +1109,23 @@
             "width": 1280,
             "height": 800
           }
-        ],
-        "paragraphs": [
-          "Open Settings → Data and support → What leaves this device. These preferences apply to the browser where you change them. Controls that are unavailable in the current build explain that in their description."
-        ],
-        "bullets": [
-          "Anonymous product analytics controls future product events, such as feature use and response timing. Keating excludes prompts, replies, file contents, provider keys, and full share links from these PostHog events.",
-          "Privacy-masked session replay controls interaction recordings where the deployment offers them. Text, inputs, and other sensitive page details are masked. Replay also depends on product analytics being enabled.",
-          "Share future turns for Arize evaluation is separate and off by default. Where enabled, it may send the current visible prompt and final visible reply for future turns. Read its description: some deployments permit metadata only. Turn it off to stop future submissions."
         ]
       },
       {
-        "heading": "Export a copy of your lessons",
+        "heading": "Make a copy of your lessons",
+        "paragraphs": [
+          "Open Settings → Data and support → Your data and choose Export beside Everything on this device. Read what the sheet says, then choose Export. You get one file, keating-portable-data.json. Do this before you change browsers, clear data or remove an app, and check that the file is there.",
+          "It holds your sessions, the progress that Keating recorded, plans, maps and animations, goals, quiz results, your decks with the ratings of their cards, and the history of code you ran.",
+          "It does not hold your written profile, your notes from Review session, work on tasks and course assignments, saved memories, opened PDFs, papers and repositories, settings or keys. Copy your profile by hand, and export a review from Review session.",
+          "The file is plain text. Anyone who has it can read your lessons. For other purposes, the same page has smaller copies:"
+        ],
+        "bullets": [
+          "A session review: the turns of a session with your notes and scores, as a ZIP file.",
+          "A training dataset: examples for training a model, as a ZIP file.",
+          "Materials from your sessions: plans, maps and decks, one by one or together.",
+          "Flashcards: decks for Anki.",
+          "Room transcripts: from the People panel of a study room."
+        ],
         "screenshots": [
           {
             "src": "/assets/screenshots/usage-training-export.png",
@@ -1023,17 +1133,6 @@
             "caption": "Read what goes into the portable JSON copy and where it will be saved.",
             "width": 1280,
             "height": 800
-          }
-        ],
-        "paragraphs": [
-          "Open Settings → Data and support → Your data. Choose Export next to Everything on this device. Read the sheet and choose Export to download the copy. Save the downloaded keating-portable-data.json somewhere you can find from your next device.",
-          "The portable export includes saved sessions, learner state, learning artifacts, goals, quizzes, flashcards, and review records. Available sandbox history is included. It does not transfer provider sign-ins, API-key settings, or downloaded model files.",
-          "Wait for the export confirmation and check that the file downloaded before clearing any data. The JSON contains your learning content as readable text; store it as carefully as the original notes."
-        ],
-        "links": [
-          {
-            "label": "Open Portable data on Learning usage",
-            "href": "https://chat.keating.help/usage"
           }
         ],
         "videos": [
@@ -1044,27 +1143,38 @@
             "title": "Inspect and export your data",
             "caption": "Read what can leave the browser, prepare a sample dataset with scoring off, and inspect the ZIP, review and portable JSON export sheets."
           }
-        ]
-      },
-      {
-        "heading": "Restore in another browser",
-        "paragraphs": [
-          "Open Keating in the destination browser, open Settings → Data and support → Your data, and choose Import next to Bring data in. Select your saved export and wait for the import summary. Open a session to check its contents before discarding the original copy.",
-          "Export any existing work in the destination browser first. An import writes sessions and records with their saved identifiers, so importing an older copy can replace a matching saved record.",
-          "Reconnect model providers on the destination device and download any local models again. A successful data import does not sign you in to those services or restore model downloads."
         ],
         "links": [
           {
-            "label": "Reconnect a model",
+            "label": "Open Your data on Learning usage",
+            "href": "https://chat.keating.help/usage"
+          },
+          {
+            "label": "Find and protect saved sessions",
+            "href": "/sessions-and-review/"
+          }
+        ]
+      },
+      {
+        "heading": "Bring it into another browser",
+        "paragraphs": [
+          "There, open the same page and choose Import beside Bring data in. Wait for the summary, then open a session to see that it is all there. Keep the file until you have done so.",
+          "A session or record in the file replaces the same one in that browser. If it holds newer work, export that first.",
+          "Then connect your model again. Keys, sign-ins and downloaded models are not in the file."
+        ],
+        "links": [
+          {
+            "label": "Set up a model",
             "href": "/choose-a-model/"
           }
         ]
       },
       {
-        "heading": "Share and remove data deliberately",
+        "heading": "Share a lesson, or remove one",
         "paragraphs": [
-          "A Share session link makes the shared conversation, supported artifacts, and finalized review feedback readable by anyone with that link. Review the content before confirming a share. A share link is useful for showing someone a lesson; use a portable export to move your learning data.",
-          "Use browser site-data controls to remove the website's local data after exporting anything you want to keep. Removing a local copy does not remove shared copies or information already sent to a model provider. Sign out of connected accounts and remove saved credentials when retiring a device."
+          "A link to a session shows the conversation, its materials and finished reviews to anyone who has the link. You cannot take a public link back, so share only what may stay public. Local short, under Public links, makes a link that works in this browser only.",
+          "To remove one session, choose Delete in its menu. Keating also removes what it had kept from it: memories, passages and saved marks. Your answers, reviews and goals stay. If you are signed in, the session disappears from your other devices as well.",
+          "What you shared, and what a company has already received, is not removed by this."
         ],
         "links": [
           {
@@ -1072,43 +1182,74 @@
             "href": "https://keating.help/privacy"
           }
         ]
+      },
+      {
+        "heading": "Leave nothing on a shared computer",
+        "paragraphs": [
+          "Signing out leaves your chats in the browser. So export what you want to keep, sign out, and then clear the data of chat.keating.help in the browser's own settings. The chats in your account come back when you sign in somewhere else."
+        ]
       }
     ]
   },
   {
     "slug": "troubleshooting",
     "title": "Troubleshoot a learning session",
-    "description": "Recover provider access, interrupted responses, local saves, course delivery, and offline readiness.",
     "group": "Help",
+    "description": "What to do when an answer does not arrive, a sign-in fails, a session is missing, or something could not be saved.",
     "sections": [
       {
-        "heading": "Provider sign-in failed",
+        "heading": "An answer does not arrive",
         "paragraphs": [
-          "Open Settings → Models and connections → Providers and keys. Check the credentials for the provider used by the selected chat model. Re-enter an invalid or expired key, or complete the provider's sign-in flow where offered, then retry the failed turn. Check that the selected model belongs to the provider you configured.",
-          "Model access is not allowed means the provider account may lack access to that model. Choose a model available to the account or correct its permissions. Provider credits unavailable needs attention in that provider account, or another configured model; repeatedly retrying the same request will not restore credits.",
-          "If the error is Voice sign-in failed, check the speech provider separately in Learning → Voice and Live. You can turn speech off and continue with text."
+          "After a short break in the connection, a timeout or a passing fault at the model's company, Keating tries again by itself. If that does not help, a card says This response did not finish. Choose Retry response. If that fails too, choose Choose model and go on with another one.",
+          "When trying again cannot help, the card says why: your credit is used up, the conversation is too long for the model, or the company refused the request. If the conversation is too long, start a session about the part you are in, or choose a model that can hold more.",
+          "For other faults the card gives no cause. To see it, turn on Developer chat details under Settings → Data and support → Developer tools. The reply then names the fault, such as a model that your account may not use, or a limit on how often you may ask.",
+          "Stop generating ends an answer that is still coming."
         ]
       },
       {
-        "heading": "The reply stalls or cannot reach the provider",
+        "heading": "Authentication failed",
         "paragraphs": [
-          "Keating retries brief network interruptions, timeouts, and temporary provider failures before showing an error. If the error remains, check your connection and any VPN or proxy. If you chose a local model server, confirm that it is running and reachable from the Keating environment you are using.",
-          "Use Stop generating to stop a response that is still running before changing direction. Retry after the connection recovers, or choose another configured model if the provider remains unavailable. Respect a rate-limit wait message instead of repeatedly sending the same prompt.",
-          "For Conversation is too large for this model, start a focused chat, remove large attachments, or choose a model with a larger context window. Preserve any unsent work before reloading the page."
+          "Either the key for the model was refused, or your sign-in has ended. With a key of your own, choose Re-enter API key. Need a key? shows where to get one. With a Not Organic account, choose Sign in / Sign up. Keating then sends the same message again.",
+          "All your keys are under Settings → Models and connections → Providers and keys. After a change, choose Save key."
         ],
         "links": [
           {
-            "label": "Check your local model connection",
+            "label": "Set up a model",
+            "href": "/choose-a-model/"
+          }
+        ]
+      },
+      {
+        "heading": "Your credit or your account needs attention",
+        "paragraphs": [
+          "When your Not Organic credit runs out, a card says Your message is safe. Choose Add credits, then Refresh balance, then Retry response. Or go on with Choose another model.",
+          "If Keating asks you to reconnect, choose Sign in again. If your email address is not confirmed yet, the card leads to the page where you do that. Some cards show a support reference. Send it along when you ask for help."
+        ],
+        "links": [
+          {
+            "label": "Accounts and credit",
+            "href": "/accounts-and-credits/"
+          }
+        ]
+      },
+      {
+        "heading": "Your own model server does not answer",
+        "paragraphs": [
+          "On the website and in the desktop app, Keating refuses the address of a server of your own, even while it runs. Trying again does not change that. In the terminal and in the phone app such a server works."
+        ],
+        "links": [
+          {
+            "label": "Where a model server works, and how to set it up",
             "href": "/connect-local-models/"
           }
         ]
       },
       {
-        "heading": "Sessions are missing or local saving fails",
+        "heading": "A session is missing",
         "paragraphs": [
-          "Return to the same browser profile and https://chat.keating.help/, then use Search sessions. A new browser profile or private window may have an empty local history. Do not clear site data as the first troubleshooting step: it can remove the records you are trying to recover.",
-          "If the storage persistence warning appears, choose Try again. Browser settings determine whether persistence is granted. If saving fails because storage is full, keep copies of important text and files, free device space without deleting Keating's site data, and retry the save.",
-          "For a file attachment failure, read the message and use the offered Retry file or Retry files control. Check the file size and type. Scanned PDFs need readable text, and course submission attachments have a limit of 10 files and 25 MB per file."
+          "Open https://chat.keating.help/ in the browser and the profile that you used then. In the list of sessions, type a word from the lesson into Find a session. If it says No sessions found, choose Clear filters. On a phone, Sessions is in the bar at the bottom.",
+          "Do not clear the site's data to repair something. It removes what you are looking for.",
+          "With a Not Organic account, sign in to the same one and look at Settings → Models and connections → Your account. It says whether your chats are copied, and offers Enable chat sync or Retry chat sync when they are not. A chat that you deleted on another device is gone here too."
         ],
         "links": [
           {
@@ -1118,15 +1259,43 @@
         ]
       },
       {
-        "heading": "Check offline readiness before relying on it",
+        "heading": "Something could not be saved",
         "paragraphs": [
-          "A page opening from cache or a conversation being saved locally does not mean the selected tutor can answer offline. Hosted providers need a connection. A local model also needs its runtime and model files available on the device where it runs.",
-          "If your installed desktop build shows Offline tutor under Models and connections, inspect its status. Resume download continues a paused download; Ready offline tells you to choose MiniCPM5 2B (Offline) in the model selector. Offline runtime unavailable in this build means that build cannot provide the offline runtime.",
-          "Before depending on offline tutoring, finish setup while connected, select the local model, disconnect, and try a short text conversation. This is a readiness check for your installation, not a promise that an offline installer is currently available. In the desktop offline tutor, images need a vision model and recordings need a transcript."
+          "If Keating says Storage is not persistent, choose Fix. The browser decides whether it agrees. If it does not, it may clear the site's data when the device runs short of space, so make a copy from time to time.",
+          "If the chat says This chat is not being saved, there may be no room left on your device. Keep the page open, or copy what matters. Then make room without clearing Keating's data, and send another message. The notice goes away when saving works again.",
+          "A plan, a quiz or an exam that could not be saved says so and offers to try again."
         ],
         "links": [
           {
-            "label": "Set up the desktop offline tutor",
+            "label": "Make a copy of your lessons",
+            "href": "/privacy-and-data/#section-make-a-copy-of-your-lessons"
+          }
+        ]
+      },
+      {
+        "heading": "A file or a recording is refused",
+        "paragraphs": [
+          "In a chat, the reason stands under the name of the file. Remove it and choose it again, or choose another. For a scanned PDF, choose Enable scanned-page reading under the file.",
+          "When you hand in course work, Retry file tries again. You can hand in up to 10 files of 25 MB each.",
+          "If a recording or a call fails, you can go on in writing. Turning a recording into text needs a key for OpenAI or Google. You find the voice settings under Settings → Learning → Voice and Live."
+        ],
+        "links": [
+          {
+            "label": "Attach files, record messages and talk",
+            "href": "/voice-and-attachments/"
+          }
+        ]
+      },
+      {
+        "heading": "The tutor does not answer without a connection",
+        "paragraphs": [
+          "That a page opens without a connection does not mean that the tutor can answer. A hosted model always needs one, and a model on your device has to be downloaded first.",
+          "Ready offline means that the model is on this device. Choose it for Teaching under Settings → Models and connections → Models for each job. Resume download goes on with a download that stopped. Offline runtime unavailable in this build means that your version of the app cannot run such a model.",
+          "Try it before you depend on it: choose the model, switch your connection off, and send a short message."
+        ],
+        "links": [
+          {
+            "label": "Set up an offline tutor",
             "href": "/offline-tutor/"
           }
         ]
@@ -1134,32 +1303,40 @@
       {
         "heading": "Course work is saved but not delivered",
         "paragraphs": [
-          "Saved on this device means a local copy exists. Wait for Delivered to course before assuming the course has received it. If delivery is queued, restore the connection and use Retry delivery. Keep the browser's local data and original files until you have confirmed delivery.",
-          "If the course itself cannot open, follow the access screen's recovery: Retry course access for a failed check or Check account when account access is required. An unavailable hosted workspace cannot be fixed by repeatedly submitting your work. A course invite that no longer works may need a fresh invitation from the organiser."
+          "Saved on this device means that your work is here and has not reached the course. Wait for Delivered to course. If it does not come, restore your connection and choose Retry delivery. Keep your files until then.",
+          "If the course itself does not open, choose Retry course access, or Check account when it asks for your account. If an invitation no longer works, ask whoever runs the course for a new one."
         ],
         "links": [
           {
-            "label": "Course submissions and invitations",
+            "label": "Courses and sharing",
             "href": "/courses-and-sharing/"
           }
         ]
       },
       {
-        "heading": "An activity is broken or an answer is still awaiting review",
+        "heading": "An activity is stuck, or an answer has no mark",
         "paragraphs": [
-          "Use Retry interaction when an activity cannot display and the control is offered. For a completed activity that could not save, use its specific retry control, such as Retry save quiz. Tell Keating which question failed if you need a simpler version.",
-          "Awaiting grading means a model verdict has not arrived. After restoring provider access, ask Keating to review the submitted answers. Not independently checked is different: the mathematical checker did not establish the result, but the lesson can continue and a model can still give a labelled verdict. Neither state alone means you answered incorrectly.",
-          "When reporting a persistent problem, include the visible error title, selected provider and model, the action that failed, and whether the problem affects text, voice, an attachment, or course delivery. Remove credentials and private content from any details you share."
+          "If an activity cannot be shown, choose Retry interaction. If that does not help, tell Keating which question it was and ask for it in a simpler form.",
+          "Grading, Awaiting grading and Awaiting your teacher's review all mean that the model has not judged your answer yet. The teacher here is your tutor model, not a person. Check your connection, then ask Keating to review the answer.",
+          "Not independently checked means that Keating could not check a calculation by itself. A model may still judge it. None of these says that you were wrong."
         ],
         "links": [
           {
-            "label": "Understand quiz grading",
+            "label": "Quizzes and flashcards",
             "href": "/quizzes-and-practice/"
-          },
-          {
-            "label": "Recover voice and attachment problems",
-            "href": "/voice-and-attachments/"
           }
+        ]
+      },
+      {
+        "heading": "Report a problem",
+        "paragraphs": [
+          "Open Settings → Data and support → Health first. It checks your connection, the model and your saved data, and lists recent errors."
+        ],
+        "bullets": [
+          "Send to Keating sends a report without your messages, the answers or your keys.",
+          "Copy report puts the same text on your clipboard, so that you can read it first.",
+          "Report issue, in the chat's More menu, opens a public page on GitHub. Write nothing private there.",
+          "Say what you did, what you expected, and what the screen said."
         ]
       }
     ]

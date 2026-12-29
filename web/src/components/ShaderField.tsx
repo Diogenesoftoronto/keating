@@ -257,8 +257,8 @@ export function ShaderField({
     const observer =
       "IntersectionObserver" in window
         ? new IntersectionObserver(
-            ([entry]) => {
-              onScreen = entry.isIntersecting;
+            (entries) => {
+              onScreen = entries.at(-1)!.isIntersecting;
               sync();
             },
             { rootMargin: "120px" },

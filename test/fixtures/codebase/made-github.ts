@@ -44,7 +44,7 @@ export function madeGitHub(name: string, hub: MadeHub) {
   const commitAt = (at: number) => {
     const { message, on, by = "Mira Olsen" } = hub.commits[at]!;
     const person = { name: by, date: on };
-    return { sha: idOf(at), commit: { message, author: person, committer: person }, parents: at ? [{ sha: idOf(at - 1) }] : [], files: changed(at ? hub.commits[at - 1]!.files : {}, hub.commits[at]!.files) };
+    return { sha: idOf(at), html_url: `https://github.com/${name}/commit/${idOf(at)}`, commit: { message, author: person, committer: person }, parents: at ? [{ sha: idOf(at - 1) }] : [], files: changed(at ? hub.commits[at - 1]!.files : {}, hub.commits[at]!.files) };
   };
   const find = (ref: string) => ref === "HEAD" || ref === "main" ? hub.commits.length - 1 : hub.refs?.[ref] ?? hub.commits.findIndex((_, at) => idOf(at).startsWith(ref));
   const reply = (status: number, body: unknown, headers: Record<string, string> = {}) => new Response(typeof body === "string" ? body : JSON.stringify(body), { status, headers });

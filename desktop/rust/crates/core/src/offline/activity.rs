@@ -19,7 +19,7 @@ pub struct Activity {
 #[derive(Default)]
 pub struct State {
     pub installed: bool,
-    /// Why the model cannot be used, for the page.
+    /// Why the model cannot be used, for the learner.
     pub error: Option<Failure>,
     download: Option<Download>,
     work: Option<Work>,
@@ -128,7 +128,11 @@ impl Activity {
         end.await
     }
 
-    async fn finish(self: Arc<Self>, cancel: CancellationToken, install: impl Future<Output = Result<()>>) -> Result<()> {
+    async fn finish(
+        self: Arc<Self>,
+        cancel: CancellationToken,
+        install: impl Future<Output = Result<()>>,
+    ) -> Result<()> {
         let mut outcome = install.await;
         if outcome.is_err() && cancel.is_cancelled() {
             outcome = Err(told(CANCELLED));

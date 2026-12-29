@@ -283,7 +283,7 @@ async function startRig(THREE: Three, canvas: HTMLCanvasElement, live: Live, can
 	};
 	const resizer = new ResizeObserver(() => { resize(); if (!frameId) paint(0, false); });
 	resizer.observe(canvas);
-	const watcher = new IntersectionObserver((entries) => { visible = entries.some((entry) => entry.isIntersecting); wake(); });
+	const watcher = new IntersectionObserver((entries) => { visible = entries.at(-1)!.isIntersecting; wake(); });
 	watcher.observe(canvas);
 	document.addEventListener("visibilitychange", wake);
 	const lost = (event: Event) => { event.preventDefault(); live.current.onUnavailable("The graphics context was lost."); };

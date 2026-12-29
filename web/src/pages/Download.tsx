@@ -50,7 +50,7 @@ export function Download() {
 
   useSeo({
     title: "Download Keating | Learn on your phone or computer",
-    description: "Download the Keating alpha for your platform, or start learning in your browser. Explore real mobile views of lessons, quizzes, and flashcards.",
+    description: "Keating for Windows, macOS, Linux and Android, in alpha. Or open it in your browser and start a lesson, a codebase or a paper there.",
     canonical: "https://keating.help/download",
   });
 
@@ -84,7 +84,7 @@ export function Download() {
               <header className="downloads-heading">
                 <p className="downloads-kicker" data-glyph-host><KeatingGlyph name="export" size={17} /> Alpha release</p>
                 <h1 id="downloads-title">Download<br /><span>Keating.</span></h1>
-                <p className="downloads-lede">Try an early build on your device, or open the classroom in your browser.</p>
+                <p className="downloads-lede">Try an early build on your device, or open Keating in your browser.</p>
               </header>
               <div className="downloads-picker" id="download-picker">
                 <div className="downloads-picker-heading" aria-live="polite">
@@ -214,7 +214,7 @@ export function Download() {
             <details className="downloads-install-help"><summary><KeatingGlyph name="terminal" size={18} /> Installing the terminal app</summary><div><p>The macOS and Linux <code>.tar.gz</code> files contain Keating’s terminal app and its runtime. Extract the archive, open a terminal in the extracted folder, and run <code>./install.sh</code>. Then start a lesson with <code>keating shell</code>.</p><p>For the visual workspace shown above, <Link to="/chat">open the browser app</Link>. Developers can also <a href="https://github.com/Diogenesoftoronto/keating/tree/main/desktop" target="_blank" rel="noreferrer">build the desktop app from source</a>.</p></div></details></div>
           </div>
         </section>
-        <section className="downloads-browser-band" aria-labelledby="downloads-browser-heading"><div className="downloads-wrap"><div><KeatingGlyph name="globe" size={28} /><h2 id="downloads-browser-heading">Open the browser classroom</h2><p>Start a lesson now. No installation required.</p></div><Link className="downloads-button" to="/chat" onClick={captureBrowser}>Start learning <KeatingGlyph name="right" size={18} /></Link></div></section>
+        <section className="downloads-browser-band" aria-labelledby="downloads-browser-heading"><div className="downloads-wrap"><div><KeatingGlyph name="globe" size={28} /><h2 id="downloads-browser-heading">Open Keating in your browser</h2><p>Start a lesson, or read a codebase or a paper now. Nothing to install.</p></div><Link className="downloads-button" to="/chat" onClick={captureBrowser}>Start learning <KeatingGlyph name="right" size={18} /></Link></div></section>
         <TerminalInstall />
       </main>
       <Footer />

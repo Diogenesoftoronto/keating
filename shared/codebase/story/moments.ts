@@ -18,6 +18,8 @@ import { counted, DAY, span } from "./words.js";
 const MOST_MOMENTS = 40;
 /** What a change has to be worth to be a turning point at all: a big one, a much discussed one, or a small one whose reason somebody wrote down well. */
 const LEAST = 2;
+/** What a change is thought to have done to the code where no source says which files any of them touched. */
+const UNSEEN = 0.5;
 /** Reading every message closely takes time that a very long history does not need. */
 const MOST_READ = 700;
 
@@ -73,6 +75,7 @@ export function buildMoments(material: Material, sources: Sources, bounds: Reado
   const versions = new Set(releases.map(({ label }) => label));
   const candidates: Candidate[] = [];
   const real = [...unread, ...changes].filter((change) => !change.isRoutine);
+  const unseen = material.commits.some(({ files }) => files?.length) ? 0 : UNSEEN;
   const records = new Map<Change, DecisionRecord[]>();
   for (const record of written.decisions) {
     const origin = created.get(record.path) ?? null;
@@ -81,7 +84,7 @@ export function buildMoments(material: Material, sources: Sources, bounds: Reado
     if (candidate) candidates.push(candidate);
   }
 
-  const closest = real.map((change) => ({ change, worth: glance(change) })).sort((a, b) => b.worth - a.worth || a.change.time - b.change.time).slice(0, MOST_READ);
+  const closest = real.map((change) => ({ change, worth: glance(change) + unseen })).sort((a, b) => b.worth - a.worth || a.change.time - b.change.time).slice(0, MOST_READ);
   for (const { change, worth } of closest) {
     // What a change that only adds a decision record has to say is in the record.
     if (records.has(change) && [...change.files.keys()].every((path) => records.get(change)!.some((record) => record.path === path) || /\.(?:md|rst|adoc|txt)$/i.test(path))) continue;
@@ -150,7 +153,7 @@ export function buildMoments(material: Material, sources: Sources, bounds: Reado
     const isWeighty = change.share >= 0.02 || (change.discussion !== null && change.discussion.comments + change.discussion.support * 2 >= 20);
     if (!reasons.some(({ basis }) => basis !== "inferred") && isWeighty) {
       const said = describes(change, held);
-      if (said) reasons.splice(0, reasons.length, { kind: change.kind ?? "design", basis: "inferred", text: "Nobody wrote down why. This is how its makers describe it.", quotes: [said] });
+      if (said) reasons.splice(0, reasons.length, { kind: change.kind ?? "design", basis: "inferred", text: "Keating found no reason in what was written. This is how its makers describe it.", quotes: [said] });
     }
     const title = shortTitle(change.title);
     // A title that says why is a reason, but quoting it below itself says it twice.

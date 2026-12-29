@@ -339,7 +339,11 @@ class Asker {
     const { eras } = this.story;
     const life = Date.parse(eras.at(-1)?.to ?? "") - Date.parse(eras[0]?.from ?? "") || 0;
     const gap = Math.max(life * 0.05, 3 * DAY);
-    const proofs = new Map(this.story.moments.flatMap(({ id, problem, reasons }) => { const quote = reasons.find(({ basis }) => basis !== "inferred")?.quotes[0] ?? problem; return quote ? [[id, quote] as const] : []; }));
+    // A change under its own name, with its date and where to read it, is what shows when it came.
+    const proofs = new Map(this.story.moments.flatMap(({ id, problem, reasons, sources: [first] }) => {
+      const source = this.sources.get(first ?? "");
+      return source?.title && source.date && !source.title.endsWith("…") && (problem || reasons.some(({ basis }) => basis !== "inferred")) ? [[id, { text: source.title, source: source.id }] as const] : [];
+    }));
     const known = this.subjects.filter(({ id, title, isUndo }) => proofs.has(id) && !isUndo && isTelling(title) && !/[,\d]|…$/.test(title));
     const found: Draft[] = [];
     const parts = [...new Set(known.map(({ modules }) => modules[0] ?? "."))].sort(compareText);

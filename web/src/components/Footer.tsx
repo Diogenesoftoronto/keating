@@ -14,11 +14,11 @@ export function Footer() {
           <div className="foot-brand">
 			<img src="/brand/logo-lockup-compact.avif" alt="Keating" />
             <p>
-              <T>An AI tutor for what you keep looking up, and for the code you have to read.</T>
+              <T>An AI tutor for what you keep looking up, and for the code and papers you have to read.</T>
             </p>
           </div>
           <div className="foot-col">
-            <h5><T>Product</T></h5>
+            <h5 aria-level={2}><T>Product</T></h5>
             <ul>
               <li>
                 <Link to="/chat"><T>Open Keating</T></Link>
@@ -44,7 +44,7 @@ export function Footer() {
             </ul>
           </div>
           <div className="foot-col">
-            <h5><T>Resources</T></h5>
+            <h5 aria-level={2}><T>Resources</T></h5>
             <ul>
               <li>
                 <Link to={DOCUMENTATION_URL}><T>Documentation</T></Link>
@@ -76,7 +76,7 @@ export function Footer() {
             </ul>
           </div>
           <div className="foot-col">
-            <h5><T>Source</T></h5>
+            <h5 aria-level={2}><T>Source</T></h5>
             <ul>
               <li>
                 <a

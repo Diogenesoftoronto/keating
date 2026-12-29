@@ -49,32 +49,32 @@ function buildTree(title: string, subtitle: string) {
 			display: "flex",
 			flexDirection: "column",
 			justifyContent: "space-between",
-			backgroundColor: "#0c0e10",
+			backgroundColor: "#f1ece0",
 			padding: "72px 80px",
-			borderTop: "8px solid #d4a373",
+			borderTop: "8px solid #1e9b50",
 			fontFamily: "Inter",
 		},
 		[
 			node("div", { display: "flex", flexDirection: "column" }, [
-				node("div", { color: "#d4a373", fontSize: "30px", fontWeight: 700 }, "Keating"),
+				node("div", { color: "#14743c", fontSize: "30px", fontWeight: 700 }, "Keating"),
 				node(
 					"div",
-					{ color: "#6b7178", fontSize: "22px", marginTop: "6px" },
-					"The Hyperteacher · Shared session",
+					{ color: "#4a5247", fontSize: "22px", marginTop: "6px" },
+					"A shared lesson",
 				),
 			]),
 			node(
 				"div",
-				{ color: "#f1ece0", fontSize: "60px", fontWeight: 700, lineHeight: 1.1, display: "flex" },
-				title || "Shared Keating session",
+				{ color: "#1c211b", fontSize: "60px", fontWeight: 700, lineHeight: 1.1, display: "flex" },
+				title || "A lesson with Keating",
 			),
 			node("div", { display: "flex", flexDirection: "column" }, [
 				node(
 					"div",
-					{ color: "#9aa0a6", fontSize: "28px", lineHeight: 1.3, display: "flex" },
-					subtitle || "A Socratic tutoring session.",
+					{ color: "#4a5247", fontSize: "28px", lineHeight: 1.3, display: "flex" },
+					subtitle || "An AI tutor that asks before it explains.",
 				),
-				node("div", { color: "#6b7178", fontSize: "22px", marginTop: "16px" }, "keating.help"),
+				node("div", { color: "#14743c", fontSize: "22px", marginTop: "16px" }, "keating.help"),
 			]),
 		],
 	);

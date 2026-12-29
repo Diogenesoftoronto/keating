@@ -85,6 +85,8 @@ interface KeatingAgentStore {
   persistentStorageStatus: PersistentStorageStatus;
   persistentStorageChecked: boolean;
   persistentBannerDismissed: boolean;
+  /** The last try to keep the chat on screen on this device failed. */
+  chatSaveFailed: boolean;
   setActiveSessionId: (sessionId: string) => void;
   setForkingSessionId: (sessionId: string | null) => void;
   setForkedSessionId: (sessionId: string | null) => void;
@@ -99,6 +101,7 @@ interface KeatingAgentStore {
   setPersistentStorageStatus: (status: PersistentStorageStatus) => void;
   setPersistentStorageChecked: (checked: boolean) => void;
   dismissPersistentBanner: () => void;
+  setChatSaveFailed: (failed: boolean) => void;
 }
 
 export const useKeatingAgentStore = create<KeatingAgentStore>((set, get) => ({
@@ -112,6 +115,7 @@ export const useKeatingAgentStore = create<KeatingAgentStore>((set, get) => ({
   persistentStorageStatus: getPersistentStorageStatus(),
   persistentStorageChecked: false,
   persistentBannerDismissed: getPersistentBannerDismissed(),
+  chatSaveFailed: false,
   setActiveSessionId: (activeSessionId) => set({ activeSessionId }),
   setForkingSessionId: (forkingSessionId) => set({ forkingSessionId }),
   setForkedSessionId: (forkedSessionId) => set({ forkedSessionId }),
@@ -145,6 +149,7 @@ export const useKeatingAgentStore = create<KeatingAgentStore>((set, get) => ({
   },
   setPersistentStorageStatus: (persistentStorageStatus) => set({ persistentStorageStatus }),
   setPersistentStorageChecked: (persistentStorageChecked) => set({ persistentStorageChecked }),
+  setChatSaveFailed: (chatSaveFailed) => set((state) => state.chatSaveFailed === chatSaveFailed ? state : { chatSaveFailed }),
   dismissPersistentBanner: () => {
     savePersistentBannerDismissed();
     set({ persistentBannerDismissed: true });

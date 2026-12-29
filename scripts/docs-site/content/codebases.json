@@ -8,7 +8,7 @@
       {
         "heading": "Open a repository",
         "paragraphs": [
-          "Choose Codebases in the menu, paste the address of a public repository and select Open. You can read, take the course and answer questions without an account.",
+          "Go to https://chat.keating.help/code, paste the address of a public repository and select Open. You can read, take the course and answer questions without an account.",
           "Keating finds the files, reads them, and works out what each one defines and how they connect. The first time takes a few seconds, longer for a large repository. After that it opens from this device."
         ],
         "bullets": [
@@ -27,6 +27,22 @@
             "caption": "What you opened before waits under Carry on, with your place in it. Flask and micrograd are real public repositories; the learner in these pictures is made up.",
             "width": 1200,
             "height": 560
+          }
+        ]
+      },
+      {
+        "heading": "Or begin with one that is ready",
+        "paragraphs": [
+          "Below the field, Worth reading lists nine public repositories that Keating has already read. They open at once. Each entry says why it is worth reading, what it teaches, how long it is, and under which license its authors share it. Choose a language above the list to see only the repositories written in it.",
+          "The first two are a good place to begin: about two hundred lines of Python that train a small neural network, and a text editor in one C file."
+        ],
+        "screenshots": [
+          {
+            "src": "/assets/screenshots/codebase-ready.png",
+            "alt": "The list Worth reading. Entries for micrograd, kilo, ky, args and sdk-ts each say what the repository is, what it teaches, its language and its size.",
+            "caption": "Three of the nine are from GitHub, three from Tangled and three from Radicle.",
+            "width": 1180,
+            "height": 665
           }
         ]
       },
@@ -95,14 +111,15 @@
           "Press a name in the code to see what it refers to, and to go there.",
           "Press a line number to pick that line. Hold Shift and press another to pick everything between them, or drag across the text. On a touch screen, tap the first line and then the last.",
           "With lines picked, choose Ask about these, or Copy link to send somebody to the same place.",
-          "Press / to find a file, a function or class by its name, or any text in the code."
+          "Press / to find a file, a function or class by its name, or any text in the code. You can also type a question: Places about this lists the code that answers it best. Ask Keating, below the list, takes your words to the tutor."
         ]
       },
       {
         "heading": "Ask why it is there",
         "paragraphs": [
           "Code shows what it does. It rarely shows why. In the note beside a file, choose Why is this file here?, or pick some lines and ask the same about them. Keating looks for what people wrote in the commits, pull requests and issues behind the code, and quotes it with the name and the date.",
-          "If nobody wrote down a reason, it says so. This works for repositories on GitHub, and takes one or two of the 60 questions that GitHub answers in an hour."
+          "If the file had another name before, Keating follows it there, because the reason is often with the older name. If nobody wrote down a reason, it says so.",
+          "This works on GitHub, Tangled and Radicle. On GitHub it takes two or three of the 60 questions that GitHub answers in an hour."
         ]
       },
       {
@@ -171,16 +188,19 @@
         ],
         "bullets": [
           "Find your way around: what the project is for, its main parts, and which file to open.",
+          "Why it exists: what it was made for, who makes it, and how somebody new joins in.",
           "Follow one call from start to end, or one run if the project is a program.",
           "Inside a part: a unit for each of the parts that matter most.",
           "How it is tested: which tests watch over a piece of code, and what would make them fail.",
+          "How it got here, and where it is going.",
           "Make a change: what one real change did, and then a change that you plan yourself.",
+          "The two units about the project itself are made from its history. They join the course once Keating has read that, which it does when you stay on Overview for a moment.",
           "A small project has fewer units. If there is too little code to ask fair questions about, there is no course, and you can still read the files and ask Keating."
         ],
         "screenshots": [
           {
             "src": "/assets/screenshots/codebase-course.png",
-            "alt": "The course of Flask in seven units. The card at the top asks whether the first unit is still there, two days after it was shown. Below it, each unit says what you will be able to do.",
+            "alt": "The course of Flask in nine units, among them Why flask exists. The card at the top asks whether the first unit is still there, two days after it was shown. Below it, each unit says what you will be able to do.",
             "caption": "Two days ago this learner showed the first unit. Before anything new, the course asks what stayed.",
             "width": 1280,
             "height": 900
@@ -190,7 +210,8 @@
       {
         "heading": "What a lesson asks of you",
         "paragraphs": [
-          "A lesson takes ten minutes or less and has a handful of steps. In some you read lines that Keating picked, with a note about why they matter. In the others you do something with the code. Afterwards you see the lines that settle the answer, and you can open them."
+          "A lesson takes ten minutes or less and has a handful of steps. In some you read lines that Keating picked, with a note about why they matter. In the others you do something with the code. Afterwards you see the lines that settle the answer, and you can open them.",
+          "Some lessons begin with a note From its history: why the code came to be this way, with the words of its makers when they wrote it down. You see these once Keating has read the history of the repository."
         ],
         "bullets": [
           "Follow the calls: at each step a name is missing. Say where the program goes next.",
@@ -313,7 +334,8 @@
           "Keating asks the site that holds the repository, from your browser. For GitHub this takes ten of the 60 questions that GitHub answers in an hour. If too few are left, Keating waits and says until when. Choose Read its history to read it anyway."
         ],
         "bullets": [
-          "This works for GitHub and Radicle. The history of a repository on Tangled cannot be read yet.",
+          "This works for GitHub, Tangled and Radicle. On Radicle, Keating can tell who, when and why, but not in which part of the code the work went.",
+          "For most repositories in the list Worth reading, the history is ready, and nobody has to be asked.",
           "A large project has more history than can be read this way. Under the last chapter it says what the story was read from, and What is missing says what was left out.",
           "What was read is kept in this browser with the repository."
         ]
@@ -470,7 +492,7 @@
           "Keating does not run the code or its tests, and it does not say whether to merge.",
           "It does not read lock files, generated code, images or very large files. The first page says which files it left out, or how many.",
           "It compares what the two versions say. It cannot know what the author had in mind and did not write down.",
-          "On Tangled and Radicle a review quotes the author of the change, but not the issue behind it."
+          "It quotes the issue behind a change when the change says which one it settles. Otherwise it cannot know that there is one."
         ]
       },
       {
