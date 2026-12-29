@@ -34,11 +34,20 @@ beforeEach(() => { globalThis.indexedDB = new IDBFactory(); resetCodebaseStore()
 
 describe("why some lines are there", () => {
 	test("in the words of whoever asked for them, with what a citation needs", async () => {
-		const answer = await tutor().ask({ path: FILE, start_line: 10, end_line: 12 });
-		expect(answer).toContain(`The changes that wrote lines 10-12 of ${FILE}, newest first:`);
+		const { ask } = tutor();
+		const answer = await ask({ path: FILE, start_line: 8, end_line: 11 });
+		expect(answer).toContain(`The changes that wrote lines 8-11 of ${FILE}, newest first:`);
 		expect(answer).toContain(`<change commit="0000000" by="Mira Olsen" on="2026-01-04" wrote="lines 10-11">`);
 		expect(answer).toContain(`<quote says="What was asked for" in="Asked of Claude Code" on="2026-02-01">${REQUEST}</quote>`);
 		expect(answer).not.toContain("does not say why");
+	});
+
+	test("beginning with the change that a function came with, for which its first line is enough", async () => {
+		const answer = await tutor().ask({ path: FILE, start_line: 3 });
+		const order = [`What is declared at lines 3-8 of ${FILE} came with this change:`, "<title>Add a server</title>", "nobody could look at the pages", "These changes wrote some of its lines since, newest first:", 'wrote="lines 6"', "<title>Take the port from the settings</title>"];
+		expect(order.map((part) => answer.indexOf(part))).toEqual(order.map((part) => answer.indexOf(part)).toSorted((a, b) => a - b));
+		expect(answer).toContain(order[0]!);
+		expect(answer).not.toMatch(/undefined|wrote="lines "/);
 	});
 
 	test("a commit that keeps silent is followed to its discussion, once", async () => {
@@ -54,7 +63,7 @@ describe("why some lines are there", () => {
 	test("says so when there is nothing but a title, and what it still could look at", async () => {
 		const silent = [commit(3, "Start the server from one place"), commit(2, "Take the port from the settings (#7)"), commit(1, "Add a server")];
 		const { ask } = tutor(silent, { discussion: async () => ({ pull: null, issues: [] }) });
-		const answer = await ask({ path: FILE, start_line: 5, end_line: 12 });
+		const answer = await ask({ path: FILE, start_line: 6, end_line: 12 });
 		expect(answer).toContain("<title>Start the server from one place</title>\n<note>Nobody wrote more than a title.</note>");
 		expect(answer).toContain("<note>The commit has only a title. Ask again with commit 0000000 for what pull request 7 says.</note>");
 	});
