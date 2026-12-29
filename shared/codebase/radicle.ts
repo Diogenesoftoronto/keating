@@ -56,9 +56,10 @@ function patchText(hunks: unknown): string {
   ]).join("\n");
 }
 
-function parseDiff(value: unknown, subpath: string, seed: Server) {
+/** Every file in a comparison that a seed sent. */
+export function filesIn(value: unknown, seed: Server): RepoDiffFile[] {
   if (!isObject(value) || !Array.isArray(value.files)) throw notUnderstood("a comparison", seed);
-  const files = value.files.filter(isObject).flatMap((file): RepoDiffFile[] => {
+  return value.files.filter(isObject).flatMap((file): RepoDiffFile[] => {
     const status = typeof file.status === "string" && Object.hasOwn(STATUSES, file.status) ? STATUSES[file.status]! : null;
     const path = file.path ?? file.newPath;
     if (!status || typeof path !== "string") return [];
@@ -69,8 +70,11 @@ function parseDiff(value: unknown, subpath: string, seed: Server) {
       additions: Number(additions) || 0, deletions: Number(deletions) || 0, patch: patchText(diff.hunks),
     }];
   });
-  const changed = changedFiles(files, subpath);
-  return value.truncated === true ? { ...changed, incomplete: true as const } : changed;
+}
+
+function parseDiff(value: unknown, subpath: string, seed: Server) {
+  const changed = changedFiles(filesIn(value, seed), subpath);
+  return (value as Json).truncated === true ? { ...changed, incomplete: true as const } : changed;
 }
 
 /**

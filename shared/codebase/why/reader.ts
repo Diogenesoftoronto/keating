@@ -14,6 +14,7 @@ import { isMissing } from "../servers.js";
 import { isSafeRepoPath, RepoSourceError } from "../source.js";
 import { numbersIn, readMessage } from "../story/messages.js";
 import type { HistoryCommit, HistoryDiscussion } from "../story-types.js";
+import { createRadicleWhyReader } from "./radicle.js";
 import { createTangledWhyReader } from "./tangled.js";
 
 /** A commit, with the one it was made on top of. */
@@ -75,10 +76,11 @@ export interface WhyReaderOptions {
 export type FetchFile = FetchLike;
 
 /** A reader for a repository, or null when it is on no forge that could be asked. */
-export function createWhyReader({ kind, owner, name, id }: Pick<LocatedRepo, "kind" | "owner" | "name" | "id" | "host">, { token, ...options }: WhyReaderOptions = {}): WhyReader | null {
+export function createWhyReader({ kind, owner, name, id, host }: Pick<LocatedRepo, "kind" | "owner" | "name" | "id" | "host">, { token, ...options }: WhyReaderOptions = {}): WhyReader | null {
   if (kind === "github" && owner !== null) return createGitHubWhyReader({ owner, repo: name }, { ...options, ...(token ? { token } : {}) });
   // The token is GitHub's and goes nowhere else.
   if (kind === "tangled" && id !== undefined) return createTangledWhyReader({ id, name: owner === null ? name : `${owner}/${name}` }, options);
+  if (kind === "radicle" && id !== undefined) return createRadicleWhyReader({ id, name, ...(host ? { host } : {}) }, options);
   return null;
 }
 
