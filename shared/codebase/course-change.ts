@@ -20,6 +20,13 @@ function aboutFile({ summary, symbols }: IndexedFile): string {
   return defined.length ? `Defines ${listed(defined.map((name) => `\`${name}\``))}.` : "";
 }
 
+/** Whether a title names a file: `rank.ts`, or the way people write it for short, as in "rank: newest first" and "[`rank`] newest first". */
+function isNamed(title: string, path: string): boolean {
+  const base = path.split("/").pop()!;
+  const stem = base.replace(/\.\w+$/, "").replace(/[^\w]/g, "\\$&");
+  return title.includes(base) || (stem.length > 0 && new RegExp(`(?:^|[\\s\`'"(\\[/])${stem}(?:[\`'"\\])/]|\\s*:)`, "i").test(title));
+}
+
 /** Files a change can touch and still be held in mind. */
 const MOST_TOUCHED = 4;
 const MOST_LINES = 160;
@@ -41,8 +48,8 @@ export function courseChange(index: CodebaseIndex, change: ChangeFacts, seed = "
   const touched = change.files.flatMap((file) => { const position = at.get(file.path); return position !== undefined && isCode(files[position]) ? [position] : []; });
   const lines = change.files.reduce((sum, file) => sum + file.additions + file.deletions, 0);
   if (change.incomplete || lines > MOST_LINES || !touched.length || touched.length > MOST_TOUCHED || !touched.some((one) => files[one]!.category === "source")) return null;
-  // A title that spells out the file asks nothing.
-  if (touched.some((one) => change.title.includes(files[one]!.path.split("/").pop()!))) return null;
+  // A title that spells out the files asks nothing.
+  if (touched.every((one) => files[one]!.category !== "source" || isNamed(change.title, files[one]!.path))) return null;
   const mine = new Set(touched);
   const modules = new Set(touched.map((one) => files[one]!.module));
   const linked = new Set(touched.flatMap((one) => files[one]!.imports.map((edge) => edge.to)));
