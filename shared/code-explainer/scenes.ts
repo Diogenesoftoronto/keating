@@ -5,10 +5,11 @@
  */
 import {
   codeExplainerWords, findCodeExplainerCue, type CodeExplainerCodeLayout, type CodeExplainerDiffLayout, type CodeExplainerGraph,
-  type CodeExplainerLayout, type CodeExplainerLineRange, type CodeExplainerRecapLayout, type CodeExplainerScene, type CodeExplainerSpec,
+  type CodeExplainerLayout, type CodeExplainerLineRange, type CodeExplainerMapLayout, type CodeExplainerRecapLayout, type CodeExplainerScene, type CodeExplainerSpec,
   type CodeExplainerSplitLayout, type CodeExplainerTitleLayout, type CodeExplainerTreeLayout, type CodeExplainerWindow,
 } from "../../packages/learner-contracts/src/code-explainer.js";
 import { DETAIL_RATIO, EDGE_LABEL_SIZE, layoutFlow } from "./flow-layout.js";
+import { flightBetween, PACES, planMap, type MapPlan } from "./map-layout.js";
 import { EASE, type MotionTrack } from "./motion.js";
 import { diffRows, PANE_PADDING, placePane, rowsInRanges, windowRows, type PaneRow, type SourceRow } from "./pane.js";
 import { balanceText, escapeHtml, fitText, plainText, round, textWidth, wrapText } from "./text.js";
@@ -176,6 +177,12 @@ function notesBeside(context: SceneContext, pane: Box, steps: readonly TimedNote
   }).join("");
 }
 
+/** Height that the notes under a picture take, with the gap above them. */
+const roomForNotes = (steps: readonly { note?: string }[], width: number): number => {
+  const height = Math.max(0, ...steps.map(({ note }) => note ? noteLines(note, width - 40).length * NOTE_LINE + 8 : 0));
+  return height ? height + 40 : 0;
+};
+
 /** Notes under a diagram, one at a time. */
 function notesBelow(context: SceneContext, box: Pick<Box, "left" | "top" | "width">, steps: readonly { note?: string }[]): string {
   const { track, timing } = context;
@@ -325,11 +332,119 @@ function treeScene(context: SceneContext, layout: CodeExplainerTreeLayout): stri
   return html + (notes ? notesBeside(context, frame, layout.steps.map((step, index) => ({ note: step.note, at: times[index]!, centre: focus.centres[index]! }))) : "");
 }
 
+/** The boxes and arrows of one level of a map. The levels inside its boxes are drawn small, as the shapes they will have. */
+function levelSvg(plans: ReadonlyMap<string, MapPlan>, plan: MapPlan, id: string, view: { width: number; height: number }, visible: boolean): string {
+  const { place, type } = plan;
+  const turned = (picture: { x: number; y: number; scale: number }) => `translate(${round(picture.x)} ${round(picture.y)}) scale(${round(picture.scale, 5)})`;
+  const rect = (name: string, box: { x: number; y: number; width: number; height: number }, grow = 0) => `<rect class="${name}" x="${round(box.x + grow, 1)}" y="${round(box.y + grow, 1)}" width="${round(box.width, 1)}" height="${round(box.height, 1)}"/>`;
+  const text = (name: string, lines: readonly string[], x: number, y: number, size: number, line: number) => lines.map((entry, index) =>
+    `<text class="${name}" x="${round(x, 1)}" y="${round(y + (index + 0.5) * line + size * 0.35, 1)}" font-size="${round(size, 1)}">${escapeHtml(entry)}</text>`).join("");
+  const small = plan.inside.map(({ id: inner, picture }) => {
+    const level = plans.get(inner)!;
+    return `<g class="small" transform="${turned(picture)}"><g transform="${turned(level.place)}">${level.lines.map((line) => `<path d="${line.d}"/>`).join("")}${level.boxes.map((box) => rect("", box)).join("")}</g></g>`;
+  }).join("");
+  const lines = plan.lines.map(({ from, to, d, heads }, index) => {
+    const head = (end: boolean, side: string) => end ? ` marker-${side}="url(#${id}h)"` : "";
+    return `<path class="link" id="${id}w${index}" data-from="${escapeHtml(from)}" data-to="${escapeHtml(to)}" d="${d}"${head(heads.from, "start")}${head(heads.to, "end")}/>`;
+  }).join("");
+  const boxes = plan.boxes.map((box, index) => `<g id="${id}b${index}" data-box="${escapeHtml(box.id)}">${rect("box", box)}<g class="on" id="${id}b${index}o">${rect("shade-on", box, SHADE)}${rect("box-on", box)}</g>`
+    + `${text("name", box.name, box.words.x, box.words.y, type.name, type.nameLine)}${text("detail", box.purpose, box.words.x, box.words.y + box.name.length * type.nameLine, type.purpose, type.purposeLine)}</g>`).join("");
+  return `<svg class="level" id="${id}" width="${view.width}" height="${view.height}" viewBox="0 0 ${view.width} ${view.height}"${visible ? ' style="visibility:inherit;opacity:1"' : ""}>`
+    + `<defs><marker id="${id}h" viewBox="0 0 8 8" refX="7" refY="4" markerWidth="15" markerHeight="15" markerUnits="userSpaceOnUse" orient="auto-start-reverse"><path d="M0 .8L8 4L0 7.2z"/></marker></defs>`
+    + `<rect class="ground" width="${view.width}" height="${view.height}"/><g transform="${turned(place)}">${lines}${boxes}${small}</g></svg>`;
+}
+
+/** Names on the way to a level, without the first ones when they do not all fit. */
+function trailText(names: readonly string[], size: number, width: number): string {
+  const from = names.findIndex((_, index) => textWidth(`${index ? "… › " : ""}${names.slice(index).join(" › ")}`, "code", size) <= width);
+  const shown = names.slice(from < 0 ? -1 : from);
+  return `${shown.length < names.length ? "… › " : ""}${shown.slice(0, -1).map((name) => `${escapeHtml(name)} › `).join("")}<b>${escapeHtml(shown.at(-1)!)}</b>`;
+}
+
+/** A window onto the map. Going into a box, the camera flies until the small drawing in it is the level on screen. */
+function mapScene(context: SceneContext, layout: CodeExplainerMapLayout): string {
+  const { track, timing } = context;
+  const { steps } = layout;
+  const below = roomForNotes(steps, MAIN.width);
+  const view = { width: MAIN.width - BORDER * 2, height: MAIN.height - BORDER * 2 - BAR - below };
+  const plans = planMap(layout.whole, layout.name, view);
+  const times = stepTimes(context);
+  const order = [...plans.keys()];
+  const level = (id: string) => identifier(context, "l", order.indexOf(id));
+  const trail = (id: string) => identifier(context, "w", order.indexOf(id));
+  const boxOf = (plan: MapPlan, id: string) => `${level(plan.id)}b${plan.boxes.findIndex((box) => box.id === id)}`;
+  const first = steps[0]!.into ?? "";
+  const seen = new Set([first]);
+  const see = (id: string) => {
+    const plan = plans.get(id)!;
+    seen.add(id);
+    track.rest([level(id), trail(id)], { autoAlpha: 0 });
+    track.rest(plan.boxes.map((box) => boxOf(plan, box.id)), { opacity: 1 });
+    track.rest(plan.boxes.map((box) => `${boxOf(plan, box.id)}o`), { opacity: 0 });
+    track.rest(plan.lines.map((_, index) => `${level(id)}w${index}`), { opacity: 1 });
+  };
+  see(first);
+  track.rest([level(first), trail(first)], { autoAlpha: 1 });
+
+  /** Lights some boxes of a level and dims the rest of it. */
+  const light = (id: string, lit: readonly string[], start: number) => {
+    const plan = plans.get(id)!;
+    const active = new Set(lit);
+    const boxes = plan.boxes.map((box) => ({ own: boxOf(plan, box.id), on: active.has(box.id) }));
+    const bright = (on: boolean) => !active.size || on;
+    const lines = plan.lines.map((line, index) => ({ own: `${level(id)}w${index}`, on: active.has(line.from) && active.has(line.to) }));
+    for (const on of [true, false]) {
+      track.move(boxes.filter((box) => box.on === on).map((box) => `${box.own}o`), { opacity: on ? 1 : 0 }, start, 0.3, EASE.fade);
+      track.move([...boxes, ...lines].filter((part) => bright(part.on) === on).map((part) => part.own), { opacity: on ? 1 : DIMMED }, start, 0.3, EASE.fade);
+    }
+  };
+
+  let here = first;
+  steps.forEach((step, index) => {
+    const start = times[index]!;
+    const there = step.into ?? "";
+    // The flight ends early enough for what it leads to before the next step begins.
+    const hops = flightBetween(plans, here, there, (times[index + 1] ?? timing.duration) - start - 0.4);
+    for (const { outer, inner, inward, picture, at: after, duration, pace } of hops) {
+      const begin = start + after;
+      for (const id of [outer, inner]) if (!seen.has(id)) see(id);
+      const [around, inside] = [level(outer), level(inner)];
+      const spot = (x: number, y: number, scale: number) => ({ x: round(x, 3), y: round(y, 3), scale: round(scale, 3) });
+      const [still, small] = [spot(0, 0, 1), spot(picture.x, picture.y, picture.scale)];
+      const large = spot(-picture.x / picture.scale, -picture.y / picture.scale, 1 / picture.scale);
+      const zoom = [inward ? large.scale : small.scale, pace] as const;
+      // The one that is not on screen can be put anywhere.
+      track.rest([around], inward ? still : large);
+      track.rest([inside], inward ? small : still);
+      track.move([around], inward ? large : still, begin, duration, zoom);
+      track.move([inside], inward ? still : small, begin, duration, zoom);
+      /** When the camera is some part of the way in, whichever way it goes. */
+      const when = (part: number) => begin + duration * PACES[pace](inward ? part : 1 - part);
+      const fade = (ids: string[], shows: boolean, from: number, to: number) => {
+        const [one, other] = [when(from), when(to)];
+        track.move(ids, { autoAlpha: shows === inward ? 1 : 0 }, Math.min(one, other), Math.abs(other - one), EASE.steady);
+      };
+      fade([inside], true, 0.08, 0.6);
+      fade([around], false, 0.42, 0.92);
+      fade([trail(outer)], false, 0.4, 0.55);
+      fade([trail(inner)], true, 0.45, 0.6);
+      if (inward) light(outer, [inner], begin - (after ? 0.3 : 0));
+    }
+    const last = hops.at(-1);
+    light(there, step.boxes ?? [], last ? start + last.at + last.duration - 0.1 : start);
+    here = there;
+  });
+
+  const shown = order.filter((id) => seen.has(id)).map((id) => plans.get(id)!);
+  const names = shown.map((plan) => `<p id="${trail(plan.id)}"${plan.id === first ? "" : ' style="visibility:hidden;opacity:0"'}>${trailText(plan.trail, 23, MAIN.width - 100)}</p>`).join("");
+  return `<div class="board map" style="${at({ ...MAIN, height: MAIN.height - below })}"><div class="bar">${names}</div><div class="view" style="height:${view.height}px">${shown.map((plan) => levelSvg(plans, plan, level(plan.id), view, plan.id === first)).join("")}</div></div>`
+    + (below ? notesBelow(context, { left: MAIN.left, top: MAIN.top + MAIN.height - below + 40, width: MAIN.width }, steps) : "");
+}
+
 /** A diagram with its notes underneath, centred in `box` as one group. */
 function flowDiagram(context: SceneContext, graph: CodeExplainerGraph, steps: readonly { note?: string; nodes?: string[]; edges?: string[] }[], box: Box): string {
   const { track } = context;
-  const noteHeight = Math.max(0, ...steps.map(({ note }) => note ? noteLines(note, box.width - 40).length * NOTE_LINE + 8 : 0));
-  const below = noteHeight ? noteHeight + 40 : 0;
+  const below = roomForNotes(steps, box.width);
   // Every box casts a shadow past its right and lower edge.
   const area = { width: box.width - SHADE, height: box.height - below - SHADE };
   const plan = layoutFlow({
@@ -542,6 +657,7 @@ function chapterHead(context: SceneContext, chapter: number): string {
 function layoutHtml(context: SceneContext, layout: CodeExplainerLayout): string {
   switch (layout.type) {
     case "title": return titleScene(context, layout);
+    case "map": return mapScene(context, layout);
     case "tree": return treeScene(context, layout);
     case "code": return codeScene(context, layout);
     case "diff": return diffScene(context, layout);
