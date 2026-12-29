@@ -106,6 +106,8 @@ html.dark .chat-page-panel .chat-mascot-perch[data-expanded=true]::after {backgr
 .ch-greeting p {font-size:.7rem;color:var(--muted-foreground)}
 .ch-starters {display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:.35rem}
 .ch-starters button {text-align:left;font:.68rem/1.4 var(--font-ui);border:1px solid var(--border);background:var(--card);padding:.6rem;border-radius:.22rem}
+.ch-starters code {font-family:var(--font-code);overflow-wrap:anywhere}
+.ch-starter-detail {display:block;margin-top:.12rem;font-size:.5769rem;color:var(--muted-foreground)}
 .ch-starters small {display:block;text-transform:uppercase;letter-spacing:.08em;font:.53rem var(--mono-body);color:var(--muted-foreground);margin-bottom:.22rem}
 .ch-other {justify-self:start;text-decoration:underline;font-size:.65rem}
 @media(max-width:639px){.ch-starters{grid-template-columns:1fr}.ch-empty{margin:0 auto}}

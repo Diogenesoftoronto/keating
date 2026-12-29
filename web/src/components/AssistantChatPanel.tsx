@@ -44,6 +44,7 @@ import "./keating-interaction-motion.css";
 import { chatMascotState } from "./chat-mascot-state";
 import { useQuestionViewport } from "./chat/question-viewport";
 import { ChatMascotMenu } from "./ChatMascotMenu";
+import { CodeSpans } from "./lesson/CodeSpans";
 import { habitLesson } from "../keating/habits/lesson";
 import "./chat-mascot.css";
 import { DraftReviewStatus } from "./DraftReviewStatus";
@@ -61,6 +62,7 @@ import {
   useContext,
   useEffect,
   useId,
+  useLayoutEffect,
   useImperativeHandle,
   memo,
   useMemo,
@@ -3114,7 +3116,7 @@ export function SuggestedPrompts({
     <div className="ch-starters">
       {visible.map((p, position) => <button type="button" key={p.text} data-position={position} ref={enterStarter}
         onClick={() => onSelect(p.text, { label: p.label, domain: p.domain, position })}>
-        <small>{p.label}</small>{p.text}{p.detail && <span className="rd-detail">{p.detail}</span>}
+        <small>{p.label}</small><CodeSpans text={p.text} />{p.detail && <span className="ch-starter-detail">{p.detail}</span>}
       </button>)}
     </div>
     <div className="ch-empty-footer">
@@ -3527,6 +3529,15 @@ function AssistantThread({
     }),
     [quizGrades],
   );
+
+  // An empty chat starts at its top. A jump to the end that a short chat before it
+  // had no use for would still be carried out here; pressing the page calls it off.
+  const isEmpty = messages.length === 0;
+  useLayoutEffect(() => {
+    if (!isEmpty || !viewport.current) return;
+    viewport.current.dispatchEvent(new Event("pointerdown"));
+    viewport.current.scrollTop = 0;
+  }, [isEmpty, callbacks.sessionId, viewport]);
 
   // Learner submissions (quiz results, question answers, remediation/reframe
   // requests, OpenUI responses) can fire mid-reply, where onNew refuses them.
