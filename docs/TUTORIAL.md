@@ -187,9 +187,11 @@ Open [chat.keating.help/papers](https://chat.keating.help/papers/) and paste the
 
 <https://chat.keating.help/papers/arxiv/2201.11903>
 
+No paper in mind? Under the field where you paste an address, "Papers worth learning from" lists some that are free to read and share, grouped by the question they help to answer. The first group is "How do people learn, and how do we know?"
+
 1. **Guess first.** Before you read, write down what you expect them to have found. The page keeps it for later.
 2. **Read, and stop when you are lost.** Select a sentence and choose "I'm lost", "Say it in my words" or "Ask". The tutor sits beside the paper. It needs a model, as in [step 3](#3-connect-a-model). Reading does not.
-3. **Answer at the end of a section.** Words of the paper settle each question, and you see them once you have answered. If nobody has prepared the paper, the questions come from how it is built. They show whether you read with attention, not whether you understood.
+3. **Answer at the end of a section.** Words of the paper settle each question, and you see them once you have answered. The papers on that list have questions written for them. For any other paper the questions come from how it is built: they show whether you read with attention, not whether you understood. Under each question, Keating says how it was made.
 4. **Say it back.** Under "Check yourself", write in three sentences what they asked, what they did and what they found. Then ask Keating to compare that with the paper, and look at your guess again.
 
 Your notes and answers stay in your browser, and the page asks again when a question is due.
