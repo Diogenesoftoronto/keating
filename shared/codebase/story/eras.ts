@@ -238,7 +238,7 @@ function sharesOf(kinds: ReadonlyArray<StoryReasonKind | null>): Weights["kinds"
 }
 
 /** The step in which each part was new, -1 where nobody can tell. In a record that begins in the middle, a part is new only when all of its files were made there. */
-function startsOf({ created, history, index, stepOf }: Material, pulse: StoryPulse): number[] {
+export function startsOf({ created, history, index, stepOf }: Material, pulse: StoryPulse): number[] {
   if (history.complete || !pulse.modules.length) return pulse.modules.map((steps) => steps.findIndex((count) => count > 0));
   const starts = index.modules.map(() => Infinity);
   for (const { path, module } of index.files) { const change = created.get(path); starts[module] = change ? Math.min(starts[module]!, stepOf(change.time)) : -1; }

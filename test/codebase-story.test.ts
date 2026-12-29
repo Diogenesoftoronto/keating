@@ -68,6 +68,28 @@ function check(one: CodebaseStory, read: RepositoryHistory, files: ReadonlyMap<s
   if (one.pulse.filesFrom !== undefined) for (const steps of [...one.pulse.modules, ...one.pulse.files.flatMap((file) => file ? [Array.from({ length: one.pulse.filesFrom! }, (_, step) => file.changes.some((at, position) => position % 2 === 0 && at === step) ? 1 : 0)] : [])]) expect(steps.slice(0, one.pulse.filesFrom).some(Boolean)).toBe(false);
   for (const steps of one.pulse.modules) expect(steps).toHaveLength(one.pulse.all.length);
   expect(modules === 0 || modules === built.index.modules.length).toBe(true);
+  const parts = one.direction.parts;
+  expect(parts.length).toBeLessThanOrEqual(9);
+  expect(new Set(parts.map(({ module }) => module)).size).toBe(parts.length);
+  for (const { module, text } of parts) { expect(built.index.modules.some(({ path }) => path === module)).toBe(true); expect(text).toMatch(/^[A-Z`].{10,320}\.$/); }
+  expect(one.threads.length).toBeLessThanOrEqual(12);
+  expect(new Set(one.threads.map(({ id }) => id)).size).toBe(one.threads.length);
+  one.threads.forEach(({ title, from, to, people: makers, modules: parts, reasons, changes }, at) => {
+    if (at) expect(to <= one.threads[at - 1]!.to).toBe(true);
+    expect(from <= to).toBe(true);
+    expect(title.length).toBeGreaterThan(0);
+    expect(title.length).toBeLessThanOrEqual(62);
+    for (const id of makers) expect(people.has(id)).toBe(true);
+    for (const part of parts) expect(built.index.modules.some(({ path }) => path === part)).toBe(true);
+    expect(changes.length).toBeGreaterThan(0);
+    for (const id of changes) expect(sources.get(id)!.kind).toMatch(/^(?:commit|pull)$/);
+    // Only what somebody said is a reason to go on with something.
+    for (const { basis, quotes } of reasons) { expect(basis).not.toBe("inferred"); expect(quotes.length).toBeGreaterThan(0); }
+  });
+  const { owners, firstIssues } = one.takingPart;
+  for (const id of [...one.direction.wanted, ...firstIssues]) expect(sources.get(id)).toMatchObject({ kind: "issue", state: "open" });
+  expect(Math.max(one.direction.wanted.length, one.direction.planned.length, firstIssues.length)).toBeLessThanOrEqual(6);
+  for (const { people: keepers, paths } of owners) { expect(paths.length).toBeLessThanOrEqual(400); for (const id of keepers) expect(people.has(id)).toBe(true); }
   for (const file of one.pulse.files) if (file) for (let at = 0; at < file.changes.length; at += 2) expect(file.changes[at]!).toBeLessThan(one.pulse.all.length);
 }
 
@@ -249,7 +271,7 @@ const activity = fc.array(fc.record({
 }), { maxLength: 4 });
 const discussion: fc.Arbitrary<HistoryDiscussion> = fc.record({
   kind: fc.constantFrom("issue" as const, "pull" as const), number: fc.integer({ min: 1, max: 30 }), title: text, body: text, author: fc.option(fc.constantFrom("ada", "bo", "stranger")), url: fc.constantFrom("https://github.com/a/b/issues/1?utm_source=x", "javascript:alert(1)", ""),
-  openedAt: when, closedAt: fc.option(when), state: fc.constantFrom("open" as const, "closed" as const, "merged" as const), labels: fc.array(fc.constantFrom("bug", "enhancement", "x".repeat(400)), { maxLength: 3 }), comments: fc.nat(300), support: fc.nat(300),
+  openedAt: when, closedAt: fc.option(when), state: fc.constantFrom("open" as const, "closed" as const, "merged" as const), labels: fc.array(fc.constantFrom("bug", "enhancement", "good first issue", "x".repeat(400)), { maxLength: 3 }), comments: fc.nat(300), support: fc.nat(300),
   replies: fc.array(fc.record({ author: fc.option(fc.constantFrom("bo", "other")), body: text, date: when }), { maxLength: 3 }),
 });
 
