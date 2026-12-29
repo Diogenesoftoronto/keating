@@ -1,5 +1,6 @@
 import { expect, test } from "bun:test";
 import { HostController, type HostSurface, type UiDocumentControl } from "../src/tui/host-controller.js";
+import { recallCard } from "../src/tui/host/flows/common.js";
 import { validateUiActionAgainstDocument, type UiDocument, type UiDocumentNode, type UiAction } from "../src/tui/learner-contracts.js";
 import { gradeTerminalAnswer } from "../src/tui/ui/grading.js";
 import { uiDocumentPresentation } from "../src/tui/ui/render.js";
@@ -14,17 +15,19 @@ function host(document: UiDocument) {
   let entries: any[] = [];
   const choices: string[][] = [];
   const actions: UiAction[] = [];
-  const confirmations: string[] = [];
+  const shown: Array<string | undefined> = [];
   const wire = `Before\n\n\`\`\`keating-ui\n${JSON.stringify(document)}\n\`\`\`\n\nAfter`;
   const messages: any[] = [{ role: "assistant", content: wire }];
   const surface: HostSurface = {
     hydrateEntries(value) { entries = value; }, appendEntry(value) { entries.push(value); },
     setStreaming() {}, setStatus() {}, setHeaderState() {}, setEditorText() {}, setWidget() {}, setTitle() {},
     setUiDocument(_document, value) { controls = value; },
-    async presentSelect(_title, options) { choices.push(options); return options[0]; },
+    async presentSelect(_title, options, message) { choices.push(options); shown.push(message); return options[0]; },
     async presentChoices(_title, options) { choices.push(options); return options; },
     async presentInput() { return "An observed property"; }, async presentEditor() { return "My explanation"; },
-    async presentConfirm(_title, message) { confirmations.push(message); return true; },
+    // As the terminal does it, over whatever lists the test has.
+    presentCard: (title, back) => recallCard({ presentSelect: (heading, options, { message } = {}) => surface.presentSelect(heading, options, message) }, title, back),
+    async presentConfirm() { return true; },
   };
   const controller = new HostController({ onEvent(next) { listener = next; }, async getMessages() { return messages; }, async getState() { return { sessionId: "test" }; } }, surface, {
     uiActionDispatcher: { async dispatch(action, source) {
@@ -33,7 +36,7 @@ function host(document: UiDocument) {
     } },
   });
   controller.attach();
-  return { controller, choices, actions, confirmations, messages, surface, get controls() { return controls; }, get entries() { return entries; },
+  return { controller, choices, actions, shown, messages, surface, get controls() { return controls; }, get entries() { return entries; },
     activate() { listener({ type: "message_end", message: messages[0] }); } };
 }
 
@@ -182,9 +185,9 @@ test("quiz explanations and card backs stay hidden until explicit reveal", async
   expect(rendered).not.toContain("Secret back");
   const h = host(document); h.activate();
   await h.controls.find((control) => control.id === "deck-rate-deck-card")!.run();
-  expect(h.confirmations[0]).not.toContain("Secret back");
-  expect(h.confirmations[1]).toContain("Secret back");
-  expect(h.actions[0]?.type).toBe("rate-card");
+  expect(h.choices.map(([first]) => first)).toEqual(["Reveal answer", "0 · Again"]);
+  expect(h.shown).toEqual([undefined, "Secret back"]);
+  expect(h.actions[0]).toMatchObject({ type: "rate-card", rating: 0 });
 });
 
 test("multi_select kind permits selecting multiple options without redundant flags", () => {
@@ -194,11 +197,50 @@ test("multi_select kind permits selecting multiple options without redundant fla
 
 test("cancelling flashcard reveal never exposes its answer or records a rating", async () => {
   const h = host(lesson([{ type: "deck", id: "deck", title: "Deck", topic: "Recall", cards: [{ id: "card", front: "Prompt", back: "Secret answer" }] }]));
-  const shown: string[] = [];
-  h.surface.presentConfirm = async (_title, message) => { shown.push(message); return false; };
+  const shown: unknown[] = [];
+  h.surface.presentSelect = async (...asked) => { shown.push(asked); return "Stop here"; };
   h.activate(); await h.controls[0]!.run();
-  expect(shown.join("\n")).not.toContain("Secret answer");
+  expect(shown).toHaveLength(1);
+  expect(JSON.stringify(shown)).not.toContain("Secret answer");
   expect(h.actions).toHaveLength(0);
+});
+
+test("a deck is gone through card by card, and one left halfway goes on where it stopped", async () => {
+  const cards = ["One", "Two", "Three"].map((front) => ({ id: front.toLowerCase(), front, back: `${front}, the back` }));
+  const h = host(lesson([{ type: "deck", id: "deck", title: "Counting", topic: "Numbers", cards }]));
+  const asked: string[] = [];
+  const told: string[] = [];
+  const ratings = [2, undefined, 0, undefined, 3, 1, 2];
+  h.surface.setStatus = (text) => { told.push(text); };
+  h.surface.presentCard = async (title) => {
+    asked.push(title);
+    const rating = ratings.shift();
+    return rating === undefined ? undefined : { rating: rating as 0 | 1 | 2 | 3, at: "2026-09-07T10:00:00.000Z" };
+  };
+  const list = () => h.controls.slice(0, 2).map(({ label, description }) => `${label} — ${description}`);
+  h.activate();
+  // Enter goes through all of them; a single card is further down.
+  expect(list()).toEqual(["Complete deck: Counting — 3 cards, one after another", "Rate card: One — undefined"]);
+  await h.controls[0]!.run();
+  expect(told).toEqual(["1 of 3 rated · ^U goes on from there"]);
+  expect(list()).toEqual(["Complete deck: Counting — 1 of 3 rated", "Start again from the first card — undefined"]);
+  await h.controls[0]!.run();
+  expect(asked).toEqual(["Card 1 of 3\nOne", "Card 2 of 3\nTwo", "Card 2 of 3\nTwo", "Card 3 of 3\nThree"]);
+  expect(h.actions).toHaveLength(0);
+  await h.controls[1]!.run();
+  expect(h.actions).toMatchObject([{
+    type: "complete-deck",
+    // What the scheduler makes of a first review, not numbers of the terminal's own.
+    ratings: [{ cardId: "one", rating: 3, appliedIntervalDays: 1, easeAfter: 2.65 }, { cardId: "two", rating: 1, appliedIntervalDays: 1, easeAfter: 2.35 }, { cardId: "three", rating: 2, appliedIntervalDays: 1, easeAfter: 2.5 }],
+    summary: { reviewed: 3, lapses: 0 },
+  }]);
+  expect(list()[1]).toBe("Rate card: One — undefined");
+});
+
+test("a deck with nothing left in it offers nothing to do", () => {
+  const h = host(lesson([{ type: "deck", id: "deck", title: "Deck", topic: "Recall", cards: [] }]));
+  h.activate();
+  expect(h.controls).toHaveLength(0);
 });
 
 test("restored submission snapshots retain the completed revision and readable learner work", async () => {

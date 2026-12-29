@@ -43,7 +43,9 @@ The composer grows with what is written in it, up to eight lines or half of a sm
 
 A quiz or a group of questions is asked one at a time, each in the way its kind wants to be answered: a choice from a list; several, marked with `●` and taken back the same way; a line for each blank; an order, picked place by place; or a passage, with room for a few lines from the start. The frame says which question of how many it is.
 
-Esc keeps the answers given so far. `Ctrl+U` then says how many there are and goes on from there, or begins again. What was half written for the tutor moves to the composer, under anything already begun there.
+Cards the tutor sets are gone through the way Review does it: the front, the answer once the learner asks for it, and under it the ratings. The hint of a quiz question is read in a dialog that leads on to the quiz.
+
+Esc keeps the answers and ratings given so far. `Ctrl+U` then says how many there are and goes on from there, or begins again. What was half written for the tutor moves to the composer, under anything already begun there.
 
 What is handed in reads as the learner's own turn, with each question quoted above its answer. The result says what was right and which questions to look at again; talking them over is left to the tutor.
 

@@ -70,6 +70,7 @@ function harness(dispatcher?: UiActionDispatcher, clientOverrides: Partial<HostC
     setUiDocument(document, controls) { documents.push({ document, controls }); },
     async presentSelect(_title, options) { return options.at(-1); },
     async presentChoices(_title, options) { return options; },
+    async presentCard() { return { rating: 3, at: "2026-08-11T00:00:00.000Z" }; },
     async presentConfirm() { return true; },
     async presentInput() { return "typed"; },
     async presentEditor() { return undefined; },
@@ -160,7 +161,7 @@ describe("OpenTUI host controller", () => {
     };
     const h = harness(dispatcher, {}, {
       async presentSelect(title, options) { titles.push(title, ...options); return options[0]; },
-      async presentConfirm(title, message) { titles.push(title, message); return true; },
+      async presentCard(title, back) { titles.push(title, back); return { rating: 2, at: "2026-08-11T00:00:00.000Z" }; },
     }, (text) => readable(text, "unicode"));
     const document = documentFixture();
     document.nodes = [
@@ -169,10 +170,10 @@ describe("OpenTUI host controller", () => {
     ];
     h.emit({ type: "ui_document", document });
     const { controls } = h.documents.at(-1)!;
-    expect(controls.map(({ label, description }) => description ?? label)).toEqual(["Pick x²", "Rate card: ½?", "Complete deck: Deck"]);
+    expect(controls.map(({ label, description }) => description ?? label)).toEqual(["Pick x²", "Rate card: ½?", "1 card, one after another"]);
     await controls[0]!.run();
     await controls[1]!.run();
-    expect(titles).toEqual(expect.arrayContaining(["Your answer\nPick x²", "x*x", "2x", "Recall: ½?", "Answer: ½?", "Half\n\nContinue to rate your recall?"]));
+    expect(titles).toEqual(["Your answer\nPick x²", "x*x", "2x", "Recall\n½?", "Half"]);
     expect(actions).toMatchObject([{ nodeId: "q", optionIds: ["right"] }, { nodeId: "deck", cardId: "card" }]);
     // The document itself keeps the tutor's words.
     expect(h.controller.getActiveUiDocument()!.nodes[0]).toMatchObject({ prompt: "Pick $x^2$" });

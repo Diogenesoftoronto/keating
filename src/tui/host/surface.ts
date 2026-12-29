@@ -6,7 +6,7 @@
 import { SPEAKING, THINKING, waitingActivity } from "../activity.js";
 import type { HostSurface } from "../host-controller.js";
 import type { TuiDialogs } from "./dialogs.js";
-import { chooseSeveral } from "./flows/common.js";
+import { chooseSeveral, recallCard } from "./flows/common.js";
 import { countToday, type HostState } from "./state.js";
 import type { HostView } from "./view.js";
 
@@ -73,15 +73,18 @@ export function createHostSurface(deps: HostSurfaceDeps): HostSurface {
       const isNew = document !== null && document.id !== state.activeUiDocument?.id;
       state.activeUiDocument = document;
       state.activeUiControls = [...controls];
+      const waiting = state.heldActivity?.phase === "waiting";
       const wanted = document !== null && controls.some(({ aside }) => !aside);
-      if (isNew && wanted) state.heldActivity = waitingActivity(document.nodes.map((node) => node.type));
-      else if (!wanted && state.heldActivity?.phase === "waiting") state.heldActivity = null;
+      // With the cards done, it is the quiz under them that is waited for.
+      if (wanted && (isNew || waiting)) state.heldActivity = waitingActivity(document.nodes.map((node) => node.type));
+      else if (!wanted && waiting) state.heldActivity = null;
       if (!state.busy) view.status.content = view.idleStatus();
       view.renderActivity();
     },
     celebrate: view.celebrate,
     presentSelect(title, options, message) { return presentSelect(title, options, { message }); },
     presentChoices(title, options) { return chooseSeveral(dialogs, title, options); },
+    presentCard(title, back) { return recallCard(dialogs, title, back); },
     presentConfirm(title, message) { return presentSelect(title, ["Yes", "No"], { message }).then((value) => value === undefined ? undefined : value === "Yes"); },
     presentInput(title, placeholder) { return presentTextInput(title, undefined, placeholder, { keepDraft: true }); },
     presentEditor(title, prefill, message) { return presentTextInput(title, prefill, undefined, { keepDraft: true, breaks: "keep", message }); },

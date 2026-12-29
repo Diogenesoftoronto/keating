@@ -12,11 +12,15 @@ import {
 } from "./view-model.js";
 import {
   UI_CONTRACT_VERSION,
+  applyReview,
+  initialSrsState,
   objectiveCredit,
   validateUiActionCorrelation,
+  type SrsRating,
   type UiAction,
   type UiActionDispatcher,
   type UiActionResult,
+  type UiDeckRating,
   type UiDocument,
   type UiDocumentNode,
   type UiOption,
@@ -65,6 +69,8 @@ export interface HostSurface {
   presentSelect(title: string, options: string[], message?: string): Promise<string | undefined>;
   /** Resolve with every option the learner has marked, at least one and in the order given, or undefined when cancelled. */
   presentChoices(title: string, options: string[]): Promise<string[] | undefined>;
+  /** Show a card: its front, which is in the title, and once the learner asks for it the back. Resolve with how well it came to mind, or undefined when they stop. */
+  presentCard(title: string, back: string): Promise<{ rating: SrsRating; at: string } | undefined>;
   /** Resolve with the decision, or undefined when cancelled. */
   presentConfirm(title: string, message: string): Promise<boolean | undefined>;
   presentInput(title: string, placeholder?: string): Promise<string | undefined>;
@@ -101,6 +107,7 @@ interface Sitting {
 }
 
 type QuestionsNode = Extract<UiDocumentNode, { type: "quiz" | "question-group" }>;
+type DeckNode = Extract<UiDocumentNode, { type: "deck" }>;
 
 interface TuiQuizAttempt {
   controller?: TuiQuizPerformanceController;
@@ -226,6 +233,8 @@ export class HostController {
   private readonly quizAttempts = new Map<string, TuiQuizAttempt>();
   /** What the learner turned away from halfway, by the node it belongs to. */
   private readonly sittings = new Map<string, Sitting>();
+  /** The cards already rated of a deck being gone through, by node. */
+  private readonly rounds = new Map<string, UiDeckRating[]>();
   private readonly exposedQuizSources = new Set<string>();
   private readonly knownQuizDocuments = new Set<string>();
   private readonly quizOptions: Pick<HostControllerOptions, "createQuizPerformance" | "exportQuizPerformanceEvidence">;
@@ -742,23 +751,18 @@ export class HostController {
           if (action) await this.dispatchUiAction(action);
         }, node.prompt)];
       case "question-group": {
-        const answered = this.answered(node);
-        const answer = async () => {
-          const action = await this.questionGroupAction(document, node);
-          if (action) return this.dispatchUiAction(action);
-          this.refreshDocumentControls();
-          this.tellWhatIsKept(node);
-        };
+        const kept = this.kept(node);
+        const answer = async () => this.handIn(node, await this.questionGroupAction(document, node));
         return [
-          this.control(`question-group-${node.id}`, "Submit question group", answer, answered ?? (node.title || "Answer every question, then submit once.")),
-          ...(answered ? [this.startAgain(node, answer)] : []),
+          this.control(`question-group-${node.id}`, "Submit question group", answer, kept ?? (node.title || "Answer every question, then submit once.")),
+          ...(kept ? [this.startAgain(node, answer)] : []),
         ];
       }
       case "quiz": {
         if (node.mode === "exam") return [];
         const attempt = this.quizAttempt(document, node.id);
         const current = () => this.activeDocument === document && JSON.stringify(document) === this.quizSource && this.quizAttempts.get(node.id) === attempt;
-        const answered = this.answered(node);
+        const kept = this.kept(node);
         const take = async () => {
           if (!current() || attempt.busy) return;
           attempt.busy = true;
@@ -777,8 +781,8 @@ export class HostController {
           }
         };
         return [
-          this.control(`quiz-${node.id}`, `Take quiz: ${node.title}`, take, answered),
-          ...(answered ? [this.startAgain(node, take)] : []),
+          this.control(`quiz-${node.id}`, `Take quiz: ${node.title}`, take, kept),
+          ...(kept ? [this.startAgain(node, take)] : []),
           ...(attempt.controller && !attempt.touched && !attempt.estimated ? [this.control(`quiz-estimate-${node.id}`, `Estimate before answering: ${node.title}`, async () => {
             if (!current() || attempt.busy || attempt.touched || attempt.estimated) return;
             attempt.busy = true;
@@ -799,8 +803,10 @@ export class HostController {
             // Record use before exposing text, including if the dialog is cancelled.
             try { attempt.controller?.hint(question.id); } catch { this.disableQuizEvidence(attempt); }
             this.refreshDocumentControls();
-            try { await this.surface.presentConfirm(`Hint: ${question.prompt}`, question.hint!); }
+            let next: string | undefined;
+            try { next = await this.surface.presentSelect(`Hint: ${question.prompt}`, [kept ? "Go on with the quiz" : "Take the quiz"], question.hint!); }
             finally { attempt.busy = false; this.refreshDocumentControls(); }
+            if (next !== undefined) await take();
           })),
         ];
       }
@@ -818,17 +824,22 @@ export class HostController {
           if (value === undefined) return;
           await this.dispatchUiAction(this.action(document, node.id, "update-notes", { value }));
         }, "Esc keeps the typed text in the composer.")];
-      case "deck":
-        return [
-          ...node.cards.map((card) => this.control(`deck-rate-${node.id}-${card.id}`, `Rate card: ${card.front}`, async () => {
-            const action = await this.deckRateAction(document, node.id, card.id, card.front, card.back);
-            if (action) await this.dispatchUiAction(action);
-          })),
-          this.control(`deck-complete-${node.id}`, `Complete deck: ${node.title}`, async () => {
-            const action = await this.deckCompletionAction(document, node);
-            if (action) await this.dispatchUiAction(action);
-          }),
+      case "deck": {
+        const count = node.cards.length;
+        if (count === 0) return [];
+        const kept = this.kept(node);
+        const review = async () => this.handIn(node, await this.deckCompletionAction(document, node));
+        const all = [
+          this.control(`deck-complete-${node.id}`, `Complete deck: ${node.title}`, review, kept ?? `${count} card${count === 1 ? "" : "s"}, one after another`),
+          ...(kept ? [this.startAgain(node, review)] : []),
         ];
+        const each = node.cards.map((card) => this.control(`deck-rate-${node.id}-${card.id}`, `Rate card: ${card.front}`, async () => {
+          const recall = await this.surface.presentCard(`Recall\n${card.front}`, card.back);
+          if (recall) await this.dispatchUiAction(this.action(document, node.id, "rate-card", { cardId: card.id, rating: recall.rating }));
+        }));
+        // Where there are several, going through all of them is what Enter does.
+        return count > 1 ? [...all, ...each] : [...each, ...all];
+      }
       case "artifact":
       case "image":
       case "media":
@@ -848,20 +859,32 @@ export class HostController {
     }
   }
 
-  /** How far the learner had got with these questions before they turned away. */
-  private answered(node: QuestionsNode): string | undefined {
-    const count = this.sittings.get(node.id)?.responses.length ?? 0;
-    return count > 0 ? `${count} of ${node.questions.length} answered` : undefined;
+  /** Send what the learner has worked through, or say how much of it is kept when they turned away. */
+  private async handIn(node: QuestionsNode | DeckNode, action: UiAction | undefined): Promise<void> {
+    if (action) return this.dispatchUiAction(action);
+    this.refreshDocumentControls();
+    this.tellWhatIsKept(node);
   }
 
-  private tellWhatIsKept(node: QuestionsNode): void {
-    const answered = this.answered(node);
-    if (answered) this.surface.setStatus(`${answered} · ^U goes on from there`);
+  /** How far the learner had got with these questions or cards before they turned away. */
+  private kept(node: QuestionsNode | DeckNode): string | undefined {
+    if (node.type === "deck") {
+      const rated = this.rounds.get(node.id)?.length;
+      return rated ? `${rated} of ${node.cards.length} rated` : undefined;
+    }
+    const answered = this.sittings.get(node.id)?.responses.length;
+    return answered ? `${answered} of ${node.questions.length} answered` : undefined;
   }
 
-  private startAgain(node: QuestionsNode, run: () => Promise<void>): UiDocumentControl {
-    return this.control(`start-again-${node.id}`, "Start again from the first question", async () => {
+  private tellWhatIsKept(node: QuestionsNode | DeckNode): void {
+    const kept = this.kept(node);
+    if (kept) this.surface.setStatus(`${kept} · ^U goes on from there`);
+  }
+
+  private startAgain(node: QuestionsNode | DeckNode, run: () => Promise<void>): UiDocumentControl {
+    return this.control(`start-again-${node.id}`, `Start again from the first ${node.type === "deck" ? "card" : "question"}`, async () => {
       this.sittings.delete(node.id);
+      this.rounds.delete(node.id);
       await run();
     });
   }
@@ -1002,6 +1025,7 @@ export class HostController {
     }
     this.quizAttempts.clear();
     this.sittings.clear();
+    this.rounds.clear();
     this.quizSource = undefined;
   }
 
@@ -1073,30 +1097,21 @@ export class HostController {
     });
   }
 
-  private async deckRateAction(document: UiDocument, nodeId: string, cardId: string, title: string, back: string): Promise<UiAction | undefined> {
-    if (!await this.surface.presentConfirm(`Recall: ${title}`, "Try answering before revealing. Show the answer?")) return undefined;
-    if (!await this.surface.presentConfirm(`Answer: ${title}`, `${back}\n\nContinue to rate your recall?`)) return undefined;
-    const selected = await this.surface.presentSelect(`Rate: ${title}`, ["0 · Again", "1 · Hard", "2 · Good", "3 · Easy"]);
-    if (selected === undefined) return undefined;
-    const rating = Number(selected[0]);
-    if (rating !== 0 && rating !== 1 && rating !== 2 && rating !== 3) return undefined;
-    return this.action(document, nodeId, "rate-card", { cardId, rating });
-  }
-
-  private async deckCompletionAction(document: UiDocument, node: Extract<UiDocumentNode, { type: "deck" }>): Promise<UiAction | undefined> {
-    const ratings = [] as Array<{ cardId: string; rating: 0 | 1 | 2 | 3; appliedIntervalDays: number; easeAfter: number }>;
-    for (const card of node.cards) {
-      if (!await this.surface.presentConfirm(`Recall: ${card.front}`, "Try answering before revealing. Show the answer?")) return undefined;
-      if (!await this.surface.presentConfirm(`Answer: ${card.front}`, `${card.back}\n\nContinue to rate your recall?`)) return undefined;
-      const selected = await this.surface.presentSelect(`Rate: ${card.front}`, ["0 · Again", "1 · Hard", "2 · Good", "3 · Easy"]);
-      if (selected === undefined) return undefined;
-      const rating = Number(selected[0]);
-      if (rating !== 0 && rating !== 1 && rating !== 2 && rating !== 3) return undefined;
-      ratings.push({ cardId: card.id, rating, appliedIntervalDays: [1, 2, 6, 15][rating]!, easeAfter: rating === 0 ? 2.3 : 2.5 });
+  /** Go through a deck card by card. Stopping keeps the ratings so far, and coming back goes on from there. */
+  private async deckCompletionAction(document: UiDocument, node: DeckNode): Promise<UiAction | undefined> {
+    const ratings = this.rounds.get(node.id) ?? [];
+    this.rounds.set(node.id, ratings);
+    for (const [index, card] of [...node.cards.entries()].slice(ratings.length)) {
+      const recall = await this.surface.presentCard(`Card ${index + 1} of ${node.cards.length}\n${card.front}`, card.back);
+      if (!recall) return undefined;
+      const { rating, at } = recall;
+      const { next, appliedIntervalDays } = applyReview(initialSrsState(at), rating, at);
+      ratings.push({ cardId: card.id, rating, appliedIntervalDays, easeAfter: next.ease });
     }
+    this.rounds.delete(node.id);
     return this.action(document, node.id, "complete-deck", {
       ratings,
-      summary: { reviewed: ratings.length, lapses: ratings.filter((rating) => rating.rating === 0).length },
+      summary: { reviewed: ratings.length, lapses: ratings.filter(({ rating }) => rating === 0).length },
     });
   }
 

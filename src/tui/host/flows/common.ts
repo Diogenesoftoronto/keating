@@ -1,11 +1,13 @@
 /**
  * Helpers shared by the OpenTUI host flows: choosing one or several of a list
- * of things, the "busy" refusal notice, the idle-status restore every flow ends
- * with, the Pi command refresh, and the Markdown fence used for source-only
- * previews.
+ * of things, recalling a card, the "busy" refusal notice, the idle-status
+ * restore every flow ends with, the Pi command refresh, and the Markdown fence
+ * used for source-only previews.
  */
 import type { ComposerCommand } from "../../composer.js";
+import type { CardSrsState, SrsRating } from "../../learner-contracts.js";
 import { overlayOptionRow } from "../../overlay.js";
+import { REVIEW_RATINGS, ratingRows } from "../../review.js";
 import type { SacredMenuRow } from "../../sacred-menu.js";
 import { PI_UI_ACTION_COMMAND } from "../../ui/rpc-action-transport.js";
 import type { HostContext } from "../context.js";
@@ -51,6 +53,34 @@ export async function chooseSeveral(
     },
   });
   return answer === undefined ? undefined : options.filter((option) => marked.has(option));
+}
+
+const REVEAL = "Reveal answer";
+const STOP = "Stop here";
+
+/** How well a card came to mind, and when its answer was shown. */
+export interface CardRecall {
+  readonly rating: SrsRating;
+  readonly at: string;
+}
+
+/**
+ * One card: its front, which is in `title`, until the learner asks for the
+ * back; then the back with the ratings under it. Resolves with nothing when
+ * they stop at either.
+ */
+export async function recallCard(
+  { presentSelect }: Pick<TuiDialogs, "presentSelect">,
+  title: string,
+  back: string,
+  srs?: CardSrsState,
+): Promise<CardRecall | undefined> {
+  const reveal = await presentSelect(title, [REVEAL, STOP], { descriptions: new Map([[REVEAL, "once you have said it to yourself"]]) });
+  if (reveal !== REVEAL) return undefined;
+  const at = new Date().toISOString();
+  const chosen = await presentSelect(title, [...REVIEW_RATINGS, STOP], { message: back, rows: ratingRows(srs, at), selected: "2 · Good" });
+  const rating = REVIEW_RATINGS.findIndex((option) => option === chosen);
+  return rating < 0 ? undefined : { rating: rating as SrsRating, at };
 }
 
 /**

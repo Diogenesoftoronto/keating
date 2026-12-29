@@ -28,6 +28,7 @@ function surface() {
     setUiDocument(document,controls) { state.document=document;state.controls=controls; },
     async presentSelect(_title,options) { const index=state.choices.shift();return index === undefined ? undefined : options[index]; },
     async presentChoices(_title,options) { const index=state.choices.shift();return index === undefined ? undefined : [options[index]!]; },
+    async presentCard(title,back) { state.confirmations.push({title,message:''},{title,message:back});const rating=state.choices.shift();return rating === undefined ? undefined : {rating:rating as 0|1|2|3,at:new Date().toISOString()}; },
     async presentConfirm(title,message) { state.confirmations.push({title,message});return true; },async presentInput() { return state.answers.shift(); },async presentEditor() { return state.answers.shift(); },
   };
   return {state,port};

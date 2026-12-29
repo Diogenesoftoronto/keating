@@ -59,7 +59,7 @@ const passage: Present = (dialogs, signal) => dialogs.presentTextInput("Question
 
 const CARD = parseTuiFlashcardDeck("braking.md", "# Flash Cards: Braking\n\n## energy [recall]\n**Front:** Why does doubling speed make stopping distance four times longer?\n\n**Back:** The brakes do work equal to the kinetic energy, which grows with the square of the speed.\n", EVENING.toISOString())[0]!;
 const review: Present = (dialogs, signal) => dialogs.presentSelect(`Card 1 of 6\n${CARD.front}`, [...REVIEW_RATINGS, "Stop here"], {
-  message: CARD.back, rows: ratingRows(CARD, EVENING.toISOString()), selected: "2 · Good", signal,
+  message: CARD.back, rows: ratingRows(CARD.srs, EVENING.toISOString()), selected: "2 · Good", signal,
 });
 
 const model = (provider: string, id: string, name: string, contextWindow: number, reasoning: boolean) => ({ provider, id, name, contextWindow, reasoning });
