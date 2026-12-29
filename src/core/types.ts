@@ -68,36 +68,6 @@ export interface VerificationResult {
   checkedAt: string;
 }
 
-export interface TopicEngagement {
-  slug: string;
-  title: string;
-  domain: Domain;
-  lastSeen: string;
-  daysSinceLastSeen: number;
-  masteryEstimate: number;
-  estimatedRetention: number;
-  isDue: boolean;
-  /** 0–1, higher = more urgent */
-  urgency: number;
-  urgencyLabel: "critical" | "high" | "moderate" | "low" | "fresh";
-  sessionCount: number;
-  /** ISO date of recommended next review */
-  nextReviewAt: string;
-}
-
-export interface EngagementTimeline {
-  generatedAt: string;
-  policy: EngagementPolicy;
-  topics: TopicEngagement[];
-  summary: {
-    totalTopics: number;
-    dueCount: number;
-    criticalCount: number;
-    averageRetention: number;
-    oldestUnreviewedDays: number;
-  };
-}
-
 export interface LearnerState {
   id: string;
   coveredTopics: Array<{

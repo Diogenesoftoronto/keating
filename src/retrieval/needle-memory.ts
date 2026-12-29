@@ -2,7 +2,7 @@ import { chmod, mkdir, open, readFile, rename, rm, stat } from "node:fs/promises
 import { randomUUID } from "node:crypto";
 import { join } from "node:path";
 import { stateDir } from "../core/paths.js";
-import { LEARNER_MEMORY_CATEGORIES, type LearnerMemoryFact, type LearnerMemorySession } from "../core/learner-memory.js";
+import { LEARNER_MEMORY_CATEGORIES, learnerBranchMessage, type LearnerMemoryFact, type LearnerMemorySession } from "../core/learner-memory.js";
 import { needleQueryText, needleSourceWindows } from "../../packages/learner-contracts/src/needle-index.js";
 import { createNeedleCaller, loadNeedleConfig, needleModelIdentity, needleTextHash, type NeedleCaller } from "./needle-runtime.js";
 
@@ -32,20 +32,24 @@ export interface NeedleMemoryOptions {
   runtime?: { model: string; call: NeedleCaller };
 }
 
-/** Only genuine user-message text enters extraction; assistant/tool text is excluded. */
+/** Only the learner's own words enter extraction; replies, tool text and files or passages inside a learner message do not. */
 export function needleLearnerSpans(session?: LearnerMemorySession): SourceSpan[] {
   if (!session) return [];
   const sessionId = session.getSessionId();
   if (typeof sessionId !== "string" || !sessionId || sessionId.length > 200) return [];
   const spans: SourceSpan[] = [];
-  for (const entry of [...session.getBranch()].slice(-64) as any[]) {
-    if (entry?.type !== "message" || entry.message?.role !== "user" || typeof entry.id !== "string" || entry.id.length > 200) continue;
-    const content = entry.message.content;
-    const text = typeof content === "string" ? content : Array.isArray(content)
-      ? content.filter((part: any) => part?.type === "text" && typeof part.text === "string").map((part: any) => part.text).join("\n") : "";
+  for (const entry of [...session.getBranch()].slice(-64)) {
+    const message = learnerBranchMessage(entry);
+    if (!message || message.id.length > 200) continue;
+    const id = `session:${sessionId}:${message.id}`;
     // Bound work without inventing clipped text. Every window retains its exact offsets.
-    spans.push(...needleSourceWindows({ id: `session:${sessionId}:${entry.id}`, kind: "learner-message", text }).map(({ id, text: quote, start, end }) =>
-      ({ id, kind: "session" as const, text: quote, quoteSha256: needleTextHash(quote), provenance: { sessionId, messageId: entry.id, start, end } })));
+    for (const words of message.words) {
+      for (const window of needleSourceWindows({ id, kind: "learner-message", text: message.text.slice(words.start, words.end) })) {
+        const start = words.start + window.start;
+        spans.push({ id: `${id}:${start}`, kind: "session", text: window.text, quoteSha256: needleTextHash(window.text),
+          provenance: { sessionId, messageId: message.id, start, end: words.start + window.end } });
+      }
+    }
   }
   return spans.slice(-24);
 }

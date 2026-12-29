@@ -1,16 +1,18 @@
-import { readFile, writeFile, mkdir } from "node:fs/promises";
+import { readFile } from "node:fs/promises";
 import { join } from "node:path";
 
-import { BenchmarkResult } from "./types.js";
+import { recordedBenchmarkScore } from "./benchmark-real.js";
 import { runBenchmarkSuite } from "./benchmark.js";
-import { loadPolicy } from "./policy.js";
-import { currentPolicyPath, stateDir, outputsDir, learnerStatePath } from "./paths.js";
-import { mean } from "./util.js";
 import { loadLearnerState } from "./learner-state.js";
+import { currentPolicyPath, improvementsDir, learnerStatePath, stateDir } from "./paths.js";
+import { loadPolicy } from "./policy.js";
+import { replaceFile, saveJsonState, withLock } from "./state-file.js";
+import type { BenchmarkResult } from "./types.js";
+import { mean } from "./util.js";
 
-// ---------------------------------------------------------------------------
-// Types
-// ---------------------------------------------------------------------------
+// The only files a proposal may ask to change: what a lesson is made of, never the benchmark that points at it.
+const TOPICS = "src/core/topics.ts";
+const LESSON_PLAN = "src/core/lesson-plan.ts";
 
 export interface ImprovementTarget {
   file: string;
@@ -27,565 +29,319 @@ export interface ImprovementProposal {
   targets: ImprovementTarget[];
   hypothesis: string;
   instructions: string;
-  baselineScore: number;
-  status: "pending" | "applied" | "accepted" | "rejected" | "rolled-back";
+  /** What the recorded learner evidence scored when this was written. */
+  baselineScore: number | null;
+  status: "pending" | "accepted" | "rejected";
 }
 
+/** A target file as it was when its proposal was written, kept under `snapshots/<proposal>/`. */
 export interface CodeSnapshot {
-  file: string;
   relativePath: string;
-  content: string;
   snapshotAt: string;
+  /** The copy itself, which earlier versions kept in the archive. */
+  content?: string;
 }
 
 export interface ImprovementAttempt {
   proposal: ImprovementProposal;
   snapshots: CodeSnapshot[];
-  baselineScore: number;
-  afterScore: number | null;
-  scoreDelta: number | null;
-  accepted: boolean;
-  rollbackPerformed: boolean;
   completedAt: string | null;
 }
 
 export interface ImprovementArchive {
   attempts: ImprovementAttempt[];
-  totalAccepted: number;
-  totalRejected: number;
-  cumulativeImprovement: number;
+}
+
+export interface ImprovementArtifact {
+  proposalPath: string;
+  proposal: ImprovementProposal;
+  /** The files the proposal asks to change, each once. */
+  files: string[];
 }
 
 // ---------------------------------------------------------------------------
-// Mutable source files the meta-evolution loop is allowed to touch
-// ---------------------------------------------------------------------------
-
-const MUTABLE_SOURCES: Record<string, string> = {
-  "lesson-plan": "src/core/lesson-plan.ts",
-  "benchmark-weights": "src/core/benchmark.ts",
-  "animation": "src/core/animation.ts",
-  "topics": "src/core/topics.ts",
-  "map": "src/core/map.ts",
-  "policy-defaults": "src/core/policy.ts",
-  "mutation": "src/core/mutation.ts",
-  "map-elites": "src/core/map-elites.ts",
-  "prompt-evolution": "src/core/prompt-evolution.ts"
-};
-
-/** Files that must never be modified by self-improvement. Checked at proposal time. */
-export const IMMUTABLE_SOURCES = new Set([
-  "src/core/self-improve.ts",
-  "src/core/types.ts",
-  "src/core/config.ts",
-  "src/core/paths.ts",
-  "src/core/random.ts"
-]);
-
-// ---------------------------------------------------------------------------
-// Archive persistence
+// Archive: every proposal and what was decided about it
 // ---------------------------------------------------------------------------
 
 export function improvementArchivePath(cwd: string): string {
   return join(stateDir(cwd), "improvement-archive.json");
 }
 
-export function improvementsDir(cwd: string): string {
-  return join(outputsDir(cwd), "improvements");
+function snapshotPath(cwd: string, proposalId: string, relativePath: string): string {
+  return join(stateDir(cwd), "snapshots", proposalId, relativePath.replace(/\//g, "__"));
 }
 
-export function snapshotsDir(cwd: string): string {
-  return join(stateDir(cwd), "snapshots");
+function parseImprovementArchive(saved: unknown): ImprovementArchive {
+  const attempts = (saved as Partial<ImprovementArchive> | null)?.attempts;
+  if (!Array.isArray(attempts) || !attempts.every((attempt) => typeof attempt?.proposal?.id === "string")) {
+    throw new Error("Saved improvement proposals must be a list.");
+  }
+  return saved as ImprovementArchive;
 }
 
 export async function loadImprovementArchive(cwd: string): Promise<ImprovementArchive> {
-  try {
-    const raw = await readFile(improvementArchivePath(cwd), "utf8");
-    return JSON.parse(raw) as ImprovementArchive;
-  } catch {
-    return { attempts: [], totalAccepted: 0, totalRejected: 0, cumulativeImprovement: 0 };
-  }
+  try { return parseImprovementArchive(JSON.parse(await readFile(improvementArchivePath(cwd), "utf8"))); }
+  catch { return { attempts: [] }; }
 }
 
-async function saveImprovementArchive(cwd: string, archive: ImprovementArchive): Promise<void> {
-  await writeFile(improvementArchivePath(cwd), JSON.stringify(archive, null, 2), "utf8");
+async function updateImprovementArchive<T>(cwd: string, change: (archive: ImprovementArchive) => T | Promise<T>): Promise<T> {
+  const path = improvementArchivePath(cwd);
+  return withLock(`${path}.lock`, "Improvement proposals are being saved elsewhere. Try again in a moment.", async () => {
+    const archive = await loadImprovementArchive(cwd);
+    const result = await change(archive);
+    await saveJsonState(path, archive, parseImprovementArchive);
+    return result;
+  }, 5_000);
+}
+
+/** Earlier versions called some rejected proposals "rolled-back". */
+function decision({ proposal }: ImprovementAttempt): ImprovementProposal["status"] {
+  return proposal.status === "pending" || proposal.status === "accepted" ? proposal.status : "rejected";
 }
 
 // ---------------------------------------------------------------------------
-// Diagnosis: analyze benchmark traces to find weaknesses
+// Diagnosis: where the recorded learner evidence is weakest
 // ---------------------------------------------------------------------------
 
-interface DiagnosedWeakness {
-  area: string;
-  metric: string;
-  value: number;
-  file: string;
-  region: string;
-  explanation: string;
-}
+/** Weak spots, the furthest past its limit first. What nobody measured, such as transfer, is unknown and never called weak. */
+function diagnoseFromBenchmark(result: BenchmarkResult): ImprovementTarget[] {
+  const found: Array<ImprovementTarget & { severity: number }> = [];
+  const measured = (metric: "confusion" | "engagement"): number[] =>
+    result.topicBenchmarks.flatMap((entry) => entry.evidence?.metrics[metric].value ?? []);
 
-function diagnoseFromBenchmark(result: BenchmarkResult): DiagnosedWeakness[] {
-  const weaknesses: DiagnosedWeakness[] = [];
-
-  // Find the weakest topic
-  const weakest = [...result.topicBenchmarks].sort((a, b) => a.meanScore - b.meanScore)[0];
+  const weakest = result.topicBenchmarks.filter((entry) => entry.evidence?.score.value != null)
+    .sort((left, right) => left.meanScore - right.meanScore)[0];
   if (weakest && weakest.meanScore < 55) {
-    weaknesses.push({
-      area: `topic:${weakest.topic.slug}`,
-      metric: "meanScore",
-      value: weakest.meanScore,
-      file: MUTABLE_SOURCES["topics"],
+    found.push({
+      severity: (55 - weakest.meanScore) / 55,
+      file: TOPICS,
       region: `Topic definition for "${weakest.topic.slug}"`,
-      explanation: `Topic "${weakest.topic.title}" scores ${weakest.meanScore.toFixed(1)}, well below the suite average of ${result.overallScore.toFixed(1)}. Its topic definition may need richer intuition, better misconceptions, or more targeted exercises.`
+      weakness: `topic:${weakest.topic.slug}`,
+      metric: "meanScore",
+      currentValue: weakest.meanScore,
+      rationale: `"${weakest.topic.title}" has the lowest recorded score, ${weakest.meanScore.toFixed(1)} (target > 55). It may need richer intuition, better misconceptions, or more targeted exercises.`
     });
   }
 
-  // Find metrics that are consistently weak across topics
-  const allConfusion = mean(result.topicBenchmarks.map(t => t.meanConfusion));
-  if (allConfusion > 0.3) {
-    weaknesses.push({
-      area: "simulation:overload",
+  const confusion = mean(measured("confusion"));
+  if (confusion > 0.3) {
+    found.push({
+      severity: (confusion - 0.3) / 0.7,
+      file: LESSON_PLAN,
+      region: "Intuition and Formal Core phases",
+      weakness: "confusion",
       metric: "meanConfusion",
-      value: allConfusion,
-      file: MUTABLE_SOURCES["benchmark-weights"],
-      region: "simulateTeaching overload calculation",
-      explanation: `Mean confusion across all topics is ${allConfusion.toFixed(2)} (target < 0.3). The overload formula or its interaction with policy parameters may be miscalibrated.`
+      currentValue: confusion,
+      rationale: `Learners reacted with confusion ${(confusion * 100).toFixed(0)}% of the time (target < 30%). These phases may introduce too much at once.`
     });
   }
 
-  const allTransfer = mean(result.topicBenchmarks.map(t => t.meanTransfer));
-  if (allTransfer < 0.35) {
-    weaknesses.push({
-      area: "simulation:transfer",
-      metric: "meanTransfer",
-      value: allTransfer,
-      file: MUTABLE_SOURCES["lesson-plan"],
-      region: "Transfer and Reflection phase",
-      explanation: `Mean transfer is ${allTransfer.toFixed(2)} (target > 0.35). The lesson plan's transfer phase or interdisciplinary hooks may need strengthening.`
-    });
-  }
-
-  const allEngagement = mean(result.topicBenchmarks.map(t => t.meanEngagement));
-  if (allEngagement < 0.45) {
-    weaknesses.push({
-      area: "simulation:engagement",
+  const engagement = measured("engagement");
+  if (engagement.length > 0 && mean(engagement) < 0.45) {
+    found.push({
+      severity: (0.45 - mean(engagement)) / 0.45,
+      file: LESSON_PLAN,
+      region: "Orientation and Guided Practice phases",
+      weakness: "engagement",
       metric: "meanEngagement",
-      value: allEngagement,
-      file: MUTABLE_SOURCES["lesson-plan"],
-      region: "Socratic and practice phases",
-      explanation: `Mean engagement is ${allEngagement.toFixed(2)} (target > 0.45). Lesson phases may need more interactive elements, stronger Socratic scaffolding, or better diagram integration.`
+      currentValue: mean(engagement),
+      rationale: `Learner reactions average ${mean(engagement).toFixed(2)} (target > 0.45). These phases may need more to respond to: questions, choices, or a diagram.`
     });
   }
 
-  // Check per-topic dominant weaknesses
-  for (const tb of result.topicBenchmarks) {
-    if (tb.dominantWeakness === "overload" && tb.meanConfusion > 0.35) {
-      weaknesses.push({
-        area: `topic-overload:${tb.topic.slug}`,
-        metric: "confusion",
-        value: tb.meanConfusion,
-        file: MUTABLE_SOURCES["lesson-plan"],
-        region: `Domain-specific guidance for "${tb.topic.domain}" topics`,
-        explanation: `Topic "${tb.topic.title}" (${tb.topic.domain}) causes excessive overload (confusion ${tb.meanConfusion.toFixed(2)}). The domain-specific lesson customization may need adjustment.`
-      });
-    }
-    if (tb.dominantWeakness === "diagramFit") {
-      weaknesses.push({
-        area: `visual:${tb.topic.slug}`,
-        metric: "diagramFit",
-        value: tb.meanScore,
-        file: MUTABLE_SOURCES["animation"],
-        region: `Scene generator for ${tb.topic.domain} domain`,
-        explanation: `Topic "${tb.topic.title}" has weak diagram fit. The animation scene for this domain may need richer visual representation.`
-      });
-    }
-  }
-
-  return weaknesses;
+  return found.sort((left, right) => right.severity - left.severity).map(({ severity: _severity, ...target }) => target);
 }
 
 // ---------------------------------------------------------------------------
-// Proposal generation
+// Proposal
 // ---------------------------------------------------------------------------
 
 let proposalCounter = 0;
 
 function generateProposalId(): string {
   proposalCounter += 1;
-  const ts = Date.now().toString(36);
-  return `improve-${ts}-${proposalCounter}`;
+  return `improve-${Date.now().toString(36)}-${proposalCounter}`;
 }
 
-export async function generateImprovementProposal(
-  cwd: string
-): Promise<ImprovementProposal> {
+function scoreText(score: number | null): string {
+  return score === null ? "unknown" : score.toFixed(2);
+}
+
+export async function generateImprovementProposal(cwd: string): Promise<ImprovementProposal> {
   const policy = await loadPolicy(currentPolicyPath(cwd));
-  // Same data source as evaluateImprovement: the accept/reject delta is only
-  // meaningful when baseline and after-score come from the same real corpus.
   const learnerState = await loadLearnerState(learnerStatePath(cwd));
   const benchmark = await runBenchmarkSuite(cwd, policy, undefined, 20260401, 3, undefined, learnerState);
-  const weaknesses = diagnoseFromBenchmark(benchmark);
-
-  // Prioritize: pick the top 3 weaknesses by severity
-  const sorted = weaknesses.sort((a, b) => a.value - b.value);
-  const targets: ImprovementTarget[] = sorted.slice(0, 3).map(w => ({
-    file: w.file,
-    region: w.region,
-    weakness: w.area,
-    metric: w.metric,
-    currentValue: w.value,
-    rationale: w.explanation
-  }));
-
-  const hypothesis = targets.length > 0
-    ? `Improving ${targets.map(t => t.weakness).join(", ")} should raise the overall benchmark score from ${benchmark.overallScore.toFixed(2)} by addressing the identified weak areas.`
-    : `The benchmark score is ${benchmark.overallScore.toFixed(2)} with no severe weaknesses detected. Consider exploring novel teaching strategies.`;
-
-  const instructions = await buildImprovementInstructions(cwd, targets, benchmark);
-
+  const baselineScore = recordedBenchmarkScore(benchmark);
+  const targets = diagnoseFromBenchmark(benchmark);
+  if (targets.length === 0) {
+    throw new Error(baselineScore === null
+      ? "Nothing to propose: there is no learner evidence yet. Quizzes, feedback and chats provide it."
+      : "Nothing to propose: the recorded learner evidence shows no weak spot.");
+  }
+  const id = generateProposalId();
   return {
-    id: generateProposalId(),
+    id,
     timestamp: new Date().toISOString(),
     targets,
-    hypothesis,
-    instructions,
-    baselineScore: benchmark.overallScore,
+    hypothesis: `The recorded evidence points at ${targets.map((target) => target.weakness).join(", ")}. A change there may help; only fresh teaching can show whether it does.`,
+    instructions: buildImprovementInstructions(id, targets, baselineScore, benchmark.weakestTopic),
+    baselineScore,
     status: "pending"
   };
 }
 
-async function buildImprovementInstructions(
-  _cwd: string,
-  targets: ImprovementTarget[],
-  benchmark: BenchmarkResult
-): Promise<string> {
-  const lines: string[] = [
+function buildImprovementInstructions(id: string, targets: ImprovementTarget[], baselineScore: number | null, weakestTopic: string): string {
+  return [
     "# Self-Improvement Instructions",
     "",
-    "You are Keating's meta-evolution agent. Your task is to modify Keating's own source code",
-    "to improve teaching effectiveness as measured by the benchmark suite.",
+    "You are improving Keating's teaching by changing its source code. Work in a checkout of Keating.",
     "",
-    "## Current Baseline",
+    "## Recorded Evidence",
     "",
-    `- Overall score: ${benchmark.overallScore.toFixed(2)}`,
-    `- Weakest topic: ${benchmark.weakestTopic}`,
+    `- Score: ${scoreText(baselineScore)}`,
+    `- Weakest topic: ${weakestTopic}`,
     "",
-    "## Knowledge Context",
-    "",
-    "Where applicable, leverage these Ax optimization traces to inform your changes:",
-    `- **GEPA Pareto Front**: Check \`.keating/state/gepa-optimized.json\` for multi-objective hyperparameter tuning traces.`,
-    `- **GEPA Prompt Playbook**: Check \`.keating/state/gepa-prompt-playbook.json\` for the latest prompt-learning strategy updates.`,
+    "This says where to look. It comes from what learners already did, so a code change cannot move it, and it cannot show that a change helped.",
     "",
     "## Safety Rules",
     "",
-    "1. ONLY modify files listed in the targets below. Do not touch types, config, paths, or this self-improvement module.",
-    "2. After making changes, run `bun test ./test/*.test.ts` to verify no tests break.",
-    "3. Run `bun src/cli/main.ts bench` to measure the impact.",
-    "4. If the benchmark score decreases or tests fail, ROLLBACK all changes using the snapshots.",
-    "5. Keep changes small and focused. One logical change per target.",
-    "6. Do not change function signatures that are imported by other modules.",
-    "7. Add a comment `// [self-improve] <proposal-id>` near each changed region.",
+    "1. ONLY modify files listed in the targets below.",
+    "2. Keep changes small and focused. One logical change per target.",
+    "3. Do not change function signatures that are imported by other modules.",
+    `4. Add a comment \`// [self-improve] ${id}\` near each changed region.`,
     "",
     "## Targets",
+    "",
+    ...targets.flatMap((target, index) => [
+      `### Target ${index + 1}: ${target.weakness}`,
+      "",
+      `- **File**: ${target.file}`,
+      `- **Region**: ${target.region}`,
+      `- **Metric**: ${target.metric} = ${target.currentValue.toFixed(2)}`,
+      `- **Rationale**: ${target.rationale}`,
+      "",
+    ]),
+    "## Evaluation Protocol",
+    "",
+    "1. Before changing anything, run `bun src/cli/main.ts teaching-bench`. It teaches fresh synthetic cases, which this change can affect.",
+    "2. Make the change. `bun x tsc -p tsconfig.json --noEmit` must be clean and `bun test ./test/*.test.ts` must pass.",
+    "3. Run `bun src/cli/main.ts teaching-bench` again and compare the two reports. They measure teaching behavior, not whether anyone learned more.",
+    "4. Show the user the change and both reports, and record their decision:",
+    `   \`bun src/cli/main.ts improve accept ${id}\`, or \`bun src/cli/main.ts improve reject ${id}\` to put the files back.`,
     ""
-  ];
-
-  for (let i = 0; i < targets.length; i++) {
-    const t = targets[i];
-    lines.push(`### Target ${i + 1}: ${t.weakness}`);
-    lines.push("");
-    lines.push(`- **File**: ${t.file}`);
-    lines.push(`- **Region**: ${t.region}`);
-    lines.push(`- **Metric**: ${t.metric} = ${t.currentValue.toFixed(2)}`);
-    lines.push(`- **Rationale**: ${t.rationale}`);
-    lines.push("");
-    lines.push("**Suggested approach**: Read the file, understand the region, and make a targeted change");
-    lines.push("that addresses the diagnosed weakness. Think about what the benchmark simulation actually");
-    lines.push("measures and how your code change will flow through to improve the metric.");
-    lines.push("");
-  }
-
-  lines.push("## Evaluation Protocol");
-  lines.push("");
-  lines.push("After applying changes:");
-  lines.push("1. Run `bun x tsc -p tsconfig.json` — must compile clean");
-  lines.push("2. Run `bun test ./test/*.test.ts` — all tests must pass");
-  lines.push("3. Run `bun src/cli/main.ts bench` — record the new overall score");
-  lines.push(`4. If new score > ${benchmark.overallScore.toFixed(2)}, the change is accepted`);
-  lines.push(`5. If new score <= ${benchmark.overallScore.toFixed(2)}, rollback using the snapshots`);
-  lines.push("6. Record the result using `/improve accept` or `/improve reject`");
-  lines.push("");
-
-  return lines.join("\n");
+  ].join("\n");
 }
 
-// ---------------------------------------------------------------------------
-// Snapshot: save current state of mutable files before changes
-// ---------------------------------------------------------------------------
-
-export async function snapshotMutableSources(cwd: string, proposalId: string): Promise<CodeSnapshot[]> {
-  const snapDir = join(snapshotsDir(cwd), proposalId);
-  await mkdir(snapDir, { recursive: true });
-
+async function snapshotTargets(cwd: string, proposalId: string, files: string[]): Promise<CodeSnapshot[]> {
   const snapshots: CodeSnapshot[] = [];
-  for (const [_label, relativePath] of Object.entries(MUTABLE_SOURCES)) {
-    const fullPath = join(cwd, relativePath);
-    try {
-      const content = await readFile(fullPath, "utf8");
-      const snapshot: CodeSnapshot = {
-        file: fullPath,
-        relativePath,
-        content,
-        snapshotAt: new Date().toISOString()
-      };
-      snapshots.push(snapshot);
-      await writeFile(join(snapDir, relativePath.replace(/\//g, "__")), content, "utf8");
-    } catch {
-      // file doesn't exist, skip
-    }
+  for (const relativePath of files) {
+    const content = await readFile(join(cwd, relativePath), "utf8").catch(() => null);
+    if (content === null) continue;
+    await replaceFile(snapshotPath(cwd, proposalId, relativePath), content);
+    snapshots.push({ relativePath, snapshotAt: new Date().toISOString() });
   }
   return snapshots;
 }
 
-// ---------------------------------------------------------------------------
-// Rollback: restore files from snapshot
-// ---------------------------------------------------------------------------
-
-export async function rollbackFromSnapshots(snapshots: CodeSnapshot[]): Promise<void> {
-  for (const snapshot of snapshots) {
-    await writeFile(snapshot.file, snapshot.content, "utf8");
-  }
-}
-
-// ---------------------------------------------------------------------------
-// Evaluate: compare before/after benchmark scores
-// ---------------------------------------------------------------------------
-
-export async function evaluateImprovement(
-  cwd: string,
-  baselineScore: number
-): Promise<{ afterScore: number; improved: boolean; delta: number }> {
-  const policy = await loadPolicy(currentPolicyPath(cwd));
-  const learnerState = await loadLearnerState(learnerStatePath(cwd));
-  const result = await runBenchmarkSuite(cwd, policy, undefined, 20260401, 3, undefined, learnerState);
-  const delta = result.overallScore - baselineScore;
-  return {
-    afterScore: result.overallScore,
-    improved: delta > 0,
-    delta
-  };
-}
-
-// ---------------------------------------------------------------------------
-// Record: persist an improvement attempt to the archive
-// ---------------------------------------------------------------------------
-
-export async function recordAttempt(
-  cwd: string,
-  attempt: ImprovementAttempt
-): Promise<void> {
-  const archive = await loadImprovementArchive(cwd);
-  archive.attempts.push(attempt);
-  if (attempt.completedAt && attempt.accepted) {
-    archive.totalAccepted += 1;
-    archive.cumulativeImprovement += attempt.scoreDelta ?? 0;
-  } else if (attempt.completedAt) {
-    archive.totalRejected += 1;
-  }
-  await saveImprovementArchive(cwd, archive);
-}
-
-// ---------------------------------------------------------------------------
-// Full pipeline: diagnose -> propose -> snapshot -> write proposal
-// ---------------------------------------------------------------------------
-
-export interface ImprovementArtifact {
-  proposalPath: string;
-  proposal: ImprovementProposal;
-  snapshots: CodeSnapshot[];
-}
-
 export async function generateImprovementArtifact(cwd: string): Promise<ImprovementArtifact> {
-  const dir = improvementsDir(cwd);
-  await mkdir(dir, { recursive: true });
-
   const proposal = await generateImprovementProposal(cwd);
-  const snapshots = await snapshotMutableSources(cwd, proposal.id);
-
-  // Write the proposal as a markdown artifact the agent can read and execute
-  const proposalPath = join(dir, `${proposal.id}.md`);
-  const content = [
+  const files = [...new Set(proposal.targets.map((target) => target.file))];
+  const snapshots = await snapshotTargets(cwd, proposal.id, files);
+  const earlier = (await loadImprovementArchive(cwd)).attempts.slice(-5);
+  const proposalPath = join(improvementsDir(cwd), `${proposal.id}.md`);
+  await replaceFile(proposalPath, [
     `# Improvement Proposal: ${proposal.id}`,
     "",
     `**Timestamp**: ${proposal.timestamp}`,
-    `**Baseline score**: ${proposal.baselineScore.toFixed(2)}`,
     `**Status**: ${proposal.status}`,
     "",
-    `## Hypothesis`,
+    "## Hypothesis",
     "",
     proposal.hypothesis,
     "",
-    `## Snapshotted Files`,
+    "## Files",
     "",
-    ...snapshots.map(s => `- ${s.relativePath} (${s.content.length} bytes)`),
+    ...files.map((file) => snapshots.some(({ relativePath }) => relativePath === file)
+      ? `- ${file}: copied, so rejecting this proposal can put it back`
+      : `- ${file}: not in this folder. Carry the proposal out in a checkout of Keating.`),
     "",
     proposal.instructions,
+    "## Earlier Proposals",
     "",
-    "## Archive Context",
+    ...(earlier.length > 0
+      ? earlier.map((attempt) => `- ${attempt.proposal.id}: ${decision(attempt).toUpperCase()}, targeted ${attempt.proposal.targets.map((target) => target.weakness).join(", ")}`)
+      : ["None. This is the first."]),
     ""
-  ].join("\n");
-
-  // Append prior attempt summaries for the agent's learning
-  const archive = await loadImprovementArchive(cwd);
-  const history = archive.attempts.slice(-5).map(a => {
-    const status = a.accepted ? "ACCEPTED" : "REJECTED";
-    const delta = a.scoreDelta != null ? ` (delta: ${a.scoreDelta.toFixed(2)})` : "";
-    const targets = a.proposal.targets.map(t => t.weakness).join(", ");
-    return `- ${a.proposal.id}: ${status}${delta} — targeted ${targets}`;
-  });
-
-  const fullContent = history.length > 0
-    ? content + "Recent attempts (learn from these):\n\n" + history.join("\n") + "\n"
-    : content + "No prior improvement attempts. This is the first run.\n";
-
-  await writeFile(proposalPath, fullContent, "utf8");
-
-  await recordAttempt(cwd, {
-    proposal,
-    snapshots,
-    baselineScore: proposal.baselineScore,
-    afterScore: null,
-    scoreDelta: null,
-    accepted: false,
-    rollbackPerformed: false,
-    completedAt: null
-  });
-
-  return { proposalPath, proposal, snapshots };
+  ].join("\n"));
+  await updateImprovementArchive(cwd, (archive) => { archive.attempts.push({ proposal, snapshots, completedAt: null }); });
+  return { proposalPath, proposal, files };
 }
 
 // ---------------------------------------------------------------------------
-// Accept / Reject helpers
+// Decision
 // ---------------------------------------------------------------------------
 
-export async function acceptImprovement(
-  cwd: string,
-  proposalId: string,
-  afterScore: number
-): Promise<void> {
-  const archive = await loadImprovementArchive(cwd);
-  const existing = archive.attempts.find(a => a.proposal.id === proposalId);
-  if (existing) {
-    existing.accepted = true;
-    existing.afterScore = afterScore;
-    existing.scoreDelta = afterScore - existing.baselineScore;
-    existing.proposal.status = "accepted";
-    existing.completedAt = new Date().toISOString();
-    archive.totalAccepted += 1;
-    archive.cumulativeImprovement += existing.scoreDelta;
-    await saveImprovementArchive(cwd, archive);
-    return;
-  }
-
-  // If not found in archive, create a new entry
-  const proposal: ImprovementProposal = {
-    id: proposalId,
-    timestamp: new Date().toISOString(),
-    targets: [],
-    hypothesis: "Accepted externally",
-    instructions: "",
-    baselineScore: afterScore,
-    status: "accepted"
-  };
-
-  await recordAttempt(cwd, {
-    proposal,
-    snapshots: [],
-    baselineScore: 0,
-    afterScore,
-    scoreDelta: null,
-    accepted: true,
-    rollbackPerformed: false,
-    completedAt: new Date().toISOString()
+/** Record what the user decided about a pending proposal. Each is decided once. */
+async function decideProposal<T>(
+  cwd: string, proposalId: string, status: "accepted" | "rejected", act: (attempt: ImprovementAttempt) => Promise<T>
+): Promise<T> {
+  return updateImprovementArchive(cwd, async (archive) => {
+    const attempt = archive.attempts.find(({ proposal }) => proposal.id === proposalId);
+    if (!attempt) throw new Error(`There is no improvement proposal "${proposalId}". \`improve history\` lists them.`);
+    if (decision(attempt) !== "pending") throw new Error(`${proposalId} was already ${decision(attempt)}.`);
+    const result = await act(attempt);
+    attempt.proposal.status = status;
+    attempt.completedAt = new Date().toISOString();
+    return result;
   });
 }
 
-export async function rejectImprovement(
-  cwd: string,
-  proposalId: string,
-  snapshots: CodeSnapshot[]
-): Promise<void> {
-  await rollbackFromSnapshots(snapshots);
+export async function acceptImprovement(cwd: string, proposalId: string): Promise<void> {
+  await decideProposal(cwd, proposalId, "accepted", async () => undefined);
+}
 
-  const archive = await loadImprovementArchive(cwd);
-  const existing = archive.attempts.find(a => a.proposal.id === proposalId);
-  if (existing) {
-    existing.accepted = false;
-    existing.proposal.status = "rejected";
-    existing.rollbackPerformed = true;
-    existing.completedAt = new Date().toISOString();
-    archive.totalRejected += 1;
-    await saveImprovementArchive(cwd, archive);
-    return;
-  }
-
-  await recordAttempt(cwd, {
-    proposal: {
-      id: proposalId,
-      timestamp: new Date().toISOString(),
-      targets: [],
-      hypothesis: "Rejected and rolled back",
-      instructions: "",
-      baselineScore: 0,
-      status: "rolled-back"
-    },
-    snapshots,
-    baselineScore: 0,
-    afterScore: null,
-    scoreDelta: null,
-    accepted: false,
-    rollbackPerformed: true,
-    completedAt: new Date().toISOString()
+/** Put the proposal's files back as they were, and keep the versions that replaces. */
+export async function rejectImprovement(cwd: string, proposalId: string): Promise<{ restored: string[]; keptIn: string | null }> {
+  return decideProposal(cwd, proposalId, "rejected", async ({ proposal, snapshots }) => {
+    const changed: Array<{ relativePath: string; before: string; now: string | null }> = [];
+    for (const { relativePath, content } of snapshots) {
+      // Earlier versions also copied files the proposal had nothing to do with.
+      if (!proposal.targets.some(({ file }) => file === relativePath)) continue;
+      const before = content ?? await readFile(snapshotPath(cwd, proposalId, relativePath), "utf8");
+      const now = await readFile(join(cwd, relativePath), "utf8").catch(() => null);
+      if (now !== before) changed.push({ relativePath, before, now });
+    }
+    for (const { relativePath, before, now } of changed) {
+      if (now !== null) await replaceFile(snapshotPath(cwd, join(proposalId, "rejected"), relativePath), now);
+      await replaceFile(join(cwd, relativePath), before);
+    }
+    return {
+      restored: changed.map(({ relativePath }) => relativePath),
+      keptIn: changed.some(({ now }) => now !== null) ? join(stateDir(cwd), "snapshots", proposalId, "rejected") : null,
+    };
   });
 }
 
 // ---------------------------------------------------------------------------
-// Markdown report of improvement history
+// History
 // ---------------------------------------------------------------------------
 
-export function improvementHistoryToMarkdown(archive: ImprovementArchive): string {
-  const lines = [
+export function improvementHistoryToMarkdown({ attempts }: ImprovementArchive): string {
+  if (attempts.length === 0) return "# Self-Improvement History\n\nNo proposals yet. Run `/improve` to write one from the recorded evidence.";
+  const count = (status: ImprovementProposal["status"]) => attempts.filter((attempt) => decision(attempt) === status).length;
+  return [
     "# Self-Improvement History",
     "",
-    `- Total attempts: ${archive.attempts.length}`,
-    `- Accepted: ${archive.totalAccepted}`,
-    `- Rejected: ${archive.totalRejected}`,
-    `- Cumulative score improvement: ${archive.cumulativeImprovement.toFixed(2)}`,
-    ""
-  ];
-
-  if (archive.attempts.length === 0) {
-    lines.push("No improvement attempts yet. Run `/improve` to start the self-improvement loop.");
-    return lines.join("\n");
-  }
-
-  lines.push("## Attempts");
-  lines.push("");
-
-  for (const attempt of archive.attempts) {
-    const status = attempt.accepted ? "ACCEPTED" : attempt.rollbackPerformed ? "ROLLED BACK" : "REJECTED";
-    lines.push(`### ${attempt.proposal.id} — ${status}`);
-    lines.push("");
-    lines.push(`- Baseline: ${attempt.baselineScore.toFixed(2)}`);
-    if (attempt.afterScore != null) {
-      lines.push(`- After: ${attempt.afterScore.toFixed(2)}`);
-      lines.push(`- Delta: ${(attempt.scoreDelta ?? 0) >= 0 ? "+" : ""}${(attempt.scoreDelta ?? 0).toFixed(2)}`);
-    }
-    lines.push(`- Hypothesis: ${attempt.proposal.hypothesis}`);
-    if (attempt.proposal.targets.length > 0) {
-      lines.push(`- Targets: ${attempt.proposal.targets.map(t => `${t.file}:${t.region}`).join(", ")}`);
-    }
-    lines.push("");
-  }
-
-  return lines.join("\n");
+    `- Proposals: ${attempts.length} (${count("pending")} pending, ${count("accepted")} accepted, ${count("rejected")} rejected)`,
+    "- An accepted proposal is a decision, not a measured improvement.",
+    "",
+    ...attempts.flatMap((attempt) => [
+      `## ${attempt.proposal.id} — ${decision(attempt).toUpperCase()}`,
+      "",
+      `- Recorded evidence when written: ${scoreText(attempt.proposal.baselineScore)}`,
+      `- Hypothesis: ${attempt.proposal.hypothesis}`,
+      ...(attempt.proposal.targets.length > 0 ? [`- Targets: ${attempt.proposal.targets.map((target) => `${target.file} (${target.region})`).join(", ")}`] : []),
+      ""
+    ])
+  ].join("\n");
 }
