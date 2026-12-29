@@ -215,13 +215,35 @@ export function install(G) {
     function arcs(x, y, r, col) { for (const a of [0, Math.PI]) part("arc", x, y, 0, 0, 0.35, r, col, { a }); }
     function ticks(n) { let i = 0; for (const b of G.bul) { if (i++ >= N(n)) break; ring(b.x, b.y, 0.22, 3, 9, DEB()); } }
     G.on("bossSpawn", (d) => { shock(d.e.x, d.e.y, 1); shake(8, 0, 1); });
-    G.on("bossPhase", (d) => { thud(d.e.x, d.e.y, 1.2, 10, d.e.x - P.x, d.e.y - P.y, d.first ? 0.04 : 0.09); if (!d.first) chars(d.e.x, d.e.y, d.line || "…", 14); pop(d.x, d.y + 18, d.name, G.pal.ink, 13, 1.5); });
+    G.on("bossPhase", (d) => {
+      const e = d.e;
+      thud(e.x, e.y, 1.2, 10, e.x - P.x, e.y - P.y, d.first ? .04 : .08);
+      if (!d.first) chars(e.x, e.y, d.line || "…", 14);
+      pop(d.x, d.y + 18, d.name, G.pal.ink, 13, 1.5);
+      if (!G.calm && flightParts(G)) {
+        ring(e.x, e.y, .46, e.h * .45, 40, G.pal.amber, 1);
+        for (const side of [-1, 1]) hardwareBurst(e.x + side * e.w * .38, e.y, 20, 3);
+      }
+    });
+    // A rival repeats its own move each round. Its recovery is the opening to aim for.
+    G.on("telegraph", ({ e }) => {
+      if (!G.calm && e?.k === "rival" && e.round && e.index === 0 && flightParts(G)) {
+        hardwareBurst(e.x, e.y, 24, 5);
+        ring(e.x, e.y, .38, e.h * .4, 45, G.pal.amber, 1);
+      }
+    });
     // the boss: the frame holds on the final blow (the "boss stop"), then the world slows as the wall comes apart
     G.on("bossDeath", (d) => {
       if (d.e.k === "rival") {
         const e = d.e;
-        stop(0.1);
-        if (!G.calm) slow(0.6, 0.38);
+        stop(.08);
+        if (!G.calm) {
+          slow(.6, .38);
+          for (const side of [-1, 1]) {
+            hardwareBurst(e.x + side * e.w * .24, e.y, 32, 5);
+            if (flightParts(G)) part("print", e.x + side * e.w * .32, e.y - 22, 0, 0, .26, 64, G.pal.core, { sprite: "flash", wait: side < 0 ? .04 : .11 });
+          }
+        }
         ring(e.x, e.y, 0.55, e.w * 0.35, e.w * 0.7, GRN(), 2);
         sparkles(e.x, e.y, 6, e.w * 0.44, e.h * 0.32, 16, 0.45, 0.04);
         return;

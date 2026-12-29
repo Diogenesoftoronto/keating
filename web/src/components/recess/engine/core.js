@@ -1,3 +1,4 @@
+import { spotlight, wear } from "./spotlight.js";
 import { drawRails } from "./rails.js";
 import { install as installAudio } from "./audio.js";
 import { autoAimSpread } from "./aim.js";
@@ -599,13 +600,14 @@ export const Recess = (function () {
         // Frame the actual opponent. Frozen pickups, shots and wave announcements return with play.
         const boss = G.boss;
         c.save();
+        spotlight(c, G, boss);
         c.fillStyle = G.dark ? "rgba(168, 218, 168, 0.15)" : "rgba(65, 57, 33, 0.13)";
         c.beginPath();
         c.ellipse(boss.x, boss.y + boss.h * 0.49, boss.w * 0.34, 5, 0, 0, TAU);
         c.fill();
-        c.restore();
         // Let the idle poses breathe while the combat clock is stopped.
         A.drawFoe(c, boss, { ...env, T: G.calm ? G.T : G.RT });
+        c.restore();
         return;
       }
       // loose words
@@ -644,7 +646,10 @@ export const Recess = (function () {
       run("draw.back", env);
       drawBombFields(G);
       for (const p of G.picks) A.drawPickup(c, p, env);
-      for (const e of G.foes) A.drawFoe(c, e, env);
+      for (const e of G.foes) {
+        A.drawFoe(c, e, env);
+        if (e === G.boss || e.k === "mini") wear(c, G, e);
+      }
       drawShots(c, em, G, pal);
       run("draw.flames", env);
       drawHelpers(c, em, G, pal);
