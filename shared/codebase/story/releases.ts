@@ -24,8 +24,8 @@ export interface ReleaseRecord {
   change: Change | null;
   /** Ids of what tells of it: its page or tag, and its entry in the changelog. */
   sources(held: Sources): string[];
-  /** The source of one item of its notes, or of what they say first. */
-  cite(held: Sources, item: ChangelogItem | Intro): string;
+  /** The source of one item of its notes, or of what they say first; `from` when the quote begins above the item. */
+  cite(held: Sources, item: ChangelogItem | Intro, from?: number): string;
 }
 
 const TAG = /^(?<prefix>|.{0,80}?[^\d.])v?(?<version>\d+(?:\.\d+)+)(?<rest>[-.+_]?(?:a|b|c|rc|alpha|beta|dev|pre|preview|next|canary|snapshot|nightly|post|final|ga|release)?[\w.+-]*)$/i;
@@ -94,7 +94,7 @@ export function findReleases(material: Material, changelogs: readonly ChangelogE
       // The first version read of a longer history is only the first one that was read.
       isMajor: isFirst || (weight === "major" && (at > 0 || history.complete)) || (weight === "minor" && numbers[0] === 0 && !(has.major && sorted.length > 40)),
       sources: (held) => [...(release && (release.url || release.body || !entry) ? [held.release(release)] : []), ...(entry ? [entrySource(held, entry)] : [])],
-      cite: (held, item) => entry && (entry.intro === item || entry.items.some((one) => one === item)) ? held.lines("document", entry.path, item.line, item.endLine, `Version ${entry.version ?? label}`, new Date(time).toISOString()) : held.release(release!),
+      cite: (held, item, above) => entry && (entry.intro === item || entry.items.some((one) => one === item)) ? held.lines("document", entry.path, above ?? item.line, item.endLine, `Version ${entry.version ?? label}`, new Date(time).toISOString()) : held.release(release!),
     };
   });
 }

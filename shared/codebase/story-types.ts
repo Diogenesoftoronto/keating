@@ -85,7 +85,14 @@ export interface StoryPerson {
   latest: string | null;
 }
 
-export const STORY_MOMENT_KINDS = ["beginning", "decision", "release", "rewrite", "incident", "undo"] as const;
+/**
+ * What a turning point was: something new the program can do (`ability`), a
+ * mended fault (`fix`) or one that cost people work, data or safety
+ * (`incident`), a choice between ways that somebody wrote down (`decision`), a
+ * large part written anew (`rewrite`), a version, something taken back, and
+ * `change` for everything else.
+ */
+export const STORY_MOMENT_KINDS = ["beginning", "decision", "release", "rewrite", "incident", "undo", "ability", "fix", "change"] as const;
 export type StoryMomentKind = typeof STORY_MOMENT_KINDS[number];
 
 /** The commit, pull request or patch to walk through, named the way its forge does. */
