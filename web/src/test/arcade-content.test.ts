@@ -318,6 +318,15 @@ describe("game content from a repository", () => {
     ] })!;
     expect(gameItemsOf(nested, "fault")[0]).toMatchObject({ lines: ["for (;;) {", "  count--;", "}"], fix: "  count++;" });
   });
+    // Dense code would run off a phone, so fewer of its lines are shown, and never too few to search.
+    for (const width of [70, 110, 300]) {
+      const dense = Array.from({ length: 12 }, (_, at) => `check(${at});`.padEnd(width, "x"));
+      const { lines, wrong, firstLine } = gameItemsOf(checkGameContent({ id: "x", title: "t", topic: "t", origin: "repository", items: [
+        { type: "fault", id: `dense${width}`, skill: "discrimination", format: "code", lines: dense, wrong: 6, fix: "check(6);", firstLine: 1 },
+      ] })!, "fault")[0];
+      expect(lines).toHaveLength(width === 70 ? 6 : 5);
+      expect([lines[wrong], firstLine! + wrong]).toEqual([dense[6], 7]);
+    }
 
   test("a source reads as a file and its lines, or as the quoted words", () => {
     expect(gameSourceLabel({ path: "src/a.ts", lines: [12, 18] })).toBe("src/a.ts:12–18");

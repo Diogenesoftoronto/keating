@@ -114,7 +114,8 @@
 @container arcade (max-width: 599px) {
   .mp { padding: 8px 14px 10px; gap: 6px; }
   .mp-line { gap: 3px 8px; padding: 9px 10px; }
-  .mp-prompt { margin-inline: 10px; }
+  .arcade .mp-prompt { margin-inline: 10px; }
+  .mp-proof[data-format="code"] .mp-line { font-size: var(--arc-s); padding-block: 5px; }
 }
 /* Without a keyboard there is no key to name a line by; a listing keeps the numbers of its file. */
 @media (hover: none) {
