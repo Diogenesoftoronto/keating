@@ -3,7 +3,7 @@ import { repositoryName, savedSplat, sourceUrl } from "../codebase/address";
 import { reservedQuestions } from "../codebase/course-progress";
 import { createTexts } from "../codebase/library";
 import { emptyProgress, withAnswer } from "../codebase/progress";
-import { listCodebases, loadCodebase, loadProgress, saveProgress, type ShelfEntry } from "../codebase/store";
+import { changeProgress, listCodebases, loadCodebase, loadProgress, type ShelfEntry } from "../codebase/store";
 import { repositoryTopic } from "../codebase/topic";
 import { repositoryMap } from "../codebase/tutor";
 import type { BankEntry, CourseEvidence, CourseSource } from "./contract";
@@ -35,6 +35,6 @@ export function sourceOf(entry: ShelfEntry): Pick<CourseSource, "kind" | "title"
 
 /** Tells the repository's own progress about an answer, so that practice there does not ask the same again. */
 export async function answered(key: string, question: BankEntry, credit: number, { at, kind }: CourseEvidence): Promise<void> {
-	const progress = await loadProgress(key) ?? emptyProgress(key, (await listCodebases()).find((entry) => entry.key === key)?.repo.sha ?? "", at);
-	await saveProgress(withAnswer(progress, question, credit, at, kind === "assisted" || kind === "exposure"));
+	const sha = (await listCodebases()).find((entry) => entry.key === key)?.repo.sha ?? "";
+	await changeProgress(key, (progress = emptyProgress(key, sha, at)) => withAnswer(progress, question, credit, at, kind === "assisted" || kind === "exposure"));
 }

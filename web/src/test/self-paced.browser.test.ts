@@ -193,6 +193,57 @@ test.concurrent("and when it fails, the saved answer can be read later", async (
 	await opened.close();
 });
 
+test.concurrent("an answer that cannot be saved stays where it was written", async () => {
+	const { materials: [, practice], ...rest } = underWay();
+	const opened = await visit("/learn/c1", { learning: [{ ...rest, materials: [practice!] }] });
+	const { page } = opened;
+	await toggle(opened, "practice", /^Open/);
+	await page.evaluate(() => {
+		const { put } = IDBObjectStore.prototype;
+		IDBObjectStore.prototype.put = () => { throw new DOMException("The quota has been exceeded.", "QuotaExceededError"); };
+		Object.assign(window, { makeRoom: () => { IDBObjectStore.prototype.put = put; } });
+	});
+	await field(opened).fill(SUBMITTED);
+	await press(opened, "Submit answer");
+	await region(opened, "Question 3").getByText("Your answer could not be saved. It is still here, so try again.").waitFor();
+	expect(await field(opened).inputValue()).toBe(SUBMITTED);
+	const first = region(opened, "Question 1");
+	await new CourseLearner(first).answerQuestion(practice!.questions[0]!, true);
+	await first.getByRole("button", { name: "Check", exact: true }).click();
+	await first.getByText("Your answer could not be saved. It is still here, so try again.").waitFor();
+
+	await page.evaluate(() => { (window as unknown as { makeRoom(): void }).makeRoom(); });
+	await first.getByRole("button", { name: "Check", exact: true }).click();
+	await first.getByText("Right.").waitFor();
+	await press(opened, "Submit answer");
+	await page.getByRole("list", { name: "Your answers" }).getByText(SUBMITTED).waitFor();
+	expect(await field(opened).inputValue()).toBe("");
+	expect((await only(opened)).evidence.slice(1).map(({ answer }) => answer)).toEqual(["Large scores push softmax into flat regions", SUBMITTED]);
+	await opened.close();
+});
+
+test.concurrent("a reading that failed can be asked for again, and an estimate is shown as one", async () => {
+	let isBack = false;
+	const opened = await visit("/learn/c1", { learning: [underWay()], judge: ({ id }) => {
+		if (!isBack) throw new Error("socket hang up");
+		return judged(id, 1, false);
+	} });
+	const { page } = opened;
+	await toggle(opened, "practice", /^Open/);
+	await field(opened).fill(SUBMITTED);
+	await press(opened, "Submit answer");
+	await page.getByText("Your answer is saved, but it could not be read.").waitFor();
+	expect(await page.getByText("socket hang up").count()).toBe(0);
+	isBack = true;
+	await press(opened, "Have it read");
+	await page.getByText("The review suggests the answer is correct.").waitFor();
+	// It settles nothing, so the learner is still asked how theirs compares.
+	expect((await only(opened)).evidence.at(-1)!.verdict).toBeUndefined();
+	await page.getByRole("button", { name: "It says all of this" }).waitFor();
+	expect(await activity(opened, "practice").getAttribute("data-state")).toBe("available");
+	await opened.close();
+});
+
 test.concurrent("where no model reads answers, the learner holds theirs against what a good one contains", async () => {
 	const opened = await visit("/learn/c1", { learning: [underWay()] });
 	const { page, problems } = opened;
@@ -247,8 +298,18 @@ test.concurrent("a link to a repository opens its course, which is then listed w
 	await press(opened, "Start with unit 1");
 	const [lesson] = repositoryCourse.units[0]!.lessons;
 	await page.getByText(`Step 1 of ${lesson!.activities.length}`).first().waitFor();
+	const listed = async () => {
+		await page.goto(new URL("/learn", page.url()).href);
+		await page.getByRole("heading", { name: "Your courses" }).waitFor();
+	};
+	// Having looked at a course is not having begun it.
+	await listed();
+	await page.getByText("Nothing on the desk yet.").waitFor();
+	await page.goBack();
+	await new CourseLearner(page).take(lesson!.activities[0]!);
+	await page.getByText(`Step 2 of ${lesson!.activities.length}`).first().waitFor();
 
-	await page.goto(new URL("/learn", page.url()).href);
+	await listed();
 	const row = page.getByRole("listitem").filter({ hasText: "acme/jotter" });
 	await row.getByText("Go on where you were").waitFor();
 	await row.getByRole("link", { name: /^Go on: acme\/jotter/ }).click();
@@ -291,8 +352,11 @@ test.concurrent("a goal in a repository gets a course from its code, whose answe
 		await place.getByRole("button", { name: "Check", exact: true }).click();
 		await place.getByText("Right.").first().waitFor();
 	}
+	// An answer is on screen a moment before the repository has heard of it.
+	const heard = async () => Object.keys((await opened.progress(key))?.questions ?? {}).length;
+	for (let tries = 0; tries < 50 && await heard() < bank.length; tries += 1) await page.waitForTimeout(100);
 	const { questions } = await opened.progress(key);
-	for (const { id } of bank) expect(questions[id], id).toMatchObject({ seen: 1 });
+	for (const { id } of bank) expect(questions[id], id).toMatchObject({ attempts: 1, right: true });
 	expect(problems).toEqual([]);
 	await opened.close();
 });

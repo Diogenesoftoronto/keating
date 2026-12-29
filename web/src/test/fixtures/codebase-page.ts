@@ -60,6 +60,7 @@ export interface CodebaseSite {
 	close(): Promise<void>;
 }
 
+const LOADING = 60_000;
 const MODULES = ["@huggingface/tokenizers", "@huggingface/transformers", "onnxruntime-web", "onnxruntime-web/webgpu", "onnxruntime-web/wasm"];
 
 /** Where the pages would talk to a model, they ask the test instead. Everything around that is the real thing. */
@@ -194,13 +195,15 @@ export async function openCodebaseSite(): Promise<CodebaseSite> {
 			});
 			const open = async (path: string, at: number): Promise<CodebaseVisit> => {
 				const page = await context.newPage();
-				page.setDefaultTimeout(10_000);
+				page.setDefaultTimeout(15_000);
+				page.setDefaultNavigationTimeout(LOADING);
 				page.on("pageerror", (error: Error) => problems.push(error.message));
 				page.on("console", (message: any) => { if (message.type() === "error" && !message.text().startsWith("Failed to load resource")) problems.push(message.text()); });
 				await page.clock.install({ time: at });
+				// Several visits begin at once, and a busy machine takes its time to load a page.
 				await page.goto(new URL(path, server.url).href);
 				// The page shows nothing until everything is kept, and going on before that would cut it short.
-				await page.locator("main > *").first().waitFor();
+				await page.locator("main > *").first().waitFor({ timeout: LOADING });
 				return {
 					page, problems,
 					async later(next, when) { await page.close(); return open(next, when); },

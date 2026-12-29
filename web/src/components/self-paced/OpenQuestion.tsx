@@ -40,14 +40,18 @@ export function OpenQuestion({ courseId, heading, question, attempts, passages, 
 		setText(value);
 		writeAnswerDraft(courseId, question.id, value);
 	};
-	const submit = () => run(async () => {
+	const submit = () => {
 		const submitted = written.current;
-		const { id, verdict, judgement } = await onSubmit(submitted, isHinted, () => {
-			// The learner may have gone on typing, here or in a copy of this activity opened since.
-			if (written.current === submitted && readAnswerDraft(courseId, question.id, submitted) === submitted) setAnswer("");
-		});
-		if (!verdict && !judgement) setUnread(id);
-	}, "Your answer is saved, but it could not be read. Compare it yourself, or have it read again.");
+		let isSaved = false;
+		return run(async () => {
+			const { id, verdict, judgement } = await onSubmit(submitted, isHinted, () => {
+				isSaved = true;
+				// The learner may have gone on typing, here or in a copy of this activity opened since.
+				if (written.current === submitted && readAnswerDraft(courseId, question.id, submitted) === submitted) setAnswer("");
+			});
+			if (!verdict && !judgement) setUnread(id);
+		}, () => isSaved ? "Your answer is saved, but it could not be read. Compare it yourself, or have it read again." : "Your answer could not be saved. It is still here, so try again.");
+	};
 	const read = (record: CourseEvidence) => run(async () => {
 		const { judgement } = await onRead(record);
 		setUnread(judgement ? undefined : record.id);

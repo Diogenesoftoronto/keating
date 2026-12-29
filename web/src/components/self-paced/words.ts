@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import { CourseValidationError } from "../../keating/self-paced/contract";
 
 /** The time, looked at every so often: enough for "in about 3 hours". */
 export function useNow(intervalMs = 30_000): number {
@@ -24,14 +25,19 @@ export function errorText(error: unknown, fallback: string): string {
 	return error instanceof Error && error.message ? error.message : fallback;
 }
 
-/** Does one thing at a time, and keeps what went wrong to be told where it happened. */
+/**
+ * Does one thing at a time, and keeps what went wrong to be told where it
+ * happened: in the words of the course's own rules, else in those given here.
+ * What a database or a network calls its trouble helps nobody who is learning.
+ */
 export function useTask(onDone: () => void) {
 	const [isBusy, setBusy] = useState(false);
 	const [error, setError] = useState("");
-	const run = async (task: () => Promise<unknown>, fallback: string) => {
+	const run = async (task: () => Promise<unknown>, wentWrong: string | (() => string)) => {
 		setBusy(true);
 		setError("");
-		try { await task(); } catch (problem) { setError(errorText(problem, fallback)); }
+		try { await task(); }
+		catch (problem) { setError(problem instanceof CourseValidationError ? problem.message : typeof wentWrong === "string" ? wentWrong : wentWrong()); }
 		finally { setBusy(false); onDone(); }
 	};
 	return { isBusy, error, run };

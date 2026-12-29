@@ -228,15 +228,6 @@ export async function recordOutcome(store: SelfPacedStore, input: AnswerInput & 
 	return saved;
 }
 
-/**
- * What the answer field holds once a submit settles. It empties only when the answer was saved
- * (read or not: the saved attempt keeps the text) and the learner has not typed since submitting.
- * Text typed while the answer was being read stays, and so does an answer that was not saved.
- */
-export function answerFieldAfterSubmit(submitted: string, current: string, saved: boolean): string {
-	return saved && current === submitted ? "" : current;
-}
-
 async function finishIfComplete(store: SelfPacedStore, courseId: string, now: number): Promise<void> {
 	const course = await store.getCourse(courseId);
 	if (!course || course.status !== "active") return;

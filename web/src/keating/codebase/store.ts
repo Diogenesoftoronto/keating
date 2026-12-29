@@ -248,6 +248,16 @@ export async function saveProgress(progress: CodebaseProgress): Promise<void> {
 	await finished(transaction);
 }
 
+/** Changes what is stored now, in one go: of two answers that come at the same moment, neither takes the place of the other. */
+export async function changeProgress(key: string, change: (progress: CodebaseProgress | undefined) => CodebaseProgress): Promise<void> {
+	const db = await open();
+	const transaction = db.transaction(PROGRESS, "readwrite");
+	const done = finished(transaction);
+	const store = transaction.objectStore(PROGRESS);
+	store.put(change(await settle<CodebaseProgress | undefined>(store.get(key))));
+	await done;
+}
+
 export async function listProgress(): Promise<Map<string, CodebaseProgress>> {
 	const db = await open();
 	const all = await settle<CodebaseProgress[]>(db.transaction(PROGRESS, "readonly").objectStore(PROGRESS).getAll());
