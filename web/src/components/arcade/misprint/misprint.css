@@ -1,5 +1,5 @@
-/* Misprint: continuous paper coming off a line printer, ruled in pale green bars. The oldest line is
-   nearest the roller at the top; the print head runs along the bottom, and the paper moves when it arrives. */
+/* Misprint: continuous paper coming off a line printer, ruled in pale green bars. A line is printed at the
+   foot and the oldest is under the roller at the top; the paper moves when the print head has crossed. */
 .mp {
   --mp-paper: #fbf9f2;
   --mp-bar: #e2efe2;
@@ -7,6 +7,7 @@
   --mp-hole: color-mix(in srgb, var(--paper) 80%, #000);
   display: flex;
   flex-direction: column;
+  justify-content: center;
   min-height: 100%;
   padding: 12px 20px 14px;
   gap: 10px;
@@ -24,61 +25,64 @@
 .mp-tray[data-wrong] .mp-out strong { color: var(--arc-red); }
 .mp-tray[data-wrong] .mp-out { color: var(--ink); }
 .mp-out--rule span { font-family: var(--font-ui); }
+.mp-out small { margin-right: .6em; font: 500 .86em/1.45 var(--font-ui); color: var(--ink-soft); }
 @keyframes mp-out { from { transform: translateY(14px); } }
 
-.mp-press { position: relative; flex: 1; display: flex; flex-direction: column; width: 100%; max-width: 760px; min-height: 300px; margin-inline: auto; }
+.mp-press { --mp-tall: 460px; position: relative; flex: none; display: flex; flex-direction: column; width: 100%; max-width: 760px; min-height: clamp(280px, 100cqh - 216px, var(--mp-tall)); margin-inline: auto; }
 .mp-roller { position: relative; z-index: 2; flex: none; height: 24px; margin-inline: -8px; border-radius: 4px; background: linear-gradient(#5d665a, #2a302a 38%, #161b16 72%, #3b433a); box-shadow: 0 5px 8px -3px rgb(0 0 0 / .4); }
 .mp-roller i { position: absolute; top: 3px; bottom: 3px; width: 9px; border-radius: 2px; background: #8d9688; }
 .mp-roller i:first-child { left: -5px; }
 .mp-roller i:last-child { right: -5px; }
 .mp-paper {
-  flex: 1;
+  position: relative;
+  flex: 1 0 auto;
   display: flex;
   flex-direction: column;
-  justify-content: flex-end;
-  min-height: 0;
-  padding-inline: 30px;
+  padding-inline: 25px;
   border-inline: 1px solid var(--mp-perf);
-  background:
-    linear-gradient(90deg, transparent 24px, var(--mp-perf) 24px 25px, transparent 25px calc(100% - 25px), var(--mp-perf) calc(100% - 25px) calc(100% - 24px), transparent calc(100% - 24px)),
-    radial-gradient(circle at 12px 14px, var(--mp-hole) 4.5px, transparent 5px) 0 0 / 24px 28px repeat-y,
-    radial-gradient(circle at 12px 14px, var(--mp-hole) 4.5px, transparent 5px) 100% 0 / 24px 28px repeat-y,
-    var(--mp-paper);
+  background: var(--mp-paper);
 }
+/* The strips the printer pulls the paper by. */
+.mp-paper::before, .mp-paper::after { content: ""; position: absolute; inset-block: 0; left: 0; width: 24px; border-right: 1px solid var(--mp-perf); background: radial-gradient(circle at 12px 14px, var(--mp-hole) 4.5px, transparent 5px) 0 0 / 24px 28px repeat-y; }
+.mp-paper::after { left: auto; right: 0; border-right: 0; border-left: 1px solid var(--mp-perf); }
 .mp-lines, .mp-proof ol { display: grid; margin: 0; padding: 0; list-style: none; }
-.mp-lines > li { animation: mp-print 260ms steps(16, end) both; }
+.mp-lines { flex: 1; }
+.mp-lines > li { display: grid; animation: mp-print 260ms steps(16, end) both; }
 .mp-lines > li[data-bar="0"] { background: var(--mp-bar); }
 @keyframes mp-print { from { clip-path: inset(0 100% 0 0); } to { clip-path: inset(0 -40px 0 -40px); } }
 .mp-line {
   position: relative;
   display: grid;
   grid-template-columns: auto minmax(0, 1fr);
+  align-content: center;
   align-items: baseline;
   gap: 4px 12px;
   width: 100%;
   min-height: 52px;
-  padding: 11px 10px;
+  padding: 11px 14px;
   color: var(--ink);
   text-align: start;
   font: 400 var(--arc-m)/1.5 var(--arc-serif);
   cursor: pointer;
 }
 .mp-line[aria-disabled] { cursor: default; }
-.mp-line:not([aria-disabled]):hover .mp-text { text-decoration: line-through; text-decoration-color: color-mix(in srgb, var(--arc-red) 55%, transparent); text-decoration-thickness: 2px; }
+/* The pen hovers over a line; only a strike draws through it. */
+.mp-line:not([aria-disabled]):hover { background: color-mix(in srgb, var(--arc-red) 9%, transparent); }
+.mp-line:not([aria-disabled]):hover .mp-key { border-color: var(--arc-red); color: var(--arc-red); }
 .mp-key { min-width: 22px; padding: 2px 5px; border: 1px solid var(--arc-line); border-radius: 3px; background: var(--mp-paper); color: var(--ink-soft); font: 700 var(--arc-xs)/1.4 var(--mono-body); text-align: center; }
 .mp-text { min-width: 0; overflow-wrap: anywhere; }
 .mp-lead { display: block; margin-bottom: 2px; font: 500 var(--arc-xs)/1.45 var(--font-ui); color: var(--ink-soft); }
-.mp-note { grid-column: 2; font: 400 var(--arc-s)/1.4 var(--font-margin); color: var(--arc-red); }
+.mp-note { grid-column: -2 / -1; font: 400 var(--arc-s)/1.4 var(--font-margin); color: var(--arc-red); }
 .mp-line[data-mark="struck"] .mp-key { border-color: var(--arc-green); color: var(--arc-green); }
 .mp-line[data-mark="stet"] .mp-text { text-decoration: underline dotted 2px var(--arc-red); text-underline-offset: 4px; }
 .mp-line[data-mark="plain"] { color: var(--ink-soft); }
 
 .mp-proof { flex: 1; display: flex; flex-direction: column; justify-content: center; gap: 8px; padding-block: 14px; animation: mp-print 300ms steps(16, end) both; }
-.mp-prompt { margin: 0 0 4px 10px; font: 600 var(--arc-m)/1.4 var(--font-ui); }
+.mp-prompt { margin: 0 14px 4px; font: 600 var(--arc-m)/1.4 var(--font-ui); }
 .mp-proof li + li { border-top: 1px dashed var(--mp-perf); }
-.mp-proof[data-format="code"] .mp-line { grid-template-columns: auto auto minmax(0, 1fr); min-height: 38px; padding-block: 6px; }
+.mp-proof[data-numbered] .mp-line { grid-template-columns: auto auto minmax(0, 1fr); }
+.mp-proof[data-format="code"] .mp-line { min-height: 38px; padding-block: 6px; }
 .mp-proof[data-format="code"] li + li { border-top: 0; }
-.mp-proof[data-format="code"] .mp-note { grid-column: 3; }
 .mp-proof[data-format="code"] .mp-text { white-space: pre-wrap; }
 .mp-number { color: var(--ink-soft); font: 400 var(--arc-xs)/1.6 var(--font-code); font-variant-numeric: tabular-nums; }
 
@@ -93,11 +97,27 @@
 .mp-left { font: 500 var(--arc-xs)/1.4 var(--mono-body); color: var(--ink-soft); font-variant-numeric: tabular-nums; }
 .mp-left[data-urgent] { color: var(--arc-red); font-weight: 700; }
 
+@container arcade (min-width: 760px) and (min-height: 700px) {
+  .mp-press { --mp-tall: 560px; }
+  .mp-line { font-size: var(--arc-l); padding-block: 14px; }
+  .mp-lead { font-size: var(--arc-s); }
+  .mp-prompt { font-size: var(--arc-l); }
+  .mp-proof[data-format="code"] .mp-line { font-size: var(--arc-m); }
+  .mp-out { font-size: var(--arc-m); }
+}
+@container arcade (min-width: 1040px) and (min-height: 700px) {
+  .mp-tray, .mp-press, .mp-foot { max-width: 880px; }
+}
 @container arcade (max-width: 599px) {
   .mp { padding: 8px 14px 10px; gap: 6px; }
-  .mp-paper { padding-inline: 25px; }
-  .mp-line { gap: 3px 8px; padding: 9px 4px; }
-  .mp-proof[data-format="code"] .mp-key { display: none; }
-  .mp-proof[data-format="code"] .mp-line { grid-template-columns: auto minmax(0, 1fr); }
-  .mp-proof[data-format="code"] .mp-note { grid-column: 2; }
+  .mp-line { gap: 3px 8px; padding: 9px 10px; }
+  .mp-prompt { margin-inline: 10px; }
+  .mp-proof[data-numbered] .mp-key { display: none; }
+  .mp-proof[data-numbered] .mp-line { grid-template-columns: auto minmax(0, 1fr); }
+}
+/* Without a keyboard there is no key to name a line by; a listing keeps the numbers of its file. */
+@media (hover: none) {
+  .mp-line .mp-key { display: none; }
+  .mp-line { grid-template-columns: minmax(0, 1fr); }
+  .mp-proof[data-numbered] .mp-line { grid-template-columns: auto minmax(0, 1fr); }
 }

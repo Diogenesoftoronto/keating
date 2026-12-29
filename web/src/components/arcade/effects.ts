@@ -49,11 +49,12 @@ export class Effects {
     this.start();
   }
 
-  /** Points rising from where they were earned. */
-  pop(at: Spot, text: string, tone: "good" | "bad" = "good") {
+  /** Points rising from where they were earned: on the right, clear of the words that earned them. `below` is how far under the top edge they start. */
+  pop(at: Element, text: string, below = 10) {
     const from = this.place(at);
     if (!from) return;
-    this.pops.push({ ...from, age: 0, text, color: this.color(`--arc-pop-${tone}`) });
+    const box = at.getBoundingClientRect();
+    this.pops.push({ x: from.x + Math.max(0, box.width / 2 - 34), y: from.y - box.height / 2 + below, age: 0, text, color: this.color("--arc-pop") });
     this.start();
   }
 

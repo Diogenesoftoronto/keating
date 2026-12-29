@@ -10,11 +10,18 @@ export interface Lanes {
   xs: readonly number[];
   /** Centres of the horizontal lanes: one above each row, and one below the last. */
   ys: readonly number[];
-  /** How far a track can sit from the centre of its lane, each way. */
-  reach: number;
+  /** How far a track can sit from the centre of its lane, each way: `x` in the vertical lanes, `y` in the horizontal ones. */
+  reach: Point;
 }
 
 interface Span { from: number; to: number }
+
+/** Rows can stand far apart on a tall board, but the lanes round the outside keep this close to the cards. */
+const OUTER = 56;
+/** The widest two wires in one lane are ever set apart. */
+const STEP = 9;
+/** The nearest a wire comes to a card or to the edge of the board. */
+const CLEAR = 7;
 
 /** Boxes that share a start, within a pixel or two of rounding, are one column (or row). */
 function spans(starts: readonly { from: number; to: number }[]): Span[] {
@@ -28,9 +35,9 @@ function spans(starts: readonly { from: number; to: number }[]): Span[] {
 }
 
 function centres(items: readonly Span[], length: number): { at: number[]; gap: number } {
-  const edge = Math.min(items[0].from, Math.max(0, length - items.at(-1)!.to));
+  const edge = Math.min(items[0].from, Math.max(0, length - items.at(-1)!.to), OUTER);
   const inner = items.slice(1).map((item, index) => item.from - items[index].to);
-  const outer = inner.length ? Math.min(inner[0], items[0].from) : edge;
+  const outer = inner.length ? Math.min(inner[0], items[0].from, OUTER) : edge;
   return {
     at: [items[0].from - outer / 2, ...items.slice(1).map((item, index) => (items[index].to + item.from) / 2), items.at(-1)!.to + outer / 2],
     gap: Math.min(outer, ...inner),
@@ -40,13 +47,13 @@ function centres(items: readonly Span[], length: number): { at: number[]; gap: n
 export function lanesBetween(boxes: readonly Box[], field: { w: number; h: number }): Lanes {
   const columns = centres(spans(boxes.map(box => ({ from: box.x, to: box.x + box.w }))), field.w);
   const rows = centres(spans(boxes.map(box => ({ from: box.y, to: box.y + box.h }))), field.h);
-  return { xs: columns.at, ys: rows.at, reach: Math.max(0, Math.min(columns.gap, rows.gap) / 2 - 4) };
+  return { xs: columns.at, ys: rows.at, reach: { x: Math.max(0, columns.gap / 2 - CLEAR), y: Math.max(0, rows.gap / 2 - CLEAR) } };
 }
 
 /** A track for each of `count` hops, spread evenly about the centre of a lane. */
-export function track(hop: number, count: number, reach: number): number {
-  const step = count > 1 ? Math.min(6, reach * 2 / (count - 1)) : 0;
-  return (hop - (count - 1) / 2) * step;
+export function track(hop: number, count: number, reach: Point): Point {
+  const at = (room: number) => count > 1 ? (hop - (count - 1) / 2) * Math.min(STEP, room * 2 / (count - 1)) : 0;
+  return { x: at(reach.x), y: at(reach.y) };
 }
 
 /** The lane just left of a box, and the one just right of it. */
@@ -55,26 +62,26 @@ const after = (box: Box, xs: readonly number[]) => xs.findIndex(x => x > box.x +
 const middle = (box: Box) => box.y + box.h / 2;
 
 /** From the right of one card to the left of another. */
-export function between(from: Box, to: Box, lanes: Lanes, offset: number): Point[] {
+export function between(from: Box, to: Box, lanes: Lanes, offset: Point): Point[] {
   const { xs, ys } = lanes;
   const start = { x: from.x + from.w, y: middle(from) }, end = { x: to.x, y: middle(to) };
   const leave = after(from, xs), arrive = before(to, xs);
-  if (leave === arrive) return tidy([start, { x: xs[leave] + offset, y: start.y }, { x: xs[leave] + offset, y: end.y }, end]);
+  if (leave === arrive) return tidy([start, { x: xs[leave] + offset.x, y: start.y }, { x: xs[leave] + offset.x, y: end.y }, end]);
   // The lane on the near side of the row it is going to; to its own row, the one below.
   const near = to.y > from.y + 1 ? ys.findLastIndex(y => y < to.y + 1) : to.y < from.y - 1 ? ys.findIndex(y => y > to.y + to.h - 1) : ys.findIndex(y => y > from.y + from.h - 1);
-  const y = ys[near] + offset;
-  return tidy([start, { x: xs[leave] + offset, y: start.y }, { x: xs[leave] + offset, y }, { x: xs[arrive] + offset, y }, { x: xs[arrive] + offset, y: end.y }, end]);
+  const y = ys[near] + offset.y;
+  return tidy([start, { x: xs[leave] + offset.x, y: start.y }, { x: xs[leave] + offset.x, y }, { x: xs[arrive] + offset.x, y }, { x: xs[arrive] + offset.x, y: end.y }, end]);
 }
 
 /** From the battery, above the cards, to the first card. */
-export function fromBattery(battery: Point, to: Box, lanes: Lanes, offset: number): Point[] {
-  const x = lanes.xs[before(to, lanes.xs)] + offset, y = lanes.ys[0] + offset;
+export function fromBattery(battery: Point, to: Box, lanes: Lanes, offset: Point): Point[] {
+  const x = lanes.xs[before(to, lanes.xs)] + offset.x, y = lanes.ys[0] + offset.y;
   return tidy([battery, { x: battery.x, y }, { x, y }, { x, y: middle(to) }, { x: to.x, y: middle(to) }]);
 }
 
 /** From the last card to the lamp, below the cards. */
-export function toLamp(from: Box, lamp: Point, lanes: Lanes, offset: number): Point[] {
-  const x = lanes.xs[after(from, lanes.xs)] + offset, y = lanes.ys.at(-1)! + offset;
+export function toLamp(from: Box, lamp: Point, lanes: Lanes, offset: Point): Point[] {
+  const x = lanes.xs[after(from, lanes.xs)] + offset.x, y = lanes.ys.at(-1)! + offset.y;
   return tidy([{ x: from.x + from.w, y: middle(from) }, { x, y: middle(from) }, { x, y }, { x: lamp.x, y }, lamp]);
 }
 

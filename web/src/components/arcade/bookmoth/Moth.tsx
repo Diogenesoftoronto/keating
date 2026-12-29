@@ -4,9 +4,11 @@ export type MothPose = "flutter" | "recoil" | "swoop" | "daze" | "gone" | "feast
 
 /** Where an eaten word is printed on the wings, in the order the wings fill up. The last ones eaten show. */
 const SLOTS = [
-  { x: 184, y: 50, turn: -14 }, { x: 76, y: 50, turn: 14 }, { x: 186, y: 67, turn: -8 }, { x: 74, y: 67, turn: 8 }, { x: 172, y: 118, turn: 14 }, { x: 88, y: 118, turn: -14 },
+  { x: 188, y: 60, turn: -15 }, { x: 72, y: 60, turn: 15 }, { x: 186, y: 76, turn: -8 }, { x: 74, y: 76, turn: 8 }, { x: 174, y: 114, turn: 13 }, { x: 86, y: 114, turn: -13 },
 ];
-const short = (word: string) => word.length > 15 ? `${word.slice(0, 14).trimEnd()}…` : word;
+/** A word flaps with the wing it is printed on: upper or lower, left or right. */
+const wingOf = (slot: number) => `moth-wing${slot > 3 ? " moth-wing--low" : ""}${slot % 2 ? " moth-wing--left" : ""}`;
+const short = (word: string) => word.length > 14 ? `${word.slice(0, 13).trimEnd()}…` : word;
 
 /** Lines of print too small to read: what the wings are made of before it has eaten anything of yours. */
 const PRINT = ["M152 66 L226 44", "M150 75 L229 60", "M150 84 L222 76", "M150 104 L196 114", "M154 114 L194 126", "M162 126 L186 135"];
@@ -21,7 +23,7 @@ function Wings({ words, mirrored }: { words: readonly string[]; mirrored?: boole
     <g className="moth-wing moth-wing--high">
       <path className="moth-page" d="M134 82C146 46 186 14 236 17l7 13-9 9 11 11-11 9 7 14-15 7c-28 10-62 13-92 8z" />
       <path className="moth-fold" d="M137 84C160 66 194 40 236 17M139 87c30-6 62-14 96-28" />
-      <circle className="moth-spot" cx="203" cy="38" r="9.5" /><circle className="moth-spot-eye" cx="203" cy="38" r="4" />
+      <circle className="moth-spot" cx="208" cy="33" r="8.5" /><circle className="moth-spot-eye" cx="208" cy="33" r="3.6" />
       {!words.length && PRINT.slice(0, 3).map(d => <path key={d} className="moth-print" d={d} />)}
     </g>
   </g>;
@@ -29,12 +31,15 @@ function Wings({ words, mirrored }: { words: readonly string[]; mirrored?: boole
 
 /** The moth that eats words. Its wings are pages, and what it has eaten can be read on them. */
 export const Moth = memo(function Moth({ mood, pose, words }: { mood: number; pose: MothPose; words: readonly string[] }) {
-  const worn = words.slice(-SLOTS.length);
+  // A word eaten twice is printed once, where it was printed last.
+  const worn = words.filter((word, index) => words.lastIndexOf(word) === index).slice(-SLOTS.length);
   return <svg className="moth" viewBox="0 0 260 170" data-mood={mood} data-pose={pose} aria-hidden="true">
     <g className="moth-air">
       <Wings words={worn} />
       <g transform="translate(260 0) scale(-1 1)"><Wings words={worn} mirrored /></g>
-      <g className="moth-words">{worn.map((word, index) => <text key={`${index}-${word}`} x={SLOTS[index].x} y={SLOTS[index].y} transform={`rotate(${SLOTS[index].turn} ${SLOTS[index].x} ${SLOTS[index].y})`}>{short(word)}</text>)}</g>
+      <g className="moth-words">{worn.map((word, index) => <g key={word} className={wingOf(index)}>
+        <text x={SLOTS[index].x} y={SLOTS[index].y} transform={`rotate(${SLOTS[index].turn} ${SLOTS[index].x} ${SLOTS[index].y})`}>{short(word)}</text>
+      </g>)}</g>
       <g className="moth-body">
         <path d="M121 96c0-6 18-6 18 0 2 12 1 28-9 43-10-15-11-31-9-43z" />
         <path className="moth-stripe" d="M121 106c6 3 12 3 18 0M121.5 115c6 3 11 3 17 0M124 124c4 2.5 8 2.5 12 0" />

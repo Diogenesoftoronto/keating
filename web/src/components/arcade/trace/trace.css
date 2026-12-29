@@ -1,7 +1,8 @@
 /* Trace: a circuit drawn on squared paper. Wire is dull until the pulse has been through it. */
 .trace {
-  --trace-gap-x: 38px;
-  --trace-gap-y: 32px;
+  --trace-gap-x: 44px;
+  --trace-gap-y: clamp(30px, 10cqh, 92px);
+  --trace-lamp: 56px;
   --trace-wire: color-mix(in srgb, var(--ink) 42%, var(--paper));
   display: flex;
   flex-direction: column;
@@ -25,6 +26,10 @@
 .trace-way[data-back] { color: var(--arc-amber); }
 
 .trace-field { position: relative; flex: 1; display: grid; grid-template-rows: auto 1fr auto; }
+/* The lamp lights the whole board. */
+.trace-field::before { content: ""; position: absolute; inset: -60px 0 0; background: radial-gradient(circle at calc(100% - 42px - var(--trace-lamp) / 2) calc(100% - 40px), rgb(255 196 74 / .5), rgb(255 206 104 / .2) 34%, transparent 74%); opacity: 0; pointer-events: none; transition: opacity 260ms ease-out; }
+.trace-field[data-lit]::before { opacity: 1; }
+.dark .trace-field::before { background: radial-gradient(circle at calc(100% - 42px - var(--trace-lamp) / 2) calc(100% - 40px), rgb(255 190 70 / .34), rgb(255 190 70 / .12) 38%, transparent 76%); }
 .trace-wires { position: absolute; inset: 0; width: 100%; height: 100%; overflow: visible; pointer-events: none; }
 .trace-wires path { fill: none; stroke-linecap: round; stroke-linejoin: round; }
 .trace-wire { stroke: var(--trace-wire); stroke-width: 3; }
@@ -68,7 +73,7 @@
   align-content: center;
   gap: var(--trace-gap-y) var(--trace-gap-x);
   margin: 0;
-  padding: 28px 38px;
+  padding: 28px 44px;
   list-style: none;
 }
 .trace-nodes > li { display: grid; min-width: 0; }
@@ -95,7 +100,7 @@
 .trace-node:not([aria-disabled]):hover { transform: translateY(-1px); box-shadow: 3px 3px 0 var(--arc-shadow); }
 .trace-node:not([aria-disabled]):active { transform: none; box-shadow: none; background: var(--arc-wash); }
 .trace-node[aria-disabled] { cursor: default; }
-.trace-tag { min-width: 22px; padding: 2px 5px; border: 1px solid var(--arc-line); border-radius: 3px; background: var(--paper); color: var(--ink-soft); font: 700 var(--arc-xs)/1.4 var(--mono-body); text-align: center; font-variant-numeric: tabular-nums; }
+.trace-tag { min-width: 24px; padding: 2px 5px; border: 1px solid var(--arc-line); border-radius: 3px; background: var(--paper); color: var(--ink-soft); font: 700 var(--arc-xs)/1.4 var(--mono-body); text-align: center; font-variant-numeric: tabular-nums; }
 .trace-text { min-width: 0; padding-top: 1px; font: 500 var(--arc-s)/1.42 var(--font-ui); overflow-wrap: anywhere; }
 .trace-note { grid-column: 2; font: 700 var(--arc-xs)/1.3 var(--mono-body); }
 .trace-node[data-state="wired"] { border-color: var(--arc-green); background: var(--arc-wash); }
@@ -114,19 +119,44 @@
 .trace-gauge-bar i { display: block; height: 6px; overflow: hidden; }
 .trace-gauge-bar i span { display: block; height: 100%; background: var(--arc-green); transform-origin: left; }
 .trace-gauge[data-urgent] .trace-gauge-bar i span { background: var(--arc-red); }
-.trace-lamp { flex: none; width: 52px; margin-left: auto; margin-right: 22px; }
+.trace-lamp { flex: none; width: var(--trace-lamp); margin-left: auto; margin-right: 22px; }
 .trace-lamp svg { display: block; width: 100%; transform: rotate(180deg); }
 .trace-lamp path { fill: none; stroke: var(--ink); stroke-width: 2; stroke-linejoin: round; stroke-linecap: round; }
 .trace-lamp .trace-glass { fill: var(--card); }
-.trace-lamp[data-on] .trace-glass { fill: #ffd569; }
-.trace-lamp[data-on] .trace-filament { stroke: #7a3d00; }
-.trace-lamp[data-on] svg { filter: drop-shadow(0 0 10px #ffbf3f) drop-shadow(0 0 26px color-mix(in srgb, #ffbf3f 60%, transparent)); }
+[data-lit] .trace-lamp .trace-glass { fill: #ffd569; }
+[data-lit] .trace-lamp .trace-filament { stroke: #7a3d00; }
+[data-lit] .trace-lamp svg { filter: drop-shadow(0 0 10px #ffbf3f) drop-shadow(0 0 26px color-mix(in srgb, #ffbf3f 60%, transparent)); }
+
+@container arcade (min-width: 760px) and (min-height: 660px) {
+  .trace { --trace-lamp: 72px; --trace-gap-x: 52px; }
+  .trace-nodes { padding-inline: 52px; }
+  .trace-what { font-size: var(--arc-xl); }
+  .trace-ask { font-size: var(--arc-l); }
+  .trace-node { min-height: 78px; padding: 15px 18px 15px 14px; gap: 12px; align-items: center; }
+  .trace-text { font-size: var(--arc-m); }
+  .trace-tag { font-size: var(--arc-s); }
+  .trace-bottom { min-height: 104px; }
+}
+
+@container arcade (min-width: 1040px) and (min-height: 660px) {
+  .trace-nodes { width: 100%; max-width: 1180px; margin-inline: auto; }
+  .trace-node { min-height: 92px; }
+  .trace-text { font-size: var(--arc-l); }
+}
 
 @container arcade (max-width: 599px) {
-  .trace { --trace-gap-x: 28px; --trace-gap-y: 24px; }
+  .trace { --trace-gap-x: 30px; --trace-gap-y: clamp(24px, 4.5cqh, 46px); --trace-lamp: 44px; }
   .trace-brief, .trace-top, .trace-bottom { padding-inline: 14px; }
-  .trace-nodes { padding: 22px 26px; }
-  .trace-node { gap: 8px; padding: 10px 8px 10px 9px; }
+  .trace-nodes { padding: 22px 28px; }
+  /* Too narrow for a tag beside the words, so it sits on the edge of the card. */
+  .trace-node { grid-template-columns: minmax(0, 1fr); gap: 4px; padding: 13px 10px 10px 11px; }
+  .trace-tag { position: absolute; top: -10px; left: 7px; }
+  .trace-note { grid-column: 1; }
   .trace-bottom { min-height: 74px; }
-  .trace-lamp { width: 44px; margin-right: 10px; }
+  .trace-lamp { margin-right: 10px; }
+}
+/* Without a keyboard a loose step has no key to be named by: its tag stays empty until the step is wired. */
+@media (hover: none) {
+  .trace-node:not([data-state="wired"]) .trace-tag { color: transparent; }
+  @container arcade (max-width: 599px) { .trace-node:not([data-state="wired"]) .trace-tag { visibility: hidden; } }
 }

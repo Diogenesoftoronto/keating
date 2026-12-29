@@ -69,7 +69,7 @@ export type MothEvent =
   | { type: "bite"; key: number }
   | { type: "sure"; on: boolean }
   | { type: "mend"; bite: Bite; slip: Slip; dust: number; combo: number; points: number; sure: boolean }
-  | { type: "chew"; bite: number; slip: number; sure: boolean }
+  | { type: "chew"; bite: number; slip: Slip; sure: boolean }
   | { type: "land"; bite: Bite; pages: number }
   | { type: "daze" }
   | { type: "mood"; mood: number }
@@ -272,7 +272,7 @@ export function mothPlay(state: BookmothState, slipKey: number, biteKey: number)
     const chewed: Bite = { ...bite, tried: [...bite.tried, textKey(slip.text)], lands: bite.lands - 1 };
     return mothTurn({
       ...base, combo: 0, pages: state.pages - (state.sure ? 1 : 0), bites: state.bites.map(item => item === bite ? chewed : item),
-      events: [{ type: "chew", bite: biteKey, slip: slipKey, sure: state.sure }],
+      events: [{ type: "chew", bite: biteKey, slip, sure: state.sure }],
     });
   }
   const combo = first ? state.combo + 1 : 0;

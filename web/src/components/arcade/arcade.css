@@ -13,8 +13,7 @@
   --arc-spark-bad: #c2432d;
   --arc-spark-dust: #e8b04a;
   --arc-spark-scrap: #d8cca9;
-  --arc-pop-good: #14743c;
-  --arc-pop-bad: #a93723;
+  --arc-pop: #14743c;
   --arc-serif: "Literata", Georgia, Cambria, serif;
   /* The root is set at 130%, so these read as 12, 14, 16, 19, 25 and 38 pixels at the usual text size. */
   --arc-xs: .577rem;
@@ -40,8 +39,7 @@
   --arc-grid: rgb(75 227 136 / .055);
   --arc-spark-good: #4be388;
   --arc-spark-bad: #ff7b63;
-  --arc-pop-good: #8df5b6;
-  --arc-pop-bad: #ff9a87;
+  --arc-pop: #8df5b6;
 }
 .arcade[data-filled="true"] { position: fixed; z-index: 80; }
 [data-chat-thread]:has(> .arcade) { position: relative; }
@@ -238,6 +236,8 @@
   .arc-pick { grid-template-columns: minmax(0, 1fr); gap: 12px; padding: 12px; }
   .arc-pick .arc-screen { max-height: 118px; }
   .arc-pick .arc-screen svg { height: 112px; }
+  .arc-feeds { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 6px; }
+  .arc-feeds label { padding: 6px 10px; }
   .arc-list > li { grid-template-columns: 92px minmax(0, 1fr); gap: 6px 12px; align-items: start; }
   .arc-list--plain > li { grid-template-columns: minmax(0, 1fr); }
   .arc-list > li > .arc-actions { grid-column: 1 / -1; }
@@ -252,8 +252,7 @@
   .arc-card { padding: 18px 16px; }
 }
 @media (hover: none) {
-  .arcade kbd, .arcade .mp-key { display: none; }
-  .arcade .trace-node:not([data-state]) .trace-tag { color: transparent; }
+  .arcade kbd { display: none; }
   .arc-link { min-height: 44px; }
   .arc-icon { width: 44px; height: 44px; }
 }

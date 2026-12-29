@@ -73,24 +73,28 @@ export default function BookmothBoard({ content, seed, level, running, calm, eff
     let next: MothPose = "flutter";
     const moth = night.current?.querySelector(".moth-body") ?? null;
     for (const event of now.events) switch (event.type) {
-      case "mend":
+      case "mend": {
+        const strip = strips.current.get(event.bite.key);
         playCue("arcade.bookmoth.correct", { pitch: Math.min(12, Math.max(0, event.combo - 1)) });
         if (event.sure) playCue("arcade.bookmoth.streak");
         else if (event.combo >= 3) playCue("arcade.bookmoth.combo", { pitch: Math.min(12, event.combo - 1) });
         gone.push({ bite: event.bite, eaten: false });
         next = "recoil";
         if (moth) effects.burst(moth, "dust", 12 + event.dust * 6);
-        effects.pop(strips.current.get(event.bite.key) ?? { x: 0, y: 0 }, `+${event.points}`);
+        if (strip) effects.pop(strip, `+${event.points}`);
         lines.push(<span key="mend">Mended. The moth drops <b>{event.dust} dust</b>{event.sure ? ", twice as much because you were sure" : ""}.</span>);
         words.push(`Mended: ${recessPlainText(event.slip.text)}. The moth drops ${event.dust} dust, ${now.dust} left.`);
         break;
+      }
       case "chew": {
         playCue("arcade.bookmoth.wrong", { intensity: 0.7 });
-        const hole = holes.current.get(event.bite), slip = now.hand.find(item => item.key === event.slip);
+        const hole = holes.current.get(event.bite), eaten = now.events.some(other => other.type === "land" && other.bite.key === event.bite);
         if (hole) effects.burst(hole, "scrap", 14);
         effects.shake(event.sure ? 5 : 3);
-        lines.push(<span key="chew">Not <em>{slip && <GameText text={slip.text} format={slip.format} />}</em>. That hole is a turn nearer{event.sure ? ", and being sure cost a page" : ""}.</span>);
-        words.push(`Not ${slip ? recessPlainText(slip.text) : "that one"}. The bite is a turn nearer.${event.sure ? " Being sure cost a page." : ""}`);
+        // When the turn it cost was the last one, what comes next says so.
+        const cost = [!eaten && "That hole is a turn nearer.", event.sure && "Being sure cost a page."].filter(Boolean).join(" ");
+        lines.push(<span key="chew">Not <em><GameText text={event.slip.text} format={event.slip.format} /></em>. {cost}</span>);
+        words.push(`Not ${recessPlainText(event.slip.text)}. ${cost}`);
         break;
       }
       case "land": {
@@ -283,7 +287,11 @@ export default function BookmothBoard({ content, seed, level, running, calm, eff
         <button type="button" className="bm-sure" aria-pressed={state.sure} disabled={done} onClick={() => act(mothSure)}>
           <kbd>S</kbd><b>I’m sure</b><small>Double dust. A page if wrong.</small>
         </button>
-        <span className="bm-sparks"><span className="arc-sr">{plural(state.sparks, "spark")}</span>{Array.from({ length: MOTH_CHARGE }, (_, index) => <i key={index} aria-hidden="true" data-on={index < state.sparks || undefined} />)}</span>
+        <span className="bm-sparks">
+          <span className="arc-sr">{plural(state.sparks, "spark")}</span>
+          <span aria-hidden="true">{Array.from({ length: MOTH_CHARGE }, (_, index) => <i key={index} data-on={index < state.sparks || undefined} />)}</span>
+          <small>A spark for each mend</small>
+        </span>
         {TOOLS.map(tool => <button key={tool.id} type="button" className="bm-tool" aria-disabled={!toolReady(state, tool.id) || undefined} onClick={() => use(tool.id)}>
           <kbd>{tool.key}</kbd><KeatingGlyph name={tool.glyph} size={16} /><b>{tool.name}</b>
           <span className="bm-price" aria-hidden="true">{Array.from({ length: TOOL_COST[tool.id] }, (_, index) => <i key={index} />)}</span>

@@ -16,6 +16,8 @@ const END_MS = 900;
 interface Layout { boxes: ReadonlyMap<number, Box>; battery: Point; lamp: Point; field: { w: number; h: number } }
 
 const textOf = (state: TraceState, id: number) => state.circuit.nodes.find(node => node.id === id)!.text;
+/** A wired step carries its place in the order, never a bare number: those are the keys of the steps still loose. */
+const ordinal = (place: number) => `${place}${place % 100 > 10 && place % 100 < 14 ? "th" : ["th", "st", "nd", "rd"][place % 10] ?? "th"}`;
 
 export default function TraceBoard({ content, seed, level, running, timed, calm, effects, onHud, onEnd, say, standing }: BoardProps) {
   const field = useRef<HTMLDivElement>(null), list = useRef<HTMLOListElement>(null);
@@ -86,7 +88,7 @@ export default function TraceBoard({ content, seed, level, running, timed, calm,
     held.current = now.phase === "play" ? 0 : held.current + ms;
     if (now.phase === "lit" && !lit.current && (calm || held.current >= REPLAY_MS)) {
       lit.current = true;
-      lamp.current?.setAttribute("data-on", "true");
+      field.current?.setAttribute("data-lit", "true");
       playCue("arcade.trace.complete");
       if (lamp.current) effects.burst(lamp.current, "good", 26);
     }
@@ -144,7 +146,7 @@ export default function TraceBoard({ content, seed, level, running, timed, calm,
         break;
       case "deal":
         lit.current = false;
-        lamp.current?.removeAttribute("data-on");
+        field.current?.removeAttribute("data-lit");
         setAim(null);
         setLayout(null);
         playCue("arcade.trace.move");
@@ -218,7 +220,7 @@ export default function TraceBoard({ content, seed, level, running, timed, calm,
             <button type="button" className="trace-node" data-state={status} aria-disabled={wired || tried || finished || undefined}
               ref={card => { if (card) cards.current.set(node.id, card); else cards.current.delete(node.id); }}
               onPointerEnter={() => setAim(node.id)} onPointerLeave={() => setAim(null)} onFocus={() => setAim(node.id)} onBlur={() => setAim(null)} onClick={() => pick(node.id)}>
-              <span className="trace-tag" aria-hidden="true">{wired ? place(node.step!) : index + 1}</span>
+              <span className="trace-tag" aria-hidden="true">{wired ? ordinal(place(node.step!)) : index + 1}</span>
               <span className="trace-text">{wired && <span className="arc-sr">Step {place(node.step!)}: </span>}<GameText text={node.text} format={circuit.item.format} /></span>
               {note && <span className="trace-note">{note}</span>}
             </button>

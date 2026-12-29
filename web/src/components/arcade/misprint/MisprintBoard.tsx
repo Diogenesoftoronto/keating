@@ -1,6 +1,6 @@
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import {
-  createMisprint, misprintAdvance, misprintFeed, misprintHud, misprintMark, misprintNext, misprintStrike, misprintSummary,
+  MISPRINT_PAPER, createMisprint, misprintAdvance, misprintFeed, misprintHud, misprintMark, misprintNext, misprintStrike, misprintSummary,
   type MisprintSheet, type MisprintState, type PrintedLine,
 } from "../../../keating/arcade/misprint";
 import { recessPlainText } from "../../../keating/habits/recess-lesson";
@@ -15,16 +15,21 @@ const END_MS = 900;
 /** A line keeps one key for as long as it is on the paper. One more key than lines, so a late press never lands on the line that has just been printed. */
 const LINE_KEYS = 5;
 const lineKey = (key: number) => key % LINE_KEYS + 1;
+/** A platen turns in steps. */
+const FEED = { duration: 170, easing: "steps(4, end)" };
+/** Points stay on the paper: a line can be right under the roller. */
+const POP_BELOW = 46;
 
 /** The last line to go under the roller unmarked. */
 interface Departed { line: PrintedLine; wrong: boolean }
 
-const SHEET_NAMES = { edition: "Edition", late: "Late edition", proof: "Page proof" };
-const sheetName = (sheet: MisprintSheet) => sheet.type === "proof" ? SHEET_NAMES.proof : sheet.late ? SHEET_NAMES.late : SHEET_NAMES.edition;
-const COMING: Record<string, string> = {
-  [SHEET_NAMES.edition]: "Next, another edition. Strike the wrong lines, leave the true ones.",
-  [SHEET_NAMES.late]: "Last, the late edition. What you missed is printed again.",
-  [SHEET_NAMES.proof]: "Next, a page proof. Exactly one line on it is wrong.",
+type SheetKind = "edition" | "late" | "proof";
+const kindOf = (sheet: MisprintSheet): SheetKind => sheet.type === "proof" ? "proof" : sheet.late ? "late" : "edition";
+/** What to do on each kind of sheet, and what is said of it on the sheet before. */
+const SHEETS: Record<SheetKind, { rule: string; coming: string }> = {
+  edition: { rule: "Strike the wrong lines. Leave the true ones alone.", coming: "Next, another run of lines. Strike the wrong ones." },
+  late: { rule: "Lines you have seen are back, and some have changed. Strike the wrong ones.", coming: "Last, the late edition. Lines come back, and some of them have changed." },
+  proof: { rule: "Exactly one line is wrong. Strike it.", coming: "Next, a page proof. Exactly one line on it is wrong." },
 };
 const spoken = (line: { lead?: string; text: string }) => recessPlainText(`${line.lead ? `${line.lead} ` : ""}${line.text}`);
 
@@ -32,7 +37,7 @@ export default function MisprintBoard({ content, seed, level, running, timed, ca
   const root = useRef<HTMLDivElement>(null);
   const lines = useRef(new Map<number, HTMLButtonElement>()), tops = useRef(new Map<number, number>());
   const rail = useRef<HTMLSpanElement>(null), head = useRef<HTMLSpanElement>(null), left = useRef<HTMLSpanElement>(null);
-  const next = useRef<HTMLButtonElement>(null);
+  const next = useRef<HTMLButtonElement>(null), paper = useRef<HTMLDivElement>(null);
   /** Play time since the sheet in view was finished. */
   const held = useRef(0);
   const [departed, setDeparted] = useState<Departed | null>(null);
@@ -56,15 +61,20 @@ export default function MisprintBoard({ content, seed, level, running, timed, ca
   // The first line's words have to be heard too, and it was printed before anything was running.
   useEffect(() => { if (running && state.nextKey === 1 && state.paper[0]) say(`Line ${lineKey(0)}: ${spoken(lineWords(state.paper[0]))}`); }, [running]);
 
-  // The paper moves in steps, as a platen turns it: lines jump up to where they now are.
+  // The paper moves up, and the lines on it with it.
   useLayoutEffect(() => {
     const now = new Map<number, number>();
+    let moved = false;
     for (const [key, element] of lines.current) {
       const top = element.offsetTop, was = tops.current.get(key);
       now.set(key, top);
-      if (!calm && was !== undefined && was !== top) element.animate?.([{ transform: `translateY(${was - top}px)` }, { transform: "none" }], { duration: 170, easing: "steps(4, end)" });
+      if (calm || was === undefined || was <= top) continue;
+      element.animate?.([{ transform: `translateY(${was - top}px)` }, { transform: "none" }], FEED);
+      moved = true;
     }
     tops.current = now;
+    // Its holes go up with it, a whole number of them, so they end where they began.
+    if (moved) for (const pseudoElement of ["::before", "::after"]) paper.current?.animate?.([{ backgroundPositionY: "0px" }, { backgroundPositionY: "-112px" }], { ...FEED, pseudoElement });
   }, [state.paper, calm]);
 
   function paint(now: MisprintState, ms: number) {
@@ -99,7 +109,7 @@ export default function MisprintBoard({ content, seed, level, running, timed, ca
         const line = lines.current.get(event.key), print = now.paper.find(item => item.key === event.key)!.print;
         playCue("arcade.misprint.correct", { pitch: Math.min(12, event.combo - 1) });
         if (event.combo >= 3) playCue("arcade.misprint.combo", { pitch: Math.min(12, event.combo - 1) });
-        if (line) { effects.burst(line, "bad", 12); effects.pop(line, `+${event.points}`); }
+        if (line) { effects.burst(line, "bad", 12); effects.pop(line, `+${event.points}`, POP_BELOW); }
         say(`Struck. It should read: ${recessPlainText(print.right)}`);
         break;
       }
@@ -121,7 +131,7 @@ export default function MisprintBoard({ content, seed, level, running, timed, ca
       case "found": {
         const line = lines.current.get(now.proof!.wrong);
         playCue("arcade.misprint.correct", { pitch: Math.min(12, Math.max(0, event.combo - 1)) });
-        if (line) { effects.burst(line, "bad", 18); effects.pop(line, `+${event.points}`); }
+        if (line) { effects.burst(line, "bad", 18); effects.pop(line, `+${event.points}`, POP_BELOW); }
         say(`Found it. It should read: ${recessPlainText(now.proof!.fix)}`);
         break;
       }
@@ -170,9 +180,10 @@ export default function MisprintBoard({ content, seed, level, running, timed, ca
     return () => window.removeEventListener("keydown", onKey);
   });
 
-  const rows = proof ? null : state.paper.map(line => {
+  const rows = proof ? null : state.paper.map((line, index) => {
     const { lead, right } = line.print;
-    return <li key={line.key} data-bar={line.key % 2}>
+    // A line is printed at the foot of the paper and moves up a place at a time, until it is the one under the roller.
+    return <li key={line.key} data-bar={line.key % 2} style={{ gridRow: (state.left ? MISPRINT_PAPER - state.paper.length : 0) + index + 1 }}>
       <button type="button" className="mp-line" data-mark={line.mark} aria-disabled={line.mark !== "open" || undefined}
         ref={element => { if (element) lines.current.set(line.key, element); else lines.current.delete(line.key); }} onClick={() => strike(line.key)}>
         <span className="mp-key" aria-hidden="true">{lineKey(line.key)}</span>
@@ -189,13 +200,16 @@ export default function MisprintBoard({ content, seed, level, running, timed, ca
     <div className="mp-tray" data-wrong={departed?.wrong || undefined}>
       {departed ? <p key={departed.line.key} className="mp-out">
         <strong>{departed.wrong ? "Went to print wrong" : "Printed, and true"}</strong>
-        <span>{departed.wrong ? <MarkedText printed={departed.line.text} right={departed.line.print.right} /> : <GameText text={departed.line.text} />}</span>
-      </p> : <p className="mp-out mp-out--rule"><strong>{sheetName(sheet)}</strong><span>{proof ? "Exactly one line is wrong. Strike it." : sheet.type === "edition" && sheet.late ? "Printing again what you missed, and more." : "Strike the wrong lines. Leave the true ones alone."}</span></p>}
+        <span>
+          {departed.line.print.lead && <small><GameText text={departed.line.print.lead} /></small>}
+          {departed.wrong ? <MarkedText printed={departed.line.text} right={departed.line.print.right} /> : <GameText text={departed.line.text} />}
+        </span>
+      </p> : <p className="mp-out mp-out--rule"><strong>Sheet {state.index + 1} of {state.sheets.length}</strong><span>{SHEETS[kindOf(sheet)].rule}</span></p>}
     </div>
     <div className="mp-press">
       <div className="mp-roller" aria-hidden="true"><i /><i /></div>
-      <div className="mp-paper">
-        {proof ? <div key={state.index} className="mp-proof" data-format={proof.format}>
+      <div ref={paper} className="mp-paper">
+        {proof ? <div key={state.index} className="mp-proof" data-format={proof.format} data-numbered={proof.firstLine !== undefined || undefined}>
           <p className="mp-prompt"><GameText text={proof.prompt} /></p>
           <ol>
             {proof.lines.map((line, index) => {
@@ -214,9 +228,9 @@ export default function MisprintBoard({ content, seed, level, running, timed, ca
               </li>;
             })}
           </ol>
-        </div> : rows!.length ? <ol className="mp-lines">{rows}</ol> : <div className="mp-rest">
+        </div> : rows!.length ? <ol className="mp-lines" style={{ gridTemplateRows: `repeat(${MISPRINT_PAPER}, minmax(min-content, 1fr))` }}>{rows}</ol> : <div className="mp-rest">
           <strong>{state.phase === "done" ? "That was the last sheet." : state.sheetClean ? "A clean sheet." : "Out it goes, mistakes and all."}</strong>
-          {state.phase !== "done" && coming && <span>{COMING[sheetName(coming)]}</span>}
+          {state.phase !== "done" && coming && <span>{SHEETS[kindOf(coming)].coming}</span>}
         </div>}
       </div>
       <span ref={rail} className="mp-rail" aria-hidden="true"><span ref={head} className="mp-head" /></span>

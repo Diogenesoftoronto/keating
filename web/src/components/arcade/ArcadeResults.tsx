@@ -65,8 +65,9 @@ export function ArcadeResults({ summary, content, best, recorded, next, onAgain,
         {content.origin === "demo" ? "A demo lesson is not kept in your record."
           : recorded.failed ? "This session could not be saved to your learner record."
           : recorded.written === null ? "Saving to your learner record…"
-          : recorded.written > 0 ? `${recorded.written} ${recorded.written === 1 ? "answer" : "answers"} added to your learner record.`
-          : "Your record already has today’s answers to these."}
+          : recorded.written === 0 ? "Your record already has today’s answers to these."
+          : content.origin !== "deck" && recorded.written < summary.checks.length ? `${recorded.written} new ${recorded.written === 1 ? "answer" : "answers"} added to your learner record. It already had today’s answers to the rest.`
+          : `${recorded.written} ${recorded.written === 1 ? "answer" : "answers"} added to your learner record.`}
         {recorded.reward && ` Keating gets ${rewardWords(recorded.reward)}.`}
       </p>
     </header>
