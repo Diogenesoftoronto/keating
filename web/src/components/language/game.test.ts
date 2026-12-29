@@ -49,6 +49,7 @@ describe("a missed answer read back", () => {
   });
   it("says what to look at without ever giving the right word away", () => {
     const answers = { "Quisiera un cafe con leche, por favor": "Every word is right. Check the accents.", "Quisiera un café con leche por favor": "Every word is right. Check the punctuation.", "Quisera un café con leche, por favor": "Nearly right. Check the spelling and the ending of the marked word.",
+      "Quisiera un cafe con leche por favor": "Every word is right. Check the accents and punctuation.", "Quisiera un cafe leche por favor": "One word is missing. Then check the accents and punctuation of the dotted words.",
       "Quisiera un café leche, por favor": "One word is missing.", "Quisiera un café con leche, por favor señor": "One word too many.", "Quisiera un té con leche, por favor": "Look again at the marked word.", "Buenas noches": "This round expects different words." };
     for (const [answer, note] of Object.entries(answers)) {
       const miss = languageMiss(order, answer), written = answer.toLowerCase().split(" ");

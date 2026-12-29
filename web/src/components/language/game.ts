@@ -98,14 +98,17 @@ const sameWords = (one: string[], other: string[]) => one.length === other.lengt
 
 function missNote(words: LanguageMiss["words"], unit: string): string {
   const count = (...marks: LanguageWordMark[]) => words.filter((word) => marks.includes(word.mark)).length;
-  const [missing, extra, close, wrong, accent] = [count("missing"), count("extra"), count("close"), count("wrong"), count("accent")];
-  const marked = `the marked ${unit}${close + accent === 1 ? "" : "s"}`;
+  const several = (number: number) => `${unit}${number === 1 ? "" : "s"}`;
+  const [missing, extra, close, wrong, accent, punctuation] = [count("missing"), count("extra"), count("close"), count("wrong"), count("accent"), count("punctuation")];
+  const slips = [accent && "accents", punctuation && "punctuation"].filter(Boolean).join(" and ");
   if (count("moved")) return `The right ${unit}s, in another order.`;
-  if (!missing && !extra && !wrong) return close ? `Nearly right. Check the ${accent ? "spelling, the ending and the accents" : "spelling and the ending"} of ${marked}.`
-    : `Every ${unit} is right. Check the ${accent ? "accents" : "punctuation"}.`;
-  if (!extra && !close && !wrong) return missing === 1 ? `One ${unit} is missing.` : `${missing} ${unit}s are missing.`;
-  if (!missing && !close && !wrong) return extra === 1 ? `One ${unit} too many.` : `${extra} ${unit}s too many.`;
-  return count("right", "punctuation", "accent") ? `Look again at the marked ${unit}${missing + extra + close + wrong === 1 ? "" : "s"}.` : `This round expects different ${unit}s.`;
+  if (!missing && !extra && !wrong) return close ? `Nearly right. Check the ${accent ? "spelling, the ending and the accents" : "spelling and the ending"} of the marked ${several(close + accent)}.`
+    : `Every ${unit} is right. Check the ${slips}.`;
+  // A slip never hides behind a missing word: both are marked, so both are named.
+  const then = slips ? ` Then check the ${slips} of the dotted ${several(accent + punctuation)}.` : "";
+  if (!extra && !close && !wrong) return `${missing === 1 ? `One ${unit} is` : `${missing} ${unit}s are`} missing.${then}`;
+  if (!missing && !close && !wrong) return `${extra === 1 ? `One ${unit}` : `${extra} ${unit}s`} too many.${then}`;
+  return count("right", "punctuation", "accent") ? `Look again at the marked ${several(missing + extra + close + wrong)}.` : `This round expects different ${unit}s.`;
 }
 
 /**
