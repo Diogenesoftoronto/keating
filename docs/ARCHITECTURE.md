@@ -93,7 +93,7 @@ Written by a model:
 - What people wrote is quoted with its source. A reason that Keating works out by itself is shown as a guess.
 - A model writes the tutor's replies, the words of a film that was asked for, and the review of an answer in the learner's own words. The code in all of them comes from the repository.
 
-The web app reads forges from the learner's browser and keeps the last twelve repositories on the device (`web/src/keating/codebase`). `scripts/build-codebase-gallery.ts` prepares a few public repositories with the same code, in `web/public/codebases`, so that they open at once. The command line offers the same through `keating codebase` (`src/core/codebase.ts`). See [how a repository becomes a lesson](https://dev.keating.help/how-a-repository-becomes-a-lesson/).
+The web app reads forges from the learner's browser and keeps the last twelve repositories on the device (`web/src/keating/codebase`). `scripts/build-codebase-gallery.ts` prepares a few public repositories with the same code, in `web/public/codebases`, so that they open at once. The command line offers the same through `keating codebase` (`src/core/codebase.ts`). See [Learn a codebase](codebase-learning.md) and [how a repository becomes a lesson](https://dev.keating.help/how-a-repository-becomes-a-lesson/).
 
 ## Papers
 
