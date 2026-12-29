@@ -224,6 +224,12 @@ describe("a repository of which only a part was read", () => {
     expect(whole.eras[0]!.summary).toMatch(/^At least /);
   });
 
+  test("knows one name in two spellings, and two names that look alike", () => {
+    const named = (...names: string[]) => buildStory(built.index, built.files, { ...history(), discussions: [], releases: [], commits: names.map((author, at) => ({ sha: String(at + 1).repeat(40), message: `Change ${at}`, author, handle: null, coAuthors: [], date: `2025-05-0${9 - at}T10:00:00.000Z`, parents: at === names.length - 1 ? 0 : 1 })) }).people.map(({ name }) => name).sort();
+    expect(named("Lukas Pühringer", "Lukas Puehringer", "Michał Górny", "Michal Gorny", "José García", "Jose Garcia")).toEqual(["José García", "Lukas Pühringer", "Michał Górny"]);
+    expect(named("Jan Müller", "Jan Muller", "かき", "がき")).toHaveLength(4);
+  });
+
   test("calls no version the first, or a new one, on the strength of a late page", () => {
     // Without its changelog, which knows better.
     const files = new Map([...built.files].filter(([path]) => path !== "CHANGELOG.md"));
