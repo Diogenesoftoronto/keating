@@ -3,7 +3,8 @@
  * machines switching, so they are built from what switches: short bursts, steady tones with square corners, and glides that
  * run at one speed and stop. Everything else is a recording (`catalogue.ts`).
  *
- * A recipe connects its nodes to `out`, starts at `at` on the context's clock and returns when it ends.
+ * A recipe connects its nodes to `out`, starts at `at` on the context's clock and returns when it ends. The levels in here make
+ * every recipe about as loud as a recording, so a layer's gain in the catalogue means the same for both.
  */
 export interface RecipeVoice {
 	context: BaseAudioContext;
@@ -99,9 +100,9 @@ export const RECIPES = {
 		const { context, at, ratio } = voice, until = at + 0.11;
 		const gain = context.createGain();
 		gain.gain.setValueAtTime(0, at);
-		gain.gain.linearRampToValueAtTime(0.3, at + 0.003);
-		gain.gain.setValueAtTime(0.3, at + 0.035);
-		gain.gain.exponentialRampToValueAtTime(0.0003, until);
+		gain.gain.linearRampToValueAtTime(0.14, at + 0.003);
+		gain.gain.setValueAtTime(0.14, at + 0.035);
+		gain.gain.exponentialRampToValueAtTime(0.00014, until);
 		gain.connect(voice.out);
 		tone(context, "square", A4 * ratio, at, until, filter(context, "lowpass", 1500, 0.5, gain));
 		return until;
@@ -109,7 +110,7 @@ export const RECIPES = {
 	/** The robot's voice, from a speaker the size of a coin: one steady pitch, on or off. */
 	beep(voice) {
 		const { context, at, ratio } = voice, until = at + 0.075;
-		const speaker = filter(context, "bandpass", 1200, 0.7, switched(voice, at, 0.42, 0.075));
+		const speaker = filter(context, "bandpass", 1200, 0.7, switched(voice, at, 0.14, 0.075));
 		tone(context, "triangle", A4 * ratio, at, until, speaker);
 		const edge = context.createGain();
 		edge.gain.value = 0.12;
@@ -138,11 +139,11 @@ export const RECIPES = {
 	/** A spring latch in a metal case: the catch rides up, then seats. */
 	latch(voice) {
 		const { at } = voice;
-		burst(voice, at, 2700, 1.6, 0.5, 0.01);
-		ping(voice, at, 1720, 0.16, 0.018);
-		burst(voice, at + 0.027, 1500, 1.2, 1, 0.018);
-		ping(voice, at + 0.027, 940, 0.35, 0.035);
-		ping(voice, at + 0.027, 1430, 0.2, 0.026);
+		burst(voice, at, 2700, 1.6, 0.6, 0.01);
+		ping(voice, at, 1720, 0.2, 0.018);
+		burst(voice, at + 0.027, 1500, 1.2, 1.25, 0.018);
+		ping(voice, at + 0.027, 940, 0.45, 0.035);
+		ping(voice, at + 0.027, 1430, 0.25, 0.026);
 		return at + 0.07;
 	},
 } satisfies Record<string, (voice: RecipeVoice) => number>;

@@ -127,7 +127,21 @@ const MODELS = {
   },
 };
 const ALL_MODELS = { ...MODELS.sfx, ...MODELS.music };
-const DEFAULT_MODELS = ["elevenlabs/sound-effects/v3"];
+/**
+ * Compared in December 2026 on eight sounds of the palette, three takes each: takes that passed both the measurements and
+ * the listener, of 24. ElevenLabs v3 13, ElevenLabs v2 13, Seed Audio 1.5 10, Stable Audio 3 Small SFX 7, Mirelo SFX 2.1 6,
+ * Sonilo v1.1 6, CassetteAI 4. The two ElevenLabs versions fail on different sounds, so both make takes: v3 is the better
+ * hand on paper, wood and tin, v2 on pencil strokes and on a bell that stays low enough to be kind.
+ */
+const DEFAULT_MODELS = ["elevenlabs/sound-effects/v3", "fal-ai/elevenlabs/sound-effects/v2"];
+/**
+ * Compared on three stingers, two takes each: takes that passed both, Stable Audio 3 Small Music 4 of 6, Stable Audio 3
+ * Medium 2 of 6, Sonilo v1.1 1 of 6, Lyria 3 and Lyria 3.5 none of 8 (they write half a minute of music whatever they are
+ * asked for, so a stinger is an arbitrary cut of it). ElevenLabs Music v2.5 passed 1 of 2 at sixty cents a take, with a single
+ * note each time. Medium makes the takes even so: its marimba is mostly heard as wood, and Small's as an electronic chime.
+ * No model would write a tune that falls when it was asked to, so `arcade.lose` is arranged from the mallet instead.
+ */
+const MUSIC_MODELS = ["fal-ai/stable-audio-3/medium/text-to-audio"];
 /**
  * The blind listener: an audio model through fal's router, charged by the token. Check a new one on recordings whose
  * content is known before trusting it. Of twelve short system sounds (piano, trumpet, guitar, camera shutter …) this one
@@ -140,16 +154,20 @@ const LISTENER = { endpoint: "openrouter/router/audio", model: option("listener"
 // never repeats exactly. `seconds` is what a model is asked for and `takes` how many each of `models` makes. The rest are
 // the gates: `active` (audible length, ms), `centroid` (where the spectrum balances, Hz), `events` (how many separate
 // sounds, for the ones that are struck), `ring` (a note: it must be tonal, and is tuned to the nearest of these pitch
-// classes), `pitch` (where its fundamental may lie, Hz) and `hears` (what the blind listener has to say). `keep` caps the
+// classes), `pitch` (where its fundamental may lie, Hz), `climbs` (a stinger: it is moved to the house key, has to stay in
+// it and to end at home, and climbs over this many notes) and `hears` (what the blind listener has to say). `keep` caps the
 // shipped length, `fade` sets the tail, and `attack` cuts whatever comes earlier than that many milliseconds before the
 // peak, so a click answers the hand that asked for it.
 const CATEGORY_LUFS = { interface: -30, learning: -26, companion: -28, games: -28, music: -22 };
 const DRY = "Close microphone, dry studio recording, no reverb, no background noise, no music, no voice.";
 /** A major pentatonic, the notes every pitched sound in Keating shares: A B C♯ E F♯. */
-const HOUSE = [9, 11, 1, 4, 6], ONLY_A = [9];
+const HOUSE = [9, 11, 1, 4, 6], HOME = [9, 1, 4], ONLY_A = [9];
 const PAPER = /paper|card|page|flip|rustl|envelope|book|leaf/i;
 const PENCIL = /pencil|pen\b|writ|draw|scratch|scrib|chalk|marker|paper/i;
 const CLICK = /click|clack|key|switch|button|latch|snap|clip|lock|mechan|relay|lever/i;
+const PHRASE = "Played dry and close in a small room. No drums, no bass, no strings, no voice, no reverb.";
+/** A tune has to be played on something that could stand in the room. */
+const WOOD = /piano|marimba|xylophone|kalimba|wood/i;
 const ASSETS = {
   // The desk: what the learner's own hands do.
   card: {
@@ -161,15 +179,15 @@ const ASSETS = {
     prompt: `One page of a hardback book turned by hand: a single soft, slow paper rustle. ${DRY}`,
   },
   key: {
-    category: "interface", ship: 3, takes: 8, seconds: 0.5, active: [15, 220], centroid: [500, 5000], events: [1, 2], attack: 10, hears: CLICK,
+    category: "interface", ship: 3, takes: 8, seconds: 0.5, active: [40, 220], centroid: [900, 4000], events: [1, 2], attack: 10, hears: CLICK,
     prompt: `One key pressed once on an old mechanical typewriter: a single short muted clack of metal type on paper. ${DRY}`,
   },
-  underline: {
-    category: "interface", ship: 2, takes: 8, seconds: 0.8, active: [150, 750], centroid: [1200, 5500], hears: PENCIL,
-    prompt: `A soft pencil drawing one straight line on thick paper: one smooth even stroke. ${DRY}`,
+  jot: {
+    category: "interface", ship: 2, takes: 8, seconds: 0.7, active: [200, 720], centroid: [1200, 5500], fade: 90, hears: PENCIL,
+    prompt: `A pencil jotting down one short word on paper: a few quick, light scratches. ${DRY}`,
   },
   tick: {
-    category: "learning", ship: 3, takes: 8, seconds: 0.5, active: [80, 480], centroid: [1200, 5500], hears: PENCIL,
+    category: "learning", ship: 3, takes: 8, seconds: 0.5, active: [80, 480], centroid: [1200, 5500], events: [1, 3], hears: PENCIL,
     prompt: `A pencil drawing one quick check mark on paper: a very short stroke and a longer one, light and fast. ${DRY}`,
   },
   knock: {
@@ -177,20 +195,17 @@ const ASSETS = {
     prompt: `One soft, low knock of a knuckle on a solid wooden desk: warm, muffled, a single hit. ${DRY}`,
   },
   stamp: {
-    category: "learning", ship: 2, takes: 8, seconds: 0.5, active: [30, 340], centroid: [150, 3000], events: [1, 2], attack: 12, hears: /stamp|thud|thump|knock|press|punch|book|wood|paper/i,
+    category: "learning", ship: 2, takes: 8, seconds: 0.5, active: [30, 340], centroid: [150, 1200], events: [1, 2], attack: 12, hears: /stamp|thud|thump|knock|slam|punch|book|wood|paper/i,
     prompt: `A wooden rubber stamp pressed once onto paper on a desk: one soft, solid thump. ${DRY}`,
   },
-  stack: {
-    category: "learning", ship: 1, takes: 8, seconds: 0.8, active: [120, 800], centroid: [500, 5000], events: [2, 4], hears: /paper|card|deck|stack|book|tap|knock|shuffl|page/i,
-    prompt: `A small stack of paper index cards tapped twice on a wooden desk to square its edges: two soft papery taps. ${DRY}`,
-  },
   bell: {
-    category: "learning", ship: 1, takes: 8, seconds: 2.0, active: [400, 1600], centroid: [500, 3200], events: [1, 1], ring: HOUSE, pitch: [600, 2400], attack: 8, keep: 1500, fade: 600, hears: /bell|ding|chime|gong|bowl/i,
+    category: "learning", ship: 1, takes: 8, seconds: 2.0, active: [400, 1600], centroid: [500, 3200], events: [1, 1], ring: HOME, pitch: [600, 2400], attack: 8, keep: 1500, fade: 600, hears: /bell|gong|bowl/i,
     prompt: `A small brass desk bell struck once with a soft felt mallet: one warm, mellow, low ding that rings and slowly fades away. ${DRY}`,
   },
+  // The instrument behind every tuned cue: one note, played at other pitches by the player.
   mallet: {
-    category: "learning", ship: 1, takes: 8, seconds: 1.5, active: [200, 1300], centroid: [300, 1600], events: [1, 1], ring: ONLY_A, pitch: [330, 590], attack: 8, keep: 1200, fade: 400, hears: /marimba|xylophone|kalimba|mallet|vibraphone|glocken|piano|note|thumb|music box|percussi|chime|bell/i,
-    prompt: "One single note, A4, on a rosewood marimba, struck once with a soft yarn mallet: warm, round, woody, with a short natural decay. Close microphone, dry studio recording, no reverb, no background noise, no voice.",
+    category: "learning", ship: 1, takes: 12, seconds: 1.5, active: [200, 1300], centroid: [400, 1600], events: [1, 1], ring: ONLY_A, pitch: [400, 480], attack: 8, keep: 1200, fade: 400, hears: /marimba|xylophone|kalimba|mallet|vibraphone|glocken|piano|thumb|music box|wood/i,
+    prompt: "One single note, A4, played once on a rosewood marimba with a medium rubber mallet: a short woody knock of the mallet, then a warm round tone that dies away quickly. Close microphone, dry studio recording, no reverb, no background noise, no voice.",
   },
   // The robot's hardware: it is rigid, so it clicks, latches and lands; it never bends or bounces.
   setdown: {
@@ -214,8 +229,8 @@ const ASSETS = {
     prompt: `A small brass padlock springing open: a short key turn and one soft metal click. ${DRY}`,
   },
   brush: {
-    category: "companion", ship: 2, takes: 8, seconds: 0.8, active: [150, 800], centroid: [900, 5500], hears: /brush|paint|sweep|scrub|scrap|swip|strok|fabric|cloth|sand|paper/i,
-    prompt: `A wide soft paint brush making one smooth stroke across a metal panel. ${DRY}`,
+    category: "companion", ship: 2, takes: 10, seconds: 0.7, active: [200, 720], centroid: [900, 5000], events: [1, 3], fade: 90, hears: /brush|paint|broom|sweep|swip|strok/i,
+    prompt: `A wide paint brush loaded with paint, dragged once across a wooden board: one slow, soft bristly stroke. ${DRY}`,
   },
   // Games: chalk and a stopwatch.
   chalk: {
@@ -226,8 +241,17 @@ const ASSETS = {
     category: "games", ship: 2, takes: 8, seconds: 0.5, active: [8, 170], centroid: [600, 5000], events: [1, 1], attack: 8, hears: /clock|tick|watch|metronome|click|tap|mechan|wood/i,
     prompt: `One single tick of an old wooden mechanical metronome: small, dry and soft. ${DRY}`,
   },
+  // Stingers, for the few moments that end something. One to five seconds, in the house key.
+  win: {
+    category: "music", ship: 1, takes: 8, seconds: 3, active: [900, 3000], centroid: [250, 2600], climbs: [3, 9], keep: 3000, fade: 600, models: MUSIC_MODELS, hears: WOOD,
+    prompt: `Solo marimba, A major pentatonic, 120 BPM. A bright little melody of five notes that climbs and resolves on one broad, ringing A major chord. The "well done" tune of a quiet study game. ${PHRASE}`,
+  },
+  finale: {
+    category: "music", ship: 1, takes: 8, seconds: 5, active: [1800, 5000], centroid: [250, 2600], climbs: [4, 14], keep: 5000, fade: 1000, models: MUSIC_MODELS, hears: WOOD,
+    prompt: `Soft felt piano and marimba, A major pentatonic, 120 BPM. A calm melody of eight notes that climbs and resolves on one broad, ringing A major chord. The closing tune for finishing a course of study: proud but modest. ${PHRASE}`,
+  },
 };
-const COMPARED = { sfx: ["card", "tick", "key", "knock", "bell", "mallet", "setdown", "crate"], music: [] };
+const COMPARED = { sfx: ["card", "tick", "key", "knock", "bell", "mallet", "setdown", "crate"], music: ["win", "finale"] };
 
 // ── Audio in, audio out ───────────────────────────────────────────────────────────────────────────────────────────────
 const floats = (out) => new Float32Array(out.buffer.slice(out.byteOffset, out.byteOffset + out.byteLength));
@@ -312,15 +336,20 @@ function fft(re, im) {
   }
 }
 
-/** Average power spectrum (Hann windows, 75% overlap). */
+/** The power spectrum of one Hann window. */
+function frame(samples, start, size) {
+  const re = new Float64Array(size), im = new Float64Array(size);
+  for (let i = 0; i < size; i += 1) re[i] = (samples[start + i] ?? 0) * (0.5 - 0.5 * Math.cos((2 * Math.PI * i) / size));
+  fft(re, im);
+  return re.subarray(0, size / 2).map((value, i) => value * value + im[i] * im[i]);
+}
+
+/** Average power spectrum (75% overlap). */
 function spectrum(samples, size = 4096) {
   const power = new Float64Array(size / 2);
   let frames = 0;
   for (let start = 0; start === 0 || start + size <= samples.length; start += size / 4) {
-    const re = new Float64Array(size), im = new Float64Array(size);
-    for (let i = 0; i < size && start + i < samples.length; i += 1) re[i] = samples[start + i] * (0.5 - 0.5 * Math.cos((2 * Math.PI * i) / size));
-    fft(re, im);
-    for (let i = 0; i < size / 2; i += 1) power[i] += re[i] * re[i] + im[i] * im[i];
+    frame(samples, start, size).forEach((value, i) => { power[i] += value; });
     frames += 1;
   }
   for (let i = 0; i < power.length; i += 1) power[i] /= frames;
@@ -355,6 +384,51 @@ function strongest({ power, hz }, from, to) {
   const a = power[at - 1], b = power[at], c = power[at + 1] ?? 0, curve = a - 2 * b + c;
   return { hz: (at + (curve ? (0.5 * (a - c)) / curve : 0)) * hz, power: b };
 }
+
+/** How much of the sound sits on each pitch class (0 is C), read from its spectral peaks where notes are unambiguous. */
+function chroma(samples) {
+  const { power, hz } = spectrum(samples, 16_384), out = new Float64Array(12);
+  for (let i = Math.ceil(105 / hz); i * hz < 2200; i += 1) {
+    if (power[i] > power[i - 1] && power[i] >= power[i + 1]) out[((Math.round(69 + 12 * Math.log2((i * hz) / 440)) % 12) + 12) % 12] += power[i];
+  }
+  const total = out.reduce((sum, value) => sum + value, 0) || 1;
+  return out.map((value) => value / total);
+}
+
+/** How well a phrase fits the house key when moved by some semitones: its share of house notes, and of home-chord notes in its last third. */
+function fit(samples, semitones = 0) {
+  const { first, last } = extent(envelope(samples)), end = samples.subarray(Math.round(first + (last - first) * 0.66) * MS, (last + 1) * MS);
+  const share = (profile, notes) => notes.reduce((sum, note) => sum + profile[(((note - semitones) % 12) + 12) % 12], 0);
+  return { house: share(chroma(samples), HOUSE), home: share(chroma(end), HOME) };
+}
+
+/**
+ * The tune of a phrase: its notes in order, as semitones from A4. A note starts where the spectrum jumps, and its pitch is
+ * the strongest partial that was not sounding just before.
+ */
+function melody(samples) {
+  const short = 2048, hop = 10 * MS, long = 8192, hz = RATE / long, jumps = [], notes = [];
+  let before = new Float64Array(short / 2);
+  for (let at = -short; at + short / 2 < samples.length; at += hop) {
+    const now = frame(samples, at, short).map(Math.sqrt);
+    let jump = 0;
+    for (let i = Math.ceil((150 * short) / RATE); i < (3500 * short) / RATE; i += 1) jump += Math.max(0, now[i] - before[i]);
+    jumps.push({ at: at + short * 0.75, jump });
+    before = now;
+  }
+  const most = Math.max(...jumps.map(({ jump }) => jump));
+  for (let i = 1; i < jumps.length - 1; i += 1) {
+    const { at, jump } = jumps[i], last = notes.at(-1);
+    if (jump < most * 0.15 || jump < jumps[i - 1].jump || jump <= jumps[i + 1].jump) continue;
+    if (last && at - last.at < 90 * MS) { if (jump > last.jump) notes.pop(); else continue; }
+    const now = frame(samples, at, long).map(Math.sqrt), prior = frame(samples, at - long, long).map(Math.sqrt);
+    const { hz: pitch } = strongest({ power: now.map((value, bin) => Math.max(0, value - prior[bin])), hz }, 170, 2200);
+    notes.push({ at, jump, note: Math.round(12 * Math.log2(pitch / 440)) });
+  }
+  return notes.map(({ note }) => note);
+}
+const NOTE_NAMES = ["A", "A♯", "B", "C", "C♯", "D", "D♯", "E", "F", "F♯", "G", "G♯"];
+const noteName = (note) => `${NOTE_NAMES[((note % 12) + 12) % 12]}${4 + Math.floor((note + 9) / 12)}`;
 
 function measure(samples) {
   const env = envelope(samples), { peakDb, first, last } = extent(env);
@@ -457,11 +531,11 @@ function limit(samples, ceilingDb) {
 function shape(samples, asset) {
   let work = Float32Array.from(biquad(biquad(samples, butterworth(HIGHPASS_HZ, 1)), butterworth(LOWPASS_HZ, -1)));
   let tunedBy = 0;
-  if (asset.ring) {
-    tunedBy = toNearest(measure(work).peakHz, asset.ring);
-    if (Math.abs(tunedBy) > 0.03) work = resample(work, tunedBy);
-  }
-  const env = envelope(work), { peakDb, first, last } = extent(env, asset.ring ? 50 : 36);
+  if (asset.ring) tunedBy = toNearest(measure(work).peakHz, asset.ring);
+  // Moving a phrase further than this would change its instruments too.
+  if (asset.climbs) tunedBy = [0, 1, -1, 2, -2, 3, -3].map((by) => ({ by, fit: fit(work, by) })).reduce((best, next) => (next.fit.house + next.fit.home > best.fit.house + best.fit.home + 0.05 ? next : best)).by;
+  if (Math.abs(tunedBy) > 0.03) work = resample(work, tunedBy);
+  const env = envelope(work), { peakDb, first, last } = extent(env, asset.ring || asset.climbs ? 50 : 36);
   const start = Math.max(0, first - 2, asset.attack == null ? 0 : env.indexOf(peakDb) - asset.attack), end = Math.min(last + 12, start + (asset.keep ?? 1500), Math.ceil(work.length / MS));
   work = work.slice(start * MS, end * MS);
   const fadeIn = Math.min(work.length, 2 * MS), fadeOut = Math.min(work.length, (asset.fade ?? 40) * MS);
@@ -474,12 +548,12 @@ function shape(samples, asset) {
     for (let i = 0; i < work.length; i += 1) work[i] *= gain;
     limitedDb += limit(work, CEILING_DB);
   }
-  return { samples: work, tunedBy: round(tunedBy, 2), limitedDb: round(limitedDb) };
+  return { samples: work, tunedBy: round(tunedBy, 2), limitedDb: round(limitedDb), fit: asset.climbs ? { ...fit(work), notes: melody(work) } : null };
 }
 
 // ── Choosing a take ───────────────────────────────────────────────────────────────────────────────────────────────────
 /** Why a take cannot ship, or an empty list. Measured after shaping, as it would be heard. */
-function faults(m, asset, limitedDb) {
+function faults(m, asset, shaped) {
   const out = [];
   const outside = (value, [min, max], what, unit) => { if (value < min || value > max) out.push(`${what} ${value}${unit}, wanted ${min} to ${max}`); };
   if (m.clipped) out.push(`clips (${m.clipped} samples)`);
@@ -488,7 +562,17 @@ function faults(m, asset, limitedDb) {
   if (asset.events) outside(m.events, asset.events, "events", "");
   if (asset.pitch) outside(m.peakHz, asset.pitch, "pitch", " Hz");
   if (asset.ring && m.flatness > 0.05) out.push(`not tonal (flatness ${m.flatness})`);
-  if (limitedDb > MOST_LIMITING_DB) out.push(`too peaky (${limitedDb} dB of limiting to reach its level)`);
+  if (shaped.limitedDb > MOST_LIMITING_DB) out.push(`too peaky (${shaped.limitedDb} dB of limiting to reach its level)`);
+  if (shaped.fit) {
+    const { house, home, notes } = shaped.fit, tune = notes.map(noteName).join(" ");
+    if (house < 0.85) out.push(`out of key (${Math.round(house * 100)}% house notes)`);
+    if (home < 0.75) out.push(`does not end at home (${Math.round(home * 100)}% home chord)`);
+    if (!notes.every((note) => HOUSE.includes((((note + 9) % 12) + 12) % 12))) out.push(`leaves the house notes (${tune})`);
+    outside(notes.length, asset.climbs, "notes", ` (${tune})`);
+    // A tune climbs when its highest note comes late and lies a third or more above the first.
+    const highest = Math.max(...notes);
+    if (notes.lastIndexOf(highest) < (notes.length - 1) / 2 || highest - notes[0] < 4) out.push(`does not climb (${tune})`);
+  }
   return out;
 }
 
@@ -616,10 +700,11 @@ async function compare() {
   const failures = await pool(models.flatMap((model) => names.flatMap((name) => Array.from({ length: takes }, (_, index) => async () => {
     const asset = ASSETS[name], entry = await take(model, asset.prompt, asset.seconds, index, `compare ${name} ${model} #${index}`);
     if (!entry) return;
-    const shaped = shape(decode(entry.path, entry.inputFormat), asset), m = measure(shaped.samples), measured = faults(m, asset, shaped.limitedDb);
+    const shaped = shape(decode(entry.path, entry.inputFormat), asset), m = measure(shaped.samples), measured = faults(m, asset, shaped);
     const heard = await listen(shaped.samples, `compare ${name} ${model} #${index}`);
     rows.push({ model, name, index, m, measured, heard, misheard: misheard(heard, asset) });
   }))));
+  if (flag("dry-run")) { console.log(`${models.length} models, ${names.length} sounds, ${takes} takes each: about $${spent.toFixed(2)} at list prices, without the listening.`); return; }
   rows.sort((a, b) => a.name.localeCompare(b.name) || a.model.localeCompare(b.model) || a.index - b.index);
   for (const row of rows) console.log(`${line(`${row.name} ${row.model.replace(/^fal-ai\//, "").slice(0, 22)} #${row.index}`, row.m)}\n${"".padEnd(8)}“${row.heard.heard}” harsh ${row.heard.harsh}${[...row.measured, ...row.misheard].map((fault) => `\n${"".padEnd(8)}✗ ${fault}`).join("")}`);
   console.log(`\n${"model".padEnd(50)} takes  measured ok  heard ok   both  harsh`);
@@ -648,7 +733,7 @@ async function generate() {
   const failures = await pool(wanted.flatMap(([name, asset]) => (asset.models ?? DEFAULT_MODELS).flatMap((model) => Array.from({ length: asset.takes }, (_, index) => async () => {
     const entry = await take(model, asset.prompt, asset.seconds, index, `${name} ${model} #${index}`);
     if (!entry) return;
-    const source = decode(entry.path, entry.inputFormat), raw = measure(source), shaped = shape(source, asset), m = measure(shaped.samples), found = faults(m, asset, shaped.limitedDb);
+    const source = decode(entry.path, entry.inputFormat), raw = measure(source), shaped = shape(source, asset), m = measure(shaped.samples), found = faults(m, asset, shaped);
     // A take that already failed by measurement is not worth asking about.
     const heard = found.length ? null : await listen(shaped.samples, `${name} ${model} #${index}`);
     if (heard) found.push(...misheard(heard, asset));
@@ -673,6 +758,7 @@ async function generate() {
         chosen: `${index + 1} of ${passing.length} passing takes, ${all.length} made`,
         licence: ALL_MODELS[best.entry.model].licence,
         ...(best.shaped.tunedBy ? { tunedBySemitones: best.shaped.tunedBy } : {}),
+        ...(best.shaped.fit ? { notes: best.shaped.fit.notes.map(noteName).join(" ") } : {}),
         heardAs: best.heard.heard,
         bytes: bytes.length,
         sha256: createHash("sha256").update(bytes).digest("hex"),

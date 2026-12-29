@@ -34,8 +34,8 @@ export interface SoundPlayer {
 	dispose(): void;
 }
 
-/** How loud each category sits at the default volumes, in dB. Every cue is levelled to -28 LUFS before this. */
-export const MIX: Record<SoundCategory, number> = { interface: -8, learning: -2, companion: -5, games: -3, music: -3 };
+/** How loud each category sits at the default volumes, in dB. Every cue is levelled to the same loudness before this (`Cue.level`). */
+export const MIX: Record<SoundCategory, number> = { interface: -9, learning: -2, companion: -6, games: -4, music: -3 };
 /** What steps back while a category speaks: how an answer went matters more than a click. */
 const GIVES_WAY: Partial<Record<SoundCategory, readonly SoundCategory[]>> = {
 	learning: ["interface", "companion"],
