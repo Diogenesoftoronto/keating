@@ -62,6 +62,12 @@ test("mid-sentence shortlist boundaries never become fabricated standalone memor
   expect(await mobileMemoryCandidates(result, sessions, hash)).toEqual([]); f.controller.dispose();
 });
 
+test("whole sentences are reviewed: decimals stay together and a greeting does not take the only place", async () => {
+  const f = fixture(), sessions = structuredClone(f.sessions());
+  sessions[0].messages[0].content = "Hi! Can you help me with algebra? I have 1.5 hours a week for maths."; f.replace(sessions);
+  expect((await mobileMemoryCandidates(f.result(), sessions, hash))[0].evidence).toBe("I have 1.5 hours a week for maths."); f.controller.dispose();
+});
+
 test("clearing learning data removes the memories of every account and nothing else", async () => {
   const f = fixture(); await f.review(); f.setScope("account-b"); await f.review();
   expect(f.items.size).toBe(2); f.items.set("keating.mobile.other", "keep");

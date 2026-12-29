@@ -1,5 +1,5 @@
 /** Optional durable proxy memory; explicit learner profiles are a separate store. */
-import { admitMemoryBank, memoryBankPrompt, reviewMemoryCandidates, type MemoryBank, type MemoryAdmissionCandidate,
+import { admitMemoryBank, memoryBankPrompt, memoryQuotes, reviewMemoryCandidates, type MemoryBank, type MemoryAdmissionCandidate,
   type MemoryAdmissionDecision, type NeedleSearchResult, type JudgementCaller } from "@keating/learner-contracts";
 import type { ChatSession } from "../types";
 import type { MobileJudgementRuntime } from "./runtime";
@@ -25,26 +25,17 @@ function original(sessions: readonly ChatSession[], sessionId: string, messageId
 /** Source windows carry exact UTF-16 offsets into one complete original user message. */
 export async function mobileMemoryCandidates(result: NeedleSearchResult, sessions: readonly ChatSession[], hash: Digest = digest): Promise<MemoryAdmissionCandidate[]> {
   if (!result || typeof result.model !== "string" || !result.model.trim() || result.model.length > 512 || !Array.isArray(result.matches) || result.matches.length > 4) return [];
-  const candidates: MemoryAdmissionCandidate[] = [];
-  for (const match of result.matches) {
+  const passages = result.matches.flatMap(match => {
     const source = match?.source;
     if (!source || source.kind !== "learner-message" || !validId(source.sessionId) || !validId(source.messageId)
       || typeof source.text !== "string" || !source.text || source.text.length > 500
-      || !Number.isSafeInteger(source.start) || !Number.isSafeInteger(source.end) || source.start < 0 || source.end - source.start !== source.text.length) continue;
+      || !Number.isSafeInteger(source.start) || !Number.isSafeInteger(source.end) || source.start < 0 || source.end - source.start !== source.text.length) return [];
     const message = original(sessions, source.sessionId, source.messageId);
-    if (!message || message.content.slice(source.start, source.end) !== source.text) continue;
-    // Start with complete original sentences; a window beginning mid-sentence cannot invent a standalone quote.
-    for (const sentence of message.content.matchAll(/[^.!?\n]+(?:[.!?]+|$)/gu)) {
-      const evidence = sentence[0].trim();
-      const start = sentence.index + sentence[0].indexOf(evidence), end = start + evidence.length;
-      if (evidence.length < 3 || evidence.length > 240 || start < source.start || end > source.end) continue;
-      const candidate = { id: await hash(JSON.stringify([source.sessionId, source.messageId, message.content, start, evidence])),
-        evidence, sessionId: source.sessionId, messageId: source.messageId, message: message.content, start, end };
-      if (!candidates.some(row => row.id === candidate.id)) candidates.push(candidate);
-      break;
-    }
-  }
-  return candidates;
+    return message && message.content.slice(source.start, source.end) === source.text
+      ? [{ sessionId: source.sessionId, messageId: source.messageId, message: message.content, start: source.start, end: source.end }] : [];
+  });
+  return Promise.all(memoryQuotes(passages).map(async quote => ({
+    id: await hash(JSON.stringify([quote.sessionId, quote.messageId, quote.message, quote.start, quote.evidence])), ...quote })));
 }
 export function mobileMemorySourceCurrent(candidate: MemoryAdmissionCandidate, sessions: readonly ChatSession[]): boolean {
   const message = original(sessions, candidate.sessionId, candidate.messageId);
@@ -68,9 +59,18 @@ export interface MobileMemoryStorage {
 const empty = (): MobileMemoryRecord => ({ revision: 0, bank: [], reviews: [] });
 function parseRecord(raw: string | null): MobileMemoryRecord {
   if (raw === null) return empty();
-const BANK_KEY = "keating:proxy-memory:v1:";
   if (raw.length > 2_000_000 || new TextEncoder().encode(raw).byteLength > 2_000_000) throw new Error("memory_bank_invalid");
   const value: unknown = JSON.parse(raw);
+  if (!object(value) || !Number.isSafeInteger(value.revision) || (value.revision as number) < 0 || !Array.isArray(value.bank)
+    || !Array.isArray(value.reviews) || value.reviews.length > 8 || value.reviews.some(review => !object(review)
+      || typeof review.needleModel !== "string" || !review.needleModel || review.needleModel.length > 512
+      || !Array.isArray(review.decisions) || review.decisions.length > 4)) throw new Error("memory_bank_invalid");
+  return { revision: value.revision as number, bank: admitMemoryBank(value.bank, [], { entries: {} }), reviews: value.reviews as MobileMemoryRecord["reviews"] };
+}
+
+const BANK_KEY = "keating:proxy-memory:v1:";
+// All default-store instances share this serialization boundary within the mobile JS runtime.
+let storageQueue: Promise<unknown> = Promise.resolve();
 /** Every account's saved memories on this device. Waits for a commit that already started. */
 export function clearMobileMemoryBanks(storage?: { getAllKeys(): Promise<readonly string[]>; multiRemove(keys: readonly string[]): Promise<void> }): Promise<void> {
   const work = storageQueue.catch(() => {}).then(async () => {
@@ -81,15 +81,6 @@ export function clearMobileMemoryBanks(storage?: { getAllKeys(): Promise<readonl
   storageQueue = work;
   return work;
 }
-  if (!object(value) || !Number.isSafeInteger(value.revision) || (value.revision as number) < 0 || !Array.isArray(value.bank)
-    || !Array.isArray(value.reviews) || value.reviews.length > 8 || value.reviews.some(review => !object(review)
-      || typeof review.needleModel !== "string" || !review.needleModel || review.needleModel.length > 512
-      || !Array.isArray(review.decisions) || review.decisions.length > 4)) throw new Error("memory_bank_invalid");
-  return { revision: value.revision as number, bank: admitMemoryBank(value.bank, [], { entries: {} }), reviews: value.reviews as MobileMemoryRecord["reviews"] };
-}
-
-// All default-store instances share this serialization boundary within the mobile JS runtime.
-let storageQueue: Promise<unknown> = Promise.resolve();
 export function createAsyncStorageMobileMemoryStore(storage: MobileMemoryStorage, hash: Digest = digest): MobileMemoryStore {
   const key = async (scope: string) => {
     if (typeof scope !== "string" || !scope.trim() || scope.length > 1024) throw new Error("memory_scope_invalid");

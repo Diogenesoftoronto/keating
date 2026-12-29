@@ -6,6 +6,7 @@ import { dirname, join, relative, resolve, sep } from "node:path";
 import { reviewMemoryCandidates, type MemoryAdmissionCandidate } from "../../packages/learner-contracts/src/judgement/memory-admission.js";
 import type { CalibrationTable } from "../../packages/learner-contracts/src/judgement/projections.js";
 import type { JudgementCaller } from "../../packages/learner-contracts/src/judgement/contracts.js";
+import { completeSentences } from "../../packages/learner-contracts/src/needle-index.js";
 import { admitJudgedLearnerMemory, learnerMemoryDigest, loadLearnerMemory, type LearnerMemorySession } from "../core/learner-memory.js";
 import { configDir, learnerMemoryPath, stateDir } from "../core/paths.js";
 import type { NeedleMemoryResult } from "../retrieval/needle-memory.js";
@@ -119,10 +120,15 @@ export function createCliMemoryAdmissionController(workspace: string, options: C
           || !Number.isSafeInteger(p.start) || !Number.isSafeInteger(p.end) || p.start < 0
           || p.end - p.start !== proposal.evidence.length || message.text.slice(p.start, p.end) !== proposal.evidence
           || proposal.evidence.length < 3 || proposal.evidence.length > 240) continue;
+        // A fragment can lose the "not" of its sentence, so review and save the whole of what it was taken from.
+        const sentences = completeSentences(message.text).filter(row => row.start < p.end && row.end > p.start);
+        if (!sentences.length) continue;
+        const start = sentences[0]!.start, end = sentences.at(-1)!.end, evidence = message.text.slice(start, end);
+        if (evidence.length > 240) continue;
         quoted.set(p.messageId, message.text);
-        const id = hash(JSON.stringify([source.id, p.messageId, p.start, p.end, proposal.quoteSha256]));
-        if (!candidates.some(candidate => candidate.id === id)) candidates.push({ id, evidence: proposal.evidence,
-          sessionId: source.id, messageId: p.messageId, start: p.start, end: p.end, message: message.text });
+        const id = hash(JSON.stringify([source.id, p.messageId, start, end, hash(evidence)]));
+        if (!candidates.some(candidate => candidate.id === id)) candidates.push({ id, evidence,
+          sessionId: source.id, messageId: p.messageId, start, end, message: message.text });
       }
       if (!candidates.length) { status = { phase: "unavailable", reason: "no-grounded-candidates" }; return; }
       const needlePath = join(configDir(cwd), "needle-runtime.json");

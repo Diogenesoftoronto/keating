@@ -6,6 +6,7 @@ import { isSha256Hex, questionDigest, type ChoiceAnswer, type ChoiceQuestion, ty
 import { resolveThresholds, type CalibrationTable, type JudgementThresholds } from "./projections.js";
 import { MEMORY_CATEGORIES, type MemoryCategory } from "./retrieval.js";
 import { decodeAnswer } from "./wire.js";
+import { completeSentences } from "../needle-index.js";
 
 export interface MemoryAdmissionCandidate {
   readonly id: string;
@@ -166,6 +167,28 @@ export function isConsistentMemoryAdmissionDecision(value: unknown): value is Me
         && fitted.deferBelow <= fitted.actAtOrAbove && metric >= fitted.actAtOrAbove;
     });
   } catch { return false; }
+}
+
+/** A recalled stretch of one complete learner message. */
+export type RecalledPassage = Omit<MemoryAdmissionCandidate, "id" | "evidence">;
+
+/** Up to four whole sentences to review, one from each passage in turn. A sentence belongs to the passage it begins in.
+ * Longer statements come first: a greeting or a question seldom says anything lasting about the learner.
+ */
+export function memoryQuotes(passages: readonly RecalledPassage[]): Omit<MemoryAdmissionCandidate, "id">[] {
+  const rows = passages.map(passage => completeSentences(passage.message)
+    .filter(row => row.start >= passage.start && row.start < passage.end && row.text.length >= 3 && row.text.length <= 240 && /\p{L}/u.test(row.text))
+    .map(row => ({ ...row, question: /[?？][^\p{L}\p{N}]*$/u.test(row.text) }))
+    .sort((a, b) => Number(a.question) - Number(b.question) || b.text.length - a.text.length));
+  const quotes: Omit<MemoryAdmissionCandidate, "id">[] = [];
+  for (let round = 0; quotes.length < 4 && rows.some(row => row.length > round); round++) {
+    rows.forEach((row, index) => {
+      const { sessionId, messageId, message } = passages[index]!, sentence = row[round];
+      if (!sentence || quotes.length >= 4 || quotes.some(quote => quote.sessionId === sessionId && quote.messageId === messageId && quote.start === sentence.start)) return;
+      quotes.push({ evidence: sentence.text, sessionId, messageId, message, start: sentence.start, end: sentence.end });
+    });
+  }
+  return quotes;
 }
 
 /** At most two in-flight requests; an abort settles even an uncooperative caller. */

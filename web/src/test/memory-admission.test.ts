@@ -2,6 +2,7 @@ import { expect, test } from "bun:test";
 import { IDBFactory } from "fake-indexeddb";
 import { memoryAdmissionQuestions, questionDigest, thresholdKey, type JudgementCaller, type NeedleSearchResult } from "@keating/learner-contracts";
 import { createIndexedDbWebMemoryStore, createWebMemoryAdmission, createWebMemoryAccount, webMemoryCandidates, withWebMemoryBank } from "../keating/judgement/memory-admission";
+import { attachmentText } from "../keating/attachment-text";
 import { desktopNeedleSources, type NeedleSessionStore } from "../keating/needle-retrieval";
 import type { WebJudgementRuntime } from "../keating/judgement/runtime";
 import type { AgentOptions } from "@earendil-works/pi-agent-core";
@@ -42,6 +43,26 @@ test("extracts intact quotes with complete multi-block learner context and exact
   expect(JSON.stringify(candidates)).not.toContain("private"); expect(JSON.stringify(candidates)).not.toContain("not learner evidence");
   f.replace([{ id: "learner", role: "user", content: "x".repeat(4001), timestamp: 1 }]);
   expect(await webMemoryCandidates(await f.result(), f.sessions)).toEqual([]); f.controller.dispose();
+});
+
+test("whole sentences are reviewed: decimals stay together and a greeting does not take the only place", async () => {
+  const f = fixture();
+  f.replace([{ id: "learner", role: "user", content: "Hi! Can you help me with algebra? I have 1.5 hours a week for maths.", timestamp: 1 }]);
+  expect((await webMemoryCandidates(await f.result(), f.sessions)).map(row => row.evidence))
+    .toEqual(["I have 1.5 hours a week for maths.", "Hi!", "Can you help me with algebra?"]);
+  const long = `${"word ".repeat(98)}I prefer worked examples to long explanations.`;
+  f.replace([{ id: "learner", role: "user", content: long, timestamp: 1 }]);
+  expect(await webMemoryCandidates(await f.result(), f.sessions)).toEqual([]); f.controller.dispose();
+});
+
+test("text the learner attached, quoted or imported cannot become their memory, whoever extracted it", async () => {
+  const attached = "I grew up in Kenya and love athletics.";
+  for (const [message, marker] of [[attachmentText("essay.md", "text/markdown", attached), {}], [attached, { keatingPrivateFork: { version: 1, kind: "imported-context", source: null } }]] as const) {
+    const f = fixture(); f.replace([{ id: "learner", role: "user", content: message, timestamp: 1, ...marker }]);
+    const start = message.indexOf(attached), candidate = { id: "c1", evidence: attached, sessionId: "past", messageId: "learner", message, start, end: start + attached.length };
+    f.controller.reviewExtracted([candidate], "extractor", () => true); await f.controller.settled();
+    expect(f.calls()).toBe(0); expect((await f.store.read("account-a")).bank).toEqual([]); f.controller.dispose();
+  }
 });
 
 test("review writes account-scoped raw receipts and prompt rereads original learner evidence", async () => {

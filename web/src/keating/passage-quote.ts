@@ -384,6 +384,22 @@ export function parseQuotedTurn(text: string): QuotedLearnerTurn | null {
 	return match[1] === "v1" ? parseV1(list, before) : parseV2(list, before);
 }
 
+/** Exact ranges of the learner's comments and message in a turn that quotes passages; none when the turn cannot be read. */
+export function quotedTurnWords(text: string): { start: number; end: number }[] {
+	const turn = parseQuotedTurn(text);
+	if (!turn) return [];
+	const ranges: { start: number; end: number }[] = [];
+	let at = 0;
+	for (const quote of turn.quotes) {
+		at += quoteMarkdown(quote).length;
+		if (quote.comment) ranges.push({ start: at - quote.comment.length, end: at });
+		at += 2;
+	}
+	const end = text.slice(0, text.lastIndexOf(ANCHOR_START)).trimEnd().length;
+	if (turn.question) ranges.push({ start: end - turn.question.length, end });
+	return ranges;
+}
+
 /** Readable text for any learner turn: never shows the anchor comment. */
 export function passageQuoteDisplayText(text: string): string {
 	if (typeof text !== "string") return "";

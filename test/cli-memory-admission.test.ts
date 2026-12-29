@@ -68,6 +68,16 @@ test("the turn that started the review goes on while it runs", async () => {
   expect(await loadLearnerMemory(cwd)).toMatchObject([{ value: TEXT, source: "observed" }]);
 });
 
+test("a quoted fragment is reviewed and saved as the whole sentence it came from", async () => {
+  const text = "I do not enjoy baking bread. I like maps.", evidence = "enjoy baking bread", start = text.indexOf(evidence);
+  const cwd = await directory(), { session, edit } = source(); edit(text);
+  const controller = createCliMemoryAdmissionController(cwd, options), result = retrieval();
+  Object.assign(result.proposals[0]!, { evidence, quoteSha256: createHash("sha256").update(evidence).digest("hex"),
+    provenance: { sessionId: "session", messageId: "message", start, end: start + evidence.length } });
+  controller.enqueue(result, session); await controller.settled();
+  expect(await loadLearnerMemory(cwd)).toMatchObject([{ value: "I do not enjoy baking bread.", evidence: "I do not enjoy baking bread." }]);
+});
+
 test("uncalibrated reviews retain raw decisions but cannot save memory", async () => {
   const cwd = await directory(), { session } = source();
   const controller = createCliMemoryAdmissionController(cwd, { ...options, calibration: undefined });
