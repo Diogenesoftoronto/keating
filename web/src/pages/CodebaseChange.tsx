@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useLayoutEffect, useMemo, useState } from "react";
 import { useNavigate } from "@tanstack/react-router";
 import { changeName, titleOf, type RepoChangeRequest, type RepoRef } from "../../../shared/codebase/index.js";
 import { AskPanel } from "../components/codebase/AskPanel";
@@ -11,13 +11,15 @@ import { ago, plural } from "../components/codebase/labels";
 import { FailurePage, OpeningPage } from "../components/codebase/Opening";
 import { Panes } from "../components/codebase/Panes";
 import { PracticeRoundView, type PracticeRound } from "../components/codebase/PracticeView";
+import { useKeptProgress } from "../components/codebase/use-codebase";
 import { AuthorsWords, prepareReview, ReviewWhy, useReview } from "../components/codebase/WhyNote";
 import { CodeSpans } from "../components/lesson/CodeSpans";
 import { AppBar, Button, Chip } from "../design-system/kit";
 import { useMediaQuery } from "../hooks/use-media-query";
 import { useSeo } from "../hooks/useSeo";
 import { codebaseSearch, codePath, codeSplat, linkName, progressKey, repositoryName, wholeRepository } from "../keating/codebase/address";
-import { createTexts, explainFailure, keepProgress, openChange, openProgress, type OpenFailure, type OpenStage } from "../keating/codebase/library";
+import { HelpLog } from "../keating/codebase/help";
+import { createTexts, explainFailure, openChange, openProgress, type OpenFailure, type OpenStage } from "../keating/codebase/library";
 import { createNavigator } from "../keating/codebase/navigate";
 import { composeRound } from "../keating/codebase/practice";
 import { emptyProgress, withAnswer, type CodebaseProgress } from "../keating/codebase/progress";
@@ -62,7 +64,7 @@ function Review({ link, reviewed, saved, chat }: { link: RepoRef; reviewed: Revi
 	const navigate = useNavigate();
 	const narrow = useMediaQuery("(max-width: 760px)");
 	const [now] = useState(() => Date.now());
-	const [progress, setProgress] = useState(saved);
+	const { progress, change: changeProgress } = useKeptProgress(saved);
 	const [position, setPosition] = useState<number>();
 	const [watching, setWatching] = useState(false);
 	const [seen, setSeen] = useState<ReadonlySet<string>>(new Set());
@@ -74,11 +76,14 @@ function Review({ link, reviewed, saved, chat }: { link: RepoRef; reviewed: Revi
 	const texts = useMemo(() => createTexts(repo, newer.texts), [newer]);
 	const [home, whole] = [repositoryName(repo), wholeRepository(link)];
 	const called = changeName(repo.kind, change);
+	const [help] = useState(() => new HelpLog());
+	const showing = asking.open || file !== undefined;
+	useLayoutEffect(() => help.see(showing), [help, showing]);
 	const desk = useMemo((): CodebaseDesk => {
 		const leave = (search: Record<string, string>) => void navigate({ to: "/code/$", params: { _splat: codeSplat(whole) }, search: codebaseSearch.parse(search) });
-		const practise = (about: { only?: readonly string[] }) => setRound({ about, questions: composeRound(questions, undefined, { ...about, now: Date.now() }), position: 0, credits: {} });
+		const practise = (about: { only?: readonly string[] }) => { setFile(undefined); setRound({ about, questions: composeRound(questions, undefined, { ...about, now: Date.now() }), position: 0, credits: {} }); };
 		return {
-			repo, navigator, texts, tour: { schemaVersion: 1, repo: questions.repo, stops: [] }, questions, progress, now,
+			repo, navigator, texts, tour: { schemaVersion: 1, repo: questions.repo, stops: [] }, questions, progress: progress!, now, help,
 			open: (location) => { setPicked(undefined); setFile((current) => ({ ...location, request: (current?.request ?? 0) + 1 })); },
 			openStop: (stop) => leave({ view: "tour", stop }),
 			openModule: (module) => leave({ view: "map", module }),
@@ -86,9 +91,9 @@ function Review({ link, reviewed, saved, chat }: { link: RepoRef; reviewed: Revi
 			practise,
 			ask: (asked) => setAsking((current) => ({ open: true, request: asked, count: current.count + 1 })),
 			markRead: () => undefined,
-			answered: (question, credit) => setProgress((current) => { const next = withAnswer(current, question, credit, Date.now()); void keepProgress(next); return next; }),
+			answered: (question, credit, helped) => changeProgress((current) => withAnswer(current, question, credit, Date.now(), helped)),
 		};
-	}, [navigate, link, repo, navigator, texts, questions, progress, now]);
+	}, [navigate, link, repo, navigator, texts, questions, progress, now, help, changeProgress]);
 	useSeo({ title: `${titleOf(change)} — ${home} | Keating`, description: `What ${called} did to ${home}, one step at a time.` });
 	const step = (next: number) => { setFile(undefined); setPicked(undefined); if (position !== undefined) setSeen((known) => new Set([...known, walkthrough.steps[position]!.id])); setPosition(next); };
 	const focus = file?.startLine && file.endLine ? { startLine: file.startLine, endLine: file.endLine } : undefined;
