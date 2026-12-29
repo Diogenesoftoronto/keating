@@ -6,6 +6,7 @@ import { learnerMemoryPath } from "./paths.js";
 import { withLock } from "./state-file.js";
 import { isAcceptedMemoryAdmissionDecision, isConsistentMemoryAdmissionDecision, type MemoryAdmissionDecision } from "../../packages/learner-contracts/src/judgement/memory-admission.js";
 import type { CalibrationTable } from "../../packages/learner-contracts/src/judgement/projections.js";
+import { learnerMessage, type TextRange } from "../../shared/learner-words.js";
 
 // Matches the browser's existing four categories, with a narrow category for current study context.
 export const LEARNER_MEMORY_CATEGORIES = ["motivation", "communication-preference", "learning-preference", "interest", "study-context"] as const;
@@ -62,16 +63,21 @@ function boundedText(value: unknown, max: number, label: string): string {
   return value.trim();
 }
 
-/** Ground a quoted span in actual user text, never in assistant replies, tool results or a supplied session ID. */
+/** One learner message of a chat branch, and the ranges of it the learner wrote themselves. */
+export function learnerBranchMessage(entry: unknown): { id: string; text: string; words: TextRange[] } | undefined {
+  const { type, id, message } = (entry ?? {}) as { type?: unknown; id?: unknown; message?: { role?: unknown; content?: unknown } };
+  return type === "message" && message?.role === "user" && typeof id === "string" ? { id, ...learnerMessage(message) } : undefined;
+}
+
+/** Ground a quoted span in the learner's own words, never in a file or passage they sent, a reply, a tool result or a supplied session ID. */
 export function groundLearnerMemoryEvidence(session: LearnerMemorySession, evidence: string): LearnerMemoryFact["provenance"] {
   if (!session || typeof session.getSessionId !== "function" || typeof session.getBranch !== "function") throw new Error("learner_memory_session_required");
   const sessionId = boundedText(session.getSessionId(), 200, "session");
-  for (const entry of [...session.getBranch()].reverse() as any[]) {
-    if (entry?.type !== "message" || entry.message?.role !== "user" || typeof entry.id !== "string") continue;
-    const content = entry.message.content;
-    const text = typeof content === "string" ? content : Array.isArray(content)
-      ? content.filter((part: any) => part?.type === "text" && typeof part.text === "string").map((part: any) => part.text).join("\n") : "";
-    if (text.includes(evidence)) return { sessionId, messageId: entry.id, quoteSha256: createHash("sha256").update(evidence).digest("hex") };
+  for (const entry of [...session.getBranch()].reverse()) {
+    const message = learnerBranchMessage(entry);
+    if (message?.words.some(({ start, end }) => message.text.slice(start, end).includes(evidence))) {
+      return { sessionId, messageId: message.id, quoteSha256: createHash("sha256").update(evidence).digest("hex") };
+    }
   }
   throw new Error("learner_memory_evidence_not_in_learner_message");
 }
@@ -146,13 +152,10 @@ export interface LearnerMemoryAdmissionOptions {
 function exactAdmissionSource(decision: MemoryAdmissionDecision, session: LearnerMemorySession): void {
   const source = decision.candidate;
   if (session.getSessionId() !== source.sessionId) throw new Error("learner_memory_source_changed");
-  const entries = session.getBranch().filter((entry: any) => entry?.id === source.messageId) as any[];
-  const entry = entries[0];
-  if (entries.length !== 1 || entry?.type !== "message" || entry.message?.role !== "user") throw new Error("learner_memory_source_changed");
-  const content = entry.message.content;
-  const text = typeof content === "string" ? content : Array.isArray(content)
-    ? content.filter((part: any) => part?.type === "text" && typeof part.text === "string").map((part: any) => part.text).join("\n") : "";
-  if (text !== source.message || text.slice(source.start, source.end) !== source.evidence) throw new Error("learner_memory_source_changed");
+  const entries = session.getBranch().filter((entry: any) => entry?.id === source.messageId);
+  const message = entries.length === 1 ? learnerBranchMessage(entries[0]) : undefined;
+  if (!message || message.text !== source.message || message.text.slice(source.start, source.end) !== source.evidence
+    || !message.words.some(({ start, end }) => source.start >= start && source.end <= end)) throw new Error("learner_memory_source_changed");
 }
 function comparable(left: MemoryAdmissionDecision, right: MemoryAdmissionDecision): boolean {
   return canonical(left.backend) === canonical(right.backend) && canonical(left.questions) === canonical(right.questions);

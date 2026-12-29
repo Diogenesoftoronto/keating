@@ -9,7 +9,7 @@ import { advanceGoalStep, type GoalStepStatus, type LearnerGoal } from "./goals"
 import { studyPriorityKey, topicLabels } from "../../../shared/pedagogy/topic-slug";
 import { inferBrowserLearnerTurnSignal, type QuizQuestionGrade } from "./core";
 import { deriveLearnerProfile, type LearnerTopicProfile } from "./learner-profile";
-import { learnerWords } from "./learner-words";
+import { learnerWords } from "../../../shared/learner-words";
 import { quizEvidenceScore, type QuizResultRecord } from "./quiz-evidence";
 import type { Flashcard, FlashcardDeck, FlashcardSrsState, SrsRating } from "./flashcard-types";
 import { applyReview, initialSrsState, type ReviewOutcome } from "./srs";

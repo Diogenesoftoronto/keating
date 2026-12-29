@@ -5,7 +5,7 @@
 
 import { checkedMathQuestion } from "@keating/learner-contracts";
 import { classifyLearnerTurnSignal } from "../../../shared/pedagogy/learner-turn-signal";
-import { learnerWords } from "./learner-words";
+import { learnerWords } from "../../../shared/learner-words";
 import { quizEvidenceScore, type QuizEvidence } from "./quiz-evidence";
 import {
 	MIN_REAL_OUTCOMES,
