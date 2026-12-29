@@ -122,15 +122,24 @@ interface ChangeProps extends ToldChange {
 	history: CodeHistory;
 	/** Those it wrote, where that says something. */
 	lines?: readonly Lines[];
+	/** What the file is called now, for a change that tells where something began: the file can have had another name then. */
+	path?: string;
+}
+
+/** The title of a change, and the way to walk through it. */
+function Title({ change: { commit, title } }: { change: WhyChange }) {
+	const { review } = useDesk();
+	return review ? <button type="button" className="cb-link" title="Walk through this change" onClick={() => review({ commit: commit.sha })}><CodeSpans text={title} /></button> : <CodeSpans text={title} />;
 }
 
 /** One change, who made it and when, and why, as far as anyone wrote it down. `askedWith` is the title of another one in the list, which tells the request behind both. */
-function Change({ history, change, lines, askedWith }: ChangeProps) {
-	const { review, now } = useDesk();
-	const { commit, title, also } = change;
+function Change({ history, change, lines, path, askedWith }: ChangeProps) {
+	const { now } = useDesk();
+	const { commit, also } = change;
 	return <li>
-		<p className="cw-title">{review ? <button type="button" className="cb-link" title="Walk through this change" onClick={() => review({ commit: commit.sha })}><CodeSpans text={title} /></button> : <CodeSpans text={title} />}</p>
+		<p className="cw-title"><Title change={change} /></p>
 		<p className="cb-faint">{commit.author}, <time dateTime={commit.date} title={new Date(commit.date).toLocaleDateString()}>{ago(commit.date, now)}</time>{lines && lines.length > 0 && `, ${spans(lines)}`}</p>
+		{path && change.path && change.path !== path && <p className="cb-faint">The file was called <code>{change.path}</code> then.</p>}
 		<Voices change={change} known={`commit:${commit.sha}`} />
 		{askedWith && <p className="cb-faint">It was made for the same request as “<CodeSpans text={askedWith} />”.</p>}
 		{also.length > 0 && <p className="cb-faint">The same request led to {plural(also.length, "other change")} to this file.</p>}
@@ -186,8 +195,8 @@ function LinesPart({ history, file, lines, children }: LinesProps) {
 	const { path } = file;
 	const known = history.lines(path, lines);
 	const { name, isMany } = known?.name === undefined ? called(file, lines) : { name: <code>{known.name}</code>, isMany: false };
-	const read = async (signal: AbortSignal) => history.readLines(path, lines, await texts.read(path, signal), signal);
-	if (!known) return <><Ask work={read}>Why {isMany ? "are" : "is"} {name} here?</Ask>{children}</>;
+	const read = async (signal: AbortSignal, toFirst = false) => history.readLines(path, lines, await texts.read(path, signal), { toFirst, signal });
+	if (!known) return <><Ask work={(signal) => read(signal)}>Why {isMany ? "are" : "is"} {name} here?</Ask>{children}</>;
 
 	const { first, since, before, older, unsure } = known;
 	const isDeclared = first !== undefined;
@@ -203,13 +212,13 @@ function LinesPart({ history, file, lines, children }: LinesProps) {
 	const some = (ranges: readonly Lines[], isAll: boolean) => isAll ? isMany ? "They" : "It" : sentence(spans(ranges));
 	return <>
 		<section><h4>Why {name} {isMany ? "are" : "is"} here</h4>
-			{first && (isFromFile ? <p className="cw-silence">It came with the file.</p> : <ol className="cw-changes"><Change history={history} change={first.change} askedWith={first.askedWith} /></ol>)}
+			{first && (isFromFile ? <p className="cw-silence">It came with the file.</p> : <ol className="cw-changes"><Change history={history} change={first.change} path={path} askedWith={first.askedWith} /></ol>)}
 			{first && !since.length && !before.length && !older.length && !unsure.length && <p className="cb-faint">No line of it has changed since.</p>}
 			{first && others.length > 0 && <p className="cb-faint">Some of its lines are older than that:</p>}
 			{others.length > 0 && list(others)}
 			{came && <p className="cw-silence">{some(came.lines, !isDeclared && !others.length)} came with the file.</p>}
 			{(first === null || older.length > 0) && <><p className="cb-faint">{some(older, first === null || (!isDeclared && !since.length))} came before the changes that were read.</p>
-				<Ask quiet work={async (signal) => { await history.readOlder(path); await read(signal); }}>Look further back</Ask></>}
+				<Ask quiet work={(signal) => read(signal, true)}>Look further back</Ask></>}
 			{!isDeclared && !since.length && !older.length && <p className="cb-faint">{unsure.length ? "Keating could not tell which change wrote it." : "There is nothing in it that one change could be told by."}</p>}
 		</section>
 		{isFromFile && children}
@@ -218,14 +227,17 @@ function LinesPart({ history, file, lines, children }: LinesProps) {
 	</>;
 }
 
-/** Why the file is here. */
+/** Why the file is here, and in this place. */
 function FileHere({ history, path }: { history: CodeHistory; path: string }) {
+	const { now } = useDesk();
 	const known = history.file(path);
 	if (!known) return <Ask work={() => history.readFile(path, { toFirst: true })}>Why is this file here?</Ask>;
-	const { first, times, unread } = known;
+	const { first, mayBeOlder, renamed, times, unread } = known;
 	return <section><h4>Why this file is here</h4>
-		{first ? <ol className="cw-changes"><Change history={history} change={first} /></ol> : <Ask quiet work={() => history.readFirst(path)}>Find the change it came with</Ask>}
+		{first && <ol className="cw-changes"><Change history={history} change={first} path={path} /></ol>}
+		{renamed && <p className="cb-faint">It got the name it has now {ago(renamed.commit.date, now)}: <Title change={renamed} /></p>}
 		{first && !times && !unread && <p className="cb-faint">It has not changed since.</p>}
+		{(!first || mayBeOlder) && <Ask quiet work={() => history.readFirst(path)}>{first ? "See whether it had another name before" : "Find the change it came with"}</Ask>}
 	</section>;
 }
 
@@ -247,7 +259,7 @@ export function WhyNote({ file, lines }: { file: IndexedFile; lines?: Lines }) {
 	const isUnread = !history.file(file.path);
 	const here = <FileHere history={history} path={file.path} />;
 	return <div className="cw">
-		{isUnread && <div className="cw-lead"><h4>Why it is this way</h4><p>What people wrote when they made this and changed it. Looking it up takes one or two of the 60 questions {history.forge} answers in an hour.</p></div>}
+		{isUnread && <div className="cw-lead"><h4>Why it is this way</h4><p>What people wrote when they made this and changed it. Looking it up takes a few of the 60 questions {history.forge} answers in an hour.</p></div>}
 		{lines ? <LinesPart key={`${lines.startLine}-${lines.endLine}`} history={history} file={file} lines={lines}>{here}</LinesPart> : here}
 		<FileSince history={history} path={file.path} isAside={lines !== undefined && history.lines(file.path, lines) !== undefined} />
 	</div>;

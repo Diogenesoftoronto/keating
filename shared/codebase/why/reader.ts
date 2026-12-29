@@ -10,7 +10,7 @@ import { createGitHubAsk, gitHubCommit, gitHubDiscussion, notUnderstood, type Gi
 import { createGitHubSource } from "../github.js";
 import { ask, encodePath, isObject, once, type FetchLike, type FetchResponse } from "../http.js";
 import { isMissing } from "../servers.js";
-import { RepoSourceError } from "../source.js";
+import { isSafeRepoPath, RepoSourceError } from "../source.js";
 import { numbersIn, readMessage } from "../story/messages.js";
 import type { HistoryCommit, HistoryDiscussion } from "../story-types.js";
 import type { RepoIdentity } from "../types.js";
@@ -39,6 +39,8 @@ export interface WhyReader {
   forge: string;
   /** The commits that changed one file, up to `sha`. One question. */
   commits(path: string, sha: string, options?: { page?: number; signal?: AbortSignal }): Promise<FileCommits>;
+  /** What a file was called before a commit gave it its name, or null when it was new then. One question, and more only for a commit that changed over 300 files. */
+  nameBefore(path: string, sha: string, signal?: AbortSignal): Promise<string | null>;
   /** The file as a commit left it; null when it was not there. Not counted against any limit. */
   text(path: string, sha: string, signal?: AbortSignal): Promise<string | null>;
   /** The pull request that brought a commit in, and the first issue it settles. At most two questions, and often one. */
@@ -68,6 +70,9 @@ interface GitHubPlace {
   owner: string;
   repo: string;
 }
+
+/** How many lists of 300 files are gone through for one name. A commit that changed more than that says little about any of them. */
+const MOST_LISTS = 4;
 
 const RAW = "https://raw.githubusercontent.com";
 const RAW_HOST = { who: "GitHub", host: "raw.githubusercontent.com" };
@@ -113,6 +118,16 @@ export function createGitHubWhyReader({ owner, repo }: GitHubPlace, { fetch: sen
       if (!reply) throw new RepoSourceError({ code: "not_found", what: "ref" }, `${owner}/${repo} has no commit ${sha.slice(0, 7)}.`);
       if (!Array.isArray(reply.value)) throw notUnderstood("the commit list");
       return { commits: reply.value.flatMap((commit) => gitHubCommit(commit) ?? []), pages: reply.pages };
+    },
+    async nameBefore(path, sha, signal) {
+      for (let page = 1, pages = 1; page <= Math.min(pages, MOST_LISTS); page += 1) {
+        const reply = await gitHub(`${repository}/commits/${sha}${page > 1 ? `?page=${page}` : ""}`, signal);
+        if (!isObject(reply?.value) || !Array.isArray(reply.value.files)) throw notUnderstood("the files of a commit");
+        const file: unknown = reply.value.files.find((one) => isObject(one) && one.filename === path);
+        if (isObject(file)) return file.status === "renamed" && isSafeRepoPath(file.previous_filename) ? file.previous_filename : null;
+        pages = reply.pages;
+      }
+      return null;
     },
     async text(path, sha, signal) {
       return createGitHubSource({ owner, repo, ref: sha }, { fetch: send }).readText(path, signal).catch((error: unknown) => {
