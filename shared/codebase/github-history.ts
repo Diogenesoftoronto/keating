@@ -9,7 +9,7 @@ import { commitId } from "./servers.js";
 import { RepoSourceError } from "./source.js";
 import { agentAt } from "./story/accounts.js";
 import type { HistoryCommit, HistoryDiscussion } from "./story-types.js";
-import { MAX_READ, plainLine, webAddress } from "./story/text.js";
+import { MAX_READ, plainLine, plainName, webAddress } from "./story/text.js";
 
 const API = "https://api.github.com";
 const GITHUB = { who: "GitHub", host: "api.github.com" };
@@ -119,7 +119,7 @@ export function gitHubCommit(value: unknown): GitHubCommit | null {
 function personOf(person: unknown, account: unknown): { name: string; handle: string | null } {
   const agent = isObject(person) && typeof person.email === "string" ? agentAt(person.email.trim().toLowerCase()) : null;
   if (agent) return { name: agent, handle: null };
-  return { name: isObject(person) && typeof person.name === "string" ? plainLine(person.name, 100) : "", handle: isObject(account) ? handleOf(account.login) : null };
+  return { name: (isObject(person) ? plainName(person.name) : null) ?? "", handle: isObject(account) ? handleOf(account.login) : null };
 }
 
 const handleOf = (login: unknown): string | null => typeof login === "string" && /^[\w.-]{1,60}(?:\[bot\])?$/.test(login) ? login : null;

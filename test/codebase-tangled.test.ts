@@ -89,6 +89,12 @@ describe("Tangled source", () => {
     expect((await file.source.describe()).subpath).toBe("");
   });
 
+  test("keeps addresses out of the list of commits", async () => {
+    const sent = commit(SHA);
+    Object.assign(sent.json.commits[0]!, { message: "Fix it for ada@example.org", author: { name: "ada@example.org", when: "2026-01-02T03:04:05+02:00" } });
+    expect(await open({ [commits(SHA, 1)]: sent }, byId).source.listCommits!(1)).toMatchObject([{ subject: "Fix it for …", author: null }]);
+  });
+
   test("says what is missing: the account, the repository, the branch, the folder or the file", async () => {
     const said = async (target: Partial<TangledTarget>, work: (source: RepoSource) => Promise<unknown> = (source) => source.describe()) => { const { detail, message } = await failure(work(open({}, target).source)); return [detail, message]; };
     expect(await said({ owner: "nobody.example.net" })).toEqual([{ code: "not_found", what: "repository" }, "Nobody on Tangled is called nobody.example.net."]);

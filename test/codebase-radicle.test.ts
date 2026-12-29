@@ -237,6 +237,17 @@ describe("changes on Radicle", () => {
     ]);
   });
 
+  test("keeps addresses out of what a commit and a patch say", async () => {
+    const [commit, patch] = [json(`/commits/${SHA}`), json(`/patches/${TWICE}`)];
+    Object.assign(commit.commit, { summary: "Fix it for ada@example.org", description: "Reported-by: Bo <bo@example.org>", author: { name: "ada@example.org", email: "ada@example.org" } });
+    Object.assign(patch, { title: "Ask ada@example.org" });
+    patch.revisions[0].description = "Bo <bo@example.org> has seen it.";
+    const { source } = open({ [api(OAK, `/commits/${SHA}`)]: { json: commit }, [api(OAK, `/patches/${TWICE}`)]: { json: patch }, [api(OAK, `/commits?parent=${SHA}&perPage=1&page=0`)]: { json: [commit.commit] } }, { ref: SHA });
+    expect(await source.readChange!({ commit: SHA })).toMatchObject({ title: "Fix it for …", body: "Reported-by: Bo <[address removed]>", author: null });
+    expect(await source.readChange!({ pull: TWICE })).toMatchObject({ title: "Ask …", body: "Bo <[address removed]> has seen it." });
+    expect(await source.listCommits!(1)).toMatchObject([{ subject: "Fix it for …", author: null }]);
+  });
+
   test("says what is missing, and asks for the whole of a short id", async () => {
     const missing = `${"0".repeat(39)}1`;
     const said = async (change: { pull: string } | { commit: string }) => { const { detail, message } = await failure(open().source.readChange!(change)); expect(detail).toEqual({ code: "not_found", what: "ref" }); return message; };

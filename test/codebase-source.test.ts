@@ -198,6 +198,22 @@ describe("GitHub source", () => {
     expect(change.commits).toMatchObject([{ sha: recording.sha, message: "link to microgpt", parents: 1 }]);
   });
 
+  test("keeps addresses and keys out of the words of a change and of the list of commits", async () => {
+    const [sha, base, head] = ["a", "b", "c"].map((digit) => digit.repeat(40)) as [string, string, string];
+    const key = `ghp_${"a1B2".repeat(9)}`;
+    const said = `Longer words.\n\nReported-by: Bob <bob@home.example>\nkey ${key}`;
+    const commit = { sha, commit: { message: `Fix it for jane@corp.example\n\n${said}`, author: { name: "jane@corp.example", date: "2026-01-01T00:00:00Z" }, committer: { date: "2026-01-01T00:00:00Z" } }, parents: [], files: [] };
+    const source = createGitHubSource({ owner: "karpathy", repo: "micrograd", ref: sha }, { fetch: fakeFetch({
+      [`${API}/commits?sha=${sha}&per_page=3`]: { body: [commit] }, [`${API}/commits/${sha}`]: { body: commit },
+      [`${API}/pulls/7`]: { body: { title: "Ask jane@corp.example", body: said, state: "open", created_at: "2026-01-01T00:00:00Z", base: { sha: base }, head: { sha: head } } },
+      [`${API}/compare/${base}...${head}`]: { body: { merge_base_commit: { sha: base }, files: [] } },
+    }).fetch });
+    expect(await source.listCommits!(3)).toEqual([{ sha, subject: "Fix it for …", author: null, date: "2026-01-01T00:00:00Z" }]);
+    const body = "Longer words.\n\nReported-by: Bob <[address removed]>\nkey [key removed]";
+    expect(await source.readChange!({ commit: sha })).toMatchObject({ title: "Fix it for …", author: null, body });
+    expect(await source.readChange!({ pull: 7 })).toMatchObject({ title: "Ask …", body });
+  });
+
   test("a pull request keeps the last hundred of its commits, with their whole messages", async () => {
     const [base, head] = ["a", "b"].map((digit) => digit.repeat(40));
     const id = (index: number) => index.toString(16).padStart(40, "0");

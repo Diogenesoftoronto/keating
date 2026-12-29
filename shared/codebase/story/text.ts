@@ -52,6 +52,12 @@ export function plainLine(raw: string, max = MAX_TITLE): string {
   return clip(withoutPrivate(first.replace(/\s+/g, " ").slice(0, 2000)).replace(/\s+/g, " ").trim(), max);
 }
 
+/** What somebody goes by. Null when they gave nothing, or nothing but an address. */
+export function plainName(raw: unknown): string | null {
+  const name = typeof raw === "string" ? plainLine(raw, 100) : "";
+  return /[\p{L}\p{N}]/u.test(name) ? name : null;
+}
+
 export interface Sentence {
   /** Exactly as written, line breaks included. */
   text: string;

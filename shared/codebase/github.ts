@@ -7,11 +7,13 @@
 import { gitHubCommit } from "./github-history.js";
 import { compareText } from "./hash.js";
 import { encodePath, isObject, once, pause, textOf, type FetchLike, type FetchResponse, type Json } from "./http.js";
+import { cleanWords } from "./plain.js";
 import { isGitHubOwner, isGitHubRepoName, isGitRefName } from "./ref.js";
 import {
   isSafeRepoPath, isUnderSubpath, RepoSourceError,
   type RepoChange, type RepoCommit, type RepoDescription, type RepoDiffFile, type RepoFileEntry, type RepoSource,
 } from "./source.js";
+import { plainLine, plainName } from "./story/text.js";
 
 export type { FetchLike, FetchResponse };
 
@@ -64,8 +66,8 @@ function parseCommit(value: unknown): RepoCommit {
   const person = isObject(author) ? author : {};
   return {
     sha: value.sha,
-    subject: (typeof message === "string" ? message : "").split("\n")[0]!.trim(),
-    author: textOf(person.name),
+    subject: plainLine((typeof message === "string" ? message : "").split("\n")[0]!),
+    author: plainName(person.name),
     date: (isObject(committer) ? textOf(committer.date) : null) ?? textOf(person.date),
   };
 }
@@ -283,7 +285,7 @@ export function createGitHubSource(target: GitHubTarget, options: GitHubSourceOp
         const { sha, subject, author, date } = parseCommit(commit);
         const message = isObject(commit.commit) && typeof commit.commit.message === "string" ? commit.commit.message : "";
         return {
-          kind: "commit", number: null, title: subject, body: textOf(message.split("\n").slice(1).join("\n")), author, date,
+          kind: "commit", number: null, title: subject, body: textOf(cleanWords(message.split("\n").slice(1).join("\n"))), author, date,
           url: `https://github.com/${owner}/${repo}/commit/${sha}`, state: null,
           from: Array.isArray(commit.parents) ? shaOf(commit.parents[0]) : null, to: sha, ...parseDiffFiles(commit, wantedSubpath), ...parseCommits([commit]),
         };
@@ -300,7 +302,7 @@ export function createGitHubSource(target: GitHubTarget, options: GitHubSourceOp
       if (!isObject(comparison) || !from) throw invalidResponse("a comparison");
       const mergedAt = textOf(pull.merged_at);
       return {
-        kind: "pull", number, title: textOf(pull.title) ?? `Pull request ${number}`, body: textOf(pull.body),
+        kind: "pull", number, title: plainLine(textOf(pull.title) ?? "") || `Pull request ${number}`, body: textOf(cleanWords(textOf(pull.body) ?? "")),
         author: isObject(pull.user) ? textOf(pull.user.login) : null, date: mergedAt ?? textOf(pull.created_at),
         url: `https://github.com/${owner}/${repo}/pull/${number}`, state: mergedAt ? "merged" : pull.state === "closed" ? "closed" : "open",
         from, to: head, ...parseDiffFiles(comparison, wantedSubpath), ...parseCommits(comparison.commits),

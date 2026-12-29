@@ -6,9 +6,11 @@
  */
 import type { SentCommit } from "./forge-diff.js";
 import { ask, isObject, isoTime, readBytes, textOf, type FetchLike, type FetchResponse, type Json } from "./http.js";
+import { cleanWords } from "./plain.js";
 import { isDid, isTangledHandle } from "./ref.js";
 import { commitId, notUnderstood, type Server } from "./servers.js";
 import { RepoSourceError, type RepoCommit } from "./source.js";
+import { plainLine, plainName } from "./story/text.js";
 
 /** A server and the names of its methods. A knot has them under `org.tangled.git`. */
 export interface GitServer extends Server {
@@ -45,7 +47,7 @@ function parseCommit(value: unknown, server: Server): TangledCommit {
   const person = (sent: unknown) => isObject(sent) ? { name: sent.name, email: sent.email, date: sent.when } : {} as Json;
   const [author, committer] = [person(value.author), person(value.committer)];
   return {
-    sha, subject: subject.trim(), body: textOf(rest.join("\n")), author: textOf(author.name), date: isoTime(committer.date) ?? isoTime(author.date),
+    sha, subject: plainLine(subject), body: textOf(cleanWords(rest.join("\n"))), author: plainName(author.name), date: isoTime(committer.date) ?? isoTime(author.date),
     sent: { sha, message, author, committer, parents: (Array.isArray(value.parents) ? value.parents : []).flatMap((parent) => commitId(parent) ?? []) },
   };
 }
