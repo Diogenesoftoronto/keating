@@ -142,6 +142,11 @@ describe("when a seed is tired", () => {
     expect(same).toEqual(history);
   });
 
+  test("a seed that counts issues and patches and sends none is not taken to say that there are none", async () => {
+    const { history: less } = await read({ [api(OAK, ISSUES)]: { json: [] }, [api(OAK, PATCHES)]: { json: [] } });
+    expect(less.gaps.slice(-2)).toEqual(["The seed counts 14 issues and sent none of them.", "The seed counts 32 patches and sent none of them."]);
+  });
+
   test("what none of them answers is left out and said, and the rest is kept", async () => {
     const { history: less } = await read({ [api(OAK, PATCHES)]: busy, [api(OTHER, PATCHES)]: new Error("offline") });
     expect(less.commits).toHaveLength(63);

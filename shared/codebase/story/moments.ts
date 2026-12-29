@@ -23,6 +23,9 @@ const UNSEEN = 0.5;
 /** Reading every message closely takes time that a very long history does not need. */
 const MOST_READ = 700;
 
+/** Harm that was done. A regression test is none, and neither is one that never happened or is to be kept away. */
+const SERIOUS = /(?<!\b(?:no|not|never|without|any|avoid\w*|prevent\w*|against|future) (?:(?:an?|the|further|future|new|more|such|this|that) )?)\b(?:regress(?:ion|ed)(?![- ](?:tests?|testing|suites?|specs?|checks?|coverage)\b)|cve-\d|vulnerab\w*|data loss|corrupt(?:s|ed|ion)?|outage|deadlock)\b/i;
+
 /** A moment on its way, with what it is worth. */
 interface Candidate {
   kind: StoryMomentKind;
@@ -176,7 +179,7 @@ export function buildMoments(material: Material, sources: Sources, bounds: Reado
     const version = releaseIn(change, versions);
     // Something broke when a fix says so, and it weighs more when it could have cost people their data or their safety.
     const isIncident = change.kind === "bug" || change.kind === "security";
-    const isSerious = isIncident && /\b(?:regress(?:ion|ed)|cve-\d|vulnerab\w*|data loss|corrupt(?:s|ed|ion)?|outage|deadlock)\b/i.test(text);
+    const isSerious = isIncident && SERIOUS.test(text);
     const isRewrite = (change.replaced > 0.45 && change.added > 100 && change.kind !== "undo") || (/\b(?:rewr(?:ite|ote|itten)|overhaul|redesign|from scratch)\b/i.test(change.title) && size > 400);
     if (isSerious) score += 0.6;
     if (undone) { if (undone.share + change.share < 0.0001 && strength === 0) return null; score += 1.6; }
@@ -241,7 +244,8 @@ export function buildMoments(material: Material, sources: Sources, bounds: Reado
   /** How far a version is from the last one that mattered as much. */
   function sinceThen(release: ReleaseRecord, all: readonly ReleaseRecord[]): string {
     const { commits, timeOf, from, isRead } = material;
-    const before = all.filter(({ time }) => time < release.time);
+    // By its place, because two versions can come out on one day.
+    const before = all.slice(0, all.indexOf(release));
     const earlier = before.filter(({ weight }) => weight === "major").at(-1) ?? before.filter(({ weight }) => weight === "minor").at(-1);
     const since = earlier?.time ?? from;
     const isKnown = isRead(since, release.time);

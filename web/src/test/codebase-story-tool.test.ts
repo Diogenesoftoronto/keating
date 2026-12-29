@@ -72,6 +72,12 @@ describe("its people", () => {
 		expect(answer).toContain("Do not rank them");
 	});
 
+	test("an account that no commit names is not taken for another person", async () => {
+		expect(await ask({ about: "people" })).not.toContain("No commit names");
+		const apart = changed((story) => { Object.assign(story.people[0]!, { handle: null }); Object.assign(story.people[1]!, { roles: ["maintains", "reports"] }); });
+		expect(await apart({ about: "people" })).toContain("No commit names the accounts of Ovid Marsh. Each may belong to someone listed here under another name");
+	});
+
 	test("one of them is told by the part they had in things, found by id, name or account", async () => {
 		const answer = await ask({ id: "juno" });
 		expect(answer).toContain(`<turning_point id="check-first" on="2024-12-20" kind="decision">Read the configuration before anything listens</turning_point> raised`);
@@ -95,7 +101,7 @@ describe("a turning point", () => {
 		const answer = await ask({ id: "finish-answers" });
 		expect(answer).toContain("<guess>This looks like a fix: it changes how `listen` ends and adds a test.</guess>");
 		expect(answer).not.toContain("<reason>");
-		expect(await changed((story) => { story.moments[4]!.reasons = []; })({ id: "finish-answers" })).toContain("<note>Nobody wrote down why.</note>");
+		expect(await changed((story) => { story.moments[4]!.reasons = []; })({ id: "finish-answers" })).toContain("<note>Keating found no more about why than the title says.</note>");
 	});
 
 	test("a chapter and a piece of work are told in full the same way", async () => {

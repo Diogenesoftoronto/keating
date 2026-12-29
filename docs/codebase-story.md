@@ -60,7 +60,7 @@ It holds nothing else about them:
 - No e-mail addresses, not even as hashes. Git gives them, and they are dropped while its output is being read.
 - Nothing from a profile, no photograph, nothing from outside this repository, and no guess about who somebody is.
 
-A name and an account become one person only on clear evidence, such as an address that GitHub gives out for that account. Otherwise they stay two. Automated accounts and AI coding agents are recognised and named apart from people. Where somebody worked with an agent, the person is named first.
+A name and an account become one person only on clear evidence, such as an address that GitHub gives out for that account, or a name that the account spells in one word. Otherwise they stay two. Where accounts look after a repository and no commit names them, as often on Radicle and Tangled, the page and the tutor say that each may belong to somebody who is listed under another name. Automated accounts and AI coding agents are recognised and named apart from people. Where somebody worked with an agent, the person is named first.
 
 ## Questions and units
 

@@ -12,6 +12,7 @@ import { readChangelogs, readDecisions } from "./documents.js";
 import { boundsOf, findStretches, nameEras } from "./eras.js";
 import { readFoundations } from "./foundations.js";
 import { NO_FILES } from "./history.js";
+import { homeOf } from "./messages.js";
 import { buildMoments } from "./moments.js";
 import { notesByNumber } from "./notes.js";
 import { buildPulse } from "./pulse.js";
@@ -28,7 +29,7 @@ export function buildStory(index: CodebaseIndex, files: FileTexts, history: Repo
   const material = gather(index, files, history);
   const { people } = material;
   const sources = createSources({ personOf: (name, handle) => people.find(name, handle)?.id ?? null, cite: { index, files } });
-  const changelogs = readChangelogs(files);
+  const changelogs = readChangelogs(files, homeOf(index.repo));
   const decisions = readDecisions(files);
 
   const releases = findReleases(material, changelogs);

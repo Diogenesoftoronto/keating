@@ -280,6 +280,7 @@ describe("what went wrong", () => {
 	});
 
 	test("a server that does not answer is named, and nobody else is blamed for it", () => {
+		expect(failure({ code: "rate_limited", resetAt: null, authenticated: false }, "GitHub is asking visitors to slow down.", "acme/serve")).toMatchObject({ title: "GitHub is busy", retry: true });
 		const knot = failure({ code: "network", status: null, host: "knot.example.org" }, "The knot knot.example.org did not answer.", "tangled.org/bomb.sh/args");
 		expect(knot).toMatchObject({ title: "The knot knot.example.org did not answer", retry: true });
 		expect(knot.message).toContain("servers called knots");

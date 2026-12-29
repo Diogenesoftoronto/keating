@@ -3,7 +3,7 @@ import { classifyPath } from "../classify.js";
 import { stepAt, storyClock } from "../story-time.js";
 import type { HistoryActivity, HistoryCommit, HistoryDiscussion, RepositoryHistory, StoryPulse, StoryReasonKind } from "../story-types.js";
 import type { CodebaseIndex, FileTexts } from "../types.js";
-import { kindFromLabels, kindOfTitle, numbersIn, readMessage, type ReadMessage } from "./messages.js";
+import { homeOf, kindFromLabels, kindOfTitle, numbersIn, readMessage, type ReadMessage } from "./messages.js";
 import { readPeople, type People, type Someone } from "./people.js";
 import { createPlaces, followFiles, type FollowedFiles } from "./places.js";
 import { DAY, isPlausible } from "./words.js";
@@ -131,7 +131,7 @@ export function gather(index: CodebaseIndex, files: FileTexts, history: Reposito
   const early = roots.length && weeks.length ? latest(timesOf(beginnings)) : -Infinity;
   const clock = storyClock(new Date(from).toISOString(), new Date(to).toISOString());
   const timeOf = (commit: HistoryCommit) => { const time = Date.parse(commit.date); return Number.isNaN(time) ? from : Math.min(to, Math.max(from, time)); };
-  const read = commits.map(({ message }) => readMessage(message));
+  const read = commits.map(({ message }) => readMessage(message, homeOf(index.repo)));
   const material: Material = {
     index, files, history, commits, read, clock, from, to, seam, timeOf,
     activity: weeks.length ? activity : [],
@@ -152,10 +152,10 @@ export function gather(index: CodebaseIndex, files: FileTexts, history: Reposito
 }
 
 /** A pull request as a change of which only the page is known. */
-export function changeOfPage(discussion: HistoryDiscussion, people: People): Change {
+export function changeOfPage(discussion: HistoryDiscussion, { people, index }: Pick<Material, "people" | "index">): Change {
   const { number, closedAt, openedAt, labels, body, author } = discussion;
   const said = readMessage(discussion.title);
-  const { closes, mentions } = numbersIn(body);
+  const { closes, mentions } = numbersIn(body, homeOf(index.repo));
   const maker = people.find(null, author);
   return {
     commit: null, pull: String(number), discussion, title: said.title, time: Date.parse(closedAt ?? openedAt), kind: kindFromLabels(labels) ?? said.kind, isBreaking: said.isBreaking, isRoutine: said.isRoutine,
@@ -165,9 +165,10 @@ export function changeOfPage(discussion: HistoryDiscussion, people: People): Cha
 }
 
 /** Pull requests that were merged while nobody was reading. */
-function readPages({ history, changes, people, from, seam }: Material): Change[] {
+function readPages(material: Material): Change[] {
+  const { history, changes, from, seam } = material;
   const known = new Set(changes.map(({ pull }) => pull));
-  return history.discussions.filter(({ kind, state, number }) => kind === "pull" && state === "merged" && !known.has(String(number))).map((discussion) => changeOfPage(discussion, people))
+  return history.discussions.filter(({ kind, state, number }) => kind === "pull" && state === "merged" && !known.has(String(number))).map((discussion) => changeOfPage(discussion, material))
     .filter(({ time }) => time >= from && time < seam).sort((a, b) => a.time - b.time || Number(a.pull) - Number(b.pull));
 }
 
@@ -240,7 +241,7 @@ function readChanges(material: Material): Change[] {
       if (read[member]!.isBreaking) change.isBreaking = true;
     }
     // A forge that puts a request's commits on the main line as they are leaves its description out of their messages.
-    const said = [message, ...members.slice(1).map((member) => read[member]!), ...(request && became.has(commit.sha) ? [numbersIn(`${request.title}\n${request.body}`)] : [])];
+    const said = [message, ...members.slice(1).map((member) => read[member]!), ...(request && became.has(commit.sha) ? [numbersIn(`${request.title}\n${request.body}`, homeOf(index.repo))] : [])];
     /** Nothing refers to what was only written later, so such a number is one of another forge. */
     const isKnown = (number: string) => number !== pull && !(Date.parse(issues.get(number)?.openedAt ?? "") > change.time + DAY);
     change.closes = [...new Set(said.flatMap(({ closes }) => closes))].filter(isKnown);

@@ -143,8 +143,33 @@ describe("reading git's log", () => {
 });
 
 describe("the story of a small repository", () => {
-  test("tells why it exists in its makers' words", () => {
-    expect(story.purpose.map(({ text }) => text)).toEqual(["Postbox is a small job queue for web shops. It exists because sending mail while a customer waits makes every order slow.", "Shops wanted to add jobs from other languages, and could not do that through a TypeScript function."]);
+  test("tells why it exists in its makers' words", async () => {
+    const readme = "Postbox is a small job queue for web shops. It exists because sending mail while a customer waits makes every order slow.";
+    // Why one of its first abilities was added says nothing about the whole.
+    expect(story.purpose.map(({ text }) => text)).toEqual([readme]);
+    const said = async (first: string, second: string, more = "") => {
+      const { index: made, files } = await index({ ...FILES, "README.md": FILES["README.md"]! + more });
+      return buildStory(made, files, history(COMMITS.map((commit) => ({ ...commit, message: commit.sha === sha(1) ? first : commit.sha === sha(2) ? second : commit.message })))).purpose.map(({ text }) => text);
+    };
+    const linter = "Pin the linter\n\nThe goal is to stop the linter from changing its mind every week.";
+    expect(await said("Initial commit", linter)).toEqual([readme]);
+    expect(await said("Initial commit\n\nI needed a queue that runs without a database.", linter)).toEqual([readme, "I needed a queue that runs without a database."]);
+    expect(await said("Initial commit", "Add a queue\n\nThe goal of this project is to answer a customer at once.")).toEqual([readme, "The goal of this project is to answer a customer at once."]);
+    // "It" is the other project here, and the sentence that says so cannot be quoted.
+    const other = "\n## More\n\nSee [bigqueue](https://example.com/big), which holds a million jobs. It is designed to be the complete queue in one file, because that is easier to read.\n";
+    expect(await said("Initial commit", "Add a queue", other)).toEqual([readme]);
+  });
+
+  test("does not take the issue of another repository for one of its own", () => {
+    const onGitHub = { ...built.index, repo: { ...built.index.repo, kind: "github" as const, owner: "acme" } };
+    const told = (fixes: string) => buildStory(onGitHub, built.files, {
+      ...history([{ sha: sha(15), parents: [sha(14)], date: "2025-05-20T12:00:00Z", message: `Work around a stream bug\n\nFixes ${fixes}`, files: ["200 30 src/server.ts"] }, ...COMMITS]),
+      discussions: [{ kind: "issue", number: 123, title: "Orders are sent twice", body: "Every order is sent twice when the shop is slow, because the worker forgets what it has sent.", author: "zoe", url: "https://github.com/acme/postbox/issues/123", openedAt: "2024-01-01T00:00:00Z", closedAt: null, state: "closed", labels: [], comments: 9, support: 5 }],
+    });
+    for (const own of ["#123", "https://github.com/acme/postbox/issues/123", "https://github.com/Acme/Postbox/issues/123"]) expect(told(own).moments.find(({ title }) => title === "Work around a stream bug")!.problem?.source).toBe("issue:123");
+    const other = told("https://github.com/nodejs/node/issues/123");
+    expect(other.people.map(({ name }) => name)).not.toContain("zoe");
+    expect(JSON.stringify(other)).not.toContain("Orders are sent twice");
   });
 
   test("ties a problem to the change that answered it, and says who did what", () => {
@@ -173,6 +198,37 @@ describe("the story of a small repository", () => {
     expect(story.moments.map(({ title }) => title).join("\n")).not.toMatch(/prettier|Bump|^fix$/im);
     expect(moment("release-2.0")).toMatchObject({ kind: "release", date: "2024-03-10T10:05:00.000Z" });
     expect(story.moments[0]).toMatchObject({ kind: "beginning", id: "beginning", title: "The first commit" });
+  });
+
+  test("joins a name to the account that spells it, and leaves other names apart", () => {
+    const opened = (author: string) => buildStory(built.index, built.files, { ...history(), discussions: [{
+      kind: "pull", number: 21, title: "Keep jobs in order when a worker dies", body: "", author, url: "https://github.com/acme/postbox/pull/21", openedAt: "2024-02-27T10:00:00Z", closedAt: "2024-03-01T10:00:00Z", state: "merged", labels: [], comments: 0, support: 0,
+    }] }).people.map(({ name, handle }) => [name, handle]);
+    expect(opened("AdaWriter")).toContainEqual(["Ada Writer", "AdaWriter"]);
+    expect(opened("AdaWriter")).toHaveLength(3);
+    expect(opened("awriter")).toContainEqual(["Ada Writer", null]);
+    expect(opened("awriter")).toHaveLength(4);
+  });
+
+  test("says that something broke only when it did", () => {
+    const kind = (message: string) => buildStory(built.index, built.files, history([{ sha: sha(15), parents: [sha(14)], date: "2025-05-20T12:00:00Z", message, files: ["200 30 src/server.ts"] }, ...COMMITS])).moments.at(-1)!.kind;
+    expect(kind("Fix the colour of the badge\n\nThe badge was grey because the class was misspelled. Also adds a regression test so that the colour stays blue.")).toBe("fix");
+    expect(kind("Fix the name of the page\n\nThe name was misspelled because nobody read it aloud, which was never a regression.")).toBe("fix");
+    expect(kind("Fix the order of the jobs\n\nThere was a regression in 2.0 which put every job at the end, because the list was read twice.")).toBe("incident");
+  });
+
+  test("dates a version by itself and not by what led up to it, and counts from the one before", async () => {
+    const release = (tag: string, date: string, body = "") => ({ tag, title: tag, date, body, url: `https://github.com/acme/postbox/releases/tag/${tag}` });
+    const { index: made, files } = await index({ "README.md": "# Postbox\n", "src/server.ts": FILES["src/server.ts"]! });
+    const told = buildStory(made, files, { ...history(), releases: [
+      release("v3.0.0-0", "2024-11-02T10:00:00Z", "- Workers may soon share one connection\n"), release("v3.0.0", "2025-05-10T10:00:00Z", "- All workers now share one connection\n"), release("v4.0.0-0", "2025-05-12T10:00:00Z", "- Nothing is ready\n"), release("v1.0.0", "2023-04-02T10:00:00Z", "- Jobs can be added\n"),
+    ] }).moments.filter(({ kind }) => kind === "release");
+    expect(told.map(({ id, date }) => [id, date])).toEqual([["release-1.0", "2023-04-02T10:00:00.000Z"], ["release-3.0", "2025-05-10T10:00:00.000Z"]]);
+    expect(told[1]!.reasons[0]!.quotes[0]!.text).toBe("All workers now share one connection");
+    const young = buildStory(made, files, { ...history(), releases: [release("v0.3.0", "2025-05-20T09:00:00Z", "- The page now shows the waiting jobs of every shop\n"), release("v0.2.0", "2025-05-20T09:00:00Z", "- Jobs can be added over HTTP\n"), release("v0.1.0", "2023-04-02T10:00:00Z", "- Jobs can be added\n")] });
+    expect(young.moments.filter(({ kind }) => kind === "release").map(({ id, reasons }) => [id, reasons[0]?.text])).toEqual([
+      ["release-0.1", "The first version, three months and three commits after the beginning."], ["release-0.2", "It came two years and nine commits after version 0.1."], ["release-0.3", "From the notes for this version."],
+    ]);
   });
 
   test("follows a file through its renames back to where it began", () => {

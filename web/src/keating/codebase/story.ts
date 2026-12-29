@@ -169,6 +169,9 @@ export function lookup(story: CodebaseStory): StoryLookup {
 	return found;
 }
 
+/** Whether a turning point is a version that is told from its notes. They list what came with it, and seldom why. */
+export const isFromNotes = (moment: string): boolean => moment.startsWith("release-");
+
 /** The turning points that changed a part, oldest first. */
 export function momentsIn(atlas: Atlas, story: CodebaseStory, box: string): StoryMoment[] {
 	return story.moments.filter((moment) => [...moment.modules, ...moment.paths].some((path) => around(atlas, path).includes(box)));
@@ -233,6 +236,16 @@ export function peopleAround(story: CodebaseStory): { around: StoryPerson[]; ear
 	const isAround = ({ latest }: StoryPerson) => latest === null || end - Date.parse(latest) < AROUND;
 	const everyone = people(story);
 	return { around: everyone.filter(isAround), earlier: everyone.filter((person) => !isAround(person)) };
+}
+
+/**
+ * Accounts that look after it and that no commit names. Where commits carry only
+ * names, as on Radicle and Tangled, each can belong to somebody who is listed
+ * under another one.
+ */
+export function unplaced({ people }: CodebaseStory): StoryPerson[] {
+	const works = ({ roles }: StoryPerson) => roles.some((role) => role !== "maintains" && role !== "reports");
+	return people.some((person) => person.kind === "person" && person.handle === null && works(person)) ? people.filter((person) => person.handle !== null && person.roles.includes("maintains") && !works(person)) : [];
 }
 
 /**

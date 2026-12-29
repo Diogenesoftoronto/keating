@@ -56,12 +56,12 @@ const isByPeople = ({ makers }: Change) => !makers.length || makers.some(({ kind
 
 /** The changes that say what is going on now, with the open pull requests of a project that is being worked on. Oldest first. */
 function currentChanges(material: Material): Change[] {
-  const { changes, history, people, to } = material;
+  const { changes, history, to } = material;
   const own = changes.filter((change) => !change.isRoutine && change.kind !== "undo" && change.messages.length > 0 && isByPeople(change) && (!change.undoneBy || change.undoneBy.undoneBy));
   const since = (length: number) => own.filter(({ time }) => time > to - length);
   const recent = since(RECENT);
   const readAt = readTime(material);
-  const offers = isAsleep(material) ? [] : history.discussions.filter(({ kind, state }) => kind === "pull" && state === "open").map((discussion) => changeOfPage(discussion, people))
+  const offers = isAsleep(material) ? [] : history.discussions.filter(({ kind, state }) => kind === "pull" && state === "open").map((discussion) => changeOfPage(discussion, material))
     .filter((change) => !change.isRoutine && isByPeople(change) && change.time > to - RECENT && change.time <= readAt + DAY);
   return [...recent.length >= FEW ? recent : since(LONG), ...offers].sort((a, b) => a.time - b.time).slice(-MOST_COMPARED);
 }

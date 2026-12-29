@@ -391,7 +391,8 @@ export function explainFailure(error: unknown, ref: Pick<RepoRef, "forge" | "own
 		case "rate_limited": {
 			const at = detail.resetAt === null ? "in a while" : `after ${clock(detail.resetAt)}`;
 			const saved = "Repositories in the gallery, and ones you have opened before, still work.";
-			return ref.forge === "github" ? { title: "GitHub's hourly limit is used up", message: `GitHub lets one network ask 60 questions an hour without signing in. Try again ${at}. ${saved}`, retry: true }
+			// GitHub also stops whoever asks a lot at once, long before the hour is used up.
+			return ref.forge === "github" && !said.endsWith(" slow down.") ? { title: "GitHub's hourly limit is used up", message: `GitHub lets one network ask 60 questions an hour without signing in. Try again ${at}. ${saved}`, retry: true }
 				: { title: `${forge} is busy`, message: `${said} Try again ${at}. ${saved}`, retry: true };
 		}
 		case "tree_truncated":
