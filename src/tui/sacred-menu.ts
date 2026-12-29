@@ -90,6 +90,8 @@ const MIN_ROOM_BESIDE_GROUPS = { plain: 26, detailed: 46 } as const;
 /** Longer than this, a group's name would take the rows' room, and stands above them instead. */
 const MAX_GROUP_BESIDE = 16;
 const MIN_LABEL = 14;
+/** How many shortened details one shortened label is worth: a row is found by its label. */
+const CUT_LABEL = 3;
 /** A detail column narrower than this is left out, and one that would cut most of its details needs more to say anything. */
 const MIN_DETAIL = { whole: 12, cut: 24 } as const;
 
@@ -143,16 +145,27 @@ export function menuLines(rows: readonly SacredMenuRow[], options: MenuLayoutOpt
   const hints = widest(rows.map((row) => plain(row.hint)));
   // Only a label with a detail beside it has to end where the details begin.
   const detailed = rows.filter((row) => row.detail);
-  const labels = widest(detailed.map((row) => plain(`${row.lead ?? ""}${row.label}`)));
+  const labelWidths = detailed.map((row) => sacredTextWidth(plain(`${row.lead ?? ""}${row.label}`)));
+  const labels = Math.max(0, ...labelWidths);
   const detailWidths = detailed.map((row) => sacredTextWidth(plain(row.detail)));
   const details = Math.max(0, ...detailWidths);
   // One cell of air inside the bar's right end.
   const room = width - bar - MARKER - 1 - (hints > 0 ? hints + GAP : 0);
-  // Labels get what the details leave over, and half the room where both are long.
-  const labelWidth = wantsDetail ? Math.min(labels, Math.max(MIN_LABEL, Math.floor(room * 0.5), room - GAP - details)) : room;
-  const detailWidth = room - labelWidth - GAP;
-  const mostlyCut = detailWidths.filter((cells) => cells > detailWidth).length * 2 > detailWidths.length;
-  const showDetail = wantsDetail && detailWidth >= Math.min(MIN_DETAIL[mostlyCut ? "cut" : "whole"], details);
+  /** The room split after `cells` of label: what the details get, and how much of either would be shortened. */
+  const split = (cells: number) => {
+    const detailWidth = room - cells - GAP;
+    const short = detailWidths.filter((detail) => detail > detailWidth).length;
+    const showDetail = wantsDetail && detailWidth >= Math.min(MIN_DETAIL[short * 2 > detailWidths.length ? "cut" : "whole"], details);
+    // Without its details a row has the room to itself.
+    const cost = showDetail ? short + labelWidths.filter((label) => label > cells).length * CUT_LABEL : detailWidths.length;
+    return { labelWidth: cells, detailWidth, showDetail, cost };
+  };
+  // Labels get what the details leave over, and half the room where both are long. But one long label
+  // should not cost every other row its details: the column may end where a shorter label does.
+  const most = Math.min(labels, Math.max(MIN_LABEL, Math.floor(room * 0.5), room - GAP - details));
+  const { labelWidth, detailWidth, showDetail } = [...new Set(labelWidths.map((cells) => Math.max(MIN_LABEL, cells)))]
+    .filter((cells) => cells < most).sort((left, right) => right - left).map(split)
+    .reduce((best, next) => (next.cost < best.cost ? next : best), split(most));
 
   const start = bar + MARKER;
   const lines: MenuLine[] = [];

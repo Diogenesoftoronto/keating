@@ -89,6 +89,20 @@ describe("menuLines", () => {
     expect([text(first), text(second)]).toEqual(["  Automatic retry     off                      on", "  Steering messages   on                 together"]);
   });
 
+  test("does not let one long label cost every other row its words", () => {
+    const rows: SacredMenuRow[] = [...ROWS, ...ROWS, { group: "Pi", label: "/skill:adaptive-teaching", detail: "Teach" }];
+    const { lines, cut } = menuLines(rows, { width: 70, glyphMode: "unicode" });
+    expect(lines.map(text)).toContain("  Study      Review          Due cards, one at a time           3 due");
+    expect(lines.map(text)).toContain("  Pi         /skill:adapti…  Teach");
+    // The one that gave way is still told whole when it is chosen.
+    expect(cut.get(6)).toBe("/skill:adaptive-teaching");
+    // With room for all of it nothing gives way.
+    expect(menuLines(rows, { width: 84, glyphMode: "unicode" }).cut.size).toBe(0);
+    // Where labels are long as a rule they keep their half of the room.
+    const long = ["The shape of an argument", "Limits and continuity", "Entropy, counted twice"].map((label) => ({ label, detail: "a course of six short lessons on reasons" }));
+    expect(menuLines(long, { width: 52, glyphMode: "unicode" }).cut.get(0)).toBe("a course of six short lessons on reasons");
+  });
+
   test("lets a label without a detail run on where the details would stand", () => {
     const rows = [{ label: "4 cards due", detail: "Limits" }, { label: "How can two readings of one poem both be right?" }];
     const { lines, cut } = menuLines(rows, { width: menuWidth(rows), glyphMode: "unicode" });
