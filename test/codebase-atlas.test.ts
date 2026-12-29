@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import { arrange, atlasPlate, buildAtlas, linkKey, plateCaption, type Atlas, type AtlasLink } from "../shared/codebase/atlas.js";
-import { layoutPlate, PLATE_SPACE, type PlateSpace } from "../shared/codebase/atlas-layout.js";
+import { layoutPlate, PLATE_SPACE, trackBetween, type PlateSpace } from "../shared/codebase/atlas-layout.js";
 import { seededRandom } from "../shared/codebase/hash.js";
 import type { AnalysedCategory, CodebaseIndex, IndexedFile, IndexedSymbol } from "../shared/codebase/types.js";
 
@@ -69,6 +69,7 @@ describe("the boxes", () => {
       for (const node of atlas.nodes.values()) {
         if (!node.children.length) continue;
         const inside = node.children.map((id) => atlas.nodes.get(id)!);
+        if (index.files.length > 1) expect(inside.length).toBeGreaterThan(1);
         expect(inside.every((child) => child.parent === node.id)).toBe(true);
         expect(inside.flatMap((child) => child.files).sort((a, b) => a - b)).toEqual(node.files);
         expect(inside.reduce((sum, child) => sum + child.lines, 0)).toBe(node.lines);
@@ -98,6 +99,15 @@ describe("the boxes", () => {
     expect(atlas.locate("src/main/java/com/acme/serve/http").name).toBe("http");
     expect(atlas.locate("src/main/java/com/acme/serve/http/Missing.java").name).toBe("http");
     expect(atlas.locate("nowhere/at/all").id).toBe("");
+  });
+
+  test("a folder around a single file is that file", () => {
+    const atlas = buildAtlas(indexOf({ "src/config/env/load.ts": {}, "src/server.ts": {}, "src/cli/main.ts": {}, "src/cli/args.ts": {} }, {
+      modules: [{ path: "src/config", name: "config", kind: "source", purpose: "Reads the settings.", purposeSource: "doc-comment", files: 1, lines: 40, languages: [], dependsOn: [], layer: 0, keyFiles: [] }],
+    }));
+    expect(atlasPlate(atlas, "").rows.flat().map((node) => node.name).sort()).toEqual(["cli", "config/env/load.ts", "server.ts"]);
+    expect(atlas.locate("src/config")).toMatchObject({ kind: "file", path: "src/config/env/load.ts", purpose: "Reads the settings." });
+    expect(atlas.locate("src/config/env").id).toBe("src/config/env/load.ts");
   });
 
   test("a crowded folder is sorted into families by first name, with the least important files last", () => {
@@ -204,7 +214,13 @@ describe("the drawing", () => {
         expect(box.x + box.width).toBeLessThanOrEqual(width + 0.2);
         expect(box.y).toBeGreaterThanOrEqual(0);
         expect(box.y + box.height).toBeLessThanOrEqual(height + 0.2);
-        expect(box.inner.width).toBeGreaterThan(0);
+        for (const part of [box.inner, box.words]) {
+          expect(part.width).toBeGreaterThan(20);
+          expect(part.x).toBeGreaterThanOrEqual(box.x);
+          expect(part.x + part.width).toBeLessThanOrEqual(box.x + box.width + 0.2);
+          expect(part.y + part.height).toBeLessThanOrEqual(box.y + box.height + 0.2);
+        }
+        expect(box.beside ? box.words.x + box.words.width < box.inner.x : box.words.y + box.words.height <= box.inner.y).toBe(true);
         for (const other of boxes.slice(at + 1)) {
           expect(box.x + box.width < other.x || other.x + other.width < box.x || box.y + box.height < other.y || other.y + other.height < box.y).toBe(true);
         }
@@ -234,6 +250,30 @@ describe("the drawing", () => {
   });
 });
 
+describe("a track between boxes", () => {
+  test("keeps to the gaps: it crosses no box and ends where it should", () => {
+    for (const index of REPOSITORIES.slice(0, 20)) for (const plate of plates(buildAtlas(index))) {
+      const layout = layoutPlate(plate);
+      const stations = layout.boxes.map((box) => ({ x: box.x + box.width - 14, y: box.y }));
+      stations.forEach((from, at) => stations.forEach((to, other) => {
+        if (at === other) return;
+        const numbers = trackBetween(layout, from, to, at + other).match(/-?\d+(?:\.\d+)?/g)!.map(Number);
+        const points = Array.from({ length: numbers.length / 2 }, (_, position) => ({ x: numbers[position * 2]!, y: numbers[position * 2 + 1]! }));
+        expect(Math.hypot(points[0]!.x - from.x, points[0]!.y - from.y)).toBeLessThan(0.2);
+        expect(Math.hypot(points.at(-1)!.x - to.x, points.at(-1)!.y - to.y)).toBeLessThan(0.2);
+        points.slice(1).forEach((point, position) => {
+          const before = points[position]!;
+          for (const box of layout.boxes) {
+            const across = Math.max(point.x, before.x) > box.x + 0.2 && Math.min(point.x, before.x) < box.x + box.width - 0.2;
+            const down = Math.max(point.y, before.y) > box.y + 0.2 && Math.min(point.y, before.y) < box.y + box.height - 0.2;
+            expect(across && down).toBe(false);
+          }
+        });
+      }));
+    }
+  });
+});
+
 describe("the caption", () => {
   test("points out where the program starts and what everything leans on", () => {
     const index = indexOf({
@@ -241,6 +281,14 @@ describe("the caption", () => {
     });
     index.entryPoints = [{ file: index.files.findIndex((file) => file.path === "bin/main.ts"), kind: "bin", name: "serve", reason: "" }];
     expect(plateCaption(atlasPlate(buildAtlas(index), ""))).toBe("The program starts in `bin`. Everything here leans on `core`.");
+  });
+
+  test("names a part once when most of the code is where the program starts", () => {
+    const index = indexOf({ "main.ts": { lines: 900, uses: { "a.ts": ["a"] } }, "a.ts": {}, "b.ts": {} });
+    index.entryPoints = [{ file: index.files.findIndex((file) => file.path === "main.ts"), kind: "bin", name: "serve", reason: "" }];
+    expect(plateCaption(atlasPlate(buildAtlas(index), ""))).toBe("The program starts in `main.ts`, which also holds most of the code.");
+    index.entryPoints = [];
+    expect(plateCaption(atlasPlate(buildAtlas(index), ""))).toBe("Most of the code is in `main.ts`.");
   });
 
   test("says so when the parts are separate, and says nothing about one box", () => {
