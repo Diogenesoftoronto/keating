@@ -1,4 +1,4 @@
-import { arxivCopy, fromBiorxiv, fromCrossref, fromDataCite, fromEuropePmc, keysOf, paperPath, sourcePage, type PaperMeta, type PaperRef } from "../../../../shared/papers/index.js";
+import { arxivCopy, fromBiorxiv, fromCrossref, fromDataCite, fromEuropePmc, keysOf, paperPath, parsePaperRef, sourcePage, type PaperMeta, type PaperRef } from "../../../../shared/papers/index.js";
 
 /**
  * Where a paper comes from. Each service is asked by the browser itself, and
@@ -13,7 +13,7 @@ export interface FoundPaper {
 	copies: string[];
 }
 
-export type PaperProblem = "offline" | "missing" | "closed" | "unreachable" | "not_a_pdf" | "too_large" | "unreadable";
+export type PaperProblem = "offline" | "missing" | "closed" | "unreachable" | "not_a_pdf" | "too_large" | "too_long" | "unreadable" | "gone" | "ask";
 export class PaperSourceError extends Error {
 	constructor(readonly problem: PaperProblem, message: string) { super(message); }
 }
@@ -44,6 +44,12 @@ const europePmc = (query: string, asking: Asking) => ask(`https://www.ebi.ac.uk/
 const europePmcFile = (pmcid: string) => `https://europepmc.org/api/getPdf?pmcid=${pmcid}`;
 const arxivFile = (id: string, version?: number) => `https://arxiv.org/pdf/${id}${version ? `v${version}` : ""}`;
 const throughKeating = (ref: PaperRef) => `/api/papers/pdf?paper=${encodeURIComponent(paperPath(ref).slice("/papers/".length))}`;
+
+/** Where a browser can fetch a file the open index names: at its own address, unless that archive answers no other site. */
+export function reachable(url: string): string {
+	const parsed = parsePaperRef(url);
+	return parsed.ok && (parsed.ref.source === "acl" || parsed.ref.source === "biorxiv" || parsed.ref.source === "medrxiv") ? throughKeating(parsed.ref) : url;
+}
 const isPreprint = (doi: string) => /^10\.(?:1101|64898)\//.test(doi);
 
 async function preprint(doi: string, version: number | undefined, servers: ReadonlyArray<"biorxiv" | "medrxiv">, asking: Asking): Promise<FoundPaper | undefined> {

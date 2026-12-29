@@ -68,8 +68,9 @@ export function mentionReader(pages: readonly PaperPage[]): MentionReader {
   for (const reference of references) for (const name of reference.names) byName.set(name, [...(byName.get(name) ?? []), reference]);
   const written = pages.flatMap((page) => page.blocks.filter((block) => block.kind === "paragraph"));
   const count = (of: (block: Block) => number) => written.reduce((sum, block) => sum + of(block), 0);
-  const style = numbered.size <= references.length / 2 ? "names"
-    : count((block) => block.text.match(BRACKETED)?.length ?? 0) >= count((block) => block.raised?.filter((span) => isNote(block.text, span)).length ?? 0) ? "brackets" : "raised";
+  // Raised numbers also stand by the names of authors, for where they work. So a paper that uses brackets at all uses them for its sources.
+  const brackets = count((block) => block.text.match(BRACKETED)?.length ?? 0);
+  const style = numbered.size <= references.length / 2 ? "names" : brackets * 6 >= numbered.size ? "brackets" : "raised";
 
   /** The entry whose first author and year fit, and as many of the other names as possible. */
   function sourceOf(names: readonly string[], year: string, more: boolean): Reference | undefined {
