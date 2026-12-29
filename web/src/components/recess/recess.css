@@ -1427,7 +1427,6 @@ body .recess-row > button.keating-select.keating-select {
   color: var(--recess-ink);
   font: 400 0.92rem/1.45 var(--recess-ui);
   cursor: default;
-  animation: recess-fade-in 200ms ease-out both;
 }
 .recess-wind small {
   color: var(--recess-green);
@@ -1628,7 +1627,7 @@ body .recess-row > button.keating-select.keating-select {
     grid-template-columns: minmax(0, 1fr) auto auto;
     gap: 8px;
   }
-  .recess-hold { padding-inline: 14px; }
+  .recess-hold { min-width: 44px; padding-inline: 14px; }
   .recess-hold > span { display: none; }
   .recess-root select {
     font-size: 16px; /* iOS zooms below 16px; 1rem is 20.8px under the app's 130% root */
