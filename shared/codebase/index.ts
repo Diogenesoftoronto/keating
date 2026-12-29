@@ -8,13 +8,12 @@
  * path classification, the source interface with its GitHub and in-memory
  * implementations, `buildCodebaseIndex`, `analyseFile` for one file's full
  * outline, citations and quotes (`citeLines`, `checkCitation`, `verifyQuote`),
- * `buildTour`, `buildQuestions`, `diffIndexes` and `buildChangeWalkthrough` for
- * two commits, and the gallery catalogue.
+ * `buildTour`, `buildQuestions`, `searchCodebase`, `diffIndexes` and
+ * `buildChangeWalkthrough` for two commits, and the gallery catalogue.
  *
- * Landing on this branch, with these signatures:
+ * Landing on this branch, with this signature:
  *
  *   buildChangeQuestions(older: ChangeSide | undefined, newer: ChangeSide, walkthrough: ChangeWalkthrough, options?: { seed?; count? }): QuestionBank
- *   searchCodebase(index: CodebaseIndex, query: string, options?: { files?: FileTexts; limit?: number }): SearchResult[]
  */
 export * from "./types.js";
 export { analyseFile, type FileOutline } from "./analyse/index.js";
@@ -33,5 +32,6 @@ export {
   type RepoFileEntry, type RepoSource, type RepoSourceErrorDetail,
 } from "./source.js";
 export { buildQuestions, type BuildQuestionsOptions } from "./questions.js";
+export { searchCodebase, type SearchOptions } from "./search.js";
 export { buildTour, type BuildTourOptions } from "./tour.js";
 export { validateChangeWalkthrough, validateCodebaseIndex, validateCodebaseTour, validateQuestionBank } from "./validate.js";
