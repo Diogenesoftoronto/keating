@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from "react";
-import { QUESTION_KINDS, type CodebaseQuestion, type QuestionKind } from "../../../../shared/codebase/index.js";
+import { notTakenApart, QUESTION_KINDS, type CodebaseQuestion, type QuestionKind } from "../../../../shared/codebase/index.js";
 import { KeatingGlyph } from "../../design-system/glyphs";
 import { Button, Chip, EmptyState, Eyebrow, Meter, SelectField } from "../../design-system/kit";
 import { composeRound, QUESTION_KIND_LABELS, questionsFor, ROUND_SIZE } from "../../keating/codebase/practice";
@@ -42,7 +42,8 @@ export function PracticeStart({ module, onModule, start }: { module?: string; on
 	const fresh = pool.filter((question) => !progress.questions[question.id]).length;
 	const counts = useMemo(() => new Map(QUESTION_KINDS.map((kind) => [kind, questions.questions.filter((question) => question.kind === kind && (module === undefined || question.module === module)).length])), [questions, module]);
 	const modules = index.modules.filter((entry) => questions.questions.some((question) => question.module === entry.path));
-	if (!questions.questions.length) return <EmptyState heading="No questions here" glyph="quiz">Keating found too little structure in this repository to ask about it fairly. You can still read it and ask your own.</EmptyState>;
+	const unread = notTakenApart(index);
+	if (!questions.questions.length) return <EmptyState heading="No questions here" glyph="quiz">{unread ? `Most of this repository is ${unread}, which Keating cannot take apart yet, so it has nothing to check answers against.` : "Keating found too little structure in this repository to ask about it fairly."} You can still read it and ask your own.</EmptyState>;
 	return <div className="cb-start">
 		<header><Eyebrow>Practice</Eyebrow><h2>What do you know about this code?</h2>
 			<p>Every question is settled by lines in the repository, and you see them once you have answered. {tour.stops.some((stop) => progress.stops[stop.id]) ? "Rounds start with what you have read." : <>They are easier after a lesson or two of <button type="button" className="cb-link" onClick={() => show("course")}>the course</button>.</>}</p></header>

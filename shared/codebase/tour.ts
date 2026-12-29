@@ -7,7 +7,7 @@
 import { clip } from "./analyse/source-text.js";
 import { readCode } from "./analyse/index.js";
 import { describingParagraphs } from "./analyse/markdown.js";
-import { baseName, directoryOf, PROGRAMMING_LANGUAGES } from "./classify.js";
+import { baseName, directoryOf, PROGRAMMING_LANGUAGES, unreadLanguage } from "./classify.js";
 import { carriedFrom, distancesFrom } from "./graph.js";
 import { compareText, shortHash } from "./hash.js";
 import { lineAt } from "./lex.js";
@@ -181,9 +181,10 @@ function orient(project: Project): Draft | null {
   const first = stats.languages.find(({ language }) => !/^(?:css|scss|sass|less|html|xml|json|yaml|toml|markdown|restructuredtext|svg|template)$/.test(language)) ?? stats.languages[0];
   const summary = readme.summary.endsWith("…") ? readme.summary.replace(/(?<=[.!?]) [^.!?]*…$/, "") : readme.summary;
   const size = first ? `Most of it is ${languageName(first.language)}: ${plural(first.files, "file")} and ${first.lines.toLocaleString("en-US")} lines.` : "";
+  const unread = notTakenApart(index);
   return {
     kind: "orientation", file, startLine: start + 1, endLine: end + 1, title: `What ${tick(repo.name)} is for`,
-    opening: [summary && !/[.!?…]["')\]]*$/.test(summary) ? `${summary}.` : summary, size, license?.spdx ? `Anyone may use it under the ${license.spdx} licence.` : ""].filter(Boolean), closing: [],
+    opening: [summary && !/[.!?…]["')\]]*$/.test(summary) ? `${summary}.` : summary, size, unread ? `Keating cannot take ${unread} apart yet, so this tour shows only what stands around that code.` : "", license?.spdx ? `Anyone may use it under the ${license.spdx} licence.` : ""].filter(Boolean), closing: [],
   };
 }
 
@@ -191,6 +192,11 @@ const LANGUAGE_NAMES: Readonly<Record<string, string>> = {
   typescript: "TypeScript", javascript: "JavaScript", php: "PHP", csharp: "C#", cpp: "C++", html: "HTML", css: "CSS", json: "JSON", yaml: "YAML", sql: "SQL", ocaml: "OCaml", fsharp: "F#", graphql: "GraphQL", xml: "XML", scss: "SCSS",
 };
 export const languageName = (language: string) => LANGUAGE_NAMES[language] ?? language[0]!.toUpperCase() + language.slice(1);
+/** The name of the language that most of a repository is written in, when Keating cannot take that apart. */
+export function notTakenApart({ stats }: Pick<CodebaseIndex, "stats">): string | null {
+  const language = unreadLanguage(stats.languages);
+  return language && languageName(language);
+}
 
 /** Lines worth reading in the file that names a package, and the one that names it. */
 const MANIFEST_LINE = /^\s*"(?:name|description|main|module|exports|bin|scripts|start|dev|build|test|workspaces|dependencies)"\s*:|^\s*(?:name|description|version|scripts|requires-python|dependencies|gui-scripts|entry_points|packages|py_modules)\s*=|^\s*\[\[?(?!tool\.)[\w.-]+\]\]?|<(?:artifactId|name|description|module|mainClass|TargetFrameworks?|PackageId|Description)>|^(?:module|require|go) |\.(?:name|summary|description|files|executables|add_\w*dependency)\b|^(?:project|add_executable|add_library)\s*\(|^[\w./-]+\s*:(?!=)|\b(?:name|products|targets):|^\s*(?:id|application|implementation|api)\b/i;

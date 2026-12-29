@@ -104,6 +104,19 @@ describe("a repository on a forge", () => {
     expect(await run("search", "acme/jotter", "greet")).toStartWith("src/greet.ts:");
   });
 
+  test("is taken apart anew once Keating has learned more, without its files being read again", async () => {
+    const hub = madeGitHub("acme/jotter", jotter());
+    const { cwd, run } = desk({ fetch: hub.fetch });
+    const said = await run("index", "acme/jotter");
+    const cache = join(cwd, ".keating", "cache", "codebases");
+    const [name] = readdirSync(cache);
+    const held = JSON.parse(readFileSync(join(cache, name!), "utf8"));
+    writeFileSync(join(cache, name!), JSON.stringify({ ...held, index: { ...held.index, analyser: held.index.analyser - 1, readme: { ...held.index.readme, summary: "What an older Keating said." } } }));
+    hub.since();
+    expect(await run("index", "acme/jotter")).toBe(said);
+    expect(hub.since().files).toEqual([]);
+  });
+
   test("a commit named in full is read once, and a branch by its name", async () => {
     const hub = madeGitHub("acme/jotter", { ...jotter(), refs: { "v1.0": 0 } });
     const { run, clock } = desk({ fetch: hub.fetch });
@@ -499,6 +512,20 @@ describe("what cannot be done", () => {
     expect(await fault("index", empty)).toBe(`There is nothing in ${empty} that Keating can read.`);
     write(join(home, "tiny"), { "a.txt": "one line\n" });
     expect(await fault("quiz", join(home, "tiny"))).toMatch(/^There is (?:nothing|too little code) in /);
+    write(join(home, "settings-only"), { "a.json": "{}\n" });
+    expect(await fault("tour", join(home, "settings-only"))).toBe(`There is nothing in ${join(home, "settings-only")} to stop at on a tour.`);
+  });
+
+  test("says when a repository is in a language that Keating cannot take apart", async () => {
+    const folder = join(home, "game");
+    write(folder, { "README.md": "# Game\n\nA game of falling blocks.\n", ...Object.fromEntries(Array.from({ length: 6 }, (_, at) => [`src/part${at}.lua`, `local M = {}\nfunction M.run(a)\n  return a + ${at}\nend\nreturn M\n`])) });
+    const { run, fault } = desk();
+    const index = await run("index", folder);
+    expect(index).toContain("Keating cannot take Lua apart yet.");
+    // Nothing is known of what depends on what.
+    expect(index).not.toContain("What most of it depends on");
+    expect((await run("tour", folder)).replace(/\s+/g, " ")).toContain("Keating cannot take Lua apart yet, so this tour shows only what stands around that code.");
+    for (const command of ["quiz", "course"]) expect(await fault(command, folder)).toContain("Most of it is Lua, and that is not among the languages it can read yet.");
   });
 
   test("because the forge says no, is told with a way out", async () => {

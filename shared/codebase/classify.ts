@@ -47,6 +47,17 @@ export const ANALYSED_LANGUAGES = [
   "typescript", "javascript", "vue", "svelte", "astro", "python", "go", "rust", "java", "kotlin", "c", "cpp", "csharp", "ruby", "php", "swift", "shell", "markdown",
 ] as const;
 
+/** Languages that lay a page out rather than say what a program does. */
+const PAGE_LANGUAGES = /^(?:html|css|scss|less|template)$/;
+
+/** The language that a repository is mostly written in, when there is no way to take that apart: nothing is known then of what its code holds and calls. */
+export function unreadLanguage(languages: ReadonlyArray<{ language: string; lines: number }>): string | null {
+  const code = languages.filter(({ language }) => !PAGE_LANGUAGES.test(language));
+  const unread = code.filter(({ language }) => !(ANALYSED_LANGUAGES as readonly string[]).includes(language));
+  const lines = (all: typeof code) => all.reduce((sum, one) => sum + one.lines, 0);
+  return lines(unread) * 2 > lines(code) ? [...unread].sort((a, b) => b.lines - a.lines)[0]!.language : null;
+}
+
 export const PROGRAMMING_LANGUAGES: ReadonlySet<string> = new Set<string>([
   ...ANALYSED_LANGUAGES.filter((language) => language !== "markdown"),
   "template", "sql", "graphql", "protobuf", "prisma", "lua", "dart", "scala", "elixir", "erlang", "haskell",
@@ -163,7 +174,7 @@ export function languageOfShebang(text: string): string | null {
  * folders such as `examples` or `website`, the one of these that holds it. What a path below it is, its own part says.
  */
 export function homeOf(files: ReadonlyArray<{ path: string; category: FileCategory; size: number }>, subpath: string): string {
-  const code = files.filter(({ path, category }) => category === "source" && !/^(?:html|css|scss|less)$/.test(languageOfPath(path) ?? ""));
+  const code = files.filter(({ path, category }) => category === "source" && !PAGE_LANGUAGES.test(languageOfPath(path) ?? ""));
   if (!code.length || code.some(({ path }) => !isExamplePath(path, subpath))) return subpath;
   const share = new Map<string, number>();
   const below = subpath ? subpath.length + 1 : 0;

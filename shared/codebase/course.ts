@@ -19,6 +19,7 @@ import {
 import { baseName } from "./classify.js";
 import { distancesFrom } from "./graph.js";
 import { shortHash } from "./hash.js";
+import { notTakenApart } from "./tour.js";
 import type { CodebaseStory } from "./story-types.js";
 import type { CodebaseIndex, CodebaseTour, FileTexts, QuestionBank, TourStop } from "./types.js";
 
@@ -202,10 +203,11 @@ class Planner {
     const checks = new Map([...drafts].sort((a, b) => FIRST.indexOf(a.kind) - FIRST.indexOf(b.kind)).map((draft) => [draft, this.#firstSets(draft)]));
     const units = drafts.flatMap((draft) => this.#unit(draft, checks.get(draft)!) ?? []);
     this.#placeRest(units, drafts);
+    const unread = notTakenApart(this.#index);
     return {
       schemaVersion: COURSE_SCHEMA_VERSION, repo: { owner: repo.owner, name: repo.name, sha: repo.sha }, seed: this.#maker.seed,
       title: `${repo.name}, from the inside`,
-      promise: units.length ? `When you finish, you can explain how ${repo.name} works, find your way in its code, tell what a change would touch, and plan one yourself.` : `There is too little code in ${repo.name} to ask fair questions about.`,
+      promise: units.length ? `When you finish, you can explain how ${repo.name} works, find your way in its code, tell what a change would touch, and plan one yourself.` : unread ? `Most of ${repo.name} is ${unread}, which Keating cannot take apart yet. So there are no questions about it that its code could settle.` : `There is too little code in ${repo.name} to ask fair questions about.`,
       units,
     };
   }

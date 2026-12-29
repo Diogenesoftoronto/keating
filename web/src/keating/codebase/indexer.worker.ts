@@ -1,5 +1,5 @@
 import {
-	askOnce, buildChangeQuestions, buildChangeWalkthrough, buildCodebaseIndex, buildCourse, buildQuestions, buildStory, buildTour, createHistoryReader, createRepoSource, diffIndexes, RepoSourceError, storyDocuments,
+	askOnce, buildChangeQuestions, buildChangeWalkthrough, buildCodebaseIndex, buildCourse, buildQuestions, buildStory, buildTour, CODEBASE_ANALYSER_VERSION, createHistoryReader, createRepoSource, diffIndexes, RepoSourceError, storyDocuments,
 	type ChangeWalkthrough, type CodebaseCourse, type CodebaseIndex, type CodebaseStory, type CodebaseTour, type FetchLike, type IndexProgress, type LocatedRepo, type QuestionBank, type RepoChange, type RepoChangeRequest,
 	type RepoSource, type RepoSourceErrorDetail, type RepoTarget,
 } from "../../../../shared/codebase/index.js";
@@ -39,7 +39,7 @@ export interface ReviewedChange {
 
 export type IndexerRequest =
 	| { kind: "index"; target: RepoTarget }
-	/** Indexes the target again and says what changed since `older`, or answers null when it is still at the same commit. */
+	/** Indexes the target again and says what changed since `older`, or answers null when it is still at the same commit and this Keating would make the same of it. */
 	| { kind: "update"; target: RepoTarget; older: CodebaseCopy; tour: CodebaseTour; questions: QuestionBank }
 	/** Makes the course for a copy that has none yet, reading what it lacks of the source first. */
 	| { kind: "course"; target: RepoTarget; copy: CodebaseCopy; tour: CodebaseTour; questions: QuestionBank }
@@ -189,7 +189,8 @@ async function run(request: IndexerRequest): Promise<IndexerResults[keyof Indexe
 	if (request.kind === "story") return storyOf(request);
 	if (request.kind === "update") {
 		const reading = open(target);
-		if ((await reading.source.describe()).sha === request.older.index.repo.sha) return null;
+		const { analyser, repo } = request.older.index;
+		if (analyser === CODEBASE_ANALYSER_VERSION && (await reading.source.describe()).sha === repo.sha) return null;
 		const { codebase, files } = await build(reading, knownTexts(request.older));
 		const older = { index: request.older.index, files: await beforeTexts(request.older, codebase.index, target) };
 		return { codebase, walkthrough: buildChangeWalkthrough(older, { index: codebase.index, files }, { tour: request.tour, questions: request.questions }) };
