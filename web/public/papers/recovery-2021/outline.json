@@ -1,0 +1,108 @@
+{
+	"version": 1,
+	"slug": "recovery-2021",
+	"about": {
+		"who": "The RECOVERY Collaborative Group, a large body of researchers and hospital staff in the United Kingdom, coordinated at the University of Oxford. Peter Horby and Martin Landray led the writing.",
+		"why": "In the first wave, more than a quarter of the patients admitted to British hospitals with COVID-19 died. A steroid, dexamethasone, had been found to help, so other drugs that act on the immune system seemed worth testing. Azithromycin was familiar, easy to get and already widely used."
+	},
+	"sections": [
+		{
+			"title": "Summary",
+			"page": 2
+		},
+		{
+			"title": "Introduction",
+			"page": 2,
+			"says": "Says why an antibiotic might help against a viral disease, and what earlier work had left open."
+		},
+		{
+			"title": "Methods",
+			"page": 3,
+			"says": "Sets out who could join, how chance divided them, what was counted and how many patients were wanted."
+		},
+		{
+			"title": "Results",
+			"page": 6,
+			"says": "Reports what each group actually received, then deaths, the other outcomes and side effects."
+		},
+		{
+			"title": "Discussion",
+			"page": 7,
+			"says": "Explains what the results mean for the drug’s two supposed actions, what wider use would cost and where the trial is weak."
+		},
+		{
+			"title": "Notes and references",
+			"page": 8,
+			"back": true
+		}
+	],
+	"terms": [
+		{
+			"term": "macrolide",
+			"meaning": "A family of antibiotics. Azithromycin is one of them.",
+			"page": 2
+		},
+		{
+			"term": "immunomodulatory",
+			"meaning": "Changing how the immune system behaves, here by damping inflammation.",
+			"page": 2
+		},
+		{
+			"term": "platform trial",
+			"meaning": "One standing trial that tests several treatments against the same usual care, adding and dropping them over time.",
+			"page": 2
+		},
+		{
+			"term": "open-label",
+			"meaning": "Patients and hospital staff know which treatment each patient was given.",
+			"page": 2
+		},
+		{
+			"term": "allocation concealment",
+			"meaning": "Nobody can tell which group the next patient will fall into before the patient has been entered.",
+			"page": 2
+		},
+		{
+			"term": "rate ratio",
+			"meaning": "How fast an event happens in one group divided by how fast it happens in the other. A value of 1 means no difference.",
+			"page": 2
+		},
+		{
+			"term": "95% CI",
+			"meaning": "A range of values that fit the data reasonably well. A wide range means the trial has not pinned the number down.",
+			"page": 2
+		},
+		{
+			"term": "intention-to-treat",
+			"meaning": "Each patient is counted in the group chance gave them, whatever they went on to receive.",
+			"page": 2
+		}
+	],
+	"figures": [
+		{
+			"label": "Figure 1",
+			"page": 4,
+			"says": "Follow the patients from all who joined the trial to those compared here, and see who was left out and why."
+		},
+		{
+			"label": "Table 1",
+			"page": 5,
+			"says": "Check whether the two groups started alike in age, illness and need for help with breathing."
+		},
+		{
+			"label": "Figure 2",
+			"page": 5,
+			"says": "Curves of deaths over 28 days, one for each group. Watch how they run beside each other."
+		},
+		{
+			"label": "Figure 3",
+			"page": 6,
+			"says": "Each square is one kind of patient, with a line for its uncertainty. See where the lines stand against 1."
+		},
+		{
+			"label": "Table 2",
+			"page": 7,
+			"says": "Read each outcome together with its interval, not only its p value."
+		}
+	]
+}

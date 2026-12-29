@@ -1,0 +1,108 @@
+{
+	"version": 1,
+	"slug": "newton-2017",
+	"about": {
+		"who": "Philip Newton and Mahallad Miah were at Swansea University Medical School in Wales. Newton had earlier studied how research papers on higher education write about learning styles.",
+		"why": "Learning styles had been widely called a myth, in journals and in the press, and supporters had answered back. Newton's earlier work found that most research papers about them took their value for granted. The authors wanted to get past the argument and ask what university teachers actually do."
+	},
+	"sections": [
+		{
+			"title": "Abstract",
+			"page": 1
+		},
+		{
+			"title": "Introduction",
+			"page": 1,
+			"says": "Says what learning styles claim, what the evidence and earlier surveys say, which harms have been proposed and what the authors ask."
+		},
+		{
+			"title": "Materials and methods",
+			"page": 2,
+			"says": "Explains how the survey was sent round, who answered, what was asked in which order and how answers were analysed."
+		},
+		{
+			"title": "Results",
+			"page": 3,
+			"says": "Sets belief beside use, weighs the proposed harms, asks what people would do next and sorts their written comments."
+		},
+		{
+			"title": "Discussion",
+			"page": 6,
+			"says": "Asks how to read the answers, why the idea may persist, what might be a better use of effort and where the study falls short."
+		},
+		{
+			"title": "Notes and references",
+			"page": 8,
+			"back": true
+		}
+	],
+	"terms": [
+		{
+			"term": "Learning Styles",
+			"meaning": "The idea that learners fall into types, such as visual or auditory, and learn more when taught in the way that fits their type.",
+			"page": 1
+		},
+		{
+			"term": "matching",
+			"meaning": "Fitting the teaching method to a learner's diagnosed style. This is the step that is supposed to raise learning.",
+			"page": 2
+		},
+		{
+			"term": "evidence-based",
+			"meaning": "Supported by research that tested whether it works.",
+			"page": 1
+		},
+		{
+			"term": "convenience sample",
+			"meaning": "People who were easy to reach and chose to answer, not a sample drawn to represent everyone.",
+			"page": 2
+		},
+		{
+			"term": "Likert scale",
+			"meaning": "A row of answers running from strongly disagree to strongly agree.",
+			"page": 3
+		},
+		{
+			"term": "acquiescence bias",
+			"meaning": "The habit of agreeing with statements whatever they say.",
+			"page": 3
+		},
+		{
+			"term": "social desirability bias",
+			"meaning": "Answering in the way one thinks others, here the researchers, would like.",
+			"page": 7
+		},
+		{
+			"term": "backfire effect",
+			"meaning": "When trying to correct a false belief makes some people hold it more firmly or act against the aim of the correction.",
+			"page": 8
+		}
+	],
+	"figures": [
+		{
+			"label": "Figure 1",
+			"page": 4,
+			"says": "The teaching methods people had used in the past year. Note how each was described to them, then find Learning Styles."
+		},
+		{
+			"label": "Figure 2",
+			"page": 4,
+			"says": "Four questions about belief and use, side by side. Read the footnotes to see the exact words of each."
+		},
+		{
+			"label": "Figure 3",
+			"page": 5,
+			"says": "Compare the harms with one another. Also check which statements on the chart are reasons to keep using styles."
+		},
+		{
+			"label": "Table 1",
+			"page": 5,
+			"says": "Two ways of turning rankings into an order of harms. See whether they agree."
+		},
+		{
+			"label": "Figure 4",
+			"page": 6,
+			"says": "Answers before and after the evidence was shown. Compare the exact words of the two statements."
+		}
+	]
+}

@@ -247,8 +247,8 @@ describe("the patch a commit came in with", () => {
     const patches: Patch[] = [{ title: "Three together", base: 3, head: 6 }, { title: "One alone", base: 7, head: 8 }, { title: "Still open", base: 8, head: 9, status: "open" }];
     const { found, asked } = await titles({ steps: lines(9), patches }, 8, 3, 4, 5, 6, 7, 9);
     expect(found).toEqual(["One alone", null, "Three together", "Three together", "Three together", null, null]);
-    // The patches once, and the list of commits once.
-    expect(asked.map(kindOf)).toEqual(["patches?", "commits?"]);
+    // The patches once, and the list of commits once. The other two questions are when a commit was made that is not on the list.
+    expect(asked.map((url) => `${kindOf(url)}${new URL(url).searchParams.get("perPage")}`)).toEqual(["patches?100", "commits?1", "commits?1000", "commits?1"]);
   });
 
   test("a version that was put there after the merge and begins where it ends takes nothing in", async () => {
@@ -256,14 +256,57 @@ describe("the patch a commit came in with", () => {
     expect(found).toEqual(["Two together", "Two together", null]);
   });
 
-  test("of many patches, those of another time are not listed", async () => {
-    // One for every tenth hour, on two pages, and the oldest of the first page is from half a year before the last commit.
-    const patches = Array.from({ length: 160 }, (_, at): Patch => ({ title: `Patch ${at}`, base: at * 60, head: at * 60 + 1 }));
-    const steps = lines(9_600);
-    const latest = await titles({ steps, patches }, 9_599);
-    expect([latest.found, latest.asked.map(kindOf)]).toEqual([[null], ["patches?", "commits?"]]);
-    const older = await titles({ steps, patches }, 60 * 30 + 1);
-    expect([older.found, older.asked.map(kindOf)]).toEqual([["Patch 30"], ["patches?", "commits?", "commits?", "commits?", "commits?", "commits?", "patches?"].slice(-1).length ? older.asked.map(kindOf) : []]);
+  describe("in a long history, with a commit every hour and a patch every sixty", () => {
+    const patches = Array.from({ length: 160 }, (_, at): Patch => ({ title: `Patch ${at}`, base: at * 60, head: at * 60 + 5 }));
+    const made: Made = { steps: lines(9_600), patches };
+
+    test("nothing is listed for a commit that was made when all of them were merged already", async () => {
+      const { found, asked } = await titles(made, 9_599);
+      // Only when it was made.
+      expect([found, asked.map(kindOf)]).toEqual([[null], ["patches?", "commits?"]]);
+    });
+
+    test("the last one of a patch is known without a list, however long ago that was", async () => {
+      const { found, asked } = await titles(made, 1_805);
+      expect([found, asked.map(kindOf)]).toEqual([["Patch 30"], ["patches?", "commits?", "patches?"]]);
+    });
+
+    test("for another one the list begins where it must have come in, not at the end of the history", async () => {
+      const { found, asked } = await titles(made, 1_803, 1_801, 1_790);
+      expect(found).toEqual(["Patch 30", "Patch 30", null]);
+      // The first list is the one that is enough for most repositories.
+      expect(asked.filter((url) => kindOf(url) === "commits?" && url.includes("perPage=1000")).map((url) => numbers([{ sha: new URL(url).searchParams.get("parent")! }])[0])).toEqual([9_545, 3_185, 2_185]);
+      expect(asked.filter((url) => kindOf(url) === "patches?")).toHaveLength(2);
+    });
+
+    test("one from long before the patches that are looked through is said to be too far back", async () => {
+      const many = Array.from({ length: 700 }, (_, at): Patch => ({ base: 7_000 + at, head: 7_001 + at }));
+      const { reader, asked } = seeds({ steps: lines(9_600), patches: many });
+      const one = reader();
+      expect(await reasonOf(one.discussion({ sha: idOf(3), message: "Change number 3" }))).toMatchObject({ detail: { code: "too_large" }, message: expect.stringContaining("further back than Keating looks") });
+      expect(asked.map(kindOf)).toEqual(["patches?", "commits?", "patches?", "patches?", "patches?", "patches?"]);
+    });
+  });
+
+  test("a commit that is told already is not asked for again to know when it was made", async () => {
+    const { reader, asked } = seeds({ steps: lines(3), patches: [{ base: 0, head: 1 }] });
+    const one = reader();
+    const { commits } = await one.commits("a.ts", idOf(3));
+    asked.length = 0;
+    expect((await one.discussion(commits[0]!)).pull).toBeNull();
+    expect(asked.map(kindOf)).toEqual(["patches?", "commits?"]);
+  });
+
+  test("whatever the history and its patches, it is one that was merged after the commit and began before it", async () => {
+    await fc.assert(fc.asyncProperty(histories(40), fc.array(fc.tuple(fc.nat(39), fc.nat(39)), { maxLength: 6 }), fc.nat(39), async ({ steps }, ends, at) => {
+      const number = 1 + (at % steps.length);
+      const patches = ends.map(([a, b], index): Patch => ({ title: `${index}`, base: 1 + (Math.min(a, b) % steps.length), head: 1 + (Math.max(a, b) % steps.length) })).filter(({ base, head }) => base < head);
+      const { reader, history } = seeds({ steps, patches });
+      const { pull } = await reader().discussion({ sha: idOf(number), message: history.at(idOf(number))!.message });
+      const has = (from: number) => history.log(idOf(from)).some(({ sha }) => sha === idOf(number));
+      if (pull) { const { base, head } = patches.find(({ title }) => title === pull.title)!; expect([has(head), head === number || !has(base)]).toEqual([true, true]); }
+      else expect(patches.some(({ head }) => head === number)).toBe(false);
+    }), { numRuns: 150 });
   });
 
   test("a repository without merged patches is asked for no more than that", async () => {

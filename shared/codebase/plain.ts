@@ -37,8 +37,8 @@ const SCHEME = /\b(Bearer|Basic)[ \t]+[A-Za-z0-9._~+/=-]{16,}/g;
  */
 const LONG_RUN = /(?<![\w+=-]|\brad(?::(?:\/\/)?|%)|\bdid(?::plc:|%3[Aa]plc%))[\w+=-]{24,}(?![\w+=-])/g;
 
-/** Commit ids and the ids of recorded sessions are long and random too, and are not secrets. */
-const PUBLIC_ID = /^(?:[0-9a-f]{40}|[0-7][0-9A-HJKMNP-TV-Z]{25})$/;
+/** Commit ids and the ids of recorded sessions, which end in a number when a record holds several, are long and random too, and are not secrets. */
+const PUBLIC_ID = /^(?:[0-9a-f]{40}|[0-7][0-9A-HJKMNP-TV-Z]{25}(?:-\d{1,4})?)$/;
 
 /** Whether letters, capitals and digits change places as often as chance would have it. Names people choose rarely do. */
 function isRandom(run: string): boolean {

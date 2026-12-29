@@ -1,0 +1,94 @@
+{
+	"version": 1,
+	"slug": "karpicke-2016",
+	"about": {
+		"who": "Jeffrey Karpicke, Janell Blunt and Megan Smith worked in psychology at Purdue University, and Smith also at Rhode Island College. Federal education and science agencies in the United States helped pay for the work.",
+		"why": "Nearly all research on retrieval practice had used college students. Around fourth grade, children start reading in order to learn and are expected to study on their own. The few experiments with children often could not tell a gain from remembering apart from a gain from seeing the words again."
+	},
+	"sections": [
+		{
+			"title": "Opening",
+			"page": 1,
+			"says": "Sets out what a fair test of retrieval practice with children has to include, and why reading skill and speed of thought might matter."
+		},
+		{
+			"title": "Experiments 1–3",
+			"page": 3,
+			"says": "Describes the children, the word lists, the three steps of each experiment and the two tests of individual differences."
+		},
+		{
+			"title": "Results and discussion",
+			"page": 4,
+			"says": "Reports how practice went and how the final tests came out, then asks whether reading skill or speed changes the picture."
+		},
+		{
+			"title": "General discussion",
+			"page": 5,
+			"says": "Asks what the findings mean for classrooms and for two theories of why retrieval helps, and what the study cannot settle."
+		},
+		{
+			"title": "Notes and references",
+			"page": 7,
+			"back": true
+		}
+	],
+	"terms": [
+		{
+			"term": "retrieval practice",
+			"meaning": "Bringing something back from memory as a way to learn it. Here, completing a word from a clue and its first two letters.",
+			"page": 1
+		},
+		{
+			"term": "stems",
+			"meaning": "The first letters of a word with the rest left blank, such as “ba___” for banana.",
+			"page": 3
+		},
+		{
+			"term": "initial retrieval success",
+			"meaning": "The share of items a learner manages to recall while practising, before any later test.",
+			"page": 2
+		},
+		{
+			"term": "free recall",
+			"meaning": "Writing down as many of the studied words as you can, in any order, with no clues.",
+			"page": 1
+		},
+		{
+			"term": "recognition test",
+			"meaning": "Seeing words one by one and saying which were studied before and which are new.",
+			"page": 1
+		},
+		{
+			"term": "individual differences",
+			"meaning": "Ways in which learners differ from one another, here in reading comprehension and in speed of processing.",
+			"page": 1
+		},
+		{
+			"term": "covariate",
+			"meaning": "A measure, such as a reading score, that is added to an analysis so that its part in the results can be taken into account.",
+			"page": 4
+		},
+		{
+			"term": "interaction",
+			"meaning": "When the effect of one thing depends on another, as if practice helped strong readers more than weak ones.",
+			"page": 5
+		}
+	],
+	"figures": [
+		{
+			"label": "Figure 1",
+			"page": 5,
+			"says": "Compare the two conditions in each experiment. Read the note about the scale of the third panel before comparing across panels."
+		},
+		{
+			"label": "Figure 2",
+			"page": 6,
+			"says": "Go across the four quarters in each panel and watch the gap between the two bars, not only their height."
+		},
+		{
+			"label": "Figure 3",
+			"page": 6,
+			"says": "The spread of scores on the two extra tests. Ask how unlike one another these children were."
+		}
+	]
+}

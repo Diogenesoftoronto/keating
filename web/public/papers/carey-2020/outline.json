@@ -1,0 +1,119 @@
+{
+	"version": 1,
+	"slug": "carey-2020",
+	"about": {
+		"who": "Maureen A. Carey, Kevin L. Steiner and William A. Petri Jr work on infectious diseases at the University of Virginia School of Medicine. They write as readers and as mentors of students, fellows and early career faculty.",
+		"why": "A new member of a lab is often given papers and told that reading enough will bring understanding. The usual advice is to read actively and to read often. The authors point out that reading actively is itself a skill that has to be learned."
+	},
+	"sections": [
+		{
+			"title": "Introduction",
+			"page": 1,
+			"says": "Says why reading papers is hard at first, and how the ten rules are grouped."
+		},
+		{
+			"title": "Rule 1: Pick your reading goal",
+			"page": 1,
+			"says": "The first rule, with a table of example cases."
+		},
+		{
+			"title": "Rule 2: Understand the author’s goal",
+			"page": 1,
+			"says": "Turns to the writers and to the kind of article they wrote."
+		},
+		{
+			"title": "Rule 3: Ask six questions",
+			"page": 2,
+			"says": "Gives a short list of questions to carry through a paper."
+		},
+		{
+			"title": "Rule 4: Unpack each figure and table",
+			"page": 3,
+			"says": "Shows how to work through the data."
+		},
+		{
+			"title": "Rule 5: Understand the formatting intentions",
+			"page": 3,
+			"says": "Looks at what each part of a research article is meant to do."
+		},
+		{
+			"title": "Rule 6: Be critical",
+			"page": 3,
+			"says": "Asks how far to trust what you read, and your own reaction to it."
+		},
+		{
+			"title": "Rule 7: Be kind",
+			"page": 5,
+			"says": "Is about how to judge the people behind a paper, and how to speak to them."
+		},
+		{
+			"title": "Rule 8: Be ready to go the extra mile",
+			"page": 5,
+			"says": "Describes the extra work that understanding can take."
+		},
+		{
+			"title": "Rule 9: Talk about it",
+			"page": 5,
+			"says": "Suggests where and how to discuss a paper."
+		},
+		{
+			"title": "Rule 10: Build on it",
+			"page": 5,
+			"says": "Asks what you do with a paper once you have read it."
+		},
+		{
+			"title": "Notes and references",
+			"page": 6,
+			"back": true
+		}
+	],
+	"terms": [
+		{
+			"term": "active reading",
+			"meaning": "Reading with the aim of understanding: asking questions of the text as you go, not only taking it in.",
+			"page": 1
+		},
+		{
+			"term": "review article",
+			"meaning": "An article that sums up what is known about a field or problem.",
+			"page": 2
+		},
+		{
+			"term": "generalizability",
+			"meaning": "How far a finding holds beyond the cases that were studied.",
+			"page": 3
+		},
+		{
+			"term": "confounders",
+			"meaning": "Other things that differ along with what is being studied, and could explain the result instead.",
+			"page": 3
+		},
+		{
+			"term": "selection bias",
+			"meaning": "A distortion that comes from how the people or things studied were picked.",
+			"page": 3
+		},
+		{
+			"term": "self-fulfilling prophecy",
+			"meaning": "Expecting something and then acting in a way that makes it seem true.",
+			"page": 4
+		},
+		{
+			"term": "journal club",
+			"meaning": "A regular meeting where a group reads one paper and discusses it.",
+			"page": 5
+		}
+	],
+	"figures": [
+		{
+			"label": "Table 1",
+			"page": 2,
+			"says": "A handful of example cases. Find the one closest to your own."
+		},
+		{
+			"label": "Table 2",
+			"page": 4,
+			"says": "For each part of a paper, compare what it is meant to do with what you had expected of it."
+		}
+	]
+}

@@ -584,6 +584,7 @@ describe("applyTuiEffects", () => {
       abortProviderLogin: () => calls.push("abortProviderLogin"),
       setStatus: (t) => calls.push(`setStatus:${t}`),
       applyFocus: (a) => calls.push(`applyFocus:${a}`),
+      scrollTranscript: (d) => calls.push(`scrollTranscript:${d}`),
       toggleSidebar: () => calls.push("toggleSidebar"),
       showFilePicker: () => calls.push("showFilePicker"),
       completeCommand: () => calls.push("completeCommand"),
@@ -610,6 +611,7 @@ describe("applyTuiEffects", () => {
       { type: "dialog-focus", direction: "previous" },
       { type: "status", text: "hi" },
       { type: "focus-apply", area: "sidebar" },
+      { type: "transcript-scroll", direction: 1 },
       { type: "toggle-sidebar" },
       { type: "show-file-picker" },
       { type: "complete-command" },
@@ -626,7 +628,7 @@ describe("applyTuiEffects", () => {
     applyTuiEffects(effects, handlers);
     expect(calls).toEqual([
       "abortProviderLogin", "cancelDialog", "scrollDialog:-1", "moveDialogSelection:1", "focusDialog:previous", "setStatus:hi",
-      "applyFocus:sidebar", "toggleSidebar", "showFilePicker", "completeCommand", "beginLeader", "endLeader:cancel",
+      "applyFocus:sidebar", "scrollTranscript:1", "toggleSidebar", "showFilePicker", "completeCommand", "beginLeader", "endLeader:cancel",
       "paintVimMode:normal", "vimEdit:undo", "renderOnboarding", "finishOnboarding:skipped",
       "moveHomeSelection:1", "chooseHomeSelection", "invoke:palette",
     ]);

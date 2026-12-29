@@ -1,0 +1,140 @@
+{
+	"version": 1,
+	"slug": "jonas-2017",
+	"about": {
+		"who": "Eric Jonas was in electrical engineering and computer science at the University of California, Berkeley. Konrad Kording worked in rehabilitation medicine and physiology at Northwestern University in Chicago.",
+		"why": "Brains were being mapped and recorded on a new scale, and many hoped that enough data and clever algorithms would show how they process information. The authors took a cue from Yuri Lazebnik’s 2002 essay, which asked whether a biologist could fix a radio."
+	},
+	"sections": [
+		{
+			"title": "Abstract",
+			"page": 1
+		},
+		{
+			"title": "Author Summary",
+			"page": 1
+		},
+		{
+			"title": "Introduction",
+			"page": 2,
+			"says": "Presents the chip and its three games, compares it with a brain, and says what a good explanation of it would look like."
+		},
+		{
+			"title": "Results",
+			"page": 4,
+			"says": "Applies one method after another, from the wiring diagram to recordings of every transistor."
+		},
+		{
+			"title": "Discussion",
+			"page": 14,
+			"says": "Asks whether the outcome carries over to brains, and what would help."
+		},
+		{
+			"title": "Methods",
+			"page": 18,
+			"says": "Says how the chip was photographed, simulated and analysed."
+		},
+		{
+			"title": "Notes and references",
+			"page": 20,
+			"back": true
+		}
+	],
+	"terms": [
+		{
+			"term": "ground truth",
+			"meaning": "What is really the case, known independently, against which a method’s answer can be checked.",
+			"page": 1
+		},
+		{
+			"term": "connectome",
+			"meaning": "The full map of which parts connect to which.",
+			"page": 2
+		},
+		{
+			"term": "lesion",
+			"meaning": "Destroying or disabling a part to see what stops working.",
+			"page": 7
+		},
+		{
+			"term": "tuning curves",
+			"meaning": "Graphs of how active a unit is as something in the outside world, such as brightness, changes.",
+			"page": 2
+		},
+		{
+			"term": "local field potentials",
+			"meaning": "The averaged electrical activity of a small patch of brain, mixing many cells.",
+			"page": 10
+		},
+		{
+			"term": "Granger causality",
+			"meaning": "A test of whether the past of one signal helps to predict another. It is about prediction more than cause.",
+			"page": 11
+		},
+		{
+			"term": "dimensionality reduction",
+			"meaning": "Summing up thousands of signals as a few that together account for much of what they do.",
+			"page": 12
+		}
+	],
+	"figures": [
+		{
+			"label": "Figure 1",
+			"page": 5,
+			"says": "Follow how each level is built from the one below. This is the kind of answer a method should lead towards."
+		},
+		{
+			"label": "Figure 2",
+			"page": 5
+		},
+		{
+			"label": "Figure 3",
+			"page": 6
+		},
+		{
+			"label": "Figure 4",
+			"page": 7,
+			"says": "Ask what you would learn by naming a transistor after the game that fails without it."
+		},
+		{
+			"label": "Figure 5",
+			"page": 9
+		},
+		{
+			"label": "Figure 6",
+			"page": 9,
+			"says": "Look at the shape of each curve, and remember what these units are."
+		},
+		{
+			"label": "Figure 7",
+			"page": 10
+		},
+		{
+			"label": "Figure 8",
+			"page": 11,
+			"says": "Compare the patches and their spectra with what you know of brain recordings."
+		},
+		{
+			"label": "Figure 9",
+			"page": 12,
+			"says": "Check each arrow against the plan of the processor in Figure 1."
+		},
+		{
+			"label": "Figure 10",
+			"page": 13
+		},
+		{
+			"label": "Figure 11",
+			"page": 14
+		},
+		{
+			"label": "Figure 12",
+			"page": 15
+		},
+		{
+			"label": "Figure 13",
+			"page": 17,
+			"says": "Compare what is known about each box for the chip and for the brain."
+		}
+	]
+}

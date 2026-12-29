@@ -1,6 +1,6 @@
 import type { AgentTool } from "@earendil-works/pi-agent-core";
 import {
-	asShown, authorsWords, changeName, clip, FORGES, isForge, isTold, readMessage, saysMore, shortNumber, whatWasSaid, whyReview,
+	asShown, authorsWords, changeName, clip, FORGES, isForge, isTold, readMessage, saysMore, shortNumber, silenceOf, whatWasSaid, whyReview,
 	type CutQuote, type Discussion, type RepoChange, type StorySource, type WhyChange,
 } from "../../../../shared/codebase/index.js";
 import { createTool } from "../browser-tools/shared";
@@ -85,10 +85,11 @@ function everything({ commit }: WhyChange, { discussion, under, proposal, isAlon
 
 /** One change with what was said about why. A guess and a silence are named as what they are. */
 function tell(change: WhyChange, telling: Telling): string {
-	const { commit, sources, turnedDown, reasons, also, isBare } = change;
-	const { lines, path, renamed, askedWith, under, proposal, isAlone, behind } = telling;
+	const { commit, sources, turnedDown, reasons, also } = change;
+	const { lines, path, renamed, askedWith, discussion, under, proposal, isAlone, behind } = telling;
 	const said = whatWasSaid(change, { proposal, problemFirst: under !== undefined });
 	const isWhole = isAlone || !isTold(change);
+	const isUnlinked = discussion !== undefined && !discussion.pull && !discussion.issues.length;
 	// What is handed over whole need not be quoted from as well.
 	const isApart = ({ kind }: StorySource) => kind === "session" || (under?.kind === "pull" && kind === "commit");
 	const guess = reasons.find(({ basis }) => basis === "inferred");
@@ -101,8 +102,8 @@ function tell(change: WhyChange, telling: Telling): string {
 		askedWith && `<note>It was made for the same request as "${quoted(askedWith)}", which is told with that change.</note>`,
 		also.length > 0 && `<note>The same request also led to ${also.map(({ sha }) => seven(sha)).join(", ")}.</note>`,
 		guess && `<guess>${quoted(guess.text)}</guess>`,
-		!askedWith && !isTold(change) && `<note>${!isBare ? "Nothing in these words was recognised as a reason. Judge whether they give one." : behind ? "The commit has only a title." : "Nobody wrote more than a title."}${
-			behind ? ` Ask again with commit ${seven(commit.sha)} for ${behind}.` : ""}</note>`,
+		!askedWith && !isTold(change) && `<note>${change.isBare ? silenceOf(change, { discussion, under, proposal }) : "Nothing in these words was recognised as a reason. Judge whether they give one."}${
+			behind ? ` Ask again with commit ${seven(commit.sha)} for ${behind}.` : isUnlinked && !isAlone ? ` No ${proposal} or issue is linked to it.` : ""}</note>`,
 		"</change>",
 	].filter(Boolean).join("\n");
 }
@@ -118,6 +119,9 @@ export function createWhyTool({ navigator, texts, history, change, missing }: Wh
 		const pull = history!.pullNamedBy(told.commit);
 		return tell(told, { ...more, proposal, ...(discussion ? { discussion } : { behind: pull ? `what ${changeName(repo.kind, { pull })} says` : "what was said about it" }) });
 	};
+
+	/** Where more can be read about a change than was handed over. */
+	const linksTo = ({ pull, issues }: Discussion) => [pull, ...issues].flatMap((one) => one ? [`It is linked to ${one.kind === "pull" ? changeName(repo.kind, { pull: one.number }) : `issue ${shortNumber(one.number)}`}, with ${one.comments} comments: ${one.url}`] : []);
 
 	/** When none of some changes says why, the discussion behind the first of them may. The answer stands without it. */
 	const lookBehind = async (changes: readonly WhyChange[]) => {
@@ -166,14 +170,13 @@ export function createWhyTool({ navigator, texts, history, change, missing }: Wh
 		const found = find();
 		if (!found) return `${id} is not one of the changes to ${path} that were read. Ask about the file or its lines to see them.`;
 		await history!.readDiscussion(found.commit);
-		const { pull, issues } = history!.discussion(found.commit.sha)!;
-		const links = [pull, ...issues].flatMap((one) => one ? [`It is linked to ${one.kind === "pull" ? changeName(repo.kind, { pull: one.number }) : `issue ${shortNumber(one.number)}`}, with ${one.comments} comments: ${one.url}`] : []);
+		const links = linksTo(history!.discussion(found.commit.sha)!);
 		return [telling(find() ?? found, { isAlone: true }), ...(links.length ? links : [`No ${proposal} or issue is linked to it.`])].join("\n");
 	};
 
 	const aboutReview = (under: RepoChange): string => {
 		const discussion = history?.discussion(under);
-		return `Why the change under review was made:\n${tell(history?.review(under) ?? whyReview(under), { under, proposal, isAlone: true, ...(discussion ? { discussion } : {}) })}`;
+		return [`Why the change under review was made:\n${tell(history?.review(under) ?? whyReview(under), { under, proposal, isAlone: true, ...(discussion ? { discussion } : {}) })}`, ...(discussion ? linksTo(discussion) : [])].join("\n");
 	};
 
 	return createTool("why_code", `Looks up why code is there, in the words people wrote when they made it: what was asked for in a recorded session, the ${proposal}, the commit, and the problem it settled. ${

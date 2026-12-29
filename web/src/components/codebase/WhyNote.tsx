@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
 import {
-	asShown, authorsWords, changeName, FORGES, isForge, isSilent, isTold, saysMore, shortNumber, targetOf, whatWasSaid, whyReview,
-	type IndexedFile, type LocatedRepo, type RepoChange, type CutQuote, type SaidOptions, type StorySource, type ToldChange, type WhyChange,
+	asShown, authorsWords, changeName, FORGES, isForge, isSilent, isTold, saysMore, shortNumber, silenceOf, targetOf, titleOf, whatWasSaid, whyReview,
+	type Discussion as Talk, type IndexedFile, type LocatedRepo, type RepoChange, type CutQuote, type SaidOptions, type StorySource, type ToldChange, type WhyChange,
 } from "../../../../shared/codebase/index.js";
 import { KeatingGlyph } from "../../design-system/glyphs";
 import { Button } from "../../design-system/kit";
@@ -104,24 +104,22 @@ function Ask({ work, children, quiet = false }: AskProps) {
 	</div>;
 }
 
+const linkedTo = ({ pull, issues }: Talk) => [pull, ...issues].filter((one) => one !== null);
+
+/** The ways to the whole of what was said about a change. */
+function Links({ talk }: { talk: Talk }) {
+	const { repo } = useDesk();
+	return <p className="cw-links">{linkedTo(talk).map(({ kind, number, url, comments }) => <a key={url} href={url} target="_blank" rel="noreferrer">
+		{sentence(kind === "pull" ? changeName(repo.kind, { pull: number }) : `issue ${shortNumber(number)}`)}{comments > 0 && `, ${plural(comments, "comment")}`}<KeatingGlyph name="ext" size={11} label="Opens in a new tab" /></a>)}</p>;
+}
+
 /** The rest of what was written about a change: read when somebody asks, and then a way to the whole of it. */
 function Discussion({ history, change: { commit } }: { history: CodeHistory; change: WhyChange }) {
 	const { repo } = useDesk();
 	const found = history.discussion(commit.sha);
 	const pull = useMemo(() => history.pullNamedBy(commit), [history, commit]);
-	const name = (kind: "pull" | "issue", number: number | string) => kind === "pull" ? changeName(repo.kind, { pull: number }) : `issue ${shortNumber(number)}`;
-	if (!found) return <Ask quiet work={() => history.readDiscussion(commit)}>{pull ? `See what ${name("pull", pull)} says` : "See what was said about it"}</Ask>;
-	const talk = [found.pull, ...found.issues].filter((one) => one !== null);
-	if (!talk.length) return <p className="cb-faint">No {proposalOn(repo)} or issue is linked to it.</p>;
-	return <p className="cw-links">{talk.map(({ kind, number, url, comments }) => <a key={url} href={url} target="_blank" rel="noreferrer">{sentence(name(kind, number))}{comments > 0 && `, ${plural(comments, "comment")}`}<KeatingGlyph name="ext" size={11} label="Opens in a new tab" /></a>)}</p>;
-}
-
-/** What to say where there are no words to show. That nobody wrote any is said only when that is so. */
-function Silence({ history, change }: { history: CodeHistory; change: WhyChange }) {
-	const { repo } = useDesk();
-	const { pull, issues } = history.discussion(change.commit.sha) ?? { pull: null, issues: [] };
-	return <p className="cw-silence">{!change.isBare ? "Keating found no reason in what was written."
-		: `The commit says no more than that${pull || issues.length ? `, and the ${pull ? proposalOn(repo) : "issue"} was opened with only a title` : ""}.`}</p>;
+	if (!found) return <Ask quiet work={() => history.readDiscussion(commit)}>{pull ? `See what ${changeName(repo.kind, { pull })} says` : "See what was said about it"}</Ask>;
+	return linkedTo(found).length ? <Links talk={found} /> : <p className="cb-faint">No {proposalOn(repo)} or issue is linked to it.</p>;
 }
 
 interface ChangeProps extends ToldChange {
@@ -140,7 +138,7 @@ function Title({ change: { commit, title } }: { change: WhyChange }) {
 
 /** One change, who made it and when, and why, as far as anyone wrote it down. `askedWith` is the title of another one in the list, which tells the request behind both. */
 function Change({ history, change, lines, path, askedWith }: ChangeProps) {
-	const { now } = useDesk();
+	const { repo, now } = useDesk();
 	const { commit, by, also } = change;
 	return <li>
 		<p className="cw-title"><Title change={change} /></p>
@@ -149,7 +147,7 @@ function Change({ history, change, lines, path, askedWith }: ChangeProps) {
 		<Voices change={change} known={`commit:${commit.sha}`} />
 		{askedWith && <p className="cb-faint">It was made for the same request as “<CodeSpans text={askedWith} />”.</p>}
 		{also.length > 0 && <p className="cb-faint">The same request led to {plural(also.length, "other change")} to this file.</p>}
-		{!askedWith && isSilent(change) && <Silence history={history} change={change} />}
+		{!askedWith && isSilent(change) && <p className="cw-silence">{silenceOf(change, { discussion: history.discussion(commit.sha), proposal: proposalOn(repo) })}</p>}
 		<Discussion history={history} change={change} />
 	</li>;
 }
@@ -285,11 +283,14 @@ export function useReview(repo: LocatedRepo, change: RepoChange): WhyChange {
 
 /** The problem a change answers, what was asked for, and what its author says: all of it before anything about what the change did. */
 export function ReviewWhy({ change, why }: { change: RepoChange; why: WhyChange }) {
-	// What is proposed can come without the messages of its commits, and those may say why.
-	const isRead = change.kind === "commit" || change.commits !== undefined;
+	const { repo } = useDesk();
+	const discussion = useHistory(repo)?.discussion(change);
+	// Words that hold no reason Keating can find stand further down, whole. A guess is marked as one, and says that nobody wrote anything.
+	const isQuiet = isSilent(why) && why.isBare && !why.reasons.length;
 	return <div className="cw cw-review">
 		<Voices change={why} heading="h3" options={{ problemFirst: true }} />
-		{isSilent(why) && why.isBare && !why.reasons.length && isRead && <p className="cw-silence">Nobody wrote down why this was done.</p>}
+		{isQuiet && <p className="cw-silence">{silenceOf(why, { discussion, under: change, proposal: proposalOn(repo) })}</p>}
+		{isQuiet && discussion && linkedTo(discussion).length > 0 && <Links talk={discussion} />}
 	</div>;
 }
 
@@ -300,7 +301,7 @@ export function AuthorsWords({ change, why }: { change: RepoChange; why: WhyChan
 	const words = authorsWords(change.body);
 	const whole = squeezed(words);
 	const quoted = [...whatWasSaid(why).flatMap(({ quotes }) => quotes), ...why.turnedDown].map(({ text }) => squeezed(text)).filter((text) => whole.includes(text));
-	// "Fixes #12" says nothing once the issue itself is on the page.
-	if (!saysMore(quoted.reduce((left, text) => left.replace(text, ""), whole))) return null;
+	// "Fixes #12" says nothing once the issue itself is on the page, and neither does the title of a merge, which stands above.
+	if (whole === squeezed(titleOf(change)) || !saysMore(quoted.reduce((left, text) => left.replace(text, ""), whole))) return null;
 	return <details className="cw-words" open={!quoted.length}><summary><h3>Everything the author wrote</h3></summary><p className="cb-author-words">{words}</p></details>;
 }

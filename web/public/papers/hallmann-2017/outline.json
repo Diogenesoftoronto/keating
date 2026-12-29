@@ -1,0 +1,126 @@
+{
+	"version": 1,
+	"slug": "hallmann-2017",
+	"about": {
+		"who": "Caspar Hallmann and colleagues at Radboud University in Nijmegen, members of the Entomological Society Krefeld, which collected and stored the catches, and Dave Goulson of the University of Sussex.",
+		"why": "Declining insects had become a wide concern, and insects pollinate plants and feed birds and other animals. Yet the evidence came from a limited number of well-studied groups, and long records of the total weight of insects were lacking. The society had been trapping in one standard way with a lasting archive in mind."
+	},
+	"sections": [
+		{
+			"title": "Abstract",
+			"page": 1
+		},
+		{
+			"title": "Introduction",
+			"page": 1,
+			"says": "Says why insects matter and what was missing from the evidence about their decline."
+		},
+		{
+			"title": "Materials and methods",
+			"page": 2,
+			"says": "Describes the traps and the weighing, the records of weather, land and plants, and the statistical models."
+		},
+		{
+			"title": "Results",
+			"page": 10,
+			"says": "Gives the trend, then adds weather, land use and plants to see what each changes."
+		},
+		{
+			"title": "Discussion",
+			"page": 14,
+			"says": "Compares with other work, asks whether the choice of sites could mislead, and considers causes."
+		},
+		{
+			"title": "Notes and references",
+			"page": 16,
+			"back": true
+		}
+	],
+	"terms": [
+		{
+			"term": "biomass",
+			"meaning": "The weight of living things, here of all the insects caught, counted together.",
+			"page": 1
+		},
+		{
+			"term": "Malaise trap",
+			"meaning": "A tent of fine netting that flying insects run into and climb until they fall into a bottle of alcohol.",
+			"page": 1
+		},
+		{
+			"term": "entomofauna",
+			"meaning": "All the insects that live in a place.",
+			"page": 1
+		},
+		{
+			"term": "covariates",
+			"meaning": "Other measured things, such as rainfall, that are put into a model beside the one of interest.",
+			"page": 5
+		},
+		{
+			"term": "interpolation",
+			"meaning": "Estimating a value at a place or time from measurements around it.",
+			"page": 5
+		},
+		{
+			"term": "confound",
+			"meaning": "To mix in another influence, so that its effect can be taken for the one being studied.",
+			"page": 9
+		},
+		{
+			"term": "phenological shift",
+			"meaning": "A change in the time of year at which something in nature happens.",
+			"page": 12
+		},
+		{
+			"term": "Ellenberg values",
+			"meaning": "Scores given to plant species for the conditions they favour, so that the plants at a spot indicate its soil, light and moisture.",
+			"page": 6
+		}
+	],
+	"figures": [
+		{
+			"label": "Figure 1",
+			"page": 3,
+			"says": "See what a trap looks like, and how unlike the two main kinds of habitat are."
+		},
+		{
+			"label": "Table 1",
+			"page": 4,
+			"says": "Note how many places were sampled each year, and how many of them had been sampled before."
+		},
+		{
+			"label": "Table 2",
+			"page": 8
+		},
+		{
+			"label": "Table 3",
+			"page": 9
+		},
+		{
+			"label": "Table 4",
+			"page": 10,
+			"says": "Find the coefficient for the year and read it beside the others."
+		},
+		{
+			"label": "Figure 2",
+			"page": 11,
+			"says": "Above, each box is one year of catches. Below, follow the colours through the season."
+		},
+		{
+			"label": "Figure 3",
+			"page": 12,
+			"says": "Compare the start, middle and end of the season, then see when catches build up in different years."
+		},
+		{
+			"label": "Figure 4",
+			"page": 13,
+			"says": "Only places sampled in more than one year appear. Ask whether they agree with the whole set."
+		},
+		{
+			"label": "Figure 5",
+			"page": 14,
+			"says": "Each bar is what one measured change would have done on its own. Note which side of zero it falls."
+		}
+	]
+}

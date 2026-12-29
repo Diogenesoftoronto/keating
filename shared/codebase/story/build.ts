@@ -10,6 +10,7 @@ import { gather, type Material } from "./changes.js";
 import { readDirection } from "./direction.js";
 import { readChangelogs, readDecisions } from "./documents.js";
 import { boundsOf, findStretches, nameEras } from "./eras.js";
+import { readFoundations } from "./foundations.js";
 import { buildMoments } from "./moments.js";
 import { notesByNumber } from "./notes.js";
 import { buildPulse } from "./pulse.js";
@@ -59,7 +60,7 @@ export function buildStory(index: CodebaseIndex, files: FileTexts, history: Repo
     eras, moments,
     threads,
     pulse, direction,
-    foundations: [],
+    foundations: readFoundations(index, files),
     takingPart,
   };
 }

@@ -3,7 +3,7 @@ import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { CODEBASE_FILE, codebaseChoices, codebaseQuestion, codebaseReply, courseUnits, FLASK, leaningOn, lineAddress, type LandingCodebase } from "../components/landing-codebase";
 import { codebaseMap } from "../keating/codebase/map";
-import { readerPath } from "../lib/repository-address";
+import { readerPath } from "../lib/address-reader";
 
 const { index, proof, course }: LandingCodebase = JSON.parse(readFileSync(resolve(import.meta.dir, "../../public", CODEBASE_FILE.slice(1)), "utf8"));
 const map = codebaseMap(index);
@@ -45,6 +45,6 @@ it("names the course as Keating builds it from the whole repository", () => {
 });
 
 it("links to places the codebase reader opens", () => {
-  expect(readerPath("https://github.com/pallets/flask")).toEqual({ path: FLASK.address });
-  expect(readerPath(`https://github.com/pallets/flask/blob/${FLASK.commit}/src/flask/app.py#L33`)).toEqual({ path: lineAddress("src/flask/app.py", 33) });
+  expect(readerPath("repository", "https://github.com/pallets/flask")).toEqual({ path: FLASK.address });
+  expect(readerPath("repository", `https://github.com/pallets/flask/blob/${FLASK.commit}/src/flask/app.py#L33`)).toEqual({ path: lineAddress("src/flask/app.py", 33) });
 });

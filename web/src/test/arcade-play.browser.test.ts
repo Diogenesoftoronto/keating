@@ -1,4 +1,5 @@
 import { expect, test } from "bun:test";
+import { resolve } from "node:path";
 import type { GameContent } from "../keating/arcade/content";
 import { openBrowserPage } from "./fixtures/browser-page";
 
@@ -116,6 +117,9 @@ test("over a page with no chat, a miss opens the lines that settle it and is han
 		// Recess and Keating's own activities need a chat to happen in.
 		expect(await page.getByRole("list", { name: "Games" }).getByRole("heading").allTextContents()).toEqual(["Trace", "Misprint", "Bookmoth"]);
 		expect(await page.getByRole("heading", { name: "With Keating, in the chat" }).count()).toBe(0);
+		// Let the unlit bulb load, but leave the lit one offline. Each needs its own fallback.
+		await page.route("**/games/trace/cold-1.webp", (route: { fulfill(reply: object): Promise<void> }) =>
+			route.fulfill({ contentType: "image/webp", path: resolve(import.meta.dir, "../../public/games/trace/cold-1.webp") }));
 		await page.getByRole("button", { name: "Play Trace" }).first().click();
 		await page.getByRole("switch", { name: "Play against the clock" }).click();
 		await page.getByRole("button", { name: "Start" }).click();
@@ -124,9 +128,13 @@ test("over a page with no chat, a miss opens the lines that settle it and is han
 		const step = (name: string) => page.locator(".trace-node", { hasText: name });
 		const left = async (selector: string) => (await page.locator(selector).first().boundingBox()).x;
 		expect(await left(".trace-node") - await left(".trace-field")).toBeGreaterThan(8);
+		await page.locator(".trace-cold[data-ready]").waitFor();
+		expect(await page.locator(".trace-lamp svg").isVisible()).toBe(false);
 		await step("reply").click();
+		expect(await page.locator(".trace-fuses [data-blown]").count()).toBe(1);
 		for (const name of ["listen", "accept", "route", "reply"]) if (await step(name).getAttribute("aria-disabled") === null) await step(name).click();
-		await page.locator(".trace[data-phase=lit]").waitFor();
+		await page.locator(".trace-field[data-lit] .trace-lamp svg").waitFor();
+		expect(await page.locator(".trace-cold").evaluate((img: HTMLElement) => getComputedStyle(img).opacity)).toBe("0");
 		await page.keyboard.press("Escape");
 		await page.getByRole("button", { name: "Leave the game" }).click();
 

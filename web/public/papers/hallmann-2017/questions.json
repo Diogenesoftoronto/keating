@@ -1,0 +1,444 @@
+{
+	"version": 1,
+	"slug": "hallmann-2017",
+	"questions": [
+		{
+			"id": "guess",
+			"kind": "predict",
+			"question": {
+				"id": "guess",
+				"prompt": "The title gives the size of the fall. What do you expect the authors found when they tried to explain it by changes in weather, land use and nearby plants?",
+				"explanation": "Each group of measurements explained some differences between places or years, but the yearly downward trend remained. That does not mean no cause exists, only that the measured changes were not it.",
+				"level": "analysis",
+				"kind": "multiple_choice",
+				"choices": [
+					{
+						"id": "a",
+						"label": "Changes in the plants around the traps accounted for most of it"
+					},
+					{
+						"id": "b",
+						"label": "Changes in farmland and grassland accounted for most of it"
+					},
+					{
+						"id": "c",
+						"label": "Together these changes did not account for it"
+					},
+					{
+						"id": "d",
+						"label": "A warmer climate accounted for most of it"
+					}
+				],
+				"correctAnswer": "c"
+			},
+			"passages": [
+				{
+					"page": 1,
+					"quote": "changes in weather, land use, and habitat characteristics cannot explain this overall decline"
+				}
+			]
+		},
+		{
+			"id": "one-species",
+			"kind": "passage",
+			"section": 1,
+			"question": {
+				"id": "one-species",
+				"prompt": "A study finds that one kind of butterfly has halved. Why can it not tell you how insects as a whole are doing?",
+				"explanation": "A species or group may fall while others hold or rise. A measure of the whole, such as total weight, is needed to speak about the whole.",
+				"level": "comprehension",
+				"kind": "multiple_choice",
+				"choices": [
+					{
+						"id": "a",
+						"label": "Only insects caught in traps count towards the total"
+					},
+					{
+						"id": "b",
+						"label": "A single kind can hardly be counted from one year to the next"
+					},
+					{
+						"id": "c",
+						"label": "One kind can fare quite differently from the rest"
+					},
+					{
+						"id": "d",
+						"label": "Butterflies may be too light to matter for the workings of nature"
+					}
+				],
+				"correctAnswer": "c"
+			},
+			"passages": [
+				{
+					"page": 2,
+					"quote": "Declines of individual species or taxa (e.g. [7, 26]) may not reflect the general state of local entomofauna [27"
+				}
+			]
+		},
+		{
+			"id": "not-every-year",
+			"kind": "passage",
+			"section": 2,
+			"question": {
+				"id": "not-every-year",
+				"prompt": "Repeated visits would have made trends at each site easier to see. Why was trapping the same protected site year after year held to be undesirable?",
+				"explanation": "A trap that runs day and night for months removes many insects from a small reserve. The price of avoiding that is that sites and years are mixed, which the analysis then has to deal with.",
+				"level": "comprehension",
+				"kind": "multiple_choice",
+				"choices": [
+					{
+						"id": "a",
+						"label": "The reserves might change too much between one year and the next"
+					},
+					{
+						"id": "b",
+						"label": "Insects might learn to avoid a trap that returns to the same place"
+					},
+					{
+						"id": "c",
+						"label": "Trapping kills insects, which could itself thin them out"
+					},
+					{
+						"id": "d",
+						"label": "The permits allowed each site to be sampled only once"
+					}
+				],
+				"correctAnswer": "c"
+			},
+			"passages": [
+				{
+					"page": 4,
+					"quote": "Prolonged trapping across years is in the present context (protected areas) deemed undesirable, as the sampling process itself can negatively impact local insect stocks."
+				}
+			]
+		},
+		{
+			"id": "earlier-peak",
+			"kind": "passage",
+			"section": 3,
+			"question": {
+				"id": "earlier-peak",
+				"prompt": "A friend suggests that insects simply fly earlier now, so that midsummer traps miss the peak. What speaks against this?",
+				"explanation": "If the season had moved, the day by which a given share of the year’s catch was reached would have drifted earlier. It varied from year to year without drifting.",
+				"level": "comprehension",
+				"kind": "multiple_choice",
+				"choices": [
+					{
+						"id": "a",
+						"label": "Only midsummer catches were used to estimate the fall"
+					},
+					{
+						"id": "b",
+						"label": "Warmer weather made the insects fly later, not earlier"
+					},
+					{
+						"id": "c",
+						"label": "The traps were set out earlier each year to meet the peak"
+					},
+					{
+						"id": "d",
+						"label": "The dates by which catches built up showed no trend"
+					}
+				],
+				"correctAnswer": "d"
+			},
+			"passages": [
+				{
+					"page": 12,
+					"quote": "this does not appear to be the case as none of the seasonal distribution quantiles in biomass showed any temporal trend"
+				}
+			]
+		},
+		{
+			"id": "warmer",
+			"kind": "passage",
+			"section": 3,
+			"question": {
+				"id": "warmer",
+				"prompt": "The area grew warmer by half a degree over the study. Why does that fail to explain smaller catches?",
+				"explanation": "A cause has to act in the right direction. Catches were larger when it was warmer, so warming by itself should have raised them.",
+				"level": "comprehension",
+				"kind": "multiple_choice",
+				"choices": [
+					{
+						"id": "a",
+						"label": "Half a degree is too small a change to be measured at all"
+					},
+					{
+						"id": "b",
+						"label": "Temperature was only measured far away from the traps"
+					},
+					{
+						"id": "c",
+						"label": "Temperature made no difference to the weight of the catches"
+					},
+					{
+						"id": "d",
+						"label": "Warmth went with bigger catches, so it pushes the other way"
+					}
+				],
+				"correctAnswer": "d"
+			},
+			"passages": [
+				{
+					"page": 12,
+					"quote": "Insect biomass was positively related to temperature and negatively to precipitation"
+				},
+				{
+					"page": 12,
+					"quote": "either are expected to positively affected insect biomass (e.g. increased temperature)"
+				}
+			]
+		},
+		{
+			"id": "steeper",
+			"kind": "passage",
+			"section": 3,
+			"question": {
+				"id": "steeper",
+				"prompt": "Once the measured changes in weather, land and plants were built in, the yearly downward trend came out steeper, not flatter. What does that mean?",
+				"explanation": "If the changes had caused the loss, taking them into account would leave less to explain. Leaving more to explain means that, taken together, they had pushed the catches up a little.",
+				"level": "comprehension",
+				"kind": "multiple_choice",
+				"choices": [
+					{
+						"id": "a",
+						"label": "On balance those changes had been softening the fall"
+					},
+					{
+						"id": "b",
+						"label": "The measurements were too crude to tell anything at all"
+					},
+					{
+						"id": "c",
+						"label": "Those changes were in fact the main reason for the fall"
+					},
+					{
+						"id": "d",
+						"label": "The model had counted the same losses a second time"
+					}
+				],
+				"correctAnswer": "a"
+			},
+			"passages": [
+				{
+					"page": 14,
+					"quote": "suggesting that temporal developments in the considered explanatory variables counteracted biomass decline to some degree"
+				}
+			]
+		},
+		{
+			"id": "sinks",
+			"kind": "passage",
+			"section": 4,
+			"question": {
+				"id": "sinks",
+				"prompt": "How might a protected area lose insects although little inside it had changed, on the authors’ suggestion?",
+				"explanation": "The reserves are small and nearly all are surrounded by fields. Insects that stray from them may not survive or return, so the reserve keeps losing. The authors offer this as a possibility, not a finding.",
+				"level": "comprehension",
+				"kind": "multiple_choice",
+				"choices": [
+					{
+						"id": "a",
+						"label": "Farmland around it may draw off insects that leave it"
+					},
+					{
+						"id": "b",
+						"label": "Its plants may have grown too dense for insects to fly"
+					},
+					{
+						"id": "c",
+						"label": "Visitors to it may trample the places where insects breed"
+					},
+					{
+						"id": "d",
+						"label": "Fences around it may keep new insects from getting in"
+					}
+				],
+				"correctAnswer": "a"
+			},
+			"passages": [
+				{
+					"page": 15,
+					"quote": "Part of the explanation could therefore be that the protected areas (serving as insect sources) are affected and drained by the agricultural fields in the broader surroundings"
+				}
+			]
+		},
+		{
+			"id": "argument",
+			"kind": "argument",
+			"question": {
+				"id": "argument",
+				"prompt": "Put the argument of the paper in order.",
+				"explanation": "The gap in the evidence sets the measurement, the measurement gives a trend, the trend calls for explanations, and only when those fail is it right to look elsewhere.",
+				"level": "analysis",
+				"kind": "ordering",
+				"items": [
+					"As they did not account for it, causes on a larger scale or not measured remain",
+					"So the total weight of catches made in one standard way over many years was studied",
+					"Evidence of decline came from particular insects, not from insects as a whole",
+					"That weight fell sharply, also at the places sampled more than once",
+					"Weather, land use and plants were then tried as reasons for that fall"
+				],
+				"correctAnswers": [
+					"Evidence of decline came from particular insects, not from insects as a whole",
+					"So the total weight of catches made in one standard way over many years was studied",
+					"That weight fell sharply, also at the places sampled more than once",
+					"Weather, land use and plants were then tried as reasons for that fall",
+					"As they did not account for it, causes on a larger scale or not measured remain"
+				]
+			},
+			"passages": [
+				{
+					"page": 2,
+					"quote": "very few studies have monitored insect biomass over an extensive period of time"
+				},
+				{
+					"page": 4,
+					"quote": "The sampling was standardized in terms of trap construction, size and design (identical parts)"
+				},
+				{
+					"page": 10,
+					"quote": "The pattern of decline is very similar across locations that were sampled more than once"
+				},
+				{
+					"page": 15,
+					"quote": "our analysis renders two of the prime suspects, i.e. landscape [9, 18, 20] and climate change [15, 18, 21, 37], as unlikely explanatory factors"
+				},
+				{
+					"page": 15,
+					"quote": "suggests large-scale factors must be involved."
+				}
+			]
+		},
+		{
+			"id": "evidence",
+			"kind": "claims",
+			"question": {
+				"id": "evidence",
+				"prompt": "Match each claim with the evidence the paper gives for it.",
+				"explanation": "Each pair answers a separate doubt: the choice of sites, the habitat, the calendar, the surroundings, and whether there is a trend at all.",
+				"level": "comprehension",
+				"kind": "matching",
+				"itemLabel": "Claim",
+				"choiceLabel": "Evidence",
+				"uniqueMatches": true,
+				"items": [
+					"The loss is not special to one kind of habitat",
+					"A shift of the season does not explain it",
+					"Changes in surrounding land use do not account for it",
+					"The trend is not made by which sites were visited when",
+					"Allowing for a yearly fall fits the data far better"
+				],
+				"choices": [
+					{
+						"id": "a",
+						"label": "Poor sandy sites and rich grassland both show it"
+					},
+					{
+						"id": "b",
+						"label": "Without it the model scores much worse on the same catches"
+					},
+					{
+						"id": "c",
+						"label": "Sites sampled in two or more years gave a similar rate"
+					},
+					{
+						"id": "d",
+						"label": "The timing of catches through the year shows no trend"
+					},
+					{
+						"id": "e",
+						"label": "Adding them left the yearly trend about as it was"
+					}
+				],
+				"correctMatches": [
+					"a",
+					"d",
+					"e",
+					"c",
+					"b"
+				],
+				"correctAnswer": "The loss is not special to one kind of habitat:a; A shift of the season does not explain it:d; Changes in surrounding land use do not account for it:e; The trend is not made by which sites were visited when:c; Allowing for a yearly fall fits the data far better:b"
+			},
+			"passages": [
+				{
+					"page": 15,
+					"quote": "using only data from sites at which malaise traps were operating in at least two years, we estimated a rate of decline similar to using the full dataset"
+				},
+				{
+					"page": 12,
+					"quote": "Yet, the annual rate of decline was similar, suggesting that the decline is not specific to certain habitat types"
+				},
+				{
+					"page": 12,
+					"quote": "none of the seasonal distribution quantiles in biomass showed any temporal trend"
+				},
+				{
+					"page": 12,
+					"quote": "Overall, adding land use variables alone did not lead to a substantial improvement of the model fit"
+				},
+				{
+					"page": 15,
+					"quote": "our basic model (including an annual rate of decline) outperformed the null-model"
+				}
+			]
+		},
+		{
+			"id": "limits",
+			"kind": "limits",
+			"question": {
+				"id": "limits",
+				"prompt": "Which of these does the study show, and which does it leave open?",
+				"explanation": "The traps measured weight, in protected lowland areas of Germany. They did not sort it into species, and farming practices were not among the things measured.",
+				"level": "analysis",
+				"kind": "classification",
+				"itemLabel": "Statement",
+				"choiceLabel": "What it is",
+				"items": [
+					"Whether insects have declined in the same way on other continents",
+					"Which species lost the most weight",
+					"Whether pesticides or more intensive farming caused the loss",
+					"The weight of flying insects caught in these reserves fell greatly",
+					"The loss was larger in midsummer than early or late in the season"
+				],
+				"choices": [
+					{
+						"id": "a",
+						"label": "The study shows it"
+					},
+					{
+						"id": "b",
+						"label": "The study leaves it open"
+					}
+				],
+				"correctMatches": [
+					"b",
+					"b",
+					"b",
+					"a",
+					"a"
+				],
+				"correctAnswer": "Whether insects have declined in the same way on other continents:b; Which species lost the most weight:b; Whether pesticides or more intensive farming caused the loss:b; The weight of flying insects caught in these reserves fell greatly:a; The loss was larger in midsummer than early or late in the season:a"
+			},
+			"passages": [
+				{
+					"page": 15,
+					"quote": "that we could not incorporate in our analyses, may form a plausible cause."
+				},
+				{
+					"page": 15,
+					"quote": "Future investigations should look into how biomass is distributed among insect species, and how species trends contribute to the biomass decline."
+				},
+				{
+					"page": 15,
+					"quote": "our estimated biomass decline is representative for lowland protected areas in west Germany."
+				},
+				{
+					"page": 10,
+					"quote": "biomass loss was more prominent in midsummer as compared to the start and end of the season"
+				}
+			]
+		}
+	]
+}

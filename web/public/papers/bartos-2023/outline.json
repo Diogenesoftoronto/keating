@@ -1,0 +1,153 @@
+{
+	"version": 1,
+	"slug": "bartos-2023",
+	"about": {
+		"who": "František Bartoš and many co-authors, most of them in psychology at the University of Amsterdam, who did the work in their spare time. All but three of the co-authors flipped coins themselves.",
+		"why": "In 2007 Diaconis, Holmes and Montgomery argued that a tossed coin wobbles and so spends more time with its starting side up. Older collections of thousands of flips mostly did not note how each one started. One that did, with 40,000 flips by two people, was read as ambiguous."
+	},
+	"sections": [
+		{
+			"title": "Abstract",
+			"page": 1
+		},
+		{
+			"title": "Introduction",
+			"page": 2,
+			"says": "Explains why a flip follows the laws of motion, what the wobble model adds, and what earlier counts could show."
+		},
+		{
+			"title": "Methods",
+			"page": 3,
+			"says": "Says who flipped, how each flip was made and recorded, and how the data were safeguarded."
+		},
+		{
+			"title": "Analysis",
+			"page": 3,
+			"says": "Tests for two kinds of bias, then asks whether they differ between people and coins and change with practice."
+		},
+		{
+			"title": "Discussion",
+			"page": 11,
+			"says": "Weighs explanations and doubts, and works out what the result would mean for a bet."
+		},
+		{
+			"title": "Notes and references",
+			"page": 12,
+			"back": true
+		},
+		{
+			"title": "Appendix A: Prior Distributions",
+			"page": 14,
+			"says": "Sets out what was assumed before seeing the data, and why."
+		},
+		{
+			"title": "Appendix B: Prior sensitivity analysis",
+			"page": 16,
+			"says": "Checks whether other starting assumptions would change the answers."
+		},
+		{
+			"title": "Appendix C: Same-side bias variability by recruitment site",
+			"page": 19,
+			"says": "Asks whether people recruited in different ways flipped differently."
+		},
+		{
+			"title": "Appendix D: Frequentist results",
+			"page": 20,
+			"says": "Repeats the main analyses without Bayesian methods."
+		},
+		{
+			"title": "Appendix E: Audit",
+			"page": 23,
+			"says": "Describes how the videos were used to check what had been written down."
+		}
+	],
+	"terms": [
+		{
+			"term": "precession",
+			"meaning": "A wobble: the axis that the coin spins around changes direction while it is in the air.",
+			"page": 2
+		},
+		{
+			"term": "same-side bias",
+			"meaning": "A tendency to land with the same side up as before the toss.",
+			"page": 2
+		},
+		{
+			"term": "heads-tails bias",
+			"meaning": "A tendency to land on heads more often than tails, or the other way round.",
+			"page": 2
+		},
+		{
+			"term": "credible interval",
+			"meaning": "A range that holds the true value with a stated probability, given the model and what was assumed beforehand.",
+			"page": 2
+		},
+		{
+			"term": "Bayes factor",
+			"meaning": "How many times better one hypothesis predicted the data than another did.",
+			"page": 4
+		},
+		{
+			"term": "prior distribution",
+			"meaning": "What is taken to be plausible about a number before the data are seen.",
+			"page": 3
+		},
+		{
+			"term": "hierarchical model",
+			"meaning": "A model that gives each person or coin its own value and also estimates how those values spread around a common one.",
+			"page": 4
+		},
+		{
+			"term": "heterogeneity",
+			"meaning": "How much people, or coins, differ from one another in the thing measured.",
+			"page": 4
+		}
+	],
+	"figures": [
+		{
+			"label": "Table 1",
+			"page": 5,
+			"says": "Look at how many flips stand behind each person’s share before judging how unusual it is."
+		},
+		{
+			"label": "Table 2",
+			"page": 6,
+			"says": "See how unevenly the flips are spread over the coins."
+		},
+		{
+			"label": "Figure 1",
+			"page": 7,
+			"says": "Each dot in the top panel is one person. See where the dots lie beside the line for no bias and the model’s prediction."
+		},
+		{
+			"label": "Figure 2",
+			"page": 8,
+			"says": "Now each dot is a coin. Compare how far coins scatter with how far people scatter in Figure 1."
+		},
+		{
+			"label": "Figure 3",
+			"page": 9,
+			"says": "Follow the line as the number of flips grows, and note how wide the band becomes to the right."
+		},
+		{
+			"label": "Figure 4",
+			"page": 17
+		},
+		{
+			"label": "Figure 5",
+			"page": 18
+		},
+		{
+			"label": "Figure 6",
+			"page": 20
+		},
+		{
+			"label": "Figure 7",
+			"page": 22
+		},
+		{
+			"label": "Figure 8",
+			"page": 22
+		}
+	]
+}

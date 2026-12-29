@@ -8,12 +8,7 @@ priv fn cases(name: str) -> std.json.Value needs { std.sys.Fs } {
     std.json.Value.parse(text) ?? .Null
 }
 
-/// A field of a case, `Null` when it has none.
-priv fn field(value: std.json.Value, name: str) -> std.json.Value {
-    if value.get_view(name) is .Some(found) { found.to_owned() } else { .Null }
-}
-
-priv fn text_of(value: std.json.Value, name: str) -> str { field(value, name).as_str() ?? "" }
+priv fn text_of(value: std.json.Value, name: str) -> str { field_of(value, name).as_str() ?? "" }
 
 /// The text or the texts that a recipe describes.
 priv fn joined(value: std.json.Value) -> str { (std.json.Value.parse(expand(value)) ?? .Null).as_str() ?? "" }
@@ -110,12 +105,12 @@ test "texts from the raw channel" {
         let all = cases("channel")
         let key = text_of(all, "key")
         let problems: Vec<str> = []
-        let list = field(all, "cases")
+        let list = field_of(all, "cases")
         assert list.len() > 0
         for i in 0..list.len() {
             let item = list.at_view(i) ?? NO_VALUE
             let text = text_of(item, "text").replace("{key}", key)
-            let expected = field(item, "request")
+            let expected = field_of(item, "request")
             let request = read_request(text, key)
             let right = match request {
                 .None => expected.is_null(),
@@ -138,12 +133,12 @@ test "texts from the raw channel" {
 
 test "size and shape of a request" {
     provide { std.sys.SystemFs } {
-        let list = field(cases("payloads"), "cases")
+        let list = field_of(cases("payloads"), "cases")
         assert list.len() > 0
         let problems: Vec<str> = []
         for i in 0..list.len() {
             let item = list.at_view(i) ?? NO_VALUE
-            let text = expand(field(item, "value"))
+            let text = expand(field_of(item, "value"))
             let tally = Tally {}
             let error = try {
                 tally.count(std.json.Value.parse(text)?, 0)?
@@ -161,15 +156,15 @@ test "size and shape of a request" {
 test "request ids that were used before" {
     provide { std.sys.SystemFs } {
         let all = cases("request-ids")
-        assert field(all, "limit").as_u64() == .Some(REMEMBERED_IDS)
-        let list = field(all, "cases")
+        assert field_of(all, "limit").as_u64() == .Some(REMEMBERED_IDS)
+        let list = field_of(all, "cases")
         assert list.len() > 0
         for i in 0..list.len() {
             let item = list.at_view(i) ?? NO_VALUE
-            let used = UsedIds.new(field(item, "limit").as_u64() ?? 0)
-            let ids = field(item, "ids")
+            let used = UsedIds.new(field_of(item, "limit").as_u64() ?? 0)
+            let ids = field_of(item, "ids")
             for n in 0..ids.len() {
-                let fresh = (field(item, "fresh").at_view(n) ?? NO_VALUE).as_bool()
+                let fresh = (field_of(item, "fresh").at_view(n) ?? NO_VALUE).as_bool()
                 assert fresh == .Some(used.claim((ids.at_view(n) ?? NO_VALUE).as_str() ?? ""))
             }
         }
@@ -179,18 +174,18 @@ test "request ids that were used before" {
 test "what the page may ask of the store" {
     provide { std.sys.SystemFs } {
         let all = cases("store-requests")
-        assert text_of(field(all, "failure"), "message") == STORE_FAILED
-        let list = field(all, "cases")
+        assert text_of(field_of(all, "failure"), "message") == STORE_FAILED
+        let list = field_of(all, "cases")
         assert list.len() > 0
         let problems: Vec<str> = []
         for i in 0..list.len() {
             let item = list.at_view(i) ?? NO_VALUE
             let params = if item.get_view("params") is .Some(given) { ",\"params\":${expand(given)}" } else { "" }
-            let text = "k{\"id\":\"case-$i\",\"bridge\":\"p2p\",\"method\":${expand(field(item, "method"))}$params}"
+            let text = "k{\"id\":\"case-$i\",\"bridge\":\"p2p\",\"method\":${expand(field_of(item, "method"))}$params}"
             let .Some(request) = read_request(text, "k") else { problems.push("not read: ${short(text)}"); continue }
             let (reached, error) = try { (store_call(request)?, "") } catch { Refused { message } => (HostCall { method: "", params: "" }, message) }
             if error != text_of(item, "error") { problems.push("${short(text)}: $error") }
-            let expected = expand(field(item, "call"))
+            let expected = expand(field_of(item, "call"))
             let actual = if error.is_empty() { positional(reached) } else { "null" }
             if !same(std.json.Value.parse(actual) ?? .Null, std.json.Value.parse(expected) ?? .Null, true) { problems.push("${short(text)}: reached ${short(actual)}") }
         }
@@ -224,7 +219,7 @@ test "where an address may go" {
         let origin = text_of(all, "appOrigin")
         let problems: Vec<str> = []
         for kind in ["navigate", "newWindow"] {
-            let list = field(all, kind)
+            let list = field_of(all, kind)
             assert list.len() > 0
             for i in 0..list.len() {
                 let item = list.at_view(i) ?? NO_VALUE
@@ -246,21 +241,21 @@ test "what a page may use" {
     provide { std.sys.SystemFs } {
         let all = cases("permissions")
         let origin = text_of(all, "appOrigin")
-        let list = field(all, "cases")
+        let list = field_of(all, "cases")
         assert list.len() > 0
         let problems: Vec<str> = []
         for i in 0..list.len() {
             let item = list.at_view(i) ?? NO_VALUE
             // Neither another window nor a request from a child frame reaches this rule: there is one window,
-            // and WebKit refuses the frames. test/frames.mjs shows that in the real web view.
-            if field(item, "mainFrame").as_bool() != .Some(true) || field(item, "ownWindow").as_bool() != .Some(true) { continue }
+            // and WebKit refuses the frames. test/window.test.mjs shows that in the real web view.
+            if field_of(item, "mainFrame").as_bool() != .Some(true) || field_of(item, "ownWindow").as_bool() != .Some(true) { continue }
             let wants: u32 = 0
-            let media = field(item, "media")
+            let media = field_of(item, "media")
             for n in 0..media.len() {
                 wants = wants | match (media.at_view(n) ?? NO_VALUE).as_str() ?? "" { "audio" => 1, "video" => 2, _ => 8 }
             }
             if text_of(item, "permission") != "media" { wants = wants | 8 }
-            if field(item, "allow").as_bool() != .Some(may_use(text_of(item, "origin"), wants, origin)) { problems.push(item.encode()) }
+            if field_of(item, "allow").as_bool() != .Some(may_use(text_of(item, "origin"), wants, origin)) { problems.push(item.encode()) }
         }
         expect_none(problems)
     }
@@ -269,5 +264,5 @@ test "what a page may use" {
 test "the rules for documents name the app's own server only" {
     let rules = std.json.Value.parse(document_rules("http://127.0.0.1:43117"))?
     assert rules.len() == 2
-    assert text_of(field(rules.at_view(1) ?? NO_VALUE, "trigger"), "url-filter") == "^http://127\\.0\\.0\\.1:43117/"
+    assert text_of(field_of(rules.at_view(1) ?? NO_VALUE, "trigger"), "url-filter") == "^http://127\\.0\\.0\\.1:43117/"
 }

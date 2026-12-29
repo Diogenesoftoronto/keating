@@ -1,0 +1,428 @@
+{
+	"version": 1,
+	"slug": "prior-2008",
+	"questions": [
+		{
+			"id": "guess",
+			"kind": "predict",
+			"question": {
+				"id": "guess",
+				"prompt": "Five magpies were marked on the throat and tested with and without a mirror. In how many do you expect the mirror to have drawn them to the mark?",
+				"explanation": "Gerti and Goldie went for the mark far more when a mirror made it visible. Schatzi did so once on first meeting it, but not reliably later. The other two did not, which is in line with chimpanzees.",
+				"level": "analysis",
+				"kind": "multiple_choice",
+				"choices": [
+					{
+						"id": "a",
+						"label": "Clearly in one, and only after much training"
+					},
+					{
+						"id": "b",
+						"label": "Clearly in four, with nothing at all in the fifth"
+					},
+					{
+						"id": "c",
+						"label": "Clearly in all five, after some days of mirrors"
+					},
+					{
+						"id": "d",
+						"label": "Clearly in two, with weaker signs in a third"
+					}
+				],
+				"correctAnswer": "d"
+			},
+			"passages": [
+				{
+					"page": 3,
+					"quote": "in two of the birds, Gerti and Goldie, was significantly higher in the critical mirror and mark condition than in the other conditions."
+				},
+				{
+					"page": 5,
+					"quote": "The subject Schatzi, which had shown spontaneous mark-directed behavior during an earlier exposure, showed no significant mark-directed behavior in this series of tests"
+				}
+			]
+		},
+		{
+			"id": "signs",
+			"kind": "passage",
+			"section": 1,
+			"question": {
+				"id": "signs",
+				"prompt": "Before any marking, which behaviour at a mirror would most suggest that a bird may be seeing itself in it?",
+				"explanation": "Moving and watching can test how closely the image is tied to one’s own movement. Fighting and courting treat the image as another bird.",
+				"level": "comprehension",
+				"kind": "multiple_choice",
+				"choices": [
+					{
+						"id": "a",
+						"label": "Jumping at the image with its wings spread as if to fight"
+					},
+					{
+						"id": "b",
+						"label": "Bringing small objects and posing with them as if courting"
+					},
+					{
+						"id": "c",
+						"label": "Swaying to and fro while watching whether the image follows"
+					},
+					{
+						"id": "d",
+						"label": "Spending its time in the part of the cage without a mirror"
+					}
+				],
+				"correctAnswer": "c"
+			},
+			"passages": [
+				{
+					"page": 2,
+					"quote": "they move back and forth in front of the mirror, and this might indicate that they check to which degree the mirror image is coupled to their own movement."
+				}
+			]
+		},
+		{
+			"id": "black",
+			"kind": "passage",
+			"section": 1,
+			"question": {
+				"id": "black",
+				"prompt": "Suppose a bird scratched at its throat just as much with a black sticker as with a yellow one. What would that suggest?",
+				"explanation": "The black sticker is handled and feels the same but can hardly be seen on black feathers. If it draws as much scratching, the feel or the handling would explain the result, and the mirror would prove nothing.",
+				"level": "comprehension",
+				"kind": "multiple_choice",
+				"choices": [
+					{
+						"id": "a",
+						"label": "The mirror works as well for dark marks as for bright ones"
+					},
+					{
+						"id": "b",
+						"label": "The bird prefers to remove dark things from its feathers"
+					},
+					{
+						"id": "c",
+						"label": "The bird knows that both stickers are on its own body"
+					},
+					{
+						"id": "d",
+						"label": "Something other than the sight of a mark is setting it off"
+					}
+				],
+				"correctAnswer": "d"
+			},
+			"passages": [
+				{
+					"page": 2,
+					"quote": "Handling and somesthetic input was thus identical for all marks, but the black mark was practically not visible on the black feathers of the throat."
+				}
+			]
+		},
+		{
+			"id": "share",
+			"kind": "passage",
+			"section": 2,
+			"question": {
+				"id": "share",
+				"prompt": "Say a mirror made a bird so restless that it touched itself twice as often everywhere, throat included. What would the throat’s share of touches do?",
+				"explanation": "A share rises only when the marked place gains on the rest. That is why the authors use it: general excitement cannot produce the effect.",
+				"level": "comprehension",
+				"kind": "multiple_choice",
+				"choices": [
+					{
+						"id": "a",
+						"label": "Stay the same, as every part rose by as much"
+					},
+					{
+						"id": "b",
+						"label": "Halve, as other parts took up the extra touches"
+					},
+					{
+						"id": "c",
+						"label": "Double, as the throat was touched twice as often"
+					},
+					{
+						"id": "d",
+						"label": "Vanish, as restless touches are left out of the count"
+					}
+				],
+				"correctAnswer": "a"
+			},
+			"passages": [
+				{
+					"page": 3,
+					"quote": "this proportion will only increase with a specific effect on mark-directed behavior but not as a consequence of a possible overall increase in behaviors towards the own body."
+				}
+			]
+		},
+		{
+			"id": "few-tests",
+			"kind": "passage",
+			"section": 2,
+			"question": {
+				"id": "few-tests",
+				"prompt": "Why did the authors give each bird only a small number of mark tests?",
+				"explanation": "Pigeons had been trained piece by piece until they looked as if they passed. The point here was to see what birds do of their own accord.",
+				"level": "comprehension",
+				"kind": "multiple_choice",
+				"choices": [
+					{
+						"id": "a",
+						"label": "Long practice might teach the act without any self-recognition"
+					},
+					{
+						"id": "b",
+						"label": "A larger number of tests would have made the statistics unsound"
+					},
+					{
+						"id": "c",
+						"label": "Magpies stop looking at any mirror after the first few days"
+					},
+					{
+						"id": "d",
+						"label": "The adhesive marks damage the feathers if they are used often"
+					}
+				],
+				"correctAnswer": "a"
+			},
+			"passages": [
+				{
+					"page": 6,
+					"quote": "We used a small number of tests as it was crucial to ensure that possible self-directed behavior of the birds represented a spontaneous response"
+				},
+				{
+					"page": 6,
+					"quote": "prolonged operant conditioning of isolated components of the mark test in pigeons could produce a behavioral pattern that superficially looks like mirror-induced mark-directed behavior."
+				}
+			]
+		},
+		{
+			"id": "some-only",
+			"kind": "passage",
+			"section": 2,
+			"question": {
+				"id": "some-only",
+				"prompt": "A critic says that a real ability of magpies would show in every bird. What is the paper’s answer?",
+				"explanation": "Even in the species studied most, a good part of the animals show nothing. The share of magpies that did is in the same range, though five birds cannot fix it.",
+				"level": "comprehension",
+				"kind": "multiple_choice",
+				"choices": [
+					{
+						"id": "a",
+						"label": "The birds that failed were never given a mark in a mirror test"
+					},
+					{
+						"id": "b",
+						"label": "Every bird passed once the weaker signs are counted as well"
+					},
+					{
+						"id": "c",
+						"label": "The birds that failed were too young to have the ability yet"
+					},
+					{
+						"id": "d",
+						"label": "Many chimpanzees fail too, so a mix of results is to be expected"
+					}
+				],
+				"correctAnswer": "d"
+			},
+			"passages": [
+				{
+					"page": 5,
+					"quote": "In chimpanzees, the species best studied and showing the clearest evidence of mirror-induced self-directed behavior, a considerable number of individuals typically produce negative findings"
+				},
+				{
+					"page": 5,
+					"quote": "the number of birds we tested is too small for a definitive estimate of the distribution within the population."
+				}
+			]
+		},
+		{
+			"id": "cortex",
+			"kind": "passage",
+			"section": 2,
+			"question": {
+				"id": "cortex",
+				"prompt": "What do the authors draw from finding this behaviour in a bird, for theories about brains?",
+				"explanation": "Birds lack that layered structure, so whatever the behaviour takes, it can be built another way. The authors see it as having arisen separately, and they stress that magpies have large brains for their weight.",
+				"level": "comprehension",
+				"kind": "multiple_choice",
+				"choices": [
+					{
+						"id": "a",
+						"label": "A layered cortex is not needed for this ability"
+					},
+					{
+						"id": "b",
+						"label": "Birds have a hidden layered cortex after all"
+					},
+					{
+						"id": "c",
+						"label": "The ability was passed down from a shared ancestor"
+					},
+					{
+						"id": "d",
+						"label": "Brain size has no bearing on what an animal can do"
+					}
+				],
+				"correctAnswer": "a"
+			},
+			"passages": [
+				{
+					"page": 7,
+					"quote": "a laminated cortex is not a prerequisite for self-recognition."
+				},
+				{
+					"page": 1,
+					"quote": "birds lacking a laminated cortex"
+				}
+			]
+		},
+		{
+			"id": "argument",
+			"kind": "argument",
+			"question": {
+				"id": "argument",
+				"prompt": "Put the argument of the paper in order.",
+				"explanation": "The open question, the reason to pick this bird, the test, its outcome and what the outcome implies follow one another.",
+				"level": "analysis",
+				"kind": "ordering",
+				"items": [
+					"Skill at reading others makes crows and magpies likely candidates too",
+					"So magpies are shown mirrors and then marked, with controls",
+					"Some go for a mark only when a mirror lets them see it",
+					"Only a few mammals had shown signs of knowing themselves in a mirror",
+					"So this ability can arise in a brain without a layered cortex"
+				],
+				"correctAnswers": [
+					"Only a few mammals had shown signs of knowing themselves in a mirror",
+					"Skill at reading others makes crows and magpies likely candidates too",
+					"So magpies are shown mirrors and then marked, with controls",
+					"Some go for a mark only when a mirror lets them see it",
+					"So this ability can arise in a brain without a layered cortex"
+				]
+			},
+			"passages": [
+				{
+					"page": 1,
+					"quote": "If self-recognition is linked to highly developed social understanding, some birds species, in particular from the corvid family, are likely candidates for self-recognition, too."
+				},
+				{
+					"page": 7,
+					"quote": "Our magpies showed self-related behavior in front of the mirror after a rather short cumulative exposure time and without being specifically trained to do so."
+				}
+			]
+		},
+		{
+			"id": "evidence",
+			"kind": "claims",
+			"question": {
+				"id": "evidence",
+				"prompt": "Match each claim with what supports it.",
+				"explanation": "Each claim is met by a different comparison: no mirror, other parts of the body, black mark with and without mirror, and before and after removal.",
+				"level": "comprehension",
+				"kind": "matching",
+				"itemLabel": "Claim",
+				"choiceLabel": "Evidence",
+				"uniqueMatches": true,
+				"items": [
+					"The birds could not see the mark directly",
+					"They may have seen the black mark slightly",
+					"The mark was what held their interest",
+					"The mirror did not just make them busier"
+				],
+				"choices": [
+					{
+						"id": "a",
+						"label": "The few actions it drew came with a mirror present"
+					},
+					{
+						"id": "b",
+						"label": "Without a mirror a coloured mark drew almost no action"
+					},
+					{
+						"id": "c",
+						"label": "Actions towards it stopped once it had been removed"
+					},
+					{
+						"id": "d",
+						"label": "Touches to the rest of the body do not explain the rise"
+					}
+				],
+				"correctMatches": [
+					"b",
+					"a",
+					"c",
+					"d"
+				],
+				"correctAnswer": "The birds could not see the mark directly:b; They may have seen the black mark slightly:a; The mark was what held their interest:c; The mirror did not just make them busier:d"
+			},
+			"passages": [
+				{
+					"page": 7,
+					"quote": "there was virtually no mark-directed behavior if magpies wore a colored mark in the no-mirror condition."
+				},
+				{
+					"page": 3,
+					"quote": "the mark-directed behaviors in the mirror and colored mark condition cannot be explained by a general increase of behavioral activity."
+				},
+				{
+					"page": 4,
+					"quote": "if the black mark condition elicited behavior, it was in the ‘‘mirror present’’ trials."
+				},
+				{
+					"page": 4,
+					"quote": "mark-directed behavior ceased within trials as soon as the bird had removed the mark"
+				}
+			]
+		},
+		{
+			"id": "limits",
+			"kind": "limits",
+			"question": {
+				"id": "limits",
+				"prompt": "Which of these does the study support, and which does it not claim or settle?",
+				"explanation": "The authors say they claim no human kind of self-consciousness and that five birds are too few to say how common the ability is. No other species was tested here.",
+				"level": "analysis",
+				"kind": "classification",
+				"itemLabel": "Statement",
+				"choiceLabel": "What it is",
+				"items": [
+					"Some magpies act on a mark seen only in a mirror",
+					"What share of all magpies would pass the test",
+					"That every bird of the crow family would pass it",
+					"A mammal’s kind of cortex is not required for this",
+					"That magpies reflect on themselves as people do",
+					"They can do so without being trained to"
+				],
+				"choices": [
+					{
+						"id": "a",
+						"label": "The study supports it"
+					},
+					{
+						"id": "b",
+						"label": "The study does not settle it"
+					}
+				],
+				"correctMatches": [
+					"a",
+					"b",
+					"b",
+					"a",
+					"b",
+					"a"
+				],
+				"correctAnswer": "Some magpies act on a mark seen only in a mirror:a; What share of all magpies would pass the test:b; That every bird of the crow family would pass it:b; A mammal’s kind of cortex is not required for this:a; That magpies reflect on themselves as people do:b; They can do so without being trained to:a"
+			},
+			"passages": [
+				{
+					"page": 6,
+					"quote": "We do not claim that the findings demonstrate a level of self-consciousness or self-reflection typical of humans."
+				},
+				{
+					"page": 5,
+					"quote": "the number of birds we tested is too small for a definitive estimate of the distribution within the population."
+				}
+			]
+		}
+	]
+}

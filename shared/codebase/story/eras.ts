@@ -1,6 +1,7 @@
 /** Stretches of time in which the work had one character. */
 import { compareText } from "../hash.js";
 import { sentenceList } from "../modules.js";
+import { isSafeRepoPath } from "../source.js";
 import { stepStart } from "../story-time.js";
 import type { StoryEra, StoryMoment, StoryPulse, StoryReasonKind } from "../story-types.js";
 import type { ModuleInfo, ModuleKind } from "../types.js";
@@ -9,7 +10,7 @@ import type { Change, Material } from "./changes.js";
 import { kindFromLabels, kindOfTitle } from "./messages.js";
 import type { Someone } from "./people.js";
 import type { ReleaseRecord } from "./releases.js";
-import { counted, DAY, MIDWEEK, shareInWords, span, tick, upper } from "./words.js";
+import { counted, DAY, endOfPath, MIDWEEK, shareInWords, span, tick, upper } from "./words.js";
 
 /** One stretch, by steps of the record, end exclusive. */
 export interface Stretch {
@@ -336,7 +337,7 @@ const FIRST_OF: Readonly<Partial<Record<ModuleKind, string>>> = { test: "the tes
 const major = ({ label, numbers }: ReleaseRecord) => numbers.slice(1).every((part) => part === 0) ? label : String(numbers[0]);
 
 /** A part as it is called on the map, and with only its last two folders when that would be long. */
-const shortPath = (path: string) => path.length <= 32 ? path : path.split("/").slice(-2).join("/");
+const shortPath = (path: string) => endOfPath(path.length <= 32 ? path : path.split("/").slice(-2).join("/"), 40);
 
 function summaryOf({ commits, from, to, isRead, told, automatic, kinds, modules: work, appeared, gone, versions }: Facts, modules: readonly ModuleInfo[]): string {
   const sentences: string[] = [];
@@ -377,7 +378,7 @@ function goneIn({ commits, history, today, index, timeOf }: Material, bounds: Re
   const folders = new Map<string, { last: number; files: Set<string>; moved: Set<string>; lines: number; taken: number; commits: number }>();
   commits.forEach((commit, at) => commit.files?.forEach(({ path, additions, deletions }, file) => {
     const highest = above(path).find((folder) => folder && !alive.has(folder));
-    if (!highest || classifyPath(path).category !== "source") return;
+    if (!isSafeRepoPath(highest) || classifyPath(path).category !== "source") return;
     // The log is newest first, so the first commit seen is the last that touched it.
     const known = folders.get(highest) ?? { last: timeOf(commit), files: new Set<string>(), moved: new Set<string>(), lines: 0, taken: 0, commits: 0 };
     folders.set(highest, known);

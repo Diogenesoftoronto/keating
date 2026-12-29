@@ -86,10 +86,10 @@
 
 /* ── Yours ──────────────────────────────────────────────────────────────── */
 .lp-codebase-yours { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.6fr); align-items: center; gap: 1.1rem; margin-top: 1.4rem; }
-.lp-codebase-yours .lp-repository { grid-template-columns: minmax(0, 1fr) auto; column-gap: .8rem; }
+.lp-codebase-yours .lp-address { grid-template-columns: minmax(0, 1fr) auto; column-gap: .8rem; }
 .lp-codebase-yours .lp-first-label { grid-column: 1 / -1; }
 .lp-codebase-yours .lp-first-actions { grid-area: 2 / 2; }
-.lp-codebase-yours .lp-repository > p { grid-column: 1 / -1; }
+.lp-codebase-yours .lp-address > p { grid-column: 1 / -1; }
 .lp-codebase-yours h3 { font-size: 1.25rem; line-height: 1.12; text-wrap: balance; }
 .lp-codebase-credit { margin-top: .7rem; color: var(--ink-soft); font-size: max(12px, .5rem); }
 

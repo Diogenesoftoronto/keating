@@ -71,6 +71,7 @@ export function createEffectHandlers(deps: KeyboardDeps): TuiEffectHandlers {
     abortProviderLogin: () => state.activeProviderLoginAbort?.abort(),
     setStatus: (text) => { view.status.content = text; },
     applyFocus: view.applyFocusArea,
+    scrollTranscript: view.scrollTranscript,
     toggleSidebar: () => sidebar.toggle(),
     showFilePicker: () => inBackground(state, showFileReferencePicker(deps)),
     completeCommand: () => { view.composer.value = finishedCommand(deps) ?? view.composer.value; },

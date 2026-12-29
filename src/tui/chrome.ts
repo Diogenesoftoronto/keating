@@ -150,7 +150,7 @@ export function activityCaption(activity: Activity, elapsed: number, columns: nu
 // --- status line --------------------------------------------------------------
 
 /** What a hint opens with when it names a key, a leader command or a slash command. */
-const KEY = /^(?:\^[A-Z]|:[a-z]|\/[a-z][\w-]*|(?:Ctrl|Shift)\+[\w↑↓]+|Enter|Tab|Esc|Space|tab|esc|↵|←|@|↑\/↓|PgUp\/PgDn|Backspace\/←|S\/Esc)(?=\s|$)/;
+const KEY = /^(?:\^[A-Z]|:[a-z]|\/[a-z][\w-]*|(?:Ctrl|Shift)\+[\w↑↓]+|Enter|Tab|Esc|Space|End|tab|esc|↵|←|@|↑\/↓|PgUp(?:\/PgDn)?|Backspace\/←|S\/Esc)(?=\s|$)/;
 const HINT_GAP = "   ";
 
 /**

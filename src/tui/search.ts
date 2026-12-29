@@ -23,6 +23,12 @@ function tokens(query: string): string[] {
   return query.toLowerCase().trim().split(/\s+/).filter(Boolean).slice(0, 12);
 }
 
+/** What to look for in a text, best first: the query as one phrase, then each of its words. */
+export function searchPhrases(query: string): string[] {
+  const words = tokens(query);
+  return words.length > 1 ? [words.join(" "), ...words] : words;
+}
+
 /** A small subsequence scorer suitable for command palettes and selectors. */
 export function searchScore(value: string, query: string): number {
   const candidate = value.toLowerCase();

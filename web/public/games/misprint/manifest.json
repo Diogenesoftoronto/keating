@@ -1,0 +1,112 @@
+{
+  "model": "OpenAI ImageGen (built-in)",
+  "date": "2026-12-29",
+  "licence": "Original generated artwork for this project, subject to OpenAI terms. No third-party source art.",
+  "processing": "ImageMagick crop, resize to width, strip metadata, WebP at listed quality",
+  "sources": {
+    "press": {
+      "prompt": "One wide landscape 3:2 sprite atlas with transparent background for a vintage classroom printing press game. Six disconnected cutout objects, front-on orthographic, generously separated, each complete, no overlaps, no border, NO text, letters, numbers or labels. Rich hand-painted gouache toy realism, broad confident strokes on chunky simple forms, light from upper left, glossy worn forest green enamel, warm antique brass, charcoal and lacquered brick red wood. Confident silhouettes. The entire TOP THIRD is one very long horizontal inky black cylinder of a vintage printing press, perfectly straight spanning almost the full width (about 9 times longer than tall), soft streak of reflected light along it, at far left and right ends attached compact matching forest green cast iron end brackets with large round brass axle bolts and small brass adjustment knobs above. No paper, no base, no legs or crank on this one single object. The MIDDLE THIRD has two separate objects: at left a circular six-spoked heavy brass flywheel viewed straight on with a red wooden crank knob; at right one long sharpened bright red wooden pencil perfectly horizontal with sharpened red tip pointing left. The BOTTOM THIRD has three equally spaced objects: left a chunky small sliding printer type carriage made of green and brass metal, like a rectangular riveted block with a triangular red pointer on top, center a dark navy ink splat with tiny drops, right a large traditional wooden rubber stamp standing upright with glossy red turned bulb handle, flat brass base and black rubber bottom. No cast shadows, no scenery, no ground, no extra objects. Clean transparent alpha throughout between each sprite.",
+      "crops": [
+        [
+          "left-1",
+          4,
+          6,
+          157,
+          275,
+          128
+        ],
+        [
+          "roller-1",
+          157,
+          6,
+          1222,
+          259,
+          1222
+        ],
+        [
+          "right-1",
+          1375,
+          6,
+          157,
+          275,
+          128
+        ],
+        [
+          "wheel-1",
+          39,
+          278,
+          439,
+          402,
+          176
+        ],
+        [
+          "pencil-1",
+          484,
+          420,
+          1028,
+          92,
+          274
+        ],
+        [
+          "carriage-1",
+          12,
+          701,
+          581,
+          314,
+          158
+        ],
+        [
+          "blot-1",
+          640,
+          697,
+          383,
+          316,
+          100
+        ],
+        [
+          "stamp-1",
+          1106,
+          595,
+          388,
+          421,
+          180
+        ]
+      ],
+      "quality": 88
+    }
+  },
+  "files": {
+    "left-1.webp": {
+      "bytes": 11252,
+      "sha256": "66d261262b0b21bb416114355a85044f9c241237d077508681168d7d4ca0a64d"
+    },
+    "roller-1.webp": {
+      "bytes": 46004,
+      "sha256": "11ac67183b2e0dd7676f72e3cabb41aefd8f38478371af216369e35899755980"
+    },
+    "right-1.webp": {
+      "bytes": 10766,
+      "sha256": "9a872a520535510a6ba2e92e0deaa1299371e6631d4b745e539e9e313cae8598"
+    },
+    "wheel-1.webp": {
+      "bytes": 13278,
+      "sha256": "198b065c5d0b622b2604757952e64908c92ffc78edcc286aaeddf47001750265"
+    },
+    "pencil-1.webp": {
+      "bytes": 3046,
+      "sha256": "6bbbb1f913d3613b2b3fba5360842dc3ab414cd68ab663bb53a4bcd1f9a39df3"
+    },
+    "carriage-1.webp": {
+      "bytes": 6012,
+      "sha256": "9a983c01454becbd6a467d356c2223c2c0593d655cfb1a16977bacfc6f1f392f"
+    },
+    "blot-1.webp": {
+      "bytes": 3846,
+      "sha256": "d29e5c1e78b1d8bd7e5d513940c2882c3b5b026db4468465066af39a91f91146"
+    },
+    "stamp-1.webp": {
+      "bytes": 9988,
+      "sha256": "2328eb870c344650ee3de0461001f961a65b166aee5478e1737a7bfbe77c8631"
+    }
+  }
+}

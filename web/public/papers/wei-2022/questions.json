@@ -1,0 +1,444 @@
+{
+	"version": 1,
+	"slug": "wei-2022",
+	"questions": [
+		{
+			"id": "guess",
+			"kind": "predict",
+			"question": {
+				"id": "guess",
+				"prompt": "Large models are shown examples with the working written out. How do you expect small models to respond to the same prompts?",
+				"explanation": "Small models wrote chains that read smoothly and did not hold together, and scored lower than with the plain prompt. The gains came only with models of around 100 billion parameters.",
+				"level": "analysis",
+				"kind": "multiple_choice",
+				"choices": [
+					{
+						"id": "a",
+						"label": "They gain about as much as the large ones do"
+					},
+					{
+						"id": "b",
+						"label": "They get the same scores but take longer to answer"
+					},
+					{
+						"id": "c",
+						"label": "They gain little or even do worse than without"
+					},
+					{
+						"id": "d",
+						"label": "They gain the most, having the most to make up"
+					}
+				],
+				"correctAnswer": "c"
+			},
+			"passages": [
+				{
+					"page": 4,
+					"quote": "chain-of-thought prompting does not positively impact performance for small models"
+				},
+				{
+					"page": 4,
+					"quote": "models of smaller scale produced fluent but illogical chains of thought, leading to lower performance than standard prompting."
+				}
+			]
+		},
+		{
+			"id": "debug",
+			"kind": "passage",
+			"section": 2,
+			"question": {
+				"id": "debug",
+				"prompt": "A model gets a problem wrong. What can you do with its written steps that a bare answer would not allow?",
+				"explanation": "The steps give something to inspect. They suggest how the answer may have come about, but the authors are careful to say that they do not fully show what the network computes.",
+				"level": "comprehension",
+				"kind": "multiple_choice",
+				"choices": [
+					{
+						"id": "a",
+						"label": "Know for certain how the network computed it"
+					},
+					{
+						"id": "b",
+						"label": "Look for where the reasoning went astray"
+					},
+					{
+						"id": "c",
+						"label": "Tell whether the question was badly worded"
+					},
+					{
+						"id": "d",
+						"label": "Change the model at exactly the faulty step"
+					}
+				],
+				"correctAnswer": "b"
+			},
+			"passages": [
+				{
+					"page": 3,
+					"quote": "suggesting how it might have arrived at a particular answer and providing opportunities to debug where the reasoning path went wrong (although fully characterizing a model’s computations that support an answer remains an open question"
+				}
+			]
+		},
+		{
+			"id": "one-step",
+			"kind": "passage",
+			"section": 3,
+			"question": {
+				"id": "one-step",
+				"prompt": "On which of these would you expect worked steps in the prompt to help least?",
+				"explanation": "The gains were larger for more complicated problems. Where one step is enough, there is little to break down, and the change was small or even for the worse.",
+				"level": "comprehension",
+				"kind": "multiple_choice",
+				"choices": [
+					{
+						"id": "a",
+						"label": "A problem that needs four sums in a row"
+					},
+					{
+						"id": "b",
+						"label": "A problem from the hardest of the benchmarks"
+					},
+					{
+						"id": "c",
+						"label": "A problem that a single sum solves"
+					},
+					{
+						"id": "d",
+						"label": "A problem the plain prompt mostly gets wrong"
+					}
+				],
+				"correctAnswer": "c"
+			},
+			"passages": [
+				{
+					"page": 5,
+					"quote": "for SingleOp, the easiest subset of MAWPS which only requires a single step to solve, performance improvements were either negative or very small"
+				}
+			]
+		},
+		{
+			"id": "dots",
+			"kind": "passage",
+			"section": 3,
+			"question": {
+				"id": "dots",
+				"prompt": "Prompted to write only dots before answering, the model did about as well as with the plain prompt. What follows?",
+				"explanation": "Dots make the model produce more before it answers, without any reasoning in it. If extra work alone were the cause, this should have helped too.",
+				"level": "comprehension",
+				"kind": "multiple_choice",
+				"choices": [
+					{
+						"id": "a",
+						"label": "Longer replies make a model answer less accurately"
+					},
+					{
+						"id": "b",
+						"label": "Steps in words are no better than steps in symbols"
+					},
+					{
+						"id": "c",
+						"label": "More computing by itself does not explain the gain"
+					},
+					{
+						"id": "d",
+						"label": "The model cannot spend more computing on any problem"
+					}
+				],
+				"correctAnswer": "c"
+			},
+			"passages": [
+				{
+					"page": 6,
+					"quote": "This variant performs about the same as the baseline, which suggests that variable computation by itself is not the reason for the success of chain-of-thought prompting"
+				}
+			]
+		},
+		{
+			"id": "after",
+			"kind": "passage",
+			"section": 3,
+			"question": {
+				"id": "after",
+				"prompt": "With the steps placed after the answer, the gain was lost. What does this suggest about the method?",
+				"explanation": "The same knowledge is brought up in both orders. Only when the steps come first can the answer be built on them.",
+				"level": "comprehension",
+				"kind": "multiple_choice",
+				"choices": [
+					{
+						"id": "a",
+						"label": "The model stops reading once it has an answer"
+					},
+					{
+						"id": "b",
+						"label": "The answer leans on the steps written before it"
+					},
+					{
+						"id": "c",
+						"label": "Reasons written afterwards are mostly false"
+					},
+					{
+						"id": "d",
+						"label": "The gain comes from facts that the steps recall"
+					}
+				],
+				"correctAnswer": "b"
+			},
+			"passages": [
+				{
+					"page": 6,
+					"quote": "which suggests that the sequential reasoning embodied in the chain of thought is useful for reasons beyond just activating knowledge."
+				}
+			]
+		},
+		{
+			"id": "toy",
+			"kind": "passage",
+			"section": 5,
+			"question": {
+				"id": "toy",
+				"prompt": "The authors call the tests on two-word names “toy tasks”, although small models fail them. In what sense are they toys?",
+				"explanation": "The model is shown the whole way to the answer and has only to apply it to new letters. That small models cannot do even this says something about them.",
+				"level": "comprehension",
+				"kind": "multiple_choice",
+				"choices": [
+					{
+						"id": "a",
+						"label": "The names were made up by joining others at random"
+					},
+					{
+						"id": "b",
+						"label": "The plain prompt solves them just as often"
+					},
+					{
+						"id": "c",
+						"label": "The answers are only a few letters long each"
+					},
+					{
+						"id": "d",
+						"label": "The examples already show every step to repeat"
+					}
+				],
+				"correctAnswer": "d"
+			},
+			"passages": [
+				{
+					"page": 8,
+					"quote": "all the model has to do is repeat the same steps with the new symbols in the test-time example."
+				}
+			]
+		},
+		{
+			"id": "lower-bound",
+			"kind": "passage",
+			"section": 6,
+			"question": {
+				"id": "lower-bound",
+				"prompt": "A model scores badly on a task with a plain prompt. Going by the discussion, what may you conclude about its ability?",
+				"explanation": "What a model does with one kind of prompt is the least it can do. A different prompt may draw out more, though nothing promises that it will.",
+				"level": "comprehension",
+				"kind": "multiple_choice",
+				"choices": [
+					{
+						"id": "a",
+						"label": "It probably lacks the ability until trained further"
+					},
+					{
+						"id": "b",
+						"label": "It will likely do well once given any longer prompt"
+					},
+					{
+						"id": "c",
+						"label": "The task is likely too badly posed to tell anything"
+					},
+					{
+						"id": "d",
+						"label": "It may be able to do more than that prompt shows"
+					}
+				],
+				"correctAnswer": "d"
+			},
+			"passages": [
+				{
+					"page": 9,
+					"quote": "our work underscores that standard prompting only provides a lower bound on the capabilities of large language models."
+				}
+			]
+		},
+		{
+			"id": "argument",
+			"kind": "argument",
+			"question": {
+				"id": "argument",
+				"prompt": "Put the argument of the paper in order.",
+				"explanation": "The failure prompts the idea, the idea is tested, and the variants are there to find out which part of it does the work.",
+				"level": "analysis",
+				"kind": "ordering",
+				"items": [
+					"Examples that show only answers do poorly on tasks that need reasoning",
+					"Variants with only dots, or with steps after the answer, lose that gain",
+					"People solve such tasks in steps, so the examples could show the steps",
+					"So the gain seems to come from reasoning written out before the answer",
+					"With the steps shown, large models do much better than with answers alone"
+				],
+				"correctAnswers": [
+					"Examples that show only answers do poorly on tasks that need reasoning",
+					"People solve such tasks in steps, so the examples could show the steps",
+					"With the steps shown, large models do much better than with answers alone",
+					"Variants with only dots, or with steps after the answer, lose that gain",
+					"So the gain seems to come from reasoning written out before the answer"
+				]
+			},
+			"passages": [
+				{
+					"page": 2,
+					"quote": "it works poorly on tasks that require reasoning abilities"
+				},
+				{
+					"page": 2,
+					"quote": "It is typical to decompose the problem into intermediate steps and solve each before giving the final answer"
+				},
+				{
+					"page": 2,
+					"quote": "chain-of-thought prompting outperforms standard prompting, sometimes to a striking degree."
+				},
+				{
+					"page": 6,
+					"quote": "This variant performs about the same as the baseline, which suggests that variable computation by itself is not the reason"
+				},
+				{
+					"page": 6,
+					"quote": "the sequential reasoning embodied in the chain of thought is useful for reasons beyond just activating knowledge."
+				}
+			]
+		},
+		{
+			"id": "evidence",
+			"kind": "claims",
+			"question": {
+				"id": "evidence",
+				"prompt": "Match each claim with the evidence the paper gives for it.",
+				"explanation": "Each pair answers a different doubt: about size, about the writer of the examples, about luck, about the range of tasks and about going past the examples.",
+				"level": "comprehension",
+				"kind": "matching",
+				"itemLabel": "Claim",
+				"choiceLabel": "Evidence",
+				"uniqueMatches": true,
+				"items": [
+					"The skill can carry over to longer inputs",
+					"Right answers were seldom reached by luck",
+					"The method pays off only in large models",
+					"The method reaches beyond arithmetic",
+					"Success does not hang on one person’s wording"
+				],
+				"choices": [
+					{
+						"id": "a",
+						"label": "On a sports task a large model passed an unaided enthusiast"
+					},
+					{
+						"id": "b",
+						"label": "Examples written by three annotators all beat the plain prompt"
+					},
+					{
+						"id": "c",
+						"label": "Among 50 right answers read by hand, the reasoning was nearly always sound"
+					},
+					{
+						"id": "d",
+						"label": "Shown two-word names, models gained on longer ones as they grew larger"
+					},
+					{
+						"id": "e",
+						"label": "Gains appear at around 100 billion parameters"
+					}
+				],
+				"correctMatches": [
+					"d",
+					"c",
+					"e",
+					"a",
+					"b"
+				],
+				"correctAnswer": "The skill can carry over to longer inputs:d; Right answers were seldom reached by luck:c; The method pays off only in large models:e; The method reaches beyond arithmetic:a; Success does not hang on one person’s wording:b"
+			},
+			"passages": [
+				{
+					"page": 4,
+					"quote": "only yields performance gains when used with models of ∼100B parameters."
+				},
+				{
+					"page": 17,
+					"quote": "chain of thought performed better than the baseline by a large margin for all three annotators"
+				},
+				{
+					"page": 5,
+					"quote": "all of the generated chains of thought were also logically and mathematically correct except two"
+				},
+				{
+					"page": 7,
+					"quote": "outperforming an unaided sports enthusiast on sports understanding (95.4% vs 84"
+				},
+				{
+					"page": 8,
+					"quote": "chain-of-thought prompting facilitates length generalization beyond seen chains of thought for language models of sufficient scale."
+				}
+			]
+		},
+		{
+			"id": "limits",
+			"kind": "limits",
+			"question": {
+				"id": "limits",
+				"prompt": "Which of these does the paper show, and which does it leave open?",
+				"explanation": "Scores show what came out, not what happened inside. The authors list the nature of the process, the effect of further growth and small models as questions for others.",
+				"level": "analysis",
+				"kind": "classification",
+				"itemLabel": "Statement",
+				"choiceLabel": "What it is",
+				"items": [
+					"How to bring out the same effect in small models",
+					"Whether the network is really reasoning",
+					"How much further reasoning will improve as models grow",
+					"Worked steps in the prompt raised scores of large models on many tasks",
+					"A chain of thought gives no guarantee that the reasoning is right"
+				],
+				"choices": [
+					{
+						"id": "a",
+						"label": "The paper shows it"
+					},
+					{
+						"id": "b",
+						"label": "The paper leaves it open"
+					}
+				],
+				"correctMatches": [
+					"b",
+					"b",
+					"b",
+					"a",
+					"a"
+				],
+				"correctAnswer": "How to bring out the same effect in small models:b; Whether the network is really reasoning:b; How much further reasoning will improve as models grow:b; Worked steps in the prompt raised scores of large models on many tasks:a; A chain of thought gives no guarantee that the reasoning is right:a"
+			},
+			"passages": [
+				{
+					"page": 9,
+					"quote": "this does not answer whether the neural network is actually “reasoning,” which we leave as an open question."
+				},
+				{
+					"page": 9,
+					"quote": "there is no guarantee of correct reasoning paths, which can lead to both correct and incorrect answers"
+				},
+				{
+					"page": 9,
+					"quote": "how much more can we expect reasoning ability to improve with a further increase in model scale?"
+				},
+				{
+					"page": 9,
+					"quote": "further research could explore how to induce reasoning in smaller models."
+				}
+			]
+		}
+	]
+}
