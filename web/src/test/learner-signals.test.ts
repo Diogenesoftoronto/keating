@@ -3,6 +3,8 @@ import { IDBFactory } from "fake-indexeddb";
 import { quizSubmissionText } from "../components/chat/quiz-conversation";
 import { saveAnsweredQuestions } from "../hooks/agent/useLearnerSignalEvents";
 import { attachmentText } from "../keating/attachment-text";
+import { createKeatingTools } from "../keating/browser-tools";
+import { buildComingUpQueue } from "../keating/coming-up";
 import { extractSessionTurnOutcomes } from "../keating/core";
 import { interactiveShareText } from "../keating/interactive-page/tutor-page";
 import { createQuestionLearnerResponse, serializeLearnerResponse } from "../keating/learner-response";
@@ -127,5 +129,29 @@ describe("a remark belongs to the chat it was made in", () => {
 		const storage = new KeatingStorage();
 		await storage.importPortableData({ feedback: [{ id: "old", topic: "tides", signal: "confused", createdAt: 9_000, source: "turn-analysis", evidence: "I'm lost" }] });
 		expect(await storage.recordLearnerTurnFeedback([lost(1_000)], { sessionId: "sea", title: "Tides" })).toBe(0);
+	});
+});
+
+describe("what a reaction says about a topic", () => {
+	const queue = async (storage: KeatingStorage) => buildComingUpQueue({ decks: [], verifications: [], learnerState: await storage.getLearnerState() }).items.map((item) => item.title);
+
+	test("a disliked reply or a question does not schedule a retrieval check; saying you are confused does", async () => {
+		const storage = new KeatingStorage();
+		await storage.recordFeedback("Tides", "thumbs-down");
+		await storage.recordLearnerTurnFeedback([{ role: "user", content: "How does a sextant work?", timestamp: 1_000 }], { sessionId: "sea", title: "Sextants" });
+		expect(await queue(storage)).toEqual([]);
+		await storage.recordFeedback("Knots", "confused", { evidence: "I can't follow the bowline" });
+		expect(await queue(storage)).toEqual(["Knots"]);
+	});
+
+	test("the review timeline uses what the learner answered, under any spelling, and lists nothing else", async () => {
+		const storage = new KeatingStorage();
+		await storage.recordFeedback("Tides", "thumbs-up");
+		await storage.recordQuestionCheck({ topic: "knots", question: "Which knot?", answer: "Bowline", score: 0.2, grading: "auto" });
+		await storage.recordFeedback("Knots", "thumbs-up");
+		const timeline = (await createKeatingTools(storage)).find((tool) => tool.name === "timeline")!;
+		const text = (await timeline.execute("call", {})).content.map((part) => part.type === "text" ? part.text : "").join("");
+		expect(text).toContain("**Topics tracked:** 1");
+		expect(text).toMatch(/\*\*Knots\*\*[^\n]*\| 35% \|/);
 	});
 });

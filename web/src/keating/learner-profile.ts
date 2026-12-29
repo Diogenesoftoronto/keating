@@ -15,18 +15,21 @@ export interface LearningEvidence {
 	createdAt: number;
 	weight: number;
 	note?: string;
+	/** Feedback the learner gave outright: whether it says they are confused. Unset for a reaction inferred from a chat turn. */
+	confused?: boolean;
 }
 
 export interface LearnerTopicProfile {
 	topic: string;
-	mastery: number;
+	/** Null until the learner has answered or reviewed something: a reaction to a reply is not knowledge of its topic. */
+	mastery: number | null;
 	retention: number | null;
 	confidence: number;
 	evidenceCount: number;
 	lastEvidenceAt: number;
 	/** Learner-reported friction or a tutor-supported misconception, never inferred from a score alone. */
 	reportedChallenges: string[];
-	status: "strong" | "developing" | "needs-review";
+	status: "insufficient" | "strong" | "developing" | "needs-review";
 }
 
 export interface LearnerProfileSummary {
@@ -44,8 +47,8 @@ function weightedMean(evidence: LearningEvidence[]): number | null {
 }
 
 /**
- * Derive a compact profile from observed performance. Sentiment has a small
- * weight; quizzes and scored checks carry the mastery estimate, while spaced
+ * Derive a compact profile from observed performance. Quizzes and scored
+ * checks carry the mastery estimate, sentiment can only shade it, and spaced
  * reviews are the only source of retention.
  */
 export function deriveLearnerProfile(evidence: LearningEvidence[]): LearnerProfileSummary {
@@ -65,11 +68,14 @@ export function deriveLearnerProfile(evidence: LearningEvidence[]): LearnerProfi
 
 	const topics = [...byTopic.entries()].map(([key, topicEvidence]) => {
 		const topic = labels.get(key)!;
-		const masteryEvidence = topicEvidence.filter((item) => item.kind !== "review");
+		const reactions = topicEvidence.filter((item) => item.kind === "feedback");
+		const checkEvidence = topicEvidence.filter((item) => item.kind === "quiz" || item.kind === "diagnostic");
 		const reviewEvidence = topicEvidence.filter((item) => item.kind === "review");
 		// A review still says something about usable knowledge when there are no
 		// direct checks yet, but it must not drown out a quiz or diagnostic.
-		const mastery = weightedMean(masteryEvidence) ?? weightedMean(reviewEvidence) ?? 0.5;
+		const demonstrated = checkEvidence.length > 0 ? checkEvidence : reviewEvidence;
+		const mastery = demonstrated.length > 0 ? weightedMean([...reactions, ...demonstrated]) : null;
+		const saysConfused = reactions.filter((item) => item.confused !== undefined).at(-1)?.confused === true;
 		const retention = weightedMean(reviewEvidence);
 		const totalWeight = topicEvidence.reduce((sum, item) => sum + item.weight, 0);
 		const confidence = clamp01(totalWeight / 5);
@@ -78,11 +84,13 @@ export function deriveLearnerProfile(evidence: LearningEvidence[]): LearnerProfi
 			.filter((item) => (item.kind === "feedback" || item.kind === "diagnostic") && item.score <= 0.5 && item.note?.trim())
 			.map((item) => item.note!.trim())
 		)].slice(-3);
-		const status = mastery < 0.45 || (retention !== null && retention < 0.45)
-			? "needs-review"
-			: confidence >= 0.35 && mastery >= 0.75 && (retention === null || retention >= 0.65)
-				? "strong"
-				: "developing";
+		const status = mastery === null
+			? saysConfused ? "needs-review" : "insufficient"
+			: mastery < 0.45 || (retention !== null && retention < 0.45)
+				? "needs-review"
+				: confidence >= 0.35 && mastery >= 0.75 && (retention === null || retention >= 0.65)
+					? "strong"
+					: "developing";
 		return {
 			topic,
 			mastery,

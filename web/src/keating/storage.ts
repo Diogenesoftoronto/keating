@@ -956,6 +956,7 @@ export class KeatingStorage {
 				createdAt: entry.createdAt,
 				weight: entry.source === "explicit" ? 0.25 : 0.1,
 				note: entry.evidence,
+				confused: entry.source === "turn-analysis" ? undefined : entry.signal === "confused",
 			})),
 			...quizResults
 				.filter((result) => result.totalQuestions > 0 || (result.openEndedGrades?.length ?? 0) > 0)

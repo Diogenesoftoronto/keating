@@ -1,5 +1,5 @@
 import type { AgentTool } from "@earendil-works/pi-agent-core";
-import type { FlashcardDeck, KeatingStorage } from "../storage";
+import type { FlashcardDeck, KeatingStorage, LearnerState } from "../storage";
 import {
 	resolveTopic,
 	buildEngagementTimeline,
@@ -11,10 +11,20 @@ import {
 } from "../core";
 import { initialSrsState, validateDeckDraft } from "../srs";
 import { buildGoal, computeGoalProgress, type GoalStepInput, type GoalStepStatus } from "../goals";
-import { slugIdStem, topicSlug } from "../../../../shared/pedagogy/topic-slug";
+import { slugIdStem, topicKey, topicSlug } from "../../../../shared/pedagogy/topic-slug";
 import { createTool } from "./shared";
 import { planRevisionChangeFrom, revisePlan } from "../plan-revisions";
 import { loadKeatingUiSettings } from "../ui-settings";
+
+/** Topics the learner has answered or reviewed. One they only talked about has nothing yet that could fade. */
+function assessedTopics(state: LearnerState): CoveredTopic[] {
+	return state.topicProfiles.flatMap((profile) => {
+		if (profile.mastery === null) return [];
+		const { slug, domain } = resolveTopic(profile.topic);
+		const visits = state.sessions.filter((visit) => visit.topicsCovered.some((topic) => topicKey(topic) === topicKey(profile.topic)));
+		return [{ slug, domain, lastSeenAt: profile.lastEvidenceAt, masteryEstimate: profile.mastery, sessionCount: Math.max(1, visits.length) }];
+	});
+}
 
 export function createTeachingTools(storage: KeatingStorage): AgentTool[] {
 	return [
@@ -143,24 +153,9 @@ ${profileBeliefs}
 			"Legacy on-demand engagement timeline. Complete learner history and review evidence are loaded automatically before the first model turn.",
 			{},
 			async () => {
-				const state = await storage.getLearnerState();
-				const coveredTopics: CoveredTopic[] = (state.topicsExplored || []).map((slug) => {
-					const topicFeedback = state.feedbackHistory.filter((f) => f.topic === slug);
-					const lastEntry = topicFeedback[topicFeedback.length - 1];
-					const upCount = topicFeedback.filter((f) => f.signal === "thumbs-up").length;
-					const totalCount = topicFeedback.length || 1;
-					const resolved = resolveTopic(slug);
-					return {
-						slug: resolved.slug,
-						domain: resolved.domain,
-						lastSeenAt: lastEntry?.createdAt ?? (state.lastSessionAt ?? Date.now()),
-						masteryEstimate: Math.min(1, 0.3 + (upCount / totalCount) * 0.5),
-						sessionCount: totalCount,
-					};
-				});
-
+				const coveredTopics = assessedTopics(await storage.getLearnerState());
 				if (coveredTopics.length === 0) {
-					return "No topics covered yet.";
+					return "No topics answered or reviewed yet.";
 				}
 
 				const timeline = buildEngagementTimeline(coveredTopics, DEFAULT_ENGAGEMENT_POLICY);
@@ -174,24 +169,9 @@ ${profileBeliefs}
 			"Legacy on-demand due-review inspection. Complete topic and flashcard review evidence are loaded automatically before the first model turn.",
 			{},
 			async () => {
-				const state = await storage.getLearnerState();
-				const coveredTopics: CoveredTopic[] = (state.topicsExplored || []).map((slug) => {
-					const topicFeedback = state.feedbackHistory.filter((f) => f.topic === slug);
-					const lastEntry = topicFeedback[topicFeedback.length - 1];
-					const upCount = topicFeedback.filter((f) => f.signal === "thumbs-up").length;
-					const totalCount = topicFeedback.length || 1;
-					const resolved = resolveTopic(slug);
-					return {
-						slug: resolved.slug,
-						domain: resolved.domain,
-						lastSeenAt: lastEntry?.createdAt ?? (state.lastSessionAt ?? Date.now()),
-						masteryEstimate: Math.min(1, 0.3 + (upCount / totalCount) * 0.5),
-						sessionCount: totalCount,
-					};
-				});
-
+				const coveredTopics = assessedTopics(await storage.getLearnerState());
 				if (coveredTopics.length === 0) {
-					return "No topics covered yet.";
+					return "No topics answered or reviewed yet.";
 				}
 
 				const due = getDueTopics(coveredTopics, DEFAULT_ENGAGEMENT_POLICY);
