@@ -140,6 +140,24 @@ describe("a function is asked about only for what it does itself", () => {
   });
 });
 
+test("a folder is no wrong answer when a folder in it is the right one, or when it lies in the one asked about", async () => {
+  const uses = (name: string, ...from: string[]) => `${from.map((path) => `import { ${path.split("/").pop()} } from "${path}.js";`).join("\n")}\n\nexport function ${name}(a: number) {\n  return ${from.map((path) => `${path.split("/").pop()}(a)`).join(" + ") || "a"};\n}\n`;
+  const { index: built, files } = await build({
+    "src/base/one.ts": uses("one"), "src/base/deep/two.ts": uses("two"), "src/app/run.ts": uses("run", "../base/one"), "src/app/inner/walk.ts": uses("walk", "../../base/deep/two"), "src/shop/buy.ts": uses("buy", "../base/deep/two"),
+    "src/mail/send.ts": uses("send", "../time/clock"), "src/time/clock.ts": uses("clock"), "src/draw/line.ts": uses("line", "../time/clock"),
+  });
+  // So few files are one module; here every folder is one.
+  const paths = [...new Set(built.files.map(({ path }) => path.slice(0, path.lastIndexOf("/"))))];
+  const own = built.files.map(({ path }) => paths.indexOf(path.slice(0, path.lastIndexOf("/"))));
+  const index = { ...built, files: built.files.map((file, at) => ({ ...file, module: own[at]! })), modules: paths.map((path, module) => ({ ...built.modules[0]!, path, dependsOn: [...new Set(built.files.flatMap(({ imports }, at) => own[at] === module ? imports.map(({ to }) => own[to]!) : []))].filter((to) => to !== module).map((to) => ({ to, edges: 1 })) })) };
+  const examiner = new Examiner(projectOf(index, files), "seed", index.files.map((_, at) => at));
+  const read = (path: string, isReversed: boolean) => { const { choices = [], correctAnswer } = examiner.dependsOnModule(paths.indexOf(path), isReversed)?.question ?? {}; return choices.map(({ id, label }) => `${id === correctAnswer ? "+" : "-"}${label.replaceAll("`", "")}`).sort(); };
+  // `src/shop` uses `src/base/deep`, which lies in `src/base`.
+  expect(read("src/base", true)).toEqual(["+src/app", "-src/draw", "-src/mail", "-src/time"]);
+  expect(read("src/base/deep", true)[0]).toMatch(/^\+src\/(?:app\/inner|shop)$/);
+  expect(read("src/base/deep", true)).not.toContain("-src/app");
+});
+
 async function changesTo(path: string, text: string) {
   const { index, files } = await build({ [path]: text });
   const project = projectOf(index, files);

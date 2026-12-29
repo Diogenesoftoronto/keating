@@ -1039,11 +1039,15 @@ export class Examiner {
     const { modules, files } = this.project.index;
     const label = (at: number) => modules[at]!.path === "." ? "the top level" : tick(modules[at]!.path);
     const random = this.random(isReversed ? "needed" : "needs", modules[module]!.path);
+    const holds = (outer: number, inner: number) => outer === inner || modules[inner]!.path.startsWith(`${modules[outer]!.path}/`);
+    const isApart = (a: number, b: number) => !holds(a, b) && !holds(b, a);
+    // Whoever reads `source` thinks of `source/core` too, so what one of the two needs is no wrong answer for the other.
+    const within = modules.map((_, outer) => modules.flatMap((__, inner) => holds(outer, inner) ? [inner] : []));
     const needs = (from: number, to: number) => modules[from]!.dependsOn.some((one) => one.to === to);
-    const sources = modules.map((_, at) => at).filter((at) => at !== module && modules[at]!.kind === "source" && modules[at]!.path !== ".");
-    const holds = (outer: number, inner: number) => modules[inner]!.path.startsWith(`${modules[outer]!.path}/`);
+    const mayNeed = (from: number, to: number) => within[from]!.some((one) => within[to]!.some((other) => needs(one, other)));
+    const sources = modules.map((_, at) => at).filter((at) => modules[at]!.kind === "source" && modules[at]!.path !== "." && isApart(at, module));
     const right = sources.filter((at) => isReversed ? needs(at, module) : needs(module, at));
-    const wrong = shuffled(sources.filter((at) => !right.includes(at)), random).sort((a, b) => Number(holds(module, a) || holds(a, module)) - Number(holds(module, b) || holds(b, module)));
+    const wrong = shuffled(sources.filter((at) => isReversed ? !mayNeed(at, module) : !mayNeed(module, at)), random);
     const chosen = right[Math.floor(random() * Math.min(3, right.length))];
     if (chosen === undefined || modules[module]!.path === ".") return null;
     const [from, to] = isReversed ? [chosen, module] : [module, chosen];
