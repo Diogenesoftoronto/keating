@@ -219,6 +219,9 @@ function openSheet(state: MisprintState): MisprintState {
 /** The first wrong version of a statement is the closest one; gentler levels print a plainer mistake as often. */
 const wrongText = (print: PrintText, level: number, rng: Rng) => level >= 4 ? print.wrongs[0] : print.wrongs[randomInt(rng, print.wrongs.length)];
 
+/** What to call lines that arrive without a name. */
+const pageName = ({ format, source }: GameFault) => format !== "code" ? "One of these lines is wrong" : source?.path ? `\`${source.path}\`` : "A listing from the lesson";
+
 /** A listing from the lesson while there are any, then four of its statements with one of them wrong. */
 function setProof(state: MisprintState): MisprintState {
   const { level } = state.difficulty;
@@ -228,7 +231,7 @@ function setProof(state: MisprintState): MisprintState {
     const lines = fault.lines.map(text => ({ text }));
     return {
       ...state, faults, proof: {
-        itemId: fault.id, kind: "correction", ...(fault.source ? { source: fault.source } : {}), prompt: fault.prompt ?? "One of these lines is wrong", lines,
+        itemId: fault.id, kind: "correction", ...(fault.source ? { source: fault.source } : {}), prompt: fault.prompt ?? pageName(fault), lines,
         wrong: fault.wrong, fix: fault.fix, format: fault.format ?? "markdown", ...(fault.firstLine ? { firstLine: fault.firstLine } : {}), budgetMs: budget(lines),
       },
     };

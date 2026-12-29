@@ -66,9 +66,10 @@ function reasonFor(id: ArcadeGameId, situation: ArcadeSituation, has: string): s
     return miss(b) - miss(a);
   });
   const { right, missed } = skillRecord(situation.mastery, skill);
-  if (missed >= 1.5 && missed >= right * 0.5) return `This chat has ${has}, and ${MISSED[skill]} is what you have missed most lately.`;
-  if (right + missed < 1) return `This chat has ${has}, and you have not tried ${id === "trace" ? "putting them in order" : id === "misprint" ? "telling the true ones from the wrong ones" : "playing them"} yet.`;
-  return `This chat has ${has}.`;
+  const here = situation.lesson?.origin === "repository" ? "This repository" : "This chat";
+  if (missed >= 1.5 && missed >= right * 0.5) return `${here} has ${has}, and ${MISSED[skill]} is what you have missed most lately.`;
+  if (right + missed < 1) return `${here} has ${has}, and you have not tried ${id === "trace" ? "putting them in order" : id === "misprint" ? "telling the true ones from the wrong ones" : "playing them"} yet.`;
+  return `${here} has ${has}.`;
 }
 
 /**

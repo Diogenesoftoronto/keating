@@ -1,10 +1,10 @@
-import { gameItemId, type GameFault, type GameSource } from "./content";
+import { LISTING_LINES, gameItemId, listingStart, outdent, type GameFault, type GameSource } from "./content";
 
 /* "Which line is wrong" items from code the tutor wrote. One line of a listing is changed the way real
  * bugs change it (an off-by-one bound, a flipped test, a missing await), so finding it means reading the
  * code and not spotting a typo. Strings and comments are never touched. */
 
-const LISTING_LINES = 9, LINE_LIMIT = 90;
+const LINE_LIMIT = 90;
 
 /** Strings and comments, which a change must leave alone. */
 const QUIET = /"(?:[^"\\]|\\.)*"|'(?:[^'\\]|\\.)*'|`(?:[^`\\]|\\.)*`|\/\/.*$|\/\*.*?\*\/|(?<=^|\s)#.*$|--\s.*$/g;
@@ -38,7 +38,6 @@ export function lineFaults(line: string): string[] {
 }
 
 const isCode = (line: string) => line.replace(QUIET, "").trim().length > 2;
-const shared = (lines: readonly string[]) => Math.min(...lines.filter(line => line.trim()).map(line => /^\s*/.exec(line)![0].length));
 
 /** "`loadUser`, as Keating wrote it": the first thing the listing defines, or its first line. */
 function listingName(lines: readonly string[]): string {
@@ -48,8 +47,7 @@ function listingName(lines: readonly string[]): string {
 
 /** Up to `limit` faults from one listing, each on a different line. */
 export function codeFaults(code: string, source?: GameSource, limit = 3): GameFault[] {
-  const all = code.replace(/\t/g, "  ").split("\n").map(line => line.trimEnd());
-  const lines = all.filter(line => line.trim());
+  const lines = code.replace(/\t/g, "  ").split("\n").map(line => line.trimEnd()).filter(Boolean);
   if (lines.length < 3 || lines.length > 60 || lines.some(line => line.length > LINE_LIMIT + 40)) return [];
   const prompt = listingName(lines);
   const found = lines.flatMap((line, at) => {
@@ -58,12 +56,10 @@ export function codeFaults(code: string, source?: GameSource, limit = 3): GameFa
   });
   // The lines that can go wrong in the most ways carry the most meaning; a listing gives each one item at most.
   return found.sort((a, b) => b.wrong.length - a.wrong.length || a.at - b.at).slice(0, limit).map(({ at, wrong: [wrong, ...others] }) => {
-    const from = Math.max(0, Math.min(at - Math.floor(LISTING_LINES / 2), lines.length - LISTING_LINES));
-    const shown = lines.slice(from, from + LISTING_LINES);
-    const indent = shared(shown);
-    const cut = (line: string) => line.slice(Math.min(indent, /^\s*/.exec(line)![0].length));
+    const id = gameItemId("code", code, String(at)), from = listingStart(id, at, lines.length);
+    const shown = lines.slice(from, from + LISTING_LINES), cut = outdent(shown);
     return {
-      type: "fault", id: gameItemId("code", code, String(at)), skill: "discrimination", format: "code", prompt,
+      type: "fault", id, skill: "discrimination", format: "code", prompt,
       lines: shown.map((line, index) => cut(from + index === at ? wrong : line)), wrong: at - from, fix: cut(lines[at]),
       ...(others.length ? { decoys: others.slice(0, 2).map(cut) } : {}), ...(source ? { source } : {}),
     } satisfies GameFault;

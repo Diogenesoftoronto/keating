@@ -101,6 +101,13 @@ describe("game content from a chat", () => {
       expect(fault).toMatchObject({ format: "code", prompt: "`loadUser`, from the lesson", source: { turn: 1 } });
       expect(fault.lines.with(fault.wrong, fault.fix).join("\n")).toBe(code);
     }
+    // A long listing is cut around the line, which is not always in the middle of the cut.
+    const long = Array.from({ length: 30 }, (_, at) => `  if (total === ${at + 10}) return ${at + 10};`).join("\n");
+    const places = [long, `${long}\n`, `${long} `, `${long}\n\n`].flatMap(text => codeFaults(text)).map(fault => {
+      expect(fault.lines).toHaveLength(9);
+      return fault.wrong;
+    });
+    expect(new Set(places).size).toBeGreaterThan(2);
     // Two lines is a snippet, not a listing to search.
     expect(codeFaults("let low = 0;\nlow += 1;")).toEqual([]);
     // Nothing inside a string or a comment is a bug.
@@ -232,6 +239,34 @@ describe("the content contract", () => {
     expect(checkGameContent({ id: "x", title: "t", topic: "t", origin: "repository", items: [] })).toBeNull();
     expect(checkGameContent({ id: "x", title: "t", topic: "t", origin: "elsewhere", items: content.items })).toBeNull();
     expect(checkGameContent(null)).toBeNull();
+  });
+
+  test("a long listing from a file is cut around its wrong line, which keeps its number in that file", () => {
+    const file = Array.from({ length: 40 }, (_, at) => at % 5 === 4 ? "" : `\t\tstep${at + 100}(count);`);
+    const cut = (wrong: number, id = `bug${wrong}`) => {
+      const lines = file.with(wrong, "\t\tif (count > limit) return;");
+      const content = checkGameContent({ id: "repo:1", title: "Limits", topic: "Limits", origin: "repository", items: [
+        { type: "fault", id, skill: "discrimination", format: "code", lines, wrong, fix: "\t\tif (count >= limit) return;", decoys: ["\t\tif (count < limit) return;"], firstLine: 100, source: { path: "src/limits.ts", lines: [100, 139] } },
+      ] });
+      return gameItemsOf(content!, "fault")[0];
+    };
+    const places = [0, 3, 12, 20, 27, 31, 39].map(wrong => {
+      const fault = cut(wrong);
+      expect(fault.lines).toHaveLength(9);
+      expect(fault.lines[fault.wrong]).toBe("if (count > limit) return;");
+      expect([fault.fix, fault.decoys]).toEqual(["if (count >= limit) return;", ["if (count < limit) return;"]]);
+      // Line 100 of the file is the first of the listing, so the wrong line is still where the file has it.
+      expect(fault.firstLine! + fault.wrong).toBe(100 + wrong);
+      for (const [at, line] of fault.lines.entries()) if (at !== fault.wrong) expect(line).toBe(file[fault.firstLine! - 100 + at].trim());
+      return fault.wrong;
+    });
+    expect(new Set(places).size).toBeGreaterThan(3);
+    expect(cut(20)).toEqual(cut(20));
+    // Indentation that carries the shape of the code stays; only what every line shares goes.
+    const nested = checkGameContent({ id: "x", title: "t", topic: "t", origin: "repository", items: [
+      { type: "fault", id: "n", skill: "discrimination", format: "code", lines: ["\tfor (;;) {", "\t\tcount--;", "\t}"], wrong: 1, fix: "\t\tcount++;" },
+    ] })!;
+    expect(gameItemsOf(nested, "fault")[0]).toMatchObject({ lines: ["for (;;) {", "  count--;", "}"], fix: "  count++;" });
   });
 
   test("a source reads as a file and its lines, or as the quoted words", () => {

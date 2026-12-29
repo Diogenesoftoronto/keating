@@ -117,7 +117,7 @@ export default function Arcade({ lesson, sessionId, mode, host, onDraft, onReces
     return content && count > 0 && bookmothReady(content) ? [{ content, count }] : [];
   }).sort((a, b) => b.count - a.count).slice(0, DUE_DECKS), [decks, now]);
   const feeds = useMemo<Feed[]>(() => [
-    { id: "chat", kind: "chat", label: "This chat", note: chat?.title ?? "nothing taught yet", content: chat },
+    { id: "chat", kind: "chat", label: chat?.origin === "repository" ? "This repository" : "This chat", note: chat?.title ?? "nothing taught yet", content: chat },
     ...due.map(({ content, count }): Feed => ({ id: content.id, kind: "deck", label: content.title, note: `${count} ${count === 1 ? "card" : "cards"} due`, content })),
     ...ARCADE_DEMOS.map((content): Feed => ({ id: content.id, kind: "demo", label: content.title, note: "demo lesson", content })),
   ], [chat, due]);

@@ -147,6 +147,22 @@ function cleanSource(value: unknown): GameSource | undefined {
   return Object.keys(source).length ? source : undefined;
 }
 
+/** The most lines a "which line is wrong" item shows: a number key for each, and no more than fits on a page. */
+export const LISTING_LINES = 9;
+
+/** Where a longer listing is cut, so that it keeps line `at` and that line's place in the cut gives nothing away. */
+export function listingStart(id: string, at: number, length: number): number {
+  const before = parseInt(gameItemId("", id).slice(1), 16) % LISTING_LINES;
+  return Math.max(0, Math.min(at - before, length - LISTING_LINES));
+}
+
+/** Code as a narrow page shows it: tabs as two spaces, without the indentation that all of `lines` share. */
+export function outdent(lines: readonly string[]): (line: string) => string {
+  const spaced = (line: string) => line.replace(/\t/g, "  ").trimEnd(), depth = (line: string) => /^ */.exec(line)![0].length;
+  const shared = Math.min(...lines.map(spaced).filter(Boolean).map(depth));
+  return line => { const text = spaced(line); return text.slice(Math.min(shared, depth(text))); };
+}
+
 function cleanItem(value: unknown): GameItem | null {
   if (!value || typeof value !== "object") return null;
   const raw = value as Record<string, unknown>;
@@ -180,15 +196,17 @@ function cleanItem(value: unknown): GameItem | null {
       return truth && falsehoods && distinct([truth, ...falsehoods]) ? { ...base, type: "claim", truth, falsehoods } : null;
     }
     case "fault": {
-      // A listing may hold blank lines: dropping one would put the lines after it under the wrong number.
-      const lines = Array.isArray(raw.lines) && raw.lines.every(line => typeof line === "string" && line.length <= 320) ? (raw.lines as string[]).slice(0, 12) : [];
-      const fix = text(raw.fix, 320), prompt = text(raw.prompt), wrong = raw.wrong;
-      if (lines.length < 2 || !fix || !Number.isInteger(wrong) || !lines[wrong as number]?.trim()) return null;
-      if (lines[wrong as number].trim() === fix.trim()) return null;
-      const decoys = (texts(raw.decoys, 0, 3, 320) ?? []).filter(decoy => distinct([fix, lines[wrong as number], decoy]));
+      const all = raw.lines, wrong = raw.wrong as number, fix = text(raw.fix, 320), prompt = text(raw.prompt);
+      if (!Array.isArray(all) || all.length < 2 || !all.every((line): line is string => typeof line === "string" && line.length <= 320)) return null;
+      if (!fix || !Number.isInteger(wrong) || !all[wrong]?.trim() || all[wrong].trim() === fix.trim()) return null;
+      const from = listingStart(id, wrong, all.length);
+      // Blank lines stay: without them, the lines after would be under the wrong numbers.
+      const lines = all.slice(from, from + LISTING_LINES), tidy = raw.format === "code" ? outdent(lines) : (line: string) => line;
+      const decoys = (texts(raw.decoys, 0, 3, 320) ?? []).filter(decoy => distinct([fix, all[wrong], decoy]));
       return {
-        ...base, type: "fault", lines, wrong: wrong as number, fix, ...(prompt ? { prompt } : {}), ...(decoys.length ? { decoys } : {}),
-        ...(Number.isInteger(raw.firstLine) && (raw.firstLine as number) >= 1 ? { firstLine: raw.firstLine as number } : {}),
+        ...base, type: "fault", lines: lines.map(tidy), wrong: wrong - from, fix: tidy(fix), ...(prompt ? { prompt } : {}),
+        ...(decoys.length ? { decoys: decoys.map(tidy) } : {}),
+        ...(Number.isInteger(raw.firstLine) && (raw.firstLine as number) >= 1 ? { firstLine: (raw.firstLine as number) + from } : {}),
       };
     }
     default: return null;
@@ -197,7 +215,8 @@ function cleanItem(value: unknown): GameItem | null {
 
 /**
  * Content from outside this module is checked before a game sees it: an item that is malformed, has no
- * single right answer or repeats an id is dropped, never repaired. Null when nothing playable is left.
+ * single right answer or repeats an id is dropped, never repaired. A long listing is cut to the lines
+ * around its wrong one, which keep their numbers. Null when nothing playable is left.
  */
 export function checkGameContent(value: unknown): GameContent | null {
   if (!value || typeof value !== "object") return null;
