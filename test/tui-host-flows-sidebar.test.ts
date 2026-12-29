@@ -82,10 +82,14 @@ describe("side panel wiring", () => {
 
 describe("composer hints", () => {
   test("slash prefixes suggest commands; unknown ones warn; plain text uses idle hints", () => {
-    expect(composerHint("/mod", [])).toContain("/model");
-    expect(composerHint("/zzzz", [])).toBe("Unknown / command will be passed to Pi · Ctrl+P opens local commands");
+    expect(composerHint("/mod", [])).toBe("tab /model · /models");
+    expect(composerHint("/model", [])).toBe("↵ run /model · /models");
+    // Before a letter is typed they come in the palette's order.
+    expect(composerHint("/", [])).toBe("/new-session · /sessions · /review · /courses · /library · ^P commands");
+    expect(composerHint("/zzzz", [])).toBe("No command by that name; Pi gets it as you typed it · ^P commands");
     expect(composerHint("!ls", [])).toContain("Shell mode");
-    expect(composerHint("see @src", [])).toContain("@src recognized");
+    expect(composerHint("see @", [])).toBe("@ names a project file · tab browse files · ↵ ask");
+    expect(composerHint("see @src", [])).toBe("@src goes along with the question · tab browse files · ↵ ask");
     expect(composerHint("hello", [])).toBeNull();
   });
 
@@ -103,6 +107,19 @@ describe("keyboard wiring", () => {
     harness.composer.value = "see @no";
     harness.state.activeProviderLoginAbort = new AbortController();
     expect(keyContext(harness.ctx)).toMatchObject({ composerAllowsLeader: false, fileReferenceActive: true, providerLoginActive: true });
+  });
+
+  test("Tab finishes a slash command that has been begun, and leaves an unknown one alone", async () => {
+    harness = await createFlowHarness();
+    const onKey = createKeypressHandler(harness.ctx);
+    harness.composer.value = "/cour";
+    expect(keyContext(harness.ctx).commandCompletable).toBe(true);
+    onKey(key("tab"));
+    expect(harness.composer.value).toBe("/courses ");
+    expect(keyContext(harness.ctx).commandCompletable).toBe(false);
+    harness.composer.value = "/zzzz";
+    onKey(key("tab"));
+    expect(harness.composer.value).toBe("/zzzz");
   });
 
   function key(name: string, flags: { ctrl?: boolean } = {}) {

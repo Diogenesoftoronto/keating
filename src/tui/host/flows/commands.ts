@@ -16,7 +16,7 @@ import { showDebug, showSettings } from "./settings.js";
 import { showSetupWizard } from "./setup.js";
 import { showShareSession } from "./share.js";
 
-export type CommandDeps = Pick<HostContext, "client" | "controller" | "cwd" | "dialogs" | "listSessions" | "openExternalUrl" | "promptRecovery" | "renderer" | "sidebar" | "state" | "surface" | "view">;
+export type CommandDeps = Pick<HostContext, "client" | "controller" | "cwd" | "dialogs" | "listSessions" | "openExternalUrl" | "promptRecovery" | "renderer" | "sidebar" | "state" | "surface" | "theme" | "view">;
 
 export async function exitToShell(deps: CommandDeps): Promise<void> {
   const { client, controller, state, renderer } = deps;
@@ -85,8 +85,9 @@ export async function runCommand(deps: CommandDeps, command: TuiCommand): Promis
 }
 
 export async function runCommandAndRefocus(deps: CommandDeps, command: TuiCommand): Promise<void> {
-  const { state } = deps;
-  const { setFocusArea } = deps.view;
+  const { state, view } = deps;
   await runCommand(deps, command);
-  if (!state.settled) setFocusArea("composer");
+  if (state.settled) return;
+  view.setFocusArea("composer");
+  view.recheckHome();
 }

@@ -1,21 +1,21 @@
 import {
   BoxRenderable,
+  CodeRenderable,
   MarkdownRenderable,
-  RGBA,
   TextAttributes,
   TextRenderable,
-  dim,
-  fg,
-  t,
-  type ColorInput,
+  getTreeSitterClient,
+  type MarkdownOptions,
   type MarkdownTableOptions,
+  type OptimizedBuffer,
   type RenderContext,
   type StyledText,
   type SyntaxStyle,
 } from "@opentui/core";
 
-import { keatingDesignContract } from "./design-contract.js";
-import type { TuiPresentationProfile } from "./terminal-profile.js";
+import { ASCII_BORDER_CHARS, chromeText, type TuiTheme } from "./host/theme.js";
+import { PAGE_GLYPH, PAGE_MARGIN, PAGE_WORDS } from "./page.js";
+import type { TuiColorRole } from "./palette.js";
 import {
   TRANSCRIPT_EMPTY_TEXT,
   prepareTerminalMarkdown,
@@ -27,29 +27,26 @@ import {
 /** Notices up to this length sit on their title's line instead of below it. */
 const INLINE_NOTICE_LIMIT = 96;
 
-type SemanticColorRole = "text" | "mutedText" | "accent" | "success" | "warning" | "danger" | "info";
+/** Cells a code block stands in from the prose around it; its rule runs in them. */
+const CODE_INDENT = 2;
 
-export interface SacredTranscriptColors {
-  text?: ColorInput;
-  muted?: ColorInput;
-  user?: ColorInput;
-  /** Band behind the learner's own words; omitted outside truecolor. */
-  userSurface?: ColorInput | null;
-  assistant?: ColorInput;
-  tool?: ColorInput;
-  artifact?: ColorInput;
-  notice?: ColorInput;
-  error?: ColorInput;
+/**
+ * Markdown stays blank until it has been styled, and the worker that does so
+ * takes most of a second to start. Start it before there is anything to read,
+ * or the first answer and every resumed session would arrive as empty space.
+ */
+export function warmTranscript(): void {
+  getTreeSitterClient().highlightOnce("# *a*", "markdown").catch(() => {});
 }
 
 export interface SacredTranscriptOptions {
   id?: string;
   entries?: readonly TranscriptEntry[];
   streaming?: TranscriptEntry | null;
-  profile: TuiPresentationProfile;
+  theme: TuiTheme;
+  /** Columns of the page the transcript spans; see `page.ts` for the edges inside it. */
   width: number;
   syntaxStyle: SyntaxStyle;
-  colors?: SacredTranscriptColors;
   tableOptions?: MarkdownTableOptions;
   emptyText?: string;
 }
@@ -70,7 +67,6 @@ interface EntryLayer {
   kind: TranscriptEntryKind;
   shape: EntryShape;
   root: BoxRenderable;
-  gutter: TextRenderable;
   body: BoxRenderable;
   title?: TextRenderable;
   line?: TextRenderable;
@@ -81,42 +77,15 @@ interface EntryLayer {
   streaming: boolean;
 }
 
-function profileColor(profile: TuiPresentationProfile, role: SemanticColorRole): ColorInput {
-  if (profile.design.colorMode === "none") return RGBA.defaultForeground();
-  const token = profile.design.colors[role];
-  if (!token) return RGBA.defaultForeground();
-  if (profile.design.colorMode === "truecolor" && token.truecolor) return token.truecolor;
-  const index = profile.design.colorMode === "ansi256" ? token.ansi256 : token.ansi16;
-  return index === undefined ? RGBA.defaultForeground() : RGBA.fromIndex(index);
-}
-
-function resolvedColors(
-  profile: TuiPresentationProfile,
-  colors: SacredTranscriptColors = {},
-): Required<SacredTranscriptColors> {
-  const muted = colors.muted ?? profileColor(profile, "mutedText");
-  return {
-    text: colors.text ?? profileColor(profile, "text"),
-    muted,
-    user: colors.user ?? profileColor(profile, "info"),
-    userSurface: colors.userSurface !== undefined
-      ? colors.userSurface
-      : profile.design.colorMode === "truecolor"
-        ? keatingDesignContract.themes[profile.theme].colors.surfaceRaised
-        : null,
-    assistant: colors.assistant ?? profileColor(profile, "accent"),
-    // Tool calls are routine; they recede instead of competing with the lesson.
-    tool: colors.tool ?? muted,
-    artifact: colors.artifact ?? profileColor(profile, "success"),
-    notice: colors.notice ?? muted,
-    error: colors.error ?? profileColor(profile, "danger"),
-  };
-}
-
-/** The margin column that carries every entry's role: the widest mark plus one space. */
-function gutterWidth(profile: TuiPresentationProfile): number {
-  return Math.max(...Object.values(profile.marks).map((mark) => [...mark].length)) + 1;
-}
+/** Tool calls and notices are routine; they recede instead of competing with the lesson. */
+const ENTRY_INK: Readonly<Record<TranscriptEntryKind, TuiColorRole>> = {
+  user: "info",
+  assistant: "accent",
+  tool: "muted",
+  artifact: "success",
+  notice: "muted",
+  error: "danger",
+};
 
 function cleanTitle(title: string): string {
   return title.replace(/[\u0000-\u001f\u007f]+/g, " ").replace(/\s+/g, " ").trim();
@@ -131,29 +100,6 @@ function quotedDetail(detail: string): string {
     .split("\n")
     .map((line) => (line ? `> ${line}` : ">"))
     .join("\n");
-}
-
-function renderBody(
-  entry: TranscriptEntry,
-  streaming: boolean,
-  profile: TuiPresentationProfile,
-): string {
-  const body = `${prepareTerminalMarkdown(entry.body)}${streaming ? streamCaret(profile) : ""}`;
-  return entry.detail ? `${body}\n\n${quotedDetail(entry.detail)}` : body;
-}
-
-function semanticColor(
-  kind: TranscriptEntryKind,
-  colors: Required<SacredTranscriptColors>,
-): ColorInput {
-  switch (kind) {
-    case "user": return colors.user;
-    case "assistant": return colors.assistant;
-    case "tool": return colors.tool;
-    case "artifact": return colors.artifact;
-    case "notice": return colors.notice;
-    case "error": return colors.error;
-  }
 }
 
 function nonEmptyLines(text: string): string[] {
@@ -186,27 +132,80 @@ function reconciledEntries(
 }
 
 /**
+ * The learner's turn lies on a band. Its first and last rows are half as deep
+ * as the others, so the band has air around its words without two empty rows,
+ * and stands in for the blank lines that part other turns.
+ */
+class BandRenderable extends BoxRenderable {
+  constructor(ctx: RenderContext, id: string, private readonly theme: TuiTheme) {
+    super(ctx, { id, width: "100%", flexDirection: "row", paddingTop: 1, paddingBottom: 1 });
+  }
+
+  protected override renderSelf(buffer: OptimizedBuffer): void {
+    const { screenX: x, screenY: y, width, height } = this;
+    const [raised, surface] = [this.theme.ground("raised"), this.theme.ground("surface")];
+    buffer.fillRect(x, y + 1, width, Math.max(0, height - 2), raised);
+    buffer.drawText("▄".repeat(width), x, y, raised, surface);
+    buffer.drawText("▀".repeat(width), x, y + height - 1, raised, surface);
+  }
+}
+
+/**
+ * How code, quotations and rules differ from OpenTUI's own rendering: code
+ * stands behind a thin rule, and every line is drawn in the terminal's glyphs.
+ * Each block is adjusted where OpenTUI made it, so streaming still updates it
+ * in place.
+ */
+function markdownBlocks(theme: TuiTheme): MarkdownOptions["renderNode"] {
+  const rule = theme.ascii ? "|" : "│";
+  const { fg, attributes } = theme.type("border");
+  const surface = theme.ground("surface");
+  const renderNode: NonNullable<MarkdownOptions["renderNode"]> = (token, { defaultRender }) => {
+    if (token.type === "code") {
+      const code = defaultRender();
+      if (!code) return null;
+      code.marginLeft = CODE_INDENT;
+      code.renderBefore = (buffer) => {
+        for (let row = 0; row < code.height; row += 1) {
+          buffer.drawText(rule, code.screenX - CODE_INDENT, code.screenY + row, fg, surface, attributes);
+        }
+      };
+      return code;
+    }
+    if (!theme.ascii || (token.type !== "blockquote" && token.type !== "hr")) return null;
+    const block = defaultRender();
+    if (block instanceof BoxRenderable) block.customBorderChars = ASCII_BORDER_CHARS;
+    return block;
+  };
+  // Without this mark OpenTUI also hands over every paragraph on its own, and
+  // loses the blank lines between them.
+  return Object.assign(renderNode, { codeBlockOnly: true });
+}
+
+/**
  * Terminal transcript for OpenTUI.
  *
  * Every entry is a margin glyph plus a hanging-indented body: the glyph carries
  * the role (learner, tutor, tool, artifact, notice, error), whitespace carries
- * the grouping, and no entry draws a box. Tool activity collapses to one dim
- * line so the lesson itself keeps the reader's attention.
+ * the grouping, and no entry draws a box. A quiz, a plan or an error hangs a
+ * thin rule from its glyph, so its rows read as one thing. Tool activity
+ * collapses to one dim line so the lesson itself keeps the reader's attention.
  *
  * Completed rows are keyed by the model's stable TranscriptEntry.id. Reconcile
  * mutates only changed rows, which lets MarkdownRenderable retain parsed tables,
  * code blocks, and stable block state while the active response streams.
  */
 export class SacredTranscriptRenderable extends BoxRenderable {
-  readonly profile: TuiPresentationProfile;
+  readonly theme: TuiTheme;
   readonly syntaxStyle: SyntaxStyle;
 
   private readonly layers = new Map<string, EntryLayer>();
   private readonly empty: TextRenderable;
-  private readonly palette: Required<SacredTranscriptColors>;
-  private readonly gutter: number;
+  private readonly renderNode: MarkdownOptions["renderNode"];
+  /** Whether the learner's band can have half-row edges: it needs a colour of its own and block glyphs. */
+  private readonly banded: boolean;
   private orderedIds: string[] = [];
-  private contentWidth: number;
+  private columns: number;
   private _tableOptions: MarkdownTableOptions;
 
   constructor(ctx: RenderContext, options: SacredTranscriptOptions) {
@@ -216,11 +215,11 @@ export class SacredTranscriptRenderable extends BoxRenderable {
       flexDirection: "column",
       gap: 0,
     });
-    this.profile = options.profile;
+    this.theme = options.theme;
     this.syntaxStyle = options.syntaxStyle;
-    this.palette = resolvedColors(options.profile, options.colors);
-    this.gutter = gutterWidth(options.profile);
-    this.contentWidth = Math.max(20, Math.floor(options.width));
+    this.renderNode = markdownBlocks(options.theme);
+    this.banded = this.hasBand && !options.theme.ascii;
+    this.columns = Math.max(20, Math.floor(options.width));
     this._tableOptions = {
       style: "columns",
       widthMode: "full",
@@ -232,9 +231,11 @@ export class SacredTranscriptRenderable extends BoxRenderable {
     this.empty = new TextRenderable(ctx, {
       id: `${this.id}:empty`,
       content: options.emptyText ?? TRANSCRIPT_EMPTY_TEXT,
-      fg: this.palette.notice,
+      ...options.theme.type("muted"),
       width: "100%",
       height: "auto",
+      paddingLeft: PAGE_WORDS,
+      paddingRight: PAGE_MARGIN,
     });
     this.add(this.empty);
     this.reconcile(options.entries ?? [], options.streaming ?? null);
@@ -265,16 +266,16 @@ export class SacredTranscriptRenderable extends BoxRenderable {
   }
 
   setViewportWidth(width: number): void {
-    const nextWidth = Math.max(20, Math.floor(width));
-    if (nextWidth === this.contentWidth) return;
-    this.contentWidth = nextWidth;
-    for (const [id, layer] of this.layers) this.applyLayerWidth(id, layer);
+    const next = Math.max(20, Math.floor(width));
+    if (next === this.columns) return;
+    this.columns = next;
+    for (const layer of this.layers.values()) layer.body.width = this.bodyWidth;
   }
 
   update(
     entries: readonly TranscriptEntry[],
     streaming: TranscriptEntry | null = null,
-    width = this.contentWidth,
+    width = this.columns,
   ): void {
     this.reconcile(entries, streaming, width);
   }
@@ -282,7 +283,7 @@ export class SacredTranscriptRenderable extends BoxRenderable {
   reconcile(
     entries: readonly TranscriptEntry[],
     streaming: TranscriptEntry | null = null,
-    width = this.contentWidth,
+    width = this.columns,
   ): void {
     this.setViewportWidth(width);
     const next = reconciledEntries(entries, streaming);
@@ -305,7 +306,7 @@ export class SacredTranscriptRenderable extends BoxRenderable {
         layer = this.createLayer(item.entry, item.streaming);
         this.layers.set(item.entry.id, layer);
       } else {
-        this.updateLayer(item.entry.id, layer, item.entry, item.streaming);
+        this.updateLayer(layer, item.entry, item.streaming);
       }
     }
 
@@ -315,8 +316,7 @@ export class SacredTranscriptRenderable extends BoxRenderable {
       const layer = this.layers.get(id);
       if (!layer) continue;
       if (this.getChildren()[index] !== layer.root) this.add(layer.root, index);
-      // Runs of one-line activity stay together; everything else breathes.
-      const spacing = !previous || (previous.shape === "line" && layer.shape === "line") ? 0 : 1;
+      const spacing = previous ? this.spacing(previous, layer) : 0;
       if (layer.root.marginTop !== spacing) layer.root.marginTop = spacing;
       previous = layer;
     }
@@ -333,34 +333,65 @@ export class SacredTranscriptRenderable extends BoxRenderable {
     super.destroy();
   }
 
+  /** A line of words, the same for every entry: from the page's word column to its right margin. */
+  private get bodyWidth(): number {
+    return Math.max(8, this.columns - PAGE_WORDS - PAGE_MARGIN);
+  }
+
+  /** The surface is only known, and so only worth stepping up from, in truecolour. */
+  private get hasBand(): boolean {
+    return this.theme.profile.design.colorMode === "truecolor";
+  }
+
+  /** Runs of one-line activity stay together, the learner's band brings its own air, and everything else breathes. */
+  private spacing(above: EntryLayer, below: EntryLayer): number {
+    if (above.shape === "line" && below.shape === "line") return 0;
+    return this.banded && (above.kind === "user" || below.kind === "user") ? 0 : 1;
+  }
+
   private createLayer(entry: TranscriptEntry, streaming: boolean): EntryLayer {
+    const { theme } = this;
     const shape = entryShape(entry);
-    const color = semanticColor(entry.kind, this.palette);
-    const userBand = entry.kind === "user" ? this.palette.userSurface : null;
-    const root = new BoxRenderable(this.ctx, {
-      id: `${this.id}:entry:${entry.id}`,
-      width: "100%",
-      flexDirection: "row",
-      ...(userBand ? { backgroundColor: userBand } : {}),
+    const ink = ENTRY_INK[entry.kind];
+    const root = entry.kind === "user" && this.banded
+      ? new BandRenderable(this.ctx, `${this.id}:entry:${entry.id}`, theme)
+      : new BoxRenderable(this.ctx, {
+          id: `${this.id}:entry:${entry.id}`,
+          width: "100%",
+          flexDirection: "row",
+          ...(entry.kind === "user" && this.hasBand ? { backgroundColor: theme.ground("raised") } : {}),
+        });
+    const gutter = new BoxRenderable(this.ctx, {
+      id: `${this.id}:gutter:${entry.id}`, width: PAGE_WORDS, flexShrink: 0, flexDirection: "column",
     });
-    const gutter = new TextRenderable(this.ctx, {
+    gutter.add(new TextRenderable(this.ctx, {
       id: `${this.id}:mark:${entry.id}`,
-      content: this.profile.marks[entry.kind],
-      fg: color,
-      attributes: entry.kind === "user" || entry.kind === "assistant" ? TextAttributes.BOLD : TextAttributes.NONE,
-      width: this.gutter,
+      content: theme.profile.marks[entry.kind].padStart(PAGE_GLYPH + 1),
+      ...theme.type(ink, entry.kind === "user" || entry.kind === "assistant"),
       height: 1,
       flexShrink: 0,
-    });
+      selectable: false,
+    }));
+    if (shape === "section") {
+      gutter.add(new BoxRenderable(this.ctx, {
+        id: `${this.id}:rule:${entry.id}`,
+        flexGrow: 1,
+        width: 1,
+        marginLeft: PAGE_GLYPH,
+        border: ["left"],
+        borderColor: theme.ink(entry.kind === "error" ? "danger" : "rule"),
+        ...(theme.ascii ? { customBorderChars: ASCII_BORDER_CHARS } : {}),
+      }));
+    }
     const body = new BoxRenderable(this.ctx, {
       id: `${this.id}:body-column:${entry.id}`,
-      width: this.bodyWidth(entry.kind),
+      width: this.bodyWidth,
       flexDirection: "column",
     });
     root.add(gutter);
     root.add(body);
 
-    const layer: EntryLayer = { kind: entry.kind, shape, root, gutter, body, renderedBody: "", streaming };
+    const layer: EntryLayer = { kind: entry.kind, shape, root, body, renderedBody: "", streaming };
     if (shape === "line") {
       layer.line = new TextRenderable(this.ctx, {
         id: `${this.id}:line:${entry.id}`,
@@ -369,11 +400,12 @@ export class SacredTranscriptRenderable extends BoxRenderable {
         wrapMode: entry.kind === "tool" ? "none" : "word",
       });
       body.add(layer.line);
+      const muted = theme.type("muted");
       layer.detail = new TextRenderable(this.ctx, {
         id: `${this.id}:detail:${entry.id}`,
         content: cleanDetail(entry.detail),
-        fg: this.palette.muted,
-        attributes: TextAttributes.DIM,
+        fg: muted.fg,
+        attributes: muted.attributes | TextAttributes.DIM,
         width: "100%",
         wrapMode: "word",
         visible: !!entry.detail,
@@ -384,32 +416,37 @@ export class SacredTranscriptRenderable extends BoxRenderable {
         layer.title = new TextRenderable(this.ctx, {
           id: `${this.id}:title:${entry.id}`,
           content: cleanTitle(entry.title),
-          fg: color,
-          attributes: TextAttributes.BOLD,
+          ...theme.type(ink, true),
           width: "100%",
           wrapMode: "word",
         });
         body.add(layer.title);
       }
-      layer.renderedBody = renderBody(entry, streaming, this.profile);
+      layer.renderedBody = this.renderBody(entry, streaming);
       layer.markdown = new MarkdownRenderable(this.ctx, {
         id: `${this.id}:body:${entry.id}`,
         content: layer.renderedBody,
         syntaxStyle: this.syntaxStyle,
-        fg: this.palette.text,
+        fg: theme.ink("text"),
         width: "100%",
         height: "auto",
         conceal: true,
         concealCode: false,
         streaming,
         tableOptions: this._tableOptions,
+        renderNode: this.renderNode,
       });
+      // Markdown is styled a moment after it is laid out. The learner just typed
+      // these words, so they show as typed until then instead of blinking out.
+      if (entry.kind === "user") {
+        for (const block of layer.markdown.getChildren()) if (block instanceof CodeRenderable) block.drawUnstyledText = true;
+      }
       body.add(layer.markdown);
     }
     return layer;
   }
 
-  private updateLayer(id: string, layer: EntryLayer, entry: TranscriptEntry, streaming: boolean): void {
+  private updateLayer(layer: EntryLayer, entry: TranscriptEntry, streaming: boolean): void {
     if (layer.line) {
       layer.line.content = this.lineContent(entry);
       if (layer.detail) {
@@ -424,14 +461,18 @@ export class SacredTranscriptRenderable extends BoxRenderable {
     }
     if (!layer.markdown) return;
     if (streaming && !layer.markdown.streaming) layer.markdown.streaming = true;
-    const renderedBody = renderBody(entry, streaming, this.profile);
+    const renderedBody = this.renderBody(entry, streaming);
     if (renderedBody !== layer.renderedBody) {
       layer.markdown.content = renderedBody;
       layer.renderedBody = renderedBody;
     }
     if (!streaming && layer.markdown.streaming) layer.markdown.streaming = false;
     layer.streaming = streaming;
-    this.applyLayerWidth(id, layer);
+  }
+
+  private renderBody(entry: TranscriptEntry, streaming: boolean): string {
+    const body = `${prepareTerminalMarkdown(entry.body)}${streaming ? streamCaret(this.theme.profile) : ""}`;
+    return entry.detail ? `${body}\n\n${quotedDetail(entry.detail)}` : body;
   }
 
   /**
@@ -440,33 +481,23 @@ export class SacredTranscriptRenderable extends BoxRenderable {
    * its title and message on the same line.
    */
   private lineContent(entry: TranscriptEntry): StyledText {
-    const color = semanticColor(entry.kind, this.palette);
-    const title = cleanTitle(entry.title);
+    const { theme } = this;
+    const title = { text: cleanTitle(entry.title), ink: ENTRY_INK[entry.kind] };
     const lines = nonEmptyLines(entry.body.replace(/[\u0000-\u0008\u000b-\u001f\u007f]+/g, " "));
-    if (entry.kind !== "tool") {
-      return lines[0] ? t`${fg(color)(title)}  ${dim(fg(this.palette.muted)(lines[0]))}` : t`${fg(color)(title)}`;
-    }
-    const room = Math.max(0, this.bodyWidth(entry.kind) - [...title].length - 2);
+    const quiet = (text: string) => {
+      const styled = chromeText(theme, text ? [title, { text: `  ${text}`, ink: "muted" }] : [title]);
+      for (const chunk of styled.chunks.slice(1)) chunk.attributes = (chunk.attributes ?? 0) | TextAttributes.DIM;
+      return styled;
+    };
+    if (entry.kind !== "tool") return quiet(lines[0] ?? "");
+    const room = Math.max(0, this.bodyWidth - [...title.text].length - 2);
     const more = lines.length > 1 ? ` (+${lines.length - 1} lines)` : "";
-    const first = lines[0] ?? "";
-    const glyphs = [...first];
+    const glyphs = [...(lines[0] ?? "")];
     const summaryRoom = Math.max(0, room - more.length);
     const summary = glyphs.length <= summaryRoom
-      ? first
+      ? glyphs.join("")
       : `${glyphs.slice(0, Math.max(0, summaryRoom - 1)).join("")}…`;
-    return summary || more
-      ? t`${fg(color)(title)}  ${dim(fg(this.palette.muted)(`${summary}${more}`))}`
-      : t`${fg(color)(title)}`;
-  }
-
-  private applyLayerWidth(_id: string, layer: EntryLayer): void {
-    const width = this.bodyWidth(layer.kind);
-    if (layer.body.width !== width) layer.body.width = width;
-  }
-
-  private bodyWidth(kind: TranscriptEntryKind): number {
-    // The learner band keeps one column of air on its right edge.
-    return Math.max(8, this.contentWidth - this.gutter - (kind === "user" ? 1 : 0));
+    return quiet(`${summary}${more}`);
   }
 }
 

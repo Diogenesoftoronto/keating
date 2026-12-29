@@ -14,6 +14,8 @@ import {
   type SrsRating,
 } from "./learner-contracts.js";
 import { listTuiLibraryArtifacts, previewTuiArtifact } from "./library.js";
+import { overlayOptionRow } from "./overlay.js";
+import type { SacredMenuRow } from "./sacred-menu.js";
 
 const REVIEW_STATE_VERSION = 1;
 const MAX_REVIEW_STATE_BYTES = 2 * 1024 * 1024;
@@ -143,8 +145,30 @@ export async function loadTuiReviewDashboard(cwd: string, now = new Date().toISO
   };
 }
 
+/** Fading topics to make cards for. One that has cards comes back when they are due, whatever the estimate says. */
+export function topicsWithoutCards({ cards, dueTopics: fading }: Pick<TuiReviewDashboard, "cards" | "dueTopics">): TuiReviewDashboard["dueTopics"] {
+  const decks = new Set(cards.map((card) => card.deckId));
+  return fading.filter((topic) => !decks.has(topic.slug));
+}
+
 export function reviewCardOption(card: TuiReviewCard, index: number, now: string): string {
   return `${index + 1}. ${card.front} · ${card.topic} · ${formatDueIn(card.srs.dueAt, now)}`;
+}
+
+export function reviewCardRow(card: TuiReviewCard, now: string): SacredMenuRow {
+  return { label: card.front, detail: card.topic, hint: formatDueIn(card.srs.dueAt, now) };
+}
+
+/** Ratings in order: the index is the `SrsRating`. */
+export const REVIEW_RATINGS = ["0 · Again", "1 · Hard", "2 · Good", "3 · Easy"] as const;
+const RATING_MEANS = ["it did not come back", "it took some digging", "it came back", "it was there at once"] as const;
+
+/** Each rating with what it means and when it would bring the card back. */
+export function ratingRows(card: TuiReviewCard, now: string): ReadonlyMap<string, SacredMenuRow> {
+  return new Map(REVIEW_RATINGS.map((option, rating) => [option, {
+    ...overlayOptionRow(option, RATING_MEANS[rating]),
+    hint: formatDueIn(applyReview(card.srs, rating as SrsRating, now).next.dueAt, now),
+  }]));
 }
 
 export async function rateTuiReviewCard(cwd: string, card: TuiReviewCard, rating: SrsRating, now = new Date().toISOString()) {
