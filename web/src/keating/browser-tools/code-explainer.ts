@@ -105,7 +105,7 @@ export function createCodeExplainerTool(storage: KeatingStorage): AgentTool {
 			const timing = planTiming(spec);
 			const source = JSON.stringify(spec);
 			const manifest = JSON.stringify({
-				topic: spec.title, renderer: "hyperframes", kind: "code-explainer", duration: Math.round(timing.total),
+				topic: spec.title, renderer: "hyperframes", kind: "code-explainer", duration: Math.floor(timing.total),
 				scenes: spec.scenes.map((scene) => scene.title), generatedAt: new Date().toISOString(),
 			}, null, 2);
 			const saved = await storage.saveAnimation(spec.title, storyboard(spec, explainerChapters(spec, timing)), source, manifest);

@@ -35,7 +35,10 @@
 
 /* ── Chapters and transcript ───────────────────────────────────────────── */
 .cx-side .k-tabs { flex: none; padding-inline: 0; }
-.cx-panel { flex: 1 1 0; min-height: 11rem; overflow: auto; overscroll-behavior: contain; }
+/* The foot of the panel fades for as long as there is more below it. */
+@property --cx-more { syntax: "<length>"; inherits: false; initial-value: 0px; }
+@keyframes cx-more { 0%, 85% { --cx-more: 1.2rem; } }
+.cx-panel { flex: 1 1 0; min-height: 11rem; overflow: auto; overscroll-behavior: contain; -webkit-mask: linear-gradient(#000 calc(100% - var(--cx-more)), transparent); mask: linear-gradient(#000 calc(100% - var(--cx-more)), transparent); animation: cx-more linear both; animation-timeline: scroll(self); }
 .cx-panel:focus-visible { outline-offset: -2px; }
 .cx-chapters { margin: 0; padding: .1923rem 0; list-style: none; }
 .cx-chapters button { display: grid; grid-template-columns: 1rem minmax(0, 1fr) auto; align-content: center; align-items: baseline; gap: .38rem; width: 100%; padding: .29rem .38rem .29rem .29rem; border: 0; border-inline-start: 3px solid transparent; background: transparent; color: inherit; font: inherit; text-align: start; cursor: pointer; }
