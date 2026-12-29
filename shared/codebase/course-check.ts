@@ -171,6 +171,14 @@ export function minutesFor(activity: CodeActivity): number {
   }
 }
 
+/** How long the lessons of some units take, in words: "25 minutes" for one of them, "about 2 hours" for a whole course. */
+export function studyTime(...units: readonly CourseUnit[]): string {
+  const minutes = units.flatMap((unit) => unit.lessons).reduce((sum, lesson) => sum + lesson.minutes, 0);
+  if (minutes < 60) return `${minutes} ${minutes === 1 ? "minute" : "minutes"}`;
+  const halves = Math.round(minutes / 30) / 2;
+  return halves === 1 ? "about an hour" : `about ${halves % 1 ? `${Math.floor(halves)} and a half` : halves} hours`;
+}
+
 export function courseLessons(course: CodebaseCourse): Array<{ unit: CourseUnit; lesson: CourseLesson }> {
   return course.units.flatMap((unit) => unit.lessons.map((lesson) => ({ unit, lesson })));
 }

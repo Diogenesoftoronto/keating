@@ -3,7 +3,7 @@ import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
-import { validateCodebaseIndex, type ChangeWalkthrough, type CodebaseIndex, type QuestionBank, type SearchResult } from "../shared/codebase/index.js";
+import { courseLessons, courseProblems, validateCodebaseCourse, validateCodebaseIndex, type ChangeWalkthrough, type CodeActivity, type CodebaseCourse, type CodebaseIndex, type QuestionBank, type SearchResult } from "../shared/codebase/index.js";
 import { codebaseCommand, type CodebaseTools } from "../src/core/codebase.js";
 import { listArtifacts } from "../src/core/project.js";
 import { git, GIT_ALONE, makeRepository } from "./fixtures/codebase-repository.js";
@@ -239,6 +239,104 @@ describe("a quiz", () => {
   });
 });
 
+describe("a course", () => {
+  /** What the course asks about a change that really happened. */
+  const changeOf = (course: CodebaseCourse) => courseLessons(course).flatMap(({ lesson }) => lesson.activities).find((one) => one.kind === "change")!.change;
+
+  test("is one page with every answer at its end, and the same as data", async () => {
+    const hub = madeGitHub("acme/jotter", jotter());
+    const { run, made } = desk({ fetch: hub.fetch });
+    const said = await run("course", "acme/jotter");
+    const course = JSON.parse(made("acme-jotter/course.json")) as CodebaseCourse;
+    expect(validateCodebaseCourse(course)).toBe(true);
+    expect(said).toStartWith(`A course in jotter: ${course.units.length} units, `);
+    expect(said).toContain("\n1. Find your way around\n   You will be able to say what jotter is for");
+    expect(said).toContain("Run keating web, and open /code/acme/jotter?view=course there.");
+    const index = await desk({ fetch: hub.fetch }).data<CodebaseIndex>("index", "acme/jotter");
+    expect(courseProblems(course, index, new Map(Object.entries(NOTES_NEXT)))).toEqual([]);
+
+    const page = made("acme-jotter/course.md");
+    const [asked, answered, ...more] = page.split("\n## Answers\n");
+    expect(more).toEqual([]);
+    // Whatever asks something has a number, and its answer has the same one.
+    const numbers = [...asked!.matchAll(/^#### (\d+)\. /gm)].map(([, number]) => Number(number));
+    expect(numbers).toEqual(numbers.map((_, at) => at + 1));
+    expect([...answered!.matchAll(/^\*\*(\d+)\.\*\* /gm)].map(([, number]) => Number(number))).toEqual(numbers);
+    // Here nothing small ever happened, so the learner is asked to look for a change, and nobody knows the answer.
+    const posed = (activities: readonly CodeActivity[]) => activities.filter((one) => one.kind !== "read" && !(one.kind === "change" && !one.change));
+    const inOrder = [...course.units.flatMap(({ lessons, checkpoint: [first] }) => posed([...lessons.flatMap(({ activities }) => activities), ...first!.activities])), ...course.units.flatMap(({ checkpoint }) => posed(checkpoint.slice(1).flatMap(({ activities }) => activities)))];
+    expect(numbers).toHaveLength(inOrder.length);
+    // Each is told under its number, and nothing in its own unit says so above it.
+    const plain = (text: string) => text.replace(/\\([\\*_[\]<])/g, "$1");
+    const answers = answered!.split(/^\*\*\d+\.\*\* /m).slice(1);
+    inOrder.forEach((one, at) => {
+      const why = one.kind === "question" ? one.question.question.explanation! : one.kind === "arrange" || one.kind === "impact" ? one.explanation : undefined;
+      if (!why) return;
+      expect(plain(answers[at]!)).toContain(why);
+      const above = asked!.slice(0, asked!.indexOf(`\n#### ${at + 1}. `));
+      expect(plain(above.slice(above.lastIndexOf("\n## ")))).not.toContain(why);
+    });
+    // The first checkpoint of a unit ends it. The others come after all units.
+    const headings = [...asked!.matchAll(/^##+ (Unit \d+|Checkpoint of unit \d+|More checkpoints|Unit \d+, \w+ checkpoint)/gm)].map(([, heading]) => heading);
+    expect(headings.slice(0, 2 * course.units.length + 1)).toEqual([...course.units.flatMap((_, at) => [`Unit ${at + 1}`, `Checkpoint of unit ${at + 1}`]), "More checkpoints"]);
+    expect(headings).toHaveLength(course.units.length + 1 + course.units.reduce((sum, unit) => sum + unit.checkpoint.length, 0));
+    // The code to read is the code of that commit.
+    const shown = [...page.matchAll(/^\[`([^`]+)`, lines? (\d+)[^\n]*\]\(https:\/\/github\.com\/acme\/jotter\/blob\/([0-9a-f]{40})\/[^\n]*\n\n[^\n]+\n\n```\w*\n([\s\S]*?)\n```$/gm)];
+    expect(shown.length).toBeGreaterThan(5);
+    for (const [, path, line, sha, code] of shown) { expect(sha).toBe(hub.idOf(1)); expect(NOTES_NEXT[path!]!.split("\n").slice(Number(line) - 1).join("\n")).toStartWith(code!); }
+  });
+
+  test("asks about a change that really happened, on a forge and in a folder", async () => {
+    const state = jotter();
+    state.commits.push({ message: "Shorten the longest note", on: "2026-12-02T10:00:00Z", files: { ...NOTES_NEXT, "src/types.ts": NOTES_NEXT["src/types.ts"]!.replace("2000", "500") } }, { message: "Bump yaml", on: "2026-12-03T10:00:00Z", files: { ...NOTES_NEXT, "src/types.ts": NOTES_NEXT["src/types.ts"]!.replace("2000", "500"), "docs/format.md": "Other words.\n" } });
+    const hub = madeGitHub("acme/jotter", state);
+    const online = desk({ fetch: hub.fetch });
+    await online.run("course", "acme/jotter");
+    // Three questions for the repository, one for its commits, and one for the commit that is looked at.
+    expect(hub.since().questions).toBe(5);
+    const change = changeOf(JSON.parse(online.made("acme-jotter/course.json")) as CodebaseCourse)!;
+    expect(change).toMatchObject({ from: hub.idOf(1), to: hub.idOf(2), title: "Shorten the longest note" });
+    expect(change.files.filter(({ touched }) => touched).map(({ path }) => path)).toEqual(["src/types.ts"]);
+    const page = online.made("acme-jotter/course.md");
+    expect(page).toContain("> “Shorten the longest note”");
+    expect(page.indexOf(`[commit \`${hub.idOf(2).slice(0, 7)}\`](https://github.com/acme/jotter/commit/${hub.idOf(2)})`)).toBeGreaterThan(page.indexOf("\n## Answers\n"));
+
+    const folder = join(home, "coursed");
+    makeRepository(folder, state.commits.slice(1, 3).map(({ message, on, files }) => ({ message, on, files: { ...files } })));
+    const local = desk();
+    await local.run("course", folder);
+    const told = changeOf(JSON.parse(local.made("coursed/course.json")) as CodebaseCourse)!;
+    expect([told.title, told.files.filter(({ touched }) => touched)]).toEqual([change.title, change.files.filter(({ touched }) => touched)]);
+    expect(local.made("coursed/course.md")).toContain(`\`git show ${told.to.slice(0, 7)}\``);
+  });
+
+  test("does without one where there is none to ask about, and says why when it could not look", async () => {
+    // Its only commits are the first and a very large one.
+    const { folder } = shelf("quiet");
+    const { run, made, data } = desk();
+    await run("course", folder);
+    expect(made("quiet/course.md")).toContain("Find a small change that really happened here. `git log --oneline` lists what changed");
+    // Without git there is no past to look into, and the page does not send anybody there.
+    const bare = join(home, "bare");
+    write(bare, NOTES_NEXT);
+    await run("course", bare);
+    expect(changeOf(await data<CodebaseCourse>("course", bare))).toBeNull();
+    expect(made("bare/course.md")).not.toContain("really happened");
+    const hub = madeGitHub("acme/jotter", { ...jotter(), left: 3 });
+    const said = await desk({ fetch: hub.fetch }).run("course", "acme/jotter");
+    expect(said.replace(/\s+/g, " ")).toContain("is used up for now. Try again in a while, or put a GitHub token in GITHUB_TOKEN. It needs no rights at all for public repositories. So the last unit asks you to look for a change yourself.");
+  });
+
+  test("is the same each time, and another one with another seed", async () => {
+    const { folder } = shelf("seeded");
+    const { data, folders } = desk();
+    const [first, again, other] = [await data<CodebaseCourse>("course", folder), await data<CodebaseCourse>("course", folder), await data<CodebaseCourse>("course", folder, "--seed=rain")];
+    expect(again).toEqual(first);
+    expect(other.units.map(({ checkpoint }) => checkpoint)).not.toEqual(first.units.map(({ checkpoint }) => checkpoint));
+    expect(folders()).toEqual([]);
+  });
+});
+
 describe("a search", () => {
   test("shows places, best first, and no more than asked for", async () => {
     const { folder } = shelf("searched");
@@ -306,7 +404,7 @@ describe("what is written", () => {
     const { cwd, run, data, folders } = desk();
     await run("tour", folder, "--out=notes/jotter");
     expect(readdirSync(join(cwd, "notes", "jotter"))).toEqual(["tour.md"]);
-    for (const command of ["index", "tour", "quiz", "diff"]) expect(Object.keys(await data<object>(command, folder)).length).toBeGreaterThan(1);
+    for (const command of ["index", "tour", "quiz", "course", "diff"]) expect(Object.keys(await data<object>(command, folder)).length).toBeGreaterThan(1);
     expect(folders()).toEqual([]);
   });
 
@@ -343,6 +441,21 @@ describe("what is written", () => {
       expect(page).toMatch(/\n````\w+\n/);
     }
     expect(folders()).toEqual(["acme-evil"]);
+  });
+
+  test("a course about a stranger's repository is no way in either", async () => {
+    const evil = "\u001b[31mred\u001b[0m\u202Etxt <img src=x onerror=alert(1)> [click](javascript:alert(1)) *bold* ``` # Heading";
+    // The words of the comments, the readme and the commits are theirs.
+    const files = Object.fromEntries(Object.entries(NOTES_NEXT).map(([path, text]) => [path, text.replace(/\/\*\* (?=\w)/g, `/** ${evil} `).replace(/^Jotter keeps/m, `${evil} Jotter keeps`)]));
+    const hub = madeGitHub("acme/evil", { commits: [{ message: "Start", on: "2026-11-01T10:00:00Z", files }, { message: `Shorten the ${evil}`, on: "2026-11-02T10:00:00Z", files: { ...files, "src/types.ts": files["src/types.ts"]!.replace("2000", "500") } }] });
+    const { run, made } = desk({ fetch: hub.fetch });
+    const said = await run("course", "acme/evil");
+    const page = made("acme-evil/course.md");
+    expect(page).toContain("> “Shorten the \\[31mred");
+    for (const text of [said, page]) expect(text).not.toMatch(/[\u0000-\u0008\u000b-\u001f\u007f-\u009f\u202a-\u202e\u2066-\u2069]/);
+    const words = outsideCode(page);
+    expect(words).not.toMatch(/(?<!\\)<|(?<!\\)\*bold/);
+    expect([...words.matchAll(/(?<!\\)\]\(([^)]*)/g)].every(([, url]) => url!.startsWith("https://github.com/acme/evil/"))).toBe(true);
   });
 });
 

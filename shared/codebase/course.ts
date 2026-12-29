@@ -23,9 +23,9 @@ import type { CodebaseIndex, CodebaseTour, FileTexts, QuestionBank, TourStop } f
 
 export * from "./course-types.js";
 export {
-  arrowKey, courseLessons, courseProblems, givesAway, gradeArrange, gradeImpact, gradeWire, isChecked, lessonOfStop, minutesFor, overlaps, restsOn, shows, unitActivities, validateCodebaseCourse, type LineRange,
+  arrowKey, courseLessons, courseProblems, givesAway, gradeArrange, gradeImpact, gradeWire, isChecked, lessonOfStop, minutesFor, overlaps, restsOn, shows, studyTime, unitActivities, validateCodebaseCourse, type LineRange,
 } from "./course-check.js";
-export { courseChange, gradeChange, worthPredicting } from "./course-change.js";
+export { courseChange, findCourseChange, gradeChange, withChange, worthPredicting, type ChangeFacts, type ChangeSource } from "./course-change.js";
 export { withReasons, withUnits } from "./course-story.js";
 
 export interface BuildCourseOptions {
