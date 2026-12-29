@@ -25,6 +25,7 @@
 .lp-paper .pp-text { padding-block: .9rem 1.6rem; }
 .lp-paper .pp-folio { display: none; }
 .lp-paper .pp-figure { margin-top: 0; }
+.lp-paper .pp-larger { width: min(96vw, 90rem); }
 .lp-paper .k-sheet h2 { font: 600 .82rem/1.3 var(--font-ui); letter-spacing: 0; }
 
 /* ── The answer in the margin ───────────────────────────────────────────── */
