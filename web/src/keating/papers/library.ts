@@ -118,13 +118,11 @@ async function readFile(bytes: Uint8Array, { onStage, signal }: OpenOptions) {
 	try { pdf = await openPdfPages(bytes); } catch { throw new PaperSourceError("unreadable", "This PDF is damaged or locked with a password."); }
 	try {
 		if (pdf.pageCount > MAX_PAGES) throw new PaperSourceError("too_long", `It has ${pdf.pageCount} pages. Keating reads papers of up to ${MAX_PAGES}.`);
-		const texts = [];
-		for (let number = 1; number <= pdf.pageCount; number += 1) {
-			onStage?.({ kind: "reading", page: number, pages: pdf.pageCount });
-			texts.push(await pdf.text(number));
+		const text = await pdf.text((page) => {
 			signal?.throwIfAborted();
-		}
-		const pages = readLayout(texts, await pdf.bookmarks());
+			onStage?.({ kind: "reading", page, pages: pdf.pageCount });
+		});
+		const pages = readLayout(text.pages, text.bookmarks);
 		return { pdf, pages, sections: readSections(pages).map((section) => ({ ...section, id: sectionId(section) })) };
 	} catch (error) {
 		pdf.close();
@@ -203,7 +201,7 @@ export async function openPaper(ref: PaperRef, options: OpenOptions = {}): Promi
 	if (saved) void touchPaper(saved.paper.key, now).catch(() => undefined);
 	else void savePaper({ key, keys, ref, meta, file: id, ...(chosen ? { fileName: chosen.name } : {}), pages: pages.length, savedAt: now, openedAt: now }, file).catch(() => { /* The next visit fetches it again. */ });
 
-	const scanned = pages.every((page) => page.blocks.length === 0);
+	const scanned = pages.every((page) => page.blocks.every((block) => block.kind === "note"));
 	const front = pages.slice(0, 3).flatMap((page) => page.blocks.map((block) => block.text)).join(" ");
 	return {
 		key, keys, ref, meta, ...(entry ? { entry } : {}), ...(prepared ? { outline: prepared.outline } : {}),
