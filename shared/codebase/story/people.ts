@@ -7,7 +7,7 @@ import { DAY } from "./words.js";
 
 /** One person, agent or bot, before their part in the story is known. */
 export interface Someone extends Pick<StoryPerson, "id" | "name" | "handle" | "url" | "kind"> {
-  /** Time of the first and the latest thing they did here, as far as the record reaches; infinite when it shows nothing. */
+  /** Time of the first and the latest thing they did here, as far as the record reaches. Not finite for someone who looks after the repository and does not show up in it. */
   first: number;
   latest: number;
   /** When they first changed the code. Null when they may have done so before the record begins. */
@@ -29,6 +29,12 @@ export interface People {
 /** What is the same about one name written in different ways. */
 const nameKey = (name: string) => name.normalize("NFKC").toLowerCase().replace(/[.,'’"`]/g, "").replace(/[\s_]+/g, " ").trim();
 const handleKey = (handle: string) => handle.replace(/^@/, "").toLowerCase();
+
+/** The page of an account on its forge, when it has one. */
+function pageOf(account: string, pages: RepositoryHistory["accounts"]): string | null {
+  if (typeof pages === "string") return /^[\w.-]+$/.test(account) ? `${pages}${account}` : null;
+  return pages && Object.hasOwn(pages, account) ? pages[account]! : null;
+}
 
 /** An account set up for the project itself, such as "Acme release" in the repository `acme`. */
 function isProjectAccount(name: string, repository: string): boolean {
@@ -118,12 +124,6 @@ export function readPeople(history: RepositoryHistory, repository: string): Peop
     ids.add(id);
     return id;
   };
-  /** The page of an account on its forge, when it has one. */
-  const pageOf = (account: string | null) => {
-    const { accounts: pages } = history;
-    if (!account || !pages) return null;
-    return typeof pages === "string" ? /^[\w.-]+$/.test(account) ? `${pages}${account}` : null : Object.hasOwn(pages, account) ? pages[account]! : null;
-  };
   for (const [key, { names, handle, first, latest, began }] of [...seen].sort((a, b) => a[1].first - b[1].first || (a[0] < b[0] ? -1 : 1))) {
     const account = handle ?? (key.startsWith("@") ? key.slice(1) : null);
     // The name someone uses now is their name, whatever they were called before.
@@ -134,7 +134,8 @@ export function readPeople(history: RepositoryHistory, repository: string): Peop
       if (known) { known.first = Math.min(known.first, first); known.latest = Math.max(known.latest, latest); known.began = began === null ? known.began : Math.min(known.began ?? began, began); people.set(key, known); continue; }
     }
     const kind = agent ? "agent" : isBot(name, account) || isProjectAccount(name, repository) ? "bot" : "person";
-    const someone: Someone = { id: idFor(account ?? name), name: agent ?? name, handle: agent ? null : account, url: kind === "person" ? pageOf(account) : null, kind, first, latest, began };
+    const url = kind === "person" && account ? pageOf(account, history.accounts) : null;
+    const someone: Someone = { id: idFor(account ?? name), name: agent ?? name, handle: agent ? null : account, url, kind, first, latest, began };
     if (agent) agents.set(agent, someone);
     people.set(key, someone);
   }
@@ -150,8 +151,8 @@ export function readPeople(history: RepositoryHistory, repository: string): Peop
       const words = ` ${nameKey(around)} `;
       // The project's own document says which account belongs to a name of two words or more.
       const named = [...all].find((one) => one.kind === "person" && one.handle === null && /\S\s\S/.test(one.name) && words.includes(` ${nameKey(one.name)} `));
-      if (named) { named.handle = handle; named.url = pageOf(handle); }
-      const one: Someone = named ?? { id: idFor(handle), name: handle, handle, url: pageOf(handle), kind: isBot(handle, handle) ? "bot" : "person", first: Infinity, latest: -Infinity, began: null };
+      if (named) { named.handle = handle; named.url = pageOf(handle, history.accounts); }
+      const one: Someone = named ?? { id: idFor(handle), name: handle, handle, url: pageOf(handle, history.accounts), kind: isBot(handle, handle) ? "bot" : "person", first: Infinity, latest: -Infinity, began: null };
       people.set(key, one);
       all.add(one);
       return one;

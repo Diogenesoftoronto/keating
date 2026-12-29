@@ -1,0 +1,452 @@
+{
+	"version": 1,
+	"slug": "wilson-2017",
+	"questions": [
+		{
+			"id": "guess",
+			"kind": "predict",
+			"question": {
+				"id": "guess",
+				"prompt": "The title promises practices that are “good enough”. What rule do you expect the authors used to choose them?",
+				"explanation": "The authors want habits that last. A practice that is admired and soon dropped helps nobody, however well it works for those who keep it.",
+				"level": "analysis",
+				"kind": "multiple_choice",
+				"choices": [
+					{
+						"id": "a",
+						"label": "Many use it, and still do months after trying it"
+					},
+					{
+						"id": "b",
+						"label": "Teams who build large software depend on it"
+					},
+					{
+						"id": "c",
+						"label": "Experiments have shown that it prevents errors"
+					},
+					{
+						"id": "d",
+						"label": "It can be learnt in less than a single afternoon"
+					}
+				],
+				"correctAnswer": "a"
+			},
+			"passages": [
+				{
+					"page": 2,
+					"quote": "A practice is included in our list if large numbers of researchers use it and large numbers of people are still using it months after first trying it out."
+				},
+				{
+					"page": 2,
+					"quote": "there is no point in recommending something that people won’t actually adopt."
+				}
+			]
+		},
+		{
+			"id": "typo",
+			"kind": "passage",
+			"section": 4,
+			"question": {
+				"id": "typo",
+				"prompt": "You spot a typing error in a data file just as it came from a survey. What fits the advice?",
+				"explanation": "The raw file stays as it arrived, so that everything can be run again from the start. A script makes the correction and also records that it was made.",
+				"level": "comprehension",
+				"kind": "multiple_choice",
+				"choices": [
+					{
+						"id": "a",
+						"label": "Correct it in the file and tell your colleagues by email"
+					},
+					{
+						"id": "b",
+						"label": "Leave the file alone and correct the value in a script"
+					},
+					{
+						"id": "c",
+						"label": "Save a cleaned copy over the file, under the same name"
+					},
+					{
+						"id": "d",
+						"label": "Delete the whole row, since one value in it is doubtful"
+					}
+				],
+				"correctAnswer": "b"
+			},
+			"passages": [
+				{
+					"page": 2,
+					"quote": "faithful retention is essential for rerunning analyses from start to finish, for recovery from analytical mishaps, and for experimenting without fear."
+				},
+				{
+					"page": 5,
+					"quote": "The best way to do this is to write scripts for every stage of data processing."
+				}
+			]
+		},
+		{
+			"id": "tidy",
+			"kind": "passage",
+			"section": 4,
+			"question": {
+				"id": "tidy",
+				"prompt": "A table has one row for each field site and a column of bird counts for each of three years. What would tidying it do?",
+				"explanation": "The year is a variable, so it belongs in a column and not in the column headings. Each count then makes one observation, on one row.",
+				"level": "comprehension",
+				"kind": "multiple_choice",
+				"choices": [
+					{
+						"id": "a",
+						"label": "Join the three counts into one cell per site"
+					},
+					{
+						"id": "b",
+						"label": "Give every one of the sites its own column"
+					},
+					{
+						"id": "c",
+						"label": "Add a column with the total over the years"
+					},
+					{
+						"id": "d",
+						"label": "Give every site and year a row of its own"
+					}
+				],
+				"correctAnswer": "d"
+			},
+			"passages": [
+				{
+					"page": 5,
+					"quote": "Be prepared to gather such columns into a variable of measurements, plus a new variable for time point."
+				}
+			]
+		},
+		{
+			"id": "comment-out",
+			"kind": "passage",
+			"section": 5,
+			"question": {
+				"id": "comment-out",
+				"prompt": "To run an analysis without outliers, you turn one line of the program into a comment, and later turn it back. Why does the paper advise against this?",
+				"explanation": "The behaviour of the program then depends on what someone last edited by hand. A switch written into the program can be set from outside and leaves both runs repeatable.",
+				"level": "comprehension",
+				"kind": "multiple_choice",
+				"choices": [
+					{
+						"id": "a",
+						"label": "It hides the change from the computer but not from you"
+					},
+					{
+						"id": "b",
+						"label": "It deletes the line, so that it cannot be got back"
+					},
+					{
+						"id": "c",
+						"label": "It makes the program run more slowly each time"
+					},
+					{
+						"id": "d",
+						"label": "It invites mistakes and stops the run being automated"
+					}
+				],
+				"correctAnswer": "d"
+			},
+			"passages": [
+				{
+					"page": 8,
+					"quote": "since this is error prone and makes it difficult or impossible to automate analyses."
+				}
+			]
+		},
+		{
+			"id": "no-license",
+			"kind": "passage",
+			"section": 6,
+			"question": {
+				"id": "no-license",
+				"prompt": "You find a data set online with no license anywhere. May you build on it?",
+				"explanation": "Permission has to be given. Saying nothing gives none, so a project that wants to be reused has to say so in a license file.",
+				"level": "comprehension",
+				"kind": "multiple_choice",
+				"choices": [
+					{
+						"id": "a",
+						"label": "Yes, since nothing there forbids any use"
+					},
+					{
+						"id": "b",
+						"label": "No, since the author then keeps all the rights"
+					},
+					{
+						"id": "c",
+						"label": "Only if your own work earns no money from it"
+					},
+					{
+						"id": "d",
+						"label": "Yes, as long as you say where it came from"
+					}
+				],
+				"correctAnswer": "b"
+			},
+			"passages": [
+				{
+					"page": 9,
+					"quote": "it implies the author is keeping all rights and others are not allowed to reuse or modify the material."
+				}
+			]
+		},
+		{
+			"id": "word-files",
+			"kind": "passage",
+			"section": 8,
+			"question": {
+				"id": "word-files",
+				"prompt": "All of these are put under version control. For which can it not show exactly what changed?",
+				"explanation": "These systems compare plain text line by line. A Word file is stored as binary data, so the system can keep its versions but cannot point to the changes inside.",
+				"level": "comprehension",
+				"kind": "multiple_choice",
+				"choices": [
+					{
+						"id": "a",
+						"label": "A script that cleans the raw data"
+					},
+					{
+						"id": "b",
+						"label": "A list of tasks kept as plain text"
+					},
+					{
+						"id": "c",
+						"label": "A manuscript saved as a Word file"
+					},
+					{
+						"id": "d",
+						"label": "A manuscript written in Markdown"
+					}
+				],
+				"correctAnswer": "c"
+			},
+			"passages": [
+				{
+					"page": 15,
+					"quote": "it is not possible to pinpoint specific changes from 1 version to the next."
+				}
+			]
+		},
+		{
+			"id": "two-ways",
+			"kind": "passage",
+			"section": 9,
+			"question": {
+				"id": "two-ways",
+				"prompt": "The authors at first told everyone to write papers in plain text under version control. Why did they add online editors as a second way?",
+				"explanation": "A way of working helps only if every author will use it. Members of their community said that the tools kept colleagues out.",
+				"level": "comprehension",
+				"kind": "multiple_choice",
+				"choices": [
+					{
+						"id": "a",
+						"label": "The tools were too much to learn for some coauthors"
+					},
+					{
+						"id": "b",
+						"label": "Journals will not accept a paper written in plain text"
+					},
+					{
+						"id": "c",
+						"label": "Plain text cannot hold references or equations"
+					},
+					{
+						"id": "d",
+						"label": "Version control loses the comments of reviewers"
+					}
+				],
+				"correctAnswer": "a"
+			},
+			"passages": [
+				{
+					"page": 16,
+					"quote": "However, several members of our community felt strongly that the learning curve associated with this recommendation was a significant barrier to entry."
+				}
+			]
+		},
+		{
+			"id": "argument",
+			"kind": "argument",
+			"question": {
+				"id": "argument",
+				"prompt": "Put the argument of the paper in order.",
+				"explanation": "The gap defines the audience, the audience sets the rule for the list, the rule decides what is left out, and the closing plea is for help with what remains.",
+				"level": "analysis",
+				"kind": "ordering",
+				"items": [
+					"So practices that pay off only after much effort are left off the list",
+					"So newcomers need to know where to start, not every good practice there is",
+					"A starting list helps only if people go on using what is on it",
+					"What stays on it still takes time to learn, so training deserves to be paid for",
+					"Computing is part of most research, but most researchers were never taught it"
+				],
+				"correctAnswers": [
+					"Computing is part of most research, but most researchers were never taught it",
+					"So newcomers need to know where to start, not every good practice there is",
+					"A starting list helps only if people go on using what is on it",
+					"So practices that pay off only after much effort are left off the list",
+					"What stays on it still takes time to learn, so training deserves to be paid for"
+				]
+			},
+			"passages": [
+				{
+					"page": 1,
+					"quote": "most researchers are never taught the equivalent of basic lab skills for research computing."
+				},
+				{
+					"page": 1,
+					"quote": "there is a larger group of people new to scientific computing, and the question then becomes, \"where to start"
+				},
+				{
+					"page": 2,
+					"quote": "there is no point in recommending something that people won’t actually adopt."
+				},
+				{
+					"page": 17,
+					"quote": "or because it takes a larger investment before they start to pay off."
+				},
+				{
+					"page": 19,
+					"quote": "it is unfair as well as counterproductive to insist that researchers do things without teaching them how."
+				}
+			]
+		},
+		{
+			"id": "evidence",
+			"kind": "claims",
+			"question": {
+				"id": "evidence",
+				"prompt": "Match each recommendation with the reason the paper gives for it.",
+				"explanation": "Each habit answers a particular failure: lost originals, code too large to follow, data that nobody may reuse, lapses of discipline and names that stop being true.",
+				"level": "comprehension",
+				"kind": "matching",
+				"itemLabel": "Claim",
+				"choiceLabel": "Evidence",
+				"uniqueMatches": true,
+				"items": [
+					"Break programs into short functions",
+					"Keep the raw data as it first arrived",
+					"Give the project an explicit license",
+					"Use a tool to track versions",
+					"Do not number your files in sequence"
+				],
+				"choices": [
+					{
+						"id": "a",
+						"label": "The numbers will shift as the project changes"
+					},
+					{
+						"id": "b",
+						"label": "It asks less self-discipline and gives surer results"
+					},
+					{
+						"id": "c",
+						"label": "A person can hold only about seven things in mind"
+					},
+					{
+						"id": "d",
+						"label": "Saying nothing means that the author keeps all rights"
+					},
+					{
+						"id": "e",
+						"label": "Everything can be run again and mistakes can be undone"
+					}
+				],
+				"correctMatches": [
+					"c",
+					"e",
+					"d",
+					"b",
+					"a"
+				],
+				"correctAnswer": "Break programs into short functions:c; Keep the raw data as it first arrived:e; Give the project an explicit license:d; Use a tool to track versions:b; Do not number your files in sequence:a"
+			},
+			"passages": [
+				{
+					"page": 2,
+					"quote": "faithful retention is essential for rerunning analyses from start to finish"
+				},
+				{
+					"page": 7,
+					"quote": "Human short-term memory is famously incapable of holding more than about 7 items at once"
+				},
+				{
+					"page": 9,
+					"quote": "Lack of an explicit license does not mean there isn’t one"
+				},
+				{
+					"page": 14,
+					"quote": "thereby require less self-discipline for more reliable results."
+				},
+				{
+					"page": 11,
+					"quote": "since those numbers will almost certainly change as the project evolves."
+				}
+			]
+		},
+		{
+			"id": "limits",
+			"kind": "limits",
+			"question": {
+				"id": "limits",
+				"prompt": "For its newcomers, which of these does the paper put on the list, and which does it leave for later?",
+				"explanation": "What is on the list pays back quickly, even for someone working alone. The rest mainly earns its cost as a project and its team grow, though the authors use some of it themselves.",
+				"level": "analysis",
+				"kind": "classification",
+				"itemLabel": "Statement",
+				"choiceLabel": "What it is",
+				"items": [
+					"A comment at the start of each program that shows how to use it",
+					"A service that runs the tests after every change",
+					"A small example input to check that a program works",
+					"A small test for each feature of the code",
+					"Separate branches for trying changes side by side"
+				],
+				"choices": [
+					{
+						"id": "a",
+						"label": "On the list"
+					},
+					{
+						"id": "b",
+						"label": "Left for later"
+					}
+				],
+				"correctMatches": [
+					"a",
+					"b",
+					"a",
+					"b",
+					"b"
+				],
+				"correctAnswer": "A comment at the start of each program that shows how to use it:a; A service that runs the tests after every change:b; A small example input to check that a program works:a; A small test for each feature of the code:b; Separate branches for trying changes side by side:b"
+			},
+			"passages": [
+				{
+					"page": 18,
+					"quote": "While unit tests are essential to the health of large libraries and programs, we have found that they usually aren’t compelling for solo exploratory work"
+				},
+				{
+					"page": 18,
+					"quote": "CI systems are invaluable in large projects with many contributors but pay fewer dividends in smaller projects"
+				},
+				{
+					"page": 17,
+					"quote": "They are central to the way that experienced developers use systems like Git, but they add an extra layer of complexity to version control for newcomers."
+				},
+				{
+					"page": 18,
+					"quote": "They will, however, quickly see the point of a brief explanatory comment at the start of each script"
+				},
+				{
+					"page": 8,
+					"quote": "Provide a simple example or test data set (2i)"
+				}
+			]
+		}
+	]
+}

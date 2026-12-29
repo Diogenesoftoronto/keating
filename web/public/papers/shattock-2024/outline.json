@@ -1,0 +1,92 @@
+{
+	"version": 1,
+	"slug": "shattock-2024",
+	"about": {
+		"who": "Twenty-one authors from universities, research institutes and the World Health Organization, led by Andrew Shattock. Several of them work for the organisation, which paid for the study.",
+		"why": "The programme began in 1974 and turned fifty. Earlier studies had looked at single vaccines, some countries or shorter spans, and none had estimated what it had done worldwide since it started."
+	},
+	"sections": [
+		{
+			"title": "Summary",
+			"page": 1
+		},
+		{
+			"title": "Introduction",
+			"page": 1,
+			"says": "Describes the programme and what was known. In this layout it also holds the whole method: data, models and outcomes."
+		},
+		{
+			"title": "Methods",
+			"page": 1
+		},
+		{
+			"title": "Results",
+			"page": 6,
+			"says": "Reports deaths, years of life and survival at different ages, by disease and by region."
+		},
+		{
+			"title": "Discussion",
+			"page": 6,
+			"says": "Asks what lies behind the numbers for particular vaccines and regions, and what the study left out."
+		},
+		{
+			"title": "Notes and references",
+			"page": 9,
+			"back": true
+		}
+	],
+	"terms": [
+		{
+			"term": "coverage",
+			"meaning": "The share of the people a vaccine is meant for who have had it.",
+			"page": 1
+		},
+		{
+			"term": "transmission models",
+			"meaning": "Models that follow how an infection passes from person to person.",
+			"page": 2
+		},
+		{
+			"term": "static",
+			"meaning": "Said of a model that does not follow spread: it works from the burden of a disease and how well the vaccine works.",
+			"page": 2
+		},
+		{
+			"term": "counterfactual",
+			"meaning": "The imagined case used for comparison, here a world without the vaccinations.",
+			"page": 8
+		},
+		{
+			"term": "disability-adjusted life-years",
+			"meaning": "A measure that adds years lost to early death and years lived in poor health.",
+			"page": 1
+		},
+		{
+			"term": "population-level effects",
+			"meaning": "What a vaccine does beyond those who get it, mainly by cutting spread.",
+			"page": 4
+		},
+		{
+			"term": "competing mortality risks",
+			"meaning": "Other dangers that can kill someone who was saved from one of them.",
+			"page": 8
+		}
+	],
+	"figures": [
+		{
+			"label": "Figure 1",
+			"page": 5,
+			"says": "Compare the diseases across the three panels, and see whether their order stays the same."
+		},
+		{
+			"label": "Figure 2",
+			"page": 6,
+			"says": "Find which lines are what happened and which are imagined, and set them against the rise in coverage."
+		},
+		{
+			"label": "Figure 3",
+			"page": 7,
+			"says": "One panel is relative and one absolute. Compare how the regions rank in each."
+		}
+	]
+}

@@ -1,0 +1,424 @@
+{
+	"version": 1,
+	"slug": "grinschgl-2021",
+	"questions": [
+		{
+			"id": "guess",
+			"kind": "predict",
+			"question": {
+				"id": "guess",
+				"prompt": "One group had to look back at the original for every single picture, and knew a memory test was coming. How do you expect their memory to compare with that of people free to choose how to work?",
+				"explanation": "Those forced to look back every time but told of the test came almost level with the free-choice groups. Forced workers who were not told remembered much less.",
+				"level": "analysis",
+				"kind": "multiple_choice",
+				"choices": [
+					{
+						"id": "a",
+						"label": "Nearly as good, though they had offloaded as much as they could"
+					},
+					{
+						"id": "b",
+						"label": "Far better, since they looked at the original many more times"
+					},
+					{
+						"id": "c",
+						"label": "No better than forced workers who did not expect a test"
+					},
+					{
+						"id": "d",
+						"label": "Far worse, since they never had to hold more than one in mind"
+					}
+				],
+				"correctAnswer": "a"
+			},
+			"passages": [
+				{
+					"page": 14,
+					"quote": "despite being forced to offload maximally, the participants in the forced/informed condition of this experiment showed almost the same memory accuracy as those participants in the choice/informed and choice/uninformed condition."
+				}
+			]
+		},
+		{
+			"id": "too-soon",
+			"kind": "passage",
+			"section": 2,
+			"question": {
+				"id": "too-soon",
+				"prompt": "Earlier studies with this task tested memory right after the offloading. Why did that leave the authors' question open?",
+				"explanation": "A test that comes at once may only reach what working memory is still holding. Whether offloading harms lasting memory needs a longer gap.",
+				"level": "comprehension",
+				"kind": "multiple_choice",
+				"choices": [
+					{
+						"id": "a",
+						"label": "The people tested might have guessed what the study was about"
+					},
+					{
+						"id": "b",
+						"label": "The items might still have been held in mind, not yet stored"
+					},
+					{
+						"id": "c",
+						"label": "The people tested might not have offloaded anything at all"
+					},
+					{
+						"id": "d",
+						"label": "The patterns might have been too simple to tell groups apart"
+					}
+				],
+				"correctAnswer": "b"
+			},
+			"passages": [
+				{
+					"page": 3,
+					"quote": "The memory tests in these studies might therefore not have exceeded working memory maintenance."
+				}
+			]
+		},
+		{
+			"id": "copy-errors",
+			"kind": "passage",
+			"section": 4,
+			"question": {
+				"id": "copy-errors",
+				"prompt": "Someone puts a cup in the wrong place while copying, and later “recalls” that same wrong place. Why did the authors also score memory against what the person had built?",
+				"explanation": "If memory is scored only against the original, an error carried over from copying looks like a failure of memory. Scoring both ways shows that the result does not come from that.",
+				"level": "comprehension",
+				"kind": "multiple_choice",
+				"choices": [
+					{
+						"id": "a",
+						"label": "So that people who copied slowly would not be marked down"
+					},
+					{
+						"id": "b",
+						"label": "So that the two groups would get the same number of points"
+					},
+					{
+						"id": "c",
+						"label": "So that a slip made while copying would not count as forgetting"
+					},
+					{
+						"id": "d",
+						"label": "So that new pictures picked by mistake would not be counted"
+					}
+				],
+				"correctAnswer": "c"
+			},
+			"passages": [
+				{
+					"page": 5,
+					"quote": "We conducted this two-fold analysis to exclude the possibility of our results emerging from carry-over effects of initial copy errors."
+				}
+			]
+		},
+		{
+			"id": "rehearsal",
+			"kind": "passage",
+			"section": 4,
+			"question": {
+				"id": "rehearsal",
+				"prompt": "A critic says the delayed group in Experiment 1 simply rehearsed during the 2-second waits. How did the authors answer this?",
+				"explanation": "If waiting itself helped, the lockout should still predict memory once offloading is taken into account. That direct effect mostly shrank away. The analysis was exploratory, not planned in advance.",
+				"level": "comprehension",
+				"kind": "multiple_choice",
+				"choices": [
+					{
+						"id": "a",
+						"label": "They took the waits out of the timing of every trial"
+					},
+					{
+						"id": "b",
+						"label": "They gave the other group extra time at the memory test"
+					},
+					{
+						"id": "c",
+						"label": "They showed that both groups had the same memory capacity"
+					},
+					{
+						"id": "d",
+						"label": "They checked whether the gain ran through less offloading"
+					}
+				],
+				"correctAnswer": "d"
+			},
+			"passages": [
+				{
+					"page": 7,
+					"quote": "This indicates that the reduction in offloading behaviour accompanying temporal lockouts rather than the lockout manipulation itself enhanced memory performance."
+				}
+			]
+		},
+		{
+			"id": "forced-logic",
+			"kind": "passage",
+			"section": 6,
+			"question": {
+				"id": "forced-logic",
+				"prompt": "Suppose offloading always harms new memories, whatever a person intends. What should Experiment 3 then show for the people forced to offload?",
+				"explanation": "Forced workers cannot offload less, so under that idea knowing about the test would have nothing to act on. Any gain from being told would count against it.",
+				"level": "comprehension",
+				"kind": "multiple_choice",
+				"choices": [
+					{
+						"id": "a",
+						"label": "Those told of the test should do as well as the free-choice groups"
+					},
+					{
+						"id": "b",
+						"label": "Those told of the test should finish sooner than those not told"
+					},
+					{
+						"id": "c",
+						"label": "Those told of the test should remember no better than those not told"
+					},
+					{
+						"id": "d",
+						"label": "Those told of the test should offload less than those not told"
+					}
+				],
+				"correctAnswer": "c"
+			},
+			"passages": [
+				{
+					"page": 11,
+					"quote": "If cognitive offloading is harmful for the formation of memory representations in general, being aware of the upcoming memory test should have no beneficial effect when the participants are forced to offload maximally."
+				}
+			]
+		},
+		{
+			"id": "disagree",
+			"kind": "passage",
+			"section": 7,
+			"question": {
+				"id": "disagree",
+				"prompt": "Being told of the test made people offload less in Experiment 2, but not those free to choose in Experiment 3. What do the authors do with this?",
+				"explanation": "Two results that disagree raise doubt about how general, reliable or large the effect is. The authors say so and do not choose the one they might prefer.",
+				"level": "comprehension",
+				"kind": "multiple_choice",
+				"choices": [
+					{
+						"id": "a",
+						"label": "They join the two experiments and report the average effect"
+					},
+					{
+						"id": "b",
+						"label": "They draw no strong conclusion about what being told does here"
+					},
+					{
+						"id": "c",
+						"label": "They set the second result aside as an error in running the study"
+					},
+					{
+						"id": "d",
+						"label": "They conclude that being told never changes how people work"
+					}
+				],
+				"correctAnswer": "b"
+			},
+			"passages": [
+				{
+					"page": 14,
+					"quote": "We will therefore only briefly discuss this finding below without drawing strong conclusions from it."
+				}
+			]
+		},
+		{
+			"id": "advice",
+			"kind": "passage",
+			"section": 10,
+			"question": {
+				"id": "advice",
+				"prompt": "Mo copies an address once to send a parcel. Sam copies a diagram to learn it for an exam. What do the authors' suggestions amount to?",
+				"explanation": "The advice depends on the goal. For getting the job done now, externalising is fine. Where learning is part of the goal, either hold more in mind or put the freed resources to use.",
+				"level": "comprehension",
+				"kind": "multiple_choice",
+				"choices": [
+					{
+						"id": "a",
+						"label": "Mo can offload freely. Sam should offload less or make use of what it frees"
+					},
+					{
+						"id": "b",
+						"label": "Mo and Sam should both avoid offloading, since it always costs some memory"
+					},
+					{
+						"id": "c",
+						"label": "Mo should offload less, and Sam more, so as to save strength for the exam"
+					},
+					{
+						"id": "d",
+						"label": "Mo and Sam should both offload freely, since it saves effort for both of them"
+					}
+				],
+				"correctAnswer": "a"
+			},
+			"passages": [
+				{
+					"page": 16,
+					"quote": "If the goal focuses on immediate performance, our study suggests that the adequate strategy would be increasing externalisations."
+				},
+				{
+					"page": 16,
+					"quote": "In contrast, if the task’s goal involves components of memorisation or learning, different strategies should be applied."
+				}
+			]
+		},
+		{
+			"id": "argument",
+			"kind": "argument",
+			"question": {
+				"id": "argument",
+				"prompt": "Put the argument of the paper in order.",
+				"explanation": "The lever on offloading comes before the first result. That result comes from people who did not expect a test, which is what leads to the later experiments.",
+				"level": "analysis",
+				"kind": "ordering",
+				"items": [
+					"Offloading helps the task at hand, but its effect on later memory is unclear",
+					"With a surprise test, the groups that offloaded more remembered less",
+					"That does not tell what happens to people who mean to remember",
+					"A wait before each look makes people offload less, so it can be varied",
+					"Forcing offloading shows that meaning to remember can make up much of the loss"
+				],
+				"correctAnswers": [
+					"Offloading helps the task at hand, but its effect on later memory is unclear",
+					"A wait before each look makes people offload less, so it can be varied",
+					"With a surprise test, the groups that offloaded more remembered less",
+					"That does not tell what happens to people who mean to remember",
+					"Forcing offloading shows that meaning to remember can make up much of the loss"
+				]
+			},
+			"passages": [
+				{
+					"page": 1,
+					"quote": "little is known about potential long-term consequences of offloading behaviour."
+				},
+				{
+					"page": 2,
+					"quote": "Thus, higher temporal costs reduce offloading behaviour."
+				},
+				{
+					"page": 7,
+					"quote": "it does not necessarily transfer to scenarios in which participants explicitly aim at forming memory representations for subsequent testing."
+				},
+				{
+					"page": 14,
+					"quote": "it seems possible to counteract the negative impact of offloading on the formation of memory"
+				}
+			]
+		},
+		{
+			"id": "evidence",
+			"kind": "claims",
+			"question": {
+				"id": "evidence",
+				"prompt": "Match each claim with the evidence the paper gives for it.",
+				"explanation": "Each claim rules something in or out: that the manipulation worked, that the groups started alike, that another cause is unlikely, and that one effect may not be reliable.",
+				"level": "comprehension",
+				"kind": "matching",
+				"itemLabel": "Claim",
+				"choiceLabel": "Evidence",
+				"uniqueMatches": true,
+				"items": [
+					"A wait before each look made people lean less on the screen",
+					"Offloading, not the waiting, lay behind the memory gap",
+					"The groups were alike in memory capacity in Experiment 1",
+					"A warning of a test need not change how people work"
+				],
+				"choices": [
+					{
+						"id": "a",
+						"label": "They opened the original less often and studied it longer at first"
+					},
+					{
+						"id": "b",
+						"label": "Free to choose, warned and unwarned looked back about as often"
+					},
+					{
+						"id": "c",
+						"label": "Two other working memory tests showed no group difference"
+					},
+					{
+						"id": "d",
+						"label": "The effect of the wait ran mostly through how much people offloaded"
+					}
+				],
+				"correctMatches": [
+					"a",
+					"d",
+					"c",
+					"b"
+				],
+				"correctAnswer": "A wait before each look made people lean less on the screen:a; Offloading, not the waiting, lay behind the memory gap:d; The groups were alike in memory capacity in Experiment 1:c; A warning of a test need not change how people work:b"
+			},
+			"passages": [
+				{
+					"page": 6,
+					"quote": "The participants in the no lockout condition opened the model window more frequently"
+				},
+				{
+					"page": 7,
+					"quote": "there were no group differences between participants in the lockout and the no lockout condition with regard to memory capacity"
+				},
+				{
+					"page": 6,
+					"quote": "We observed a mediated effect of the predictor lockout"
+				},
+				{
+					"page": 12,
+					"quote": "did not differ in the openings of the model window"
+				}
+			]
+		},
+		{
+			"id": "limits",
+			"kind": "limits",
+			"question": {
+				"id": "limits",
+				"prompt": "Which of these do the experiments show, and which would it take another study to know?",
+				"explanation": "The experiments lasted about an hour, used students and pictures, and tested memory for those pictures only. The warned forced group also took longer per trial, so extra time is not ruled out.",
+				"level": "analysis",
+				"kind": "classification",
+				"itemLabel": "Statement",
+				"choiceLabel": "What it is",
+				"items": [
+					"Freed attention, not extra time, gave the warned forced group its gain",
+					"Making each look back cost 2 seconds led people to offload less",
+					"Unwarned, those who offloaded more remembered less afterwards",
+					"Forced to offload, those warned of the test remembered more",
+					"Children learning school material would show the same pattern",
+					"Years of using a phone's notes weaken a person's memory in general"
+				],
+				"choices": [
+					{
+						"id": "a",
+						"label": "These experiments show it"
+					},
+					{
+						"id": "b",
+						"label": "It would take another study"
+					}
+				],
+				"correctMatches": [
+					"b",
+					"a",
+					"a",
+					"a",
+					"b",
+					"b"
+				],
+				"correctAnswer": "Freed attention, not extra time, gave the warned forced group its gain:b; Making each look back cost 2 seconds led people to offload less:a; Unwarned, those who offloaded more remembered less afterwards:a; Forced to offload, those warned of the test remembered more:a; Children learning school material would show the same pattern:b; Years of using a phone's notes weaken a person's memory in general:b"
+			},
+			"passages": [
+				{
+					"page": 16,
+					"quote": "Thus, it remains possible that at least a part of the improved memory performance in this condition stems from the additional time rather than the successful use of released cognitive resources."
+				},
+				{
+					"page": 4,
+					"quote": "Our final sample consisted of 172 students (131 females; 18–47 years) recruited at the University of Tübingen."
+				}
+			]
+		}
+	]
+}

@@ -1,0 +1,320 @@
+{
+	"version": 1,
+	"slug": "wei-2022",
+	"about": {
+		"who": "Jason Wei, Denny Zhou and colleagues on the Brain Team at Google Research.",
+		"why": "Making models bigger had brought many gains, but not good reasoning by itself. Earlier ways to have a model write out its steps meant training it on many written explanations, which are costly to produce. Examples placed in a prompt need no training at all."
+	},
+	"sections": [
+		{
+			"title": "Abstract",
+			"page": 1
+		},
+		{
+			"title": "Introduction",
+			"number": "1",
+			"page": 2,
+			"says": "Joins two ideas, written reasoning steps and learning from examples in the prompt."
+		},
+		{
+			"title": "Chain-of-Thought Prompting",
+			"number": "2",
+			"page": 2,
+			"says": "Says what the method is and why it might help."
+		},
+		{
+			"title": "Arithmetic Reasoning",
+			"number": "3",
+			"page": 3,
+			"says": "Tests word problems, then alters the prompt piece by piece to see what matters."
+		},
+		{
+			"title": "Commonsense Reasoning",
+			"number": "4",
+			"page": 7,
+			"says": "Tries the same method on questions that need everyday knowledge."
+		},
+		{
+			"title": "Symbolic Reasoning",
+			"number": "5",
+			"page": 8,
+			"says": "Uses two simple puzzles, tested on cases like the examples and on longer ones."
+		},
+		{
+			"title": "Discussion",
+			"number": "6",
+			"page": 8,
+			"says": "Sums up and names what the study leaves open."
+		},
+		{
+			"title": "Related Work",
+			"number": "7",
+			"page": 9,
+			"says": "Places the method beside earlier work."
+		},
+		{
+			"title": "Conclusions",
+			"number": "8",
+			"page": 9,
+			"says": "States what the authors take from the experiments."
+		},
+		{
+			"title": "Notes and references",
+			"page": 10,
+			"back": true
+		},
+		{
+			"title": "Checklist",
+			"page": 15
+		},
+		{
+			"title": "Frequently Asked Questions",
+			"number": "A",
+			"page": 16,
+			"says": "Takes up doubts a reader may have, about model size and wording among other things."
+		},
+		{
+			"title": "All Experimental Results",
+			"number": "B",
+			"page": 20,
+			"says": "Gives the full tables for every model and benchmark."
+		},
+		{
+			"title": "Extended Related Work",
+			"number": "C",
+			"page": 24
+		},
+		{
+			"title": "Appendix: Additional Analysis",
+			"number": "D",
+			"page": 25,
+			"says": "Reads chains of thought by hand and sorts what went wrong in them."
+		},
+		{
+			"title": "Additional Details",
+			"number": "E",
+			"page": 30
+		},
+		{
+			"title": "Appendix: Input/Output Examples",
+			"number": "F",
+			"page": 32,
+			"says": "Prints what the models were shown and what they answered."
+		}
+	],
+	"terms": [
+		{
+			"term": "chain of thought",
+			"meaning": "The steps of reasoning written out in words between a question and its answer.",
+			"page": 1
+		},
+		{
+			"term": "exemplars",
+			"meaning": "The worked examples placed in a prompt before the question to be answered.",
+			"page": 1
+		},
+		{
+			"term": "few-shot",
+			"meaning": "Showing a model only a handful of examples, in the prompt, without training it further.",
+			"page": 2
+		},
+		{
+			"term": "finetuning",
+			"meaning": "Training an existing model further on examples of one task, which changes the model itself.",
+			"page": 2
+		},
+		{
+			"term": "greedy decoding",
+			"meaning": "Writing a text by always taking the most likely next piece.",
+			"page": 4
+		},
+		{
+			"term": "ablation",
+			"meaning": "Removing or altering one part of a method to see whether it was doing the work.",
+			"page": 5
+		},
+		{
+			"term": "benchmark",
+			"meaning": "A set of test questions with known answers, used to compare models.",
+			"page": 1
+		},
+		{
+			"term": "out-of-domain",
+			"meaning": "Said here of test cases with more steps than any example in the prompt.",
+			"page": 8
+		}
+	],
+	"figures": [
+		{
+			"label": "Figure 1",
+			"page": 1,
+			"says": "Compare the two prompts line by line, then the two replies."
+		},
+		{
+			"label": "Figure 2",
+			"page": 2
+		},
+		{
+			"label": "Figure 3",
+			"page": 4,
+			"says": "See what a chain of thought looks like for each kind of task."
+		},
+		{
+			"label": "Figure 4",
+			"page": 5,
+			"says": "Follow each curve from small models on the left to large ones on the right."
+		},
+		{
+			"label": "Figure 5",
+			"page": 6,
+			"says": "Each variant changes one thing about the prompt. Ask what each change takes away."
+		},
+		{
+			"label": "Figure 6",
+			"page": 6,
+			"says": "Different people wrote the examples. Set the spread among them against the plain prompt."
+		},
+		{
+			"label": "Figure 7",
+			"page": 7,
+			"says": "Compare the size of the change from one task to another."
+		},
+		{
+			"label": "Figure 8",
+			"page": 8,
+			"says": "Set the test on cases like the examples beside the test on longer ones."
+		},
+		{
+			"label": "Figure 9",
+			"page": 16
+		},
+		{
+			"label": "Figure 10",
+			"page": 17
+		},
+		{
+			"label": "Table 1",
+			"page": 20
+		},
+		{
+			"label": "Table 2",
+			"page": 21
+		},
+		{
+			"label": "Table 3",
+			"page": 21
+		},
+		{
+			"label": "Table 4",
+			"page": 22
+		},
+		{
+			"label": "Table 5",
+			"page": 22
+		},
+		{
+			"label": "Table 6",
+			"page": 23
+		},
+		{
+			"label": "Table 7",
+			"page": 23
+		},
+		{
+			"label": "Table 8",
+			"page": 25
+		},
+		{
+			"label": "Table 9",
+			"page": 26
+		},
+		{
+			"label": "Table 10",
+			"page": 27
+		},
+		{
+			"label": "Table 11",
+			"page": 28
+		},
+		{
+			"label": "Figure 11",
+			"page": 29
+		},
+		{
+			"label": "Table 12",
+			"page": 29
+		},
+		{
+			"label": "Table 13",
+			"page": 32
+		},
+		{
+			"label": "Table 14",
+			"page": 32
+		},
+		{
+			"label": "Table 15",
+			"page": 32
+		},
+		{
+			"label": "Table 16",
+			"page": 33
+		},
+		{
+			"label": "Table 17",
+			"page": 33
+		},
+		{
+			"label": "Table 18",
+			"page": 33
+		},
+		{
+			"label": "Table 19",
+			"page": 34
+		},
+		{
+			"label": "Table 20",
+			"page": 35
+		},
+		{
+			"label": "Table 21",
+			"page": 36
+		},
+		{
+			"label": "Table 22",
+			"page": 36
+		},
+		{
+			"label": "Table 23",
+			"page": 37
+		},
+		{
+			"label": "Table 24",
+			"page": 38
+		},
+		{
+			"label": "Table 25",
+			"page": 39
+		},
+		{
+			"label": "Table 26",
+			"page": 39
+		},
+		{
+			"label": "Table 27",
+			"page": 40
+		},
+		{
+			"label": "Table 28",
+			"page": 41
+		},
+		{
+			"label": "Table 29",
+			"page": 42
+		},
+		{
+			"label": "Table 30",
+			"page": 43
+		}
+	]
+}

@@ -1,9 +1,9 @@
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import { usePostHog } from "@posthog/react";
 import { KeatingGlyph } from "../design-system/glyphs";
-import { isRepositoryAddress, openRepository } from "../lib/landing-repository";
+import { openAddress, whatOpens, type Opens } from "../lib/landing-address";
 import type { LandingTutor } from "../lib/landing-tutor";
-import { unreadAddress } from "./LandingRepository";
+import { unreadAddress } from "./LandingAddress";
 import {
   firstLessonDraft, firstLessons, isLessonExample, maxAnswerLength, maxEntryLength, maxFollowUps,
   type FirstLessonMode, type PracticeTurn,
@@ -19,6 +19,10 @@ type Exchange = {
 };
 const speaker: Record<Source, string> = {
   example: "Keating · Example", guided: "Guided practice", connected: "Keating · Live tutor", device: "Keating · On this device",
+};
+const recognized: Record<Opens, { note: string; button: string }> = {
+  repository: { note: "That is a repository. Keating will draw a map of it and ask you about it.", button: "Open this repository" },
+  paper: { note: "That is a paper. Keating will open it and ask what you think they found.", button: "Open this paper" },
 };
 const providerFailure = "The tutor couldn’t finish this turn. Try again or use guided practice.";
 
@@ -40,7 +44,7 @@ export function LandingFirstTurn({ mode, active, onContinue }: {
   const fieldId = "landing-first-" + mode;
   const posthog = usePostHog();
   /** Somebody who has an address looks for the first field they see. */
-  const isRepository = mode === "topic" && !exchange && isRepositoryAddress(entry);
+  const address = mode === "topic" && !exchange ? whatOpens(entry) : undefined;
 
   useEffect(() => {
     if (!active) setBusy(false);
@@ -102,10 +106,10 @@ export function LandingFirstTurn({ mode, active, onContinue }: {
     }
   }
 
-  async function openAddress() {
+  async function openEntry(kind: Opens) {
     setBusy(true);
-    const wrong = await openRepository(entry).catch(() => unreadAddress);
-    if (!wrong) posthog?.capture("landing_codebase_opened", { source: "topic" });
+    const wrong = await openAddress(kind, entry).catch(() => unreadAddress);
+    if (!wrong) posthog?.capture("landing_address_opened", { kind, source: "topic" });
     setError(wrong ?? "");
     setBusy(false);
   }
@@ -113,7 +117,7 @@ export function LandingFirstTurn({ mode, active, onContinue }: {
   async function ask(event: FormEvent) {
     event.preventDefault();
     if (controller.current || busy) return;
-    if (isRepository) return openAddress();
+    if (address) return openEntry(address);
     const request = submission();
     if (!request || request.turns.length > maxFollowUps) return;
     const pending = new AbortController();
@@ -169,7 +173,7 @@ export function LandingFirstTurn({ mode, active, onContinue }: {
   const canRetry = error === providerFailure;
   const canReply = !exchange || exchange.turns.length < maxFollowUps;
   const showConnection = !busy && canReply && !choices && (exchange ? answer.trim() : entry.trim());
-  const connectionText = isRepository ? "That is a repository. Keating will draw a map of it and ask you about it."
+  const connectionText = address ? recognized[address].note
     : access === "connected" ? "Uses your connected model."
     : access === "device" ? "Uses a model on this device."
     : access === "unavailable" ? "Guided practice is available in this browser."
@@ -214,11 +218,11 @@ export function LandingFirstTurn({ mode, active, onContinue }: {
       {error && <p className="lp-first-error" role="alert">{error}</p>}
       {showConnection && <p className="lp-first-note">{connectionText}</p>}
       {busy ? <div className="lp-first-actions">
-        <span role="status">{isRepository ? "Opening…" : "Keating is thinking…"}</span>
-        {!isRepository && <button className="lp-first-link" type="button" onClick={cancel}>Cancel</button>}
+        <span role="status">{address ? "Opening…" : "Keating is thinking…"}</span>
+        {!address && <button className="lp-first-link" type="button" onClick={cancel}>Cancel</button>}
       </div> : <div className="lp-first-actions">
         {!choices && canReply && <button type="submit" className="k-button k-accent">
-          {canRetry ? "Try again" : exchange ? "Reply" : isRepository ? "Open this repository" : config.button}<KeatingGlyph name="right" size={15} />
+          {canRetry ? "Try again" : exchange ? "Reply" : address ? recognized[address].button : config.button}<KeatingGlyph name="right" size={15} />
         </button>}
         {!exchange && <button className="lp-first-link" type="button" onClick={tryExample}>Try an example</button>}
         {canRetry && <button type="button" className="lp-first-link" onClick={() => {

@@ -1,0 +1,132 @@
+{
+	"version": 1,
+	"slug": "dingemanse-2013",
+	"about": {
+		"who": "Mark Dingemanse, Francisco Torreira and N. J. Enfield of the Max Planck Institute for Psycholinguistics in Nijmegen. Enfield also belonged to a centre for language studies at Radboud University.",
+		"why": "It is a basic idea of linguistics that the sound of a word is arbitrary, so no word should turn up in every language. A small word used to ask for something again looked like an exception, and such words had often been written off as noises outside language proper."
+	},
+	"sections": [
+		{
+			"title": "Abstract",
+			"page": 1
+		},
+		{
+			"title": "Introduction",
+			"page": 1,
+			"says": "Says why a word shared by all languages would be surprising, shows what asking for repair looks like, and states the two claims to be tested."
+		},
+		{
+			"title": "Materials and Methods",
+			"page": 3,
+			"says": "Says where the recordings came from and how the sounds were judged by ear and measured by machine."
+		},
+		{
+			"title": "Results",
+			"page": 3,
+			"says": "Takes the sounds apart: the vowel, the pitch, what comes before the vowel and the role of the nose and mouth."
+		},
+		{
+			"title": "Discussion",
+			"page": 5,
+			"says": "Argues whether this is a word and whether it is universal, then weighs two explanations."
+		},
+		{
+			"title": "Conclusions",
+			"page": 8,
+			"says": "States the two claims again and what they could mean for how languages change."
+		},
+		{
+			"title": "Notes and references",
+			"page": 8,
+			"back": true
+		}
+	],
+	"terms": [
+		{
+			"term": "other-initiated repair",
+			"meaning": "When one speaker signals trouble with what another just said, and the first speaker then fixes it, often by saying it again.",
+			"page": 1
+		},
+		{
+			"term": "interjection",
+			"meaning": "A word that can stand alone as a whole turn, such as “oh” or “huh”.",
+			"page": 1
+		},
+		{
+			"term": "arbitrariness of the sign",
+			"meaning": "The idea that nothing in the sound of a word makes it fit its meaning; the link is a matter of history.",
+			"page": 1
+		},
+		{
+			"term": "glottal stop",
+			"meaning": "A consonant made by briefly closing the vocal folds, as in the middle of “uh-oh”.",
+			"page": 5
+		},
+		{
+			"term": "formants",
+			"meaning": "Bands of strong sound energy that change with the shape of the mouth. Measuring them shows which vowel was said.",
+			"page": 3
+		},
+		{
+			"term": "prosody",
+			"meaning": "The melody and rhythm of speech, such as whether the pitch rises or falls.",
+			"page": 4
+		},
+		{
+			"term": "conventionalisation",
+			"meaning": "Being fixed by a community’s habit, so that it cannot be known without having been learnt.",
+			"page": 6
+		},
+		{
+			"term": "convergent evolution",
+			"meaning": "Similar forms arising because similar conditions favour them.",
+			"page": 1
+		}
+	],
+	"figures": [
+		{
+			"label": "Figure 1",
+			"page": 2,
+			"says": "Compare the forms listed for the places on the map, and note which ten languages were studied closely."
+		},
+		{
+			"label": "Table 1",
+			"page": 3,
+			"says": "Read down the column for “what?” and then the column for “huh?”."
+		},
+		{
+			"label": "Figure 2",
+			"page": 4,
+			"says": "The chart stands for the space of possible vowels. See which part of it the points occupy."
+		},
+		{
+			"label": "Figure 4",
+			"page": 4,
+			"says": "Two languages measured by machine. Check how far their points overlap."
+		},
+		{
+			"label": "Figure 3",
+			"page": 4,
+			"says": "Compare one language with another, not only each with the whole chart."
+		},
+		{
+			"label": "Figure 5",
+			"page": 5,
+			"says": "The size of a square shows the number of examples. Compare the direction of pitch across languages."
+		},
+		{
+			"label": "Figure 6",
+			"page": 5,
+			"says": "Follow the pitch of each example from its start to its end."
+		},
+		{
+			"label": "Figure 7",
+			"page": 5,
+			"says": "Compare what begins the word in each language with the consonants that language has."
+		},
+		{
+			"label": "Table 2",
+			"page": 6
+		}
+	]
+}

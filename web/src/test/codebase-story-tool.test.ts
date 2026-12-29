@@ -24,7 +24,7 @@ const changed = (change: (story: CodebaseStory) => void) => { const story = stru
 describe("the story as a whole", () => {
 	test("begins with why it exists, in words that can be cited, and says how far it reaches", async () => {
 		const answer = await ask();
-		expect(answer).toContain(`<quote says="In its makers' words" in="Serve one folder from one file" by="Wren Halloway" on="2024-03-04" link="https://github.com/acme/serve/commit/a1">One file in, one server out.`);
+		expect(answer).toContain(`<quote says="In its makers' words" in="Serve one folder from one file" by="Wren Halloway" on="2024-03-04" link="https://github.com/acme/serve/commit/${"a1".repeat(20)}">One file in, one server out.`);
 		expect(answer).toContain("Chapter 2 [config], 2024-10-01 to 2025-09-30: Settings, and what they broke.");
 		expect(answer).toContain(`<work id="errors" since="2026-10-20" latest="2026-12-18" state="going on">`);
 		expect(answer).toContain("- src/config: settled.");

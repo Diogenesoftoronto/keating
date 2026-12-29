@@ -1,0 +1,119 @@
+{
+	"version": 1,
+	"slug": "sender-2016",
+	"about": {
+		"who": "Ron Sender, Shai Fuchs and Ron Milo worked at the Weizmann Institute of Science in Israel. Fuchs later moved to Toronto.",
+		"why": "The claim that our bacteria outnumber our cells ten to one had been repeated until it passed for common knowledge. The authors wanted estimates of both numbers with every source and step written down, and a range of uncertainty."
+	},
+	"sections": [
+		{
+			"title": "Abstract",
+			"page": 1
+		},
+		{
+			"title": "Introduction",
+			"page": 1,
+			"says": "Says why the familiar numbers need checking, and who the standard man is."
+		},
+		{
+			"title": "Results",
+			"page": 2,
+			"says": "Traces the old bacteria figure, counts again, counts human cells by type, checks them against body mass, and compares groups of people."
+		},
+		{
+			"title": "Discussion",
+			"page": 10,
+			"says": "Says which gaps in knowledge remain and why the numbers are worth getting right."
+		},
+		{
+			"title": "Notes and references",
+			"page": 11,
+			"back": true
+		}
+	],
+	"terms": [
+		{
+			"term": "order of magnitude",
+			"meaning": "The rough size of a number, to the nearest power of ten.",
+			"page": 1
+		},
+		{
+			"term": "Fermi problems",
+			"meaning": "Rough estimates built from a few simple assumptions multiplied together.",
+			"page": 1
+		},
+		{
+			"term": "reference man",
+			"meaning": "A standard man used for such sums: 20 to 30 years old, 70 kg and 170 cm.",
+			"page": 1
+		},
+		{
+			"term": "microbiota",
+			"meaning": "The community of microbes that lives in and on a body.",
+			"page": 2
+		},
+		{
+			"term": "hematopoietic lineage",
+			"meaning": "The cells that come from the blood-forming cells, among them red cells and platelets.",
+			"page": 1
+		},
+		{
+			"term": "coefficient of variation",
+			"meaning": "The spread of a value as a share of its average. Shortened to CV.",
+			"page": 1
+		},
+		{
+			"term": "nucleated",
+			"meaning": "Having a nucleus, the part of a cell that holds its chromosomes.",
+			"page": 8
+		}
+	],
+	"figures": [
+		{
+			"label": "Table 1",
+			"page": 3,
+			"says": "For each organ, look at how dense the bacteria are and also how big the space is."
+		},
+		{
+			"label": "Box 1",
+			"page": 4,
+			"says": "See how measurements made in different ways are brought to one volume for one standard man."
+		},
+		{
+			"label": "Box 2",
+			"page": 5
+		},
+		{
+			"label": "Table 2",
+			"page": 5
+		},
+		{
+			"label": "Box 3",
+			"page": 6
+		},
+		{
+			"label": "Figure 1",
+			"page": 6,
+			"says": "A two-number estimate. Notice how rough each number is allowed to be."
+		},
+		{
+			"label": "Box 4",
+			"page": 7
+		},
+		{
+			"label": "Figure 2",
+			"page": 8,
+			"says": "The area of each patch shows how many cells there are, not how big they are."
+		},
+		{
+			"label": "Figure 3",
+			"page": 9,
+			"says": "Compare the upper and lower bar, one cell type at a time."
+		},
+		{
+			"label": "Table 3",
+			"page": 10,
+			"says": "See which quantities change from one group of people to another, and by how much."
+		}
+	]
+}

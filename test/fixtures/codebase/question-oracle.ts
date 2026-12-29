@@ -7,9 +7,10 @@ import type { CodebaseIndex, CodebaseQuestion, FileTexts, IndexedSymbol } from "
 interface Named { path: string; symbol: IndexedSymbol }
 
 export const spans = (text: string) => [...text.matchAll(/`([^`]+)`/g)].map((match) => match[1]!);
-const bare = (label: string) => label.replace(/`/g, "").split(/\.|::|#/).pop()!;
+/** The last part of a full name. `Client.#run` is private and called `#run`, and Ruby's `Client#run` is called `run`. */
+const bare = (label: string) => /\.(#[\w$]+)`?$/.exec(label)?.[1] ?? label.replace(/`/g, "").split(/\.|::|#/).pop()!;
 /** Every place where a name stands as a whole word. */
-const places = (text: string, name: string) => [...text.matchAll(new RegExp(`(?<![\\w$])${name.replace(/[$!?.*+()[\]{}|\\^]/g, "\\$&")}(?![\\w$])`, "g"))].map((match) => match.index);
+const places = (text: string, name: string) => [...text.matchAll(new RegExp(`(?<![\\w$#])${name.replace(/[$!?.*+()[\]{}|\\^]/g, "\\$&")}(?![\\w$])`, "g"))].map((match) => match.index);
 export const says = (text: string, name: string) => places(text, name).length > 0;
 
 /** What is wrong with the words of a question, whatever it asks. */

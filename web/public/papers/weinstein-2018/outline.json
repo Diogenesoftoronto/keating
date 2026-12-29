@@ -1,0 +1,140 @@
+{
+	"version": 1,
+	"slug": "weinstein-2018",
+	"about": {
+		"who": "Yana Weinstein, Christopher Madan and Megan Sumeracki work in psychology departments in the United States and Britain. Weinstein and Sumeracki also run The Learning Scientists Blog, which the review cites, and they say so under competing interests.",
+		"why": "A study of textbooks for training teachers had just reported that very few cover any of these strategies, and none covers all six. At the same time a small group of teachers, mostly in Britain, had begun reading memory research and writing about it. The authors saw in those writings how the research was being used and what was still being asked."
+	},
+	"sections": [
+		{
+			"title": "Abstract",
+			"page": 1
+		},
+		{
+			"title": "Significance",
+			"page": 1,
+			"says": "Says why teachers rarely meet this research, where the list of six comes from, and whom the review is for."
+		},
+		{
+			"title": "Spaced practice",
+			"page": 2,
+			"says": "Compares study spread over time with study packed together, offers a theory of the difference, and asks how a school could plan the gaps."
+		},
+		{
+			"title": "Interleaving",
+			"page": 7,
+			"says": "Describes mixing kinds of problem instead of doing one kind in a row, where this has been tried, and what teachers often mean by the word."
+		},
+		{
+			"title": "Retrieval practice",
+			"page": 8,
+			"says": "Looks at tests as a way to learn: what pulling facts from memory may do, what it depends on, and the worry about pressure."
+		},
+		{
+			"title": "Elaboration",
+			"page": 10,
+			"says": "Sorts out a very broad word, then looks closely at one technique: asking how and why about what you study."
+		},
+		{
+			"title": "Concrete examples",
+			"page": 11,
+			"says": "Asks how examples help with abstract ideas, and how a learner can be led astray by them."
+		},
+		{
+			"title": "Dual coding",
+			"page": 12,
+			"says": "Covers learning from words and pictures together, and sets this apart from learning styles."
+		},
+		{
+			"title": "Conclusion",
+			"page": 13,
+			"says": "Suggests ways to use the six together and lists what research still has to settle."
+		},
+		{
+			"title": "Notes and references",
+			"page": 13,
+			"back": true
+		}
+	],
+	"terms": [
+		{
+			"term": "retention interval",
+			"meaning": "The time between the last study session and the test.",
+			"page": 2
+		},
+		{
+			"term": "retrieval strength and storage strength",
+			"meaning": "In one theory of memory, the first is how easily you can recall something right now, and the second is how firmly it is lodged. Only the first shows in a test today.",
+			"page": 2
+		},
+		{
+			"term": "desirable difficulty",
+			"meaning": "Something that makes study feel harder at the time but is meant to help in the long run.",
+			"page": 3
+		},
+		{
+			"term": "blocking",
+			"meaning": "Doing many problems of one kind in a row before moving on to the next kind. It is what interleaving is compared with.",
+			"page": 3
+		},
+		{
+			"term": "retrieval practice",
+			"meaning": "Bringing information to mind from memory, as in a quiz or a blank page to fill, as a way of learning it.",
+			"page": 1
+		},
+		{
+			"term": "transfer",
+			"meaning": "Using what you learned on a new kind of problem or in a new situation.",
+			"page": 4
+		},
+		{
+			"term": "elaborative interrogation",
+			"meaning": "Asking yourself how and why questions about the material, and then answering them.",
+			"page": 5
+		},
+		{
+			"term": "dual coding",
+			"meaning": "Holding the same information in two forms, such as words and a picture.",
+			"page": 1
+		}
+	],
+	"figures": [
+		{
+			"label": "Table 1",
+			"page": 2,
+			"says": "The six strategies side by side, each with one example from the same subject. Try naming each before you read its section."
+		},
+		{
+			"label": "Figure 1",
+			"page": 3,
+			"says": "A week planned for a school pupil. Check how long after each class its subject comes up again."
+		},
+		{
+			"label": "Figure 2",
+			"page": 3,
+			"says": "Compare the blocked set of problems with the mixed one. Then find what the lower picture calls mixing and what it calls spacing."
+		},
+		{
+			"label": "Figure 3",
+			"page": 4,
+			"says": "Follow the two branches of the map: what retrieval does to memory itself, and what it tells students and teachers."
+		},
+		{
+			"label": "Figure 4",
+			"page": 5
+		},
+		{
+			"label": "Figure 5",
+			"page": 5,
+			"says": "Group the three physics problems yourself before you read how a novice and an expert would."
+		},
+		{
+			"label": "Figure 6",
+			"page": 6
+		},
+		{
+			"label": "Figure 7",
+			"page": 6
+		}
+	]
+}
