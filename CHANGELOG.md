@@ -15,7 +15,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Ask why a file or some lines are there. Keating quotes whoever wrote the reason down, follows a file to its earlier names, and says so when nobody did.
 - Review a pull request, a patch or a commit in steps: first the problem it answers, then what changed and who depends on it, then questions about it.
 - Type a question into Find in this code to get the places that answer it. The tutor beside the code cites lines for what it says, and a wrong citation is marked.
-- `keating codebase` does the same in the terminal, for a folder of yours too: `index`, `tour`, `quiz`, `course`, `search`, `diff` and `why`.
+- `keating codebase` does the same in the terminal, for a folder of yours too: `index`, `tour`, `quiz`, `course`, `story`, `search`, `diff` and `why`.
 
 ### Read a paper
 
@@ -50,6 +50,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - One rule marks an answer everywhere, and the quiz score you see is the one that is recorded.
 - Deleting a chat also deletes the memories, passages and saved judgements that came from it, on the web and on the phone.
 - Learner files that cannot be read are kept, instead of being replaced by an empty one.
+- When a chat cannot be saved, it says so under the message box until a save works again.
 - `keating improve` bases its proposals on what was measured, and prompt revisions are compared by one rule that the report explains.
 
 ### Around the app

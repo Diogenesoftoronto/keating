@@ -225,8 +225,8 @@ export function storyToMarkdown(story: CodebaseStory, { repo }: Pick<CodebaseInd
   const list = (all: readonly string[]) => all.length > 0 && all.map((one) => `- ${one}`).join("\n");
   const parts = (paths: readonly string[]) => listed(paths.map((path) => path === "." ? "the top folder" : code(path)));
   const file = (path: string) => { const url = options.link({ path, sha: repo.sha, startLine: 1, endLine: 1 }); return url ? linked(path, url.replace(/#.*$/, "")) : code(path); };
-  /** Where a source stands: the lines of a file in the repository, or its title and its page. */
-  const origin = ({ title, url, citation }: StorySource) => citation ? linked(`${citation.path}, ${lineWords(citation.startLine, citation.endLine)}`, options.link(citation)) : linked(title, url);
+  /** Where a source stands: the lines of a file in the repository, or its title and its page. A recorded request has no title but its own words. */
+  const origin = ({ kind, title, url, citation }: StorySource) => kind === "session" ? linked("What was asked for in a recorded session", url) : citation ? linked(`${citation.path}, ${lineWords(citation.startLine, citation.endLine)}`, options.link(citation)) : linked(title, url);
   const entry = (id: string) => { const source = sources.get(id)!; return `${origin(source)}${source.date ? `, ${dayOf(source.date)}` : ""}`; };
   const quote = ({ text, source }: StoryQuote) => { const { by } = sources.get(source)!; return `> “${prose(flat(text))}”\n>\n> ${entry(source)}${by ? `, ${prose(people.get(by)!.name)}` : ""}`; };
   const because = ({ text, basis, quotes }: StoryReason) => [`${basis === "inferred" ? "*Keating's guess:* " : ""}${prose(text)}`, ...quotes.map(quote)];

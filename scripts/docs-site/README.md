@@ -1,44 +1,30 @@
 # Keating learner documentation
 
-Independent static documentation for `https://docs.keating.help`. The working
-app remains at `https://chat.keating.help/`; developer documentation remains at
-`https://dev.keating.help`. The learner tutorials live here.
+The guides at `https://docs.keating.help`. They are for people who learn with Keating. The developer handbook, `https://dev.keating.help`, is in [`scripts/dev-site`](../dev-site/README.md). The app is at `https://chat.keating.help/`, and downloads, prices and the privacy policy are at `https://keating.help/`.
 
-Use the chat origin for application links, including `/usage`, `/bench`,
-`/courses`, `/rooms`, `/coming-up`, `/review`, and `/live`. Its homepage opens the tutor
-directly; `/chat` remains a compatibility route. Keep product, downloads,
-pricing, and privacy links on `https://keating.help/`.
+## Build and look
 
-## Build and preview
-
-From the repository root, with the existing Bun environment:
+From the root of the repository:
 
 ```sh
-rtk bun scripts/docs-site/build.ts
+bun scripts/media.ts pull scripts/docs-site
+bun scripts/docs-site/build.ts
 ```
 
-Or use the coordinator-managed native Devenv task and Caddy service:
+The first line fetches the films and three pictures that are kept in the media bucket instead of git. It needs the bucket's credentials, which [`media.ts`](../media.ts) describes. Without those files the build stops with `Missing or invalid asset`. The second line writes the site into the ignored folder `public/`.
 
-```sh
-rtk devenv tasks run keating:docs-site-build
-rtk devenv up caddy
-```
+`devenv up caddy` builds the site and serves it at <http://localhost:4191>. After a change, run the build again, or `devenv tasks run keating:docs-site-build`.
 
-Caddy serves the generated site at <http://localhost:4191>. Rebuild after
-editing content or assets. No dependency installation is required for the site.
-The build writes ignored `public/`; only the source assets are versioned.
+## Write a guide
 
-## Content contract
-
-The build reads `content/getting-started.json` and `content/learning.json` in
-that order. Each is a nonempty array of:
+The pages are in four files in `content/`, read in this order: `getting-started.json`, `codebases.json`, `papers.json` and `learning.json`. The order decides the menu at the side, the list on the first page, and what comes next at the foot of a page. The first page itself is written in `build.ts`.
 
 ```ts
 type Page = {
-  slug: string;
+  slug: string;         // a-z, 0-9 and single hyphens; becomes /slug/
   title: string;
   description: string;
-  group: string;
+  group: string;        // its heading in the menu
   sections: Section[];
 };
 type Section = {
@@ -46,248 +32,73 @@ type Section = {
   paragraphs?: string[];
   bullets?: string[];
   code?: string;
-  language?: string;
+  language?: string;    // what stands above the code
   links?: { label: string; href: string }[];
-  screenshots?: Screenshot[];
-  videos?: Video[];
-};
-type Screenshot = {
-  src: string;
-  alt: string;
-  caption: string;
-  width: number;
-  height: number;
-};
-type Video = {
-  src: string;
-  poster?: string;
-  captions?: string;
-  title?: string;
-  caption: string;
-  aspect?: "16:9" | "9:16" | "1:1";
+  screenshots?: { src: string; alt: string; caption: string; width: number; height: number }[];
+  videos?: { src: string; caption: string; title?: string; poster?: string; captions?: string; aspect?: "16:9" | "9:16" | "1:1" }[];
+  surfaceTabs?: SurfaceTab[]; // the same thing on the web, in the terminal app and on the command line
 };
 ```
 
-All text is plain text, escaped by the builder. Markdown and HTML are not
-interpreted. Use the links array for links and the code field for examples.
-Organize the learner site around Getting started, Setup, Learning, Privacy,
-and Help. The first lesson is a short sequence for reaching a useful result;
-the interface reference identifies controls; setup guides explain configuration;
-learning guides answer specific tasks; troubleshooting starts with a symptom.
-Keep product claims and visible UI labels grounded in the current source.
-Installation, offline models, hosted services, and payment availability can
-have different requirements; document those requirements explicitly.
+All text is plain. Markdown and HTML are shown as typed. Put links in `links` and commands in `code`.
 
-Slugs use lowercase ASCII letters, numbers, and single hyphens between words.
-Slugs must be unique, cannot collide with static infrastructure names, and
-produce `/slug/` routes. `start-here` is required for the homepage action.
-Groups retain first-appearance order; articles retain their order within each
-group. The same order drives the sidebar, directory, and previous/next links.
+- One page for one thing a person wants to do. Begin with how to do it. What it means, and what can go wrong, comes after.
+- Write to "you", in short sentences and plain words. Explain a word the first time, or do without it.
+- Name a button or a menu exactly as the screen does. Look at the screen, not at another guide.
+- Say what a score or a mark shows, and what it does not. No guide may say that somebody has mastered or understood something because they read, watched or answered once.
+- Say what needs an account, a key, a connection or money.
 
-Section anchors begin with `section-`, followed by a normalized heading.
-Repeated or colliding headings receive `-2`, `-3`, and so on. For example,
-`Your first lesson` becomes `#section-your-first-lesson`. Internal links must
-point to a generated `/slug/` route, optionally with its exact fragment.
-External links require HTTPS. Queries, unknown pages or anchors, malformed
-content, unsafe slugs, and duplicate slugs fail the build.
+### Links
 
-The builder also checks generated HTML for duplicate IDs and broken navigation
-links. It validates everything and stages complete output before replacing
-the previous generated directory, so content errors leave the last build
-intact. Changes to page headings can change section anchors; review linked
-fragments when renaming headings.
+A link to another guide is `/slug/`, or `/slug/#section-heading-of-the-section`. A second heading with the same words gets `-2`. A link to anywhere else has to begin with `https://`. The build refuses unknown pages and sections, so it also tells you when you have renamed a heading that somebody links to.
 
-## Screenshot contract
+The app links into the guides too: see [`tutorial-links.ts`](../../web/src/lib/tutorial-links.ts), the `docsPath` of each group in [`groups.tsx`](../../web/src/components/settings/groups.tsx), and [`JudgementSettings.tsx`](../../web/src/components/settings/JudgementSettings.tsx). The build cannot see those. Keep these pages and sections, or change the links with them:
 
-Refresh all 21 current screenshots and update the guides from the repository root:
+- `/choose-a-model/#section-use-your-own-provider-key`
+- `/connect-local-models/#section-ollama`, `#section-llama-cpp` and `#section-litellm`
+- `/visual-guide/#section-sessions-and-settings`
+- `/start-here/`, `/learning-with-keating/`, `/offline-tutor/`, `/install-keating/`, `/terminal/`, `/sessions-and-review/`, `/judgement-model/`, `/privacy-and-data/` and `/troubleshooting/`
 
-```sh
-rtk devenv tasks run keating:docs-screenshots
-```
+## Pictures
 
-The capture task builds Storybook, renders `shots.json`, restores an isolated
-lesson in the web app, records `docs/tui-screenshots.tape`, writes the
-provenance manifest, synchronizes image dimensions and capture dates in the
-guides, and rebuilds the documentation. It reuses the local web app on port
-3000 or starts and stops its own development process. It requires Google Chrome, ImageMagick, VHS, and the
-existing Bun environment. The Chrome wrapper enables software GPU compositing
-so the production flashcard faces remain readable. Use
-`rtk bun scripts/docs-site/capture.ts --metadata-only` to update provenance,
-dimensions, and the documentation build from existing captures without recapturing.
+A picture is a PNG in `assets/screenshots/`, named with small letters, digits and hyphens. It stands in the section that it explains. `alt` says what is on it for someone who cannot see it, `caption` says what to notice. `width` and `height` are its real size. The build checks them.
 
-The VHS subprocess clears `LD_LIBRARY_PATH` so system Chrome and ttyd use their
-own libraries rather than inherited Android/Nix libraries from Devenv.
+Pictures show public repositories, lessons written for the picture and learners who do not exist. Never use somebody's own chats, names or keys.
 
-Place screenshots in the section where they explain a task or a visible state.
-An optional `screenshots` array must contain at least one object:
+[`captures.json`](assets/screenshots/captures.json) says of every picture where it is from, how large the window was, what in it is made up, and when it was taken. The build refuses a picture without a record, a record that describes another file, and a record without a picture. So when you retake a picture, write down its new `sha256` and date as well.
 
-```json
-{
-  "src": "/assets/screenshots/review-selection-menu.png",
-  "alt": "Selected transcript text with Problem, Strength, Suggestion, and Rewrite actions.",
-  "caption": "Earlier tutorial capture of selecting a passage to annotate.",
-  "width": 1062,
-  "height": 300
-}
-```
+| `from` | How it was made | How to take it again |
+| --- | --- | --- |
+| `app` | The web app in a headless Chromium with a light theme and reduced motion, with made-up lessons in its storage and every outside address blocked | Open the address in `shows` in a window of that size, bring it into the state of the picture, and crop it as before. A [walkthrough storyboard](../walkthroughs/README.md) can do the steps and take a still. |
+| `terminal` | `scripts/tui-capture.py`, then `scripts/tui-render.mjs`. The window is in columns and rows. | Write a scenario as [`tui-capture.py`](../tui-capture.py) describes. It runs in a throwaway project against a demo provider on the same computer. |
+| `walkthrough` | A still from the storyboard in `shows` | Record that storyboard again. |
 
-`src` must use `/assets/screenshots/lowercase-name.png`, with lowercase letters,
-numbers, and single hyphens between words. External URLs, query strings,
-fragments, traversal, and other formats are rejected. `alt` and `caption` are
-required nonempty plain text and are escaped, including in accessible link
-names. `width` and `height` are positive integer pixel dimensions matching the
-original PNG. The build checks every generated asset reference, the PNG
-signature and header, and its dimensions before replacing the last good output.
-Missing files and mismatched dimensions fail the build.
+Reduce a picture to 256 colors before you commit it. Most are then under 100 KB.
 
-Images render uncropped at their natural width, limited to the article width,
-with their aspect ratio reserved,
-lazy loading, and asynchronous decoding. Each semantic figure has a visible
-caption and an ordinary **View full-size screenshot** link to the same original
-PNG. This works without JavaScript and lets readers inspect small controls at
-full resolution. Alt text and captions are included in the section search index.
+## Films
 
-The screenshot set combines current source captures with retained tutorial
-images. Current images have a `current-` prefix and provenance in the
-[capture manifest](assets/screenshots/captures.json): capture date, source commit, viewport,
-visible state, and fixture or app source. Component stories render production
-components with authored fixture data. They demonstrate the displayed state;
-they do not establish a real payment, model download, or course delivery.
-Narrow web captures are labelled as web layouts rather than native mobile
-screens, and the workspace component is not proof of a native installation.
-The classroom images show a restored authored lesson in the current app route.
-Terminal images show the production TUI with an isolated workspace and a
-loopback demonstration provider. Both sources are identified in their captions.
+A film stands in a guide only when it shows steps that are hard to follow in words, and the words beside it have to work without it. Films of the launch, the brand or the landing page do not belong here.
 
-The original 14 PNGs are unchanged copies of genuine captures from
-`web/public/tutorial/`, selected after visual inspection. The build uses only
-the copies inside this self-contained upload directory. Keep the originals in
-`web/public/tutorial/` so old `/tutorial/` image URLs remain valid. The local
-`assets/screenshots/.gitignore` makes these captures addable despite the root
-PNG ignore rule. Do not generate, redraw, crop, or fabricate replacement screens.
+The films were recorded from the storyboards in [`scripts/walkthroughs`](../walkthroughs/README.md) with a sample learner, Alex Rivera. The MP4 files are in the media bucket. Their posters and captions are in `assets/tapes/`. After recording one again, add it with `bun scripts/media.ts push <path>`.
 
-Retained tutorial pictures are not a fresh capture of the
-current release. Captions identify renamed controls, unavailable features,
-empty or unfinished states, and other differences that matter for the task.
-Authored prose remains the current instruction. In particular, the old model
-picker says **Select Model**, the older question says **Submit answers**, and
-the captured WebGPU warning does not diagnose a custom model server. There is
-no old capture of the current custom-provider form, native offline download,
-account/credit recovery, quiz grading, or course-delivery confirmation. Current
-component captures fill those visual gaps with captions identifying their
-fixture data; do not use a different screen as proof of those states.
+`src` is `/assets/tapes/name.mp4`, `poster` is `/assets/tapes/posters/name.jpg`, and `captions` is `/assets/tapes/captions/name.vtt`. A film with a voice needs captions. Films never start by themselves.
 
-The earlier page can be inspected read-only after its deletion with:
+## How the site is made
+
+`build.ts` checks everything first, writes into a new folder, and only then replaces `public/`. A mistake therefore leaves the last good site in place. Navigation and guides work without JavaScript. `assets/site.js` adds the search and marks where you are on the page. `/` puts the cursor in the search, the arrow keys go through the results, and Escape closes them.
+
+The look follows the developer site: paper, ink and green, Space Mono for headings and JetBrains Mono for labels. Both fonts are in `assets/` with their licenses, so no page asks another site for anything.
+
+## Deploy
+
+The service is `keating-docs`, with `scripts/docs-site` as its root, on port 8080. It is deployed apart from the app:
 
 ```sh
-rtk proxy git show HEAD:web/src/pages/Tutorial.tsx
+railway up "$(bun scripts/media.ts stage scripts/docs-site)" --path-as-root --no-gitignore --service keating-docs --environment production
 ```
 
-Eighteen inspected source PNGs are deliberately not copied:
+`Staticfile`, `railpack.json` and `railway.toml` are the same as those of the developer site. `railpack.json` pins the version of Bun, once under `packages` and once in the path of the build command. Change both together. `railpack prepare scripts/docs-site --plan-out plan.json` shows the plan without deploying anything.
 
-- `surface-publishing`: an unavailable legacy blog, superseded by the new blog.
-- `surface-bench`, `review-model-pools`, `review-model-results-empty`, and
-  `review-model-results`: benchmark and comparison configuration are outside
-  these learner guides; the result rows are still running, not completed work.
-- `surface-courses`, `surface-usage`, `review-index`, and `surface-review`:
-  overview or empty screens add less context than the chosen course builder,
-  portable export, and populated review workspace. The review indexes duplicate
-  the same empty state.
-- `review-reading`, `review-raw-tools`, `review-rubric`, and `review-export`:
-  additional views of the same lesson would turn the short review guide into a
-  gallery. The chosen workspace, text selection, note draft, and pass menu cover
-  the steps described; the rubric is unfinished and the raw tool call failed.
-- `tui-startup-compact`, `tui-onboarding-name`, `tui-onboarding-avatar`,
-  `tui-onboarding-custom-avatar`, and `tui-onboarding-complete`: detailed profile
-  setup variants are outside the installation walkthrough. One terminal startup
-  capture shows what the archive opens without duplicating that sequence.
+An address that does not exist gets the page `404.html` with the status 404. Leave `index_fallback` off, or every address would seem to exist.
 
-## Video walkthrough contract
-
-The learner guides currently contain no video embeds. Launch films, feature
-promos, brand films, and tours of the landing page or paper do not help a reader
-complete a documented task. Keep those media outside the learner guides.
-
-A future recording earns a place only when it demonstrates a specific procedure
-that is difficult to explain with steps and screenshots. Its controls, sequence,
-and caption must match the surrounding instructions; the procedure must still
-be understandable without watching it. Avoid repeated platform comparisons and
-duplicated media catalogues. The existing builder supports an optional `videos`
-array for such recordings:
-
-```json
-{
-  "src": "/assets/tapes/tui-onboarding.mp4",
-  "poster": "/assets/tapes/posters/tui-onboarding.jpg",
-  "title": "First terminal startup",
-  "caption": "Setting a learner name and portrait during terminal onboarding."
-}
-```
-
-`src` must use `/assets/tapes/lowercase-name.mp4`. When provided, `poster` must use `/assets/tapes/posters/lowercase-name.jpg` (or `.png` / `.webp`). When provided, `captions` must use `/assets/tapes/captions/lowercase-name.vtt` and renders as an English `<track kind="captions">`; give every narrated video one. External video URLs and unvalidated paths are rejected. `caption` is required nonempty plain text; `title` is an optional heading label.
-
-Videos render in semantic `<figure class="app-video">` elements with native controls, metadata preloading, and responsive 16:9 aspect ratio preservation. They do not autoplay, respecting user preferences and reduced motion settings. Each figure includes an accessible **Watch or download raw video** link to the original MP4. Captions and titles are included in the search index.
-
-The MP4s, poster JPGs and WebVTT captions live in `assets/tapes/`, `assets/tapes/posters/` and `assets/tapes/captions/`, mirrored from `web/public/tapes/` at build time. `node video/shared/captions.mjs` regenerates the narrated films' caption files. The build stages and validates all referenced video and poster assets, ensuring non-zero byte size before replacing generated output.
-
-## Design and implementation
-
-The visual sources are `PRODUCT.md`, `scripts/dev-site/assets/site.css`, and
-the existing developer site's `keatingbot.png`. Paper, ink, green, Space Mono
-headings, and JetBrains Mono labels preserve the Keating identity. System sans
-serif body text improves long-form reading. The homepage provides a first-lesson
-action and a grouped directory, while articles have a sidebar, section contents,
-and previous/next navigation. Mobile navigation uses native disclosure controls.
-
-`assets/keatingbot.png` is an unchanged copy of the developer site's real mascot.
-The local font files are the regular weights of the existing brand fonts,
-downloaded from Google Fonts. Their accompanying SIL Open Font License files
-are included. Font sources:
-
-- [Space Mono](https://fonts.google.com/specimen/Space+Mono)
-- [JetBrains Mono](https://fonts.google.com/specimen/JetBrains+Mono)
-
-The site makes no third-party font requests. Navigation and articles work
-without JavaScript. `assets/site.js` enhances them with full-content search
-and current-section tracking. Search loads `search.json` on demand, ranks
-titles ahead of matching contents, links to relevant sections, and reports
-no matches or an unavailable index without inventing answers. Result text is
-inserted with `textContent`. The slash shortcut focuses search; Tab and arrow
-keys browse results; Escape closes them. Focus indicators, a skip link,
-reduced motion, visible search status, and a no-JavaScript message are included.
-
-## Railway and Railpack
-
-Use service `keating-docs` with `scripts/docs-site` as its root. The coordinator
-owns deployment and the `docs.keating.help` domain, targeting port 8080.
-
-Deploy the documentation independently from the application:
-
-```sh
-rtk railway up "$(bun scripts/media.ts stage scripts/docs-site)" --path-as-root --no-gitignore --service keating-docs --environment production
-```
-
-`Staticfile`, `railpack.json`, and `railway.toml` match the developer site's
-native Railpack setup exactly. Bun 1.3.13 is pinned as a build-only package;
-Railpack manages the production Caddy server. No custom Dockerfile or runtime
-application server is needed. Keep the Bun package version and absolute build
-executable path synchronized if upgrading both sites.
-
-Validate the plan without deploying:
-
-```sh
-rtk proxy railpack prepare scripts/docs-site --plan-out /tmp/keating-docs-plan.json
-```
-
-The health check requests `/`. `index_fallback: false` preserves real HTTP 404
-responses for unknown paths. The generated `404.html` contains recovery links
-and `noindex`; the native server decides the missing-path response body. Do not
-enable SPA fallback. The sitemap lists only the homepage and articles with
-`https://docs.keating.help` canonical URLs; robots.txt points to that sitemap.
-
-Before publishing, verify the real static server returns 200 for the homepage,
-articles, fonts, mascot, and search index; returns 404 for a nonexistent route;
-and remains usable with keyboard navigation and a narrow viewport. A successful
-Bun build and Railpack plan do not prove DNS, TLS, deployment, or browser behavior.
-
-Reference: [Railpack static sites](https://railpack.com/languages/staticfile/).
+After a deployment, look at the first page, a guide, a picture, a film and the search on the real site, and at an address that does not exist. A build that worked says nothing about these.

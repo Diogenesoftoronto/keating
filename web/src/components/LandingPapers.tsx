@@ -50,6 +50,7 @@ export function LandingPapers() {
       <h3>Or start from a question.</h3>
       <ul>{groups.map(({ id, question, papers }) => <li key={id}><a href={appHref(`/papers#${id}`)}><span>{question}</span><small>{papers.length} papers</small></a></li>)}</ul>
       <p>{listed} papers that anyone may read and share, each with questions that its own words settle. <a href={appHref("/papers")}>Open the index</a></p>
+      <p>Paste a paper’s text and say what you want to be able to do. Keating drafts a short course, and you decide what stays in it. <a href={appHref("/learn")}>Plan a course</a></p>
     </div>}
     <div className="lp-first-turn lp-yours" id="your-paper">
       <h3>Which paper do you have to read?</h3>

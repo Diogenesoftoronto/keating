@@ -59,6 +59,7 @@
 .lp-paper-questions li small { flex: none; color: var(--ink-soft); font: max(12px, .5rem)/1.4 var(--mono-body); }
 .lp-paper-questions li a:hover span { color: var(--green-deep); text-decoration: underline; text-underline-offset: .2em; }
 .lp-paper-questions > p { padding-top: .5rem; border-top: 1px solid var(--line-soft); color: var(--ink-soft); font-size: max(14px, .6rem); }
+.lp-paper-questions > p + p { padding-top: .1rem; border-top: 0; }
 .lp-paper-questions > p a { color: var(--green-deep); text-decoration: underline; text-underline-offset: .15em; }
 
 /* Below this the page needs the whole width, and the question goes above it. */

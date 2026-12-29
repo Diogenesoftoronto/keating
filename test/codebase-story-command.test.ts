@@ -3,12 +3,13 @@ import { afterAll, beforeAll, describe, expect, setDefaultTimeout, test } from "
 import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { isStoryOf, validateCodebaseStory, type CodebaseIndex, type CodebaseStory } from "../shared/codebase/index.js";
+import { isStoryOf, validateCodebaseCourse, validateCodebaseStory, type CodebaseCourse, type CodebaseIndex, type CodebaseStory } from "../shared/codebase/index.js";
 import { codebaseCommand, type CodebaseTools } from "../src/core/codebase.js";
 import { prose } from "../src/core/codebase-markdown.js";
 import { readFolderHistory } from "../src/core/codebase-story.js";
 import { git, GIT_ALONE, makeRepository, recordOnRef, type MadeCommit } from "./fixtures/codebase-repository.js";
 import { madeGitHub, type MadeHub } from "./fixtures/codebase/made-github.js";
+import { NOTES } from "./fixtures/codebase/notes-repository.js";
 import { TOLD } from "./fixtures/codebase/story-repository.js";
 
 // Each story starts git some dozen times, which takes long on a busy computer.
@@ -29,7 +30,7 @@ const PAST: readonly MadeCommit[] = [
   { on: "2024-01-10T09:00:00Z", message: "Start a job queue\n\nThe shop sends its mails while the customer waits, because everything happens inside the request.\n", files: { "README.md": README, "src/queue/store.ts": body("Queue", 60), "CONTRIBUTING.md": GUIDE } },
   { on: "2024-02-20T11:00:00Z", by: "Tomas Reyes", message: `Retry failed jobs (#14)\n\nA job that failed once was lost without a word, because the worker stopped at the first error.\nAsk tomas@example.org about it.\n\nFixes #12\n\nEntire-Checkpoint: ${RECORD}\n`, files: { "src/server.ts": body("Server", 80) } },
   { on: "2024-04-02T08:00:00Z", message: "Release 1.0", files: { "CHANGELOG.md": "# Changelog\n\n## 1.0 - 2024-04-02\n\nThe first version other shops can use.\n" } },
-  ...TOLD.map(([title, why, file], at): MadeCommit => ({ on: new Date(Date.UTC(2024, 5 + at * 3, 3)).toISOString(), ...(at % 3 ? {} : { by: "Ines Aalto" }), message: `${title}\n\n${why}`, files: { [file]: body(`Step${at}`, 50 + at * 25) } })),
+  ...TOLD.map(([title, why], at): MadeCommit => ({ on: new Date(Date.UTC(2024, 5 + at * 3, 3)).toISOString(), ...(at % 3 ? {} : { by: "Ines Aalto" }), message: `${title}\n\n${why}`, files: { [`src/step-${at}.ts`]: body(`Step${at}`, 50 + at * 5) } })),
   { on: "2026-11-20T08:00:00Z", message: `Count what was taken\n\nEntire-Checkpoint: ${LOST_RECORD}`, files: { "src/count.ts": body("Count", 20) } },
 ];
 
@@ -68,6 +69,7 @@ function desk(given: Partial<CodebaseTools> = {}) {
   return {
     cwd, clock, steps, run, folder,
     story: async (...args: string[]) => JSON.parse(await run("story", ...args, "--json")) as CodebaseStory,
+    course: async (...args: string[]) => JSON.parse(await run("course", ...args, "--json")) as CodebaseCourse,
     fault: (...args: string[]) => run(...args).then((said) => `no fault: ${said}`, (error: Error) => error.message),
     made: (path: string) => readFileSync(join(folder, path), "utf8"),
   };
@@ -130,12 +132,38 @@ describe("the story of a folder", () => {
     const { moments, sources } = await desk().story(postbox);
     const asked = sources.find(({ kind }) => kind === "session")!;
     expect(moments.some(({ problem, reasons }) => [problem, ...reasons.flatMap(({ quotes }) => quotes)].some((quote) => quote?.source === asked.id && REQUEST.includes(quote.text)))).toBe(true);
+    const { run, made } = desk();
+    await run("story", postbox);
+    expect(made("postbox/story.md")).toContain(`> “${REQUEST}”\n>\n> What was asked for in a recorded session, 20 February 2024\n`);
   });
 
   test("stops at a branch, a tag or a commit", async () => {
     const { story, fault } = desk();
     for (const ref of ["v1.0", ids[2]!]) expect(await story(postbox, `--ref=${ref}`)).toMatchObject({ repo: { sha: ids[2] }, coverage: { commits: 3, complete: true, to: "2024-04-02T08:00:00.000Z" } });
     expect(await fault("story", postbox, "--ref=nowhere")).toBe("This repository has no branch, tag or commit called nowhere.");
+  });
+
+  test("is part of its course", async () => {
+    const { run, course, made } = desk();
+    const whole = await course(postbox);
+    expect(validateCodebaseCourse(whole)).toBe(true);
+    const at = whole.units.findIndex(({ kind }) => kind === "story");
+    expect(at).toBe(1);
+    expect(whole.units[at]!.title).toBe("Why postbox exists");
+    expect((await course(postbox, "--seed=rain")).units[at]!.checkpoint).not.toEqual(whole.units[at]!.checkpoint);
+    await run("course", postbox);
+    expect(made("postbox/course.md")).toContain("\n## Unit 2: Why postbox exists\n");
+  });
+
+  test("tells a lesson about some code why the code is there", async () => {
+    const folder = join(home, "notes");
+    const why = "Reading every note for each search took seconds, because the whole file was gone through again and again.";
+    const [search, rest] = [true, false].map((isSearch) => Object.fromEntries(Object.entries(NOTES).filter(([path]) => path.startsWith("src/search/") === isSearch)));
+    makeRepository(folder, [{ on: "2026-01-10T10:00:00Z", message: "Keep notes", files: rest! }, { on: "2026-03-10T10:00:00Z", message: `Find notes by the words in them\n\n${why}`, files: search! }]);
+    const { run, course, made } = desk();
+    expect((await course(folder)).units.flatMap(({ lessons }) => lessons.flatMap(({ reason }) => reason?.quotes.map(({ text }) => text) ?? []))).toEqual([why]);
+    await run("course", folder);
+    expect(made("notes/course.md")).toContain(`> “${why}”`);
   });
 
   test("goes where `--out` says, and nowhere with `--json`", async () => {
@@ -231,6 +259,25 @@ describe("the story of a repository on a forge", () => {
     const local = await desk().story(postbox);
     expect([pulse.start, pulse.all, pulse.modules, pulse.files]).toEqual([local.pulse.start, local.pulse.all, local.pulse.modules, local.pulse.files]);
     expect(moments.map(({ title }) => title)).toEqual(local.moments.map(({ title }) => title));
+  });
+
+  test("is part of a course once it was told, and never asked for by one", async () => {
+    const hub = madeGitHub("acme/postbox", hubOf());
+    const { run, course } = desk({ fetch: hub.fetch });
+    const kinds = async (): Promise<string[]> => (await course("acme/postbox")).units.map(({ kind }) => kind);
+    const without = await kinds();
+    expect(without).not.toContain("story");
+    const hint = "To have why it exists and where it is going in it as well, run keating codebase story acme/postbox and then this again.";
+    expect(await run("course", "acme/postbox")).toContain(hint);
+    await run("story", "acme/postbox");
+    expect(await run("course", "acme/postbox")).not.toContain(hint);
+    hub.since();
+    const own = (await kinds()).filter((kind) => kind !== "story");
+    const { questions } = hub.since();
+    expect(own).toEqual(without);
+    await kinds();
+    expect(hub.since().questions).toBe(questions);
+    expect(await kinds()).toContain("story");
   });
 
   test("waits until the forge has enough answers left for all of it", async () => {
