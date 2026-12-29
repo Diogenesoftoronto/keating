@@ -2,11 +2,12 @@
 import { afterAll, beforeAll, expect, setDefaultTimeout, test } from "bun:test";
 import {
 	buildCodebaseIndex, buildCourse, buildQuestions, buildTour, courseLessons, createMemorySource, lessonOfStop, passMark,
-	type ArrangeActivity, type CheckedActivity, type CodeActivity, type CodebaseCourse, type CourseUnit, type QuestionQuote,
+	type ArrangeActivity, type CheckedActivity, type CodeActivity, type CodebaseCourse, type CourseUnit, type QuestionActivity, type QuestionQuote,
 } from "../../../shared/codebase/index.js";
 import { RUNNABLE_NOTES } from "../../../test/fixtures/codebase/runnable-notes";
 import { repositoryKey } from "../keating/codebase/address";
 import type { CourseRecord } from "../keating/codebase/course-progress";
+import { emptyProgress, withAnswer } from "../keating/codebase/progress";
 import type { SavedCodebase } from "../keating/codebase/store";
 import { openCodebaseSite, type CodebaseSite, type CodebaseVisit, type Kept, type VisitOptions } from "./fixtures/codebase-page";
 import { CourseLearner } from "./fixtures/course-learner";
@@ -243,5 +244,170 @@ test.concurrent("a link to a stop of the old tour opens the lesson that reads it
 	await opened.page.getByRole("article", { name: "What to read here" }).getByRole("heading", { name: plain(stop.title) }).waitFor();
 	await opened.page.waitForURL((url: URL) => url.searchParams.get("view") === "course" && url.searchParams.get("lesson") === lesson.id && url.searchParams.get("step") === activity);
 	expect(opened.problems).toEqual([]);
+	await opened.close();
+});
+
+/** Every step of some kind, with the lesson that has it. */
+const stepsOf = <Kind extends CodeActivity["kind"]>(kind: Kind) => courseLessons(course).flatMap(({ unit, lesson }) => lesson.activities.flatMap((one) => one.kind === kind ? [{ unit, lesson, step: one as Extract<CodeActivity, { kind: Kind }> }] : []));
+const at = (step: { lesson: { id: string }; step: { id: string } }) => page({ lesson: step.lesson.id, step: step.step.id });
+const isHinted = (one: CodeActivity): one is QuestionActivity => one.kind === "question" && one.question.kind !== "bug-hunt" && one.question.question.hint !== undefined;
+
+test.concurrent("an answer says truly what helped with it", async () => {
+	const questions = stepsOf("question");
+	const hinted = questions.find(({ step }) => isHinted(step))!;
+	const opened = await visit(at(hinted));
+	const learner = learnerOn(opened);
+	await opened.page.locator(".shared-activity__hint summary").click();
+	await learner.answer(hinted.step, true);
+	await learner.press("Check");
+	await opened.page.getByText("You opened the hint, so this counts as answered with help.").waitFor();
+	expect((await recordOf(opened)).activities[hinted.step.id]).toMatchObject({ kind: "assisted", credit: 1 });
+
+	// Looked at the code first, and never saw the answer.
+	const other = questions.find(({ step }) => step !== hinted.step)!;
+	await opened.page.goto(new URL(at(other), opened.page.url()).href);
+	await opened.page.getByRole("button", { name: "Check", exact: true }).waitFor();
+	await opened.page.getByRole("tab", { name: "Files" }).click();
+	await opened.page.getByRole("tab", { name: "Course" }).click();
+	await learner.answer(other.step, true);
+	await learner.press("Check");
+	await opened.page.getByText("The code, the tutor or the answer was in view, so this counts as answered with help.").waitFor();
+	expect(opened.problems).toEqual([]);
+	await opened.close();
+});
+
+test.concurrent("a checkpoint offers no hint, and searching the code in between makes it practice", async () => {
+	const unit = course.units.find((one) => one.checkpoint[0]!.activities.some(isHinted))!;
+	const [set] = unit.checkpoint;
+	const opened = await visit(page({ unit: unit.id }));
+	const { page: at } = opened;
+	const learner = learnerOn(opened);
+	await begin(learner, opened, unit, "Begin");
+	for (const [position, one] of set!.activities.entries()) {
+		await at.getByRole("article", { name: `Question ${position + 1} of` }).waitFor();
+		expect(await at.locator(".shared-activity__hint").count(), one.id).toBe(0);
+		if (position === 0) {
+			await at.keyboard.press("/");
+			await at.getByRole("combobox", { name: "Find a file" }).fill("notes");
+			await at.getByRole("option").first().waitFor();
+			for (let presses = 0; presses < 3 && await at.getByRole("combobox", { name: "Find a file" }).isVisible(); presses += 1) await at.keyboard.press("Escape");
+			await at.getByText("You looked something up, so this one is practice now.").waitFor();
+		}
+		await learner.answer(one, true);
+		await learner.press(position === set!.activities.length - 1 ? "Answer and finish" : "Answer and go on");
+	}
+	await at.getByRole("heading", { name: /^Practice: / }).waitFor();
+	expect((await recordOf(opened)).sittings[unit.id]).toMatchObject([{ helped: true }]);
+	await opened.close();
+});
+
+test.concurrent("a step that was answered yesterday is asked again, and its answer stays away until then", async () => {
+	const question = stepsOf("question").find(({ step }) => step.question.kind !== "bug-hunt")!;
+	const board = stepsOf("arrange")[0]!;
+	const trace = stepsOf("trace")[0]!;
+	let opened = await visit(at(question));
+	const go = async (step: Parameters<typeof at>[0]) => { await opened.page.goto(new URL(at(step), opened.page.url()).href); };
+	const press = (name: string) => learnerOn(opened).press(name);
+	/** The answer is on the screen and written down. */
+	const isTold = async ({ step }: Parameters<typeof at>[0]) => { await opened.page.locator(".cb-verdict").waitFor(); expect((await recordOf(opened)).activities[step.id]).toMatchObject({ kind: "independent", credit: 0 }); };
+	await press("I don't know");
+	await isTold(question);
+	await go(board);
+	await press("I don't know");
+	await isTold(board);
+	await go(trace);
+	for (const position of trace.step.steps.keys()) { await press("I don't know"); await press(position === trace.step.steps.length - 1 ? "See where it ends" : "Go there"); }
+	await isTold(trace);
+
+	opened = await opened.later(at(question), MONDAY + 26 * HOUR);
+	for (const { step, again } of [{ step: question, again: "Answer it again" }, { step: board, again: "Do it again" }]) {
+		await go(step);
+		await opened.page.getByText("You answered this yesterday. Try it again from memory, or").waitFor();
+		expect(await opened.page.locator(".cb-verdict").count()).toBe(0);
+		await learnerOn(opened).answer(step.step, true);
+		await press("Check");
+		await opened.page.locator(".cb-verdict").waitFor();
+		expect((await recordOf(opened)).activities[step.step.id]).toMatchObject({ kind: "recall", credit: 1, tries: 2 });
+		// Right after its answer was on the screen, the same answer says nothing.
+		await press(again);
+		await learnerOn(opened).answer(step.step, true);
+		await press("Check");
+		await opened.page.getByText("so this counts as answered with help").waitFor();
+		expect((await recordOf(opened)).activities[step.step.id]).toMatchObject({ kind: "assisted", tries: 3 });
+	}
+	await go(trace);
+	await opened.page.getByText("You answered this yesterday. Try it again from memory, or").waitFor();
+	expect(await opened.page.getByRole("list", { name: "The path so far" }).innerText()).not.toContain(trace.step.end.symbol);
+	// Nobody has to: the lesson goes on from there.
+	await press("go on");
+	await opened.page.getByText(/^(?:Step 2 of|The end of this lesson)/).first().waitFor();
+	expect((await recordOf(opened)).activities[trace.step.id]).toMatchObject({ tries: 1 });
+	expect(opened.problems).toEqual([]);
+	await opened.close();
+});
+
+test.concurrent("reading a lesson again starts the wait for questions from memory again", async () => {
+	const { unit, lesson, step } = stepsOf("read").find(({ unit }) => unit.kind !== "change")!;
+	let opened = await visit(page({ unit: unit.id }));
+	await begin(learnerOn(opened), opened, unit, "Begin");
+	await learnerOn(opened).sit(unit.checkpoint[0]!);
+	expect((await recordOf(opened)).sittings[unit.id]).toMatchObject([{ endedAt: expect.any(Number) }]);
+	opened = await opened.later(at({ lesson, step }), MONDAY + 13 * HOUR);
+	await learnerOn(opened).press(/^(?:Next|Finish the lesson)$/);
+	expect((await recordOf(opened)).activities[step.id]).toMatchObject({ kind: "exposure", tries: 1 });
+	// The second time, too.
+	opened = await opened.later(at({ lesson, step }), MONDAY + 26 * HOUR);
+	await learnerOn(opened).press(/^(?:Next|Finish the lesson)$/);
+	expect((await recordOf(opened)).activities[step.id]).toMatchObject({ tries: 2 });
+	await opened.page.goto(new URL(page({ unit: unit.id }), opened.page.url()).href);
+	const panel = opened.page.getByRole("region", { name: "Checkpoint" });
+	await panel.getByText(/It is asked again /).waitFor();
+	expect(await panel.getByRole("button", { name: "Answer from memory" }).count()).toBe(0);
+	await opened.close();
+});
+
+test.concurrent("an explanation that is half written is still there after a look at the code", async () => {
+	const opened = await visit(at(stepsOf("explain")[0]!));
+	const field = opened.page.getByRole("textbox", { name: "Your explanation" });
+	await field.fill("It opens the notes and then");
+	await opened.page.getByRole("tab", { name: "Files" }).click();
+	await opened.page.getByRole("tab", { name: "Course" }).click();
+	expect(await field.inputValue()).toBe("It opens the notes and then");
+	await opened.page.reload();
+	expect(await field.inputValue()).toBe("It opens the notes and then");
+	await opened.close();
+});
+
+test.concurrent("what is done in one tab outlives an answer in another", async () => {
+	const [one, two] = stepsOf("question") as [ReturnType<typeof stepsOf<"question">>[number], ReturnType<typeof stepsOf<"question">>[number]];
+	const opened = await visit(at(one));
+	await opened.page.getByRole("button", { name: "Check", exact: true }).waitFor();
+	const other = await opened.page.context().newPage();
+	await other.goto(new URL(at(two), opened.page.url()).href);
+	await other.getByRole("button", { name: "Check", exact: true }).waitFor();
+	await learnerOn(opened).press("I don't know");
+	await opened.page.locator(".cb-verdict").waitFor();
+	expect(Object.keys((await recordOf(opened)).activities)).toEqual([one.step.id]);
+	await other.getByRole("button", { name: "I don't know" }).click();
+	await other.locator(".cb-verdict").waitFor();
+	expect(Object.keys((await recordOf(opened)).activities).sort()).toEqual([one.step.id, two.step.id].sort());
+	await opened.close();
+});
+
+test.concurrent("practice does not take an answer that was just shown for one that is known", async () => {
+	const { questions } = kept.codebase.documents.questions;
+	const progress = questions.reduce((so, question) => withAnswer(so, question, 0, MONDAY - HOUR), emptyProgress(key, kept.codebase.repo.sha, MONDAY - HOUR));
+	const opened = await visit("/code/acme/jotter?view=practice", { kept: [{ ...kept, progress }] });
+	const learner = learnerOn(opened);
+	await learner.press(/^Start \d+ questions$/);
+	const card = opened.page.locator(".cb-round article.cb-question");
+	await card.waitFor();
+	const words: string = await card.innerText();
+	const asked = questions.filter(({ question }) => words.includes(plain(question.prompt)));
+	expect(asked).toHaveLength(1);
+	await learner.answer({ id: asked[0]!.id, kind: "question", question: asked[0]! }, true);
+	await learner.press("Check");
+	await opened.page.getByText("You saw the answer not long ago, so this counts as answered with help.").waitFor();
+	expect((await opened.progress(key)).questions[asked[0]!.id]).toMatchObject({ right: false, helped: true, attempts: 2 });
 	await opened.close();
 });

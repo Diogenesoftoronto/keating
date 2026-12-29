@@ -51,6 +51,22 @@ describe("the bank of a small project", () => {
     expect(Object.keys(tally(({ question }) => question.kind)).sort()).toEqual(["matching", "multi_select", "multiple_choice", "ordering"]);
   });
 
+  test("never says that something put off runs when its line is reached", async () => {
+    const steps = ["openStore", "readRows", "cleanRows", "writeReport", "closeStore"];
+    const { index, files } = await build({
+      "go.mod": "module example.org/app\n",
+      "steps.go": `package app\n\n${steps.map((name) => `func ${name}(given string) string {\n\treturn given + "${name}"\n}\n`).join("\n")}`,
+      "run.go": `package app\n\nfunc Load(path string) string {\n\tstore := openStore(path)\n\tdefer closeStore(store)\n\trows := readRows(store)\n\tclean := cleanRows(rows)\n\treturn writeReport(clean)\n}\n\nfunc Save(path string) string {\n\tdefer func() {\n\t\topenStore(path)\n\t\tcloseStore(path)\n\t}()\n\trows := readRows(path)\n\tclean := cleanRows(rows)\n\treturn writeReport(clean)\n}\n`,
+    });
+    const asked = ["keating", "another", "third"].flatMap((seed) => buildQuestions(index, files, { seed, count: 400 }).questions).map(({ question }) => question);
+    const orders = asked.filter(({ prompt }) => prompt.includes("In which order do these calls come?"));
+    expect(orders.length).toBeGreaterThan(0);
+    for (const { correctAnswers } of orders) expect(correctAnswers).not.toContain("`closeStore`");
+    const firsts = asked.filter(({ prompt }) => /call first\?|the first it calls/.test(prompt));
+    expect(firsts.length).toBeGreaterThan(0);
+    for (const { choices, correctAnswer } of firsts) expect(choices!.find(({ id }) => id === correctAnswer)!.label).not.toBe("`closeStore`");
+  });
+
   test("gives every stop of the tour questions to ask beside it", async () => {
     const { index, files } = await build(NOTES);
     const tour = buildTour(index, files);

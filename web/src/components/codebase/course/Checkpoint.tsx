@@ -8,7 +8,7 @@ import { recordCheckpoint } from "../../../keating/codebase/course-records";
 import { playCue } from "../../../keating/sound/cue";
 import { CodeSpans } from "../../lesson/CodeSpans";
 import { useDesk } from "../desk";
-import { ago } from "../labels";
+import { ago, plural } from "../labels";
 import { AnswerBoard, useAnswer } from "./AnswerBoard";
 import { CheckPanel } from "./CheckPanel";
 import { useNext } from "./NextStep";
@@ -47,7 +47,10 @@ function Results({ unit, sitting, words }: { unit: CourseUnit; sitting: Sitting;
 	const next = useNext();
 	const set = unit.checkpoint.find((one) => one.id === sitting.set);
 	const { needed, passed } = resultOf(sitting);
-	const score = scoreWords(sitting.credits, set);
+	const score = scoreWords(sitting.credits);
+	// An update can have given the set other questions since. What was never asked was not missed either.
+	const asked = set?.activities.filter((one) => Object.hasOwn(sitting.credits, one.id)) ?? [];
+	const gone = Object.keys(sitting.credits).length - asked.length;
 	const state = standing.units.find((one) => one.unit === unit)!;
 	const revisit = passed ? [] : lessonsToRevisit(unit, sitting);
 	const opens = state.next.from <= now ? "The next one asks different questions." : `The next one opens ${whenOpens(state.next.from, now)}, so that it asks what you know and not what you just saw.`;
@@ -59,14 +62,15 @@ function Results({ unit, sitting, words }: { unit: CourseUnit; sitting: Sitting;
 	return <article ref={page} tabIndex={-1} className="cc-page" aria-label="How the checkpoint went">
 		<header className="cc-head"><Eyebrow muted><button type="button" className="cc-up" onClick={() => go({ unit: unit.id })}><KeatingGlyph name="left" size={12} /><span><CodeSpans text={unit.title} /></span></button></Eyebrow></header>
 		<header><h2>{title}</h2><p>{text}</p></header>
-		{set && <ol className="cc-results">{set.activities.map((activity, at) => {
-			const credit = sitting.credits[activity.id] ?? 0;
-			const isFirstMissed = set.activities.findIndex((one) => (sitting.credits[one.id] ?? 0) < 1) === at;
+		{asked.length > 0 && <ol className="cc-results">{asked.map((activity, at) => {
+			const credit = sitting.credits[activity.id]!;
+			const isFirstMissed = asked.findIndex((one) => sitting.credits[one.id]! < 1) === at;
 			return <li key={activity.id} data-result={credit >= 1 ? "correct" : "wrong"}><details open={isFirstMissed}>
 				<summary><KeatingGlyph name={credit >= 1 ? "check" : "x"} size={14} label={credit >= 1 ? "Right" : credit > 0 ? "Partly right" : "Missed"} /><span><CodeSpans text={promptOf(activity)} /></span></summary>
 				<div>{credit < 1 && words[activity.id] && <p className="cb-faint">You said: {words[activity.id]}</p>}<Solution activity={activity} /></div>
 			</details></li>;
 		})}</ol>}
+		{gone > 0 && <p className="cb-faint">This code has changed since, and {plural(gone, "question")} went with it.</p>}
 		<section className="cc-after"><Eyebrow muted>Next</Eyebrow>
 			{passed ? <><p><CodeSpans text={next.title} /></p><div className="cb-actions"><Button variant="primary" glyph="right" onClick={next.run ?? (() => go({}))}>{next.run ? next.label : "Back to the course"}</Button></div></>
 				: <><p>{revisit.length ? "These lessons opened the code you missed." : "Go through the answers while the questions are fresh."}</p><div className="cb-actions">

@@ -22,10 +22,10 @@ type Repair = { state: "open"; runs: number } | { state: "done" | "shown"; runs:
 
 /** A function of the repository in the learner's hands: put a mistake right, then say what it gives back. */
 export function TryStep({ unit, activity, next }: StepProps<TryActivity>) {
-	const { before, settle, hint } = useWork(unit, activity);
+	const { before, settle, hint, again } = useWork(unit, activity);
 	const [state, setState] = useState<"preparing" | "unavailable" | Exercise>("preparing");
 	const [round, setRound] = useState(0);
-	const [old, setOld] = useState(before !== undefined);
+	const [old, setOld] = useState(before?.credit !== undefined);
 	useEffect(() => {
 		if (old) return;
 		const controller = new AbortController();
@@ -34,13 +34,13 @@ export function TryStep({ unit, activity, next }: StepProps<TryActivity>) {
 		return () => controller.abort();
 	}, [activity, old]);
 	if (old) return <div className="cb-question"><p className="cb-prompt"><CodeSpans text={activity.prompt} /></p>
-		<Verdict credit={before?.credit ?? 0} before next={next} again={() => setOld(false)} /></div>;
+		<Verdict credit={before!.credit!} before next={next} again={() => setOld(false)} /></div>;
 	if (state === "preparing") return <Loading label={`Running ${activity.symbol} as it is written`} />;
 	if (state === "unavailable") return <div className="cb-question"><p className="cb-prompt"><CodeSpans text={activity.prompt} /></p>
 		<p className="cb-problem">This browser could not run it, so there is nothing to repair here. Read it instead, and say to yourself what it gives back.</p>
 		<Read activity={activity} />
 		<div className="cb-actions"><Button variant="primary" glyph="right" onClick={() => { settle({ kind: "exposure" }); next.run(); }}>{next.label}</Button></div></div>;
-	return <Workbench key={round} activity={activity} exercise={state} hint={hint} settle={settle} next={next} again={() => setRound(round + 1)} />;
+	return <Workbench key={round} activity={activity} exercise={state} hint={hint} settle={settle} next={next} again={() => { again(); setRound(round + 1); }} />;
 }
 
 function Read({ activity: { citation, symbol } }: { activity: TryActivity }) {

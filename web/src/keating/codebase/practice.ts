@@ -42,7 +42,7 @@ export function practiceBank(bank: QuestionBank, course: CodebaseCourse | undefi
 	if (!course) return bank;
 	const reserved = reservedQuestions(course, progress?.course);
 	const held = new Set(bank.questions.map((question) => question.id));
-	const written = course.units.flatMap(unitActivities).flatMap((activity) => activity.kind === "question" && !held.has(activity.id) && progress?.questions[activity.id] ? [activity.question] : []);
+	const written = course.units.flatMap(unitActivities).flatMap((activity) => activity.kind === "question" && !held.has(activity.id) && !reserved.has(activity.id) && progress?.questions[activity.id] ? [activity.question] : []);
 	return { ...bank, questions: [...bank.questions.filter((question) => !reserved.has(question.id)), ...written] };
 }
 

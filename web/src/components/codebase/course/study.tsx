@@ -69,6 +69,8 @@ export interface Work {
 	/** Writes the outcome down and says what it counts as. */
 	settle(outcome: Outcome): EvidenceKind;
 	hint(): void;
+	/** It is done once more, right after its answer was on the screen. */
+	again(): void;
 }
 
 /** One step of a lesson: what helped with it, what its answer counts as, and where that is written down. */
@@ -80,6 +82,7 @@ export function useWork(unit: CourseUnit, activity: CodeActivity): Work {
 	return useMemo(() => ({
 		before,
 		hint: () => help?.hint(activity.id),
+		again: () => help?.reveal(activity.id),
 		settle({ credit, words, kind, by = "auto" }) {
 			const now = Date.now();
 			const evidence = kind ?? evidenceNow(unit, before, help?.since(activity.id) ?? NO_HELP, now);

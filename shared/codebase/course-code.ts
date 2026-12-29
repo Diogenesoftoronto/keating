@@ -63,7 +63,7 @@ const HANDLERS: ReadonlyArray<{ languages: string; path?: RegExp; name?: RegExp;
 ];
 /** What the index calls an export that has no name of its own. Elsewhere, and inside a class, "default" is a name like any other. */
 const NAMELESS = "default";
-const SCRIPTS = new Set(["typescript", "javascript", "vue", "svelte", "astro"]);
+export const SCRIPTS = new Set(["typescript", "javascript", "vue", "svelte", "astro"]);
 /** Files called the same in every folder: the folder says which one is meant. */
 const EVERYWHERE = /^(?:index|main|mod|init|default)$/;
 const TOP_FOLDERS = /^(?:|src|lib|dist|source|app)$/;

@@ -614,10 +614,11 @@ function localsOf(body: string, hasParameters: boolean): (name: string) => boole
 
 /** Offset just past the bracket that closes the one at `open`. */
 export function closing(code: string, open: number): number {
+  const [opens, closes] = code[open] === "{" ? "{}" : "()";
   let depth = 0;
   for (let at = open; at < code.length; at += 1) {
-    if (code[at] === "(") depth += 1;
-    else if (code[at] === ")") { depth -= 1; if (!depth) return at + 1; }
+    if (code[at] === opens) depth += 1;
+    else if (code[at] === closes) { depth -= 1; if (!depth) return at + 1; }
   }
   return code.length;
 }

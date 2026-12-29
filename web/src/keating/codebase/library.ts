@@ -5,7 +5,7 @@ import {
 import { isSameRepository, linkedFile, linkName, repositoryKey } from "./address";
 import { CodebaseOpenError, runIndexer, type BuiltCodebase, type IndexerOptions, type IndexerProgress, type ReviewedChange } from "./indexer";
 import { afterUpdate, type CodebaseProgress } from "./progress";
-import { listCodebases, loadCodebase, loadProgress, loadStory, loadText, loadTexts, saveCodebase, saveProgress, saveStory, saveTexts, snapshotId, touchCodebase, type SavedCodebase } from "./store";
+import { changeProgress, listCodebases, loadCodebase, loadProgress, loadStory, loadText, loadTexts, saveCodebase, saveStory, saveTexts, snapshotId, touchCodebase, type SavedCodebase } from "./store";
 
 /**
  * Opening a repository: the copy on this device first, then the gallery's
@@ -245,8 +245,9 @@ export async function updateCodebase(codebase: SavedCodebase, progress: Codebase
 		return { codebase, progress };
 	}
 	const next = await keep(shelved(found.codebase, "indexed", [found.walkthrough, ...updates].slice(0, KEPT_UPDATES)), found.codebase.texts);
-	const carried = progress ? afterUpdate(progress, found.walkthrough, Date.now()) : undefined;
-	if (carried) await saveProgress(carried).catch(() => undefined);
+	// The learner can have gone on while the code was read, here or in another tab.
+	const carry = (known: CodebaseProgress) => afterUpdate(known, found.walkthrough, Date.now());
+	const carried = progress && await changeProgress(progress.key, (stored = progress) => carry(stored)).catch(() => carry(progress));
 	return { codebase: next, progress: carried };
 }
 
@@ -279,7 +280,6 @@ export async function recentCommits(codebase: SavedCodebase, limit: number, sign
 }
 
 export const openProgress = (key: string) => loadProgress(key).catch(() => undefined);
-export const keepProgress = (progress: CodebaseProgress) => saveProgress(progress).catch(() => undefined);
 
 export interface CodeTexts {
 	/** Text already in memory. */
