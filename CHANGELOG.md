@@ -10,7 +10,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Learn a codebase
 
 - Paste the address of a public repository on GitHub, Tangled or Radicle at `/code`. Your browser reads it and makes a map you can walk into, a course, questions, films and a review of any change. You need no account and no model for that. Nine repositories are ready to open.
-- Courses teach a project from its own code: follow a call, put a function back in order, find the changed line, run a function in the browser. Only a checkpoint passed without help shows a unit, and it is asked about again at least twelve hours later.
+- Courses teach a project from its own code: follow a call, put a function back in order, find the changed line, run a function in the browser. When its history has been read, two more units ask why it exists and where it is going. Only a checkpoint passed without help shows a unit, and it is asked about again at least twelve hours later.
 - The overview tells who makes a project, why, how it got here and where it is going, in the words people left in its commits, issues, pull requests and releases.
 - Ask why a file or some lines are there. Keating quotes whoever wrote the reason down, follows a file to its earlier names, and says so when nobody did.
 - Review a pull request, a patch or a commit in steps: first the problem it answers, then what changed and who depends on it, then questions about it.
