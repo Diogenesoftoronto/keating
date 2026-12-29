@@ -30,7 +30,7 @@ function ReviewExample() {
     setIndex(next);
     setRevealed(false);
   }
-  return <Card className="lp-vig" tone="hard"><h4>Review schedule</h4>
+  return <Card className="lp-vig" tone="hard"><p className="lp-vig-name">Review schedule</p>
     {index === undefined ? <>
       <DefinitionList items={[
         { term: "Today", detail: "What a tree is made of · 3 cards" },
@@ -54,7 +54,7 @@ export function LandingLearning() {
   const posthog = usePostHog();
   return <section className="lp-keeps" id="tomorrow" aria-labelledby="landing-keeps-title">
     <h2 id="landing-keeps-title">Then tomorrow, <em>without the answer.</em></h2>
-    <LandingCards>
+    <LandingCards label="What Keating keeps for you">
       <Piece id="short-reviews" section="reviews" title="See what stuck."
         detail="Save flashcards from a lesson. Keating brings each one back when it is due."
         link={<Link to="/coming-up" onClick={() => posthog?.capture("landing_cta_clicked", { section: "reviews", action: "open_reviews", destination: "coming_up" })}>See what is coming up<KeatingGlyph name="right" size={16} /></Link>}>
@@ -63,14 +63,14 @@ export function LandingLearning() {
       <Piece id="your-continuity" section="continuity" title="Keep your place."
         detail="An answer given with a hint counts for less than one from memory. You can read your learner profile and edit it."
         link={<a href={`${DOCUMENTATION_URL}learning-with-keating/`} onClick={() => posthog?.capture("landing_cta_clicked", { section: "continuity", action: "setup_guide", destination: "docs" })}>About your learner profile<KeatingGlyph name="ext" size={16} /></a>}>
-        <Card className="lp-vig"><h4>Learner profile</h4><DefinitionList items={[
+        <Card className="lp-vig"><p className="lp-vig-name">Learner profile</p><DefinitionList items={[
           { term: "Working toward", detail: "Explain photosynthesis to someone else" }, { term: "From memory", detail: "Where a tree’s carbon comes from" }, { term: "With a hint", detail: "Where the oxygen comes from" },
         ]}/><div className="lp-recall"><KeatingBot state="thinking" size={30} label=""/><Prose>“Let’s follow the oxygen again.”</Prose></div></Card>
       </Piece>
       <Piece id="learn-together" section="courses" title="Take a friend along."
         detail="Build a course with Keating and invite others to read, try and discuss each lesson."
         link={<div className="lp-keeps-links"><Link to="/chat?courseMode=create" onClick={() => { posthog?.capture("start_session_clicked", { source: "landing_courses", intent: "create_course" }); posthog?.capture("landing_cta_clicked", { section: "courses", action: "create_course", destination: "chat" }); }}>Build a course<KeatingGlyph name="right" size={16} /></Link><Link to="/courses" onClick={() => posthog?.capture("landing_cta_clicked", { section: "courses", action: "open_courses", destination: "courses" })}>Open your courses<KeatingGlyph name="right" size={16} /></Link></div>}>
-        <Card className="lp-vig"><h4>Make your first synth patch</h4><ol className="lp-path">{path.map(([lesson, note]) => <li key={lesson}><span><b>{lesson}</b><small>{note}</small></span></li>)}</ol></Card>
+        <Card className="lp-vig"><p className="lp-vig-name">Make your first synth patch</p><ol className="lp-path">{path.map(([lesson, note]) => <li key={lesson}><span><b>{lesson}</b><small>{note}</small></span></li>)}</ol></Card>
       </Piece>
     </LandingCards>
   </section>;
