@@ -15,11 +15,11 @@ import { CardsStep } from "./CardsStep";
 import { ChangeStep } from "./ChangeStep";
 import { ExplainStep } from "./ExplainStep";
 import { QuestionStep } from "./QuestionStep";
-import { LessonHead, LessonIntro, outcomeWords, StepMark, useArrival, type Onward, type StepProps } from "./Step";
+import { LessonHead, LessonIntro, StepMark, useArrival, type Onward, type StepProps } from "./Step";
 import { useStudy, useWork } from "./study";
 import { TraceStep } from "./TraceStep";
 import { TryStep } from "./TryStep";
-import { stepKind, stepSubject } from "./words";
+import { outcomeWords, stepKind, stepSubject } from "./words";
 
 interface LessonStepProps<Activity extends CodeActivity = CodeActivity> {
 	unit: CourseUnit;

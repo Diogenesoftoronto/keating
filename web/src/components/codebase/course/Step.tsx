@@ -10,7 +10,7 @@ import { useDesk } from "../desk";
 import { ago } from "../labels";
 import { WrittenWords } from "../WrittenWords";
 import { useStudy } from "./study";
-import { stepKind } from "./words";
+import { outcomeWords, stepKind } from "./words";
 
 /** What leads on from a step. */
 export interface Onward {
@@ -41,9 +41,6 @@ export function useArrival<Node extends HTMLElement>(id: string): RefObject<Node
 
 const RESULTS: Record<EvidenceKind, string> = { exposure: "read", assisted: "help", independent: "alone", recall: "alone", transfer: "alone" };
 const resultOf = (done: ActivityRecord | undefined) => done && (done.credit !== undefined && done.credit < 1 ? "missed" : RESULTS[done.kind]);
-/** What a step came to, for a screen reader and for the list at the end of a lesson. */
-export const outcomeWords = (done: ActivityRecord | undefined): string => !done ? "Not done"
-	: done.credit === undefined ? "Seen" : done.credit < 1 ? done.credit > 0 ? "Partly right" : "Missed" : done.kind === "assisted" ? "Right, with help" : "Right";
 
 /** A small sign for what a step came to. */
 export function StepMark({ done }: { done: ActivityRecord | undefined }) {
