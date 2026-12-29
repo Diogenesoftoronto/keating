@@ -1313,6 +1313,7 @@ body .recess-row > button.keating-select.keating-select {
   font: 600 0.82rem/1.3 var(--recess-ui);
   text-align: center;
   overflow-wrap: anywhere;
+  hyphens: auto;
   transition-property: opacity, border-color, background-color;
   transition-duration: 150ms;
   transition-timing-function: ease-out;

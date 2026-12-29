@@ -551,7 +551,7 @@ export default function ChatRecess({ lesson, sessionId, model, mode, host, onDra
           <span aria-hidden="true">·</span>
           <span>{result.kills} cleared</span>
           <span aria-hidden="true">·</span>
-          <span>{result.grazes} close calls</span>
+          <span>{result.grazes} close {result.grazes === 1 ? "call" : "calls"}</span>
           {!!result.minibosses?.length && <>
             <span aria-hidden="true">·</span>
             <span>Miniboss cleared · {result.minibosses.join(", ")}</span>

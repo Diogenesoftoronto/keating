@@ -497,7 +497,8 @@ export function RecessFlight({ pack, lesson, assets, condition, loadout, setting
       {gate && <div ref={card} className="recess-gate" role="status" data-kind={gate.kind} data-outcome={outcome ? outcome.ok ? "right" : "missed" : undefined}>
         {(gate.again || KIND_LABELS[gate.kind as RecessQuestionKind]) && <small className="recess-gate-kind">{gate.again ? "You missed this one. Try it again" : KIND_LABELS[gate.kind as RecessQuestionKind]}</small>}
         {gate.image && <QuestionPicture image={gate.image} />}
-        <strong><RecessInlineMarkdown text={gate.question} /></strong>
+        {/* The label above already asks "True or false?"; saying it twice costs a phone a line. */}
+        <strong><RecessInlineMarkdown text={gate.kind === "truefalse" && !gate.again ? gate.question.replace(/^True or false:\s*/i, "") : gate.question} /></strong>
         <span className="recess-sr">{gateHint(gate.options, gate.kind === "oddone")}</span>
         {/* The same choices as buttons: answering never depends on aim, charge or flying. */}
         {outcome ? <span className="recess-gate-outcome">
