@@ -109,10 +109,10 @@ export async function showReview(deps: ReviewDeps): Promise<void> {
       id: `review-empty-${Date.now()}`,
       kind: "notice",
       title: "Nothing due",
-      body: next ? `The next of ${cards(dashboard.cards.length)} comes back ${formatDueIn(next.srs.dueAt, now)}.` : "No saved cards or locally estimated topics need review right now.",
+      body: next ? `The next of ${cards(dashboard.cards.length)} comes back ${formatDueIn(next.srs.dueAt, now)}.` : "No card is saved and no topic is fading.",
     });
   } catch (error) {
-    appendEntry({ id: `review-error-${Date.now()}`, kind: "error", title: "Review unavailable", body: `${sanitizeDiagnostic(error)}\n\nNothing else was changed. Repair the local schedule or use /shell, then retry.` });
+    appendEntry({ id: `review-error-${Date.now()}`, kind: "error", title: "Review unavailable", body: `${sanitizeDiagnostic(error)}\n\nNothing else was changed. The schedule is kept in .keating/state/tui-review.json.` });
   } finally {
     restoreIdleStatus(deps);
   }

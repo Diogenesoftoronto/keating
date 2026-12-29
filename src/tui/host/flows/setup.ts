@@ -86,8 +86,8 @@ export async function showSetupWizard(deps: SetupDeps, options: { confirm?: bool
     appendEntry({
       id: `setup-profile-error-${Date.now()}`,
       kind: "error",
-      title: "Terminal portrait was not saved",
-      body: `${sanitizeDiagnostic(error)}\n\nThe prior terminal identity remains active. Provider and model setup can continue.`,
+      title: "Name and image not saved",
+      body: `${sanitizeDiagnostic(error)}\n\nThe ones you had stay. The rest of setup goes on.`,
     });
   }
 
@@ -144,9 +144,9 @@ export async function showSetupWizard(deps: SetupDeps, options: { confirm?: bool
       id: `setup-runtime-error-${Date.now()}`,
       kind: "error",
       title: "Setup paused safely",
-      body: `${sanitizeDiagnostic(error)}\n\nYour saved terminal identity remains active. Provider, model, or runtime settings were not marked complete; repair access and reopen /setup to continue.`,
+      body: `${sanitizeDiagnostic(error)}\n\nYour name and image are saved; the rest is not finished. /login repairs a provider, and /setup begins again.`,
     });
-    status.content = "Setup paused. Saved identity retained · repair provider access, then reopen /setup.";
+    status.content = "Setup paused · /login repairs a provider · /setup begins again";
     setFocusArea("composer");
   }
 }

@@ -20,7 +20,7 @@ export async function showCourses(deps: CoursesDeps): Promise<void> {
         id: `courses-empty-${Date.now()}`,
         kind: "notice",
         title: "No courses available",
-        body: "Add a course JSON snapshot under .keating/courses/ or set KEATING_COURSES_ORIGIN for a hosted read-through. The web course workspace remains available through /shell or keating web.",
+        body: "Put a course's JSON file in .keating/courses/, or set KEATING_COURSES_ORIGIN to read those of a Keating server. `keating web` opens the course workspace in a browser.",
       });
       return;
     }
@@ -48,7 +48,7 @@ export async function showCourses(deps: CoursesDeps): Promise<void> {
       appendEntry({ id: `course-lesson-${Date.now()}`, kind: "artifact", title: lesson.title, body: [lesson.summary, lesson.reading, lesson.exercise ? `**Exercise:** ${lesson.exercise.prompt}` : ""].filter(Boolean).join("\n\n") });
     }
   } catch (error) {
-    appendEntry({ id: `courses-error-${Date.now()}`, kind: "error", title: "Courses unavailable", body: `${sanitizeDiagnostic(error)}\n\nNo course state was changed. Add a local snapshot or use /shell for the hosted course workspace.` });
+    appendEntry({ id: `courses-error-${Date.now()}`, kind: "error", title: "Courses unavailable", body: `${sanitizeDiagnostic(error)}\n\nNothing was changed. Courses are read from .keating/courses/, and from the server KEATING_COURSES_ORIGIN names.` });
   } finally {
     restoreIdleStatus(deps);
   }
