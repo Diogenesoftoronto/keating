@@ -141,3 +141,15 @@ test("corrupt storage and write failures cannot produce prompt memory", async ()
   f.items.set(`keating:proxy-memory:v1:${await hash("account-a")}`, '{"revision":1,"bank":[{}],"reviews":[]}');
   expect(await f.controller.prompt()).toBe(""); f.controller.dispose();
 });
+
+test("a memory saved from a report the app wrote is no longer used", async () => {
+  const f = fixture();
+  await f.review();
+  expect(await f.controller.prompt()).toContain("I enjoy astronomy.");
+  const report = "I finished the Astronomy quiz: 1/1 correct (100% with partial credit).\n\nI enjoy astronomy.";
+  const row = (await f.store.read("account-a")).bank[0];
+  const start = report.indexOf("I enjoy astronomy.");
+  f.replace([{ ...f.sessions()[0], messages: [{ id: "learner", role: "user", content: report, createdAt: 1 }] }]);
+  await f.store.commit("account-a", 1, [{ ...row, candidate: { ...row.candidate, message: report, start, end: start + row.candidate.evidence.length } }], { needleModel: "needle-pinned", decisions: [] }, () => true);
+  expect(await f.controller.prompt()).toBe("");
+});

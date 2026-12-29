@@ -47,9 +47,9 @@ export function FileNote({ file, line }: { file: IndexedFile; line?: number }) {
 	return <article className="cb-note" aria-label={`About ${file.path}`}>
 		<Eyebrow>{facts.map((fact, index) => <span key={index}>{index > 0 && " · "}{fact}</span>)}</Eyebrow>
 		<h3>{file.path.split("/").pop()}</h3>
-		{file.summary && <p className="cb-why">{file.summary}</p>}
-		{entry.map((point) => <p key={point.name} className="cb-fact"><KeatingGlyph name="play" size={13} /> {point.reason}</p>)}
-		{module && <p className="cb-fact"><KeatingGlyph name="folder" size={13} /> <span>Part of <button type="button" className="cb-link" onClick={() => desk.openModule(module.path)}>{module.path === "." ? "the top folder" : module.path}</button>{module.purpose && <>: {module.purpose}</>}</span></p>}
+		{file.summary && <p className="cb-why"><CodeSpans text={file.summary} /></p>}
+		{entry.map((point) => <p key={point.name} className="cb-fact"><KeatingGlyph name="play" size={13} /> <span><CodeSpans text={point.reason} /></span></p>)}
+		{module && <p className="cb-fact"><KeatingGlyph name="folder" size={13} /> <span>Part of <button type="button" className="cb-link" onClick={() => desk.openModule(module.path)}>{module.path === "." ? "the top folder" : module.path}</button>{module.purpose && <>: <CodeSpans text={module.purpose} /></>}</span></p>}
 		<div className="cb-actions">
 			{questions > 0 && <Button size="sm" glyph="quiz" onClick={() => desk.practise({ path: file.path })}>Quiz me on it ({questions})</Button>}
 			<Button size="sm" variant="ghost" glyph="message" onClick={() => desk.ask({ lines: { path: file.path, startLine: 1, endLine: file.lines } })}>Ask about it</Button>

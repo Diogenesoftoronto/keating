@@ -1,4 +1,4 @@
-import { LISTING_LINES, gameItemId, listingStart, outdent, type GameFault, type GameSource } from "./content";
+import { gameItemId, listingCut, outdent, type GameFault, type GameSource } from "./content";
 
 /* "Which line is wrong" items from code the tutor wrote. One line of a listing is changed the way real
  * bugs change it (an off-by-one bound, a flipped test, a missing await), so finding it means reading the
@@ -56,8 +56,8 @@ export function codeFaults(code: string, source?: GameSource, limit = 3): GameFa
   });
   // The lines that can go wrong in the most ways carry the most meaning; a listing gives each one item at most.
   return found.sort((a, b) => b.wrong.length - a.wrong.length || a.at - b.at).slice(0, limit).map(({ at, wrong: [wrong, ...others] }) => {
-    const id = gameItemId("code", code, String(at)), from = listingStart(id, at, lines.length);
-    const shown = lines.slice(from, from + LISTING_LINES), cut = outdent(shown);
+    const id = gameItemId("code", code, String(at)), [from, to] = listingCut(id, at, lines);
+    const shown = lines.slice(from, to), cut = outdent(shown);
     return {
       type: "fault", id, skill: "discrimination", format: "code", prompt,
       lines: shown.map((line, index) => cut(from + index === at ? wrong : line)), wrong: at - from, fix: cut(lines[at]),

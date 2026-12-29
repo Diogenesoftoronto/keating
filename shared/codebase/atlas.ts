@@ -280,9 +280,15 @@ export function buildAtlas(index: CodebaseIndex): Atlas {
     else group(parent, base, loose, "~around", `${loose.length} other files`, "around");
   }
 
+  /** A path less the folder its level stands for. Settings beside a lone code folder sit outside `base`, which is that folder. */
+  function nameIn(path: string, base: string, parent: AtlasNode): string {
+    for (const folder of [base, parent.path]) if (folder && path.startsWith(`${folder}/`)) return path.slice(folder.length + 1);
+    return path;
+  }
+
   function group(parent: AtlasNode, base: string, items: Array<Folder | number>, suffix: string, name: string, role: AtlasNode["role"]) {
     const all = items.flatMap((item) => typeof item === "number" ? [item] : item.all).sort((a, b) => a - b);
-    const names = items.slice(0, 3).map((item) => (typeof item === "number" ? files[item]!.path : item.path).slice(base ? base.length + 1 : 0));
+    const names = items.slice(0, 3).map((item) => nameIn(typeof item === "number" ? files[item]!.path : item.path, base, parent));
     const node: AtlasNode = {
       id: parent.id ? `${parent.id}/${suffix}` : suffix, kind: "group", name, path: base, purpose: `${listed(names, items.length - names.length)}.`, parent: parent.id, children: [], role, files: all,
       lines: all.reduce((sum, position) => sum + files[position]!.lines, 0), rank: all.reduce((sum, position) => sum + files[position]!.rank, 0),
@@ -293,22 +299,24 @@ export function buildAtlas(index: CodebaseIndex): Atlas {
   }
 
   function box(item: Folder | number, parent: AtlasNode, base: string) {
-    const nameFrom = (path: string) => path.slice(base ? base.length + 1 : 0);
-    if (typeof item === "number") {
-      const file = files[item]!;
+    const add = (position: number, folders: readonly string[] = []) => {
+      const file = files[position]!;
+      for (const path of folders) folded.set(path, file.path);
       nodes.set(file.path, {
-        id: file.path, kind: "file", name: nameFrom(file.path), path: file.path, purpose: fileSays(file), parent: parent.id, children: [],
-        role: file.category === "source" ? "code" : "around", files: [item], lines: file.lines, rank: file.rank,
+        id: file.path, kind: "file", name: nameIn(file.path, base, parent), path: file.path, purpose: fileSays(file) || folders.map((path) => purposes.get(path)).find(Boolean) || "", parent: parent.id, children: [],
+        role: file.category === "source" ? "code" : "around", files: [position], lines: file.lines, rank: file.rank,
       });
       parent.children.push(file.path);
-      return;
-    }
+    };
+    if (typeof item === "number") return add(item);
     const wrappers: string[] = [];
     const inside = unwrap(item, wrappers);
-    for (const path of wrappers) folded.set(path, inside.path);
     const manifest = manifests.get(inside.path);
+    // A folder around a single file is a level with one box on it, so the file stands for both.
+    if (inside.all.length === 1 && !manifest) return add(inside.all[0]!, [inside.path, ...wrappers.reverse()]);
+    for (const path of wrappers) folded.set(path, inside.path);
     const node: AtlasNode = {
-      id: inside.path, kind: manifest ? "package" : "folder", name: nameFrom(inside.path), path: inside.path, parent: parent.id, children: [],
+      id: inside.path, kind: manifest ? "package" : "folder", name: nameIn(inside.path, base, parent), path: inside.path, parent: parent.id, children: [],
       purpose: [inside.path, ...wrappers.reverse()].map((path) => purposes.get(path)).find(Boolean) ?? manifest?.description ?? "",
       role: isCode(inside) ? "code" : "around", files: [...inside.all].sort((a, b) => a - b), lines: inside.lines, rank: inside.rank,
     };
@@ -526,10 +534,11 @@ export function plateCaption(plate: AtlasPlate): string {
 
   const biggest = boxes.reduce((best, box) => box.lines > best.lines ? box : best);
   const total = boxes.reduce((sum, box) => sum + box.lines, 0);
-  if (boxes.length > 2 && biggest.kind !== "group" && biggest.lines > total * 0.6) says.push(`Most of the code is in ${span(biggest.name)}.`);
-
+  const most = boxes.length > 2 && biggest.kind !== "group" && biggest.lines > total * 0.6;
   const ways = [...new Set(doors.filter((door) => boxes.some((box) => box.id === door.box)).map((door) => door.box))].filter(isNamed).slice(0, 2);
-  if (ways.length) says.push(`${node.kind === "repository" ? "The program starts in" : "It is entered through"} ${ways.map(nameOf).join(" and ")}.`);
+  const both = most && ways.length === 1 && ways[0] === biggest.id;
+  if (most && !both) says.push(`Most of the code is in ${span(biggest.name)}.`);
+  if (ways.length) says.push(`${node.kind === "repository" ? "The program starts in" : "It is entered through"} ${ways.map(nameOf).join(" and ")}${both ? ", which also holds most of the code" : ""}.`);
 
   const used = new Map<string, number>();
   for (const link of links) used.set(link.to, (used.get(link.to) ?? 0) + 1);

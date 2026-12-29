@@ -136,6 +136,12 @@
 .recess-key[data-primary="true"] svg[data-glyph] {
   --glyph-accent: currentColor;
 }
+.recess-key[aria-disabled="true"] {
+  color: var(--recess-soft);
+  background: transparent;
+  box-shadow: none;
+  cursor: default;
+}
 
 .recess-eureka {
   border-color: color-mix(in srgb, var(--recess-green) 55%, var(--recess-line));
@@ -147,7 +153,7 @@
 .recess-stop .recess-icon { color: var(--recess-red); }
 
 @media (hover: hover) {
-  .recess-key:not(:disabled):hover {
+  .recess-key:not(:disabled, [aria-disabled]):hover {
     border-color: var(--recess-soft);
     background: var(--recess-surface);
   }
@@ -177,7 +183,7 @@
     transition-duration: 150ms;
     transition-timing-function: ease-out;
   }
-  .recess-key:not(:disabled):active,
+  .recess-key:not(:disabled, [aria-disabled]):active,
   .recess-chip:not(:disabled):active,
   .recess-pick:not(:disabled):active,
   .recess-strip-close:not(:disabled):active,

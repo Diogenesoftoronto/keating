@@ -65,6 +65,8 @@ export const KEATING_TOOL_RISKS: Readonly<Record<string, ToolRiskClass>> = {
   list_learner_goals: "sensitive-read",
   bench: "informational",
   deck: "informational",
+  // Data only, drawn by Keating in an opaque-origin frame that loads nothing.
+  code_explainer: "informational",
   prompt_eval: "informational",
   evaluate_teaching: "informational",
   "client-web-search": "informational",

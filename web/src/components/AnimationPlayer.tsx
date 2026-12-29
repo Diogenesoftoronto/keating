@@ -7,6 +7,7 @@ import { KeatingGlyph } from "../design-system/glyphs";
 import { css, cx } from "../../styled-system/css";
 import { SceneRenderer, parseStoryboard, type StoryboardScene } from "./SceneRenderer";
 import { HyperframesPlayer } from "./HyperframesPlayer";
+import { StoredCodeExplainer } from "./code-explainer/CodeExplainerPlayer";
 
 interface AnimationPlayerProps {
 	scene?: string;
@@ -213,7 +214,9 @@ export function AnimationPlayer({ scene, manifest, storyboard, renderer: storedR
 		? "hyperframes"
 		: undefined;
 	const sceneLooksLikeHtml = scene?.trim().toLowerCase().startsWith("<!doctype") || scene?.trim().toLowerCase().startsWith("<html");
-	const canRenderHyperframes = Boolean(scene && (renderer === "hyperframes" || sceneLooksLikeHtml));
+	// A code explainer is stored as its data and compiled again when it is opened.
+	const film = manifestData?.kind === "code-explainer" ? scene : undefined;
+	const canRenderHyperframes = Boolean(!film && scene && (renderer === "hyperframes" || sceneLooksLikeHtml));
 
 	return (
 		// One surface: no card fill, no tinted header/footer bands. The topic is the
@@ -242,7 +245,7 @@ export function AnimationPlayer({ scene, manifest, storyboard, renderer: storedR
 
 			{/* Content */}
 			<div>
-				{canRenderHyperframes && scene ? (
+				{film ? <StoredCodeExplainer source={film} /> : canRenderHyperframes && scene ? (
 					<HyperframesPlayer
 						title={`${manifestData?.topic ?? "Keating"} Hyperframes composition`}
 						html={scene} duration={manifestData?.duration}

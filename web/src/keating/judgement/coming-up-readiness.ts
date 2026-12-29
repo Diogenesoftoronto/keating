@@ -1,4 +1,5 @@
 import { reviewStudyCandidates, type ReadinessReview, type StudyCandidate } from "../../../../shared/pedagogy/readiness-review";
+import { topicKey } from "../../../../shared/pedagogy/topic-slug";
 import { validateUiActionJournal, validateUiDocument, type UiStudyPlanItem, type UiStudyPlanNode } from "@keating/learner-contracts";
 import { benchmarkTopics } from "../core";
 import { buildComingUpQueue, type ComingUpItem } from "../coming-up";
@@ -26,7 +27,6 @@ export interface ComingUpReadinessInput {
   unavailable: "input-budget" | null;
   graphBindings?: Record<string, { artifactIds: string[]; documentId: string; revision: number; nodeId: string; itemId: string }>;
 }
-const normalize = (value: string) => value.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "");
 const bytes = (value: unknown) => new TextEncoder().encode(JSON.stringify(value));
 async function abortable<T>(pending: Promise<T>, signal: AbortSignal): Promise<T> {
   let abort!: () => void;
@@ -54,7 +54,7 @@ const stable = (value: unknown): string => Array.isArray(value) ? `[${value.map(
 
 /** Topic metadata binds the document; a unique authored item identifies the candidate, never invents edges. */
 function boundPlanGraph(topic: string, plans: LessonPlan[], states: Record<string, string | null>, now: number): BoundPlanGraph | null | undefined {
-  const bound = plans.filter(plan => normalize(plan.topic) === normalize(topic) && plan.metadata?.source === "openui");
+  const bound = plans.filter(plan => topicKey(plan.topic) === topicKey(topic) && plan.metadata?.source === "openui");
   if (!bound.length) return undefined;
   const documentIds = new Set(bound.map(plan => plan.metadata?.documentId));
   if (documentIds.size !== 1) return null;
@@ -66,7 +66,7 @@ function boundPlanGraph(topic: string, plans: LessonPlan[], states: Record<strin
     const saved = JSON.parse(raw) as { version?: unknown; document?: unknown; journal?: unknown };
     if (saved.version !== 1 || !validateUiDocument(saved.document) || !validateUiActionJournal(saved.journal)) return null;
     const document = saved.document, journal = saved.journal;
-    if (document.id !== documentId || journal.documentId !== documentId || normalize(document.title ?? "") !== normalize(topic)
+    if (document.id !== documentId || journal.documentId !== documentId || topicKey(document.title ?? "") !== topicKey(topic)
       || !["ready", "submitted", "completed"].includes(document.lifecycle)
       || bound.some(plan => !Number.isSafeInteger(plan.metadata?.documentRevision) || Number(plan.metadata?.documentRevision) < 0
         || Number(plan.metadata?.documentRevision) > document.revision)) return null;
@@ -83,7 +83,7 @@ function boundPlanGraph(topic: string, plans: LessonPlan[], states: Record<strin
         for (const item of items) { all.push(item); if (item.children) visit(item.children, depth + 1); }
       };
       visit(node.items, 0);
-      for (const item of all) if (normalize(item.title) === normalize(topic)) matches.push({ node, item, all });
+      for (const item of all) if (topicKey(item.title) === topicKey(topic)) matches.push({ node, item, all });
     }
     if (matches.length !== 1) return null;
     const { node, item, all } = matches[0]!;
@@ -155,8 +155,8 @@ export async function loadComingUpReadiness(source: ComingUpReadinessSource, now
   const queue = buildComingUpQueue({ decks, verifications, learnerState, now });
   const items = queue.items.filter(item => item.targetType === "deck" && item.dueCount > 0);
   const catalog = benchmarkTopics();
-  const known = new Map(catalog.flatMap(topic => [[normalize(topic.slug), topic], [normalize(topic.title), topic]] as const));
-  const canonical = (topic: string) => known.get(normalize(topic))?.slug ?? normalize(topic);
+  const known = new Map(catalog.flatMap(topic => [[topicKey(topic.slug), topic], [topicKey(topic.title), topic]] as const));
+  const canonical = (topic: string) => known.get(topicKey(topic))?.slug ?? topicKey(topic);
   const observed = new Set<string>();
   const inPast = (at: number) => Number.isFinite(at) && at > 0 && at <= now;
   // topicsExplored and derived topic profiles include inferred labels, not completed exposure.
@@ -170,7 +170,7 @@ export async function loadComingUpReadiness(source: ComingUpReadinessSource, now
   let overBudget = items.length > 20;
   const graphBindings: NonNullable<ComingUpReadinessInput["graphBindings"]> = {};
   const candidates: StudyCandidate[] = items.map(item => {
-    const definition = known.get(normalize(item.topic));
+    const definition = known.get(topicKey(item.topic));
     const plan = boundPlanGraph(item.topic, plans, planStates, now);
     if (plan) graphBindings[item.id] = plan.binding;
     const topic = canonical(item.topic);

@@ -1,20 +1,50 @@
 /**
  * What the learner wrote in a saved learner turn. The turn can also hold
- * attached files, passages quoted from the tutor or a document, a structured
- * card answer, or context imported from other people's work. None of that may
- * be recalled or remembered as something the learner said.
+ * attached files, passages quoted from the tutor or a document, a report the
+ * app wrote after an activity, or context imported from other people's work.
+ * None of that may be recalled, remembered or read as something the learner said.
  */
-import { textOutsideAttachments } from "./attachment-text";
-import { parseLearnerResponse } from "./learner-response";
+import { textOutsideAttachments } from "../../../shared/attachment-markup.js";
 import { quotedTurnWords } from "./passage-quote";
-import { isPrivateForkContextMessage } from "./private-fork-provenance";
 
 export interface TextRange { start: number; end: number }
-export { isPrivateForkContextMessage };
+
+/**
+ * A turn the web or mobile app wrote for the learner: card answers, a finished
+ * quiz, or a result shared from an interactive page. It repeats questions,
+ * reference answers and grading instructions.
+ */
+const ACTIVITY_REPORT = [
+	/^\s*<keating-learner-response\b/,
+	/^I finished the quiz\b[\s\S]*<keating-quiz-result json=/,
+	/^I finished the quiz on [^\n]*\. Score: \d[^\n]* guide what to study next\.\s*$/,
+	/^(?:I'm submitting my work on the interactive assignment|I finished the interactive exercise|Here is what I found in the interactive page) “[^\n]*”\.\n\nResult: /,
+	/^I finished the [^\n]* quiz: \d+\/\d+ correct \(\d+% with partial credit\)\./,
+	/^Here are my answers(?: about [^\n]*)?:\n\n- [\s\S]*\n\nUse these to pitch the next step at the right level\.\s*$/,
+];
+
+/** Detect explicit metadata only. A damaged source must still stay out of assessment. */
+export function isPrivateForkContextMessage(message: unknown): boolean {
+	if (!message || typeof message !== "object") return false;
+	const marker = (message as { keatingPrivateFork?: unknown }).keatingPrivateFork;
+	return !!marker && typeof marker === "object"
+		&& (marker as { version?: unknown }).version === 1
+		&& (marker as { kind?: unknown }).kind === "imported-context";
+}
 
 /** Exact UTF-16 ranges inside one text part of a learner message that is not imported context. */
 export function learnerWordRanges(text: string): TextRange[] {
-	if (/^\[file: [^\n]*\]\n/.test(text) || parseLearnerResponse(text)) return [];
+	if (/^\[file: [^\n]*\]\n/.test(text) || ACTIVITY_REPORT.some((pattern) => pattern.test(text))) return [];
 	if (text.includes("<!-- keating-quotes")) return quotedTurnWords(text);
 	return textOutsideAttachments(text);
+}
+
+/** The learner's own words in one saved learner message; empty when it holds none. */
+export function learnerWords(message: { content?: unknown }): string {
+	if (isPrivateForkContextMessage(message)) return "";
+	const parts = Array.isArray(message.content) ? message.content : [message.content];
+	return parts.flatMap((part) => {
+		const text = typeof part === "string" ? part : (part as { text?: unknown } | null | undefined)?.text;
+		return typeof text === "string" ? learnerWordRanges(text).map(({ start, end }) => text.slice(start, end).trim()) : [];
+	}).join("\n");
 }

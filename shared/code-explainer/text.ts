@@ -30,6 +30,17 @@ export const revealHidden = (text: string): string => text.replace(HIDDEN, "\uff
 /** What a reader would call one character: a letter with its accents, or a joined emoji. */
 export const splitCharacters = (text: string): string[] => text.match(CLUSTER) ?? [];
 
+/** The start of a text that keeps to `maximum` without cutting a character in two. */
+export function startOf(text: string, maximum: number): string {
+  if (text.length <= maximum) return text;
+  let kept = "";
+  for (const character of splitCharacters(text)) {
+    if (kept.length + character.length > maximum) break;
+    kept += character;
+  }
+  return kept;
+}
+
 /** Columns one character takes in a monospaced pane. */
 export const columnsOf = (character: string): number => WIDE.test(character) ? 2 : 1;
 
@@ -48,7 +59,7 @@ export function textWidth(text: string, font: FontKey, size: number): number {
 const SEPARATOR = /[/._:=,-]/;
 
 /** Cuts a word where it may break: after a separator, before a capital inside a name, and around wide characters. */
-function wordParts(word: string): string[] {
+export function wordParts(word: string): string[] {
   const parts: string[] = [];
   let previous = "";
   for (const character of splitCharacters(word)) {

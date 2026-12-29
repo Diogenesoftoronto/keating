@@ -113,9 +113,10 @@ export function useSessionPersistence(refs: AgentHostRefs): SessionPersistence {
         if (snapshot.interrupted) return;
 
         const bookkeeping = async () => {
-          await keatingStorage.recordLearnerTurnFeedback(
-            messages as Array<{ role?: unknown; content?: unknown }>,
-          );
+          await keatingStorage.recordLearnerTurnFeedback(messages, {
+            sessionId,
+            title: record.hasManualTitle || record.aiGeneratedTitle ? record.title : undefined,
+          });
 
           void detectTopicCategoryShift(
             model as Model<Api>,

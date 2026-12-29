@@ -37,6 +37,7 @@ import {
 } from "@keating/learner-contracts";
 import { classifyLearnerTurnSignal } from "../../../shared/pedagogy/learner-turn-signal";
 import { feedbackToOutcomeScore, type OutcomeSignal } from "../../../shared/pedagogy/benchmark-real";
+import { learnerWords } from "./keating-core";
 import type {
   CardReviewRecord,
   FlashcardDeck,
@@ -216,7 +217,7 @@ function findInferredSignal(turn: MobileRewardedTurn, sessions: readonly Learner
     return message.role === "user" && timestamp !== null && timestamp > turn.messageTimestamp!;
   });
   if (!nextUser) return null;
-  const signal = classifyLearnerTurnSignal(nextUser.content);
+  const signal = classifyLearnerTurnSignal(learnerWords(nextUser));
   return signal ? { score: feedbackToOutcomeScore(signal), joinedBy: "nextTurn", signal, sourceMessageId: nextUser.id } : null;
 }
 

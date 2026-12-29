@@ -1,6 +1,6 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties } from "react";
 import { plainLength } from "../../../keating/arcade/session";
-import { createTrace, traceAdvance, traceHud, traceNext, tracePick, traceSummary, traceTimeLeft, type TraceState } from "../../../keating/arcade/trace";
+import { createTrace, traceAdvance, traceFollows, traceHud, traceNext, tracePick, traceSummary, traceTimeLeft, type TraceState } from "../../../keating/arcade/trace";
 import { recessPlainText } from "../../../keating/habits/recess-lesson";
 import { playCue } from "../../../keating/sound/cue";
 import { GameText } from "../ArcadeText";
@@ -36,7 +36,7 @@ export default function TraceBoard({ content, seed, level, running, timed, calm,
   const rules = useRules<TraceState>({ create: () => createTrace(content, { seed, level, timed }), advance: traceAdvance, paint, onEvents, running });
   const { state, act } = rules;
   const { circuit } = state;
-  const finished = state.phase !== "play", dark = finished && state.outcomes.at(-1) === "dark";
+  const finished = state.phase !== "play", dark = state.lamp === "dark";
 
   useEffect(() => { standing.current = () => traceSummary(rules.live.current, true); });
   useEffect(() => { onHud(traceHud(state)); }, [state, onHud]);
@@ -59,8 +59,8 @@ export default function TraceBoard({ content, seed, level, running, timed, calm,
     };
     measure();
     const observer = new ResizeObserver(measure);
-    observer.observe(root);
-    observer.observe(grid);
+    // A card grows when its tag does, and takes its pins with it.
+    for (const element of [root, grid, ...cards.current.values()]) observer.observe(element);
     return () => observer.disconnect();
   }, [circuit]);
 
@@ -96,7 +96,7 @@ export default function TraceBoard({ content, seed, level, running, timed, calm,
     const paths = live.current.filter((path): path is SVGPathElement => path !== null);
     // In calm play the pulse steps from quarter to quarter of a hop and nothing glides.
     const at = now.phase === "play" ? calm ? Math.floor(now.pulse * 4) / 4 : now.pulse
-      : now.outcomes.at(-1) === "dark" ? 0 : (calm || now.phase === "done" ? 1 : Math.min(1, held.current / REPLAY_MS)) * paths.length;
+      : now.lamp === "dark" ? 0 : (calm || now.phase === "done" ? 1 : Math.min(1, held.current / REPLAY_MS)) * paths.length;
     paths.forEach((path, hop) => { path.style.strokeDashoffset = String(1 - Math.max(0, Math.min(1, at - hop))); });
     const path = paths[Math.min(paths.length - 1, Math.floor(at))];
     const shown = Boolean(path) && at > 0 && (now.phase === "play" || (now.phase === "lit" && !lit.current));
@@ -140,17 +140,14 @@ export default function TraceBoard({ content, seed, level, running, timed, calm,
       case "hint": say(`It is ${recessPlainText(textOf(now, event.node))}.`); break;
       case "warning": playCue("arcade.trace.warning"); break;
       case "lit": say(event.clean ? "Lamp lit, every step right first time." : "Lamp lit."); break;
-      case "dark":
-        playCue("arcade.trace.lose", { intensity: 0.6 });
-        say(`Out of fuses. In order: ${now.wired.map(id => recessPlainText(textOf(now, id))).join(", then ")}.`);
-        break;
+      case "dark": say(`Out of fuses. In order: ${now.wired.map(id => recessPlainText(textOf(now, id))).join(", then ")}.`); break;
       case "deal":
         lit.current = false;
         field.current?.removeAttribute("data-lit");
         setAim(null);
         setLayout(null);
         playCue("arcade.trace.move");
-        say(`Circuit ${now.index + 1} of ${now.runs.length}. ${recessPlainText(now.circuit.item.prompt)}. ${event.back ? "This one runs backwards." : ""}`);
+        say(`${event.again ? "Once more" : `Circuit ${now.index + 1} of ${now.runs.length}`}. ${recessPlainText(now.circuit.item.prompt)}. ${event.back ? "This one runs backwards." : ""}`);
         break;
       case "won": playCue("arcade.trace.win"); break;
       case "lost": playCue("arcade.trace.lose"); break;
@@ -190,14 +187,15 @@ export default function TraceBoard({ content, seed, level, running, timed, calm,
   return <div className="trace" data-phase={state.phase}>
     <header className="trace-brief">
       <p className="trace-what"><GameText text={circuit.item.prompt} /></p>
+      {state.again && <span className="trace-again">Once more</span>}
       <span className="trace-way" data-back={circuit.back || undefined}>{circuit.back ? "Backwards: last to first" : "First to last"}</span>
     </header>
     <div ref={field} className="trace-field">
       {wires && <svg className="trace-wires" aria-hidden="true">
-        {wires.laid.map((d, hop) => <path key={`${state.index}-${hop}`} className="trace-wire" data-shown={dark || undefined} d={d} />)}
+        {wires.laid.map((d, hop) => <path key={`${state.dealt}-${hop}`} className="trace-wire" data-shown={dark || undefined} d={d} />)}
         {wires.home && <path className="trace-wire" data-shown={dark || undefined} d={wires.home} />}
         {!dark && [...wires.laid, ...(wires.home ? [wires.home] : [])].map((d, hop) =>
-          <path key={`live-${state.index}-${hop}`} ref={path => { live.current[hop] = path; }} className="trace-live" pathLength={1} d={d} />)}
+          <path key={`live-${state.dealt}-${hop}`} ref={path => { live.current[hop] = path; }} className="trace-live" pathLength={1} d={d} />)}
         {state.phase === "play" && aim !== null && !state.wired.includes(aim) && !state.tried.includes(aim) && <path className="trace-aim" d={wires.to(aim)} />}
         {state.phase === "play" && <circle className="trace-end" data-urgent={state.warned || undefined} cx={wires.end.x} cy={wires.end.y} r={5} />}
         <g ref={dot} className="trace-pulse" style={{ opacity: 0 }}><circle r={11} /><circle r={5.5} /><circle r={2.2} /></g>
@@ -216,7 +214,7 @@ export default function TraceBoard({ content, seed, level, running, timed, calm,
           const wired = state.wired.includes(node.id), tried = state.tried.includes(node.id), stray = node.step === null;
           const status = wired ? "wired" : tried ? "tried" : state.hint === node.id ? "hint" : finished && stray ? "stray" : undefined;
           const note = tried ? "Not next" : state.hint === node.id ? "This one" : finished && stray ? "Not in this path" : null;
-          return <li key={`${state.index}-${node.id}`}>
+          return <li key={`${state.dealt}-${node.id}`}>
             <button type="button" className="trace-node" data-state={status} aria-disabled={wired || tried || finished || undefined}
               ref={card => { if (card) cards.current.set(node.id, card); else cards.current.delete(node.id); }}
               onPointerEnter={() => setAim(node.id)} onPointerLeave={() => setAim(null)} onFocus={() => setAim(node.id)} onBlur={() => setAim(null)} onClick={() => pick(node.id)}>
@@ -232,7 +230,7 @@ export default function TraceBoard({ content, seed, level, running, timed, calm,
           <span ref={left}>The pulse is charging</span>
           <span className="trace-gauge-bar" aria-hidden="true"><i><span ref={gauge} /></i></span>
         </div> : state.phase !== "done" && <button ref={next} type="button" className="arc-key" data-primary={state.phase === "dark" || undefined} onClick={() => act(traceNext)}>
-          {state.index + 1 < state.runs.length ? "Next circuit" : "See the results"}
+          {{ next: "Next circuit", again: "Next: one you missed", end: "See the results" }[traceFollows(state)]}
         </button>}
         <span ref={lamp} className="trace-lamp" aria-hidden="true">
           <svg viewBox="0 0 48 56"><path className="trace-glass" d="M24 4C14 4 7 11 7 20c0 7 4 10 6 14 1 2 1.5 4 1.5 6h19c0-2 .5-4 1.5-6 2-4 6-7 6-14 0-9-7-16-17-16z" /><path className="trace-filament" d="M17 38V25l3.5-4 3.5 4 3.5-4 3.5 4v13" /><path className="trace-cap" d="M15 43h18M16.5 47.5h15M20 52h8" /></svg>

@@ -6,7 +6,9 @@ import type {
 	QuestionCheckRecord,
 	QuizResultRecord,
 } from "./storage";
+import { topicKey, topicLabels } from "../../../shared/pedagogy/topic-slug";
 import type { LearnerGoal } from "./goals";
+import { quizEvidenceScore } from "./quiz-evidence";
 
 type SessionStartStorage = Pick<
 	KeatingStorage,
@@ -68,23 +70,19 @@ export function buildLearnerProfileCoverageGaps(input: {
 	cardReviews: CardReviewRecord[];
 	decks: FlashcardDeck[];
 }): LearnerProfileCoverageGaps {
-	const topicKey = (topic: string) => topic.trim().toLocaleLowerCase();
-	const knownTopics = new Map<string, string>();
-	const rememberTopic = (topic?: string) => {
-		const value = topic?.trim();
-		if (value && !knownTopics.has(topicKey(value))) knownTopics.set(topicKey(value), value);
-	};
-	input.learnerState.topicsExplored.forEach(rememberTopic);
-	input.learnerState.topicProfiles.forEach((profile) => rememberTopic(profile.topic));
-	input.goals.forEach((goal) => goal.steps.forEach((step) => rememberTopic(step.topic)));
-	input.quizResults.forEach((result) => rememberTopic(result.topic));
-	input.questionChecks.forEach((check) => rememberTopic(check.topic));
-	input.cardReviews.forEach((review) => rememberTopic(review.topic));
-	input.decks.forEach((deck) => rememberTopic(deck.topic));
+	const knownTopics = topicLabels([
+		...input.learnerState.topicsExplored,
+		...input.learnerState.topicProfiles.map((profile) => profile.topic),
+		...input.goals.flatMap((goal) => goal.steps.map((step) => step.topic)),
+		...input.quizResults.map((result) => result.topic),
+		...input.questionChecks.map((check) => check.topic),
+		...input.cardReviews.map((review) => review.topic),
+		...input.decks.map((deck) => deck.topic),
+	].map((topic) => topic?.trim()).filter((topic): topic is string => !!topic));
 
 	const performanceTopics = new Set<string>();
 	input.quizResults
-		.filter((result) => result.totalQuestions > 0 || (result.openEndedGrades?.length ?? 0) > 0)
+		.filter((result) => quizEvidenceScore(result) !== undefined)
 		.forEach((result) => performanceTopics.add(topicKey(result.topic)));
 	input.questionChecks
 		.filter((check) => typeof check.score === "number")

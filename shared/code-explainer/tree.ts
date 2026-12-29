@@ -39,8 +39,10 @@ export const countRows = (rows: readonly TreeRow[]): number => rows.reduce((sum,
 export const flattenRows = (rows: readonly TreeRow[]): TreeRow[] => rows.flatMap((row) => [row, ...flattenRows(row.children)]);
 
 /**
- * The folders that lead to `focus`, with as many neighbours for context as fit in
- * `maximumRows`. Chains of folders with nothing else to show share one row.
+ * The folders that lead to `focus` and to everything that changed, with as many
+ * neighbours for context as fit in `maximumRows`. When an update touches more
+ * files than fit, the rest are counted instead of listed. Chains of folders with
+ * nothing else to show share one row.
  */
 export function buildTree(
   paths: readonly string[], focus: readonly string[], options: { root?: string; changes?: ReadonlyMap<string, CodeExplainerChange>; maximumRows: number },
@@ -49,20 +51,21 @@ export function buildTree(
   const shown = [...new Set([...paths, ...changes.keys()])].filter((path) => !rootPath || path.startsWith(`${rootPath}/`));
   let root = buildEntries(shown);
   for (const name of rootPath?.split("/") ?? []) root = root.children?.get(name) ?? root;
-  const wanted = new Set([...focus, ...changes.keys()]);
-  const leadsToFocus = (entry: Entry): boolean => wanted.has(entry.path) || [...wanted].some((path) => path.startsWith(`${entry.path}/`));
+  const changed = [...changes.keys()];
+  const holds = (entry: Entry, wanted: readonly string[]): boolean => wanted.some((path) => path === entry.path || path.startsWith(`${entry.path}/`));
 
-  const rowsFor = (parent: Entry, depth: number, context: number): TreeRow[] => {
+  const rowsFor = (parent: Entry, depth: number, context: number, wanted: readonly string[]): TreeRow[] => {
     const entries = [...parent.children!.values()].sort(byKindThenName);
-    let spare = context;
-    const kept = entries.filter((entry) => leadsToFocus(entry) || spare-- > 0);
+    const others = entries.filter((entry) => !holds(entry, wanted));
+    const neighbours = new Set([...others.filter((entry) => holds(entry, changed)), ...others.filter((entry) => !holds(entry, changed))].slice(0, context));
+    const kept = entries.filter((entry) => neighbours.has(entry) || holds(entry, wanted));
     const rows = kept.map((entry): TreeRow => {
       let last = entry;
       let name = entry.name;
       // Folders that only pass through to another folder read better as one path.
-      while (last.children && !wanted.has(last.path)) {
+      while (last.children && !wanted.includes(last.path)) {
         const inside = [...last.children.values()];
-        const next = inside.filter(leadsToFocus);
+        const next = inside.filter((child) => holds(child, wanted));
         if (next.length !== 1 || !next[0]!.children || (inside.length > 1 && context > 0)) break;
         last = next[0]!;
         name = `${name}/${last.name}`;
@@ -70,16 +73,18 @@ export function buildTree(
       const change = changes.get(last.path);
       return {
         kind: last.children ? "directory" : "file", path: last.path, name, depth, ...(change ? { change } : {}),
-        children: last.children && leadsToFocus(last) && [...wanted].some((path) => path.startsWith(`${last.path}/`)) ? rowsFor(last, depth + 1, context) : [],
+        children: last.children && wanted.some((path) => path.startsWith(`${last.path}/`)) ? rowsFor(last, depth + 1, context, wanted) : [],
       };
     });
     const hidden = entries.length - kept.length;
     if (hidden > 0 && context > 0) rows.push({ kind: "more", path: "", name: `${hidden} more`, depth, children: [] });
     return rows;
   };
-  for (const context of [6, 4, 3, 2, 1]) {
-    const rows = rowsFor(root, 0, context);
-    if (countRows(rows) <= maximumRows) return rows;
+  for (const wanted of [[...focus, ...changed], focus]) {
+    for (const context of [6, 4, 3, 2, 1, 0]) {
+      const rows = rowsFor(root, 0, context, wanted);
+      if (countRows(rows) <= maximumRows) return rows;
+    }
   }
-  return rowsFor(root, 0, 0);
+  return rowsFor(root, 0, 0, focus);
 }
