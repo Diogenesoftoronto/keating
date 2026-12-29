@@ -279,11 +279,10 @@ The [Textbook guide](../textbook/README.md) covers fixtures, adding stories, and
 documentation visual coverage. Stories live in `textbook/`, use the production
 OpenTUI components, and need no model provider or account credentials.
 
-Run `devenv tasks run keating:docs-screenshots` to recapture all current
-documentation images, update image dimensions and capture dates in the guides,
-and rebuild the documentation site. It reuses the web app on port 3000 or starts
-one temporarily. See the [capture guide](../scripts/docs-site/README.md#screenshot-contract)
-for requirements and fixture boundaries.
+The pictures on docs.keating.help are recorded in
+[`captures.json`](../scripts/docs-site/assets/screenshots/captures.json), with where
+each is from and what in it is made up. The [notes of the site](../scripts/docs-site/README.md#pictures)
+say how to take one again.
 
 ### Product analytics
 
