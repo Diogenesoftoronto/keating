@@ -1,4 +1,7 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
+import { isStockPaint } from "../keating/habits/bot-look";
+import { botPicture } from "./companion/sprites";
+import { useBotLook } from "./companion/use-bot-look";
 import { KeatingBot } from "./KeatingBot";
 import "./app-status-screen.css";
 
@@ -26,9 +29,17 @@ function StatusArt({ source, animated }: { source: string; animated: boolean }) 
 	const [fallback, setFallback] = useState(false);
 	const [unavailable, setUnavailable] = useState(false);
 	const [loaded, setLoaded] = useState(false);
+	const look = useBotLook(), [painted, setPainted] = useState<string>();
+	// The stock picture goes up at once, since a page like this may have no connection left to fetch the painter over.
+	useEffect(() => {
+		if (isStockPaint(look)) return setPainted(undefined);
+		let mounted = true;
+		void botPicture(source, { look }).then(({ src }) => { if (mounted) setPainted(src); }, () => { /* It stays up. */ });
+		return () => { mounted = false; };
+	}, [source, look]);
 	if (unavailable) return null;
 	return <span className="app-status__art" aria-hidden="true">
-		<img className="app-status__bot" src={fallback ? "/brand/mascot-full.avif" : source} alt="" draggable={false} onLoad={() => setLoaded(true)} onError={() => { setLoaded(false); if (fallback) setUnavailable(true); else setFallback(true); }} />
+		<img className="app-status__bot" src={fallback ? "/brand/mascot-full.avif" : painted ?? source} alt="" draggable={false} onLoad={() => setLoaded(true)} onError={() => { setLoaded(false); if (fallback) setUnavailable(true); else setFallback(true); }} />
 		{animated && loaded && !fallback && <span className="app-status__screen-static" />}
 	</span>;
 }
