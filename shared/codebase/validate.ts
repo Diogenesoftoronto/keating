@@ -4,10 +4,10 @@
  * control characters, and every reference inside a document must resolve.
  */
 import { compareText, shortHash } from "./hash.js";
-import { isGitHubOwner, isGitHubRepoName } from "./ref.js";
+import { isNamedByForge } from "./ref.js";
 import { isSafeRepoPath } from "./source.js";
 import {
-  ANALYSED_CATEGORIES, CODEBASE_SCHEMA_VERSION, ENTRY_POINT_KINDS, MANIFEST_KINDS, MODULE_KINDS, MUTATION_OPERATORS,
+  ANALYSED_CATEGORIES, CODEBASE_SCHEMA_VERSION, ENTRY_POINT_KINDS, FORGE_KINDS, MANIFEST_KINDS, MODULE_KINDS, MUTATION_OPERATORS,
   QUESTION_DIFFICULTIES, QUESTION_KINDS, SKIP_REASONS, SYMBOL_KINDS, TOUR_STOP_KINDS,
   type CodebaseIndex, type CodebaseQuestion, type CodebaseTour, type QuestionBank,
 } from "./types.js";
@@ -72,7 +72,7 @@ const file = shape({
 const index = shape({
   schemaVersion: isVersion,
   analyser: integer(1),
-  repo: shape({ kind: oneOf(["github", "local", "memory"]), owner: nullable(name), name, sha: isCommitId, subpath: isSubpath, committedAt: nullable(isTimestamp) }, { dirty: isTrue }),
+  repo: shape({ kind: oneOf([...FORGE_KINDS, "local", "memory"]), owner: nullable(name), name, sha: isCommitId, subpath: isSubpath, committedAt: nullable(isTimestamp) }, { id: name, dirty: isTrue }),
   limits: shape({ maxFiles: integer(1), maxFileBytes: integer(1), maxTotalBytes: integer(1), maxIndexBytes: integer(1) }),
   stats: shape({
     listedFiles: integer(), listedBytes: integer(), analysedFiles: integer(), analysedBytes: integer(), lines: integer(),
@@ -106,7 +106,7 @@ export function validateCodebaseIndex(value: unknown): value is CodebaseIndex {
   if (!index(value)) return false;
   const { files, modules, entryPoints, hotPaths, cycles, skipped, repo } = value as CodebaseIndex;
   const isFile = (at: number) => at < files.length;
-  if (repo.kind === "github" && !(repo.owner !== null && isGitHubOwner(repo.owner) && isGitHubRepoName(repo.name))) return false;
+  if (!isNamedByForge(repo)) return false;
   if (!ascending(files, (entry) => entry.path) || !unique(modules.map((module) => module.path)) || !unique(skipped.map((group) => group.reason))) return false;
   return files.every((entry, at) => entry.module < modules.length && entry.code + entry.comments <= entry.lines
       && entry.symbols.every((item) => item.line <= item.endLine && item.endLine <= entry.lines)
