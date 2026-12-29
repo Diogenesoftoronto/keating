@@ -7,7 +7,7 @@ use keating_contracts::{
     model::{Model, ThinkingLevel},
 };
 use keating_core::failure::{Result, told};
-use reqwest::header::HeaderName;
+use reqwest::header::{HeaderMap, HeaderName, HeaderValue};
 use serde_json::{Value, json};
 
 use super::{Protocol, Read, Request, data, headers, history, refusal, sign, url};
@@ -21,8 +21,10 @@ const FALLBACK_MODELS: &str = "server-side-fallback-2026-07-01";
 
 pub struct Messages;
 
+const VERSION: (&str, &str) = ("anthropic-version", "2023-06-01");
+
 impl Protocol for Messages {
-    fn request(&self, ask: &Ask, key: Option<&str>) -> Result<Request> {
+    fn sign(&self, headers: &mut HeaderMap, key: Option<&str>) -> Result<()> {
         // Claude's own apps get such tokens, and only they may use them.
         if key.is_some_and(|key| key.contains("sk-ant-oat")) {
             return Err(told(
@@ -30,6 +32,11 @@ impl Protocol for Messages {
                  console.anthropic.com in Settings, or choose another model.",
             ));
         }
+        headers.insert(VERSION.0, HeaderValue::from_static(VERSION.1));
+        sign(headers, HeaderName::from_static("x-api-key"), "", key)
+    }
+
+    fn request(&self, ask: &Ask, key: Option<&str>) -> Result<Request> {
         let model = ask.model;
         let own = model.get("compat");
         let extras = [
@@ -39,7 +46,7 @@ impl Protocol for Messages {
         ];
         let extras: Vec<_> = extras.into_iter().filter_map(|(is_needed, name)| is_needed.then_some(name)).collect();
         let extras = extras.join(",");
-        let mut fields = vec![("anthropic-version", "2023-06-01")];
+        let mut fields: Vec<(&str, &str)> = Vec::new();
         if !extras.is_empty() {
             fields.push(("anthropic-beta", &extras));
         }
@@ -47,7 +54,7 @@ impl Protocol for Messages {
             fields.push(("x-session-affinity", ask.session));
         }
         let mut headers = headers(model, &fields);
-        sign(&mut headers, HeaderName::from_static("x-api-key"), "", key)?;
+        self.sign(&mut headers, key)?;
         Ok(Request { url: url(model, "v1/messages"), headers, body: body(ask) })
     }
 

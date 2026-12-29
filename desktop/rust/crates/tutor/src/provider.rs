@@ -31,6 +31,11 @@ pub struct Request {
 }
 
 trait Protocol: Sync {
+    /// The headers that say who asks.
+    fn sign(&self, headers: &mut HeaderMap, key: Option<&str>) -> Result<()> {
+        sign(headers, AUTHORIZATION, "Bearer ", key)
+    }
+
     fn request(&self, ask: &Ask, key: Option<&str>) -> Result<Request>;
 
     fn reader(&self, ask: &Ask) -> Box<dyn Read>;
@@ -72,6 +77,18 @@ pub fn request(ask: &Ask, key: Option<&str>) -> Result<Request> {
         ));
     }
     protocol(ask.model)?.request(ask, key)
+}
+
+/// Whether this app knows the model's protocol and its whole address.
+pub fn speaks(model: &Model) -> bool {
+    protocol(model).is_ok() && !model.base_url().is_empty() && !model.base_url().contains('{')
+}
+
+/// Only the headers of a request to this provider, to ask it something else than for an answer.
+pub(crate) fn key_headers(model: &Model, key: &str) -> Result<HeaderMap> {
+    let mut headers = headers(model, &[]);
+    protocol(model)?.sign(&mut headers, Some(key))?;
+    Ok(headers)
 }
 
 /// Whether the model's provider takes recordings of this kind.

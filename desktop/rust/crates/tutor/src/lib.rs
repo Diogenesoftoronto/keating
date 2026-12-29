@@ -15,6 +15,7 @@ pub mod fake;
 mod hash;
 pub mod history;
 mod json;
+pub mod models;
 mod names;
 pub mod network;
 pub mod provider;

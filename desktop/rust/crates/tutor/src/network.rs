@@ -40,6 +40,10 @@ impl Key {
     pub fn new(key: impl Into<String>) -> Self {
         Self(key.into())
     }
+
+    pub(crate) fn reveal(&self) -> &str {
+        &self.0
+    }
 }
 
 impl fmt::Debug for Key {
@@ -140,7 +144,7 @@ impl Direct {
 
     async fn request(&self, step: &Step) -> Result<Request> {
         let key = self.keys.key(step.model.provider()).await?;
-        provider::request(&step.ask(), key.as_ref().map(|key| key.0.as_str()))
+        provider::request(&step.ask(), key.as_ref().map(Key::reveal))
     }
 
     /// One attempt. What changes is held back until there is something to read,

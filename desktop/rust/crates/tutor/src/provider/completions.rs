@@ -8,10 +8,9 @@ use keating_contracts::{
     model::{Model, ThinkingLevel},
 };
 use keating_core::failure::Result;
-use reqwest::header::AUTHORIZATION;
 use serde_json::{Map, Value, json};
 
-use super::{Protocol, Read, Request, cut, data, headers, history, is_there, refusal, said, sign, url};
+use super::{Protocol, Read, Request, cut, data, headers, history, is_there, refusal, said, url};
 use crate::{answer::Answer, ask::Ask, hash::short_hash, size, sse};
 
 mod dialect;
@@ -36,7 +35,7 @@ impl Protocol for Completions {
             _ => &[("x-client-request-id", ask.session), ("x-session-affinity", ask.session)],
         };
         let mut headers = headers(model, affinity);
-        sign(&mut headers, AUTHORIZATION, "Bearer ", key)?;
+        self.sign(&mut headers, key)?;
         Ok(Request { url: url(model, "chat/completions"), headers, body: body(ask, &dialect) })
     }
 
