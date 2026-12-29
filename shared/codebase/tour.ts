@@ -176,7 +176,7 @@ function orient(project: Project): Draft | null {
   const size = first ? `Most of it is ${languageName(first.language)}: ${plural(first.files, "file")} and ${first.lines.toLocaleString("en-US")} lines.` : "";
   return {
     kind: "orientation", file, startLine: start + 1, endLine: end + 1, title: `What ${tick(repo.name)} is for`,
-    opening: [summary && !/[.!?…)]$/.test(summary) ? `${summary}.` : summary, size, license?.spdx ? `Anyone may use it under the ${license.spdx} licence.` : ""].filter(Boolean), closing: [],
+    opening: [summary && !/[.!?…]["')\]]*$/.test(summary) ? `${summary}.` : summary, size, license?.spdx ? `Anyone may use it under the ${license.spdx} licence.` : ""].filter(Boolean), closing: [],
   };
 }
 
@@ -189,6 +189,22 @@ export const languageName = (language: string) => LANGUAGE_NAMES[language] ?? la
 const MANIFEST_LINE = /^\s*"(?:name|description|main|module|exports|bin|scripts|start|dev|build|test|workspaces|dependencies)"\s*:|^\s*(?:name|description|version|scripts|requires-python|dependencies|gui-scripts|entry_points|packages|py_modules)\s*=|^\s*\[\[?(?!tool\.)[\w.-]+\]\]?|<(?:artifactId|name|description|module|mainClass|TargetFrameworks?|PackageId|Description)>|^(?:module|require|go) |\.(?:name|summary|description|files|executables|add_\w*dependency)\b|^(?:project|add_executable|add_library)\s*\(|^[\w./-]+\s*:(?!=)|\b(?:name|products|targets):|^\s*(?:id|application|implementation|api)\b/i;
 const NAMING_LINE = /^\s*"name"\s*:|^\s*name\s*=|^\s*\[(?:package|project)\]|<artifactId>|^module |\.name\b|^project\s*\(|\bname:/i;
 
+/** Lines of the file that names a package shown at most. */
+const MANIFEST_LINES = 28;
+
+/** Where to start reading a file that names a package: at `first`, or behind the lines about whoever wrote it. How it is built is what matters here, and their addresses are theirs. */
+function afterPeople(lines: readonly string[], first: number): number {
+  const depth = (line: string) => line.length - line.trimStart().length;
+  let start = first;
+  for (let row = first; row < Math.min(lines.length, start + MANIFEST_LINES); row += 1) {
+    if (!/[\w.+-]+@[\w-]+\.\w/.test(lines[row]!)) continue;
+    let next = row + 1;
+    while (next < lines.length && (!/^\s*["\w<[]/.test(lines[next]!) || depth(lines[next]!) > depth(lines[first]!))) next += 1;
+    if (next < lines.length) start = next;
+  }
+  return start;
+}
+
 /** Where things are, shown with the file that names the package. */
 function lay(project: Project, entry: number | undefined): Draft | null {
   const { index } = project;
@@ -199,8 +215,8 @@ function lay(project: Project, entry: number | undefined): Draft | null {
   const file = manifest === undefined ? undefined : project.at(manifest);
   const lines = file === undefined ? [] : project.lines(file);
   if (file === undefined || !lines.length) return null;
-  const first = Math.max(0, lines.findIndex((line) => NAMING_LINE.test(line)));
-  const tail = lines.slice(first, first + 28).map((line, row) => MANIFEST_LINE.test(line) ? row : 0);
+  const first = afterPeople(lines, Math.max(0, lines.findIndex((line) => NAMING_LINE.test(line))));
+  const tail = lines.slice(first, first + MANIFEST_LINES).map((line, row) => MANIFEST_LINE.test(line) ? row : 0);
   const window = { startLine: first + 1, endLine: Math.min(lines.length, first + 1 + Math.max(9, ...tail)) };
 
   const parts = index.modules.map((module, at) => ({ ...module, at })).sort((a, b) => b.lines - a.lines || a.at - b.at);
@@ -494,7 +510,8 @@ class Guide {
     if (isType(symbol)) {
       const methods = [...new Set(this.project.symbols(file).filter((member) => member.parent === symbol.name && isCallable(member) && !PLAIN_NAMES.test(member.name) && member.name !== symbol.name).map((member) => tick(member.name)))];
       const kind = symbol.kind === "type" ? "type" : symbol.kind;
-      return methods.length ? `The ${kind} ${tick(name)} can ${methods.length > 4 ? `do ${methods.length} things, among them ${sentenceList(methods.slice(0, 3))}` : sentenceList(methods)}.` : `${tick(name)} is ${/^[aeiou]/.test(kind) ? "an" : "a"} ${kind}.`;
+      const what = methods.length > 4 ? ` with ${methods.length} methods, among them ${sentenceList(methods.slice(0, 3))}` : methods.length ? ` with the ${methods.length > 1 ? "methods" : "method"} ${sentenceList(methods)}` : "";
+      return `${tick(name)} is ${/^[aeiou]/.test(kind) ? "an" : "a"} ${kind}${what}.`;
     }
     return "";
   }

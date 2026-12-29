@@ -2,7 +2,7 @@
 import { analyseText, type Analysis } from "./analyse/index.js";
 import { describingParagraph, markdownHeadings, openingParagraph, restructuredHeadings } from "./analyse/markdown.js";
 import { clip } from "./analyse/source-text.js";
-import { baseName, directoryOf, isExamplePath, looksBinary, looksGenerated } from "./classify.js";
+import { baseName, classifyPath, directoryOf, isExamplePath, looksBinary, looksGenerated } from "./classify.js";
 import { findEntryPoints } from "./entry-points.js";
 import { cyclesOf, layersOf, pathsFrom, rankFiles } from "./graph.js";
 import { compareText, normaliseNewlines, shortHash, utf8Length } from "./hash.js";
@@ -238,7 +238,7 @@ const atTop = (path: string, subpath: string) => directoryOf(path) === subpath;
 function describeReadme(texts: ReadonlyMap<string, string>, subpath: string, name: string): CodebaseIndex["readme"] {
   const order = ["readme.md", "readme.markdown", "readme.rst", "readme.adoc", "readme.txt", "readme"];
   const rank = (path: string) => { const at = order.indexOf(baseName(path).toLowerCase()); return at < 0 ? order.length : at; };
-  const path = [...texts.keys()].filter((one) => atTop(one, subpath) && /^readme(?:\.\w+)*$/i.test(baseName(one))).sort((a, b) => rank(a) - rank(b) || compareText(a, b))[0];
+  const path = [...texts.keys()].filter((one) => atTop(one, subpath) && /^readme(?:\.\w+)*$/i.test(baseName(one)) && classifyPath(one).category === "docs").sort((a, b) => rank(a) - rank(b) || compareText(a, b))[0];
   if (path === undefined) return null;
   const text = texts.get(path)!;
   const headings = /\.rst$/i.test(path) ? restructuredHeadings(text) : markdownHeadings(text);

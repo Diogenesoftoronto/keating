@@ -61,6 +61,19 @@ describe("what a declaration refers to", () => {
   });
 });
 
+test("a comment that the index cut is read on to the end of its paragraph, and no further", async () => {
+  const long = "Reads every row of the file it is given, one after another and from the top to the bottom, keeps those whose first field holds a number that is greater than the limit set by the caller, leaves out the rest";
+  for (const after of [" *\n * And then something else.", " * @example read('a')", " * ```js\n * read('a')\n * ```", " */\nexport const LIMIT = 3;\n/**"]) {
+    const text = `/**\n * ${long},\n * and gives them back as a list.\n${after}\n */\nexport function read(path) {\n  return [path];\n}\n`;
+    const isApart = after.includes("LIMIT");
+    const { index, files } = await buildCodebaseIndex(createMemorySource({ files: { "read.js": text }, name: "sample" }));
+    const project = projectOf(index, files);
+    const symbol = project.symbols(0).find(({ name }) => name === (isApart ? "LIMIT" : "read"))!;
+    expect(symbol.doc).toEndWith("…");
+    expect(project.doc(0, symbol)).toBe(`${long}, and gives them back as a list.`);
+  }
+});
+
 test("an import whose address is written as a URL names what is taken from it, not the address", () => {
   const { facts } = analyseText("start.mjs", [
     "const { hand } = await import(new URL(\"./hand.js\", import.meta.url).href);",

@@ -229,6 +229,24 @@ describe("what files say about each other", () => {
     expect(index.files[index.entryPoints.at(-1)!.file]!.path).toBe("examples/demo.py");
   });
 
+  test("a program called readme is not one, and a description of the package file does not describe the project", async () => {
+    const files = {
+      "README.md": "# walk\n\nPrints every folder below the one it is given, deepest first.\n",
+      "package.json": `{ "name": "walk", "description": "Needed for the linter only, see Cargo.toml", "bin": "src/walk.js" }`,
+      "src/walk.js": "export function walk(root) {\n  return [root];\n}\n",
+      "scripts/readme.ts": "/** Writes the table of options into the front page. */\nexport const write = () => 1;\n", "scripts/other.ts": "export const other = 1;\n",
+    };
+    const { index } = await buildCodebaseIndex(createMemorySource({ name: "walk", files }));
+    expect(index.readme!.path).toBe("README.md");
+    expect(JSON.stringify(index.modules)).not.toContain("linter");
+    expect(index.modules.find(({ path }) => path === "scripts")!.purposeSource).toBe("derived");
+    const { "README.md": _, ...unnamed } = files;
+    expect((await buildCodebaseIndex(createMemorySource({ name: "walk", files: { ...unnamed, "readme.ts": files["scripts/readme.ts"] } }))).index.readme).toBeNull();
+    // The same words do count when they are about what the README is about.
+    const same = { ...files, "package.json": `{ "name": "walk", "description": "Every folder below another, deepest first", "bin": "src/walk.js" }` };
+    expect((await buildCodebaseIndex(createMemorySource({ name: "walk", files: same }))).index.modules.find(({ path }) => path === "src")!.purpose).toBe("Every folder below another, deepest first.");
+  });
+
   test("reads directory notes from lists, tables and drawn trees", () => {
     const text = [
       "- `src/api/`: talks to the server", "- `src/ui/` draws what the reader sees", "* **`lib/`** — shared helpers for both", "- `make test` runs everything",

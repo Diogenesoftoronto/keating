@@ -101,6 +101,19 @@ describe("a tour of a small project", () => {
 });
 
 describe("what the stops say", () => {
+  test("what a package is built from is shown without its authors' addresses", async () => {
+    const built = await build({
+      "README.md": "# walk\n\nPrints every folder below the one it is given.\n",
+      "package.json": `{\n  "name": "walk",\n  "version": "1.0.0",\n  "author": {\n    "name": "Sam",\n    "email": "sam@example.org"\n  },\n  "bin": "walk.js",\n  "scripts": {\n    "test": "node test.js"\n  }\n}\n`,
+      "walk.js": "export function walk(root) {\n  const found = [root];\n  return found;\n}\n",
+    }, "walk");
+    const tour = buildTour(built.index, built.files);
+    check(built, tour);
+    const layout = tour.stops.find(({ kind }) => kind === "layout")!;
+    expect(layout.excerpt).not.toContain("@");
+    expect(layout.excerpt).toStartWith(`  "bin": "walk.js",`);
+  });
+
   test("a class too long to show at once leads on to its methods", async () => {
     const fields = ["rows", "marks", "names", "sizes", "dates", "kinds", "notes", "links", "parts"].map((name) => `    this.${name} = [];\n`).join("");
     const counts = ["one", "two", "three", "four", "five"].map((name, at) => `\n  ${name}() {\n    return this.rows.length > ${at};\n  }\n`).join("");

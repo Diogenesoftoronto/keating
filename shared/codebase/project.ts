@@ -143,9 +143,17 @@ export class Project {
   doc(file: number, symbol: IndexedSymbol): string {
     const { doc = "" } = symbol;
     if (!doc.endsWith("…")) return doc;
-    const words = plainWords(commentLines(this.lines(file).slice(this.range(file, symbol).startLine - 1, symbol.line + 14).join("\n")).join(" "));
-    const at = words.indexOf(doc.slice(0, -1).trimEnd());
-    return at < 0 ? doc : firstSentence(words.slice(at), 320) || doc;
+    const { startLine } = this.range(file, symbol);
+    const lines = commentLines(this.lines(file).slice(startLine - 1, symbol.line + 14).map((line, row) => /\w/.test(this.code(file, startLine + row, startLine + row)) ? "" : line).join("\n"));
+    const opening = doc.slice(0, -1).trimEnd();
+    // The paragraph that the index quotes ends at an empty line, at a tag such as `@param`, and at an example.
+    for (let from = 0, to = 0; from < lines.length; from = to + 1) {
+      for (to = from; to < lines.length && lines[to] && (to === from || !/^(?:[@\\]\w|```|~~~)/.test(lines[to]!)); to += 1);
+      const words = plainWords(lines.slice(from, to).join(" "));
+      const at = words.indexOf(opening);
+      if (at >= 0) return firstSentence(words.slice(at), 320) || doc;
+    }
+    return doc;
   }
 
   /** Lines of a declaration, with the comment and decorators directly above it. */
