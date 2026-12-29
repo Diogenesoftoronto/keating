@@ -52,7 +52,9 @@ const headOf = ({ commit, title }: WhyChange, lines?: readonly Lines[]) =>
 	`<change${attributes({ commit: seven(commit.sha), by: commit.author, on: day(commit.date), link: commit.url, wrote: lines && `lines ${spans(lines)}` })}>\n<title>${quoted(title)}</title>`;
 const quote = (says: string, text: string, { place, by, date, url }: { place?: string | null; by?: string | null; date?: string | null; url?: string | null } = {}) =>
 	`<quote${attributes({ says, in: place, by, on: day(date), link: url })}>${quoted(text)}</quote>`;
-const quoteFrom = (says: string, words: CutQuote, { kind, title, ...source }: StorySource) => quote(says, asShown(words), { ...source, place: kind === "session" || kind === "issue" ? title : null });
+/** The title of an issue says where its words are from, unless it is what is quoted. */
+const quoteFrom = (says: string, words: CutQuote, { kind, title, ...source }: StorySource) =>
+	quote(says, asShown(words), { ...source, place: kind === "session" || (kind === "issue" && !title.includes(words.text)) ? title : null });
 
 interface Telling {
 	lines?: readonly Lines[];

@@ -36,22 +36,27 @@ function spans(ranges: readonly Lines[]): string {
 
 const sentence = (text: string) => text.charAt(0).toUpperCase() + text.slice(1);
 
-/** Where some words stand, as a link to them is called. A title is worth showing only when it is not the one above the words. */
-function sourceName({ kind, id, title }: StorySource): string {
+/** Where some words stand, as a link to them is called. A title is worth showing only when it does not stand above the words already, or is what is quoted. */
+function sourceName({ kind, id, title }: StorySource, quotes: readonly CutQuote[]): string {
 	const name = id.slice(id.indexOf(":") + 1);
-	return kind === "commit" ? `commit ${name.slice(0, 7)}` : kind === "pull" ? /^\d+$/.test(name) ? `#${name}` : name.slice(0, 7) : title;
+	if (kind === "commit") return `commit ${name.slice(0, 7)}`;
+	if (kind === "pull") return /^\d+$/.test(name) ? `#${name}` : name.slice(0, 7);
+	return kind === "issue" && quotes.some(({ text }) => title.includes(text)) ? `issue #${name}` : title;
 }
 
-/** What people wrote about why a change was made, each under a name that says where it stands. A guess is marked as one. `known` is the source whose writer and date stand right above. */
+/**
+ * What people wrote about why a change was made, each under a name that says where it stands. A guess is marked as one.
+ * `known` is the source whose writer and date stand right above. `ph-no-capture` keeps the words and their addresses out of analytics.
+ */
 function Voices({ change, options, known, heading: Heading = "h5" }: { change: WhyChange; options?: SaidOptions; known?: string; heading?: "h3" | "h5" }) {
 	const { now } = useDesk();
 	const { sources, turnedDown, reasons } = change;
-	const words = (quote: CutQuote, source: StorySource) => <WrittenWords key={quote.text} text={asShown(quote)} title={sourceName(source)} url={source.url}
+	const words = (quote: CutQuote, source: StorySource, quotes: readonly CutQuote[] = [quote]) => <WrittenWords key={quote.text} text={asShown(quote)} title={sourceName(source, quotes)} url={source.url}
 		date={source.id === known ? null : source.date} by={source.id === known ? undefined : source.by ?? undefined} now={now} />;
 	const guess = reasons.find(({ basis }) => basis === "inferred");
 	return <>
-		{whatWasSaid(change, options).map(({ label, quotes, source }) => <div key={source.id} className="cw-said cw-one"><Heading>{label}</Heading>{quotes.map((quote) => words(quote, source))}</div>)}
-		{turnedDown.length > 0 && <div className="cw-said"><Heading>What was turned down</Heading>{turnedDown.map((quote) => { const source = sources.find(({ id }) => id === quote.source); return source && words(quote, source); })}</div>}
+		{whatWasSaid(change, options).map(({ label, quotes, source }) => <div key={source.id} className="cw-said cw-one ph-no-capture"><Heading>{label}</Heading>{quotes.map((quote) => words(quote, source, quotes))}</div>)}
+		{turnedDown.length > 0 && <div className="cw-said ph-no-capture"><Heading>What was turned down</Heading>{turnedDown.map((quote) => { const source = sources.find(({ id }) => id === quote.source); return source && words(quote, source); })}</div>}
 		{guess && <p className="cw-guess"><CodeProse text={guess.text} /> <em className="cs-guess" title="Nobody wrote this. It is what the change itself suggests.">Keating’s guess</em></p>}
 	</>;
 }

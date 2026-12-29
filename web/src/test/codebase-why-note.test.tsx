@@ -86,6 +86,10 @@ describe("the note beside the code", () => {
 			"Why it changed since 3", "Cache the settings", "What was asked for", REQUEST, "Asked of Claude Code", "The commit message says", "because nothing kept them", "2 other changes");
 		expect(markup).toContain(`href="https://github.com/acme/${repo.name}/blob/entire/checkpoints/v1/a3/b2c4d5e6f7/0/prompt.txt"`);
 		expect(markup).not.toContain("example.org");
+		// Analytics leaves out what stands in such an element, and nobody's words are anywhere else.
+		const captured = markup.split(/<div class="[^"]*\bph-no-capture"/).map((part, at) => at ? part.slice(part.indexOf("</div>")) : part).join("");
+		expect(words(captured)).toContain("Cache the settings");
+		for (const quote of [REQUEST, "People had to edit the code", "prompt.txt"]) expect(captured).not.toContain(quote);
 		expect(asked.filter((url) => url.startsWith("https://api.github.com/"))).toHaveLength(1);
 	});
 
@@ -128,6 +132,12 @@ describe("the top of a review", () => {
 		inOrder(top, "The problem it answers", "We lost four orders last night.", "tomas", "Orders vanish when the database restarts", "The pull request says", "so that a short outage does not lose any of them");
 		// Nothing is left but "Fixes #12", and that issue is on the page.
 		expect(rest).toBe("");
+	});
+
+	test("does not say the title of an issue twice when it is the problem", () => {
+		const { top } = review(change, [{ ...issue, body: "### Version\n\n2.1" }]);
+		inOrder(top, "The problem it answers", issue.title, "tomas", "issue #12", "The pull request says");
+		expect(top.split(issue.title)).toHaveLength(2);
 	});
 
 	test("folds the author's whole text away when some of it is quoted, and shows it when none of it is", () => {
