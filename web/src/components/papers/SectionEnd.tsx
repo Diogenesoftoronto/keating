@@ -27,9 +27,9 @@ function useReached(words: number, known: boolean, reached: () => void) {
 				latest.current();
 			}, Math.max(DWELL_MS, words / FASTEST * 60_000 - (performance.now() - pace.since)));
 		};
-		const observer = new IntersectionObserver(([entry]) => {
+		const observer = new IntersectionObserver((entries) => {
 			clearTimeout(timer);
-			if (entry!.isIntersecting) wait();
+			if (entries.at(-1)!.isIntersecting) wait();
 		});
 		observer.observe(end.current!);
 		return () => { clearTimeout(timer); observer.disconnect(); };
