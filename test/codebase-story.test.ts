@@ -1,7 +1,7 @@
 /** The story of a repository: read from git, told in one document, true to what was read. */
 import { describe, expect, test } from "bun:test";
 import fc from "fast-check";
-import { buildStory, buildStoryQuestions, buildStoryUnits, checkCitation, courseProblems, createGitLogParser, isStoryOf, parseGitLog, parseGitTags, stepAt, validateCodebaseStory, validateQuestionBank, type BuiltIndex, type CodebaseStory, type HistoryDiscussion, type RepositoryHistory } from "../shared/codebase/index.js";
+import { buildStory, buildStoryQuestions, buildStoryUnits, checkCitation, courseProblems, createGitLogParser, isStoryOf, parseGitLog, parseGitTags, stepAt, validateCodebaseStory, validateQuestionBank, type BuiltIndex, type CodebaseStory, type HistoryCommit, type HistoryDiscussion, type RepositoryHistory } from "../shared/codebase/index.js";
 import { cleanWords } from "../shared/codebase/plain.js";
 import { withoutReferences } from "../shared/codebase/story/text.js";
 import { COMMITS, FILES, gitLog, history, index, sha, TAGS } from "./fixtures/codebase/story-repository.js";
@@ -278,6 +278,13 @@ describe("a repository of which only a part was read", () => {
     expect(whole.pulse.all.slice(0, 7)).toEqual([2, 0, 0, 9, 0, 0, 20]);
     expect(whole.pulse.filesFrom).toBe(stepAt(whole.pulse, "2024-02-27T10:00:00Z"));
     expect(whole.eras[0]!.summary).toMatch(/^At least /);
+  });
+
+  test("gives every run of work an id of its own, also when one number stands on two commits", () => {
+    const landed = (at: number, day: string, title: string, path: string): HistoryCommit => ({ sha: String(at).repeat(40), message: `${title} (#7)\n\nJobs were lost, because nobody tried a second time.`, author: "Ada Writer", handle: null, coAuthors: [], date: `2025-${day}T10:00:00.000Z`, parents: at > 1 ? 1 : 0, files: [{ path, additions: 90, deletions: 10 }] });
+    const told = buildStory(built.index, built.files, { ...history(), releases: [], commits: [landed(2, "05-01", "Fix the reply to a shop", "src/server.ts"), landed(1, "02-05", "Fix jobs that are lost", "src/queue/store.ts")] });
+    expect(told.threads.map(({ id }) => id).sort()).toEqual(["thread-pull-7", "thread-pull-7-2"]);
+    expect(validateCodebaseStory(told)).toBe(true);
   });
 
   test("knows one name in two spellings, and two names that look alike", () => {

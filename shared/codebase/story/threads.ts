@@ -170,8 +170,12 @@ export function readThreads(material: Material, sources: Sources, noted: Readonl
     const title = [own, shortTitle(members.at(-1)!.title)].find((one) => !titles.has(one)) ?? shortTitle(latest.title);
     titles.add(title);
     const changes = members.map(({ discussion, commit }) => discussion ? sources.discussion(discussion) : sources.commit(commit!));
+    // One number can stand on several commits, as when a change is brought to another version or lands a second time.
+    const called = `thread-${latest.pull ? `pull-${latest.pull}` : latest.commit!.sha.slice(0, 12)}`;
+    let id = called;
+    for (let count = 2; threads.some((one) => one.id === id); count += 1) id = `${called}-${count}`;
     threads.push({
-      id: `thread-${latest.pull ? `pull-${latest.pull}` : latest.commit!.sha.slice(0, 12)}`, title, from: new Date(from).toISOString(), to: new Date(latest.time).toISOString(),
+      id, title, from: new Date(from).toISOString(), to: new Date(latest.time).toISOString(),
       open: !isAsleep(material) && (latest.time > to - 30 * DAY || members.some(isOffer)), people: makers.map(({ id }) => id), modules: partsOf(members, index), reasons, changes: [...new Set(changes)].slice(0, 40),
     });
   };
