@@ -44,11 +44,14 @@ function rig(settings: Partial<SoundSettings> = {}, { missing = () => false, ran
 			createOscillator: () => new Node(started), createBufferSource: () => new Node(started),
 			createBuffer: () => buffer(), decodeAudioData: async (data: { file: string }) => buffer(data.file),
 		};
-		contexts.push(context);
 		return context;
 	}
 	const player = createSoundPlayer({
-		createContext: () => createContext() as unknown as AudioContext,
+		createContext: () => {
+			const context = createContext();
+			contexts.push(context);
+			return context as unknown as AudioContext;
+		},
 		load: async (file) => {
 			loaded.push(file);
 			if (missing(file)) throw new Error("offline");
@@ -281,6 +284,17 @@ describe("going quiet", () => {
 		r.player.configure(DEFAULT_SOUND_SETTINGS);
 		expect(await r.hear(() => r.player.play("quiz.correct"))).toBeGreaterThan(0);
 		expect(r.contexts).toHaveLength(1);
+		expect(r.contexts[0].state).toBe("running");
+	});
+	test("sound that is off for a moment does not fall asleep under a cue that is still downloading", async () => {
+		const r = rig();
+		r.player.unlock();
+		await r.settle();
+		r.player.configure({ ...DEFAULT_SOUND_SETTINGS, muted: true });
+		r.player.configure(DEFAULT_SOUND_SETTINGS);
+		r.player.play("quiz.correct");
+		await r.advance(200);
+		expect(r.started.length).toBeGreaterThan(0);
 		expect(r.contexts[0].state).toBe("running");
 	});
 	test("a hidden page hears nothing, and what happened meanwhile is not played later", async () => {

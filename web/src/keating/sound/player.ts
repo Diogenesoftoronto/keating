@@ -227,7 +227,6 @@ export function createSoundPlayer(host: SoundHost, initial: SoundSettings): Soun
 		const until = Math.max(...cue.layers.map((layer) => sound(layer, at, layer.note !== undefined ? shift : (hasNotes ? 0 : shift) + spread(0.5), out)));
 		voices.push({ id, out, last, until });
 		makeWay(cue.category, at, until);
-		sleepAfterSilence();
 	}
 
 	function perform(id: CueId, cue: Cue, options: SoundCueOptions, patience: number): void {
@@ -239,6 +238,7 @@ export function createSoundPlayer(host: SoundHost, initial: SoundSettings): Soun
 			host.later(() => { if (rig) void warm("learning"); }, 1500);
 		}
 		asleep = false;
+		sleepAfterSilence();
 		if (context.state === "running" && names.every(isReady)) { start(id, cue, options); return; }
 		void Promise.all([
 			context.state === "running" ? undefined : context.resume(),
