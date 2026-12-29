@@ -16,19 +16,25 @@ The testing strategy follows an Antithesis-style mindset: prefer a small number 
 3. Benchmark scores stay bounded and interpretable.
    - each per-topic score stays within `[0, 100]`
    - confusion stays within `[0, 1]`
+   - whatever was not measured is unknown, never 0
 
-4. Evolution is monotone with respect to its acceptance rule.
-   - an accepted candidate must beat the current best overall score
-   - accepted candidates must not catastrophically degrade the weakest topic
-   - every candidate must carry an explicit gate decision report
+4. Only the two gates change teaching.
+   - a candidate is activated only when validation and holdout both pass, and both are verified again before it teaches
+   - a holdout is recorded as used before it is run
+   - `--force` skips the cooldown and nothing else
+   - `bench`, `evolve`, `prompt-evolve` and `improve` leave the active policy and the source prompts as they are
 
 5. The end-to-end artifact pipeline is durable.
    - scaffold -> plan -> map -> benchmark -> evolve -> prompt-evolve creates readable artifacts and persisted state
+   - a state file that cannot be read is kept, and two writers never lose each other's change
 
-6. Prompt evolution improves or preserves the selected teaching objectives.
-   - evolved prompt candidates are scored on voice, diagnosis, verification, retrieval, transfer, and structure
-   - the selected winner must beat alternatives under the pairwise preference rule
+6. Prompt evolution accepts only a higher score.
+   - revisions are scored on voice, diagnosis, verification, retrieval, transfer, and structure, all by the same scorer
+   - the winner must beat the alternatives under the pairwise preference rule and the prompt it started from
    - prompt evolution writes both a report and an evolved prompt snapshot
+
+7. Only the learner's own words describe the learner.
+   - attached files, quoted passages, quiz reports and imported context are never recalled, remembered or read as a reaction
 
 ## Test Forms
 
@@ -52,6 +58,7 @@ The testing strategy follows an Antithesis-style mindset: prefer a small number 
 - assert that prompt scoring rewards explicit learner voice, diagnosis, retrieval, verification, and transfer instructions
 - assert that the PROSPER-style selector prefers balanced multi-objective candidates over narrow ones
 - assert that `prompt-evolve` writes a report and evolved prompt snapshot without mutating the checked-in source prompt
+- assert that later runs repeat no instruction a prompt already has
 
 ## Future Antithesis Workload
 

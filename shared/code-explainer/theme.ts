@@ -102,6 +102,20 @@ ${colours}
 .guide{position:absolute;width:2px;background:var(--faint)}
 .tag.added{color:var(--accent-dim)}.tag.changed{color:var(--changed)}.tag.removed{color:var(--removed)}
 .row.gone .name{text-decoration:line-through}
+.map>.bar p{position:absolute}
+.level{position:absolute;top:0;left:0;visibility:hidden;opacity:0;transform-origin:0 0}
+.level .ground{fill:var(--paper)}
+.level text{font-family:${mono};fill:var(--ink)}
+.level .name{font-weight:700}
+.level .detail{fill:var(--soft)}
+.level .box{fill:var(--card);stroke:var(--rule);stroke-width:3}
+.level .on{opacity:0}
+.level .box-on{fill:var(--wash);stroke:var(--accent-dim);stroke-width:5}
+.level .shade-on{fill:var(--shade-on)}
+.level .link{fill:none;stroke:var(--soft);stroke-width:2.5}
+.level marker path{fill:var(--soft)}
+.small rect,.small path{fill:var(--paper);stroke:var(--soft);stroke-width:1.5;vector-effect:non-scaling-stroke}
+.small path{fill:none}
 .flow{position:absolute;overflow:visible}
 .flow text{font-family:${mono};fill:var(--ink)}
 .flow .detail{fill:var(--soft)}

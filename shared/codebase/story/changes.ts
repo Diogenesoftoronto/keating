@@ -210,18 +210,21 @@ function mainKind(parts: ReadonlyArray<{ kind: StoryReasonKind | null; lines: nu
  * many lines each change added and removed, and lets every removal take an equal
  * share of all the lines that were there.
  */
-function survivors({ index, commits, today }: Material): { lines: Array<Array<number | undefined>>; share: number[] } {
+function survivors({ index, commits, read, today }: Material): { lines: Array<Array<number | undefined>>; share: number[] } {
   const lines = commits.map(({ files = [] }) => new Array<number | undefined>(files.length));
   const share = new Array<number>(commits.length).fill(0);
   const weights = new Map(index.files.map(({ path, category, rank, lines: count }) => [path, { count, weight: (category === "source" ? 1 : 0.25) * (0.5 + Math.min(1.5, rank * index.files.length / 2_000_000)) }]));
   const total = [...weights.values()].reduce((sum, { count, weight }) => sum + count * weight, 0) || 1;
   const running = new Map<string, { size: number; kept: number; parts: Array<{ commit: number; file: number; added: number; kept: number }> }>();
   for (let commit = commits.length - 1; commit >= 0; commit -= 1) {
+    const { isRoutine } = read[commit]!;
     commits[commit]!.files?.forEach(({ additions, deletions }, file) => {
       const name = today[commit]![file];
       if (name == null) return;
       const state = running.get(name) ?? { size: 0, kept: 1, parts: [] };
       running.set(name, state);
+      // A line that a formatter wrote anew is still the work of whoever wrote it.
+      if (isRoutine && state.size > 0 && deletions > 0 && Math.abs(additions - deletions) <= Math.max(2, deletions * 0.15)) { state.size = Math.max(0, state.size + additions - deletions); return; }
       const left = state.size > 0 ? Math.max(0, 1 - deletions / state.size) : 1;
       if (left <= 0.001) { state.parts = []; state.kept = 1; } else state.kept *= left;
       state.size = Math.max(0, state.size - deletions) + additions;

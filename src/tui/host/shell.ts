@@ -13,8 +13,10 @@
  * the way `home-screen.ts` is built: a class that owns its renderables under one
  * `root`, lays itself out from a `TuiPage`, and reports choices through a
  * callback. Mount its root here beside `home`, let `HostView.showSurface` decide
- * when it is up, and put what its choices do in a flow under `flows/`. Nothing
- * else in the host needs to know about it.
+ * when it is up, and put what its choices do in a flow under `flows/`. Start a
+ * flow with `inBackground`, because the learner may leave while it is at work.
+ * To put it in the palette and behind a slash, add a row to `TUI_COMMANDS` and
+ * a case to `runCommand`. Nothing else in the host needs to know about it.
  */
 import { BoxRenderable, TextRenderable, type CliRenderer, type ScrollBoxRenderable } from "@opentui/core";
 import { CelebrationLayer } from "../celebration-layer.js";

@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
 import {
-	authorsWords, FORGES, isForge, isSilent, isTold, readMessage, saysMore, targetOf, whatWasSaid, whyReview,
-	type IndexedFile, type LocatedRepo, type RepoChange, type SaidOptions, type StoryQuote, type StorySource, type WhyChange,
+	asShown, authorsWords, FORGES, isForge, isSilent, isTold, readMessage, saysMore, targetOf, whatWasSaid, whyReview,
+	type IndexedFile, type LocatedRepo, type RepoChange, type CutQuote, type SaidOptions, type StorySource, type WhyChange,
 } from "../../../../shared/codebase/index.js";
 import { KeatingGlyph } from "../../design-system/glyphs";
 import { Button } from "../../design-system/kit";
@@ -36,22 +36,27 @@ function spans(ranges: readonly Lines[]): string {
 
 const sentence = (text: string) => text.charAt(0).toUpperCase() + text.slice(1);
 
-/** Where some words stand, as a link to them is called. A title is worth showing only when it is not the one above the words. */
-function sourceName({ kind, id, title }: StorySource): string {
+/** Where some words stand, as a link to them is called. A title is worth showing only when it does not stand above the words already, or is what is quoted. */
+function sourceName({ kind, id, title }: StorySource, quotes: readonly CutQuote[]): string {
 	const name = id.slice(id.indexOf(":") + 1);
-	return kind === "commit" ? `commit ${name.slice(0, 7)}` : kind === "pull" ? /^\d+$/.test(name) ? `#${name}` : name.slice(0, 7) : title;
+	if (kind === "commit") return `commit ${name.slice(0, 7)}`;
+	if (kind === "pull") return /^\d+$/.test(name) ? `#${name}` : name.slice(0, 7);
+	return kind === "issue" && quotes.some(({ text }) => title.includes(text)) ? `issue #${name}` : title;
 }
 
-/** What people wrote about why a change was made, each under a name that says where it stands. A guess is marked as one. `known` is the source whose writer and date stand right above. */
+/**
+ * What people wrote about why a change was made, each under a name that says where it stands. A guess is marked as one.
+ * `known` is the source whose writer and date stand right above. `ph-no-capture` keeps the words and their addresses out of analytics.
+ */
 function Voices({ change, options, known, heading: Heading = "h5" }: { change: WhyChange; options?: SaidOptions; known?: string; heading?: "h3" | "h5" }) {
 	const { now } = useDesk();
 	const { sources, turnedDown, reasons } = change;
-	const words = (quote: StoryQuote, source: StorySource) => <WrittenWords key={quote.text} text={quote.text} title={sourceName(source)} url={source.url}
+	const words = (quote: CutQuote, source: StorySource, quotes: readonly CutQuote[] = [quote]) => <WrittenWords key={quote.text} text={asShown(quote)} title={sourceName(source, quotes)} url={source.url}
 		date={source.id === known ? null : source.date} by={source.id === known ? undefined : source.by ?? undefined} now={now} />;
 	const guess = reasons.find(({ basis }) => basis === "inferred");
 	return <>
-		{whatWasSaid(change, options).map(({ label, quotes, source }) => <div key={source.id} className="cw-said cw-one"><Heading>{label}</Heading>{quotes.map((quote) => words(quote, source))}</div>)}
-		{turnedDown.length > 0 && <div className="cw-said"><Heading>What was turned down</Heading>{turnedDown.map((quote) => { const source = sources.find(({ id }) => id === quote.source); return source && words(quote, source); })}</div>}
+		{whatWasSaid(change, options).map(({ label, quotes, source }) => <div key={source.id} className="cw-said cw-one ph-no-capture"><Heading>{label}</Heading>{quotes.map((quote) => words(quote, source, quotes))}</div>)}
+		{turnedDown.length > 0 && <div className="cw-said ph-no-capture"><Heading>What was turned down</Heading>{turnedDown.map((quote) => { const source = sources.find(({ id }) => id === quote.source); return source && words(quote, source); })}</div>}
 		{guess && <p className="cw-guess"><CodeProse text={guess.text} /> <em className="cs-guess" title="Nobody wrote this. It is what the change itself suggests.">Keating’s guess</em></p>}
 	</>;
 }
@@ -161,15 +166,15 @@ function FilePart({ history, path, isAside }: { history: CodeHistory; path: stri
 	const [isWhole, setWhole] = useState(false);
 	const known = history.file(path);
 	if (!known) return <Ask work={() => history.readFile(path, { toFirst: true })}>Why is this file here?</Ask>;
-	const { first, since, unread, unasked } = known;
+	const { first, since, times, unread, unasked } = known;
 	const told = since.filter(isTold);
 	const silent = since.filter((change) => !isTold(change));
 	return <>
 		<section><h4>Why this file is here</h4>
 			{first ? <ol className="cw-changes"><Change history={history} change={first} /></ol> : <Ask quiet work={() => history.readFirst(path)}>Find the change it came with</Ask>}
-			{first && !since.length && !unread && <p className="cb-faint">It has not changed since.</p>}
+			{first && !times && !unread && <p className="cb-faint">It has not changed since.</p>}
 		</section>
-		{since.length > 0 && <details key={String(isAside)} open={!isAside} className="cw-since"><summary><h4>Why it changed since <span>{unread ? `latest ${since.length}` : since.length}</span></h4></summary><div>
+		{since.length > 0 && <details key={String(isAside)} open={!isAside} className="cw-since"><summary><h4>Why it changed since <span>{unread ? `latest ${times}` : times}</span></h4></summary><div>
 			{told.length > 0 ? <ol className="cw-changes">{(isWhole ? told : told.slice(0, SHOWN)).map((change) => <Change key={change.commit.sha} history={history} change={change} />)}</ol>
 				: <p className="cw-silence">Keating found no reason in what was written about {since.length > 1 ? "these" : "this one"}.</p>}
 			{!isWhole && told.length > SHOWN && <div className="cw-ask"><button type="button" className="cb-link" onClick={() => setWhole(true)}>Show {told.length - SHOWN} more with a reason</button></div>}
@@ -213,7 +218,7 @@ export function ReviewWhy({ change, why }: { change: RepoChange; why: WhyChange 
 	// What is proposed can come without the messages of its commits, and those may say why.
 	const isRead = change.kind === "commit" || change.commits !== undefined;
 	return <div className="cw cw-review">
-		<Voices change={why} heading="h3" options={{ problemFirst: true, ...(proposal ? { proposal } : {}) }} known={change.kind === "commit" ? `commit:${change.to}` : undefined} />
+		<Voices change={why} heading="h3" options={{ problemFirst: true, ...(proposal ? { proposal } : {}) }} />
 		{isSilent(why) && why.isBare && !why.reasons.length && isRead && <p className="cw-silence">Nobody wrote down why this was done.</p>}
 	</div>;
 }

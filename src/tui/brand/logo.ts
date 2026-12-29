@@ -63,7 +63,7 @@ function fitCells(variant: LogoVariant, maxWidth: number, maxHeight: number): { 
 }
 
 /** One-line brand label for boxes with no room to draw. */
-export function keatingLabel(glyphMode: TerminalGlyphMode): string {
+function keatingLabel(glyphMode: TerminalGlyphMode): string {
   return glyphMode === "ascii" ? "KEATING" : "◆ KEATING";
 }
 

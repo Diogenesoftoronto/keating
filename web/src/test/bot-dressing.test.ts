@@ -103,6 +103,16 @@ test("a metal gathers the light that satin spreads", () => {
   expect(metal.toSorted((a, b) => a - b)).toEqual(metal);
 });
 
+test("a metal keeps its own hue however hard the light falls", () => {
+  // Gold, brass and copper all run from red to yellow.
+  const hue = ([r, g, b]: Iterable<number>) => 60 * (g! - b!) / (r! - b!);
+  for (const { id, color } of COSMETICS.filter(({ finish }) => finish === "metal")) for (const light of [0.8, 1, 1.06, 1.12]) {
+    const data = new Uint8ClampedArray([...STOCK.housing.map(value => value * light), 255]), metal = parseColor(color!);
+    paintSheet({ data, width: 1, height: 1 }, Uint8Array.of(PART.body), { ...plain, housing: { color: metal, finish: FINISHES.metal } });
+    expect({ id, light, kept: Math.abs(hue(data) - hue(metal)) < 2 }).toEqual({ id, light, kept: true });
+  }
+});
+
 test("paint and faces never change his shape", async () => {
   // One of each kind: standing, side on, holding something, upside down, asleep and a head crop.
   await Promise.all(["body-idle", "body-walking", "body-trophy", "body-flipping", "body-sleeping", "head-speaking"].map(async name => {

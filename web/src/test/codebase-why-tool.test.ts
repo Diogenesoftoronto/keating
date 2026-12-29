@@ -5,10 +5,12 @@ import type { RepoChange, WhyCommit, WhyReader } from "../../../shared/codebase/
 import { TOOL_REGISTRATION_ORDER } from "../keating/browser-tools";
 import { createHistory } from "../keating/codebase/history";
 import { createNavigator } from "../keating/codebase/navigate";
+import { emptyProgress } from "../keating/codebase/progress";
 import { resetCodebaseStore } from "../keating/codebase/store";
+import { TUTOR_TOOLS, tutorPrompt, tutorTools, type TutorHost } from "../keating/codebase/tutor";
 import { createWhyTool, type WhyHost } from "../keating/codebase/why-tool";
 import { classifyTool } from "../keating/security/policy";
-import { INDEX, TEXTS } from "./fixtures/codebase";
+import { BANK, INDEX, TEXTS, TOUR } from "./fixtures/codebase";
 import { commit, FILE, id, ISSUE, reader, RECORD, REPO, REQUEST } from "./fixtures/codebase-history";
 
 /** What the tutor is told when it asks why code is there. Everybody here is made up. */
@@ -132,4 +134,21 @@ test("it needs a path that is there, and reads only what is public", async () =>
 	await expect(tutor(COMMITS, { commits: async () => { throw new Error("GitHub's request limit is used up for now."); } }).ask({ path: FILE })).rejects.toThrow("limit is used up");
 	expect(classifyTool("why_code")).toMatchObject({ known: true, risk: "informational" });
 	expect(TOOL_REGISTRATION_ORDER).toContain("why_code");
+});
+
+test("the tutor has it, and is told how to use it, where something can be looked up", async () => {
+	const nothing = () => {};
+	const host = (more: Partial<TutorHost> = {}): TutorHost => ({
+		navigator: createNavigator(INDEX), tour: TOUR, questions: BANK, texts: { peek: (path: string) => TEXTS[path], read: async (path: string) => TEXTS[path]! } as TutorHost["texts"],
+		progress: () => emptyProgress("acme/serve", INDEX.repo.sha, 1), sight: () => ({ view: "files" }), show: nothing, practise: () => [], ...more,
+	});
+	const names = (one: TutorHost) => tutorTools(one).map(({ name }) => name);
+	const known = host({ history: createHistory(REPO, reader(COMMITS, { text }).reader) });
+	expect(names(known)).toContain("why_code");
+	expect(tutorPrompt(known, "guide")).toContain("Ask why_code");
+	expect(names(host())).not.toContain("why_code");
+	expect(tutorPrompt(host(), "guide")).not.toContain("why_code");
+	for (const name of names(known)) expect(TUTOR_TOOLS as readonly string[]).toContain(name);
+	const answer = await tutorTools(known).find(({ name }) => name === "why_code")!.execute("call", { path: FILE, start_line: 10, end_line: 12 });
+	expect((answer.content[0] as { text: string }).text).toContain(REQUEST);
 });

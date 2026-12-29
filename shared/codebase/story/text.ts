@@ -6,6 +6,7 @@
 import { clip } from "../analyse/source-text.js";
 import { normaliseNewlines } from "../hash.js";
 import { ADDRESS_REMOVED, cleanWords, KEY_REMOVED, plainText, redact } from "../plain.js";
+import { DOING } from "./cues.js";
 
 /** Most of one message, description or document that is looked at. */
 export const MAX_READ = 24_000;
@@ -48,7 +49,7 @@ function decodeSafely(text: string): string {
 /** One line of a stranger's words, for a title or a name: no hidden characters, addresses or keys. */
 export function plainLine(raw: string, max = MAX_TITLE): string {
   const first = plainText(raw.slice(0, MAX_READ)).replace(/<!--[\s\S]*?(?:-->|$)/g, " ").normalize("NFC").trim().split("\n")[0]!;
-  return clip(withoutPrivate(first).replace(/\s+/g, " ").trim(), max);
+  return clip(withoutPrivate(first.replace(/\s+/g, " ").slice(0, 2000)).replace(/\s+/g, " ").trim(), max);
 }
 
 export interface Sentence {
@@ -85,25 +86,28 @@ const ABBREVIATION = /(?:\b(?:e\.g|i\.e|etc|vs|cf|approx|incl|resp|esp|Dr|Mr|Mrs
 /**
  * The sentences of a text that a person could be quoted with, in order. Code,
  * tables, forms, trailers, headings and what others said (`> …`) are left out.
+ * In the text of a list item, whose lines after the first stand further in,
+ * those lines belong to it and are no code.
  */
-export function sentencesOf(text: string): Sentence[] {
+export function sentencesOf(text: string, isInItem = false): Sentence[] {
   const found: Sentence[] = [];
   let paragraph = 0;
   let section = "";
   let fence = "";
-  let open: { start: number; end: number; indent: number; isLate: boolean } | null = null;
+  /** `depth`: how far in the words of a list item begin; 0 for a paragraph. */
+  let open: { start: number; end: number; depth: number; isListed: boolean; isLate: boolean } | null = null;
   /** The line just above was left out, and no empty line stands between. */
   let isBelow = false;
   const close = (isGoingOn = false) => {
     if (!open) return;
-    const { start, end, indent, isLate } = open;
+    const { start, end, isListed, isLate } = open;
     open = null;
     paragraph += 1;
     const pieces = splitSentences(text.slice(start, end));
     pieces.forEach(([from, to], position) => {
       const said = text.slice(start + from, start + to);
-      const isCut = (isLate && position === 0 && /^[\p{Ll}\d]/u.test(said)) || (position === pieces.length - 1 && (LEFT_OPEN.test(said) || (isGoingOn && !/[.!?:…]["')\]”’*_]*$/.test(said))));
-      found.push({ text: said, start: start + from, end: start + to, paragraph, section, isItem: indent > 0, isCut });
+      const isCut = (isLate && position === 0 && /^[\p{Ll}\d]/u.test(said) && !HAS_SUBJECT.test(said)) || (position === pieces.length - 1 && (LEFT_OPEN.test(said) || (isGoingOn && !/[.!?:…]["')\]”’*_]*$/.test(said) && !(/,$/.test(said) && !/^(?:if|when|while|because|since|as|after|before|for)\b/i.test(said)))));
+      found.push({ text: said, start: start + from, end: start + to, paragraph, section, isItem: isListed, isCut });
     });
   };
   const lines = text.split("\n");
@@ -124,22 +128,25 @@ export function sentencesOf(text: string): Sentence[] {
     const item = ITEM.exec(line);
     const indent = /^\s*/.exec(line)![0].length;
     // Indented text is an example, unless it carries on a list item.
-    const isCode = indent >= 4 && !item && !(open && (open as { indent: number }).indent > 0);
+    const isCode = indent >= (isInItem ? 8 : 4) && !item && !(open && (open as { depth: number }).depth > 0);
     const isReference = TRAILER.test(trimmed) || REFERENCE.test(trimmed.replace(/^(?:[-*+•]|\d+[.)])\s+/, ""));
     if (isCode || isReference || CHECKBOX.test(line) || NOT_PROSE.test(trimmed)) { close(!isReference); isBelow = true; continue; }
     if (!item && open && isBreak(lines, at)) close();
     if (item) {
       close();
-      open = { start: start + item[0].length, end: start + line.trimEnd().length, indent: indent + 1, isLate: false };
+      open = { start: start + item[0].length, end: start + line.trimEnd().length, depth: item[0].length, isListed: true, isLate: false };
     } else if (open) (open as { end: number }).end = start + line.trimEnd().length;
-    else open = { start: start + indent, end: start + line.trimEnd().length, indent: 0, isLate: wasBelow };
+    else open = { start: start + indent, end: start + line.trimEnd().length, depth: isInItem ? 1 : 0, isListed: false, isLate: wasBelow };
   }
   close();
   return found;
 }
 
+/** After an example, a line in lower case goes on with the sentence before it, unless it is a clause of its own: "we must be careful not to …". */
+const HAS_SUBJECT = /^(?:we|it|you|i|they|this|that|these|there|the|an?)\b/;
+
 /** Ends on a word or a mark that something has to follow. */
-const LEFT_OPEN = /(?:[(–—-]|\b(?:and|or|the|an?|of|to|in|for|with|that|by|via|from|as|if|when|is|are|than|then|such as|like|e\.g\.?|i\.e\.?))[,:]?$/i;
+const LEFT_OPEN = /(?:[(–—-]|\b(?:and|or|but|the|an?|of|to|into|in|on|at|for|with|that|which|where|by|via|from|as|if|when|while|because|since|so|is|are|was|were|not|than|then|such as|like|e\.g\.?|i\.e\.?))[,:]?$/i;
 
 /** Whether the first line after a gap is an example that belongs to the words before it. */
 function isExample(lines: readonly string[], at: number): boolean {
@@ -147,18 +154,27 @@ function isExample(lines: readonly string[], at: number): boolean {
   return false;
 }
 
+/** A note of its own begins with what was done, or with a capital letter. */
+const NEW_NOTE = new RegExp(`^(?:[\\p{Lu}\\d]|(?:${DOING})\\b)`, "u");
+const GOES_ON = /^(?:on|in|at|of|to|for|with|and|or|but|that|which|when|if|because|so|from|by|as|the|an?|is|are|was|were|be|it|its|this|than|then|into|not)\b/i;
+
 /** Whether a line ends early on purpose: the first word of the next one would have fitted, so what follows is a new note and not the same sentence. */
 function isBreak(lines: readonly string[], at: number): boolean {
   const above = lines[at - 1]!.trimEnd();
+  const next = lines[at]!.trim();
   if (/(?:[,(–—-]|\b(?:and|or|the|an?|of|to|in|for|with|that|by|on|is|are|as|from))$/i.test(above)) return false;
   let [from, to] = [at - 1, at];
   while (from > 0 && lines[from - 1]!.trim() && at - from < 40) from -= 1;
   while (to + 1 < lines.length && lines[to + 1]!.trim() && to - at < 40) to += 1;
   const block = lines.slice(from, to + 1).map((line) => line.trimEnd());
-  const widest = Math.min(100, Math.max(...block.map((line) => line.length)));
+  // An address cannot be broken, so a line with one says nothing about how wide the text was meant to be.
+  const widest = Math.min(100, Math.max(0, ...block.filter((line) => !/https?:/.test(line)).map((line) => line.length)));
+  // Text broken to a width fills every line but the last.
+  const isFilled = above.length >= 60 || block.slice(0, -1).every((line) => line.length >= widest - 16);
+  if (isFilled && !NEW_NOTE.test(next)) return false;
   // Notes put one below the other: short lines, none of which ends or goes on like a sentence.
-  if (widest < 64 && !block.some((line) => /[.,;:!?]$/.test(line)) && !/^\s*(?:on|in|at|of|to|for|with|and|or|but|that|which|when|if|because|so|from|by|as|the|an?|is|are|was|were|be|it|its|this|than|then|into|not)\b/i.test(lines[at]!)) return true;
-  return above.length + 1 + (/^\s*(\S+)/.exec(lines[at]!)?.[1]?.length ?? 0) <= Math.max(42, widest - 14);
+  if (widest < 64 && !block.some((line) => /[.,;:!?]$/.test(line)) && !GOES_ON.test(next)) return true;
+  return above.length + 1 + (/^\S+/.exec(next)?.[0].length ?? 0) <= Math.max(42, widest - 14);
 }
 
 const CLOSES: Readonly<Record<string, string>> = { ")": "(", "]": "[", "}": "{", "”": "“", "»": "«" };
@@ -237,7 +253,10 @@ export function readability(sentence: string): number {
 }
 
 /** Words that only make sense after the sentence before them. */
-const LEANS_BACK = /^(?:[-–—]\s*)?(?:(?:if|when|since|because|although|though|while|unless|until|once|as) (?:it|this|that|they|these|those|so|not)|th(?:is|at|ese|ose)|its?|they|their|so|thus|therefore|hence|otherwise|but|however|instead|also|then|here|such|and|or|nor|yet|as (?:a result|such)|because of (?:this|that|it)|for (?:this|that) reason|in (?:that|this|these|those) cases?|in either case|either way|which|whereas|both|neither|doing so|again|likewise|similarly|consequently|additionally|furthermore|moreover)\b/i;
+const LEANS_BACK = /^(?:[-–—]\s*)?(?:(?:if|when|since|because|although|though|while|unless|until|once|as) (?:it|this|that|they|these|those|so|not)|th(?:is|at|ese|ose)|its?|they|their|so|thus|therefore|hence|otherwise|but|however|instead|also|then|here|such|and|or|nor|yet|as (?:a result|such)|because of (?:this|that|it)|for (?:this|that) reason|in (?:that|this|these|those|such) \w+|in either case|either way|which|whereas|both|neither|doing so|again|likewise|similarly|consequently|additionally|furthermore|moreover|still|even so|in part|partly|mainly|mostly|in particular|namely|the (?:latter|former|other)|(?:i|we) (?:want|need|did|do|added?|made|like|think|chose) (?:this|that|it|so))\b/i;
+
+/** These begin a paragraph as well, and still speak of the end of the one before. */
+const POINTS_UP = /^this (?:is because|is why|means|way|was because|happen(?:s|ed) (?:because|when|since))\b/i;
 
 /** A paragraph this short is quoted whole: its sentences explain each other. */
 const SHORT_PARAGRAPH = 240;
@@ -257,7 +276,7 @@ export function quoteAround(text: string, sentences: readonly Sentence[], at: nu
     if (!holdsPrivate(whole) && isWhole(whole)) return whole;
   }
   const before = sentences[at - 1];
-  if (LEANS_BACK.test(sentence.text) && before?.paragraph === sentence.paragraph && !before.isCut && sentence.end - before.start <= MAX_QUOTE) {
+  if (before && belongTo(before, sentence) && !before.isCut && sentence.end - before.start <= MAX_QUOTE && !/[^\s]/.test(text.slice(before.end, sentence.start))) {
     const both = text.slice(before.start, sentence.end);
     if (!both.includes(GAP) && !holdsPrivate(both) && isWhole(both)) return withoutEnd(both);
   }
@@ -265,13 +284,34 @@ export function quoteAround(text: string, sentences: readonly Sentence[], at: nu
   return alone && withoutEnd(alone);
 }
 
+/** As much of the beginning of a text as fits, up to the end of a sentence, when all of it can be quoted. Null when the first sentence already cannot. */
+export function openingOf(text: string, sentences: readonly Sentence[], most: number): string | null {
+  const [first] = sentences;
+  if (!first || first.isCut || readability(first.text) < 0.4) return null;
+  let end = first.end;
+  for (const next of sentences.slice(1)) {
+    // Nothing but space, or the mark of a list item, may lie between what is quoted.
+    if (next.isCut || next.section !== first.section || next.end - first.start > most || readability(next.text) < 0.4 || !/^\s*(?:(?:[-*+•]|\d{1,3}[.)])\s+)?$/.test(text.slice(end, next.start))) break;
+    end = next.end;
+  }
+  // A line that announces a list says nothing without it.
+  const quote = text.slice(first.start, end);
+  return quote.length <= MAX_QUOTE && isWhole(quote) && !holdsPrivate(quote) ? withoutEnd(quote) : fitQuote(first.text);
+}
+
 /** A colon or a comma at the end promises something that the quote does not show. */
 const withoutEnd = (text: string) => text.replace(/\s*[:,;–—-]+$/, "");
 
-/** Whether a sentence cannot be understood without the one before it, which stands in the same paragraph and is not in the quote. */
+/** Whether a sentence cannot be understood without the one before it. */
+function belongTo(before: Sentence, { text, paragraph, section }: Sentence): boolean {
+  const start = text.slice(0, 80).replace(/\s+/g, " ");
+  return (LEANS_BACK.test(start) && before.paragraph === paragraph) || (POINTS_UP.test(start) && before.paragraph === paragraph - 1 && before.section === section);
+}
+
+/** Whether a quote leaves out the sentence before it, without which it cannot be understood. */
 export function isTornOff(quote: string, sentences: readonly Sentence[], at: number): boolean {
-  const before = sentences[at - 1];
-  return LEANS_BACK.test(quote) && before?.paragraph === sentences[at]?.paragraph && !quote.startsWith(before!.text.slice(0, 40));
+  const [before, sentence] = [sentences[at - 1], sentences[at]];
+  return before !== undefined && sentence !== undefined && belongTo(before, sentence) && !quote.startsWith(before.text.slice(0, 40));
 }
 
 /**
