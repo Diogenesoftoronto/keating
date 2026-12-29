@@ -208,13 +208,15 @@ export const CHECKED_ACTIVITY_KINDS = ["question", "arrange", "wire", "impact"] 
 /** Activities with one right answer, which are the ones a checkpoint may ask. */
 export type CheckedActivity = Extract<CodeActivity, { kind: typeof CHECKED_ACTIVITY_KINDS[number] }>;
 
-/** Why the code of a lesson is the way it is, from the record of the repository. A guess has no place here. */
+/** Something on record about the code of a lesson: a change, and why it was made. A guess has no place here. */
 export interface CourseReason {
-  /** One sentence in Keating's words. Markdown with code spans only. */
+  /** Which change it was and what it was for, in Keating's words. Markdown with code spans only. */
   text: string;
   basis: Exclude<StoryBasis, "inferred">;
   /** The words it rests on, copied exactly. Never empty. */
   quotes: QuestionQuote[];
+  /** The turning point of the story it comes from, for a page that can open it. */
+  moment?: string;
 }
 
 export interface CourseLesson {
