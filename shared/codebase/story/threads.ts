@@ -8,6 +8,7 @@ import { codeShare } from "./cues.js";
 import { shortTitle } from "./messages.js";
 import { reasonsOf } from "./moments.js";
 import type { Someone } from "./people.js";
+import { isTop } from "./places.js";
 import type { Note } from "./reasons.js";
 import { isSameQuote, type Sources } from "./sources.js";
 import { topics } from "./topics.js";
@@ -277,6 +278,6 @@ function placeOf(members: readonly Change[], recent: readonly Change[], code: Re
 function partsOf(members: readonly Change[], index: Material["index"]): string[] {
   const counts = new Map<number, number>();
   for (const { modules } of members) for (const module of modules.keys()) counts.set(module, (counts.get(module) ?? 0) + 1);
-  const listed = [...counts].map(([module, count]) => ({ module, count, order: index.modules[module]!.path === "." ? 2 : index.modules[module]!.kind === "source" ? 0 : 1 }));
+  const listed = [...counts].map(([module, count]) => ({ module, count, order: isTop(index, index.modules[module]!.path) ? 2 : index.modules[module]!.kind === "source" ? 0 : 1 }));
   return listed.filter(({ count }) => count >= members.length * 0.34).sort((a, b) => a.order - b.order || b.count - a.count || a.module - b.module).slice(0, 4).map(({ module }) => index.modules[module]!.path);
 }

@@ -10,10 +10,11 @@ import { readFile } from "node:fs/promises";
 import { resolve } from "node:path";
 
 import {
-  changeName, checkpointIds, createGitLogParser, FORGES, GIT_LOG_ARGUMENTS, GIT_TAG_ARGUMENTS, isForge, parseGitTags,
-  type CodebaseIndex, type CodebaseQuestion, type CodebaseStory, type HistoryCommit, type RepoIdentity, type RepoRef, type RepositoryHistory, type StoryChange, type StoryMoment, type StoryPerson, type StoryQuote, type StoryReason, type StoryRole, type StorySource,
+  changeName, checkpointIds, createGitLogParser, FORGES, GIT_LOG_ARGUMENTS, GIT_TAG_ARGUMENTS, isForge, parseGitTags, titleOfSubject,
+  type CodebaseIndex, type CodebaseQuestion, type CodebaseStory, type HistoryCommit, type RepoRef, type RepositoryHistory, type StoryChange, type StoryMoment, type StoryPerson, type StoryQuote, type StoryReason, type StoryRole, type StorySource, type StoryThread,
 } from "../../shared/codebase/index.js";
 import { commitGap, listed } from "../../shared/codebase/story/history.js";
+import { likeness } from "../../shared/codebase/story/topics.js";
 import { monthOf } from "../../shared/codebase/story/words.js";
 import type { Voice } from "./codebase.js";
 import { ROLES } from "./codebase-course.js";
@@ -40,26 +41,39 @@ export interface FolderHistoryOptions {
   onCommits?(count: number): void;
 }
 
-/** Everything git and Entire keep on this computer about how a folder came to be, and where the project is on a forge. */
-export async function readFolderHistory(folder: string, { ref = null, now, most = MOST_COMMITS, onCommits }: FolderHistoryOptions): Promise<{ history: RepositoryHistory; home: RepoRef | null }> {
+export interface FolderHistory {
+  /** Of the whole repository around the folder. `buildStory` narrows it to what the index covers. */
+  history: RepositoryHistory;
+  /** Where the project is on a forge. */
+  home: RepoRef | null;
+  /** The folder in its repository; "" for the top. */
+  subpath: string;
+}
+
+/** Everything git and Entire keep on this computer about how a folder came to be. */
+export async function readFolderHistory(folder: string, { ref = null, now, most = MOST_COMMITS, onCommits }: FolderHistoryOptions): Promise<FolderHistory> {
   const repository = await openRepository(resolve(folder)).catch((error: Error) => { throw /not a git repository/i.test(error.message) ? new Error(`${folder} is not in a git repository, so nothing is on record of how it came to be.`) : error; });
   const tip = ref === null ? repository.head : (await findCommit(folder, ref)).commit;
   if (!tip) throw new Error(`Nothing has been committed in ${folder} yet, so there is no story to tell.`);
-  const { root, home, run } = repository;
-  const [{ gitHub, commitUrl }, total, cutOff, isPartial, tags] = await Promise.all([
-    addressesIn(repository, tip), run(["rev-list", "--count", tip]).then(Number), cutOffIn(repository),
-    run(["config", "--get-regexp", "^remote\\..*\\.promisor$"]).then(Boolean, () => false),
+  const { root, prefix, home, run } = repository;
+  const subpath = prefix.replace(/\/$/, "");
+  const [{ gitHub, commitUrl }, isPartial, cutOff, tags] = await Promise.all([
+    addressesIn(repository, tip), run(["config", "--get-regexp", "^remote\\..*\\.promisor$"]).then(Boolean, () => false), cutOffIn(repository),
     run(GIT_TAG_ARGUMENTS.map((one) => one === "--merged=HEAD" ? `--merged=${tip}` : one)),
   ]);
-  // A partial clone would fetch every version of every file to say how much changed.
-  const log = (args: readonly string[], heard?: (count: number) => void) => readLog(root, [...isPartial ? GIT_LOG_ARGUMENTS.filter((one) => one !== "--numstat" && one !== "-M") : GIT_LOG_ARGUMENTS, ...args, tip], commitUrl, heard);
+  // A partial clone would fetch every version of every file to say how much changed. It still knows which commits changed the folder.
+  const isListed = isPartial && subpath !== "";
+  const wanted = [tip, ...isListed ? ["--", subpath] : []];
+  const total = Number(await run(["rev-list", "--count", ...wanted]));
+  const log = (args: readonly string[], heard?: (count: number) => void) => readLog(root, [...isPartial ? GIT_LOG_ARGUMENTS.filter((one) => one !== "--numstat" && one !== "-M") : GIT_LOG_ARGUMENTS, ...args, ...wanted], commitUrl, heard);
   const [commits, beginnings] = await Promise.all([log([`--max-count=${most}`], onCommits), total > most ? log([`--skip=${Math.max(most, total - FIRST_COMMITS)}`]) : []]);
   // Where a shallow clone was cut off, a commit looks as if it had made every file.
   for (const commit of commits) if (isPartial || cutOff.has(commit.sha)) delete commit.files;
-  const { sessions, missing } = await readRequests(repository, commits.filter(({ message }) => checkpointIds(message).length > 0).slice(0, MOST_RECORDS));
+  const isNear = ({ files }: HistoryCommit) => isListed || !subpath || files?.some(({ path, previousPath = "" }) => path.startsWith(prefix) || previousPath.startsWith(prefix));
+  const { sessions, missing } = await readRequests(repository, commits.filter((commit) => checkpointIds(commit.message).length > 0 && isNear(commit)).slice(0, MOST_RECORDS));
   const complete = !cutOff.size && commits.length === total;
-  return { home, history: {
-    commits, complete, ...(beginnings.length ? { beginnings } : {}), discussions: [], releases: parseGitTags(tags), sessions, readAt: new Date(now()).toISOString(),
+  return { home, subpath, history: {
+    commits, complete, ...(isListed ? { folder: subpath } : {}), ...(beginnings.length ? { beginnings } : {}), discussions: [], releases: parseGitTags(tags), sessions, readAt: new Date(now()).toISOString(),
     ...(gitHub ? { accounts: "https://github.com/" } : {}),
     gaps: [
       ...(complete ? [] : [commitGap({ latest: commits.length, first: beginnings.length, total: cutOff.size ? null : total })]),
@@ -80,7 +94,7 @@ async function cutOffIn({ root, run }: GitRepository): Promise<ReadonlySet<strin
 /** Takes in what git prints as it comes, because a long history is more than one text can hold. */
 function readLog(root: string, args: readonly string[], commitUrl: (sha: string) => string | null, heard?: (count: number) => void): Promise<HistoryCommit[]> {
   return new Promise((done, fail) => {
-    const child = spawn("git", ["-C", root, "--no-pager", ...args], { stdio: ["ignore", "pipe", "pipe"], windowsHide: true, env: { ...process.env, LC_ALL: "C", GIT_TERMINAL_PROMPT: "0", GIT_OPTIONAL_LOCKS: "0" } });
+    const child = spawn("git", ["-C", root, "--no-pager", "--literal-pathspecs", ...args], { stdio: ["ignore", "pipe", "pipe"], windowsHide: true, env: { ...process.env, LC_ALL: "C", GIT_TERMINAL_PROMPT: "0", GIT_OPTIONAL_LOCKS: "0" } });
     const parser = createGitLogParser({ commitUrl });
     let complaint = "";
     child.stdout.setEncoding("utf8").on("data", (chunk: string) => { parser.push(chunk); heard?.(parser.count); });
@@ -103,9 +117,9 @@ const monthsOf = (from: string, to: string) => { const [first, last] = [month(fr
 const counted = (count: number, one: string, many = `${one}s`) => `${count.toLocaleString("en-GB")} ${count === 1 ? one : many}`;
 
 /** What the story was read from, and how far back. */
-function reachOf({ coverage: { commits, pulls, issues, complete, from, to } }: CodebaseStory, kind: RepoIdentity["kind"]): string {
+function reachOf({ coverage: { commits, pulls, issues, complete, from, to } }: CodebaseStory, { kind, subpath }: CodebaseIndex["repo"]): string {
   const { change, changes } = FORGES[isForge(kind) ? kind : "github"];
-  const read = [counted(commits, "commit"), ...(pulls ? [counted(pulls, change, changes)] : []), ...(issues ? [counted(issues, "issue")] : [])];
+  const read = [`${counted(commits, "commit")}${subpath ? " to this folder" : ""}`, ...(pulls ? [counted(pulls, change, changes)] : []), ...(issues ? [counted(issues, "issue")] : [])];
   return `Read from ${listed(read)}${from && to ? `, ${month(from) === month(to) ? month(from) : `${month(from)} to ${month(to)}`}` : ""}${complete ? ", back to the first" : ""}.`;
 }
 
@@ -148,8 +162,8 @@ const LONGEST_QUOTE = 240;
 /** What was said, with "…" where a terminal has no room for the rest. */
 const inShort = (text: string) => text.length > LONGEST_QUOTE ? `${text.slice(0, Math.max(LONGEST_QUOTE / 2, text.lastIndexOf(" ", LONGEST_QUOTE)))} …` : text;
 
-export function tellStory(story: CodebaseStory, kind: RepoIdentity["kind"], { strong, wrap }: Voice): string[] {
-  const { repo, purpose, eras, moments, threads, direction, foundations, takingPart, coverage } = story;
+export function tellStory(story: CodebaseStory, repo: CodebaseIndex["repo"], { strong, wrap }: Voice): string[] {
+  const { purpose, eras, moments, threads, direction, foundations, takingPart, coverage } = story;
   const sources = new Map(story.sources.map((source) => [source.id, source]));
   const people = new Map(story.people.map((person) => [person.id, person.name]));
   const part = (title: string, lines: readonly string[]) => lines.length ? ["", strong(title), ...lines] : [];
@@ -162,6 +176,12 @@ export function tellStory(story: CodebaseStory, kind: RepoIdentity["kind"], { st
   const point = ({ title, date, problem, reasons, turnedDown }: StoryMoment) => {
     const reason = reasons.flatMap(({ quotes }) => quotes)[0];
     return [...item(`${month(date)}: ${title}`, "    "), ...(problem ? said(problem.text, "      ", "The problem: ") : reason ? said(reason.text, "      ") : turnedDown[0] ? said(turnedDown[0].text, "      ", "Turned down: ") : [])];
+  };
+  /** Of a run of changes that is called after one of them, only what was said of that one fits here, where no name stands beside a quote. */
+  const wordsFor = ({ title, changes, reasons }: StoryThread) => {
+    const isIts = (id: string) => likeness(sources.get(id)?.title ?? "", title) >= 0.6;
+    const quotes = reasons.flatMap((reason) => reason.quotes);
+    return (changes.some(isIts) ? quotes.find(({ source }) => isIts(source)) : quotes[0])?.text;
   };
   const each = Math.max(2, Math.ceil(LEAST_POINTS / Math.max(1, eras.length)));
   const chapters = eras.flatMap(({ from, to, title, summary, moments: ids }, at) => {
@@ -178,7 +198,7 @@ export function tellStory(story: CodebaseStory, kind: RepoIdentity["kind"], { st
   const now = threads.some(({ open }) => open) ? threads.filter(({ open }) => open) : threads.slice(0, 2);
 
   return [
-    strong(`The story of ${repo.name}`), ...wrap(reachOf(story, kind)),
+    strong(`The story of ${titleOfSubject(repo)}`), ...wrap(reachOf(story, repo)),
     ...part("Why it exists", purpose.flatMap(({ text }) => said(text, "  "))),
     ...part("How it got here", chapters),
     ...part("Who makes it", [
@@ -188,7 +208,7 @@ export function tellStory(story: CodebaseStory, kind: RepoIdentity["kind"], { st
     ]),
     ...part("What is happening now", [
       ...direction.parts.flatMap(({ module, text }) => item(`${module === "." ? "The top folder" : module}: ${text}`)),
-      ...now.slice(0, SHOWN.threads).flatMap(({ title, from, to, open, reasons }) => { const reason = reasons.flatMap(({ quotes }) => quotes)[0]; return [...item(`${title}, ${open ? "since" : "finished in"} ${month(open ? from : to)}`), ...(reason ? said(reason.text, "    ") : [])]; }),
+      ...now.slice(0, SHOWN.threads).flatMap((thread) => { const { title, from, to, open } = thread; const reason = wordsFor(thread); return [...item(`${title}, ${open ? "since" : "finished in"} ${month(open ? from : to)}`), ...(reason ? said(reason, "    ") : [])]; }),
     ]),
     ...part("What comes next", [
       ...direction.planned.flatMap(({ text }) => said(text, "  ")),
@@ -253,8 +273,8 @@ export function storyToMarkdown(story: CodebaseStory, { repo }: Pick<CodebaseInd
   const inChapters = new Set(eras.flatMap(({ moments: ids }) => ids));
 
   return page([
-    `# The story of ${code(repo.name)}`,
-    `${repo.dirty ? "The files as they were when this was written, with changes that were not committed." : `Commit \`${shortId(repo.sha)}\`${repo.committedAt ? ` of ${dayOf(repo.committedAt)}` : ""}.`} ${reachOf(story, repo.kind)} Put together on ${dayOf(readAt)}.`,
+    `# The story of ${repo.subpath ? `${code(repo.subpath)} in ` : ""}${code(repo.name)}`,
+    `${repo.dirty ? "The files as they were when this was written, with changes that were not committed." : `Commit \`${shortId(repo.sha)}\`${repo.committedAt ? ` of ${dayOf(repo.committedAt)}` : ""}.`} ${reachOf(story, repo)} Put together on ${dayOf(readAt)}.`,
     "The words in quote marks were written by the people who were there, and under each of them stands where. The rest is Keating's. Where it found no reason in what they wrote, it says what the change itself suggests, and calls that a guess.",
     ...(purpose.length ? ["## Why it exists", ...purpose.map(quote)] : []),
     ...(eras.length || moments.length ? ["## How it got here"] : []),

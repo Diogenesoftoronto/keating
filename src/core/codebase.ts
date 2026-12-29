@@ -5,7 +5,7 @@ import { join, relative, resolve } from "node:path";
 
 import {
   buildChangeQuestions, buildChangeWalkthrough, buildCodebaseIndex, buildCourse, buildQuestions, buildStory, buildStoryQuestions, buildStoryUnits, buildTour, changeName, courseLessons, createHistoryReader, createRepoSource, findCourseChange, FORGES, forgeLink, isCommitName,
-  isForge, isStoryOf, parseRepoRef, plainText, QUESTION_DIFFICULTIES, repoAddress, RepoSourceError, searchCodebase, studyTime, titleOf, validateCodebaseIndex, validateCodebaseStory, withChange,
+  isForge, isStoryOf, parseRepoRef, plainText, QUESTION_DIFFICULTIES, repoAddress, RepoSourceError, searchCodebase, studyTime, titleOf, titleOfSubject, validateCodebaseIndex, validateCodebaseStory, withChange,
   type BuiltIndex, type ChangeFacts, type ChangeSource, type ChangeWalkthrough, type CodebaseCourse, type CodebaseIndex, type CodebaseStory, type CodebaseTour, type FetchLike, type IndexProgress, type QuestionBank, type QuestionKind, type RepoChange, type RepoChangeRequest, type RepoDescription, type RepoRef,
   type RepoSource, type SearchResult, type SkipReason, type StoryChange,
 } from "../../shared/codebase/index.js";
@@ -14,7 +14,7 @@ import { languageName } from "../../shared/codebase/tour.js";
 import { changesIn, courseToMarkdown } from "./codebase-course.js";
 import { changesToMarkdown, dayOf, lineWords, quizToMarkdown, shortId, tourToMarkdown, type PageOptions } from "./codebase-markdown.js";
 import { createLocalSource, findCommit } from "./codebase-source.js";
-import { changeToSee, readFolderHistory, storyToMarkdown, tellStory } from "./codebase-story.js";
+import { changeToSee, readFolderHistory, storyToMarkdown, tellStory, type FolderHistory } from "./codebase-story.js";
 import { setIn, tellReason, whyCommitted, whyProposed, type ChangeReason } from "./codebase-why.js";
 import { codebasesDir, keatingRoot } from "./paths.js";
 import { color } from "./theme.js";
@@ -278,7 +278,7 @@ function tellIndex({ stats, modules, entryPoints, files, skipped, license, repo,
 
 function tellTour({ stops }: CodebaseTour, index: CodebaseIndex, { strong, wrap }: Voice): string[] {
   return [
-    strong(`A tour of ${index.repo.name} in ${counted(stops.length, "stop")}`), `${stateOf(index.repo)}.`,
+    strong(`A tour of ${titleOfSubject(index.repo)} in ${counted(stops.length, "stop")}`), `${stateOf(index.repo)}.`,
     ...stops.flatMap(({ title, path, startLine, endLine, why }, at) => ["", ...wrap(`${at + 1}. ${title}`).map(strong), ...wrap(`${path}, ${lineWords(startLine, endLine)}`, "   "), ...wrap(why, "   ")]),
   ];
 }
@@ -287,7 +287,7 @@ const tallied = ({ questions }: QuestionBank) => QUESTION_DIFFICULTIES.flatMap((
 
 function tellCourse({ units }: CodebaseCourse, index: CodebaseIndex, { strong, wrap }: Voice): string[] {
   return [
-    strong(`A course in ${index.repo.name}: ${counted(units.length, "unit")}, ${studyTime(...units)}`), `${stateOf(index.repo)}.`,
+    strong(`A course in ${index.repo.subpath ? `${index.repo.subpath} of ` : ""}${index.repo.name}: ${counted(units.length, "unit")}, ${studyTime(...units)}`), `${stateOf(index.repo)}.`,
     ...units.flatMap((unit, at) => ["", ...wrap(`${at + 1}. ${unit.title}`).map(strong), ...wrap(`You will be able to ${unit.outcome}.`, "   "), `   ${counted(unit.lessons.length, "lesson")}, ${studyTime(unit)}`]),
   ];
 }
@@ -385,9 +385,14 @@ async function withRealChange(course: CodebaseCourse, { index, repository }: Bui
 
 /* How it came to be */
 
-/** What git keeps about the past of a folder. */
-const pastOf = (folder: string, { ref }: Options, { now, progress }: CodebaseTools) =>
-  readFolderHistory(folder, { ref, now, onCommits: (count) => progress(`Reading its history, ${counted(count, "commit")}`) }).finally(() => progress(null));
+/** The story of a folder, from what git keeps about it, and where the project is on a forge. */
+async function storyInFolder({ index, files }: BuiltIndex, folder: string, { ref }: Options, { now, progress }: CodebaseTools): Promise<FolderHistory & { story: CodebaseStory }> {
+  const past = await readFolderHistory(folder, { ref, now, onCommits: (count) => progress(`Reading its history, ${counted(count, "commit")}`) }).finally(() => progress(null));
+  // A folder that the repository around it ignores is a project of its own.
+  const story = past.subpath === index.repo.subpath ? buildStory(index, files, past.history) : null;
+  if (!story?.coverage.commits) throw new Error(`No commit has changed ${folder}, so nothing is on record of how it came to be.`);
+  return { ...past, story };
+}
 
 /** The story that was told of this very commit before, when there is one. */
 async function keptStory(folder: string, index: CodebaseIndex): Promise<CodebaseStory | null> {
@@ -413,11 +418,10 @@ async function storyOnForge({ index, files, repository }: BuiltIndex, out: strin
  * with it. A forge is not asked for one, because that takes many questions, so
  * there the story has to have been told before. Null when there is none.
  */
-async function storyAtHand({ index, files }: BuiltIndex, { folder }: Place, out: string, options: Options, tools: CodebaseTools): Promise<CodebaseStory | null> {
-  if (folder === null) return keptStory(out, index);
+async function storyAtHand(built: BuiltIndex, { folder }: Place, out: string, options: Options, tools: CodebaseTools): Promise<CodebaseStory | null> {
+  if (folder === null) return keptStory(out, built.index);
   // A folder that nothing is on record about gets a course all the same.
-  const past = await pastOf(folder, options, tools).catch(() => null);
-  return past && buildStory(index, files, past.history);
+  return storyInFolder(built, folder, options, tools).then(({ story }) => story, () => null);
 }
 
 /* The commands */
@@ -478,8 +482,9 @@ const RUN: Readonly<Record<Command, Run>> = {
     const built = await read(cwd, place, { ref: options.ref }, tools);
     const { index, files } = built;
     const out = folderFor(cwd, index, options.out);
-    const past = place.folder === null ? null : await pastOf(place.folder, options, tools);
-    const story = past ? buildStory(index, files, past.history) : await storyOnForge(built, out, tools);
+    const past = place.folder === null ? null : await storyInFolder(built, place.folder, options, tools);
+    const story = past?.story ?? await storyOnForge(built, out, tools);
+    if (!story.coverage.commits) throw new Error([`Nothing can be told of how ${titleOfSubject(index.repo)} came to be.`, ...story.coverage.gaps].join(" "));
     if (options.json) return tools.say(JSON.stringify(story));
     const questions = buildStoryQuestions(story, index, { seed: options.seed });
     const home = past?.home;
@@ -487,11 +492,11 @@ const RUN: Readonly<Record<Command, Run>> = {
     const address = home ? { ...home, kind: home.forge, name: home.repo } : built.repository;
     const change = (one: StoryChange) => pushed && "commit" in one ? pushed.get(one.commit) ?? null : forgeLink(address, one) ?? null;
     const [page, data] = await save(out, { "story.md": storyToMarkdown(story, index, questions, { ...pageOptions(built), change }), "story.json": `${JSON.stringify(story)}\n` });
-    for (const line of tellStory(story, index.repo.kind, voice)) tools.say(line);
+    for (const line of tellStory(story, index.repo, voice)) tools.say(line);
     tools.say(`\nThe whole story, with the words it rests on${questions.length ? ` and ${counted(questions.length, "question")} to check yourself` : ""}: ${shown(cwd, page!)}\nThe same as data: ${shown(cwd, data!)}`);
     const example = changeToSee(story, place.folder !== null);
     if (example) tools.say(`See what one of these changes did: ${again("diff", place.name)} ${example}`);
-    if (home) tools.say(`Read what people said about it on ${FORGES[home.forge].name} as well: ${again("story", repoAddress(home))}`);
+    if (home) tools.say(`Read what people said about it on ${FORGES[home.forge].name} as well: ${again("story", index.repo.subpath ? `${forgeLink(address)}/tree/HEAD/${index.repo.subpath}` : repoAddress(home))}`);
   },
   async search({ cwd, place, rest, options, tools, voice }) {
     const query = rest.join(" ").trim();
@@ -499,7 +504,7 @@ const RUN: Readonly<Record<Command, Run>> = {
     const { index, files } = await read(cwd, place, { ref: options.ref }, tools);
     const results = searchCodebase(index, query, { files, limit: options.limit ?? RESULTS });
     if (options.json) return tools.say(JSON.stringify(results));
-    if (!results.length) return tools.say(`Nothing in ${index.repo.name} matches ${plainText(query)}.`);
+    if (!results.length) return tools.say(`Nothing in ${titleOfSubject(index.repo)} matches ${plainText(query)}.`);
     for (const line of tellPlaces(results, voice)) tools.say(line);
   },
   async diff({ cwd, place, rest, options, tools, voice }) {

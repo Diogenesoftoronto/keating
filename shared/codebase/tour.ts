@@ -182,7 +182,7 @@ function orient(project: Project): Draft | null {
   const summary = readme.summary.endsWith("…") ? readme.summary.replace(/(?<=[.!?]) [^.!?]*…$/, "") : readme.summary;
   const size = first ? `Most of it is ${languageName(first.language)}: ${plural(first.files, "file")} and ${first.lines.toLocaleString("en-US")} lines.` : "";
   return {
-    kind: "orientation", file, startLine: start + 1, endLine: end + 1, title: `What ${tick(repo.name)} is for`,
+    kind: "orientation", file, startLine: start + 1, endLine: end + 1, title: `What ${tick(repo.subpath || repo.name)} is for`,
     opening: [summary && !/[.!?…]["')\]]*$/.test(summary) ? `${summary}.` : summary, size, license?.spdx ? `Anyone may use it under the ${license.spdx} licence.` : ""].filter(Boolean), closing: [],
   };
 }

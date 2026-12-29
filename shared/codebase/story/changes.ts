@@ -121,11 +121,13 @@ export function gather(index: CodebaseIndex, files: FileTexts, history: Reposito
   const commits = weeks.length ? [...history.commits, ...beginnings] : history.commits;
   const times = timesOf(history.commits);
   const known = Date.parse(index.repo.committedAt ?? history.readAt);
-  const to = times.length ? latest(times) : known;
+  // A folder can have been left alone while the rest went on.
+  const until = Date.parse(history.until ?? "");
+  const to = times.length ? Math.max(latest(times), Number.isNaN(until) ? -Infinity : until) : known;
   const first = (complete ? commits : beginnings).filter(({ parents }) => parents === 0);
   const roots = timesOf(first);
-  // A wrong clock can date a commit before the first one; the first one knows better.
-  const seam = !times.length ? to : complete ? Math.min(to, earliest(roots.length ? roots : times)) : unbrokenSince(times);
+  // A wrong clock can date a commit before the first one; the first one knows better. Only a folder can have files that are older than itself.
+  const seam = !times.length ? to : complete ? Math.min(to, earliest(roots.length && !index.repo.subpath ? roots : times)) : unbrokenSince(times);
   const from = weeks.length ? Math.min(seam, earliest(roots.length ? roots : weeks)) : seam;
   /** The first commits reach from the beginning up to here. */
   const early = roots.length && weeks.length ? latest(timesOf(beginnings)) : -Infinity;

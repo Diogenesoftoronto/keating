@@ -10,6 +10,7 @@ import { gather, type Material } from "./changes.js";
 import { readDirection } from "./direction.js";
 import { readChangelogs, readDecisions } from "./documents.js";
 import { boundsOf, findStretches, nameEras } from "./eras.js";
+import { pastOfFolder } from "./folder.js";
 import { readFoundations } from "./foundations.js";
 import { NO_FILES } from "./history.js";
 import { homeOf } from "./messages.js";
@@ -26,7 +27,7 @@ import { readThreads } from "./threads.js";
 import { counted } from "./words.js";
 
 export function buildStory(index: CodebaseIndex, files: FileTexts, history: RepositoryHistory): CodebaseStory {
-  const material = gather(index, files, history);
+  const material = gather(index, files, pastOfFolder(index, history));
   const { people } = material;
   const sources = createSources({ personOf: (name, handle) => people.find(name, handle)?.id ?? null, cite: { index, files } });
   const changelogs = readChangelogs(files, homeOf(index.repo));
@@ -54,6 +55,7 @@ export function buildStory(index: CodebaseIndex, files: FileTexts, history: Repo
   return {
     schemaVersion: STORY_SCHEMA_VERSION,
     repo: { owner: index.repo.owner, name: index.repo.name, sha: index.repo.sha },
+    ...(index.repo.subpath ? { folder: index.repo.subpath } : {}),
     readAt: new Date(history.readAt).toISOString(),
     coverage: coverageOf(material),
     purpose,

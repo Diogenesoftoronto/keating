@@ -1,4 +1,6 @@
 /** Why a repository exists, in the words of whoever made it. */
+import { baseName, directoryOf } from "../classify.js";
+import { splitLines } from "../lex.js";
 import type { StoryQuote } from "../story-types.js";
 import type { Material } from "./changes.js";
 import { wordsOf } from "./reasons.js";
@@ -26,7 +28,8 @@ export function readPurpose({ index, files, changes, history, root }: Material, 
     if (same >= 0) { if (text.length > found[same]!.text.length) found[same] = { text, source: source() }; } else if (found.length < 4) found.push({ text, source: source() });
   };
 
-  const itsName = index.repo.name.replace(/[.*+?^${}()|[\]\\]/g, "\\$&").replace(/[-_.]/g, "[-_. ]?");
+  const { subpath } = index.repo;
+  const itsName = (subpath ? baseName(subpath) : index.repo.name).replace(/[.*+?^${}()|[\]\\]/g, "\\$&").replace(/[-_.]/g, "[-_. ]?");
   const { readme } = index;
   const raw = readme ? files.get(readme.path) : undefined;
   if (readme && raw !== undefined) {
@@ -52,6 +55,12 @@ export function readPurpose({ index, files, changes, history, root }: Material, 
       const line = start >= 0 ? whole.slice(0, start).split("\n").length : lineOf(sentences[at]!.start);
       add(quote, () => sources.lines("document", readme.path, line, line + quote.split("\n").length - 1, sentences[at]!.section || readme.title || readme.path));
     }
+  }
+
+  /* What a package says of itself in one line, when it has no readme or one that says less. */
+  if (!found.length) for (const { path, description } of index.packages) {
+    const line = directoryOf(path) === subpath && description && readability(description) >= 0.6 ? splitLines(files.get(path) ?? "").findIndex((text) => text.includes(description)) + 1 : 0;
+    if (line) { add(description, () => sources.lines("document", path, line, line, path)); break; }
   }
 
   /* What was said about it at the very beginning, when somebody said it. The first commit is all there was; what came after may be about a detail. */

@@ -218,7 +218,7 @@ describe("the story of a small repository", () => {
   });
 
   test("dates a version by itself and not by what led up to it, and counts from the one before", async () => {
-    const release = (tag: string, date: string, body = "") => ({ tag, title: tag, date, body, url: `https://github.com/acme/postbox/releases/tag/${tag}` });
+    const release = (tag: string, date: string, body = "") => ({ tag, title: tag, date, body, url: `https://github.com/acme/postbox/releases/tag/${tag}`, author: null });
     const { index: made, files } = await index({ "README.md": "# Postbox\n", "src/server.ts": FILES["src/server.ts"]! });
     const told = buildStory(made, files, { ...history(), releases: [
       release("v3.0.0-0", "2024-11-02T10:00:00Z", "- Workers may soon share one connection\n"), release("v3.0.0", "2025-05-10T10:00:00Z", "- All workers now share one connection\n"), release("v4.0.0-0", "2025-05-12T10:00:00Z", "- Nothing is ready\n"), release("v1.0.0", "2023-04-02T10:00:00Z", "- Jobs can be added\n"),

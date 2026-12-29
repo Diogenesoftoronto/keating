@@ -13,6 +13,7 @@ import { compareText, shortHash } from "../hash.js";
 import { splitLines } from "../lex.js";
 import { sentenceList } from "../modules.js";
 import { clip } from "../plain.js";
+import { subjectOf } from "../subject.js";
 import type { CodebaseStory, StoryBasis, StoryChange, StoryPerson, StoryQuote, StoryReason, StorySource } from "../story-types.js";
 import type { CodebaseIndex, CodebaseQuestion, FileTexts, QuestionQuote } from "../types.js";
 import { DAY, monthOf, tick, upper } from "./words.js";
@@ -81,7 +82,7 @@ class Teller {
   private readonly asked: ReadonlySet<string>;
 
   constructor(private readonly story: CodebaseStory, private readonly index: CodebaseIndex, questions: readonly CodebaseQuestion[], private readonly files?: FileTexts) {
-    this.name = story.repo.name;
+    this.name = subjectOf(index.repo);
     this.sources = new Map(story.sources.map((source) => [source.id, source]));
     this.people = new Map(story.people.map((person) => [person.id, person]));
     const told = new Map<string, Told>();
@@ -302,7 +303,7 @@ class Teller {
     const text = [
       ...(started.length ? [`${listed(started)} started ${this.name}${beginning ? ` in ${monthOf(Date.parse(beginning.date))}` : ""}${stayed.length === started.length ? ` and still ${started.length === 1 ? "looks" : "look"} after it` : ""}.`] : []),
       ...(now.length ? [`${listed(now)} ${now.length === 1 ? "looks" : "look"} after it now${stayed.length && stayed.length < started.length ? `, together with ${listed(stayed)}` : ""}.`] : []),
-      ...(!keepers.length && !others.length ? [`The latest change on record is from ${monthOf(end)}.`] : []),
+      ...(!keepers.length && !others.length ? [`The latest change on record is from ${monthOf(everyone.reduce((latest, one) => Math.max(latest, Date.parse(one.latest ?? "") || -Infinity), -Infinity))}.`] : []),
       ...(others.length ? [`${listed(others)} worked on it in the last year of the record.`] : []),
       ...(programs.length ? [`Some of the changes come from programs: ${listed(programs)}.`] : []),
       ...(speakers.length ? [`Below is what ${listed(speakers)} wrote about ${speakers.length === 1 ? "a change" : "changes"} of their own.`] : []),
