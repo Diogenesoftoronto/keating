@@ -4,7 +4,7 @@
  * - `ref.ts` turns what a learner pastes into the address of one paper, and
  *   `paperPage` turns a cited id into the page that opens it.
  * - `metadata.ts` and `licence.ts` read what public services say about it.
- * - `layout.ts` turns the pages of its PDF into headings, paragraphs, figures and
+ * - `pdf-text.ts` takes the text out of a PDF. `layout.ts` turns its pages into headings, paragraphs, figures and
  *   tables in reading order; `sections.ts` finds its parts.
  * - `passage.ts` finds a quoted passage again, `structure.ts` asks questions about
  *   a paper nobody has prepared.
@@ -20,6 +20,7 @@ export {
   answerResolves, INDEX_VERSION, validateOpenIndex, validateOutline, validateQuestions,
   type IndexedPaper, type OpenPaperIndex, type PaperGroup, type PaperLevel, type PaperOutline, type PaperQuestions,
 } from "./open-index.js";
+export { readBookmarks, readPageText, type PdfTextSource } from "./pdf-text.js";
 export { findQuote, isWritten, locatePassage, sentencesOf, type PlacedQuote, type Span } from "./passage.js";
 export {
   describePaperRef, keysOf, OWN_PAPER, OWN_PAPER_PAGE, PAPER_SOURCES, paperKey, paperPage, paperPath, parsePaperRef, refFromPath, sourcePage,
