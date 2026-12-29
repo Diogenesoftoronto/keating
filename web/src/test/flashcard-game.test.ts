@@ -1,6 +1,7 @@
 import { describe, expect, it } from "bun:test";
 
 import {
+	cardsAfterGrade,
 	DEFAULT_FLASHCARD_SHADER_PRESET,
 	FLASHCARD_SHADER_OPTIONS,
 	normalizeFlashcardShaderPreset,
@@ -30,6 +31,22 @@ describe("flashcard recall run", () => {
 		expect(reviewPoints(2, 1)).toBe(100);
 		expect(reviewPoints(2, 4)).toBeGreaterThan(reviewPoints(2, 1));
 		expect(reviewPoints(3, 50)).toBe(reviewPoints(3, 10));
+	});
+
+	it("shows a card graded Again once more before the round ends", () => {
+		const dealt = ["a", "b", "c"].map((id) => ({ id, srs: { reps: 1 } }));
+		const ids = (cards: { id: string }[]) => cards.map(({ id }) => id).join("");
+		const missed = cardsAfterGrade(dealt, 1, 0, { reps: 0 }, 3);
+		expect(ids(missed)).toBe("abcb");
+		// The copy carries the schedule of the miss, and the card it came from is not left behind.
+		expect(missed.map(({ srs }) => srs.reps)).toEqual([1, 0, 1, 0]);
+		// Missed again, or gone back to and missed again: it has had its second look.
+		expect(ids(cardsAfterGrade(missed, 3, 0, { reps: 0 }, 3))).toBe("abcb");
+		expect(ids(cardsAfterGrade(missed, 1, 0, { reps: 0 }, 3))).toBe("abcb");
+		const recalled = cardsAfterGrade(missed, 3, 2, { reps: 1 }, 3);
+		expect(recalled.filter(({ id }) => id === "b").map(({ srs }) => srs.reps)).toEqual([1, 1]);
+		for (const rating of [1, 2, 3] as const) expect(ids(cardsAfterGrade(dealt, 0, rating, { reps: 2 }, 3))).toBe("abc");
+		expect(dealt.every(({ srs }) => srs.reps === 1)).toBe(true);
 	});
 
 	it("describes clean, mixed, and calibration runs without changing SRS outcomes", () => {

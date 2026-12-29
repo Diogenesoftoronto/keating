@@ -2,6 +2,8 @@ import { packs } from "../../components/recess/engine/packs.js";
 import type { RecessPack, RecessQuestion } from "../../components/recess/types";
 import type { HabitLesson } from "./lesson";
 import { pictureFor } from "./recess-images";
+import { chainOrder, datedEvent, introducesOrder, narratedOrder, timeline, workingOrder, type DatedEvent } from "./recess-orders";
+import { recessTwists, recessVocabulary } from "./recess-twists";
 
 /* Recess builds a playable level from the real chat, without a model.
  *
@@ -339,6 +341,10 @@ interface Term {
   strong: boolean;
   score: number;
   capitalOnly: boolean;
+  /** Seen with a capital where only a name takes one. */
+  named: boolean;
+  /** Keys of the terms the tutor set beside or against this one, its most believable wrong answers. */
+  kin: Set<string>;
 }
 
 /** Phrase-broken token stream: maths and code break phrases, emphasis contributes its words. */
@@ -368,7 +374,7 @@ function extractTerms(tutor: { turn: number; doc: Doc }[], learner: readonly str
   const add = (key: string, text: string, words: number, code = false) => {
     if (!key || terms.has(key)) return terms.get(key);
     const term: Term = { key, text, words, emph: 0, bold: 0, count: 0, turns: new Set(), learner: 0, first: order++, code,
-      strong: false, score: 0, capitalOnly: true };
+      strong: false, score: 0, capitalOnly: true, named: false, kin: new Set() };
     terms.set(key, term);
     return term;
   };
@@ -391,13 +397,15 @@ function extractTerms(tutor: { turn: number; doc: Doc }[], learner: readonly str
   for (const { tokens, surface } of streams) for (let i = 0; i < tokens.length; i++) {
     const word = surface[i];
     if (word === "|" || isStop(word)) continue;
-    if (word.length >= 4) add(tokens[i], word, 1);
+    if (word.length >= 4 && !/(?:ing|ly)$/i.test(word)) add(tokens[i], word, 1); // "adding", "quickly": never what a lesson is about
     const next = surface[i + 1];
     if (next && next !== "|" && !isStop(next) && word.length >= 3 && next.length >= 3) add(`${tokens[i]} ${tokens[i + 1]}`, `${word} ${next}`, 2);
   }
   const learnerTokens = learner.map(text => tokensOf(mask(text)).tokens);
+  const names = new Map<Term, string>();
   for (const term of terms.values()) {
     if (term.code) { term.strong = true; continue; }
+    let name: string | undefined;
     for (const { tokens, surface, turn } of streams) {
       const parts = term.key.split(" ");
       for (let i = 0; i + parts.length <= tokens.length; i++) {
@@ -407,15 +415,20 @@ function extractTerms(tutor: { turn: number; doc: Doc }[], learner: readonly str
         if (!/^\p{Lu}/u.test(surface[i])) term.capitalOnly = false;
         const seen = surface.slice(i, i + parts.length).join(" ");
         if (term.emph === 0 && seen.toLowerCase() === term.key) term.text = seen;
+        // "Louis XVI" and "Paris crowd" are names wherever they stand; a capital after a full stop proves nothing.
+        if (surface.slice(i, i + parts.length).some((word, at) => /^\p{Lu}/u.test(word) && (at > 0 || (surface[i - 1] ?? "|") !== "|"))) name ??= seen;
       }
     }
+    term.named = name !== undefined;
+    if (name && term.emph === 0) names.set(term, name);
     term.learner = learnerTokens.reduce((sum, tokens) => sum + countKey(tokens, term.key), 0);
   }
   const list = [...terms.values()].filter(term => term.count > 0 || term.code);
   for (const term of list) {
     if (!term.code && term.emph === 0) {
       // Keep the casing a reader would expect mid-sentence.
-      if (!term.capitalOnly || term.words > 1) term.text = term.text.toLowerCase();
+      if (names.has(term)) { term.text = names.get(term)!; term.capitalOnly = true; }
+      else if (!term.capitalOnly || term.words > 1) term.text = term.text.toLowerCase();
     }
     term.strong = term.code || term.emph > 0 || term.turns.size >= 2 || (term.learner > 0 && term.count > 0) || (term.words > 1 && term.count >= 2)
       || (term.count >= 2 && term.text.length >= 6);
@@ -583,7 +596,7 @@ const looksMathy = (text: string) => /^[\s\d\p{L}^{}()+\-*/=.,'\\_|]+$/u.test(te
 
 /** `origin` (window turn + Markdown snippet) is resolved into `source` once the pool is built. */
 interface Candidate extends Omit<KindedQuestion, "id"> { sentence?: number; answerKey: string; origin?: { turn: number; text: string } }
-const MAX_Q = 115, MAX_A = 60;
+const MAX_Q = 115, MAX_A = 60, MAX_STEP = 90;
 
 function fitsQuestion(q: string, a: readonly string[]) {
   return q.length <= MAX_Q && a.length >= 2 && a.length <= 4 && a.every(item => item.length > 0 && item.length <= MAX_A)
@@ -626,15 +639,24 @@ const nearDuplicate = (a: string, b: string) => {
   return x === y || (Math.min(x.length, y.length) >= 4 && editDistance(x, y) <= 1);
 };
 
+/** "alliances", "chromosomes" and "people", but not "mitosis", "basis" or "physics": what a verb beside it must agree with. */
+const pluralTerm = (term: Term) => /(?:[^siu]s|people|children|data|phenomena|criteria|bacteria|mitochondria|nuclei)$/i.test(term.text)
+  && !/(?:ics|news|gas|bias|lens|atlas|canvas|chaos)$/i.test(term.text);
+
+/** Wrong answers for a term: first the ones the tutor set beside or against it, then those its sentence
+ * could take without the grammar giving them away. */
 function distractorsFor(answer: Term, terms: readonly Term[], exclude: string, count = 2): Term[] {
   const shown = exclude.toLowerCase();
   const answerWords = answer.key.split(" ");
-  const related = (term: Term) => term.key.includes(answer.key) || answer.key.includes(term.key);
+  // "derivative" is no wrong answer to "inner derivative", but "elastic" is the best one to "inelastic".
+  const related = (term: Term) => !answer.kin.has(term.key) && (term.key.includes(answer.key) || answer.key.includes(term.key));
   const sibling = (term: Term) => term.words === answer.words && term.words > 1
     && term.key.split(" ").some(word => answerWords.includes(word));
   return terms.filter(term => term !== answer && term.code === answer.code && !related(term)
     && !nearDuplicate(term.text, answer.text) && !termPattern(term).test(shown))
-    .map((term, index) => ({ term, index, rank: (sibling(term) ? 0 : 2) + (term.emph > 0 ? 0 : 1) }))
+    .map((term, index) => ({
+      term, index, rank: (answer.kin.has(term.key) ? 0 : 8) + (pluralTerm(term) === pluralTerm(answer) ? 0 : 4) + (sibling(term) ? 0 : 2) + (term.emph > 0 ? 0 : 1),
+    }))
     .sort((a, b) => a.rank - b.rank || a.index - b.index)
     .slice(0, count).map(item => item.term);
 }
@@ -675,12 +697,16 @@ function clozeQuestions(sentences: readonly Sentence[], terms: readonly Term[]):
   return out;
 }
 
+/** What the sentence says the term is, without a clause that goes on to something else ("…, and it was strongest in the Balkans"). */
+const oneMeaning = (masked: string) => (/[\uE001]\s+(?:is|are)\b/u.test(masked) ? firstClause(masked) : masked)
+  .replace(/,\s+(?:and|but|so)\s+(?:it|they|this|these|that)\b.*$/isu, "");
+
 function nameQuestions(sentences: readonly Sentence[], terms: readonly Term[]): Candidate[] {
   const out: Candidate[] = [];
   const P = "\uE000[\uE100-\uEFFF]\uE001";
   const patterns: { re: RegExp; ask: (match: RegExpExecArray, doc: Doc) => string }[] = [
     { re: new RegExp(`^(?:(?:A|An|The)\\s+)?(${P})\\s+(?:is|are|means|refers to)\\s+(?:just\\s+|simply\\s+|basically\\s+)?(.+?)[.!]$`, "u"),
-      ask: (match, doc) => `What does Keating call ${restore(doc, match[2])}?` },
+      ask: (match, doc) => `What does Keating call ${restore(doc, oneMeaning(match[2]))}?` },
     { re: new RegExp(`^(?:(?:A|An|The)\\s+)?(${P})\\s+(tells you|lets you|helps you|gives you)\\s+(.+?)[.!:]$`, "u"),
       ask: (match, doc) => `Which idea ${match[2]} ${restore(doc, firstClause(match[3]))}?` },
     { re: new RegExp(`^(?:(?:A|An|The)\\s+)?(${P})\\s+(?!(?:was|has|does|is|uses)\\s)(\\p{Ll}{3,}s)\\s+(.+?)[.!:]$`, "u"),
@@ -746,69 +772,94 @@ function formulaQuestions(sentences: readonly Sentence[], display: readonly Disp
   return out;
 }
 
-/** Wrong versions of a masked text with key terms swapped or replaced, most plausible first (still masked). */
 /** Pairs of key terms the tutor gave positive evidence are different: contrasted in one sentence
  * ("whereas", "but", "unlike", "not", …) or antonym siblings ("inner"/"outer function"). Keys as "a|b", sorted. */
 type Contrasts = ReadonlySet<string>;
 const pairKey = (a: Term, b: Term) => [a.key, b.key].sort().join("|");
 const CONTRAST_WORD = /\b(?:whereas|while|but|unlike|instead of|rather than|not|versus|vs\.?|differs? from|different from|opposite|compared (?:to|with))\b|n['’]t\b/i;
-const ANTONYMS = [["inner", "outer"], ["upper", "lower"], ["left", "right"], ["first", "last"], ["input", "output"],
-  ["positive", "negative"], ["maximum", "minimum"], ["independent", "dependent"], ["prime", "composite"], ["acid", "base"],
-  ["even", "odd"], ["before", "after"], ["increase", "decrease"], ["internal", "external"], ["open", "closed"]];
-function contrastsIn(sentences: readonly Sentence[], terms: readonly Term[]): Set<string> {
+function contrastsIn(sentences: readonly Sentence[], terms: readonly Term[], vocabulary: ReadonlySet<string>): Set<string> {
   const pairs = new Set<string>();
   for (const sentence of sentences) {
     if (!CONTRAST_WORD.test(sentence.masked.replace(PH, "x"))) continue;
-    const present = terms.slice(0, 16).filter(term => !term.code && findTerm(sentence.doc, sentence.masked, term).length);
+    // Only ideas the tutor marked or named in full: "it runs, but nobody can read it" sets no terms apart.
+    const present = terms.slice(0, 16).filter(term => !term.code && (term.emph > 0 || term.words > 1) && findTerm(sentence.doc, sentence.masked, term).length);
     for (const a of present) for (const b of present) if (a !== b) pairs.add(pairKey(a, b));
   }
-  for (const a of terms) for (const b of terms) {
-    if (a === b || a.words !== b.words || a.words < 2) continue;
-    const x = a.key.split(" "), y = b.key.split(" ");
-    const differ = x.flatMap((word, index) => word !== y[index] ? [[word, y[index]]] : []);
-    if (differ.length === 1 && ANTONYMS.some(([p, q]) => (differ[0][0] === p && differ[0][1] === q) || (differ[0][0] === q && differ[0][1] === p))) {
-      pairs.add(pairKey(a, b));
-    }
+  // "inner function" and "outer function", "elastic" and "inelastic": the same term with one word turned round.
+  const byKey = new Map(terms.filter(term => !term.code).map(term => [term.key, term]));
+  for (const term of byKey.values()) for (const twist of recessTwists(term.text.toLowerCase(), vocabulary)) {
+    const other = byKey.get(keyOf(twist.text));
+    if (other && other !== term) pairs.add(pairKey(term, other));
   }
   return pairs;
 }
 
-/** With `contrasts`, only pairs the tutor showed to differ are swapped, so a "false" version cannot stay true by accident. */
-function termVariants(doc: Doc, masked: string, terms: readonly Term[], contrasts?: Contrasts): string[] {
-  const safe = contrasts !== undefined;
-  const allowed = (a: Term, b: Term) => !contrasts || contrasts.has(pairKey(a, b));
-  const found = terms.slice(0, 12).map(term => ({ term, hits: findTerm(doc, masked, term) }))
-    .filter(item => item.hits.length === 1 && !item.term.code && (item.hits[0].exact || !!item.hits[0].emphasized));
-  // A term inside a longer present term ("derivative" in "inner derivative") is not separately swappable.
-  const present = found.filter(item => !found.some(other => other !== item && other.hits[0].start <= item.hits[0].start
-    && other.hits[0].end >= item.hits[0].end && other.hits[0].end - other.hits[0].start > item.hits[0].end - item.hits[0].start));
-  const variants: string[] = [];
-  const sibling = (a: Term, b: Term) => a.words === b.words && a.words > 1 && a.key.split(" ").some(word => b.key.split(" ").includes(word));
-  const swap = (x: typeof present[number], y: typeof present[number]) => {
-    const [first, second] = x.hits[0].start < y.hits[0].start ? [x, y] : [y, x];
-    if (first.hits[0].end > second.hits[0].start) return;
-    variants.push(splice(splice(masked, second.hits[0], midSentence(first.term)), first.hits[0], midSentence(second.term)));
-  };
-  for (const x of present) for (const y of present) if (x.term.first < y.term.first && sibling(x.term, y.term) && allowed(x.term, y.term)) swap(x, y);
-  for (const x of present) for (const other of distractorsFor(x.term, terms, "", 3)) {
-    if (!present.some(item => item.term === other) && sibling(x.term, other) && allowed(x.term, other)) variants.push(splice(masked, x.hits[0], midSentence(other)));
+/** Key terms named side by side as different things of one kind: each opens its own list item ("**Prophase**
+ * condenses…", "**Metaphase** lines up…"), or they stand in one emphasised run ("**x**, **y** and **z**"). */
+function listedTogether(sentences: readonly Sentence[], lists: readonly ListBlock[], terms: readonly Term[]): Set<string> {
+  const pairs = new Set<string>();
+  const pairUp = (group: readonly Term[]) => { for (const a of group) for (const b of group) if (a !== b) pairs.add(pairKey(a, b)); };
+  const termOf = (doc: Doc, masked: string) => terms.find(term => term.emph > 0 && findTerm(doc, masked, term).some(hit => hit.start === 0));
+  for (const list of lists) pairUp([...new Set(list.items.map(item => termOf(list.doc, item)).filter((term): term is Term => !!term))]);
+  for (const sentence of sentences) {
+    let run: Term[] = [], end = -1;
+    for (const hit of placeholders(sentence.doc, sentence.masked)) {
+      if (hit.span?.kind !== "bold" && hit.span?.kind !== "italic") continue;
+      const joined = end >= 0 && /^\s*(?:,|,?\s*(?:and|or)\b)\s*(?:(?:and|or)\s+)?(?:[\p{L}’'-]+\s+){0,2}$/iu.test(sentence.masked.slice(end, hit.start));
+      if (!joined) { if (run.length >= 3) pairUp(run); run = []; }
+      const term = terms.find(item => !item.code && item.key === keyOf(recessPlainText(hit.span!.inner)));
+      if (term && !run.includes(term)) run.push(term);
+      end = hit.end;
+    }
+    if (run.length >= 3) pairUp(run);
   }
-  // Replacing a term with an unrelated one can accidentally stay true, so claims (safe) only swap terms already present.
-  if (!safe) for (const x of present) for (const other of distractorsFor(x.term, terms, "", 3)) {
-    if (other.words === x.term.words && !present.some(item => item.term === other)) variants.push(splice(masked, x.hits[0], midSentence(other)));
-  }
-  for (const x of present) for (const y of present) if (x.term.first < y.term.first && !sibling(x.term, y.term) && allowed(x.term, y.term)) swap(x, y);
-  return [...new Set(variants)].filter(item => item !== masked);
+  return pairs;
 }
 
-function swapQuestions(sentences: readonly Sentence[], terms: readonly Term[]): Candidate[] {
+interface Placed { term: Term; hit: Hit }
+/** Key terms that stand in this text exactly once, so replacing one changes a single place. A term inside a
+ * longer one that is also there ("derivative" in "inner derivative") does not count by itself. */
+function placedTerms(doc: Doc, masked: string, terms: readonly Term[]): Placed[] {
+  const found = terms.slice(0, 12).filter(term => !term.code).map(term => ({ term, hits: findTerm(doc, masked, term) }))
+    .filter(({ hits }) => hits.length === 1 && (hits[0].exact || !!hits[0].emphasized)).map(({ term, hits }) => ({ term, hit: hits[0] }));
+  return found.filter(item => !found.some(other => other !== item && other.hit.start <= item.hit.start
+    && other.hit.end >= item.hit.end && other.hit.end - other.hit.start > item.hit.end - item.hit.start));
+}
+
+/** Two terms of one text in each other's places; null when they overlap. */
+function exchanged(masked: string, a: Placed, b: Placed): string | null {
+  const [first, second] = a.hit.start < b.hit.start ? [a, b] : [b, a];
+  return first.hit.end > second.hit.start ? null
+    : splice(splice(masked, second.hit, midSentence(first.term)), first.hit, midSentence(second.term));
+}
+
+/** Wrong versions of a masked text with key terms swapped or replaced, most plausible first (still masked). */
+function termVariants(doc: Doc, masked: string, terms: readonly Term[]): string[] {
+  const present = placedTerms(doc, masked, terms);
+  const sibling = (a: Term, b: Term) => a.words === b.words && a.words > 1 && a.key.split(" ").some(word => b.key.split(" ").includes(word));
+  const pairs = present.flatMap(a => present.filter(b => a.term.first < b.term.first).map(b => [a, b] as const));
+  const replaced = present.flatMap(item => distractorsFor(item.term, terms, "", 3)
+    .filter(other => !present.some(seen => seen.term === other)).map(other => ({ item, other })));
+  const put = ({ item, other }: typeof replaced[number]) => splice(masked, item.hit, midSentence(other));
+  // A weak term ("read", "result") in another's place is not a wrong idea, only a broken sentence.
+  const likely = replaced.filter(({ item, other }) => other.words === item.term.words && pluralTerm(other) === pluralTerm(item.term)
+    && (other.emph > 0 || item.term.kin.has(other.key)));
+  const variants = [
+    ...pairs.filter(([a, b]) => sibling(a.term, b.term)).map(([a, b]) => exchanged(masked, a, b)),
+    ...replaced.filter(({ item, other }) => sibling(item.term, other)).map(put),
+    ...likely.map(put),
+    ...pairs.filter(([a, b]) => !sibling(a.term, b.term)).map(([a, b]) => exchanged(masked, a, b)),
+  ];
+  return [...new Set(variants)].filter((item): item is string => item !== null && item !== masked);
+}
+
+function swapQuestions(sentences: readonly Sentence[], terms: readonly Term[], lies: Lies): Candidate[] {
   const out: Candidate[] = [];
   for (const sentence of sentences) {
     if (!usable(sentence)) continue;
     const correct = restore(sentence.doc, sentence.masked);
     if (correct.length > MAX_A) continue;
-    const distinct = [...new Set(termVariants(sentence.doc, sentence.masked, terms).map(item => restore(sentence.doc, item)))]
-      .filter(item => plainKey(item) !== plainKey(correct));
+    const distinct = liesAbout(sentence, terms, lies);
     if (distinct.length < 2) continue;
     const q = "Which did Keating say?";
     const a = choose(q, [correct, ...distinct]);
@@ -923,19 +974,47 @@ const words = (text: string) => (recessPlainText(text).match(WORD) ?? []).length
 /** Emphasis on a term reads as the term itself in a question. */
 const showTerm = (term: Term) => term.code ? `\`${term.text}\`` : `**${midSentence(term)}**`;
 
-/** A false version of a claim: a mutated formula, else a swapped key term. Restored text. */
-function falsify(sentence: Sentence, terms: readonly Term[], contrasts: Contrasts): string | null {
-  for (const hit of placeholders(sentence.doc, sentence.masked)) {
-    if (hit.span?.kind !== "math") continue;
-    const wrong = texMutations(hit.span.inner)[0];
-    if (wrong) return restore(sentence.doc, sentence.masked.slice(0, hit.start)) + `$${wrong}$` + restore(sentence.doc, sentence.masked.slice(hit.end));
+/** What makes a false version of a sentence: how its words turn round, and which terms the tutor told apart. */
+interface Lies { vocabulary: ReadonlySet<string>; contrasts: Contrasts; listed: Contrasts }
+
+/**
+ * Versions of one sentence that say something the tutor did not, the most believable first. Each changes a
+ * single idea and still reads as a sentence, so it is caught by knowing the lesson and not by its grammar.
+ */
+function liesAbout(sentence: Sentence, terms: readonly Term[], { vocabulary, contrasts, listed }: Lies): string[] {
+  const { doc, masked } = sentence;
+  const truth = restore(doc, masked);
+  const twists = recessTwists(truth, vocabulary).map(twist => twist.text);
+  const maths: string[] = [];
+  const formula = placeholders(doc, masked).find(hit => hit.span?.kind === "math");
+  if (formula?.span) for (const wrong of texMutations(formula.span.inner).slice(0, 2)) {
+    maths.push(restore(doc, masked.slice(0, formula.start)) + `$${wrong}$` + restore(doc, masked.slice(formula.end)));
   }
-  const variant = termVariants(sentence.doc, sentence.masked, terms, contrasts)[0];
-  return variant ? restore(sentence.doc, variant) : null;
+  const present = placedTerms(doc, masked, terms);
+  const swapped: string[] = [];
+  // Two ideas the tutor set against each other, the wrong way round.
+  const marked = present.filter(item => item.term.emph > 0);
+  if (marked.length === 2 && contrasts.has(pairKey(marked[0].term, marked[1].term))) {
+    const reversed = exchanged(masked, marked[0], marked[1]);
+    if (reversed) swapped.push(restore(doc, reversed));
+  }
+  // What one of several listed things does, said of another: "**Anaphase** lines the chromosomes up".
+  const opening = present.find(item => !masked.slice(0, item.hit.start).replace(/^(?:a|an|the)\s+/i, "").trim() && /^\s+\p{Ll}/u.test(masked.slice(item.hit.end)));
+  if (opening) for (const other of terms) {
+    if (other === opening.term || pluralTerm(other) !== pluralTerm(opening.term) || !listed.has(pairKey(other, opening.term))) continue;
+    if (!findTerm(doc, masked, other).length) swapped.push(restore(doc, splice(masked, opening.hit, midSentence(other))));
+  }
+  const pools = /[=]/.test(formula?.span?.inner ?? "") ? [maths, twists, swapped] : [twists, swapped, maths];
+  const out = new Map<string, string>();
+  for (let index = 0; index < 4; index++) for (const pool of pools) {
+    const lie = pool[index];
+    if (lie && recessDollarsBalanced(lie) && plainKey(lie) !== plainKey(truth) && !out.has(plainKey(lie))) out.set(plainKey(lie), lie);
+  }
+  return [...out.values()];
 }
 
 /** True/false claims; truths alternate, false first, so a pack holding two gets one of each. */
-function trueFalseQuestions(sentences: readonly Sentence[], terms: readonly Term[], contrasts: Contrasts): Candidate[] {
+function trueFalseQuestions(sentences: readonly Sentence[], terms: readonly Term[], lies: Lies): Candidate[] {
   const out: Candidate[] = [];
   const prefix = "True or false: ";
   for (const sentence of sentences) {
@@ -943,8 +1022,8 @@ function trueFalseQuestions(sentences: readonly Sentence[], terms: readonly Term
     if (/\bnot\b|n['’]t\b|\bmistake\b/i.test(sentence.masked.replace(PH, "x"))) continue; // negations make the truth hard to read
     if (!terms.slice(0, 12).some(term => findTerm(sentence.doc, sentence.masked, term).length)) continue;
     const truth = restore(sentence.doc, sentence.masked);
-    const lie = falsify(sentence, terms, contrasts);
-    if (!lie || plainKey(lie) === plainKey(truth) || prefix.length + Math.max(truth.length, lie.length) > MAX_Q) continue;
+    const lie = liesAbout(sentence, terms, lies)[0];
+    if (!lie || prefix.length + Math.max(truth.length, lie.length) > MAX_Q) continue;
     const isTrue = out.length % 2 === 1;
     const q = prefix + (isTrue ? truth : lie);
     const a = isTrue ? ["True", "False"] : ["False", "True"];
@@ -979,12 +1058,15 @@ function reasonsIn(sentences: readonly Sentence[]): Reason[] {
   return out;
 }
 
-function whyQuestions(sentences: readonly Sentence[], terms: readonly Term[]): Candidate[] {
+function whyQuestions(sentences: readonly Sentence[], terms: readonly Term[], { vocabulary }: Lies): Candidate[] {
   const out: Candidate[] = [];
   const reasons = reasonsIn(sentences);
   for (const item of reasons) {
     const others = reasons.filter(other => other !== item).map(other => other.reason.replace(/^So that /, "Because "));
-    const swapped = termVariants(item.sentence.doc, item.masked, terms).map(variant => restore(item.sentence.doc, variant));
+    const swapped = [
+      ...recessTwists(item.reason, vocabulary).map(twist => twist.text),
+      ...termVariants(item.sentence.doc, item.masked, terms).map(variant => restore(item.sentence.doc, variant)),
+    ];
     const lead = item.reason.startsWith("So that") ? "So that" : "Because";
     const distractors = [...new Set([...others.map(other => other.replace(/^Because /, `${lead} `)), ...swapped])]
       .filter(text => plainKey(text) !== plainKey(item.reason));
@@ -1044,24 +1126,31 @@ function exampleQuestions(sentences: readonly Sentence[], terms: readonly Term[]
 
 const SEQUENCE_START = /^(?:first(?:ly)?|to (?:start|begin)|step (?:1|one))\b,?\s*/i;
 const SEQUENCE_NEXT = /^(?:then|next|after (?:that|this)|second(?:ly)?|third(?:ly)?|finally|lastly|last of all|step (?:\d+|two|three|four|five))\b,?\s*/i;
-const STEP_INTRO = /\b(?:steps?|stages?|phases?|order|process|sequence|procedure|recipe|in turn)\b/i;
 
 function stepText(doc: Doc, masked: string): string | null {
   const text = stripEnd(restore(doc, masked));
   if (text.length <= MAX_A && words(text) >= 2) return capitalize(text);
   const clause = stripEnd(restore(doc, firstClause(masked)));
-  return clause.length <= MAX_A && words(clause) >= 2 ? capitalize(clause) : null;
+  if (clause.length <= MAX_A && words(clause) >= 2) return capitalize(clause);
+  return text.length <= MAX_STEP && words(text) >= 2 ? capitalize(text) : null;
 }
 
-function orderQuestions(sentences: readonly Sentence[], lists: readonly ListBlock[]): Candidate[] {
-  const sequences: { steps: string[]; sentence?: number; turn?: number; raw?: string[] }[] = [];
+interface FoundSequence { steps: string[]; sentence?: number; turn?: number; raw?: string[]; intro?: string; /** Events put in order by their dates. */ dated?: boolean }
+/** Every order the tutor's own words state: a numbered list, a list introduced as steps, "first… then…
+ * finally" across sentences or inside one, a chain of arrows, a line of working, or dated events. */
+function sequencesIn(sentences: readonly Sentence[], lists: readonly ListBlock[], display: readonly DisplayMath[] = []): FoundSequence[] {
+  const sequences: FoundSequence[] = [];
   for (const list of lists) {
-    if (!list.ordered && !(list.intro && STEP_INTRO.test(list.intro.replace(PH, "x")))) continue;
+    if (!introducesOrder(list.intro, list.ordered)) continue;
     const steps = list.items.map(item => stepText(list.doc, item));
     if (steps.length >= 3 && steps.every(Boolean)) {
-      sequences.push({ steps: steps as string[], turn: list.turn, raw: list.items.map(item => restore(list.doc, item)) });
+      sequences.push({
+        steps: steps as string[], turn: list.turn, raw: list.items.map(item => restore(list.doc, item)),
+        intro: list.intro ? restore(list.doc, list.intro) : undefined,
+      });
     }
   }
+  const listed = new Set(lists.flatMap(list => list.items));
   for (let i = 0; i < sentences.length; i++) {
     if (!SEQUENCE_START.test(sentences[i].masked.replace(PH, "x"))) continue;
     const run = [sentences[i]];
@@ -1073,22 +1162,77 @@ function orderQuestions(sentences: readonly Sentence[], lists: readonly ListBloc
     if (steps.length >= 3 && steps.every(Boolean)) sequences.push({ steps: steps as string[], sentence: run[0].id });
     i += run.length - 1;
   }
+  const fits = (steps: readonly string[]) => steps.every(step => step.length <= MAX_STEP && recessDollarsBalanced(step));
+  const events: DatedEvent[] = [];
+  let firstDated: Sentence | undefined;
+  for (const sentence of sentences) {
+    if (sentence.question || sentence.greeting || sentence.code) continue;
+    const { doc, masked } = sentence;
+    const whole = (step: string) => capitalize(restore(doc, step));
+    const said = narratedOrder(masked) ?? chainOrder(masked);
+    if (said && !listed.has(masked) && fits(said.steps.map(whole))) {
+      sequences.push({ steps: said.steps.map(whole), sentence: sentence.id, intro: said.lead ? restore(doc, said.lead) : undefined });
+    }
+    for (const { span } of placeholders(doc, masked)) {
+      if (span?.kind !== "code" && span?.kind !== "math") continue;
+      const chain = chainOrder(span.inner.replace(/\\(?:long)?(?:to|[Rr]ightarrow)(?![A-Za-z])/g, "→"));
+      const mark = span.kind === "code" ? "`" : "$";
+      if (chain && fits(chain.steps)) sequences.push({ steps: chain.steps.map(step => `${mark}${step}${mark}`), sentence: sentence.id });
+    }
+    // A year in bold is still a year.
+    const dated = datedEvent(masked.replace(PH, (raw, char: string) => /^\d{4}$/.test(doc.spans[phIndex(char)]?.inner ?? "") ? doc.spans[phIndex(char)].inner : raw));
+    if (dated && whole(dated.event).length <= MAX_STEP) { events.push({ ...dated, event: whole(dated.event) }); firstDated ??= sentence; }
+  }
+  const happened = timeline(events);
+  if (happened) sequences.push({ steps: happened, sentence: firstDated!.id, intro: "In the order they happened", dated: true });
+  for (const item of display) {
+    const working = workingOrder(item.span.inner, tex => splitTop(tex, /^=/));
+    if (working && working.every(balancedTex) && working.every(step => step.length <= MAX_STEP)) {
+      sequences.push({ steps: working.map(step => `$${step}$`), turn: item.turn, raw: working.map(() => item.span.raw), intro: item.lead?.replace(/,$/, "") });
+    }
+  }
+  const told = new Set<string>();
+  return sequences.filter(({ steps }) => {
+    const keys = steps.map(plainKey), key = keys.join("|");
+    if (new Set(keys).size !== steps.length || told.has(key)) return false;
+    told.add(key);
+    return true;
+  });
+}
+
+function orderQuestions(sequences: readonly FoundSequence[]): Candidate[] {
   const out: Candidate[] = [];
-  for (const { steps, sentence, turn, raw } of sequences) {
+  for (const { steps, sentence, turn, raw, dated } of sequences) {
     const originAt = (index: number) => turn !== undefined && raw ? { turn, text: raw[index] } : undefined;
-    if (new Set(steps.map(plainKey)).size !== steps.length) continue;
     if (steps.length >= 4) {
       for (let at = 0; at + 1 < steps.length; at++) {
-        const q = `In Keating’s steps, what comes right after “${steps[at]}”?`;
+        const q = dated ? `Which of these came right after “${steps[at]}”?` : `In Keating’s steps, what comes right after “${steps[at]}”?`;
         const others = [...steps.slice(at + 2), ...steps.slice(0, at)];
         const a = choose(q, [steps[at + 1], ...others]);
         if (a) out.push({ kind: "order", q, a, sentence, origin: originAt(at + 1), answerKey: `order:${plainKey(steps[at + 1])}` });
       }
     } else {
-      const q = "In Keating’s steps, which comes first?";
+      const q = dated ? "Which of these happened first?" : "In Keating’s steps, which comes first?";
       const a = choose(q, steps);
       if (a) out.push({ kind: "order", q, a, sentence, origin: originAt(0), answerKey: `order:${plainKey(steps[0])}` });
     }
+  }
+  return out;
+}
+
+/** Statements from the lesson, each with versions of it that say something the tutor did not. */
+function claimsIn(ranked: readonly Sentence[], terms: readonly Term[], lying: Lies, limit: number) {
+  const out: { truth: string; lies: string[]; sentence: number }[] = [];
+  for (const sentence of ranked) {
+    if (out.length >= limit) break;
+    const truth = restore(sentence.doc, sentence.masked);
+    const plain = sentence.masked.replace(PH, "x");
+    if (!usable(sentence) || words(truth) < 5 || truth.length > 140) continue;
+    if (/\bnot\b|n['’]t\b|\bmistake\b/i.test(plain)) continue; // a swapped negation is hard to read either way
+    // Praise and pointers ("You are applying it correctly", "Multiply them:") are not claims about the subject.
+    if (/^(?:you|we|i|now|next time|first|then|finally|because(?![^,]*,)|so|and|but|or|which)\b/i.test(plain) || /^\S+\s+(?:them|it|this|that|these|those)\b/i.test(plain) || PRONOUN_START.test(plain)) continue;
+    const lies = liesAbout(sentence, terms, lying);
+    if (lies.length) out.push({ truth, lies: lies.slice(0, 3), sentence: sentence.id });
   }
   return out;
 }
@@ -1101,26 +1245,20 @@ const GLOSS_PATTERNS = [
   new RegExp(`(${P_ANY})\\s+[—–]\\s+[“"]?([^“”"]+?)[”"]?(?=[,;.!?](?:\\s|$)|$)`, "gu"),
   new RegExp(`(${P_ANY}),?\\s+[“"]([^“”"]+?)[”"]`, "gu"),
 ];
-function glossesIn(sentences: readonly Sentence[], lists: readonly ListBlock[]): Gloss[] {
+function glossesIn(sentences: readonly Sentence[]): Gloss[] {
   const out: Gloss[] = [];
-  const texts: { doc: Doc; masked: string; sentence?: Sentence }[] = [
-    ...sentences.map(sentence => ({ doc: sentence.doc, masked: sentence.masked, sentence })),
-  ];
-  for (const sentence of texts) for (const re of GLOSS_PATTERNS) for (const match of sentence.masked.matchAll(re)) {
+  for (const sentence of sentences) for (const re of GLOSS_PATTERNS) for (const match of sentence.masked.matchAll(re)) {
     const span = sentence.doc.spans[phIndex(match[1][1])];
     if (!span || (span.kind !== "italic" && span.kind !== "bold")) continue;
     const gloss = stripEnd(restore(sentence.doc, match[2]));
     if (!gloss || gloss.length > 40 || words(gloss) > 7 || span.raw.length > MAX_A || match[2].includes("\uE000")) continue;
     if (out.some(item => plainKey(item.word) === plainKey(span.raw))) continue;
-    out.push({ word: span.raw, gloss, sentence: sentence.sentence! });
+    out.push({ word: span.raw, gloss, sentence });
   }
-  void lists;
   return out;
 }
 
-function meaningQuestions(sentences: readonly Sentence[], lists: readonly ListBlock[], language: boolean): Candidate[] {
-  const glosses = glossesIn(sentences, lists);
-  if (!language && glosses.length < 4) return [];
+function meaningQuestions(glosses: readonly Gloss[]): Candidate[] {
   const out: Candidate[] = [];
   for (const [index, item] of glosses.entries()) {
     const others = glosses.filter(other => other !== item);
@@ -1359,10 +1497,25 @@ function lessonWindow(completed: HabitLesson): HabitLesson {
 
 /* --------------------------------------------------------------------- analysis */
 
+/** Steps in the one order the tutor's words give them. */
+export interface RecessSequence { steps: string[]; /** The sentence that introduced the steps. */ intro?: string; source?: RecessQuestionSource }
+/** A word and what the tutor said it means. */
+export interface RecessMeaning { word: string; meaning: string; source?: RecessQuestionSource }
+/** A fenced block of code from the lesson, as the tutor wrote it. */
+export interface RecessCode { code: string; source: RecessQuestionSource }
+/** A statement from the lesson with up to three versions of it that say something the tutor did not. */
+export interface RecessClaim { truth: string; lies: string[]; source?: RecessQuestionSource }
+
 export interface RecessLessonAnalysis {
   pack: RecessPack;
   /** The whole question pool, one kind at a time in turn, deduplicated. */
   candidates: KindedQuestion[];
+  /** Whole orderings, for games that ask for the order itself and not one step of it. */
+  sequences: RecessSequence[];
+  /** Statements with corrupted versions, for games that ask which line is wrong. */
+  claims: RecessClaim[];
+  meanings: RecessMeaning[];
+  code: RecessCode[];
   /** Plain-text topic when one is identifiable. */
   topic?: string;
   /** Key terms backed by emphasis or repetition, best first (plain text). */
@@ -1465,23 +1618,34 @@ function computeAnalysis(lesson: HabitLesson): RecessLessonAnalysis | null {
     .map(sentence => ({ sentence, score: explanatoryScore(sentence, terms, top) }))
     .sort((a, b) => b.score - a.score || a.sentence.id - b.sentence.id).map(item => item.sentence);
 
+  const vocabulary = recessVocabulary(tutorTurns.map(turn => turn.text));
+  const contrasts = contrastsIn(sentences, terms, vocabulary), listed = listedTogether(sentences, lists, terms);
+  const lies: Lies = { vocabulary, contrasts, listed };
+  for (const term of terms) for (const other of terms) {
+    if (term !== other && (contrasts.has(pairKey(term, other)) || listed.has(pairKey(term, other)))) term.kin.add(other.key);
+  }
+  // "Prophase" at the head of a list item may be a name or a word. The item beside it, seen as "metaphase" elsewhere, says which.
+  for (const term of terms) if (term.capitalOnly && !term.named && term.words === 1
+    && terms.some(other => term.kin.has(other.key) && other.words === 1 && !other.capitalOnly)) term.capitalOnly = false;
   const correction = corrections(sentences, terms);
-  const contrasts = contrastsIn(sentences, terms);
+  const orders = sequencesIn(sentences, lists, display);
+  // Outside a language lesson, a couple of glossed words are asides and not a vocabulary.
+  const found = glossesIn(sentences), glosses = LANGUAGE_SUBJECTS.has(subject) || found.length >= 4 ? found : [];
   // Priority order: the rarer, more lesson-specific kinds first; cloze and swap are the fallback.
   const pools = [
     formulaQuestions(sentences, display),
     correction.questions,
     compareQuestions(sentences, terms),
-    whyQuestions(sentences, terms),
+    whyQuestions(sentences, terms, lies),
     exampleQuestions(sentences, terms),
-    meaningQuestions(sentences, lists, LANGUAGE_SUBJECTS.has(subject)),
-    orderQuestions(sentences, lists),
+    meaningQuestions(glosses),
+    orderQuestions(orders),
     nameQuestions(sentences, terms),
     applyQuestions(turns, terms),
     oddOneQuestions(sentences, lists, terms),
-    trueFalseQuestions(ranked, terms, contrasts),
+    trueFalseQuestions(ranked, terms, lies),
     clozeQuestions(ranked, terms),
-    swapQuestions(ranked, terms),
+    swapQuestions(ranked, terms, lies),
   ];
   const offset = completed.length - window.length;
   const byId = new Map(sentences.map(sentence => [sentence.id, sentence]));
@@ -1542,6 +1706,22 @@ function computeAnalysis(lesson: HabitLesson): RecessLessonAnalysis | null {
   const teachingWords = sentences.filter(sentence => !sentence.greeting)
     .reduce((sum, sentence) => sum + (recessPlainText(restore(sentence.doc, sentence.masked)).match(WORD) ?? []).length, 0);
 
+  const sourceOf = (turn: number, text: string): RecessQuestionSource => ({ turn: offset + turn, quote: quoteFor(window[turn].text, text) });
+  const sentenceSource = (id: number | undefined) => {
+    const sentence = id === undefined ? undefined : byId.get(id);
+    return sentence ? sourceOf(sentence.turn, restore(sentence.doc, sentence.masked)) : undefined;
+  };
+  const sequences: RecessSequence[] = orders.slice(0, 6).map(item => ({
+    steps: item.steps, intro: item.intro,
+    source: item.turn !== undefined && item.raw ? sourceOf(item.turn, item.raw[0]) : sentenceSource(item.sentence),
+  }));
+  const claims: RecessClaim[] = claimsIn(ranked, terms, lies, 12)
+    .map(item => ({ truth: item.truth, lies: item.lies, source: sentenceSource(item.sentence) }));
+  const meanings: RecessMeaning[] = glosses.map(item => ({ word: item.word, meaning: item.gloss, source: sentenceSource(item.sentence.id) }));
+  const code: RecessCode[] = tutorTurns.flatMap(turn => turn.doc.spans.filter(span => span.kind === "fence" && span.inner.includes("\n")).map(span => ({
+    code: span.inner, source: sourceOf(turn.index, span.raw),
+  })));
+
   const pack: RecessPack = {
     ...recessSubjectStyle(subject),
     title,
@@ -1553,6 +1733,7 @@ function computeAnalysis(lesson: HabitLesson): RecessLessonAnalysis | null {
   return {
     pack,
     candidates: interleave(pools, 16),
+    sequences, claims, meanings, code,
     topic: topic ? recessPlainText(title) : undefined,
     keyTerms: terms.filter(term => term.strong).map(term => recessPlainText(term.text)),
     teachingWords,

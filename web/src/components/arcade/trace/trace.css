@@ -1,0 +1,162 @@
+/* Trace: a circuit drawn on squared paper. Wire is dull until the pulse has been through it. */
+.trace {
+  --trace-gap-x: 44px;
+  --trace-gap-y: clamp(30px, 10cqh, 92px);
+  --trace-lamp: 56px;
+  --trace-wire: color-mix(in srgb, var(--ink) 42%, var(--paper));
+  display: flex;
+  flex-direction: column;
+  min-height: 100%;
+  background-color: var(--paper);
+  background-image: linear-gradient(var(--arc-grid) 1px, transparent 1px), linear-gradient(90deg, var(--arc-grid) 1px, transparent 1px);
+  background-size: 20px 20px;
+}
+.trace-brief {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 4px 16px;
+  padding: 14px 20px 0;
+}
+.trace-what { margin: 0; font: 600 var(--arc-l)/1.35 var(--font-ui); text-wrap: balance; }
+.trace-way { font: 700 var(--arc-xs)/1.4 var(--mono-body); letter-spacing: .04em; color: var(--ink-soft); }
+.trace-way::before { content: "→ "; }
+.trace-way[data-back]::before { content: "← "; }
+.trace-way[data-back] { color: var(--arc-amber); }
+
+.trace-field { position: relative; flex: 1; display: grid; grid-template-rows: auto 1fr auto; }
+/* The lamp lights the whole board. */
+.trace-field::before { content: ""; position: absolute; inset: -60px 0 0; background: radial-gradient(circle at calc(100% - 42px - var(--trace-lamp) / 2) calc(100% - 40px), rgb(255 196 74 / .5), rgb(255 206 104 / .2) 34%, transparent 74%); opacity: 0; pointer-events: none; transition: opacity 260ms ease-out; }
+.trace-field[data-lit]::before { opacity: 1; }
+.dark .trace-field::before { background: radial-gradient(circle at calc(100% - 42px - var(--trace-lamp) / 2) calc(100% - 40px), rgb(255 190 70 / .34), rgb(255 190 70 / .12) 38%, transparent 76%); }
+.trace-wires { position: absolute; inset: 0; width: 100%; height: 100%; overflow: visible; pointer-events: none; }
+.trace-wires path { fill: none; stroke-linecap: round; stroke-linejoin: round; }
+.trace-wire { stroke: var(--trace-wire); stroke-width: 3; }
+.trace-wire[data-shown] { stroke-dasharray: 1 7; stroke-width: 3.5; }
+.trace-live { stroke: var(--arc-green); stroke-width: 4; stroke-dasharray: 1 1; stroke-dashoffset: 1; }
+.dark .trace-live { filter: drop-shadow(0 0 3px color-mix(in srgb, var(--phosphor) 70%, transparent)); }
+.trace-aim { stroke: var(--arc-green); stroke-width: 2.5; stroke-dasharray: 5 6; }
+.trace-end { fill: var(--paper); stroke: var(--trace-wire); stroke-width: 3; }
+.trace-end[data-urgent] { stroke: var(--arc-red); fill: var(--arc-red); }
+.trace-pulse circle:nth-child(1) { fill: var(--arc-green); opacity: .28; }
+.trace-pulse circle:nth-child(2) { fill: var(--arc-green); }
+.trace-pulse circle:nth-child(3) { fill: var(--paper); }
+
+.trace-top, .trace-bottom { display: flex; align-items: center; gap: 14px; padding: 0 20px; }
+.trace-top { min-height: 58px; padding-top: 12px; }
+.trace-ask { margin: 0; font: 400 var(--arc-m)/1.4 var(--font-ui); color: var(--ink); text-wrap: pretty; }
+.trace-ask em { font-style: normal; font-weight: 700; color: var(--arc-green); }
+.trace-battery {
+  position: relative;
+  flex: none;
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 2px;
+  width: 46px;
+  height: 26px;
+  padding: 3px;
+  border: 2px solid var(--ink);
+  border-radius: 3px;
+  background: var(--card);
+}
+.trace-battery::after { content: ""; position: absolute; right: -6px; top: 6px; width: 4px; height: 10px; border-radius: 0 2px 2px 0; background: var(--ink); }
+.trace-battery i { background: color-mix(in srgb, var(--ink) 14%, transparent); }
+.trace-battery:not([data-charge="0"]) i:nth-child(1),
+.trace-battery:is([data-charge="2"], [data-charge="3"], [data-charge="4"]) i:nth-child(2),
+.trace-battery:is([data-charge="3"], [data-charge="4"]) i:nth-child(3),
+.trace-battery[data-charge="4"] i:nth-child(4) { background: var(--arc-green); }
+
+.trace-nodes {
+  display: grid;
+  grid-template-columns: repeat(var(--cols, 3), minmax(0, 1fr));
+  align-content: center;
+  gap: var(--trace-gap-y) var(--trace-gap-x);
+  margin: 0;
+  padding: 28px 44px;
+  list-style: none;
+}
+.trace-nodes > li { display: grid; min-width: 0; }
+.trace-node {
+  position: relative;
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  align-items: start;
+  gap: 10px;
+  min-height: 60px;
+  padding: 12px 14px 12px 12px;
+  border: 1.5px solid var(--ink);
+  border-radius: 4px;
+  background: var(--card);
+  color: var(--ink);
+  text-align: start;
+  cursor: pointer;
+  transition: transform 120ms ease-out, box-shadow 120ms ease-out, background-color 120ms ease-out;
+}
+/* The pins the wire is soldered to. */
+.trace-node::before, .trace-node::after { content: ""; position: absolute; top: calc(50% - 4px); width: 6px; height: 8px; border: 1.5px solid var(--ink); background: var(--paper); }
+.trace-node::before { left: -5px; border-right: 0; }
+.trace-node::after { right: -5px; border-left: 0; }
+.trace-node:not([aria-disabled]):hover { transform: translateY(-1px); box-shadow: 3px 3px 0 var(--arc-shadow); }
+.trace-node:not([aria-disabled]):active { transform: none; box-shadow: none; background: var(--arc-wash); }
+.trace-node[aria-disabled] { cursor: default; }
+.trace-tag { min-width: 24px; padding: 2px 5px; border: 1px solid var(--arc-line); border-radius: 3px; background: var(--paper); color: var(--ink-soft); font: 700 var(--arc-xs)/1.4 var(--mono-body); text-align: center; font-variant-numeric: tabular-nums; }
+.trace-text { min-width: 0; padding-top: 1px; font: 500 var(--arc-s)/1.42 var(--font-ui); overflow-wrap: anywhere; }
+.trace-note { grid-column: 2; font: 700 var(--arc-xs)/1.3 var(--mono-body); }
+.trace-node[data-state="wired"] { border-color: var(--arc-green); background: var(--arc-wash); }
+.trace-node[data-state="wired"]::before, .trace-node[data-state="wired"]::after { border-color: var(--arc-green); background: var(--arc-green); }
+.trace-node[data-state="wired"] .trace-tag { border-color: var(--arc-green); background: var(--arc-green); color: var(--arc-on-green); }
+.trace-node[data-state="tried"] { border-style: dashed; border-color: var(--arc-red); color: var(--ink-soft); }
+.trace-node[data-state="tried"] .trace-note { color: var(--arc-red); }
+.trace-node[data-state="hint"] { border-color: var(--arc-amber); box-shadow: 0 0 0 3px color-mix(in srgb, var(--arc-amber) 40%, transparent); }
+.trace-node[data-state="hint"] .trace-note { color: var(--arc-amber); }
+.trace-node[data-state="stray"] { border-style: dashed; border-color: var(--arc-line); color: var(--ink-soft); }
+
+.trace-bottom { justify-content: space-between; min-height: 82px; padding-bottom: 10px; }
+.trace-gauge { display: grid; gap: 6px; width: min(260px, 58%); font: 500 var(--arc-xs)/1.4 var(--mono-body); color: var(--ink-soft); font-variant-numeric: tabular-nums; }
+.trace-gauge[data-urgent] { color: var(--arc-red); font-weight: 700; }
+.trace-gauge-bar { padding: 2px; border: 1.5px solid currentColor; border-radius: 3px; }
+.trace-gauge-bar i { display: block; height: 6px; overflow: hidden; }
+.trace-gauge-bar i span { display: block; height: 100%; background: var(--arc-green); transform-origin: left; }
+.trace-gauge[data-urgent] .trace-gauge-bar i span { background: var(--arc-red); }
+.trace-lamp { flex: none; width: var(--trace-lamp); margin-left: auto; margin-right: 22px; }
+.trace-lamp svg { display: block; width: 100%; transform: rotate(180deg); }
+.trace-lamp path { fill: none; stroke: var(--ink); stroke-width: 2; stroke-linejoin: round; stroke-linecap: round; }
+.trace-lamp .trace-glass { fill: var(--card); }
+[data-lit] .trace-lamp .trace-glass { fill: #ffd569; }
+[data-lit] .trace-lamp .trace-filament { stroke: #7a3d00; }
+[data-lit] .trace-lamp svg { filter: drop-shadow(0 0 10px #ffbf3f) drop-shadow(0 0 26px color-mix(in srgb, #ffbf3f 60%, transparent)); }
+
+@container arcade (min-width: 760px) and (min-height: 660px) {
+  .trace { --trace-lamp: 72px; --trace-gap-x: 52px; }
+  .trace-nodes { padding-inline: 52px; }
+  .trace-what { font-size: var(--arc-xl); }
+  .trace-ask { font-size: var(--arc-l); }
+  .trace-node { min-height: 78px; padding: 15px 18px 15px 14px; gap: 12px; align-items: center; }
+  .trace-text { font-size: var(--arc-m); }
+  .trace-tag { font-size: var(--arc-s); }
+  .trace-bottom { min-height: 104px; }
+}
+
+@container arcade (min-width: 1040px) and (min-height: 660px) {
+  .trace-nodes { width: 100%; max-width: 1180px; margin-inline: auto; }
+  .trace-node { min-height: 92px; }
+  .trace-text { font-size: var(--arc-l); }
+}
+
+@container arcade (max-width: 599px) {
+  .trace { --trace-gap-x: 30px; --trace-gap-y: clamp(24px, 4.5cqh, 46px); --trace-lamp: 44px; }
+  .trace-brief, .trace-top, .trace-bottom { padding-inline: 14px; }
+  .trace-nodes { padding: 22px 28px; }
+  /* Too narrow for a tag beside the words, so it sits on the edge of the card. */
+  .trace-node { grid-template-columns: minmax(0, 1fr); gap: 4px; padding: 13px 10px 10px 11px; }
+  .trace-tag { position: absolute; top: -10px; left: 7px; }
+  .trace-note { grid-column: 1; }
+  .trace-bottom { min-height: 74px; }
+  .trace-lamp { margin-right: 10px; }
+}
+/* Without a keyboard a loose step has no key to be named by: its tag stays empty until the step is wired. */
+@media (hover: none) {
+  .trace-node:not([data-state="wired"]) .trace-tag { color: transparent; }
+  @container arcade (max-width: 599px) { .trace-node:not([data-state="wired"]) .trace-tag { visibility: hidden; } }
+}
