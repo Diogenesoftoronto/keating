@@ -4164,6 +4164,23 @@ dependencies = [
 ]
 
 [[package]]
+name = "keating-cases"
+version = "0.0.0"
+dependencies = [
+ "serde",
+ "serde_json",
+]
+
+[[package]]
+name = "keating-contracts"
+version = "0.0.0"
+dependencies = [
+ "keating-cases",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
 name = "keating-core"
 version = "0.0.0"
 dependencies = [
@@ -4175,6 +4192,7 @@ dependencies = [
  "futures-util",
  "getrandom 0.4.4",
  "httparse",
+ "keating-cases",
  "libc",
  "pbkdf2",
  "reqwest 0.13.6",
