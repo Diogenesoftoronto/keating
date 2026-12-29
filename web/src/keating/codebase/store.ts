@@ -1,4 +1,4 @@
-import type { ChangeWalkthrough, CodebaseIndex, CodebaseTour, LocatedRepo, QuestionBank, RepoIdentity } from "../../../../shared/codebase/index.js";
+import type { ChangeWalkthrough, CodebaseIndex, CodebaseStory, CodebaseTour, LocatedRepo, QuestionBank, RepoIdentity } from "../../../../shared/codebase/index.js";
 import type { CodebaseProgress } from "./progress";
 
 /**
@@ -15,6 +15,8 @@ const DOCUMENTS = "documents";
 /** File text by `[snapshot, path]`. */
 const TEXTS = "texts";
 const PROGRESS = "progress";
+/** Who made a repository and why, read when somebody asks. */
+const STORIES = "stories";
 /** Repositories kept on the device. The least recently opened goes first; its progress stays. */
 const SHELF_SIZE = 12;
 
@@ -61,6 +63,7 @@ function open(): Promise<IDBDatabase> {
 			db.createObjectStore(DOCUMENTS);
 			db.createObjectStore(TEXTS);
 			db.createObjectStore(PROGRESS, { keyPath: "key" });
+			db.createObjectStore(STORIES);
 		};
 		request.onsuccess = () => {
 			// Another tab upgrading the database must not wait for this one.
@@ -105,7 +108,7 @@ const textsOf = (snapshot: string) => IDBKeyRange.bound([snapshot], [snapshot, [
 export async function saveCodebase(codebase: SavedCodebase): Promise<void> {
 	const db = await open();
 	const { documents, ...entry } = codebase;
-	const transaction = db.transaction([SHELF, DOCUMENTS, TEXTS], "readwrite");
+	const transaction = db.transaction([SHELF, DOCUMENTS, TEXTS, STORIES], "readwrite");
 	const done = finished(transaction);
 	const shelf = transaction.objectStore(SHELF);
 	const before = await settle<ShelfEntry | undefined>(shelf.get(entry.key));
@@ -117,6 +120,7 @@ export async function saveCodebase(codebase: SavedCodebase): Promise<void> {
 		if (old.key === entry.key) continue;
 		shelf.delete(old.key);
 		transaction.objectStore(DOCUMENTS).delete(old.key);
+		transaction.objectStore(STORIES).delete(old.key);
 		transaction.objectStore(TEXTS).delete(textsOf(snapshotId(old.repo)));
 	}
 	await done;
@@ -153,14 +157,28 @@ export async function listCodebases(): Promise<ShelfEntry[]> {
 /** Removes the saved copy. Progress goes too only when asked. */
 export async function deleteCodebase(key: string, options: { progress?: boolean } = {}): Promise<void> {
 	const db = await open();
-	const transaction = db.transaction([SHELF, DOCUMENTS, TEXTS, PROGRESS], "readwrite");
+	const transaction = db.transaction([SHELF, DOCUMENTS, TEXTS, PROGRESS, STORIES], "readwrite");
 	const done = finished(transaction);
 	const entry = await settle<ShelfEntry | undefined>(transaction.objectStore(SHELF).get(key));
 	if (entry) transaction.objectStore(TEXTS).delete(textsOf(snapshotId(entry.repo)));
 	transaction.objectStore(SHELF).delete(key);
 	transaction.objectStore(DOCUMENTS).delete(key);
+	transaction.objectStore(STORIES).delete(key);
 	if (options.progress) transaction.objectStore(PROGRESS).delete(key);
 	await done;
+}
+
+export async function saveStory(key: string, story: CodebaseStory): Promise<void> {
+	const db = await open();
+	const transaction = db.transaction(STORIES, "readwrite");
+	transaction.objectStore(STORIES).put(story, key);
+	await finished(transaction);
+}
+
+/** The story last put together, which can be of an earlier commit than the one on the shelf. */
+export async function loadStory(key: string): Promise<CodebaseStory | undefined> {
+	const db = await open();
+	return settle<CodebaseStory | undefined>(db.transaction(STORIES, "readonly").objectStore(STORIES).get(key));
 }
 
 export async function saveTexts(snapshot: string, texts: Iterable<readonly [path: string, text: string]>): Promise<void> {

@@ -7,7 +7,7 @@ import { checkGameContent, type GameContent, type GameItem, type GameSkill } fro
 
 /** What each kind of question exercises, unless it asks for an order. */
 const SKILLS: Record<CodebaseQuestion["kind"], GameSkill> = {
-  locate: "recall", structure: "recall", trace: "ordering", read: "transfer", "bug-hunt": "discrimination",
+  locate: "recall", structure: "recall", trace: "ordering", read: "transfer", "bug-hunt": "discrimination", why: "discrimination",
 };
 
 const sourceOf = (cited: Citation | undefined) => cited ? { source: { path: cited.path, lines: [cited.startLine, cited.endLine] as const } } : {};

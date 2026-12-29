@@ -14,6 +14,7 @@ import {
 	type FlashcardDeck,
 	type SrsRating,
 } from "../keating/srs";
+import { isPlainText } from "../keating/flashcard-types";
 import type { FlashcardSrsState } from "../keating/storage";
 import { KeatingStorage } from "../keating/storage";
 import { useKeatingUiSettings } from "../hooks/use-ui-settings";
@@ -28,6 +29,7 @@ import {
 } from "./flashcards/game";
 import { useCardGestures } from "./flashcards/useCardGestures";
 import { FlashcardTimer } from "./flashcards/FlashcardTimer";
+import { CardText } from "./flashcards/CardText";
 import { useFlashcardAutoReveal } from "./flashcards/useFlashcardAutoReveal";
 import { css, cx } from "../../styled-system/css";
 import { CompletionMark, RoundProgress } from "./quiz/ActivityGame";
@@ -936,9 +938,11 @@ export function FlashcardRenderer({
 	const handleKeyDown = useCallback(
 		(event: React.KeyboardEvent<HTMLDivElement>) => {
 			const target = event.target as HTMLElement;
-			if (target.closest("button, input, select, textarea, a")) return;
+			if (event.altKey || event.ctrlKey || event.metaKey || target.closest("input, select, textarea, [role=combobox], [role=listbox]")) return;
 			if (!current || ratingLockRef.current) return;
 			if (event.key === " " || event.key === "Enter") {
+				// On a control they press it. Digits and arrows mean the round wherever the focus is in it.
+				if (target.closest("button, a, summary")) return;
 				event.preventDefault();
 				toggleReveal();
 				return;
@@ -961,6 +965,12 @@ export function FlashcardRenderer({
 		[current, goTo, handleRate, revealed, toggleReveal],
 	);
 
+	const holdFocus = () => containerRef.current?.focus({ preventScroll: true });
+	/** The button is gone once the answer shows, so the focus stays with the round and the rating keys work. */
+	const revealFromButton = () => { toggleReveal(); holdFocus(); };
+	/** At its end of the deck the button is disabled, which would drop the focus. */
+	const step = (delta: 1 | -1) => { goTo(delta); if (index + delta === 0 || index + delta === cards.length - 1) holdFocus(); };
+
 	if (finished) {
 		if (!arena) return <LessonFrame glyph="layers" kind="Flashcards" title={deck.title}>
 			<CompletionMark detail={reviewedCount ? `${reviewedCount} reviewed · ${lapseCount ? `${lapseCount} missed the first time` : "all recalled"}` : "No cards in this round."}>Round complete</CompletionMark>
@@ -979,6 +989,7 @@ export function FlashcardRenderer({
 	}
 
 	const nextIntervals = computeNextIntervals(current.srs);
+	const plain = isPlainText(current);
 	const previewGrade = drag.previewGrade;
 	const exitClass = exiting
 		? exiting.viaSwipe
@@ -1003,13 +1014,13 @@ export function FlashcardRenderer({
 		<LessonFrame glyph="layers" title={deck.title} kind="Flashcards" footer={<>
 			<IconButton glyph={soundOn ? "speaker" : "mute"} label={soundOn ? "Mute sounds" : "Turn sounds on"} pressed={soundOn} onClick={toggleSound}/>
 			<IconButton glyph="bookmark" label={bookmarkIds.has(current.id) ? "Remove bookmark" : "Bookmark card"} pressed={bookmarkIds.has(current.id)} onClick={()=>toggleBookmark(current.id)}/>
-			<button disabled={index === 0 || Boolean(exiting)} onClick={()=>goTo(-1)}>Back</button>
-			<button disabled={(index >= cards.length-1 && !returning) || Boolean(exiting)} onClick={()=>goTo(1)}>Skip</button>
-			{!revealed && <button className="lesson-primary k-lift" onClick={toggleReveal}>Reveal <Kbd>Space</Kbd></button>}
+			<button disabled={index === 0 || Boolean(exiting)} onClick={()=>step(-1)}>Back</button>
+			<button disabled={(index >= cards.length-1 && !returning) || Boolean(exiting)} onClick={()=>step(1)}>Skip</button>
+			{!revealed && <button className="lesson-primary k-lift" onClick={revealFromButton}>Reveal <Kbd>Space</Kbd></button>}
 		</>}>
 			<Meter label="Card position" tone="ink" value={index+1} max={cards.length} valueText={`${index+1} of ${cards.length}`}/>
 			<button className="lesson-face" {...gestureHandlers} aria-pressed={revealed} onClick={event=>{if(event.detail === 0) toggleReveal();}} style={{touchAction:revealed ? "none" : "pan-y"}}>
-				<small>{revealed ? "Answer" : returning ? "You missed this one. Try it again" : "Recall the answer"}</small><strong aria-live="polite">{revealed ? current.back : current.front}</strong>
+				<small>{revealed ? "Answer" : returning ? "You missed this one. Try it again" : "Recall the answer"}</small><strong aria-live="polite"><CardText text={revealed ? current.back : current.front} plain={plain}/></strong>
 			</button>
 			<div className="shared-activity__ratings">{(["again","hard","good","easy"] as const).map((key,i)=><button className="shared-activity__rating" key={key} disabled={!revealed || Boolean(exiting)} onClick={()=>handleRate(i as SrsRating)}>
 				{RATING_META[i as SrsRating].label}<small>{formatInterval(nextIntervals[key])}</small><Kbd>{i+1}</Kbd>
@@ -1093,7 +1104,7 @@ export function FlashcardRenderer({
 					{score > 0 ? <span className="recall-score" key={score} aria-live="polite"><KeatingGlyph name="spark" size={14} />{score.toLocaleString()} points</span> : null}
 				</div>
 				<FlashcardTimer timer={autoReveal} disabled={Boolean(exiting)} />
-				<span className="activity-sr-only" role="status" aria-live="polite" aria-atomic="true">{revealed ? `Answer: ${current.back}` : ""}</span>
+				<span className="activity-sr-only" role="status" aria-live="polite" aria-atomic="true">{revealed ? <>Answer: <CardText text={current.back} plain={plain}/></> : null}</span>
 
 				<div
 					className={cx(gameStyles.arena, "flashcard-arena recall-arena")}
@@ -1118,7 +1129,6 @@ export function FlashcardRenderer({
 							{...gestureHandlers}
 							role="button"
 							tabIndex={0}
-							aria-label={revealed ? `Answer: ${current.back}. Show prompt` : `Recall: ${current.front}. Reveal answer`}
 							aria-pressed={revealed}
 							onKeyDown={(event) => {
 								if (event.key === "Enter" || event.key === " ") {
@@ -1146,7 +1156,7 @@ export function FlashcardRenderer({
 									<span>{returning ? "Try it again" : "Recall"}</span>
 									<span>{index + 1}/{cards.length}</span>
 								</div>
-								<div className={cx(gameStyles.cardCopy, "recall-copy")}>{current.front}</div>
+								<div className={cx(gameStyles.cardCopy, "recall-copy")}><CardText text={current.front} plain={plain}/></div>
 								<div>
 									{current.tags?.length ? (
 										<div className={gameStyles.tags}>
@@ -1161,7 +1171,7 @@ export function FlashcardRenderer({
 									<span>Answer</span>
 									<span>How did you do?</span>
 								</div>
-								<div className={cx(gameStyles.cardCopy, "recall-copy")}>{current.back}</div>
+								<div className={cx(gameStyles.cardCopy, "recall-copy")}><CardText text={current.back} plain={plain}/></div>
 								<div>
 									{current.tags?.length ? (
 										<div className={gameStyles.tags}>
@@ -1191,13 +1201,13 @@ export function FlashcardRenderer({
 
 				{!revealed ? (
 					<div className={gameStyles.controls}>
-						<button type="button" onClick={() => goTo(-1)} disabled={index === 0} className={cx(gameStyles.controlButton, "activity-back-action")}>
+						<button type="button" onClick={() => step(-1)} disabled={index === 0} className={cx(gameStyles.controlButton, "activity-back-action")}>
 							<KeatingGlyph name="chevl" size={16} /> Back
 						</button>
-						<button type="button" onClick={toggleReveal} className={cx(gameStyles.controlButton, gameStyles.revealButton, "activity-main-action recall-reveal")}>
+						<button type="button" onClick={revealFromButton} className={cx(gameStyles.controlButton, gameStyles.revealButton, "activity-main-action recall-reveal")}>
 							<KeatingGlyph name="bulb" size={16} /> Reveal answer
 						</button>
-						<button type="button" onClick={() => goTo(1)} disabled={index >= cards.length - 1 && !returning} className={cx(gameStyles.controlButton, "activity-back-action")}>
+						<button type="button" onClick={() => step(1)} disabled={index >= cards.length - 1 && !returning} className={cx(gameStyles.controlButton, "activity-back-action")}>
 							Skip <KeatingGlyph name="chevr" size={16} />
 						</button>
 					</div>

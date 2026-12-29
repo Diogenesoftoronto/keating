@@ -8,6 +8,7 @@
  * appear only through their public work on this repository: no e-mail addresses,
  * and nothing that ranks one person against another.
  */
+import type { RepoChangeRequest } from "./source.js";
 import type { Citation, IndexReference } from "./types.js";
 
 export const STORY_SCHEMA_VERSION = 1 as const;
@@ -87,8 +88,8 @@ export interface StoryPerson {
 export const STORY_MOMENT_KINDS = ["beginning", "decision", "release", "rewrite", "incident", "undo"] as const;
 export type StoryMomentKind = typeof STORY_MOMENT_KINDS[number];
 
-/** The commit or pull request to walk through. */
-export type StoryChange = { pull: number } | { commit: string };
+/** The commit, pull request or patch to walk through, named the way its forge does. */
+export type StoryChange = RepoChangeRequest;
 
 /** A turning point: a problem, what was decided about it, and what that did to the code. */
 export interface StoryMoment {
@@ -271,8 +272,22 @@ export interface HistoryCommit {
   date: string;
   /** More than one for a merge. */
   parents: number;
-  /** Absent when the source cannot tell without another request. */
-  files?: Array<{ path: string; previousPath?: string; additions: number; deletions: number }>;
+  /** Absent when the source cannot tell without another request, and for a merge, whose files its own commits list. */
+  files?: HistoryFile[];
+  /** Its page on the forge, when it has one. */
+  url?: string;
+  /** The merge that brought it in, when it came through one: a pull request merged with all its commits. */
+  mergedIn?: string;
+  /** Name of whoever put it into the repository, when that is not the author: a maintainer who took in a patch. */
+  appliedBy?: string;
+}
+
+/** What one commit did to one file. */
+export interface HistoryFile {
+  path: string;
+  previousPath?: string;
+  additions: number;
+  deletions: number;
 }
 
 /** An issue or a pull request. */
@@ -331,4 +346,6 @@ export interface RepositoryHistory {
   readAt: string;
   /** What could not be read, one plain sentence each. */
   gaps: string[];
+  /** The page of an account is this with its name at the end, such as `https://github.com/`; absent when accounts have no pages. */
+  accounts?: string;
 }

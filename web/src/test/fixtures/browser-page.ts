@@ -9,7 +9,7 @@ export async function openBrowserPage(name: string, source: string) {
 	const entry = resolve(import.meta.dir, "..", `${name}-fixture.tsx`);
 	const built = await Bun.build({
 		entrypoints: [entry], target: "browser", files: { [entry]: source },
-		external: ["@huggingface/transformers", "onnxruntime-web/*", "*?url"],
+		external: ["@huggingface/transformers", "onnxruntime-web/*", "*?url", "/textures/*"],
 		define: { "process.env.NODE_ENV": '"production"', "import.meta.env": "{}" },
 	});
 	if (!built.success) throw new AggregateError(built.logs, `The ${name} fixture did not build`);

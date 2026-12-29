@@ -1,11 +1,11 @@
 import {
 	createRepoSource, FORGES, galleryFolder, galleryRepo, isCommitName, isForge, isGalleryCatalogue, parseRepoRef, targetOf, validateCodebaseIndex, validateCodebaseTour, validateQuestionBank,
-	type ChangeWalkthrough, type CodebaseIndex, type ForgeKind, type GalleryCatalogue, type GalleryEntry, type LocatedRepo, type RepoChangeRequest, type RepoCommit, type RepoRef,
+	type ChangeWalkthrough, type CodebaseIndex, type CodebaseStory, type ForgeKind, type GalleryCatalogue, type GalleryEntry, type LocatedRepo, type RepoChangeRequest, type RepoCommit, type RepoRef,
 } from "../../../../shared/codebase/index.js";
 import { isSameRepository, linkedFile, linkName, repositoryKey } from "./address";
 import { CodebaseOpenError, runIndexer, type BuiltCodebase, type IndexerOptions, type IndexerProgress, type ReviewedChange } from "./indexer";
 import { afterUpdate, type CodebaseProgress } from "./progress";
-import { listCodebases, loadCodebase, loadProgress, loadText, loadTexts, saveCodebase, saveProgress, saveTexts, snapshotId, touchCodebase, type SavedCodebase } from "./store";
+import { listCodebases, loadCodebase, loadProgress, loadStory, loadText, loadTexts, saveCodebase, saveProgress, saveTexts, snapshotId, touchCodebase, type SavedCodebase } from "./store";
 
 /**
  * Opening a repository: the copy on this device first, then the gallery's
@@ -146,6 +146,19 @@ export async function openCodebase(ref: RepoRef, options: OpenOptions = {}): Pro
 	options.onStage?.({ kind: "indexing", progress: null });
 	const built = await runIndexer({ kind: "index", target: ref }, { ...options, onProgress: (progress) => options.onStage?.({ kind: "indexing", progress }) });
 	return keep(shelved(built, "indexed"), built.texts);
+}
+
+export interface StoryOptions extends OpenOptions {
+	/** Reads everything again, although a story is kept. */
+	fresh?: boolean;
+	/** The history is being read, which takes longer than finding what is kept. */
+	onReading?: () => void;
+}
+
+/** Who made this repository, why, and where it is going, as it was last put together for this commit. Undefined when nobody has read its history yet. */
+export async function openStory(codebase: SavedCodebase, options: StoryOptions = {}): Promise<CodebaseStory | undefined> {
+	const saved = options.fresh ? undefined : await loadStory(codebase.key).catch(() => undefined);
+	return saved?.repo.sha === codebase.repo.sha ? saved : undefined;
 }
 
 /**

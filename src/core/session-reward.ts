@@ -22,7 +22,8 @@
  */
 import { summarizeQuizTimingMs, type QuizTimingSummary } from "../../packages/learner-contracts/src/judgement/assessment.js";
 import { feedbackToOutcomeScore } from "./benchmark-real.js";
-import { inferLearnerTurnSignal } from "./learner-turn-analysis.js";
+import { learnerWords } from "../../shared/learner-words.js";
+import { classifyLearnerTurnSignal } from "../../shared/pedagogy/learner-turn-signal.js";
 import { resolveTopic } from "./topics.js";
 import type { LearnerState, QuizResultRecord } from "./types.js";
 
@@ -159,7 +160,7 @@ export function computeCliRewardedTurns({
     const explicit = findExplicitSignal(turn, messages, feedback, usedFeedback);
     if (explicit) turn.signals.explicit = explicit;
     if (!explicit) {
-      const inferred = findInferredSignal(turn, messages, topicFallback);
+      const inferred = findInferredSignal(turn, messages);
       if (inferred) turn.signals.inferred = inferred;
     }
     const quiz = findQuizSignal(turn, messages, quizResults, topicFallback);
@@ -224,7 +225,6 @@ function findExplicitSignal(
 function findInferredSignal(
   turn: CliRewardedTurn,
   messages: CliRewardMessage[],
-  topicFallback: string,
 ): CliRewardSourceSignal | null {
   if (typeof turn.messageTimestamp !== "number") return null;
   const nextUser = turn.messageId !== undefined
@@ -237,12 +237,12 @@ function findInferredSignal(
   );
   if (!nextUser || nextUser.role !== "user" || typeof nextUser.timestamp !== "number"
     || nextUser.timestamp <= turn.messageTimestamp || nextUser.timestamp >= turn.messageTimestamp + CLI_FEEDBACK_WINDOW_MS) return null;
-  const inferred = inferLearnerTurnSignal(nextUser.content, topicFallback);
-  if (!inferred) return null;
+  const signal = classifyLearnerTurnSignal(learnerWords(nextUser));
+  if (!signal) return null;
   return {
-    score: feedbackToOutcomeScore(inferred.signal),
+    score: feedbackToOutcomeScore(signal),
     joinedBy: "nextTurn",
-    signal: inferred.signal,
+    signal,
     sourceMessageId: nextUser.id,
   };
 }

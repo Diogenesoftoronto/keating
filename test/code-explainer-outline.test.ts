@@ -107,6 +107,19 @@ describe("a film from a change", () => {
     expect(film.repo).toEqual({ name: "lantern", commit: sha, baseCommit: "b".repeat(40) });
   });
 
+  test("brings in the new lines when something only they contain is said, be it an attribute", () => {
+    const place = { path: "src/Round.tsx", startLine: 1, endLine: 1 };
+    const film = outlineToSpec({
+      title: "A mark", kind: "change",
+      steps: [{ id: "round", title: "The round marks itself", why: "The page could not tell. Now the section carries data-open-work while there is something to lose.", ...place, before: place, change: "changed" }],
+    }, [
+      { path: place.path, language: "tsx", source: 'return <section className="round">;', revision: "before" },
+      { path: place.path, language: "tsx", source: 'return <section className="round" data-open-work={open}>;' },
+    ]);
+    const first = [{ startLine: 1, endLine: 1 }];
+    expect(film.scenes.find((scene) => scene.id === "round")!.layout).toMatchObject({ type: "diff", steps: [{ before: first }, { cue: "data-open-work", after: first }] });
+  });
+
   test("opens for one pull request, or for someone who has been away", () => {
     expect(spec(changeOutline(walkthrough, { files })).scenes[0]!.narration).toEndWith("Here is what changed, and why it matters.");
     expect(spec(changeOutline(walkthrough, { files, opening: "Here is what changed since you were last here." })).scenes[0]!.narration).toEndWith("Here is what changed since you were last here.");

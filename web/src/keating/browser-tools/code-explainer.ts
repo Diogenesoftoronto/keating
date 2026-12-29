@@ -112,7 +112,7 @@ export function createCodeExplainerTool(storage: KeatingStorage): AgentTool {
 			return [
 				`[artifact://animation/${saved.id}]`,
 				"",
-				`The learner can now play “${spec.title}” in the conversation and in their library: ${spec.scenes.length} scenes, ${clock(timing.total)}. Say in a sentence or two what to watch for. Do not retell it.`,
+				`The learner can now play “${spec.title}” in the conversation and in their library: ${spec.scenes.length} ${spec.scenes.length === 1 ? "scene" : "scenes"}, ${clock(timing.total)}. Say in a sentence or two what to watch for. Do not retell it.`,
 				"",
 				`<keating-code-explainer json=${JSON.stringify(source)} />`,
 			].join("\n");
