@@ -87,9 +87,19 @@ export async function saveGame(store: RecordStore, summary: Played, content: Pla
   return written;
 }
 
+/** A run of backticks that nothing in the code can close early, so the code stays a quotation whatever it holds. */
+const ticks = (text: string, least: number) => "`".repeat(Math.max(least, ...(text.match(/`+/g) ?? []).map(run => run.length + 1)));
+const codeSpan = (text: string) => { const fence = ticks(text, 1), gap = /^`|`$/.test(text) ? " " : ""; return `${fence}${gap}${text}${gap}${fence}`; };
+const codeBlock = (text: string) => { const fence = ticks(text, 3); return `${fence}\n${text}\n${fence}`; };
+
 /** Results keep to one line, so a listing or a long line is cut there. */
 const short = (text: string, limit = 160) => text.length > limit ? `${text.slice(0, limit - 1).trimEnd()}…` : text;
-const said = (text: string, format: GameCheck["format"]) => format === "code" ? `\`${short(text.trim())}\`` : quoted(short(text));
+function said(text: string, format: GameCheck["format"]): string {
+  if (format !== "code") return quoted(short(text));
+  // "Line 12: a <= b" names the line, then quotes it.
+  const [, line = "", code] = /^(Line \d+: )?([\s\S]*)$/.exec(text.trim())!;
+  return `${line}${codeSpan(short(code.trim()))}`;
+}
 /** Closed with a stop, unless the words already are. */
 const sentence = (text: string) => /[.!?…][”’)\]]*$/.test(text) ? text : `${text}.`;
 
@@ -121,8 +131,17 @@ export function missCard(check: GameCheck, item: GameItem | undefined): MissCard
       const gap = item.falsehoods.map(falsehood => lineGap(falsehood, item.truth)).find(Boolean);
       return gap ? { front: gap.line, back: gap.answer } : { front: `True or false? ${item.falsehoods[0]}`, back: `False. ${item.truth}` };
     }
-    case "fault": return { front: `${item.prompt ?? "These lines"}: which line is wrong?\n\n\`\`\`\n${item.lines.join("\n")}\n\`\`\``, back: `Line ${item.wrong + (item.firstLine ?? 1)}: \`${item.fix.trim()}\`` };
-    default: return check.prompt && check.right ? { front: check.prompt, back: check.format === "code" ? `\`${check.right}\`` : check.right } : null;
+    case "fault": {
+      // Numbered as on the board, because the answer names a line.
+      const first = item.firstLine ?? 1, line = first + item.wrong, code = item.format === "code";
+      const wide = String(first + item.lines.length - 1).length;
+      const lines = item.lines.map((text, at) => code ? `${String(first + at).padStart(wide)}  ${text}`.trimEnd() : `${first + at}. ${text}`).join("\n");
+      return {
+        front: `${item.prompt ?? "These lines"}: which line is wrong?\n\n${code ? codeBlock(lines) : lines}`,
+        back: `Line ${line} should read: ${code ? codeSpan(item.fix.trim()) : item.fix}`,
+      };
+    }
+    default: return check.prompt && check.right ? { front: check.prompt, back: check.format === "code" ? codeSpan(check.right) : check.right } : null;
   }
 }
 
