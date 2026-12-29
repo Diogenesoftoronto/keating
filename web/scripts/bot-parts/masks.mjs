@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// Finds the parts of Keating Bot in every stop-motion sheet: him apart from his props, his screen, boots, antenna and socket.
+// Finds the parts of Keating Bot in every sheet `sheets.mjs` lists: him apart from his props, his screen, boots and antenna.
 //
 //   node web/scripts/bot-parts/masks.mjs                         # every missing mask
 //   node web/scripts/bot-parts/masks.mjs --again                 # a second look wherever a frame came back empty
@@ -11,18 +11,15 @@
 // The calls are paid, about $3 for the whole set. The key is read from FAL_KEY or `skate get fal_api_key@secrets` at
 // run time and is never written; every call is logged to ledger.json and a run that would pass FAL_BUDGET (default $4) stops.
 import { execFileSync } from "node:child_process";
-import { existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from "node:fs";
-import { dirname, join, resolve } from "node:path";
-import { fileURLToPath } from "node:url";
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
 import sharp from "sharp";
+import { CELL, HEIGHT, WEB, WIDTH, openSheet, sheetNames } from "./sheets.mjs";
 
-const WEB = resolve(dirname(fileURLToPath(import.meta.url)), "../..");
-const SHEETS = join(WEB, "public/brand/stop-motion-v1");
 const OUT = join(WEB, "../.keating/bot-parts");
 const MODEL = "fal-ai/sam-3-1/image";
 const COST_USD = 0.01;
 const BUDGET_USD = Number(process.env.FAL_BUDGET ?? 4);
-const WIDTH = 1024, HEIGHT = 512, CELL = 256;
 
 /**
  * Part → what SAM is asked for, then the wordings for a second look. They matter: "boot" finds nothing and "robot's
@@ -36,11 +33,14 @@ const PROMPTS = {
 };
 /** Things he holds that are drawn in his own cream or green, which "robot" takes in. Everything asked for here is left unpainted. */
 const PROPS = {
-  "body-carrying": ["book"], "body-catching": ["paper airplane"], "body-connecting": ["puzzle piece"], "body-electronics": ["circuit board"],
-  "body-flashcards": ["white cards"], "body-hint": ["card"], "body-letter": ["envelope", "sheet of paper"], "body-lifting": ["blank sign"],
-  "body-maths": ["cube", "green ball"], "body-paper-plane": ["paper airplane", "white paper"], "body-plug": ["wall outlet"], "body-reading": ["open book"],
-  "body-science": ["microscope"], "body-sign": ["blank sign"], "body-sorting": ["letter tile", "white square block with a letter"], "body-tapping": ["tablet", "handheld tablet with green screen"],
-  "body-understanding": ["open book"], "body-history": ["paper scroll"], "head-astronomy": ["telescope", "telescope tube"], "head-connecting": ["puzzle piece"],
+  "body-art": ["paint palette"], "body-biology": ["magnifying glass"], "body-books": ["stack of books"], "body-carrying": ["white board"], "body-catching": ["paper airplane"],
+  "body-chalkboard": ["stick of chalk"], "body-coding": ["laptop"], "body-connecting": ["puzzle piece"], "body-economics": ["gold coin"], "body-electronics": ["circuit board"],
+  "body-flashcards": ["white cards"], "body-hint": ["card"], "body-history": ["paper scroll"], "body-importing": ["stack of papers"], "body-juggling": ["ball"], "body-letter": ["envelope", "sheet of paper"],
+  "body-lifting": ["blank sign"], "body-magnifier": ["magnifying glass"], "body-maths": ["cube", "green ball"], "body-mycology": ["white tray", "mushroom", "magnifying glass"], "body-palaeontology": ["brush"],
+  "body-paper-plane": ["paper airplane", "white paper"], "body-plug": ["wall outlet"], "body-quiz": ["clipboard"], "body-reading": ["open book"], "body-science": ["microscope"],
+  "body-sign": ["blank sign"], "body-sorting": ["letter tile", "white square block with a letter"], "body-sweeping": ["broom"], "body-tapping": ["tablet", "handheld tablet with green screen"],
+  "body-trophy": ["trophy"], "body-umbrella": ["umbrella"], "body-understanding": ["open book"], "body-writing": ["sheet of paper"], "head-astronomy": ["telescope", "telescope tube"],
+  "head-biology": ["magnifying glass"], "head-connecting": ["puzzle piece"],
 };
 
 const args = process.argv.slice(2);
@@ -112,7 +112,7 @@ function thin(plane) {
 
 async function findPart(part, sheets, prompt) {
   const tiles = await Promise.all(sheets.map(async (sheet, index) => ({
-    input: await sharp(join(SHEETS, `keatingbot-${sheet}.avif`)).flatten({ background: "#8c9db5" }).png().toBuffer(), left: 0, top: index * HEIGHT,
+    input: await (await openSheet(sheet)).flatten({ background: "#8c9db5" }).png().toBuffer(), left: 0, top: index * HEIGHT,
   })));
   const height = sheets.length * HEIGHT;
   const image = await sharp({ create: { width: WIDTH, height, channels: 3, background: "#8c9db5" } }).composite(tiles).png().toBuffer();
@@ -147,12 +147,14 @@ async function findPart(part, sheets, prompt) {
 }
 
 const only = option("only"), parts = option("parts") ?? [...Object.keys(PROMPTS), "props"];
-const sheets = readdirSync(SHEETS).map((file) => file.match(/^keatingbot-((?:body|head)-.+)\.avif$/)?.[1]).filter((sheet) => sheet && (!only || only.includes(sheet)));
+const sheets = sheetNames().filter((sheet) => !only || only.includes(sheet));
+/** A head sheet stops at his chin. In flight his pack and his blaster are part of him, so there he is everything that is drawn. */
+const shows = (sheet, part) => (part === "props" ? PROPS[sheet] : part === "boots" ? !sheet.startsWith("head-") : part !== "robot" || !sheet.startsWith("flight-"));
 const pending = [];
 for (const part of parts) {
   if (!PROMPTS[part] && part !== "props") throw new Error(`Unknown part: ${part}`);
   mkdirSync(join(OUT, part), { recursive: true });
-  const mine = sheets.filter((sheet) => (part === "props" ? PROPS[sheet] : part !== "boots" || sheet.startsWith("body-")));
+  const mine = sheets.filter((sheet) => shows(sheet, part));
   if (flag("again") && part !== "props") {
     for (const sheet of mine) if (thin(await savedMask(part, sheet)).length) pending.push([part, [sheet], PROMPTS[part]]);
     continue;

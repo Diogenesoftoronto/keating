@@ -6,10 +6,15 @@ import { PART, paintSheet, type PaintColors, type Pixels, type Point } from "./b
 import { drawFaces } from "./faces";
 import { rigFor, type RigFrame } from "./rig";
 
-/** Clear space above each frame of a body sheet that wears something. Head sheets have room to spare already. */
-export const HEADROOM = 48;
+/**
+ * How a sheet is laid out, and the clear space its frames get, in frames, once he wears something. A body sheet needs it
+ * above him, and a head sheet has room to spare already. In flight he turns head over heels, so there it goes all round.
+ */
+interface Layout { columns: number; above: number; around: number }
+const layoutOf = (name: string): Layout =>
+	name === "flight" ? { columns: 8, above: 1 / 8, around: 1 / 8 } : { columns: 4, above: name.startsWith("head-") ? 0 : 3 / 16, around: 0 };
 /** Head sheets stop at his chin, this far down the frame. Nothing he wears may hang below it. */
-const CHIN = 200;
+const CHIN = 25 / 32;
 
 /** Where a piece of kit meets him, as fractions of its own picture. */
 export interface Seat {
@@ -17,8 +22,6 @@ export interface Seat {
 	y: number;
 	/** How wide the whole picture is drawn, in heights of his screen. */
 	size: number;
-	/** How far about the seat the piece lies in front of his head, in the same measure. Past that his arms pass over it. Props always do. */
-	front: number;
 }
 export interface Fitting { art: Pixels; seat: Seat }
 export interface SheetLook {
@@ -39,11 +42,11 @@ function screenHeight(rig: readonly RigFrame[]): number {
 	return heights[heights.length >> 1] ?? 48;
 }
 
-/** One frame of the sheet being dressed. `prop` says whether something he holds is drawn at a pixel. */
-interface Stage { canvas: Pixels; left: number; top: number; right: number; bottom: number; prop(x: number, y: number): boolean }
+/** One frame of the sheet being dressed. `ahead` says whether what is drawn at a pixel stands before anything he wears. */
+interface Stage { canvas: Pixels; left: number; top: number; right: number; bottom: number; ahead(x: number, y: number): boolean }
 
 /** Draws one piece into a frame, turned about its seat. It never leaves the frame it belongs to. */
-function fit({ canvas, prop, ...frame }: Stage, { art, seat }: Fitting, at: Point, lean: number, screen: number) {
+function fit({ canvas, ahead, ...frame }: Stage, { art, seat }: Fitting, at: Point, lean: number, screen: number) {
 	const angle = lean * Math.PI / 180, cos = Math.cos(angle), sin = Math.sin(angle), scale = art.width / (screen * seat.size);
 	const cx = seat.x * art.width, cy = seat.y * art.height, reach = Math.hypot(Math.max(cx, art.width - cx), Math.max(cy, art.height - cy)) / scale;
 	const { data } = canvas, source = art.data;
@@ -62,8 +65,8 @@ function fit({ canvas, prop, ...frame }: Stage, { art, seat }: Fitting, at: Poin
 				}
 			}
 			if (a < 0.004) continue;
-			const p = (y * canvas.width + x) * 4, under = data[p + 3]! / 255, along = (x + 0.5 - at[0]) * cos + (y + 0.5 - at[1]) * sin, rise = (x + 0.5 - at[0]) * sin - (y + 0.5 - at[1]) * cos;
-			const inFront = Math.abs(along) < seat.front * screen && rise < 0.16 * screen && !prop(x, y), out = a + under * (1 - a), mine = inFront ? 1 : 1 - under, his = (inFront ? 1 - a : 1) * under;
+			const p = (y * canvas.width + x) * 4, under = data[p + 3]! / 255, behind = ahead(x, y);
+			const out = a + under * (1 - a), mine = behind ? 1 - under : 1, his = (behind ? 1 : 1 - a) * under;
 			data[p] = (r * mine + data[p]! * his) / out;
 			data[p + 1] = (g * mine + data[p + 1]! * his) / out;
 			data[p + 2] = (b * mine + data[p + 2]! * his) / out;
@@ -72,26 +75,37 @@ function fit({ canvas, prop, ...frame }: Stage, { art, seat }: Fitting, at: Poin
 	}
 }
 
-/** Dresses one stock sheet, which it changes. `headroom` says how much clear space, in frame pixels, now stands above each frame. */
+/** Dresses one stock sheet, which it changes. `headroom` is the clear space that now stands above each frame, as a share of the frame. */
 export function dressSheet(name: string, sheet: Pixels, parts: Uint8Array, look: SheetLook): { pixels: Pixels; headroom: number } {
-	const rig = rigFor(name);
-	if (rig) drawFaces(sheet, parts, rig, look.face);
+	const { columns, ...room } = layoutOf(name), cell = sheet.width / columns, rig = rigFor(name, cell);
+	if (rig) drawFaces(sheet, parts, rig, look.face, columns);
 	paintSheet(sheet, parts, look.colors);
 	if (!rig || !look.topper && !look.antenna) return { pixels: sheet, headroom: 0 };
 
-	const cell = sheet.width / 4, isHead = name.startsWith("head-"), headroom = isHead ? 0 : HEADROOM, row = cell + headroom;
-	const pixels: Pixels = { data: new Uint8ClampedArray(sheet.width * row * 2 * 4), width: sheet.width, height: row * 2 };
-	for (let line = 0; line < 2; line++) pixels.data.set(sheet.data.subarray(line * cell * sheet.width * 4, (line + 1) * cell * sheet.width * 4), (line * row + headroom) * sheet.width * 4);
+	const above = room.above * cell, around = room.around * cell, wide = cell + 2 * around, tall = above + cell + around;
+	const width = columns * wide, height = sheet.height / cell * tall, pixels: Pixels = { data: new Uint8ClampedArray(width * height * 4), width, height };
+	for (let y = 0; y < sheet.height; y++) for (let column = 0; column < columns; column++) {
+		const from = (y * sheet.width + column * cell) * 4, to = ((Math.floor(y / cell) * tall + above + y % cell) * width + column * wide + around) * 4;
+		pixels.data.set(sheet.data.subarray(from, from + cell * 4), to);
+	}
 	const screen = screenHeight(rig);
 	for (const [index, { hatch, tip, lean }] of rig.entries()) {
-		const line = Math.floor(index / 4), left = index % 4 * cell, top = line * row;
-		const prop = (x: number, y: number) => y >= top + headroom && parts[(y - (line + 1) * headroom) * sheet.width + x] === PART.other;
-		const stage: Stage = { canvas: pixels, left, top, right: left + cell, bottom: top + (isHead ? CHIN : row), prop };
-		const from = ([x, y]: Point): Point => [left + x, top + headroom + y];
-		if (look.topper && hatch) fit(stage, look.topper, from(hatch), lean, screen);
-		if (look.antenna && tip) fit(stage, look.antenna, from(tip), lean, screen);
+		const column = index % columns, line = Math.floor(index / columns), left = column * wide, top = line * tall;
+		const ahead = (x: number, y: number) => {
+			const across = Math.floor(x) - left - around, down = Math.floor(y) - top - above, i = (line * cell + down) * sheet.width + column * cell + across;
+			return across >= 0 && across < cell && down >= 0 && down < cell && parts[i] === PART.other && sheet.data[i * 4 + 3]! > 0;
+		};
+		const stage: Stage = { canvas: pixels, left, top, right: left + wide, bottom: top + (name.startsWith("head-") ? CHIN * cell : tall), ahead };
+		const from = ([x, y]: Point): Point => [left + around + x, top + above + y];
+		const plug = () => { if (look.topper && hatch) fit(stage, look.topper, from(hatch), lean, screen); };
+		if (!look.antenna || !tip) { plug(); continue; }
+		// Where his antenna stands before his hat, so does the piece on the end of it, and the piece still covers the ball.
+		const end = from(tip), nearer = ahead(...end), ball = 0.2 * screen;
+		if (nearer) plug();
+		fit({ ...stage, ahead: (x, y) => ahead(x, y) && !(nearer && Math.hypot(x - end[0], y - end[1]) < ball) }, look.antenna, end, lean, screen);
+		if (!nearer) plug();
 	}
-	return { pixels, headroom };
+	return { pixels, headroom: room.above };
 }
 
 /** Cuts one square cell out of a kit sheet four cells wide. `depth` leaves off whatever is hidden once the piece is plugged in. */

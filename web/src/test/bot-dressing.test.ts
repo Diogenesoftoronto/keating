@@ -3,7 +3,7 @@ import { readdirSync } from "node:fs";
 import { resolve } from "node:path";
 import sharp from "sharp";
 import { PART, STOCK, paintSheet, parseColor, type PaintColors, type Pixels } from "../components/companion/bot-paint";
-import { HEADROOM, cutCell, dressSheet, type SheetLook } from "../components/companion/bot-sheet";
+import { cutCell, dressSheet, type Fitting, type SheetLook } from "../components/companion/bot-sheet";
 import { rigFor } from "../components/companion/rig";
 import { colorsOf, sheetJob } from "../components/companion/wardrobe";
 import { KIT_FITS } from "../components/habits/kit-art";
@@ -42,6 +42,10 @@ function around({ data, width, height }: Pixels): Uint8Array {
 const plain: PaintColors = { housing: null, boots: null, trim: null, screen: null };
 const dressed = (look: Partial<SheetLook>): SheetLook => ({ face: "face:classic", colors: plain, topper: null, antenna: null, ...look });
 const wearing = (look: Partial<CurrentBotLook>): CurrentBotLook => ({ ...STANDARD_BOT_LOOK, ...look, kit: { ...STANDARD_KIT, ...look.kit } });
+/** A square of one colour that stands on its seat, `size` screens wide. */
+const block = (color: readonly number[], size: number): Fitting => ({ art: { width: 8, height: 8, data: Uint8ClampedArray.from({ length: 256 }, (_, i) => [...color, 255][i % 4]!) }, seat: { x: 0.5, y: 1, size } });
+const HAT = [255, 0, 255], FLAG = [0, 255, 255];
+const shows = ({ data, width }: Pixels, x: number, y: number, color: readonly number[]) => [...color, 255].every((value, c) => data[(Math.floor(y) * width + Math.floor(x)) * 4 + c] === value);
 const navy = colorsOf(wearing({ paint: "paint:ink", trim: "trim:amber", screen: "screen:p11" }));
 
 test("every stop-motion sheet has a part map and a rig, and every piece he wears at his desk has a fit", () => {
@@ -121,10 +125,11 @@ test("a face set redraws his glass and nothing else", async () => {
 });
 
 test("a hat gets clear space above every frame, and he does not move beneath it", async () => {
+  const HEADROOM = 48;
   const { pixels: stock, parts } = await sheetOf("body-waving");
   const crown = KIT_FITS.crown!, kit = await decode(resolve(import.meta.dir, "../components/habits/art/kit-hats.webp"));
   const { pixels: result, headroom } = dressSheet("body-waving", copy(stock), parts, dressed({ topper: { art: cutCell(kit, 4, crown.depth), seat: crown.seat } }));
-  expect([headroom, result.width, result.height]).toEqual([HEADROOM, stock.width, stock.height + 2 * HEADROOM]);
+  expect([headroom, result.width, result.height]).toEqual([HEADROOM / 256, stock.width, stock.height + 2 * HEADROOM]);
   const rig = rigFor("body-waving")!;
   for (let frame = 0; frame < 8; frame++) {
     const left = (frame % 4) * 256, row = frame >> 2, top = row * 256, shifted = top + (row + 1) * HEADROOM;
@@ -140,4 +145,57 @@ test("a hat gets clear space above every frame, and he does not move beneath it"
     expect({ frame, differs }).toEqual({ frame, differs: 0 });
     expect(worn).toBeGreaterThan(300);
   }
+});
+
+test("what he wears covers him, and what he holds up covers that", async () => {
+  // A ball, a trophy and an umbrella pass before his hat. The band of his headphones and the top of a bowed head do not.
+  const before = { "body-juggling": 4, "body-trophy": 3, "body-umbrella": 6 }, behind = { "body-headphones": 4, "body-nodding": 2 };
+  for (const [name, frame] of [...Object.entries(before), ...Object.entries(behind)]) {
+    const { pixels: stock, parts } = await sheetOf(name), { pixels: result } = dressSheet(name, copy(stock), parts, dressed({ topper: block(HAT, 1.1) }));
+    const [hx, hy] = rigFor(name)![frame]!.hatch!, left = (frame % 4) * 256, line = frame >> 2;
+    let covered = 0, held = 0, wrong = 0;
+    // The middle of the square, clear of its edges however his head leans.
+    for (let y = Math.max(0, Math.floor(hy) - 50); y < hy - 8; y++) for (let x = Math.floor(hx) - 20; x < hx + 20; x++) {
+      const i = (line * 256 + y) * stock.width + left + x, inkless = stock.data[i * 4 + 3]! < 250;
+      if (inkless) continue;
+      const hat = shows(result, left + x, line * 256 + (line + 1) * 48 + y, HAT);
+      if (hat) covered++; else held++;
+      if (hat === (parts[i] === PART.other)) wrong++;
+    }
+    expect({ name, wrong }).toEqual({ name, wrong: 0 });
+    if (name in before) expect(held).toBeGreaterThan(80); else expect([held, covered > 80]).toEqual([0, true]);
+  }
+});
+
+test("his antenna passes behind his hat only when he turns that way", async () => {
+  const top = async (name: string, frame: number) => {
+    const { pixels, parts } = await sheetOf(name), { pixels: result } = dressSheet(name, pixels, parts, dressed({ topper: block(HAT, 1.8), antenna: block(FLAG, 0.5) }));
+    const [x, y] = rigFor(name)![frame]!.tip!, line = frame >> 2, at = [(frame % 4) * 256 + x, line * 256 + (line + 1) * 48 + y - 6] as const;
+    return shows(result, ...at, HAT) ? "hat" : shows(result, ...at, FLAG) ? "flag" : "neither";
+  };
+  expect(await Promise.all([top("body-pointing-left", 3), top("body-physics", 5), top("body-dancing", 5), top("body-dancing", 4), top("body-carrying", 4)])).toEqual(["hat", "hat", "flag", "flag", "flag"]);
+});
+
+test("in flight every frame gets a margin for his hat, and the hat stays in its frame", async () => {
+  const media = await Bun.file(resolve(import.meta.dir, "../../../media.manifest.json")).json();
+  // The rig was measured on this very picture. When the art changes, run `bun web/scripts/bot-parts/build.ts --only flight` again.
+  expect(media.files["web/src/components/recess/art/sheet.webp"].oid).toBe("5c408b9b06bfc1fbc4744c83a811d8ec69bf0bf0");
+  const map = await decode(resolve(brand, "parts/flight.webp")), rig = rigFor("flight", 128)!, cell = 128, margin = 16, wide = cell + 2 * margin;
+  expect([map.width, map.height, rig.length]).toEqual([8 * cell, 12 * cell, 96]);
+  expect(rig.flatMap(({ hatch, tip }, frame) => (hatch && tip ? [] : [frame]))).toEqual([]);
+  // The art is media and may not be here, so a plain square stands in for him in every frame.
+  const stock: Pixels = { width: map.width, height: map.height, data: new Uint8ClampedArray(map.data.length) }, parts = new Uint8Array(map.width * map.height).fill(PART.body);
+  const him = (x: number, y: number) => x % cell >= 40 && x % cell < 88 && y % cell >= 60 && y % cell < 120;
+  for (let i = 0; i < parts.length; i++) if (him(i % stock.width, Math.floor(i / stock.width))) stock.data.set([10, 20, 30, 255], i * 4);
+  const { pixels: result, headroom } = dressSheet("flight", copy(stock), parts, dressed({ topper: block(HAT, 1.2) }));
+  expect([result.width, result.height, headroom]).toEqual([8 * wide, 12 * wide, margin / cell]);
+  const screen = 44, reach = Math.hypot(0.6 * screen, 1.2 * screen) + 2;
+  let astray = 0, moved = 0;
+  const worn = Array<number>(96).fill(0);
+  for (let y = 0; y < result.height; y++) for (let x = 0; x < result.width; x++) {
+    const p = (y * result.width + x) * 4, frame = Math.floor(y / wide) * 8 + Math.floor(x / wide), [hx, hy] = rig[frame]!.hatch!, across = x % wide - margin, down = y % wide - margin;
+    if (result.data[p + 3] && result.data[p] === 255) { worn[frame]!++; if (Math.hypot(across - hx, down - hy) > reach) astray++; }
+    else if (Boolean(result.data[p + 3]) !== (across >= 0 && across < cell && down >= 0 && down < cell && him(across, down))) moved++;
+  }
+  expect({ astray, moved, bare: worn.filter(count => count < 400).length }).toEqual({ astray: 0, moved: 0, bare: 0 });
 });

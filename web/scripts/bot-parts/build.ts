@@ -3,22 +3,24 @@
 //
 //   bun web/scripts/bot-parts/build.ts                  # every sheet
 //   bun web/scripts/bot-parts/build.ts --check out/     # also draw what was measured over each sheet, to look at
+//   bun web/scripts/bot-parts/build.ts --only flight    # the whole flight sheet, or stop-motion sheets by name
 //
 // Two results. A part map per sheet (half size, four greys) in public/brand/stop-motion-v1/parts/ tells the painter which
-// pixels are housing, boots and glass, and which are props to leave alone. One rig, companion/bot-rig.json, holds for
-// every frame the corners of the glass, the hatch a topper plugs into, how far the head leans, the antenna's ball and
-// where the eyes and mouth sit. `rig.ts` beside it reads the packed numbers back.
-import { existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from "node:fs";
+// pixels are housing, boots and glass. The rest stay as drawn and stand in front of whatever he wears: his props, and his
+// antenna in the frames where it is nearer than a hat would be. One rig, companion/bot-rig.json, holds for every frame the
+// corners of the glass, the hatch a topper plugs into, how far the head leans, the antenna's ball and where the eyes and
+// mouth sit. `rig.ts` beside it reads the packed numbers back. The rows of his flight sheet are measured one by one and
+// put back together as "flight", 96 frames long.
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import sharp from "sharp";
 import { PART, guessParts, type Pixels } from "../../src/components/companion/bot-paint";
+import { CELL, FLIGHT_ROWS, HEIGHT, STOP_MOTION, WEB, WIDTH, openSheet, sheetNames } from "./sheets.mjs";
 
-const WEB = resolve(import.meta.dir, "../..");
-const SHEETS = join(WEB, "public/brand/stop-motion-v1");
 const MASKS = join(WEB, "../.keating/bot-parts");
-const MAPS = join(SHEETS, "parts");
+const MAPS = join(STOP_MOTION, "parts");
 const RIG = join(WEB, "src/components/companion/bot-rig.json");
-const WIDTH = 1024, HEIGHT = 512, CELL = 256, AREA = CELL * CELL;
+const AREA = CELL * CELL;
 /** The size the glass is flattened to before the face is measured. */
 const FLAT = { width: 96, height: 72 };
 
@@ -58,6 +60,9 @@ const EXPRESSIONS: Record<string, string> = {
 	"body-thinking": "oooodooo", "body-thumbs-up": "aaaaaxaa", "body-trophy": "aaaa-aaa", "body-typing": "alllllll",
 	"body-umbrella": "oooaoooa", "body-understanding": "oooowaoo", "body-walking": "www---ww", "body-waving": "wwwwwwww",
 	"body-writing": "oooooaaa", "body-yawning": "bbaaaxda",
+	"flight-hover": "ooxoooxo", "flight-hit": "xxxxxswo", "flight-cheer": "aaa---aa", "flight-launch": "ooxooooo",
+	"flight-aimFire": "xxxxxxxx", "flight-eureka": "ooxxooxa", "flight-land": "ooxoaoaa", "flight-bank": "ooxoooxo",
+	"flight-focus": "oooooooo", "flight-blank": "--------",
 };
 /** Every sheet not named above is all smiles. */
 const HAPPY = "aaaaaaaa";
@@ -83,13 +88,15 @@ const BY_HAND: Record<string, Record<number, Partial<Frame>>> = {
 		4: { glass: null, hatch: [138.7, 34.7], lean: 0, tip: [169, 15.5] },
 	},
 	"body-juggling": { 5: { eyes: [mark(0.25, 0.6, 0.27, 0.43), mark(0.78, 0.62, 0.25, 0.42)], mouth: mark(0.5, 0.94, 0.32, 0.16) } },
+	// The lid looks out over the top of the sign he lifts, though the rest of his head is behind it.
+	"body-lifting": { 5: { hatch: [120, 42], lean: -2 }, 6: { hatch: [117, 33], lean: -4 } },
 	// He looks down at the bar, and what lies over his eyes are his brows.
 	"body-loading": Object.fromEntries([0, 7].map(frame => [frame, { eyes: [mark(0.3, 0.72, 0.24, 0.34), mark(0.81, 0.73, 0.2, 0.34)], mouth: mark(0.55, 0.95, 0.24, 0.08) }])),
 	"body-magnifier": {
 		3: { glass: [[123.7, 128], [193, 137.6], [178.7, 186.7], [110.4, 169.6]], eyes: [mark(0.28, 0.55, 0.15, 0.31), mark(0.82, 0.58, 0.15, 0.31)], mouth: mark(0.48, 0.92, 0.34, 0.28) },
 		4: { glass: [[123.7, 100.3], [189.9, 105.6], [186.7, 161.6], [114.7, 150.4]], eyes: [mark(0.3, 0.48, 0.15, 0.28), mark(0.82, 0.5, 0.15, 0.28)], mouth: mark(0.47, 0.85, 0.36, 0.3) },
 		5: { glass: [[113, 68.3], [179.2, 61.9], [187.7, 118.4], [110.9, 126.9]], eyes: [mark(0.27, 0.52, 0.15, 0.26), mark(0.8, 0.52, 0.15, 0.26)], mouth: mark(0.46, 0.86, 0.36, 0.28) },
-		6: { eyes: [mark(0.3, 0.51, 0.28, 0.21), mark(0.85, 0.5, 0.28, 0.21)], mouth: mark(0.47, 0.93, 0.36, 0.32) },
+		6: { glass: [[99.4, 52], [158.6, 43.7], [165.7, 93.2], [106.5, 101.5]], eyes: [mark(0.3, 0.51, 0.28, 0.21), mark(0.85, 0.5, 0.28, 0.21)], mouth: mark(0.47, 0.93, 0.36, 0.32) },
 		7: { glass: [[82.1, 41.6], [161, 25.6], [176, 80], [88, 91.7]], eyes: [mark(0.27, 0.46, 0.22, 0.22), mark(0.8, 0.46, 0.22, 0.22)], mouth: mark(0.47, 0.83, 0.36, 0.32) },
 	},
 	"body-running": {
@@ -100,9 +107,11 @@ const BY_HAND: Record<string, Record<number, Partial<Frame>>> = {
 	"body-sign": Object.fromEntries([3, 4, 5, 6, 7].map(frame => [frame, { hatch: [128.5, 55], lean: -3 }])),
 	"body-trophy": {
 		3: { glass: [[104, 51], [169.6, 51], [169.6, 102.4], [104, 102.4]], hatch: [137, 36], lean: 0 },
-		4: { glass: [[100.3, 47], [169.6, 43.7], [175, 93.3], [102.4, 98.7]] },
+		4: { glass: [[100.3, 47], [169.6, 43.7], [175, 93.3], [102.4, 98.7]], hatch: [125.5, 29], lean: -3, tip: [75.2, 15.2] },
 	},
 	"body-typing": Object.fromEntries([1, 2, 3, 4, 5, 6, 7].map(frame => [frame, { eyes: [mark(0.23, 0.71, 0.28, 0.42), mark(0.79, 0.73, 0.26, 0.42)], mouth: mark(0.52, 0.945, 0.17, 0.07) }])),
+	// The umbrella hides part of the lid, so its place is carried over from the frames before it opens.
+	"body-umbrella": { 3: { hatch: [105, 43.5], lean: -4 }, 4: { hatch: [97.5, 51], lean: -6 }, 5: { hatch: [99.3, 51.6], lean: -5 }, 6: { hatch: [97.8, 50.9], lean: -6 }, 7: { hatch: [99.3, 51], lean: -5 } },
 	"body-walking": {
 		2: { glass: [[145, 57], [162.5, 51.5], [162.5, 98], [145, 102]], hatch: [128, 39], lean: 0, tip: [92.8, 23.5], eyes: [mark(0.49, 0.51, 0.38, 0.13), mark(1.08, 0.51, 0.2, 0.13)], mouth: mark(0.84, 0.83, 0.36, 0.24) },
 		3: { glass: null, hatch: [127, 37.3], lean: 2, tip: [164.8, 19.7] },
@@ -110,6 +119,15 @@ const BY_HAND: Record<string, Record<number, Partial<Frame>>> = {
 		5: { glass: null, hatch: [122.7, 35.7], lean: 0, tip: [161, 17.6] },
 		6: { glass: [[87.5, 52.2], [104.8, 52.2], [102.4, 93.5], [85.2, 93.5]], hatch: [120, 35.7], lean: 0, tip: [151.5, 20.3], eyes: [mark(-0.02, 0.49, 0.3, 0.26), mark(0.59, 0.49, 0.42, 0.26)], mouth: mark(0.2, 0.8, 0.44, 0.24) },
 	},
+	"flight-aimFire": { 1: { mouth: mark(0.51, 0.86, 0.28, 0.24) }, 7: { mouth: mark(0.47, 0.88, 0.28, 0.25) } },
+	"flight-cheer": {
+		2: { hatch: [138, 42], lean: 3, eyes: [mark(0.36, 0.45, 0.38, 0.19), mark(0.93, 0.5, 0.15, 0.19)], mouth: mark(0.62, 0.86, 0.37, 0.27) },
+		3: { glass: null, hatch: [136, 39], lean: -3, tip: [106.3, 15.9] },
+		4: { glass: null, hatch: [114.7, 41], lean: -5, tip: [147.9, 17] },
+		5: { glass: null, hatch: [106, 45.6], lean: -11, tip: [143.1, 15.9] },
+		6: { hatch: [111, 40], lean: -6 },
+	},
+	"flight-land": { 4: { glass: [[98, 58.3], [153.2, 70.8], [140.7, 120.6], [86.7, 104.4]], hatch: [142, 44.5], lean: 16, eyes: [mark(0.15, 0.52, 0.21, 0.19), mark(0.72, 0.54, 0.21, 0.2)], mouth: mark(0.38, 0.84, 0.12, 0.2) } },
 	"head-flipping": { 3: { glass: null } },
 };
 
@@ -121,16 +139,40 @@ const HEAD = { scale: 224 / 0.68 / CELL, x: 16 - 0.16 * 224 / 0.68, y: (CELL - 0
 const onHead = ([x, y]: XY): XY => [x * HEAD.scale + HEAD.x, y * HEAD.scale + HEAD.y];
 const enlarged = (frame: Frame): Frame => ({ ...frame, glass: frame.glass && frame.glass.map(onHead) as Corners, hatch: frame.hatch && onHead(frame.hatch), tip: frame.tip && onHead(frame.tip) });
 
-/** Outlines for what SAM would not find: a prop to leave unpainted, a boot it missed, or hips it took for a boot. */
+/**
+ * Outlines for what SAM would not find: a prop to leave unpainted, a boot it missed, or a piece of his housing it took for
+ * something else: hips or a pack for a boot, a muzzle for the glass. `props` stands in for whatever SAM made of the frame,
+ * and `also` adds to it.
+ */
 const microscope: XY[] = [[161, 122], [179, 114], [199, 129], [212, 154], [209, 181], [221, 204], [221, 230], [141, 230], [141, 204], [161, 194], [145, 176], [161, 167], [158, 141]];
-const TRACED: Record<string, Record<number, { props?: XY[]; boots?: XY[]; hips?: XY[] }>> = {
+const disc = (x: number, y: number, radius: number) => Array.from({ length: 24 }, (_, i): XY => [x + radius * Math.cos(i * Math.PI / 12), y + radius * Math.sin(i * Math.PI / 12)]);
+/** The middle of the stopwatch in each frame. */
+const STOPWATCH: XY[] = [[171, 145], [171.3, 145], [172.5, 145], [172.5, 144], [175.7, 147], [175, 150], [175.7, 147.5], [177, 150.6]];
+/** The tray his circuit board lies in, which is as cream as he is. */
+const tray: XY[] = [[68, 187], [190, 187], [196, 224], [196, 242], [64, 242], [64, 224]];
+const TRACED: Record<string, Record<number, { props?: XY[]; also?: XY[]; boots?: XY[]; body?: XY[] }>> = {
+	// The wet end of his brush is green too.
+	"body-art": {
+		0: { also: [[58, 174], [66, 174], [76, 179], [84, 179], [94, 180], [101, 184], [101, 189], [95, 192.5], [88, 191], [83, 188], [74, 187], [62, 182]] },
+		5: { also: [[90, 98], [93, 96], [98, 96], [103, 103], [104, 112], [108, 115], [114, 122], [113, 126], [106, 126], [101, 121], [99, 112], [95, 111], [90, 105]] },
+	},
+	"body-electronics": Object.fromEntries([0, 1, 2, 3, 4, 5, 6, 7].map(frame => [frame, { also: tray }])),
 	"body-falling": { 7: { boots: [[30, 60], [66, 48], [102, 86], [92, 110], [62, 100], [30, 90]] } },
+	"body-flipping": { 3: { boots: [[80, 38], [168, 36], [170, 56], [160, 72], [156, 80], [150, 92], [126, 95], [98, 96], [97, 86], [90, 86], [90, 76], [82, 64]] } },
 	"body-history": { 0: { props: [[101, 156], [156, 156], [156, 180], [101, 180]] } },
 	"body-leaning": { 3: { boots: [[152, 193], [184, 193], [184, 246], [152, 246]] } },
-	"body-music": { 1: { hips: [[106, 169], [169, 166], [155, 194], [125, 195]] }, 3: { hips: [[105, 171], [153, 171], [146, 190], [138, 197], [120, 197], [111, 190]] } },
-	"body-plant": { 0: { hips: [[72, 163], [137, 163], [115, 187], [96, 187]] } },
+	"body-magnifier": { 3: { body: [[61, 206], [84, 200], [112, 196], [150, 204], [146, 209], [140, 217], [128, 222], [110, 219], [98, 216], [98, 233], [62, 234]] } },
+	// One ear lights up with the beat.
+	"body-music": { 1: { body: [[106, 169], [169, 166], [155, 194], [125, 195]] }, 2: { props: [[174, 59], [183, 61], [187, 80], [184, 99], [174, 101]] }, 6: { props: [[174, 57], [184, 59], [188, 78], [184, 97], [174, 99]] }, 3: { body: [[105, 171], [153, 171], [146, 190], [138, 197], [120, 197], [111, 190]] } },
+	"body-plug": { 2: { also: [[180, 207], [194, 207], [194, 223], [180, 223]] }, 3: { also: [[179, 165], [193, 165], [193, 182], [179, 182]] } },
+	"body-palaeontology": {
+		0: { also: [[92, 118.5], [98.5, 119], [108.5, 129], [106.5, 133], [97, 140], [88.5, 135], [89.5, 126]] },
+		4: { also: [[108, 136], [113, 136.5], [118.5, 143], [118, 149.5], [113, 154], [106.5, 154], [104, 158], [97, 160], [95, 164], [92, 163], [88, 159], [93, 156], [93, 150], [99, 146], [102, 141]] },
+		7: { also: [[91.5, 118], [97.5, 118], [108.5, 129], [107, 133], [97.5, 139], [88, 134.5], [89, 126]] },
+	},
+	"body-plant": { 0: { body: [[72, 163], [137, 163], [115, 187], [96, 187]] } },
 	"body-science": { 2: { props: microscope }, 6: { props: microscope } },
-	"body-sitting": { 2: { hips: [[118, 185], [160, 185], [158, 205], [150, 212], [128, 212], [122, 205]] }, 3: { hips: [[118, 184], [148, 184], [146, 202], [122, 204]] } },
+	"body-sitting": { 2: { body: [[118, 185], [160, 185], [158, 205], [150, 212], [128, 212], [122, 205]] }, 3: { body: [[118, 184], [148, 184], [146, 202], [122, 204]] } },
 	"body-sorting": {
 		3: { props: [[12, 116], [60, 107], [111, 114], [112, 159], [70, 167], [20, 165]] },
 		4: { props: [[19, 124], [109, 122], [111, 168], [20, 169]] },
@@ -138,7 +180,16 @@ const TRACED: Record<string, Record<number, { props?: XY[]; boots?: XY[]; hips?:
 		6: { props: [[61, 119], [197, 119], [197, 166], [61, 166]] },
 		7: { props: [[61, 119], [196, 119], [196, 166], [61, 166]] },
 	},
+	"body-stopwatch": Object.fromEntries(STOPWATCH.map(([x, y], frame) => [frame, { props: disc(x, y, 29.5) }])),
 	"body-tapping": { 1: { props: [[161, 105], [217, 107], [203, 185], [147, 175]] } },
+	// The trophy, with the hands that hold it up in front of his head.
+	"body-trophy": { 3: { props: [[113, 7], [150, 7], [161, 13], [160, 24], [168, 28], [175, 44], [172, 54], [161, 55], [154, 50], [150, 43], [148, 36], [149, 30], [142, 31], [136, 35], [135, 41], [147, 42], [151, 52], [155, 60], [113, 60], [115, 50], [119, 43], [127, 41], [128, 35], [120, 30], [114, 30], [113, 38], [113, 46], [110, 55], [97, 54], [89, 50], [91, 38], [97, 28], [104, 25], [100, 15], [106, 11]] } },
+	"flight-blank": { 7: { body: [[60, 130], [100, 130], [100, 190], [60, 190]] } },
+	"flight-cheer": { 2: { boots: [[134, 194], [156, 194], [156, 220], [134, 220]] }, 4: { body: [[126, 120], [168, 120], [168, 175], [126, 175]] }, 5: { body: [[132, 116], [172, 116], [172, 169], [132, 169]] } },
+	// Before it lights, the bulb he holds up is the colour of his housing.
+	"flight-eureka": { 1: { props: disc(171.2, 130.4, 18) } },
+	"flight-land": { 4: { body: [[60, 92], [74, 94], [82, 95.5], [88, 99], [90, 105], [88, 111], [84, 116], [80, 122], [60, 122]] } },
+	"flight-hit": { 1: { boots: [[30, 88], [66, 88], [84, 98], [84, 134], [30, 134]] }, 3: { body: [[92, 160], [152, 160], [152, 222], [92, 222]] } },
 	"head-astronomy": {
 		1: { props: [[153, 170], [233, 136], [256, 139], [256, 205], [167, 205]] },
 		2: { props: [[131, 165], [237, 138], [256, 138], [256, 205], [147, 205]] },
@@ -189,6 +240,24 @@ function grow(mask: Uint8Array, steps: number, into?: Uint8Array): Uint8Array {
 		current = next;
 	}
 	return current;
+}
+/** SAM stops a pixel short of the things he holds. Each pixel along their edge goes to the side whose colour it is nearer. */
+function edged(mask: Uint8Array, pixels: Uint8ClampedArray, drawn: Uint8Array): Uint8Array {
+	const wider = grow(mask, 1, drawn), next = mask.slice();
+	for (let i = 0; i < AREA; i++) {
+		if (mask[i] || !wider[i]) continue;
+		const thing = [0, 0, 0, 0], him = [0, 0, 0, 0];
+		for (let y = -2; y <= 2; y++) for (let x = -2; x <= 2; x++) {
+			const j = i + y * CELL + x;
+			if (Math.abs(i % CELL + x - j % CELL) || j < 0 || j >= AREA || !drawn[j] || (wider[j] && !mask[j])) continue;
+			const side = mask[j] ? thing : him;
+			for (let c = 0; c < 3; c++) side[c]! += pixels[j * 4 + c]!;
+			side[3]!++;
+		}
+		const off = (side: number[]) => [0, 1, 2].reduce((sum, c) => sum + (pixels[i * 4 + c]! - side[c]! / side[3]!) ** 2, 0);
+		if (!him[3] || off(thing) <= off(him)) next[i] = 1;
+	}
+	return next;
 }
 /** Fills everything the outside cannot reach. */
 function fillHoles(mask: Uint8Array): Uint8Array {
@@ -346,8 +415,7 @@ const rig: Record<string, Frame[]> = {};
 mkdirSync(MAPS, { recursive: true });
 if (checks) mkdirSync(checks, { recursive: true });
 // Bodies come first, since a head sheet is read off its body.
-const sheets = readdirSync(SHEETS).map(file => file.match(/^keatingbot-((?:body|head)-.+)\.avif$/)?.[1]).sort()
-	.filter((sheet): sheet is string => Boolean(sheet) && (!only || only.includes(sheet!) || only.includes(sheet!.replace("body-", "head-"))));
+const sheets = sheetNames().filter(sheet => !only || only.includes(sheet) || only.includes(sheet.replace("body-", "head-")) || only.includes(sheet.split("-")[0]!));
 
 /** The antenna starts at the head and reaches well past it. A ball he is juggling does not start there, and a hand at his chin does not reach. */
 function findAntenna(mask: Uint8Array, glass: number[], tumbling: boolean): number[] {
@@ -357,38 +425,71 @@ function findAntenna(mask: Uint8Array, glass: number[], tumbling: boolean): numb
 	const spans = found.map(region => { const away = region.map(i => size(minus(place(i), middle))); return { region, from: Math.min(...away), to: Math.max(...away) }; });
 	return spans.filter(({ region, to }) => to > reach && (tumbling || centre(region)[1] < middle[1])).sort((a, b) => a.from - b.from)[0]?.region ?? [];
 }
+/**
+ * Whether a hat hides his antenna. It stands behind the lid and to his right, so it is out of sight when he turns that way,
+ * and in a few frames it grows out of the lid itself. In every other view it is the nearer of the two, or clear of the hat.
+ */
+function underHat({ glass, hatch, tip, lean }: Frame, antenna: number[]): boolean {
+	if (!glass || !hatch || !tip || !antenna.length) return false;
+	const tall = size(minus(add(glass[0], glass[1]), add(glass[2], glass[3]))) / 2, points = antenna.map(place), away = points.map(point => size(minus(point, tip))), far = Math.max(...away);
+	const from = (point: XY): XY => { const [x, y] = turn(minus(point, hatch), -lean); return [x / tall, -y / tall]; };
+	const foot = from(average(points.filter((_, index) => away[index]! > far - 5))), face = from(onGlass(glass, 0.5, 0.5));
+	return Math.abs(foot[0]) < 0.4 && foot[1] > -0.04 || face[0] < -0.1 && foot[1] > -0.2;
+}
 /** The sheets where he goes head over heels. In every other one his antenna is above his face. */
-const TUMBLING = new Set(["body-falling", "body-flipping"]);
+const TUMBLING = new Set(["body-falling", "body-flipping", "flight-hit"]);
+/** In flight he looks both ways, so his antenna may lean either way. His head is up, but for the somersault when he is hit. */
+const SOMERSAULT: Record<number, XY> = { 1: [1, 0], 2: [0, 1], 3: [-1, 0] };
+
+/** The part map of his whole flight sheet, at the size the sheet is drawn. */
+const flightMap = Buffer.alloc(WIDTH * CELL / 2 * FLIGHT_ROWS.length);
 
 for (const sheet of sheets) {
-	const { data } = await sharp(join(SHEETS, `keatingbot-${sheet}.avif`)).ensureAlpha().raw().toBuffer({ resolveWithObject: true });
+	const inFlight = sheet.startsWith("flight-");
+	const { data } = await (await openSheet(sheet)).ensureAlpha().raw().toBuffer({ resolveWithObject: true });
 	const source: Pixels = { data: new Uint8ClampedArray(data), width: WIDTH, height: HEIGHT };
 	const guess = guessParts(source, 4, 2);
 	const [robots, screens, boots, antennas, props] = await Promise.all(["robot", "screen", "boots", "antenna", "props"].map(part => loadMask(part, sheet)));
 	const map = new Uint8Array(WIDTH * HEIGHT), body = rig[sheet.replace("head-", "body-")], expressions = EXPRESSIONS[sheet] ?? HAPPY;
-	const frames: Frame[] = [], flats: Uint8ClampedArray[] = [];
+	const frames: Frame[] = [], flats: Uint8ClampedArray[] = [], wands: number[][] = [];
 	for (let frame = 0; frame < 8; frame++) {
 		const pixels = new Uint8ClampedArray(AREA * 4), left = frame % 4 * CELL, top = Math.floor(frame / 4) * CELL;
-		const byHand = (BY_HAND[sheet] ?? BY_HAND[sheet.replace("head-", "body-")])?.[frame], traced = TRACED[sheet]?.[frame];
+		const byHand = (BY_HAND[sheet] ?? BY_HAND[sheet.replace("head-", "body-")])?.[frame], outlines = TRACED[sheet]?.[frame] ?? (body && TRACED[sheet.replace("head-", "body-")]?.[frame]);
+		const traced = outlines && body && !TRACED[sheet]?.[frame] ? Object.fromEntries(Object.entries(outlines).map(([part, outline]) => [part, outline.map(onHead)])) as typeof outlines : outlines;
 		for (let y = 0; y < CELL; y++) pixels.set(source.data.subarray(((top + y) * WIDTH + left) * 4, ((top + y) * WIDTH + left + CELL) * 4), y * CELL * 4);
 		const drawn = Uint8Array.from({ length: AREA }, (_, i) => (pixels[i * 4 + 3]! >= 8 ? 1 : 0));
 		// Cutting the sheets out left pinholes in a few faces. They are part of him all the same.
 		for (const gap of regions(drawn.map(value => (value ? 0 : 1)), CELL)) if (gap.length < 14) for (const i of gap) drawn[i] = 1;
 		// SAM stops a pixel or two short of his outline. Along the outline the mask may grow; into a prop it may not.
 		const rim = grow(drawn.map(value => (value ? 0 : 1)), 3).map((value, i) => value & drawn[i]!);
-		const held = traced?.props ? Uint8Array.from({ length: AREA }, (_, i) => (within(place(i), traced.props) ? 1 : 0)) : grow(cut(props, frame), 1);
+		const held = traced?.props ? Uint8Array.from({ length: AREA }, (_, i) => (within(place(i), traced.props) ? 1 : 0)) : edged(cut(props, frame), pixels, drawn);
+		if (traced?.also) for (let i = 0; i < AREA; i++) if (within(place(i), traced.also)) held[i] = 1;
+		// A light bulb goes on over his head in flight. Its edge is as pale as his housing, and belongs to the bulb.
+		if (inFlight) {
+			const pale = rim.map((value, i) => (value && pixels[i * 4 + 2]! > 60 && pixels[i * 4]! > pixels[i * 4 + 1]! ? 1 : 0));
+			for (const [i, lit] of grow(cut(guess, frame).map(part => (part === PART.other ? 1 : 0)), 4, pale).entries()) if (lit) held[i] = 1;
+			for (const speck of regions(drawn.map((value, i) => (value && !held[i] ? 1 : 0)), CELL)) if (speck.length < 4) for (const i of speck) held[i] = 1;
+		}
 		if (sheet === "body-history") {
-			const leaves = Uint8Array.from({ length: AREA }, (_, i) => (i < 64 * CELL && leafy(pixels[i * 4]!, pixels[i * 4 + 1]!, pixels[i * 4 + 2]!) ? 1 : 0));
-			for (const [i, leaf] of grow(leaves, 2).entries()) if (leaf) held[i] = 1;
+			const above = cut(screens, frame).map((value, i) => (value || i >= 64 * CELL ? 0 : 1)), leaves = above.map((value, i) => (value && leafy(pixels[i * 4]!, pixels[i * 4 + 1]!, pixels[i * 4 + 2]!) ? 1 : 0));
+			for (const [i, leaf] of grow(leaves, 2, above).entries()) if (leaf) held[i] = 1;
 		}
 		const seen = cut(robots, frame).map((value, i) => value & drawn[i]!);
 		const robot = (seen.some(Boolean) ? grow(grow(seen, 1, drawn), 3, rim) : drawn).map((value, i) => (held[i] ? 0 : value));
+		const touches = (mask: Uint8Array) => (i: number) => Boolean(mask[i - 1] || mask[i + 1] || mask[i - CELL] || mask[i + CELL]);
+		// Along his outline that leaves out a few pixels, which show as pale specks once the rest is painted. Where he holds
+		// nothing a larger one is his too, unless it is green: sound comes to his ear in green rings.
+		const ring = (speck: number[]) => speck.filter(i => pixels[i * 4 + 1]! > pixels[i * 4]! * 1.15).length > speck.length / 2;
+		for (const speck of regions(drawn.map((value, i) => (value && !robot[i] && !held[i] ? 1 : 0)), CELL)) {
+			if ((speck.length < 25 || !props && speck.length < 90 && !ring(speck)) && speck.some(touches(robot))) for (const i of speck) robot[i] = 1;
+		}
 
-		const found = regions(cut(screens, frame).map((value, i) => value & robot[i]!), CELL)[0];
+		// What he holds up in front of his screen may cut it into pieces.
+		const panes = regions(cut(screens, frame).map((value, i) => value & robot[i]!), CELL), found = panes.flatMap(pane => (pane === panes[0] || pane.length > 12 && size(minus(centre(pane), centre(panes[0]!))) < 45 ? pane : []));
 		const green = regions(cut(guess, frame).map((value, i) => (value === PART.glass && robot[i] ? 1 : 0)), CELL)[0];
 		let glass: Uint8Array = new Uint8Array(AREA);
 		if (byHand?.glass !== null) {
-			if (found && found.length > 350) glass = grow(fillHoles(maskOf(found, AREA)), 1, robot);
+			if (found.length > 350) glass = grow(fillHoles(maskOf(found, AREA)), 1, robot);
 			else if (green && green.length > 350) glass = fillHoles(grow(maskOf(green, AREA), 2, robot));
 		}
 		// The mask takes in the black bezel. The part that lights up is the glass itself.
@@ -396,37 +497,65 @@ for (const sheet of sheets) {
 		const lights = regions(lit, CELL), glassPixels = regions(fillHoles(maskOf(lights[0] ?? [], AREA)), CELL)[0] ?? [];
 		const middle = glassPixels.length > 250 ? centre(glassPixels) : null;
 		// On a few sheets the mask took in his whole head, ears and all. There only the largest light is the screen.
-		const cream = (i: number) => pixels[i * 4]! > 110 && pixels[i * 4]! > pixels[i * 4 + 1]! * 1.03 && pixels[i * 4 + 1]! > pixels[i * 4 + 2]! * 1.03;
+		const cream = (i: number) => pixels[i * 4]! > 110 && pixels[i * 4]! > pixels[i * 4 + 1]! * 1.03 && pixels[i * 4 + 1]! > Math.max(pixels[i * 4]! * 0.55, pixels[i * 4 + 2]! * 1.03);
 		const pale = (i: number) => Math.min(pixels[i * 4]!, pixels[i * 4 + 1]!, pixels[i * 4 + 2]!) > 170;
 		const housing = glass.filter((value, i) => value && cream(i)).length;
-		const placed = byHand?.glass, near = placed ? lights.filter(light => within(centre(light), placed)) : lights;
-		const screen = housing > glass.filter(Boolean).length * 0.12 ? near.slice(0, 1) : near.filter(light => light.length > 30);
-		glass = grow(fillHoles(maskOf(screen.flat(), AREA)), 7, glass.map((value, i) => (value && !cream(i) && !pale(i) ? 1 : 0)));
+		const placed = body ? byHand?.glass?.map(onHead) : byHand?.glass, near = placed ? lights.filter(light => within(centre(light), placed)) : lights;
+		const screen = housing > glass.filter(Boolean).length * 0.12 ? near.slice(0, 1) : near.filter(light => light.length > 12);
+		// Around the light goes the bezel. Within it go his eyes and his mouth, which in a wide yawn is open to the edge.
+		const shown = screen.flat(), dim = glass.map((value, i) => (value && !cream(i) && !pale(i) ? 1 : 0)), around = shown.length ? hull(shown) : [];
+		glass = fillHoles(grow(fillHoles(maskOf(shown, AREA)), 7, dim).map((value, i) => (value || dim[i] && within(place(i), around) ? 1 : 0)));
 
 		// "Boots" sometimes takes in his hips, which are smaller and nearer the head. Black joints part them from the boots.
 		const uppers = regions(cut(boots, frame).map((value, i) => value & robot[i]! & (Math.max(pixels[i * 4]!, pixels[i * 4 + 1]!) > 84 ? 1 : 0)), CELL).filter(region => region.length > 40);
 		const reach = (region: number[]) => (middle ? size(minus(centre(region), middle)) : 1);
 		const farthest = Math.max(...uppers.map(reach));
 		const boot = maskOf(uppers.filter(region => region.length > uppers[0]!.length * 0.5 || reach(region) > farthest * 0.86).flat(), AREA);
-		if (traced) for (let i = 0; i < AREA; i++) { if (within(place(i), traced.boots)) boot[i] = robot[i]!; else if (within(place(i), traced.hips)) boot[i] = 0; }
+		// The mask can miss the shine on a toe or the strip along a seam.
+		for (const patch of regions(robot.map((value, i) => value & (glass[i] || boot[i] || Math.max(pixels[i * 4]!, pixels[i * 4 + 1]!) <= 84 ? 0 : 1)), CELL)) if (patch.length < 60 && patch.some(touches(boot))) for (const i of patch) boot[i] = 1;
+		if (traced) for (let i = 0; i < AREA; i++) { if (within(place(i), traced.boots)) boot[i] = robot[i]!; else if (within(place(i), traced.body)) boot[i] = 0; }
 
-		const value = (i: number) => (!robot[i] ? PART.other : glass[i] ? PART.glass : boot[i] ? PART.boots : PART.body);
-		for (let i = 0; i < AREA; i++) map[(top + Math.floor(i / CELL)) * WIDTH + left + i % CELL] = value(i);
+		// He is cream, green and black. Gold, wood and red pencils are things he holds, and so is what little of them is paler.
+		const warmth = (i: number) => (robot[i] && !glass[i] && pixels[i * 4]! > 100 && pixels[i * 4]! >= pixels[i * 4 + 1]! ? 1 - Math.min(pixels[i * 4 + 1]!, pixels[i * 4 + 2]!) / pixels[i * 4]! : 0);
+		const warm = Uint8Array.from({ length: AREA }, (_, i) => warmth(i) * 100), hot = regions(warm.map(value => (value > 62 ? 1 : 0)), CELL).filter(region => region.length > 11);
+		const foreign = grow(maskOf(hot.flat(), AREA), 3, warm.map(value => (value > 42 ? 1 : 0)));
 
-		if (body) {
-			const whole = enlarged(body[frame]!);
-			frames.push(whole);
-			flats.push(whole.glass ? flatten(pixels, glass, whole.glass).colors : new Uint8ClampedArray(FLAT.width * FLAT.height * 3));
-			continue;
-		}
-		const wand = findAntenna(cut(antennas, frame), middle ? glassPixels : [], TUMBLING.has(sheet));
-		const measured: Frame = { glass: null, hatch: null, lean: 0, tip: null, eyes: [], mouth: null };
-		if (middle) {
+		const wand = findAntenna(cut(antennas, frame), middle ? glassPixels : [], TUMBLING.has(sheet.replace("head-", "body-")));
+		// It is black, but for the shine on the ball. Whatever is pale at its foot is his head.
+		const black = grow(maskOf(wand, AREA), 1, robot).map((value, i) => (value && Math.max(pixels[i * 4]!, pixels[i * 4 + 1]!, pixels[i * 4 + 2]!) < 110 ? 1 : 0));
+		wands.push([...fillHoles(black).entries()].flatMap(([i, on]) => (on ? [i] : [])));
+
+		const whole = body && enlarged(body[frame]!), measured: Frame = { glass: null, hatch: null, lean: 0, tip: null, eyes: [], mouth: null };
+		if (middle && !whole) {
 			const far = wand.map(place).sort((a, b) => size(minus(b, middle)) - size(minus(a, middle)))[0];
 			if (far) measured.tip = average(wand.map(place).filter(point => size(minus(point, far)) < 9));
 			// The antenna leans out about 40 degrees to the left of up. Without it, his feet are down.
-			const up = far ? unit(turn(minus(far, middle), 40)) : sheet.startsWith("body-") ? unit(minus(middle, centre(regions(robot, CELL)[0]!))) : [0, -1] as XY;
+			const up = inFlight ? (sheet === "flight-hit" && SOMERSAULT[frame] || [0, -1]) as XY : far ? unit(turn(minus(far, middle), 40)) : sheet.startsWith("body-") ? unit(minus(middle, centre(regions(robot, CELL)[0]!))) : [0, -1] as XY;
 			measured.glass = byHand?.glass ?? cornersOf(glassPixels, up);
+		}
+		// The masks stop a little short where he holds something up in front of the glass, and leave its light on that thing's edge.
+		// They may also leave his tongue, the one red thing on the glass, or a sliver of ink with the bezel or with what he holds.
+		const corners = whole ? whole.glass : measured.glass;
+		if (corners) {
+			const middleOfGlass = onGlass(corners, 0.5, 0.5), inside = (i: number) => { const off = minus(place(i), middleOfGlass); return within(add(middleOfGlass, off, 1 - 3 / Math.max(3, size(off))), corners); };
+			const claim = (patch: Iterable<number>) => { for (const i of patch) { robot[i] = glass[i] = 1; foreign[i] = 0; } };
+			const color = (i: number) => [pixels[i * 4]!, pixels[i * 4 + 1]!, pixels[i * 4 + 2]!] as const;
+			const green = drawn.map((value, i) => { const [r, g, b] = color(i); return value && g > 60 && g > Math.max(r, b) * 1.12 && !leafy(r, g, b) && inside(i) ? 1 : 0; });
+			// The muzzle he flies with is as green as the glass, and there he holds nothing else.
+			if (!inFlight) claim([...grow(glass, 3, green).entries()].flatMap(([i, on]) => (on && !glass[i] ? [i] : [])));
+			const red = (i: number) => { const [r, g] = color(i); return drawn[i]! && r > 90 && r > g * 2.2; }, ink = (i: number) => robot[i]! && !foreign[i] && !cream(i) && !pale(i);
+			for (const [which, most] of [[red, Infinity], [ink, 40]] as const) for (const patch of regions(glass.map((value, i) => (!value && which(i) ? 1 : 0)), CELL)) {
+				if (patch.length < most && patch.some(touches(glass)) && patch.every(inside)) claim(patch);
+			}
+		}
+		if (traced?.body) for (let i = 0; i < AREA; i++) if (within(place(i), traced.body)) glass[i] = 0;
+		const value = (i: number) => (!robot[i] || foreign[i] ? PART.other : glass[i] ? PART.glass : boot[i] ? PART.boots : PART.body);
+		for (let i = 0; i < AREA; i++) map[(top + Math.floor(i / CELL)) * WIDTH + left + i % CELL] = value(i);
+
+		if (whole) {
+			frames.push(whole);
+			flats.push(whole.glass ? flatten(pixels, glass, whole.glass).colors : new Uint8ClampedArray(FLAT.width * FLAT.height * 3));
+			continue;
 		}
 		if (measured.glass) {
 			const [tl, tr, br, bl] = measured.glass, centreOfGlass = onGlass(measured.glass, 0.5, 0.5);
@@ -472,10 +601,23 @@ for (const sheet of sheets) {
 		if (from) { const theirs = up(from.glass!), offset = minus(from.hatch!, onGlass(from.glass!, 0.5, 0.5)); where = [dot(offset, [-theirs[1], theirs[0]]) / dot(theirs, theirs), dot(offset, theirs) / dot(theirs, theirs)]; }
 		frame.hatch = add(add(at, side, where[0]), mine, where[1]);
 	}
+	// What is not to be painted stands in front of whatever he wears, and so does his antenna unless a hat would hide it.
+	for (const [index, frame] of frames.entries()) if (!underHat(frame, wands[index]!)) {
+		for (const i of wands[index]!) map[(Math.floor(index / 4) * CELL + Math.floor(i / CELL)) * WIDTH + index % 4 * CELL + i % CELL] = PART.other;
+	}
 	rig[sheet] = frames;
+	// One pixel of the map speaks for four of the art. Those that are drawn decide, or his outline would be left unpainted.
+	// The glass wins a tie: its paint leaves the bezel and whatever stands before it alone, and theirs would not do as much for its light.
 	const small = Buffer.alloc(WIDTH / 2 * HEIGHT / 2);
-	for (let y = 0; y < HEIGHT / 2; y++) for (let x = 0; x < WIDTH / 2; x++) small[y * WIDTH / 2 + x] = map[(y * 2 + 1) * WIDTH + x * 2 + 1]! * 85;
-	await sharp(small, { raw: { width: WIDTH / 2, height: HEIGHT / 2, channels: 1 } }).webp({ lossless: true, effort: 6 }).toFile(join(MAPS, `${sheet}.webp`));
+	for (let y = 0; y < HEIGHT / 2; y++) for (let x = 0; x < WIDTH / 2; x++) {
+		const votes = [0, 0, 0, 0];
+		for (const i of [0, 1, WIDTH, WIDTH + 1]) { const at = y * 2 * WIDTH + x * 2 + i; votes[map[at]!]! += source.data[at * 4 + 3]!; }
+		const most = Math.max(...votes);
+		small[y * WIDTH / 2 + x] = (most > 0 && votes[PART.glass] === most ? PART.glass : votes.indexOf(most)) * 85;
+	}
+	// A flight row was read as two lines of four frames. In its own sheet all eight stand in one.
+	if (inFlight) for (let y = 0; y < HEIGHT / 2; y++) small.copy(flightMap, (FLIGHT_ROWS.indexOf(sheet) * CELL / 2 + y % (CELL / 2)) * WIDTH + (y < CELL / 2 ? 0 : WIDTH / 2), y * WIDTH / 2, (y + 1) * WIDTH / 2);
+	else await sharp(small, { raw: { width: WIDTH / 2, height: HEIGHT / 2, channels: 1 } }).webp({ lossless: true, effort: 6 }).toFile(join(MAPS, `${sheet}.webp`));
 	if (checks) await drawCheck(sheet, source, map, frames, flats, checks);
 	const count = (test: (frame: Frame, index: number) => unknown) => frames.filter(test).length;
 	const faces = [...expressions].filter(code => !"-.".includes(code)).length;
@@ -495,7 +637,7 @@ async function drawCheck(sheet: string, source: Pixels, map: Uint8Array, frames:
 	const tint = Buffer.alloc(WIDTH * HEIGHT * 4), tints = [[230, 40, 40, 120], [0, 0, 0, 0], [40, 110, 255, 120], [255, 220, 0, 40]];
 	for (let i = 0; i < map.length; i++) if (source.data[i * 4 + 3]! >= 8) tint.set(tints[map[i]!]!, i * 4);
 	await sharp({ create: { width: WIDTH, height: HEIGHT, channels: 4, background: "#8c9db5" } })
-		.composite([{ input: join(SHEETS, `keatingbot-${sheet}.avif`) }, { input: tint, raw: { width: WIDTH, height: HEIGHT, channels: 4 } }, { input: Buffer.from(`<svg xmlns="http://www.w3.org/2000/svg" width="${WIDTH}" height="${HEIGHT}">${marks}</svg>`) }])
+		.composite([{ input: await (await openSheet(sheet)).png().toBuffer() }, { input: tint, raw: { width: WIDTH, height: HEIGHT, channels: 4 } }, { input: Buffer.from(`<svg xmlns="http://www.w3.org/2000/svg" width="${WIDTH}" height="${HEIGHT}">${marks}</svg>`) }])
 		.png().toFile(join(out, `${sheet}.png`));
 	await sharp({ create: { width: FLAT.width * 8, height: FLAT.height, channels: 3, background: "#000" } })
 		.composite(flats.map((flat, index) => ({ input: Buffer.from(flat.buffer), raw: { width: FLAT.width, height: FLAT.height, channels: 3 as const }, left: index * FLAT.width, top: 0 }))).png().toFile(join(out, `face-${sheet}.png`));
@@ -505,7 +647,14 @@ async function drawCheck(sheet: string, source: Pixels, map: Uint8Array, frames:
 // frame, whole degrees for the lean and hundredths of the glass for the face.
 const tenths = (point: XY | null) => (point ? point.map(value => Math.round(value * 10)) : 0);
 const hundredths = (mark: Mark | null | undefined) => (mark ? [mark.x, mark.y, mark.width, mark.height].map(value => Math.round(value * 100)) : 0);
-const packed: Record<string, unknown> = only ? JSON.parse(readFileSync(RIG, "utf8")) : {};
-for (const sheet of sheets) packed[sheet] = [EXPRESSIONS[sheet.replace("head-", "body-")] ?? HAPPY, ...rig[sheet]!.map(({ glass, hatch, lean, tip, eyes, mouth }) =>
-	[glass ? glass.flat().map(value => Math.round(value * 10)) : 0, tenths(hatch), Math.round(lean), tenths(tip), hundredths(eyes[0]), hundredths(eyes[1]), hundredths(mouth)])];
+const expressionsOf = (sheet: string) => EXPRESSIONS[sheet.replace("head-", "body-")] ?? HAPPY;
+const pack = (frames: Frame[]) => frames.map(({ glass, hatch, lean, tip, eyes, mouth }) =>
+	[glass ? glass.flat().map(value => Math.round(value * 10)) : 0, tenths(hatch), Math.round(lean), tenths(tip), hundredths(eyes[0]), hundredths(eyes[1]), hundredths(mouth)]);
+const flown = sheets.includes(FLIGHT_ROWS[0]!);
+if (flown) await sharp(flightMap, { raw: { width: WIDTH, height: CELL / 2 * FLIGHT_ROWS.length, channels: 1 } }).webp({ lossless: true, effort: 6 }).toFile(join(MAPS, "flight.webp"));
+// Without his flight sheet at hand, what was last measured on it stands. The file is read as late as this so that runs with
+// different sheets can go side by side.
+const last = JSON.parse(readFileSync(RIG, "utf8")), packed: Record<string, unknown> = only ? last : { flight: last.flight };
+for (const sheet of sheets) if (!sheet.startsWith("flight-")) packed[sheet] = [expressionsOf(sheet), ...pack(rig[sheet]!)];
+if (flown) packed.flight = [FLIGHT_ROWS.map(expressionsOf).join(""), ...FLIGHT_ROWS.flatMap(row => pack(rig[row]!))];
 writeFileSync(RIG, `{\n${Object.keys(packed).sort().map(sheet => `\t${JSON.stringify(sheet)}: ${JSON.stringify(packed[sheet])}`).join(",\n")}\n}\n`);

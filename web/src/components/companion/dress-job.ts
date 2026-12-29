@@ -10,7 +10,7 @@ import type { KitFit } from "../habits/kit-art";
 export interface KitCell extends KitFit { url: string; cell: number }
 /** Plain data, so a job can be posted to a worker. */
 export type DressJob =
-	/** One of his own sheets, such as "body-idle", dressed in full. */
+	/** One of the sheets that has a rig, such as "body-idle", dressed in full. */
 	| { kind: "sheet"; sheet: string; url: string; parts: string; face: string; colors: PaintColors; topper: KitCell | null; antenna: KitCell | null }
 	/** Any other picture of him, painted by eye. A sheet of frames says how many it holds each way. */
 	| { kind: "picture"; url: string; columns: number; rows: number; colors: PaintColors }
@@ -66,10 +66,10 @@ function moulded({ width, height }: Pixels, cells: readonly number[]): Uint8Arra
 	return parts;
 }
 
-/** A part map is a grey picture at half size, with a step of 85 for each part. */
+/** A part map is a grey picture with a step of 85 for each part. The stop-motion ones are half the size of their sheets. */
 async function partsOf(url: string, { width, height }: Pixels): Promise<Uint8Array> {
-	const map = await decode(url), parts = new Uint8Array(width * height);
-	for (let y = 0, i = 0; y < height; y++) for (let x = 0; x < width; x++, i++) parts[i] = Math.round(map.data[((y >> 1) * map.width + (x >> 1)) * 4]! / 85);
+	const map = await decode(url), parts = new Uint8Array(width * height), scale = map.width / width;
+	for (let y = 0, i = 0; y < height; y++) for (let x = 0; x < width; x++, i++) parts[i] = Math.round(map.data[(Math.floor(y * scale) * map.width + Math.floor(x * scale)) * 4]! / 85);
 	return parts;
 }
 
@@ -84,8 +84,7 @@ async function paint(job: DressJob): Promise<{ pixels: Pixels; headroom: number 
 	const pixels = await copy(job.url);
 	if (job.kind === "sheet") {
 		const [parts, topper, antenna] = await Promise.all([partsOf(job.parts, pixels), fitting(job.topper, job.colors), fitting(job.antenna, job.colors)]);
-		const dressed = dressSheet(job.sheet, pixels, parts, { face: job.face, colors: job.colors, topper, antenna });
-		return { pixels: dressed.pixels, headroom: dressed.headroom / (pixels.width / 4) };
+		return dressSheet(job.sheet, pixels, parts, { face: job.face, colors: job.colors, topper, antenna });
 	}
 	paintSheet(pixels, job.kind === "kit" ? moulded(pixels, job.cells) : guessParts(pixels, job.columns, job.rows), job.colors);
 	return { pixels, headroom: 0 };

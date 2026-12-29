@@ -171,15 +171,18 @@ function refill(light: Float32Array, hole: Uint8Array, source: Uint8Array, width
 	}
 }
 
+/** Nothing on the glass or its bezel is red but his tongue. */
+const red = (r: number, g: number) => r > 90 && r > g * 2.2;
+
 /** Redraws the face in every frame of a stock sheet, in place, before it is painted. An unknown set leaves it as drawn. */
-export function drawFaces(sheet: Pixels, parts: Uint8Array, rig: readonly RigFrame[], face: string) {
+export function drawFaces(sheet: Pixels, parts: Uint8Array, rig: readonly RigFrame[], face: string, columns: number) {
 	if (!SETS[face]) return;
-	const { data } = sheet, cell = sheet.width / 4;
+	const { data } = sheet, cell = sheet.width / columns;
 	for (const [index, frame] of rig.entries()) {
 		if (!frame.glass || "-.".includes(frame.expression)) continue;
 		const next = redrawFace(face, frame, index);
 		if (!next) continue;
-		const glass = readGlass(sheet, parts, index % 4 * cell, Math.floor(index / 4) * cell, cell, frame.glass), { width, height, x, y, scale } = glass, count = width * height;
+		const glass = readGlass(sheet, parts, index % columns * cell, Math.floor(index / columns) * cell, cell, frame.glass), { width, height, x, y, scale } = glass, count = width * height;
 		const at = (i: number) => ((glass.top + Math.floor(i / width)) * sheet.width + glass.left + i % width) * 4;
 		const light = new Float32Array(count * 3), depth = new Float32Array(count), greens: number[] = [];
 		for (let i = 0; i < count; i++) {
@@ -203,7 +206,7 @@ export function drawFaces(sheet: Pixels, parts: Uint8Array, rig: readonly RigFra
 			if (x[i]! < 0 || outline[i]) continue;
 			const r = light[i * 3]!, g = light[i * 3 + 1]!, b = light[i * 3 + 2]!, tongue = r > 80 && r > g * 1.1, dark = g < lit * 0.56;
 			// The outermost ring blends into the bezel or into a hand in front of the glass. A mouth drawn right at the edge still goes.
-			if ((depth[i]! < 1.6 || beside(i).some(n => n < 0 || x[n]! < 0)) && !(depth[i]! > 0.5 && marked(i))) { if (dark && !tongue) bezel.push(i); continue; }
+			if ((depth[i]! < 1.6 || beside(i).some(n => n < 0 || x[n]! < 0)) && !(depth[i]! > 0.5 && marked(i)) && !red(r, g)) { if (dark && !tongue) bezel.push(i); continue; }
 			source[i] = 1;
 			const onEye = wideEyed && Math.min(Math.abs(x[i]! - left), Math.abs(x[i]! - right)) < 14 && Math.abs(y[i]! - eyeLine) < 14;
 			const onMouth = Math.abs(x[i]! / WIDE - mouth.x) < mouth.width / 2 + 0.1 && Math.abs(y[i]! / TALL - mouth.y) < mouth.height / 2 + 0.1;
@@ -227,8 +230,9 @@ export function drawFaces(sheet: Pixels, parts: Uint8Array, rig: readonly RigFra
 		refill(light, hole, source, width);
 
 		for (let i = 0; i < count; i++) {
-			if (x[i]! < 0) continue;
 			const p = at(i), edge = clamp(depth[i]! - 0.4);
+			// In a wide yawn his tongue lies over the bezel, which is as black as ink.
+			if (x[i]! < 0) { if (next.wipe === "all" && parts[p / 4] === PART.glass && red(data[p]!, data[p + 1]!)) for (let c = 0; c < 3; c++) data[p + c] = INK[c]!; continue; }
 			if (hole[i]) { for (let c = 0; c < 3; c++) data[p + c] = light[i * 3 + c]!; data[p + 3] = 255; }
 			for (const stroke of next.strokes) {
 				const cover = clamp(0.5 - outside(stroke, x[i]!, y[i]!) * scale / 1.2) * edge;

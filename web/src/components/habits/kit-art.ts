@@ -20,11 +20,11 @@ export interface KitFit {
 }
 
 /** Stands in the hatch on a collar, with its peg out of sight. */
-const plugged = (x: number, y: number, size = 1.25): KitFit => ({ seat: { x, y, size, front: 0.3 }, depth: y, painted: true });
+const plugged = (x: number, y: number, size = 1.25): KitFit => ({ seat: { x, y, size }, depth: y, painted: true });
 /** Comes down over the hatch and the edge of his head. */
-const pulledOn = (x: number, y: number, size: number, painted = true): KitFit => ({ seat: { x, y, size, front: 0.95 }, depth: 1, painted });
+const pulledOn = (x: number, y: number, size: number, painted = true): KitFit => ({ seat: { x, y, size }, depth: 1, painted });
 /** Caps the ball at the end of his antenna. */
-const perched = (x: number, y: number, size = 0.85): KitFit => ({ seat: { x, y, size, front: 0.4 }, depth: y, painted: false });
+const perched = (x: number, y: number, size = 0.85): KitFit => ({ seat: { x, y, size }, depth: y, painted: false });
 
 /** By kit id. Places are fractions of the piece's cell, measured from the art. */
 export const KIT_FITS: Readonly<Record<string, KitFit>> = {

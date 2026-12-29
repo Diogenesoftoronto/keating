@@ -26,9 +26,9 @@ function kitCell(id: string | undefined): KitCell | null {
 	return art && fit ? { ...fit, url: KIT_SHEETS[art.sheet], cell: art.cell } : null;
 }
 
-export function sheetJob(sheet: string, look: CurrentBotLook): DressJob {
+export function sheetJob(sheet: string, look: CurrentBotLook, url = sheetUrl(sheet)): DressJob {
 	return {
-		kind: "sheet", sheet, url: sheetUrl(sheet), parts: `/brand/stop-motion-v1/parts/${sheet}.webp`,
+		kind: "sheet", sheet, url, parts: `/brand/stop-motion-v1/parts/${sheet}.webp`,
 		face: look.face, colors: colorsOf(look), topper: kitCell(look.kit.topper), antenna: kitCell(look.kit.antenna),
 	};
 }
@@ -91,8 +91,10 @@ async function hang({ picture }: Dressed): Promise<HTMLImageElement> {
 const signature = (look: CurrentBotLook) => [look.paint, look.trim, look.screen, look.face, look.kit.topper, look.kit.antenna, look.kit.boots].join("|");
 const keyOf = (sheet: string, look: CurrentBotLook) => `${signature(look)}~${sheet}`;
 
-/** Finished sheets, the last used at the end. The image is kept so that the browser keeps it decoded. */
-const rack = new Map<string, Sprite & { image: HTMLImageElement }>();
+/** A finished sheet. The image is kept so that the browser keeps it decoded. */
+interface Outfit extends Sprite { image: HTMLImageElement }
+/** Finished sheets, the last used at the end. */
+const rack = new Map<string, Outfit>();
 const holders = new Map<string, number>();
 const RACK = 48;
 
@@ -106,7 +108,7 @@ export function holdSheet({ url }: Sprite): () => void {
 	};
 }
 
-function put(key: string, sprite: Sprite & { image: HTMLImageElement }) {
+function put(key: string, sprite: Outfit) {
 	rack.set(key, sprite);
 	for (const [old, { url }] of rack) {
 		if (rack.size <= RACK) break;
@@ -126,7 +128,7 @@ export function standIn(sheet: string, look: CurrentBotLook): Sprite | undefined
 	return [...rack].filter(([key]) => key.startsWith(same)).at(-1)?.[1];
 }
 
-interface Order { job: DressJob; done: Promise<Sprite | null>; settle(sprite: Sprite | null): void }
+interface Order { job: DressJob; done: Promise<Outfit | null>; settle(sprite: Outfit | null): void }
 const orders = new Map<string, Order>();
 /** Keys still to be started, the most wanted last. Someone trying on colours should see the newest first. */
 let queue: string[] = [];
@@ -137,7 +139,7 @@ async function work() {
 	const key = queue.pop(), order = key === undefined ? undefined : orders.get(key);
 	if (key === undefined || !order) return;
 	busy++;
-	let sprite: Sprite | null = null;
+	let sprite: Outfit | null = null;
 	try {
 		const dressed = await run(order.job), image = await hang(dressed), finished = { url: image.src, headroom: dressed.headroom, image };
 		put(key, finished);
@@ -149,8 +151,8 @@ async function work() {
 	void work();
 }
 
-/** Dresses one of his sheets. Null when it could not be done. */
-export function dressSheet(sheet: string, look: CurrentBotLook): Promise<Sprite | null> {
+/** Dresses one of his sheets. Null when it could not be done. `url` says where to find a sheet from outside the stop-motion set. */
+export function dressSheet(sheet: string, look: CurrentBotLook, url?: string): Promise<Outfit | null> {
 	const key = keyOf(sheet, look), finished = rack.get(key);
 	if (finished) {
 		rack.delete(key);
@@ -160,8 +162,8 @@ export function dressSheet(sheet: string, look: CurrentBotLook): Promise<Sprite 
 	let order = orders.get(key);
 	if (!order) {
 		let settle!: Order["settle"];
-		const done = new Promise<Sprite | null>(resolve => { settle = resolve; });
-		orders.set(key, order = { job: sheetJob(sheet, look), done, settle });
+		const done = new Promise<Outfit | null>(resolve => { settle = resolve; });
+		orders.set(key, order = { job: sheetJob(sheet, look, url), done, settle });
 		queue.push(key);
 	} else if (queue.includes(key)) queue = [...queue.filter(other => other !== key), key];
 	void work();

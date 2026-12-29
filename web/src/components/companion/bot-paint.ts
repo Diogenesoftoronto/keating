@@ -24,7 +24,7 @@ export interface Coat { color: RGB; finish: Finish }
 /** The colour for each part. Null leaves the part as it was drawn. */
 export interface PaintColors { housing: Coat | null; boots: Coat | null; trim: RGB | null; screen: RGB | null }
 
-/** What a pixel belongs to. A part map holds one of these for every pixel of its sheet. */
+/** What a pixel belongs to. A part map holds one of these for every pixel of its sheet. `other` is never painted, and stands before anything he wears. */
 export const PART = { other: 0, body: 1, boots: 2, glass: 3 } as const;
 
 /** The middle tone of each part as the sheets are drawn. */

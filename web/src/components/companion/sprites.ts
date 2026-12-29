@@ -55,9 +55,16 @@ export async function loadSprite(sheet: string, look: CurrentBotLook): Promise<S
 	return stockSprite(sheet);
 }
 
+async function plainPicture(url: string): Promise<HTMLImageElement> {
+	const image = new Image();
+	image.src = url;
+	await image.decode();
+	return image;
+}
+
 /**
  * For canvases, such as a game: any picture of him, painted in the learner's colours. A sheet of frames says how many it
- * holds each way. His face, his hat and his antenna belong to the stop-motion sheets and are left as this picture has them.
+ * holds each way. Only sheets that have been measured can take a hat, a face set or boots, so those stay as drawn here.
  */
 export async function botPicture(url: string, { columns = 1, rows = 1, look = currentBotLook() }: { columns?: number; rows?: number; look?: CurrentBotLook } = {}): Promise<HTMLImageElement> {
 	if (!isStockPaint(look)) {
@@ -66,8 +73,20 @@ export async function botPicture(url: string, { columns = 1, rows = 1, look = cu
 			return await wardrobe.paintPicture(url, columns, rows, look);
 		} catch { /* The picture as it is will do. */ }
 	}
-	const image = new Image();
-	image.src = url;
-	await image.decode();
-	return image;
+	return plainPicture(url);
+}
+
+/**
+ * The sheet he flies Recess with, dressed in full. When he wears something, every frame has clear space on all sides to
+ * hold it: `margin`, as a share of the frame. Draw the frame that much larger about the same middle and he keeps his size.
+ */
+export async function flightPicture(url: string, look = currentBotLook()): Promise<{ image: HTMLImageElement; margin: number }> {
+	if (!isStockLook(look)) {
+		try {
+			wardrobe ??= await import("./wardrobe");
+			const outfit = await wardrobe.dressSheet("flight", look, url);
+			if (outfit) return { image: outfit.image, margin: outfit.headroom };
+		} catch { /* The sheet as it ships will do. */ }
+	}
+	return { image: await plainPicture(url), margin: 0 };
 }
