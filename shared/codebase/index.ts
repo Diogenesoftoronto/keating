@@ -68,6 +68,6 @@ export {
 export { buildQuestions, type BuildQuestionsOptions } from "./questions.js";
 export { buildTour, type BuildTourOptions } from "./tour.js";
 export { validateCodebaseIndex, validateCodebaseTour, validateQuestionBank } from "./validate.js";
-export { isTold, whatWasSaid, whyChange, whyChanges, whyReview, type Evidence, type Said, type SaidOptions, type WhyChange } from "./why/changes.js";
+export { authorsWords, isTold, tellOnce, whatWasSaid, whyChange, whyReview, type Evidence, type Said, type SaidOptions, type WhyChange } from "./why/changes.js";
 export { traceLines, type LineRange, type LineTrace, type TracedChange, type TraceOptions } from "./why/lines.js";
 export { createWhyReader, type Discussion, type FileCommits, type WhyCommit, type WhyReader, type WhyReaderOptions } from "./why/reader.js";

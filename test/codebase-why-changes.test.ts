@@ -1,7 +1,7 @@
 /** Why a change was made, put together from whatever was read about it. Everything here is made up. */
 import { describe, expect, test } from "bun:test";
 import type { AskedSession, HistoryCommit, HistoryDiscussion, RepoChange } from "../shared/codebase/index.js";
-import { isTold, whatWasSaid, whyChange, whyChanges, whyReview } from "../shared/codebase/index.js";
+import { authorsWords, isTold, tellOnce, whatWasSaid, whyChange, whyReview } from "../shared/codebase/index.js";
 
 const id = (letter: string) => letter.repeat(40);
 const commit = (letter: string, message: string, more: Partial<HistoryCommit> = {}): HistoryCommit =>
@@ -23,6 +23,7 @@ describe("why one change was made", () => {
     expect(change.asked).toEqual([{ text: REQUEST, source: "session:a3b2c4d5e6f7-a" }]);
     const said = whatWasSaid(change);
     expect(said.map(({ label }) => label)).toEqual(["What was asked for", "The commit message says"]);
+    expect(said[0]!.source).toMatchObject({ kind: "session", title: "Asked of Claude Code", by: null, date: "2026-03-04T09:00:00.000Z" });
     expect(said[1]!.quotes[0]!.text).toContain("because the worker swallowed the error");
     expect(said[1]!.source).toMatchObject({ kind: "commit", by: "Mira Olsen", url: RETRIES.url, date: "2026-03-04T10:00:00.000Z" });
     expect(isTold(change)).toBe(true);
@@ -73,24 +74,26 @@ describe("why one change was made", () => {
 
 describe("a list of changes", () => {
   const commits = [
-    commit("f", "Merge pull request #14 from acme/retries", { parents: 2 }),
     commit("a", "Retry failed jobs"),
     commit("b", "Count the retries"),
     commit("c", "Log each retry\n\nNobody could see that a job was failing, because only the last error was written down."),
+    commit("d", "Give up after an hour"),
   ];
-  const asked = new Map(["a", "b", "c"].map((letter) => [id(letter), { sessions: [session(letter, REQUEST)] }]));
 
-  test("leaves merges out, and tells a request once with the other changes it led to", () => {
-    const changes = whyChanges(commits, ({ sha }) => asked.get(sha));
-    expect(changes.map(({ title }) => title)).toEqual(["Retry failed jobs", "Log each retry"]);
+  test("a request that led to several changes is told once, with the others it led to", () => {
+    const asked = commits.slice(0, 3).map((one, at) => whyChange(one, { sessions: [session("abc"[at]!, REQUEST)] }));
+    const before = JSON.stringify(asked);
+    const changes = tellOnce([...asked, whyChange(commits[3]!)]);
+    expect(changes.map(({ title }) => title)).toEqual(["Retry failed jobs", "Log each retry", "Give up after an hour"]);
     expect(changes[0]!.also.map(({ sha }) => sha)).toEqual([id("b")]);
     // It has words of its own, so it stays, without the request that was told already.
     expect(changes[1]!.asked).toEqual([]);
     expect(whatWasSaid(changes[1]!).map(({ label }) => label)).toEqual(["The commit message says"]);
+    expect(JSON.stringify(asked)).toBe(before);
   });
 
-  test("keeps the order, and every change when nothing was asked", () => {
-    expect(whyChanges(commits, () => undefined).map(({ commit: { sha } }) => sha)).toEqual([id("a"), id("b"), id("c")]);
+  test("keeps every change in order when nothing was asked", () => {
+    expect(tellOnce(commits.map((one) => whyChange(one))).map(({ commit: { sha } }) => sha)).toEqual(commits.map(({ sha }) => sha));
   });
 });
 
@@ -135,5 +138,19 @@ describe("a change that is open for review", () => {
     expect(isTold(why)).toBe(false);
     expect(why.reasons).toMatchObject([{ basis: "inferred", kind: "need" }]);
     expect(why.reasons[0]!.text).toContain("50 lines in two files");
+  });
+
+  test("what the author wrote is shown whole, without the lines that are for programs", () => {
+    const words = "Retry three times.\n\nNote: the limit is read once.\nFixes: #12";
+    expect(authorsWords(`${words}\n\nSigned-off-by: Mira Olsen <mira@example.org>\nEntire-Checkpoint: a3b2c4d5e6f7\nCo-authored-by: Tomas\n  <tomas@example.org>\n`)).toBe(words);
+    expect(authorsWords("Change-Id: I0123\n")).toBe("");
+    expect(authorsWords(null)).toBe("");
+    expect(authorsWords("Ask me at mira@example.org\r\nabout it")).toBe("Ask me at [address removed]\nabout it");
+    // Never slow, whatever a stranger writes.
+    const started = performance.now();
+    authorsWords(`${"A-b: c\n".repeat(3000)}end`);
+    authorsWords(`${"A-".repeat(12_000)}`);
+    authorsWords(`${"\n ".repeat(12_000)}x`);
+    expect(performance.now() - started).toBeLessThan(400);
   });
 });

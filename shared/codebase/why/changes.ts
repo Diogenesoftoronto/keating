@@ -5,7 +5,7 @@
  * line all say it from here, so that they never disagree.
  */
 import type { AskedSession } from "../entire.js";
-import { clip } from "../plain.js";
+import { cleanWords, clip } from "../plain.js";
 import type { RepoChange } from "../source.js";
 import type { HistoryCommit, HistoryDiscussion, StoryQuote, StorySource, StorySourceKind } from "../story-types.js";
 import { readMessage } from "../story/messages.js";
@@ -40,7 +40,8 @@ const MOST_REQUESTS = 2;
  * Puts together why one change was made. With `path`, only sessions that
  * changed that file count, or whose record does not say what they changed. The
  * sources carry the names of whoever wrote them in `by`, because there is no
- * list of people here to look them up in.
+ * list of people here to look them up in, and a session is called by whom its
+ * requests were put to: the record does not say who typed them.
  */
 export function whyChange(commit: HistoryCommit, { sessions = [], discussion, commits = [] }: Evidence = {}, path?: string): WhyChange {
   const sources = createSources({ personOf: (name, handle) => name || handle });
@@ -48,13 +49,15 @@ export function whyChange(commit: HistoryCommit, { sessions = [], discussion, co
   const own = sessions.filter((session) => made.has(session.commit) && (!path || !session.files.length || session.files.includes(path)));
   const requests = new Map(own.map((session) => [session.prompts[0]!, session]));
   const asked = [...requests].slice(0, MOST_REQUESTS).map(([request, session]): StoryQuote => ({ text: clip(request, MAX_QUOTE), source: sources.session(session) }));
+  const agents = new Map(own.map((session) => [sources.session(session), session.agent]));
   const { title, isRoutine } = readMessage(commit.message);
   const reasoning = reasonsBehind({ commit, commits, pull: discussion?.pull ?? null, issues: discussion?.issues ?? [] }, sources);
   return {
     ...reasoning, commit, title: title || commit.sha.slice(0, 7), asked, also: [], isRoutine,
     // Whoever asked has said it better than any guess could.
     reasons: asked.length ? reasoning.reasons.filter(({ basis }) => basis !== "inferred") : reasoning.reasons,
-    sources: sources.pick(new Set([...asked.map(({ source }) => source), ...reasoning.sources.map(({ id }) => id)])),
+    sources: sources.pick(new Set([...asked.map(({ source }) => source), ...reasoning.sources.map(({ id }) => id)]))
+      .map((source) => source.kind === "session" ? { ...source, title: `Asked of ${agents.get(source.id) ?? "an AI agent"}` } : source),
   };
 }
 
@@ -80,22 +83,26 @@ export function isTold({ asked, problem, reasons }: Pick<WhyChange, "asked" | "p
 }
 
 /**
- * The changes in a list of commits with why each was made, in the same order.
- * Merges are left out, since they only bring together what others wrote. A
- * request that led to several changes is told once, with the first of them.
+ * The same changes in the same order, except that a request which led to several
+ * of them is told once, with the first. The others are named in its `also`,
+ * unless they have words of their own.
  */
-export function whyChanges(commits: readonly HistoryCommit[], evidenceOf: (commit: HistoryCommit) => Evidence | undefined, path?: string): WhyChange[] {
-  const byRequest = new Map<string, WhyChange>();
-  return commits.filter(({ parents }) => parents < 2).flatMap((commit): WhyChange[] => {
-    const change = whyChange(commit, evidenceOf(commit), path);
+export function tellOnce(changes: readonly WhyChange[]): WhyChange[] {
+  const byRequest = new Map<string, number>();
+  const told: WhyChange[] = [];
+  for (const change of changes) {
     const request = change.asked[0]?.text;
     const earlier = request === undefined ? undefined : byRequest.get(request);
-    if (!earlier) { if (request !== undefined) byRequest.set(request, change); return [change]; }
+    if (earlier === undefined) {
+      if (request !== undefined) byRequest.set(request, told.length);
+      told.push(change);
+      continue;
+    }
     const rest = { ...change, asked: change.asked.slice(1) };
-    if (isTold(rest)) return [rest];
-    earlier.also.push(commit);
-    return [];
-  });
+    if (isTold(rest)) told.push(rest);
+    else told[earlier] = { ...told[earlier]!, also: [...told[earlier]!.also, change.commit] };
+  }
+  return told;
 }
 
 /** Words about a change from one source, ready to be shown. */
@@ -133,6 +140,21 @@ export function whatWasSaid({ asked, problem, reasons, sources, title, commit }:
   }
   const turn = ({ id, kind }: StorySource) => problemFirst && id === problem?.source ? -1 : TURNS.indexOf(kind);
   return [...said.values()].sort((a, b) => turn(a.source) - turn(b.source));
+}
+
+/** A line such as `Signed-off-by:` or `Change-Id:`, which is there for programs. */
+const TRAILER = /^[A-Z][A-Za-z]*(?:-[A-Za-z]+)+:/;
+
+/** What the author of a change wrote, whole: without the trailers at the end, addresses or keys. Empty when nothing is left. */
+export function authorsWords(body: string | null): string {
+  const lines = cleanWords(body ?? "").trim().split("\n");
+  let end = lines.length;
+  for (let at = end - 1; at >= 0; at -= 1) {
+    if (TRAILER.test(lines[at]!)) end = at;
+    // A long trailer goes on in the next line, further in.
+    else if (/^\S/.test(lines[at]!)) break;
+  }
+  return lines.slice(0, end).join("\n").trim();
 }
 
 const bare = (text: string) => text.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, " ").trim();
