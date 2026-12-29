@@ -11,20 +11,35 @@ import type { RepoChange, RepoChangeRequest, RepoSource } from "./source.js";
 import { createTangledSource } from "./tangled.js";
 import { FORGE_KINDS, type ForgeKind, type RepoIdentity } from "./types.js";
 
+/** How a forge is spoken of. Words that depend on the forge belong here, so that no screen or command has to ask which one it is. */
 export interface Forge {
   name: string;
   /** What people there call a proposed change. */
   change: "pull request" | "patch";
+  /** How to ask for one change, as an instruction. */
+  askForChange: string;
+  /** Where its list of recent commits comes from, and what a reader should know about it. */
+  history: string;
   /** What they call one of the many servers that hold repositories; null where there is one. */
   server: "knot" | "seed" | null;
-  /** The start of a repository's address, to recognise it by. */
-  address: string;
 }
 
 export const FORGES: Readonly<Record<ForgeKind, Forge>> = {
-  github: { name: "GitHub", change: "pull request", server: null, address: "github.com" },
-  tangled: { name: "Tangled", change: "pull request", server: "knot", address: "tangled.org" },
-  radicle: { name: "Radicle", change: "patch", server: "seed", address: "rad:z…" },
+  github: {
+    name: "GitHub", change: "pull request", server: null,
+    askForChange: "Paste a GitHub link, a pull request number or a commit id.",
+    history: "The list comes from GitHub, which allows sixty questions an hour from one network.",
+  },
+  tangled: {
+    name: "Tangled", change: "pull request", server: "knot",
+    askForChange: "Paste a Tangled link, a pull request number or a commit id.",
+    history: "The list comes from Tangled.",
+  },
+  radicle: {
+    name: "Radicle", change: "patch", server: "seed",
+    askForChange: "Paste a Radicle link, or the whole id of a patch.",
+    history: "The list comes from a Radicle seed, and is always of the whole repository.",
+  },
 };
 
 export function isForge(kind: RepoIdentity["kind"]): kind is ForgeKind {

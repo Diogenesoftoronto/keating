@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { RepoRef } from "../../../../shared/codebase/index.js";
-import { codePath, repositoryKey } from "../../keating/codebase/address";
+import { codePath, progressKey } from "../../keating/codebase/address";
 import { createTexts, explainFailure, keepProgress, openCodebase, openProgress, updateCodebase, type OpenFailure, type OpenStage } from "../../keating/codebase/library";
 import { emptyProgress, type CodebaseProgress } from "../../keating/codebase/progress";
 import type { SavedCodebase } from "../../keating/codebase/store";
@@ -23,12 +23,13 @@ export function useCodebase(ref: RepoRef) {
 		const controller = new AbortController();
 		const { signal } = controller;
 		setOpening({ status: "opening", stage: { kind: "looking" } });
-		const key = repositoryKey({ owner: ref.owner, name: ref.repo, subpath: ref.subpath });
-		Promise.all([openCodebase(ref, { signal, onStage: (stage) => { if (!signal.aborted) setOpening({ status: "opening", stage }); } }), openProgress(key)]).then(([codebase, saved]) => {
+		openCodebase(ref, { signal, onStage: (stage) => { if (!signal.aborted) setOpening({ status: "opening", stage }); } }).then(async (codebase) => {
+			const key = progressKey(ref, codebase.repo);
+			const saved = await openProgress(key);
 			if (signal.aborted) return;
 			setProgress(saved ?? emptyProgress(key, codebase.repo.sha, Date.now()));
 			setOpening({ status: "ready", codebase });
-		}, (error: unknown) => {
+		}).catch((error: unknown) => {
 			if (signal.aborted) return;
 			setOpening({ status: "failed", failure: explainFailure(error, ref), retry: () => setAttempt((count) => count + 1) });
 		});

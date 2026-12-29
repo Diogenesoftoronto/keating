@@ -42,6 +42,7 @@ export {
 } from "./forge.js";
 export { isGalleryCatalogue, type GalleryCatalogue, type GalleryEntry, type GalleryPick } from "./gallery.js";
 export { createGitHubSource, type FetchLike, type FetchResponse, type GitHubSourceOptions, type GitHubTarget } from "./github.js";
+export { RADICLE_SEEDS } from "./radicle.js";
 export { gitHubUrl, isCommitName, parseRepoRef, repoAddress, type ParsedRepoRef, type RepoPlace, type RepoRef, type RepoRefRejection } from "./ref.js";
 export { DEFAULT_LIMITS } from "./select.js";
 export {

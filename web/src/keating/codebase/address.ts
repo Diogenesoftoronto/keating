@@ -1,6 +1,7 @@
 import { z } from "zod";
-import { forgeLink, parseRepoRef, repoAddress, type LocatedRepo, type ParsedRepoRef, type RepoIdentity, type RepoRef } from "../../../../shared/codebase/index.js";
+import { forgeLink, parseRepoRef, RADICLE_SEEDS, repoAddress, targetOf, type LocatedRepo, type ParsedRepoRef, type RepoIdentity, type RepoRef } from "../../../../shared/codebase/index.js";
 import type { CodeLocation } from "./navigate";
+import type { ShelfEntry } from "./store";
 
 /**
  * Where the codebase reader is. The path is a repository's address on its own
@@ -47,7 +48,8 @@ export function linkedFile(ref: Pick<RepoRef, "file" | "refPath">, holds: (path:
 	return parts.map((_, index) => parts.slice(index + 1).join("/")).find((path) => path && holds(path));
 }
 
-type AnyRef = Parameters<typeof repoAddress>[0];
+/** As much of a reference as an address needs. */
+export type AnyRef = Parameters<typeof repoAddress>[0];
 
 /** The reader's address for a reference, without the page origin. */
 export const codePath = (ref: AnyRef) => `/code/${repoAddress(ref)}`;
@@ -60,6 +62,15 @@ export function wholeRepository({ forge, owner, repo, id, host }: AnyRef): AnyRe
 	return { forge, owner, repo, ...(id ? { id } : {}), ...(host ? { host } : {}) };
 }
 
+/** The address that opens a saved copy again, for the router: the same folder, and the same branch when it was not the default one. */
+export function savedSplat({ repo, ref, defaultBranch }: Pick<ShelfEntry, "repo" | "ref" | "defaultBranch">): string {
+	const at = ref ?? (repo.subpath ? defaultBranch ?? "HEAD" : null);
+	const { host, ...target } = targetOf(repo, { ref: at })!;
+	// A seed that is always asked need not be named.
+	const seed = host && !(RADICLE_SEEDS as readonly string[]).includes(host) ? { host } : {};
+	return codeSplat({ ...target, ...seed, refPath: at && [at, repo.subpath].filter(Boolean).join("/") });
+}
+
 /**
  * Identifies a repository, or a folder of one, across commits: progress and saved
  * copies are kept under it. On Tangled and Radicle that is the permanent id, in
@@ -70,8 +81,20 @@ export function repositoryKey(repo: { owner: string | null; name: string; id?: s
 	return repo.id ? repo.id + folder : `${repo.owner ?? "local"}/${repo.name}${folder}`.toLowerCase();
 }
 
+/** What a learner's progress is kept under: the permanent id of the repository a link led to, or the name in the link where there is no such id. */
+export function progressKey(ref: Pick<RepoRef, "owner" | "repo" | "subpath">, repo: RepoIdentity): string {
+	return repositoryKey(repo.id ? repo : { owner: ref.owner, name: ref.repo, subpath: ref.subpath });
+}
+
 /** What to call a repository on screen. Radicle has no accounts, so a repository there goes by its own name. */
 export const repositoryName = (repo: Pick<RepoIdentity, "owner" | "name">) => repo.owner ? `${repo.owner}/${repo.name}` : repo.name;
+
+/** What a link to a change of a repository looks like, for whoever is asked to paste one. */
+export function changeExample(repo: LocatedRepo): string {
+	const { forge, owner, repo: name } = targetOf(repo)!;
+	const address = decodeURIComponent(repoAddress({ forge, owner, repo: name, pull: "…" }));
+	return forge === "github" ? `https://github.com/${address}` : address;
+}
 
 /** What a link calls its repository, before anything is known about it. An id is cut to its first digits. */
 export function linkName({ owner, repo, id }: Pick<RepoRef, "owner" | "repo" | "id">): string {
