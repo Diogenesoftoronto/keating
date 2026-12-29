@@ -1,0 +1,132 @@
+/** The versions a project put out, from its tags, its release pages, its changelog and its commits, joined by number. */
+import type { HistoryRelease } from "../story-types.js";
+import type { Change, Material } from "./changes.js";
+import { DAY } from "./changes.js";
+import type { ChangelogEntry, ChangelogItem, Intro } from "./documents.js";
+import type { Sources } from "./sources.js";
+import { readable, sentencesOf } from "./text.js";
+
+export interface ReleaseRecord {
+  /** `2.0`: without a trailing zero that says nothing. */
+  label: string;
+  /** The parts of its number. */
+  numbers: readonly number[];
+  time: number;
+  /** One that people had to notice: the first of all, or a new major version; for a project before 1.0, a new minor one. */
+  isMajor: boolean;
+  isFirst: boolean;
+  weight: "major" | "minor" | "patch";
+  /** What its notes list. */
+  items: ChangelogItem[];
+  /** What its notes say before the list. */
+  intro: Intro | null;
+  /** The commit that made it, when one says so. */
+  change: Change | null;
+  /** Ids of what tells of it: its page or tag, and its entry in the changelog. */
+  sources(held: Sources): string[];
+  /** The source of one item of its notes, or of what they say first. */
+  cite(held: Sources, item: ChangelogItem | Intro): string;
+}
+
+const TAG = /^(?<prefix>|.{0,80}?[^\d.])v?(?<version>\d+(?:\.\d+)+)(?<rest>[-.+_]?(?:a|b|c|rc|alpha|beta|dev|pre|preview|next|canary|snapshot|nightly|post|final|ga|release)?[\w.+-]*)$/i;
+const PRE = /(?:a|b|c|rc|alpha|beta|dev|pre|preview|next|canary|snapshot|nightly)[\d.-]*/i;
+
+interface Named { prefix: string; numbers: number[]; isPre: boolean }
+
+function parseVersion(text: string): Named | null {
+  const found = TAG.exec(text.trim())?.groups;
+  if (!found) return null;
+  const numbers = found.version!.split(".").map(Number);
+  // A date such as 2024.01.05 counts the days, not the changes; the first two parts still name a release.
+  return numbers.some((part) => part > 99_999) ? null : { prefix: (found.prefix ?? "").toLowerCase().replace(/[-_/@ ]+$/, "").replace(/^(?:release|version|ver|rel)$/, ""), numbers, isPre: PRE.test(found.rest ?? "") };
+}
+
+const keyOf = (numbers: readonly number[]) => { const parts = [...numbers]; while (parts.length > 2 && parts.at(-1) === 0) parts.pop(); return parts.join("."); };
+
+/** Every release of the project itself, oldest first; those of single packages inside it are left out unless it has no others. */
+export function findReleases(material: Material, changelogs: readonly ChangelogEntry[]): ReleaseRecord[] {
+  const { history, changes, index, from, to } = material;
+  const tagged = history.releases.flatMap((release) => { const named = parseVersion(release.tag) ?? parseVersion(release.title); return named && !Number.isNaN(Date.parse(release.date)) ? [{ release, named }] : []; });
+  const counts = new Map<string, number>();
+  for (const { named } of tagged) counts.set(named.prefix, (counts.get(named.prefix) ?? 0) + 1);
+  const own = ["", index.repo.name.toLowerCase()].filter((prefix) => counts.has(prefix));
+  const prefixes = new Set(own.length ? own : [...counts].sort((a, b) => b[1] - a[1]).slice(0, 1).map(([prefix]) => prefix));
+
+  const found = new Map<string, { numbers: number[]; release: HistoryRelease | null; entry: ChangelogEntry | null; time: number | null }>();
+  for (const { release, named } of tagged) {
+    if (named.isPre || !prefixes.has(named.prefix)) continue;
+    const key = keyOf(named.numbers);
+    const known = found.get(key);
+    if (known) { if (release.body.length > (known.release?.body.length ?? 0)) known.release = release; continue; }
+    found.set(key, { numbers: named.numbers, release, entry: null, time: Date.parse(release.date) });
+  }
+  const main = changelogs[0]?.path;
+  for (const entry of changelogs) {
+    if (entry.path !== main || entry.version === null) continue;
+    const named = parseVersion(entry.version);
+    if (!named || named.isPre) continue;
+    const key = keyOf(named.numbers);
+    const known = found.get(key) ?? { numbers: named.numbers, release: null, entry: null, time: null };
+    known.entry ??= entry;
+    known.time ??= entry.date ? Date.parse(entry.date) : null;
+    found.set(key, known);
+  }
+  const made = releaseCommits(changes);
+  const sorted = [...found].flatMap(([label, one]) => { const time = one.time ?? made.get(label)?.time ?? null; return time === null || time < from - 400 * DAY || time > to + 30 * DAY ? [] : [{ label, ...one, time: Math.min(to, Math.max(from, time)) }]; })
+    .sort((a, b) => a.time - b.time || compareNumbers(a.numbers, b.numbers));
+
+  const has = { major: sorted.some(({ numbers }) => numbers[0]! >= 1) };
+  const seen = new Set<string>();
+  return sorted.map(({ label, numbers, release, entry, time }, at): ReleaseRecord => {
+    const major = String(numbers[0]);
+    const minor = `${numbers[0]}.${numbers[1] ?? 0}`;
+    const isFirst = at === 0 && history.complete;
+    const weight = numbers[0]! >= 1 && !seen.has(major) ? "major" as const : !seen.has(minor) ? "minor" as const : "patch" as const;
+    seen.add(major).add(minor);
+    const items = entry?.items.length ? entry.items : release ? itemsOf(release.body) : [];
+    return {
+      label, numbers, time, isFirst, weight, items, change: made.get(label) ?? null, intro: entry ? entry.intro : release ? { text: readable(release.body), line: 1, endLine: 1 } : null,
+      // The first version read of a longer history is only the first one that was read.
+      isMajor: isFirst || (weight === "major" && (at > 0 || history.complete)) || (weight === "minor" && numbers[0] === 0 && !(has.major && sorted.length > 40)),
+      sources: (held) => [...(release && (release.url || release.body || !entry) ? [held.release(release)] : []), ...(entry ? [entrySource(held, entry)] : [])],
+      cite: (held, item) => entry && (entry.intro === item || entry.items.some((one) => one === item)) ? held.lines("document", entry.path, item.line, item.endLine, `Version ${entry.version ?? label}`, new Date(time).toISOString()) : held.release(release!),
+    };
+  });
+}
+
+const entrySource = (held: Sources, { path, line, endLine, version }: ChangelogEntry) => held.lines("document", path, line, Math.min(endLine, line + 60), `Version ${version ?? ""}`.trim());
+
+/** The commits that say they make a version: "Release 2.0", "bump version to 2.0.1". */
+function releaseCommits(changes: readonly Change[]): Map<string, Change> {
+  const found = new Map<string, Change>();
+  for (const change of changes) {
+    if (!change.isRoutine) continue;
+    const subject = change.commit.message.split("\n", 1)[0]!;
+    if (/\b(?:depend|deps|from \S+ to|start|begin|post|next|dev(?:elopment)? version|back to)\b/i.test(subject)) continue;
+    const version = /(?:^|[\s(@v-])(\d+\.\d+(?:\.\d+)*)(?![\w.-]*(?:rc|alpha|beta|dev|a\d|b\d))(?=$|[\s.,!)])/i.exec(subject)?.[1];
+    if (version && !found.has(keyOf(version.split(".").map(Number)))) found.set(keyOf(version.split(".").map(Number)), change);
+  }
+  return found;
+}
+
+function compareNumbers(a: readonly number[], b: readonly number[]): number {
+  for (let at = 0; at < Math.max(a.length, b.length); at += 1) if ((a[at] ?? 0) !== (b[at] ?? 0)) return (a[at] ?? 0) - (b[at] ?? 0);
+  return 0;
+}
+
+/** The notes of a release page as if they stood in a changelog: list items, and the opening sentences when there is no list. */
+function itemsOf(body: string): ChangelogItem[] {
+  const text = readable(body);
+  let under = "";
+  const found: ChangelogItem[] = [];
+  const lines = text.split("\n");
+  lines.forEach((line, at) => {
+    const heading = /^\s{0,3}#{1,6}\s+(.+?)\s*#*$/.exec(line)?.[1] ?? /^\*\*([^*]{2,60})\*\*:?\s*$/.exec(line.trim())?.[1];
+    if (heading) { under = heading.replace(/[*_`]/g, "").trim().slice(0, 80); return; }
+    const item = /^\s{0,3}(?:[-*+•]|\d{1,3}[.)])\s+(\S.*)$/.exec(line)?.[1];
+    // GitHub lists every pull request by itself: "Fix the parser by @someone in https://…".
+    if (item) found.push({ text: item.replace(/\s+by @[\w-]+(?:\[bot\])? in (?:https:\/\/\S+|#\d+)\s*$/, ""), line: at + 1, endLine: at + 1, under, numbers: [...item.matchAll(/(?:#|\/(?:pull|issues)\/)(\d{1,7})\b/g)].map(([, number]) => number!) });
+  });
+  if (!found.length) for (const sentence of sentencesOf(text).slice(0, 4)) found.push({ text: sentence.text, line: 1, endLine: 1, under: "", numbers: [] });
+  return found.slice(0, 200);
+}

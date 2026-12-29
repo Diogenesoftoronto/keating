@@ -21,7 +21,7 @@ export function markMerges(commits: readonly HistoryCommit[], parents: ReadonlyM
   const bySha = new Map(commits.map((commit) => [commit.sha, commit]));
   const main: string[] = [];
   const isMain = new Set<string>();
-  for (let sha = commits[0]?.sha; sha !== undefined && bySha.has(sha) && !isMain.has(sha); sha = parents.get(sha)?.[0]) { main.push(sha); isMain.add(sha); }
+  for (let sha: string | undefined = commits[0]?.sha; sha !== undefined && bySha.has(sha) && !isMain.has(sha); sha = parents.get(sha)?.[0]) { main.push(sha); isMain.add(sha); }
   // From the oldest merge on, so that what an earlier one brought in is already spoken for.
   for (const merge of main.reverse()) {
     const [, ...sides] = parents.get(merge) ?? [];

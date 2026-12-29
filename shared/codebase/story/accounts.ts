@@ -18,6 +18,8 @@ const AGENTS: ReadonlyArray<readonly [name: string, pattern: RegExp, address?: R
   ["Qwen Code", /^qwen[ -]?code(?:r)?\b/i], ["Factory Droid", /^factory[ -]?droid(?:\[bot\])?$/i], ["Sweep AI", /^sweep(?:-ai|-nightly)(?:\[bot\])?$/i],
   ["Zed Agent", /^zed[ -]agent$/i], ["Junie", /^junie(?:[ -]agent|\[bot\])$/i, /junie@jetbrains\.com$/], ["Goose", /^goose[ -]agent$/i], ["Cline", /^cline(?:\[bot\]|[ -]bot)$/i, /@cline\.bot$/],
 ];
+/** A model's own name, with its number: "gpt-5.2-codex", "Gemini 3 Pro". */
+const MODEL = /^(?:gpt|chatgpt|gemini|grok|llama|mistral|devstral|deepseek|qwen|kimi|glm|minimax|o[134])[ -]?v?\d[\w. -]*$/i;
 /** A name such as "Review agent" or "QA delegate" belongs to a program that a person set to work. */
 const SOME_AGENT = /^(?:.*[ -])?(?:ai|coding|review|swe|qa|build)[ -](?:agent|delegate|assistant)$|\((?:delegate|agent|ai)\)$/i;
 
@@ -30,7 +32,7 @@ export function agentAt(address: string): string | null {
 export function agentNamed(name: string, handle: string | null, since: string | null): string | null {
   const found = AGENTS.find(([, pattern]) => pattern.test(name) || (handle !== null && pattern.test(handle)))?.[0] ?? null;
   if (found === "Claude" && /^claude$/i.test(name) && since !== null && since < "2025") return null;
-  return found ?? (SOME_AGENT.test(name) ? name : null);
+  return found ?? (SOME_AGENT.test(name) || MODEL.test(name) ? name : null);
 }
 
 const BOT_NAMES = new RegExp(`^(?:${[

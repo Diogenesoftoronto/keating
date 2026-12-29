@@ -11,10 +11,12 @@
  * citations and quotes (`citeLines`, `checkCitation`, `verifyQuote`),
  * `buildTour`, `buildQuestions`, the gallery catalogue, the shape of a
  * repository's story (`story-types.ts`: its people, reasons and direction), the
- * sessions recorded behind its commits (`readCheckpoint`, `readSessions`),
- * the atlas: the repository as nested levels of boxes (`buildAtlas`,
- * `atlasPlate`) and where each one is drawn (`layoutPlate`), and the course:
- * units, lessons, activities and checkpoints (`buildCourse`).
+ * story itself (`buildStory`, from the `RepositoryHistory` a reader brings back;
+ * `createGitLogParser` reads git's own log, and `reasonsBehind` says why a single
+ * change was made), the sessions recorded behind its commits (`readCheckpoint`,
+ * `readSessions`), the atlas: the repository as nested levels of boxes
+ * (`buildAtlas`, `atlasPlate`) and where each one is drawn (`layoutPlate`), and
+ * the course: units, lessons, activities and checkpoints (`buildCourse`).
  *
  * Landing on this branch, with these signatures:
  *
@@ -26,6 +28,12 @@
 export * from "./types.js";
 export * from "./story-types.js";
 export { stepAt, stepStart, storyClock } from "./story-time.js";
+export { buildStory } from "./story/build.js";
+export { createGitLogParser, GIT_LOG_ARGUMENTS, GIT_TAG_ARGUMENTS, parseGitLog, parseGitTags, type GitLogOptions, type GitLogParser } from "./story/git-log.js";
+export type { HistoryReader } from "./story/history.js";
+export { numbersIn, readMessage, type ReadMessage } from "./story/messages.js";
+export { reasonsBehind, type Behind, type Note, type Reasoning } from "./story/reasons.js";
+export { createSources, type SourceOptions, type Sources } from "./story/sources.js";
 export { analyseFile, type FileOutline } from "./analyse/index.js";
 export { buildCodebaseIndex, type BuildIndexOptions, type BuiltIndex } from "./build.js";
 export { checkCitation, citeLines, verifyQuote, type CitationCheck, type CitationProblem } from "./cite.js";

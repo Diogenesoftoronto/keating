@@ -58,7 +58,7 @@ const ABOUT: ReadonlyArray<readonly [StoryReasonKind, RegExp]> = [
   ["undo", /^(?:revert|back(?:ed)? out|undo|take back|restore the (?:old|previous))\b/i],
   ["security", /\b(?:security|vulnerab\w*|cve-\d+|cves?|xss|csrf|ssrf|injection attack|(?:path|directory) traversal|sanitiz\w+|sanitis\w+|exploit\w*|denial[- ]of[- ]service|redos|prototype pollution|privilege escalation|leak\w* (?:credentials?|secrets?|tokens?))\b/i],
   ["docs", /^(?:[\w'’/-]+\s+){0,4}(?:docs?|docstrings?|documentation|readme|changelog|typos?|(?:code )?comments?|tutorials?|faq|man ?pages?|spelling|wording|grammar|(?:usage|user) guide)\b/i],
-  ["upkeep", /^(?:add|added|fix|fixed|fixes|update[sd]?|more|improve[sd]?|remove[sd]?|new|write|run|move|clean up|split|initial|extend|expand|correct|make|enable|disable|skip|ignore)?\s*(?:[\w'’/-]+\s+){0,3}(?:unit |integration |regression |e2e |failing |flaky |missing )?(?:tests?|test suite|test cases?|testing|coverage|benchmarks?|ci|github actions?|build scripts?)\b(?! (?:client|runner|framework|mode))/i],
+  ["upkeep", /^(?:add|added|fix|fixed|fixes|update[sd]?|more|improve[sd]?|remove[sd]?|new|write|run|move|clean up|split|initial|extend|expand|correct|make|enable|disable|skip|ignore)?\s*(?:(?!and\b)[\w'’/-]+\s+){0,3}(?:unit |integration |regression |e2e |failing |flaky |missing )?(?:tests?|test suite|test cases?|testing|coverage|benchmarks?|ci|github actions?|build scripts?)\b(?! (?:client|runner|framework|mode))/i],
 ];
 
 /** What a title says a change was for; null when its words do not tell. */
@@ -68,6 +68,14 @@ export function kindOfTitle(title: string): StoryReasonKind | null {
   let [best, first]: [StoryReasonKind | null, number] = [null, Infinity];
   for (const [kind, pattern] of KINDS) { const at = title.search(pattern); if (at >= 0 && at < first) [best, first] = [kind, at]; }
   return best;
+}
+
+/** What the labels of an issue or a pull request say it is; null when they do not. */
+export function kindFromLabels(labels: readonly string[]): StoryReasonKind | null {
+  const text = labels.join(" | ").toLowerCase();
+  const found = ([["security", /security|vulnerab/], ["bug", /\bbug|regression|crash|defect|\bfix\b/], ["speed", /performance|\bperf\b|speed/], ["docs", /\bdocs?\b|documentation/], ["need", /feature|enhancement|proposal|improvement/], ["upkeep", /dependenc|\bci\b|\bbuild\b|chore|maintenance|tooling/], ["simplify", /refactor|cleanup|tech(?:nical)? debt/]] as const)
+    .find(([, pattern]) => pattern.test(text));
+  return found?.[0] ?? null;
 }
 
 const CLOSING = /\b(?:close[sd]?|closing|fix(?:e[sd]|ing)?|resolve[sd]?|resolving)\b:?((?:\s*(?:,|and|&)?\s*(?:(?:close[sd]?|fix(?:e[sd])?|resolve[sd]?):?\s*)?(?:issues?\s*)?(?:https:\/\/[\w.-]+\/[\w.-]+\/[\w.-]+\/(?:-\/)?issues\/|gh-|#)\d+)+)/gi;
@@ -94,6 +102,8 @@ export function readMessage(message: string): ReadMessage {
     // GitHub puts the title of the pull request on the first line after the merge.
     const [title = "", ...rest] = body.split("\n");
     if (title.trim()) { subject = plainLine(title, 400); body = rest.join("\n").trim(); }
+    // Without one, the name of the branch is the only word on what it was about.
+    else subject = plainLine((/ from [^/\s]+\/(\S+)/.exec(subject)?.[1] ?? "").replace(/^(?:fix(?:es)?|feat(?:ure)?|bug(?:fix)?|hotfix|chore|docs?|issue|patch)[/_-]?\d*$/i, "").replace(/[-_/]+/g, " ").trim(), 400);
   } else if (isMerge) {
     const request = /See merge request \S*!(\d+)/.exec(body);
     if (request) { pull = request[1]!; const [title = ""] = body.split("\n"); if (title.trim() && !/^See merge request/.test(title)) subject = plainLine(title, 400); }
@@ -135,7 +145,8 @@ export function shortTitle(title: string, max = 60): string {
   const text = title.replace(/\s*\((?:#|gh-)\d+\)/gi, "").replace(/[.;:,\s]+$/, "").trim();
   if (text.length <= max) return text;
   const clause = text.slice(0, max + 1).replace(/`[^`]*$/, "").match(/^(.{18,}?)(?:\s[-–—]+\s|[;:,(]\s?|\s(?:so (?:that|a|the|it|we)|because|in order to|when|while|which|instead of|rather than|as well as|after|before|since|to avoid|without)\s)(?!.*(?:\s[-–—]+\s|[;:,(]\s?|\s(?:so (?:that|a|the|it|we)|because|in order to|when|while|which|instead of|rather than|as well as|after|before|since|to avoid|without)\s))/)?.[1];
-  if (clause && clause.length >= max * 0.4) return clause.trim();
+  // A title that opens with a condition would be cut down to the condition.
+  if (clause && clause.length >= max * 0.4 && !/^(?:in order|when|if|while|because|since|as|after|before|to|for)\b/i.test(clause)) return clause.trim();
   const cut = text.slice(0, max - 1);
   const words = cut.slice(0, cut.lastIndexOf(" ") > max * 0.5 ? cut.lastIndexOf(" ") : undefined).replace(/\s(?:a|an|the|of|to|in|on|for|and|or|with|by|at|from|is|are|be|its|their|as|that)$/i, "");
   return `${(words.match(/`/g)?.length ?? 0) % 2 ? words.slice(0, words.lastIndexOf("`")) : words}`.trimEnd() + "…";
