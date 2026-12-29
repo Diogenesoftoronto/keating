@@ -5,6 +5,7 @@ import { initialSrsState } from "../srs";
 import { repositoryKey } from "./address";
 import { promptOf } from "./course-answers";
 import { resultOf, type Sitting } from "./course-progress";
+import { repositoryTopic } from "./topic";
 
 /**
  * Writes what a learner did here into the records the rest of Keating reads:
@@ -14,7 +15,7 @@ import { resultOf, type Sitting } from "./course-progress";
 
 const storage = async () => (await import("../../hooks/keating-storage")).keatingStorage;
 /** Learner records are grouped by topic. All work on one repository is one topic. */
-export const topicOf = (repo: Pick<RepoIdentity, "owner" | "name">): string => `${repo.owner ?? "local"}/${repo.name}`;
+export const topicOf = repositoryTopic;
 
 export interface AnswerEntry {
 	question: string;

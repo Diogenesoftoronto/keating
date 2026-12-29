@@ -529,7 +529,7 @@ function titleScene(context: SceneContext, layout: CodeExplainerTitleLayout): st
   });
   return `<div class="cover"${windows.length ? "" : ' style="width:1728px"'}>${layout.kicker ? `<p class="kicker" id="${parts[0]}"${hidden}>${escapeHtml(plainText(layout.kicker))}</p>` : ""}`
     + `<h1 id="${parts[1]}" class="lines-h" style="font-size:${title.size}px;line-height:${Math.round(title.size * 1.04)}px${context.index > 0 ? ";opacity:0" : ""}">${title.lines.map(escapeHtml).join("<br>")}</h1>`
-    + `<div id="${parts[2]}"${hidden}><p class="lines">${spans(lines)}</p>${from}</div></div>${sheets}`;
+    + `<div id="${parts[2]}"${hidden}>${lines.length ? `<p class="lines">${spans(lines)}</p>` : ""}${from}</div></div>${sheets}`;
 }
 
 /** The chapter heading above every scene but a title card, which has its own. */

@@ -472,6 +472,7 @@ Keating now treats diagrams and animations as first-class teaching artifacts ins
   - `storyboard.md`
   - `manifest.json`
 - The animation manifest explains why a particular scene grammar was selected, so the visual layer is inspectable alongside benchmark and evolution traces.
+- `keating explain <film.json>` makes a narrated film about code from a list of places in it: a page that plays from disk, captions, and an MP4. See [Code explainers](docs/code-explainers.md).
 
 ## Debugging Self-Evolution
 

@@ -225,6 +225,9 @@ describe("Trace", () => {
     expect(state.checks[0].prompt).toContain("what comes first?");
     expect(state.checks[0].credit).toBeCloseTo(3 / 4);
     expect(state.answers).toEqual({ right: 6, of: 7 });
+    // What the steps are the order of may be a sentence of its own.
+    state = slip(createTrace(content([{ ...steps(4), prompt: "Put the calls in the order they run." }]), { seed: 1, level: 3 }));
+    expect(state.checks[0].prompt).toBe("Put the calls in the order they run: what comes first?");
     // Two stretches of one long sequence are two different things to know.
     expect(new Set(playClean(createTrace(content([steps(11)]), { seed: 4 })).checks.map(check => check.itemId))).toEqual(new Set(["s", "s@5"]));
   });

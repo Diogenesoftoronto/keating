@@ -1,4 +1,4 @@
-import { messageText } from "./view-model.js";
+import { messageText, NO_MODEL } from "./view-model.js";
 
 export interface TuiSharedSessionResult {
   id: string;
@@ -34,7 +34,7 @@ export function sanitizeTuiMessagesForShare(messages: readonly unknown[]): Array
 }
 
 function modelInfo(model: string | undefined): Record<string, string> | undefined {
-  if (!model || model === "model unavailable") return undefined;
+  if (!model || model === NO_MODEL) return undefined;
   const separator = model.indexOf("/");
   if (separator < 1 || separator === model.length - 1) return undefined;
   return { provider: model.slice(0, separator), id: model.slice(separator + 1) };

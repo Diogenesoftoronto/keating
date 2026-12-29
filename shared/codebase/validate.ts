@@ -5,12 +5,12 @@
  * inside a document must resolve.
  */
 import { compareText, shortHash } from "./hash.js";
-import { isGitHubOwner, isGitHubRepoName } from "./ref.js";
+import { isNamedByForge } from "./ref.js";
 import { isSafeRepoPath } from "./source.js";
 import {
-  ANALYSED_CATEGORIES, CODEBASE_SCHEMA_VERSION, ENTRY_POINT_KINDS, MANIFEST_KINDS, MODULE_KINDS, MUTATION_OPERATORS,
+  ANALYSED_CATEGORIES, CHANGE_STEP_KINDS, CODEBASE_SCHEMA_VERSION, ENTRY_POINT_KINDS, FORGE_KINDS, MANIFEST_KINDS, MODULE_KINDS, MUTATION_OPERATORS,
   QUESTION_DIFFICULTIES, QUESTION_KINDS, SKIP_REASONS, SYMBOL_KINDS, TOUR_STOP_KINDS,
-  type CodebaseIndex, type CodebaseQuestion, type CodebaseTour, type QuestionBank,
+  type ChangeWalkthrough, type Citation, type CodebaseIndex, type CodebaseQuestion, type CodebaseTour, type QuestionBank,
 } from "./types.js";
 
 export type Check = (value: unknown) => boolean;
@@ -81,7 +81,7 @@ const file = shape({
 const index = shape({
   schemaVersion: isVersion,
   analyser: integer(1),
-  repo: shape({ kind: oneOf(["github", "local", "memory"]), owner: nullable(name), name, sha: isCommitId, subpath: isSubpath, committedAt: nullable(isTimestamp) }, { dirty: isTrue }),
+  repo: shape({ kind: oneOf([...FORGE_KINDS, "local", "memory"]), owner: nullable(name), name, sha: isCommitId, subpath: isSubpath, committedAt: nullable(isTimestamp) }, { id: name, dirty: isTrue }),
   limits: shape({ maxFiles: integer(1), maxFileBytes: integer(1), maxTotalBytes: integer(1), maxIndexBytes: integer(1) }),
   stats: shape({
     listedFiles: integer(), listedBytes: integer(), analysedFiles: integer(), analysedBytes: integer(), lines: integer(),
@@ -115,7 +115,7 @@ export function validateCodebaseIndex(value: unknown): value is CodebaseIndex {
   if (!index(value)) return false;
   const { files, modules, entryPoints, hotPaths, cycles, skipped, repo } = value as CodebaseIndex;
   const isFile = (at: number) => at < files.length;
-  if (repo.kind === "github" && !(repo.owner !== null && isGitHubOwner(repo.owner) && isGitHubRepoName(repo.name))) return false;
+  if (!isNamedByForge(repo)) return false;
   if (!ascending(files, (entry) => entry.path) || !unique(modules.map((module) => module.path)) || !unique(skipped.map((group) => group.reason))) return false;
   return files.every((entry, at) => entry.module < modules.length && entry.code + entry.comments <= entry.lines
       && entry.symbols.every((item) => item.line <= item.endLine && item.endLine <= entry.lines)
@@ -217,4 +217,25 @@ export function validateQuestionBank(value: unknown): value is QuestionBank {
     && questions.every((entry) => entry.id === entry.question.id && keyResolves(entry.question) && mutationResolves(entry)
       && (entry.kind === "bug-hunt") === (entry.mutation !== undefined) && (entry.kind === "why") === (entry.quotes !== undefined)
       && (entry.kind === "why" || entry.citations.length > 0) && entry.citations.every((cited) => cited.startLine <= cited.endLine));
+}
+
+const excerpt = verbatim(MAX_EXCERPT_TEXT);
+const walkthrough = shape({
+  schemaVersion: isVersion,
+  repo: shape({ owner: nullable(name), name }),
+  from: nullable(isCommitId), to: isCommitId, title: text(300), summary: prose(4000),
+  steps: list(shape({
+    id: isId, kind: oneOf(CHANGE_STEP_KINDS), title: text(1000), what: prose(4000), why: prose(4000), path: isPath, module: isDirectory, symbols: list(name, 40),
+    before: nullable(citation), after: nullable(citation), excerpts: shape({}, { before: excerpt, after: excerpt }),
+  }), 64),
+  affected: shape({ modules: list(isDirectory, MAX_FILES), stops: list(isId, 64), questions: list(isId, 5000) }),
+});
+
+/** Whether a value is a well-formed walkthrough of a change. `checkCitation` compares its steps with the two indexes. */
+export function validateChangeWalkthrough(value: unknown): value is ChangeWalkthrough {
+  if (!walkthrough(value)) return false;
+  const { steps, from, to } = value as ChangeWalkthrough;
+  // Where lines are cited they are shown, and a step has at least one side to look at.
+  const fits = (cited: Citation | null, shown: string | undefined, sha: string | null) => cited === null ? shown === undefined : shown !== undefined && cited.sha === sha && excerptFits(cited, shown);
+  return unique(steps.map((step) => step.id)) && steps.every(({ before, after, excerpts }) => (before !== null || after !== null) && fits(before, excerpts.before, from) && fits(after, excerpts.after, to));
 }

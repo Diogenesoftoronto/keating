@@ -40,6 +40,29 @@ test("production export joins durable explicit feedback ahead of inferred next-t
   expect(await readFile(join(result.outDir, "train.alpaca.jsonl"), "utf8")).toContain("A half");
 });
 
+test("a rating or a quiz bound to its reply counts however long the learner took", async () => {
+  const cwd = await workspace(); const entries = initial(); const session = await saved(cwd, entries);
+  const late = new Date(T + 25 * 60_000).toISOString();
+  await captureCliFeedback(cwd, session, { topic: "fractions", signal: "thumbs-up", timestamp: late });
+  const id = "quiz-12345678-late";
+  const path = cliQuizRecordPath(cwd, id);
+  await mkdir(join(path, ".."), { recursive: true });
+  await writeFile(path, JSON.stringify({ schemaVersion: 1, id, createdAt: late,
+    quiz: { slug: "fractions", questions: [{ id: "q1" }, { id: "q2" }] }, answers: { q1: "one", q2: "two" },
+    objectiveResults: { q1: true, q2: false }, pendingMathIds: [] }));
+  await captureCliQuiz(cwd, session, id);
+  const { rows } = await exported(cwd);
+  expect(rows[0].signals.explicit).toMatchObject({ joinedBy: "messageId", signal: "thumbs-up" });
+  expect(rows[0].signals.quiz).toMatchObject({ joinedBy: "messageId", score: 0.5 });
+});
+
+test("a learner who changes a rating is taken at their last word", async () => {
+  const cwd = await workspace(); const session = await saved(cwd, initial());
+  await captureCliFeedback(cwd, session, { topic: "fractions", signal: "thumbs-up", timestamp: new Date(T + 2000).toISOString() });
+  await captureCliFeedback(cwd, session, { topic: "fractions", signal: "thumbs-down", timestamp: new Date(T + 5000).toISOString() });
+  expect((await exported(cwd)).rows[0].signals.explicit).toMatchObject({ joinedBy: "messageId", signal: "thumbs-down" });
+});
+
 test("same timestamps in another session and changed transcript text cannot inherit rewards", async () => {
   const cwd = await workspace(); const entries = initial();
   const first = await saved(cwd, entries);

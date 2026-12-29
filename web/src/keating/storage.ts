@@ -9,8 +9,8 @@ import { advanceGoalStep, type GoalStepStatus, type LearnerGoal } from "./goals"
 import { studyPriorityKey, topicLabels } from "../../../shared/pedagogy/topic-slug";
 import { inferBrowserLearnerTurnSignal, type QuizQuestionGrade } from "./core";
 import { deriveLearnerProfile, type LearnerTopicProfile } from "./learner-profile";
-import { learnerWords } from "./learner-words";
-import { quizEvidenceScore } from "./quiz-evidence";
+import { learnerWords } from "../../../shared/learner-words";
+import { quizEvidenceScore, type QuizResultRecord } from "./quiz-evidence";
 import type { Flashcard, FlashcardDeck, FlashcardSrsState, SrsRating } from "./flashcard-types";
 import { applyReview, initialSrsState, type ReviewOutcome } from "./srs";
 import { isPresentationTwin, withoutPresentationTwins } from "./openui/presentation-twins";
@@ -46,7 +46,7 @@ import {
 	verdictCredit,
 } from "@keating/learner-contracts";
 export type { Flashcard, FlashcardDeck, FlashcardSrsState } from "./flashcard-types";
-export { quizEvidenceScore } from "./quiz-evidence";
+export { quizEvidenceScore, type QuizResultRecord } from "./quiz-evidence";
 
 const DB_NAME = "keating-db";
 const DB_VERSION = 10;
@@ -211,6 +211,21 @@ export interface FeedbackEntry {
 	topicSource?: "session-title" | "explicit" | "turn-analysis";
 }
 
+/** The last rating of a reply stands: a learner who changes their mind does not count as both. */
+function standingFeedback(entries: FeedbackEntry[]): FeedbackEntry[] {
+	const ratedReply = (entry: FeedbackEntry) =>
+		entry.messageId && entry.source !== "turn-analysis" ? JSON.stringify([entry.sessionId, entry.messageId]) : null;
+	const last = new Map<string, FeedbackEntry>();
+	for (const entry of entries) {
+		const reply = ratedReply(entry);
+		if (reply && (last.get(reply)?.createdAt ?? -Infinity) <= entry.createdAt) last.set(reply, entry);
+	}
+	return entries.filter((entry) => {
+		const reply = ratedReply(entry);
+		return !reply || last.get(reply) === entry;
+	});
+}
+
 export interface LearnerState {
 	schemaVersion: typeof LEARNER_STATE_SCHEMA_VERSION;
 	topicsExplored: string[];
@@ -305,28 +320,6 @@ export function mergeProfileBeliefs(...lists: LearnerProfileBelief[][]): Learner
 		if (replaces) beliefs.set(beliefKey(belief), belief);
 	}
 	return [...beliefs.values()];
-}
-
-export interface QuizResultRecord {
-	mathVerification?: Record<string, import("@keating/learner-contracts").MathVerification & { verifier: string; problem: import("@keating/learner-contracts").MathProblem }>;
-	id: string;
-	topic: string;
-	createdAt: number;
-	score: number;
-	partialCreditPoints?: number;
-	totalQuestions: number;
-	answers?: Record<string, string>;
-	partialCredits?: Record<string, number>;
-	timing?: {
-		totalMs: number;
-		perQuestionMs: Record<string, number>;
-	};
-	flaggedQuestionIds?: string[];
-	timedOutQuestionIds?: string[];
-	examTimedOut?: boolean;
-	pendingGradeQuestionIds?: string[];
-	openEndedGrades?: QuizQuestionGrade[];
-	sessionId?: string;
 }
 
 export interface QuizResultDetails {
@@ -938,7 +931,7 @@ export class KeatingStorage {
 	/** Rebuild the displayed learner profile from its durable evidence records, together with any other change to the record. */
 	private async refreshDerivedLearnerProfile(change?: (state: LearnerState) => void): Promise<LearnerState> {
 		const [feedback, quizResults, questionChecks, cardReviews] = await Promise.all([
-			this.getAll<FeedbackEntry>(STORES.FEEDBACK),
+			this.getFeedback(),
 			this.getAll<QuizResultRecord>(STORES.QUIZ_RESULTS),
 			this.getAll<QuestionCheckRecord>(STORES.QUESTION_CHECKS),
 			this.getAll<CardReviewRecord>(STORES.CARD_REVIEWS),
@@ -1862,10 +1855,8 @@ export class KeatingStorage {
 	}
 
 	async getFeedback(topic?: string): Promise<FeedbackEntry[]> {
-		if (topic) {
-			return this.getByTopic<FeedbackEntry>(STORES.FEEDBACK, topic);
-		}
-		return this.getAll<FeedbackEntry>(STORES.FEEDBACK);
+		const standing = standingFeedback(await this.getAll<FeedbackEntry>(STORES.FEEDBACK));
+		return topic ? standing.filter((entry) => entry.topic === topic) : standing;
 	}
 
 	// Learner State

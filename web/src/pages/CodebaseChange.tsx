@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from "react";
 import { useNavigate } from "@tanstack/react-router";
-import type { RepoRef } from "../../../shared/codebase/index.js";
+import { changeName, type RepoChangeRequest, type RepoRef } from "../../../shared/codebase/index.js";
 import { AskPanel } from "../components/codebase/AskPanel";
 import { ChangeFilm } from "../components/codebase/ChangeFilm";
 import { ChangeCode, ChangeNote, ChangeRail } from "../components/codebase/ChangeReview";
@@ -11,10 +11,12 @@ import { ago, plural } from "../components/codebase/labels";
 import { FailurePage, OpeningPage } from "../components/codebase/Opening";
 import { Panes } from "../components/codebase/Panes";
 import { PracticeRoundView, type PracticeRound } from "../components/codebase/PracticeView";
+import { CodeSpans } from "../components/lesson/CodeSpans";
+import { prepareReview, restOfWords, ReviewWhy, useReview } from "../components/codebase/WhyNote";
 import { AppBar, Button, Chip } from "../design-system/kit";
 import { useMediaQuery } from "../hooks/use-media-query";
 import { useSeo } from "../hooks/useSeo";
-import { codebaseSearch, repositoryKey } from "../keating/codebase/address";
+import { codebaseSearch, codePath, codeSplat, linkName, progressKey, repositoryName, wholeRepository } from "../keating/codebase/address";
 import { createTexts, explainFailure, keepProgress, openChange, openProgress, type OpenFailure, type OpenStage } from "../keating/codebase/library";
 import { createNavigator } from "../keating/codebase/navigate";
 import { composeRound } from "../keating/codebase/practice";
@@ -23,27 +25,35 @@ import type { ReviewedChange } from "../keating/codebase/indexer";
 
 const STATE: Record<"open" | "merged" | "closed", string> = { open: "Open", merged: "Merged", closed: "Closed without merging" };
 
-/** What the change is, in its author's words, before Keating says anything about it. */
+const asSentence = (name: string) => name.charAt(0).toUpperCase() + name.slice(1);
+
+/** What the change was for, in the words of whoever had the problem and whoever made it, before Keating says anything about what it did. */
 function About({ reviewed, begin, watch }: { reviewed: ReviewedChange; begin(): void; watch(): void }) {
-	const { change, walkthrough } = reviewed;
+	const { repo, change, walkthrough } = reviewed;
+	const { revision } = change;
+	const why = useReview(repo, change);
+	const words = restOfWords(change, why);
 	const added = change.files.reduce((sum, file) => sum + file.additions, 0);
 	const removed = change.files.reduce((sum, file) => sum + file.deletions, 0);
 	return <div className="cb-about">
 		<header>
-			<p className="cb-byline">{change.kind === "pull" ? `Pull request #${change.number}` : `Commit ${change.to.slice(0, 7)}`}{change.author && ` by ${change.author}`}{change.date && `, ${ago(change.date)}`}{change.state && <Chip>{STATE[change.state]}</Chip>}</p>
+			<p className="cb-byline">{asSentence(changeName(repo.kind, change))}{change.author && ` by ${change.author}`}{change.date && `, ${ago(change.date)}`}{change.state && <Chip>{STATE[change.state]}</Chip>}</p>
 			<h2>{change.title}</h2>
-			<p className="cb-lede">{walkthrough.summary}</p>
+			{revision && <p className="cb-faint">Revision {revision.number} of {revision.of}{revision.author && ` from ${revision.author}`}, {change.state === "merged" ? "the one that was merged" : revision.number === revision.of ? "the latest" : "the latest that changes anything"}.</p>}
+			<ReviewWhy change={change} why={why} />
+			<h3>What it did</h3>
+			<p className="cb-lede"><CodeSpans text={walkthrough.summary} /></p>
 			<div className="cb-actions">{walkthrough.steps.length > 0 && <><Button variant="primary" glyph="right" onClick={begin}>Walk through it</Button><Button glyph="play" onClick={watch}>Watch it</Button></>}<span className="cb-faint">{plural(walkthrough.steps.length, "step")} · {plural(change.files.length, "file")} · <span className="cb-added">+{added.toLocaleString()}</span> <span className="cb-removed">−{removed.toLocaleString()}</span></span></div>
 		</header>
-		{change.body && <section><h3>What the author wrote</h3><p className="cb-author-words">{change.body}</p></section>}
+		{words && <section><h3>Everything the author wrote</h3><p className="cb-author-words">{words}</p></section>}
 		{walkthrough.affected.modules.length > 0 && <section><h3>Parts of the code it touches</h3><p className="cb-packages">{walkthrough.affected.modules.map((module) => <code key={module}>{module === "." ? "top folder" : module}</code>)}</p></section>}
 		{!walkthrough.steps.length && <p className="cb-problem">Nothing in it changes code that Keating reads, so there is nothing to walk through.</p>}
-		{change.incomplete && <p className="cb-faint">GitHub listed only some of the changed files, because there are so many.</p>}
+		{change.incomplete && <p className="cb-faint">Only some of the changed files are listed, because there are so many.</p>}
 	</div>;
 }
 
 function Review({ link, reviewed, saved }: { link: RepoRef; reviewed: ReviewedChange; saved: CodebaseProgress }) {
-	const { change, walkthrough, questions, newer } = reviewed;
+	const { repo, change, walkthrough, questions, newer } = reviewed;
 	const navigate = useNavigate();
 	const narrow = useMediaQuery("(max-width: 760px)");
 	const [now] = useState(() => Date.now());
@@ -56,13 +66,14 @@ function Review({ link, reviewed, saved }: { link: RepoRef; reviewed: ReviewedCh
 	const [round, setRound] = useState<PracticeRound>();
 	const [asking, setAsking] = useState<{ open: boolean; request?: AskRequest; count: number }>({ open: false, count: 0 });
 	const navigator = useMemo(() => createNavigator(newer.index), [newer]);
-	const texts = useMemo(() => createTexts(newer.index.repo, newer.texts), [newer]);
-	const home = `${link.owner}/${link.repo}`;
+	const texts = useMemo(() => createTexts(repo, newer.texts), [newer]);
+	const [home, whole] = [repositoryName(repo), wholeRepository(link)];
+	const called = changeName(repo.kind, change);
 	const desk = useMemo((): CodebaseDesk => {
-		const leave = (search: Record<string, string>) => void navigate({ to: "/code/$", params: { _splat: home }, search: codebaseSearch.parse(search) });
+		const leave = (search: Record<string, string>) => void navigate({ to: "/code/$", params: { _splat: codeSplat(whole) }, search: codebaseSearch.parse(search) });
 		const practise = (about: { only?: readonly string[] }) => setRound({ about, questions: composeRound(questions, undefined, { ...about, now: Date.now() }), position: 0, credits: {} });
 		return {
-			repo: newer.index.repo, navigator, texts, tour: { schemaVersion: 1, repo: questions.repo, stops: [] }, questions, progress, now,
+			repo, navigator, texts, tour: { schemaVersion: 1, repo: questions.repo, stops: [] }, questions, progress, now,
 			open: (location) => { setPicked(undefined); setFile((current) => ({ ...location, request: (current?.request ?? 0) + 1 })); },
 			openStop: (stop) => leave({ view: "tour", stop }),
 			openModule: (module) => leave({ view: "map", module }),
@@ -72,8 +83,8 @@ function Review({ link, reviewed, saved }: { link: RepoRef; reviewed: ReviewedCh
 			markRead: () => undefined,
 			answered: (question, credit) => setProgress((current) => { const next = withAnswer(current, question, credit, Date.now()); void keepProgress(next); return next; }),
 		};
-	}, [navigate, home, newer, navigator, texts, questions, progress, now]);
-	useSeo({ title: `${change.title} — ${home} | Keating`, description: `What ${change.kind === "pull" ? `pull request #${change.number}` : `commit ${change.to.slice(0, 7)}`} did to ${home}, one step at a time.` });
+	}, [navigate, link, repo, navigator, texts, questions, progress, now]);
+	useSeo({ title: `${change.title} — ${home} | Keating`, description: `What ${called} did to ${home}, one step at a time.` });
 	const step = (next: number) => { setFile(undefined); setPicked(undefined); if (position !== undefined) setSeen((known) => new Set([...known, walkthrough.steps[position]!.id])); setPosition(next); };
 	const focus = file?.startLine && file.endLine ? { startLine: file.startLine, endLine: file.endLine } : undefined;
 	const beside = file && <CodeReader path={file.path} focus={focus} request={String(file.request)} marks={focus ? [{ ...focus, tone: "cited" }] : []} picked={picked} onPicked={setPicked} lead={<Button size="sm" glyph="left" onClick={() => setFile(undefined)}>{round ? "Close" : `Step ${(position ?? 0) + 1}`}</Button>} />;
@@ -91,7 +102,7 @@ function Review({ link, reviewed, saved }: { link: RepoRef; reviewed: ReviewedCh
 		question: asked && round!.credits[asked.id] === undefined ? asked.question.prompt : undefined,
 	};
 	return <DeskProvider value={desk}><div className="cb">
-		<AppBar back={{ label: home, to: `/code/${home}` }} title={change.title} subtitle={`${change.kind === "pull" ? `#${change.number}` : change.to.slice(0, 7)} · ${plural(walkthrough.steps.length, "step")}`}>
+		<AppBar back={{ label: home, to: codePath(whole) }} title={change.title} subtitle={`${called.split(" ").at(-1)} · ${plural(walkthrough.steps.length, "step")}`}>
 			{(position !== undefined || round) && <Button variant="ghost" onClick={() => { setRound(undefined); setFile(undefined); setPosition(undefined); setWatching(false); }} data-collapse="" glyph="doc">Overview</Button>}
 			<Button glyph="message" variant={asking.open ? "primary" : "outline"} aria-expanded={asking.open} onClick={() => setAsking((current) => ({ ...current, open: !current.open }))} data-collapse="">Ask</Button>
 		</AppBar>
@@ -102,26 +113,27 @@ function Review({ link, reviewed, saved }: { link: RepoRef; reviewed: ReviewedCh
 	</div></DeskProvider>;
 }
 
-/** One commit or pull request, walked through step by step. */
-export function ChangePage({ link, change }: { link: RepoRef; change: { pull: number } | { commit: string } }) {
+/** One commit, pull request or patch, walked through step by step. */
+export function ChangePage({ link, change }: { link: RepoRef; change: RepoChangeRequest }) {
 	const [stage, setStage] = useState<OpenStage>({ kind: "indexing", progress: null });
 	const [ready, setReady] = useState<{ reviewed: ReviewedChange; progress: CodebaseProgress }>();
 	const [failure, setFailure] = useState<OpenFailure>();
 	const [attempt, setAttempt] = useState(0);
-	const home = `${link.owner}/${link.repo}`;
+	const home = linkName(link);
 	useEffect(() => {
 		const controller = new AbortController();
-		const key = repositoryKey({ owner: link.owner, name: link.repo });
 		setFailure(undefined);
-		Promise.all([openChange(link, change, { signal: controller.signal, onStage: (next) => { if (!controller.signal.aborted) setStage(next); } }), openProgress(key)]).then(([reviewed, progress]) => {
+		openChange(link, change, { signal: controller.signal, onStage: (next) => { if (!controller.signal.aborted) setStage(next); } }).then(async (reviewed) => {
+			const key = progressKey(link, reviewed.repo);
+			const [progress] = await Promise.all([openProgress(key), prepareReview(reviewed.repo, reviewed.change)]);
 			if (!controller.signal.aborted) setReady({ reviewed, progress: progress ?? emptyProgress(key, reviewed.change.to, Date.now()) });
-		}, (error: unknown) => { if (!controller.signal.aborted) setFailure(explainFailure(error, link)); });
+		}).catch((error: unknown) => { if (!controller.signal.aborted) setFailure(explainFailure(error, link)); });
 		return () => controller.abort();
 	}, [link, attempt]);
 	if (ready) return <Review link={link} reviewed={ready.reviewed} saved={ready.progress} />;
-	const name = "pull" in change ? `pull request #${change.pull}` : `commit ${change.commit.slice(0, 7)}`;
-	return <div className="cb"><AppBar back={{ label: home, to: `/code/${home}` }} title={home} subtitle={name} />
-		{failure ? <FailurePage failure={failure} retry={() => setAttempt((count) => count + 1)} owner={link.owner} repo={link.repo} />
+	const name = changeName(link.forge, change);
+	return <div className="cb"><AppBar back={{ label: home, to: codePath(wholeRepository(link)) }} title={home} subtitle={name} />
+		{failure ? <FailurePage failure={failure} retry={() => setAttempt((count) => count + 1)} link={link} />
 			: <OpeningPage name={name} stage={stage} note="Keating reads the code on both sides of the change, so it can say what depends on it." />}</div>;
 }
 

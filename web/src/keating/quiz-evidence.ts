@@ -2,10 +2,43 @@
  * What graded work says about the learner. The profile, the benchmark and the
  * training export all read it here, so they cannot score one quiz differently.
  */
-import { verdictCredit } from "@keating/learner-contracts";
-import type { QuestionCheckRecord, QuizResultRecord } from "./storage";
+import { verdictCredit, type MathProblem, type MathVerification } from "@keating/learner-contracts";
+import type { QuizQuestionGrade } from "./core";
+
+// The mobile app shares this module through core.ts, so it must not import the web stores, not even their types.
+export interface QuizResultRecord {
+	mathVerification?: Record<string, MathVerification & { verifier: string; problem: MathProblem }>;
+	id: string;
+	topic: string;
+	createdAt: number;
+	score: number;
+	partialCreditPoints?: number;
+	totalQuestions: number;
+	answers?: Record<string, string>;
+	partialCredits?: Record<string, number>;
+	timing?: {
+		totalMs: number;
+		perQuestionMs: Record<string, number>;
+	};
+	flaggedQuestionIds?: string[];
+	timedOutQuestionIds?: string[];
+	examTimedOut?: boolean;
+	pendingGradeQuestionIds?: string[];
+	openEndedGrades?: QuizQuestionGrade[];
+	sessionId?: string;
+}
 
 export type QuizEvidence = Pick<QuizResultRecord, "score" | "totalQuestions"> & Partial<QuizResultRecord>;
+
+/** The parts of a saved question check that make up a graded card. */
+interface CardAnswer {
+	id: string;
+	topic: string;
+	createdAt: number;
+	sessionId?: string;
+	score?: number;
+	source?: { documentId: string; nodeId: string };
+}
 
 /**
  * Credit from 0 to 1 over the questions graded so far. `totalQuestions` counts the ones scored
@@ -22,7 +55,7 @@ export function quizEvidenceScore(quiz: QuizEvidence): number | undefined {
 }
 
 /** Answers given on lesson cards as finished quizzes, one per submission. Answers without a grade are left out. */
-export function answeredCards(checks: readonly QuestionCheckRecord[]): QuizResultRecord[] {
+export function answeredCards(checks: readonly CardAnswer[]): QuizResultRecord[] {
 	const submissions = new Map<string, QuizResultRecord>();
 	for (const check of checks) {
 		if (typeof check.score !== "number" || !Number.isFinite(check.score)) continue;

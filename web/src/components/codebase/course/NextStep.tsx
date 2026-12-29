@@ -1,4 +1,5 @@
 import { passMark } from "../../../../../shared/codebase/index.js";
+import { isBegun } from "../../../keating/codebase/course-progress";
 import { useDesk } from "../desk";
 import { ago, plural } from "../labels";
 import { useStudy } from "./study";
@@ -37,11 +38,11 @@ export function useNext(): NextWords {
 	}
 	const { lesson, step } = next;
 	const position = lesson.activities.findIndex((activity) => activity.id === step);
-	const isBegun = lesson.activities.some((activity) => record.activities[activity.id]);
-	const isFirst = !Object.keys(record.activities).length && !Object.keys(record.sittings).length;
+	const isOpened = lesson.activities.some((activity) => record.activities[activity.id]);
+	const isFirst = !isBegun(record);
 	return {
-		eyebrow: isFirst ? "Start here" : isBegun ? "Go on where you were" : `Next, in “${next.unit.title}”`, title: lesson.title,
-		text: isBegun ? `Step ${position + 1} of ${lesson.activities.length}: ${stepKind(lesson.activities[position]!).toLowerCase()}` : `${lesson.aim} ${capital(plural(lesson.minutes, "minute"))}.`,
-		label: isFirst ? `Start with unit ${course.units.indexOf(next.unit) + 1}` : isBegun ? "Go on" : "Open the lesson", run: () => go({ lesson: lesson.id, step }),
+		eyebrow: isFirst ? "Start here" : isOpened ? "Go on where you were" : `Next, in “${next.unit.title}”`, title: lesson.title,
+		text: isOpened ? `Step ${position + 1} of ${lesson.activities.length}: ${stepKind(lesson.activities[position]!).toLowerCase()}` : `${lesson.aim} ${capital(plural(lesson.minutes, "minute"))}.`,
+		label: isFirst ? `Start with unit ${course.units.indexOf(next.unit) + 1}` : isOpened ? "Go on" : "Open the lesson", run: () => go({ lesson: lesson.id, step }),
 	};
 }

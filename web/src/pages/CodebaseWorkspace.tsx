@@ -1,6 +1,6 @@
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ComponentProps, type ReactNode } from "react";
+import { Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ComponentProps, type ReactNode } from "react";
 import { useLocation, useNavigate, useParams, useSearch } from "@tanstack/react-router";
-import { lessonOfStop, type ChangeWalkthrough, type RepoRef } from "../../../shared/codebase/index.js";
+import { isForge, lessonOfStop, type ChangeWalkthrough, type RepoRef, type StoryChange } from "../../../shared/codebase/index.js";
 import { AskPanel } from "../components/codebase/AskPanel";
 import { MapPanes } from "../components/codebase/atlas/MapPanes";
 import { ChangeFilm } from "../components/codebase/ChangeFilm";
@@ -14,15 +14,22 @@ import { DeskProvider, type AskRequest, type CodebaseDesk, type PracticeAbout } 
 import { FileNote } from "../components/codebase/FileNote";
 import { FileTree } from "../components/codebase/FileTree";
 import { Finder } from "../components/codebase/Finder";
+import { ForgeMark } from "../components/codebase/ForgeMark";
 import { languageName, plural } from "../components/codebase/labels";
 import { FailurePage, OpeningPage } from "../components/codebase/Opening";
 import { Panes } from "../components/codebase/Panes";
 import { PracticeRoundView, PracticeStart, type PracticeRound } from "../components/codebase/PracticeView";
+import { OverviewPanes } from "../components/codebase/story/OverviewPanes";
 import { useCodebase } from "../components/codebase/use-codebase";
+import { useStoryOf } from "../components/codebase/use-story";
+import { useCompanionMode } from "../components/companion/CompanionSetting";
+import type { GlyphName } from "../design-system/glyphs";
 import { AppBar, Button, EmptyState, IconButton, Kbd, Tabs } from "../design-system/kit";
 import { useMediaQuery } from "../hooks/use-media-query";
 import { useSeo } from "../hooks/useSeo";
-import { codebaseSearch, codePath, linkedFile, linesParam, parseCodePath, parseLines, type CodebaseSearch, type CodebaseView } from "../keating/codebase/address";
+import type { GameSource } from "../keating/arcade/content";
+import { gameContentFromRepository } from "../keating/arcade/repository-content";
+import { codebaseSearch, codePath, codeSplat, linkedFile, linesParam, linkName, parseCodePath, parseLines, repositoryName, wholeRepository, type CodebaseSearch, type CodebaseView } from "../keating/codebase/address";
 import { courseSight } from "../keating/codebase/course-place";
 import { withSittingHelped } from "../keating/codebase/course-progress";
 import { HelpLog } from "../keating/codebase/help";
@@ -32,11 +39,15 @@ import { createNavigator } from "../keating/codebase/navigate";
 import { composeRound, practiceBank } from "../keating/codebase/practice";
 import { dueQuestions, withAnswer, withStopRead } from "../keating/codebase/progress";
 import type { SavedCodebase } from "../keating/codebase/store";
+import { lazyChunk } from "../lib/lazy-chunk";
 import { ChangePage } from "./CodebaseChange";
 import "../components/codebase/codebase.css";
 
-const VIEWS: Array<{ id: CodebaseView; label: string; glyph: "route" | "shapes" | "folder" | "quiz" | "compare" }> = [
-	{ id: "course", label: "Course", glyph: "route" }, { id: "map", label: "Map", glyph: "shapes" }, { id: "files", label: "Files", glyph: "folder" },
+const Arcade = lazyChunk(() => import("../components/arcade/Arcade"));
+const linesOf = (source?: GameSource) => source?.path && source.lines ? { path: source.path, startLine: source.lines[0], endLine: source.lines[1] } : undefined;
+
+const VIEWS: Array<{ id: CodebaseView; label: string; glyph: GlyphName }> = [
+	{ id: "overview", label: "Overview", glyph: "book" }, { id: "course", label: "Course", glyph: "route" }, { id: "map", label: "Map", glyph: "shapes" }, { id: "files", label: "Files", glyph: "folder" },
 	{ id: "practice", label: "Practice", glyph: "quiz" }, { id: "changes", label: "Changes", glyph: "compare" },
 ];
 /** Below this the code sits above its notes. */
@@ -45,6 +56,8 @@ const NARROW = "(max-width: 760px)";
 function Workspace({ codebase, link, search, state }: { codebase: SavedCodebase; link: RepoRef; search: CodebaseSearch; state: ReturnType<typeof useCodebase> }) {
 	const { tour, questions, index } = codebase.documents;
 	const { progress, texts, change, update, updating } = state;
+	const history = useStoryOf(codebase);
+	const story = history.status === "ready" ? history.story : undefined;
 	const navigate = useNavigate();
 	const [now] = useState(() => Date.now());
 	const [request, setRequest] = useState(0);
@@ -54,19 +67,25 @@ function Workspace({ codebase, link, search, state }: { codebase: SavedCodebase;
 	const [watching, setWatching] = useState(false);
 	const [finding, setFinding] = useState(false);
 	const [asking, setAsking] = useState<{ open: boolean; request?: AskRequest; count: number }>({ open: false, count: 0 });
+	const [playing, setPlaying] = useState(false);
+	const [work, setWork] = useState<HTMLDivElement | null>(null);
+	const companion = useCompanionMode();
 	const narrow = useMediaQuery(NARROW);
+	const tabs = useRef<HTMLDivElement>(null);
 	const navigator = useMemo(() => createNavigator(index), [index]);
-	const base = codePath(link);
+	const base = codeSplat(link);
 	const linked = useMemo(() => linkedFile(link, (path) => navigator.file(path) !== undefined), [link, navigator]);
 
 	const go = useCallback((next: CodebaseSearch, replace = false) => {
 		setPicked(undefined);
-		void navigate({ to: "/code/$", params: { _splat: base.slice("/code/".length) }, search: codebaseSearch.parse(next), replace });
+		setPlaying(false);
+		void navigate({ to: "/code/$", params: { _splat: base }, search: codebaseSearch.parse(next), replace });
 	}, [navigate, base]);
 
-	// A link to a file opens that file; anything else starts with the course.
-	const view: CodebaseView = search.view ?? (search.path || linked ? "files" : "course");
-	const made = useCourse(codebase, link, view === "course" || view === "practice");
+	// A link to a file opens that file; anything else starts with what this is and who it is by.
+	const view: CodebaseView = search.view ?? (search.path || linked ? "files" : search.stop || search.unit || search.lesson || search.check ? "course" : "overview");
+	// Practice and the arcade have to know which questions the checkpoints of the course keep for themselves.
+	const made = useCourse(codebase, link, view === "course" || view === "practice" || playing);
 	const course = made.status === "ready" ? made.course : undefined;
 	const study = useCourseStudy({ course, progress: progress!, change, search, isOpen: view === "course", go });
 	const place = study?.place;
@@ -81,6 +100,7 @@ function Workspace({ codebase, link, search, state }: { codebase: SavedCodebase;
 	useEffect(() => { if (strayStop) go({ view: "files", path: strayStop.path, lines: linesParam(strayStop) }, true); }, [strayStop, go]);
 	const bank = useMemo(() => practiceBank(questions, course, progress), [questions, course, progress]);
 	const due = dueQuestions(bank, progress!, now).length;
+	const games = useMemo(() => gameContentFromRepository(codebase.repo, bank.questions), [codebase.repo, bank]);
 	const wanted = search.path && navigator.file(search.path) ? search.path : undefined;
 	const lines = parseLines(search.lines) ?? (!wanted && linked && link.lines ? { startLine: link.lines.start, endLine: link.lines.end } : undefined);
 	const lastFile = useRef<string | undefined>(undefined);
@@ -93,7 +113,7 @@ function Workspace({ codebase, link, search, state }: { codebase: SavedCodebase;
 
 	const [help] = useState(() => new HelpLog());
 	/** Something that explains the code is on screen, so a question that waits is answered with help. */
-	const showing = asking.open || view === "map" || view === "files" || view === "changes" || wanted !== undefined || reading !== undefined;
+	const showing = asking.open || view === "overview" || view === "map" || view === "files" || view === "changes" || wanted !== undefined || reading !== undefined;
 	useLayoutEffect(() => help.see(showing), [help, showing]);
 	const sitting = study?.standing.units.find((one) => one.open)?.unit;
 	const lookedUp = sitting !== undefined && (showing || view === "practice" || place?.at === "lesson");
@@ -105,8 +125,10 @@ function Workspace({ codebase, link, search, state }: { codebase: SavedCodebase;
 		go({ view: "practice", ...(about.module ? { module: about.module } : {}) });
 	}, [bank, state.progress, go]);
 
+	const review = useCallback((next: StoryChange) => void navigate({ to: "/code/$", params: { _splat: codeSplat({ ...wholeRepository(link), ...("pull" in next ? next : { ref: next.commit }) }) } }), [navigate, link]);
+
 	const desk = useMemo((): CodebaseDesk => ({
-		repo: codebase.repo, navigator, texts: texts!, tour, questions: bank, progress: progress!, now, help,
+		repo: codebase.repo, navigator, texts: texts!, tour, questions: bank, progress: progress!, story, now, help,
 		open(location) {
 			setRequest((count) => count + 1);
 			const where: CodebaseSearch = { path: location.path, ...(location.startLine ? { lines: linesParam({ startLine: location.startLine, endLine: location.endLine ?? location.startLine }) } : {}) };
@@ -121,11 +143,19 @@ function Workspace({ codebase, link, search, state }: { codebase: SavedCodebase;
 		},
 		show: (next) => go({ view: next }),
 		practise: start,
+		openMoment: (id) => go({ view: "overview", stop: id }),
+		review: isForge(codebase.repo.kind) ? review : undefined,
 		ask: (asked) => setAsking((current) => ({ open: true, request: asked, count: current.count + 1 })),
 		markRead: (id) => change((current) => withStopRead(current, id, Date.now())),
 		answered: (question, credit, helped) => change((current) => withAnswer(current, question, credit, Date.now(), helped)),
-	}), [codebase, index, navigator, texts, tour, bank, progress, now, help, view, here, search.module, go, start, change]);
+	}), [codebase, index, navigator, texts, tour, bank, progress, story, now, help, view, here, search.module, go, start, review, change]);
 
+	// Where the tabs do not all fit, the chosen one is brought into sight.
+	useLayoutEffect(() => {
+		const row = tabs.current!;
+		const [all, tab] = [row, row.querySelector("[aria-selected=true]")!].map((element) => element.getBoundingClientRect()) as [DOMRect, DOMRect];
+		row.scrollLeft += tab.left + tab.width / 2 - (all.left + all.width / 2);
+	}, [view]);
 	useEffect(() => {
 		const onKey = (event: KeyboardEvent) => {
 			if (event.key !== "/" || event.ctrlKey || event.metaKey || event.altKey || (event.target as HTMLElement).closest("input,textarea,select,[contenteditable=true],dialog")) return;
@@ -136,7 +166,7 @@ function Workspace({ codebase, link, search, state }: { codebase: SavedCodebase;
 		return () => document.removeEventListener("keydown", onKey);
 	}, []);
 
-	const name = codebase.repo.owner ? `${codebase.repo.owner}/${codebase.repo.name}` : codebase.repo.name;
+	const name = repositoryName(codebase.repo);
 	useSeo({ title: `${name} — Learn this codebase | Keating`, description: codebase.description ?? `A course, a map, questions and a tutor for ${name}, made from its own source code.` });
 
 	const reader = (path: string, focus: CodeRange | undefined, marks: Array<CodeRange & { tone: "focus" | "cited" }>, lead?: ReactNode) =>
@@ -146,24 +176,24 @@ function Workspace({ codebase, link, search, state }: { codebase: SavedCodebase;
 	const openStep = (next: ChangeWalkthrough, position: number, watched = false) => { setWatching(watched); setSeen((known) => new Set([...known, ...(walkthrough ? [walkthrough.steps[at]!.id] : [])])); go({ view: "changes", change: next.to, stop: next.steps[position]?.id }, watched && watching); };
 
 	const cited = (path: string, focus = lines, lead?: ReactNode) => reader(path, focus, focus ? [{ ...focus, tone: "cited" }] : [], lead);
-	const body = (): ComponentProps<typeof Panes> => {
+	const body = (): Omit<ComponentProps<typeof Panes>, "view"> & { view?: string } => {
 		if (view === "course") return coursePanes({ state: made, study, detour: wanted ? { path: wanted, ...lines } : undefined, request: requestKey, picked, onPicked: setPicked, back: () => go(here), reader: cited });
 		if (view === "files") {
 			const file = filePath ? navigator.file(filePath) : undefined;
-			if (!file) return { view, side: <FileTree />, sideLabel: "Files", main: <EmptyState heading="Pick a file" glyph="folder" /> };
-			return { view, side: <FileTree current={file.path} />, sideLabel: "Files", main: cited(file.path), margin: <FileNote key={file.path} file={file} line={lines?.startLine} /> };
+			if (!file) return { side: <FileTree />, sideLabel: "Files", main: <EmptyState heading="Pick a file" glyph="folder" /> };
+			return { side: <FileTree current={file.path} />, sideLabel: "Files", main: cited(file.path), margin: <FileNote key={file.path} file={file} line={lines?.startLine} looking={picked ?? lines} /> };
 		}
 		if (view === "practice") {
 			const beside = wanted && cited(wanted);
-			return { view, main: round ? <PracticeRoundView round={round} change={(next) => { if (next.position !== round.position) go({ view, module: search.module }, true); setRound(next); }} start={start} leave={() => { setRound(undefined); go({ view, module: search.module }); }} />
+			return { main: round ? <PracticeRoundView round={round} change={(next) => { if (next.position !== round.position) go({ view, module: search.module }, true); setRound(next); }} start={start} leave={() => { setRound(undefined); go({ view, module: search.module }); }} />
 				: <PracticeStart module={search.module} onModule={(module) => go({ view, module }, true)} start={start} />, margin: beside };
 		}
 		if (walkthrough?.steps.length) return {
-			view, ...(watching ? {} : { side: <ChangeRail walkthrough={walkthrough} current={at} seen={seen} open={(position) => openStep(walkthrough, position)} watch={() => setWatching(true)} />, sideLabel: "Steps" }),
+			...(watching ? {} : { side: <ChangeRail walkthrough={walkthrough} current={at} seen={seen} open={(position) => openStep(walkthrough, position)} watch={() => setWatching(true)} />, sideLabel: "Steps" }),
 			main: watching ? <ChangeFilm walkthrough={walkthrough} position={at} opening="Here is what changed since you last looked." onStep={(position) => openStep(walkthrough, position, true)} leave={() => setWatching(false)} /> : <ChangeCode step={walkthrough.steps[at]!} />,
 			margin: <><ChangeNote walkthrough={walkthrough} position={at} questions={bank.questions} open={(position) => openStep(walkthrough, position)} watching={watching} finish={{ label: "Back to changes", run: () => go({ view: "changes" }) }} />{at === walkthrough.steps.length - 1 && <StillTrue walkthrough={walkthrough} />}</>,
 		};
-		return { view, main: <ChangesView codebase={codebase} updating={updating} update={update} openWalkthrough={(next, watched) => openStep(next, 0, watched)} openChange={(next) => void navigate({ to: "/code/$", params: { _splat: `${link.owner}/${link.repo}/${"pull" in next ? `pull/${next.pull}` : `commit/${next.commit}`}` } })} /> };
+		return { main: <ChangesView codebase={codebase} updating={updating} update={update} openWalkthrough={(next, watched) => openStep(next, 0, watched)} openChange={review} /> };
 	};
 	const pickedFrom = view === "files" ? filePath : view === "map" ? partFile?.path : wanted ?? reading?.citation.path;
 	const looking = picked && pickedFrom ? { path: pickedFrom, ...picked } : undefined;
@@ -179,20 +209,27 @@ function Workspace({ codebase, link, search, state }: { codebase: SavedCodebase;
 		course: learning,
 	};
 
-	const panes = view === "map" ? undefined : body();
+	const panes = view === "map" || view === "overview" ? undefined : body();
 	return <DeskProvider value={desk}><div className="cb">
-		<AppBar back={{ label: "Codebases", to: "/code" }} title={name} subtitle={[codebase.languages[0] && languageName(codebase.languages[0]), plural(codebase.files, "file"), codebase.repo.sha.slice(0, 7), codebase.repo.subpath && `only ${codebase.repo.subpath}`].filter(Boolean).join(" · ")}>
+		<AppBar className="cb-top" back={{ label: "Codebases", to: "/code" }} title={name} subtitle={<><ForgeMark kind={codebase.repo.kind} /> · {[codebase.languages[0] && languageName(codebase.languages[0]), plural(codebase.files, "file"), codebase.repo.sha.slice(0, 7), codebase.repo.subpath && `only ${codebase.repo.subpath}`].filter(Boolean).join(" · ")}</>}>
 			<button type="button" className="cb-find" onClick={() => setFinding(true)} aria-label="Find a file, a name or text" aria-keyshortcuts="/"><span>Find in this code</span><Kbd>/</Kbd></button>
 			<IconButton className="cb-find-small" label="Find in this code" glyph="search" onClick={() => setFinding(true)} />
-			<Button glyph="message" variant={asking.open ? "primary" : "outline"} aria-expanded={asking.open} onClick={() => setAsking((current) => ({ ...current, open: !current.open }))} data-collapse="">Ask</Button>
+			{games && <Button glyph="shapes" aria-expanded={playing} onClick={() => setPlaying(true)} data-collapse="">Arcade</Button>}
+			<Button glyph="message" variant={asking.open ? "primary" : "outline"} aria-expanded={asking.open} onClick={() => { setPlaying(false); setAsking((current) => ({ ...current, open: !current.open })); }} data-collapse="">Ask</Button>
 		</AppBar>
-		<Tabs className="cb-tabs" label="Ways to learn this code" value={view} onChange={(next) => go(next === "course" ? lastHere.current : { view: next as CodebaseView, ...(next === "practice" && view !== "map" && search.module ? { module: search.module } : {}) })}
+		<Tabs ref={tabs} className="cb-tabs" label="Ways to learn this code" value={view} onChange={(next) => go(next === "course" ? lastHere.current : { view: next as CodebaseView, ...(next === "practice" && view !== "map" && search.module ? { module: search.module } : {}) })}
 			items={VIEWS.map((entry) => ({ ...entry, count: entry.id === "practice" && due ? `${due} due` : entry.id === "course" && study?.standing.shown ? `${study.standing.shown}/${study.standing.units.length}` : undefined }))} />
-		<div className="cb-work" data-asking={asking.open || undefined}>
-			{view === "map" ? <MapPanes at={part!.id} hideMargin={hideMargin} file={partFile && { reader: (lead) => reader(partFile.path, lines, lines ? [{ ...lines, tone: "cited" }] : [], lead), note: <FileNote key={partFile.path} file={partFile} line={lines?.startLine} /> }} />
-				: <Panes {...panes!} margin={hideMargin ? undefined : panes!.margin} />}
+		<div ref={setWork} className="cb-work" data-asking={asking.open || undefined} data-arcade-host="">
+			{view === "map" ? <MapPanes at={part!.id} hideMargin={hideMargin} file={partFile && { reader: (lead) => reader(partFile.path, lines, lines ? [{ ...lines, tone: "cited" }] : [], lead), note: <FileNote key={partFile.path} file={partFile} line={lines?.startLine} looking={picked ?? lines} /> }} />
+				: view === "overview" ? <OverviewPanes codebase={codebase} study={study} due={due} history={history} at={search.stop} settle={(at) => go({ view, stop: at }, true)} />
+					: <Panes view={view} {...panes!} margin={hideMargin ? undefined : panes!.margin} />}
 			<AskPanel open={asking.open} request={asking.request} count={asking.count} view={view} sight={sight} looking={looking} close={() => setAsking((current) => ({ ...current, open: false }))} sheet={narrow} />
 		</div>
+		{playing && <Suspense fallback={null}>
+			{/* Going anywhere closes the arcade, except to the lines of a miss: it stands aside for those. */}
+			<Arcade content={games} mode={companion} host={work} page={view} onClose={() => setPlaying(false)} onDraft={(text, source) => { setPlaying(false); desk.ask({ text, lines: linesOf(source) }); }}
+				onOpen={(source) => { const lines = linesOf(source); if (lines) { desk.open(lines); setPlaying(true); } }} />
+		</Suspense>}
 		<Finder open={finding} onClose={() => setFinding(false)} />
 	</div></DeskProvider>;
 }
@@ -200,14 +237,14 @@ function Workspace({ codebase, link, search, state }: { codebase: SavedCodebase;
 function Repository({ link, search }: { link: RepoRef; search: CodebaseSearch }) {
 	const state = useCodebase(link);
 	const { opening } = state;
-	const name = `${link.owner}/${link.repo}`;
+	const name = linkName(link);
 	if (opening.status === "ready" && state.progress && state.texts) return <Workspace codebase={opening.codebase} link={link} search={search} state={state} />;
 	return <div className="cb"><AppBar back={{ label: "Codebases", to: "/code" }} title={name} />
-		{opening.status === "failed" ? <FailurePage failure={opening.failure} retry={opening.retry} owner={link.owner} repo={link.repo} />
+		{opening.status === "failed" ? <FailurePage failure={opening.failure} retry={opening.retry} link={link} />
 			: <OpeningPage name={name} stage={opening.status === "opening" ? opening.stage : { kind: "looking" }} />}</div>;
 }
 
-/** Any GitHub address with `github.com` swapped for `/code`: a repository, a folder, a file, a commit or a pull request. */
+/** Any address on GitHub, Tangled or Radicle with `/code/` in front of it: a repository, a folder, a file, a commit, a pull request or a patch. */
 export function CodebaseWorkspace() {
 	const { _splat = "" } = useParams({ strict: false }) as { _splat?: string };
 	const search = codebaseSearch.parse(useSearch({ strict: false }));
@@ -219,7 +256,7 @@ export function CodebaseWorkspace() {
 		return () => document.body.classList.remove("chat-shell-active");
 	}, []);
 	if (!parsed.ok) return <div className="cb"><AppBar back={{ label: "Codebases", to: "/code" }} title="Learn a codebase" />
-		<FailurePage failure={{ title: "That is not a repository", message: parsed.message, retry: false }} retry={() => undefined} owner="" repo="" /></div>;
+		<FailurePage failure={{ title: "That is not a repository", message: parsed.message, retry: false }} retry={() => undefined} /></div>;
 	const change = changeIn(parsed.ref);
 	return change ? <ChangePage key={_splat} link={parsed.ref} change={change} /> : <Repository key={codePath(parsed.ref)} link={parsed.ref} search={search} />;
 }

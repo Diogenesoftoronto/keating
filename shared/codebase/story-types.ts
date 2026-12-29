@@ -8,6 +8,7 @@
  * appear only through their public work on this repository: no e-mail addresses,
  * and nothing that ranks one person against another.
  */
+import type { RepoChangeRequest } from "./source.js";
 import type { Citation, IndexReference } from "./types.js";
 
 export const STORY_SCHEMA_VERSION = 1 as const;
@@ -87,8 +88,8 @@ export interface StoryPerson {
 export const STORY_MOMENT_KINDS = ["beginning", "decision", "release", "rewrite", "incident", "undo"] as const;
 export type StoryMomentKind = typeof STORY_MOMENT_KINDS[number];
 
-/** The commit or pull request to walk through. */
-export type StoryChange = { pull: number } | { commit: string };
+/** The commit, pull request or patch to walk through, named the way its forge does. */
+export type StoryChange = RepoChangeRequest;
 
 /** A turning point: a problem, what was decided about it, and what that did to the code. */
 export interface StoryMoment {
@@ -151,8 +152,8 @@ export interface StoryEra {
 /** One file's record. */
 export interface StoryFilePulse {
   /**
-   * Months in which it changed and how often, as pairs, oldest first: `[3, 1, 9, 4]` is one change in month 3 and
-   * four in month 9. Changes under earlier names count, so the first month is when it appeared, as far as the record reaches.
+   * Steps in which it changed and how often, as pairs, oldest first: `[3, 1, 9, 4]` is one change in step 3 and
+   * four in step 9. Changes under earlier names count, so the first step is when it appeared, as far as the record reaches.
    */
   changes: number[];
   /** Changes in the last 90 days of the record. */
@@ -161,16 +162,23 @@ export interface StoryFilePulse {
   fixes: number;
 }
 
-/** How much changed where, by month. Months are counted from `start`. */
+/** How much changed where, step by step from the beginning of the record to its end. */
 export interface StoryPulse {
-  /** YYYY-MM. */
+  /** Weeks for a record of up to 80 of them, so that a young repository has a shape too; months for a longer one. */
+  step: "week" | "month";
+  /** YYYY-MM-DD: the first day of the first step, a Monday or the first of a month, in UTC. */
   start: string;
-  /** Commits in each month of the record. */
+  /** Commits in each step. */
   all: number[];
-  /** For each module of the index, by position: changes in each month. Empty when the source cannot tell which files a commit touched. */
+  /** For each module of the index, by position: changes in each step. Empty when the source cannot tell which files a commit touched. */
   modules: number[][];
   /** For each file of the index, by position; null when the record does not reach it. */
   files: Array<StoryFilePulse | null>;
+  /**
+   * The first step for which `modules` and `files` can speak, when the changed files are known only for the latest
+   * part of the record. What came before is counted in `all` alone. Absent when they are known from the beginning.
+   */
+  filesFrom?: number;
 }
 
 export const STORY_TRENDS = ["new", "busy", "mending", "settling", "settled"] as const;
@@ -269,8 +277,22 @@ export interface HistoryCommit {
   date: string;
   /** More than one for a merge. */
   parents: number;
-  /** Absent when the source cannot tell without another request. */
-  files?: Array<{ path: string; previousPath?: string; additions: number; deletions: number }>;
+  /** Absent when the source cannot tell without another request, and for a merge, whose files its own commits list. */
+  files?: HistoryFile[];
+  /** Its page on the forge, when it has one. */
+  url?: string;
+  /** The merge that brought it in, when it came through one: a pull request merged with all its commits. */
+  mergedIn?: string;
+  /** Name of whoever put it into the repository, when that is not the author: a maintainer who took in a patch. */
+  appliedBy?: string;
+}
+
+/** What one commit did to one file. */
+export interface HistoryFile {
+  path: string;
+  previousPath?: string;
+  additions: number;
+  deletions: number;
 }
 
 /** An issue or a pull request. */
@@ -316,12 +338,24 @@ export interface HistorySession {
   url: string | null;
 }
 
+/** When one account committed, counted by the source for commits it does not list one by one. */
+export interface HistoryActivity {
+  /** Account name. */
+  handle: string;
+  /** Weeks with commits, oldest first: the first day of the week as YYYY-MM-DD, and how many. */
+  weeks: Array<[start: string, commits: number]>;
+}
+
 /** Everything that was read about how a repository came to be. */
 export interface RepositoryHistory {
-  /** Newest first. */
+  /** Newest first, with none left out between the first and the last of them. */
   commits: HistoryCommit[];
   /** Every commit back to the first is in `commits`. */
   complete: boolean;
+  /** The very first commits, newest first, when the ones between them and `commits` were not read. */
+  beginnings?: HistoryCommit[];
+  /** How the work was spread over the whole life of the repository, when `commits` does not reach back to its beginning. */
+  activity?: HistoryActivity[];
   discussions: HistoryDiscussion[];
   releases: HistoryRelease[];
   sessions: HistorySession[];
@@ -329,4 +363,6 @@ export interface RepositoryHistory {
   readAt: string;
   /** What could not be read, one plain sentence each. */
   gaps: string[];
+  /** The page of an account is this with its name at the end, such as `https://github.com/`; absent when accounts have no pages. */
+  accounts?: string;
 }

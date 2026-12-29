@@ -45,6 +45,9 @@ export interface Sitting {
 
 export const emptyCourse = (now: number): CourseRecord => ({ startedAt: now, activities: {}, sittings: {} });
 
+/** Whether anything in the course has been done, seen or answered. */
+export const isBegun = ({ activities, sittings }: CourseRecord): boolean => Object.keys(activities).length > 0 || Object.keys(sittings).length > 0;
+
 export const NO_HELP: Help = { hintShown: false, materialVisible: false };
 
 /** What answering an activity now would show: something new, or something still known. */

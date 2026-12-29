@@ -1,6 +1,5 @@
 import { useEffect, useId, useRef, useState } from "react";
-import { useNavigate } from "@tanstack/react-router";
-import { gradeChange, type ChangeActivity, type RepoDiffFile } from "../../../../../shared/codebase/index.js";
+import { gradeChange, targetOf, type ChangeActivity, type RepoDiffFile } from "../../../../../shared/codebase/index.js";
 import type { EvidenceKind } from "../../../../../shared/evidence";
 import { KeatingGlyph } from "../../../design-system/glyphs";
 import { Button, Loading, TextArea } from "../../../design-system/kit";
@@ -31,8 +30,7 @@ function Patch({ file }: { file: RepoDiffFile }) {
 /** Something that really happened to this code: predicted from its title, then held against what it did. */
 export function ChangeStep({ unit, activity, next }: StepProps<ChangeActivity>) {
 	const desk = useDesk();
-	const { navigator: { index } } = desk;
-	const { owner, name } = desk.repo;
+	const { repo, navigator: { index } } = desk;
 	const { settle } = useWork(unit, activity);
 	const [search, setSearch] = useState<Search>({ status: "looking" });
 	const [attempt, setAttempt] = useState(0);
@@ -43,10 +41,10 @@ export function ChangeStep({ unit, activity, next }: StepProps<ChangeActivity>) 
 		setSearch({ status: "looking" });
 		(activity.change ? readCourseChange(index, activity.change, signal) : findSmallChange(index, { signal })).then(
 			(found) => tell(found ? { status: "found", found } : { status: "none" }),
-			(error: unknown) => tell({ status: "failed", message: explainFailure(error, { owner: owner ?? "", repo: name }).message }),
+			(error: unknown) => tell({ status: "failed", message: explainFailure(error, targetOf(repo)!).message }),
 		);
 		return () => controller.abort();
-	}, [activity, index, attempt, owner, name]);
+	}, [activity, index, attempt, repo]);
 	if (search.status === "looking") return <Loading label="Looking for a small change that really happened here" />;
 	if (search.status === "found") return <Predict key={search.found.change.to} unit={unit} activity={activity} found={search.found} next={next} />;
 	return <div className="cb-question">
@@ -60,14 +58,13 @@ export function ChangeStep({ unit, activity, next }: StepProps<ChangeActivity>) 
 
 function Predict({ unit, activity, found: { change, question }, next }: StepProps<ChangeActivity> & { found: FoundChange }) {
 	const desk = useDesk();
-	const navigate = useNavigate();
 	const { settle } = useWork(unit, activity);
 	const [paths, setPaths] = useState<readonly string[]>([]);
 	const [guess, setGuess] = useState("");
 	const [result, setResult] = useState<{ credit: number; counts: EvidenceKind; skipped: boolean }>();
 	const verdict = useRef<HTMLDivElement>(null);
 	const field = useId();
-	const { owner, name } = desk.repo;
+	const { review } = desk;
 	const byPath = new Map(change.files.map((file) => [file.path, file]));
 	const elsewhere = change.files.filter((file) => !question.files.some((one) => one.path === file.path));
 	const finish = (skipped: boolean) => {
@@ -101,7 +98,7 @@ function Predict({ unit, activity, found: { change, question }, next }: StepProp
 			{question.files.map(({ path }) => byPath.get(path)).filter((file) => file !== undefined).map((file, at) => <details key={file.path} className="cc-patch" open={at === 0}><summary><code>{file.path}</code></summary><Patch file={file} /></details>)}
 			{elsewhere.length > 0 && <p className="cb-faint">It also touched {plural(elsewhere.length, "file")} without code to ask about: {elsewhere.map((file) => file.path).join(", ")}.</p>}
 			<Verdict at={verdict} credit={result.credit} skipped={result.skipped} counts={result.counts} next={next}>
-				{owner && <p><button type="button" className="cb-link" onClick={() => void navigate({ to: "/code/$", params: { _splat: `${owner}/${name}/commit/${change.to}` } })}>Walk through this change step by step, or watch it as a film</button></p>}
+				{review && <p><button type="button" className="cb-link" onClick={() => review({ commit: change.to })}>Walk through this change step by step, or watch it as a film</button></p>}
 			</Verdict>
 		</>}
 	</div>;

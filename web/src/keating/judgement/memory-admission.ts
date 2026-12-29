@@ -1,9 +1,9 @@
 /** Optional, account-scoped proxy memory. Review never delays the teacher. */
-import { MEMORY_CATEGORIES, admitMemoryBank, memoryBankPrompt, memoryQuotes, reviewMemoryCandidates, type MemoryBank,
+import { MEMORY_CATEGORIES, admitMemoryBank, memoryBankPrompt, memoryQuotes, rankedMemoryBank, reviewMemoryCandidates, roomInMemoryBank, type MemoryBank,
   type MemoryAdmissionCandidate, type MemoryAdmissionDecision, type MemoryCategory, type RecalledPassage, type ReviewerMemory,
   type JudgementCaller, type NeedleSearchResult } from "@keating/learner-contracts";
 import type { AgentOptions } from "@earendil-works/pi-agent-core";
-import { isPrivateForkContextMessage, learnerWordRanges } from "../learner-words";
+import { isPrivateForkContextMessage, learnerWordRanges } from "../../../../shared/learner-words";
 import { createLocalSetting } from "../local-setting";
 import type { NeedleSessionStore } from "../needle-retrieval";
 import { notOrganicPublicClient } from "../../notorganic-provider";
@@ -46,7 +46,7 @@ export async function webMemoryCandidates(result: NeedleSearchResult, store: Nee
     id: await hash(JSON.stringify([quote.sessionId, quote.messageId, quote.message, quote.start, quote.evidence])), ...quote })));
 }
 
-export async function webMemorySourceCurrent(candidate: MemoryAdmissionCandidate, store: NeedleSessionStore): Promise<boolean> {
+export async function webMemorySourceCurrent(candidate: MemoryAdmissionCandidate, store: Pick<NeedleSessionStore, "loadSession">): Promise<boolean> {
   const session = await store.loadSession(candidate.sessionId);
   if (!object(session) || session.id !== candidate.sessionId || session.hiddenAlternative || session.generatedAlternative || !Array.isArray(session.messages)) return false;
   const matches = session.messages.filter((message, index) => learner(message) && messageId(message, index) === candidate.messageId);
@@ -216,6 +216,9 @@ export function createWebMemoryAccount(options: {
   };
 }
 
+/** More memories than fit in the 4,000 characters the prompt has for them. */
+const PROMPT_ROWS = 20;
+
 /** Lifetime belongs to one agent. Noncooperative inference retains its lease after timeout. */
 export function createWebMemoryAdmission(options: {
   sessions: NeedleSessionStore; current: () => boolean; requestIdentity: () => string;
@@ -246,6 +249,27 @@ export function createWebMemoryAdmission(options: {
     for (const candidate of candidates) if (!await bounded(webMemorySourceCurrent(candidate, options.sessions), signal)) return false;
     return true;
   }
+  /**
+   * The first memories, in the order given, whose original message still reads the same. Each chat is opened once, and
+   * one that does not open in time costs only its own memories.
+   */
+  async function unchanged<T extends { candidate: MemoryAdmissionCandidate }>(rows: readonly T[], signal: AbortSignal): Promise<{ kept: T[]; unread: number }> {
+    const opened = new Map<string, Promise<unknown>>();
+    const chats = { loadSession(id: string) {
+      const chat = opened.get(id) ?? options.sessions.loadSession(id);
+      opened.set(id, chat);
+      return chat;
+    } };
+    const kept: T[] = [];
+    let read = 0;
+    while (read < rows.length && kept.length < PROMPT_ROWS && !signal.aborted) {
+      const next = rows.slice(read, read + PROMPT_ROWS);
+      read += next.length;
+      const same = await Promise.all(next.map(row => bounded(webMemorySourceCurrent(row.candidate, chats), signal).catch(() => false)));
+      kept.push(...next.filter((_, index) => same[index]));
+    }
+    return { kept, unread: rows.length - read };
+  }
   /** Every extractor uses the same calibrated admission and original-source checks. */
   function reviewCandidates(load: () => Promise<MemoryAdmissionCandidate[]>, model: string, retrievalCurrent: () => boolean): void {
       refresh();
@@ -274,7 +298,10 @@ export function createWebMemoryAdmission(options: {
           if (!current() || !configured.current() || !await exact(candidates, abort.signal) || !current()) return;
           // A reviewer rejection outranks a later model admission of the same passage.
           const rejected = new Set(before.overrides.rejected);
-          const bank = admitMemoryBank(before.bank, decisions.filter(row => !rejected.has(row.candidate.id)), configured.runtime.policy.calibration);
+          const admissible = decisions.filter(row => !rejected.has(row.candidate.id));
+          const existing = await bounded(roomInMemoryBank(before.bank, admissible.filter(row => row.accepted).length,
+            candidate => webMemorySourceCurrent(candidate, options.sessions)), abort.signal);
+          const bank = admitMemoryBank(existing, admissible, configured.runtime.policy.calibration);
           const committed = await bounded(storage().commit(scope, before.revision, bank, { needleModel: model, decisions }, () => current() && configured.current()), abort.signal);
           try { options.onDecisions?.(decisions, scope, committed); } catch { /* Observers cannot alter admission. */ }
         } catch { /* Optional review never changes reply delivery or explicit profile facts. */ }
@@ -298,21 +325,15 @@ export function createWebMemoryAdmission(options: {
       if (!applicable() || !scope) return "";
       const epoch = generation, request = options.requestIdentity(), abort = new AbortController();
       const timer = setTimeout(() => abort.abort(), 200);
-      const current = () => applicable() && !abort.signal.aborted && epoch === generation && account.current() === scope && request === options.requestIdentity();
+      const current = () => applicable() && epoch === generation && account.current() === scope && request === options.requestIdentity();
       try {
         const saved = await bounded(storage().read(scope), abort.signal);
         const rejected = new Set(saved.overrides.rejected);
-        const live: MemoryAdmissionDecision[] = [];
-        for (const row of saved.bank) {
-          if (!current()) return "";
-          if (!rejected.has(row.candidate.id) && await bounded(webMemorySourceCurrent(row.candidate, options.sessions), abort.signal)) live.push(row);
-        }
-        const reviewer: ReviewerMemory[] = [];
-        for (const row of saved.overrides.admitted) {
-          if (!current()) return "";
-          if (await bounded(webMemorySourceCurrent(row.candidate, options.sessions), abort.signal)) reviewer.push(row);
-        }
-        const prompt = current() ? memoryBankPrompt(live, 4000, reviewer) : "";
+        const estimates = rankedMemoryBank(saved.bank.filter(row => !rejected.has(row.candidate.id)));
+        const { kept, unread } = await unchanged<ReviewerMemory | MemoryAdmissionDecision>([...saved.overrides.admitted, ...estimates], abort.signal);
+        const confirmed = new Set(kept);
+        const prompt = current() ? memoryBankPrompt(estimates.filter(row => confirmed.has(row)), 4000,
+          saved.overrides.admitted.filter(row => confirmed.has(row)), unread) : "";
         return prompt ? `\n\n${prompt}` : "";
       } catch { return ""; } finally { clearTimeout(timer); }
     },

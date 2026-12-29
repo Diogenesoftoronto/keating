@@ -47,33 +47,39 @@ function stripTerminalControl(value: string): string {
     .replace(CONTROL_CHARACTER, " ");
 }
 
-const ASCII_REPLACEMENTS: ReadonlyArray<readonly [string, string]> = [
-  ["⌘", "CMD"],
-  ["⌃", "CTRL"],
-  ["⌥", "ALT"],
-  ["⇧", "SHIFT"],
-  ["↵", "ENTER"],
-  ["←", "LEFT"],
-  ["→", "RIGHT"],
-  ["↑", "UP"],
-  ["↓", "DOWN"],
-  ["…", "..."],
-  ["–", "-"],
-  ["—", "-"],
-  ["’", "'"],
-  ["“", '"'],
-  ["”", '"'],
+const ASCII_REPLACEMENTS: ReadonlyArray<readonly [RegExp, string]> = [
+  [/⌘/g, "Cmd"],
+  [/⌃/g, "Ctrl"],
+  [/⌥/g, "Alt"],
+  [/⇧/g, "Shift"],
+  [/↵/g, "Enter"],
+  [/←/g, "Left"],
+  [/↑/g, "Up"],
+  [/↓/g, "Down"],
+  [/→/g, "->"],
+  [/…/g, "..."],
+  [/[–—─━]/g, "-"],
+  [/[│┃┊]/g, "|"],
+  [/[╭╮╰╯┌┐└┘├┤┬┴┼╦]/g, "+"],
+  [/[▶▸›]/g, ">"],
+  [/[▼▾]/g, "v"],
+  [/[◆●•▣]/g, "*"],
+  [/·/g, "-"],
+  [/[◇○]/g, "o"],
+  [/✓/g, "+"],
+  [/[✕✗×]/g, "x"],
+  [/’/g, "'"],
+  [/[“”]/g, '"'],
 ];
 
-function asciiFallback(value: string): string {
+/** The interface's own words and marks in seven-bit ASCII. Spacing and line breaks are kept, so aligned columns stay aligned. */
+export function asciiText(value: string): string {
   let result = value;
-  for (const [source, replacement] of ASCII_REPLACEMENTS) {
-    result = result.replaceAll(source, replacement);
-  }
+  for (const [source, replacement] of ASCII_REPLACEMENTS) result = result.replace(source, replacement);
   return result
     .normalize("NFKD")
     .replace(/[\u0300-\u036f]/g, "")
-    .replace(/[^\x20-\x7e]/g, "?");
+    .replace(/[^\n\x20-\x7e]/g, "?");
 }
 
 /** Strip terminal controls, collapse whitespace, and optionally provide strict ASCII text. */
@@ -83,7 +89,7 @@ export function sacredSanitizeText(
   uppercase = false,
 ): string {
   const compact = stripTerminalControl(value).replace(/\s+/g, " ").trim();
-  const safe = glyphMode === "ascii" ? asciiFallback(compact) : compact;
+  const safe = glyphMode === "ascii" ? asciiText(compact) : compact;
   return uppercase ? safe.toLocaleUpperCase("en-US") : safe;
 }
 
@@ -159,6 +165,8 @@ function terminalUnits(value: string): TerminalUnit[] {
 
 /** Terminal-cell width for the dependency-free presentation strings in this module. */
 export function sacredTextWidth(value: string): number {
+  // Nearly all that is ever measured takes a cell a letter.
+  if (/^[ -~]*$/.test(value)) return value.length;
   return terminalUnits(value).reduce((total, unit) => total + unit.width, 0);
 }
 
@@ -221,6 +229,36 @@ export function sacredFitText(
 ): string {
   const safeWidth = boundedWidth(width, 0);
   return padColumns(sacredTruncateText(value, safeWidth, glyphMode), safeWidth);
+}
+
+/** An address or a path up to its last slash, not counting the two after a scheme. */
+const WHOLE_PARTS = /^.*[^:/]\//;
+
+/**
+ * Break text at word boundaries into lines of at most `width` cells; line breaks
+ * are kept. A longer word is cut, an address or a path between two of its parts.
+ */
+export function sacredWrapText(text: string, width: number): string[] {
+  const limit = Math.max(1, Math.floor(width));
+  return text.split("\n").flatMap((paragraph) => {
+    const lines: string[] = [];
+    let line = "";
+    for (const word of paragraph.split(" ")) {
+      if (line && sacredTextWidth(line) + 1 + sacredTextWidth(word) > limit) {
+        lines.push(line);
+        line = "";
+      }
+      line = line ? `${line} ${word}` : word;
+      while (sacredTextWidth(line) > limit) {
+        const head = takeColumns(line, limit);
+        // A character wider than the line still has to go somewhere.
+        const cut = WHOLE_PARTS.exec(head)?.[0] || head || [...line][0]!;
+        lines.push(cut);
+        line = line.slice(cut.length);
+      }
+    }
+    return [...lines, line];
+  });
 }
 
 /** Resolve a Unicode-safe identity marker occupying exactly two terminal cells. */

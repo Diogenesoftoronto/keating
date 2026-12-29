@@ -4,7 +4,7 @@ import {
 	inferBrowserLearnerTurnSignal,
 	type SimulationWeights,
 } from "./core";
-import { learnerWords } from "./learner-words";
+import { learnerWords } from "../../../shared/learner-words";
 import { quizEvidenceScore } from "./quiz-evidence";
 import type { FeedbackEntry, QuizResultRecord } from "./storage";
 

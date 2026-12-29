@@ -185,6 +185,12 @@ describe("game content from a deck", () => {
     expect(content).toMatchObject({ id: "deck:d1", origin: "deck", topic: "Spanish", title: "Greetings" });
     expect(gameItemsOf(content, "pair").map(pair => [pair.cue, pair.answer])).toEqual([["gracias", "thank you"], ["hola", "hello"], ["adiós", "goodbye"]]);
     expect(dueCardCount([deck], now)).toBe(4);
+    // A board shows Markdown, and an imported card was never written in it.
+    const python = [card("dunder", "__init__", "the constructor", now), card("kwargs", "**kwargs", "named arguments", now), card("def", "def", "starts a function", now)];
+    const cues = (noteGuid?: string) => gameItemsOf(gameContentFromDeck({ ...deck, cards: python.map(card => ({ ...card, ...(noteGuid ? { anki: { noteGuid, noteId: 1, cardId: 1, deckId: 1 } } : {}) })) }, now)!, "pair").map(pair => pair.cue);
+    expect(cues("x9Q")).toEqual(["def"]);
+    expect(cues("keating-dunder")).toEqual(cues());
+    expect(cues()).toHaveLength(3);
     expect(gameContentFromDeck({ ...deck, cards: [] }, now)).toBeNull();
     // Every card also reads as a printed line, right or matched with another card's answer.
     expect(gameItemsOf(content, "claim").map(claim => [claim.truth, claim.falsehoods])).toEqual([
@@ -194,14 +200,9 @@ describe("game content from a deck", () => {
   });
 });
 
-describe("the content contract", () => {
-  test("the authored demos are valid as written, and each feeds every game", () => {
-    for (const demo of ARCADE_DEMOS) {
-      expect(checkGameContent(demo)).toEqual(demo);
-      for (const type of ["sequence", "claim", "choice", "pair"] as const) expect(gameItemsOf(demo, type).length).toBeGreaterThanOrEqual(3);
-      for (const item of demo.items) for (const text of Object.values(item).filter((value): value is string => typeof value === "string")) {
 describe("game content from a repository", () => {
   const repo = { owner: "acme", name: "serve", sha: SHA };
+  const named = { ...repo, kind: "github" as const };
   function ask(id: string, kind: CodebaseQuestion["kind"], path: string, [startLine, endLine]: [number, number], question: Partial<CodebaseQuestion["question"]>, rest: Partial<CodebaseQuestion> = {}): CodebaseQuestion {
     const excerpt = TEXTS[path].split("\n").slice(startLine - 1, endLine).join("\n");
     return {
@@ -224,7 +225,7 @@ describe("game content from a repository", () => {
 
   test("paths become sequences, changed lines faults and definitions choices, each citing its lines", () => {
     expect(validateQuestionBank({ schemaVersion: 1, repo, seed: "test", questions })).toBe(true);
-    const content = gameContentFromRepository(repo, questions)!;
+    const content = gameContentFromRepository(named, questions)!;
     expect(content).toMatchObject({ title: "acme/serve", topic: "acme/serve", origin: "repository" });
     // What needs its code beside it, or has several right answers, stays with the practice questions.
     expect(content.items.map(item => [item.id, item.type, item.skill])).toEqual([
@@ -241,11 +242,19 @@ describe("game content from a repository", () => {
   });
 
   test("a repository without an owner is named by itself, and one with nothing to play has no content", () => {
-    expect(gameContentFromRepository({ ...repo, owner: null }, questions)).toMatchObject({ title: "serve", topic: "local/serve" });
-    expect(gameContentFromRepository(repo, questions.filter(question => question.id === "shown"))).toBeNull();
+    expect(gameContentFromRepository({ ...named, kind: "local", owner: null }, questions)).toMatchObject({ title: "serve", topic: "local/serve" });
+    // Radicle has no owners, and a repository there is not a folder of the learner's own.
+    expect(gameContentFromRepository({ ...named, kind: "radicle", owner: null }, questions)).toMatchObject({ title: "serve", topic: "radicle/serve" });
+    expect(gameContentFromRepository(named, questions.filter(question => question.id === "shown"))).toBeNull();
   });
 });
 
+describe("the content contract", () => {
+  test("the authored demos are valid as written, and each feeds every game", () => {
+    for (const demo of ARCADE_DEMOS) {
+      expect(checkGameContent(demo)).toEqual(demo);
+      for (const type of ["sequence", "claim", "choice", "pair"] as const) expect(gameItemsOf(demo, type).length).toBeGreaterThanOrEqual(3);
+      for (const item of demo.items) for (const text of Object.values(item).filter((value): value is string => typeof value === "string")) {
         expect(recessDollarsBalanced(text)).toBe(true);
       }
     }
@@ -312,12 +321,6 @@ describe("game content from a repository", () => {
     });
     expect(new Set(places).size).toBeGreaterThan(3);
     expect(cut(20)).toEqual(cut(20));
-    // Indentation that carries the shape of the code stays; only what every line shares goes.
-    const nested = checkGameContent({ id: "x", title: "t", topic: "t", origin: "repository", items: [
-      { type: "fault", id: "n", skill: "discrimination", format: "code", lines: ["\tfor (;;) {", "\t\tcount--;", "\t}"], wrong: 1, fix: "\t\tcount++;" },
-    ] })!;
-    expect(gameItemsOf(nested, "fault")[0]).toMatchObject({ lines: ["for (;;) {", "  count--;", "}"], fix: "  count++;" });
-  });
     // Dense code would run off a phone, so fewer of its lines are shown, and never too few to search.
     for (const width of [70, 110, 300]) {
       const dense = Array.from({ length: 12 }, (_, at) => `check(${at});`.padEnd(width, "x"));
@@ -327,6 +330,12 @@ describe("game content from a repository", () => {
       expect(lines).toHaveLength(width === 70 ? 6 : 5);
       expect([lines[wrong], firstLine! + wrong]).toEqual([dense[6], 7]);
     }
+    // Indentation that carries the shape of the code stays; only what every line shares goes.
+    const nested = checkGameContent({ id: "x", title: "t", topic: "t", origin: "repository", items: [
+      { type: "fault", id: "n", skill: "discrimination", format: "code", lines: ["\tfor (;;) {", "\t\tcount--;", "\t}"], wrong: 1, fix: "\t\tcount++;" },
+    ] })!;
+    expect(gameItemsOf(nested, "fault")[0]).toMatchObject({ lines: ["for (;;) {", "  count--;", "}"], fix: "  count++;" });
+  });
 
   test("a source reads as a file and its lines, or as the quoted words", () => {
     expect(gameSourceLabel({ path: "src/a.ts", lines: [12, 18] })).toBe("src/a.ts:12–18");

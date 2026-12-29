@@ -16,16 +16,11 @@ export interface Motion {
 
 export const EASE = { enter: "power3.out", glide: "power3.inOut", fade: "power1.out", steady: "none" } as const;
 
-/** Properties that change how something looks without moving it. They keep their timing when motion is reduced. */
-const STILL = new Set(["autoAlpha", "opacity"]);
-
 /** Records motion in the order it happens and remembers where every element was left. */
 export class MotionTrack {
   readonly motions: Motion[] = [];
   private readonly state = new Map<string, MotionValues>();
   private offset = 0;
-
-  constructor(private readonly reduced: boolean) {}
 
   /** Times given from now on count from this moment. */
   startAt(seconds: number): void {
@@ -37,16 +32,8 @@ export class MotionTrack {
     for (const id of ids) this.state.set(id, { ...this.state.get(id), ...values });
   }
 
-  move(ids: readonly string[], to: MotionValues, at: number, duration: number, ease: string = EASE.enter): void {
-    if (this.reduced) {
-      const pick = (still: boolean) => Object.fromEntries(Object.entries(to).filter(([key]) => STILL.has(key) === still));
-      this.record(ids, pick(false), at, 0, EASE.steady);
-      this.record(ids, pick(true), at, Math.min(duration, 0.2), EASE.fade);
-    } else this.record(ids, to, at, duration, ease);
-  }
-
   /** Elements that leave the same place for the same place share one entry. */
-  private record(ids: readonly string[], to: MotionValues, at: number, duration: number, ease: string): void {
+  move(ids: readonly string[], to: MotionValues, at: number, duration: number, ease: string = EASE.enter): void {
     const groups = new Map<string, Motion>();
     for (const id of ids) {
       const known = this.state.get(id) ?? {};

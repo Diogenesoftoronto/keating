@@ -1,5 +1,6 @@
 import { readdir, readFile } from "node:fs/promises";
 import { join } from "node:path";
+import type { SacredMenuRow } from "./sacred-menu.js";
 
 export interface TuiCourseLesson {
   id: string;
@@ -167,7 +168,7 @@ export async function listTuiCourses(cwd: string, options: TuiCourseFetchOptions
   return [...byId.values()].sort((left, right) => left.title.localeCompare(right.title));
 }
 
-function courseLessons(course: TuiCourse): Array<{ module: TuiCourseModule; lesson: TuiCourseLesson }> {
+export function courseLessons(course: TuiCourse): Array<{ module: TuiCourseModule; lesson: TuiCourseLesson }> {
   return course.modules.flatMap((module) => module.lessons.map((lesson) => ({ module, lesson })));
 }
 
@@ -194,9 +195,19 @@ export function courseOption(course: TuiCourse, index: number): string {
   return `${index + 1}. ${course.title} · ${lessons} lesson${lessons === 1 ? "" : "s"} · ${source}`;
 }
 
+export function courseRow(course: TuiCourse): SacredMenuRow {
+  const lessons = courseLessons(course).length;
+  const about = [course.source === "remote" ? "hosted" : "", course.description ?? ""].filter(Boolean).join(" · ");
+  return { label: course.title, ...(about ? { detail: about } : {}), hint: `${lessons} lesson${lessons === 1 ? "" : "s"}` };
+}
+
 export function courseLessonOption(module: TuiCourseModule, lesson: TuiCourseLesson, index: number): string {
   const duration = lesson.estimatedMinutes ? ` · ${lesson.estimatedMinutes}m` : "";
   return `${index + 1}. ${lesson.title} · ${module.title}${duration}`;
+}
+
+export function courseLessonRow(module: TuiCourseModule, lesson: TuiCourseLesson): SacredMenuRow {
+  return { group: module.title, label: lesson.title, ...(lesson.estimatedMinutes ? { hint: `${lesson.estimatedMinutes} min` } : {}) };
 }
 
 export function courseMarkdown(course: TuiCourse): string {

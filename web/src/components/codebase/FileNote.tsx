@@ -5,8 +5,11 @@ import { Button, Eyebrow } from "../../design-system/kit";
 import { outline, type FileUse, type OutlineNode } from "../../keating/codebase/navigate";
 import { questionsFor } from "../../keating/codebase/practice";
 import { CodeSpans } from "../lesson/CodeSpans";
+import type { CodeRange } from "./code-text";
 import { useDesk } from "./desk";
 import { languageName } from "./labels";
+import { PartStory } from "./story/PartStory";
+import { WhyNote } from "./WhyNote";
 
 const MARKS: Partial<Record<SymbolKind, string>> = { function: "ƒ", method: "ƒ", class: "C", interface: "I", struct: "S", enum: "E", trait: "T", type: "T", constant: "=", variable: "=", module: "M", macro: "!", heading: "#" };
 /** Longer lists open on request, so a file everything uses does not push the rest away. */
@@ -30,8 +33,8 @@ function Links({ title, uses }: { title: string; uses: FileUse[] }) {
 	</section>;
 }
 
-/** What a file is for, what is in it, and what it is connected to. */
-export function FileNote({ file, line }: { file: IndexedFile; line?: number }) {
+/** What a file is for, why it is there, what is in it, and what it is connected to. `looking` is the part of it the learner has picked out or opened. */
+export function FileNote({ file, line, looking }: { file: IndexedFile; line?: number; looking?: CodeRange }) {
 	const desk = useDesk();
 	const { navigator: { index, uses, usedBy }, tour } = desk;
 	const module = index.modules[file.module];
@@ -54,6 +57,8 @@ export function FileNote({ file, line }: { file: IndexedFile; line?: number }) {
 			{questions > 0 && <Button size="sm" glyph="quiz" onClick={() => desk.practise({ path: file.path })}>Quiz me on it ({questions})</Button>}
 			<Button size="sm" variant="ghost" glyph="message" onClick={() => desk.ask({ lines: { path: file.path, startLine: 1, endLine: file.lines } })}>Ask about it</Button>
 		</div>
+		<WhyNote file={file} lines={looking} />
+		{desk.story && <PartStory id={file.path} />}
 		{stops.length > 0 && <section><h4>In the course</h4><ul className="cb-links">{stops.map((stop) => <li key={stop.id}><button type="button" onClick={() => desk.openStop(stop.id)}><span><CodeSpans text={stop.title} /></span></button></li>)}</ul></section>}
 		{nodes.length > 0 && <section><h4>In this file</h4><Outline nodes={nodes} path={file.path} line={line} />{file.symbolsOmitted ? <p className="cb-faint">{file.symbolsOmitted} smaller names are not listed.</p> : null}</section>}
 		<Links title="Used by" uses={usedBy(file.path).filter((use) => !tests.has(use.path))} />

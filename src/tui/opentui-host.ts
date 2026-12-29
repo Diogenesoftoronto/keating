@@ -2,8 +2,10 @@
  * OpenTUI host entry point. `launchOpenTui` is only composition: set up the
  * renderer and shared state, build the view, dialogs and surface, bind the
  * controller and side panel into a `HostContext`, wire the keyboard, then run
- * startup. Behaviour lives in `./host/` (shell, view, dialogs, key reducer,
- * flows); keyboard precedence is documented in `./host/interaction.ts`.
+ * startup. The screen is up before the tutor is; `./host/pending-client.ts`
+ * holds what is asked in between. Behaviour lives in `./host/` (shell, view,
+ * dialogs, key reducer, flows); keyboard precedence is documented in
+ * `./host/interaction.ts`, and `./host/shell.ts` says how to add a surface.
  */
 import { InputRenderableEvents, createCliRenderer } from "@opentui/core";
 import { spawn } from "node:child_process";
@@ -13,6 +15,7 @@ import { HostController, type HostControllerOptions } from "./host-controller.js
 import type { UiActionDispatcher } from "./learner-contracts.js";
 import { FileUiActionJournalStorage, RpcUiActionDispatcher, UiActionJournalStore } from "./ui/index.js";
 import { createTuiPresentationProfile } from "./terminal-profile.js";
+import { readable } from "./terminal-words.js";
 import { TuiPromptRecovery } from "./prompt-recovery.js";
 import { loadTuiOnboardingState, shouldShowTuiOnboarding } from "./onboarding.js";
 import { detectTuiEditorMode } from "./editor-mode.js";
@@ -20,15 +23,19 @@ import { KEATING_VERSION } from "../core/version.js";
 import { loadTuiProfile } from "./profile.js";
 import { listProjectTuiSessions, type TuiSessionInfo } from "./session-browser.js";
 import type { OpenTuiExitResult } from "./shell-handoff.js";
+import { motionAllowed } from "./motion/policy.js";
+import { MotionScheduler } from "./motion/scheduler.js";
 import { createHostContext } from "./host/context.js";
 import { createTuiDialogs } from "./host/dialogs.js";
 import { refreshKnownPiCommands } from "./host/flows/common.js";
 import { updateComposerHint } from "./host/flows/composer-hints.js";
+import { refreshHome, runHomeAction } from "./host/flows/home.js";
 import { beginOnboarding } from "./host/flows/onboarding.js";
 import { submit } from "./host/flows/prompt.js";
 import { attachRecoveryEvents } from "./host/flows/recovery.js";
 import { createSidebarControl } from "./host/flows/sidebar.js";
 import { installKeyboard } from "./host/keyboard.js";
+import { pendingClient } from "./host/pending-client.js";
 import { createHostState, dispatchInteraction } from "./host/state.js";
 import { createTuiShell } from "./host/shell.js";
 import { createHostSurface } from "./host/surface.js";
@@ -74,12 +81,19 @@ interface HostTeardown {
 /** Run the alternate OpenTUI host over Pi RPC. `keating shell` remains intact. */
 export async function launchOpenTui(cwd: string, initialPrompt?: string, options: OpenTuiOptions = {}): Promise<OpenTuiExitResult> {
   const theme = createTuiTheme(createTuiPresentationProfile());
+  const motion = new MotionScheduler({ moving: motionAllowed() });
   const state = createHostState({
     cwd,
     tuiProfile: await loadTuiProfile(cwd),
     editorMode: detectTuiEditorMode(process.env),
   });
-  const client = await launchRpcClient(cwd, options.sessionArgs);
+  state.starting = true;
+  const starting = new AbortController();
+  const tutor = pendingClient(
+    launchRpcClient(cwd, options.sessionArgs, { signal: starting.signal }),
+    () => starting.abort(new Error("Keating was closed before the tutor had started.")),
+  );
+  const { client } = tutor;
   const rpcUiActionDispatcher = options.uiActionDispatcher ? undefined : new RpcUiActionDispatcher(client);
   const journalStore = rpcUiActionDispatcher
     ? new UiActionJournalStore({ storage: new FileUiActionJournalStorage(cwd), dispatcher: rpcUiActionDispatcher })
@@ -95,14 +109,16 @@ export async function launchOpenTui(cwd: string, initialPrompt?: string, options
   // --- renderer and shared state -------------------------------------------
   const teardown: HostTeardown = {};
   const result = new Promise<OpenTuiExitResult>((resolve) => { state.settle = resolve; });
+  // Frames are drawn when something changed; nothing starts the renderer's own loop.
   const renderer = await createCliRenderer({
     exitOnCtrlC: true,
     clearOnShutdown: true,
     // Disambiguate Ctrl+M from Enter on terminals that support the Kitty
     // keyboard protocol. Legacy terminals still retain the normal Enter path.
     useKittyKeyboard: { disambiguate: true, alternateKeys: true, allKeysAsEscapes: true },
-    ...(theme.surfaceColor ? { backgroundColor: theme.surfaceColor } : {}),
+    ...(theme.profile.design.colorMode === "truecolor" ? { backgroundColor: theme.ground("surface") } : {}),
     onDestroy: () => {
+      motion.destroy();
       teardown.disposeQuizPredictions?.();
       state.sidebar?.destroy();
       state.sidebar = null;
@@ -115,7 +131,7 @@ export async function launchOpenTui(cwd: string, initialPrompt?: string, options
       void client.stop();
     },
   });
-  const parts = await createTuiShell(renderer, theme);
+  const parts = createTuiShell(renderer, theme, motion);
   const promptRecovery = new TuiPromptRecovery(client);
 
   // --- view, dialogs, surface ----------------------------------------------
@@ -123,14 +139,24 @@ export async function launchOpenTui(cwd: string, initialPrompt?: string, options
   const dialogs = createTuiDialogs({
     renderer,
     theme,
+    motion,
     shell: parts.shell,
+    desk: () => {
+      const left = state.sidebar?.visible ? state.sidebarWidth : 0;
+      return { left, width: renderer.terminalWidth - left, height: renderer.terminalHeight };
+    },
     input: parts.input,
-    status: parts.status,
+    status: view.status,
     getFocusArea: () => state.interaction.focusArea,
     setFocusArea: view.setFocusArea,
-    isSidebarVisible: () => state.sidebar?.visible === true,
-    onOpen: (scrollable) => { dispatchInteraction(state, { type: "modal-open", scrollable }); },
-    onClose: () => { dispatchInteraction(state, { type: "modal-close" }); },
+    onOpen: (scrollable) => {
+      dispatchInteraction(state, { type: "modal-open", scrollable });
+      view.modalChanged();
+    },
+    onClose: () => {
+      dispatchInteraction(state, { type: "modal-close" });
+      view.modalChanged();
+    },
   });
   const surface = createHostSurface({ state, view, dialogs });
 
@@ -151,6 +177,7 @@ export async function launchOpenTui(cwd: string, initialPrompt?: string, options
   teardown.detachRecoveryEvents = attachRecoveryEvents(context);
   const controller = new HostController(client, surface, {
     uiActionDispatcher,
+    words: (text) => readable(text, theme.profile.design.glyphMode),
     createQuizPerformance: (document, nodeId, isCurrent) => createCliQuizPerformanceController({ cwd, document, nodeId, isCurrent }),
     exportQuizPerformanceEvidence: (documentId) => exportCliQuizPerformanceEvidence(cwd, documentId),
     async restoreUiDocument(document) {
@@ -164,35 +191,52 @@ export async function launchOpenTui(cwd: string, initialPrompt?: string, options
   bindController(controller);
   teardown.disposeQuizPredictions = () => controller.dispose();
   controller.attach();
-  await controller.initialize();
-  await refreshKnownPiCommands(context);
 
-  // --- wiring: side panel, composer, keyboard -------------------------------
-  bindSidebar(createSidebarControl(context, parts.workspace));
+  // --- wiring: side panel, home screen, composer, keyboard -------------------
+  bindSidebar(createSidebarControl(context, parts.shell));
   view.refreshSidebarIdentity();
   view.refreshSidebarActivity();
   view.updateResponsiveLayout();
-  void context.sidebar.refreshSessions();
+  parts.home.onChoose = (action) => { void runHomeAction(context, action); };
+  parts.home.onStale = () => { void refreshHome(context); };
   parts.input.on(InputRenderableEvents.INPUT, () => updateComposerHint(context));
   parts.input.on(InputRenderableEvents.ENTER, () => { void submit(context, parts.input.value); });
   installKeyboard(context);
 
-  // --- startup ---------------------------------------------------------------
+  // --- startup: the screen first, then the tutor -----------------------------
   view.setVimState("insert");
-  if (!initialPrompt?.trim() && state.entries.length === 0) {
-    const onboarding = await loadTuiOnboardingState(cwd);
-    if (shouldShowTuiOnboarding(onboarding, { version: KEATING_VERSION, hasSavedSession: false })) {
+  view.setFocusArea("composer");
+  parts.home.stage.open();
+  void refreshHome(context);
+  void context.sidebar.refreshSessions();
+  if (initialPrompt?.trim()) void submit(context, initialPrompt);
+  let failure: unknown = null;
+  try {
+    await tutor.open(async () => {
+      await controller.initialize();
+      state.starting = false;
+    });
+    parts.home.stage.ready();
+    view.updateHints();
+    void refreshKnownPiCommands(context);
+    void context.sidebar.refreshSessions();
+    // The tour waits for the logo, and gives way to a learner who has already begun.
+    await parts.home.stage.opened();
+    if (view.untouched() && shouldShowTuiOnboarding(await loadTuiOnboardingState(cwd), { version: KEATING_VERSION, hasSavedSession: false })) {
+      // Space, pressed too soon to turn a page.
+      parts.input.value = "";
       await beginOnboarding(context);
     }
+  } catch (error) {
+    // Closed by the learner before the tutor was up, there is nothing to report.
+    if (!state.settled) failure = error;
+    renderer.destroy();
   }
-  if (state.interaction.onboarding.active) parts.input.blur();
-  else view.setFocusArea("composer");
-  renderer.start();
-  if (initialPrompt?.trim()) void submit(context, initialPrompt);
 
   const outcome = await result;
   // Account reconciliation may run as soon as the host returns. Wait for the
   // RPC shutdown path before allowing it to replace materialized session files.
   await client.stop();
+  if (failure !== null) throw failure;
   return outcome;
 }

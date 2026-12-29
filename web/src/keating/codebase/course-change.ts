@@ -1,4 +1,4 @@
-import { courseChange, createGitHubSource, worthPredicting, type CodebaseIndex, type CourseChange, type RepoChange, type RepoSource } from "../../../../shared/codebase/index.js";
+import { courseChange, createRepoSource, targetOf, worthPredicting, type CodebaseIndex, type CourseChange, type RepoChange, type RepoSource } from "../../../../shared/codebase/index.js";
 
 /** A commit of this repository to work through, and the question it makes. */
 export interface FoundChange {
@@ -13,9 +13,9 @@ const OPENED = 6;
 
 /** The latest small commit that changed code the learner has read about, or undefined when there is none among the recent ones. */
 export async function findSmallChange(index: CodebaseIndex, options: { seed?: string; signal?: AbortSignal; source?: Pick<RepoSource, "listCommits" | "readChange"> } = {}): Promise<FoundChange | undefined> {
-	const { owner, name, sha, subpath } = index.repo;
 	const { signal } = options;
-	const source = options.source ?? (owner ? createGitHubSource({ owner, repo: name, ref: sha, subpath }) : undefined);
+	const target = targetOf(index.repo);
+	const source = options.source ?? (target ? createRepoSource(target) : undefined);
 	if (!source?.listCommits || !source.readChange) return undefined;
 	const commits = await source.listCommits(LOOKED_THROUGH, signal);
 	for (const commit of commits.filter(({ subject }) => worthPredicting(subject)).slice(0, OPENED)) {
@@ -28,8 +28,7 @@ export async function findSmallChange(index: CodebaseIndex, options: { seed?: st
 
 /** The commit a course names already, read again for what it did. */
 export async function readCourseChange(index: CodebaseIndex, question: CourseChange, signal?: AbortSignal): Promise<FoundChange> {
-	const { owner, name } = index.repo;
-	return { question, change: await createGitHubSource({ owner: owner!, repo: name }).readChange!({ commit: question.to }, signal) };
+	return { question, change: await createRepoSource(targetOf(index.repo, { ref: null, subpath: "" })!).readChange!({ commit: question.to }, signal) };
 }
 
 /** One stretch of a patch, as the lines before and after it. */

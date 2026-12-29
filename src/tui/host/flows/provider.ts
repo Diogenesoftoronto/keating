@@ -1,45 +1,35 @@
 /**
  * Provider connection and model selection: the interactive login flow
- * (method choice, OAuth/device prompts, session refresh) and the two-step model picker.
+ * (method choice, OAuth/device prompts, session refresh) and the model picker.
  */
-import { ProviderLoginCancelledError, type ProviderLoginMethod, interactiveProviderChoices, loginProvider } from "../../../runtime/provider-login.js";
-import { modelChoices, modelPickerTitle, modelProviderChoices } from "../../model-picker.js";
+import { ProviderLoginCancelledError, interactiveProviderChoices, loginProvider } from "../../../runtime/provider-login.js";
+import { modelChoices, modelPickerTitle } from "../../model-picker.js";
 import { sanitizeDiagnostic } from "../../view-model.js";
 import type { HostContext } from "../context.js";
-import { busySurfaceNotice, refreshKnownPiCommands, restoreIdleStatus } from "./common.js";
+import { busySurfaceNotice, chooseFrom, refreshKnownPiCommands, restoreIdleStatus, tutorIsUp } from "./common.js";
 
 export type ProviderDeps = Pick<HostContext, "client" | "controller" | "cwd" | "dialogs" | "openExternalUrl" | "state" | "view">;
 
-export async function showProviderLogin(deps: ProviderDeps): Promise<boolean> {
+/** `why` is said above the list, for a learner who did not ask for it by name. */
+export async function showProviderLogin(deps: ProviderDeps, why?: string): Promise<boolean> {
   const { cwd, client, controller, state, dialogs, openExternalUrl } = deps;
-  const { appendEntry, idleStatus, status } = deps.view;
+  const { appendEntry, status } = deps.view;
   const { presentSelect, presentTextInput } = dialogs;
   if (busySurfaceNotice(deps, "Provider connection")) return false;
-  const providers = interactiveProviderChoices();
-  const providerLabels = providers.map((provider) => `${provider.name} (${provider.id}) · ${provider.modelCount} models`);
-  const selected = await presentSelect("Connect or repair a provider", providerLabels, {
-    descriptions: new Map(providers.map((provider, index) => [
-      providerLabels[index]!,
-      provider.methods.map((method) => provider.methodLabels[method]).filter(Boolean).join(" or "),
-    ])),
-    showDescription: true,
-  });
-  if (selected === undefined) return false;
-  const provider = providers[providerLabels.indexOf(selected)];
+  const provider = await chooseFrom(dialogs, "Connect or repair a provider", interactiveProviderChoices(), ({ name, id, methods, methodLabels, modelCount }) => ({
+    option: `${name} (${id}) · ${modelCount} models`,
+    row: { label: name, detail: methods.map((method) => methodLabels[method]).filter(Boolean).join(" or "), hint: `${modelCount} model${modelCount === 1 ? "" : "s"}` },
+  }), why ? { message: why } : {});
   if (!provider) return false;
-
-  let method: ProviderLoginMethod | undefined = provider.methods[0];
-  if (provider.methods.length > 1) {
-    const methodLabels = provider.methods.map((candidate) => provider.methodLabels[candidate] ?? candidate);
-    const selectedMethod = await presentSelect(`Connect ${provider.name}`, methodLabels, { initialFocus: "list" });
-    if (selectedMethod === undefined) return false;
-    method = provider.methods[methodLabels.indexOf(selectedMethod)];
-  }
+  const method = provider.methods.length <= 1 ? provider.methods[0] : await chooseFrom(dialogs, `Connect ${provider.name}`, provider.methods, (candidate) => {
+    const label = provider.methodLabels[candidate] ?? candidate;
+    return { option: label, row: { label, detail: candidate === "oauth" ? "sign in with a browser" : "paste it here" } };
+  });
   if (!method) return false;
 
   const loginAbort = new AbortController();
   state.activeProviderLoginAbort = loginAbort;
-  status.content = `Connecting ${provider.name}…  ·  Ctrl+X cancels`;
+  status.content = `Connecting ${provider.name}… · ^X cancel`;
   try {
     await loginProvider(cwd, provider.id, method, {
       prompt: async (prompt) => {
@@ -61,7 +51,7 @@ export async function showProviderLogin(deps: ProviderDeps): Promise<boolean> {
       },
       notify: (event) => {
         if (event.type === "progress") {
-          status.content = `${event.message}  ·  Ctrl+X cancels`;
+          status.content = `${event.message} · ^X cancel`;
           return;
         }
         if (event.type === "auth_url") {
@@ -101,7 +91,7 @@ export async function showProviderLogin(deps: ProviderDeps): Promise<boolean> {
     return true;
   } catch (error) {
     if (error instanceof ProviderLoginCancelledError || loginAbort.signal.aborted) {
-      status.content = `${provider.name} connection cancelled. No credential was changed.`;
+      appendEntry({ id: `provider-cancelled-${Date.now()}`, kind: "notice", title: `${provider.name} not connected`, body: "Cancelled. No credential was changed." });
       return false;
     }
     appendEntry({
@@ -113,53 +103,36 @@ export async function showProviderLogin(deps: ProviderDeps): Promise<boolean> {
     return false;
   } finally {
     if (state.activeProviderLoginAbort === loginAbort) state.activeProviderLoginAbort = null;
-    if (!state.busy && !dialogs.isOpen() && !state.activeProviderLoginAbort) status.content = idleStatus();
+    if (!state.activeProviderLoginAbort) restoreIdleStatus(deps);
   }
 }
 
-export async function showModelPicker(deps: ProviderDeps): Promise<void> {
+/** Connect a provider, then choose which of its models answers. */
+export async function connectProvider(deps: ProviderDeps, why?: string): Promise<void> {
+  if (await showProviderLogin(deps, why)) await showModelPicker(deps);
+}
+
+/** The last row of the model picker, for a model that is not in it yet. */
+const CONNECT_PROVIDER = "+ Connect or repair a provider";
+
+/** With nothing to pick from this goes straight to connecting a provider, and says why. */
+export async function showModelPicker(deps: ProviderDeps, why = "No provider is connected yet, and nothing can answer until one is."): Promise<void> {
   const { client, controller, state, dialogs } = deps;
   const { appendEntry, status } = deps.view;
-  const { presentSelect } = dialogs;
-  if (busySurfaceNotice(deps, "Model selection")) return;
+  if (busySurfaceNotice(deps, "Model selection") || !await tutorIsUp(deps, "The model list")) return;
   status.content = "Loading authenticated models…";
   try {
     const models = await client.getAvailableModels();
-    if (models.length === 0) {
-      appendEntry({
-        id: `models-empty-${Date.now()}`,
-        kind: "notice",
-        title: "No authenticated models",
-        body: "No provider credentials are configured yet. Connect one here without leaving OpenTUI.",
-      });
-      if (await showProviderLogin(deps)) await showModelPicker(deps);
-      return;
-    }
+    if (models.length === 0) return await connectProvider(deps, why);
     const current = models.find((model) => `${model.provider}/${model.id}` === state.headerState.model);
-    const providers = modelProviderChoices(models, current?.provider);
-    const connectProvider = "+ Connect or repair a provider";
-    const providerLabels = [...providers.map((provider) => provider.label), connectProvider];
-    const selectedProvider = await presentSelect(modelPickerTitle(models), providerLabels, {
-      descriptions: new Map(providers.map((provider) => [provider.label, provider.description])),
-      showDescription: true,
-      initialFocus: "list",
-    });
-    if (selectedProvider === undefined) return;
-    if (selectedProvider === connectProvider) {
-      if (await showProviderLogin(deps)) await showModelPicker(deps);
-      return;
-    }
-    const provider = providers.find((candidate) => candidate.label === selectedProvider);
-    if (!provider) return;
-    const choices = modelChoices(models.filter((model) => model.provider === provider.provider), current);
-    const selected = await presentSelect(`Model · ${provider.provider}`, choices.map((choice) => choice.label), {
-      descriptions: new Map(choices.map((choice) => [choice.label, choice.description])),
-      showDescription: false,
-    });
-    if (selected === undefined) return;
-    const choice = choices.find((candidate) => candidate.label === selected);
-    if (!choice) return;
-    await controller.setModel(choice.model.provider, choice.model.id);
+    const chosen = await chooseFrom(dialogs, modelPickerTitle(models), [...modelChoices(models, current), null], (choice) => (
+      choice
+        ? { option: choice.key, row: choice.row }
+        : { option: CONNECT_PROVIDER, row: { group: "More", label: "Connect or repair a provider", detail: "sign in, or paste a key" } }
+    ));
+    if (chosen === undefined) return;
+    if (chosen) await controller.setModel(chosen.model.provider, chosen.model.id);
+    else await connectProvider(deps);
   } catch (error) {
     appendEntry({
       id: `models-error-${Date.now()}`,

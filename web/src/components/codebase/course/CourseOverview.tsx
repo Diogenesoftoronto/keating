@@ -47,13 +47,12 @@ export function CourseOverview() {
 	const desk = useDesk();
 	const { course, standing } = useStudy();
 	const page = useArrival<HTMLElement>("overview");
-	const minutes = course.units.reduce((sum, unit) => sum + minutesOf(unit), 0);
 	if (!course.units.length) return <article ref={page} tabIndex={-1} className="cc-page" aria-label="The course">
 		<EmptyState heading="Too little code for a course" glyph="book" actions={<Button variant="primary" glyph="folder" onClick={() => desk.show("files")}>Browse the files</Button>}>There is not enough here to ask fair questions about. You can still read it, look at the map and ask Keating.</EmptyState>
 		<AlsoWorthReading />
 	</article>;
 	return <article ref={page} tabIndex={-1} className="cc-page" aria-label="The course">
-		<header><Eyebrow>A course in {plural(course.units.length, "unit")} · {duration(minutes)}</Eyebrow>
+		<header><Eyebrow>A course in {plural(course.units.length, "unit")} · {duration(minutesOf(...course.units))}</Eyebrow>
 			<h2><CodeSpans text={course.title} /></h2>
 			<p className="cb-lede"><CodeSpans text={course.promise} /></p></header>
 		<NextCard />

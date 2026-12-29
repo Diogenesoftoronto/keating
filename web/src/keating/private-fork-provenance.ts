@@ -4,7 +4,7 @@ import type { Api, Model } from "@earendil-works/pi-ai";
 import { learningSourceHash } from "@keating/learner-contracts";
 import { createSessionId, sessionModelMetadata, sessionPreview, sessionSearchText, sessionUsage } from "../hooks/session-metadata";
 import type { SessionData, SessionMetadata } from "../types/session";
-import { isPrivateForkContextMessage } from "./learner-words";
+import { isPrivateForkContextMessage } from "../../../shared/learner-words";
 
 export { isPrivateForkContextMessage };
 

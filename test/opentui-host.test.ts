@@ -2,8 +2,9 @@ import { describe, expect, test } from "bun:test";
 
 import { cardLines, toolResultCardLines } from "../src/core/cards.js";
 import { HostController, splitAssistantOpenUiDocuments, type HostClientLike, type HostSurface, type UiDocumentControl } from "../src/tui/host-controller.js";
-import type { TranscriptEntry } from "../src/tui/view-model.js";
-import type { UiAction, UiActionDispatcher, UiDocument } from "@keating/learner-contracts";
+import { readable } from "../src/tui/terminal-words.js";
+import { NO_MODEL, type TranscriptEntry } from "../src/tui/view-model.js";
+import type { UiAction, UiActionDispatcher, UiActionResult, UiDocument } from "@keating/learner-contracts";
 
 function deferredTick(): Promise<void> {
   return new Promise((resolve) => setTimeout(resolve, 0));
@@ -35,7 +36,7 @@ function documentFixture(lifecycle: UiDocument["lifecycle"] = "ready"): UiDocume
   };
 }
 
-function harness(dispatcher?: UiActionDispatcher, clientOverrides: Partial<HostClientLike> = {}) {
+function harness(dispatcher?: UiActionDispatcher, clientOverrides: Partial<HostClientLike> = {}, surfaceOverrides: Partial<HostSurface> = {}, words?: (text: string) => string) {
   let listener: ((event: unknown) => void) | undefined;
   const sent: Array<Record<string, unknown>> = [];
   const entries: TranscriptEntry[] = [];
@@ -71,8 +72,9 @@ function harness(dispatcher?: UiActionDispatcher, clientOverrides: Partial<HostC
     async presentConfirm() { return true; },
     async presentInput() { return "typed"; },
     async presentEditor() { return undefined; },
+    ...surfaceOverrides,
   };
-  const controller = new HostController(client, surface, { uiActionDispatcher: dispatcher });
+  const controller = new HostController(client, surface, { uiActionDispatcher: dispatcher, words });
   controller.attach();
   return { emit: (event: unknown) => listener?.(event), sent, entries, hydrated, headers, editorTexts, documents, controller };
 }
@@ -111,6 +113,55 @@ describe("OpenTUI host controller", () => {
     ]);
   });
 
+  test("a quiz question is printed for the terminal, and answered in the tutor's own words", async () => {
+    const asked: Array<{ title: string; options: string[] }> = [];
+    const h = harness(undefined, {}, {
+      async presentSelect(title, options) { asked.push({ title, options }); return options[0]; },
+    }, (text) => readable(text, "unicode"));
+    h.emit({ type: "extension_ui_request", id: "quiz", method: "select", title: "[recall] What is $x^2$ at **x = 3**?", options: ["$3^2$", "$2^3$"] });
+    // Leave to run a command is asked for to the letter.
+    h.emit({ type: "extension_ui_request", id: "ask", method: "select", title: "Run `rm $A/$B`?", options: ["*Allow*", "Block"] });
+    await deferredTick();
+
+    expect(asked).toEqual([
+      { title: "Recall\nWhat is x² at x = 3?", options: ["3²", "2³"] },
+      { title: "Run `rm $A/$B`?", options: ["*Allow*", "Block"] },
+    ]);
+    expect(h.sent.map(({ value }) => value)).toEqual(["$3^2$", "*Allow*"]);
+  });
+
+  test("prints the words of questions and cards readably, and sends their ids back as they came", async () => {
+    const actions: UiAction[] = [];
+    const titles: string[] = [];
+    const dispatcher: UiActionDispatcher = {
+      async dispatch(action, document) {
+        actions.push(action);
+        return {
+          schemaVersion: 1, documentId: document.id, sourceRevision: document.revision, actionIdempotencyKey: action.idempotencyKey,
+          status: "completed", documentLifecycle: document.lifecycle,
+        };
+      },
+    };
+    const h = harness(dispatcher, {}, {
+      async presentSelect(title, options) { titles.push(title, ...options); return options[0]; },
+      async presentConfirm(title, message) { titles.push(title, message); return true; },
+    }, (text) => readable(text, "unicode"));
+    const document = documentFixture();
+    document.nodes = [
+      { type: "question", id: "q", prompt: "Pick $x^2$", choices: [{ id: "right", label: "`x*x`" }, { id: "wrong", label: "$2x$" }] },
+      { type: "deck", id: "deck", title: "Deck", topic: "Topic", cards: [{ id: "card", front: "$\\frac{1}{2}$?", back: "**Half**" }] },
+    ];
+    h.emit({ type: "ui_document", document });
+    const { controls } = h.documents.at(-1)!;
+    expect(controls.map(({ label, description }) => description ?? label)).toEqual(["Pick x²", "Rate card: ½?", "Complete deck: Deck"]);
+    await controls[0]!.run();
+    await controls[1]!.run();
+    expect(titles).toEqual(expect.arrayContaining(["Pick x²", "right · x*x", "wrong · 2x", "Recall: ½?", "Answer: ½?", "Half\n\nContinue to rate your recall?"]));
+    expect(actions).toMatchObject([{ nodeId: "q", optionIds: ["right"] }, { nodeId: "deck", cardId: "card" }]);
+    // The document itself keeps the tutor's words.
+    expect(h.controller.getActiveUiDocument()!.nodes[0]).toMatchObject({ prompt: "Pick $x^2$" });
+  });
+
   test("turns finished tool results into generative cards", () => {
     const h = harness();
     h.emit({
@@ -124,6 +175,40 @@ describe("OpenTUI host controller", () => {
     expect(h.entries.map((entry) => entry.body).join("\n")).toContain("Limits");
     expect(h.controller.getActiveUiDocument()?.nodes[0]).toMatchObject({ type: "goal", title: "Calculus" });
     expect(h.documents.at(-1)?.controls.map((control) => control.label)).toContain("Complete goal step: Limits");
+  });
+
+  test("tells the host what the learner has got done, and only once it is so", async () => {
+    const earned: string[] = [];
+    const answers: UiActionResult["status"][] = ["rejected", "completed"];
+    const dispatcher: UiActionDispatcher = {
+      async dispatch(action, document) {
+        const status = answers.shift()!;
+        return {
+          schemaVersion: 1, documentId: document.id, sourceRevision: document.revision, actionIdempotencyKey: action.idempotencyKey,
+          status, documentLifecycle: document.lifecycle,
+          ...(status === "completed" ? { resultingDocument: { ...document, revision: document.revision + 1 } } : {}),
+        };
+      },
+    };
+    const h = harness(dispatcher, {}, { celebrate: ({ label, note }) => { earned.push(`${label} · ${note}`); } });
+    h.emit({ type: "ui_document", document: documentFixture() });
+    const complete = async () => { await h.documents.at(-1)!.controls.find((control) => control.label.startsWith("Complete goal step"))!.run(); };
+    await complete();
+    expect(earned).toEqual([]);
+    await complete();
+    expect(earned).toEqual(["Goal reached · 1 of 1"]);
+
+    const graded = (verdict: string) => ({ type: "tool_execution_end", toolName: "grade_quiz", isError: false, result: { details: {
+      quiz: { topic: "Limits", questions: [{ id: "a", question: "Why?" }] }, answers: { a: "Because." }, objectiveResults: {}, openEndedGrades: { a: { verdict } },
+    } } });
+    h.emit(graded("incorrect"));
+    expect(earned).toHaveLength(1);
+    h.emit(graded("correct"));
+    expect(earned.at(-1)).toBe("Passed · 1 of 1");
+    // A host that makes nothing of it loses nothing.
+    const plain = harness();
+    plain.emit(graded("correct"));
+    expect(plain.entries.at(-1)!.kind).toBe("artifact");
   });
 
   test("reports a terminal tool event without a result as an error", () => {
@@ -157,6 +242,21 @@ describe("OpenTUI host controller", () => {
     await h.controller.initialize();
     expect(h.hydrated.at(-1)?.[0]).toMatchObject({ kind: "user", title: "You", body: "Earlier question" });
     expect(h.headers.at(-1)).toEqual({ model: "google/gemini", thinking: "high", session: "Limits", busy: false });
+  });
+
+  test("a model with no provider connected for it is no model at all", async () => {
+    const reached = async (getAvailableModels: HostClientLike["getAvailableModels"]) => {
+      const h = harness(undefined, { getAvailableModels });
+      await h.controller.initialize();
+      return h.headers.at(-1);
+    };
+    const model = (provider: string) => ({ provider, id: "some-model" });
+    expect(await reached(async () => [])).toMatchObject({ model: NO_MODEL, thinking: "high", session: "Limits" });
+    expect(await reached(async () => [model("anthropic")])).toMatchObject({ model: NO_MODEL });
+    // Providers are connected, not models: one named by hand is not in the list, and answers.
+    expect(await reached(async () => [model("anthropic"), model("google")])).toMatchObject({ model: "google/gemini" });
+    // A list that cannot be read proves nothing.
+    expect(await reached(async () => { throw new Error("rpc down"); })).toMatchObject({ model: "google/gemini" });
   });
 
   test("exposes model, thinking, session, and abort controls to the host", async () => {

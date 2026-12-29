@@ -8,6 +8,7 @@ import { CodeSpans } from "../lesson/CodeSpans";
 import { PlaybackPosition } from "../PlaybackPosition";
 import type { CodeExplainerPlayerProps } from "./CodeExplainerPlayer";
 import { Film, Recording } from "./film";
+import { chooseVoice, Reader } from "./reader";
 
 /** Stage width in pixels below which a caption inside the picture is too small to read. It then moves under it. */
 const READABLE = 660;
@@ -25,7 +26,25 @@ function watchDark(notify: () => void): () => void {
 }
 const isDark = () => document.documentElement.classList.contains("dark");
 
+/** The device's voice for a language, once the browser has listed its voices. */
+function useVoice(language: string | undefined): SpeechSynthesisVoice | undefined {
+	const [voice, setVoice] = useState<SpeechSynthesisVoice>();
+	useEffect(() => {
+		if (language === undefined || typeof speechSynthesis === "undefined") return setVoice(undefined);
+		const find = () => {
+			const found = chooseVoice(speechSynthesis.getVoices(), language);
+			setVoice((known) => found?.voiceURI === known?.voiceURI ? known : found);
+		};
+		find();
+		speechSynthesis.addEventListener?.("voiceschanged", find);
+		return () => speechSynthesis.removeEventListener?.("voiceschanged", find);
+	}, [language]);
+	return voice;
+}
+
 let films = 0;
+/** Whether the learner last asked for films to be read aloud. The next film follows. */
+let readAloud = false;
 
 export default function FilmView({ spec, audio, timing, startAt, onChapter, className }: CodeExplainerPlayerProps) {
 	const dark = useSyncExternalStore(watchDark, isDark, () => false);
@@ -69,6 +88,8 @@ function Stage({ film: { spec, timing, chapters }, html, audio, startAt, onChapt
 	const [captions, setCaptions] = useState(true);
 	const [narrow, setNarrow] = useState(false);
 	const [muted, setMuted] = useState(false);
+	const [aloud, setAloud] = useState(readAloud);
+	const voice = useVoice(audio ? undefined : spec.language ?? "en");
 	const [notice, setNotice] = useState("");
 	const [tab, setTab] = useState(`${id}-chapters`);
 	const [whole, setWhole] = useState(false);
@@ -84,6 +105,18 @@ function Stage({ film: { spec, timing, chapters }, html, audio, startAt, onChapt
 		}));
 		return () => film.speakWith(undefined);
 	}, [film, audio]);
+	useEffect(() => {
+		if (!voice || !aloud) return;
+		film.speakWith(new Reader(timing, voice, {
+			stopped: () => film.pause(),
+			failed: () => {
+				readAloud = false;
+				setAloud(false);
+				setNotice("Your browser could not read aloud. The captions have all of the words.");
+			},
+		}));
+		return () => film.speakWith(undefined);
+	}, [film, timing, voice, aloud]);
 
 	useEffect(() => {
 		const observer = new ResizeObserver(([entry]) => setNarrow(entry!.contentRect.width < READABLE));
@@ -125,6 +158,13 @@ function Stage({ film: { spec, timing, chapters }, html, audio, startAt, onChapt
 	};
 	const back = () => turn(at - chapters[index]!.start > REWIND ? index : index - 1);
 	const toggle = () => playing ? film.pause() : film.play();
+	const heard = audio ? !muted : aloud;
+	const hear = () => {
+		if (audio) return setMuted(!muted);
+		readAloud = !aloud;
+		setAloud(!aloud);
+		setNotice("");
+	};
 	const canFill = typeof document !== "undefined" && document.fullscreenEnabled;
 	const fill = () => { void (whole ? document.exitFullscreen() : root.current!.requestFullscreen()).catch(() => setNotice("Full screen is unavailable.")); };
 
@@ -132,7 +172,7 @@ function Stage({ film: { spec, timing, chapters }, html, audio, startAt, onChapt
 		" ": toggle, k: toggle,
 		ArrowLeft: () => film.seek(at - 5), ArrowRight: () => film.seek(at + 5), j: () => film.seek(at - 10), l: () => film.seek(at + 10),
 		Home: () => film.seek(0), End: () => film.seek(timing.total), p: back, n: () => turn(index + 1),
-		c: () => setCaptions(!captions), ...(audio ? { m: () => setMuted(!muted) } : {}), ...(canFill ? { f: fill } : {}),
+		c: () => setCaptions(!captions), ...(audio || voice ? { m: hear } : {}), ...(canFill ? { f: fill } : {}),
 	};
 	/** The keys work while the focus is inside the player, and leave alone whatever a control does with them itself. */
 	const press = (event: KeyboardEvent) => {
@@ -151,7 +191,7 @@ function Stage({ film: { spec, timing, chapters }, html, audio, startAt, onChapt
 					onState={(state) => { if (state.seekable) film.report({ at: state.progress * timing.total, moving: state.playing, answers: state.answers }); }} />
 				{!opened && <span className="cx-start" aria-hidden="true"><KeatingGlyph name="play" size={18} />Play <time>{clock(timing.total)}</time></span>}
 			</div>
-			{written && <p className="cx-caption">{caption}</p>}
+			{written && <p className="cx-caption" lang={spec.language}>{caption}</p>}
 			<div className="cx-controls" role="group" aria-label="Playback">
 				<IconButton bordered label={played} glyph={playing ? "pause" : "play"} aria-keyshortcuts="k" onClick={toggle} />
 				<IconButton label="Previous chapter" glyph="chevl" aria-keyshortcuts="p" onClick={back} />
@@ -161,7 +201,7 @@ function Stage({ film: { spec, timing, chapters }, html, audio, startAt, onChapt
 					<span className="cx-ticks" aria-hidden="true">{chapters.slice(1).map((chapter) => <i key={chapter.id} style={{ left: `${chapter.start / timing.total * 100}%` }} />)}</span>
 				</div>
 				<button type="button" className="k-icon cx-cc" aria-label="Captions" title="Captions" aria-keyshortcuts="c" aria-pressed={captions} onClick={() => setCaptions(!captions)}>CC</button>
-				{audio && <IconButton label="Narration" glyph={muted ? "mute" : "speaker"} aria-keyshortcuts="m" pressed={!muted} onClick={() => setMuted(!muted)} />}
+				{(audio || voice) && <IconButton label={audio ? "Narration" : "Read aloud"} glyph={heard ? "speaker" : "mute"} aria-keyshortcuts="m" pressed={heard} onClick={hear} />}
 				{canFill && <IconButton label={whole ? "Leave full screen" : "Full screen"} glyph={whole ? "collapse" : "expand"} aria-keyshortcuts="f" onClick={fill} />}
 			</div>
 			{notice && <p className="cx-notice" role="status">{notice}</p>}
@@ -169,13 +209,13 @@ function Stage({ film: { spec, timing, chapters }, html, audio, startAt, onChapt
 		</div>
 		<div className="cx-side">
 			<Tabs label="About this film" value={tab} onChange={setTab} items={[{ id: `${id}-chapters`, label: "Chapters", count: chapters.length }, { id: `${id}-transcript`, label: "Transcript" }]} />
-			<TabPanel id={`${id}-chapters`} active={tab === `${id}-chapters`} className="cx-panel"><Chapters chapters={chapters} current={index} pick={pick} fill={canFill} /></TabPanel>
-			<TabPanel id={`${id}-transcript`} active={tab === `${id}-transcript`} className="cx-panel"><Transcript chapters={chapters} current={index} pick={pick} /></TabPanel>
+			<TabPanel id={`${id}-chapters`} active={tab === `${id}-chapters`} className="cx-panel"><Chapters chapters={chapters} language={spec.language} current={index} pick={pick} fill={canFill} /></TabPanel>
+			<TabPanel id={`${id}-transcript`} active={tab === `${id}-transcript`} className="cx-panel"><Transcript chapters={chapters} language={spec.language} current={index} pick={pick} /></TabPanel>
 		</div>
 	</section>;
 }
 
-interface ListProps { chapters: readonly ExplainerChapter[]; current: number; pick(index: number): void }
+interface ListProps { chapters: readonly ExplainerChapter[]; language?: string; current: number; pick(index: number): void }
 
 /** Keeps the current entry in view inside its own panel. The page never moves, nor does a list someone is using. */
 function useInView<T extends HTMLElement>(current: number): RefObject<T | null> {
@@ -192,13 +232,13 @@ function useInView<T extends HTMLElement>(current: number): RefObject<T | null> 
 	return list;
 }
 
-const Chapters = memo(function Chapters({ chapters, current, pick, fill }: ListProps & { fill: boolean }) {
+const Chapters = memo(function Chapters({ chapters, language, current, pick, fill }: ListProps & { fill: boolean }) {
 	const list = useInView<HTMLOListElement>(current);
 	return <>
 		<ol ref={list} className="cx-chapters">{chapters.map((chapter, index) => <li key={chapter.id}>
 			<button type="button" aria-current={index === current ? "step" : undefined} onClick={() => pick(index)}>
 				<span className="cx-n">{index + 1}</span>
-				<span className="cx-name"><b><CodeSpans text={chapter.title} /></b>
+				<span className="cx-name"><b lang={language}><CodeSpans text={chapter.title} /></b>
 					{chapter.path && <small title={chapter.path}><bdi>{chapter.path.slice(chapter.path.lastIndexOf("/") + 1)}</bdi>, {chapter.startLine === chapter.endLine ? `line ${chapter.startLine}` : `lines ${chapter.startLine} to ${chapter.endLine}`}{chapter.revision && ", before the change"}</small>}</span>
 				<time>{clock(chapter.start)}</time>
 			</button>
@@ -207,9 +247,9 @@ const Chapters = memo(function Chapters({ chapters, current, pick, fill }: ListP
 	</>;
 });
 
-const Transcript = memo(function Transcript({ chapters, current, pick }: ListProps) {
+const Transcript = memo(function Transcript({ chapters, language, current, pick }: ListProps) {
 	const list = useInView<HTMLDivElement>(current);
-	return <div ref={list} className="cx-transcript">{chapters.map((chapter, index) => <section key={chapter.id} aria-current={index === current ? "step" : undefined}>
+	return <div ref={list} className="cx-transcript" lang={language}>{chapters.map((chapter, index) => <section key={chapter.id} aria-current={index === current ? "step" : undefined}>
 		<h4><button type="button" onClick={() => pick(index)}><CodeSpans text={chapter.title} /> <time>{clock(chapter.start)}</time></button></h4>
 		<p><CodeSpans text={chapter.narration} /></p>
 	</section>)}</div>;

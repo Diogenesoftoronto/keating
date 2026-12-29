@@ -2,18 +2,48 @@
  * Sending a prompt: slash-command routing, explicit shell, `@file` resolution,
  * failed-send recovery and retry.
  */
-import { type ComposerCommand, composerReferenceErrors, parseComposerInput, resolveComposerInput } from "../../composer.js";
+import { NOT_SENT, STARTING, THINKING } from "../../activity.js";
+import { composerReferenceErrors, parseComposerInput, resolveComposerInput } from "../../composer.js";
 import { type TuiPromptSendOutcome } from "../../prompt-recovery.js";
-import { TUI_COMMANDS, type TuiCommand, sanitizeDiagnostic } from "../../view-model.js";
-import type { HostContext } from "../context.js";
-import { exitToShell, runCommandAndRefocus } from "./commands.js";
+import { NO_MODEL, TUI_COMMANDS, type TuiCommand, sanitizeDiagnostic } from "../../view-model.js";
+import { type CommandDeps, exitToShell, runCommandAndRefocus } from "./commands.js";
+import { composerCommands } from "./composer-hints.js";
 import { showCommandPalette, showTranscriptSearch, showUiActions } from "./pickers.js";
+import { connectProvider, showModelPicker } from "./provider.js";
 
-export type PromptDeps = Pick<HostContext, "client" | "controller" | "cwd" | "dialogs" | "listSessions" | "openExternalUrl" | "promptRecovery" | "renderer" | "sidebar" | "state" | "surface" | "view">;
+export type PromptDeps = CommandDeps;
+
+/** Other names a command answers to after a slash; each command also answers to its own id. */
+const COMMAND_ALIASES: ReadonlyMap<string, TuiCommand["id"]> = new Map([["models", "model"], ["new", "new-session"]] as const);
+
+/** Slash names for the surfaces that are not commands of their own. */
+const SLASH_SURFACES: ReadonlyMap<string, (deps: PromptDeps) => Promise<void>> = new Map([
+  ["commands", showCommandPalette],
+  ["actions", showUiActions],
+  ["find", showTranscriptSearch],
+  ["search", showTranscriptSearch],
+  // What Pi's own messages tell a learner to type.
+  ["login", (deps) => connectProvider(deps)],
+]);
+
+const NOBODY_THERE = "Nothing can answer yet · ↵ connects a model · your question is kept";
+
+/**
+ * With no model connected there is nobody to ask. Offer to connect one first;
+ * the question waits in the composer. False when there is a model.
+ */
+async function nobodyToAsk(deps: PromptDeps, question: string): Promise<boolean> {
+  const { state, view } = deps;
+  if (state.headerState.model !== NO_MODEL) return false;
+  view.composer.value = question;
+  await showModelPicker(deps, "Nothing can answer yet. Your question waits in the composer.");
+  if (state.headerState.model === NO_MODEL) view.status.content = NOBODY_THERE;
+  return true;
+}
 
 export function presentPromptOutcome(deps: PromptDeps, outcome: TuiPromptSendOutcome, appendUser: boolean): void {
   const { state } = deps;
-  const { appendEntry, idleStatus, status, composer: input } = deps.view;
+  const { appendEntry, idleStatus, renderActivity, status, composer: input } = deps.view;
   if (outcome.message === null) {
     appendEntry({
       id: `retry-none-${Date.now()}`,
@@ -32,13 +62,26 @@ export function presentPromptOutcome(deps: PromptDeps, outcome: TuiPromptSendOut
     return;
   }
   input.value = outcome.message;
+  // Asked while the tutor was starting, before anyone knew.
+  const nobody = state.headerState.model === NO_MODEL;
   appendEntry({
     id: `submit-error-${Date.now()}`,
     kind: "error",
     title: "Message not sent",
-    body: `${sanitizeDiagnostic(outcome.error)}\n\nYour exact draft is restored below. Edit it or press Ctrl+R to retry.`,
+    body: nobody
+      ? "No model is connected yet, so nothing could answer.\n\nYour question is back in the composer. Press Enter to connect a model."
+      : `${sanitizeDiagnostic(outcome.error)}\n\nYour exact draft is restored below. Edit it or press Ctrl+R to retry.`,
   });
-  status.content = "Message not sent. Exact draft restored · Ctrl+R retries it · /settings repairs provider access.";
+  state.heldActivity = NOT_SENT;
+  renderActivity();
+  status.content = nobody ? NOBODY_THERE : "Message not sent. Exact draft restored · ^R retries it · ^P Settings repairs provider access";
+}
+
+/** Show at once that a prompt is on its way; Pi's own events take over when it starts on it. */
+function showSending({ state, view }: Pick<PromptDeps, "state" | "view">): void {
+  if (state.busy) return;
+  state.heldActivity = state.starting ? STARTING : THINKING;
+  view.renderActivity();
 }
 
 export async function retryLastPrompt(deps: PromptDeps): Promise<void> {
@@ -46,7 +89,9 @@ export async function retryLastPrompt(deps: PromptDeps): Promise<void> {
   const { status } = deps.view;
   const preserved = promptRecovery.draft;
   if (preserved !== null) {
+    if (await nobodyToAsk(deps, preserved)) return;
     status.content = "Retrying the exact preserved prompt…";
+    showSending(deps);
   }
   presentPromptOutcome(deps, await promptRecovery.retry(state.busy), false);
 }
@@ -56,7 +101,7 @@ export async function runExplicitShell(deps: PromptDeps, command: string, draft:
   const { appendEntry, setFocusArea, status, composer: input } = deps.view;
   if (!command.trim()) {
     input.value = draft;
-    status.content = "Shell mode needs a command. Edit the draft or press Esc.";
+    status.content = "Shell mode needs a command after the !";
     setFocusArea("composer");
     return;
   }
@@ -67,7 +112,7 @@ export async function runExplicitShell(deps: PromptDeps, command: string, draft:
     return;
   }
   appendEntry({ id: `shell-command-${Date.now()}`, kind: "user", title: "Shell", body: `$ ${command}` });
-  status.content = `Running shell command…  ·  ${command.slice(0, 80)}`;
+  status.content = `Running ${command.slice(0, 80)}…`;
   try {
     const result = await client.bash(command);
     const record = result && typeof result === "object" ? result as Record<string, unknown> : {};
@@ -96,56 +141,19 @@ export async function submit(deps: PromptDeps, raw: string): Promise<void> {
   const { appendEntry, status, composer: input } = deps.view;
   const message = raw.trim();
   if (!message) return;
-  const localComposerCommands: ComposerCommand[] = [
-    ...TUI_COMMANDS.map((command) => ({ name: command.id, description: command.description })),
-    { name: "models", description: "Search and select an authenticated Pi model" },
-  ];
-  const parsed = parseComposerInput(raw, [...localComposerCommands, ...state.knownPiCommands]);
+  const parsed = parseComposerInput(raw, composerCommands(state.knownPiCommands));
   input.value = "";
   if (parsed.mode === "shell") {
     await runExplicitShell(deps, parsed.shellCommand ?? "", raw);
     return;
   }
-  if (parsed.mode === "command" && parsed.commandName === "shell") {
-    await exitToShell(deps);
-    return;
-  }
-  const slashCommands: Record<string, TuiCommand["id"] | "palette" | "search"> = {
-    onboarding: "onboarding",
-    setup: "setup",
-    commands: "palette",
-    sessions: "sessions",
-    library: "library",
-    review: "review",
-    courses: "courses",
-    settings: "settings",
-    model: "model",
-    models: "model",
-    thinking: "thinking",
-    new: "new-session",
-    abort: "abort",
-    retry: "retry",
-    actions: "palette",
-    find: "search",
-    search: "search",
-  };
-  const commandId = parsed.mode === "command" && parsed.commandName ? slashCommands[parsed.commandName] : undefined;
-  if (commandId === "search") {
-    await showTranscriptSearch(deps);
-    return;
-  }
-  if (parsed.mode === "command" && parsed.commandName === "actions") {
-    await showUiActions(deps);
-    return;
-  }
-  if (commandId) {
-    if (commandId === "palette") await showCommandPalette(deps);
-    else {
-      const command = TUI_COMMANDS.find((candidate) => candidate.id === commandId);
-      if (command) await runCommandAndRefocus(deps, command);
-    }
-    return;
-  }
+  if (parsed.mode === "command") {
+    const name = parsed.commandName ?? "";
+    const surface = SLASH_SURFACES.get(name);
+    if (surface) return surface(deps);
+    const command = TUI_COMMANDS.find(({ id }) => id === (COMMAND_ALIASES.get(name) ?? name));
+    if (command) return command.id === "shell" ? exitToShell(deps) : runCommandAndRefocus(deps, command);
+  } else if (await nobodyToAsk(deps, raw)) return;
   const resolved = await resolveComposerInput(parsed, cwd);
   const referenceErrors = composerReferenceErrors(resolved);
   if (referenceErrors.length > 0) {
@@ -164,5 +172,7 @@ export async function submit(deps: PromptDeps, raw: string): Promise<void> {
       detail: `Attached ${attached.length} file${attached.length === 1 ? "" : "s"}: ${attached.map((reference) => reference.path).join(", ")}`,
     } : {}),
   });
+  // A Pi command may finish without the tutor ever starting on an answer.
+  if (parsed.mode !== "command") showSending(deps);
   presentPromptOutcome(deps, await promptRecovery.send(raw, state.busy, resolved.prompt), false);
 }

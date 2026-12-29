@@ -1,7 +1,10 @@
 import { test, expect } from "bun:test";
+import { mkdtemp, rm, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import * as fc from "fast-check";
 
-import { computeTopicEngagement, buildEngagementTimeline, DEFAULT_ENGAGEMENT_POLICY, dueTopics } from "../src/core/engagement.js";
+import { computeTopicEngagement, buildEngagementTimeline, DEFAULT_ENGAGEMENT_POLICY, dueTopics, engagementTimelineToMarkdown, loadEngagementPolicy } from "../src/core/engagement.js";
 import type { EngagementPolicy, LearnerState } from "../src/core/types.js";
 
 const arbEngagementPolicy: fc.Arbitrary<EngagementPolicy> = fc.record({
@@ -153,6 +156,7 @@ test("ALWAYS: buildEngagementTimeline returns valid summary", () => {
       expect(timeline.summary.totalTopics).toBe(state.coveredTopics.length);
       expect(timeline.summary.dueCount).toBeGreaterThanOrEqual(0);
       expect(timeline.summary.criticalCount).toBeGreaterThanOrEqual(0);
+      if (state.coveredTopics.length === 0) return expect(timeline.summary.averageRetention).toBeNull();
       expect(timeline.summary.averageRetention).toBeGreaterThanOrEqual(0);
       expect(timeline.summary.averageRetention).toBeLessThanOrEqual(1);
     }
@@ -219,4 +223,44 @@ test("ALWAYS: dueTopics returns subset of covered topics", () => {
       }
     }
   ));
+});
+
+// ─── review timing ─────────────────────────────────────────────────────────
+
+const DAY = 86_400_000;
+const seen = (lastSeen: string, masteryEstimate: number) => ({ slug: "tides", domain: "science" as const, lastSeen, masteryEstimate, sessionCount: 1 });
+
+test("the next review is counted from when the topic was seen, not from the clock", () => {
+  const now = new Date("2026-01-01T06:00:00.000Z");
+  expect(computeTopicEngagement(seen("2026-01-01T00:00:00.000Z", 0.2), DEFAULT_ENGAGEMENT_POLICY, now).nextReviewAt).toBe(Date.parse("2026-01-02T00:00:00.000Z"));
+});
+
+test("a date ahead of this computer's clock is not overdue", () => {
+  const now = new Date("2026-01-01T00:00:00.000Z");
+  expect(computeTopicEngagement(seen("2026-01-31T00:00:00.000Z", 0.4), DEFAULT_ENGAGEMENT_POLICY, now)).toMatchObject({ daysSinceLastSeen: 0, isDue: false, urgencyLabel: "fresh" });
+});
+
+test("ALWAYS: a topic is due exactly from its next review on", () => {
+  fc.assert(fc.property(arbCoveredTopic, arbEngagementPolicy, fc.integer({ min: 0, max: 400 * DAY }), (topic, policy, elapsed) => {
+    const now = new Date(Date.parse(topic.lastSeen) + elapsed);
+    const engagement = computeTopicEngagement(topic, policy, now);
+    const wait = engagement.nextReviewAt! - now.getTime();
+    fc.pre(Math.abs(wait) > 1_000);
+    expect(engagement.isDue).toBe(wait < 0);
+  }));
+});
+
+test("a policy file that leaves settings out, or holds impossible ones, keeps the standard ones", async () => {
+  const directory = await mkdtemp(join(tmpdir(), "keating-engagement-"));
+  try {
+    const path = join(directory, "engagement-policy.json");
+    await writeFile(path, JSON.stringify({ minReviewIntervalDays: 3, dueThreshold: 7, retentionHalfLifeDays: "long", urgencyTiers: [21, null] }));
+    expect(await loadEngagementPolicy(path)).toEqual({ ...DEFAULT_ENGAGEMENT_POLICY, minReviewIntervalDays: 3 });
+    await writeFile(path, "null");
+    expect(await loadEngagementPolicy(path)).toEqual(DEFAULT_ENGAGEMENT_POLICY);
+  } finally { await rm(directory, { recursive: true, force: true }); }
+});
+
+test("the timeline claims no retention where nothing was measured", () => {
+  expect(engagementTimelineToMarkdown(buildEngagementTimeline({ coveredTopics: [] }))).toContain("- **Average retention:** unknown");
 });

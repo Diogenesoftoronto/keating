@@ -1,17 +1,12 @@
 import { describe, expect, test } from "bun:test";
 
 import {
-  EMPTY_HEADER_STATE,
   TUI_COMMANDS,
-  activityText,
-  headerText,
+  commandRow,
   sanitizeDiagnostic,
-  showActivityRail,
   transcriptEntriesFromMessages,
-  transcriptMarkdown,
   transcriptText,
 } from "../src/tui/view-model.js";
-import { createTuiPresentationProfile } from "../src/tui/terminal-profile.js";
 
 describe("TUI view model", () => {
   test("hydrates user, assistant, artifact, and failure entries from RPC history", () => {
@@ -74,50 +69,29 @@ describe("TUI view model", () => {
     expect(result.length).toBeLessThanOrEqual(700);
   });
 
-  test("truncates transcript chrome while preserving the full response body", () => {
-    const title = "A tool response title that is much wider than the available terminal transcript";
-    const body = "This complete response must remain available even when its label is shortened.";
-    const markdown = transcriptMarkdown(
-      [{ id: "wide", kind: "tool", title, body }],
-      null,
-      createTuiPresentationProfile({ TERM: "xterm", KEATING_ASCII: "1" }),
-      36,
-    );
-    expect(markdown).toContain("…");
-    expect(markdown).not.toContain(title);
-    expect(markdown).toContain(body);
-  });
-
-  test("summarizes header state and only shows the activity rail when there is room", () => {
-    const state = { ...EMPTY_HEADER_STATE, model: "google/gemini", thinking: "high", session: "limits", busy: true };
-    const profile = createTuiPresentationProfile({ TERM: "xterm-256color", LANG: "en_CA.UTF-8" });
-    expect(headerText(state, profile)).toBe("◆ keating · limits · google/gemini · thinking high · ◐ working");
-    // Defaults go unsaid, and Pi's timestamp+UUID file names never reach the learner.
-    const idle = { ...state, thinking: "off", busy: false, session: "2026-10-01T06-04-51-076Z_01a0f610-cc04-78ba-a254-999a55c1134f" };
-    expect(headerText(idle, profile)).toBe("◆ keating · untitled · google/gemini");
-    expect(activityText([{ id: "1", kind: "tool", title: "read", body: "package.json" }], state, profile)).toContain("read");
-    expect(showActivityRail(99)).toBe(false);
-    expect(showActivityRail(100)).toBe(true);
-  });
-
   test("exposes the connected product surfaces through the command catalog", () => {
-    expect(TUI_COMMANDS.map((command) => command.id)).toEqual([
-      "onboarding",
-      "setup",
-      "sessions",
-      "library",
-      "review",
-      "courses",
-      "share",
-      "settings",
-      "debug",
-      "model",
-      "thinking",
-      "new-session",
-      "abort",
-      "retry",
-      "shell",
+    expect(TUI_COMMANDS.map(({ group, id }) => `${group} ${id}`)).toEqual([
+      "Study new-session",
+      "Study sessions",
+      "Study review",
+      "Study courses",
+      "Study library",
+      "Tutor model",
+      "Tutor thinking",
+      "Tutor abort",
+      "Tutor retry",
+      "Tutor share",
+      "Keating setup",
+      "Keating settings",
+      "Keating onboarding",
+      "Keating debug",
+      "Keating shell",
     ]);
+    // At 80 columns the palette has this much room beside the longest label.
+    for (const { description } of TUI_COMMANDS) expect(description.length).toBeLessThanOrEqual(40);
+    expect(commandRow(TUI_COMMANDS.find((command) => command.id === "sessions")!)).toEqual({
+      group: "Study", label: "Sessions", detail: "Resume, rename or fork", hint: "^S",
+    });
     expect(TUI_COMMANDS.find((command) => command.id === "setup")).toMatchObject({
       label: "Profile & setup",
       description: expect.stringContaining("name or profile image"),

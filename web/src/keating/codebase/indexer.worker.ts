@@ -1,17 +1,10 @@
 import {
-	buildChangeQuestions, buildChangeWalkthrough, buildCodebaseIndex, buildCourse, buildQuestions, buildTour, createGitHubSource, diffIndexes, RepoSourceError,
-	type ChangeWalkthrough, type CodebaseCourse, type CodebaseIndex, type CodebaseTour, type IndexProgress, type QuestionBank, type RepoChange, type RepoSource, type RepoSourceErrorDetail,
+	askOnce, buildChangeQuestions, buildChangeWalkthrough, buildCodebaseIndex, buildCourse, buildQuestions, buildTour, createRepoSource, diffIndexes, RepoSourceError,
+	type ChangeWalkthrough, type CodebaseCourse, type CodebaseIndex, type CodebaseTour, type FetchLike, type IndexProgress, type LocatedRepo, type QuestionBank, type RepoChange, type RepoChangeRequest,
+	type RepoSource, type RepoSourceErrorDetail, type RepoTarget,
 } from "../../../../shared/codebase/index.js";
 
 /** Indexes repositories off the main thread, so the page stays usable while it reads. */
-
-export interface RepoTarget {
-	owner: string;
-	repo: string;
-	ref: string | null;
-	refPath: string | null;
-	subpath: string;
-}
 
 /** An index with as much of its source as this device holds. */
 export interface CodebaseCopy {
@@ -27,9 +20,15 @@ export interface BuiltCodebase extends CodebaseCopy {
 	course: CodebaseCourse;
 	description: string | null;
 	defaultBranch: string | null;
+	/** The branch, tag or commit that was read, by its whole name; null for the default branch. */
+	ref: string | null;
+	/** The Radicle seed that answered. */
+	host?: string;
 }
 
 export interface ReviewedChange {
+	/** The repository, as it is after the change. */
+	repo: LocatedRepo;
 	change: RepoChange;
 	walkthrough: ChangeWalkthrough;
 	questions: QuestionBank;
@@ -40,22 +39,26 @@ export interface ReviewedChange {
 
 export type IndexerRequest =
 	| { kind: "index"; target: RepoTarget }
-	/** Indexes the target again and says what changed since `older`. */
+	/** Indexes the target again and says what changed since `older`, or answers null when it is still at the same commit. */
 	| { kind: "update"; target: RepoTarget; older: CodebaseCopy; tour: CodebaseTour; questions: QuestionBank }
 	/** Makes the course for a copy that has none yet, reading what it lacks of the source first. */
 	| { kind: "course"; target: RepoTarget; copy: CodebaseCopy; tour: CodebaseTour; questions: QuestionBank }
 	/** Compares the two sides of a commit or pull request. `nearby` is any index of the repository, for the files it shares. */
-	| { kind: "change"; target: RepoTarget; change: { pull: number } | { commit: string }; nearby?: CodebaseCopy; tour?: CodebaseTour; questions?: QuestionBank };
+	| { kind: "change"; target: RepoTarget; change: RepoChangeRequest; nearby?: CodebaseCopy; tour?: CodebaseTour; questions?: QuestionBank };
 
 export interface IndexerResults {
 	index: BuiltCodebase;
-	update: { codebase: BuiltCodebase; walkthrough: ChangeWalkthrough };
+	update: { codebase: BuiltCodebase; walkthrough: ChangeWalkthrough } | null;
 	course: { course: CodebaseCourse; texts: CodebaseCopy["texts"] };
 	change: ReviewedChange;
 }
 
-/** `side` tells the two indexes of a change apart. */
-export type IndexerProgress = IndexProgress & { side?: "before" | "after" };
+export interface IndexerProgress extends IndexProgress {
+	/** Tells the two indexes of a change apart. */
+	side?: "before" | "after";
+	/** Bytes that have arrived while the files are being listed. Some forges send the whole repository at that point, and only then can its files be counted. */
+	received?: number;
+}
 
 export type IndexerReply =
 	| { kind: "progress"; progress: IndexerProgress }
@@ -64,13 +67,20 @@ export type IndexerReply =
 
 /** Progress is for people: ten reports a second say as much as a thousand. */
 const REPORT_EVERY_MS = 100;
+/** A download has no end in sight to count towards, so its size is only news now and then. */
+const RECEIVED_EVERY_MS = 1000;
 /** Older versions of changed files worth fetching to show a before beside the after. */
 const MAX_BEFORE_FILES = 60;
 /** Files read to make a course for a prepared copy, the most used first. */
 const MAX_COURSE_FILES = 400;
 const FETCHES_AT_ONCE = 6;
+/** Asking for more files than this one by one is worse, for everyone, than one download of the whole repository. */
+const FEW_FILES = 6;
 
 const reply = (message: IndexerReply) => (self as unknown as Worker).postMessage(message);
+
+/** A worker does one job, so what a forge said when it began still holds when it ends. */
+const ask = askOnce((url, init) => fetch(url, init));
 
 function knownTexts(...copies: Array<CodebaseCopy | undefined>): Map<string, string> {
 	const known = new Map<string, string>();
@@ -81,25 +91,51 @@ function knownTexts(...copies: Array<CodebaseCopy | undefined>): Map<string, str
 	return known;
 }
 
-async function read(source: RepoSource, known: ReadonlyMap<string, string>, side?: "before" | "after") {
-	let last: { phase: string; at: number } | undefined;
-	const { index, files, repository, blobs } = await buildCodebaseIndex(source, {
-		known,
+interface Reading {
+	source: RepoSource;
+	onProgress(progress: IndexProgress): void;
+}
+
+/** Opens a repository, and tells the page how the reading of it goes. */
+function open(target: RepoTarget, side?: "before" | "after"): Reading {
+	let last: { progress: IndexProgress; at: number } | undefined;
+	let received = 0;
+	const tell = (progress: IndexProgress, more: Partial<IndexerProgress> = {}) => {
+		last = { progress, at: performance.now() };
+		reply({ kind: "progress", progress: { ...progress, ...more, ...(side ? { side } : {}) } });
+	};
+	const counted: FetchLike = async (url, init) => {
+		const response = await ask(url, init);
+		if (!response.body) return response;
+		const counting = new TransformStream<Uint8Array, Uint8Array>({
+			transform(part, stream) {
+				received += part.length;
+				if (last?.progress.phase === "listing" && performance.now() - last.at >= RECEIVED_EVERY_MS) tell(last.progress, { received });
+				stream.enqueue(part);
+			},
+		});
+		return new Response(response.body.pipeThrough(counting), { status: response.status, headers: response.headers });
+	};
+	return {
+		source: createRepoSource(target, { fetch: counted }),
 		onProgress(progress) {
-			const at = performance.now();
-			if (last?.phase === progress.phase && at - last.at < REPORT_EVERY_MS && progress.filesDone < progress.filesTotal) return;
-			last = { phase: progress.phase, at };
-			reply({ kind: "progress", progress: side ? { ...progress, side } : progress });
+			if (last?.progress.phase === progress.phase && performance.now() - last.at < REPORT_EVERY_MS && progress.filesDone < progress.filesTotal) return;
+			tell(progress);
 		},
-	});
+	};
+}
+
+async function read({ source, onProgress }: Reading, known: ReadonlyMap<string, string>) {
+	const { index, files, repository, blobs } = await buildCodebaseIndex(source, { known, onProgress });
 	return { index, files, repository, copy: { index, texts: [...files], blobs: Object.fromEntries(blobs) } satisfies CodebaseCopy };
 }
 
-async function build(target: RepoTarget, known: ReadonlyMap<string, string>) {
-	const { index, files, repository, copy } = await read(createGitHubSource(target), known);
+async function build(reading: Reading, known: ReadonlyMap<string, string>) {
+	const { index, files, repository, copy } = await read(reading, known);
+	const { description, defaultBranch, ref, host } = repository;
 	const tour = buildTour(index, files);
 	const questions = buildQuestions(index, files, { tour });
-	const codebase: BuiltCodebase = { ...copy, tour, questions, course: buildCourse(index, files, { tour, questions }), description: repository.description, defaultBranch: repository.defaultBranch };
+	const codebase: BuiltCodebase = { ...copy, tour, questions, course: buildCourse(index, files, { tour, questions }), description, defaultBranch, ref, ...(host ? { host } : {}) };
 	return { codebase, files };
 }
 
@@ -107,7 +143,8 @@ async function build(target: RepoTarget, known: ReadonlyMap<string, string>) {
 async function fillTexts(copy: CodebaseCopy, wanted: readonly string[], most: number, target: RepoTarget): Promise<Map<string, string>> {
 	const texts = new Map(copy.texts);
 	const missing = wanted.filter((path) => !texts.has(path)).slice(0, most);
-	const source = createGitHubSource({ owner: target.owner, repo: target.repo, ref: copy.index.repo.sha });
+	const source = createRepoSource({ ...target, ref: copy.index.repo.sha, refPath: null }, { fetch: ask });
+	if (source.bringsText && missing.length > FEW_FILES && !await source.listFiles().then(() => true, () => false)) return texts;
 	const next = async (): Promise<void> => {
 		for (let path = missing.pop(); path !== undefined; path = missing.pop()) {
 			const text = await source.readText(path).catch(() => undefined);
@@ -134,19 +171,21 @@ async function courseFor({ target, copy, tour, questions }: Extract<IndexerReque
 
 async function run(request: IndexerRequest): Promise<IndexerResults[keyof IndexerResults]> {
 	const { target } = request;
-	if (request.kind === "index") return (await build(target, new Map())).codebase;
+	if (request.kind === "index") return (await build(open(target), new Map())).codebase;
 	if (request.kind === "course") return courseFor(request);
 	if (request.kind === "update") {
-		const { codebase, files } = await build(target, knownTexts(request.older));
+		const reading = open(target);
+		if ((await reading.source.describe()).sha === request.older.index.repo.sha) return null;
+		const { codebase, files } = await build(reading, knownTexts(request.older));
 		const older = { index: request.older.index, files: await beforeTexts(request.older, codebase.index, target) };
 		return { codebase, walkthrough: buildChangeWalkthrough(older, { index: codebase.index, files }, { tour: request.tour, questions: request.questions }) };
 	}
-	const at = (sha: string) => createGitHubSource({ owner: target.owner, repo: target.repo, ref: sha, subpath: target.subpath });
-	const change = await createGitHubSource({ owner: target.owner, repo: target.repo }).readChange!(request.change);
-	const newer = await read(at(change.to), knownTexts(request.nearby), "after");
-	const older = change.from ? await read(at(change.from), knownTexts(request.nearby, newer.copy), "before") : undefined;
+	const change = await createRepoSource(target, { fetch: ask }).readChange!(request.change);
+	const newer = await read(open({ ...target, ref: change.to }, "after"), knownTexts(request.nearby));
+	const older = change.from ? await read(open({ ...target, ref: change.from }, "before"), knownTexts(request.nearby, newer.copy)) : undefined;
 	const walkthrough = buildChangeWalkthrough(older, newer, { tour: request.tour, questions: request.questions });
-	return { change, walkthrough, questions: buildChangeQuestions(older, newer, walkthrough), older: older?.copy ?? null, newer: newer.copy };
+	const { host } = newer.repository;
+	return { repo: { ...newer.index.repo, ...(host ? { host } : {}) }, change, walkthrough, questions: buildChangeQuestions(older, newer, walkthrough), older: older?.copy ?? null, newer: newer.copy };
 }
 
 self.addEventListener("message", (event: MessageEvent<IndexerRequest>) => {

@@ -1,0 +1,156 @@
+/** Why a change was made, put together from whatever was read about it. Everything here is made up. */
+import { describe, expect, test } from "bun:test";
+import type { AskedSession, HistoryCommit, HistoryDiscussion, RepoChange } from "../shared/codebase/index.js";
+import { authorsWords, isTold, tellOnce, whatWasSaid, whyChange, whyReview } from "../shared/codebase/index.js";
+
+const id = (letter: string) => letter.repeat(40);
+const commit = (letter: string, message: string, more: Partial<HistoryCommit> = {}): HistoryCommit =>
+  ({ sha: id(letter), message, author: "Mira Olsen", handle: "mira", coAuthors: [], date: "2026-03-04T10:00:00Z", parents: 1, url: `https://github.com/acme/queue/commit/${id(letter)}`, ...more });
+const session = (letter: string, prompt: string, more: Partial<AskedSession> = {}): AskedSession =>
+  ({ id: `a3b2c4d5e6f7-${letter}`, commit: id(letter), date: "2026-03-04T09:00:00Z", prompts: [prompt], agent: "Claude Code", url: "https://raw.githubusercontent.com/acme/queue/x/0/prompt.txt", files: [], ...more });
+const discussion = (kind: "issue" | "pull", number: number, title: string, body: string, author: string): HistoryDiscussion =>
+  ({ kind, number, title, body, author, url: `https://github.com/acme/queue/${kind === "pull" ? "pull" : "issues"}/${number}`, openedAt: "2026-03-01T08:00:00Z", closedAt: "2026-03-05T08:00:00Z", state: kind === "pull" ? "merged" : "closed", labels: [], comments: 2, support: 1 });
+
+const REQUEST = "Retry a job three times before giving up, because one lost connection should not lose the whole order.";
+const RETRIES = commit("a", "Retry failed jobs\n\nA job that failed once was dropped without a word, because the worker swallowed the error.");
+const ISSUE = discussion("issue", 12, "Orders vanish when the database restarts", "We lost four orders last night. When the database restarts, every job that is running fails and is never tried again.", "tomas");
+const PULL = discussion("pull", 14, "Retry failed jobs", "Jobs are tried three times now, so that a short outage does not lose any of them.\n\nFixes #12", "mira");
+
+describe("why one change was made", () => {
+  test("puts what was asked for before what the commit says, and keeps the two apart", () => {
+    const change = whyChange(RETRIES, { sessions: [session("a", REQUEST), session("b", "Something about another commit.")] });
+    expect(change).toMatchObject({ title: "Retry failed jobs", isRoutine: false, also: [] });
+    expect(change.asked).toEqual([{ text: REQUEST, source: "session:a3b2c4d5e6f7-a" }]);
+    const said = whatWasSaid(change);
+    expect(said.map(({ label }) => label)).toEqual(["What was asked for", "The commit message says"]);
+    expect(said[0]!.source).toMatchObject({ kind: "session", title: "Asked of Claude Code", by: null, date: "2026-03-04T09:00:00.000Z" });
+    expect(said[1]!.quotes[0]!.text).toContain("because the worker swallowed the error");
+    expect(said[1]!.source).toMatchObject({ kind: "commit", by: "Mira Olsen", url: RETRIES.url, date: "2026-03-04T10:00:00.000Z" });
+    expect(isTold(change)).toBe(true);
+  });
+
+  test("a session counts for a file only when it changed that file, or does not say what it changed", () => {
+    const evidence = { sessions: [session("a", REQUEST, { files: ["src/worker.ts"] })] };
+    expect(whyChange(RETRIES, evidence, "src/worker.ts").asked.length).toBe(1);
+    expect(whyChange(RETRIES, evidence, "README.md").asked).toEqual([]);
+    expect(whyChange(RETRIES, { sessions: [session("a", REQUEST)] }, "README.md").asked.length).toBe(1);
+  });
+
+  test("the words of the pull request come next, and the issue it answers is told as the problem", () => {
+    const change = whyChange(RETRIES, { sessions: [session("a", REQUEST)], discussion: { pull: PULL, issues: [ISSUE] } });
+    const labels = whatWasSaid(change).map(({ label }) => label);
+    expect(labels[0]).toBe("What was asked for");
+    expect(labels.at(-1)).toBe("The problem it answers");
+    expect(labels).toContain("The pull request says");
+    expect(whatWasSaid(change, { problemFirst: true, proposal: "patch" }).map(({ label }) => label).slice(0, 3)).toEqual(["The problem it answers", "What was asked for", "The patch says"]);
+    const problem = whatWasSaid(change, { problemFirst: true })[0]!;
+    expect(problem.source).toMatchObject({ kind: "issue", title: ISSUE.title, by: "tomas", url: ISSUE.url });
+    expect(ISSUE.body).toContain(problem.quotes[0]!.text);
+  });
+
+  test("nothing said is not made up: what remains is a guess, and it does not count as told", () => {
+    const quiet = commit("c", "Fix worker loop", { files: [{ path: "src/worker.ts", additions: 4, deletions: 2 }] });
+    const change = whyChange(quiet);
+    expect(change.reasons).toMatchObject([{ basis: "inferred", quotes: [] }]);
+    expect(isTold(change)).toBe(false);
+    expect(whatWasSaid(change)).toEqual([]);
+    // Whoever asked has said it, so there is nothing to guess.
+    expect(whyChange(quiet, { sessions: [session("c", REQUEST)] }).reasons).toEqual([]);
+  });
+
+  test("a title that holds the whole reason is not shown a second time as a quote", () => {
+    const change = whyChange(commit("d", "fix: close idle sockets so that the server does not run out of them (#31)"));
+    expect(isTold(change)).toBe(true);
+    expect(whatWasSaid(change)).toEqual([]);
+    expect(whyChange(commit("d", "")).title).toBe(id("d").slice(0, 7));
+  });
+
+  test("e-mail addresses and keys in a request do not get through", () => {
+    // The reader has cleaned it already; nothing here may bring the raw text back.
+    const change = whyChange(commit("e", "Send receipts\n\nSo that the shop can find them, write to [address removed].\n\nSigned-off-by: Mira Olsen <mira@example.org>"));
+    expect(JSON.stringify({ said: whatWasSaid(change), sources: change.sources })).not.toContain("example.org");
+  });
+});
+
+describe("a list of changes", () => {
+  const commits = [
+    commit("a", "Retry failed jobs"),
+    commit("b", "Count the retries"),
+    commit("c", "Log each retry\n\nNobody could see that a job was failing, because only the last error was written down."),
+    commit("d", "Give up after an hour"),
+  ];
+
+  test("a request that led to several changes is told once, with the others it led to", () => {
+    const asked = commits.slice(0, 3).map((one, at) => whyChange(one, { sessions: [session("abc"[at]!, REQUEST)] }));
+    const before = JSON.stringify(asked);
+    const changes = tellOnce([...asked, whyChange(commits[3]!)]);
+    expect(changes.map(({ title }) => title)).toEqual(["Retry failed jobs", "Log each retry", "Give up after an hour"]);
+    expect(changes[0]!.also.map(({ sha }) => sha)).toEqual([id("b")]);
+    // It has words of its own, so it stays, without the request that was told already.
+    expect(changes[1]!.asked).toEqual([]);
+    expect(whatWasSaid(changes[1]!).map(({ label }) => label)).toEqual(["The commit message says"]);
+    expect(JSON.stringify(asked)).toBe(before);
+  });
+
+  test("keeps every change in order when nothing was asked", () => {
+    expect(tellOnce(commits.map((one) => whyChange(one))).map(({ commit: { sha } }) => sha)).toEqual(commits.map(({ sha }) => sha));
+  });
+});
+
+describe("a change that is open for review", () => {
+  const files: RepoChange["files"] = [{ path: "src/worker.ts", status: "modified", additions: 20, deletions: 3 }, { path: "test/worker.test.ts", status: "added", additions: 30, deletions: 0 }];
+  const change: RepoChange = {
+    kind: "pull", number: 14, title: PULL.title, body: PULL.body, author: "mira", date: "2026-03-05T08:00:00Z", url: PULL.url, state: "merged", from: id("0"), to: id("a"), files,
+    commits: [commit("b", "Try three times"), commit("a", "Say when a job gives up\n\nThe shop could not tell a slow order from a lost one, because both looked the same.")],
+  };
+
+  test("a pull request says what its author wrote, and what was asked for behind any of its commits", () => {
+    const why = whyReview(change, { sessions: [session("b", REQUEST)], discussion: { pull: null, issues: [ISSUE] } });
+    expect(why).toMatchObject({ title: "Retry failed jobs", commit: { sha: id("a"), author: "mira" } });
+    expect(why.asked[0]!.text).toBe(REQUEST);
+    const said = whatWasSaid(why, { problemFirst: true });
+    expect(said.map(({ label }) => label).slice(0, 3)).toEqual(["The problem it answers", "What was asked for", "The pull request says"]);
+    expect(said[2]!.source).toMatchObject({ id: "pull:14", by: "mira", state: "merged", url: PULL.url });
+    // Whatever is quoted from a commit was written in that commit, its last one included.
+    const quoted = why.sources.filter(({ kind }) => kind === "commit").map(({ id }) => id);
+    for (const source of quoted) expect(change.commits!.map(({ sha }) => `commit:${sha}`)).toContain(source);
+  });
+
+  test("the last commit of a pull request is heard when nothing else says why", () => {
+    const why = whyReview({ ...change, body: null });
+    expect(why.reasons[0]!.quotes[0]).toEqual({ text: "The shop could not tell a slow order from a lost one, because both looked the same.", source: `commit:${id("a")}` });
+  });
+
+  test("a commit speaks for itself, with the name its host gave it when there is one", () => {
+    const itself: RepoChange = { ...change, kind: "commit", number: null, title: "Retry failed jobs", body: RETRIES.message.split("\n\n")[1]!, state: null, commits: [RETRIES] };
+    expect(whatWasSaid(whyReview(itself))).toMatchObject([{ label: "The commit message says", source: { id: `commit:${id("a")}`, by: "Mira Olsen" } }]);
+    const { commits: _, ...elsewhere } = itself;
+    expect(whatWasSaid(whyReview(elsewhere))).toMatchObject([{ label: "The commit message says", source: { by: "mira", url: PULL.url } }]);
+  });
+
+  test("on another forge a change has a name instead of a number, and what it is called follows the forge", () => {
+    const why = whyReview({ ...change, number: "e5f0c1d", state: "open", commits: undefined });
+    expect(whatWasSaid(why, { proposal: "patch" })).toMatchObject([{ label: "The patch says", source: { id: "pull:e5f0c1d", state: "open" } }]);
+  });
+
+  test("without a word from anyone, its own files are what a guess rests on", () => {
+    const why = whyReview({ ...change, title: "Add a retry limit", body: null, commits: undefined });
+    expect(isTold(why)).toBe(false);
+    expect(why.reasons).toMatchObject([{ basis: "inferred", kind: "need" }]);
+    expect(why.reasons[0]!.text).toContain("50 lines in two files");
+  });
+
+  test("what the author wrote is shown whole, without the lines that are for programs", () => {
+    const words = "Retry three times.\n\nNote: the limit is read once.\nFixes: #12";
+    expect(authorsWords(`${words}\n\nSigned-off-by: Mira Olsen <mira@example.org>\nEntire-Checkpoint: a3b2c4d5e6f7\nCo-authored-by: Tomas\n  <tomas@example.org>\n`)).toBe(words);
+    expect(authorsWords("Change-Id: I0123\n")).toBe("");
+    expect(authorsWords(null)).toBe("");
+    expect(authorsWords("Ask me at mira@example.org\r\nabout it")).toBe("Ask me at [address removed]\nabout it");
+    // Never slow, whatever a stranger writes.
+    const started = performance.now();
+    authorsWords(`${"A-b: c\n".repeat(3000)}end`);
+    authorsWords(`${"A-".repeat(12_000)}`);
+    authorsWords(`${"\n ".repeat(12_000)}x`);
+    expect(performance.now() - started).toBeLessThan(400);
+  });
+});

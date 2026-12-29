@@ -1,7 +1,4 @@
 import { describe, expect, test } from "bun:test";
-import { MarkdownRenderable, SyntaxStyle } from "@opentui/core";
-import { createTestRenderer } from "@opentui/core/testing";
-import { MARKDOWN_PARITY_FIXTURE } from "@keating/learner-contracts";
 
 import { TuiPromptRecovery } from "../src/tui/prompt-recovery.js";
 import {
@@ -9,15 +6,10 @@ import {
   detectTerminalColorMode,
   detectTerminalGlyphMode,
   detectTerminalTheme,
-  terminalLayoutProfile,
 } from "../src/tui/terminal-profile.js";
-import {
-  TUI_COMMANDS,
-  prepareTerminalMarkdown,
-  transcriptMarkdown,
-} from "../src/tui/view-model.js";
+import { TUI_COMMANDS } from "../src/tui/view-model.js";
 
-describe("OpenTUI terminal capability and layout profiles", () => {
+describe("OpenTUI terminal capability profiles", () => {
   test("detects truecolor, indexed, basic, no-color, Unicode, and ASCII deterministically", () => {
     expect(detectTerminalColorMode({ COLORTERM: "truecolor", TERM: "xterm-256color" })).toBe("truecolor");
     expect(detectTerminalColorMode({ TERM: "xterm-256color" })).toBe("ansi256");
@@ -30,83 +22,12 @@ describe("OpenTUI terminal capability and layout profiles", () => {
     expect(detectTerminalTheme({ COLORFGBG: "0;15" })).toBe("light");
   });
 
-  test("projects exact 80x24, 100x30, and 140x40 layouts without color-only meaning", () => {
-    expect(terminalLayoutProfile(80, 24)).toMatchObject({
-      size: "compact", showActivityRail: false, shellPadding: 0, compactStatus: true,
-    });
-    expect(terminalLayoutProfile(100, 30)).toMatchObject({
-      size: "regular", showActivityRail: true, activityRailWidth: 26, transcriptTableStyle: "columns",
-    });
-    expect(terminalLayoutProfile(140, 40)).toMatchObject({
-      size: "wide", showActivityRail: true, activityRailWidth: 32, transcriptTableStyle: "grid",
-    });
+  test("gives every state a glyph and a word besides its colour", () => {
     const profile = createTuiPresentationProfile({ TERM: "xterm", NO_COLOR: "", KEATING_ASCII: "1" });
     expect(profile.design.colorMode).toBe("none");
     expect(profile.design.glyphMode).toBe("ascii");
     expect(profile.design.states.error).toMatchObject({ glyph: "X", label: "Error", color: undefined });
     expect(profile.marks).toMatchObject({ assistant: "K", tool: "->", error: "X" });
-  });
-});
-
-describe("OpenTUI semantic Markdown", () => {
-  test("preserves the shared fixture while labeling terminal-only extensions and targets", () => {
-    const output = prepareTerminalMarkdown(MARKDOWN_PARITY_FIXTURE);
-    expect(output).toContain("**Spoiler (revealed in terminal):** a hidden retrieval cue");
-    expect(output).toContain("Math `p(x|y)` (TeX source: `$p(x|y)$`)");
-    expect(output).toContain("Display math — readable TeX source");
-    expect(output).toContain("Mermaid source is preserved above");
-    expect(output).toContain("Link target — a source: https://example.com/source");
-    expect(output).toContain("Image target — a diagram: https://example.com/diagram.png");
-    expect(output).toContain("```typescript");
-  });
-
-  test("renders the real shared fixture through OpenTUI MarkdownRenderable at 80 columns", async () => {
-    const setup = await createTestRenderer({ width: 80, height: 24, exitOnCtrlC: false });
-    const syntaxStyle = SyntaxStyle.fromStyles({
-      default: {},
-      "markup.heading": { bold: true },
-      "markup.heading.1": { bold: true },
-      "markup.heading.2": { bold: true },
-      "markup.strong": { bold: true },
-      "markup.italic": { italic: true },
-      "markup.strikethrough": { dim: true },
-      "markup.link": { underline: true },
-      "markup.link.label": { underline: true },
-      "markup.link.url": { underline: true },
-    });
-    try {
-      const profile = createTuiPresentationProfile({ TERM: "xterm", NO_COLOR: "", KEATING_ASCII: "1" });
-      const content = transcriptMarkdown([{
-        id: "fixture",
-        kind: "assistant",
-        title: "Keating",
-        body: MARKDOWN_PARITY_FIXTURE,
-      }], null, profile);
-      const markdown = new MarkdownRenderable(setup.renderer, {
-        id: "terminal-markdown-fixture",
-        content,
-        syntaxStyle,
-        conceal: true,
-        concealCode: false,
-        width: 80,
-        height: 24,
-        tableOptions: { style: "columns", widthMode: "full", wrapMode: "word", borders: false },
-      });
-      setup.renderer.root.add(markdown);
-      await setup.flush();
-      const frame = setup.captureCharFrame();
-      expect(frame).toContain("Construct");
-      expect(frame).toContain("Expected behavior");
-      expect(frame).toContain("semantic native rendering");
-      expect(frame).toContain("export function posterior");
-      expect(frame).toContain("flowchart LR");
-      expect(frame).not.toContain("| Construct | Expected behavior |");
-      expect(frame).not.toContain("```typescript");
-      expect(frame).not.toContain("```mermaid");
-    } finally {
-      setup.renderer.destroy();
-      syntaxStyle.destroy();
-    }
   });
 });
 

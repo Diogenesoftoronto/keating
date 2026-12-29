@@ -6,10 +6,13 @@ import { join } from "node:path";
 
 import { computeRealOutcomeScore, type ScoreableLearnerOutcome } from "../shared/pedagogy/benchmark-real.js";
 import { benchmarkToMarkdown, extractHarnessOutcomes, runBenchmarkSuite } from "../src/core/benchmark.js";
-import { loadLearnerState, recordFeedback, recordQuizResult } from "../src/core/learner-state.js";
+import { loadLearnerState, recordFeedback, recordQuizResult, updateLearnerState } from "../src/core/learner-state.js";
 import { learnerStatePath } from "../src/core/paths.js";
 import { DEFAULT_POLICY, DEFAULT_WEIGHTS } from "../src/core/policy.js";
+import { benchPolicyArtifact } from "../src/core/project.js";
 import { resolveTopic } from "../src/core/topics.js";
+import { selfEvaluationTools } from "../src/pi/hyper-teacher/tools/self-evaluation.js";
+import { setActiveCtx } from "../src/pi/hyper-teacher/tools/shared.js";
 import { arbPolicy, arbWeights } from "./helpers.js";
 
 const topic = resolveTopic("derivative");
@@ -113,6 +116,18 @@ describe("retrospective benchmark measurement integrity", () => {
     expect(result.trace.dataSource).toBe("no-learner-feedback");
     expect(result.weakestTopic).toBe("n/a");
     expect(benchmarkToMarkdown(result)).toContain("Overall descriptive score: unknown");
+  });
+
+  test("a benchmark with nothing to score reports an unknown score, not zero", async () => {
+    const { cwd } = await workspace();
+    expect((await benchPolicyArtifact(cwd)).overallScore).toBeNull();
+    setActiveCtx({ cwd });
+    try {
+      const reply = await selfEvaluationTools.find((tool) => tool.name === "bench")!.execute("call", {}, undefined, undefined, { cwd });
+      expect(JSON.stringify(reply.content)).toContain("Overall Score: unknown");
+    } finally { setActiveCtx(null); }
+    await updateLearnerState(learnerStatePath(cwd), (state) => recordQuizResult(state, topic.slug, 0, 5));
+    expect((await benchPolicyArtifact(cwd)).overallScore).toBe(0);
   });
 
   test("internal synthetic simulation remains explicitly separate", async () => {

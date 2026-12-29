@@ -1,8 +1,10 @@
 import { createHash, randomUUID } from "node:crypto";
 import { toolResultCard } from "../core/cards.js";
 import type { KeatingPiModel } from "../runtime/pty-rpc-client.js";
+import { actionCelebration, gradedQuizCelebration, type Celebration } from "./celebration.js";
 import {
   messageText,
+  NO_MODEL,
   sanitizeDiagnostic,
   transcriptEntriesFromMessages,
   type TranscriptEntry,
@@ -55,6 +57,8 @@ export interface HostSurface {
   setTitle(title: string): void;
   /** Present the active canonical document and its keyboard-addressable controls. */
   setUiDocument(document: UiDocument | null, controls: readonly UiDocumentControl[]): void;
+  /** The learner has got something done. The transcript says so too, so a host may leave this out. */
+  celebrate?(earned: Celebration): void;
   /** Resolve with the chosen option string, or undefined when cancelled. */
   presentSelect(title: string, options: string[]): Promise<string | undefined>;
   /** Resolve with the decision, or undefined when cancelled. */
@@ -99,6 +103,8 @@ export interface HostControllerOptions {
    */
   uiActionDispatcher?: UiActionDispatcher;
   restoreUiDocument?: (document: UiDocument) => Promise<UiDocument>;
+  /** How the words of a question or a card are printed, which the tutor writes in Markdown. */
+  words?: (text: string) => string;
 }
 
 export interface HostClientLike {
@@ -119,6 +125,16 @@ export interface HostClientLike {
   getForkMessages?(): Promise<Array<{ entryId: string; text: string }>>;
   fork?(entryId: string): Promise<{ text: string; cancelled: boolean }>;
   abort?(): Promise<void>;
+}
+
+/** The part of Pi's session state the header shows. */
+interface PiSessionState {
+  model?: { provider?: string; id?: string };
+  thinkingLevel?: string;
+  sessionName?: string;
+  sessionId?: string;
+  sessionFile?: string;
+  isStreaming?: boolean;
 }
 
 interface UiRequestEvent {
@@ -151,9 +167,25 @@ function briefArgs(args: unknown): string {
   return entries.join(", ");
 }
 
+/** The quiz tool asks through Pi's own dialogs, with the level of each question before it. */
+const QUIZ_QUESTION = /^\[(recall|comprehension|application|analysis|transfer)\] ([^]+)$/;
 
-
-
+/** A question, a quiz or a deck as it is printed. Ids and answers stay as they are, since they go back to the tutor. */
+function worded(node: UiDocumentNode, words: (text: string) => string): UiDocumentNode {
+  const question = <Question extends UiQuestion>(asked: Question): Question => ({
+    ...asked,
+    prompt: words(asked.prompt),
+    ...(asked.hint ? { hint: words(asked.hint) } : {}),
+    ...(asked.choices ? { choices: asked.choices.map((choice) => ({ ...choice, label: words(choice.label) })) } : {}),
+  });
+  switch (node.type) {
+    case "question": return question(node);
+    case "question-group": return { ...node, questions: node.questions.map(question) };
+    case "quiz": return { ...node, questions: node.questions.map(question) };
+    case "deck": return { ...node, cards: node.cards.map((card) => ({ ...card, front: words(card.front), back: words(card.back) })) };
+    default: return node;
+  }
+}
 
 export class HostController {
   private client: HostClientLike;
@@ -173,12 +205,14 @@ export class HostController {
   private currentSessionPath: string | undefined;
   private readonly uiActionDispatcher?: UiActionDispatcher;
   private readonly restoreUiDocument?: (document: UiDocument) => Promise<UiDocument>;
+  private readonly words: (text: string) => string;
 
   constructor(client: HostClientLike, surface: HostSurface, options: HostControllerOptions = {}) {
     this.client = client;
     this.surface = surface;
     this.uiActionDispatcher = options.uiActionDispatcher;
     this.restoreUiDocument = options.restoreUiDocument;
+    this.words = options.words ?? ((text) => text);
     this.quizOptions = options;
   }
 
@@ -202,7 +236,7 @@ export class HostController {
   private async reloadSession(clearDocument: boolean): Promise<void> {
     const [messages, state] = await Promise.allSettled([
       this.client.getMessages?.() ?? Promise.resolve([]),
-      this.client.getState?.() ?? Promise.resolve(undefined),
+      this.readSessionState(),
     ]);
     this.surface.setStreaming(null);
     if (clearDocument) this.clearActiveDocument();
@@ -235,8 +269,8 @@ export class HostController {
     } else {
       this.appendError("Session history unavailable", messages.reason);
     }
-    if (state.status === "fulfilled" && state.value) this.applySessionState(state.value);
-    else if (state.status === "rejected") this.appendError("Session state unavailable", state.reason);
+    if (state.status === "fulfilled") this.applySessionState(state.value);
+    else this.appendError("Session state unavailable", state.reason);
   }
 
   private clearActiveDocument(): void {
@@ -259,18 +293,30 @@ export class HostController {
     this.append("error", title, sanitizeDiagnostic(error) || "No diagnostic was provided.");
   }
 
-  private applySessionState(raw: unknown): void {
-    const state = raw as {
-      model?: { provider?: string; id?: string };
-      thinkingLevel?: string;
-      sessionName?: string;
-      sessionId?: string;
-      sessionFile?: string;
-      isStreaming?: boolean;
-    };
+  private celebrate(earned: Celebration | null): void {
+    if (earned) this.surface.celebrate?.(earned);
+  }
+
+  /**
+   * What Pi says about the session. It names the model it was started with even
+   * when no provider is connected for it; such a model cannot answer, and is
+   * left out.
+   */
+  private async readSessionState(): Promise<PiSessionState | undefined> {
+    const [reported, models] = await Promise.all([
+      this.client.getState?.(),
+      this.client.getAvailableModels?.().catch(() => undefined),
+    ]);
+    const state = reported as PiSessionState | undefined;
+    if (!state || !models || models.some(({ provider }) => provider === state.model?.provider)) return state;
+    return { ...state, model: undefined };
+  }
+
+  private applySessionState(state: PiSessionState | undefined): void {
+    if (!state) return;
     const provider = state.model?.provider;
     const modelId = state.model?.id;
-    const model = [provider, modelId].filter(Boolean).join("/") || "model unavailable";
+    const model = [provider, modelId].filter(Boolean).join("/") || NO_MODEL;
     const sessionFileName = state.sessionFile?.split(/[\\/]/).at(-1)?.replace(/\.jsonl$/, "");
     this.currentSessionPath = state.sessionFile;
     this.surface.setHeaderState({
@@ -337,7 +383,7 @@ export class HostController {
       this.clearActiveDocument();
       this.surface.setHeaderState({ session: "new session", busy: false });
       this.append("notice", "Fresh session", "Ready for a new learning goal.");
-      if (this.client.getState) this.applySessionState(await this.client.getState());
+      this.applySessionState(await this.readSessionState());
     } catch (error) {
       this.appendError("Could not start a new session", error);
     }
@@ -377,7 +423,7 @@ export class HostController {
     }
     try {
       await this.client.setSessionName(nextName);
-      if (this.client.getState) this.applySessionState(await this.client.getState());
+      this.applySessionState(await this.readSessionState());
       this.append("notice", "Session renamed", nextName);
       return true;
     } catch (error) {
@@ -504,6 +550,7 @@ export class HostController {
           this.append("error", `${toolName} failed`, MISSING_TOOL_RESULT_MESSAGE);
           return;
         }
+        this.celebrate(gradedQuizCelebration(toolName, result));
         if (carriesUiDocument(toolName, result)) {
           const adapted = adaptToolResultToUiDocument(toolName, result);
           if (adapted.ok) {
@@ -598,6 +645,7 @@ export class HostController {
       // A delayed response must not replace a newly selected session/document.
       if (this.activeDocument !== document) return;
       this.applyUiActionResult(action, result);
+      if (result.status === "completed") this.celebrate(actionCelebration(action, document));
     } catch (error) {
       if (this.activeDocument !== document) return;
       this.lastUndeliveredAction = action;
@@ -651,7 +699,7 @@ export class HostController {
       }, "Replays the exact saved action and idempotency key."));
     }
     if (document.lifecycle !== "ready") return controls;
-    for (const node of document.nodes) controls.push(...this.nodeControls(document, node));
+    for (const node of document.nodes) controls.push(...this.nodeControls(document, worded(node, this.words)));
     return controls;
   }
 
@@ -806,12 +854,12 @@ export class HostController {
     for (const item of question.items ?? []) {
       const choices = question.kind === "matching" && question.uniqueMatches !== false
         ? question.choices?.filter((choice) => !rows.some((row) => row.optionId === choice.id)) : question.choices;
-      const options = await this.selectQuestionChoices({ ...question, kind: "choice", multiSelect: false, choices }, `${question.prompt}: ${item}`);
+      const options = await this.selectQuestionChoices({ ...question, kind: "choice", multiSelect: false, choices }, `${question.prompt}: ${this.words(item)}`);
       if (!options?.[0]) return undefined;
       let reason: string | undefined;
       if (question.requireReasons) {
         do {
-          reason = await this.surface.presentInput(`Reason for ${item}`);
+          reason = await this.surface.presentInput(`Reason for ${this.words(item)}`);
           if (reason === undefined) return undefined;
         } while (!reason.trim());
       }
@@ -1007,12 +1055,17 @@ export class HostController {
   }
 
   private async presentDialog(request: UiRequestEvent & { id: string }): Promise<void> {
-    const title = request.title ?? "";
+    const [, level = "", question] = QUIZ_QUESTION.exec(request.title ?? "") ?? [];
+    // Any other dialog may be asking leave to run a command, which has to be read to the letter.
+    const words = question ? this.words : (text: string) => text;
+    const title = question ? `${level[0]!.toUpperCase()}${level.slice(1)}\n${words(question)}` : request.title ?? "";
     try {
       switch (request.method) {
         case "select": {
-          const value = await this.surface.presentSelect(title, request.options ?? []);
-          await this.sendUiResponse(request.id, value === undefined ? { cancelled: true } : { value });
+          const options = request.options ?? [];
+          const printed = options.map(words);
+          const chosen = await this.surface.presentSelect(title, printed);
+          await this.sendUiResponse(request.id, chosen === undefined ? { cancelled: true } : { value: options[printed.indexOf(chosen)] ?? chosen });
           return;
         }
         case "confirm": {

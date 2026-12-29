@@ -7,7 +7,7 @@ import { reviewMemoryCandidates, type MemoryAdmissionCandidate } from "../../pac
 import type { CalibrationTable } from "../../packages/learner-contracts/src/judgement/projections.js";
 import type { JudgementCaller } from "../../packages/learner-contracts/src/judgement/contracts.js";
 import { completeSentences } from "../../packages/learner-contracts/src/needle-index.js";
-import { admitJudgedLearnerMemory, learnerMemoryDigest, loadLearnerMemory, type LearnerMemorySession } from "../core/learner-memory.js";
+import { admitJudgedLearnerMemory, learnerBranchMessage, learnerMemoryDigest, loadLearnerMemory, type LearnerMemorySession } from "../core/learner-memory.js";
 import { configDir, learnerMemoryPath, stateDir } from "../core/paths.js";
 import type { NeedleMemoryResult } from "../retrieval/needle-memory.js";
 import { loadNeedleConfig, needleModelIdentity } from "../retrieval/needle-runtime.js";
@@ -42,15 +42,9 @@ export interface CliMemoryAdmissionOptions {
 function sessionSource(session: LearnerMemorySession, limit = Infinity) {
   const id = session.getSessionId();
   if (typeof id !== "string" || !id || id.length > 200) throw new Error("source-invalid");
-  const messages = (session.getBranch() as readonly { type?: string; id?: unknown; message?: { role?: string; content?: unknown } }[])
-    .filter(entry => entry.type === "message" && entry.message?.role === "user").slice(-limit).map(entry => {
-      const content = entry.message!.content;
-      const text = typeof content === "string" ? content : Array.isArray(content)
-        ? content.filter(part => part?.type === "text" && typeof part.text === "string").map(part => part.text).join("\n") : "";
-      if (typeof entry.id !== "string" || !entry.id || entry.id.length > 200 || text.length > 1_000_000) throw new Error("source-invalid");
-      return { id: entry.id, text };
-    });
-  if (new Set(messages.map(message => message.id)).size !== messages.length) throw new Error("source-invalid");
+  const messages = session.getBranch().flatMap(entry => learnerBranchMessage(entry) ?? []).slice(-limit);
+  if (messages.some(({ id, text }) => !id || id.length > 200 || text.length > 1_000_000)
+    || new Set(messages.map(message => message.id)).size !== messages.length) throw new Error("source-invalid");
   return { id, messages };
 }
 
@@ -120,10 +114,12 @@ export function createCliMemoryAdmissionController(workspace: string, options: C
           || !Number.isSafeInteger(p.start) || !Number.isSafeInteger(p.end) || p.start < 0
           || p.end - p.start !== proposal.evidence.length || message.text.slice(p.start, p.end) !== proposal.evidence
           || proposal.evidence.length < 3 || proposal.evidence.length > 240) continue;
+        const words = message.words.find(range => p.start >= range.start && p.end <= range.end);
+        if (!words) continue;
         // A fragment can lose the "not" of its sentence, so review and save the whole of what it was taken from.
-        const sentences = completeSentences(message.text).filter(row => row.start < p.end && row.end > p.start);
+        const sentences = completeSentences(message.text.slice(words.start, words.end)).filter(row => words.start + row.start < p.end && words.start + row.end > p.start);
         if (!sentences.length) continue;
-        const start = sentences[0]!.start, end = sentences.at(-1)!.end, evidence = message.text.slice(start, end);
+        const start = words.start + sentences[0]!.start, end = words.start + sentences.at(-1)!.end, evidence = message.text.slice(start, end);
         if (evidence.length > 240) continue;
         quoted.set(p.messageId, message.text);
         const id = hash(JSON.stringify([source.id, p.messageId, start, end, hash(evidence)]));

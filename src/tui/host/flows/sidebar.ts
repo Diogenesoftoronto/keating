@@ -1,17 +1,17 @@
 /**
- * Side-panel wiring: builds the layered sidebar, keeps its session list fresh
- * (latest refresh wins), routes navigation entries to commands, resumes a
- * session on activation, and toggles the panel. The panel is mounted at the
- * front of the workspace row.
+ * Side-panel wiring: builds the panel, keeps its session list fresh (latest
+ * refresh wins), routes navigation entries to commands, resumes a session on
+ * activation, and toggles the panel. The panel is mounted at the front of the
+ * shell, beside the page, so dialogs and the composer keep clear of it.
  */
-import { RGBA, type Renderable } from "@opentui/core";
+import type { Renderable } from "@opentui/core";
+import { sidePanelFits } from "../../page.js";
 import { createSacredSidebar, type SacredSidebarNavigationItem } from "../../sacred-sidebar.js";
-import { sessionTreeOption, tuiSessionTreeRows } from "../../session-browser.js";
+import { sessionTreeRow, tuiSessionTreeRows } from "../../session-browser.js";
 import { TUI_COMMANDS } from "../../view-model.js";
-import type { HostContext, HostSidebarControl } from "../context.js";
-import { terminalCanShowSidebar } from "../shell.js";
+import type { HostSidebarControl } from "../context.js";
 import { runCommand, type CommandDeps } from "./commands.js";
-import { showCommandPalette, type PickerDeps } from "./pickers.js";
+import { showCommandPalette } from "./pickers.js";
 
 /** Hints are the real leader keys; Profile has none, so it shows none. */
 export const SIDEBAR_NAVIGATION: readonly SacredSidebarNavigationItem[] = [
@@ -24,9 +24,9 @@ export const SIDEBAR_NAVIGATION: readonly SacredSidebarNavigationItem[] = [
   { id: "setup", label: "Profile" },
 ];
 
-export type SidebarDeps = CommandDeps & PickerDeps & Pick<HostContext, "theme">;
+export type SidebarDeps = CommandDeps;
 
-/** Where the panel mounts; the shell's workspace box satisfies this. */
+/** Where the panel mounts; the shell's outermost box satisfies this. */
 export interface SidebarMount {
   add(child: Renderable, index: number): unknown;
 }
@@ -38,20 +38,12 @@ export interface SidebarMount {
  */
 export function createSidebarControl(deps: SidebarDeps, mount: SidebarMount): HostSidebarControl {
   const { controller, listSessions, renderer, state, theme, cwd } = deps;
-  const { appendEntry, status, statusLine, synchronizeFocusArea, setFocusArea, renderTranscript } = deps.view;
-  const presentationProfile = theme.profile;
-  const { textColor, mutedColor, accentColor, borderColor, sidebarSurfaceColor } = theme;
+  const { appendEntry, status, statusLine, synchronizeFocusArea, setFocusArea, updateResponsiveLayout } = deps.view;
   let sessionRequest = 0;
 
   const paintSessions = () => {
-    const sidebar = state.sidebar;
-    if (!sidebar) return;
-    const displayWidth = sidebar.sessionTextWidth;
-    sidebar.setSessions(state.sidebarSessionTree.map((row) => ({
-      display: sessionTreeOption(row, new Date(), "unicode", displayWidth),
-      asciiDisplay: sessionTreeOption(row, new Date(), "ascii", displayWidth),
-      value: row.item.path,
-    })));
+    const now = new Date();
+    state.sidebar?.setSessions(state.sidebarSessionTree.map((row) => ({ row: sessionTreeRow(row, now), value: row.item.path })));
   };
   const refreshSessions = async () => {
     const request = ++sessionRequest;
@@ -97,30 +89,15 @@ export function createSidebarControl(deps: SidebarDeps, mount: SidebarMount): Ho
     })();
   };
 
-  const sidebar = createSacredSidebar(renderer, {
+  const sidebar = createSacredSidebar<string>(renderer, {
     id: "keating-open-tui-sacred-sidebar",
+    theme,
     width: state.sidebarWidth,
     minWidth: 20,
     maxWidth: 44,
-    height: "100%",
-    glyphMode: presentationProfile.design.glyphMode,
-    surface: sidebarSurfaceColor,
-    colors: {
-      text: textColor ?? RGBA.defaultForeground(),
-      muted: mutedColor ?? RGBA.defaultForeground(),
-      accent: accentColor ?? RGBA.defaultForeground(),
-      border: borderColor ?? RGBA.defaultForeground(),
-      focus: accentColor ?? RGBA.defaultForeground(),
-      selection: accentColor ?? RGBA.defaultForeground(),
-      onSelection: sidebarSurfaceColor,
-    },
-    identity: { label: state.tuiProfile.displayName },
+    identity: state.tuiProfile.displayName,
     navigation: SIDEBAR_NAVIGATION,
     sessions: [],
-    activity: [`${presentationProfile.marks.notice} Nothing yet`],
-    activityRows: 3,
-    maxNavigationRows: 7,
-    labels: { navigation: "Actions", sessions: "Sessions", recent: "Recent" },
     onNavigationSelection() {
       synchronizeFocusArea("sidebar");
       status.content = statusLine("↵ open · tab sessions · esc back");
@@ -134,9 +111,8 @@ export function createSidebarControl(deps: SidebarDeps, mount: SidebarMount): Ho
     onSessionActivate: activateSession,
     onResizeRequest(requestedWidth) {
       state.sidebarWasResized = true;
-      state.sidebarWidth = state.sidebar?.setWidth(requestedWidth) ?? requestedWidth;
-      paintSessions();
-      renderTranscript();
+      state.sidebarWidth = requestedWidth;
+      updateResponsiveLayout();
     },
     onFocusChange(target) {
       if (target) synchronizeFocusArea("sidebar");
@@ -149,14 +125,13 @@ export function createSidebarControl(deps: SidebarDeps, mount: SidebarMount): Ho
   mount.add(sidebar.root, 0);
 
   const toggle = () => {
-    if (!terminalCanShowSidebar(renderer.terminalWidth, renderer.terminalHeight)) {
-      status.content = "The side panel needs at least 88 columns × 22 rows. Sessions remain available with :s.";
+    if (!sidePanelFits(renderer.terminalWidth, renderer.terminalHeight)) {
+      status.content = "The panel needs 88 columns × 22 rows · :s sessions";
       return;
     }
     state.sidebarExpanded = !state.sidebarExpanded;
-    deps.view.updateResponsiveLayout();
-    if (state.sidebarExpanded) setFocusArea("sidebar");
-    else setFocusArea("composer");
+    updateResponsiveLayout();
+    setFocusArea(state.sidebarExpanded ? "sidebar" : "composer");
   };
   return { refreshSessions, toggle };
 }

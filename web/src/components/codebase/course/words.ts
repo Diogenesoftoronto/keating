@@ -60,7 +60,7 @@ export function unitWords({ unit, open, shownAt, recalledAt, lessons, next, miss
 /** Nothing of the unit has been done, seen or tried. */
 export const isUntouched = ({ open, shownAt, misses, lessons }: UnitStanding): boolean => !open && shownAt === undefined && !misses && lessons.every((lesson) => !lesson.done);
 
-export const minutesOf = (unit: CourseUnit): number => unit.lessons.reduce((sum, lesson) => sum + lesson.minutes, 0);
+export const minutesOf = (...units: readonly CourseUnit[]): number => units.flatMap((unit) => unit.lessons).reduce((sum, lesson) => sum + lesson.minutes, 0);
 
 /** "about 2 hours" for a whole course, "25 minutes" for a unit. */
 export function duration(minutes: number): string {

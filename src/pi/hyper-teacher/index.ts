@@ -9,16 +9,19 @@ import {
   ensureProjectScaffold,
   evolvePolicyArtifact,
   evolvePromptArtifact,
+  improveAccept,
   improveArtifact,
   improveHistory,
+  improveReject,
   listArtifacts,
   mapTopicArtifact,
   planTopicArtifact,
   timelineArtifact,
   verifyTopicArtifact
 } from "../../core/project.js";
+import { promptEvolutionSummary } from "../../core/prompt-evolution.js";
 import { learnerStatePath } from "../../core/paths.js";
-import { loadLearnerState, recordFeedback, recordSessionStart, updateLearnerState } from "../../core/learner-state.js";
+import { feedbackOnlyTopics, loadLearnerState, recordFeedback, recordSessionStart, updateLearnerState } from "../../core/learner-state.js";
 import { DEFAULT_PI_PROVIDER, loadKeatingConfig } from "../../core/config.js";
 import {
   envWithProviderAliases,
@@ -37,7 +40,6 @@ import { runKeatingSetupInTui } from "./setup-wizard.js";
 import { runPiPackagesCommand } from "./commands/packages.js";
 import { registerKeatingTools, setActiveCtx } from "./tools/index.js";
 import { registerSpeechTool } from "./tools/speech.js";
-import { feedbackOnlyTopics } from "./tools/shared.js";
 import { registerPiUiActionCommand } from "../../tui/ui/rpc-action-transport.js";
 import registerKeatingProviders from "../providers-extension.js";
 import { activeTeachingPrompt, standardTeachingPrompt, teachingBasePrompt, type SessionTeaching } from "../../core/teaching-evolution.js";
@@ -138,7 +140,7 @@ export default function hyperteacher(pi: any): void {
       ctx.ui.setEditorText(`read ${relative(ctx.cwd, artifact.reportPath)}`);
       info(
         ctx,
-        `Benchmark score ${artifact.overallScore.toFixed(2)} saved to ${relative(ctx.cwd, artifact.reportPath)}${artifact.tracePath ? ` with trace ${relative(ctx.cwd, artifact.tracePath)}` : ""}`
+        `Benchmark score ${artifact.overallScore === null ? "unknown: no learner evidence yet. Report" : artifact.overallScore.toFixed(2)} saved to ${relative(ctx.cwd, artifact.reportPath)}${artifact.tracePath ? ` with trace ${relative(ctx.cwd, artifact.tracePath)}` : ""}`
       );
     }
   });
@@ -151,21 +153,18 @@ export default function hyperteacher(pi: any): void {
       ctx.ui.setEditorText(`read ${relative(ctx.cwd, artifact.reportPath)}`);
       info(
         ctx,
-        `Policy evolved to ${artifact.bestScore.toFixed(2)} and saved to ${relative(ctx.cwd, artifact.policyPath)}${artifact.tracePath ? ` with trace ${relative(ctx.cwd, artifact.tracePath)}` : ""}`
+        `Unvalidated proposals saved to ${relative(ctx.cwd, artifact.proposalPath)}${artifact.tracePath ? ` with trace ${relative(ctx.cwd, artifact.tracePath)}` : ""}. The active policy is unchanged.`
       );
     }
   });
 
   pi.registerCommand("prompt-evolve", {
-    description: "Evolve a prompt template using prompt-learning feedback and PROSPER-style selection.",
+    description: "Propose a revised prompt template from prompt-learning feedback and PROSPER-style selection. The source prompt stays as it is.",
     handler: async (args: string[], ctx: any) => {
       const promptName = topicFromArgs(args) || "learn";
       const artifact = await evolvePromptArtifact(ctx.cwd, promptName, "pi");
       ctx.ui.setEditorText(`read ${relative(ctx.cwd, artifact.reportPath)}`);
-      info(
-        ctx,
-        `Prompt ${promptName} evolved to ${artifact.bestScore.toFixed(2)} and saved to ${relative(ctx.cwd, artifact.evolvedPromptPath)}`
-      );
+      info(ctx, promptEvolutionSummary(ctx.cwd, promptName, artifact));
     }
   });
 
@@ -294,11 +293,16 @@ export default function hyperteacher(pi: any): void {
   pi.registerCommand("improve", {
     description: "Generate a self-improvement proposal by diagnosing benchmark weaknesses.",
     handler: async (args: string[], ctx: any) => {
-      const sub = topicFromArgs(args).toLowerCase();
+      const [sub = "", proposalId = ""] = topicFromArgs(args).toLowerCase().split(/\s+/);
       if (sub === "history") {
         const md = await improveHistory(ctx.cwd);
         ctx.ui.setEditorText(md);
         info(ctx, "Loaded improvement history into the editor.");
+        return;
+      }
+      if (sub === "accept" || sub === "reject") {
+        if (!proposalId) info(ctx, `Usage: /improve ${sub} <proposal id>`);
+        else info(ctx, sub === "accept" ? await improveAccept(ctx.cwd, proposalId) : (await improveReject(ctx.cwd, proposalId)).message);
         return;
       }
       info(ctx, "Running benchmark and diagnosing weaknesses...");
@@ -306,7 +310,7 @@ export default function hyperteacher(pi: any): void {
       ctx.ui.setEditorText(`read ${relative(ctx.cwd, artifact.proposalPath)}`);
       info(
         ctx,
-        `Improvement proposal ${artifact.proposal.id} targets ${artifact.proposal.targets.map(t => t.file).join(", ")}`
+        `Improvement proposal ${artifact.proposal.id} targets ${artifact.files.join(", ")}`
       );
     }
   });
@@ -355,7 +359,7 @@ export default function hyperteacher(pi: any): void {
         `Topics covered: ${state.coveredTopics.length}`,
         ...state.coveredTopics.slice(-10).map((t) => ` - ${t.slug} (${t.domain})`),
         ...(feedbackTopics.length > 0
-          ? [`Feedback-only topics: ${feedbackTopics.length}`, ...feedbackTopics.map((topic) => ` - ${topic}`)]
+          ? [`Feedback-only topics: ${feedbackTopics.length}`, ...feedbackTopics.slice(-10).map((topic) => ` - ${topic.slug} (${topic.domain})`)]
           : []),
         `Feedback: 👍${upCount} 👎${downCount} 🤔${confusedCount}`,
         `Misconceptions identified: ${state.identifiedMisconceptions.length}`,

@@ -4,29 +4,24 @@
  * a third; file text comes from the raw file host, which the API quota does not
  * count.
  */
+import { gitHubCommit } from "./github-history.js";
 import { compareText } from "./hash.js";
+import { encodePath, isObject, once, pause, textOf, type FetchLike, type FetchResponse, type Json } from "./http.js";
 import { isGitHubOwner, isGitHubRepoName, isGitRefName } from "./ref.js";
 import {
   isSafeRepoPath, isUnderSubpath, RepoSourceError,
   type RepoChange, type RepoCommit, type RepoDescription, type RepoDiffFile, type RepoFileEntry, type RepoSource,
 } from "./source.js";
 
+export type { FetchLike, FetchResponse };
+
 const API = "https://api.github.com";
 const RAW = "https://raw.githubusercontent.com";
 /** GitHub lists at most this many changed files in one commit or comparison. */
 const MAX_DIFF_FILES = 300;
+/** The last commits of a very long pull request say what it came to. */
+const MAX_COMMITS = 100;
 const RETRY_DELAYS_MS = [250, 1000];
-
-/** The part of a `fetch` response a source reads. */
-export interface FetchResponse {
-  ok: boolean;
-  status: number;
-  headers: { get(name: string): string | null };
-  text(): Promise<string>;
-}
-
-/** The part of `fetch` a source uses. Any runtime's own `fetch` fits. */
-export type FetchLike = (url: string, init?: { headers?: Record<string, string>; signal?: AbortSignal }) => Promise<FetchResponse>;
 
 /** Which repository to open. The `ref` of a successful `parseRepoRef` fits as it is. */
 export interface GitHubTarget {
@@ -47,8 +42,6 @@ export interface GitHubSourceOptions {
   token?: string;
 }
 
-type Json = Record<string, unknown>;
-
 interface Pinned {
   sha: string;
   subpath: string;
@@ -57,34 +50,13 @@ interface Pinned {
   committedAt: string | null;
 }
 
-function isObject(value: unknown): value is Json {
-  return typeof value === "object" && value !== null && !Array.isArray(value);
-}
-
-function textOf(value: unknown): string | null {
-  return typeof value === "string" && value.trim() ? value.trim() : null;
-}
-
 function isSha(value: unknown): value is string {
   return typeof value === "string" && /^[0-9a-f]{40}$/.test(value);
-}
-
-function encodePath(path: string): string {
-  return path.split("/").map(encodeURIComponent).join("/");
 }
 
 type Missing = "repository" | "ref" | "path";
 
 const invalidResponse = (what: string) => new RepoSourceError({ code: "invalid_response" }, `GitHub sent ${what} in a form this version does not understand.`);
-
-/** Waits, or rejects as soon as `signal` aborts. */
-function pause(milliseconds: number, signal?: AbortSignal): Promise<void> {
-  return new Promise((resolve, reject) => {
-    const stop = () => { clearTimeout(timer); reject(signal!.reason); };
-    const timer = setTimeout(() => { signal?.removeEventListener("abort", stop); resolve(); }, milliseconds);
-    signal?.addEventListener("abort", stop, { once: true });
-  });
-}
 
 function parseCommit(value: unknown): RepoCommit {
   if (!isObject(value) || !isSha(value.sha) || !isObject(value.commit)) throw invalidResponse("a commit");
@@ -119,6 +91,12 @@ function parseDiffFiles(value: Json, subpath: string): Pick<RepoChange, "files" 
     }];
   });
   return { files, ...(listed.length >= MAX_DIFF_FILES ? { incomplete: true as const } : {}) };
+}
+
+/** The commits of a change, which carry what their authors wrote and the ids of recorded sessions. */
+function parseCommits(value: unknown): Pick<RepoChange, "commits"> {
+  const commits = (Array.isArray(value) ? value : []).flatMap((commit) => gitHubCommit(commit) ?? []);
+  return commits.length ? { commits: commits.slice(-MAX_COMMITS) } : {};
 }
 
 function shaOf(value: unknown): string | null {
@@ -224,18 +202,6 @@ export function createGitHubSource(target: GitHubTarget, options: GitHubSourceOp
     }
   };
 
-  /** Runs `work` once and shares the result; a failure is forgotten so the caller can try again. */
-  const once = <T>(work: (signal?: AbortSignal) => Promise<T>) => {
-    let running: Promise<T> | null = null;
-    return (signal?: AbortSignal): Promise<T> => {
-      if (!running) {
-        const attempt = work(signal);
-        running = attempt;
-        attempt.catch(() => { if (running === attempt) running = null; });
-      }
-      return running;
-    };
-  };
   const pinned = once(pin);
 
   const describe = once(async (signal?: AbortSignal): Promise<RepoDescription> => {
@@ -303,7 +269,7 @@ export function createGitHubSource(target: GitHubTarget, options: GitHubSourceOp
     },
 
     async listCommits(limit, signal) {
-      const { sha, subpath } = await pinned(signal);
+      const { sha, subpath } = isSha(wantedRef) ? { sha: wantedRef, subpath: wantedSubpath } : await pinned(signal);
       const count = Math.min(100, Math.max(1, Math.floor(limit)));
       const listed = await apiJson(`/commits?sha=${sha}&per_page=${count}${subpath ? `&path=${encodeURIComponent(subpath)}` : ""}`, "ref", signal);
       if (!Array.isArray(listed)) throw invalidResponse("the commit list");
@@ -319,10 +285,10 @@ export function createGitHubSource(target: GitHubTarget, options: GitHubSourceOp
         return {
           kind: "commit", number: null, title: subject, body: textOf(message.split("\n").slice(1).join("\n")), author, date,
           url: `https://github.com/${owner}/${repo}/commit/${sha}`, state: null,
-          from: Array.isArray(commit.parents) ? shaOf(commit.parents[0]) : null, to: sha, ...parseDiffFiles(commit, wantedSubpath),
+          from: Array.isArray(commit.parents) ? shaOf(commit.parents[0]) : null, to: sha, ...parseDiffFiles(commit, wantedSubpath), ...parseCommits([commit]),
         };
       }
-      const number = change.pull;
+      const number = Number(change.pull);
       if (!Number.isSafeInteger(number) || number < 1) throw new RepoSourceError({ code: "not_found", what: "ref" }, "That is not a pull request number.");
       const pull = await apiJson(`/pulls/${number}`, "ref", signal, `pull request ${number}`);
       const base = isObject(pull) ? shaOf(pull.base) : null;
@@ -337,7 +303,7 @@ export function createGitHubSource(target: GitHubTarget, options: GitHubSourceOp
         kind: "pull", number, title: textOf(pull.title) ?? `Pull request ${number}`, body: textOf(pull.body),
         author: isObject(pull.user) ? textOf(pull.user.login) : null, date: mergedAt ?? textOf(pull.created_at),
         url: `https://github.com/${owner}/${repo}/pull/${number}`, state: mergedAt ? "merged" : pull.state === "closed" ? "closed" : "open",
-        from, to: head, ...parseDiffFiles(comparison, wantedSubpath),
+        from, to: head, ...parseDiffFiles(comparison, wantedSubpath), ...parseCommits(comparison.commits),
       };
     },
   };

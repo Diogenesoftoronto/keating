@@ -1,17 +1,11 @@
 import type { KeatingPiModel } from "../runtime/pty-rpc-client.js";
+import type { SacredMenuRow } from "./sacred-menu.js";
 
 export interface TuiModelChoice {
+  /** `provider/id`, which no two models share. */
   key: string;
-  label: string;
-  description: string;
+  row: SacredMenuRow;
   model: KeatingPiModel;
-}
-
-export interface TuiModelProviderChoice {
-  provider: string;
-  label: string;
-  description: string;
-  count: number;
 }
 
 export function modelKey(model: Pick<KeatingPiModel, "provider" | "id">): string {
@@ -38,26 +32,24 @@ function modelCapabilitySummary(model: KeatingPiModel): string {
   return capabilities.join(" · ");
 }
 
-/** Build stable, searchable picker rows from Pi's authenticated model catalog. */
+/** The whole configured catalog by provider, starting with the provider in use and the model in use. */
 export function modelChoices(models: readonly KeatingPiModel[], current?: Pick<KeatingPiModel, "provider" | "id">): TuiModelChoice[] {
   const currentKey = current ? modelKey(current) : "";
+  const first = (is: boolean) => (is ? 0 : 1);
   return [...models]
     .filter((model) => Boolean(model.provider && model.id))
-    .sort((left, right) => {
-      const leftCurrent = modelKey(left) === currentKey ? 0 : 1;
-      const rightCurrent = modelKey(right) === currentKey ? 0 : 1;
-      return leftCurrent - rightCurrent
-        || left.provider.localeCompare(right.provider)
-        || modelName(left).localeCompare(modelName(right))
-        || left.id.localeCompare(right.id);
-    })
+    .sort((left, right) => (
+      first(left.provider === current?.provider) - first(right.provider === current?.provider)
+      || left.provider.localeCompare(right.provider)
+      || first(modelKey(left) === currentKey) - first(modelKey(right) === currentKey)
+      || modelName(left).localeCompare(modelName(right))
+      || left.id.localeCompare(right.id)
+    ))
     .map((model) => {
       const key = modelKey(model);
-      const marker = key === currentKey ? "●" : " ";
       return {
         key,
-        label: `${marker} ${modelName(model)}  ·  ${key}`,
-        description: modelCapabilitySummary(model),
+        row: { group: model.provider, label: modelName(model), detail: modelCapabilitySummary(model), current: key === currentKey },
         model,
       };
     });
@@ -66,28 +58,4 @@ export function modelChoices(models: readonly KeatingPiModel[], current?: Pick<K
 export function modelPickerTitle(models: readonly KeatingPiModel[]): string {
   const providers = new Set(models.map((model) => model.provider).filter(Boolean));
   return `Models · ${models.length} configured across ${providers.size} provider${providers.size === 1 ? "" : "s"}`;
-}
-
-/** Provider rows keep a large catalog navigable before showing individual models. */
-export function modelProviderChoices(
-  models: readonly KeatingPiModel[],
-  currentProvider?: string,
-): TuiModelProviderChoice[] {
-  const counts = new Map<string, number>();
-  for (const model of models) {
-    if (!model.provider || !model.id) continue;
-    counts.set(model.provider, (counts.get(model.provider) ?? 0) + 1);
-  }
-  return [...counts]
-    .sort(([left], [right]) => {
-      const leftCurrent = left === currentProvider ? 0 : 1;
-      const rightCurrent = right === currentProvider ? 0 : 1;
-      return leftCurrent - rightCurrent || left.localeCompare(right);
-    })
-    .map(([provider, count]) => ({
-      provider,
-      count,
-      label: `${provider === currentProvider ? "●" : " "} ${provider}`,
-      description: `${count} configured model${count === 1 ? "" : "s"}`,
-    }));
 }

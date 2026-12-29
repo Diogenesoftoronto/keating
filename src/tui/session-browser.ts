@@ -2,7 +2,7 @@ import { SessionManager, type SessionInfo } from "@earendil-works/pi-coding-agen
 import { realpathSync } from "node:fs";
 
 import { sessionsDir } from "../core/paths.js";
-import type { TerminalGlyphMode } from "./design-contract.js";
+import type { SacredMenuRow } from "./sacred-menu.js";
 import { sacredSanitizeText, sacredTextWidth, sacredTruncateText } from "./sacred.js";
 
 export type TuiSessionInfo = Pick<
@@ -36,12 +36,15 @@ export function listProjectTuiSessions(cwd: string): Promise<TuiSessionInfo[]> {
   return SessionManager.list(cwd, sessionsDir(cwd));
 }
 
-function compactText(value: string, maxWidth: number, glyphMode: TerminalGlyphMode = "unicode"): string {
-  return sacredTruncateText(sacredSanitizeText(value, glyphMode), maxWidth, glyphMode);
+function compactText(value: string, maxWidth: number): string {
+  return sacredTruncateText(sacredSanitizeText(value), maxWidth);
 }
 
+/** Lists cut a title to the room they have; this only keeps a pasted page from being one. */
+const MAX_TITLE = 80;
+
 function sessionTitle(session: TuiSessionInfo): string {
-  return compactText(session.name || session.firstMessage || session.id, 48) || "Untitled session";
+  return compactText(session.name || session.firstMessage || session.id, MAX_TITLE) || "Untitled session";
 }
 
 export function tuiSessionItems(sessions: readonly TuiSessionInfo[], activePath?: string): TuiSessionItem[] {
@@ -140,7 +143,8 @@ export function tuiSessionTreeRows(
   return rows;
 }
 
-function relativeAge(modified: Date, now: Date): string {
+/** How long ago, in as few characters as say it. */
+export function relativeAge(modified: Date, now: Date): string {
   const elapsedMinutes = Math.max(0, Math.floor((now.getTime() - modified.getTime()) / 60_000));
   if (elapsedMinutes < 1) return "now";
   if (elapsedMinutes < 60) return `${elapsedMinutes}m`;
@@ -155,42 +159,26 @@ function relativeAge(modified: Date, now: Date): string {
  * Two columns per level. Roots carry no connector at all, so a flat list of
  * sessions reads as a plain list and only real forks draw lineage.
  */
-function treePrefix(row: TuiSessionTreeRow, glyphMode: TerminalGlyphMode): string {
+function treeBranches(row: TuiSessionTreeRow): string {
   if (row.depth === 0) return "";
-  const ascii = glyphMode === "ascii";
-  const ancestors = row.ancestorContinues.slice(1)
-    .map((continues) => (continues ? (ascii ? "| " : "│ ") : "  "))
-    .join("");
-  const branch = ascii ? (row.isLast ? "`-" : "|-") : row.isLast ? "└ " : "├ ";
-  return `${ancestors}${branch}`;
+  const ancestors = row.ancestorContinues.slice(1).map((continues) => (continues ? "│ " : "  ")).join("");
+  return `${ancestors}${row.isLast ? "└ " : "├ "}`;
 }
 
-/**
- * Sacred TreeView row with a bounded label and an unmodified item value.
- * The title owns the width: the active session is a leading dot, lineage is
- * the tree itself, and the age is the only metadata, dropped first when tight.
- */
-export function sessionTreeOption(
-  row: TuiSessionTreeRow,
-  now = new Date(),
-  glyphMode: TerminalGlyphMode = "unicode",
-  width = 96,
-): string {
-  const safeWidth = Number.isFinite(width) ? Math.max(0, Math.floor(width)) : 96;
-  if (safeWidth === 0) return "";
-  const ascii = glyphMode === "ascii";
-  const marker = row.item.active ? (ascii ? "* " : "● ") : "  ";
-  const lead = `${treePrefix(row, glyphMode)}${marker}`;
-  const age = relativeAge(row.item.modified, now);
-  const title = sacredSanitizeText(row.item.title, glyphMode);
-  const roomWithAge = safeWidth - sacredTextWidth(lead) - sacredTextWidth(age) - 2;
-  const showAge = roomWithAge >= Math.min(12, sacredTextWidth(title));
-  const titleWidth = Math.max(0, showAge ? roomWithAge : safeWidth - sacredTextWidth(lead));
-  const fitted = compactText(title, titleWidth, glyphMode);
-  const option = showAge
-    ? `${lead}${fitted}${" ".repeat(Math.max(2, safeWidth - sacredTextWidth(lead) - sacredTextWidth(fitted) - sacredTextWidth(age)))}${age}`
-    : `${lead}${fitted}`;
-  return sacredTextWidth(option) <= safeWidth ? option : sacredTruncateText(option, safeWidth, glyphMode);
+/** A session in the fork forest. The title owns the width; its age is the only metadata. */
+export function sessionTreeRow(row: TuiSessionTreeRow, now = new Date()): SacredMenuRow {
+  return { lead: treeBranches(row), label: row.item.title, hint: relativeAge(row.item.modified, now), current: row.item.active };
+}
+
+/** A session in the picker, where there is room to say how long it is and where it came from. */
+export function sessionRow(item: TuiSessionItem, now = new Date()): SacredMenuRow {
+  const count = `${item.messageCount} message${item.messageCount === 1 ? "" : "s"}`;
+  return {
+    label: item.title,
+    detail: item.parentSessionPath ? `${count} · fork` : count,
+    hint: relativeAge(item.modified, now),
+    current: item.active,
+  };
 }
 
 export function sessionOption(item: TuiSessionItem, index: number, now = new Date()): string {
@@ -205,8 +193,15 @@ export const SESSION_ACTIONS = [
   "Resume and rename",
   "Fork whole current branch",
   "Fork from an earlier turn",
-  "Cancel",
 ] as const;
+
+/** What each action does, beside it in the list. */
+export const SESSION_ACTION_MEANS: ReadonlyMap<string, string> = new Map(Object.entries({
+  "Resume session": "carry on where it stopped",
+  "Resume and rename": "and give it a name",
+  "Fork whole current branch": "a copy; this one stays as it is",
+  "Fork from an earlier turn": "go back to a question of yours",
+} satisfies Record<(typeof SESSION_ACTIONS)[number], string>));
 
 export function forkMessageOption(message: { entryId: string; text: string }, index: number): string {
   const prefix = `${index + 1}. `;
