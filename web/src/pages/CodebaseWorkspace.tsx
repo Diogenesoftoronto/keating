@@ -11,6 +11,7 @@ import type { CodeRange } from "../components/codebase/code-text";
 import { coursePanes } from "../components/codebase/course/CourseView";
 import { useCourse, useCourseStudy } from "../components/codebase/course/use-course";
 import { DeskProvider, type AskRequest, type CodebaseDesk, type PracticeAbout } from "../components/codebase/desk";
+import { useAskedFilms } from "../components/codebase/films/use-asked-films";
 import { FileNote } from "../components/codebase/FileNote";
 import { FileTree } from "../components/codebase/FileTree";
 import { Finder } from "../components/codebase/Finder";
@@ -24,7 +25,7 @@ import { useCodebase } from "../components/codebase/use-codebase";
 import { useStoryOf } from "../components/codebase/use-story";
 import { useCompanionMode } from "../components/companion/CompanionSetting";
 import type { GlyphName } from "../design-system/glyphs";
-import { AppBar, Button, EmptyState, IconButton, Kbd, Tabs } from "../design-system/kit";
+import { AppBar, Button, EmptyState, IconButton, Kbd, Loading, Tabs } from "../design-system/kit";
 import { useMediaQuery } from "../hooks/use-media-query";
 import { useSeo } from "../hooks/useSeo";
 import type { GameSource } from "../keating/arcade/content";
@@ -37,17 +38,18 @@ import { changeIn } from "../keating/codebase/library";
 import { codebaseMap } from "../keating/codebase/map";
 import { createNavigator } from "../keating/codebase/navigate";
 import { composeRound, practiceBank } from "../keating/codebase/practice";
-import { dueQuestions, withAnswer, withStopRead } from "../keating/codebase/progress";
+import { dueQuestions, withAnswer, withFilmWatched, withStopRead } from "../keating/codebase/progress";
 import type { SavedCodebase } from "../keating/codebase/store";
 import { lazyChunk } from "../lib/lazy-chunk";
 import { ChangePage } from "./CodebaseChange";
 import "../components/codebase/codebase.css";
 
 const Arcade = lazyChunk(() => import("../components/arcade/Arcade"));
+const FilmsView = lazyChunk(() => import("../components/codebase/films/FilmsView"));
 const linesOf = (source?: GameSource) => source?.path && source.lines ? { path: source.path, startLine: source.lines[0], endLine: source.lines[1] } : undefined;
 
 const VIEWS: Array<{ id: CodebaseView; label: string; glyph: GlyphName }> = [
-	{ id: "overview", label: "Overview", glyph: "book" }, { id: "course", label: "Course", glyph: "route" }, { id: "map", label: "Map", glyph: "shapes" }, { id: "files", label: "Files", glyph: "folder" },
+	{ id: "overview", label: "Overview", glyph: "book" }, { id: "course", label: "Course", glyph: "route" }, { id: "films", label: "Films", glyph: "video" }, { id: "map", label: "Map", glyph: "shapes" }, { id: "files", label: "Files", glyph: "folder" },
 	{ id: "practice", label: "Practice", glyph: "quiz" }, { id: "changes", label: "Changes", glyph: "compare" },
 ];
 /** Below this the code sits above its notes. */
@@ -84,8 +86,9 @@ function Workspace({ codebase, link, search, state }: { codebase: SavedCodebase;
 	const view: CodebaseView = search.view ?? (search.path || linked ? "files" : search.stop || search.unit || search.lesson || search.check ? "course" : "overview");
 	const history = useStoryOf(codebase, view === "overview");
 	const { story } = history;
-	// Practice and the arcade have to know which questions the checkpoints of the course keep for themselves.
-	const made = useCourse(codebase, link, view === "course" || view === "practice" || playing);
+	const askedFilms = useAskedFilms(codebase.key);
+	// Practice and the arcade have to know which questions the checkpoints of the course keep for themselves, and there is a film for each of its units.
+	const made = useCourse(codebase, link, view === "course" || view === "practice" || view === "films" || playing);
 	const taught = made.status === "ready" ? made.course : undefined;
 	// The record of the repository can arrive long after the course. It adds reasons to lessons and changes nothing a learner has done.
 	const course = useMemo(() => taught && story ? withReasons(taught, story) : taught, [taught, story]);
@@ -116,7 +119,7 @@ function Workspace({ codebase, link, search, state }: { codebase: SavedCodebase;
 	const [help] = useState(() => new HelpLog());
 	const inside = useRef<readonly string[]>([]);
 	/** Something that explains the code is on screen, so a question that waits is answered with help. */
-	const showing = asking.open || view === "overview" || view === "map" || view === "files" || view === "changes" || wanted !== undefined || reading !== undefined;
+	const showing = asking.open || view === "overview" || view === "films" || view === "map" || view === "files" || view === "changes" || wanted !== undefined || reading !== undefined;
 	useLayoutEffect(() => help.see(showing), [help, showing]);
 	const sitting = study?.standing.units.find((one) => one.open)?.unit;
 	const lookedUp = sitting !== undefined && (showing || view === "practice" || place?.at === "lesson");
@@ -128,6 +131,8 @@ function Workspace({ codebase, link, search, state }: { codebase: SavedCodebase;
 		go({ view: "practice", ...(about.module ? { module: about.module } : {}) });
 	}, [bank, state.progress, go]);
 
+	/** Whether a question waits for an answer, so that nothing may take its place on the screen. */
+	const isAsked = useRef(false);
 	const review = useCallback((next: StoryChange) => void navigate({ to: "/code/$", params: { _splat: codeSplat({ ...wholeRepository(link), ...("pull" in next ? next : { ref: next.commit }) }) } }), [navigate, link]);
 
 	const desk = useMemo((): CodebaseDesk => ({
@@ -135,8 +140,8 @@ function Workspace({ codebase, link, search, state }: { codebase: SavedCodebase;
 		open(location) {
 			setRequest((count) => count + 1);
 			const where: CodebaseSearch = { path: location.path, ...(location.startLine ? { lines: linesParam({ startLine: location.startLine, endLine: location.endLine ?? location.startLine }) } : {}) };
-			// The course and a practice round keep their place while the code beside them moves; on the map a file is its deepest level.
-			go(view === "course" ? { ...here, ...where } : view === "practice" ? { view, module: search.module, ...where } : view === "map" ? { view, module: where.path, lines: where.lines } : { view: "files", ...where });
+			// The course, a film and a practice round keep their place while the code beside them moves; on the map a file is its deepest level.
+			go(view === "course" ? { ...here, ...where } : view === "films" && search.film && !narrow ? { view, film: search.film, ...where } : view === "practice" ? { view, module: search.module, ...where } : view === "map" ? { view, module: where.path, lines: where.lines } : { view: "files", ...where });
 		},
 		openStop(id) { setRequest((count) => count + 1); go({ view: "course", stop: id }); },
 		openModule(path) {
@@ -147,11 +152,19 @@ function Workspace({ codebase, link, search, state }: { codebase: SavedCodebase;
 		show: (next) => go({ view: next }),
 		practise: start,
 		openMoment: (id) => go({ view: "overview", stop: id }),
+		watch: (id) => go({ view: "films", film: id }),
+		keepFilm(film) {
+			askedFilms.keep(film);
+			if (!isAsked.current) go({ view: "films", film: film.id });
+			return !isAsked.current;
+		},
+		filmTitle: (id) => askedFilms.films.find((film) => film.id === id)?.title,
+		watched: (id) => change((current) => withFilmWatched(current, id, Date.now())),
 		review: isForge(codebase.repo.kind) ? review : undefined,
 		ask: (asked) => setAsking((current) => ({ open: true, request: asked, count: current.count + 1 })),
 		markRead: (id) => change((current) => withStopRead(current, id, Date.now())),
 		answered: (question, credit, helped) => change((current) => withAnswer(current, question, credit, Date.now(), helped)),
-	}), [codebase, index, navigator, texts, tour, bank, progress, story, history.ask, now, help, view, here, search.module, go, start, review, change]);
+	}), [codebase, index, navigator, texts, tour, bank, progress, story, history.ask, now, help, view, here, search.module, search.film, narrow, go, start, review, change, askedFilms.films, askedFilms.keep]);
 
 	// Where the tabs do not all fit, the chosen one is brought into sight.
 	useLayoutEffect(() => {
@@ -186,6 +199,14 @@ function Workspace({ codebase, link, search, state }: { codebase: SavedCodebase;
 			if (!file) return { side: <FileTree />, sideLabel: "Files", main: <EmptyState heading="Pick a file" glyph="folder" /> };
 			return { side: <FileTree current={file.path} />, sideLabel: "Files", main: cited(file.path), margin: <FileNote key={file.path} file={file} line={lines?.startLine} looking={picked ?? lines} /> };
 		}
+		if (view === "films") {
+			const film = search.film;
+			return {
+				main: <Suspense fallback={<Loading label="Getting the films" />}><FilmsView codebase={codebase} course={taught} courseStatus={made.status} asked={askedFilms} at={film} leave={() => go({ view })}
+					follow={wanted ? (place) => go({ view, film, path: place.path, lines: linesParam(place) }, true) : undefined} /></Suspense>,
+				margin: film && wanted && cited(wanted, lines, <Button size="sm" glyph="x" onClick={() => go({ view, film }, true)}>Close</Button>),
+			};
+		}
 		if (view === "practice") {
 			const beside = wanted && cited(wanted);
 			return { main: round ? <PracticeRoundView round={round} change={(next) => { if (next.position !== round.position) go({ view, module: search.module }, true); setRound(next); }} start={start} leave={() => { setRound(undefined); go({ view, module: search.module }); }} />
@@ -211,6 +232,7 @@ function Workspace({ codebase, link, search, state }: { codebase: SavedCodebase;
 		question: learning?.question ?? (asked && round!.credits[asked.id] === undefined ? asked.question.prompt : undefined),
 		course: learning,
 	};
+	isAsked.current = sight.question !== undefined;
 
 	const panes = view === "map" || view === "overview" ? undefined : body();
 	return <DeskProvider value={desk}><div className="cb">

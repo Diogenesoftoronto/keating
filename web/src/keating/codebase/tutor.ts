@@ -3,6 +3,7 @@ import { changeName, searchCodebase, type AtlasNode, type CodebaseIndex, type Co
 import { createTool } from "../browser-tools/shared";
 import type { CodebaseView } from "./address";
 import type { CourseSight } from "./course-place";
+import { createFilmTool, type FilmHost } from "./film-tool";
 import type { CodeHistory } from "./history";
 import type { ReviewedChange } from "./indexer";
 import type { CodeTexts, StorySearch } from "./library";
@@ -56,9 +57,11 @@ export interface TutorHost {
 	show(location: CodeLocation): void;
 	/** Starts a practice round beside the conversation. Returns the prompts it will ask. */
 	practise(about: { module?: string; path?: string; kinds?: QuestionKind[] }): string[];
+	/** Keeps a film the tutor made and shows it. Absent where there is no shelf for one. */
+	keepFilm?: FilmHost["keep"];
 }
 
-export const TUTOR_TOOLS = ["current_view", "search_code", "read_code", "trace_code", "show_code", "start_practice", "learner_progress", "read_change", "why_code", "read_story"] as const;
+export const TUTOR_TOOLS = ["current_view", "search_code", "read_code", "trace_code", "show_code", "start_practice", "learner_progress", "read_change", "why_code", "read_story", "make_film"] as const;
 /** General tools that still make sense beside a repository. */
 export const TUTOR_KEEPS: readonly string[] = ["client-web-search", "feedback", "grade_question_checks", "remember_learner_profile", "keating_voice"];
 
@@ -90,7 +93,7 @@ function repositoryMap(index: CodebaseIndex, tour: CodebaseTour): string {
 }
 
 /** Instructions for this conversation, with the map. Rebuilt when the stance changes. */
-export function tutorPrompt(host: Pick<TutorHost, "navigator" | "tour" | "change" | "history" | "story">, stance: TutorStance): string {
+export function tutorPrompt(host: Pick<TutorHost, "navigator" | "tour" | "change" | "history" | "story" | "keepFilm">, stance: TutorStance): string {
 	const { index } = host.navigator;
 	const { owner, name, sha } = index.repo;
 	const repository = `${owner ? `${owner}/` : ""}${name}`;
@@ -117,7 +120,8 @@ ${stance === "guide"
 		: `- Answer the question directly and briefly, with lines. Do not quiz them unless they ask.`}
 - When they say "this", "here" or name nothing, call current_view before you answer.
 - Point at code instead of pasting it: use show_code to put lines on their screen, and quote at most a few lines in the chat.
-- Prefer the shape of the thing over a list of files: what calls what, what would break, where a change would go.
+- Prefer the shape of the thing over a list of files: what calls what, what would break, where a change would go.${host.keepFilm ? `
+- What is easier to watch than to read, such as one path through several files, can be a film. Offer one, or make it at once when they ask for a film or a video. Read every place first, then use make_film: you choose the places and write the words, and the code comes from the repository. Follow a film with a question about it, because watching shows nothing about what stayed.` : ""}
 - If they are in the middle of a question, help them find the answer without giving it away. A checkpoint shows what they can do alone, so say so once when they ask for help in the middle of one: your help turns it into practice, and there will be another.
 - For practice, use start_practice. Its questions are checked against the code; do not write your own quiz about facts of the repository.
 
@@ -248,6 +252,7 @@ export function tutorTools(host: TutorHost): AgentTool[] {
 			const missed = answered.filter((question) => !progress.questions[question.id]!.right);
 			return [...(host.sight().course ? [host.sight().course!.shown] : []), `Reading: ${read.length} of ${host.tour.stops.length} stops read${read.length ? `: ${read.map((stop) => stop.title).join("; ")}` : ""}.`,
 				`Practice: ${answered.length} questions answered, ${answered.length - missed.length} right on the latest try.`,
+				Object.keys(progress.films ?? {}).length > 0 && `Films watched to the end: ${Object.keys(progress.films!).length}.`,
 				missed.length && `Got wrong last time:\n${missed.slice(0, 12).map((question) => `- ${question.question.prompt} (settled by ${question.citations.map((citation) => `[${at(citation)}]`).join(", ")})`).join("\n")}`,
 				"This shows what they have done, not how much they will remember."].filter(Boolean).join("\n");
 		}),
@@ -261,5 +266,6 @@ export function tutorTools(host: TutorHost): AgentTool[] {
 		}, ["path"])] : []),
 		...(host.history || host.change ? [createWhyTool({ navigator, texts: host.texts, history: host.history, change: host.change?.change, missing: (path) => noSuchFile(index, path) })] : []),
 		...(host.story ? [createStoryTool({ navigator, story: host.story, missing: (path) => noSuchFile(index, path) })] : []),
+		...(host.keepFilm ? [createFilmTool({ navigator, texts: host.texts, keep: host.keepFilm, missing: (path) => noSuchFile(index, path) })] : []),
 	];
 }

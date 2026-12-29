@@ -1,4 +1,5 @@
 import type { ChangeWalkthrough, CodebaseCourse, CodebaseIndex, CodebaseStory, CodebaseTour, LocatedRepo, QuestionBank, RepoIdentity } from "../../../../shared/codebase/index.js";
+import type { AskedFilm } from "./films";
 import type { CodebaseProgress } from "./progress";
 
 /**
@@ -9,7 +10,7 @@ import type { CodebaseProgress } from "./progress";
  */
 
 const DB_NAME = "keating-codebases";
-const DB_VERSION = 1;
+const DB_VERSION = 2;
 /** Light rows for listing; the documents behind them can be megabytes. */
 const SHELF = "shelf";
 const DOCUMENTS = "documents";
@@ -20,6 +21,9 @@ const PROGRESS = "progress";
 const STORIES = "stories";
 /** Why single files and changes are the way they are, by `[repository, kind, name]`, as far as somebody asked. */
 const HISTORY = "history";
+/** Films the learner asked for, by `[repository, film]`. A model wrote their words, so they are kept for as long as progress is. */
+const FILMS = "films";
+const STORES: Readonly<Record<string, IDBObjectStoreParameters | undefined>> = { [SHELF]: { keyPath: "key" }, [DOCUMENTS]: undefined, [TEXTS]: undefined, [PROGRESS]: { keyPath: "key" }, [STORIES]: undefined, [HISTORY]: undefined, [FILMS]: undefined };
 /** Repositories kept on the device. The least recently opened goes first; its progress stays. */
 const SHELF_SIZE = 12;
 
@@ -64,12 +68,7 @@ function open(): Promise<IDBDatabase> {
 		const request = indexedDB.open(DB_NAME, DB_VERSION);
 		request.onupgradeneeded = () => {
 			const db = request.result;
-			db.createObjectStore(SHELF, { keyPath: "key" });
-			db.createObjectStore(DOCUMENTS);
-			db.createObjectStore(TEXTS);
-			db.createObjectStore(PROGRESS, { keyPath: "key" });
-			db.createObjectStore(STORIES);
-			db.createObjectStore(HISTORY);
+			for (const [name, options] of Object.entries(STORES)) if (!db.objectStoreNames.contains(name)) db.createObjectStore(name, options);
 		};
 		request.onsuccess = () => {
 			// Another tab upgrading the database must not wait for this one.
@@ -167,10 +166,10 @@ export async function listCodebases(): Promise<ShelfEntry[]> {
 	return entries.sort((a, b) => b.openedAt - a.openedAt);
 }
 
-/** Removes the saved copy. Progress goes too only when asked. */
+/** Removes the saved copy. Progress, and the films the learner asked for, go too only when asked. */
 export async function deleteCodebase(key: string, options: { progress?: boolean } = {}): Promise<void> {
 	const db = await open();
-	const transaction = db.transaction([SHELF, DOCUMENTS, TEXTS, PROGRESS, STORIES, HISTORY], "readwrite");
+	const transaction = db.transaction([SHELF, DOCUMENTS, TEXTS, PROGRESS, STORIES, HISTORY, FILMS], "readwrite");
 	const done = finished(transaction);
 	const entry = await settle<ShelfEntry | undefined>(transaction.objectStore(SHELF).get(key));
 	if (entry) transaction.objectStore(TEXTS).delete(textsOf(snapshotId(entry.repo)));
@@ -178,7 +177,10 @@ export async function deleteCodebase(key: string, options: { progress?: boolean 
 	transaction.objectStore(DOCUMENTS).delete(key);
 	transaction.objectStore(STORIES).delete(key);
 	transaction.objectStore(HISTORY).delete(under(key));
-	if (options.progress) transaction.objectStore(PROGRESS).delete(key);
+	if (options.progress) {
+		transaction.objectStore(PROGRESS).delete(key);
+		transaction.objectStore(FILMS).delete(under(key));
+	}
 	await done;
 }
 
@@ -252,4 +254,23 @@ export async function listProgress(): Promise<Map<string, CodebaseProgress>> {
 	const db = await open();
 	const all = await settle<CodebaseProgress[]>(db.transaction(PROGRESS, "readonly").objectStore(PROGRESS).getAll());
 	return new Map(all.map((progress) => [progress.key, progress]));
+}
+
+export async function saveFilm(key: string, film: AskedFilm): Promise<void> {
+	const db = await open();
+	const transaction = db.transaction(FILMS, "readwrite");
+	transaction.objectStore(FILMS).put(film, [key, film.id]);
+	await finished(transaction);
+}
+
+export async function loadFilms(key: string): Promise<AskedFilm[]> {
+	const db = await open();
+	return settle<AskedFilm[]>(db.transaction(FILMS, "readonly").objectStore(FILMS).getAll(under(key)));
+}
+
+export async function deleteFilm(key: string, id: string): Promise<void> {
+	const db = await open();
+	const transaction = db.transaction(FILMS, "readwrite");
+	transaction.objectStore(FILMS).delete([key, id]);
+	await finished(transaction);
 }

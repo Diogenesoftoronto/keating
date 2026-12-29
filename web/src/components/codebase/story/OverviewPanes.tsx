@@ -2,6 +2,7 @@ import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, typ
 import { FORGES, isForge, type LocatedRepo, type StoryMoment } from "../../../../../shared/codebase/index.js";
 import { KeatingGlyph, type GlyphName } from "../../../design-system/glyphs";
 import { Button, Eyebrow, Loading } from "../../../design-system/kit";
+import { WHOLE_FILM } from "../../../keating/codebase/films";
 import { codebaseMap } from "../../../keating/codebase/map";
 import type { SavedCodebase } from "../../../keating/codebase/store";
 import { momentsIn, partOf, partsChanged, people, peopleIn, streamsOf } from "../../../keating/codebase/story";
@@ -54,6 +55,7 @@ function Beginning({ codebase, study, due }: Pick<OverviewPanesProps, "codebase"
 		{says && <p className="cb-lede"><CodeProse text={says} /></p>}
 		<div className="cb-actions">
 			{hasCourse && <CourseDoor study={study} />}
+			{desk.watch && desk.tour.stops.length > 0 && <Button variant="outline" glyph="play" onClick={() => desk.watch!(WHOLE_FILM)}>Watch how it works</Button>}
 			<Button variant={hasCourse ? "outline" : "primary"} glyph="shapes" onClick={() => desk.show("map")}>Explore the map</Button>
 			{due > 0 ? <Button glyph="quiz" onClick={() => desk.show("practice")}>{plural(due, "answer is", "answers are")} due again</Button> : desk.questions.questions.length > 0 && <Button variant="ghost" glyph="quiz" onClick={() => desk.show("practice")}>Test yourself</Button>}
 		</div>
