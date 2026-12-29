@@ -76,7 +76,7 @@ function hasLinkedRecording() {
 export const groups: Group[] = [
 	{
 		id: "interface",
-		docsPath: "start-here/",
+		docsPath: "visual-guide/",
 		title: "Interface",
 		glyph: "gear",
 		summary: "Display, motion, sound and chat layout",
@@ -155,7 +155,7 @@ export const groups: Group[] = [
 	},
 	{
 		id: "data",
-		docsPath: "troubleshooting/",
+		docsPath: "privacy-and-data/",
 		title: "Data and support",
 		glyph: "lock",
 		summary: "Privacy, exports and health",

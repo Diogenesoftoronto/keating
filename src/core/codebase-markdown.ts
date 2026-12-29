@@ -111,7 +111,7 @@ export function solve({ question, citations, quotes = [], kind }: CodebaseQuesti
 }
 
 /** The questions first and all answers after them, so that nobody reads one by accident. */
-function exam(bank: QuestionBank, options: PageOptions): Array<string | false> {
+export function exam(bank: { questions: readonly CodebaseQuestion[] }, options: PageOptions): Array<string | false> {
   return [
     ...bank.questions.flatMap((one, at) => [`### ${at + 1}. ${KINDS[one.kind] ?? one.kind} (${one.difficulty})`, ...ask(one)]),
     "## Answers",

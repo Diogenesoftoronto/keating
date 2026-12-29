@@ -72,7 +72,7 @@ function change({ change: known }: ChangeActivity, { commit, history }: CoursePa
   };
 }
 
-const ROLES: Readonly<Record<StoryPerson["roles"][number], string>> = { started: "started it", maintains: "looks after it", reviews: "reviews changes", writes: "writes code", documents: "writes documentation", reports: "reports problems" };
+export const ROLES: Readonly<Record<StoryPerson["roles"][number], string>> = { started: "started it", maintains: "looks after it", reviews: "reviews changes", writes: "writes code", documents: "writes documentation", reports: "reports problems" };
 
 /** A step as the page puts it; null for one that cannot be done on paper here. */
 function pose(activity: CodeActivity, { files }: Pick<BuiltIndex, "files">, options: CoursePageOptions): Posed | null {

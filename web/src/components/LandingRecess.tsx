@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { useMotionAllowed } from "../design-system/motion";
 import type { PlayableId } from "../keating/arcade/catalog";
+import { LandingCards } from "./LandingCards";
 import { LANDING_GAMES } from "./landing-games";
 import "./landing-recess.css";
 
@@ -28,7 +29,7 @@ function Recording({ game, playing, onEnded }: { game: typeof recess; playing: b
   }, [playing, source]);
 
   return <>
-    <img src={`${source}.webp`} alt={game.shows} width={840} height={game === recess ? 840 : 734} loading="lazy" decoding="async"/>
+    <img src={`${source}.webp`} alt={game.shows} width={840} height={game === recess ? 840 : 900} loading="lazy" decoding="async"/>
     {!failed && <video key={source} ref={film} src={`${source}.webm`} muted playsInline preload="none" aria-hidden="true" tabIndex={-1}
       onError={() => setFailed(true)} onEnded={event => { if (!onEnded()) void event.currentTarget.play(); }}/>}
   </>;
@@ -76,6 +77,6 @@ export function LandingRecess() {
       </div>
       {screen(recess)}
     </div>
-    <ul className="lp-boards">{boards.map(game => <li key={game.id}>{screen(game)}<h3>{game.name}</h3><p>{game.play}</p></li>)}</ul>
+    <LandingCards label="Three more games">{boards.map(game => <li key={game.id}>{screen(game)}<h3>{game.name}</h3><p>{game.play}</p></li>)}</LandingCards>
   </section>;
 }

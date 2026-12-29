@@ -141,8 +141,15 @@ export function sentencesOf(text: string, isInItem = false): Sentence[] {
     if (mark) { close(true); fence = mark; continue; }
     const trimmed = line.trim();
     if (!trimmed || trimmed === GAP) { close(isExample(lines, at)); continue; }
-    const heading = /^\s{0,3}#{1,6}\s+(.+?)\s*#*$/.exec(line)?.[1] ?? (/^\s{0,3}(?:={3,}|-{3,}|~{3,})\s*$/.test(lines[at + 1] ?? "") && !ITEM.test(line) && trimmed.length < 120 ? trimmed : /^\*\*([^*]{2,80})\*\*:?$/.exec(trimmed)?.[1] ?? null);
-    if (heading !== null) { close(); section = heading.replace(/[*_`:]/g, "").trim().slice(0, MAX_TITLE); continue; }
+    const isUnderlined = /^\s{0,3}(?:={3,}|-{3,}|~{3,})\s*$/.test(lines[at + 1] ?? "") && !ITEM.test(line) && trimmed.length < 120;
+    const heading = /^\s{0,3}#{1,6}\s+(.+?)\s*#*$/.exec(line)?.[1] ?? (isUnderlined ? trimmed : /^\*\*([^*]{1,79}[^*.!?])\*\*:?$/.exec(trimmed)?.[1] ?? null);
+    if (heading !== null) {
+      close();
+      section = heading.replace(/[*_`:]/g, "").trim().slice(0, MAX_TITLE);
+      // The line under it belongs to it, so that what follows is a beginning and not the rest of something.
+      if (isUnderlined) { at += 1; offset += lines[at]!.length + 1; }
+      continue;
+    }
     const item = ITEM.exec(line);
     const indent = /^\s*/.exec(line)![0].length;
     // Indented text is an example, unless it carries on a list item.

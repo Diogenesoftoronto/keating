@@ -13,8 +13,8 @@ interface LandingGame {
 export const LANDING_GAMES: readonly LandingGame[] = [
   {
     id: "recess", name: "Recess",
-    play: "In Recess, he puts on a jetpack and flies through the words you just read. When a gate comes down, the right answer is the way through.",
-    shows: "Keating’s robot flies a jetpack over a chat about trees, and words fall out of the lines. A gate asks: true or false, soil gives a tree the carbon for its wood? He flies through False.",
+    play: "In Recess, the robot puts on a jetpack and flies through the words you just read. When a gate comes down, the right answer is the way through.",
+    shows: "Keating’s robot flies a jetpack over a chat about trees, and words fall out of the lines. A gate asks: true or false, soil gives a tree the carbon for its wood? The robot flies through False.",
   },
   {
     id: "trace", name: "Trace", play: "Wire the steps in order before the pulse runs out of wire.",

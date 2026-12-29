@@ -1,17 +1,21 @@
 import { MAX_LANDING_DRAFT_LENGTH } from "../lib/landing-draft";
 
 export type FirstLessonMode = "topic" | "sentence" | "hunch";
-export type InvitationMode = FirstLessonMode | "codebase" | "sketch";
+export type InvitationMode = FirstLessonMode | "codebase" | "paper" | "sketch";
 export type PracticeTurn = { question: string; answer: string };
 
 export const openings = {
   topic: {
     id: "try-a-topic", tab: "topic", heading: "What do you keep", accent: "looking up?",
-    lead: "Give me a topic. I’ll ask you one question about it.",
+    lead: "Give me a topic, or a link to code or to a paper. I’ll ask you one question about it.",
   },
   codebase: {
     id: "open-a-codebase", tab: "codebase", heading: "Whose code do you", accent: "have to read?",
     lead: "Paste its address. I’ll draw you a map of it, then ask what you make of it.",
+  },
+  paper: {
+    id: "open-a-paper", tab: "paper", heading: "Which paper do you", accent: "have to read?",
+    lead: "Paste a link to it. I’ll open it, and ask what you think they found before you read.",
   },
   sentence: {
     id: "unpack-a-sentence", tab: "sentence", heading: "Which sentence", accent: "lost you?",

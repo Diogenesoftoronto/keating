@@ -1,7 +1,12 @@
+const OPENS = [
+  { label: "A topic", example: "How does bread rise?" },
+  { label: "A codebase", example: "github.com/pallets/flask" },
+  { label: "A paper", example: "arxiv.org/abs/2201.11903" },
+];
+
 /**
- * Open Graph image for Keating.
- * Rendered at build time via @vercel/og (Satori) — 1200×630px.
- * Rules: inline styles only, flexbox only (no grid), no pseudo-elements.
+ * Open Graph image for Keating, 1200×630px, in the colors of the website's paper.
+ * For Satori: inline styles only, flexbox only (no grid), no pseudo-elements.
  */
 export default function OgImage() {
   return (
@@ -11,140 +16,45 @@ export default function OgImage() {
         height: "100%",
         display: "flex",
         flexDirection: "column",
-        backgroundColor: "#0c1510",
-        fontFamily: "monospace",
-        padding: "60px 72px",
-        position: "relative",
+        justifyContent: "space-between",
+        backgroundColor: "#f1ece0",
+        borderTop: "12px solid #1e9b50",
+        color: "#1c211b",
+        fontFamily: "Inter",
+        padding: "56px 72px 52px",
       }}
     >
-      {/* Scanline overlay approximation — horizontal stripes via repeating gradient */}
-      <div
-        style={{
-          position: "absolute",
-          inset: 0,
-          backgroundImage:
-            "repeating-linear-gradient(0deg, rgba(0,255,0,0.015) 0px, rgba(0,255,0,0.015) 1px, transparent 1px, transparent 4px)",
-          pointerEvents: "none",
-        }}
-      />
-
-      {/* Top bar — status indicator + version */}
-      <div style={{ display: "flex", alignItems: "center", gap: "12px", marginBottom: "48px" }}>
-        <div
-          style={{
-            width: 12,
-            height: 12,
-            borderRadius: "50%",
-            backgroundColor: "#d5604b",
-            boxShadow: "0 0 10px #d5604b",
-          }}
-        />
-        <span style={{ color: "#d5604b", fontSize: 22, letterSpacing: "0.1em" }}>
-          KEATING // HYPERTEACHER
-        </span>
-        <div style={{ flex: 1 }} />
-          <span style={{ color: "#4be388", fontSize: 18, opacity: 0.6 }}>v4.2.28</span>
+      <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between" }}>
+        <span style={{ color: "#14743c", fontSize: 36 }}>Keating</span>
+        <span style={{ color: "#4a5247", fontSize: 22 }}>v4.2.28</span>
       </div>
 
-      {/* Main headline */}
-      <div style={{ display: "flex", flexDirection: "column", flex: 1, justifyContent: "center" }}>
-        <div
-          style={{
-            fontSize: 96,
-            fontWeight: 700,
-            color: "#f1ece0",
-            lineHeight: 1,
-            letterSpacing: "-0.02em",
-            marginBottom: "8px",
-          }}
-        >
-          THE
+      <div style={{ display: "flex", flexDirection: "column" }}>
+        <div style={{ display: "flex", flexDirection: "column", fontSize: 92, lineHeight: 1.04, letterSpacing: "-0.03em" }}>
+          <span>What do you</span>
+          <span style={{ color: "#14743c" }}>keep looking up?</span>
         </div>
-        <div
-          style={{
-            fontSize: 96,
-            fontWeight: 700,
-            color: "#f1ece0",
-            lineHeight: 1,
-            letterSpacing: "-0.02em",
-            marginBottom: "32px",
-          }}
-        >
-          HYPERTEACHER
-        </div>
+        <span style={{ marginTop: 26, color: "#4a5247", fontSize: 34 }}>An AI tutor that asks before it explains.</span>
+      </div>
 
-        {/* Accent tagline */}
-        <div
-          style={{
-            display: "flex",
-            alignItems: "center",
-            gap: "16px",
-            marginBottom: "40px",
-          }}
-        >
-          <div style={{ width: 4, height: 48, backgroundColor: "#d5604b" }} />
-          <span
+      <div style={{ display: "flex", justifyContent: "space-between" }}>
+        {OPENS.map(({ label, example }) => (
+          <div
+            key={label}
             style={{
-              fontSize: 42,
-              color: "#d5604b",
-              fontWeight: 700,
-              letterSpacing: "0.06em",
+              display: "flex",
+              flexDirection: "column",
+              width: 338,
+              padding: "18px 22px 20px",
+              backgroundColor: "#f6f2e8",
+              border: "2px solid #1c211b",
+              borderRadius: 8,
             }}
           >
-            THINK_FOR_YOURSELF
-          </span>
-        </div>
-
-        <div
-          style={{
-            fontSize: 24,
-            color: "#f1ece0",
-            opacity: 0.55,
-            maxWidth: 640,
-            lineHeight: 1.5,
-          }}
-        >
-          Socratic AI that forces you to reconstruct understanding from memory. No hand-holding.
-        </div>
-      </div>
-
-      {/* Bottom bar */}
-      <div
-        style={{
-          display: "flex",
-          alignItems: "center",
-          justifyContent: "space-between",
-          paddingTop: "32px",
-          borderTop: "1px solid rgba(0,255,0,0.2)",
-        }}
-      >
-        {/* Terminal prompt */}
-        <div style={{ display: "flex", alignItems: "center", gap: "12px" }}>
-          <span style={{ color: "#4be388", fontSize: 22, opacity: 0.8 }}>$</span>
-          <span style={{ color: "#4be388", fontSize: 22, opacity: 0.8 }}>
-            keating --mode socratic
-          </span>
-        </div>
-
-        {/* Feature pills */}
-        <div style={{ display: "flex", gap: "12px" }}>
-          {["FREE", "OPEN SOURCE", "LOCAL AI"].map((label) => (
-            <div
-              key={label}
-              style={{
-                border: "1px solid rgba(0,255,0,0.4)",
-                color: "#4be388",
-                fontSize: 16,
-                padding: "6px 14px",
-                letterSpacing: "0.08em",
-              }}
-            >
-              {label}
-            </div>
-          ))}
-        </div>
-
-        <span style={{ color: "#f1ece0", fontSize: 20, opacity: 0.4 }}>keating.help</span>
+            <span style={{ fontSize: 28 }}>{label}</span>
+            <span style={{ marginTop: 6, color: "#4a5247", fontSize: 22 }}>{example}</span>
+          </div>
+        ))}
       </div>
     </div>
   );

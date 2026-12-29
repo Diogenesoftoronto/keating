@@ -1,6 +1,6 @@
 //! Runs a program of the tutor to its end.
 
-use std::{ffi::OsString, path::Path, process::Stdio, time::Duration};
+use std::{ffi::OsString, fmt, path::Path, process::Stdio, time::Duration};
 
 use tokio::{
     io::{AsyncRead, AsyncReadExt, AsyncWriteExt},
@@ -32,6 +32,19 @@ pub enum Stopped {
     Cancelled,
     /// It ended with this code, or by a signal.
     Code(Option<i32>, String),
+}
+
+/// For the log: what the program said last can name files of the learner.
+impl fmt::Display for Stopped {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Failed(cause) => formatter.write_str(cause),
+            Self::Limit => formatter.write_str("It took too long or printed too much."),
+            Self::Cancelled => formatter.write_str("It was cancelled."),
+            Self::Code(Some(code), words) => write!(formatter, "It ended with code {code}. {words}"),
+            Self::Code(None, words) => write!(formatter, "A signal ended it. {words}"),
+        }
+    }
 }
 
 impl Program<'_> {

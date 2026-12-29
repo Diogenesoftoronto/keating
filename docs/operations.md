@@ -162,6 +162,8 @@ Preparation requires a clean tree, fetches origin and requires HEAD to descend f
 
 Without `--notes`, `--yes` writes a scaffold from commit subjects since the last tag and stops with exit 3 **before bumping, committing or tagging**. Review/edit the scaffold, save its reviewed body to a notes file, commit the reviewed changelog to restore a clean tree, then rerun with `--notes`. Notes containing TODO/scaffold markers are refused. Keep notes files outside the checkout or commit them; untracked files make the tree dirty.
 
+What is written down between releases stands under `## Unreleased` at the top of the changelog. Move it into your notes file and delete that section before you commit, because the tool puts the new version above it and leaves it where it is.
+
 Publishing is separate: `release --push --yes` fetches, rechecks cleanliness and fast-forward ancestry, requires the annotated current-version tag on HEAD, then pushes HEAD to main and the tag. Hooks remain enabled. If the second push fails, inspect the remote tag and retry only the missing publication. If preparation fails after writing versions, inspect its changes and complete normal checks/review before committing; never reset other sessions' work.
 
 ```bash

@@ -48,6 +48,22 @@ export const COMMITS: readonly MadeCommit[] = [
   { sha: sha(1), date: "2023-01-10T10:00:00Z", message: "Initial commit", files: ["10 0 README.md"] },
 ];
 
+/** Changes of which somebody said what was wrong, or what they were good for. */
+export const TOLD: ReadonlyArray<[title: string, why: string, file: string]> = [
+  ["Wait longer after every failed job", "A shop that was down got a thousand requests a minute, so that it could not come back.", "src/queue/store.ts"],
+  ["Sign every reply to a shop", "Previously anybody who knew the address could pretend to be the postbox, and one shop was tricked into sending goods twice.", "src/server.ts"],
+  ["Refuse jobs larger than one megabyte", "The process ran out of memory when somebody sent a video, and every other customer was left without an answer.", "src/server.ts"],
+  ["Write the clock of the database into each row", "Two machines with different clocks were fighting over the same work, because each thought that the other was late.", "src/queue/store.ts"],
+  ["Replace the hand-written parser with a library", "Our own version was wrong about quotation marks in names, and nobody wanted to touch it.", "src/server.ts"],
+  ["Let a worker say how much it can take", "This makes it possible to run small machines next to large ones, so that nobody has to pay for power they do not use.", "src/queue/store.ts"],
+  ["Show waiting mail on a page", "This helps the people at the desk to see trouble early, without asking a developer to look into the database.", "src/server.ts"],
+  ["Split the address book from the queue", "This allows other teams to use the addresses without starting any worker at all, which they asked for all summer.", "src/queue/store.ts"],
+];
+/** One commit for each, made after `COMMITS`; newest first. */
+export const TOLD_COMMITS: readonly MadeCommit[] = TOLD.map(([title, why, file], at): MadeCommit => ({
+  sha: sha(20 + at), parents: [sha(19 + at)], date: new Date(Date.UTC(2025, 6 + at * 2, 3)).toISOString(), message: `${title}\n\n${why}`, files: [`${90 + at} 12 ${file}`, "30 2 test/store.test.ts"],
+})).reverse();
+
 const code = (name: string, lines: number) => `/** ${name} */\n${Array.from({ length: lines }, (_, at) => `export function ${name.toLowerCase()}${at}(jobs: string[]) { return jobs.slice(${at}); }`).join("\n")}\n`;
 
 export const FILES: Readonly<Record<string, string>> = {

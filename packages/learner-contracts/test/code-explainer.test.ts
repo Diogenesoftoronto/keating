@@ -246,7 +246,7 @@ describe("code explainer outline", () => {
 });
 
 test("a tutor may make a film only when the learner asks to see motion", () => {
-  const turn = { learnerMessage: "Make me a video of how this file works.", conversation: [], learnerEvidence: [], availableTools: ["code_explainer"], toolResults: [], sources: [], assessment: "none", improvementRuns: 0, domain: "coding" } as const satisfies TeachingPolicyTurn;
+  const turn: TeachingPolicyTurn = { learnerMessage: "Make me a video of how this file works.", conversation: [], learnerEvidence: [], availableTools: ["code_explainer"], toolResults: [], sources: [], assessment: "none", improvementRuns: 0, domain: "coding" };
   const { questions } = teachingPolicyDecisionRequest(turn);
   const allowed = (motion: number) => projectTeachingPolicyDecision(turn, { ok: true, response: {
     backend: { backend: "fixture", model: "fixture-v1", calibrationSha256: null },

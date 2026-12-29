@@ -14,7 +14,7 @@ function activityFromHash(): InvitationMode | undefined {
   return invitationModes.find(mode => openings[mode].id === id);
 }
 
-const poses: Partial<Record<InvitationMode, KeatingBotState>> = { codebase: "coding", sentence: "reading" };
+const poses: Partial<Record<InvitationMode, KeatingBotState>> = { codebase: "coding", paper: "reading", sentence: "reading" };
 
 export function LandingInvitation() {
   const [activity, setActivity] = useState<InvitationMode>(() => activityFromHash() ?? "topic");
@@ -52,9 +52,10 @@ export function LandingInvitation() {
     <div className="lp-invitation-work">
       {invitationModes.map(mode => <div key={mode} hidden={activity !== mode}>
         {mode === "sketch" ? <CoolingPrediction onContinue={continueExercise} />
-          : mode === "codebase" ? <div className="lp-first-turn" data-mode={mode}><LandingAddress kind="repository" source="opening" label="Its address">
-            <a className="lp-first-link" href="#codebases">See one opened</a>
-          </LandingAddress></div>
+          : mode === "codebase" || mode === "paper" ? <div className="lp-first-turn" data-mode={mode}>
+            <LandingAddress kind={mode === "paper" ? "paper" : "repository"} source="opening" label={mode === "paper" ? "Link to it, or its DOI" : "Its address"}>
+              <a className="lp-first-link" href={mode === "paper" ? "#papers" : "#codebases"}>See one opened</a>
+            </LandingAddress></div>
           : <LandingFirstTurn mode={mode} active={activity === mode} onContinue={continueExercise} />}
       </div>)}
     </div>

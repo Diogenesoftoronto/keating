@@ -15,7 +15,7 @@ function Drawing({ pdf, page: { number, turned }, area, scale, label }: { pdf: P
 	const [failed, setFailed] = useState(false);
 	const [size, setSize] = useState({ width: area.width, height: area.height });
 	useEffect(() => {
-		const observer = new IntersectionObserver(([entry]) => setNear(entry!.isIntersecting), { rootMargin: "700px" });
+		const observer = new IntersectionObserver((entries) => setNear(entries.at(-1)!.isIntersecting), { rootMargin: "700px" });
 		observer.observe(frame.current!);
 		return () => observer.disconnect();
 	}, []);

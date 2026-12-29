@@ -182,20 +182,22 @@ impl LiteRt {
             attachments.push(Attachment { turn: item.turn, part });
         }
         let lines = Conversation::read(&request.prompt, &attachments)?.lines();
-        let mut args = vec![model.into(), request.max_tokens.to_string().into(), request.temperature.to_string().into()];
+        let mut args =
+            vec![model.into(), request.max_tokens.to_string().into(), request.temperature.to_string().into()];
         if self.settings.model.multimodal {
             args.push("--multimodal".into());
         }
         let printed = self.program(args, lines, ANSWER_LIMIT, MAX_ANSWER_BYTES).run(&busy.cancel).await;
         answer_text(&printed.map_err(|problem| {
-            // What the runner says can name files of the learner, so it goes to the log only.
-            eprintln!("keating: the offline tutor stopped: {problem:?}");
+            eprintln!("keating: the offline tutor stopped: {problem}");
             told(match problem {
                 Stopped::Cancelled => ANSWER_CANCELLED,
                 Stopped::Limit => "Offline tutor exceeded its time or response limit.",
                 Stopped::Code(Some(3), _) => "LiteRT could not initialize the offline model. Check available memory.",
                 Stopped::Code(Some(4), _) => "LiteRT could not generate a response. Try a shorter conversation.",
-                Stopped::Code(..) | Stopped::Failed(_) => "The offline tutor stopped before it had an answer. Try again.",
+                Stopped::Code(..) | Stopped::Failed(_) => {
+                    "The offline tutor stopped before it had an answer. Try again."
+                }
             })
         })?)
     }
@@ -315,7 +317,8 @@ mod tests {
             ("printf nonsense", "cannot read"),
             ("head -c 1100000 /dev/zero", "exceeded its time or response limit"),
         ] {
-            let refusal = fixture(script, false, true).model.answer(&question(json!({}))).await.unwrap_err().to_string();
+            let refusal =
+                fixture(script, false, true).model.answer(&question(json!({}))).await.unwrap_err().to_string();
             assert!(refusal.contains(sentence) && !refusal.contains("learner"), "{script}: {refusal}");
         }
         let missing = fixture("", false, false);
@@ -355,7 +358,8 @@ mod tests {
     async fn the_judge_abstains_when_anything_is_wrong() {
         let request = json!({ "requestId": "a", "modelId": CATALOGUE.judges[0], "prompt": "0 or 1?", "labelCount": 2 });
         let request = LabelRequest::read(&request).unwrap();
-        let print = |text: &str| format!(r#"[ "$1" = --score-labels ] || exit 9; cat > /dev/null; printf '%s' '{text}'"#);
+        let print =
+            |text: &str| format!(r#"[ "$1" = --score-labels ] || exit 9; cat > /dev/null; printf '%s' '{text}'"#);
         assert_eq!(fixture(&print("[9,2]"), false, true).model.score(&request).await, Some(vec![9.0, 2.0]));
         for script in [print("[1]"), print("{}"), format!("{}; exit 1", print("[9,2]")), "sleep 30".into()] {
             let fixture = fixture(&script, false, true);
