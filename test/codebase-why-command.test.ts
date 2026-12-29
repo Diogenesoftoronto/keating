@@ -387,11 +387,11 @@ What it did
   });
 
   test("a stranger's words stay words, in the terminal and on the page", async () => {
-    const evil = (where: string) => `It broke because nobody looked at ${where} <img src=x onerror=alert(1)> or [here](javascript:alert(1)) *ever* again.`;
-    const hub = madeGitHub("acme/queue", { ...OPEN, pulls: { 14: { ...OPEN.pulls![14]!, title: "Retry\u001b[31m failed\u202E <b>jobs</b>", body: `- ${evil("the worker")}\n\nFixes #12` } } });
-    const { said, page } = await diff(["acme/queue", "14"], withIssue(hub, { ...issue, body: `1. ${evil("the queue")}` }));
+    const [trouble, answer] = ["It broke because nobody looked at", "Jobs are tried three times now, so that a short outage loses none of"].map((words) => `${words} <img src=x onerror=alert(1)> or [here](javascript:alert(1)) *ever* again.`);
+    const hub = madeGitHub("acme/queue", { ...OPEN, pulls: { 14: { ...OPEN.pulls![14]!, title: "Retry\u001b[31m failed\u202E <b>jobs</b>", body: `- ${answer}\n\nFixes #12` } } });
+    const { said, page } = await diff(["acme/queue", "14"], withIssue(hub, { ...issue, body: `1. ${trouble}` }));
     for (const text of [said, page]) {
-      for (const where of ["the worker", "the queue"]) expect(text).toContain(`It broke because nobody looked at ${where}`);
+      for (const words of ["It broke because nobody looked at", "so that a short outage"]) expect(text).toContain(words);
       expect(text).not.toMatch(/[\u0000-\u0008\u000b-\u001f\u007f-\u009f\u202a-\u202e\u2066-\u2069]/);
     }
     const top = page.slice(0, page.indexOf("## What it did"));
