@@ -12,6 +12,7 @@ import type { ReadPage } from "../keating/documents/types";
 import { marks, pageId, questionIn, findPassages, paperId, quoteAttributes, sections, transition, type Mark } from "../keating/paper-reader";
 import { REVEAL_QUOTE_SOURCE_EVENT, resolveQuote, parseQuotedTurn, serializeQuotedTurn, passageQuoteDisplayText, type PassageQuote, type RevealQuoteSourceDetail } from "../keating/passage-quote";
 import { addDraftQuote } from "../keating/passage-quote-draft";
+import { playCue } from "../keating/sound/cue";
 import type { StarterPrompt } from "../keating/starter-prompts";
 import "./chat/chat-surface.css";
 import "./paper-reader.css";
@@ -336,10 +337,12 @@ export function PaperReader() {
 			setAttempt(selection); setAnswer(""); openTab("Notes"); return;
 		}
 		if (action === 4) {
+			playCue("reader.passage.save");
 			setSaved(old => [...old, { quote, section, kind: "highlight" }]); openTab("Notes"); return;
 		}
 		if (action === 1) {
 			mark(section, "lost");
+			playCue("reader.passage.save");
 			setSaved(old => [...old, { quote, section, kind: "lost" }]);
 			setPending({ text: serializeQuotedTurn({ quotes: [quote], question: "I'm lost here" }) });
 		} else setPending({ text: "", draft: quote });
@@ -527,7 +530,7 @@ export function PaperReader() {
 					<div hidden={tab !== "Chat" || !!resume} className="rd-chat" role="tabpanel" id="rd-pane-0" aria-labelledby="rd-tab-0">
 						{book && <PaperChat pages={book.pages} request={pending} consumed={() => setPending(null)} jump={n => jump(pageId(n))}
 							keyProvider={access === "account" ? undefined : access} setProvider={setProvider} intent={intent} change={setIntent}
-							keepReading={() => setPanel(false)} section={section} questionSection={questionSection} onTold={index => mark(index, "told")} checked={index => mark(index, "checked")} onQuestion={(value, index) => {
+							keepReading={() => setPanel(false)} section={section} questionSection={questionSection} onTold={index => mark(index, "told")} checked={index => { mark(index, "checked"); playCue("reader.section.complete"); }} onQuestion={(value, index) => {
 								if (value !== question) { setQuestion(value); setQuestionSection(index); }
 							}} />}
 					</div>
@@ -535,6 +538,7 @@ export function PaperReader() {
 						{!i && attempt && <form onSubmit={event => {
 							event.preventDefault();
 							if (!answer.trim()) return;
+							playCue("reader.passage.save");
 							setSaved(old => [...old, { quote: attempt.quote, section: attempt.section, kind: "explained", answer }]);
 							mark(attempt.section, "explained"); setAttempt(null);
 						}}>

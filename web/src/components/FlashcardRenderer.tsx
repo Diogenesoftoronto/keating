@@ -31,13 +31,9 @@ import { useFlashcardAutoReveal } from "./flashcards/useFlashcardAutoReveal";
 import { css, cx } from "../../styled-system/css";
 import { CompletionMark, RoundProgress } from "./quiz/ActivityGame";
 import "./flashcards/recall-game.css";
-import {
-	isStreakMilestone,
-	nextStreak,
-	playReviewSound,
-	prefersReducedMotion,
-	ratingSound,
-} from "./flashcards/review-feedback";
+import { isStreakMilestone, nextStreak, prefersReducedMotion } from "./flashcards/review-feedback";
+import { playCue } from "../keating/sound/cue";
+import { gradeCue } from "../keating/sound/cue-ids";
 
 const storage = new KeatingStorage();
 
@@ -754,7 +750,8 @@ export function FlashcardRenderer({
 	const commitStartedRef = useRef(false);
 	const containerRef = useRef<HTMLDivElement>(null);
 	const [settings, updateSettings] = useKeatingUiSettings();
-	const soundOn = settings.flashcardSoundEnabled;
+	const soundOn = !settings.sound.muted;
+	const toggleSound = () => updateSettings({ sound: { ...settings.sound, muted: soundOn } });
 
 	const queue = useMemo(() => {
 		const ids = restrictToCardIds ? new Set(restrictToCardIds) : null;
@@ -799,7 +796,7 @@ export function FlashcardRenderer({
 		disabled: finished || Boolean(exiting),
 		onReveal: () => {
 			if (!current || ratingLockRef.current) return;
-			playReviewSound("flip", soundOn);
+			playCue("flashcard.flip");
 			setRevealed(true);
 		},
 	});
@@ -818,11 +815,9 @@ export function FlashcardRenderer({
 
 
 	const toggleReveal = useCallback(() => {
-		setRevealed((wasRevealed) => {
-			if (!wasRevealed) playReviewSound("flip", soundOn);
-			return !wasRevealed;
-		});
-	}, [soundOn]);
+		playCue("flashcard.flip");
+		setRevealed((wasRevealed) => !wasRevealed);
+	}, []);
 
 	/** Persist the review and advance. Runs after the grade animation. */
 	const commitRate = useCallback(
@@ -898,14 +893,14 @@ export function FlashcardRenderer({
 		(rating: SrsRating, viaSwipe = false) => {
 			if (!current || ratingLockRef.current) return;
 			ratingLockRef.current = true;
-			playReviewSound(ratingSound(rating), soundOn);
+			playCue(gradeCue(rating));
 			if (prefersReducedMotion()) {
 				void commitRate(rating);
 				return;
 			}
 			setExiting({ rating, viaSwipe });
 		},
-		[commitRate, current, soundOn],
+		[commitRate, current],
 	);
 
 	const { drag, handlers: gestureHandlers } = useCardGestures({
@@ -927,12 +922,10 @@ export function FlashcardRenderer({
 	useEffect(() => {
 		if (finished && !completeDispatchedRef.current) {
 			completeDispatchedRef.current = true;
-			if (reviewedCount > 0) {
-				playReviewSound("complete", soundOn);
-			}
+			if (reviewedCount > 0) playCue("flashcard.complete");
 			onComplete?.({ reviewed: reviewedCount, lapses: lapseCount });
 		}
-	}, [finished, lapseCount, onComplete, reviewedCount, soundOn]);
+	}, [finished, lapseCount, onComplete, reviewedCount]);
 
 	const goTo = useCallback(
 		(delta: number) => {
@@ -1011,7 +1004,7 @@ export function FlashcardRenderer({
 
 	if (!arena) return <div ref={containerRef} role="group" tabIndex={0} aria-label={`Flashcard recall run: ${deck.title}`} onKeyDown={handleKeyDown}>
 		<LessonFrame glyph="layers" title={deck.title} kind="Flashcards" footer={<>
-			<IconButton glyph={soundOn ? "speaker" : "mute"} label={soundOn ? "Mute flashcard sounds" : "Enable flashcard sounds"} pressed={soundOn} onClick={()=>updateSettings({flashcardSoundEnabled:!soundOn})}/>
+			<IconButton glyph={soundOn ? "speaker" : "mute"} label={soundOn ? "Mute sounds" : "Turn sounds on"} pressed={soundOn} onClick={toggleSound}/>
 			<IconButton glyph="bookmark" label={bookmarkIds.has(current.id) ? "Remove bookmark" : "Bookmark card"} pressed={bookmarkIds.has(current.id)} onClick={()=>toggleBookmark(current.id)}/>
 			<button disabled={index === 0 || Boolean(exiting)} onClick={()=>goTo(-1)}>Back</button>
 			<button disabled={index >= cards.length-1 || Boolean(exiting)} onClick={()=>goTo(1)}>Skip</button>
@@ -1085,9 +1078,9 @@ export function FlashcardRenderer({
 								) : null}
 								<button
 									type="button"
-									onClick={() => updateSettings({ flashcardSoundEnabled: !soundOn })}
+									onClick={toggleSound}
 									className={gameStyles.iconButton}
-									aria-label={soundOn ? "Mute flashcard sounds" : "Enable flashcard sounds"}
+									aria-label={soundOn ? "Mute sounds" : "Turn sounds on"}
 									title={soundOn ? "Sounds on" : "Sounds off"}
 								>
 									{soundOn ? <KeatingGlyph name="speaker" size={16} /> : <KeatingGlyph name="mute" size={16} />}

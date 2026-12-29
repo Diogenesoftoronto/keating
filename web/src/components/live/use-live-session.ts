@@ -40,6 +40,7 @@ import {
 } from "../../keating/video-capture";
 import type { ConversationEvent } from "../../keating/protocol";
 import { prepareLiveImage } from "../../keating/live-image";
+import { holdSound } from "../../keating/sound/install";
 import { getProviderApiKey } from "../../lib/provider-models";
 import { createLiveTranscriptJudgementObserver } from "../../keating/judgement/live-review";
 import { createReplyWatch, type ReplyWatch } from "./reply-watch";
@@ -305,6 +306,9 @@ export function useLiveSession(options: UseLiveSessionOptions): LiveSessionContr
 	const handleEmbeddedEvent = useCallback((event: unknown) => (
 		sessionRef.current?.handleEmbeddedEvent?.(event)
 	), []);
+
+	// Keating's own sounds would talk over the call, and the microphone would hear them.
+	useEffect(() => phase === "connecting" || phase === "live" ? holdSound() : undefined, [phase]);
 
 	// The connection itself. Re-runs on every retry and model switch; the
 	// transcript, camera, and mute state deliberately live outside it.

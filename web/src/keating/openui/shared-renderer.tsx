@@ -2,7 +2,8 @@ import { Plan } from "../../components/lesson/StudyPlan";
 import { LessonConceptMap, LessonImage } from "../../components/lesson/LessonProse";
 import { useCardBookmarks } from "../../components/flashcards/useCardBookmarks";
 import { useKeatingUiSettings } from "../../hooks/use-ui-settings";
-import { playReviewSound, ratingSound } from "../../components/flashcards/review-feedback";
+import { playCue } from "../sound/cue";
+import { answerCue, gradeCue } from "../sound/cue-ids";
 import { IconButton } from "../../design-system/kit";
 import { LessonFrame, LessonCallout, LessonScore } from "../../components/lesson/LessonFrame";
 import { CodeSpans, withoutCodeSpans } from "../../components/lesson/CodeSpans";
@@ -465,6 +466,7 @@ function QuestionGroup({ node, receipt, disabled, onAction }: { node: Extract<Ui
 		const attempt = retryableAggregateAttempt(pendingSubmission, () => ({ type: "submit-question-group" as const, nodeId: node.id, responses: ordered }), (intent) => Boolean(onAction?.({ intent, humanFriendlyMessage: `Answered ${node.questions.length} questions${node.topic ? ` about ${node.topic}` : ""}` })));
 		setDelivered(attempt.delivered);
 		setPendingSubmission(attempt.pending);
+		if (attempt.delivered) playCue("question.complete");
 	};
 	const openWork = !finished && node.questions.some((question) => questionResponseHasWork(question, responses[question.id]));
 	return <LessonFrame glyph="help" title={node.title} kind="Quick check" data-question-group={node.id} data-open-work={openWork || undefined}>
@@ -533,7 +535,7 @@ function Quiz({ documentId, documentRevision, node, receipt, disabled, onAction 
 		const attempt = retryableAggregateAttempt(pendingCompletion, buildCompletion, (intent) => { prediction.prepareSubmission(intent); return Boolean(onAction?.({ intent, humanFriendlyMessage: `Completed ${node.title}` })); });
 		setFinalTiming(attempt.intent.timing);
 		if (attempt.pending !== pendingCompletion) setPendingCompletion(attempt.pending);
-		if (attempt.delivered) setDelivered(true);
+		if (attempt.delivered) { setDelivered(true); playCue("quiz.complete"); }
 	};
 	const terminal = completed || delivered;
 
@@ -583,8 +585,10 @@ function Quiz({ documentId, documentRevision, node, receipt, disabled, onAction 
 	const credit = current?.choices && ready[current.id] ? objectiveCredit(current,answerText[current.id] ?? "") : undefined;
 	const checked = Boolean(current && checkedAnswer?.id === current.id && checkedAnswer.answer === answerText[current.id]);
 	const checkOrAdvance = () => {
-		if (!locked && current && credit !== undefined && !checked) setCheckedAnswer({id:current.id, answer:answerText[current.id]!});
-		else advance();
+		if (!locked && current && credit !== undefined && !checked) {
+			setCheckedAnswer({id:current.id, answer:answerText[current.id]!});
+			playCue(answerCue(credit));
+		} else advance();
 	};
 	const advanceRef = useRef(advance);
 	advanceRef.current = advance;
@@ -1087,7 +1091,7 @@ function Deck({ node, receipts, disabled, onAction }: { node: Extract<UiDocument
 	const card = node.cards[index];
 	const [bookmarks,toggleBookmark] = useCardBookmarks();
 	const [settings,updateSettings] = useKeatingUiSettings();
-	const sound = settings.flashcardSoundEnabled;
+	const soundOn = !settings.sound.muted;
 	const cardButton = useRef<HTMLButtonElement>(null);
 	const [lastRating, setLastRating] = useState<number | undefined>();
 	const ratingLock = useRef(false);
@@ -1095,7 +1099,7 @@ function Deck({ node, receipts, disabled, onAction }: { node: Extract<UiDocument
 		cardKey: `${node.id}:${card?.id ?? "complete"}`,
 		revealed,
 		disabled: disabled || Boolean(pendingCompletion) || delivered || !card,
-		onReveal: () => setRevealed(true),
+		onReveal: () => { playCue("flashcard.flip"); setRevealed(true); },
 	});
 	const complete = (nextRatings: typeof ratings, pending = pendingCompletion) => {
 		if (sent.current) return false;
@@ -1106,6 +1110,7 @@ function Deck({ node, receipts, disabled, onAction }: { node: Extract<UiDocument
 			sent.current = true;
 			setDelivered(true);
 			setIndex(node.cards.length);
+			playCue("flashcard.complete");
 		}
 		return attempt.delivered;
 	};
@@ -1116,7 +1121,7 @@ function Deck({ node, receipts, disabled, onAction }: { node: Extract<UiDocument
 	const rate = (rating: 0 | 1 | 2 | 3) => {
 		if (!revealed || disabled || pendingCompletion || ratingLock.current) return;
 		ratingLock.current = true;
-		playReviewSound(ratingSound(rating), sound);
+		playCue(gradeCue(rating));
 		const outcome = applyReview(initialSrsState(Date.now()), rating, Date.now());
 		const nextRatings = [...ratings, { cardId: card.id, rating, appliedIntervalDays: outcome.appliedIntervalDays, easeAfter: outcome.next.ease }];
 		setRatings(nextRatings);
@@ -1128,7 +1133,7 @@ function Deck({ node, receipts, disabled, onAction }: { node: Extract<UiDocument
 	};
 	const ratingIcons: GlyphName[] = ["refresh", "bulb", "up", "spark"];
 	return <LessonFrame glyph="layers" title={node.title} kind="Flashcards" data-deck={node.id} footer={<>
-		<IconButton glyph={sound ? "speaker" : "mute"} label="Card sounds" pressed={sound} onClick={()=>updateSettings({flashcardSoundEnabled:!sound})}/>
+		<IconButton glyph={soundOn ? "speaker" : "mute"} label="Sounds" pressed={soundOn} onClick={()=>updateSettings({sound:{...settings.sound,muted:soundOn}})}/>
 		<IconButton glyph="bookmark" label="Keep this card" pressed={bookmarks.has(card.id)} onClick={()=>toggleBookmark(card.id)}/>
 		<small>{revealed ? "How easily did it come to you?" : "Think first, then reveal"}</small>
 	</>} onKeyDown={(event) => {
@@ -1141,7 +1146,7 @@ function Deck({ node, receipts, disabled, onAction }: { node: Extract<UiDocument
 		<FlashcardTimer timer={revealTimer} disabled={disabled || Boolean(pendingCompletion)} />
 		<span className="flashcard-timer-sr" aria-live="polite" aria-atomic="true">{revealed ? `Answer: ${card.back}` : ""}</span>
 		<div className="shared-activity__card-stack" key={card.id}>
-			<button ref={cardButton} disabled={disabled || Boolean(pendingCompletion)} className="shared-activity__card" data-revealed={revealed} type="button" aria-label={revealed ? "Hide answer" : "Reveal answer"} aria-describedby={`${node.id}-${card.id}-face`} aria-pressed={revealed} onClick={() => {if (!revealed) playReviewSound("flip", sound); setRevealed(!revealed);}}>
+			<button ref={cardButton} disabled={disabled || Boolean(pendingCompletion)} className="shared-activity__card" data-revealed={revealed} type="button" aria-label={revealed ? "Hide answer" : "Reveal answer"} aria-describedby={`${node.id}-${card.id}-face`} aria-pressed={revealed} onClick={() => { playCue("flashcard.flip"); setRevealed(!revealed); }}>
 				<small>{revealed ? "Answer" : "Recall the answer"}</small>
 				<span id={`${node.id}-${card.id}-face`} className="shared-activity__card-content" key={revealed ? "back" : "front"}>{revealed ? card.back : card.front}</span>
 				<small><KeatingGlyph name="refresh" size={14} />{revealed ? "Tap to see the prompt" : "Reveal · Space"}</small>

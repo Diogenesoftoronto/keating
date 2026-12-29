@@ -26,9 +26,21 @@ import { KeatingBot } from "../../KeatingBot";
 import { interfaceEntries } from "../search/interface";
 import { SettingRow, SavedHint } from "../ui";
 
-function Row({ id, children }: { id: string; children: ReactNode }) {
+export function Row({
+	id,
+	why,
+	children,
+}: {
+	id: string;
+	why?: ReactNode;
+	children: ReactNode;
+}) {
 	const entry = interfaceEntries.find((item) => item.id === id)!;
-	return <SettingRow {...entry}>{children}</SettingRow>;
+	return (
+		<SettingRow {...entry} why={why}>
+			{children}
+		</SettingRow>
+	);
 }
 function useProfile() {
 	const [profile, setProfile] = useState(loadDeclaredProfile);
@@ -189,21 +201,11 @@ export function ChatLayout() {
 		</>
 	);
 }
-export function CompanionSound() {
-	const [s, update] = useKeatingUiSettings();
+export function CompanionSection() {
 	return (
 		<>
 			<Row id="companion-mode">
 				<CompanionSetting />
-			</Row>
-			<Row id="card-sounds">
-				<Switch
-					labelledBy="card-sounds-label"
-					checked={s.flashcardSoundEnabled}
-					onChange={(flashcardSoundEnabled) =>
-						update({ flashcardSoundEnabled })
-					}
-				/>
 			</Row>
 			<SavedHint />
 		</>

@@ -558,6 +558,16 @@ export default defineConfig({
             },
           },
           {
+            // A sound that has played once still plays when a card is graded offline.
+            urlPattern: ({ url, sameOrigin }) => sameOrigin && /^\/sounds\/.*\.mp3$/i.test(url.pathname),
+            handler: "StaleWhileRevalidate",
+            options: {
+              cacheName: "sound-cache",
+              cacheableResponse: { statuses: [200] },
+              expiration: { maxEntries: 60, maxAgeSeconds: 60 * 60 * 24 * 30 },
+            },
+          },
+          {
             // Content-hashed build assets: filename changes on every build, so
             // CacheFirst is safe and gives offline support for chunks that were
             // too large to precache.
