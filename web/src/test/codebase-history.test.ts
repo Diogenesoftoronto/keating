@@ -490,6 +490,7 @@ describe("a change under review", () => {
 test("there is a history only where the forge can say what changed a file, and one for each commit on screen", () => {
 	for (const kind of ["local", "memory"] as const) expect(historyOf({ ...REPO, kind, owner: null })).toBeUndefined();
 	expect(historyOf({ ...REPO, kind: "tangled", id: `did:plc:${"a".repeat(24)}` })).toMatchObject({ forge: "Tangled" });
+	expect(historyOf({ ...REPO, kind: "radicle", owner: null, id: "rad:z2UcCU1LgMshWvXj6hXSDDrwB8q8M" })).toMatchObject({ forge: "Radicle" });
 	expect(historyOf(REPO)).toBe(historyOf({ ...REPO })!);
 	expect(historyOf({ ...REPO, sha: "e".repeat(40) })).not.toBe(historyOf(REPO)!);
 });
