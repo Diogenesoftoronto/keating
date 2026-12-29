@@ -20,9 +20,13 @@ export interface Lines {
 }
 
 export interface FileHistory {
-	/** The change the file came with, under the name it has now. Null while that is further back than what was read. */
+	/** The change the file came with, whatever it was called then. Null while that is further back than what was read. */
 	first: WhyChange | null;
-	/** The changes after it, newest first, as far as they were read. Merges are left out, and so is one that is told with its request. */
+	/** Nobody has looked yet whether the file had another name before that, and is older. */
+	mayBeOlder: boolean;
+	/** The change that gave it the name it has now, when it had another one before. */
+	renamed?: WhyChange;
+	/** The changes after the first, newest first, as far as they were read. Merges are left out, and so is one that is told with its request. */
 	since: WhyChange[];
 	/** How many changes after it were read, those told with others among them. */
 	times: number;
@@ -63,19 +67,23 @@ export interface CodeHistory {
 
 	/** What is known about a file; undefined before its changes were read. */
 	file(path: string): FileHistory | undefined;
-	/** Reads the latest hundred changes to a file, and what was asked for behind the newest of them. One question. `toFirst` also finds the one it came with, which takes a second question when there are more. */
+	/** Reads the latest hundred changes to a file, and what was asked for behind the newest of them. One question. `toFirst` also does what `readFirst` does, as far as it can. */
 	readFile(path: string, options?: { toFirst?: boolean }): Promise<void>;
 	/** Reads the hundred changes before those. One question. */
 	readOlder(path: string): Promise<void>;
-	/** Reads the oldest changes, to find the one the file came with. One question. */
+	/** Finds the change the file came with, through the names it had. One question to see whether it had another name, two for each that it had, and one more for every name with over a hundred changes. */
 	readFirst(path: string): Promise<void>;
 	/** Looks for what was asked for behind some more of its changes. Costs no question. */
 	readRequests(path: string): Promise<void>;
 
 	/** What is known about some lines; undefined before it was found out. */
 	lines(path: string, lines: Lines): LineHistory | undefined;
-	/** Finds the changes that wrote some lines, and the one that a function came with, by comparing earlier versions of the file. `text` is the file as it is now. Costs no question beyond `readFile`. */
-	readLines(path: string, lines: Lines, text: string, signal?: AbortSignal): Promise<void>;
+	/**
+	 * Finds the changes that wrote some lines, and the one that a function came with, by comparing earlier versions of the file. `text` is the file as it is now.
+	 * Costs no question beyond `readFile`, unless they came with the file: then it takes one or two to see whether it had another name before.
+	 * `toFirst` goes on to older changes until everything is found, for six more questions at most.
+	 */
+	readLines(path: string, lines: Lines, text: string, options?: { toFirst?: boolean; signal?: AbortSignal }): Promise<void>;
 
 	/** What was said about a commit or a change under review; undefined before it was read. */
 	discussion(about: string | RepoChange): Discussion | undefined;
@@ -88,8 +96,11 @@ export interface CodeHistory {
 	readReview(change: RepoChange): Promise<void>;
 }
 
-/** What was read about one file, at the commit on screen. */
-interface FileRecord {
+/** What was read about a file under one of the names it had. */
+interface NameRecord {
+	path: string;
+	/** The commit that its changes were looked up from. */
+	from: string;
 	/** Newest first, without a gap. */
 	commits: WhyCommit[];
 	/** How many hundreds of them were read, and how many there are. */
@@ -98,27 +109,75 @@ interface FileRecord {
 	/** The last of those hundreds, while others between it and `commits` were not read. */
 	oldest?: WhyCommit[];
 }
+/** What was read about one file, at the commit on screen. */
+interface FileRecord {
+	/** Each name of it that is known, the latest first. */
+	names: NameRecord[];
+	/** It had no other name before those. */
+	isWhole?: true;
+}
 /** What was read about one change. Both stay out until somebody has looked. */
 interface ChangeRecord {
 	sessions?: AskedSession[];
 	discussion?: Discussion;
 }
+/** Where some lines are from, what they declare, and how many changes there were to choose from. */
+type KnownTrace = LineTrace & { name?: string; among: number };
 
 /** Records looked at in one go. Each takes a few small files. */
 const REQUESTS_AT_ONCE = 12;
 /** A page does not wait longer than this for them: they appear when they come. */
 const PATIENCE_MS = 4_000;
+/** Earlier names that are followed in one go. Few files had more than two. */
+const NAMES_AT_ONCE = 3;
+/** What looking for some lines may ask in one go, once the latest changes are known. */
+const QUESTIONS_AT_ONCE = 6;
+/** What an earlier name takes, with the changes under it. */
+const FOR_A_NAME = 2;
 
 const isPlain = ({ parents }: HistoryCommit) => parents < 2;
 const namesRecord = ({ message }: Pick<HistoryCommit, "message">) => checkpointIds(message).length > 0;
+
+/** The change that a file got one of its names with: the oldest one under it, once that was read. */
+const startOf = ({ commits, read, pages, oldest }: NameRecord): WhyCommit | undefined => (oldest ?? (read < pages ? [] : commits)).at(-1);
+/** The change that a file came with, as far as is known. */
+const firstOf = ({ names }: FileRecord) => startOf(names.at(-1)!);
+/** It is known for sure: the file had no other name, or came with the first commit there is. */
+const isSettled = (record: FileRecord) => record.isWhole === true || firstOf(record)?.parent === null;
+/** The changes that are known without a gap, newest first. */
+const unbroken = ({ names }: FileRecord): WhyCommit[] => {
+	const gap = names.findIndex(({ read, pages }) => read < pages);
+	return names.slice(0, gap < 0 ? names.length : gap + 1).flatMap(({ commits }) => commits);
+};
+/** What the file was called at each commit that is known, and at those they were made on. An earlier name comes later here, so it holds for the commit that a move was made on. */
+const callsIn = ({ names }: FileRecord) => new Map(names.flatMap(({ path, from, commits, oldest = [] }) =>
+	[from, ...[...commits, ...oldest].flatMap(({ sha, parent }) => [sha, parent])].map((sha) => [sha, path] as const)));
+/** The oldest changes under a name join the others once there is no gap between them. */
+const joined = ({ oldest, ...name }: NameRecord): NameRecord => !oldest || name.read >= name.pages ? name
+	: name.read + 1 === name.pages ? { ...name, commits: [...name.commits, ...oldest], read: name.pages } : { ...name, oldest };
+
+/** Some of it was there before the changes that it was looked for in. */
+const isOlder = ({ came, older }: LineTrace) => came === null || older.length > 0;
+/** Some of it came with the file, and nobody has looked yet whether the file is older than that. */
+const cameWithFile = ({ came, changes }: LineTrace, record: FileRecord) =>
+	!isSettled(record) && [came, ...changes].some((change) => change?.began && change.commit === firstOf(record)?.sha);
+/** What seemed to come with the file is older where that change is known by now to have only moved it. */
+const pastMoves = <T extends LineTrace>(trace: T, { names }: FileRecord): T => {
+	const moves = new Set(names.slice(0, -1).map((name) => startOf(name)?.sha));
+	const isPast = (change: LineTrace["came"]) => change?.began === true && moves.has(change.commit);
+	const past = trace.changes.filter(isPast);
+	return !past.length && !isPast(trace.came) ? trace : {
+		...trace, ...(isPast(trace.came) ? { came: null } : {}), changes: trace.changes.filter((change) => !isPast(change)),
+		older: [...trace.older, ...past.flatMap(({ lines }) => lines)].sort((a, b) => a.startLine - b.startLine),
+	};
+};
 
 export function createHistory(repo: LocatedRepo, reader: WhyReader): CodeHistory {
 	const key = repositoryKey(repo);
 	const files = new Map<string, FileRecord>();
 	const changes = new Map<string, ChangeRecord>();
-	/** `among`: how many changes there were to choose from. */
-	const traces = new Map<string, LineTrace & { name?: string; among: number }>();
-	const jobs = new Map<string, Promise<void>>();
+	const traces = new Map<string, KnownTrace>();
+	const jobs = new Map<string, Promise<unknown>>();
 	const listeners = new Set<() => void>();
 	/** What the records come to. Worked out when it is looked at, and again after something changed. */
 	const views = new Map<string, unknown>();
@@ -137,10 +196,10 @@ export function createHistory(repo: LocatedRepo, reader: WhyReader): CodeHistory
 		for (const listener of listeners) listener();
 	};
 	/** Two places that ask for the same thing wait for one answer. */
-	const once = (name: string, work: () => Promise<void>): Promise<void> => {
+	const once = <T,>(name: string, work: () => Promise<T>): Promise<T> => {
 		const running = jobs.get(name) ?? recalled.then(work).finally(() => jobs.delete(name));
 		jobs.set(name, running);
-		return running;
+		return running as Promise<T>;
 	};
 
 	const why = (commit: WhyCommit, path: string): WhyChange => {
@@ -152,19 +211,59 @@ export function createHistory(repo: LocatedRepo, reader: WhyReader): CodeHistory
 		return change;
 	};
 
+	/** Tells changes to a file by what it was called when they were made. */
+	const teller = (record: FileRecord) => { const calls = callsIn(record); return (commit: WhyCommit) => why(commit, calls.get(commit.sha)!); };
+
 	const fileRow = (path: string): HistoryRow => ["file", path, { sha: repo.sha, ...files.get(path)! }];
 	const learn = (name: string, found: ChangeRecord) => changes.set(name, { ...changes.get(name), ...found });
 	const changeRow = (name: string): HistoryRow => ["change", name, changes.get(name)!];
 
-	/** The oldest change in a list that is not a merge. */
-	const beginning = ({ commits, read, pages, oldest }: FileRecord): WhyCommit | undefined => oldest?.findLast(isPlain) ?? (read >= pages ? commits.findLast(isPlain) ?? commits.at(-1) : undefined);
-	/** Keeps more of the changes to a file. The oldest join the others once there is no gap between them. */
-	const keep = (path: string, { oldest, ...record }: FileRecord) => {
-		const { commits, read, pages } = record;
-		files.set(path, oldest && read + 1 === pages ? { commits: [...commits, ...oldest], read: pages, pages } : oldest ? { ...record, oldest } : record);
+	/** A hundred changes to a file under one of its names. */
+	const hundred = (path: string, from: string, page = 1) => once(`commits:${path}@${from} ${page}`, () => reader.commits(path, from, { page }));
+	const readLatest = async (path: string) => {
+		if (files.has(path)) return;
+		const { commits, pages } = await hundred(path, repo.sha);
+		if (!files.has(path)) files.set(path, { names: [{ path, from: repo.sha, commits, read: 1, pages }] });
+	};
+	/** Keeps more of the changes under one name. */
+	const learnMore = (path: string, at: number, more: Partial<NameRecord>) => {
+		const { names, ...record } = files.get(path)!;
+		files.set(path, { ...record, names: names.map((name, index) => index === at ? joined({ ...name, ...more }) : name) });
+	};
+	/** Looks for what a file was called before the earliest name that is known, and reads the latest changes under that one. Resolves with the number of questions it took. */
+	const readName = (path: string) => once(`name:${path}`, async () => {
+		const known = files.get(path)!;
+		const start = firstOf(known);
+		if (!start?.parent || isSettled(known)) return 0;
+		const before = await reader.nameBefore(known.names.at(-1)!.path, start.sha);
+		const found = before === null ? null : await hundred(before, start.parent);
+		// More can have been read about the later names in the meantime.
+		const { names } = files.get(path)!;
+		files.set(path, before !== null && found?.commits.length ? { names: [...names, { path: before, from: start.parent, commits: found.commits, read: 1, pages: found.pages }] } : { names, isWhole: true });
+		return found ? 2 : 1;
+	});
+	/** Reads on where the first gap is: at most so many hundreds under that name, or else the name before the earliest. Resolves with the number of questions it took. */
+	const readOn = (path: string, most: number) => once(`on:${path}`, async () => {
+		const { names } = files.get(path)!;
+		const at = names.findIndex(({ read, pages }) => read < pages);
+		if (at < 0) return readName(path);
+		const { path: name, from, commits, read, pages, oldest } = names[at]!;
+		const last = Math.min(read + most, oldest ? pages - 1 : pages);
+		const more = await Promise.all(Array.from({ length: last - read }, (_, index) => hundred(name, from, read + 1 + index)));
+		learnMore(path, at, { commits: [...commits, ...more.flatMap(({ commits }) => commits)], read: last });
+		return more.length;
+	});
+	/** Goes back to the change that a file came with, name by name. */
+	const goToFirst = async (path: string) => {
+		for (let round = 0; round <= NAMES_AT_ONCE; round += 1) {
+			const { names } = files.get(path)!;
+			const { path: name, from, pages } = names.at(-1)!;
+			if (!startOf(names.at(-1)!)) learnMore(path, names.length - 1, { oldest: (await hundred(name, from, pages)).commits });
+			if (round === NAMES_AT_ONCE || !await readName(path)) return;
+		}
 	};
 	/** The commits that a trace is about, newest first. */
-	const traced = (path: string, { changes: wrote, came }: LineTrace) => { const names = new Set([came, ...wrote].map((change) => change?.commit)); return files.get(path)!.commits.filter(({ sha }) => names.has(sha)); };
+	const traced = (path: string, { changes: wrote, came }: LineTrace) => { const names = new Set([came, ...wrote].map((change) => change?.commit)); return unbroken(files.get(path)!).filter(({ sha }) => names.has(sha)); };
 	const unasked = (commits: readonly WhyCommit[]) => commits.filter((commit) => namesRecord(commit) && !changes.get(commit.sha)?.sessions);
 	/** Looks at the records some commits name. That nothing was found is kept too, so nobody asks twice. */
 	const ask = async (commits: readonly WhyCommit[]) => {
@@ -180,29 +279,30 @@ export function createHistory(repo: LocatedRepo, reader: WhyReader): CodeHistory
 		const work = ask(commits).catch(() => undefined);
 		return unasked(commits).length ? Promise.race([work, new Promise<void>((resolve) => { setTimeout(resolve, PATIENCE_MS); })]) : work;
 	};
-	const askAboutFile = (path: string) => {
+	/** Ends what was read about a file: asks for the requests behind it, keeps it and shows it. */
+	const show = async (path: string) => {
 		const record = files.get(path)!;
-		const first = beginning(record);
-		return askBriefly([...new Set([...(first ? [first] : []), ...record.commits])]);
+		const first = firstOf(record);
+		await askBriefly([...new Set([...(first ? [first] : []), ...unbroken(record)])]);
+		changed(fileRow(path));
 	};
 
 	const recalled = loadHistory(key).then((rows) => {
 		for (const [kind, name, value] of rows) {
 			if (kind === "change") changes.set(name, value as ChangeRecord);
-			else { const { sha, ...record } = value as FileRecord & { sha: string }; if (sha === repo.sha) files.set(name, record); }
+			// A row without names is from an earlier version of this page, and is read again.
+			else { const { sha, names, ...record } = value as Partial<FileRecord> & { sha: string }; if (sha === repo.sha && names) files.set(name, { ...record, names }); }
 		}
 		hasRecords = [...changes.values()].some(({ sessions }) => sessions?.length);
 	}).catch(() => { /* Nothing was kept, or nothing can be. */ }).then(() => { isRecalled = true; changed(); });
 
 	const nameOf = ({ kind, number, to }: RepoChange) => kind === "commit" ? to : `pull:${number}`;
-	const readFile = (path: string, { toFirst = false } = {}) => once(`file:${path}`, async () => {
-		if (files.has(path)) return;
-		const { commits, pages } = await reader.commits(path, repo.sha);
+	const readFile = (path: string, { toFirst = false } = {}) => once(`file:${path}${toFirst ? " to the first" : ""}`, async () => {
+		const known = files.get(path);
+		await readLatest(path);
 		// The rest is worth showing without it, and it can be asked for again.
-		const oldest = toFirst && pages > 1 ? await reader.commits(path, repo.sha, { page: pages }).catch(() => undefined) : undefined;
-		keep(path, { commits, pages, read: 1, ...(oldest ? { oldest: oldest.commits } : {}) });
-		await askAboutFile(path);
-		changed(fileRow(path));
+		if (toFirst) await goToFirst(path).catch(() => undefined);
+		if (files.get(path) !== known) await show(path);
 	});
 
 	return {
@@ -215,60 +315,87 @@ export function createHistory(repo: LocatedRepo, reader: WhyReader): CodeHistory
 		file: (path) => view(`file:${path}`, () => {
 			const record = files.get(path);
 			if (!record) return undefined;
-			const first = beginning(record);
-			const later = record.commits.filter((commit) => isPlain(commit) && commit.sha !== first?.sha);
-			const told = tellOnce([...later, ...(first ? [first] : [])].map((commit) => why(commit, path)));
+			const { names } = record;
+			const tell = teller(record);
+			const first = firstOf(record);
+			const known = unbroken(record);
+			const later = known.filter((commit) => isPlain(commit) && commit.sha !== first?.sha);
+			const told = tellOnce([...later, ...(first ? [first] : [])].map(tell));
 			return {
 				first: first ? told.pop()! : null,
+				mayBeOlder: first !== undefined && !isSettled(record),
+				...(names.length > 1 ? { renamed: tell(startOf(names[0]!)!) } : {}),
 				since: told,
 				times: later.length,
-				unread: Math.max(0, record.pages - record.read - (record.oldest ? 1 : 0)),
-				unasked: hasRecords ? unasked(record.commits).length : 0,
+				unread: names.reduce((sum, { read, pages, oldest }) => sum + pages - read - (oldest ? 1 : 0), 0),
+				unasked: hasRecords ? unasked(known).length : 0,
 			};
 		}),
 		readFile,
 		readOlder: (path) => once(`older:${path}`, async () => {
-			const record = files.get(path);
-			if (!record || record.read >= record.pages) return;
-			const page = record.read + 1;
-			const { commits, pages } = await reader.commits(path, repo.sha, { page });
-			keep(path, { ...record, commits: [...record.commits, ...commits], read: page, pages });
-			await askAboutFile(path);
-			changed(fileRow(path));
+			if (files.get(path)?.names.some(({ read, pages }) => read < pages) && await readOn(path, 1)) await show(path);
 		}),
 		readFirst: (path) => once(`first:${path}`, async () => {
-			const record = files.get(path);
-			if (!record || beginning(record)) return;
-			keep(path, { ...record, oldest: (await reader.commits(path, repo.sha, { page: record.pages })).commits });
-			await askAboutFile(path);
-			changed(fileRow(path));
+			const known = files.get(path);
+			if (!known) return;
+			// What it found on the way is kept, whatever stopped it.
+			try { await goToFirst(path); } finally { if (files.get(path) !== known) await show(path); }
 		}),
-		readRequests: (path) => once(`requests:${path}`, () => ask(files.get(path)?.commits ?? [])),
+		readRequests: (path) => once(`requests:${path}`, async () => { const record = files.get(path); if (record) await ask(unbroken(record)); }),
 
 		lines: (path, { startLine, endLine }) => view(`lines:${path}#${startLine}-${endLine}`, () => {
 			const trace = traces.get(`${path}#${startLine}-${endLine}`);
-			if (!trace || !files.has(path)) return undefined;
-			const { name, changes: wrote, came, older, unsure } = trace;
-			const told = tellApart(traced(path, trace).map((commit) => why(commit, path))).map((one): LineChange => {
+			const record = files.get(path);
+			if (!trace || !record) return undefined;
+			const known = pastMoves(trace, record);
+			const { name, changes: wrote, came, older, unsure } = known;
+			const told = tellApart(traced(path, known).map(teller(record))).map((one): LineChange => {
 				const own = wrote.find(({ commit }) => commit === one.change.commit.sha);
 				return { ...one, lines: own?.lines ?? [], began: (own ?? came)?.began ?? false };
 			});
 			const at = came ? told.findIndex(({ change }) => change.commit.sha === came.commit) : told.length;
 			return { ...(name === undefined ? {} : { name }), ...(came === undefined ? {} : { first: told[at] ?? null }), since: told.slice(0, at), before: told.slice(at + 1), older, unsure };
 		}),
-		async readLines(path, lines, text, signal) {
+		async readLines(path, lines, text, { toFirst = false, signal } = {}) {
 			const name = `${path}#${lines.startLine}-${lines.endLine}`;
 			await readFile(path);
-			const { commits } = files.get(path)!;
-			const known = traces.get(name);
-			// What was older than all the changes that were read is looked for again once there are more of them. Until then the page keeps what it has.
-			if (known && (known.among === commits.length || (!known.older.length && known.came !== null))) return;
+			const latest = files.get(path)!;
 			const declaration = declaredAt(path, text, lines);
-			const trace = await traceLines({ text, range: lines, declaration, commits, read: (sha) => reader.text(path, sha, signal), ...(signal ? { signal } : {}) });
-			// What was asked for behind the change it came with matters most.
-			await askBriefly(traced(path, trace).sort((a, b) => Number(b.sha === trace.came?.commit) - Number(a.sha === trace.came?.commit)));
-			traces.set(name, { ...trace, ...(declaration ? { name: declaration.name } : {}), among: commits.length });
-			changed();
+			const versions = new Map<string, Promise<string | null>>();
+			const look = async (record: FileRecord): Promise<KnownTrace> => {
+				const [commits, calls] = [unbroken(record), callsIn(record)];
+				const read = (sha: string) => {
+					const called = calls.get(sha) ?? path;
+					const at = `${sha}:${called}`;
+					if (!versions.has(at)) versions.set(at, reader.text(called, sha, signal));
+					return versions.get(at)!;
+				};
+				return { ...await traceLines({ text, range: lines, declaration, commits, read, ...(signal ? { signal } : {}) }), ...(declaration ? { name: declaration.name } : {}), among: commits.length };
+			};
+			const before = traces.get(name);
+			let trace = before;
+			let failure: unknown;
+			for (let left = QUESTIONS_AT_ONCE; ;) {
+				const record = files.get(path)!;
+				// What was older than all the changes that were read is looked for again once there are more of them.
+				if (!trace || (trace.among < unbroken(record).length && isOlder(pastMoves(trace, record)))) trace = await look(record);
+				if (left < FOR_A_NAME || !(cameWithFile(trace, record) || (toFirst && isOlder(trace)))) break;
+				try {
+					const asked = await readOn(path, left);
+					if (!asked) break;
+					left -= asked;
+				} catch (error) { failure = error; break; }
+			}
+			const [record, { came }] = [files.get(path)!, trace];
+			if (trace !== before || record !== latest) {
+				// What was asked for behind the change it came with matters most.
+				const [first, wrote] = [firstOf(record), traced(path, trace).sort((a, b) => Number(b.sha === came?.commit) - Number(a.sha === came?.commit))];
+				await askBriefly([...new Set([...wrote, ...(first ? [first] : [])])]);
+				traces.set(name, trace);
+				changed(...(record !== latest ? [fileRow(path)] : []));
+			}
+			// What was found is on the page. Whoever asked for more hears why there is none.
+			if (toFirst && failure) throw failure;
 		},
 
 		discussion: (about) => changes.get(typeof about === "string" ? about : nameOf(about))?.discussion,
