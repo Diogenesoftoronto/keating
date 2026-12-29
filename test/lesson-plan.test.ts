@@ -3,6 +3,7 @@ import * as fc from "fast-check";
 
 import { buildLessonPlan, lessonPlanToMarkdown } from "../src/core/lesson-plan.js";
 import { DEFAULT_POLICY, clampPolicy } from "../src/core/policy.js";
+import { buildLessonPlan as buildWebLessonPlan } from "../web/src/keating/core.js";
 import {
   arbPolicy,
   policyIsBounded,
@@ -32,6 +33,21 @@ test("ALWAYS: Guided Practice phase exists in every plan", () => {
       const p = clampPolicy(policy);
       const plan = buildLessonPlan(topic, p);
       expect(plan.phases.some((phase) => phase.title === "Guided Practice")).toBe(true);
+    }
+  ));
+});
+
+test("ALWAYS: a questioning policy pauses for a prediction in Guided Practice, whichever phases are added", () => {
+  const pause = /^Pause after each practice step/;
+  fc.assert(fc.property(
+    arbPolicy,
+    fc.constantFrom(...CANONICAL_TOPICS),
+    (policy, topic) => {
+      const p = clampPolicy(policy);
+      for (const build of [buildLessonPlan, buildWebLessonPlan]) {
+        const pausing = build(topic, p).phases.filter((phase) => phase.bullets.some((bullet) => pause.test(bullet)));
+        expect(pausing.map((phase) => phase.title)).toEqual(p.socraticRatio >= 0.6 ? ["Guided Practice"] : []);
+      }
     }
   ));
 });
