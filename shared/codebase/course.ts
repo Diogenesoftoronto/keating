@@ -28,6 +28,7 @@ export {
 } from "./course-check.js";
 export { courseChange, findCourseChange, gradeChange, withChange, worthPredicting, type ChangeFacts, type ChangeSource } from "./course-change.js";
 export { withReasons, withUnits } from "./course-story.js";
+export { literalArguments } from "./course-try.js";
 
 export interface BuildCourseOptions {
   /** Its stops become the reading inside lessons. */

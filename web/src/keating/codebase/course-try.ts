@@ -1,5 +1,5 @@
 import type { UiCodeValue, UiCodingChallengeNode } from "@keating/learner-contracts";
-import type { MutationOperator, TryActivity } from "../../../../shared/codebase/index.js";
+import { literalArguments, type MutationOperator, type TryActivity } from "../../../../shared/codebase/index.js";
 import type { CodingRunResult } from "../../components/labs/coding-runner";
 
 /** Something to say before the program says it. */
@@ -67,14 +67,13 @@ export async function prepareExercise(activity: TryActivity, options: { signal?:
 	return held.length ? { predictions: asked(held) } : undefined;
 }
 
+/** A value as one text, whatever order the keys of its objects were written in. */
+const inOrder = (value: UiCodeValue): string => JSON.stringify(value, (_, part: unknown) => part !== null && typeof part === "object" && !Array.isArray(part) ? Object.fromEntries(Object.entries(part).sort(([a], [b]) => a < b ? -1 : 1)) : part);
+
 /** Whether what a learner typed is the value: written as code, or as bare text. */
 export function saysValue(typed: string, expected: UiCodeValue): boolean {
 	const text = typed.trim();
 	if (typeof expected === "string" && text === expected) return true;
-	try {
-		const quoted = /^'[^'"]*'$/.test(text) ? `"${text.slice(1, -1)}"` : text;
-		return written(JSON.parse(quoted) as UiCodeValue) === written(expected);
-	} catch {
-		return false;
-	}
+	const [said, ...more] = literalArguments(text) ?? [];
+	return said !== undefined && !more.length && inOrder(said) === inOrder(expected);
 }
