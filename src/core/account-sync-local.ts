@@ -6,6 +6,7 @@ import { FileAuthStorageBackend, SessionManager } from "@earendil-works/pi-codin
 import { DEFAULT_MODELS } from "@keating/runtime-config";
 import { sessionsDir, configDir } from "./paths.js";
 import { accountSyncAuthPath, readAccountSyncJson, writeAccountSyncJson } from "./account-sync-auth.js";
+import { attachmentText } from "../../shared/attachment-markup.js";
 import { chatSyncCanonical, emptyChatSyncState, mergeChatSyncStates, parseChatSyncState, updateChatSyncState, type ChatSyncState } from "../../shared/account-sync/chat-sync-state.js";
 import type { KeatingPortableSession, NativeSessionTree } from "../../shared/account-sync/types.js";
 
@@ -61,6 +62,32 @@ function validateNativeEntries(values: unknown[]): void {
   }
 }
 
+const OLDER_ATTACHMENT_ROLE = "user-with-attachments";
+interface OlderAttachment { type?: unknown; content?: unknown; mimeType?: unknown; fileName?: unknown; extractedText?: unknown }
+const text = (value: unknown) => typeof value === "string" ? value : "";
+
+/**
+ * Older web chats saved a message with files under a role of its own, which Pi neither shows nor sends to the
+ * model. In a terminal file it is an ordinary learner message, with each file marked as a file. The synced chat keeps its own form.
+ */
+export function terminalMessage(message: unknown): unknown {
+  if (!message || typeof message !== "object" || (message as { role?: unknown }).role !== OLDER_ATTACHMENT_ROLE) return message;
+  const { attachments, content, ...rest } = message as { attachments?: unknown; content?: unknown };
+  const files = (Array.isArray(attachments) ? attachments : []) as OlderAttachment[];
+  return { ...rest, role: "user", content: [
+    ...(Array.isArray(content) ? content : text(content) ? [{ type: "text", text: content }] : []),
+    ...files.flatMap(file => file.type === "image" && text(file.content)
+      ? [{ type: "image", data: file.content, mimeType: text(file.mimeType) }]
+      : [{ type: "text", text: attachmentText(text(file.fileName) || "File", text(file.mimeType), text(file.extractedText) || "The text of this file was not saved.") }]),
+  ] };
+}
+
+function terminalEntry<T>(entry: T): T {
+  const row = entry as { type?: unknown; message?: unknown };
+  const message = row?.type === "message" ? terminalMessage(row.message) : row?.message;
+  return message === row?.message ? entry : { ...entry, message };
+}
+
 export async function captureNativeSession(path: string, previous?: KeatingPortableSession): Promise<KeatingPortableSession> {
   const text = await readFile(path, "utf8");
   const rows = text.trim().split("\n").map(line => JSON.parse(line) as Record<string, unknown>);
@@ -69,6 +96,9 @@ export async function captureNativeSession(path: string, previous?: KeatingPorta
   validateNativeEntries(rows.slice(1));
   const session = SessionManager.open(path);
   const context = session.buildSessionContext();
+  const older = new Map((previous?.data.messages ?? []).filter(message => (message as { role: string }).role === OLDER_ATTACHMENT_ROLE)
+    .map(message => [chatSyncCanonical(terminalMessage(message)), message]));
+  const messages = older.size ? context.messages.map(message => older.get(chatSyncCanonical(message)) ?? message) : context.messages;
   const id = previous?.data.id ?? header.id;
   const entries = rows.slice(1);
   const lastModified = [...entries].reverse().find(row => typeof row.timestamp === "string")?.timestamp as string | undefined ?? header.timestamp;
@@ -79,7 +109,7 @@ export async function captureNativeSession(path: string, previous?: KeatingPorta
   const model = previous?.data.model && (!context.model || (context.model.provider === previous.data.model.provider && context.model.modelId === previous.data.model.id))
     ? previous.data.model : { id: context.model?.modelId ?? DEFAULT_MODELS.cli.notorganic, provider: context.model?.provider ?? "notorganic" };
   const thinkingLevel = context.thinkingLevel;
-  const data = { ...previous?.data, id, title, model, thinkingLevel, messages: context.messages, createdAt: previous?.data.createdAt ?? header.timestamp, lastModified,
+  const data = { ...previous?.data, id, title, model, thinkingLevel, messages, createdAt: previous?.data.createdAt ?? header.timestamp, lastModified,
     nativeSession: { header, entries, leafId: session.getLeafId() } };
   return { data, metadata: { ...previous?.metadata, id, title, createdAt: data.createdAt, lastModified, messageCount: data.messages.length, thinkingLevel, usage: previous?.metadata.usage ?? zeroUsage(), preview: title } };
 }
@@ -89,16 +119,17 @@ export function materializeNativeSession(session: KeatingPortableSession, cwd: s
   const native = session.data.nativeSession;
   if (native) validateNativeEntries(native.entries);
   const header = native ? { ...native.header, id: session.data.id } : { type: "session", version: 3, id: session.data.id, timestamp: session.data.createdAt, cwd };
-  const entries = native ? structuredClone(native.entries) as Record<string, unknown>[] : [];
+  const entries = native ? (structuredClone(native.entries) as Record<string, unknown>[]).map(terminalEntry) : [];
+  const messages = session.data.messages.map(terminalMessage);
   // A portable transcript can change on web/mobile while retaining its native
   // sidecar. Preserve the raw tree and record that transcript on a new branch.
-  const nativeMessages = native ? selectedMessages(native) : [];
-  if (!native || chatSyncCanonical(nativeMessages) !== chatSyncCanonical(session.data.messages)) {
+  const nativeMessages = native ? selectedMessages(native).map(terminalMessage) : [];
+  if (!native || chatSyncCanonical(nativeMessages) !== chatSyncCanonical(messages)) {
     let parentId: string | null = null;
     const append = (row: Record<string, unknown>) => { const id = randomUUID(); entries.push({ id, parentId, timestamp: session.data.lastModified, ...row }); parentId = id; };
     append({ type: "model_change", provider: session.data.model.provider, modelId: session.data.model.id });
     append({ type: "thinking_level_change", thinkingLevel: session.data.thinkingLevel });
-    for (const message of session.data.messages) append({ type: "message", message });
+    for (const message of messages) append({ type: "message", message });
     append({ type: "session_info", name: session.data.title });
   } else if (native.leafId !== null && entries.at(-1)?.id !== native.leafId) {
     entries.push({ type: "custom", customType: "keating-account-sync-resume", id: randomUUID(), parentId: native.leafId, timestamp: session.data.lastModified });
@@ -151,13 +182,18 @@ export class CliAccountSyncLocal {
       let path = join(this.directory, file);
       if (lstatSync(path).isSymbolicLink()) throw new Error("Account sync refuses symlinked session files.");
       const old = baseline.get(path);
-      const fingerprint = hash(await readFile(path, "utf8"));
+      const contents = await readFile(path, "utf8");
+      const fingerprint = hash(contents);
       const session = old && saved.fileHashes[old.data.id] === fingerprint ? old : await captureNativeSession(path, old);
       const canonical = accountSyncSessionPath(this.directory, session.data.id);
       if (path !== canonical) {
         try { await stat(canonical); throw new Error("Duplicate account conversation files need reconciliation before syncing."); }
         catch (error) { if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error; }
         await rename(path, canonical); path = canonical;
+      }
+      // Files written before older attachments were readable here. The chat itself has not changed.
+      if (contents.includes(`"role":"${OLDER_ATTACHMENT_ROLE}"`)) {
+        await writeSession(path, contents.trim().split("\n").map(line => JSON.stringify(terminalEntry(JSON.parse(line)))).join("\n") + "\n");
       }
       current.push(session);
     }
