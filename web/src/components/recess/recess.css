@@ -965,6 +965,10 @@ body .recess-row > button.keating-select.keating-select {
   color: var(--recess-soft);
   font: 400 0.8rem/1.4 var(--recess-ui);
 }
+.recess-log-again {
+  color: var(--recess-soft);
+  font: 400 0.76rem/1.4 var(--recess-ui);
+}
 .recess-log-a {
   color: var(--recess-green);
   font: 600 0.84rem/1.4 var(--recess-ui);
@@ -1248,6 +1252,23 @@ body .recess-row > button.keating-select.keating-select {
     color: var(--recess-green);
   }
 }
+/* How it was answered, where the choices were: a mark and words, never colour alone. */
+.recess-gate-outcome {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  min-height: 30px;
+  margin-top: 2px;
+  text-align: start;
+  text-wrap: balance;
+}
+.recess-gate-outcome b { color: var(--recess-green); font-weight: 700; }
+.recess-gate[data-outcome="right"] { border-color: var(--recess-green); }
+.recess-gate-how {
+  color: var(--recess-soft);
+  font: 400 0.7rem/1.35 var(--recess-ui);
+}
 
 .recess-choice-n {
   display: inline-grid;
@@ -1507,7 +1528,7 @@ body .recess-row > button.keating-select.keating-select {
 }
 .recess-explain-result .recess-key { justify-self: start; }
 
-/* ── Flight dock (Eureka + Land) ────────────────────────────────────── */
+/* ── Flight dock (Eureka, Pause and Land) ───────────────────────────── */
 .recess-dock {
   position: relative;
   flex: none;
@@ -1584,9 +1605,11 @@ body .recess-row > button.keating-select.keating-select {
   .recess-flight-bar {
     width: 100%;
     display: grid;
-    grid-template-columns: minmax(0, 1fr) auto;
-    gap: 10px;
+    grid-template-columns: minmax(0, 1fr) auto auto;
+    gap: 8px;
   }
+  .recess-hold { padding-inline: 14px; }
+  .recess-hold > span { display: none; }
   .recess-root select {
     font-size: 16px; /* iOS zooms below 16px; 1rem is 20.8px under the app's 130% root */
   }

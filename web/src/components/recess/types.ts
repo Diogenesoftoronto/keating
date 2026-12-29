@@ -65,6 +65,8 @@ export interface RecessCheckResult {
   right: string;
   picked: string | null;
   ok: boolean;
+  /** Missed, then asked once more before the boss: how the second look went. */
+  again?: boolean;
 }
 
 export interface RecessResult {
