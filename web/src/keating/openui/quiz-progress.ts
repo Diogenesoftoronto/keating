@@ -1,5 +1,6 @@
 import type { UiQuestion } from "@keating/learner-contracts";
-import { objectiveCredit } from "@keating/learner-contracts";
+import { objectiveCredit, verdictCredit } from "@keating/learner-contracts";
+import { hashOpenUISource } from "./source-state";
 export { objectiveCredit, isOpenEndedQuestion } from "@keating/learner-contracts";
 
 /** The teacher's judgement on an open-ended answer, delivered by `grade_quiz`. */
@@ -9,6 +10,16 @@ export interface QuizGrade {
 	questionId: string;
 	verdict: QuizVerdict;
 	note?: string;
+}
+
+/**
+ * Names one quiz submission for `grade_quiz` and for the card that shows the
+ * grades. Nearly every lesson calls its quiz `quiz`, so the lesson is part of
+ * the name: without it, the second quiz of a chat would take the first one's
+ * verdicts.
+ */
+export function quizResultId(documentId: string | undefined, nodeId: string): string {
+	return `${nodeId.slice(0, 100)}-${hashOpenUISource(`${documentId}:${nodeId}`)}-result`;
 }
 
 /**
@@ -48,7 +59,7 @@ export function quizOutcome(
 export function creditForOutcome(outcome: QuizOutcome): number | undefined {
 	switch (outcome.kind) {
 		case "objective": return outcome.correct ? 1 : 0;
-		case "graded": return outcome.verdict === "correct" ? 1 : outcome.verdict === "partial" ? 0.5 : 0;
+		case "graded": return verdictCredit(outcome.verdict);
 		case "skipped": return 0;
 		default: return undefined;
 	}

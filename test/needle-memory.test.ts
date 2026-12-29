@@ -107,3 +107,36 @@ test("source windows preserve exact offsets even for long Unicode learner text",
     expect(needleTextHash(span.text)).toBe(span.quoteSha256);
   }
 });
+
+test("a window never ends inside an emoji", () => {
+  const text = `${"a".repeat(499)}🍞 bread`;
+  const spans = needleLearnerSpans(session(text));
+  expect(spans.every(span => span.text.isWellFormed())).toBe(true);
+  expect(spans.map(span => span.text).join("")).toBe(text);
+});
+
+test("a machine too slow for every text at once finishes over a few turns, and no saved fact is hidden meanwhile", async () => {
+  const cwd = await directory(); await ensureProjectScaffold(cwd);
+  const saved: LearnerMemoryFact[] = [];
+  for (let i = 0; i < 40; i++) saved.push(await rememberLearnerMemory(cwd, { category: "interest", source: "explicit", value: i === 7 ? "Enjoys bread" : `Interest ${i}`, evidence: "baking" }, session("I like baking")));
+  const calls: NeedleRuntimeInput[] = [], quick = runtime(calls);
+  // The 12-second limit ends any request with more than ten texts, and with it everything that request did.
+  const slow = { model: quick.model, call: async (input: NeedleRuntimeInput) => { const result = await quick.call(input); return input.texts.length > 10 ? null : result; } };
+  const factsIn = (context: string) => JSON.parse(context.slice(context.indexOf('\n{"schemaVersion"') + 1, context.lastIndexOf("\n</keating-learner-context>"))).activeProfileFacts.map((fact: LearnerMemoryFact) => fact.id);
+  const baseline = factsIn(await loadLearnerContext(cwd));
+  let turn = 0, result = await retrieveNeedleMemory(cwd, saved, { query: "bread", session: session(), runtime: slow });
+  for (; turn < 12 && !result?.facts; turn++) {
+    expect(factsIn(await loadLearnerContext(cwd, { query: "bread", session: session(), runtime: slow }))).toEqual(baseline);
+    result = await retrieveNeedleMemory(cwd, saved, { query: "bread", session: session(), runtime: slow });
+  }
+  expect(result?.facts).toHaveLength(16);
+  expect(result?.sourceSpans[0]?.quote).toBe(USER_TEXT);
+  await retrieveNeedleMemory(cwd, saved, { query: "bread", session: session(), runtime: slow });
+  expect(calls.at(-1)!.texts).toEqual(["bread"]);
+});
+
+test("a very long question still recalls", async () => {
+  const cwd = await directory();
+  const result = await retrieveNeedleMemory(cwd, [], { query: `bread ${"and flour ".repeat(1_000)}`, session: session(), runtime: runtime() });
+  expect(result?.sourceSpans[0]?.quote).toBe(USER_TEXT);
+});

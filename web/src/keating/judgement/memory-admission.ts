@@ -1,8 +1,9 @@
 /** Optional, account-scoped proxy memory. Review never delays the teacher. */
-import { MEMORY_CATEGORIES, admitMemoryBank, memoryBankPrompt, reviewMemoryCandidates, type MemoryBank,
-  type MemoryAdmissionCandidate, type MemoryAdmissionDecision, type MemoryCategory, type ReviewerMemory,
+import { MEMORY_CATEGORIES, admitMemoryBank, memoryBankPrompt, memoryQuotes, reviewMemoryCandidates, type MemoryBank,
+  type MemoryAdmissionCandidate, type MemoryAdmissionDecision, type MemoryCategory, type RecalledPassage, type ReviewerMemory,
   type JudgementCaller, type NeedleSearchResult } from "@keating/learner-contracts";
 import type { AgentOptions } from "@earendil-works/pi-agent-core";
+import { isPrivateForkContextMessage, learnerWordRanges } from "../learner-words";
 import { createLocalSetting } from "../local-setting";
 import type { NeedleSessionStore } from "../needle-retrieval";
 import { notOrganicPublicClient } from "../../notorganic-provider";
@@ -20,11 +21,11 @@ const hash = async (value: string) => Array.from(new Uint8Array(await crypto.sub
 const blocks = (message: Record<string, unknown>): string[] => typeof message.content === "string" ? [message.content]
   : Array.isArray(message.content) ? message.content.map(part => object(part) && part.type === "text" && typeof part.text === "string" ? part.text : "") : [];
 const messageId = (message: Record<string, unknown>, index: number) => typeof message.id === "string" ? message.id : `index:${index}:timestamp:${message.timestamp}`;
-const learner = (message: unknown): message is Record<string, unknown> => object(message) && (message.role === "user" || message.role === "user-with-attachments");
+const learner = (message: unknown): message is Record<string, unknown> => object(message) && (message.role === "user" || message.role === "user-with-attachments") && !isPrivateForkContextMessage(message);
 
 /** Recover the complete original message and translate block-relative Needle offsets. */
 export async function webMemoryCandidates(result: NeedleSearchResult, store: NeedleSessionStore): Promise<MemoryAdmissionCandidate[]> {
-  const candidates: MemoryAdmissionCandidate[] = [];
+  const passages: RecalledPassage[] = [];
   for (const match of result.matches.slice(0, 4)) {
     const source = match.source;
     if (source.kind !== "learner-message" || !source.sessionId || !source.messageId) continue;
@@ -38,18 +39,11 @@ export async function webMemoryCandidates(result: NeedleSearchResult, store: Nee
     if (!learner(original) || original.timestamp !== location[2] || messageId(original, location[1]) !== source.messageId) continue;
     const parts = blocks(original), part = parts[location[3]], message = parts.join("\n");
     if (typeof part !== "string" || message.length > 4000 || part.slice(source.start, source.end) !== source.text) continue;
-    // Select an intact sentence/line from the shortlist, never invent a paraphrase.
-    const sentence = /[^.!?\n]+(?:[.!?]+|$)/u.exec(source.text);
-    if (!sentence) continue;
-    const evidence = sentence[0].trim();
-    if (evidence.length < 3 || evidence.length > 240) continue;
-    const start = parts.slice(0, location[3]).reduce((sum, text) => sum + text.length + 1, 0)
-      + source.start + sentence.index + sentence[0].indexOf(evidence);
-    const candidate = { id: await hash(JSON.stringify([source.sessionId, source.messageId, message, start, evidence])),
-      evidence, sessionId: source.sessionId, messageId: source.messageId, message, start, end: start + evidence.length };
-    if (!candidates.some(row => row.id === candidate.id)) candidates.push(candidate);
+    const offset = parts.slice(0, location[3]).reduce((sum, text) => sum + text.length + 1, 0);
+    passages.push({ sessionId: source.sessionId, messageId: source.messageId, message, start: offset + source.start, end: offset + source.end });
   }
-  return candidates;
+  return Promise.all(memoryQuotes(passages).map(async quote => ({
+    id: await hash(JSON.stringify([quote.sessionId, quote.messageId, quote.message, quote.start, quote.evidence])), ...quote })));
 }
 
 export async function webMemorySourceCurrent(candidate: MemoryAdmissionCandidate, store: NeedleSessionStore): Promise<boolean> {
@@ -57,8 +51,13 @@ export async function webMemorySourceCurrent(candidate: MemoryAdmissionCandidate
   if (!object(session) || session.id !== candidate.sessionId || session.hiddenAlternative || session.generatedAlternative || !Array.isArray(session.messages)) return false;
   const matches = session.messages.filter((message, index) => learner(message) && messageId(message, index) === candidate.messageId);
   if (matches.length !== 1) return false;
-  const text = blocks(matches[0] as Record<string, unknown>).join("\n");
-  return text === candidate.message && text.slice(candidate.start, candidate.end) === candidate.evidence;
+  const parts = blocks(matches[0] as Record<string, unknown>), text = parts.join("\n");
+  if (text !== candidate.message || text.slice(candidate.start, candidate.end) !== candidate.evidence) return false;
+  let offset = 0;
+  return parts.some(part => {
+    const from = offset; offset += part.length + 1;
+    return learnerWordRanges(part).some(range => candidate.start >= from + range.start && candidate.end <= from + range.end);
+  });
 }
 
 /** Reviewer corrections: rejected candidates never enter the bank; admitted ones are added by hand. */

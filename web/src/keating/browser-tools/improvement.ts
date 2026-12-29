@@ -5,12 +5,9 @@ import {
 	benchmarkToMarkdown,
 	hasEnoughRealData,
 	MIN_REAL_OUTCOMES,
-	mapElitesEvolve,
-	mapElitesToMarkdown,
-	mapElitesToEvolutionRun,
 	DEFAULT_POLICY,
 	DEFAULT_WEIGHTS,
-	clampPolicy,
+	parsePolicy,
 	diagnoseBenchmark,
 	promptEvolutionToMarkdown,
 	generateImprovementProposal,
@@ -39,14 +36,7 @@ const POLICY_FIELDS: Array<keyof Omit<TeacherPolicy, "name">> = [
 ];
 
 export function parsePolicyFromStorage(policy: Policy | null): TeacherPolicy {
-	if (!policy) return DEFAULT_POLICY;
-
-	const parsed = parsePolicyContent(policy.content);
-	return clampPolicy({
-		...DEFAULT_POLICY,
-		...parsed,
-		name: policy.id,
-	});
+	return policy ? { ...parsePolicy(parsePolicyContent(policy.content)), name: policy.id } : DEFAULT_POLICY;
 }
 
 function parsePolicyContent(content: string): Partial<TeacherPolicy> {
@@ -64,22 +54,6 @@ function parsePolicyContent(content: string): Partial<TeacherPolicy> {
 		}
 		return parsed;
 	}
-}
-
-function policyToMarkdown(policy: TeacherPolicy, score: number): string {
-	return [
-		"# Evolved Teaching Policy",
-		"",
-		`Generated: ${new Date().toISOString()}`,
-		`Score: ${score.toFixed(2)}/100`,
-		"",
-		"## Parameters",
-		...POLICY_FIELDS.map((field) => `- ${field}: ${policy[field].toFixed(field === "exerciseCount" ? 0 : 3)}`),
-		"",
-		"```json",
-		JSON.stringify(policy, null, 2),
-		"```",
-	].join("\n");
 }
 
 export function createImprovementTools(
@@ -255,12 +229,12 @@ export function createImprovementCapabilityTools(registry: ToolRegistry): AgentT
 				prompt: { type: "string", description: "Prompt content, required when kind is prompt." },
 				hypothesis: { type: "string", description: "The teaching hypothesis this evaluation is intended to test." },
 			},
-			async (params) => {
+			async (params, signal) => {
 				const kind = params.kind === "prompt" ? "prompt" : "evidence";
 				const hypothesis = String(params.hypothesis ?? "").trim();
 				const result = kind === "prompt"
-					? await registry.invoke( "prompt_eval", { prompt: params.prompt })
-					: await registry.invoke( "bench", { topic: params.topic });
+					? await registry.invoke( "prompt_eval", { prompt: params.prompt }, signal)
+					: await registry.invoke( "bench", { topic: params.topic }, signal);
 				return [hypothesis ? `# Evaluation hypothesis\n\n${hypothesis}` : "", result].filter(Boolean).join("\n\n");
 			},
 			["kind"],
@@ -274,7 +248,7 @@ export function createImprovementCapabilityTools(registry: ToolRegistry): AgentT
 				topic: { type: "string", description: "Optional topic scope." },
 				target_objectives: { type: "array", items: { type: "string" }, description: "Optional evaluation objectives to emphasize in the report." },
 			},
-			async (params) => {
+			async (params, signal) => {
 				const scope = ["policy", "prompt", "both"].includes(String(params.scope)) ? String(params.scope) : "both";
 				const hypothesis = String(params.hypothesis ?? "").trim();
 				if (!hypothesis) return "A concrete improvement hypothesis is required.";
@@ -282,10 +256,10 @@ export function createImprovementCapabilityTools(registry: ToolRegistry): AgentT
 					? params.target_objectives.filter((value): value is string => typeof value === "string")
 					: [];
 				const result = scope === "policy"
-					? await registry.invoke( "evolve", { topic: params.topic })
+					? await registry.invoke( "evolve", { topic: params.topic }, signal)
 					: scope === "prompt"
-						? await registry.invoke( "prompt_evolve", { name: "learn" })
-						: await registry.invoke( "auto_improve", { topic: params.topic });
+						? await registry.invoke( "prompt_evolve", { name: "learn" }, signal)
+						: await registry.invoke( "auto_improve", { topic: params.topic }, signal);
 				return [
 					"# Directed teaching improvement",
 					`- scope: ${scope}`,

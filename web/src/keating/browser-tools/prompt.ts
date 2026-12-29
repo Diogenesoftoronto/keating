@@ -6,6 +6,7 @@ import operationalProtocolMarkdown from "../prompts/operational-protocol.md?raw"
 import speechSystemPromptMarkdown from "../prompts/speech-system-prompt.md?raw";
 import { loadActiveTeachingRevision, type EvolutionStore } from "../../../../shared/evolution/loop";
 import { composeTeachingPrompt } from "../../../../shared/evolution/benchmark";
+import { recordDiagnostic } from "../../lib/diagnostics";
 import { browserEvolutionStore } from "../teaching-evolution-store";
 
 export const KEATING_OPERATIONAL_PROTOCOL = operationalProtocolMarkdown.trim();
@@ -38,7 +39,13 @@ export async function getActiveKeatingPrompt(storage: KeatingStorage, promptName
 	// Saved prompt proposals are not activation decisions. Retain arguments for callers.
 	void storage; void promptName;
 	if (!revisionStore && typeof indexedDB === "undefined") return basePrompt;
-	const revision = await loadActiveTeachingRevision(revisionStore ?? browserEvolutionStore);
-	if (!revision || revision.basePrompt !== basePrompt) return basePrompt;
-	return composeTeachingPrompt(revision);
+	try {
+		const revision = await loadActiveTeachingRevision(revisionStore ?? browserEvolutionStore);
+		if (!revision || revision.basePrompt !== basePrompt) return basePrompt;
+		return composeTeachingPrompt(revision);
+	} catch (error) {
+		// A revision that cannot be verified must not teach, and must not keep a chat from starting.
+		recordDiagnostic("warning", "teaching-evolution", error, { fallback: "standard-teaching" });
+		return basePrompt;
+	}
 }

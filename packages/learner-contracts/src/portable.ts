@@ -37,7 +37,7 @@ import {
   validateStudyPriorityRecord,
 } from "./learning.js";
 import { validateLearnerSession, type LearnerSession } from "./sessions.js";
-import { dueAtAfterReview, initialSrsState } from "./srs.js";
+import { dueAtAfterReview, initialSrsState, type CardSrsState } from "./srs.js";
 import { validateLearnerUsageEvent, validateTopicEvidence, type LearnerUsageEvent, type TopicEvidence } from "./usage.js";
 import { codePointCompare, compareContractTimestamps, hasOnlyKeys, hasUniqueIds, isBoundedArray, isContractId, isContractTimestamp, isRecord } from "./validation.js";
 
@@ -106,6 +106,9 @@ function isAllowedUsageAccountingKey(path: string, key: string): boolean {
     && /^(?:payload|envelope\.payload)\.usageEvents\[\d+\]\.providerReported$/.test(path);
 }
 
+/** Quiz results are keyed by question ids, which the lesson chose: "token-basics" names a question. Values are still checked. */
+const QUESTION_KEYED_PATH = /^(?:payload|envelope\.payload)\.quizResults\[\d+\]\.(?:answers|partialCredits|timing\.perQuestionMs)$/;
+
 /** Reject secrets and local workspace bytes even when nested in arbitrary metadata. */
 export function assertPortableDataSafe(value: unknown, path = "payload"): void {
   if (typeof value === "string") {
@@ -125,7 +128,7 @@ export function assertPortableDataSafe(value: unknown, path = "payload"): void {
     }
     const entry = (value as Record<string, unknown>)[key];
     const normalized = normalizedKey(key);
-    if (!isAllowedUsageAccountingKey(path, key)
+    if (!isAllowedUsageAccountingKey(path, key) && !QUESTION_KEYED_PATH.test(path)
       && FORBIDDEN_PORTABLE_KEY_PARTS.some((part) => normalized.includes(part))) {
       throw new ContractValidationError(`Portable data may not contain ${key} at ${path}.`);
     }
@@ -451,6 +454,27 @@ export function mergeStudyPriorities(
     || codePointCompare(`${left.targetType}:${left.targetId}`, `${right.targetType}:${right.targetId}`));
 }
 
+/**
+ * Two devices review different cards of one deck, so a deck cannot be taken whole: the
+ * newer copy gives the text, and each card keeps the schedule its latest review left.
+ * Nothing records a removal, so a card that only one copy has stays.
+ */
+function mergeDecks(...lists: ReadonlyArray<ReadonlyArray<FlashcardDeck>>): FlashcardDeck[] {
+  const copies = new Map<string, FlashcardDeck["cards"]>();
+  for (const deck of lists.flat()) copies.set(deck.id, [...copies.get(deck.id) ?? [], ...deck.cards]);
+  const withoutSchedules = (deck: FlashcardDeck) => ({ ...deck, cards: deck.cards.map(({ srs: _srs, ...card }) => card) });
+  return mergeDatedRecords(...lists.map((list) => list.map(withoutSchedules))).map((deck) => {
+    const cards = new Map(deck.cards.map((card) => [card.id, card])), schedules = new Map<string, CardSrsState>();
+    for (const { srs, ...card } of copies.get(deck.id)!) {
+      if (!cards.has(card.id)) cards.set(card.id, card);
+      const known = schedules.get(card.id);
+      if (!known || (srs.lastReviewedAt !== null && (known.lastReviewedAt === null
+        || compareContractTimestamps(srs.lastReviewedAt, known.lastReviewedAt) > 0))) schedules.set(card.id, srs);
+    }
+    return { ...deck, cards: [...cards.values()].map((card) => structuredClone({ ...card, srs: schedules.get(card.id)! })) };
+  });
+}
+
 function mergedProfile(left: LearnerProfile, right: LearnerProfile): LearnerProfile {
   return {
     topicsExplored: unionStrings(left.topicsExplored, right.topicsExplored),
@@ -478,7 +502,7 @@ export function mergePortableLearnerData(
     goals: mergeDatedRecords(left.goals, right.goals),
     questionChecks: mergeDatedRecords(left.questionChecks, right.questionChecks),
     quizResults: mergeDatedRecords(left.quizResults, right.quizResults),
-    decks: mergeDatedRecords(left.decks, right.decks),
+    decks: mergeDecks(left.decks, right.decks),
     cardReviews: mergeDatedRecords(left.cardReviews, right.cardReviews),
     studyPriorities: mergeStudyPriorities(left.studyPriorities, right.studyPriorities),
     feedbackEvents: mergeDatedRecords(left.feedbackEvents, right.feedbackEvents),

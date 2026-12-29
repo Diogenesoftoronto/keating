@@ -11,6 +11,8 @@ export interface LearningDataStores {
   clearComposerDrafts(): Promise<void>;
   clearComposerAttachmentFiles(): Promise<void> | void;
   clearLearnerContext(): Promise<void>;
+  /** What the tutor kept about the learner from chats. */
+  clearSavedMemories(): Promise<void>;
   /** Defaults to AsyncStorage; tests inject an in-memory store. */
   diagramDraftStorage?: DiagramDraftStorage;
 }
@@ -24,5 +26,6 @@ export function learningDataClearDependencies(stores: LearningDataStores): Learn
     },
     clearComposerAttachmentFiles: stores.clearComposerAttachmentFiles,
     clearLearnerContext: stores.clearLearnerContext,
+    clearSavedMemories: stores.clearSavedMemories,
   };
 }

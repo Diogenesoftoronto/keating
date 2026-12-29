@@ -1,19 +1,11 @@
-import { gradeOpenResponses, proposeOpenResponses, type LearnerQuestionCheck, type OpenResponseGradeInput,
-  type OpenResponseGradeResult, type UiDocument, type UiQuestion } from "@keating/learner-contracts";
+import { gradeOpenResponses, isSemanticAssessmentQuestion, proposeOpenResponses, referenceAnswer, type LearnerQuestionCheck,
+  type OpenResponseGradeInput, type OpenResponseGradeResult, type UiDocument } from "@keating/learner-contracts";
 import { configuredMobileJudgementRuntime, type MobileJudgementRuntime } from "./runtime";
 
 export interface MobileQuestionJudgement {
   final: OpenResponseGradeResult;
   proposal: Awaited<ReturnType<typeof proposeOpenResponses>>[number]["proposal"];
   evidenceKind: "model-estimate" | "calibrated-model-grade" | "deterministic" | "unavailable";
-}
-
-/** Preferences and diagnostic questions with no authored assessment criteria stay ungraded. */
-export function isMobileSemanticQuestion(question: UiQuestion): boolean {
-  const kind = question.kind ?? (question.choices?.length ? "choice" : "text");
-  return !question.mathProblem && (kind === "text" || kind === "short_answer" || kind === "transfer"
-    || (kind === "fill_in" && !question.blanks?.length && !question.correctAnswers?.length))
-    && Boolean(question.correctAnswer?.trim() || question.rubric?.trim());
 }
 
 export interface MobileQuestionReviewInput {
@@ -29,11 +21,11 @@ export function mobileQuestionReviewInputs(checks: readonly LearnerQuestionCheck
     if (check.grading !== "pending") return [];
     const matches = questions.filter(question => question.prompt === check.question);
     // Ambiguous repeated prompts may have different answer keys. Never guess.
-    if (matches.length !== 1 || !isMobileSemanticQuestion(matches[0])) return [];
+    if (matches.length !== 1 || !isSemanticAssessmentQuestion(matches[0])) return [];
     const question = matches[0];
     return [{ check: structuredClone(check), documentId: document.id,
       input: { id: check.id, question: check.question, learnerAnswer: check.answer,
-        referenceAnswer: question.correctAnswer, rubric: question.rubric } }];
+        referenceAnswer: referenceAnswer(question), rubric: question.rubric } }];
   });
 }
 

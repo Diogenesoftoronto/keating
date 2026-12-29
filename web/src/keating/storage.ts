@@ -5,14 +5,13 @@ import type { SubmittedGradeTarget } from "./judgement/submitted-grade-execution
  */
 
 import { collectCommittedQuizPerformance } from "./judgement/quiz-performance";
-import type { LearnerGoal } from "./goals";
+import { advanceGoalStep, type GoalStepStatus, type LearnerGoal } from "./goals";
 import { inferBrowserLearnerTurnSignal, type QuizQuestionGrade } from "./core";
 import { deriveLearnerProfile, type LearnerTopicProfile } from "./learner-profile";
-import type { Flashcard, FlashcardDeck, FlashcardSrsState } from "./flashcard-types";
-import { applyReview, initialSrsState } from "./srs";
+import type { Flashcard, FlashcardDeck, FlashcardSrsState, SrsRating } from "./flashcard-types";
+import { applyReview, initialSrsState, type ReviewOutcome } from "./srs";
 import { isPresentationTwin, withoutPresentationTwins } from "./openui/presentation-twins";
-import { browserQuestionGradeInput, isSemanticAssessmentQuestion, reviewBrowserQuestionChecks,
-	type BrowserQuestionJudgement } from "./judgement/browser-grading";
+import { browserQuestionGradeInput, reviewBrowserQuestionChecks, type BrowserQuestionJudgement } from "./judgement/browser-grading";
 import { createWebJudgementRuntime, type WebJudgementRuntime } from "./judgement/runtime";
 import type { JudgementLabelRecord, TurnJudgementRecord } from "./judgement/turn-records";
 export type { JudgementLabelRecord, TurnJudgementRecord } from "./judgement/turn-records";
@@ -22,7 +21,11 @@ import {
 	UiActionReplayConflictError,
 	canonicalUiAction,
 	compareContractTimestamps,
+	gradeSubmittedAnswer,
+	isSemanticAssessmentQuestion,
+	quizResponseForAnswer,
 	receiptForUiAction,
+	responseForQuestionAction,
 	validateUiActionAgainstDocument,
 	validateUiActionJournal,
 	validateUiDocument,
@@ -35,9 +38,9 @@ import {
 	type UiDocumentNode,
 	type UiQuestion,
 	type UiQuestionGroupResponse,
-	type UiRowAnswer,
 	type UiStudyPlanItem,
 	type OpenResponseGradeInput,
+	verdictCredit,
 } from "@keating/learner-contracts";
 export type { Flashcard, FlashcardDeck, FlashcardSrsState } from "./flashcard-types";
 
@@ -282,6 +285,19 @@ export interface LearnerProfileBelief {
 	updatedAt: number;
 }
 
+const beliefKey = ({ category, value }: Pick<LearnerProfileBelief, "category" | "value">) => `${category}:${value.toLocaleLowerCase()}`;
+
+/** What the learner said outranks what was only observed; between equals, the later one. */
+export function mergeProfileBeliefs(...lists: LearnerProfileBelief[][]): LearnerProfileBelief[] {
+	const beliefs = new Map<string, LearnerProfileBelief>();
+	for (const belief of lists.flat()) {
+		const known = beliefs.get(beliefKey(belief));
+		const replaces = !known || (known.source === belief.source ? belief.updatedAt > known.updatedAt : belief.source === "explicit");
+		if (replaces) beliefs.set(beliefKey(belief), belief);
+	}
+	return [...beliefs.values()];
+}
+
 export interface QuizResultRecord {
 	mathVerification?: Record<string, import("@keating/learner-contracts").MathVerification & { verifier: string; problem: import("@keating/learner-contracts").MathProblem }>;
 	id: string;
@@ -322,7 +338,7 @@ export interface QuizResultDetails {
 export function quizEvidenceScore(result: QuizResultRecord): number {
 	const grades = (result.openEndedGrades ?? []).filter(grade => !Object.prototype.hasOwnProperty.call(result.mathVerification ?? {}, grade.questionId));
 	const openEndedPoints = grades.reduce((sum, grade) =>
-		sum + (grade.verdict === "correct" ? 1 : grade.verdict === "partial" ? 0.5 : 0), 0);
+		sum + verdictCredit(grade.verdict), 0);
 	const totalQuestions = result.totalQuestions + grades.length;
 	const objectivePoints = typeof result.partialCreditPoints === "number"
 		? result.partialCreditPoints
@@ -395,6 +411,8 @@ export interface QuestionCheckRecord {
 	sessionId?: string;
 	/** Top-level OpenUI node that produced this answer; absent on legacy records. */
 	source?: OpenUiRecordSource;
+	/** The quiz submission this answer belongs to, as `grade_quiz` addresses it. */
+	quiz?: { resultId: string; questionId: string };
 }
 
 export interface OpenUiRecordSource {
@@ -476,6 +494,18 @@ function stableOpenUiRecordId(kind: string, documentId: string, value: string): 
 	return `openui:${kind}:${documentId}:${value}`;
 }
 
+/**
+ * Which question of the named quiz a saved answer replies to. Answers saved before
+ * they carried their submission are read from their node and record id; those ids
+ * were shared between lessons, so they only count within the same chat.
+ */
+function quizAnswerId(check: QuestionCheckRecord, resultId: string, sessionId: string | null): string | undefined {
+	if (check.quiz) return check.quiz.resultId === resultId ? check.quiz.questionId : undefined;
+	return check.source && `${check.source.nodeId}-result` === resultId && check.sessionId === (sessionId ?? undefined)
+		? check.id.slice(check.id.lastIndexOf(":") + 1)
+		: undefined;
+}
+
 /** Exact record identities; never join reviews to another attempt by question text. */
 export function questionCheckIdsForUiAction(action: UiAction): string[] {
 	const id = (value: string) => stableOpenUiRecordId("question-check", action.documentId, value);
@@ -532,53 +562,6 @@ export function answerText(action: Extract<UiAction, { type: "submit-answer" | "
 	return action.answer.map((row) => `${row.item}: ${labels.get(row.optionId) ?? row.optionId}${row.reason ? ` — ${row.reason}` : ""}`).join("\n");
 }
 
-function isRowAnswerList(answer: unknown): answer is UiRowAnswer[] {
-	return Array.isArray(answer) && answer.every((value) => !!value && typeof value === "object" && typeof value.item === "string" && typeof value.optionId === "string");
-}
-
-function automaticallyGrade(
-	action: Extract<UiAction, { type: "submit-answer" | "choose-option" }>,
-	question: UiQuestion,
-): { grading: "auto"; score: number } | { grading: "pending"; score?: undefined } {
-	const actual = action.type === "choose-option"
-		? action.optionIds
-		: typeof action.answer === "string"
-			? [action.answer]
-			: action.answer.every((value): value is string => typeof value === "string")
-				? action.answer
-				: action.answer.map((row) => row.optionId);
-	const rows = action.type === "submit-answer" && isRowAnswerList(action.answer) ? action.answer : undefined;
-	return automaticallyGradeValues(question, actual, rows);
-}
-
-function automaticallyGradeValues(
-	question: UiQuestion,
-	actual: readonly string[],
-	rows?: readonly UiRowAnswer[],
-): { grading: "auto"; score: number } | { grading: "pending"; score?: undefined } {
-	const semantic = isSemanticAssessmentQuestion(question);
-	if (semantic && actual.every(value => !value.trim())) return { grading: "auto", score: 0 };
-	const expected = question.correctAnswers ?? (question.correctAnswer === undefined ? undefined : [question.correctAnswer]);
-	if (expected && expected.length > 0) {
-		const normalize = (value: string) => value.trim().toLocaleLowerCase();
-		const actualSet = new Set(actual.map(normalize));
-		const expectedSet = new Set(expected.map(normalize));
-		const exact = actualSet.size === expectedSet.size && [...actualSet].every(value => expectedSet.has(value));
-		if (semantic && !exact) return { grading: "pending" };
-		return {
-			grading: "auto",
-			 score: exact ? 1 : 0,
-		};
-	}
-	if (question.correctMatches && rows) {
-		return {
-			grading: "auto",
-			score: rows.every((row, index) => row.optionId === question.correctMatches?.[index]) ? 1 : 0,
-		};
-	}
-	return { grading: "pending" };
-}
-
 export function questionGroupResponseText(response: UiQuestionGroupResponse, question: UiQuestion): string {
 	switch (response.type) {
 		case "text": return response.answer;
@@ -596,20 +579,6 @@ export function questionGroupResponseText(response: UiQuestionGroupResponse, que
 		}
 		// The arrangement reads as the sequence the learner settled on.
 		case "order": return response.items.map((item, index) => `${index + 1}. ${item}`).join("\n");
-	}
-}
-
-function automaticallyGradeQuestionGroupResponse(
-	response: UiQuestionGroupResponse,
-	question: UiQuestion,
-): { grading: "auto"; score: number } | { grading: "pending"; score?: undefined } {
-	switch (response.type) {
-		case "text": return automaticallyGradeValues(question, [response.answer]);
-		case "choice": return automaticallyGradeValues(question, response.optionIds);
-		case "blanks": return automaticallyGradeValues(question, response.answers);
-		case "rows": return automaticallyGradeValues(question, response.rows.map((row) => row.optionId), response.rows);
-		// An arrangement is graded as a whole: the sequence is right or it is not.
-		case "order": return automaticallyGradeValues(question, [response.items.join(",")]);
 	}
 }
 
@@ -702,6 +671,33 @@ function openUiLessonPlanProjection(document: UiDocument, timestamp: number, ses
 		metadata: { source: "openui", documentId: document.id, documentRevision: document.revision },
 		sessionId: sessionId ?? undefined,
 	};
+}
+
+/** A chat visited twice has two visits. One still open in this copy may already be closed in the other. */
+export function mergeLearnerVisits(...lists: LearnerState["sessions"][]): LearnerState["sessions"] {
+	const visits = new Map<string, LearnerState["sessions"][number]>();
+	for (const visit of lists.flat()) {
+		const key = `${visit.id ?? ""}:${visit.startedAt}`;
+		const known = visits.get(key);
+		if (!known || (visit.endedAt ?? 0) > (known.endedAt ?? 0)) visits.set(key, visit);
+	}
+	return [...visits.values()].sort((a, b) => a.startedAt - b.startedAt);
+}
+
+/** A visit covered what the learner answered or reviewed in that chat while it was open. */
+function withVisitTopics(visits: LearnerState["sessions"], work: ReadonlyArray<{ topic: string; createdAt: number; sessionId?: string }>): LearnerState["sessions"] {
+	const byChat = new Map<string, Array<{ topic: string; createdAt: number }>>();
+	for (const entry of work) {
+		if (!entry.sessionId || !entry.topic) continue;
+		const known = byChat.get(entry.sessionId);
+		if (known) known.push(entry); else byChat.set(entry.sessionId, [entry]);
+	}
+	return visits.map((visit) => {
+		const during = (visit.id ? byChat.get(visit.id) ?? [] : [])
+			.filter(({ createdAt }) => createdAt >= visit.startedAt && createdAt <= (visit.endedAt ?? Infinity))
+			.sort((a, b) => a.createdAt - b.createdAt);
+		return { ...visit, topicsCovered: [...new Set([...(visit.topicsCovered ?? []), ...during.map(({ topic }) => topic)])] };
+	});
 }
 
 export function mergeFeedbackById(...lists: Array<FeedbackEntry[] | undefined>): FeedbackEntry[] {
@@ -852,6 +848,24 @@ export class KeatingStorage {
 		return records.length;
 	}
 
+	/** Change one record in a single transaction, so writers that overlap cannot drop each other's change. `missing` stands in for a record nobody has saved yet. */
+	private async updateRecord<T extends { id: string }>(storeName: string, id: string, change: (current: T) => T | null, missing?: T): Promise<T | null> {
+		const store = await this.getStore(storeName, "readwrite");
+		const complete = transactionCompletion(store.transaction);
+		let updated: T | null = null;
+		try {
+			const current = await requestValue(store.get(id)) as T | undefined ?? missing;
+			updated = current ? change(current) : null;
+			if (updated) await requestValue(store.put(updated));
+		} catch (error) {
+			try { store.transaction.abort(); } catch { /* transaction already ended */ }
+			await complete.catch(() => undefined);
+			throw error;
+		}
+		await complete;
+		return updated;
+	}
+
 	private async deleteById(storeName: string, id: string): Promise<void> {
 		const store = await this.getStore(storeName, "readwrite");
 		return new Promise((resolve, reject) => {
@@ -908,52 +922,25 @@ export class KeatingStorage {
 		};
 	}
 
-	private mergeFeedbackIntoLearnerState(state: LearnerState, feedback: FeedbackEntry[]): { state: LearnerState; changed: boolean } {
-		let changed = false;
-		const byId = new Set(state.feedbackHistory.map((entry) => entry.id));
-		for (const entry of feedback) {
-			if (!byId.has(entry.id)) {
-				state.feedbackHistory.push(entry);
-				byId.add(entry.id);
-				changed = true;
-			}
-		}
-		state.feedbackHistory.sort((a, b) => a.createdAt - b.createdAt);
-
-		const topics = new Set(state.topicsExplored);
-		for (const entry of state.feedbackHistory) {
-			if (entry.topic && !topics.has(entry.topic)) {
-				topics.add(entry.topic);
-				changed = true;
-			}
-		}
-		const nextTopics = [...topics];
-		if (nextTopics.length !== state.topicsExplored.length || nextTopics.some((topic, index) => topic !== state.topicsExplored[index])) {
-			state.topicsExplored = nextTopics;
-			changed = true;
-		}
-
-		if (state.sessionsCount !== state.sessions.length) {
-			state.sessionsCount = state.sessions.length;
-			changed = true;
-		}
-
-		return { state, changed };
+	/**
+	 * Change the learner record as it is now. Every tab and tool writes this one
+	 * record, and saving a copy read earlier would undo what the others changed since.
+	 */
+	private async changeLearnerRecord(change: (state: LearnerState) => LearnerState): Promise<LearnerState> {
+		const id = "learner-state";
+		let next = this.defaultLearnerState();
+		await this.updateRecord<LearnerState & { id: string }>(STORES.LEARNER_STATE, id, (saved) => {
+			const state = this.normalizeLearnerState(saved);
+			const before = JSON.stringify(state);
+			next = change(state);
+			return JSON.stringify(next) === before ? null : { ...next, schemaVersion: LEARNER_STATE_SCHEMA_VERSION, id };
+		}, { ...next, id });
+		return next;
 	}
 
-	private async loadLearnerStateRecord(): Promise<LearnerState> {
-		const store = await this.getStore(STORES.LEARNER_STATE);
-		return new Promise((resolve, reject) => {
-			const request = store.get("learner-state");
-			request.onsuccess = () => resolve(this.normalizeLearnerState(request.result || this.defaultLearnerState()));
-			request.onerror = () => reject(request.error);
-		});
-	}
-
-	/** Rebuild the displayed learner profile from its durable evidence records. */
-	private async refreshDerivedLearnerProfile(): Promise<LearnerState> {
-		const [state, feedback, quizResults, questionChecks, cardReviews] = await Promise.all([
-			this.loadLearnerStateRecord(),
+	/** Rebuild the displayed learner profile from its durable evidence records, together with any other change to the record. */
+	private async refreshDerivedLearnerProfile(change?: (state: LearnerState) => void): Promise<LearnerState> {
+		const [feedback, quizResults, questionChecks, cardReviews] = await Promise.all([
 			this.getAll<FeedbackEntry>(STORES.FEEDBACK),
 			this.getAll<QuizResultRecord>(STORES.QUIZ_RESULTS),
 			this.getAll<QuestionCheckRecord>(STORES.QUESTION_CHECKS),
@@ -993,33 +980,31 @@ export class KeatingStorage {
 				weight: 0.3 + Math.min(0.7, Math.max(0, review.previousIntervalDays ?? 0) / 21),
 			})),
 		]);
-		const topicsExplored = [...new Set([
-			...state.topicsExplored,
-			...profile.topics.map((topic) => topic.topic),
-		])];
-		const next = {
-			...state,
-			topicsExplored,
-			topicProfiles: profile.topics,
-			strengths: profile.strengths,
-			weaknesses: profile.weaknesses,
-		};
-		if (JSON.stringify(next) !== JSON.stringify(state)) await this.saveLearnerState(next);
-		return next;
+		return this.changeLearnerRecord((state) => {
+			change?.(state);
+			const feedbackHistory = mergeFeedbackById(feedback, state.feedbackHistory);
+			return {
+				...state,
+				feedbackHistory,
+				topicsExplored: [...new Set([
+					...state.topicsExplored,
+					...feedbackHistory.map((entry) => entry.topic).filter(Boolean),
+					...profile.topics.map((topic) => topic.topic),
+				])],
+				topicProfiles: profile.topics,
+				strengths: profile.strengths,
+				weaknesses: profile.weaknesses,
+				sessions: withVisitTopics(state.sessions, [...quizResults, ...questionChecks, ...cardReviews]),
+				sessionsCount: state.sessions.length,
+			};
+		});
 	}
 
-	private async updateLearnerState(mutator: (state: LearnerState) => void | Promise<void>): Promise<LearnerState> {
-		let updated: LearnerState | null = null;
-		const run = this.learnerStateWriteQueue.then(async () => {
-			const state = await this.getLearnerState();
-			await mutator(state);
-			state.sessionsCount = state.sessions.length;
-			await this.saveLearnerState(state);
-			updated = state;
-		});
-		this.learnerStateWriteQueue = run.catch(() => {});
-		await run;
-		return updated ?? this.getLearnerState();
+	/** Changes made in this tab apply in the order they were asked for. */
+	private async updateLearnerState(change: (state: LearnerState) => void): Promise<LearnerState> {
+		const run = this.learnerStateWriteQueue.then(() => this.refreshDerivedLearnerProfile(change));
+		this.learnerStateWriteQueue = run.then(() => undefined, () => undefined);
+		return run;
 	}
 
 	/**
@@ -1089,13 +1074,12 @@ export class KeatingStorage {
 				if (action.type === "submit-answer" || action.type === "choose-option") {
 					const question = target && actionQuestion(target);
 					if (!question) throw new Error("OpenUI question action has no question target.");
-					const grade = automaticallyGrade(action, question);
 					const check: QuestionCheckRecord = {
 						id: stableOpenUiRecordId("question-check", sourceDocument.id, action.idempotencyKey),
 						topic: sourceDocument.title?.trim() || question.header?.trim() || `OpenUI ${sourceDocument.id}`,
 						question: question.prompt,
 						answer: answerText(action, question),
-						...grade,
+						...gradeSubmittedAnswer(question, responseForQuestionAction(action, question)),
 						createdAt: timestamp,
 						sessionId: this.currentSessionId ?? undefined,
 						source: { documentId: sourceDocument.id, revision: sourceDocument.revision, nodeId: target!.node.id },
@@ -1115,7 +1099,7 @@ export class KeatingStorage {
 							topic: group.topic?.trim() || question.header?.trim() || sourceDocument.title?.trim() || `OpenUI ${sourceDocument.id}`,
 							question: question.prompt,
 							answer: questionGroupResponseText(response, question),
-							...automaticallyGradeQuestionGroupResponse(response, question),
+							...gradeSubmittedAnswer(question, response),
 							createdAt: timestamp,
 							sessionId: this.currentSessionId ?? undefined,
 							source: { documentId: sourceDocument.id, revision: sourceDocument.revision, nodeId: group.id },
@@ -1131,19 +1115,14 @@ export class KeatingStorage {
 					if (!target || target.node.type !== "quiz") throw new Error("OpenUI quiz action has no quiz target.");
 					const quiz = target.node;
 					const answers = new Map(action.answers.map((answer) => [answer.questionId, answer.answer]));
-					const pending = new Set(action.pendingGradeQuestionIds);
 					const skipped = new Set(action.skippedQuestionIds);
 					const questionChecks = transaction.objectStore(STORES.QUESTION_CHECKS);
 					for (const question of quiz.questions) {
 						const answer = answers.get(question.id) ?? "";
-						const reportedPartialCredit = action.partialCredits[question.id];
-						const grade = pending.has(question.id)
-							? { grading: "pending" as const }
-							: typeof reportedPartialCredit === "number"
-								? { grading: "auto" as const, score: Math.max(0, Math.min(1, reportedPartialCredit)) }
-								: skipped.has(question.id)
-									? { grading: "auto" as const, score: 0 }
-									: automaticallyGradeValues(question, [answer]);
+						// The answer is the evidence. A credit the client claims for it is not.
+						const grade = skipped.has(question.id)
+							? { grading: "auto" as const, score: 0 }
+							: gradeSubmittedAnswer(question, quizResponseForAnswer(question, answer));
 						const check: QuestionCheckRecord = {
 							id: stableOpenUiRecordId("question-check", sourceDocument.id, `${action.idempotencyKey}:${question.id}`),
 							topic: quiz.title.trim() || question.header?.trim() || sourceDocument.title?.trim() || `OpenUI ${sourceDocument.id}`,
@@ -1153,6 +1132,7 @@ export class KeatingStorage {
 							createdAt: timestamp,
 							sessionId: this.currentSessionId ?? undefined,
 							source: { documentId: sourceDocument.id, revision: sourceDocument.revision, nodeId: quiz.id },
+							quiz: { resultId: action.resultId, questionId: question.id },
 						};
 						await requestValue(questionChecks.put(check));
 						queueReview(check, question);
@@ -1406,6 +1386,13 @@ export class KeatingStorage {
 		return record;
 	}
 
+	/** Move one step of the goal as it is saved now. The caller's copy only stands in when nothing is saved: a chat keeps the goal as it was first shown. */
+	async setGoalStep(goal: LearnerGoal, stepId: string, status: GoalStepStatus): Promise<LearnerGoal> {
+		let next = goal;
+		await this.updateRecord<LearnerGoal>(STORES.GOALS, goal.id, (saved) => next = advanceGoalStep(saved, stepId, status), goal);
+		return next;
+	}
+
 	async getGoals(): Promise<LearnerGoal[]> {
 		const goals = await this.getAll<LearnerGoal>(STORES.GOALS);
 		return goals.sort((a, b) => b.updatedAt - a.updatedAt);
@@ -1498,29 +1485,16 @@ export class KeatingStorage {
 			questionChecks: await this.putMany(STORES.QUESTION_CHECKS, data.questionChecks),
 		};
 		if (data.learnerState) {
-			const current = await this.getLearnerState();
-			const mergedFeedback = mergeFeedbackById(current.feedbackHistory, data.learnerState.feedbackHistory, data.feedback);
-			const bySessionId = new Map(
-				[...(current.sessions ?? []), ...(data.learnerState.sessions ?? [])].map((session) => [
-					session.id ?? `${session.startedAt}:${session.endedAt ?? "open"}`,
-					session,
-				]),
-			);
-			const mergedState = this.normalizeLearnerState({
-				...current,
-				...data.learnerState,
-				topicsExplored: [...new Set([...(current.topicsExplored ?? []), ...(data.learnerState.topicsExplored ?? [])])],
-				feedbackHistory: mergedFeedback,
-				strengths: [...new Set([...(current.strengths ?? []), ...(data.learnerState.strengths ?? [])])],
-				weaknesses: [...new Set([...(current.weaknesses ?? []), ...(data.learnerState.weaknesses ?? [])])],
-				sessions: [...bySessionId.values()],
-				studyPriorities: mergeStudyPriorities(current.studyPriorities, data.learnerState.studyPriorities),
+			const imported = this.normalizeLearnerState(data.learnerState);
+			await this.updateLearnerState((state) => {
+				state.topicsExplored.push(...imported.topicsExplored);
+				state.feedbackHistory = mergeFeedbackById(state.feedbackHistory, imported.feedbackHistory);
+				state.sessions = mergeLearnerVisits(state.sessions, imported.sessions);
+				state.lastSessionAt = Math.max(state.lastSessionAt ?? 0, imported.lastSessionAt ?? 0) || undefined;
+				state.profileBeliefs = mergeProfileBeliefs(state.profileBeliefs, imported.profileBeliefs);
+				state.studyPriorities = mergeStudyPriorities(state.studyPriorities, imported.studyPriorities);
 			});
-			await this.saveLearnerState(mergedState);
-		} else if (data.feedback?.length) {
-			await this.getLearnerState();
-		}
-		await this.refreshDerivedLearnerProfile();
+		} else await this.refreshDerivedLearnerProfile();
 		return result;
 		} finally { notify("end"); }
 	}
@@ -1681,19 +1655,44 @@ export class KeatingStorage {
 		return record;
 	}
 
-	async saveQuizGrades(resultId: string, grades: QuizQuestionGrade[]): Promise<QuizResultRecord | null> {
-		const current = (await this.getQuizResults()).find((result) => result.id === resultId);
-		if (!current) return null;
-		const byQuestionId = new Map((current.openEndedGrades ?? []).map((grade) => [grade.questionId, grade]));
-		for (const grade of grades) byQuestionId.set(grade.questionId, { ...grade });
-		const gradedIds = new Set(grades.map((grade) => grade.questionId));
-		const updated: QuizResultRecord = {
-			...current,
-			openEndedGrades: [...byQuestionId.values()],
-			pendingGradeQuestionIds: (current.pendingGradeQuestionIds ?? []).filter((id) => !gradedIds.has(id)),
-		};
-		await this.put(STORES.QUIZ_RESULTS, updated);
-		await this.refreshDerivedLearnerProfile();
+	/**
+	 * Save the teacher's verdicts on one submitted quiz and return those that reached an answer.
+	 * A lesson quiz keeps every answer as a question check; the older quiz card keeps one result.
+	 * A score worked out from the key is never replaced.
+	 */
+	async gradeQuizSubmission(resultId: string, grades: readonly QuizQuestionGrade[]): Promise<QuizQuestionGrade[]> {
+		const result = await this.saveQuizGrades(resultId, grades);
+		if (result) return grades.filter((grade) => result.openEndedGrades?.some((saved) => saved.questionId === grade.questionId));
+
+		const verdicts = new Map(grades.map((grade) => [grade.questionId, grade]));
+		const answers = (await this.getQuestionChecks())
+			.flatMap((check) => {
+				const grade = verdicts.get(quizAnswerId(check, resultId, this.currentSessionId) ?? "");
+				return grade ? [{ check, grade }] : [];
+			})
+			.sort((left, right) => right.check.createdAt - left.check.createdAt);
+		const newest = answers[0]?.check;
+		const saved: QuizQuestionGrade[] = [];
+		for (const { check, grade } of answers) {
+			if (check.createdAt !== newest!.createdAt || check.source?.documentId !== newest!.source?.documentId || check.grading === "auto") continue;
+			if (await this.gradeQuestionCheck(check.id, { score: verdictCredit(grade.verdict) })) saved.push(grade);
+		}
+		return saved;
+	}
+
+	async saveQuizGrades(resultId: string, grades: readonly QuizQuestionGrade[]): Promise<QuizResultRecord | null> {
+		const updated = await this.updateRecord<QuizResultRecord>(STORES.QUIZ_RESULTS, resultId, (current) => {
+			const byQuestionId = new Map((current.openEndedGrades ?? []).map((grade) => [grade.questionId, grade]));
+			for (const grade of grades) {
+				if (!Object.hasOwn(current.partialCredits ?? {}, grade.questionId)) byQuestionId.set(grade.questionId, { ...grade });
+			}
+			return {
+				...current,
+				openEndedGrades: [...byQuestionId.values()],
+				pendingGradeQuestionIds: (current.pendingGradeQuestionIds ?? []).filter((id) => !byQuestionId.has(id)),
+			};
+		});
+		if (updated) await this.refreshDerivedLearnerProfile();
 		return updated;
 	}
 
@@ -1810,16 +1809,7 @@ export class KeatingStorage {
 		};
 		await this.put(STORES.FEEDBACK, entry);
 
-		await this.updateLearnerState((state) => {
-			if (!state.feedbackHistory.some((existing) => existing.id === entry.id)) {
-				state.feedbackHistory.push(entry);
-			}
-			if (!state.topicsExplored.includes(topic)) {
-				state.topicsExplored.push(topic);
-			}
-			state.lastSessionAt = Date.now();
-		});
-		await this.refreshDerivedLearnerProfile();
+		await this.updateLearnerState((state) => { state.lastSessionAt = Date.now(); });
 
 		return entry;
 	}
@@ -1828,7 +1818,6 @@ export class KeatingStorage {
 		const state = await this.getLearnerState();
 		const fallbackTopic = state.topicsExplored.at(-1) ?? state.feedbackHistory.at(-1)?.topic ?? "general";
 		let count = 0;
-		const entries: FeedbackEntry[] = [];
 
 		for (const message of messages) {
 			const role = message.role;
@@ -1846,22 +1835,10 @@ export class KeatingStorage {
 				evidence: inferred.evidence,
 			};
 			await this.put(STORES.FEEDBACK, entry);
-			entries.push(entry);
 			count += 1;
 		}
 
-		if (count > 0) {
-			await this.updateLearnerState((nextState) => {
-				for (const entry of entries) {
-					if (!nextState.feedbackHistory.some((existing) => existing.id === entry.id)) {
-						nextState.feedbackHistory.push(entry);
-					}
-					if (!nextState.topicsExplored.includes(entry.topic)) nextState.topicsExplored.push(entry.topic);
-				}
-				nextState.lastSessionAt = Date.now();
-			});
-			await this.refreshDerivedLearnerProfile();
-		}
+		if (count > 0) await this.updateLearnerState((nextState) => { nextState.lastSessionAt = Date.now(); });
 
 		return count;
 	}
@@ -1875,26 +1852,7 @@ export class KeatingStorage {
 
 	// Learner State
 	async getLearnerState(): Promise<LearnerState> {
-		const state = await this.loadLearnerStateRecord();
-		const feedback = await this.getAll<FeedbackEntry>(STORES.FEEDBACK);
-		const merged = this.mergeFeedbackIntoLearnerState(state, feedback);
-		if (merged.changed) {
-			await this.saveLearnerState(merged.state);
-		}
 		return this.refreshDerivedLearnerProfile();
-	}
-
-	async saveLearnerState(state: LearnerState): Promise<void> {
-		const store = await this.getStore(STORES.LEARNER_STATE, "readwrite");
-		return new Promise((resolve, reject) => {
-			const request = store.put({
-				...state,
-				schemaVersion: LEARNER_STATE_SCHEMA_VERSION,
-				id: "learner-state",
-			});
-			request.onsuccess = () => resolve();
-			request.onerror = () => reject(request.error);
-		});
 	}
 
 	async setStudyPriority(input: Omit<StudyPriorityRecord, "updatedAt">): Promise<LearnerState> {
@@ -1918,10 +1876,12 @@ export class KeatingStorage {
 		const now = Date.now();
 		let saved: LearnerProfileBelief | null = null;
 		await this.updateLearnerState((state) => {
-			const normalized = value.toLocaleLowerCase();
-			const existing = state.profileBeliefs.find((belief) =>
-				belief.category === input.category && belief.value.toLocaleLowerCase() === normalized
-			);
+			const existing = state.profileBeliefs.find((belief) => beliefKey(belief) === beliefKey({ category: input.category, value }));
+			if (existing?.source === "explicit" && input.source === "observed") {
+				// The learner's own words stay the evidence for what they said.
+				saved = { ...existing };
+				return;
+			}
 			const requestedConfidence = Number.isFinite(input.confidence)
 				? Math.max(0, Math.min(1, input.confidence!))
 				: input.source === "explicit" ? 1 : 0.45;
@@ -1929,10 +1889,8 @@ export class KeatingStorage {
 				? 1
 				: Math.min(0.65, requestedConfidence);
 			if (existing) {
-				existing.source = existing.source === "explicit" ? "explicit" : input.source;
-				existing.confidence = existing.source === "explicit"
-					? 1
-					: Math.max(existing.confidence, confidence);
+				existing.source = input.source;
+				existing.confidence = Math.max(existing.confidence, confidence);
 				existing.evidence = evidence;
 				existing.updatedAt = now;
 				saved = { ...existing };
@@ -1955,6 +1913,11 @@ export class KeatingStorage {
 		return saved;
 	}
 
+	/** The learner asked Keating to forget what it knows about them. Evidence of their work is not a statement about them and stays. */
+	async forgetLearnerProfileBeliefs(): Promise<void> {
+		await this.updateLearnerState((state) => { state.profileBeliefs = []; });
+	}
+
 	async recordSessionStart(): Promise<void> {
 		await this.updateLearnerState((state) => {
 			if (!state.sessions) state.sessions = [];
@@ -1975,21 +1938,19 @@ export class KeatingStorage {
 		});
 	}
 
-	async recordSessionEnd(topicsCovered: string[], sessionId: string | null = this.currentSessionId): Promise<void> {
+	async recordSessionEnd(sessionId: string | null = this.currentSessionId): Promise<void> {
 		const endedAt = Date.now();
-		const run = this.learnerStateWriteQueue.then(async () => {
-			// Closing a session changes no evidence; rebuilding the full learner
-			// profile here adds unrelated reads to every navigation.
-			const state = await this.loadLearnerStateRecord();
+		// Closing a session changes no evidence; rebuilding the full learner
+		// profile here adds unrelated reads to every navigation.
+		const run = this.learnerStateWriteQueue.then(() => this.changeLearnerRecord((state) => {
 			const current = sessionId
 				? [...state.sessions].reverse().find((session) => session.id === sessionId && !session.endedAt)
 				: state.sessions.at(-1);
-			if (!current || current.endedAt) return;
+			if (!current || current.endedAt) return state;
 			current.endedAt = endedAt;
-			current.topicsCovered = topicsCovered;
-			await this.saveLearnerState(state);
-		});
-		this.learnerStateWriteQueue = run.catch(() => {});
+			return state;
+		}));
+		this.learnerStateWriteQueue = run.then(() => undefined, () => undefined);
 		await run;
 	}
 
@@ -2151,19 +2112,37 @@ export class KeatingStorage {
 		return decks.find((d) => d.slug === slug) ?? null;
 	}
 
-	async updateDeckCardSrs(deckId: string, cardId: string, srs: FlashcardSrsState, updatedAt: number = Date.now()): Promise<FlashcardDeck | null> {
-		const deck = await this.getDeck(deckId);
-		if (!deck) return null;
-		let changed = false;
-		const cards = deck.cards.map((card) => {
-			if (card.id !== cardId) return card;
-			changed = true;
-			return { ...card, srs, updatedAt };
+	/**
+	 * Grade one card from the schedule saved for it now. The card on screen may be
+	 * older: a chat keeps its deck as it was first shown, and a second tab may have
+	 * reviewed the card since.
+	 */
+	async reviewDeckCard(deck: Pick<FlashcardDeck, "id" | "topic" | "slug">, card: Flashcard, rating: SrsRating, now: number = Date.now()): Promise<ReviewOutcome> {
+		let before = card.srs;
+		let outcome = applyReview(before, rating, now);
+		await this.updateRecord<FlashcardDeck>(STORES.DECKS, deck.id, (saved) => {
+			const current = saved.cards.find(({ id }) => id === card.id);
+			if (!current) return null;
+			before = current.srs;
+			outcome = applyReview(before, rating, now);
+			return { ...saved, cards: saved.cards.map((entry) => entry === current ? { ...entry, srs: outcome.next, updatedAt: now } : entry), updatedAt: now };
 		});
-		if (!changed) return deck;
-		const updated: FlashcardDeck = { ...deck, cards, updatedAt };
-		await this.put(STORES.DECKS, updated);
-		return updated;
+		await this.recordCardReview({
+			deckId: deck.id,
+			cardId: card.id,
+			topic: deck.topic,
+			slug: deck.slug,
+			rating,
+			appliedIntervalDays: outcome.appliedIntervalDays,
+			easeAfter: outcome.next.ease,
+			previousIntervalDays: before.intervalDays,
+			createdAt: now,
+			nextDueAt: outcome.next.dueAt,
+			repetitionsAfter: outcome.next.reps,
+			lapsesAfter: outcome.next.lapses,
+			isLapse: outcome.isLapse,
+		});
+		return outcome;
 	}
 
 	async deleteDeck(id: string): Promise<void> {
@@ -2294,23 +2273,12 @@ export class KeatingStorage {
 	}
 
 	async gradeQuestionCheck(id: string, grade: { score: number; misconception?: string }, expected?: SubmittedGradeTarget): Promise<QuestionCheckRecord | null> {
-		const store = await this.getStore(STORES.QUESTION_CHECKS, "readwrite");
-		const complete = transactionCompletion(store.transaction);
-		let updated: QuestionCheckRecord | null = null;
-		try {
-			const current = await requestValue(store.get(id)) as QuestionCheckRecord | undefined;
-			if (current && (!expected || (id === expected.id && current.sessionId === expected.sessionId && this.currentSessionId === expected.sessionId
+		const updated = await this.updateRecord<QuestionCheckRecord>(STORES.QUESTION_CHECKS, id, (current) =>
+			expected && !(id === expected.id && current.sessionId === expected.sessionId && this.currentSessionId === expected.sessionId
 				&& current.topic === expected.topic && current.question === expected.question && current.answer === expected.answer
-				&& current.grading === "pending" && current.score === undefined))) {
-				updated = { ...current, score: Math.max(0, Math.min(1, grade.score)), grading: "model", misconception: grade.misconception?.trim() || undefined };
-				await requestValue(store.put(updated));
-			}
-		} catch (error) {
-			try { store.transaction.abort(); } catch { /* transaction already ended */ }
-			await complete.catch(() => undefined);
-			throw error;
-		}
-		await complete;
+				&& current.grading === "pending" && current.score === undefined)
+				? null
+				: { ...current, score: Math.max(0, Math.min(1, grade.score)), grading: "model", misconception: grade.misconception?.trim() || undefined });
 		if (updated) {
 			try {
 				if (typeof window !== "undefined" && typeof window.CustomEvent === "function" && typeof window.dispatchEvent === "function") {

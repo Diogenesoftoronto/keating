@@ -10,7 +10,7 @@ import {
 	type CoveredTopic,
 } from "../core";
 import { initialSrsState, validateDeckDraft } from "../srs";
-import { buildGoal, advanceGoalStep, computeGoalProgress, type GoalStepInput, type GoalStepStatus } from "../goals";
+import { buildGoal, computeGoalProgress, type GoalStepInput, type GoalStepStatus } from "../goals";
 import { createTool } from "./shared";
 import { planRevisionChangeFrom, revisePlan } from "../plan-revisions";
 import { loadKeatingUiSettings } from "../ui-settings";
@@ -334,8 +334,7 @@ ${profileBeliefs}
 				if (!goal.steps.some((s) => s.id === stepId)) {
 					return `Error: goal ${goalId} has no step ${stepId}.`;
 				}
-				const updated = advanceGoalStep(goal, stepId, status);
-				const saved = await storage.saveGoal(updated);
+				const saved = await storage.setGoalStep(goal, stepId, status);
 				const progress = computeGoalProgress(saved);
 				const next = progress.nextStep ? `Next: ${progress.nextStep.title}` : "All steps complete! 🎉";
 				return `Updated "${saved.title}" → ${progress.done}/${progress.total} steps (${progress.percent}%). ${next}\n\n<keating-goal json=${JSON.stringify(JSON.stringify(saved))} />`;

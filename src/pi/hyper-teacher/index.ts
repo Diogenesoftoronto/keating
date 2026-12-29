@@ -18,7 +18,7 @@ import {
   verifyTopicArtifact
 } from "../../core/project.js";
 import { learnerStatePath } from "../../core/paths.js";
-import { loadLearnerState, recordFeedback, recordSessionStart, saveLearnerState } from "../../core/learner-state.js";
+import { loadLearnerState, recordFeedback, recordSessionStart, updateLearnerState } from "../../core/learner-state.js";
 import { DEFAULT_PI_PROVIDER, loadKeatingConfig } from "../../core/config.js";
 import {
   envWithProviderAliases,
@@ -40,7 +40,7 @@ import { registerSpeechTool } from "./tools/speech.js";
 import { feedbackOnlyTopics } from "./tools/shared.js";
 import { registerPiUiActionCommand } from "../../tui/ui/rpc-action-transport.js";
 import registerKeatingProviders from "../providers-extension.js";
-import { activeTeachingPrompt, teachingBasePrompt } from "../../core/teaching-evolution.js";
+import { activeTeachingPrompt, standardTeachingPrompt, teachingBasePrompt, type SessionTeaching } from "../../core/teaching-evolution.js";
 import { appendLearnerContext, loadLearnerContext, stripLearnerContext } from "../../core/learner-context.js";
 import { createCliMemoryAdmissionController } from "../../judgement/cli-memory-admission.js";
 import { captureCliFeedback, captureCliLearnerMessages, captureCliQuiz } from "../../core/learner-events.js";
@@ -52,8 +52,16 @@ function topicFromArgs(args: string | string[]): string {
 let greetingShown = false;
 
 export default function hyperteacher(pi: any): void {
-  let pinnedTeaching: Awaited<ReturnType<typeof activeTeachingPrompt>> | null = null;
+  let pinnedTeaching: SessionTeaching | null = null;
   let hostTeachingBase = "";
+  /** A damaged or missing record must not cost the session its tools and learner context. */
+  const sessionTeaching = async (ctx: any, pinned?: { revisionId: string; experimentId?: string }): Promise<SessionTeaching> => {
+    try { return await activeTeachingPrompt(ctx.cwd, pinned); }
+    catch {
+      info(ctx, "The saved teaching revision could not be verified, so this session uses Keating's standard teaching.");
+      return standardTeachingPrompt();
+    }
+  };
   let memoryAdmission: ReturnType<typeof createCliMemoryAdmissionController> | undefined;
   let memoryAdmissionCwd: string | undefined;
   let memoryRetrievalEpoch = 0;
@@ -274,10 +282,7 @@ export default function hyperteacher(pi: any): void {
         return true;
       });
       const topic = filtered.slice(1).join(" ") || "general";
-      const statePath = learnerStatePath(ctx.cwd);
-      const state = await loadLearnerState(statePath);
-      recordFeedback(state, topic, signal, comment);
-      await saveLearnerState(statePath, state);
+      const state = await updateLearnerState(learnerStatePath(ctx.cwd), (saved) => recordFeedback(saved, topic, signal, comment));
       await captureCliFeedback(ctx.cwd, ctx.sessionManager, state.feedback.at(-1)!).catch(() => {
         info(ctx, "Feedback saved; its training-event reference could not be recorded.");
       });
@@ -391,16 +396,14 @@ export default function hyperteacher(pi: any): void {
     const priorRevision = ctx.sessionManager?.getBranch?.().find((entry: any) =>
       entry.type === "custom" && entry.customType === "keating-teaching-revision"
       && typeof entry.data?.revisionId === "string")?.data;
-    pinnedTeaching = await activeTeachingPrompt(ctx.cwd, priorRevision);
+    pinnedTeaching = await sessionTeaching(ctx, priorRevision);
     hostTeachingBase = await teachingBasePrompt();
     if (!priorRevision && typeof pi.appendEntry === "function") {
       pi.appendEntry("keating-teaching-revision", { revisionId: pinnedTeaching.revisionId, experimentId: pinnedTeaching.experimentId });
     }
-    // Record session start in learner state
-    const statePath = learnerStatePath(ctx.cwd);
-    const state = await loadLearnerState(statePath);
-    recordSessionStart(state);
-    await saveLearnerState(statePath, state);
+    await updateLearnerState(learnerStatePath(ctx.cwd), recordSessionStart).catch(() => {
+      info(ctx, "This session could not be added to the learner profile.");
+    });
     const config = await loadKeatingConfig(ctx.cwd);
     setActiveCtx(ctx);
     registerKeatingTools(pi);
@@ -450,7 +453,7 @@ export default function hyperteacher(pi: any): void {
   pi.on("before_agent_start", async (event: { systemPrompt: string; prompt?: string }, ctx: { cwd: string; sessionManager?: import("../../core/learner-memory.js").LearnerMemorySession }) => {
     const admission = resetMemoryAdmission(ctx.cwd);
     const session = ctx.sessionManager;
-    pinnedTeaching ??= await activeTeachingPrompt(ctx.cwd);
+    pinnedTeaching ??= await sessionTeaching(ctx);
     // Preserve Pi's host/user context while applying the exact evaluated teaching supplement.
     const supplement = pinnedTeaching.prompt.slice(pinnedTeaching.basePrompt.length);
     const withoutLearner = stripLearnerContext(event.systemPrompt);

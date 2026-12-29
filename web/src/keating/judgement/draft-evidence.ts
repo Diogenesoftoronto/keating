@@ -53,6 +53,18 @@ function submittedComprehensionAnswer(sessionId: string, learnerMessage: string,
   return check;
 }
 
+/** A lesson quiz is graded as one submission, by the result id its learner message names. */
+function waitingLessonQuizzes(waiting: readonly QuestionCheckRecord[]) {
+  const quizzes = new Map<string, { kind: "quiz"; id: string; topic: string; questionIds: string[] }>();
+  for (const { quiz, topic } of waiting) {
+    if (!quiz) continue;
+    const submission = quizzes.get(quiz.resultId) ?? { kind: "quiz" as const, id: quiz.resultId, topic, questionIds: [] };
+    submission.questionIds.push(quiz.questionId);
+    quizzes.set(quiz.resultId, submission);
+  }
+  return [...quizzes.values()];
+}
+
 export type DraftSubmissionEvidence = { submittedComprehension?: SubmittedComprehensionAnswer;
   recordedComprehension?: SubmittedComprehensionAnswer & { score: number };
   /** Graded work is waiting in this conversation. Pending work from other conversations does not pace this one. */
@@ -68,9 +80,10 @@ export function teachingDraftEvidence(context: CompleteLearnerStartupContext, se
   const submitted = check && { id: check.id, topic: check.topic, question: check.question, answer: check.answer };
   // A record without a session, or a caller without one, counts as this conversation's.
   const here = (record: { sessionId?: string }) => !sessionId || !record.sessionId || record.sessionId === sessionId;
+  const waiting = context.evidence.questionChecks.filter(row => row.grading === "pending" && typeof row.score !== "number");
   return {
     pendingInSession: context.evidence.quizResults.some(result => result.pendingGradeQuestionIds?.length && here(result))
-      || context.evidence.questionChecks.some(row => row.grading === "pending" && typeof row.score !== "number" && here(row)),
+      || waiting.some(here),
     ...(submitted && check?.grading === "pending" && check.score === undefined ? { submittedComprehension: submitted } : {}),
     ...(submitted && check?.grading === "model" && typeof check.score === "number" ? { recordedComprehension: { ...submitted, score: check.score } } : {}),
     learnerEvidence: [
@@ -88,7 +101,8 @@ export function teachingDraftEvidence(context: CompleteLearnerStartupContext, se
       ...context.evidence.quizResults.filter(result => result.pendingGradeQuestionIds?.length).map(result => ({
         kind: "quiz" as const, id: result.id, topic: result.topic, questionIds: [...result.pendingGradeQuestionIds!],
       })),
-      ...context.evidence.questionChecks.filter(check => check.grading === "pending" && typeof check.score !== "number").map(check => ({
+      ...waitingLessonQuizzes(waiting),
+      ...waiting.filter(check => !check.quiz).map(check => ({
         kind: "comprehension" as const, id: check.id, topic: check.topic, questionText: clip(check.question), questionIds: [check.id],
       })),
     ],
