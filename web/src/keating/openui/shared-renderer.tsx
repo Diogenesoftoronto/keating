@@ -29,6 +29,7 @@ import { CompletionMark, RoundProgress } from "../../components/quiz/ActivityGam
 import { QuizCountdown } from "../../components/quiz/QuizCountdown";
 import { QuizTimingTracker } from "../../components/quiz/timing";
 import { formatQuizDuration, isQuickQuizAnswer } from "../../components/quiz/game";
+import { CardText } from "../../components/flashcards/CardText";
 import { FlashcardTimer } from "../../components/flashcards/FlashcardTimer";
 import { useFlashcardAutoReveal } from "../../components/flashcards/useFlashcardAutoReveal";
 import "./activity.css";
@@ -1130,11 +1131,11 @@ function Deck({ node, receipts, disabled, onAction }: { node: Extract<UiDocument
 	}}>
 		<Meter max={node.cards.length} value={index + 1} tone="ink" label="Card position" valueText={`${index + 1} of ${node.cards.length}`}/>
 		<FlashcardTimer timer={revealTimer} disabled={disabled || Boolean(pendingCompletion)} />
-		<span className="flashcard-timer-sr" aria-live="polite" aria-atomic="true">{revealed ? `Answer: ${card.back}` : ""}</span>
+		<span className="flashcard-timer-sr" aria-live="polite" aria-atomic="true">{revealed ? <>Answer: <CardText text={card.back} /></> : null}</span>
 		<div className="shared-activity__card-stack" key={card.id}>
 			<button ref={cardButton} disabled={disabled || Boolean(pendingCompletion)} className="shared-activity__card" data-revealed={revealed} type="button" aria-label={revealed ? "Hide answer" : "Reveal answer"} aria-describedby={`${node.id}-${card.id}-face`} aria-pressed={revealed} onClick={() => { playCue("flashcard.flip"); setRevealed(!revealed); }}>
 				<small>{revealed ? "Answer" : "Recall the answer"}</small>
-				<span id={`${node.id}-${card.id}-face`} className="shared-activity__card-content" key={revealed ? "back" : "front"}>{revealed ? card.back : card.front}</span>
+				<span id={`${node.id}-${card.id}-face`} className="shared-activity__card-content" key={revealed ? "back" : "front"}><CardText text={revealed ? card.back : card.front} /></span>
 				<small><KeatingGlyph name="refresh" size={14} />{revealed ? "Tap to see the prompt" : "Reveal · Space"}</small>
 			</button>
 		</div>

@@ -5,26 +5,16 @@
  * Rules this contract enforces:
  * - Every activity states its learning purpose, the part of the source it
  *   draws on, and the condition that completes it.
- * - "The learner saw it" (exposure), "did it with help" (assisted), "did it
- *   alone" (independent), "still knew it later" (recall) and "used it somewhere
- *   new" (transfer) are different kinds of evidence and never substitute for
- *   one another.
+ * - The kinds of evidence are those of `shared/evidence`, which the course of a
+ *   repository uses too, and none stands in for another.
  * - Every change to the plan is logged with who made it.
  */
+import { countEvidence, EVIDENCE_KINDS, EVIDENCE_LABELS, evidenceKindFor, RECALL_DELAY_HOURS, recallOpensAt, type EvidenceKind, type Help } from "../../../../shared/evidence";
+
+export { EVIDENCE_KINDS, EVIDENCE_LABELS, evidenceKindFor, type EvidenceKind };
 
 export const ACTIVITY_KINDS = ["learn", "practice", "recall", "transfer"] as const;
 export type ActivityKind = (typeof ACTIVITY_KINDS)[number];
-
-export const EVIDENCE_KINDS = ["exposure", "assisted", "independent", "recall", "transfer"] as const;
-export type EvidenceKind = (typeof EVIDENCE_KINDS)[number];
-
-export const EVIDENCE_LABELS: Record<EvidenceKind, string> = {
-	exposure: "Read",
-	assisted: "Answered with help",
-	independent: "Answered alone",
-	recall: "Recalled later",
-	transfer: "Applied to a new case",
-};
 
 export const ACTIVITY_LABELS: Record<ActivityKind, string> = {
 	learn: "Learn",
@@ -49,7 +39,7 @@ export const COURSE_LIMITS = {
 	changes: 100,
 	answer: 4_000,
 	/** Hours a recall activity waits after the work it revisits. */
-	recallDelayHours: 12,
+	recallDelayHours: RECALL_DELAY_HOURS,
 	defaultTokenBudget: 60_000,
 } as const;
 
@@ -120,7 +110,7 @@ export interface CourseEvidence {
 	verdict?: Verdict;
 	feedback?: string;
 	/** What help was in view when the answer was given. */
-	help?: { hintShown: boolean; materialVisible: boolean };
+	help?: Help;
 }
 
 export interface MaterialQuestion {
@@ -177,17 +167,6 @@ export function completionCondition(kind: ActivityKind): { evidence: EvidenceKin
 		case "recall": return { evidence: "recall", needsVerdict: true, description: `Answer correctly from memory, at least ${COURSE_LIMITS.recallDelayHours} hours after the work it revisits.` };
 		case "transfer": return { evidence: "transfer", needsVerdict: true, description: "Solve a new problem correctly without help." };
 	}
-}
-
-/**
- * Which kind of evidence an answer is. Help in view always makes it
- * "assisted", whatever the activity: an answer given with the hint open is not
- * recall and not transfer.
- */
-export function evidenceKindFor(kind: ActivityKind, help: { hintShown: boolean; materialVisible: boolean }): EvidenceKind {
-	if (kind === "learn") return "exposure";
-	if (help.hintShown || help.materialVisible) return "assisted";
-	return kind === "practice" ? "independent" : kind;
 }
 
 /**
@@ -342,8 +321,7 @@ export function courseProgress(course: SelfPacedCourse, evidence: readonly Cours
 	const progress: ActivityProgress[] = [];
 	for (const activity of course.activities) {
 		const own = evidence.filter((item) => item.activityId === activity.id);
-		const counts: Record<EvidenceKind, number> = { exposure: 0, assisted: 0, independent: 0, recall: 0, transfer: 0 };
-		for (const item of own) counts[item.kind] += 1;
+		const counts = countEvidence(own.map((item) => item.kind));
 		const completion = completes(activity, evidence);
 		const blockedBy = activity.dependsOn.filter((id) => !finishedAt.has(id)).map((id) => course.activities.find((other) => other.id === id)?.title ?? id);
 		let state: ActivityState;
@@ -358,8 +336,7 @@ export function courseProgress(course: SelfPacedCourse, evidence: readonly Cours
 			state = "locked";
 		} else if (activity.kind === "recall") {
 			// Recall means later: the wait starts when the work it revisits was finished.
-			const revisited = Math.max(...activity.dependsOn.map((id) => finishedAt.get(id) ?? 0));
-			availableAt = revisited + COURSE_LIMITS.recallDelayHours * 3_600_000;
+			availableAt = recallOpensAt(Math.max(...activity.dependsOn.map((id) => finishedAt.get(id) ?? 0)));
 			state = now >= availableAt ? "available" : "waiting";
 		} else {
 			state = "available";
@@ -382,7 +359,7 @@ export interface CourseSummary {
 }
 
 export function summarizeCourse(progress: readonly ActivityProgress[]): CourseSummary {
-	const evidence: Record<EvidenceKind, number> = { exposure: 0, assisted: 0, independent: 0, recall: 0, transfer: 0 };
+	const evidence = countEvidence([]);
 	for (const item of progress) for (const kind of EVIDENCE_KINDS) evidence[kind] += item.evidence[kind];
 	const waiting = progress.filter((item) => item.state === "waiting" && item.availableAt !== undefined).map((item) => item.availableAt!);
 	const next = progress.find((item) => item.state === "available");

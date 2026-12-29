@@ -1,9 +1,9 @@
 import "fake-indexeddb/auto";
 import { IDBFactory } from "fake-indexeddb";
 import { afterEach, beforeEach, describe, expect, spyOn, test } from "bun:test";
-import { RepoSourceError, type ForgeKind, type LocatedRepo, type RepoRef, type RepoSourceErrorDetail } from "../../../shared/codebase/index";
+import { buildCodebaseIndex, buildTour, createMemorySource, galleryRepo, RepoSourceError, type ForgeKind, type LocatedRepo, type RepoRef, type RepoSourceErrorDetail } from "../../../shared/codebase/index";
 import { recorded, replay } from "../../../test/fixtures/codebase/replay";
-import { changeExample, codePath, codeSplat, isSameRepository, linkName, parseCodePath, progressKey, repositoryKey, repositoryName, savedSplat, sourceUrl } from "../keating/codebase/address";
+import { changeExample, codePath, codeSplat, isSameRepository, linkName, parseCodePath, progressKey, repositoryKey, repositoryName, repositorySplat, savedSplat, sourceUrl } from "../keating/codebase/address";
 import type { IndexerRequest } from "../keating/codebase/indexer.worker";
 import { askedChange, createTexts, explainFailure, openChange, openCodebase, openProgress, resetCatalogue, updateCodebase } from "../keating/codebase/library";
 import { emptyProgress, withStopRead } from "../keating/codebase/progress";
@@ -166,6 +166,44 @@ describe("what is already on a learner's device", () => {
 		const update = indexer(null);
 		await updateCodebase(again, undefined, { worker: update.worker });
 		expect(update.asked).toMatchObject([{ kind: "update", target: { forge: "github", owner: "acme", repo: "serve", ref: "feature/x" } }]);
+	});
+});
+
+describe("the gallery", () => {
+	const names = { serve: ["acme/serve", { owner: "acme", name: "serve" }], args: ["tangled.org/bomb.sh/args", { kind: "tangled", id: DID, owner: "bomb.sh", name: "args" }], ci: [`radicle.network/${RID.slice(4)}`, { kind: "radicle", id: RID, owner: null, name: "rad-ci" }] } as const;
+	/** What a server with three prepared repositories answers. Their documents are really built, because they are checked on the way in. */
+	async function site() {
+		const { index, files } = await buildCodebaseIndex(createMemorySource({ files: TEXTS, name: "serve" }));
+		const tour = buildTour(index, files);
+		const served = new Map<string, unknown>();
+		const repositories = Object.values(names).map(([folder, name]) => {
+			const pick = { ...name, reason: "Small enough to read whole.", teaches: ["Routing", "Streams"], license: "MIT" };
+			const repo = { ...index.repo, ...galleryRepo(pick), sha: SHA };
+			for (const [document, value] of Object.entries({ index: { ...index, repo }, tour, questions: { schemaVersion: 1, repo: tour.repo, seed: "x", questions: [] } })) served.set(`/codebases/${folder}/${document}.json`, value);
+			const { languages, analysedFiles, lines } = index.stats;
+			return { ...pick, description: "Runs a thing.", sha: SHA, committedAt: null, defaultBranch: "main", languages, files: analysedFiles, lines, modules: index.modules.length, stops: tour.stops.length, questions: 0 };
+		});
+		served.set("/codebases/index.json", { schemaVersion: 1, builtAt: "2026-12-28T00:00:00Z", repositories });
+		return { ...offline, fetch: async (url: string) => served.has(url) ? Response.json(served.get(url)) : new Response("", { status: 404 }) };
+	}
+
+	test("a repository in it opens without asking its forge, by any link to it", async () => {
+		const options = await site();
+		for (const [link, key] of [
+			["Acme/Serve", "acme/serve"], ["tangled.org/bomb.sh/args", DID], [`tangled.org/${DID}/blob/main/src/cli.ts`, DID], [RID, RID], [`https://radicle.network/nodes/any.example.org/${RID}/tree/main/src/cli.ts`, RID],
+		] as const) {
+			globalThis.indexedDB = new IDBFactory();
+			resetCodebaseStore();
+			const opened = await openCodebase(linked(link), options);
+			expect(opened).toMatchObject({ key, origin: "gallery", repo: { sha: SHA } });
+			expect(isSameRepository(linked(savedSplat(opened)), opened.repo)).toBe(true);
+		}
+		// Another branch, and the same name on another forge, are not what was prepared.
+		for (const link of ["tangled.org/bomb.sh/args/tree/dev", "tangled.org/acme.org/serve"]) await expect(openCodebase(linked(link), options)).rejects.toThrow("read again");
+	});
+
+	test("its own links lead to what it lists", () => {
+		expect(Object.values(names).map(([, name]) => repositorySplat(galleryRepo({ ...name, reason: "", teaches: [], license: "MIT" })))).toEqual(["acme/serve", "tangled.org/bomb.sh/args", RID]);
 	});
 });
 

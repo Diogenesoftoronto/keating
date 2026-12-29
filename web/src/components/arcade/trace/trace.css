@@ -68,7 +68,7 @@
 .trace-battery:is([data-charge="3"], [data-charge="4"]) i:nth-child(3),
 .trace-battery[data-charge="4"] i:nth-child(4) { background: var(--arc-green); }
 
-.trace-nodes {
+.arcade .trace-nodes {
   display: grid;
   grid-template-columns: repeat(var(--cols, 3), minmax(0, 1fr));
   align-content: center;
@@ -131,7 +131,7 @@
 
 @container arcade (min-width: 760px) and (min-height: 660px) {
   .trace { --trace-lamp: 72px; --trace-gap-x: 52px; }
-  .trace-nodes { padding-inline: 52px; }
+  .arcade .trace-nodes { padding-inline: 52px; }
   .trace-what { font-size: var(--arc-xl); }
   .trace-ask { font-size: var(--arc-l); }
   .trace-node { min-height: 78px; padding: 15px 18px 15px 14px; gap: 12px; align-items: center; }
@@ -141,7 +141,7 @@
 }
 
 @container arcade (min-width: 1040px) and (min-height: 660px) {
-  .trace-nodes { width: 100%; max-width: 1180px; margin-inline: auto; }
+  .arcade .trace-nodes { width: 100%; max-width: 1180px; margin-inline: auto; }
   .trace-node { min-height: 92px; }
   .trace-text { font-size: var(--arc-l); }
 }
@@ -149,7 +149,7 @@
 @container arcade (max-width: 599px) {
   .trace { --trace-gap-x: 30px; --trace-gap-y: clamp(24px, 4.5cqh, 46px); --trace-lamp: 44px; }
   .trace-brief, .trace-top, .trace-bottom { padding-inline: 14px; }
-  .trace-nodes { padding: 22px 28px; }
+  .arcade .trace-nodes { padding: 22px 28px; }
   /* Too narrow for a tag beside the words, so it sits on the edge of the card. */
   .trace-node { grid-template-columns: minmax(0, 1fr); gap: 4px; padding: 13px 10px 10px 11px; }
   .trace-tag { position: absolute; top: -10px; left: 7px; }

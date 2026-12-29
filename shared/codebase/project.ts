@@ -2,7 +2,6 @@
 import { analyseText, type Analysis } from "./analyse/index.js";
 import { commentLines, firstSentence, plainWords } from "./analyse/source-text.js";
 import { baseName, isExamplePath } from "./classify.js";
-import { citeLines } from "./cite.js";
 import { normaliseNewlines, shortHash } from "./hash.js";
 import { lineAt, splitLines } from "./lex.js";
 import { qualifiersOf } from "./link.js";
@@ -19,6 +18,8 @@ export interface Declared {
 export interface Reference {
   to: Declared;
   line: number;
+  /** Offset of the name in the file. */
+  at: number;
   how: "calls" | "creates" | "uses";
   /** False when the target was chosen among several declarations of that name, or the type of an object was guessed. */
   certain: boolean;
@@ -47,13 +48,17 @@ export class Project {
   private readonly positions: ReadonlyMap<string, number>;
   private readonly analyses = new Map<number, Analysis | null>();
   private readonly split = new Map<number, readonly string[]>();
+  private readonly whole = new Map<number, string>();
   private readonly tops = new Map<number, Map<string, { symbol: IndexedSymbol; count: number }>>();
   private readonly importedBy = new Map<number, Map<string, Imported>>();
   private readonly found = new Map<string, readonly Reference[]>();
+  /** Every method name in the project; undefined when the index had to leave some out. */
+  private readonly methodNames: ReadonlySet<string> | undefined;
   private incoming: ReadonlyArray<ReadonlyArray<{ from: number; line: number; names: readonly string[]; loose: boolean }>> | undefined;
 
   constructor(readonly index: CodebaseIndex, readonly texts: FileTexts) {
     this.positions = new Map(index.files.map(({ path }, at) => [path, at]));
+    this.methodNames = index.files.some(({ symbolsOmitted }) => symbolsOmitted) ? undefined : new Set(index.files.flatMap(({ symbols }) => symbols.filter((symbol) => symbol.parent !== undefined && isCallable(symbol)).map(({ name }) => name)));
   }
 
   at(path: string): number | undefined { return this.positions.get(path); }
@@ -74,6 +79,13 @@ export class Project {
     return analysis;
   }
 
+  /** A file's text as the index read it, at the same offsets as its masked code; "" when it is missing. */
+  text(file: number): string {
+    const known = this.whole.get(file) ?? this.lines(file).join("\n");
+    this.whole.set(file, known);
+    return known;
+  }
+
   /** Lines of a file; empty when its text is missing. */
   lines(file: number): readonly string[] { this.analysis(file); return this.split.get(file)!; }
 
@@ -90,7 +102,12 @@ export class Project {
     return this.file(file).symbols.find(({ name, line }) => line === symbol.line && name === symbol.name)?.uses ?? 0;
   }
 
-  cite(file: number, startLine: number, endLine: number): Citation { return citeLines(this.index, this.file(file).path, this.texts.get(this.file(file).path)!, startLine, endLine); }
+  cite(file: number, startLine: number, endLine: number): Citation {
+    const lines = this.lines(file);
+    const { path } = this.file(file);
+    if (startLine < 1 || startLine > endLine || endLine > lines.length) throw new RangeError(`${path} has no lines ${startLine}-${endLine}.`);
+    return { path, startLine, endLine, sha: this.index.repo.sha, excerptHash: shortHash(lines.slice(startLine - 1, endLine).join("\n")) };
+  }
   /** The cited lines, cut to the most a document may carry. */
   excerpt(file: number, startLine: number, endLine: number): string { return this.lines(file).slice(startLine - 1, Math.min(endLine, startLine - 1 + MAX_EXCERPT_LINES)).join("\n"); }
 
@@ -229,6 +246,8 @@ export class Project {
     const references: Reference[] = [];
     const types = new Map<string, Imported | undefined>();
     const typeOf = (variable: string, isField: boolean) => { const key = `${isField} ${variable}`; if (!types.has(key)) types.set(key, this.typeOf(file, variable, body, isField)); return types.get(key); };
+    // `use Command::*` makes every case of an enum a name of its own, whatever else is called that.
+    const isCrowded = language === "rust" && /\buse\s+[\w:]+::\*\s*;/.test(body);
     const locals = new Map<string, boolean>();
     const isLocal = (name: string) => { const answer = locals.get(name) ?? isDeclaredWithin(body, name); locals.set(name, answer); return answer; };
     // Where a type declares its members it names them, and its head names the types it builds on.
@@ -246,7 +265,7 @@ export class Project {
       const isCall = isBare || /^[\w$!?]*\s*(?:(?:::)?<[^<>()]*(?:<[^<>()]*>)?[^<>()]*>)?\s*\(/.test(body.slice(offset, offset + 160)) || /\bnew\s+$/.test(before);
       // `Reply{…}` and `Reply { … }` build a value in Go, Rust and C++; after `)` it is what a function returns.
       const isBuilt = offset < headEnd ? false : language === "ruby" ? /^[\w:]+\.new\b/.test(body.slice(offset, offset + 80)) : (language === "go" ? /\bnew\(\s*$/.test(before) : isCall) || (/^[\w$]+\s*\{/.test(body.slice(offset, offset + 80)) && /(?:[=(,&]|(?<!\)\s*):|\breturn)\s*&?\s*$/.test(before));
-      references.push({ to: target, line, how: isType(target.symbol) ? isBuilt ? "creates" : "uses" : isCall && isCallable(target.symbol) ? "calls" : "uses", certain });
+      references.push({ to: target, line, at: from + offset, how: isType(target.symbol) ? isBuilt ? "creates" : "uses" : isCall && isCallable(target.symbol) ? "calls" : "uses", certain });
     };
     const own = (name: string) => { const found = this.top(file).get(name); return found ? { target: { file, symbol: found.symbol }, certain: found.count === 1 } : undefined; };
     const method = (at: number, parent: string, name: string) => { const [first, ...others] = this.methods(at, parent, name); return first ? { target: { file: at, symbol: first }, certain: !others.length } : undefined; };
@@ -272,11 +291,11 @@ export class Project {
       if (near === undefined) {
         const isBare = language === "ruby" || /^\(/.test(after);
         hit = (self !== undefined && isBare && IMPLICIT_SELF.has(language ?? "") ? method(file, self, name) : undefined) ?? own(name) ?? imported.get(name);
-        if (hit && isLocal(name)) continue;
+        if (hit && (isLocal(name) || (isCrowded && /^[A-Z]/.test(name)))) continue;
       } else if (SELF.test(near) && chain.length === 1) hit = self === undefined ? undefined : method(file, self, name);
       else if (chain.length === 1 || (SELF.test(further ?? "") && chain.length === 2)) {
         hit = chain.length === 1 ? imported.get(`${near}.${name}`) : undefined;
-        if (!hit && /^(?:\(|<|::<)/.test(after)) {
+        if (!hit && /^(?:\(|<|::<)/.test(after) && this.methodNames?.has(name) !== false) {
           const type = chain.length === 1 && !isLocal(near) ? own(near) ?? imported.get(near) : undefined;
           const holder = type && isType(type.target.symbol) ? type : typeOf(near, chain.length === 2);
           if (holder) { const found = method(holder.target.file, holder.target.symbol.name, name); hit = found && { target: found.target, certain: found.certain && holder.certain }; }
@@ -328,6 +347,17 @@ export class Project {
   }
 }
 
+const READ = new WeakMap<FileTexts, { index: CodebaseIndex; size: number; project: Project }>();
+/** An index with its texts, read once however many tours, banks and searches are made from them. */
+export function projectOf(index: CodebaseIndex, texts: FileTexts): Project {
+  const known = READ.get(texts);
+  // Texts may arrive one by one, so a map that has grown is read afresh.
+  if (known?.index === index && known.size === texts.size) return known.project;
+  const project = new Project(index, texts);
+  READ.set(texts, { index, size: texts.size, project });
+  return project;
+}
+
 /** The names before a dot: for `this.notes.push`, "notes" and "this". Null when the receiver is itself a computed value. */
 function receiversBefore(code: string, at: number): string[] | null {
   const found: string[] = [];
@@ -363,8 +393,8 @@ export function isDeclaredWithin(body: string, name: string): boolean {
     || has(`(?:^|[;{(,])\\s*(?!(?:${NOT_A_TYPE})\\b)[A-Za-z_][\\w:<>,\\[\\].]*(?:\\s*[*&]+\\s*|\\s+)(?!(?:${NOT_A_TYPE})\\b)${word}\\s*[=;:]`);
 }
 
-/** Offset of the bracket that closes the one at `open`. */
-function closing(code: string, open: number): number {
+/** Offset just past the bracket that closes the one at `open`. */
+export function closing(code: string, open: number): number {
   let depth = 0;
   for (let at = open; at < code.length; at += 1) {
     if (code[at] === "(") depth += 1;

@@ -69,8 +69,8 @@ export function createRepoSource(target: RepoTarget, { fetch, token }: RepoSourc
 }
 
 /** The target that opens a stored repository again: the same commit and folder, unless told otherwise. Null for one that is on no forge. */
-export function targetOf(repo: LocatedRepo, at: Partial<Pick<RepoTarget, "ref" | "subpath">> = {}): RepoTarget | null {
-  const { kind, owner, name, id, sha, subpath, host } = repo;
+export function targetOf(repo: Pick<LocatedRepo, "kind" | "owner" | "name" | "id" | "host"> & Partial<LocatedRepo>, at: Partial<Pick<RepoTarget, "ref" | "subpath">> = {}): RepoTarget | null {
+  const { kind, owner, name, id, sha = null, subpath = "", host } = repo;
   if (!isForge(kind)) return null;
   // Radicle knows a repository by its id alone.
   return { forge: kind, owner, repo: kind === "radicle" ? id! : name, ...(id ? { id } : {}), ...(host ? { host } : {}), ref: sha, subpath, ...at };

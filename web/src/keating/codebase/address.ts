@@ -10,14 +10,14 @@ import type { ShelfEntry } from "./store";
  * parameters, so a view can be linked and Back works.
  */
 
-export const CODEBASE_VIEWS = ["tour", "map", "files", "practice", "changes"] as const;
+export const CODEBASE_VIEWS = ["overview", "tour", "map", "files", "practice", "changes"] as const;
 export type CodebaseView = typeof CODEBASE_VIEWS[number];
 
 const optional = <T extends z.ZodType>(schema: T) => schema.optional().catch(undefined);
 
 export const codebaseSearch = z.object({
 	view: optional(z.enum(CODEBASE_VIEWS)),
-	/** Tour stop or change step. */
+	/** Tour stop, change step, or turning point in the overview. */
 	stop: optional(z.string().min(1).max(200)),
 	path: optional(z.string().min(1).max(1024)),
 	/** `12` or `12-30`. */
@@ -62,13 +62,17 @@ export function wholeRepository({ forge, owner, repo, id, host }: AnyRef): AnyRe
 	return { forge, owner, repo, ...(id ? { id } : {}), ...(host ? { host } : {}) };
 }
 
-/** The address that opens a saved copy again, for the router: the same folder, and the same branch when it was not the default one. */
-export function savedSplat({ repo, ref, defaultBranch }: Pick<ShelfEntry, "repo" | "ref" | "defaultBranch">): string {
-	const at = ref ?? (repo.subpath ? defaultBranch ?? "HEAD" : null);
+/** The address that opens a known repository, for the router, or a folder of it at a branch, tag or commit. */
+export function repositorySplat(repo: Parameters<typeof targetOf>[0], at: string | null = null): string {
 	const { host, ...target } = targetOf(repo, { ref: at })!;
 	// A seed that is always asked need not be named.
 	const seed = host && !(RADICLE_SEEDS as readonly string[]).includes(host) ? { host } : {};
 	return codeSplat({ ...target, ...seed, refPath: at && [at, repo.subpath].filter(Boolean).join("/") });
+}
+
+/** The address that opens a saved copy again: the same folder, and the same branch when it was not the default one. */
+export function savedSplat({ repo, ref, defaultBranch }: Pick<ShelfEntry, "repo" | "ref" | "defaultBranch">): string {
+	return repositorySplat(repo, ref ?? (repo.subpath ? defaultBranch ?? "HEAD" : null));
 }
 
 /**

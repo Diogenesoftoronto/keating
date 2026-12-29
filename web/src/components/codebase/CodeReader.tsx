@@ -1,7 +1,7 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { KeatingGlyph } from "../../design-system/glyphs";
 import { Button, IconButton, Loading } from "../../design-system/kit";
-import { linesParam, sourceUrl } from "../../keating/codebase/address";
+import { linesParam } from "../../keating/codebase/address";
 import type { CodeLocation, Definition } from "../../keating/codebase/navigate";
 import { snapshotId } from "../../keating/codebase/store";
 import { withoutCodeSpans } from "../lesson/CodeSpans";
@@ -9,6 +9,7 @@ import { placeAgainstAnchor } from "../trajectory/anchor-position";
 import type { CodeRange } from "./code-text";
 import { CodePane, type CodeMark, type NamedAt } from "./CodePane";
 import { useDesk, useFileText } from "./desk";
+import { OpenOnForge } from "./ForgeMark";
 
 const KINDS: Partial<Record<Definition["symbol"]["kind"], string>> = { type: "type alias", trait: "trait", module: "module" };
 
@@ -75,7 +76,6 @@ export function CodeReader({ path, focus, request, marks, lead, picked, onPicked
 	const notes = useMemo(() => desk.tour.stops.flatMap((stop, index) => stop.path === path
 		? [{ line: stop.startLine, label: `Tour stop ${index + 1}: ${withoutCodeSpans(stop.title)}`, content: <><KeatingGlyph name="route" size={12} />{index + 1}</>, onOpen: () => desk.openStop(stop.id) }] : []), [desk.tour, desk.openStop, path]);
 	const slash = path.lastIndexOf("/") + 1;
-	const external = sourceUrl(desk.repo, { path, ...(picked ?? focus) });
 	const lines: CodeLocation | undefined = picked && { path, ...picked };
 	const count = picked ? picked.endLine - picked.startLine + 1 : 0;
 
@@ -84,7 +84,7 @@ export function CodeReader({ path, focus, request, marks, lead, picked, onPicked
 			{lead}
 			<h2 title={path}><span><bdi>{path.slice(0, slash)}</bdi></span><b>{path.slice(slash)}</b></h2>
 			{file && <span className="cb-file-size">{file.lines} lines</span>}
-			{external && <a className="k-icon k-sm k-bloom" href={external} target="_blank" rel="noreferrer" aria-label="Open these lines on GitHub" title="Open these lines on GitHub"><KeatingGlyph name="ext" /></a>}
+			<OpenOnForge repo={desk.repo} at={{ path, ...(picked ?? focus) }} />
 		</header>
 		<div className="cb-stage">
 			{content.status === "ready"

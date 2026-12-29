@@ -7,6 +7,8 @@ import { tmpdir } from "node:os";
 import { emptyEvolutionState } from "../shared/evolution/loop.js";
 import { configPath } from "../src/core/config.js";
 import { stripLearnerContext } from "../src/core/learner-context.js";
+import { recordQuizResult, updateLearnerState } from "../src/core/learner-state.js";
+import { learnerStatePath } from "../src/core/paths.js";
 import { ensureProjectScaffold } from "../src/core/project.js";
 import { FileEvolutionStore } from "../src/core/teaching-evolution-store.js";
 import { teachingBasePrompt } from "../src/core/teaching-evolution.js";
@@ -188,6 +190,23 @@ test("/bench with empty args runs suite", async () => {
   const { pi, ctx } = await setup();
   await pi.commands.get("bench")!.handler("" as any, ctx);
   assert.ok(ctx.notifications.some((n) => n.message.includes("Benchmark score")));
+});
+
+test("/improve accept and reject decide the named proposal instead of writing another", async () => {
+  const { pi, ctx } = await setup();
+  const improve = async (args: string) => {
+    ctx.notifications.length = 0;
+    await pi.commands.get("improve")!.handler(args, ctx);
+    return ctx.notifications.map((n) => n.message).join("\n");
+  };
+  await updateLearnerState(learnerStatePath(ctx.cwd), (state) => recordQuizResult(state, "derivative", 1, 5));
+  const first = (await improve("")).match(/improve-\S+/)![0];
+  const second = (await improve("")).match(/improve-\S+/)![0];
+  assert.equal(await improve(`accept ${first}`), `Accepted ${first}.`);
+  assert.equal(await improve(`reject ${second}`), `Rejected ${second}. Its files had not changed.`);
+  assert.match(await improve("accept"), /Usage: \/improve accept/);
+  await improve("history");
+  assert.match(ctx.editorText, /Proposals: 2 \(0 pending, 1 accepted, 1 rejected\)/);
 });
 
 test("/policy shows current policy", async () => {

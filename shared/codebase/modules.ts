@@ -43,7 +43,8 @@ const GENERIC = /^(?:src|lib|libs|source|sources|main|app|apps|java|kotlin|scala
 /** Files that speak for their directory. */
 const FRONT = /^(?:index\.[cm]?[jt]sx?|mod\.rs|lib\.rs|main\.\w+|__init__\.py|doc\.go|package-info\.java)$/;
 
-const tick = (name: string) => `\`${name.replaceAll("`", "'")}\``;
+/** Text as a code span. */
+export const tick = (name: string) => `\`${name.replaceAll("`", "'")}\``;
 const plural = (count: number, one: string, many = `${one}s`) => `${count} ${count === 1 ? one : many}`;
 export function sentenceList(items: readonly string[]): string {
   return items.length < 2 ? items.join("") : `${items.slice(0, -1).join(", ")} and ${items.at(-1)}`;

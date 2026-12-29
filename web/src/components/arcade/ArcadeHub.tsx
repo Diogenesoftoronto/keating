@@ -20,6 +20,8 @@ export interface Feed {
 }
 
 interface Props {
+  /** Recess and Keating's own activities need a chat to happen in. */
+  inChat: boolean;
   feeds: readonly Feed[];
   feed: Feed;
   onFeed(id: string): void;
@@ -35,7 +37,7 @@ function Skills({ trains }: { trains: readonly GameSkill[] }) {
   return <span className="arc-skills"><span className="arc-sr">Trains: </span>{trains.map(skill => <span key={skill}>{SKILL_LABELS[skill]}</span>)}</span>;
 }
 
-export function ArcadeHub({ feeds, feed, onFeed, pick, memory, dueCount, onPlay, onDraft, onClose }: Props) {
+export function ArcadeHub({ inChat, feeds, feed, onFeed, pick, memory, dueCount, onPlay, onDraft, onClose }: Props) {
   const name = useId();
   const chat = feeds.find(item => item.kind === "chat");
   const picked = pick && gameInfo(pick.game);
@@ -43,7 +45,7 @@ export function ArcadeHub({ feeds, feed, onFeed, pick, memory, dueCount, onPlay,
     <header className="arc-hub-head">
       <h2>The arcade</h2>
       <p>Every game here is made from what you are learning.</p>
-      <button type="button" className="arc-icon" aria-label="Close the arcade and return to the chat" onClick={onClose} data-glyph-host><KeatingGlyph name="x" size={16} /></button>
+      <button type="button" className="arc-icon" aria-label={inChat ? "Close the arcade and return to the chat" : "Close the arcade"} onClick={onClose} data-glyph-host><KeatingGlyph name="x" size={16} /></button>
     </header>
 
     {picked && pick ? <section className="arc-pick" aria-labelledby={`${name}-pick`}>
@@ -57,9 +59,9 @@ export function ArcadeHub({ feeds, feed, onFeed, pick, memory, dueCount, onPlay,
       </div>
     </section> : <section className="arc-pick arc-pick--none">
       <div>
-        <h3>{chat?.content ? "This chat needs a little more to play on" : "Nothing to play on in this chat yet"}</h3>
+        <h3>{chat?.content ? `${chat.label} needs a little more to play on` : "Nothing to play on here yet"}</h3>
         <p>Learn something here first, or pick a demo lesson below to see how the games work.</p>
-        <div className="arc-row"><button type="button" className="arc-key" onClick={() => onDraft(FEED_DRAFTS.misprint)}>Ask Keating for a summary to play on</button></div>
+        {inChat && <div className="arc-row"><button type="button" className="arc-key" onClick={() => onDraft(FEED_DRAFTS.misprint)}>Ask Keating for a summary to play on</button></div>}
       </div>
     </section>}
 
@@ -72,10 +74,10 @@ export function ArcadeHub({ feeds, feed, onFeed, pick, memory, dueCount, onPlay,
     </fieldset>
 
     <ul className="arc-list" aria-label="Games">
-      {ARCADE_GAMES.map(game => <GameRow key={game.id} game={game} feed={feed} best={game.id === "recess" ? 0 : memory[game.id]?.best ?? 0} onPlay={onPlay} onDraft={onDraft} />)}
+      {ARCADE_GAMES.filter(game => inChat || game.id !== "recess").map(game => <GameRow key={game.id} game={game} feed={feed} best={game.id === "recess" ? 0 : memory[game.id]?.best ?? 0} onPlay={onPlay} onDraft={inChat ? onDraft : undefined} />)}
     </ul>
 
-    <h3 className="arc-section">With Keating, in the chat</h3>
+    {inChat && <><h3 className="arc-section">With Keating, in the chat</h3>
     <ul className="arc-list arc-list--plain">
       {ARCADE_ACTIVITIES.map(activity => <li key={activity.id}>
         <div className="arc-about">
@@ -88,11 +90,11 @@ export function ArcadeHub({ feeds, feed, onFeed, pick, memory, dueCount, onPlay,
           <button type="button" className="arc-key" onClick={() => onDraft(activity.ask)}>Ask for one</button>
         </div>
       </li>)}
-    </ul>
+    </ul></>}
   </div>;
 }
 
-function GameRow({ game, feed, best, onPlay, onDraft }: { game: GameInfo; feed: Feed; best: number; onPlay: Props["onPlay"]; onDraft: Props["onDraft"] }) {
+function GameRow({ game, feed, best, onPlay, onDraft }: { game: GameInfo; feed: Feed; best: number; onPlay: Props["onPlay"]; onDraft?: Props["onDraft"] }) {
   // Recess reads the chat, and judges its own readiness, when it opens.
   const id = game.id === "recess" ? null : game.id as ArcadeGameId;
   const fit = id && gameFit(id, feed.content);
@@ -106,7 +108,7 @@ function GameRow({ game, feed, best, onPlay, onDraft }: { game: GameInfo; feed: 
         {fit ? fit.ready && <span>{fit.has}</span> : <span>flies over this chat</span>}
         {best > 0 && <span>best {best.toLocaleString()}</span>}
       </p>
-      {fit && !fit.ready && <p className="arc-needs">{fit.needs}{id && feed.kind === "chat" && <> <button type="button" className="arc-link" onClick={() => onDraft(FEED_DRAFTS[id])}>Ask Keating for some</button></>}</p>}
+      {fit && !fit.ready && <p className="arc-needs">{fit.needs}{id && onDraft && feed.kind === "chat" && <> <button type="button" className="arc-link" onClick={() => onDraft(FEED_DRAFTS[id])}>Ask Keating for some</button></>}</p>}
     </div>
     <div className="arc-actions">
       <button type="button" className="arc-key" disabled={fit ? !fit.ready : false} onClick={() => onPlay(game.id)}>Play<span className="arc-sr"> {game.name}</span></button>
