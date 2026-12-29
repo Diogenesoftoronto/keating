@@ -58,15 +58,26 @@ export function useDesk(): CodebaseDesk {
 	return desk;
 }
 
+const Files = createContext<CodeTexts | undefined>(undefined);
+/** For a page that shows code of a repository without being about it alone. */
+export const FilesProvider = Files.Provider;
+
+/** The files that the code on this page was cut from. Undefined where they are not at hand. */
+export function useFiles(): CodeTexts | undefined {
+	const files = useContext(Files);
+	const desk = useContext(Desk);
+	return files ?? desk?.texts;
+}
+
 export type FileText = { status: "loading" } | { status: "ready"; text: string } | { status: "failed"; message: string; retry(): void };
 
 /** The text of a file, at once when it is in memory. */
-export function useFileText(texts: CodeTexts, path: string | undefined): FileText {
+export function useFileText(texts: CodeTexts | undefined, path: string | undefined): FileText {
 	const [attempt, setAttempt] = useState(0);
 	const [loaded, setLoaded] = useState<{ path: string; state: FileText }>();
-	const held = path ? texts.peek(path) : undefined;
+	const held = path ? texts?.peek(path) : undefined;
 	useEffect(() => {
-		if (!path || texts.peek(path) !== undefined) return;
+		if (!path || !texts || texts.peek(path) !== undefined) return;
 		const controller = new AbortController();
 		texts.read(path, controller.signal).then(
 			(text) => setLoaded({ path, state: { status: "ready", text } }),
