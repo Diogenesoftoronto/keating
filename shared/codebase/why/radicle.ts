@@ -33,6 +33,8 @@ const PATCHES = 100;
 const MOST_PATCHES = 5;
 /** Few patches are open for longer than this before somebody adds to them. */
 const LONG_OPEN = 180 * DAY;
+/** Commits are seldom older than this when a patch is opened with them. */
+const MADE_BEFORE = 60 * DAY;
 /** Merges that a file is followed through to the change that made it. */
 const MOST_SIDES = 5;
 
@@ -107,7 +109,7 @@ export function createRadicleWhyReader({ id, name, host }: RadiclePlace, { fetch
   }
 
   /** What is known of the list of all commits. */
-  const listed = new Map<string, { parents: readonly string[]; at: number }>();
+  const listed = new Map<string, SentCommit>();
   const parentsOf = (sha: string) => listed.get(sha)?.parents;
   /** The main line from a commit back, as far as it was listed. */
   const lineFrom = (from: string): string[] => {
@@ -115,17 +117,22 @@ export function createRadicleWhyReader({ id, name, host }: RadiclePlace, { fetch
     for (let at: string | undefined = from; at !== undefined && listed.has(at); at = parentsOf(at)![0]) line.push(at);
     return line;
   };
-  /** Lists a thousand commits more on that line. False when it ends there, or goes back further than anybody should have to wait for. */
+  /** Lists a thousand commits more on that line. False when it has come to its end. */
   const listMore = async (from: string, signal?: AbortSignal): Promise<boolean> => {
     const line = lineFrom(from);
     const next = line.length ? parentsOf(line.at(-1)!)![0] : from;
-    if (next === undefined || line.length >= MAX_LISTED) return false;
+    if (next === undefined) return false;
     await seeds.ask(async (seed) => {
       const commits = await seeds.log(seed, next, LIST, 0, signal);
       holds(seed, commits.map(({ sha }) => sha));
-      for (const { sent } of commits) listed.set(sent.sha, { parents: sent.parents, at: timeOf(sent) });
+      for (const { sent } of commits) listed.set(sent.sha, sent);
     }, signal);
     return listed.has(next);
+  };
+  /** When a commit was made. That takes a question only where nothing told it before. */
+  const madeAt = async (sha: string, signal?: AbortSignal): Promise<number> => {
+    const known = listed.get(sha) ?? [...changes.values()].find((change) => change?.sha === sha);
+    return timeOf(known ?? await seeds.ask(async (seed) => (await seeds.log(seed, sha, 1, 0, signal))[0]!.sent, signal));
   };
 
   /** Merged patches, the latest first. */
@@ -140,23 +147,36 @@ export function createRadicleWhyReader({ id, name, host }: RadiclePlace, { fetch
 
   /** The patch that brought a commit in: it is one of those between where the patch began and where it was merged. */
   const patchWith = async (sha: string, signal?: AbortSignal): Promise<SentPatch | null> => {
-    /** As many commits before it are known as a patch can have. */
-    const isListed = () => { const line = lineFrom(sha); return line.length > MAX_PATCH_COMMITS || (line.length > 0 && !parentsOf(line.at(-1)!)!.length); };
-    let latest: string | undefined;
-    for (let page = 0; page < MOST_PATCHES; page += 1) {
-      const merged = await mergedOn(page)(signal);
-      const itself = merged.find(({ head }) => head === sha);
-      if (itself) return itself;
-      // Whatever a patch brought in comes before the one that was merged last.
-      latest ??= merged.filter(({ head }) => head).sort((a, b) => Date.parse(b.closedAt ?? "") - Date.parse(a.closedAt ?? ""))[0]?.head ?? undefined;
-      if (!latest) return null;
-      while (!isListed() && await listMore(listed.has(sha) ? sha : latest, signal)) { /* On to where it is, and to what comes before it. */ }
-      const made = listed.get(sha);
-      if (!made) { if (lineFrom(latest).length >= MAX_LISTED) throw tooFar(); return null; }
-      const found = merged.find(({ head, base }) => head !== null && broughtIn(head, base, parentsOf).includes(sha));
-      if (found || merged.length < PATCHES || Date.parse(merged.at(-1)!.openedAt) < made.at - LONG_OPEN) return found ?? null;
+    const merged: SentPatch[] = [];
+    let made: number | undefined;
+    for (let page = 0; ; page += 1) {
+      if (page >= MOST_PATCHES) throw tooFar();
+      const some = await mergedOn(page)(signal);
+      merged.push(...some.filter(({ head, closedAt }) => head && closedAt));
+      const itself = some.find(({ head }) => head === sha);
+      if (itself || !merged.length) return itself ?? null;
+      made ??= await madeAt(sha, signal);
+      if (some.length < PATCHES || Date.parse(some.at(-1)!.openedAt) < made - LONG_OPEN) break;
     }
-    throw tooFar();
+    // It came in with one that was open around the time when it was made. Clocks differ a little.
+    const [from, until] = [made - DAY, made + MADE_BEFORE];
+    merged.sort((a, b) => Date.parse(a.closedAt!) - Date.parse(b.closedAt!));
+    const around = merged.filter(({ openedAt, closedAt }) => Date.parse(closedAt!) > from && Date.parse(openedAt) < until);
+    const [latest, nearest] = [merged.at(-1)!.head!, around.at(-1)?.head];
+    if (!nearest) return null;
+    /** It, and as many commits before it as a patch can have. */
+    const isListed = () => { const line = lineFrom(sha); return line.length > MAX_PATCH_COMMITS || (line.length > 0 && !parentsOf(line.at(-1)!)!.length); };
+    while (!isListed()) {
+      const isThere = listed.has(sha);
+      // One list has all the commits of most repositories. In a longer one, the next begins where this one must have come in.
+      const start = isThere ? sha : listed.has(latest) ? nearest : latest;
+      const line = lineFrom(start);
+      // Further back than it is, and not there: it is no part of what was merged.
+      if (!isThere && line.length && timeOf(listed.get(line.at(-1)!)!) < from) return null;
+      if (line.length >= MAX_LISTED) throw tooFar();
+      if (!await listMore(start, signal)) return null;
+    }
+    return around.find(({ head, base }) => broughtIn(head!, base, parentsOf).includes(sha)) ?? null;
   };
 
   /** The issues that a text says it settles, by their ids. A number is one that they had on another forge. */
@@ -198,7 +218,7 @@ export function createRadicleWhyReader({ id, name, host }: RadiclePlace, { fetch
           if (change === null) break;
           // It came with the first commit there is.
           if (change && !change.parents.length) return told(change);
-          if (!await listMore(from, signal)) return null;
+          if (line.length >= MAX_LISTED || !await listMore(from, signal)) return null;
           line = lineFrom(from);
         }
         // The file is there at one end of the line and not at the other.
