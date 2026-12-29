@@ -1,10 +1,10 @@
 /** The script that builds the gallery, over a made-up GitHub and recordings of the other forges, and what it has published. Never touches the network. */
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
-import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync } from "node:fs";
+import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import {
-  checkCitation, CODEBASE_ANALYSER_VERSION, GALLERY_PICKS, galleryFolder, isGalleryCatalogue, STORY_SCHEMA_VERSION, validateCodebaseCourse, validateCodebaseIndex, validateCodebaseTour, validateQuestionBank,
+  checkCitation, CODEBASE_ANALYSER_VERSION, GALLERY_PICKS, galleryFolder, isGalleryCatalogue, isStoryOf, STORY_SCHEMA_VERSION, validateCodebaseCourse, validateCodebaseIndex, validateCodebaseStory, validateCodebaseTour, validateQuestionBank,
   type CodebaseIndex, type CodebaseStory, type CodebaseTour, type FetchLike, type GalleryCatalogue, type GalleryPick, type QuestionBank,
 } from "../shared/codebase/index.js";
 import { buildGallery } from "../scripts/build-codebase-gallery.js";
@@ -31,7 +31,7 @@ function gallery(state: MadeHub) {
   const read = <T>(path: string) => JSON.parse(readFileSync(join(root, "codebases", path), "utf8")) as T;
   return {
     root, hub, clock, read, asked: others.asked,
-    async build(options: { picks?: readonly GalleryPick[]; only?: string[]; newest?: boolean } = {}) {
+    async build(options: { picks?: readonly GalleryPick[]; only?: string[]; newest?: boolean; stories?: boolean } = {}) {
       const said: string[] = [];
       const problems = await buildGallery({ into: join(root, "codebases"), cache: join(root, "cache"), picks: [JOTTER], fetch, now: () => clock.now, say: (line) => { said.push(line); }, ...options });
       return { said, problems };
@@ -57,15 +57,18 @@ describe("building the gallery", () => {
     }
     expect(list().repositories[0]).toMatchObject({ ...JOTTER, description: "Short notes, found again by word", sha: hub.idOf(0), committedAt: "2026-11-01T10:00:00Z", defaultBranch: "main" });
     expect(read<CodebaseStory>("acme/jotter/story.json")).toMatchObject({ schemaVersion: STORY_SCHEMA_VERSION, repo: { sha: hub.idOf(0) }, readAt: "2026-12-29T10:00:00.000Z" });
-    // The recording knows nothing about the past of rad-ci, and nobody can be asked for that of a repository on Tangled.
-    expect(problems.map((problem) => problem.split(". ")[0])).toEqual(["radicle.network/z6QuhJTtgFCZGyQZhRMZmZKJ3SVG: its story is missing"]);
+    // The recordings know nothing about the past of these two.
+    expect(problems.map((problem) => problem.split(". ")[0])).toEqual(["tangled.org/bomb.sh/args", "radicle.network/z6QuhJTtgFCZGyQZhRMZmZKJ3SVG"].map((name) => `${name}: its story is missing`));
     expect(Object.keys(all()).filter((path) => path.endsWith("story.json"))).toEqual(["acme/jotter/story.json"]);
 
     const before = all();
     hub.since();
     asked.length = 0;
     clock.now += 86_400_000;
-    await build({ picks: [JOTTER, ARGS] });
+    // A history that could not be read at this commit is not asked for on every run.
+    const again = await build({ picks: [JOTTER, ARGS] });
+    expect(again.problems).toEqual([]);
+    expect(again.said[1]).toContain("no story yet (--stories asks for it again)");
     expect(hub.since()).toMatchObject({ questions: 0, files: [] });
     expect(asked).toEqual([]);
     // One that is no longer in the list is no longer in the catalogue, and nothing else is different.
@@ -77,6 +80,39 @@ describe("building the gallery", () => {
     clock.now += 86_400_000;
     await build({ picks: [JOTTER, ARGS] });
     expect(all()["index.json"]).toBe(listed!);
+  });
+
+  test("reads the histories again when it is told to, and keeps what it has when that fails", async () => {
+    const state = jotter();
+    const { build, read, hub, asked, clock } = gallery(state);
+    await build({ picks: [JOTTER, ARGS] });
+    hub.since();
+    asked.length = 0;
+    clock.now += 86_400_000;
+    const { problems } = await build({ picks: [JOTTER, ARGS], stories: true });
+    expect(problems.map((problem) => problem.split(". ")[0])).toEqual(["tangled.org/bomb.sh/args: its story is missing"]);
+    expect(asked.length).toBeGreaterThan(0);
+    expect(hub.since().files).toEqual([]);
+    expect(read<CodebaseStory>("acme/jotter/story.json").readAt).toBe("2026-12-30T10:00:00.000Z");
+    state.left = 0;
+    state.resetAt = clock.now / 1000 + 600;
+    clock.now += 60_000;
+    expect((await build({ stories: true })).problems[0]).toStartWith("acme/jotter: its story is as it was, because it could not be read again. GitHub answers again after ");
+    expect(read<CodebaseStory>("acme/jotter/story.json").readAt).toBe("2026-12-30T10:00:00.000Z");
+  });
+
+  test("asks again for a missing story once there is a newer commit", async () => {
+    const { root, build, asked } = gallery(jotter());
+    await build({ picks: [ARGS] });
+    asked.length = 0;
+    await build({ picks: [ARGS] });
+    expect(asked).toEqual([]);
+    // What was kept is of another commit now.
+    const kept = join(root, "cache", "tangled.org", "bomb.sh", "args.json");
+    const held = JSON.parse(readFileSync(kept, "utf8")) as { repository: { sha: string }; isUntold?: true };
+    expect(held.isUntold).toBe(true);
+    writeFileSync(kept, JSON.stringify({ ...held, repository: { ...held.repository, sha: "0".repeat(40) } }));
+    expect((await build({ picks: [ARGS] })).problems).toEqual([expect.stringContaining("tangled.org/bomb.sh/args: its story is missing.")]);
   });
 
   test("goes on where a limit stopped it", async () => {
@@ -124,7 +160,7 @@ describe("building the gallery", () => {
     const state = jotter();
     const { build, root, list, hub } = gallery(state);
     const { problems } = await build({ picks: [{ ...JOTTER, license: "Apache-2.0" }, ARGS] });
-    expect(problems).toEqual(["acme/jotter: its licence file says MIT, and the list says Apache-2.0. It is not published."]);
+    expect(problems).toEqual(["acme/jotter: its licence file says MIT, and the list says Apache-2.0. It is not published.", expect.stringContaining("tangled.org/bomb.sh/args: its story is missing.")]);
     expect(existsSync(join(root, "codebases", "acme"))).toBe(false);
     expect(list().repositories.map(({ name }) => name)).toEqual(["args"]);
     // What was published under a good licence stays, when a later commit changes it.
@@ -164,7 +200,9 @@ describe("the gallery that is published", () => {
     const places = [...tour.stops, ...questions.questions.flatMap(({ citations }) => citations)].map(({ path, startLine, endLine }) => checkCitation(index, { path, startLine, endLine }));
     expect(places.filter(({ ok }) => !ok)).toEqual([]);
     expect([tour.stops.length, questions.questions.length]).toEqual([entry.stops, entry.questions]);
-    if (existsSync(join(root, folder, "story.json"))) expect(read<CodebaseStory>(`${folder}/story.json`)).toMatchObject({ schemaVersion: STORY_SCHEMA_VERSION, repo: { sha: entry.sha } });
+    // Who made it and why can be read on every forge.
+    const story = read<CodebaseStory>(`${folder}/story.json`);
+    expect([validateCodebaseStory(story), isStoryOf(index, story), story.repo.sha]).toEqual([true, true, entry.sha]);
     expect(statSync(join(root, folder, "index.json")).size).toBeLessThan(1_500_000);
   });
 });
