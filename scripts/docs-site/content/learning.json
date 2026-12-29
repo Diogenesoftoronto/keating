@@ -1117,7 +1117,7 @@
           "Open Settings → Data and support → Your data and choose Export beside Everything on this device. Read what the sheet says, then choose Export. You get one file, keating-portable-data.json. Do this before you change browsers, clear data or remove an app, and check that the file is there.",
           "It holds your sessions, the progress that Keating recorded, plans, maps and animations, goals, quiz results, your decks with the ratings of their cards, and the history of code you ran.",
           "It does not hold your written profile, your notes from Review session, work on tasks and course assignments, saved memories, opened PDFs, papers and repositories, settings or keys. Copy your profile by hand, and export a review from Review session.",
-          "The file is plain text. Anyone who has it can read your lessons."
+          "The file is plain text. Anyone who has it can read your lessons. For other purposes, the same page has smaller copies:"
         ],
         "bullets": [
           "A session review: the turns of a session with your notes and scores, as a ZIP file.",
