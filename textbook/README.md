@@ -72,7 +72,7 @@ learner, the sessions, and the evening they all share.
 
 ## Documentation visual coverage
 
-The learner guides now include 21 current captures: desktop and narrow web
+The learner guides show captures of the running apps: desktop and narrow web
 classrooms, onboarding, model picker, custom provider, offline download and
 ready states, credit recovery, graded quiz, flashcard review, assignment and
 delivery indicators, workspace files, and three real terminal views
@@ -88,8 +88,9 @@ run the actual host with an isolated demo provider. Native desktop/mobile
 captures and real payment, download, and course delivery verification remain
 outside this set. Older review images retain historical captions.
 
-Run `rtk devenv tasks run keating:docs-screenshots` to recapture the current set,
-update the guides' image dimensions and capture dates, and rebuild the docs.
+Run `devenv tasks run keating:docs-screenshots` to recapture that set, update the
+guides' image dimensions and capture dates, and rebuild the docs. The pictures of
+the repository and paper pages are not part of it.
 
 Existing tools can supply real captures: `video/shared/capture.mjs` captures
 Storybook stories or app routes, `scripts/capture-web-clips.mjs` records web
