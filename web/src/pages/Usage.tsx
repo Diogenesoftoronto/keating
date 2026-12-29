@@ -7,6 +7,7 @@ import { motion } from "motion/react";
 import { DURATION, EASE, useMotionAllowed } from "../design-system/motion";
 import { useSeo } from "../hooks/useSeo";
 import { getInitPromise, keatingStorage, sessions } from "../hooks/keating-storage";
+import { loadTeachingRuns } from "../keating/teaching-runs";
 import type { SessionMetadata } from "../types/session";
 import { UsageCharts } from "../components/UsageCharts";
 import { downloadTextFile } from "../lib/browser-download";
@@ -182,7 +183,7 @@ function PortableDataPanel() {
 function useArtifactMetrics() {
 	const [metrics, setMetrics] = useState<{
 		plans: number; maps: number; animations: number;
-		benchmarks: number; evolutions: number; promptEvolutions: number; improvements: number;
+		benchmarks: number; evolutions: number; experiments: number; promptEvolutions: number; improvements: number;
 	} | "failed" | null>(null);
 
 	useEffect(() => {
@@ -193,11 +194,11 @@ function useArtifactMetrics() {
 			keatingStorage.getAnimations(),
 			keatingStorage.getBenchmarks(),
 			keatingStorage.getEvolutions(),
-			keatingStorage.getPromptEvolutions(),
+			loadTeachingRuns(keatingStorage),
 			keatingStorage.getImprovementAttempts(),
-		]).then(([plans, maps, animations, benchmarks, evolutions, promptEvolutions, improvements]) => {
+		]).then(([plans, maps, animations, benchmarks, evolutions, runs, improvements]) => {
 			if (!cancelled) {
-				setMetrics({ plans: plans.length, maps: maps.length, animations: animations.length, benchmarks: benchmarks.length, evolutions: evolutions.length, promptEvolutions: promptEvolutions.length, improvements: improvements.length });
+				setMetrics({ plans: plans.length, maps: maps.length, animations: animations.length, benchmarks: benchmarks.length, evolutions: evolutions.length, experiments: runs.filter((run) => run.kind === "experiment").length, promptEvolutions: runs.filter((run) => run.kind === "prompt").length, improvements: improvements.length });
 			}
 		}).catch(() => { if (!cancelled) setMetrics("failed"); });
 		return () => { cancelled = true; };
@@ -309,7 +310,8 @@ function UsageContent() {
         </Card>}
         costs={<div className="lr-row lr-costs">{models}<HostedCreditsPanel/></div>}
         materials={counts ? `${counts.plans+counts.maps+counts.animations} teaching materials · ${counts.plans} plans · ${counts.maps} maps · ${counts.animations} animations` : pendingCounts}
-        runs={counts ? `${counts.benchmarks+counts.evolutions+counts.promptEvolutions+counts.improvements} evaluation and improvement runs · ${counts.benchmarks} benchmarks · ${counts.evolutions} evolutions · ${counts.promptEvolutions} prompt evolutions · ${counts.improvements} improvement attempts` : pendingCounts}
+        runs={counts ? [`${counts.experiments} teaching experiments`, `${counts.promptEvolutions} prompt proposals`, `${counts.benchmarks} summaries of saved answers`,
+          counts.evolutions+counts.improvements ? `${counts.evolutions+counts.improvements} older runs` : ""].filter(Boolean).join(" · ") : pendingCounts}
       />
       <PortableDataPanel/>
     </Dashboard>

@@ -4,6 +4,8 @@ import { KeatingGlyph } from "../design-system/glyphs";
 import { useSeo } from "../hooks/useSeo";
 import { keatingStorage } from "../hooks/keating-storage";
 import type { EvolutionResult } from "../keating/storage";
+import { loadTeachingRuns, type TeachingRun } from "../keating/teaching-runs";
+import { TeachingRunDetail } from "../components/usage/TeachingRunDetail";
 import {
 	parseEvolutionTrace,
 	resolveEvolutionPolicyDiff,
@@ -107,21 +109,26 @@ export function EvolutionDetail() {
 	const { evolutionId } = useParams({ strict: false }) as { evolutionId: string };
 	const navigate = useNavigate();
 	const [runs, setRuns] = useState<EvolutionResult[] | null>(null);
+	const [teachingRun, setTeachingRun] = useState<TeachingRun | null>(null);
 	useSeo({
-		title: "Evolution diff | Keating",
-		description: "Inspect the exact policy changes and accepted candidates from a Keating self-evolution run.",
+		title: "Teaching run | Keating",
+		description: "What a run that tried to improve Keating's teaching changed, and what it rests on.",
 		canonical: `https://keating.help/usage/evolution/${encodeURIComponent(evolutionId)}`,
 	});
 
 	useEffect(() => {
 		let cancelled = false;
-		keatingStorage.getEvolutions().then((items) => {
-			if (!cancelled) setRuns(items.sort((left, right) => left.createdAt - right.createdAt));
+		setRuns(null);
+		setTeachingRun(null);
+		Promise.all([keatingStorage.getEvolutions(), loadTeachingRuns(keatingStorage)]).then(([items, saved]) => {
+			if (cancelled) return;
+			setTeachingRun(saved.find((run) => run.id === evolutionId) ?? null);
+			setRuns(items.sort((left, right) => left.createdAt - right.createdAt));
 		}).catch(() => {
 			if (!cancelled) setRuns([]);
 		});
 		return () => { cancelled = true; };
-	}, []);
+	}, [evolutionId]);
 
 	const detail = useMemo(() => {
 		if (!runs) return null;
@@ -139,10 +146,11 @@ export function EvolutionDetail() {
 
 	if (!runs || !detail) return <div className={styles.page}><div className={styles.empty}>Loading evolution details…</div></div>;
 	const backToUsage = () => navigate({ to: "/usage" });
+	if (teachingRun) return <TeachingRunDetail run={teachingRun} onBack={backToUsage}/>;
 	if (!detail.run || !detail.resolution) return (
 		<DiffUnavailablePage
-			title="Evolution run unavailable"
-			description="This saved evolution could not be found. It may have been removed from local storage or imported without its source record."
+			title="This run is not on this device"
+			description="Runs are kept in the browser they were started in. This one may have been started elsewhere, or its record was removed."
 			onBack={backToUsage}
 		/>
 	);

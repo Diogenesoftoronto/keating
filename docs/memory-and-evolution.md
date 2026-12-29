@@ -199,7 +199,7 @@ Nothing here needs a manual migration.
 
 ## Known differences and gaps
 
-- **Records without a writer.** The CLI never records profile traits. The web stores `evolutions`, `policies` and `improvements` only show older rows: experiments are kept in `keating-teaching-evolution`, and their report appears only in the chat that started them.
+- **Records without a writer.** The CLI never records profile traits. The web stores `evolutions`, `policies` and `improvements` only show older rows: experiments are kept in `keating-teaching-evolution`. Usage lists every experiment and prompt proposal with what came of it and how much it rests on, and opens its report (`web/src/keating/teaching-runs.ts`).
 - **Only chats sync between devices.** `web/src/keating/sync/browser-sync.ts` can store and restore an encrypted copy of the learner's records, but nothing in the app starts it. Until then a record moves to another device by export and import.
 - **Tutor notes about the learner.** `remember_learner_profile` saves a note only when its evidence is an exact quote of what the learner typed in the running chat, on the CLI and on the web. Web notes made before this was checked have no `quotedFrom`; the tutor is told to treat them as guesses. What a learner says aloud is not typed, so it cannot be quoted while a voice session is running.
 - **Reaction window.** The CLI and mobile read the next remark as a reaction only within ten minutes. The web has no limit.
