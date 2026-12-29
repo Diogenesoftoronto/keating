@@ -297,7 +297,7 @@ impl Node {
                     title: fields.maybe("title", any_text(512))?,
                     markdown: fields.get("markdown", any_text(MAX_MARKDOWN))?,
                 }),
-                "question" => Self::Question(Question::read(fields)?),
+                "question" => Self::Question(Question::read_fields(fields)?),
                 "question-group" => Self::QuestionGroup(QuestionGroup::read(fields)?),
                 "quiz" => Self::Quiz(Quiz::read(fields)?),
                 "goal" => Self::Goal(Goal::read(fields)?),
@@ -401,7 +401,7 @@ impl QuestionGroup {
             title: fields.maybe("title", any_text(512))?,
             intro: fields.maybe("intro", any_text(8192))?,
             topic: fields.maybe("topic", any_text(512))?,
-            questions: fields.get("questions", some(MAX_QUESTIONS, Question::nested))?,
+            questions: fields.get("questions", some(MAX_QUESTIONS, Question::read))?,
         })
     }
 }
@@ -412,7 +412,7 @@ impl Quiz {
         let quiz = Self {
             id: fields.get("id", id)?,
             title: fields.get("title", text(512))?,
-            questions: fields.get("questions", list(MAX_QUESTIONS, Question::nested))?,
+            questions: fields.get("questions", list(MAX_QUESTIONS, Question::read))?,
             is_exam,
             exam_time_limit: fields.maybe("examTimeLimit", within(1, MAX_SECONDS))?,
             time_limit: fields.maybe("timeLimit", amount(MAX_SECONDS as f64))?,

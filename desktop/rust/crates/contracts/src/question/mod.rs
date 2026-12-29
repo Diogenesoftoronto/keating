@@ -1,6 +1,10 @@
 //! Questions, the learner's answers to them, and what an answer is worth.
 
+mod answer;
+mod draft;
+mod grade;
 pub mod math;
+mod typed;
 
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
@@ -9,6 +13,9 @@ use crate::{
     document::citation::{self, Citation},
     fields::{Fields, any_text, are_distinct, flag, id, list, number, one_of, record, some, text, whole},
 };
+pub use answer::{Answer, Piece, Response, Row, pieces};
+pub use draft::Draft;
+pub use grade::{Grade, Outcome, Summary, Verdict, result_id};
 use math::Problem;
 
 pub(crate) const MAX_CHOICES: usize = 32;
@@ -99,7 +106,12 @@ impl Choice {
 }
 
 impl Question {
-    pub(crate) fn read(fields: &Fields) -> Option<Self> {
+    /// Reads a question of a quiz or a group, or nothing when it breaks a rule.
+    pub fn read(value: &Value) -> Option<Self> {
+        record(value, Self::read_fields)
+    }
+
+    pub(crate) fn read_fields(fields: &Fields) -> Option<Self> {
         let long = || any_text(4096);
         let blank = |value: &Value| {
             record(value, |fields| {
@@ -139,11 +151,6 @@ impl Question {
             citations: fields.maybe("citations", list(citation::MAX, Citation::read))?.unwrap_or_default(),
         };
         question.fits_together().then_some(question)
-    }
-
-    /// A question inside a quiz or a group. Its questions have no type of their own.
-    pub(crate) fn nested(value: &Value) -> Option<Self> {
-        record(value, Self::read)
     }
 
     fn fits_together(&self) -> bool {
