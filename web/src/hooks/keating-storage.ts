@@ -66,9 +66,14 @@ export async function updateSessionTitle(
 	title: string,
 	aiGeneratedTitle?: boolean,
 ): Promise<void> {
-	const data = await sessions.loadSession(id) as SessionData | null;
-	if (!data) throw new Error("Session not found");
+	await sessions.update(id, (data) => {
+		if (!data) throw new Error("Session not found");
+		return retitledSession(data, title, aiGeneratedTitle);
+	});
+	window.dispatchEvent(new CustomEvent("keating:sessions-changed"));
+}
 
+function retitledSession(data: SessionData, title: string, aiGeneratedTitle?: boolean): { data: SessionData; metadata: SessionMetadata } {
 	const now = new Date().toISOString();
 	const metadata: SessionMetadata = {
 		id: data.id,
@@ -92,12 +97,5 @@ export async function updateSessionTitle(
 		responsePreference: data.responsePreference,
 	};
 
-	const nextData: SessionData = {
-		...data,
-		title,
-		lastModified: now,
-		aiGeneratedTitle: metadata.aiGeneratedTitle,
-	};
-	await sessions.save(nextData, metadata);
-	window.dispatchEvent(new CustomEvent("keating:sessions-changed"));
+	return { data: { ...data, title, lastModified: now, aiGeneratedTitle: metadata.aiGeneratedTitle }, metadata };
 }

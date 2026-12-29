@@ -74,6 +74,7 @@ export class SessionSnapshotTracker {
     return { messages: state.messages, model: state.model, thinkingLevel: state.thinkingLevel, streamingMessage: state.streamingMessage, messageCount: state.messages.length, revision: this.revisions.get(agent) ?? 0 };
   }
   remember(agent: object, stamp: SnapshotStamp): void { this.saved.set(agent, stamp); }
+  wasSaved(agent: object): boolean { return this.saved.has(agent); }
   needsSave(agent: object, state: SnapshotState): boolean {
     return Boolean(state.isStreaming || (state.messages.length > 0 && !this.isSaved(agent, this.capture(agent, state))));
   }
