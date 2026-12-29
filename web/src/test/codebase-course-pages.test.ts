@@ -2,7 +2,7 @@ import { beforeAll, describe, expect, test } from "bun:test";
 import fc from "fast-check";
 import type { CodebaseCourse } from "../../../shared/codebase/index.js";
 import { wirePath, wirePlaces, type WireBox } from "../components/codebase/course/wire-layout";
-import { duration, isUntouched, minutesOf, scoreWords, stepSubject, unitWords, whenOpens } from "../components/codebase/course/words";
+import { isUntouched, scoreWords, stepSubject, unitWords, whenOpens } from "../components/codebase/course/words";
 import { emptyCourse, unitStanding, withActivity, withSittingAnswer, withSittingBegun } from "../keating/codebase/course-progress";
 import { jotter } from "./fixtures/jotter";
 
@@ -54,10 +54,6 @@ describe("words for a course", () => {
 		expect(whenOpens(NOW + 72 * HOUR, NOW)).toMatch(/^on [A-Z][a-z]+ at \d/);
 	});
 
-	test("give a length anyone can plan with", () => {
-		expect([1, 25, 60, 90, 173].map(duration)).toEqual(["1 minute", "25 minutes", "about an hour", "about 1 and a half hours", "about 3 hours"]);
-	});
-
 	test("say where a unit stands, and never that it is known", () => {
 		// With one set of questions, a second try has to wait until they are no longer fresh.
 		const unit = { ...course.units[0]!, checkpoint: course.units[0]!.checkpoint.slice(0, 1) };
@@ -75,7 +71,6 @@ describe("words for a course", () => {
 		expect(words(answer(1))).toMatch(/^Shown\. Asked again today at /);
 		expect(words(answer(1), NOW + 13 * HOUR)).toBe("Shown. Ready to be asked again");
 		for (const one of [answer(0), answer(1), begun]) expect(words(one)).not.toMatch(/master|understand|know(?!n)/i);
-		expect(minutesOf(unit)).toBeGreaterThan(0);
 	});
 
 	test("count half credit as what it is", () => {

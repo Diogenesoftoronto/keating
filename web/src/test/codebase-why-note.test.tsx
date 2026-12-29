@@ -158,8 +158,8 @@ describe("the note beside the code", () => {
 		inOrder(words(show(<WhyNote file={FILE} lines={lines} />)), "Read the port as a number", "The commit says no more than that.", "No pull request or issue is linked to it.");
 	});
 
-	test("is not there where the forge cannot say what changed a file", () => {
-		expect(show(<WhyNote file={FILE} />, { repo: { ...repo, kind: "tangled" } })).toBe("");
+	test("is not there where there is no forge to ask", () => {
+		expect(show(<WhyNote file={FILE} />, { repo: { ...repo, kind: "local" } })).toBe("");
 	});
 });
 

@@ -1,6 +1,5 @@
 import { readBookmarks, readPageText } from "../../../../shared/papers/pdf-text.js";
 import type { Bookmark, Box, PageText } from "../../../../shared/papers/types.js";
-import type { ReadLine, ReadPage } from "./types";
 
 /** Shared PDF rendering. The paper reader can also ask for a selectable layer, one area of a page, and the text with its place. */
 export interface PdfPages {
@@ -13,7 +12,6 @@ export interface PdfPages {
 }
 
 export interface TextPdfPages extends PdfPages {
-	read(pageNumber: number): Promise<ReadPage>;
 	text(pageNumber: number): Promise<PageText>;
 	/** The file's own table of contents. */
 	bookmarks(): Promise<Bookmark[]>;
@@ -27,34 +25,6 @@ export async function openPdfPages(bytes: Uint8Array): Promise<TextPdfPages> {
 	const pdf = await task.promise;
 	return {
 		pageCount: pdf.numPages,
-		async read(number) {
-			const page = await pdf.getPage(number);
-			const { width, height } = page.getViewport({ scale: 1 });
-			const lines: ReadLine[] = [];
-			for (const item of (await page.getTextContent()).items) {
-				if (!("str" in item) || !item.str.trim()) continue;
-				const x = item.transform[4];
-				const y = height - item.transform[5];
-				const last = lines.at(-1);
-				if (last && Math.abs(last.y - y) < 2) {
-					last.text += (x - last.x - last.width > 1 ? " " : "") + item.str;
-					last.width = x + item.width - last.x;
-				} else {
-					lines.push({ text: item.str, x, y, width: item.width, height: item.height });
-				}
-			}
-			const paragraphs: string[] = [];
-			for (const [i, line] of lines.entries()) {
-				const prev = lines[i - 1];
-				if (!prev || line.y - prev.y > 16 || prev.width < width * .63 || prev.height !== line.height) {
-					paragraphs.push(line.text);
-				} else {
-					const tail = paragraphs.length - 1;
-					paragraphs[tail] += (prev.text.endsWith("-") ? "" : " ") + line.text;
-				}
-			}
-			return { number, width, height, lines, source: "text", markdown: paragraphs.join("\n\n") };
-		},
 		text: (number) => readPageText(pdf, number),
 		bookmarks: () => readBookmarks(pdf),
 		async draw(pageNumber, canvas, width, pixelRatio = 1, layer) {

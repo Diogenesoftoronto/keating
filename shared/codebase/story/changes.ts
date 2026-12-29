@@ -49,6 +49,9 @@ export interface Change {
   undoneBy: Change | null;
 }
 
+/** How much a change did to the code of today, from 0 to about 4. */
+export const effect = ({ share }: Change) => Math.min(4, 1.3 * Math.log2(1 + share * 100));
+
 /** Everything the parts of the story are built from. */
 export interface Material {
   index: CodebaseIndex;
@@ -148,22 +151,24 @@ export function gather(index: CodebaseIndex, files: FileTexts, history: Reposito
   return material;
 }
 
-/** Pull requests that were merged while nobody was reading, as changes of which only the page is known. */
+/** A pull request as a change of which only the page is known. */
+export function changeOfPage(discussion: HistoryDiscussion, people: People): Change {
+  const { number, closedAt, openedAt, labels, body, author } = discussion;
+  const said = readMessage(discussion.title);
+  const { closes, mentions } = numbersIn(body);
+  const maker = people.find(null, author);
+  return {
+    commit: null, pull: String(number), discussion, title: said.title, time: Date.parse(closedAt ?? openedAt), kind: kindFromLabels(labels) ?? said.kind, isBreaking: said.isBreaking, isRoutine: said.isRoutine,
+    messages: [], makers: maker ? [maker] : [], reviewers: [], modules: new Map(), files: new Map(), added: 0, removed: 0, touched: 0, tests: 0, share: 0, replaced: 0,
+    closes: closes.filter((one) => one !== String(number)), mentions, echoes: 0, undoneBy: null,
+  };
+}
+
+/** Pull requests that were merged while nobody was reading. */
 function readPages({ history, changes, people, from, seam }: Material): Change[] {
   const known = new Set(changes.map(({ pull }) => pull));
-  return history.discussions.flatMap((discussion): Change[] => {
-    const { kind, state, number, closedAt, openedAt, labels, body, author } = discussion;
-    const time = Date.parse(closedAt ?? openedAt);
-    if (kind !== "pull" || state !== "merged" || known.has(String(number)) || !(time >= from && time < seam)) return [];
-    const said = readMessage(discussion.title);
-    const { closes, mentions } = numbersIn(body);
-    const maker = people.find(null, author);
-    return [{
-      commit: null, pull: String(number), discussion, title: said.title, time, kind: kindFromLabels(labels) ?? said.kind, isBreaking: said.isBreaking, isRoutine: said.isRoutine,
-      messages: [], makers: maker ? [maker] : [], reviewers: [], modules: new Map(), files: new Map(), added: 0, removed: 0, touched: 0, tests: 0, share: 0, replaced: 0,
-      closes: closes.filter((one) => one !== String(number)), mentions, echoes: 0, undoneBy: null,
-    }];
-  }).sort((a, b) => a.time - b.time || Number(a.pull) - Number(b.pull));
+  return history.discussions.filter(({ kind, state, number }) => kind === "pull" && state === "merged" && !known.has(String(number))).map((discussion) => changeOfPage(discussion, people))
+    .filter(({ time }) => time >= from && time < seam).sort((a, b) => a.time - b.time || Number(a.pull) - Number(b.pull));
 }
 
 /** Count for every change how many later ones refer back to it. */

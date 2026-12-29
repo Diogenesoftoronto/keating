@@ -88,8 +88,11 @@
 .habit-perch .habit-sprite { width: 7.5rem; }
 /* Hats rise out of his box. */
 .habit-perch .keating-bot { margin-top: 1.4rem; }
-.habit-content .habit-perch button { min-height: 1.5385rem; }
-@media (pointer: coarse) { .habit-content :is(.habit-perch, .crate-reveal) button { min-height: max(44px, 2.1154rem); } }
+.habit-content :is(.habit-perch, .crate-reveal) button { min-height: 1.5385rem; }
+@media (pointer: coarse) {
+	.habit-content :is(.habit-perch, .crate-reveal) button { min-height: max(44px, 2.1154rem); }
+	.habit-list > li > a { display: inline-flex; align-items: center; min-height: 44px; }
+}
 .habit-fresh { margin-left: .35rem; padding: .05rem .3rem; border-radius: 3px; background: var(--ink); color: var(--paper); font-size: .5048rem; font-weight: 700; }
 .habit-relics { display: flex; flex-wrap: wrap; gap: .3rem .8rem; margin: .4rem 0; padding: 0 0 .5rem; border-bottom: 1px solid var(--border); list-style: none; }
 .habit-relics li { display: flex; align-items: center; gap: .35rem; }
@@ -101,7 +104,6 @@
 .crate-reveal h3 { display: flex; align-items: center; gap: .5rem; }
 .habit-rewards h3:focus { outline: none; }
 .crate-reveal .habit-list > li > :first-child { flex: none; width: 2.75rem; }
-.habit-content .crate-reveal button { min-height: 1.5385rem; }
 .crate-reveal .crate-reveal__lore { font-family: var(--k-reading); font-style: italic; }
 .habit-need { display: flex; flex-wrap: wrap; align-items: center; gap: .45rem; padding: .45rem 0; border-bottom: 1px solid var(--border); }
 .habit-need label { min-width: 8rem; flex: 1; display: grid; gap: .3rem; }

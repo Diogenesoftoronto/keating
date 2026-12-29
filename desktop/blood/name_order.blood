@@ -1,0 +1,51 @@
+/// The order in which a person expects names: signs, then numbers, then letters, whatever their case or accent.
+namespace keating
+
+const SIGNS: str = " _-,;:!?.'\"()[]{}@*/\\&#%`^+<=>|~$$"
+/// Letters of Europe's languages with the plain letter they are sorted with.
+const ACCENTED: [(str, str); 19] = [
+    ("a", "àáâãäåāăą"), ("c", "çćĉċč"), ("d", "ďđ"), ("e", "èéêëēĕėęě"), ("g", "ĝğġģ"), ("h", "ĥħ"), ("i", "ìíîïĩīĭįı"), ("j", "ĵ"), ("k", "ķ"),
+    ("l", "ĺļľŀł"), ("n", "ñńņňŉ"), ("o", "òóôõöøōŏő"), ("r", "ŕŗř"), ("s", "śŝşš"), ("t", "ţťŧ"), ("u", "ùúûüũūŭůűų"), ("w", "ŵ"), ("y", "ýÿŷ"), ("z", "źżž"),
+]
+
+/// The place of a letter in `letters`.
+priv fn place_in(letters: str, letter: std.text.Char) -> Option<u64> {
+    let all = letters.chars()
+    let place: u64 = 0
+    while all.next() is .Some(other) {
+        if other == letter { return .Some(place) }
+        place += 1
+    }
+    .None
+}
+
+/// What a letter weighs when only the letter itself counts. `.None` for a mark that belongs to the letter before.
+priv fn weight(letter: std.text.Char) -> Option<u32> {
+    if letter >= 0x300 && letter <= 0x36f { return .None }
+    if place_in(SIGNS, letter) is .Some(place) { return .Some(place.to_u32()) }
+    let small = std.text.lower_char(letter)
+    if small >= 0x80 {
+        for (base, letters) in ACCENTED {
+            if place_in(letters, small).is_some() { return .Some(0x100 + std.bytes.of_str(base)[0].to_u32()) }
+        }
+    }
+    .Some(0x100 + small)
+}
+
+priv fn weights(name: str) -> Vec<u32> {
+    let all: Vec<u32> = Vec.with_capacity(name.len())
+    let letters = name.chars()
+    while letters.next() is .Some(letter) {
+        if weight(letter) is .Some(found) { all.push(found) }
+    }
+    all
+}
+
+pub fn name_order(a: str, b: str) -> Ordering {
+    let by_letter = weights(a).cmp(weights(b))
+    if by_letter != .Equal { return by_letter }
+    let by_accent = a.lower().cmp(b.lower())
+    if by_accent != .Equal { return by_accent }
+    // Small letters come first, which is the other way round in the alphabet of a computer.
+    b.cmp(a)
+}

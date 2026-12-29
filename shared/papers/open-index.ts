@@ -25,7 +25,7 @@ export interface IndexedPaper {
   year: number;
   venue: string;
   field: string;
-  /** What it asks and finds, in our words. */
+  /** What it asks and how, in our words. Not what it found, so that a reader can guess first. */
   summary: string;
   /** The licence, the page it was read from, and the day. */
   licence: PaperLicence & { readAt: string; checked: string };
@@ -70,6 +70,8 @@ export interface OpenPaperIndex {
 export interface PaperOutline {
   version: typeof INDEX_VERSION;
   slug: string;
+  /** Who the authors are to this question, and what made them ask it. Only what the paper itself says. */
+  about: { who: string; why: string };
   sections: Array<{ title: string; number?: string; page: number; back?: true; /** What the section does, in our words. */ says?: string }>;
   terms: Array<{ term: string; meaning: string; page: number }>;
   figures: Array<{ label: string; page: number; /** What to look for in it, in our words. */ says?: string }>;
@@ -105,7 +107,7 @@ const index = shape({
   papers: list(indexed, 2000, 1),
 });
 const outline = shape({
-  version: isVersion, slug: isSlug,
+  version: isVersion, slug: isSlug, about: shape({ who: words(700), why: words(900) }),
   sections: list(shape({ title: text(300), page }, { number: text(12), back: (value) => value === true, says: words(400) }), 200, 1),
   terms: list(shape({ term: text(80), meaning: words(400), page }), 40),
   figures: list(shape({ label: text(40), page }, { says: words(400) }), 200),

@@ -69,13 +69,20 @@ function capitalized(text: string): string {
   return `${text[0]!.toUpperCase()}${text.slice(1)}`;
 }
 
-function nodePresentation(node: UiDocumentNode): UiDocumentPresentation {
+/** A callout goes by its title; what kind it is stands before it only where that is worth knowing. */
+function calloutHeading({ title, tone }: Extract<UiDocumentNode, { type: "callout" }>): string {
+  if (!title) return tone === "info" ? "Note" : capitalized(tone);
+  return tone === "hint" || tone === "warning" ? `${capitalized(tone)}: ${title}` : title;
+}
+
+/** `alone` is for the one node of a document, which has nothing around it to be set apart from. */
+function nodePresentation(node: UiDocumentNode, alone = false): UiDocumentPresentation {
   switch (node.type) {
     case "markdown": return { heading: "Explanation", body: node.markdown.split("\n") };
-    case "callout": return {
-      heading: `${node.tone.toUpperCase()}: ${node.title || "Callout"}`,
-      body: node.markdown.split("\n").map((line) => (line ? `> ${line}` : ">")),
-    };
+    case "callout": {
+      const lines = node.markdown.split("\n");
+      return { heading: calloutHeading(node), body: alone ? lines : lines.map((line) => (line ? `> ${line}` : ">")) };
+    }
     case "question": return { heading: node.header || "Question", body: questionLines(node) };
     case "question-group": return {
       heading: node.title || "Question group",
@@ -225,24 +232,37 @@ function nodePresentation(node: UiDocumentNode): UiDocumentPresentation {
   }
 }
 
+/** The state of a document that is not simply ready. */
+const LIFECYCLES: ReadonlyMap<UiDocument["lifecycle"], string> = new Map([
+  ["draft", "Not finished yet."],
+  ["streaming", "Still arriving."],
+  ["submitted", "Submitted."],
+  ["completed", "Completed."],
+  ["failed", "This did not work."],
+  ["cancelled", "Stopped."],
+]);
+
 /**
  * Terminal-safe representation of the full canonical document surface.
- * Lifecycle only surfaces when it is not the ordinary "ready" state.
+ * Lifecycle only surfaces when it is not the ordinary "ready" state, and when
+ * no result in the document says it already.
  */
 export function uiDocumentPresentation(document: UiDocument): UiDocumentPresentation {
-  const single = document.nodes.length === 1 ? nodePresentation(document.nodes[0]!) : undefined;
+  const single = document.nodes.length === 1 ? nodePresentation(document.nodes[0]!, true) : undefined;
+  const told = document.nodes.some((node) => node.type === "callout" && node.tone === "check");
+  const lifecycle = told ? undefined : LIFECYCLES.get(document.lifecycle);
   const heading = document.title || single?.heading || "Learning document";
   // A lone node whose heading would only repeat the entry title collapses into it;
   // a generic title ("Teaching activity") still needs the node's own name below.
   const sections = single && single.heading === heading
     ? single.body
     : document.nodes.flatMap((node, index) => {
-      const presentation = nodePresentation(node);
+      const presentation = single ?? nodePresentation(node);
       return [...(index > 0 || document.description ? [""] : []), `### ${presentation.heading}`, ...presentation.body];
     });
   return {
     heading,
-    body: [...nonEmpty(document.description), ...nonEmpty(document.lifecycle !== "ready" && aside(document.lifecycle)), ...sections],
+    body: [...nonEmpty(document.description, lifecycle && aside(lifecycle)), ...sections],
   };
 }
 

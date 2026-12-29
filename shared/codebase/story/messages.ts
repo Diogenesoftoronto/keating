@@ -125,6 +125,8 @@ export function readMessage(message: string): ReadMessage {
   const type = typed ? TYPES[typed[1]!.toLowerCase()] ?? null : null;
   /** `globset: add method`: the word in front names a part, not a kind of change. */
   const scoped = !typed || type ? null : typed[1]!;
+  /** "chore: add Toit language support" gives people something new all the same. */
+  const isGift = type === "upkeep" && /^chore$/i.test(typed![1]!) && kindOfTitle(typed![4]!) === "need";
   if (typed && (type || scoped)) subject = typed[4]!;
   else {
     const path = /^([\w./*-]{2,40}(?:,\s?[\w./*-]+){0,3}):\s+(\S.*)$/.exec(subject);
@@ -141,7 +143,7 @@ export function readMessage(message: string): ReadMessage {
   const isRelease = RELEASE.test(whole) || RELEASE.test(subject);
   return {
     title: capital(subject), body, scope, pull, closes, mentions, reverts,
-    kind: reverts ? "undo" : type === "simplify" || type === null ? kindOfTitle(subject) ?? type : type,
+    kind: reverts ? "undo" : isGift ? "need" : type === "simplify" || type === null ? kindOfTitle(subject) ?? type : type,
     isBreaking: Boolean(typed?.[3]) || /^BREAKING[ -]CHANGES?:/m.test(body),
     isRoutine: (isMerge && !pull) || isRelease || DEPENDENCY.test(whole) || STYLE.test(whole) || STYLE.test(subject) || EMPTY.test(subject),
   };

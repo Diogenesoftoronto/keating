@@ -69,7 +69,7 @@ test.each([
     expect(result).toMatchObject({ status: "completed", resultingDocument: { createdAt, updatedAt: expected, revision: 1 } });
     expect(validateUiActionCorrelation(action, result!, source)).toBe(true);
     expect(result?.resultingDocument?.nodes).toEqual([expect.objectContaining({
-      type: "callout", title: "Answer recorded", markdown: "Your answer: 3-piece-bigger\n\nThis response requires tutor review.",
+      type: "callout", title: "Answer recorded", markdown: "Your answer: The chunk from the 3-piece bar is bigger\n\nThis response requires tutor review.",
     })]);
     expect(sent).toHaveLength(1);
     expect(sent[0]).toMatchObject({ options: { triggerTurn: true, deliverAs: "followUp" } });

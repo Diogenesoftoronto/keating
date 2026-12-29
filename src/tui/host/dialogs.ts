@@ -71,6 +71,8 @@ export interface SelectPresentationOptions {
 export interface TextInputPresentationOptions {
   secret?: boolean;
   signal?: AbortSignal;
+  /** What to keep to while writing. It stands under the question and is quieter than it. */
+  message?: string;
   /** What becomes of line breaks. "keep" asks for a passage, and the keys on the frame say how to start a line. */
   breaks?: LineBreaks;
   /** The text answers the tutor: when the learner turns away from it halfway, it moves to the composer. */
@@ -212,8 +214,8 @@ export function createTuiDialogs(deps: TuiDialogDeps): TuiDialogs {
     frame.unfold();
   });
 
-  /** The words above the choices, wrapped here so that their rows can be counted. */
-  const leadText = (id: string, { lead, question }: OverlayTitle) => {
+  /** Words above what there is to do, wrapped here so that their rows can be counted. */
+  const leadText = (id: string, { lead, question }: Pick<OverlayTitle, "lead" | "question">) => {
     const text = new TextRenderable(renderer, {
       id: `${id}-lead`, content: "", ...theme.type(question ? "text" : "muted", question), width: "100%",
       marginLeft: PAGE_WORDS - PAGE_GLYPH, marginBottom: 1, flexShrink: 0, visible: lead !== "",
@@ -475,13 +477,16 @@ export function createTuiDialogs(deps: TuiDialogDeps): TuiDialogs {
     };
     return present({ heading: titled.heading, signal: presentation.signal, closing }, (frame, id, finish) => {
       const lead = leadText(id, titled);
+      const message = leadText(`${id}-message`, { lead: presentation.message ?? "", question: false });
       const { row, line, rows, fit } = secret ? secretField(id, words) : textField(id, words, breaks, prefill);
       typed = () => line.value;
       frame.content.add(lead.text);
+      frame.content.add(message.text);
       frame.content.add(row);
       const place = () => {
-        const box = boxFor(Math.max(passage ? 76 : 56, sacredTextWidth(titled.lead) + 3), (inside) => ({ fixed: lead.rows(inside), body: rows(inside), list: 0 }));
+        const box = boxFor(Math.max(passage ? 76 : 56, sacredTextWidth(titled.lead) + 3), (inside) => ({ fixed: lead.rows(inside) + message.rows(inside), body: rows(inside), list: 0 }));
         lead.fit(box.width - OVERLAY_FRAME.columns);
+        message.fit(box.width - OVERLAY_FRAME.columns);
         fit(Math.max(1, box.body));
         frame.place(box, ["↵ done", ...(passage ? ["^J new line"] : []), "esc close"].join(" · "));
       };

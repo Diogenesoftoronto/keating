@@ -313,11 +313,11 @@ const ERROR_TEXT_PREFIX = "\x00__KEATING_ERROR__\x00";
 
 
 const PREFILL_STATUS_LINES = [
-  "Reading the board before answering...",
-  "Finding the bridge from what you know...",
-  "Sketching the lesson path...",
-  "Checking the example that will do the most work...",
-  "Setting up the next question...",
+  "Reading the board before answering…",
+  "Finding the bridge from what you know…",
+  "Sketching the lesson path…",
+  "Checking the example that will do the most work…",
+  "Setting up the next question…",
 ];
 
 const TEXT_ATTACHMENT_ACCEPT = [
@@ -4449,7 +4449,7 @@ function FeedbackModal({
             _placeholder: { color: "var(--muted-foreground)" },
           })}
           rows={4}
-          placeholder="Optional comment..."
+          placeholder="Optional comment…"
           value={comment}
           onChange={(e) => setComment(e.target.value)}
           autoFocus

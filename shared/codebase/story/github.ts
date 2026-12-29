@@ -13,7 +13,7 @@ import { commitId } from "../servers.js";
 import { RepoSourceError } from "../source.js";
 import type { HistoryActivity, HistoryCommit, HistoryDiscussion, HistoryRelease, RepositoryHistory } from "../story-types.js";
 import { isBot } from "./accounts.js";
-import { markMerges, type HistoryReader } from "./history.js";
+import { markMerges, mostTelling, type HistoryReader } from "./history.js";
 import { readPatches } from "./patch.js";
 import { MAX_READ, plainLine, webAddress } from "./text.js";
 
@@ -24,8 +24,9 @@ const COST = 10;
 const WHOLE_PAGES = 3;
 /** GitHub's count of who committed when lists every week of a hundred people, also the empty ones. */
 const MAX_ACTIVITY_BYTES = 40 * 1024 * 1024;
-/** The discussions whose replies are read, one question each. */
+/** The discussions whose replies are read, one question each, and how many replies one needs: two or three people settle little. */
 const DISCUSSED = 2;
+const LEAST_REPLIES = 6;
 /** What GitHub's count is asked for, as a gap names it. */
 const SPREAD = "how the work was spread over the years";
 
@@ -108,7 +109,7 @@ export function createGitHubHistoryReader({ owner, repo, sha = null }: GitHubHis
       const root = complete ? commits.filter((commit) => commit.parents === 0).at(-1) : undefined;
       const discussions = [...new Map([...merged, ...wanted, ...firstIssues, ...discussed].map((one) => [String(one.number), one])).values()];
       const [base, head] = [commits.at(-1)?.sha, commits[0]?.sha];
-      const talked = mostTelling(discussions).slice(0, DISCUSSED);
+      const talked = mostTelling(discussions, LEAST_REPLIES).slice(0, DISCUSSED);
       const [files, , ...replies] = await Promise.all([
         base && head && base !== head ? attempt("which files the commits changed", ask(`${repository}/compare/${base}...${head}`, signal, { patch: true }).then((reply) => typeof reply?.value === "string" ? readPatches(reply.value) : null), null) : null,
         // A comparison leaves out what it starts from, and the first commit is where everything began.
@@ -166,12 +167,6 @@ function gapsOf({ latest, first, total, complete, hasFiles, activity, discussion
   if (limited.length) gaps.push(`GitHub's limit for this hour was used up before it could be asked for ${list(limited)}.`);
   if (failed.length) gaps.push(`GitHub did not answer when it was asked for ${list(failed)}.`);
   return gaps;
-}
-
-/** Discussions that settled something: finished, talked over by more than two or three people, and not so long that no page of replies could show it. */
-function mostTelling(discussions: readonly HistoryDiscussion[]): HistoryDiscussion[] {
-  const worth = ({ kind, state, comments, support, body }: HistoryDiscussion) => (state === "merged" ? 3 : kind === "issue" && state === "closed" ? 1.5 : 0) * Math.log2(1 + Math.min(comments, 80)) + Math.log2(1 + support) + Math.min(1.5, body.length / 800);
-  return discussions.filter(({ state, comments }) => state !== "open" && comments >= 6).sort((a, b) => worth(b) - worth(a) || Number(a.number) - Number(b.number));
 }
 
 function releasesIn(reply: GitHubReply | null): HistoryRelease[] {

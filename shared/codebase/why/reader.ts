@@ -6,6 +6,7 @@
  * is called.
  */
 import { checkpointIds, ENTIRE_SETTINGS, readSessions, recordsHome, type AskedSession, type CheckpointPlace, type ReadRecordFile } from "../entire.js";
+import type { LocatedRepo } from "../forge.js";
 import { createGitHubAsk, gitHubCommit, gitHubDiscussion, notUnderstood, type GitHubCommit } from "../github-history.js";
 import { createGitHubSource } from "../github.js";
 import { ask, encodePath, isObject, once, type FetchLike } from "../http.js";
@@ -13,7 +14,8 @@ import { isMissing } from "../servers.js";
 import { isSafeRepoPath, RepoSourceError, type RepoChange } from "../source.js";
 import { numbersIn, readMessage } from "../story/messages.js";
 import type { HistoryCommit, HistoryDiscussion } from "../story-types.js";
-import type { RepoIdentity } from "../types.js";
+import { createRadicleWhyReader } from "./radicle.js";
+import { createTangledWhyReader } from "./tangled.js";
 
 /** A commit, with the one it was made on top of. */
 export type WhyCommit = GitHubCommit;
@@ -73,9 +75,13 @@ export interface WhyReaderOptions {
 /** `FetchLike` that can also ask for the size of a file alone. */
 export type FetchFile = FetchLike;
 
-/** A reader for a repository, or null when its forge cannot say what changed one file. */
-export function createWhyReader(repo: Pick<RepoIdentity, "kind" | "owner" | "name">, options: WhyReaderOptions = {}): WhyReader | null {
-  return repo.kind === "github" && repo.owner !== null ? createGitHubWhyReader({ owner: repo.owner, repo: repo.name }, options) : null;
+/** A reader for a repository, or null when it is on no forge that could be asked. */
+export function createWhyReader({ kind, owner, name, id, host }: Pick<LocatedRepo, "kind" | "owner" | "name" | "id" | "host">, { token, ...options }: WhyReaderOptions = {}): WhyReader | null {
+  if (kind === "github" && owner !== null) return createGitHubWhyReader({ owner, repo: name }, { ...options, ...(token ? { token } : {}) });
+  // The token is GitHub's and goes nowhere else.
+  if (kind === "tangled" && id !== undefined) return createTangledWhyReader({ id, name: owner === null ? name : `${owner}/${name}` }, options);
+  if (kind === "radicle" && id !== undefined) return createRadicleWhyReader({ id, name, ...(host ? { host } : {}) }, options);
+  return null;
 }
 
 /** Commits of one change whose records are looked at. Each takes a few small files. */

@@ -18,7 +18,7 @@ const meta = {
 	decorators: [(Story) => <div className={stageClass}><Story /></div>],
 	args: {
 		url: "https://tavus.daily.co/storybook-preview?t=not-a-real-token",
-		title: "KeatingBot interactive video conversation",
+		title: "Keating Bot interactive video conversation",
 		onEvent: fn(),
 		onControlsChange: fn(),
 		connect: false,

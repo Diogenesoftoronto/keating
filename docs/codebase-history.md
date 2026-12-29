@@ -79,6 +79,8 @@ Earlier versions of a file, for finding out who wrote a line, and recorded sessi
 
 Keating looks for an earlier name every time, because the words of a commit do not tell. In those nine projects, one move in seven is in a commit that says nothing of moving or renaming.
 
+Tangled counts nothing. The same answers take about as many questions there, and the earlier versions of a file come from its API. How the words are found on each forge is in [Codebases on GitHub, Tangled and Radicle](codebase-forges.md#the-note-beside-a-file).
+
 What was read is kept on the device with the repository, so that it is not asked for again, and it is deleted with it. Only what is said about an open pull request is read anew on each visit, because it can still change.
 
 ## On the command line
@@ -141,7 +143,8 @@ shares its records, this brings the latest here:
 
 ## What does not work
 
-- **Other forges in the browser.** Keating can ask only GitHub so far which changes a file has seen. On Tangled and Radicle there is no note beside the code, and a review quotes what its author wrote, without the issue or the request. The command line works for any repository.
+- **Radicle in the browser.** Keating cannot ask it yet which changes a file has seen. There is no note beside the code, and a review quotes what its author wrote, without the issue or the request. The command line works for any repository.
+- **Recorded sessions on other forges.** In the browser, Keating looks for what was asked for only on GitHub.
 - **Moves that git does not see.** A file is followed where git recognises it under its old name, which it does when at least half of the text stayed the same. A file that was taken out of another one, which is still there, counts as new.
 - **Lines are sometimes given to the wrong change.** A browser has no `git blame`, so Keating compares earlier versions of the file ([`lines.ts`](../shared/codebase/why/lines.ts)). For ripgrep, click and express it named the same change as `git blame -w -M` for 97, 94 and 90 of 100 lines. The command line uses `git blame` itself.
 - **A function with a new name counts as new.** The answer then begins with the change that renamed it. What its lines were part of before is told under "Some of its lines are older than that".
@@ -155,6 +158,7 @@ shares its records, this brings the latest here:
 | [`shared/codebase/entire.ts`](../shared/codebase/entire.ts) | Finds a commit's records and reads them (`checkpointIds`, `readSessions`) |
 | [`shared/codebase/github-history.ts`](../shared/codebase/github-history.ts) | Asks GitHub, and checks what it answers |
 | [`shared/codebase/why/reader.ts`](../shared/codebase/why/reader.ts) | `WhyReader`: the changes to a file, what it was called before, an earlier version of it, what was said about a change, and what was asked for |
+| [`shared/codebase/why/tangled.ts`](../shared/codebase/why/tangled.ts) | The same for a repository on Tangled |
 | [`shared/codebase/why/lines.ts`](../shared/codebase/why/lines.ts) | `traceLines`: the changes that wrote some lines, and the one that a function came with |
 | [`shared/codebase/why/declaration.ts`](../shared/codebase/why/declaration.ts) | `declaredAt`: what some lines declare, and whether an earlier version of the file declares it too |
 | [`shared/codebase/why/changes.ts`](../shared/codebase/why/changes.ts) | `whyChange`, `whyReview` and `whatWasSaid`: who said what about a change, in order |

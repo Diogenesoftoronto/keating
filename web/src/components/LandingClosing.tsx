@@ -6,7 +6,7 @@ import { KeatingGlyph } from "../design-system/glyphs";
 export function LandingClosing() {
   const posthog = usePostHog();
   return <section className="lp-close k-halftone" aria-labelledby="landing-closing-title">
-    <KeatingBot variant="body" state="clapping" size={120} label=""/>
+    <KeatingBot variant="body" state="clapping" size={92} label=""/>
     <h2 id="landing-closing-title" data-landing-section="closing">Ready to think<br/>for yourself?</h2>
     <div className="lp-cta">
       <AppLink to="/chat" className="k-button k-primary" data-glyph-surface="inverse" onClick={() => posthog?.capture("start_session_clicked", { source: "landing_closing" })}>Start a session <KeatingGlyph name="right" size={14}/></AppLink>

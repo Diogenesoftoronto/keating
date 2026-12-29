@@ -35,7 +35,7 @@ const INDEX: OpenPaperIndex = {
 		pdf: { url: "https://arxiv.org/pdf/2601.00001v1", bytes: PDF.length, sha256: SHA }, pages: 15, words: 6000, level: 2, before: [], after: ["Say what it is about"], code: [], questions: 1,
 	}],
 };
-const OUTLINE: PaperOutline = { version: 1, slug: "example-2026", sections: [{ title: "Abstract", page: 1, says: "Says what the paper adds." }], terms: [], figures: [] };
+const OUTLINE: PaperOutline = { version: 1, slug: "example-2026", about: { who: "One person, on their own.", why: "To say what the tool is for." }, sections: [{ title: "Abstract", page: 1, says: "Says what the paper adds." }], terms: [], figures: [] };
 const BANK: PaperQuestions = { version: 1, slug: "example-2026", questions: [QUESTION] };
 
 /** Serves the bundled file and the small index. Anything else is a request the test did not expect. */

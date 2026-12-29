@@ -334,7 +334,7 @@ export function Usage() {
 	return (
 		<div className={cx("retro-layout", "retro-page", styles.page)}>
 			<Suspense fallback={
-				<LearningShell current="activity"><Loading size="page" label="Loading usage..."/></LearningShell>
+				<LearningShell current="activity"><Loading size="page" label="Loading usage…"/></LearningShell>
 			}>
 				<UsageContent />
 			</Suspense>

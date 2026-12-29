@@ -1,15 +1,17 @@
 import { describe, expect, test } from "bun:test";
-import { TextRenderable } from "@opentui/core";
+import { TextAttributes, TextRenderable } from "@opentui/core";
 import { createTestRenderer } from "@opentui/core/testing";
 import { createTuiDialogs, type SelectPresentationOptions } from "../src/tui/host/dialogs.js";
 import { applyKeySuppression, applyTuiEffects, type TuiEffectHandlers } from "../src/tui/host/effects.js";
 import type { TuiFocusArea, TuiInteractionEffect } from "../src/tui/host/interaction.js";
 import { createTuiShell } from "../src/tui/host/shell.js";
+import { createHostSurface } from "../src/tui/host/surface.js";
 import { ASCII_BORDER_CHARS, createTuiTheme } from "../src/tui/host/theme.js";
 import { applyVimEdit, type VimEditableInput } from "../src/tui/host/vim-edit.js";
 import { MotionScheduler } from "../src/tui/motion/scheduler.js";
 import { createTuiPresentationProfile, type TuiPresentationProfile } from "../src/tui/terminal-profile.js";
 import { HandClock } from "./tui-hand-clock.js";
+import { createFlowHarness } from "./tui-host-harness.js";
 
 const profile = createTuiPresentationProfile({ NO_COLOR: "1", TERM: "xterm" });
 const still = () => new MotionScheduler({ moving: false });
@@ -349,6 +351,24 @@ describe("createTuiDialogs", () => {
     expect(await pending).toBe("close");
   }));
 
+  test("several choices are marked and taken back in place, and it closes only once something is chosen", () => using({}, async ({ dialogs, screen, press }) => {
+    const { ctx, state, destroy } = await createFlowHarness();
+    try {
+      const pending = createHostSurface({ state, view: ctx.view, dialogs }).presentChoices("Question 1 of 2\nWhich have horns?", ["a · A sheep", "b · A hen", "c · A goat"]);
+      const rows = async () => (await screen()).split("\n").flatMap((line) => /│\s+((?:● )?(?:[abc]  \S.*?|Done.*?))\s*│/.exec(line)?.[1] ?? []);
+      expect(await rows()).toEqual(["a  A sheep", "b  A hen", "c  A goat", expect.stringMatching(/^Done +choose at least one$/)]);
+      await press("d");
+      expect(dialogs.isOpen()).toBe(true);
+      for (const key of ["c", "b", "a", "b"]) await press(key);
+      expect(await rows()).toEqual(["● a  A sheep", "b  A hen", "● c  A goat", expect.stringMatching(/^Done +2 chosen$/)]);
+      await press("d");
+      // In the order they were given, not in the one they were marked in.
+      expect(await pending).toEqual(["a · A sheep", "c · A goat"]);
+    } finally {
+      await destroy();
+    }
+  }));
+
   test("a panel that cannot deal with a choice closes and says why", () => using({}, async ({ dialogs, press, open }) => {
     const pending = dialogs.presentSelect("Settings", ["retry", "close"], { keepOpen: async () => { throw new Error("Pi went away"); } });
     pending.catch(() => {});
@@ -479,6 +499,19 @@ describe("createTuiDialogs", () => {
     setup.mockInput.pressEnter();
     await setup.flush();
     expect(await pending).toBe("one\ntwo\nthree\nfour");
+  }));
+
+  test("what to keep to while writing stands under the question, and is quieter than it", () => using({ size: { width: 80, height: 24 } }, async ({ setup, dialogs, screen }) => {
+    const pending = dialogs.presentTextInput("Question 2 of 3\nBayes turns a ___ into a ___", undefined, undefined, { breaks: "keep", message: "Write one line for each of the 2 blanks." });
+    const lines = (await screen()).split("\n");
+    const at = (words: string) => lines.findIndex((line) => line.includes(words));
+    expect(at("Write one line")).toBe(at("Bayes turns") + 2);
+    expect(at("Write here…")).toBe(at("Write one line") + 2);
+    const styles = new Map(setup.captureSpans().lines.flatMap(({ spans }) => spans.map(({ text, attributes }) => [text.trim(), attributes] as const)));
+    expect(styles.get("Bayes turns a ___ into a ___")! & TextAttributes.BOLD).toBe(TextAttributes.BOLD);
+    expect(styles.get("Write one line for each of the 2 blanks.")! & TextAttributes.BOLD).toBe(0);
+    dialogs.cancel();
+    await pending;
   }));
 
   test.each([[60, 24], [80, 24], [120, 40], [60, 12]])("whatever is written into it, a text dialog keeps its frame at %i by %i", (width, height) => using({ size: { width, height } }, async ({ setup, dialogs, screen }) => {

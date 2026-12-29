@@ -24,6 +24,8 @@ function workspace() {
     "node:fs/promises": fs,
     "node:fs": { realpathSync: (path: string) => path },
     "node:path": posix,
+    "node:os": { hostname: () => "workspace" },
+    "node:timers/promises": { setTimeout: async () => {} },
     "node:async_hooks": { AsyncLocalStorage },
   };
   const context = createContext({ crypto: webcrypto, structuredClone, TextEncoder, TextDecoder, Buffer, Error,

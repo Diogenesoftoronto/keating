@@ -1,4 +1,4 @@
-import { lessonOfStop } from "../../../../../shared/codebase/index.js";
+import { lessonOfStop, studyTime } from "../../../../../shared/codebase/index.js";
 import { KeatingGlyph } from "../../../design-system/glyphs";
 import { Button, Card, EmptyState, Eyebrow } from "../../../design-system/kit";
 import type { UnitStanding } from "../../../keating/codebase/course-progress";
@@ -8,7 +8,7 @@ import { plural } from "../labels";
 import { useNext } from "./NextStep";
 import { useArrival } from "./Step";
 import { useStudy } from "./study";
-import { duration, minutesOf, unitWords } from "./words";
+import { unitWords } from "./words";
 
 /** The one thing to do now, so that nobody has to choose from a list. */
 function NextCard() {
@@ -28,7 +28,7 @@ function UnitRow({ standing, position }: { standing: UnitStanding; position: num
 		<span className="cb-stop-n">{shownAt !== undefined ? <KeatingGlyph name="check" size={12} label="Shown" /> : position}</span>
 		<div><button type="button" className="cc-unit-title" onClick={() => go({ unit: unit.id })}><CodeSpans text={unit.title} /></button>
 			<p>You will be able to <CodeSpans text={unit.outcome} />.</p>
-			<small>{duration(minutesOf(unit))} · {unitWords(standing, now)}{shownAt === undefined && !open && <> · <button type="button" className="cb-link" onClick={() => go({ check: unit.id })}>Take its checkpoint now<span className="k-sr">: {withoutCodeSpans(unit.title)}</span></button></>}</small></div>
+			<small>{studyTime(unit)} · {unitWords(standing, now)}{shownAt === undefined && !open && <> · <button type="button" className="cb-link" onClick={() => go({ check: unit.id })}>Take its checkpoint now<span className="k-sr">: {withoutCodeSpans(unit.title)}</span></button></>}</small></div>
 	</li>;
 }
 
@@ -52,7 +52,7 @@ export function CourseOverview() {
 		<AlsoWorthReading />
 	</article>;
 	return <article ref={page} tabIndex={-1} className="cc-page" aria-label="The course">
-		<header><Eyebrow>A course in {plural(course.units.length, "unit")} · {duration(minutesOf(...course.units))}</Eyebrow>
+		<header><Eyebrow>A course in {plural(course.units.length, "unit")} · {studyTime(...course.units)}</Eyebrow>
 			<h2><CodeSpans text={course.title} /></h2>
 			<p className="cb-lede"><CodeSpans text={course.promise} /></p></header>
 		<NextCard />

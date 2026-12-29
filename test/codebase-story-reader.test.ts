@@ -6,11 +6,13 @@ const SHA = "a".repeat(40);
 const REPO: RepoIdentity = { kind: "github", owner: "acme", name: "serve", sha: SHA, subpath: "", committedAt: null };
 const LIMIT = "https://api.github.com/rate_limit";
 const RID = "rad:z6QuhJTtgFCZGyQZhRMZmZKJ3SVG";
+const DID = "did:plc:fpp3tb3sxtikwyfxt3pi7gdl";
 
 describe("the reader for a repository's past", () => {
   test("is there for a repository on a forge, and says whether its questions are counted", () => {
     expect(createHistoryReader(REPO)).toMatchObject({ name: "GitHub", cost: 10 });
     expect(createHistoryReader({ ...REPO, kind: "radicle", owner: null, id: RID })).toMatchObject({ name: "Radicle", cost: 0 });
+    expect(createHistoryReader({ ...REPO, kind: "tangled", id: DID })).toMatchObject({ name: "Tangled", cost: 0 });
     expect(createHistoryReader({ ...REPO, kind: "local", owner: null })).toBeNull();
   });
 
@@ -19,6 +21,8 @@ describe("the reader for a repository's past", () => {
     const fetch: FetchLike = async (url, init) => { asked.push({ url, init }); return new Response("", { status: 404 }); };
     await createHistoryReader({ ...REPO, kind: "radicle", owner: null, id: RID, host: "seed.example.org" }, { fetch, token: "secret" })!.read().catch(() => undefined);
     expect(asked[0]!.url).toBe(`https://seed.example.org/api/v1/repos/${RID}`);
+    await createHistoryReader({ ...REPO, kind: "tangled", id: DID }, { fetch, token: "secret" })!.read().catch(() => undefined);
+    expect(asked.some(({ url }) => url.startsWith("https://api.tangled.org/"))).toBe(true);
     expect(JSON.stringify(asked)).not.toContain("secret");
   });
 
