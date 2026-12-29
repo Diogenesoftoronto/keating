@@ -7,7 +7,7 @@
  * only when the API cannot answer.
  */
 import { readArchive } from "./archive.js";
-import { changedFiles, newFile, readUnifiedDiff } from "./diff.js";
+import { changedFiles, newFile, readUnifiedDiff } from "./forge-diff.js";
 import { ask, isObject, isoTime, once, readBytes, textOf, type FetchLike, type FetchResponse, type Json } from "./http.js";
 import { isCommitName, isDid, isGitHubRepoName, isGitRefName, isPublicHost, isTangledHandle, tangledUrl } from "./ref.js";
 import { atMost, commitId, createArchiveSource, FILES_AT_ONCE, inTurn, isMissing, type Server } from "./servers.js";

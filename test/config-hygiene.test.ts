@@ -274,6 +274,13 @@ const ALLOWLIST: readonly [file: string, literal: string, reason: string][] = [
   ["web/src/keating/judgement/active-work-host.ts", "image", "UI document node type kept as a presentation snapshot; not an upstream inference model choice."],
   ["web/src/keating/session-materials.ts", "image", "Session material kind (UI document node type); not an upstream inference model choice."],
   ["src/tui/host/interaction.ts", "default", "Keyboard event suppression protocol discriminator; not an upstream inference model identity."],
+  ["shared/codebase/analyse/script.ts", "default", "Name of a module's default export, or the keyword; not an upstream inference model choice."],
+  ["shared/codebase/lex.ts", "default", "Name of a module's default export, or the keyword; not an upstream inference model choice."],
+  ["shared/codebase/link.ts", "default", "Name of a module's default export, or the keyword; not an upstream inference model choice."],
+  ["shared/codebase/project.ts", "default", "Name of a module's default export, or the keyword; not an upstream inference model choice."],
+  ["shared/codebase/resolve.ts", "default", "Name of a module's default export, or the keyword; not an upstream inference model choice."],
+  ["shared/codebase/resolve.ts", "o3", "End of a Python package name in the list of modules; not a model."],
+  ["shared/codebase/resolve.ts", "o646", "End of the C++ header name ciso646; not a model."],
 ];
 const allowed = new Set(ALLOWLIST.map(([file, literal]) => `${file}\0${literal}`));
 

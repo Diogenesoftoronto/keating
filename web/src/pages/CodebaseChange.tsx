@@ -11,6 +11,7 @@ import { ago, plural } from "../components/codebase/labels";
 import { FailurePage, OpeningPage } from "../components/codebase/Opening";
 import { Panes } from "../components/codebase/Panes";
 import { PracticeRoundView, type PracticeRound } from "../components/codebase/PracticeView";
+import { CodeSpans } from "../components/lesson/CodeSpans";
 import { AppBar, Button, Chip } from "../design-system/kit";
 import { useMediaQuery } from "../hooks/use-media-query";
 import { useSeo } from "../hooks/useSeo";
@@ -36,7 +37,7 @@ function About({ reviewed, begin, watch }: { reviewed: ReviewedChange; begin(): 
 			<p className="cb-byline">{asSentence(changeName(repo.kind, change))}{change.author && ` by ${change.author}`}{change.date && `, ${ago(change.date)}`}{change.state && <Chip>{STATE[change.state]}</Chip>}</p>
 			<h2>{change.title}</h2>
 			{revision && <p className="cb-faint">Revision {revision.number} of {revision.of}{revision.author && ` from ${revision.author}`}, {change.state === "merged" ? "the one that was merged" : revision.number === revision.of ? "the latest" : "the latest that changes anything"}.</p>}
-			<p className="cb-lede">{walkthrough.summary}</p>
+			<p className="cb-lede"><CodeSpans text={walkthrough.summary} /></p>
 			<div className="cb-actions">{walkthrough.steps.length > 0 && <><Button variant="primary" glyph="right" onClick={begin}>Walk through it</Button><Button glyph="play" onClick={watch}>Watch it</Button></>}<span className="cb-faint">{plural(walkthrough.steps.length, "step")} · {plural(change.files.length, "file")} · <span className="cb-added">+{added.toLocaleString()}</span> <span className="cb-removed">−{removed.toLocaleString()}</span></span></div>
 		</header>
 		{change.body && <section><h3>What the author wrote</h3><p className="cb-author-words">{change.body}</p></section>}

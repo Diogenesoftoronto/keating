@@ -25,6 +25,7 @@ export * from "./course-types.js";
 export {
   arrowKey, courseLessons, courseProblems, givesAway, gradeArrange, gradeImpact, gradeWire, isChecked, lessonOfStop, minutesFor, overlaps, restsOn, shows, unitActivities, validateCodebaseCourse, type LineRange,
 } from "./course-check.js";
+export { courseChange, worthPredicting } from "./course-change.js";
 export { withReasons, withUnits } from "./course-story.js";
 
 export interface BuildCourseOptions {

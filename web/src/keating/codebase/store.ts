@@ -1,4 +1,4 @@
-import type { ChangeWalkthrough, CodebaseIndex, CodebaseStory, CodebaseTour, LocatedRepo, QuestionBank, RepoIdentity } from "../../../../shared/codebase/index.js";
+import type { ChangeWalkthrough, CodebaseCourse, CodebaseIndex, CodebaseStory, CodebaseTour, LocatedRepo, QuestionBank, RepoIdentity } from "../../../../shared/codebase/index.js";
 import type { CodebaseProgress } from "./progress";
 
 /**
@@ -24,6 +24,8 @@ export interface CodebaseDocuments {
 	index: CodebaseIndex;
 	tour: CodebaseTour;
 	questions: QuestionBank;
+	/** Absent in copies kept before there were courses, and in prepared ones that came without. It can be made from the rest. */
+	course?: CodebaseCourse;
 	/** What each update changed since the learner first opened the repository, newest first. */
 	updates: ChangeWalkthrough[];
 	/** Git blob ids by path, so an update downloads only the files that changed. */

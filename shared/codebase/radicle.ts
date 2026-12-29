@@ -6,7 +6,7 @@
  * client reads.
  */
 import { readArchive } from "./archive.js";
-import { changedFiles } from "./diff.js";
+import { changedFiles } from "./forge-diff.js";
 import { ask, encodePath, isObject, isoTime, readBytes, textOf, type FetchLike, type FetchResponse, type Json } from "./http.js";
 import { isCommitName, isGitRefName, isPublicHost, isRadicleId, radicleUrl } from "./ref.js";
 import { atMost, commitId, createArchiveSource, FILES_AT_ONCE, inTurn, isMissing, type Server } from "./servers.js";
