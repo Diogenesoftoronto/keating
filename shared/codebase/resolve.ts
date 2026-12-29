@@ -108,6 +108,7 @@ export function createResolver(input: ResolverInput): Resolver {
     if (same) same.push(path); else byName.set(name, [path]);
     if (path.endsWith(".go") && !path.endsWith("_test.go")) { const dir = directoryOf(path); const files = goFiles.get(dir); if (files) files.push(path); else goFiles.set(dir, [path]); }
   }
+  const settingsNames = [...byName.keys()].filter((name) => /^tsconfig(?:[.-][\w-]+)*\.json$/.test(name));
   const endingWith = (tail: string): string[] => (byName.get(baseName(tail)) ?? []).filter((path) => path === tail || path.endsWith(`/${tail}`));
 
   const npmByDir = new Map<string, Manifest>();
@@ -137,12 +138,29 @@ export function createResolver(input: ResolverInput): Resolver {
     return null;
   };
 
+  /** Which folder of a package holds the sources of which compiled one, as its compiler settings say. */
+  const compiled = new Map<string, Array<{ out: string; root: string }>>();
+  const compiledIn = (directory: string): Array<{ out: string; root: string }> => {
+    const known = compiled.get(directory);
+    if (known) return known;
+    const found = settingsNames.flatMap((name) => {
+      const json = parseLooseJson(read(joinPath(directory, name)!) ?? "null") as { include?: unknown; compilerOptions?: { outDir?: unknown; rootDir?: unknown } } | null;
+      const { outDir, rootDir } = json?.compilerOptions ?? {};
+      const root = typeof rootDir === "string" ? rootDir : Array.isArray(json?.include) && json.include.length === 1 && typeof json.include[0] === "string" ? json.include[0].replace(/\/?\*.*$/, "") : null;
+      const [out, from] = [outDir, root].map((path) => typeof path === "string" ? joinPath("", path) : null);
+      return out && from ? [{ out, root: from }] : [];
+    });
+    compiled.set(directory, found);
+    return found;
+  };
+
   /** Build output is rarely committed, so `dist/x.js` is looked for where its source would be. */
   const declaredFile = (manifest: Manifest, target: string): string | null => {
     const tail = joinPath("", target);
     if (tail === null) return null;
-    const flat = tail.replace(/^(?:\.?dist|build|out|lib|esm|cjs|es|output|umd)\/(?:(?:esm|cjs|es|mjs|types|node|browser|umd|src)\/)*/, "");
-    for (const candidate of new Set([tail, ...(flat !== tail ? [`src/${flat}`, flat, `lib/${flat}`, `source/${flat}`] : [])])) {
+    const flat = tail.replace(/^(?:\.?dist|distribution|build|out|lib|esm|cjs|es|output|umd)\/(?:(?:esm|cjs|es|mjs|types|node|browser|umd|src)\/)*/, "");
+    const said = compiledIn(manifest.dir).filter(({ out }) => tail.startsWith(`${out}/`)).map(({ out, root }) => `${root}${tail.slice(out.length)}`);
+    for (const candidate of new Set([tail, ...said, ...(flat !== tail ? [`src/${flat}`, flat, `lib/${flat}`, `source/${flat}`] : [])])) {
       const bare = candidate.replace(/\.d\.([cm]?)ts$/, ".$1js").replace(/\.(?:min|umd|prod|production|development)\.js$/, ".js");
       const found = scriptFile(joinPath(manifest.dir, bare) ?? "", bare !== "");
       if (found) return found;

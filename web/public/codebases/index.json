@@ -1,0 +1,316 @@
+{
+  "schemaVersion": 1,
+  "builtAt": "2026-12-29T21:24:50.293Z",
+  "repositories": [
+    {
+      "owner": "karpathy",
+      "name": "micrograd",
+      "license": "MIT",
+      "reason": "Backpropagation in about a hundred lines of Python, with a small neural network library on top.",
+      "teaches": [
+        "Automatic differentiation",
+        "Operator overloading",
+        "Neural networks"
+      ],
+      "description": "A tiny scalar-valued autograd engine and a neural net library on top of it with PyTorch-like API",
+      "sha": "7bc720e951fe422b8f8814aa5aa1b64121d26b4c",
+      "committedAt": "2026-08-03T04:04:01Z",
+      "defaultBranch": "master",
+      "languages": [
+        {
+          "language": "python",
+          "files": 4,
+          "lines": 222
+        }
+      ],
+      "files": 8,
+      "lines": 222,
+      "modules": 3,
+      "stops": 9,
+      "questions": 20
+    },
+    {
+      "owner": "antirez",
+      "name": "kilo",
+      "license": "BSD-2-Clause",
+      "reason": "A whole text editor in one C file, with no library between it and the terminal.",
+      "teaches": [
+        "Terminal raw mode",
+        "Escape sequences",
+        "Syntax highlighting"
+      ],
+      "description": "A text editor in less than 1000 LOC with syntax highlight and search.",
+      "sha": "323d93b29bd89a2cb446de90c4ed4fea1764176e",
+      "committedAt": "2025-01-04T17:31:29Z",
+      "defaultBranch": "master",
+      "languages": [
+        {
+          "language": "c",
+          "files": 1,
+          "lines": 1308
+        }
+      ],
+      "files": 6,
+      "lines": 1308,
+      "modules": 1,
+      "stops": 11,
+      "questions": 40
+    },
+    {
+      "owner": "sindresorhus",
+      "name": "ky",
+      "license": "MIT",
+      "reason": "Shows what it takes to put a kinder interface on something the browser already does.",
+      "teaches": [
+        "Wrapping a platform API",
+        "Retries and timeouts",
+        "Hooks"
+      ],
+      "description": "🌳 Tiny & elegant JavaScript HTTP client based on the Fetch API",
+      "sha": "1feef4d0774c3704a5bf1e36f3c9f4e10367b72a",
+      "committedAt": "2026-12-09T21:29:44Z",
+      "defaultBranch": "main",
+      "languages": [
+        {
+          "language": "typescript",
+          "files": 99,
+          "lines": 36777
+        }
+      ],
+      "files": 113,
+      "lines": 36777,
+      "modules": 8,
+      "stops": 15,
+      "questions": 90
+    },
+    {
+      "kind": "tangled",
+      "id": "did:plc:fpp3tb3sxtikwyfxt3pi7gdl",
+      "owner": "bomb.sh",
+      "name": "args",
+      "license": "MIT",
+      "reason": "One function turns a command line into an object, and the types know its shape beforehand.",
+      "teaches": [
+        "Parsing command-line flags",
+        "Turning text into values",
+        "Programming with types"
+      ],
+      "description": "[READ-ONLY] Mirror of https://github.com/bombshell-dev/args. <1kB CLI flag parser",
+      "sha": "0db73d473f4eb4a0464872103641335daad5d85c",
+      "committedAt": "2026-11-16T16:38:13Z",
+      "defaultBranch": "main",
+      "languages": [
+        {
+          "language": "typescript",
+          "files": 3,
+          "lines": 727
+        },
+        {
+          "language": "javascript",
+          "files": 1,
+          "lines": 18
+        }
+      ],
+      "files": 16,
+      "lines": 745,
+      "modules": 4,
+      "stops": 9,
+      "questions": 40
+    },
+    {
+      "kind": "tangled",
+      "id": "did:plc:d6yl2ckcddohm5vawjrz6n6a",
+      "owner": "tangled.org",
+      "name": "sdk-ts",
+      "license": "MIT",
+      "reason": "A client for a web service whose calls hand back their failures, so the types list what can go wrong.",
+      "teaches": [
+        "Errors as values",
+        "Branded types",
+        "Retrying politely"
+      ],
+      "description": "Typescript SDK for Tangled",
+      "sha": "5b968c8cb1ca4fe62c3e47c8e8bdd46ca733cc02",
+      "committedAt": "2026-12-21T21:04:39Z",
+      "defaultBranch": "main",
+      "languages": [
+        {
+          "language": "typescript",
+          "files": 240,
+          "lines": 30254
+        },
+        {
+          "language": "svelte",
+          "files": 52,
+          "lines": 4044
+        },
+        {
+          "language": "css",
+          "files": 3,
+          "lines": 1280
+        },
+        {
+          "language": "html",
+          "files": 1,
+          "lines": 12
+        }
+      ],
+      "files": 399,
+      "lines": 35590,
+      "modules": 21,
+      "stops": 18,
+      "questions": 120
+    },
+    {
+      "kind": "tangled",
+      "id": "did:plc:5b2kxhfjohcb5h53sil4deie",
+      "owner": "permadeath.com",
+      "name": "gnome-shell-extension-tangled-reviewer",
+      "license": "MIT",
+      "reason": "The part that decides never touches the network: it takes a message and answers with what to do next.",
+      "teaches": [
+        "State machines",
+        "Keeping side effects apart",
+        "Messages between processes"
+      ],
+      "description": "Gnome toolbar for Tangled code review.",
+      "sha": "4a435d6cbcefde778ee0563e25938a3428ee667b",
+      "committedAt": "2026-12-20T19:49:12Z",
+      "defaultBranch": "main",
+      "languages": [
+        {
+          "language": "javascript",
+          "files": 64,
+          "lines": 12771
+        },
+        {
+          "language": "json",
+          "files": 6,
+          "lines": 1198
+        },
+        {
+          "language": "shell",
+          "files": 6,
+          "lines": 1084
+        },
+        {
+          "language": "typescript",
+          "files": 8,
+          "lines": 464
+        }
+      ],
+      "files": 105,
+      "lines": 15927,
+      "modules": 10,
+      "stops": 15,
+      "questions": 90
+    },
+    {
+      "kind": "radicle",
+      "id": "rad:z3wj3YmZmrYJkLY9GwgdpiMD7YUQ",
+      "owner": null,
+      "name": "koan",
+      "license": "MIT",
+      "reason": "A small language you can follow all the way, from the text of a program to its answer.",
+      "teaches": [
+        "Lexing",
+        "Operator precedence",
+        "Walking a syntax tree"
+      ],
+      "description": "A simple language designed to evade reason",
+      "sha": "363973c825686e3f8d9a0f2ed36a015fa40dcde8",
+      "committedAt": "2025-03-01T18:44:07Z",
+      "defaultBranch": "main",
+      "languages": [
+        {
+          "language": "rust",
+          "files": 13,
+          "lines": 2470
+        }
+      ],
+      "files": 20,
+      "lines": 2470,
+      "modules": 3,
+      "stops": 11,
+      "questions": 60
+    },
+    {
+      "kind": "radicle",
+      "id": "rad:zwTxygwuz5LDGBq255RA2CbNGrz8",
+      "owner": null,
+      "name": "radicle-ci-broker",
+      "license": "Apache-2.0 OR MIT",
+      "reason": "Turns events in a repository into runs of a program, and notes the reason for each decision.",
+      "teaches": [
+        "Filtering events",
+        "Job queues",
+        "Running programs with a time limit"
+      ],
+      "description": "Radicle CI broker",
+      "sha": "8361bb4f88e330c5e48a421c094d70e76ebd7d83",
+      "committedAt": "2026-12-18T12:50:11Z",
+      "defaultBranch": "main",
+      "languages": [
+        {
+          "language": "rust",
+          "files": 44,
+          "lines": 15367
+        },
+        {
+          "language": "shell",
+          "files": 2,
+          "lines": 240
+        },
+        {
+          "language": "css",
+          "files": 1,
+          "lines": 110
+        }
+      ],
+      "files": 85,
+      "lines": 15717,
+      "modules": 8,
+      "stops": 15,
+      "questions": 90
+    },
+    {
+      "kind": "radicle",
+      "id": "rad:z39WbeupErKS8TwbDS5yU8eZSa3C",
+      "owner": null,
+      "name": "unsynn",
+      "license": "Apache-2.0 OR MIT",
+      "reason": "Large parsers are made by putting small ones together, and a failed attempt leaves no trace.",
+      "teaches": [
+        "Parser combinators",
+        "Backtracking",
+        "Generic types"
+      ],
+      "description": "(Proc-macro) parsing made easy",
+      "sha": "6ccd1360f405a2a0bc0e53e96c9cce2a33c5b6c4",
+      "committedAt": "2026-02-04T11:30:29Z",
+      "defaultBranch": "devel",
+      "languages": [
+        {
+          "language": "rust",
+          "files": 67,
+          "lines": 17372
+        },
+        {
+          "language": "shell",
+          "files": 2,
+          "lines": 365
+        },
+        {
+          "language": "toml",
+          "files": 3,
+          "lines": 33
+        }
+      ],
+      "files": 92,
+      "lines": 17770,
+      "modules": 8,
+      "stops": 15,
+      "questions": 90
+    }
+  ]
+}
