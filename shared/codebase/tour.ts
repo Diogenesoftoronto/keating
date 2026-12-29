@@ -9,8 +9,8 @@ import { readCode } from "./analyse/index.js";
 import { baseName, directoryOf } from "./classify.js";
 import { compareText, shortHash } from "./hash.js";
 import { lineAt } from "./lex.js";
-import { aboutSymbol, lower, sentenceList } from "./modules.js";
-import { fullName, isCallable, isType, parametersOf, Project, sameSymbol, spanOf, stemOf, type Declared, type Reference } from "./project.js";
+import { aboutSymbol, lower, sentenceList, tick } from "./modules.js";
+import { fullName, isCallable, isType, parametersOf, projectOf, sameSymbol, spanOf, stemOf, type Declared, type Project, type Reference } from "./project.js";
 import { CODEBASE_SCHEMA_VERSION, type CodebaseIndex, type CodebaseTour, type FileTexts, type IndexedSymbol, type IndexReference, type TourEdge, type TourStop, type TourStopKind } from "./types.js";
 import { MAX_EXCERPT_LINES, MAX_EXCERPT_TEXT } from "./validate.js";
 
@@ -34,7 +34,6 @@ interface Draft {
   from?: Draft;
 }
 
-const tick = (text: string) => `\`${text.replaceAll("`", "'")}\``;
 const plainly = (text: string) => text.toLowerCase().replace(/[^a-z0-9]+/g, " ").trim();
 const plural = (count: number, one: string, many = `${one}s`) => `${count} ${count === 1 ? one : many}`;
 /** Names that say nothing about what a function does. */
@@ -50,7 +49,7 @@ export function referenceTo(index: CodebaseIndex): IndexReference {
 
 /** Build the tour. `files` holds the text of the files; a file without text is passed over. */
 export function buildTour(index: CodebaseIndex, files: FileTexts, options: BuildTourOptions = {}): CodebaseTour {
-  const project = new Project(index, files);
+  const project = projectOf(index, files);
   const main = index.files.map((_, at) => at).filter((at) => project.isMain(at) && index.files[at]!.code > 0);
   const code = main.reduce((sum, at) => sum + index.files[at]!.code, 0);
   const size = main.length > 300 ? 20 : main.length > 60 ? 18 : main.length > 12 ? 15 : main.length > 3 || code > 800 ? 12 : 10;

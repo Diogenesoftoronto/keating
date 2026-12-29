@@ -360,6 +360,12 @@ export interface QuestionCode {
   text: string;
 }
 
+/**
+ * A question whose answer lines of code settle. In a bug hunt the learner picks a
+ * line: there is one choice for each line that could be the wrong one, its id is
+ * `L` and the line's number in the file (`L142`), and `question.correctAnswer` is
+ * the id of the changed line. No other kind of question uses such ids.
+ */
 export interface CodebaseQuestion {
   /** Stable for the same index, seed and subject. */
   id: string;
