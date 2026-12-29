@@ -29,15 +29,16 @@ class Node {
 }
 
 /** A player on a clock the test moves, with a context that only counts. */
-function rig(settings: Partial<SoundSettings> = {}, { missing = () => false, random = 0.5 }: { missing?: (file: string) => boolean; random?: number } = {}) {
+function rig(settings: Partial<SoundSettings> = {}, { missing = () => false, allowed = () => true, random = 0.5 }: { missing?: (file: string) => boolean; allowed?: () => boolean; random?: number } = {}) {
 	const contexts: ReturnType<typeof createContext>[] = [], loaded: string[] = [], started: Node[] = [];
 	let now = 0, timers: { at: number; run: () => void }[] = [];
 	function createContext() {
 		const node = () => new Node();
 		const buffer = (file?: string) => ({ file, duration: 1, sampleRate: 1000, getChannelData: () => new Float32Array(1000).fill(0.5) });
 		const context = {
-			currentTime: 0, sampleRate: 1000, state: "suspended", destination: new Node(), resumed: 0,
-			resume: async () => { context.state = "running"; context.resumed++; },
+			currentTime: 0, sampleRate: 1000, state: "suspended", destination: new Node(),
+			// Safari only starts a context from inside a gesture, and until then leaves the promise pending.
+			resume: () => allowed() ? Promise.resolve().then(() => { context.state = "running"; }) : new Promise<void>(() => {}),
 			suspend: async () => { context.state = "suspended"; },
 			close: async () => { context.state = "closed"; },
 			createGain: node, createBiquadFilter: node, createDynamicsCompressor: node, createStereoPanner: node,
@@ -107,6 +108,31 @@ describe("before a gesture", () => {
 		player.unlock();
 		expect(await hear(() => player.play("quiz.correct"))).toBeGreaterThan(0);
 		expect(contexts).toHaveLength(1);
+	});
+	test("a context made outside a gesture is started by the next one, however late that comes", async () => {
+		let touching = false;
+		const { player, contexts, settle, advance, hear } = rig({}, { allowed: () => touching });
+		player.unlock();
+		await advance(30_000);
+		expect(contexts[0].state).toBe("suspended");
+		touching = true;
+		player.unlock();
+		touching = false;
+		await settle();
+		expect(await hear(() => player.play("quiz.correct"))).toBeGreaterThan(0);
+	});
+	test("a gesture that brings no cue does not keep audio awake", async () => {
+		let touching = false;
+		const { player, contexts, settle, advance } = rig({}, { allowed: () => touching });
+		player.unlock();
+		await advance(30_000);
+		touching = true;
+		player.unlock();
+		touching = false;
+		await settle();
+		expect(contexts[0].state).toBe("running");
+		await advance(30_000);
+		expect(contexts[0].state).toBe("suspended");
 	});
 	test("a muted learner never gets a context", () => {
 		const { player, contexts } = rig({ muted: true });

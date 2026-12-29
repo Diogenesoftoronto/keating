@@ -154,7 +154,8 @@ export function createSoundPlayer(host: SoundHost, initial: SoundSettings): Soun
 	}
 
 	function sleep(): void {
-		asleep = true;
+		// A context the browser has not let start yet is not asleep: the next gesture still has to start it.
+		asleep ||= rig?.context.state === "running";
 		void rig?.context.suspend().catch(() => {});
 	}
 	function sleepAfterSilence(): void {
@@ -270,9 +271,10 @@ export function createSoundPlayer(host: SoundHost, initial: SoundSettings): Soun
 			if (!rig) {
 				rig = build(host.createContext());
 				settle(0);
-				sleepAfterSilence();
 			}
-			if (rig.context.state !== "running" && !asleep) void rig.context.resume().catch(() => {});
+			if (rig.context.state === "running" || asleep) return;
+			void rig.context.resume().catch(() => {});
+			sleepAfterSilence();
 		},
 		hold(next) {
 			held = next;
