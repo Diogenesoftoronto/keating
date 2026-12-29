@@ -5,8 +5,8 @@ import type { HostEvent, HostService } from "./host.js";
 
 const DEFAULT_READY_TIMEOUT_MS = 15_000;
 const READY_INTERVAL_MS = 25;
-/** Answers without an account, so it says only that the server is up. */
-const READY_PATH = "/api/courses/session";
+/** The page the shell opens. It needs no account, unlike most of the server's API. */
+const READY_PATH = "/chat";
 /** What a shell looks for to try another port. */
 export const PORT_IN_USE = "The server's port is already in use.";
 
