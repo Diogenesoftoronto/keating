@@ -19,9 +19,9 @@ transparent, normalized head and body atlases. Final production files belong in
 The component uses stepped frame changes, authored pauses, visibility pausing,
 and reduced-motion support. Preview all states and variants using the KeatingBot
 `StopMotionGallery` Storybook story; `Frames` exposes all eight atlas cells.
-Idle adds a continuous 4.8-second weight shift beneath the authored blinks: a
-small side-to-side rock and rise-and-fall. It pauses with the sprite and is
-disabled by reduced motion or frozen-frame inspection.
+He is a rigid robot. His housing, screen, cuffs and boots never bend, stretch,
+breathe or sway, and he moves only at his joints, which turn and hold. All of
+that is in the authored frames; the component adds no motion of its own.
 
 Background extraction and frame slicing use ImageMagick, as authorized by the
 user. From the repository root, regenerate with:
@@ -44,7 +44,35 @@ animations. The route loading screen uses the dedicated loading sequence.
 Assets load on demand; animation pauses offscreen and respects reduced motion.
 The gallery was checked in Chromium on light/dark backgrounds and at 375px;
 all 42 referenced atlases loaded (walking/flip compact views reuse body sheets).
-Browser checks confirmed changing idle transforms, no mobile overflow, and zero
-idle animations under reduced motion. The actual authenticated chat still needs
+Browser checks confirmed no mobile overflow, and no animation under reduced
+motion. The actual authenticated chat still needs
 an end-to-end browser check. Focused tests and the web typecheck pass.
 These local changes have not been deployed to production.
+
+## Paint and kit
+
+A learner can paint him and dress him, and no look needs a sheet of its own. The
+browser does it from two things every sheet has:
+
+- a part map in `web/public/brand/stop-motion-v1/parts/`: which pixels are his
+  housing, his boots and his glass. The rest are never painted.
+- its rows in `web/src/components/companion/bot-rig.json`: for every frame, the
+  corners of the glass, the hatch a topper plugs into, the ball of the antenna,
+  and where the drawn eyes and mouth sit.
+
+A new or redrawn sheet needs both, and so does the flight sheet in
+`web/src/components/recess/art/`. From the repository root:
+
+```sh
+node web/scripts/bot-parts/masks.mjs --only body-idle,head-idle
+bun web/scripts/bot-parts/build.ts --only body-idle --check .keating/bot-check
+```
+
+The first command finds the parts with SAM 3.1 on fal, at about a cent a call. It
+keeps its masks in `.keating/bot-parts/`, which is not committed; a machine
+without them must ask again, about $3 for every sheet. The second writes the map
+and the rig, and draws what it measured over each frame. Look at those pictures:
+where SAM misreads a frame, the tables at the top of `build.ts` set it by hand.
+
+His kit is drawn by `web/scripts/generate-bot-kit.mjs`, with masters in
+`web/artwork/bot-kit/`.
