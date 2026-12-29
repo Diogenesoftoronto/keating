@@ -182,11 +182,13 @@ export async function deleteCodebase(key: string, options: { progress?: boolean 
 	await done;
 }
 
+/** Keeps the story of a repository that is on the shelf: it has to go when the repository goes. */
 export async function saveStory(key: string, story: CodebaseStory): Promise<void> {
 	const db = await open();
-	const transaction = db.transaction(STORIES, "readwrite");
-	transaction.objectStore(STORIES).put(story, key);
-	await finished(transaction);
+	const transaction = db.transaction([SHELF, STORIES], "readwrite");
+	const done = finished(transaction);
+	if (await settle(transaction.objectStore(SHELF).getKey(key)) !== undefined) transaction.objectStore(STORIES).put(story, key);
+	await done;
 }
 
 /** The story last put together, which can be of an earlier commit than the one on the shelf. */
@@ -198,7 +200,7 @@ export async function loadStory(key: string): Promise<CodebaseStory | undefined>
 /** A file by its path, or a change by its commit or by the name of its pull request. */
 export type HistoryRow = readonly [kind: "file" | "change", name: string, value: unknown];
 
-/** Keeps what was read about a repository's past, for one that is on the shelf: it has to go when the repository goes. */
+/** Keeps what was read about a repository's past, for one that is on the shelf. */
 export async function saveHistory(key: string, rows: readonly HistoryRow[]): Promise<void> {
 	const db = await open();
 	const transaction = db.transaction([SHELF, HISTORY], "readwrite");

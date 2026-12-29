@@ -145,7 +145,7 @@ describe("reasons for lessons", () => {
     for (const { lesson } of courseLessons(course)) for (const one of lesson.activities) {
       const answer = one.kind === "trace" ? one.steps[0]!.choices.find((choice) => choice.id === one.steps[0]!.answer)!.label : undefined;
       if (!answer) continue;
-      const spoiled = withReasons(course, told(moment("m1", [...files.keys()].slice(0, 12), { reasons: [reason({ text: `\`${answer}\` came later.` })] })));
+      const spoiled = withReasons(course, told(moment("m1", [...files.keys()].slice(0, 12), { reasons: [reason({ text: `${answer} came later.` })] })));
       expect(courseLessons(spoiled).find((other) => other.lesson.id === lesson.id)?.lesson.reason).toBeUndefined();
     }
     const everywhere = withReasons(course, told(moment("m1", [...files.keys()].filter((path) => path.startsWith("src/")).slice(0, 12))));
