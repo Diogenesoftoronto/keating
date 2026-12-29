@@ -254,6 +254,13 @@ describe("a repository of which only a part was read", () => {
   });
 });
 
+test("a README says what it is for under a heading of its own, in bold, or with a link in it", async () => {
+  const purposeOf = async (readme: string) => { const other = await index({ ...FILES, "README.md": readme }); return buildStory(other.index, other.files, history()).purpose.map(({ text }) => text).filter((text) => readme.includes(text)); };
+  expect(await purposeOf("postbox (pb)\n------------\npostbox is a small queue that sends mail for web shops.\n\n[![Build](https://example.com/b.svg)](https://example.com/b)\n")).toEqual(["postbox is a small queue that sends mail for web shops."]);
+  expect(await purposeOf("# Postbox\n\n**A small, quiet queue that sends mail for [web shops](https://example.com/shops).**\n")).toEqual(["**A small, quiet queue that sends mail for [web shops](https://example.com/shops).**"]);
+  expect(await purposeOf("# Postbox\n\n[Postbox](https://example.com) is a framework for sending mail while nobody has to wait.\n\n- [`postbox.api`](https://example.com/api), designed to provide easy access to the queue.\n")).toEqual(["[Postbox](https://example.com) is a framework for sending mail while nobody has to wait."]);
+});
+
 test("a link by reference is quoted as its words", () => {
   const document = "It runs on [WSGI], with [Jinja][] and [the toolkit][Werkzeug]. See [1], [a page](https://example.com) and `[WSGI]`.\n\n[wsgi]: https://wsgi.example\n[Jinja]: https://jinja.example\n[werkzeug]: https://w.example\n[1]: https://one.example\n";
   expect(withoutReferences(document).split("\n")[0]).toBe("It runs on WSGI, with Jinja and the toolkit. See [1], [a page](https://example.com) and `[WSGI]`.");
