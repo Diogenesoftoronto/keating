@@ -26,8 +26,11 @@ export interface People {
   all: ReadonlySet<Someone>;
 }
 
-/** What is the same about one name written in different ways. */
-const nameKey = (name: string) => name.normalize("NFKC").toLowerCase().replace(/[.,'’"`]/g, "").replace(/[\s_]+/g, " ").trim();
+/** Letters that many keyboards lack, the way their owners write them there: Pühringer is also Puehringer. */
+const SPELLED: Readonly<Record<string, string>> = { ä: "ae", ö: "oe", ü: "ue", ø: "oe", æ: "ae", å: "aa", ß: "ss", œ: "oe", ł: "l", đ: "d", ð: "d", þ: "th" };
+/** What is the same about one name written in different ways. Marks are left off only in the Latin script, because in others they make another letter. */
+const nameKey = (name: string) => name.normalize("NFKC").toLowerCase().replace(/[äöüøæåßœłđðþ]/g, (letter) => SPELLED[letter]!)
+  .normalize("NFKD").replace(/(?<=\p{Script=Latin})\p{M}+/gu, "").normalize("NFKC").replace(/[.,'’"`]/g, "").replace(/[\s_]+/g, " ").trim();
 const handleKey = (handle: string) => handle.replace(/^@/, "").toLowerCase();
 
 /** The page of an account on its forge, when it has one. */
