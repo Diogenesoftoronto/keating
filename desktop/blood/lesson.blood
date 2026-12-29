@@ -1,0 +1,363 @@
+/// A lesson: what the learner and the tutor said, and what the learner did on the cards in between. It is kept in the
+/// store that all Keating apps share, in the shape that all of them read.
+namespace keating
+
+const UNTITLED: str = "New session"
+const MAX_TITLE: u64 = 80
+const MAX_PREVIEW: u64 = 8192
+const RESPONSE_TAG: str = "keating-learner-response"
+const INTERRUPTED: str = "The response was interrupted before it finished. Retry to generate it again."
+
+@derive(Copy, Eq, Show)
+pub enum Speaker { Learner, Tutor, Tool, Other }
+
+/// One message, as it is kept and as a screen needs it.
+pub struct Message {
+    /// JSON, as it was read or written. What this app does not know stays in it.
+    raw: str,
+    from: Speaker,
+    text: str,
+    at: u64,
+    /// How a reply ended, in the words that all Keating apps use.
+    ending: str,
+    problem: str,
+    calls: Vec<ToolCall>,
+    /// What the learner did on a card, when the message is that.
+    done: Option<Submission>,
+}
+
+/// What a learner sent from a card.
+pub struct Submission {
+    title: str,
+    summary: str,
+    items: Vec<(str, str)>,
+    document: str,
+    node: str,
+    /// The answer to each question, as the contract writes it.
+    answers: std.Map<str, std.json.Value>,
+    /// Of a quiz: what the tutor's judgement of its open answers is filed under.
+    result: str,
+}
+
+/// What a tutor thinks of an open answer.
+pub struct Verdict { question: str, mark: Mark, note: str }
+
+pub struct Lesson {
+    id: str,
+    title: str,
+    created: str,
+    changed: str,
+    model: Option<Model>,
+    messages: Vec<Message>,
+    /// Everything else that is kept with it, name and JSON.
+    rest: Vec<(str, str)>,
+}
+
+/// A lesson in the list.
+pub struct LessonRow { id: str, title: str, changed: str }
+
+pub fn read_message(value: std.json.Value) -> Message {
+    let role = text_at(value, "role")
+    let from: Speaker = match role { "user" | "user-with-attachments" => .Learner, "assistant" => .Tutor, "toolResult" => .Tool, _ => .Other }
+    let text = message_text(value)
+    let calls = [ToolCall { id: text_at(part, "id"), name: text_at(part, "name"), arguments: field_of(part, "arguments").encode() } for part in parts_of(value) if text_at(part, "type") == "toolCall"]
+    Message {
+        raw: value.encode(), from, at: count_at(value, "timestamp"), ending: text_at(value, "stopReason"), problem: text_at(value, "errorMessage"), calls: calls.clone(),
+        done: if from == .Learner { read_submission(text) } else { .None }, text,
+    }
+}
+
+pub fn learner_message(text: str, at: u64) -> Message {
+    read_message(std.json.Value.parse("{\"role\":\"user\",\"content\":[{\"type\":\"text\",\"text\":${json_text(text)}}],\"timestamp\":$at}") ?? .Null)
+}
+
+/// Reads what a learner sent from a card. `.None` for words they wrote themselves.
+pub fn read_submission(text: str) -> Option<Submission> {
+    let inner = text.trim()
+    if !inner.starts_with("<$RESPONSE_TAG") || !inner.ends_with("</$RESPONSE_TAG>") { return .None }
+    let start = (try inner.find(">")).ok()? + 1
+    let end = inner.len() - "</$RESPONSE_TAG>".len()
+    if end < start { return .None }
+    let whole = (try std.json.Value.parse(inner[start..end].trim())).ok()?
+    let review = field_of(whole, "review")
+    let title = text_at(review, "title")
+    if title.is_empty() { return .None }
+    let action = field_of(field_of(whole, "payload"), "action")
+    let answers: std.Map<str, std.json.Value> = std.Map.new()
+    for name in ["responses", "answers"] {
+        let list = field_of(action, name)
+        for i in 0..list.len() {
+            if list.at_view(i) is .Some(one) { answers.insert(text_at(one, "questionId"), one.to_owned()) }
+        }
+    }
+    .Some(Submission {
+        title, summary: text_at(review, "summary"), items: each_at(review, "items", { one => (text_at(one, "label"), text_at(one, "value")) }),
+        document: text_at(action, "documentId"), node: text_at(action, "nodeId"), answers, result: text_at(action, "resultId"),
+    })
+}
+
+/// A message in words that anybody can read, as the list of lessons and the search use them.
+pub fn Message.readable(m: Message) -> str {
+    let .Some(done) = m.done else { return m.text.clone() }
+    let all: Vec<str> = [done.title.clone()]
+    if !done.summary.is_empty() { all.push(done.summary.clone()) }
+    for (label_, value) in done.items { all.push("$label_: $value") }
+    std.text.join(all, "\n")
+}
+
+/// Milliseconds since 1970 as every Keating app writes a time.
+pub fn iso_time(at: u64) -> str {
+    let when = std.time.utc(std.time.Timestamp { ns: at.to_i64() * 1_000_000 })
+    let rest = "000${at % 1000}"
+    "${std.time.format_civil(when, "%Y-%m-%dT%H:%M:%S")}.${rest[rest.len() - 3..]}Z"
+}
+
+pub fn Lesson.new(id: str, at: u64) -> Lesson {
+    Lesson { id: id.clone(), title: UNTITLED, created: iso_time(at), changed: iso_time(at), model: .None, messages: [], rest: [("parentSessionId", "null"), ("thinkingLevel", "\"off\"")] }
+}
+
+/// The fields of a kept lesson that this app writes itself.
+const OWN_FIELDS: [str; 6] = ["id", "title", "createdAt", "lastModified", "model", "messages"]
+
+/// Reads a lesson from the store.
+pub fn read_lesson(value: std.json.Value, known: Vec<Provider>) -> Option<Lesson> {
+    let .Object { keys, values } = value else { return .None }
+    let id = text_at(value, "id")
+    if id.is_empty() { return .None }
+    let rest: Vec<(str, str)> = []
+    for i in 0..keys.len() { if !one_of(keys[i], OWN_FIELDS) { rest.push((keys[i].clone(), values[i].encode())) } }
+    let model = read_model(field_of(value, "model"), known)
+    // A model that this app cannot ask still belongs to the lesson.
+    if model.is_none() && value.get_view("model") is .Some(other) { rest.push(("model", other.encode())) }
+    .Some(Lesson {
+        id, title: text_at(value, "title"), created: text_at(value, "createdAt"), changed: text_at(value, "lastModified"), model,
+        messages: each_at(value, "messages", read_message), rest,
+    })
+}
+
+/// Reads the list of lessons, which comes from the store with the newest first.
+pub fn read_rows(list: std.json.Value) -> Vec<LessonRow> {
+    let all: Vec<LessonRow> = []
+    for i in 0..list.len() {
+        let .Some(one) = list.at_view(i) else { continue }
+        // Other attempts at a reply belong to their lesson and are not one of their own.
+        if text_at(one, "id").is_empty() || is_on(one, "generatedAlternative") || is_on(one, "hiddenAlternative") { continue }
+        all.push(LessonRow { id: text_at(one, "id"), title: text_at(one, "title"), changed: text_at(one, "lastModified") })
+    }
+    all
+}
+
+/// The first `limit` units of a text, as JavaScript counts them.
+priv fn js_cut(text: str, limit: u64) -> str {
+    let units: u64 = 0
+    let out = ""
+    for char in text.chars() {
+        units += if char > 0xffff { 2 } else { 1 }
+        if units > limit { break }
+        out.push_char(char)
+    }
+    out
+}
+
+/// Adds a message. The first words of the learner name a lesson that has no name.
+pub fn Lesson.add(mut l: Lesson, move message: Message) {
+    if l.title == UNTITLED && message.from == .Learner {
+        let words = std.text.join(message.readable().split_whitespace(), " ")
+        if !words.is_empty() { l.title = js_cut(words, MAX_TITLE) }
+    }
+    l.changed = iso_time(std.num.max(message.at, 1))
+    l.messages.push(message)
+}
+
+priv fn Lesson.kept(l: Lesson, name: str) -> Option<str> {
+    for (field, value) in l.rest { if field == name { return .Some(value.clone()) } }
+    .None
+}
+
+/// What has to be kept, whole and as an entry in the list. Both are changed together.
+pub fn Lesson.save(l: Lesson) -> HostCall {
+    let whole = JsonObject.new()
+    let entry_ = JsonObject.new()
+    for (name, value) in [("id", l.id.clone()), ("title", l.title.clone()), ("createdAt", l.created.clone()), ("lastModified", l.changed.clone())] {
+        whole.put(name, json_text(value))
+        entry_.put(name, json_text(value))
+    }
+    for (name, value) in l.rest { whole.put(name, value) }
+    for name in ["documentId", "parentSessionId", "forkedAt", "forkedFromMessageTimestamp", "thinkingLevel", "aiGeneratedTitle", "generatedAlternative", "hiddenAlternative", "alternativeForMessageTimestamp", "responsePreference"] {
+        if l.kept(name) is .Some(value) { entry_.put(name, value) }
+    }
+    if l.model is .Some(model) {
+        whole.put("model", model.json())
+        entry_.put("modelProvider", json_text(model.provider))
+        entry_.put("modelId", json_text(model.id))
+        entry_.put("modelName", json_text(model.name))
+        entry_.put("modelApi", "\"${model.dialect.api()}\"")
+        entry_.put("modelReasoning", "false")
+    }
+    whole.put("messages", json_list([message.raw.clone() for message in l.messages]))
+    let readable = [message.readable() for message in l.messages]
+    readable.retain { text => !text.is_empty() }
+    let words = std.text.join(readable, "\n")
+    entry_.put("messageCount", "${l.messages.len()}")
+    entry_.put("usage", l.usage())
+    entry_.put("preview", json_text(js_cut(words, MAX_PREVIEW)))
+    entry_.put("searchText", json_text(words))
+    HostCall { method: "store.batch", params: "{\"mutations\":[{\"type\":\"put\",\"store\":\"sessions\",\"key\":${json_text(l.id)},\"value\":${whole.finish()}},{\"type\":\"put\",\"store\":\"sessions-metadata\",\"key\":${json_text(l.id)},\"value\":${entry_.finish()}}]}" }
+}
+
+priv fn Lesson.usage(l: Lesson) -> str {
+    let names = ["input", "output", "cacheRead", "cacheWrite", "totalTokens"]
+    let prices = ["input", "output", "cacheRead", "cacheWrite", "total"]
+    let sums = [0.0f64 for _ in names]
+    let costs = [0.0f64 for _ in prices]
+    for message in l.messages {
+        if message.from != .Tutor { continue }
+        let usage = field_of(std.json.Value.parse(message.raw) ?? .Null, "usage")
+        let cost = field_of(usage, "cost")
+        for i in 0..names.len() {
+            sums[i] += number_at(usage, names[i])
+            costs[i] += number_at(cost, prices[i])
+        }
+    }
+    let parts = ["\"${names[i]}\":${number_text(sums[i])}" for i in 0..names.len()]
+    let paid = ["\"${prices[i]}\":${number_text(costs[i])}" for i in 0..prices.len()]
+    "{${std.text.join(parts, ",")},\"cost\":{${std.text.join(paid, ",")}}}"
+}
+
+// What the app asks of the store.
+
+pub fn list_lessons() -> HostCall { HostCall { method: "store.getAllFromIndex", params: "{\"storeName\":\"sessions-metadata\",\"indexName\":\"lastModified\",\"direction\":\"desc\"}" } }
+
+pub fn find_lesson(id: str) -> HostCall { HostCall { method: "store.get", params: "{\"storeName\":\"sessions\",\"key\":${json_text(id)}}" } }
+
+pub fn drop_lesson(id: str) -> HostCall {
+    HostCall { method: "store.batch", params: "{\"mutations\":[{\"type\":\"del\",\"store\":\"sessions\",\"key\":${json_text(id)}},{\"type\":\"del\",\"store\":\"sessions-metadata\",\"key\":${json_text(id)}}]}" }
+}
+
+// ---- Cards that a learner has answered ----
+
+/// What the learner sent from one card, the latest when there are several.
+pub fn Lesson.submission(l: Lesson, document: str, node: str) -> Option<Submission> {
+    for i in 0..l.messages.len() {
+        if l.messages[l.messages.len() - 1 - i].done is .Some(done) { if done.document == document && done.node == node { return .Some(done.clone()) } }
+    }
+    .None
+}
+
+/// What the tutor thinks of the open answers of a quiz. A later judgement counts more.
+pub fn Lesson.verdicts(l: Lesson, result: str) -> Vec<Verdict> {
+    let all: Vec<Verdict> = []
+    for message in l.messages {
+        for call in message.calls {
+            if call.name != GRADE_QUIZ { continue }
+            let given = std.json.Value.parse(call.arguments) ?? .Null
+            if text_at(given, "result_id") != result { continue }
+            for verdict in read_verdicts(given) {
+                all.retain { one => one.question != verdict.question }
+                all.push(verdict.clone())
+            }
+        }
+    }
+    all
+}
+
+const GRADE_QUIZ: str = "grade_quiz"
+
+pub fn read_verdicts(arguments: std.json.Value) -> Vec<Verdict> {
+    let all: Vec<Verdict> = each_at(arguments, "grades", { one => Verdict {
+        question: text_at(one, "question_id"), note: text_at(one, "note"),
+        mark: match text_at(one, "verdict") { "correct" => .Right, "incorrect" => .Wrong, _ => .Partly },
+    } })
+    all.retain { verdict => !verdict.question.is_empty() }
+    all
+}
+
+/// The same JSON whatever the order in which its fields were written.
+priv fn sorted_json(value: std.json.Value) -> str {
+    match value {
+        .List { items } => json_list([sorted_json(items[i]) for i in 0..items.len()]),
+        .Object { keys, values } => {
+            let all = [(keys[i].clone(), i) for i in 0..keys.len()]
+            all.sort_by { one, other => one.0.cmp(other.0) }
+            let out = JsonObject.new()
+            for (name, i) in all { out.put(name, sorted_json(values[i])) }
+            out.finish()
+        },
+        other => other.encode(),
+    }
+}
+
+/// The fields of an action besides the ones that every action has. `fields` starts with its type.
+struct ActionParts { document: Document, node: str, kind: str, fields: str }
+
+/// The message in which a card's answers go to the tutor and into the lesson.
+priv fn envelope(a: ActionParts, title: str, summary: str, items: Vec<(str, str)>, message: str, at: u64) -> str {
+    let when = iso_time(at)
+    let intent = "{\"type\":\"${a.kind}\",\"nodeId\":${json_text(a.node)}${a.fields}}"
+    let named = "{\"documentId\":${json_text(a.document.id)},\"documentRevision\":${a.document.revision},\"intent\":$intent}"
+    let key = "web-ui-${short_hash(sorted_json(std.json.Value.parse(named) ?? .Null))}"
+    let action = "{\"schemaVersion\":1,\"type\":\"${a.kind}\",\"documentId\":${json_text(a.document.id)},\"documentRevision\":${a.document.revision},\"nodeId\":${json_text(a.node)}${a.fields},\"idempotencyKey\":\"$key\"}"
+    let fingerprint = sorted_json(std.json.Value.parse(action) ?? .Null)
+    let shown = ["{\"label\":${json_text(label_)},\"value\":${json_text(value)}}" for (label_, value) in items]
+    let about = field_of(std.json.Value.parse(a.document.json) ?? .Null, "retention").encode()
+    let payload = "{\"kind\":\"canonical\",\"type\":\"${a.kind}\",\"humanFriendlyMessage\":${json_text(message)},\"params\":$action,\"document\":{\"id\":${json_text(a.document.id)},\"lifecycle\":$about,\"revision\":${a.document.revision}},"
+        .concat("\"action\":$action,\"sourceDocument\":${a.document.json},\"receipt\":{\"schemaVersion\":1,\"action\":$action,\"actionFingerprint\":${json_text(fingerprint)},\"state\":\"completed\",\"createdAt\":\"$when\",\"updatedAt\":\"$when\"}}")
+    let whole = "{\"version\":1,\"kind\":\"openui-action\",\"id\":${json_text("openui:${a.document.id}-$key")},\"submittedAt\":\"$when\",\"review\":{\"title\":${json_text(title)},\"summary\":${json_text(summary)},\"items\":${json_list(shown)}},"
+        .concat("\"payload\":$payload,\"agentInstruction\":\"Continue from this learner action using the complete structured payload.\"}")
+    "<$RESPONSE_TAG version=\"1\">\n$whole\n</$RESPONSE_TAG>"
+}
+
+/// The answers to a group of questions.
+pub fn questions_message(document: Document, node: str, topic: str, questions: Vec<Question>, answers: std.Map<str, Answer>, at: u64) -> str {
+    let responses: Vec<str> = []
+    let items: Vec<(str, str)> = []
+    for q in questions {
+        let response = q.response(answers.lookup_str(q.id) ?? Answer {})
+        responses.push(response.json(q.id))
+        let words = response.words(q)
+        items.push((if q.header.trim().is_empty() { q.prompt.trim() } else { q.header.trim() }, if words.is_empty() { "No answer provided." } else { words }))
+    }
+    let count = questions.len()
+    let about = if topic.trim().is_empty() { "" } else { " about ${topic.trim()}" }
+    let parts = ActionParts { document: document.clone(), node: node.clone(), kind: "submit-question-group", fields: ",\"responses\":${json_list(responses)}" }
+    envelope(parts, "Your response", "$count ${if count == 1 { "question" } else { "questions" }} answered$about.", items, "Answered $count questions$about", at)
+}
+
+/// The answers to a quiz. What has one right answer is marked already, and `took` says how long it was, in milliseconds.
+pub fn quiz_message(document: Document, node: str, title: str, questions: Vec<Question>, answers: std.Map<str, Answer>, took: u64, at: u64) -> str {
+    let result = "${cut_to(node, 100)}-${short_hash("${document.id}:$node")}-result"
+    let given: Vec<str> = []
+    let pending: Vec<str> = []
+    let skipped: Vec<str> = []
+    let right: u64 = 0
+    for q in questions {
+        let answer = answers.lookup_str(q.id) ?? Answer {}
+        let response = q.response(answer)
+        // An order that nobody touched is no answer.
+        if !response.says() || (q.kind == "ordering" && answer.order.is_empty()) {
+            skipped.push(q.id.clone())
+            given.push("{\"questionId\":${json_text(q.id)},\"answer\":\"\"}")
+            continue
+        }
+        given.push("{\"questionId\":${json_text(q.id)},\"answer\":${json_text(response.as_text())}}")
+        match q.mark(response) {
+            .Right => { right += 1 },
+            .Waiting => pending.push(q.id.clone()),
+            .Wrong | .Partly => {},
+        }
+    }
+    let items: Vec<(str, str)> = [("Total time", duration_words(took)), ("Auto-scored", "$right of ${questions.len()}")]
+    if !skipped.is_empty() { items.push(("Skipped", std.text.join(skipped, ", "))) }
+    if !pending.is_empty() { items.push(("Needs grading", "Call $GRADE_QUIZ with result_id $result for: ${std.text.join(pending, ", ")}")) }
+    let summary = if pending.is_empty() { "Results saved." } else { "Objective questions are scored. ${pending.len()} open-ended ${if pending.len() == 1 { "answer" } else { "answers" }} still need your judgement." }
+    let fields = ",\"resultId\":${json_text(result)},\"answers\":${json_list(given)},\"score\":$right,\"partialCreditPoints\":0,\"partialCredits\":{},\"timing\":{\"totalMs\":$took,\"perQuestionMs\":{}},"
+        .concat("\"flaggedQuestionIds\":[],\"pendingGradeQuestionIds\":${json_texts(pending)},\"skippedQuestionIds\":${json_texts(skipped)}")
+    envelope(ActionParts { document: document.clone(), node: node.clone(), kind: "complete-quiz", fields }, "Quiz submitted", summary, items, "Finished quiz: $title", at)
+}
+
+/// How long something took, for a person to read.
+pub fn duration_words(ms: u64) -> str {
+    let seconds = (ms + 500) / 1000
+    if seconds < 60 { return "$seconds s" }
+    "${seconds / 60} min ${seconds % 60} s"
+}

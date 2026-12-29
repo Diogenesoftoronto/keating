@@ -17,8 +17,12 @@ enum {
 	KK_MISSING = 4, // there is no keyring
 };
 
-// Whether the keyring is open. With `ask`, the system asks the person to open a locked one, or to
-// make the first one.
+// What the system may ask the person for.
+enum {
+	KK_UNLOCK = 1, // to open a locked keyring
+	KK_MAKE = 2,   // to make one when there is none yet
+};
+// Whether the keyring is open, perhaps after asking for what the bits in `ask` allow.
 int32_t kk_open(int32_t ask);
 // Finds an entry. `len` is the length of its secret, which kk_text copies once.
 int32_t kk_find(const uint8_t *kind, size_t kind_len, const uint8_t *owner, size_t owner_len,

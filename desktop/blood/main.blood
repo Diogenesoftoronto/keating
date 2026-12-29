@@ -1,20 +1,21 @@
-/// Keating's desktop app: the web app in a window of its own, with the learner's files, keys and models on
-/// this computer. `README.md` says how its parts fit together.
+/// Keating's desktop app: lessons with a tutor, drawn by the system's own window library, with the learner's keys and
+/// lessons on this computer. `README.md` says how its parts fit together.
 namespace keating
 
 const APP_ID: str = "help.keating.desktop"
+/// Where the screens come from when the learner's desktop does not say whether it is dark.
+const FONTS: [str; 2] = ["jetbrains-mono-regular.ttf", "space-mono-regular.ttf"]
 /// Requests for the workspace's files that are looked at side by side.
 const FILE_TASKS: u64 = 2
 
 pub fn main() -> u8 needs { std.sys.Stdio, std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.Net, std.sys.Clock, std.sys.Random, std.sys.Unix, std.sys.ProcSys, std.os.Libc, std.sys.Poll } {
-    provide { WindowApi, Window.System, KeyringApi, Keyring.System, std.tasks.PoolTasks } {
+    provide { WindowApi, Window.System, KeyringApi, Keyring.System, NetApi, Web.System, std.tasks.PoolTasks } {
         let problem = try {
             run()?
             return 0
         } catch {
             CannotStart { message } => message,
             NoScreen {} => "Keating needs a graphical session.",
-            RulesRefused {} => "The system's web view refused the rules that keep Keating's pages apart.",
             std.sys.IoError { path, kind } => "Keating cannot use $path: $kind.",
         }
         std.sys.Stdio.eprintln("keating: $problem")
@@ -28,12 +29,6 @@ pub fn tell(news: std.sync.Channel<News>, move item: News) needs { Window } {
     Window.wake()
 }
 
-priv fn random_name(bytes: u64) -> str needs { std.sys.Random } fails { CannotStart } {
-    let random = std.sys.Random.bytes(bytes) ?? []
-    if random.len() != bytes { fail CannotStart { message: "The system gave no random numbers." } }
-    std.enc.hex_str(random)
-}
-
 /// A file that came with the app.
 priv fn resource(resources: str, name: str) -> str needs { std.sys.Fs } fails { CannotStart } {
     try { std.sys.Fs.read_text(std.path.join(resources, name))? } catch {
@@ -41,46 +36,50 @@ priv fn resource(resources: str, name: str) -> str needs { std.sys.Fs } fails { 
     }
 }
 
-/// What only this run of the app knows, and what the bridge in the page is given.
-struct Launch {
-    origin: str,
-    /// Starts every message of the bridge.
-    key: str,
-    /// The page's function that takes the app's messages.
-    receiver: str,
+/// A name that nothing else has, as every Keating app names its lessons.
+priv fn random_uuid() -> str needs { std.sys.Random } {
+    let bytes = std.sys.Random.bytes(16) ?? []
+    if bytes.len() != 16 { return "" }
+    bytes[6] = (bytes[6] & 0x0f) | 0x40
+    bytes[8] = (bytes[8] & 0x3f) | 0x80
+    let hex = std.enc.hex_str(bytes)
+    "${hex[..8]}-${hex[8..12]}-${hex[12..16]}-${hex[16..20]}-${hex[20..]}"
 }
 
-/// Puts the bridge into the window: `page/link.js` says how its two halves meet.
-priv fn inject_bridge(resources: str, to: Launch) needs { std.sys.Fs, std.sys.Random, Window } fails { CannotStart } {
-    let launch = "\"use strict\";const launch={\"key\":\"${to.key}\",\"origin\":${json_text(to.origin)},\"receiver\":\"${to.receiver}\",\"handover\":\"${random_name(16)?}\",\"ready\":\"${random_name(16)?}\",\"supportedModels\":[],\"supportedJudgementModels\":[]};"
-    Window.inject("(()=>{$launch\n${resource(resources, "page/apart.js")?}\n})();", true)
-    Window.inject("(()=>{$launch\n${resource(resources, "page/bridge.js")?}\n${resource(resources, "page/link.js")?}\n})();", false)
+priv fn moment() -> Moment needs { std.sys.Clock, std.sys.Random } { Moment { at: now_ms(), fresh: random_uuid() } }
+
+/// Brings the window up to date with what the app knows.
+priv fn draw(app: App, mut painter: Painter, mut title: str) needs { Window } {
+    let screen = app.screen(painter)
+    for change in painter.show(move screen) { Window.change(change) }
+    let name = app.window_title()
+    if name != title {
+        Window.title(name)
+        title = name
+    }
 }
 
-/// A page of the app itself, with one sentence for the learner.
-priv fn notice(page: str, text: str) -> str {
-    page.replace("{{text}}", text.replace("&", "&amp;").replace("<", "&lt;"))
-}
-
-priv fn run() needs { std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.Net, std.sys.Clock, std.sys.Random, std.sys.Unix, std.sys.ProcSys, std.os.Libc, std.sys.Poll, std.sys.Stdio, Window, Keyring, std.tasks.Tasks } fails { CannotStart, NoScreen, RulesRefused, std.sys.IoError } {
+priv fn run() needs { std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.Net, std.sys.Clock, std.sys.Random, std.sys.Unix, std.sys.ProcSys, std.os.Libc, std.sys.Poll, std.sys.Stdio, Window, Keyring, Web, std.tasks.Tasks } fails { CannotStart, NoScreen, std.sys.IoError } {
     let places = find_places()?
     make_private_folder(places.data)?
     let .Some((lock, bell)) = move take_folder(places.data)? else { return }
     defer std.sys.Fs.Lock.release(move lock)
     defer std.sys.Net.close_quiet(move bell)
-    make_private_folder(places.cache)?
     let secret = user_secret(places.data)?
     let remembered = read_remembered(places.data)
-    let port = choose_port(remembered.port)?
-    if port != remembered.port { write_remembered(places.data, Remembered { port, size: remembered.size })? }
-    let launch = Launch { origin: "http://127.0.0.1:$port", key: random_name(32)?, receiver: "keating${random_name(16)?}" }
     let parent = std.sys.Env.vars()
-    let page = resource(places.resources, "page/notice.html")?
-    Window.open(WindowOptions { id: APP_ID, title: "Keating", data: std.path.join(places.data, "web-view"), cache: std.path.join(places.cache, "web-view"), size: remembered.size, shortcuts: shortcuts() })?
+    let known = providers(parent)
+    let system = resource(places.resources, "tutor.md")?
+    let model = read_model(std.json.Value.parse(remembered.model) ?? .Null, known)
+    let zone = std.sys.Clock.zone_offset(std.sys.Clock.wall()) ?? 0
+    let app = App.new(known, opening_calls(places, secret), system, model, remembered.theme, zone)
+    let fonts = [std.path.join(std.path.join(places.resources, "fonts"), name) for name in FONTS]
+    Window.open(WindowOptions { id: APP_ID, title: "Keating", size: remembered.size, fonts, shortcuts: shortcuts() })?
     defer Window.close()
-    Window.show(notice(page, "Keating is starting."))
-    Window.restrict(document_rules(launch.origin))?
-    inject_bridge(places.resources, launch)?
+    Window.colours(app.colours())
+    let painter = Painter.new()
+    let title = "Keating"
+    draw(app, mut painter, mut title)
     let workspace = open_workspace(places.data, parent.clone())?
     // Shutting the first end down tells every task that waits on a socket to stop.
     let (stop, stopped) = std.sys.Unix.pair()?
@@ -95,7 +94,7 @@ priv fn run() needs { std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.Net, std
     let programs = std.sync.Mutex.new(Programs.new())
     let credentials: std.sync.Channel<CredentialOrder> = std.sync.Channel.unbounded()
     let answers: std.sync.Channel<str> = std.sync.Channel.unbounded()
-    let shell = Shell.new(launch.origin, launch.key, workspace.root, opening_calls(places, workspace.root, secret, port, parent))
+    let questions: std.sync.Channel<WebOrder> = std.sync.Channel.unbounded()
     scope {
         let doorman = fork { answer_bell(bell, stopped, news) }
         let listener = fork { Host.listen(line, news) }
@@ -103,28 +102,44 @@ priv fn run() needs { std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.Net, std
         let helpers = [fork { run_errands(workspace, errands, programs, orders, news) } for _ in 0..FILE_TASKS]
         let keeper = fork { run_credentials(places.data, credentials, news, answers) }
         let runners = [fork { run_programs(orders, programs, news) } for _ in 0..MAX_RUNNING]
+        let messengers = [fork { run_web(questions, news) } for _ in 0..WEB_TASKS]
         let running = true
         let closed_at: Option<u64> = .None
         while running {
             let left: i32 = if closed_at is .Some(at) { (CLOSE_MS - std.num.min(CLOSE_MS, (std.sys.Clock.now() - at) / 1_000_000)).to_i32() } else { -1 }
             if left == 0 { break }
-            let acts = shell.on_event(Window.next(left))
-            while news.try_recv().ok() is .Some(item) { acts.append_move(shell.on_news(item)) }
+            let event = Window.next(left)
+            let changed = !(event is .Quiet)
+            let acts = app.on_event(mut painter, event, moment())
+            while move news.try_recv().ok() is .Some(item) {
+                acts.append_move(app.on_news(move item, moment()))
+                changed = true
+            }
+            if changed && closed_at.is_none() { draw(app, mut painter, mut title) }
             for act in move acts {
                 match move act {
                     .ToHost { line: text } => { let _ = lines.send(text) },
-                    .Run { errand } => { let _ = errands.send(errand) },
-                    .Unlock { order } => { let _ = credentials.send(order) },
+                    .Unlock { order } => { let _ = credentials.send(move order) },
                     .ToCredentials { line: text } => { let _ = answers.send(text) },
-                    .Tell { text } => Window.call(launch.receiver, text),
-                    .GiveUp { message } => Window.show(notice(page, message)),
+                    .Order { order } => { let _ = questions.send(move order) },
+                    .StopReply { number } => Web.stop(number),
+                    .Browse { address } => open_in_browser(address),
+                    .Copy { text } => Window.copy(text),
+                    .Announce { text } => Window.announce(text),
+                    .Focus { key } => {
+                        let part = painter.find(key)
+                        if part != 0 { Window.focus(part) }
+                    },
+                    .Colours => Window.colours(app.colours()),
+                    .FullScreen { on } => Window.full_screen(on),
+                    .Raise => Window.raise(),
+                    .Remember => remember(places.data, app, size, Window.size()),
                     .Hide => {
                         size = Window.size()
                         Window.hide()
                         closed_at = .Some(std.sys.Clock.now())
                     },
                     .Quit => { running = false },
-                    other => take_step(other),
                 }
             }
         }
@@ -136,6 +151,9 @@ priv fn run() needs { std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.Net, std
         for task in move helpers { std.tasks.Task.join_ok(move task) }
         std.sync.Channel.close(orders)
         for task in move runners { std.tasks.Task.join_ok(move task) }
+        std.sync.Channel.close(questions)
+        for reply in app.running { Web.stop(reply.number) }
+        for task in move messengers { std.tasks.Task.join_ok(move task) }
         std.sys.Net.shutdown_write(stop) ?? ()
         std.tasks.Task.join_ok(move doorman)
         Keyring.stop()
@@ -155,23 +173,17 @@ priv fn run() needs { std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.Net, std
     std.sync.Channel.release(move orders)
     std.sync.Channel.release(move credentials)
     std.sync.Channel.release(move answers)
+    std.sync.Channel.release(move questions)
     let _ = std.sync.Mutex.into_inner(move programs)
-    // A full screen says nothing about the size the window has without it.
-    let kept = if size.filled { Size { width: remembered.size.width, height: remembered.size.height, filled: true } } else { size }
-    write_remembered(places.data, Remembered { port, size: kept })?
+    remember(places.data, app, remembered.size, size)
 }
 
-/// A step that needs only the window or the system.
-priv fn take_step(act: Act) needs { Window, std.sys.Process, std.sys.Stdio } {
-    match act {
-        .Answer { id, yes } => Window.answer(id, yes),
-        .Browse { address } => open_in_browser(address),
-        .Go { address } => Window.go(address),
-        .Reload => Window.reload(),
-        .Zoom { percent } => Window.zoom(percent),
-        .FullScreen { on } => Window.full_screen(on),
-        .Raise => Window.raise(),
-        .Tell { .. } | .ToHost { .. } | .Run { .. } | .Unlock { .. } | .ToCredentials { .. } | .GiveUp { .. } | .Hide | .Quit => {},
+/// Keeps the learner's choices for the next start. A full screen says nothing about the size the window has without
+/// it, so `before` counts then. Nothing in this file is worth stopping for.
+priv fn remember(data: str, app: App, before: Size, size: Size) needs { std.sys.Fs, std.sys.Stdio } {
+    let kept = if size.filled { Size { width: before.width, height: before.height, filled: true } } else { size }
+    try { write_remembered(data, Remembered { size: kept, model: if app.model is .Some(model) { model.json() } else { "" }, theme: app.theme })? } catch {
+        std.sys.IoError { kind, .. } => std.sys.Stdio.eprintln("keating: the choices could not be kept: $kind."),
     }
 }
 

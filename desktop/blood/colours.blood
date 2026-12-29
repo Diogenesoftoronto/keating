@@ -1,0 +1,39 @@
+/// Keating's colours. The names and values up to `amber` are those of the web app (`web/panda.config.ts`), so
+/// that both look like one product. The others are for what only a native screen has to say.
+namespace keating
+
+/// Every colour that `native/look.css` and the drawings use.
+pub struct Colours { dark: bool, priv all: Vec<(str, str)> }
+
+pub fn Colours.light() -> Colours {
+    Colours {
+        dark: false,
+        all: [
+            ("paper", "#f1ece0"), ("paperDeep", "#e9e2d2"), ("card", "#f6f2e8"), ("ink", "#1c211b"), ("inkSoft", "#4a5247"),
+            ("line", "#1c211b38"), ("lineSoft", "#1c211b1f"), ("primary", "#1e9b50"), ("primaryForeground", "#ffffff"),
+            ("accentDim", "#14743c"), ("accentSurface", "#ddebdd"), ("accentSurfaceForeground", "#14743c"), ("destructive", "#b9432e"),
+            ("ring", "#1e9b50"), ("amber", "#e8a33d"),
+            ("inkFaint", "#7b8276"), ("strongLine", "#1c211b"), ("wash", "#1c211b0f"), ("well", "#e9e2d2"), ("amberDeep", "#a86a10"),
+            ("amberWash", "#e8a33d1f"), ("redWash", "#b9432e14"), ("codeGround", "#e6dfce"), ("codeKeyword", "#14743c"),
+            ("codeText", "#a86a10"), ("codeNumber", "#2f6fed"), ("codeRemark", "#7b8276"), ("codeFunction", "#1c211b"), ("codeType", "#c2610c"),
+        ],
+    }
+}
+
+pub fn Colours.dark() -> Colours {
+    Colours {
+        dark: true,
+        all: [
+            ("paper", "#0c1510"), ("paperDeep", "#0a110d"), ("card", "#11201a"), ("ink", "#dcefe0"), ("inkSoft", "#9dbfa8"),
+            ("line", "#4be38847"), ("lineSoft", "#4be38824"), ("primary", "#4be388"), ("primaryForeground", "#0c1510"),
+            ("accentDim", "#4be388"), ("accentSurface", "#4be3881f"), ("accentSurfaceForeground", "#4be388"), ("destructive", "#d5604b"),
+            ("ring", "#4be388"), ("amber", "#e8a33d"),
+            ("inkFaint", "#6d8a76"), ("strongLine", "#4be38866"), ("wash", "#dcefe012"), ("well", "#16231b"), ("amberDeep", "#e8a33d"),
+            ("amberWash", "#e8a33d1f"), ("redWash", "#d5604b24"), ("codeGround", "#16231b"), ("codeKeyword", "#4be388"),
+            ("codeText", "#e8a33d"), ("codeNumber", "#4f8fe6"), ("codeRemark", "#6d8a76"), ("codeFunction", "#dcefe0"), ("codeType", "#cf7d24"),
+        ],
+    }
+}
+
+/// What `kw_colours` takes: a name and its value a line.
+pub fn Colours.lines(c: Colours) -> str { std.text.join(["$name $value" for (name, value) in c.all], "\n") }

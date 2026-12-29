@@ -1,0 +1,95 @@
+/// Reading and writing JSON, which the store, the host process and the providers of models all speak.
+namespace keating
+
+/// Why something was not done, in words that may be shown to a learner or told to a model.
+@derive(Eq, Show)
+pub struct Refused { message: str }
+
+/// A field of an object, or `Null`.
+pub fn field_of(value: std.json.Value, name: str) -> std.json.Value {
+    if value.get_view(name) is .Some(found) { found.to_owned() } else { .Null }
+}
+
+/// A text in an object, empty when there is none.
+pub fn text_at(value: std.json.Value, name: str) -> str {
+    if value.get_view(name) is .Some(found) { found.as_str() ?? "" } else { "" }
+}
+
+/// A number in an object, 0 when there is none.
+pub fn number_at(value: std.json.Value, name: str) -> f64 {
+    if value.get_view(name) is .Some(found) { found.as_f64() ?? 0.0 } else { 0.0 }
+}
+
+/// Whether an object says `true` under this name.
+pub fn is_on(value: std.json.Value, name: str) -> bool {
+    if value.get_view(name) is .Some(found) { found.as_bool() ?? false } else { false }
+}
+
+pub fn one_of(text: str, choices: [str]) -> bool {
+    for choice in choices {
+        if text == choice { return true }
+    }
+    false
+}
+
+/// The length JavaScript gives a text. The limits of names in the shared store count that way.
+pub fn js_len(text: str) -> u64 {
+    let units: u64 = 0
+    for byte in std.bytes.of_str(text) {
+        // A character that takes four bytes takes two units; the bytes after a first one take none.
+        if byte < 0x80 || byte >= 0xc0 { units += if byte >= 0xf0 { 2 } else { 1 } }
+    }
+    units
+}
+
+/// `text` as a JSON string.
+pub fn json_text(text: str) -> str {
+    let out = std.bytes.Bytes.with_capacity(text.len() + 2)
+    std.json.push_str(mut out, text)
+    out.to_str() ?? "\"\""
+}
+
+/// JSON values as a list.
+pub fn json_list(items: Vec<str>) -> str { "[${std.text.join(items, ",")}]" }
+
+/// The beginning of a text, at most `limit` bytes and never half a character.
+pub fn cut_to(text: str, limit: u64) -> str {
+    if text.len() <= limit { return text.clone() }
+    let end = limit
+    while !text.is_char_boundary(end) { end -= 1 }
+    text[..end].clone()
+}
+
+/// Whether something holds for every number below `count`.
+pub fn every(count: u64, holds: u64 -> bool) -> bool {
+    for i in 0..count { if !holds(i) { return false } }
+    true
+}
+
+/// Fields of a JSON object that is written one after the other.
+pub struct JsonObject { priv fields: Vec<str> }
+
+pub fn JsonObject.new() -> JsonObject { JsonObject { fields: [] } }
+
+/// `value` is JSON.
+pub fn JsonObject.put(mut o: JsonObject, name: str, value: str) { o.fields.push("${json_text(name)}:$value") }
+
+pub fn JsonObject.put_text(mut o: JsonObject, name: str, value: Option<str>) { if value is .Some(text) { o.put(name, json_text(text)) } }
+
+pub fn JsonObject.put_texts(mut o: JsonObject, name: str, value: Option<Vec<str>>) { if value is .Some(texts) { o.put(name, json_texts(texts)) } }
+
+pub fn JsonObject.put_flag(mut o: JsonObject, name: str, value: Option<bool>) { if value is .Some(on) { o.put(name, "$on") } }
+
+pub fn JsonObject.put_number(mut o: JsonObject, name: str, value: Option<f64>) { if value is .Some(number) { o.put(name, number_text(number)) } }
+
+pub fn JsonObject.finish(o: JsonObject) -> str { "{${std.text.join(o.fields, ",")}}" }
+
+pub fn json_texts(texts: Vec<str>) -> str { json_list([json_text(text) for text in texts]) }
+
+/// A number as JavaScript writes it into JSON.
+pub fn number_text(number: f64) -> str {
+    if number == number.trunc() && number.abs() < 1e15 { return "${number.to_i64()}" }
+    let out = ""
+    std.text.push_f64_shortest_compact(mut out, number)
+    out
+}

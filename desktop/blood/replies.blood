@@ -1,0 +1,148 @@
+/// Asking the providers, away from the main loop: a reply with everything the tutor does for it, or a list of models.
+namespace keating
+
+/// Replies and lists that may be under way at once.
+const WEB_TASKS: u64 = 6
+/// How often a tutor may ask for something before it has to come to an end.
+const MAX_ROUNDS: u64 = 12
+/// The screen gets the new words of a reply this often at most.
+const SHOW_NS: u64 = 40_000_000
+/// More than any explanation of a failure needs.
+const MAX_FAILURE: u64 = 65_536
+
+/// Everything that is needed for the next reply of a lesson.
+pub struct Asking {
+    lesson: str,
+    number: u64,
+    model: Model,
+    provider: str,
+    key: str,
+    brief: Brief,
+    messages: Vec<std.json.Value>,
+    /// The quizzes that were handed in.
+    results: Vec<str>,
+}
+
+pub enum WebOrder {
+    Reply { ask: Asking },
+    /// Find out which models a provider has.
+    Models { number: u64, provider: Provider, key: str },
+}
+
+/// What becomes of a reply.
+pub enum ReplyNews {
+    /// A request is on its way, and can be stopped from now on.
+    Began,
+    /// All that the learner can read of the message that is arriving.
+    Words { text: str },
+    /// A message is complete. It is JSON.
+    Said { message: str },
+    /// Nothing more is to come.
+    Over,
+}
+
+/// Why a provider did not answer, for a learner. `said` is what the provider wrote.
+pub fn refusal_words(provider: str, model: str, status: u64, said: str) -> str {
+    let value = std.json.Value.parse(said) ?? .Null
+    let first = if value.is_array() { value.at(0) ?? std.json.Value.Null } else { value.clone() }
+    let problem = field_of(first, "error")
+    let words = cut_to(if problem.as_str() is .Some(text) { text } else { text_at(problem, "message") }, 400)
+    let reason = if words.is_empty() { "" } else { " It says: $words" }
+    if status == 401 || status == 403 { return "$provider does not accept your key. Look at it in Settings.$reason" }
+    if status == 404 { return "$provider has no model $model for your key.$reason" }
+    if status == 402 || status == 429 { return "$provider cannot answer right now: too many questions at once, or no credit left on your account.$reason" }
+    if status >= 500 { return "$provider has a problem of its own right now. Try again in a moment." }
+    "$provider refused the question.$reason"
+}
+
+pub fn NoAnswer.words(n: NoAnswer, provider: str) -> str {
+    match n {
+        .NoAddress | .NotReached => "$provider cannot be reached. Is this computer connected to the internet?",
+        .NotTrusted => "The connection to $provider is not safe: its certificate was not accepted.",
+        .BrokenOff => "The connection to $provider broke off.",
+        .Stopped => INTERRUPTED,
+    }
+}
+
+/// Milliseconds since 1970.
+pub fn now_ms() -> u64 needs { std.sys.Clock } { std.num.max(std.sys.Clock.wall().ns / 1_000_000, 0).to_u64() }
+
+/// Asks for one message and puts it together. The second result is why it is not whole.
+priv fn receive(ask: Asking, news: std.sync.Channel<News>) -> (Draft, Ending, str) needs { Web, std.sys.Clock, Window } {
+    let draft = Draft.new()
+    let status: u64 = 0
+    let refused = std.bytes.Bytes.new()
+    let shown: u64 = 0
+    let trouble = try {
+        Web.begin(ask.number, reply_request(ask.model, ask.key, ask.brief, ask.messages))?
+        defer Web.end(ask.number)
+        tell(news, .Reply { lesson: ask.lesson.clone(), what: .Began })
+        let rest = std.bytes.Bytes.new()
+        loop {
+            match Web.next(ask.number)? {
+                .Status { code } => { status = code },
+                .Bytes { bytes } => {
+                    if status != 200 {
+                        if refused.len() < MAX_FAILURE { refused.push_bytes(bytes) }
+                        continue
+                    }
+                    draft.take(ask.model.dialect, bytes, mut rest)
+                    let now = std.sys.Clock.now()
+                    if now - shown >= SHOW_NS {
+                        shown = now
+                        tell(news, .Reply { lesson: ask.lesson.clone(), what: .Words { text: draft.text() } })
+                    }
+                },
+                .End => break,
+            }
+        }
+        // The last line may come without an end.
+        draft.take(ask.model.dialect, "\n", mut rest)
+        return if status != 200 { (draft, .Failed, refusal_words(ask.provider, ask.model.name, status, std.text.from_utf8_lossy(refused.view_of()))) } else { (draft, draft.ending(), draft.problem()) }
+    } catch { problem => problem }
+    (draft, if trouble == .Stopped { .Stopped } else { .Failed }, trouble.words(ask.provider))
+}
+
+/// Carries out what the tutor asked for.
+priv fn use_tool(call: ToolCall, ask: Asking) -> (str, bool) {
+    try {
+        if call.name != GRADE_QUIZ { fail Refused { message: "There is no tool called ${call.name} here." } }
+        (grade_quiz(call.arguments, ask.results)?, false)
+    } catch { Refused { message } => (message, true) }
+}
+
+/// Lets the tutor answer, with everything it does on the way.
+priv fn reply(move ask: Asking, news: std.sync.Channel<News>) needs { Web, std.sys.Clock, Window } {
+    for _ in 0..MAX_ROUNDS {
+        let (draft, ending, problem) = receive(ask, news)
+        let message = draft.message(ask.model, now_ms(), ending, if ending is .Failed | .Stopped { problem } else { "" })
+        tell(news, .Reply { lesson: ask.lesson.clone(), what: .Said { message: message.clone() } })
+        if ending != .Calls { break }
+        ask.messages.push(std.json.Value.parse(message) ?? .Null)
+        for call in draft.calls() {
+            let (text, failed) = use_tool(call, ask)
+            let result = tool_message(call, text, failed, now_ms())
+            ask.messages.push(std.json.Value.parse(result) ?? .Null)
+            tell(news, .Reply { lesson: ask.lesson.clone(), what: .Said { message: result } })
+        }
+    }
+    tell(news, .Reply { lesson: ask.lesson.clone(), what: .Over })
+}
+
+/// Does one order after the other until no more can come. `WEB_TASKS` tasks do this.
+pub fn run_web(orders: std.sync.Channel<WebOrder>, news: std.sync.Channel<News>) needs { Web, std.sys.Clock, Window } {
+    while move (try orders.recv()).ok() is .Some(order) {
+        match move order {
+            .Reply { ask } => reply(move ask, news),
+            .Models { number, provider, key } => {
+                let models: Vec<Model> = []
+                let problem = try {
+                    let (status, text) = fetch(number, models_request(provider, key), MAX_MODEL_LIST)?
+                    if status == 200 { models = read_models(provider, text) }
+                    if status == 200 { "" } else { refusal_words(provider.name, "", status, text) }
+                } catch { why => why.words(provider.name) }
+                tell(news, .Models { provider: provider.id, models, problem })
+            },
+        }
+    }
+}

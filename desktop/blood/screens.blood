@@ -1,0 +1,451 @@
+/// What the window shows, made anew from what the app knows whenever something has changed.
+namespace keating
+
+/// A column that is easy to read.
+const COLUMN_WIDTH: u32 = 754
+const SIDEBAR_WIDTH: u32 = 250
+
+/// Everything in the window. `painter` knows what is shown already, so that long lessons are not drawn again.
+pub fn App.screen(a: App, painter: Painter) -> Part {
+    if !a.broken.is_empty() {
+        return Part { kind: .Middle, widest: 420, grows: .Both, parts: [Part { down: .Centre, ..column("gap8", [heading("Keating", "title", 1), text(a.broken, "reading soft")]) }] }
+    }
+    Part { kind: .Row, parts: [a.sidebar(), if a.page == .Settings { a.settings() } else { a.lesson_page(painter) }] }
+}
+
+priv fn App.sidebar(a: App) -> Part {
+    let rows: Vec<Part> = []
+    for lesson in a.rows {
+        let open = lesson.id == a.open && a.page == .Lesson
+        let title = Part { kind: .Button, look: "row", chosen: open, grows: .Wide, name: lesson.title.clone(), wish: .OpenLesson { id: lesson.id.clone() }, parts: [line_of(lesson.title, "")] }
+        let parts: Vec<Part> = [title]
+        if open { parts.push(Part { down: .Centre, ..icon_button(.Bin, "Delete this lesson", "round quiet", .DropLesson { id: lesson.id.clone() }) }) }
+        let whole: Vec<Part> = [row("gap2", parts)]
+        if a.dropping == lesson.id {
+            whole.push(column("card gap8", [
+                label("Delete this lesson? It goes from all your devices.", "small"),
+                row("gap8", [button("Delete", "plain danger", .DropForGood { id: lesson.id.clone() }), button("Keep it", "plain", .KeepLesson)]),
+            ]))
+        }
+        rows.push(Part { key: lesson.id.clone(), ..column("gap4", whole) })
+    }
+    let list = if rows.is_empty() { column("", [label("Your lessons will stand here.", "small soft")]) } else { column("gap2", rows) }
+    Part {
+        key: "sidebar", look: "sidebar gap12", width: SIDEBAR_WIDTH, grows: .High,
+        parts: [
+            row("gap8", [
+                Part { grows: .Wide, down: .Centre, ..label("Keating", "wordmark") },
+                icon_button(.Gear, "Settings", "round quiet", if a.page == .Settings { .CloseSettings } else { .OpenSettings }),
+            ]),
+            button("New lesson", "plain", .NewLesson),
+            Part { key: "lessons", kind: .Scroll, grows: .High, name: "Lessons", parts: [list] },
+        ],
+    }
+}
+
+/// A field or an editor. What the learner writes goes to the wish.
+priv fn field(kind: Kind, name: str, hint: str, words: str, move wish: Wish) -> Part {
+    Part { kind, name: name.clone(), hint: hint.clone(), words: words.clone(), wish }
+}
+
+// ---- A lesson ----
+
+priv fn App.lesson_page(a: App, painter: Painter) -> Part {
+    let lesson = a.lessons.lookup_str(a.open)
+    let title: str = if lesson is .Some(open) { open.title.clone() } else { "New lesson" }
+    let middle: Part = if lesson is .Some(open) { a.thread(open, painter) } else if a.open.is_empty() { a.welcome() } else {
+        let problem = a.problems.lookup_str(a.open) ?? ""
+        Part { key: "wait", kind: .Middle, widest: COLUMN_WIDTH, grows: .Both, parts: [column("thread", [if problem.is_empty() { Part { kind: .Busy, name: "Opening the lesson" } } else { text(problem, "note failed") }])] }
+    }
+    column("", [
+        row("header gap8", [Part { down: .Centre, ..line_of(title, "strong") }, a.model_button()]).with_key("header"),
+        middle,
+        a.composer(),
+    ]).growing()
+}
+
+priv fn Part.with_key(move p: Part, key: str) -> Part {
+    let whole = move p
+    whole.key = key.clone()
+    whole
+}
+
+priv fn Part.growing(move p: Part) -> Part {
+    let whole = move p
+    whole.grows = .Both
+    whole
+}
+
+/// Says who is teaching, and leads to where that is chosen.
+priv fn App.model_button(a: App) -> Part {
+    let words: str = if a.current_model() is .Some(model) { model.name.clone() } else if a.keys.is_none() { "" } else { "Choose a tutor" }
+    if words.is_empty() { return row("", []) }
+    Part { down: .Centre, ..button(words, "quiet", .OpenSettings) }
+}
+
+priv fn App.welcome(a: App) -> Part {
+    let parts: Vec<Part> = [
+        heading("What do you want to understand?", "title", 1),
+        text("Ask about anything. Your tutor explains, asks back, and lets you try it yourself.", "reading soft"),
+    ]
+    if a.keys.is_some() && a.current_model().is_none() {
+        parts.push(column("card gap12", [
+            heading("Your tutor needs a model to think with", "heading3", 2),
+            text("Keating asks the model with your own key, straight from this computer. Nobody else sees it.", "reading soft"),
+            row("", [button("Give Keating a key", "primary", .OpenSettings)]),
+        ]))
+    }
+    Part { key: "welcome", kind: .Middle, widest: 560, grows: .Both, parts: [Part { down: .Centre, ..column("gap16 page", parts) }] }
+}
+
+priv fn App.composer(a: App) -> Part {
+    let busy = a.reply_in(a.open).is_some()
+    let editor = Part { key: "ask", sends: true, tallest: 200, ..field(.Editor, "Your question", if a.open.is_empty() { "Ask Keating anything" } else { "Answer, or ask back" }, a.field("ask"), .Write { field: "ask" }) }
+    let send = if busy { icon_button(.Stop, "Stop the answer", "stop", .StopReply) } else {
+        Part { off: a.field("ask").trim().is_empty() || !a.ready, ..icon_button(.Up, "Send", "send", .Ask) }
+    }
+    let bar = row("gap8", [space(), send.with_key("send")])
+    Part { key: "foot", kind: .Middle, widest: COLUMN_WIDTH, look: "foot", parts: [column("composer", [editor, bar])] }
+}
+
+priv fn App.thread(a: App, lesson: Lesson, painter: Painter) -> Part {
+    let parts: Vec<Part> = []
+    let pieces = a.pieces.lookup_str(lesson.id) ?? []
+    let running = a.reply_in(lesson.id)
+    for i in 0..lesson.messages.len() {
+        let message = lesson.messages[i]
+        let key = "${lesson.id}:$i"
+        let has_card = i < pieces.len() && pieces[i].any({ one => one is .Activity { .. } })
+        // Words stay as they are once they are said. A card changes while a learner works on it.
+        if !has_card && painter.has(key, 1) {
+            parts.push(Part { kind: .Kept, key })
+            continue
+        }
+        let part: Option<Part> = match message.from {
+            .Learner => a.learner_part(message),
+            .Tutor => a.tutor_part(lesson, if i < pieces.len() { pieces[i].clone() } else { [] }),
+            .Tool | .Other => .None,
+        }
+        if part is .Some(shown) { parts.push(Part { key, version: if has_card { 0 } else { 1 }, ..shown.clone() }) }
+    }
+    if running is .Some(reply) {
+        let scope = "${lesson.id}:assistant-${lesson.messages.len()}-0"
+        let arriving = split_reply(reply.text, scope, lesson.changed, true)
+        if arriving.is_empty() { parts.push(Part { key: "busy", kind: .Busy, across: .Start, name: "Your tutor is thinking" }) }
+        else if a.tutor_part(lesson, arriving) is .Some(shown) { parts.push(Part { key: "arriving", ..shown.clone() }) }
+    } else {
+        let last: Option<Message> = if lesson.messages.is_empty() { .None } else { .Some(lesson.messages[lesson.messages.len() - 1].clone()) }
+        let problem = a.problems.lookup_str(lesson.id) ?? if last is .Some(message) { message.problem.clone() } else { "" }
+        let waits = last is .Some(message) && message.from != .Tutor
+        if !problem.is_empty() || waits {
+            parts.push(column("gap8", [
+                text(if problem.is_empty() { "Your tutor has not answered yet." } else { problem }, if problem == INTERRUPTED || problem.is_empty() { "note warning" } else { "note failed" }),
+                row("", [button("Ask again", "plain", .AskAgain)]),
+            ]).with_key("problem"))
+        }
+    }
+    Part {
+        key: "thread:${lesson.id}", kind: .Scroll, grows: .Both, stays: true, name: "The lesson",
+        parts: [Part { kind: .Middle, widest: COLUMN_WIDTH, look: "thread", parts: [column("gap24", parts)] }],
+    }
+}
+
+priv fn App.learner_part(a: App, message: Message) -> Option<Part> {
+    let .Some(done) = message.done else { return .Some(Part { across: .End, ..text(message.text, "learner reading") }) }
+    // The card itself shows what was answered. This says that it was sent.
+    let words = if done.summary.is_empty() { done.title.clone() } else { "${done.title}: ${done.summary}" }
+    let parts: Vec<Part> = [text(words, "small soft")]
+    if !a.draws(done.document) { for (label_, value) in done.items { parts.push(text("$label_: $value", "small")) } }
+    .Some(Part { across: .End, ..column("learner gap4", parts) })
+}
+
+/// Whether a card of the open lesson is one that this app draws.
+priv fn App.draws(a: App, document: str) -> bool {
+    for segments in a.pieces.lookup_str(a.open) ?? [] {
+        for segment in segments { if segment is .Activity { document: found, .. } { if found.id == document { return true } } }
+    }
+    false
+}
+
+priv fn App.tutor_part(a: App, lesson: Lesson, segments: Vec<Segment>) -> Option<Part> {
+    let parts: Vec<Part> = []
+    for segment in segments {
+        match segment {
+            .Prose { text: words } => parts.push(markdown(words)),
+            .Broken { .. } => parts.push(text("Your tutor wrote something here that Keating cannot read. Ask for it again.", "note warning")),
+            .Activity { document, whole } => {
+                if !document.title.is_empty() { parts.push(heading(document.title, "heading2", 2)) }
+                if !document.description.is_empty() { parts.push(text(document.description, "reading soft")) }
+                for node in document.nodes { parts.push(a.node_part(lesson, document, node, whole).with_key("${document.id}:${node.id()}")) }
+                if !whole { parts.push(Part { kind: .Busy, across: .Start, name: "More is coming" }) }
+            },
+        }
+    }
+    if parts.is_empty() { .None } else { .Some(column("gap16", parts)) }
+}
+
+// ---- Cards ----
+
+priv fn App.node_part(a: App, lesson: Lesson, document: Document, node: Node, whole: bool) -> Part {
+    match node {
+        .Words { markdown: words, .. } => markdown(words),
+        .Callout { markdown: words, tone, title, .. } => {
+            let parts: Vec<Part> = if title.is_empty() { [] } else { [label(title, "strong")] }
+            parts.push(markdown(words))
+            column(if tone == "warning" { "note warning gap4" } else { "note gap4" }, parts)
+        },
+        .Questions { id, topic, intro, questions } => a.questions_card(lesson, document, id, topic, intro, questions, whole),
+        .Quiz { id, title, questions, .. } => a.quiz_card(lesson, document, id, title, questions, whole),
+        .Plan { title, overview, steps, .. } => plan_card(title, overview, steps),
+        .Map { title, source, .. } => column("card gap12", [label("MAP", "eyebrow"), heading(if title.is_empty() { "How it fits together" } else { title }, "heading3", 3), code_block(source, "")]),
+        .Deck { title, cards, .. } => {
+            let parts: Vec<Part> = [label("FLASHCARDS", "eyebrow"), heading(title, "heading3", 3)]
+            for card in cards { parts.push(column("cell gap4", [inline_text(card.front, "strong"), inline_text(card.back, "soft")]).with_key(card.id)) }
+            column("card gap12", parts)
+        },
+        .Picture { title, alt, address, .. } => column("card gap8", [heading(title, "heading3", 3), text(alt, "reading soft"), row("", [button("Open the picture", "plain", .Browse { address: address.clone() })])]),
+        .Notes { title, words, .. } => column("card gap8", [label("NOTES", "eyebrow"), heading(title, "heading3", 3), markdown(words)]),
+        .Elsewhere { component, title, .. } => column("card gap4", [
+            label(if title.is_empty() { component } else { title }, "strong"),
+            text("This desktop app cannot show this kind of activity yet. It is kept in the lesson, and Keating's web app shows it.", "small soft"),
+        ]),
+    }
+}
+
+priv fn plan_card(title: str, overview: str, steps: Vec<PlanStep>) -> Part {
+    let parts: Vec<Part> = [label("PLAN", "eyebrow"), heading(title, "heading3", 3)]
+    if !overview.is_empty() { parts.push(inline_text(overview, "reading soft")) }
+    let numbers: std.Map<str, str> = std.Map.new()
+    let counts: Vec<u64> = []
+    for step in steps {
+        for _ in counts.len()..step.depth + 1 { counts.push(0) }
+        while counts.len() > step.depth + 1 { let _ = counts.pop() ?? 0 }
+        counts[step.depth] += 1
+        let number = std.text.join(["$count" for count in counts], ".")
+        numbers.insert(step.id.clone(), number.clone())
+        let about: Vec<str> = []
+        if step.minutes > 0.0 { about.push("${number_text(step.minutes)} minutes") }
+        let after = [numbers.lookup_str(id) ?? "" for id in step.after]
+        after.retain { one => !one.is_empty() }
+        if !after.is_empty() { about.push("after ${std.text.join(after, " and ")}") }
+        let words: Vec<Part> = [inline_text(step.title, "strong")]
+        if !step.detail.is_empty() { words.push(inline_text(step.detail, "")) }
+        for outcome in step.outcomes { words.push(inline_text("• $outcome", "small soft")) }
+        if !about.is_empty() { words.push(label(std.text.join(about, " · "), "small soft")) }
+        parts.push(row("gap8", [Part { width: (28 + step.depth * 16).to_u32(), down: .Start, across: .End, ..label(number, "mono soft") }, column("gap2", words).growing_wide()]).with_key(step.id))
+    }
+    column("card gap12", parts)
+}
+
+priv fn Part.growing_wide(move p: Part) -> Part {
+    let whole = move p
+    whole.grows = .Wide
+    whole
+}
+
+/// The answer a card shows: what was sent, or else what the learner has written so far.
+priv fn App.answer_to(a: App, document: str, q: Question, done: Option<Submission>) -> Answer {
+    if done is .Some(sent) { return if sent.answers.lookup_str(q.id) is .Some(value) { q.restore(value) } else { Answer {} } }
+    a.answers.lookup_str(answer_key(document, q.id)) ?? Answer {}
+}
+
+priv fn App.questions_card(a: App, lesson: Lesson, document: Document, node: str, topic: str, intro: str, questions: Vec<Question>, whole: bool) -> Part {
+    let done = lesson.submission(document.id, node)
+    let parts: Vec<Part> = [label(if topic.is_empty() { "QUESTION" } else { topic.upper() }, "eyebrow")]
+    if !intro.is_empty() { parts.push(inline_text(intro, "reading soft")) }
+    let answered = false
+    for q in questions {
+        let answer = a.answer_to(document.id, q, done)
+        answered = answered || answer.is_begun()
+        let mark: Option<Mark> = if done.is_some() && q.has_key() { .Some(q.mark(q.response(answer))) } else { .None }
+        parts.push(question_part(q, answer_key(document.id, q.id), answer, done.is_some(), mark, "").with_key(q.id))
+    }
+    if done.is_none() {
+        let busy = a.reply_in(lesson.id).is_some()
+        parts.push(row("", [Part { off: !answered || !whole || busy, ..button(if questions.len() == 1 { "Send your answer" } else { "Send your answers" }, "primary", .HandIn { document: document.id.clone(), node: node.clone() }) }]))
+    }
+    column("card gap16", parts)
+}
+
+priv fn App.quiz_card(a: App, lesson: Lesson, document: Document, node: str, title: str, questions: Vec<Question>, whole: bool) -> Part {
+    let done = lesson.submission(document.id, node)
+    let verdicts = if done is .Some(sent) { lesson.verdicts(sent.result) } else { [] }
+    let parts: Vec<Part> = [label("QUIZ", "eyebrow"), heading(title, "heading3", 3)]
+    let (right, waiting, begun) = (0u64, 0u64, false)
+    for i in 0..questions.len() {
+        let q = questions[i]
+        let answer = a.answer_to(document.id, q, done)
+        begun = begun || answer.is_begun()
+        let mark: Option<Mark> = .None
+        let note = ""
+        if done.is_some() {
+            let given = q.response(answer)
+            let first = if !given.says() { Mark.Wrong } else { q.mark(given) }
+            mark = .Some(first)
+            for one in verdicts {
+                if first == .Waiting && one.question == q.id {
+                    mark = .Some(one.mark)
+                    note = one.note.clone()
+                }
+            }
+        }
+        if mark == .Some(.Right) { right += 1 }
+        if mark == .Some(.Waiting) { waiting += 1 }
+        parts.push(column("gap4", [label("${i + 1} of ${questions.len()}", "small soft"), question_part(q, answer_key(document.id, q.id), answer, done.is_some(), mark, note)]).with_key(q.id))
+    }
+    if done.is_none() {
+        let busy = a.reply_in(lesson.id).is_some()
+        parts.push(row("", [Part { off: !begun || !whole || busy, ..button("Hand in", "primary", .HandIn { document: document.id.clone(), node: node.clone() }) }]))
+    } else {
+        let rest = if waiting == 0 { "" } else if waiting == 1 { " One answer waits for your tutor." } else { " $waiting answers wait for your tutor." }
+        parts.push(text("$right of ${questions.len()} right.$rest", "note strong").with_key("result"))
+    }
+    column("card gap16", parts)
+}
+
+/// One question with its answer. `done` when nothing can be changed any more.
+priv fn question_part(q: Question, key: str, answer: Answer, done: bool, mark: Option<Mark>, note: str) -> Part {
+    let parts: Vec<Part> = []
+    if !q.header.is_empty() { parts.push(label(q.header, "small soft")) }
+    parts.push(inline_text(q.prompt.replace("{{blank}}", "____"), "question"))
+    match q.shape() {
+        .Choices => {
+            let choices = q.choices.clone() ?? []
+            for choice in choices {
+                let chosen = answer.chosen.contains(choice.id)
+                let look: str = if mark.is_none() { "choice" } else if q.is_key(choice.id) { "choice right" } else if chosen { "choice wrong" } else { "choice" }
+                parts.push(Part {
+                    key: choice.id.clone(), kind: if q.several { .Check } else { .Radio }, look: look.clone(), chosen, off: done, name: choice.label.clone(),
+                    wish: .Choose { key: key.clone(), choice: choice.id.clone(), several: q.several },
+                    parts: [row("gap8", [Part { kind: .Row, look: if q.several { "dot square" } else { "dot" }, down: .Centre }, inline_text(choice.label, "").unmarkable()])],
+                })
+            }
+            if q.allow_text { parts.push(Part { off: done, ..field(.Field, "Something else", "Something else", answer.text, .Fill { key: key.clone(), slot: .Whole }) }) }
+        },
+        .Gaps => {
+            for i in 0..std.num.max(q.gaps(), 1) {
+                let hint = if q.blanks is .Some(all) { if i < all.len() { all[i].clone() } else { "" } } else { "" }
+                parts.push(Part { key: "gap$i", off: done, ..field(.Field, "Gap ${i + 1}", if hint.is_empty() { "Gap ${i + 1}" } else { hint }, if i < answer.blanks.len() { answer.blanks[i].clone() } else { "" }, .Fill { key: key.clone(), slot: .Gap { at: i } }) })
+            }
+        },
+        .Rows => {
+            for i in 0..q.items.len() {
+                let chips: Vec<Part> = []
+                for choice in q.choices.clone() ?? [] {
+                    let chosen = i < answer.rows.len() && answer.rows[i] == choice.id
+                    let look: str = if mark.is_none() || i >= q.matches.len() { "chip" } else if q.matches[i] == choice.id { "chip right" } else if chosen { "chip wrong" } else { "chip" }
+                    chips.push(Part { key: choice.id.clone(), kind: .Radio, look: look.clone(), chosen, off: done, name: "${q.items[i]}: ${choice.label}", wish: .Match { key: key.clone(), row: i, choice: choice.id.clone() }, parts: [inline_text(choice.label, "").unmarkable()] })
+                }
+                let whole: Vec<Part> = [inline_text(q.items[i], ""), Part { kind: .Wrap, look: "gap6", parts: chips }]
+                if q.reasons { whole.push(Part { key: "reason", off: done, ..field(.Field, "Why?", "Why?", if i < answer.reasons.len() { answer.reasons[i].clone() } else { "" }, .Fill { key: key.clone(), slot: .Reason { at: i } }) }) }
+                parts.push(column("cell gap6", whole).with_key("row$i"))
+            }
+        },
+        .Order => {
+            let items = if answer.order.is_empty() { q.items.clone() } else { answer.order.clone() }
+            for i in 0..items.len() {
+                let up = Part { off: done || i == 0, ..icon_button(.Up, "Move up: ${items[i]}", "round quiet", .MoveRow { key: key.clone(), row: i, up: true }) }
+                let down = Part { off: done || i + 1 == items.len(), ..icon_button(.Sink, "Move down: ${items[i]}", "round quiet", .MoveRow { key: key.clone(), row: i, up: false }) }
+                parts.push(row("choice gap8", [Part { down: .Centre, ..label("${i + 1}", "mono soft") }, inline_text(items[i], "").growing_wide(), up, down]).with_key("step$i"))
+            }
+        },
+        .Slider => {
+            let value = std.num.parse_f64(answer.text) ?? q.least
+            parts.push(row("gap12", [
+                Part { kind: .Slider, off: done, grows: .Wide, name: q.prompt.clone(), least: q.least, most: q.most, step: q.step, value, wish: .Slide { key: key.clone() } },
+                Part { width: 48, down: .Centre, ..label(if answer.text.is_empty() { "–" } else { answer.text.clone() }, "strong") },
+            ]))
+        },
+        .Words => parts.push(Part { off: done, tallest: 160, ..field(.Editor, "Your answer", "In your own words", answer.text, .Fill { key: key.clone(), slot: .Whole }) }),
+    }
+    if mark is .Some(found) {
+        let look: str = match found { .Right => "small strong good", .Wrong => "small strong bad", .Partly => "small strong amber", .Waiting => "small strong soft" }
+        let words: str = match found { .Right => "Right", .Wrong => if q.response(answer).says() { "Not right" } else { "Not answered" }, .Partly => "Partly right", .Waiting => "Your tutor will look at this" }
+        parts.push(label(words, look).with_key("mark"))
+        if found != .Right && found != .Waiting { if q.key_words() is .Some(key_words) { parts.push(inline_text("Answer: $key_words", "small")) } }
+        if !note.is_empty() { parts.push(inline_text(note, "small").with_key("note")) }
+        if !q.explanation.is_empty() && found != .Waiting { parts.push(inline_text(q.explanation, "small soft")) }
+    } else if !q.hint.is_empty() && !done { parts.push(inline_text(q.hint, "small soft")) }
+    column("gap8", parts)
+}
+
+/// Words on a button cannot be marked: a click there is for the button.
+priv fn Part.unmarkable(move p: Part) -> Part {
+    let whole = move p
+    whole.selects = false
+    whole.grows = .Wide
+    whole
+}
+
+// ---- Settings ----
+
+priv fn App.settings(a: App) -> Part {
+    let parts: Vec<Part> = [
+        row("gap8", [icon_button(.Back, "Back to the lesson", "round quiet", .CloseSettings), Part { down: .Centre, ..heading("Settings", "title", 1) }]),
+        a.key_section(),
+    ]
+    let mine: Vec<Part> = []
+    for provider in a.known { if a.has_key(provider.id) { mine.push(a.provider_part(provider).with_key(provider.id)) } }
+    if !mine.is_empty() {
+        parts.push(column("gap16", [heading("Your tutor's model", "heading2", 2), column("gap16", mine)]).with_key("models"))
+    }
+    let themes: Vec<Part> = []
+    for (theme, name) in [(Theme.System, "As the system"), (Theme.Light, "Light"), (Theme.Dark, "Dark")] {
+        themes.push(chip(name, a.theme == theme, .ChooseTheme { theme }))
+    }
+    parts.push(column("gap12", [heading("Colours", "heading2", 2), Part { kind: .Wrap, look: "gap6", parts: themes }]).with_key("colours"))
+    Part { key: "settings", kind: .Scroll, grows: .Both, name: "Settings", parts: [Part { kind: .Middle, widest: 640, look: "page", parts: [column("gap24", parts)] }] }
+}
+
+priv fn App.key_section(a: App) -> Part {
+    let whose: Vec<Part> = []
+    for provider in a.known {
+        whose.push(chip(provider.name, a.key_provider == provider.id, .ForProvider { id: provider.id.clone() }).with_key(provider.id))
+    }
+    let parts: Vec<Part> = [
+        heading("Keys", "heading2", 2),
+        text("A key lets Keating ask a model in your name. You get one from its provider, who also counts what you use. Keating finds out whose key it is. Choose the provider only when it cannot.", "reading soft"),
+        Part { kind: .Wrap, look: "gap6", parts: whose },
+        row("gap8", [
+            Part { key: "key", grows: .Wide, ..field(.Secret, "Your key", "Paste a key", a.field("key"), .Write { field: "key" }) },
+            Part { off: a.field("key").trim().is_empty(), ..button("Keep it", "primary", .KeepKey) },
+        ]),
+    ]
+    if !a.key_problem.is_empty() { parts.push(text(a.key_problem, "note failed").with_key("problem")) }
+    if a.known.any({ one => one.id == a.key_provider }) {
+        if find_provider(a.known, a.key_provider) is .Some(provider) {
+            parts.push(row("", [button("Get a key from ${provider.name}", "quiet", .Browse { address: provider.page.clone() })]).with_key("page"))
+        }
+    }
+    if !a.lasting {
+        parts.push(text("Your system's keyring is locked or missing. Keating keeps your keys in memory only, and they are gone when you close it.", "note warning").with_key("lasting"))
+    }
+    column("gap12", parts).with_key("keys")
+}
+
+priv fn App.provider_part(a: App, provider: Provider) -> Part {
+    let parts: Vec<Part> = [row("gap8", [
+        Part { down: .Centre, ..heading(provider.name, "heading3", 3).growing_wide() },
+        button("Remove the key", "quiet danger", .DropKey { provider: provider.id.clone() }),
+    ])]
+    let known = a.models.lookup_str(provider.id)
+    match known {
+        .None => parts.push(row("", [button("Show its models", "plain", .FindModels { provider: provider.id.clone() })])),
+        .Some(.Coming) => parts.push(Part { kind: .Busy, across: .Start, name: "Looking for models" }),
+        .Some(.Failed { problem }) => {
+            parts.push(text(problem, "note failed"))
+            parts.push(row("", [button("Try again", "plain", .FindModels { provider: provider.id.clone() })]))
+        },
+        .Some(.Known { models }) => {
+            let chosen = a.current_model()
+            for model in models {
+                let is_mine = chosen is .Some(mine) && mine.id == model.id && mine.provider == model.provider
+                parts.push(Part {
+                    key: model.id.clone(), kind: .Radio, look: "choice", chosen: is_mine, name: model.name.clone(), wish: .ChooseModel { model: model.clone() },
+                    parts: [row("gap8", [Part { kind: .Row, look: "dot", down: .Centre }, line_of(model.name, "")])],
+                })
+            }
+        },
+    }
+    column("gap8", parts)
+}

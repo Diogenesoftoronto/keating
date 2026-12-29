@@ -78,12 +78,12 @@ int32_t kk_open(int32_t ask) {
 	SecretCollection *place = NULL;
 	if (service) place = secret_collection_for_alias_sync(service, SECRET_COLLECTION_DEFAULT, SECRET_COLLECTION_NONE, stopper(), &error);
 	if (service && !error) {
-		if (!place && ask) place = secret_collection_create_sync(service, "Default keyring", SECRET_COLLECTION_DEFAULT, SECRET_COLLECTION_CREATE_NONE, stopper(), &error);
+		if (!place && (ask & KK_MAKE)) place = secret_collection_create_sync(service, "Default keyring", SECRET_COLLECTION_DEFAULT, SECRET_COLLECTION_CREATE_NONE, stopper(), &error);
 		if (!place) result = KK_LOCKED;
 		else if (!secret_collection_get_locked(place)) result = KK_DONE;
 		else {
 			GList objects = { .data = place };
-			result = ask && secret_service_unlock_sync(service, &objects, stopper(), NULL, &error) > 0 ? KK_DONE : KK_LOCKED;
+			result = (ask & KK_UNLOCK) && secret_service_unlock_sync(service, &objects, stopper(), NULL, &error) > 0 ? KK_DONE : KK_LOCKED;
 		}
 	}
 	g_clear_error(&error);

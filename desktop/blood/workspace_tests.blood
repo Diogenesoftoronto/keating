@@ -4,18 +4,16 @@ namespace keating
 /// A window that shows nothing.
 layer NoWindow: Window {
     fn open(options: WindowOptions) -> () fails { NoScreen } {}
+    fn title(text: str) {}
     fn hide() {}
     fn close() {}
     fn next(timeout_ms: i32) -> Event { .Quiet }
-    fn answer(id: u64, yes: bool) {}
     fn wake() {}
-    fn inject(script: str, apart: bool) {}
-    fn restrict(rules: str) fails { RulesRefused } {}
-    fn go(address: str) {}
-    fn show(html: str) {}
-    fn reload() {}
-    fn call(function: str, text: str) {}
-    fn zoom(percent: i32) {}
+    fn change(change: Change) {}
+    fn colours(colours: Colours) {}
+    fn focus(part: u32) {}
+    fn copy(text: str) {}
+    fn announce(text: str) {}
     fn full_screen(on: bool) {}
     fn raise() {}
     fn size() -> Size { Size {} }
@@ -83,7 +81,7 @@ priv fn object_of(pairs: Vec<(str, str)>) -> std.json.Value {
     std.json.Value.parse("{${std.text.join(["${json_text(name)}:${json_text(value)}" for (name, value) in pairs], ",")}}") ?? .Null
 }
 
-test "what programs and the server find in their environment" {
+test "what programs find in their environment" {
     provide { std.sys.SystemFs } {
         let all = cases("environment")
         let problems: Vec<str> = []
@@ -98,27 +96,15 @@ test "what programs and the server find in their environment" {
             }
             if !right { problems.push("workspace: ${short(item.encode())}") }
         }
-        let servers = field_of(all, "server")
-        assert servers.len() > 0
-        for i in 0..servers.len() {
-            let item = servers.at_view(i) ?? NO_VALUE
-            let found = server_environment(pairs_of(field_of(item, "parent")), text_of(item, "data"), (field_of(item, "port").as_u64() ?? 0).to_u16())
-            if !same(object_of(found), field_of(item, "includes"), false) { problems.push("server: ${short(item.encode())}") }
-        }
         expect_none(problems)
     }
 }
 
-test "the secret never reaches the server's environment" {
-    let found = server_environment([("KEATING_USER_SECRET", "secret"), ("PATH", "/usr/bin")], "/data", 1)
-    assert !(found.any { at => at.0 == "KEATING_USER_SECRET" || at.1 == "secret" })
-}
-
-/// Asks the workspace for one thing and waits for the answer.
-priv fn ask(errands: std.sync.Channel<Errand>, news: std.sync.Channel<News>, operation: str, payload: std.json.Value) -> std.json.Value {
+/// Asks the workspace for one thing and waits for the answer: what came of it, and why nothing did.
+priv fn ask(errands: std.sync.Channel<Errand>, news: std.sync.Channel<News>, operation: str, payload: std.json.Value) -> (std.json.Value, str) {
     let _ = errands.send(Errand { id: "one", operation: operation.clone(), payload: payload.clone() })
-    if news.recv_timeout(20_000_000_000) is .Ok(.Answered { text, .. }) { return std.json.Value.parse(text) ?? .Null }
-    .Null
+    if move news.recv_timeout(20_000_000_000) is .Ok(.Answered { answer, problem, .. }) { return (std.json.Value.parse(answer) ?? .Null, problem) }
+    (.Null, "no answer")
 }
 
 /// Runs the steps of one group. The result names those that went wrong.
@@ -130,23 +116,25 @@ priv fn run_steps(place: Place, steps: std.json.Value, errands: std.sync.Channel
         for (name, id) in names { written = written.replace("{$name}", id) }
         let step = std.json.Value.parse(written) ?? .Null
         let operation = text_of(step, "operation")
-        let answer: std.json.Value = .Null
+        let result: std.json.Value = .Null
+        let problem = ""
         let right = false
         // A step with `eventually` is asked until its answer is the expected one.
         for _ in 0..200 {
-            answer = ask(errands, news, operation, field_of(step, "payload"))
-            let result = field_of(answer, "result")
-            right = if field_of(answer, "ok").as_bool() ?? false {
+            let (came, why) = ask(errands, news, operation, field_of(step, "payload"))
+            result = came
+            problem = why
+            right = if problem.is_empty() {
                 if step.get_view("result") is .Some(expected) { same(result, expected, true) }
                 else if step.get_view("includes") is .Some(expected) { same(result, expected, false) }
                 else if step.get_view("eventually") is .Some(expected) { same(result, expected, false) }
                 else { false }
-            } else { refused_as_expected(place, step, text_of(field_of(answer, "error"), "message")) }
+            } else { refused_as_expected(place, step, problem) }
             if right || step.get_view("eventually").is_none() { break }
             std.sys.Clock.sleep(std.time.millis(25))
         }
-        if step.get_view("as") is .Some(name) { names.push((name.as_str() ?? "", text_of(field_of(answer, "result"), "processId"))) }
-        if !right { problems.push("$operation ${short(field_of(step, "payload").encode())}\n    answered ${short(answer.encode())}") }
+        if step.get_view("as") is .Some(name) { names.push((name.as_str() ?? "", text_of(result, "processId"))) }
+        if !right { problems.push("$operation ${short(field_of(step, "payload").encode())}\n    answered ${short(result.encode())} $problem") }
     }
     problems
 }

@@ -1,0 +1,101 @@
+/// Reads the cases that every Keating desktop app shares: `desktop/contract/cases`.
+namespace keating
+
+const NO_VALUE: std.json.Value = .Null
+
+pub fn cases(name: str) -> std.json.Value needs { std.sys.Fs } {
+    let text = std.sys.Fs.read_text("../contract/cases/$name.json") ?? ""
+    std.json.Value.parse(text) ?? .Null
+}
+
+pub fn text_of(value: std.json.Value, name: str) -> str { field_of(value, name).as_str() ?? "" }
+
+/// The text or the texts that a recipe describes.
+priv fn joined(value: std.json.Value) -> str { (std.json.Value.parse(expand(value)) ?? .Null).as_str() ?? "" }
+
+/// A value of a case file as JSON, with its recipes carried out. `desktop/contract/README.md` lists them.
+pub fn expand(value: std.json.Value) -> str {
+    match value {
+        .List { items } => {
+            let parts: Vec<str> = []
+            for i in 0..items.len() { parts.push(expand(items[i])) }
+            "[${std.text.join(parts, ",")}]"
+        },
+        .Object { keys, values } => {
+            if keys.len() == 1 && keys[0].starts_with("$$") && keys[0] != "$$any" { return expand_recipe(keys[0], values[0]) }
+            let parts: Vec<str> = []
+            for i in 0..keys.len() { parts.push("${json_text(keys[i])}:${expand(values[i])}") }
+            "{${std.text.join(parts, ",")}}"
+        },
+        .Str { value: text } => json_text(text),
+        other => other.encode(),
+    }
+}
+
+pub fn repeated(part: str, times: u64, between: str) -> str {
+    let out = std.bytes.Bytes.with_capacity(times * (part.len() + between.len()))
+    for i in 0..times {
+        if i > 0 { out.push_str(between) }
+        out.push_str(part)
+    }
+    out.to_str() ?? ""
+}
+
+priv fn expand_recipe(name: str, given: std.json.Value) -> str {
+    let first = given.at_view(0) ?? NO_VALUE
+    let second = given.at_view(1) ?? NO_VALUE
+    match name {
+        "$$repeat" => json_text(repeated(first.as_str() ?? "", second.as_u64() ?? 0, "")),
+        "$$join" => {
+            let whole = ""
+            for i in 0..given.len() { whole.push(joined(given.at_view(i) ?? NO_VALUE)) }
+            json_text(whole)
+        },
+        "$$fill" => "[${repeated(expand(first), second.as_u64() ?? 0, ",")}]",
+        "$$fields" => {
+            let parts: Vec<str> = []
+            let value = expand(given.at_view(2) ?? NO_VALUE)
+            for i in 0..(first.as_u64() ?? 0) { parts.push("${json_text("${joined(second)}$i")}:$value") }
+            "{${std.text.join(parts, ",")}}"
+        },
+        "$$nest" => {
+            let levels = first.as_u64() ?? 0
+            "${repeated("[", levels, "")}${expand(second)}${repeated("]", levels, "")}"
+        },
+        _ => "null",
+    }
+}
+
+/// Whether two JSON texts say the same. `{"$any":true}` in `expected` stands for any value, and unless the
+/// match is `exact`, fields that `expected` does not name are ignored.
+pub fn same(actual: std.json.Value, expected: std.json.Value, exact: bool) -> bool {
+    match expected {
+        .List { items } => {
+            if !actual.is_array() || actual.len() != items.len() { return false }
+            for i in 0..items.len() {
+                if !same(actual.at_view(i) ?? NO_VALUE, items[i], exact) { return false }
+            }
+            true
+        },
+        .Object { keys, values } => {
+            if keys.len() == 1 && keys[0] == "$$any" { return true }
+            if !actual.is_object() || (exact && actual.len() != keys.len()) { return false }
+            for i in 0..keys.len() {
+                let .Some(found) = actual.get_view(keys[i]) else { return false }
+                if !same(found, values[i], exact) { return false }
+            }
+            true
+        },
+        other => actual.encode() == other.encode(),
+    }
+}
+
+/// Fails with every case that went wrong, not only the first.
+pub fn expect_none(problems: Vec<str>) needs { std.test.Asserts } {
+    if !problems.is_empty() { std.test.fail_msg("\n${std.text.join(problems, "\n")}") }
+}
+
+pub fn short(text: str) -> str {
+    if text.len() <= 160 { return text.clone() }
+    "${std.text.from_utf8_lossy(std.bytes.of_str(text)[..160])}…"
+}

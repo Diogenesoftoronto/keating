@@ -1,0 +1,58 @@
+/// What a tutor is told before a lesson, and what it may do besides writing.
+namespace keating
+
+/// Milliseconds after which a tutor should know that the learner has been away.
+const NOTABLE_PAUSE: u64 = 30 * 60 * 1000
+
+/// Lets the tutor judge the open answers of a quiz.
+pub fn lesson_tools() -> Vec<Tool> {
+    [Tool {
+        name: GRADE_QUIZ,
+        about: "Judge a learner's open-ended quiz answers after they submit the quiz. They are never scored by comparing words: judge the meaning, and treat the reference answer as one acceptable answer rather than the only one. Your verdicts appear on the learner's card.",
+        schema: "{\"type\":\"object\",\"properties\":{\"result_id\":{\"type\":\"string\",\"description\":\"The resultId of the submission.\"},\"grades\":{\"type\":\"array\",\"description\":\"One entry for each open-ended question.\",\"items\":{\"type\":\"object\",\"properties\":{\"question_id\":{\"type\":\"string\"},\"verdict\":{\"type\":\"string\",\"enum\":[\"correct\",\"partial\",\"incorrect\"]},\"note\":{\"type\":\"string\",\"description\":\"Short feedback for the learner: what was right or wrong.\"}},\"required\":[\"question_id\",\"verdict\"],\"additionalProperties\":false}}},\"required\":[\"result_id\",\"grades\"],\"additionalProperties\":false}",
+    }]
+}
+
+/// Files the tutor's verdicts. The lesson itself keeps them, so this only checks them. The result goes to the tutor.
+pub fn grade_quiz(arguments: str, results: Vec<str>) -> str fails { Refused } {
+    let given = std.json.Value.parse(arguments) ?? .Null
+    let result = text_at(given, "result_id")
+    if result.is_empty() { fail Refused { message: "result_id is required: pass the resultId of the submission you are judging." } }
+    let count = read_verdicts(given).len()
+    if count == 0 { fail Refused { message: "Pass a non-empty `grades` array: one entry for each open-ended question, each with question_id and verdict (correct, partial or incorrect)." } }
+    if !results.contains(result) { fail Refused { message: "No submitted quiz has result_id ${json_text(result)}, so nothing was recorded. Give the learner your feedback in your reply." } }
+    "Recorded $count open-ended grade(s)."
+}
+
+priv fn pause_words(ms: u64) -> str {
+    let minutes = (ms + 30_000) / 60_000
+    if minutes < 90 { return "$minutes minutes" }
+    let hours = (minutes + 30) / 60
+    if hours < 36 { return "$hours hours" }
+    let days = (hours + 12) / 24
+    if days < 14 { return "$days days" }
+    if days < 60 { return "${(days + 3) / 7} weeks" }
+    if days < 730 { return "${(days + 15) / 30} months" }
+    "${(days + 182) / 365} years"
+}
+
+/// The messages as the tutor gets them: with a note of the time where a lesson starts and after a longer pause. The
+/// lesson is kept without it. `zone` is what the learner's clock is ahead of UTC, in seconds.
+pub fn with_times(messages: Vec<Message>, zone: i64) -> Vec<std.json.Value> {
+    let all: Vec<std.json.Value> = []
+    let before: Option<u64> = .None
+    for message in messages {
+        let value = std.json.Value.parse(message.raw) ?? .Null
+        let pause = if before is .Some(last) { message.at - std.num.min(last, message.at) } else { NOTABLE_PAUSE }
+        if message.from == .Learner && message.at > 0 && pause >= NOTABLE_PAUSE {
+            let when = std.time.at_offset(std.time.Timestamp { ns: message.at.to_i64() * 1_000_000 }, zone)
+            let since = if before.is_none() { "first message in this conversation" } else { "${pause_words(pause)} after the previous message" }
+            let note = "[Keating time note: sent ${std.time.format_civil(when, "%A, %B %d, %Y at %H:%M")}; $since.]"
+            let content = [part.encode() for part in parts_of(value)]
+            all.push(std.json.Value.parse("{\"role\":\"user\",\"content\":${json_list(["{\"type\":\"text\",\"text\":${json_text(note)}}"])},\"timestamp\":${message.at}}") ?? .Null)
+            all.push(std.json.Value.parse("{\"role\":\"user\",\"content\":${json_list(content)},\"timestamp\":${message.at}}") ?? .Null)
+        } else { all.push(value) }
+        if message.at > 0 { before = .Some(message.at) }
+    }
+    all
+}

@@ -1,0 +1,776 @@
+/// What the app knows, and what it does when something happens. No function here touches the system: each gives a list
+/// of steps, and `main` takes them. `screens.blood` draws what is known.
+namespace keating
+
+/// Time for what is still being kept once the window is closed.
+const CLOSE_MS: u64 = 3000
+
+/// What another task tells the main loop.
+pub enum News {
+    /// The host process said this.
+    FromHost { line: str },
+    /// The host process is gone.
+    HostGone,
+    /// Somebody started the app while it runs.
+    StartedAgain,
+    /// The credentials have an answer.
+    Unlocked { purpose: Purpose, answer: CredentialAnswer },
+    /// The credentials need something of the host process.
+    AskHost { call: HostCall },
+    /// A reply goes on.
+    Reply { lesson: str, what: ReplyNews },
+    /// The models of a provider, or why there are none.
+    Models { provider: str, models: Vec<Model>, problem: str },
+    /// Something in the workspace is done. `answer` is JSON.
+    Answered { errand: str, answer: str, problem: str },
+}
+
+/// What the app wanted of its credentials.
+pub enum Purpose {
+    /// Whose keys there are.
+    Look,
+    /// Whether they outlast the app.
+    Status,
+    /// A learner gave a new key.
+    Keep { provider: str },
+    Drop { provider: str },
+    /// The key is for the next reply.
+    Ask { lesson: str },
+    /// The key is for finding out which models there are.
+    Models { provider: str },
+}
+
+/// One step of the main loop.
+pub enum Act {
+    /// Send the host a line.
+    ToHost { line: str },
+    /// Do something with the credentials.
+    Unlock { order: CredentialOrder },
+    /// Give the credentials what the host said.
+    ToCredentials { line: str },
+    /// Ask a provider.
+    Order { order: WebOrder },
+    StopReply { number: u64 },
+    /// Open an address in the system's browser.
+    Browse { address: str },
+    Copy { text: str },
+    Announce { text: str },
+    /// Put the keyboard into the part with this key.
+    Focus { key: str },
+    /// Keep the learner's choices for the next start.
+    Remember,
+    /// The colours have changed.
+    Colours,
+    FullScreen { on: bool },
+    Raise,
+    /// Take the window off the screen, and quit after `CLOSE_MS` whatever still goes on.
+    Hide,
+    Quit,
+}
+
+/// Where in an answer something is written.
+@derive(Copy, Eq, Show)
+pub enum Slot { Whole, Gap { at: u64 }, Reason { at: u64 } }
+
+/// What a learner can want.
+pub enum Wish {
+    Nothing,
+    NewLesson,
+    OpenLesson { id: str },
+    /// Ask whether the lesson should really go.
+    DropLesson { id: str },
+    DropForGood { id: str },
+    KeepLesson,
+    /// Something is written in the field with this name.
+    Write { field: str },
+    Ask,
+    StopReply,
+    AskAgain,
+    OpenSettings,
+    CloseSettings,
+    /// Say whose key it is that is being given.
+    ForProvider { id: str },
+    KeepKey,
+    DropKey { provider: str },
+    /// Find out which models a provider has.
+    FindModels { provider: str },
+    ChooseModel { model: Model },
+    ChooseTheme { theme: Theme },
+    Browse { address: str },
+    Copy { text: str },
+    // On a card. `key` names the document and the question.
+    Choose { key: str, choice: str, several: bool },
+    Fill { key: str, slot: Slot },
+    Slide { key: str },
+    Match { key: str, row: u64, choice: str },
+    MoveRow { key: str, row: u64, up: bool },
+    HandIn { document: str, node: str },
+}
+
+/// When something happens, and a name that nothing has yet.
+pub struct Moment { at: u64, fresh: str }
+
+/// A reply that is on its way.
+pub struct Running { lesson: str, number: u64, text: str, stopping: bool }
+
+/// What is known of a provider's models.
+pub enum ModelList { Coming, Known { models: Vec<Model> }, Failed { problem: str } }
+
+@derive(Copy, Eq, Show)
+pub enum Page { Lesson, Settings }
+
+/// What the app asked the host for.
+enum Needed { Store, Rows, Lesson { id: str }, Kept, Credentials }
+
+pub struct App {
+    known: Vec<Provider>,
+    /// What the learner's clock is ahead of UTC, in seconds.
+    priv zone: i64,
+    page: Page,
+    /// Why the app cannot go on.
+    broken: str,
+    /// Whether the learner's lessons can be read by now.
+    ready: bool,
+    rows: Vec<LessonRow>,
+    /// The lessons that were read from the store or made since the start.
+    lessons: std.Map<str, Lesson>,
+    /// The segments of every message in `lessons`.
+    pieces: std.Map<str, Vec<Vec<Segment>>>,
+    /// The lesson on the screen, empty for one that has not begun.
+    open: str,
+    /// The lesson that the learner is asked about.
+    dropping: str,
+    fields: std.Map<str, str>,
+    answers: std.Map<str, Answer>,
+    /// When a learner first touched a card.
+    touched: std.Map<str, u64>,
+    running: Vec<Running>,
+    /// What went wrong, by lesson.
+    problems: std.Map<str, str>,
+    /// Whose keys there are, `.None` while nobody has looked.
+    keys: Option<Vec<str>>,
+    /// Whether keys outlast the app.
+    lasting: bool,
+    /// What the app says about the key that is being given.
+    key_problem: str,
+    key_provider: str,
+    models: std.Map<str, ModelList>,
+    /// The model for the next lesson.
+    model: Option<Model>,
+    theme: Theme,
+    /// Whether the learner's desktop is dark.
+    priv dark: bool,
+    priv system: str,
+    priv needed: std.Map<u64, Needed>,
+    priv sequence: u64,
+    priv opening: Vec<HostCall>,
+    priv credential_orders: u64,
+    priv full_screen: bool,
+    priv closing: bool,
+}
+
+/// The keys that reach the app wherever the keyboard is.
+pub fn shortcuts() -> Vec<str> { ["Ctrl+N", "Ctrl+comma", "F11", "Ctrl+Q", "Ctrl+W", "Escape"] }
+
+/// `opening` is asked of the host as soon as it runs. `system` is what the tutor is told, and `model` the one that
+/// was used last.
+pub fn App.new(move known: Vec<Provider>, move opening: Vec<HostCall>, system: str, model: Option<Model>, theme: Theme, zone: i64) -> App {
+    App {
+        known, zone, page: .Lesson, broken: "", ready: false, rows: [], lessons: std.Map.new(), pieces: std.Map.new(), open: "", dropping: "", fields: std.Map.new(),
+        answers: std.Map.new(), touched: std.Map.new(), running: [], problems: std.Map.new(), keys: .None, lasting: true, key_problem: "", key_provider: "",
+        models: std.Map.new(), model: model.clone(), theme, dark: false, system: system.clone(), needed: std.Map.new(), sequence: 0, opening, credential_orders: 0, full_screen: false, closing: false,
+    }
+}
+
+// ---- What the screens ask ----
+
+pub fn App.field(a: App, name: str) -> str { a.fields.lookup_str(name) ?? "" }
+
+/// What the desktop calls the window.
+pub fn App.window_title(a: App) -> str {
+    if a.page == .Settings { return "Settings · Keating" }
+    if a.lessons.get_view_str(a.open) is .Some(lesson) { "${lesson.title} · Keating" } else { "Keating" }
+}
+
+pub fn App.colours(a: App) -> Colours {
+    let dark = a.theme == .Dark || (a.theme == .System && a.dark)
+    if dark { Colours.dark() } else { Colours.light() }
+}
+
+/// The model that answers in the lesson on the screen.
+pub fn App.current_model(a: App) -> Option<Model> {
+    if a.lessons.get_view_str(a.open) is .Some(lesson) { if lesson.model is .Some(own) { if a.has_key(own.provider) { return .Some(own.clone()) } } }
+    if a.model is .Some(usual) { if a.has_key(usual.provider) { return .Some(usual.clone()) } }
+    .None
+}
+
+pub fn App.has_key(a: App, provider: str) -> bool { if a.keys is .Some(all) { all.contains(provider) } else { false } }
+
+/// The reply that is on its way in a lesson.
+pub fn App.reply_in(a: App, lesson: str) -> Option<Running> {
+    for one in a.running { if one.lesson == lesson { return .Some(one.clone()) } }
+    .None
+}
+
+/// The name under which an answer is kept.
+pub fn answer_key(document: str, question: str) -> str { "$document|$question" }
+
+// ---- Asking the host and the credentials ----
+
+priv fn App.ask_host(mut a: App, call: HostCall, move what: Needed) -> Act {
+    a.sequence += 1
+    a.needed.insert(a.sequence, what)
+    .ToHost { line: "{\"id\":${a.sequence},\"method\":${json_text(call.method)},\"params\":${call.params}}" }
+}
+
+priv fn App.unlock(mut a: App, move purpose: Purpose, move call: CredentialCall) -> Act {
+    a.credential_orders += 1
+    .Unlock { order: CredentialOrder { purpose, call } }
+}
+
+/// Whether something that has to be kept is still on its way.
+priv fn App.is_saving(a: App) -> bool { a.credential_orders > 0 || !a.running.is_empty() || a.needed.values().any({ what => what is .Kept }) }
+
+/// Quits when the window is closed and nothing is on its way any more.
+priv fn App.after(a: App, move acts: Vec<Act>) -> Vec<Act> {
+    if a.closing && !a.is_saving() { acts.push(.Quit) }
+    acts
+}
+
+// ---- Lessons ----
+
+priv fn App.split(l: Lesson, at: u64) -> Vec<Segment> {
+    let message = l.messages[at]
+    if message.from != .Tutor { return [] }
+    split_reply(message.text, "${l.id}:assistant-$at-${message.at}", iso_time(message.at), false)
+}
+
+/// Adds a message to a lesson, and gives what keeps it.
+priv fn App.add(mut a: App, id: str, move message: Message) -> Vec<Act> {
+    let lesson = a.lessons.lookup_str(id) ?? { return [] }
+    lesson.add(message)
+    let segments = App.split(lesson, lesson.messages.len() - 1)
+    let pieces = a.pieces.lookup_str(id) ?? []
+    pieces.push(segments)
+    a.pieces.insert(id.clone(), pieces)
+    a.rows.retain { row => row.id != id }
+    let rows: Vec<LessonRow> = [LessonRow { id: id.clone(), title: lesson.title.clone(), changed: lesson.changed.clone() }]
+    rows.append_move(std.mem.take(mut a.rows))
+    a.rows = rows
+    let act = a.ask_host(lesson.save(), .Kept)
+    a.lessons.insert(id.clone(), lesson)
+    [act]
+}
+
+/// Gets the key for the next reply of a lesson. The reply counts as on its way from now on.
+priv fn App.begin_reply(mut a: App, id: str) -> Vec<Act> {
+    let lesson = a.lessons.lookup_str(id) ?? { return [] }
+    if a.reply_in(id).is_some() { return [] }
+    let .Some(model) = a.current_model() else {
+        a.page = .Settings
+        a.key_problem = "Keating needs a key before your tutor can answer."
+        return [.Focus { key: "key" }]
+    }
+    if lesson.model != .Some(model.clone()) {
+        lesson.model = .Some(model.clone())
+        a.lessons.insert(id.clone(), lesson)
+    }
+    let _ = a.problems.remove(id)
+    a.sequence += 1
+    a.running.push(Running { lesson: id.clone(), number: a.sequence, text: "", stopping: false })
+    [a.unlock(.Ask { lesson: id.clone() }, .Get { id: model.provider.clone() })]
+}
+
+priv fn App.send_question(mut a: App, id: str, key: Option<str>) -> Vec<Act> {
+    let (.Some(running), .Some(lesson)) = (a.reply_in(id), a.lessons.lookup_str(id)) else { return [] }
+    let model = lesson.model.clone() ?? { return [] }
+    let provider = if find_provider(a.known, model.provider) is .Some(found) { found.name.clone() } else { model.provider.clone() }
+    if key.is_none() || running.stopping {
+        a.running.retain { one => one.lesson != id }
+        a.problems.insert(id.clone(), if running.stopping { INTERRUPTED.clone() } else { "There is no key for $provider any more. Give it one in Settings." })
+        return a.after([])
+    }
+    let results: Vec<str> = []
+    for message in lesson.messages { if message.done is .Some(done) { if !done.result.is_empty() { results.push(done.result.clone()) } } }
+    [.Order { order: .Reply { ask: Asking {
+        lesson: id.clone(), number: running.number, model, provider, key: key.clone() ?? "", brief: Brief { system: a.system.clone(), tools: lesson_tools() },
+        messages: with_times(lesson.messages, a.zone), results,
+    } } }]
+}
+
+/// Sends what the learner has written.
+priv fn App.ask(mut a: App, moment: Moment) -> Vec<Act> {
+    let words = a.field("ask").trim()
+    if words.is_empty() || !a.ready { return [] }
+    if a.current_model().is_none() {
+        a.page = .Settings
+        a.key_problem = "Keating needs a key before your tutor can answer. Your question stays where it is."
+        return [.Focus { key: "key" }]
+    }
+    if a.reply_in(a.open).is_some() { return [] }
+    if a.open.is_empty() {
+        a.lessons.insert(moment.fresh.clone(), Lesson.new(moment.fresh, moment.at))
+        a.pieces.insert(moment.fresh.clone(), [])
+        a.open = moment.fresh.clone()
+    }
+    a.fields.insert("ask", "")
+    let id = a.open.clone()
+    let acts = a.add(id, learner_message(words, moment.at))
+    acts.append_move(a.begin_reply(id))
+    acts
+}
+
+/// Hands in a card of the lesson on the screen.
+priv fn App.hand_in(mut a: App, document: str, node: str, moment: Moment) -> Vec<Act> {
+    let id = a.open.clone()
+    let lesson = a.lessons.lookup_str(id) ?? { return [] }
+    if a.reply_in(id).is_some() || lesson.submission(document, node).is_some() { return [] }
+    if a.current_model().is_none() {
+        a.page = .Settings
+        a.key_problem = "Keating needs a key before your tutor can answer."
+        return [.Focus { key: "key" }]
+    }
+    for segments in a.pieces.lookup_str(id) ?? [] {
+        for segment in segments {
+            let .Activity { document: found, .. } = segment else { continue }
+            if found.id != document { continue }
+            for one in found.nodes {
+                if one.id() != node { continue }
+                let text = match one {
+                    .Questions { topic, questions, .. } => questions_message(found, node, topic, questions, a.answers_of(document, questions), moment.at),
+                    .Quiz { title, questions, .. } => {
+                        let begun = a.touched.lookup_str(answer_key(document, node)) ?? moment.at
+                        quiz_message(found, node, title, questions, a.answers_of(document, questions), moment.at - std.num.min(begun, moment.at), moment.at)
+                    },
+                    _ => return [],
+                }
+                let acts = a.add(id, learner_message(text, moment.at))
+                acts.append_move(a.begin_reply(id))
+                return acts
+            }
+        }
+    }
+    []
+}
+
+priv fn App.answers_of(a: App, document: str, questions: Vec<Question>) -> std.Map<str, Answer> {
+    let all: std.Map<str, Answer> = std.Map.new()
+    for q in questions { if a.answers.lookup_str(answer_key(document, q.id)) is .Some(answer) { all.insert(q.id.clone(), answer) } }
+    all
+}
+
+priv fn App.open_lesson(mut a: App, id: str) -> Vec<Act> {
+    a.page = .Lesson
+    a.dropping = ""
+    a.open = id.clone()
+    if a.lessons.contains_str(id) { return [.Focus { key: "ask" }] }
+    [a.ask_host(find_lesson(id), .Lesson { id: id.clone() })]
+}
+
+// ---- What a learner does ----
+
+priv fn App.change_answer(mut a: App, key: str, change: (mut Answer) -> ()) {
+    let answer = a.answers.lookup_str(key) ?? Answer {}
+    change(mut answer)
+    a.answers.insert(key.clone(), answer)
+}
+
+/// Puts `text` at a place of a list that may be shorter.
+priv fn put_at(mut list: Vec<str>, at: u64, text: str) {
+    for _ in list.len()..at + 1 { list.push("") }
+    list[at] = text.clone()
+}
+
+/// Remembers when a learner began with the card that a question is on.
+priv fn App.touch(mut a: App, key: str, at: u64) {
+    let document = cut_to(key, (try key.find("|")).ok() ?? key.len())
+    for segments in a.pieces.lookup_str(a.open) ?? [] {
+        for segment in segments {
+            let .Activity { document: found, .. } = segment else { continue }
+            if found.id != document { continue }
+            for node in found.nodes {
+                let .Quiz { id, questions, .. } = node else { continue }
+                let card = answer_key(document, id)
+                if questions.any({ q => answer_key(document, q.id) == key }) && !a.touched.contains_str(card) { a.touched.insert(card, at) }
+            }
+        }
+    }
+}
+
+priv fn App.on_wish(mut a: App, move wish: Wish, moment: Moment) -> Vec<Act> {
+    match move wish {
+        .Nothing | .Write { .. } | .Fill { .. } | .Slide { .. } => [],
+        .NewLesson => {
+            a.page = .Lesson
+            a.open = ""
+            a.dropping = ""
+            [.Focus { key: "ask" }]
+        },
+        .OpenLesson { id } => a.open_lesson(id),
+        .DropLesson { id } => {
+            a.dropping = id
+            []
+        },
+        .KeepLesson => {
+            a.dropping = ""
+            []
+        },
+        .DropForGood { id } => {
+            a.dropping = ""
+            if a.open == id { a.open = "" }
+            a.rows.retain { row => row.id != id }
+            let _ = a.lessons.remove(id)
+            let _ = a.pieces.remove(id)
+            let acts = a.stop(id)
+            acts.push(a.ask_host(drop_lesson(id), .Kept))
+            acts
+        },
+        .Ask => a.ask(moment),
+        .StopReply => {
+            let id = a.open.clone()
+            a.stop(id)
+        },
+        .AskAgain => {
+            let id = a.open.clone()
+            a.begin_reply(id)
+        },
+        .OpenSettings => {
+            a.page = .Settings
+            a.key_problem = ""
+            [.Focus { key: "key" }]
+        },
+        .CloseSettings => {
+            a.page = .Lesson
+            [.Focus { key: "ask" }]
+        },
+        .ForProvider { id } => {
+            a.key_provider = if a.key_provider == id { "" } else { id }
+            a.key_problem = ""
+            []
+        },
+        .KeepKey => a.keep_key(),
+        .DropKey { provider } => {
+            let _ = a.models.remove(provider)
+            [a.unlock(.Drop { provider: provider.clone() }, .Delete { id: provider })]
+        },
+        .FindModels { provider } => a.find_models(provider),
+        .ChooseModel { model } => {
+            if a.lessons.lookup_str(a.open) is .Some(lesson) {
+                lesson.model = .Some(model.clone())
+                a.lessons.insert(a.open.clone(), lesson)
+            }
+            a.model = .Some(model)
+            [.Remember]
+        },
+        .ChooseTheme { theme } => {
+            a.theme = theme
+            [.Colours, .Remember]
+        },
+        .Browse { address } => browse(address),
+        .Copy { text } => [.Copy { text }],
+        .Choose { key, choice, several } => {
+            a.touch(key, moment.at)
+            a.change_answer(key) { answer =>
+                if several {
+                    if answer.chosen.contains(choice) { answer.chosen.retain { one => one != choice } } else { answer.chosen.push(choice.clone()) }
+                } else { answer.chosen = [choice.clone()] }
+            }
+            []
+        },
+        .Match { key, row, choice } => {
+            a.touch(key, moment.at)
+            a.change_answer(key) { answer => put_at(mut answer.rows, row, choice) }
+            []
+        },
+        .MoveRow { key, row, up } => {
+            a.touch(key, moment.at)
+            let items = a.question_items(key)
+            a.change_answer(key) { answer =>
+                if answer.order.is_empty() { answer.order = items.clone() }
+                let other = if up { if row == 0 { row } else { row - 1 } } else { row + 1 }
+                if row < answer.order.len() && other < answer.order.len() {
+                    let (one, two) = (answer.order[row].clone(), answer.order[other].clone())
+                    answer.order[row] = two
+                    answer.order[other] = one
+                }
+            }
+            []
+        },
+        .HandIn { document, node } => a.hand_in(document, node, moment),
+    }
+}
+
+/// The rows of a question as they were given.
+priv fn App.question_items(a: App, key: str) -> Vec<str> {
+    for segments in a.pieces.lookup_str(a.open) ?? [] {
+        for segment in segments {
+            let .Activity { document, .. } = segment else { continue }
+            for node in document.nodes {
+                let questions = match node { .Quiz { questions, .. } | .Questions { questions, .. } => questions.clone(), _ => [] }
+                for q in questions { if answer_key(document.id, q.id) == key { return q.items.clone() } }
+            }
+        }
+    }
+    []
+}
+
+/// Stops the reply of a lesson.
+priv fn App.stop(mut a: App, id: str) -> Vec<Act> {
+    let acts: Vec<Act> = []
+    for i in 0..a.running.len() {
+        if a.running[i].lesson == id && !a.running[i].stopping {
+            a.running[i].stopping = true
+            acts.push(.StopReply { number: a.running[i].number })
+        }
+    }
+    acts
+}
+
+/// Only addresses that a browser can show safely, or a letter.
+priv fn browse(address: str) -> Vec<Act> {
+    if address.contains("\r") || address.contains("\n") { return [] }
+    let .Some(url) = (try std.url.parse(address)).ok() else { return [] }
+    let safe = match url.scheme {
+        "https" | "http" => !url.host.is_empty() && url.userinfo.is_empty(),
+        "mailto" => !url.path.is_empty(),
+        _ => false,
+    }
+    if safe { [.Browse { address: url.href() }] } else { [] }
+}
+
+priv fn App.keep_key(mut a: App) -> Vec<Act> {
+    let key = a.field("key").trim()
+    if key.is_empty() { return [] }
+    let whose = if a.key_provider.is_empty() { provider_of_key(key, a.known) ?? "" } else { a.key_provider.clone() }
+    if whose.is_empty() {
+        a.key_problem = "Keating cannot tell whose key this is. Choose the provider above, then keep it again."
+        return []
+    }
+    if key.contains(" ") || key.contains("\n") || js_len(key) > 1024 {
+        a.key_problem = "This does not look like a key. Copy it again from your provider."
+        return []
+    }
+    a.fields.insert("key", "")
+    a.key_provider = ""
+    a.key_problem = ""
+    [a.unlock(.Keep { provider: whose.clone() }, .Set { id: whose, value: key })]
+}
+
+priv fn App.find_models(mut a: App, provider: str) -> Vec<Act> {
+    if a.models.get_view_str(provider) is .Some(.Coming) { return [] }
+    a.models.insert(provider.clone(), .Coming)
+    [a.unlock(.Models { provider: provider.clone() }, .Get { id: provider.clone() })]
+}
+
+/// Something was written into a field.
+priv fn App.on_words(mut a: App, wish: Wish, text: str, moment: Moment) {
+    match wish {
+        .Write { field } => {
+            a.fields.insert(field.clone(), text.clone())
+            if field == "key" { a.key_problem = "" }
+        },
+        .Fill { key, slot } => {
+            a.touch(key, moment.at)
+            a.change_answer(key) { answer =>
+                match slot {
+                    .Whole => { answer.text = text.clone() },
+                    .Gap { at } => put_at(mut answer.blanks, at, text),
+                    .Reason { at } => put_at(mut answer.reasons, at, text),
+                }
+            }
+        },
+        _ => {},
+    }
+}
+
+/// Enter in a field.
+priv fn App.on_sent(mut a: App, wish: Wish, moment: Moment) -> Vec<Act> {
+    match wish {
+        .Write { field } if field == "ask" => a.ask(moment),
+        .Write { field } if field == "key" => a.keep_key(),
+        _ => [],
+    }
+}
+
+/// What to do about something the window reported.
+pub fn App.on_event(mut a: App, mut painter: Painter, event: Event, moment: Moment) -> Vec<Act> {
+    match event {
+        .Pressed { part } => a.on_wish(painter.wish(part), moment),
+        .Changed { part, text } => {
+            painter.wrote(part, text)
+            a.on_words(painter.wish(part), text, moment)
+            []
+        },
+        .Sent { part } => a.on_sent(painter.wish(part), moment),
+        .Moved { part, to } => {
+            painter.moved(part, to)
+            if painter.wish(part) is .Slide { key } {
+                a.touch(key, moment.at)
+                a.change_answer(key) { answer => answer.text = number_text(to) }
+            }
+            []
+        },
+        .Link { address } => browse(address),
+        .Key { name } => match name {
+            "Ctrl+N" => a.on_wish(.NewLesson, moment),
+            "Ctrl+comma" => a.on_wish(if a.page == .Settings { .CloseSettings } else { .OpenSettings }, moment),
+            "Escape" => {
+                if !a.dropping.is_empty() { a.on_wish(.KeepLesson, moment) } else if a.page == .Settings { a.on_wish(.CloseSettings, moment) } else { [] }
+            },
+            "F11" => {
+                a.full_screen = !a.full_screen
+                [.FullScreen { on: a.full_screen }]
+            },
+            _ => a.on_close(),
+        },
+        .Close => a.on_close(),
+        .Theme { dark } => {
+            a.dark = dark
+            [.Colours]
+        },
+        .Quiet => [],
+    }
+}
+
+/// The window goes at once. The app stays until everything is kept.
+priv fn App.on_close(mut a: App) -> Vec<Act> {
+    if a.closing || !a.is_saving() { return [.Quit] }
+    a.closing = true
+    let acts: Vec<Act> = [.Hide]
+    for one in a.running.clone() { acts.append_move(a.stop(one.lesson)) }
+    acts
+}
+
+// ---- What other tasks tell ----
+
+/// What to do about something another task said.
+pub fn App.on_news(mut a: App, move news: News, moment: Moment) -> Vec<Act> {
+    match move news {
+        .FromHost { line } => a.on_host_line(line),
+        .StartedAgain => [.Raise],
+        .AskHost { call } => [a.ask_host(call, .Credentials)],
+        .Unlocked { purpose, answer } => {
+            a.credential_orders -= 1
+            let acts = a.on_unlocked(purpose, answer)
+            a.after(acts)
+        },
+        .Reply { lesson, what } => {
+            let acts = a.on_reply(lesson, what)
+            a.after(acts)
+        },
+        .Models { provider, models, problem } => {
+            if a.model.is_none() && !models.is_empty() { a.model = .Some(models[0].clone()) }
+            a.models.insert(provider, if problem.is_empty() { .Known { models } } else { .Failed { problem } })
+            [.Remember]
+        },
+        .Answered { .. } => [],
+        .HostGone => {
+            if a.closing { return [.Quit] }
+            a.broken = "Part of Keating stopped working. Close this window and start it again."
+            []
+        },
+    }
+}
+
+priv fn App.on_reply(mut a: App, id: str, move what: ReplyNews) -> Vec<Act> {
+    let .Some(at) = a.running.find_index { one => one.lesson == id } else { return [] }
+    match move what {
+        // The learner may have stopped it before there was anything to stop.
+        .Began => if a.running[at].stopping { [.StopReply { number: a.running[at].number }] } else { [] },
+        .Words { text } => {
+            a.running[at].text = text
+            []
+        },
+        .Said { message } => {
+            a.running[at].text = ""
+            a.add(id, read_message(std.json.Value.parse(message) ?? .Null))
+        },
+        .Over => {
+            a.running.retain { one => one.lesson != id }
+            if a.open == id && !a.closing { [.Announce { text: "Your tutor has answered." }] } else { [] }
+        },
+    }
+}
+
+priv fn App.on_unlocked(mut a: App, move purpose: Purpose, move answer: CredentialAnswer) -> Vec<Act> {
+    match move purpose {
+        .Look => {
+            if move answer is .Names { ids } { a.keys = .Some(ids) } else { a.keys = .Some([]) }
+            // A learner who has a key already can start at once.
+            let first: Option<str> = .None
+            for one in a.known { if a.has_key(one.id) && first.is_none() { first = .Some(one.id.clone()) } }
+            if a.current_model().is_none() && first is .Some(provider) { a.model = .None; a.find_models(provider) } else { [] }
+        },
+        .Status => {
+            if answer is .Status { lasting } { a.lasting = lasting }
+            []
+        },
+        .Keep { provider } => {
+            if answer is .Problem { message } {
+                a.key_problem = message.clone()
+                return []
+            }
+            let keys = a.keys.clone() ?? []
+            if !keys.contains(provider) { keys.push(provider.clone()) }
+            a.keys = .Some(keys)
+            let _ = a.models.remove(provider)
+            let acts = a.find_models(provider)
+            acts.push(a.unlock(.Status, .Status))
+            acts
+        },
+        .Drop { provider } => {
+            if answer is .Problem { message } { a.key_problem = message.clone() }
+            [a.unlock(.Look, .Names)]
+        },
+        .Ask { lesson } => a.send_question(lesson, if move answer is .Value { value } { value } else { .None }),
+        .Models { provider } => {
+            let (.Some(found), .Value { value: .Some(key) }) = (find_provider(a.known, provider), move answer) else {
+                a.models.insert(provider, .Failed { problem: "There is no key for it." })
+                return []
+            }
+            a.sequence += 1
+            [.Order { order: .Models { number: a.sequence, provider: found, key } }]
+        },
+    }
+}
+
+priv fn App.on_host_line(mut a: App, line: str) -> Vec<Act> {
+    let value = std.json.Value.parse(line) ?? .Null
+    if text_at(value, "event") == "host.ready" {
+        let acts: Vec<Act> = []
+        // They hold the learner's secret, which nothing needs twice.
+        for call in std.mem.take(mut a.opening) { acts.push(a.ask_host(call, .Store)) }
+        return acts
+    }
+    let .Some(number) = field_of(value, "id").as_u64() else { return [] }
+    let done = is_on(value, "ok")
+    match move a.needed.remove(number) {
+        .None => [],
+        .Some(.Credentials) => [.ToCredentials { line: line.clone() }],
+        .Some(.Store) => {
+            if !done {
+                a.broken = "Keating could not open your lessons. If another Keating is open, close it and start this one again."
+                return []
+            }
+            a.ready = true
+            [a.ask_host(list_lessons(), .Rows), a.unlock(.Look, .Names), .Focus { key: "ask" }]
+        },
+        .Some(.Rows) => {
+            if done { a.rows = read_rows(field_of(value, "result")) }
+            []
+        },
+        .Some(.Lesson { id }) => {
+            if read_lesson(field_of(value, "result"), a.known) is .Some(lesson) {
+                a.pieces.insert(id.clone(), [App.split(lesson, at) for at in 0..lesson.messages.len()])
+                a.lessons.insert(id.clone(), lesson.clone())
+                return if a.open == id { [.Focus { key: "ask" }] } else { [] }
+            }
+            a.problems.insert(id, "This lesson could not be read.")
+            []
+        },
+        .Some(.Kept) => {
+            if !done { a.problems.insert(a.open.clone(), "What you did last could not be kept. Your lessons may be open in another Keating.") }
+            a.after([])
+        },
+    }
+}
