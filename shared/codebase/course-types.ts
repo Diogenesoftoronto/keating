@@ -275,9 +275,6 @@ export interface CodebaseCourse {
 /** What stands in code where a name was taken out. */
 export const GAP = "______";
 
-/** Hours a unit rests before it is asked again from memory. */
-export const RECALL_DELAY_HOURS = 12;
-
 /** Fewest questions a checkpoint can decide on. */
 export const SMALLEST_SET = 3;
 
