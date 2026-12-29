@@ -63,6 +63,8 @@ export function installSound(): () => void {
 			if (removed) return;
 			player = createSoundPlayer(host, loadKeatingUiSettings().sound);
 			settleHold();
+			// The touch that fetched the player may be the last for a while, as when a message is sent right away.
+			if (navigator.userActivation?.hasBeenActive) player.unlock();
 			if (waiting) player.preview(waiting);
 			waiting = null;
 		}, () => {
