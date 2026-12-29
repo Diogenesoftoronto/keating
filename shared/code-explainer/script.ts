@@ -17,7 +17,7 @@ const STEPS_SHARE = 0.55;
 /** Characters a narrator says in a second, with the spaces between them. */
 const PACE = 15;
 /** Room for one good sentence. A video with too many steps for its length runs over rather than saying nothing. */
-const LEAST_NARRATION = 150;
+const LEAST_NARRATION = 120;
 const NUMBERS = ["no", "one", "two", "three", "four", "five", "six", "seven", "eight", "nine", "ten", "eleven", "twelve"];
 
 export const spell = (count: number): string => NUMBERS[count] ?? String(count);
@@ -106,6 +106,19 @@ const COMMON_NAME = /^(?:index|mod|page|route|layout|__init__|__main__|\[.*\])\.
 /** What to call a file: its name, with the folder when the name alone could be anything. */
 export const placeOf = (path: string, vague = COMMON_NAME.test(baseName(path))): string => vague ? path.split("/").slice(-2).join("/") : baseName(path);
 
+/** The path of a file in a sentence, but not in a web address. */
+const FILE_PATH = /(?<![\p{L}\p{N}_/:.@-])(?:[\p{L}\p{N}_@.$+[\]-]+\/)+[\p{L}\p{N}_@.$+[\]-]*\.[a-z]\w*/giu;
+
+/**
+ * Leaves the folders out of the paths in a text. A listener cannot follow them,
+ * and the picture shows where things are. A path keeps them when its file would
+ * sound the same as another one that is talked about.
+ */
+export function withoutFolders(text: string, known: readonly string[] = []): string {
+  const paths = [...known, ...text.match(FILE_PATH) ?? []];
+  return text.replace(FILE_PATH, (path) => paths.some((other) => other !== path && placeOf(other) === placeOf(path)) ? path : placeOf(path));
+}
+
 export function stopsOf({ steps }: CodeExplainerOutline): Stop[] {
   const taken = new Set(steps.flatMap((step) => step.id ?? []));
   const stops = steps.map((step, index): Stop => {
@@ -169,7 +182,10 @@ function opening(outline: CodeExplainerOutline, stops: readonly Stop[], index: n
   return turn([`Next, ${place}.`, `From there, ${place}.`, `Then comes ${place}.`]);
 }
 
+/** What one piece of code does with another, when nothing but its name follows: "calls `parse`". */
 const VERB = /^(?:asks|builds|calls|checks|covers|creates|depends on|exports|extends|fetches|handles|hands over to|implements|imports|includes|loads|mounts|notifies|opens|parses|passes|queries|reads|references|registers|renders|returns|runs|saves|sends|serves|spawns|starts|stores|tests|updates|uses|validates|wraps|writes)\b/;
+/** Beginnings that need the rest of what they say: "takes `parse` from `src/parse.ts`", "is tested in `test/parse.test.ts`". */
+const PREDICATE = /^(?:has|is|leads to|takes)\b/;
 
 /** Says where the code on screen leads, for connections its explanation leaves out. */
 function onward({ step, links }: Stop, why: string): string {
@@ -191,18 +207,36 @@ export function templateNarration(outline: CodeExplainerOutline): Record<string,
   const stops = stopsOf(outline);
   return Object.fromEntries(stops.map((stop, index) => {
     const start = opening(outline, stops, index);
-    const why = sentence(trimSentences(stop.step.why, limit - start.length - 2, longest - start.length - 2));
+    // In a change the folder can be the very thing that is new.
+    const told = outline.kind === "tour" ? withoutFolders(stop.step.why, [stop.step.path]) : stop.step.why;
+    const why = sentence(trimSentences(told, limit - start.length - 2, longest - start.length - 2));
     const end = onward(stop, why);
     return [stop.id, `${start} ${why}${start.length + 1 + why.length + end.length <= limit ? end : ""}`];
   }));
 }
 
+/** What to write on an arrow. The box it points at, called `to`, says the rest: "calls" is enough when that is what is called. */
+export function arrowLabel({ label }: Link, to: string): string | undefined {
+  const { edgeLabel } = CODE_EXPLAINER_LIMITS;
+  const short = withoutFolders((label ?? "").replace(/^(takes .+) from \S+$/, "$1").replace(/^is (?=tested in )/, ""));
+  const said = short.endsWith(` ${to}`) ? short.slice(0, -to.length - 1).replace(/ an?$/, "") : short;
+  if (!said || said === "leads to") return undefined;
+  const [, first, rest] = /^(\S+ [^\s,]+)((?:, [^\s,]+)* and [^\s,]+)$/.exec(said) ?? [];
+  const counted = first && `${first} and ${rest!.split(/, | and /).length - 1} more`;
+  return said.length > edgeLabel && counted && counted.length <= edgeLabel ? counted : trimLabel(said, edgeLabel);
+}
+
 /** One connection of a diagram as a sentence. `from` and `to` are the names its two ends go by. */
 export function linkSentence(from: string, to: string, { label, stop }: Link): string {
   if (!label) return `${from} leads to ${to}.`;
-  const verb = VERB.exec(label)?.[0];
-  const spoken = trimLabel(label, 90);
+  const [verb] = VERB.exec(label) ?? PREDICATE.exec(label) ?? [];
+  const short = withoutFolders(label);
+  const spoken = trimLabel(short, 90);
   if (!verb) return sentence(`${from} leads to ${to}, through ${spoken}`);
   if (verb === label) return `${from} ${label} ${to}.`;
-  return sentence(label.toLowerCase().includes(lastPart(to).toLowerCase()) ? `${from} ${spoken}` : `${from} ${spoken}, in ${stop?.place ?? to}`);
+  // Says which file the far end is in, unless the label already names a file or that end.
+  const place = stop?.place ?? (baseName(to).includes(".") ? to : undefined);
+  const names = [place, to, ...(stop?.step.symbols ?? [to]).map(lastPart).filter((name) => name.length > 2)];
+  const isNamed = short !== label || names.some((name) => name && spoken.toLowerCase().includes(name.toLowerCase()));
+  return sentence(isNamed || !place ? `${from} ${spoken}` : `${from} ${spoken}, in ${place}`);
 }

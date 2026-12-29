@@ -5,12 +5,12 @@
 import {
   CODE_EXPLAINER_LIMITS, CODE_EXPLAINER_VERSION, codeExplainerOutlineIssues, codeExplainerSpecIssues, codeExplainerWords,
   type CodeExplainerChange, type CodeExplainerDiffLayout, type CodeExplainerDiffStep, type CodeExplainerEdge, type CodeExplainerFile, type CodeExplainerGraph,
-  type CodeExplainerLayout, type CodeExplainerLineRange, type CodeExplainerMark, type CodeExplainerNode, type CodeExplainerOutline, type CodeExplainerScene,
-  type CodeExplainerSpec, type CodeExplainerWindow,
+  type CodeExplainerLayout, type CodeExplainerLineRange, type CodeExplainerMapBox, type CodeExplainerMapLevel, type CodeExplainerMapStep, type CodeExplainerMark,
+  type CodeExplainerNode, type CodeExplainerOutline, type CodeExplainerOutlineMap, type CodeExplainerScene, type CodeExplainerSpec, type CodeExplainerWindow,
 } from "../../packages/learner-contracts/src/code-explainer.js";
 import { diffRows, windowRows, type SourceRow } from "./pane.js";
 import {
-  barePart, baseName, capital, changeOf, clean, codeSpans, counted, IDENTIFIER, isShort, lastPart, leadSymbol, linkSentence, nameIn, placeOf, sentence, spell,
+  arrowLabel, barePart, baseName, capital, changeOf, clean, codeSpans, counted, IDENTIFIER, isShort, lastPart, leadSymbol, linkSentence, nameIn, placeOf, sentence, spell,
   stopsOf, templateNarration, trimLabel, trimSentences, uniqueId, type Link, type Stop,
 } from "./script.js";
 
@@ -21,6 +21,8 @@ export interface OutlineToSpecOptions {
 
 /** Seconds a piece of code stays on screen even when little is said about it. */
 const CODE_SECONDS = 6;
+/** The same for the title card, when there is nothing to say but the title. */
+const TITLE_SECONDS = 3.5;
 /** Rows of code a pane shows at once at its smallest type. */
 const PANE_ROWS = 16;
 /** Characters of a row before it breaks at that size. */
@@ -87,7 +89,7 @@ interface NamedGraph extends CodeExplainerGraph {
 
 /** Draws stops as nodes named after what they define, with the outside things they reach. `from` are the ones whose arrows are drawn. */
 function graphOf(stops: readonly Stop[], from: readonly Stop[], files: readonly CodeExplainerFile[]): NamedGraph {
-  const { nodes: room, nodeLabel, edgeLabel } = CODE_EXPLAINER_LIMITS;
+  const { nodes: room, nodeLabel } = CODE_EXPLAINER_LIMITS;
   const ids = new Set(stops.map((stop) => stop.id));
   const drawn = from.flatMap((stop) => stop.links.map((link) => ({ from: stop.id, link })));
   const names = new Map<string, string>();
@@ -111,7 +113,8 @@ function graphOf(stops: readonly Stop[], from: readonly Stop[], files: readonly 
     .slice(0, CODE_EXPLAINER_LIMITS.edges).map(({ from: start, to, link }, index): CodeExplainerEdge => {
       const id = `edge-${index + 1}`;
       links.set(id, link);
-      return { id, from: start, to, ...(link.label ? { label: trimLabel(link.label, edgeLabel) } : {}) };
+      const label = arrowLabel(link, names.get(to)!);
+      return { id, from: start, to, ...(label ? { label } : {}) };
     });
   return { nodes: nodes.filter((node) => edges.some((edge) => edge.from === node.id || edge.to === node.id)), edges, names, links };
 }
@@ -236,9 +239,48 @@ function cueFrom(text: string): { cue?: string } {
   return count ? { cue: cue() } : {};
 }
 
+/** The files the steps visit, in the order of the visits. */
+const filesOf = (stops: readonly Stop[]): string[] => [...new Set(stops.map((stop) => stop.step.path))];
+
+/** The boxes to go through to get into one of them, from the outside in. */
+function wayInto(level: CodeExplainerMapLevel, id: string | undefined): CodeExplainerMapBox[] {
+  for (const box of level.rows.flat()) {
+    if (box.id === id) return [box];
+    const further = box.inside ? wayInto(box.inside, id) : [];
+    if (further.length) return [box, ...further];
+  }
+  return [];
+}
+
+/** The names of some boxes that have one. A box can also stand for `live-*` or for "9 other files". */
+const namesOf = (boxes: readonly CodeExplainerMapBox[]): string[] => boxes.map((box) => clean(box.label)).filter((label) => !/\s|\*$/.test(label));
+
+/** The whole repository, and the way into the part the steps are in. Says where to start, unless a file tree does so next. */
+function mapScene({ kind }: CodeExplainerOutline, { name, whole, into, boxes }: CodeExplainerOutlineMap, stops: readonly Stop[], id: string, starts: boolean): CodeExplainerScene {
+  const way = wayInto(whole, into);
+  const names = namesOf(way);
+  const paths = filesOf(stops);
+  const parts = [`Here is ${clean(name)} as a whole.`];
+  const steps: CodeExplainerMapStep[] = [{}];
+  const say = (lead: string, rest: string, step: CodeExplainerMapStep) => { parts.push(`${lead} ${rest}.`); steps.push({ cue: lead, ...step }); };
+  const inside = into === undefined ? {} : { into };
+  if (into !== undefined) {
+    say(kind === "change" ? "The change takes us into" : "We're going into", names.length > 3 ? `${names[0]}, and all the way down to ${names.at(-1)}` : names.join(", then ") || "one part of it", inside);
+  }
+  const level = (way.at(-1)?.inside ?? whole).rows.flat();
+  const lit = boxes.flatMap((own) => level.find((box) => box.id === own) ?? []);
+  const called = namesOf(lit);
+  const some = `${spell(lit.length)} of its parts`;
+  const where = paths.every((path) => boxes.includes(path)) ? paths.length === 1 ? `one file, ${stops[0]!.place}` : counted(paths.length, "file")
+    : called.length < lit.length || lit.length > 3 ? some : lit.length === 1 ? called[0]! : `${some}, ${called.slice(0, -1).join(", ")} and ${called.at(-1)}`;
+  say("What we'll look at is in", where, { ...inside, boxes });
+  if (starts && paths.length > 1) say("We'll start with", stops[0]!.place, { ...inside, boxes: boxes.slice(0, 1) });
+  return { id, title: "Where it lives", narration: parts.join(" "), layout: { type: "map", name, whole, steps } };
+}
+
 /** Where the visited files sit, or everything an update touched. */
-function mapScene(outline: CodeExplainerOutline, stops: readonly Stop[], id: string): CodeExplainerScene {
-  const paths = [...new Set(stops.map((stop) => stop.step.path))];
+function treeScene(outline: CodeExplainerOutline, stops: readonly Stop[], id: string): CodeExplainerScene {
+  const paths = filesOf(stops);
   const change = outline.kind === "change";
   const given = outline.marks ?? [];
   const unmarked = paths.filter((path) => !given.some((mark) => mark.path === path)).map((path): CodeExplainerMark => ({ path, change: "changed" }));
@@ -287,9 +329,17 @@ function routeScene(outline: CodeExplainerOutline, stops: readonly Stop[], files
   };
 }
 
+/** Characters in one point of the recap. */
 const RECAP_POINT = 110;
 /** About ten seconds, spoken over the title card. */
 const OPENING = 260;
+
+/** A title that is too long ends at its last comma, if it has one, instead of in the middle of a thought. */
+function pointOf(title: string, limit: number): string {
+  const label = trimLabel(title, limit);
+  const comma = label === title ? -1 : label.search(/[,;:][^,;:]*$/);
+  return comma > limit / 3 ? label.slice(0, comma) : label;
+}
 
 /** What to take away from a step: what it is about, and where a tour found it. */
 function recapPoint({ step, place }: Stop, change: boolean, alone: boolean): string {
@@ -297,7 +347,9 @@ function recapPoint({ step, place }: Stop, change: boolean, alone: boolean): str
   // One or two words are a name rather than a statement, and so is the title of the only step.
   const explained = `${title}: ${trimSentences(step.why, RECAP_POINT)}`;
   if ((change ? title.split(" ").length <= 2 : alone) && explained.length <= RECAP_POINT) return explained;
-  return change || title.includes(baseName(step.path)) ? trimLabel(title, RECAP_POINT) : `${trimLabel(title, RECAP_POINT - place.length - 5)}, in ${place}`;
+  // `Matrix4.multiply` needs no "in Matrix4.js".
+  const [stem] = baseName(step.path).split(".", 1);
+  return change || (stem && title.includes(stem)) ? pointOf(title, RECAP_POINT) : `${pointOf(title, RECAP_POINT - place.length - 5)}, in ${place}`;
 }
 
 function recapScene(outline: CodeExplainerOutline, stops: readonly Stop[], id: string): CodeExplainerScene {
@@ -342,9 +394,10 @@ export function outlineToSpec(outline: CodeExplainerOutline, files: readonly Cod
   const title = trimLabel(outline.title, CODE_EXPLAINER_LIMITS.title) || kicker;
   const subtitle = trimSentences(outline.subtitle ?? "", CODE_EXPLAINER_LIMITS.subtitle);
   const taken = new Set(stops.map((stop) => stop.id));
-  const severalFiles = new Set([...stops.map((stop) => stop.step.path), ...(outline.marks ?? []).map((mark) => mark.path)]).size > 1;
-  // Among its neighbours even one file says where in the repository we are.
-  const mapped = severalFiles || (!change && outline.paths !== undefined && outline.paths.length > 0);
+  const { map, marks = [], paths = [] } = outline;
+  const severalFiles = new Set([...filesOf(stops), ...marks.map((mark) => mark.path)]).size > 1;
+  // After a map, a file tree has only one thing left to tell: what became of whole files. Without one, even a single file among its neighbours says where we are.
+  const tree = map ? severalFiles && marks.length > 0 : severalFiles || (!change && paths.length > 0);
   const route = routeScene(outline, stops, files, uniqueId("scene:route", taken));
   const stepScene = (stop: Stop): CodeExplainerScene => {
     const said: Told = { ...stop, narration: narration[stop.id]! };
@@ -359,8 +412,9 @@ export function outlineToSpec(outline: CodeExplainerOutline, files: readonly Cod
     version: CODE_EXPLAINER_VERSION, title, ...(subtitle ? { subtitle } : {}), ...(outline.repo ? { repo: outline.repo } : {}), ...(outline.theme ? { theme: outline.theme } : {}),
     files: [...files], ...(outline.paths ? { paths: outline.paths } : {}),
     scenes: [
-      { id: uniqueId("scene:intro", taken), title: change ? "What changed" : outline.opening ? "Where we are" : "Where we are going", narration: introduction(outline, stops, title, subtitle), layout: { type: "title", kicker } },
-      ...(mapped ? [mapScene(outline, stops, uniqueId("scene:map", taken))] : []),
+      { id: uniqueId("scene:intro", taken), title: change ? "What changed" : outline.opening ? "Where we are" : "Where we are going", narration: introduction(outline, stops, title, subtitle), minSeconds: TITLE_SECONDS, layout: { type: "title", kicker } },
+      ...(map ? [mapScene(outline, map, stops, uniqueId("scene:map", taken), !tree)] : []),
+      ...(tree ? [treeScene(outline, stops, uniqueId("scene:tree", taken))] : []),
       ...(route ? [route] : []),
       ...stops.map(stepScene),
       recapScene(outline, stops, uniqueId("scene:recap", taken)),
