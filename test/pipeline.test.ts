@@ -73,7 +73,7 @@ Workflow:
   await access(bench.tracePath!);
   await access(evolution.reportPath);
   await access(evolution.tracePath!);
-  await access(evolution.policyPath);
+  await access(evolution.proposalPath);
   await access(promptEvolution.reportPath);
   await access(promptEvolution.evolvedPromptPath);
   await access(fineTuneExport.manifestPath);

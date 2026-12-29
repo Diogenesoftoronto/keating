@@ -211,6 +211,21 @@ export interface FeedbackEntry {
 	topicSource?: "session-title" | "explicit" | "turn-analysis";
 }
 
+/** The last rating of a reply stands: a learner who changes their mind does not count as both. */
+function standingFeedback(entries: FeedbackEntry[]): FeedbackEntry[] {
+	const ratedReply = (entry: FeedbackEntry) =>
+		entry.messageId && entry.source !== "turn-analysis" ? JSON.stringify([entry.sessionId, entry.messageId]) : null;
+	const last = new Map<string, FeedbackEntry>();
+	for (const entry of entries) {
+		const reply = ratedReply(entry);
+		if (reply && (last.get(reply)?.createdAt ?? -Infinity) <= entry.createdAt) last.set(reply, entry);
+	}
+	return entries.filter((entry) => {
+		const reply = ratedReply(entry);
+		return !reply || last.get(reply) === entry;
+	});
+}
+
 export interface LearnerState {
 	schemaVersion: typeof LEARNER_STATE_SCHEMA_VERSION;
 	topicsExplored: string[];
@@ -916,7 +931,7 @@ export class KeatingStorage {
 	/** Rebuild the displayed learner profile from its durable evidence records, together with any other change to the record. */
 	private async refreshDerivedLearnerProfile(change?: (state: LearnerState) => void): Promise<LearnerState> {
 		const [feedback, quizResults, questionChecks, cardReviews] = await Promise.all([
-			this.getAll<FeedbackEntry>(STORES.FEEDBACK),
+			this.getFeedback(),
 			this.getAll<QuizResultRecord>(STORES.QUIZ_RESULTS),
 			this.getAll<QuestionCheckRecord>(STORES.QUESTION_CHECKS),
 			this.getAll<CardReviewRecord>(STORES.CARD_REVIEWS),
@@ -1840,10 +1855,8 @@ export class KeatingStorage {
 	}
 
 	async getFeedback(topic?: string): Promise<FeedbackEntry[]> {
-		if (topic) {
-			return this.getByTopic<FeedbackEntry>(STORES.FEEDBACK, topic);
-		}
-		return this.getAll<FeedbackEntry>(STORES.FEEDBACK);
+		const standing = standingFeedback(await this.getAll<FeedbackEntry>(STORES.FEEDBACK));
+		return topic ? standing.filter((entry) => entry.topic === topic) : standing;
 	}
 
 	// Learner State

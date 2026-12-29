@@ -3,7 +3,7 @@ import type { CodebaseStory, StoryPerson, StoryQuote, StoryReason } from "../../
 import { lookup, type StoryLookup } from "../../../keating/codebase/story";
 import { CodeProse } from "../CodeProse";
 import { useDesk } from "../desk";
-import { WrittenWords } from "../WrittenWords";
+import { Written, WrittenWords } from "../WrittenWords";
 
 /** The story on screen. Only for parts of a page that are shown once there is one. */
 export function useStory(): StoryLookup & { story: CodebaseStory } {
@@ -44,10 +44,15 @@ export function Quote({ quote }: { quote: StoryQuote }) {
 	return <WrittenWords text={quote.text} title={from.title} url={from.url} date={from.date} by={from.by ? person(from.by)?.name : undefined} now={now} open={citation && (() => open(citation))} />;
 }
 
-/** Why something was done. What nobody wrote down is marked as a guess, always. */
-export function Because({ reason, quotes = false }: { reason: StoryReason; quotes?: boolean }) {
+/**
+ * Why something was done. In short it is the words that say so; in full, what
+ * Keating reads in them and the words. What nobody wrote down is marked as a guess, always.
+ */
+export function Because({ reason, full = false }: { reason: StoryReason; full?: boolean }) {
+	const [said] = reason.quotes;
+	if (!full && said) return <p className="cs-because cs-said"><q><Written text={said.text} /></q></p>;
 	return <div className="cs-because">
 		<p><CodeProse text={reason.text} /> {reason.basis === "inferred" && <em className="cs-guess" title="Nobody wrote down a reason. This is what the change itself suggests.">Keating’s guess</em>}</p>
-		{quotes && reason.quotes.map((quote) => <Quote key={quote.text} quote={quote} />)}
+		{full && reason.quotes.map((quote) => <Quote key={quote.text} quote={quote} />)}
 	</div>;
 }

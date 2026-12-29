@@ -6,15 +6,14 @@ import {
 } from "../../packages/learner-contracts/src/judgement/contracts.js";
 import { isBimodal, modalLevel } from "../../packages/learner-contracts/src/judgement/projections.js";
 import { decodeAnswer } from "../../packages/learner-contracts/src/judgement/wire.js";
+import { PROMPT_OBJECTIVES, promptHeuristicBaseline, promptScore, type PromptDiagnostic, type PromptObjective } from "./prompt-proposals.js";
 
-export const PROMPT_OBJECTIVES = ["voice_divergence", "diagnosis", "verification", "retrieval", "transfer", "structure"] as const;
-type Objective = typeof PROMPT_OBJECTIVES[number];
-export const PROMPT_OBJECTIVE_WEIGHTS: Readonly<Record<Objective, number>> = { voice_divergence: 14, diagnosis: 20, verification: 18, retrieval: 18, transfer: 16, structure: 14 };
+export { PROMPT_OBJECTIVES, PROMPT_OBJECTIVE_WEIGHTS, promptHeuristicBaseline, type PromptDiagnostic } from "./prompt-proposals.js";
 export const PROMPT_MAX_CHARS = 24_000;
 const MAX_SPANS = 63;
 /** Authored display policy, not fitted calibration or correctness probability. */
 const DISPLAY_CONFIDENCE = 0.5;
-const LEVELS: Readonly<Record<Objective, readonly string[]>> = {
+const LEVELS: Readonly<Record<PromptObjective, readonly string[]>> = {
   voice_divergence: ["No instruction asks the learner to express their own understanding.", "The learner is invited to restate material in their own words.", "The learner must explain independently before seeing the tutor's explanation.", "The tutor must detect echoed wording and request a fresh independent explanation."],
   diagnosis: ["Teaching proceeds without diagnosing prior understanding.", "The tutor asks what the learner already knows.", "The tutor checks a prerequisite or misconception before teaching.", "The tutor distinguishes a specific prerequisite gap from a misconception and adapts the next teaching step."],
   verification: ["Factual claims can be presented without checking or marking uncertainty.", "The tutor is generally asked to be accurate.", "The tutor must check factual claims or label claims it cannot verify.", "The tutor must distinguish checked evidence from unchecked claims and identify what remains unresolved."],
@@ -22,11 +21,6 @@ const LEVELS: Readonly<Record<Objective, readonly string[]>> = {
   transfer: ["Only the original worked context is used.", "The tutor mentions another application.", "The learner must apply the idea to a new context.", "The learner must independently solve an unfamiliar application and explain how the same principle applies."],
   structure: ["No sequence for the teaching interaction is specified.", "A teaching sequence is suggested but no learner checkpoint controls progress.", "The sequence includes a learner checkpoint before proceeding.", "The next teaching step explicitly depends on the learner's checkpoint response."],
 };
-export interface PromptDiagnostic {
-  score: number;
-  objectives: PromptObjectiveVector;
-  feedback: string[];
-}
 export interface PromptJudgementReceipt {
   schemaVersion: 1;
   source: "proxy";
@@ -38,35 +32,13 @@ export interface PromptJudgementReceipt {
   questionDigests: Record<string, string>;
   backend: JudgementBackendKey | null;
   outcome: JudgementOutcome | null;
-  evidence: Partial<Record<Objective, { quote: string; start: number; end: number; level: number; label: string }>>;
+  evidence: Partial<Record<PromptObjective, { quote: string; start: number; end: number; level: number; label: string }>>;
   displayConfidence: number;
 }
 export interface PromptEvaluationReview extends PromptDiagnostic {
   source: "heuristic" | "proxy";
   baseline: PromptDiagnostic;
   judgement: PromptJudgementReceipt;
-}
-
-function weightedScore(objectives: PromptObjectiveVector): number {
-  return PROMPT_OBJECTIVES.reduce((sum, objective) => sum + objectives[objective] * PROMPT_OBJECTIVE_WEIGHTS[objective], 0);
-}
-
-/** Deterministic fallback remains visibly separate from typed evidence. */
-export function promptHeuristicBaseline(prompt: string): PromptDiagnostic {
-  const body = prompt.toLowerCase();
-  const keywords: Record<Objective, readonly [readonly string[], number, number]> = {
-    voice_divergence: [["own words", "own language", "personal context", "say it again"], 0.35, 0.18],
-    diagnosis: [["diagnostic", "prerequisite", "misconception", "assumption check"], 0.4, 0.16],
-    verification: [["verify", "verification", "source", "unverified", "check claim"], 0.2, 0.18],
-    retrieval: [["retrieval", "reconstruct", "without looking", "recall", "practice"], 0.35, 0.18],
-    transfer: [["transfer", "bridge", "other domain", "practical consequence", "new setting"], 0.3, 0.18],
-    structure: [["diagnose", "intuition", "formal", "misconception", "example", "retrieval", "reflection"], 0.45, 0.09],
-  };
-  const objectives = Object.fromEntries(PROMPT_OBJECTIVES.map((objective) => {
-    const [words, base, bonus] = keywords[objective];
-    return [objective, Math.min(1, base + words.filter((word) => body.includes(word)).length * bonus)];
-  })) as unknown as PromptObjectiveVector;
-  return { objectives, score: weightedScore(objectives), feedback: ["Heuristic keyword baseline; this is not a model judgement or measured learning effectiveness."] };
 }
 
 /** Every nonblank sentence is retained verbatim; larger prompts group adjacent spans without clipping. */
@@ -147,7 +119,7 @@ export function projectPromptRubric(prompt: string, response: JudgementResponse)
     objectives[objective] = level / (scoreKeys.length - 1);
     evidence[objective] = { ...selected, level, label: score.legend[String(level)]! };
   }
-  return { diagnostic: { objectives, score: weightedScore(objectives), feedback: [
+  return { diagnostic: { objectives, score: promptScore(objectives), feedback: [
     "Uncalibrated proxy estimates of prompt wording; human learning remains unmeasured.",
     ...PROMPT_OBJECTIVES.map((objective) => `${objective}: ${evidence[objective]!.label} Selected evidence: ${JSON.stringify(evidence[objective]!.quote)}`),
   ] }, evidence };

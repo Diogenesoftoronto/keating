@@ -259,11 +259,10 @@ export async function evolvePolicyArtifact(
   cwd: string,
   focusTopic?: string,
   surface: EvaluationObservationV1["surface"] = "cli",
-): Promise<{ reportPath: string; tracePath: string | null; bestScore: number; policyPath: string }> {
+): Promise<{ reportPath: string; tracePath: string | null; baselineScore: number; proposalPath: string }> {
   const startedAt = Date.now();
   await ensureProjectScaffold(cwd);
-  const policyPath = currentPolicyPath(cwd);
-  const basePolicy = await loadPolicy(policyPath);
+  const basePolicy = await loadPolicy(currentPolicyPath(cwd));
   const learnerState = await loadLearnerState(learnerStatePath(cwd));
   const gathered = await extractHarnessOutcomes(cwd, learnerState);
   const realOutcomes = focusTopic ? gathered.filter((outcome) => outcome.topic === resolveTopic(focusTopic).slug) : gathered;
@@ -307,7 +306,7 @@ export async function evolvePolicyArtifact(
     candidate_count: proposals.length,
     error_category: "unvalidated_proposals",
   });
-  return { reportPath, tracePath, bestScore: baseline.overallScore, policyPath };
+  return { reportPath, tracePath, baselineScore: baseline.overallScore, proposalPath };
 }
 
 export async function evolvePromptArtifact(
@@ -575,7 +574,7 @@ export async function masteryTopicArtifact(cwd: string, topicName: string) {
   const lines = [
     `# Diagnostic Questions: ${topic.title}`,
     "",
-    `> Answer each question in your own words. Self-score using the rubric, or run \`keating assess ${topicName}\` after answering.`,
+    "> Answer each question in your own words, then score yourself with the rubric.",
     "",
   ];
   for (const q of questions) {
