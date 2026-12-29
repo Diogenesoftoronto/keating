@@ -226,10 +226,8 @@ Run `devenv tasks run keating:textbook` and open <http://127.0.0.1:6007>.
 The stills in this guide were made with the two scripts above, from the
 production terminal host in a throwaway project with a few authored sessions,
 cards, and a course, and the loopback demo provider. The documentation site has
-its own set, regenerated with
-`rtk devenv tasks run keating:docs-screenshots` from
-[`docs/tui-screenshots.tape`](tui-screenshots.tape), with dates and revision in
-the [capture manifest](../scripts/docs-site/assets/screenshots/captures.json).
+four of its own, made with the same scripts and listed in its
+[record of pictures](../scripts/docs-site/assets/screenshots/captures.json).
 
 ## Upstream acknowledgment
 

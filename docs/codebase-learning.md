@@ -59,7 +59,7 @@ keating codebase why src/cli/main.ts                 # why a file is there, in p
 | `--limit=<n>` | search | How many places to show |
 | `--all` | why | Every change to the place, not only the latest |
 
-`index`, `tour`, `quiz`, `course`, `story` and `diff` save what they made in `.keating/outputs/codebases/`, in a folder for each repository: `index.json`, `tour.md`, `quiz.md`, `course.md`, `story.md` and `changes.md`, and the quiz, the course and the story also as data. None of the commands starts a model.
+All but `search` and `why` save what they made in `.keating/outputs/codebases/`, in a folder for each repository: `index.json`, `tour.md`, `quiz.md`, `course.md`, `story.md` and `changes.md`. The quiz, the course and the story are saved as data too. None of the commands starts a model.
 
 The course of a folder also says why the code is the way it is, who makes it and where it is going, because the folder has its history with it. A forge is asked for nothing extra, so for a repository there, run `keating codebase story` first. The next course then uses what it saved.
 

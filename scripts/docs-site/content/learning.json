@@ -1262,7 +1262,7 @@
         "heading": "Something could not be saved",
         "paragraphs": [
           "If Keating says Storage is not persistent, choose Fix. The browser decides whether it agrees. If it does not, it may clear the site's data when the device runs short of space, so make a copy from time to time.",
-          "Keating does not warn you when a conversation can no longer be saved. If your device is nearly full, copy what matters, make room without clearing Keating's data, and send another message. That saves the conversation again.",
+          "If the chat says This chat is not being saved, there may be no room left on your device. Keep the page open, or copy what matters. Then make room without clearing Keating's data, and send another message. The notice goes away when saving works again.",
           "A plan, a quiz or an exam that could not be saved says so and offers to try again."
         ],
         "links": [

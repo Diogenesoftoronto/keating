@@ -383,6 +383,15 @@ try {
       throw Error(`Screenshot dimensions do not match PNG in ${page.slug}: ${shot.src}`);
     }
   }
+  // Every picture has a record of where it is from, so that nobody has to guess what is real in it and how to take it again.
+  const { pictures } = await Bun.file(join(root, "assets/screenshots/captures.json")).json() as { pictures: { file: string; sha256: string }[] };
+  const recorded = new Map(pictures.map(({ file, sha256 }) => [`/assets/screenshots/${file}`, sha256]));
+  const shown = new Set(pages.flatMap(page => page.sections.flatMap(section => (section.screenshots ?? []).map(shot => shot.src))));
+  for (const src of shown) {
+    const found = new Bun.CryptoHasher("sha256").update(await Bun.file(join(stage, src.slice(1))).arrayBuffer()).digest("hex");
+    if (recorded.get(src) !== found) throw Error(`captures.json ${recorded.has(src) ? "describes another file" : "does not say where the picture is from"}: ${src}`);
+  }
+  for (const src of recorded.keys()) if (!shown.has(src)) throw Error(`captures.json has a picture that is on no page: ${src}`);
   for (const [file, html] of outputs) {
     await mkdir(join(stage, file, ".."), { recursive: true });
     await Bun.write(join(stage, file), html);

@@ -1,8 +1,8 @@
 # Current TUI documentation screenshots, captured from the real source host.
 # Initial capture reference: 2026-10-01 UTC; Keating 4.0.7;
 # HEAD ca81830b7ead66aae4b4e37a52aef35c6c31c96b; VHS 0.12.1.
-# Current per-run dates, revision and image hashes are written to
-# scripts/docs-site/assets/screenshots/captures.json by keating:docs-screenshots.
+# No page shows these pictures today. Those of docs.keating.help are made with
+# scripts/tui-capture.py, which needs no VHS.
 # These screenshots show the production TUI against deterministic demo replies,
 # not a live hosted model. Re-run from the repository root. This exercises the current `keating tui` source host
 # in an isolated project with a deterministic, loopback-only OpenAI-compatible model.
