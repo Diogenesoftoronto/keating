@@ -186,7 +186,7 @@
         "heading": "Who made it, why, and where it is going",
         "paragraphs": ["The story is made from what the project's people left in public: commits, issues, pull requests or patches, releases, decision records and recorded sessions with a coding agent. No model writes it. What could not be read is listed as a gap."],
         "bullets": ["A quote has at most 400 characters and links to its source.", "People appear through their public work. There are no email addresses and no rankings, and bots and coding agents are told apart from people.", "Where the project is going shows which parts are active, up to six open issues that many people ask for, up to five plans its makers wrote down, and the threads of work that moved lately.", "What the project rests on is a list of the papers, standards and articles that its comments and documents refer to, each with the lines that do. A paper on that list opens in Keating too, when Keating knows its id or its address."],
-        "links": [{"label": "How the history is read", "href": "https://github.com/Diogenesoftoronto/keating/blob/main/docs/codebase-history.md"}, {"label": "The story", "href": "https://github.com/Diogenesoftoronto/keating/blob/main/shared/codebase/story"}, {"label": "How a paper becomes a lesson", "href": "/how-a-paper-becomes-a-lesson/"}]
+        "links": [{"label": "How the history is read", "href": "https://github.com/Diogenesoftoronto/keating/blob/main/docs/codebase-history.md"}, {"label": "How a story is made", "href": "https://github.com/Diogenesoftoronto/keating/blob/main/docs/codebase-story.md"}, {"label": "The code of the story", "href": "https://github.com/Diogenesoftoronto/keating/blob/main/shared/codebase/story"}, {"label": "How a paper becomes a lesson", "href": "/how-a-paper-becomes-a-lesson/"}]
       },
       {
         "heading": "Why a file is there",
@@ -205,8 +205,8 @@
       },
       {
         "heading": "Use it from a terminal",
-        "paragraphs": ["Every command prints what it found. index, tour, course, quiz and diff also save it as pages you can read, in .keating/outputs/codebases. With --json a command prints data and saves nothing. None of them starts a model.", "What was read from a forge is kept for an hour. GitHub answers sixty requests an hour from one network, and more when GITHUB_TOKEN holds a token. A repository with very little code gets a tour but no course and no questions. The last two lines are examples: put in a commit and a file of your own."],
-        "code": "keating codebase index .\nkeating codebase tour sindresorhus/ky\nkeating codebase course sindresorhus/ky\nkeating codebase quiz https://tangled.org/bomb.sh/args --count=10\nkeating codebase search . \"retry\"\nkeating codebase diff . HEAD~1\nkeating codebase why src/index.ts",
+        "paragraphs": ["Every command prints what it found. All but search and why also save it as pages you can read, in .keating/outputs/codebases. With --json a command prints data and saves nothing. None of them starts a model.", "What was read from a forge is kept for an hour. GitHub answers sixty requests an hour from one network, and more when GITHUB_TOKEN holds a token. A repository with very little code gets a tour but no course and no questions. The last two lines are examples: put in a commit and a file of your own."],
+        "code": "keating codebase index .\nkeating codebase tour sindresorhus/ky\nkeating codebase course sindresorhus/ky\nkeating codebase quiz https://tangled.org/bomb.sh/args --count=10\nkeating codebase story sindresorhus/ky\nkeating codebase search . \"retry\"\nkeating codebase diff . HEAD~1\nkeating codebase why src/index.ts",
         "language": "bash",
         "links": [{"label": "The commands", "href": "https://github.com/Diogenesoftoronto/keating/blob/main/src/core/codebase.ts"}, {"label": "All commands", "href": "/tools-and-cli/"}]
       },

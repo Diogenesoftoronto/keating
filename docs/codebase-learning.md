@@ -50,16 +50,16 @@ keating codebase why src/cli/main.ts                 # why a file is there, in p
 
 | Option | For | What it does |
 | --- | --- | --- |
-| `--ref=<name>` | index, tour, quiz, course, search | Reads another branch, tag or commit |
-| `--out=<folder>` | index, tour, quiz, course, diff | Saves the pages somewhere else |
+| `--ref=<name>` | index, tour, quiz, course, story, search | Reads another branch, tag or commit |
+| `--out=<folder>` | index, tour, quiz, course, story, diff | Saves the pages somewhere else |
 | `--json` | all of them | Prints data and saves nothing |
 | `--count=<n>` | quiz, diff | How many questions |
 | `--kind=<kind>` | quiz | Only `locate`, `structure`, `trace`, `read` or `bug-hunt` questions |
-| `--seed=<text>` | quiz, course, diff | Another choice of questions |
+| `--seed=<text>` | quiz, course, story, diff | Another choice of questions |
 | `--limit=<n>` | search | How many places to show |
 | `--all` | why | Every change to the place, not only the latest |
 
-`index`, `tour`, `quiz`, `course` and `diff` save what they made in `.keating/outputs/codebases/`, in a folder for each repository: `index.json`, `tour.md`, `quiz.md`, `course.md` and `changes.md`, and the quiz and the course also as data. None of the commands starts a model.
+All but `search` and `why` save what they made in `.keating/outputs/codebases/`, in a folder for each repository: `index.json`, `tour.md`, `quiz.md`, `course.md`, `story.md` and `changes.md`. The quiz, the course and the story are saved as data too. None of the commands starts a model.
 
 A folder is read as git sees it: tracked files and new ones, without those that git ignores. `why` works only for a project on this computer. What was read from a forge is kept in `.keating/cache/codebases/` for an hour, but `index` and `diff` always look for something newer. `GITHUB_TOKEN` raises the number of questions that GitHub answers. It is sent to GitHub only.
 
