@@ -84,7 +84,7 @@ export interface StoryPerson {
   roles: StoryRole[];
   /** Module paths they changed in the last year, the ones they know best first; at most 4. */
   areas: string[];
-  /** ISO-8601 time of the first and the latest thing they did here, as far as the record reaches. */
+  /** ISO-8601 time of the first and the latest thing they did here, as far as the record reaches; null for someone whom only a document of the project names. */
   since: string | null;
   latest: string | null;
 }
@@ -227,7 +227,7 @@ export interface StoryTakingPart {
   conduct: string | null;
   /** How decisions are made, in its own words. */
   decisions: StoryQuote | null;
-  /** From a CODEOWNERS or MAINTAINERS file: who looks after which paths. */
+  /** From a CODEOWNERS or MAINTAINERS file: who looks after which paths, as the file writes them; "everything", or "everything else", where it names none. Teams are left out. */
   owners: Array<{ paths: string; people: string[] }>;
   /** Ids of open issues marked as good to begin with. */
   firstIssues: string[];

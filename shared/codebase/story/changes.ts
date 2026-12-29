@@ -49,6 +49,9 @@ export interface Change {
   undoneBy: Change | null;
 }
 
+/** How much a change did to the code of today, from 0 to about 4. */
+export const effect = ({ share }: Change) => Math.min(4, 1.3 * Math.log2(1 + share * 100));
+
 /** Everything the parts of the story are built from. */
 export interface Material {
   index: CodebaseIndex;
