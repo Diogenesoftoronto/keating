@@ -127,6 +127,7 @@ export function HabitsPanel({ state, pending, act, solve, hasLesson, model, open
   const [writingAdvice, setWritingAdvice] = useState(false);
   const request = useRef<AbortController | null>(null);
   const restInput = useRef<HTMLInputElement>(null);
+  const cratesHeading = useRef<HTMLHeadingElement>(null);
   const studyGoal: ChallengeGoal = { kind: "transfer", objective: "a concept from the current lesson", title: "Apply what you learned" };
   useEffect(() => {
     setAdvice(null);
@@ -166,9 +167,9 @@ export function HabitsPanel({ state, pending, act, solve, hasLesson, model, open
         {hasLesson && <Button variant="ghost" onClick={() => solve({ kind: "lesson", objective: "the main objective from the current lesson", title: "Finish lesson check" })}>Finish lesson check</Button>}
       </div>
     </section>
-    <section className="habit-rewards"><h3>Mystery crates</h3>
+    <section className="habit-rewards"><h3 ref={cratesHeading} tabIndex={-1}>Mystery crates</h3>
       <p>Checked study can earn a crate. Work that shows more understanding raises the chance.</p>
-      {opened && <CrateReveal crate={opened} act={act} show={id => go("workshop", id)} close={closeCrate} />}
+      {opened && <CrateReveal crate={opened} act={act} show={id => go("workshop", id)} close={() => { cratesHeading.current?.focus(); closeCrate(); }} />}
       {state.crates.length === 0 && !opened && <p className="habit-muted">No crates to open.</p>}
       <ul className="habit-list">{state.crates.map(crate => <li key={crate.id}>
         <Sprite url={crates} cell={rarityCells[crate.rarity]} />

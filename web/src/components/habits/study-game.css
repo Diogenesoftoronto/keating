@@ -99,7 +99,7 @@
 .crate-reveal { margin: .6rem 0; padding: .7rem .8rem; border: 1.5px solid var(--k-strong-line); border-radius: .2404rem; background: var(--background); box-shadow: var(--k-hard-shadow); }
 .crate-reveal[data-rarity="masterwork"] { border: 4px double var(--k-strong-line); }
 .crate-reveal h3 { display: flex; align-items: center; gap: .5rem; }
-.crate-reveal h3:focus { outline: none; }
+.habit-rewards h3:focus { outline: none; }
 .crate-reveal .habit-list > li > :first-child { flex: none; width: 2.75rem; }
 .habit-content .crate-reveal button { min-height: 1.5385rem; }
 .crate-reveal .crate-reveal__lore { font-family: var(--k-reading); font-style: italic; }

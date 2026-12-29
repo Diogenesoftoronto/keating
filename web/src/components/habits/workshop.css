@@ -120,6 +120,7 @@
 
 .workshop-section { display: grid; justify-items: start; gap: .35rem; padding: .6rem .7rem .7rem; }
 .workshop-section h3:focus { outline: none; }
+.workshop-section .k-hint { color: var(--ink-soft); }
 .workshop-section form { display: flex; flex-wrap: wrap; align-items: center; gap: .35rem; max-width: 100%; }
 .workshop-rack { display: grid; grid-template-columns: repeat(auto-fill, minmax(7rem, 1fr)); gap: .4rem; width: 100%; }
 .workshop-rack li { display: grid; justify-items: center; align-content: end; gap: .2rem; padding: 1rem .3rem .4rem; border: 1px solid var(--line); border-radius: .1923rem; background: var(--paper); text-align: center; overflow-wrap: anywhere; }
