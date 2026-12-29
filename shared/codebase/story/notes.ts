@@ -5,13 +5,13 @@ import type { ChangelogEntry, ChangelogItem } from "./documents.js";
 import { shortTitle } from "./messages.js";
 import type { Note } from "./reasons.js";
 import type { Sources } from "./sources.js";
-import { fitQuote, holdsPrivate, isWhole, plainLine, quoteAround, readability, readable, sentencesOf } from "./text.js";
+import { fitQuote, holdsPrivate, isTornOff, isWhole, leansBack, plainLine, quoteAround, readability, readable, sentencesOf } from "./text.js";
 import { shared } from "./topics.js";
 
 /** References at the end of a changelog item: ":pr:`2352`", "(#1799, #1810)", "by @name in https://…". */
-const LAST_REFERENCES = /(?:[\s,;(]+(?::(?:pr|issue|gh\w*|ticket|pull|user)s?:`[^`]*`|(?:gh-|#)\d+|\[(?:gh-|#)?\d+\](?:\([^)\s]*\))?|by @[\w-]+|(?:in )?https?:\/\/\S+))+[\s).,;]*$/i;
+const LAST_REFERENCES = /(?:[\s,;(]+(?::(?:pr|issue|gh\w*|ticket|pull|user)s?:`[^`]*`|(?:gh-|#)\d+|\[(?:gh-|#)?\d+\](?:\([^)\s]*\))?|by @[\w-]+|(?=[0-9a-f]*\d)[0-9a-f]{7,40}|(?:in )?https?:\/\/\S+))+[\s).,;]*$/i;
 /** A changelog item without the references in front of it and behind it: `[BUG #820](https://…): `. The rest stays as it was written. */
-export const withoutReference = (text: string) => text.replace(LAST_REFERENCES, "").replace(/^(?:\[[^\]]{1,60}\]\([^)]{1,300}\)|\*\*\[?[^*]{1,60}\]?(?:\([^)]{1,300}\))?\*\*|\[?(?:gh-|#)\d+\]?|[A-Z]{3,12} #?\d+)\s*[:.–-]?\s+/, "");
+export const withoutReference = (text: string) => text.replace(LAST_REFERENCES, "").replace(/^(?:\[[^\]]{1,60}\]\([^)]{1,300}\)|\*\*\[?[^*]{1,60}\]?(?:\([^)]{1,300}\))?\*\*|\[?(?:gh-|#)\d+\]?|[A-Z]{3,12} #?\d+|(?=[0-9a-f]*\d)[0-9a-f]{7,40}(?=:))\s*[:.–-]?\s+/, "");
 
 /** Items of a changelog by the number they name, ready to be quoted. */
 export function notesByNumber(changelogs: readonly ChangelogEntry[], sources: Sources): ReadonlyMap<string, Note[]> {
@@ -51,7 +51,8 @@ export function itemQuote(item: ChangelogItem): { text: string; line?: number } 
     return whole.length <= 320 && isWhole(whole) && !holdsPrivate(whole) && !whole.includes("\u0000") ? { text: whole, line: item.lead.line } : null;
   }
   const text = readable(withoutReference(item.text));
-  const first = sentencesOf(text, true).find((sentence) => !sentence.isCut && readability(sentence.text) >= 0.4);
+  // "This also means …" goes on from words that would be left out.
+  const first = sentencesOf(text, true).find((sentence) => !sentence.isCut && readability(sentence.text) >= 0.4 && !leansBack(sentence.text));
   const quote = first ? fitQuote(first.text) : null;
   return quote ? { text: quote } : null;
 }
@@ -62,9 +63,10 @@ export function introQuote(raw: string): string | null {
   const best = sentences.map((sentence, at) => ({
     at, worth: (readability(sentence.text) >= 0.6 ? 0 : -9) - at * 0.12 + (/\b(?:headlin\w+|notabl[ey]|highlight\w*|biggest|most (?:important|significant|notable)|main (?:change|feature|goal|focus)|focus\w*|brings?|introduc\w+|rewr\w+|drop(?:s|ped)?|first (?:stable|public)?\s*(?:version|release))\b/i.test(sentence.text) ? 2 : 0)
       + (/\b(?:because|so that|in order to|goal|reason|motivat\w+|which means)\b/i.test(sentence.text) ? 1.2 : 0) + (/\b(?:new|feature|support|breaking|performance|faster)\b/i.test(sentence.text) ? 0.6 : 0)
-      - (/:$/.test(sentence.text) ? 3 : 0) - (/\b(?:thank|sponsor|download|install|upgrade (?:guide|now)|see (?:the|below)|changelog|bug fix(?:es)? release|if you|please|released on|patch release)\b/i.test(sentence.text) ? 2.5 : 0),
+      - (/:$/.test(sentence.text) ? 3 : 0) - (/\b(?:thank|sponsor|download|install|upgrade (?:guide|now)|see (?:the|below)|changelog|bug fix(?:es)? release|if you|please|released on|patch release|release process|th(?:is|e) (?:entry|changelog|document|file|page|section))\b/i.test(sentence.text) ? 2.5 : 0),
   })).sort((a, b) => b.worth - a.worth)[0];
-  return best && best.worth > 1 ? quoteAround(raw, sentences, best.at) : null;
+  const quote = best && best.worth > 1 ? quoteAround(raw, sentences, best.at) : null;
+  return quote && !isTornOff(quote, sentences, best!.at) ? quote : null;
 }
 
 /** The start of a changelog item as part of a title. */
@@ -78,6 +80,7 @@ export function itemTitle({ text: raw, lead }: ChangelogItem, max: number): stri
   const title = shortTitle(lowerFirst(plain), Math.max(20, max));
   // What is cut off must not take back what is left: "is still part of the API, but …".
   const isCut = title.length < plain.replace(/[.\s]+$/, "").length;
+  if (isCut && !/\s/.test(title)) return "";
   return codeShare(title) > (title.split(/\s+/).length < 8 ? 0.26 : 0.2) || !isWhole(title) || (isCut && /\b(?:but|except|unless|however|only)\b/i.test(plain)) ? "" : title;
 }
 

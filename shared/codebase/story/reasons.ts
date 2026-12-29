@@ -7,7 +7,7 @@
  */
 import { classifyPath } from "../classify.js";
 import type { HistoryCommit, HistoryDiscussion, HistoryFile, HistorySession, StoryBasis, StoryQuote, StoryReason, StoryReasonKind, StorySource } from "../story-types.js";
-import { ALSO, ASIDE, BECAUSE, CAUSE, codeShare, DANGLING, DETAIL, FASTER, HARM, HOW, HOW_SECTION, IS_NEW, LACK, LEADS_ON, LIMITS, NO_TROUBLE, OPTIONS_SECTION, PROOF, RESTATES, SPEED, spoken, tellsBefore, TEMPLATE, TROUBLE, TURNS, wasWeighed, WEIGHED_CUE, WHY_SECTION, WISH } from "./cues.js";
+import { ALSO, ASIDE, BECAUSE, BESIDE, CAUSE, codeShare, DANGLING, DETAIL, FASTER, HARM, HOW, HOW_SECTION, IS_NEW, LACK, LEADS_ON, LIMITS, NO_TROUBLE, OPTIONS_SECTION, PROOF, RESTATES, SPEED, spoken, tellsBefore, TEMPLATE, TROUBLE, TURNS, wasWeighed, WEIGHED_CUE, WHY_SECTION, WISH } from "./cues.js";
 import { kindFromLabels, kindOfTitle, readMessage } from "./messages.js";
 import { createSources, isSameQuote, type Sources } from "./sources.js";
 import { fitQuote, holdsPrivate, isTornOff, quoteAround, readability, readable, sentencesOf, type Sentence } from "./text.js";
@@ -60,6 +60,8 @@ interface Told {
   kind: StorySource["kind"];
   /** Written before the change, about how things were then: an issue, or what somebody asked for. Everything else tells of it afterwards. */
   isBefore: boolean;
+  /** Whoever wrote it had a part in the change. */
+  isByMaker: boolean;
   /** Whether it tells of the whole change, of the step that did most of the work, of one of only two, or of one among several, which may have been taken for a reason of its own. */
   step: "whole" | "main" | "half" | "part";
   /** Where its first line ends, when that is the title of a commit. */
@@ -153,6 +155,8 @@ function weigh(told: Told, title: string): Found[] {
     const isTorn = isTornOff(quote, sentences, at);
     if (step !== "whole" && (isTorn || (step === "part" && about < 2))) return [];
     const plain = quote.replace(/\s+/g, " ");
+    // "But I didn't remove every one, as it is sometimes needed" explains an exception and not the change.
+    if (!isBefore && BESIDE.test(plain)) return [];
     if (DANGLING.test(plain)) score -= 2.4; else if (isTorn) score -= /^(?:otherwise|but|however|instead|neither|both|this is because|(?:i|we) \w+ (?:this|that|it))\b/i.test(plain) ? 3 : 1.6;
     if (/\b(?:avoid|prevent|fix|solve|address|because of|due to) (?:this|that|it)[.!]?$/i.test(plain) && quote.length < sentence.text.length + 20) score -= 1.6;
     if (/^[("'[]?(?:\(|@\w)/.test(plain)) score -= 1.5;
@@ -227,12 +231,12 @@ export function inferReason(kind: StoryReasonKind | null, changed: readonly Hist
   const { files, kinds, added, removed, tests, isNew } = measure(changed);
   const guess = kind ?? (files && kinds.size === 1 && kinds.has("docs") ? "docs" : files && kinds.size === 1 && kinds.has("test") ? "upkeep" : removed > 20 && removed > added * 2 ? "simplify" : isNew ? "need" : null);
   if (guess === null) return null;
-  const nobody = `${LOOKS.undo}, and nobody wrote down why.`;
-  if (!files) return guess === "undo" ? { kind: guess, basis: "inferred", text: nobody, quotes: [] } : null;
+  const unsaid = `${LOOKS.undo}. Keating found nothing that says why.`;
+  if (!files) return guess === "undo" ? { kind: guess, basis: "inferred", text: unsaid, quotes: [] } : null;
   const size = `it changes ${counted(added + removed, "line")} in ${counted(files, "file")}`;
   const facts = guess === "docs" && kinds.size === 1 ? "it changes only documents" : guess === "simplify" && removed > added ? `it removes ${counted(removed, "line")} and adds ${inWords(added)}`
     : guess === "need" && added > removed * 3 ? `it adds ${counted(added, "line")} in ${counted(files, "file")}${tests ? `, ${tests === 1 ? "a test" : "tests"} among them` : ""}` : `${size}${tests && guess !== "upkeep" ? ` and adds to ${tests === 1 ? "a test" : "the tests"}` : ""}`;
-  return { kind: guess, basis: "inferred", text: guess === "undo" ? nobody : `${LOOKS[guess]}: ${facts}.`, quotes: [] };
+  return { kind: guess, basis: "inferred", text: guess === "undo" ? unsaid : `${LOOKS[guess]}: ${facts}.`, quotes: [] };
 }
 
 /** What a message says after its title. Without an empty line between them the title runs on, and the whole message is one text. */
@@ -261,12 +265,14 @@ export function reasonsBehind(change: Behind, sources: Sources = createSources()
   const lines = everyCommit.reduce((sum, one) => sum + linesOf(one), 0) || 1;
   const size = measure(everyCommit.flatMap(({ files = [] }) => files));
   const quoteds = new Set<string>();
-  const hear = (source: () => string, kind: Told["kind"], raw: string, weight: number, more: Partial<Pick<Told, "isBefore" | "step" | "titleEnd">> = {}): Told => {
+  const hear = (source: () => string, kind: Told["kind"], raw: string, weight: number, more: Partial<Pick<Told, "isBefore" | "isByMaker" | "step" | "titleEnd">> = {}): Told => {
     const text = readable(raw);
-    return { source, kind, text, weight, sentences: sentencesOf(text, kind === "document"), isBefore: false, step: "whole", titleEnd: 0, ...more };
+    return { source, kind, text, weight, sentences: sentencesOf(text, kind === "document"), isBefore: false, isByMaker: true, step: "whole", titleEnd: 0, ...more };
   };
 
   const own = new Set(everyCommit.map(({ sha }) => sha));
+  const accounts = new Set([pull?.author, ...everyCommit.map(({ handle }) => handle)].flatMap((account) => account ? [account.toLowerCase()] : []));
+  const isMaker = (account: string | null) => account !== null && accounts.has(account.toLowerCase());
   const makers: Told[] = [
     ...sessions.filter((session) => own.has(session.commit)).slice(0, 4).map((session) => hear(() => sources.session(session), "session", session.prompts.slice(0, 6).join("\n\n"), 1.15, { isBefore: true })),
     ...(pull?.body ? [hear(() => sources.discussion(pull), "pull", pull.body, 1.1)] : []),
@@ -285,7 +291,7 @@ export function reasonsBehind(change: Behind, sources: Sources = createSources()
     }),
     ...notes.slice(0, 6).map(({ text, source, weight = 0.9 }) => hear(source, "document", text, weight)),
   ];
-  const askers: Told[] = issues.slice(0, 4).map((issue) => hear(() => sources.discussion(issue), "issue", issue.body, 1, { isBefore: true }));
+  const askers: Told[] = issues.slice(0, 4).map((issue) => hear(() => sources.discussion(issue), "issue", issue.body, 1, { isBefore: true, isByMaker: isMaker(issue.author) }));
   const said = makers.map((told) => weigh(told, title));
   const asked = askers.map((told) => weigh(told, title));
   const quote = (found: Pick<Found, "told" | "text">): StoryQuote => { const source = found.told.source(); quoteds.add(source); return { text: found.text, source }; };
@@ -337,9 +343,9 @@ export function reasonsBehind(change: Behind, sources: Sources = createSources()
   if (!reasons.length) { const guess = inferReason(known, everyCommit.flatMap(({ files = [] }) => files)); if (guess) reasons.push(guess); }
 
   const turnedDown: StoryQuote[] = [];
-  const talk = [...makers, ...askers, ...[pull, ...issues].flatMap((discussion) => (discussion?.replies ?? []).slice(0, 30).map(({ body }) => hear(() => sources.discussion(discussion!), discussion!.kind, body, 0.9, { isBefore: true })))];
+  const talk = [...makers, ...askers, ...[pull, ...issues].flatMap((discussion) => (discussion?.replies ?? []).slice(0, 30).map(({ author, body }) => hear(() => sources.discussion(discussion!), discussion!.kind, body, 0.9, { isBefore: true, isByMaker: isMaker(author) })))];
   for (const told of talk) told.sentences.forEach((sentence, at) => {
-    if (turnedDown.length >= 3 || !(wasWeighed(spoken(sentence.text)) || OPTIONS_SECTION.test(sentence.section)) || readability(sentence.text) < 0.7 || ASIDE.test(sentence.text) || TEMPLATE.test(sentence.text)) return;
+    if (turnedDown.length >= 3 || !(wasWeighed(spoken(sentence.text), told.isByMaker) || OPTIONS_SECTION.test(sentence.section)) || readability(sentence.text) < 0.7 || ASIDE.test(sentence.text) || TEMPLATE.test(sentence.text)) return;
     const text = quoteAround(told.text, told.sentences, at, WEIGHED_CUE);
     if (text === null || turnedDown.some((earlier) => isSameQuote(earlier, { text })) || reasons.some(({ quotes }) => quotes.some((one) => isSameQuote(one, { text }))) || isSameQuote(problem, { text })) return;
     turnedDown.push(quote({ told, text }));

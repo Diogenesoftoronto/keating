@@ -95,7 +95,7 @@ describe("a turning point", () => {
 		const answer = await ask({ id: "finish-answers" });
 		expect(answer).toContain("<guess>This looks like a fix: it changes how `listen` ends and adds a test.</guess>");
 		expect(answer).not.toContain("<reason>");
-		expect(await changed((story) => { story.moments[4]!.reasons = []; })({ id: "finish-answers" })).toContain("<note>Nobody wrote down why.</note>");
+		expect(await changed((story) => { story.moments[4]!.reasons = []; })({ id: "finish-answers" })).toContain("<note>Keating found no more about why than the title says.</note>");
 	});
 
 	test("a chapter and a piece of work are told in full the same way", async () => {

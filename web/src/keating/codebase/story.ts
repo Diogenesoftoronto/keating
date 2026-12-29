@@ -169,6 +169,9 @@ export function lookup(story: CodebaseStory): StoryLookup {
 	return found;
 }
 
+/** Whether a turning point is a version that is told from its notes. They list what came with it, and seldom why. */
+export const isFromNotes = (moment: string): boolean => moment.startsWith("release-");
+
 /** The turning points that changed a part, oldest first. */
 export function momentsIn(atlas: Atlas, story: CodebaseStory, box: string): StoryMoment[] {
 	return story.moments.filter((moment) => [...moment.modules, ...moment.paths].some((path) => around(atlas, path).includes(box)));
