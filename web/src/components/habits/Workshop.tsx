@@ -258,10 +258,10 @@ function PieceActions({ piece, state, pending, off, ready, worn, make, putOn, ta
 }) {
   const { source } = piece;
   if (ownsPiece(state, piece)) {
-    if (!wear(piece)) return <span className="workshop-worn"><KeatingGlyph name="check" size={13} />On his shelf</span>;
+    if (!wear(piece)) return <span className="workshop-worn" data-glyph-host><KeatingGlyph name="check" size={13} />On his shelf</span>;
     if (!worn) return <Button variant="primary" onClick={putOn}>Put it on</Button>;
     return "slot" in piece && piece.rarity !== "standard" ? <Button onClick={takeOff}>Take it off</Button>
-      : <span className="workshop-worn"><KeatingGlyph name="check" size={13} />He has it on</span>;
+      : <span className="workshop-worn" data-glyph-host><KeatingGlyph name="check" size={13} />He has it on</span>;
   }
   const made = !("part" in piece) && piece.parts > 0, short = made ? piece.parts - state.inventory.parts : 0;
   const drawn = made && (state.blueprints[piece.id] ?? 0) >= piece.blueprints;
@@ -291,7 +291,7 @@ function Rack({ loadouts, worn, change }: { loadouts: readonly HabitLoadout[]; w
       <KeatingBot variant="body" size={72} frame={0} label="" look={{ ...worn, ...item.look, kit: item.kit }} />
       <strong>{item.name}</strong>
       {leaving === item.id ? <div>
-        <Button size="sm" onClick={() => { heading.current?.focus({ preventScroll: true }); setLeaving(""); void change({ type: "deleteLoadout", id: item.id }); }}>Remove it</Button>
+        <Button size="sm" onClick={() => { heading.current?.focus({ preventScroll: true }); setLeaving(""); setKept(""); void change({ type: "deleteLoadout", id: item.id }); }}>Remove it</Button>
         <Button size="sm" variant="ghost" autoFocus onClick={() => { setLeaving(""); setKept(item.id); }}>Keep it</Button>
       </div> : <div>
         <Button size="sm" disabled={isWearing(worn, item)} onClick={() => void change({ type: "applyLoadout", id: item.id })}>{isWearing(worn, item) ? "On him now" : "Put it on"}</Button>

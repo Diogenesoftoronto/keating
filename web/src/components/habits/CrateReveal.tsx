@@ -13,7 +13,7 @@ import { PiecePicture, Sprite } from "./PiecePicture";
 export interface OpenedCrate { rarity: CrateRarity; finds: CrateFinds }
 
 function Find({ picture, name, note, children }: { picture: ReactNode; name: string; note: ReactNode; children?: ReactNode }) {
-  return <li>{picture}<div><strong>{name}</strong>{note}</div>{children}</li>;
+  return <li data-glyph-host>{picture}<div><strong>{name}</strong>{note}</div>{children}</li>;
 }
 
 /** What came out of a crate. It stays until the learner puts it away, so nothing depends on catching a moment. */
