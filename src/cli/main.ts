@@ -77,21 +77,12 @@ function printUsage(): void {
   console.log("");
   console.log(cliCommands());
   console.log("");
-  console.log(bold("primary", "General Commands"));
-  console.log(`  ${color.primary}shell${color.reset}  [initial prompt...]  Launch the AI-powered hyperteacher shell`);
-  console.log(`  ${color.primary}tui${color.reset}    [initial prompt...]  Launch the OpenTUI host over Pi RPC`);
+  console.log(bold("primary", "Options"));
   console.log(`  ${color.sepia}--profile=name${color.reset}  Select .keating/profiles/name.json with separate learner history`);
-  console.log(`  ${color.primary}setup${color.reset}  [--yes]             Configure Keating for this project`);
-  console.log(`  ${color.primary}profile${color.reset} [--name=…] [--image=…|--initials=…|--learner]  Configure TUI identity`);
-  console.log(`  ${color.primary}login${color.reset}  [notorganic] [--manual|--status]  Connect five-minute hosted inference`);
-  console.log(`  ${color.primary}logout${color.reset} [notorganic]             Remove the hosted capability`);
-  console.log(`  ${color.primary}auth${color.reset}    status                   Inspect hosted capability status`);
-  console.log(`  ${color.primary}doctor${color.reset}                    Inspect AI runtime and renderer configuration`);
-  console.log(`  ${color.primary}package${color.reset} list|add|remove|recommended  Manage extra Pi packages`);
-  console.log(`  ${color.primary}web${color.reset}     [port] [runtime options]  Start the browser UI; run ${color.primary}keating web --help${color.reset} for NodePod, host, external, and cloud setup`);
-  console.log(`  ${color.primary}webmcp${color.reset}  [port] [--host=127.0.0.1]  Expose Keating tools over MCP Streamable HTTP`);
-  console.log(`  ${color.primary}policy${color.reset}                    Print the active teaching policy`);
-  console.log(`  ${color.primary}trace${color.reset}   [substring]        Browse debug traces and artifacts`);
+  console.log(`  ${color.sepia}--list-models, --continue, --model …${color.reset}  Whatever begins with a dash and stands in place of a command goes to Pi, which runs the shell`);
+  console.log("");
+  console.log("--help works after sync, login, logout, web, profile, explain, codebase, openui-diagnostics, teaching-bench, auto-improve and learning-check.");
+  console.log("Most other commands take it as their input.");
   console.log("");
 }
 
@@ -323,7 +314,7 @@ function printNotOrganicStatus(cwd: string): void {
   }
   if (!status.configured) {
     console.log(`${color.sepia}Not Organic is not connected for this project.${color.reset}`);
-    console.log(`Run ${color.primary}keating login${color.reset} to enable infer:balanced.`);
+    console.log(`Run ${color.primary}keating login${color.reset} to connect it.`);
     return;
   }
   console.log(`${color.ok}Not Organic is connected.${color.reset} ${status.scope} · ${status.secondsRemaining ?? 0}s remaining`);
