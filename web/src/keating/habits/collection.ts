@@ -85,8 +85,16 @@ export function ownsPiece(holdings: Pick<HabitsSnapshot, "cosmetics" | "ownedKit
   return piece.rarity === "standard" || ("part" in piece ? holdings.cosmetics : holdings.ownedKit).includes(piece.id);
 }
 
+/** True when the learner can build a locked piece, or trade for it, with what is in the drawer now. */
+export function canMake(state: Pick<HabitsSnapshot, "cosmetics" | "ownedKit" | "inventory" | "blueprints">, piece: CollectionPiece): boolean {
+  if (ownsPiece(state, piece)) return false;
+  if (piece.source.kind === "shards") return state.inventory.shards >= piece.source.cost;
+  return !("part" in piece) && piece.parts > 0 && state.inventory.parts >= piece.parts && (state.blueprints[piece.id] ?? 0) >= piece.blueprints;
+}
+
 /** What changed hands between two snapshots, for the card that shows an opened crate. */
-export function crateFinds(before: HabitsSnapshot, after: HabitsSnapshot): { pieces: CollectionPiece[]; shards: number; shields: number; vouchers: number } {
+export interface CrateFinds { pieces: CollectionPiece[]; shards: number; shields: number; vouchers: number }
+export function crateFinds(before: HabitsSnapshot, after: HabitsSnapshot): CrateFinds {
   const gained = (key: "shards" | "shields" | "vouchers") => Math.max(0, after.inventory[key] - before.inventory[key]);
   return {
     pieces: COLLECTION.filter(piece => ownsPiece(after, piece) && !ownsPiece(before, piece)),

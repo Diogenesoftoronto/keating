@@ -7,7 +7,7 @@ import { DECLARED_PROFILE_CHANGED_EVENT, DECLARED_PROFILE_STORAGE_KEY, loadDecla
 import { STANDARD_KIT, STANDARD_LOOK, publishBotLook } from "./bot-look";
 import type { HabitsCommand, HabitsDispatchResult, HabitsMode, HabitsSnapshot } from "./contracts";
 import { collectQuestionEvidence, HABIT_EVIDENCE_EVENTS } from "./evidence";
-import { admitPrivateStudy, applyHabitsCommand, createHabitsState, habitsCommandId, habitsSnapshot, migrateHabitsState, reconcileHabits, type HabitsState, type PrivateStudyEvidence } from "./engine";
+import { admitPrivateStudy, applyHabitsCommand, createHabitsState, habitsCommandId, habitsSnapshot, isLookCommand, migrateHabitsState, reconcileHabits, type HabitsState, type PrivateStudyEvidence } from "./engine";
 
 const STORE = "settings";
 /** Names the store's keys, receipts included. The saved state carries its own schema version. */
@@ -125,12 +125,16 @@ export class HabitsRepository {
         const same = previous.command === JSON.stringify(command);
         return { ...this.view(state, scope), accepted: same && previous.accepted, outcome: same ? "replayed" : "rejected" };
       }
+      const news = state.lastResult;
       const accepted = applyHabitsCommand(state, command);
       if (receiptKey) {
         // Store the normalized grading envelope, never the learner's answer.
         await tx.set(STORE, receiptKey, { accepted, command: JSON.stringify(command) });
       }
-      return { ...this.view(state, scope), accepted, outcome: accepted ? "accepted" : "rejected" };
+      const view = this.view(state, scope);
+      // A new hat is news only to whoever put it on. The line kept for the next visit is about study.
+      if (isLookCommand(command)) state.lastResult = news;
+      return { ...view, accepted, outcome: accepted ? "accepted" : "rejected" };
     });
   }
 }

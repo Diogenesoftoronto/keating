@@ -16,7 +16,7 @@ const CRATE_RARITIES = ["common", "uncommon", "rare", "masterwork"] as const;
 /** What a crate holds once it has nothing new to give. */
 const CRATE_SHARDS: Readonly<Record<CrateRarity, number>> = { common: 1, uncommon: 2, rare: 3, masterwork: 5 };
 const MISS_CAP = 3;
-const LOADOUT_CAP = 6;
+export const LOADOUT_CAP = 6;
 
 export interface PrivateStudyEvidence {
   id: string;
