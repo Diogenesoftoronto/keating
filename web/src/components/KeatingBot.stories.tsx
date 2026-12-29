@@ -1,5 +1,6 @@
 import { useState } from "react";
 import type { Meta, StoryObj } from "@storybook/react-vite";
+import { STANDARD_BOT_LOOK, type CurrentBotLook } from "../keating/habits/bot-look";
 import { KeatingBot, KEATING_BOT_CHAT_STATES, KEATING_BOT_ACTIVITY_STATES, KEATING_BOT_ONBOARDING_STATES, KEATING_BOT_COMPANION_STATES, type KeatingBotState } from "./KeatingBot";
 
 const states: KeatingBotState[] = [...KEATING_BOT_CHAT_STATES, ...KEATING_BOT_ACTIVITY_STATES, ...KEATING_BOT_ONBOARDING_STATES, ...KEATING_BOT_COMPANION_STATES];
@@ -85,4 +86,24 @@ export const FacePrograms: Story = {
       <figure key={screen}><KeatingBot state="blank-idle" screen={screen} size={128} /><figcaption>{screen}</figcaption></figure>
     )}
   </div>,
+};
+
+/** Looks from the workshop. The `look` prop shows one without touching what the learner's own bot has on. */
+const outfits: Record<string, Partial<CurrentBotLook>> = {
+	"Standard issue": {},
+	"Night school": { paint: "paint:ink", trim: "trim:amber", screen: "screen:p3", kit: { topper: "mortarboard", antenna: "moon" } },
+	"Drawing office": { paint: "paint:blueprint", trim: "trim:ivory", screen: "screen:p11", face: "face:oscilloscope", kit: { topper: "propeller", antenna: "planet", boots: "galoshes" } },
+	"Dark room": { paint: "paint:slate", trim: "trim:verdigris", screen: "screen:darkroom", face: "face:dotmatrix", kit: { topper: "lantern", antenna: "paperboat", boots: "wellingtons" } },
+	"Prize day": { paint: "paint:gilded", trim: "trim:red", screen: "screen:p4", face: "face:spectacles", kit: { topper: "crown", antenna: "pennant", boots: "nightshift" } },
+};
+const dressed = Object.entries(outfits).map(([name, look]): [string, CurrentBotLook] => [name, { ...STANDARD_BOT_LOOK, ...look }]);
+export const Dressed: Story = {
+	render: args => <div style={{ display: "flex", flexWrap: "wrap", gap: "2rem", padding: "1rem" }}>
+		{dressed.map(([name, look]) => <figure key={name} style={{ margin: 0, display: "grid", justifyItems: "center", gap: "1rem" }}>
+			<KeatingBot {...args} look={look} variant="body" size={208} />
+			<KeatingBot {...args} look={look} size={64} />
+			<KeatingBot {...args} look={look} size={32} />
+			<figcaption style={{ fontSize: ".8125rem" }}>{name}</figcaption>
+		</figure>)}
+	</div>,
 };

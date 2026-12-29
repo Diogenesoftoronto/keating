@@ -13,6 +13,7 @@ import {
 	type ProfileSection,
 	type PublicProfileContent,
 } from "../../keating/public-profile-contract";
+import { STANDARD_BOT_LOOK } from "../../keating/habits/bot-look";
 import "./public-profile.css";
 
 export interface PublicProfileViewProps {
@@ -111,7 +112,8 @@ export function PublicProfileView({ profile, identity, updatedAt, preview = fals
 				{updated ? <span>Updated {updated}</span> : preview && <span>Draft, not published yet</span>}
 			</div>
 			</div>
-			{plant && <KeatingBot state="plant" label={plant.label} size={24 + 8 * plant.stage}/>}
+			{/* This page is somebody else's, so their plant is not tended by the visitor's own bot. */}
+			{plant && <KeatingBot state="plant" label={plant.label} size={24 + 8 * plant.stage} look={STANDARD_BOT_LOOK}/>}
 		</header>
 		{sections.length === 0 && !profile.avatar
 			? <EmptyState heading={preview ? "Nothing to show yet. Add a section in the editor and it appears here." : "This learner has not added anything to their profile yet."}/>

@@ -1,3 +1,5 @@
+import type { ItemRarity, Provenance } from "./look-catalog";
+
 export type RecessWeaponId = "pulse" | "gavel" | "scatter" | "beam" | "wave" | "burst" | "ricochet" | "boomerang";
 export type RecessHelperId = "drone" | "scribe" | "sentinel" | "aegis";
 
@@ -20,14 +22,21 @@ export interface RecessLoadout {
   };
 }
 
+export type KitSlot = "topper" | "antenna" | "pack" | "blaster" | "helper" | "boots";
+
 export interface HabitKitPiece {
   id: string;
   name: string;
-  slot: "topper" | "visor" | "pack" | "blaster" | "helper" | "boots" | "trail" | "perch";
+  slot: KitSlot;
   subject: string;
   blueprints: number;
   parts: number;
-  art?: { sheet: "toppers" | "packs" | "blasters"; cell: number };
+  rarity: ItemRarity;
+  source: Provenance;
+  lore: string;
+  art?: { sheet: "toppers" | "packs" | "blasters" | "hats" | "antenna" | "extras"; cell: number };
+  /** Boots he wears at the desk, as the colour their uppers take. */
+  color?: string;
   weapon?: RecessWeaponId;
   helper?: RecessHelperId;
   recessEffect?: string;
@@ -47,54 +56,218 @@ export interface HabitQuest {
   requires?: string;
 }
 
+const HEAD_START = "Head start toward Power 2 and your first helper.";
+const STANDARD_FLIGHT = "Flies like the standard jetpack.";
+const FOR_SHOW = "For show. It changes nothing in flight.";
+
 export const HABIT_KIT: readonly HabitKitPiece[] = [
   { id: "jetpack", name: "Jetpack", slot: "pack", subject: "standard", blueprints: 0, parts: 0, art: { sheet: "packs", cell: 0 },
+    rarity: "standard", source: { kind: "standard" },
+    lore: "Twin tanks, factory fitted. They have never once been late.",
     recessEffect: "Balanced flight thrusters." },
   { id: "blaster", name: "Pulse blaster", slot: "blaster", subject: "standard", blueprints: 0, parts: 0, art: { sheet: "blasters", cell: 0 },
+    rarity: "standard", source: { kind: "standard" },
+    lore: "Standard issue, and dependable as a full stop.",
     weapon: "pulse", recessEffect: "Twin pulse bolts with homing wing shots at Power 3." },
-  { id: "drone", name: "Spark drone", slot: "helper", subject: "standard", blueprints: 0, parts: 0, art: { sheet: "toppers", cell: 7 },
+  { id: "drone", name: "Spark drone", slot: "helper", subject: "standard", blueprints: 0, parts: 0, art: { sheet: "extras", cell: 0 },
+    rarity: "standard", source: { kind: "standard" },
+    lore: "A small round machine with large opinions. It copies everything he does.",
     helper: "drone", recessEffect: "Companion wingman at Power 2+ that mirrors your fire." },
-  { id: "star", name: "First-quest star", slot: "topper", subject: "standard", blueprints: 0, parts: 0, art: { sheet: "toppers", cell: 7 },
-    recessEffect: "Head start toward Power 2 and your first helper." },
+  { id: "star", name: "First-quest star", slot: "topper", subject: "milestone", blueprints: 0, parts: 0, art: { sheet: "toppers", cell: 7 },
+    rarity: "common", source: { kind: "milestone", metric: "quests", count: 1 },
+    lore: "Pinned on after your first finished quest, and worn with some ceremony.",
+    recessEffect: HEAD_START },
   { id: "gavel", name: "Gavel blaster", slot: "blaster", subject: "law", blueprints: 2, parts: 5, art: { sheet: "blasters", cell: 1 },
+    rarity: "uncommon", source: { kind: "quest", questId: "library" },
+    lore: "Order in the court. Each ruling arrives as a shockwave.",
     weapon: "gavel", recessEffect: "Heavy piercing shockwave bolts that punch through rows." },
   { id: "megaphone", name: "Megaphone scatter", slot: "blaster", subject: "workshop", blueprints: 0, parts: 4, art: { sheet: "blasters", cell: 2 },
+    rarity: "common", source: { kind: "bench" },
+    lore: "For the answer you want the back row to hear.",
     weapon: "scatter", recessEffect: "Wide 3-to-7-bolt acoustic fan; Shift tightens the cone." },
   { id: "magnifier", name: "Lens beam", slot: "blaster", subject: "workshop", blueprints: 0, parts: 5, art: { sheet: "blasters", cell: 3 },
+    rarity: "uncommon", source: { kind: "bench" },
+    lore: "A reading glass that learned what sunlight is for.",
     weapon: "beam", recessEffect: "High-speed piercing prism ray along your aim line." },
   { id: "tuningfork", name: "Harmonic fork", slot: "blaster", subject: "workshop", blueprints: 0, parts: 5, art: { sheet: "blasters", cell: 5 },
+    rarity: "uncommon", source: { kind: "bench" },
+    lore: "Struck once at concert pitch. The room is still ringing.",
     weapon: "wave", recessEffect: "Braided sine-wave bolts that sweep wide lanes." },
   { id: "pipette", name: "Pipette burst", slot: "blaster", subject: "workshop", blueprints: 0, parts: 4, art: { sheet: "blasters", cell: 6 },
+    rarity: "common", source: { kind: "bench" },
+    lore: "Measured drops, delivered far faster than the lab manual allows.",
     weapon: "burst", recessEffect: "Rapid-fire droplet stream with fast cadence." },
   { id: "bankbrush", name: "Bank-shot brush", slot: "blaster", subject: "workshop", blueprints: 0, parts: 5, art: { sheet: "blasters", cell: 4 },
+    rarity: "uncommon", source: { kind: "bench" },
+    lore: "A sable brush that believes every wall is part of the canvas.",
     weapon: "ricochet", recessEffect: "Ink skips off the side walls. Hold Shift for a narrower angle." },
   { id: "returnstamp", name: "Return stamp", slot: "blaster", subject: "workshop", blueprints: 0, parts: 5, art: { sheet: "blasters", cell: 7 },
+    rarity: "uncommon", source: { kind: "bench" },
+    lore: "RETURN TO SENDER, it says, and it means it.",
     weapon: "boomerang", recessEffect: "Stamps arc back to you. Move sideways to tag a new row on the return." },
-  { id: "scribe", name: "Magnet scribe", slot: "helper", subject: "workshop", blueprints: 0, parts: 4, art: { sheet: "packs", cell: 7 },
+  { id: "scribe", name: "Magnet scribe", slot: "helper", subject: "workshop", blueprints: 0, parts: 4, art: { sheet: "extras", cell: 1 },
+    rarity: "common", source: { kind: "bench" },
+    lore: "A notebook that collects loose things: sparks, cells, the odd stray idea.",
     helper: "scribe", recessEffect: "Companion at Power 2+ that pulls sparks and cells from 2× farther." },
-  { id: "sentinel", name: "Sentinel pod", slot: "helper", subject: "workshop", blueprints: 0, parts: 6, art: { sheet: "toppers", cell: 4 },
+  { id: "sentinel", name: "Sentinel pod", slot: "helper", subject: "workshop", blueprints: 0, parts: 6, art: { sheet: "extras", cell: 2 },
+    rarity: "uncommon", source: { kind: "bench" },
+    lore: "It watches the margins so you can watch the page.",
     helper: "sentinel", recessEffect: "Companion at Power 2+ that auto-locks foes with homing ticks." },
-  { id: "aegis", name: "Aegis prism", slot: "helper", subject: "workshop", blueprints: 0, parts: 6, art: { sheet: "packs", cell: 3 },
+  { id: "aegis", name: "Aegis prism", slot: "helper", subject: "workshop", blueprints: 0, parts: 6, art: { sheet: "extras", cell: 3 },
+    rarity: "uncommon", source: { kind: "bench" },
+    lore: "A cut gem that always arrives at exactly the right moment.",
     helper: "aegis", recessEffect: "Orbiting shield companion at Power 2+ that parries enemy bullets." },
   { id: "protractor", name: "Protractor topper", slot: "topper", subject: "maths", blueprints: 2, parts: 5, art: { sheet: "toppers", cell: 0 },
-    recessEffect: "Head start toward Power 2 and your first helper." },
+    rarity: "uncommon", source: { kind: "quest", questId: "receipt" },
+    lore: "One hundred and eighty degrees of certainty, worn at a slight angle.",
+    recessEffect: HEAD_START },
   { id: "sprout", name: "Leaf-sprout topper", slot: "topper", subject: "biology", blueprints: 2, parts: 5, art: { sheet: "toppers", cell: 2 },
-    recessEffect: "Head start toward Power 2 and your first helper." },
+    rarity: "uncommon", source: { kind: "quest", questId: "leaves" },
+    lore: "Two cotyledons. It has been classified, and it does not mind.",
+    recessEffect: HEAD_START },
   { id: "tilde", name: "Tilde topper", slot: "topper", subject: "spanish", blueprints: 2, parts: 5, art: { sheet: "toppers", cell: 6 },
-    recessEffect: "Head start toward Power 2 and your first helper." },
-  { id: "keyboots", name: "Keycap boots", slot: "boots", subject: "coding", blueprints: 2, parts: 5,
+    rarity: "uncommon", source: { kind: "quest", questId: "room" },
+    lore: "The small wave that puts the year into año.",
+    recessEffect: HEAD_START },
+  { id: "keyboots", name: "Keycap boots", slot: "boots", subject: "coding", blueprints: 2, parts: 5, color: "#c9ccd1",
+    rarity: "uncommon", source: { kind: "quest", questId: "trace" },
+    lore: "Shift on the left foot, Enter on the right. He steps through loops in them.",
     recessEffect: "15% faster movement while holding Shift to focus." },
   { id: "hourglass", name: "Hourglass pack", slot: "pack", subject: "history", blueprints: 2, parts: 6, art: { sheet: "packs", cell: 2 },
+    rarity: "uncommon", source: { kind: "quest", questId: "datestone" },
+    lore: "The past, carried between the shoulders, running at its usual speed.",
     recessEffect: "Wider close-call graze radius for faster bomb refills." },
   { id: "quill", name: "Quill topper", slot: "topper", subject: "literature", blueprints: 2, parts: 5, art: { sheet: "toppers", cell: 3 },
-    recessEffect: "Head start toward Power 2 and your first helper." },
+    rarity: "uncommon", source: { kind: "quest", questId: "simile" },
+    lore: "A feather like a question mark, or a feather that is one.",
+    recessEffect: HEAD_START },
   { id: "metronome", name: "Metronome topper", slot: "topper", subject: "music", blueprints: 2, parts: 5, art: { sheet: "toppers", cell: 1 },
-    recessEffect: "Head start toward Power 2 and your first helper." },
+    rarity: "uncommon", source: { kind: "quest", questId: "clap" },
+    lore: "It keeps time for him, which leaves his hands free.",
+    recessEffect: HEAD_START },
   { id: "flask", name: "Flask pack", slot: "pack", subject: "chemistry", blueprints: 8, parts: 12, art: { sheet: "packs", cell: 1 },
+    rarity: "rare", source: { kind: "expedition", name: "Kitchen chemistry" },
+    lore: "Five quests of kitchen chemistry, stoppered and strapped on.",
     recessEffect: "25% stronger charge refills from sparks and charge cells." },
   { id: "calc", name: "Calculator pack", slot: "pack", subject: "finance", blueprints: 8, parts: 12, art: { sheet: "packs", cell: 4 },
+    rarity: "rare", source: { kind: "expedition", name: "A month of money" },
+    lore: "It has balanced a month of money and would like to tell you about it.",
     recessEffect: "10% bonus points on cleared enemies." },
+
+  // Built at the bench from parts.
+  { id: "chart", name: "Trend-line topper", slot: "topper", subject: "workshop", blueprints: 0, parts: 5, art: { sheet: "toppers", cell: 5 },
+    rarity: "uncommon", source: { kind: "bench" },
+    lore: "Up and to the right. He drew the axes himself.",
+    recessEffect: HEAD_START },
+  { id: "bubble", name: "Speech-bubble topper", slot: "topper", subject: "workshop", blueprints: 0, parts: 4, art: { sheet: "toppers", cell: 4 },
+    rarity: "common", source: { kind: "bench" },
+    lore: "Left blank, so that you go first.",
+    recessEffect: HEAD_START },
+  { id: "beret", name: "Beret", slot: "topper", subject: "workshop", blueprints: 0, parts: 4, art: { sheet: "hats", cell: 3 },
+    rarity: "common", source: { kind: "bench" },
+    lore: "Worn at the angle of someone with opinions about commas.",
+    recessEffect: HEAD_START },
+  { id: "pilot", name: "Pilot light", slot: "antenna", subject: "workshop", blueprints: 0, parts: 3, art: { sheet: "antenna", cell: 0 },
+    rarity: "common", source: { kind: "bench" },
+    lore: "A small amber bulb. It means somebody is home.",
+    recessEffect: FOR_SHOW },
+  { id: "bedroll", name: "Bedroll pack", slot: "pack", subject: "workshop", blueprints: 0, parts: 4, art: { sheet: "packs", cell: 5 },
+    rarity: "common", source: { kind: "bench" },
+    lore: "For field trips, and for lessons that run past dark.",
+    recessEffect: STANDARD_FLIGHT },
+  { id: "wellingtons", name: "Red wellingtons", slot: "boots", subject: "workshop", blueprints: 0, parts: 3, color: "#c23b34",
+    rarity: "common", source: { kind: "bench" },
+    lore: "For wading into a subject up to the shins.",
+    recessEffect: FOR_SHOW },
+
+  // Granted by the learner's own record.
+  { id: "lantern", name: "Study lantern", slot: "topper", subject: "milestone", blueprints: 0, parts: 0, art: { sheet: "hats", cell: 7 },
+    rarity: "rare", source: { kind: "milestone", metric: "streak", count: 7 },
+    lore: "The lantern from the windowsill, lit seven days running and now his to carry.",
+    recessEffect: HEAD_START },
+  { id: "mortarboard", name: "Mortarboard", slot: "topper", subject: "milestone", blueprints: 0, parts: 0, art: { sheet: "hats", cell: 0 },
+    rarity: "rare", source: { kind: "milestone", metric: "expeditions", count: 1 },
+    lore: "Awarded at the end of a whole expedition. The tassel goes on the left.",
+    recessEffect: HEAD_START },
+  { id: "pennant", name: "Pennant", slot: "antenna", subject: "milestone", blueprints: 0, parts: 0, art: { sheet: "antenna", cell: 2 },
+    rarity: "uncommon", source: { kind: "milestone", metric: "quests", count: 3 },
+    lore: "Run up the mast when three quests are done.",
+    recessEffect: FOR_SHOW },
+  { id: "weathercock", name: "Weathercock", slot: "antenna", subject: "milestone", blueprints: 0, parts: 0, art: { sheet: "antenna", cell: 5 },
+    rarity: "rare", source: { kind: "milestone", metric: "days", count: 21 },
+    lore: "Honest about the wind, which is more than the forecast manages.",
+    recessEffect: FOR_SHOW },
+  { id: "planet", name: "Small planet", slot: "antenna", subject: "milestone", blueprints: 0, parts: 0, art: { sheet: "antenna", cell: 7 },
+    rarity: "rare", source: { kind: "milestone", metric: "points", count: 300 },
+    lore: "Discovered by accident, while looking for something else.",
+    recessEffect: FOR_SHOW },
+  { id: "satchel", name: "Satchel pack", slot: "pack", subject: "milestone", blueprints: 0, parts: 0, art: { sheet: "packs", cell: 6 },
+    rarity: "uncommon", source: { kind: "milestone", metric: "days", count: 7 },
+    lore: "Buckled canvas with room for one more book. There is always one more book.",
+    recessEffect: STANDARD_FLIGHT },
+  { id: "daybook", name: "Daybook pack", slot: "pack", subject: "milestone", blueprints: 0, parts: 0, art: { sheet: "packs", cell: 3 },
+    rarity: "uncommon", source: { kind: "milestone", metric: "points", count: 120 },
+    lore: "A hundred and twenty points of bench work, ruled into columns and buckled shut.",
+    recessEffect: STANDARD_FLIGHT },
+  { id: "notepad", name: "Reporter’s notepad", slot: "pack", subject: "milestone", blueprints: 0, parts: 0, art: { sheet: "packs", cell: 7 },
+    rarity: "rare", source: { kind: "milestone", metric: "quests", count: 10 },
+    lore: "Ten quests of notes, most of them legible.",
+    recessEffect: STANDARD_FLIGHT },
+
+  // Found in crates.
+  { id: "crown", name: "Paper crown", slot: "topper", subject: "crate", blueprints: 0, parts: 0, art: { sheet: "hats", cell: 4 },
+    rarity: "common", source: { kind: "crate", rarity: "common" },
+    lore: "Folded from a page of rough working. The working was correct.",
+    recessEffect: HEAD_START },
+  { id: "paperboat", name: "Paper boat", slot: "antenna", subject: "crate", blueprints: 0, parts: 0, art: { sheet: "antenna", cell: 1 },
+    rarity: "common", source: { kind: "crate", rarity: "common" },
+    lore: "Folded from a margin. It has crossed several puddles and one syllabus.",
+    recessEffect: FOR_SHOW },
+  { id: "propeller", name: "Propeller cap", slot: "topper", subject: "crate", blueprints: 0, parts: 0, art: { sheet: "hats", cell: 5 },
+    rarity: "uncommon", source: { kind: "crate", rarity: "uncommon" },
+    lore: "The propeller does not help him fly. He has been told.",
+    recessEffect: HEAD_START },
+  { id: "apple", name: "Teacher’s apple", slot: "antenna", subject: "crate", blueprints: 0, parts: 0, art: { sheet: "antenna", cell: 3 },
+    rarity: "uncommon", source: { kind: "crate", rarity: "uncommon" },
+    lore: "An apple for the teacher. He is not sure which of you that is.",
+    recessEffect: FOR_SHOW },
+  { id: "nightshift", name: "Night-shift boots", slot: "boots", subject: "crate", blueprints: 0, parts: 0, color: "#3b4048",
+    rarity: "uncommon", source: { kind: "crate", rarity: "uncommon" },
+    lore: "Soft-soled. They do not wake the library.",
+    recessEffect: FOR_SHOW },
+  { id: "deerstalker", name: "Deerstalker", slot: "topper", subject: "crate", blueprints: 0, parts: 0, art: { sheet: "hats", cell: 2 },
+    rarity: "rare", source: { kind: "crate", rarity: "rare" },
+    lore: "For following an argument back to the scene of the crime.",
+    recessEffect: HEAD_START },
+
+  // Pieced together from blueprint shards.
+  { id: "nightcap", name: "Nightcap", slot: "topper", subject: "trade", blueprints: 0, parts: 0, art: { sheet: "hats", cell: 1 },
+    rarity: "uncommon", source: { kind: "shards", cost: 3 },
+    lore: "For study sessions that began with “just one more page”.",
+    recessEffect: HEAD_START },
+  { id: "inkwell", name: "Inkwell topper", slot: "topper", subject: "trade", blueprints: 0, parts: 0, art: { sheet: "hats", cell: 6 },
+    rarity: "uncommon", source: { kind: "shards", cost: 4 },
+    lore: "Pieced together from four blueprint shards. It has never spilled, so far.",
+    recessEffect: HEAD_START },
+  { id: "moon", name: "Crescent moon", slot: "antenna", subject: "trade", blueprints: 0, parts: 0, art: { sheet: "antenna", cell: 4 },
+    rarity: "uncommon", source: { kind: "shards", cost: 3 },
+    lore: "For lessons that began after dark and ended when they were finished.",
+    recessEffect: FOR_SHOW },
+  { id: "ampersand", name: "Ampersand", slot: "antenna", subject: "trade", blueprints: 0, parts: 0, art: { sheet: "antenna", cell: 6 },
+    rarity: "rare", source: { kind: "shards", cost: 5 },
+    lore: "And another thing.",
+    recessEffect: FOR_SHOW },
+  { id: "galoshes", name: "Yellow galoshes", slot: "boots", subject: "trade", blueprints: 0, parts: 0, color: "#e0b02c",
+    rarity: "uncommon", source: { kind: "shards", cost: 2 },
+    lore: "Worn over the argument to keep it dry.",
+    recessEffect: FOR_SHOW },
 ];
+
+const kitById = new Map(HABIT_KIT.map(piece => [piece.id, piece]));
+
+export function kitPiece(id: string): HabitKitPiece | undefined {
+  return kitById.get(id);
+}
 
 export const RECESS_WEAPONS = HABIT_KIT.filter((piece): piece is HabitKitPiece & { weapon: RecessWeaponId } => Boolean(piece.weapon));
 export const RECESS_HELPERS = HABIT_KIT.filter((piece): piece is HabitKitPiece & { helper: RecessHelperId } => Boolean(piece.helper));
