@@ -524,6 +524,12 @@ function transactionCompletion(transaction: IDBTransaction): Promise<void> {
 	});
 }
 
+/** A write counts once its transaction commits. The request can succeed and still be taken back, for example when storage is full. */
+async function committed<T>(store: IDBObjectStore, request: IDBRequest<T>): Promise<T> {
+	const [value] = await Promise.all([requestValue(request), transactionCompletion(store.transaction)]);
+	return value;
+}
+
 function targetForOpenUiAction(document: UiDocument, nodeId: string): { node: UiDocumentNode; question?: UiQuestion } | null {
 	for (const node of document.nodes) {
 		if (node.id === nodeId) return { node };
@@ -821,11 +827,7 @@ export class KeatingStorage {
 
 	private async put<T>(storeName: string, data: T): Promise<string> {
 		const store = await this.getStore(storeName, "readwrite");
-		return new Promise((resolve, reject) => {
-			const request = store.put(data);
-			request.onsuccess = () => resolve(request.result as string);
-			request.onerror = () => reject(request.error);
-		});
+		return await committed(store, store.put(data)) as string;
 	}
 
 	private async putMany<T>(storeName: string, records: T[] | undefined): Promise<number> {
@@ -856,11 +858,7 @@ export class KeatingStorage {
 
 	private async deleteById(storeName: string, id: string): Promise<void> {
 		const store = await this.getStore(storeName, "readwrite");
-		return new Promise((resolve, reject) => {
-			const request = store.delete(id);
-			request.onsuccess = () => resolve();
-			request.onerror = () => reject(request.error);
-		});
+		await committed(store, store.delete(id));
 	}
 
 	private generateId(): string {
