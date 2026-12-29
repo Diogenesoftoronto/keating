@@ -73,7 +73,10 @@ describe("Nitro readiness", () => {
 			sleep: async (milliseconds) => {
 				clock += milliseconds;
 			},
-			fetchImpl: async () => ({ ok: ++attempts === 3 }),
+			fetchImpl: async (url) => {
+				expect(url).toBe("http://127.0.0.1:43123/chat");
+				return { ok: ++attempts === 3 };
+			},
 		});
 		expect(attempts).toBe(3);
 	});

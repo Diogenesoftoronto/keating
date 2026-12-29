@@ -94,6 +94,27 @@ describe("showTranscriptSearch / showUiActions", () => {
     expect(harness.dialogs[0]!.kind === "select" && harness.dialogs[0].options).toEqual(["1. Answer — write", "2. Hint"]);
     expect(ran).toEqual(["b"]);
   });
+
+  test("the learner is waited for only where there is something for them to do", async () => {
+    harness = await createFlowHarness();
+    const { surface } = harness.ctx;
+    const holding = (id: string, ...types: string[]) => ({ id, title: "Quiz", nodes: types.map((type) => ({ type })) }) as never;
+    const [take, file] = [{ id: "take", label: "Take quiz", run: async () => {} }, { id: "export", label: "Export evidence", aside: true, run: async () => {} }];
+    surface.setUiDocument(holding("lesson", "deck", "quiz"), [take, file]);
+    expect(harness.parts.signal.activity?.label).toBe("Cards ready");
+    surface.setUiDocument(holding("lesson", "callout", "quiz"), [take, file]);
+    expect(harness.parts.signal.activity?.label).toBe("Quiz ready");
+    expect(harness.status()).toContain("^U 1 action ");
+    // The paperwork that is left when a quiz is over stays in the list, and nothing points there.
+    for (const document of [holding("lesson", "callout"), holding("an older one", "quiz")]) {
+      surface.setUiDocument(document, [file]);
+      expect(harness.status()).not.toContain("^U");
+      expect(harness.parts.signal.activity).toBeNull();
+    }
+    harness.script(choose("Export evidence"));
+    await showUiActions(harness.ctx);
+    expect(harness.dialogs).toHaveLength(1);
+  });
 });
 
 describe("showFileReferencePicker", () => {

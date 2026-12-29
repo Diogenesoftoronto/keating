@@ -92,12 +92,14 @@ export interface ShelfParts {
 }
 
 export const WHOLE_FILM = "whole";
+/** The film of a unit is called this wherever it is shown, so that watching it in the course counts on the shelf. */
+export const unitFilm = (unitId: string) => `unit:${unitId}`;
 
 export function shelfOf({ name, tour, course, updates, asked }: ShelfParts): FilmShelf {
 	const units = (course?.units ?? []).flatMap((unit): ShelvedFilm[] => {
 		const stops = (unit.film ?? []).flatMap((id) => tour.stops.find((stop) => stop.id === id) ?? []);
 		const places = stops.map(placeOf);
-		return stops.length >= FEW_PLACES ? [{ id: `unit:${unit.id}`, title: unit.title, about: `Through ${throughFiles(places)}`, places, from: { stops: stops.map(({ id }) => id) } }] : [];
+		return stops.length >= FEW_PLACES ? [{ id: unitFilm(unit.id), title: unit.title, about: `Through ${throughFiles(places)}`, places, from: { stops: stops.map(({ id }) => id) } }] : [];
 	});
 	// The first place of every part shows more of a repository than the first places of its tour.
 	const parts = new Set((course?.units ?? []).flatMap(({ film }) => film?.[0] ?? []));

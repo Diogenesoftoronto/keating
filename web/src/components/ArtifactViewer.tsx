@@ -357,7 +357,7 @@ export function ArtifactViewer({ storage, artifactId, onClose }: ArtifactViewerP
 		);
 	};
 
-	if (loading) return <Loading label="Loading artifacts..." />;
+	if (loading) return <Loading label="Loading artifacts…" />;
 
 	if (selected) {
 		return (

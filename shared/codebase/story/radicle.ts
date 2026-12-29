@@ -14,7 +14,7 @@ import { isPublicHost, isRadicleId, radicleUrl } from "../ref.js";
 import { commitId, notUnderstood } from "../servers.js";
 import type { HistoryCommit, HistoryDiscussion, HistoryRelease, RepositoryHistory } from "../story-types.js";
 import { isBot } from "./accounts.js";
-import { accountsByName, createAttempts, inFigures, listed, markMerges, NO_FILES, releaseDate, tagNotes, type HistoryReader } from "./history.js";
+import { accountsByName, commitGap, createAttempts, IN_FAVOUR, inFigures, listed, markMerges, NO_FILES, releaseOf, repliesFrom, type HistoryReader } from "./history.js";
 import { MAX_READ, plainLine } from "./text.js";
 
 const PAGE = 1000;
@@ -25,9 +25,6 @@ const FIRST_COMMITS = 100;
 const TALKS = 500;
 const MOST_TALKS = 2 * TALKS;
 const MAX_TAGS = 300;
-/** Replies kept of one issue or patch, and characters of one reply. */
-const MAX_REPLIES = 60;
-const MAX_REPLY = 6000;
 /** Commits of one patch that are looked through for the one it is named after. */
 const MAX_PATCH_COMMITS = 200;
 
@@ -48,8 +45,6 @@ export interface RadicleHistoryOptions {
 }
 
 const STATES: Readonly<Record<string, HistoryDiscussion["state"]>> = { open: "open", draft: "open", archived: "closed", closed: "closed", merged: "merged" };
-const IN_FAVOUR = /^(?:👍|❤|🎉|🚀)/u;
-const SIGNATURE = /\n?-----BEGIN [A-Z ]{2,30}-----[\s\S]*$/;
 
 const listOf = (value: unknown): Json[] => (Array.isArray(value) ? value : []).filter(isObject);
 
@@ -142,7 +137,7 @@ export function createRadicleHistoryReader({ id, host, sha }: RadicleHistoryTarg
         commits, complete: log.complete, discussions, releases: releasesIn(about.tags, commits, (commit) => radicleUrl(id, home, { commit })), sessions: [],
         readAt: new Date(now()).toISOString(), accounts: called.pages, ...(keepers.length ? { keepers } : {}), ...(beginnings.length ? { beginnings } : {}),
         gaps: [
-          ...(log.complete ? [] : [beginnings.length ? `Only the latest ${inFigures(commits.length)} and the first ${inFigures(beginnings.length)} of ${inFigures(log.total!)} commits were read. What came between is told from releases, issues, patches and the changelog.` : `Only the latest ${inFigures(commits.length)} commits were read, so the beginnings are missing.`]),
+          ...(log.complete ? [] : [commitGap({ latest: commits.length, first: beginnings.length, total: log.total })]),
           ...(commits.length > 1 ? [NO_FILES, "A Radicle seed tells that for one commit at a time, and with the whole text of every file, which is too much to ask of it."] : []),
           ...some("issues", issues.length, about.issues), ...some("patches", patches.length, about.patches),
           ...(missed.size ? [`None of the Radicle seeds answered when they were asked for ${listed(missed)}.`] : []),
@@ -176,19 +171,8 @@ function createNames(pageOf: (key: string) => string) {
 }
 
 type NameOf = (person: unknown) => string | null;
-type Reply = NonNullable<HistoryDiscussion["replies"]>[number];
 
-/** The replies that a person wrote, oldest first, each once: a new version of a patch often repeats what the last one said. */
-function repliesFrom(said: ReadonlyArray<{ author: unknown; text: unknown; at: unknown }>, name: NameOf, before: string): Pick<HistoryDiscussion, "comments" | "replies"> {
-  const known = new Set([before]);
-  const replies = said.flatMap(({ author, text, at }): Reply[] => {
-    const [written, date, by] = [cleanWords((textOf(text) ?? "").slice(0, MAX_REPLY)), isoTime(at), name(author)];
-    if (!written || !date || known.has(written) || (by && isBot(by, by))) return [];
-    known.add(written);
-    return [{ author: by, body: written, date }];
-  }).sort((a, b) => Date.parse(a.date) - Date.parse(b.date));
-  return { comments: replies.length, ...(replies.length ? { replies: replies.slice(0, MAX_REPLIES) } : {}) };
-}
+const answers = (said: ReadonlyArray<{ author: unknown; text: unknown; at: unknown }>, name: NameOf, before: string) => repliesFrom(said.map((one) => ({ ...one, author: name(one.author) })), before);
 
 /** How many people showed that they are in favour. */
 const supportIn = (reactions: unknown) => new Set(listOf(reactions).filter(({ emoji }) => typeof emoji === "string" && IN_FAVOUR.test(emoji)).flatMap(({ authors }) => listOf(authors).map((author) => keyOf(author) ?? nameOf(author)))).size;
@@ -211,7 +195,7 @@ function issueOf(issue: Json, name: NameOf, url: string): HistoryDiscussion | nu
   const [openedAt, state] = [isoTime(opening?.timestamp), stateOf(issue.state)];
   if (!opening || !openedAt || !state) return null;
   const about = aboutOf(issue, name, opening);
-  return { kind: "issue", ...about, url, openedAt, closedAt: null, state, ...repliesFrom(comments.map(({ author, body, timestamp }) => ({ author, text: body, at: timestamp })), name, about.body) };
+  return { kind: "issue", ...about, url, openedAt, closedAt: null, state, ...answers(comments.map(({ author, body, timestamp }) => ({ author, text: body, at: timestamp })), name, about.body) };
 }
 
 /** A patch, with the ends of the version that was merged and who took it in. */
@@ -228,7 +212,7 @@ function patchOf(patch: Json, name: NameOf, url: string): HistoryDiscussion & { 
   ]);
   const isMerged = state === "merged";
   return {
-    kind: "pull", ...about, url, openedAt, closedAt: isMerged ? isoTime(merge?.timestamp) : null, state, ...repliesFrom(said, name, about.body),
+    kind: "pull", ...about, url, openedAt, closedAt: isMerged ? isoTime(merge?.timestamp) : null, state, ...answers(said, name, about.body),
     base: commitId(revisions.find((revision) => revision.id === merge?.revision)?.base), head: isMerged ? commitId(merge?.commit) : null, merger: merge ? name(merge.author) : null,
   };
 }
@@ -246,15 +230,10 @@ function broughtIn(head: string, base: string | null, parents: ReadonlyMap<strin
 }
 
 function releasesIn(tags: Json, commits: readonly HistoryCommit[], pageOf: (sha: string) => string): HistoryRelease[] {
-  return Object.entries(tags).flatMap(([ref, tag]): HistoryRelease[] => {
+  return Object.entries(tags).flatMap(([ref, tag]) => {
     const sha = isObject(tag) ? commitId(tag.commit) : null;
     if (!isObject(tag) || !sha) return [];
     const tagger = isObject(tag.tagger) ? tag.tagger : {};
-    const date = releaseDate(isoTime(tagger.timestamp), sha, commits);
-    const name = plainLine(ref.replace(/^refs\/tags\//, ""), 120);
-    if (!date || !name) return [];
-    const { title, body } = tagNotes((typeof tag.message === "string" ? tag.message : "").slice(0, MAX_READ).replace(SIGNATURE, ""));
-    const author = plainLine(textOf(tagger.name) ?? "", 100);
-    return [{ tag: name, title: plainLine(title ?? "") || name, body: cleanWords(body), url: pageOf(sha), date, author: author && !isBot(author, null) ? author : null }];
+    return releaseOf({ name: ref.replace(/^refs\/tags\//, ""), sha, tagged: tagger.timestamp, by: textOf(tagger.name), message: tag.message, url: pageOf(sha) }, commits) ?? [];
   }).sort((a, b) => Date.parse(b.date) - Date.parse(a.date)).slice(0, MAX_TAGS);
 }

@@ -67,9 +67,10 @@ export async function findAvailableLoopbackPort(): Promise<number> {
 }
 
 /**
- * Poll a same-origin health route until the child is serving requests. Each
- * probe is aborted at the remaining deadline so a stalled socket cannot make
- * startup exceed the caller's bounded timeout.
+ * Poll the page the window will open until the child is serving it. The courses
+ * API cannot tell: it answers 503 to a learner without an account, and the app
+ * would then never open. Each probe is aborted at the remaining deadline so a
+ * stalled socket cannot make startup exceed the caller's bounded timeout.
  */
 export async function waitForNitroReady(
 	origin: string,
@@ -81,7 +82,7 @@ export async function waitForNitroReady(
 	const sleep = options.sleep ?? pause;
 	const fetchImpl = options.fetchImpl ?? ((input, init) => fetch(input, init));
 	const deadline = now() + timeoutMs;
-	const healthUrl = new URL("/api/courses/session", origin).toString();
+	const healthUrl = new URL("/chat", origin).toString();
 	let lastFailure = "no response";
 
 	while (now() <= deadline) {

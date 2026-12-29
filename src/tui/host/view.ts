@@ -161,7 +161,7 @@ export function createHostView(deps: HostViewDeps): HostView {
   let hintsShown = "";
   const idleStatus = () => {
     if (state.starting && state.heldActivity === null && !atHome()) return hintsShown = statusLine("Starting the tutor… · :p commands");
-    const actions = state.activeUiControls.length;
+    const actions = state.activeUiControls.filter(({ aside }) => !aside).length;
     return hintsShown = statusLine([
       ...(promptRecovery.draft === null ? [] : ["^R retry"]),
       ...(state.activeUiDocument && actions > 0 ? [`^U ${actions} action${actions === 1 ? "" : "s"}`] : []),
@@ -291,8 +291,6 @@ export function createHostView(deps: HostViewDeps): HostView {
   const paintTranscript = () => {
     if (repaint !== null) clearTimeout(repaint);
     repaint = null;
-    // The tutor may still be talking while the terminal is being put back.
-    if (renderer.isDestroyed) return;
     const wasAtHome = home.visible;
     transcript.reconcile(state.entries, state.streaming, layout.columns);
     refreshSidebarActivity();

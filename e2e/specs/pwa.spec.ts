@@ -821,7 +821,8 @@ test('case 6b: stale build when the first chat session boots the sandbox: the pr
 
 // Case 6c: a self-paced course page has no agent session, so in the default runtime nothing there boots the sandbox
 // until Run. A submitted answer is saved on the device; a typed one that is not yet submitted is open work (a field
-// the learner typed into that still holds text; the page sets no data-open-work).
+// the learner typed into that still holds text; the page sets no data-open-work). Nobody reads answers in words on a
+// fresh device, so an answer here is saved and then compared by the learner.
 const COURSE_PLAN = {
   title: 'Equivalent fractions',
   promise: 'Compare two fractions by rewriting them over one denominator.',
@@ -836,16 +837,21 @@ const COURSE_PLAN = {
 // A ~~~ fence: preparation takes the first ``` pair in the model's reply for the JSON itself, so a ``` block fails.
 const COURSE_MATERIAL = {
   explanation: 'A half is four eighths.\n\n~~~js\nconst half = 4 / 8;\nconsole.log(half);\n~~~',
-  questions: [{ prompt: 'Write 1/2 in eighths.', rubric: 'Answers 4/8.', hint: 'What times 2 makes 8?' }],
+  // Two questions with a key, because practice, recall and transfer are not prepared without them.
+  questions: [
+    { kind: 'multiple_choice', prompt: 'Which fraction equals 1/2?', choices: ['4/8', '2/8', '4/6'], answer: '4/8', explanation: 'Half of eight is four.', hint: 'Halve the bottom number.' },
+    { kind: 'fill_in', prompt: '1/2 is ____ eighths.', answers: ['4'], explanation: 'Half of eight is four.', hint: 'What times 2 makes 8?' },
+    { kind: 'open', prompt: 'How do you write 1/2 in eighths?', rubric: 'Answers 4/8.', hint: 'What times 2 makes 8?' },
+  ],
 };
 const TYPED_ANSWER = 'four eighths';
 
 const selfPacedActivity = (page: Page) => {
-  const question = page.getByRole('region', { name: 'Question 1' });
+  const question = page.locator('.self-paced__question', { has: page.getByLabel('Your answer') });
   return {
     question,
     answer: question.getByLabel('Your answer'),
-    attempts: page.getByRole('list', { name: 'Your attempts' }),
+    attempts: page.getByRole('list', { name: 'Your answers' }),
     run: page.locator('.self-paced__material .ch-code').getByRole('button', { name: 'Run', exact: true }),
     output: page.getByRole('region', { name: 'Snippet output' }),
   };
@@ -856,12 +862,11 @@ async function openSelfPacedActivity(page: Page, context: BrowserContext, author
   authority.appOrigin = release.origin;
   authority.onModel(/You design short self-paced courses/, { text: JSON.stringify(COURSE_PLAN) });
   authority.onModel(/You prepare study material/, { text: JSON.stringify(COURSE_MATERIAL) });
-  authority.onModel(/You mark one short answer/, { text: JSON.stringify({ verdict: 'partly', feedback: 'Say how you got there.' }) });
   const author = await context.newPage();
   await signIn(author, '/chat', release.origin);
   await reachComposer(author);
   await author.goto(`${release.origin}/learn`);
-  await author.getByLabel('Paper or topic').fill(COURSE_PLAN.title);
+  await author.getByLabel('Paper, topic or repository').fill(COURSE_PLAN.title);
   await author.getByRole('button', { name: 'Draft a plan' }).click();
   await expect(author).toHaveURL(/\/learn\/[^/]+$/);
   await author.getByRole('button', { name: 'Approve and start preparing' }).click();
@@ -940,7 +945,7 @@ test('case 6c: stale build on a self-paced page: with the answer submitted, Run 
   const { question, answer, attempts, run, output } = selfPacedActivity(page);
   await answer.fill(TYPED_ANSWER);
   await question.getByRole('button', { name: 'Submit answer' }).click();
-  await expect(attempts).toContainText('Partly');
+  await expect(attempts).toContainText(TYPED_ANSWER);
   await expect(answer, 'precondition: nothing is left in the field').toHaveValue('');
 
   const { observer, before } = await runAcrossDeploy(page, context, release, seen);
@@ -957,8 +962,8 @@ test('case 6c: stale build on a self-paced page: with the answer submitted, Run 
 });
 
 // The typed case carried on: the first Run's import failed while the answer was only typed, so recovery declined. The
-// learner submits, then presses Run again. What follows depends on whether this tab has marked an answer before the
-// deploy, because marking loads its own chunks on first use.
+// learner submits, then presses Run again. An answer is saved and settled with what the page loaded at the start, so it
+// makes no difference whether this tab has taken one before the deploy.
 
 /** Typed answer, deploy, a Run that fails to import the sandbox, and recovery declining for the open work. */
 async function failedRunWithTypedAnswer(page: Page, context: BrowserContext, release: Release, seen: Awaited<ReturnType<typeof watchRecovery>>, typed: string) {
@@ -990,23 +995,22 @@ async function retryReachesRecovery(page: Page, seen: Awaited<ReturnType<typeof 
   await expectNothingCleared(observer, before, seen, 'online stale build');
 }
 
-test('case 6c: stale build on a self-paced page: in a tab that has marked an answer, submitting and running again refreshes the tab', async ({ page, context, release, authority, guard }) => {
+test('case 6c: stale build on a self-paced page: in a tab that has taken an answer, submitting and running again refreshes the tab', async ({ page, context, release, authority, guard }) => {
   test.setTimeout(SANDBOX_CASE_TIMEOUT);
   guard.allow(REMOVED_ASSET, 'the old tab asks for a chunk the deploy removed');
   allowFailedImport(guard);
   const seen = await openSelfPacedActivity(page, context, authority, release);
   const { question, answer, attempts } = selfPacedActivity(page);
   const submit = question.getByRole('button', { name: 'Submit answer' });
-  // Marking this first answer loads the marking chunks while they are still there.
   await answer.fill(TYPED_ANSWER);
   await submit.click();
-  await expect(attempts).toContainText('Partly');
+  await expect(attempts).toContainText(TYPED_ANSWER);
   await expect(answer, 'precondition: nothing is left in the field').toHaveValue('');
   const second = 'two quarters is four eighths';
 
   const across = await failedRunWithTypedAnswer(page, context, release, seen, second);
   await submit.click();
-  await expect(attempts.getByRole('listitem').filter({ hasText: second }), 'the second answer is marked in the old tab').toContainText('Partly');
+  await expect(attempts.getByRole('listitem').filter({ hasText: second }), 'the second answer is saved in the old tab').toContainText('Saved');
   await expect(answer, 'precondition: nothing is left in the field').toHaveValue('');
   expect(seen.refreshReloads, 'precondition: submitting does not itself reload').toBe(0);
 
@@ -1023,13 +1027,13 @@ test('case 6c: stale build on a self-paced page: after the failed Run, a first s
   const across = await failedRunWithTypedAnswer(page, context, release, seen, TYPED_ANSWER);
   await question.getByRole('button', { name: 'Submit answer' }).click();
   await expect(attempts, 'the answer is saved on the device').toContainText(TYPED_ANSWER);
-  await expect(attempts.getByRole('button', { name: 'Mark this answer' })).toBeVisible();
+  await expect(question.getByRole('group', { name: 'How does your answer compare?' })).toBeVisible();
   await expect.soft(answer, 'a submitted answer leaves the field').toHaveValue('', { timeout: 5_000 });
-  observed.push({ afterSubmit: { attempts: await attempts.innerText(), field: await answer.inputValue(), page: (await page.locator('.self-paced__work').innerText()).split('\n').filter(line => /fail|could not|not marked/i.test(line)) } });
+  observed.push({ afterSubmit: { attempts: await attempts.innerText(), field: await answer.inputValue(), page: (await page.locator('.self-paced__work').innerText()).split('\n').filter(line => /fail|could not/i.test(line)) } });
 
   await retryReachesRecovery(page, seen, across, [TYPED_ANSWER]);
-  await attempts.getByRole('button', { name: 'Mark this answer' }).click();
-  await expect(attempts, 'the saved answer is marked on the new build').toContainText('Partly');
+  await question.getByRole('button', { name: 'It says some of this' }).click();
+  await expect(attempts, 'the saved answer is compared on the new build').toContainText('You found part of it');
 });
 
 // Case 6d: a Labs coding challenge in TypeScript, in a chat lesson, default runtime. The chat session has booted the

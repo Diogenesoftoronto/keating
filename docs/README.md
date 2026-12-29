@@ -74,6 +74,7 @@ Short entry points into the repository documentation.
 - [Needle Local Retrieval](needle-local-retrieval.md)
 - [Notorganic Judgement Allowance Handoff](notorganic-judgement-allowance-handoff.md)
 - [Offline Tutor](offline-tutor.md)
+- [Open Papers](open-papers.md)
 - [P2P Electron Plan](p2p-electron-plan.md)
 - [Cross Platform Parity Baseline](plans/cross-platform-parity-baseline.md)
 - [Cross Platform Parity Build](plans/cross-platform-parity-build.md)

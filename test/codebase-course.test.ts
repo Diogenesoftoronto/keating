@@ -8,7 +8,7 @@ import { arrange, impact, trace, whereIs, whoCalls, type Maker } from "../shared
 import { CourseCode, type Site } from "../shared/codebase/course-code.js";
 import { literalArguments, tryIt } from "../shared/codebase/course-try.js";
 import {
-  arrowKey, buildCourse, courseLessons, courseProblems, givesAway, gradeArrange, gradeImpact, gradeWire, isChecked, lessonOfStop, minutesFor, overlaps, passMark, restsOn, shows, unitActivities, validateCodebaseCourse,
+  arrowKey, buildCourse, courseLessons, courseProblems, givesAway, gradeArrange, gradeImpact, gradeWire, isChecked, lessonOfStop, minutesFor, overlaps, passMark, restsOn, shows, studyTime, unitActivities, validateCodebaseCourse,
   type ArrangeActivity, type CheckedActivity, type CodeActivity, type CodebaseCourse, type CourseUnit, type TraceActivity,
 } from "../shared/codebase/course.js";
 import { seededRandom, shortHash } from "../shared/codebase/hash.js";
@@ -464,6 +464,11 @@ test("arrows count once, and drawing them all is not an answer", () => {
   expect(gradeWire(activity, [arrow("b", "c"), arrow("b", "c"), arrow("a", "b")])).toBe(0.5);
   expect(gradeWire(activity, [arrow("b", "c"), arrow("c", "d"), arrow("a", "c"), arrow("d", "a"), arrow("b", "d")])).toBe(0);
   expect(arrowKey(arrow("a", "b"))).toBe("a>b");
+});
+
+test("the length of a course is told in words that anyone can plan with", () => {
+  const taking = (...minutes: number[]) => studyTime(...minutes.map((one) => ({ lessons: [{ minutes: one }] }) as CourseUnit));
+  expect([taking(1), taking(10, 15), taking(60), taking(45, 45), taking(173)]).toEqual(["1 minute", "25 minutes", "about an hour", "about 1 and a half hours", "about 3 hours"]);
 });
 
 test("a longer excerpt takes longer to read", () => {

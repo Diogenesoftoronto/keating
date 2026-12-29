@@ -1,7 +1,7 @@
 /** Why a change was made, put together from whatever was read about it. Everything here is made up. */
 import { describe, expect, test } from "bun:test";
 import type { AskedSession, HistoryCommit, HistoryDiscussion, RepoChange } from "../shared/codebase/index.js";
-import { asShown, authorsWords, isSilent, isTold, saysMore, tellOnce, whatWasSaid, whyChange, whyReview } from "../shared/codebase/index.js";
+import { asShown, authorsWords, isSilent, isTold, saysMore, shortNumber, tellOnce, whatWasSaid, whyChange, whyReview } from "../shared/codebase/index.js";
 
 const id = (letter: string) => letter.repeat(40);
 const commit = (letter: string, message: string, more: Partial<HistoryCommit> = {}): HistoryCommit =>
@@ -43,6 +43,11 @@ describe("why one change was made", () => {
     const problem = whatWasSaid(change, { problemFirst: true })[0]!;
     expect(problem.source).toMatchObject({ kind: "issue", title: ISSUE.title, by: "tomas", url: ISSUE.url });
     expect(ISSUE.body).toContain(problem.quotes[0]!.text);
+  });
+
+  test("a commit that the forge made itself is by whoever opened its pull request, once that is known", () => {
+    const merged = commit("a", "Retry failed jobs", { author: "", handle: null });
+    expect([whyChange(merged).by, whyChange(merged, { discussion: { pull: PULL, issues: [] } }).by, whyChange(RETRIES, { discussion: { pull: { ...PULL, author: "tomas" }, issues: [] } }).by]).toEqual([null, "mira", "Mira Olsen"]);
   });
 
   test("nothing said is not made up: what remains is a guess, and it does not count as told", () => {
@@ -175,6 +180,10 @@ describe("a change that is open for review", () => {
     expect(whatWasSaid(whyReview(itself))).toMatchObject([{ label: "The commit message says", source: { id: `commit:${id("a")}`, by: "Mira Olsen" } }]);
     const { commits: _, ...elsewhere } = itself;
     expect(whatWasSaid(whyReview(elsewhere))).toMatchObject([{ label: "The commit message says", source: { by: "mira", url: PULL.url } }]);
+  });
+
+  test("a number is written with a sign, and an id by how it begins", () => {
+    expect([shortNumber(12), shortNumber("12"), shortNumber("2f43a4a9c1d2e3f4a5b6c7d8e9f0a1b2c3d4e5f6"), shortNumber("1234567890123456789012345678901234567890")]).toEqual(["#12", "#12", "2f43a4a", "1234567"]);
   });
 
   test("on another forge a change has a name instead of a number, and what it is called follows the forge", () => {

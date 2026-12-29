@@ -42,7 +42,7 @@ export default function StudyGameDialog({ initialArea, context, mode, onClose, o
   const [opened, setOpened] = useState<OpenedCrate | null>(null);
   const [piece, setPiece] = useState<string>();
   const writing = useRef(false);
-  const activity = useRef<HTMLDivElement>(null);
+  const nav = useRef<HTMLElement>(null), activity = useRef<HTMLDivElement>(null);
   const scope = useSyncExternalStore(subscribeHabits, currentHabitsScope, () => "device");
   // Off pauses the stakes. Dressing him has none, so the workshop stays open.
   const area = mode === "off" ? "workshop" : selected;
@@ -61,8 +61,13 @@ export default function StudyGameDialog({ initialArea, context, mode, onClose, o
     return () => { active = false; unsubscribe(); };
   }, [mode, scope]);
 
+  /** What opens in place of a pressed button starts at its top and takes the keyboard, since the button has gone. */
+  function arrive() {
+    nav.current?.scrollIntoView();
+    activity.current?.focus({ preventScroll: true });
+  }
   useEffect(() => {
-    if (goal) activity.current?.focus();
+    if (goal) arrive();
   }, [goal]);
 
   async function act(command: HabitsCommand, { quiet = false } = {}): Promise<HabitsDispatchResult | null> {
@@ -94,11 +99,16 @@ export default function StudyGameDialog({ initialArea, context, mode, onClose, o
     setGoal(null);
     setError("");
   }
+  /** For the buttons inside a panel. Those in the row above it stay, and keep the keyboard. */
+  function jump(next: StudyGameArea, start?: string) {
+    go(next, start);
+    arrive();
+  }
 
   const snapshot = state?.scope === scope ? state : null;
   const panelProps = snapshot && { state: snapshot, pending, act, solve: setGoal };
   return <Sheet open onClose={onClose} title="Study with Keating" className="study-game-dialog">
-    <nav className="habit-nav" aria-label="Keating activities">
+    <nav ref={nav} className="habit-nav" aria-label="Keating activities">
       {areas.filter(({ id }) => mode !== "off" || id === "workshop").map(item => <Button
         key={item.id} variant="ghost" aria-pressed={area === item.id} onClick={() => go(item.id)}>
         {item.label}{item.id === "workshop" && !!snapshot?.fresh.length && <span className="habit-fresh">{snapshot.fresh.length} new</span>}
@@ -112,15 +122,15 @@ export default function StudyGameDialog({ initialArea, context, mode, onClose, o
         goal={goal} lesson={context.lesson} model={context.model} hasRescueShield={!!snapshot?.inventory.shields}
         onSolve={async command => (await act(command.kind === "lesson" && context.sessionId
           ? { ...command, lesson: { sessionId: context.sessionId, title: context.lesson.find(turn => turn.role === "learner")?.text.slice(0, 72) || "Lesson review" } }
-          : command))?.accepted ?? false} onDraft={onDraft} onCancel={() => setGoal(null)} />
+          : command))?.accepted ?? false} onDraft={onDraft} onCancel={() => { setGoal(null); arrive(); }} />
         : area === "rankings" ? <Suspense fallback={<p role="status">Opening rankings…</p>}><HabitRankings enabled
           onVerifiedStudy={receipt => { void act({ type: "rankedStudy", scope, receipt }); }} /></Suspense>
         : !panelProps ? (!error && <p role="status">Opening study progress…</p>)
-        : area === "workshop" ? <WorkshopPanel key={piece} {...panelProps} mode={mode} start={piece} go={go} />
-        : area === "care" ? <CarePanel {...panelProps} onClose={onClose} go={go} />
-        : area === "quests" ? <QuestsPanel {...panelProps} go={go} />
+        : area === "workshop" ? <WorkshopPanel key={piece} {...panelProps} mode={mode} start={piece} go={jump} />
+        : area === "care" ? <CarePanel {...panelProps} onClose={onClose} go={jump} />
+        : area === "quests" ? <QuestsPanel {...panelProps} go={jump} />
         : <HabitsPanel {...panelProps} model={context.model} hasLesson={context.lesson.length > 0 && !!context.sessionId}
-          opened={opened} closeCrate={() => setOpened(null)} go={go} />}
+          opened={opened} closeCrate={() => setOpened(null)} go={jump} />}
     </div>
   </Sheet>;
 }

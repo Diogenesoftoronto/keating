@@ -153,11 +153,25 @@ describe("reading a history", () => {
 		expect((await loadStory(codebase.key))?.readAt).toBe("2026-12-29T12:00:00Z");
 	});
 
+	test("begins by itself on a forge that does not count questions, without asking what is left", async () => {
+		const elsewhere: LocatedRepo[] = [
+			{ ...INDEX.repo, kind: "tangled", id: "did:plc:fpp3tb3sxtikwyfxt3pi7gdl" },
+			{ ...INDEX.repo, kind: "radicle", owner: null, id: "rad:z6QuhJTtgFCZGyQZhRMZmZKJ3SVG", host: "seed.example.org" },
+		];
+		for (const repo of elsewhere) {
+			const codebase = saved(repo);
+			await saveCodebase(codebase);
+			const [work, net] = [reader({ ...STORY, repo: codebase.documents.index.repo }), web()];
+			expect((await openStory(codebase, { ...net, ...work, read: "spare" })).story?.repo).toMatchObject({ kind: repo.kind, id: repo.id! });
+			// The seed that is known to hold it goes to the reader too.
+			expect(work.asked).toMatchObject([{ kind: "story", target: targetOf(repo)! }]);
+			expect(net.asked).not.toContain(LIMIT);
+		}
+	});
+
 	test("where nobody can be asked, the page says so", async () => {
 		const work = reader();
-		const why = async (repo: LocatedRepo) => (await openStory(saved(repo), { ...web({ left: 60 }), ...work, read: "now" })).why;
-		expect(await why({ ...INDEX.repo, kind: "tangled", id: "did:plc:fpp3tb3sxtikwyfxt3pi7gdl" })).toContain("on Tangled yet");
-		expect(await why({ ...INDEX.repo, kind: "local", owner: null })).toContain("did not come from a forge");
+		expect((await openStory(saved({ ...INDEX.repo, kind: "local", owner: null }), { ...web({ left: 60 }), ...work, read: "now" })).why).toContain("did not come from a forge");
 		expect(work.asked).toEqual([]);
 	});
 
