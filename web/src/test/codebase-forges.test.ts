@@ -259,6 +259,7 @@ describe("asking for one change", () => {
 		expect(problem("acme/serve", GITHUB)).toBe("That link is not to a commit or a pull request.");
 		expect(problem(RID, RADICLE)).toBe("That link is not to a commit or a patch.");
 		expect(problem("12", RADICLE)).not.toBeUndefined();
+		expect(problem(PATCH.slice(0, 7), RADICLE)).toBe(`Radicle needs the whole id of a patch, and ${PATCH.slice(0, 7)} is only the start of one. Copy it, or the link, from the page of the patch.`);
 		expect(problem("", GITHUB)).not.toBeUndefined();
 	});
 });
