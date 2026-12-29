@@ -1,66 +1,54 @@
-import type { LearnerTurnSignal } from "../../shared/pedagogy/types.js";
-import type { RealLearnerOutcome } from "./types.js";
-import { resolveTopic } from "./topics.js";
-import { clamp } from "./util.js";
-import { feedbackToOutcomeScore } from "./benchmark-real.js";
+import { learnerWords } from "../../shared/learner-words.js";
+import { classifyLearnerTurnSignal } from "../../shared/pedagogy/learner-turn-signal.js";
+import { topicSlug } from "../../shared/pedagogy/topic-slug.js";
+import type { OutcomeSignal } from "./benchmark-real.js";
+import { benchmarkTopics, resolveTopic } from "./topics.js";
 
-export type { LearnerTurnSignal } from "../../shared/pedagogy/types.js";
-
-const CONFUSION_PATTERNS = [
-  /\b(confused|lost|stuck|unclear|not sure|don't understand|dont understand|doesn't make sense|doesnt make sense)\b/i,
-  /\b(can you explain|what do you mean|why is|how does)\b/i
-];
-
-const NEGATIVE_PATTERNS = [
-  /\b(wrong|incorrect|not helpful|bad explanation|no,? that's not|still wrong)\b/i
-];
-
-const POSITIVE_PATTERNS = [
-  /\b(got it|makes sense|i understand|that helps|clear now|yes exactly|correct)\b/i
-];
-
-export function inferLearnerTurnSignal(
-  text: string,
-  fallbackTopic = "general"
-): LearnerTurnSignal | null {
-  const compact = text.replace(/\s+/g, " ").trim();
-  if (compact.length < 4) return null;
-
-  const resolved = resolveTopic(inferTopic(compact, fallbackTopic));
-  const signal =
-    NEGATIVE_PATTERNS.some((pattern) => pattern.test(compact)) ? "thumbs-down" :
-    CONFUSION_PATTERNS.some((pattern) => pattern.test(compact)) ? "confused" :
-    POSITIVE_PATTERNS.some((pattern) => pattern.test(compact)) ? "thumbs-up" :
-    null;
-
-  if (!signal) return null;
-
-  return {
-    topic: resolved.slug,
-    signal,
-    masteryEstimate: signal === "thumbs-up" ? 0.75 : signal === "confused" ? 0.35 : 0.2,
-    evidence: compact.slice(0, 240)
-  };
+/** One message of a saved chat, with the entry ID a Pi transcript gives it. */
+export interface ChatMessage {
+  id?: string;
+  message: { role?: unknown; content?: unknown };
 }
 
-export function learnerTurnSignalToOutcome(signal: LearnerTurnSignal, learnerId: string): RealLearnerOutcome {
-  return {
-    learnerId,
-    topic: signal.topic,
-    feedbackSignal: signal.signal,
-    quizScore: null,
-    sessionDurationMs: null,
-    masteryEstimate: clamp(signal.masteryEstimate),
-    outcomeScore: feedbackToOutcomeScore(signal.signal)
-  };
+export interface LearnerReaction {
+  topic: string;
+  signal: OutcomeSignal;
+  messageId?: string;
 }
 
-function inferTopic(text: string, fallbackTopic: string): string {
-  const lowered = text.toLowerCase();
-  for (const token of lowered.match(/[a-z][a-z0-9-]{2,}/g) ?? []) {
-    if (["confused", "understand", "explain", "wrong", "helpful", "clear", "still"].includes(token)) continue;
-    const resolved = resolveTopic(token);
-    if (resolved.slug !== token || token === fallbackTopic) return token;
+/** A built-in topic the learner named, such as "bayes" in "I'm lost on Bayes' rule". */
+function namedTopic(words: string): string | undefined {
+  const said = `-${topicSlug(words)}-`;
+  return benchmarkTopics().find(({ slug }) => said.includes(`-${slug}-`))?.slug;
+}
+
+/**
+ * How the learner reacted in one saved chat, in order. A reaction counts for the topic it names,
+ * or else for the last topic a tool had worked on by then; with neither it is left out. So is one
+ * the tutor then recorded with the feedback tool, because it is already explicit feedback.
+ */
+export function learnerReactions(chat: readonly ChatMessage[]): LearnerReaction[] {
+  const reactions: LearnerReaction[] = [];
+  let reached: string | undefined;
+  let unanswered = false;
+  for (const { id, message } of chat) {
+    if (message.role === "user" || message.role === "user-with-attachments") {
+      const words = learnerWords(message);
+      const signal = classifyLearnerTurnSignal(words);
+      const topic = namedTopic(words) ?? reached;
+      unanswered = signal !== null && topic !== undefined;
+      if (signal && topic) reactions.push({ topic, signal, ...(id === undefined ? {} : { messageId: id }) });
+    } else if (message.role === "assistant" && Array.isArray(message.content)) {
+      for (const part of message.content as Array<{ type?: unknown; name?: unknown; arguments?: { topic?: unknown } } | null>) {
+        if (part?.type !== "toolCall") continue;
+        if (part.name === "feedback" && unanswered) {
+          reactions.pop();
+          unanswered = false;
+        }
+        const topic = typeof part.arguments?.topic === "string" ? resolveTopic(part.arguments.topic).slug : "general";
+        if (topic !== "general") reached = topic;
+      }
+    }
   }
-  return fallbackTopic;
+  return reactions;
 }

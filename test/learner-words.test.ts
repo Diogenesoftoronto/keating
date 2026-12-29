@@ -1,9 +1,14 @@
 import { afterEach, describe, expect, test } from "bun:test";
-import { mkdtemp, rm } from "node:fs/promises";
+import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { createHash } from "node:crypto";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { SessionManager } from "@earendil-works/pi-coding-agent";
+import { extractHarnessOutcomes } from "../src/core/benchmark.js";
+import { importFineTuneDataset } from "../src/core/import.js";
 import { loadLearnerMemory, rememberLearnerMemory, type LearnerMemorySession } from "../src/core/learner-memory.js";
+import { loadLearnerState, recordFeedback, updateLearnerState } from "../src/core/learner-state.js";
+import { learnerStatePath, sessionsDir } from "../src/core/paths.js";
 import { computeCliRewardedTurns } from "../src/core/session-reward.js";
 import { createCliMemoryAdmissionController } from "../src/judgement/cli-memory-admission.js";
 import { needleLearnerSpans, type NeedleMemoryResult } from "../src/retrieval/needle-memory.js";
@@ -13,6 +18,7 @@ afterEach(async () => { await Promise.all(directories.splice(0).map((path) => rm
 async function workspace() {
   const cwd = await mkdtemp(join(tmpdir(), "keating-words-"));
   directories.push(cwd);
+  await mkdir(sessionsDir(cwd), { recursive: true });
   return cwd;
 }
 
@@ -70,5 +76,58 @@ describe("a CLI chat holds more than the learner's words", () => {
     ] })[0]!.signals.inferred?.signal;
     expect(reward(REPORT)).toBeUndefined();
     expect(reward(QUOTED)).toBe("thumbs-up");
+  });
+});
+
+describe("the benchmark reads the learner's own chats", () => {
+  const plan = (topic: string) => ({ role: "assistant", content: [{ type: "toolCall", id: "call", name: "plan", arguments: { topic } }], timestamp: 2_000 });
+  const say = (content: string) => ({ role: "user", content, timestamp: 1_000 });
+  async function savedChat(cwd: string, messages: unknown[]) {
+    const session = SessionManager.create(cwd, sessionsDir(cwd));
+    // Pi writes a chat to disk with its first reply.
+    for (const message of [...messages, { role: "assistant", content: [{ type: "text", text: "Go on." }], timestamp: 3_000 }]) session.appendMessage(message as never);
+    return session;
+  }
+  const outcomes = async (cwd: string) => (await extractHarnessOutcomes(cwd, await loadLearnerState(learnerStatePath(cwd))))
+    .map(({ topic, feedbackSignal, evidenceKind }) => [topic, feedbackSignal, evidenceKind]);
+
+  test("a remark counts for the topic its own chat had reached", async () => {
+    const cwd = await workspace();
+    await savedChat(cwd, [say("Teach me about tides"), plan("Tides"), say("I'm lost"), plan("Knots"), say("That makes sense, got it")]);
+    await savedChat(cwd, [say("I'm stuck on entropy"), say(REPORT)]);
+    await savedChat(cwd, [say("I don't understand this at all")]);
+    expect((await outcomes(cwd)).sort()).toEqual([
+      ["entropy", "confused", "inferred-feedback"], ["knots", "thumbs-up", "inferred-feedback"], ["tides", "confused", "inferred-feedback"],
+    ]);
+  });
+
+  test("a remark counts once, also when its chat was forked or the tutor recorded it", async () => {
+    const cwd = await workspace();
+    const session = await savedChat(cwd, [plan("Tides"), say("I'm lost")]);
+    session.createBranchedSession(session.getLeafId()!);
+    session.appendMessage(say("That makes sense, got it") as never);
+    await savedChat(cwd, [plan("Knots"), say("I'm stuck"),
+      { role: "assistant", content: [{ type: "toolCall", id: "call", name: "feedback", arguments: { signal: "confused", topic: "Knots" } }], timestamp: 2_000 }]);
+    expect((await outcomes(cwd)).sort()).toEqual([["tides", "confused", "inferred-feedback"], ["tides", "thumbs-up", "inferred-feedback"]]);
+  });
+
+  test("a chat saved by an older Pi is read and left as it was", async () => {
+    const cwd = await workspace(), file = join(sessionsDir(cwd), "older.jsonl");
+    const older = `${[{ type: "session", id: "older", timestamp: "2025-12-01T10:00:00.000Z", cwd }, ...[plan("Tides"), say("I'm lost")].map((message) => ({ type: "message", timestamp: "2025-12-01T10:00:00.000Z", message }))]
+      .map((entry) => JSON.stringify(entry)).join("\n")}\n`;
+    await writeFile(file, older);
+    expect(await outcomes(cwd)).toEqual([["tides", "confused", "inferred-feedback"]]);
+    expect(await readFile(file, "utf8")).toBe(older);
+  });
+
+  test("imported training examples are not this learner's reactions", async () => {
+    const cwd = await workspace(), source = join(cwd, "train.chatml.jsonl");
+    await writeFile(source, `${JSON.stringify({ messages: [
+      { role: "user", content: "Explain the derivative." }, { role: "assistant", content: "It is a rate of change." }, { role: "user", content: "I am confused about the derivative." },
+    ] })}\n`);
+    const imported = await importFineTuneDataset(cwd, { sourcePath: source });
+    expect(imported.sessionsImported).toBe(1);
+    await updateLearnerState(learnerStatePath(cwd), (state) => recordFeedback(state, "derivative", "thumbs-up"));
+    expect(await outcomes(cwd)).toEqual([["derivative", "thumbs-up", "explicit-feedback"]]);
   });
 });
