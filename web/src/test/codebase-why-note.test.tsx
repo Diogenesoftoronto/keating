@@ -73,7 +73,7 @@ describe("the note beside the code", () => {
 		expect(show(<WhyNote file={FILE} />)).toBe("");
 		await history.recalled;
 		const note = words(show(<WhyNote file={FILE} lines={{ startLine: 6, endLine: 9 }} />));
-		inOrder(note, "one or two of the 60 questions GitHub answers in an hour", "Why is loadConfig here?", "Why is this file here?");
+		inOrder(note, "a few of the 60 questions GitHub answers in an hour", "Why is loadConfig here?", "Why is this file here?");
 		expect(words(show(<WhyNote file={FILE} lines={{ startLine: 6, endLine: 7 }} />))).toContain("Why are lines 6 to 7 here?");
 		expect(asked).toEqual([]);
 	});
@@ -114,6 +114,39 @@ describe("the note beside the code", () => {
 		const note = words(show(<WhyNote file={FILE} lines={{ startLine: 6, endLine: 9 }} />));
 		inOrder(note, "Why loadConfig is here", "Run prettier", "The commit says no more than that.", "Why loadConfig changed since", "Cache the settings", "line 7", REQUEST, "Why this file is here", "Load settings from a file", "Why the file changed since 3");
 		expect(note).not.toContain("came with the file");
+	});
+
+	test("follows a file that was moved to where it began, and says what it was called and since when it has its name", async () => {
+		const answer = globalThis.fetch;
+		// The fourth change moved it. Before that it was settings.ts.
+		globalThis.fetch = (async (input: string | URL | Request) => {
+			const url = decodeURIComponent(String(input));
+			if (url.startsWith("https://api.github.com/")) asked.push(url);
+			if (url.includes("/commits?")) return Response.json(url.includes(`sha=${SHA}&path=${PATH}&`) ? COMMITS.slice(0, 1) : url.includes(`sha=${id(3)}&path=settings.ts&`) ? COMMITS.slice(1) : []);
+			if (url.endsWith(`/commits/${id(4)}`)) return Response.json({ ...COMMITS[0], files: [{ filename: PATH, status: "renamed", previous_filename: "settings.ts" }] });
+			return url.includes(`/${id(4)}/`) ? answer(url) : url.endsWith("/settings.ts") ? answer(url.replace("settings.ts", PATH)) : new Response(null, { status: 404 });
+		}) as typeof fetch;
+		const history = historyOf(repo)!;
+		await history.readLines(PATH, { startLine: 3, endLine: 3 }, TEXTS[PATH]!);
+		const questions = () => asked.filter((url) => url.startsWith("https://api.github.com/")).length;
+		// `Config` came with the file, so nobody has to ask for the rest.
+		inOrder(words(show(<WhyNote file={FILE} lines={{ startLine: 3, endLine: 3 }} />)),
+			"Why Config is here It came with the file.", "Why this file is here Load settings from a file Mira Olsen, 12 months ago The file was called settings.ts then.", "People had to edit the code to change the port",
+			"It got the name it has now 9 months ago: Read the port as a number", "Why Config changed since Read the port as a number", "Why the file changed since 3");
+		expect(questions()).toBe(3);
+		// It is not said of a file that always had its name.
+		expect(words(show(<WhyNote file={FILE} />))).not.toContain("another name");
+	});
+
+	test("offers to look for an earlier name where nobody has, and only there", async () => {
+		const history = historyOf(repo)!;
+		const [latest] = COMMITS;
+		const answer = globalThis.fetch;
+		globalThis.fetch = (async (input: string | URL | Request) => String(input).includes("/commits?") ? Response.json([latest]) : String(input).endsWith(`/commits/${id(4)}`) ? Response.json({ files: [{ filename: PATH, status: "added" }] }) : answer(input)) as typeof fetch;
+		await history.readFile(PATH);
+		inOrder(words(show(<WhyNote file={FILE} />)), "Why this file is here", "Read the port as a number", "It has not changed since.", "See whether it had another name before");
+		await history.readFirst(PATH);
+		expect(words(show(<WhyNote file={FILE} />))).toEndWith("It has not changed since.");
 	});
 
 	test("a change with nothing but a title says so, and offers the pull request it names", async () => {
