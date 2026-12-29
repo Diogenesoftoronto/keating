@@ -1,6 +1,6 @@
 import type { HabitsCommand } from "../habits/contracts";
 import type { FlashcardDeck, SrsRating } from "../flashcard-types";
-import { applyReview, initialSrsState } from "../srs";
+import { initialSrsState } from "../srs";
 import type { KeatingStorage } from "../storage";
 import type { GameContent, GameItem } from "./content";
 import { GAP, lineGap } from "./marks";
@@ -60,7 +60,7 @@ export function cardRatings(summary: Played, content: PlayedOn, isDue: (deckId: 
   return [...rated.values()];
 }
 
-type RecordStore = Pick<KeatingStorage, "getQuestionChecks" | "recordQuestionCheck" | "getDecks" | "updateDeckCardSrs" | "recordCardReview">;
+type RecordStore = Pick<KeatingStorage, "getQuestionChecks" | "recordQuestionCheck" | "getDecks" | "reviewDeckCard">;
 
 /** Writes a session to the learner record. Returns how many entries it added. */
 export async function saveGame(store: RecordStore, summary: Played, content: PlayedOn, context: { sessionId?: string; now: number }): Promise<number> {
@@ -81,12 +81,7 @@ export async function saveGame(store: RecordStore, summary: Played, content: Pla
   for (const { deckId, cardId, rating } of cardRatings(summary, content, (deck, card) => (cardOf(deck, card)?.srs.dueAt ?? Infinity) <= now)) {
     const deck = decks.get(deckId), card = cardOf(deckId, cardId);
     if (!deck || !card) continue;
-    const { next, appliedIntervalDays, isLapse } = applyReview(card.srs, rating, now);
-    await store.updateDeckCardSrs(deckId, cardId, next, now);
-    await store.recordCardReview({
-      deckId, cardId, topic: deck.topic, slug: deck.slug, rating, appliedIntervalDays, easeAfter: next.ease, previousIntervalDays: card.srs.intervalDays,
-      createdAt: now, nextDueAt: next.dueAt, repetitionsAfter: next.reps, lapsesAfter: next.lapses, isLapse,
-    });
+    await store.reviewDeckCard(deck, card, rating, now);
     written++;
   }
   return written;
