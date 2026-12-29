@@ -1,7 +1,7 @@
-import { createContext, useContext, useEffect, useState } from "react";
+import { createContext, useContext, useEffect, useLayoutEffect, useState } from "react";
 import type { CodebaseQuestion, CodebaseStory, CodebaseTour, LocatedRepo, QuestionBank, StoryChange } from "../../../../shared/codebase/index.js";
 import type { CodebaseView } from "../../keating/codebase/address";
-import type { CodeTexts } from "../../keating/codebase/library";
+import type { CodeTexts, StorySearch } from "../../keating/codebase/library";
 import type { HelpLog } from "../../keating/codebase/help";
 import type { CodebaseNavigator, CodeLocation } from "../../keating/codebase/navigate";
 import type { RoundOptions } from "../../keating/codebase/practice";
@@ -28,6 +28,10 @@ export interface CodebaseDesk {
 	progress: CodebaseProgress;
 	/** Who made this code, why, and where it is going. Absent until its history has been read. */
 	story?: CodebaseStory;
+	/** The story, read first when that has not been done, or what keeps Keating from reading it. Absent where nothing keeps one. */
+	readStory?(): Promise<StorySearch>;
+	/** Where the learner is inside the view on screen, in sentences for the tutor. Views fill it in with `useSight`. */
+	inside?: { current: readonly string[] };
 	/** Time the page opened. Fixed, so what is due does not change under the learner. */
 	now: number;
 	/** Shows lines in the code pane, keeping whatever is beside it. */
@@ -67,6 +71,16 @@ export function useFiles(): CodeTexts | undefined {
 	const files = useContext(Files);
 	const desk = useContext(Desk);
 	return files ?? desk?.texts;
+}
+
+/** Tells the tutor where the learner is inside a view, for as long as that view is on screen. */
+export function useSight(...says: ReadonlyArray<string | false | undefined>): void {
+	const { inside } = useDesk();
+	useLayoutEffect(() => {
+		if (!inside) return;
+		inside.current = says.filter((sentence): sentence is string => Boolean(sentence));
+		return () => { inside.current = []; };
+	});
 }
 
 export type FileText = { status: "loading" } | { status: "ready"; text: string } | { status: "failed"; message: string; retry(): void };

@@ -5,7 +5,7 @@ import { compareText } from "../hash.js";
 import { splitLines } from "../lex.js";
 import type { CodebaseIndex, FileTexts } from "../types.js";
 import { numbersIn } from "./messages.js";
-import { plainLine } from "./text.js";
+import { plainLine, withoutReferences } from "./text.js";
 
 export interface ChangelogItem {
   /** Exactly as written, without the mark in front. */
@@ -14,6 +14,8 @@ export interface ChangelogItem {
   endLine: number;
   /** Heading it stands under inside its version, such as "Breaking changes"; "" for none. */
   under: string;
+  /** The item it is a part of, when that only names what its parts have in common, such as "remove:". `text` runs from there to the end of this one. */
+  lead?: { label: string; text: string; line: number };
   /** Issues and pull requests it names. */
   numbers: string[];
 }
@@ -61,7 +63,7 @@ const CHANGELOG = /^(?:changelog|changes|history|news|release[-_ ]?notes?|releas
 export function readChangelogs(files: FileTexts): ChangelogEntry[] {
   const paths = [...files.keys()].filter((path) => CHANGELOG.test(baseName(path)) && !/(?:^|\/)(?:node_modules|vendor|fixtures?|tests?|examples?)\//i.test(path))
     .sort((a, b) => a.split("/").length - b.split("/").length || compareText(a, b)).slice(0, 20);
-  return paths.flatMap((path) => readChangelog(path, files.get(path)!));
+  return paths.flatMap((path) => readChangelog(path, withoutReferences(files.get(path)!)));
 }
 
 function readChangelog(path: string, text: string): ChangelogEntry[] {
@@ -95,16 +97,23 @@ function labelAbove(lines: readonly string[], line: number, top: number): string
   return "";
 }
 
-/** The items of the lists between two lines, each with what is nested in it. */
-function listItems(lines: readonly string[], from: number, to: number): Array<Pick<ChangelogItem, "text" | "line" | "endLine">> {
-  const found: Array<Pick<ChangelogItem, "text" | "line" | "endLine">> = [];
+type Listed = Pick<ChangelogItem, "text" | "line" | "endLine" | "lead">;
+/** An item that only names what the ones in it have in common: "remove:", "**core**:". */
+const LABEL = /^(?:\*\*)?`?([\w@/. -]{2,40}?)`?(?::(?:\*\*)?|\*\*:?)$/;
+
+/** The items of the lists between two lines, each with what is nested in it. The parts of an item that only names them are items themselves. */
+function listItems(lines: readonly string[], from: number, to: number): Listed[] {
+  const found: Listed[] = [];
   let open: { line: number; indent: number; first: string; rest: string[] } | null = null;
   const close = () => {
     if (!open) return;
-    while (open.rest.length && !open.rest.at(-1)!.trim()) open.rest.pop();
-    const text = [open.first, ...open.rest].join("\n").trimEnd();
-    if (text.trim()) found.push({ text, line: open.line, endLine: open.line + open.rest.length });
+    const { line, first, rest } = open;
+    while (rest.length && !rest.at(-1)!.trim()) rest.pop();
     open = null;
+    const label = LABEL.exec(first.trim())?.[1];
+    const parts = label && rest.length ? listItems(lines, line + 1, line + rest.length) : [];
+    if (label && parts.length) for (const part of parts) found.push({ ...part, lead: part.lead ?? { label, text: lines.slice(line - 1, part.endLine).join("\n").replace(/^\s*\S+\s+/, "").trimEnd(), line } });
+    else if (first.trim()) found.push({ text: [first, ...rest].join("\n").trimEnd(), line, endLine: line + rest.length });
   };
   let fenced = false;
   for (let at = from; at <= to; at += 1) {
@@ -139,7 +148,7 @@ export function readDecisions(files: FileTexts): DecisionRecord[] {
     if (!/\.(?:md|markdown|rst|adoc|txt)$/i.test(path) || /(?:^|\/)(?:readme|index|template)\b/i.test(path) || /template/i.test(baseName(path))) continue;
     const isNamed = RECORD_PATH.test(path);
     if (!isNamed && !/(?:^|\/)\d{2,5}[-_][^/]+$/.test(path)) continue;
-    const text = files.get(path)!;
+    const text = withoutReferences(files.get(path)!);
     const lines = splitLines(text);
     const headings = headingsOf(path, text);
     const [first] = headings;

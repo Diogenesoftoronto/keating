@@ -211,8 +211,9 @@ export async function loadMapElitesGrid(filePath: string, descriptors: string[],
     const content = await readFile(filePath, "utf8");
     const data = JSON.parse(content);
     const grid = createGrid(descriptors, resolution);
-    for (const [key, cell] of Object.entries(data.cells ?? {})) {
-      grid.cells.set(key, cell as MapElitesCell);
+    // The saved keys belong to the axes and resolution of that run, so each elite is placed again under this run's.
+    for (const cell of Object.values(data.cells ?? {}) as Array<MapElitesCell | null>) {
+      if (cell && Number.isFinite(cell.score)) placeInGrid(grid, cell.policy, cell.weights, cell.score, cell.benchmark, cell.iteration);
     }
     return grid;
   } catch {

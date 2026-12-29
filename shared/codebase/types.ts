@@ -35,7 +35,7 @@ export interface RepoIdentity {
   /**
    * GitHub account, or Tangled handle. Null on Radicle, where a repository
    * belongs to no single account, for in-memory sources, and for local ones
-   * without a GitHub remote.
+   * that were not cloned from GitHub or Tangled.
    */
   owner: string | null;
   /**
@@ -44,15 +44,15 @@ export interface RepoIdentity {
    * Always there for those two, never for the others.
    */
   id?: string;
-  /** Repository name, or the directory name for a local source. */
+  /** Repository name, or the directory name for a local source that was not cloned from GitHub or Tangled. */
   name: string;
-  /** The pinned commit (40 hex digits, or 64 in a repository made with SHA-256), or a content-derived id when there is no git history. */
+  /** The pinned commit (40 hex digits, or 64 in a repository made with SHA-256), or an id worked out from the contents when no commit holds them. */
   sha: string;
   /** Directory the index is limited to, without slashes at either end; "" for the whole repository. */
   subpath: string;
   /** ISO-8601 time of the pinned commit, when the source knows it. */
   committedAt: string | null;
-  /** Present when a local working tree had uncommitted changes, so its text can differ from `sha`. */
+  /** Present when a local working tree had uncommitted changes. `sha` then stands for its contents, and not for a commit. */
   dirty?: true;
 }
 
@@ -406,6 +406,8 @@ export interface CodebaseQuestion {
   quotes?: QuestionQuote[];
   /** The tour stop this question belongs to, when one covers its file. */
   stopId: string | null;
+  /** Only in a bank about a change: the step it is about (`ChangeStep.id`), unless it is about all of them. */
+  stepId?: string;
   /** Module path (`ModuleInfo.path`). */
   module: string;
   /** Code to show with the prompt. */

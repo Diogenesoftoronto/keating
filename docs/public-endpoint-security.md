@@ -30,6 +30,7 @@ pressure cannot silently discard active limits. Capacity failures return 503.
 | OAuth exchange/refresh/device polling | 120/minute across endpoints | 1,200/minute across endpoints | 32 KiB JSON inputs; existing provider-specific polling behavior preserved |
 | Diagnostics | Shared global limit | 30/15 minutes, 200 email reservations/day | 256 KiB input; email quota exhaustion retains the sanitized report in logs |
 | Arize trace export | Configured rate, default 30/minute | 600/minute | 64 KiB input |
+| Paper file | 30/10 minutes, 2 active | 300/10 minutes, 12 active | GET only; PDFs up to 40 MiB from bioRxiv, medRxiv and the ACL Anthology; 20 seconds to begin answering, 90 seconds in all |
 
 Windows begin with the first reservation. `Retry-After` reports the remaining
 window or lease. Global admission precedes IP key allocation, bounding key churn
@@ -38,6 +39,16 @@ increase them with observed legitimate usage, especially for classrooms behind
 shared IP addresses. Body limits are enforced while reading bytes, including
 requests without Content-Length. Slow body reads expire rather than holding a
 connection indefinitely.
+
+## Papers
+
+`GET /api/papers/pdf?paper=<source>/<id>` exists because bioRxiv, medRxiv and the
+ACL Anthology let anyone download their papers but do not let a page on another
+site read them. It takes a paper's number, never an address. The address is put
+together on the server, at most three redirects are followed and each must stay
+on the archive's own hosts, and only a file that begins like a PDF is passed on.
+Cookies, credentials and the address of the page are not forwarded. Every other
+source is read by the learner's own browser and does not pass through Keating.
 
 ## Proxy destinations and mail
 

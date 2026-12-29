@@ -34,7 +34,11 @@ export interface StorySource {
   citation?: Citation;
 }
 
-/** Words copied exactly from a source, cut only at the ends and at most 400 characters. A stranger wrote them. */
+/**
+ * Words copied exactly from a source, cut only at the ends and at most 400
+ * characters. A stranger wrote them. Only the brackets of a link whose address
+ * stands elsewhere in the document are gone: `[WSGI]` is quoted as `WSGI`.
+ */
 export interface StoryQuote {
   text: string;
   /** Id of the source. */
@@ -85,7 +89,14 @@ export interface StoryPerson {
   latest: string | null;
 }
 
-export const STORY_MOMENT_KINDS = ["beginning", "decision", "release", "rewrite", "incident", "undo"] as const;
+/**
+ * What a turning point was: something new the program can do (`ability`), a
+ * mended fault (`fix`) or one that cost people work, data or safety
+ * (`incident`), a choice between ways that somebody wrote down (`decision`), a
+ * large part written anew (`rewrite`), a version, something taken back, and
+ * `change` for everything else.
+ */
+export const STORY_MOMENT_KINDS = ["beginning", "decision", "release", "rewrite", "incident", "undo", "ability", "fix", "change"] as const;
 export type StoryMomentKind = typeof STORY_MOMENT_KINDS[number];
 
 /** The commit, pull request or patch to walk through, named the way its forge does. */
@@ -293,6 +304,8 @@ export interface HistoryFile {
   previousPath?: string;
   additions: number;
   deletions: number;
+  /** The commit created it. Left out by a source that does not tell, and then only a complete record shows what was new. */
+  isNew?: true;
 }
 
 /** An issue or a pull request. */
@@ -363,6 +376,14 @@ export interface RepositoryHistory {
   readAt: string;
   /** What could not be read, one plain sentence each. */
   gaps: string[];
-  /** The page of an account is this with its name at the end, such as `https://github.com/`; absent when accounts have no pages. */
-  accounts?: string;
+  /**
+   * Where accounts have their pages: the address that ends with an account's name, such as `https://github.com/`, or
+   * the address of each account by its name. Absent when they have none.
+   */
+  accounts?: string | Readonly<Record<string, string>>;
+  /**
+   * The accounts that the forge itself names as looking after the repository, whether or not they show up in the rest
+   * of the record; absent when it does not say, and then the story can only judge by what people did.
+   */
+  keepers?: readonly string[];
 }

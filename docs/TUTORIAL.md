@@ -123,17 +123,17 @@ If you prefer a visual chat interface over the terminal, you can use Pi's web ca
 
 ## 5. Improving the Teacher
 
-Keating is a self-improving system. If you find a certain topic isn't being taught well:
+If you find a certain topic isn't being taught well:
 
 ```bash
-# Run the synthetic benchmark to find weaknesses
+# See what your saved answers, ratings and remarks say, topic by topic
 keating bench
 
-# Evolve the teaching policy to optimize for better outcomes
-keating evolve
+# Test one new teaching skill on fresh tutor episodes
+keating auto-improve
 ```
 
-The system will mutate its internal parameters (analogy density, Socratic ratio, etc.) until it finds a policy that better empowers the human voice.
+`auto-improve` uses your configured model and costs provider usage. It changes later sessions only when the skill passes two independent gates. Otherwise Keating keeps teaching as before and saves a report. [Memory and evolution](memory-and-evolution.md) explains the other improvement commands and what they can change.
 
 ---
 

@@ -430,10 +430,18 @@ export function searchCodebase(index: CodebaseIndex, query: string, { files, lim
   }).sort((a, b) => b.score - a.score);
   // One file should not fill the list: each further place in it counts for less.
   const taken = new Map<number, number>();
-  return found.map(({ score, ...rest }) => {
+  const ranked = found.map(({ score, ...rest }) => {
     const before = taken.get(rest.place.file) ?? 0;
     taken.set(rest.place.file, before + 1);
     return { ...rest, score: Math.round(100 * score / (1 + 0.15 * before)) / 100 };
-  }).filter(({ score }) => score > 0).sort((a, b) => b.score - a.score || a.place.file - b.place.file)
-    .slice(0, limit).map(({ place, window, score }) => { const { preview, ...where } = resultOf(index, files, asked, weights, place, window); return { ...where, score, preview }; });
+  }).filter(({ score }) => score > 0).sort((a, b) => b.score - a.score || a.place.file - b.place.file);
+  // A short file can answer by its name and by its text with the same lines. They are one place to go to.
+  const results = new Map<string, SearchResult>();
+  for (const { place, window, score } of ranked) {
+    if (results.size >= limit) break;
+    const { preview, ...where } = resultOf(index, files, asked, weights, place, window);
+    const key = JSON.stringify([where.path, where.startLine, where.endLine, where.symbol]);
+    if (!results.has(key)) results.set(key, { ...where, score, preview });
+  }
+  return [...results.values()];
 }

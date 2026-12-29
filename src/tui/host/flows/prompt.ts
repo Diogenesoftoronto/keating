@@ -6,7 +6,7 @@ import { NOT_SENT, STARTING, THINKING } from "../../activity.js";
 import { composerReferenceErrors, parseComposerInput, resolveComposerInput } from "../../composer.js";
 import { type TuiPromptSendOutcome } from "../../prompt-recovery.js";
 import { NO_MODEL, TUI_COMMANDS, type TuiCommand, sanitizeDiagnostic } from "../../view-model.js";
-import { type CommandDeps, exitToShell, runCommandAndRefocus } from "./commands.js";
+import { type CommandDeps, runCommandAndRefocus } from "./commands.js";
 import { composerCommands } from "./composer-hints.js";
 import { showCommandPalette, showTranscriptSearch, showUiActions } from "./pickers.js";
 import { connectProvider, showModelPicker } from "./provider.js";
@@ -14,7 +14,7 @@ import { connectProvider, showModelPicker } from "./provider.js";
 export type PromptDeps = CommandDeps;
 
 /** Other names a command answers to after a slash; each command also answers to its own id. */
-const COMMAND_ALIASES: ReadonlyMap<string, TuiCommand["id"]> = new Map([["models", "model"], ["new", "new-session"]] as const);
+const COMMAND_ALIASES: ReadonlyMap<string, TuiCommand["id"]> = new Map([["models", "model"], ["new", "new-session"], ["exit", "quit"]] as const);
 
 /** Slash names for the surfaces that are not commands of their own. */
 const SLASH_SURFACES: ReadonlyMap<string, (deps: PromptDeps) => Promise<void>> = new Map([
@@ -152,7 +152,7 @@ export async function submit(deps: PromptDeps, raw: string): Promise<void> {
     const surface = SLASH_SURFACES.get(name);
     if (surface) return surface(deps);
     const command = TUI_COMMANDS.find(({ id }) => id === (COMMAND_ALIASES.get(name) ?? name));
-    if (command) return command.id === "shell" ? exitToShell(deps) : runCommandAndRefocus(deps, command);
+    if (command) return runCommandAndRefocus(deps, command);
   } else if (await nobodyToAsk(deps, raw)) return;
   const resolved = await resolveComposerInput(parsed, cwd);
   const referenceErrors = composerReferenceErrors(resolved);

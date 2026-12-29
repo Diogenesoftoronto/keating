@@ -24,8 +24,8 @@ export interface ReleaseRecord {
   change: Change | null;
   /** Ids of what tells of it: its page or tag, and its entry in the changelog. */
   sources(held: Sources): string[];
-  /** The source of one item of its notes, or of what they say first. */
-  cite(held: Sources, item: ChangelogItem | Intro): string;
+  /** The source of one item of its notes, or of what they say first; `from` when the quote begins above the item. */
+  cite(held: Sources, item: ChangelogItem | Intro, from?: number): string;
 }
 
 const TAG = /^(?<prefix>|.{0,80}?[^\d.])v?(?<version>\d+(?:\.\d+)+)(?<rest>[-.+_]?(?:a|b|c|rc|alpha|beta|dev|pre|preview|next|canary|snapshot|nightly|post|final|ga|release)?[\w.+-]*)$/i;
@@ -50,7 +50,7 @@ export const versionLabel = (version: string) => keyOf(version.split(".").map(Nu
 
 /** Every release of the project itself, oldest first; those of single packages inside it are left out unless it has no others. */
 export function findReleases(material: Material, changelogs: readonly ChangelogEntry[]): ReleaseRecord[] {
-  const { history, changes, index, from, to } = material;
+  const { activity, history, changes, index, from, to } = material;
   const tagged = history.releases.flatMap((release) => { const named = parseVersion(release.tag) ?? parseVersion(release.title); return named && !Number.isNaN(Date.parse(release.date)) ? [{ release, named }] : []; });
   const counts = new Map<string, number>();
   for (const { named } of tagged) counts.set(named.prefix, (counts.get(named.prefix) ?? 0) + 1);
@@ -85,7 +85,8 @@ export function findReleases(material: Material, changelogs: readonly ChangelogE
   return sorted.map(({ label, numbers, release, entry, time }, at): ReleaseRecord => {
     const major = String(numbers[0]);
     const minor = `${numbers[0]}.${numbers[1] ?? 0}`;
-    const isFirst = at === 0 && history.complete;
+    // Where only a part was read, the number has to say that nothing came before it.
+    const isFirst = at === 0 && (history.complete || (activity.length > 0 && isFirstNumber(numbers)));
     const weight = numbers[0]! >= 1 && !seen.has(major) ? "major" as const : !seen.has(minor) ? "minor" as const : "patch" as const;
     seen.add(major).add(minor);
     const items = entry?.items.length ? entry.items : release ? itemsOf(release.body) : [];
@@ -94,10 +95,13 @@ export function findReleases(material: Material, changelogs: readonly ChangelogE
       // The first version read of a longer history is only the first one that was read.
       isMajor: isFirst || (weight === "major" && (at > 0 || history.complete)) || (weight === "minor" && numbers[0] === 0 && !(has.major && sorted.length > 40)),
       sources: (held) => [...(release && (release.url || release.body || !entry) ? [held.release(release)] : []), ...(entry ? [entrySource(held, entry)] : [])],
-      cite: (held, item) => entry && (entry.intro === item || entry.items.some((one) => one === item)) ? held.lines("document", entry.path, item.line, item.endLine, `Version ${entry.version ?? label}`, new Date(time).toISOString()) : held.release(release!),
+      cite: (held, item, above) => entry && (entry.intro === item || entry.items.some((one) => one === item)) ? held.lines("document", entry.path, above ?? item.line, item.endLine, `Version ${entry.version ?? label}`, new Date(time).toISOString()) : held.release(release!),
     };
   });
 }
+
+/** 0.1, 0.0.1 or 1.0, which versions begin with. */
+const isFirstNumber = ([major = 0, minor = 0, ...rest]: readonly number[]) => (major === 0 && minor <= 1 && rest.every((part) => part <= 1)) || (major === 1 && minor === 0 && rest.every((part) => part === 0));
 
 const entrySource = (held: Sources, { path, line, endLine, version }: ChangelogEntry) => held.lines("document", path, line, Math.min(endLine, line + 60), `Version ${version ?? ""}`.trim());
 

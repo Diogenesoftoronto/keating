@@ -35,7 +35,7 @@ const SCHEME = /\b(Bearer|Basic)[ \t]+[A-Za-z0-9._~+/=-]{16,}/g;
  * A run long enough to be a key. Paths fall apart at their slashes, and `isRandom` looks at each part. What follows
  * `rad:` or `did:plc:` is the permanent id of a repository on Radicle or Tangled, and part of every link to it.
  */
-const LONG_RUN = /(?<![\w+=-]|\brad:(?:\/\/)?|\bdid:plc:)[\w+=-]{24,}(?![\w+=-])/g;
+const LONG_RUN = /(?<![\w+=-]|\brad(?::(?:\/\/)?|%)|\bdid(?::plc:|%3[Aa]plc%))[\w+=-]{24,}(?![\w+=-])/g;
 
 /** Commit ids and the ids of recorded sessions are long and random too, and are not secrets. */
 const PUBLIC_ID = /^(?:[0-9a-f]{40}|[0-7][0-9A-HJKMNP-TV-Z]{25})$/;

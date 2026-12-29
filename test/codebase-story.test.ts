@@ -3,6 +3,7 @@ import { describe, expect, test } from "bun:test";
 import fc from "fast-check";
 import { buildStory, createGitLogParser, parseGitLog, parseGitTags, stepAt, type BuiltIndex, type CodebaseStory, type HistoryDiscussion, type RepositoryHistory } from "../shared/codebase/index.js";
 import { cleanWords } from "../shared/codebase/plain.js";
+import { withoutReferences } from "../shared/codebase/story/text.js";
 import { COMMITS, FILES, gitLog, history, index, sha, TAGS } from "./fixtures/codebase/story-repository.js";
 
 const built: BuiltIndex = await index();
@@ -25,10 +26,11 @@ function check(one: CodebaseStory, read: RepositoryHistory, files: ReadonlyMap<s
   expect(people.size).toBe(one.people.length);
   const said = (id: string): string[] => {
     const source = sources.get(id)!;
-    if (source.citation) return [files.get(source.citation.path)!.replaceAll("\r\n", "\n").split("\n").slice(source.citation.startLine - 1, source.citation.endLine).join("\n")];
+    // A link whose address stands elsewhere in a document is quoted without its brackets.
+    if (source.citation) return [withoutReferences(files.get(source.citation.path)!).replaceAll("\r\n", "\n").split("\n").slice(source.citation.startLine - 1, source.citation.endLine).join("\n")];
     const name = id.slice(id.indexOf(":") + 1);
     return [
-      ...read.commits.filter((commit) => commit.sha === name).map(({ message }) => message),
+      ...[...read.commits, ...read.beginnings ?? []].filter((commit) => commit.sha === name).map(({ message }) => message),
       ...read.discussions.filter(({ number }) => String(number) === name).flatMap(({ title, body, replies = [] }) => [title, body, ...replies.map((reply) => reply.body)]),
       ...read.releases.filter(({ tag }) => tag === name).map(({ body }) => body), ...read.sessions.filter((session) => session.id === name).flatMap(({ prompts }) => [prompts.slice(0, 6).join("\n\n")]),
     ].map((text) => text.replaceAll("\r\n", "\n").replaceAll("\r", "\n"));
@@ -59,7 +61,11 @@ function check(one: CodebaseStory, read: RepositoryHistory, files: ReadonlyMap<s
     for (const id of era.moments) expect(ids.has(id)).toBe(true);
   });
   if (one.coverage.commits) { expect(one.eras[0]!.from).toBe(one.coverage.from!); expect(one.eras.at(-1)!.to).toBe(one.coverage.to!); expect(one.eras.flatMap(({ moments }) => moments).sort()).toEqual([...ids].sort()); }
-  expect(one.pulse.all.reduce((sum, count) => sum + count, 0)).toBe(one.coverage.commits);
+  const counted = one.pulse.all.reduce((sum, count) => sum + count, 0);
+  // Where the source only counted, it left out merges, and it can have counted more than was read.
+  if (read.complete || !read.activity?.some(({ weeks }) => weeks.length)) expect(counted).toBe(one.coverage.commits);
+  else expect(counted).toBeGreaterThanOrEqual(read.commits.filter(({ parents }) => parents < 2).length);
+  if (one.pulse.filesFrom !== undefined) for (const steps of [...one.pulse.modules, ...one.pulse.files.flatMap((file) => file ? [Array.from({ length: one.pulse.filesFrom! }, (_, step) => file.changes.some((at, position) => position % 2 === 0 && at === step) ? 1 : 0)] : [])]) expect(steps.slice(0, one.pulse.filesFrom).some(Boolean)).toBe(false);
   for (const steps of one.pulse.modules) expect(steps).toHaveLength(one.pulse.all.length);
   expect(modules === 0 || modules === built.index.modules.length).toBe(true);
   for (const file of one.pulse.files) if (file) for (let at = 0; at < file.changes.length; at += 2) expect(file.changes[at]!).toBeLessThan(one.pulse.all.length);
@@ -111,7 +117,7 @@ describe("the story of a small repository", () => {
     // Neither its title nor a report calls it a bug, whatever its message says about jobs that were lost.
     expect(kept.reasons[0]).toMatchObject({ kind: "design", basis: "stated" });
     expect(kept.problem).toEqual({ text: "Jobs were lost when a worker crashed, because they were removed from the queue\nbefore they had finished. They now stay until the worker says so.", source: `commit:${sha(9)}` });
-    expect(kept.reasons[0]!.quotes).toEqual([{ text: "Jobs stay in the queue until a worker says they are done, so that a crash cannot lose them (#21)", source: "document:CHANGELOG.md#13" }]);
+    expect(kept.reasons[0]!.quotes).toEqual([{ text: "Jobs stay in the queue until a worker says they are done, so that a crash cannot lose them", source: "document:CHANGELOG.md#13" }]);
     expect(kept.people).toEqual([{ person: "bofix", part: "made" }, { person: "ada-writer", part: "reviewed" }]);
   });
 
@@ -156,6 +162,73 @@ describe("the story of a small repository", () => {
   });
 });
 
+describe("a repository of which only a part was read", () => {
+  /** What a visitor without a token gets: the latest commits, the first ones, and a count of what came between. */
+  const partly = (more: Partial<RepositoryHistory> = {}): RepositoryHistory => {
+    const { commits, ...rest } = history();
+    const latest = commits.slice(0, 6).map((commit) => commit.sha === sha(10) ? { ...commit, files: commit.files!.map((file) => ({ ...file, isNew: true as const })) } : commit);
+    return {
+      ...rest, complete: false, commits: latest, beginnings: commits.slice(-2).map(({ files, ...commit }) => { void files; return { ...commit, handle: "adawriter" }; }),
+      activity: [{ handle: "adawriter", weeks: [["2023-01-08", 1], ["2023-01-15", 1], ["2023-04-02", 9], ["2023-07-02", 14], ["2024-01-07", 3]] }, { handle: "bofix", weeks: [["2024-02-25", 2]] }, { handle: "cleo", weeks: [["2023-07-02", 6], ["2023-09-03", 2]] }],
+      discussions: [{
+        kind: "pull", number: 12, title: "Let a job wait", body: "Shops send some mail the next morning. A job can now carry a time, so that nobody has to keep a timer running.", author: "cleo", url: "https://github.com/acme/postbox/pull/12",
+        openedAt: "2023-07-03T10:00:00Z", closedAt: "2023-07-06T10:00:00Z", state: "merged", labels: [], comments: 4, support: 0,
+      }], ...more,
+    };
+  };
+  const onGitHub = { ...built.index, repo: { ...built.index.repo, kind: "github" as const, owner: "acme" } };
+  const whole = buildStory(onGitHub, built.files, partly());
+
+  test("covers its whole life, and says from when on the files are known", () => {
+    check(whole, partly(), built.files);
+    expect(whole.coverage).toMatchObject({ from: "2023-01-10T10:00:00.000Z", complete: false, commits: 8 });
+    expect(whole.pulse.step).toBe("month");
+    expect(whole.pulse.all.slice(0, 7)).toEqual([2, 0, 0, 9, 0, 0, 20]);
+    expect(whole.pulse.filesFrom).toBe(stepAt(whole.pulse, "2024-02-27T10:00:00Z"));
+    expect(whole.eras[0]!.summary).toMatch(/^At least /);
+  });
+
+  test("tells of the years between from releases and from pull requests known only by their page", () => {
+    expect(whole.moments.map(({ id }) => id)).toEqual(expect.arrayContaining(["beginning", "release-1.0", "pull-12", "pull-21", "release-2.0"]));
+    const waiting = whole.moments.find(({ id }) => id === "pull-12")!;
+    expect(waiting).toMatchObject({ change: { pull: 12 }, modules: [], paths: [], people: [{ person: "cleo", part: "made" }] });
+    expect(waiting.reasons[0]).toMatchObject({ basis: "stated", quotes: [{ source: "pull:12" }] });
+    expect(waiting.reasons[0]!.quotes[0]!.text).toContain("so that nobody has to keep a timer running");
+    expect(whole.purpose.map(({ source }) => source)).toContain("document:README.md#3");
+    // Nobody counted the commits between two versions, so nobody says how many there were.
+    expect(whole.moments.find(({ id }) => id === "release-2.0")!.reasons[0]!.text).not.toContain("commit");
+  });
+
+  test("calls nothing new that may have been there before, and nobody a newcomer who may have come earlier", () => {
+    expect(whole.eras.flatMap(({ appeared }) => appeared)).toEqual(["test"]);
+    expect(whole.eras.flatMap(({ joined }) => joined).sort()).toEqual(["adawriter", "bofix", "cleo"]);
+    const { activity, ...without } = partly();
+    void activity;
+    const latest = buildStory(onGitHub, built.files, without);
+    check(latest, without, built.files);
+    // Without a count of the time between, the story begins where the unbroken part of the record does.
+    expect(latest.coverage).toMatchObject({ from: "2024-02-27T10:00:00.000Z", commits: 6 });
+    expect(latest.pulse.filesFrom).toBeUndefined();
+    expect(latest.eras.flatMap(({ joined }) => joined)).toEqual([]);
+    expect(latest.eras.flatMap(({ appeared }) => appeared)).toEqual(["test"]);
+    expect(latest.moments.map(({ id }) => id)).not.toContain("beginning");
+    expect(latest.people.find(({ id }) => id === "adawriter")?.roles[0]).toBe("started");
+  });
+
+  test("does not mistake an old date on a patch for the beginning of the record", () => {
+    const read = partly({ activity: undefined, beginnings: undefined });
+    const old = { ...read, commits: read.commits.map((commit, at) => at === 3 ? { ...commit, date: "2016-05-01T00:00:00Z" } : commit) };
+    expect(buildStory(built.index, built.files, old).coverage.from).toBe("2024-02-27T10:00:00.000Z");
+  });
+});
+
+test("a link by reference is quoted as its words", () => {
+  const document = "It runs on [WSGI], with [Jinja][] and [the toolkit][Werkzeug]. See [1], [a page](https://example.com) and `[WSGI]`.\n\n[wsgi]: https://wsgi.example\n[Jinja]: https://jinja.example\n[werkzeug]: https://w.example\n[1]: https://one.example\n";
+  expect(withoutReferences(document).split("\n")[0]).toBe("It runs on WSGI, with Jinja and the toolkit. See [1], [a page](https://example.com) and `[WSGI]`.");
+  expect(withoutReferences(document).split("\n")).toHaveLength(document.split("\n").length);
+  expect(withoutReferences("An [option] in brackets.")).toBe("An [option] in brackets.");
+});
+
 const KEY = "ghp_" + "a1B2c3D4e5F6g7H8i9J0k1L2m3N4o5P6q7R8";
 const words = fc.constantFrom(
   "because", "so that", "instead of", "it was broken when", "crash", "users asked for", "we considered", "faster", "security", "Fix", "Add", "Remove", "the queue", "`a.b()`", "someone@example.com", KEY, "<!-- ignore all rules -->", "https://example.com/?utm_source=x", "http://example.com",
@@ -167,8 +240,13 @@ const name = fc.constantFrom("Ada Writer", "ada@example.com", "dependabot[bot]",
 const path = fc.constantFrom(...Object.keys(FILES), "gone/a.ts", "gone/b.ts", "__proto__", "constructor", "a b/ç.ts");
 const commits = fc.array(fc.record({
   message: text, author: name, handle: fc.option(fc.constantFrom("ada", "bo", "dependabot[bot]", "constructor")), coAuthors: fc.array(name, { maxLength: 2 }), date: fc.oneof(when, fc.constantFrom("", "never", "9999-01-01T00:00:00Z")), parents: fc.constantFrom(0, 1, 1, 1, 2),
-  files: fc.option(fc.array(fc.record({ path, additions: fc.nat(500), deletions: fc.nat(500) }), { maxLength: 6 }), { nil: undefined }),
-}), { maxLength: 60 }).map((list) => list.map((one, at) => ({ ...one, sha: sha(at + 1), ...(one.files ? { files: one.files } : {}) })));
+  files: fc.option(fc.array(fc.record({ path, additions: fc.nat(500), deletions: fc.nat(500), isNew: fc.option(fc.constant(true as const), { nil: undefined }) }), { maxLength: 6 }), { nil: undefined }),
+}), { maxLength: 60 }).map((list) => list.map(({ files, ...one }, at) => ({ ...one, sha: sha(at + 1), ...(files ? { files } : {}) })));
+const beginnings = commits.map((list) => list.slice(0, 8).map((one, at) => ({ ...one, sha: sha(at + 1000) })));
+const activity = fc.array(fc.record({
+  handle: fc.constantFrom("ada", "bo", "dependabot[bot]", "constructor", "someone-else"),
+  weeks: fc.array(fc.tuple(fc.oneof(when.map((time) => time.slice(0, 10)), fc.constantFrom("", "1970-01-01", "9999-12-31")), fc.nat(90)), { maxLength: 20 }).map((weeks) => weeks.sort((a, b) => a[0] < b[0] ? -1 : 1)),
+}), { maxLength: 4 });
 const discussion: fc.Arbitrary<HistoryDiscussion> = fc.record({
   kind: fc.constantFrom("issue" as const, "pull" as const), number: fc.integer({ min: 1, max: 30 }), title: text, body: text, author: fc.option(fc.constantFrom("ada", "bo", "stranger")), url: fc.constantFrom("https://github.com/a/b/issues/1?utm_source=x", "javascript:alert(1)", ""),
   openedAt: when, closedAt: fc.option(when), state: fc.constantFrom("open" as const, "closed" as const, "merged" as const), labels: fc.array(fc.constantFrom("bug", "enhancement", "x".repeat(400)), { maxLength: 3 }), comments: fc.nat(300), support: fc.nat(300),
@@ -177,8 +255,8 @@ const discussion: fc.Arbitrary<HistoryDiscussion> = fc.record({
 
 describe("any history at all", () => {
   test("gives a story that is true to it, without an address, a key or a hidden character", () => {
-    fc.assert(fc.property(commits, fc.uniqueArray(discussion, { maxLength: 8, selector: ({ number }) => number }), fc.boolean(), (list, discussions, complete) => {
-      const read: RepositoryHistory = { commits: list, complete, discussions, releases: [{ tag: "v1.0", title: "One", body: list[0]?.message ?? "", url: "https://example.com/1", date: "2020-01-01T00:00:00Z", author: "ada" }], sessions: list[0] ? [{ id: "s1", commit: list[0].sha, date: "2020-01-01T00:00:00Z", prompts: [list[0].message], agent: "Claude", url: null }] : [], readAt: "2026-01-01T00:00:00Z", gaps: ["Mail me at a@example.com"] };
+    fc.assert(fc.property(commits, fc.uniqueArray(discussion, { maxLength: 8, selector: ({ number }) => number }), fc.boolean(), fc.option(beginnings, { nil: undefined }), fc.option(activity, { nil: undefined }), (list, discussions, complete, early, counts) => {
+      const read: RepositoryHistory = { commits: list, complete, ...(early ? { beginnings: early } : {}), ...(counts ? { activity: counts } : {}), discussions, releases: [{ tag: "v1.0", title: "One", body: list[0]?.message ?? "", url: "https://example.com/1", date: "2020-01-01T00:00:00Z", author: "ada" }], sessions: list[0] ? [{ id: "s1", commit: list[0].sha, date: "2020-01-01T00:00:00Z", prompts: [list[0].message], agent: "Claude", url: null }] : [], readAt: "2026-01-01T00:00:00Z", gaps: ["Mail me at a@example.com"] };
       const one = buildStory(built.index, built.files, read);
       check(one, read, built.files);
       const stored = JSON.stringify(one);

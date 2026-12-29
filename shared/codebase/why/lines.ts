@@ -34,12 +34,17 @@ export interface LineTrace {
   older: LineRange[];
   /** Lines whose change could not be told. */
   unsure: LineRange[];
+  /** The change that the declaration came with, or null when it was there before the oldest one in the list. Absent when it was not asked for or could not be told. */
+  came?: Pick<TracedChange, "commit" | "began"> | null;
 }
 
 export interface TraceOptions {
   /** The file as it is being read. */
   text: string;
-  range: LineRange;
+  /** Null when only the declaration matters. */
+  range: LineRange | null;
+  /** Something the file declares. All of its lines may be younger than it is, so it is looked for by itself. */
+  declaration?: { isIn(earlier: string): boolean } | undefined;
   /** The commits that changed the file, newest first. */
   commits: readonly Step[];
   /** The file as one commit left it; null when it was not there. */
@@ -50,9 +55,13 @@ export interface TraceOptions {
 /** Whole files, so there is an end to it: enough for a function that fifteen changes wrote together. */
 const MAX_READS = 60;
 const MAX_CHARACTERS = 8_000_000;
+/** What may be read on top of that for the declaration alone: its beginning matters most, and many lines can use up the rest. */
+const MORE_FOR_ITSELF = 20;
 const READS_AT_ONCE = 6;
 /** Where to look first, counted in changes back from now. */
 const LEAPS = [1, 2, 4, 8, 16, 32, 64];
+/** Stands for the declaration among the numbers of the lines that are looked for. */
+const ITSELF = 0;
 /** How many more changes to try when the likeliest one turns out not to be it, as happens where branches ran side by side. */
 const MORE_TRIES = 25;
 
@@ -141,26 +150,30 @@ function followMoves(newer: readonly string[], older: readonly string[], found: 
 }
 
 /** Finds the changes that made some lines of a file what they are now. */
-export async function traceLines({ text, range, commits, read, signal }: TraceOptions): Promise<LineTrace> {
-  const now = linesOf(text);
-  const wanted: number[] = [];
-  for (let line = Math.max(range.startLine, 1); line <= Math.min(range.endLine, now.length); line += 1) if (isTelling(now[line - 1]!)) wanted.push(line);
+export async function traceLines({ text, range, declaration, commits, read, signal }: TraceOptions): Promise<LineTrace> {
+  const now = range ? linesOf(text) : [];
+  const lines: number[] = [];
+  if (range) for (let line = Math.max(range.startLine, 1); line <= Math.min(range.endLine, now.length); line += 1) if (isTelling(now[line - 1]!)) lines.push(line);
+  const wanted = declaration ? [...lines, ITSELF] : lines;
 
   const oneOfFew = atMost(READS_AT_ONCE);
-  const versions = new Map<string, Promise<{ held: ReadonlySet<number>; exists: boolean } | null>>();
+  const versions = new Map<string, Promise<{ held: Pick<ReadonlySet<number>, "has">; exists: boolean } | null>>();
   let characters = 0;
-  /** Which of the wanted lines a commit's version of the file holds. Null once enough has been read. */
-  const holds = (sha: string) => {
+  /** Which of them a commit's version of the file holds. Null once enough has been read for those that are asked about. */
+  const holds = (sha: string, lines: readonly number[]) => {
     let version = versions.get(sha);
     if (!version) {
-      if (versions.size >= MAX_READS || characters > MAX_CHARACTERS) return Promise.resolve(null);
+      const isEnough = versions.size >= MAX_READS || characters > MAX_CHARACTERS;
+      if (isEnough && (!lines.includes(ITSELF) || versions.size >= MAX_READS + MORE_FOR_ITSELF)) return Promise.resolve(null);
       version = oneOfFew(async () => {
         signal?.throwIfAborted();
         const earlier = await read(sha);
         if (earlier === null) return { held: new Set<number>(), exists: false };
         characters += earlier.length;
         const match = matchLines(now, linesOf(earlier));
-        return { held: new Set(wanted.filter((line) => match[line - 1]! >= 0)), exists: true };
+        // Reading the code takes longer than comparing lines, and most versions are never asked.
+        let isDeclared: boolean | undefined;
+        return { held: { has: (line) => line === ITSELF ? isDeclared ??= declaration!.isIn(earlier) : match[line - 1]! >= 0 }, exists: true };
       });
       versions.set(sha, version);
     }
@@ -175,7 +188,7 @@ export async function traceLines({ text, range, commits, read, signal }: TraceOp
   const settle = async (lines: readonly number[], at: number, tries: number): Promise<void> => {
     if (!lines.length || tries < 0) return;
     const { parent, parents } = commits[at]!;
-    const before = parent === null ? { held: new Set<number>(), exists: false } : await holds(parent);
+    const before = parent === null ? { held: new Set<number>(), exists: false } : await holds(parent, lines);
     if (!before) return;
     const kept = lines.filter((line) => before.held.has(line));
     // A merge only brings together what others wrote.
@@ -184,13 +197,13 @@ export async function traceLines({ text, range, commits, read, signal }: TraceOp
     if (at + 1 === commits.length) { older.push(...kept); return; }
     const left = parents < 2 ? kept : lines;
     if (!left.length) return;
-    const next = await holds(commits[at + 1]!.sha);
+    const next = await holds(commits[at + 1]!.sha, left);
     if (next) await Promise.all([settle(left.filter((line) => next.held.has(line)), at + 1, tries - 1), skip(left.filter((line) => !next.held.has(line)), at + 1, tries - 1)]);
   };
   /** Passes over changes that were made on another branch, where these lines were not yet. */
   const skip = async (lines: readonly number[], at: number, tries: number): Promise<void> => {
     if (!lines.length || tries < 0 || at + 1 >= commits.length) return;
-    const next = await holds(commits[at + 1]!.sha);
+    const next = await holds(commits[at + 1]!.sha, lines);
     if (next) await Promise.all([settle(lines.filter((line) => next.held.has(line)), at + 1, tries - 1), skip(lines.filter((line) => !next.held.has(line)), at + 1, tries - 1)]);
   };
   /** Halves the distance between a version that holds the lines and a later look back that does not. */
@@ -198,14 +211,14 @@ export async function traceLines({ text, range, commits, read, signal }: TraceOp
     if (!lines.length) return;
     if (gone - held <= 1) return settle(lines, held, MORE_TRIES);
     const middle = (held + gone) >> 1;
-    const version = await holds(commits[middle]!.sha);
+    const version = await holds(commits[middle]!.sha, lines);
     if (version) await Promise.all([narrow(lines.filter((line) => version.held.has(line)), middle, gone), narrow(lines.filter((line) => !version.held.has(line)), held, middle)]);
   };
 
   if (commits.length && wanted.length) {
     const last = commits.length - 1;
     const looks = [...new Set([...LEAPS.filter((leap) => leap < last), last])].filter((at) => at > 0);
-    const seen = await Promise.all(looks.map((at) => holds(commits[at]!.sha)));
+    const seen = await Promise.all(looks.map((at) => holds(commits[at]!.sha, wanted)));
     const starts = new Map<string, { lines: number[]; held: number; gone: number }>();
     for (const line of wanted) {
       const miss = seen.findIndex((version) => version !== null && !version.held.has(line));
@@ -219,13 +232,16 @@ export async function traceLines({ text, range, commits, read, signal }: TraceOp
   signal?.throwIfAborted();
 
   const byChange = new Map<number, number[]>();
-  for (const [line, at] of origin) { const known = byChange.get(at); if (known) known.push(line); else byChange.set(at, [line]); }
-  const told = new Set([...origin.keys(), ...older]);
-  const spans = (lines: readonly number[]) => rangesOf(lines, wanted);
+  for (const line of lines) { const at = origin.get(line); if (at === undefined) continue; const known = byChange.get(at); if (known) known.push(line); else byChange.set(at, [line]); }
+  const isOlder = new Set(older);
+  const spans = (some: readonly number[]) => rangesOf(some, lines);
+  const named = (at: number) => ({ commit: commits[at]!.sha, ...(began.has(at) ? { began: true as const } : {}) });
+  const came = origin.get(ITSELF);
   return {
-    changes: [...byChange].sort((a, b) => a[0] - b[0]).map(([at, lines]) => ({ commit: commits[at]!.sha, lines: spans(lines), ...(began.has(at) ? { began: true as const } : {}) })),
-    older: spans(older),
-    unsure: spans(wanted.filter((line) => !told.has(line))),
+    changes: [...byChange].sort((a, b) => a[0] - b[0]).map(([at, some]) => ({ ...named(at), lines: spans(some) })),
+    older: spans(lines.filter((line) => isOlder.has(line))),
+    unsure: spans(lines.filter((line) => !origin.has(line) && !isOlder.has(line))),
+    ...(came !== undefined ? { came: named(came) } : isOlder.has(ITSELF) ? { came: null } : {}),
   };
 }
 

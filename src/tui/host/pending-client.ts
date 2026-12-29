@@ -57,7 +57,12 @@ export function pendingClient(launching: Promise<HostClient>, callOff: () => voi
     }),
     async open(first) {
       const ready = await launching;
-      await first();
+      try {
+        await first();
+      } catch (error) {
+        turnAway(error);
+        throw error;
+      }
       letThrough(ready);
     },
   };

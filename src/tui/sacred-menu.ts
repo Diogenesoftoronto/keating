@@ -157,15 +157,15 @@ export function menuLines(rows: readonly SacredMenuRow[], options: MenuLayoutOpt
     const short = detailWidths.filter((detail) => detail > detailWidth).length;
     const showDetail = wantsDetail && detailWidth >= Math.min(MIN_DETAIL[short * 2 > detailWidths.length ? "cut" : "whole"], details);
     // Without its details a row has the room to itself.
-    const cost = showDetail ? short + labelWidths.filter((label) => label > cells).length * CUT_LABEL : detailWidths.length;
-    return { labelWidth: cells, detailWidth, showDetail, cost };
+    const [labelRoom, lost] = showDetail ? [cells, short] : [room, detailWidths.length];
+    return { labelWidth: cells, detailWidth, showDetail, cost: lost + (labelWidths.filter((label) => label > labelRoom).length * CUT_LABEL) };
   };
-  // Labels get what the details leave over, and half the room where both are long. But one long label
-  // should not cost every other row its details: the column may end where a shorter label does.
-  const most = Math.min(labels, Math.max(MIN_LABEL, Math.floor(room * 0.5), room - GAP - details));
+  // Labels get what the details leave over, and half the room where both are long. But one long label should
+  // not cost every other row its details, nor a long detail a label its end: the column may end with any label.
+  const even = Math.min(labels, Math.max(MIN_LABEL, Math.floor(room * 0.5), room - GAP - details));
   const { labelWidth, detailWidth, showDetail } = [...new Set(labelWidths.map((cells) => Math.max(MIN_LABEL, cells)))]
-    .filter((cells) => cells < most).sort((left, right) => right - left).map(split)
-    .reduce((best, next) => (next.cost < best.cost ? next : best), split(most));
+    .sort((left, right) => right - left).map(split)
+    .reduce((best, next) => (next.cost < best.cost ? next : best), split(even));
 
   const start = bar + MARKER;
   const lines: MenuLine[] = [];

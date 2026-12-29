@@ -1,5 +1,7 @@
 /** What every reader of a repository's past has in common, whichever forge or tool it reads. */
+import { RepoSourceError } from "../source.js";
 import type { HistoryCommit, RepositoryHistory } from "../story-types.js";
+import { agentNamed, isBot } from "./accounts.js";
 
 /** What a source still answers before it makes a visitor wait. */
 export interface Allowance {
@@ -19,7 +21,7 @@ export interface Allowance {
 export interface HistoryReader {
   /** What it reads, for messages: "GitHub". */
   name: string;
-  /** How many of the questions that its source counts one `read` takes at most. */
+  /** How many of the questions that its source counts one `read` takes at most; 0 for a source that does not count them. */
   cost: number;
   /** What is left of them. Asking this is free. Null when the source does not say. */
   allowance(signal?: AbortSignal): Promise<Allowance | null>;
@@ -46,4 +48,85 @@ export function markMerges(commits: readonly HistoryCommit[], parents: ReadonlyM
       stack.push(...parents.get(sha) ?? []);
     }
   }
+}
+
+/**
+ * What a reader can do without: `attempt` resolves with `otherwise` when the
+ * work fails, and notes in `missed` what is missing, so that one tired server
+ * does not lose everything that was read.
+ */
+export function createAttempts(signal?: AbortSignal) {
+  const missed = new Set<string>();
+  return {
+    missed: missed as ReadonlySet<string>,
+    async attempt<T, O>(what: string, work: Promise<T>, otherwise: O): Promise<T | O> {
+      try { return await work; } catch (error) {
+        signal?.throwIfAborted();
+        if (!(error instanceof RepoSourceError)) throw error;
+        missed.add(what);
+        return otherwise;
+      }
+    },
+  };
+}
+
+/**
+ * When a version came out: when its tag was made, or, for a tag that was only
+ * put there after the work had gone on, when the tagged commit was. `commits`
+ * is the log, newest first; null when neither is known.
+ */
+export function releaseDate(tagged: string | null, sha: string, commits: readonly HistoryCommit[]): string | null {
+  const at = commits.findIndex((commit) => commit.sha === sha);
+  const own = commits[at]?.date ?? null;
+  if (tagged === null || own === null) return tagged ?? own;
+  const next = commits.slice(0, at).filter(({ date }) => Date.parse(date) > Date.parse(own)).at(-1);
+  return next && Date.parse(next.date) < Date.parse(tagged) ? own : tagged;
+}
+
+/** The title and the notes in a tag's message. A line that is one item of a list, or runs on into the next one, is no title. */
+export function tagNotes(message: string): { title: string | null; body: string } {
+  const whole = message.trim();
+  const [first = "", next = ""] = whole.split("\n");
+  const isTitle = !/^\s*[-*+•]\s/.test(first) && (!next.trim() || /^\s*[-=]{3,}\s*$/.test(next) || /^\s*[-*+•]\s/.test(next));
+  // A line of dashes under a title belongs to the title.
+  return isTitle ? { title: first.trim() || null, body: whole.slice(first.length).replace(/^\n\s*[-=]{3,}[^\S\n]*(?=\n|$)/, "").trim() } : { title: null, body: whole };
+}
+
+/** "a", "a and b", "a, b and c". */
+export function listed(names: Iterable<string>): string {
+  const all = [...names];
+  return all.length < 2 ? all.join("") : `${all.slice(0, -1).join(", ")} and ${all.at(-1)}`;
+}
+
+export const inFigures = (count: number) => count.toLocaleString("en-GB");
+
+/** What the builder says of a history without files. A reader that knows why they are missing says this first, and it is said once. */
+export const NO_FILES = "Which files each commit changed was not read, so the story cannot say where in the code the work went.";
+
+/** What one word of a name begins with, whatever marks are on its letters. */
+const beginnings = (name: string) => new Set(name.normalize("NFKD").replace(/\p{M}/gu, "").toLowerCase().split(/[^\p{L}]+/u).filter((word) => word.length >= 4).map((word) => word.slice(0, 4)));
+const isAlike = (name: string, account: string) => { const known = beginnings(name); return [...beginnings(account)].some((start) => known.has(start)); };
+
+/**
+ * Which account a commit's author goes by, for a forge that does not say. A
+ * request titled like one of the commits it brought in was most likely sent by
+ * whoever wrote that commit, but a maintainer also sends in the work of others.
+ * So a name and an account belong together only when each is met with the other
+ * at least twice as often as with anyone else; meeting once is enough when they
+ * begin alike, as in "Rūdolfs Ošiņš" and `rudolfs`. All others stay apart.
+ */
+export function accountsByName(clues: ReadonlyArray<{ name: string; account: string }>): Map<string, string> {
+  const [accounts, names] = [new Map<string, Map<string, number>>(), new Map<string, Map<string, number>>()];
+  const count = (met: Map<string, Map<string, number>>, one: string, other: string) => { const known = met.get(one) ?? new Map<string, number>(); met.set(one, known.set(other, (known.get(other) ?? 0) + 1)); };
+  for (const { name, account } of clues) {
+    // A program commits under its own name what a person then sends in.
+    if (!name || agentNamed(name, null, null) || isBot(name, null) || isBot(account, account)) continue;
+    count(accounts, name, account);
+    count(names, account, name);
+  }
+  const partner = (met: ReadonlyMap<string, number>) => { const [first, second] = [...met].sort((a, b) => b[1] - a[1]); return first && first[1] >= 2 * (second?.[1] ?? 0) ? first[0] : null; };
+  return new Map([...accounts].flatMap(([name, met]) => {
+    const account = partner(met);
+    return account !== null && partner(names.get(account)!) === name && (met.get(account)! > 1 || isAlike(name, account)) ? [[name, account] as const] : [];
+  }));
 }

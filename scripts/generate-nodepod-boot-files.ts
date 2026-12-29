@@ -124,6 +124,10 @@ const EXCLUDE_PATTERNS = [
   // add most of a megabyte to the same budget.
   /^shared\/code-explainer\//,
   /^src\/core\/code-explainer(?:-\w+)?\.ts$/,
+  // A repository is indexed in the page's own worker or by the terminal command, never in
+  // the sandbox, and the analysers of its languages are too large for the same budget.
+  /^shared\/codebase\//,
+  /^src\/core\/codebase(?:-\w+)?\.ts$/,
 ];
 
 async function* walkDir(dir: string): AsyncGenerator<string> {

@@ -65,6 +65,24 @@ function weigh(project: Project, file: number, symbol: IndexedSymbol, stops: Rea
   return Math.min(4, project.uses(file, symbol)) * 0.5 + (symbol.exported ? 1 : 0) + (symbol.doc ? 1.5 : 0) + (isLead ? 5 : isShown ? 2.5 : 0) + (isCallable(symbol) ? span < 4 ? -1.5 : span <= 80 ? 1.5 : 0 : 0) - (/^_/.test(symbol.name) ? 1 : 0) - (symbol.kind === "constant" ? 1 : 0);
 }
 
+/** Every question that can be asked about one declaration, good and less good. In a repository of a few files, which one declares it is no question. */
+export function askAbout(examiner: Examiner, on: Declared, isTiny: boolean): Candidate[] {
+  const { project } = examiner;
+  const { symbol, file } = on;
+  const found: Array<Candidate | null> = [];
+  // What a constructor is called and does is the same everywhere; what it holds is not.
+  if (!isConstructor(symbol)) found.push(isTiny ? null : examiner.definedIn(on), examiner.whatItDoes(on), examiner.whichDoes(on), examiner.follows(on), examiner.testedBy(on), examiner.whoUses(on));
+  if (isType(symbol)) found.push(examiner.members(on), examiner.buildsOn(on), examiner.madeOf(on), examiner.inherits(on));
+  else if (isCallable(symbol)) {
+    found.push(examiner.callsFirst(on), examiner.callOrder(on), examiner.callsWhich(on), examiner.between(on), examiner.chain(on), examiner.givesBack(on), examiner.takesArguments(on), ...examiner.outcomes(on));
+    found.push(...examiner.steps(on).slice(0, 6).map((step) => examiner.receives(on, step)));
+    const abroad = project.references(file, symbol).filter(({ to, certain }, at, all) => certain && to.file !== file && all.findIndex((one) => one.to.symbol === to.symbol) === at);
+    found.push(...abroad.slice(0, 3).map((use) => examiner.opened(on, use)));
+    if (isHuntingGround(symbol)) found.push(...bugHunts(examiner, on, 2));
+  }
+  return found.filter((one) => one !== null);
+}
+
 /** Every question that can be asked about the subjects, good and less good. */
 function gather(project: Project, examiner: Examiner, main: readonly number[], tour: CodebaseTour | undefined, size: number): Candidate[] {
   const { index } = project;
@@ -72,23 +90,7 @@ function gather(project: Project, examiner: Examiner, main: readonly number[], t
   const add = (weight: number, ...made: Array<Candidate | null>) => { for (const one of made) if (one) found.push({ ...one, value: one.value + weight }); };
   const subjects = subjectsOf(project, main, tour, size);
   const files = [...new Set(subjects.map(({ file }) => file))];
-  for (const on of subjects) {
-    const weight = Math.min(3, on.weight * 0.35);
-    const { symbol, file } = on;
-    // What a constructor is called and does is the same everywhere; what it holds is not.
-    if (!isConstructor(symbol)) {
-      if (main.length > 3) add(weight, examiner.definedIn(on));
-      add(weight, examiner.whatItDoes(on), examiner.whichDoes(on), examiner.follows(on), examiner.testedBy(on), examiner.whoUses(on));
-    }
-    if (isType(symbol)) { add(weight, examiner.members(on), examiner.buildsOn(on), examiner.madeOf(on), examiner.inherits(on)); continue; }
-    if (!isCallable(symbol)) continue;
-    add(weight, examiner.callsFirst(on), examiner.callOrder(on), examiner.callsWhich(on), examiner.between(on), examiner.chain(on), examiner.givesBack(on), examiner.takesArguments(on), ...examiner.outcomes(on));
-    const steps = examiner.steps(on);
-    add(weight, ...steps.slice(0, 6).map((step) => examiner.receives(on, step)));
-    const abroad = project.references(file, symbol).filter(({ to, certain }, at, all) => certain && to.file !== file && all.findIndex((one) => one.to.symbol === to.symbol) === at);
-    add(weight, ...abroad.slice(0, 3).map((use) => examiner.opened(on, use)));
-    if (isHuntingGround(symbol)) add(weight, ...bugHunts(examiner, on, 2));
-  }
+  for (const on of subjects) add(Math.min(3, on.weight * 0.35), ...askAbout(examiner, on, main.length < 4));
   for (const file of files.slice(0, size)) add(0.5, examiner.dependsOnFile(file), examiner.takes(file));
   for (const { kind, path, startLine, endLine } of tour?.stops ?? []) if (kind === "tests") add(1, ...examiner.checks(project.at(path) ?? -1, startLine, endLine));
   const starts = [...new Set(index.entryPoints.slice(0, 3).map(({ file }) => file))];

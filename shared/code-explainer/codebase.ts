@@ -4,10 +4,13 @@
  */
 import {
   CODE_EXPLAINER_LIMITS, codeExplainerOutlineIssues, codeExplainerSourceLines, isCodeExplainerPath,
-  type CodeExplainerChange, type CodeExplainerFile, type CodeExplainerLineRange, type CodeExplainerMark, type CodeExplainerOutline, type CodeExplainerOutlineStep,
+  type CodeExplainerChange, type CodeExplainerFile, type CodeExplainerLineRange, type CodeExplainerMark, type CodeExplainerOutline, type CodeExplainerOutlineMap,
+  type CodeExplainerOutlineStep,
 } from "../../packages/learner-contracts/src/code-explainer.js";
+import type { Atlas } from "../codebase/atlas.js";
 import { languageOfPath } from "../codebase/classify.js";
 import type { ChangeStep, ChangeWalkthrough, Citation, CodebaseTour, IndexDiff, TourStop } from "../codebase/types.js";
+import { mapOf } from "./codebase-map.js";
 import { leadSymbol } from "./script.js";
 import { revealHidden, startOf } from "./text.js";
 
@@ -15,15 +18,20 @@ import { revealHidden, startOf } from "./text.js";
 export interface OutlineWithFiles { outline: CodeExplainerOutline; files: CodeExplainerFile[] }
 
 interface OutlineWording extends Partial<Pick<CodeExplainerOutline, "title" | "subtitle" | "opening" | "seconds" | "theme" | "check">> {
-  /** Every path of the repository, to draw the neighbours of the files that are visited. */
+  /** Every path of the repository, to draw the neighbours of the files that are visited. Defaults to the files in `atlas`. */
   paths?: readonly string[];
+  /**
+   * What `buildAtlas` makes of the index. The video then begins with the map of the
+   * repository, as the app draws it, and goes from there to the part it is about.
+   */
+  atlas?: Atlas;
 }
 
 export interface TourOutlineOptions extends OutlineWording {
   /**
    * Ids of the stops to visit, in this order, for a video about one part of the
-   * repository. It then opens by saying where that part is. Ids the tour no longer
-   * has are passed over. Defaults to the first six stops of the tour.
+   * repository. It then opens by saying where that part is and what leads there. Ids
+   * the tour no longer has are passed over. Defaults to the first six stops of the tour.
    */
   stops?: readonly string[];
 }
@@ -112,44 +120,55 @@ function surroundings(paths: readonly string[], visited: readonly string[], room
   return kept;
 }
 
+/** The map of where some steps are. A box the contract refuses, for a name nobody can read, costs the map and not the whole video. */
+function mapFor(kind: CodeExplainerOutline["kind"], steps: readonly ShownStep[], atlas: Atlas | undefined): CodeExplainerOutlineMap | undefined {
+  const map = atlas && steps.length ? mapOf(atlas, [...new Set(steps.map(({ step }) => step.path))]) : undefined;
+  return map && !codeExplainerOutlineIssues({ title: "A map", kind, map, steps: [steps[0]!.step] }, steps[0]!.files).length ? map : undefined;
+}
+
 function outlineOf(
   kind: CodeExplainerOutline["kind"], steps: readonly ShownStep[], repo: { owner: string | null; name: string; commit: string; baseCommit?: string | null },
-  marks: CodeExplainerMark[], words: OutlineWording & { title: string },
+  map: CodeExplainerOutlineMap | undefined, marks: CodeExplainerMark[], words: OutlineWording & { title: string },
 ): OutlineWithFiles | null {
   if (!steps.length) return null;
   const files = steps.flatMap((shown) => shown.files);
   const visited = [...new Set(files.map((file) => file.path))];
   const marked = marks.map((mark) => mark.path);
-  const paths = [...marked.filter((path) => !visited.includes(path)), ...surroundings(words.paths ?? [], [...visited, ...marked], CODE_EXPLAINER_LIMITS.contextPaths - marks.length)];
+  const known = words.paths ?? words.atlas?.index.files.map((file) => file.path) ?? [];
+  const paths = [...marked.filter((path) => !visited.includes(path)), ...surroundings(known, [...visited, ...marked], CODE_EXPLAINER_LIMITS.contextPaths - marks.length)];
   const commits = Object.entries({ commit: repo.commit, baseCommit: repo.baseCommit }).filter(([, id]) => id && /^[0-9a-f]{7,64}$/.test(id));
   const [subtitle, opening] = [words.subtitle, words.opening].map((text) => tidy(text ?? "", CODE_EXPLAINER_LIMITS.outlineText));
   return {
     outline: {
       title: label(words.title) || "Untitled", kind, ...(subtitle ? { subtitle } : {}), ...(opening ? { opening } : {}), seconds: words.seconds ?? SECONDS,
       repo: { name: tidy(repo.owner ? `${repo.owner}/${repo.name}` : repo.name, CODE_EXPLAINER_LIMITS.title) || "repository", ...Object.fromEntries(commits) },
-      ...(words.theme ? { theme: words.theme } : {}), ...(paths.length ? { paths } : {}), ...(marks.length ? { marks } : {}),
+      ...(words.theme ? { theme: words.theme } : {}), ...(paths.length ? { paths } : {}), ...(map ? { map } : {}), ...(marks.length ? { marks } : {}),
       steps: steps.map((shown) => shown.step), ...(words.check ? { check: words.check } : {}),
     },
     files,
   };
 }
 
-/** Where in the repository some stops are, and what leads there from outside them. */
-function whereabouts(repository: string, visited: readonly TourStop[], stops: readonly TourStop[]): string {
+/** Where in the repository some stops are. */
+function whereabouts(repository: string, visited: readonly TourStop[]): string {
   const folders = visited.map((stop) => stop.path.split("/").slice(0, -1));
   const parting = folders[0]!.findIndex((name, index) => folders.some((names) => names[index] !== name));
   const shared = folders[0]!.slice(0, parting < 0 ? undefined : parting);
   const tops = [...new Set(folders.map(([name]) => name ? `\`${name}\`` : "its top folder"))];
-  const place = shared.length ? `We are in \`${shared.join("/")}\`, in the ${repository} repository.`
+  return shared.length ? `We are in \`${shared.join("/")}\`, in the ${repository} repository.`
     : tops.length === 1 ? `We are at the top of the ${repository} repository.`
     : `This part of ${repository} crosses ${tops.length > 3 ? "several folders" : `${tops.slice(0, -1).join(", ")} and ${tops.at(-1)}`}.`;
+}
+
+/** What leads to some stops from outside them. */
+function arrival(visited: readonly TourStop[], stops: readonly TourStop[]): string {
   const known = new Set(visited.map((stop) => stop.id));
   for (const stop of stops) {
     const name = leadSymbol(stop);
-    const way = known.has(stop.id) || !name ? undefined : stop.next.find((edge) => known.has(edge.to) && /^(?:calls|runs|starts|uses|imports|loads|mounts|opens)\s/.test(edge.via));
-    if (way) return `${place} We get here from \`${name}\`, which ${way.via}.`;
+    const way = known.has(stop.id) || !name ? undefined : stop.next.find((edge) => known.has(edge.to) && /^(?:calls|creates|runs|starts|uses|imports|loads|mounts|opens)\s/.test(edge.via));
+    if (way) return `We get here from \`${name}\`, which ${way.via}.`;
   }
-  return place;
+  return "";
 }
 
 /** The outline of a tour, or null when none of its stops has lines to show. Its scenes keep the ids of the stops. */
@@ -159,9 +178,13 @@ export function tourOutline(tour: Pick<CodebaseTour, "repo" | "stops">, options:
   const wanted = chosen.filter((stop) => usable("tour")(tourStep(stop, new Set(), tour.stops))).slice(0, picked ? CODE_EXPLAINER_LIMITS.outlineSteps : MAXIMUM_STEPS);
   if (!wanted.length) return null;
   const shown = new Set(wanted.map((stop) => stop.id));
+  const steps = wanted.map((stop) => tourStep(stop, shown, tour.stops)!);
+  const map = mapFor("tour", steps, words.atlas);
   const { owner, name, sha } = tour.repo;
-  return outlineOf("tour", wanted.map((stop) => tourStep(stop, shown, tour.stops)!), { owner, name, commit: sha }, [], {
-    title: picked && wanted.length === 1 ? wanted[0]!.title : `How ${name} works`, ...(picked ? { opening: whereabouts(name, wanted, tour.stops) } : {}), ...words,
+  // The map shows where it is, so only the way there is left to say.
+  const opening = [...(map ? [] : [whereabouts(name, wanted)]), arrival(wanted, tour.stops)].join(" ").trim();
+  return outlineOf("tour", steps, { owner, name, commit: sha }, map, [], {
+    title: picked && wanted.length === 1 ? wanted[0]!.title : `How ${name} works`, ...(picked && opening ? { opening } : {}), ...words,
   });
 }
 
@@ -182,7 +205,7 @@ export function changeOutline(walkthrough: Pick<ChangeWalkthrough, "repo" | "fro
   }
   const { owner, name } = walkthrough.repo;
   return outlineOf(
-    "change", steps, { owner, name, commit: walkthrough.to, baseCommit: walkthrough.from },
+    "change", steps, { owner, name, commit: walkthrough.to, baseCommit: walkthrough.from }, mapFor("change", steps, words.atlas),
     // A list that had to be cut short would make the video miscount the files.
     marks.size <= CODE_EXPLAINER_LIMITS.marks ? [...marks].map(([path, change]) => ({ path, change })) : [],
     { title: walkthrough.title, subtitle: walkthrough.summary, ...words },

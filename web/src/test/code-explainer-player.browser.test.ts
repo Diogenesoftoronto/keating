@@ -184,11 +184,18 @@ test("plays on into the next chapter, answers the keyboard, and shows its captio
 test("a recording leads the picture: together they play, pause, jump and find back in step", async () => {
 	const { page, picture, problems, chapters } = await open("/narrated", spoken);
 	const sound = (): Promise<{ at: number; paused: boolean; muted: boolean }> => page.locator("audio").evaluate((audio: HTMLAudioElement) => ({ at: audio.currentTime, paused: audio.paused, muted: audio.muted }));
-	const apart = async () => { const [heard, seen] = await Promise.all([sound(), picture()]); return Math.abs(heard.at - seen); };
+	/** Waits until the sound is past a moment with the picture beside it. The picture is read between two readings of the sound, because a busy machine takes its time over each. */
+	const together = async (from: number) => {
+		await page.waitForFunction((from: number) => document.querySelector("audio")!.currentTime > from, from);
+		for (let tries = 0; tries < 20; tries++) {
+			const [before, seen, after] = [await sound(), await picture(), await sound()];
+			if (seen > before.at - 0.3 && seen < after.at + 0.3) return;
+			await page.waitForTimeout(100);
+		}
+		throw new Error(`The picture did not follow the sound past ${from}`);
+	};
 	await page.getByRole("button", { name: "Play", exact: true }).click();
-	await page.waitForTimeout(1_500);
-	expect((await sound()).at).toBeGreaterThan(0.8);
-	expect(await apart()).toBeLessThan(0.3);
+	await together(0.8);
 
 	await page.getByRole("button", { name: "Pause", exact: true }).click();
 	const rest = await sound();
@@ -197,15 +204,11 @@ test("a recording leads the picture: together they play, pause, jump and find ba
 	expect((await sound()).at).toBe(rest.at);
 
 	await page.locator(".cx-chapters button").nth(4).click();
-	await page.waitForTimeout(1_000);
-	expect((await sound()).at).toBeGreaterThan(chapters[4]!.start + 0.3);
-	expect(await apart()).toBeLessThan(0.3);
+	await together(chapters[4]!.start + 0.3);
 
 	// Sound that runs away from the picture stands in for a page that drops frames.
 	await page.locator("audio").evaluate((audio: HTMLAudioElement) => { audio.playbackRate = 1.5; });
-	await page.waitForTimeout(2_000);
-	expect((await sound()).at).toBeGreaterThan(chapters[4]!.start + 3);
-	expect(await apart()).toBeLessThan(0.4);
+	await together(chapters[4]!.start + 3);
 
 	await page.getByRole("button", { name: "Narration", exact: true }).click();
 	expect(await sound()).toMatchObject({ paused: false, muted: true });
@@ -213,20 +216,18 @@ test("a recording leads the picture: together they play, pause, jump and find ba
 	await page.close();
 }, 60_000);
 
-/** Runs in the page: a device whose voices turn up late, as Chrome's do, and say everything in a second. */
+/** Runs in the page: a device whose voices turn up late, as Chrome's do, and never finish a sentence by themselves. */
 function device() {
 	class Synthesiser extends EventTarget {
 		speaking = false;
 		pending = false;
 		private voices: Array<{ name: string; lang: string; localService: boolean; voiceURI: string }> = [];
-		private timer = 0;
 		getVoices() { return this.voices; }
 		speak(utterance: SpeechSynthesisUtterance) {
 			(window as unknown as Fixture).said.push({ text: utterance.text, voice: utterance.voice!.name });
 			this.speaking = true;
-			this.timer = window.setTimeout(() => { this.speaking = false; utterance.onend!({} as SpeechSynthesisEvent); }, 1_000);
 		}
-		cancel() { clearTimeout(this.timer); this.speaking = false; }
+		cancel() { this.speaking = false; }
 		arrive() {
 			this.voices = [["English", "en-US", true], ["Online", "fr-FR", false], ["French", "fr-FR", true]].map(([name, lang, localService]) => ({ name, lang, localService, voiceURI: name }) as SpeechSynthesisVoice);
 			this.dispatchEvent(new Event("voiceschanged"));
