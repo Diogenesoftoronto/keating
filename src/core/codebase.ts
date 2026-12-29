@@ -7,7 +7,7 @@ import {
   buildChangeQuestions, buildChangeWalkthrough, buildCodebaseIndex, buildCourse, buildQuestions, buildStory, buildStoryQuestions, buildTour, changeName, courseLessons, createHistoryReader, createRepoSource, findCourseChange, FORGES, forgeLink, isCommitName,
   isForge, isStoryOf, parseRepoRef, plainText, QUESTION_DIFFICULTIES, repoAddress, RepoSourceError, searchCodebase, studyTime, titleOf, validateCodebaseIndex, validateCodebaseStory, withChange,
   type BuiltIndex, type ChangeFacts, type ChangeSource, type ChangeWalkthrough, type CodebaseCourse, type CodebaseIndex, type CodebaseStory, type CodebaseTour, type FetchLike, type IndexProgress, type QuestionBank, type QuestionKind, type RepoChange, type RepoChangeRequest, type RepoDescription, type RepoRef,
-  type RepoSource, type SearchResult, type SkipReason,
+  type RepoSource, type SearchResult, type SkipReason, type StoryChange,
 } from "../../shared/codebase/index.js";
 import { topicSlug } from "../../shared/pedagogy/topic-slug.js";
 import { languageName } from "../../shared/codebase/tour.js";
@@ -451,20 +451,19 @@ const RUN: Readonly<Record<Command, Run>> = {
     const built = await read(cwd, place, { ref: options.ref }, tools);
     const { index, files } = built;
     const out = folderFor(cwd, index, options.out);
-    let home: RepoRef | null = null;
-    let story: CodebaseStory;
-    if (place.folder) {
-      const past = await readFolderHistory(place.folder, { ref: options.ref, now: tools.now, onCommits: (count) => tools.progress(`Reading its history, ${counted(count, "commit")}`) }).finally(() => tools.progress(null));
-      home = past.home;
-      story = buildStory(index, files, past.history);
-    } else story = await storyOnForge(built, join(out, "story.json"), tools);
+    const past = place.folder === null ? null : await readFolderHistory(place.folder, { ref: options.ref, now: tools.now, onCommits: (count) => tools.progress(`Reading its history, ${counted(count, "commit")}`) }).finally(() => tools.progress(null));
+    const story = past ? buildStory(index, files, past.history) : await storyOnForge(built, join(out, "story.json"), tools);
     if (options.json) return tools.say(JSON.stringify(story));
     const questions = buildStoryQuestions(story, index, { seed: options.seed });
-    const [page, data] = await save(out, { "story.md": storyToMarkdown(story, index, questions, pageOptions(built)), "story.json": `${JSON.stringify(story)}\n` });
+    const home = past?.home;
+    const pushed = past && new Map(past.history.commits.map(({ sha, url = null }) => [sha, url]));
+    const address = home ? { ...home, kind: home.forge, name: home.repo } : built.repository;
+    const change = (one: StoryChange) => pushed && "commit" in one ? pushed.get(one.commit) ?? null : forgeLink(address, one) ?? null;
+    const [page, data] = await save(out, { "story.md": storyToMarkdown(story, index, questions, { ...pageOptions(built), change }), "story.json": `${JSON.stringify(story)}\n` });
     for (const line of tellStory(story, index.repo.kind, voice)) tools.say(line);
     tools.say(`\nThe whole story, with the words it rests on${questions.length ? ` and ${counted(questions.length, "question")} to check yourself` : ""}: ${shown(cwd, page!)}\nThe same as data: ${shown(cwd, data!)}`);
-    const change = changeToSee(story, place.folder !== null);
-    if (change) tools.say(`See what one of these changes did: ${again("diff", place.name)} ${change}`);
+    const example = changeToSee(story, place.folder !== null);
+    if (example) tools.say(`See what one of these changes did: ${again("diff", place.name)} ${example}`);
     if (home) tools.say(`Read what people said about it on ${FORGES[home.forge].name} as well: ${again("story", repoAddress(home))}`);
   },
   async search({ cwd, place, rest, options, tools, voice }) {

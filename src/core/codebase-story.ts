@@ -11,7 +11,7 @@ import { resolve } from "node:path";
 
 import {
   changeName, checkpointIds, createGitLogParser, FORGES, GIT_LOG_ARGUMENTS, GIT_TAG_ARGUMENTS, isForge, parseGitTags,
-  type CodebaseIndex, type CodebaseQuestion, type CodebaseStory, type HistoryCommit, type RepoIdentity, type RepoRef, type RepositoryHistory, type StoryMoment, type StoryPerson, type StoryQuote, type StoryReason, type StoryRole, type StorySource,
+  type CodebaseIndex, type CodebaseQuestion, type CodebaseStory, type HistoryCommit, type RepoIdentity, type RepoRef, type RepositoryHistory, type StoryChange, type StoryMoment, type StoryPerson, type StoryQuote, type StoryReason, type StoryRole, type StorySource,
 } from "../../shared/codebase/index.js";
 import { commitGap, listed } from "../../shared/codebase/story/history.js";
 import { monthOf } from "../../shared/codebase/story/words.js";
@@ -34,12 +34,14 @@ export interface FolderHistoryOptions {
   /** A branch, tag or commit to stop at instead of the one that is checked out. */
   ref?: string | null;
   now(): number;
+  /** The latest commits to read, 50,000 unless told otherwise. */
+  most?: number;
   /** Hears how many commits have been read so far. */
   onCommits?(count: number): void;
 }
 
 /** Everything git and Entire keep on this computer about how a folder came to be, and where the project is on a forge. */
-export async function readFolderHistory(folder: string, { ref = null, now, onCommits }: FolderHistoryOptions): Promise<{ history: RepositoryHistory; home: RepoRef | null }> {
+export async function readFolderHistory(folder: string, { ref = null, now, most = MOST_COMMITS, onCommits }: FolderHistoryOptions): Promise<{ history: RepositoryHistory; home: RepoRef | null }> {
   const repository = await openRepository(resolve(folder)).catch((error: Error) => { throw /not a git repository/i.test(error.message) ? new Error(`${folder} is not in a git repository, so nothing is on record of how it came to be.`) : error; });
   const tip = ref === null ? repository.head : (await findCommit(folder, ref)).commit;
   if (!tip) throw new Error(`Nothing has been committed in ${folder} yet, so there is no story to tell.`);
@@ -51,7 +53,7 @@ export async function readFolderHistory(folder: string, { ref = null, now, onCom
   ]);
   // A partial clone would fetch every version of every file to say how much changed.
   const log = (args: readonly string[], heard?: (count: number) => void) => readLog(root, [...isPartial ? GIT_LOG_ARGUMENTS.filter((one) => one !== "--numstat" && one !== "-M") : GIT_LOG_ARGUMENTS, ...args, tip], commitUrl, heard);
-  const [commits, beginnings] = await Promise.all([log([`--max-count=${MOST_COMMITS}`], onCommits), total > MOST_COMMITS ? log([`--skip=${total - FIRST_COMMITS}`]) : []]);
+  const [commits, beginnings] = await Promise.all([log([`--max-count=${most}`], onCommits), total > most ? log([`--skip=${Math.max(most, total - FIRST_COMMITS)}`]) : []]);
   // Where a shallow clone was cut off, a commit looks as if it had made every file.
   for (const commit of commits) if (isPartial || cutOff.has(commit.sha)) delete commit.files;
   const { sessions, missing } = await readRequests(repository, commits.filter(({ message }) => checkpointIds(message).length > 0).slice(0, MOST_RECORDS));
@@ -63,7 +65,7 @@ export async function readFolderHistory(folder: string, { ref = null, now, onCom
       ...(complete ? [] : [commitGap({ latest: commits.length, first: beginnings.length, total: cutOff.size ? null : total })]),
       ...(isPartial ? ["This is a partial clone, which leaves out the older versions of its files."] : []),
       "It was read from a folder, which keeps the commits and not what people said in issues and pull requests.",
-      ...(missing.length ? [`${missing.length} of the commits name a recorded session that is not on this computer.`] : []),
+      ...(missing.length ? [`${missing.length === 1 ? "One of the commits names" : `${missing.length} of the commits name`} a recorded session that is not on this computer.`] : []),
     ],
   } };
 }
@@ -209,8 +211,13 @@ const MOST_FILES = 5;
 const MOST_CHANGES = 8;
 const PLAYED = [["raised", "Raised by"], ["made", "Made by"], ["reviewed", "Reviewed by"], ["discussed", "Discussed with"]] as const;
 
+export interface StoryPageOptions extends PageOptions {
+  /** Where a change can be seen on the forge; null for one that is nowhere but here. */
+  change(change: StoryChange): string | null;
+}
+
 /** The whole story. Whatever nobody wrote down is marked as a guess, and the questions stand apart from their answers. */
-export function storyToMarkdown(story: CodebaseStory, { repo }: Pick<CodebaseIndex, "repo">, questions: readonly CodebaseQuestion[], options: PageOptions): string {
+export function storyToMarkdown(story: CodebaseStory, { repo }: Pick<CodebaseIndex, "repo">, questions: readonly CodebaseQuestion[], options: StoryPageOptions): string {
   const { purpose, eras, moments, threads, direction, foundations, takingPart, coverage, readAt } = story;
   const sources = new Map(story.sources.map((source) => [source.id, source]));
   const people = new Map(story.people.map((person) => [person.id, person]));
@@ -224,8 +231,8 @@ export function storyToMarkdown(story: CodebaseStory, { repo }: Pick<CodebaseInd
   const quote = ({ text, source }: StoryQuote) => { const { by } = sources.get(source)!; return `> “${prose(flat(text))}”\n>\n> ${entry(source)}${by ? `, ${prose(people.get(by)!.name)}` : ""}`; };
   const because = ({ text, basis, quotes }: StoryReason) => [`${basis === "inferred" ? "*Keating's guess:* " : ""}${prose(text)}`, ...quotes.map(quote)];
 
-  const point = ({ title, date, problem, reasons, turnedDown, people: played, paths, change, sources: from }: StoryMoment) => {
-    const page = sources.get(from[0] ?? "")?.url ?? null;
+  const point = ({ title, date, problem, reasons, turnedDown, people: played, paths, change }: StoryMoment) => {
+    const page = change && options.change(change);
     return [
       `#### ${prose(title)}`,
       `${dayOf(date)}. ${PLAYED.flatMap(([part, words]) => { const ids = played.filter((one) => one.part === part).map(({ person }) => person); return ids.length ? [`${words} ${names(ids)}.`] : []; }).join(" ")}`.trim(),
