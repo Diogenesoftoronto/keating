@@ -786,7 +786,7 @@
         "screenshots": [
           {
             "src": "/assets/screenshots/games-misprint.png",
-            "alt": "Four printed lines about cell division, one of them struck and corrected from four to two new nuclei",
+            "alt": "Four printed lines about cell division under the roller of a press. In the first, metaphase is struck and meiosis is written in",
             "caption": "A struck line shows the right word beside the wrong one.",
             "width": 1080,
             "height": 820
@@ -802,7 +802,7 @@
         "screenshots": [
           {
             "src": "/assets/screenshots/games-bookmoth.png",
-            "alt": "A moth beside a line about anaphase with a word missing, five word slips below and the three tools",
+            "alt": "A moth at a lamp-lit desk. Beside it one line is mended and one still misses a word, with five word slips and the three tools below",
             "caption": "The slips carry numbers, so you can play with the keyboard.",
             "width": 1080,
             "height": 820
@@ -818,17 +818,19 @@
         ],
         "bullets": [
           "Move with the pointer, by dragging, or with the arrow keys. Flight settings also offers a twin-stick and a thrust mode.",
-          "Space uses your bomb, P pauses and Escape lands.",
+          "Space uses your bomb, P pauses and Escape lands. The button at the foot of the screen carries the name of the bomb you chose. It is Eureka until you choose another.",
           "On a touch screen, drag to fly. A second finger aims, and a tap with two fingers uses the bomb.",
-          "A flight may stop once and ask you to explain something in a sentence of your own. You can skip it.",
+          "A flight may stop once and ask you to explain something in a sentence of your own. There is no clock on it, and you can skip it.",
+          "When your last heart goes, Second Wind asks one question from the lesson. Answer it right and the robot is back with two hearts. This happens once in a flight.",
+          "Flight settings holds the weapon, the companion and the bomb, the controls, the artwork and the sound.",
           "Calm effects makes the flight quieter to look at. It is always on when you have asked for reduced motion or turned visual effects off."
         ],
         "screenshots": [
           {
             "src": "/assets/screenshots/games-recess.png",
-            "alt": "The robot flying over a chat towards a gate that asks which idea produces two identical daughter cells",
+            "alt": "The robot flying over a chat towards four gates that carry the answers to a question about daughter cells",
             "caption": "The conversation stays in view under the flight.",
-            "width": 1180,
+            "width": 1280,
             "height": 860
           }
         ]
@@ -843,7 +845,7 @@
         "screenshots": [
           {
             "src": "/assets/screenshots/games-results.png",
-            "alt": "The results of a Bookmoth round with six of seven right first time and the missed line below",
+            "alt": "The results of a Bookmoth round with five of six right first time and the missed line below",
             "caption": "Leaving early keeps what you answered.",
             "width": 900,
             "height": 640
