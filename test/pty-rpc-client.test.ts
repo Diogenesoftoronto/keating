@@ -90,6 +90,29 @@ describe("KeatingPtyRpcClient", () => {
     await client.stop();
   });
 
+  test("a request Pi refuses fails the call that made it, whether or not data was expected back", async () => {
+    const harness = fakePtyHarness();
+    const client = new KeatingPtyRpcClient({
+      cliPath: "/tmp/pi-rpc-entry.js",
+      relayPath: "/tmp/pi-pty-relay.js",
+      cwd: "/tmp",
+      spawnTransport: harness.spawnTransport as never,
+    });
+    await client.start();
+    const refuse = (error?: string) => harness.emitData({ type: "response", id: harness.writes.at(-1)!.id, success: false, ...(error ? { error } : {}) });
+
+    const prompt = client.prompt("Why is the night sky dark?");
+    refuse("No API key found for openai.");
+    await expect(prompt).rejects.toThrow("No API key found for openai.");
+    const model = client.setModel("openai", "gpt-x");
+    refuse();
+    await expect(model).rejects.toThrow("Pi RPC request failed.");
+    const accepted = client.prompt("And at noon?");
+    harness.emitData({ type: "response", id: harness.writes.at(-1)!.id, success: true });
+    await accepted;
+    await client.stop();
+  });
+
   test("restarts the RPC process on the same session and preserves event listeners", async () => {
     const harness = fakePtyHarness();
     const client = new KeatingPtyRpcClient({
