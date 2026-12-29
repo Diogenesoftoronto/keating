@@ -46,7 +46,7 @@ export function withStopRead(progress: CodebaseProgress, stopId: string, now: nu
 }
 
 /** Records an answer and schedules the question again. `credit` is 0 to 1; only full credit without help counts as right. */
-export function withAnswer(progress: CodebaseProgress, question: CodebaseQuestion, credit: number, now: number, helped = false): CodebaseProgress {
+export function withAnswer(progress: CodebaseProgress, question: Omit<CodebaseQuestion, "question">, credit: number, now: number, helped = false): CodebaseProgress {
 	const before = progress.questions[question.id];
 	const right = credit >= 1 && !helped;
 	// A hard question answered cold can wait longer than an easy one. One answered with help comes back sooner.

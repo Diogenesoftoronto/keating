@@ -3,22 +3,30 @@
  * these; they hold every rule about status, logging and evidence so the UI
  * cannot record something the contract does not allow.
  */
+import { gradeQuestionResponse, responseHasAnswer, type UiDocumentNode, type UiQuestionGroupResponse } from "@keating/learner-contracts";
+import { recallOpensAt, type Help } from "../../../../shared/evidence";
+import { answerText } from "../codebase/grade";
+import type { Complete, OpenSource } from "./agent";
 import {
 	COURSE_LIMITS,
 	CourseValidationError,
-	completionCondition,
 	courseProgress,
 	createCourse,
 	evidenceKindFor,
 	reviseCourse,
 	type ActivityMaterial,
+	type BankEntry,
+	type CourseActivity,
 	type CourseDraftInput,
 	type CourseEvidence,
 	type CourseSource,
+	type MaterialQuestion,
 	type SelfPacedCourse,
+	type Verdict,
 } from "./contract";
-import { draftCoursePlan, gradeAnswer, type Complete } from "./agent";
 import { enqueueCoursePreparation } from "./jobs";
+import { creditOf, readAnswer, remember, type Remember, type Reviewer } from "./marking";
+import { isKeyed, verdictOf, type Outcome } from "./questions";
 import type { SelfPacedStore } from "./store";
 
 const newId = (prefix: string, now: number) => `${prefix}-${now.toString(36)}-${Math.random().toString(36).slice(2, 8)}`;
@@ -28,10 +36,10 @@ export async function proposeCourse(
 	store: SelfPacedStore,
 	input: { source: CourseSource; goal: string; background: string },
 	complete: Complete,
-	options: { now?: number; signal?: AbortSignal } = {},
+	options: { now?: number; signal?: AbortSignal; open?: OpenSource } = {},
 ): Promise<SelfPacedCourse> {
 	const now = options.now ?? Date.now();
-	const { draft, tokens } = await draftCoursePlan(input, complete, { now, signal: options.signal });
+	const { draft, tokens } = await (await import("./agent")).draftCoursePlan(input, complete, { ...options, now });
 	const course = createCourse(draft, input.source, { id: newId("course", now), now, by: "agent" });
 	// Drafting the plan is the first spend against the course's budget.
 	const saved = { ...course, budget: { ...course.budget, usedTokens: tokens } };
@@ -93,7 +101,11 @@ export async function raiseCourseBudget(store: SelfPacedStore, courseId: string,
 	return next;
 }
 
-/** Marks a Learn activity read. This is exposure, and is recorded as nothing more. */
+/**
+ * The explanation of an activity was read. This is exposure, and is recorded as
+ * nothing more. For an activity that asks what the learner remembers or can do
+ * alone, it also says that they saw the notes.
+ */
 export async function recordRead(store: SelfPacedStore, courseId: string, activityId: string, now = Date.now()): Promise<CourseEvidence> {
 	const evidence: CourseEvidence = { id: newId("ev", now), courseId, activityId, kind: "exposure", at: now };
 	await store.addEvidence(evidence);
@@ -101,62 +113,128 @@ export async function recordRead(store: SelfPacedStore, courseId: string, activi
 	return evidence;
 }
 
-/**
- * Saves the learner's answer, then marks it. The answer is stored before the
- * model is called, so a failed or interrupted marking never loses it.
- */
-export async function submitAnswer(
-	store: SelfPacedStore,
-	input: { courseId: string; activityId: string; questionId: string; answer: string; help: { hintShown: boolean; materialVisible: boolean } },
-	material: ActivityMaterial,
-	complete: Complete,
-	options: { now?: number; signal?: AbortSignal; onSaved?: () => void } = {},
-): Promise<CourseEvidence> {
-	const now = options.now ?? Date.now();
-	const course = await store.getCourse(input.courseId);
-	const activity = course?.activities.find((candidate) => candidate.id === input.activityId);
-	const question = material.questions.find((candidate) => candidate.id === input.questionId);
-	if (!course || !activity || !question) throw new CourseValidationError("That question is no longer part of this course.");
-	const answer = input.answer.trim().slice(0, COURSE_LIMITS.answer);
-	if (!answer) throw new CourseValidationError("Write an answer first.");
-	const state = courseProgress(course, await store.listEvidence(course.id), now).find((item) => item.activity.id === activity.id)?.state;
-	if (state === "locked" || state === "waiting") throw new CourseValidationError("This activity is not open yet.");
+/** Whether something was on screen so lately that giving it back shows nothing about memory. */
+const isFresh = (at: number, now: number): boolean => now < recallOpensAt(at);
 
-	const pending: CourseEvidence = {
-		id: newId("ev", now), courseId: course.id, activityId: activity.id,
-		kind: evidenceKindFor(activity.kind, input.help), at: now,
-		questionId: question.id, answer, help: input.help,
+/** Whether the notes of an activity were seen so lately that an answer from memory is not one. Practice may be done right after reading. */
+export const hasFreshNotes = (activity: CourseActivity, evidence: readonly CourseEvidence[], now: number): boolean =>
+	(activity.kind === "recall" || activity.kind === "transfer") && evidence.some((item) => item.activityId === activity.id && item.kind === "exposure" && !item.questionId && isFresh(item.at, now));
+
+/** Whether a question was answered, and its answer shown, so lately that answering it again says little. */
+export const isAnswerFresh = (questionId: string, evidence: readonly CourseEvidence[], now: number): boolean => evidence.some((item) => item.questionId === questionId && isFresh(item.at, now));
+
+export interface AnswerInput {
+	courseId: string;
+	activityId: string;
+	help: Help;
+}
+
+export interface AnswerOptions {
+	now?: number;
+	signal?: AbortSignal;
+	/** The answer is on this device. What comes after may still fail. */
+	onSaved?: () => void;
+	/** Reads an answer in words. */
+	review?: Reviewer;
+	/** Adds the answer to what Keating knows about the learner. */
+	remember?: Remember;
+}
+
+/** The activity an answer is for, as long as it is open. */
+async function openActivity(store: SelfPacedStore, { courseId, activityId }: AnswerInput, now: number) {
+	const course = await store.getCourse(courseId);
+	const activity = course?.activities.find((candidate) => candidate.id === activityId);
+	if (!course || !activity) throw new CourseValidationError("That activity is no longer part of this course.");
+	const evidence = await store.listEvidence(course.id);
+	const state = courseProgress(course, evidence, now).find((item) => item.activity.id === activity.id)?.state;
+	if (state === "locked" || state === "waiting") throw new CourseValidationError("This activity is not open yet.");
+	return { course, activity, evidence };
+}
+
+/** What Keating knows about the learner is a second home: an answer that does not get there is still in the course. */
+async function pass(course: SelfPacedCourse, evidence: CourseEvidence, credit: number | undefined, options: AnswerOptions, about?: BankEntry): Promise<void> {
+	await (options.remember ?? remember)(course, evidence, credit, about).catch(() => undefined);
+}
+
+/**
+ * Saves an answer, then settles it: at once when the question has a key, else
+ * by the judge. It is stored before the judge is asked, so a reading that fails
+ * or is interrupted never loses it.
+ */
+export async function submitAnswer(store: SelfPacedStore, input: AnswerInput & { response: UiQuestionGroupResponse }, material: ActivityMaterial, options: AnswerOptions = {}): Promise<CourseEvidence> {
+	const now = options.now ?? Date.now();
+	const response = input.response.type === "text" ? { ...input.response, answer: input.response.answer.trim().slice(0, COURSE_LIMITS.answer) } : input.response;
+	const question = material.questions.find((candidate) => candidate.id === response.questionId);
+	if (!question) throw new CourseValidationError("That question is no longer part of this course.");
+	if (!responseHasAnswer(response)) throw new CourseValidationError("Write an answer first.");
+	const { course, activity, evidence } = await openActivity(store, input, now);
+	const help = { ...input.help, materialVisible: input.help.materialVisible || hasFreshNotes(activity, evidence, now) || isAnswerFresh(question.id, evidence, now) };
+	const credit = isKeyed(question) ? gradeQuestionResponse(question, response) : undefined;
+	const saved: CourseEvidence = {
+		id: newId("ev", now), courseId: course.id, activityId: activity.id, kind: evidenceKindFor(activity.kind, help), at: now,
+		questionId: question.id, prompt: question.prompt, answer: answerText(question, response), response, help,
+		...(credit === undefined ? {} : { verdict: verdictOf(credit), by: "key" as const }),
 	};
-	await store.addEvidence(pending);
+	await store.addEvidence(saved);
 	options.onSaved?.();
-	return markAnswer(store, pending, question, complete, options);
+	await pass(course, saved, credit, options, question.about);
+	if (credit === undefined) return reviewAnswer(store, saved, question, options);
+	await finishIfComplete(store, course.id, now);
+	return saved;
+}
+
+/** Has the judge read an answer that is already saved. It can be asked again after it failed, and nobody has to type the answer twice. */
+export async function reviewAnswer(store: SelfPacedStore, evidence: CourseEvidence, question: MaterialQuestion, options: AnswerOptions = {}): Promise<CourseEvidence> {
+	const judgement = await (options.review ?? readAnswer)({ id: evidence.id, question: question.prompt, learnerAnswer: evidence.answer ?? "", ...(question.rubric ? { rubric: question.rubric } : {}) }, options.signal);
+	if (!judgement) return evidence;
+	const credit = creditOf(judgement);
+	return settle(store, { ...evidence, prompt: question.prompt, judgement, ...(credit === undefined ? {} : { verdict: verdictOf(credit), by: "model" as const }) }, credit, options);
+}
+
+/**
+ * The learner held an answer against what a good one contains. Their own
+ * opinion of it is worth having and proves nothing, so it is help at most.
+ */
+export function compareAnswer(store: SelfPacedStore, evidence: CourseEvidence, verdict: Verdict, options: AnswerOptions = {}): Promise<CourseEvidence> {
+	return settle(store, { ...evidence, verdict, by: "learner", kind: evidence.kind === "exposure" ? "exposure" : "assisted" }, undefined, options);
+}
+
+async function settle(store: SelfPacedStore, evidence: CourseEvidence, credit: number | undefined, options: AnswerOptions): Promise<CourseEvidence> {
+	await store.addEvidence(evidence);
+	const course = await store.getCourse(evidence.courseId);
+	if (course) await pass(course, evidence, credit, options);
+	await finishIfComplete(store, evidence.courseId, options.now ?? Date.now());
+	return evidence;
+}
+
+/** Exercises that say whether the work is right and never how it is done, so the next attempt is as good as the first. */
+const KEEPS_ITS_ANSWER: ReadonlySet<UiDocumentNode["type"]> = new Set(["coding-challenge", "lab"]);
+
+/** Records what was done with an exercise. One with tests or a key settles itself; anything else is kept as work. */
+export async function recordOutcome(store: SelfPacedStore, input: AnswerInput & { outcome: Outcome }, node: UiDocumentNode, options: AnswerOptions = {}): Promise<CourseEvidence> {
+	const now = options.now ?? Date.now();
+	const { course, activity, evidence } = await openActivity(store, input, now);
+	const { answer, credit } = input.outcome;
+	const help = { ...input.help, materialVisible: input.help.materialVisible || hasFreshNotes(activity, evidence, now) || (!KEEPS_ITS_ANSWER.has(node.type) && isAnswerFresh(node.id, evidence, now)) };
+	const saved: CourseEvidence = {
+		id: newId("ev", now), courseId: course.id, activityId: activity.id, kind: evidenceKindFor(activity.kind, help), at: now, questionId: node.id,
+		prompt: "title" in node && node.title ? node.title : activity.title, answer: answer.slice(0, COURSE_LIMITS.answer), help,
+		...(credit === undefined ? {} : { verdict: verdictOf(credit), by: "key" as const }),
+	};
+	await store.addEvidence(saved);
+	options.onSaved?.();
+	await pass(course, saved, credit, options);
+	await finishIfComplete(store, course.id, now);
+	return saved;
 }
 
 /**
  * What the answer field holds once a submit settles. It empties only when the answer was saved
- * (marked or not: the saved attempt keeps the text) and the learner has not typed since submitting.
- * Text typed while the answer was being marked stays, and so does an answer that was not saved.
+ * (read or not: the saved attempt keeps the text) and the learner has not typed since submitting.
+ * Text typed while the answer was being read stays, and so does an answer that was not saved.
  */
 export function answerFieldAfterSubmit(submitted: string, current: string, saved: boolean): string {
 	return saved && current === submitted ? "" : current;
-}
-
-/** Marks (or re-marks) a saved answer. Used after a marking failure, without asking the learner to retype. */
-export async function markAnswer(
-	store: SelfPacedStore,
-	evidence: CourseEvidence,
-	question: ActivityMaterial["questions"][number],
-	complete: Complete,
-	options: { now?: number; signal?: AbortSignal } = {},
-): Promise<CourseEvidence> {
-	const now = options.now ?? Date.now();
-	const { verdict, feedback, tokens } = await gradeAnswer(question, evidence.answer ?? "", complete, { now, signal: options.signal });
-	const marked: CourseEvidence = { ...evidence, verdict, feedback };
-	await store.addEvidence(marked);
-	const course = await store.getCourse(evidence.courseId);
-	if (course) await store.putCourse({ ...course, budget: { ...course.budget, usedTokens: course.budget.usedTokens + tokens } });
-	await finishIfComplete(store, evidence.courseId, now);
-	return marked;
 }
 
 async function finishIfComplete(store: SelfPacedStore, courseId: string, now: number): Promise<void> {
@@ -167,5 +245,3 @@ async function finishIfComplete(store: SelfPacedStore, courseId: string, now: nu
 		await store.putCourse(reviseCourse(course, { status: "completed" }, { by: "learner", summary: "Final task completed.", now }));
 	}
 }
-
-export { completionCondition };

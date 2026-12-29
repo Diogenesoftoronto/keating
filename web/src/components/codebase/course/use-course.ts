@@ -6,6 +6,7 @@ import { courseStanding, emptyCourse, withFinish, withPlace, type CourseRecord }
 import { explainFailure, makeCourse } from "../../../keating/codebase/library";
 import type { CodebaseProgress } from "../../../keating/codebase/progress";
 import { snapshotId, type SavedCodebase } from "../../../keating/codebase/store";
+import { courseAddress } from "./course-address";
 import { useClock, type CourseStudy, type CourseTarget } from "./study";
 
 export type CourseState =
@@ -44,11 +45,6 @@ export interface StudySource {
 	/** Whether the course is the view on screen. */
 	isOpen: boolean;
 	go(search: CodebaseSearch, replace?: boolean): void;
-}
-
-/** The part of an address that says where in the course one is. */
-export function courseAddress({ unit, lesson, step, check }: CourseTarget): CodebaseSearch {
-	return { view: "course", ...(unit ? { unit } : {}), ...(lesson ? { lesson } : {}), ...(step ? { step } : {}), ...(check ? { check } : {}) };
 }
 
 /** Where the learner is in the course, what they have shown, and how to move on. Undefined until there is a course. */
