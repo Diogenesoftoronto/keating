@@ -1,11 +1,11 @@
 /** Two tabs, or two tools of one turn, can save at the same moment. Neither may undo the other. */
 import { beforeEach, expect, test } from "bun:test";
-import { IDBFactory } from "fake-indexeddb";
+import { IDBFactory, IDBObjectStore } from "fake-indexeddb";
 import { buildGoal } from "../keating/goals";
 import { initialSrsState } from "../keating/srs";
 import { KeatingStorage } from "../keating/storage";
 
-beforeEach(() => { (globalThis as unknown as { indexedDB: IDBFactory }).indexedDB = new IDBFactory(); });
+beforeEach(() => { Object.defineProperty(globalThis, "indexedDB", { configurable: true, writable: true, value: new IDBFactory() }); });
 
 const belief = (value: string) => ({ category: "interest" as const, value, source: "explicit" as const, evidence: `I like ${value}.` });
 const priority = { targetId: "ratios", targetType: "topic" as const, priority: "focus" as const };
@@ -123,4 +123,27 @@ test("importing a file adds to what this browser knows about the learner", async
 
 	await here.importPortableData(file);
 	expect(await here.getLearnerState()).toEqual(state);
+});
+
+test("a save the browser takes back is not reported as saved", async () => {
+	const storage = new KeatingStorage();
+	const goal = await storage.saveGoal(buildGoal({ title: "Learn tides", steps: [{ title: "Read" }] }));
+	const { put, delete: remove } = IDBObjectStore.prototype;
+	// A full disk fails the commit, after the write itself has gone through.
+	const takenBack = <T extends (...args: never[]) => IDBRequest>(write: T) => function (this: IDBObjectStore, ...args: Parameters<T>) {
+		const request = write.apply(this, args);
+		request.addEventListener("success", () => this.transaction.abort());
+		return request;
+	};
+	Object.assign(IDBObjectStore.prototype, { put: takenBack(put), delete: takenBack(remove) });
+	try {
+		await expect(storage.recordFeedback("tides", "thumbs-up")).rejects.toThrow();
+		await expect(storage.recordQuestionCheck({ topic: "tides", question: "Why?", answer: "The moon", score: 1, grading: "auto" })).rejects.toThrow();
+		await expect(storage.saveDeck(deckOf(card("one")))).rejects.toThrow();
+		await expect(storage.deleteGoal(goal.id)).rejects.toThrow();
+	} finally {
+		Object.assign(IDBObjectStore.prototype, { put, delete: remove });
+	}
+	expect(await storage.getFeedback()).toEqual([]);
+	expect(await storage.getGoals()).toHaveLength(1);
 });
