@@ -3,8 +3,11 @@
 namespace keating
 
 const APP_ID: str = "help.keating.desktop"
-/// Where the screens come from when the learner's desktop does not say whether it is dark.
-const FONTS: [str; 2] = ["jetbrains-mono-regular.ttf", "space-mono-regular.ttf"]
+/// Keating's typefaces, which come with the app. Everything else is written in the system's own.
+const FONTS: [str; 7] = [
+    "KeatingBroadside-Regular.ttf", "KeatingMargin-Regular.ttf", "JetBrainsMono-Regular.ttf", "JetBrainsMono-Medium.ttf", "JetBrainsMono-SemiBold.ttf",
+    "JetBrainsMono-Bold.ttf", "SpaceMono-Regular.ttf",
+]
 /// Requests for the workspace's files that are looked at side by side.
 const FILE_TASKS: u64 = 2
 
@@ -129,6 +132,10 @@ priv fn run() needs { std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.Net, std
                     .Focus { key } => {
                         let part = painter.find(key)
                         if part != 0 { Window.focus(part) }
+                    },
+                    .Reveal { key } => {
+                        let part = painter.find(key)
+                        if part != 0 { Window.reveal(part) }
                     },
                     .Colours => Window.colours(app.colours()),
                     .FullScreen { on } => Window.full_screen(on),

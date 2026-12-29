@@ -96,8 +96,7 @@ priv fn receive(ask: Asking, news: std.sync.Channel<News>) -> (Draft, Ending, st
                 .End => break,
             }
         }
-        // The last line may come without an end.
-        draft.take(ask.model.dialect, "\n", mut rest)
+        draft.finish(ask.model.dialect, mut rest)
         return if status != 200 { (draft, .Failed, refusal_words(ask.provider, ask.model.name, status, std.text.from_utf8_lossy(refused.view_of()))) } else { (draft, draft.ending(), draft.problem()) }
     } catch { problem => problem }
     (draft, if trouble == .Stopped { .Stopped } else { .Failed }, trouble.words(ask.provider))

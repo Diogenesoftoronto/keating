@@ -265,7 +265,7 @@ priv fn table(mut inlines: md.Inlines, source: [u8], layout: md.TableLayout, col
             cells.push(cell(mut inlines, bytes, "cell", side_of(head[i].align), sums))
         }
     }
-    Part { kind: .Sideways, parts: [Part { kind: .Table, columns: head.len().to_u32(), parts: cells }] }
+    Part { kind: .Sideways, parts: [Part { kind: .Table, look: "table", columns: head.len().to_u32(), parts: cells }] }
 }
 
 priv fn cell(mut inlines: md.Inlines, source: [u8], look: str, side: Stand, sums: Vec<(str, bool)>) -> Part {

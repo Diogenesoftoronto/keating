@@ -75,20 +75,6 @@ const ELSEWHERE: [str; 38] = [
     "PlanTimeline", "EvidenceBoard", "Anatomy3D", "PharmLab", "MethodsLab", "PhysicsLab", "Film", "Game",
 ]
 
-priv fn is_source_space(byte: u8) -> bool { byte == ' ' || (byte >= 9 && byte <= 13) }
-
-/// The length of the space at `at` that JavaScript calls one, 0 when there is none.
-priv fn space_len(bytes: [u8], at: u64) -> u64 {
-    let byte = bytes[at]
-    if byte < 0x80 { return if is_source_space(byte) { 1 } else { 0 } }
-    if byte == 0xc2 && at + 1 < bytes.len() && bytes[at + 1] == 0xa0 { return 2 }
-    if at + 2 >= bytes.len() { return 0 }
-    let (second, third) = (bytes[at + 1], bytes[at + 2])
-    let wide = (byte == 0xe1 && second == 0x9a && third == 0x80) || (byte == 0xe3 && second == 0x80 && third == 0x80) || (byte == 0xef && second == 0xbb && third == 0xbf)
-        || (byte == 0xe2 && second == 0x80 && ((third >= 0x80 && third <= 0x8a) || third == 0xa8 || third == 0xa9 || third == 0xaf)) || (byte == 0xe2 && second == 0x81 && third == 0x9f)
-    if wide { 3 } else { 0 }
-}
-
 priv fn SourceReader.done(r: SourceReader) -> bool { r.at >= r.source.len() }
 
 priv fn SourceReader.peek(r: SourceReader) -> u8 { if r.done() { 0 } else { r.source.byte(r.at) } }

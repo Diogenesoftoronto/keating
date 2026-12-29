@@ -346,13 +346,23 @@ pub fn button(words: str, look: str, move wish: Wish) -> Part {
 }
 
 /// A button with a drawing. `name` is what a screen reader says and what stands beside the pointer.
-pub fn icon_button(shape: Shape, name: str, look: str, move wish: Wish) -> Part {
-    Part { kind: .Button, look: look.clone(), name: name.clone(), hint: name.clone(), wish, parts: [icon(shape, 16)] }
+pub fn icon_button(glyph: Glyph, name: str, look: str, move wish: Wish) -> Part {
+    Part { kind: .Button, look: look.clone(), name: name.clone(), hint: name.clone(), wish, parts: [icon(glyph, 16)] }
 }
 
-pub fn icon(shape: Shape, size: u32) -> Part {
-    Part { kind: .Icon, shapes: shape.path(), width: size, height: size, across: .Centre, down: .Centre }
+/// A button with a drawing and words.
+pub fn labelled_button(glyph: Glyph, words: str, look: str, move wish: Wish) -> Part {
+    let inside = row("gap6", [icon(glyph, 15), Part { kind: .Text, words: words.clone(), lines: 1, down: .Centre }])
+    Part { kind: .Button, look: look.clone(), name: words.clone(), wish, parts: [Part { across: .Centre, down: .Centre, ..inside }] }
 }
+
+/// A drawing. Its accent lights up when the button around it is pointed at or chosen.
+pub fn icon(glyph: Glyph, size: u32) -> Part {
+    let (ink, accent) = glyph.drawing()
+    Part { kind: .Pile, across: .Centre, down: .Centre, parts: [layer(ink, "", size), layer(accent, "lit", size)] }
+}
+
+priv fn layer(shapes: str, look: str, size: u32) -> Part { Part { kind: .Icon, shapes: shapes.clone(), look: look.clone(), width: size, height: size } }
 
 /// A small button that is one of several choices.
 pub fn chip(words: str, chosen: bool, move wish: Wish) -> Part {
@@ -361,32 +371,3 @@ pub fn chip(words: str, chosen: bool, move wish: Wish) -> Part {
 
 /// Empty space that takes the width that is left.
 pub fn space() -> Part { Part { kind: .Row, grows: .Wide } }
-
-/// The app's drawings, as lines in a square of 24.
-@derive(Copy, Eq, Show)
-pub enum Shape { Up, Stop, Plus, Gear, Bin, Pencil, Back, Next, Check, Cross, Copy, Book, Folder, File, Search, Paper, Map, Flag, Sink, Again }
-
-pub fn Shape.path(s: Shape) -> str {
-    match s {
-        .Up => "M12 19V5M5 12l7-7 7 7",
-        .Stop => "M7 7h10v10H7z",
-        .Plus => "M12 5v14M5 12h14",
-        .Gear => "M12 9a3 3 0 1 0 0 6 3 3 0 0 0 0-6zM12 3v3M12 18v3M3 12h3M18 12h3M5.6 5.6l2.2 2.2M16.2 16.2l2.2 2.2M5.6 18.4l2.2-2.2M16.2 7.8l2.2-2.2",
-        .Bin => "M4 7h16M10 11v6M14 11v6M6 7l1 13h10l1-13M9 7V4h6v3",
-        .Pencil => "M4 20l1-4L16 5l3 3L8 19l-4 1zM14 7l3 3",
-        .Back => "M19 12H5M12 19l-7-7 7-7",
-        .Next => "M5 12h14M12 5l7 7-7 7",
-        .Check => "M5 13l4 4L19 7",
-        .Cross => "M6 6l12 12M18 6L6 18",
-        .Copy => "M9 9h11v11H9zM5 15H4V4h11v1",
-        .Book => "M4 5a2 2 0 0 1 2-2h14v16H6a2 2 0 0 0-2 2zM4 21a2 2 0 0 0 2 0h14v-2",
-        .Folder => "M3 6h6l2 2h10v11H3z",
-        .File => "M6 3h8l4 4v14H6zM14 3v4h4",
-        .Search => "M11 4a7 7 0 1 0 0 14 7 7 0 0 0 0-14zM16 16l5 5",
-        .Paper => "M6 3h12v18H6zM9 8h6M9 12h6M9 16h4",
-        .Map => "M9 4L3 6v14l6-2 6 2 6-2V4l-6 2zM9 4v14M15 6v14",
-        .Flag => "M5 21V4M5 5h11l-2 4 2 4H5",
-        .Sink => "M12 5v14M5 12l7 7 7-7",
-        .Again => "M4 12a8 8 0 1 0 3-6.2M4 4v4h4",
-    }
-}

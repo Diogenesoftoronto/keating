@@ -112,18 +112,25 @@ pub fn document_header(header: Option<str>, scope: str, at: u64) -> DocumentHead
     let retention = "ephemeral"
     let revision: u64 = 0
     let words = header.clone() ?? ""
-    for token in words.split_whitespace() {
+    for token in js_words(words) {
         let .Some(sign) = (try token.find("=")).ok() else { continue }
         let value = token[sign + 1..].clone()
         match token[..sign] {
             "id" => { declared = if is_document_id(value) { value } else { "" } },
             "lifecycle" => { retention = if one_of(value, ["resumable", "workspace"]) { value } else { "ephemeral" } },
-            "revision" => { revision = if value.len() <= 15 { std.num.parse_u64(value) ?? 0 } else { 0 } },
+            "revision" => { revision = safe_number(value) },
             _ => {},
         }
     }
     let id = if declared.is_empty() { "openui-${short_hash("$scope:$words:$at")}" } else { cut_to("openui-${short_hash("$scope:$at")}-$declared", MAX_CONTRACT_ID) }
     DocumentHeader { id, revision, retention }
+}
+
+/// A number that JavaScript can hold exactly, 0 for anything else.
+priv fn safe_number(text: str) -> u64 {
+    if text.len() > 16 || !std.bytes.of_str(text).all({ byte => std.text.is_ascii_digit(byte) }) { return 0 }
+    let number = std.num.parse_u64(text) ?? 0
+    if number > 9_007_199_254_740_991 { 0 } else { number }
 }
 
 const DOCUMENT_FENCES: [str; 5] = ["openui", "openui-lang", "keating-ui", "ui-document", "openui-json"]
@@ -174,7 +181,7 @@ priv fn closing_fence(text: str, body: u64) -> Option<(u64, u64)> {
             while end < bytes.len() && bytes[end] == '`' { end += 1 }
             if end - mark >= 3 {
                 while end < bytes.len() && (bytes[end] == ' ' || bytes[end] == '\t') { end += 1 }
-                if end < bytes.len() && bytes[end] == '\r' { end += 1 }
+                if end + 1 < bytes.len() && bytes[end] == '\r' && bytes[end + 1] == '\n' { end += 1 }
                 if end >= bytes.len() || bytes[end] == '\n' { return .Some((if at == body { at } else { at - 1 }, std.num.min(end + 1, bytes.len()))) }
             }
         }
@@ -219,7 +226,7 @@ pub fn cut_reply(text: str, scope: str) -> Vec<Cut> {
         let closing = closing_fence(text, fence.body)
         let (end, next) = closing ?? (text.len(), text.len())
         let source = text[fence.body..std.num.max(end, fence.body)].clone()
-        let is_json = source.trim_start().starts_with("{") || (fence.name != "openui" && fence.name != "openui-lang")
+        let is_json = js_trim(source).starts_with("{") || (fence.name != "openui" && fence.name != "openui-lang")
         let header = document_header(fence.header, scope, js_len(text[..fence.start]))
         all.push(.Card { block: Block { header, source, is_json, whole: closing.is_some() } })
         from = next

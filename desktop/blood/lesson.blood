@@ -71,17 +71,23 @@ pub fn learner_message(text: str, at: u64) -> Message {
     read_message(std.json.Value.parse("{\"role\":\"user\",\"content\":[{\"type\":\"text\",\"text\":${json_text(text)}}],\"timestamp\":$at}") ?? .Null)
 }
 
+/// What stands between the tags of a card's message. `.None` when it is none.
+priv fn between_tags(text: str) -> Option<str> {
+    let inner = js_trim(text)
+    let end = "</$RESPONSE_TAG>"
+    if !inner.starts_with("<$RESPONSE_TAG") || !inner.ends_with(end) { return .None }
+    let start = (try inner.find(">")).ok()?
+    let version = inner[RESPONSE_TAG.len() + 1..start].clone()
+    if start + 1 > inner.len() - end.len() || !(version.is_empty() || (space_len(version, 0) > 0 && js_trim(version).replace("'", "\"") == "version=\"1\"")) { return .None }
+    .Some(js_trim(inner[start + 1..inner.len() - end.len()]))
+}
+
 /// Reads what a learner sent from a card. `.None` for words they wrote themselves.
 pub fn read_submission(text: str) -> Option<Submission> {
-    let inner = text.trim()
-    if !inner.starts_with("<$RESPONSE_TAG") || !inner.ends_with("</$RESPONSE_TAG>") { return .None }
-    let start = (try inner.find(">")).ok()? + 1
-    let end = inner.len() - "</$RESPONSE_TAG>".len()
-    if end < start { return .None }
-    let whole = (try std.json.Value.parse(inner[start..end].trim())).ok()?
+    let whole = (try std.json.Value.parse(between_tags(text)?)).ok()?
     let review = field_of(whole, "review")
+    if number_at(whole, "version") != 1.0 || !one_of(text_at(whole, "kind"), ["question", "openui-action"]) || !field_of(review, "title").is_str() || !field_of(review, "items").is_array() { return .None }
     let title = text_at(review, "title")
-    if title.is_empty() { return .None }
     let action = field_of(field_of(whole, "payload"), "action")
     let answers: std.Map<str, std.json.Value> = std.Map.new()
     for name in ["responses", "answers"] {
@@ -91,18 +97,47 @@ pub fn read_submission(text: str) -> Option<Submission> {
         }
     }
     .Some(Submission {
-        title, summary: text_at(review, "summary"), items: each_at(review, "items", { one => (text_at(one, "label"), text_at(one, "value")) }),
+        title, summary: text_at(review, "summary"), items: each_at(review, "items", { one => (js_string(one.get_view("label")), js_string(one.get_view("value"))) }),
         document: text_at(action, "documentId"), node: text_at(action, "nodeId"), answers, result: text_at(action, "resultId"),
     })
 }
 
+/// What a card sent, in words that anybody can read.
+priv fn Submission.readable(s: Submission) -> str {
+    let all: Vec<str> = []
+    if !s.title.is_empty() { all.push(s.title.clone()) }
+    if !s.summary.is_empty() { all.push(s.summary.clone()) }
+    for (label_, value) in s.items { all.push("$label_: $value") }
+    std.text.join(all, "\n")
+}
+
+/// The web app marks replies that nobody could check. The mark is for a program, not for a reader.
+const UNVERIFIED: str = "<!--keating:review=unverified-->"
+const WITHHELD: str = "<!--keating:review=withheld-->"
+
+pub fn without_notice(text: str) -> str {
+    let clean = text.clone()
+    for notice in [UNVERIFIED, WITHHELD] {
+        if clean.starts_with(notice) {
+            clean = clean[notice.len()..].clone()
+            if clean.starts_with("\n") { clean = clean[1..].clone() }
+            break
+        }
+    }
+    let .Some(at) = (try clean.find("\n$UNVERIFIED")).ok() else { return clean }
+    let rest = clean[at + 1 + UNVERIFIED.len()..].clone()
+    "${clean[..at]}\n${if rest.starts_with("\n") { rest[1..].clone() } else { rest }}"
+}
+
 /// A message in words that anybody can read, as the list of lessons and the search use them.
 pub fn Message.readable(m: Message) -> str {
-    let .Some(done) = m.done else { return m.text.clone() }
-    let all: Vec<str> = [done.title.clone()]
-    if !done.summary.is_empty() { all.push(done.summary.clone()) }
-    for (label_, value) in done.items { all.push("$label_: $value") }
-    std.text.join(all, "\n")
+    let all: Vec<str> = []
+    for part in parts_of(std.json.Value.parse(m.raw) ?? .Null) {
+        if text_at(part, "type") != "text" || !field_of(part, "text").is_str() { continue }
+        let words = without_notice(text_at(part, "text"))
+        all.push(if read_submission(words) is .Some(done) { done.readable() } else { words })
+    }
+    std.text.join(all, " ")
 }
 
 /// Milliseconds since 1970 as every Keating app writes a time.
@@ -162,7 +197,7 @@ priv fn js_cut(text: str, limit: u64) -> str {
 /// Adds a message. The first words of the learner name a lesson that has no name.
 pub fn Lesson.add(mut l: Lesson, move message: Message) {
     if l.title == UNTITLED && message.from == .Learner {
-        let words = std.text.join(message.readable().split_whitespace(), " ")
+        let words = std.text.join(js_words(message.readable()), " ")
         if !words.is_empty() { l.title = js_cut(words, MAX_TITLE) }
     }
     l.changed = iso_time(std.num.max(message.at, 1))
@@ -211,7 +246,6 @@ priv fn Lesson.usage(l: Lesson) -> str {
     let sums = [0.0f64 for _ in names]
     let costs = [0.0f64 for _ in prices]
     for message in l.messages {
-        if message.from != .Tutor { continue }
         let usage = field_of(std.json.Value.parse(message.raw) ?? .Null, "usage")
         let cost = field_of(usage, "cost")
         for i in 0..names.len() {

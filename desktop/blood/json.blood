@@ -90,6 +90,72 @@ pub fn json_texts(texts: Vec<str>) -> str { json_list([json_text(text) for text 
 pub fn number_text(number: f64) -> str {
     if number == number.trunc() && number.abs() < 1e15 { return "${number.to_i64()}" }
     let out = ""
-    std.text.push_f64_shortest_compact(mut out, number)
+    // Very small and very large numbers have an exponent there.
+    if number.abs() < 0.000001 || number.abs() >= 1e21 { std.text.push_f64_shortest_compact(mut out, number) } else { std.text.push_f64_shortest(mut out, number) }
     out
+}
+
+priv fn is_plain_space(byte: u8) -> bool { byte == ' ' || (byte >= 9 && byte <= 13) }
+
+/// The length of the space at `at` that JavaScript calls one, 0 when there is none.
+pub fn space_len(bytes: [u8], at: u64) -> u64 {
+    let byte = bytes[at]
+    if byte < 0x80 { return if is_plain_space(byte) { 1 } else { 0 } }
+    if byte == 0xc2 && at + 1 < bytes.len() && bytes[at + 1] == 0xa0 { return 2 }
+    if at + 2 >= bytes.len() { return 0 }
+    let (second, third) = (bytes[at + 1], bytes[at + 2])
+    let wide = (byte == 0xe1 && second == 0x9a && third == 0x80) || (byte == 0xe3 && second == 0x80 && third == 0x80) || (byte == 0xef && second == 0xbb && third == 0xbf)
+        || (byte == 0xe2 && second == 0x80 && ((third >= 0x80 && third <= 0x8a) || third == 0xa8 || third == 0xa9 || third == 0xaf)) || (byte == 0xe2 && second == 0x81 && third == 0x9f)
+    if wide { 3 } else { 0 }
+}
+
+/// A text without the space around it, as JavaScript trims it.
+pub fn js_trim(text: str) -> str {
+    let bytes = std.bytes.of_str(text)
+    let start: u64 = 0
+    while start < bytes.len() {
+        let len = space_len(bytes, start)
+        if len == 0 { break }
+        start += len
+    }
+    let end = bytes.len()
+    while end > start {
+        let at = end - 1
+        while at > start && !text.is_char_boundary(at) { at -= 1 }
+        if space_len(bytes, at) == 0 { break }
+        end = at
+    }
+    text[start..end].clone()
+}
+
+/// The words of a text, wherever JavaScript sees space between them.
+pub fn js_words(text: str) -> Vec<str> {
+    let bytes = std.bytes.of_str(text)
+    let all: Vec<str> = []
+    let start: u64 = 0
+    let at: u64 = 0
+    while at < bytes.len() {
+        let len = space_len(bytes, at)
+        if len == 0 {
+            at += 1
+            continue
+        }
+        if at > start { all.push(text[start..at].clone()) }
+        at += len
+        start = at
+    }
+    if at > start { all.push(text[start..at].clone()) }
+    all
+}
+
+/// A value inside of a text, as JavaScript writes it there.
+pub fn js_string(value: Option<view std.json.Value>) -> str {
+    let .Some(given) = value else { return "undefined" }
+    match given {
+        .Str { value: text } => text.clone(),
+        .Null => "null",
+        .Bool { value: on } => "$on",
+        .Number { .. } => number_text(given.as_f64() ?? 0.0),
+        _ => "[object Object]",
+    }
 }

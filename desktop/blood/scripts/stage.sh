@@ -10,7 +10,9 @@ folder=$1 host=$2 node=$3
 rm -rf "$folder"
 mkdir -p "$folder/resources/fonts"
 cp "$here/out/keating" "$folder/keating"
-cp "$here/../../scripts/docs-site/assets/jetbrains-mono-regular.ttf" "$here/../../scripts/docs-site/assets/space-mono-regular.ttf" "$folder/resources/fonts/"
+# Keating's typefaces are those of the kit that its desktop apps share.
+kit="$here/../rust/crates/kit/assets/fonts"
+cp "$kit"/Keating*.ttf "$kit"/JetBrainsMono-* "$kit"/SpaceMono-Regular.ttf "$kit"/SpaceMono-OFL.txt "$folder/resources/fonts/"
 cp -r "$host" "$folder/resources/host"
 cp -L "$node" "$folder/resources/node"
 # The tutor is the same person in every Keating app, so who it is comes from the web app's own source.

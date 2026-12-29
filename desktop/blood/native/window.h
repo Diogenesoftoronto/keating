@@ -76,7 +76,7 @@ enum {
 	KW_SECRET = 14,  // the same, and nobody can read what is written
 	KW_EDITOR = 15,  // several lines to write in
 	KW_SLIDER = 16,
-	KW_ICON = 17,    // KW_SHAPES is one path, as in SVG, in a square of 24. It is drawn as a line.
+	KW_ICON = 17,    // KW_SHAPES has paths, as in SVG, in a square of 24, one a line. They are drawn as lines, or filled behind a "=".
 	KW_CANVAS = 18,  // KW_SHAPES is a list, drawn behind the parts, which stand at KW_X and KW_Y
 	KW_BUSY = 19,    // something goes on
 };
@@ -134,5 +134,5 @@ enum { KW_ALL = 0, KW_START = 1, KW_CENTRE = 2, KW_END = 3 };
 void kw_set(uint32_t part, int32_t what, double number);
 
 void kw_focus(uint32_t part);
-// Scrolls so that the part can be seen.
+// Scrolls so that the part can be seen. A scroll itself goes to its end, and stays there when it is one that stays.
 void kw_show(uint32_t part);

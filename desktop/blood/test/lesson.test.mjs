@@ -111,6 +111,7 @@ step("closing leaves nothing behind, and the lesson is there again", async () =>
 	await app.reads(/Say which cells remember\./);
 	await app.use("button", "Settings");
 	await app.use("radio button", "Dark");
+	await until("the dark colours", async () => (await app.find("radio button", "Dark")).states.includes("checked"));
 	photograph("settings-dark");
 	await app.use("button", "Back to the lesson");
 	await app.reads(/1 of 3 right\./);

@@ -26,6 +26,7 @@ shareable extern service WindowApi {
     fn say(part: u32, what: i32, text: [u8]) -> () = "kw_say"
     fn set(part: u32, what: i32, number: f64) -> () = "kw_set"
     fn focus(part: u32) -> () = "kw_focus"
+    fn show(part: u32) -> () = "kw_show"
 }
 
 const KW_PRESSED: i32 = 2
@@ -92,6 +93,8 @@ pub shareable service Window {
     fn colours(colours: Colours)
     /// Puts the keyboard into a part.
     fn focus(part: u32)
+    /// Scrolls to a part. A scroll itself goes to its end.
+    fn reveal(part: u32)
     fn copy(text: str)
     /// Lets a screen reader say something that nobody has the focus on.
     fn announce(text: str)
@@ -147,6 +150,7 @@ pub layer Window.System: Window needs { WindowApi } {
     }
     fn colours(colours: Colours) { WindowApi.colours(colours.lines(), if colours.dark { 1 } else { 0 }) }
     fn focus(part: u32) { WindowApi.focus(part) }
+    fn reveal(part: u32) { WindowApi.show(part) }
     fn copy(text: str) { WindowApi.copy(text) }
     fn announce(text: str) { WindowApi.announce(text) }
     fn full_screen(on: bool) { WindowApi.full_screen(if on { 1 } else { 0 }) }

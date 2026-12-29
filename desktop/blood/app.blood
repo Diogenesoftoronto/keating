@@ -57,6 +57,8 @@ pub enum Act {
     Announce { text: str },
     /// Put the keyboard into the part with this key.
     Focus { key: str },
+    /// Scroll to the part with this key.
+    Reveal { key: str },
     /// Keep the learner's choices for the next start.
     Remember,
     /// The colours have changed.
@@ -317,6 +319,7 @@ priv fn App.ask(mut a: App, moment: Moment) -> Vec<Act> {
     let id = a.open.clone()
     let acts = a.add(id, learner_message(words, moment.at))
     acts.append_move(a.begin_reply(id))
+    acts.push(.Reveal { key: "thread:$id" })
     acts
 }
 
@@ -346,6 +349,8 @@ priv fn App.hand_in(mut a: App, document: str, node: str, moment: Moment) -> Vec
                 }
                 let acts = a.add(id, learner_message(text, moment.at))
                 acts.append_move(a.begin_reply(id))
+                // What was right stands on the card now, and the tutor's words will follow below.
+                acts.push(.Reveal { key: "thread:$id" })
                 return acts
             }
         }

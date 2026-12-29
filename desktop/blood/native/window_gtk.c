@@ -248,8 +248,6 @@ static void draw_path(GtkSnapshot *snapshot, const char *text, const GdkRGBA *wi
 		return;
 	}
 	g_autoptr(GskStroke) stroke = gsk_stroke_new(thickness);
-	gsk_stroke_set_line_cap(stroke, GSK_LINE_CAP_ROUND);
-	gsk_stroke_set_line_join(stroke, GSK_LINE_JOIN_ROUND);
 	const float gaps[] = { 4, 5 };
 	if (dashes) gsk_stroke_set_dash(stroke, gaps, 2);
 	gtk_snapshot_append_stroke(snapshot, path, stroke, with);
@@ -291,7 +289,9 @@ static void kw_drawing_snapshot(GtkWidget *widget, GtkSnapshot *snapshot) {
 		gtk_snapshot_save(snapshot);
 		gtk_snapshot_translate(snapshot, &GRAPHENE_POINT_INIT((width - size) / 2, (height - size) / 2));
 		gtk_snapshot_scale(snapshot, size / 24, size / 24);
-		draw_path(snapshot, part->shapes, &own, 1.8, FALSE);
+		g_auto(GStrv) lines = g_strsplit(part->shapes, "\n", -1);
+		// A small icon needs a stronger line to look the same.
+		for (char **line = lines; *line; line++) draw_path(snapshot, **line == '=' ? *line + 1 : *line, &own, **line == '=' ? 0 : size <= 13 ? 2.1 : size <= 16 ? 1.9 : 1.8, FALSE);
 		gtk_snapshot_restore(snapshot);
 	} else if (part && part->shapes) {
 		g_auto(GStrv) lines = g_strsplit(part->shapes, "\n", -1);
@@ -1016,6 +1016,11 @@ static gboolean on_seen(GtkWidget *widget, GdkFrameClock *clock, gpointer frames
 	// A new part has its place only after a frame has been laid out.
 	int *left = frames;
 	if ((*left)-- > 0) return G_SOURCE_CONTINUE;
+	if (GTK_IS_SCROLLED_WINDOW(widget)) {
+		GtkAdjustment *way = gtk_scrolled_window_get_vadjustment(GTK_SCROLLED_WINDOW(widget));
+		gtk_adjustment_set_value(way, gtk_adjustment_get_upper(way));
+		return G_SOURCE_REMOVE;
+	}
 	GtkWidget *view = gtk_widget_get_ancestor(widget, GTK_TYPE_VIEWPORT);
 	if (view) gtk_viewport_scroll_to(GTK_VIEWPORT(view), widget, NULL);
 	return G_SOURCE_REMOVE;
@@ -1024,6 +1029,7 @@ static gboolean on_seen(GtkWidget *widget, GdkFrameClock *clock, gpointer frames
 void kw_show(uint32_t id) {
 	Part *part = part_of(id);
 	if (!part) return;
+	part->at_end = TRUE;
 	int *frames = g_new(int, 1);
 	*frames = 1;
 	gtk_widget_add_tick_callback(part->widget, on_seen, frames, g_free);

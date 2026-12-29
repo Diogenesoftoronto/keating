@@ -52,11 +52,12 @@ step("with a locked keyring a key lasts until the app ends, and the learner read
 		return !shown;
 	});
 	await app.use("button", "Settings");
-	await app.reads(/keyring is locked or missing/);
 	await app.focus("password text", "Your key");
 	await app.type("sk-ant-only-for-now");
 	await app.press("Return");
 	await app.reads(/Anthropic does not accept your key/);
+	await app.reads(/keyring is locked or missing/);
+	photograph("key-until-closing");
 	assert.equal(dialog(), "", "nobody asks twice");
 	assert.deepEqual(filesWith("sk-ant-only-for-now"), []);
 	assert.equal(await app.close(), 0, app.errors());

@@ -10,7 +10,7 @@ after(killAll);
 
 test("a second start shows the first window and ends", async () => {
 	const first = await start(folder);
-	await first.reads(/What do you want to understand\?/);
+	await first.reads(/What would you like to understand\?/);
 	const second = await start(folder);
 	assert.equal(await second.end(3000), 0, second.errors());
 	await first.reads(/Your lessons will stand here/);
@@ -20,7 +20,7 @@ test("a second start shows the first window and ends", async () => {
 	await pause(300);
 	const third = await start(folder);
 	assert.equal(await first.end(), 0, first.errors());
-	await third.reads(/What do you want to understand\?/);
+	await third.reads(/What would you like to understand\?/);
 	assert.equal(await third.close(), 0, third.errors());
 	assert.deepEqual(running(folder), []);
 });

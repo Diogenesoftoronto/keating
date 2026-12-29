@@ -131,6 +131,7 @@ priv fn streamed(dialect: Dialect, text: str, size: u64) -> Draft {
         draft.take(dialect, bytes[at..end], mut rest)
         at = end
     }
+    draft.finish(dialect, mut rest)
     draft
 }
 

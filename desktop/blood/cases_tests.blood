@@ -86,6 +86,8 @@ pub fn same(actual: std.json.Value, expected: std.json.Value, exact: bool) -> bo
             }
             true
         },
+        // JSON has many ways to write the same number.
+        .Number { .. } => actual.is_number() && actual.as_f64() == expected.as_f64(),
         other => actual.encode() == other.encode(),
     }
 }
