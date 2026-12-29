@@ -52,8 +52,8 @@ const NARROW = "(max-width: 760px)";
 function Workspace({ codebase, link, search, state }: { codebase: SavedCodebase; link: RepoRef; search: CodebaseSearch; state: ReturnType<typeof useCodebase> }) {
 	const { tour, questions, index } = codebase.documents;
 	const { progress, texts, change, update, updating } = state;
-	const history = useStoryOf(codebase);
-	const story = history.status === "ready" ? history.story : undefined;
+	const history = useStoryOf(codebase, search.view === "overview" || (!search.view && !search.path && !search.stop && !link.file));
+	const { story } = history;
 	const navigate = useNavigate();
 	const [now] = useState(() => Date.now());
 	const [request, setRequest] = useState(0);

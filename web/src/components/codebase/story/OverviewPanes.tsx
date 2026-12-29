@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
-import type { StoryMoment } from "../../../../../shared/codebase/index.js";
+import { FORGES, isForge, type StoryMoment } from "../../../../../shared/codebase/index.js";
 import { KeatingGlyph, type GlyphName } from "../../../design-system/glyphs";
 import { Button, Eyebrow, Loading } from "../../../design-system/kit";
 import { codebaseMap } from "../../../keating/codebase/map";
@@ -67,9 +67,18 @@ function Coverage({ history }: { history: History }) {
 	const { commits, issues, pulls, complete, from, to, gaps } = coverage;
 	const read = [plural(commits, "commit"), pulls && plural(pulls, "pull request"), issues && plural(issues, "issue")].filter((entry) => entry !== 0) as string[];
 	return <div className="cs-coverage">
-		<p>Read from {new Intl.ListFormat(undefined, { type: "conjunction" }).format(read)}{from && to && <>, {sentence.month(from)} to {sentence.month(to)}</>}{complete ? ", back to the first" : ""}. Put together {ago(readAt, now)}. {history.read && <button type="button" className="cb-link" onClick={history.read}>Read it again</button>}</p>
+		<p>Read from {new Intl.ListFormat(undefined, { type: "conjunction" }).format(read)}{from && to && <>, {sentence.month(from)} to {sentence.month(to)}</>}{complete ? ", back to the first" : ""}. Put together {ago(readAt, now)}. {history.status === "reading" ? <span role="status">Reading it again…</span> : history.read && <button type="button" className="cb-link" onClick={history.read}>Read it again</button>}</p>
+		{history.status === "failed" && <p role="alert">It could not be read again, so this is what was read before. {history.failure.title}. {history.failure.message}</p>}
 		{gaps.length > 0 && <details className="cb-more"><summary>What is missing</summary><ul>{gaps.map((gap) => <li key={gap}>{gap}</li>)}</ul></details>}
 	</div>;
+}
+
+/** What there is to say about a history that has not been read, and the way to have it read. */
+function Unread({ history, forge }: { history: History; forge: string }) {
+	const { read } = history;
+	if (history.status === "reading") return <div className="cs-unread"><Loading label="Reading its history" /><p>Keating is asking {forge} for its commits, releases, issues and pull requests.</p></div>;
+	if (history.status === "failed") return <p className="cb-problem" role="alert"><b>{history.failure.title}.</b> {history.failure.message} {read && <Button size="sm" glyph="refresh" onClick={read}>Try again</Button>}</p>;
+	return history.status === "unread" && <div className="cs-unread"><p>{history.why ?? "Keating can read who changed this code, what they were trying to solve and what they decided, from its commits, issues and pull requests."}</p>{read && <Button variant="primary" glyph="clock" onClick={read}>Read its history</Button>}</div>;
 }
 
 /** The part being followed, in a few words, and the way to its place on the map. */
@@ -185,9 +194,7 @@ export function OverviewPanes({ codebase, summary, history, at, settle }: Overvi
 				{story.eras.map((era, position) => <Chapter key={era.id} era={era} number={position + 1} opened={opened} toggle={toggle} shows={(id) => followed === undefined || boxes.get(id)!.has(followed)} showAll={() => setFollowed(undefined)} />)}
 				<Coverage history={history} />
 			</>
-			: history.status === "reading" ? <Loading label="Reading its history" />
-				: history.status === "failed" ? <p className="cb-problem" role="alert"><b>{history.failure.title}.</b> {history.failure.message} {history.read && <Button size="sm" glyph="refresh" onClick={history.read}>Try again</Button>}</p>
-					: history.status === "unread" && <div className="cs-unread"><p>{history.why ?? "Keating can read who changed this code, what they were trying to solve and what they decided, from its commits, issues and pull requests."}</p>{history.read && <Button variant="primary" glyph="clock" onClick={history.read}>Read its history</Button>}</div>)}
+			: <Unread history={history} forge={isForge(codebase.repo.kind) ? FORGES[codebase.repo.kind].name : "its forge"} />)}
 		{story && <>
 			{section("who", <People />)}
 			{section("now", <Now />)}
