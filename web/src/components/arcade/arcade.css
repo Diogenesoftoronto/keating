@@ -73,7 +73,8 @@
 .arc-key[data-primary] { border-color: var(--arc-green); background: var(--arc-green); color: var(--arc-on-green); }
 .arc-key:is(:disabled, [aria-disabled]) { border-color: var(--arc-line); background: transparent; color: var(--ink-soft); cursor: default; }
 .arc-link { display: inline-flex; align-items: center; gap: 6px; min-height: 28px; color: var(--arc-green); font: 600 var(--arc-s)/1.4 var(--font-ui); text-decoration: underline; text-underline-offset: 3px; cursor: pointer; }
-/* A minimum, because the app takes the width off every button in a dialog, which is what the filled window is. */
+/* A minimum, because the app takes the width off every button in a dialog, which is what the filled window is.
+   Buttons that fill a row sit in grids for the same reason. */
 .arc-icon { display: inline-grid; place-items: center; flex: none; min-width: 36px; height: 36px; border: 1px solid transparent; border-radius: 4px; color: var(--ink); cursor: pointer; }
 .arc-icon:hover { border-color: var(--arc-line); background: var(--card); }
 .arc-icon:disabled { opacity: .4; cursor: default; }

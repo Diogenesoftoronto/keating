@@ -86,6 +86,7 @@ html[data-reduce-motion="true"] .moth-wing, html[data-reduce-motion="true"] .mot
 html[data-reduce-motion="true"] .moth[data-pose="gone"] { visibility: hidden; }
 
 .bm-page { display: grid; align-content: center; gap: 8px; width: 100%; max-width: 860px; margin: 0 auto; padding: 14px 20px; list-style: none; }
+.bm-page > li { display: grid; }
 .bm-bite {
   --bm-pad: 10px;
   position: relative;
