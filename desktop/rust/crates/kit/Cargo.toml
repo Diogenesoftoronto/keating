@@ -16,14 +16,16 @@ driver = ["gpui/driver"]
 
 [dependencies]
 gpui.workspace = true
+serde_json.workspace = true
+smallvec = "1"
 
 [dev-dependencies]
 gpui = { workspace = true, features = ["driver"] }
 
 [[example]]
-name = "trial"
+name = "gallery"
 required-features = ["driver"]
 
 [[test]]
-name = "pictures"
-harness = false
+name = "gallery"
+required-features = ["driver"]

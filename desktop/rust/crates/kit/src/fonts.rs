@@ -2,7 +2,7 @@
 
 use std::borrow::Cow;
 
-use gpui::SharedString;
+use gpui::{FontFallbacks, SharedString};
 
 macro_rules! faces {
     ($($name:literal)*) => {
@@ -12,15 +12,22 @@ macro_rules! faces {
 
 /// Every face. GPUI draws a variable font only at its own weight, so each weight is a file of its own.
 pub fn all() -> Vec<Cow<'static, [u8]>> {
-    let mut faces = Vec::from(faces!["AtkinsonHyperlegible-Regular" "AtkinsonHyperlegible-Bold" "KeatingBroadside-Regular"
+    let mut faces =
+        Vec::from(faces!["AtkinsonHyperlegible-Regular" "AtkinsonHyperlegible-Bold" "KeatingBroadside-Regular"
         "KeatingMargin-Regular" "JetBrainsMono-Regular" "JetBrainsMono-Medium" "JetBrainsMono-SemiBold"
         "JetBrainsMono-Bold" "Literata-Regular" "Literata-Italic" "Literata-SemiBold" "Literata-Bold"
         "MonaspaceNeon-Regular" "SpaceMono-Regular" "SpaceMono-Bold"]);
-    // Many Linux systems have only variable fonts, which would leave the interface without bold words.
     if cfg!(target_os = "linux") {
-        faces.extend(faces!["NotoSans-Regular" "NotoSans-Italic" "NotoSans-SemiBold" "NotoSans-Bold"]);
+        // Many Linux systems have only variable fonts, which would leave the interface without bold words,
+        // and an emoji font in a form that GPUI cannot draw.
+        faces.extend(faces!["NotoSans-Regular" "NotoSans-Italic" "NotoSans-SemiBold" "NotoSans-Bold" "TwemojiMozilla"]);
     }
     faces
+}
+
+/// Where to look for letters that a typeface does not have, before the system's own choice.
+pub fn fallbacks() -> Option<FontFallbacks> {
+    cfg!(target_os = "linux").then(|| FontFallbacks::from_fonts(vec!["Twemoji Mozilla".into()]))
 }
 
 /// The family for each job.
