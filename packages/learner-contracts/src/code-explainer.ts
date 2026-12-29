@@ -15,6 +15,8 @@ export const CODE_EXPLAINER_CHANGES = ["added", "changed", "removed"] as const;
 
 /** Public bounds, so an authoring surface can state the limits the validators enforce. */
 export const CODE_EXPLAINER_LIMITS = {
+  id: 400,
+  path: 240,
   title: 90,
   subtitle: 160,
   sceneTitle: 60,
@@ -31,6 +33,7 @@ export const CODE_EXPLAINER_LIMITS = {
   fileCharacters: 120_000,
   totalCharacters: 480_000,
   contextPaths: 400,
+  marks: 400,
   windowLines: 80,
   nodes: 10,
   edges: 16,
@@ -209,7 +212,15 @@ export interface CodeExplainerOutlineStep extends CodeExplainerLineRange {
   /** Names of what is defined here, the most important first. */
   symbols?: string[];
   /** Calls or data that leave this step, to another step's id, path or symbol, or to something outside the outline. */
-  edges?: Array<{ to: string; label?: string }>;
+  edges?: CodeExplainerOutlineEdge[];
+}
+
+export interface CodeExplainerOutlineEdge {
+  to: string;
+  /** What connects the two, such as "calls `loadConfig`". */
+  label?: string;
+  /** The line of this step's file where the connection is written. */
+  line?: number;
 }
 
 /** The neutral input: a tour stop or an update hunk maps onto a step in a few lines. */
@@ -271,8 +282,6 @@ export function findCodeExplainerFile(files: readonly CodeExplainerFile[], windo
 }
 
 const MAX_ISSUES = 24;
-// Wide enough for ids other tools mint from a path, such as `entry:src/main.ts#run`.
-const ID = /^[A-Za-z0-9][A-Za-z0-9._:/#@-]{0,127}$/;
 const LANGUAGE = /^[a-z0-9][a-z0-9+#.-]{0,23}$/;
 const COMMIT = /^[A-Za-z0-9][A-Za-z0-9._/-]{0,79}$/;
 const SYMBOL = /^[\p{L}\p{N}_$#@.:<>~!?*-]{1,80}$/u;
@@ -291,6 +300,7 @@ const CHECK_KEYS = new Set(["question", "answer"]);
 const SCENE_KEYS = new Set(["id", "title", "narration", "caption", "minSeconds", "layout"]);
 const SPEC_KEYS = new Set(["version", "title", "subtitle", "repo", "theme", "files", "paths", "scenes"]);
 const OUTLINE_KEYS = new Set(["title", "kind", "subtitle", "repo", "theme", "paths", "marks", "steps", "check"]);
+const OUTLINE_EDGE_KEYS = new Set(["to", "label", "line"]);
 const OUTLINE_STEP_KEYS = new Set([...PLACE_KEYS, "id", "title", "why", "focus", "before", "change", "symbols", "edges"]);
 
 interface Report { issues: string[]; add: (at: string, problem: string) => void }
@@ -341,19 +351,21 @@ function checkOptionalText(report: Report, at: string, value: unknown, maximum: 
   if (value !== undefined) checkText(report, at, value, maximum, multiline);
 }
 
-function checkId(report: Report, at: string, value: unknown, taken: Set<string>): value is string {
-  if (typeof value !== "string" || !ID.test(value)) {
-    report.add(at, "must start with a letter or digit and use only letters, digits and . _ : / # @ - (128 at most).");
-    return false;
-  }
+/** Any short text will do: other tools make their ids from paths, which may hold spaces, brackets and accents. */
+function checkId(report: Report, at: string, value: unknown, taken: Set<string>): void {
+  if (!checkText(report, at, value, CODE_EXPLAINER_LIMITS.id)) return;
   if (taken.has(value)) report.add(at, `repeats ${quote(value)}.`);
   taken.add(value);
-  return true;
+}
+
+/** True for a path that stays inside its repository, written with forward slashes. */
+export function isCodeExplainerPath(value: unknown): value is string {
+  return typeof value === "string" && value.length <= CODE_EXPLAINER_LIMITS.path && !UNPRINTABLE.test(value) && !value.includes("\\")
+    && value.split("/").every((segment) => segment.trim() !== "" && segment !== "." && segment !== "..");
 }
 
 function checkPath(report: Report, at: string, value: unknown): value is string {
-  const valid = typeof value === "string" && value.length <= 240 && !UNPRINTABLE.test(value) && !value.includes("\\")
-    && value.split("/").every((segment) => segment.trim() !== "" && segment !== "." && segment !== "..");
+  const valid = isCodeExplainerPath(value);
   if (!valid) report.add(at, "must be a path relative to the repository root, such as src/main.ts.");
   return valid;
 }
@@ -517,7 +529,7 @@ function checkGraph(report: Report, at: string, value: Record<string, unknown>, 
       if (typeof edge[end] !== "string" || !nodes.has(edge[end])) report.add(`${place}.${end}`, `names ${quote(edge[end])}, which is not a node.`);
     }
     if (edge.from === edge.to) report.add(place, "starts and ends at the same node.");
-    const pair = `${String(edge.from)} ${String(edge.to)}`;
+    const pair = JSON.stringify([edge.from, edge.to]);
     if (pairs.has(pair)) report.add(place, "repeats an edge between the same two nodes.");
     pairs.add(pair);
   });
@@ -634,12 +646,15 @@ function checkChange(report: Report, at: string, value: unknown): void {
 }
 
 function checkMarks(report: Report, at: string, value: unknown, sources: Sources): void {
-  if (value === undefined || !checkList(report, at, value, 0, CODE_EXPLAINER_LIMITS.files)) return;
+  if (value === undefined || !checkList(report, at, value, 0, CODE_EXPLAINER_LIMITS.marks)) return;
+  const marked = new Set<unknown>();
   value.forEach((mark, index) => {
     const place = `${at}[${index}]`;
     if (!checkRecord(report, place, mark, new Set(["path", "change"]))) return;
     checkKnownPath(report, `${place}.path`, mark.path, sources, false);
     checkChange(report, `${place}.change`, mark.change);
+    if (marked.has(mark.path)) report.add(place, `marks ${quote(mark.path)} twice.`);
+    marked.add(mark.path);
   });
 }
 
@@ -774,9 +789,10 @@ export function codeExplainerOutlineIssues(value: unknown, files: unknown): stri
     if (step.edges !== undefined && checkList(report, `${at}.edges`, step.edges, 0, CODE_EXPLAINER_LIMITS.edges)) {
       step.edges.forEach((edge, position) => {
         const place = `${at}.edges[${position}]`;
-        if (!checkRecord(report, place, edge, new Set(["to", "label"]))) return;
-        checkText(report, `${place}.to`, edge.to, outlineLabel);
+        if (!checkRecord(report, place, edge, OUTLINE_EDGE_KEYS)) return;
+        checkText(report, `${place}.to`, edge.to, CODE_EXPLAINER_LIMITS.id);
         checkOptionalText(report, `${place}.label`, edge.label, outlineLabel);
+        if (edge.line !== undefined && (!Number.isInteger(edge.line) || (edge.line as number) < 1)) report.add(`${place}.line`, "must be a whole number, counted from 1.");
       });
     }
   });
