@@ -14,13 +14,20 @@ export type ReviewDeps = Pick<HostContext, "cwd" | "dialogs" | "state" | "surfac
 const cards = (count: number) => `${count} card${count === 1 ? "" : "s"}`;
 
 /** What came of a round, in one line: how many cards, how they went and when the next one is back. */
-function roundSummary(rated: readonly { rating: number; dueAt: string }[], due: number, now: string): string {
+interface RatedCard {
+  readonly rating: number;
+  readonly ratedAt: string;
+  readonly dueAt: string;
+}
+
+function roundSummary(rated: readonly RatedCard[], due: number): string {
   const tally = REVIEW_RATINGS.flatMap((option, rating) => {
     const count = rated.filter((card) => card.rating === rating).length;
     return count > 0 ? [`${count} ${option.slice(4).toLowerCase()}`] : [];
   }).join(", ");
-  const next = rated.map((card) => card.dueAt).sort()[0]!;
-  return `${rated.length === due ? cards(due) : `${rated.length} of ${cards(due)}`} · ${tally} · next one ${formatDueIn(next, now)}`;
+  const next = [...rated].sort((left, right) => left.dueAt.localeCompare(right.dueAt))[0]!;
+  // Counted from its own rating, so this agrees with what the answer said it would do.
+  return `${rated.length === due ? cards(due) : `${rated.length} of ${cards(due)}`} · ${tally} · next one ${formatDueIn(next.dueAt, next.ratedAt)}`;
 }
 
 /** From the card chosen on, a question and an answer at a time, until every due card is done or the learner stops. */
@@ -33,7 +40,7 @@ async function reviewDueCards(deps: ReviewDeps, due: readonly TuiReviewCard[], n
   if (!first) return;
   const from = due.indexOf(first);
   const queue = [...due.slice(from), ...due.slice(0, from)];
-  const rated: { rating: number; dueAt: string }[] = [];
+  const rated: RatedCard[] = [];
   try {
     for (const [index, card] of queue.entries()) {
       const title = `Card ${index + 1} of ${queue.length}\n${card.front}`;
@@ -48,7 +55,7 @@ async function reviewDueCards(deps: ReviewDeps, due: readonly TuiReviewCard[], n
       const rating = REVIEW_RATINGS.findIndex((option) => option === choice);
       if (rating < 0) return;
       const { next } = await rateTuiReviewCard(cwd, card, rating as SrsRating, shownAt);
-      rated.push({ rating, dueAt: next.dueAt });
+      rated.push({ rating, ratedAt: shownAt, dueAt: next.dueAt });
     }
   } finally {
     if (rated.length > 0) {
@@ -56,7 +63,7 @@ async function reviewDueCards(deps: ReviewDeps, due: readonly TuiReviewCard[], n
         id: `review-rated-${Date.now()}`,
         kind: "notice",
         title: "Review recorded",
-        body: roundSummary(rated, due.length, new Date().toISOString()),
+        body: roundSummary(rated, due.length),
       });
     }
   }

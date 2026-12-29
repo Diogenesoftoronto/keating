@@ -66,6 +66,9 @@ export function filterSearchOptions(
     .map(({ index: _index, ...option }) => option);
 }
 
+/** Characters of an excerpt that a results list can be counted on to show. */
+const EXCERPT_LINE = 56;
+
 /** The words around the first place the query occurs in `body`. */
 function excerpt(body: string, phrase: string, queryTokens: readonly string[]): string {
   const compact = body.replace(/\s+/g, " ").trim();
@@ -73,8 +76,9 @@ function excerpt(body: string, phrase: string, queryTokens: readonly string[]): 
   const places = [phrase, ...queryTokens].map((text) => lower.indexOf(text));
   const at = places[0]! >= 0 ? places[0]! : Math.min(...places.map((place) => (place < 0 ? Infinity : place)));
   // Close enough to the front, the opening words are the better context.
-  if (at === Infinity || at <= 30) return compact.slice(0, 140);
-  const start = compact.indexOf(" ", at - 24) + 1;
+  if (at === Infinity || at <= 30 || compact.length <= EXCERPT_LINE) return compact.slice(0, 140);
+  // Near the end little follows the match, so more of what comes before it fills the line.
+  const start = compact.indexOf(" ", Math.min(at - 24, compact.length - EXCERPT_LINE)) + 1;
   return `…${compact.slice(start > 0 && start <= at ? start : at, at + 120)}`;
 }
 

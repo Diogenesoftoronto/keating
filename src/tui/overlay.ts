@@ -3,6 +3,7 @@
  * anything: the title split into a heading and what follows it, an option read
  * as a row, and the size and place of the box. `host/dialogs.ts` builds it.
  */
+import { tuiPage } from "./page.js";
 import type { TuiColorRole } from "./palette.js";
 import type { SacredMenuRow } from "./sacred-menu.js";
 import { sacredTextWidth } from "./sacred.js";
@@ -34,11 +35,11 @@ export function overlayTitle(title: string): OverlayTitle {
   return { heading, lead: remark ? `${remark[0]!.toUpperCase()}${remark.slice(1)}` : "", question: false };
 }
 
-/** Familiar answers keep a colour of their own as a second cue; everything else is plain. */
+/** Ratings, and answers that destroy something, keep a colour of their own as a second cue; everything else is plain. */
 export function overlayAnswerInk(label: string): TuiColorRole | undefined {
   const answer = label.replace(/\s+/g, " ").trim().toLowerCase().replace(/^\d\s*[·.)-]\s*/, "");
-  if (/^(yes|easy)\b/.test(answer)) return "success";
-  if (/^(no|again)\b/.test(answer) || /\b(delete|trash|reject)\b/.test(answer)) return "danger";
+  if (/^easy\b/.test(answer)) return "success";
+  if (/^again\b/.test(answer) || /\b(delete|trash|reject)\b/.test(answer)) return "danger";
   if (/^hard\b/.test(answer)) return "warning";
   if (/^good\b/.test(answer)) return "info";
   if (/^(cancel|close)\b/.test(answer)) return "muted";
@@ -99,22 +100,52 @@ export interface OverlayBox {
   readonly top: number;
   readonly width: number;
   readonly height: number;
+  /** Blank rows inside the top edge, and as many inside the bottom one. */
+  readonly air: number;
   readonly body: number;
   readonly list: number;
 }
 
-/** Share the desk's rows between text and list, and set the box a little above the middle. */
-export function overlayBox(desk: OverlayDesk, width: number, needs: OverlayNeeds): OverlayBox {
-  const margin = desk.height >= 28 ? 3 : desk.height >= 16 ? 1 : 0;
-  const room = Math.max(1, desk.height - (2 * margin) - OVERLAY_FRAME.rows - needs.fixed);
-  const list = Math.min(needs.list, Math.max(room - needs.body, Math.ceil(room / 2)));
-  const body = Math.min(needs.body, Math.max(0, room - list));
-  const height = OVERLAY_FRAME.rows + needs.fixed + body + list;
+/** With this many rows to read in, a dialog has room for air and leaves the composer alone. */
+const ROOMY = 20;
+
+/**
+ * Place a dialog whose content would like `natural` cells across and, at a
+ * given width inside the frame, as many rows as `needs` says.
+ *
+ * It stands over the reading surface, a little above the middle, so that the
+ * composer's frame stays whole beneath it. Where the terminal is too short for
+ * that it hides the composer altogether, taking the width of the page.
+ */
+export function overlayBox(desk: OverlayDesk, natural: number, needs: (inside: number) => OverlayNeeds): OverlayBox {
+  const page = tuiPage(desk.width, desk.height);
+  const air = page.rows >= ROOMY ? 1 : 0;
+  const around = OVERLAY_FRAME.rows + (2 * air);
+  const total = (wanted: OverlayNeeds) => around + wanted.fixed + wanted.body + wanted.list;
+  let width = overlayWidth(desk, natural);
+  let wanted = needs(width - OVERLAY_FRAME.columns);
+  let first = page.margin + page.header;
+  let rows = page.rows;
+  const covers = page.rows < ROOMY && total(wanted) > page.rows;
+  if (covers) {
+    width = Math.max(width, page.columns);
+    wanted = needs(width - OVERLAY_FRAME.columns);
+    // The header's own line and the status line stay, as long as there are rows to spare.
+    first = Math.max(0, page.header - 1);
+    rows = desk.height - first - (page.header > 1 ? 1 : 0);
+  }
+  const room = Math.max(1, rows - around - wanted.fixed);
+  const list = Math.min(wanted.list, Math.max(room - wanted.body, Math.ceil(room / 2)));
+  const body = Math.min(wanted.body, Math.max(0, room - list));
+  const height = around + wanted.fixed + body + list;
+  const spare = Math.max(0, rows - height);
   return {
     left: Math.max(0, Math.floor((desk.width - width) / 2)),
-    top: Math.max(0, Math.floor((desk.height - height) / 3)),
+    // Covering the composer, it has to reach down to the composer's lower edge.
+    top: first + (covers ? spare : Math.floor(spare / 3)),
     width,
     height,
+    air,
     body,
     list,
   };

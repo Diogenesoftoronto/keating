@@ -20,6 +20,7 @@ import { loadTuiOnboardingState, shouldShowTuiOnboarding } from "./onboarding.js
 import { detectTuiEditorMode } from "./editor-mode.js";
 import { KEATING_VERSION } from "../core/version.js";
 import { loadTuiProfile } from "./profile.js";
+import { warmTranscript } from "./sacred-transcript.js";
 import { listProjectTuiSessions, type TuiSessionInfo } from "./session-browser.js";
 import type { OpenTuiExitResult } from "./shell-handoff.js";
 import { motionAllowed } from "./motion/policy.js";
@@ -193,7 +194,7 @@ export async function launchOpenTui(cwd: string, initialPrompt?: string, options
   view.refreshSidebarActivity();
   view.updateResponsiveLayout();
   parts.home.onChoose = (action) => { void runHomeAction(context, action); };
-  parts.home.onShow = () => { void refreshHome(context); };
+  parts.home.onStale = () => { void refreshHome(context); };
   parts.input.on(InputRenderableEvents.INPUT, () => updateComposerHint(context));
   parts.input.on(InputRenderableEvents.ENTER, () => { void submit(context, parts.input.value); });
   installKeyboard(context);
@@ -202,6 +203,7 @@ export async function launchOpenTui(cwd: string, initialPrompt?: string, options
   view.setVimState("insert");
   view.setFocusArea("composer");
   parts.home.stage.open();
+  warmTranscript();
   void refreshHome(context);
   void context.sidebar.refreshSessions();
   if (initialPrompt?.trim()) void submit(context, initialPrompt);

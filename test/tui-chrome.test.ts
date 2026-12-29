@@ -15,6 +15,18 @@ describe("page geometry", () => {
     expect(tuiPage(120, 40, 30).columns).toBe(86);
   });
 
+  test("stands in the middle of what the side panel leaves, on whole columns", () => {
+    for (let width = 20; width <= 240; width += 1) {
+      for (const panel of [0, 24, 30, 34].filter((columns) => width - columns >= 20)) {
+        const { left, columns } = tuiPage(width, 40, panel);
+        const right = width - panel - columns - left;
+        expect(Number.isInteger(left)).toBe(true);
+        expect(right - left).toBeGreaterThanOrEqual(0);
+        expect(right - left).toBeLessThanOrEqual(1);
+      }
+    }
+  });
+
   test("gives up air, then the header, before it gives up the lesson", () => {
     for (let height = 1; height <= 60; height += 1) {
       const page = tuiPage(80, height);

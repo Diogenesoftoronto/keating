@@ -87,7 +87,7 @@ export class LogoStage {
 
   /** One turn, unless something is already playing. */
   turn(): void {
-    if (!this.track && this.watchedValue) this.perform(TURN_MS, turnFrame);
+    if (!this.track && this.watchedValue) this.spin();
   }
 
   /** Somebody is at the keyboard. */
@@ -106,6 +106,12 @@ export class LogoStage {
 
   destroy(): void {
     this.stop();
+  }
+
+  private spin(): void {
+    // Letters by themselves have nothing to turn; light crosses them instead.
+    if (this.field.plan.kind === "wordmark") this.perform(GLINT_MS, glintFrame);
+    else this.perform(TURN_MS, turnFrame);
   }
 
   private perform(duration: number, frame: (field: LogoField, elapsed: number) => Frame): void {
@@ -129,7 +135,7 @@ export class LogoStage {
       this.pause = null;
       this.played += 1;
       this.sinceStirred += 1;
-      if (this.played % TURN_EVERY === 0) this.perform(TURN_MS, turnFrame);
+      if (this.played % TURN_EVERY === 0) this.spin();
       else this.perform(GLINT_MS, glintFrame);
     });
   }

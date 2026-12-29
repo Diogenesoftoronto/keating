@@ -66,7 +66,7 @@ export const TUI_COMMANDS: readonly TuiCommand[] = [
   { group: "Tutor", id: "retry", label: "Retry last prompt", shortcut: "Ctrl+R", description: "Send the last failed draft again" },
   { group: "Tutor", id: "share", label: "Share session", description: "Publish a read-only copy" },
   { group: "Keating", id: "setup", label: "Profile & setup", description: "Your name or profile image, provider" },
-  { group: "Keating", id: "settings", label: "Settings", description: "How the tutor runs, and what to change" },
+  { group: "Keating", id: "settings", label: "Settings", description: "Model, runtime, capabilities, privacy" },
   { group: "Keating", id: "onboarding", label: "Replay onboarding", description: "Take the keyboard tour again" },
   { group: "Keating", id: "debug", label: "Debug service", description: "Context, events, tools, processes" },
   { group: "Keating", id: "shell", label: "Classic Pi shell", description: "Leave for Pi's own interface" },

@@ -30,6 +30,8 @@ export interface SacredMenuRow {
   readonly detail?: string;
   /** Flush right: a shortcut, an age, a setting's value. */
   readonly hint?: string;
+  /** Colour of the hint where it is what the row is about. */
+  readonly hintInk?: TuiColorRole;
   /** Printed once for each run of rows that share it: in the margin when it is short, above them when it is long. */
   readonly group?: string;
   /** Drawn before the label and never shortened: a tree's branches. */
@@ -63,6 +65,8 @@ export interface MenuLayout {
   readonly lines: readonly MenuLine[];
   /** Column the selection starts at: everything left of it is margin. */
   readonly bar: number;
+  /** Column the labels start at. */
+  readonly words: number;
   /** Rows whose words did not all fit. */
   readonly cut: ReadonlySet<number>;
 }
@@ -143,6 +147,7 @@ export function menuLines(rows: readonly SacredMenuRow[], options: MenuLayoutOpt
   const detailWidth = room - labelWidth - GAP;
   const showDetail = wantsDetail && detailWidth >= MIN_DETAIL;
 
+  const start = bar + MARKER;
   const lines: MenuLine[] = [];
   const cut = new Set<number>();
   rows.forEach((row, index) => {
@@ -156,7 +161,6 @@ export function menuLines(rows: readonly SacredMenuRow[], options: MenuLayoutOpt
     if (opens && above) lines.push({ row: null, cells: [{ x: MARKER, text: sacredTruncateText(plain(row.group), width - MARKER - 1, glyphMode), ink: "muted" }] });
     const cells: MenuCell[] = [];
     if (opens && grouped) cells.push({ x: 1, text: plain(row.group), ink: "muted" });
-    const start = bar + MARKER;
     const lead = plain(row.lead);
     if (lead) cells.push({ x: start, text: lead, ink: "border" });
     const labelX = start + sacredTextWidth(lead);
@@ -165,10 +169,10 @@ export function menuLines(rows: readonly SacredMenuRow[], options: MenuLayoutOpt
     if (showDetail && row.detail) cells.push(...marked(fit(plain(row.detail), detailWidth), query, "muted", start + labelWidth + GAP));
     else if (row.detail) cut.add(index);
     const hint = plain(row.hint);
-    if (hint) cells.push({ x: width - 1 - sacredTextWidth(hint), text: hint, ink: "muted" });
+    if (hint) cells.push({ x: width - 1 - sacredTextWidth(hint), text: hint, ink: row.hintInk ?? "muted" });
     lines.push({ row: index, cells });
   });
-  return { lines, bar, cut };
+  return { lines, bar, words: start, cut };
 }
 
 /** Lines a menu needs to show everything at once, with the space between groups. */

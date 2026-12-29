@@ -3,6 +3,7 @@ import { mkdir, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { attachRecoveryEvents, restorePendingDraft, RUNTIME_DEBUG_EVENT_LIMIT } from "../src/tui/host/flows/recovery.js";
 import { exitToShell, runCommand, runCommandAndRefocus } from "../src/tui/host/flows/commands.js";
+import { refreshKnownPiCommands } from "../src/tui/host/flows/common.js";
 import { composerCommands } from "../src/tui/host/flows/composer-hints.js";
 import { showCommandPalette, showFileReferencePicker, showTranscriptSearch, showUiActions } from "../src/tui/host/flows/pickers.js";
 import { presentPromptOutcome, retryLastPrompt, runExplicitShell, submit } from "../src/tui/host/flows/prompt.js";
@@ -11,6 +12,7 @@ import { SPEAKING, THINKING } from "../src/tui/activity.js";
 import { TUI_COMMANDS, type TranscriptEntry } from "../src/tui/view-model.js";
 import { TUI_DEBUG_ACTIONS } from "../src/tui/debug.js";
 import { TUI_SETTINGS_ACTIONS } from "../src/tui/settings.js";
+import { PI_UI_ACTION_COMMAND } from "../src/tui/ui/rpc-action-transport.js";
 import type { OpenTuiExitResult } from "../src/tui/shell-handoff.js";
 import { choose, createFlowHarness, type FlowHarness } from "./tui-host-harness.js";
 
@@ -152,6 +154,14 @@ describe("runCommand", () => {
     expect(harness.entryTitles()).toEqual(["Stopped draft restored"]);
   });
 
+  test("the command that document actions travel by is not offered to the learner", async () => {
+    harness = await createFlowHarness({ client: { getCommands: async () => [
+      { name: PI_UI_ACTION_COMMAND, source: "extension" }, { name: `/${PI_UI_ACTION_COMMAND}`, source: "extension" }, { name: "explain", description: "Explain it", source: "prompt" },
+    ] } });
+    await refreshKnownPiCommands(harness.ctx);
+    expect(harness.state.knownPiCommands).toEqual([{ name: "explain", description: "Explain it", source: "prompt" }]);
+  });
+
   test("runCommandAndRefocus returns focus to the composer", async () => {
     harness = await createFlowHarness();
     harness.state.interaction = { ...harness.state.interaction, focusArea: "transcript" };
@@ -198,7 +208,7 @@ describe("showSettings / showDebug", () => {
     await showSettings(harness.ctx);
     const dialog = harness.dialogs[0]!;
     expect(dialog.kind === "select" && dialog.options).toEqual([...TUI_SETTINGS_ACTIONS]);
-    expect(dialog.kind === "select" && dialog.presentation.rows!.get("Select model")).toMatchObject({ label: "Model", detail: "claude-a" });
+    expect(dialog.kind === "select" && dialog.presentation.rows!.get("Select model")).toMatchObject({ label: "Model", hint: "claude-a", hintInk: "accent" });
     expect(values("Thinking")).toEqual(["low", "medium", "medium", "medium"]);
     expect(values("Automatic compaction")).toEqual(["on", "on", "off", "off"]);
     expect(values("Steering messages")).toEqual(["together", "together", "together", "one by one"]);

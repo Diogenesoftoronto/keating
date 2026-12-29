@@ -34,4 +34,18 @@ describe("TUI search primitives", () => {
     expect(searchTranscript(entries, "motion energy").map((result) => [result.entry.id, result.index])).toEqual([["apart", 0], ["phrase", 2], ["again", 3]]);
     expect(searchTranscript(entries, "   ")).toEqual([]);
   });
+
+  test("an excerpt always holds the match and always fills the line it is shown on", () => {
+    const words = Array.from({ length: 60 }, (_, index) => `word${index}`);
+    for (const at of [0, 3, 20, 40, 55, 58, 59]) {
+      const body = words.map((word, index) => (index === at ? "needle" : word)).join(" ");
+      const [result] = searchTranscript([{ id: "a", kind: "assistant", title: "Keating", body }], "needle");
+      expect(result!.excerpt).toContain("needle");
+      expect(result!.excerpt.length).toBeGreaterThanOrEqual(45);
+      expect(result!.excerpt.length).toBeLessThanOrEqual(160);
+      // Cut at a word, never inside one.
+      expect(` ${body} `).toContain(` ${result!.excerpt.replace(/^…/, "").split(" ").slice(0, 3).join(" ")} `);
+    }
+    expect(searchTranscript([{ id: "a", kind: "assistant", title: "Keating", body: "A short needle." }], "needle")[0]!.excerpt).toBe("A short needle.");
+  });
 });

@@ -9,7 +9,7 @@ import { planLogo, type LogoPlan } from "./brand/logo.js";
 import type { CellEncoding } from "./brand/cells.js";
 import type { ChromeSpan } from "./chrome.js";
 import type { TuiPage } from "./page.js";
-import { menuHeight, type SacredMenuRow } from "./sacred-menu.js";
+import { menuHeight, menuLines, type SacredMenuRow } from "./sacred-menu.js";
 import { relativeAge } from "./session-browser.js";
 import type { TranscriptEntry } from "./view-model.js";
 
@@ -75,7 +75,8 @@ export function dayKey(date: Date): string {
   return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, "0")}-${String(date.getDate()).padStart(2, "0")}`;
 }
 
-function daysAgo(now: Date, days: number): Date {
+/** Noon of the day `days` before `now`, so that no clock change moves it to another date. */
+export function daysAgo(now: Date, days: number): Date {
   return new Date(now.getFullYear(), now.getMonth(), now.getDate() - days, 12);
 }
 
@@ -133,18 +134,24 @@ export function studyRun(studied: ReadonlySet<string>, now: Date): number {
   return run;
 }
 
-const WEEKDAYS = "SMTWTFS";
+/** Initials of the days, from Sunday. */
+export const WEEKDAYS = "SMTWTFS";
 
-/** The last seven days by their initials, the studied ones lit. Null when there is nothing to show. */
-export function weekSpans(studied: ReadonlySet<string>, now: Date): ChromeSpan[] | null {
+/**
+ * The last seven days by their initials, the studied ones lit, set in the
+ * columns of the list above: `indent` is where its labels start. Null when
+ * there is nothing to show.
+ */
+export function weekSpans(studied: ReadonlySet<string>, now: Date, indent = 0): ChromeSpan[] | null {
   const days = Array.from({ length: 7 }, (_, index) => daysAgo(now, 6 - index));
   const count = days.filter((day) => studied.has(dayKey(day))).length;
   if (count === 0) return null;
   return [
-    { text: `Studied on ${plural(count, "day")} of the last seven   `, ink: "muted" },
+    { text: " Studied  ".padEnd(indent), ink: "muted" },
     ...days.map((day): ChromeSpan => (studied.has(dayKey(day))
       ? { text: `${WEEKDAYS[day.getDay()]} `, ink: "accent", bold: true }
       : { text: `${WEEKDAYS[day.getDay()]} `, ink: "rule" })),
+    { text: `  ${count} of the last seven days`, ink: "muted" },
   ];
 }
 
@@ -159,8 +166,8 @@ export interface HomeLayout {
   readonly stage: { readonly width: number; readonly height: number };
   readonly rows: readonly HomeRow[];
   readonly list: { readonly width: number; readonly height: number; readonly dense: boolean };
-  /** Whether the week fits under the list. */
-  readonly week: boolean;
+  /** The week, a blank row under the list; null when it does not fit or has nothing to show. */
+  readonly week: readonly ChromeSpan[] | null;
 }
 
 const LIST_COLUMNS = 72;
@@ -177,9 +184,10 @@ export function homeLayout(page: Pick<TuiPage, "columns" | "rows">, facts: HomeF
   const { columns, rows: room } = page;
   const airy = room >= 26;
   const rows = homeRows(facts, airy ? 8 : room >= 15 ? 5 : room >= 10 ? 4 : Math.max(1, Math.min(4, room)));
-  const list = airy ? menuHeight(rows) : rows.length;
-  const week = room >= 20 && weekSpans(facts.studied, facts.now) !== null;
-  const spare = room - list - (week ? 2 : 0);
+  const list = { width: Math.min(LIST_COLUMNS, columns), height: airy ? menuHeight(rows) : rows.length, dense: !airy };
+  const { words } = menuLines(rows, { width: list.width, glyphMode: encoding === "ascii" ? "ascii" : "unicode" });
+  const week = room >= 20 ? weekSpans(facts.studied, facts.now, words) : null;
+  const spare = room - list.height - (week ? 2 : 0);
   // One blank row parts the logo from the list even where there is no room for its light.
   const logo = spare >= 3 ? planLogo(columns - (columns >= 60 ? 8 : 0), Math.min(TALLEST_LOGO, spare - 1), encoding) : null;
   const above = logo ? Math.min(SPILL, Math.floor((spare - logo.height) / 2)) : 0;
@@ -192,7 +200,7 @@ export function homeLayout(page: Pick<TuiPage, "columns" | "rows">, facts: HomeF
     logo,
     stage: { ...stage, height },
     rows,
-    list: { width: Math.min(LIST_COLUMNS, columns), height: list, dense: !airy },
+    list,
     week,
   };
 }

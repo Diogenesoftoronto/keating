@@ -4,7 +4,7 @@
  * and the page behind it steps back. It unfolds in a few frames, but it is laid
  * out in full and takes keys from the first of them.
  */
-import { BoxRenderable, MouseButton, RGBA, TextRenderable, type CliRenderer, type OptimizedBuffer } from "@opentui/core";
+import { BoxRenderable, MouseButton, TextRenderable, type CliRenderer, type OptimizedBuffer } from "@opentui/core";
 import { spansWidth, statusSpans, type ChromeSpan } from "../chrome.js";
 import { easeOut, lerp } from "../motion/curve.js";
 import type { MotionHandle, MotionScheduler } from "../motion/scheduler.js";
@@ -19,19 +19,12 @@ const SHADE = 0.62;
 
 /** Covers the desk: it dims whatever was drawn before it, and catches clicks meant for the page. */
 class VeilRenderable extends BoxRenderable {
-  private readonly towardsSurface: Float32Array | null;
+  private readonly theme: TuiTheme;
   private shadeValue = 0;
 
   constructor(renderer: CliRenderer, id: string, theme: TuiTheme) {
     super(renderer, { id, position: "absolute", left: 0, top: 0, width: "100%", height: "100%", zIndex: 30 });
-    // Mixing colours needs colours the terminal will take literally.
-    const { surface } = theme.profile.palette;
-    if (typeof surface !== "string") {
-      this.towardsSurface = null;
-      return;
-    }
-    const { r, g, b } = RGBA.fromHex(surface);
-    this.towardsSurface = new Float32Array([0, 0, 0, r, 0, 0, 0, g, 0, 0, 0, b, 0, 0, 0, 1]);
+    this.theme = theme;
   }
 
   set shade(value: number) {
@@ -40,7 +33,7 @@ class VeilRenderable extends BoxRenderable {
   }
 
   protected override renderSelf(buffer: OptimizedBuffer): void {
-    if (this.towardsSurface) buffer.colorMatrixUniform(this.towardsSurface, this.shadeValue);
+    this.theme.painter.veil?.(buffer, this.shadeValue);
   }
 }
 
@@ -50,8 +43,6 @@ export interface DialogFrameOptions {
   motion: MotionScheduler;
   /** What the dialog is, in a few words; empty leaves the edge plain. */
   heading: string;
-  /** What the keys do, in the notation of the status line. */
-  hints: string;
   /** The learner clicked outside the frame. */
   onOutside(): void;
 }
@@ -106,8 +97,10 @@ export class DialogFrame {
     this.root.add(this.box);
   }
 
-  /** Take the size and place worked out by `overlayBox`. */
-  place({ left, top, width, height }: OverlayBox): void {
+  /** Take the size and place worked out by `overlayBox`; `hints` says what the keys do, in the notation of the status line. */
+  place({ left, top, width, height, air }: OverlayBox, hints: string): void {
+    this.content.paddingTop = air;
+    this.content.paddingBottom = air;
     this.box.left = left;
     this.box.top = top;
     this.box.width = width;
@@ -116,7 +109,7 @@ export class DialogFrame {
     const { glyphMode } = this.theme.profile.design;
     const room = width - PAGE_WORDS - PAGE_GLYPH - 1;
     this.printEdge(this.heading, [{ text: sacredTruncateText(this.options.heading, room, glyphMode), ink: "accent", bold: true }]);
-    this.printEdge(this.hints, statusSpans(this.options.hints, room + PAGE_GLYPH + PAGE_MARGIN, glyphMode).slice(1));
+    this.printEdge(this.hints, statusSpans(hints, room + PAGE_GLYPH + PAGE_MARGIN, glyphMode).slice(1));
   }
 
   /** Open the frame downwards from its title while the page behind steps back. */

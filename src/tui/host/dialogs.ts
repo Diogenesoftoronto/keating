@@ -18,15 +18,7 @@ import {
   type Renderable,
 } from "@opentui/core";
 import type { MotionScheduler } from "../motion/scheduler.js";
-import {
-  OVERLAY_FRAME,
-  overlayBox,
-  overlayHotkeys,
-  overlayOptionRow,
-  overlayTitle,
-  overlayWidth,
-  type OverlayTitle,
-} from "../overlay.js";
+import { OVERLAY_FRAME, overlayBox, overlayHotkeys, overlayOptionRow, overlayTitle, type OverlayTitle } from "../overlay.js";
 import { PAGE_GLYPH, PAGE_WORDS } from "../page.js";
 import { filterSearchOptions } from "../search.js";
 import { SacredMenuRenderable, menuHeight, menuLines, menuOption, menuWidth, type SacredMenuRow } from "../sacred-menu.js";
@@ -145,7 +137,7 @@ export function createTuiDialogs(deps: TuiDialogDeps): TuiDialogs {
    * may return what is left to do once the keyboard is back where it was.
    */
   const present = (
-    { heading, hints, signal, closing }: { heading: string; hints: string; signal?: AbortSignal; closing?(cancelled: boolean): (() => void) | undefined },
+    { heading, signal, closing }: { heading: string; signal?: AbortSignal; closing?(cancelled: boolean): (() => void) | undefined },
     build: (frame: DialogFrame, id: string, finish: (value?: string) => void, fail: (error: unknown) => void) => Omit<LiveDialog, "cancel">,
   ): Promise<string | undefined> => new Promise((resolve, reject) => {
     if (signal?.aborted) return resolve(undefined);
@@ -168,7 +160,7 @@ export function createTuiDialogs(deps: TuiDialogDeps): TuiDialogs {
       resolve(value);
     };
     const onAbort = () => finish(undefined);
-    const frame = new DialogFrame(renderer, { id, theme, motion, heading, hints, onOutside: () => { if (stack.at(-1) === dialog) finish(undefined, true); } });
+    const frame = new DialogFrame(renderer, { id, theme, motion, heading, onOutside: () => { if (stack.at(-1) === dialog) finish(undefined, true); } });
     const fail = (error: unknown) => {
       reject(error instanceof Error ? error : new Error(String(error)));
       finish();
@@ -192,15 +184,17 @@ export function createTuiDialogs(deps: TuiDialogDeps): TuiDialogs {
       id: `${id}-lead`, content: "", ...theme.type(question ? "text" : "muted", question), width: "100%",
       marginLeft: PAGE_WORDS - PAGE_GLYPH, marginBottom: 1, flexShrink: 0, visible: lead !== "",
     });
-    /** Wrap for `width` cells of content and say how many rows that takes, blank line included. */
-    const wrap = (width: number) => {
-      if (!lead) return 0;
-      const lines = sacredWrapText(plain(lead), Math.max(8, width - (PAGE_WORDS - PAGE_GLYPH) - 1));
-      text.content = lines.join("\n");
-      text.height = lines.length;
-      return lines.length + 1;
+    const lines = (inside: number) => sacredWrapText(plain(lead), Math.max(8, inside - (PAGE_WORDS - PAGE_GLYPH) - 1));
+    return {
+      text,
+      /** Rows it takes in a frame `inside` cells wide, with the blank one under it. */
+      rows: (inside: number) => (lead ? lines(inside).length + 1 : 0),
+      fit(inside: number) {
+        const wrapped = lines(inside);
+        text.content = wrapped.join("\n");
+        text.height = wrapped.length;
+      },
     };
-    return { text, wrap };
   };
 
   const field = (id: string, options: { value?: string; placeholder: string; secret?: boolean }) => {
@@ -244,13 +238,9 @@ export function createTuiDialogs(deps: TuiDialogDeps): TuiDialogs {
     );
     let rows = read();
     const filtered = presentation.initialFocus === "filter" || (presentation.initialFocus !== "list" && options.length > SHORT_LIST);
-    const hints = [
-      ...(presentation.message ? ["PgUp/PgDn read"] : filtered ? ["↑/↓ move"] : []),
-      "↵ choose", "esc close",
-    ].join(" · ");
-    return present({ heading: titled.heading, hints, signal: presentation.signal }, (frame, id, finish, fail) => {
-      const { text: lead, wrap: wrapLead } = leadText(id, titled);
-      frame.content.add(lead);
+    return present({ heading: titled.heading, signal: presentation.signal }, (frame, id, finish, fail) => {
+      const lead = leadText(id, titled);
+      frame.content.add(lead.text);
 
       const message = plain(presentation.message ?? "");
       const body = message ? createScrollBox(renderer, theme, {
@@ -285,28 +275,43 @@ export function createTuiDialogs(deps: TuiDialogDeps): TuiDialogs {
       });
       frame.content.add(rest);
 
-      let restWidth = 0;
-      const wholeRow = (row: SacredMenuRow) => sacredWrapText(plain([row.label, row.detail].filter(Boolean).join(" · ").replace(/\s+/g, " ")), restWidth);
+      let inside = 0;
+      /** The rows on screen, which are fewer than `rows` while something is typed in the filter. */
+      let shown: readonly SacredMenuRow[] = rows;
+      const layoutOptions = (width: number) => ({ width, glyphMode: theme.profile.design.glyphMode });
+      const wholeRow = (row: SacredMenuRow, width = inside) => sacredWrapText(
+        plain([row.label, row.detail].filter(Boolean).join(" · ").replace(/\s+/g, " ")),
+        width - (PAGE_WORDS - PAGE_GLYPH) - 1,
+      ).slice(0, MAX_REST);
+      let cut: ReadonlySet<number> = new Set();
       const paintSelection = () => {
-        const row = (list.getSelectedOption() as ReturnType<typeof menuOption> | null)?.row;
+        const at = list.getSelectedIndex();
+        const row = shown[at];
         list.fill = row?.ink && row.ink !== "muted" ? row.ink : "fill";
-        if (row) rest.content = wholeRow(row).slice(0, MAX_REST).join("\n");
+        rest.content = row && cut.has(at) ? wholeRow(row).join("\n") : "";
       };
       const place = () => {
         const at = deskSize();
         const longest = Math.max(0, ...message.split("\n").map(sacredTextWidth));
-        const width = overlayWidth(at, Math.max(menuWidth(rows), sacredTextWidth(titled.lead) + 3, longest + 4));
-        const inside = width - OVERLAY_FRAME.columns;
-        restWidth = inside - (PAGE_WORDS - PAGE_GLYPH) - 1;
-        const cut = menuLines(rows, { width: inside, glyphMode: theme.profile.design.glyphMode }).cut;
-        const restRows = Math.min(MAX_REST, Math.max(0, ...[...cut].map((index) => wholeRow(rows[index]!).length)));
-        rest.visible = restRows > 0;
-        rest.height = restRows;
-        const fixed = wrapLead(inside) + (search ? 2 : 0) + (body ? 1 : 0) + (restRows > 0 ? restRows + 1 : 0);
-        const box = overlayBox(at, width, { fixed, body: message ? sacredWrapText(message, inside - 4).length : 0, list: menuHeight(rows) });
+        const restRows = (width: number) => Math.max(0, ...[...menuLines(rows, layoutOptions(width)).cut].map((index) => wholeRow(rows[index]!, width).length));
+        const messageRows = (width: number) => (message ? sacredWrapText(message, width - 4).length : 0);
+        const box = overlayBox(at, Math.max(menuWidth(rows), sacredTextWidth(titled.lead) + 3, longest + 4), (width) => {
+          const below = restRows(width);
+          return {
+            fixed: lead.rows(width) + (search ? 2 : 0) + (body ? 1 : 0) + (below > 0 ? below + 1 : 0),
+            body: messageRows(width),
+            list: menuHeight(rows),
+          };
+        });
+        inside = box.width - OVERLAY_FRAME.columns;
+        lead.fit(inside);
+        rest.height = restRows(inside);
+        rest.visible = rest.height > 0;
         if (body) body.height = box.body;
         list.height = box.list;
-        frame.place(box);
+        const reading = box.body < messageRows(inside);
+        frame.place(box, [...(reading ? ["PgUp/PgDn read"] : search ? ["↑/↓ move"] : []), "↵ choose", "esc close"].join(" · "));
+        cut = menuLines(shown, layoutOptions(inside)).cut;
         paintSelection();
       };
       const everything = () => rows.map((row, index): DialogChoice => ({ option: options[index]!, row }));
@@ -317,12 +322,14 @@ export function createTuiDialogs(deps: TuiDialogDeps): TuiDialogs {
       const narrow = (query: string) => {
         const searching = query.trim() !== "";
         const found = !searching ? everything() : presentation.find?.(query) ?? matching(query);
-        list.query = query;
+        shown = found.length > 0 ? found.map(({ row }) => row) : [{ label: `Nothing matches "${query.trim()}"`, ink: "muted" }];
+        cut = menuLines(shown, layoutOptions(inside)).cut;
+        list.query = found.length > 0 ? query : "";
+        // There is nothing to choose in saying that nothing was found.
+        list.emphasis = found.length > 0 ? "always" : "none";
         // Ranked by how well they match, the rows leave their groups, but still say which they came from.
         list.dense = searching;
-        list.options = found.length > 0
-          ? found.map(({ option, row }) => menuOption(row, option))
-          : [menuOption({ label: `Nothing matches "${query.trim()}"`, ink: "muted" }, undefined)];
+        list.options = shown.map((row, index) => menuOption(row, found[index]?.option));
         list.setSelectedIndex(0);
         count.content = searching ? `${found.length} of ${rows.length}` : "";
         paintSelection();
@@ -393,19 +400,19 @@ export function createTuiDialogs(deps: TuiDialogDeps): TuiDialogs {
         status.content = "Draft preserved in the composer · ^U reopens the document's actions";
       };
     };
-    return present({ heading: titled.heading, hints: "↵ save · esc close", signal: presentation.signal, closing }, (frame, id, finish) => {
-      const { text: lead, wrap: wrapLead } = leadText(id, titled);
+    return present({ heading: titled.heading, signal: presentation.signal, closing }, (frame, id, finish) => {
+      const lead = leadText(id, titled);
       const { row, line } = field(id, { value: prefill, placeholder: placeholder ?? "Type a response…", secret: presentation.secret });
       typed = () => line.value;
-      frame.content.add(lead);
+      frame.content.add(lead.text);
       frame.content.add(row);
       line.on(InputRenderableEvents.ENTER, () => finish(line.value));
       return {
         stops: [line],
         place() {
-          const at = deskSize();
-          const width = overlayWidth(at, Math.max(56, sacredTextWidth(titled.lead) + 3));
-          frame.place(overlayBox(at, width, { fixed: wrapLead(width - OVERLAY_FRAME.columns) + 1, body: 0, list: 0 }));
+          const box = overlayBox(deskSize(), Math.max(56, sacredTextWidth(titled.lead) + 3), (width) => ({ fixed: lead.rows(width) + 1, body: 0, list: 0 }));
+          lead.fit(box.width - OVERLAY_FRAME.columns);
+          frame.place(box, "↵ save · esc close");
         },
       };
     });

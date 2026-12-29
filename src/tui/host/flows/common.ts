@@ -4,6 +4,7 @@
  * Pi command refresh, and the Markdown fence used for source-only previews.
  */
 import type { ComposerCommand } from "../../composer.js";
+import { PI_UI_ACTION_COMMAND } from "../../ui/rpc-action-transport.js";
 import type { HostContext } from "../context.js";
 import type { DialogChoice, SelectPresentationOptions } from "../dialogs.js";
 
@@ -58,10 +59,14 @@ export function restoreIdleStatus({ dialogs, state, view }: CommonDeps): void {
   if (!state.busy && !dialogs.isOpen() && !view.readsAside()) view.status.content = view.idleStatus();
 }
 
-/** Re-read Pi's slash commands for composer hints; failures leave the list empty. */
+/**
+ * Re-read Pi's slash commands for composer hints; failures leave the list
+ * empty. The command document actions travel by is not one a learner types.
+ */
 export async function refreshKnownPiCommands(deps: Pick<HostContext, "state" | "client">): Promise<void> {
   try {
-    deps.state.knownPiCommands = (await deps.client.getCommands?.() ?? []).map((command): ComposerCommand => ({
+    const commands = (await deps.client.getCommands?.() ?? []).filter((command) => command.name.replace(/^\//, "") !== PI_UI_ACTION_COMMAND);
+    deps.state.knownPiCommands = commands.map((command): ComposerCommand => ({
       name: command.name,
       ...(command.description ? { description: command.description } : {}),
       ...(command.source ? { source: command.source } : {}),

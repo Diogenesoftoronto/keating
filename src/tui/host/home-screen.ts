@@ -8,7 +8,7 @@ import { BoxRenderable, SelectRenderableEvents, TextRenderable, type CliRenderer
 import { logoEncoding, planLogo } from "../brand/logo.js";
 import { LogoStage } from "../brand/logo-stage.js";
 import type { CellEncoding } from "../brand/cells.js";
-import { homeLayout, weekSpans, NO_HOME_FACTS, type HomeAction, type HomeFacts, type HomeRow } from "../home.js";
+import { homeLayout, NO_HOME_FACTS, type HomeAction, type HomeFacts, type HomeRow } from "../home.js";
 import { FrameRenderable } from "../motion/paint.js";
 import type { MotionScheduler } from "../motion/scheduler.js";
 import type { TuiPage } from "../page.js";
@@ -25,8 +25,8 @@ export class HomeScreen {
   readonly stage: LogoStage;
   /** Runs what was chosen, by key or by click. */
   onChoose: ((action: HomeAction) => void) | null = null;
-  /** The screen came up again: what it says about the learner may be out of date. */
-  onShow: (() => void) | null = null;
+  /** What it says about the learner may be out of date: it came up again, or something was done in front of it. */
+  onStale: (() => void) | null = null;
   private readonly theme: TuiTheme;
   private readonly encoding: CellEncoding;
   private readonly logo: FrameRenderable;
@@ -71,7 +71,7 @@ export class HomeScreen {
     this.root.visible = value;
     if (!value) return;
     this.layout();
-    this.onShow?.();
+    this.onStale?.();
   }
 
   get selected(): HomeRow | null {
@@ -81,6 +81,11 @@ export class HomeScreen {
   /** Whether Enter would act on the marked row, which is when the marker shows. */
   set armed(value: boolean) {
     this.menu.emphasis = value ? "soft" : "none";
+  }
+
+  /** Something may have changed what there is to do. */
+  recheck(): void {
+    if (this.root.visible) this.onStale?.();
   }
 
   /** Add to what the screen knows. Facts come from several places, one after another. */
@@ -106,8 +111,7 @@ export class HomeScreen {
 
   private layout(): void {
     if (this.page.columns <= 0 || !this.root.visible) return;
-    const { facts, theme } = this;
-    const { top, logo, stage, rows, list, week } = homeLayout(this.page, facts, this.encoding);
+    const { top, logo, stage, rows, list, week } = homeLayout(this.page, this.facts, this.encoding);
     this.root.paddingTop = top;
     this.logo.visible = logo !== null;
     if (logo) this.stage.fit(logo, stage.width, stage.height);
@@ -115,9 +119,9 @@ export class HomeScreen {
     this.menu.width = list.width;
     this.menu.height = list.height;
     this.menu.dense = list.dense;
-    const days = week ? weekSpans(facts.studied, facts.now) : null;
-    this.week.visible = days !== null;
-    if (days) this.week.content = chromeText(theme, days);
+    this.week.visible = week !== null;
+    this.week.width = list.width;
+    if (week) this.week.content = chromeText(this.theme, week);
   }
 
   /** Facts arrive one after another; the learner's place in the list survives each of them. */

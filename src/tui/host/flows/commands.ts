@@ -85,8 +85,9 @@ export async function runCommand(deps: CommandDeps, command: TuiCommand): Promis
 }
 
 export async function runCommandAndRefocus(deps: CommandDeps, command: TuiCommand): Promise<void> {
-  const { state } = deps;
-  const { setFocusArea } = deps.view;
+  const { state, view } = deps;
   await runCommand(deps, command);
-  if (!state.settled) setFocusArea("composer");
+  if (state.settled) return;
+  view.setFocusArea("composer");
+  view.recheckHome();
 }

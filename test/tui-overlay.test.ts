@@ -8,7 +8,9 @@ import {
   overlayOptionRow,
   overlayTitle,
   overlayWidth,
+  type OverlayNeeds,
 } from "../src/tui/overlay.js";
+import { COMPOSER_ROWS, tuiPage } from "../src/tui/page.js";
 
 describe("overlay titles", () => {
   test("a heading goes in the frame and its remark above the choices", () => {
@@ -33,9 +35,9 @@ describe("overlay options", () => {
     expect(overlayOptionRow("Resume session")).toEqual({ label: "Resume session" });
   });
 
-  test("familiar answers keep a colour of their own beside their words", () => {
-    expect(["Yes", "No", "0 · Again", "1 · Hard", "2 · Good", "3 · Easy", "Cancel", "Move to trash", "Paris"].map(overlayAnswerInk))
-      .toEqual(["success", "danger", "danger", "warning", "info", "success", "muted", "danger", undefined]);
+  test("ratings and destructive answers have a colour of their own beside their words, and a plain yes or no does not", () => {
+    expect(["0 · Again", "1 · Hard", "2 · Good", "3 · Easy", "Cancel", "Move to trash", "Yes", "No", "Paris"].map(overlayAnswerInk))
+      .toEqual(["danger", "warning", "info", "success", "muted", "danger", undefined, undefined, undefined]);
   });
 
   test("a key chooses only where it can mean one row, and leaves j and k for moving", () => {
@@ -48,6 +50,7 @@ describe("overlay options", () => {
 
 describe("overlay geometry", () => {
   const needs = { fixed: 4, body: 40, list: 6 };
+  const always = (wanted: OverlayNeeds) => () => wanted;
 
   test("is as wide as its words need, within limits and never wider than the desk", () => {
     const desk = { width: 120, height: 40 };
@@ -60,10 +63,10 @@ describe("overlay geometry", () => {
   test("stays on the desk and shares its rows between text and list at every size", () => {
     for (let height = 8; height <= 60; height += 1) {
       const desk = { width: 80, height };
-      const box = overlayBox(desk, 64, needs);
+      const box = overlayBox(desk, 60, always(needs));
       expect(box.top).toBeGreaterThanOrEqual(0);
       expect(box.top + box.height).toBeLessThanOrEqual(height);
-      expect(box.height).toBe(OVERLAY_FRAME.rows + needs.fixed + box.body + box.list);
+      expect(box.height).toBe(OVERLAY_FRAME.rows + (2 * box.air) + needs.fixed + box.body + box.list);
       expect(box.list).toBeGreaterThan(0);
       expect(box.list).toBeLessThanOrEqual(needs.list);
       if (height >= 24) expect(box.body).toBeGreaterThan(0);
@@ -71,8 +74,24 @@ describe("overlay geometry", () => {
   });
 
   test("takes no more rows than there is to show, and stands a little above the middle", () => {
-    const box = overlayBox({ width: 120, height: 40 }, 64, { fixed: 0, body: 0, list: 5 });
-    expect(box).toMatchObject({ left: 28, height: 7, list: 5, body: 0 });
+    const box = overlayBox({ width: 120, height: 40 }, 60, always({ fixed: 0, body: 0, list: 5 }));
+    expect(box).toMatchObject({ left: 28, width: 64, height: 9, air: 1, list: 5, body: 0 });
     expect(box.top).toBeLessThan((40 - box.height) / 2);
+    expect(overlayBox({ width: 80, height: 24 }, 60, always({ fixed: 0, body: 0, list: 5 }))).toMatchObject({ height: 7, air: 0 });
+  });
+
+  test("leaves the composer whole or hides it altogether, never half of it", () => {
+    for (const width of [30, 60, 71, 80, 100, 120, 180]) {
+      for (let height = 6; height <= 60; height += 1) {
+        for (const list of [1, 5, 14, 15, 16, 17, 18, 40]) {
+          const box = overlayBox({ width, height }, 60, always({ fixed: 2, body: 0, list }));
+          const page = tuiPage(width, height);
+          const composer = height - page.margin - 1 - COMPOSER_ROWS;
+          const bottom = box.top + box.height;
+          const hides = bottom >= composer + COMPOSER_ROWS && box.left <= page.left && box.width >= page.columns;
+          expect({ width, height, list, box, tidy: bottom <= composer || hides }).toMatchObject({ tidy: true });
+        }
+      }
+    }
   });
 });

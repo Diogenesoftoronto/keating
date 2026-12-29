@@ -1,10 +1,10 @@
 import { describe, expect, test } from "bun:test";
-import { RGBA, TextAttributes } from "@opentui/core";
+import { RGBA, TextAttributes, TextRenderable, type OptimizedBuffer } from "@opentui/core";
 import { createTestRenderer } from "@opentui/core/testing";
 
 import { decay, easeInOut, easeOut, speckle, stage } from "../src/tui/motion/curve.js";
 import { FrameCanvas, LIGHT, frameLight, frameLines, sameFrame } from "../src/tui/motion/frame.js";
-import { FrameRenderable, createFramePainter } from "../src/tui/motion/paint.js";
+import { FrameRenderable, LayerRenderable, createFramePainter } from "../src/tui/motion/paint.js";
 import { motionAllowed } from "../src/tui/motion/policy.js";
 import { FRAME_MS, MotionScheduler } from "../src/tui/motion/scheduler.js";
 import { createTuiPresentationProfile } from "../src/tui/terminal-profile.js";
@@ -177,6 +177,71 @@ describe("painting", () => {
     const plain = createFramePainter(profile({ TERM: "xterm-256color", NO_COLOR: "1" }));
     expect(plain.ink("accent", LIGHT.rest).color.equals(RGBA.defaultForeground())).toBe(true);
     expect(plain.ink("accent", LIGHT.hot).attributes).toBe(TextAttributes.BOLD);
+  });
+
+  test("a picture that stays behind the words keeps a cell clear of them", async () => {
+    const setup = await createTestRenderer({ width: 20, height: 2 });
+    try {
+      const painter = createFramePainter(profile({ COLORTERM: "truecolor" }));
+      const dots = new FrameCanvas(20, 2);
+      for (const row of [0, 1]) dots.text(0, row, "*".repeat(20));
+      class Layer extends LayerRenderable {
+        protected override renderSelf(buffer: OptimizedBuffer): void {
+          painter.paint(buffer, dots, this.x, this.y, (column) => column < 10);
+        }
+      }
+      setup.renderer.root.add(new TextRenderable(setup.renderer, { content: "   word   word" }));
+      setup.renderer.root.add(new Layer(setup.renderer, { position: "absolute", left: 0, top: 0, width: 20, height: 2 }));
+      await setup.renderOnce();
+      const [first, second] = setup.captureCharFrame().split("\n");
+      // From the eleventh column on it is told to stand in front.
+      expect(first).toBe("** word * **********");
+      expect(second).toBe("*".repeat(20));
+    } finally {
+      setup.renderer.destroy();
+    }
+  });
+
+  test("the veil takes the page towards its ground, further in the middle of a spot and less around it", async () => {
+    const setup = await createTestRenderer({ width: 60, height: 12 });
+    try {
+      const dark = profile({ COLORTERM: "truecolor", KEATING_THEME: "dark" });
+      const painter = createFramePainter(dark);
+      const ground = RGBA.fromHex(dark.palette.surface as string);
+      class Veil extends LayerRenderable {
+        spot = false;
+        protected override renderSelf(buffer: OptimizedBuffer): void {
+          painter.veil!(buffer, 0.5, this.spot ? { x: 25, y: 5, width: 10, height: 2, amount: 1 } : undefined);
+        }
+      }
+      setup.renderer.root.add(new TextRenderable(setup.renderer, { content: Array(12).fill("#".repeat(60)).join("\n"), fg: "#ffffff" }));
+      const veil = new Veil(setup.renderer, { position: "absolute", left: 0, top: 0, width: 60, height: 12 });
+      setup.renderer.root.add(veil);
+      const greens = async () => {
+        await setup.renderOnce();
+        const { fg } = setup.renderer.currentRenderBuffer.buffers;
+        return (x: number, y: number) => fg[(((y * 60) + x) * 4) + 1]!;
+      };
+      const even = await greens();
+      const half = 255 * ((1 + ground.g) / 2);
+      expect(Math.abs(even(0, 0) - half)).toBeLessThanOrEqual(2);
+      expect(even(30, 5)).toBe(even(0, 0));
+      veil.spot = true;
+      veil.requestRender();
+      const spotted = await greens();
+      expect(Math.abs(spotted(30, 5) - (255 * ground.g))).toBeLessThanOrEqual(2);
+      expect(Math.abs(spotted(0, 0) - half)).toBeLessThanOrEqual(2);
+      const across = [30, 22, 19, 16].map((x) => spotted(x, 5));
+      expect([...across].sort((left, right) => left - right)).toEqual(across);
+      expect(new Set(across).size).toBe(across.length);
+    } finally {
+      setup.renderer.destroy();
+    }
+    // Colours that belong to the terminal cannot be mixed.
+    const own: Record<string, string>[] = [{ TERM: "xterm-256color" }, { TERM: "xterm" }, { TERM: "xterm-256color", NO_COLOR: "1" }];
+    for (const env of own) {
+      expect(createFramePainter(profile(env)).veil).toBeNull();
+    }
   });
 
   test("puts a frame on screen, leaves its empty cells to what is underneath, and clips to its box", async () => {

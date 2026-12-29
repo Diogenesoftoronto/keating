@@ -66,6 +66,8 @@ export interface HostView {
   moveHomeSelection(direction: -1 | 1): void;
   chooseHomeSelection(): void;
   updateResponsiveLayout(): void;
+  /** A command has run: if the home screen is up, have it look again at what there is to do. */
+  recheckHome(): void;
   /** Lay everything out again and, unless something else is using the status line, say what the keys do. */
   updateHints(): void;
   /** A dialog opened or the last one closed: the page steps back, or takes over again. */
@@ -358,3 +360,4 @@ export function createHostView(deps: HostViewDeps): HostView {
     refreshSidebarIdentity, refreshSidebarActivity, revealEntry,
   };
 }
+    recheckHome: () => home.recheck(),

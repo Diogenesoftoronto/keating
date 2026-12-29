@@ -53,11 +53,10 @@ describe("study days", () => {
 
   test("lights the studied days of the last seven and says nothing about an empty week", () => {
     expect(weekSpans(new Set([day(9)]), NOW)).toBeNull();
-    const spans = weekSpans(new Set([day(0), day(6)]), NOW)!;
-    expect(spans[0]!.text).toContain("Studied on 2 days of the last seven");
     // The fifteenth of July 2026 is a Wednesday, and the row ends today.
-    expect(spans.slice(1).map((span) => span.text.trim()).join("")).toBe("TFSSMTW");
-    expect(spans.slice(1).map((span) => span.bold === true)).toEqual([true, false, false, false, false, false, true]);
+    const spans = weekSpans(new Set([day(0), day(6)]), NOW, 12)!;
+    expect(spans.map((span) => span.text).join("")).toBe(" Studied    T F S S M T W   2 of the last seven days");
+    expect(spans.slice(1, 8).map((span) => span.bold === true)).toEqual([true, false, false, false, false, false, true]);
   });
 });
 
@@ -86,6 +85,6 @@ describe("home layout", () => {
     const large = homeLayout(tuiPage(120, 40), FULL, "braille");
     expect(large.logo).toMatchObject({ kind: "lockup", wordmark: "raster" });
     expect(large.list.dense).toBe(false);
-    expect(large.week).toBe(true);
+    expect(large.week?.map((span) => span.text).join("")).toStartWith(" Studied    ");
   });
 });

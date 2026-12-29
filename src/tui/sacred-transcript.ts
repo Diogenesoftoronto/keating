@@ -4,6 +4,7 @@ import {
   MarkdownRenderable,
   TextAttributes,
   TextRenderable,
+  getTreeSitterClient,
   type MarkdownOptions,
   type MarkdownTableOptions,
   type OptimizedBuffer,
@@ -28,6 +29,15 @@ const INLINE_NOTICE_LIMIT = 96;
 
 /** Cells a code block stands in from the prose around it; its rule runs in them. */
 const CODE_INDENT = 2;
+
+/**
+ * Markdown stays blank until it has been styled, and the worker that does so
+ * takes most of a second to start. Start it before there is anything to read,
+ * or the first answer and every resumed session would arrive as empty space.
+ */
+export function warmTranscript(): void {
+  getTreeSitterClient().highlightOnce("# *a*", "markdown").catch(() => {});
+}
 
 export interface SacredTranscriptOptions {
   id?: string;

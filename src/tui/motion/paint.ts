@@ -1,12 +1,13 @@
 /**
  * Where light becomes colour. `createFramePainter` resolves a theme into ramps
- * once; `FrameRenderable` puts a frame on screen. Nothing else in the TUI maps
- * light to a terminal colour.
+ * once; `FrameRenderable` puts a frame on screen, and whatever is drawn over
+ * the page extends `LayerRenderable`. Nothing else in the TUI maps light to a
+ * terminal colour.
  */
 import { RGBA, Renderable, TextAttributes, type OptimizedBuffer, type RenderContext, type RenderableOptions } from "@opentui/core";
 import { mixHex, type TuiColorRole } from "../palette.js";
 import type { TuiPresentationProfile } from "../terminal-profile.js";
-import { clamp01 } from "./curve.js";
+import { clamp01, easeInOut, lerp } from "./curve.js";
 import { BLANK, FrameCanvas, INKS, LIGHT, sameFrame, type Frame, type Ink } from "./frame.js";
 
 export interface PaintedInk {
@@ -17,7 +18,26 @@ export interface PaintedInk {
 export interface FramePainter {
   /** The colour and attributes `ink` takes at `light`. */
   ink(ink: Ink, light: number): PaintedInk;
-  paint(buffer: OptimizedBuffer, frame: Frame, x: number, y: number): void;
+  /**
+   * Draw a frame with its corner at (`x`, `y`). Cells for which `behind` holds
+   * give way to what is already printed there or right beside it.
+   */
+  paint(buffer: OptimizedBuffer, frame: Frame, x: number, y: number, behind?: (column: number, row: number) => boolean): void;
+  /**
+   * Move everything drawn so far towards the surface: 0 leaves it, 1 hides it.
+   * Under `spot` it is moved as far as `spot.amount` says, and less and less so
+   * around it. Null where the terminal's colours are its own and cannot be mixed.
+   */
+  readonly veil: ((buffer: OptimizedBuffer, amount: number, spot?: VeilSpot) => void) | null;
+}
+
+/** A box of cells on the screen, and how much of what is under it to hide. */
+export interface VeilSpot {
+  readonly x: number;
+  readonly y: number;
+  readonly width: number;
+  readonly height: number;
+  readonly amount: number;
 }
 
 /** Light levels a ramp keeps apart; more would only split runs of equal colour. */
@@ -62,6 +82,43 @@ function createRamps({ theme, palette, design: { colorMode } }: TuiPresentationP
   return ramps;
 }
 
+/** Cells over which a spot in the veil thins out to the rest of it. */
+const SPOT_EDGE = { columns: 9, rows: 4 } as const;
+
+/** True while nothing is printed at (`x`, `y`) or right beside it, so that a picture keeps clear of words. */
+function isOpen(buffer: OptimizedBuffer, x: number, y: number): boolean {
+  if (y < 0 || y >= buffer.height) return false;
+  const { char } = buffer.buffers;
+  for (let column = Math.max(0, x - 1); column <= Math.min(buffer.width - 1, x + 1); column += 1) {
+    const glyph = char[(y * buffer.width) + column]!;
+    if (glyph !== SPACE && glyph !== 0) return false;
+  }
+  return true;
+}
+
+function createVeil(surface: string | number | undefined): FramePainter["veil"] {
+  if (typeof surface !== "string") return null;
+  const { r, g, b } = RGBA.fromHex(surface);
+  const towardsSurface = new Float32Array([0, 0, 0, r, 0, 0, 0, g, 0, 0, 0, b, 0, 0, 0, 1]);
+  return (buffer, amount, spot) => {
+    if (amount > 0) buffer.colorMatrixUniform(towardsSurface, amount);
+    if (!spot || spot.amount <= amount || amount >= 1) return;
+    const cells: number[] = [];
+    for (let y = Math.max(0, spot.y - SPOT_EDGE.rows); y < Math.min(buffer.height, spot.y + spot.height + SPOT_EDGE.rows); y += 1) {
+      for (let x = Math.max(0, spot.x - SPOT_EDGE.columns); x < Math.min(buffer.width, spot.x + spot.width + SPOT_EDGE.columns); x += 1) {
+        const away = Math.hypot(
+          Math.max(0, spot.x - x, x - (spot.x + spot.width - 1)) / SPOT_EDGE.columns,
+          Math.max(0, spot.y - y, y - (spot.y + spot.height - 1)) / SPOT_EDGE.rows,
+        );
+        const wanted = lerp(spot.amount, amount, easeInOut(away));
+        // The veil is already there: only the rest of the way is still to go.
+        if (wanted > amount) cells.push(x, y, 1 - ((1 - wanted) / (1 - amount)));
+      }
+    }
+    buffer.colorMatrix(towardsSurface, Float32Array.from(cells));
+  };
+}
+
 export function createFramePainter(profile: TuiPresentationProfile): FramePainter {
   const ramps = createRamps(profile);
   const { surface, fill } = profile.palette;
@@ -73,14 +130,21 @@ export function createFramePainter(profile: TuiPresentationProfile): FramePainte
   const at = (ramp: readonly PaintedInk[], light: number) => ramp[Math.round(clamp01(light) * (ramp.length - 1))]!;
   return {
     ink: (ink, light) => at(ramps[ink], light),
-    paint(buffer, frame, x, y) {
+    veil: createVeil(surface),
+    paint(buffer, frame, x, y, behind) {
+      // Asked of the page as it was, or a picture would keep clear of itself.
+      const open = behind ? Uint8Array.from(frame.glyphs, (glyph, index) => {
+        if (glyph === SPACE) return 0;
+        const [column, row] = [index % frame.width, Math.floor(index / frame.width)];
+        return Number(!behind(column, row) || isOpen(buffer, x + column, y + row));
+      }) : null;
       for (let row = 0; row < frame.height; row += 1) {
         for (let column = 0; column < frame.width; column += 1) {
           const index = (row * frame.width) + column;
           const glyph = frame.glyphs[index]!;
           const spill = glow === null ? 0 : Math.round((frame.glow[index]! / 255) * (GLOW_STEPS - 1));
           // An empty, unlit cell belongs to whatever lies underneath.
-          if (glyph === SPACE && spill === 0) continue;
+          if ((glyph === SPACE && spill === 0) || open?.[index] === 0) continue;
           const { color, attributes } = at(ramps[INKS[frame.ink[index]!]!], frame.light[index]! / 255);
           if (glyph === BLANK) {
             buffer.setCell(x + column, y + row, " ", color, spill === 0 ? ground : glow![spill]!);
@@ -98,6 +162,18 @@ export function createFramePainter(profile: TuiPresentationProfile): FramePainte
       }
     },
   };
+}
+
+/**
+ * Something drawn over the page that is not in the way of anything on it: the
+ * mouse reaches what lies underneath, and the keyboard never stops here.
+ */
+export abstract class LayerRenderable extends Renderable {
+  /** Draws without claiming its cells for the mouse, which is what `Renderable.render` would do next. */
+  override render(buffer: OptimizedBuffer, deltaTime: number): void {
+    this.renderSelf(buffer, deltaTime);
+    this.markClean();
+  }
 }
 
 export interface FrameRenderableOptions extends RenderableOptions<FrameRenderable> {

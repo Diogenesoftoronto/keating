@@ -3,10 +3,11 @@
  * the activity signal and its caption on the border underneath, so knowing what
  * is going on never costs a row or moves the text being typed.
  */
-import { Renderable, type OptimizedBuffer, type RenderContext, type RenderableOptions } from "@opentui/core";
+import type { OptimizedBuffer, RenderContext, RenderableOptions } from "@opentui/core";
 import type { Activity } from "./activity.js";
 import { activityCaption, spansWidth, type ChromeSpan } from "./chrome.js";
 import type { TuiTheme } from "./host/theme.js";
+import { LayerRenderable } from "./motion/paint.js";
 import type { MotionHandle, MotionScheduler } from "./motion/scheduler.js";
 import { signalDuration, signalFrame } from "./motion/signal.js";
 import { PAGE_WORDS } from "./page.js";
@@ -19,7 +20,7 @@ export interface ActivitySignalOptions extends RenderableOptions<ActivitySignalR
 /** With nothing moving the caption is redrawn only when its clock has something new to say. */
 const CLOCK_MS = 1_000;
 
-export class ActivitySignalRenderable extends Renderable {
+export class ActivitySignalRenderable extends LayerRenderable {
   private readonly theme: TuiTheme;
   private readonly motion: MotionScheduler;
   private current: Activity | null = null;
