@@ -20,7 +20,7 @@ interface Work {
 export interface Roles {
   /** The person as the story shows them. */
   describe(one: Someone): StoryPerson;
-  /** Who did most in the last half year of the record, in the order they came. */
+  /** Who did most in the last half year of the record, and whoever the forge names as looking after the repository, in the order they came. */
   active: Someone[];
 }
 
@@ -70,17 +70,21 @@ export function readRoles({ activity, changes, history, index, people, root, sea
   const releasers = new Map<Someone, number>();
   for (const { author } of history.releases) { const one = author ? people.find(author, author) ?? people.find(author) : null; if (one) releasers.set(one, (releasers.get(one) ?? 0) + 1); }
   const starters = root ? [people.find(root.author, root.handle), ...root.coAuthors.map((name) => people.find(name))] : [];
+  /** Who looks after it, when that is on record and does not have to be judged from what people did. */
+  const keepers = history.keepers && new Set(history.keepers.flatMap((account) => people.find(null, account) ?? []).filter(({ kind }) => kind === "person"));
+  const most = [...lately].sort((a, b) => b[1] - a[1] || a[0].first - b[0].first || compareText(a[0].id, b[0].id)).slice(0, MOST_ACTIVE).map(([one]) => one);
 
   return {
-    active: [...lately].sort((a, b) => b[1] - a[1] || a[0].first - b[0].first || compareText(a[0].id, b[0].id)).slice(0, MOST_ACTIVE).map(([one]) => one).sort((a, b) => a.first - b.first || compareText(a.id, b.id)),
+    active: [...new Set([...most, ...keepers ?? []])].sort((a, b) => a.first - b.first || compareText(a.id, b.id)),
     describe(one) {
       const own = of(one);
       const roles: StoryRole[] = [];
       if (one.kind === "person") {
-        // Whoever makes most of a year's changes, puts out its versions or takes in the work of others looks after it.
+        // Where nobody is named, whoever makes most of a year's changes, puts out its versions or takes in the work of others looks after it.
         const carried = [...own.years].some(([year, count]) => count >= 8 && count >= yearly.get(year)! * 0.3);
+        const isKeeper = keepers ? keepers.has(one) : carried || own.took >= 10 || (releasers.get(one) ?? 0) >= 2;
         if (starters.includes(one)) roles.push("started");
-        if (carried || own.took >= 10 || (releasers.get(one) ?? 0) >= 2) roles.push("maintains");
+        if (isKeeper) roles.push("maintains");
         if (own.took >= 3) roles.push("reviews");
         const writes = own.changes - own.documents;
         const both: StoryRole[] = [...(writes > 0 ? ["writes" as const] : []), ...(own.documents >= 3 || (own.documents > 0 && !writes) ? ["documents" as const] : [])];
@@ -91,7 +95,7 @@ export function readRoles({ activity, changes, history, index, people, root, sea
       return {
         id, name, handle, url, kind, roles,
         areas: [...own.areas].filter(([module]) => module < index.modules.length).map(([module, count]) => ({ path: index.modules[module]!.path, count })).sort((a, b) => (a.path === "." ? 1 : 0) - (b.path === "." ? 1 : 0) || b.count - a.count || compareText(a.path, b.path)).slice(0, 4).map(({ path }) => path),
-        since: new Date(one.first).toISOString(), latest: new Date(one.latest).toISOString(),
+        since: Number.isFinite(one.first) ? new Date(one.first).toISOString() : null, latest: Number.isFinite(one.latest) ? new Date(one.latest).toISOString() : null,
       };
     },
   };

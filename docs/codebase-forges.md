@@ -59,9 +59,21 @@ These servers belong to other people, many of them volunteers:
 
 What arrives is written by strangers and treated that way. Paths are checked, links are never followed, archives are read under fixed limits, and text is only ever shown as text.
 
+## The past of a repository
+
+The Overview tells who makes a repository, why, and where it is going. It is put together from commits, issues, proposed changes and releases, which `createHistoryReader` ([`reader.ts`](../shared/codebase/story/reader.ts)) brings back in one shape from every forge. What could not be read is said on the page, in the words that the reader put into `gaps`.
+
+**Radicle** ([`story/radicle.ts`](../shared/codebase/story/radicle.ts)). Four questions for most repositories and at most twelve: the repository itself with its tags, its commits a thousand at a time, its issues and its patches. A seed sends an issue or a patch with everything that was said about it, so reading the replies costs nothing more. Of a repository with more than 5,000 commits, the latest 5,000 and the first 100 are read, and of more than 1,000 issues or patches, the latest 1,000.
+
+- **People** go by the alias they chose. Someone without one is called by the start of their id, "id z6MkgEMYod7H", and a second person with the same alias has the id behind it.
+- **Who wrote a commit.** A commit carries a name and a patch an account, and Radicle does not say which belong together. When the title of a patch is the first line of a commit in it, whoever sent the patch most likely wrote that commit. Keating joins a name with an account only when each is met with the other at least twice as often as with anyone else. Otherwise they stay two people.
+- **Who looks after it** is on record: the delegates. Nobody else is called a keeper, however much they have done.
+- **A patch and its commit.** A patch often goes in as several commits, and the seed names only the last. The story ties the patch to the one that carries its title.
+
 ## What does not work
 
-- **The past of a repository on Tangled or Radicle.** Who made the code, why, and where it is going is told from commits, issues and proposed changes. Keating can read those only from GitHub so far (`createHistoryReader`, and `createWhyReader` for the note beside a file), and the Overview says so. A review does quote what the author of a change wrote, in its description and in its commits, on every forge.
+- **The past of a repository on Tangled,** and the note beside a file on both. `createWhyReader` can ask only GitHub so far. A review does quote what the author of a change wrote, in its description and in its commits, on every forge.
+- **Where in the code the work went, on Radicle.** A seed tells which files a commit changed for one commit at a time, and sends the whole text of those files with it. Asking that of a volunteer's machine for every commit would be too much, so the story of a Radicle repository tells who, when and why, and says that it cannot tell where.
 - **Very large repositories.** From Tangled and Radicle, Keating reads archives of up to 100 MiB that unpack to at most 1 GiB. Choosing a folder does not help, because the archive is always of the whole repository. On GitHub it does, and Keating offers the folders of a repository that GitHub will not list whole.
 - **Files marked `export-ignore`** in `.gitattributes` are missing from the archives of Tangled and Radicle, and so from everything Keating makes of them.
 - **Submodules** are never followed. Tangled leaves them out of its archives, so there they are not even mentioned.
