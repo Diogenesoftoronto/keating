@@ -38,11 +38,11 @@ export interface CliMemoryAdmissionOptions {
   needleCurrent?: (model: string) => Promise<boolean>;
 }
 
-function sessionSource(session: LearnerMemorySession) {
+function sessionSource(session: LearnerMemorySession, limit = Infinity) {
   const id = session.getSessionId();
   if (typeof id !== "string" || !id || id.length > 200) throw new Error("source-invalid");
   const messages = (session.getBranch() as readonly { type?: string; id?: unknown; message?: { role?: string; content?: unknown } }[])
-    .filter(entry => entry.type === "message" && entry.message?.role === "user").slice(-64).map(entry => {
+    .filter(entry => entry.type === "message" && entry.message?.role === "user").slice(-limit).map(entry => {
       const content = entry.message!.content;
       const text = typeof content === "string" ? content : Array.isArray(content)
         ? content.filter(part => part?.type === "text" && typeof part.text === "string").map(part => part.text).join("\n") : "";
@@ -96,10 +96,14 @@ export function createCliMemoryAdmissionController(workspace: string, options: C
   async function run(result: NeedleMemoryResult, session: LearnerMemorySession, epoch: number, abort: AbortController): Promise<void> {
     const memoryPath = learnerMemoryPath(cwd), directory = join(stateDir(cwd), "memory-admission-reviews");
     const config = configuration();
-    const source = sessionSource(session), sourceIdentity = hash(JSON.stringify(source));
+    const source = sessionSource(session, 64), quoted = new Map<string, string>();
+    // The learner's new message and the reply join the session while this runs. Only the quoted messages must stay as they were.
+    const sourceCurrent = () => {
+      const { id, messages } = sessionSource(session), texts = new Map(messages.map(message => [message.id, message.text]));
+      return id === source.id && [...quoted].every(([messageId, text]) => texts.get(messageId) === text);
+    };
     const basicCurrent = () => !disposed && generation === epoch && !abort.signal.aborted && configuration() === config
-      && learnerMemoryPath(cwd) === memoryPath && join(stateDir(cwd), "memory-admission-reviews") === directory
-      && hash(JSON.stringify(sessionSource(session))) === sourceIdentity;
+      && learnerMemoryPath(cwd) === memoryPath && join(stateDir(cwd), "memory-admission-reviews") === directory && sourceCurrent();
     let backendCurrent: () => boolean = () => false;
     let calibrationCurrent: () => boolean = () => true;
     let needleUnchanged: () => boolean = () => true;
@@ -115,6 +119,7 @@ export function createCliMemoryAdmissionController(workspace: string, options: C
           || !Number.isSafeInteger(p.start) || !Number.isSafeInteger(p.end) || p.start < 0
           || p.end - p.start !== proposal.evidence.length || message.text.slice(p.start, p.end) !== proposal.evidence
           || proposal.evidence.length < 3 || proposal.evidence.length > 240) continue;
+        quoted.set(p.messageId, message.text);
         const id = hash(JSON.stringify([source.id, p.messageId, p.start, p.end, proposal.quoteSha256]));
         if (!candidates.some(candidate => candidate.id === id)) candidates.push({ id, evidence: proposal.evidence,
           sessionId: source.id, messageId: p.messageId, start: p.start, end: p.end, message: message.text });
@@ -171,7 +176,7 @@ export function createCliMemoryAdmissionController(workspace: string, options: C
       if (!current() || !await needleCurrent(result.model) || !current()) return;
       if (file && pin && (await loadJudgementCalibrationArtifact(resolve(cwd, file), pin)).sha256 !== calibrationPin) return;
       const id = randomUUID();
-      const receipt = { schemaVersion: 1, source: "proxy", id, createdAt: now(), sourceSha256: sourceIdentity,
+      const receipt = { schemaVersion: 1, source: "proxy", id, createdAt: now(), sourceSha256: hash(JSON.stringify(source)),
         memorySha256: expectedMemorySha256, needleModel: result.model, calibrationFileSha256: calibrationPin, decisions };
       const receiptPath = await writeReceipt(cwd, directory, id, receipt, current);
       if (!current()) return;
