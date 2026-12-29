@@ -80,7 +80,8 @@ Written by a model:
 - what `prompt-eval` and `prompt-evolve` say about a prompt. Without a model they count keywords, and the report says so
 - the runs of `teaching-bench` and `auto-improve`, and the skills that `auto-improve` proposes
 - the reviews, grades and memory decisions of the judge, a second model with a setting of its own
-- the plan and the texts of a course toward a goal of the learner's own, and a film they ask the tutor for
+- the plan and the texts of a course toward a goal of the learner's own, and the words of a film they ask the tutor for
+- the cards of the open index of papers, written in advance
 
 `verify` lists the claims of a topic and what the model itself says about them. It reads no outside source, so its result is a list for a person to check. A scene from `animate` loads its animation library from the network. When no model answers, a fixed scene is saved instead.
 
@@ -92,17 +93,17 @@ Written by a model:
 - What people wrote is quoted with its source. A reason that Keating works out by itself is shown as a guess.
 - A model writes the tutor's replies, the words of a film that was asked for, and the review of an answer in the learner's own words. The code in all of them comes from the repository.
 
-The web app reads forges from the learner's browser and keeps the last twelve repositories on the device (`web/src/keating/codebase`). The command line offers the same through `keating codebase` (`src/core/codebase.ts`). See [how a repository becomes a lesson](https://dev.keating.help/how-a-repository-becomes-a-lesson/).
+The web app reads forges from the learner's browser and keeps the last twelve repositories on the device (`web/src/keating/codebase`). `scripts/build-codebase-gallery.ts` prepares a few public repositories with the same code, in `web/public/codebases`, so that they open at once. The command line offers the same through `keating codebase` (`src/core/codebase.ts`). See [how a repository becomes a lesson](https://dev.keating.help/how-a-repository-becomes-a-lesson/).
 
 ## Papers
 
 `shared/papers` turns a paper into a lesson: its sections, figures and references, questions, and a record of what the learner did with it. It gets the text of a PDF and where each letter stands, and works out the rest. It fetches nothing itself.
 
 - The same file gives the same result. For a paper nobody prepared, the questions come from how it is built, and the page says what they can and cannot show.
-- A paper of the open index has a card with questions that quote it. Each quote is found again in the paper before the card is accepted.
-- A model writes the tutor's replies and the questions it makes while they talk. Such a question is refused unless it quotes a passage that is really on the page it names.
+- A paper of the open index has a card with questions that quote it. An AI model wrote the first cards, and at the end of 2026 no person had gone through them. A script finds each quote again in the paper before it accepts a card.
+- While somebody reads, a model writes the tutor's replies and the questions it makes on the way. Such a question is refused unless it quotes a passage that is really on the page it names.
 
-The web app asks each paper's own source from the learner's browser and keeps the last twelve files on the device (`web/src/keating/papers`). Three archives answer no web page, and their files come through one server route with a fixed list of hosts. `scripts/build-paper-index.ts` builds the open index with the same code. See [how a paper becomes a lesson](https://dev.keating.help/how-a-paper-becomes-a-lesson/).
+The web app asks each paper's own source from the learner's browser and keeps the last twelve files on the device (`web/src/keating/papers`). Three archives answer no web page, and their files come through one server route with a fixed list of hosts. `scripts/build-paper-index.ts` builds the open index with the same code, in `web/public/papers`. See [how a paper becomes a lesson](https://dev.keating.help/how-a-paper-becomes-a-lesson/).
 
 In both, seeing something is not knowing it. Reading is recorded as reading. An answer given with the code, the paper or the tutor in view is recorded as helped. For courses, `shared/evidence.ts` keeps five things apart: read, answered with help, answered alone, recalled later, and applied to a new case.
 
