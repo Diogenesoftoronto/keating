@@ -17,6 +17,7 @@ import {
 import { DEFAULT_ENGAGEMENT_POLICY, formatDaysAgo } from "../../../shared/pedagogy/engagement";
 import { DEFAULT_WEIGHTS } from "../../../shared/pedagogy/policy";
 import { familyOf, guessField } from "../../../shared/pedagogy/domains";
+import { slugIdStem, topicSlug, topicTitle } from "../../../shared/pedagogy/topic-slug";
 import type { ScoreableLearnerOutcome } from "../../../shared/pedagogy/benchmark-real";
 import type {
 	BenchmarkMeasurement,
@@ -82,21 +83,6 @@ function mean(values: number[]): number {
 	if (values.length === 0) return 0;
 	return values.reduce((sum, v) => sum + v, 0) / values.length;
 }
-
-function slugify(text: string): string {
-	return text
-		.toLowerCase()
-		.replace(/[^a-z0-9]+/g, "-")
-		.replace(/^-|-$/g, "");
-}
-
-function titleCase(text: string): string {
-	return text
-		.split(/\s+/)
-		.map((word) => word.charAt(0).toUpperCase() + word.slice(1).toLowerCase())
-		.join(" ");
-}
-
 
 // ============================================================================
 // Prng (from src/core/random.ts)
@@ -265,8 +251,8 @@ const TOPICS: Record<string, TopicDefinition> = {
 };
 
 function buildFallbackTopic(rawTopic: string): TopicDefinition {
-	const title = titleCase(rawTopic.trim());
-	const slug = slugify(rawTopic);
+	const title = topicTitle(rawTopic);
+	const slug = topicSlug(rawTopic);
 	const field = guessField(slug);
 	const domain = field ? familyOf(field) : "general";
 	return {
@@ -301,8 +287,9 @@ function buildFallbackTopic(rawTopic: string): TopicDefinition {
 }
 
 export function resolveTopic(query: string): TopicDefinition {
-	const normalized = slugify(query);
-	return TOPICS[normalized] ?? TOPICS[normalized.replace(/-rule$/, "")] ?? buildFallbackTopic(query);
+	const slug = topicSlug(query);
+	const known = [slug, slug.replace(/-rule$/, "")].find((key) => Object.hasOwn(TOPICS, key));
+	return known ? TOPICS[known] : buildFallbackTopic(query);
 }
 
 export function benchmarkTopics(focusTopic?: string): TopicDefinition[] {
@@ -1376,7 +1363,7 @@ export function computeTopicEngagement(
 	const nextReview = estimateNextReviewMs(topic.lastSeenAt, topic.masteryEstimate, policy.retentionHalfLifeDays, policy.dueThreshold);
 	return {
 		slug: topic.slug,
-		title: titleCase(topic.slug.replace(/-/g, " ")),
+		title: topicTitle(topic.slug.replace(/-/g, " ")),
 		domain: topic.domain,
 		lastSeenAt: topic.lastSeenAt,
 		daysSinceLastSeen: daysSince,
@@ -1668,7 +1655,7 @@ function refineQuizQuestions(questions: QuizQuestion[], limits: QuizLimits): { q
 
 function makeRecallQ(topic: TopicDefinition, prng: Prng, idx: number): QuizQuestion {
 	return {
-		id: `${topic.slug}-r${idx}`,
+		id: `${slugIdStem(topic.slug)}-r${idx}`,
 		type: "short_answer",
 		level: "recall",
 		question: idx === 1
@@ -1682,7 +1669,7 @@ function makeRecallQ(topic: TopicDefinition, prng: Prng, idx: number): QuizQuest
 
 function makeFillInQ(topic: TopicDefinition, _prng: Prng, idx: number): QuizQuestion {
 	return {
-		id: `${topic.slug}-f${idx}`,
+		id: `${slugIdStem(topic.slug)}-f${idx}`,
 		type: "fill_in",
 		level: "recall",
 		question: `Complete the sentence: "${topic.title} is a concept that _____."`,
@@ -1696,7 +1683,7 @@ function makeTrueFalseQ(topic: TopicDefinition, prng: Prng, idx: number): QuizQu
 	const isTrue = prng.bool();
 	const mis = topic.misconceptions[prng.int(0, topic.misconceptions.length - 1)] ?? "a common misconception";
 	return {
-		id: `${topic.slug}-tf${idx}`,
+		id: `${slugIdStem(topic.slug)}-tf${idx}`,
 		type: "true_false",
 		level: "comprehension",
 		question: isTrue
@@ -1713,7 +1700,7 @@ function makeTrueFalseQ(topic: TopicDefinition, prng: Prng, idx: number): QuizQu
 function makeComprehensionQ(topic: TopicDefinition, prng: Prng, idx: number): QuizQuestion {
 	const hook = pickDistinctQuizItem(topic.intuition, prng, idx, "the concept");
 	return {
-		id: `${topic.slug}-c${idx}`,
+		id: `${slugIdStem(topic.slug)}-c${idx}`,
 		type: "short_answer",
 		level: "comprehension",
 		question: `Explain the intuition: "${hook}". Why is this a helpful way to think about ${topic.title}?`,
@@ -1726,7 +1713,7 @@ function makeComprehensionQ(topic: TopicDefinition, prng: Prng, idx: number): Qu
 function makeApplicationQ(topic: TopicDefinition, prng: Prng, idx: number): QuizQuestion {
 	const ex = pickDistinctQuizItem(topic.examples, prng, idx, `an example involving ${topic.title}`);
 	return {
-		id: `${topic.slug}-a${idx}`,
+		id: `${slugIdStem(topic.slug)}-a${idx}`,
 		type: "short_answer",
 		level: "application",
 		question: idx === 1
@@ -1742,7 +1729,7 @@ function makeMisconceptionQ(topic: TopicDefinition, prng: Prng, idx: number): Qu
 	const mis = topic.misconceptions;
 	const m = mis[prng.int(0, mis.length - 1)] ?? "a common misconception";
 	return {
-		id: `${topic.slug}-m${idx}`,
+		id: `${slugIdStem(topic.slug)}-m${idx}`,
 		type: "multiple_choice",
 		level: "comprehension",
 		question: `Which of the following statements about ${topic.title} is FALSE?`,
@@ -1760,7 +1747,7 @@ function makeMisconceptionQ(topic: TopicDefinition, prng: Prng, idx: number): Qu
 function makeTransferQ(topic: TopicDefinition, prng: Prng, idx: number): QuizQuestion {
 	const domain = pickDistinctQuizItem(topic.interdisciplinaryHooks, prng, idx, "a new domain");
 	return {
-		id: `${topic.slug}-t${idx}`,
+		id: `${slugIdStem(topic.slug)}-t${idx}`,
 		type: "short_answer",
 		level: "transfer",
 		question: idx === 1
@@ -1869,7 +1856,7 @@ export function buildAuthoredQuestions(
 
 		out.push({
 			...(math ? { mathProblem: math.mathProblem } : {}),
-			id: `${topic.slug}-q${out.length + 1}`,
+			id: `${slugIdStem(topic.slug)}-q${out.length + 1}`,
 			type,
 			level,
 			question,

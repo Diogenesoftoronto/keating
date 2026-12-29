@@ -243,18 +243,17 @@ export function guessField(slug: string): Field | null {
   if (words.length === 0) return null;
 
   const whole = words.join("-");
-  if (PHRASE_FIELDS[whole]) return PHRASE_FIELDS[whole];
+  if (Object.hasOwn(PHRASE_FIELDS, whole)) return PHRASE_FIELDS[whole];
 
   for (let index = 0; index + 1 < words.length; index += 1) {
     const pair = `${words[index]}-${words[index + 1]}`;
-    if (PHRASE_FIELDS[pair]) return PHRASE_FIELDS[pair];
+    if (Object.hasOwn(PHRASE_FIELDS, pair)) return PHRASE_FIELDS[pair];
   }
 
   let last: Field | null = null;
   for (const word of words) {
     if (STOPWORDS.has(word)) continue;
-    const field = WORD_FIELDS[word];
-    if (field) last = field;
+    if (Object.hasOwn(WORD_FIELDS, word)) last = WORD_FIELDS[word];
   }
   return last;
 }
