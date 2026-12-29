@@ -1,0 +1,419 @@
+/** `keating codebase`: a repository read, toured, asked about, searched and compared from the terminal. */
+import { createHash } from "node:crypto";
+import { mkdir, readdir, readFile, rm, stat, writeFile } from "node:fs/promises";
+import { join, relative, resolve } from "node:path";
+
+import {
+  buildChangeQuestions, buildChangeWalkthrough, buildCodebaseIndex, buildQuestions, buildTour, changeName, createRepoSource, FORGES, forgeLink, isCommitName, isForge, parseRepoRef, plainText, QUESTION_DIFFICULTIES,
+  RepoSourceError, searchCodebase, validateCodebaseIndex,
+  type BuiltIndex, type ChangeWalkthrough, type CodebaseIndex, type CodebaseTour, type FetchLike, type IndexProgress, type QuestionBank, type QuestionKind, type RepoChange, type RepoChangeRequest, type RepoDescription, type RepoRef,
+  type RepoSource, type SearchResult, type SkipReason,
+} from "../../shared/codebase/index.js";
+import { topicSlug } from "../../shared/pedagogy/topic-slug.js";
+import { languageName } from "../../shared/codebase/tour.js";
+import { changesToMarkdown, dayOf, lineWords, quizToMarkdown, shortId, tourToMarkdown, type PageOptions } from "./codebase-markdown.js";
+import { createLocalSource, findCommit } from "./codebase-source.js";
+import { setIn } from "./codebase-why.js";
+import { codebasesDir, keatingRoot } from "./paths.js";
+import { color } from "./theme.js";
+
+export interface CodebaseTools {
+  say(line: string): void;
+  /** Shows how far reading a repository is; null takes that away again. */
+  progress(line: string | null): void;
+  /** Makes titles stand out. */
+  strong(text: string): string;
+  /** Columns of the terminal. */
+  width: number;
+  fetch?: FetchLike;
+  /** For GitHub. */
+  token?: string;
+  now(): number;
+}
+
+const ASKED_KINDS = ["locate", "structure", "trace", "read", "bug-hunt"] as const satisfies readonly QuestionKind[];
+const QUESTIONS = 20;
+const RESULTS = 10;
+
+const HELP = `Usage: keating codebase <command> <repository> [options]
+
+  index <repository>                 Read a repository, and say what is in it and where it starts.
+  tour <repository>                  A tour of how it is built, stop by stop.
+  quiz <repository>                  Questions about it. Lines of its code settle every one of them.
+  search <repository> <words>        Find a file, a function or a text in it.
+  diff <repository> [<old> [<new>]]  What a change did, why it matters, and questions about it.
+  why <file>[:<name>|:<lines>]       Why code of this project is there, in the words of whoever wrote it.
+
+A repository is a folder on this computer, or an address on GitHub, Tangled or Radicle:
+  .                                  sindresorhus/ky
+  https://tangled.org/bomb.sh/args   rad:z6cFWeWpnZNHh9rUW8phgA3b5yGt
+A link to a folder, a branch or a commit on one of them works too.
+
+diff compares two branches, tags or commits. With one of them it shows what that commit changed. With a link to a
+pull request or a patch, or with its number, it shows that. In a folder of yours, and with neither, it shows what you
+have not committed yet.
+
+  --ref=NAME   Read this branch, tag or commit instead of the newest one.
+  --out=DIR    Where to write. Defaults to .keating/outputs/codebases/<repository>.
+  --json       Print the data, and write nothing.
+  --count=N    How many questions quiz or diff asks. quiz asks ${QUESTIONS} unless told otherwise.
+  --seed=TEXT  Another word gives other questions.
+  --kind=KIND  Only questions of one kind: ${ASKED_KINDS.join(", ")}.
+  --limit=N    How many places search shows. ${RESULTS} unless told otherwise.
+
+What was read from a forge is kept for an hour, and index always looks for something newer. GitHub answers sixty
+questions an hour from one network, and more to a token in GITHUB_TOKEN.
+
+The guide is docs/codebase-learning.md.`;
+
+/* What was asked for */
+
+interface Options { ref?: string; out?: string; json?: boolean; count?: number; seed?: string; kind?: QuestionKind; limit?: number }
+type Option = keyof Options;
+type Command = "index" | "tour" | "quiz" | "search" | "diff";
+
+const TAKES: Readonly<Record<Command, readonly Option[]>> = {
+  index: ["ref", "out", "json"], tour: ["ref", "out", "json"], quiz: ["ref", "out", "json", "count", "seed", "kind"], search: ["ref", "json", "limit"], diff: ["out", "json", "count", "seed"],
+};
+const isCommand = (word: string): word is Command => Object.hasOwn(TAKES, word);
+const seeHelp = "Run keating codebase --help.";
+
+function readArguments(command: Command, args: readonly string[]): { words: string[]; options: Options } {
+  const words: string[] = [];
+  const options: Options = {};
+  const whole = (name: string, text: string, most: number) => {
+    const number = /^\d{1,6}$/.test(text) ? Number(text) : 0;
+    if (number < 1 || number > most) throw new Error(`--${name} needs a number from 1 to ${most}.`);
+    return number;
+  };
+  for (let at = 0; at < args.length; at += 1) {
+    const arg = args[at]!;
+    const [, name, given] = /^--([a-z]+)(?:=(.*))?$/s.exec(arg) ?? [];
+    if (!name && !/^-./.test(arg)) { words.push(arg); continue; }
+    if (!name || !(TAKES[command] as readonly string[]).includes(name) || (name === "json" && given !== undefined)) throw new Error(`${command} does not know what to do with ${arg}. ${seeHelp}`);
+    if (name === "json") { options.json = true; continue; }
+    const value = given ?? args[at += 1];
+    if (!value) throw new Error(`--${name} needs a value. ${seeHelp}`);
+    if (name === "count") options.count = whole(name, value, 200);
+    else if (name === "limit") options.limit = whole(name, value, 100);
+    else if (name === "kind") {
+      options.kind = ASKED_KINDS.find((kind) => kind === value);
+      if (!options.kind) throw new Error(`There are no questions of the kind ${value}. Choose from ${ASKED_KINDS.join(", ")}.`);
+    } else options[name as "ref" | "out" | "seed"] = value;
+  }
+  return { words, options };
+}
+
+/** Where a repository is, before anything of it has been read. */
+interface Place {
+  /** What to type to mean it again. */
+  name: string;
+  /** Null for one on a forge. */
+  folder: string | null;
+  /** Null for a folder. */
+  link: RepoRef | null;
+  /** At a branch, tag or commit; null for the newest state, and for the files of a folder as they are now. */
+  open(ref: string | null): RepoSource;
+}
+
+async function findPlace(cwd: string, name: string, { fetch, token }: CodebaseTools): Promise<Place> {
+  const folder = resolve(cwd, name);
+  const there = await stat(folder).catch(() => null);
+  if (there && !there.isDirectory()) throw new Error(`${name} is a file. Name the folder of its project, or ask keating codebase why ${name}.`);
+  if (there) return { name, folder, link: null, open: (ref) => createLocalSource(folder, { ref }) };
+  // `./tools` and `C:\tools` can only be meant as folders.
+  if (/^(?:\.{1,2}$|\.{0,2}[\\/]|~|[a-z]:[\\/])/i.test(name)) throw new Error(`There is no folder ${name}.`);
+  const parsed = parseRepoRef(name);
+  if (!parsed.ok) throw new Error(`${name} is no folder here, and no address of a repository. ${parsed.message}`);
+  const { ref: link } = parsed;
+  return { name, folder: null, link, open: (ref) => createRepoSource(ref === null || ref === link.ref ? link : { ...link, ref, refPath: null }, { fetch, token }) };
+}
+
+/* Reading it */
+
+/** What was read of a repository last time, so that the next command asks its forge for little or nothing. */
+interface Held {
+  /** Epoch milliseconds. */
+  at: number;
+  repository: RepoDescription;
+  index: CodebaseIndex;
+  files: Array<[path: string, text: string]>;
+  blobs: Array<[path: string, blob: string]>;
+}
+
+const HOUR = 3_600_000;
+/** One can be thirty megabytes. */
+const MOST_HELD = 8;
+
+const heldPath = (cwd: string, { folder, link }: Place, ref: string | null) =>
+  join(keatingRoot(cwd), "cache", "codebases", `${createHash("sha256").update(JSON.stringify(folder ? [folder, ref] : [{ ...link, lines: null }, ref])).digest("hex").slice(0, 24)}.json`);
+
+async function readHeld(path: string): Promise<Held | null> {
+  try {
+    const held = JSON.parse(await readFile(path, "utf8")) as Held;
+    return validateCodebaseIndex(held.index) ? held : null;
+  } catch { return null; }
+}
+
+async function hold(path: string, held: Held): Promise<void> {
+  const folder = join(path, "..");
+  await mkdir(folder, { recursive: true });
+  // It holds other people's code, and has no place in this project's history.
+  await writeFile(join(folder, "..", ".gitignore"), "*\n");
+  await writeFile(path, JSON.stringify(held));
+  const others = await Promise.all((await readdir(folder)).filter((name) => /^[0-9a-f]{24}\.json$/.test(name)).map(async (name) => ({ name, at: (await stat(join(folder, name))).mtimeMs })));
+  for (const { name } of others.sort((a, b) => b.at - a.at).slice(MOST_HELD)) await rm(join(folder, name), { force: true });
+}
+
+const PHASES: Readonly<Record<IndexProgress["phase"], string>> = { resolving: "Finding the commit", listing: "Reading the list of files", fetching: "Reading files", analysing: "Taking the code apart", linking: "Connecting the files" };
+
+interface ReadOptions {
+  ref?: string | null;
+  /** Ask the forge for the newest state, even when it was asked a moment ago. */
+  isNew?: boolean;
+  /** Another commit of the same repository, whose files need not be read again. */
+  beside?: BuiltIndex;
+}
+
+async function read(cwd: string, place: Place, { ref = null, isNew = false, beside }: ReadOptions, { progress, now }: CodebaseTools): Promise<BuiltIndex> {
+  const path = heldPath(cwd, place, ref);
+  const held = await readHeld(path);
+  const built = (one: Held): BuiltIndex => ({ index: one.index, repository: one.repository, files: new Map(one.files), blobs: new Map(one.blobs) });
+  // A commit never changes, and a forge need not be asked twice in an hour.
+  if (held && place.link && (/^[0-9a-f]{40}$/.test(ref ?? "") ? held.index.repo.sha === ref : !isNew && now() - held.at < HOUR)) return built(held);
+  const source = place.open(ref);
+  progress(PHASES.resolving);
+  try {
+    if (held && (await source.describe()).sha === held.index.repo.sha) {
+      await hold(path, { ...held, at: now() });
+      return built(held);
+    }
+    const known = new Map([...(held ? [built(held)] : []), ...(beside ? [beside] : [])].flatMap(({ blobs, files }) => [...blobs].flatMap(([file, blob]) => files.has(file) ? [[blob, files.get(file)!] as const] : [])));
+    const result = await buildCodebaseIndex(source, {
+      known, onProgress: ({ phase, filesDone, filesTotal }) => progress(filesTotal ? `${PHASES[phase]}, ${filesDone} of ${filesTotal}` : PHASES[phase]),
+    });
+    if (!result.index.files.length) throw new Error(`There is nothing in ${place.name} that Keating can read.`);
+    await hold(path, { at: now(), index: result.index, repository: result.repository, files: [...result.files], blobs: [...result.blobs] });
+    return result;
+  } finally { progress(null); }
+}
+
+/** A failure in words that say what to do about it. */
+function explain(error: unknown, { link, name }: Place): unknown {
+  if (!(error instanceof RepoSourceError) || !link) return error;
+  const { detail, message } = error;
+  if (detail.code === "rate_limited") {
+    const at = detail.resetAt === null ? "in a while" : `after ${new Date(detail.resetAt).toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit" })}`;
+    return new Error(`${message} Try again ${at}${link.forge === "github" && !detail.authenticated ? ", or put a GitHub token in GITHUB_TOKEN. It needs no rights at all for public repositories" : ""}.`);
+  }
+  if (detail.code === "not_found" && detail.what === "repository") return new Error(`${message}${link.forge === "github" ? ` If it is yours, name the folder you have it in, or put a token that may read it in GITHUB_TOKEN.` : ""}`);
+  if (detail.code === "tree_truncated") return new Error([`${name} has more files than ${FORGES[link.forge].name} lists at once. Choose a folder in it, by its link${detail.directories.length ? ":" : "."}`, ...detail.directories.slice(0, 12).map((folder) => `  ${forgeLink({ kind: link.forge, owner: link.owner, name: link.repo, id: link.id })}/tree/HEAD/${folder}`)].join("\n"));
+  return error;
+}
+
+/* Writing and telling it */
+
+const counted = (count: number, one: string) => `${count.toLocaleString("en-GB")} ${one}${count === 1 ? "" : "s"}`;
+
+/** The folder for what is made from a repository. Its forge is named, except for GitHub. */
+function folderFor(cwd: string, { repo }: CodebaseIndex, out: string | undefined): string {
+  if (out) return resolve(cwd, out);
+  const parts = repo.kind === "local" ? [repo.name, repo.subpath] : [repo.kind === "github" ? "" : repo.kind, repo.owner ?? "", repo.name, repo.subpath];
+  return join(codebasesDir(cwd), topicSlug(parts.join(" "), 120) || "repository");
+}
+
+async function save(folder: string, files: Readonly<Record<string, string>>): Promise<string[]> {
+  await mkdir(folder, { recursive: true });
+  return Promise.all(Object.entries(files).map(async ([name, text]) => { const path = join(folder, name); await writeFile(path, text); return path; }));
+}
+
+/** Links go to the forge, at the commit itself. Lines of a folder are nowhere but there. */
+function pageOptions({ repository }: BuiltIndex): PageOptions {
+  return { link: ({ sha, path, startLine, endLine }) => isForge(repository.kind) ? forgeLink(repository, { sha, path, startLine, endLine }) ?? null : null };
+}
+
+/** Lines for a terminal: wrapped, set in, and without anything a repository could smuggle into it. */
+interface Voice { strong(text: string): string; wrap(text: string, indent?: string): string[] }
+const voiceOf = ({ strong, width }: CodebaseTools): Voice => ({ strong: (text) => strong(plainText(text)), wrap: (text, indent = "") => setIn(plainText(text), indent, Math.max(40, Math.min(width, 100))) });
+
+/** The commit that was read, in words. */
+const stateOf = (repo: CodebaseIndex["repo"]) => repo.dirty ? "The files as they are now, with changes that are not committed" : repo.committedAt ? `Commit ${shortId(repo.sha)} of ${dayOf(repo.committedAt)}` : repo.kind === "local" ? "The files as they are now" : `Commit ${shortId(repo.sha)}`;
+
+const SKIPPED: Readonly<Record<SkipReason, string>> = {
+  generated: "written by a program", vendored: "code of others", lockfile: "lists of exact versions", binary: "not text", asset: "pictures, fonts and the like", link: "links to somewhere else", "too-large": "too large",
+  "over-file-budget": "more files than Keating reads", "over-byte-budget": "more text than Keating reads", unreadable: "could not be read",
+};
+const MOST_PARTS = 12;
+
+/** "TypeScript 80%, Python 20%, with a little Shell". */
+function mixOf({ languages, lines }: CodebaseIndex["stats"]): string {
+  const named = languages.slice(0, 5).map((one) => ({ name: languageName(one.language), share: Math.round(one.lines / Math.max(1, lines) * 100) }));
+  const [most, few] = [named.filter(({ share }) => share > 0), named.filter(({ share }) => share === 0).map(({ name }) => name)];
+  const main = most.length === 1 ? `${few.length ? "nearly all" : "all"} of it ${most[0]!.name}` : most.map(({ name, share }) => `${name} ${share}%`).join(", ");
+  return `${main}${few.length ? `, with a little ${few.join(" and ")}` : ""}`;
+}
+
+function tellIndex({ stats, modules, entryPoints, files, skipped, license, repo, readme, dependencies }: CodebaseIndex, { strong, wrap }: Voice): string[] {
+  const parts = modules.filter(({ kind }) => kind === "source").sort((a, b) => b.lines - a.lines || a.path.localeCompare(b.path, "en"));
+  const central = files.map((file, at) => ({ file, at })).filter(({ file }) => file.category === "source" && file.rank > 0).sort((a, b) => b.file.rank - a.file.rank || a.at - b.at).slice(0, 5);
+  /** A name, and what there is to say about it on the lines below. */
+  const row = (name: string, about: string) => [`  ${plainText(name)}`, ...(about ? wrap(about, "    ") : [])];
+  return [
+    strong(`${repo.name}${repo.owner ? `, by ${repo.owner}` : ""}${repo.subpath ? `, folder ${repo.subpath}` : ""}`),
+    ...(readme?.summary ? wrap(readme.summary) : []),
+    "", ...wrap(`${stateOf(repo)}. ${license?.spdx ? `Licence: ${license.spdx}.` : license ? `Its licence is in ${license.path}.` : repo.subpath ? "" : "It names no licence."}`),
+    ...wrap(`${counted(stats.analysedFiles, "file")} with ${counted(stats.lines, "line")} of code and tests${stats.languages.length ? `, ${mixOf(stats)}` : ""}.`),
+    ...(entryPoints.length ? ["", strong("Where it starts"), ...entryPoints.slice(0, 5).flatMap(({ file, line, reason }) => row(`${files[file]!.path}${line ? `:${line}` : ""}`, reason))] : []),
+    ...(parts.length ? ["", strong("What it is made of"), ...parts.slice(0, MOST_PARTS).flatMap(({ path, purpose, files: count }) => row(`${path === "." ? "the top folder" : path} (${counted(count, "file")})`, purpose))] : []),
+    ...(parts.length > MOST_PARTS ? [`  And ${counted(parts.length - MOST_PARTS, "smaller part")}.`] : []),
+    ...(central.length > 1 ? ["", strong("What most of it depends on"), ...central.flatMap(({ file }) => row(file.path, file.summary ?? ""))] : []),
+    ...(dependencies.length ? ["", ...wrap(`It uses ${dependencies.slice(0, 8).map(({ name }) => name).join(", ")}${dependencies.length > 8 ? ` and ${dependencies.length - 8} more` : ""}.`)] : []),
+    ...(skipped.length ? ["", ...wrap(`Left out: ${skipped.map(({ reason, count }) => `${counted(count, "file")} (${SKIPPED[reason]})`).join(", ")}.`)] : []),
+  ];
+}
+
+function tellTour({ stops }: CodebaseTour, index: CodebaseIndex, { strong, wrap }: Voice): string[] {
+  return [
+    strong(`A tour of ${index.repo.name} in ${counted(stops.length, "stop")}`), `${stateOf(index.repo)}.`,
+    ...stops.flatMap(({ title, path, startLine, endLine, why }, at) => ["", ...wrap(`${at + 1}. ${title}`).map(strong), ...wrap(`${path}, ${lineWords(startLine, endLine)}`, "   "), ...wrap(why, "   ")]),
+  ];
+}
+
+const tallied = ({ questions }: QuestionBank) => QUESTION_DIFFICULTIES.flatMap((level) => { const count = questions.filter(({ difficulty }) => difficulty === level).length; return count ? [`${count} ${level}`] : []; }).join(", ");
+
+function tellPlaces(results: readonly SearchResult[], { strong, wrap }: Voice): string[] {
+  return results.flatMap(({ path, startLine, endLine, symbol, preview }) => [strong(`${path}:${startLine}${endLine > startLine ? `-${endLine}` : ""}${symbol ? `  ${symbol}` : ""}`), ...wrap(preview, "    ").slice(0, 3)]);
+}
+
+function tellChange({ steps, summary }: ChangeWalkthrough, title: string, { strong, wrap }: Voice): string[] {
+  return [
+    ...wrap(title).map(strong), ...wrap(summary),
+    ...steps.flatMap(({ title: name, what, why, before, after, path }, at) => {
+      const seen = after ?? before;
+      return ["", ...wrap(`${at + 1}. ${name}`).map(strong), ...wrap(seen ? `${seen.path}, ${lineWords(seen.startLine, seen.endLine)}${after ? "" : ", before the change"}` : path, "   "), ...wrap([what, why].filter(Boolean).join(" "), "   ")];
+    }),
+  ];
+}
+
+/* What changed */
+
+interface Compared { older: BuiltIndex | undefined; newer: BuiltIndex; title: string }
+
+/** The change that some words name on a forge: its number, its id or its link. */
+async function changeOn(source: RepoSource, link: RepoRef, word: string | undefined): Promise<RepoChange> {
+  const isNumbered = FORGES[link.forge].change === "pull request";
+  const number = isNumbered && word !== undefined ? /^#?([1-9]\d{0,5})$/.exec(word)?.[1] : undefined;
+  const asked: RepoChangeRequest | null = word === undefined ? link.pull !== null ? { pull: link.pull } : link.ref !== null ? { commit: link.ref } : null : number ? { pull: Number(number) } : { commit: word };
+  if (!asked) throw new Error(`diff needs to know which change. ${FORGES[link.forge].askForChange} ${seeHelp}`);
+  // A Radicle patch has an id that looks like a commit's. A branch is not a commit yet, but its newest one is.
+  if ("commit" in asked && !isCommitName(asked.commit)) return source.readChange!({ commit: (await createdAt(source, asked.commit)).sha });
+  try { return await source.readChange!(asked); } catch (error) {
+    if (isNumbered || !("commit" in asked) || !(error instanceof RepoSourceError) || error.detail.code !== "not_found") throw error;
+    return source.readChange!({ pull: asked.commit });
+  }
+}
+/** The commit a source is pinned to, when it was opened at `name`. */
+async function createdAt(source: RepoSource, name: string): Promise<RepoDescription> {
+  const found = await source.describe();
+  if (found.ref !== name) throw new Error(`${name} is no commit, branch or change of this repository.`);
+  return found;
+}
+
+async function compare(cwd: string, place: Place, [first, second]: readonly string[], tools: CodebaseTools): Promise<Compared> {
+  const { folder, link } = place;
+  const pair = async (from: string | null, to: string | null, titleOf: (older: BuiltIndex | undefined, newer: BuiltIndex) => string): Promise<Compared> => {
+    const newer = await read(cwd, place, { ref: to, isNew: true }, tools);
+    const older = from === null ? undefined : await read(cwd, place, { ref: from, isNew: true, beside: newer }, tools);
+    return { older, newer, title: titleOf(older, newer) };
+  };
+  if (second !== undefined) return pair(first!, second, () => `What changed from ${first} to ${second}`);
+  if (folder) {
+    if (first === undefined) return pair("HEAD", null, () => "What is not committed yet");
+    const { commit, parent } = await findCommit(folder, first);
+    const [named] = await createLocalSource(folder, { ref: commit }).listCommits!(1);
+    return pair(parent, commit, () => `Commit ${shortId(commit)}${named?.sha === commit ? `: ${named.subject}` : ""}`);
+  }
+  tools.progress("Asking for the change");
+  const change = await changeOn(place.open(first !== undefined && !isCommitName(first) && !/^#?\d+$/.test(first) ? first : link!.ref), link!, first).finally(() => tools.progress(null));
+  const name = changeName(link!.forge, change);
+  return pair(change.from, change.to, () => `${name[0]!.toUpperCase()}${name.slice(1)}: ${change.title}`);
+}
+
+/* The commands */
+
+type Run = (context: { cwd: string; place: Place; rest: readonly string[]; options: Options; tools: CodebaseTools; voice: Voice }) => Promise<void>;
+
+/** A path as seen from here, or all of it when it is somewhere else. */
+const shown = (cwd: string, path: string) => { const near = relative(cwd, path); return /^\.\.(?:[\\/]|$)/.test(near) ? path : near; };
+const again = (command: string, name: string) => `keating codebase ${command} ${/^[\w./:@#~+-]+$/.test(name) ? name : JSON.stringify(name)}`;
+
+const RUN: Readonly<Record<Command, Run>> = {
+  async index({ cwd, place, options, tools, voice }) {
+    const { index } = await read(cwd, place, { ref: options.ref, isNew: true }, tools);
+    if (options.json) return tools.say(JSON.stringify(index));
+    const [saved] = await save(folderFor(cwd, index, options.out), { "index.json": `${JSON.stringify(index)}\n` });
+    for (const line of tellIndex(index, voice)) tools.say(line);
+    tools.say(`\nThe whole index: ${shown(cwd, saved!)}\nGo on with: ${again("tour", place.name)}${options.ref ? ` --ref=${options.ref}` : ""}`);
+  },
+  async tour({ cwd, place, options, tools, voice }) {
+    const built = await read(cwd, place, { ref: options.ref }, tools);
+    const tour = buildTour(built.index, built.files);
+    if (options.json) return tools.say(JSON.stringify(tour));
+    const [saved] = await save(folderFor(cwd, built.index, options.out), { "tour.md": tourToMarkdown(tour, built.index, pageOptions(built)) });
+    for (const line of tellTour(tour, built.index, voice)) tools.say(line);
+    tools.say(`\nWith the code of every stop: ${shown(cwd, saved!)}`);
+  },
+  async quiz({ cwd, place, options, tools, voice }) {
+    const { count = QUESTIONS, seed, kind } = options;
+    const built = await read(cwd, place, { ref: options.ref }, tools);
+    const bank = buildQuestions(built.index, built.files, { count, seed, ...(kind ? { kinds: [kind] } : {}), tour: buildTour(built.index, built.files) });
+    if (options.json) return tools.say(JSON.stringify(bank));
+    if (!bank.questions.length) throw new Error(`There is too little code in ${place.name} to ask ${kind ? "questions of this kind" : "anything"} about it.`);
+    const [page, data] = await save(folderFor(cwd, built.index, options.out), { "quiz.md": quizToMarkdown(bank, pageOptions(built)), "quiz.json": `${JSON.stringify(bank, null, 2)}\n` });
+    tools.say(voice.strong(`${counted(bank.questions.length, "question")} about ${built.index.repo.name}: ${tallied(bank)}`));
+    tools.say(`${stateOf(built.index.repo)}.\n\nThe questions, with all answers at the end: ${shown(cwd, page!)}\nThe same as data: ${shown(cwd, data!)}`);
+  },
+  async search({ cwd, place, rest, options, tools, voice }) {
+    const query = rest.join(" ").trim();
+    if (!query) throw new Error(`search needs something to look for, as in ${again("search", place.name)} retry.`);
+    const { index, files } = await read(cwd, place, { ref: options.ref }, tools);
+    const results = searchCodebase(index, query, { files, limit: options.limit ?? RESULTS });
+    if (options.json) return tools.say(JSON.stringify(results));
+    if (!results.length) return tools.say(`Nothing in ${index.repo.name} matches ${plainText(query)}.`);
+    for (const line of tellPlaces(results, voice)) tools.say(line);
+  },
+  async diff({ cwd, place, rest, options, tools, voice }) {
+    const { older, newer, title } = await compare(cwd, place, rest, tools);
+    const walkthrough = buildChangeWalkthrough(older, newer);
+    const bank = buildChangeQuestions(older, newer, walkthrough, { seed: options.seed, count: options.count });
+    if (options.json) return tools.say(JSON.stringify({ title, walkthrough, questions: bank }));
+    if (!walkthrough.steps.length) return tools.say(`${title}: nothing that Keating reads is different.`);
+    const [saved] = await save(folderFor(cwd, newer.index, options.out), { "changes.md": changesToMarkdown(walkthrough, bank, title, pageOptions(newer)) });
+    for (const line of tellChange(walkthrough, title, voice)) tools.say(line);
+    tools.say(`\nWith the code before and after${bank.questions.length ? `, and ${counted(bank.questions.length, "question")} to check yourself` : ""}: ${shown(cwd, saved!)}`);
+  },
+};
+
+const inTerminal = (): CodebaseTools => ({
+  say: console.log, width: process.stdout.columns || 80, now: Date.now, token: process.env.GITHUB_TOKEN || undefined,
+  strong: process.stdout.isTTY && !process.env.NO_COLOR ? (text) => `${color.bold}${text}${color.reset}` : (text) => text,
+  // Beside the answer, never in it.
+  progress: process.stderr.isTTY ? (line) => { process.stderr.write(`\r\x1b[K${line ?? ""}`); } : () => undefined,
+});
+
+export async function codebaseCommand(cwd: string, args: readonly string[], given: Partial<CodebaseTools> = {}): Promise<void> {
+  const tools = { ...inTerminal(), ...given };
+  const [command, ...rest] = args;
+  if (command === "why") {
+    const { codebaseWhyCommand } = await import("./codebase-why.js");
+    return codebaseWhyCommand(cwd, rest, given);
+  }
+  if (command === undefined || command === "help" || args.includes("--help") || args.includes("-h")) return tools.say(HELP);
+  if (!isCommand(command)) throw new Error(`codebase has no command ${command}. ${seeHelp}`);
+  const { words: [name, ...more], options } = readArguments(command, rest);
+  if (name === undefined) throw new Error(`${command} needs a repository, as in keating codebase ${command} sindresorhus/ky. ${seeHelp}`);
+  const most = command === "diff" ? 2 : command === "search" ? Infinity : 0;
+  if (more.length > most) throw new Error(`${command} does not know what to do with ${more[most]}. ${seeHelp}`);
+  const place = await findPlace(cwd, name, tools);
+  try { await RUN[command]({ cwd, place, rest: more, options, tools, voice: voiceOf(tools) }); } catch (error) { throw explain(error, place); }
+}

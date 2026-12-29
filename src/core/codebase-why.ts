@@ -234,7 +234,7 @@ function spans(ranges: readonly LineRange[]): string {
 const capital = (text: string) => text.charAt(0).toUpperCase() + text.slice(1);
 
 /** Text in lines of at most `width` characters, each of them set in. Line breaks that only served someone's own width are undone. */
-function setIn(text: string, indent: string, width: number): string[] {
+export function setIn(text: string, indent: string, width: number): string[] {
   const flowing = text.replace(/(?<=\S)[ \t]*\n(?!\s|[-*+•] |\d+[.)] |$)/g, " ");
   return flowing.split("\n").flatMap((paragraph) => {
     const lines = [""];

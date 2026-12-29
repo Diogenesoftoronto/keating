@@ -15,6 +15,11 @@ export function outputsDir(cwd: string): string {
   return join(keatingRoot(cwd), "outputs");
 }
 
+/** What `keating codebase` makes: a folder for each repository. */
+export function codebasesDir(cwd: string): string {
+  return join(outputsDir(cwd), "codebases");
+}
+
 export function plansDir(cwd: string): string {
   return join(outputsDir(cwd), "plans");
 }
