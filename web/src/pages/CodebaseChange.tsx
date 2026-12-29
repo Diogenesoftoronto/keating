@@ -107,7 +107,7 @@ function Review({ link, reviewed, saved, chat }: { link: RepoRef; reviewed: Revi
 		question: asked && round!.credits[asked.id] === undefined ? asked.question.prompt : undefined,
 	};
 	return <DeskProvider value={desk}><div className="cb">
-		<AppBar back={{ label: home, to: codePath(whole) }} title={titleOf(change)} subtitle={`${called.split(" ").at(-1)} · ${plural(walkthrough.steps.length, "step")}`}>
+		<AppBar back={{ label: home, to: codePath(whole) }} title={titleOf(change)} isHeading subtitle={`${called.split(" ").at(-1)} · ${plural(walkthrough.steps.length, "step")}`}>
 			{(position !== undefined || round) && <Button variant="ghost" onClick={() => { setRound(undefined); setFile(undefined); setPosition(undefined); setWatching(false); }} data-collapse="" glyph="doc">Overview</Button>}
 			<Button glyph="message" variant={asking.open ? "primary" : "outline"} aria-expanded={asking.open} onClick={() => setAsking((current) => ({ ...current, open: !current.open }))} data-collapse="">Ask</Button>
 		</AppBar>
@@ -137,7 +137,7 @@ export function ChangePage({ link, change, chat }: { link: RepoRef; change: Repo
 	}, [link, attempt]);
 	if (ready) return <Review link={link} reviewed={ready.reviewed} saved={ready.progress} chat={chat} />;
 	const name = changeName(link.forge, change);
-	return <div className="cb"><AppBar back={{ label: home, to: codePath(wholeRepository(link)) }} title={home} subtitle={name} />
+	return <div className="cb"><AppBar back={{ label: home, to: codePath(wholeRepository(link)) }} title={home} isHeading subtitle={name} />
 		{failure ? <FailurePage failure={failure} retry={() => setAttempt((count) => count + 1)} link={link} />
 			: <OpeningPage name={name} stage={stage} note="Keating reads the code on both sides of the change, so it can say what depends on it." />}</div>;
 }
