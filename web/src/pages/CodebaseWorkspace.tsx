@@ -162,7 +162,7 @@ function Workspace({ codebase, link, search, state }: { codebase: SavedCodebase;
 		if (view === "files") {
 			const file = filePath ? navigator.file(filePath) : undefined;
 			if (!file) return { side: <FileTree />, sideLabel: "Files", main: <EmptyState heading="Pick a file" glyph="folder" /> };
-			return { side: <FileTree current={file.path} />, sideLabel: "Files", main: reader(file.path, lines, lines ? [{ ...lines, tone: "cited" }] : []), margin: <FileNote key={file.path} file={file} line={lines?.startLine} /> };
+			return { side: <FileTree current={file.path} />, sideLabel: "Files", main: reader(file.path, lines, lines ? [{ ...lines, tone: "cited" }] : []), margin: <FileNote key={file.path} file={file} line={lines?.startLine} looking={picked ?? lines} /> };
 		}
 		if (view === "practice") {
 			const beside = wanted && reader(wanted, lines, lines ? [{ ...lines, tone: "cited" }] : []);
@@ -199,7 +199,7 @@ function Workspace({ codebase, link, search, state }: { codebase: SavedCodebase;
 		<Tabs ref={tabs} className="cb-tabs" label="Ways to learn this code" value={view} onChange={(next) => go({ view: next as CodebaseView, ...(next === "tour" && stop ? { stop: stop.id } : next === "practice" && view !== "map" && search.module ? { module: search.module } : {}) })}
 			items={VIEWS.map((entry) => ({ ...entry, count: entry.id === "practice" && summary.due ? `${summary.due} due` : entry.id === "tour" && summary.stopsRead ? `${summary.stopsRead}/${summary.stops}` : undefined }))} />
 		<div ref={setWork} className="cb-work" data-asking={asking.open || undefined} data-arcade-host="">
-			{view === "map" ? <MapPanes at={part!.id} hideMargin={hideMargin} file={partFile && { reader: (lead) => reader(partFile.path, lines, lines ? [{ ...lines, tone: "cited" }] : [], lead), note: <FileNote key={partFile.path} file={partFile} line={lines?.startLine} /> }} />
+			{view === "map" ? <MapPanes at={part!.id} hideMargin={hideMargin} file={partFile && { reader: (lead) => reader(partFile.path, lines, lines ? [{ ...lines, tone: "cited" }] : [], lead), note: <FileNote key={partFile.path} file={partFile} line={lines?.startLine} looking={picked ?? lines} /> }} />
 				: view === "overview" ? <OverviewPanes codebase={codebase} summary={summary} history={history} at={search.stop} settle={(at) => go({ view, stop: at }, true)} />
 					: <Panes view={view} {...panes!} margin={hideMargin ? undefined : panes!.margin} />}
 			<AskPanel open={asking.open} request={asking.request} count={asking.count} view={view} sight={sight} looking={looking} close={() => setAsking((current) => ({ ...current, open: false }))} sheet={narrow} />
