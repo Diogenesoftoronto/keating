@@ -66,7 +66,7 @@ describe("the hint line", () => {
   test("drops the home screen's keys when something takes its place, and gets them back with it", async () => {
     harness = await createFlowHarness();
     const { view } = harness.ctx;
-    const summary = { id: "summary", kind: "notice", title: "Keating setup complete", body: "- one thing\n- another" } as const;
+    const summary = { id: "summary", kind: "notice", title: "Session diagnostics", body: "- one thing\n- another" } as const;
     expect(harness.status()).toContain("↑/↓ choose");
     view.appendEntry(summary);
     expect(view.atHome()).toBe(false);

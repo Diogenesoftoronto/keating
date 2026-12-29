@@ -30,7 +30,7 @@ export async function showSetupWizard(deps: SetupDeps, options: { confirm?: bool
   if (options.confirm !== false) {
     const begin = await surface.presentConfirm(
       "Profile & setup · about one minute",
-      "Set your name and profile image, then connect inference and runtime preferences without leaving OpenTUI. Secret inputs are hidden.",
+      "Your name and image, the model that answers, and how it runs. A key you paste is not shown.",
     );
     if (!begin) return;
   }
@@ -42,7 +42,7 @@ export async function showSetupWizard(deps: SetupDeps, options: { confirm?: bool
   );
   const displayName = displayNameResponse?.trim() || state.tuiProfile.displayName;
   const avatarChoice = await presentSelect(
-    "Choose your profile image\nUse a built-in portrait, initials, or a local file. Change it later with /setup.",
+    "Choose your profile image\nKept with your name. Change it later with /setup.",
     ["Built-in learner portrait", "Use my initials", "Choose local image…", "Keep current image"],
     { selected: "Keep current image" },
   );
@@ -131,18 +131,13 @@ export async function showSetupWizard(deps: SetupDeps, options: { confirm?: bool
       state.autoRetry = true;
     }
     await markTuiOnboardingSeen(cwd, KEATING_VERSION);
+    // One line, so that a first visit ends on the home screen and not on an account of itself.
+    // The header already names the model and how long it thinks.
     appendEntry({
       id: `setup-complete-${Date.now()}`,
       kind: "notice",
-      title: "Keating setup complete",
-      body: [
-        `Your name and portrait are saved, ${state.tuiProfile.displayName}.`,
-        models.length === 0 ? "No model is connected yet. Type /login to connect one." : `${models.length} authenticated model${models.length === 1 ? "" : "s"} detected.`,
-        thinking ? `Thinking set to ${thinking}.` : "Thinking was not changed.",
-        "Ctrl+B opens the side panel, :m the models, :p every command; @ attaches a file.",
-        "/setup changes any of this later, as does Profile in the side panel.",
-        "Sharing publishes only after you confirm it, and needs KEATING_SHARE_ORIGIN.",
-      ].map((line) => `- ${line}`).join("\n"),
+      title: `Set up for ${state.tuiProfile.displayName}`,
+      body: models.length === 0 ? "/login connects a model" : "/setup changes any of it",
     });
   } catch (error) {
     appendEntry({
