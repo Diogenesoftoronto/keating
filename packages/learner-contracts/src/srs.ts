@@ -173,7 +173,7 @@ export function formatDueInMillis(dueAt: number, now: number): string {
     const overdueDays = Math.abs(days);
     if (overdueDays < 1) {
       const overdueMinutes = Math.round(overdueDays * 24 * 60);
-      return overdueMinutes <= 60 ? `${overdueMinutes}m overdue` : `${Math.round(overdueDays)}d overdue`;
+      return overdueMinutes <= 60 ? `${overdueMinutes}m overdue` : "<1d overdue";
     }
     return `${Math.round(days * -1)}d overdue`;
   }
