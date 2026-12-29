@@ -19,9 +19,12 @@ import type { RepoIdentity } from "../types.js";
 export type WhyCommit = GitHubCommit;
 
 export interface FileCommits {
-  /** Newest first, at most a hundred. */
+  /** Newest first. GitHub sends a hundred at a time. */
   commits: WhyCommit[];
-  /** How many times a hundred there are. The last page holds the first change to the file. */
+  /**
+   * How many pages of them there are. The last one holds the first change to the file. A forge that does not say
+   * how many answers with one more than the page that was asked for, as long as there may be more.
+   */
   pages: number;
 }
 
@@ -37,8 +40,17 @@ export interface Discussion {
 export interface WhyReader {
   /** Whom it asks: "GitHub". */
   forge: string;
-  /** The commits that changed one file, up to `sha`. One question. */
-  commits(path: string, sha: string, options?: { page?: number; signal?: AbortSignal }): Promise<FileCommits>;
+  /** How many questions that answers in an hour. Absent where there is no such limit. */
+  hourly?: number;
+  /** The most versions of a file to read for one question about some of its lines, where the usual sixty would be too much for a small server. */
+  versions?: number;
+  /** The commits that changed one file, up to `sha`. One question. `known` are those on the pages before, newest first: a forge that does not number its pages goes on from there. */
+  commits(path: string, sha: string, options?: { page?: number; known?: readonly WhyCommit[]; signal?: AbortSignal }): Promise<FileCommits>;
+  /**
+   * The commit that gave a file its name, for a forge whose lists have to be walked from one change to the one before. It is looked for by halves,
+   * so that nobody waits for everything in between. `known` as in `commits`. Null when a sensible number of questions did not find it.
+   */
+  first?(path: string, sha: string, options?: { known?: readonly WhyCommit[]; signal?: AbortSignal }): Promise<WhyCommit | null>;
   /** What a file was called before a commit gave it its name, or null when it was new then. One question, and more only for a commit that changed over 300 files. */
   nameBefore(path: string, sha: string, signal?: AbortSignal): Promise<string | null>;
   /** The file as a commit left it; null when it was not there. Not counted against any limit. */
@@ -73,6 +85,9 @@ interface GitHubPlace {
 
 /** How many lists of 300 files are gone through for one name. A commit that changed more than that says little about any of them. */
 const MOST_LISTS = 4;
+
+/** What GitHub answers in an hour, to a visitor and to somebody who has signed in. */
+const HOURLY = { visitor: 60, known: 5_000 };
 
 const RAW = "https://raw.githubusercontent.com";
 const RAW_HOST = { who: "GitHub", host: "raw.githubusercontent.com" };
@@ -112,6 +127,7 @@ export function createGitHubWhyReader({ owner, repo }: GitHubPlace, { fetch: sen
 
   return {
     forge: "GitHub",
+    hourly: token ? HOURLY.known : HOURLY.visitor,
     issues,
     async commits(path, sha, { page = 1, signal } = {}) {
       const reply = await gitHub(`${repository}/commits?sha=${encodeURIComponent(sha)}&path=${encodeURIComponent(path)}&per_page=100${page > 1 ? `&page=${page}` : ""}`, signal);

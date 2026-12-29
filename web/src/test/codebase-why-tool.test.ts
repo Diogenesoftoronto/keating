@@ -65,7 +65,7 @@ describe("why some lines are there", () => {
 		const { ask } = tutor(silent, { discussion: async () => ({ pull: null, issues: [] }) });
 		const answer = await ask({ path: FILE, start_line: 6, end_line: 12 });
 		expect(answer).toContain("<title>Start the server from one place</title>\n<note>Nobody wrote more than a title.</note>");
-		expect(answer).toContain("<note>The commit has only a title. Ask again with commit 0000000 for what pull request 7 says.</note>");
+		expect(answer).toContain("<note>The commit has only a title. Ask again with commit 0000000 for what pull request #7 says.</note>");
 	});
 
 	test("words in which no reason was recognised are handed over whole, to be judged", async () => {
@@ -113,10 +113,26 @@ describe("why a file is there", () => {
 	test("one of its changes can be asked about by its id", async () => {
 		const { ask } = tutor([commit(0xabcdef1, "Take the port from the settings"), commit(1)]);
 		const short = id(0xabcdef1).slice(0, 7);
-		expect(await ask({ path: FILE, commit: short })).toContain(`Issue 12, with 0 comments: ${ISSUE.url}`);
+		expect(await ask({ path: FILE, commit: short })).toContain(`It is linked to issue #12, with 0 comments: ${ISSUE.url}`);
 		expect(await ask({ path: FILE, commit: "fffffff" })).toContain(`fffffff is not one of the changes to ${FILE}`);
 		expect(await ask({ path: FILE, commit: "HEAD; rm -rf" })).toContain("That is no commit id.");
 	});
+});
+
+test("on Radicle it speaks of patches, names them by the start of their ids, and leaves numbers alone that came from somewhere else", async () => {
+	const repo = { ...REPO, kind: "radicle" as const, id: "rad:z3gqcJUoA1n9HaHKufZs5FCSGazv5" };
+	const [patch, issue] = [{ ...ISSUE, kind: "pull" as const, number: "2f43a4a".padEnd(40, "0"), body: "The port was written into the code.", url: "https://radicle.network/patch" }, { ...ISSUE, number: "9c1d2e3".padEnd(40, "0") }];
+	const silent = [commit(3, "Start the server from one place"), commit(2, "Take the port from the settings (#7)"), commit(1, "Add a server")];
+	const source = reader(silent, { forge: "Radicle", text, discussion: async ({ sha }) => sha === id(2) ? { pull: patch, issues: [issue] } : { pull: null, issues: [] } });
+	const { tool, ask } = tutor([], {}, { navigator: createNavigator({ ...INDEX, repo }), history: createHistory(repo, source.reader) });
+	expect(tool.description).toContain("the patch, the commit");
+	expect(tool.description).not.toContain("an hour");
+	expect(await ask({ path: FILE, start_line: 6, end_line: 12 })).toContain("Ask again with commit 0000000 for what was said about it.");
+	const answer = await ask({ path: FILE, commit: id(2) });
+	expect(answer).toContain('<quote says="The patch says"');
+	expect(answer).toContain("It is linked to patch 2f43a4a, with 0 comments: https://radicle.network/patch\nIt is linked to issue 9c1d2e3, with 0 comments:");
+	expect(await ask({ path: FILE, commit: id(1) })).toEndWith("No patch or issue is linked to it.");
+	expect(answer).not.toMatch(/pull request|#7 says/);
 });
 
 describe("what strangers wrote", () => {

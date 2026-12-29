@@ -1,6 +1,6 @@
 import {
-	checkpointIds, createWhyReader, declaredAt, tellApart, tellOnce, traceLines, whyChange, whyReview,
-	type AskedSession, type Discussion, type HistoryCommit, type LineTrace, type LocatedRepo, type RepoChange, type ToldChange, type WhyChange, type WhyCommit, type WhyReader,
+	checkpointIds, createWhyReader, declaredAt, readMessage, tellApart, tellOnce, traceLines, whyChange, whyReview,
+	type AskedSession, type Discussion, type FileCommits, type HistoryCommit, type LineTrace, type LocatedRepo, type RepoChange, type ToldChange, type WhyChange, type WhyCommit, type WhyReader,
 } from "../../../../shared/codebase/index.js";
 import { repositoryKey } from "./address";
 import { loadHistory, saveHistory, snapshotId, type HistoryRow } from "./store";
@@ -30,7 +30,7 @@ export interface FileHistory {
 	since: WhyChange[];
 	/** How many changes after it were read, those told with others among them. */
 	times: number;
-	/** Hundreds of older changes that were not read. */
+	/** Pages of older changes that were not read. There can be more of them where the forge does not say how many there are. */
 	unread: number;
 	/** Changes that name a recorded session nobody has looked at yet. */
 	unasked: number;
@@ -58,6 +58,8 @@ export interface LineHistory {
 export interface CodeHistory {
 	/** Whom it asks: "GitHub". */
 	forge: string;
+	/** How many questions that answers in an hour. Absent where there is no such limit. */
+	hourly?: number;
 	/** Settles once what earlier visits read has been found on this device. Asks nobody. */
 	recalled: Promise<void>;
 	isRecalled(): boolean;
@@ -67,11 +69,14 @@ export interface CodeHistory {
 
 	/** What is known about a file; undefined before its changes were read. */
 	file(path: string): FileHistory | undefined;
-	/** Reads the latest hundred changes to a file, and what was asked for behind the newest of them. One question. `toFirst` also does what `readFirst` does, as far as it can. */
+	/** Reads the latest changes to a file, on GitHub a hundred of them, and what was asked for behind the newest. One question. `toFirst` also does what `readFirst` does, as far as it can. */
 	readFile(path: string, options?: { toFirst?: boolean }): Promise<void>;
-	/** Reads the hundred changes before those. One question. */
+	/** Reads the page of changes before those. One question. */
 	readOlder(path: string): Promise<void>;
-	/** Finds the change the file came with, through the names it had. One question to see whether it had another name, two for each that it had, and one more for every name with over a hundred changes. */
+	/**
+	 * Finds the change the file came with, through the names it had. One question to see whether it had another name, two for each that it had,
+	 * and one more for every name with over a hundred changes. Where the forge does not say how many there are and cannot look for it either, it reads up to five pages and can be asked to go on.
+	 */
 	readFirst(path: string): Promise<void>;
 	/** Looks for what was asked for behind some more of its changes. Costs no question. */
 	readRequests(path: string): Promise<void>;
@@ -85,6 +90,8 @@ export interface CodeHistory {
 	 */
 	readLines(path: string, lines: Lines, text: string, options?: { toFirst?: boolean; signal?: AbortSignal }): Promise<void>;
 
+	/** The number of the pull request that a commit names. Null anywhere but on GitHub: a repository that moved from there still names the numbers it had there. */
+	pullNamedBy(commit: Pick<HistoryCommit, "message">): string | null;
 	/** What was said about a commit or a change under review; undefined before it was read. */
 	discussion(about: string | RepoChange): Discussion | undefined;
 	/** Reads the pull request that brought a commit in, and the issue it settles. At most two questions. */
@@ -103,11 +110,13 @@ interface NameRecord {
 	from: string;
 	/** Newest first, without a gap. */
 	commits: WhyCommit[];
-	/** How many hundreds of them were read, and how many there are. */
+	/** How many pages of them were read, and how many there are as far as the forge has said. */
 	read: number;
 	pages: number;
-	/** The last of those hundreds, while others between it and `commits` were not read. */
+	/** The last of those pages, while others between it and `commits` were not read. */
 	oldest?: WhyCommit[];
+	/** The change that gave the file this name, where it was found by itself and `commits` do not go back to it yet. */
+	start?: WhyCommit;
 }
 /** What was read about one file, at the commit on screen. */
 interface FileRecord {
@@ -134,12 +143,14 @@ const NAMES_AT_ONCE = 3;
 const QUESTIONS_AT_ONCE = 6;
 /** What an earlier name takes, with the changes under it. */
 const FOR_A_NAME = 2;
+/** Pages that are read one after another in one go where the forge does not say which one is the last. */
+const PAGES_AT_ONCE = 5;
 
 const isPlain = ({ parents }: HistoryCommit) => parents < 2;
 const namesRecord = ({ message }: Pick<HistoryCommit, "message">) => checkpointIds(message).length > 0;
 
 /** The change that a file got one of its names with: the oldest one under it, once that was read. */
-const startOf = ({ commits, read, pages, oldest }: NameRecord): WhyCommit | undefined => (oldest ?? (read < pages ? [] : commits)).at(-1);
+const startOf = ({ commits, read, pages, oldest, start }: NameRecord): WhyCommit | undefined => read < pages ? oldest?.at(-1) ?? start : commits.at(-1);
 /** The change that a file came with, as far as is known. */
 const firstOf = ({ names }: FileRecord) => startOf(names.at(-1)!);
 /** It is known for sure: the file had no other name, or came with the first commit there is. */
@@ -150,11 +161,19 @@ const unbroken = ({ names }: FileRecord): WhyCommit[] => {
 	return names.slice(0, gap < 0 ? names.length : gap + 1).flatMap(({ commits }) => commits);
 };
 /** What the file was called at each commit that is known, and at those they were made on. An earlier name comes later here, so it holds for the commit that a move was made on. */
-const callsIn = ({ names }: FileRecord) => new Map(names.flatMap(({ path, from, commits, oldest = [] }) =>
-	[from, ...[...commits, ...oldest].flatMap(({ sha, parent }) => [sha, parent])].map((sha) => [sha, path] as const)));
-/** The oldest changes under a name join the others once there is no gap between them. */
-const joined = ({ oldest, ...name }: NameRecord): NameRecord => !oldest || name.read >= name.pages ? name
-	: name.read + 1 === name.pages ? { ...name, commits: [...name.commits, ...oldest], read: name.pages } : { ...name, oldest };
+const callsIn = ({ names }: FileRecord) => new Map(names.flatMap(({ path, from, commits, oldest = [], start }) =>
+	[from, ...[...commits, ...oldest, ...(start ? [start] : [])].flatMap(({ sha, parent }) => [sha, parent])].map((sha) => [sha, path] as const)));
+/** Closes the gap between the changes under a name and its oldest ones once nothing is missing there. */
+const joined = (name: NameRecord): NameRecord => {
+	const { oldest, start, ...all } = name;
+	const { commits, read, pages } = all;
+	if (read >= pages || (start && commits.at(-1)?.sha === start.sha)) return { ...all, pages: read };
+	return oldest && read + 1 === pages ? { ...all, commits: [...commits, ...oldest], read: pages } : name;
+};
+/** A name with one more page of its changes: the next, or the last of all. A page that follows neither only tells how many there are. */
+const withPage = (name: NameRecord, page: number, { commits, pages }: FileCommits): NameRecord => joined(
+	page === name.read + 1 ? { ...name, commits: [...name.commits, ...commits], read: page, pages }
+		: page > name.read && page === pages ? { ...name, oldest: commits, pages } : { ...name, pages: Math.max(name.pages, pages) });
 
 /** Some of it was there before the changes that it was looked for in. */
 const isOlder = ({ came, older }: LineTrace) => came === null || older.length > 0;
@@ -218,17 +237,34 @@ export function createHistory(repo: LocatedRepo, reader: WhyReader): CodeHistory
 	const learn = (name: string, found: ChangeRecord) => changes.set(name, { ...changes.get(name), ...found });
 	const changeRow = (name: string): HistoryRow => ["change", name, changes.get(name)!];
 
-	/** A hundred changes to a file under one of its names. */
-	const hundred = (path: string, from: string, page = 1) => once(`commits:${path}@${from} ${page}`, () => reader.commits(path, from, { page }));
+	/** A page of the changes to a file under one of its names. */
+	const pageOf = (path: string, from: string, page = 1, known: readonly WhyCommit[] = []) => once(`commits:${path}@${from} ${page}`, () => reader.commits(path, from, { page, known }));
 	const readLatest = async (path: string) => {
 		if (files.has(path)) return;
-		const { commits, pages } = await hundred(path, repo.sha);
+		const { commits, pages } = await pageOf(path, repo.sha);
 		if (!files.has(path)) files.set(path, { names: [{ path, from: repo.sha, commits, read: 1, pages }] });
 	};
-	/** Keeps more of the changes under one name. */
-	const learnMore = (path: string, at: number, more: Partial<NameRecord>) => {
+	/** Adds to what is known about one of the names by now. More of it can have been read while an answer was on its way. */
+	const learnName = (path: string, at: number, add: (name: NameRecord) => NameRecord) => {
 		const { names, ...record } = files.get(path)!;
-		files.set(path, { ...record, names: names.map((name, index) => index === at ? joined({ ...name, ...more }) : name) });
+		files.set(path, { ...record, names: names.map((name, index) => index === at ? add(name) : name) });
+	};
+	const readPages = async (path: string, at: number, pages: readonly number[]) => {
+		const { path: name, from, commits } = files.get(path)!.names[at]!;
+		const found = await Promise.all(pages.map((page) => pageOf(name, from, page, commits)));
+		learnName(path, at, (known) => found.reduce<NameRecord>((sum, answer, place) => withPage(sum, pages[place]!, answer), known));
+	};
+	/** Finds the change that gave a file the earliest of its names that is known. It is on the last page, and where the forge does not say which one that is, at the end of a walk unless the forge can look for it by itself. */
+	const readStart = async (path: string) => {
+		for (let turn = 0; turn < PAGES_AT_ONCE; turn += 1) {
+			const { names } = files.get(path)!;
+			const at = names.length - 1;
+			const { path: name, from, commits, read, pages } = names[at]!;
+			if (read >= pages || startOf(names[at]!)) return;
+			const start = turn || !reader.first ? null : await once(`start:${name}@${from}`, () => reader.first!(name, from, { known: commits }));
+			if (start) learnName(path, at, (known) => joined({ ...known, start }));
+			else await readPages(path, at, [pages]);
+		}
 	};
 	/** Looks for what a file was called before the earliest name that is known, and reads the latest changes under that one. Resolves with the number of questions it took. */
 	const readName = (path: string) => once(`name:${path}`, async () => {
@@ -236,29 +272,26 @@ export function createHistory(repo: LocatedRepo, reader: WhyReader): CodeHistory
 		const start = firstOf(known);
 		if (!start?.parent || isSettled(known)) return 0;
 		const before = await reader.nameBefore(known.names.at(-1)!.path, start.sha);
-		const found = before === null ? null : await hundred(before, start.parent);
+		const found = before === null ? null : await pageOf(before, start.parent);
 		// More can have been read about the later names in the meantime.
 		const { names } = files.get(path)!;
 		files.set(path, before !== null && found?.commits.length ? { names: [...names, { path: before, from: start.parent, commits: found.commits, read: 1, pages: found.pages }] } : { names, isWhole: true });
 		return found ? 2 : 1;
 	});
-	/** Reads on where the first gap is: at most so many hundreds under that name, or else the name before the earliest. Resolves with the number of questions it took. */
+	/** Reads on where the first gap is: at most so many pages under that name, or else the name before the earliest. Resolves with the number of questions it took. */
 	const readOn = (path: string, most: number) => once(`on:${path}`, async () => {
 		const { names } = files.get(path)!;
 		const at = names.findIndex(({ read, pages }) => read < pages);
 		if (at < 0) return readName(path);
-		const { path: name, from, commits, read, pages, oldest } = names[at]!;
-		const last = Math.min(read + most, oldest ? pages - 1 : pages);
-		const more = await Promise.all(Array.from({ length: last - read }, (_, index) => hundred(name, from, read + 1 + index)));
-		learnMore(path, at, { commits: [...commits, ...more.flatMap(({ commits }) => commits)], read: last });
-		return more.length;
+		const { read, pages, oldest } = names[at]!;
+		const next = Array.from({ length: Math.min(most, pages - read - (oldest ? 1 : 0)) }, (_, index) => read + 1 + index);
+		await readPages(path, at, next);
+		return next.length;
 	});
 	/** Goes back to the change that a file came with, name by name. */
 	const goToFirst = async (path: string) => {
 		for (let round = 0; round <= NAMES_AT_ONCE; round += 1) {
-			const { names } = files.get(path)!;
-			const { path: name, from, pages } = names.at(-1)!;
-			if (!startOf(names.at(-1)!)) learnMore(path, names.length - 1, { oldest: (await hundred(name, from, pages)).commits });
+			await readStart(path);
 			if (round === NAMES_AT_ONCE || !await readName(path)) return;
 		}
 	};
@@ -307,6 +340,7 @@ export function createHistory(repo: LocatedRepo, reader: WhyReader): CodeHistory
 
 	return {
 		forge: reader.forge,
+		...(reader.hourly === undefined ? {} : { hourly: reader.hourly }),
 		recalled,
 		isRecalled: () => isRecalled,
 		subscribe(listener) { listeners.add(listener); return () => listeners.delete(listener); },
@@ -370,7 +404,7 @@ export function createHistory(repo: LocatedRepo, reader: WhyReader): CodeHistory
 					if (!versions.has(at)) versions.set(at, reader.text(called, sha, signal));
 					return versions.get(at)!;
 				};
-				return { ...await traceLines({ text, range: lines, declaration, commits, read, ...(signal ? { signal } : {}) }), ...(declaration ? { name: declaration.name } : {}), among: commits.length };
+				return { ...await traceLines({ text, range: lines, declaration, commits, read, most: reader.versions, ...(signal ? { signal } : {}) }), ...(declaration ? { name: declaration.name } : {}), among: commits.length };
 			};
 			const before = traces.get(name);
 			let trace = before;
@@ -398,6 +432,7 @@ export function createHistory(repo: LocatedRepo, reader: WhyReader): CodeHistory
 			if (toFirst && failure) throw failure;
 		},
 
+		pullNamedBy: ({ message }) => repo.kind === "github" ? readMessage(message).pull : null,
 		discussion: (about) => changes.get(typeof about === "string" ? about : nameOf(about))?.discussion,
 		readDiscussion: (commit) => once(`discussion:${commit.sha}`, async () => {
 			if (changes.get(commit.sha)?.discussion) return;

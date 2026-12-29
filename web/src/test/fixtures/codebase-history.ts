@@ -27,6 +27,21 @@ export function movedReader(names: ReadonlyArray<readonly [path: string, commits
 	return { asked, reader: source };
 }
 
+/** The same on a forge that does not say how many changes there are: a page holds up to three of them and at times none. `isFound`: it can look for the first change by itself. */
+export function walkedReader(names: ReadonlyArray<readonly [path: string, commits: readonly WhyCommit[]]>, { isFound = false, ...more }: Partial<WhyReader> & { isFound?: boolean } = {}) {
+	const under = (path: string) => names.find(([name]) => name === path)?.[1] ?? [];
+	const moved = movedReader(names, {
+		async commits(path, sha, { page = 1, known = [] } = {}) {
+			moved.asked.push(`commits ${path}@${sha.slice(-4)} ${page}`);
+			const end = known.length + [2, 3, 1, 0][page % 4]!;
+			return { commits: under(path).slice(known.length, end), pages: end < under(path).length || page === 1 ? page + 1 : page };
+		},
+		...(isFound ? { first: async (path, sha) => { moved.asked.push(`first ${path}@${sha.slice(-4)}`); return under(path).at(-1) ?? null; } } : {}),
+		...more,
+	});
+	return moved;
+}
+
 /** A reader that answers from memory and writes down what it was asked. */
 export function reader(commits: WhyCommit[], more: Partial<WhyReader> = {}) {
 	const asked: string[] = [];

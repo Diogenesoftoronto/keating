@@ -33,6 +33,8 @@ export interface WhyChange extends Reasoning {
   commit: HistoryCommit;
   /** The first line of its message as a title. */
   title: string;
+  /** Who made it. Where the forge made the commit itself, whoever opened its pull request, once that was read. Null when that is not known. */
+  by: string | null;
   /** The file it is told for, by the name that it left the file with. */
   path?: string;
   problem: CutQuote | null;
@@ -149,7 +151,7 @@ export function whyChange(commit: HistoryCommit, { sessions = [], discussion, co
   const mark = (quote: StoryQuote) => marked(quote, wholes.get(quote.source) ?? "");
   const reasons = reasoning.reasons.map((reason) => ({ ...reason, quotes: reason.quotes.map(mark) }));
   return {
-    commit, title: title || commit.sha.slice(0, 7), ...(path ? { path } : {}), problem: reasoning.problem && mark(reasoning.problem), turnedDown: reasoning.turnedDown.map(mark),
+    commit, title: title || commit.sha.slice(0, 7), by: commit.author || pull?.author || null, ...(path ? { path } : {}), problem: reasoning.problem && mark(reasoning.problem), turnedDown: reasoning.turnedDown.map(mark),
     asked: asked.map(mark), openings: openings.map(mark), isBare: !texts.some(({ text }) => saysMore(authorsWords(text))), also: [], isRoutine,
     // Whoever asked has said it better than any guess could.
     reasons: asked.length ? reasons.filter(({ basis }) => basis !== "inferred") : reasons,
@@ -235,6 +237,9 @@ export interface SaidOptions {
   /** What the forge calls a change that is put forward: "pull request" when absent. */
   proposal?: string;
 }
+
+/** How people write the number of an issue: "#12". Radicle has ids in place of numbers, and those go by their first digits. */
+export const shortNumber = (number: number | string) => /^\d{1,9}$/.test(String(number)) ? `#${number}` : String(number).slice(0, 7);
 
 /** Who said it, in the order they are heard: whoever asked for the change, whoever made it, and whoever had the trouble. */
 const TURNS: readonly StorySourceKind[] = ["session", "pull", "commit", "issue"];

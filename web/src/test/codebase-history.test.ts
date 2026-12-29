@@ -6,7 +6,7 @@ import { isTold, type RepoChange, type WhyReader } from "../../../shared/codebas
 import { createHistory, historyOf } from "../keating/codebase/history";
 import { deleteCodebase, loadHistory, resetCodebaseStore, saveCodebase, saveHistory, type SavedCodebase } from "../keating/codebase/store";
 import { BANK, INDEX, SHA, TOUR } from "./fixtures/codebase";
-import { commit, FILE, id, movedReader, newestFirst, reader, RECORD, REPO, REQUEST, session } from "./fixtures/codebase-history";
+import { commit, FILE, id, movedReader, newestFirst, reader, RECORD, REPO, REQUEST, session, walkedReader } from "./fixtures/codebase-history";
 
 const saved = (sha = SHA): SavedCodebase => ({
 	key: "acme/serve", repo: { ...REPO, sha }, ref: null, defaultBranch: "main", description: null, origin: "indexed", languages: ["typescript"], files: 3, lines: 33, stops: 3, questions: 3, savedAt: 1, openedAt: 1, checkedAt: 1,
@@ -206,26 +206,55 @@ describe("a file that had other names", () => {
 
 	test("is one list however it is read, without a change twice or out of order, and no page is asked for twice", async () => {
 		const steps = { first: (history: ReturnType<typeof createHistory>) => history.readFirst(FILE), older: (history: ReturnType<typeof createHistory>) => history.readOlder(FILE), file: (history: ReturnType<typeof createHistory>) => history.readFile(FILE, { toFirst: true }) };
-		await fc.assert(fc.asyncProperty(fc.array(fc.integer({ min: 1, max: 11 }), { minLength: 1, maxLength: 4 }), fc.array(fc.array(fc.constantFrom(...Object.values(steps)), { minLength: 1, maxLength: 3 }), { maxLength: 8 }), async (counts, rounds) => {
+		const forges = { "numbers its pages": (names: Parameters<typeof movedReader>[0]) => movedReader(names, { size: 3 }), "has to be walked": walkedReader, "can look for the first": (names: Parameters<typeof movedReader>[0]) => walkedReader(names, { isFound: true }) };
+		await fc.assert(fc.asyncProperty(fc.array(fc.integer({ min: 1, max: 11 }), { minLength: 1, maxLength: 4 }), fc.array(fc.array(fc.constantFrom(...Object.values(steps)), { minLength: 1, maxLength: 3 }), { maxLength: 8 }), fc.constantFrom(...Object.values(forges)), async (counts, rounds, forge) => {
 			let newest = counts.reduce((sum, count) => sum + count, 0);
 			const all = newestFirst(newest);
 			const names = counts.map((count, place) => { newest -= count; return [place ? `name-${place}.ts` : FILE, numbers(newest + count, newest + 1)] as const; });
-			const { asked, reader: source } = movedReader(names, { size: 3 });
+			const { asked, reader: source } = forge(names);
 			const history = createHistory(REPO, source);
 			await history.readFile(FILE);
 			const look = () => {
 				const { first, since, times, unread } = history.file(FILE)!;
 				expect(since.map(({ title }) => title)).toEqual(all.slice(0, times).map(({ message }) => message));
+				if (first) expect(names.map(([, commits]) => commits.at(-1)!.sha)).toContain(first.commit.sha);
 				if (first && !unread) expect(first.commit.sha).toBe(all[times]!.sha);
 				expect(new Set(asked).size).toBe(asked.length);
 			};
 			// Several at once, as when a learner does not wait for the answer.
 			for (const round of rounds) { await Promise.all(round.map((step) => step(history))); look(); }
-			for (let more = 0; more < 20; more += 1) await steps[more % 2 ? "older" : "first"](history);
+			for (let more = 0; more < 20 || (more < 100 && history.file(FILE)!.unread); more += 1) await steps[more % 2 ? "older" : "first"](history);
 			look();
 			expect(history.file(FILE)).toMatchObject({ first: { commit: { sha: id(1) }, path: names.at(-1)![0] }, times: all.length - 1, unread: 0, mayBeOlder: false });
 			for (const [path, commits] of names) for (const { sha } of commits) expect([...history.file(FILE)!.since, history.file(FILE)!.first!].find(({ commit }) => commit.sha === sha)!.path).toBe(path);
 		}), { numRuns: 60 });
+	});
+
+	test("is followed on a forge that does not say how many changes there are, and to its beginning at once where that can be looked for", async () => {
+		const names = [[FILE, numbers(20, 6)], ["server.ts", numbers(5, 1)]] as const;
+		const walked = walkedReader(names);
+		const history = createHistory(REPO, walked.reader);
+		await history.readFile(FILE, { toFirst: true });
+		// It walks a few pages in one go. The rest is offered.
+		expect(walked.asked.map((question) => question.split(" ").at(-1))).toEqual(["1", "2", "3", "4", "5", "6"]);
+		expect(history.file(FILE)).toMatchObject({ first: null, times: 10, unread: 1 });
+		await history.readFirst(FILE);
+		expect(history.file(FILE)).toMatchObject({ first: { title: "Change 1", path: "server.ts" }, renamed: { title: "Change 6" }, times: 19, unread: 0, mayBeOlder: false });
+
+		const found = walkedReader(names, { isFound: true });
+		const direct = createHistory(REPO, found.reader);
+		await direct.readFile(FILE, { toFirst: true });
+		expect(found.asked).toEqual([`commits ${FILE}@${at} 1`, `first ${FILE}@${at}`, `name ${FILE}@0006`, "commits server.ts@0005 1", "first server.ts@0005"]);
+		// What lies between was not read, and the page says so.
+		expect(direct.file(FILE)).toMatchObject({ first: { title: "Change 1", path: "server.ts" }, renamed: { title: "Change 6" }, times: 3, unread: 2, mayBeOlder: false });
+	});
+
+	test("is walked back to its beginning where that was looked for in vain", async () => {
+		const { asked, reader: source } = walkedReader([[FILE, numbers(9, 1)]], { first: async () => null });
+		const history = createHistory(REPO, source);
+		await history.readFile(FILE, { toFirst: true });
+		expect(history.file(FILE)).toMatchObject({ first: { title: "Change 1" }, times: 8, unread: 0 });
+		expect(new Set(asked).size).toBe(asked.length);
 	});
 
 	describe("in the search for a function", () => {
@@ -391,6 +420,17 @@ describe("the changes that wrote some lines", () => {
 			await history.readLines(FILE, area, past[3]!);
 			expect(history.lines(FILE, area)!.first!.change.commit.sha).toBe(id(20));
 		});
+	});
+
+	test("are looked for in no more versions than a small server should be asked for", async () => {
+		// Every change adds a line, so each of them has to be told apart from its neighbours.
+		const grown = (number: number) => Array.from({ length: number }, (_, line) => `call(${line}, true)`).join("\n");
+		const looked = async (more: Partial<WhyReader>) => {
+			const { asked, reader: source } = reader(newestFirst(80), { text: async (_, sha) => { asked.push("text"); return grown(Number.parseInt(sha, 16)); }, ...more });
+			await createHistory(REPO, source).readLines(FILE, { startLine: 1, endLine: 80 }, grown(80));
+			return asked.filter((question) => question === "text").length;
+		};
+		expect([await looked({}), await looked({ versions: 9 })]).toEqual([60, 9]);
 	});
 
 	test("a request behind two of them is told with the earlier one, and named with the other", async () => {

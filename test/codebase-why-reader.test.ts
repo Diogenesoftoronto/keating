@@ -115,6 +115,13 @@ describe("finding the change that wrote a line", () => {
     expect(asked.length).toBeLessThanOrEqual(60);
     expect(trace.unsure.length).toBeGreaterThan(0);
     for (const { commit, lines } of trace.changes) expect(lineNumbers(lines)).toEqual([Number(commit)]);
+    // A small server is asked for fewer, and for a third more when there is a declaration to find.
+    asked.length = 0;
+    await traceLines({ text, range: all, commits, read, most: 12 });
+    expect(asked.length).toBeLessThanOrEqual(12);
+    asked.length = 0;
+    await traceLines({ text, range: all, declaration: { isIn: (earlier) => earlier.includes("call(70, true)") }, commits, read, most: 12 });
+    expect(asked.length).toBeLessThanOrEqual(16);
   });
 
   test("stops when it is told to, and passes on a lost connection", async () => {
