@@ -191,7 +191,7 @@ The code, its comments and its README were written by strangers. All of it is da
 
 ## Tours
 
-A tour has 10 stops for a tiny project and up to 20 for a large one. `maxStops` asks for another number, at most 64.
+A tour has at most 10 stops for a tiny project and at most 20 for a large one. `maxStops` asks for another number, up to 64.
 
 | Kind of stop | What it shows |
 | --- | --- |
