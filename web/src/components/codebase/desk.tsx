@@ -1,6 +1,7 @@
 import { createContext, useContext, useEffect, useLayoutEffect, useState } from "react";
 import type { CodebaseQuestion, CodebaseStory, CodebaseTour, LocatedRepo, QuestionBank, StoryChange } from "../../../../shared/codebase/index.js";
 import type { CodebaseView } from "../../keating/codebase/address";
+import type { AskedFilm } from "../../keating/codebase/films";
 import type { CodeTexts, StorySearch } from "../../keating/codebase/library";
 import type { HelpLog } from "../../keating/codebase/help";
 import type { CodebaseNavigator, CodeLocation } from "../../keating/codebase/navigate";
@@ -44,6 +45,14 @@ export interface CodebaseDesk {
 	ask(request: AskRequest): void;
 	/** Opens a turning point of the story. */
 	openMoment?(id: string): void;
+	/** Opens a film by its id. The films are absent on a page that has no shelf for them. */
+	watch?(id: string): void;
+	/** Keeps a film the tutor made and puts it on screen, unless a question is waiting for an answer there. Answers which it was. */
+	keepFilm?(film: AskedFilm): boolean;
+	/** What a film that was asked for is called. */
+	filmTitle?(id: string): string | undefined;
+	/** A film came to its end. */
+	watched?(id: string): void;
 	/** Walks through one commit or pull request; absent when there is nowhere to read it from. */
 	review?(change: StoryChange): void;
 	markRead(stopId: string): void;

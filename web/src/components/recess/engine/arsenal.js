@@ -1,3 +1,4 @@
+import { parts, paint } from "./parts.js";
 // Recess weapons & companion helpers: distinct firing patterns, projectile shapes,
 // orbiting/flanking Tamagotchi helpers unlocked by Power 2+ (and mid-run weapon pods).
 
@@ -363,6 +364,7 @@ function drawReturnStamp(x, s, G, outer, core) {
 /** Draw all active player and helper shots on both crisp and glow layers. */
 export function drawShots(c, em, G, pal) {
   if (!G.shots.length) return;
+  const atlas = parts(G);
   const dark = G.dark;
   const outerCol = dark ? pal.phos : pal.deep;
   const coreCol = dark ? "#eafff1" : pal.phos;
@@ -375,7 +377,7 @@ export function drawShots(c, em, G, pal) {
       x.beginPath();
       for (const s of G.shots) {
         if (s.hom || CUSTOM_SHOT_SHAPES.has(s.kind)) continue;
-        const len = s.kind === "scatter" ? 0.013 : 0.017;
+        const len = atlas ? (s.kind === "scatter" ? .021 : .029) : (s.kind === "scatter" ? .013 : .017);
         x.moveTo(s.x, s.y);
         x.lineTo(s.x - s.vx * len, s.y - s.vy * len);
       }
@@ -472,6 +474,15 @@ export function drawShots(c, em, G, pal) {
       x.lineTo(p3[0], p3[1]);
     }
     x.stroke();
+  }
+  if (atlas) for (const s of G.shots) {
+    if (s.hom || CUSTOM_SHOT_SHAPES.has(s.kind)) continue;
+    c.save();
+    c.translate(s.x, s.y);
+    c.rotate(Math.atan2(s.vy, s.vx) + Math.PI / 2);
+    const size = s.kind === "scatter" ? 15 : 20;
+    paint(c, atlas, "nib", 0, size * .32, size);
+    c.restore();
   }
 }
 

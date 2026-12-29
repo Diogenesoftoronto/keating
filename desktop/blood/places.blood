@@ -1,0 +1,153 @@
+/// Where the app keeps its files, and what the host process is started with.
+namespace keating
+
+/// Electron names the folder after the package of its app. Both apps use the same one, so a learner finds
+/// everything whichever of them is open.
+const DATA_FOLDER: str = "@keating/desktop"
+const SECRET_FILE: str = "keating-user-secret.bin"
+const SECRET_BYTES: u64 = 32
+
+pub struct Places {
+    /// Everything the learner has.
+    data: str,
+    /// What may be thrown away.
+    cache: str,
+    /// What came with the program, in a folder beside it.
+    resources: str,
+}
+
+/// Why the app cannot start, in words for the person in front of it.
+@derive(Eq, Show)
+pub struct CannotStart { message: str }
+
+/// Finds the folders. They need not exist yet.
+pub fn find_places() -> Places needs { std.sys.Env, std.sys.Process } fails { CannotStart } {
+    let program = std.sys.Process.self_path() ?? ""
+    let (.Some(config), .Some(cache)) = (std.sys.config_dir(), std.sys.cache_dir()) else {
+        fail CannotStart { message: "Keating cannot find your home folder. Set HOME and start it again." }
+    }
+    let folder = std.path.parent(program) ?? "."
+    Places { data: std.path.join(config, DATA_FOLDER), cache: std.path.join(cache, DATA_FOLDER), resources: std.path.join(folder, "resources") }
+}
+
+/// Makes a folder that only this user can open. One that is already there stays as it is.
+pub fn make_private_folder(path: str) needs { std.sys.Fs } fails { std.sys.IoError } {
+    if std.sys.Fs.exists(path)? { return }
+    if std.path.parent_view(path) is .Some(above) { std.sys.Fs.make_dir_all(above)? }
+    std.sys.Fs.create_dir_mode(path, 0o700)?
+}
+
+/// The secret that a learner's devices find each other by, in hex. The first start makes it. A damaged file
+/// stops the start: a new secret would cut this device off from the others without a word.
+pub fn user_secret(data: str) -> str needs { std.sys.Env, std.sys.Fs, std.sys.Random } fails { CannotStart, std.sys.IoError } {
+    if std.sys.Env.var("KEATING_USER_SECRET") is .Some(given) {
+        let hex = given.trim().lower()
+        if !hex.is_empty() {
+            if (std.enc.hex_decode_vec(hex) ?? []).len() != SECRET_BYTES { fail CannotStart { message: "KEATING_USER_SECRET must be 32 bytes in hex." } }
+            return hex
+        }
+    }
+    let path = std.path.join(data, SECRET_FILE)
+    if std.sys.Fs.exists(path)? {
+        let fd = std.sys.Fs.open(path, .Read)?
+        defer std.sys.Fs.close_quiet(move fd)
+        std.sys.set_file_mode(fd, 0o600)?
+        let secret = std.sys.Fs.read_regular_bounded_fd(fd, SECRET_BYTES + 1)?
+        if secret.len() != SECRET_BYTES { fail CannotStart { message: "The file $SECRET_FILE in Keating's data folder is damaged. Put back a copy of it, or remove it to start with a new one." } }
+        return std.enc.hex_str(secret)
+    }
+    let secret = std.sys.Random.bytes(SECRET_BYTES) ?? []
+    if secret.len() != SECRET_BYTES { fail CannotStart { message: "The system gave no random numbers." } }
+    write_private(path, secret)?
+    std.enc.hex_str(secret)
+}
+
+/// Writes a whole file that only this user can open. When that fails, the old file is as it was.
+pub fn write_private(path: str, bytes: [u8]) needs { std.sys.Fs } fails { std.sys.IoError } {
+    let file = std.sys.AtomicFile.create(path, 0o600)?
+    try { file.write_all(bytes)? } catch {
+        problem => {
+            std.sys.AtomicFile.abort(move file)
+            fail problem
+        },
+    }
+    std.sys.AtomicFile.commit_durable(move file, .Stable)?
+}
+
+priv fn set_variable(mut all: Vec<(str, str)>, name: str, value: str) {
+    all.retain { at => at.0 != name }
+    all.push((name.clone(), value.clone()))
+}
+
+/// What the local web server finds in its environment: the app's own, and the settings of the desktop app.
+pub fn server_environment(parent: Vec<(str, str)>, data: str, port: u16) -> Vec<(str, str)> {
+    let all = [(name.clone(), value.clone()) for (name, value) in parent if name != "KEATING_USER_SECRET"]
+    // Public settings of the account service. Somebody who starts the app from a terminal may set others.
+    for (name, value) in [("NOTORGANIC_ENABLED", "true"), ("NOTORGANIC_ISSUER", "https://api.notorganic.info"), ("NOTORGANIC_MAX_COST_MICROUSD", "100000")] {
+        if !(all.any { at => at.0 == name }) { set_variable(mut all, name, value) }
+    }
+    set_variable(mut all, "NITRO_HOST", "127.0.0.1")
+    set_variable(mut all, "NITRO_PORT", "$port")
+    set_variable(mut all, "KEATING_COURSES_STORAGE_DIR", std.path.join(data, "nitro/courses"))
+    set_variable(mut all, "KEATING_COURSES_PEAR_STORAGE_DIR", std.path.join(data, "nitro/courses-pear"))
+    all
+}
+
+/// The variables the host process itself gets. The secret and the server's settings go over its input.
+pub fn host_environment(parent: Vec<(str, str)>) -> Vec<str> {
+    ["$name=$value" for (name, value) in parent if one_of(name, ["PATH", "HOME", "USER", "LOGNAME", "LANG", "LC_ALL", "TMPDIR", "TZ", "XDG_RUNTIME_DIR"])]
+}
+
+/// What the app remembers from one start to the next, in a file of its own beside the learner's.
+@derive(Copy, Eq, Show)
+pub struct Remembered { port: u16 = 0, size: Size = Size {} }
+
+const REMEMBERED_FILE: str = "blood-app.json"
+
+priv fn number_in(value: std.json.Value, name: str, low: u64, high: u64) -> Option<u64> {
+    let number = value.get_view(name)?.as_u64()?
+    if number >= low && number <= high { .Some(number) } else { .None }
+}
+
+/// Reads what the last run wrote. Nothing in it is worth stopping for, so a damaged file counts as none.
+pub fn read_remembered(data: str) -> Remembered needs { std.sys.Fs } {
+    let value = try {
+        std.json.Value.parse(std.text.from_utf8_lossy(std.sys.Fs.read_regular_bounded_nofollow(std.path.join(data, REMEMBERED_FILE), 4096)?))?
+    } catch { std.sys.IoError { .. } | std.json.Bad { .. } => .Null }
+    let usual = Size {}
+    Remembered {
+        port: (number_in(value, "port", 1024, 65535) ?? 0).to_u16(),
+        size: Size {
+            width: (number_in(value, "width", 400, 16384) ?? usual.width.to_u64()).to_i32(),
+            height: (number_in(value, "height", 300, 16384) ?? usual.height.to_u64()).to_i32(),
+            filled: if value.get_view("filled") is .Some(filled) { filled.as_bool() ?? false } else { false },
+        },
+    }
+}
+
+pub fn write_remembered(data: str, r: Remembered) needs { std.sys.Fs } fails { std.sys.IoError } {
+    let size = r.size
+    write_private(std.path.join(data, REMEMBERED_FILE), "{\"port\":${r.port},\"width\":${size.width},\"height\":${size.height},\"filled\":${size.filled}}\n")?
+}
+
+/// A port of this computer's own address that nothing uses. The last one is asked for first, because what a
+/// page stores belongs to its address, port included.
+pub fn choose_port(last: u16) -> u16 needs { std.sys.Net } fails { std.sys.IoError } {
+    let fd = if last == 0 { std.sys.Net.listen(std.sys.SocketAddr.localhost(0), .{})? } else {
+        match try std.sys.Net.listen(std.sys.SocketAddr.localhost(last), .{}) {
+            .Ok(open) => open,
+            .Err(_) => std.sys.Net.listen(std.sys.SocketAddr.localhost(0), .{})?,
+        }
+    }
+    defer std.sys.Net.close_quiet(move fd)
+    std.sys.Net.local_port(fd)?
+}
+
+/// What the host is asked for before a page can be shown.
+pub fn opening_calls(places: Places, secret: str, port: u16, parent: Vec<(str, str)>) -> Vec<HostCall> {
+    let variables = ["${json_text(name)}:${json_text(value)}" for (name, value) in server_environment(parent, places.data, port)]
+    [
+        HostCall { method: "store.open", params: "{\"directory\":${json_text(std.path.join(places.data, "p2p"))},\"secret\":\"$secret\",\"label\":\"desktop:linux\"}" },
+        HostCall { method: "server.start", params: "{\"entry\":${json_text(std.path.join(places.resources, "nitro/server/index.mjs"))},\"environment\":{${std.text.join(variables, ",")}}}" },
+    ]
+}

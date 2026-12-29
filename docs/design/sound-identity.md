@@ -44,6 +44,19 @@ measured through the real player at the default volumes.
 A few cues sit off their category on purpose: a wrong answer 1.5 dB lower, a ticking clock and a cursor move 3 to 4 dB
 lower, a finished reply and an error 2 dB higher.
 
+## In flight
+
+In Recess, a shot has the click of a little spring. A glancing hit knocks on wood. When the toy comes apart you hear the
+pieces land. A low drum gives Eureka its weight. These sounds can carry further than a desk click, so several pellets
+hitting together share one clatter. The music under them follows the flight and ducks under an answer.
+
+The gate latch answers at once. Each right answer starts one note higher, up to the fifth step. A miss goes back down
+from E to D and the next run starts on A again. A question about the twelve semitones still plays all twelve.
+
+The flight fetches its recordings from `web/public/sounds/recess/` when sound starts. A machine fetches its own three
+takes during its entrance or first warning. If a recording is late the synthesizer plays alone. The effects follow Game
+sounds and the score follows Music. To make these recordings, pass `--recess` to the generator below.
+
 ## Where things are
 
 - `web/src/keating/sound/cue.ts` is all a surface needs: `playCue("quiz.correct")`.

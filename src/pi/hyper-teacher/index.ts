@@ -309,7 +309,7 @@ export default function hyperteacher(pi: any): void {
         else info(ctx, sub === "accept" ? await improveAccept(ctx.cwd, proposalId) : (await improveReject(ctx.cwd, proposalId)).message);
         return;
       }
-      info(ctx, "Running benchmark and diagnosing weaknesses...");
+      info(ctx, "Running benchmark and diagnosing weaknesses…");
       const artifact = await improveArtifact(ctx.cwd);
       ctx.ui.setEditorText(`read ${relative(ctx.cwd, artifact.proposalPath)}`);
       info(

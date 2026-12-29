@@ -26,12 +26,12 @@ test.describe("sign-in", () => {
 		expect(authority.exchanges).toBe(1);
 	});
 
-	test("A8 log out clears the session; the menu then offers sign-in", async ({ page }) => {
+	test("A8 signing out clears the session; the menu then offers sign-in", async ({ page }) => {
 		await signIn(page, "/chat");
 		await reachComposer(page);
 		await page.getByRole("button", { name: "More menu" }).click();
-		await page.getByRole("button", { name: "Log out" }).click();
-		// The menu may stay open after Log out (the item turns into "Sign in") or close; open it only if needed.
+		await page.getByRole("button", { name: "Sign out" }).click();
+		// The menu may stay open after signing out (the item turns into "Sign in") or close; open it only if needed.
 		const signInItem = page.getByRole("button", { name: "Sign in", exact: true });
 		await expect(async () => {
 			if (!(await signInItem.isVisible())) await page.getByRole("button", { name: "More menu" }).click();

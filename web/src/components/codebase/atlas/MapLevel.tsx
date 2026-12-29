@@ -212,6 +212,6 @@ export function MapLevel({ map, id, space, small, unit, states, lit, pointed, op
 			})}
 		</div>
 		{mode === "route" && <Route layout={layout} stations={stations} read={read} open={openStop} unit={unit} />}
-		{start && !lit && layout.boxes.filter((box) => box.id === start).map((box) => <span key="start" className="ca-start" aria-hidden="true" style={{ left: box.x + Math.min(box.width * 0.55, box.width - 60), top: box.y }}>Start here<svg viewBox="0 0 30 26" width="30" height="26"><path d="M3 4C14 3 22 8 21 21M21 21L15 15M21 21L26 14" /></svg></span>)}
+		{start && !pointed && layout.boxes.filter((box) => box.id === start).map((box) => <span key="start" className="ca-start" aria-hidden="true" style={{ left: box.x + Math.min(box.width * 0.55, box.width - 60), top: box.y }}>Start here<svg viewBox="0 0 30 26" width="30" height="26"><path d="M3 4C14 3 22 8 21 21M21 21L15 15M21 21L26 14" /></svg></span>)}
 	</div>;
 }

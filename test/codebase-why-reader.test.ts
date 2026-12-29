@@ -115,6 +115,13 @@ describe("finding the change that wrote a line", () => {
     expect(asked.length).toBeLessThanOrEqual(60);
     expect(trace.unsure.length).toBeGreaterThan(0);
     for (const { commit, lines } of trace.changes) expect(lineNumbers(lines)).toEqual([Number(commit)]);
+    // A small server is asked for fewer, and for a third more when there is a declaration to find.
+    asked.length = 0;
+    await traceLines({ text, range: all, commits, read, most: 12 });
+    expect(asked.length).toBeLessThanOrEqual(12);
+    asked.length = 0;
+    await traceLines({ text, range: all, declaration: { isIn: (earlier) => earlier.includes("call(70, true)") }, commits, read, most: 12 });
+    expect(asked.length).toBeLessThanOrEqual(16);
   });
 
   test("stops when it is told to, and passes on a lost connection", async () => {
@@ -301,8 +308,27 @@ describe("the reader for one place", () => {
     expect((await reader.commits("src/a b.ts", sha(9), { page: 7 })).pages).toBe(7);
     expect(asked).toHaveLength(2);
     expect((await reader.commits("nothing", sha(9)).catch((error: unknown) => error) as RepoSourceError).detail).toEqual({ code: "not_found", what: "ref" });
-    expect(createWhyReader({ kind: "tangled", owner: "acme", name: "tool" })).toBeNull();
     expect(createWhyReader({ kind: "local", owner: null, name: "tool" })).toBeNull();
+  });
+
+  test("says what a file was called before a commit moved it, for one question unless the commit is very large", async () => {
+    const file = (filename: string, more: Record<string, unknown> = {}) => ({ filename, status: "added", ...more });
+    const files = [file("src/new.ts"), file("src/copy.ts", { status: "copied", previous_filename: "src/new.ts" }), file("src/tool.ts", { status: "renamed", previous_filename: "tool.ts" }), file("src/odd.ts", { status: "renamed", previous_filename: "../odd.ts" })];
+    const large = `repos/acme/tool/commits/${sha(5)}`;
+    const { reader, asked } = gitHub({
+      [`repos/acme/tool/commits/${sha(4)}`]: { body: { ...listed(4, "Move it all"), files } },
+      [large]: { body: { files: [file("a.ts")] }, headers: { link: `<${API}/x?page=2>; rel="next", <${API}/x?page=9>; rel="last"` } },
+      ...Object.fromEntries([2, 3, 4, 5].map((page) => [`${large}?page=${page}`, { body: { files: [file(`${page}.ts`, { status: "renamed", previous_filename: `old/${page}.ts` })] }, headers: { link: `<${API}/x?page=9>; rel="last"` } }])),
+    });
+    expect(await Promise.all(["src/tool.ts", "src/new.ts", "src/copy.ts", "src/odd.ts", "elsewhere.ts"].map((path) => reader.nameBefore(path, sha(4))))).toEqual(["tool.ts", null, null, null, null]);
+    expect(asked).toHaveLength(5);
+    expect(await reader.nameBefore("3.ts", sha(5))).toBe("old/3.ts");
+    expect(asked).toHaveLength(8);
+    // It is not looked for forever.
+    expect(await reader.nameBefore("5.ts", sha(5))).toBeNull();
+    expect(asked).toHaveLength(12);
+    // Not knowing is not the same as being new.
+    expect((await reader.nameBefore("src/new.ts", sha(6)).catch((error: unknown) => error) as RepoSourceError).detail.code).toBe("invalid_response");
   });
 
   const squashed = { sha: sha(2), message: "Cache the settings (#12)" };

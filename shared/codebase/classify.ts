@@ -105,7 +105,7 @@ const EXAMPLE_SEGMENTS = new Set([
   "benchmark", "benchmarks", "benches", "bench", "jmh", "docs", "doc", "website",
 ]);
 
-const DOC_NAMES = /^(?:readme|license|licence|copying|notice|authors|contributors|changelog|changes|history|news|contributing|code_of_conduct|security|support|maintainers|governance|roadmap|todo|unlicense|patents|citation)(?:[.-][a-z0-9._-]*)?$/i;
+const DOC_NAMES = /^(?:readme|license|licence|copying|notice|authors|contributors|changelog|changes|history|news|contributing|code_of_conduct|security|support|maintainers|codeowners|governance|roadmap|todo|unlicense|patents|citation)(?:[.-][a-z0-9._-]*)?$/i;
 
 const BUILD_NAMES = new Set([
   "makefile", "gnumakefile", "cmakelists.txt", "justfile", "taskfile.yml", "taskfile.yaml", "rakefile", "gemfile",

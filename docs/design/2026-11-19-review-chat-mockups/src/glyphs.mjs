@@ -242,7 +242,7 @@ export const LABELS = {
   chevl: "previous", chevu: "close up", corner: "nested under", undo: "undo", expand: "full size", collapse: "smaller", grip: "drag to reorder", minus: "remove",
   pause: "pause", stop: "stop", skip: "skip",
   help: "help", info: "about this", clock: "time", calendar: "due date", spin: "working", flag: "flag", bookmark: "keep", target: "goal", ring: "not started", spark: "made by Keating", trend: "progress", signal: "strength",
-  person: "you", people: "people", signin: "sign in", signout: "sign out", key: "access key", card: "payment", hand: "ask to step in", bot: "Keating bot", react: "react",
+  person: "you", people: "people", signin: "sign in", signout: "sign out", key: "access key", card: "payment", hand: "ask to step in", bot: "Keating Bot", react: "react",
   image: "image", camera: "camera", cameraoff: "camera off", video: "video", screen: "share screen", speaker: "read aloud", mute: "muted", micoff: "microphone off", eyeoff: "hidden", headphones: "listen", music: "audio", hangup: "leave call",
   doc: "document", note: "note", quiz: "quiz", checklist: "assignment", folder: "files", message: "discussion", reply: "reply", code: "code", terminal: "terminal", tree: "outline", compare: "compare", shapes: "components", gear: "settings", tool: "tools", bug: "diagnostics", chip: "model", server: "provider", keyboard: "shortcuts",
   share: "share", link: "link", qr: "QR code", print: "print", scan: "scan", globe: "language", hash: "topic", power: "turn off",
