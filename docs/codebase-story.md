@@ -12,7 +12,7 @@ This guide is about the whole repository. Why one file, one function or one chan
 | --- | --- |
 | The Overview of a repository | The whole story: a stream through time with its turning points, the people, what is happening now and what comes next |
 | Practice | Questions about reasons, answered by what people wrote |
-| The course | In the web app, once the history has been read: a unit near the beginning (why this exists, who makes it, how to join in) and one near the end (how it got here, where it is going). Beside other lessons, how the code they are about came to be this way |
+| The course | Once the history has been read: a unit near the beginning (why this exists, who makes it, how to join in) and one near the end (how it got here, where it is going). Beside other lessons, how the code they are about came to be this way |
 | The tutor | It looks things up in the story and quotes them, when somebody asks who decided something or what the project is working on |
 | On the command line | `keating codebase story`, as an account in the terminal and as a page |
 
