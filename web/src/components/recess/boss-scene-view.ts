@@ -2,7 +2,7 @@ import type { RecessBossSceneBeat } from "./engine/boss-scenes.js";
 import type { RecessBotArt } from "./types";
 import { drawRivalActor } from "./engine/rival-art.js";
 
-type PortraitArt = Pick<RecessBotArt, "sheet" | "rows" | "toy" | "rivalSheets">;
+type PortraitArt = Pick<RecessBotArt, "sheet" | "margin" | "rows" | "toy" | "rivalSheets">;
 
 function drawPortrait(canvas: HTMLCanvasElement, art: PortraitArt, beat: RecessBossSceneBeat) {
   const c = canvas.getContext("2d");
@@ -19,7 +19,9 @@ function drawPortrait(canvas: HTMLCanvasElement, art: PortraitArt, beat: RecessB
     const image = isPilot ? art.sheet : art.toy!.poses.wall;
     const cell = image.naturalWidth / (isPilot ? 8 : 4);
     const row = isPilot ? art.rows.cheer ?? art.rows.hover ?? 0 : 0;
-    if (cell > 0) c.drawImage(image, 0, row * cell, cell, cell, -size * .12, -size * .09, size * 1.24, size * 1.24);
+    // A dressed sheet has a margin round every frame, which falls outside the portrait.
+    const margin = isPilot ? size * 1.24 * (art.margin ?? 0) : 0;
+    if (cell > 0) c.drawImage(image, 0, row * cell, cell, cell, -size * .12 - margin, -size * .09 - margin, size * 1.24 + 2 * margin, size * 1.24 + 2 * margin);
   } else if (art.toy?.box[6]) {
     const { img, cell, box } = art.toy;
     const [x, y, w, h] = box[6];

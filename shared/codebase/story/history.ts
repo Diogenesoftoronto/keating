@@ -19,7 +19,7 @@ export interface Allowance {
 export interface HistoryReader {
   /** What it reads, for messages: "GitHub". */
   name: string;
-  /** How many of the questions that its source counts one `read` takes at most. */
+  /** How many of the questions that its source counts one `read` takes at most; 0 for a source that does not count them. */
   cost: number;
   /** What is left of them. Asking this is free. Null when the source does not say. */
   allowance(signal?: AbortSignal): Promise<Allowance | null>;

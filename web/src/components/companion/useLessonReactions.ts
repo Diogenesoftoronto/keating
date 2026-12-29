@@ -1,10 +1,12 @@
 import { useEffect, useRef, useState } from "react";
 import { useAuiState } from "@assistant-ui/react";
+import { currentBotLook } from "../../keating/habits/bot-look";
 import { parseReviewNotice } from "../../keating/judgement/review-notice";
+import { playCue } from "../../keating/sound/cue";
 import { KeatingStorage, QUESTION_JUDGEMENT_CHANGED_EVENT } from "../../keating/storage";
 import type { KeatingBotState } from "../KeatingBot";
 import type { CompanionMode } from "./CompanionSetting";
-import { reactToLesson, seat, type LessonEvent } from "./reactions";
+import { reactToLesson, reactionCues, seat, type LessonEvent } from "./reactions";
 
 const reviewStorage = new KeatingStorage();
 const breaks = new Map<string, number>();
@@ -20,7 +22,8 @@ export function useLessonReactions(
 	const [machine, setMachine] = useState(seat);
 	const [typing, setTyping] = useState(false);
 	const sequence = useRef(0),
-		typingUntil = useRef(0);
+		typingUntil = useRef(0),
+		announced = useRef("");
 	const signal = useRef({ mode, motion, onSend, chat, occupied, state });
 	signal.current = { mode, motion, onSend, chat, occupied, state };
 	const reaction = machine.reaction;
@@ -32,7 +35,13 @@ export function useLessonReactions(
 		sequence.current++;
 		const token = id ?? "event-" + sequence.current;
 		const writing = performance.now() < typingUntil.current;
-		setMachine((prev) => reactToLesson(prev, event, token, current.mode, writing, !current.motion));
+		setMachine((prev) =>
+			reactToLesson(prev, event, token, current.mode, writing, !current.motion, currentBotLook().temperament),
+		);
+		const cue = reactionCues[event];
+		if (!cue || writing || current.mode !== "lively" || announced.current === token) return;
+		announced.current = token;
+		playCue(cue);
 	}).current;
 	const latestUser = useAuiState(({ thread }) => {
 		for (let i = thread.messages.length - 1; i >= 0; i--)

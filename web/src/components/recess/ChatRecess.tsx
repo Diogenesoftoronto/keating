@@ -19,6 +19,8 @@ import { readRecessMastery, recordRecessKinds } from "../../keating/habits/reces
 import { judgeRecessReadiness, recessContinuePrompt, recessReadinessRules, type RecessNextMove, type RecessReadiness } from "../../keating/habits/recess-readiness";
 import { recessReviewDraft } from "../../keating/habits/recess-review";
 import { currentHabitsScope, dispatchHabits, readHabits, subscribeHabits } from "../../keating/habits/store";
+import { useBotLook } from "../companion/use-bot-look";
+import { KeatingBot } from "../KeatingBot";
 import { RecessFlight, RecessIcon, type RecessFlightSettings } from "./RecessFlight";
 import { RecessInlineMarkdown } from "./RecessLessonMarkdown";
 import { KeatingGlyph } from "../../design-system/glyphs";
@@ -299,6 +301,8 @@ export default function ChatRecess({ lesson, sessionId, model, mode, host, onDra
   const [artAttempt, setArtAttempt] = useState(0);
   const artKey = `${settings.skin}/${casting}/${kit.join(",")}/${artAttempt}`;
   const [art, setArt] = useState<{ key: string; assets: RecessBotArt | null } | null>(null);
+  // The workshop can open beside this panel. A run in progress keeps the art it took off with.
+  const look = useBotLook();
   useEffect(() => {
     let active = true;
     loadRecessArt(casting, settings.skin === "toy", artKey.split("/")[2].split(",").filter(Boolean)).then(
@@ -306,7 +310,7 @@ export default function ChatRecess({ lesson, sessionId, model, mode, host, onDra
       () => { if (active) setArt({ key: artKey, assets: null }); },
     );
     return () => { active = false; };
-  }, [artKey, casting, settings.skin]);
+  }, [artKey, casting, settings.skin, look]);
   const assets = art?.key === artKey ? art.assets : undefined;
   const artFailed = art?.key === artKey && art.assets === null;
 
@@ -547,6 +551,7 @@ export default function ChatRecess({ lesson, sessionId, model, mode, host, onDra
 
     {stage === "log" && result && <div className="recess-log" aria-label="Flight log" data-outcome={result.won ? "won" : result.quit ? "quit" : "lost"}>
       <div className="recess-log-head">
+        <KeatingBot variant="body" state={result.won ? "trophy" : result.quit ? "landing" : "dizzy"} size={76} frame={motionAllowed ? undefined : 7} label="" />
         <strong>{result.won ? winLabel : result.quit ? "Landed early" : "Out of hearts"}</strong>
         <span className="recess-log-stats">
           <span>{result.score.toLocaleString()} points</span>

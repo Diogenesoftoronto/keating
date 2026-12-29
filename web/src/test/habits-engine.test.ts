@@ -87,8 +87,7 @@ test("pity is deterministic, daily draws are capped and expiry preserves claimed
   reconcileHabits(state, date(5), "lively");
   const snapshot = habitsSnapshot(state, scope);
   expect(snapshot.crates).toEqual([]);
-  expect(snapshot.collectedFinishes).toContain("Gilded cloth");
-  expect(snapshot.collectedRelics).toContain("Gold-leaf bookmark");
+  expect(snapshot.cosmetics).toEqual(expect.arrayContaining(["paint:gilded", "relic:bookmark"]));
 });
 
 test("practice run scores and rewards never create learning receipts", () => {

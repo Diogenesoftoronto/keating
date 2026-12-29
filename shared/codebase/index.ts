@@ -10,9 +10,10 @@
  * hand, `buildCodebaseIndex`, `analyseFile` for one file's full outline,
  * citations and quotes (`citeLines`, `checkCitation`, `verifyQuote`),
  * `buildTour`, `buildQuestions`, `searchCodebase`, `diffIndexes` and
- * `buildChangeWalkthrough` for two commits, the gallery catalogue, the shape of
- * a repository's story (`story-types.ts`: its people, reasons and direction),
- * the story itself (`buildStory`, from the `RepositoryHistory` a reader brings back;
+ * `buildChangeWalkthrough` for two commits, the gallery catalogue, the shape of a
+ * repository's story (`story-types.ts`: its people, reasons and direction), the
+ * story itself (`buildStory`, from the `RepositoryHistory` that a reader brings
+ * back: `createHistoryReader` for a forge, `storyDocuments` for its documents;
  * `createGitLogParser` reads git's own log, and `reasonsBehind` says why a single
  * change was made), the sessions recorded behind its commits (`readCheckpoint`,
  * `readSessions`), why one place is the way it is (`createWhyReader` reads the
