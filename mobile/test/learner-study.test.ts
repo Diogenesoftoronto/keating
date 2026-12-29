@@ -102,6 +102,20 @@ describe("native learner study logic", () => {
     expect(validatePortableLearnerData({ ...source, studyPriorities: [priority] })).toBe(true);
   });
 
+  test("a topic's priority applies however the topic is written, and the newest choice wins", () => {
+    const source = data({
+      quizResults: [{ id: "quiz-1", topic: "bayes-rule", createdAt: CREATED, score: 0, totalQuestions: 4, answers: {} }],
+      questionChecks: [{ id: "check-1", topic: "Bayes' Rule", question: "What is a prior?", answer: "No idea", grading: "auto", score: 0, createdAt: CREATED }],
+      studyPriorities: [
+        createStudyPriority({ id: "newer", targetType: "topic", targetId: "bayes-rule", priority: "low", updatedAt: NOW }),
+        createStudyPriority({ id: "older", targetType: "topic", targetId: "Bayes' Rule", priority: "maintain", updatedAt: CREATED }),
+      ],
+    });
+    expect(buildComingUp(source, buildLearnerProgress(source, Date.parse(NOW)), NOW).items).toMatchObject([
+      { title: "Bayes' Rule", priority: "low", prioritySource: "learner" },
+    ]);
+  });
+
   test("covers deck, goal, verification and assessed needs-review topics without duplicate topic tasks", () => {
     const source = data({
       decks: [deck("deck-bio", "Biology", [card("card-bio")])],

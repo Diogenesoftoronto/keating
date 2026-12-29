@@ -6,6 +6,7 @@ import type { SubmittedGradeTarget } from "./judgement/submitted-grade-execution
 
 import { collectCommittedQuizPerformance } from "./judgement/quiz-performance";
 import { advanceGoalStep, type GoalStepStatus, type LearnerGoal } from "./goals";
+import { studyPriorityKey, topicLabels } from "../../../shared/pedagogy/topic-slug";
 import { inferBrowserLearnerTurnSignal, type QuizQuestionGrade } from "./core";
 import { deriveLearnerProfile, type LearnerTopicProfile } from "./learner-profile";
 import type { Flashcard, FlashcardDeck, FlashcardSrsState, SrsRating } from "./flashcard-types";
@@ -255,7 +256,7 @@ export function normalizeStudyPriorities(value: unknown): StudyPriorityRecord[] 
 			priority: candidate.priority as StudyPriority,
 			updatedAt: candidate.updatedAt,
 		};
-		const key = `${normalized.targetType}:${normalized.targetId}`;
+		const key = studyPriorityKey(normalized);
 		const current = byTarget.get(key);
 		if (!current || normalized.updatedAt >= current.updatedAt) byTarget.set(key, normalized);
 	}
@@ -986,11 +987,11 @@ export class KeatingStorage {
 			return {
 				...state,
 				feedbackHistory,
-				topicsExplored: [...new Set([
+				topicsExplored: [...topicLabels([
 					...state.topicsExplored,
 					...feedbackHistory.map((entry) => entry.topic).filter(Boolean),
 					...profile.topics.map((topic) => topic.topic),
-				])],
+				]).values()],
 				topicProfiles: profile.topics,
 				strengths: profile.strengths,
 				weaknesses: profile.weaknesses,
@@ -1857,8 +1858,7 @@ export class KeatingStorage {
 
 	async setStudyPriority(input: Omit<StudyPriorityRecord, "updatedAt">): Promise<LearnerState> {
 		return this.updateLearnerState((state) => {
-			state.studyPriorities = state.studyPriorities.filter((record) =>
-				record.targetId !== input.targetId || record.targetType !== input.targetType);
+			state.studyPriorities = state.studyPriorities.filter((record) => studyPriorityKey(record) !== studyPriorityKey(input));
 			state.studyPriorities.push({ ...input, updatedAt: Date.now() });
 		});
 	}

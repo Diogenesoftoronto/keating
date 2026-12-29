@@ -1,6 +1,7 @@
 import { isDue, validatePortableLearnerData, validateUiDocument, type PortableLearnerData, type UiDocument, type UiStudyPlanItem } from "@keating/learner-contracts";
 import { benchmarkTopics } from "../../../../src/core/topics";
 import { reviewStudyCandidates, type ReadinessReview, type StudyCandidate } from "../../../../shared/pedagogy/readiness-review";
+import { topicKey } from "../../../../shared/pedagogy/topic-slug";
 import { buildLearnerProgress } from "../learner-progress";
 import { buildComingUp } from "../learner-study";
 import type { MobileJudgementRuntime } from "./runtime";
@@ -8,10 +9,9 @@ import type { MobileJudgementRuntime } from "./runtime";
 export interface MobileReadinessSnapshot { data: PortableLearnerData; nowIso: string; hostedEnabled: boolean; localEnabled?: boolean; localModel?: string; calibrationRevision?: number; localCalibrationRevision?: number }
 export interface MobileReadinessResult { sourceKey: string | null; candidates: StudyCandidate[]; review: ReadinessReview }
 interface Graph { requirements: string[]; prerequisites: string[] }
-const normalized = (value: string) => value.trim().toLocaleLowerCase().replace(/[^a-z0-9]+/gu, "-").replace(/^-|-$/gu, "");
 const definitions = benchmarkTopics();
-const aliases = new Map(definitions.flatMap(topic => [[normalized(topic.slug), topic.slug], [normalized(topic.title), topic.slug]]));
-const canonicalTopic = (value: string) => aliases.get(normalized(value)) ?? normalized(value);
+const aliases = new Map(definitions.flatMap(topic => [[topicKey(topic.slug), topic.slug], [topicKey(topic.title), topic.slug]]));
+const canonicalTopic = (value: string) => aliases.get(topicKey(value)) ?? topicKey(value);
 const EMPTY: ReadinessReview = { schemaVersion: 1, source: "proxy", status: "unavailable", selectedId: null, blocked: [], estimates: [], attempts: [], questionDigests: {} };
 
 /** Local comparison key only: the full portable snapshot is never sent to inference. */
@@ -59,7 +59,7 @@ function planGraph(items: UiStudyPlanItem[], topic: string): Graph | null | unde
   const all: UiStudyPlanItem[] = [];
   function flatten(values: UiStudyPlanItem[], depth = 0) { if (depth > 32) return; for (const item of values) { all.push(item); if (item.children) flatten(item.children, depth + 1); } }
   flatten(items);
-  const matches = all.filter(item => normalized(item.title) === normalized(topic));
+  const matches = all.filter(item => topicKey(item.title) === topicKey(topic));
   if (!matches.length) return undefined;
   if (matches.length !== 1 || new Set(all.map(item => item.id)).size !== all.length) return null;
   const byId = new Map(all.map(item => [item.id, item])), dependencies = new Set<string>(), visited = new Set<string>();
@@ -94,7 +94,7 @@ export function buildMobileReadinessCandidates(data: PortableLearnerData, nowIso
   return comingUp.items.filter(item => item.targetType === "deck" ? item.dueCount > 0 : item.targetType === "topic").map(item => {
     const authored = plans.map(plan => planGraph(plan, item.topic)).filter(graph => graph !== undefined);
     const distinct = new Map(authored.map(graph => [JSON.stringify(graph), graph]));
-    const definition = definitions.find(topic => normalized(topic.slug) === normalized(item.topic) || normalized(topic.title) === normalized(item.topic));
+    const definition = definitions.find(topic => topicKey(topic.slug) === topicKey(item.topic) || topicKey(topic.title) === topicKey(item.topic));
     const graph: Graph | null = authored.length ? distinct.size === 1 ? authored[0]! : null
       : definition ? { requirements: [definition.summary, ...definition.formalCore], prerequisites: definition.prerequisites } : null;
     const dueCards = item.targetType === "deck" ? data.decks.find(deck => deck.id === item.targetId)!.cards.filter(card => isDue(card.srs, nowIso)) : [];

@@ -4,6 +4,8 @@
  * quiz, diagnostic, and review records remain the source of truth.
  */
 
+import { topicKey, topicLabels } from "../../../shared/pedagogy/topic-slug";
+
 export type LearningEvidenceKind = "feedback" | "quiz" | "diagnostic" | "review";
 
 export interface LearningEvidence {
@@ -47,15 +49,22 @@ function weightedMean(evidence: LearningEvidence[]): number | null {
  * reviews are the only source of retention.
  */
 export function deriveLearnerProfile(evidence: LearningEvidence[]): LearnerProfileSummary {
+	const usable = evidence
+		.filter((item) => item.topic?.trim() && Number.isFinite(item.score) && item.weight > 0)
+		.sort((left, right) => left.createdAt - right.createdAt);
+	// Quizzes save a topic as a slug, decks as a title and feedback in the tutor's
+	// words, so evidence is grouped by what the label names.
+	const labels = topicLabels(usable.map((item) => item.topic));
 	const byTopic = new Map<string, LearningEvidence[]>();
-	for (const item of evidence) {
-		if (!item.topic || !Number.isFinite(item.score) || !(item.weight > 0)) continue;
-		const topicEvidence = byTopic.get(item.topic) ?? [];
+	for (const item of usable) {
+		const key = topicKey(item.topic);
+		const topicEvidence = byTopic.get(key) ?? [];
 		topicEvidence.push({ ...item, score: clamp01(item.score) });
-		byTopic.set(item.topic, topicEvidence);
+		byTopic.set(key, topicEvidence);
 	}
 
-	const topics = [...byTopic.entries()].map(([topic, topicEvidence]) => {
+	const topics = [...byTopic.entries()].map(([key, topicEvidence]) => {
+		const topic = labels.get(key)!;
 		const masteryEvidence = topicEvidence.filter((item) => item.kind !== "review");
 		const reviewEvidence = topicEvidence.filter((item) => item.kind === "review");
 		// A review still says something about usable knowledge when there are no

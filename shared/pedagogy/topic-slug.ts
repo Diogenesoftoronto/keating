@@ -22,6 +22,27 @@ export function topicSlug(name: string, maxLength = Number.POSITIVE_INFINITY): s
   return OTHER_SCRIPT.test(own) ? own : joinWords(text, /[^a-z0-9]+/g, maxLength);
 }
 
+/** Two labels name one topic when their keys match: "Bayes' Rule", "bayes rule" and the slug "bayes-rule" do. */
+export function topicKey(label: string): string {
+  return topicSlug(label) || label.trim().toLowerCase();
+}
+
+/** One label for each topic, by key and in the order first seen. A name someone wrote replaces a bare slug. */
+export function topicLabels(labels: Iterable<string>): Map<string, string> {
+  const byKey = new Map<string, string>();
+  for (const label of labels) {
+    const key = topicKey(label);
+    const known = byKey.get(key);
+    if (known === undefined || (known === key && label !== key)) byKey.set(key, label);
+  }
+  return byKey;
+}
+
+/** What a study priority is for. A topic keeps its priority however its name is written. */
+export function studyPriorityKey(target: { targetType: string; targetId: string }): string {
+  return `${target.targetType}:${target.targetType === "topic" ? topicKey(target.targetId) : target.targetId}`;
+}
+
 /** A topic's name as a heading. Only first letters change, so "DNA" and "newton's" survive. */
 export function topicTitle(name: string): string {
   return name.trim().replace(/(^|[\s-])(\p{Ll})/gu, (_, before: string, letter: string) => before + letter.toUpperCase());
