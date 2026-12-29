@@ -141,7 +141,10 @@ export async function launchOpenTui(cwd: string, initialPrompt?: string, options
     theme,
     motion,
     shell: parts.shell,
-    panelWidth: () => (state.sidebar?.visible ? state.sidebarWidth : 0),
+    desk: () => {
+      const left = state.sidebar?.visible ? state.sidebarWidth : 0;
+      return { left, width: renderer.terminalWidth - left, height: renderer.terminalHeight };
+    },
     input: parts.input,
     status: view.status,
     getFocusArea: () => state.interaction.focusArea,

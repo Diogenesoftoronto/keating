@@ -91,7 +91,7 @@ describe("createTuiDialogs", () => {
       theme,
       motion: scheduler,
       shell: parts.shell,
-      panelWidth: () => panelWidth,
+      desk: () => ({ left: panelWidth, width: setup.renderer.terminalWidth - panelWidth, height: setup.renderer.terminalHeight }),
       input: parts.input,
       status,
       getFocusArea: () => focus,

@@ -25,6 +25,7 @@ import {
   overlayOptionRow,
   overlayTitle,
   type OverlayBox,
+  type OverlayDesk,
   type OverlayNeeds,
   type OverlayTitle,
 } from "../overlay.js";
@@ -76,10 +77,10 @@ export interface TuiDialogDeps {
   renderer: CliRenderer;
   theme: TuiTheme;
   motion: MotionScheduler;
-  /** The box dialogs lie over: the whole terminal. */
+  /** The box dialogs lie over and dim: the whole terminal. */
   shell: Pick<BoxRenderable, "add">;
-  /** Columns the side panel takes from the terminal, 0 while it is closed; dialogs are centred beside it. */
-  panelWidth(): number;
+  /** The part of it they are centred in: all but the side panel, which `left` steps over. */
+  desk(): OverlayDesk & { readonly left: number };
   /** Composer input; receives a preserved draft when a text dialog is cancelled. */
   input: Pick<HostComposer, "value">;
   status: HostStatusLine;
@@ -127,18 +128,17 @@ const MAX_REST = 3;
 const SHORT_TERMINAL = 30;
 
 export function createTuiDialogs(deps: TuiDialogDeps): TuiDialogs {
-  const { renderer, theme, motion, shell, panelWidth, input, status, getFocusArea, setFocusArea, onOpen, onClose } = deps;
+  const { renderer, theme, motion, shell, desk, input, status, getFocusArea, setFocusArea, onOpen, onClose } = deps;
   const { ascii } = theme;
   const plain = (text: string) => (ascii ? asciiText(text) : text);
   const stack: LiveDialog[] = [];
   let returnFocus: TuiFocusArea = "composer";
   let sequence = 0;
 
-  /** Fit a dialog into the terminal beside the side panel. */
   const boxFor = (natural: number, needs: (inside: number) => OverlayNeeds): OverlayBox => {
-    const beside = panelWidth();
-    const box = overlayBox({ width: renderer.terminalWidth - beside, height: renderer.terminalHeight }, natural, needs);
-    return { ...box, left: beside + box.left };
+    const room = desk();
+    const box = overlayBox(room, natural, needs);
+    return { ...box, left: room.left + box.left };
   };
   const takeKeys = (dialog: LiveDialog) => {
     onOpen(dialog.scroll !== undefined);
@@ -169,7 +169,7 @@ export function createTuiDialogs(deps: TuiDialogDeps): TuiDialogs {
       if (!beneath) {
         renderer.off(CliRenderEvents.RESIZE, placeAll);
         onClose();
-        setFocusArea(returnFocus === "sidebar" && panelWidth() === 0 ? "composer" : returnFocus);
+        setFocusArea(returnFocus === "sidebar" && desk().left === 0 ? "composer" : returnFocus);
       } else if (hadKeys) takeKeys(beneath);
       afterwards?.();
       resolve(value);
@@ -303,7 +303,7 @@ export function createTuiDialogs(deps: TuiDialogDeps): TuiDialogs {
       );
       const wrapRest = (words: string, width = inside) => {
         const room = width - (PAGE_WORDS - PAGE_GLYPH) - 1;
-        const most = renderer.terminalHeight < SHORT_TERMINAL ? 1 : MAX_REST;
+        const most = desk().height < SHORT_TERMINAL ? 1 : MAX_REST;
         const lines = sacredWrapText(words.replace(/\s+/g, " "), room);
         return lines.length <= most ? lines
           : [...lines.slice(0, most - 1), sacredTruncateText(lines.slice(most - 1).join(" "), room, theme.profile.design.glyphMode)];
@@ -318,7 +318,7 @@ export function createTuiDialogs(deps: TuiDialogDeps): TuiDialogs {
       const place = () => {
         const longest = Math.max(0, ...message.split("\n").map(sacredTextWidth));
         const restRows = (width: number) => (
-          Math.max(0, ...[...cutFrom(rows, width, renderer.terminalHeight - OVERLAY_FRAME.rows).values()].map((words) => wrapRest(words, width).length))
+          Math.max(0, ...[...cutFrom(rows, width, desk().height - OVERLAY_FRAME.rows).values()].map((words) => wrapRest(words, width).length))
         );
         const messageRows = (width: number) => (message ? sacredWrapText(message, width - 4).length : 0);
         const box = boxFor(Math.max(menuWidth(rows), sacredTextWidth(titled.lead) + 3, longest + 4), (width) => {
