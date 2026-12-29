@@ -12,6 +12,9 @@ export const RecessAudio = (function () {
   // Nothing here can be heard in the headless harness, so it counts what it would play.
   const LOW = { shot: 1, hit: 1, slurp: 1, ring: 1, graze: 1, pick: 1, click: 1, stir: 1, sparks: 1, whoosh: 1 };
   const GAP = { shot: 70, hit: 70, hit3: 70, slurp: 60, chip: 40, ring: 120, toss: 60, slow: 300, graze: 55, pick: 35, pop: 30, click: 80, home: 400, warn: 90, whoosh: 60, stir: 150, sparks: 220, seg: 25 };
+  // Levels, set by measuring this synth beside the app's other cues: how an answer went has to be heard over the
+  // bed, and no thump may be the loudest thing in the app. What is not listed plays as it is written below.
+  const TRIM = { right: 2.1, count: 2.1, wrong: 3.4, ask: 2.6, win: 1.9, end: 1.9, rest: 1.75, big: 0.7, slam: 0.85, bomb: 0.75, revive: 0.8 };
   // Chords are semitones above the key's tonic (A3 = 220 Hz before any key change).
   const PROG = {
     play: [[0, 3, 7], [-4, 0, 3], [3, 7, 10], [-2, 2, 5]], //  i  VI  III VII: the lesson loop
@@ -33,7 +36,7 @@ export const RecessAudio = (function () {
     let timer = 0, step = 0, bar = 0, nextT = 0, shotN = 0, sec = "", held = 1, cut = null;
     const last = {};
     const cleanupTimers = new Set();
-    let activeVoices = 0;
+    let activeVoices = 0, trim = 1;
     // Music state. Key, meter, tempo and chords change only on a bar line (horizontal
     // re-sequencing); layer levels follow `want` every eighth (vertical layering).
     // Layers: 0 bass, 1 pad, 2 arpeggio, 3 tick, 4 bell melody.
@@ -73,7 +76,7 @@ export const RecessAudio = (function () {
     }
     // Soft attacks everywhere: the quickest is 6 ms, so nothing clicks or startles.
     function env(t, vol, atk, dur, out) {
-      const g = ac.createGain(); g.gain.setValueAtTime(0.0001, t); g.gain.linearRampToValueAtTime(vol, t + atk);
+      const g = ac.createGain(); g.gain.setValueAtTime(0.0001, t); g.gain.linearRampToValueAtTime(vol * trim, t + atk);
       g.gain.exponentialRampToValueAtTime(0.0001, t + dur); g.connect(out); return g;
     }
     function tone(type, f0, f1, dur, vol, d, out, atk) {
@@ -261,8 +264,9 @@ export const RecessAudio = (function () {
         if (activeVoices > (LOW[name] ? 36 : 64)) { return; } // a voice cap: busy moments drop the small stuff first
         last[name] = now;
         bus = pans[Math.max(0, Math.min(4, Math.round(((x || 0) + 1) * 2)))] || pans[2];
+        trim = TRIM[name] || 1;
         try { S[name](arg); } catch { /* A dropped sound does not interrupt gameplay. */ }
-        bus = pans[2];
+        bus = pans[2]; trim = 1;
       },
       music(run, bpm) {
         if (bpm) M.tempo = bpm;
