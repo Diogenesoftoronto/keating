@@ -17,9 +17,9 @@ const SEARCH_LIMIT = 200;
 
 export async function showTranscriptSearch(deps: PickerDeps): Promise<void> {
   const { state, dialogs } = deps;
-  const { appendEntry, atHome, setFocusArea, status } = deps.view;
+  const { appendEntry, hasConversation, setFocusArea, setStudying, status } = deps.view;
   const { marks } = deps.theme.profile;
-  if (atHome()) {
+  if (!hasConversation()) {
     appendEntry({ id: `search-empty-${Date.now()}`, kind: "notice", title: "Transcript is empty", body: "There is something to search once a question has been asked." });
     return;
   }
@@ -38,6 +38,7 @@ export async function showTranscriptSearch(deps: PickerDeps): Promise<void> {
   });
   if (!entry) return;
   const index = entries.indexOf(entry);
+  setStudying(false);
   deps.view.revealEntry(index, phrases);
   setFocusArea("transcript");
   status.content = `Entry ${index + 1} of ${entries.length} · ↑/↓ scroll · End newest · ^F search again`;

@@ -23,14 +23,13 @@ import {
   type UiDeckRating,
   type UiDocument,
   type UiDocumentNode,
-  type UiOption,
   type UiQuestion,
-  type UiRowAnswer,
   type UiQuestionGroupResponse,
   type UiQuizResponse,
   type UiStudyPlanItem,
 } from "./learner-contracts.js";
 import { adaptToolResultToUiDocument, adaptUiDocument } from "./ui/adapter.js";
+import { askQuestion } from "./question-walk.js";
 import { answerForQuizResponse } from "./ui/answers.js";
 import { PI_UI_ACTION_RESULT_PREFIX } from "./ui/rpc-action-transport.js";
 import { uiDocumentPresentation } from "./ui/render.js";
@@ -213,12 +212,6 @@ function worded(node: UiDocumentNode, words: (text: string) => string): UiDocume
 /** What the dialog of one question among several says: how far along it is, then the question. */
 function numbered(questions: readonly UiQuestion[], question: UiQuestion): string {
   return `${questions.length > 1 ? `Question ${questions.indexOf(question) + 1} of ${questions.length}` : "Your answer"}\n${question.prompt}`;
-}
-
-/** Choices as they are listed: with their ids where these are keys, such as "b", and never with one that is only a name for the machine. */
-function choiceOptions(choices: readonly UiOption[]): string[] {
-  const shared = (label: string) => choices.filter((choice) => choice.label === label).length > 1;
-  return choices.map(({ id, label }) => (id.length <= 2 || shared(label) ? `${id} · ${label}` : label));
 }
 
 export class HostController {
@@ -894,7 +887,7 @@ export class HostController {
   }
 
   private async questionAction(document: UiDocument, question: UiQuestion): Promise<UiAction | undefined> {
-    const response = await this.respond(question, `${question.header || "Your answer"}\n${question.prompt}`);
+    const response = await askQuestion(this.surface, question, `${question.header || "Your answer"}\n${question.prompt}`, this.words);
     if (!response) return undefined;
     switch (response.type) {
       case "choice": return this.action(document, question.id, "choose-option", { optionIds: response.optionIds });
@@ -905,100 +898,13 @@ export class HostController {
     }
   }
 
-  /** Take the learner through one question, in the way its kind asks for; undefined when they turn away from it. */
-  private async respond(question: UiQuestion, title: string): Promise<UiQuestionGroupResponse | undefined> {
-    const { id: questionId, kind, max, min } = question;
-    if (kind === "classification" || kind === "matching") {
-      const rows = await this.questionRows(question, title);
-      return rows && { questionId, type: "rows", rows };
-    }
-    if (kind === "ordering") {
-      const items = await this.orderItems(question, title);
-      return items && { questionId, type: "order", items };
-    }
-    if (question.choices?.length) {
-      const optionIds = await this.selectQuestionChoices(question, title);
-      return optionIds && { questionId, type: "choice", optionIds };
-    }
-    if (kind === "blanks" || kind === "fill_in") {
-      const answers = await this.fillBlanks(question, title);
-      return answers && { questionId, type: "blanks", answers };
-    }
-    const range = min === undefined || max === undefined ? undefined : `A number from ${min} to ${max}.`;
-    const answer = await this.surface.presentEditor(title, undefined, range);
-    return answer === undefined ? undefined : { questionId, type: "text", answer };
-  }
-
-  /** The blanks of a question, a line for each. Asked again, with what was written, until there are as many lines as blanks. */
-  private async fillBlanks(question: UiQuestion, title: string): Promise<string[] | undefined> {
-    const count = question.blanks?.length || 1;
-    let written: string | undefined;
-    let message = count > 1 ? `Write one line for each of the ${count} blanks.` : undefined;
-    while (true) {
-      written = await this.surface.presentEditor(title, written, message);
-      if (written === undefined) return undefined;
-      const answers = written.split("\n").map((line) => line.trim());
-      while (answers.length > count && answers.at(-1) === "") answers.pop();
-      if (answers.length === count) return answers;
-      message = `That was ${answers.length} line${answers.length === 1 ? "" : "s"}. ${count === 1 ? "The blank takes one." : `Write one for each of the ${count} blanks.`}`;
-    }
-  }
-
-  /** The items of a question, picked one after another; the last falls into place by itself. */
-  private async orderItems(question: UiQuestion, title: string): Promise<string[] | undefined> {
-    const left = [...question.items ?? []];
-    const order: string[] = [];
-    while (left.length > 1) {
-      const options = left.map((item) => this.words(item));
-      const places = [...order.map((item) => this.words(item)), order.length === 0 ? "What comes first?" : "What comes next?"];
-      const chosen = await this.surface.presentSelect(title, options, places.map((place, index) => `${index + 1}. ${place}`).join("\n"));
-      if (chosen === undefined) return undefined;
-      order.push(...left.splice(options.indexOf(chosen), 1));
-    }
-    return [...order, ...left];
-  }
-
-  private async selectQuestionChoices(question: UiQuestion, title: string, message?: string): Promise<string[] | undefined> {
-    const choices = question.choices ?? [];
-    const options = choiceOptions(choices);
-    if (question.multiSelect || question.kind === "multi_select") {
-      const marked = await this.surface.presentChoices(title, options);
-      return marked && choices.filter((_, index) => marked.includes(options[index]!)).map(({ id }) => id);
-    }
-    const chosen = await this.surface.presentSelect(title, options, message);
-    const choice = chosen === undefined ? undefined : choices[options.indexOf(chosen)];
-    return choice && [choice.id];
-  }
-
-  private async questionRows(question: UiQuestion, title: string): Promise<UiRowAnswer[] | undefined> {
-    const items = question.items ?? [];
-    const rows: UiRowAnswer[] = [];
-    for (const [index, item] of items.entries()) {
-      const choices = question.kind === "matching" && question.uniqueMatches !== false
-        ? question.choices?.filter((choice) => !rows.some((row) => row.optionId === choice.id)) : question.choices;
-      const place = items.length > 1 ? `${index + 1} of ${items.length} · ` : "";
-      const options = await this.selectQuestionChoices({ ...question, kind: "choice", multiSelect: false, choices }, title, `${place}${this.words(item)}`);
-      if (!options?.[0]) return undefined;
-      let reason: string | undefined;
-      if (question.requireReasons) {
-        const label = choices?.find((choice) => choice.id === options[0])?.label;
-        do {
-          reason = await this.surface.presentInput(`Your reason\n${this.words(item)}: ${label}`);
-          if (reason === undefined) return undefined;
-        } while (!reason.trim());
-      }
-      rows.push({ item, optionId: options[0], ...(reason ? { reason } : {}) });
-    }
-    return rows;
-  }
-
   /** Ask one question after another. Turning away from one keeps the answers before it, and coming back goes on from there. */
   private async sit(node: QuestionsNode): Promise<Sitting | undefined> {
     const sitting = this.sittings.get(node.id) ?? { responses: [], perQuestionMs: {}, totalMs: 0 };
     this.sittings.set(node.id, sitting);
     for (const question of node.questions.slice(sitting.responses.length)) {
       const askedAt = Date.now();
-      let response = await this.respond(question, numbered(node.questions, question));
+      let response = await askQuestion(this.surface, question, numbered(node.questions, question), this.words);
       if (response?.type === "choice" && question.allowText && node.type === "question-group") {
         const text = await this.surface.presentInput(`Optional detail\n${question.prompt}`);
         response = text === undefined ? undefined : { ...response, ...(text ? { text } : {}) };

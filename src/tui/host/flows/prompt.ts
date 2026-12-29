@@ -7,6 +7,8 @@ import { composerReferenceErrors, parseComposerInput, resolveComposerInput } fro
 import { type TuiPromptSendOutcome } from "../../prompt-recovery.js";
 import { NO_MODEL, TUI_COMMANDS, type TuiCommand, sanitizeDiagnostic } from "../../view-model.js";
 import { type CommandDeps, runCommandAndRefocus } from "./commands.js";
+import { withQuotedCode, type QuotedPage } from "../../codebase/quoting.js";
+import { showCodebase } from "./codebase.js";
 import { composerCommands } from "./composer-hints.js";
 import { showCommandPalette, showTranscriptSearch, showUiActions } from "./pickers.js";
 import { connectProvider, showModelPicker } from "./provider.js";
@@ -40,6 +42,11 @@ async function nobodyToAsk(deps: PromptDeps, question: string): Promise<boolean>
   if (state.headerState.model === NO_MODEL) view.status.content = NOBODY_THERE;
   return true;
 }
+
+/** What went along with a question, as it stands under it. */
+const quotedWords = ({ lines, repository, where }: QuotedPage) => (
+  lines.length > 0 ? `With ${lines.map(({ path, startLine, endLine }) => `${path}:${startLine}${endLine > startLine ? `-${endLine}` : ""}`).join(", ")}` : `About ${repository}, ${where}`
+);
 
 export function presentPromptOutcome(deps: PromptDeps, outcome: TuiPromptSendOutcome, appendUser: boolean): void {
   const { state } = deps;
@@ -152,6 +159,7 @@ export async function submit(deps: PromptDeps, raw: string): Promise<void> {
     const surface = SLASH_SURFACES.get(name);
     if (surface) return surface(deps);
     const command = TUI_COMMANDS.find(({ id }) => id === (COMMAND_ALIASES.get(name) ?? name));
+    if (command?.id === "codebase" && parsed.commandArgument?.trim()) return showCodebase(deps, parsed.commandArgument.trim());
     if (command) return runCommandAndRefocus(deps, command);
   } else if (await nobodyToAsk(deps, raw)) return;
   const resolved = await resolveComposerInput(parsed, cwd);
@@ -162,17 +170,24 @@ export async function submit(deps: PromptDeps, raw: string): Promise<void> {
     status.content = "The file could not be attached. Your words are back in the composer.";
     return;
   }
+  // Asked in front of a codebase, a question takes along what is on the page.
+  const quoted = parsed.mode === "prompt" && state.studying ? state.study?.quote() ?? null : null;
+  if (quoted) {
+    state.study?.asked();
+    deps.view.setStudying(false);
+  }
   const attached = resolved.fileReferences.filter((reference) => reference.content !== undefined);
   appendEntry({
     id: `user-${Date.now()}`,
     kind: "user",
     title: "You",
     body: raw,
-    ...(attached.length > 0 ? {
-      detail: `Attached ${attached.length} file${attached.length === 1 ? "" : "s"}: ${attached.map((reference) => reference.path).join(", ")}`,
-    } : {}),
+    ...(attached.length > 0 || quoted ? { detail: [
+      ...(attached.length > 0 ? [`Attached ${attached.length} file${attached.length === 1 ? "" : "s"}: ${attached.map((reference) => reference.path).join(", ")}`] : []),
+      ...(quoted ? [quotedWords(quoted)] : []),
+    ].join(" · ") } : {}),
   });
   // A Pi command may finish without the tutor ever starting on an answer.
   if (parsed.mode !== "command") showSending(deps);
-  presentPromptOutcome(deps, await promptRecovery.send(raw, state.busy, resolved.prompt), false);
+  presentPromptOutcome(deps, await promptRecovery.send(raw, state.busy, quoted ? withQuotedCode(resolved.prompt, quoted) : resolved.prompt), false);
 }

@@ -187,7 +187,7 @@ export function unitStanding(record: CourseRecord | undefined, unit: CourseUnit)
   const ended = sittings.filter((sitting) => sitting.endedAt !== undefined);
   const shown = ended.find((sitting) => resultOf(sitting).passed);
   const recalled = shown && ended.find((sitting) => sitting.purpose === "recall" && resultOf(sitting).passed);
-  const lastPassed = ended.findLastIndex((sitting) => resultOf(sitting).passed);
+  const lastPassed = ended.map((sitting) => resultOf(sitting).passed).lastIndexOf(true);
   const open = openSitting(kept, unit);
   const latest = ended.at(-1);
   const next = nextSet(kept, unit);

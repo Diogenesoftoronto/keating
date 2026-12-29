@@ -76,6 +76,7 @@ export interface HarnessOptions {
   client?: Record<string, unknown>;
   controller?: Record<string, unknown>;
   listSessions?: HostContext["listSessions"];
+  codebases?: HostContext["codebases"];
   tuiProfile?: TuiProfile;
   width?: number;
   height?: number;
@@ -192,6 +193,7 @@ export async function createFlowHarness(options: HarnessOptions = {}): Promise<F
     view,
     dialogs,
     surface,
+    codebases: options.codebases ?? { open: async () => {}, change: async () => { throw new Error("No change is scripted."); }, commits: async () => [] },
     promptRecovery,
     listSessions: options.listSessions ?? (async () => []),
     openExternalUrl: () => {},
