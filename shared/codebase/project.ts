@@ -42,6 +42,8 @@ export const doingIt = ({ how }: Pick<Reference, "how">): string => how === "cre
 const IMPLICIT_SELF = new Set(["java", "kotlin", "csharp", "cpp", "swift", "ruby", "groovy", "scala"]);
 /** Languages in which the methods of a type need not stand in the file that declares it. */
 const APART = new Set(["cpp", "go", "rust", "csharp", "swift"]);
+/** Languages in which a field may be called like a method of its type; only brackets tell which of the two is meant. */
+const NAMESAKES = new Set(["java", "kotlin", "rust"]);
 const SELF = /^(?:this|self|Self|cls|static)$/;
 const WORD = /[A-Za-z_$][\w$]*[!?]?/g;
 /** The longest documentation shown above a declaration; more would push the code out of sight. */
@@ -381,7 +383,7 @@ export class Project {
       const isBare = language === "ruby" || language === "shell";
       const isCall = isBare || /^#?[\w$!?]*\s*(?:(?:::)?<[^<>()]*(?:<[^<>()]*>)?[^<>()]*>)?\s*\(/.test(body.slice(offset, offset + 160)) || /\bnew\s+$/.test(before);
       // `Reply{…}` and `Reply { … }` build a value in Go, Rust and C++; after `)` it is what a function returns.
-      const isBuilt = offset < headEnd ? false : language === "ruby" ? /^[\w:]+\.new\b/.test(body.slice(offset, offset + 80)) : (language === "go" ? /\bnew\(\s*$/.test(before) : isCall) || (/^[\w$]+\s*\{/.test(body.slice(offset, offset + 80)) && /(?:[=(,&]|(?<!\)\s*):|\breturn)\s*&?\s*$/.test(before));
+      const isBuilt = offset < headEnd ? false : language === "ruby" ? /^[\w:]+\.new\b/.test(body.slice(offset, offset + 80)) : (language === "go" ? /\bnew\(\s*$/.test(before) : isCall) || (/^[\w$]+\s*\{/.test(body.slice(offset, offset + 80)) && /(?:[=(,]|(?<!->\s*|\bfor\s*)&|(?<!\)\s*):|\breturn)\s*&?\s*$/.test(before) && !(language === "rust" && isTakenApart(before, body.slice(offset, offset + 200))));
       // `<Panel …>` draws a component; `Map<Panel>` names a type.
       const isDrawn = isScript && /(?:^|[^\w$)\]])<$/.test(before) && (!isType(target.symbol) || target.symbol.kind === "class");
       references.push({ to: target, line, at: from + offset, how: isDrawn ? "renders" : isType(target.symbol) ? isBuilt ? "creates" : "uses" : isCall && isCallable(target.symbol) ? "calls" : "uses", certain });
@@ -427,7 +429,12 @@ export class Project {
         const isBare = language === "ruby" || /^\(/.test(after);
         hit = (self !== undefined && isBare && IMPLICIT_SELF.has(language ?? "") ? method(file, self, name) : undefined) ?? own(name) ?? imported.get(name);
         if (hit && (isLocal(name) || (isCrowded && /^[A-Z]/.test(name)))) continue;
-      } else if (SELF.test(near) && chain.length === 1) hit = self === undefined ? undefined : method(file, self, name);
+      } else if (SELF.test(near) && chain.length === 1) {
+        const isField = NAMESAKES.has(language ?? "") && /[.]\s*$/.test(body.slice(Math.max(0, offset - 40), offset)) && !/^(?:\(|::<|<)/.test(after);
+        hit = self === undefined || isField ? undefined : method(file, self, name);
+        // `self.path = path` in Python makes a field that hides a method.
+        if (hit && language === "python" && !/^\(/.test(after) && new RegExp(`\\bself\\.${name}\\s*(?::[^=\\n]*)?=(?!=)`).test(masked)) hit = { ...hit, certain: false };
+      }
       else if (chain.length === 1 || (isSelf(further) && chain.length === 2)) {
         hit = chain.length === 1 ? imported.get(`${near}.${name}`) : undefined;
         if (!hit && /^(?:\(|<|::<)/.test(after) && this.methodNames?.has(name) !== false) {
@@ -552,6 +559,9 @@ function receiversBefore(code: string, at: number): string[] | null {
     end = start;
   }
 }
+
+/** Whether Rust's `Point { x, y }` takes a value apart, as after `let` and in the arm of a `match`, and builds none. */
+const isTakenApart = (before: string, after: string): boolean => /\blet\b[^=;]*$/.test(before) || /^[\w$]+\s*\{[^{}]*\}[\s)]*(?:=>|\|(?!\|)|if\b)/.test(after);
 
 /** The type whose new object a method is called on, when the object is made right there. */
 function madeBefore(code: string, at: number): string | undefined {
