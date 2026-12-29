@@ -214,9 +214,9 @@ export interface StoryFoundation {
   /** As the repository or the publisher gives it; null when neither does. */
   title: string | null;
   url: string;
-  /** Where the repository refers to it, code before documents; at most 6. */
+  /** Where the repository refers to it: first the place `words` are from, then code before documents; at most 6. */
   citations: Citation[];
-  /** The sentence around the first reference. */
+  /** The sentence around the reference that says most, as plain text; empty when every reference stands alone. */
   words: string;
 }
 

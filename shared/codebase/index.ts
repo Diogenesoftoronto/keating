@@ -16,6 +16,7 @@ export { numbersIn, readMessage, type ReadMessage } from "./story/messages.js";
 export { createHistoryReader } from "./story/reader.js";
 export { reasonsBehind, type Behind, type Note, type Reasoning } from "./story/reasons.js";
 export { createSources, type SourceOptions, type Sources } from "./story/sources.js";
+export { isStoryOf, validateCodebaseStory } from "./story/validate.js";
 export { analyseFile, type FileOutline } from "./analyse/index.js";
 export { buildCodebaseIndex, type BuildIndexOptions, type BuiltIndex } from "./build.js";
 export { buildChangeQuestions, type BuildChangeQuestionsOptions } from "./change-questions.js";
