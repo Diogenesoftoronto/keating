@@ -1,9 +1,12 @@
 import { test, expect } from "bun:test";
 import * as fc from "fast-check";
 import { mkdtempSync } from "node:fs";
+import { tmpdir } from "node:os";
 import { join } from "node:path";
 
-import { createGrid, placeInGrid, mapElitesToEvolutionRun, mapElitesEvolve } from "../src/core/map-elites.js";
+import {
+  createGrid, loadMapElitesGrid, placeInGrid, mapElitesToEvolutionRun, mapElitesEvolve, saveMapElitesGrid,
+} from "../src/core/map-elites.js";
 import { clampPolicy, clampWeights, DEFAULT_POLICY, DEFAULT_WEIGHTS } from "../src/core/policy.js";
 import type { TeacherPolicy, SimulationWeights, BenchmarkResult } from "../src/core/types.js";
 import {
@@ -209,6 +212,26 @@ test("SOMETIMES: placing diverse policies fills more than one cell", () => {
     }
   ), { numRuns: 20 });
   expect(filledMultiple).toBe(true);
+});
+
+test("a saved grid read under other axes puts every elite in the cell its own policy belongs to", async () => {
+  const file = join(mkdtempSync(join(tmpdir(), "keating-grid-")), "grid.json");
+  const saved = createGrid(["formalism", "socraticRatio"], 10);
+  const policies = [
+    clampPolicy({ ...DEFAULT_POLICY, name: "formal", formalism: 0.95, socraticRatio: 0.15, analogyDensity: 0.35 }),
+    clampPolicy({ ...DEFAULT_POLICY, name: "socratic", formalism: 0.25, socraticRatio: 0.85, analogyDensity: 0.75 }),
+  ];
+  for (const [index, policy] of policies.entries()) {
+    placeInGrid(saved, policy, DEFAULT_WEIGHTS, 60 + index, stubBenchmarkResult(policy, DEFAULT_WEIGHTS, index), index);
+  }
+  await saveMapElitesGrid(file, saved);
+
+  const same = await loadMapElitesGrid(file, ["formalism", "socraticRatio"], 10);
+  expect([...same.cells].map(([key, cell]) => [key, cell?.policy.name])).toEqual([["9,1", "formal"], ["2,8", "socratic"]]);
+
+  const other = await loadMapElitesGrid(file, ["analogyDensity"], 4);
+  expect(other.descriptors).toEqual(["analogyDensity"]);
+  expect([...other.cells].map(([key, cell]) => [key, cell?.policy.name])).toEqual([["1", "formal"], ["3", "socratic"]]);
 });
 
 // ─── Conversion invariants ─────────────────────────────────────────────────
