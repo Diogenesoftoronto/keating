@@ -166,7 +166,7 @@
         ["Some figures for chromists need caution", "Leaving out the data on genera inflates the prediction"],
         ["Duplicate names trouble the method less", "Experts report far fewer of them above the species level"]
       ],
-      "why": "The first comes from validation, the second and third from rerunning the method on altered data, and the last from a survey of taxonomists.",
+      "why": "That the totals are sensible comes from validation. The points about reshuffling and about chromists come from rerunning the method on altered data, and the one about duplicate names from a survey of taxonomists.",
       "quotes": [
         "We found that this approach yields predictions of species numbers that are consistent with inventory totals for these groups",
         "This analysis indicates that our current estimates are remarkably robust to changes in higher taxonomy.",
