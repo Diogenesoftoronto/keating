@@ -63,7 +63,7 @@ describe("study days", () => {
 describe("home layout", () => {
   test("always fits the reading area and always offers something", () => {
     for (const columns of [20, 38, 58, 76, 100]) {
-      for (let rows = 1; rows <= 40; rows += 1) {
+      for (let rows = 1; rows <= 50; rows += 1) {
         for (const encoding of ["braille", "half", "ascii"] as const) {
           for (const known of [facts(), FULL]) {
             const layout = homeLayout({ columns, rows }, known, encoding);
@@ -86,5 +86,13 @@ describe("home layout", () => {
     expect(large.logo).toMatchObject({ kind: "lockup", wordmark: "raster" });
     expect(large.list.dense).toBe(false);
     expect(large.week?.map((span) => span.text).join("")).toStartWith("  Studied   ");
+  });
+
+  test("the logo grows with a tall page, but never wider than the list under it", () => {
+    const sizes = [40, 44, 50, 60, 80].map((height) => homeLayout(tuiPage(180, height), FULL, "braille"));
+    const widths = sizes.map(({ logo }) => logo!.width);
+    expect(widths).toEqual([...widths].sort((left, right) => left - right));
+    expect(widths[2]).toBeGreaterThan(widths[0]! + 10);
+    for (const { logo, list } of sizes) expect(logo!.width).toBeLessThanOrEqual(list.width);
   });
 });

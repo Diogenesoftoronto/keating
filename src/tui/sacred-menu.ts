@@ -90,8 +90,8 @@ const MIN_ROOM_BESIDE_GROUPS = { plain: 26, detailed: 46 } as const;
 /** Longer than this, a group's name would take the rows' room, and stands above them instead. */
 const MAX_GROUP_BESIDE = 16;
 const MIN_LABEL = 14;
-/** A detail column narrower than this shows only ellipses. */
-const MIN_DETAIL = 12;
+/** A detail column narrower than this is left out, and one that would cut most of its details needs more to say anything. */
+const MIN_DETAIL = { whole: 12, cut: 24 } as const;
 
 /** Split `text` around the first place `query` occurs in it. */
 function marked(text: string, query: string, ink: TuiColorRole, x: number): MenuCell[] {
@@ -144,13 +144,15 @@ export function menuLines(rows: readonly SacredMenuRow[], options: MenuLayoutOpt
   // Only a label with a detail beside it has to end where the details begin.
   const detailed = rows.filter((row) => row.detail);
   const labels = widest(detailed.map((row) => plain(`${row.lead ?? ""}${row.label}`)));
-  const details = widest(detailed.map((row) => plain(row.detail)));
+  const detailWidths = detailed.map((row) => sacredTextWidth(plain(row.detail)));
+  const details = Math.max(0, ...detailWidths);
   // One cell of air inside the bar's right end.
   const room = width - bar - MARKER - 1 - (hints > 0 ? hints + GAP : 0);
   // Labels get what the details leave over, and half the room where both are long.
   const labelWidth = wantsDetail ? Math.min(labels, Math.max(MIN_LABEL, Math.floor(room * 0.5), room - GAP - details)) : room;
   const detailWidth = room - labelWidth - GAP;
-  const showDetail = wantsDetail && detailWidth >= Math.min(MIN_DETAIL, details);
+  const mostlyCut = detailWidths.filter((cells) => cells > detailWidth).length * 2 > detailWidths.length;
+  const showDetail = wantsDetail && detailWidth >= Math.min(MIN_DETAIL[mostlyCut ? "cut" : "whole"], details);
 
   const start = bar + MARKER;
   const lines: MenuLine[] = [];

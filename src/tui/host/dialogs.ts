@@ -123,8 +123,9 @@ interface LiveDialog {
 
 /** Up to this many options are read at a glance and need no filter. */
 const SHORT_LIST = 7;
-/** Rows kept under a list for the words that did not fit in the selected row; a short terminal keeps one. */
+/** Rows kept under a list for the words that did not fit in the selected row. */
 const MAX_REST = 3;
+/** With fewer rows than this, they are worth one at most to a list that has to scroll. */
 const SHORT_TERMINAL = 30;
 
 export function createTuiDialogs(deps: TuiDialogDeps): TuiDialogs {
@@ -297,6 +298,7 @@ export function createTuiDialogs(deps: TuiDialogDeps): TuiDialogs {
       // A renderable's own size is only known once it has been laid out, so what was given out is kept here.
       let inside = 0;
       let listRows = 0;
+      let mostRest = MAX_REST;
       /** The rows on screen, which are fewer than `rows` while something is typed in the filter. */
       let shown: readonly SacredMenuRow[] = rows;
       /** Something is typed in the filter. */
@@ -307,10 +309,9 @@ export function createTuiDialogs(deps: TuiDialogDeps): TuiDialogs {
       );
       const wrapRest = (words: string, width = inside) => {
         const room = width - (PAGE_WORDS - PAGE_GLYPH) - 1;
-        const most = desk().height < SHORT_TERMINAL ? 1 : MAX_REST;
         const lines = sacredWrapText(words.replace(/\s+/g, " "), room);
-        return lines.length <= most ? lines
-          : [...lines.slice(0, most - 1), sacredTruncateText(lines.slice(most - 1).join(" "), room, theme.profile.design.glyphMode)];
+        return lines.length <= mostRest ? lines
+          : [...lines.slice(0, mostRest - 1), sacredTruncateText(lines.slice(mostRest - 1).join(" "), room, theme.profile.design.glyphMode)];
       };
       let cut: ReadonlyMap<number, string> = new Map();
       const paintSelection = () => {
@@ -324,14 +325,19 @@ export function createTuiDialogs(deps: TuiDialogDeps): TuiDialogs {
         const restRows = (width: number) => (
           Math.max(0, ...[...cutFrom(rows, width, desk().height - OVERLAY_FRAME.rows).values()].map((words) => wrapRest(words, width).length))
         );
-        const box = boxFor(Math.max(menuWidth(rows), sacredTextWidth(titled.lead) + 3, longest + 4), (width) => {
-          const below = restRows(width);
-          return {
-            fixed: lead.rows(width) + (search ? 2 : 0) + (body ? 1 : 0) + (below > 0 ? below + 1 : 0),
-            body: messageLines(width).length,
-            list: menuHeight(rows),
-          };
-        });
+        const fitted = (most: number) => {
+          mostRest = most;
+          return boxFor(Math.max(menuWidth(rows), sacredTextWidth(titled.lead) + 3, longest + 4), (width) => {
+            const below = restRows(width);
+            return {
+              fixed: lead.rows(width) + (search ? 2 : 0) + (body ? 1 : 0) + (below > 0 ? below + 1 : 0),
+              body: messageLines(width).length,
+              list: menuHeight(rows),
+            };
+          });
+        };
+        let box = fitted(MAX_REST);
+        if (desk().height < SHORT_TERMINAL && box.list < menuHeight(rows)) box = fitted(1);
         inside = box.width - OVERLAY_FRAME.columns;
         lead.fit(inside);
         const below = restRows(inside);

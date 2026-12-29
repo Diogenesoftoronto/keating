@@ -409,12 +409,19 @@ describe("createTuiDialogs", () => {
     dialogs.cancel();
   }));
 
-  test("a short terminal gives the cut words one line, and says that there is more", () => using({ size: { width: 80, height: 24 } }, async ({ dialogs, screen }) => {
-    void dialogs.presentSelect("Commands", ["improve"], { rows: new Map([["improve", { label: "/improve", detail: "word ".repeat(40).trim() }]]) });
-    const lines = (await screen()).split("\n").filter((line) => line.includes("word"));
-    expect(lines).toHaveLength(2);
-    expect(lines[1]).toContain("…");
-    dialogs.cancel();
+  test("on a short terminal a list that has to scroll gives the cut words one line, and says that there is more", () => using({ size: { width: 80, height: 24 } }, async ({ dialogs, screen }) => {
+    const about = "word ".repeat(40).trim();
+    const under = async (options: string[]) => {
+      const pending = dialogs.presentSelect("Commands", options, { rows: new Map([[options[0]!, { label: "/improve", detail: about }]]) });
+      const [, ...lines] = (await screen()).split("\n").filter((line) => line.includes("word"));
+      dialogs.cancel();
+      await pending;
+      return lines;
+    };
+    expect(await under(["improve"])).toHaveLength(3);
+    const long = await under(["improve", ...Array.from({ length: 30 }, (_, index) => `option ${index + 1}`)]);
+    expect(long).toHaveLength(1);
+    expect(long[0]).toContain("…");
   }));
 
   test("takes keys from its first frame and is at rest when it has unfolded", async () => {

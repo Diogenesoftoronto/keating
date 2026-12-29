@@ -138,7 +138,7 @@ describe("tour pages", () => {
     expect(tourProgress(0, 2, 20, "ascii").map((span) => span.text)).toEqual(["===== ", "----- "]);
     expect(tourKeys(0, 8)).toBe("Space next · Esc skip");
     expect(tourKeys(3, 8)).toBe("Space next · ← back · Esc skip");
-    expect(tourKeys(7, 8)).toBe("Space choose a name and portrait · ← back · Esc start with a question");
+    expect(tourKeys(7, 8)).toBe("Space name and portrait · ← back · Esc start asking");
     expect(TOUR_GUTTER).toBeGreaterThan(0);
   });
 });

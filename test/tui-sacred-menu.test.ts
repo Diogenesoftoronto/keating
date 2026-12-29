@@ -71,6 +71,24 @@ describe("menuLines", () => {
     expect(text(long.lines[0])).toBe("  A label far too lo…  :p");
   });
 
+  test("leaves out a column of details it could only show the beginnings of, and keeps the words", () => {
+    const rows = [
+      { label: "Automatic retry", detail: "when a provider fails", hint: "on" },
+      { label: "Steering messages", detail: "sent while it works", hint: "together" },
+      { label: "Capabilities, privacy", detail: "what it may touch" },
+    ];
+    const { lines, cut } = menuLines(rows, { width: 50, glyphMode: "unicode" });
+    expect(lines.map(text)).toEqual([
+      "  Automatic retry                              on",
+      "  Steering messages                      together",
+      "  Capabilities, privacy",
+    ]);
+    expect([...cut.values()]).toEqual(rows.map((row) => row.detail));
+    // One long detail among short ones is cut by itself.
+    const [first, second] = menuLines([{ ...rows[0]!, detail: "off" }, { ...rows[1]!, detail: "on" }, rows[2]!], { width: 50, glyphMode: "unicode" }).lines;
+    expect([text(first), text(second)]).toEqual(["  Automatic retry     off                      on", "  Steering messages   on                 together"]);
+  });
+
   test("lets a label without a detail run on where the details would stand", () => {
     const rows = [{ label: "4 cards due", detail: "Limits" }, { label: "How can two readings of one poem both be right?" }];
     const { lines, cut } = menuLines(rows, { width: menuWidth(rows), glyphMode: "unicode" });

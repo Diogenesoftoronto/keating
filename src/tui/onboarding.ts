@@ -209,9 +209,9 @@ export function tourProgress(index: number, count: number, width: number, glyphM
 export function tourKeys(index: number, count: number): string {
   const last = index >= count - 1;
   return [
-    last ? "Space choose a name and portrait" : "Space next",
+    last ? "Space name and portrait" : "Space next",
     ...(index > 0 ? ["← back"] : []),
-    last ? "Esc start with a question" : "Esc skip",
+    last ? "Esc start asking" : "Esc skip",
   ].join(" · ");
 }
 

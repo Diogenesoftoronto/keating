@@ -173,7 +173,8 @@ export interface HomeLayout {
 const LIST_COLUMNS = 72;
 /** Rows of light around the logo, which double as the space between it and its neighbours. */
 const SPILL = 2;
-const TALLEST_LOGO = 14;
+/** Rows of the logo on a page of ordinary height, and how far it grows with a taller one: as wide as the list below it. */
+const LOGO_ROWS = { usual: 14, most: 18 } as const;
 
 /**
  * Share the reading area between the logo and the list. The list decides first,
@@ -189,7 +190,8 @@ export function homeLayout(page: Pick<TuiPage, "columns" | "rows">, facts: HomeF
   const week = room >= 20 ? weekSpans(facts.studied, facts.now, words) : null;
   const spare = room - list.height - (week ? 2 : 0);
   // One blank row parts the logo from the list even where there is no room for its light.
-  const logo = spare >= 3 ? planLogo(columns - (columns >= 60 ? 8 : 0), Math.min(TALLEST_LOGO, spare - 1), encoding) : null;
+  const tallest = Math.min(LOGO_ROWS.most, Math.max(LOGO_ROWS.usual, Math.floor(spare * 0.7)));
+  const logo = spare >= 3 ? planLogo(columns - (columns >= 60 ? 8 : 0), Math.min(tallest, spare - 1), encoding) : null;
   const above = logo ? Math.min(SPILL, Math.floor((spare - logo.height) / 2)) : 0;
   const stage = logo
     ? { width: Math.min(columns, logo.width + 12), height: logo.height + (2 * Math.max(1, above)) }
