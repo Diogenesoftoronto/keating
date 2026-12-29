@@ -309,7 +309,7 @@
 			"question": {
 				"id": "evidence",
 				"prompt": "Match each claim with the evidence the paper gives for it.",
-				"explanation": "The first rests on a comparison between surveys, which the authors treat with caution. The others rest on how answers within this survey fit together.",
+				"explanation": "That belief may be declining rests on a comparison between surveys, which the authors treat with caution. The others rest on how answers within this survey fit together.",
 				"level": "comprehension",
 				"kind": "matching",
 				"itemLabel": "Claim",

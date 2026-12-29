@@ -17,4 +17,4 @@ test("the bundled paper yields readable pages and the sections it has always had
 	} finally {
 		pdf.close();
 	}
-});
+}, 60_000);

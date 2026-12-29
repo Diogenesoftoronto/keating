@@ -7,7 +7,7 @@
 			"kind": "predict",
 			"question": {
 				"id": "guess",
-				"prompt": "The hollows in the silt are taken to be footprints about a million years old. Who do you expect the authors to say made them?",
+				"prompt": "The hollows in the silt are taken to be footprints, between about 780,000 and a million years old. Who do you expect the authors to say made them?",
 				"explanation": "The lengths of the clearest prints run from a small child’s foot to an adult’s, and suggest a group of adults and young of perhaps five or more. Nothing shows that they were hunting.",
 				"level": "analysis",
 				"kind": "multiple_choice",
