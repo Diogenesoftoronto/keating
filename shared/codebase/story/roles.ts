@@ -18,8 +18,8 @@ interface Work {
 }
 
 export interface Roles {
-  /** The person as the story shows them. `isKeeper`: a document of the project says that they look after a part of it. */
-  describe(one: Someone, isKeeper?: boolean): StoryPerson;
+  /** The person as the story shows them. `isNamed`: a document of the project says that they look after a part of it. */
+  describe(one: Someone, isNamed?: boolean): StoryPerson;
   /** Who did most in the last half year of the record, and whoever the forge names as looking after the repository, in the order they came. */
   active: Someone[];
 }
@@ -76,14 +76,15 @@ export function readRoles({ activity, changes, history, index, people, root, sea
 
   return {
     active: [...new Set([...most, ...keepers ?? []])].sort((a, b) => a.first - b.first || compareText(a.id, b.id)),
-    describe(one, isKeeper = false) {
+    describe(one, isNamed = false) {
       const own = of(one);
       const roles: StoryRole[] = [];
       if (one.kind === "person") {
         // Where the forge names nobody, whoever makes most of a year's changes, puts out its versions or takes in the work of others looks after it.
         const carried = [...own.years].some(([year, count]) => count >= 8 && count >= yearly.get(year)! * 0.3);
+        const isKeeper = isNamed || (keepers ? keepers.has(one) : carried || own.took >= 10 || (releasers.get(one) ?? 0) >= 2);
         if (starters.includes(one)) roles.push("started");
-        if (isKeeper || (keepers ? keepers.has(one) : carried || own.took >= 10 || (releasers.get(one) ?? 0) >= 2)) roles.push("maintains");
+        if (isKeeper) roles.push("maintains");
         if (own.took >= 3) roles.push("reviews");
         const writes = own.changes - own.documents;
         const both: StoryRole[] = [...(writes > 0 ? ["writes" as const] : []), ...(own.documents >= 3 || (own.documents > 0 && !writes) ? ["documents" as const] : [])];

@@ -1,7 +1,7 @@
 /** The story of a repository: read from git, told in one document, true to what was read. */
 import { describe, expect, test } from "bun:test";
 import fc from "fast-check";
-import { buildStory, createGitLogParser, parseGitLog, parseGitTags, stepAt, type BuiltIndex, type CodebaseStory, type HistoryDiscussion, type RepositoryHistory } from "../shared/codebase/index.js";
+import { buildStory, checkCitation, createGitLogParser, isStoryOf, parseGitLog, parseGitTags, stepAt, validateCodebaseStory, type BuiltIndex, type CodebaseStory, type HistoryDiscussion, type RepositoryHistory } from "../shared/codebase/index.js";
 import { cleanWords } from "../shared/codebase/plain.js";
 import { withoutReferences } from "../shared/codebase/story/text.js";
 import { COMMITS, FILES, gitLog, history, index, sha, TAGS } from "./fixtures/codebase/story-repository.js";
@@ -19,6 +19,8 @@ const quotesOf = (one: CodebaseStory) => [
 
 /** What has to hold for any story, whatever it was built from. */
 function check(one: CodebaseStory, read: RepositoryHistory, files: ReadonlyMap<string, string>): void {
+  expect(validateCodebaseStory(one)).toBe(true);
+  expect(isStoryOf(built.index, one)).toBe(true);
   const sources = new Map(one.sources.map((source) => [source.id, source]));
   const people = new Set(one.people.map(({ id }) => id));
   const modules = one.pulse.modules.length;
@@ -86,6 +88,9 @@ function check(one: CodebaseStory, read: RepositoryHistory, files: ReadonlyMap<s
     // Only what somebody said is a reason to go on with something.
     for (const { basis, quotes } of reasons) { expect(basis).not.toBe("inferred"); expect(quotes.length).toBeGreaterThan(0); }
   });
+  expect(one.foundations.length).toBeLessThanOrEqual(24);
+  expect(new Set(one.foundations.map(({ id }) => id)).size).toBe(one.foundations.length);
+  for (const { url, citations } of one.foundations) { expect(url).toStartWith("https://"); for (const citation of citations) expect(checkCitation(built.index, citation, files.get(citation.path))).toEqual({ ok: true, excerptChecked: true }); }
   const { owners, firstIssues } = one.takingPart;
   for (const id of [...one.direction.wanted, ...firstIssues]) expect(sources.get(id)).toMatchObject({ kind: "issue", state: "open" });
   expect(Math.max(one.direction.wanted.length, one.direction.planned.length, firstIssues.length)).toBeLessThanOrEqual(6);
