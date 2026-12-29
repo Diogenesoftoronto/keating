@@ -266,13 +266,13 @@ export class Examiner {
     return steps;
   }
 
-  /** Functions that use a declaration, with the place where each does. */
-  usersOf(on: Declared): Array<{ from: Declared; use: Reference }> {
+  /** Functions that use a declaration, with the place where each does: those whose name tells them apart, or all of them. */
+  usersOf(on: Declared, isAll = false): Array<{ from: Declared; use: Reference }> {
     const { file, symbol } = on;
     const holder = symbol.parent ?? symbol.name;
     const files = [...new Set([file, ...this.project.users(file).filter(({ names }) => !names.length || names.includes(holder) || names.includes(symbol.name)).map(({ from }) => from)])]
       .sort((a, b) => Number(b === file) - Number(a === file) || this.project.file(b).rank - this.project.file(a).rank || a - b).slice(0, 14);
-    return files.filter((at) => this.readable(at)).flatMap((at) => this.project.symbols(at).filter((from) => isCallable(from) && !(at === file && ((from.line <= symbol.line && symbol.endLine <= from.endLine) || (symbol.line <= from.line && from.endLine <= symbol.endLine))) && !(isType(symbol) && from.parent === symbol.name) && from.name !== from.parent && !isPlain(from) && this.isOnly({ file: at, symbol: from })).flatMap((from) => {
+    return files.filter((at) => this.readable(at)).flatMap((at) => this.project.symbols(at).filter((from) => isCallable(from) && !(at === file && ((from.line <= symbol.line && symbol.endLine <= from.endLine) || (symbol.line <= from.line && from.endLine <= symbol.endLine))) && !(isType(symbol) && from.parent === symbol.name) && (isAll || (from.name !== from.parent && !isPlain(from) && this.isOnly({ file: at, symbol: from })))).flatMap((from) => {
       if (!this.mentions({ file: at, symbol: from }, symbol.name)) return [];
       const use = this.project.references(at, from).find(({ to, certain }) => certain && sameSymbol(to, on));
       return use ? [{ from: { file: at, symbol: from }, use }] : [];

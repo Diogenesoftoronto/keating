@@ -16,7 +16,7 @@ export interface EntryInput {
   repoName: string;
 }
 
-const MAX_ENTRIES = 40;
+export const MAX_ENTRIES = 40;
 /** How sure each kind of evidence is to be where a reader should start. */
 const BASE: Readonly<Record<EntryPointKind, number>> = { bin: 44, "main-function": 40, exports: 38, convention: 26, script: 12 };
 

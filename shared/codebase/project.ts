@@ -411,8 +411,8 @@ export function fullName(symbol: IndexedSymbol, language: string | null): string
   return `${parent}${language === "rust" || language === "cpp" || language === "php" || (language === "ruby" && !isCallable(symbol)) ? "::" : language === "ruby" ? "#" : "."}${name}`;
 }
 
-/** Names of a function's parameters by its signature; null when there is none, or it was cut or takes values apart. */
-export function parametersOf({ name, signature }: IndexedSymbol, language: string | null): string[] | null {
+/** A function's parameters as its signature writes them; null when there is none, or it was cut. */
+export function parameterTexts({ name, signature }: IndexedSymbol): string[] | null {
   if (!signature || signature.endsWith("…")) return null;
   const open = signature.indexOf("(", Math.max(0, signature.indexOf(name)));
   const end = open < 0 ? 0 : closing(signature, open) - 1;
@@ -425,13 +425,18 @@ export function parametersOf({ name, signature }: IndexedSymbol, language: strin
     if ((char === "," && depth === 0) || at === end) { parts.push(signature.slice(from, at).trim()); from = at + 1; } else if ("([{<".includes(char)) depth += 1;
     else if (")]}".includes(char) || (char === ">" && !/[=-]/.test(signature[at - 1]!))) depth -= 1;
   }
+  return parts.filter((part) => part && !/^(?:void|\*|\/|&?\s*(?:mut\s+)?self|cls|this)$/.test(part));
+}
+
+/** Names of a function's parameters by its signature; null when there is none, or it was cut or takes values apart. */
+export function parametersOf(symbol: IndexedSymbol, language: string | null): string[] | null {
   const isTypeFirst = /^(?:java|csharp|c|cpp|groovy|dart|objectivec)$/.test(language ?? "");
-  const names = parts.filter((part) => part && !/^(?:void|\*|\/|&?\s*(?:mut\s+)?self|cls|this)$/.test(part)).map((part) => {
+  const names = parameterTexts(symbol)?.map((part) => {
     const plain = part.replace(/\s*=(?!>)[\s\S]*$/, "").replace(/^(?:(?:@\w+(?:\([^)]*\))?|public|private|protected|readonly|override|mut|const|final|vararg|crossinline|noinline)\s+)*/, "");
     if (language === "php") return /\$(\w+)/.exec(plain)?.[1];
     if (language === "swift") return /^(?:\w+\s+)?(\w+)\s*:/.exec(plain)?.[1];
     if (isTypeFirst) return /([A-Za-z_]\w*)\s*(?:\[[^\]]*\])*$/.exec(plain)?.[1];
     return /^(?:\.\.\.|\*{1,2}|&)?([A-Za-z_$][\w$]*)/.exec(plain)?.[1];
   });
-  return names.every((one) => one !== undefined) ? names as string[] : null;
+  return names?.every((one) => one !== undefined) ? names as string[] : null;
 }
