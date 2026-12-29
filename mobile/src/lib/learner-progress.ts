@@ -1,4 +1,5 @@
 import {
+  cardReviewEvidence,
   validatePortableLearnerData,
   type LearnerQuestionCheck,
   type LearnerQuizResult,
@@ -15,9 +16,6 @@ export const LEARNER_PROGRESS_THRESHOLDS = {
   confidenceWeightForFullScale: 5,
   quizWeight: 1.2,
   questionCheckWeight: 0.8,
-  reviewBaseWeight: 0.3,
-  reviewIntervalWeightCap: 0.7,
-  reviewIntervalWeightDays: 21,
 } as const;
 
 export type LearnerTopicStatus = "insufficient" | "needs-review" | "developing" | "strong";
@@ -227,15 +225,7 @@ export function buildLearnerProgress(data: PortableLearnerData, now: number): Le
     // The contract validator already guarantees deck/card references. Keep this
     // guard so a future loosened import cannot manufacture an unknown topic.
     if (!deckTopic) continue;
-    const intervalWeight = Math.min(
-      LEARNER_PROGRESS_THRESHOLDS.reviewIntervalWeightCap,
-      Math.max(0, review.appliedIntervalDays) / LEARNER_PROGRESS_THRESHOLDS.reviewIntervalWeightDays,
-    );
-    getTopic(deckTopic).reviewEvidence.push({
-      score: review.rating / 3,
-      weight: LEARNER_PROGRESS_THRESHOLDS.reviewBaseWeight + intervalWeight,
-      createdAt: timestamp(review.createdAt),
-    });
+    getTopic(deckTopic).reviewEvidence.push({ ...cardReviewEvidence(review), createdAt: timestamp(review.createdAt) });
   }
 
   // Reactions are explicitly visible, but lack a portable topic field and are

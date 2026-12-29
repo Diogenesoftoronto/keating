@@ -92,6 +92,16 @@ test("mastery baseline preserves existing status thresholds without calling stat
   expect(decisionPolicyFeatures(decisionPolicySnapshot(fixture(), "Math", Date.parse(iso(5))), "mastery")).toBeNull();
 });
 
+test("mastery baseline keeps the review weights its saved fits were compared with", () => {
+  const data = fixture(); for (let i = 0; i < 3; i++) check(data, String(i), i + 2, 0.9);
+  for (const [index, rating] of ([2, 2, 2, 0] as const).entries()) review(data, "deck", `r${index}`, index + 2, rating);
+  // Good three times with 1, 6 and 15 days to the next review, then forgotten: a third per step, weighted by the next interval.
+  const weights = [1, 6, 15, 0].map(days => 0.3 + Math.min(0.7, days / 21));
+  const recalled = weights[0]! + weights[1]! + weights[2]!;
+  expect(decisionPolicyBaseline(decisionPolicySnapshot(data, "Math", Date.parse(iso(8))), "mastery"))
+    .toMatchObject({ retention: expect.closeTo(recalled * 2 / 3 / (recalled + weights[3]!), 10), policy: "progress-thresholds-v1" });
+});
+
 test("delayed self-reported recall omits unknown objective features and tags reconstructed baseline inputs", () => {
   const data = fixture(); review(data, "deck", "prior", 2, 2);
   const snapshot = decisionPolicySnapshot(data, "Math", Date.parse(iso(4))), selection = { deckId: "deck", cardId: "deck-card" };
