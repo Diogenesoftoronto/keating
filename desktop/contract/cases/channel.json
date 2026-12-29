@@ -1,0 +1,35 @@
+{
+  "about": "What a shell does with one text from the raw channel, before it looks at the request itself. {key} is the key of this launch. `request` is what the shell goes on with; null means the text is dropped without an answer, because it did not come from the injected script.",
+  "key": "8f0c5b1e6a7d4c3b2a190817263544536271809fa0b1c2d3e4f5061728394a5b",
+  "cases": [
+    { "text": "{key}{\"id\":\"c0a801fe00000001-0\",\"bridge\":\"channel\",\"method\":\"open\"}", "request": { "id": "c0a801fe00000001-0", "bridge": "channel", "method": "open" } },
+    { "text": "{key}{\"id\":\"c0a801fe00000001-1\",\"bridge\":\"p2p\",\"method\":\"get\",\"params\":{\"storeName\":\"sessions\",\"key\":\"s1\"}}", "request": { "id": "c0a801fe00000001-1", "bridge": "p2p", "method": "get", "params": { "storeName": "sessions", "key": "s1" } } },
+    { "text": "{key}{\"id\":\"c0a801fe00000001-2\",\"bridge\":\"credentials\",\"method\":\"status\"}", "request": { "id": "c0a801fe00000001-2", "bridge": "credentials", "method": "status" } },
+    { "text": "{key}{\"id\":\"c0a801fe00000001-3\",\"bridge\":\"desktop\",\"method\":\"getNativeRuntime\"}", "request": { "id": "c0a801fe00000001-3", "bridge": "desktop", "method": "getNativeRuntime" } },
+    { "text": "{key}{\"id\":\"c0a801fe00000001-4\",\"bridge\":\"offline\",\"method\":\"status\",\"params\":{}}", "request": { "id": "c0a801fe00000001-4", "bridge": "offline", "method": "status", "params": {} } },
+    { "name": "no key", "text": "{\"id\":\"c0a801fe00000001-5\",\"bridge\":\"credentials\",\"method\":\"keys\"}", "request": null },
+    { "name": "another key", "text": "0f0c5b1e6a7d4c3b2a190817263544536271809fa0b1c2d3e4f5061728394a5b{\"id\":\"c0a801fe00000001-5\",\"bridge\":\"credentials\",\"method\":\"keys\"}", "request": null },
+    { "name": "one letter of the key missing", "text": "8f0c5b1e6a7d4c3b2a190817263544536271809fa0b1c2d3e4f5061728394a5{\"id\":\"c0a801fe00000001-5\",\"bridge\":\"credentials\",\"method\":\"keys\"}", "request": null },
+    { "name": "the key in capital letters", "text": "8F0C5B1E6A7D4C3B2A190817263544536271809FA0B1C2D3E4F5061728394A5B{\"id\":\"c0a801fe00000001-5\",\"bridge\":\"credentials\",\"method\":\"keys\"}", "request": null },
+    { "name": "the key inside the message", "text": "{\"key\":\"{key}\",\"id\":\"c0a801fe00000001-5\",\"bridge\":\"credentials\",\"method\":\"keys\"}", "request": null },
+    { "name": "the key alone", "text": "{key}", "request": null },
+    { "name": "nothing", "text": "", "request": null },
+    { "name": "letters of several bytes where the key should be", "text": "éééééééééééééééééééééééééééééééééé{\"id\":\"c0a801fe00000001-5\"}", "request": null },
+    { "name": "not JSON", "text": "{key}hello", "request": null },
+    { "name": "a list", "text": "{key}[]", "request": null },
+    { "name": "no id", "text": "{key}{\"bridge\":\"p2p\",\"method\":\"stats\"}", "request": null },
+    { "name": "an id of the wrong kind", "text": "{key}{\"id\":7,\"bridge\":\"p2p\",\"method\":\"stats\"}", "request": null },
+    { "name": "an empty id", "text": "{key}{\"id\":\"\",\"bridge\":\"p2p\",\"method\":\"stats\"}", "request": null },
+    { "name": "no bridge", "text": "{key}{\"id\":\"c0a801fe00000001-5\",\"method\":\"stats\"}", "request": null },
+    { "name": "a bridge that does not exist", "text": "{key}{\"id\":\"c0a801fe00000001-5\",\"bridge\":\"shell\",\"method\":\"stats\"}", "request": null },
+    { "name": "a field that does not exist", "text": "{key}{\"id\":\"c0a801fe00000001-5\",\"bridge\":\"p2p\",\"method\":\"stats\",\"frame\":\"main\"}", "request": null }
+  ],
+  "answers": {
+    "about": "What a shell puts between the brackets of window[receiver](…): a JavaScript string that holds the message as JSON. The page parses it, so a field named __proto__ stays a field and a line separator in a lesson cannot end the line.",
+    "cases": [
+      { "message": { "id": "c0a801fe00000001-1", "ok": true, "result": { "title": "one\u2028two\u2029three </script> \"quoted\" \\ back" } } },
+      { "message": { "id": "c0a801fe00000001-1", "ok": false, "error": { "message": "RPC key is invalid." } } },
+      { "message": { "event": "oauth-callback", "payload": "http://127.0.0.1:1455/auth/callback?code=abc&state=xyz" } }
+    ]
+  }
+}

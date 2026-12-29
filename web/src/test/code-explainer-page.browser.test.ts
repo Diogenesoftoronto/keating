@@ -68,10 +68,10 @@ async function open(file: string, options: object = {}) {
 
 test("a film saved as a page plays from disk, with its sound, its keys and its chapters", async () => {
 	const { page, picture, until, problems, play, pause } = await open("player.html");
-	const heard = (): Promise<number> => page.locator("audio").evaluate((audio: HTMLAudioElement) => audio.currentTime);
+	const apart = (): Promise<number> => page.locator("audio").evaluate((audio: HTMLAudioElement) => Math.abs(audio.currentTime - (window as any).__timelines["code-explainer"].time()));
 	await play.click();
 	await until(1, 20);
-	expect(Math.abs(await heard() - await picture())).toBeLessThan(0.3);
+	expect(await apart()).toBeLessThan(0.3);
 	await pause.click();
 	const rest = await picture();
 	await page.waitForTimeout(300);
@@ -93,7 +93,7 @@ test("a film saved as a page plays from disk, with its sound, its keys and its c
 	expect(await button.innerText()).toContain(`${chapters[target]!.path}, lines ${chapters[target]!.startLine} to ${chapters[target]!.endLine}`);
 	await button.click();
 	await until(chapters[target]!.start + 0.3, chapters[target]!.start + 5);
-	expect(Math.abs(await heard() - await picture())).toBeLessThan(0.3);
+	expect(await apart()).toBeLessThan(0.3);
 	await page.getByRole("button", { name: "Narration", exact: true }).click();
 	expect(await page.locator("audio").evaluate((audio: HTMLAudioElement) => [audio.muted, audio.paused])).toEqual([true, false]);
 	await page.keyboard.press("k");

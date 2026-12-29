@@ -62,6 +62,47 @@ test("matching and classification collect every row and preserve reasons", async
   }
 });
 
+test("blanks take a line each, items are put in order one by one, and each question says how far along it is", async () => {
+  const blanks = { id: "blanks", kind: "fill_in" as const, prompt: "Bayes turns a ___ into a ___", blanks: [{}, {}], correctAnswers: ["prior", "posterior"] };
+  const order = { id: "order", kind: "ordering" as const, prompt: "Which came when?", items: ["late", "early", "middle"], correctAnswers: ["early", "middle", "late"] };
+  const why = { id: "why", kind: "short_answer" as const, prompt: "Why?" };
+  const sit = async (node: UiDocumentNode, written: string[]) => {
+    const h = host(lesson([node]));
+    const asked: string[] = [];
+    h.surface.presentEditor = async (title, prefill) => { asked.push(prefill === undefined ? title : `${title} <${prefill}>`); return written.shift(); };
+    h.surface.presentSelect = async (title, options) => { asked.push(title); return ["early", "middle"].find((item) => options.includes(item)); };
+    h.activate(); await h.controls[0]!.run();
+    return { asked, action: h.actions[0] };
+  };
+
+  // One line too few is asked for again with what was written; empty lines at the end are nobody's answer.
+  const group = await sit({ type: "question-group", id: "group", questions: [blanks, order, why] }, ["prior", " prior\nposterior\n\n", "Because.\nTwice."]);
+  expect(group.asked).toEqual([
+    "Question 1 of 3\nBayes turns a ___ into a ___\n\nWrite one line for each of the 2 blanks.",
+    "Question 1 of 3\nBayes turns a ___ into a ___\n\nThat was 1 line. Write one for each of the 2 blanks. <prior>",
+    "Question 2 of 3\nWhich came when?\n\nWhich comes first?",
+    "Question 2 of 3\nWhich came when?\n\nAfter early?",
+    "Question 3 of 3\nWhy?",
+  ]);
+  expect(group.action).toMatchObject({ type: "submit-question-group", responses: [
+    { questionId: "blanks", type: "blanks", answers: ["prior", "posterior"] },
+    { questionId: "order", type: "order", items: ["early", "middle", "late"] },
+    { questionId: "why", type: "text", answer: "Because.\nTwice." },
+  ] });
+
+  const quiz = await sit({ type: "quiz", id: "quiz", title: "Quiz", questions: [blanks, order, why] }, ["Prior\nPosterior", "Because."]);
+  expect(quiz.action).toMatchObject({ type: "complete-quiz", score: 2, partialCredits: { blanks: 1, order: 1, why: 0 }, pendingGradeQuestionIds: ["why"] });
+
+  expect((await sit({ ...blanks, type: "question" }, ["prior\nposterior"])).action).toMatchObject({ type: "submit-answer", answer: ["prior", "posterior"] });
+  expect((await sit({ ...order, type: "question" }, [])).action).toMatchObject({ type: "submit-answer", answer: ["early", "middle", "late"] });
+  // A single blank needs no counting.
+  const single = await sit({ id: "one", type: "question", kind: "fill_in", header: "Recall", prompt: "The ___ comes first" }, ["prior"]);
+  expect(single.asked).toEqual(["Recall\nThe ___ comes first"]);
+  expect(single.action).toMatchObject({ type: "submit-answer", answer: ["prior"] });
+  // Turning away in the middle sends nothing.
+  expect((await sit({ type: "quiz", id: "quiz", title: "Quiz", questions: [why, blanks] }, ["Because."])).action).toBeUndefined();
+});
+
 test("reopening assistant OpenUI restores controls without exposing wire JSON", async () => {
   const document = lesson([{ type: "question", id: "q", prompt: "Explain the choice" }]);
   const h = host(document);

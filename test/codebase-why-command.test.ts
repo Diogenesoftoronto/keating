@@ -1,5 +1,5 @@
 /** `keating codebase why`, in throwaway repositories with a made-up past. */
-import { afterAll, beforeAll, describe, expect, test } from "bun:test";
+import { afterAll, beforeAll, describe, expect, setDefaultTimeout, test } from "bun:test";
 import { appendFileSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -7,6 +7,9 @@ import { checkpointPlaces, readSessions } from "../shared/codebase/index.js";
 import { openRecords, openRepository } from "../src/core/codebase-git.js";
 import { codebaseWhyCommand, whyHere, type WhyAnswer } from "../src/core/codebase-why.js";
 import { git, GIT_ALONE, makeRepository, recordOnBranch, recordOnRef } from "./fixtures/codebase-repository.js";
+
+// Each answer starts git some dozen times, which takes long on a busy computer.
+setDefaultTimeout(60_000);
 
 const OLD_RECORD = "a3b2c4d5e6f7";
 const NEW_RECORD = "01K7QH5M9XJ3D8F2S6V1B4N0ZC";
@@ -74,10 +77,10 @@ describe("why some lines are there", () => {
   test("says what was asked for apart from what the commit says, with who, when and where to read on", async () => {
     // The formatter moved a line, and the project says to look past that commit.
     writeFileSync(join(queue, ".git-blame-ignore-revs"), `# layout only\n${ids[4]}\n`);
-    expect(await why(queue, "src/queue.js:7-8")).toBe(`src/queue.js, lines 7 to 8
+    expect(await why(queue, "src/queue.js:8-10")).toBe(`src/queue.js, lines 8 to 10
 
 Retry failed jobs
-  ${day(1)}, Tomas Reyes, 1 March 2025, lines 7 to 8
+  ${day(1)}, Tomas Reyes, 1 March 2025, lines 8 to 9
   What was asked for (Claude Code, 1 March 2025):
     Retry a job three times before giving up. We lost four orders last night
     because the database restarted while they were running.
@@ -85,12 +88,18 @@ Retry failed jobs
     A job that failed once was lost without a word, because the worker stopped
     at the first error.
   Pull request 14: https://github.com/acme/queue/pull/14
-  Issue 12: https://github.com/acme/queue/issues/12`);
+  Issue 12: https://github.com/acme/queue/issues/12
+
+Start a job queue
+  ${day(0)}, Mira Olsen, 3 February 2025, line 10
+  The commit message says:
+    The shop sends its mails while the customer waits, because everything
+    happens inside the request.`);
   });
 
   test("finds the record on a ref of its own, and shows no address from it", async () => {
     const answer = await whyHere(join(queue, "src"), "queue.js:5");
-    expect(answer).toMatchObject({ path: "src/queue.js", lines: { startLine: 5, endLine: 5 }, commit: ids[5], repository: "https://github.com/acme/queue", uncommitted: [], missingRecords: [] });
+    expect(answer).toMatchObject({ path: "src/queue.js", lines: { startLine: 5, endLine: 5 }, declares: null, commit: ids[5], repository: "https://github.com/acme/queue", uncommitted: [], missingRecords: [] });
     expect(answer.changes).toHaveLength(1);
     expect(answer.changes[0]).toMatchObject({ commit: ids[3], author: "Ines Aalto", lines: [{ startLine: 5, endLine: 5 }], isFirst: false, hasReason: true, url: `https://github.com/acme/queue/commit/${ids[3]}` });
     expect(answer.changes[0]!.said).toEqual([{ label: "What was asked for", kind: "session", source: "Asked of Codex", by: null, date: "2025-04-02T07:30:00.000Z", quotes: [`${URGENT} Write to [address removed] when it is done.`] }]);
@@ -104,6 +113,60 @@ Retry failed jobs
       expect(said).toContain("Start a job queue\n");
       expect(said).toEndWith("Line 15 is not committed yet.");
     } finally { writeFileSync(lines, counted); }
+  });
+});
+
+describe("why a function is there", () => {
+  const FAIL = `Queue.fail, lines 7 to 9 of src/queue.js\n\nWhy it is here:\n\nRetry failed jobs\n  `;
+
+  test("is found by its name, or by its lines, and begins with the change it came with", async () => {
+    // It came when the file had another name.
+    const said = await why(queue, "src/queue.js:fail");
+    expect(said).toStartWith(`${FAIL}${day(1)}, Tomas Reyes, 1 March 2025\n  What was asked for`);
+    expect(said).not.toContain("changed since");
+    for (const place of ["queue.js:Queue.fail", "queue.js:Queue::fail", "queue.js:7-9"]) expect(await why(join(queue, "src"), place)).toBe(said);
+    const add = await why(queue, "src/queue.js:add");
+    const order = ["Queue.add, lines 3 to 6 of src/queue.js", "Why it is here:\n\nStart a job queue\n", "because everything", "Why it changed since:\n\nTake urgent jobs first\n", ", lines 4 to 5\n", URGENT.slice(0, 40)];
+    expect(order.map((part) => add.indexOf(part))).toEqual(order.map((part) => add.indexOf(part)).toSorted((a, b) => a - b));
+    expect(add.indexOf(order[0]!)).toBe(0);
+  });
+
+  test("is answered although none of the lines it came with are left, and tells which are older than it", async () => {
+    const shop = join(home, "shop");
+    const made = makeRepository(shop, [
+      { on: "2025-02-03T09:00:00Z", message: "Draw a square", files: { "a.js": "const EDGE = 1;\nfunction draw(size) {\n  const paint = priceOfPaintFor(size * size);\n  return paint;\n}\n" } },
+      { on: "2025-02-04T09:00:00Z", message: "Say what a square costs\n\nCustomers left because they saw no price before they ordered.", files: { "a.js": "const EDGE = 1;\nfunction draw(size) {\n  return costs(size);\n}\nfunction costs(size) {\n  const paint = priceOfPaintFor(size * size);\n  return paint;\n}\n" } },
+      { on: "2025-02-05T09:00:00Z", message: "Draw larger squares", files: { "a.js": "export const EDGE = 20;\nfunction draw(size) {\n  return costs(size);\n}\nexport function costs(size) {\n  const paint = priceOfPaintFor(size * size);\n  return paint;\n}\n" } },
+    ]);
+    const wrote = ({ changes }: WhyAnswer) => changes.map(({ commit, lines, isFirst }) => [made.indexOf(commit) + 1, lines?.map(({ startLine, endLine }) => `${startLine}-${endLine}`).join(), isFirst]);
+    const edge = await whyHere(shop, "a.js:EDGE");
+    expect([edge.declares, wrote(edge)]).toEqual([{ name: "EDGE", cameWith: made[0]! }, [[3, "1-1", false], [1, "", true]]]);
+    const costs = await whyHere(shop, "a.js:costs");
+    expect([costs.declares, wrote(costs)]).toEqual([{ name: "costs", cameWith: made[1]! }, [[3, "5-5", false], [2, "", false], [1, "6-8", true]]]);
+    const said = await why(shop, "a.js:costs");
+    const order = ["Why it is here:\n\nSay what a square costs\n", "Why it changed since:\n\nDraw larger squares\n", "Some of its lines are older than that:\n\nDraw a square\n"];
+    expect(order.map((part) => said.indexOf(part) > 0)).toEqual([true, true, true]);
+    expect(order.map((part) => said.indexOf(part))).toEqual(order.map((part) => said.indexOf(part)).toSorted((a, b) => a - b));
+
+    // One that nobody has committed yet did not come with anything.
+    appendFileSync(join(shop, "a.js"), "function bill() {\n  return costs(EDGE);\n}\n");
+    expect(await whyHere(shop, "a.js:bill")).toMatchObject({ declares: { name: "bill", cameWith: null }, changes: [], uncommitted: [{ startLine: 9, endLine: 11 }] });
+    expect(await why(shop, "a.js:bill")).toBe("bill, lines 9 to 11 of a.js\n\nLines 9 to 11 are not committed yet.");
+  });
+
+  test("says what there is when the name fits nothing, or too much", async () => {
+    const names = join(home, "names");
+    makeRepository(names, [{ on: "2025-02-03T09:00:00Z", message: "Start", files: {
+      "a.ts": "export class Door {\n  open() {\n    return 1;\n  }\n}\nexport class Shop {\n  open() {\n    return 2;\n  }\n}\nexport function close(at: string): void;\nexport function close(at: string, by?: string): void {\n  at = by ?? at;\n}\n",
+      "b.py": Array.from({ length: 12 }, (_, at) => `def part_${at}():\n    return ${at}\n`).join("\n"), "notes.txt": "open\n",
+    } }]);
+    const fails = (place: string) => why(names, place).then(() => "no error", (error: Error) => error.message);
+    expect(await fails("a.ts:open")).toBe("a.ts declares open more than once. Ask for Door.open or Shop.open.");
+    expect(await fails("a.ts:Door.close")).toBe("a.ts declares no Door.close. It has Door, Shop and close.");
+    expect(await fails("b.py:missing")).toBe("b.py declares no missing. It has part_0, part_1, part_2, part_3, part_4, part_5, part_6 and 5 more.");
+    expect(await fails("notes.txt:open")).toBe("Keating finds nothing declared in notes.txt. Ask about its lines: notes.txt:3-9.");
+    // Of several ways to call it, the one with the code is meant.
+    expect((await whyHere(names, "a.ts:close")).lines).toEqual({ startLine: 12, endLine: 14 });
   });
 });
 
@@ -170,7 +233,7 @@ Add line 1
     ]);
     const lines = await why(twice, "a.js:1-2");
     expect(lines.match(/What was asked for/g)).toHaveLength(1);
-    expect(lines).toContain('It was made for the same request as "Retry failed jobs", which is told below.');
+    expect(lines.replace(/\s+/g, " ")).toContain('It was made for the same request as "Retry failed jobs", which is told with that change.');
     const file = await why(twice, "a.js");
     expect(file).toContain(`The same request also led to ${made[1]!.slice(0, 7)}.`);
     expect(file).toEndWith("It changed once since, for the same request.");
@@ -205,5 +268,5 @@ test("says what is wrong when it cannot answer, and how to ask", async () => {
   expect(await fails()).toBe("why needs a file. Run keating codebase why --help.");
   expect(await fails("--depth", "src/queue.js")).toBe("why does not know what to do with --depth. Run keating codebase why --help.");
   expect(await fails("src/queue.js", "README.md")).toBe("why does not know what to do with README.md. Run keating codebase why --help.");
-  expect(await why(queue, "--help")).toStartWith("Usage: keating codebase why <path>[:<line>[-<line>]]");
+  expect(await why(queue, "--help")).toStartWith("Usage: keating codebase why <file>[:<name>|:<line>[-<line>]]");
 });

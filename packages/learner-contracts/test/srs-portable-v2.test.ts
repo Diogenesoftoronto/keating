@@ -5,6 +5,7 @@ import {
   MergeConflictError,
   PORTABLE_LEARNER_DATA_KIND,
   applyReview,
+  cardReviewEvidence,
   createPortableLearnerEnvelope,
   formatDueIn,
   formatInterval,
@@ -36,6 +37,19 @@ describe("portable v2 SRS and review contracts", () => {
     expect(isDue(easy.next, "2026-09-04T00:10:00.000Z")).toBe(true);
     expect(formatInterval(1 / 24 / 6 - 0.000001)).toBe("10m");
     expect(formatDueIn("2026-08-10T00:10:00.000Z", T0)).toBe("in 10m");
+  });
+
+  test("weighs a review by the gap it tested, so a card forgotten after weeks is not the lightest evidence", () => {
+    const forgotten = cardReviewEvidence({ rating: 0, previousIntervalDays: 30 });
+    expect(forgotten.weight).toBe(cardReviewEvidence({ rating: 2, previousIntervalDays: 30 }).weight);
+    expect(forgotten.weight).toBeGreaterThan(cardReviewEvidence({ rating: 2, previousIntervalDays: 6 }).weight);
+    expect(forgotten.weight).toBe(1);
+    expect(cardReviewEvidence({ rating: 3 }).weight).toBe(0.3);
+
+    const scores = ([0, 1, 2, 3] as const).map((rating) => cardReviewEvidence({ rating }).score);
+    expect(scores).toEqual([...scores].sort((left, right) => left - right));
+    expect(scores.every((score) => score >= 0 && score <= 1)).toBe(true);
+    expect(scores.map((score) => score < 0.45)).toEqual([true, false, false, false]);
   });
 
   test("migrates v1 cards and reviews explicitly without claiming a historical schedule", () => {

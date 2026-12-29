@@ -1,5 +1,6 @@
 import { useMemo, useState } from "react";
 import { filmOfChange } from "../../keating/codebase/film";
+import { codebaseMap } from "../../keating/codebase/map";
 import { CodeExplainerPlayer } from "../code-explainer/CodeExplainerPlayer";
 import type { ChangeFilmProps } from "./ChangeFilm";
 import { useDesk } from "./desk";
@@ -9,7 +10,7 @@ import { plural } from "./labels";
 export default function ChangeFilmView({ walkthrough, changed, opening, position, onStep }: Omit<ChangeFilmProps, "leave">) {
 	const { navigator: { index } } = useDesk();
 	const [startAt] = useState(position ? walkthrough.steps[position]?.id : undefined);
-	const film = useMemo(() => filmOfChange(walkthrough, { paths: index.files.map((file) => file.path), changed, opening }), [walkthrough, changed, opening, index]);
+	const film = useMemo(() => filmOfChange(walkthrough, { atlas: codebaseMap(index).atlas, changed, opening }), [walkthrough, changed, opening, index]);
 	if (!film) return <p className="cb-problem">None of the steps has lines that could be filmed. Walk through them instead.</p>;
 	const all = walkthrough.steps.length;
 	return <>

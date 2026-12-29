@@ -97,17 +97,31 @@ describe("the note beside the code", () => {
 		const history = historyOf(repo)!;
 		await history.readLines(PATH, { startLine: 6, endLine: 9 }, TEXTS[PATH]!);
 		inOrder(words(show(<WhyNote file={FILE} lines={{ startLine: 6, endLine: 9 }} />)),
-			"Why loadConfig is here", "Cache the settings", "line 7", "What was asked for", REQUEST, "Lines 6 and 8 came with the file.", "Why this file is here", "Load settings from a file", "Why it changed since 3");
+			"Why loadConfig is here It came with the file. Why this file is here", "Load settings from a file", "Why loadConfig changed since", "Cache the settings", "line 7", "What was asked for", REQUEST, "Why the file changed since 3");
 		await history.readLines(PATH, { startLine: 11, endLine: 13 }, TEXTS[PATH]!);
-		inOrder(words(show(<WhyNote file={FILE} lines={{ startLine: 11, endLine: 13 }} />)), "Why parse is here It came with the file. Why this file is here");
+		inOrder(words(show(<WhyNote file={FILE} lines={{ startLine: 11, endLine: 13 }} />)), "Why parse is here It came with the file. No line of it has changed since. Why this file is here");
+		await history.readLines(PATH, { startLine: 7, endLine: 8 }, TEXTS[PATH]!);
+		inOrder(words(show(<WhyNote file={FILE} lines={{ startLine: 7, endLine: 8 }} />)), "Why lines 7 to 8 are here", "Cache the settings", "line 7", REQUEST, "Line 8 came with the file.", "Why this file is here");
+	});
+
+	test("begins with the change a function came with, and tells what has changed it since", async () => {
+		// The first version of the file had neither the function nor what it calls.
+		const without = TEXTS[PATH]!.slice(0, TEXTS[PATH]!.indexOf("/** Reads"));
+		const answer = globalThis.fetch;
+		globalThis.fetch = (async (input: string | URL | Request) => String(input).endsWith(`${id(1)}/${PATH}`) ? new Response(without) : answer(input)) as typeof fetch;
+		const history = historyOf(repo)!;
+		await history.readLines(PATH, { startLine: 6, endLine: 9 }, TEXTS[PATH]!);
+		const note = words(show(<WhyNote file={FILE} lines={{ startLine: 6, endLine: 9 }} />));
+		inOrder(note, "Why loadConfig is here", "Run prettier", "The commit says no more than that.", "Why loadConfig changed since", "Cache the settings", "line 7", REQUEST, "Why this file is here", "Load settings from a file", "Why the file changed since 3");
+		expect(note).not.toContain("came with the file");
 	});
 
 	test("a change with nothing but a title says so, and offers the pull request it names", async () => {
 		const history = historyOf(repo)!;
 		const lines = { startLine: 3, endLine: 3 };
 		await history.readLines(PATH, lines, TEXTS[PATH]!);
-		inOrder(words(show(<WhyNote file={FILE} lines={lines} />)), "Why Config is here", "Read the port as a number", "The commit says no more than that.", "See what pull request #9 says");
-		await history.readDiscussion(history.lines(PATH, lines)!.changes[0]!.change.commit);
+		inOrder(words(show(<WhyNote file={FILE} lines={lines} />)), "Why Config changed since", "Read the port as a number", "The commit says no more than that.", "See what pull request #9 says");
+		await history.readDiscussion(history.lines(PATH, lines)!.since[0]!.change.commit);
 		inOrder(words(show(<WhyNote file={FILE} lines={lines} />)), "Read the port as a number", "The commit says no more than that.", "No pull request or issue is linked to it.");
 	});
 
