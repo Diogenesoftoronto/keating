@@ -104,26 +104,26 @@ export const CUES = {
 	"arcade.complete": { category: "games", level: -5.5, essential: true, layers: PUT_AWAY, cooldown: 800, voices: 1 },
 	// The counting beat brings in just this board's recordings before its first move.
 	"arcade.trace.tick": { category: "games", level: -5, layers: [file("brass")], cooldown: 160 },
-	"arcade.trace.wire": { category: "games", level: -3.5, essential: true, layers: [file("brass"), file("spark", { gain: -10, at: .012 }), ...notes([0], { on: "blip", at: .035 })], voices: 3 },
+	"arcade.trace.wire": { category: "games", level: -4.5, essential: true, layers: [file("brass"), file("spark", { gain: -10, at: .012 }), ...notes([0], { on: "blip", at: .035 })], voices: 3 },
 	"arcade.trace.pulse": { category: "games", level: -4, layers: [synth("blip", { note: -5 }), file("brass", { gain: -9 })], voices: 2 },
 	"arcade.trace.fuse": { category: "games", level: -6, essential: true, layers: [file("spark"), file("brass", { gain: -4 }), ...notes([-5, -7], { on: "blip", at: .05, every: .16 })] },
 	"arcade.trace.warning": { category: "games", level: -4, essential: true, layers: [file("spark", { gain: -3 }), ...notes([-5, -5], { on: "blip", every: .17 })], cooldown: 900 },
-	"arcade.trace.lamp": { category: "games", level: -5, essential: true, layers: [file("brass"), file("glass", { at: .02 }), ...notes([-12, -5, 0], { at: .025, every: .07 })], cooldown: 800 },
+	"arcade.trace.lamp": { category: "games", level: -7.5, essential: true, layers: [file("brass"), file("glass", { at: .02 }), ...notes([-12, -5, 0], { at: .025, every: .07 })], cooldown: 800 },
 
 	// Paper starts travelling before the slug hits. The stamp follows the tear by one swing of the handle.
 	"arcade.misprint.tick": { category: "games", level: -2.5, layers: [file("key")], cooldown: 160 },
 	"arcade.misprint.move": { category: "games", level: -2, layers: [file("roller"), file("card", { at: .04, gain: -6 })], cooldown: 55, voices: 2 },
 	"arcade.misprint.type": { category: "games", level: -4, layers: [file("key", { at: .06 }), file("stamp", { at: .065, gain: -6 })], voices: 2 },
-	"arcade.misprint.correct": { category: "games", level: -4, essential: true, layers: [file("tick"), ...notes([0, 7], { at: .05, every: .08 })] },
+	"arcade.misprint.correct": { category: "games", level: -5, essential: true, layers: [file("tick"), ...notes([0, 7], { at: .05, every: .08 })] },
 	"arcade.misprint.wrong": { category: "games", level: -6.5, essential: true, layers: [file("stamp"), ...notes([-5, -7], { at: .05, every: .16 })] },
 	"arcade.misprint.warning": { category: "games", level: -4, essential: true, layers: [file("roller"), file("key", { at: .16, gain: -4 })], cooldown: 750 },
-	"arcade.misprint.stamp": { category: "games", level: -4, essential: true, layers: [file("rip", { gain: -4 }), file("stamp", { at: .14 }), ...notes([-5], { at: .14, gain: -4 })], cooldown: 800 },
+	"arcade.misprint.stamp": { category: "games", level: -5, essential: true, layers: [file("rip", { gain: -4 }), file("stamp", { at: .14 }), ...notes([-5], { at: .14, gain: -4 })], cooldown: 800 },
 
 	// The moth carries the rustle of a whole book. The learner holds one slip.
 	"arcade.bookmoth.tick": { category: "games", level: -2.5, layers: [file("card")], cooldown: 160 },
 	"arcade.bookmoth.move": { category: "games", level: -2.5, layers: [file("card")], cooldown: 70, voices: 2 },
 	"arcade.bookmoth.select": { category: "games", level: -2, layers: [file("card"), file("key", { gain: -6 })], cooldown: 70 },
-	"arcade.bookmoth.correct": { category: "games", level: -4, essential: true, layers: [file("card"), file("flutter", { gain: -4 }), ...notes([0, 4], { at: .055, every: .092 })] },
+	"arcade.bookmoth.correct": { category: "games", level: -5.5, essential: true, layers: [file("card"), file("flutter", { gain: -4 }), ...notes([0, 4], { at: .055, every: .092 })] },
 	"arcade.bookmoth.daze": { category: "games", level: -5, layers: [file("puff"), ...notes([7, 12], { at: .19, every: .08 })], cooldown: 300 },
 	"arcade.bookmoth.wrong": { category: "games", level: -6, essential: true, layers: [file("flutter"), ...notes([-5, -7], { at: .05, every: .16 })] },
 	"arcade.bookmoth.land": { category: "games", level: -6, essential: true, layers: [file("rip"), file("flutter", { gain: -5 }), ...notes([-5, -7], { at: .05, every: .16 })] },
