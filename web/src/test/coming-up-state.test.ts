@@ -1,18 +1,16 @@
-import { describe, expect, mock, test } from "bun:test";
+import { afterAll, describe, expect, mock, test } from "bun:test";
 
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import type { ComingUpQueue } from "../keating/coming-up";
 import type { LearnerState } from "../keating/storage";
 
-// ComingUp's browser storage singleton touches window during module evaluation;
-// reducer tests replace only that boundary and restore the module registry immediately.
-mock.module("../hooks/keating-storage", () => ({
-	getInitPromise: () => Promise.resolve(),
-	keatingStorage: {},
-}));
+// Reducer tests replace only the browser's storage. The other files of a run share this
+// module, and mock.restore() does not put it back.
+const storage = { ...await import("../hooks/keating-storage") };
+mock.module("../hooks/keating-storage", () => ({ ...storage, getInitPromise: () => Promise.resolve(), keatingStorage: {} }));
 const { comingUpPageReducer, initialComingUpPageState, DueReviewSummary } = await import("../pages/ComingUp");
-mock.restore();
+afterAll(() => { mock.module("../hooks/keating-storage", () => storage); });
 
 function learnerState(): LearnerState {
 	return {
