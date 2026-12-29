@@ -1,6 +1,6 @@
 import { Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ComponentProps, type ReactNode } from "react";
 import { useLocation, useNavigate, useParams, useSearch } from "@tanstack/react-router";
-import { isForge, lessonOfStop, withReasons, type ChangeWalkthrough, type RepoRef, type StoryChange } from "../../../shared/codebase/index.js";
+import { isForge, lessonOfStop, type ChangeWalkthrough, type RepoRef, type StoryChange } from "../../../shared/codebase/index.js";
 import { AskPanel } from "../components/codebase/AskPanel";
 import { MapPanes } from "../components/codebase/atlas/MapPanes";
 import { ChangeFilm } from "../components/codebase/ChangeFilm";
@@ -10,7 +10,7 @@ import { CodeReader } from "../components/codebase/CodeReader";
 import type { CodeRange } from "../components/codebase/code-text";
 import { coursePanes } from "../components/codebase/course/CourseView";
 import { useCourse, useCourseStudy } from "../components/codebase/course/use-course";
-import { DeskProvider, type AskRequest, type CodebaseDesk, type PracticeAbout } from "../components/codebase/desk";
+import { DeskProvider, useFileText, type AskRequest, type CodebaseDesk, type PracticeAbout } from "../components/codebase/desk";
 import { useAskedFilms } from "../components/codebase/films/use-asked-films";
 import { FileNote } from "../components/codebase/FileNote";
 import { FileTree } from "../components/codebase/FileTree";
@@ -37,7 +37,8 @@ import { HelpLog } from "../keating/codebase/help";
 import { changeIn } from "../keating/codebase/library";
 import { codebaseMap } from "../keating/codebase/map";
 import { createNavigator } from "../keating/codebase/navigate";
-import { composeRound, practiceBank, withReasons as withReasonQuestions } from "../keating/codebase/practice";
+import { bankWithStory, courseWithStory } from "../keating/codebase/course-story";
+import { composeRound, practiceBank } from "../keating/codebase/practice";
 import { dueQuestions, withAnswer, withFilmWatched, withStopRead } from "../keating/codebase/progress";
 import type { SavedCodebase } from "../keating/codebase/store";
 import { lazyChunk } from "../lib/lazy-chunk";
@@ -96,9 +97,12 @@ function Workspace({ codebase, link, search, state }: { codebase: SavedCodebase;
 	const askedFilms = useAskedFilms(codebase.key);
 	// Practice and the arcade have to know which questions the checkpoints of the course keep for themselves, and there is a film for each of its units.
 	const made = useCourse(codebase, link, view === "course" || view === "practice" || view === "films" || playing);
-	const taught = made.status === "ready" ? made.course : undefined;
-	// The record of the repository can arrive long after the course. It adds reasons to lessons and changes nothing a learner has done.
-	const course = useMemo(() => taught && story ? withReasons(taught, story) : taught, [taught, story]);
+	// A story that is kept with the copy is found in a moment, and an address can lead to one of its units.
+	const taught = made.status === "ready" && history.status !== "looking" ? made.course : undefined;
+	const everyQuestion = useMemo(() => bankWithStory(questions, index, story), [questions, index, story]);
+	const guide = useFileText(taught && texts, story?.takingPart.guide ?? undefined);
+	const guideText = guide.status === "ready" ? guide.text : undefined;
+	const course = useMemo(() => taught && courseWithStory(taught, index, story, everyQuestion, guideText), [taught, index, story, everyQuestion, guideText]);
 	const study = useCourseStudy({ course, progress: progress!, change, search, isOpen: view === "course", go });
 	const place = study?.place;
 	/** The step of the lesson on screen, while it is one for reading. */
@@ -110,7 +114,6 @@ function Workspace({ codebase, link, search, state }: { codebase: SavedCodebase;
 	// Not every stop of the tour found room in a lesson. A link to one of those opens its lines.
 	const strayStop = view === "course" && course && search.stop && !lessonOfStop(course, search.stop) ? tour.stops.find((stop) => stop.id === search.stop) : undefined;
 	useEffect(() => { if (strayStop) go({ view: "files", path: strayStop.path, lines: linesParam(strayStop) }, true); }, [strayStop, go]);
-	const everyQuestion = useMemo(() => withReasonQuestions(questions, index, story), [questions, index, story]);
 	const bank = useMemo(() => practiceBank(everyQuestion, course, progress), [everyQuestion, course, progress]);
 	const due = dueQuestions(bank, progress!, now).length;
 	const games = useMemo(() => gameContentFromRepository(codebase.repo, bank.questions), [codebase.repo, bank]);

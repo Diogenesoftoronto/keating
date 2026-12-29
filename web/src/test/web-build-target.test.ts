@@ -1,4 +1,6 @@
+import { Glob } from "bun";
 import { describe, expect, test } from "bun:test";
+import { resolve } from "node:path";
 import { isApplicationPublicAsset, webBuildTarget } from "../../scripts/web-build-target";
 
 describe("application build assets", () => {
@@ -11,8 +13,14 @@ describe("application build assets", () => {
       expect(isApplicationPublicAsset(path)).toBe(true);
     }
   });
+  test("keeps every document of a ready repository and every picture of a game", async () => {
+    const shipped = resolve(import.meta.dir, "../../public");
+    const needed = [...new Glob("codebases/**/*.json").scanSync(shipped), ...new Glob("games/**/*.webp").scanSync(shipped)];
+    expect(needed.length).toBeGreaterThan(200);
+    expect(needed.filter((path) => !isApplicationPublicAsset(path))).toEqual([]);
+  });
   test("excludes video, reports, tutorials, downloads and source artwork", () => {
-    for (const path of ["tapes/launch.mp4", "posters/launch.jpg", "reports/evaluation.json", "tutorial/chat.webp", "downloads/installer.deb", "landing/hero.png", "brand/masters/source.png", "brand/mascot-full.png", "keating-metaharness.pdf", "papers/karpicke-2016/paper.pdf", "papers/karpicke-2016/notes.json", "sitemap.xml", "models/keating-bot/source.glb"]) {
+    for (const path of ["tapes/launch.mp4", "posters/launch.jpg", "reports/evaluation.json", "tutorial/chat.webp", "downloads/installer.deb", "landing/hero.png", "brand/masters/source.png", "brand/mascot-full.png", "keating-metaharness.pdf", "papers/karpicke-2016/paper.pdf", "papers/karpicke-2016/notes.json", "sitemap.xml", "models/keating-bot/source.glb", "games/recess/manifest.json", "codebases/notes.md"]) {
       expect(isApplicationPublicAsset(path)).toBe(false);
     }
   });
