@@ -122,7 +122,7 @@ export function TextAnswer({ q, answer, revealed, correct, wrong, credit, onChan
 				className="quiz-field"
 				data-result={result}
 				aria-label="Your answer"
-				placeholder={q.type === "fill_in" ? "Fill in the blank..." : "Type your answer..."}
+				placeholder={q.type === "fill_in" ? "Fill in the blank…" : "Type your answer…"}
 				value={answer}
 				onChange={(e) => onChange(e.target.value)}
 				disabled={revealed}
@@ -193,7 +193,7 @@ export function DropdownAnswer({ q, answer, revealed, correct, label, onChange }
 				data-result={revealed ? (correct ? "correct" : "wrong") : undefined}
 			>
 				<option value="" disabled>
-					Select an answer...
+					Select an answer…
 				</option>
 				{(q.options ?? []).map((opt) => (
 					<option key={opt} value={opt}>

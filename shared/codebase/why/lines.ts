@@ -49,6 +49,8 @@ export interface TraceOptions {
   commits: readonly Step[];
   /** The file as one commit left it; null when it was not there. */
   read: (sha: string) => Promise<string | null>;
+  /** How many of those to read at most, and up to a third more for the declaration alone. */
+  most?: number | undefined;
   signal?: AbortSignal;
 }
 
@@ -56,7 +58,7 @@ export interface TraceOptions {
 const MAX_READS = 60;
 const MAX_CHARACTERS = 8_000_000;
 /** What may be read on top of that for the declaration alone: its beginning matters most, and many lines can use up the rest. */
-const MORE_FOR_ITSELF = 20;
+const MORE_FOR_ITSELF = 1 / 3;
 const READS_AT_ONCE = 6;
 /** Where to look first, counted in changes back from now. */
 const LEAPS = [1, 2, 4, 8, 16, 32, 64];
@@ -150,7 +152,7 @@ function followMoves(newer: readonly string[], older: readonly string[], found: 
 }
 
 /** Finds the changes that made some lines of a file what they are now. */
-export async function traceLines({ text, range, declaration, commits, read, signal }: TraceOptions): Promise<LineTrace> {
+export async function traceLines({ text, range, declaration, commits, read, most = MAX_READS, signal }: TraceOptions): Promise<LineTrace> {
   const now = range ? linesOf(text) : [];
   const lines: number[] = [];
   if (range) for (let line = Math.max(range.startLine, 1); line <= Math.min(range.endLine, now.length); line += 1) if (isTelling(now[line - 1]!)) lines.push(line);
@@ -163,8 +165,8 @@ export async function traceLines({ text, range, declaration, commits, read, sign
   const holds = (sha: string, lines: readonly number[]) => {
     let version = versions.get(sha);
     if (!version) {
-      const isEnough = versions.size >= MAX_READS || characters > MAX_CHARACTERS;
-      if (isEnough && (!lines.includes(ITSELF) || versions.size >= MAX_READS + MORE_FOR_ITSELF)) return Promise.resolve(null);
+      const isEnough = versions.size >= most || characters > MAX_CHARACTERS;
+      if (isEnough && (!lines.includes(ITSELF) || versions.size >= most * (1 + MORE_FOR_ITSELF))) return Promise.resolve(null);
       version = oneOfFew(async () => {
         signal?.throwIfAborted();
         const earlier = await read(sha);

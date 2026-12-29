@@ -5,7 +5,7 @@
  */
 import type { SentCommit } from "./forge-diff.js";
 import { ask, isObject, isoTime, readBytes, textOf, type FetchLike, type FetchResponse, type Json } from "./http.js";
-import { commitId, inTurn, isMissing, type Server } from "./servers.js";
+import { commitId, inTurn, isMissing, notUnderstood, type Server } from "./servers.js";
 import { RepoSourceError, type RepoCommit } from "./source.js";
 import { plainLine } from "./story/text.js";
 
@@ -13,7 +13,6 @@ import { plainLine } from "./story/text.js";
 export const RADICLE_SEEDS = ["oak.radicle.garden", "seed.radicle.xyz"] as const;
 
 const seedNamed = (host: string): Server => ({ who: `The Radicle seed ${host}`, host });
-export const notUnderstood = (what: string, { who, host }: Server) => new RepoSourceError({ code: "invalid_response", host }, `${who} sent ${what} in a form this version does not understand.`);
 
 export type SeedCommit = RepoCommit & { body: string | null; sent: SentCommit };
 

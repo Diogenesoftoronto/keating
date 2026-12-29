@@ -31,7 +31,7 @@ function session(providerId: "tavus" | "openai-realtime" | "gemini-live"): LiveS
 		embeddedSurface: providerId === "tavus" ? {
 			kind: "tavus",
 			url: "https://tavus.daily.co/c_test?t=meeting-token",
-			title: "KeatingBot interactive video conversation",
+			title: "Keating Bot interactive video conversation",
 		} : null,
 		handleEmbeddedEvent() {},
 		audioBlocked: false,
@@ -71,7 +71,7 @@ describe("live visual input controls", () => {
 		expect(html).not.toContain('aria-label="Add an image"');
 		expect(html).not.toContain('aria-label="Turn your camera on"');
 		expect(html).not.toContain('aria-label="Share your screen"');
-		expect(html).not.toContain('aria-label="KeatingBot video"');
+		expect(html).not.toContain('aria-label="Keating Bot video"');
 	});
 	test("GPT Realtime offers a still image without camera or screen controls", () => {
 		const html = renderToStaticMarkup(<LiveConversation session={session("openai-realtime")} />);
@@ -90,7 +90,7 @@ describe("live visual input controls", () => {
 
 	test("Tavus renders a native Daily PAL surface with Keating controls and no iframe", () => {
 		const html = renderToStaticMarkup(<LiveConversation session={session("tavus")} />);
-		expect(html).toContain('aria-label="KeatingBot video"');
+		expect(html).toContain('aria-label="Keating Bot video"');
 		expect(html).toContain('aria-label="Your camera preview"');
 		expect(html).not.toContain("<iframe");
 		expect(html).toContain('aria-label="Mute your microphone"');

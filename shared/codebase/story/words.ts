@@ -25,3 +25,11 @@ export function span(length: number, isRound = false): string {
   const years = days / 365.25;
   return isRound || Math.abs(years - Math.round(years)) < 0.17 ? counted(Math.round(years), "year") : `${counted(Math.floor(years), "year")} and ${counted(Math.max(1, Math.min(11, Math.round((years % 1) * 12))), "month")}`;
 }
+
+const MONTHS = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"];
+/** "October 2026", in UTC and the same wherever it is worked out. */
+export const monthOf = (time: number) => `${MONTHS[new Date(time).getUTCMonth()]} ${new Date(time).getUTCFullYear()}`;
+/** "5 October 2026". */
+export const dayOf = (time: number) => `${new Date(time).getUTCDate()} ${monthOf(time)}`;
+/** How often: "once", "twice", "five times". */
+export const times = (count: number) => count === 1 ? "once" : count === 2 ? "twice" : `${inWords(count)} times`;

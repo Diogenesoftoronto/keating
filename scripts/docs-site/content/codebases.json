@@ -1,0 +1,568 @@
+[
+  {
+    "slug": "learn-a-codebase",
+    "title": "Learn a codebase",
+    "group": "Codebases",
+    "description": "Open a public repository, find your way on its map, and ask about the lines in front of you.",
+    "sections": [
+      {
+        "heading": "Open a repository",
+        "paragraphs": [
+          "Choose Codebases in the menu, paste the address of a public repository and select Open. You can read, take the course and answer questions without an account.",
+          "Keating finds the files, reads them, and works out what each one defines and how they connect. The first time takes a few seconds, longer for a large repository. After that it opens from this device."
+        ],
+        "bullets": [
+          "GitHub: github.com/owner/name, or only owner/name.",
+          "Tangled: tangled.org/handle/name.",
+          "Radicle: the repository's id, which begins with rad:z.",
+          "A link to a folder opens only that folder. That helps when a repository is very large.",
+          "A link to a file opens the file, at its lines if the link names some. A link to a commit, a pull request or a patch opens a review of that change."
+        ],
+        "code": "https://chat.keating.help/code/github.com/pallets/flask",
+        "language": "Or put chat.keating.help/code/ in front of the address",
+        "screenshots": [
+          {
+            "src": "/assets/screenshots/codebase-open.png",
+            "alt": "The Codebases page: a field for a repository's address with an Open button, and under Carry on a card each for Flask and micrograd.",
+            "caption": "What you opened before waits under Carry on, with your place in it. Flask and micrograd are real public repositories; the learner in these pictures is made up.",
+            "width": 1200,
+            "height": 560
+          }
+        ]
+      },
+      {
+        "heading": "What the tabs are for",
+        "paragraphs": [
+          "A repository opens on Overview. Go through the tabs in any order: nothing has to be finished before something else opens."
+        ],
+        "bullets": [
+          "Overview says what the project is, why it exists, how it got here and who makes it.",
+          "Course has lessons made from this code, and a checkpoint for each unit.",
+          "Map shows the parts, and which of them use each other.",
+          "Files has every file that was read, with a note beside it.",
+          "Practice asks six questions at a time. Each is settled by lines that you can open afterwards.",
+          "Changes shows newer commits, and reviews any one change with you."
+        ],
+        "links": [
+          {
+            "label": "Take the course",
+            "href": "/codebase-course/"
+          },
+          {
+            "label": "Find out who made it, and why",
+            "href": "/codebase-story/"
+          },
+          {
+            "label": "Review a change",
+            "href": "/review-a-change/"
+          }
+        ]
+      },
+      {
+        "heading": "Find your way on the map",
+        "paragraphs": [
+          "Each box is a part of the code, and the small drawing in it shows what is inside. Press a box to go in, and go on until you reach a file. The arrow at the top left leads back out, and so do the names beside it.",
+          "A box also says what its part is for. If the project's own documents or comments say so, you read their words. If nobody wrote it down, Keating names what the files define."
+        ],
+        "bullets": [
+          "An arrow runs from a part to one that it uses. An orange arrow with two heads joins parts that use each other, directly or in a circle. Press an arrow to see the lines behind it.",
+          "A box with a dashed edge has nothing in it that you opened. A solid edge means that you read or answered some of it. A green box means that you read every place in it that the course goes to, and that your latest answers were right.",
+          "The course, above the map, shows where the lessons go.",
+          "Name the parts takes the names off the boxes, and you put them back.",
+          "What is changing makes a part darker the more often it was edited. You see this choice once Keating has read the repository's history."
+        ],
+        "screenshots": [
+          {
+            "src": "/assets/screenshots/codebase-map.png",
+            "alt": "The map of Flask's src/flask folder. Boxes for files such as app.py, ctx.py and globals.py are joined by arrows, and a note about the folder stands on the right.",
+            "caption": "Inside src/flask. The note on the right says how far this learner is and offers questions about the part.",
+            "width": 1280,
+            "height": 860
+          }
+        ]
+      },
+      {
+        "heading": "Read a file and pick lines",
+        "paragraphs": [
+          "The note beside a file says what the file is part of, what it defines, what it uses and what uses it. If Keating found its tests, they are there too. The foot of the file list says how many files were left out, and why."
+        ],
+        "bullets": [
+          "Press a name in the code to see what it refers to, and to go there.",
+          "Press a line number to pick that line. Hold Shift and press another to pick everything between them, or drag across the text. On a touch screen, tap the first line and then the last.",
+          "With lines picked, choose Ask about these, or Copy link to send somebody to the same place.",
+          "Press / to find a file, a function or class by its name, or any text in the code."
+        ]
+      },
+      {
+        "heading": "Ask why it is there",
+        "paragraphs": [
+          "Code shows what it does. It rarely shows why. In the note beside a file, choose Why is this file here?, or pick some lines and ask the same about them. Keating looks for what people wrote in the commits, pull requests and issues behind the code, and quotes it with the name and the date.",
+          "If nobody wrote down a reason, it says so. This works for repositories on GitHub, and takes one or two of the 60 questions that GitHub answers in an hour."
+        ]
+      },
+      {
+        "heading": "Ask Keating about what you see",
+        "paragraphs": [
+          "Ask opens a conversation beside the code. Keating reads the code before it answers and links what it says to the lines, so that you can check it. If it points at lines that are not there, the reference is marked: check that claim yourself.",
+          "Guide me answers and then asks you to use the answer. Just answer leaves the question out.",
+          "For this you need a Not Organic account, or a key of your own for OpenAI, Google or Inception."
+        ],
+        "screenshots": [
+          {
+            "src": "/assets/screenshots/codebase-ask.png",
+            "alt": "Seven lines of Flask's ctx.py are picked in the code. The Ask Keating panel beside it quotes them in its message box, above the choice between Guide me and Just answer.",
+            "caption": "Lines that you pick go along with your question.",
+            "width": 1280,
+            "height": 820
+          }
+        ],
+        "links": [
+          {
+            "label": "Set up a model",
+            "href": "/choose-a-model/"
+          }
+        ]
+      },
+      {
+        "heading": "What is read, and what stays on your device",
+        "bullets": [
+          "Keating opens public repositories only. Your browser asks GitHub, Tangled or Radicle for the files itself. They do not pass through a Keating server.",
+          "It reads at most 1,500 files, the most important first. It leaves out generated files, lock files, libraries that were copied in, images, and files over 300 KB.",
+          "The copy of the code, your answers and your place in the course are kept in this browser. They are not part of your account, and you do not find them on another device.",
+          "The twelve repositories that you opened last keep their code here. An older one is fetched again when you open it, and your answers are still there.",
+          "When you ask Keating, your question and the code it looks up go to the model that you chose.",
+          "The bin on a card under Carry on removes the copy of the code. What you read and answered stays, and is there if you open the repository again."
+        ],
+        "links": [
+          {
+            "label": "Read about privacy and your data",
+            "href": "/privacy-and-data/"
+          }
+        ]
+      },
+      {
+        "heading": "When a repository does not open",
+        "bullets": [
+          "No public repository there: check the spelling. A private repository cannot be opened here.",
+          "That link points at nothing: the branch, commit or file that the link names is not in the repository.",
+          "GitHub's hourly limit is used up: GitHub answers 60 questions an hour for everyone on your network together. Keating says when to try again. What you opened before still opens.",
+          "Too big to open whole: choose one of the folders that Keating offers.",
+          "GitHub could not be reached: check your connection. What you opened before also works offline."
+        ]
+      }
+    ]
+  },
+  {
+    "slug": "codebase-course",
+    "title": "Take the course in a codebase",
+    "group": "Codebases",
+    "description": "Learn a project in short lessons made from its own code, and see which parts you can explain without help.",
+    "sections": [
+      {
+        "heading": "Start it, or go on where you were",
+        "paragraphs": [
+          "Open a repository and choose Course. Keating makes the course from the code itself, so it is about the version that you opened. The card at the top always holds the one thing to do next, and one button to do it.",
+          "Each unit says what you will be able to do when you finish it. They come in this order, but you can open any of them at any time."
+        ],
+        "bullets": [
+          "Find your way around: what the project is for, its main parts, and which file to open.",
+          "Follow one call from start to end, or one run if the project is a program.",
+          "Inside a part: a unit for each of the parts that matter most.",
+          "How it is tested: which tests watch over a piece of code, and what would make them fail.",
+          "Make a change: what one real change did, and then a change that you plan yourself.",
+          "A small project has fewer units. If there is too little code to ask fair questions about, there is no course, and you can still read the files and ask Keating."
+        ],
+        "screenshots": [
+          {
+            "src": "/assets/screenshots/codebase-course.png",
+            "alt": "The course of Flask in seven units. The card at the top asks whether the first unit is still there, two days after it was shown. Below it, each unit says what you will be able to do.",
+            "caption": "Two days ago this learner showed the first unit. Before anything new, the course asks what stayed.",
+            "width": 1280,
+            "height": 900
+          }
+        ]
+      },
+      {
+        "heading": "What a lesson asks of you",
+        "paragraphs": [
+          "A lesson takes ten minutes or less and has a handful of steps. In some you read lines that Keating picked, with a note about why they matter. In the others you do something with the code. Afterwards you see the lines that settle the answer, and you can open them."
+        ],
+        "bullets": [
+          "Follow the calls: at each step a name is missing. Say where the program goes next.",
+          "Put it back together: the lines of a function are out of order.",
+          "Wire it up: draw which part uses which.",
+          "Find the bug: one line was changed. Point at it.",
+          "What would this touch? Choose the files that have to change along with one function.",
+          "Try it: run a function of the project in your browser, repair a copy with one mistake in it, and say what the real one gives back. This works for JavaScript and TypeScript functions that can run on their own.",
+          "Say it back: explain a piece of code in your own words, then hold your text against the points of a full answer. If you have set up a model that checks replies, it reads your text as well, and the page says so.",
+          "Keep the names: turn over a few cards. If you keep them, they join your flashcards and come back when they are due."
+        ],
+        "screenshots": [
+          {
+            "src": "/assets/screenshots/codebase-step.png",
+            "alt": "A step called Follow the calls. Five calls lead from Flask.wsgi_app to Flask.async_to_sync, each with its line number and the comment that the authors wrote.",
+            "caption": "After you answer, each call comes with its line and with what the authors wrote about it.",
+            "width": 1280,
+            "height": 800
+          }
+        ],
+        "links": [
+          {
+            "label": "Review flashcards",
+            "href": "/sessions-and-review/"
+          },
+          {
+            "label": "Set up a model that checks replies",
+            "href": "/judgement-model/"
+          }
+        ]
+      },
+      {
+        "heading": "What counts as having shown something",
+        "paragraphs": [
+          "The course keeps apart what you looked at and what you did without help. Seeing something is not the same as knowing it, so only a checkpoint decides whether a unit is shown."
+        ],
+        "bullets": [
+          "Reading a file or watching a film counts for nothing. They are there to help you.",
+          "Answers in a lesson are practice. They are never held against you, and never counted for you.",
+          "An answer given while the code, the map or a conversation with Keating is open counts as answered with help. So does an answer that you give again soon after seeing it.",
+          "Shown means that you passed the unit's checkpoint without help.",
+          "Shown, and still known later means that you passed another one at least twelve hours after you last worked on the unit."
+        ]
+      },
+      {
+        "heading": "Take a checkpoint",
+        "paragraphs": [
+          "A checkpoint usually has five questions that are new to you. Four right answers pass it. Some are about code that the lessons did not open. They come one at a time, you cannot go back, and Keating says nothing about an answer until the last one is in. If you leave in the middle, your place is kept.",
+          "If you open the code or ask Keating in between, the checkpoint becomes practice. You can finish it to see what to work on, but it does not show the unit.",
+          "You do not have to take the lessons first. If you know a part already, choose Take its checkpoint now."
+        ],
+        "screenshots": [
+          {
+            "src": "/assets/screenshots/codebase-checkpoint.png",
+            "alt": "The results of a checkpoint: Shown, 4 of 5 right. The missed question is open and names three files, each with the line that settles it.",
+            "caption": "Every question comes back with its answer. The one that was missed is open, with the lines that settle it.",
+            "width": 1280,
+            "height": 800
+          }
+        ]
+      },
+      {
+        "heading": "When a checkpoint does not go well",
+        "paragraphs": [
+          "The unit stays not shown yet, and nothing is lost. Keating names the lessons that opened the code you missed. The next checkpoint asks different questions, and you can take it at once. When you have seen them all, the first ones come back after twelve hours."
+        ],
+        "links": [
+          {
+            "label": "Find help with a lesson",
+            "href": "/troubleshooting/"
+          }
+        ]
+      },
+      {
+        "heading": "Come back to it",
+        "paragraphs": [
+          "A unit that you have shown is asked again after twelve hours or more, before the course goes on to anything new. Doing one of its steps again starts the twelve hours over. The last unit is not asked again, because planning a change uses everything before it.",
+          "When you bring in newer commits, your progress stays. Places that changed since you read them are marked, so that you know which to read again."
+        ],
+        "links": [
+          {
+            "label": "Open a repository and read its code",
+            "href": "/learn-a-codebase/"
+          }
+        ]
+      }
+    ]
+  },
+  {
+    "slug": "codebase-story",
+    "title": "Find out who made it, and why",
+    "group": "Codebases",
+    "description": "See how a project came to be the way it is, who makes it, and what they were trying to solve, in their own words.",
+    "sections": [
+      {
+        "heading": "Read how it got here",
+        "paragraphs": [
+          "Open a repository and stay on Overview. It begins with what the project is and, if its makers wrote it down, why it exists. Below that, Keating tells its history from the commits, releases, issues and pull requests.",
+          "On the drawing, time runs from left to right. The history is divided into chapters. A stream gets wide where much was changed, and a dot marks a turning point."
+        ],
+        "bullets": [
+          "Point at a month to read what happened in it. On a touch screen, tap it.",
+          "Choose a part of the code to follow only that part through time.",
+          "Watch it grow plays the history from the beginning.",
+          "The same as numbers gives you a table in place of the drawing."
+        ],
+        "screenshots": [
+          {
+            "src": "/assets/screenshots/codebase-history.png",
+            "alt": "The history of Flask from 2010 to 2026 as one stream with five chapters. Dots mark turning points, and bars below show which parts were changed most since October 2025.",
+            "caption": "Sixteen years of Flask. Below the stream are the parts that were changed most in the last months.",
+            "width": 1280,
+            "height": 640
+          }
+        ]
+      },
+      {
+        "heading": "When the history is read",
+        "paragraphs": [
+          "Keating asks the site that holds the repository, from your browser. For GitHub this takes ten of the 60 questions that GitHub answers in an hour. If too few are left, Keating waits and says until when. Choose Read its history to read it anyway."
+        ],
+        "bullets": [
+          "This works for GitHub and Radicle. The history of a repository on Tangled cannot be read yet.",
+          "A large project has more history than can be read this way. Under the last chapter it says what the story was read from, and What is missing says what was left out.",
+          "What was read is kept in this browser with the repository."
+        ]
+      },
+      {
+        "heading": "Open a turning point",
+        "paragraphs": [
+          "A turning point is a decision, a release, a rewrite, something that broke, or something that was taken back. Choose one to see what people wrote about it at the time."
+        ],
+        "bullets": [
+          "The problem: what was wrong, in the words of whoever noticed.",
+          "Why it was done, and what was turned down.",
+          "What it changed: the parts and files, which you can open.",
+          "Who raised it, who made it, who reviewed it, and who else took part.",
+          "Walk through the change shows it step by step. Read the original opens the page where it was discussed."
+        ],
+        "screenshots": [
+          {
+            "src": "/assets/screenshots/codebase-moment.png",
+            "alt": "A turning point called Read the configuration before anything listens. It quotes the problem, the reason and an idea that was turned down, each with a name, a source and a date.",
+            "caption": "The project and the people in this picture are invented. In a real repository, each quote links to the place where it was written.",
+            "width": 1280,
+            "height": 740
+          }
+        ],
+        "links": [
+          {
+            "label": "Review a change",
+            "href": "/review-a-change/"
+          }
+        ]
+      },
+      {
+        "heading": "Tell people's words from a guess",
+        "paragraphs": [
+          "Words in quotation marks were written by people. Below them you find the name, the source and the date. Keating does not change them.",
+          "Often nobody wrote down why something was done. Then the page says what the change itself suggests, and marks it as Keating's guess. Treat a guess as a guess: the people who made the change may have had another reason."
+        ]
+      },
+      {
+        "heading": "See who makes it",
+        "paragraphs": [
+          "Who makes it lists the people in the order they came. It says what each of them does, such as looking after the project or reviewing changes, and which parts they know. It does not count or rank anyone's work.",
+          "People who were there before and have not been active for a while have a list of their own. AI coding agents and automated accounts are named apart from people."
+        ],
+        "screenshots": [
+          {
+            "src": "/assets/screenshots/codebase-people.png",
+            "alt": "Two people with what they do and since when, a list of who worked on it before, one AI coding agent and one automated account. Below, what is being worked on now.",
+            "caption": "These people are invented too. In a real project, the names lead to the profiles that the people chose to show.",
+            "width": 1280,
+            "height": 800
+          }
+        ]
+      },
+      {
+        "heading": "See where it is going",
+        "bullets": [
+          "What is happening now: the work of the last months, the reason for it, and which parts are busy, being mended or settled.",
+          "What comes next: what the makers say they plan, in their own words, and what people ask them for most.",
+          "What it rests on: papers, standards and articles that the code refers to, with the lines that do.",
+          "Joining in: the project's guide for newcomers, how decisions are made, who looks after what, and tasks that are good to begin with.",
+          "A section is missing if there is nothing to put in it."
+        ]
+      },
+      {
+        "heading": "Ask about the reasons",
+        "paragraphs": [
+          "On Overview, choose Ask. You can ask why the project exists, which decisions shaped it, or what its makers are working on now. Keating looks it up in the history and quotes what it finds.",
+          "Some chapters have Check yourself on this chapter: one question about a reason, answered by what people wrote.",
+          "To ask the same about a single file or a few lines, use the note beside the code."
+        ],
+        "links": [
+          {
+            "label": "Ask why it is there",
+            "href": "/learn-a-codebase/#section-ask-why-it-is-there"
+          }
+        ]
+      }
+    ]
+  },
+  {
+    "slug": "review-a-change",
+    "title": "Review a change before you merge it",
+    "group": "Codebases",
+    "description": "Read what a pull request, a patch or a commit was for, walk through what it did, and check that you understood it.",
+    "sections": [
+      {
+        "heading": "Open the change",
+        "paragraphs": [
+          "You can review an open pull request before it is merged, and any change that was merged long ago. The repository has to be public."
+        ],
+        "bullets": [
+          "Paste the link of the pull request, patch or commit into the field on the Codebases page and choose Open.",
+          "Or open the repository, choose Changes, and use Review one change. There a pull request number or a commit id is enough.",
+          "Or choose one of the 20 latest commits, which are listed below it."
+        ],
+        "code": "https://chat.keating.help/code/github.com/pallets/flask/pull/5928",
+        "language": "Or put chat.keating.help/code/ in front of the address"
+      },
+      {
+        "heading": "Read why before what",
+        "paragraphs": [
+          "A review begins with the reason, in the words of the people involved: the problem as somebody reported it, what the author says about the change, and ideas that were turned down. Each quote has a name, a source and a date. What the change did to the code comes after that.",
+          "If it says that nobody wrote down why this was done, you have found your first question for the author."
+        ],
+        "screenshots": [
+          {
+            "src": "/assets/screenshots/codebase-review.png",
+            "alt": "A review of pull request 47. It quotes the problem from an issue, then the pull request, the commit message and an idea that was turned down, and only then says what the change did.",
+            "caption": "This project and its people are invented. The reasons come first, each with a link to where it was written.",
+            "width": 1280,
+            "height": 850
+          }
+        ]
+      },
+      {
+        "heading": "Walk through it, one step at a time",
+        "paragraphs": [
+          "Walk through it takes the change apart into steps. It begins with what matters most to the rest of the code, such as a function that now takes one more argument. In the middle you see the lines before and after. The note beside them says what is different and why that matters: who calls this code, and whether those places were changed too."
+        ],
+        "bullets": [
+          "Check yourself asks one question about the step. The answer is settled by the code.",
+          "Whole file shows the lines in their place.",
+          "Ask about this takes the lines to Keating and asks what the step could break.",
+          "Watch it as a film plays the steps one after another."
+        ],
+        "screenshots": [
+          {
+            "src": "/assets/screenshots/codebase-review-step.png",
+            "alt": "Step 1 of 5: parse takes one more argument. The old lines are red with a minus sign, the new ones green with a plus sign. The note says that loadConfig calls parse on line 15 and was changed too.",
+            "caption": "Each step shows the lines before and after, says what follows from them, and asks a question.",
+            "width": 1280,
+            "height": 720
+          }
+        ],
+        "links": [
+          {
+            "label": "Watch films about code",
+            "href": "/code-films/"
+          }
+        ]
+      },
+      {
+        "heading": "Test yourself before you approve",
+        "paragraphs": [
+          "At the last step, choose Test yourself on it. The questions are about what this change did: what a function takes now, which places had to follow, which lines came and went. If you miss one, the lines that settle it are a good place to read again.",
+          "Right answers show that you read the change. They do not show that the change is a good one."
+        ]
+      },
+      {
+        "heading": "What a review leaves to you",
+        "bullets": [
+          "Keating does not run the code or its tests, and it does not say whether to merge.",
+          "It does not read lock files, generated code, images or very large files. The first page says which files it left out, or how many.",
+          "It compares what the two versions say. It cannot know what the author had in mind and did not write down.",
+          "On Tangled and Radicle a review quotes the author of the change, but not the issue behind it."
+        ]
+      },
+      {
+        "heading": "Keep up with a project",
+        "paragraphs": [
+          "In a repository that you opened before, choose Changes and then Check for newer commits. If there are any, you can walk through everything that happened in between, like one change. The latest five of these stay under Since you first opened it.",
+          "What you knew that this changed lists the places you read and the questions you answered whose code is different now. Choose Ask me those again to answer them for the new code."
+        ],
+        "links": [
+          {
+            "label": "Find out who made it, and why",
+            "href": "/codebase-story/"
+          }
+        ]
+      }
+    ]
+  },
+  {
+    "slug": "code-films",
+    "title": "Watch films about code, or make one",
+    "group": "Codebases",
+    "description": "See code explained in a short film with captions, and turn a film into a video to keep or share.",
+    "sections": [
+      {
+        "heading": "Find a film",
+        "paragraphs": [
+          "A film takes about two minutes. It shows where a piece of code lives, how the parts connect, and then the lines themselves, which light up as they are talked about. Films from a repository are made from its code when you ask for them, without a model."
+        ],
+        "bullets": [
+          "In a course, open a unit and choose Watch the code first.",
+          "In a review of a change, choose Watch it. In the steps of a change, it is Watch it as a film.",
+          "In a chat, ask Keating for a film. This one is written by the model that you chat with."
+        ],
+        "screenshots": [
+          {
+            "src": "/assets/screenshots/code-film.png",
+            "alt": "A film about Flask, paused at its fifth scene. Line 1023 of app.py is lit, a caption repeats what is said, and the list of chapters stands below.",
+            "caption": "While a film plays, On screen names the lines. Choose them to read the code in its file.",
+            "width": 681,
+            "height": 750
+          }
+        ]
+      },
+      {
+        "heading": "Use the player",
+        "bullets": [
+          "Chapters takes you to a scene. Transcript has every word, and choosing a heading there plays from it.",
+          "CC hides or shows the captions. On a small screen they stand below the picture.",
+          "A film is silent at first. If your device has a voice for its language, Read aloud lets it speak. The words are not sent anywhere for this.",
+          "Keys: Space plays and pauses, the arrows left and right move 5 seconds, J and L move 10. P and N change the chapter, C shows captions, M turns the voice on and F fills the screen.",
+          "If you asked your device for less motion, things fade in place and nothing travels across the picture."
+        ]
+      },
+      {
+        "heading": "Ask for a film in a chat",
+        "paragraphs": [
+          "Paste some code into a chat, or attach a file, and ask: Make a short film that shows how this works. Say what you want to understand, and Keating chooses the lines to show and what to say about them. The film plays in the chat.",
+          "It is also kept under Materials, where you can find it with Animation. Open it there and choose Download to get it as a file."
+        ]
+      },
+      {
+        "heading": "Turn a film into a video",
+        "paragraphs": [
+          "The file that you downloaded is the film as data. With Keating on your computer, one command makes a page that plays without a connection, and a video of it."
+        ],
+        "bullets": [
+          "Add --no-render if the page is enough. It is ready in seconds. A video takes some minutes, and needs Chrome, ffmpeg and Node.js on your computer.",
+          "Add --voice to have it read aloud in the video. This uses a paid service, fal.ai, with a key of your own. The words are sent there, the code is not.",
+          "The result is in the folder .keating/outputs/explainers. The command says where.",
+          "You can write such a file yourself. The developer guide describes it."
+        ],
+        "code": "keating explain keating-film-how-it-works.json",
+        "language": "In the folder of the downloaded film",
+        "links": [
+          {
+            "label": "Install Keating",
+            "href": "/install-keating/"
+          },
+          {
+            "label": "Write a film yourself",
+            "href": "https://github.com/Diogenesoftoronto/keating/blob/main/docs/code-explainers.md"
+          }
+        ]
+      },
+      {
+        "heading": "What a film can tell you",
+        "paragraphs": [
+          "In a repository, the lines in a film are the lines in the files, and the words come from the code and its comments. In a chat, a model wrote the words, and they can be wrong. Compare what it says with the lines on the screen.",
+          "A film gives you a picture to start from. It says nothing about what you know, so Keating never counts watching. The lessons and questions ask you to use what you saw."
+        ],
+        "links": [
+          {
+            "label": "Take the course in a codebase",
+            "href": "/codebase-course/"
+          }
+        ]
+      }
+    ]
+  }
+]

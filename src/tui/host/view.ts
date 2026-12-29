@@ -16,7 +16,7 @@ import { headerSpans, placeName, sessionTitle, statusSpans } from "../chrome.js"
 import { type VimInputAction, type VimState, editorModeLabel } from "../editor-mode.js";
 import { isAside, type HomeFacts } from "../home.js";
 import { tuiOnboardingPages } from "../onboarding.js";
-import { sidePanelFits, sidePanelWidth, tuiPage, type TuiPage } from "../page.js";
+import { COMPOSER_ROWS, sidePanelFits, sidePanelWidth, tuiPage, type TuiPage } from "../page.js";
 import type { TuiPromptRecovery } from "../prompt-recovery.js";
 import { NO_MODEL, type TranscriptEntry } from "../view-model.js";
 import type { TuiFocusArea } from "./interaction.js";
@@ -25,7 +25,7 @@ import { dispatchInteraction, type HostState } from "./state.js";
 import { chromeText, type TuiTheme } from "./theme.js";
 import { applyVimEdit } from "./vim-edit.js";
 
-/** The composer surface flows use; the real `InputRenderable` satisfies it. */
+/** The composer surface flows use; the real `GrowingInput` satisfies it. */
 export interface HostComposer {
   value: string;
   focus(): void;
@@ -161,13 +161,13 @@ export function createHostView(deps: HostViewDeps): HostView {
   let hintsShown = "";
   const idleStatus = () => {
     if (state.starting && state.heldActivity === null && !atHome()) return hintsShown = statusLine("Starting the tutor… · :p commands");
-    const actions = state.activeUiControls.length;
+    const actions = state.activeUiControls.filter(({ aside }) => !aside).length;
     return hintsShown = statusLine([
       ...(promptRecovery.draft === null ? [] : ["^R retry"]),
       ...(state.activeUiDocument && actions > 0 ? [`^U ${actions} action${actions === 1 ? "" : "s"}`] : []),
       ...(homeHasKeys() ? ["↑/↓ choose", "↵ open"] : []),
       // A colon only calls a command while there is nothing in front of it.
-      ...(input.value === "" ? [":p commands", ":m model", ":s sessions", ...(atHome() ? [] : [":n new"])] : ["↵ ask", "@ attach a file", "^P commands"]),
+      ...(input.value === "" ? [":p commands", ":m model", ":s sessions", ...(atHome() ? [] : [":n new"])] : ["↵ ask", "^J new line", "@ attach a file", "^P commands"]),
       "^B panel",
     ].join(" · "));
   };
@@ -291,8 +291,6 @@ export function createHostView(deps: HostViewDeps): HostView {
   const paintTranscript = () => {
     if (repaint !== null) clearTimeout(repaint);
     repaint = null;
-    // The tutor may still be talking while the terminal is being put back.
-    if (renderer.isDestroyed) return;
     const wasAtHome = home.visible;
     transcript.reconcile(state.entries, state.streaming, layout.columns);
     refreshSidebarActivity();
@@ -341,6 +339,11 @@ export function createHostView(deps: HostViewDeps): HostView {
   };
 
   // --- layout --------------------------------------------------------------------------------
+  /** Celebrations play down to the composer's upper edge, wherever a long question has pushed it. */
+  const fitCelebration = () => {
+    celebration.height = layout.rows + layout.rest + 1 - Math.max(0, composer.height - COMPOSER_ROWS);
+  };
+  composer.on("resize", fitCelebration);
   const updateResponsiveLayout = () => {
     const { terminalWidth: width, terminalHeight: height } = renderer;
     const showSidebar = sidePanelFits(width, height) && state.sidebarExpanded;
@@ -357,7 +360,8 @@ export function createHostView(deps: HostViewDeps): HostView {
     header.marginBottom = Math.max(0, layout.header - 1);
     composer.marginTop = layout.rest;
     celebration.top = layout.margin + layout.header;
-    celebration.height = layout.rows + layout.rest + 1;
+    fitCelebration();
+    input.rows = layout.lines;
     home.setPage(layout);
     renderOnboarding();
     renderTranscript();

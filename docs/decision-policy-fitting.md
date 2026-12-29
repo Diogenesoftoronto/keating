@@ -12,6 +12,8 @@ The targets answer different questions:
 | Retention | Correct recall of the selected card after the stated delay | Exponential retention estimate |
 | Urgency | Lapse risk for a currently due deck | Due/overdue queue ordering |
 
+These rules are kept as they were at the first comparison, because verifying a saved fit rebuilds them. Later changes to the apps' own rules, such as how a card review counts, do not reach them.
+
 The source scenarios already fit Keating's harness. Existing tutor-quality labels remain tutor-quality labels; the policy dataset adds a Jev judgement for each of the three targets. It retains each exact request, raw probability, concrete model version and response. Probabilities stay continuous during fitting.
 
 ## Reproduce the dataset

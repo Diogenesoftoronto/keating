@@ -2,7 +2,7 @@
 import { beforeAll, describe, expect, test } from "bun:test";
 import fc from "fast-check";
 import { buildCodebaseIndex } from "../shared/codebase/build.js";
-import { courseChange, gradeChange, worthPredicting } from "../shared/codebase/course.js";
+import { buildCourse, courseChange, courseLessons, findCourseChange, gradeChange, validateCodebaseCourse, withChange, worthPredicting } from "../shared/codebase/course.js";
 import { createMemorySource, type RepoChange, type RepoDiffFile } from "../shared/codebase/source.js";
 import type { CodebaseIndex } from "../shared/codebase/types.js";
 import { NOTES } from "./fixtures/codebase/notes-repository.js";
@@ -65,5 +65,40 @@ describe("a commit as a question", () => {
       for (const { path, touched } of question.files) { expect(code()).toContain(path); expect(touched).toBe(change.files.some((file) => file.path === path)); }
       for (const { path } of change.files) if (code().includes(path)) expect(paths).toContain(path);
     }));
+  });
+});
+
+describe("a change found in the past of a repository", () => {
+  const past = (...changes: RepoChange[]) => {
+    const opened: string[] = [];
+    return {
+      opened,
+      listCommits: async () => changes.map(({ to, title }) => ({ sha: to, subject: title, author: null, date: null })),
+      readChange: async ({ commit: sha }: { commit: string }) => { opened.push(sha); return changes.find(({ to }) => to === sha)!; },
+    };
+  };
+  const [large, small, older] = [commit("Write the ranking anew", [touch("src/search/rank.ts", 900)], { to: "1".repeat(40) }), commit("Rank newer notes first", [touch("src/search/rank.ts")], { to: "2".repeat(40) }), commit("Read a word at a time", [touch("src/search/words.ts")], { to: "3".repeat(40) })];
+
+  test("is the newest that can be asked about, and no older one is opened", async () => {
+    const source = past(commit("Bump yaml", [touch("package.json")], { to: "0".repeat(40) }), large, small, older);
+    const found = await findCourseChange(index, source);
+    expect(found?.change).toBe(small);
+    expect(found?.question).toEqual(courseChange(index, small)!);
+    expect(source.opened).toEqual([large.to, small.to]);
+    expect(await findCourseChange(index, past(large))).toBeUndefined();
+  });
+
+  test("takes the place that a course keeps for one, and none that is taken", () => {
+    const course = buildCourse(index, new Map(Object.entries(NOTES)));
+    const places = (one: typeof course) => courseLessons(one).flatMap(({ lesson }) => lesson.activities).flatMap((activity) => activity.kind === "change" ? [activity.change] : []);
+    expect(places(course)).toEqual([null]);
+    const [first, second] = [courseChange(index, small)!, courseChange(index, older)!];
+    const filled = withChange(course, first);
+    expect(places(filled)).toEqual([first]);
+    expect(places(withChange(filled, second))).toEqual([first]);
+    expect(validateCodebaseCourse(filled)).toBe(true);
+    // Nothing else is different, and the course that was given is as it was.
+    expect(places(course)).toEqual([null]);
+    expect(filled.units.map(({ checkpoint }) => checkpoint)).toEqual(course.units.map(({ checkpoint }) => checkpoint));
   });
 });

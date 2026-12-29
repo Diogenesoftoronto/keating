@@ -1,0 +1,38 @@
+{
+  "about": "What a program started by Keating finds in its environment. `workspace`: a learner's command gets only the names in `inherited` from the app's own environment, and then what the request adds in `extra`. `server`: the local web server; `includes` must be there, whatever else a shell passes on.",
+  "inherited": ["PATH", "HOME", "USERPROFILE", "USER", "LOGNAME", "SHELL", "TMPDIR", "TMP", "TEMP", "SystemRoot", "SYSTEMROOT", "COMSPEC", "PATHEXT", "LANG", "LC_ALL", "TERM"],
+  "workspace": [
+    { "parent": { "PATH": "/usr/bin", "HOME": "/home/learner", "LANG": "C", "OPENAI_API_KEY": "secret", "KEATING_USER_SECRET": "secret", "LD_PRELOAD": "/tmp/x.so", "NODE_OPTIONS": "--require x", "DBUS_SESSION_BUS_ADDRESS": "unix:path=/x" }, "result": { "PATH": "/usr/bin", "HOME": "/home/learner", "LANG": "C" } },
+    { "parent": { "PATH": "/usr/bin", "TERM": "" }, "extra": null, "result": { "PATH": "/usr/bin", "TERM": "" } },
+    { "parent": { "PATH": "/usr/bin" }, "extra": { "PATH": "/opt/tool", "GREETING": "hello", "_x9": "" }, "result": { "PATH": "/opt/tool", "GREETING": "hello", "_x9": "" } },
+    { "parent": {}, "extra": { "$fields": [64, "NAME_", "v"] }, "count": 64 },
+    { "parent": {}, "extra": { "$fields": [65, "NAME_", "v"] }, "error": "Too many environment entries." },
+    { "parent": {}, "extra": { "9LIVES": "x" }, "error": "Environment key is invalid." },
+    { "parent": {}, "extra": { "A=B": "x" }, "error": "Environment key is invalid." },
+    { "parent": {}, "extra": { "A-B": "x" }, "error": "Environment key is invalid." },
+    { "parent": {}, "extra": { "": "x" }, "error": "Environment key is invalid." },
+    { "parent": {}, "extra": { "$fields": [1, { "$repeat": ["A", 128] }, "x"] }, "error": "Environment key is invalid." },
+    { "parent": {}, "extra": { "A": "x\u0000y" }, "error": "Environment value is invalid or too large." },
+    { "parent": {}, "extra": { "A": { "$repeat": ["x", 8193] } }, "error": "Environment value is invalid or too large." },
+    { "parent": {}, "extra": { "A": 1 }, "error": "Environment value is invalid or too large." },
+    { "parent": {}, "extra": ["A=B"], "error": "Native payload must be an object." },
+    { "parent": {}, "extra": "A=B", "error": "Native payload must be an object." }
+  ],
+  "server": [
+    {
+      "parent": { "PATH": "/usr/bin" }, "data": "/data", "port": 43117,
+      "includes": {
+        "NITRO_HOST": "127.0.0.1", "NITRO_PORT": "43117",
+        "KEATING_COURSES_STORAGE_DIR": "/data/nitro/courses", "KEATING_COURSES_PEAR_STORAGE_DIR": "/data/nitro/courses-pear",
+        "NOTORGANIC_ENABLED": "true", "NOTORGANIC_ISSUER": "https://api.notorganic.info", "NOTORGANIC_MAX_COST_MICROUSD": "100000"
+      }
+    },
+    {
+      "parent": { "NOTORGANIC_ENABLED": "false", "NOTORGANIC_ISSUER": "http://127.0.0.1:9", "NOTORGANIC_MAX_COST_MICROUSD": "", "NITRO_HOST": "0.0.0.0", "NITRO_PORT": "80", "KEATING_COURSES_STORAGE_DIR": "/elsewhere" }, "data": "/data", "port": 1,
+      "includes": {
+        "NITRO_HOST": "127.0.0.1", "NITRO_PORT": "1", "KEATING_COURSES_STORAGE_DIR": "/data/nitro/courses",
+        "NOTORGANIC_ENABLED": "false", "NOTORGANIC_ISSUER": "http://127.0.0.1:9", "NOTORGANIC_MAX_COST_MICROUSD": ""
+      }
+    }
+  ]
+}

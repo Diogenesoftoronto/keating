@@ -55,7 +55,7 @@ describe("QuestionCard", () => {
 
 	test("slider and dropdown use the question as their label", () => {
 		expect(card(base({ type: "slider", correctAnswer: "5", min: 0, max: 10, options: undefined }), "5", false)).toContain('type="range"');
-		expect(card(base({ type: "dropdown" }), "", false)).toContain("Select an answer...");
+		expect(card(base({ type: "dropdown" }), "", false)).toContain("Select an answer…");
 	});
 });
 

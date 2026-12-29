@@ -1,10 +1,12 @@
 import { useEffect, useId, useRef, useState } from "react";
 import type { ExplainActivity } from "../../../../../shared/codebase/index.js";
 import { Button, Loading, TextArea } from "../../../design-system/kit";
-import { reviewAccount, type AccountReview } from "../../../keating/codebase/course-judge";
+import { reviewAccount } from "../../../keating/codebase/course-judge";
 import { evidenceNow, NO_HELP } from "../../../keating/codebase/course-progress";
+import type { BrowserQuestionJudgement } from "../../../keating/judgement/browser-grading";
+import { creditOf } from "../../../keating/self-paced/marking";
 import { CodeSpans } from "../../lesson/CodeSpans";
-import { QuestionJudgementReviewView } from "../../QuestionJudgementReview";
+import { JudgeNote } from "../../self-paced/JudgeNote";
 import { CodeProse } from "../CodeProse";
 import { useDesk } from "../desk";
 import { WrittenWords } from "../WrittenWords";
@@ -28,7 +30,7 @@ export function ExplainStep({ unit, activity, next }: StepProps<ExplainActivity>
 	const [words, setWords] = useState("");
 	const [phase, setPhase] = useState<"writing" | "comparing" | "done">(before ? "done" : "writing");
 	const [covered, setCovered] = useState<ReadonlySet<number>>(new Set());
-	const [review, setReview] = useState<AccountReview | "asking" | undefined>();
+	const [review, setReview] = useState<BrowserQuestionJudgement | "asking" | undefined>();
 	const [help, setHelp] = useState(NO_HELP);
 	const compare = useRef<HTMLElement>(null);
 	const asking = useRef<AbortController>(undefined);
@@ -47,7 +49,7 @@ export function ExplainStep({ unit, activity, next }: StepProps<ExplainActivity>
 		reviewAccount(activity, words.trim(), controller.signal).then(setReview, () => { if (!controller.signal.aborted) setReview(undefined); });
 	};
 	const finish = () => {
-		const judged = typeof review === "object" ? review.credit : undefined;
+		const judged = typeof review === "object" ? creditOf(review) : undefined;
 		const credit = judged ?? covered.size / activity.points.length;
 		settle({ credit, words: words.trim() || "I don't know", by: judged === undefined ? "learner" : "model", kind: judged === undefined ? "assisted" : evidenceNow(unit, before, help, Date.now()) });
 		asking.current?.abort();
@@ -69,7 +71,7 @@ export function ExplainStep({ unit, activity, next }: StepProps<ExplainActivity>
 		</> : <>
 			{words && <blockquote className="cc-said">{words}</blockquote>}
 			{review === "asking" && <Loading size="inline" label="A model is reading your answer" />}
-			{typeof review === "object" && <div className="cc-review"><QuestionJudgementReviewView checks={[review.check]} /></div>}
+			{typeof review === "object" && <JudgeNote judgement={review} answer={words} />}
 			<section ref={compare} tabIndex={-1} className="cc-compare"><h4>{phase === "comparing" && words ? "What a full answer says. Tick what yours said too." : "What a full answer says"}</h4>{points}</section>
 			<div className="cb-actions">{phase === "comparing" ? <Button variant="primary" glyph="right" onClick={finish}>{next.label}</Button> : <Button variant="primary" glyph="right" onClick={next.run}>{next.label}</Button>}
 				{phase === "done" && <Button variant="ghost" glyph="undo" onClick={() => { setWords(""); setCovered(new Set()); setReview(undefined); setPhase("writing"); }}>Say it again</Button>}

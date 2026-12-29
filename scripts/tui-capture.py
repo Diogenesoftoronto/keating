@@ -24,6 +24,7 @@ A scenario is JSON:
         {"until": "Ask Keating"},          wait for text on screen
         {"strip": "intro", "frames": 8, "every": 0.12},
         {"type": "What is Raft?"}, {"key": "enter"},
+        {"paste": "Two lines\\nat once"},
         {"settle": 0.8},                   wait for the output to go quiet
         {"mark": "answer"}
       ]
@@ -401,6 +402,9 @@ def play(session: Session, steps: list[dict]) -> None:
             for char in step["type"]:
                 session.write(char)
                 session.run_for(float(step.get("delay", 0.02)))
+        elif "paste" in step:
+            session.write(f"\x1b[200~{step['paste']}\x1b[201~")
+            session.run_for(float(step.get("delay", 0.15)))
         elif "key" in step or "keys" in step:
             for name in step.get("keys") or [step["key"]]:
                 session.write(key_bytes(name))

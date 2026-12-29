@@ -156,8 +156,19 @@
 	/* The line below already says what he is trying on, and the row of shelves shows what he flies with. */
 	.workshop-floor[data-trying="true"]::before, .workshop-flight { display: none; }
 	.workshop-note { grid-area: note; border-top: 1px solid var(--line); }
-	/* The card is as tall as he is, and scrolls. */
-	.workshop-side > .workshop-card { grid-area: card; contain: size; overflow: auto; border: 0; border-left: 1px solid var(--line); border-radius: 0; }
+	/* The card is as tall as he is, and scrolls. A shade along its foot says there is more to read, until the last line covers it. */
+	.workshop-side > .workshop-card {
+		grid-area: card;
+		contain: size;
+		overflow: auto;
+		border: 0;
+		border-left: 1px solid var(--line);
+		border-radius: 0;
+		background:
+			linear-gradient(transparent, var(--card) 65%) bottom / 100% 1.3rem no-repeat local,
+			linear-gradient(transparent, color-mix(in srgb, var(--ink) 20%, transparent)) bottom / 100% .55rem no-repeat,
+			var(--card);
+	}
 	.workshop-side > .workshop-card > header > :first-child { display: none; }
 	.workshop-main :is(button, input) { scroll-margin-top: 13rem; }
 }
@@ -173,5 +184,6 @@
 	.workshop-shelves.k-tabs > button { flex: 0 0 3.1rem; }
 	.workshop-grid { grid-template-columns: repeat(auto-fill, minmax(4.4rem, 1fr)); }
 }
+@media (forced-colors: active) { .workshop-side > .workshop-card { background-image: none; } }
 /* On its side a phone has no height to spare for a bench that stays put. */
 @media (max-width: 860px) and (max-height: 520px) { .workshop-side { position: static; } }

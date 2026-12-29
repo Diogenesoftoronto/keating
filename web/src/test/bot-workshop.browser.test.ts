@@ -112,6 +112,13 @@ test("the bot dressed in the workshop is the one met everywhere else", async () 
 		expect(await tile("paint:gilded").evaluate((element: HTMLElement) => element === document.activeElement)).toBe(true);
 		expect((await brightness()).url).toBe(stock.url);
 
+		// The card scrolls where there is little room. Another piece still starts at its own name.
+		const card = page.getByRole("region", { name: "About this piece" });
+		await card.evaluate((element: HTMLElement) => { element.style.cssText = "height: 3rem; overflow: auto"; element.scrollTop = 20; });
+		await tile("paint:rose").click();
+		await card.getByRole("heading", { name: nameOf("paint:rose") }).waitFor();
+		expect(await card.evaluate((element: HTMLElement) => element.scrollTop)).toBe(0);
+
 		// One he owns goes on at once, here and everywhere else.
 		await tile("paint:ink").click();
 		const dark = await brightness(stock.url);
@@ -153,7 +160,8 @@ test("the bot dressed in the workshop is the one met everywhere else", async () 
 		expect(await page.evaluate(() => document.activeElement?.textContent)).toBe("Mystery crates");
 		const found = await open("uncommon");
 		await page.getByRole("button", { name: "See it in the workshop" }).click();
-		await page.getByRole("region", { name: "About this piece" }).getByRole("heading", { name: found.name }).waitFor();
+		await card.getByRole("heading", { name: found.name }).waitFor();
+		expect(await page.evaluate(() => document.activeElement?.className)).toBe("habit-content");
 		expect(await page.evaluate(() => (window as never as { cues: string[] }).cues)).toEqual(["kit.paint", "kit.paint", "kit.equip", "kit.crate.open.common", "kit.crate.open.uncommon"]);
 
 		// After a reload he is himself before storage has answered. With no worker to dress him, the page does it.

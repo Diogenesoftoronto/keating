@@ -27,9 +27,14 @@ function harness(document = lesson()) {
     hydrateEntries() {}, appendEntry(entry) { entries.push(entry.body); }, setStreaming() {}, setStatus() {},
     setHeaderState() {}, setEditorText() {}, setWidget() {}, setTitle() {},
     setUiDocument(_document, next) { controls = next; },
-    async presentSelect(_title, options) { events.push("answer-open"); return options[0]; },
+    async presentSelect(_title, options, message) {
+      events.push(message ? `reveal:${message}` : "answer-open");
+      return message ? undefined : options[0];
+    },
+    async presentChoices(_title, options) { events.push("answer-open"); return options; },
+    async presentCard() { return undefined; },
     async presentInput() { return "a"; }, async presentEditor() { events.push("answer-open"); return "answer"; },
-    async presentConfirm(_title, message) { events.push(`reveal:${message}`); return false; },
+    async presentConfirm() { return false; },
   };
   const host = new HostController({
     onEvent(next) { listener = next; },
@@ -77,6 +82,20 @@ test("practice presentation hides hints and explanations until an explicit track
   expect(h.events).toEqual(["touch", "hint:q", "reveal:Secret hint"]);
   expect(h.controls.some((control) => control.id === "quiz-estimate-quiz")).toBe(false);
   await staleEstimate.run(); expect(h.events).not.toContain("estimate");
+});
+
+test("from a hint the learner goes straight on to the quiz", async () => {
+  const h = harness(); h.activate();
+  const offered: string[][] = [];
+  h.surface.presentSelect = async (_title, options) => { offered.push(options); return options[0]; };
+  await h.run("quiz-hint-quiz-q");
+  expect(offered).toEqual([["Take the quiz"], ["a · A", "b · B"]]);
+  expect(h.actions).toMatchObject([{ type: "complete-quiz", score: 1 }]);
+});
+
+test("Enter on a ready quiz takes it; what is only about the quiz comes after", () => {
+  const h = harness(); h.activate();
+  expect(h.controls.map(({ id }) => id)).toEqual(["quiz-quiz", "quiz-estimate-quiz", "quiz-hint-quiz-q", "quiz-evidence-export"]);
 });
 
 test("explicit estimate precedes answer interaction and collection follows durable delivery", async () => {
@@ -198,7 +217,7 @@ test("quiz evidence export survives the receiver replacing quiz with result call
 
 test("restoring a quiz source from a completed journal preserves export without quiz nodes", async () => {
   const h = harness(); h.restored = completedQuizCallout(); await h.host.initialize();
-  expect(h.controls.map((control) => control.id)).toEqual(["quiz-evidence-export"]);
+  expect(h.controls.map(({ id, aside }) => [id, aside])).toEqual([["quiz-evidence-export", true]]);
   await h.run("quiz-evidence-export"); expect(h.events).toContain("export:prediction-quiz");
 });
 

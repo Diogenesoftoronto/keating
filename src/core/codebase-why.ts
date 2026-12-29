@@ -23,6 +23,8 @@ export interface WhyAnswer {
   repository: string | null;
   /** The changes that wrote the lines and the one that a function came with, or all changes to the file. Newest first. */
   changes: AnsweredChange[];
+  /** The change that gave the file the name it has now. Null where it always had it, or where only a part of it was asked about. */
+  renamed: Pick<AnsweredChange, "commit" | "title" | "date"> | null;
   /** Lines nobody has committed yet. */
   uncommitted: LineRange[];
   /** Recorded sessions that these changes name and that are not on this computer. */
@@ -37,6 +39,8 @@ export interface AnsweredChange {
   date: string;
   /** Its page on the forge; null when it was not pushed. */
   url: string | null;
+  /** What the file was called after it. */
+  path: string;
   /** The lines it wrote, of which none may be left; null when the whole file was asked about. */
   lines: LineRange[] | null;
   /** The file came with it. */
@@ -145,7 +149,7 @@ export async function whyHere(cwd: string, place: string): Promise<WhyAnswer> {
   const kept = new Set(link ? (await repository.run(["rev-list", "HEAD", "--not", "--remotes"])).split("\n") : []);
   const commitUrl = (sha: string) => link && !kept.has(sha) ? link({ commit: sha }) : null;
 
-  const { commits, wrote, cameWith = null } = lines ? await behindLines(repository, path, lines, declared, commitUrl) : await behindFile(repository, path, commitUrl);
+  const { commits, wrote, cameWith = null, renamed } = lines ? await behindLines(repository, path, lines, declared, commitUrl) : await behindFile(repository, path, commitUrl);
   const { sessions, missing } = await readRequests(repository, commits);
   const changes = commits.map((commit) => whyChange(commit, { sessions }, wrote.get(commit.sha)?.path ?? path));
   const told: ToldChange[] = lines ? tellApart(changes) : tellOnce(changes).map((change) => ({ change }));
@@ -153,6 +157,7 @@ export async function whyHere(cwd: string, place: string): Promise<WhyAnswer> {
     path, lines: asked, declares: declared ? { name: fullName(declared), cameWith } : null, commit: head!, repository: link && link(),
     // Only GitHub numbers its pull requests and issues in commit messages the way they are read here.
     changes: told.map((one) => answered(one, wrote.get(one.change.commit.sha), lines !== null, home?.forge === "github" ? link!() : null)),
+    renamed: renamed ? { commit: renamed.sha, title: readMessage(renamed.message).title, date: renamed.date } : null,
     uncommitted: wrote.get(null)?.lines ?? [], missingRecords: missing,
   };
 }
@@ -163,6 +168,8 @@ interface Behind {
   wrote: Map<string | null, BlamedChange>;
   /** The one among them that a declaration came with. */
   cameWith?: string | null;
+  /** The one that gave the file its present name. */
+  renamed?: HistoryCommit | undefined;
 }
 
 async function behindLines(repository: GitRepository, path: string, lines: LineRange, declared: Declared | undefined, commitUrl: (sha: string) => string | null): Promise<Behind> {
@@ -192,14 +199,14 @@ async function behindFile(repository: GitRepository, path: string, commitUrl: (s
   const wrote = new Map(all.map(({ sha, files }) => [sha, { commit: sha, lines: [], path: files?.[0]?.path ?? path, isFirst: sha === first?.sha }]));
   // The rest of what a commit changed was not read, and nothing may be guessed from a part of it. For the first one it is worth reading.
   const commits = all.map(({ files: _, ...commit }) => commit);
-  return { commits: [...commits.slice(0, -1), ...first ? await readCommits(repository, [first.sha], commitUrl) : []], wrote };
+  return { commits: [...commits.slice(0, -1), ...first ? await readCommits(repository, [first.sha], commitUrl) : []], wrote, renamed: all.find(({ files }) => files?.[0]?.previousPath) };
 }
 
 function answered({ change, askedWith }: ToldChange, wrote: BlamedChange | undefined, hasLines: boolean, gitHub: string | null): AnsweredChange {
-  const { commit, title, turnedDown, reasons, also, isBare } = change;
+  const { commit, title, path, turnedDown, reasons, also, isBare } = change;
   const { pull, closes } = readMessage(commit.message);
   return {
-    commit: commit.sha, title, author: commit.author, date: commit.date, url: commit.url ?? null,
+    commit: commit.sha, title, author: commit.author, date: commit.date, url: commit.url ?? null, path: path!,
     lines: hasLines ? wrote?.lines ?? [] : null, isFirst: wrote?.isFirst ?? false, hasReason: isTold(change), isBare,
     said: whatWasSaid(change).map(({ label, quotes, source }) => ({ label, kind: source.kind, source: source.title, by: source.by, date: source.date, quotes: quotes.map(asShown) })),
     turnedDown: turnedDown.map(asShown), guess: reasons.find(({ basis }) => basis === "inferred")?.text ?? null,
@@ -247,12 +254,14 @@ export function setIn(text: string, indent: string, width: number): string[] {
   });
 }
 
-function tellChange({ commit, title, author, date, lines, isBare, hasReason, said, turnedDown, guess, askedWith, also, links }: AnsweredChange, { width, strong }: Telling): string {
+/** `path` is what the file is called now, for a change that tells where something began: the file can have had another name then. */
+function tellChange({ commit, title, author, date, path: then, lines, isBare, hasReason, said, turnedDown, guess, askedWith, also, links }: AnsweredChange, { width, strong }: Telling, path = then): string {
   const wrapped = (text: string) => setIn(text, "  ", width);
   const quoted = (label: string, quotes: readonly string[]) => [`  ${label}:`, ...quotes.flatMap((quote) => setIn(quote, "    ", width))];
   return [
     ...setIn(title, "", width).map(strong),
     ...wrapped(`${seven(commit)}, ${author}, ${day(date)}${lines?.length ? `, ${spans(lines)}` : ""}`),
+    ...(then !== path ? wrapped(`The file was called ${then} then.`) : []),
     // A request has no name on it: the record does not say who typed it, only to whom.
     ...said.flatMap(({ label, kind, source, date: on, quotes }) => quoted(kind === "session" ? `${label} (${source.replace(/^Asked of /, "")}${on ? `, ${day(on)}` : ""})` : label, quotes)),
     ...(turnedDown.length ? quoted("What was turned down", turnedDown) : []),
@@ -282,7 +291,7 @@ function tellSome(changes: readonly AnsweredChange[], telling: Telling): string[
 }
 
 /** The answer in words, for a terminal. */
-export function tellWhy({ path, lines, declares, changes, uncommitted, missingRecords }: WhyAnswer, { width = 80, isWhole = false, strong = (text) => text }: Partial<Telling> = {}): string {
+export function tellWhy({ path, lines, declares, changes, renamed, uncommitted, missingRecords }: WhyAnswer, { width = 80, isWhole = false, strong = (text) => text }: Partial<Telling> = {}): string {
   const telling = { width, isWhole, strong };
   const parts: string[] = [];
   if (lines) {
@@ -291,7 +300,7 @@ export function tellWhy({ path, lines, declares, changes, uncommitted, missingRe
     // A function is older than most of its lines, so it begins with the change that brought it.
     const at = changes.findIndex(({ commit }) => commit === declares?.cameWith);
     if (at < 0) parts.push(...tell("", changes));
-    else parts.push(...tell("Why it is here:", [{ ...changes[at]!, lines: null }]), ...tell("Why it changed since:", changes.slice(0, at)), ...tell("Some of its lines are older than that:", changes.slice(at + 1)));
+    else parts.push(strong("Why it is here:"), tellChange({ ...changes[at]!, lines: null }, telling, path), ...tell("Why it changed since:", changes.slice(0, at)), ...tell("Some of its lines are older than that:", changes.slice(at + 1)));
     if (uncommitted.length) parts.push(`${capital(spans(uncommitted))} ${uncommitted.length === 1 && uncommitted[0]!.startLine === uncommitted[0]!.endLine ? "is" : "are"} not committed yet.`);
   } else {
     const first = changes.find(({ isFirst }) => isFirst);
@@ -299,7 +308,8 @@ export function tellWhy({ path, lines, declares, changes, uncommitted, missingRe
     // One that is told with its request is not in the list, and happened all the same.
     const times = changes.reduce((sum, { also }) => sum + also.length, since.length);
     const often = times === 1 ? "once" : `${times} times`;
-    parts.push(strong(path), ...first ? [strong("Why it is here:"), tellChange(first, telling)] : [],
+    parts.push(strong(path), ...first ? [strong("Why it is here:"), tellChange(first, telling, path)] : [],
+      ...renamed ? [setIn(`It got the name it has now on ${day(renamed.date)}: ${renamed.title}`, "", width).join("\n")] : [],
       since.length ? strong(`Why it changed since, ${often}:`) : times ? `It changed ${often} since, for the same request.` : "It has not changed since.", ...tellSome(since, telling));
   }
   if (missingRecords.length) {
