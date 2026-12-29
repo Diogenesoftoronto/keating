@@ -1,0 +1,141 @@
+[
+  {
+    "slug": "learn-a-codebase",
+    "title": "Learn a codebase",
+    "group": "Codebases",
+    "description": "Open a public repository, find your way on its map, and ask about the lines in front of you.",
+    "sections": [
+      {
+        "heading": "Open a repository",
+        "paragraphs": [
+          "Choose Codebases in the menu, paste the address of a public repository and select Open. You can read, take the course and answer questions without an account.",
+          "Keating finds the files, reads them, and works out what each one defines and how they connect. The first time takes a few seconds, longer for a large repository. After that it opens from this device."
+        ],
+        "bullets": [
+          "GitHub: github.com/owner/name, or only owner/name.",
+          "Tangled: tangled.org/handle/name.",
+          "Radicle: the repository's id, which begins with rad:z.",
+          "A link to a folder opens only that folder. That helps when a repository is very large.",
+          "A link to a file opens the file, at its lines if the link names some. A link to a commit, a pull request or a patch opens a review of that change."
+        ],
+        "code": "https://chat.keating.help/code/github.com/pallets/flask",
+        "language": "Or put chat.keating.help/code/ in front of the address",
+        "screenshots": [
+          {
+            "src": "/assets/screenshots/codebase-open.png",
+            "alt": "The Codebases page: a field for a repository's address with an Open button, and under Carry on a card each for Flask and micrograd.",
+            "caption": "What you opened before waits under Carry on, with your place in it. Flask and micrograd are real public repositories; the learner in these pictures is made up.",
+            "width": 1200,
+            "height": 560
+          }
+        ]
+      },
+      {
+        "heading": "What the tabs are for",
+        "paragraphs": [
+          "A repository opens on Overview. Go through the tabs in any order: nothing has to be finished before something else opens."
+        ],
+        "bullets": [
+          "Overview says what the project is, why it exists, how it got here and who makes it.",
+          "Course has lessons made from this code, and a checkpoint for each unit.",
+          "Map shows the parts, and which of them use each other.",
+          "Files has every file that was read, with a note beside it.",
+          "Practice asks six questions at a time. Each is settled by lines that you can open afterwards.",
+          "Changes shows newer commits, and reviews any one change with you."
+        ]
+      },
+      {
+        "heading": "Find your way on the map",
+        "paragraphs": [
+          "Each box is a part of the code, and the small drawing in it shows what is inside. Press a box to go in, and go on until you reach a file. The arrow at the top left leads back out, and so do the names beside it.",
+          "A box also says what its part is for. If the project's own documents or comments say so, you read their words. If nobody wrote it down, Keating names what the files define."
+        ],
+        "bullets": [
+          "An arrow runs from a part to one that it uses. An orange arrow with two heads joins parts that use each other, directly or in a circle. Press an arrow to see the lines behind it.",
+          "A box with a dashed edge has nothing in it that you opened. A solid edge means that you read or answered some of it. A green box means that you read every place in it that the course goes to, and that your latest answers were right.",
+          "The course, above the map, shows where the lessons go.",
+          "Name the parts takes the names off the boxes, and you put them back.",
+          "What is changing makes a part darker the more often it was edited. You see this choice once Keating has read the repository's history."
+        ],
+        "screenshots": [
+          {
+            "src": "/assets/screenshots/codebase-map.png",
+            "alt": "The map of Flask's src/flask folder. Boxes for files such as app.py, ctx.py and globals.py are joined by arrows, and a note about the folder stands on the right.",
+            "caption": "Inside src/flask. The note on the right says how far this learner is and offers questions about the part.",
+            "width": 1280,
+            "height": 860
+          }
+        ]
+      },
+      {
+        "heading": "Read a file and pick lines",
+        "paragraphs": [
+          "The note beside a file says what the file is part of, what it defines, what it uses and what uses it. If Keating found its tests, they are there too. The foot of the file list says how many files were left out, and why."
+        ],
+        "bullets": [
+          "Press a name in the code to see what it refers to, and to go there.",
+          "Press a line number to pick that line. Hold Shift and press another to pick everything between them, or drag across the text. On a touch screen, tap the first line and then the last.",
+          "With lines picked, choose Ask about these, or Copy link to send somebody to the same place.",
+          "Press / to find a file, a function or class by its name, or any text in the code."
+        ]
+      },
+      {
+        "heading": "Ask why it is there",
+        "paragraphs": [
+          "Code shows what it does. It rarely shows why. In the note beside a file, choose Why is this file here?, or pick some lines and ask the same about them. Keating looks for what people wrote in the commits, pull requests and issues behind the code, and quotes it with the name and the date.",
+          "If nobody wrote down a reason, it says so. This works for repositories on GitHub, and takes one or two of the 60 questions that GitHub answers in an hour."
+        ]
+      },
+      {
+        "heading": "Ask Keating about what you see",
+        "paragraphs": [
+          "Ask opens a conversation beside the code. Keating reads the code before it answers and links what it says to the lines, so that you can check it. If it points at lines that are not there, the reference is marked: check that claim yourself.",
+          "Guide me answers and then asks you to use the answer. Just answer leaves the question out.",
+          "For this you need a Not Organic account, or a key of your own for OpenAI, Google or Inception."
+        ],
+        "screenshots": [
+          {
+            "src": "/assets/screenshots/codebase-ask.png",
+            "alt": "Seven lines of Flask's ctx.py are picked in the code. The Ask Keating panel beside it quotes them in its message box, above the choice between Guide me and Just answer.",
+            "caption": "Lines that you pick go along with your question.",
+            "width": 1280,
+            "height": 820
+          }
+        ],
+        "links": [
+          {
+            "label": "Set up a model",
+            "href": "/choose-a-model/"
+          }
+        ]
+      },
+      {
+        "heading": "What is read, and what stays on your device",
+        "bullets": [
+          "Keating opens public repositories only. Your browser asks GitHub, Tangled or Radicle for the files itself. They do not pass through a Keating server.",
+          "It reads at most 1,500 files, the most important first. It leaves out generated files, lock files, libraries that were copied in, images, and files over 300 KB.",
+          "The copy of the code, your answers and your place in the course are kept in this browser. They are not part of your account, and you do not find them on another device.",
+          "The twelve repositories that you opened last keep their code here. An older one is fetched again when you open it, and your answers are still there.",
+          "When you ask Keating, your question and the code it looks up go to the model that you chose.",
+          "The bin on a card under Carry on removes the copy of the code. What you read and answered stays, and is there if you open the repository again."
+        ],
+        "links": [
+          {
+            "label": "Read about privacy and your data",
+            "href": "/privacy-and-data/"
+          }
+        ]
+      },
+      {
+        "heading": "When a repository does not open",
+        "bullets": [
+          "No public repository there: check the spelling. A private repository cannot be opened here.",
+          "That link points at nothing: the branch, commit or file that the link names is not in the repository.",
+          "GitHub's hourly limit is used up: GitHub answers 60 questions an hour for everyone on your network together. Keating says when to try again. What you opened before still opens.",
+          "Too big to open whole: choose one of the folders that Keating offers.",
+          "GitHub could not be reached: check your connection. What you opened before also works offline."
+        ]
+      }
+    ]
+  }
+]
