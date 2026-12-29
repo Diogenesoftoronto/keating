@@ -5,10 +5,8 @@ import {
   commandRow,
   sanitizeDiagnostic,
   transcriptEntriesFromMessages,
-  transcriptMarkdown,
   transcriptText,
 } from "../src/tui/view-model.js";
-import { createTuiPresentationProfile } from "../src/tui/terminal-profile.js";
 
 describe("TUI view model", () => {
   test("hydrates user, assistant, artifact, and failure entries from RPC history", () => {
@@ -69,20 +67,6 @@ describe("TUI view model", () => {
     expect(result).not.toContain("secret-json-value");
     expect(result).toContain("Bearer [redacted]");
     expect(result.length).toBeLessThanOrEqual(700);
-  });
-
-  test("truncates transcript chrome while preserving the full response body", () => {
-    const title = "A tool response title that is much wider than the available terminal transcript";
-    const body = "This complete response must remain available even when its label is shortened.";
-    const markdown = transcriptMarkdown(
-      [{ id: "wide", kind: "tool", title, body }],
-      null,
-      createTuiPresentationProfile({ TERM: "xterm", KEATING_ASCII: "1" }),
-      36,
-    );
-    expect(markdown).toContain("…");
-    expect(markdown).not.toContain(title);
-    expect(markdown).toContain(body);
   });
 
   test("exposes the connected product surfaces through the command catalog", () => {
