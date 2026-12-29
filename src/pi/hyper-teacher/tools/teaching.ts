@@ -1,7 +1,7 @@
 import { wrapTextWithAnsi } from "@earendil-works/pi-tui";
 import { randomUUID } from "node:crypto";
 import { relative } from "node:path";
-import { mathQuestionCredit } from "../../../../packages/learner-contracts/src/index.js";
+import { mathQuestionCredit, objectiveCredit, type UiAction, type UiDocument } from "../../../../packages/learner-contracts/src/index.js";
 import {
   animateTopicArtifact,
   mapTopicArtifact,
@@ -13,12 +13,31 @@ import { cliQuizRecordPath, saveCliQuizSubmission, saveCliQuizProposal, loadCliQ
 import { generateQuiz, quizToMarkdown, quizAnswerKeyToMarkdown, type Quiz, type AuthoredQuestion } from "../../../core/quiz.js";
 import { learnerStatePath } from "../../../core/paths.js";
 import { recordQuizResult, updateLearnerState } from "../../../core/learner-state.js";
+import { resolveTopic } from "../../../core/topics.js";
 import { renderQuizCard, AnswerFormComponent, type AnswerFormQuestion } from "../tui-components.js";
 import { keatingToolMaker, artifactPreviewRenderer, getCwd, pendingQuizResults } from "./shared.js";
 
 async function persistQuizResult(topicSlug: string, correct: number, total: number): Promise<void> {
   if (total <= 0) return;
   await updateLearnerState(learnerStatePath(getCwd()), (state) => recordQuizResult(state, topicSlug, correct, total));
+}
+
+/**
+ * A quiz the tutor drew in the terminal interface is finished there, without the
+ * `quiz` tool. Answers only the tutor can judge stay out of the score.
+ */
+export async function recordTerminalQuiz(cwd: string, action: UiAction, document: UiDocument): Promise<void> {
+  if (action.type !== "complete-quiz") return;
+  const quiz = document.nodes.find((node) => node.id === action.nodeId);
+  if (quiz?.type !== "quiz") return;
+  const credits = action.answers.flatMap((response) => {
+    const question = quiz.questions.find((candidate) => candidate.id === response.questionId);
+    return (question && objectiveCredit(question, response.answer)) ?? [];
+  });
+  if (!credits.length) return;
+  const points = credits.reduce((sum, credit) => sum + credit, 0);
+  await updateLearnerState(learnerStatePath(cwd), (state) =>
+    recordQuizResult(state, resolveTopic(quiz.title).slug, points, credits.length, action.resultId));
 }
 
 function withGradingNotice(card: ReturnType<typeof renderQuizCard>, details: { grading?: CliGradingReceipt; review?: unknown; pendingIds?: readonly string[] }) {
