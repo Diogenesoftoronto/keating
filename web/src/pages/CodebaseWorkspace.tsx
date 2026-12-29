@@ -3,6 +3,7 @@ import { useLocation, useNavigate, useParams, useSearch } from "@tanstack/react-
 import type { ChangeWalkthrough, RepoRef } from "../../../shared/codebase/index.js";
 import { AskPanel } from "../components/codebase/AskPanel";
 import { MapPanes } from "../components/codebase/atlas/MapPanes";
+import { ChangeFilm } from "../components/codebase/ChangeFilm";
 import { ChangeCode, ChangeNote, ChangeRail, StillTrue } from "../components/codebase/ChangeReview";
 import { ChangesView } from "../components/codebase/ChangesView";
 import { CodeReader } from "../components/codebase/CodeReader";
@@ -46,6 +47,7 @@ function Workspace({ codebase, link, search, state }: { codebase: SavedCodebase;
 	const [picked, setPicked] = useState<CodeRange>();
 	const [round, setRound] = useState<PracticeRound>();
 	const [seen, setSeen] = useState<ReadonlySet<string>>(new Set());
+	const [watching, setWatching] = useState(false);
 	const [finding, setFinding] = useState(false);
 	const [asking, setAsking] = useState<{ open: boolean; request?: AskRequest; count: number }>({ open: false, count: 0 });
 	const narrow = useMediaQuery(NARROW);
@@ -117,7 +119,7 @@ function Workspace({ codebase, link, search, state }: { codebase: SavedCodebase;
 		<CodeReader path={path} focus={focus} request={requestKey} marks={marks} lead={lead} picked={picked} onPicked={setPicked} />;
 	const walkthrough: ChangeWalkthrough | undefined = search.change ? codebase.documents.updates.find((entry) => entry.to.startsWith(search.change!)) : undefined;
 	const step = walkthrough ? Math.max(0, walkthrough.steps.findIndex((entry) => entry.id === search.stop)) : 0;
-	const openStep = (next: ChangeWalkthrough, position: number) => { setSeen((known) => new Set([...known, ...(walkthrough ? [walkthrough.steps[step]!.id] : [])])); go({ view: "changes", change: next.to, stop: next.steps[position]?.id }); };
+	const openStep = (next: ChangeWalkthrough, position: number, watched = false) => { setWatching(watched); setSeen((known) => new Set([...known, ...(walkthrough ? [walkthrough.steps[step]!.id] : [])])); go({ view: "changes", change: next.to, stop: next.steps[position]?.id }, watched && watching); };
 
 	const body = (): Omit<ComponentProps<typeof Panes>, "view"> => {
 		if (view === "tour") {
@@ -139,11 +141,11 @@ function Workspace({ codebase, link, search, state }: { codebase: SavedCodebase;
 				: <PracticeStart module={search.module} onModule={(module) => go({ view, module }, true)} start={start} />, margin: beside };
 		}
 		if (walkthrough?.steps.length) return {
-			side: <ChangeRail walkthrough={walkthrough} current={step} seen={seen} open={(position) => openStep(walkthrough, position)} />, sideLabel: "Steps",
-			main: <ChangeCode step={walkthrough.steps[step]!} />,
-			margin: <><ChangeNote walkthrough={walkthrough} position={step} questions={questions.questions} open={(position) => openStep(walkthrough, position)} finish={{ label: "Back to changes", run: () => go({ view: "changes" }) }} />{step === walkthrough.steps.length - 1 && <StillTrue walkthrough={walkthrough} />}</>,
+			...(watching ? {} : { side: <ChangeRail walkthrough={walkthrough} current={step} seen={seen} open={(position) => openStep(walkthrough, position)} watch={() => setWatching(true)} />, sideLabel: "Steps" }),
+			main: watching ? <ChangeFilm walkthrough={walkthrough} position={step} opening="Here is what changed since you last looked." onStep={(position) => openStep(walkthrough, position, true)} leave={() => setWatching(false)} /> : <ChangeCode step={walkthrough.steps[step]!} />,
+			margin: <><ChangeNote walkthrough={walkthrough} position={step} questions={questions.questions} open={(position) => openStep(walkthrough, position)} watching={watching} finish={{ label: "Back to changes", run: () => go({ view: "changes" }) }} />{step === walkthrough.steps.length - 1 && <StillTrue walkthrough={walkthrough} />}</>,
 		};
-		return { main: <ChangesView codebase={codebase} updating={updating} update={update} openWalkthrough={(next) => openStep(next, 0)} openChange={(next) => void navigate({ to: "/code/$", params: { _splat: `${link.owner}/${link.repo}/${"pull" in next ? `pull/${next.pull}` : `commit/${next.commit}`}` } })} /> };
+		return { main: <ChangesView codebase={codebase} updating={updating} update={update} openWalkthrough={(next, watched) => openStep(next, 0, watched)} openChange={(next) => void navigate({ to: "/code/$", params: { _splat: `${link.owner}/${link.repo}/${"pull" in next ? `pull/${next.pull}` : `commit/${next.commit}`}` } })} /> };
 	};
 	const pickedFrom = view === "files" ? filePath : view === "map" ? partFile?.path : view === "tour" || view === "practice" ? wanted ?? stop?.path : undefined;
 	const looking = picked && pickedFrom ? { path: pickedFrom, ...picked } : undefined;

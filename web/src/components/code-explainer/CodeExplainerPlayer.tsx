@@ -17,6 +17,8 @@ export interface CodeExplainerPlayerProps {
 	audio?: string;
 	/** When every scene and word happens. Left out, or planned for another script, the film is paced by its words. */
 	timing?: ExplainerTiming;
+	/** Id of the chapter to open at, for someone coming back to the film. It opens at the beginning without one. */
+	startAt?: string;
 	/** Called when the film starts, and again whenever another chapter comes on screen: while it plays, after a jump, or when the learner picks one. */
 	onChapter?(chapter: FilmChapter): void;
 	className?: string;
