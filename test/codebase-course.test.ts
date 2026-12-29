@@ -12,9 +12,12 @@ import {
   type ArrangeActivity, type CheckedActivity, type CodeActivity, type CodebaseCourse, type CourseUnit, type TraceActivity,
 } from "../shared/codebase/course.js";
 import { seededRandom, shortHash } from "../shared/codebase/hash.js";
+import { buildQuestions } from "../shared/codebase/questions.js";
 import { createMemorySource } from "../shared/codebase/source.js";
+import { buildTour } from "../shared/codebase/tour.js";
 import type { CodebaseIndex, CodebaseTour, QuestionBank, TourStopKind } from "../shared/codebase/types.js";
 import { NOTES } from "./fixtures/codebase/notes-repository.js";
+import { RUNNABLE_NOTES } from "./fixtures/codebase/runnable-notes.js";
 
 const build = (files: Readonly<Record<string, string>>, name = "sample") => buildCodebaseIndex(createMemorySource({ files, name }));
 const kindsOf = (activities: readonly CodeActivity[]) => activities.map((one) => one.kind);
@@ -152,6 +155,15 @@ describe("a course for a small project", () => {
       expect(lesson.aim).toMatch(/^[A-Z].*\.$/);
       expect(unit.outcome).not.toMatch(/\.$|undefined|null/);
       expect(lesson.title).not.toMatch(/undefined|null/);
+    }
+  });
+
+  test("the lesson about one run begins with following it, whatever other units would like to ask", async () => {
+    const { index, files } = await build(RUNNABLE_NOTES, "jotter");
+    const tour = buildTour(index, files);
+    for (const seed of ["keating", "another", "third"]) {
+      const { units } = buildCourse(index, files, { tour, questions: buildQuestions(index, files, { tour }), seed });
+      expect(kindsOf(units.find((unit) => unit.kind === "path")!.lessons[0]!.activities)[0], seed).toBe("trace");
     }
   });
 
