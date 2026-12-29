@@ -359,9 +359,10 @@ function summaryOf({ commits, from, to, isRead, told, automatic, kinds, modules:
 }
 
 /** Who did their first work here in each stretch: those who stayed longest, in the order they came. */
-function bornIn({ people }: Material, bounds: ReadonlyArray<{ from: number; to: number }>): Someone[][] {
-  const makers = [...people.all].flatMap((one) => one.kind === "person" && one.began !== null ? [{ one, began: one.began, stayed: one.latest - one.began }] : []);
-  return bounds.map(({ from, to }, at) => makers.filter(({ began }) => (began >= from || at === 0) && (began < to || at === bounds.length - 1))
+function bornIn({ from: start, history, people }: Material, bounds: ReadonlyArray<{ from: number; to: number }>): Someone[][] {
+  // A wrong clock can put somebody before the first commit. In a record that begins in the middle, they came before it.
+  const makers = [...people.all].flatMap((one) => one.kind === "person" && one.began !== null && (one.began >= start || history.complete) ? [{ one, began: Math.max(start, one.began), stayed: one.latest - one.began }] : []);
+  return bounds.map(({ from, to }, at) => makers.filter(({ began }) => began >= from && (began < to || at === bounds.length - 1))
     .sort((a, b) => b.stayed - a.stayed || compareText(a.one.id, b.one.id)).slice(0, 8).filter(({ stayed }, position) => position < 3 || stayed > 60 * DAY)
     .sort((a, b) => a.began - b.began || compareText(a.one.id, b.one.id)).map(({ one }) => one));
 }

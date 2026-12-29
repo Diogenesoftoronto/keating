@@ -21,7 +21,7 @@ export function buildPulse(material: Material): StoryPulse {
     const step = stepOf(time);
     // A source that only counts leaves out merges, so they are left out of the whole record.
     if (!activity.length || commit.parents < 2) all[step]! += 1;
-    if (commit.files && commit.parents < 2) filesFrom = Math.min(filesFrom, step);
+    if (commit.files) filesFrom = Math.min(filesFrom, step);
     const touched = new Set<number>();
     const seen = new Set<string>();
     commit.files?.forEach(({ path }, file) => {
