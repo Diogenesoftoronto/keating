@@ -117,6 +117,8 @@ const EXCLUDE_PATTERNS = [
   // Chat attachments: pdf.js and a canvas in the page draw a PDF's first page, and
   // only the chat and share views read the attachment wrapper. The sandbox does neither.
   /^web\/src\/keating\/(?:pdf-attachment|attachment-text)\.ts$/,
+  // Sound plays in the page. The sandbox needs only the choices that ui-settings.ts stores.
+  /^web\/src\/keating\/sound\/(?!settings\.ts$)/,
 ];
 
 async function* walkDir(dir: string): AsyncGenerator<string> {
