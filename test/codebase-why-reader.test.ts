@@ -3,6 +3,7 @@ import { describe, expect, test } from "bun:test";
 import fc from "fast-check";
 import { createGitHubAsk, gitHubCommit, gitHubDiscussion } from "../shared/codebase/github-history.js";
 import { RepoSourceError } from "../shared/codebase/source.js";
+import { declaredAt } from "../shared/codebase/why/declaration.js";
 import { isTelling, matchLines, traceLines, type LineRange, type LineTrace, type Step } from "../shared/codebase/why/lines.js";
 import { createWhyReader, type FetchFile } from "../shared/codebase/why/reader.js";
 
@@ -123,6 +124,92 @@ describe("finding the change that wrote a line", () => {
     await expect(traceLines({ text, range: all, commits, read: async () => { stop.abort(reason); return "one line"; }, signal: stop.signal })).rejects.toBe(reason);
     await expect(traceLines({ text, range: all, commits, read: () => Promise.reject(new Error("offline")) })).rejects.toThrow("offline");
     expect(await traceLines({ text: "}\n\n}", range: { startLine: 1, endLine: 3 }, commits, read: async () => null })).toEqual({ changes: [], older: [], unsure: [] });
+  });
+});
+
+/* ── Declarations ────────────────────────────────────────────────────────── */
+
+describe("what some lines declare", () => {
+  const text = `import { find } from "./find.js";
+
+/** Opens a file. */
+export function open(path) {
+  const file = find(path);
+  return file;
+}
+
+export const LIMIT = 20;
+
+export class Shelf {
+  @cached
+  open(path) {
+    return open(path);
+  }
+  close() {
+    this.isOpen = false;
+  }
+}
+`;
+  const at = (startLine: number, endLine = startLine) => { const { name, parent } = declaredAt("shelf.ts", text, { startLine, endLine }) ?? {}; return parent ? `${parent}.${name}` : name; };
+
+  test("is the one declaration that they are, with the comment and the decorators above it", () => {
+    expect([at(4, 7), at(3, 7), at(3, 8), at(9), at(11, 19), at(12, 15), at(16, 18)]).toEqual(["open", "open", "open", "LIMIT", "Shelf", "Shelf.open", "Shelf.close"]);
+    // The first screen of a long class is still about that class.
+    expect(at(11, 16)).toBe("Shelf");
+  });
+
+  test("is nothing for other lines: one of them, two declarations, what stands above, or the middle", () => {
+    expect([at(4), at(4, 9), at(1, 7), at(3, 5), at(5, 6), at(10, 14), at(1), at(1, 20)]).toEqual(Array(8).fill(undefined));
+    expect(declaredAt("notes.txt", "one\ntwo", { startLine: 1, endLine: 2 })).toBeUndefined();
+  });
+
+  test("is recognised in an earlier version however it was written there, and in the right class", () => {
+    const open = declaredAt("shelf.ts", text, { startLine: 4, endLine: 7 })!;
+    expect(open.isIn("const open = (path, mode) => find(path, mode);")).toBe(true);
+    expect(open.isIn("// open(path) will come later\nexport const shut = () => {};")).toBe(false);
+    // Two things have this name, so a method cannot stand in for the function.
+    expect(open.isIn("class Shelf {\n  open(path) {\n    return path;\n  }\n}")).toBe(false);
+    const close = declaredAt("shelf.ts", text, { startLine: 16, endLine: 18 })!;
+    expect(close.isIn("class Rack {\n  close(force) {\n    this.isOpen = force;\n  }\n}")).toBe(true);
+    expect(close.isIn("")).toBe(false);
+  });
+});
+
+describe("finding the change a declaration came with", () => {
+  test("goes past every change that has rewritten it since", async () => {
+    const other = ["export function shut() {", "  stop();", "}"];
+    const { text, commits, read, all } = straight([
+      other, [...other, "function open(path) {", "  return find(path);", "}"], [...other, "export function open(path, mode) {", "  return find(path);", "}"], [...other, "export function open(path, mode) {", "  return find(path, mode);", "}"],
+    ]);
+    const range = { startLine: 4, endLine: 6 };
+    const declaration = declaredAt("shelf.ts", text, range);
+    const trace = await traceLines({ text, range, declaration, commits, read });
+    // None of what it came with is left.
+    expect(trace).toEqual({ changes: [{ commit: sha(4), lines: [{ startLine: 5, endLine: 5 }] }, { commit: sha(3), lines: [{ startLine: 4, endLine: 4 }] }], older: [], unsure: [], came: { commit: sha(2) } });
+    expect(await traceLines({ text, range: null, declaration, commits, read })).toEqual({ changes: [], older: [], unsure: [], came: { commit: sha(2) } });
+    expect((await traceLines({ text, range, declaration, commits: commits.slice(0, 1), read })).came).toBeNull();
+    expect((await traceLines({ text, range: { startLine: 1, endLine: 3 }, declaration: declaredAt("shelf.ts", text, { startLine: 1, endLine: 3 }), commits, read })).came).toEqual({ commit: sha(1), began: true });
+    expect(await traceLines({ text, range: all, commits, read })).not.toHaveProperty("came");
+  });
+
+  test("looks at few versions, whenever it came", async () => {
+    await fc.assert(fc.asyncProperty(fc.integer({ min: 1, max: 400 }), fc.nat(), async (count, seed) => {
+      const born = seed % count + 1;
+      const { text, commits, read, asked } = straight(Array.from({ length: count }, (_, at) => [`version ${at + 1}`, ...(at + 1 >= born ? ["here it is"] : [])]));
+      const { came } = await traceLines({ text, range: null, declaration: { isIn: (earlier) => earlier.includes("here it is") }, commits, read });
+      expect(came).toEqual({ commit: sha(born), ...(born === 1 ? { began: true } : {}) });
+      expect(asked.length).toBeLessThanOrEqual(18);
+    }), { numRuns: 200 });
+  });
+
+  test("is not given up when its lines alone take all the versions there are to spend", async () => {
+    // Every change adds one line to it, and it came after thirty others.
+    const versions = Array.from({ length: 300 }, (_, at) => at < 30 ? [`before(${at}, true)`] : ["here it is", ...Array.from({ length: at - 29 }, (_, line) => `call(${line}, true)`)]);
+    const { text, commits, read, asked, all } = straight(versions);
+    const trace = await traceLines({ text, range: all, declaration: { isIn: (earlier) => earlier.startsWith("here it is") }, commits, read });
+    expect(trace.came).toEqual({ commit: sha(31) });
+    expect(trace.unsure.length).toBeGreaterThan(0);
+    expect(asked.length).toBeLessThanOrEqual(80);
   });
 });
 

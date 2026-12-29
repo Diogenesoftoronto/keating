@@ -246,7 +246,7 @@ keating map <topic>
 keating animate <topic>
 keating verify <topic>
 keating explain <film.json> [--voice] [--no-render] # Narrated film about code; see code-explainers.md
-keating codebase why <file>[:<line>[-<line>]] [--all] [--json] # Why code is there, from git; see codebase-history.md
+keating codebase why <file>[:<name>|:<line>[-<line>]] [--all] [--json] # Why code is there, from git; see codebase-history.md
 
 # Evaluation & improvement
 keating bench [topic]           # Summarize retrospective learner evidence and missing measurements

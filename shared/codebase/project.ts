@@ -560,8 +560,8 @@ export function fullName(symbol: IndexedSymbol, language: string | null): string
   return `${parent}${language === "rust" || language === "cpp" || language === "php" || (language === "ruby" && !isCallable(symbol)) ? "::" : language === "ruby" ? "#" : "."}${name}`;
 }
 
-/** A function's parameters as its signature writes them; null when there is none, or it was cut. */
-export function parameterTexts({ name, signature }: IndexedSymbol): string[] | null {
+/** What stands between the brackets of a signature: where they are and each part as written. Null when there are none, or it was cut. */
+function partsOf({ name, signature }: IndexedSymbol): { open: number; end: number; parts: string[] } | null {
   if (!signature || signature.endsWith("…")) return null;
   const open = signature.indexOf("(", Math.max(0, signature.indexOf(name)));
   const end = open < 0 ? 0 : closing(signature, open) - 1;
@@ -574,7 +574,21 @@ export function parameterTexts({ name, signature }: IndexedSymbol): string[] | n
     if ((char === "," && depth === 0) || at === end) { parts.push(signature.slice(from, at).trim()); from = at + 1; } else if ("([{<".includes(char)) depth += 1;
     else if (")]}".includes(char) || (char === ">" && !/[=-]/.test(signature[at - 1]!))) depth -= 1;
   }
-  return parts.filter((part) => part && !/^(?:void|\*|\/|&?\s*(?:mut\s+)?self|cls|this)$/.test(part));
+  return { open, end, parts: parts.filter(Boolean) };
+}
+/** What stands among the parameters and is none that a call passes. */
+const SILENT = /^(?:void|\*|\/|&?\s*(?:mut\s+)?self|cls|this)$/;
+
+/** A function's parameters as its signature writes them; null when there is none, or it was cut. */
+export const parameterTexts = (symbol: IndexedSymbol): string[] | null => partsOf(symbol)?.parts.filter((part) => !SILENT.test(part)) ?? null;
+
+/** The signature with its parameters put down another way; null when it cannot be taken apart. */
+export function headWith(symbol: IndexedSymbol, rewrite: (texts: readonly string[]) => readonly string[]): string | null {
+  const found = partsOf(symbol);
+  if (!found || found.parts.some((part) => part === "*" || part === "/")) return null;
+  const { open, end, parts } = found;
+  const texts = [...parts.filter((part) => SILENT.test(part) && part !== "void"), ...rewrite(parts.filter((part) => !SILENT.test(part)))];
+  return `${symbol.signature!.slice(0, open + 1)}${texts.join(", ")}${symbol.signature!.slice(end)}`;
 }
 
 /** Names of a function's parameters by its signature; null when there is none, or it was cut or takes values apart. */

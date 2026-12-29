@@ -55,6 +55,19 @@ export async function roomInMemoryBank(
   return kept;
 }
 
+/**
+ * A saved bank and its recent reviews without anything quoted from these chats, or the same object when they hold none.
+ * The revision moves on, so a review that read the bank earlier cannot write those quotes back.
+ */
+export function forgetChats<T extends {
+  readonly revision: number; readonly bank: MemoryBank; readonly reviews: readonly { readonly decisions: readonly MemoryAdmissionDecision[] }[];
+}>(saved: T, sessionIds: readonly string[]): T {
+  const kept = (row: MemoryAdmissionDecision) => !sessionIds.includes(row.candidate.sessionId);
+  if (saved.bank.every(kept) && saved.reviews.every(review => review.decisions.every(kept))) return saved;
+  return { ...saved, revision: saved.revision + 1, bank: saved.bank.filter(kept),
+    reviews: saved.reviews.map(review => ({ ...review, decisions: review.decisions.filter(kept) })) };
+}
+
 /** Caller verifies the current original learner messages and calibration before an atomic write.
  * Historical consistency preserves prior receipts; it does not authorize new admission.
  */
