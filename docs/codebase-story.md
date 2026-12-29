@@ -160,7 +160,7 @@ if (!allowance || allowance.left >= reader.cost) {
 }
 ```
 
-Everything in a history was written by strangers. Control characters, HTML comments, e-mail addresses and anything that looks like a key are taken out before a word is kept, every length has a limit, and a link has to be `https`. A page shows what is left as text, and a model gets it as quoted material.
+Everything in a history was written by strangers. Control characters, e-mail addresses and anything that looks like a key are taken out while it is read, and HTML comments before anything is quoted. Every length has a limit, and a link has to be `https`. A page shows what is left as text, and a model gets it as quoted material.
 
 ### Add a reader
 
@@ -178,4 +178,4 @@ Write a `HistoryReader` ([`history.ts`](../shared/codebase/story/history.ts)) an
 bun test test/codebase-story*.test.ts
 ```
 
-They use made-up people and repositories, and never the network. Property tests build stories from random histories. The same input has to give the same story, every quote has to be an exact part of what was read, every id has to lead somewhere, and no address or key may be left anywhere.
+They never use the network. Most use made-up people and repositories. Those of the readers answer from short recordings of public ones, without addresses and with few words of others. Property tests build stories from random histories. The same input has to give the same story, every quote has to be an exact part of what was read, every id has to lead somewhere, and no address or key may be left anywhere.
