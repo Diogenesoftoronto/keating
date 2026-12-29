@@ -17,8 +17,15 @@ export interface SessionUsage {
 	};
 }
 
+/** The page that shows a paper or a repository beside the chat about it, and what to call it in the list of chats. */
+export interface ChatHome {
+	name: string;
+	page: string;
+}
+
 export interface SessionMetadata {
 	documentId?: string;
+	home?: ChatHome;
 	id: string;
 	title: string;
 	parentSessionId?: string | null;
@@ -49,6 +56,7 @@ export interface SessionMetadata {
 
 export interface SessionData {
 	documentId?: string;
+	home?: ChatHome;
 	nativeSession?: NativeSessionTree;
 	id: string;
 	title: string;

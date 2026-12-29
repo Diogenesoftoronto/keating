@@ -1,6 +1,7 @@
 import type { AgentMessage } from "@earendil-works/pi-agent-core";
 import type { Model } from "@earendil-works/pi-ai";
 import type { SessionData, SessionMetadata } from "../types/session";
+import { chatSubject } from "../keating/chat-home";
 import { learnerResponseReviewText } from "../keating/learner-response";
 import { passageQuoteSummaryText } from "../keating/passage-quote";
 import { stripReviewNotice } from "../keating/judgement/review-notice";
@@ -58,6 +59,7 @@ export function buildForkSession(
 	const title = `${source.title || sessionTitle(messages)} (fork ${siblingNumber})`;
 	const data: SessionData = {
 		id,
+		...chatSubject(source),
 		title,
 		parentSessionId: source.id,
 		forkedAt: now,
@@ -71,6 +73,7 @@ export function buildForkSession(
 	};
 	const metadata: SessionMetadata = {
 		id,
+		...chatSubject(source),
 		title,
 		parentSessionId: source.id,
 		forkedAt: now,

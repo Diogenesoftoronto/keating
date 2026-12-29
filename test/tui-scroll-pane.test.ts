@@ -201,6 +201,17 @@ describe("reading back in a conversation", () => {
     expect(scroll.atEnd).toBe(true);
   }));
 
+  test("the band of a question ends in one line beside the thumb", () => at({ env: { TERM: "xterm-256color", COLORTERM: "truecolor" } }, async ({ ctx: { view }, setup }, settle) => {
+    for (const turn of turns(12)) view.appendEntry(turn);
+    await settle();
+    view.scrollTranscript(-1);
+    await settle();
+    const rows = setup.captureSpans().lines.map(({ spans }) => spans.map(({ text, bg }) => ({ text, bg: bg.toString() })));
+    const beside = rows.flatMap((spans) => spans.flatMap(({ text }, at) => (text.startsWith("▐") ? [{ thumb: spans[at]!.bg, before: spans[at - 1]!.bg }] : [])));
+    expect(new Set(beside.map(({ before }) => before)).size).toBe(2);
+    expect(new Set(beside.map(({ thumb }) => thumb)).size).toBe(1);
+  }));
+
   test("a click on the mark goes to the end, and the mark stands where it covers nothing", () => at({}, async ({ ctx: { view }, setup, parts: { scroll } }, settle) => {
     for (const turn of turns(12)) view.appendEntry(turn);
     await settle();

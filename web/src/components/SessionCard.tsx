@@ -4,6 +4,7 @@ import type { SessionMetadata } from "../types/session";
 import { shortSubject } from "./SessionLibraryTools";
 import { type ArtifactHero, categorize } from "./session-card-visuals";
 import { SubjectEmblem } from "./session-emblems/SubjectEmblem";
+import { chatPage } from "../keating/chat-home";
 import { formatRelativeSessionDate } from "../lib/session-date";
 import { Spinner } from "./Spinner";
 import "./session-library.css";
@@ -115,6 +116,8 @@ export const SessionCard = memo(function SessionCard({
     );
   };
   const title = session.title || "Untitled session";
+  // A chat about a repository or a paper opens beside it, on its own page.
+  const home = chatPage(session) && session.home;
   const pinLabel = pinned ? "Unpin" : "Pin";
   const moveLabel = inEarlier ? "Move back to Recent" : "Move to Earlier";
   const moveGlyph = inEarlier ? "rise" : "down";
@@ -132,7 +135,7 @@ export const SessionCard = memo(function SessionCard({
         <button
           type="button"
           className="session-entry__open"
-          aria-label={`Open session ${session.title}`}
+          aria-label={`Open session ${session.title}${home ? `, about ${home.name}` : ""}`}
           aria-current={active ? "true" : undefined}
           disabled={busy}
           onClick={() => void run(() => onLoad(session.id), false)}
@@ -181,6 +184,12 @@ export const SessionCard = memo(function SessionCard({
             {hero ? (
               <span className="session-entry__artifact">
                 {ARTIFACT_LABELS[hero.type]}
+              </span>
+            ) : null}
+            {home ? (
+              <span className="session-entry__parent" title={home.name}>
+                <KeatingGlyph name={home.page.startsWith("/code/") ? "code" : "book"} size={12} />
+                <span>{home.name}</span>
               </span>
             ) : null}
             {parentTitle || session.parentSessionId ? (

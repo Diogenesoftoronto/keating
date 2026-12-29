@@ -14,6 +14,7 @@
  */
 import { useCallback, use, useEffect, useRef, useState, useTransition } from "react";
 import { usePostHog } from "@posthog/react";
+import { useRouter } from "@tanstack/react-router";
 import type { ThinkingLevel } from "@earendil-works/pi-agent-core";
 import type { Api, Model } from "@earendil-works/pi-ai";
 import { useDialogState } from "./useDialogState";
@@ -235,12 +236,18 @@ export function useKeatingAgent(
   });
   useLiveAgentSync({ refs, speechSettings, toolOptions, courseContext });
 
+  const router = useRouter({ warn: false });
+  const openPage = useCallback((page: string) => {
+    if (router) router.history.push(page);
+    else window.location.assign(page);
+  }, [router]);
   const navigation = useSessionNavigation({
     refs,
     persistence,
     posthog,
     prepareAgent,
     createAgent,
+    openPage,
     startTransition,
     forkInfo: store.forkInfo,
     responseComparison,

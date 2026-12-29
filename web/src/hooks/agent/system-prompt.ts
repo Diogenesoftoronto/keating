@@ -14,10 +14,15 @@ import { appendWorkspaceCapabilityPrompt } from "../../keating/capabilities";
 import { keatingOpenUIPrompt } from "../../keating/openui/library";
 import { loadDeclaredProfile } from "../../keating/learner-profile-store";
 import { composeSessionStartSystemPrompt } from "../../keating/session-start-hooks";
+import type { ChatHome } from "../../types/session";
 
 /** What a conversation in a reader is about. Saved chats are kept apart by its id. */
 export interface AgentDocument {
   id: string;
+  /** The page this conversation stands on, so that the list of chats can lead back to it. */
+  home?: ChatHome;
+  /** The saved chat to open first. Without one, the latest about the same thing. */
+  chat?: string;
   /** Text given to the tutor whole, one entry a page. */
   pages?: readonly string[];
   intent?: string;

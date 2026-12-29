@@ -32,6 +32,8 @@ export const codebaseSearch = z.object({
 	/** `12` or `12-30`. */
 	lines: optional(z.union([z.string(), z.number()]).transform(String).pipe(z.string().regex(/^[1-9]\d{0,6}(?:-[1-9]\d{0,6})?$/))),
 	module: optional(z.string().min(1).max(1024)),
+	/** A saved chat about this code, to open beside it. */
+	chat: optional(z.string().min(1).max(200)),
 	/** The commit an update led to, when its walkthrough is open. */
 	change: optional(z.string().regex(/^[0-9a-f]{7,64}$/i)),
 });

@@ -412,7 +412,7 @@ export function useChatPanelAttachment({
                 ? Promise.resolve(requestedId)
                 : (
                     sessions.getAllMetadata() as Promise<SessionMetadata[]>
-                  ).then(items => latestRestorableSessionId(items, refs.document?.id)),
+                  ).then(items => latestRestorableSessionId(items, refs.document?.id, refs.document?.chat)),
               "Restoring latest session",
             );
             if (!mayProceed()) return;
@@ -425,7 +425,8 @@ export function useChatPanelAttachment({
               if (!mayProceed()) return;
               if (session) {
                 await loadSession(session, request);
-                if (requestedId) {
+                // A chat about a repository or a paper opens on another page.
+                if (requestedId && refs.sessionIdRef.current === session.id) {
                   window.history.replaceState(
                     {},
                     "",
