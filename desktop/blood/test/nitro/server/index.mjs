@@ -8,6 +8,15 @@ if (process.env.KEATING_TEST_SERVER === "fails") throw new Error("The test wants
 const file = (name) => readFileSync(new URL(name, import.meta.url), "utf8");
 const page = (body) => `<!doctype html><meta charset="utf-8"><title>Keating</title>${body}`;
 const reports = {};
+/** What a test wants run in the page of remote.js, and who waits for what comes of it. */
+const orders = [];
+const results = new Map();
+let pageWaits;
+function hand() {
+	if (pageWaits && orders.length > 0) pageWaits.end(JSON.stringify(orders.shift()));
+	else return;
+	pageWaits = undefined;
+}
 /** Every document that somebody asked the other origin for. There must be none. */
 const strangers = [];
 
@@ -33,8 +42,22 @@ createServer(async (request, response) => {
 	if (request.method === "POST") {
 		let text = "";
 		for await (const part of request) text += part;
+		if (pathname === "/run") {
+			const id = `order-${results.size}-${Date.now()}`;
+			orders.push({ id, code: text });
+			results.set(id, response);
+			return hand();
+		}
+		if (pathname === "/answer") {
+			results.get(JSON.parse(text).id)?.end(text);
+			return response.end();
+		}
 		reports[pathname.slice(1)] = JSON.parse(text);
 		return response.end();
+	}
+	if (pathname === "/order") {
+		pageWaits = response;
+		return hand();
 	}
 	if (pathname === "/away") return response.writeHead(302, { location: "https://example.org/redirected" }).end();
 	if (pathname === "/elsewhere") return response.writeHead(302, { location: `http://${host}:${other.address().port}/sent-on` }).end();

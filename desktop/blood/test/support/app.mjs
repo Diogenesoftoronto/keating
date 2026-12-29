@@ -24,6 +24,24 @@ export async function until(what, ask, ms = 20_000) {
 	}
 }
 
+/** Runs `code` in the page of an app that was started with `KEATING_TEST_PAGE: "remote"`. */
+export async function inPage(origin, code) {
+	const { value, error } = await (await fetch(`${origin}/run`, { method: "POST", body: code })).json();
+	if (error !== undefined) throw new Error(error);
+	return value;
+}
+
+/** Starts a keyring for this test run only. An open one keeps its entries when it is started again, open or not. */
+export async function startKeyring({ open }) {
+	const daemon = spawn("gnome-keyring-daemon", ["--foreground", "--components=secrets", ...(open ? ["--unlock"] : [])], { stdio: ["pipe", "ignore", "ignore"] });
+	daemon.stdin.end(open ? "test" : "");
+	const ended = new Promise((resolve) => daemon.once("exit", resolve));
+	// Asking the keyring itself would make the bus start another one.
+	await until("the keyring", () => execFileSync("gdbus", ["call", "--session", "--dest", "org.freedesktop.DBus", "--object-path", "/org/freedesktop/DBus",
+		"--method", "org.freedesktop.DBus.NameHasOwner", "org.freedesktop.secrets"], { encoding: "utf8" }).includes("true"), 5000);
+	return { stop: () => { daemon.kill(); return ended; } };
+}
+
 /** The addresses the system's browser was given. */
 export const browsed = () => (existsSync(browserLog) ? readFileSync(browserLog, "utf8").split("\n").filter(Boolean) : []);
 

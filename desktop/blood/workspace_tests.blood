@@ -48,21 +48,21 @@ priv fn Place.fill(p: Place, text: str) -> str { text.replace("{root}", p.root).
 
 /// What a case says about a refusal, and whether this one agrees.
 priv fn refused_as_expected(place: Place, item: std.json.Value, message: str) -> bool {
-    if field(item, "fails").as_bool() ?? false { return !message.is_empty() && !message.contains(place.above) }
+    if field_of(item, "fails").as_bool() ?? false { return !message.is_empty() && !message.contains(place.above) }
     !message.is_empty() && message == text_of(item, "error")
 }
 
 test "paths stay in the workspace" {
     provide { std.sys.SystemFs, std.sys.SystemEnv, std.sys.Random.Live } {
         let all = cases("workspace-paths")
-        let place = new_place(field(all, "tree"))?
+        let place = new_place(field_of(all, "tree"))?
         let problems: Vec<str> = []
-        let list = field(all, "cases")
+        let list = field_of(all, "cases")
         assert list.len() > 0
         for i in 0..list.len() {
             let item = list.at_view(i) ?? NO_VALUE
             let payload = std.json.Value.parse(place.fill(expand(item))) ?? .Null
-            let allow_root = field(item, "allowRoot").as_bool() ?? true
+            let allow_root = field_of(item, "allowRoot").as_bool() ?? true
             let right = match try workspace_path(place.root, payload.get_view("path"), allow_root) {
                 .Ok(path) => item.get_view("to").is_some() && shown_path(place.root, path) == text_of(item, "to"),
                 .Err(problem) => refused_as_expected(place, item, problem.message),
@@ -87,23 +87,23 @@ test "what programs and the server find in their environment" {
     provide { std.sys.SystemFs } {
         let all = cases("environment")
         let problems: Vec<str> = []
-        let programs = field(all, "workspace")
+        let programs = field_of(all, "workspace")
         assert programs.len() > 0
         for i in 0..programs.len() {
             let item = programs.at_view(i) ?? NO_VALUE
             let given = std.json.Value.parse(expand(item)) ?? .Null
-            let right = match try program_environment(pairs_of(field(item, "parent")), given.get_view("extra")) {
-                .Ok(found) => if item.get_view("count") is .Some(count) { found.len() == (count.as_u64() ?? 0) } else { same(object_of(found), field(item, "result"), true) },
+            let right = match try program_environment(pairs_of(field_of(item, "parent")), given.get_view("extra")) {
+                .Ok(found) => if item.get_view("count") is .Some(count) { found.len() == (count.as_u64() ?? 0) } else { same(object_of(found), field_of(item, "result"), true) },
                 .Err(problem) => problem.message == text_of(item, "error"),
             }
             if !right { problems.push("workspace: ${short(item.encode())}") }
         }
-        let servers = field(all, "server")
+        let servers = field_of(all, "server")
         assert servers.len() > 0
         for i in 0..servers.len() {
             let item = servers.at_view(i) ?? NO_VALUE
-            let found = server_environment(pairs_of(field(item, "parent")), text_of(item, "data"), (field(item, "port").as_u64() ?? 0).to_u16())
-            if !same(object_of(found), field(item, "includes"), false) { problems.push("server: ${short(item.encode())}") }
+            let found = server_environment(pairs_of(field_of(item, "parent")), text_of(item, "data"), (field_of(item, "port").as_u64() ?? 0).to_u16())
+            if !same(object_of(found), field_of(item, "includes"), false) { problems.push("server: ${short(item.encode())}") }
         }
         expect_none(problems)
     }
@@ -134,33 +134,33 @@ priv fn run_steps(place: Place, steps: std.json.Value, errands: std.sync.Channel
         let right = false
         // A step with `eventually` is asked until its answer is the expected one.
         for _ in 0..200 {
-            answer = ask(errands, news, operation, field(step, "payload"))
-            let result = field(answer, "result")
-            right = if field(answer, "ok").as_bool() ?? false {
+            answer = ask(errands, news, operation, field_of(step, "payload"))
+            let result = field_of(answer, "result")
+            right = if field_of(answer, "ok").as_bool() ?? false {
                 if step.get_view("result") is .Some(expected) { same(result, expected, true) }
                 else if step.get_view("includes") is .Some(expected) { same(result, expected, false) }
                 else if step.get_view("eventually") is .Some(expected) { same(result, expected, false) }
                 else { false }
-            } else { refused_as_expected(place, step, text_of(field(answer, "error"), "message")) }
+            } else { refused_as_expected(place, step, text_of(field_of(answer, "error"), "message")) }
             if right || step.get_view("eventually").is_none() { break }
             std.sys.Clock.sleep(std.time.millis(25))
         }
-        if step.get_view("as") is .Some(name) { names.push((name.as_str() ?? "", text_of(field(answer, "result"), "processId"))) }
-        if !right { problems.push("$operation ${short(field(step, "payload").encode())}\n    answered ${short(answer.encode())}") }
+        if step.get_view("as") is .Some(name) { names.push((name.as_str() ?? "", text_of(field_of(answer, "result"), "processId"))) }
+        if !right { problems.push("$operation ${short(field_of(step, "payload").encode())}\n    answered ${short(answer.encode())}") }
     }
     problems
 }
 
 /// Runs the groups of cases whose name is in `names`.
 priv fn run_groups(names: [str]) needs { std.sys.Fs, std.sys.Env, std.sys.Random, std.sys.Clock, std.sys.Process, std.sys.ProcSys, std.tasks.Tasks, Window, std.test.Asserts } fails { std.sys.IoError } {
-    let groups = field(cases("workspace-operations"), "groups")
+    let groups = field_of(cases("workspace-operations"), "groups")
     let problems: Vec<str> = []
     let found: u64 = 0
     for i in 0..groups.len() {
         let group = groups.at_view(i) ?? NO_VALUE
         if !one_of(text_of(group, "name"), names) { continue }
         found += 1
-        let place = new_place(field(group, "tree"))?
+        let place = new_place(field_of(group, "tree"))?
         let w = Workspace { root: place.root.clone(), environment: std.sys.Env.vars() }
         let errands: std.sync.Channel<Errand> = std.sync.Channel.unbounded()
         let orders: std.sync.Channel<ProgramOrder> = std.sync.Channel.unbounded()
@@ -170,7 +170,7 @@ priv fn run_groups(names: [str]) needs { std.sys.Fs, std.sys.Env, std.sys.Random
             let crew = Vec.new_linear<std.tasks.Task<(), std.tasks.NoError>>()
             for _ in 0..MAX_RUNNING { crew.push_linear(fork { run_programs(orders, programs, news) }) }
             crew.push_linear(fork { run_errands(w, errands, programs, orders, news) })
-            for problem in run_steps(place, field(group, "steps"), errands, news) { problems.push("${text_of(group, "name")}: $problem") }
+            for problem in run_steps(place, field_of(group, "steps"), errands, news) { problems.push("${text_of(group, "name")}: $problem") }
             programs.with { all => all.stop_all() }
             std.sync.Channel.close(errands)
             std.sync.Channel.close(orders)
