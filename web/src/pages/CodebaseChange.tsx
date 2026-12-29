@@ -2,6 +2,7 @@ import { useEffect, useMemo, useState } from "react";
 import { useNavigate } from "@tanstack/react-router";
 import type { RepoRef } from "../../../shared/codebase/index.js";
 import { AskPanel } from "../components/codebase/AskPanel";
+import { ChangeFilm } from "../components/codebase/ChangeFilm";
 import { ChangeCode, ChangeNote, ChangeRail } from "../components/codebase/ChangeReview";
 import { CodeReader } from "../components/codebase/CodeReader";
 import type { CodeRange } from "../components/codebase/code-text";
@@ -23,7 +24,7 @@ import type { ReviewedChange } from "../keating/codebase/indexer";
 const STATE: Record<"open" | "merged" | "closed", string> = { open: "Open", merged: "Merged", closed: "Closed without merging" };
 
 /** What the change is, in its author's words, before Keating says anything about it. */
-function About({ reviewed, begin }: { reviewed: ReviewedChange; begin(): void }) {
+function About({ reviewed, begin, watch }: { reviewed: ReviewedChange; begin(): void; watch(): void }) {
 	const { change, walkthrough } = reviewed;
 	const added = change.files.reduce((sum, file) => sum + file.additions, 0);
 	const removed = change.files.reduce((sum, file) => sum + file.deletions, 0);
@@ -32,7 +33,7 @@ function About({ reviewed, begin }: { reviewed: ReviewedChange; begin(): void })
 			<p className="cb-byline">{change.kind === "pull" ? `Pull request #${change.number}` : `Commit ${change.to.slice(0, 7)}`}{change.author && ` by ${change.author}`}{change.date && `, ${ago(change.date)}`}{change.state && <Chip>{STATE[change.state]}</Chip>}</p>
 			<h2>{change.title}</h2>
 			<p className="cb-lede">{walkthrough.summary}</p>
-			<div className="cb-actions">{walkthrough.steps.length > 0 && <Button variant="primary" glyph="right" onClick={begin}>Walk through it</Button>}<span className="cb-faint">{plural(walkthrough.steps.length, "step")} · {plural(change.files.length, "file")} · <span className="cb-added">+{added.toLocaleString()}</span> <span className="cb-removed">−{removed.toLocaleString()}</span></span></div>
+			<div className="cb-actions">{walkthrough.steps.length > 0 && <><Button variant="primary" glyph="right" onClick={begin}>Walk through it</Button><Button glyph="play" onClick={watch}>Watch it</Button></>}<span className="cb-faint">{plural(walkthrough.steps.length, "step")} · {plural(change.files.length, "file")} · <span className="cb-added">+{added.toLocaleString()}</span> <span className="cb-removed">−{removed.toLocaleString()}</span></span></div>
 		</header>
 		{change.body && <section><h3>What the author wrote</h3><p className="cb-author-words">{change.body}</p></section>}
 		{walkthrough.affected.modules.length > 0 && <section><h3>Parts of the code it touches</h3><p className="cb-packages">{walkthrough.affected.modules.map((module) => <code key={module}>{module === "." ? "top folder" : module}</code>)}</p></section>}
@@ -48,6 +49,7 @@ function Review({ link, reviewed, saved }: { link: RepoRef; reviewed: ReviewedCh
 	const [now] = useState(() => Date.now());
 	const [progress, setProgress] = useState(saved);
 	const [position, setPosition] = useState<number>();
+	const [watching, setWatching] = useState(false);
 	const [seen, setSeen] = useState<ReadonlySet<string>>(new Set());
 	const [file, setFile] = useState<{ path: string; request: number } & Partial<CodeRange>>();
 	const [picked, setPicked] = useState<CodeRange>();
@@ -75,10 +77,13 @@ function Review({ link, reviewed, saved }: { link: RepoRef; reviewed: ReviewedCh
 	const step = (next: number) => { setFile(undefined); setPicked(undefined); if (position !== undefined) setSeen((known) => new Set([...known, walkthrough.steps[position]!.id])); setPosition(next); };
 	const focus = file?.startLine && file.endLine ? { startLine: file.startLine, endLine: file.endLine } : undefined;
 	const beside = file && <CodeReader path={file.path} focus={focus} request={String(file.request)} marks={focus ? [{ ...focus, tone: "cited" }] : []} picked={picked} onPicked={setPicked} lead={<Button size="sm" glyph="left" onClick={() => setFile(undefined)}>{round ? "Close" : `Step ${(position ?? 0) + 1}`}</Button>} />;
+	const read = (next: number) => { setWatching(false); step(next); };
+	const watch = () => { if (position === undefined) step(0); setFile(undefined); setWatching(true); };
 	const panes = round ? { main: <PracticeRoundView round={round} change={(next) => { if (next.position !== round.position) setFile(undefined); setRound(next); }} start={desk.practise} leave={() => { setFile(undefined); setRound(undefined); }} />, margin: beside }
-		: position === undefined ? { main: beside ?? <About reviewed={reviewed} begin={() => step(0)} /> }
-			: { side: <ChangeRail walkthrough={walkthrough} current={position} seen={seen} open={step} />, sideLabel: "Steps", main: beside ?? <ChangeCode step={walkthrough.steps[position]!} />,
-				margin: <ChangeNote walkthrough={walkthrough} position={position} questions={questions.questions} open={step} finish={questions.questions.length ? { label: "Test yourself on it", run: () => desk.practise({}) } : undefined} /> };
+		: position === undefined ? { main: beside ?? <About reviewed={reviewed} begin={() => step(0)} watch={watch} /> }
+			: { ...(watching ? {} : { side: <ChangeRail walkthrough={walkthrough} current={position} seen={seen} open={step} watch={watch} />, sideLabel: "Steps" }),
+				main: beside ?? (watching ? <ChangeFilm walkthrough={walkthrough} changed={change.files} position={position} onStep={step} leave={() => setWatching(false)} /> : <ChangeCode step={walkthrough.steps[position]!} />),
+				margin: <ChangeNote walkthrough={walkthrough} position={position} questions={questions.questions} open={read} watching={watching} finish={questions.questions.length ? { label: "Test yourself on it", run: () => desk.practise({}) } : undefined} /> };
 	const current = position === undefined ? undefined : walkthrough.steps[position];
 	const asked = round?.questions[round.position];
 	const sight = {
@@ -87,7 +92,7 @@ function Review({ link, reviewed, saved }: { link: RepoRef; reviewed: ReviewedCh
 	};
 	return <DeskProvider value={desk}><div className="cb">
 		<AppBar back={{ label: home, to: `/code/${home}` }} title={change.title} subtitle={`${change.kind === "pull" ? `#${change.number}` : change.to.slice(0, 7)} · ${plural(walkthrough.steps.length, "step")}`}>
-			{(position !== undefined || round) && <Button variant="ghost" onClick={() => { setRound(undefined); setFile(undefined); setPosition(undefined); }} data-collapse="" glyph="doc">Overview</Button>}
+			{(position !== undefined || round) && <Button variant="ghost" onClick={() => { setRound(undefined); setFile(undefined); setPosition(undefined); setWatching(false); }} data-collapse="" glyph="doc">Overview</Button>}
 			<Button glyph="message" variant={asking.open ? "primary" : "outline"} aria-expanded={asking.open} onClick={() => setAsking((current) => ({ ...current, open: !current.open }))} data-collapse="">Ask</Button>
 		</AppBar>
 		<div className="cb-work" data-asking={asking.open || undefined}>

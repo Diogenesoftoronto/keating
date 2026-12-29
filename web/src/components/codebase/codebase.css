@@ -124,10 +124,10 @@ div.cb-problem { display: grid; justify-items: start; gap: .5rem; }
 .cb-rail ol { padding: .29rem 0 1rem; }
 .cb-rail li { position: relative; }
 .cb-rail li:not(:last-child)::before { content: ""; position: absolute; left: 1.08rem; top: 1.4rem; bottom: -.36rem; width: 1px; background: var(--line); }
-.cb-rail button { position: relative; display: grid; grid-template-columns: 1rem minmax(0, 1fr); gap: .43rem; width: 100%; padding: .36rem .58rem; border: 0; background: transparent; color: inherit; text-align: start; cursor: pointer; }
-.cb-rail button:hover { background: color-mix(in srgb, var(--k-wash) 50%, transparent); }
-.cb-rail button b { display: block; font: 500 .601rem/1.35 var(--font-ui); overflow-wrap: anywhere; }
-.cb-rail button small { color: var(--k-ink-faint); font: .5048rem/1.4 var(--font-ui); }
+.cb-rail li > button { position: relative; display: grid; grid-template-columns: 1rem minmax(0, 1fr); gap: .43rem; width: 100%; padding: .36rem .58rem; border: 0; background: transparent; color: inherit; text-align: start; cursor: pointer; }
+.cb-rail li > button:hover { background: color-mix(in srgb, var(--k-wash) 50%, transparent); }
+.cb-rail li > button b { display: block; font: 500 .601rem/1.35 var(--font-ui); overflow-wrap: anywhere; }
+.cb-rail li > button small { color: var(--k-ink-faint); font: .5048rem/1.4 var(--font-ui); }
 .cb-stop-n { display: grid; place-items: center; width: 1rem; height: 1rem; border: 1px solid var(--line); border-radius: 50%; background: var(--paper); color: var(--ink-soft); font: 600 .4808rem/1 var(--mono-body); }
 .cb-rail [data-done] .cb-stop-n { border-color: var(--green-deep); color: var(--green-deep); }
 .cb-rail [aria-current] { background: var(--k-wash); }
@@ -204,6 +204,16 @@ ol.cb-key { padding-inline-start: 1.1rem; list-style: decimal; }
 .cb-key { display: grid; gap: .19rem; font-size: .601rem; }
 dl.cb-key > div { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: .5rem; padding: .14rem 0; border-top: 1px solid var(--line-soft); }
 .cb-key dd { margin: 0; color: var(--ink-soft); }
+/* What someone wrote about this code, in their own words. */
+.cb-words { margin: 0; padding: .1rem 0 .1rem .58rem; border-inline-start: 2px solid var(--k-strong-line); display: grid; gap: .24rem; }
+.cb-words blockquote { margin: 0; font: .673rem/1.55 var(--k-reading); white-space: pre-line; overflow-wrap: anywhere; }
+.cb-words blockquote::before { content: open-quote; }
+.cb-words blockquote::after { content: close-quote; }
+.cb-words code { font-size: .86em; }
+.cb-words figcaption { display: flex; flex-wrap: wrap; gap: .1rem .48rem; color: var(--ink-soft); font: .5529rem/1.45 var(--font-ui); }
+.cb-words figcaption b { color: var(--ink); font-weight: 600; }
+.cb-words figcaption a { min-width: 0; color: var(--green-deep); text-underline-offset: .2em; overflow-wrap: anywhere; }
+.cb-words figcaption svg { display: inline-block; margin-inline-start: .2em; vertical-align: -.12em; }
 .cb-mutation { display: grid; gap: .14rem; }
 .cb-mutation > div { display: grid; grid-template-columns: 4.4rem minmax(0, 1fr); padding: .14rem .3rem; }
 .cb-mutation > [data-tone=added] { background: var(--cb-minus); }
@@ -263,12 +273,19 @@ dl.cb-key > div { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0,
 .cb-follow .k-field { flex: 1 1 16rem; }
 .cb-follow > .k-button { margin-top: .9rem; min-height: 1.4423rem; }
 .cb-change-list { margin-inline: -.34rem !important; }
-.cb-change-list button { display: grid; gap: .1rem; width: 100%; padding: .43rem .34rem; border: 0; border-top: 1px solid var(--line-soft); background: transparent; color: inherit; text-align: start; cursor: pointer; }
-.cb-change-list button:hover { background: var(--k-wash); }
+.cb-change-list button:not(.k-button) { display: grid; gap: .1rem; width: 100%; padding: .43rem .34rem; border: 0; border-top: 1px solid var(--line-soft); background: transparent; color: inherit; text-align: start; cursor: pointer; }
+.cb-change-list button:not(.k-button):hover { background: var(--k-wash); }
 .cb-change-list b { font: 500 .649rem/1.4 var(--font-ui); overflow-wrap: anywhere; }
 .cb-change-list em { margin-inline-start: .4rem; padding: 0 .25rem; background: var(--ink); color: var(--paper); font: 600 .4808rem/1.6 var(--mono-body); }
 .cb-change-list span { color: var(--ink-soft); font-size: .601rem; }
 .cb-change-list small { color: var(--k-ink-faint); font: .5048rem/1.5 var(--mono-body); }
+.cb-change-list li:has(> .k-button) { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: .48rem; border-top: 1px solid var(--line-soft); }
+.cb-change-list li > .k-button { margin-inline-end: .34rem; }
+.cb-change-list li:has(> .k-button) > button:first-child { border-top: 0; }
+/* The change as a film, in place of its code. */
+.cb-watch { display: flex; flex-direction: column; height: 100%; min-height: 0; }
+.cb-watch > .cb-stage { overflow: auto; padding: .77rem; display: grid; align-content: start; gap: .58rem; }
+.cb-watch h2 b { overflow: hidden; text-overflow: ellipsis; flex: 0 1 auto; }
 .cb-updating { display: grid; gap: .5rem; justify-items: start; }
 .cb-stale { margin: 0 .82rem 2rem; padding: .62rem; border: 1px dashed var(--amber); display: grid; gap: .4rem; }
 
@@ -323,6 +340,10 @@ dl.cb-key > div { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0,
   .cb-work[data-asking] { grid-template-columns: minmax(0, 1fr); }
   .cb-panes[data-margin], .cb-panes[data-view=practice][data-margin] { grid-template-columns: minmax(0, 1fr); grid-template-rows: 42dvh minmax(0, 1fr); }
   .cb-panes[data-view=practice][data-margin] { grid-template-rows: minmax(0, 1fr) 44dvh; }
+  /* A film is as tall as it is, and its note follows on the same page. */
+  .cb-panes[data-margin]:has(.cb-watch) { display: block; overflow: auto; }
+  .cb-panes:has(.cb-watch) > :is(.cb-main, .cb-margin), .cb-watch > .cb-stage { overflow: visible; }
+  .cb-panes:has(.cb-watch) > .cb-main, .cb-watch { display: block; height: auto; }
   .cb-margin { border-left: 0; border-top: 1.5px solid var(--k-strong-line); }
   .cb-tabs { padding-inline: 0; }
   .cb-n { padding-inline: .7rem .34rem; }
