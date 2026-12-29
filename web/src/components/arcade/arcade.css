@@ -48,6 +48,7 @@
 .chat-page-shell:has(.arcade[data-aside="false"]) .ch-tabbar { display: none; }
 .arc-page { height: 100%; overflow: hidden auto; background: var(--paper); outline: none; overscroll-behavior: contain; }
 .arc-page[hidden] { display: none; }
+:where(.arcade) button { margin: 0; }
 .arc-sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 
 /* ── parts used throughout ── */
@@ -72,7 +73,8 @@
 .arc-key[data-primary] { border-color: var(--arc-green); background: var(--arc-green); color: var(--arc-on-green); }
 .arc-key:is(:disabled, [aria-disabled]) { border-color: var(--arc-line); background: transparent; color: var(--ink-soft); cursor: default; }
 .arc-link { display: inline-flex; align-items: center; gap: 6px; min-height: 28px; color: var(--arc-green); font: 600 var(--arc-s)/1.4 var(--font-ui); text-decoration: underline; text-underline-offset: 3px; cursor: pointer; }
-.arc-icon { display: inline-grid; place-items: center; flex: none; width: 36px; height: 36px; border: 1px solid transparent; border-radius: 4px; color: var(--ink); cursor: pointer; }
+/* A minimum, because the app takes the width off every button in a dialog, which is what the filled window is. */
+.arc-icon { display: inline-grid; place-items: center; flex: none; min-width: 36px; height: 36px; border: 1px solid transparent; border-radius: 4px; color: var(--ink); cursor: pointer; }
 .arc-icon:hover { border-color: var(--arc-line); background: var(--card); }
 .arc-icon:disabled { opacity: .4; cursor: default; }
 .arcade :is(button, a, input, summary):focus-visible, .arc-feeds label:has(:focus-visible) { outline: 2.5px solid var(--arc-green); outline-offset: 2px; }
@@ -256,7 +258,7 @@
 @media (hover: none) {
   .arcade kbd { display: none; }
   .arc-key, .arc-link { min-height: 44px; }
-  .arc-icon { width: 44px; height: 44px; }
+  .arc-icon { min-width: 44px; height: 44px; }
   .arc-held summary { padding-block: 12px; }
 }
 /* Forced colours drop every background and shadow. What those said is said here with the reader's own colours. */
