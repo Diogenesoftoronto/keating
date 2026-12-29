@@ -33,17 +33,17 @@ test("quotes from different papers never point into one another", () => {
 
 test("scrolling cannot change what is known about understanding", () => {
 	for (const mark of Object.keys(MARKS) as Mark[]) {
-		const before = withMark(emptyProgress(OWN, [OWN]), "methods", mark);
+		const before = withMark(emptyProgress(OWN, [OWN], "A paper", 0), "methods", mark);
 		const after = withRead(withPlace(before, { section: "methods", page: 5, block: 2 }, 1), "methods", 2);
 		expect(after.marks).toEqual(before.marks);
 	}
-	const read = withRead(emptyProgress(OWN, [OWN]), "methods", 2);
+	const read = withRead(emptyProgress(OWN, [OWN], "A paper", 0), "methods", 2);
 	expect(read.marks).toEqual({});
 	expect(read.read).toEqual({ methods: 2 });
 });
 
 test("only what the learner does marks a section", () => {
-	let progress = emptyProgress(OWN, [OWN]);
+	let progress = emptyProgress(OWN, [OWN], "A paper", 0);
 	for (const mark of ["lost", "told", "explained", "checked", "skipped"] as const) {
 		progress = withMark(progress, "methods", mark);
 		expect(progress.marks).toEqual({ methods: mark });

@@ -76,6 +76,7 @@ export type TuiInteractionEffect =
   | { readonly type: "abort-provider-login" }
   | { readonly type: "status"; readonly text: string }
   | { readonly type: "focus-apply"; readonly area: TuiFocusArea }
+  | { readonly type: "transcript-scroll"; readonly direction: -1 | 1 }
   | { readonly type: "toggle-sidebar" }
   | { readonly type: "show-file-picker" }
   | { readonly type: "complete-command" }
@@ -242,6 +243,13 @@ const tabStage: KeyStage = ({ state, key, context }) => {
   return done({ ...state, focusArea: area }, "all", [{ type: "focus-apply", area }]);
 };
 
+/** The composer has no use for these, so a learner can read back in the middle of a question. */
+const pageStage: KeyStage = ({ state, key, context, name }) => {
+  if ((name !== "pageup" && name !== "pagedown") || key.ctrl || key.meta || key.shift) return null;
+  if (state.focusArea !== "composer" || !context.transcriptVisible) return null;
+  return done(state, "all", [{ type: "transcript-scroll", direction: name === "pageup" ? -1 : 1 }]);
+};
+
 /** The composer keeps the focus on the home screen; only keys it has no use for while empty reach the rows. */
 const homeStage: KeyStage = ({ state, key, context, name }) => {
   if (!context.homeHasKeys || state.focusArea !== "composer" || key.ctrl || key.meta || key.shift) return null;
@@ -307,6 +315,7 @@ export const TUI_KEY_STAGES: ReadonlyArray<readonly [string, KeyStage]> = [
   ["leader", leaderStage],
   ["leader-begin", leaderBeginStage],
   ["tab", tabStage],
+  ["page", pageStage],
   ["home", homeStage],
   ["vim", vimStage],
   ["ctrl", ctrlStage],

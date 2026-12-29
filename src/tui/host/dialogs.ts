@@ -36,7 +36,7 @@ import { asciiText, sacredTextWidth, sacredTruncateText, sacredWrapText } from "
 import { DialogFrame } from "./dialog-frame.js";
 import type { TuiFocusArea } from "./interaction.js";
 import { GrowingInput, writingStyle, type LineBreaks } from "./growing-input.js";
-import { createScrollBox } from "./scroll-box.js";
+import { ScrollPane } from "./scroll-pane.js";
 import { chromeText, type TuiTheme } from "./theme.js";
 import type { HostComposer, HostStatusLine } from "./view.js";
 
@@ -55,8 +55,8 @@ export interface SelectPresentationOptions {
   rows?: ReadonlyMap<string, SacredMenuRow>;
   /** Option the list opens on. */
   selected?: string;
-  /** Find options for what was typed, where matching the words of their rows would not do. */
-  find?(query: string): readonly DialogChoice[];
+  /** Find options for what was typed, where matching the words of their rows would not do; undefined leaves it to those. */
+  find?(query: string): readonly DialogChoice[] | undefined;
   signal?: AbortSignal;
   /** Text to read before choosing; it scrolls when it is long. */
   message?: string;
@@ -289,8 +289,8 @@ export function createTuiDialogs(deps: TuiDialogDeps): TuiDialogs {
       const message = plain(presentation.message ?? "");
       const messageLines = (width: number) => (message ? sacredWrapText(message, width - 4) : []);
       const body = message ? {
-        box: createScrollBox(renderer, theme, {
-          id: `${id}-message`, width: "100%", flexShrink: 0, marginBottom: 1, paddingLeft: PAGE_WORDS - PAGE_GLYPH,
+        box: new ScrollPane(renderer, {
+          id: `${id}-message`, theme, width: "100%", flexShrink: 0, marginBottom: 1, paddingLeft: PAGE_WORDS - PAGE_GLYPH,
         }),
         text: new TextRenderable(renderer, { id: `${id}-message-text`, content: "", wrapMode: "none", ...theme.type("text") }),
       } : undefined;
@@ -376,7 +376,6 @@ export function createTuiDialogs(deps: TuiDialogDeps): TuiDialogs {
         if (body) {
           body.text.content = said.join("\n");
           body.box.height = box.body;
-          body.box.verticalScrollBar.visible = reading && !ascii;
         }
         listRows = box.list;
         list.height = listRows;
@@ -391,7 +390,7 @@ export function createTuiDialogs(deps: TuiDialogDeps): TuiDialogs {
       ).map(({ value }): DialogChoice => ({ option: options[Number(value)]!, row: rows[Number(value)]! }));
       const narrow = (query: string) => {
         searching = query.trim() !== "";
-        const found = !searching ? everything() : presentation.find?.(query) ?? matching(query);
+        const found = presentation.find?.(query) ?? (searching ? matching(query) : everything());
         shown = found.length > 0 ? found.map(({ row }) => row) : [{ label: `Nothing matches "${query.trim()}"`, ink: "muted" }];
         cut = cutFrom(shown, inside, listRows);
         list.query = found.length > 0 ? query : "";

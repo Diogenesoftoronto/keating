@@ -71,6 +71,6 @@ pub fn run_errands(w: Workspace, errands: std.sync.Channel<Errand>, programs: st
             Refused { message } => answer_error(errand.id, message),
             std.sys.IoError { path, kind } => answer_error(errand.id, refusal(std.sys.IoError { path, kind }).message),
         }
-        tell(news, .Answered { id: errand.id.clone(), text: answer })
+        tell(news, .Answered { side: .Desktop, text: answer })
     }
 }

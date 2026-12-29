@@ -1,0 +1,94 @@
+/// The file in which the Electron app keeps the learner's sign-ins, each of them encrypted. This app reads it, and
+/// takes out what the learner deletes.
+namespace keating
+
+const VAULT_FILE: str = "credentials.v1.json"
+const MAX_VAULT: u64 = 1024 * 1024
+const MAX_CREDENTIALS: u64 = 512
+const MAX_CREDENTIAL_ID: u64 = 128
+const MAX_CREDENTIAL: u64 = 128 * 1024
+
+/// What the file holds: a name and, in base64, the encrypted secret.
+pub struct Vault {
+    entries: Vec<(str, str)>,
+    /// Whether there is such a file at all.
+    present: bool,
+}
+
+pub fn is_credential_id(id: str) -> bool {
+    let bytes = std.bytes.of_str(id)
+    if bytes.is_empty() || bytes.len() > MAX_CREDENTIAL_ID { return false }
+    for i in 0..bytes.len() {
+        let byte = bytes[i]
+        let plain = (byte >= 'a' && byte <= 'z') || (byte >= '0' && byte <= '9')
+        if !plain && (i == 0 || !(byte == '.' || byte == '_' || byte == ':' || byte == '-')) { return false }
+    }
+    true
+}
+
+/// Whether `text` is base64 in the one way in which these bytes are written.
+priv fn is_plain_base64(text: str) -> bool {
+    if text.is_empty() { return false }
+    let bytes = std.enc.base64_decode_vec(text, .Standard) ?? []
+    std.enc.base64_str(bytes, .Standard) == text
+}
+
+/// Reads the contents of the file, and refuses all of it when any part is not as it should be.
+pub fn parse_vault(bytes: [u8]) -> Vault fails { Refused } {
+    let corrupt = Refused { message: "Credential vault is corrupt." }
+    if bytes.len() > MAX_VAULT { fail corrupt }
+    let whole = std.json.Value.parse(std.text.from_utf8_lossy(bytes)) ?? .Null
+    let .Object { keys: fields, .. } = whole else { fail corrupt }
+    let (.Some(version), .Some(listed)) = (whole.get_view("version"), whole.get_view("entries")) else { fail corrupt }
+    if fields.len() != 2 { fail corrupt }
+    if version.as_f64() != .Some(1.0) { fail Refused { message: "Credential vault version is not supported." } }
+    let .Object { keys, values } = listed else { fail corrupt }
+    if keys.len() > MAX_CREDENTIALS { fail corrupt }
+    let entries: Vec<(str, str)> = []
+    for i in 0..keys.len() {
+        if !is_credential_id(keys[i]) { fail Refused { message: "Credential id is invalid." } }
+        let sealed = values[i].as_str() ?? ""
+        if sealed.len() > 2 * MAX_CREDENTIAL || !is_plain_base64(sealed) { fail corrupt }
+        entries.push((keys[i].clone(), sealed))
+    }
+    Vault { entries, present: true }
+}
+
+/// Opens the file, or gives `.None` when there is none. It must be the learner's own, and closed to everybody else.
+priv fn open_vault(path: str) -> Option<std.os.Fd> needs { std.sys.Fs, std.os.Libc } fails { Refused } {
+    let unsafe_file = Refused { message: "Credential vault is unsafe." }
+    let kind = try { std.sys.Fs.lstat(path)?.kind } catch {
+        std.sys.IoError { kind: .NotFound, .. } => return .None,
+        std.sys.IoError { .. } => fail unsafe_file,
+    }
+    if kind != .File { fail unsafe_file }
+    let fd = std.sys.Fs.open(path, .ReadNonBlockNoFollow) ?? { fail Refused { message: "Credential vault could not be read." } }
+    errdefer std.sys.Fs.close_quiet(move fd)
+    let about = fd.fstat() ?? { fail unsafe_file }
+    if (std.sys.stat_mode(about) & 0o077) != 0 { fail Refused { message: "Credential vault permissions are unsafe." } }
+    if std.os.current_euid() is .Some(user) {
+        if std.sys.stat_uid(about) != user { fail Refused { message: "Credential vault ownership is unsafe." } }
+    }
+    .Some(fd)
+}
+
+/// Reads the file. One that is not there holds nothing.
+pub fn read_vault(path: str) -> Vault needs { std.sys.Fs, std.os.Libc } fails { Refused } {
+    let .Some(fd) = move open_vault(path)? else { return Vault { entries: [], present: false } }
+    defer std.sys.Fs.close_quiet(move fd)
+    let bytes = std.sys.Fs.read_regular_bounded_fd(fd, MAX_VAULT + 1) ?? { fail Refused { message: "Credential vault could not be read." } }
+    parse_vault(bytes)?
+}
+
+/// Writes the file anew. One that must not be read is not replaced either.
+pub fn write_vault(path: str, v: Vault) needs { std.sys.Fs, std.os.Libc } fails { Refused } {
+    if move open_vault(path)? is .Some(fd) { std.sys.Fs.close_quiet(move fd) }
+    let entries = std.text.join(["${json_text(id)}:${json_text(sealed)}" for (id, sealed) in v.entries], ",")
+    write_private(path, "{\"version\":1,\"entries\":{$entries}}") ?? { fail Refused { message: "Credential vault could not be written." } }
+}
+
+/// The encrypted secret under a name, or an empty text.
+pub fn Vault.sealed(v: Vault, id: str) -> str {
+    for (name, sealed) in v.entries { if name == id { return sealed.clone() } }
+    ""
+}

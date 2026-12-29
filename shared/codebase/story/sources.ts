@@ -3,7 +3,7 @@ import { citeLines } from "../cite.js";
 import type { HistoryCommit, HistoryDiscussion, HistoryRelease, HistorySession, StoryQuote, StorySource } from "../story-types.js";
 import type { CodebaseIndex, FileTexts } from "../types.js";
 import { readMessage } from "./messages.js";
-import { MAX_TITLE, plainLine, webAddress } from "./text.js";
+import { plainLine, webAddress } from "./text.js";
 
 export interface Sources {
   commit(commit: HistoryCommit): string;
@@ -49,7 +49,7 @@ export function createSources({ personOf = () => null, cite }: SourceOptions = {
     lines: (kind, path, startLine, endLine, title, date = null) => {
       const text = cite?.files.get(path);
       if (!cite || text === undefined) throw new RangeError(`${path} is not among the files that can be cited.`);
-      return hold({ id: `${kind}:${path}#${startLine}`, kind, title: plainLine(title, MAX_TITLE) || path, url: null, date: isoDate(date), by: null, citation: citeLines(cite.index, path, text, startLine, endLine) });
+      return hold({ id: `${kind}:${path}#${startLine}`, kind, title: plainLine(title) || plainLine(path) || "A file without a name", url: null, date: isoDate(date), by: null, citation: citeLines(cite.index, path, text, startLine, endLine) });
     },
     get: (id) => held.get(id),
     pick: (ids) => [...ids].flatMap((id) => held.get(id) ?? []).sort((a, b) => (a.date === null ? 1 : 0) - (b.date === null ? 1 : 0) || (a.date! < b.date! ? -1 : a.date! > b.date! ? 1 : 0) || (a.id < b.id ? -1 : 1)),

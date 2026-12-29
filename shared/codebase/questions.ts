@@ -105,6 +105,9 @@ function gather(project: Project, examiner: Examiner, main: readonly number[], t
 
 // ---- Choosing and ordering ----
 
+/** A way of answering is rare below one question in this many. */
+const RARE = 20;
+
 /**
  * Pick a bank that is spread over kinds, forms, stops and modules, best first,
  * with neighbours that differ. Its order is the order in which questions are
@@ -113,7 +116,7 @@ function gather(project: Project, examiner: Examiner, main: readonly number[], t
 function choose(project: Project, candidates: readonly Candidate[], tour: CodebaseTour | undefined, count: number, seed: string): CodebaseQuestion[] {
   const { index } = project;
   /** What each candidate is counted under once it is chosen. */
-  interface Keys { kind: string; form: string; module: string; file: string; stop: string; beside: string; subjects: readonly string[] }
+  interface Keys { kind: string; form: string; answer: string; module: string; file: string; stop: string; beside: string; subjects: readonly string[] }
   const left = new Map<QuestionKind, Array<{ one: Candidate; id: string; stop: string | null; module: number; keys: Keys }>>();
   const ids = new Set<string>();
   for (const one of candidates) {
@@ -121,7 +124,7 @@ function choose(project: Project, candidates: readonly Candidate[], tour: Codeba
     if (ids.has(id) || !one.citations.length) continue;
     ids.add(id);
     const [stop, module] = [stopFor(project, one, tour), index.files[one.place.file]!.module];
-    const keys = { kind: `kind ${one.kind}`, form: `form ${one.form}`, module: `module ${module}`, file: `file ${one.place.file}`, stop: `stop ${stop}`, beside: `beside ${stop}`, subjects: one.subjects.map((subject) => `on ${subject}`) };
+    const keys = { kind: `kind ${one.kind}`, form: `form ${one.form}`, answer: `answer ${one.question.kind}`, module: `module ${module}`, file: `file ${one.place.file}`, stop: `stop ${stop}`, beside: `beside ${stop}`, subjects: one.subjects.map((subject) => `on ${subject}`) };
     const pool = left.get(one.kind);
     if (pool) pool.push({ one, id, stop, module, keys }); else left.set(one.kind, [{ one, id, stop, module, keys }]);
   }
@@ -144,12 +147,14 @@ function choose(project: Project, candidates: readonly Candidate[], tour: Codeba
       for (const subject of keys.subjects) onSubject = Math.max(onSubject, times(subject));
       const score = one.value - 0.55 * times(keys.form) - 2.5 * onSubject - 0.8 * times(keys.subjects[0]!)
         + (stop === null ? 0 : (isBeside && times(keys.beside) < 2 ? 4 : 0) + Math.max(0, 3 - 0.6 * times(keys.stop)))
+        // A way of answering that hardly turns up is a welcome change.
+        + (times(keys.answer) * RARE <= chosen.length ? 2 : 0)
         + (inModule ? 0 : 1.5) - 0.12 * inModule - 0.25 * times(keys.file) - (last?.file === one.place.file ? 1.5 : 0);
       if (score > most || (score === most && compareText(id, pool[best]!.id) < 0)) { best = at; most = score; }
     });
     const [{ one, id, stop, module, keys }] = pool.splice(best, 1) as [typeof pool[number]];
     if (!pool.length) left.delete(kind);
-    for (const key of [keys.kind, keys.form, keys.module, keys.file, ...keys.subjects, ...(stop === null ? [] : [keys.stop, ...(one.code ? [] : [keys.beside])])]) taken.set(key, times(key) + 1);
+    for (const key of [keys.kind, keys.form, keys.answer, keys.module, keys.file, ...keys.subjects, ...(stop === null ? [] : [keys.stop, ...(one.code ? [] : [keys.beside])])]) taken.set(key, times(key) + 1);
     last = { kind, file: one.place.file };
     chosen.push({
       id, kind, difficulty: one.difficulty, question: { id, ...one.question }, citations: one.citations, stopId: stop, module: index.modules[module]!.path,

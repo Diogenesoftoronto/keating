@@ -1,0 +1,206 @@
+{
+  "key": "doi:10.1371/journal.pone.0078273",
+  "field": "Linguistics",
+  "level": 2,
+  "summary": "Words for the same thing usually sound nothing alike across languages: a dog is chien in French and inu in Japanese. Yet the little “Huh?” that asks someone to say something again looked surprisingly similar in published accounts of many languages. Written sources say little about how such words really sound, so the authors studied it in recordings of everyday talk in ten languages, and asked whether it is a word at all and why it sounds as it does.",
+  "before": [
+    "That the sound of a word usually has no natural link to what it means",
+    "What vowels and consonants are, and that the position of the tongue shapes a vowel",
+    "What biologists mean by separate lines evolving alike, as sharks and dolphins did"
+  ],
+  "after": [
+    "Why linguists expect unrelated languages to use different sounds for the same thing",
+    "How to compare a sound across languages without letting expectations decide what is heard",
+    "What separates a word from a grunt, and how that can be checked",
+    "What kinds of explanation there are when unrelated languages sound alike"
+  ],
+  "about": {
+    "who": "Mark Dingemanse, Francisco Torreira and N. J. Enfield of the Max Planck Institute for Psycholinguistics in Nijmegen. Enfield also belonged to a centre for language studies at Radboud University.",
+    "why": "It is a basic idea of linguistics that the sound of a word is arbitrary, so no word should turn up in every language. A small word used to ask for something again looked like an exception, and such words had often been written off as noises outside language proper."
+  },
+  "sections": {
+    "Introduction": "Says why a word shared by all languages would be surprising, shows what asking for repair looks like, and states the two claims to be tested.",
+    "Materials and Methods": "Says where the recordings came from and how the sounds were judged by ear and measured by machine.",
+    "Results": "Takes the sounds apart: the vowel, the pitch, what comes before the vowel and the role of the nose and mouth.",
+    "Discussion": "Argues whether this is a word and whether it is universal, then weighs two explanations.",
+    "Conclusions": "States the two claims again and what they could mean for how languages change."
+  },
+  "terms": [
+    { "term": "other-initiated repair", "meaning": "When one speaker signals trouble with what another just said, and the first speaker then fixes it, often by saying it again." },
+    { "term": "interjection", "meaning": "A word that can stand alone as a whole turn, such as “oh” or “huh”." },
+    { "term": "arbitrariness of the sign", "meaning": "The idea that nothing in the sound of a word makes it fit its meaning; the link is a matter of history." },
+    { "term": "glottal stop", "meaning": "A consonant made by briefly closing the vocal folds, as in the middle of “uh-oh”." },
+    { "term": "formants", "meaning": "Bands of strong sound energy that change with the shape of the mouth. Measuring them shows which vowel was said." },
+    { "term": "prosody", "meaning": "The melody and rhythm of speech, such as whether the pitch rises or falls." },
+    { "term": "conventionalisation", "meaning": "Being fixed by a community’s habit, so that it cannot be known without having been learnt." },
+    { "term": "convergent evolution", "meaning": "Similar forms arising because similar conditions favour them." }
+  ],
+  "figures": {
+    "Figure 1": "Compare the forms listed for the places on the map, and note which ten languages were studied closely.",
+    "Figure 2": "The chart stands for the space of possible vowels. See which part of it the points occupy.",
+    "Figure 3": "Compare one language with another, not only each with the whole chart.",
+    "Figure 4": "Two languages measured by machine. Check how far their points overlap.",
+    "Figure 5": "The size of a square shows the number of examples. Compare the direction of pitch across languages.",
+    "Figure 6": "Follow the pitch of each example from its start to its end.",
+    "Figure 7": "Compare what begins the word in each language with the consonants that language has.",
+    "Table 1": "Read down the column for “what?” and then the column for “huh?”."
+  },
+  "questions": [
+    {
+      "id": "guess",
+      "kind": "predict",
+      "ask": "“Huh?” can look like a mere reflex, much like a grunt. How do you expect a speaker comes to have it?",
+      "options": [
+        "It is learnt, with details that differ by language",
+        "It is inborn and the same in every last detail",
+        "It is a reflex that comes out without being chosen",
+        "It is inborn in form, and only its use is learnt"
+      ],
+      "why": "Each language shapes the word to its own sounds and its own way of asking, so a speaker has to learn those. Children use it unevenly at first and well by five.",
+      "quotes": [
+        "Huh? exhibits linguistic conventions that speakers need to learn in order to use the form properly.",
+        "it is employed and responded to somewhat erratically at 2.5 years but perfectly at 5 years"
+      ]
+    },
+    {
+      "id": "expect",
+      "kind": "passage",
+      "ask": "Suppose the word for water sounded nearly the same in ten unrelated languages. Why would that surprise a linguist?",
+      "options": [
+        "Nothing ties a sound to a meaning, so the forms should differ",
+        "Each language has too few sounds to name so common a thing",
+        "Unrelated languages cannot have any speech sounds in common",
+        "Common words change much faster than any other kind of word"
+      ],
+      "why": "If the link between sound and meaning is accidental, separate histories should end in different words. Languages do share sounds, but that is not enough to make them share whole words.",
+      "quotes": ["It follows from these two basic principles –the ‘arbitrariness of the sign’, and the ‘selectiveness of particular sound systems’– that the words that exist in the world’s languages should sound quite different from each other"]
+    },
+    {
+      "id": "blind",
+      "kind": "passage",
+      "ask": "The annotators heard the examples in random order and were not told the language. What did that protect against?",
+      "options": [
+        "Knowing the language could sway what they thought they heard",
+        "Each annotator might end up with a different set of examples",
+        "Examples from rare languages might be heard before the rest",
+        "They might take a question for the answer that followed it"
+      ],
+      "why": "A listener who knows that a clip is Spanish may hear a Spanish vowel in it. Since the claim is about likeness across languages, such expectations had to be kept out.",
+      "quotes": ["all interjection tokens (n = 196) were presented one by one in random order to three annotators independently. No separate information about language or recording was provided."]
+    },
+    {
+      "id": "onset",
+      "kind": "passage",
+      "ask": "A newly described language has neither an h sound nor a glottal stop. How would its “Huh?” most likely begin, going by this study?",
+      "options": [
+        "Straight with the vowel, with no clear consonant",
+        "With an h taken over from a neighbouring language",
+        "With some other consonant that the language has",
+        "With a second syllable to make up for the lack"
+      ],
+      "why": "Where the word has a consonant at the start, it is one of these two, and languages without them tend to leave the start empty. This is a tendency, not a law.",
+      "quotes": ["if there are no glottal sounds in the phonology of the language, there is a high probability that the interjection will not feature a clear onset consonant."]
+    },
+    {
+      "id": "falling",
+      "kind": "passage",
+      "ask": "In Icelandic and Cha’palaa the word falls in pitch. Why do the authors still call its melody questioning?",
+      "options": [
+        "Questions with words like “what” fall in those languages too",
+        "Falling pitch is the usual mark of a question in most languages",
+        "Those falling forms were used for surprise and not for asking",
+        "Too few falling examples were recorded to count against it"
+      ],
+      "why": "What counts as sounding like a question depends on the language. In most languages of the sample the pitch rises, and these two follow their own way of asking.",
+      "quotes": ["intonation is the preferred intonation in wh-questions [14,25], and the interjection shares its intonation with the question word-based expression for open repair initiation."]
+    },
+    {
+      "id": "carry-over",
+      "kind": "passage",
+      "ask": "Spanish speakers would likely be confused by a Cha’palaa “Huh?” spliced into their talk. What does the paper still call universal?",
+      "options": [
+        "The job it does and the limits on its shape",
+        "The exact vowel and pitch with which it is said",
+        "The spelling that written grammars give for it",
+        "Nothing at all, since the two forms are not alike"
+      ],
+      "why": "The word is not phonetically the same everywhere. What languages share is its work of asking for repair, together with limits that hold its form within a narrow range.",
+      "quotes": ["What appears to be universal is the function of this interjection along with a set of constraints determining its form."]
+    },
+    {
+      "id": "not-only-easy",
+      "kind": "passage",
+      "ask": "The word takes very little effort to say. Why can ease alone not explain its form?",
+      "options": [
+        "It must also show that something is missing and call for a reply",
+        "It must also be long enough to hold on to the speaker’s turn",
+        "It must also differ from every other word in the language",
+        "It must also be learnt by children before their other words"
+      ],
+      "why": "The easiest sound of all might pass unnoticed or seem to say nothing. A questioning melody costs some effort and earns it by sending the turn back to the other person.",
+      "quotes": ["But to carry out the work of initiating repair, the OIR interjection also has to signal a knowledge deficit and indicate that a response is needed."]
+    },
+    {
+      "id": "argument",
+      "kind": "argument",
+      "ask": "Put the argument of the paper in order.",
+      "steps": [
+        "Sound and meaning are linked by accident, so languages should not share words",
+        "Yet the word that asks for a repeat is much alike in the languages recorded",
+        "It is also fitted to each language, so it is a learnt word and not a reflex",
+        "A learnt word that is alike everywhere needs a reason outside our genes",
+        "The shared demands of conversation offer one, by pulling forms together"
+      ],
+      "why": "The likeness is a puzzle only against the first step. Showing that the word is learnt closes off the easy answer, and only then is another cause needed.",
+      "quotes": [
+        "the words that exist in the world’s languages should sound quite different from each other",
+        "In all languages investigated, it is a monosyllable with at most a glottal onset consonant, an unrounded low front central vowel, and questioning intonation.",
+        "we conclude that huh? a lexical word.",
+        "it is the strong similarity that is in need of an explanation.",
+        "the selective pressures of specific conversational environments, which may cause convergent cultural evolution."
+      ]
+    },
+    {
+      "id": "evidence",
+      "kind": "claims",
+      "ask": "Match each claim with the evidence the paper gives for it.",
+      "pairs": [
+        ["This much likeness is not to be expected of ordinary words", "The words for “what?” in the same languages differ greatly"],
+        ["The word is fitted to each sound system", "Languages with h or a glottal stop tend to use it at the start"],
+        ["It is picked up like other words", "English-speaking children use it unevenly at first and well by five"],
+        ["It is not an involuntary reaction", "Speakers choose it among several ways of asking for repair"],
+        ["Its vowels are unusually close together", "All of them fall in one low corner of the vowel space"]
+      ],
+      "why": "That the word differs less than ordinary words do, and that its vowels lie close together, is about likeness across languages. The rest is about what makes it a word and not a reflex.",
+      "quotes": [
+        "The question words for initiating repair in the languages in our sample are very different in phonetic form",
+        "if an interjection token features an onset, that onset tends to approach one of the glottal consonants found in the phoneme inventory of the language.",
+        "it is employed and responded to somewhat erratically at 2.5 years but perfectly at 5 years",
+        "the OIR interjection is selected for a specific purpose at a specific juncture in conversation from a larger system of alternative formats",
+        "the vowels of OIR interjection tokens are only found in the low front central corner of vowel space"
+      ]
+    },
+    {
+      "id": "limits",
+      "kind": "limits",
+      "ask": "Which of these does the study give evidence for, and which can it not settle?",
+      "groups": {
+        "The study gives evidence for it": [
+          "In the ten languages studied, the word is a single syllable",
+          "Its details follow the sound system of each language"
+        ],
+        "It cannot settle it": [
+          "Whether today’s forms descend from one ancient word",
+          "Whether every language on Earth has such a form",
+          "Whether some inborn leaning plays no part at all"
+        ]
+      },
+      "why": "Ten recorded languages and written reports on others can make a universal likely, not certain. Without old records the history stays unknown, and the authors say the inborn account is as hard to rule out as to support.",
+      "quotes": [
+        "in the absence of historical language data it is impossible to tell whether the present-day forms go back to one ancestral form",
+        "This view is as hard to support as it is to discount, but we note four doubts.",
+        "is likely to be attested in all natural spoken languages."
+      ]
+    }
+  ]
+}

@@ -10,6 +10,9 @@ const browserLog = join(home, "browser.log");
 
 export const pause = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
+/** What the page under `origin` has told about `name`. */
+export const reported = (origin, name) => until(`the page's report "${name}"`, async () => (await (await fetch(`${origin}/reports`)).json())[name]);
+
 /** Asks again and again until there is an answer. */
 export async function until(what, ask, ms = 20_000) {
 	const end = Date.now() + ms;
@@ -21,17 +24,35 @@ export async function until(what, ask, ms = 20_000) {
 	}
 }
 
+/** Runs `code` in the page of an app that was started with `KEATING_TEST_PAGE: "remote"`. */
+export async function inPage(origin, code) {
+	const { value, error } = await (await fetch(`${origin}/run`, { method: "POST", body: code })).json();
+	if (error !== undefined) throw new Error(error);
+	return value;
+}
+
+/** Starts a keyring for this test run only. An open one keeps its entries when it is started again, open or not. */
+export async function startKeyring({ open }) {
+	const daemon = spawn("gnome-keyring-daemon", ["--foreground", "--components=secrets", ...(open ? ["--unlock"] : [])], { stdio: ["pipe", "ignore", "ignore"] });
+	daemon.stdin.end(open ? "test" : "");
+	const ended = new Promise((resolve) => daemon.once("exit", resolve));
+	// Asking the keyring itself would make the bus start another one.
+	await until("the keyring", () => execFileSync("gdbus", ["call", "--session", "--dest", "org.freedesktop.DBus", "--object-path", "/org/freedesktop/DBus",
+		"--method", "org.freedesktop.DBus.NameHasOwner", "org.freedesktop.secrets"], { encoding: "utf8" }).includes("true"), 5000);
+	return { stop: () => { daemon.kill(); return ended; } };
+}
+
 /** The addresses the system's browser was given. */
 export const browsed = () => (existsSync(browserLog) ? readFileSync(browserLog, "utf8").split("\n").filter(Boolean) : []);
 
 /** Everything the app of this test run started that still runs, web view included. */
-function running(folder) {
+export function running(folder) {
 	const lines = [];
 	for (const pid of readdirSync("/proc").filter((name) => /^\d+$/.test(name))) {
 		try {
 			const line = readFileSync(`/proc/${pid}/cmdline`, "utf8").replaceAll("\0", " ").trim();
 			const ours = readFileSync(`/proc/${pid}/environ`, "utf8").split("\0").includes(`HOME=${home}`);
-			if (ours && (line.startsWith(folder) || /WebKit(Web|Network|GPU)Process|xdg-dbus-proxy|bwrap/.test(line))) lines.push(`${pid} ${line.slice(0, 160)}`);
+			if (ours && (line.startsWith(folder) || /WebKit(Web|Network|GPU)Process|xdg-dbus-proxy|bwrap|sleep 60\d/.test(line))) lines.push(`${pid} ${line.slice(0, 160)}`);
 		} catch { /* It ended while we looked. */ }
 	}
 	return lines;

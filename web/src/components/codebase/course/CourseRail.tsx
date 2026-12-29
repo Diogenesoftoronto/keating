@@ -15,7 +15,7 @@ function LessonEntry({ standing }: { standing: LessonStanding }) {
 	const { lesson, done, isDone } = standing;
 	const isHere = place.at === "lesson" && place.lesson === lesson;
 	return <li data-open={isHere || undefined}>
-		<button type="button" data-done={isDone || undefined} onClick={() => go({ lesson: lesson.id })}><span><b><CodeSpans text={lesson.title} /></b><small>{isDone ? "Done" : done ? `${done} of ${lesson.activities.length} steps` : duration(lesson.minutes)}</small></span></button>
+		<button type="button" data-done={isDone || undefined} onClick={() => go({ lesson: lesson.id })}><span><b><CodeSpans text={lesson.title} /></b><small>{isDone ? "Done" : done ? `${done} of ${lesson.activities.length} steps` : plural(lesson.minutes, "minute")}</small></span></button>
 		{isHere && <ol className="cc-rail-steps">
 			{lesson.activities.map((activity) => {
 				const subject = stepSubject(activity);

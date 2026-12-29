@@ -38,8 +38,13 @@ describe("recordings", () => {
 		expect(total).toBe(manifest.totalBytes);
 		expect(total).toBeLessThan(400_000);
 	});
+	test.each(["trace", "misprint", "bookmoth"])("%s stays under its sound budget including shared cues", game => {
+		const names = new Set([...recordingsOf("games", game), ...recordingsOf("music")]);
+		const bytes = [...names].flatMap(takesOf).reduce((sum, name) => sum + file(name).bytes, 0);
+		expect(bytes).toBeLessThanOrEqual(250_000);
+	});
 	test("every recording is used, and every category that uses any names them", () => {
-		expect(new Set(SOUND_CATEGORIES.flatMap(recordingsOf))).toEqual(new Set(Object.keys(RECORDINGS) as RecordingName[]));
+		expect(new Set(SOUND_CATEGORIES.flatMap(category => recordingsOf(category)))).toEqual(new Set(Object.keys(RECORDINGS) as RecordingName[]));
 	});
 });
 
@@ -54,7 +59,7 @@ describe("cues", () => {
 			if (note === undefined || ("recipe" in source && source.recipe === "servo")) continue;
 			if (!house.has(((note % 12) + 12) % 12)) offKey.push(`${id} ${note}`);
 		}
-		expect(offKey).toEqual(["chat.error -7", "quiz.wrong -7", "arcade.wrong -7"]);
+		expect(offKey).toEqual(["chat.error -7", "quiz.wrong -7", "arcade.wrong -7", "arcade.trace.fuse -7", "arcade.misprint.wrong -7", "arcade.bookmoth.wrong -7", "arcade.bookmoth.land -7"]);
 	});
 	test("a run raised by one semitone at a time climbs the key and never leaves it", () => {
 		expect(Array.from({ length: 13 }, (_, pitch) => transpose(0, pitch))).toEqual([0, 2, 2, 4, 4, 4, 7, 7, 9, 9, 9, 12, 12]);
@@ -79,7 +84,7 @@ describe("finding the cue for an id", () => {
 	});
 	test("any study game may emit any of its events", () => {
 		for (const event of ["start", "move", "select", "correct", "wrong", "combo", "streak", "warning", "tick", "win", "lose", "complete"]) {
-			for (const game of ["trace", "a-game-from-next-year"]) expect(to(`arcade.${game}.${event}`)).toBe(`arcade.${event}` as ReturnType<typeof to>);
+			for (const game of ["a-game-from-next-year", "sort"]) expect(to(`arcade.${game}.${event}`)).toBe(`arcade.${event}` as ReturnType<typeof to>);
 		}
 	});
 	test("the companion's and the workshop's events have their own sounds", () => {

@@ -86,7 +86,14 @@ export default function Arcade({ lesson = NO_CHAT, content = null, sessionId, mo
   useLayoutEffect(() => {
     root.dataset.filled = String(filled);
     root.dataset.aside = String(aside !== null);
-  }, [root, filled, aside]);
+    root.dataset.calm = String(calm);
+  }, [root, filled, aside, calm]);
+  useLayoutEffect(() => {
+    const visibility = () => { root.dataset.hidden = String(document.hidden); };
+    visibility();
+    document.addEventListener("visibilitychange", visibility);
+    return () => document.removeEventListener("visibilitychange", visibility);
+  }, [root]);
   // What it covers is inert, so Tab and screen readers stay with what can be seen.
   const covered = useRef<HTMLElement[]>([]);
   const uncover = () => { for (const child of covered.current) child.inert = false; covered.current = []; };

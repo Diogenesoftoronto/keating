@@ -23,7 +23,7 @@ export {
   answerResolves, INDEX_VERSION, validateOpenIndex, validateOutline, validateQuestions,
   type IndexedPaper, type OpenPaperIndex, type PaperGroup, type PaperLevel, type PaperOutline, type PaperQuestions,
 } from "./open-index.js";
-export { readBookmarks, readPageText, type PdfTextSource } from "./pdf-text.js";
+export { readText, type PdfTextSource } from "./pdf-text.js";
 export { findQuote, isWritten, locatePassage, sentencesOf, type PlacedQuote, type Span } from "./passage.js";
 export {
   describePaperRef, keysOf, OWN_PAPER, OWN_PAPER_PAGE, PAPER_SOURCES, paperKey, paperPage, paperPath, parsePaperRef, refFromPath, sourcePage,

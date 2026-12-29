@@ -84,12 +84,12 @@ export function MentionCard({ host, pages, pdf, open: openPlace }: { host: RefOb
 	}, [shown, id]);
 
 	if (!shown) return null;
-	const blocks = pages[shown.page - 1]?.blocks ?? [];
-	const block = blocks[shown.block];
+	const page = pages[shown.page - 1];
+	const block = page?.blocks[shown.block];
 	if (!block) return null;
-	const drawn = block.kind === "caption" ? blocks.find((other) => (other.kind === "figure" || other.kind === "table") && other.label === block.label) : undefined;
+	const drawn = block.kind === "caption" ? page.blocks.find((other) => (other.kind === "figure" || other.kind === "table") && other.label === block.label) : undefined;
 	return <div ref={card} id={id} role="tooltip" className="pp-mention-card" onPointerEnter={() => clearTimeout(timer.current)} onPointerLeave={() => { clearTimeout(timer.current); timer.current = setTimeout(() => setShown(undefined), CLOSE_MS); }}>
-		{drawn && <Picture pdf={pdf} page={shown.page} area={drawn.box} name={drawn.label} />}
+		{drawn && <Picture pdf={pdf} page={page} area={drawn.box} name={drawn.label} />}
 		<p>{block.text}</p>
 		<button type="button" onClick={() => { setShown(undefined); openPlace(shown.page, shown.block); }}>Go to it on p. {shown.page}</button>
 	</div>;

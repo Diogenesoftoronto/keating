@@ -67,10 +67,10 @@ export function Nav({ primaryAction = "chat", publication = false }: NavProps) {
   const chatHref = applicationRootHref(hostname, appOnly);
   const primaryLinks = appNavigation
     ? [appNavLinks.chat(chatHref), appNavLinks.codebases, appNavLinks.papers, appNavLinks.courses, appNavLinks.rooms, appNavLinks.activity, ["/bench", "Bench"], ["/coming-up", "Coming up"], ["/live", "Live"]]
-    : [appNavLinks.codebases, ["/download", "Download"], ["/pricing", "Pricing"], [DOCUMENTATION_URL, "Documentation"], [BLOG_URL, "Blog"], ["/paper", "Paper"]].filter(([to]) => primaryAction !== "download" || to !== "/download");
+    : [appNavLinks.codebases, appNavLinks.papers, appNavLinks.courses, [DOCUMENTATION_URL, "Documentation"], [BLOG_URL, "Blog"], ["/pricing", "Pricing"], ["/download", "Download"]].filter(([to]) => primaryAction !== "download" || to !== "/download");
   const secondaryLinks = appNavigation
-    ? [["https://keating.help/", "Keating website"], ["/download", "Download"], ["/pricing", "Pricing"], [DOCUMENTATION_URL, "Documentation"], [BLOG_URL, "Blog"], ["/paper", "Paper"], ["/learn", "Self-paced courses"], appNavLinks.reviews, ["/review/learning-profile", "Your public profile"], ["/training-data", "Training data"]]
-    : [appNavLinks.papers, appNavLinks.courses, ["/learn", "Self-paced courses"], appNavLinks.rooms, ["/coming-up", "Coming up"], ["/live", "Live"], appNavLinks.activity, ["/bench", "Bench"], ["/training-data", "Training data"]];
+    ? [["https://keating.help/", "Keating website"], ["/download", "Download"], ["/pricing", "Pricing"], [DOCUMENTATION_URL, "Documentation"], [BLOG_URL, "Blog"], ["/paper", "Research paper"], ["/learn", "Self-paced courses"], appNavLinks.reviews, ["/review/learning-profile", "Your public profile"], ["/training-data", "Training data"]]
+    : [["/learn", "Self-paced courses"], appNavLinks.rooms, ["/coming-up", "Coming up"], ["/live", "Live"], ["/paper", "Research paper"], ["/bench", "Bench"], appNavLinks.activity, ["/training-data", "Training data"]];
   const openPrimaryAction = () => {
     closeMenus();
     const path = primaryAction === "download" ? "/download" : chatHref;

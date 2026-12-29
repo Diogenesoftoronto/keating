@@ -1,0 +1,103 @@
+{
+	"version": 1,
+	"slug": "jinek-2013",
+	"about": {
+		"who": "Martin Jinek, Alexandra East, Aaron Cheng, Steven Lin, Enbo Ma and Jennifer Doudna at the University of California, Berkeley. The paper declares that Jinek and Doudna had filed a related patent application and had founded a company.",
+		"why": "Tools for cutting chosen places in DNA existed, zinc finger and TALE nucleases, but each new target needed a new protein. Work that included the authors’ own had shown that the bacterial system could be steered by a single RNA in a test tube. Whether it would work in the cells of higher organisms was unknown."
+	},
+	"sections": [
+		{
+			"title": "Abstract",
+			"page": 1
+		},
+		{
+			"title": "Introduction",
+			"page": 1,
+			"says": "Sets out the older tools, the bacterial system and the open question."
+		},
+		{
+			"title": "Results",
+			"page": 2,
+			"says": "Puts the protein and its guide into human cells, tests for cuts, asks what limits the activity and tries a change to raise it."
+		},
+		{
+			"title": "Discussion",
+			"page": 4,
+			"says": "Compares the outcome with older tools and names uses that were not tried."
+		},
+		{
+			"title": "Materials and methods",
+			"page": 7,
+			"says": "Gives the recipes: the DNA constructs, the cells and each test."
+		},
+		{
+			"title": "Notes and references",
+			"page": 8,
+			"back": true
+		}
+	],
+	"terms": [
+		{
+			"term": "CRISPR",
+			"meaning": "Stretches of repeated DNA in bacteria that, with their partner genes, form a defence against invading DNA.",
+			"page": 1
+		},
+		{
+			"term": "Cas9",
+			"meaning": "A bacterial protein that cuts DNA at a place chosen by an RNA it carries.",
+			"page": 1
+		},
+		{
+			"term": "sgRNA",
+			"meaning": "Single-guide RNA: one engineered molecule that does the work of the two natural RNAs, holding Cas9 and naming the target.",
+			"page": 1
+		},
+		{
+			"term": "protospacer-adjacent",
+			"meaning": "Said of a short sequence right beside the target, here two Gs, that Cas9 needs in order to cut.",
+			"page": 1
+		},
+		{
+			"term": "non-homologous end joining",
+			"meaning": "A repair that sticks two broken ends of DNA back together and often adds or loses a few letters.",
+			"page": 2
+		},
+		{
+			"term": "Surveyor",
+			"meaning": "A test that uses an enzyme to cut DNA wherever two strands fail to match, which reveals small changes.",
+			"page": 2
+		},
+		{
+			"term": "transfected",
+			"meaning": "Given outside DNA, so that the cell makes what that DNA encodes.",
+			"page": 1
+		},
+		{
+			"term": "lysate",
+			"meaning": "What is left when cells are broken open: their contents in liquid.",
+			"page": 3
+		}
+	],
+	"figures": [
+		{
+			"label": "Figure 1",
+			"page": 3,
+			"says": "Follow the parts the cells are given, then look in the last panel for the bands that signal a cut."
+		},
+		{
+			"label": "Figure 1",
+			"page": 4,
+			"says": "Follow the parts the cells are given, then look in the last panel for the bands that signal a cut."
+		},
+		{
+			"label": "Figure 2",
+			"page": 5,
+			"says": "For each lane, list which parts were present, and then look for the two smaller pieces of DNA."
+		},
+		{
+			"label": "Figure 3",
+			"page": 6,
+			"says": "Compare the lanes of the different guide versions, and judge how firm any difference is."
+		}
+	]
+}

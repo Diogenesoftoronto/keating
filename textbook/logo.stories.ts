@@ -2,7 +2,7 @@ import { type CliRenderer } from "@opentui/core";
 import { defineStories, story } from "textbook-sh";
 import { planLogo, type LogoPlan } from "../src/tui/brand/logo.js";
 import { LogoStage } from "../src/tui/brand/logo-stage.js";
-import { createScrollBox } from "../src/tui/host/scroll-box.js";
+import { ScrollPane } from "../src/tui/host/scroll-pane.js";
 import { FrameRenderable } from "../src/tui/motion/paint.js";
 import type { TerminalEnvironment } from "../src/tui/terminal-profile.js";
 import { ASCII, INDEXED, LIGHT, StoryStage } from "./stage.js";
@@ -39,7 +39,7 @@ function logo(renderer: CliRenderer, options: { env?: TerminalEnvironment; openi
 
 function sizes(renderer: CliRenderer) {
   const stage = new StoryStage(renderer, "logo-sizes");
-  const list = createScrollBox(renderer, stage.theme, { flexGrow: 1, contentOptions: { gap: 1, paddingLeft: 2, paddingTop: 1 } });
+  const list = new ScrollPane(renderer, { theme: stage.theme, flexGrow: 1, contentOptions: { gap: 1, paddingLeft: 2, paddingTop: 1 } });
   for (const [columns, rows] of [[80, 14], [40, 10], [56, 5], [36, 3], [16, 8], [16, 5], [12, 1]] as const) {
     const plan = planLogo(columns, rows, stage.theme.profile.encoding);
     list.add(mount(renderer, stage, plan).view);

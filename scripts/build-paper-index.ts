@@ -22,8 +22,8 @@ import { pathToFileURL } from "node:url";
 import { brotliCompressSync, brotliDecompressSync, constants } from "node:zlib";
 import { assembleIndex, CardError, prepareCard, type IndexCard, type PaperCard, type PaperFacts } from "../shared/papers/cards.js";
 import {
-  fromBiorxiv, fromCrossref, fromDataCite, fromEuropePmc, isOpenLicence, isWritten, paperKey, readBookmarks, readLayout, readLicence, readPageText, readSections, refFromPath, sectionAt, sourcePage,
-  type Bookmark, type IndexedPaper, type PageText, type PaperPage, type PdfTextSource,
+  fromBiorxiv, fromCrossref, fromDataCite, fromEuropePmc, isOpenLicence, isWritten, paperKey, readLayout, readLicence, readSections, readText, refFromPath, sectionAt, sourcePage,
+  type IndexedPaper, type PaperPage, type PdfTextSource,
 } from "../shared/papers/index.js";
 import { downloadPaper, findPaper } from "../web/src/keating/papers/sources.js";
 
@@ -44,6 +44,9 @@ const read = async <T>(path: string): Promise<T> => JSON.parse(await readFile(pa
 const sha256 = (bytes: Uint8Array) => createHash("sha256").update(bytes).digest("hex");
 const exists = (path: string) => readFile(path).then(() => true, () => false);
 const pause = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
+
+/** Changes with the code that takes the text out of a file, so that nothing kept from an older one is used. */
+const READER = sha256(await readFile(join(ROOT, "shared/papers/pdf-text.ts"))).slice(0, 8);
 
 const cardNames = async () => (await readdir(CARDS)).filter((name) => name.endsWith(".json") && name !== "index.json" && name !== "sources.json").map((name) => name.slice(0, -5)).sort();
 const readCard = (slug: string) => read<PaperCard>(join(CARDS, `${slug}.json`));
@@ -67,17 +70,14 @@ async function readPaper(slug: string, facts: Pick<PaperFacts, "pdf">): Promise<
   }
   const bytes = await readFile(file);
   if (sha256(bytes) !== facts.pdf.sha256) throw new CardError(slug, [`The PDF is not the one its card was checked against. Run “sources ${slug}” and read the card again.`]);
-  const kept = join(CACHE, slug, `text-${facts.pdf.sha256.slice(0, 16)}.json`);
-  if (await exists(kept)) { const { pages, bookmarks } = await read<{ pages: PageText[]; bookmarks: Bookmark[] }>(kept); return readLayout(pages, bookmarks); }
+  const kept = join(CACHE, slug, `text-${facts.pdf.sha256.slice(0, 16)}-${READER}.json`);
+  if (await exists(kept)) { const { pages, bookmarks } = await read<Awaited<ReturnType<typeof readText>>>(kept); return readLayout(pages, bookmarks); }
   const pdfjs = await import(pathToFileURL(createRequire(join(ROOT, "web/package.json")).resolve("pdfjs-dist/legacy/build/pdf.mjs")).href) as { getDocument(options: object): { promise: Promise<PdfTextSource & { numPages: number }>; destroy(): Promise<void> } };
   const task = pdfjs.getDocument({ data: new Uint8Array(bytes), verbosity: 0 });
   try {
-    const pdf = await task.promise;
-    const pages: PageText[] = [];
-    for (let number = 1; number <= pdf.numPages; number += 1) pages.push(await readPageText(pdf, number));
-    const bookmarks = await readBookmarks(pdf);
-    await writeFile(kept, JSON.stringify({ pages, bookmarks }));
-    return readLayout(pages, bookmarks);
+    const text = await readText(await task.promise);
+    await writeFile(kept, JSON.stringify(text));
+    return readLayout(text.pages, text.bookmarks);
   } finally { await task.destroy(); }
 }
 

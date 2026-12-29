@@ -34,7 +34,7 @@ A link that names an IP address, `localhost` or a private zone is refused, and a
 | Review a commit | Yes | Yes | Yes, by its whole id |
 | Review a proposed change | Pull requests | Pull requests, in their latest version | Patches, by their whole id |
 | Who made it, why, and where it is going | Yes, for about 10 of the 60 questions that GitHub answers in an hour | Yes | Yes, but not where in the code the work went |
-| Why a file is there and why it changed, beside it | Yes, for two or three of those questions | Yes | No |
+| Why a file is there and why it changed, beside it | Yes, for two or three of those questions | Yes | Yes, ten changes at a time |
 | Look for newer commits | Yes | Yes | Yes |
 | Private repositories | With a token, outside the browser | No | No |
 
@@ -89,9 +89,14 @@ Beside a file, Keating says why it is there and why it changed, in the words of 
 - **The pull request of a commit.** Tangled does not say which one a commit came in with, so Keating searches for the title: a merged pull request that is called what the first line of the commit says, and that was opened within 60 days of it. When Tangled made one commit of a whole request, that commit names the number. A commit that came in with others and does not have the title is not found.
 - **The issue.** It is the one that the pull request says it closes. A number in a commit message counts only when that issue was open before the commit and is closed by now. A repository that came from another forge still names the numbers it had there, and they belong to other issues here.
 
+**Radicle** ([`why/radicle.ts`](../shared/codebase/why/radicle.ts)). A seed does not list the commits that changed a file. But together with a file it names the last of them, up to any commit. So Keating walks from each change to the one before it. That takes one question for each change, and ten are told at a time. The change that the file came with is found by halves, with about a dozen questions among a thousand commits. A seed says the same of a file that is not there and of a commit that has not reached it yet, so Keating checks which of the two it is before it calls a file new.
+
+- **The patch of a commit.** It is the one that the commit lies in, between where the patch began and where it was merged. For that Keating lists the merged patches, a hundred at a time, and the commits, a thousand at a time. For most repositories that is one question each.
+- **The issue.** It counts when the patch or the commit names its whole id and says that it settles it. A number such as `#12` is one that it had on another forge.
+
 ## What does not work
 
-- **The note beside a file on Radicle.** `createWhyReader` cannot ask a seed yet. A review does quote what the author of a change wrote, in its description and in its commits, on every forge.
+- **Old changes on Radicle.** Keating looks through the latest 500 merged patches and through 5,000 commits, and says so when a change is older than that.
 - **Where in the code the work went, on Radicle.** A seed tells which files a commit changed for one commit at a time, and sends the whole text of those files with it. Asking that of a volunteer's machine for every commit would be too much, so the story of a Radicle repository tells who, when and why, and says that it cannot tell where.
 - **Very large repositories.** From Tangled and Radicle, Keating reads archives of up to 100 MiB that unpack to at most 1 GiB. Choosing a folder does not help, because the archive is always of the whole repository. On GitHub it does, and Keating offers the folders of a repository that GitHub will not list whole.
 - **Files marked `export-ignore`** in `.gitattributes` are missing from the archives of Tangled and Radicle, and so from everything Keating makes of them.
@@ -136,7 +141,7 @@ A new kind in `FORGE_KINDS` ([`types.ts`](../shared/codebase/types.ts)) is the f
 4. **Words.** What to say when a repository is not there\* (`MISSING` in `library.ts`), and what to say about its servers if it has many (`SERVERS`).
 5. **A mark**\* in [`ForgeMark.tsx`](../web/src/components/codebase/ForgeMark.tsx).
 6. **The gallery,** if it should have picks: the `kind` a pick may name and its `galleryFolder`.
-7. **Its past,** if a visitor can read it in a few requests: a `HistoryReader` ([`history.ts`](../shared/codebase/story/history.ts)), which brings back commits and discussions and says in `gaps` what it could not read. `createHistoryReader` in [`reader.ts`](../shared/codebase/story/reader.ts) chooses it.
+7. **Its past,** if a visitor can read it in a few requests: a `HistoryReader` ([`history.ts`](../shared/codebase/story/history.ts)), which brings back commits and discussions and says in `gaps` what it could not read. `createHistoryReader` in [`reader.ts`](../shared/codebase/story/reader.ts) chooses it. For the note beside a file, a `WhyReader` ([`reader.ts`](../shared/codebase/why/reader.ts)), which `createWhyReader` chooses.
 8. **Tests.** Record a few real answers once, in `test/fixtures/codebase/<name>.json`, and answer from them with `replay`. Tests never use the network. `codebase-tangled.test.ts` and `codebase-radicle.test.ts` show what to cover: what is missing, what is slow, what is broken, and how many requests each thing takes.
 
 Check in a real browser that its servers let a page from another origin read them. Keating has no server route for repositories, because no forge has needed one so far.

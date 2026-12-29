@@ -1,0 +1,424 @@
+{
+	"version": 1,
+	"slug": "kohda-2019",
+	"questions": [
+		{
+			"id": "guess",
+			"kind": "predict",
+			"question": {
+				"id": "guess",
+				"prompt": "The title asks what follows if a fish can pass. What do you expect the authors themselves to conclude about their fish?",
+				"explanation": "They hold that the fish showed what the test asks for, yet do not take this as evidence of self-awareness. That leaves them asking what the test measures.",
+				"level": "analysis",
+				"kind": "multiple_choice",
+				"choices": [
+					{
+						"id": "a",
+						"label": "It fails, since scraping the body is not like touching it"
+					},
+					{
+						"id": "b",
+						"label": "It passes, so it is self-aware as apes are held to be"
+					},
+					{
+						"id": "c",
+						"label": "It passes, but that does not show it is self-aware"
+					},
+					{
+						"id": "d",
+						"label": "Nothing yet, until many more fish have been tried"
+					}
+				],
+				"correctAnswer": "c"
+			},
+			"passages": [
+				{
+					"page": 11,
+					"quote": "Our conclusion is therefore that cleaner wrasse show behavioural responses that fulfil the criteria of the mark test as laid out for other animals, but that this result does not mean they are self-aware."
+				}
+			]
+		},
+		{
+			"id": "biting",
+			"kind": "passage",
+			"section": 2,
+			"question": {
+				"id": "biting",
+				"prompt": "Suppose the fish only had an inborn urge to attack anything that looks like a parasite. What would a marked fish most likely do at the mirror?",
+				"explanation": "A cleaner removes parasites from other fish by biting them. An urge of that kind would be aimed at the image. Scraping its own body is a different act, aimed at itself.",
+				"level": "comprehension",
+				"kind": "multiple_choice",
+				"choices": [
+					{
+						"id": "a",
+						"label": "Swim upside down some way from the glass"
+					},
+					{
+						"id": "b",
+						"label": "Bite at the glass where the mark appears"
+					},
+					{
+						"id": "c",
+						"label": "Turn the unmarked side towards the glass"
+					},
+					{
+						"id": "d",
+						"label": "Scrape the marked spot on its own body"
+					}
+				],
+				"correctAnswer": "b"
+			},
+			"passages": [
+				{
+					"page": 3,
+					"quote": "the natural response to removing parasites from clients—directly biting them—would result in cleaner wrasse biting at the mirror surface rather than performing self-directed behaviour"
+				}
+			]
+		},
+		{
+			"id": "real-fish",
+			"kind": "passage",
+			"section": 3,
+			"question": {
+				"id": "real-fish",
+				"prompt": "A doubter says the odd swimming at the mirror is just signalling to what the fish takes for another fish. Which observation counts most against this?",
+				"explanation": "A real fish behind a divider is the case where signalling to another should show up. It did not, and these movements had not been recorded in earlier studies of the species’ social life.",
+				"level": "comprehension",
+				"kind": "multiple_choice",
+				"choices": [
+					{
+						"id": "a",
+						"label": "Fish facing a real fish behind a clear wall never did it"
+					},
+					{
+						"id": "b",
+						"label": "The fish stopped mouth fighting within about a week"
+					},
+					{
+						"id": "c",
+						"label": "The movements were most frequent on the third to fifth days"
+					},
+					{
+						"id": "d",
+						"label": "Each mirror movement took only about a second to perform"
+					}
+				],
+				"correctAnswer": "a"
+			},
+			"passages": [
+				{
+					"page": 4,
+					"quote": "we did not observe these behaviours in our own control experiments when presenting a conspecific across a clear divide"
+				}
+			]
+		},
+		{
+			"id": "touch",
+			"kind": "passage",
+			"section": 3,
+			"question": {
+				"id": "touch",
+				"prompt": "The colour was injected under the skin. Despite the clear injections used as a control, what can the authors not rule out?",
+				"explanation": "A clear injection and a coloured mark without a mirror produced no response. Still, a feeling at the site might matter once the eyes find something there, so the test is closer to one that joins touch and sight.",
+				"level": "comprehension",
+				"kind": "multiple_choice",
+				"choices": [
+					{
+						"id": "a",
+						"label": "That anaesthesia made the fish swim oddly on the next day"
+					},
+					{
+						"id": "b",
+						"label": "That the fish could see a mark on its throat without any mirror"
+					},
+					{
+						"id": "c",
+						"label": "That the clear injections were visible to the fish in the mirror"
+					},
+					{
+						"id": "d",
+						"label": "That feeling the mark and seeing it together set off the response"
+					}
+				],
+				"correctAnswer": "d"
+			},
+			"passages": [
+				{
+					"page": 8,
+					"quote": "we cannot rule out that a combination of visual and tactile cues produces the behavioural responses we describe"
+				}
+			]
+		},
+		{
+			"id": "throat",
+			"kind": "passage",
+			"section": 3,
+			"question": {
+				"id": "throat",
+				"prompt": "Some fish were marked on the head and did scrape there more. Why do the authors rest their case on throat marks alone?",
+				"explanation": "An act that occurs anyway cannot show that the mirror caused it. Throat scraping was never seen outside the one period with both a coloured mark and a mirror.",
+				"level": "comprehension",
+				"kind": "multiple_choice",
+				"choices": [
+					{
+						"id": "a",
+						"label": "Fish cannot reach the side of the head against any surface"
+					},
+					{
+						"id": "b",
+						"label": "Marks on the head faded before the mirror was uncovered again"
+					},
+					{
+						"id": "c",
+						"label": "Scraping near the face also happened when no mirror showed a mark"
+					},
+					{
+						"id": "d",
+						"label": "Head marks could not be seen in the mirror from any posture"
+					}
+				],
+				"correctAnswer": "c"
+			},
+			"passages": [
+				{
+					"page": 9,
+					"quote": "some scraping of the body flanks was observed outside the mirror condition in our studies and was also difficult to distinguish from face scraping."
+				},
+				{
+					"page": 9,
+					"quote": "because it was never observed outside the period E5 in any of the subject fish."
+				}
+			]
+		},
+		{
+			"id": "standard",
+			"kind": "passage",
+			"section": 3,
+			"question": {
+				"id": "standard",
+				"prompt": "A reader counts scraping as self-directed in a dolphin but refuses to in a fish. What do the authors ask of this reader?",
+				"explanation": "Judging the same act differently by who does it makes comparison impossible. The reader may still reject it, but has to say why. They need not grant self-awareness, and the authors do not.",
+				"level": "comprehension",
+				"kind": "multiple_choice",
+				"choices": [
+					{
+						"id": "a",
+						"label": "To judge each group of animals by what is already known of it"
+					},
+					{
+						"id": "b",
+						"label": "To give grounds, using a standard that applies to all species"
+					},
+					{
+						"id": "c",
+						"label": "To accept that a fish is as aware of itself as a dolphin is"
+					},
+					{
+						"id": "d",
+						"label": "To drop the dolphin findings until a fish has been tested twice"
+					}
+				],
+				"correctAnswer": "b"
+			},
+			"passages": [
+				{
+					"page": 10,
+					"quote": "it should be necessary to justify the grounds for this rejection."
+				},
+				{
+					"page": 10,
+					"quote": "For a test to be applicable across species, an objective standard is required."
+				}
+			]
+		},
+		{
+			"id": "self-reference",
+			"kind": "passage",
+			"section": 3,
+			"question": {
+				"id": "self-reference",
+				"prompt": "What could a fish do without, on the authors’ own reading of its behaviour?",
+				"explanation": "Their reading with the fewest assumptions is self-referencing: what is seen is taken as part of one’s own body, with no need for theory of mind or self-awareness. The link to the body is the part it keeps.",
+				"level": "comprehension",
+				"kind": "multiple_choice",
+				"choices": [
+					{
+						"id": "a",
+						"label": "Any sight of the marked place in the mirror"
+					},
+					{
+						"id": "b",
+						"label": "Any link between the image and its own body"
+					},
+					{
+						"id": "c",
+						"label": "Any grasp of other minds or awareness of a self"
+					},
+					{
+						"id": "d",
+						"label": "Any time getting used to the mirror beforehand"
+					}
+				],
+				"correctAnswer": "c"
+			},
+			"passages": [
+				{
+					"page": 11,
+					"quote": "are perceived as part of one’s own body by the observer but without this involving theory of mind or self-awareness"
+				}
+			]
+		},
+		{
+			"id": "argument",
+			"kind": "argument",
+			"question": {
+				"id": "argument",
+				"prompt": "Put the argument of the paper in order.",
+				"explanation": "The limit of the old test raises the question of what counts, the wrasse offers a way to try it, and the outcome forces a choice about what the test means.",
+				"level": "analysis",
+				"kind": "ordering",
+				"items": [
+					"A cleaner wrasse can spot marks and scrape itself, so it can be tried",
+					"So either such fish are self-aware or passing does not show it",
+					"So for other animals one has to ask which behaviour would count",
+					"Put through the stages, it behaves in ways that meet the criteria",
+					"The mark test was built around what primates can do and show"
+				],
+				"correctAnswers": [
+					"The mark test was built around what primates can do and show",
+					"So for other animals one has to ask which behaviour would count",
+					"A cleaner wrasse can spot marks and scrape itself, so it can be tried",
+					"Put through the stages, it behaves in ways that meet the criteria",
+					"So either such fish are self-aware or passing does not show it"
+				]
+			},
+			"passages": [
+				{
+					"page": 3,
+					"quote": "This may be the case for the mark test, which has been specifically designed to suit the behavioural repertoire of primates"
+				},
+				{
+					"page": 3,
+					"quote": "We therefore consider the cleaner wrasse to possess the prerequisite sensory biology and behavioural repertoire to adequately implement the mark test"
+				},
+				{
+					"page": 1,
+					"quote": "do we accept that these behavioural responses, which are taken as evidence of self-recognition in other species during the mark test, lead to the conclusion that fish are self-aware?"
+				}
+			]
+		},
+		{
+			"id": "evidence",
+			"kind": "claims",
+			"question": {
+				"id": "evidence",
+				"prompt": "Match each claim with what supports it.",
+				"explanation": "Each claim is met by its own observation: the course of aggression, the sex of the fish, the covered mirror and marks on the glass.",
+				"level": "comprehension",
+				"kind": "matching",
+				"itemLabel": "Claim",
+				"choiceLabel": "Evidence",
+				"uniqueMatches": true,
+				"items": [
+					"The tags alone did not make fish scratch",
+					"Scraping was no reflex to parasite-like spots",
+					"The fish at first took the image for a rival",
+					"The odd movements were unlikely to be courtship"
+				],
+				"choices": [
+					{
+						"id": "a",
+						"label": "A coloured tag drew no attempts while the mirror was covered"
+					},
+					{
+						"id": "b",
+						"label": "All the fish in the study were females"
+					},
+					{
+						"id": "c",
+						"label": "Most attacked it, and the attacks died away within days"
+					},
+					{
+						"id": "d",
+						"label": "The same marks placed on the mirror were left alone"
+					}
+				],
+				"correctMatches": [
+					"a",
+					"d",
+					"c",
+					"b"
+				],
+				"correctAnswer": "The tags alone did not make fish scratch:a; Scraping was no reflex to parasite-like spots:d; The fish at first took the image for a rival:c; The odd movements were unlikely to be courtship:b"
+			},
+			"passages": [
+				{
+					"page": 4,
+					"quote": "Immediately after initial exposure to the mirror, seven of 10 fish responded aggressively to their reflection"
+				},
+				{
+					"page": 4,
+					"quote": "were not likely to be part of a courtship display because all of the subject fish were females."
+				},
+				{
+					"page": 13,
+					"quote": "we saw no evidence during period E4 (colour tag, no mirror present) of any removal attempts or scratching behaviour"
+				},
+				{
+					"page": 10,
+					"quote": "we placed identical marks on the surface of the mirror itself but observed no attempts to remove these marks nor any scraping behaviour"
+				}
+			]
+		},
+		{
+			"id": "limits",
+			"kind": "limits",
+			"question": {
+				"id": "limits",
+				"prompt": "Which of these does the study report, and which does it leave unproven?",
+				"explanation": "The authors make no claim that fish are self-aware and cannot exclude a part for touch. Ten fish were tested, four with throat marks, and not every fish passed every stage.",
+				"level": "analysis",
+				"kind": "classification",
+				"itemLabel": "Statement",
+				"choiceLabel": "What it is",
+				"items": [
+					"Fish did odd movements at a mirror but not at a real fish",
+					"That cleaner wrasse are aware of themselves",
+					"That feeling the mark played no part",
+					"Some fish scraped a throat mark only when a mirror showed it",
+					"Fish held marked sides to the mirror for longer",
+					"That every cleaner wrasse would respond in this way"
+				],
+				"choices": [
+					{
+						"id": "a",
+						"label": "The study reports it"
+					},
+					{
+						"id": "b",
+						"label": "The study leaves it unproven"
+					}
+				],
+				"correctMatches": [
+					"a",
+					"b",
+					"b",
+					"a",
+					"a",
+					"b"
+				],
+				"correctAnswer": "Fish did odd movements at a mirror but not at a real fish:a; That cleaner wrasse are aware of themselves:b; That feeling the mark played no part:b; Some fish scraped a throat mark only when a mirror showed it:a; Fish held marked sides to the mirror for longer:a; That every cleaner wrasse would respond in this way:b"
+			},
+			"passages": [
+				{
+					"page": 11,
+					"quote": "while we make no claims that our study proves fish are self-aware"
+				},
+				{
+					"page": 7,
+					"quote": "not all individuals we tested passed through every phase of the test."
+				}
+			]
+		}
+	]
+}

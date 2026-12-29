@@ -1,0 +1,440 @@
+{
+	"version": 1,
+	"slug": "jinek-2013",
+	"questions": [
+		{
+			"id": "guess",
+			"kind": "predict",
+			"question": {
+				"id": "guess",
+				"prompt": "The title says that this editing works in human cells. What do you expect was holding its activity back there?",
+				"explanation": "The protein was made, reached the nucleus and worked once it had a guide. Extracts cut far more when extra guide RNA was added, which points to the guide or its joining with Cas9.",
+				"level": "analysis",
+				"kind": "multiple_choice",
+				"choices": [
+					{
+						"id": "a",
+						"label": "Getting the bacterial protein to fold as it should"
+					},
+					{
+						"id": "b",
+						"label": "Getting enough guide RNA made and joined to Cas9"
+					},
+					{
+						"id": "c",
+						"label": "Getting the bacterial protein into the nucleus"
+					},
+					{
+						"id": "d",
+						"label": "Getting human cells to make the protein at all"
+					}
+				],
+				"correctAnswer": "b"
+			},
+			"passages": [
+				{
+					"page": 4,
+					"quote": "This result indicates that the limiting factor for Cas9 function in HEK293T cells is the expression of the sgRNA or its loading into Cas9."
+				}
+			]
+		},
+		{
+			"id": "pam",
+			"kind": "passage",
+			"section": 1,
+			"question": {
+				"id": "pam",
+				"prompt": "A stretch of DNA matches the guide perfectly, but there is no GG beside it. What should you expect?",
+				"explanation": "Two things have to hold: the guide pairs with the DNA, and the short motif stands next to it. A match alone is not enough.",
+				"level": "comprehension",
+				"kind": "multiple_choice",
+				"choices": [
+					{
+						"id": "a",
+						"label": "Cas9 cuts only one of the two strands there"
+					},
+					{
+						"id": "b",
+						"label": "Cas9 cuts there as well as at any other match"
+					},
+					{
+						"id": "c",
+						"label": "Cas9 does not cut there"
+					},
+					{
+						"id": "d",
+						"label": "The guide RNA supplies the two missing letters"
+					}
+				],
+				"correctAnswer": "c"
+			},
+			"passages": [
+				{
+					"page": 1,
+					"quote": "Cas9 can be programmed to cleave double-stranded DNA at any site defined by the guide RNA sequence and including a GG protospacer-adjacent (PAM) motif"
+				}
+			]
+		},
+		{
+			"id": "traces",
+			"kind": "passage",
+			"section": 2,
+			"question": {
+				"id": "traces",
+				"prompt": "The test in cells looks for small insertions and deletions, not for breaks. Why does finding them show that DNA was cut?",
+				"explanation": "A break is mended by joining the ends, which often loses or adds letters. Those changes are what the test can see, so they stand as the trace of a cut.",
+				"level": "comprehension",
+				"kind": "multiple_choice",
+				"choices": [
+					{
+						"id": "a",
+						"label": "Cas9 often writes new letters into the gene as it cuts"
+					},
+					{
+						"id": "b",
+						"label": "Uncut DNA cannot be copied for the test at all"
+					},
+					{
+						"id": "c",
+						"label": "Cells often mend a break badly, leaving such changes"
+					},
+					{
+						"id": "d",
+						"label": "The test enzyme cuts only where Cas9 has been"
+					}
+				],
+				"correctAnswer": "c"
+			},
+			"passages": [
+				{
+					"page": 4,
+					"quote": "As DNA repair by NHEJ is typically induced by a DSB, a positive signal in the Surveyor assay indicates that genomic DNA cleavage has occurred."
+				}
+			]
+		},
+		{
+			"id": "control",
+			"kind": "passage",
+			"section": 2,
+			"question": {
+				"id": "control",
+				"prompt": "Suppose the lane for the zinc finger pair had shown no cut either. What could then be said about Cas9?",
+				"explanation": "The zinc finger pair was known to cut near there, so it checks that the test can show a cut. Without that check, an empty lane could mean either no cutting or a failed test.",
+				"level": "comprehension",
+				"kind": "multiple_choice",
+				"choices": [
+					{
+						"id": "a",
+						"label": "That Cas9 had certainly failed to cut the gene"
+					},
+					{
+						"id": "b",
+						"label": "That this gene cannot be cut by any protein"
+					},
+					{
+						"id": "c",
+						"label": "That Cas9 might be a better cutter than zinc fingers are"
+					},
+					{
+						"id": "d",
+						"label": "Little, since the test itself might not have worked"
+					}
+				],
+				"correctAnswer": "d"
+			},
+			"passages": [
+				{
+					"page": 4,
+					"quote": "A pair of ZFNs that target a neighboring site in the CLTA locus provided a positive control in these experiments"
+				}
+			]
+		},
+		{
+			"id": "add-guide",
+			"kind": "passage",
+			"section": 2,
+			"question": {
+				"id": "add-guide",
+				"prompt": "Extract from cells that made only Cas9 cut nothing, until guide RNA was added in the tube. What does that show about the protein?",
+				"explanation": "Nothing about the protein was changed by the addition. If it starts to cut as soon as a guide is there, it was made intact and was waiting for one.",
+				"level": "comprehension",
+				"kind": "multiple_choice",
+				"choices": [
+					{
+						"id": "a",
+						"label": "It had been cutting, but the cuts healed at once"
+					},
+					{
+						"id": "b",
+						"label": "It could cut only after passing through the nucleus"
+					},
+					{
+						"id": "c",
+						"label": "It was in working order and was only missing a guide"
+					},
+					{
+						"id": "d",
+						"label": "It had folded wrongly until the guide RNA put it right"
+					}
+				],
+				"correctAnswer": "c"
+			},
+			"passages": [
+				{
+					"page": 4,
+					"quote": "robust plasmid cleavage was detected when the lysate was supplemented with in vitro transcribed CLTA1 sgRNA"
+				}
+			]
+		},
+		{
+			"id": "longer",
+			"kind": "passage",
+			"section": 2,
+			"question": {
+				"id": "longer",
+				"prompt": "The authors then lengthened the part of the guide that Cas9 is thought to hold. What problem were they trying to ease?",
+				"explanation": "The extract tests had pointed to the guide and its joining with the protein. A better grip between the two was one way to help. The stretch that picks the target was not what they lengthened.",
+				"level": "comprehension",
+				"kind": "multiple_choice",
+				"choices": [
+					{
+						"id": "a",
+						"label": "Too little guide joined to Cas9 inside the cell"
+					},
+					{
+						"id": "b",
+						"label": "Too little Cas9 finding its way into the nucleus"
+					},
+					{
+						"id": "c",
+						"label": "Too short a match to single out the target"
+					},
+					{
+						"id": "d",
+						"label": "Too many cuts at places away from the target"
+					}
+				],
+				"correctAnswer": "a"
+			},
+			"passages": [
+				{
+					"page": 4,
+					"quote": "As a means of enhancing the Cas9:sgRNA assembly in vivo, we next tested the effect of extending the presumed Cas9-binding region of the guide RNA."
+				}
+			]
+		},
+		{
+			"id": "simple",
+			"kind": "passage",
+			"section": 3,
+			"question": {
+				"id": "simple",
+				"prompt": "Cas9 changed the gene less often than a zinc finger pair did. Why do the authors still see an advantage in it?",
+				"explanation": "The comparison is not only about how often it cuts. Designing an RNA that pairs with the target is far simpler than engineering a protein to recognise it.",
+				"level": "comprehension",
+				"kind": "multiple_choice",
+				"choices": [
+					{
+						"id": "a",
+						"label": "It works without anything being put into the cells"
+					},
+					{
+						"id": "b",
+						"label": "Its rate is higher than any that TALENs have ever reached"
+					},
+					{
+						"id": "c",
+						"label": "Its cuts are mended without any change to the letters"
+					},
+					{
+						"id": "d",
+						"label": "A new target calls for a new RNA and not a new protein"
+					}
+				],
+				"correctAnswer": "d"
+			},
+			"passages": [
+				{
+					"page": 6,
+					"quote": "RNA-guided genome editing would thus offer distinct advantages due to the simplicity of the sgRNA design."
+				}
+			]
+		},
+		{
+			"id": "argument",
+			"kind": "argument",
+			"question": {
+				"id": "argument",
+				"prompt": "Put the argument of the paper in order.",
+				"explanation": "The need comes first, then the candidate, the proof that it works, the search for the weak link and what to do about it.",
+				"level": "analysis",
+				"kind": "ordering",
+				"items": [
+					"Tests on cell extracts show that the guide holds the activity back",
+					"So changes to the guide are the way to try to raise the activity",
+					"Older cutting tools need a new protein for every target",
+					"In human cells, the enzyme with its guide leaves signs of cuts at the chosen place",
+					"An enzyme aimed by RNA would avoid that, if it works in human cells"
+				],
+				"correctAnswers": [
+					"Older cutting tools need a new protein for every target",
+					"An enzyme aimed by RNA would avoid that, if it works in human cells",
+					"In human cells, the enzyme with its guide leaves signs of cuts at the chosen place",
+					"Tests on cell extracts show that the guide holds the activity back",
+					"So changes to the guide are the way to try to raise the activity"
+				]
+			},
+			"passages": [
+				{
+					"page": 1,
+					"quote": "their use has been limited by the need to engineer a specific protein for each dsDNA target site"
+				},
+				{
+					"page": 2,
+					"quote": "it was not known whether such a bacterial system would function in eukaryotic cells."
+				},
+				{
+					"page": 2,
+					"quote": "These complexes can generate double stranded breaks and stimulate non-homologous end joining (NHEJ) repair"
+				},
+				{
+					"page": 4,
+					"quote": "These results suggest that a limiting factor for Cas9 function in human cells could be assembly with the sgRNA."
+				},
+				{
+					"page": 5,
+					"quote": "Higher efficiencies of Cas9-mediated genome targeting could be achieved by optimization of the sgRNA construct design"
+				}
+			]
+		},
+		{
+			"id": "evidence",
+			"kind": "claims",
+			"question": {
+				"id": "evidence",
+				"prompt": "Match each claim with the evidence the paper gives for it.",
+				"explanation": "Each step that could have failed with a bacterial system in a human cell is checked on its own, from making the parts to the rate at which the gene is changed.",
+				"level": "comprehension",
+				"kind": "matching",
+				"itemLabel": "Claim",
+				"choiceLabel": "Evidence",
+				"uniqueMatches": true,
+				"items": [
+					"The rate of editing is in a usable range",
+					"The bacterial protein gets into the nucleus",
+					"Human cells make the guide RNA",
+					"It is made largely in one piece",
+					"Cutting needs both the protein and the guide"
+				],
+				"choices": [
+					{
+						"id": "a",
+						"label": "A glowing tag on it was seen there under the microscope"
+					},
+					{
+						"id": "b",
+						"label": "Extract holding only one of the two left the test DNA whole"
+					},
+					{
+						"id": "c",
+						"label": "A Northern blot detected it in the cells that were given its gene"
+					},
+					{
+						"id": "d",
+						"label": "6 to 8 per cent is within what older nucleases often give"
+					},
+					{
+						"id": "e",
+						"label": "A Western blot found the protein mostly at full size"
+					}
+				],
+				"correctMatches": [
+					"d",
+					"a",
+					"c",
+					"e",
+					"b"
+				],
+				"correctAnswer": "The rate of editing is in a usable range:d; The bacterial protein gets into the nucleus:a; Human cells make the guide RNA:c; It is made largely in one piece:e; Cutting needs both the protein and the guide:b"
+			},
+			"passages": [
+				{
+					"page": 2,
+					"quote": "Analysis of cells transfected with a vector encoding the GFP-fused Cas9 revealed abundant Cas9 expression and nuclear localization"
+				},
+				{
+					"page": 2,
+					"quote": "Western blotting confirmed that the Cas9 protein is expressed largely intact"
+				},
+				{
+					"page": 2,
+					"quote": "showed that the sgRNA is indeed expressed"
+				},
+				{
+					"page": 4,
+					"quote": "lysates from cells transfected with the sgRNA-encoding vector alone did not"
+				},
+				{
+					"page": 5,
+					"quote": "but is within the range of frequencies observed more generally with ZFNs and TALENs"
+				}
+			]
+		},
+		{
+			"id": "limits",
+			"kind": "limits",
+			"question": {
+				"id": "limits",
+				"prompt": "Which of these does the paper show, and which does it leave untested or unsettled?",
+				"explanation": "The work looked at one gene in one kind of cell. Several guides at once are named as a prospect, the longer guides await better measurement, and cuts elsewhere in the genome were not looked for.",
+				"level": "analysis",
+				"kind": "classification",
+				"itemLabel": "Statement",
+				"choiceLabel": "What it is",
+				"items": [
+					"Whether Cas9 also cuts at places it was not aimed at",
+					"Adding guide RNA to cell extracts raised the cutting of DNA",
+					"Cas9 with a guide RNA can cut a chosen gene in human cells",
+					"Whether several guides can change several places at once",
+					"How much better the longer guides really are"
+				],
+				"choices": [
+					{
+						"id": "a",
+						"label": "The paper shows it"
+					},
+					{
+						"id": "b",
+						"label": "Untested or unsettled"
+					}
+				],
+				"correctMatches": [
+					"b",
+					"a",
+					"a",
+					"b",
+					"b"
+				],
+				"correctAnswer": "Whether Cas9 also cuts at places it was not aimed at:b; Adding guide RNA to cell extracts raised the cutting of DNA:a; Cas9 with a guide RNA can cut a chosen gene in human cells:a; Whether several guides can change several places at once:b; How much better the longer guides really are:b"
+			},
+			"passages": [
+				{
+					"page": 6,
+					"quote": "Although not tested explicitly in this study, a powerful feature of this system is the potential to program Cas9 with multiple sgRNAs in the same cell"
+				},
+				{
+					"page": 4,
+					"quote": "although more quantitative comparisons will be necessary to confirm this conclusion."
+				},
+				{
+					"page": 5,
+					"quote": "The efficiency of NHEJ-induced mutagenesis at the CLTA locus investigated here is consistently in the range of 6–8"
+				},
+				{
+					"page": 4,
+					"quote": "when exogenous sgRNA was added to lysate from cells transfected with both the Cas9 and sgRNA expression vectors, a substantial increase in DNA cleavage activity was observed"
+				}
+			]
+		}
+	]
+}

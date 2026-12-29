@@ -90,6 +90,8 @@ nav[data-wide=false] > div > .rd-row :is(span, details) { display: none; }
 .pp-text mark { color: inherit; background: var(--pp-mark); }
 .pp-text mark[data-highlight=lost] { background: none; text-decoration: underline dashed 1.5px; text-underline-offset: .22em; }
 .pp-text mark[data-highlight=explained] { background: none; text-decoration: underline solid 1.5px var(--green-deep); text-underline-offset: .22em; }
+/* The passage itself is marked, so the page around it needs no frame. */
+@supports selector(::highlight(passage)) { .pp [data-quote-revealed] { outline: none; } }
 .pp-text mark[data-highlight=find] { background: var(--ink); color: var(--paper); }
 .pp-mention { color: inherit; text-decoration: underline dotted 1px; text-decoration-color: var(--k-ink-faint); text-underline-offset: .2em; }
 .pp-mention:hover { color: var(--green-deep); text-decoration-style: solid; }
@@ -146,9 +148,10 @@ nav[data-wide=false] > div > .rd-row :is(span, details) { display: none; }
 .pp-question .shared-sort__pool { flex-direction: column; flex-wrap: nowrap; align-items: stretch; }
 .pp-question .shared-activity__choice { border: 1px solid var(--line); border-inline-start-width: 3px; border-radius: .1923rem; background: var(--card); overflow-wrap: anywhere; }
 .pp-question .shared-activity__choice:has(input:checked) { border-color: var(--green-deep); background: var(--k-wash); }
+.pp-question .shared-activity__choice[data-state=wrong]:has(input:checked) { border: 1px solid var(--line); border-inline-start: 3px dashed var(--destructive); background: var(--card); }
 .pp .pp-question :is(.activity-prompt, legend) { font: var(--margin-weight) .8173rem/1.38 var(--font-margin); letter-spacing: var(--keating-type-tracking); font-synthesis: none; }
-.pp-verdict { display: grid; gap: .5rem; padding: .55rem .62rem; border-inline-start: 3px solid var(--green); background: var(--paper-deep); }
-.pp-verdict[data-result=wrong] { border-inline-start: 3px dashed var(--destructive); }
+.pp-verdict { display: grid; gap: .5rem; padding: .55rem .62rem; border-inline-start: 3px solid var(--green); background: var(--paper-deep); color: var(--ink); }
+.pp-verdict[data-result=wrong] { border-inline-start: 3px dashed var(--destructive); color: var(--ink); }
 .pp-verdict > p > svg { display: inline-block; vertical-align: -.12em; }
 .pp-verdict[data-result=wrong] > p > svg { color: var(--destructive); }
 .pp-verdict[data-result=correct] > p > svg { color: var(--green-deep); }
@@ -161,6 +164,7 @@ dl.pp-key > div { display: grid; grid-template-columns: minmax(0, 3fr) minmax(0,
 .pp-key dd { color: var(--ink-soft); }
 .pp-results { display: grid; gap: .3rem; }
 .pp-results li { display: grid; grid-template-columns: 1rem minmax(0, 1fr); gap: .3rem; padding-top: .3rem; border-top: 1px solid var(--line-soft); }
+.pp-results li[data-result] { color: var(--ink); }
 .pp-results svg { margin-top: .15rem; }
 .pp-results [data-result=correct] svg { color: var(--green-deep); }
 .pp-results [data-result=wrong] svg { color: var(--destructive); }
@@ -342,6 +346,8 @@ dl.pp-key > div { display: grid; grid-template-columns: minmax(0, 3fr) minmax(0,
   .pp-entry { grid-template-columns: minmax(0, 1fr); }
 }
 @media (max-width: 760px) {
+  .pp-list-head > [role=group] { flex-wrap: nowrap; margin-inline: -1rem; padding: .2rem 1rem; overflow-x: auto; scrollbar-width: thin; }
+  .pp-list-head > [role=group] > * { flex: none; }
   .pp-top > .k-button { gap: 0; }
   .pp-top > .k-button > span:not(:has(svg)) { position: absolute; clip-path: inset(50%); }
   .pp-main[data-view=read] { grid-template-columns: minmax(0, 1fr); }
@@ -354,13 +360,19 @@ dl.pp-key > div { display: grid; grid-template-columns: minmax(0, 3fr) minmax(0,
   .pp-resume { max-height: 32dvh; overflow: auto; }
 }
 @media (pointer: coarse) {
-  .pp :is(.rd-seg button, .pp-moves button, .pp-chips button, .pp-recovery button, .rd-sign button, .pp-contents button, .pp-actions .pp-link, .pp-bar .pp-link) { min-height: 44px; }
-  .pp-contents li { padding-block: 0 .2rem; }
+  .pp :is(.rd-seg button, .pp-moves button, .pp-chips button, .pp-recovery button, .rd-sign button, .pp-actions .pp-link, .pp-bar .pp-link) { min-height: 44px; }
+  /* The whole row answers to a finger, so the words in it need no gaps between them. */
+  .pp-contents li { position: relative; min-height: 44px; }
+  .pp-contents button::after { content: ""; position: absolute; inset: 0; }
   .pp p > .pp-link, .pp-gallery p > .pp-link { min-height: 0; }
   .pp-passages .pp-link, .pp-facts dt .pp-link { display: inline-flex; align-items: center; min-height: 44px; }
   .rd-row > a { min-height: 44px; align-items: center; }
+  .pp-open .k-button { min-height: 44px; }
   .pp-mention-card > button:not(.pp-picture) { min-height: 44px; }
-  .pp-entry h3 a, .pp-list-head nav a { display: inline-block; min-height: 44px; padding-top: .3rem; }
+  .pp-list-head > nav ul { row-gap: 0; }
+  .pp-list-head nav a { display: inline-block; padding-block: .56rem; }
+  .pp-entry h3 a { position: relative; display: inline-block; }
+  .pp-entry h3 a::after { content: ""; position: absolute; inset: -.6rem 0; }
 }
 
 /* ── Asked for by the reader ───────────────────────────────────────────── */
