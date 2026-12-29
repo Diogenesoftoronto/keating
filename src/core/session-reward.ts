@@ -113,8 +113,8 @@ function quizTime(quiz: QuizResultRecord): number | null {
 
 /**
  * Join one CLI session's messages, feedback, and quiz results into rewarded
- * turns. Messages come from the session JSON file; feedback and quizzes come
- * from `LearnerState`. Pure: no disk, no clock, no network.
+ * turns. The export supplies them from the saved chat and the learner events
+ * bound to its replies. Pure: no disk, no clock, no network.
  */
 export function computeCliRewardedTurns({
   sessionId,
