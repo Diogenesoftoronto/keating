@@ -1,0 +1,68 @@
+{
+ "hitCount": 1,
+ "resultList": {
+  "result": [
+   {
+    "id": "26148023",
+    "source": "MED",
+    "pmid": "26148023",
+    "pmcid": "PMC4492928",
+    "doi": "10.1371/journal.pone.0120644",
+    "title": "Replication and Analysis of Ebbinghaus' Forgetting Curve.",
+    "authorString": "Murre JM, Dros J.",
+    "authorList": {
+     "author": [
+      {
+       "fullName": "Murre JM",
+       "lastName": "Murre",
+       "firstName": "Jaap M J",
+       "initials": "JM",
+       "authorAffiliationDetailsList": {
+        "authorAffiliation": [
+         {
+          "affiliation": "University of Amsterdam, Amsterdam, The Netherlands."
+         }
+        ]
+       }
+      },
+      {
+       "fullName": "Dros J",
+       "lastName": "Dros",
+       "firstName": "Joeri",
+       "initials": "J",
+       "authorAffiliationDetailsList": {
+        "authorAffiliation": [
+         {
+          "affiliation": "University of Amsterdam, Amsterdam, The Netherlands."
+         }
+        ]
+       }
+      }
+     ]
+    },
+    "journalInfo": {
+     "issue": "7",
+     "volume": "10",
+     "journalIssueId": 2402657,
+     "dateOfPublication": "2015 ",
+     "monthOfPublication": 0,
+     "yearOfPublication": 2015,
+     "journal": {
+      "medlineAbbreviation": "PLoS One",
+      "title": "PloS one",
+      "essn": "1932-6203",
+      "issn": "1932-6203",
+      "isoabbreviation": "PLoS One",
+      "nlmid": "101285081"
+     },
+     "printPublicationDate": "2015-01-01"
+    },
+    "pubYear": "2015",
+    "abstractText": "We present a successful replication of Ebbinghaus' classic forgetting curve from 1880 based on the method of savings. One subject spent 70 hours learning lists and relearning them after 20 min, 1 hour, 9 hours, 1 day, 2 days, or 31 days. The results are similar to Ebbinghaus' original data. We analyze the effects of serial position on forgetting and investigate what mathematical equations present a good fit to the Ebbinghaus forgetting curve and its replications. We conclude that the Ebbinghaus forgetting curve has indeed been replicated and that it is not completely smooth but most probably shows a jump upwards starting at the 24 hour data point.",
+    "isOpenAccess": "Y",
+    "hasPDF": "Y",
+    "license": "cc by"
+   }
+  ]
+ }
+}

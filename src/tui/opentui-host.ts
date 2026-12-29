@@ -9,6 +9,7 @@
  */
 import { InputRenderableEvents, createCliRenderer } from "@opentui/core";
 import { spawn } from "node:child_process";
+import { setTimeout as delay } from "node:timers/promises";
 import { createCliQuizPerformanceController, exportCliQuizPerformanceEvidence } from "../judgement/cli-quiz-performance.js";
 import { launchRpcClient } from "../runtime/pi.js";
 import { HostController, type HostControllerOptions } from "./host-controller.js";
@@ -29,14 +30,14 @@ import { createHostContext } from "./host/context.js";
 import { createTuiDialogs } from "./host/dialogs.js";
 import { refreshKnownPiCommands } from "./host/flows/common.js";
 import { updateComposerHint } from "./host/flows/composer-hints.js";
-import { refreshHome, runHomeAction } from "./host/flows/home.js";
+import { readHome, refreshHome, runHomeAction, showHome } from "./host/flows/home.js";
 import { beginOnboarding } from "./host/flows/onboarding.js";
 import { submit } from "./host/flows/prompt.js";
 import { attachRecoveryEvents } from "./host/flows/recovery.js";
 import { createSidebarControl } from "./host/flows/sidebar.js";
 import { installKeyboard } from "./host/keyboard.js";
 import { pendingClient } from "./host/pending-client.js";
-import { createHostState, dispatchInteraction } from "./host/state.js";
+import { createHostState, dispatchInteraction, inBackground } from "./host/state.js";
 import { createTuiShell } from "./host/shell.js";
 import { createHostSurface } from "./host/surface.js";
 import { createTuiTheme } from "./host/theme.js";
@@ -52,6 +53,13 @@ export interface OpenTuiOptions extends Pick<HostControllerOptions, "uiActionDis
   /** Test/integration seam for opening provider authorization pages. */
   openExternalUrl?: (url: string) => void;
 }
+
+/**
+ * How long the first screen waits for what it lists, so that it is laid out
+ * once. Reading takes a few milliseconds; a history of many hundred sessions
+ * takes longer than anyone should look at an empty terminal, and follows.
+ */
+const HOME_WAIT_MS = 250;
 
 function tryOpenExternalUrl(url: string): void {
   try {
@@ -94,6 +102,9 @@ export async function launchOpenTui(cwd: string, initialPrompt?: string, options
     () => starting.abort(new Error("Keating was closed before the tutor had started.")),
   );
   const { client } = tutor;
+  const listSessions = options.listSessions ?? listProjectTuiSessions;
+  const home = readHome({ cwd, listSessions });
+  const known = await Promise.race([home, delay(HOME_WAIT_MS)]);
   const rpcUiActionDispatcher = options.uiActionDispatcher ? undefined : new RpcUiActionDispatcher(client);
   const journalStore = rpcUiActionDispatcher
     ? new UiActionJournalStore({ storage: new FileUiActionJournalStorage(cwd), dispatcher: rpcUiActionDispatcher })
@@ -171,7 +182,7 @@ export async function launchOpenTui(cwd: string, initialPrompt?: string, options
     dialogs,
     surface,
     promptRecovery,
-    listSessions: options.listSessions ?? listProjectTuiSessions,
+    listSessions,
     openExternalUrl: options.openExternalUrl ?? tryOpenExternalUrl,
   });
   teardown.detachRecoveryEvents = attachRecoveryEvents(context);
@@ -197,19 +208,20 @@ export async function launchOpenTui(cwd: string, initialPrompt?: string, options
   view.refreshSidebarIdentity();
   view.refreshSidebarActivity();
   view.updateResponsiveLayout();
-  parts.home.onChoose = (action) => { void runHomeAction(context, action); };
-  parts.home.onStale = () => { void refreshHome(context); };
+  parts.home.onChoose = (action) => { inBackground(state, runHomeAction(context, action)); };
+  parts.home.onStale = () => { inBackground(state, refreshHome(context)); };
   parts.input.on(InputRenderableEvents.INPUT, () => updateComposerHint(context));
-  parts.input.on(InputRenderableEvents.ENTER, () => { void submit(context, parts.input.value); });
+  parts.input.on(InputRenderableEvents.ENTER, () => { inBackground(state, submit(context, parts.input.value)); });
   installKeyboard(context);
 
   // --- startup: the screen first, then the tutor -----------------------------
   view.setVimState("insert");
   view.setFocusArea("composer");
   parts.home.stage.open();
-  void refreshHome(context);
-  void context.sidebar.refreshSessions();
-  if (initialPrompt?.trim()) void submit(context, initialPrompt);
+  if (known) showHome(context, known);
+  else inBackground(state, home.then((reading) => showHome(context, reading)));
+  inBackground(state, context.sidebar.refreshSessions());
+  if (initialPrompt?.trim()) inBackground(state, submit(context, initialPrompt));
   let failure: unknown = null;
   try {
     await tutor.open(async () => {
@@ -218,8 +230,8 @@ export async function launchOpenTui(cwd: string, initialPrompt?: string, options
     });
     parts.home.stage.ready();
     view.updateHints();
-    void refreshKnownPiCommands(context);
-    void context.sidebar.refreshSessions();
+    inBackground(state, refreshKnownPiCommands(context));
+    inBackground(state, context.sidebar.refreshSessions());
     // The tour waits for the logo, and gives way to a learner who has already begun.
     await parts.home.stage.opened();
     if (view.untouched() && shouldShowTuiOnboarding(await loadTuiOnboardingState(cwd), { version: KEATING_VERSION, hasSavedSession: false })) {

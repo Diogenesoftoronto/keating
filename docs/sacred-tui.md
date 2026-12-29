@@ -84,8 +84,9 @@ Settings stay up while their values change. Review walks through the due cards o
 | `Ctrl+X`, `Ctrl+R` | Stops a response; sends the last failed question again |
 | `Ctrl+U`, `Ctrl+F` | What can be done with the document in hand; searches the transcript |
 | `Ctrl+B` | Shows or hides the side panel |
+| `Ctrl+C` | Leaves. The session stays saved |
 
-A colon typed in an empty composer stands for Ctrl in all of these but `Ctrl+B`. Every command in the palette also answers to its name after a slash (`/review`, `/settings`, `/share`), with `/models` and `/new` as short forms. A command nobody here knows goes to Pi as it was typed.
+A colon typed in an empty composer stands for Ctrl in all of these but `Ctrl+B` and `Ctrl+C`. Every command in the palette also answers to its name after a slash (`/review`, `/settings`, `/quit`), with `/models`, `/new`, and `/exit` as other names. A command nobody here knows goes to Pi as it was typed.
 
 ## The logo
 

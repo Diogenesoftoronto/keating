@@ -3,7 +3,7 @@ import { compareText } from "../hash.js";
 import { sentenceList } from "../modules.js";
 import { stepStart } from "../story-time.js";
 import type { StoryEra, StoryMoment, StoryPulse, StoryReasonKind } from "../story-types.js";
-import type { ModuleInfo } from "../types.js";
+import type { ModuleInfo, ModuleKind } from "../types.js";
 import { classifyPath } from "../classify.js";
 import type { Change, Material } from "./changes.js";
 import type { Someone } from "./people.js";
@@ -73,15 +73,19 @@ export function findStretches({ changes, index, stepOf, to }: Material, pulse: S
     }
     best.push(row);
   }
-  /** As few stretches as explain most of what the largest number of them would. */
-  const least = most > 2 ? 3 : 1;
+  const cutInto = (count: number): Stretch[] => {
+    const found: Stretch[] = [];
+    for (let end = steps, left = count; left > 0; left -= 1) { const { cut } = best[left]![end]!; found.unshift({ from: cut, to: end }); end = cut; }
+    return found;
+  };
+  /** As few stretches as explain most of what the largest number of them would, and none that is most of the record. */
   const gain = best[1]![steps]!.cost - best[most]![steps]!.cost;
-  let count = most;
-  for (let fewer = least; fewer < most; fewer += 1) if (best[1]![steps]!.cost - best[fewer]![steps]!.cost >= gain * 0.82) { count = fewer; break; }
-  if (most === 2 && gain < total * 0.08) count = 1;
-  const found: Stretch[] = [];
-  for (let end = steps, left = count; left > 0; left -= 1) { const { cut } = best[left]![end]!; found.unshift({ from: cut, to: end }); end = cut; }
-  return found;
+  if (most === 2) return cutInto(gain < total * 0.08 ? 1 : 2);
+  for (let fewer = 3; fewer < most; fewer += 1) {
+    const found = cutInto(fewer);
+    if (best[1]![steps]!.cost - best[fewer]![steps]!.cost >= gain * 0.82 && found.every((one) => one.to - one.from <= steps * 0.6)) return found;
+  }
+  return cutInto(most);
 }
 
 /** The time a stretch begins and ends, so that each begins where the one before it ends and all of them cover the record. */
@@ -127,6 +131,7 @@ export function nameEras(material: Material, pulse: StoryPulse, stretches: reado
       modules: [...here.modules].filter(([module]) => index.modules[module]!.path !== ".").sort((a, b) => b[1] - a[1] || a[0] - b[0]),
       kinds: [...here.kinds].sort((a, b) => b[1] - a[1] || KINDS.indexOf(a[0]) - KINDS.indexOf(b[0])),
       appeared: [...index.modules.keys()].filter((module) => index.modules[module]!.path !== "." && starts.length > 0 && starts[module]! >= first && starts[module]! < end).sort((a, b) => (here.modules.get(b) ?? 0) - (here.modules.get(a) ?? 0) || a - b),
+      known: [...index.modules.keys()].filter((module) => starts.length > 0 && starts[module]! >= 0 && starts[module]! < first),
       versions: releases.filter(({ time }) => isIn(at)(time)),
     };
   });
@@ -139,7 +144,7 @@ export function nameEras(material: Material, pulse: StoryPulse, stretches: reado
     return {
       id: `era-${at + 1}`, from: new Date(from).toISOString(), to: new Date(to).toISOString(), title: titles[at]!, summary: summaryOf(era, index.modules),
       busiest: modules.filter(([, share]) => share >= Math.max(0.05, (modules[0]?.[1] ?? 0) * 0.3)).slice(0, 4).map(([module]) => path(module)),
-      appeared: appeared.slice(0, 8).map(path), removed: era.gone.slice(0, 5), joined: newcomers.map(({ id }) => id),
+      appeared: appeared.slice(0, 8).map(path), removed: era.gone.slice(0, 5).map(({ path: folder }) => folder), joined: newcomers.map(({ id }) => id),
       moments: moments.filter(({ date }) => isIn(at)(Date.parse(date))).map(({ id }) => id),
     };
   });
@@ -159,9 +164,10 @@ interface Facts {
   /** Modules with their share of the changes, the busiest first; without the top level of the repository. */
   modules: ReadonlyArray<readonly [number, number]>;
   kinds: ReadonlyArray<readonly [StoryReasonKind, number]>;
-  /** Modules whose first change falls in it, the busiest first. */
+  /** Modules whose first change falls in it, the busiest first, and those that were there before. */
   appeared: readonly number[];
-  gone: readonly string[];
+  known: readonly number[];
+  gone: readonly Gone[];
   versions: readonly ReleaseRecord[];
 }
 
@@ -205,31 +211,38 @@ function nameAll(facts: readonly Facts[], known: Whole): string[] {
   return facts.map(({ at }) => titles.get(at)!);
 }
 
-function claimsOf({ at, from, to, commits, modules, kinds, appeared, gone, versions, own, automatic }: Facts, eras: number, { index, everywhere, isComplete, whole }: Whole): Array<{ title: string; worth: number }> {
+function claimsOf({ at, from, to, commits, modules, kinds, appeared, known, gone, versions, own, automatic }: Facts, eras: number, { index, everywhere, isComplete, whole }: Whole): Array<{ title: string; worth: number }> {
   const claims: Array<{ title: string; worth: number }> = [];
   const time = span(to - from, true);
   // A path keeps its own spelling at the start of a title.
-  const claim = (worth: number, title: string) => { if (title.length <= 60) claims.push({ title: /^\S*\//.test(title) ? title : upper(title), worth }); };
+  const claim = (worth: number, title: string) => { if (title.length <= 60) claims.push({ title: /^\S*[/_.-]/.test(title) ? title : upper(title), worth }); };
   const lines = index.modules.filter(({ kind }) => kind === "source").reduce((sum, module) => sum + module.lines, 0) || 1;
   const isBeginning = at === 0 && isComplete;
 
   const majors = versions.filter(({ weight, isFirst }) => weight === "major" && !isFirst);
   const [oldest, newest] = [versions[0]?.label, versions.at(-1)?.label];
-  if (isBeginning) {
+  if (isBeginning && eras === 1 && to - from > 700 * DAY) claim(4, "from the first commit to the latest");
+  else if (isBeginning) {
     claim(4, newest ? `the beginnings, up to version ${newest}` : "the beginnings");
     claim(3.9, "the beginnings");
   } else {
     /* What arrived, when it matters to the code of today and was worked on then. */
     const shares = new Map(modules);
     for (const module of appeared) {
-      const { path, kind, lines: size } = index.modules[module]!;
-      const [work, today] = [shares.get(module) ?? 0, size / lines];
+      const { path, kind } = index.modules[module]!;
+      const isIn = (one: number, other: number) => index.modules[one]!.path.startsWith(`${index.modules[other]!.path}/`);
       // A folder inside one that arrived at the same time is part of it.
-      if (work < 0.06 || appeared.some((other) => other !== module && path.startsWith(`${index.modules[other]!.path}/`))) continue;
-      claim((kind === "source" ? 1.6 : 0.2) + Math.min(1.6, work * 4) + Math.min(1.4, today * 8), `${shortPath(path)} arrives`);
+      if (appeared.some((other) => isIn(module, other))) continue;
+      const whole = appeared.filter((other) => other === module || isIn(other, module));
+      const work = Math.max(...whole.map((one) => shares.get(one) ?? 0));
+      if (kind === "source") {
+        const today = whole.reduce((sum, one) => sum + (index.modules[one]!.kind === "source" ? index.modules[one]!.lines : 0), 0) / lines;
+        if (work >= 0.06 || today >= 0.15) claim(1.6 + Math.min(1.6, work * 4) + Math.min(1.4, today * 8), `${shortPath(path)} arrives`);
+      } else if (work >= 0.1 && kind in FIRST_OF && !known.some((other) => index.modules[other]!.kind === kind)) claim(0.4 + Math.min(1, work * 3), FIRST_OF[kind]!);
     }
-    if (majors.length) claim(2 + (majors.length > 1 ? 0.2 : 0), majors.length === 1 ? `version ${majors[0]!.label} comes out` : `versions ${majors[0]!.label} ${majors.length === 2 ? "and" : "to"} ${majors.at(-1)!.label} come out`);
-    if (gone.length) claim(1.3, `${shortPath(gone[0]!)} goes away`);
+    if (majors.length) claim(2.6 + (majors.length > 1 ? 0.2 : 0), majors.length === 1 ? `version ${major(majors[0]!)} comes out` : `versions ${major(majors[0]!)} ${majors.length === 2 ? "and" : "to"} ${major(majors.at(-1)!)} come out`);
+    // Only a large part leaves a gap that anyone would remember a time by.
+    if (gone[0] && gone[0].lines > lines * 0.08) claim(1.2, `${shortPath(gone[0].path)} goes away`);
     // Compared with the rest of the record, since every project has its own pace.
     const pace = (commits / Math.max(DAY, to - from)) / ((whole.commits - commits) / Math.max(DAY, whole.length - (to - from)));
     if (eras > 1 && to - from > 300 * DAY && pace < 0.4 && commits / ((to - from) / DAY) < 0.12) claim(1.9 + Math.min(1, 0.4 / Math.max(0.1, pace) * 0.3), `${time.replace(/^one year$/, "a year").replace(/ /, " quiet ")}`);
@@ -244,12 +257,18 @@ function claimsOf({ at, from, to, commits, modules, kinds, appeared, gone, versi
     else if (second && first[1] + second[1] >= 0.55) claim(1 + (first[1] > usual * 1.3 ? 0.4 : 0), `${during} of ${WORK[first[0]].title} and ${WORK[second[0]].title}`);
   }
   const [busiest] = modules.filter(([module]) => index.modules[module]!.kind === "source");
-  if (busiest && busiest[1] >= 0.5) claim(0.9, `most of the work goes into ${shortPath(index.modules[busiest[0]]!.path)}`);
+  if (busiest && busiest[1] >= 0.5) claim(0.9, `${during} of work on ${shortPath(index.modules[busiest[0]]!.path)}`);
   if (oldest && newest) claim(0.7, oldest === newest ? `version ${oldest} comes out` : `from version ${oldest} to ${newest}`);
   claim(0.1, eras === 1 ? "the whole record so far" : at === 0 ? "the first part of the record" : `${during} of smaller changes`);
   claim(0, `${during} of work, part ${at + 1}`);
   return claims;
 }
+
+/** The first part of a kind, which says more than its path does. */
+const FIRST_OF: Readonly<Partial<Record<ModuleKind, string>>> = { test: "the tests arrive", docs: "the documents arrive", example: "the examples arrive" };
+
+/** A new major version by the number people call it: "4.0", and "2" when the first one read of it is 2.1.864. */
+const major = ({ label, numbers }: ReleaseRecord) => numbers.slice(1).every((part) => part === 0) ? label : String(numbers[0]);
 
 /** A part as it is called on the map, and with only its last two folders when that would be long. */
 const shortPath = (path: string) => path.length <= 32 ? path : path.split("/").slice(-2).join("/");
@@ -268,7 +287,7 @@ function summaryOf({ commits, from, to, own, automatic, kinds, modules: work, ap
   const aims = kinds.filter(([, share]) => share >= 0.15).slice(0, 2);
   if (told >= 5 && aims.length) sentences.push(`${automatic >= 0.1 ? `${upper(shareInWords(automatic))} were automatic updates. Among the rest, where` : "Where"} a title says what the change was for, ${sentenceList(aims.map(([kind, share]) => `${shareInWords(share)} ${WORK[kind].did}`))}.`);
   if (appeared.length) sentences.push(`New here: ${appeared.length > 4 ? `${appeared.slice(0, 3).map(path).join(", ")} and ${counted(appeared.length - 3, "more part")}` : sentenceList(appeared.map(path))}.`);
-  if (gone.length) sentences.push(`${upper(sentenceList(gone.slice(0, 3).map(tick)))} went away.`);
+  if (gone.length) sentences.push(`${upper(sentenceList(gone.slice(0, 3).map((one) => tick(one.path))))} went away.`);
   const [first, last] = [versions[0]?.label, versions.at(-1)?.label];
   if (first && last) sentences.push(first === last ? `Version ${first} came out.` : `Versions ${first} to ${last} came out.`);
   return sentences.join(" ");
@@ -287,8 +306,11 @@ function bornIn({ changes, history, commits, people }: Material, bounds: Readonl
   });
 }
 
+/** A folder that is no longer here, and how many lines were ever written in it. */
+interface Gone { path: string; lines: number }
+
 /** Folders of code whose last files were deleted in each stretch, the largest first: the highest folder that went, not every folder in it. One that was only moved is still here. */
-function goneIn({ commits, today, index, timeOf }: Material, bounds: ReadonlyArray<{ from: number; to: number }>): string[][] {
+function goneIn({ commits, today, index, timeOf }: Material, bounds: ReadonlyArray<{ from: number; to: number }>): Gone[][] {
   const above = (path: string) => path.split("/").map((_, at, parts) => parts.slice(0, at).join("/"));
   const alive = new Set([...index.files.map(({ path }) => path), ...index.skipped.flatMap(({ paths }) => paths)].flatMap(above));
   const folders = new Map<string, { last: number; files: Set<string>; moved: Set<string>; lines: number; commits: number }>();
@@ -302,5 +324,5 @@ function goneIn({ commits, today, index, timeOf }: Material, bounds: ReadonlyArr
     known.files.add(path); known.lines += additions; known.commits += 1;
   }));
   const real = [...folders].filter(([path, { files, moved, lines, commits: count }]) => files.size >= 3 && files.size > moved.size * 2 && lines >= 300 && count >= 5 && !/(?:^|\/)(?:node_modules|vendor|_vendor|dist|build|target|__pycache__|\.[^/]+)(?:\/|$)/.test(path));
-  return bounds.map(({ from, to }, at) => real.filter(([, { last }]) => last >= from && (last < to || at === bounds.length - 1)).sort((a, b) => b[1].lines - a[1].lines || compareText(a[0], b[0])).map(([path]) => path));
+  return bounds.map(({ from, to }, at) => real.filter(([, { last }]) => last >= from && (last < to || at === bounds.length - 1)).sort((a, b) => b[1].lines - a[1].lines || compareText(a[0], b[0])).map(([path, { lines }]) => ({ path, lines })));
 }

@@ -10,7 +10,7 @@ import { spansFor, statusSpans, wrapSpans, type ChromeSpan } from "../chrome.js"
 import { easeInOut, lerp } from "../motion/curve.js";
 import { FrameRenderable } from "../motion/paint.js";
 import type { MotionHandle, MotionScheduler } from "../motion/scheduler.js";
-import { TOUR_FOOT, TOUR_GUTTER, TOUR_TOO_SMALL, tourKeys, tourLayout, tourProgress, tourText, type TuiOnboardingPage } from "../onboarding.js";
+import { TOUR_GUTTER, TOUR_TOO_SMALL, tourKeys, tourLayout, tourProgress, tourText, type TuiOnboardingPage } from "../onboarding.js";
 import { PAGE_GLYPH } from "../page.js";
 import { chromeText, type TuiTheme } from "./theme.js";
 
@@ -56,8 +56,6 @@ export class TourScreen {
     this.body = new TextRenderable(renderer, { id: `${id}-body`, content: "", wrapMode: "none", width: "100%", flexShrink: 0 });
     this.progress = line("progress");
     this.keys = line("keys");
-    this.progress.marginTop = 1;
-    this.keys.marginTop = 1;
     for (const part of [this.counter, this.title, this.body]) this.column.add(part);
     this.spread.add(this.mark);
     this.spread.add(this.column);
@@ -85,7 +83,7 @@ export class TourScreen {
     this.root.visible = true;
     // Whole cells from the edges, so that the mark, the text and the bar stay in line.
     this.root.paddingLeft = Math.max(0, Math.floor((size.columns - width) / 2));
-    this.root.paddingTop = Math.max(0, Math.floor((size.height - layout.rows - TOUR_FOOT) * 0.4));
+    this.root.paddingTop = Math.max(0, Math.floor((size.height - layout.rows - layout.foot) * 0.4));
     this.spread.flexDirection = layout.beside ? "row" : "column";
     this.spread.gap = layout.beside ? TOUR_GUTTER : 1;
     this.spread.width = width;
@@ -93,12 +91,14 @@ export class TourScreen {
     this.column.width = layout.text;
     this.counter.content = words([{ text: `${index + 1} of ${pages.length}`, ink: "muted" }]);
     this.title.content = words([{ text: page.title, ink: "text", bold: true }]);
-    this.body.content = words(layout.readable ? tourText(page) : [{ text: TOUR_TOO_SMALL, ink: "text" }]);
-    this.counter.visible = layout.readable;
+    this.body.content = words(layout.readable ? tourText(page, layout.tight ? layout.text : null) : [{ text: TOUR_TOO_SMALL, ink: "text" }]);
+    this.counter.visible = layout.readable && !layout.tight;
     this.title.visible = layout.readable;
     this.markRows = layout.mark;
     this.mark.visible = layout.mark > 0;
     this.turnTo(index, pages.length);
+    this.progress.marginTop = layout.foot > 2 ? 1 : 0;
+    this.keys.marginTop = layout.foot > 3 ? 1 : 0;
     this.progress.width = width;
     this.keys.width = width;
     this.progress.content = chromeText(theme, tourProgress(index, pages.length, width, glyphMode));

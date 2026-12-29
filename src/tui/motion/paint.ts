@@ -5,7 +5,8 @@
  * terminal colour.
  */
 import { RGBA, Renderable, TextAttributes, type OptimizedBuffer, type RenderContext, type RenderableOptions } from "@opentui/core";
-import { mixHex, type TuiColorRole } from "../palette.js";
+import type { DesignThemeName } from "../design-contract.js";
+import { mixHex, type TuiColorRole, type TuiPalette } from "../palette.js";
 import type { TuiPresentationProfile } from "../terminal-profile.js";
 import { clamp01, easeInOut, lerp } from "./curve.js";
 import { BLANK, FrameCanvas, INKS, LIGHT, sameFrame, type Frame, type Ink } from "./frame.js";
@@ -27,10 +28,11 @@ export interface FramePainter {
    * Move everything drawn so far towards the surface: 0 leaves it, 1 hides it.
    * It loses its colour on the way, so that what is drawn in front has the only
    * one. Under `spot` it is moved as far as `spot.amount` says, and less and
-   * less so around it. Null where the terminal's colours are its own and cannot
-   * be mixed.
+   * less so around it; only truecolour can do that. A terminal of 256 colours
+   * steps through its greys, and one with sixteen of its own, or none, goes
+   * faint in one step.
    */
-  readonly veil: ((buffer: OptimizedBuffer, amount: number, spot?: VeilSpot) => void) | null;
+  veil(buffer: OptimizedBuffer, amount: number, spot?: VeilSpot): void;
 }
 
 /** A box of cells on the screen, and how much of what is under it to hide. */
@@ -118,8 +120,8 @@ function fading(surface: readonly number[], amount: number): Float32Array {
   return matrix;
 }
 
-function createVeil(surface: string | number | undefined): FramePainter["veil"] {
-  if (typeof surface !== "string") return null;
+/** Truecolour: one matrix moves every colour, and a second takes the cells under a spot the rest of the way. */
+function mixingVeil(surface: string): FramePainter["veil"] {
   const { r, g, b } = RGBA.fromHex(surface);
   const towardsSurface = fading([r, g, b], 1);
   return (buffer, amount, spot) => {
@@ -141,6 +143,60 @@ function createVeil(surface: string | number | undefined): FramePainter["veil"] 
   };
 }
 
+/** The greys among the 256 colours, by index and by level from 0 to 255. */
+const GREYS = { first: 232, count: 24, darkest: 8, step: 10 } as const;
+/** About how light the page is in 256 colours; the terminal does not tell. */
+const GROUND_256 = { dark: 18, light: 248 } as const;
+
+/** True where nothing covers the terminal's own background: the cell asks for it, or was never filled. */
+function isBare(bg: Uint16Array, at: number): boolean {
+  return bg[at + 1]! >> 8 === 2 || (bg[at + 3]! & 0xff) === 0;
+}
+
+/** Every colour goes to a grey as far from the page as it still stands out. */
+function greyVeil(theme: DesignThemeName): FramePainter["veil"] {
+  const ground = GROUND_256[theme];
+  const greys = Array.from({ length: GREYS.count }, (_, step) => RGBA.fromIndex(GREYS.first + step).buffer);
+  return (buffer, amount) => {
+    if (amount <= 0) return;
+    const fade = (colors: Uint16Array, at: number) => {
+      const level = LUMINANCE.reduce((sum, share, channel) => sum + (share * (colors[at + channel]! & 0xff)), 0);
+      const step = Math.round((lerp(level, ground, amount) - GREYS.darkest) / GREYS.step);
+      colors.set(greys[Math.max(0, Math.min(GREYS.count - 1, step))]!, at);
+    };
+    const { fg, bg } = buffer.buffers;
+    for (let at = 0; at < fg.length; at += 4) {
+      fade(fg, at);
+      if (!isBare(bg, at)) fade(bg, at);
+    }
+  };
+}
+
+/** How far a veil has come when a page without colours to mix goes faint. */
+const FAINT_AT = 0.3;
+
+/** One quiet ink, no weight and no bars; lines keep theirs, which is quieter still. */
+function faintVeil({ muted, rule }: TuiPalette): FramePainter["veil"] {
+  const quiet = typeof muted === "number" ? RGBA.fromIndex(muted) : RGBA.defaultForeground();
+  const line = typeof rule === "number" ? RGBA.fromIndex(rule) : quiet;
+  const open = RGBA.defaultBackground();
+  return (buffer, amount) => {
+    if (amount < FAINT_AT) return;
+    const { fg, bg, attributes } = buffer.buffers;
+    for (let cell = 0, at = 0; cell < attributes.length; cell += 1, at += 4) {
+      const isLine = line.buffer.every((part, index) => fg[at + index] === part);
+      if (!isLine) fg.set(quiet.buffer, at);
+      bg.set(open.buffer, at);
+      attributes[cell] = (attributes[cell]! & ~(TextAttributes.BOLD | TextAttributes.INVERSE)) | TextAttributes.DIM;
+    }
+  };
+}
+
+function createVeil({ theme, palette, design: { colorMode } }: TuiPresentationProfile): FramePainter["veil"] {
+  if (typeof palette.surface === "string") return mixingVeil(palette.surface);
+  return colorMode === "ansi256" ? greyVeil(theme) : faintVeil(palette);
+}
+
 export function createFramePainter(profile: TuiPresentationProfile): FramePainter {
   const ramps = createRamps(profile);
   const { surface, fill } = profile.palette;
@@ -152,7 +208,7 @@ export function createFramePainter(profile: TuiPresentationProfile): FramePainte
   const at = (ramp: readonly PaintedInk[], light: number) => ramp[Math.round(clamp01(light) * (ramp.length - 1))]!;
   return {
     ink: (ink, light) => at(ramps[ink], light),
-    veil: createVeil(surface),
+    veil: createVeil(profile),
     paint(buffer, frame, x, y, behind) {
       // Asked of the page as it was, or a picture would keep clear of itself.
       const open = behind ? Uint8Array.from(frame.glyphs, (glyph, index) => {

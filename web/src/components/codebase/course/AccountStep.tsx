@@ -1,5 +1,4 @@
-import { useNavigate } from "@tanstack/react-router";
-import type { AccountActivity, StoryChange, StoryPerson, StoryRole } from "../../../../../shared/codebase/index.js";
+import type { AccountActivity, StoryPerson, StoryRole } from "../../../../../shared/codebase/index.js";
 import { Button, Chip } from "../../../design-system/kit";
 import { CodeSpans } from "../../lesson/CodeSpans";
 import { CodeProse } from "../CodeProse";
@@ -11,7 +10,6 @@ import { useWork } from "./study";
 
 const ROLES: Record<StoryRole, string> = { started: "started it", maintains: "looks after it", reviews: "reviews changes", writes: "writes code", documents: "writes the documentation", reports: "reports problems" };
 const KINDS: Record<StoryPerson["kind"], string | undefined> = { person: undefined, agent: "A coding agent", bot: "A bot" };
-const changePath = (change: StoryChange) => "pull" in change ? `pull/${change.pull}` : `commit/${change.commit}`;
 
 function Person({ person }: { person: StoryPerson }) {
 	const { now } = useDesk();
@@ -22,10 +20,8 @@ function Person({ person }: { person: StoryPerson }) {
 /** Something that happened here, told with the words people wrote about it. A guess is called one. */
 export function AccountStep({ unit, activity, next }: StepProps<AccountActivity>) {
 	const desk = useDesk();
-	const navigate = useNavigate();
 	const { before, settle } = useWork(unit, activity);
 	const { title, text, basis, quotes, people, citation, change } = activity;
-	const { owner, name } = desk.repo;
 	return <article className="cc-account">
 		<h3><CodeSpans text={title} /></h3>
 		{basis === "inferred" && <p><Chip>Keating's guess</Chip> <span className="cb-faint">Nobody wrote this down. It is read from the changes themselves.</span></p>}
@@ -35,7 +31,7 @@ export function AccountStep({ unit, activity, next }: StepProps<AccountActivity>
 		<div className="cb-actions">
 			<Button variant="primary" glyph="right" onClick={() => { if (!before) settle({ kind: "exposure" }); next.run(); }}>{next.label}</Button>
 			{citation && <Button glyph="code" onClick={() => desk.open({ path: citation.path, startLine: citation.startLine, endLine: citation.endLine })}>The code it led to</Button>}
-			{change && owner && <Button glyph="compare" onClick={() => void navigate({ to: "/code/$", params: { _splat: `${owner}/${name}/${changePath(change)}` } })}>Walk through the change</Button>}
+			{change && desk.review && <Button glyph="compare" onClick={() => desk.review!(change)}>Walk through the change</Button>}
 		</div>
 	</article>;
 }

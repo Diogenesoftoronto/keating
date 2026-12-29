@@ -36,7 +36,7 @@ export function coursePanes({ state, study, detour, reader, ...code }: CoursePan
 		margin: within(<ReadNote unit={place.unit} lesson={place.lesson} activity={place.step} />),
 	};
 	const focus = detour?.startLine !== undefined && detour.endLine !== undefined ? { startLine: detour.startLine, endLine: detour.endLine } : undefined;
-	const page = place.at === "overview" ? <CourseOverview /> : place.at === "unit" ? <UnitPage unit={place.unit} /> : place.at === "check" ? <Checkpoint unit={place.unit} />
+	const page = place.at === "overview" ? <CourseOverview /> : place.at === "unit" ? <UnitPage unit={place.unit} /> : place.at === "check" ? <Checkpoint key={place.unit.id} unit={place.unit} />
 		: place.step ? <LessonStage unit={place.unit} lesson={place.lesson} activity={place.step} /> : <LessonEnd unit={place.unit} lesson={place.lesson} />;
 	return { view: "course", ...side, main: within(page), margin: detour && reader(detour.path, focus, <Button size="sm" glyph="x" onClick={code.back}>Close</Button>) };
 }

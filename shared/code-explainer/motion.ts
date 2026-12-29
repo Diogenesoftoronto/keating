@@ -3,6 +3,13 @@ import { round } from "./text.js";
 
 export type MotionValues = Readonly<Record<string, number>>;
 
+/**
+ * A camera going in or out: how many times larger things are at the end, and how
+ * its speed changes on the way. It multiplies their size by the same amount each
+ * moment, because that is what the eye reads as steady.
+ */
+export type Zoom = readonly [times: number, pace: string];
+
 /** One change of one or more elements. Both ends are written down, so any moment can be shown without playing up to it. */
 export interface Motion {
   ids: string[];
@@ -11,7 +18,7 @@ export interface Motion {
   /** Seconds from the start of the video. */
   at: number;
   duration: number;
-  ease: string;
+  ease: string | Zoom;
 }
 
 export const EASE = { enter: "power3.out", glide: "power3.inOut", fade: "power1.out", steady: "none" } as const;
@@ -33,7 +40,7 @@ export class MotionTrack {
   }
 
   /** Elements that leave the same place for the same place share one entry. */
-  move(ids: readonly string[], to: MotionValues, at: number, duration: number, ease: string = EASE.enter): void {
+  move(ids: readonly string[], to: MotionValues, at: number, duration: number, ease: string | Zoom = EASE.enter): void {
     const groups = new Map<string, Motion>();
     for (const id of ids) {
       const known = this.state.get(id) ?? {};

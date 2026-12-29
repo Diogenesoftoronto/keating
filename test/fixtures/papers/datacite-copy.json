@@ -1,0 +1,23 @@
+{
+ "data": [
+  {
+   "id": "10.48550/arxiv.1602.03837",
+   "type": "dois",
+   "attributes": {
+    "doi": "10.48550/arxiv.1602.03837",
+    "titles": [
+     {
+      "title": "Observation of Gravitational Waves from a Binary Black Hole Merger"
+     }
+    ],
+    "version": "1"
+   },
+   "relationships": {}
+  }
+ ],
+ "meta": {
+  "total": 1,
+  "totalPages": 1,
+  "page": 1
+ }
+}

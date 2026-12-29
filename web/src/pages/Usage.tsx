@@ -309,7 +309,7 @@ function UsageContent() {
         </Card>}
         costs={<div className="lr-row lr-costs">{models}<HostedCreditsPanel/></div>}
         materials={counts ? `${counts.plans+counts.maps+counts.animations} teaching materials · ${counts.plans} plans · ${counts.maps} maps · ${counts.animations} animations` : pendingCounts}
-        runs={counts ? `${counts.benchmarks+counts.evolutions+counts.promptEvolutions+counts.improvements} self-improvement runs · ${counts.benchmarks} benchmarks · ${counts.evolutions} evolutions · ${counts.promptEvolutions} prompt evolutions · ${counts.improvements} improvement attempts` : pendingCounts}
+        runs={counts ? `${counts.benchmarks+counts.evolutions+counts.promptEvolutions+counts.improvements} evaluation and improvement runs · ${counts.benchmarks} benchmarks · ${counts.evolutions} evolutions · ${counts.promptEvolutions} prompt evolutions · ${counts.improvements} improvement attempts` : pendingCounts}
       />
       <PortableDataPanel/>
     </Dashboard>

@@ -1,5 +1,5 @@
 /** `keating explain`: what its arguments mean, and what it tells the person who ran it. */
-import { relative } from "node:path";
+import { join, relative } from "node:path";
 
 import { makeFilm, type Film, type Narrator } from "./code-explainer.js";
 import { findRenderer, HYPERFRAMES, renderFilm } from "./code-explainer-render.js";
@@ -45,7 +45,8 @@ export async function explainCommand(cwd: string, args: readonly string[], tools
   const { input, out, voice, render: wanted } = parse(args);
   if (!input) throw new Error("explain needs a file. Run keating explain --help.");
   const film = await makeFilm(cwd, input, { out, voice, narrator, onProgress: say });
-  const show = (path: string) => relative(cwd, path) || ".";
+  /** A path as seen from here, or all of it when it is somewhere else. */
+  const show = (path: string) => { const near = relative(cwd, path); return /^\.\.(?:[\\/]|$)/.test(near) ? path : near; };
   const scenes = film.spec.scenes.length;
   say(`${film.spec.title}: ${scenes} ${scenes === 1 ? "scene" : "scenes"}, ${length(film)}`);
   say(`Watch it in a browser: ${show(film.page)}`);
@@ -59,7 +60,7 @@ export async function explainCommand(cwd: string, args: readonly string[], tools
   }
   say(`Rendering the video with ${HYPERFRAMES}. This takes a few minutes.`);
   await render(film.folder, film.name, renderer, { fps: film.timing.fps, quiet: !process.stderr.isTTY });
-  say(`Video: ${show(film.folder)}/${film.name}.mp4`);
+  say(`Video: ${show(join(film.folder, `${film.name}.mp4`))}`);
 }
 
 const length = ({ timing: { total } }: Film): string => `${Math.floor(total / 60)}:${String(Math.floor(total % 60)).padStart(2, "0")}`;

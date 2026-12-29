@@ -19,7 +19,7 @@ The learner file is **`.keating/profiles/ada.json`**. A new name creates a fresh
 }
 ```
 
-Missing profile fields receive the ordinary learner defaults. A full existing learner-state object is also supported, including `coveredTopics`, `identifiedMisconceptions`, `feedback`, `quizResults` and `sessions`. Normal state updates preserve the background and add the stored history to this file. Invalid named JSON or invalid supported field types produce an error rather than silently loading a different learner. Background is learner context, not system instructions or verified evidence of ability.
+Missing profile fields receive the ordinary learner defaults. A full existing learner-state object is also supported, including `coveredTopics`, `identifiedMisconceptions`, `feedback`, `quizResults` and `sessions`. Normal state updates preserve the background and add the stored history to this file. Quizzes, in a chat or in the terminal interface, add `quizResults` and update `coveredTopics`. Invalid named JSON or invalid supported field types produce an error rather than silently loading a different learner. Background is learner context, not system instructions or verified evidence of ability.
 
 Each name has separate supporting files:
 
@@ -42,6 +42,8 @@ For programmatic callers, `withLearnerProfile(cwd, name, async () => ...)` from 
 
 The tutor can build the profile while the learner asks ordinary questions; no special “remember this” wording is required. `remember_learner_profile` stores a useful observation with an exact learner quote, the actual session/message IDs, its source and confidence. Observed inferences remain tentative. This checks provenance, not whether the model's interpretation is correct.
 
-Active observations live in `.keating/profiles/<name>/state/learner-memory.json` and are included automatically in the next tutor context alongside the learner file, goals and learning history. Corrections can supersede a specific observation, and `forget_learner_profile` removes an active observation by ID. Removing an active observation does not erase the original conversation transcript.
+Active observations live in `.keating/profiles/<name>/state/learner-memory.json` and are included automatically in the next tutor context alongside the learner file, goals and learning history. Corrections can supersede a specific observation, and `forget_learner_profile` removes an active observation by ID. Removing an active observation does not erase the original conversation transcript. The file keeps where a removed or corrected observation came from, without its words, so the optional [memory review](needle-local-retrieval.md#calibrated-cli-memory-admission) does not save it again.
+
+A quote counts only when the learner wrote it. Text from attached files, passages quoted from the tutor or a document, quiz reports and context imported from someone else's chat are refused. [Memory and evolution](memory-and-evolution.md) shows how observations fit with the other records.
 
 The model should distinguish a current study topic from mastery, a worksheet scenario from personal identity, and a momentary difficulty from a lasting trait. The benchmark checks those decisions and later reuse; storing a quote alone does not establish good personalization.

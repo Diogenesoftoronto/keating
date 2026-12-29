@@ -34,7 +34,7 @@ const ARC_CHORD = 18;
  * by the arc tangent to both edges; the radius shrinks when an edge is too
  * short to hold it.
  */
-export function roundedContour(vertices: readonly Vertex[]): Contour {
+function roundedContour(vertices: readonly Vertex[]): Contour {
   const points: Point[] = [];
   const count = vertices.length;
   for (let index = 0; index < count; index += 1) {

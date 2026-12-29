@@ -11,6 +11,7 @@ import {
   validateCodeExplainerSpec,
   type CodeExplainerFile,
   type CodeExplainerLayout,
+  type CodeExplainerMapLevel,
   type CodeExplainerOutline,
   type CodeExplainerSpec,
 } from "../src/index.js";
@@ -43,6 +44,14 @@ const flow = {
   edges: [{ id: "a", from: "gate", to: "server", label: "allowed" }, { id: "b", from: "server", to: "disk" }],
 };
 
+const whole: CodeExplainerMapLevel = {
+  rows: [
+    [{ id: "app", label: "app", purpose: "What people see.", lines: 900, inside: { rows: [[{ id: "app/page.ts", label: "page.ts", lines: 40 }], [{ id: "app/api", label: "api", lines: 300 }]], links: [{ from: "app/page.ts", to: "app/api" }] } }],
+    [{ id: "core", label: "core", lines: 2_000 }, { id: "docs", label: "docs" }],
+  ],
+  links: [{ from: "app", to: "core" }],
+};
+
 const everyLayout: CodeExplainerLayout[] = [
   { type: "title", kicker: "Guided tour" },
   { type: "tree", root: "src", marks: [{ path: "src/gate.ts", change: "changed" }], steps: [{ paths: ["src/gate.ts"] }, { cue: "the server", paths: ["src/server.ts", "src/deep"] }] },
@@ -52,6 +61,7 @@ const everyLayout: CodeExplainerLayout[] = [
   { type: "flow", ...flow, steps: [{ nodes: ["gate"] }, { cue: "answers", edges: ["a", "b"] }] },
   { type: "split", code: { path: "src/gate.ts", startLine: 1, endLine: 41 }, flow, steps: [{ highlight: [{ startLine: 41, endLine: 41 }], nodes: ["gate"] }] },
   { type: "recap", points: [{ text: "The gate decides." }, { text: "The server only answers.", cue: "server answers" }], check: { question: "What if the gate says no?", answer: "The server never runs." } },
+  { type: "map", name: "gatehouse", whole, steps: [{}, { cue: "the gate opens", into: "app", note: "What people see." }, { cue: "the server", into: "app", boxes: ["app/api"] }, { boxes: ["app", "core"] }] },
 ];
 
 describe("code explainer spec", () => {
@@ -95,9 +105,14 @@ describe("code explainer spec", () => {
     ["excerpts that disagree about a line", (value) => { value.files.push({ path: "src/server.ts", language: "typescript", source: "a\nb", startLine: 120 }); }, 'files[3] gives line 120 of "src/server.ts" a different text than another entry does.'],
     ["a binary file", (value) => { value.files[1].source = "PNG\u0000"; }, "files[1].source is not a text file."],
     ["text with hidden direction controls", (value) => { value.scenes[0].title = "gate\u202eetag"; }, "scenes[0].title contains characters that cannot be shown."],
+    ["a box on a map that is listed twice", (value) => { value.scenes[8].layout.whole.rows[1][1].id = "app/api"; }, 'scenes[8].layout.whole.rows[1][1].id repeats "app/api".'],
+    ["a link to another level of a map", (value) => { value.scenes[8].layout.whole.links[0].to = "app/api"; }, 'scenes[8].layout.whole.links[0].to names "app/api", which is not a box on this level.'],
+    ["a way into a box with nothing inside", (value) => { value.scenes[8].layout.steps[1].into = "core"; }, 'scenes[8].layout.steps[1].into names "core", which is not a box with something inside.'],
+    ["a box to light that is on another level", (value) => { value.scenes[8].layout.steps[2].boxes[0] = "core"; }, 'scenes[8].layout.steps[2].boxes[0] names "core", which is not inside "app".'],
+    ["a box to light that was never drawn", (value) => { value.scenes[8].layout.steps[3].boxes[1] = "test"; }, 'scenes[8].layout.steps[3].boxes[1] names "test", which is not on the first level.'],
     ["repeated scene ids", (value) => { value.scenes[1].id = "scene-0"; }, 'scenes[1].id repeats "scene-0".'],
     ["an id that is not text", (value) => { value.scenes[1].id = 1; }, "scenes[1].id must be text."],
-    ["an unknown layout", (value) => { value.scenes[0].layout = { type: "iframe", src: "https://example.com" }; }, "scenes[0].layout needs a type: title, tree, code, diff, flow, split, recap."],
+    ["an unknown layout", (value) => { value.scenes[0].layout = { type: "iframe", src: "https://example.com" }; }, "scenes[0].layout needs a type: title, map, tree, code, diff, flow, split, recap."],
     ["no scenes", (value) => { value.scenes = []; }, "scenes needs at least 1 entry."],
     ["narration without words", (value) => { value.scenes[0].narration = "… — !"; }, "scenes[0].narration has no words to say."],
     ["a list with a hole in it", (value) => { value.scenes = [value.scenes[0], , value.scenes[1]]; }, "scenes has an empty entry."],
@@ -126,6 +141,22 @@ describe("code explainer spec", () => {
       value.files[0].source = numbered(200);
       value.scenes[6].layout.code = { path: "src/gate.ts", startLine: 1, endLine: 200 };
     })).toContain(`shows 200 lines; the limit is ${limits.windowLines}.`);
+  });
+
+  test("a map has as much on it as a viewer can take in, and no more", () => {
+    const { mapBoxes, mapDepth, mapTotal } = CODE_EXPLAINER_LIMITS;
+    const issues = (level: CodeExplainerMapLevel) => codeExplainerSpecIssues(spec({ type: "map", name: "gatehouse", whole: level, steps: [{}] }));
+    const row = (name: string, count: number, inside?: (id: string) => CodeExplainerMapLevel) =>
+      Array.from({ length: count }, (_, index) => ({ id: `${name}.${index}`, label: "part", ...(inside ? { inside: inside(`${name}.${index}`) } : {}) }));
+    expect(issues({ rows: [row("a", mapBoxes / 2), row("b", mapBoxes / 2)] })).toEqual([]);
+    expect(issues({ rows: [row("a", mapBoxes / 2), row("b", mapBoxes / 2 + 1)] })).toEqual([`scenes[0].layout.whole.rows hold ${mapBoxes + 1} boxes; the limit is ${mapBoxes}.`]);
+    const nested = (id: string, depth: number): CodeExplainerMapLevel => ({ rows: [row(id, 1, depth > 1 ? (own) => nested(own, depth - 1) : undefined)] });
+    expect(issues(nested("a", mapDepth))).toEqual([]);
+    expect(issues(nested("a", mapDepth + 1)).join()).toContain(`is more than ${mapDepth} boxes deep.`);
+    expect(issues({ rows: [row("a", mapBoxes, (one) => ({ rows: [row(one, mapBoxes, (two) => ({ rows: [row(two, mapBoxes)] }))] }))] }).join()).toContain(`the limit is ${mapTotal}.`);
+    const endless: CodeExplainerMapLevel = { rows: [] };
+    endless.rows.push(Array.from({ length: mapBoxes }, (_, index) => ({ id: `${index}`, label: "part", inside: endless })));
+    expect(issues(endless).length).toBeGreaterThan(0);
   });
 
   test("reports a bounded number of short issues for hopeless input", () => {
@@ -187,6 +218,15 @@ describe("code explainer outline", () => {
     expect(codeExplainerOutlineIssues({ ...value, opening: "We are in `src`.", seconds: 90 }, files())).toEqual([]);
     expect(codeExplainerOutlineIssues({ ...value, opening: " ", seconds: 5 }, files())).toEqual(["opening must be text.", "seconds must be a number of seconds from 30 to 600."]);
     expect(codeExplainerOutlineIssues({ ...value, seconds: Number.NaN }, files())).toEqual(["seconds must be a number of seconds from 30 to 600."]);
+  });
+
+  test("takes a map of the repository to open on", () => {
+    const value = outline();
+    expect(codeExplainerOutlineIssues({ ...value, map: { name: "gatehouse", whole, into: "app", boxes: ["app/api"] } }, files())).toEqual([]);
+    expect(codeExplainerOutlineIssues({ ...value, map: { name: "gatehouse", whole, boxes: ["core", "app"] } }, files())).toEqual([]);
+    expect(codeExplainerOutlineIssues({ ...value, map: { name: "gatehouse", whole, into: "core", boxes: [] } }, files())).toEqual(['map.into names "core", which is not a box with something inside.']);
+    expect(codeExplainerOutlineIssues({ ...value, map: { name: "gatehouse", whole, boxes: ["app/api"] } }, files())).toEqual(['map.boxes[0] names "app/api", which is not on the first level.']);
+    expect(codeExplainerOutlineIssues({ ...value, map: { whole } } as unknown, files())).toEqual(["map.name must be text.", "map.boxes must be a list."]);
   });
 
   test("rejects steps that point outside the sources", () => {

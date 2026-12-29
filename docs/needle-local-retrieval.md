@@ -1,12 +1,12 @@
 # Local Needle recall
 
-Pi's `before_agent_start` hook supplies the current learner question and user-message branch to `loadLearnerContext`. With a configured local Needle runtime, the loader ranks saved evidence and recent exact learner-message spans, then includes bounded recall in the teaching context. Assistant and tool messages are excluded. Extracted facts remain `tentative-not-saved` by default. The optional calibrated admission path below can save selected quotes for future sessions; ordinary evidence-checked memory tools remain available.
+Pi's `before_agent_start` hook supplies the current learner question and user-message branch to `loadLearnerContext`. With a configured local Needle runtime, the loader ranks saved evidence and recent exact learner-message spans, then includes bounded recall in the teaching context. Assistant and tool messages are excluded, and so is everything in a learner message that the learner did not write: attached files, quoted passages, quiz reports and imported context. The same rule holds on every client. Extracted facts remain `tentative-not-saved` by default. The optional calibrated admission path below can save selected quotes for future sessions; ordinary evidence-checked memory tools remain available.
 
 Without configuration, on a model/hash mismatch, or on runtime failure, the ordinary durable learner context remains available. This integration does not require a Not Organic account. Course relevance review is a separate optional Jev operation.
 
 ## Native mobile
 
-Settings → Local recall downloads the pinned 35 MB Needle model into private, backup-excluded storage. Downloading enables recall; removing the model disables it. The Library's **Search by meaning** action searches a bounded selection of recent saved notes on-device and retains text matches. Before tutor replies, recall selects at most four exact historical learner-message windows; assistant messages, attachment contents, the current question and later messages are excluded. The excerpt appendix is added after account pedagogy selection. It does not write learner-profile facts.
+Settings → Local recall downloads the pinned 35 MB Needle model into private, backup-excluded storage. Downloading enables recall; removing the model disables it. The Library's **Search by meaning** action searches a bounded selection of recent saved notes on-device and retains text matches. Before tutor replies, recall selects at most four exact historical learner-message windows; assistant messages, attachment contents, quoted passages, quiz reports, the current question and later messages are excluded. The excerpt appendix is added after account pedagogy selection. It does not write learner-profile facts.
 
 Embeddings stay local, but selected excerpts become part of the request to the chosen tutor, including a hosted tutor. Settings explains this before download. Account changes, data import/clear, source edits, cancellation and changed sessions invalidate pending recall. The in-memory index reuses vectors only for the exact model identity, source ID and source text; it prunes removed sources and is not exported.
 
@@ -113,7 +113,7 @@ The CLI tests use deterministic model doubles and a real subprocess protocol fix
 
 Native integration checks additionally cover the portable index, mobile retrieval/download boundaries, desktop IPC and final provider dispatch. Expo autolinking resolves both native modules. Android NDK 27/API 26 compiled and linked the ARM64 JNI bridge against the pinned library and the unsupported x86_64 stub; the ARM64 CMake build and 16 KB load alignment also passed. A host C++ harness compiles the shared wrapper against the verified upstream header and exercises its boundary with a C API double. The 4.0.0 Android release subsequently completed Kotlin/Gradle compilation and universal APK packaging; persistent release signing and 16 KiB APK alignment were verified. The universal APK retains the ARM64-only Needle embedding guard. Swift/Xcode compilation and device inference remain unverified. Manual/browser/device checks are left to the user.
 
-Recall considers up to 128 saved evidence items and 24 recent user-message windows, with each window retaining its exact source offsets. At most four newly indexed windows are extracted per call; this is intentionally a bounded shortlist, not exhaustive memory mining. Similarity scores are standardized within the current corpus and used only for ordering. They are not probabilities. Recall alone never writes a durable memory.
+Recall considers up to 128 saved evidence items and 24 recent user-message windows, with each window retaining its exact source offsets. At most four newly indexed windows are extracted per call; this is intentionally a bounded shortlist, not exhaustive memory mining. A question longer than 1,000 characters is searched by its beginning. When indexing does not finish before the deadline, the next turn asks for half as much, so a slow machine gets through everything over a few turns. Similarity scores are standardized within the current corpus and used only for ordering. They are not probabilities. Recall alone never writes a durable memory.
 
 The bridge is embedded in the compiled CLI. It passes learner text through a temporary `0600` input file descriptor, never command-line arguments, and removes the file afterward. This also avoids Bun's piped-stdin behavior with the Python child. A bounded deadline kills the worker process group and falls back to existing context. The current implementation hashes assets and starts the runtime per retrieval; optimizing that lifecycle is deferred until functional integration is complete.
 
@@ -122,7 +122,9 @@ The bridge is embedded in the compiled CLI. It passes learner text through a tem
 Set `KEATING_MEMORY_JUDGE=notorganic` to enable the separate background review.
 It uses the existing Not Organic judgement capability and sends only candidate
 quotes with their complete originating learner messages, bounded to four quotes
-of 3–240 characters and messages of at most 4,000 characters. It never uses direct
+of 3–240 characters and messages of at most 4,000 characters. A quote is one or
+more whole sentences in the learner's own words, so it cannot lose a negation at
+its edge. It never uses direct
 TypeSafe environment overrides. Local recall and replies still work with this
 review off or unavailable; the reply path does not await Jev.
 
@@ -147,8 +149,9 @@ Its legacy `source: "observed"` value means tentative memory; the attached
 judgement explicitly remains `source: "proxy"`, with confidence capped at 0.65.
 
 Admission rechecks the exact learner source and unchanged saved-memory snapshot
-before an atomic write. New turns, session changes, shutdown, profile/account
-changes, changed configuration and deadlines invalidate pending reviews. A
+before an atomic write. It never saves a fact the learner removed or corrected.
+The learner's next message, session changes, shutdown, profile/account changes,
+changed configuration and deadlines invalidate pending reviews. A
 provider that ignores cancellation keeps its request lease until it settles,
 preventing repeated background calls from piling up.
 

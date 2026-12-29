@@ -72,7 +72,7 @@ Open the `player.html` it names. Leave out `--no-render` for an MP4 as well, and
 | | Outline | Spec |
 | --- | --- | --- |
 | You write | `steps`: the places to look at and why | `scenes`: every scene, its narration and its picture |
-| Keating adds | Title card, file tree, diagram, recap, what lights up when | Nothing |
+| Keating adds | Title card, map or file tree, diagram, recap, what lights up when | Nothing |
 | Use it for | Tours and updates that come from a tool | A film you want to direct yourself |
 
 `outlineToSpec` turns the first into the second, without a model. Both are plain JSON, both are checked before anything is drawn, and `keating explain`, the web player and the tutor's tool accept either. The types and their validators are in [`packages/learner-contracts/src/code-explainer.ts`](../packages/learner-contracts/src/code-explainer.ts), with every limit in `CODE_EXPLAINER_LIMITS`.
@@ -89,6 +89,7 @@ Open the `player.html` it names. Leave out `--no-render` for an MP4 as well, and
 | `repo` | `name`, and optionally `url`, `commit` and `baseCommit`. |
 | `theme` | `paper` or `terminal`. |
 | `paths` | Other paths of the repository, drawn faintly around the ones in the film. |
+| `map` | The repository as boxes inside boxes, to begin with the whole of it and fly to where the steps are: `name` and `whole` as in the `map` layout below, `into` for the box the steps are in, and `boxes` for the ones there that hold their code. Best drawn from an index, as [in the web app](#in-the-web-app). |
 | `marks` | For a change: what happened to whole files. |
 | `check` | A question to end on. |
 | `files` | The code, when it does not come from the project. |
@@ -112,6 +113,7 @@ A spec has a `version` of 1, a `title`, `files` and `scenes`, and optionally `su
 | Layout | Shows | What a step points at |
 | --- | --- | --- |
 | `title` | A title card, with small pictures of the code to come. | It has no steps. |
+| `map` | A whole repository as boxes, and a camera that flies into one until its inside fills the picture. `whole` has `rows` of boxes and the `links` between them. A box has a `label`, and optionally a `purpose`, its number of `lines` and an `inside`, which is another such level. `name` is what the whole is called. | `into`: the box to be in, or nothing for the whole. `boxes`: the ones to light there |
 | `tree` | The part of the file tree around the paths that matter. `root` limits it to one folder, and `marks` label what was added, changed or removed. | `paths` |
 | `code` | Up to 80 lines of one file. Longer panes scroll by themselves. | `highlight`: line ranges |
 | `diff` | Old and new lines in one pane. The compiler works out what changed. Give only `after` for something new, only `before` for something removed. | `before` and `after`: line ranges on each side |
@@ -158,7 +160,7 @@ A spec has a `version` of 1, a `title`, `files` and `scenes`, and optionally `su
 
 ### What is refused
 
-Every path and every line range has to exist in `files`, every symbol has to appear in the lines it is said to be in, and every cue has to be spoken, in order. Unknown fields, characters that hide or reorder text, and paths that leave the repository are refused too. So a film can only point at code that is really there. Problems are reported with their place, such as `scenes[2].layout.steps[0].highlight[0] is lines 60-64, outside the window (lines 40-58).`
+Every path and every line range has to exist in `files`, every symbol has to appear in the lines it is said to be in, and every cue has to be spoken, in order. Unknown fields, characters that hide or reorder text, and paths that leave the repository are refused too. So a film can only point at code that is really there. The boxes of a map are the one exception, because a map shows far more of a repository than a film has sources for. Problems are reported with their place, such as `scenes[2].layout.steps[0].highlight[0] is lines 60-64, outside the window (lines 40-58).`
 
 ## Writing the narration
 
@@ -182,13 +184,15 @@ The result has the shape the film scripts under `video/` write to `timing.json`,
 
 ```tsx
 import { CodeExplainerPlayer } from "../components/code-explainer/CodeExplainerPlayer";
+import { codebaseMap } from "../keating/codebase/map";
 import { outlineToSpec, tourOutline } from "../../../shared/code-explainer/index.js";
 
-const made = tourOutline(tour, { stops: unit.stopIds, title: unit.title, paths });
+const made = tourOutline(tour, { stops: unit.film, title: unit.title, atlas: codebaseMap(index).atlas });
 if (made) return <CodeExplainerPlayer spec={outlineToSpec(made.outline, made.files)} onChapter={({ path, startLine, endLine }) => path && open(path, startLine, endLine)} />;
 ```
 
-- `tourOutline(tour, options)` makes an outline from a tour or some of its stops, and `changeOutline(walkthrough, options)` from the walkthrough of a change. Both work without a model or a server, aim for under two minutes, and return `null` when there are no lines to show.
+- `tourOutline(tour, options)` makes an outline from a tour or some of its stops, and `changeOutline(walkthrough, options)` from the walkthrough of a change. Both work without a model or a server, aim for about two minutes at most, and return `null` when there are no lines to show.
+- `atlas`, which `buildAtlas(index)` makes, has the film begin with the map of the repository as the app draws it. From there it flies into the part it is about, as deep as every file it visits still has a box to light. Without an `atlas`, a film shows the file tree instead, and `paths` gives it the neighbours of its files.
 - `onChapter` is called when a film starts and whenever another scene comes on screen. It carries `path`, `startLine`, `endLine` and, for the old side of a change, `revision`, so the page around the film can open the same lines.
 - `startAt` takes the id of a scene to open at, for someone coming back to a film.
 - `audio` and `timing` add a recorded narration. They go together.
@@ -253,10 +257,10 @@ Everything up to the document is in [`shared/code-explainer/`](../shared/code-ex
 | Module | What it decides |
 | --- | --- |
 | `outline.ts`, `script.ts`, `narration.ts` | What is said, and what lights up while it is |
-| `codebase.ts` | How a tour or a change becomes an outline |
+| `codebase.ts`, `codebase-map.ts` | How a tour or a change becomes an outline, and which part of the map it needs |
 | `timing.ts`, `captions.ts`, `chapters.ts`, `speech.ts` | When things happen, and what is read and heard |
 | `scenes.ts` | The picture of each layout |
-| `pane.ts`, `tree.ts`, `flow-layout.ts`, `text.ts` | Where rows, folders, boxes, arrows and line breaks go |
+| `pane.ts`, `tree.ts`, `flow-layout.ts`, `map-layout.ts`, `text.ts` | Where rows, folders, boxes, arrows and line breaks go, and which way a camera flies |
 | `motion.ts` | What moves, as a list of data |
 | `theme.ts`, `assets.ts` | Colours, type and the files every film carries |
 | `compile.ts`, `page.ts` | The document for HyperFrames and the player, and the page that plays by itself |
