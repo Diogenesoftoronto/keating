@@ -125,8 +125,29 @@ describe("a map", () => {
   const holds = (outer: FlowRect, inner: FlowRect, slack = 0.6) =>
     inner.x >= outer.x - slack && inner.y >= outer.y - slack && inner.x + inner.width <= outer.x + outer.width + slack && inner.y + inner.height <= outer.y + outer.height + slack;
 
+  /** Points along a line: where it starts, where each stretch of it ends, and seven on every bend. */
+  function pointsOn(d: string): Array<{ x: number; y: number }> {
+    const points: Array<{ x: number; y: number }> = [];
+    for (const [, command, given] of d.matchAll(/([MCHV])([^MCHV]*)/g)) {
+      const numbers = given!.trim().split(/\s+/).map(Number);
+      const here = points.at(-1)!;
+      if (command === "M") points.push({ x: numbers[0]!, y: numbers[1]! });
+      else if (command === "H") points.push({ x: numbers[0]!, y: here.y });
+      else if (command === "V") points.push({ x: here.x, y: numbers[0]! });
+      else for (let part = 1; part <= 8; part++) {
+        const [far, near] = [part / 8, 1 - part / 8];
+        const on = (from: number, axis: 0 | 1) => near ** 3 * from + 3 * near ** 2 * far * numbers[axis]! + 3 * near * far ** 2 * numbers[axis + 2]! + far ** 3 * numbers[axis + 4]!;
+        points.push({ x: on(here.x, 0), y: on(here.y, 1) });
+      }
+    }
+    return points;
+  }
+
   function problemsOfLevel(plan: MapPlan, view: { width: number; height: number }): string[] {
     const problems: string[] = [];
+    for (const { from, to, d } of plan.lines) {
+      if (!pointsOn(d).every((point) => holds({ x: 0, y: 0, ...view }, shown(plan.place, { ...point, width: 0, height: 0 }), -2))) problems.push(`the line from ${from} to ${to} leaves the view`);
+    }
     plan.boxes.forEach((own, index) => {
       if (!holds({ x: 0, y: 0, ...view }, shown(plan.place, own))) problems.push(`${own.id} leaves the view`);
       for (const other of plan.boxes.slice(index + 1)) if (overlap(own, other)) problems.push(`${own.id} lies on ${other.id}`);
@@ -147,7 +168,7 @@ describe("a map", () => {
     return problems;
   }
 
-  test("keeps every box in view, its words inside it, and the drawing of what it holds beside them", () => {
+  test("keeps every box and every line in view, the words of a box inside it, and the drawing of what it holds beside them", () => {
     fc.assert(fc.property(maps, fc.constantFrom(...VIEWS), (whole, view) => {
       const plans = planMap(whole, "keating", view);
       for (const plan of plans.values()) expect(problemsOfLevel(plan, view)).toEqual([]);

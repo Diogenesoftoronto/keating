@@ -80,6 +80,14 @@ function arrange(level: CodeExplainerMapLevel, view: MapView): { layout: PlateLa
   return tries.find(({ layout }) => layout.height <= view.height) ?? tries.at(-1)!;
 }
 
+/**
+ * How far down a level is drawn. A line between two boxes of one row bends below
+ * them, and under the last row the layout has too little room for that. The points
+ * that pull a bend lie past it, which leaves some space under the line.
+ */
+const depthOf = ({ height, lines }: PlateLayout): number =>
+  Math.max(height, ...lines.flatMap(({ d }) => [...d.matchAll(/[\d.]+ ([\d.]+)/g)].map(([, y]) => Number(y))));
+
 /** The first lines of a text, with a sign when there was more. */
 function firstLines(text: string, size: number, width: number, most: number): string[] {
   const lines = wrapText(text, "code", size, width);
@@ -95,7 +103,7 @@ export function planMap(whole: CodeExplainerMapLevel, name: string, view: MapVie
   const plans = new Map<string, MapPlan>();
   const plan = (level: CodeExplainerMapLevel, id: string, trail: string[], outer?: MapPlan["outer"]): void => {
     const { layout, unit, pad } = arrange(level, view);
-    const place = fit({ x: 0, y: 0, ...view }, layout);
+    const place = fit({ x: 0, y: 0, ...view }, { width: layout.width, height: depthOf(layout) });
     const given = new Map(level.rows.flat().map((box) => [box.id, box]));
     const placed = layout.boxes.map(({ id: own, x, y, width, height, words, inner }) => {
       const box = given.get(own)!;
