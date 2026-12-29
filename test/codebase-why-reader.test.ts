@@ -277,11 +277,10 @@ describe("recorded sessions on GitHub's file host", () => {
     for (const [home, settings] of [["acme/tool", undefined], ["acme/records", JSON.stringify({ strategy_options: { checkpoint_remote: { provider: "github", repo: "acme/records" } } })]] as const) {
       const files = { ...record(ID, long, `${home}/${own}`), ...(settings ? { "acme/tool/HEAD/.entire/settings.json": settings } : {}) };
       const { reader, asked } = gitHub({}, files);
-      const [session] = await reader.sessions([commit(2, `Cache the parsed settings\n\nEntire-Checkpoint: ${ID}`)], { path: "src/settings.ts" });
-      expect(session).toMatchObject({ commit: sha(2), prompts: [ASKED], agent: "Claude Code", url: `${RAW}/${home}/${own}0/prompt.txt` });
+      const [session] = await reader.sessions([commit(2, `Cache the parsed settings\n\nEntire-Checkpoint: ${ID}`)]);
+      expect(session).toMatchObject({ files: ["src/settings.ts"], commit: sha(2), prompts: [ASKED], agent: "Claude Code", url: `${RAW}/${home}/${own}0/prompt.txt` });
       expect(asked.filter((address) => address.includes("prompt.txt")).map((address) => address.split(" ").at(-1))).toEqual(["bytes=0-65535", "bytes=0-", `bytes=${long.length - 65_536}-`]);
       expect(asked.filter((address) => address.includes("settings.json"))).toHaveLength(1);
-      expect(await reader.sessions([commit(2, `Cache the parsed settings\n\nEntire-Checkpoint: ${ID}`)], { path: "src/other.ts" })).toEqual([]);
     }
   });
 

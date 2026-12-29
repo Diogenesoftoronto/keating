@@ -110,13 +110,18 @@ function gather(project: Project, examiner: Examiner, main: readonly number[], t
  */
 function choose(project: Project, candidates: readonly Candidate[], tour: CodebaseTour | undefined, count: number, seed: string): CodebaseQuestion[] {
   const { index } = project;
-  const left = new Map<QuestionKind, Array<{ one: Candidate; id: string; stop: string | null; module: number }>>();
+  /** What each candidate is counted under once it is chosen. */
+  interface Keys { kind: string; form: string; module: string; file: string; stop: string; beside: string; subjects: readonly string[] }
+  const left = new Map<QuestionKind, Array<{ one: Candidate; id: string; stop: string | null; module: number; keys: Keys }>>();
   const ids = new Set<string>();
   for (const one of candidates) {
     const id = `${one.kind}-${one.form}-${shortHash(`${seed}\n${one.form}\n${one.about}`).slice(0, 10)}`;
     if (ids.has(id) || !one.citations.length) continue;
     ids.add(id);
-    left.set(one.kind, [...(left.get(one.kind) ?? []), { one, id, stop: stopFor(project, one, tour), module: index.files[one.place.file]!.module }]);
+    const [stop, module] = [stopFor(project, one, tour), index.files[one.place.file]!.module];
+    const keys = { kind: `kind ${one.kind}`, form: `form ${one.form}`, module: `module ${module}`, file: `file ${one.place.file}`, stop: `stop ${stop}`, beside: `beside ${stop}`, subjects: one.subjects.map((subject) => `on ${subject}`) };
+    const pool = left.get(one.kind);
+    if (pool) pool.push({ one, id, stop, module, keys }); else left.set(one.kind, [{ one, id, stop, module, keys }]);
   }
   const taken = new Map<string, number>();
   const times = (key: string) => taken.get(key) ?? 0;
@@ -130,16 +135,19 @@ function choose(project: Project, candidates: readonly Candidate[], tour: Codeba
     const pool = left.get(kind)!;
     let best = -1;
     let most = -Infinity;
-    pool.forEach(({ one, id, stop, module }, at) => {
+    pool.forEach(({ one, id, stop, keys }, at) => {
       const isBeside = stop !== null && !one.code;
-      const score = one.value - 0.55 * times(`form ${one.form}`) - 2.5 * Math.max(...one.subjects.map((subject) => times(`on ${subject}`))) - 0.8 * times(`on ${one.subjects[0]}`)
-        + (stop === null ? 0 : (isBeside && times(`beside ${stop}`) < 2 ? 4 : 0) + Math.max(0, 3 - 0.6 * times(`stop ${stop}`)))
-        + (times(`module ${module}`) ? 0 : 1.5) - 0.12 * times(`module ${module}`) - 0.25 * times(`file ${one.place.file}`) - (last?.file === one.place.file ? 1.5 : 0);
+      const inModule = times(keys.module);
+      let onSubject = 0;
+      for (const subject of keys.subjects) onSubject = Math.max(onSubject, times(subject));
+      const score = one.value - 0.55 * times(keys.form) - 2.5 * onSubject - 0.8 * times(keys.subjects[0]!)
+        + (stop === null ? 0 : (isBeside && times(keys.beside) < 2 ? 4 : 0) + Math.max(0, 3 - 0.6 * times(keys.stop)))
+        + (inModule ? 0 : 1.5) - 0.12 * inModule - 0.25 * times(keys.file) - (last?.file === one.place.file ? 1.5 : 0);
       if (score > most || (score === most && compareText(id, pool[best]!.id) < 0)) { best = at; most = score; }
     });
-    const [{ one, id, stop, module }] = pool.splice(best, 1) as [typeof pool[number]];
+    const [{ one, id, stop, module, keys }] = pool.splice(best, 1) as [typeof pool[number]];
     if (!pool.length) left.delete(kind);
-    for (const key of [`kind ${kind}`, `form ${one.form}`, `module ${module}`, `file ${one.place.file}`, ...one.subjects.map((subject) => `on ${subject}`), ...(stop === null ? [] : [`stop ${stop}`, ...(one.code ? [] : [`beside ${stop}`])])]) taken.set(key, times(key) + 1);
+    for (const key of [keys.kind, keys.form, keys.module, keys.file, ...keys.subjects, ...(stop === null ? [] : [keys.stop, ...(one.code ? [] : [keys.beside])])]) taken.set(key, times(key) + 1);
     last = { kind, file: one.place.file };
     chosen.push({
       id, kind, difficulty: one.difficulty, question: { id, ...one.question }, citations: one.citations, stopId: stop, module: index.modules[module]!.path,

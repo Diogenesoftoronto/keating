@@ -44,6 +44,12 @@ interface Imported {
   certain: boolean;
 }
 
+/** What the index builder found out about its texts, so that nothing made from them has to read them again. */
+const ANALYSED = new WeakMap<FileTexts, ReadonlyMap<string, { text: string; analysis: Analysis }>>();
+export function keepAnalyses(texts: FileTexts, analyses: ReadonlyMap<string, Analysis>): void {
+  ANALYSED.set(texts, new Map([...analyses].flatMap(([path, analysis]) => { const text = texts.get(path); return text === undefined ? [] : [[path, { text, analysis }] as const]; })));
+}
+
 export class Project {
   private readonly positions: ReadonlyMap<string, number>;
   private readonly analyses = new Map<number, Analysis | null>();
@@ -51,6 +57,11 @@ export class Project {
   private readonly whole = new Map<number, string>();
   private readonly tops = new Map<number, Map<string, { symbol: IndexedSymbol; count: number }>>();
   private readonly importedBy = new Map<number, Map<string, Imported>>();
+  private readonly members = new Map<number, Map<string, IndexedSymbol[]>>();
+  private readonly counts = new Map<number, Map<string, number>>();
+  private readonly fields = new Map<string, Imported | undefined>();
+  private readonly own: readonly boolean[];
+  private readonly hashes = new Map<string, string>();
   private readonly found = new Map<string, readonly Reference[]>();
   /** Every method name in the project; undefined when the index had to leave some out. */
   private readonly methodNames: ReadonlySet<string> | undefined;
@@ -58,13 +69,14 @@ export class Project {
 
   constructor(readonly index: CodebaseIndex, readonly texts: FileTexts) {
     this.positions = new Map(index.files.map(({ path }, at) => [path, at]));
+    this.own = index.files.map(({ category, path }) => category === "source" && !isExamplePath(path));
     this.methodNames = index.files.some(({ symbolsOmitted }) => symbolsOmitted) ? undefined : new Set(index.files.flatMap(({ symbols }) => symbols.filter((symbol) => symbol.parent !== undefined && isCallable(symbol)).map(({ name }) => name)));
   }
 
   at(path: string): number | undefined { return this.positions.get(path); }
   file(file: number): IndexedFile { return this.index.files[file]!; }
   /** Whether a file is the project's own source, rather than a test, an example or a setting. */
-  isMain(file: number): boolean { const { category, path } = this.file(file); return category === "source" && !isExamplePath(path); }
+  isMain(file: number): boolean { return this.own[file]!; }
 
   /** What the analyser says about a file, or null when its text is missing or is not the indexed version. */
   analysis(file: number): Analysis | null {
@@ -73,7 +85,8 @@ export class Project {
     const { path, hash } = this.file(file);
     const raw = this.texts.get(path);
     const text = raw === undefined ? undefined : normaliseNewlines(raw);
-    const analysis = text !== undefined && shortHash(text) === hash ? analyseText(path, text) : null;
+    const made = ANALYSED.get(this.texts)?.get(path);
+    const analysis = text === undefined ? null : made?.text === text ? made.analysis : shortHash(text) === hash ? analyseText(path, text) : null;
     this.analyses.set(file, analysis);
     this.split.set(file, analysis ? splitLines(text!) : []);
     return analysis;
@@ -99,14 +112,19 @@ export class Project {
 
   /** How many other files take a symbol by name. */
   uses(file: number, symbol: IndexedSymbol): number {
-    return this.file(file).symbols.find(({ name, line }) => line === symbol.line && name === symbol.name)?.uses ?? 0;
+    let counts = this.counts.get(file);
+    if (!counts) { counts = new Map(this.file(file).symbols.flatMap(({ name, line, uses }) => uses ? [[`${line} ${name}`, uses] as const] : [])); this.counts.set(file, counts); }
+    return counts.get(`${symbol.line} ${symbol.name}`) ?? 0;
   }
 
   cite(file: number, startLine: number, endLine: number): Citation {
     const lines = this.lines(file);
     const { path } = this.file(file);
     if (startLine < 1 || startLine > endLine || endLine > lines.length) throw new RangeError(`${path} has no lines ${startLine}-${endLine}.`);
-    return { path, startLine, endLine, sha: this.index.repo.sha, excerptHash: shortHash(lines.slice(startLine - 1, endLine).join("\n")) };
+    const key = `${file} ${startLine} ${endLine}`;
+    const excerptHash = this.hashes.get(key) ?? shortHash(lines.slice(startLine - 1, endLine).join("\n"));
+    this.hashes.set(key, excerptHash);
+    return { path, startLine, endLine, sha: this.index.repo.sha, excerptHash };
   }
   /** The cited lines, cut to the most a document may carry. */
   excerpt(file: number, startLine: number, endLine: number): string { return this.lines(file).slice(startLine - 1, Math.min(endLine, startLine - 1 + MAX_EXCERPT_LINES)).join("\n"); }
@@ -156,7 +174,15 @@ export class Project {
   }
 
   topLevel(file: number, name: string): IndexedSymbol | undefined { return this.top(file).get(name)?.symbol; }
-  methods(file: number, parent: string, name: string): IndexedSymbol[] { return this.symbols(file).filter((symbol) => symbol.parent === parent && symbol.name === name && isCallable(symbol)); }
+  methods(file: number, parent: string, name: string): readonly IndexedSymbol[] {
+    let members = this.members.get(file);
+    if (!members) {
+      members = new Map();
+      for (const symbol of this.symbols(file)) if (symbol.parent !== undefined && isCallable(symbol)) { const key = `${symbol.parent} ${symbol.name}`; const same = members.get(key); if (same) same.push(symbol); else members.set(key, [symbol]); }
+      this.members.set(file, members);
+    }
+    return members.get(`${parent} ${name}`) ?? [];
+  }
 
   /** The innermost declaration around a line. */
   enclosing(file: number, line: number): IndexedSymbol | undefined {
@@ -248,8 +274,7 @@ export class Project {
     const typeOf = (variable: string, isField: boolean) => { const key = `${isField} ${variable}`; if (!types.has(key)) types.set(key, this.typeOf(file, variable, body, isField)); return types.get(key); };
     // `use Command::*` makes every case of an enum a name of its own, whatever else is called that.
     const isCrowded = language === "rust" && /\buse\s+[\w:]+::\*\s*;/.test(body);
-    const locals = new Map<string, boolean>();
-    const isLocal = (name: string) => { const answer = locals.get(name) ?? isDeclaredWithin(body, name); locals.set(name, answer); return answer; };
+    const isLocal = localsOf(body);
     // Where a type declares its members it names them, and its head names the types it builds on.
     const members = isType(symbol) ? new Set(this.symbols(file).filter(({ line, endLine }) => line >= symbol.line && endLine <= symbol.endLine).map(({ line, name }) => `${line} ${name}`)) : undefined;
     const brace = body.indexOf("{");
@@ -308,7 +333,14 @@ export class Project {
 
   /** The type of a variable, parameter or field, where the code says so. */
   private typeOf(file: number, variable: string, body: string, isField: boolean): Imported | undefined {
-    const text = isField ? this.analysis(file)!.masked : body;
+    if (!isField) return this.readType(file, variable, body);
+    const key = `${file} ${variable}`;
+    if (!this.fields.has(key)) this.fields.set(key, this.readType(file, variable, this.analysis(file)!.masked));
+    return this.fields.get(key);
+  }
+
+  private readType(file: number, variable: string, whole: string): Imported | undefined {
+    const text = linesWith(whole, variable, 1);
     const word = variable.replace(/\$/g, "\\$");
     const patterns = [
       `(?<![\\w$.])${word}\\s*[?!]?\\s*:\\s*(?:&(?:'\\w+\\s+)?(?:mut\\s+)?|\\*|\\w+\\.)?([A-Z]\\w*)`, `(?<![\\w$])${word}\\s*(?::[^=\\n]*)?(?::=|=)\\s*(?:await\\s+)?(?:new\\s+|&)?([A-Z]\\w*)\\s*(?:<[^()\\n]*>)?[({]`,
@@ -358,39 +390,83 @@ export function projectOf(index: CodebaseIndex, texts: FileTexts): Project {
   return project;
 }
 
+const isSpace = (code: number) => code === 32 || (code >= 9 && code <= 13);
+/** Whether a character can be part of a name, by its code; NaN, past either end of a text, cannot. */
+export const isWordCode = (code: number): boolean => (code >= 97 && code <= 122) || (code >= 65 && code <= 90) || (code >= 48 && code <= 57) || code === 95 || code === 36;
+
+/** Where the dot, arrow or double colon in front of a name starts, with the space around it; -1 when there is none. */
+function linkBefore(code: string, end: number): number {
+  let at = end;
+  while (isSpace(code.charCodeAt(at - 1))) at -= 1;
+  const [last, before] = [code[at - 1], code[at - 2]];
+  if (last === ".") at -= before === "?" || before === "!" || before === "&" ? 2 : 1;
+  else if ((last === ":" && before === ":") || (last === ">" && before === "-")) at -= 2;
+  else return -1;
+  while (isSpace(code.charCodeAt(at - 1))) at -= 1;
+  return at;
+}
+
 /** The names before a dot: for `this.notes.push`, "notes" and "this". Null when the receiver is itself a computed value. */
 function receiversBefore(code: string, at: number): string[] | null {
   const found: string[] = [];
   for (let end = at; ;) {
-    const link = /(?:\s*(?:\?\.|!\.|&\.|\.|::|->)\s*|@)$/.exec(code.slice(Math.max(0, end - 60), end));
-    if (!link) return found;
-    end -= link[0].length;
-    if (link[0] === "@") { found.push("self"); return found; }
-    const word = /[A-Za-z_$][\w$]*$/.exec(code.slice(Math.max(0, end - 100), end));
+    if (code[end - 1] === "@") { found.push("self"); return found; }
+    const link = linkBefore(code, end);
+    if (link < 0) return found;
+    let start = link;
+    while (isWordCode(code.charCodeAt(start - 1))) start -= 1;
+    while (start < link && /\d/.test(code[start]!)) start += 1;
     // A leading dot is Swift's or a spread's; a closing bracket ends a call whose result nobody named.
-    if (!word) return null;
-    found.push(word[0]);
-    end -= word[0].length;
+    if (start === link) return null;
+    found.push(code.slice(start, link));
+    end = start;
   }
+}
+
+/** The lines of a text that hold a name, each with as many of the lines after it as asked. */
+function linesWith(text: string, name: string, more = 0): string {
+  const parts: string[] = [];
+  let done = 0;
+  for (let at = text.indexOf(name); at >= 0; at = text.indexOf(name, Math.max(at + 1, done))) {
+    if (isWordCode(text.charCodeAt(at - 1)) || isWordCode(text.charCodeAt(at + name.length))) continue;
+    let end = at;
+    for (let line = 0; line <= more && end < text.length; line += 1) { const next = text.indexOf("\n", end); end = next < 0 ? text.length : next + 1; }
+    parts.push(text.slice(Math.max(done, text.lastIndexOf("\n", at) + 1), end));
+    done = end;
+  }
+  // Lines that were apart must not read as one.
+  return parts.join("\u0000\n");
 }
 
 /** Words that can stand before a name without being its type. */
 const NOT_A_TYPE = "return|new|throw|delete|else|case|goto|await|yield|in|of|not|and|or|is|do|typeof|instanceof|raise|assert|echo|print|defer|go|move|ref";
 
-/** Whether a declaration has a parameter or local variable of this name, which hides whatever the file knows by it. */
-export function isDeclaredWithin(body: string, name: string): boolean {
-  const word = name.replace(/[$!?]/g, "\\$&");
-  const has = (pattern: string) => new RegExp(pattern, "m").test(body);
-  if (has(`\\b(?:const|let|var|val|auto|mut|fn|func|def|function|class|as)\\s+${word}(?![\\w$])`) || has(`\\b(?:const|let|var)\\s*[{[][^=;]*(?<![\\w$])${word}(?![\\w$])[^=;]*[}\\]]\\s*=`)) return true;
+/** Whole names in a piece of code, but not the members of something else. */
+const NAMES = /(?<![\w$.])[A-Za-z_$][\w$]*/g;
+const TYPED = new RegExp(`(?:^|[;{(,])\\s*(?!(?:${NOT_A_TYPE})\\b)[A-Za-z_][\\w:<>,\\[\\].]*(?:\\s*[*&]+\\s*|\\s+)(?!(?:${NOT_A_TYPE})\\b)([\\w$]+)\\s*(?=[=;:])`, "gm");
+
+/** The names a declaration gives to its own parameters and variables, in any of the languages read here; they hide whatever the file knows by them. */
+function localsOf(body: string): (name: string) => boolean {
+  const found = new Set<string>();
+  const add = (text: string) => { for (const [name] of text.matchAll(NAMES)) found.add(name); };
+  for (const [, name] of body.matchAll(/\b(?:const|let|var|val|auto|mut|fn|func|def|function|class|as)\s+(?=([\w$]+))/g)) found.add(name!);
+  // `const { a, b: c } = …`
+  for (const [, names] of body.matchAll(/\b(?:const|let|var)\s*[{[]([^=;]*)[}\]]\s*(?==)/g)) for (const [name] of names!.matchAll(/(?<![\w$])[A-Za-z_$][\w$]*/g)) found.add(name);
   // Types and constants start with a capital in every language read here, and are not assigned in passing.
-  if (/^[A-Z]/.test(name)) return false;
+  const certain = new Set(found);
   const open = body.indexOf("(");
-  const head = open < 0 ? "" : body.slice(open, closing(body, open));
-  if (new RegExp(`(?<![\\w$.])(?<![:=]\\s*)${word}\\s*[,:)=?]`).test(head)) return true;
-  return has(`(?<![\\w$.])${word}(?:\\s*,\\s*[\\w$]+)*\\s*:=`) || has(`^\\s*(?:[\\w$]+\\s*,\\s*)*${word}\\s*(?:,\\s*[\\w$]+\\s*)*(?::[^=\\n]+)?=(?![=>~])`)
-    || has(`\\bfor\\b\\s*\\(?[^;{\\n]*(?<![\\w$.])${word}\\b[\\s\\w$,)\\]}]*(?:\\bof\\b|\\bin\\b|:|=|\\brange\\b)`)
-    || has(`\\|[^|\\n]*(?<![\\w$.])${word}\\b[^|\\n]*\\|`) || has(`(?<![\\w$.])${word}\\s*=>`) || has(`\\([^()]*(?<![\\w$.])${word}\\b[^()]*\\)\\s*(?::[^=\\n]*)?=>`)
-    || has(`(?:^|[;{(,])\\s*(?!(?:${NOT_A_TYPE})\\b)[A-Za-z_][\\w:<>,\\[\\].]*(?:\\s*[*&]+\\s*|\\s+)(?!(?:${NOT_A_TYPE})\\b)${word}\\s*[=;:]`);
+  if (open >= 0) for (const [, name] of body.slice(open, closing(body, open)).matchAll(/(?<![\w$.])(?<![:=]\s*)([\w$]+)\s*(?=[,:)=?])/g)) found.add(name!);
+  // `a, b := …` and `a, b = …`
+  if (body.includes(":=")) for (const [, names] of body.matchAll(/(?<![\w$.])([\w$]+(?:\s*,\s*[\w$]+)*)\s*:=/g)) add(names!);
+  for (const [, names] of body.matchAll(/^\s*([\w$]+(?:\s*,\s*[\w$]+)*)\s*(?::[^=\n]+)?=(?![=>~])/gm)) add(names!);
+  for (const [, head] of body.matchAll(/\bfor\b\s*\(?([^;{\n]*(?:\n[\s\w$,)\]}]*[:=]?)?)/g)) for (const [, names] of head!.matchAll(/([\s\w$,)\]}]*)(?:\bof\b|\bin\b|:|=|\brange\b)/g)) add(names!);
+  if (body.includes("|")) for (const line of body.split("\n")) if (line.includes("|")) for (const part of line.split("|").slice(1, -1)) add(part);
+  if (body.includes("=>")) {
+    for (const [, name] of body.matchAll(/(?<![\w$.])([\w$]+)\s*=>/g)) found.add(name!);
+    for (const [, names] of body.matchAll(/\(([^()]*)\)\s*(?::[^=\n]*)?=>/g)) add(names!);
+  }
+  for (const [, name] of body.matchAll(TYPED)) found.add(name!);
+  return (name) => (/^[A-Z]/.test(name) ? certain : found).has(name);
 }
 
 /** Offset just past the bracket that closes the one at `open`. */

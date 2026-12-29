@@ -31,6 +31,12 @@ describe("Sacred terminal presentation", () => {
     expect(ASCII_ONLY.test(sacredTruncateText("Élodie 界 👩‍💻", 10, "ascii"))).toBe(true);
   });
 
+  test("measures plain ASCII the short way and the long way alike", () => {
+    fc.assert(fc.property(fc.string({ unit: "grapheme-ascii" }), (text) => {
+      expect(sacredTextWidth(text)).toBe(sacredTextWidth(`é${text}`) - 1);
+    }));
+  });
+
   test("wraps at words, keeps line breaks, and cuts only what is longer than a line", () => {
     expect(sacredWrapText("one two three", 7)).toEqual(["one two", "three"]);
     expect(sacredWrapText("one\n\ntwo", 7)).toEqual(["one", "", "two"]);

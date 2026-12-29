@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, test } from "bun:test";
 import { CodeRenderable, SyntaxStyle, type BaseRenderable } from "@opentui/core";
 import { createTestRenderer } from "@opentui/core/testing";
+import { MARKDOWN_PARITY_FIXTURE } from "@keating/learner-contracts";
 
 import { createTuiTheme } from "../src/tui/host/theme.js";
 import { PAGE_GLYPH, PAGE_MARGIN, PAGE_WORDS } from "../src/tui/page.js";
@@ -259,6 +260,64 @@ describe("SacredTranscriptRenderable", () => {
     expect(lines[3]).toBe("");
     expect(lines[4]).toStartWith("  > Then explain it");
     expect(transcript.getEntryMarkdown("tool")).toBeUndefined();
+  });
+
+  test("draws the whole shared Markdown fixture: nothing raw, code behind its rule, tables no wider than they are", async () => {
+    for (const [env, rule, mark] of [
+      [{ TERM: "xterm-256color", LANG: "en_CA.UTF-8" }, "│", "◆"],
+      [{ TERM: "xterm", NO_COLOR: "", KEATING_ASCII: "1" }, "|", "K"],
+    ] as const) {
+      const setup = await createTestRenderer({ width: 84, height: 60, exitOnCtrlC: false });
+      renderers.push(setup.renderer);
+      const transcript = new SacredTranscriptRenderable(setup.renderer, {
+        entries: [{ id: "fixture", kind: "assistant", title: "Keating", body: MARKDOWN_PARITY_FIXTURE }],
+        theme: createTuiTheme(createTuiPresentationProfile(env)),
+        width: 84,
+        syntaxStyle: syntaxStyle(),
+      });
+      setup.renderer.root.add(transcript);
+      await settleMarkdown(setup, transcript);
+      const lines = setup.captureCharFrame().split("\n").map((line) => line.trimEnd());
+
+      expect(lines).toContain(`  ${mark} Rendering parity`);
+      expect(lines).toContain("    a source (https://example.com/source), and image: a diagram");
+      expect(lines).toContain(`    ${rule} A blockquote can contain formatted evidence.`);
+      expect(lines).toContain("    Construct  Expected behavior");
+      expect(lines).toContain("    Markdown   semantic native rendering");
+      expect(lines).toContain(`    ${rule} export function posterior(prior: number, likelihood: number): number {`);
+      expect(lines).toContain(`    ${rule}   return prior * likelihood;`);
+      expect(lines).toContain(`    ${rule}   Prior --> Evidence --> Posterior`);
+      expect(lines.join("\n")).not.toMatch(/```|\*\*|\$|\]\(|\\/);
+    }
+  });
+
+  test("sets its answers again when the page changes width, in the renderables they are in", async () => {
+    const setup = await createTestRenderer({ width: 84, height: 24, exitOnCtrlC: false });
+    renderers.push(setup.renderer);
+    const words = "- pick a step (a small one), and write down the ratio for that step before you simplify it";
+    const transcript = new SacredTranscriptRenderable(setup.renderer, {
+      entries: [{ id: "a", kind: "assistant", title: "Keating", body: words }],
+      theme: createTuiTheme(createTuiPresentationProfile({ TERM: "xterm-256color", LANG: "en_CA.UTF-8" })),
+      width: 84,
+      syntaxStyle: syntaxStyle(),
+    });
+    setup.renderer.root.add(transcript);
+    await settleMarkdown(setup, transcript);
+    const markdown = transcript.getEntryMarkdown("a");
+    const drawn = () => setup.captureCharFrame().split("\n").map((line) => line.trimEnd()).filter(Boolean);
+    expect(drawn()).toEqual([
+      "  ◆ • pick a step (a small one), and write down the ratio for that step before you",
+      "      simplify it",
+    ]);
+
+    transcript.setViewportWidth(44);
+    await settleMarkdown(setup, transcript);
+    expect(drawn()).toEqual([
+      "  ◆ • pick a step (a small one), and write",
+      "      down the ratio for that step before",
+      "      you simplify it",
+    ]);
+    expect(transcript.getEntryMarkdown("a")).toBe(markdown);
   });
 
   test("the learner's words lie on a band with half rows of air, which stand in for blank lines", async () => {

@@ -1,6 +1,7 @@
 /* The map of a repository. It starts in pencil, reading inks it in, and right answers colour it. 1rem is 20.8px here. */
 
-.ca { flex: 1; min-height: 0; display: flex; flex-direction: column; background: var(--paper); }
+.ca { --ca-hot: color-mix(in oklab, var(--amber) 76%, var(--series-3)); flex: 1; min-height: 0; display: flex; flex-direction: column; background: var(--paper); }
+:where(.dark) .ca { --ca-hot: color-mix(in oklab, var(--amber) 52%, var(--card)); }
 .ca-head { flex: none; display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: .1rem 1rem; padding: .34rem .82rem .34rem .48rem; border-bottom: 1px solid var(--line-soft); }
 .ca-trail { display: flex; align-items: center; gap: .24rem; min-width: 0; }
 .ca-trail ol { display: flex; flex-wrap: wrap; align-items: baseline; font: .625rem/1.5 var(--font-code); }
@@ -94,6 +95,46 @@ marker:is([data-look=uses], [data-look=used-by]) path { fill: var(--ink); }
 .ca-station[data-read] { background: var(--green-deep); color: var(--card); }
 .ca-station:is(:hover, :focus-visible) { z-index: 2; background: var(--ink); border-color: var(--ink); color: var(--paper); }
 
+/* ── Where the work went: the more edits, the darker ───────────────────── */
+.ca-level[data-mode=heat] > .ca-lines { opacity: .55; }
+.ca-lines [data-absent] { opacity: .3; }
+.ca-level[data-mode=heat] [data-look=circle] > .ca-line { stroke: var(--k-ink-faint); }
+.ca-level[data-mode=heat] marker[data-look=circle] path { fill: var(--k-ink-faint); }
+.ca-level[data-mode=heat] .ca-box { --ink-soft: var(--ink); border: 1.5px solid color-mix(in srgb, var(--ink) 38%, transparent); }
+.ca-level[data-mode=heat] .ca-box:is([data-pointed], :hover) { border-color: var(--ink); }
+.ca-level[data-mode=heat] .ca-words em { color: var(--ink); font-weight: 600; }
+.ca-level[data-mode=heat] .ca-name > b > span { color: var(--ink-soft); }
+.ca-level[data-mode=heat] .ca-inside :is(rect:not(.ca-symbol), path) { stroke: color-mix(in srgb, var(--ink) 34%, transparent); }
+.ca-level[data-mode=heat] .ca-inside rect:not(.ca-symbol) { fill: var(--card); stroke-width: 1; vector-effect: non-scaling-stroke; }
+.ca-level[data-mode=heat] .ca-inside .ca-symbol { fill: color-mix(in srgb, var(--ink) 9%, transparent); }
+.ca-level[data-mode=heat] .ca-box[data-absent] { border-style: dashed; background: none; }
+.ca-level[data-mode=heat] .ca-box[data-absent] > * { opacity: .45; }
+.ca-level[data-mode=heat] .ca-inside rect[data-absent] { fill: none; stroke-dasharray: 3 2; }
+.ca-reel { flex: none; display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: center; gap: .1rem .8rem; padding: .38rem .82rem .29rem; border-top: 1px solid var(--line-soft); color: var(--ink-soft); font: .5048rem/1.4 var(--mono-body); }
+.ca-record { --ca-thumb: .72rem; position: relative; grid-column: 2 / -1; height: 1.9rem; }
+.ca-record > svg { position: absolute; inset: 0 0 auto; width: 100%; height: 1.15rem; }
+.ca-record path { fill: color-mix(in srgb, var(--k-ink-faint) 62%, var(--paper)); }
+.ca-window { position: absolute; top: 0; height: 1.15rem; border-radius: 2px; background: color-mix(in oklab, var(--ca-hot) 45%, transparent); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--ink) 45%, transparent); }
+.ca-record > div { position: absolute; inset: 1.2rem 0 auto; height: .7rem; color: var(--k-ink-faint); font-size: .4808rem; line-height: 1.4; }
+.ca-record > div > span { position: absolute; padding-inline-start: .2rem; border-inline-start: 1px solid var(--line); white-space: nowrap; }
+.ca-record > div > [data-year] { color: var(--ink); font-weight: 600; }
+/* The middle of the thumb stands over the middle of its step. */
+.ca-record > input { position: absolute; top: 0; left: calc(50% / var(--ca-steps) - var(--ca-thumb) / 2); z-index: 1; width: calc(100% * (var(--ca-steps) - 1) / var(--ca-steps) + var(--ca-thumb)); height: 1.15rem; min-height: 0; margin: 0; background: none; -webkit-appearance: none; appearance: none; cursor: ew-resize; }
+.ca-record > input::-webkit-slider-runnable-track { height: 1.15rem; background: none; }
+.ca-record > input::-moz-range-track { height: 1.15rem; background: none; }
+.ca-record > input::-webkit-slider-thumb { -webkit-appearance: none; width: var(--ca-thumb); height: 1.15rem; border: 2px solid var(--paper); border-radius: .3rem; background: var(--ink); }
+.ca-record > input::-moz-range-thumb { box-sizing: border-box; width: var(--ca-thumb); height: 1.15rem; border: 2px solid var(--paper); border-radius: .3rem; background: var(--ink); }
+.ca-record > input:focus-visible { outline: none; }
+.ca-record > input:focus-visible::-webkit-slider-thumb { outline: 2px solid var(--green-deep); outline-offset: 1px; }
+.ca-record > input:focus-visible::-moz-range-thumb { outline: 2px solid var(--green-deep); outline-offset: 1px; }
+.ca-reel > .k-button { min-width: 6.4rem; }
+.ca-reel > p { grid-column: 1 / 3; min-width: 0; }
+.ca-reel > p b { color: var(--ink); font-weight: 600; }
+.ca-reel > ul { display: flex; flex-wrap: wrap; gap: .1rem .8rem; }
+.ca-reel li { display: flex; align-items: center; gap: .34rem; }
+.ca-reel li > i { width: .7212rem; height: .5288rem; border: 1px dashed var(--ink-soft); border-radius: 2px; }
+.ca-reel li > .ca-ramp { width: 3.4rem; border: 1px solid color-mix(in srgb, var(--ink) 38%, transparent); background: linear-gradient(to right in oklab, var(--card), var(--ca-hot)); }
+
 /* ── The tutor's pen ───────────────────────────────────────────────────── */
 .ca-start { position: absolute; z-index: 1; display: flex; align-items: flex-end; gap: .1rem; color: var(--green-deep); font: var(--margin-weight) .8654rem/1 var(--font-margin); font-synthesis: none; pointer-events: none; transform: translate(-30%, -112%) rotate(-3deg); }
 .ca-start svg { fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; transform: translateY(35%); }
@@ -123,6 +164,7 @@ marker:is([data-look=uses], [data-look=used-by]) path { fill: var(--ink); }
 .ca-legend li { display: flex; align-items: center; gap: .3rem; }
 :is(.ca-legend, .ca-chip) i { flex: none; width: .7212rem; height: .5288rem; border: 1px dashed var(--k-ink-faint); border-radius: 2px; background: var(--card); }
 :is(.ca-legend, .ca-chip) i[data-state=started] { border: 1.5px solid var(--ink); }
+.ca-chip i[data-heat] { border: 1px solid color-mix(in srgb, var(--ink) 38%, transparent); }
 :is(.ca-legend, .ca-chip) i[data-state=checked] { border: 1.5px solid var(--green-deep); background: color-mix(in srgb, var(--green) 30%, var(--card)); }
 .ca-legend svg path { fill: none; stroke: var(--k-ink-faint); stroke-width: 1.25; }
 .ca-legend svg path:last-child { fill: var(--k-ink-faint); stroke: none; }
@@ -133,6 +175,8 @@ marker:is([data-look=uses], [data-look=used-by]) path { fill: var(--ink); }
 /* ── Movement ──────────────────────────────────────────────────────────── */
 @media (prefers-reduced-motion: no-preference) {
   :root:not([data-reduce-motion=true]) .ca-box { transition: opacity .14s ease; }
+  :root:not([data-reduce-motion=true]) .ca-level[data-mode=heat] .ca-box { transition: opacity .14s ease, background-color .24s linear; }
+  :root:not([data-reduce-motion=true]) .ca-level[data-mode=heat] .ca-inside rect { transition: fill .24s linear; }
   :root:not([data-reduce-motion=true]) .ca-line { transition: opacity .14s ease; }
   :root:not([data-reduce-motion=true]) .ca-route g:not([data-away]) .ca-track { stroke-dasharray: 1; animation: ca-draw .42s cubic-bezier(.3, 0, .2, 1) calc(var(--ca-order) * .11s) both; }
   :root:not([data-reduce-motion=true]) .ca-file[data-arriving] { animation: ca-arrive .3s ease-out .16s both; }
@@ -153,8 +197,12 @@ marker:is([data-look=uses], [data-look=used-by]) path { fill: var(--ink); }
   .ca-view[data-file] > .ca-scroll { position: absolute; }
   .ca-file { position: relative; height: 62dvh; }
   .ca-edge { padding-inline: .6rem; }
+  .ca-reel { grid-template-columns: minmax(0, 1fr); padding-inline: .6rem; }
+  .ca-reel > * { grid-column: 1; justify-self: start; }
+  .ca-reel > .ca-record { justify-self: stretch; }
 }
 @media (pointer: coarse) {
+  .ca-record { --ca-thumb: 1.1rem; }
   .ca-chip { height: 1.3462rem; border-radius: .6731rem; }
   .ca-station { width: 1.1539rem; height: 1.1539rem; }
 }
@@ -167,6 +215,9 @@ html[data-high-contrast=true] .ca-level[data-pointing] .ca-box:not([data-lit]) {
   .ca-line, .ca-track, .ca-inside path, .ca-inside rect, .ca-start svg, .ca-legend svg path { stroke: CanvasText !important; }
   .ca-inside text, marker[data-look] path { fill: CanvasText !important; }
   .ca-box[data-state=checked] { border-width: 3px; }
+  .ca-record path { fill: CanvasText; }
+  .ca-window { border: 2px solid Highlight; }
+  .ca-ramp { forced-color-adjust: none; }
   .ca-station[data-read], .ca-chip[data-lit] { background: Highlight; color: HighlightText; forced-color-adjust: none; }
 }
 @media print { .ca-legend, .ca-edge { break-inside: avoid; } }

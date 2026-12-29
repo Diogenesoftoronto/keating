@@ -1,6 +1,6 @@
 import {
 	stepAt, stepStart,
-	type Atlas, type CodebaseQuestion, type CodebaseStory, type QuestionBank, type StoryEra, type StoryMoment, type StoryPerson, type StoryPulse, type StorySource,
+	type Atlas, type CodebaseQuestion, type CodebaseStory, type QuestionBank, type StoryDirection, type StoryEra, type StoryMoment, type StoryPerson, type StoryPulse, type StorySource, type StoryThread,
 } from "../../../../shared/codebase/index.js";
 
 /** One part of the repository through time: a box on the first level of the map. */
@@ -15,20 +15,21 @@ export interface Stream {
 	total: number;
 }
 
-/** The first-level box around a path; null for the repository itself, and for a folder whose files lie in several. */
-export function partOf(atlas: Atlas, path: string): string | null {
-	let node = atlas.locate(path);
-	if (!node.id) return null;
-	while (node.parent) node = atlas.nodes.get(node.parent)!;
-	return node.id;
+/** The boxes around a path, from its own up to the first level; none for the repository itself, and for a folder whose files lie in several. */
+function around(atlas: Atlas, path: string): string[] {
+	const ids: string[] = [];
+	for (let node = atlas.locate(path); node.id; node = atlas.nodes.get(node.parent!)!) ids.push(node.id);
+	return ids;
 }
 
-/** The first-level boxes that hold a module: one, or several when a small module lies open there. */
-function holders(atlas: Atlas, path: string): Set<string> {
-	const own = partOf(atlas, path);
-	if (own !== null) return new Set([own]);
+/** The first-level box around a path; null for the repository itself, and for a folder whose files lie in several. */
+export const partOf = (atlas: Atlas, path: string): string | null => around(atlas, path).at(-1) ?? null;
+
+/** Tells whether something said about a module or a file is about a box: it lies in there, or some of it does when it lies open in several. */
+function saidOf(atlas: Atlas, id: string): (path: string) => boolean {
 	const { files, modules } = atlas.index;
-	return new Set(files.flatMap((file, position) => (modules[file.module]!.path === path ? atlas.chains[position]![1] ?? [] : [])));
+	const own = new Set(atlas.nodes.get(id)!.files.map((position) => modules[files[position]!.module]!.path));
+	return (path) => { const boxes = around(atlas, path); return boxes.length ? boxes.includes(id) : own.has(path); };
 }
 
 /** The first-level boxes a turning point changed. */
@@ -36,15 +37,18 @@ export function partsChanged(atlas: Atlas, moment: StoryMoment): Set<string> {
 	return new Set([...moment.modules, ...moment.paths].flatMap((path) => partOf(atlas, path) ?? []));
 }
 
-/** The record as one stream for each part, in the order the parts appeared, the busier first when they came together. */
+/**
+ * The record as one stream for each part, in the order the parts appeared, the
+ * busier first when they came together. Where the changed files are not known
+ * from the beginning, all commits together are the first stream.
+ */
 export function streamsOf(atlas: Atlas, story: CodebaseStory): Stream[] {
 	const { pulse } = story;
 	const { files, modules } = atlas.index;
 	const steps = pulse.all.length;
-	if (!pulse.modules.length) {
-		const total = pulse.all.reduce((sum, count) => sum + count, 0);
-		return total ? [{ box: null, name: "all of it", counts: pulse.all, from: Math.max(0, pulse.all.findIndex(Boolean)), total }] : [];
-	}
+	const total = pulse.all.reduce((sum, count) => sum + count, 0);
+	const whole: Stream[] = total ? [{ box: null, name: "all of it", counts: pulse.all, from: Math.max(0, pulse.all.findIndex(Boolean)), total }] : [];
+	if (!pulse.modules.length) return whole;
 	const sums = new Map<string, number[]>();
 	const add = (box: string, count: (step: number) => number) => {
 		const sum = sums.get(box) ?? new Array<number>(steps).fill(0);
@@ -71,10 +75,11 @@ export function streamsOf(atlas: Atlas, story: CodebaseStory): Stream[] {
 			add(box, (step) => Math.min(own[step]!, counts[step]!));
 		}
 	});
-	return [...sums].flatMap(([box, counts]): Stream[] => {
+	const parts = [...sums].flatMap(([box, counts]): Stream[] => {
 		const from = counts.findIndex(Boolean);
 		return from < 0 ? [] : [{ box, name: atlas.nodes.get(box)!.name, counts, from, total: counts.reduce((sum, count) => sum + count, 0) }];
 	}).sort((a, b) => a.from - b.from || b.total - a.total || (a.name < b.name ? -1 : 1));
+	return pulse.filesFrom === undefined ? parts : [...whole, ...parts];
 }
 
 /** Where a time falls along the record, in steps from its beginning; between two steps for a day inside one. */
@@ -166,12 +171,47 @@ export function lookup(story: CodebaseStory): StoryLookup {
 
 /** The turning points that changed a part, oldest first. */
 export function momentsIn(atlas: Atlas, story: CodebaseStory, box: string): StoryMoment[] {
-	return story.moments.filter((moment) => partsChanged(atlas, moment).has(box));
+	return story.moments.filter((moment) => [...moment.modules, ...moment.paths].some((path) => around(atlas, path).includes(box)));
 }
 
 /** The people whose work shows they know a part, in the order they came. */
 export function peopleIn(atlas: Atlas, story: CodebaseStory, box: string): StoryPerson[] {
-	return people(story).filter((person) => person.areas.some((path) => holders(atlas, path).has(box)));
+	const isHere = saidOf(atlas, box);
+	return people(story).filter((person) => person.areas.some(isHere));
+}
+
+/** What the history says about one part of the map. */
+export interface PartStory {
+	/** Edits that were read, and how many of them mended something. An edit is one file changed by one commit. */
+	edits: number;
+	fixes: number;
+	/** The last step with an edit; -1 when there is none. */
+	last: number;
+	/** What is happening to it, in a sentence. */
+	trend?: StoryDirection["parts"][number];
+	/** Work on it that is still going on. */
+	threads: StoryThread[];
+	/** Newest first. */
+	moments: StoryMoment[];
+	people: StoryPerson[];
+}
+
+export function storyOfPart(atlas: Atlas, story: CodebaseStory, id: string): PartStory {
+	const isHere = saidOf(atlas, id);
+	let [edits, fixes, last] = [0, 0, -1];
+	for (const position of atlas.nodes.get(id)!.files) {
+		const record = story.pulse.files[position];
+		if (!record) continue;
+		fixes += record.fixes;
+		record.changes.forEach((value, at) => { if (at % 2) edits += value; else last = Math.max(last, value); });
+	}
+	return {
+		edits, fixes, last,
+		trend: story.direction.parts.find((part) => isHere(part.module)),
+		threads: story.threads.filter((thread) => thread.open && thread.modules.some(isHere)),
+		moments: momentsIn(atlas, story, id).reverse(),
+		people: peopleIn(atlas, story, id),
+	};
 }
 
 /** Everyone, in the order they came: the one order that puts nobody above anybody. */
