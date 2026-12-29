@@ -60,8 +60,8 @@ interface Told {
   kind: StorySource["kind"];
   /** Written before the change, about how things were then: an issue, or what somebody asked for. Everything else tells of it afterwards. */
   isBefore: boolean;
-  /** Whether it tells of the whole change, of the step that did most of the work, or of one step among several, which may have been taken for a reason of its own. */
-  step: "whole" | "main" | "part";
+  /** Whether it tells of the whole change, of the step that did most of the work, of one of only two, or of one among several, which may have been taken for a reason of its own. */
+  step: "whole" | "main" | "half" | "part";
   /** Where its first line ends, when that is the title of a commit. */
   titleEnd: number;
   text: string;
@@ -157,7 +157,7 @@ function weigh(told: Told, title: string): Found[] {
     if (/\b(?:avoid|prevent|fix|solve|address|because of|due to) (?:this|that|it)[.!]?$/i.test(plain) && quote.length < sentence.text.length + 20) score -= 1.6;
     if (/^[("'[]?(?:\(|@\w)/.test(plain)) score -= 1.5;
     score *= clear * told.weight;
-    return score < (step === "part" ? about > 2 ? 2.6 : 3.2 : 1.4) ? [] : [{ told, text: quote, said, score, isTrouble }];
+    return score < (step === "part" || step === "half" ? about > 2 ? 2.6 : 3.2 : 1.4) ? [] : [{ told, text: quote, said, score, isTrouble }];
   }).sort((a, b) => b.score - a.score);
 }
 
@@ -281,7 +281,7 @@ export function reasonsBehind(change: Behind, sources: Sources = createSources()
       // The commit named like the change, and the one that did most of it, do.
       const like = likeness(step.title, title);
       const isMain = like >= 0.5 || linesOf(one) > lines / 2;
-      return isMain || everyCommit.length < 30 ? [hear(() => sources.commit(one), "commit", words, isMain ? 0.75 + like * 0.25 : 0.7, { titleEnd, step: isMain ? "main" : "part" })] : [];
+      return isMain || everyCommit.length < 30 ? [hear(() => sources.commit(one), "commit", words, isMain ? 0.75 + like * 0.25 : 0.7, { titleEnd, step: isMain ? "main" : everyCommit.length < 4 ? "half" : "part" })] : [];
     }),
     ...notes.slice(0, 6).map(({ text, source, weight = 0.9 }) => hear(source, "document", text, weight)),
   ];
@@ -310,7 +310,10 @@ export function reasonsBehind(change: Behind, sources: Sources = createSources()
   if (symptom && answer) problem = quote(symptom);
   const given: Found[] = [];
   for (const found of ranked) {
-    if (given.length >= 2 || (given[0] && (found.score < Math.max(3, given[0].score * 0.72) || found.told.step !== "whole" || /:$/.test(found.said)))) break;
+    if (given.length >= 2) break;
+    // Two people who each say why are both heard; a second sentence of the same text has to be as good as the first.
+    const isOther = given[0] !== undefined && found.told !== given[0].told;
+    if (given[0] && (found.score < (isOther ? Math.max(2.6, given[0].score * 0.5) : Math.max(3, given[0].score * 0.72)) || found.told.step !== "whole" || /:$/.test(found.said))) continue;
     if (isNews(found, given)) given.push(found);
   }
   const kind = kindOf(known, given.map(({ text }) => text), issues, size);
