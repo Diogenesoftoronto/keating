@@ -1,5 +1,5 @@
 import type { AgentTool } from "@earendil-works/pi-agent-core";
-import type { KeatingStorage } from "../storage";
+import type { FlashcardDeck, KeatingStorage } from "../storage";
 import {
 	resolveTopic,
 	buildEngagementTimeline,
@@ -11,6 +11,7 @@ import {
 } from "../core";
 import { initialSrsState, validateDeckDraft } from "../srs";
 import { buildGoal, computeGoalProgress, type GoalStepInput, type GoalStepStatus } from "../goals";
+import { slugIdStem, topicSlug } from "../../../../shared/pedagogy/topic-slug";
 import { createTool } from "./shared";
 import { planRevisionChangeFrom, revisePlan } from "../plan-revisions";
 import { loadKeatingUiSettings } from "../ui-settings";
@@ -48,18 +49,25 @@ export function createTeachingTools(storage: KeatingStorage): AgentTool[] {
 				const resolved = resolveTopic(topic);
 				const title = String(params.title ?? "").trim() || `${resolved.title} flashcards`;
 				const description = String(params.description ?? "").trim() || undefined;
-				const baseSlug = slugifyDeckTitle(title) || `${resolved.slug}-flashcards`;
-				const existing = await storage.getDeckBySlug(baseSlug);
+				const baseSlug = topicSlug(title, 80) || `${slugIdStem(resolved.slug)}-flashcards`;
+				const existing = await storage.getDeckBySlug(baseSlug) ?? await deckUnderOldSlug(storage, title);
 				const now = Date.now();
-				const cards = (validated.cards ?? []).map((card, index) => ({
-					id: existing?.cards[index]?.id ?? draftDeckCardId(baseSlug, index),
-					front: card.front,
-					back: card.back,
-					...(card.tags ? { tags: card.tags } : {}),
-					srs: existing?.cards[index]?.srs ?? initialSrsState(now),
-					createdAt: existing?.cards[index]?.createdAt ?? now,
-					updatedAt: now,
-				}));
+				// A card is the question it asks: a rewrite may reorder, add or drop cards,
+				// and only a question the learner has already met keeps its schedule.
+				const known = new Map(existing?.cards.map((card) => [questionKey(card.front), card]));
+				const cards = (validated.cards ?? []).map((card, index) => {
+					const earlier = known.get(questionKey(card.front));
+					known.delete(questionKey(card.front));
+					return {
+						id: earlier?.id ?? draftDeckCardId(baseSlug, index),
+						front: card.front,
+						back: card.back,
+						...(card.tags ? { tags: card.tags } : {}),
+						srs: earlier?.srs ?? initialSrsState(now),
+						createdAt: earlier?.createdAt ?? now,
+						updatedAt: now,
+					};
+				});
 
 				const saved = await storage.saveDeck({
 					id: existing?.id,
@@ -388,20 +396,24 @@ ${profileBeliefs}
 	];
 }
 
-function slugifyDeckTitle(value: string): string {
-	return value
-		.toLowerCase()
-		.trim()
-		.replace(/[^a-z0-9]+/g, "-")
-		.replace(/^-+|-+$/g, "")
-		.slice(0, 80);
+const questionKey = (front: string) => front.toLowerCase().replace(/\s+/g, " ").trim();
+
+/**
+ * Slugs once dropped every letter outside a-z, so decks titled in other scripts
+ * shared one. The deck found there is this one only if its title says so.
+ */
+async function deckUnderOldSlug(storage: KeatingStorage, title: string): Promise<FlashcardDeck | null> {
+	const slug = title.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "").slice(0, 80);
+	const deck = await storage.getDeckBySlug(slug || "-flashcards");
+	return deck?.title === title ? deck : null;
 }
 
 function draftDeckCardId(deckSlug: string, index: number): string {
+	const stem = slugIdStem(deckSlug);
 	if (typeof crypto !== "undefined" && typeof crypto.randomUUID === "function") {
-		return `${deckSlug}-${crypto.randomUUID()}`;
+		return `${stem}-${crypto.randomUUID()}`;
 	}
-	return `${deckSlug}-${Date.now()}-${index + 1}`;
+	return `${stem}-${Date.now()}-${index + 1}`;
 }
 // Internal-only exports so unit tests can drive the helpers without needing
 // to instantiate the full agent tool set.
