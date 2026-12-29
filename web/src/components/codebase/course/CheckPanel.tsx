@@ -27,7 +27,7 @@ export function CheckPanel({ standing }: { standing: UnitStanding }) {
 		change((current) => withSittingBegun(current, unit, set, purpose, at));
 		go({ check: unit.id });
 	};
-	const rules = "Opening the code or asking Keating in between turns it into practice.";
+	const rules = "Opening or searching the code, or asking Keating in between, turns it into practice.";
 	const opens = `The next one opens ${whenOpens(from, now)}, so that it asks what you know and not what you just saw.`;
 	const [title, text, label] = open
 		? ["You have begun the checkpoint", `${capital(plural(unit.checkpoint.find((one) => one.id === open.set)!.activities.filter((one) => Object.hasOwn(open.credits, one.id)).length, "answer"))} given, and your place is kept.`, "Go on with it"]
