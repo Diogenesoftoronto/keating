@@ -12,6 +12,8 @@ const MAX_REFERENCES = 200;
 const REFERENCE_ID = /^ref-[0-9a-f]{10}$/;
 export const LEARNING_REFERENCES_CHANGED_EVENT = "keating:learning-references-changed";
 const storageKey = (sessionId: string) => `keating:learning-references:v1:${sessionId}`;
+/** Where one conversation keeps its latest extracted passages. */
+export const learningEvidenceKey = (sessionId: string) => `keating:learning-evidence:v1:${sessionId}`;
 
 export function learningReferenceId(anchor: LearningEvidenceAnchor): string {
   const digest = learningSourceHash(`${anchor.messageId}\n${anchor.start}\n${anchor.end}\n${anchor.sourceHash}`);
@@ -64,6 +66,12 @@ export function rememberLearningReferences(sessionId: string, references: readon
 export function forgetLearningReferences(sessionId: string, storage: Pick<Storage, "removeItem"> | undefined = browserStorage() as Storage | undefined): void {
   storage?.removeItem(storageKey(sessionId));
   if (typeof window !== "undefined") window.dispatchEvent(new Event(LEARNING_REFERENCES_CHANGED_EVENT));
+}
+
+/** Erases every passage kept from one conversation. */
+export function forgetLearningPassages(sessionId: string, storage: Pick<Storage, "removeItem"> | undefined = browserStorage() as Storage | undefined): void {
+  storage?.removeItem(learningEvidenceKey(sessionId));
+  forgetLearningReferences(sessionId, storage);
 }
 
 export function findLearningReference(sessionId: string | undefined, id: string, storage: ReferenceStorage | undefined = browserStorage()): LearningReference | null {

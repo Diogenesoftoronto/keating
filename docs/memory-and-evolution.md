@@ -65,6 +65,7 @@ A Pi session adds a session row when it starts. The `quiz` and `grade_quiz` tool
 - The CLI saves the learner file, goals, saved facts, learning checks, the policy, evolution records and archives through `src/core/state-file.ts`: one writer at a time, and a complete file or the previous one. A file that cannot be read is renamed to `<name>.unreadable-<timestamp>`, never overwritten. A named learner file may be written by hand, so an unreadable one is an error to repair instead.
 - The web learner record is one row that every tab changes. A change is applied to the saved row inside one transaction, never to a copy read earlier. A save counts as done once the browser has committed it.
 - `learner-memory.json` stays untouched when it cannot be read. The tutor gets the rest of the context, with `savedFactsUnavailable: true`.
+- Deleting a chat on the web or on mobile also deletes what the memory bank kept from it, on every account of the device, and on the web the passages and citations extracted from it. The same happens when the chat was deleted on another device. Answers, reviews, goals and other records of the learner stay.
 
 ## How memory reaches the tutor
 
@@ -91,7 +92,7 @@ The CLI, web and mobile apps read the same records, so a rule that exists twice 
 | Which part of a message the learner wrote | `shared/learner-words.ts` |
 | Which remark counts as a reaction | `shared/pedagogy/learner-turn-signal.ts` |
 | Which sentences may be remembered | `packages/learner-contracts/src/judgement/memory-admission.ts`, `needle-index.ts` |
-| Which memories a full bank keeps | `packages/learner-contracts/src/judgement/memory-bank.ts` |
+| Which memories a full bank keeps, and what leaves it with a deleted chat | `packages/learner-contracts/src/judgement/memory-bank.ts` |
 | When a topic is due for review | `shared/pedagogy/engagement.ts` |
 | Defaults and limits of the teaching policy | `shared/pedagogy/policy.ts` |
 | What a benchmark can say from saved records | `shared/pedagogy/benchmark-real.ts` |
@@ -194,6 +195,7 @@ Nothing here needs a manual migration.
 ## Known differences and gaps
 
 - **Records without a writer.** The CLI never records the end of a session, its topics, misconceptions or profile traits. The web stores `evolutions`, `policies` and `improvements` only show older rows: experiments are kept in `keating-teaching-evolution`, and their report appears only in the chat that started them.
+- **Only chats sync between devices.** `web/src/keating/sync/browser-sync.ts` can store and restore an encrypted copy of the learner's records, but nothing in the app starts it. Until then a record moves to another device by export and import.
 - **Tutor notes about the learner.** With `remember_learner_profile` the CLI saves only what it can find as an exact quote in the learner's own words. The web saves the evidence the tutor writes, without that check.
 - **Card scores differ.** The web counts a rating as 0.05, 0.45, 0.75 or 0.9, mobile as a third per step. The same reviews can give different percentages.
 - **Reaction window.** The CLI and mobile read the next remark as a reaction only within ten minutes. The web has no limit.
