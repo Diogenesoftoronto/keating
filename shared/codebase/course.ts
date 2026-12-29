@@ -559,7 +559,7 @@ class Planner {
     const named = label === folder(".") ? label : code(label);
     const paths = new Set(files.map((file) => this.#index.files[file]!.path));
     const visited = this.#tour.filter((stop) => paths.has(stop.path) && !["orientation", "layout", "tests", "change"].includes(stop.kind));
-    const stops = visited.map(readingOfStop);
+    const stops = visited.flatMap((stop) => this.#readingOf(stop) ?? []);
     const all = this.#sites(files);
     const toured = all.filter(({ file, symbol }) => visited.some((stop) => stop.path === this.#index.files[file]!.path && stop.symbols[0] === symbol.name && stop.startLine <= symbol.line && stop.endLine >= symbol.line));
     const sites = [...toured, ...all.filter((site) => !toured.includes(site))];

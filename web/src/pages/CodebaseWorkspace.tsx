@@ -37,7 +37,7 @@ import { HelpLog } from "../keating/codebase/help";
 import { changeIn } from "../keating/codebase/library";
 import { codebaseMap } from "../keating/codebase/map";
 import { createNavigator } from "../keating/codebase/navigate";
-import { composeRound, practiceBank } from "../keating/codebase/practice";
+import { composeRound, practiceBank, withReasons as withReasonQuestions } from "../keating/codebase/practice";
 import { dueQuestions, withAnswer, withFilmWatched, withStopRead } from "../keating/codebase/progress";
 import type { SavedCodebase } from "../keating/codebase/store";
 import { lazyChunk } from "../lib/lazy-chunk";
@@ -103,7 +103,8 @@ function Workspace({ codebase, link, search, state }: { codebase: SavedCodebase;
 	// Not every stop of the tour found room in a lesson. A link to one of those opens its lines.
 	const strayStop = view === "course" && course && search.stop && !lessonOfStop(course, search.stop) ? tour.stops.find((stop) => stop.id === search.stop) : undefined;
 	useEffect(() => { if (strayStop) go({ view: "files", path: strayStop.path, lines: linesParam(strayStop) }, true); }, [strayStop, go]);
-	const bank = useMemo(() => practiceBank(questions, course, progress), [questions, course, progress]);
+	const withReasons = useMemo(() => withReasonQuestions(questions, index, story), [questions, index, story]);
+	const bank = useMemo(() => practiceBank(withReasons, course, progress), [withReasons, course, progress]);
 	const due = dueQuestions(bank, progress!, now).length;
 	const games = useMemo(() => gameContentFromRepository(codebase.repo, bank.questions), [codebase.repo, bank]);
 	const wanted = search.path && navigator.file(search.path) ? search.path : undefined;

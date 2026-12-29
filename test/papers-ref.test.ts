@@ -107,7 +107,7 @@ describe("addresses in Keating", () => {
       const path = paperPath(value);
       expect(path).not.toMatch(/[?#\s]/);
       expect(refFromPath(decodeURIComponent(path.slice("/papers/".length)))).toEqual(value);
-    }));
+    }), { examples: [[{ source: "web", id: "example.org/paper.pdf?/" }]] });
   });
 
   test("a DOI is found again however it was pasted", () => {

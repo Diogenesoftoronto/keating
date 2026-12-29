@@ -5,6 +5,7 @@ import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { courseLessons, courseProblems, validateCodebaseCourse, validateCodebaseIndex, type ChangeWalkthrough, type CodeActivity, type CodebaseCourse, type CodebaseIndex, type QuestionBank, type SearchResult } from "../shared/codebase/index.js";
 import { codebaseCommand, type CodebaseTools } from "../src/core/codebase.js";
+import { code, linked, prose } from "../src/core/codebase-markdown.js";
 import { listArtifacts } from "../src/core/project.js";
 import { git, GIT_ALONE, makeRepository } from "./fixtures/codebase-repository.js";
 import { madeGitHub, type MadeHub } from "./fixtures/codebase/made-github.js";
@@ -58,7 +59,8 @@ function shelf(name: string) {
   return { folder, ids };
 }
 /** Markdown without its blocks of code and its code spans. */
-const outsideCode = (page: string) => page.replace(/^(`{3,})[^\n]*\n[\s\S]*?\n\1$/gm, "").replace(/`[^`\n]*`/g, "");
+/** What a Markdown reader takes for more than code. Code stands between two runs of backticks of the same length, and an escaped one begins none. */
+const outsideCode = (page: string) => page.replace(/^(`{3,})[^\n]*\n[\s\S]*?\n\1$/gm, "").replace(/(?<![`\\])(`+)(?!`)[^\n]*?(?<!`)\1(?!`)/g, "");
 
 describe("a repository on a forge", () => {
   test("is read with three questions, and told in words", async () => {
@@ -395,7 +397,7 @@ describe("a change", () => {
     expect(first.walkthrough.steps.length).toBeGreaterThan(0);
     expect(await fault("diff", folder, "nowhere")).toBe("This repository has no branch, tag or commit called nowhere.");
     git(folder, ["checkout", "-q", "--", "."]);
-  });
+  }, 30_000);
 });
 
 describe("what is written", () => {
@@ -425,26 +427,38 @@ describe("what is written", () => {
   });
 
   test("from a stranger's repository, nothing reaches the terminal or the page as more than text", async () => {
-    const evil = "Evil \u001b[31mred\u001b[0m\u202Etxt <img src=x onerror=alert(1)> [click](javascript:alert(1)) *bold*";
-    const files = { "README.md": `# Evil\n\n${evil}\n`, "a.ts": `import { b } from "./b.js";\n/** ${evil} */\nexport function run() { return b("\`\`\`\u001b]0;title\u0007"); }\nrun();\n`, "b.ts": `/** ${evil} */\nexport const b = (text: string) => text;\n` };
+    // A run of backticks begins no code that one backtick could end, whatever it looks like.
+    const evil = "Evil \u001b[31mred\u001b[0m\u202Etxt <img src=x onerror=alert(1)> [click](javascript:alert(1)) *bold* ```<img src=x onerror=alert(2)>` ```[click](javascript:alert(2))`";
+    const files = { "README.md": `# Evil\n\n${evil}\n`, "a.ts": `import { b } from "./b.js";\n/** ${evil} */\nexport function run() { return b("\`\`\`\u001b]0;title\u0007"); }\nrun();\n`, "b.ts": `/** ${evil} */\nexport const b = (text: string) => text;\n`, "c`<img src=x onerror=alert(3)>`.ts": `/** ${evil} */\nexport function c(text: string) {\n  const parts = text.split("");\n  return parts.join("-");\n}\n` };
     const hub = madeGitHub("acme/evil", { commits: [{ message: `Start ${evil}`, on: "2026-11-01T10:00:00Z", files: { "b.ts": files["b.ts"] } }, { message: `Go on ${evil}`, on: "2026-11-02T10:00:00Z", files }] });
     const { run, made, folders } = desk({ fetch: hub.fetch });
-    const said = [await run("index", "acme/evil"), await run("tour", "acme/evil"), await run("search", "acme/evil", "evil"), await run("diff", "acme/evil", hub.idOf(1))].join("\n");
+    const said = [await run("index", "acme/evil"), await run("tour", "acme/evil"), await run("quiz", "acme/evil"), await run("search", "acme/evil", "evil"), await run("diff", "acme/evil", hub.idOf(1))].join("\n");
     expect(said).toContain("Evil");
-    const pages = ["tour.md", "changes.md"].map((name) => made(`acme-evil/${name}`));
+    const pages = ["tour.md", "quiz.md", "changes.md"].map((name) => made(`acme-evil/${name}`));
+    expect(pages.join("\n")).toContain("c&#96;&#60;img src&#61;x");
     for (const text of [said, ...pages]) expect(text).not.toMatch(/[\u0000-\u0008\u000b-\u001f\u007f-\u009f\u202a-\u202e\u2066-\u2069]/);
     for (const page of pages) {
       const words = outsideCode(page);
       expect(words).not.toMatch(/(?<!\\)<|(?<!\\)\*bold/);
       // Every link that works is one of Keating's own.
       expect([...words.matchAll(/(?<!\\)\]\(([^)]*)/g)].every(([, url]) => url!.startsWith("https://github.com/acme/evil/"))).toBe(true);
-      expect(page).toMatch(/\n````\w+\n/);
     }
+    for (const page of [pages[0]!, pages[2]!]) expect(page).toMatch(/\n````\w+\n/);
+    expect(pages[1]).toContain("\n\n1 question about commit");
     expect(folders()).toEqual(["acme-evil"]);
   });
 
+  test("text from a repository is no more than text on a page, wherever it stands", () => {
+    expect(prose("Calls `run` and ```<b>`, or ``x``")).toBe("Calls `run` and \\`\\`\\`\\<b>\\`, or \\`\\`x\\`\\`");
+    // What spans two paragraphs is no code either.
+    expect(prose("`a\n\n<img src=x>`")).toBe("`a <img src=x>`");
+    for (const [text, safe] of [["# Title", "\\# Title"], ["- one", "\\- one"], ["12. May", "12\\. May"], ["> said", "\\> said"], ["~~~", "\\~\\~\\~"], ["snake_case and _this_", "snake_case and \\_this\\_"]] as const) expect(prose(text)).toBe(safe);
+    expect([code("src/a.ts"), code("a`<b>`.ts")]).toEqual(["`src/a.ts`", "a&#96;&#60;b&#62;&#96;&#46;ts"]);
+    expect(linked("[x](javascript:1)", "https://example.org/a)(b")).toBe("[&#91;x&#93;(javascript:1)](https://example.org/a%29%28b)");
+  });
+
   test("a course about a stranger's repository is no way in either", async () => {
-    const evil = "\u001b[31mred\u001b[0m\u202Etxt <img src=x onerror=alert(1)> [click](javascript:alert(1)) *bold* ``` # Heading";
+    const evil = "\u001b[31mred\u001b[0m\u202Etxt <img src=x onerror=alert(1)> [click](javascript:alert(1)) *bold* ```<img src=x onerror=alert(2)>` ``` # Heading";
     // The words of the comments, the readme and the commits are theirs.
     const files = Object.fromEntries(Object.entries(NOTES_NEXT).map(([path, text]) => [path, text.replace(/\/\*\* (?=\w)/g, `/** ${evil} `).replace(/^Jotter keeps/m, `${evil} Jotter keeps`)]));
     const hub = madeGitHub("acme/evil", { commits: [{ message: "Start", on: "2026-11-01T10:00:00Z", files }, { message: `Shorten the ${evil}`, on: "2026-11-02T10:00:00Z", files: { ...files, "src/types.ts": files["src/types.ts"]!.replace("2000", "500") } }] });

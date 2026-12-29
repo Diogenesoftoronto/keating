@@ -317,7 +317,7 @@
 			"question": {
 				"id": "evidence",
 				"prompt": "Match each claim with the evidence the paper gives for it.",
-				"explanation": "The first and last claims are about likeness across languages. The other three are about what makes it a word and not a reflex.",
+				"explanation": "That the word differs less than ordinary words do, and that its vowels lie close together, is about likeness across languages. The rest is about what makes it a word and not a reflex.",
 				"level": "comprehension",
 				"kind": "matching",
 				"itemLabel": "Claim",

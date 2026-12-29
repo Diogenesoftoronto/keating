@@ -2,30 +2,18 @@
   {
     "slug": "start-here",
     "title": "Start your first lesson",
-    "description": "Open Keating, connect a model, and turn one question into a conversation you can return to.",
+    "description": "Begin with a question, a codebase or a paper. This page takes you through a first question, and shows where the other two start.",
     "group": "Getting started",
     "sections": [
       {
-        "heading": "1. Open your learning space",
-        "screenshots": [
-          {
-            "src": "/assets/screenshots/current-onboarding-desktop.png",
-            "alt": "The Question step on desktop with a sample recursion goal.",
-            "caption": "On desktop, start with a learning goal and choose how to set up your profile.",
-            "width": 1280,
-            "height": 800
-          },
-          {
-            "src": "/assets/screenshots/current-onboarding-mobile.png",
-            "alt": "The Question step in the narrow web layout.",
-            "caption": "On a phone, enter a learning goal and choose how to set up your profile.",
-            "width": 390,
-            "height": 844
-          }
-        ],
+        "heading": "1. Choose what to learn from",
         "paragraphs": [
-          "Open https://chat.keating.help/ in your browser. You can begin on a phone, tablet, or computer without installing an app. Use the browser profile where you want to keep your lessons: conversations and settings are saved locally.",
-          "On your first visit, Welcome to Keating walks you through model access and a starting point. Choose Continue to advance. Go straight to chat skips the walkthrough; you can still connect a model from the chat header or Settings."
+          "Keating runs in your browser, on a phone, a tablet or a computer. There is nothing to install. You can begin with any of these three."
+        ],
+        "bullets": [
+          "A question. Open https://chat.keating.help/ and ask about something you want to understand. The rest of this page takes you through it.",
+          "A codebase. Open https://chat.keating.help/code and paste a link to a public repository on GitHub, Tangled or Radicle. Keating reads the code, draws a map of it and makes a course whose questions the code itself settles. To see one at once, open https://chat.keating.help/code/pallets/flask.",
+          "A paper. Open https://chat.keating.help/papers/ and paste a link, a DOI or an arXiv number, or choose a PDF. Keating lays out the text with its sections, sources and figures at hand, asks for your guess before you read, and asks questions that the paper's own words settle. To see one at once, open https://chat.keating.help/papers/arxiv/2201.11903."
         ],
         "links": [
           {
@@ -33,13 +21,86 @@
             "href": "https://chat.keating.help/"
           },
           {
-            "label": "Find your way around the interface",
-            "href": "/visual-guide/"
+            "label": "Learn a codebase",
+            "href": "/learn-a-codebase/"
           },
           {
-            "label": "Walkthrough chapters · Choose a model",
-            "href": "https://keating.help/landing/walkthroughs/first-run.html#first-run-step-model"
+            "label": "Read a paper",
+            "href": "/read-a-paper/"
           }
+        ]
+      },
+      {
+        "heading": "2. Say what you want to understand",
+        "paragraphs": [
+          "On your first visit to the chat, Welcome to Keating takes you through four short steps: a question, a model, how you like to learn, and a last look. Go straight to chat leaves them out. On a phone the same button says Skip. You can set everything later.",
+          "Under What would you like to understand?, write what you want to learn and what you already know. A question from a lesson, an idea you keep forgetting, or an explanation you want to test all make a good start.",
+          "For example: I can write a Python loop, but recursion confuses me. Help me trace a small example, then ask me to predict the next step.",
+          "At the end, Keating puts this text into the message box for you to read again and send. It sends nothing by itself."
+        ],
+        "screenshots": [
+          {
+            "src": "/assets/screenshots/start-question.png",
+            "alt": "The first step of Welcome to Keating, with the heading What would you like to understand? and a question about recursion written below it.",
+            "caption": "Say what you want to understand, and what you know already.",
+            "width": 1080,
+            "height": 620
+          }
+        ]
+      },
+      {
+        "heading": "3. Choose a model",
+        "paragraphs": [
+          "A language model writes Keating's replies. The second step asks which one."
+        ],
+        "bullets": [
+          "Use Keating is a hosted model, GPT-6 Luna. It needs a Not Organic account and uses that account's credit. Choose Sign in or create an account. Or choose Skip sign-in for now, and Keating asks again when you send your first message.",
+          "Bring your own key uses an account you already have with a model company. Choose a model and provider, and Keating asks for the key. That company bills you, not Keating.",
+          "A model can also run on your own device, without an account or a key. It is a large download, and the guide to offline tutors says what your device needs."
+        ],
+        "screenshots": [
+          {
+            "src": "/assets/screenshots/start-model.png",
+            "alt": "The second step of Welcome to Keating, with the choices Use Keating and Bring your own key.",
+            "caption": "Choose who answers. You can change it later.",
+            "width": 1080,
+            "height": 580
+          }
+        ],
+        "links": [
+          {
+            "label": "Choose and connect a model",
+            "href": "/choose-a-model/"
+          },
+          {
+            "label": "Accounts and credit",
+            "href": "/accounts-and-credits/"
+          },
+          {
+            "label": "Prepare an offline tutor",
+            "href": "/offline-tutor/"
+          }
+        ]
+      },
+      {
+        "heading": "4. Say how you like to learn",
+        "paragraphs": [
+          "The third step asks for your language, how much Keating should ask before it tells, how strong a hint you want, and what makes reading easier for you. Answer on one screen, or choose Talk it through and answer four open questions. None of it is required.",
+          "On the last step, Show me around first points out the parts of the chat. Start chatting goes straight there."
+        ],
+        "links": [
+          {
+            "label": "Find your way around",
+            "href": "/visual-guide/"
+          }
+        ]
+      },
+      {
+        "heading": "5. Work through the question",
+        "paragraphs": [
+          "Answer in your own words, also about the part you are unsure of. If an explanation moves too fast, ask for a smaller example, or for one question at a time. If it makes sense, ask for a new problem that needs the same idea.",
+          "For example: I think the function stops when the input reaches zero. Give me an input where that rule fails, and let me work out why.",
+          "If a reply does not arrive, Keating says so, keeps your message and offers to try again."
         ],
         "videos": [
           {
@@ -47,91 +108,34 @@
             "poster": "/assets/tapes/posters/first-run.jpg",
             "captions": "/assets/tapes/captions/first-run.vtt",
             "title": "Start a first lesson",
-            "caption": "Alex sets a learning goal and sends a first question to a scripted local tutor."
+            "caption": "Alex, a made-up learner, sets a goal and asks a first question. The tutor's replies are scripted. Recorded in November 2026. The bar above the chat has changed since."
           }
-        ]
-      },
-      {
-        "heading": "2. Connect a model",
-        "paragraphs": [
-          "A model generates Keating's responses. Choose one way to connect before sending your first question. You can change the model later by selecting its name in the chat header."
-        ],
-        "bullets": [
-          "Use Keating selects Inkling Small. Choose Connect or create an account, then Sign up / Sign in to connect through Not Organic. Hosted responses depend on account access and available credit; completing sign-in alone does not confirm either.",
-          "Bring your own key lets you use a model provider without a Not Organic account. Choose Choose a model and provider. Add the provider's API key in Settings → Models and connections → Providers and keys, or use Save key when API key required appears. The provider bills this usage separately.",
-          "For a model that runs on your device, follow the offline tutor guide. Browser models need a compatible browser and a substantial initial download. Use an offline tutor appears in supported desktop builds."
         ],
         "links": [
           {
-            "label": "Choose a model",
-            "href": "/choose-a-model/"
+            "label": "Learn with Keating",
+            "href": "/learning-with-keating/"
           },
           {
-            "label": "Set up an offline tutor",
-            "href": "/offline-tutor/"
-          }
-        ],
-        "screenshots": [
-          {
-            "src": "/assets/screenshots/current-model-access.png",
-            "alt": "The Model step with Use Keating and Bring your own key.",
-            "caption": "Choose model access before continuing to the profile step.",
-            "width": 1280,
-            "height": 800
+            "label": "When a reply does not arrive",
+            "href": "/troubleshooting/"
           }
         ]
       },
       {
-        "heading": "3. Give Keating a starting point",
+        "heading": "6. Come back to it, and keep a copy",
         "paragraphs": [
-          "In Your starting point, describe what you want to understand and what you already know. This is optional. Start chatting puts your starting point into the message box for you to review; it does not send it automatically.",
-          "Try: I can write a Python loop, but recursion confuses me. Help me trace a small example, then ask me to predict the next step.",
-          "Edit the message if needed and send it. You can also start with a question from a lesson, a concept you keep forgetting, or an explanation you want to test. A concrete starting point gives the conversation something useful to work toward."
-        ]
-      },
-      {
-        "heading": "4. Work through the question",
-        "paragraphs": [
-          "Answer in your own words, including the part you are unsure about. If an explanation moves too quickly, ask for a smaller example or one question at a time. If you understand it, ask for a new problem that uses the same idea.",
-          "For example: I think the function stops when the input reaches zero. Give me an input where that stopping rule fails, and let me work out why.",
-          "If a response stops because of a key, account, or credit error, follow the action shown with the error. Check the saved message before sending another copy. The accounts guide explains Refresh balance and Retry response."
+          "Your sessions stand in the list at the left. Choose one to go on with it, or New to begin another topic. On a phone, Sessions and New are in the bar at the bottom.",
+          "Without an account, everything you do stays in this browser. When you are signed in to Not Organic, Keating also copies your chats to that account, encrypted, so that they appear in the other browsers where you sign in. Your account, in Settings → Models and connections, says whether that is working. Flashcards, quiz results and your profile are not copied.",
+          "To keep a copy yourself, open Settings → Data and support → Your data and choose Export beside Everything on this device. Do this before you clear your browser or move to another one."
         ],
         "links": [
           {
-            "label": "Resolve account and credit prompts",
-            "href": "/accounts-and-credits/"
-          }
-        ]
-      },
-      {
-        "heading": "5. Return to a lesson or begin another",
-        "paragraphs": [
-          "Use the sessions panel to reopen a previous conversation. On a narrow screen, Open sessions panel reveals it. Choose New in the sessions panel to start a separate topic."
-        ],
-        "links": [
-          {
-            "label": "Find and continue a saved lesson",
+            "label": "Return to sessions and review",
             "href": "/sessions-and-review/"
           },
           {
-            "label": "Find sessions and settings",
-            "href": "/visual-guide/#section-sessions-and-settings"
-          }
-        ]
-      },
-      {
-        "heading": "6. Keep a copy of your work",
-        "paragraphs": [
-          "Your browser's saved lessons are not an account backup. Another browser or device can have a different session library even when you connect the same Not Organic account.",
-          "Open Settings → Data and support → Your data. Choose Export next to Everything on this device, then confirm Export to download a copy. Do this before clearing site data, moving browsers, or removing an app. The privacy and data guide explains what the export includes and how to restore it."
-        ],
-        "links": [
-          {
-            "label": "Open Learning usage",
-            "href": "https://chat.keating.help/usage"
-          },
-          {
-            "label": "Save and move your learning data",
+            "label": "Keep control of your learning data",
             "href": "/privacy-and-data/"
           }
         ]
@@ -141,43 +145,24 @@
   {
     "slug": "visual-guide",
     "title": "Find your way around",
-    "description": "Find chat controls, model selection, learning activities, saved sessions, settings, and terminal shortcuts.",
+    "description": "The chat on a computer and on a phone, your sessions and settings, and the other places in Keating where you can learn.",
     "group": "Getting started",
     "sections": [
       {
-        "heading": "Chat and messages",
+        "heading": "The chat",
         "paragraphs": [
-          "The conversation fills the main area. Write your question or answer in the message box at the bottom and send it. Continue in the same conversation when you want Keating to use the earlier discussion.",
-          "The chat header shows the selected model. The sessions panel sits beside the conversation on wide screens; on a narrow screen, use Open sessions panel to reveal it. Some controls use icons when space is limited.",
-          "Hover or focus an earlier reply to show its actions. The latest reply keeps its actions visible. If a response arrives while you are reading an earlier turn, use Jump to latest or New reply below at the end of the study prompts above the composer."
+          "The conversation fills the page. Write in the message box at the bottom. Enter sends it, and Shift+Enter starts a new line. With the clip you add a file, and with the microphone you dictate.",
+          "Above the message box are things to do with what you just talked about: Explain another way, Quiz me, Make flashcards, Arcade, Recess and Study progress. The first three send a request to the tutor. The others open beside the chat.",
+          "Under a reply you can copy it, quote it in your next message, say whether it helped, or fork the session from there. A fork is a copy in which you try another direction, and the session you came from stays as it was.",
+          "The bar at the top shows the session's title, how Keating teaches in it, and how many messages it has. Beside that stand Materials, Review, Share, the switch for light and dark, and More."
         ],
         "screenshots": [
           {
-            "src": "/assets/screenshots/current-classroom-desktop.png",
-            "alt": "A tutor reply and an inline recursion quick check in the desktop Chat workspace.",
-            "caption": "A sample desktop lesson with the session rail, quick check and composer.",
+            "src": "/assets/screenshots/chat-desktop.png",
+            "alt": "The chat on a computer: a list of sessions at the left, a lesson about where cities form, and the message box under it.",
+            "caption": "A made-up lesson. The list at the left holds your sessions.",
             "width": 1280,
-            "height": 800
-          },
-          {
-            "src": "/assets/screenshots/current-classroom-mobile.png",
-            "alt": "The inline recursion quick check above the composer on a phone.",
-            "caption": "A sample lesson in the narrow web layout. Open the sessions panel from the header.",
-            "width": 390,
-            "height": 844
-          },
-          {
-            "src": "/assets/screenshots/current-phone-sessions.png",
-            "alt": "Phone Sessions sheet with search, subject filters, an active session and its fork.",
-            "caption": "Open sessions from the chat header to find a conversation, or use the plus button to start a new one.",
-            "width": 390,
-            "height": 844
-          }
-        ],
-        "links": [
-          {
-            "label": "Start your first lesson",
-            "href": "/start-here/"
+            "height": 820
           }
         ],
         "videos": [
@@ -186,71 +171,60 @@
             "poster": "/assets/tapes/posters/companion.jpg",
             "captions": "/assets/tapes/captions/companion.vtt",
             "title": "Quote a passage with Keating",
-            "caption": "Drag Keating to a reply, attach that passage to a draft, and choose how much the companion moves."
+            "caption": "Drag Keating to a reply, attach that passage to your message, and choose how much the companion moves. Recorded in November 2026. The bar above the chat has changed since."
+          }
+        ]
+      },
+      {
+        "heading": "The chat on a phone",
+        "paragraphs": [
+          "On a phone, a bar at the bottom holds Sessions, Materials, New, Review and More. The bar at the top keeps the title and Share.",
+          "More holds the rest: reading replies aloud, the theme, the other places to learn, your account and Settings."
+        ],
+        "screenshots": [
+          {
+            "src": "/assets/screenshots/chat-phone.png",
+            "alt": "The chat on a phone, with a bar of five buttons at the bottom.",
+            "caption": "The same lesson on a phone.",
+            "width": 390,
+            "height": 844
           },
+          {
+            "src": "/assets/screenshots/chat-phone-sessions.png",
+            "alt": "The list of sessions on a phone, with a search field and subjects to filter by.",
+            "caption": "Sessions opens the list.",
+            "width": 390,
+            "height": 844
+          },
+          {
+            "src": "/assets/screenshots/chat-phone-more.png",
+            "alt": "The More menu on a phone, with groups for this session, learning, the account and Keating.",
+            "caption": "More opens everything else.",
+            "width": 390,
+            "height": 844
+          }
+        ],
+        "videos": [
           {
             "src": "/assets/tapes/phone-tour.mp4",
             "poster": "/assets/tapes/posters/phone-tour.jpg",
             "captions": "/assets/tapes/captions/phone-tour.vtt",
-            "title": "Tour the phone web layout",
-            "caption": "Find a session, make a flashcard with a scripted tutor, open Materials, and switch between Notes and Rubric on the narrow web layout."
-          }
-        ]
-      },
-      {
-        "heading": "Models and connections",
-        "paragraphs": [
-          "Select the model name in the chat header to open Find a model. Search for a model, open Model details to inspect it, then select the model you want to use.",
-          "Open Settings → Models and connections → Providers and keys to connect a provider or enter its key. Use Models for each job to choose what handles Chat and other tasks. A saved connection and a selected model are separate choices."
-        ],
-        "links": [
-          {
-            "label": "Choose and connect a model",
-            "href": "/choose-a-model/"
-          },
-          {
-            "label": "Connect a local model server",
-            "href": "/connect-local-models/"
-          },
-          {
-            "label": "Prepare an offline tutor",
-            "href": "/offline-tutor/"
-          }
-        ]
-      },
-      {
-        "heading": "Questions and activities",
-        "paragraphs": [
-          "A response may include a question, quiz, flashcard, or another activity. Use the controls inside the activity to answer, reveal, or advance it. You can also ask a follow-up in the message box.",
-          "For quizzes, read the score together with the grading status. For flashcards, try to recall the answer before revealing it and choosing a rating."
-        ],
-        "links": [
-          {
-            "label": "Work through a lesson",
-            "href": "/learning-with-keating/"
-          },
-          {
-            "label": "Use quizzes and flashcards",
-            "href": "/quizzes-and-practice/"
+            "title": "The chat on a phone",
+            "caption": "Find a session, make a flashcard, open Materials, and switch between Notes and Rubric. The tutor's replies are scripted. Recorded in November 2026. The bar above the chat has changed since."
           }
         ]
       },
       {
         "heading": "Sessions and settings",
         "paragraphs": [
-          "Open the sessions panel to find an earlier conversation. Choose a saved session to continue it, or choose New to begin another topic.",
-          "Open Settings to change app and learning preferences. Interface covers display, motion and chat layout. Learning contains your profile and teaching preferences. Models and connections contains model choices and provider keys. Data and support contains privacy and export controls.",
-          "Under Data and support, open Your data to export or import saved learning data. Signing in to a hosted account does not restore another browser's lesson library."
+          "Find a session searches your conversations. Press / to go there from the keyboard. The subjects under it narrow the list, and P pins the session you are on to the top.",
+          "Settings is in the More menu. It has four parts."
         ],
-        "links": [
-          {
-            "label": "Find sessions and review earlier work",
-            "href": "/sessions-and-review/"
-          },
-          {
-            "label": "Save and move your learning data",
-            "href": "/privacy-and-data/"
-          }
+        "bullets": [
+          "Interface: display and reading, motion, sound, the chat's layout, the companion, and getting around.",
+          "Learning: your profile, how Keating teaches, voice, and what it does with your predictions and reviews.",
+          "Models and connections: which model does which job, keys, your account, connected sources, web search, and checking replies.",
+          "Data and support: what leaves this device, your data, health, and tools for developers."
         ],
         "videos": [
           {
@@ -258,137 +232,296 @@
             "poster": "/assets/tapes/posters/settings.jpg",
             "captions": "/assets/tapes/captions/settings.vtt",
             "title": "Find a setting",
-            "caption": "Find providers and visual effects, switch themes, and check Live setup before starting a call."
-          },
-          {
-            "src": "/assets/tapes/design-system.mp4",
-            "poster": "/assets/tapes/posters/design-system.jpg",
-            "captions": "/assets/tapes/captions/design-system.vtt",
-            "title": "Keating design boards",
-            "caption": "See the design-board glyphs, shaders and sample charts in both themes."
-          }
-        ]
-      },
-      {
-        "heading": "Files in a desktop workspace",
-        "paragraphs": [
-          "Supported desktop builds include a workspace panel for browsing and editing local files. Use the file list to open a file when your lesson involves code or project material.",
-          "The workspace panel depends on the installed build. Check the download page for a package that supports your device."
-        ],
-        "screenshots": [
-          {
-            "src": "/assets/screenshots/current-workspace-files.png",
-            "alt": "Workspace file browser and editing tools.",
-            "caption": "Current component capture with authored fixture data (2026-10-01). The production workspace component displays fixture files; this is not a native installation capture.",
-            "width": 1280,
-            "height": 900
+            "caption": "Find providers and visual effects, switch themes, and check the setup of Live before you start a call. Recorded in November 2026. The bar above the chat has changed since."
           }
         ],
         "links": [
           {
-            "label": "Use Keating on your device",
-            "href": "/install-keating/"
-          }
-        ]
-      },
-      {
-        "heading": "Terminal conversation",
-        "paragraphs": [
-          "After installing the terminal app and connecting a model, run keating tui. The transcript occupies the main area and the message input sits at the bottom. Enter sends the message; Ctrl+X stops the current response.",
-          "Press Ctrl+B to show or hide the side panel, Ctrl+M to choose a model, or Ctrl+P to open the command palette. Ctrl+N begins a new session."
-        ],
-        "code": "keating tui",
-        "language": "sh",
-        "screenshots": [
-          {
-            "src": "/assets/screenshots/current-tui-conversation.png",
-            "alt": "Production terminal interface with a demonstration tutoring conversation.",
-            "caption": "Current production terminal capture from an isolated local workspace with a loopback demo tutor (2026-10-01). The learner and tutor conversation appears in the terminal workspace.",
-            "width": 1440,
-            "height": 900
-          }
-        ],
-        "links": [
-          {
-            "label": "Install the terminal app",
-            "href": "/install-keating/"
-          },
-          {
-            "label": "Choose a model",
-            "href": "/choose-a-model/"
-          }
-        ]
-      },
-      {
-        "heading": "Terminal sessions and branches",
-        "paragraphs": [
-          "Press Ctrl+S to open the session browser and choose a conversation. The side panel's session tree shows related branches.",
-          "Use the session browser's fork action when you want to explore another direction while keeping the original conversation. A fork creates a separate session; select the branch you want to continue."
-        ],
-        "screenshots": [
-          {
-            "src": "/assets/screenshots/current-tui-session-tree.png",
-            "alt": "Production terminal interface with a session branch tree.",
-            "caption": "Current production terminal capture from an isolated local workspace with a loopback demo tutor (2026-10-01). The session tree shows the local demonstration lesson and its branch.",
-            "width": 1440,
-            "height": 900
-          }
-        ],
-        "links": [
-          {
-            "label": "Find and continue saved work",
+            "label": "Find a session and review earlier work",
             "href": "/sessions-and-review/"
+          },
+          {
+            "label": "Keep control of your learning data",
+            "href": "/privacy-and-data/"
+          }
+        ]
+      },
+      {
+        "heading": "Models and connections",
+        "paragraphs": [
+          "A chat keeps the model it began with. To choose the model for new chats, open Settings → Models and connections → Models for each job → Teaching.",
+          "To see the model's name above the chat and switch it there, turn on Show model picker in Settings → Interface → Display and reading."
+        ],
+        "screenshots": [
+          {
+            "src": "/assets/screenshots/settings-models.png",
+            "alt": "Settings, open at Models for each job, with a model for teaching, checking replies, voice, images and web search.",
+            "caption": "Each job can have a model of its own.",
+            "width": 1140,
+            "height": 820
+          }
+        ],
+        "links": [
+          {
+            "label": "Choose and connect a model",
+            "href": "/choose-a-model/"
+          },
+          {
+            "label": "Set up sound",
+            "href": "/sounds/"
+          }
+        ]
+      },
+      {
+        "heading": "Questions and activities",
+        "paragraphs": [
+          "A reply may bring a question, a quiz, a set of flashcards or another activity. Answer inside it. You can also write to the tutor about it in the message box.",
+          "For a quiz, read the score together with what Keating says about how it was marked. For a flashcard, recall the answer before you turn it over."
+        ],
+        "links": [
+          {
+            "label": "Learn with Keating",
+            "href": "/learning-with-keating/"
+          },
+          {
+            "label": "Quizzes and practice",
+            "href": "/quizzes-and-practice/"
+          },
+          {
+            "label": "Play the study games",
+            "href": "/study-games/"
+          }
+        ]
+      },
+      {
+        "heading": "Other places to learn",
+        "paragraphs": [
+          "The chat is one place among several. The first two have an address of their own, and the rest are in the More menu."
+        ],
+        "bullets": [
+          "Codebases, at https://chat.keating.help/code: learn how a public repository works.",
+          "Papers, at https://chat.keating.help/papers/: read a paper and check what you took from it.",
+          "Courses: courses you follow, teach, or take at your own pace.",
+          "Live sessions: talk with Keating by voice, or with a picture of him.",
+          "Systems lab: write small programs and see how a computer runs them.",
+          "Learning usage: which topics you worked on and what was asked.",
+          "Coming up: the cards and tasks that are due."
+        ],
+        "screenshots": [
+          {
+            "src": "/assets/screenshots/coming-up.png",
+            "alt": "The page Coming up, with cards that are due today and tasks for the days after.",
+            "caption": "Coming up shows what is due, from every session. The lessons are made up.",
+            "width": 1180,
+            "height": 860
+          }
+        ],
+        "links": [
+          {
+            "label": "Learn a codebase",
+            "href": "/learn-a-codebase/"
+          },
+          {
+            "label": "Read a paper",
+            "href": "/read-a-paper/"
+          },
+          {
+            "label": "Courses and sharing",
+            "href": "/courses-and-sharing/"
+          },
+          {
+            "label": "Voice and attachments",
+            "href": "/voice-and-attachments/"
+          },
+          {
+            "label": "Keating in the terminal",
+            "href": "/terminal/"
           }
         ]
       }
     ]
   },
   {
+    "slug": "terminal",
+    "title": "Keating in the terminal",
+    "description": "Learn in a terminal: ask, answer quizzes, review cards and go back to earlier sessions, all from the keyboard.",
+    "group": "Getting started",
+    "sections": [
+      {
+        "heading": "Start it",
+        "paragraphs": [
+          "Install the command line app first. Then open a folder for your lessons and start Keating there. Your sessions are kept in that folder, so go back to the same one to continue."
+        ],
+        "code": "mkdir -p ~/study\ncd ~/study\nkeating tui",
+        "language": "sh",
+        "links": [
+          {
+            "label": "Install Keating on your computer",
+            "href": "/install-keating/"
+          }
+        ]
+      },
+      {
+        "heading": "Connect a model",
+        "paragraphs": [
+          "The first start shows you the keys. After that, if no model is connected, that is the first row on the page. Choose it, or type /login, pick a company, and paste your key into the dialog. Some let you sign in instead. A key belongs in that dialog and never in a message.",
+          "Type :m to choose among the models you have connected."
+        ]
+      },
+      {
+        "heading": "Choose what to do",
+        "paragraphs": [
+          "Before the first word of a session, the page shows what there is to do: sessions to continue, cards that are due, courses on this computer, and three questions to start from. The arrow keys move, and Enter opens. A question goes into the message box, where you can change it before you send it.",
+          "You can also just begin to type."
+        ],
+        "screenshots": [
+          {
+            "src": "/assets/screenshots/terminal-home.png",
+            "alt": "The first page in the terminal: Keating's mark above sessions to continue, cards that are due, a course and three questions.",
+            "caption": "What there is to do. The sessions and cards are made up.",
+            "width": 1296,
+            "height": 880
+          }
+        ]
+      },
+      {
+        "heading": "Ask and answer",
+        "paragraphs": [
+          "Write your question and press Enter. Ctrl+J starts a new line. Formulas are drawn, tables are set, and code is in color.",
+          "A quiz asks one question at a time, each in its own way: a choice, several choices, blanks, an order or a passage. Esc stops and keeps your answers so far, and Ctrl+U goes on from there. Your answers go to the tutor with the questions above them, and the result says which ones to look at again."
+        ],
+        "screenshots": [
+          {
+            "src": "/assets/screenshots/terminal-answer.png",
+            "alt": "An answer in the terminal with a derivation, stacked fractions, a table, a list and Python code in color.",
+            "caption": "An answer with formulas, a table and code.",
+            "width": 1080,
+            "height": 968
+          }
+        ]
+      },
+      {
+        "heading": "Find any command",
+        "paragraphs": [
+          "Ctrl+P opens the list of commands. Type to narrow it down. In an empty message box, a colon stands for Ctrl, so :p does the same."
+        ],
+        "bullets": [
+          "Enter sends. Ctrl+J starts a new line.",
+          "Ctrl+X stops a reply. Ctrl+R sends the last question again when it failed.",
+          "Ctrl+N starts a new session, and Ctrl+S lists the earlier ones.",
+          "Ctrl+O opens courses. Ctrl+L opens the library of plans, maps and cards.",
+          "Ctrl+T changes how long the model thinks before it answers.",
+          "Ctrl+B shows a panel beside the page with your sessions. It needs a window of at least 88 columns and 22 rows.",
+          "Esc closes a dialog. Ctrl+C leaves, and the session stays saved.",
+          "/review goes through the cards that are due. /settings changes how Keating runs. /setup changes your name and picture. /onboarding shows the keys again."
+        ],
+        "screenshots": [
+          {
+            "src": "/assets/screenshots/terminal-palette.png",
+            "alt": "The list of commands over a dimmed page, in groups, with a key at the right of each.",
+            "caption": "Every command, what it is for, and its key.",
+            "width": 1296,
+            "height": 880
+          }
+        ]
+      },
+      {
+        "heading": "Go back, or try another direction",
+        "paragraphs": [
+          "Press Ctrl+S and choose a session. Resume session goes on where it stopped. Fork whole current branch makes a copy to try something in. Fork from an earlier turn goes back to one of your questions and begins a copy there. The original stays as it is."
+        ],
+        "screenshots": [
+          {
+            "src": "/assets/screenshots/terminal-conversation.png",
+            "alt": "A lesson in the terminal, with a panel at the left that lists sessions and their forks.",
+            "caption": "Ctrl+B shows your sessions and forks beside the lesson.",
+            "width": 1296,
+            "height": 880
+          }
+        ]
+      },
+      {
+        "heading": "Bring a file, or a repository",
+        "paragraphs": [
+          "Write @ and the path of a text file to send that file with your question. A line that begins with ! runs in your shell. The tutor itself runs no commands here and changes none of your code.",
+          "In your shell, keating codebase makes study material from a repository, without a model and without an account: a map, a tour, a quiz with its answers, or a whole course. It writes them into the folder .keating/outputs/codebases. The repository can be a folder on your computer, an owner and a name on GitHub, or a link.",
+          "Inside a project of your own, keating codebase why and a file says when that file came and why, in the words of whoever wrote it."
+        ],
+        "code": "keating codebase tour pallets/flask\nkeating codebase quiz pallets/flask --count 10\nkeating codebase course pallets/flask",
+        "language": "sh",
+        "links": [
+          {
+            "label": "Learn a codebase in the browser",
+            "href": "/learn-a-codebase/"
+          },
+          {
+            "label": "All commands, for developers",
+            "href": "https://dev.keating.help/tools-and-cli/"
+          }
+        ]
+      },
+      {
+        "heading": "Make it easier to read",
+        "paragraphs": [
+          "Keating asks your terminal for its colors. Set one of these before you start it to decide yourself."
+        ],
+        "bullets": [
+          "KEATING_THEME=light or KEATING_THEME=dark chooses the theme.",
+          "NO_COLOR=1 leaves out all color.",
+          "KEATING_NO_MOTION=1 stops everything that moves.",
+          "KEATING_ASCII=1 uses plain characters only, for a font that lacks the others.",
+          "KEATING_EDITOR_MODE=vim gives the message box the keys of Vim."
+        ],
+        "code": "KEATING_THEME=light KEATING_NO_MOTION=1 keating tui",
+        "language": "sh"
+      }
+    ]
+  },
+  {
     "slug": "choose-a-model",
     "title": "Choose and connect a model",
-    "description": "Find a model for your task, connect your own provider, or choose a model that runs on your device.",
+    "description": "Choose which model answers you, connect a company you have an account with, or run a model on your own device.",
     "group": "Setup",
     "sections": [
       {
-        "heading": "Open the model picker",
+        "heading": "Choose the model for new chats",
+        "paragraphs": [
+          "Open Settings → Models and connections → Models for each job, and choose Change beside Teaching. Every new chat then begins with that model. A chat you already have keeps the one it began with.",
+          "To switch in the middle of a chat, turn on Show model picker in Settings → Interface → Display and reading. The model's name then stands above the chat. Select it to choose another. Wait until Keating has finished its reply before you switch."
+        ]
+      },
+      {
+        "heading": "Find the right one",
+        "paragraphs": [
+          "Search by name, or narrow the list with Provider and with Use it for, which finds models for step-by-step reasoning or for understanding images. Model details says more about each.",
+          "The list also shows models of companies you have not connected yet. When you choose one, Keating asks for a key or for a sign-in."
+        ],
         "screenshots": [
           {
-            "src": "/assets/screenshots/current-model-picker.png",
-            "alt": "The model picker with the local sample tutor selected and filters for Provider and Use it for.",
-            "caption": "Use Find a model, Provider and Use it for to narrow your choices.",
-            "width": 1280,
-            "height": 800
-          },
-          {
-            "src": "/assets/screenshots/current-tui-model-picker.png",
-            "alt": "Production terminal model selection interface.",
-            "caption": "Current production terminal capture from an isolated local workspace with a loopback demo tutor (2026-10-01). Terminal model selection uses a local demonstration provider.",
-            "width": 1440,
-            "height": 900
+            "src": "/assets/screenshots/model-picker.png",
+            "alt": "The window Find a model, with a search field, the filters Provider and Use it for, and a list of models.",
+            "caption": "Search, or narrow the list down.",
+            "width": 764,
+            "height": 775
           }
-        ],
-        "paragraphs": [
-          "Select the current model's name in the chat header to open Find a model. Search by name, narrow the list with Provider, or use Use it for to find models for Step-by-step reasoning or Understanding images.",
-          "Open Model details to inspect a choice. Select a model to use it in the conversation. The picker closes when you make your choice. Wait for the current response to finish before changing models."
         ]
       },
       {
         "heading": "Use your own provider key",
         "paragraphs": [
-          "Bring your own key means your provider account supplies model access. You do not need a Not Organic account for this route. Create an API key with your chosen provider and check that the provider account has access to the model you select.",
-          "Open Settings → Models and connections → Providers and keys. For a provider with an API Key field, paste the key there and click outside the field to save it. If Keating instead opens API key required when you use a model, paste the key into that dialog and choose Save key.",
-          "Keys entered in the browser are stored in that browser's local settings. Enter keys in credential fields, not in the lesson conversation. Provider usage and charges remain with your provider account. Some provider entries offer their own sign-in flow; follow the controls shown for that provider."
+          "If you have an account with a model company, you can use it here, and you need no other account. Create an API key on that company's website first.",
+          "Open Settings → Models and connections → Providers and keys, find the company and choose Manage. Paste the key and choose Save key. Keating tries the key with the company and tells you whether it works. The company bills you for what you use.",
+          "The key is kept in this browser. Put it in this field only, never in a message. Some companies accept no requests from a web page. For those, your request and its key pass through Keating's server on their way."
         ]
       },
       {
         "heading": "Use Keating's hosted model",
         "paragraphs": [
-          "Inkling Small is the default offered by Use Keating in onboarding. Its account access is managed by Not Organic. Connect or create an account from onboarding, or find Not Organic Hosted under Cloud Providers and choose Connect Not Organic.",
-          "A hosted model needs a connection, permission to use the service, and sufficient account credit. If sign-in succeeds but a response does not, read the account or credit message before retrying."
+          "GPT-6 Luna is the model Keating suggests. It runs through Not Organic, needs an account there, and uses that account's credit. Choose Sign in or create an account in the first steps, or open Settings → Models and connections → Your account and choose Connect. Once you are signed in, the list shows the other hosted models as well."
         ],
         "links": [
           {
-            "label": "Understand accounts and credits",
+            "label": "Accounts and credit",
             "href": "/accounts-and-credits/"
           }
         ]
@@ -396,35 +529,56 @@
       {
         "heading": "Run a model on your device",
         "paragraphs": [
-          "Models with (Browser) in their name download into browser storage and generate responses on your device. MiniCPM5 2B (Browser) is the default browser-model option, with an approximately 1.84 GB download. Browser availability depends on compatible WebGPU support and enough device resources.",
-          "Selecting a browser model starts loading it. Wait for loading to finish before chatting. Model details shows download progress and cached files; Cancel stops an active download, and Delete download removes cached model files.",
-          "MiniCPM5 2B (Offline) is a separate choice in supported native apps. It uses the native offline tutor download, rather than the browser's model cache."
+          "Models with (Browser) in their name are downloaded into this browser and then answer on your own device. Your browser needs WebGPU, and your device enough memory for the model."
+        ],
+        "bullets": [
+          "MiniCPM5 2B: about 1.84 GB, for text.",
+          "LFM 2.5 2.6B: about 1.6 GB, for text.",
+          "Gemma 4 E2B: about 3.4 GB, for text, up to two images and one recording in a lesson.",
+          "Gemma 4 E4B: about 5.2 GB, for the same."
         ],
         "links": [
           {
-            "label": "Prepare a model for offline tutoring",
+            "label": "Prepare a tutor for offline work",
             "href": "/offline-tutor/"
           },
           {
-            "label": "Connect Ollama, llama.cpp, or LiteLLM",
+            "label": "Connect a model server of your own",
             "href": "/connect-local-models/"
           }
         ]
       },
       {
-        "heading": "Match the model to your material",
+        "heading": "Manage a downloaded model",
         "paragraphs": [
-          "Use a model marked Understands images when you want it to inspect an image. Keating's current browser-model chat and native MiniCPM5 offline tutor accept text; a model family's name does not make those paths image-capable.",
-          "A recording needs an audio-capable model or a successful transcript of that recording. If you are preparing to work offline, transcribe the material while the required service is available and keep the text with your notes."
+          "Choosing a browser model starts its download. Model details shows how far it is. Cancel download stops it, and Delete download gives you the space back. The Gemma models can only look back over a short lesson, so begin a new chat when one gets long."
         ]
       },
       {
-        "heading": "If a model is missing or will not respond",
+        "heading": "Match the model to your material",
+        "paragraphs": [
+          "To show Keating a picture, choose a model that understands images. For a recording you need a model that hears, or a transcript of it. If you will work without a connection, make the transcript while you still have one."
+        ],
+        "links": [
+          {
+            "label": "Use voice and attachments",
+            "href": "/voice-and-attachments/"
+          }
+        ]
+      },
+      {
+        "heading": "When a model is missing or does not answer",
         "bullets": [
-          "Clear the search and reset Provider and Use it for. Check model and provider visibility in Settings → Models and connections if a choice is still missing.",
-          "For a key error, check the selected provider and replace its saved key if needed. A key for one provider does not connect every model in the picker.",
-          "For a hosted credit error, use the account recovery controls or Choose another model to use a provider you have connected.",
-          "For a browser loading error, read Models that run on this device in the picker. If the device is incompatible or cannot fit the model, choose another available model."
+          "Clear the search and both filters.",
+          "When a key is refused, check that you pasted it for the right company. A key for one does not open the others.",
+          "When your credit is used up, add some, or choose a model from a company you have connected.",
+          "When a browser model will not load, open Model catalog and provider setup at the foot of the list. It says what this device lacks."
+        ],
+        "links": [
+          {
+            "label": "Troubleshoot a session",
+            "href": "/troubleshooting/"
+          }
         ]
       }
     ]
@@ -432,75 +586,75 @@
   {
     "slug": "accounts-and-credits",
     "title": "Manage accounts and credits",
-    "description": "Understand when an account is needed, check hosted credit, and resume a lesson after an account or balance error.",
+    "description": "When you need an account, what signing in turns on, and how to go on when your credit has run out.",
     "group": "Setup",
     "sections": [
       {
         "heading": "Decide whether you need an account",
         "paragraphs": [
-          "Use a Not Organic account for Keating's hosted model and account credit. You can use your own provider key or a compatible on-device model without a Not Organic account.",
-          "Your own provider bills requests made through your provider connection. Keating credits apply to hosted services through Not Organic. Connecting one route does not pay for usage on the other."
+          "You need a Not Organic account for Keating's hosted models, for courses and study rooms with other people, and for live sessions on Keating's credit. You do not need one to read a codebase or a paper, to use a key of your own, or to run a model on your device.",
+          "Credit pays for hosted models only. What you use through your own key is billed by that company."
         ],
         "links": [
           {
-            "label": "Compare model access options",
+            "label": "Compare the ways to use a model",
             "href": "/choose-a-model/"
           }
         ]
       },
       {
-        "heading": "Connect or reconnect your account",
+        "heading": "Sign in",
         "paragraphs": [
-          "In onboarding, choose Use Keating, then Connect or create an account. Choose Sign up / Sign in in the account dialog and complete the Not Organic sign-in or account-creation steps it opens.",
-          "From chat, you can also open Settings → Models and connections → Providers and keys and choose Connect Not Organic under Not Organic Hosted. Once connected, this area can show your account and available balance, with Refresh account and Sign out controls.",
-          "If Keating asks you to connect again, return to this flow. Sign-in can expire. A connected account does not by itself guarantee that hosted inference or purchases are available."
+          "In the first steps, choose Use Keating and then Sign in or create an account. From a chat, open More, choose Sign in, and then Sign up / Sign in. You can also open Settings → Models and connections → Your account and choose Connect.",
+          "Not Organic may ask you to confirm your email address before the hosted models work. A sign-in can expire. Keating then asks you to sign in again, and your lessons are not affected."
         ]
       },
       {
-        "heading": "Check your balance before adding credit",
+        "heading": "Know what signing in turns on",
         "paragraphs": [
-          "The credit panel shows the amount available after checking your wallet. Choose Refresh balance to update it. If it says the balance has not been verified, check your connection and refresh again before treating the displayed state as a confirmed balance.",
-          "Starter credit appears only when the wallet confirms it was granted. Hosted usage varies with the model and conversation length, so a credit amount is not a fixed number of lessons."
-        ]
-      },
-      {
-        "heading": "Resume after a credit error",
+          "Signing in does more than unlock the hosted models:"
+        ],
         "bullets": [
-          "Choose Refresh balance to check whether enough credit is available.",
-          "If purchases are offered, choose Add credits, select one of the displayed one-time packs, and continue to checkout. Review the amount before completing payment.",
-          "Return to Keating after checkout and choose Refresh balance. The wallet confirms the balance; returning from a payment page is not itself confirmation.",
-          "When Retry response appears, use it to resume the saved message. Choose another model is available if you would rather use another connected provider."
+          "Web search becomes available to the tutor. Turn it off in Settings → Models and connections → Web search.",
+          "Learning extraction sends passages of your lessons to Not Organic, for better feedback and quizzes and for what Keating remembers about you. Turn it off in Settings → Data and support → What leaves this device.",
+          "Your chats are copied to your account, encrypted, so that they appear in the other browsers where you sign in. Your account says whether that is working. To keep chats on this device only, do not sign in.",
+          "If your profile has no name or picture yet, Keating fills in those of your account."
         ],
-        "paragraphs": [
-          "When the credit panel says Your message is safe, Keating has kept the message for recovery. You do not need to type it again.",
-          "If the account is restricted, adding credit may not resolve the restriction. Follow the account message before trying another payment."
-        ],
-        "screenshots": [
+        "links": [
           {
-            "src": "/assets/screenshots/current-credit-recovery.png",
-            "alt": "Credit recovery card after insufficient funds.",
-            "caption": "Current component capture with authored fixture data (2026-10-01). The recovery controls appear after an insufficient-credit response; no purchase takes place.",
-            "width": 652,
-            "height": 372
-          },
-          {
-            "src": "/assets/screenshots/current-credit-retry-ready.png",
-            "alt": "Credit recovery card after the wallet balance is refreshed.",
-            "caption": "Current component capture with authored fixture data (2026-10-01). A restored fixture balance makes retry available; this is not a completed payment.",
-            "width": 652,
-            "height": 378
+            "label": "Keep control of your learning data",
+            "href": "/privacy-and-data/"
           }
         ]
       },
       {
-        "heading": "Read purchase availability in the app",
+        "heading": "Check your balance",
         "paragraphs": [
-          "Credit packs are one-time top-ups. A subscription is a separate offer. Check the current pricing page and the options actually enabled for your account before choosing either.",
-          "If the app says Credit purchases aren't available right now, a pricing description is not an active checkout. You can refresh your balance, use any confirmed starter credit, or choose another model."
+          "Settings → Models and connections → Your account shows your balance. Refresh account asks for it again. If Keating says that the balance has not been verified, check your connection first.",
+          "How far your credit goes depends on the model and on how long your lessons are."
+        ]
+      },
+      {
+        "heading": "Go on when your credit has run out",
+        "paragraphs": [
+          "When Keating says Your message is safe, it has kept what you wrote. You do not have to type it again."
+        ],
+        "bullets": [
+          "Refresh balance checks whether there is enough credit now.",
+          "Add credits shows the packs you can buy. Check the amount before you pay. When you come back to Keating, it asks for your balance again.",
+          "Retry response sends the message it kept.",
+          "Choose another model goes on with a company you have connected instead.",
+          "If your account is restricted, more credit may not help. Follow the message about the account first."
+        ]
+      },
+      {
+        "heading": "Buy credit",
+        "paragraphs": [
+          "A pack is paid once. A subscription is a separate offer. The pricing page says what each costs. If the app says Credit purchases aren't available right now, you can use another model in the meantime."
         ],
         "links": [
           {
-            "label": "View current pricing and availability",
+            "label": "Prices and what is available",
             "href": "https://keating.help/pricing"
           }
         ]
@@ -508,8 +662,8 @@
       {
         "heading": "Use the same account on another device",
         "paragraphs": [
-          "Your credit balance belongs to your account. Connect the same account on each device where you want to use it.",
-          "Your local lesson library and provider-key settings are separate. Signing in on a new browser does not automatically restore them. Export your learning data from the original browser and import it on the new one, then reconnect the providers you need."
+          "Sign in there with the same account. Your credit belongs to the account, and your chats appear once they have been copied. When you delete a chat, it disappears everywhere.",
+          "Flashcards and quiz results stay in the browser where you made them. Move them with Settings → Data and support → Your data. Your profile and your keys have to be entered again."
         ],
         "links": [
           {
@@ -523,18 +677,17 @@
   {
     "slug": "install-keating",
     "title": "Use Keating on your device",
-    "description": "Start in the browser, find a published download for your device, or install the terminal app.",
+    "description": "Use Keating in the browser, install an app, or install the version for the terminal.",
     "group": "Setup",
     "sections": [
       {
         "heading": "Start with the browser",
         "paragraphs": [
-          "Open Keating in your browser to use the learning workspace without installing an app. This is also the way to begin when a native installer is not offered for your device.",
-          "Opening the website still requires a connection. Using a browser model for local generation is a separate setup step; visiting the site does not install an offline tutor."
+          "https://chat.keating.help/ is all of Keating, and there is nothing to install. After your first visit the page can open without a connection. A hosted model still needs one, and so does fetching a codebase or a paper you have not opened before."
         ],
         "links": [
           {
-            "label": "Open Keating in your browser",
+            "label": "Open Keating",
             "href": "https://chat.keating.help/"
           },
           {
@@ -544,70 +697,76 @@
         ]
       },
       {
-        "heading": "Choose a published download",
+        "heading": "Install an app",
         "paragraphs": [
-          "Open the download page and check the selected platform. Choose the processor architecture and package format when the page asks for them. On macOS, the choices are Apple Silicon and Intel; other platforms may offer ARM64 and x64.",
-          "Read the download's type as well as its platform. A Terminal archive opens a command-line learning environment. An app installer is a different package. Follow the link displayed for your combination rather than changing an installer URL yourself.",
-          "If the page says Not published yet, use the browser app. Availability can differ by platform, architecture, and release."
+          "The download page lists what has been published for your computer or phone. Choose the processor when it asks: Apple Silicon or Intel on a Mac, x64 or ARM64 elsewhere.",
+          "The list has three parts. App installers are the ordinary choice. Offline installers bring a tutor that works without a connection. Terminal archives hold the version for the terminal. All of them are early versions. Where the page says Not published yet, use the browser."
         ],
         "links": [
           {
-            "label": "Check Keating downloads",
+            "label": "Check the downloads",
             "href": "https://keating.help/download"
+          },
+          {
+            "label": "Prepare an offline tutor",
+            "href": "/offline-tutor/"
           }
         ]
       },
       {
-        "heading": "Install a terminal archive",
+        "heading": "Install the terminal app",
+        "paragraphs": [
+          "You need Node.js 22.19 or newer. On macOS and Linux this command fetches the newest version, which is several hundred megabytes, and puts it into your home folder. You do not have to download the archive from the page yourself.",
+          "If the installer ends with a line that begins with export PATH, run that line too, or open a new terminal window."
+        ],
+        "code": "curl -fsSL https://raw.githubusercontent.com/Diogenesoftoronto/keating/main/scripts/install/install.sh | bash",
+        "language": "sh"
+      },
+      {
+        "heading": "Or install it with Bun",
+        "paragraphs": [
+          "If you have both Node.js 22.19 or newer and Bun, you can install the package instead. keating doctor then says whether anything is missing."
+        ],
+        "code": "bun add -g keating\nkeating doctor",
+        "language": "sh"
+      },
+      {
+        "heading": "Start it in a folder for your lessons",
+        "paragraphs": [
+          "In the terminal, Keating keeps your sessions, your settings and your keys in the folder where you start it. So make a folder for your lessons, and start Keating there every time. In another folder it begins empty.",
+          "keating setup asks which model you want to use. It does not ask for a key. Type /login in Keating for that."
+        ],
+        "code": "mkdir -p ~/study\ncd ~/study\nkeating setup\nkeating tui",
+        "language": "sh",
         "screenshots": [
           {
-            "src": "/assets/screenshots/tui-startup-logo.png",
-            "alt": "Keating's terminal first-run screen with its green logo, profile-setup prompt, and Message Keating input.",
-            "caption": "Terminal startup from the earlier tutorial, showing the first-run prompt and message input. The model name in this saved capture is an example from that session, not a model included with the archive.",
-            "width": 1440,
-            "height": 900
+            "src": "/assets/screenshots/terminal-home.png",
+            "alt": "The first page in the terminal: Keating's mark above sessions to continue, cards that are due, a course and three questions.",
+            "caption": "Keating in the terminal, with made-up sessions and cards.",
+            "width": 1296,
+            "height": 880
           }
         ],
-        "paragraphs": [
-          "The macOS and Linux terminal .tar.gz downloads contain Keating's terminal app and its runtime. Extract the archive, open a terminal inside the extracted folder, and run the installer. Run setup to choose your provider and model, then open the terminal interface."
-        ],
-        "code": "./install.sh\nkeating setup\nkeating tui",
-        "language": "sh",
         "links": [
           {
-            "label": "Find the terminal controls and session browser",
-            "href": "/visual-guide/#section-terminal-conversation"
+            "label": "Keating in the terminal",
+            "href": "/terminal/"
           }
         ]
       },
       {
-        "heading": "Install the terminal app with Bun",
+        "heading": "Bring your lessons with you",
         "paragraphs": [
-          "If Bun is already installed, you can install the Keating package globally. Run setup to choose your provider and model, then use doctor to check the local setup before opening the terminal interface."
-        ],
-        "code": "bun add -g keating\nkeating setup\nkeating doctor\nkeating tui",
-        "language": "sh",
-        "links": [
-          {
-            "label": "Developer and self-hosting documentation",
-            "href": "https://dev.keating.help"
-          }
-        ]
-      },
-      {
-        "heading": "Reconnect models and bring your lessons",
-        "paragraphs": [
-          "A new installation has its own local storage. Connect the provider or account you plan to use. Before changing browsers or removing an old installation, export the lessons you want to keep.",
-          "For supported native apps, the offline tutor is an additional model download. Check for Offline tutor in the installed app and follow that guide. An ordinary installer does not include the tutor's model weights. A separate full offline edition is available only if a release explicitly offers it."
+          "Each installation keeps its own lessons. When you sign in to the same Not Organic account, your chats follow you to the browser and the apps. For flashcards and quiz results, make a copy under Settings → Data and support → Your data before you remove an old installation, and import it in the new one."
         ],
         "links": [
           {
-            "label": "Save and restore your learning data",
+            "label": "Move your learning data",
             "href": "/privacy-and-data/"
           },
           {
-            "label": "Prepare the offline tutor",
-            "href": "/offline-tutor/"
+            "label": "For developers: run Keating yourself",
+            "href": "https://dev.keating.help"
           }
         ]
       }
@@ -616,83 +775,82 @@
   {
     "slug": "offline-tutor",
     "title": "Prepare an offline tutor",
-    "description": "Download a local text model, manage its storage, and check what will work before you lose your connection.",
+    "description": "Put a tutor on your own computer or phone, and check that it works before you lose your connection.",
     "group": "Setup",
     "sections": [
       {
-        "heading": "Check which version you are using",
+        "heading": "See what your device can run",
         "paragraphs": [
-          "Supported native builds offer MiniCPM5 2B (Offline), a text tutor that runs on your device without provider credentials. Its optional model download is about 1.55 GB and is kept across app updates.",
-          "In the desktop app, look for Offline tutor in Settings → Models and connections. If the panel is absent or says Offline runtime unavailable in this build, check the download page for a package that supports your device. If none is offered, use the browser app and check whether a browser model is available."
+          "The installed apps offer tutors with (Offline) in their name. They answer on your device, and need neither an account nor a key."
+        ],
+        "bullets": [
+          "MiniCPM5 2B: 1.55 GB, for text. On computers and phones.",
+          "Gemma 4 E4B: 3.66 GB, for text, images and WAV recordings. On computers and phones.",
+          "Bonsai 2 27B: 6.58 GB, for text and images. Only on computers with at least 12 GB of memory."
         ],
         "links": [
           {
-            "label": "Choose a Keating download",
+            "label": "Get an app",
             "href": "/install-keating/"
           }
         ]
       },
       {
-        "heading": "Download and select the desktop tutor",
-        "bullets": [
-          "Connect to the internet and open Settings → Models and connections → Offline tutor. Allow room for the approximately 1.55 GB download as well as your app and learning data.",
-          "Choose Download offline tutor · 1.55 GB. Keep the app open while it downloads.",
-          "Wait for Ready offline. A completed download is checked before the model becomes available.",
-          "Open the model selector and choose MiniCPM5 2B (Offline). Send a short text question to check that it responds on your device."
-        ],
+        "heading": "Download it on a computer",
         "paragraphs": [
-          "Downloading a model does not replace a model you have explicitly selected. Check the name in the chat header before starting your offline lesson."
+          "While you have a connection, open Settings → Models and connections → Offline tutor. If that entry is missing, or says Offline runtime unavailable in this build, your version has no offline tutor. Use a browser model instead."
+        ],
+        "bullets": [
+          "Choose a model under Offline model, then its download button, such as Download MiniCPM · 1.55 GB.",
+          "Leave the app open while it downloads. Pause download and Resume download interrupt it and go on later.",
+          "Wait for Ready offline. Keating checks the file before it uses it.",
+          "Choose the tutor for your lessons in Models for each job → Teaching → Change. A download alone does not change who answers."
         ],
         "screenshots": [
           {
-            "src": "/assets/screenshots/current-offline-download.png",
-            "alt": "Offline tutor settings showing download progress.",
-            "caption": "Current component capture with authored fixture data (2026-10-01). The production panel displays simulated download progress; no model is downloaded.",
-            "width": 696,
-            "height": 384
-          },
-          {
-            "src": "/assets/screenshots/current-offline-ready.png",
-            "alt": "Offline tutor settings showing a model ready offline.",
-            "caption": "Current component capture with authored fixture data (2026-10-01). The production panel displays a simulated ready state; no native runtime or downloaded model is verified.",
-            "width": 683,
-            "height": 353
+            "src": "/assets/screenshots/offline-tutor.png",
+            "alt": "Settings, open at Offline tutor, while a model of 1.55 GB is being downloaded.",
+            "caption": "An offline tutor on its way to the device.",
+            "width": 1140,
+            "height": 720
           }
         ]
       },
       {
-        "heading": "Pause, resume, or reclaim space",
+        "heading": "Download it on a phone",
         "paragraphs": [
-          "Use Pause download if you need to stop transferring the model. Resume download continues the saved download later. If a download or model check fails, read the error in the Offline tutor panel and retry when the connection and storage are ready.",
-          "Remove download deletes an optional model download. Stop any running response before removing it. You will need a connection to download the model again. A model bundled into an offline edition is part of that app instead of a removable optional download."
+          "In the phone app, open Settings → Offline tutor, download a model, and then choose Use offline tutor. The download pauses when you leave the app. Come back to it and choose Resume. Dictation needs a connection, so type when you are offline."
         ]
       },
       {
-        "heading": "Use the controls in a native mobile build",
+        "heading": "Use a model in your browser",
         "paragraphs": [
-          "If your native mobile build includes the offline runtime, open Settings → Offline tutor to download and manage the model. Downloading pauses when the app goes into the background; return to the app and resume it explicitly.",
-          "Support depends on the build and device. A mobile browser is using the browser path below. Development previews such as Expo Go do not include the native offline runtime."
-        ]
-      },
-      {
-        "heading": "Run a browser model locally",
-        "paragraphs": [
-          "In the website's model picker, MiniCPM5 2B (Browser) uses a separate download of approximately 1.84 GB. Select it while connected and let loading finish. It requires compatible WebGPU support; the picker explains device limitations under Models that run on this device.",
-          "Browser model files are cached in that browser. Model details shows the cached size and Delete download controls. Clearing browser data can remove the download. Keep your work exported, and check that the page and model still work in the conditions you plan to use: cached weights alone do not guarantee that the website can reopen without a connection."
+          "The website has models of its own, with (Browser) in their name. They are downloaded once and kept by the browser. Clearing the browser's data removes them, together with your lessons if you have not made a copy."
         ],
         "links": [
           {
-            "label": "Find and manage browser models",
-            "href": "/choose-a-model/"
+            "label": "Run a model on your device",
+            "href": "/choose-a-model/#section-run-a-model-on-your-device"
           }
         ]
       },
       {
-        "heading": "Try your lesson before going offline",
+        "heading": "Try it before you leave",
         "paragraphs": [
-          "Disconnect briefly and try a fresh text question with the local model selected. Reopen the app if that is how you will use it later. This checks your device and installed build before you rely on them away from a connection.",
-          "Local tutoring does not make online features available offline. Account sign-in, credit purchases, remote model requests, and downloading new material still need a connection. Images need a vision model, and recordings need an audio-capable model or a successful transcript.",
-          "If you switch from an online model while it has unfinished tool work, start a new lesson or return to that model. The native offline tutor cannot continue the online model's outstanding tool call."
+          "Switch your connection off and ask something new. Close and open the app as well, if that is what you will do on the way.",
+          "Offline tutors look back over a few pages of conversation only. Begin a new lesson rather than going on with a long one, and begin a new one too when you come from an online model that was in the middle of something."
+        ]
+      },
+      {
+        "heading": "Know what still needs a connection",
+        "paragraphs": [
+          "Signing in, buying credit, hosted models, voice, web search, and opening a codebase or a paper for the first time all need one. A codebase or a paper you opened before is kept on the device, and you can go on with it."
+        ]
+      },
+      {
+        "heading": "Get your space back",
+        "paragraphs": [
+          "Remove download deletes the model. It has to finish its reply first. A tutor that came with an offline installer is part of the app and cannot be removed by itself."
         ]
       }
     ]
@@ -700,63 +858,89 @@
   {
     "slug": "connect-local-models",
     "title": "Connect Ollama, llama.cpp, or LiteLLM",
-    "description": "Add a model server or gateway, choose the right address, and troubleshoot model discovery.",
+    "description": "Use a model server that you run yourself: where that works, where it does not, and how to set it up.",
     "group": "Setup",
     "sections": [
       {
-        "heading": "Choose a connection Keating can reach",
+        "heading": "Know where this works",
         "paragraphs": [
-          "A custom provider connects Keating to a separate model server. Ollama and llama.cpp can run models on your computer; LiteLLM is a gateway that can route requests to local or remote models. These are separate from models labeled (Browser) or (Offline).",
-          "The hosted app routes custom-provider requests through its server, which rejects local and private network addresses. Entering localhost in the hosted website does not connect it to your computer. Use a reachable HTTPS gateway supplied by your administrator, or a locally configured Keating environment that supports local targets.",
-          "The localhost addresses below describe each runner's local setup. For a hosted connection, use the HTTPS address provided for that service. If you want local generation in the hosted website without running a separate server, choose a compatible browser model."
+          "A model server is a program that runs models and answers other programs. Keating can use yours in some places, and not in others."
+        ],
+        "bullets": [
+          "In the terminal it works, also with a server on the same computer.",
+          "In the phone app it works, when the phone can reach the server's address.",
+          "On chat.keating.help and in the desktop app it does not. There your requests pass through a Keating server that only knows certain companies, and it refuses every other address.",
+          "On a Keating server you run yourself it works for an HTTPS address that you allow."
         ],
         "links": [
           {
-            "label": "Set up a browser or native offline model",
+            "label": "Rather use a model in the browser or an app",
             "href": "/offline-tutor/"
-          },
-          {
-            "label": "Local hosting and developer setup",
-            "href": "https://dev.keating.help"
           }
         ]
       },
       {
-        "heading": "Add the provider in Settings",
-        "bullets": [
-          "Open Settings → Models and connections → Providers and keys → Custom providers and choose Add Provider.",
-          "Choose the provider type, enter a Provider Name you will recognize, and check Base URL. For LiteLLM, choose AI Gateway as the provider type and LiteLLM as Gateway Kind.",
-          "Use API Key (Optional) if your server or gateway requires a key. For a shared gateway, use the access key its administrator gives you.",
-          "Choose Save provider. Keating attempts to discover models. Close Settings, open Find a model from the chat header, and select a model under your provider's name."
-        ],
+        "heading": "In the terminal",
         "paragraphs": [
-          "Saving a provider can succeed even when model discovery fails. Read the notice, check the connection, and try a short text conversation before relying on it for a lesson."
+          "Make the folder .keating/pi-config in the folder where you keep your lessons, and in it the file models.json. This one is for Ollama. Change the address and the model for another server.",
+          "Then start Keating and choose the model with :m. keating shell --list-models shows whether Keating has found it."
+        ],
+        "code": "{\n  \"providers\": {\n    \"ollama\": {\n      \"baseUrl\": \"http://localhost:11434/v1\",\n      \"api\": \"openai-completions\",\n      \"apiKey\": \"ollama\",\n      \"models\": [{ \"id\": \"qwen3:4b\" }]\n    }\n  }\n}",
+        "language": "models.json",
+        "links": [
+          {
+            "label": "Keating in the terminal",
+            "href": "/terminal/"
+          }
+        ]
+      },
+      {
+        "heading": "In the phone app",
+        "paragraphs": [
+          "Open Settings → Model provider and choose Custom. Enter the address of your server under OpenAI-compatible base URL, and the name of the model. On your home network, use the address of the computer that runs the server. localhost would mean the phone itself."
+        ]
+      },
+      {
+        "heading": "On your own Keating server",
+        "paragraphs": [
+          "Whoever runs the server names the address when starting it, for example with KEATING_CHAT_PROXY_EXTRA_ORIGINS=https://llm.example.org keating web. It has to be an HTTPS address."
+        ],
+        "bullets": [
+          "Open Settings → Models and connections → Providers and keys, then Add a provider or your own endpoint, and choose Add provider.",
+          "Pick the type, such as Ollama. For LiteLLM pick AI Gateway, and LiteLLM as the gateway kind.",
+          "Give it a name you will recognize, check the base URL, and add a key if your server asks for one. Choose Save provider.",
+          "Choose the model in Models for each job → Teaching → Change."
         ],
         "screenshots": [
           {
-            "src": "/assets/screenshots/current-custom-provider.png",
-            "alt": "Custom provider dialog with name, base URL, and API key fields.",
-            "caption": "Current component capture with authored fixture data (2026-10-01). Enter an OpenAI-compatible provider connection; no credentials are submitted.",
-            "width": 1280,
-            "height": 900
+            "src": "/assets/screenshots/model-server.png",
+            "alt": "The form for a provider of your own, with a name, a base URL and a key that is optional.",
+            "caption": "A server of your own, in the settings of the web app.",
+            "width": 1140,
+            "height": 860
+          }
+        ],
+        "links": [
+          {
+            "label": "Run Keating yourself",
+            "href": "https://dev.keating.help"
           }
         ]
       },
       {
         "heading": "Ollama",
         "paragraphs": [
-          "Install Ollama for your operating system and start its app or service. If you run it manually, use ollama serve in a terminal and keep it running. In another terminal, download a model with tool support, such as qwen3:4b, then try it in Ollama before connecting Keating.",
-          "Choose Ollama in Add Provider. Its local Base URL is http://localhost:11434, without /v1. A standard local Ollama service does not require an API key. Keating's Ollama discovery only lists models that report tool support; a model working in Ollama alone does not guarantee it will appear in this list."
+          "Install Ollama and start it. Download a model that can use tools, such as qwen3:4b, and try it there first. Keating lists only models that can use tools. Ollama answers at http://localhost:11434 and needs no key."
         ],
         "code": "ollama pull qwen3:4b\nollama run qwen3:4b",
         "language": "sh",
         "links": [
           {
-            "label": "Ollama installation and server settings",
+            "label": "Installing Ollama",
             "href": "https://docs.ollama.com/faq"
           },
           {
-            "label": "Ollama qwen3:4b model details",
+            "label": "The model qwen3:4b",
             "href": "https://ollama.com/library/qwen3:4b"
           }
         ]
@@ -764,14 +948,13 @@
       {
         "heading": "llama.cpp",
         "paragraphs": [
-          "Install or build llama.cpp using its current server documentation, and download a GGUF model supported by that version. Start llama-server with the file you downloaded. Replace /path/to/model.gguf below with your actual file path; the alias gives it the model name tutor.",
-          "Choose llama.cpp in Add Provider. Its local Base URL is http://localhost:8080, without /v1. Save the provider and select the discovered tutor model. If the server uses authentication, enter its key in API Key (Optional)."
+          "Install llama.cpp, download a model in the GGUF format, and start llama-server with it. Put the path of your own file in place of the one below. The alias is the name Keating shows. It answers at http://localhost:8080."
         ],
         "code": "llama-server -m /path/to/model.gguf --alias tutor --host 127.0.0.1 --port 8080",
         "language": "sh",
         "links": [
           {
-            "label": "llama.cpp server installation and options",
+            "label": "The llama.cpp server",
             "href": "https://github.com/ggml-org/llama.cpp/tree/master/tools/server"
           }
         ]
@@ -779,36 +962,26 @@
       {
         "heading": "LiteLLM",
         "paragraphs": [
-          "If someone manages a LiteLLM gateway for you, ask for its HTTPS base address, access key, and model names. Choose AI Gateway in Add Provider, set Gateway Kind to LiteLLM, and enter those connection details. A gateway's location does not tell you whether its models run locally or in the cloud.",
-          "For a local example with uv installed, install LiteLLM's proxy package and start it with an Ollama model you have already downloaded. Keep Ollama running. The local LiteLLM Base URL is http://localhost:4000.",
-          "When a gateway routes to a cloud provider, configure that provider's credentials on the gateway and give Keating the gateway access key. The upstream provider's charges and data handling still apply."
+          "LiteLLM stands in front of other models and passes requests on. If somebody runs one for you, ask for its address, an access key and the names of its models. If you run it yourself, it can answer for a model in Ollama. It answers at http://localhost:4000.",
+          "When it passes requests to a company, that company's prices and rules still apply."
         ],
         "code": "uv tool install 'litellm[proxy]'\nlitellm --model ollama/qwen3:4b --host 127.0.0.1 --port 4000",
         "language": "sh",
         "links": [
           {
-            "label": "LiteLLM proxy setup",
+            "label": "Setting up LiteLLM",
             "href": "https://docs.litellm.ai/docs/proxy/quick_start"
           }
         ]
       },
       {
-        "heading": "When discovery or a response fails",
-        "screenshots": [
-          {
-            "src": "/assets/screenshots/surface-models.png",
-            "alt": "The earlier model picker reports that browser models are unavailable while still listing built-in cloud models.",
-            "caption": "Earlier tutorial capture: the WebGPU warning applies to models running inside the browser. It does not diagnose an Ollama, llama.cpp, or LiteLLM connection. No custom-server model is selected here; check your server and provider setup using the steps above.",
-            "width": 1440,
-            "height": 900
-          }
-        ],
+        "heading": "When no model appears",
         "bullets": [
-          "Check that the model server is running and can answer a prompt through its own interface. A saved address does not start the server or download a model.",
-          "Check the address from the environment making the connection. A hosted server cannot reach a service that exists only on your laptop's localhost. HTTP or private-target errors need a supported connection, not repeated retries.",
-          "Use the service's base address rather than its chat page or a full chat/completions URL. Keep /v1 off the Ollama and llama.cpp Base URL fields; Keating adds the paths it needs.",
-          "If discovery returns no models, check that a model is loaded and allowed for your access key. For Ollama, check tool support. Where automatic discovery is unavailable, My Models → Add Model lets you add the exact model ID and assign it to your custom provider.",
-          "Keep an authenticated HTTPS gateway's credentials in API Key (Optional). The current app handles its browser proxy automatically; there is no separate CORS proxy URL setting."
+          "Check that the server is running and answers in its own program.",
+          "This provider endpoint is not enabled on this host means that the Keating server refuses the address. Trying again does not help.",
+          "Use the server's base address, not its chat page. In the settings of the web app leave out /v1 for Ollama and llama.cpp. In models.json it belongs there.",
+          "If Ollama has the model and Keating does not show it, the model cannot use tools.",
+          "Under My models, Add model takes the exact name of a model that was not found by itself."
         ]
       }
     ]
@@ -816,55 +989,65 @@
   {
     "slug": "judgement-model",
     "title": "Set up a judgement model",
-    "description": "Choose who reviews your work: Jev through Not Organic, Jev with your own TypeSafe key, or a model on your device.",
+    "description": "Choose who checks your answers and the tutor's replies: a hosted model, your own key, or a model on your device.",
     "group": "Setup",
     "sections": [
       {
-        "heading": "What the judgement model does",
+        "heading": "What it does",
         "paragraphs": [
-          "The judgement model reviews your work separately from the tutor. Changing your chat model does not change the reviewer. Find it in Settings → Models and connections → Checking replies."
+          "The judgement model is a second model beside the tutor. It gives a second opinion on answers in your own words, reads the tutor's replies after they appear, and may add a correction or a source. It also decides how long the tutor thinks. Changing the tutor's model does not change it.",
+          "Find it in Settings → Models and connections → Checking replies."
         ]
       },
       {
-        "heading": "Jev through Not Organic (recommended)",
-        "bullets": [
-          "Choose Jev · Not Organic · Recommended in the picker.",
-          "Choose Connect Not Organic, or Authorize judgement access if your account is already connected.",
-          "Finish sign-in. Settings should show that judgement access is connected, then retry the review.",
-          "Hosted reviews send relevant work through Not Organic and may use account credit. If access is unavailable in your build, use your own key or a local model."
+        "heading": "Hosted Jev, through Not Organic",
+        "paragraphs": [
+          "This is what Keating uses unless you change it. It needs a Not Organic account: choose Connect Not Organic, or Authorize judgement access when you are signed in already.",
+          "Each check sends the recent conversation, your answers and the tutor's draft through Not Organic, and may use your credit."
         ],
         "links": [
           {
-            "label": "Jev by TypeSafe",
+            "label": "About Jev",
             "href": "https://typesafe.ai/"
-          },
-          {
-            "label": "Jev documentation",
-            "href": "https://docs.typesafe.ai/introduction"
           }
         ]
       },
       {
         "heading": "Jev with your own TypeSafe key",
         "paragraphs": [
-          "Choose Jev · your TypeSafe API key, enter your model ID (default jev-latest), paste your key and save it. TypeSafe bills you directly, and this option needs no Not Organic account or credit. The key stays on this device and is relayed through Keating only while a review runs."
+          "Choose Jev · your TypeSafe API key, paste the key and choose Save API key. TypeSafe bills you, and you need no Not Organic account. The key stays on this device, and passes through Keating's server only while a check runs."
+        ],
+        "links": [
+          {
+            "label": "The documentation of Jev",
+            "href": "https://docs.typesafe.ai/introduction"
+          }
+        ]
+      },
+      {
+        "heading": "Gemini Decision 1 with your own Google key",
+        "paragraphs": [
+          "Choose Gemini Decision 1 (Google API key), paste the key and choose Save Google key. The lesson and the draft replies then go straight to Google, and Google bills you."
         ]
       },
       {
         "heading": "On this device",
         "paragraphs": [
-          "In the desktop app, download MiniCPM5 2B from Offline tutor, then select it in the picker. Julia 1 is a small local decision model you can install from the same settings. Browser models currently support tutoring but not judgement scoring."
+          "In the desktop app you can use MiniCPM5 2B, once you have downloaded it as an offline tutor. Julia 1 is a small model made for decisions. It runs in the desktop app and in the browser: choose it and then Download Julia.",
+          "A model on your device does not mark answers by itself until you give it a calibration file that fits it. Until then, Keating uses its built-in checks."
         ]
       },
       {
-        "heading": "Other options",
-        "bullets": [
-          "Off keeps built-in checks only.",
-          "Advanced review options set request-token limits. Hosted Jev defaults to 64,000 and 32,000 tokens.",
-          "Calibration takes a verified calibration file. Installing a model does not calibrate it, so automatic grading waits for verified calibration."
-        ],
+        "heading": "Switch it off",
         "paragraphs": [
-          "Reviews can be unavailable or uncertain, and connecting a reviewer does not guarantee a draft passes."
+          "Off · built-in checks only sends nothing to a second model. Choices, blanks and orders are marked by their answers in any case. An answer in your own words is then marked by the tutor alone.",
+          "A check can fail or be unsure, whichever you choose. Read a mark together with the reason beside it."
+        ],
+        "links": [
+          {
+            "label": "Read quiz feedback",
+            "href": "/quizzes-and-practice/"
+          }
         ]
       }
     ]
