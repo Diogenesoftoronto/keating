@@ -91,6 +91,10 @@ describe("GitHub source", () => {
     const commits = await source.listCommits!(5);
     expect(commits[0]).toEqual({ sha: recording.sha, subject: "link to microgpt", author: "karpathy", date: "2026-08-03T04:04:01Z" });
     expect(commits.length).toBe(5);
+    // Of a commit that is known, only its history is asked for: visitors have sixty questions an hour.
+    const { fetch, requests } = recorded();
+    expect(await createGitHubSource({ owner: "karpathy", repo: "micrograd", ref: recording.sha }, { fetch }).listCommits!(5)).toEqual(commits);
+    expect(requests).toHaveLength(1);
   });
 
   test("a used-up quota says when it returns", async () => {

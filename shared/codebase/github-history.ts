@@ -25,9 +25,17 @@ export interface GitHubAskOptions {
 }
 
 export interface GitHubReply {
+  /** The parsed reply, or its text when a patch was asked for. */
   value: unknown;
   /** How many pages the whole list has. */
   pages: number;
+}
+
+export interface GitHubWant {
+  /** Ask for a commit or a comparison as a series of patches: the message and the changes of every commit in it. */
+  patch?: true;
+  /** Most bytes to take, for a reply that is known to be long. */
+  limit?: number;
 }
 
 /**
@@ -35,7 +43,7 @@ export interface GitHubReply {
  * Resolves with null when GitHub has nothing there, and rejects with a
  * `RepoSourceError` that says when to ask again once the limit is used up.
  */
-export type GitHubAsk = (path: string, signal?: AbortSignal) => Promise<GitHubReply | null>;
+export type GitHubAsk = (path: string, signal?: AbortSignal, want?: GitHubWant) => Promise<GitHubReply | null>;
 
 /** The error for a limit that is used up, from the headers that say when it returns; null for any other answer. */
 function usedUp({ status, headers }: FetchResponse, authenticated: boolean): RepoSourceError | null {
@@ -50,20 +58,21 @@ function usedUp({ status, headers }: FetchResponse, authenticated: boolean): Rep
 
 export function createGitHubAsk({ fetch: send = (url, init) => fetch(url, init), token }: GitHubAskOptions = {}): GitHubAsk {
   const key = token?.trim();
-  const signed: FetchLike = async (url, init) => {
-    const response = await send(url, { ...init, headers: { Accept: "application/vnd.github+json", ...(key ? { Authorization: `Bearer ${key}` } : {}) } });
+  const signed = (accept: string): FetchLike => async (url, init) => {
+    const response = await send(url, { ...init, headers: { Accept: accept, ...(key ? { Authorization: `Bearer ${key}` } : {}) } });
     const failure = usedUp(response, Boolean(key));
     if (failure) throw failure;
     return response;
   };
-  return async (path, signal) => {
-    const response = await ask(signed, `${API}/${path}`, { ...GITHUB, retries: RETRY_DELAYS_MS, ...(signal ? { signal } : {}) });
+  return async (path, signal, { patch, limit = MAX_REPLY_BYTES } = {}) => {
+    const response = await ask(signed(patch ? "application/vnd.github.patch" : "application/vnd.github+json"), `${API}/${path}`, { ...GITHUB, retries: RETRY_DELAYS_MS, ...(signal ? { signal } : {}) });
     const { status } = response;
     if (status === 404 || status === 410 || status === 422) return null;
     if (status === 401) throw new RepoSourceError({ code: "forbidden" }, "GitHub did not accept the access token.");
     if (status === 403 || status === 451) throw new RepoSourceError({ code: "forbidden" }, "GitHub does not allow reading this.");
     if (!response.ok) throw new RepoSourceError({ code: "network", status }, `GitHub answered with an unexpected status (${status}).`);
-    const body = new TextDecoder().decode(await readBytes(response, { ...GITHUB, limit: MAX_REPLY_BYTES, ...(signal ? { signal } : {}) }));
+    const body = new TextDecoder().decode(await readBytes(response, { ...GITHUB, limit, ...(signal ? { signal } : {}) }));
+    if (patch) return { value: body, pages: 1 };
     try { return { value: JSON.parse(body) as unknown, pages: pagesIn(response.headers.get("link")) }; } catch { throw notUnderstood("a reply"); }
   };
 }

@@ -49,11 +49,16 @@ describe("Tangled source", () => {
     expect(asked.every((url) => url.startsWith(API))).toBe(true);
   });
 
-  test("a repository opened before is found by its own DID, and one of its files costs one request", async () => {
+  test("a repository opened before is found by its own DID, and one of its files or its history costs one request", async () => {
     const { source, asked } = open({ [commits(SHA)]: commit(SHA) }, { ...byId, owner: "an.old-name.example.net", repo: "before" });
     expect(await source.readText("LICENSE")).toContain("MIT License");
     expect(asked).toEqual([`${API}/org.tangled.temp.git.getBlob?repo=${q(ARGS)}&ref=${SHA}&path=LICENSE`]);
+    expect(await source.listCommits!(5)).toHaveLength(5);
+    expect(asked.slice(1)).toEqual([commits(SHA, 5)]);
     expect(await source.describe()).toMatchObject({ id: ARGS, owner: "bomb.sh", name: "args" });
+    const folder = open({ [`${commits(SHA, 3)}&path=src`]: { json: { commits: [] } } }, { ...byId, subpath: "src" });
+    expect(await folder.source.listCommits!(3)).toEqual([]);
+    expect(folder.asked).toEqual([`${commits(SHA, 3)}&path=src`]);
   });
 
   test("an account whose handle does not resolve is shown by its DID", async () => {

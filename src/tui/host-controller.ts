@@ -1,8 +1,10 @@
 import { createHash, randomUUID } from "node:crypto";
 import { toolResultCard } from "../core/cards.js";
 import type { KeatingPiModel } from "../runtime/pty-rpc-client.js";
+import { actionCelebration, gradedQuizCelebration, type Celebration } from "./celebration.js";
 import {
   messageText,
+  NO_MODEL,
   sanitizeDiagnostic,
   transcriptEntriesFromMessages,
   type TranscriptEntry,
@@ -55,6 +57,8 @@ export interface HostSurface {
   setTitle(title: string): void;
   /** Present the active canonical document and its keyboard-addressable controls. */
   setUiDocument(document: UiDocument | null, controls: readonly UiDocumentControl[]): void;
+  /** The learner has got something done. The transcript says so too, so a host may leave this out. */
+  celebrate?(earned: Celebration): void;
   /** Resolve with the chosen option string, or undefined when cancelled. */
   presentSelect(title: string, options: string[]): Promise<string | undefined>;
   /** Resolve with the decision, or undefined when cancelled. */
@@ -119,6 +123,16 @@ export interface HostClientLike {
   getForkMessages?(): Promise<Array<{ entryId: string; text: string }>>;
   fork?(entryId: string): Promise<{ text: string; cancelled: boolean }>;
   abort?(): Promise<void>;
+}
+
+/** The part of Pi's session state the header shows. */
+interface PiSessionState {
+  model?: { provider?: string; id?: string };
+  thinkingLevel?: string;
+  sessionName?: string;
+  sessionId?: string;
+  sessionFile?: string;
+  isStreaming?: boolean;
 }
 
 interface UiRequestEvent {
@@ -202,7 +216,7 @@ export class HostController {
   private async reloadSession(clearDocument: boolean): Promise<void> {
     const [messages, state] = await Promise.allSettled([
       this.client.getMessages?.() ?? Promise.resolve([]),
-      this.client.getState?.() ?? Promise.resolve(undefined),
+      this.readSessionState(),
     ]);
     this.surface.setStreaming(null);
     if (clearDocument) this.clearActiveDocument();
@@ -235,8 +249,8 @@ export class HostController {
     } else {
       this.appendError("Session history unavailable", messages.reason);
     }
-    if (state.status === "fulfilled" && state.value) this.applySessionState(state.value);
-    else if (state.status === "rejected") this.appendError("Session state unavailable", state.reason);
+    if (state.status === "fulfilled") this.applySessionState(state.value);
+    else this.appendError("Session state unavailable", state.reason);
   }
 
   private clearActiveDocument(): void {
@@ -259,18 +273,30 @@ export class HostController {
     this.append("error", title, sanitizeDiagnostic(error) || "No diagnostic was provided.");
   }
 
-  private applySessionState(raw: unknown): void {
-    const state = raw as {
-      model?: { provider?: string; id?: string };
-      thinkingLevel?: string;
-      sessionName?: string;
-      sessionId?: string;
-      sessionFile?: string;
-      isStreaming?: boolean;
-    };
+  private celebrate(earned: Celebration | null): void {
+    if (earned) this.surface.celebrate?.(earned);
+  }
+
+  /**
+   * What Pi says about the session. It names the model it was started with even
+   * when no provider is connected for it; such a model cannot answer, and is
+   * left out.
+   */
+  private async readSessionState(): Promise<PiSessionState | undefined> {
+    const [reported, models] = await Promise.all([
+      this.client.getState?.(),
+      this.client.getAvailableModels?.().catch(() => undefined),
+    ]);
+    const state = reported as PiSessionState | undefined;
+    if (!state || !models || models.some(({ provider }) => provider === state.model?.provider)) return state;
+    return { ...state, model: undefined };
+  }
+
+  private applySessionState(state: PiSessionState | undefined): void {
+    if (!state) return;
     const provider = state.model?.provider;
     const modelId = state.model?.id;
-    const model = [provider, modelId].filter(Boolean).join("/") || "model unavailable";
+    const model = [provider, modelId].filter(Boolean).join("/") || NO_MODEL;
     const sessionFileName = state.sessionFile?.split(/[\\/]/).at(-1)?.replace(/\.jsonl$/, "");
     this.currentSessionPath = state.sessionFile;
     this.surface.setHeaderState({
@@ -337,7 +363,7 @@ export class HostController {
       this.clearActiveDocument();
       this.surface.setHeaderState({ session: "new session", busy: false });
       this.append("notice", "Fresh session", "Ready for a new learning goal.");
-      if (this.client.getState) this.applySessionState(await this.client.getState());
+      this.applySessionState(await this.readSessionState());
     } catch (error) {
       this.appendError("Could not start a new session", error);
     }
@@ -377,7 +403,7 @@ export class HostController {
     }
     try {
       await this.client.setSessionName(nextName);
-      if (this.client.getState) this.applySessionState(await this.client.getState());
+      this.applySessionState(await this.readSessionState());
       this.append("notice", "Session renamed", nextName);
       return true;
     } catch (error) {
@@ -504,6 +530,7 @@ export class HostController {
           this.append("error", `${toolName} failed`, MISSING_TOOL_RESULT_MESSAGE);
           return;
         }
+        this.celebrate(gradedQuizCelebration(toolName, result));
         if (carriesUiDocument(toolName, result)) {
           const adapted = adaptToolResultToUiDocument(toolName, result);
           if (adapted.ok) {
@@ -598,6 +625,7 @@ export class HostController {
       // A delayed response must not replace a newly selected session/document.
       if (this.activeDocument !== document) return;
       this.applyUiActionResult(action, result);
+      if (result.status === "completed") this.celebrate(actionCelebration(action, document));
     } catch (error) {
       if (this.activeDocument !== document) return;
       this.lastUndeliveredAction = action;

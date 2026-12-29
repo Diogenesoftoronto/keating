@@ -7,6 +7,7 @@ import {
   improveHistory,
   promptEvalArtifact
 } from "../../../core/project.js";
+import { promptEvolutionSummary } from "../../../core/prompt-evolution.js";
 import { keatingToolMaker, getCwd, pick } from "./shared.js";
 
 export const selfEvolutionTools = [
@@ -37,7 +38,7 @@ export const selfEvolutionTools = [
       const topic = (params.topic as string) || undefined;
       const artifact = await evolvePolicyArtifact(getCwd(), topic, "pi");
       return {
-        content: [{ type: "text", text: `[artifact://evolution]\nUnvalidated proposals saved. Descriptive baseline: ${artifact.bestScore.toFixed(2)}. Active teaching revision unchanged.\nProposals: ${relative(getCwd(), artifact.policyPath)}` }],
+        content: [{ type: "text", text: `[artifact://evolution]\nUnvalidated proposals saved. Descriptive baseline: ${artifact.baselineScore.toFixed(2)}. Active teaching revision unchanged.\nProposals: ${relative(getCwd(), artifact.proposalPath)}` }],
         details: artifact
       };
     }
@@ -63,13 +64,13 @@ export const selfEvolutionTools = [
   keatingToolMaker(
     "prompt_evolve",
     "prompt_evolve",
-    "Iteratively evolve a teaching prompt template using PROSPER-style pairwise selection. Runs 4 iterations of candidate generation and evaluation.",
+    "Propose a revised teaching prompt template. Compares 4 candidates by PROSPER-style pairwise selection and saves the winner only if it scores above the prompt it started from. The source prompt stays as it is.",
     { name: { type: "string", description: "Name of the prompt template to evolve (defaults to 'learn')" } },
     async (params) => {
       const promptName = (params.name as string) || "learn";
       const artifact = await evolvePromptArtifact(getCwd(), promptName, "pi");
       return {
-        content: [{ type: "text", text: `Prompt "${promptName}" evolved to ${artifact.bestScore.toFixed(2)}\n${relative(getCwd(), artifact.reportPath)}` }],
+        content: [{ type: "text", text: `${promptEvolutionSummary(getCwd(), promptName, artifact)}\n${relative(getCwd(), artifact.reportPath)}` }],
         details: artifact
       };
     }

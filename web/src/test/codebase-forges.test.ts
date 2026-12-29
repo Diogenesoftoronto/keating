@@ -259,6 +259,7 @@ describe("asking for one change", () => {
 		expect(problem("acme/serve", GITHUB)).toBe("That link is not to a commit or a pull request.");
 		expect(problem(RID, RADICLE)).toBe("That link is not to a commit or a patch.");
 		expect(problem("12", RADICLE)).not.toBeUndefined();
+		expect(problem(PATCH.slice(0, 7), RADICLE)).toBe(`Radicle needs the whole id of a patch, and ${PATCH.slice(0, 7)} is only the start of one. Copy it, or the link, from the page of the patch.`);
 		expect(problem("", GITHUB)).not.toBeUndefined();
 	});
 });
@@ -280,6 +281,8 @@ describe("what went wrong", () => {
 		const knot = failure({ code: "network", status: null, host: "knot.example.org" }, "The knot knot.example.org did not answer.", "tangled.org/bomb.sh/args");
 		expect(knot).toMatchObject({ title: "The knot knot.example.org did not answer", retry: true });
 		expect(knot.message).toContain("servers called knots");
+		const itself = failure({ code: "network", status: null, host: "api.tangled.org" }, "Tangled did not answer.", "tangled.org/bomb.sh/args");
+		expect(itself).toEqual({ title: "Tangled did not answer", message: "Check your connection and try again in a while. Repositories you have opened before work offline.", retry: true });
 		const seed = failure({ code: "network", status: 502, host: "seed.example.org" }, "The Radicle seed seed.example.org answered with an error (502).", RID);
 		expect(seed).toMatchObject({ title: "The Radicle seed seed.example.org answered with an error (502)", retry: true });
 		expect(seed.message).toContain("servers called seeds");

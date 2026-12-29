@@ -14,11 +14,12 @@ import type { HostContext } from "../context.js";
 
 export type ComposerHintDeps = Pick<HostContext, "dialogs" | "state" | "view">;
 
-/** Commands the composer recognises: local ones, `/models`, then whatever Pi advertises. */
+/** Commands the composer recognises: local ones, `/models` and `/login`, then whatever Pi advertises. */
 export function composerCommands(piCommands: readonly ComposerCommand[]): ComposerCommand[] {
   return [
     ...TUI_COMMANDS.map((command) => ({ name: command.id, description: command.description })),
-    { name: "models", description: "Search and select an authenticated Pi model" },
+    { name: "models", description: "Choose which model answers" },
+    { name: "login", description: "Connect or repair a provider" },
     ...piCommands,
   ];
 }
@@ -29,15 +30,16 @@ export function composerHint(text: string, piCommands: readonly ComposerCommand[
   const parsed = parseComposerInput(text, commands);
   const activeReference = activeComposerFileReference(text);
   if (parsed.mode === "command" && !parsed.commandArgument) {
-    const suggestions = commandSuggestions(parsed.commandName ?? "", commands);
-    return suggestions.length > 0
-      ? `${suggestions.slice(0, 5).map((suggestion) => `/${suggestion.name}`).join("  ·  ")}  ·  Enter sends`
-      : "Unknown / command will be passed to Pi · Ctrl+P opens local commands";
+    const name = parsed.commandName;
+    const [best, ...others] = commandSuggestions(name ?? "", commands, 5).map((suggestion) => `/${suggestion.name.replace(/^\//, "")}`);
+    if (!best) return "No command by that name; Pi gets it as you typed it · ^P commands";
+    if (!name) return [best, ...others, "^P commands"].join(" · ");
+    return [best === `/${name}` ? `↵ run ${best}` : `tab ${best}`, ...others].join(" · ");
   }
-  if (parsed.mode === "shell") return "Shell mode · Enter runs exactly what follows ! · Ctrl+X stops an active response";
+  if (parsed.mode === "shell") return "Shell mode · ↵ run what follows the ! · ^X stop it";
   if (activeReference || parsed.fileReferences.length > 0) {
-    const reference = activeReference ? `@${activeReference.query}` : parsed.fileReferences.at(-1)?.token;
-    return `${reference || "File reference"} recognized · Enter attaches contents · Tab browses project files`;
+    const reference = activeReference ? `@${activeReference.query}` : parsed.fileReferences.at(-1)!.token;
+    return `${activeReference?.query === "" ? "@ names a project file" : `${reference} goes along with the question`} · tab browse files · ↵ ask`;
   }
   return null;
 }

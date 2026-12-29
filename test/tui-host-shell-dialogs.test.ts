@@ -1,285 +1,482 @@
 import { describe, expect, test } from "bun:test";
+import { TextRenderable } from "@opentui/core";
 import { createTestRenderer } from "@opentui/core/testing";
-import { createTuiDialogs } from "../src/tui/host/dialogs.js";
+import { createTuiDialogs, type SelectPresentationOptions } from "../src/tui/host/dialogs.js";
 import { applyKeySuppression, applyTuiEffects, type TuiEffectHandlers } from "../src/tui/host/effects.js";
 import type { TuiFocusArea, TuiInteractionEffect } from "../src/tui/host/interaction.js";
-import { createTuiShell, currentSidebarWidth, terminalCanShowSidebar } from "../src/tui/host/shell.js";
-import { createTuiTheme, openTuiColor } from "../src/tui/host/theme.js";
+import { createTuiShell } from "../src/tui/host/shell.js";
+import { ASCII_BORDER_CHARS, createTuiTheme } from "../src/tui/host/theme.js";
 import { applyVimEdit, type VimEditableInput } from "../src/tui/host/vim-edit.js";
-import { createTuiPresentationProfile } from "../src/tui/terminal-profile.js";
+import { MotionScheduler } from "../src/tui/motion/scheduler.js";
+import { createTuiPresentationProfile, type TuiPresentationProfile } from "../src/tui/terminal-profile.js";
+import { HandClock } from "./tui-hand-clock.js";
 
 const profile = createTuiPresentationProfile({ NO_COLOR: "1", TERM: "xterm" });
+const still = () => new MotionScheduler({ moving: false });
 
-async function mountShell() {
-  const setup = await createTestRenderer({ width: 100, height: 30, exitOnCtrlC: false });
-  const theme = createTuiTheme(profile);
-  const parts = await createTuiShell(setup.renderer, theme);
-  return { setup, theme, parts };
+async function mountShell(size = { width: 100, height: 30 }, motion = still(), presentation = profile) {
+  const setup = await createTestRenderer({ ...size, exitOnCtrlC: false });
+  const theme = createTuiTheme(presentation);
+  const parts = createTuiShell(setup.renderer, theme, motion);
+  return { setup, theme, motion, parts };
 }
 
 describe("createTuiShell", () => {
-  test("mounts the shell and exposes the composer and status line", async () => {
+  test("mounts the shell with nothing but the page on the desk", async () => {
     const { setup, parts } = await mountShell();
     try {
-      expect(setup.renderer.root.getChildren().map((child) => child.id)).toContain("keating-open-tui");
-      expect(parts.shell.id).toBe("keating-open-tui");
-      expect(parts.input.id).toBe("keating-open-tui-input");
-      expect(parts.onboarding.visible).toBe(false);
-      expect(parts.indicator.visible).toBe(false);
-      expect(parts.scroll.content.getChildren().map((child) => child.id)).toContain("keating-open-tui-transcript");
+      expect(setup.renderer.root.getChildren().map((child) => child.id)).toEqual(["keating-open-tui"]);
+      expect(parts.shell.getChildren()).toEqual([parts.desk]);
+      expect(parts.desk.getChildren()).toEqual([parts.page]);
+      expect(parts.tour.root.visible).toBe(false);
+      expect(parts.workspace.visible).toBe(false);
+      expect(parts.signal.activity).toBeNull();
+      expect(parts.scroll.content.getChildren()).toEqual([parts.transcript]);
     } finally {
       setup.renderer.destroy();
     }
   });
 
-  test("lays out header, splash, workspace, composer and status in order", async () => {
+  test("lays out header, tour, home, workspace, composer and status in order, and celebrations over them", async () => {
     const { setup, parts } = await mountShell();
     try {
-      const ids = parts.shell.getChildren().map((child) => child.id);
-      expect(ids).toEqual([
+      expect(parts.page.getChildren().map((child) => child.id)).toEqual([
         "keating-open-tui-header",
         "keating-open-tui-onboarding",
-        "keating-open-tui-splash",
+        "keating-open-tui-home",
         "keating-open-tui-workspace",
-        "keating-open-tui-indicator",
-        "keating-open-tui-input-frame",
+        "keating-open-tui-composer",
         "keating-open-tui-status",
+        "keating-open-tui-celebration",
       ]);
+      // Until something is earned there is nothing over the page, and it takes no room.
+      expect(parts.celebration.visible).toBe(false);
+      await setup.renderOnce();
+      expect(parts.status.y).toBe(29);
     } finally {
       setup.renderer.destroy();
     }
-  });
-});
-
-describe("sidebar sizing", () => {
-  test("widths step with terminal width and the panel needs 88x22", () => {
-    expect(currentSidebarWidth(80)).toBe(24);
-    expect(currentSidebarWidth(112)).toBe(30);
-    expect(currentSidebarWidth(140)).toBe(34);
-    expect(terminalCanShowSidebar(88, 22)).toBe(true);
-    expect(terminalCanShowSidebar(87, 22)).toBe(false);
-    expect(terminalCanShowSidebar(88, 21)).toBe(false);
   });
 });
 
 describe("theme", () => {
-  test("monochrome terminals fall back to default colours and ASCII glyph rules follow the profile", () => {
+  test("without colour, weight tells the roles apart", () => {
     const theme = createTuiTheme(profile);
     expect(profile.design.colorMode).toBe("none");
-    expect(theme.configuredSurfaceColor).toBeUndefined();
-    expect(String(openTuiColor(profile, "text"))).toBe(String(theme.textColor));
-    expect(theme.surfaceColor).toBeDefined();
-    expect(String(theme.sidebarSurfaceColor)).toBe(String(theme.surfaceColor));
+    expect(theme.type("accent").attributes).not.toBe(theme.type("text").attributes);
+    expect(theme.type("muted").attributes).not.toBe(theme.type("text").attributes);
+    expect(String(theme.ink("accent"))).toBe(String(theme.ink("text")));
   });
 
-  test("ASCII glyph mode installs plain border characters", () => {
+  test("frames are rounded, and plain characters where the terminal has no others", () => {
     const ascii = createTuiPresentationProfile({ NO_COLOR: "1", TERM: "linux", LANG: "C", LC_ALL: "C" });
-    const theme = createTuiTheme(ascii);
-    expect(Boolean(theme.customBorderChars)).toBe(ascii.design.glyphMode === "ascii");
+    expect(createTuiTheme(profile).frame).toEqual({ borderStyle: "rounded" });
+    expect(ascii.design.glyphMode).toBe("ascii");
+    expect(createTuiTheme(ascii).frame.customBorderChars).toEqual(ASCII_BORDER_CHARS);
   });
 });
 
 describe("createTuiDialogs", () => {
-  async function mountDialogs(initialFocus: TuiFocusArea = "composer") {
-    const { setup, theme, parts } = await mountShell();
-    let focusArea: TuiFocusArea = initialFocus;
+  async function mountDialogs({ focus = "composer", panel = 0, size, motion, presentation }: {
+    focus?: TuiFocusArea; panel?: number; size?: { width: number; height: number }; motion?: MotionScheduler; presentation?: TuiPresentationProfile;
+  } = {}) {
+    const { setup, theme, motion: scheduler, parts } = await mountShell(size, motion, presentation);
     const focusLog: TuiFocusArea[] = [];
+    let panelWidth = panel;
     let opens = 0;
     let closes = 0;
-    let sidebarVisible = false;
+    const status = { content: "" };
     const dialogs = createTuiDialogs({
       renderer: setup.renderer,
       theme,
+      motion: scheduler,
       shell: parts.shell,
+      desk: () => ({ left: panelWidth, width: setup.renderer.terminalWidth - panelWidth, height: setup.renderer.terminalHeight }),
       input: parts.input,
-      status: parts.status,
-      getFocusArea: () => focusArea,
-      setFocusArea: (area) => { focusArea = area; focusLog.push(area); },
-      isSidebarVisible: () => sidebarVisible,
+      status,
+      getFocusArea: () => focus,
+      setFocusArea: (area) => { focusLog.push(area); },
       onOpen: () => { opens += 1; },
       onClose: () => { closes += 1; },
     });
     return {
-      setup, parts, dialogs, focusLog,
+      setup, parts, dialogs, focusLog, status,
       counts: () => ({ opens, closes }),
-      setSidebarVisible: (visible: boolean) => { sidebarVisible = visible; },
+      setPanelWidth: (width: number) => { panelWidth = width; },
+      open: () => parts.shell.getChildren().length - 1,
+      screen: async () => { await setup.renderOnce(); return setup.captureCharFrame(); },
+      press: async (key: Parameters<typeof setup.mockInput.pressKey>[0]) => { setup.mockInput.pressKey(key); await setup.flush(); },
     };
   }
-
-  test("a select dialog opens, cancels to undefined, tears down, and returns focus", async () => {
-    const { setup, parts, dialogs, focusLog, counts } = await mountDialogs("transcript");
+  type Mounted = Awaited<ReturnType<typeof mountDialogs>>;
+  const using = async (options: Parameters<typeof mountDialogs>[0], run: (mounted: Mounted) => Promise<void>) => {
+    const mounted = await mountDialogs(options);
     try {
-      const before = parts.shell.getChildren().length;
-      const pending = dialogs.presentSelect("Pick", ["alpha", "beta"]);
-      expect(dialogs.isOpen()).toBe(true);
-      expect(parts.shell.getChildren().length).toBe(before + 1);
-      expect(counts()).toEqual({ opens: 1, closes: 0 });
-      dialogs.cancel();
-      expect(await pending).toBeUndefined();
-      expect(dialogs.isOpen()).toBe(false);
-      expect(parts.shell.getChildren().length).toBe(before);
-      expect(focusLog).toEqual(["transcript"]);
-      expect(counts()).toEqual({ opens: 1, closes: 1 });
+      await run(mounted);
     } finally {
-      setup.renderer.destroy();
+      mounted.setup.renderer.destroy();
     }
-  });
+  };
+  const NINE = Array.from({ length: 9 }, (_, index) => `option ${index + 1}`);
 
-  test("a hidden sidebar is never the return focus", async () => {
-    const { setup, dialogs, focusLog, setSidebarVisible } = await mountDialogs("sidebar");
-    try {
-      setSidebarVisible(false);
-      const pending = dialogs.presentSelect("Pick", ["alpha"]);
-      dialogs.cancel();
-      await pending;
-      expect(focusLog).toEqual(["composer"]);
-    } finally {
-      setup.renderer.destroy();
-    }
-  });
+  test("a select dialog opens, cancels to undefined, tears down, and returns focus", () => using({ focus: "transcript" }, async ({ dialogs, open, counts, focusLog }) => {
+    const pending = dialogs.presentSelect("Pick", ["alpha", "beta"]);
+    expect(dialogs.isOpen()).toBe(true);
+    expect(open()).toBe(1);
+    expect(counts()).toEqual({ opens: 1, closes: 0 });
+    dialogs.cancel();
+    expect(await pending).toBeUndefined();
+    expect(dialogs.isOpen()).toBe(false);
+    expect(open()).toBe(0);
+    expect(focusLog).toEqual(["transcript"]);
+    expect(counts()).toEqual({ opens: 1, closes: 1 });
+  }));
 
-  test("a visible sidebar is restored", async () => {
-    const { setup, dialogs, focusLog, setSidebarVisible } = await mountDialogs("sidebar");
-    try {
-      setSidebarVisible(true);
-      const pending = dialogs.presentSelect("Pick", ["alpha"]);
-      dialogs.cancel();
-      await pending;
-      expect(focusLog).toEqual(["sidebar"]);
-    } finally {
-      setup.renderer.destroy();
-    }
-  });
+  test("the side panel gets the keyboard back only while it is still there", () => using({ focus: "sidebar", panel: 24 }, async ({ dialogs, focusLog, setPanelWidth }) => {
+    const stays = dialogs.presentSelect("Pick", ["alpha"]);
+    dialogs.cancel();
+    await stays;
+    const closed = dialogs.presentSelect("Pick", ["alpha"]);
+    setPanelWidth(0);
+    dialogs.cancel();
+    await closed;
+    expect(focusLog).toEqual(["sidebar", "composer"]);
+  }));
 
-  test("an already-aborted signal resolves immediately and closes once", async () => {
-    const { setup, parts, dialogs, counts } = await mountDialogs();
-    try {
-      const before = parts.shell.getChildren().length;
-      const controller = new AbortController();
-      controller.abort();
-      expect(await dialogs.presentSelect("Pick", ["alpha"], { signal: controller.signal })).toBeUndefined();
-      expect(dialogs.isOpen()).toBe(false);
-      expect(parts.shell.getChildren().length).toBe(before);
-      expect(counts().closes).toBe(1);
-    } finally {
-      setup.renderer.destroy();
-    }
-  });
+  test("beside an open side panel a dialog keeps to the page, dims the panel with it, and closes when the panel is clicked", () => using({
+    panel: 24, presentation: createTuiPresentationProfile({ TERM: "xterm-256color", COLORTERM: "truecolor", KEATING_THEME: "dark" }),
+  }, async ({ setup, parts, dialogs, screen }) => {
+    parts.shell.add(new TextRenderable(setup.renderer, { content: "Sessions", fg: "#ffffff", width: 24, height: "100%", flexShrink: 0, zIndex: 1 }), 0);
+    const brightness = () => setup.renderer.currentRenderBuffer.buffers.fg[1]!;
+    expect(await screen()).toStartWith("Sessions");
+    expect(brightness()).toBe(255);
+    const pending = dialogs.presentSelect("Pick", ["alpha", "beta"]);
+    const lines = (await screen()).split("\n");
+    const edges = lines.find((line) => line.includes("Pick"))!;
+    // 76 columns are left beside the panel; the frame stands in the middle of them.
+    expect([edges.indexOf("╭") - 24, 100 - edges.indexOf("╮") - 1]).toEqual([16, 16]);
+    expect(brightness()).toBeLessThan(128);
+    await setup.mockMouse.click(3, 10);
+    expect(await pending).toBeUndefined();
+  }));
 
-  test("aborting while open closes the dialog", async () => {
-    const { setup, dialogs } = await mountDialogs();
-    try {
-      const controller = new AbortController();
-      const pending = dialogs.presentSelect("Pick", ["alpha"], { signal: controller.signal });
-      expect(dialogs.isOpen()).toBe(true);
-      controller.abort();
-      expect(await pending).toBeUndefined();
-      expect(dialogs.isOpen()).toBe(false);
-    } finally {
-      setup.renderer.destroy();
-    }
-  });
+  test("an already-aborted signal resolves at once and never shows a dialog", () => using({}, async ({ dialogs, open, counts }) => {
+    expect(await dialogs.presentSelect("Pick", ["alpha"], { signal: AbortSignal.abort() })).toBeUndefined();
+    expect(open()).toBe(0);
+    expect(counts()).toEqual({ opens: 0, closes: 0 });
+  }));
 
-  test("a select dialog resolves with the chosen option on Enter", async () => {
-    const { setup, dialogs } = await mountDialogs();
-    try {
-      const pending = dialogs.presentSelect("Pick", ["alpha", "beta"], { initialFocus: "list" });
-      setup.mockInput.pressEnter();
-      await setup.flush();
-      expect(await pending).toBe("alpha");
-    } finally {
-      setup.renderer.destroy();
-    }
-  });
+  test("aborting while open closes the dialog", () => using({}, async ({ dialogs }) => {
+    const controller = new AbortController();
+    const pending = dialogs.presentSelect("Pick", ["alpha"], { signal: controller.signal });
+    expect(dialogs.isOpen()).toBe(true);
+    controller.abort();
+    expect(await pending).toBeUndefined();
+    expect(dialogs.isOpen()).toBe(false);
+  }));
 
-  test("a message dialog is scrollable; a plain one is not", async () => {
-    const { setup, dialogs } = await mountDialogs();
-    try {
-      const plain = dialogs.presentSelect("Pick", ["alpha"]);
-      expect(dialogs.scroll(1)).toBe(false);
-      dialogs.cancel();
-      await plain;
-      const withMessage = dialogs.presentSelect("Confirm", ["Yes", "No"], { message: "Long body" });
-      expect(dialogs.scroll(1)).toBe(true);
-      dialogs.cancel();
-      await withMessage;
-    } finally {
-      setup.renderer.destroy();
-    }
-  });
+  test("Enter chooses the marked row, which can be another than the first", () => using({}, async ({ dialogs, press }) => {
+    const first = dialogs.presentSelect("Pick", ["alpha", "beta"]);
+    await press("RETURN");
+    expect(await first).toBe("alpha");
+    const second = dialogs.presentSelect("Pick", ["alpha", "beta"], { selected: "beta" });
+    await press("RETURN");
+    expect(await second).toBe("beta");
+  }));
 
-  test("the filter field holds focus by default; list focus can be requested", async () => {
-    const { setup, dialogs } = await mountDialogs();
-    try {
-      const filtered = dialogs.presentSelect("Pick", ["alpha"]);
-      expect(dialogs.searchFocused()).toBe(true);
+  test("shows an option as its row and resolves with the option itself", () => using({}, async ({ dialogs, screen, press }) => {
+    const rows = new Map([["/sessions/1.jsonl", { label: "Limits, revisited", detail: "12 messages", hint: "2h", current: true }]]);
+    const pending = dialogs.presentSelect("Sessions · this project", ["/sessions/1.jsonl"], { rows });
+    const frame = await screen();
+    expect(frame).toContain(" Sessions ");
+    expect(frame).toContain("This project");
+    expect(frame).toMatch(/Limits, revisited {2}12 messages +2h/);
+    expect(frame).not.toContain("jsonl");
+    await press("RETURN");
+    expect(await pending).toBe("/sessions/1.jsonl");
+  }));
+
+  test("a short list answers to its numbers and to initials nobody else has", () => using({}, async ({ dialogs, press }) => {
+    const rated = dialogs.presentSelect("Rate", ["0 · Again", "1 · Hard", "2 · Good", "Cancel"]);
+    await press("2");
+    expect(await rated).toBe("2 · Good");
+    const confirmed = dialogs.presentSelect("Sure?", ["Yes", "No"]);
+    await press("n");
+    expect(await confirmed).toBe("No");
+    const ambiguous = dialogs.presentSelect("Pick", ["alpha", "avocado", "kiwi"]);
+    await press("a");
+    await press("k");
+    expect(dialogs.isOpen()).toBe(true);
+    dialogs.cancel();
+    expect(await ambiguous).toBeUndefined();
+  }));
+
+  test("a long list opens on its filter, a short one on its rows, and either can be asked for", () => using({}, async ({ dialogs }) => {
+    const cases: Array<[string[], SelectPresentationOptions, boolean]> = [
+      [NINE, {}, true],
+      [["alpha", "beta"], {}, false],
+      [NINE, { initialFocus: "list" }, false],
+      [["alpha", "beta"], { initialFocus: "filter" }, true],
+    ];
+    for (const [options, presentation, expected] of cases) {
+      const pending = dialogs.presentSelect("Pick", options, presentation);
+      expect(dialogs.searchFocused()).toBe(expected);
       dialogs.focusNext();
       expect(dialogs.searchFocused()).toBe(false);
       dialogs.focusPrevious();
-      expect(dialogs.searchFocused()).toBe(true);
-      dialogs.cancel();
-      await filtered;
-      const listed = dialogs.presentSelect("Pick", ["alpha"], { initialFocus: "list" });
-      expect(dialogs.searchFocused()).toBe(false);
-      dialogs.cancel();
-      await listed;
-    } finally {
-      setup.renderer.destroy();
-    }
-  });
-
-  test("a text dialog preserves its draft in the composer on cancel", async () => {
-    const { setup, parts, dialogs } = await mountDialogs();
-    try {
-      const pending = dialogs.presentTextInput("Edit", "my draft");
-      dialogs.cancel();
-      expect(await pending).toBeUndefined();
-      expect(parts.input.value).toBe("my draft");
-      expect(parts.status.plainText).toContain("Draft preserved");
-    } finally {
-      setup.renderer.destroy();
-    }
-  });
-
-  test("a text dialog leaves the composer alone when preserving is disabled", async () => {
-    const { setup, parts, dialogs } = await mountDialogs();
-    try {
-      const pending = dialogs.presentTextInput("Secret", "hunter2", undefined, { secret: true, preserveOnCancel: false });
+      expect(dialogs.searchFocused()).toBe(expected);
       dialogs.cancel();
       await pending;
-      expect(parts.input.value).toBe("");
-    } finally {
-      setup.renderer.destroy();
     }
-  });
+  }));
 
-  test("a text dialog submits its value on Enter", async () => {
-    const { setup, dialogs } = await mountDialogs();
-    try {
-      const pending = dialogs.presentTextInput("Name", "ada");
-      setup.mockInput.pressEnter();
-      await setup.flush();
-      expect(await pending).toBe("ada");
-      expect(dialogs.isOpen()).toBe(false);
-    } finally {
-      setup.renderer.destroy();
-    }
-  });
+  test("typing narrows the list, the arrows move through what is left, and Enter chooses", () => using({}, async ({ setup, dialogs, screen, press }) => {
+    const pending = dialogs.presentSelect("Pick", NINE.map((option, index) => (index % 2 ? `${option} even` : option)));
+    await setup.mockInput.typeText("even");
+    await setup.flush();
+    const frame = await screen();
+    expect(frame).toContain("4 of 9");
+    expect(frame).toContain("option 2 even");
+    expect(frame).not.toContain("option 3");
+    dialogs.move(1);
+    await press("RETURN");
+    expect(await pending).toBe("option 4 even");
+  }));
 
-  test("repeated dialogs do not leak renderables", async () => {
-    const { setup, parts, dialogs } = await mountDialogs();
-    try {
-      const before = parts.shell.getChildren().length;
-      for (let i = 0; i < 5; i += 1) {
-        const pending = dialogs.presentSelect("Pick", ["alpha"]);
+  test("a narrowed list closes ranks but still says where each row came from", () => using({}, async ({ setup, dialogs, screen }) => {
+    const options = NINE.map((option) => option.replace("option", "model"));
+    const rows = new Map(options.map((option, index) => [option, { group: index < 5 ? "Near" : "Far", label: option }]));
+    const pending = dialogs.presentSelect("Pick", options, { rows });
+    const gap = async () => {
+      const lines = (await screen()).split("\n");
+      return lines.findIndex((line) => line.includes("model 6")) - lines.findIndex((line) => line.includes("model 5"));
+    };
+    expect(await gap()).toBe(2);
+    await setup.mockInput.typeText("model");
+    await setup.flush();
+    expect(await gap()).toBe(1);
+    expect(await screen()).toMatch(/Near +model 1/);
+    expect(await screen()).toMatch(/Far +model 6/);
+    dialogs.cancel();
+    await pending;
+  }));
+
+  test("a list can look further than its own rows for what was typed", () => using({}, async ({ setup, dialogs, screen, press }) => {
+    const pending = dialogs.presentSelect("Search", ["one", "two"], {
+      initialFocus: "filter",
+      find: (query) => (query === "deep" ? [{ option: "two", row: { label: "two", detail: "…what lies deep in it" } }] : []),
+    });
+    await setup.mockInput.typeText("deep");
+    await setup.flush();
+    expect(await screen()).toContain("two  …what lies deep in it");
+    await press("RETURN");
+    expect(await pending).toBe("two");
+  }));
+
+  test("the space bar chooses in a list, and types in a filter", () => using({}, async ({ setup, dialogs, press }) => {
+    const card = dialogs.presentSelect("Card", ["Reveal answer", "Stop here"]);
+    await press(" ");
+    expect(await card).toBe("Reveal answer");
+    const pending = dialogs.presentSelect("Pick", NINE);
+    await setup.mockInput.typeText("option 4");
+    await setup.flush();
+    expect(dialogs.isOpen()).toBe(true);
+    await press("RETURN");
+    expect(await pending).toBe("option 4");
+  }));
+
+  test("a filter that matches nothing says so and chooses nothing", () => using({}, async ({ setup, dialogs, screen, press }) => {
+    const pending = dialogs.presentSelect("Pick", NINE);
+    await setup.mockInput.typeText("zebra");
+    await setup.flush();
+    expect(await screen()).toContain('Nothing matches "zebra"');
+    await press("RETURN");
+    expect(dialogs.isOpen()).toBe(true);
+    dialogs.cancel();
+    expect(await pending).toBeUndefined();
+  }));
+
+  test("long text scrolls above the choices; a plain list has nothing to scroll", () => using({}, async ({ dialogs, screen }) => {
+    const plain = dialogs.presentSelect("Pick", ["alpha"]);
+    expect(dialogs.scroll(1)).toBe(false);
+    dialogs.cancel();
+    await plain;
+    const message = Array.from({ length: 60 }, (_, line) => `line ${line + 1}`).join("\n");
+    const pending = dialogs.presentSelect("Confirm", ["Yes", "No"], { message });
+    const top = await screen();
+    expect(top).toContain("line 1 ");
+    expect(top).toContain("Yes");
+    expect(dialogs.scroll(1)).toBe(true);
+    const next = await screen();
+    expect(next).not.toContain("line 1 ");
+    expect(next).toContain("Yes");
+    dialogs.cancel();
+    await pending;
+  }));
+
+  test("text to read keeps its line breaks and its paths in one piece, in either set of characters", async () => {
+    const message = "notes/braking/worked-example.md\n\nThe file leaves the Library but remains recoverable under .keating/state/trash/.";
+    for (const env of [{ TERM: "xterm-256color" }, { TERM: "xterm-256color", KEATING_ASCII: "1" }]) {
+      await using({ size: { width: 60, height: 24 }, presentation: createTuiPresentationProfile(env) }, async ({ dialogs, screen }) => {
+        const pending = dialogs.presentSelect("Move artifact to trash?", ["Keep it", "Move to trash"], { message });
+        const lines = (await screen()).split("\n").map((line) => line.replace(/[│|]/g, " ").trim());
+        const first = lines.indexOf("notes/braking/worked-example.md");
+        expect(lines.slice(first, first + 5)).toEqual([
+          "notes/braking/worked-example.md", "", "The file leaves the Library but remains", "recoverable under .keating/state/trash/.", "",
+        ]);
         dialogs.cancel();
         await pending;
-      }
-      expect(parts.shell.getChildren().length).toBe(before);
-    } finally {
-      setup.renderer.destroy();
+      });
     }
   });
+
+  test("a panel stays open while it deals with its choices, and shows how they read now", () => using({}, async ({ dialogs, screen, press }) => {
+    let on = false;
+    const rows = () => new Map([["retry", { label: "Automatic retry", hint: on ? "on" : "off" }], ["close", { label: "Close" }]]);
+    const pending = dialogs.presentSelect("Settings", ["retry", "close"], {
+      rows: rows(),
+      keepOpen: async (option) => {
+        if (option !== "retry") return undefined;
+        on = !on;
+        return rows();
+      },
+    });
+    expect(await screen()).toMatch(/Automatic retry +off/);
+    await press("RETURN");
+    expect(await screen()).toMatch(/Automatic retry +on/);
+    expect(dialogs.isOpen()).toBe(true);
+    await press("c");
+    expect(await pending).toBe("close");
+  }));
+
+  test("a panel that cannot deal with a choice closes and says why", () => using({}, async ({ dialogs, press, open }) => {
+    const pending = dialogs.presentSelect("Settings", ["retry", "close"], { keepOpen: async () => { throw new Error("Pi went away"); } });
+    pending.catch(() => {});
+    await press("RETURN");
+    await expect(pending).rejects.toThrow("Pi went away");
+    expect(open()).toBe(0);
+  }));
+
+  test("a dialog over another takes the keys and gives them back", () => using({ focus: "transcript" }, async ({ dialogs, counts, focusLog, open, press }) => {
+    const beneath = dialogs.presentSelect("Settings", ["model", "close"]);
+    const above = dialogs.presentSelect("Models", ["alpha", "beta"]);
+    expect(open()).toBe(2);
+    await press("b");
+    expect(await above).toBe("beta");
+    expect(open()).toBe(1);
+    expect(focusLog).toEqual([]);
+    expect(counts().closes).toBe(0);
+    await press("c");
+    expect(await beneath).toBe("close");
+    expect(focusLog).toEqual(["transcript"]);
+    expect(counts().closes).toBe(1);
+  }));
+
+  test("a click outside closes the topmost dialog, a click inside does not", () => using({}, async ({ setup, dialogs, screen }) => {
+    const pending = dialogs.presentSelect("Pick", ["alpha", "beta"]);
+    const edge = (await screen()).split("\n").findIndex((line) => line.includes(" Pick "));
+    await setup.mockMouse.click(50, edge);
+    expect(dialogs.isOpen()).toBe(true);
+    await setup.mockMouse.click(0, 0);
+    expect(dialogs.isOpen()).toBe(false);
+    expect(await pending).toBeUndefined();
+  }));
+
+  test("stays on the desk at every size the terminal can take", () => using({ size: { width: 120, height: 40 } }, async ({ setup, dialogs, screen }) => {
+    const pending = dialogs.presentSelect("Library · newest first", NINE);
+    for (const [width, height] of [[120, 40], [80, 24], [60, 24], [100, 14], [44, 12]] as const) {
+      setup.resize(width, height);
+      const frame = await screen();
+      const lines = frame.split("\n");
+      expect(frame).toContain(" Library ");
+      expect(frame).toContain("option 1");
+      expect(lines.some((line) => line.includes("↵ choose"))).toBe(true);
+      expect(lines.filter((line) => /[╭╰]/.test(line)).length).toBeGreaterThanOrEqual(2);
+    }
+    dialogs.cancel();
+    await pending;
+  }));
+
+  test("prints what was cut from the selected row in full, from the first frame and only for that row", () => using({ size: { width: 80, height: 24 } }, async ({ dialogs, screen, press }) => {
+    const about = "Six short lessons on reasons, objections and what follows from what.";
+    void dialogs.presentSelect("Courses", ["argument", "limits"], { rows: new Map([
+      ["argument", { label: "The shape of an argument", detail: about, hint: "3 lessons" }],
+      ["limits", { label: "Limits", detail: "Near a point", hint: "1 lesson" }],
+    ]) });
+    expect(await screen()).toContain(about);
+    await press("ARROW_DOWN");
+    expect(await screen()).not.toContain(about);
+    dialogs.cancel();
+  }));
+
+  test("on a short terminal a list that has to scroll gives the cut words one line, and says that there is more", () => using({ size: { width: 80, height: 24 } }, async ({ dialogs, screen }) => {
+    const about = "word ".repeat(40).trim();
+    const under = async (options: string[]) => {
+      const pending = dialogs.presentSelect("Commands", options, { rows: new Map([[options[0]!, { label: "/improve", detail: about }]]) });
+      const [, ...lines] = (await screen()).split("\n").filter((line) => line.includes("word"));
+      dialogs.cancel();
+      await pending;
+      return lines;
+    };
+    expect(await under(["improve"])).toHaveLength(3);
+    const long = await under(["improve", ...Array.from({ length: 30 }, (_, index) => `option ${index + 1}`)]);
+    expect(long).toHaveLength(1);
+    expect(long[0]).toContain("…");
+  }));
+
+  test("takes keys from its first frame and is at rest when it has unfolded", async () => {
+    const clock = new HandClock();
+    await using({ motion: new MotionScheduler({ moving: true, clock }) }, async ({ dialogs, press }) => {
+      const pending = dialogs.presentSelect("Pick", ["alpha", "beta"]);
+      expect(clock.timers).toBe(1);
+      await press("b");
+      expect(await pending).toBe("beta");
+      expect(clock.timers).toBe(0);
+      const again = dialogs.presentSelect("Pick", ["alpha", "beta"]);
+      clock.advance(1_000);
+      expect(clock.timers).toBe(0);
+      dialogs.cancel();
+      await again;
+    });
+  });
+
+  test("a text dialog preserves its draft in the composer on cancel", () => using({}, async ({ parts, dialogs, status }) => {
+    const pending = dialogs.presentTextInput("Edit", "my draft");
+    dialogs.cancel();
+    expect(await pending).toBeUndefined();
+    expect(parts.input.value).toBe("my draft");
+    expect(status.content).toContain("Draft preserved");
+  }));
+
+  test("a secret is never drawn, only counted, and never lands in the composer", () => using({}, async ({ setup, parts, dialogs, status, screen }) => {
+    const pending = dialogs.presentTextInput("API key", undefined, "Paste the key", { secret: true, preserveOnCancel: false });
+    expect(await screen()).toContain("Paste the key");
+    await setup.mockInput.typeText("hunter2");
+    await setup.flush();
+    const frame = await screen();
+    expect(frame).not.toContain("hunter2");
+    expect(frame).toContain("7 characters");
+    dialogs.cancel();
+    expect(await pending).toBeUndefined();
+    expect(parts.input.value).toBe("");
+    expect(status.content).toBe("");
+  }));
+
+  test("a text dialog submits its value on Enter", () => using({}, async ({ dialogs, press }) => {
+    const pending = dialogs.presentTextInput("Name", "ada");
+    await press("RETURN");
+    expect(await pending).toBe("ada");
+    expect(dialogs.isOpen()).toBe(false);
+  }));
+
+  test("repeated dialogs leave nothing on the desk", () => using({}, async ({ dialogs, open }) => {
+    for (let round = 0; round < 5; round += 1) {
+      const pending = dialogs.presentSelect("Pick", NINE);
+      dialogs.cancel();
+      await pending;
+    }
+    expect(open()).toBe(0);
+  }));
 });
 
 describe("applyTuiEffects", () => {
@@ -288,18 +485,22 @@ describe("applyTuiEffects", () => {
     const handlers: TuiEffectHandlers = {
       cancelDialog: () => calls.push("cancelDialog"),
       scrollDialog: (d) => calls.push(`scrollDialog:${d}`),
+      moveDialogSelection: (d) => calls.push(`moveDialogSelection:${d}`),
       focusDialog: (d) => calls.push(`focusDialog:${d}`),
       abortProviderLogin: () => calls.push("abortProviderLogin"),
       setStatus: (t) => calls.push(`setStatus:${t}`),
       applyFocus: (a) => calls.push(`applyFocus:${a}`),
       toggleSidebar: () => calls.push("toggleSidebar"),
       showFilePicker: () => calls.push("showFilePicker"),
+      completeCommand: () => calls.push("completeCommand"),
       beginLeader: () => calls.push("beginLeader"),
       endLeader: (o) => calls.push(`endLeader:${o.kind}`),
       paintVimMode: (m) => calls.push(`paintVimMode:${m}`),
       vimEdit: (a) => calls.push(`vimEdit:${a}`),
       renderOnboarding: () => calls.push("renderOnboarding"),
       finishOnboarding: (o) => calls.push(`finishOnboarding:${o}`),
+      moveHomeSelection: (d) => calls.push(`moveHomeSelection:${d}`),
+      chooseHomeSelection: () => calls.push("chooseHomeSelection"),
       invoke: (c) => calls.push(`invoke:${c}`),
     };
     return { calls, handlers };
@@ -311,24 +512,29 @@ describe("applyTuiEffects", () => {
       { type: "abort-provider-login" },
       { type: "dialog-cancel" },
       { type: "dialog-scroll", direction: -1 },
+      { type: "dialog-move", direction: 1 },
       { type: "dialog-focus", direction: "previous" },
       { type: "status", text: "hi" },
       { type: "focus-apply", area: "sidebar" },
       { type: "toggle-sidebar" },
       { type: "show-file-picker" },
+      { type: "complete-command" },
       { type: "leader-begin" },
       { type: "leader-end", outcome: { kind: "cancel" } },
       { type: "vim-mode", mode: "normal" },
       { type: "vim-edit", action: "undo" },
       { type: "onboarding-render" },
       { type: "onboarding-finish", outcome: "skipped" },
+      { type: "home-move", direction: 1 },
+      { type: "home-choose" },
       { type: "invoke", command: "palette" },
     ];
     applyTuiEffects(effects, handlers);
     expect(calls).toEqual([
-      "abortProviderLogin", "cancelDialog", "scrollDialog:-1", "focusDialog:previous", "setStatus:hi",
-      "applyFocus:sidebar", "toggleSidebar", "showFilePicker", "beginLeader", "endLeader:cancel",
-      "paintVimMode:normal", "vimEdit:undo", "renderOnboarding", "finishOnboarding:skipped", "invoke:palette",
+      "abortProviderLogin", "cancelDialog", "scrollDialog:-1", "moveDialogSelection:1", "focusDialog:previous", "setStatus:hi",
+      "applyFocus:sidebar", "toggleSidebar", "showFilePicker", "completeCommand", "beginLeader", "endLeader:cancel",
+      "paintVimMode:normal", "vimEdit:undo", "renderOnboarding", "finishOnboarding:skipped",
+      "moveHomeSelection:1", "chooseHomeSelection", "invoke:palette",
     ]);
   });
 

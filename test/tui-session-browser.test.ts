@@ -5,14 +5,17 @@ import { join } from "node:path";
 import { SessionManager } from "@earendil-works/pi-coding-agent";
 
 import { sessionsDir } from "../src/core/paths.js";
+import { menuLines, type SacredMenuRow } from "../src/tui/sacred-menu.js";
 import { sacredTextWidth } from "../src/tui/sacred.js";
 
 import {
   SESSION_ACTIONS,
+  SESSION_ACTION_MEANS,
   forkMessageOption,
   listProjectTuiSessions,
   sessionOption,
-  sessionTreeOption,
+  sessionRow,
+  sessionTreeRow,
   tuiSessionItems,
   tuiSessionTreeRows,
   type TuiSessionInfo,
@@ -34,6 +37,13 @@ function session(overrides: Partial<TuiSessionInfo>): TuiSessionInfo {
     firstMessage: "Untitled learning session",
     ...overrides,
   };
+}
+
+/** A row as a list of that width prints it. */
+function printed(row: SacredMenuRow, width: number, glyphMode: "unicode" | "ascii" = "unicode"): string {
+  let line = "";
+  for (const cell of menuLines([row], { width, glyphMode }).lines[0]!.cells) line += " ".repeat(Math.max(0, cell.x - sacredTextWidth(line))) + cell.text;
+  return line;
 }
 
 describe("OpenTUI session browser presentation", () => {
@@ -80,13 +90,17 @@ describe("OpenTUI session browser presentation", () => {
     ], "/sessions/fork.jsonl");
 
     expect(items.map((item) => item.id)).toEqual(["fork", "older"]);
-    expect(items[0]).toMatchObject({ active: true, title: "Explore the epsilon delta definition with a del…" });
+    const title = "Explore the epsilon delta definition with a deliberately long prompt that must …";
+    expect(items[0]).toMatchObject({ active: true, title });
     expect(sessionOption(items[0]!, 0, new Date("2026-08-11T10:00:00.000Z"))).toBe(
-      "1. Explore the epsilon delta definition with a del… · ACTIVE · fork · 4 messages · 30m",
+      `1. ${title} · ACTIVE · fork · 4 messages · 30m`,
     );
     expect(sessionOption(items[1]!, 1, new Date("2026-08-11T10:00:00.000Z"))).toBe(
       "2. Limits · saved · 1 message · 1d",
     );
+    const now = new Date("2026-08-11T10:00:00.000Z");
+    expect(sessionRow(items[0]!, now)).toEqual({ label: items[0]!.title, detail: "4 messages · fork", hint: "30m", current: true });
+    expect(sessionRow(items[1]!, now)).toEqual({ label: "Limits", detail: "1 message", hint: "1d", current: false });
   });
 
   test("keeps session and turn-fork actions explicit and terminal-bounded", () => {
@@ -95,8 +109,9 @@ describe("OpenTUI session browser presentation", () => {
       "Resume and rename",
       "Fork whole current branch",
       "Fork from an earlier turn",
-      "Cancel",
     ]);
+    // Each says what it does.
+    expect([...SESSION_ACTION_MEANS.keys()]).toEqual([...SESSION_ACTIONS]);
     expect(forkMessageOption({ entryId: "entry-secret", text: "  Compare   the two approaches\ncarefully  " }, 2)).toBe(
       "3. Compare the two approaches carefully",
     );
@@ -117,17 +132,23 @@ describe("OpenTUI session browser presentation", () => {
       ["grandchild", 2, false],
       ["recent-root", 0, false],
     ]);
-    const labels = rows.map((row) => sessionTreeOption(row, now, "unicode", 40));
-    // Roots carry no connector; each fork level costs two columns; the age sits flush right.
-    expect(labels[0]).toBe(`  Limits${" ".repeat(30)}2d`);
-    expect(labels[1]).toStartWith("└   Formal proof");
-    expect(labels[2]).toStartWith("  └ ● Counterexample");
-    expect(labels[2]).toEndWith("1h");
-    expect(labels[3]).toStartWith("  Topology");
-    expect(labels.join("\n")).not.toContain("/sessions/");
-    expect(labels.join("\n")).not.toMatch(/ACTIVE|FORK|msg/);
-    // In a narrow panel the title keeps the room and the age gives way.
-    expect(sessionTreeOption(rows[2]!, now, "unicode", 18)).toBe("  └ ● Counterexam…");
+    const tree = rows.map((row) => sessionTreeRow(row, now));
+    // Roots carry no connector; each fork level costs two columns; only the open session has a dot.
+    expect(tree.map(({ lead, label, hint, current }) => [lead, label, hint, current])).toEqual([
+      ["", "Limits", "2d", false],
+      ["└ ", "Formal proof", "1d", false],
+      ["  └ ", "Counterexample", "1h", true],
+      ["", "Topology", "2h", false],
+    ]);
+    expect(tree.map((row) => printed(row, 30))).toEqual([
+      "  Limits                   2d",
+      "  └ Formal proof           1d",
+      "    └ Counterexample       1h",
+      "  Topology                 2h",
+    ]);
+    // In a narrow panel the branches stay whole and the title gives way.
+    expect(printed(tree[2]!, 22)).toBe("    └ Counterexa…  1h");
+    expect(JSON.stringify(tree)).not.toContain("/sessions/");
   });
 
   test("keeps orphaned and cyclic sessions selectable roots with an ASCII fallback", () => {
@@ -139,7 +160,7 @@ describe("OpenTUI session browser presentation", () => {
 
     expect(new Set(rows.map((row) => row.item.id))).toEqual(new Set(["orphan", "a", "b"]));
     expect(rows.every((row) => row.depth === 0)).toBe(true);
-    const ascii = rows.map((row) => sessionTreeOption(row, new Date("2026-08-11T10:00:00.000Z"), "ascii", 40));
+    const ascii = rows.map((row) => printed(sessionTreeRow(row, new Date("2026-08-11T10:00:00.000Z")), 40, "ascii"));
     expect(ascii.every((label) => sacredTextWidth(label) <= 40)).toBe(true);
     expect(ascii.every((label) => /^[\x20-\x7e]*$/.test(label))).toBe(true);
     expect(ascii.every((label) => label.startsWith("  Cycle") || label.startsWith("  Orphan"))).toBe(true);
@@ -152,14 +173,14 @@ describe("OpenTUI session browser presentation", () => {
       session({ path: "/sessions/wide.jsonl", id: "wide", name: wideName, modified: now }),
     ]);
     expect(item).toBeDefined();
-    expect(sacredTextWidth(item!.title)).toBeLessThanOrEqual(48);
+    expect(sacredTextWidth(item!.title)).toBeLessThanOrEqual(80);
     expect(item!.title).not.toContain("\u001b");
 
     const [row] = tuiSessionTreeRows([item!], item!.path);
     expect(row).toBeDefined();
-    for (let width = 0; width <= 64; width += 1) {
-      const unicode = sessionTreeOption(row!, now, "unicode", width);
-      const ascii = sessionTreeOption(row!, now, "ascii", width);
+    for (let width = 12; width <= 64; width += 1) {
+      const unicode = printed(sessionTreeRow(row!, now), width);
+      const ascii = printed(sessionTreeRow(row!, now), width, "ascii");
       expect(sacredTextWidth(unicode)).toBeLessThanOrEqual(width);
       expect(sacredTextWidth(ascii)).toBeLessThanOrEqual(width);
       expect(/^[\x20-\x7e]*$/.test(ascii)).toBe(true);

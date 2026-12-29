@@ -62,10 +62,13 @@ export interface RepoSourceOptions {
 /** Opens a repository on whichever forge it is on. Nothing is requested until the first method call. */
 export function createRepoSource(target: RepoTarget, { fetch, token }: RepoSourceOptions = {}): RepoSource {
   const { forge, owner, ...rest } = target;
-  if (forge === "tangled") return createTangledSource({ owner, ...rest }, { fetch });
-  if (forge === "radicle") return createRadicleSource(rest, { fetch });
-  if (owner === null) throw new TypeError("A GitHub repository needs an owner.");
-  return createGitHubSource({ owner, ...rest }, { fetch, token });
+  switch (forge) {
+    case "tangled": return createTangledSource({ owner, ...rest }, { fetch });
+    case "radicle": return createRadicleSource(rest, { fetch });
+    case "github":
+      if (owner === null) throw new TypeError("A GitHub repository needs an owner.");
+      return createGitHubSource({ owner, ...rest }, { fetch, token });
+  }
 }
 
 /** The target that opens a stored repository again: the same commit and folder, unless told otherwise. Null for one that is on no forge. */

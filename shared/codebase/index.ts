@@ -33,6 +33,7 @@ export * from "./story-types.js";
 export { stepAt, stepStart, storyClock } from "./story-time.js";
 export { buildStory } from "./story/build.js";
 export { createGitLogParser, GIT_LOG_ARGUMENTS, GIT_TAG_ARGUMENTS, parseGitLog, parseGitTags, type GitLogOptions, type GitLogParser } from "./story/git-log.js";
+export { createGitHubHistoryReader, type GitHubHistoryOptions, type GitHubHistoryTarget } from "./story/github.js";
 export type { HistoryReader } from "./story/history.js";
 export { numbersIn, readMessage, type ReadMessage } from "./story/messages.js";
 export { reasonsBehind, type Behind, type Note, type Reasoning } from "./story/reasons.js";
@@ -57,6 +58,7 @@ export {
 export { GALLERY_PICKS, galleryFolder, galleryRepo, isGalleryCatalogue, type GalleryCatalogue, type GalleryEntry, type GalleryPick } from "./gallery.js";
 export * from "./course.js";
 export { createGitHubSource, type FetchLike, type FetchResponse, type GitHubSourceOptions, type GitHubTarget } from "./github.js";
+export { askOnce } from "./http.js";
 export { RADICLE_SEEDS } from "./radicle.js";
 export { gitHubUrl, isCommitName, parseRepoRef, repoAddress, type ParsedRepoRef, type RepoPlace, type RepoRef, type RepoRefRejection } from "./ref.js";
 export { DEFAULT_LIMITS } from "./select.js";

@@ -54,15 +54,19 @@ export function changeIn(ref: RepoRef): RepoChangeRequest | undefined {
 	return ref.ref && !ref.refPath && isCommitName(ref.ref) ? { commit: ref.ref } : undefined;
 }
 
+/** Digits of a whole git id; some repositories have longer ones. */
+const WHOLE_ID = 40;
+
 /** What a learner asks to review of the repository they are reading: a link to it, or the short name their forge has for it. */
 export function askedChange(asked: string, repo: LocatedRepo): { change: RepoChangeRequest } | { problem: string } {
 	const value = asked.trim();
-	const word = isForge(repo.kind) ? FORGES[repo.kind].change : "pull request";
+	const { name: forge, change: word } = FORGES[isForge(repo.kind) ? repo.kind : "github"];
 	// Radicle does not number its patches. They have ids that look like a commit's, and commits are in the list below the box.
 	const isNumbered = word === "pull request";
 	const number = isNumbered ? /^#?([1-9]\d{0,8})$/.exec(value)?.[1] : undefined;
 	if (number) return { change: { pull: Number(number) } };
-	if (isCommitName(value)) return { change: isNumbered ? { commit: value } : { pull: value } };
+	if (isCommitName(value)) return isNumbered ? { change: { commit: value } } : value.length >= WHOLE_ID ? { change: { pull: value } }
+		: { problem: `${forge} needs the whole id of a ${word}, and ${value} is only the start of one. Copy it, or the link, from the page of the ${word}.` };
 	const parsed = parseRepoRef(value);
 	if (!parsed.ok) return { problem: parsed.message };
 	if (!isSameRepository(parsed.ref, repo)) return { problem: `That link is to ${linkName(parsed.ref)}. Open it from the Codebases page.` };
@@ -330,9 +334,12 @@ export function explainFailure(error: unknown, ref: Pick<RepoRef, "forge" | "own
 			return { title: "Too big to read in a page", message: `${said} Run \`keating codebase index\` in a local checkout instead.`, retry: false };
 		case "forbidden":
 			return { title: `${forge} will not share this repository`, message: said, retry: false };
-		case "network":
-			return server ? { title: said.replace(/\.$/, ""), message: `Check your connection and try again in a while. ${SERVERS[server]} Repositories you have opened before work offline.`, retry: true }
+		case "network": {
+			// What did not answer can also be Tangled itself, and there is only one of that.
+			const others = server && said.includes(` ${server} `) ? `${SERVERS[server]} ` : "";
+			return server ? { title: said.replace(/\.$/, ""), message: `Check your connection and try again in a while. ${others}Repositories you have opened before work offline.`, retry: true }
 				: { title: `${forge} could not be reached`, message: "Check your connection and try again. Repositories you have opened before work offline.", retry: true };
+		}
 		default:
 			return { title: "This repository could not be read", message: said, retry: true };
 	}

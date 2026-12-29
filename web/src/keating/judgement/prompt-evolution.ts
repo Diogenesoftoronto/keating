@@ -1,6 +1,5 @@
 import type { JudgementBackendKey, JudgementOutcome, JudgementRequest, JudgementTier } from "@keating/learner-contracts";
-import { evaluatePromptRubric, projectPromptRubric, type PromptEvaluationReview } from "../../../../shared/pedagogy/prompt-judgement";
-import { evaluatePrompt, type PromptEvaluationResult } from "../core";
+import { evaluatePromptRubric, projectPromptRubric, type PromptDiagnostic, type PromptEvaluationReview } from "../../../../shared/pedagogy/prompt-judgement";
 import { createJudgementOperationCaller } from "./operation";
 import { markDiagnosticOperation, unmarkDiagnosticOperation } from "./diagnostics";
 import type { WebJudgementRuntime } from "./runtime";
@@ -12,7 +11,7 @@ const same = (a: JudgementBackendKey, b: JudgementBackendKey) => a.backend === b
 export function createBrowserPromptEvolutionEvaluator(runtime: WebJudgementRuntime, signal: AbortSignal) {
   const settings = Object.freeze({ ...runtime.settings });
   const calibration = structuredClone(runtime.policy.calibration);
-  const evaluations: Array<{ prompt: string; review: PromptEvaluationReview; scoring: PromptEvaluationResult;
+  const evaluations: Array<{ prompt: string; review: PromptEvaluationReview; scoring: PromptDiagnostic;
     attempts: Array<{ tier: number; request: JudgementRequest; outcome: JudgementOutcome }> }> = [];
   let source: "heuristic" | "proxy" | null = null;
   let backend: JudgementBackendKey | null = null;
@@ -45,12 +44,12 @@ export function createBrowserPromptEvolutionEvaluator(runtime: WebJudgementRunti
   });
   let caller = operation(tiers, runtime.policy.pinnedBackend ? { ...runtime.policy.pinnedBackend } : undefined);
   return {
-    evaluate: async (prompt: string): Promise<PromptEvaluationResult> => {
+    evaluate: async (prompt: string): Promise<PromptDiagnostic> => {
       signal.throwIfAborted();
       currentPrompt = prompt;
       attempts = [];
       const review = await evaluatePromptRubric(prompt, source === "heuristic" || settings.backend === "off" ? null : caller, signal);
-      const scoring = review.source === "proxy" ? { score: review.score, objectives: review.objectives, feedback: review.feedback } : evaluatePrompt(prompt);
+      const scoring = { score: review.score, objectives: review.objectives, feedback: review.feedback };
       evaluations.push(structuredClone({ prompt, review, scoring, attempts }));
       if (signal.aborted || review.judgement.reason === "cancelled") { reason = "cancelled"; throw new Error("prompt_evolution_cancelled"); }
       if (source === null) {
@@ -74,7 +73,7 @@ export function createBrowserPromptEvolutionEvaluator(runtime: WebJudgementRunti
       return structuredClone(scoring);
     },
     receipt: () => structuredClone({ schemaVersion: 1, operation: "prompt_evolution", source, backend,
-      scorer: source === "proxy" ? "prompt-rubric-v1" : "browser-keyword-baseline-v1", questionDigests,
+      scorer: source === "proxy" ? "prompt-rubric-v1" : "prompt-keyword-baseline-v1", questionDigests,
       calibration: "uncalibrated", humanLearning: "unmeasured", aborted: signal.aborted || reason !== null,
       reason: signal.aborted ? "cancelled" : reason, evaluations }),
   };
