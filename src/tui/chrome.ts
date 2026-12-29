@@ -9,7 +9,7 @@ import type { TerminalGlyphMode } from "./design-contract.js";
 import { signalInk } from "./motion/signal.js";
 import { PAGE_GLYPH, PAGE_MARGIN, PAGE_WORDS } from "./page.js";
 import type { TuiColorRole } from "./palette.js";
-import { asciiText, sacredTextWidth, sacredTruncateText } from "./sacred.js";
+import { asciiText, sacredTextWidth, sacredTruncateText, sacredWrapText } from "./sacred.js";
 import type { TranscriptEntry } from "./view-model.js";
 
 /** A run of words in one colour role. */
@@ -26,6 +26,26 @@ export function spansWidth(spans: readonly ChromeSpan[]): number {
 /** Spans in the glyphs this terminal can draw. */
 export function spansFor(glyphMode: TerminalGlyphMode, spans: readonly ChromeSpan[]): ChromeSpan[] {
   return glyphMode === "ascii" ? spans.map((span) => ({ ...span, text: asciiText(span.text) })) : [...spans];
+}
+
+/** Spans broken into lines of at most `width` cells, and only at spaces: a path or a flag stays in one piece. */
+export function wrapSpans(spans: readonly ChromeSpan[], width: number): ChromeSpan[] {
+  const text = spans.map((span) => span.text).join("");
+  const wrapped: ChromeSpan[] = [];
+  let end = 0;
+  sacredWrapText(text, width).forEach((line, index) => {
+    // The spaces a line was broken at belong to neither of its halves.
+    const from = text.indexOf(line, end);
+    end = from + line.length;
+    if (index > 0) wrapped.push({ text: "\n", ink: "text" });
+    let start = 0;
+    for (const span of spans) {
+      const piece = span.text.slice(Math.max(0, from - start), Math.max(0, end - start));
+      if (piece) wrapped.push({ ...span, text: piece });
+      start += span.text.length;
+    }
+  });
+  return wrapped;
 }
 
 // --- header -------------------------------------------------------------------

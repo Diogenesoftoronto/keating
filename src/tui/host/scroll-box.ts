@@ -17,7 +17,9 @@ export function createScrollBox(ctx: RenderContext, theme: TuiTheme, options: Sc
       trackOptions: { backgroundColor: surface, foregroundColor: theme.ink("rule") },
     },
   });
-  // Setting it by hand is what stops OpenTUI from showing the bar when the content overflows.
+  // Setting a bar by hand is what stops OpenTUI from showing it when the content overflows,
+  // which before the first layout everything seems to do.
+  box.horizontalScrollBar.visible = false;
   if (theme.ascii) box.verticalScrollBar.visible = false;
   return box;
 }

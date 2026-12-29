@@ -46,15 +46,17 @@ describe("tour screen", () => {
     expect(third.findIndex((line) => line.includes("3 of 8"))).toBe(first.findIndex((line) => line.includes("1 of 8")));
   });
 
-  test("every page of it can be read at 80 by 24, with a blank row above the bar", async () => {
-    const { show, screen } = await mountTour({ width: 80, height: 24, moving: false });
+  test.each([["Unicode", {}, "━━━"], ["ASCII", { KEATING_ASCII: "1" }, "==="]] as const)("every page of it can be read at 80 by 24 in %s, with a blank row above the bar", async (_, env, read) => {
+    const { show, screen } = await mountTour({ width: 80, height: 24, moving: false, env });
     for (const [index, page] of PAGES.entries()) {
       show(index);
       const lines = await screen();
       expect(lines.join("\n")).toContain(page.title);
-      const bar = lines.findIndex((line) => line.includes("━"));
+      const bar = lines.findIndex((line) => line.includes(read));
       expect(lines[bar - 1]).toBe("");
       for (const [key, does] of page.keys ?? []) expect(lines.some((line) => line.includes(key) && line.endsWith(does))).toBe(true);
+      // Code, flags and addresses are never broken across lines.
+      for (const [, code] of page.body.join(" ").matchAll(/`([^` ]+)`/g)) expect(lines.join("\n")).toContain(code!);
     }
   });
 

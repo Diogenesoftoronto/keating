@@ -72,14 +72,14 @@ const ASCII_REPLACEMENTS: ReadonlyArray<readonly [RegExp, string]> = [
   [/[“”]/g, '"'],
 ];
 
-/** The interface's own words and marks in seven-bit ASCII. Spacing is kept, so aligned columns stay aligned. */
+/** The interface's own words and marks in seven-bit ASCII. Spacing and line breaks are kept, so aligned columns stay aligned. */
 export function asciiText(value: string): string {
   let result = value;
   for (const [source, replacement] of ASCII_REPLACEMENTS) result = result.replace(source, replacement);
   return result
     .normalize("NFKD")
     .replace(/[\u0300-\u036f]/g, "")
-    .replace(/[^\x20-\x7e]/g, "?");
+    .replace(/[^\n\x20-\x7e]/g, "?");
 }
 
 /** Strip terminal controls, collapse whitespace, and optionally provide strict ASCII text. */

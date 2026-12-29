@@ -258,14 +258,18 @@ export function createTuiDialogs(deps: TuiDialogDeps): TuiDialogs {
       frame.content.add(lead.text);
 
       const message = plain(presentation.message ?? "");
-      const body = message ? createScrollBox(renderer, theme, {
-        id: `${id}-message`, width: "100%", flexShrink: 0, marginBottom: 1, paddingLeft: PAGE_WORDS - PAGE_GLYPH,
-      }) : undefined;
+      const messageLines = (width: number) => (message ? sacredWrapText(message, width - 4) : []);
+      const body = message ? {
+        box: createScrollBox(renderer, theme, {
+          id: `${id}-message`, width: "100%", flexShrink: 0, marginBottom: 1, paddingLeft: PAGE_WORDS - PAGE_GLYPH,
+        }),
+        text: new TextRenderable(renderer, { id: `${id}-message-text`, content: "", wrapMode: "none", ...theme.type("text") }),
+      } : undefined;
       if (body) {
         // A click in the text must not take the keyboard from the choices.
-        body.focusable = false;
-        body.add(new TextRenderable(renderer, { id: `${id}-message-text`, content: message, width: "100%", wrapMode: "word", ...theme.type("text") }));
-        frame.content.add(body);
+        body.box.focusable = false;
+        body.box.add(body.text);
+        frame.content.add(body.box);
       }
 
       const search = filtered ? field(id, { placeholder: "Type to filter" }) : undefined;
@@ -320,12 +324,11 @@ export function createTuiDialogs(deps: TuiDialogDeps): TuiDialogs {
         const restRows = (width: number) => (
           Math.max(0, ...[...cutFrom(rows, width, desk().height - OVERLAY_FRAME.rows).values()].map((words) => wrapRest(words, width).length))
         );
-        const messageRows = (width: number) => (message ? sacredWrapText(message, width - 4).length : 0);
         const box = boxFor(Math.max(menuWidth(rows), sacredTextWidth(titled.lead) + 3, longest + 4), (width) => {
           const below = restRows(width);
           return {
             fixed: lead.rows(width) + (search ? 2 : 0) + (body ? 1 : 0) + (below > 0 ? below + 1 : 0),
-            body: messageRows(width),
+            body: messageLines(width).length,
             list: menuHeight(rows),
           };
         });
@@ -334,10 +337,15 @@ export function createTuiDialogs(deps: TuiDialogDeps): TuiDialogs {
         const below = restRows(inside);
         if (below > 0) rest.height = below;
         rest.visible = below > 0;
-        if (body) body.height = box.body;
+        const said = messageLines(inside);
+        const reading = box.body < said.length;
+        if (body) {
+          body.text.content = said.join("\n");
+          body.box.height = box.body;
+          body.box.verticalScrollBar.visible = reading && !ascii;
+        }
         listRows = box.list;
         list.height = listRows;
-        const reading = box.body < messageRows(inside);
         frame.place(box, [...(reading ? ["PgUp/PgDn read"] : search ? ["↑/↓ move"] : []), "↵ choose", "esc close"].join(" · "));
         cut = cutFrom(shown, inside, listRows);
         paintSelection();
@@ -406,7 +414,7 @@ export function createTuiDialogs(deps: TuiDialogDeps): TuiDialogs {
         stops: search ? [search.line, list] : [list],
         filter: search?.line,
         place,
-        ...(body ? { scroll: (direction: -1 | 1) => body.scrollBy(direction * Math.max(1, body.height - 1)) } : {}),
+        ...(body ? { scroll: (direction: -1 | 1) => body.box.scrollBy(direction * Math.max(1, body.box.height - 1)) } : {}),
         move: (direction) => { if (direction < 0) list.moveUp(); else list.moveDown(); },
       };
     });

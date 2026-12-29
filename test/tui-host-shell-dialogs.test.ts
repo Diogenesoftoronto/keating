@@ -314,6 +314,22 @@ describe("createTuiDialogs", () => {
     await pending;
   }));
 
+  test("text to read keeps its line breaks and its paths in one piece, in either set of characters", async () => {
+    const message = "notes/braking/worked-example.md\n\nThe file leaves the Library but remains recoverable under .keating/state/trash/.";
+    for (const env of [{ TERM: "xterm-256color" }, { TERM: "xterm-256color", KEATING_ASCII: "1" }]) {
+      await using({ size: { width: 60, height: 24 }, presentation: createTuiPresentationProfile(env) }, async ({ dialogs, screen }) => {
+        const pending = dialogs.presentSelect("Move artifact to trash?", ["Keep it", "Move to trash"], { message });
+        const lines = (await screen()).split("\n").map((line) => line.replace(/[│|]/g, " ").trim());
+        const first = lines.indexOf("notes/braking/worked-example.md");
+        expect(lines.slice(first, first + 5)).toEqual([
+          "notes/braking/worked-example.md", "", "The file leaves the Library but remains", "recoverable under .keating/state/trash/.", "",
+        ]);
+        dialogs.cancel();
+        await pending;
+      });
+    }
+  });
+
   test("a panel stays open while it deals with its choices, and shows how they read now", () => using({}, async ({ dialogs, screen, press }) => {
     let on = false;
     const rows = () => new Map([["retry", { label: "Automatic retry", hint: on ? "on" : "off" }], ["close", { label: "Close" }]]);

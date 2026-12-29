@@ -1,6 +1,8 @@
 import { describe, expect, test } from "bun:test";
-import { headerSpans, sessionTitle, spansWidth, statusSpans, type ChromeSpan } from "../src/tui/chrome.js";
+import fc from "fast-check";
+import { headerSpans, sessionTitle, spansWidth, statusSpans, wrapSpans, type ChromeSpan } from "../src/tui/chrome.js";
 import { COMPOSER_ROWS, sidePanelFits, sidePanelWidth, tuiPage } from "../src/tui/page.js";
+import { sacredWrapText } from "../src/tui/sacred.js";
 
 const words = (spans: readonly ChromeSpan[]) => spans.map((span) => span.text).join("");
 const inked = (spans: readonly ChromeSpan[], ink: ChromeSpan["ink"]) => spans.filter((span) => span.ink === ink).map((span) => span.text.trim());
@@ -44,6 +46,22 @@ describe("page geometry", () => {
     expect(sidePanelFits(88, 22)).toBe(true);
     expect(sidePanelFits(87, 22)).toBe(false);
     expect(sidePanelFits(88, 21)).toBe(false);
+  });
+});
+
+describe("spans over several lines", () => {
+  test("break at spaces only, and every word keeps its ink", () => {
+    const spans: ChromeSpan[] = [{ text: "They stay in ", ink: "text" }, { text: ".keating/outputs", ink: "info" }, { text: " until you\n\nmove them", ink: "text" }];
+    expect(words(wrapSpans(spans, 18))).toBe("They stay in\n.keating/outputs\nuntil you\n\nmove them");
+    expect(inked(wrapSpans(spans, 18), "info")).toEqual([".keating/outputs"]);
+  });
+
+  test("come out as the lines the rows were counted from", () => {
+    const text = fc.string({ unit: fc.constantFrom("a", "b", "-", "/", " ", " ", "\n", "界"), maxLength: 24 });
+    fc.assert(fc.property(fc.array(text, { maxLength: 5 }), fc.integer({ min: 2, max: 20 }), (texts, width) => {
+      const spans = texts.map((part, index): ChromeSpan => ({ text: part, ink: index % 2 === 0 ? "text" : "accent" }));
+      expect(words(wrapSpans(spans, width))).toBe(sacredWrapText(texts.join(""), width).join("\n"));
+    }));
   });
 });
 

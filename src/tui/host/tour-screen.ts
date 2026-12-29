@@ -6,7 +6,7 @@
 import { BoxRenderable, TextRenderable, type CliRenderer } from "@opentui/core";
 import { planMark } from "../brand/logo.js";
 import { heldFrame } from "../brand/logo-motion.js";
-import { spansFor, statusSpans, type ChromeSpan } from "../chrome.js";
+import { spansFor, statusSpans, wrapSpans, type ChromeSpan } from "../chrome.js";
 import { easeInOut, lerp } from "../motion/curve.js";
 import { FrameRenderable } from "../motion/paint.js";
 import type { MotionHandle, MotionScheduler } from "../motion/scheduler.js";
@@ -52,8 +52,8 @@ export class TourScreen {
     this.column = new BoxRenderable(renderer, { id: `${id}-column`, flexDirection: "column", flexShrink: 0 });
     const line = (name: string) => new TextRenderable(renderer, { id: `${id}-${name}`, content: "", height: 1, flexShrink: 0 });
     this.counter = line("counter");
-    this.title = new TextRenderable(renderer, { id: `${id}-title`, content: "", wrapMode: "word", marginBottom: 1, flexShrink: 0 });
-    this.body = new TextRenderable(renderer, { id: `${id}-body`, content: "", wrapMode: "word", width: "100%", flexShrink: 0 });
+    this.title = new TextRenderable(renderer, { id: `${id}-title`, content: "", wrapMode: "none", marginBottom: 1, flexShrink: 0 });
+    this.body = new TextRenderable(renderer, { id: `${id}-body`, content: "", wrapMode: "none", width: "100%", flexShrink: 0 });
     this.progress = line("progress");
     this.keys = line("keys");
     this.progress.marginTop = 1;
@@ -78,7 +78,8 @@ export class TourScreen {
     const { glyphMode } = theme.profile.design;
     const page = pages[Math.min(index, pages.length - 1)]!;
     const layout = tourLayout(size, pages);
-    const words = (spans: readonly ChromeSpan[]) => chromeText(theme, spansFor(glyphMode, spans));
+    // Broken where `tourLayout` counted on it.
+    const words = (spans: readonly ChromeSpan[]) => chromeText(theme, wrapSpans(spansFor(glyphMode, spans), layout.text));
     const mark = planMark(layout.mark, this.theme.profile.encoding);
     const width = layout.text + (layout.beside ? mark.width + TOUR_GUTTER : 0);
     this.root.visible = true;
