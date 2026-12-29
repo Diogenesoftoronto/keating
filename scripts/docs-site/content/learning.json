@@ -661,7 +661,7 @@
       {
         "heading": "Attach a file",
         "paragraphs": [
-          "Choose the clip in the message box, or drop a file on the chat. Then say what you want with it: explain this passage, look at this diagram, make practice from this chapter. Each file stands above the message box until you send it, and Remove attachment takes it away again.",
+          "Choose the clip in the message box. Then say what you want with it: explain this passage, look at this diagram, make practice from this chapter. Each file stands above the message box until you send it, and Remove attachment takes it away again.",
           "Keating takes pictures, sound files, text files and PDFs. A picture needs a model that can see pictures. If yours cannot, Keating says so before it sends anything."
         ]
       },
@@ -1042,29 +1042,65 @@
   {
     "slug": "privacy-and-data",
     "title": "Keep control of your learning data",
-    "description": "Understand local storage, choose what leaves your device, and export or restore your lessons.",
     "group": "Privacy",
+    "description": "Know where your work is kept, choose what may leave your device, and copy, move or remove your lessons.",
     "sections": [
       {
-        "heading": "Know where your work is saved",
+        "heading": "Know where your work is kept",
         "paragraphs": [
-          "Keating keeps browser conversations, learning artifacts, and settings in browser storage. Provider keys you enter in the website are stored locally too. Another browser profile or device has separate storage.",
-          "Study rooms also keep a shared transcript on the room server. A private continuation from a room or lesson is saved in your normal Chat history, with its usual sync, export, and sharing settings. Room membership does not grant access to that private history; using a shared browser profile can still expose the same local records.",
-          "A Not Organic account manages hosted access and account credit; signing in is not an automatic backup of your browser's lesson library. Native mobile learning storage is also local to the device. Desktop peer-to-peer sync is a separate device-connection feature, not a promise of account-based cloud backup.",
-          "Clearing site data or losing a device can remove local work. Export a copy before changing browsers, deleting app data, or uninstalling."
+          "Keating keeps your chats, what it made for you, your answers and your settings in the browser where you work. A key that you entered for a model company stays there too. Another browser, another profile and a private window each have a store of their own. Clearing the site's data empties it.",
+          "When you are signed in to Not Organic, Keating also copies your chats to that account, encrypted, so that they appear in the other browsers and on the phone where you sign in. Settings → Models and connections → Your account says whether that is working. Only the chats travel. Flashcards, quiz results, reviews, saved memories, your profile, your settings and your keys stay where you made them.",
+          "The copying has no switch of its own. To keep your chats on one device, do not sign in. If you work signed out for a while and then sign in again, the chats from that time are copied as well.",
+          "A study room keeps its conversation on the room's server, for everyone in it. When you go on in private, that chat is yours and is kept like any other."
         ]
       },
       {
-        "heading": "Understand what leaves the device",
+        "heading": "Know what a model gets to see",
         "paragraphs": [
-          "When you use a remote model, the prompt and relevant conversation material are sent through the configured connection to the service providing the response. Attachments and speech may also be sent to the services used for those features. Review your chosen provider's data practices before submitting private material.",
-          "In a study room, Keating runs from one permitted member's browser using that member's chosen model provider. Review the join disclosure before posting. Continuing privately uses your own chosen Chat model; opening the copied source does not run inference or send a question until you choose Send message.",
-          "A browser or native offline model generates locally. Other features you choose, such as sharing, online speech, or optional evaluation sharing, can still send data out. Local generation does not turn those features off.",
-          "Keep API keys in credential fields. A key pasted into a conversation becomes conversation content and can be included in a model request, share, or export."
+          "A model on a server belongs to a company. It gets your messages and what goes with them: the conversation so far, the files and recordings you attach, and passages that Keating looked up. When a session starts, it also gets your profile and the learning record in this browser, such as your goals, topics, quiz results and the ratings of your cards. With that it can take up where you stopped.",
+          "With a key of your own, most requests go straight from your browser to the company. Some of them, Anthropic's for example, pass through Keating's server on the way, together with your key.",
+          "A model on your own device writes its answers there. If you are signed in to Not Organic, three things still go out: your chats are copied to the account, a judgement model checks the tutor's answers, and learning extraction picks out passages. For a lesson that stays on the device, sign out first.",
+          "Keep keys in the fields that are made for them. A key pasted into a chat is part of the chat, and goes wherever the chat goes."
+        ],
+        "links": [
+          {
+            "label": "Check the tutor's replies",
+            "href": "/judgement-model/"
+          },
+          {
+            "label": "Use a model on your own device",
+            "href": "/offline-tutor/"
+          }
         ]
       },
       {
-        "heading": "Choose analytics and evaluation settings",
+        "heading": "Know who is asked for code and papers",
+        "paragraphs": [
+          "When you open a repository or a paper, your browser asks the site that holds it. That site sees the request, as with any page you visit. Papers from bioRxiv, medRxiv and the ACL Anthology come through Keating's server, because those sites answer no other page. A PDF that you choose from your device is not uploaded."
+        ],
+        "links": [
+          {
+            "label": "What stays on your device when you read code",
+            "href": "/learn-a-codebase/#section-what-is-read-and-what-stays-on-your-device"
+          }
+        ]
+      },
+      {
+        "heading": "Choose what may leave",
+        "paragraphs": [
+          "Open Settings → Data and support → What leaves this device. For each thing, the table says what is sent, where it goes and how to stop it. Your choice holds for the browser you are in."
+        ],
+        "bullets": [
+          "Your lessons go to the model you chose. This row has no switch. It is there so that you know.",
+          "Anonymous usage analytics counts which pages and features are used and how fast answers come. Your messages, the answers, your files and your keys are left out.",
+          "Session replay records how the page was used, with texts and fields masked. It works only where it is offered, and only together with analytics.",
+          "Crash and error reports are off until you turn them on.",
+          "Learning extraction is on once you sign in to Not Organic. It sends passages of your lessons there, so that feedback, quizzes and memories can quote them. Turn it off here if you do not want that.",
+          "Save judgements for review stays on this device.",
+          "Arize evaluation is off until you turn it on. The row says whether it would send your message and the answer, or only facts about them.",
+          "Live audio and content logging belongs to calls with GPT Live. You approve it before the first one.",
+          "Public links decides how the links are made that you share."
+        ],
         "screenshots": [
           {
             "src": "/assets/screenshots/settings-privacy-diagnostics.png",
@@ -1073,18 +1109,23 @@
             "width": 1280,
             "height": 800
           }
-        ],
-        "paragraphs": [
-          "Open Settings → Data and support → What leaves this device. These preferences apply to the browser where you change them. Controls that are unavailable in the current build explain that in their description."
-        ],
-        "bullets": [
-          "Anonymous product analytics controls future product events, such as feature use and response timing. Keating excludes prompts, replies, file contents, provider keys, and full share links from these PostHog events.",
-          "Privacy-masked session replay controls interaction recordings where the deployment offers them. Text, inputs, and other sensitive page details are masked. Replay also depends on product analytics being enabled.",
-          "Share future turns for Arize evaluation is separate and off by default. Where enabled, it may send the current visible prompt and final visible reply for future turns. Read its description: some deployments permit metadata only. Turn it off to stop future submissions."
         ]
       },
       {
-        "heading": "Export a copy of your lessons",
+        "heading": "Make a copy of your lessons",
+        "paragraphs": [
+          "Open Settings → Data and support → Your data and choose Export beside Everything on this device. Read what the sheet says, then choose Export. You get one file, keating-portable-data.json. Do this before you change browsers, clear data or remove an app, and check that the file is there.",
+          "It holds your sessions, the progress that Keating recorded, plans, maps and animations, goals, quiz results, your decks with the ratings of their cards, and the history of code you ran.",
+          "It does not hold your written profile, your notes from Review session, work on tasks and course assignments, saved memories, opened PDFs, papers and repositories, settings or keys. Copy your profile by hand, and export a review from Review session.",
+          "The file is plain text. Anyone who has it can read your lessons."
+        ],
+        "bullets": [
+          "A session review: the turns of a session with your notes and scores, as a ZIP file.",
+          "A training dataset: examples for training a model, as a ZIP file.",
+          "Materials from your sessions: plans, maps and decks, one by one or together.",
+          "Flashcards: decks for Anki.",
+          "Room transcripts: from the People panel of a study room."
+        ],
         "screenshots": [
           {
             "src": "/assets/screenshots/usage-training-export.png",
@@ -1092,17 +1133,6 @@
             "caption": "Read what goes into the portable JSON copy and where it will be saved.",
             "width": 1280,
             "height": 800
-          }
-        ],
-        "paragraphs": [
-          "Open Settings → Data and support → Your data. Choose Export next to Everything on this device. Read the sheet and choose Export to download the copy. Save the downloaded keating-portable-data.json somewhere you can find from your next device.",
-          "The portable export includes saved sessions, learner state, learning artifacts, goals, quizzes, flashcards, and review records. Available sandbox history is included. It does not transfer provider sign-ins, API-key settings, or downloaded model files.",
-          "Wait for the export confirmation and check that the file downloaded before clearing any data. The JSON contains your learning content as readable text; store it as carefully as the original notes."
-        ],
-        "links": [
-          {
-            "label": "Open Portable data on Learning usage",
-            "href": "https://chat.keating.help/usage"
           }
         ],
         "videos": [
@@ -1113,27 +1143,38 @@
             "title": "Inspect and export your data",
             "caption": "Read what can leave the browser, prepare a sample dataset with scoring off, and inspect the ZIP, review and portable JSON export sheets."
           }
-        ]
-      },
-      {
-        "heading": "Restore in another browser",
-        "paragraphs": [
-          "Open Keating in the destination browser, open Settings → Data and support → Your data, and choose Import next to Bring data in. Select your saved export and wait for the import summary. Open a session to check its contents before discarding the original copy.",
-          "Export any existing work in the destination browser first. An import writes sessions and records with their saved identifiers, so importing an older copy can replace a matching saved record.",
-          "Reconnect model providers on the destination device and download any local models again. A successful data import does not sign you in to those services or restore model downloads."
         ],
         "links": [
           {
-            "label": "Reconnect a model",
+            "label": "Open Your data on Learning usage",
+            "href": "https://chat.keating.help/usage"
+          },
+          {
+            "label": "Find and protect saved sessions",
+            "href": "/sessions-and-review/"
+          }
+        ]
+      },
+      {
+        "heading": "Bring it into another browser",
+        "paragraphs": [
+          "There, open the same page and choose Import beside Bring data in. Wait for the summary, then open a session to see that it is all there. Keep the file until you have done so.",
+          "A session or record in the file replaces the same one in that browser. If it holds newer work, export that first.",
+          "Then connect your model again. Keys, sign-ins and downloaded models are not in the file."
+        ],
+        "links": [
+          {
+            "label": "Set up a model",
             "href": "/choose-a-model/"
           }
         ]
       },
       {
-        "heading": "Share and remove data deliberately",
+        "heading": "Share a lesson, or remove one",
         "paragraphs": [
-          "A Share session link makes the shared conversation, supported artifacts, and finalized review feedback readable by anyone with that link. Review the content before confirming a share. A share link is useful for showing someone a lesson; use a portable export to move your learning data.",
-          "Use browser site-data controls to remove the website's local data after exporting anything you want to keep. Removing a local copy does not remove shared copies or information already sent to a model provider. Sign out of connected accounts and remove saved credentials when retiring a device."
+          "A link to a session shows the conversation, its materials and finished reviews to anyone who has the link. You cannot take a public link back, so share only what may stay public. Local short, under Public links, makes a link that works in this browser only.",
+          "To remove one session, choose Delete in its menu. Keating also removes what it had kept from it: memories, passages and saved marks. Your answers, reviews and goals stay. If you are signed in, the session disappears from your other devices as well.",
+          "What you shared, and what a company has already received, is not removed by this."
         ],
         "links": [
           {
@@ -1141,43 +1182,74 @@
             "href": "https://keating.help/privacy"
           }
         ]
+      },
+      {
+        "heading": "Leave nothing on a shared computer",
+        "paragraphs": [
+          "Signing out leaves your chats in the browser. So export what you want to keep, sign out, and then clear the data of chat.keating.help in the browser's own settings. The chats in your account come back when you sign in somewhere else."
+        ]
       }
     ]
   },
   {
     "slug": "troubleshooting",
     "title": "Troubleshoot a learning session",
-    "description": "Recover provider access, interrupted responses, local saves, course delivery, and offline readiness.",
     "group": "Help",
+    "description": "What to do when an answer does not arrive, a sign-in fails, a session is missing, or something could not be saved.",
     "sections": [
       {
-        "heading": "Provider sign-in failed",
+        "heading": "An answer does not arrive",
         "paragraphs": [
-          "Open Settings → Models and connections → Providers and keys. Check the credentials for the provider used by the selected chat model. Re-enter an invalid or expired key, or complete the provider's sign-in flow where offered, then retry the failed turn. Check that the selected model belongs to the provider you configured.",
-          "Model access is not allowed means the provider account may lack access to that model. Choose a model available to the account or correct its permissions. Provider credits unavailable needs attention in that provider account, or another configured model; repeatedly retrying the same request will not restore credits.",
-          "If the error is Voice sign-in failed, check the speech provider separately in Learning → Voice and Live. You can turn speech off and continue with text."
+          "After a short break in the connection, a timeout or a passing fault at the model's company, Keating tries again by itself. If that does not help, a card says This response did not finish. Choose Retry response. If that fails too, choose Choose model and go on with another one.",
+          "When trying again cannot help, the card says why: your credit is used up, the conversation is too long for the model, or the company refused the request. If the conversation is too long, start a session about the part you are in, or choose a model that can hold more.",
+          "For other faults the card gives no cause. To see it, turn on Developer chat details under Settings → Data and support → Developer tools. The reply then names the fault, such as a model that your account may not use, or a limit on how often you may ask.",
+          "Stop generating ends an answer that is still coming."
         ]
       },
       {
-        "heading": "The reply stalls or cannot reach the provider",
+        "heading": "Authentication failed",
         "paragraphs": [
-          "Keating retries brief network interruptions, timeouts, and temporary provider failures before showing an error. If the error remains, check your connection and any VPN or proxy. If you chose a local model server, confirm that it is running and reachable from the Keating environment you are using.",
-          "Use Stop generating to stop a response that is still running before changing direction. Retry after the connection recovers, or choose another configured model if the provider remains unavailable. Respect a rate-limit wait message instead of repeatedly sending the same prompt.",
-          "For Conversation is too large for this model, start a focused chat, remove large attachments, or choose a model with a larger context window. Preserve any unsent work before reloading the page."
+          "Either the key for the model was refused, or your sign-in has ended. With a key of your own, choose Re-enter API key. Need a key? shows where to get one. With a Not Organic account, choose Sign in / Sign up. Keating then sends the same message again.",
+          "All your keys are under Settings → Models and connections → Providers and keys. After a change, choose Save key."
         ],
         "links": [
           {
-            "label": "Check your local model connection",
+            "label": "Set up a model",
+            "href": "/choose-a-model/"
+          }
+        ]
+      },
+      {
+        "heading": "Your credit or your account needs attention",
+        "paragraphs": [
+          "When your Not Organic credit runs out, a card says Your message is safe. Choose Add credits, then Refresh balance, then Retry response. Or go on with Choose another model.",
+          "If Keating asks you to reconnect, choose Sign in again. If your email address is not confirmed yet, the card leads to the page where you do that. Some cards show a support reference. Send it along when you ask for help."
+        ],
+        "links": [
+          {
+            "label": "Accounts and credit",
+            "href": "/accounts-and-credits/"
+          }
+        ]
+      },
+      {
+        "heading": "Your own model server does not answer",
+        "paragraphs": [
+          "On the website and in the desktop app, Keating refuses the address of a server of your own, even while it runs. Trying again does not change that. In the terminal and in the phone app such a server works."
+        ],
+        "links": [
+          {
+            "label": "Where a model server works, and how to set it up",
             "href": "/connect-local-models/"
           }
         ]
       },
       {
-        "heading": "Sessions are missing or local saving fails",
+        "heading": "A session is missing",
         "paragraphs": [
-          "Return to the same browser profile and https://chat.keating.help/, then use Search sessions. A new browser profile or private window may have an empty local history. Do not clear site data as the first troubleshooting step: it can remove the records you are trying to recover.",
-          "If the storage persistence warning appears, choose Try again. Browser settings determine whether persistence is granted. If saving fails because storage is full, keep copies of important text and files, free device space without deleting Keating's site data, and retry the save.",
-          "For a file attachment failure, read the message and use the offered Retry file or Retry files control. Check the file size and type. Scanned PDFs need readable text, and course submission attachments have a limit of 10 files and 25 MB per file."
+          "Open https://chat.keating.help/ in the browser and the profile that you used then. In the list of sessions, type a word from the lesson into Find a session. If it says No sessions found, choose Clear filters. On a phone, Sessions is in the bar at the bottom.",
+          "Do not clear the site's data to repair something. It removes what you are looking for.",
+          "With a Not Organic account, sign in to the same one and look at Settings → Models and connections → Your account. It says whether your chats are copied, and offers Enable chat sync or Retry chat sync when they are not. A chat that you deleted on another device is gone here too."
         ],
         "links": [
           {
@@ -1187,15 +1259,43 @@
         ]
       },
       {
-        "heading": "Check offline readiness before relying on it",
+        "heading": "Something could not be saved",
         "paragraphs": [
-          "A page opening from cache or a conversation being saved locally does not mean the selected tutor can answer offline. Hosted providers need a connection. A local model also needs its runtime and model files available on the device where it runs.",
-          "If your installed desktop build shows Offline tutor under Models and connections, inspect its status. Resume download continues a paused download; Ready offline tells you to choose MiniCPM5 2B (Offline) in the model selector. Offline runtime unavailable in this build means that build cannot provide the offline runtime.",
-          "Before depending on offline tutoring, finish setup while connected, select the local model, disconnect, and try a short text conversation. This is a readiness check for your installation, not a promise that an offline installer is currently available. In the desktop offline tutor, images need a vision model and recordings need a transcript."
+          "If Keating says Storage is not persistent, choose Fix. The browser decides whether it agrees. If it does not, it may clear the site's data when the device runs short of space, so make a copy from time to time.",
+          "Keating does not warn you when a conversation can no longer be saved. If your device is nearly full, copy what matters, make room without clearing Keating's data, and send another message. That saves the conversation again.",
+          "A plan, a quiz or an exam that could not be saved says so and offers to try again."
         ],
         "links": [
           {
-            "label": "Set up the desktop offline tutor",
+            "label": "Make a copy of your lessons",
+            "href": "/privacy-and-data/#section-make-a-copy-of-your-lessons"
+          }
+        ]
+      },
+      {
+        "heading": "A file or a recording is refused",
+        "paragraphs": [
+          "In a chat, the reason stands under the name of the file. Remove it and choose it again, or choose another. For a scanned PDF, choose Enable scanned-page reading under the file.",
+          "When you hand in course work, Retry file tries again. You can hand in up to 10 files of 25 MB each.",
+          "If a recording or a call fails, you can go on in writing. Turning a recording into text needs a key for OpenAI or Google. You find the voice settings under Settings → Learning → Voice and Live."
+        ],
+        "links": [
+          {
+            "label": "Attach files, record messages and talk",
+            "href": "/voice-and-attachments/"
+          }
+        ]
+      },
+      {
+        "heading": "The tutor does not answer without a connection",
+        "paragraphs": [
+          "That a page opens without a connection does not mean that the tutor can answer. A hosted model always needs one, and a model on your device has to be downloaded first.",
+          "Ready offline means that the model is on this device. Choose it for Teaching under Settings → Models and connections → Models for each job. Resume download goes on with a download that stopped. Offline runtime unavailable in this build means that your version of the app cannot run such a model.",
+          "Try it before you depend on it: choose the model, switch your connection off, and send a short message."
+        ],
+        "links": [
+          {
+            "label": "Set up an offline tutor",
             "href": "/offline-tutor/"
           }
         ]
@@ -1203,32 +1303,40 @@
       {
         "heading": "Course work is saved but not delivered",
         "paragraphs": [
-          "Saved on this device means a local copy exists. Wait for Delivered to course before assuming the course has received it. If delivery is queued, restore the connection and use Retry delivery. Keep the browser's local data and original files until you have confirmed delivery.",
-          "If the course itself cannot open, follow the access screen's recovery: Retry course access for a failed check or Check account when account access is required. An unavailable hosted workspace cannot be fixed by repeatedly submitting your work. A course invite that no longer works may need a fresh invitation from the organiser."
+          "Saved on this device means that your work is here and has not reached the course. Wait for Delivered to course. If it does not come, restore your connection and choose Retry delivery. Keep your files until then.",
+          "If the course itself does not open, choose Retry course access, or Check account when it asks for your account. If an invitation no longer works, ask whoever runs the course for a new one."
         ],
         "links": [
           {
-            "label": "Course submissions and invitations",
+            "label": "Courses and sharing",
             "href": "/courses-and-sharing/"
           }
         ]
       },
       {
-        "heading": "An activity is broken or an answer is still awaiting review",
+        "heading": "An activity is stuck, or an answer has no mark",
         "paragraphs": [
-          "Use Retry interaction when an activity cannot display and the control is offered. For a completed activity that could not save, use its specific retry control, such as Retry save quiz. Tell Keating which question failed if you need a simpler version.",
-          "Awaiting grading means a model verdict has not arrived. After restoring provider access, ask Keating to review the submitted answers. Not independently checked is different: the mathematical checker did not establish the result, but the lesson can continue and a model can still give a labelled verdict. Neither state alone means you answered incorrectly.",
-          "When reporting a persistent problem, include the visible error title, selected provider and model, the action that failed, and whether the problem affects text, voice, an attachment, or course delivery. Remove credentials and private content from any details you share."
+          "If an activity cannot be shown, choose Retry interaction. If that does not help, tell Keating which question it was and ask for it in a simpler form.",
+          "Grading, Awaiting grading and Awaiting your teacher's review all mean that the model has not judged your answer yet. The teacher here is your tutor model, not a person. Check your connection, then ask Keating to review the answer.",
+          "Not independently checked means that Keating could not check a calculation by itself. A model may still judge it. None of these says that you were wrong."
         ],
         "links": [
           {
-            "label": "Understand quiz grading",
+            "label": "Quizzes and flashcards",
             "href": "/quizzes-and-practice/"
-          },
-          {
-            "label": "Recover voice and attachment problems",
-            "href": "/voice-and-attachments/"
           }
+        ]
+      },
+      {
+        "heading": "Report a problem",
+        "paragraphs": [
+          "Open Settings → Data and support → Health first. It checks your connection, the model and your saved data, and lists recent errors."
+        ],
+        "bullets": [
+          "Send to Keating sends a report without your messages, the answers or your keys.",
+          "Copy report puts the same text on your clipboard, so that you can read it first.",
+          "Report issue, in the chat's More menu, opens a public page on GitHub. Write nothing private there.",
+          "Say what you did, what you expected, and what the screen said."
         ]
       }
     ]
