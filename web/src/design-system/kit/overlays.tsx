@@ -77,12 +77,14 @@ export function AppMenu(props: Native<"div">) {
     }}><ThemeToggle variant="menu" onToggled={close}/></div>
   </>}/>;
 }
-export function AppBar({ back, title, subtitle, start, children, menu = true, className, ...props }: Omit<Native<"header">,"title"> & {
+export function AppBar({ back, title, isHeading, subtitle, start, children, menu = true, className, ...props }: Omit<Native<"header">,"title"> & {
   back?: { label: string; to?: string; onClick?(): void }; title: ReactNode; subtitle?: ReactNode; start?: ReactNode; menu?: boolean;
+  /** The title is the heading of the page, which has no other of the first level. */
+  isHeading?: boolean;
 }) {
   return <header {...props} className={classes("k-top",className)}>
     {back && (back.to ? <ButtonLink to={back.to} variant="ghost" glyph="left" onClick={back.onClick}>{back.label}</ButtonLink> : <Button variant="ghost" glyph="left" onClick={back.onClick}>{back.label}</Button>)}
-    {start}<div className="k-title"><b>{title}</b>{subtitle != null && <span>{subtitle}</span>}</div>
+    {start}<div className="k-title"><b {...(isHeading ? { role: "heading", "aria-level": 1 } : {})}>{title}</b>{subtitle != null && <span>{subtitle}</span>}</div>
     <div className="k-actions">{children}{menu && <AppMenu/>}</div>
   </header>;
 }

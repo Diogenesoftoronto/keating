@@ -153,7 +153,7 @@ const TITLES: Record<string, string> = {
 };
 const DESCRIPTIONS: Record<string, string> = {
 	question: "A starting point, not a contract. It goes into the composer for you to review and send.",
-	model: "You can change this later from the header.",
+	model: "You can change this later at the top of a chat.",
 	you: "Preferences, not a test. Keating follows them.",
 	ready: "Saved on this device. Change any of it in Settings → Learning.",
 };

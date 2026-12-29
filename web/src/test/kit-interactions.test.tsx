@@ -104,7 +104,7 @@ test("AppMenu exposes destinations and theme action, and dismisses on outside pr
   const trigger = page.getByRole("button", { name: "More" });
   await trigger.press("ArrowDown");
   const entries = page.getByRole("menuitem");
-  expect(await entries.allTextContents()).toEqual(["Chat", "Courses", "Rooms", "Learning activity", "Reviews", "Settings", "Dark mode"]);
+  expect(await entries.allTextContents()).toEqual(["Chat", "Codebases", "Papers", "Courses", "Rooms", "Learning activity", "Reviews", "Settings", "Dark mode"]);
   await page.keyboard.press("End");
   await page.keyboard.press("Enter");
   expect(await page.locator("html").getAttribute("class")).toContain("dark");

@@ -164,7 +164,7 @@ function Workspace({ paper, opened, state, search, go }: { paper: OpenPaper; ope
 	const rail = (wide: boolean) => <Contents paper={paper} progress={progress} section={at.section} wide={wide} open={openSection} skip={(index) => change((known) => withMark(known, paper.sections[index]!.id, "skipped"))} />;
 
 	return <PaperDeskProvider value={desk}><div className="pp">
-		<AppBar className="pp-top" back={own ? { label: "Paper", to: "/paper" } : { label: "Papers", to: "/papers" }} title={meta.title} subtitle={[authorLine(meta.authors, 2), meta.year, meta.licence?.name].filter(Boolean).join(" · ") || undefined}>
+		<AppBar className="pp-top" back={own ? { label: "Paper", to: "/paper" } : { label: "Papers", to: "/papers" }} title={meta.title} isHeading={view !== "about"} subtitle={[authorLine(meta.authors, 2), meta.year, meta.licence?.name].filter(Boolean).join(" · ") || undefined}>
 			<Button ref={toggle} glyph="message" variant={asideOpen ? "primary" : "outline"} aria-expanded={asideOpen} onClick={() => setPanel(!asideOpen)} data-collapse="">Keating</Button>
 		</AppBar>
 		<Tabs className="pp-tabs" label="Ways to work with this paper" value={view} onChange={(next) => show(next as PaperView)} items={[

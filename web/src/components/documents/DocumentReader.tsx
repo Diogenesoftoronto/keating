@@ -38,7 +38,7 @@ function PageSheet({ pages, page, marks, selectable = false }: { pages: PdfPages
 	const [failed, setFailed] = useState(false);
 	useEffect(() => {
 		if (!selectable || !frame.current) return;
-		const observer = new IntersectionObserver(([entry]) => setVisible(entry.isIntersecting), { rootMargin: "800px" });
+		const observer = new IntersectionObserver((entries) => setVisible(entries.at(-1)!.isIntersecting), { rootMargin: "800px" });
 		observer.observe(frame.current);
 		return () => observer.disconnect();
 	}, [selectable]);

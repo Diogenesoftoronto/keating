@@ -47,8 +47,8 @@ export function useInView(ref: RefObject<HTMLElement | null>, enabled = true): b
       return;
     }
     const observer = new IntersectionObserver(
-      ([entry]) => {
-        if (entry.isIntersecting) {
+      (entries) => {
+        if (entries.some((entry) => entry.isIntersecting)) {
           setInView(true);
           observer.disconnect();
         }

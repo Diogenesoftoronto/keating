@@ -247,7 +247,7 @@ function Workspace({ codebase, link, search, state }: { codebase: SavedCodebase;
 
 	const panes = view === "map" || view === "overview" ? undefined : body();
 	return <DeskProvider value={desk}><div className="cb">
-		<AppBar className="cb-top" back={{ label: "Codebases", to: "/code" }} title={name} subtitle={<><ForgeMark kind={codebase.repo.kind} /> · {[codebase.languages[0] && languageName(codebase.languages[0]), plural(codebase.files, "file"), codebase.repo.sha.slice(0, 7), codebase.repo.subpath && `only ${codebase.repo.subpath}`].filter(Boolean).join(" · ")}</>}>
+		<AppBar className="cb-top" back={{ label: "Codebases", to: "/code" }} title={name} isHeading subtitle={<><ForgeMark kind={codebase.repo.kind} /> · {[codebase.languages[0] && languageName(codebase.languages[0]), plural(codebase.files, "file"), codebase.repo.sha.slice(0, 7), codebase.repo.subpath && `only ${codebase.repo.subpath}`].filter(Boolean).join(" · ")}</>}>
 			<button type="button" className="cb-find" onClick={() => setFinding(true)} aria-label="Find a file, a name or text, or ask a question" aria-keyshortcuts="/"><span>Find in this code</span><Kbd>/</Kbd></button>
 			<IconButton className="cb-find-small" label="Find in this code" glyph="search" onClick={() => setFinding(true)} />
 			{games && <Button glyph="shapes" aria-expanded={playing} onClick={() => setPlaying(true)} data-collapse="">Arcade</Button>}
@@ -275,7 +275,7 @@ function Repository({ link, search }: { link: RepoRef; search: CodebaseSearch })
 	const { opening } = state;
 	const name = linkName(link);
 	if (opening.status === "ready" && state.progress && state.texts) return <Workspace codebase={opening.codebase} link={link} search={search} state={state} />;
-	return <div className="cb"><AppBar back={{ label: "Codebases", to: "/code" }} title={name} />
+	return <div className="cb"><AppBar back={{ label: "Codebases", to: "/code" }} title={name} isHeading />
 		{opening.status === "failed" ? <FailurePage failure={opening.failure} retry={opening.retry} link={link} />
 			: <OpeningPage name={name} stage={opening.status === "opening" ? opening.stage : { kind: "looking" }} />}</div>;
 }

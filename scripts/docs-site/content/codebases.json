@@ -188,16 +188,19 @@
         ],
         "bullets": [
           "Find your way around: what the project is for, its main parts, and which file to open.",
+          "Why it exists: what it was made for, who makes it, and how somebody new joins in.",
           "Follow one call from start to end, or one run if the project is a program.",
           "Inside a part: a unit for each of the parts that matter most.",
           "How it is tested: which tests watch over a piece of code, and what would make them fail.",
+          "How it got here, and where it is going.",
           "Make a change: what one real change did, and then a change that you plan yourself.",
+          "The two units about the project itself are made from its history. They join the course once Keating has read that, which it does when you stay on Overview for a moment.",
           "A small project has fewer units. If there is too little code to ask fair questions about, there is no course, and you can still read the files and ask Keating."
         ],
         "screenshots": [
           {
             "src": "/assets/screenshots/codebase-course.png",
-            "alt": "The course of Flask in seven units. The card at the top asks whether the first unit is still there, two days after it was shown. Below it, each unit says what you will be able to do.",
+            "alt": "The course of Flask in nine units, among them Why flask exists. The card at the top asks whether the first unit is still there, two days after it was shown. Below it, each unit says what you will be able to do.",
             "caption": "Two days ago this learner showed the first unit. Before anything new, the course asks what stayed.",
             "width": 1280,
             "height": 900
