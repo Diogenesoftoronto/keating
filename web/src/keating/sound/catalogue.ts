@@ -111,7 +111,7 @@ export const CUES = {
 	"arcade.trace.lamp": { category: "games", level: -5, essential: true, layers: [file("brass"), file("glass", { at: .02 }), ...notes([-12, -5, 0], { at: .025, every: .07 })], cooldown: 800 },
 
 	// Paper starts travelling before the slug hits. The stamp follows the tear by one swing of the handle.
-	"arcade.misprint.tick": { category: "games", level: -5, layers: [file("key")], cooldown: 160 },
+	"arcade.misprint.tick": { category: "games", level: -2.5, layers: [file("key")], cooldown: 160 },
 	"arcade.misprint.move": { category: "games", level: -2, layers: [file("roller"), file("card", { at: .04, gain: -6 })], cooldown: 55, voices: 2 },
 	"arcade.misprint.type": { category: "games", level: -4, layers: [file("key", { at: .06 }), file("stamp", { at: .065, gain: -6 })], voices: 2 },
 	"arcade.misprint.correct": { category: "games", level: -4, essential: true, layers: [file("tick"), ...notes([0, 7], { at: .05, every: .08 })] },
@@ -120,9 +120,9 @@ export const CUES = {
 	"arcade.misprint.stamp": { category: "games", level: -4, essential: true, layers: [file("rip", { gain: -4 }), file("stamp", { at: .14 }), ...notes([-5], { at: .14, gain: -4 })], cooldown: 800 },
 
 	// The moth carries the rustle of a whole book. The learner holds one slip.
-	"arcade.bookmoth.tick": { category: "games", level: -5, layers: [file("card")], cooldown: 160 },
-	"arcade.bookmoth.move": { category: "games", level: -5, layers: [file("card")], cooldown: 70, voices: 2 },
-	"arcade.bookmoth.select": { category: "games", level: -4, layers: [file("card"), file("key", { gain: -6 })], cooldown: 70 },
+	"arcade.bookmoth.tick": { category: "games", level: -2.5, layers: [file("card")], cooldown: 160 },
+	"arcade.bookmoth.move": { category: "games", level: -2.5, layers: [file("card")], cooldown: 70, voices: 2 },
+	"arcade.bookmoth.select": { category: "games", level: -2, layers: [file("card"), file("key", { gain: -6 })], cooldown: 70 },
 	"arcade.bookmoth.correct": { category: "games", level: -4, essential: true, layers: [file("card"), file("flutter", { gain: -4 }), ...notes([0, 4], { at: .055, every: .092 })] },
 	"arcade.bookmoth.daze": { category: "games", level: -5, layers: [file("puff"), ...notes([7, 12], { at: .19, every: .08 })], cooldown: 300 },
 	"arcade.bookmoth.wrong": { category: "games", level: -6, essential: true, layers: [file("flutter"), ...notes([-5, -7], { at: .05, every: .16 })] },

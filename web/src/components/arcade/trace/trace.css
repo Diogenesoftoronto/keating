@@ -217,6 +217,10 @@
   .trace-fuses { width: 42px; padding-inline: 3px; }
   .trace-top { gap: 8px; }
 }
+/* A larger reading size can leave less than one long word between the pins. */
+@container arcade (max-width: 13rem) {
+  .arcade .trace-nodes { grid-template-columns: minmax(0, 1fr); row-gap: 28px; }
+}
 /* Without a keyboard a loose step has no key to be named by: its tag stays empty until the step is wired. */
 @media (hover: none) {
   .trace-node:not([data-state="wired"]) .trace-tag { color: transparent; }
