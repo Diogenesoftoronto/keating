@@ -3,7 +3,7 @@ import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
 import { ensureProjectScaffold } from "../src/core/project.js";
-import { loadLearnerState, saveLearnerState } from "../src/core/learner-state.js";
+import { loadLearnerState, recordSessionStart, saveLearnerState, updateLearnerState } from "../src/core/learner-state.js";
 import { loadLearnerContext } from "../src/core/learner-context.js";
 import { learnerMemoryPath, learnerStatePath, goalsStatePath } from "../src/core/paths.js";
 import { buildGoal } from "../src/core/goals.js";
@@ -79,6 +79,51 @@ test("production Pi prompt hook loads, refreshes and replaces rich context while
     expect(await readFile(learnerStatePath(cwd), "utf8")).toBe(beforeRead);
     await events.get("session_start")!({}, ctx); // Reopen the existing pinned revision.
     expect((await events.get("before_agent_start")!({ systemPrompt: next }, ctx)).systemPrompt.match(/<keating-learner-context>/g)).toHaveLength(1);
+  } finally { await rm(cwd, { recursive: true, force: true }); }
+});
+
+test("the next session hears which topics the last one worked on, when it ended, and what the learner got wrong", async () => {
+  const { cwd } = await fixture();
+  try {
+    const events = new Map<string, (event: any, context: any) => Promise<any>>();
+    const tools = new Map<string, any>();
+    hyperteacher({ registerCommand() {}, registerTool(tool: any) { tools.set(tool.name, tool); }, appendEntry() {},
+      on(name: string, callback: any) { events.set(name, callback); } });
+    const said = "If I add two eggs to both bowls the ratio stays the same.";
+    const later = "I have to multiply both amounts by the same number.";
+    const chat = (id: string) => ({ cwd, hasUI: false, ui: { notify() {}, setWidget() {} }, sessionManager: { getSessionId: () => id,
+      getBranch: () => [said, later].map((content, index) => ({ type: "message", id: `m${index}`, message: { role: "user", content } })) } });
+    const note = (params: object) => tools.get("note_misconception").execute("note", { topic: "Baking ratios", misconception: "Adding the same amount keeps a ratio.", ...params }, undefined, undefined, chat("first"));
+
+    await events.get("session_start")!({}, chat("first"));
+    await note({ status: "shown", evidence: said });
+    await expect(note({ status: "shown", evidence: "The learner thinks adding works." })).rejects.toThrow("evidence_not_in_learner_message");
+    await expect(note({ status: "put-right", misconception: "Something never noted.", evidence: later })).rejects.toThrow("unknown");
+    await events.get("tool_result")!({ toolName: "plan", input: { topic: "Baking ratios" } }, chat("first"));
+    await events.get("tool_result")!({ toolName: "outputs", input: {} }, chat("first"));
+    // Another terminal opens before this one closes.
+    await updateLearnerState(learnerStatePath(cwd), (state) => recordSessionStart(state, "elsewhere"));
+    await events.get("session_shutdown")!({ reason: "quit" }, chat("first"));
+
+    await events.get("session_start")!({}, chat("second"));
+    const read = async () => {
+      const { systemPrompt } = await events.get("before_agent_start")!({ systemPrompt: "Host" }, chat("second"));
+      return JSON.parse(systemPrompt.slice(systemPrompt.indexOf('\n{"schemaVersion"') + 1, systemPrompt.lastIndexOf("\n</keating-learner-context>")));
+    };
+    const context = await read();
+    const [first, elsewhere, second] = context.recentSessions;
+    expect(first).toMatchObject({ topicsCovered: ["baking-ratios"], endedAt: expect.any(String) });
+    expect(elsewhere.endedAt).toBeUndefined();
+    expect(second.endedAt).toBeUndefined();
+    expect(context.misconceptions.at(-1)).toMatchObject({ topic: "baking-ratios", learnerWrote: said, addressed: false });
+
+    await note({ status: "put-right", evidence: later });
+    expect((await read()).misconceptions.at(-1)).toMatchObject({ addressed: true, learnerWroteLater: later, addressedAt: expect.any(String) });
+    await note({ status: "shown", evidence: said });
+    const again = (await read()).misconceptions.at(-1);
+    expect(again.addressed).toBe(false);
+    expect(again.learnerWroteLater).toBeUndefined();
+    await events.get("session_shutdown")!({ reason: "quit" }, chat("second"));
   } finally { await rm(cwd, { recursive: true, force: true }); }
 });
 

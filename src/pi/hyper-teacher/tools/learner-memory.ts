@@ -1,5 +1,15 @@
 import { forgetLearnerMemory, LEARNER_MEMORY_CATEGORIES, rememberLearnerMemory, type LearnerMemoryInput } from "../../../core/learner-memory.js";
+import { groundLearnerMemoryEvidence } from "../../../core/learner-memory.js";
+import { addressMisconception, recordMisconception, updateLearnerState } from "../../../core/learner-state.js";
+import { learnerStatePath } from "../../../core/paths.js";
+import { resolveTopic } from "../../../core/topics.js";
 import { getCwd, keatingToolMaker } from "./shared.js";
+
+const REQUIRED: Record<string, string[]> = {
+  remember_learner_profile: ["category", "value", "source", "evidence"],
+  forget_learner_profile: ["belief_id"],
+  note_misconception: ["topic", "misconception", "status", "evidence"],
+};
 
 export const learnerMemoryTools = [
   keatingToolMaker("remember_learner_profile", "remember_learner_profile",
@@ -21,5 +31,23 @@ export const learnerMemoryTools = [
       return { content: [{ type: "text", text: JSON.stringify({ status: "forgotten", ...result,
         scope: "Active profile fact and evidence removed; historical conversations and separate biography unchanged." }) }] };
     }),
-].map((tool) => ({ ...tool, parameters: { ...tool.parameters,
-  required: tool.name === "remember_learner_profile" ? ["category", "value", "source", "evidence"] : ["belief_id"] } }));
+  keatingToolMaker("note_misconception", "note_misconception",
+    "Keep a misconception the learner has shown in their own words, so that a later session can come back to it, or mark a saved one as put right once they have explained it correctly themselves. Not for a slip, a blank, a guess, or something you only suspect. Answers graded with grade_quiz carry their own misconception field.",
+    { topic: { type: "string", minLength: 1, maxLength: 120, description: "The topic it belongs to." },
+      misconception: { type: "string", minLength: 1, maxLength: 320, description: "What the learner seems to believe, in one sentence. To mark one as put right, repeat the saved wording exactly." },
+      status: { type: "string", enum: ["shown", "put-right"], description: "shown: their words show it. put-right: they have now given a right account without being handed it." },
+      evidence: { type: "string", minLength: 1, maxLength: 500, description: "Exact quote from a learner message in this session that shows the status. Never your own words." } },
+    async (params, ctx) => {
+      const topic = resolveTopic(String(params.topic ?? "")).slug;
+      const misconception = String(params.misconception ?? "").trim(), evidence = String(params.evidence ?? "").trim();
+      if (!topic || !misconception || !evidence) throw new Error("note_misconception_incomplete");
+      groundLearnerMemoryEvidence(ctx?.sessionManager, evidence);
+      let known = true;
+      await updateLearnerState(learnerStatePath(ctx?.cwd ?? getCwd()), (state) => {
+        if (params.status === "put-right") known = addressMisconception(state, topic, misconception, evidence);
+        else recordMisconception(state, topic, misconception, evidence);
+      });
+      if (!known) throw new Error("note_misconception_unknown: repeat the topic and wording of a saved misconception exactly");
+      return { content: [{ type: "text", text: JSON.stringify({ status: params.status, topic, misconception, evidence }) }] };
+    }),
+].map((tool) => ({ ...tool, parameters: { ...tool.parameters, required: REQUIRED[tool.name] } }));

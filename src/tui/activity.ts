@@ -87,6 +87,7 @@ const TOOLS: ReadonlyMap<string, Activity> = new Map<string, Activity>([
   ["set_learner_goal", { phase: "tool", label: "Setting down", note: "your goal" }],
   ["update_goal_step", { phase: "tool", label: "Updating", note: "your goal" }],
   ["remember_learner_profile", { phase: "tool", label: "Making a note", note: "of what you told me" }],
+  ["note_misconception", { phase: "tool", label: "Making a note", note: "to come back to" }],
   ["consult_tutor", { phase: "tool", label: "Consulting", note: "a second tutor" }],
   ["keating_voice", { phase: "speaking", label: "Speaking", note: "aloud" }],
   ["grade_quiz", { phase: "grading", label: "Marking", note: "your answers" }],

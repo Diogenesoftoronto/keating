@@ -69,7 +69,11 @@ test("the score the learner is told is the score that is recorded", async () => 
   expect(JSON.stringify(unfinished.content)).toContain(second);
   expect((await loadLearnerState(learnerStatePath(cwd))).quizResults).toEqual([]);
 
-  const finished = await grade([{ question_id: first, verdict: "correct" }, { question_id: second, verdict: "partial" }]);
+  const finished = await grade([{ question_id: first, verdict: "correct", misconception: "Not one: the answer was right." },
+    { question_id: second, verdict: "partial", misconception: "Any pause helps, whether or not something is recalled after it." }]);
   expect(JSON.stringify(finished.content)).toContain("1.5/2");
   expect((await loadLearnerState(learnerStatePath(cwd))).quizResults).toMatchObject([{ correct: 1.5, total: 2 }]);
+  expect((await loadLearnerState(learnerStatePath(cwd))).identifiedMisconceptions).toMatchObject([
+    { topic: "memory", misconception: "Any pause helps, whether or not something is recalled after it.", evidence: "Something about time.", addressed: false },
+  ]);
 });
