@@ -363,6 +363,14 @@ export interface RepositoryHistory {
   readAt: string;
   /** What could not be read, one plain sentence each. */
   gaps: string[];
-  /** The page of an account is this with its name at the end, such as `https://github.com/`; absent when accounts have no pages. */
-  accounts?: string;
+  /**
+   * Where accounts have their pages: the address that ends with an account's name, such as `https://github.com/`, or
+   * the address of each account by its name. Absent when they have none.
+   */
+  accounts?: string | Readonly<Record<string, string>>;
+  /**
+   * The accounts that the forge itself names as looking after the repository, whether or not they show up in the rest
+   * of the record; absent when it does not say, and then the story can only judge by what people did.
+   */
+  keepers?: readonly string[];
 }

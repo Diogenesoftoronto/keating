@@ -83,11 +83,15 @@ const CLOSING = /\b(?:close[sd]?|fix(?:e[sd])?|resolve[sd]?)\b:?((?:\s*(?:,|and|
 const NUMBER = /(?:^|[\s([,:&])(?:gh-|#|https:\/\/[\w.-]+\/[\w.-]+\/[\w.-]+\/(?:-\/)?(?:issues|pull|merge_requests)\/)(\d{1,7})\b/gi;
 
 const unique = (items: readonly string[]) => [...new Set(items)];
+/** On Radicle an issue or a patch has an id instead of a number, and is spoken of by its address. */
+const BY_ID = /(\b(?:close[sd]?|fix(?:e[sd])?|resolve[sd]?)\b:?\s*(?:issues?\s*)?)?https:\/\/[^\s<>()"'`]{1,300}\/(?:issues|patches)\/([0-9a-f]{40})\b/gi;
 
-/** Numbers of the issues a text says it settles, and of those it only mentions. */
+/** Numbers of the issues a text says it settles, and of those it only mentions. Where they have ids instead, those. */
 export function numbersIn(text: string): { closes: string[]; mentions: string[] } {
   const closes = unique([...text.matchAll(CLOSING)].flatMap(([, list]) => [...list!.matchAll(/(\d+)\b/g)].map(([, number]) => number!).filter((number, at, all) => all.indexOf(number) === at)).filter((number) => new RegExp(`(?:#|gh-|/)${number}\\b`, "i").test(text)));
-  const mentions = unique([...text.matchAll(NUMBER)].map(([, number]) => number!)).filter((number) => !closes.includes(number));
+  const named = [...text.matchAll(BY_ID)].map(([, closing, id]) => ({ isClosed: Boolean(closing), id: id!.toLowerCase() }));
+  closes.push(...unique(named.flatMap(({ isClosed, id }) => isClosed ? [id] : [])));
+  const mentions = unique([...[...text.matchAll(NUMBER)].map(([, number]) => number!), ...named.map(({ id }) => id)]).filter((number) => !closes.includes(number));
   return { closes: closes.slice(0, 20), mentions: mentions.slice(0, 40) };
 }
 

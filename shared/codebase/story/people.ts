@@ -6,7 +6,7 @@ import { plainLine } from "./text.js";
 
 /** One person, agent or bot, before their part in the story is known. */
 export interface Someone extends Pick<StoryPerson, "id" | "name" | "handle" | "url" | "kind"> {
-  /** Time of the first and the latest thing they did here. */
+  /** Time of the first and the latest thing they did here. Not finite for someone who looks after the repository and does not show up in the record. */
   first: number;
   latest: number;
 }
@@ -21,6 +21,12 @@ export interface People {
 /** What is the same about one name written in different ways. */
 const nameKey = (name: string) => name.normalize("NFKC").toLowerCase().replace(/[.,'’"`]/g, "").replace(/[\s_]+/g, " ").trim();
 const handleKey = (handle: string) => handle.replace(/^@/, "").toLowerCase();
+
+/** The page of an account on its forge, when it has one. */
+function pageOf(account: string, pages: RepositoryHistory["accounts"]): string | null {
+  if (typeof pages === "string") return /^[\w.-]+$/.test(account) ? `${pages}${account}` : null;
+  return pages && Object.hasOwn(pages, account) ? pages[account]! : null;
+}
 
 /** An account set up for the project itself, such as "Acme release" in the repository `acme`. */
 function isProjectAccount(name: string, repository: string): boolean {
@@ -47,6 +53,7 @@ export function readPeople(history: RepositoryHistory, repository: string): Peop
   };
   for (const { author, handle } of history.commits) pair(author, handle);
   for (const { author, replies } of history.discussions) { if (author) accounts.add(handleKey(author)); for (const reply of replies ?? []) if (reply.author) accounts.add(handleKey(reply.author)); }
+  for (const keeper of history.keepers ?? []) accounts.add(handleKey(keeper));
 
   /** The one key a name or account goes by here. */
   const keyOf = (name: string | null, handle: string | null): string | null => {
@@ -55,8 +62,9 @@ export function readPeople(history: RepositoryHistory, repository: string): Peop
     if (!key) return null;
     const claimed = accountsOf.get(key);
     if (claimed?.size === 1) return `@${[...claimed][0]!}`;
-    // Many people use the name of their account as their name.
-    return !claimed && accounts.has(key) ? `@${key}` : key;
+    // Many people use the name of their account as their name. On some forges that is a web address, whose dots count.
+    const account = [handleKey(name!), key].find((one) => accounts.has(one));
+    return !claimed && account ? `@${account}` : key;
   };
   const meet = (name: string | null, handle: string | null, date: string) => {
     const key = keyOf(name, handle);
@@ -72,10 +80,12 @@ export function readPeople(history: RepositoryHistory, repository: string): Peop
   for (const { author, handle, coAuthors, appliedBy, date } of history.commits) {
     meet(author, handle, date);
     for (const name of coAuthors) meet(name, null, date);
-    if (appliedBy) meet(appliedBy, null, date);
+    // An account is not what somebody calls themselves, and must not take the place of their name.
+    if (appliedBy) { const isAccount = accounts.has(handleKey(appliedBy)); meet(isAccount ? null : appliedBy, isAccount ? appliedBy : null, date); }
   }
   for (const { author, openedAt, replies } of history.discussions) { meet(null, author, openedAt); for (const reply of replies ?? []) meet(null, reply.author, reply.date); }
   for (const { author, date } of history.releases) if (author) meet(author, accounts.has(handleKey(author)) ? author : null, date);
+  for (const keeper of history.keepers ?? []) { const key = keyOf(null, keeper)!; if (!seen.has(key)) seen.set(key, { names: new Map(), handle: keeper, first: Infinity, latest: -Infinity }); }
 
   const people = new Map<string, Someone>();
   const ids = new Set<string>();
@@ -93,13 +103,13 @@ export function readPeople(history: RepositoryHistory, repository: string): Peop
     const account = handle ?? (key.startsWith("@") ? key.slice(1) : null);
     // The name someone uses now is their name, whatever they were called before.
     const name = plainLine([...names].sort((a, b) => b[1] - a[1])[0]?.[0] ?? account ?? "", 100) || account || "Someone";
-    const agent = agentNamed(name, account, new Date(first).toISOString());
+    const agent = agentNamed(name, account, Number.isFinite(first) ? new Date(first).toISOString() : null);
     if (agent) {
       const known = agents.get(agent);
       if (known) { known.first = Math.min(known.first, first); known.latest = Math.max(known.latest, latest); people.set(key, known); continue; }
     }
     const kind = agent ? "agent" : isBot(name, account) || isProjectAccount(name, repository) ? "bot" : "person";
-    const url = kind === "person" && account && history.accounts && /^[\w.-]+$/.test(account) ? `${history.accounts}${account}` : null;
+    const url = kind === "person" && account ? pageOf(account, history.accounts) : null;
     const someone: Someone = { id: idFor(account ?? name), name: agent ?? name, handle: agent ? null : account, url, kind, first, latest };
     if (agent) agents.set(agent, someone);
     people.set(key, someone);
