@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from "react";
 import { useNavigate } from "@tanstack/react-router";
-import { changeName, type RepoChangeRequest, type RepoRef } from "../../../shared/codebase/index.js";
+import { changeName, titleOf, type RepoChangeRequest, type RepoRef } from "../../../shared/codebase/index.js";
 import { AskPanel } from "../components/codebase/AskPanel";
 import { ChangeFilm } from "../components/codebase/ChangeFilm";
 import { ChangeCode, ChangeNote, ChangeRail } from "../components/codebase/ChangeReview";
@@ -41,7 +41,7 @@ function About({ reviewed, begin, watch }: { reviewed: ReviewedChange; begin(): 
 	return <div className="cb-about">
 		<header>
 			<p className="cb-byline">{asSentence(changeName(repo.kind, change))}{change.author && ` by ${change.author}`}{change.date && `, ${ago(change.date)}`}{change.state && <Chip>{STATE[change.state]}</Chip>}</p>
-			<h2>{change.title}</h2>
+			<h2>{titleOf(change)}</h2>
 			{revision && <p className="cb-faint">Revision {revision.number} of {revision.of}{revision.author && ` from ${revision.author}`}, {change.state === "merged" ? "the one that was merged" : revision.number === revision.of ? "the latest" : "the latest that changes anything"}.</p>}
 			<ReviewWhy change={change} why={why} />
 			<h3>What it did</h3>
@@ -89,7 +89,7 @@ function Review({ link, reviewed, saved }: { link: RepoRef; reviewed: ReviewedCh
 			answered: (question, credit) => setProgress((current) => { const next = withAnswer(current, question, credit, Date.now()); void keepProgress(next); return next; }),
 		};
 	}, [navigate, link, repo, navigator, texts, questions, progress, now]);
-	useSeo({ title: `${change.title} — ${home} | Keating`, description: `What ${called} did to ${home}, one step at a time.` });
+	useSeo({ title: `${titleOf(change)} — ${home} | Keating`, description: `What ${called} did to ${home}, one step at a time.` });
 	const step = (next: number) => { setFile(undefined); setPicked(undefined); if (position !== undefined) setSeen((known) => new Set([...known, walkthrough.steps[position]!.id])); setPosition(next); };
 	const focus = file?.startLine && file.endLine ? { startLine: file.startLine, endLine: file.endLine } : undefined;
 	const beside = file && <CodeReader path={file.path} focus={focus} request={String(file.request)} marks={focus ? [{ ...focus, tone: "cited" }] : []} picked={picked} onPicked={setPicked} lead={<Button size="sm" glyph="left" onClick={() => setFile(undefined)}>{round ? "Close" : `Step ${(position ?? 0) + 1}`}</Button>} />;
@@ -107,7 +107,7 @@ function Review({ link, reviewed, saved }: { link: RepoRef; reviewed: ReviewedCh
 		question: asked && round!.credits[asked.id] === undefined ? asked.question.prompt : undefined,
 	};
 	return <DeskProvider value={desk}><div className="cb">
-		<AppBar back={{ label: home, to: codePath(whole) }} title={change.title} subtitle={`${called.split(" ").at(-1)} · ${plural(walkthrough.steps.length, "step")}`}>
+		<AppBar back={{ label: home, to: codePath(whole) }} title={titleOf(change)} subtitle={`${called.split(" ").at(-1)} · ${plural(walkthrough.steps.length, "step")}`}>
 			{(position !== undefined || round) && <Button variant="ghost" onClick={() => { setRound(undefined); setFile(undefined); setPosition(undefined); setWatching(false); }} data-collapse="" glyph="doc">Overview</Button>}
 			<Button glyph="message" variant={asking.open ? "primary" : "outline"} aria-expanded={asking.open} onClick={() => setAsking((current) => ({ ...current, open: !current.open }))} data-collapse="">Ask</Button>
 		</AppBar>

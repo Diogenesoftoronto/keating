@@ -1,5 +1,5 @@
 import type { AgentTool } from "@earendil-works/pi-agent-core";
-import { changeName, searchCodebase, type AtlasNode, type CodebaseIndex, type CodebaseTour, type QuestionBank, type QuestionKind } from "../../../../shared/codebase/index.js";
+import { changeName, searchCodebase, titleOf, type AtlasNode, type CodebaseIndex, type CodebaseTour, type QuestionBank, type QuestionKind } from "../../../../shared/codebase/index.js";
 import { createTool } from "../browser-tools/shared";
 import type { CodebaseView } from "./address";
 import type { CourseSight } from "./course-place";
@@ -98,7 +98,7 @@ export function tutorPrompt(host: Pick<TutorHost, "navigator" | "tour" | "change
 	return `## This conversation is about one repository
 
 The learner has ${repository} open at commit ${sha.slice(0, 12)}, with its code beside this chat. ${change
-		? `They are reviewing one change to it: ${changeName(index.repo.kind, change.change)}, "${change.change.title}". Help them understand what it did, why it matters and what it could break.`
+		? `They are reviewing one change to it: ${changeName(index.repo.kind, change.change)}, "${titleOf(change.change)}". Help them understand what it did, why it matters and what it could break.`
 		: "Help them understand how it works well enough to change it."}
 
 ### Say only what the code shows

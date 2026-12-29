@@ -180,6 +180,18 @@ export function whyReview(change: RepoChange, { sessions, discussion }: Evidence
   return { ...whole, commit: itself };
 }
 
+/** What a commit is called: the first line of its message. A merge goes by the title of what it brought in, where the lines below tell that. */
+export function headingOf(message: string): string {
+  const [line = ""] = message.split("\n", 1);
+  const { title } = readMessage(message);
+  return /^Merge/.test(line) && title && message.includes(title) ? title : line;
+}
+
+/** The same for a change that is open for review. */
+export function titleOf({ kind, title, body, commits = [] }: RepoChange): string {
+  return kind === "pull" ? title : headingOf(commits[0]?.message ?? [title, body].filter(Boolean).join("\n\n"));
+}
+
 /** Somebody wrote down why, as far as can be told from the words: a guess does not count, and neither does an opening. */
 export function isTold({ asked, problem, reasons }: Pick<WhyChange, "asked" | "problem" | "reasons">): boolean {
   return asked.length > 0 || problem !== null || reasons.some(({ basis }) => basis !== "inferred");

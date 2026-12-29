@@ -5,7 +5,7 @@ import { join, relative, resolve } from "node:path";
 
 import {
   buildChangeQuestions, buildChangeWalkthrough, buildCodebaseIndex, buildQuestions, buildTour, changeName, createRepoSource, FORGES, forgeLink, isCommitName, isForge, parseRepoRef, plainText, QUESTION_DIFFICULTIES,
-  RepoSourceError, searchCodebase, validateCodebaseIndex,
+  RepoSourceError, searchCodebase, titleOf, validateCodebaseIndex,
   type BuiltIndex, type ChangeWalkthrough, type CodebaseIndex, type CodebaseTour, type FetchLike, type IndexProgress, type QuestionBank, type QuestionKind, type RepoChange, type RepoChangeRequest, type RepoDescription, type RepoRef,
   type RepoSource, type SearchResult, type SkipReason,
 } from "../../shared/codebase/index.js";
@@ -13,7 +13,7 @@ import { topicSlug } from "../../shared/pedagogy/topic-slug.js";
 import { languageName } from "../../shared/codebase/tour.js";
 import { changesToMarkdown, dayOf, lineWords, quizToMarkdown, shortId, tourToMarkdown, type PageOptions } from "./codebase-markdown.js";
 import { createLocalSource, findCommit } from "./codebase-source.js";
-import { setIn } from "./codebase-why.js";
+import { setIn, tellReason, whyCommitted, whyProposed, type ChangeReason } from "./codebase-why.js";
 import { codebasesDir, keatingRoot } from "./paths.js";
 import { color } from "./theme.js";
 
@@ -41,7 +41,7 @@ const HELP = `Usage: keating codebase <command> <repository> [options]
   tour <repository>                  A tour of how it is built, stop by stop.
   quiz <repository>                  Questions about it. Lines of its code settle every one of them.
   search <repository> <words>        Find a file, a function or a text in it.
-  diff <repository> [<old> [<new>]]  What a change did, why it matters, and questions about it.
+  diff <repository> [<old> [<new>]]  Why a change was made, what it did, and questions about it.
   why <file>[:<name>|:<lines>]       Why code of this project is there, in the words of whoever wrote it.
 
 A repository is a folder on this computer, or an address on GitHub, Tangled or Radicle:
@@ -285,9 +285,10 @@ function tellPlaces(results: readonly SearchResult[], { strong, wrap }: Voice): 
   return results.flatMap(({ path, startLine, endLine, symbol, preview }) => [strong(`${path}:${startLine}${endLine > startLine ? `-${endLine}` : ""}${symbol ? `  ${symbol}` : ""}`), ...wrap(preview, "    ").slice(0, 3)]);
 }
 
-function tellChange({ steps, summary }: ChangeWalkthrough, title: string, { strong, wrap }: Voice): string[] {
+function tellChange({ steps, summary }: ChangeWalkthrough, title: string, why: ChangeReason | null, { strong, wrap }: Voice): string[] {
   return [
-    ...wrap(title).map(strong), ...wrap(summary),
+    ...wrap(title).map(strong),
+    ...(why ? ["", strong("Why it was made"), ...tellReason(why, wrap), "", strong("What it did"), ...wrap(summary, "  ")] : wrap(summary)),
     ...steps.flatMap(({ title: name, what, why, before, after, path }, at) => {
       const seen = after ?? before;
       return ["", ...wrap(`${at + 1}. ${name}`).map(strong), ...wrap(seen ? `${seen.path}, ${lineWords(seen.startLine, seen.endLine)}${after ? "" : ", before the change"}` : path, "   "), ...wrap([what, why].filter(Boolean).join(" "), "   ")];
@@ -297,7 +298,13 @@ function tellChange({ steps, summary }: ChangeWalkthrough, title: string, { stro
 
 /* What changed */
 
-interface Compared { older: BuiltIndex | undefined; newer: BuiltIndex; title: string }
+interface Compared {
+  older: BuiltIndex | undefined;
+  newer: BuiltIndex;
+  title: string;
+  /** Null for all that happened between two states, and for what is not committed yet: no one reason is behind that. */
+  why: ChangeReason | null;
+}
 
 /** The change that some words name on a forge: its number, its id or its link. */
 async function changeOn(source: RepoSource, link: RepoRef, word: string | undefined): Promise<RepoChange> {
@@ -321,22 +328,25 @@ async function createdAt(source: RepoSource, name: string): Promise<RepoDescript
 
 async function compare(cwd: string, place: Place, [first, second]: readonly string[], tools: CodebaseTools): Promise<Compared> {
   const { folder, link } = place;
-  const pair = async (from: string | null, to: string | null, titleOf: (older: BuiltIndex | undefined, newer: BuiltIndex) => string): Promise<Compared> => {
+  const pair = async (from: string | null, to: string | null, title: string, why: ChangeReason | null = null): Promise<Compared> => {
     const newer = await read(cwd, place, { ref: to, isNew: true }, tools);
     const older = from === null ? undefined : await read(cwd, place, { ref: from, isNew: true, beside: newer }, tools);
-    return { older, newer, title: titleOf(older, newer) };
+    return { older, newer, title, why };
   };
-  if (second !== undefined) return pair(first!, second, () => `What changed from ${first} to ${second}`);
+  if (second !== undefined) return pair(first!, second, `What changed from ${first} to ${second}`);
   if (folder) {
-    if (first === undefined) return pair("HEAD", null, () => "What is not committed yet");
+    if (first === undefined) return pair("HEAD", null, "What is not committed yet");
     const { commit, parent } = await findCommit(folder, first);
-    const [named] = await createLocalSource(folder, { ref: commit }).listCommits!(1);
-    return pair(parent, commit, () => `Commit ${shortId(commit)}${named?.sha === commit ? `: ${named.subject}` : ""}`);
+    const why = await whyCommitted(folder, commit);
+    return pair(parent, commit, `Commit ${shortId(commit)}${why.title && `: ${why.title}`}`, why);
   }
   tools.progress("Asking for the change");
   const change = await changeOn(place.open(first !== undefined && !isCommitName(first) && !/^#?\d+$/.test(first) ? first : link!.ref), link!, first).finally(() => tools.progress(null));
   const name = changeName(link!.forge, change);
-  return pair(change.from, change.to, () => `${name[0]!.toUpperCase()}${name.slice(1)}: ${change.title}`);
+  const compared = await pair(change.from, change.to, `${name[0]!.toUpperCase()}${name.slice(1)}: ${titleOf(change)}`);
+  // The code comes first, in case the forge has only a few answers left.
+  tools.progress("Looking up why it was made");
+  return { ...compared, why: await whyProposed(change, compared.newer.index.repo, { fetch: tools.fetch, token: tools.token }).finally(() => tools.progress(null)) };
 }
 
 /* The commands */
@@ -383,13 +393,13 @@ const RUN: Readonly<Record<Command, Run>> = {
     for (const line of tellPlaces(results, voice)) tools.say(line);
   },
   async diff({ cwd, place, rest, options, tools, voice }) {
-    const { older, newer, title } = await compare(cwd, place, rest, tools);
+    const { older, newer, title, why } = await compare(cwd, place, rest, tools);
     const walkthrough = buildChangeWalkthrough(older, newer);
     const bank = buildChangeQuestions(older, newer, walkthrough, { seed: options.seed, count: options.count });
-    if (options.json) return tools.say(JSON.stringify({ title, walkthrough, questions: bank }));
+    if (options.json) return tools.say(JSON.stringify({ title, why, walkthrough, questions: bank }));
     if (!walkthrough.steps.length) return tools.say(`${title}: nothing that Keating reads is different.`);
-    const [saved] = await save(folderFor(cwd, newer.index, options.out), { "changes.md": changesToMarkdown(walkthrough, bank, title, pageOptions(newer)) });
-    for (const line of tellChange(walkthrough, title, voice)) tools.say(line);
+    const [saved] = await save(folderFor(cwd, newer.index, options.out), { "changes.md": changesToMarkdown(walkthrough, bank, title, why, pageOptions(newer)) });
+    for (const line of tellChange(walkthrough, title, why, voice)) tools.say(line);
     tools.say(`\nWith the code before and after${bank.questions.length ? `, and ${counted(bank.questions.length, "question")} to check yourself` : ""}: ${shown(cwd, saved!)}`);
   },
 };
