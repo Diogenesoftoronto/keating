@@ -9,6 +9,7 @@ import { createMemorySource, RepoSourceError, type RepoSource } from "../shared/
 import type { CodebaseIndex, IndexProgress } from "../shared/codebase/types.js";
 import { validateCodebaseIndex } from "../shared/codebase/validate.js";
 import { NOTES } from "./fixtures/codebase/notes-repository.js";
+import { randomRepository } from "./fixtures/codebase/random-repository.js";
 
 const notes = () => createMemorySource({ files: NOTES, name: "jotter" });
 const named = (index: CodebaseIndex, files: readonly number[]) => files.map((file) => index.files[file]!.path);
@@ -248,15 +249,8 @@ describe("what files say about each other", () => {
 });
 
 describe("the validator accepts whatever the builder makes", () => {
-  const word = fc.constantFrom("alpha", "beta", "gamma", "delta", "store", "index", "main", "util");
-  const place = fc.tuple(fc.constantFrom("", "src/", "src/core/", "lib/", "test/", "examples/", "packages/kit/"), word, fc.constantFrom(".ts", ".js", ".py", ".go", ".rs", ".md", ".java", ".c", ".rb", ".json", ".html")).map((parts) => parts.join(""));
-  const line = fc.oneof(
-    word.map((name) => `import { ${name} } from "./${name}";`), word.map((name) => `from ${name} import thing`), word.map((name) => `export function ${name}(a, b) { return a < b; }`),
-    word.map((name) => `def ${name}(a):\n    return a`), word.map((name) => `# ${name}\n\nAbout ${name} and more.`), word.map((name) => `<script src="${name}.js"></script>`),
-    word.map((name) => `{ "name": "${name}", "main": "./${name}.js", "bin": "${name}.ts" }`), fc.string({ maxLength: 40, unit: "binary" }), fc.constantFrom("/** Does a thing. */", "class A {", "}", "fn main() {}", "mod store;", "/*", "'''", "`"),
-  );
   test("on repositories of random files", async () => {
-    await fc.assert(fc.asyncProperty(fc.dictionary(place, fc.array(line, { maxLength: 12 }).map((lines) => lines.join("\n")), { minKeys: 1, maxKeys: 14 }), fc.constantFrom(1, 3, 1500), fc.constantFrom(2000, 1_500_000), async (files, maxFiles, maxIndexBytes) => {
+    await fc.assert(fc.asyncProperty(randomRepository, fc.constantFrom(1, 3, 1500), fc.constantFrom(2000, 1_500_000), async (files, maxFiles, maxIndexBytes) => {
       const build = async () => (await buildCodebaseIndex(createMemorySource({ files, name: "random" }), { limits: { maxFiles, maxIndexBytes } })).index;
       const index = await build();
       expect(validateCodebaseIndex(index)).toBe(true);

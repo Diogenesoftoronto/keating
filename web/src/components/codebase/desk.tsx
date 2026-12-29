@@ -1,5 +1,5 @@
 import { createContext, useContext, useEffect, useState } from "react";
-import type { CodebaseQuestion, CodebaseTour, QuestionBank, RepoIdentity } from "../../../../shared/codebase/index.js";
+import type { CodebaseQuestion, CodebaseTour, LocatedRepo, QuestionBank } from "../../../../shared/codebase/index.js";
 import type { CodebaseView } from "../../keating/codebase/address";
 import type { CodeTexts } from "../../keating/codebase/library";
 import type { CodebaseNavigator, CodeLocation } from "../../keating/codebase/navigate";
@@ -19,7 +19,7 @@ export type PracticeAbout = Pick<RoundOptions, "module" | "stopId" | "path" | "k
 
 /** One repository at one commit, and everything the views beside it can do. */
 export interface CodebaseDesk {
-	repo: RepoIdentity;
+	repo: LocatedRepo;
 	navigator: CodebaseNavigator;
 	texts: CodeTexts;
 	tour: CodebaseTour;

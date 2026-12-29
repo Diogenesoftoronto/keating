@@ -21,7 +21,7 @@ import { useCodebase } from "../components/codebase/use-codebase";
 import { AppBar, Button, EmptyState, IconButton, Kbd, Tabs } from "../design-system/kit";
 import { useMediaQuery } from "../hooks/use-media-query";
 import { useSeo } from "../hooks/useSeo";
-import { codebaseSearch, codePath, linkedFile, linesParam, parseCodePath, parseLines, type CodebaseSearch, type CodebaseView } from "../keating/codebase/address";
+import { codebaseSearch, codePath, codeSplat, linkedFile, linesParam, linkName, parseCodePath, parseLines, repositoryName, wholeRepository, type CodebaseSearch, type CodebaseView } from "../keating/codebase/address";
 import { changeIn } from "../keating/codebase/library";
 import { codebaseMap } from "../keating/codebase/map";
 import { createNavigator } from "../keating/codebase/navigate";
@@ -52,12 +52,12 @@ function Workspace({ codebase, link, search, state }: { codebase: SavedCodebase;
 	const [asking, setAsking] = useState<{ open: boolean; request?: AskRequest; count: number }>({ open: false, count: 0 });
 	const narrow = useMediaQuery(NARROW);
 	const navigator = useMemo(() => createNavigator(index), [index]);
-	const base = codePath(link);
+	const base = codeSplat(link);
 	const linked = useMemo(() => linkedFile(link, (path) => navigator.file(path) !== undefined), [link, navigator]);
 
 	const go = useCallback((next: CodebaseSearch, replace = false) => {
 		setPicked(undefined);
-		void navigate({ to: "/code/$", params: { _splat: base.slice("/code/".length) }, search: codebaseSearch.parse(next), replace });
+		void navigate({ to: "/code/$", params: { _splat: base }, search: codebaseSearch.parse(next), replace });
 	}, [navigate, base]);
 
 	// A link to a file opens that file; anything else starts with the tour.
@@ -112,7 +112,7 @@ function Workspace({ codebase, link, search, state }: { codebase: SavedCodebase;
 		return () => document.removeEventListener("keydown", onKey);
 	}, []);
 
-	const name = codebase.repo.owner ? `${codebase.repo.owner}/${codebase.repo.name}` : codebase.repo.name;
+	const name = repositoryName(codebase.repo);
 	useSeo({ title: `${name} — Learn this codebase | Keating`, description: codebase.description ?? `A guided tour, a map, questions and a tutor for ${name}, from its own source code.` });
 
 	const reader = (path: string, focus: CodeRange | undefined, marks: Array<CodeRange & { tone: "focus" | "cited" }>, lead?: ReactNode) =>
@@ -145,7 +145,7 @@ function Workspace({ codebase, link, search, state }: { codebase: SavedCodebase;
 			main: watching ? <ChangeFilm walkthrough={walkthrough} position={step} opening="Here is what changed since you last looked." onStep={(position) => openStep(walkthrough, position, true)} leave={() => setWatching(false)} /> : <ChangeCode step={walkthrough.steps[step]!} />,
 			margin: <><ChangeNote walkthrough={walkthrough} position={step} questions={questions.questions} open={(position) => openStep(walkthrough, position)} watching={watching} finish={{ label: "Back to changes", run: () => go({ view: "changes" }) }} />{step === walkthrough.steps.length - 1 && <StillTrue walkthrough={walkthrough} />}</>,
 		};
-		return { main: <ChangesView codebase={codebase} updating={updating} update={update} openWalkthrough={(next, watched) => openStep(next, 0, watched)} openChange={(next) => void navigate({ to: "/code/$", params: { _splat: `${link.owner}/${link.repo}/${"pull" in next ? `pull/${next.pull}` : `commit/${next.commit}`}` } })} /> };
+		return { main: <ChangesView codebase={codebase} updating={updating} update={update} openWalkthrough={(next, watched) => openStep(next, 0, watched)} openChange={(next) => void navigate({ to: "/code/$", params: { _splat: codeSplat({ ...wholeRepository(link), ...("pull" in next ? next : { ref: next.commit }) }) } })} /> };
 	};
 	const pickedFrom = view === "files" ? filePath : view === "map" ? partFile?.path : view === "tour" || view === "practice" ? wanted ?? stop?.path : undefined;
 	const looking = picked && pickedFrom ? { path: pickedFrom, ...picked } : undefined;
@@ -180,14 +180,14 @@ function Workspace({ codebase, link, search, state }: { codebase: SavedCodebase;
 function Repository({ link, search }: { link: RepoRef; search: CodebaseSearch }) {
 	const state = useCodebase(link);
 	const { opening } = state;
-	const name = `${link.owner}/${link.repo}`;
+	const name = linkName(link);
 	if (opening.status === "ready" && state.progress && state.texts) return <Workspace codebase={opening.codebase} link={link} search={search} state={state} />;
 	return <div className="cb"><AppBar back={{ label: "Codebases", to: "/code" }} title={name} />
-		{opening.status === "failed" ? <FailurePage failure={opening.failure} retry={opening.retry} owner={link.owner} repo={link.repo} />
+		{opening.status === "failed" ? <FailurePage failure={opening.failure} retry={opening.retry} link={link} />
 			: <OpeningPage name={name} stage={opening.status === "opening" ? opening.stage : { kind: "looking" }} />}</div>;
 }
 
-/** Any GitHub address with `github.com` swapped for `/code`: a repository, a folder, a file, a commit or a pull request. */
+/** Any address on GitHub, Tangled or Radicle with `/code/` in front of it: a repository, a folder, a file, a commit, a pull request or a patch. */
 export function CodebaseWorkspace() {
 	const { _splat = "" } = useParams({ strict: false }) as { _splat?: string };
 	const search = codebaseSearch.parse(useSearch({ strict: false }));
@@ -199,7 +199,7 @@ export function CodebaseWorkspace() {
 		return () => document.body.classList.remove("chat-shell-active");
 	}, []);
 	if (!parsed.ok) return <div className="cb"><AppBar back={{ label: "Codebases", to: "/code" }} title="Learn a codebase" />
-		<FailurePage failure={{ title: "That is not a repository", message: parsed.message, retry: false }} retry={() => undefined} owner="" repo="" /></div>;
+		<FailurePage failure={{ title: "That is not a repository", message: parsed.message, retry: false }} retry={() => undefined} /></div>;
 	const change = changeIn(parsed.ref);
 	return change ? <ChangePage key={_splat} link={parsed.ref} change={change} /> : <Repository key={codePath(parsed.ref)} link={parsed.ref} search={search} />;
 }

@@ -5,7 +5,7 @@ import { ago, languageName, plural } from "../components/codebase/labels";
 import { KeatingGlyph } from "../design-system/glyphs";
 import { AppBar, Button, ButtonLink, Chip, ConfirmDialog, IconButton, Loading, Meter } from "../design-system/kit";
 import { useSeo } from "../hooks/useSeo";
-import { codePath, repositoryKey } from "../keating/codebase/address";
+import { codeSplat, repositoryKey, repositoryName, savedSplat } from "../keating/codebase/address";
 import { loadCatalogue } from "../keating/codebase/library";
 import type { CodebaseProgress } from "../keating/codebase/progress";
 import { deleteCodebase, listCodebases, listProgress, type ShelfEntry } from "../keating/codebase/store";
@@ -17,7 +17,7 @@ function done(progress: CodebaseProgress | undefined, stops: number) {
 	return { read: Math.min(stops, Object.keys(progress?.stops ?? {}).length), answered: answers.length, right: answers.filter((answer) => answer.right).length, due: answers.filter((answer) => answer.srs.dueAt <= Date.now()).length };
 }
 
-/** Paste a link, a shorthand or a git address: any of them opens. */
+/** Paste a link, a shorthand, an id or a git address: any of them opens. */
 function OpenForm() {
 	const navigate = useNavigate();
 	const [value, setValue] = useState("");
@@ -26,14 +26,14 @@ function OpenForm() {
 		event.preventDefault();
 		const parsed = parseRepoRef(value);
 		if (!parsed.ok) return setProblem(parsed.message);
-		const [path, hash] = [codePath(parsed.ref), parsed.ref.lines ? `L${parsed.ref.lines.start}-L${parsed.ref.lines.end}` : undefined];
-		void navigate({ to: "/code/$", params: { _splat: decodeURIComponent(path.slice("/code/".length)) }, hash });
+		const { lines } = parsed.ref;
+		void navigate({ to: "/code/$", params: { _splat: codeSplat(parsed.ref) }, hash: lines ? `L${lines.start}-L${lines.end}` : undefined });
 	}
 	return <form className="cb-open" onSubmit={open}>
-		<label htmlFor="cb-open">A public GitHub repository</label>
+		<label htmlFor="cb-open">A public repository on GitHub, Tangled or Radicle</label>
 		<div><KeatingGlyph name="link" size={18} /><input id="cb-open" type="text" inputMode="url" autoComplete="off" autoCapitalize="off" spellCheck={false} autoFocus placeholder="github.com/owner/repository" value={value} aria-invalid={problem !== undefined || undefined} aria-describedby="cb-open-help" onChange={(event) => { setValue(event.currentTarget.value); setProblem(undefined); }} />
 			<Button type="submit" variant="primary" disabled={!value.trim()}>Open</Button></div>
-		<p id="cb-open-help" role={problem ? "alert" : undefined}>{problem ?? <>A repository, a folder, a file, a commit or a pull request. In any GitHub address, swap <code>github.com</code> for <code>{typeof window === "undefined" ? "keating.help" : window.location.host}/code</code> to land here.</>}</p>
+		<p id="cb-open-help" role={problem ? "alert" : undefined}>{problem ?? <>Paste <code>github.com/owner/name</code>, <code>tangled.org/handle/name</code> or <code>rad:z…</code>, or a link there to a folder, a file, a commit, a pull request or a patch. Putting <code>{typeof window === "undefined" ? "keating.help" : window.location.host}/code/</code> in front of any of these addresses lands here too.</>}</p>
 	</form>;
 }
 
@@ -41,9 +41,9 @@ function Shelf({ entries, progress, forget }: { entries: ShelfEntry[]; progress:
 	return <section className="cb-shelf" aria-labelledby="cb-shelf"><h2 id="cb-shelf">Carry on</h2>
 		<ul>{entries.map((entry) => {
 			const { read, due } = done(progress.get(entry.key), entry.stops);
-			const name = entry.repo.owner ? `${entry.repo.owner}/${entry.repo.name}` : entry.repo.name;
+			const name = repositoryName(entry.repo);
 			return <li key={entry.key}>
-				<Link to="/code/$" params={{ _splat: `${name}${entry.repo.subpath ? `/tree/${entry.ref ?? entry.defaultBranch ?? "HEAD"}/${entry.repo.subpath}` : ""}` }}>
+				<Link to="/code/$" params={{ _splat: savedSplat(entry) }}>
 					<b>{name}</b>{entry.repo.subpath && <small>{entry.repo.subpath}</small>}
 					<Meter label={`Tour of ${name}`} value={read} max={Math.max(1, entry.stops)} />
 					<span>{read} of {plural(entry.stops, "stop")}{due > 0 && ` · ${due} due`}</span><small>Opened {ago(entry.openedAt)}</small>
@@ -72,7 +72,7 @@ function Entry({ entry, progress }: { entry: GalleryEntry; progress?: CodebasePr
 
 /** Where learning a codebase starts: any public repository by its link, or one from the reading list. */
 export function Codebases() {
-	useSeo({ title: "Learn any codebase — guided tours, questions and change reviews | Keating", description: "Paste a public GitHub link and Keating turns the repository into a guided tour, a map, questions settled by the code, and a tutor that cites the lines it means." });
+	useSeo({ title: "Learn any codebase — guided tours, questions and change reviews | Keating", description: "Paste a link to a public repository on GitHub, Tangled or Radicle, and Keating turns it into a guided tour, a map, questions settled by the code, and a tutor that cites the lines it means." });
 	const [catalogue, setCatalogue] = useState<GalleryCatalogue>();
 	const [missing, setMissing] = useState(false);
 	const [shelf, setShelf] = useState<ShelfEntry[]>([]);

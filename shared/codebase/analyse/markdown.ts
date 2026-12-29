@@ -121,7 +121,7 @@ export function openingParagraph(text: string): string {
 /** The paragraph that says what the thing is, when one of the first few does; otherwise the first that is not a pointer elsewhere. */
 export function describingParagraph(text: string): string {
   const paragraphs = proseParagraphs(text, 8);
-  const isPointer = (words: string) => /^(?:see|please|note|check|visit|read|click|if you|for (?:more|the)|looking|to (?:install|get|run)|this (?:readme|page|document)|welcome|want|english|warning|important|deprecated|you can)\b/i.test(words) || (/:$/.test(words) && !/\b(?:is|are) (?:an?|the)\b/.test(words)) || words.length < 20;
+  const isPointer = (words: string) => /^(?:see|please|note|check|visit|read|click|if you|for (?:more|the)|looking|to (?:install|get|run)|this (?:readme|page|document)|welcome|want|english|warning|important|deprecated|you can|located|available (?:at|on|from)|download|latest|follow|join)\b/i.test(words) || /https?:\/\/\S+$/.test(words) || (/:$/.test(words) && !/\b(?:is|are) (?:an?|the)\b/.test(words)) || words.length < 20;
   const says = /\b(?:is|are|provides?|implements?|helps?|lets?|makes?|enables?|offers?|contains?|aims?|brings?|gives?|for)\b/i;
   return (paragraphs.slice(0, 2).find((words) => !isPointer(words)) ?? paragraphs.find((words) => !isPointer(words) && says.test(words)) ?? paragraphs[0] ?? "").replace(/:$/, ".");
 }

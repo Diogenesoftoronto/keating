@@ -161,7 +161,7 @@ export function languageOfShebang(text: string): string | null {
 export function isExamplePath(path: string): boolean {
   // Below `src/main/java` the directories spell a package name, such as `org.springframework.samples`.
   const directories = path.toLowerCase().replace(/((?:^|\/)src\/\w+\/(?:java|kotlin|scala|groovy)\/).*/, "$1").split("/").slice(0, -1);
-  return directories.some((segment) => EXAMPLE_SEGMENTS.has(segment.replace(/^_+/, "")));
+  return directories.some((segment) => EXAMPLE_SEGMENTS.has(segment.replace(/^_+/, "")) || /[\s_.-](?:examples?|samples?|demos?)$|^(?:examples?|samples?|demos?)[\s_-](?:apps?|projects?|code)$/.test(segment));
 }
 
 /**

@@ -71,3 +71,8 @@ describe("lex", () => {
     expect(splitLines("")).toEqual([""]);
   });
 });
+
+test("Ruby's punctuation variables do not open a string", () => {
+  const source = `def rest(text)\n  text =~ /a/\n  [$', $", $\`, $~].join('x')\nend\n`;
+  expect(lex(source, "ruby").code).toBe(`def rest(text)\n  text =~ / /\n  [$', $", $\`, $~].join(' ')\nend\n`);
+});

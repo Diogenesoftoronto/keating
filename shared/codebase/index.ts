@@ -5,19 +5,19 @@
  * `RepoSource`. The full guide is `docs/codebase-learning.md`.
  *
  * Exported below: the document types and their validators, reference parsing,
- * path classification, the source interface with its GitHub and in-memory
- * implementations, `buildCodebaseIndex`, `analyseFile` for one file's full
- * outline, citations and quotes (`citeLines`, `checkCitation`, `verifyQuote`),
- * the gallery catalogue, the shape of a repository's story (`story-types.ts`:
- * its people, reasons and direction), the sessions recorded behind its commits
- * (`readCheckpoint`, `readSessions`), and the atlas: the repository as nested
- * levels of boxes (`buildAtlas`, `atlasPlate`) and where each one is drawn
- * (`layoutPlate`).
+ * path classification, the source interface with `createRepoSource` to open a
+ * repository on GitHub, Tangled or Radicle and `createMemorySource` for text at
+ * hand, `buildCodebaseIndex`, `analyseFile` for one file's full outline,
+ * citations and quotes (`citeLines`, `checkCitation`, `verifyQuote`),
+ * `buildTour`, the gallery catalogue, the shape of a repository's story
+ * (`story-types.ts`: its people, reasons and direction), the sessions recorded
+ * behind its commits (`readCheckpoint`, `readSessions`), and the atlas: the
+ * repository as nested levels of boxes (`buildAtlas`, `atlasPlate`) and where
+ * each one is drawn (`layoutPlate`).
  *
  * Landing on this branch, with these signatures:
  *
  *   searchCodebase(index: CodebaseIndex, query: string, options?: { files?: FileTexts; limit?: number }): SearchResult[]
- *   buildTour(index: CodebaseIndex, files: FileTexts, options?: { maxStops?: number }): CodebaseTour
  *   buildQuestions(index: CodebaseIndex, files: FileTexts, options?: {
  *     seed?: string; count?: number; kinds?: readonly QuestionKind[]; tour?: CodebaseTour;
  *   }): QuestionBank
@@ -41,13 +41,19 @@ export {
 } from "./atlas.js";
 export { layoutPlate, PLATE_SPACE, trackBetween, type PlacedBox, type PlacedLine, type PlateLayout, type PlateRow, type PlateSpace, type Point, type Rect } from "./atlas-layout.js";
 export { classifyPath, languageOfPath, type PathClass } from "./classify.js";
+export {
+  changeName, createRepoSource, FORGES, forgeLink, isForge, targetOf,
+  type Forge, type LocatedRepo, type RepoSourceOptions, type RepoTarget,
+} from "./forge.js";
 export { isGalleryCatalogue, type GalleryCatalogue, type GalleryEntry, type GalleryPick } from "./gallery.js";
 export { createGitHubSource, type FetchLike, type FetchResponse, type GitHubSourceOptions, type GitHubTarget } from "./github.js";
-export { gitHubUrl, parseRepoRef, type ParsedRepoRef, type RepoRef, type RepoRefRejection } from "./ref.js";
+export { RADICLE_SEEDS } from "./radicle.js";
+export { gitHubUrl, isCommitName, parseRepoRef, repoAddress, type ParsedRepoRef, type RepoPlace, type RepoRef, type RepoRefRejection } from "./ref.js";
 export { DEFAULT_LIMITS } from "./select.js";
 export {
   createMemorySource, isSafeRepoPath, RepoSourceError,
   type MemorySourceInput, type RepoChange, type RepoChangeRequest, type RepoCommit, type RepoDescription, type RepoDiffFile,
   type RepoFileEntry, type RepoSource, type RepoSourceErrorDetail,
 } from "./source.js";
+export { buildTour, type BuildTourOptions } from "./tour.js";
 export { validateCodebaseIndex, validateCodebaseTour, validateQuestionBank } from "./validate.js";

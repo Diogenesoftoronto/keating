@@ -1,4 +1,5 @@
-import type { Citation, CodebaseQuestion, IndexReference } from "../../../../shared/codebase/index.js";
+import type { Citation, CodebaseQuestion } from "../../../../shared/codebase/index.js";
+import { repositoryTopic, type NamedRepo } from "../codebase/topic";
 import { checkGameContent, type GameContent, type GameItem, type GameSkill } from "./content";
 
 /* Feeds the arcade from a lesson about a code repository: the questions its index proves by lines. Calls and
@@ -36,8 +37,8 @@ function itemsFrom({ id, kind, question, citations, code, mutation }: CodebaseQu
 }
 
 /** The questions about a repository, or about one part of it, as game content. Null when none of them can be played. */
-export function gameContentFromRepository(repo: IndexReference, questions: readonly CodebaseQuestion[]): GameContent | null {
+export function gameContentFromRepository(repo: NamedRepo, questions: readonly CodebaseQuestion[]): GameContent | null {
   const name = repo.owner ? `${repo.owner}/${repo.name}` : repo.name;
   // The topic is the one the practice page records its answers under.
-  return checkGameContent({ id: `repository:${name}`, title: name, topic: `${repo.owner ?? "local"}/${repo.name}`, origin: "repository", items: questions.flatMap(itemsFrom) });
+  return checkGameContent({ id: `repository:${name}`, title: name, topic: repositoryTopic(repo), origin: "repository", items: questions.flatMap(itemsFrom) });
 }

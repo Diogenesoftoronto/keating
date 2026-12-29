@@ -409,7 +409,7 @@ function writtenTwice(code: string, name: string): boolean {
 }
 
 /** Names that stand for a whole module in this file, so what follows them is taken from it. */
-function qualifiersOf(kind: string, fact: ImportFact, names: readonly ImportedName[]): string[] {
+export function qualifiersOf(kind: string, fact: ImportFact, names: readonly ImportedName[]): string[] {
   const wholes = names.filter(({ name, local }) => name === "*" && local !== "*").map(({ local }) => local);
   if (kind === "python" && fact.specifier.includes(".")) return [...wholes, fact.specifier];
   if (kind === "rust" && fact.form === "path") return [fact.specifier];
