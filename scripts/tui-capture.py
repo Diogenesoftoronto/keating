@@ -481,24 +481,25 @@ def prepare_project(root: Path, scenario: dict, port: int) -> None:
 
 def record(scenario: dict, out: Path) -> Path:
     cols, rows = scenario.get("size", [120, 40])
-    root = Path(tempfile.mkdtemp(prefix="keating-tui-")) / scenario.get("project", "study")
-    root.mkdir()
+    base = Path(tempfile.mkdtemp(prefix="keating-tui-"))
+    # In the home directory, so that the header says "~/study" and not where the scratch space is.
+    root = base / "home" / scenario.get("project", "study")
+    root.mkdir(parents=True)
     port = free_port()
     prepare_project(root, scenario, port)
     provider = subprocess.Popen(["bun", str(REPO / "scripts" / "tui-demo-provider.mjs"), str(port)],
                                 stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
     env = {
-        "HOME": str(root.parent / "home"),
+        "HOME": str(base / "home"),
         "PATH": os.environ["PATH"],
         "LANG": "en_US.UTF-8",
         "TERM": "xterm-256color",
         "COLORTERM": "truecolor",
-        "PI_CODING_AGENT_DIR": str(root.parent / "pi"),
-        "KEATING_NODE_BINARY": relay_binary(root.parent),
+        "PI_CODING_AGENT_DIR": str(base / "pi"),
+        "KEATING_NODE_BINARY": relay_binary(base),
         **scenario.get("env", {}),
     }
     env = {name: value for name, value in env.items() if value is not None}
-    os.makedirs(env["HOME"], exist_ok=True)
     session = None
     failure = None
     try:
@@ -522,7 +523,7 @@ def record(scenario: dict, out: Path) -> Path:
             session.close()
         provider.terminate()
         provider.wait()
-        shutil.rmtree(root.parent, ignore_errors=True)
+        shutil.rmtree(base, ignore_errors=True)
     out.mkdir(parents=True, exist_ok=True)
     cast = out / f"{scenario['name']}.cast.json"
     cast.write_text(json.dumps({"name": scenario["name"], "size": [cols, rows],
