@@ -5,7 +5,8 @@
 .cw h5 { font: 600 .5529rem/1.5 var(--font-ui); color: var(--ink-soft); }
 .cw-lead { display: grid; gap: .24rem; }
 .cw-lead > p { color: var(--ink-soft); font-size: .5769rem; }
-.cw-ask { display: grid; justify-items: start; gap: .34rem; }
+/* The text for screen readers in it is placed from here. Placed from further out, it would stretch the page around the pane that scrolls. */
+.cw-ask { position: relative; display: grid; justify-items: start; gap: .34rem; }
 .cw-ask .k-button { max-width: 100%; }
 .cw-ask .k-button > span { overflow: hidden; text-overflow: ellipsis; }
 .cw-ask code { font-size: .94em; }
