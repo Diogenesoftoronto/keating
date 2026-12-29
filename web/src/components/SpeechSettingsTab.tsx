@@ -409,7 +409,7 @@ export function SpeechSettingsTab({ hideNav = false }: SpeechSettingsTabProps) {
 				}
 				help={
 					providerHostedLive
-						? "KeatingBot sees and hears through the private Tavus call. Its Magic Canvas can show questions, inputs, charts, images, and other interactive activities inside the video surface."
+						? "Keating Bot sees and hears through the private Tavus call. Its Magic Canvas can show questions, inputs, charts, images, and other interactive activities inside the video surface."
 						: liveTier.video
 							? `${liveTier.label}. This model has a live video lane, so Keating can use the camera or a shared screen.`
 							: liveTier.image

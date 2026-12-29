@@ -137,7 +137,7 @@ export function EvolutionDetail() {
 		};
 	}, [evolutionId, runs]);
 
-	if (!runs || !detail) return <div className={styles.page}><div className={styles.empty}>Loading evolution details...</div></div>;
+	if (!runs || !detail) return <div className={styles.page}><div className={styles.empty}>Loading evolution details…</div></div>;
 	const backToUsage = () => navigate({ to: "/usage" });
 	if (!detail.run || !detail.resolution) return (
 		<DiffUnavailablePage

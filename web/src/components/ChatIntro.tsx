@@ -127,7 +127,7 @@ export function ChatIntro({ onDismiss }: { onDismiss?: () => void }) {
                 animation: "pulse 2s cubic-bezier(0.4, 0, 0.6, 1) infinite"
               })}
             >
-              Press getting started below to begin your session...
+              Press getting started below to begin your session…
             </span>
           </div>
         )}

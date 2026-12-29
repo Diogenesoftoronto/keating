@@ -21,7 +21,7 @@
     "ios": {
       "bundleIdentifier": "com.diogenesoftoronto.keating",
       "infoPlist": {
-        "NSCameraUsageDescription": "Allow Keating to share your camera with KeatingBot during Live lessons.",
+        "NSCameraUsageDescription": "Allow Keating to share your camera with Keating Bot during Live lessons.",
         "NSMicrophoneUsageDescription": "Allow Keating to hear you during Live lessons.",
         "UIBackgroundModes": [
           "voip"
