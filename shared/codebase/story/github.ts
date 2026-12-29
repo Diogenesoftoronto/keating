@@ -174,7 +174,8 @@ function gapsOf({ latest, first, total, complete, hasFiles, activity, discussion
 function releasesIn(reply: GitHubReply | null): HistoryRelease[] {
   return (Array.isArray(reply?.value) ? reply.value : []).flatMap((value): HistoryRelease[] => {
     if (!isObject(value) || value.draft === true) return [];
-    const [tag, date] = [textOf(value.tag_name), isoTime(value.published_at) ?? isoTime(value.created_at)];
+    // Many a page was made long after its version. What GitHub calls its creation is the time of the tagged commit.
+    const [tag, [date]] = [textOf(value.tag_name), [value.created_at, value.published_at].flatMap((time) => isoTime(time) ?? []).sort((a, b) => Date.parse(a) - Date.parse(b))];
     if (!tag || !date) return [];
     const login = isObject(value.author) ? textOf(value.author.login) : null;
     return [{ tag: plainLine(tag, 120), title: plainLine(textOf(value.name) ?? tag), body: cleanWords((textOf(value.body) ?? "").slice(0, MAX_READ)), url: typeof value.html_url === "string" ? webAddress(value.html_url) : null, date, author: login && !isBot(login, login) ? login : null }];
