@@ -6,8 +6,12 @@ import type { CodebaseIndex } from "../types.js";
 /** For each commit, by position, what each of its files is called today; null for a file that is gone. */
 export type FollowedFiles = Array<Array<string | null>>;
 
-/** Follow every file through its renames, from the newest commit back. */
-export function followFiles(commits: readonly HistoryCommit[], present: ReadonlySet<string>): FollowedFiles {
+/**
+ * Follow every file through its renames, from the newest commit back. `isSure`
+ * leaves out what is only likely: where `present` is a part of the repository,
+ * a name that a file of it once had can belong to another file by now.
+ */
+export function followFiles(commits: readonly HistoryCommit[], present: ReadonlySet<string>, isSure = false): FollowedFiles {
   /** What a name of the time being read is called today; null once the file that had it is known to be another. */
   const today = new Map<string, string | null>();
   /** Every name a file ever had. Work on a side branch can show up under an old name after the rename has been passed. */
@@ -32,9 +36,15 @@ export function followFiles(commits: readonly HistoryCommit[], present: Readonly
     });
     return names;
   });
-  for (const [commit, file, path] of lost) followed[commit]![file] = ever.get(path) ?? null;
+  if (!isSure) for (const [commit, file, path] of lost) followed[commit]![file] = ever.get(path) ?? null;
   return followed;
 }
+
+/** A path as it is seen from the folder that an index is limited to. */
+export const seenFrom = (subpath: string, path: string): string => subpath && path.startsWith(`${subpath}/`) ? path.slice(subpath.length + 1) : path;
+
+/** The module of what lies at the top. In an index of one folder that is the folder itself, and says as little about where the work went. */
+export const isTop = ({ repo }: Pick<CodebaseIndex, "repo">, module: string): boolean => module === "." || module === repo.subpath;
 
 /** Which module of the index a path belongs to, for files that are gone as well. Null when its folder is gone too. */
 export function createPlaces(index: CodebaseIndex): (path: string) => number | null {

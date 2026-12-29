@@ -8,6 +8,7 @@ import { codeShare } from "./cues.js";
 import { shortTitle } from "./messages.js";
 import { reasonsOf } from "./moments.js";
 import type { Someone } from "./people.js";
+import { isTop } from "./places.js";
 import type { Note } from "./reasons.js";
 import { isSameQuote, type Sources } from "./sources.js";
 import { topics } from "./topics.js";
@@ -56,12 +57,12 @@ const isByPeople = ({ makers }: Change) => !makers.length || makers.some(({ kind
 
 /** The changes that say what is going on now, with the open pull requests of a project that is being worked on. Oldest first. */
 function currentChanges(material: Material): Change[] {
-  const { changes, history, people, to } = material;
+  const { changes, history, to } = material;
   const own = changes.filter((change) => !change.isRoutine && change.kind !== "undo" && change.messages.length > 0 && isByPeople(change) && (!change.undoneBy || change.undoneBy.undoneBy));
   const since = (length: number) => own.filter(({ time }) => time > to - length);
   const recent = since(RECENT);
   const readAt = readTime(material);
-  const offers = isAsleep(material) ? [] : history.discussions.filter(({ kind, state }) => kind === "pull" && state === "open").map((discussion) => changeOfPage(discussion, people))
+  const offers = isAsleep(material) ? [] : history.discussions.filter(({ kind, state }) => kind === "pull" && state === "open").map((discussion) => changeOfPage(discussion, material))
     .filter((change) => !change.isRoutine && isByPeople(change) && change.time > to - RECENT && change.time <= readAt + DAY);
   return [...recent.length >= FEW ? recent : since(LONG), ...offers].sort((a, b) => a.time - b.time).slice(-MOST_COMPARED);
 }
@@ -169,8 +170,12 @@ export function readThreads(material: Material, sources: Sources, noted: Readonl
     const title = [own, shortTitle(members.at(-1)!.title)].find((one) => !titles.has(one)) ?? shortTitle(latest.title);
     titles.add(title);
     const changes = members.map(({ discussion, commit }) => discussion ? sources.discussion(discussion) : sources.commit(commit!));
+    // One number can stand on several commits, as when a change is brought to another version or lands a second time.
+    const called = `thread-${latest.pull ? `pull-${latest.pull}` : latest.commit!.sha.slice(0, 12)}`;
+    let id = called;
+    for (let count = 2; threads.some((one) => one.id === id); count += 1) id = `${called}-${count}`;
     threads.push({
-      id: `thread-${latest.pull ? `pull-${latest.pull}` : latest.commit!.sha.slice(0, 12)}`, title, from: new Date(from).toISOString(), to: new Date(latest.time).toISOString(),
+      id, title, from: new Date(from).toISOString(), to: new Date(latest.time).toISOString(),
       open: !isAsleep(material) && (latest.time > to - 30 * DAY || members.some(isOffer)), people: makers.map(({ id }) => id), modules: partsOf(members, index), reasons, changes: [...new Set(changes)].slice(0, 40),
     });
   };
@@ -277,6 +282,6 @@ function placeOf(members: readonly Change[], recent: readonly Change[], code: Re
 function partsOf(members: readonly Change[], index: Material["index"]): string[] {
   const counts = new Map<number, number>();
   for (const { modules } of members) for (const module of modules.keys()) counts.set(module, (counts.get(module) ?? 0) + 1);
-  const listed = [...counts].map(([module, count]) => ({ module, count, order: index.modules[module]!.path === "." ? 2 : index.modules[module]!.kind === "source" ? 0 : 1 }));
+  const listed = [...counts].map(([module, count]) => ({ module, count, order: isTop(index, index.modules[module]!.path) ? 2 : index.modules[module]!.kind === "source" ? 0 : 1 }));
   return listed.filter(({ count }) => count >= members.length * 0.34).sort((a, b) => a.order - b.order || b.count - a.count || a.module - b.module).slice(0, 4).map(({ module }) => index.modules[module]!.path);
 }

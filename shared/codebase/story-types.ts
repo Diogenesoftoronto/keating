@@ -250,6 +250,8 @@ export interface StoryCoverage {
 export interface CodebaseStory {
   schemaVersion: typeof STORY_SCHEMA_VERSION;
   repo: IndexReference;
+  /** Path of the one folder that all of it is about; absent for a whole repository. */
+  folder?: string;
   /** ISO-8601 time the forge was read. Issues and people can change without a new commit. */
   readAt: string;
   coverage: StoryCoverage;
@@ -365,6 +367,13 @@ export interface RepositoryHistory {
   commits: HistoryCommit[];
   /** Every commit back to the first is in `commits`. */
   complete: boolean;
+  /**
+   * The one folder that `commits` are about, when the source listed only those that changed it. They need not say which
+   * files that were. A history of the whole repository is narrowed to a folder by the files its commits name.
+   */
+  folder?: string;
+  /** ISO-8601 time that the record reaches to, when nothing in `commits` is as late. */
+  until?: string;
   /** The very first commits, newest first, when the ones between them and `commits` were not read. */
   beginnings?: HistoryCommit[];
   /** How the work was spread over the whole life of the repository, when `commits` does not reach back to its beginning. */

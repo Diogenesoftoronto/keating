@@ -1,5 +1,5 @@
 /** Repository sources: in memory, and GitHub over recorded and hand-made replies. Never touches the network. */
-import { describe, expect, test } from "bun:test";
+import { describe, expect, spyOn, test } from "bun:test";
 import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
@@ -107,6 +107,14 @@ describe("GitHub source", () => {
     expect(detail.code === "rate_limited" && detail.resetAt! - Date.now()).toBeGreaterThan(25_000);
   });
 
+  test("GitHub's limit on many questions at once is told from a repository it keeps closed", async () => {
+    const refused = (message: string) => failure(createGitHubSource({ owner: "karpathy", repo: "micrograd" }, { fetch: fakeFetch(Object.fromEntries([API, `${API}/commits/HEAD`].map((url) => [url, { status: 403, headers: { "x-ratelimit-remaining": "41", "x-ratelimit-reset": "1900000000" }, body: { message } }]))).fetch }).describe());
+    const { detail, message } = await refused("You have exceeded a secondary rate limit. Please wait a few minutes before you try again.");
+    expect(message).toBe("GitHub is asking visitors to slow down.");
+    expect(detail.code === "rate_limited" && detail.resetAt! - Date.now()).toBeWithin(50_000, 61_000);
+    expect((await refused("Repository access blocked")).detail).toEqual({ code: "forbidden" });
+  });
+
   test("missing, private and empty repositories are told apart from refused ones", async () => {
     const open = (replies: Record<string, Reply>, ref: string | null = null) => createGitHubSource({ owner: "karpathy", repo: "micrograd", ref }, { fetch: fakeFetch(replies).fetch });
     expect((await failure(open({}).describe())).detail).toEqual({ code: "not_found", what: "repository" });
@@ -159,7 +167,21 @@ describe("GitHub source", () => {
     expect(await createGitHubSource({ owner: "karpathy", repo: "micrograd", ref: recording.sha }, { fetch }).readText("setup.py")).toBe("ok");
     expect(requests).toHaveLength(3);
     const down = fakeFetch({ [url]: { status: 503, body: "" } });
-    expect((await failure(createGitHubSource({ owner: "karpathy", repo: "micrograd", ref: recording.sha }, { fetch: down.fetch }).readText("setup.py"))).detail).toEqual({ code: "network", status: 503 });
+    expect((await failure(createGitHubSource({ owner: "karpathy", repo: "micrograd", ref: recording.sha }, { fetch: down.fetch }).readText("setup.py"))).detail).toEqual({ code: "network", status: 503, host: "raw.githubusercontent.com" });
+  });
+
+  test("gives up on a GitHub that never answers, or stops half way, without asking it again", async () => {
+    const later = globalThis.setTimeout;
+    const hurry = spyOn(globalThis, "setTimeout").mockImplementation(((work: () => void, wait = 0) => later(work, wait / 500)) as typeof setTimeout);
+    try {
+      const silent: FetchLike = (_, init) => new Promise((_resolve, refuse) => { init!.signal!.addEventListener("abort", () => refuse(init!.signal!.reason)); });
+      const halting: FetchLike = async () => new Response(new ReadableStream({ start: (stream) => stream.enqueue(new TextEncoder().encode("{")) }));
+      for (const [reply, said] of [[silent, "GitHub did not answer."], [halting, "GitHub stopped answering half way."]] as const) {
+        let asked = 0;
+        const { detail, message } = await failure(createGitHubSource({ owner: "karpathy", repo: "micrograd", ref: recording.sha }, { fetch: (...question) => { asked += 1; return reply(...question); } }).readText("setup.py"));
+        expect([detail.code, message, asked]).toEqual(["network", said, 1]);
+      }
+    } finally { hurry.mockRestore(); }
   });
 
   test("an abort rejects with the caller's reason and the source can be used again", async () => {
@@ -196,6 +218,22 @@ describe("GitHub source", () => {
     expect(change.files.map((file) => [file.path, file.status])).toEqual([["README.md", "modified"]]);
     expect(change.files[0]!.patch).toContain("+### Training a GPT");
     expect(change.commits).toMatchObject([{ sha: recording.sha, message: "link to microgpt", parents: 1 }]);
+  });
+
+  test("keeps addresses and keys out of the words of a change and of the list of commits", async () => {
+    const [sha, base, head] = ["a", "b", "c"].map((digit) => digit.repeat(40)) as [string, string, string];
+    const key = `ghp_${"a1B2".repeat(9)}`;
+    const said = `Longer words.\n\nReported-by: Bob <bob@home.example>\nkey ${key}`;
+    const commit = { sha, commit: { message: `Fix it for jane@corp.example\n\n${said}`, author: { name: "jane@corp.example", date: "2026-01-01T00:00:00Z" }, committer: { date: "2026-01-01T00:00:00Z" } }, parents: [], files: [] };
+    const source = createGitHubSource({ owner: "karpathy", repo: "micrograd", ref: sha }, { fetch: fakeFetch({
+      [`${API}/commits?sha=${sha}&per_page=3`]: { body: [commit] }, [`${API}/commits/${sha}`]: { body: commit },
+      [`${API}/pulls/7`]: { body: { title: "Ask jane@corp.example", body: said, state: "open", created_at: "2026-01-01T00:00:00Z", base: { sha: base }, head: { sha: head } } },
+      [`${API}/compare/${base}...${head}`]: { body: { merge_base_commit: { sha: base }, files: [] } },
+    }).fetch });
+    expect(await source.listCommits!(3)).toEqual([{ sha, subject: "Fix it for …", author: null, date: "2026-01-01T00:00:00Z" }]);
+    const body = "Longer words.\n\nReported-by: Bob <[address removed]>\nkey [key removed]";
+    expect(await source.readChange!({ commit: sha })).toMatchObject({ title: "Fix it for …", author: null, body });
+    expect(await source.readChange!({ pull: 7 })).toMatchObject({ title: "Ask …", body });
   });
 
   test("a pull request keeps the last hundred of its commits, with their whole messages", async () => {
