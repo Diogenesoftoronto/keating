@@ -50,10 +50,10 @@ export async function openPdfPages(bytes: Uint8Array): Promise<TextPdfPages> {
 				page.cleanup();
 			}
 		},
-		async drawArea(pageNumber, canvas, area, scale, turned = 0) {
+		async drawArea(pageNumber, canvas, area, scale, turned) {
 			const page = await pdf.getPage(pageNumber);
 			try {
-				const viewport = page.getViewport({ scale, rotation: (page.rotate + turned) % 360, offsetX: -area.x * scale, offsetY: -area.y * scale });
+				const viewport = page.getViewport({ scale, rotation: (page.rotate + (turned ?? 0)) % 360, offsetX: -area.x * scale, offsetY: -area.y * scale });
 				const sheet = document.createElement("canvas");
 				sheet.width = Math.max(1, Math.round(area.width * scale));
 				sheet.height = Math.max(1, Math.round(area.height * scale));

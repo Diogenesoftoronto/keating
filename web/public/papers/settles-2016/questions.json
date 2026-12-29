@@ -313,7 +313,7 @@
 			"question": {
 				"id": "evidence",
 				"prompt": "Match each claim with the evidence the paper gives for it.",
-				"explanation": "The first two come from the tests on past records. The last two could only come from students using the app.",
+				"explanation": "What helped or did not help prediction comes from the tests on past records. The harm and the rise in engagement could only come from students using the app.",
 				"level": "comprehension",
 				"kind": "matching",
 				"itemLabel": "Claim",

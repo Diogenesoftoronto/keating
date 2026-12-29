@@ -305,7 +305,7 @@
 			"question": {
 				"id": "evidence",
 				"prompt": "Match each claim with the evidence the paper gives for it.",
-				"explanation": "The last pair is a prediction from past records, not an experiment. It gives a reason to care about lesson tests without showing that the tool moves yearly scores.",
+				"explanation": "The pair about lesson tests is a prediction from past records, not an experiment. It gives a reason to care about lesson tests without showing that the tool moves yearly scores.",
 				"level": "comprehension",
 				"kind": "matching",
 				"itemLabel": "Claim",

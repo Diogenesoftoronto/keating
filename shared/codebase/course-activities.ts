@@ -727,6 +727,7 @@ export function readingOfExample(maker: Maker): ReadActivity | null {
       let from = open;
       while (from > 0 && open - from < 5 && !lines[from - 1]!.trim()) from -= 1;
       while (from > 0 && open - from < 5 && lines[from - 1]!.trim() && !/^\s*(?:#|```|~~~|[-*]\s*$|<)/.test(lines[from - 1]!)) from -= 1;
+      while (!lines[from]!.trim()) from += 1;
       const citation = reader.cite(file, from + 1, at + 1);
       return citation && { id: idOf("read", readme!.path, "example"), kind: "read", stopId: null, title: `${code(repo.name)} in use`, why: "This example is the README's own. Before you look at any code, say what goes in and what comes out. The rest of the course is about what happens in between.", symbols: [], citation };
     }

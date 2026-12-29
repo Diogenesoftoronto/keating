@@ -4,6 +4,12 @@ Keating opens any paper by its link and helps someone read it. It also keeps an 
 
 "Open" means three things here. Every paper in the index may be copied, shared and adapted by anyone. The index itself is data that anyone may take, under CC BY 4.0. And this page says how it is made, so that anyone can add to it.
 
+## Who wrote it
+
+An AI model, Claude, wrote the first twenty-nine cards in December 2026 from the text of each paper, as the script prints it. The script then checked their form and found every quote again on its page. That catches a passage that does not exist. It does not catch an explanation that goes further than its passage, or a wrong option that could be defended. No person has gone through the cards with the papers beside them yet.
+
+The page says so, next to every question and under the list. When people have written or gone through a card, both places have to say that instead: `originOf` in [`practice.ts`](../web/src/keating/papers/practice.ts) and `about` in [`index.json`](../data/open-papers/index.json).
+
 ## Add a paper
 
 You need [Bun](https://bun.sh) and the repository, with its packages installed (`bun install` in the root and in `web/`).
@@ -107,7 +113,7 @@ The script gives the same files for the same cards. `bun scripts/build-paper-ind
 
 [`ref.ts`](../shared/papers/ref.ts) recognises links and ids of arXiv, DOI, PubMed Central, PubMed, bioRxiv, medRxiv, OpenReview and the ACL Anthology, and the address of any PDF. `/papers/arxiv/2201.11903` and `/papers/doi/10.1371/journal.pone.0120644` open a paper; so does `/papers/` followed by its link. `paperPage(id)` gives that address for an id such as `arxiv:1706.03762`, or nothing when Keating cannot open it.
 
-The learner's browser asks the paper's own source, and nobody else learns what they read:
+The learner's browser asks a public register and the paper's own source. Keating's server takes part only where a source answers no other site:
 
 | Source | What it is asked | How the PDF comes |
 | --- | --- | --- |

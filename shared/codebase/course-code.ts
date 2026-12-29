@@ -346,9 +346,14 @@ export class CourseCode {
     this.#calls.set(symbol, calls);
     if (!analysis?.masked) return calls;
     const { masked, lineStarts } = analysis;
-    // A function declared inside this one is already on the screen.
-    const add = (call: Call) => { if (!(call.target.file === file && call.target.symbol.line >= symbol.line && call.target.symbol.endLine <= symbol.endLine)) calls.push(call); };
-    for (const { to, line, at, how, certain } of this.#project.references(file, this.#written.get(symbol) ?? symbol)) {
+    const placed = new Set<number>();
+    /** Each name counts once, whoever found it. A function declared inside this one is already on the screen. */
+    const add = (at: number, call: Omit<Call, "line">) => {
+      if (placed.has(at) || (call.target.file === file && call.target.symbol.line >= symbol.line && call.target.symbol.endLine <= symbol.endLine)) return;
+      placed.add(at);
+      calls.push({ ...call, line: lineAt(lineStarts, at) });
+    };
+    for (const { to, at, how, certain } of this.#project.references(file, this.#written.get(symbol) ?? symbol)) {
       const target = certain && how !== "uses" ? this.#site(to) : null;
       // `filter! :before` hands over a name; it does not call `before`.
       if (!target || how === "uses" || (language === "ruby" && /(?<!:):$/.test(masked.slice(Math.max(0, at - 2), at)))) continue;
@@ -356,26 +361,21 @@ export class CourseCode {
       const name = language === "ruby" && /^[!?](?!=)/.test(masked.slice(at + written.length)) ? written + masked[at + written.length] : written;
       // `Reply{…}` fills in a value; nothing runs.
       if (how === "creates" && language !== "ruby" && !/^\s*(?:<[^<>(){};]{0,80}>)?\s*\(/.test(masked.slice(at + name.length, at + name.length + 100)) && !/\bnew\s+$/.test(masked.slice(Math.max(0, at - 12), at))) continue;
-      if (name) add({ name, line, how, target });
+      if (name) add(at, { name, how, target });
     }
     const from = lineStarts[symbol.line - 1]!;
     const code = masked.slice(from, lineStarts[symbol.endLine] ?? masked.length);
-    // A private method can only be called from its own class.
-    if (symbol.parent) for (const { 1: name, index } of code.matchAll(/\bthis\s*\.\s*(#[\w$]+)\s*\(/g)) {
-      const own = this.symbols(file).find((one) => one.parent === symbol.parent && one.name === name && isFunction(one));
-      if (own && own !== symbol) add({ name: name!, line: lineAt(lineStarts, from + index), how: "calls", target: { file, symbol: own } });
-    }
     // `app, err := NewApp(…)` and then `app.Run(…)`: a method of the type that `NewApp` says it returns.
     if (language === "go") for (const { 1: local, 2: maker } of code.matchAll(/(?<![\w.])(\w+)\s*,\s*\w+\s*:=\s*(?:\w+\.)?(\w+)\(/g)) {
       const made = this.taken(file).get(maker!) ?? this.symbols(file).filter((one) => one.name === maker && !one.parent).map((one) => ({ file, symbol: one }))[0];
       const type = made && /\)\s*\(\s*(?:\w+\s+)?\*?(\w+)\s*,/.exec(made.symbol.signature ?? "")?.[1];
       if (type) for (const { 1: name, index } of code.matchAll(new RegExp(`(?<![\\w.])${local}\\.(\\w+)\\(`, "g"))) {
         const target = this.#beside(made.file, type, name!);
-        if (target) add({ name: name!, line: lineAt(lineStarts, from + index), how: "calls", target });
+        if (target) add(from + index + local!.length + 1, { name: name!, how: "calls", target });
       }
     }
     for (const [local, target] of this.#given(file)) if (isFunction(target.symbol) && wordOf(local).test(code) && !boundIn(code).has(local)) {
-      for (const { index } of code.matchAll(everyWord(local))) if (!/[.#]\s*$/.test(code.slice(Math.max(0, index - 4), index)) && /^\s*\(/.test(code.slice(index + local.length, index + local.length + 20))) add({ name: local, line: lineAt(lineStarts, from + index), how: "calls", target });
+      for (const { index } of code.matchAll(everyWord(local))) if (!/[.#]\s*$/.test(code.slice(Math.max(0, index - 4), index)) && /^\s*\(/.test(code.slice(index + local.length, index + local.length + 20))) add(from + index, { name: local, how: "calls", target });
     }
     calls.sort((a, b) => a.line - b.line);
     return calls;

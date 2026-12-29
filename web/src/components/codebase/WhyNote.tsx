@@ -1,11 +1,11 @@
 import { useEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
 import {
-	asShown, authorsWords, changeName, FORGES, isForge, isSilent, isTold, saysMore, shortNumber, silenceOf, targetOf, whatWasSaid, whyReview,
+	asShown, authorsWords, changeName, FORGES, isForge, isSilent, isTold, saysMore, shortNumber, silenceOf, targetOf, titleOf, whatWasSaid, whyReview,
 	type Discussion as Talk, type IndexedFile, type LocatedRepo, type RepoChange, type CutQuote, type SaidOptions, type StorySource, type ToldChange, type WhyChange,
 } from "../../../../shared/codebase/index.js";
 import { KeatingGlyph } from "../../design-system/glyphs";
 import { Button } from "../../design-system/kit";
-import { historyOf, type CodeHistory, type LineChange, type Lines } from "../../keating/codebase/history";
+import { historyOf, unlinkedWords, type CodeHistory, type LineChange, type Lines } from "../../keating/codebase/history";
 import { explainFailure, type OpenFailure } from "../../keating/codebase/library";
 import { CodeSpans } from "../lesson/CodeSpans";
 import { CodeProse } from "./CodeProse";
@@ -119,7 +119,7 @@ function Discussion({ history, change: { commit } }: { history: CodeHistory; cha
 	const found = history.discussion(commit.sha);
 	const pull = useMemo(() => history.pullNamedBy(commit), [history, commit]);
 	if (!found) return <Ask quiet work={() => history.readDiscussion(commit)}>{pull ? `See what ${changeName(repo.kind, { pull })} says` : "See what was said about it"}</Ask>;
-	return linkedTo(found).length ? <Links talk={found} /> : <p className="cb-faint">No {proposalOn(repo)} or issue is linked to it.</p>;
+	return linkedTo(found).length ? <Links talk={found} /> : <p className="cb-faint">{unlinkedWords(repo, proposalOn(repo))}</p>;
 }
 
 interface ChangeProps extends ToldChange {
@@ -301,7 +301,7 @@ export function AuthorsWords({ change, why }: { change: RepoChange; why: WhyChan
 	const words = authorsWords(change.body);
 	const whole = squeezed(words);
 	const quoted = [...whatWasSaid(why).flatMap(({ quotes }) => quotes), ...why.turnedDown].map(({ text }) => squeezed(text)).filter((text) => whole.includes(text));
-	// "Fixes #12" says nothing once the issue itself is on the page.
-	if (!saysMore(quoted.reduce((left, text) => left.replace(text, ""), whole))) return null;
+	// "Fixes #12" says nothing once the issue itself is on the page, and neither does the title of a merge, which stands above.
+	if (whole === squeezed(titleOf(change)) || !saysMore(quoted.reduce((left, text) => left.replace(text, ""), whole))) return null;
 	return <details className="cw-words" open={!quoted.length}><summary><h3>Everything the author wrote</h3></summary><p className="cb-author-words">{words}</p></details>;
 }
