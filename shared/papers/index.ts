@@ -28,7 +28,7 @@ export {
   describePaperRef, keysOf, OWN_PAPER, OWN_PAPER_PAGE, PAPER_SOURCES, paperKey, paperPage, paperPath, parsePaperRef, refFromPath, sourcePage,
   type PaperRef, type PaperRefRejection, type PaperSource, type ParsedPaperRef,
 } from "./ref.js";
-export { countWords, isBackMatter, readFigures, readHeading, readingMinutes, readSections, sectionAt, sectionBlocks, type PaperFigure } from "./sections.js";
+export { countWords, isBackMatter, readFigures, readHeading, readingMinutes, readSections, sectionAt, sectionBlocks, sectionWords, type PaperFigure } from "./sections.js";
 export { structureQuestions } from "./structure.js";
 export {
   BLOCK_KINDS, PAPER_QUESTION_KINDS,

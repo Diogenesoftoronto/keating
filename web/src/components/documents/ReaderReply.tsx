@@ -1,6 +1,6 @@
 import { createContext, type ReactNode } from "react";
 import { MarkdownBlock, MarkdownLinkOverride } from "../MarkdownBlock";
-import { pageReferences } from "../../keating/paper-reader";
+import { pageReferences } from "../../keating/papers/reading";
 
 /** How a tutor's references to its source become links that open it. */
 export interface Citations {

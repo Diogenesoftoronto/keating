@@ -114,6 +114,10 @@ const CodebaseWorkspace = lazyRouteComponent(
   () => loadRouteChunk(() => import("./pages/CodebaseWorkspace")),
   "CodebaseWorkspace",
 );
+const Papers = lazyRouteComponent(
+  () => loadRouteChunk(() => import("./pages/Papers")),
+  "Papers",
+);
 const TrajectoryReviewIndex = lazyRouteComponent(
   () => loadRouteChunk(() => import("./pages/TrajectoryReviewIndex")),
   "TrajectoryReviewIndex",
@@ -155,6 +159,7 @@ import { isStaleBuildError, loadRouteChunk } from "./lib/stale-build-recovery";
 import { desktopMarketingUrl, isDesktopShell } from "./lib/desktop-navigation";
 import { hostedNavigationHref } from "./lib/hosted-navigation";
 import { codebaseSearch } from "./keating/codebase/address";
+import { paperSearch } from "./keating/papers/address";
 import { tutorialRedirectBeforeLoad } from "./lib/tutorial-redirect";
 import { blogRedirectBeforeLoad } from "./lib/blog-redirect";
 import { AppStatusScreen, RouteLoadingScreen, RouteNotFoundScreen } from "./components/AppStatusScreen";
@@ -293,6 +298,7 @@ const blogPostRoute = createRoute({
 const paperReaderRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: "/paper/read",
+  validateSearch: paperSearch.parse,
   component: lazyRouteComponent(() => loadRouteChunk(() => import("./pages/PaperReader")), "PaperReader"),
 });
 
@@ -383,6 +389,22 @@ const codebaseRoute = createRoute({
   component: CodebaseWorkspace,
 });
 
+const papersRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: "/papers/",
+  component: Papers,
+});
+
+// Everything after /papers/ is a source and an id, or a link to a paper.
+const paperPageRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: "/papers/$",
+  validateSearch: paperSearch.parse,
+  // Keating's own paper has its own address, and its file is only on the website.
+  beforeLoad: ({ params }) => { if (params._splat === "keating/metaharness") throw redirect({ href: hostedNavigationHref("/paper/read", window.location.hostname, APP_ONLY), replace: true }); },
+  component: lazyRouteComponent(() => loadRouteChunk(() => import("./pages/PaperReader")), "PaperPage"),
+});
+
 /** Keating's own commits used to have one page written by hand. Every commit has a walkthrough now. */
 const latestCommitReviewRoute = createRoute({
   getParentRoute: () => rootRoute,
@@ -470,6 +492,8 @@ const routeTree = rootRoute.addChildren([
   trajectoryReviewRoute,
   codebasesRoute,
   codebaseRoute,
+  papersRoute,
+  paperPageRoute,
   latestCommitReviewRoute,
   ...(!APP_ONLY ? [tutorialRoute, blogRoute, blogPostRoute, paperRoute, paperReaderRoute, downloadRoute, termsRoute, privacyRoute, pricingRoute] : []),
 ]);
