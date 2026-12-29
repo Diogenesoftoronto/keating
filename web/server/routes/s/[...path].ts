@@ -69,7 +69,7 @@ function firstMessageText(shared: any): string {
 		const trimmed = String(text).replace(/\s+/g, " ").trim();
 		if (trimmed) return trimmed;
 	}
-	return "A Socratic tutoring session on Keating.";
+	return "A lesson with Keating, an AI tutor that asks before it explains.";
 }
 
 /** Replace the content of a <meta property|name="key"> tag, or append it. */
@@ -104,7 +104,7 @@ export default defineEventHandler(async (event) => {
 			shared = null;
 		}
 		if (shared) {
-			const title = `${String(shared.title ?? "Shared session").slice(0, 110)} · Keating`;
+			const title = `${String(shared.title ?? "A shared lesson").slice(0, 110)} · Keating`;
 			const description = firstMessageText(shared).slice(0, 200);
 			const shareUrl = `${url.origin}/s/${id}`;
 			const image = `${url.origin}/api/og/${id}`;

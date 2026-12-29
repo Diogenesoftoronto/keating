@@ -4,16 +4,17 @@ import { mkdir, readdir, readFile, rm, stat, writeFile } from "node:fs/promises"
 import { join, relative, resolve } from "node:path";
 
 import {
-  buildChangeQuestions, buildChangeWalkthrough, buildCodebaseIndex, buildCourse, buildQuestions, buildTour, changeName, courseLessons, createRepoSource, findCourseChange, FORGES, forgeLink, isCommitName, isForge, parseRepoRef, plainText,
-  QUESTION_DIFFICULTIES, repoAddress, RepoSourceError, searchCodebase, studyTime, titleOf, validateCodebaseIndex, withChange,
-  type BuiltIndex, type ChangeFacts, type ChangeSource, type ChangeWalkthrough, type CodebaseCourse, type CodebaseIndex, type CodebaseTour, type FetchLike, type IndexProgress, type QuestionBank, type QuestionKind, type RepoChange, type RepoChangeRequest, type RepoDescription, type RepoRef,
-  type RepoSource, type SearchResult, type SkipReason,
+  buildChangeQuestions, buildChangeWalkthrough, buildCodebaseIndex, buildCourse, buildQuestions, buildStory, buildStoryQuestions, buildTour, changeName, courseLessons, createHistoryReader, createRepoSource, findCourseChange, FORGES, forgeLink, isCommitName,
+  isForge, isStoryOf, parseRepoRef, plainText, QUESTION_DIFFICULTIES, repoAddress, RepoSourceError, searchCodebase, studyTime, titleOf, validateCodebaseIndex, validateCodebaseStory, withChange,
+  type BuiltIndex, type ChangeFacts, type ChangeSource, type ChangeWalkthrough, type CodebaseCourse, type CodebaseIndex, type CodebaseStory, type CodebaseTour, type FetchLike, type IndexProgress, type QuestionBank, type QuestionKind, type RepoChange, type RepoChangeRequest, type RepoDescription, type RepoRef,
+  type RepoSource, type SearchResult, type SkipReason, type StoryChange,
 } from "../../shared/codebase/index.js";
 import { topicSlug } from "../../shared/pedagogy/topic-slug.js";
 import { languageName } from "../../shared/codebase/tour.js";
 import { changesIn, courseToMarkdown } from "./codebase-course.js";
 import { changesToMarkdown, dayOf, lineWords, quizToMarkdown, shortId, tourToMarkdown, type PageOptions } from "./codebase-markdown.js";
 import { createLocalSource, findCommit } from "./codebase-source.js";
+import { changeToSee, readFolderHistory, storyToMarkdown, tellStory } from "./codebase-story.js";
 import { setIn, tellReason, whyCommitted, whyProposed, type ChangeReason } from "./codebase-why.js";
 import { codebasesDir, keatingRoot } from "./paths.js";
 import { color } from "./theme.js";
@@ -42,6 +43,7 @@ const HELP = `Usage: keating codebase <command> <repository> [options]
   tour <repository>                  A tour of how it is built, stop by stop.
   quiz <repository>                  Questions about it. Lines of its code settle every one of them.
   course <repository>                A whole course about it on one page: lessons, exercises and checkpoints.
+  story <repository>                 Who makes it, why it is the way it is, and where it is going.
   search <repository> <words>        Find a file, a function or a text in it.
   diff <repository> [<old> [<new>]]  Why a change was made, what it did, and questions about it.
   why <file>[:<name>|:<lines>]       Why code of this project is there, in the words of whoever wrote it.
@@ -72,10 +74,10 @@ The guide is https://github.com/Diogenesoftoronto/keating/blob/main/docs/codebas
 
 interface Options { ref?: string; out?: string; json?: boolean; count?: number; seed?: string; kind?: QuestionKind; limit?: number }
 type Option = keyof Options;
-type Command = "index" | "tour" | "quiz" | "course" | "search" | "diff";
+type Command = "index" | "tour" | "quiz" | "course" | "story" | "search" | "diff";
 
 const TAKES: Readonly<Record<Command, readonly Option[]>> = {
-  index: ["ref", "out", "json"], tour: ["ref", "out", "json"], quiz: ["ref", "out", "json", "count", "seed", "kind"], course: ["ref", "out", "json", "seed"], search: ["ref", "json", "limit"], diff: ["out", "json", "count", "seed"],
+  index: ["ref", "out", "json"], tour: ["ref", "out", "json"], quiz: ["ref", "out", "json", "count", "seed", "kind"], course: ["ref", "out", "json", "seed"], story: ["ref", "out", "json", "seed"], search: ["ref", "json", "limit"], diff: ["out", "json", "count", "seed"],
 };
 const isCommand = (word: string): word is Command => Object.hasOwn(TAKES, word);
 const seeHelp = "Run keating codebase --help.";
@@ -235,7 +237,7 @@ function pageOptions({ repository }: BuiltIndex): PageOptions {
 }
 
 /** Lines for a terminal: wrapped, set in, and without anything a repository could smuggle into it. */
-interface Voice { strong(text: string): string; wrap(text: string, indent?: string): string[] }
+export interface Voice { strong(text: string): string; wrap(text: string, indent?: string): string[] }
 const voiceOf = ({ strong, width }: CodebaseTools): Voice => ({ strong: (text) => strong(plainText(text)), wrap: (text, indent = "") => setIn(plainText(text), indent, Math.max(40, Math.min(width, 100))) });
 
 /** The commit that was read, in words. */
@@ -381,6 +383,21 @@ async function withRealChange(course: CodebaseCourse, { index, repository }: Bui
   } finally { progress(null); }
 }
 
+/* How it came to be */
+
+/** The story of a repository on a forge, which is asked for it once an hour at most, and only when it has enough answers left. */
+async function storyOnForge({ index, files, repository }: BuiltIndex, told: string, { fetch, token, now, progress }: CodebaseTools): Promise<CodebaseStory> {
+  const kept = await readFile(told, "utf8").then((text): unknown => JSON.parse(text)).catch(() => null);
+  if (validateCodebaseStory(kept) && isStoryOf(index, kept) && now() - Date.parse(kept.readAt) < HOUR) return kept;
+  const reader = createHistoryReader({ ...index.repo, host: repository.host }, { fetch, token, now })!;
+  progress("Reading how it came to be");
+  try {
+    const { left = Infinity, resetAt = null } = await reader.allowance() ?? {};
+    if (left < reader.cost) throw new RepoSourceError({ code: "rate_limited", resetAt, authenticated: token !== undefined }, `${reader.name} answers ${left ? `only ${counted(left, "more question")}` : "no more questions"} this hour, and a story takes ${reader.cost}.`);
+    return buildStory(index, files, await reader.read());
+  } finally { progress(null); }
+}
+
 /* The commands */
 
 type Run = (context: { cwd: string; place: Place; rest: readonly string[]; options: Options; tools: CodebaseTools; voice: Voice }) => Promise<void>;
@@ -429,6 +446,25 @@ const RUN: Readonly<Record<Command, Run>> = {
     if (trouble) tools.say(["", ...voice.wrap(`${trouble} So the last unit asks you to look for a change yourself.`)].join("\n"));
     tools.say(`\nThe whole course, with all answers at the end: ${shown(cwd, page!)}\nThe same as data: ${shown(cwd, data!)}`);
     if (place.link) tools.say(`In the browser it checks your answers and shows what you still know later. Run keating web, and open /code/${repoAddress(place.link)}?view=course there.`);
+  },
+  async story({ cwd, place, options, tools, voice }) {
+    const built = await read(cwd, place, { ref: options.ref }, tools);
+    const { index, files } = built;
+    const out = folderFor(cwd, index, options.out);
+    const past = place.folder === null ? null : await readFolderHistory(place.folder, { ref: options.ref, now: tools.now, onCommits: (count) => tools.progress(`Reading its history, ${counted(count, "commit")}`) }).finally(() => tools.progress(null));
+    const story = past ? buildStory(index, files, past.history) : await storyOnForge(built, join(out, "story.json"), tools);
+    if (options.json) return tools.say(JSON.stringify(story));
+    const questions = buildStoryQuestions(story, index, { seed: options.seed });
+    const home = past?.home;
+    const pushed = past && new Map(past.history.commits.map(({ sha, url = null }) => [sha, url]));
+    const address = home ? { ...home, kind: home.forge, name: home.repo } : built.repository;
+    const change = (one: StoryChange) => pushed && "commit" in one ? pushed.get(one.commit) ?? null : forgeLink(address, one) ?? null;
+    const [page, data] = await save(out, { "story.md": storyToMarkdown(story, index, questions, { ...pageOptions(built), change }), "story.json": `${JSON.stringify(story)}\n` });
+    for (const line of tellStory(story, index.repo.kind, voice)) tools.say(line);
+    tools.say(`\nThe whole story, with the words it rests on${questions.length ? ` and ${counted(questions.length, "question")} to check yourself` : ""}: ${shown(cwd, page!)}\nThe same as data: ${shown(cwd, data!)}`);
+    const example = changeToSee(story, place.folder !== null);
+    if (example) tools.say(`See what one of these changes did: ${again("diff", place.name)} ${example}`);
+    if (home) tools.say(`Read what people said about it on ${FORGES[home.forge].name} as well: ${again("story", repoAddress(home))}`);
   },
   async search({ cwd, place, rest, options, tools, voice }) {
     const query = rest.join(" ").trim();

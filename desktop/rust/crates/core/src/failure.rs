@@ -7,10 +7,10 @@ pub type Result<T, E = Failure> = std::result::Result<T, E>;
 /// A request that could not be done.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Failure {
-    /// A sentence made for the learner. The page shows it as it is.
+    /// A sentence made for the learner.
     Told(Cow<'static, str>),
-    /// For the log only. It can name a file, a program or a server, so the page
-    /// gets a general sentence in its place.
+    /// For the log only. It can name a file, a program or a server, so the
+    /// learner reads a general sentence in its place.
     Hidden(String),
 }
 
@@ -23,8 +23,8 @@ impl Failure {
         Self::Hidden(cause.to_string())
     }
 
-    /// The sentence for the page: its own, or `general` when the real cause must not leave the shell.
-    pub fn for_page(self, general: &'static str) -> Cow<'static, str> {
+    /// The sentence for the learner: its own, or `general` when the real cause belongs in the log.
+    pub fn for_learner(self, general: &'static str) -> Cow<'static, str> {
         match self {
             Self::Told(message) => message,
             Self::Hidden(cause) => {
@@ -45,7 +45,6 @@ impl Failure {
             IsADirectory => "This is a folder, not a file.",
             DirectoryNotEmpty => "The folder is not empty.",
             StorageFull | QuotaExceeded => "There is no space left on the disk.",
-            FilesystemLoop => "The path contains links that lead back to themselves.",
             InvalidFilename => "The system does not accept this name.",
             ResourceBusy | ExecutableFileBusy => "Another program is using this file.",
             _ => "The system could not complete this file operation.",

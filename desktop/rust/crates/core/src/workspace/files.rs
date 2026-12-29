@@ -198,8 +198,7 @@ const SIGNS: &str = " _-,;:!?.'\"()[]{}@*/\\&#%`^+<=>|~$";
 
 impl SortKey {
     fn new(name: &str) -> Self {
-        let mut key =
-            Self { letters: Vec::new(), accents: Vec::new(), capitals: Vec::new(), name: name.to_owned() };
+        let mut key = Self { letters: Vec::new(), accents: Vec::new(), capitals: Vec::new(), name: name.to_owned() };
         for letter in name.nfd() {
             if is_combining_mark(letter) {
                 key.accents.push(letter.into());

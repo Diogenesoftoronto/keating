@@ -50,6 +50,7 @@ Guides for learners are at [docs.keating.help](https://docs.keating.help). The d
 - [The index of a codebase](codebase-index.md): every field of it, what is made from it, and how to add a language.
 - [Codebases on GitHub, Tangled and Radicle](codebase-forges.md): what each forge can do, and how to add another.
 - [Why the code is this way](codebase-history.md): where the reasons behind a file, some lines or a change come from.
+- [The story of a codebase](codebase-story.md): who made it, what went wrong, what they decided, and how sure each of that is.
 - [Open papers](open-papers.md): how a paper is opened, and how the index of papers is made.
 - [Code explainers](code-explainers.md): how a film about code is written, timed and drawn.
 

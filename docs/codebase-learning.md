@@ -2,11 +2,12 @@
 
 Keating turns a repository into something to study: a map, a course, questions, short films, a review of any change, and the story of the people who made it. All of that is worked out from the repository itself. A model takes part only when you ask for it.
 
-The first half of this guide says what you can do. The second half is for whoever changes how it works. Five neighbors go further into one thing each:
+The first half of this guide says what you can do. The second half is for whoever changes how it works. Six neighbors go further into one thing each:
 
 - [The index of a codebase](codebase-index.md): every field of it, what is made from it, and how to add a language.
 - [Codebases on GitHub, Tangled and Radicle](codebase-forges.md): what each forge can do, and how to add another.
 - [Why the code is this way](codebase-history.md): where the reasons behind a file, some lines or a change come from.
+- [The story of a codebase](codebase-story.md): who made it, what went wrong, what they decided, and how sure each of that is.
 - [Code explainers](code-explainers.md): films about code, in the app and as a video file.
 - [Open papers](open-papers.md): the same idea for research papers, at `/papers/`.
 
@@ -43,6 +44,7 @@ keating codebase course karpathy/micrograd           # the course as a page to r
 keating codebase quiz karpathy/micrograd --count=10  # questions, with the answers at the end
 keating codebase search . "retry"                    # the places that match, best first
 keating codebase diff . HEAD~1                       # what a commit, a range or a pull request changes
+keating codebase story karpathy/micrograd            # who made it, why, and where it is going
 keating codebase why src/cli/main.ts                 # why a file is there, in people's own words
 ```
 

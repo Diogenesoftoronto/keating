@@ -4,6 +4,7 @@ import { AppLink as Link } from "./AppLink";
 import { Card, DefinitionList, Prose } from "../design-system/kit";
 import { KeatingGlyph } from "../design-system/glyphs";
 import { KeatingBot } from "./KeatingBot";
+import { LandingCards } from "./LandingCards";
 import { DOCUMENTATION_URL } from "../lib/tutorial-links";
 
 const cards = [
@@ -53,7 +54,7 @@ export function LandingLearning() {
   const posthog = usePostHog();
   return <section className="lp-keeps" id="tomorrow" aria-labelledby="landing-keeps-title">
     <h2 id="landing-keeps-title">Then tomorrow, <em>without the answer.</em></h2>
-    <ul>
+    <LandingCards>
       <Piece id="short-reviews" section="reviews" title="See what stuck."
         detail="Save flashcards from a lesson. Keating brings each one back when it is due."
         link={<Link to="/coming-up" onClick={() => posthog?.capture("landing_cta_clicked", { section: "reviews", action: "open_reviews", destination: "coming_up" })}>See what is coming up<KeatingGlyph name="right" size={16} /></Link>}>
@@ -71,6 +72,6 @@ export function LandingLearning() {
         link={<div className="lp-keeps-links"><Link to="/chat?courseMode=create" onClick={() => { posthog?.capture("start_session_clicked", { source: "landing_courses", intent: "create_course" }); posthog?.capture("landing_cta_clicked", { section: "courses", action: "create_course", destination: "chat" }); }}>Build a course<KeatingGlyph name="right" size={16} /></Link><Link to="/courses" onClick={() => posthog?.capture("landing_cta_clicked", { section: "courses", action: "open_courses", destination: "courses" })}>Open your courses<KeatingGlyph name="right" size={16} /></Link></div>}>
         <Card className="lp-vig"><h4>Make your first synth patch</h4><ol className="lp-path">{path.map(([lesson, note]) => <li key={lesson}><span><b>{lesson}</b><small>{note}</small></span></li>)}</ol></Card>
       </Piece>
-    </ul>
+    </LandingCards>
   </section>;
 }

@@ -28,8 +28,8 @@ const options: [GlyphName, string, string][] = [
 export function Landing() {
   const { root } = useLandingAnalytics();
   useSeo({
-    title: "Keating — What do you keep looking up?",
-    description: "Start a lesson with a topic you keep looking up, a sentence that puzzled you, or a hunch you want to test. You can also sketch a prediction and compare it with a model.",
+    title: "Keating | An AI tutor for topics, codebases and papers",
+    description: "An AI tutor that asks before it explains. Start with something you keep looking up, or paste a link to a repository or a paper and learn from the thing itself.",
     canonical: "https://keating.help/",
   });
   return <>

@@ -6,9 +6,12 @@ export const MAX_STORE_NAME_LENGTH = 128;
 export const MAX_KEY_LENGTH = 512;
 export const MAX_INDEX_NAME_LENGTH = 128;
 export const MAX_MUTATION_COUNT = 100;
-export const MAX_SERIALIZED_PAYLOAD_BYTES = 64 * 1024;
-export const MAX_SERIALIZED_DEPTH = 12;
-export const MAX_SERIALIZED_NODES = 1_000;
+
+export interface PayloadLimits { bytes: number; depth: number; values: number }
+/** One ordinary request. */
+export const REQUEST_LIMITS: PayloadLimits = { bytes: 64 * 1024, depth: 12, values: 1_000 };
+/** A lesson is kept as one value, with every message, tool result and picture. The store takes blocks of up to 15 MiB. */
+export const STORED_VALUE_LIMITS: PayloadLimits = { bytes: 14 * 1024 * 1024, depth: 64, values: 1_000_000 };
 
 const RPC_METHODS = new Set([
 	"get",
@@ -74,14 +77,14 @@ export function assertAllowedParams(
 }
 
 /** Require JSON-compatible, bounded values before they reach native storage. */
-export function assertBoundedSerializablePayload(value: unknown): void {
+export function assertBoundedSerializablePayload(value: unknown, limits = REQUEST_LIMITS): void {
 	let nodes = 0;
 	let bytes = 0;
 	const ancestors = new Set<object>();
 	const visit = (current: unknown, depth: number): void => {
-		if (depth > MAX_SERIALIZED_DEPTH) throw new IpcValidationError("RPC payload is too deeply nested.");
+		if (depth > limits.depth) throw new IpcValidationError("RPC payload is too deeply nested.");
 		nodes += 1;
-		if (nodes > MAX_SERIALIZED_NODES) throw new IpcValidationError("RPC payload has too many values.");
+		if (nodes > limits.values) throw new IpcValidationError("RPC payload has too many values.");
 		if (current === null || typeof current === "boolean") return;
 		if (typeof current === "number") {
 			if (!Number.isFinite(current)) throw new IpcValidationError("RPC payload contains an invalid number.");
@@ -89,7 +92,7 @@ export function assertBoundedSerializablePayload(value: unknown): void {
 		}
 		if (typeof current === "string") {
 			bytes += byteLength(current);
-			if (bytes > MAX_SERIALIZED_PAYLOAD_BYTES) throw new IpcValidationError("RPC payload is too large.");
+			if (bytes > limits.bytes) throw new IpcValidationError("RPC payload is too large.");
 			return;
 		}
 		if (Array.isArray(current)) {
@@ -104,7 +107,7 @@ export function assertBoundedSerializablePayload(value: unknown): void {
 		ancestors.add(current);
 		for (const [key, item] of Object.entries(current)) {
 			bytes += byteLength(key);
-			if (bytes > MAX_SERIALIZED_PAYLOAD_BYTES) throw new IpcValidationError("RPC payload is too large.");
+			if (bytes > limits.bytes) throw new IpcValidationError("RPC payload is too large.");
 			visit(item, depth + 1);
 		}
 		ancestors.delete(current);
@@ -113,7 +116,7 @@ export function assertBoundedSerializablePayload(value: unknown): void {
 	// The traversal enforces structure and gives an early size cutoff; this final
 	// check is authoritative because JSON escaping and delimiters add bytes.
 	const serialized = JSON.stringify(value);
-	if (typeof serialized !== "string" || byteLength(serialized) > MAX_SERIALIZED_PAYLOAD_BYTES) {
+	if (typeof serialized !== "string" || byteLength(serialized) > limits.bytes) {
 		throw new IpcValidationError("RPC payload is too large.");
 	}
 }

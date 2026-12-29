@@ -14,7 +14,7 @@ export function Footer() {
           <div className="foot-brand">
 			<img src="/brand/logo-lockup-compact.avif" alt="Keating" />
             <p>
-              <T>An AI tutor for what you keep looking up, and for the code you have to read.</T>
+              <T>An AI tutor for what you keep looking up, and for the code and papers you have to read.</T>
             </p>
           </div>
           <div className="foot-col">

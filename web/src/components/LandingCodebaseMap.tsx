@@ -7,6 +7,7 @@ import { emptyRecord } from "../keating/codebase/progress";
 import { appHref } from "../lib/landing-address";
 import { MapStage } from "./codebase/atlas/MapStage";
 import { CodeSpans } from "./lesson/CodeSpans";
+import { MarginAnswer, MarginQuestion, useExample } from "./LandingExample";
 import { CODEBASE_FILE, codebaseChoices, codebaseQuestion, codebaseReply, FLASK, lineAddress, type LandingCodebase } from "./landing-codebase";
 import "./codebase/atlas/atlas.css";
 
@@ -15,16 +16,9 @@ const nothing = () => { /* The page shows no course and no single links. */ };
 
 /** Flask as Keating draws it, with one question that the map and then the code answer. */
 export default function LandingCodebaseMap() {
-  const [codebase, setCodebase] = useState<LandingCodebase>();
-  const [failed, setFailed] = useState(false);
-  useEffect(() => {
-    const leaving = new AbortController();
-    fetch(CODEBASE_FILE, { signal: leaving.signal }).then(answer => answer.ok ? answer.json() : Promise.reject(answer.status))
-      .then(setCodebase, () => { if (!leaving.signal.aborted) setFailed(true); });
-    return () => leaving.abort();
-  }, []);
+  const { example: codebase, failed } = useExample<LandingCodebase>(CODEBASE_FILE);
   if (codebase) return <Explorer codebase={codebase} map={codebaseMap(codebase.index)} />;
-  return <p className="lp-map-wait" role="status">{failed ? <>The map did not load. <a href={appHref(FLASK.address)}>See it in Keating</a></> : `Drawing ${FLASK.name}…`}</p>;
+  return <p className="lp-example-wait" role="status">{failed ? <>The map did not load. <a href={appHref(FLASK.address)}>See it in Keating</a></> : `Drawing ${FLASK.name}…`}</p>;
 }
 
 function Explorer({ codebase, map }: { codebase: LandingCodebase; map: CodebaseMap }) {
@@ -36,7 +30,6 @@ function Explorer({ codebase, map }: { codebase: LandingCodebase; map: CodebaseM
   const [whole, setWhole] = useState(false);
   const narrow = useMediaQuery("(max-width: 760px)");
   const frame = useRef<HTMLDivElement>(null);
-  const told = useRef<HTMLDivElement>(null);
   const posthog = usePostHog();
   const { nodes } = map.atlas;
   const node = nodes.get(level)!;
@@ -59,9 +52,6 @@ function Explorer({ codebase, map }: { codebase: LandingCodebase; map: CodebaseM
     if (box) frame.current!.scrollTop += box.getBoundingClientRect().top - frame.current!.getBoundingClientRect().top - 90;
   }, [settled, whole, level]);
 
-  // The button that was pressed is gone, so the answer takes its place for the keyboard and a screen reader.
-  useEffect(() => { if (settled) told.current?.focus({ preventScroll: true }); }, [settled]);
-
   function settle(how: "answered" | "shown") {
     setSettled(how);
     setLevel(FLASK.level);
@@ -79,19 +69,15 @@ function Explorer({ codebase, map }: { codebase: LandingCodebase; map: CodebaseM
   }
 
   return <>
-    <div className="lp-map-note">
+    <div className="lp-margin">
       {looked && <p className="lp-map-looked" role="status"><b>{nodes.get(looked)!.name}</b> {nodes.get(looked)!.lines.toLocaleString("en")} lines. <CodeSpans text={nodes.get(looked)!.purpose} /> <a href={appHref(lineAddress(looked))}>Read it</a></p>}
-      {settled ? <div className="lp-map-answer" ref={told} tabIndex={-1}>
-        <p className="lp-map-said"><KeatingGlyph name={settled === "answered" ? "check" : "bulb"} size={16} /><span>{settled === "answered" ? "Yes." : <>It is <code>{answer.name}</code>.</>} {answer.lines} lines, and eight of its neighbours need it.</span></p>
+      {settled ? <MarginAnswer>
+        <p className="lp-margin-said"><KeatingGlyph name={settled === "answered" ? "check" : "bulb"} size={16} /><span>{settled === "answered" ? "Yes." : <>It is <code>{answer.name}</code>.</>} {answer.lines} lines, and eight of its neighbours need it.</span></p>
         <p>The code settles it, not the tutor:</p>
         <ul className="lp-map-proof">{codebase.proof.map(({ path, line, text }) => <li key={path}><a href={appHref(lineAddress(path, line))}><span>{path.slice(FLASK.level.length + 1)}:{line}</span><code>{text}</code></a></li>)}</ul>
-        <p className="lp-map-next"><a className="k-button k-accent" href={appHref(FLASK.address)}>Open {FLASK.name}<KeatingGlyph name="right" size={15} /></a></p>
-      </div> : <div className="lp-map-question">
-        <p className="lp-tutor-question" id="codebase-question">{codebaseQuestion}</p>
-        <div role="group" aria-labelledby="codebase-question">{codebaseChoices.map(({ id, name }) => <button key={id} type="button" className="k-button k-line" data-tried={tried === id || undefined} onClick={() => answerWith(id)}>{name}</button>)}</div>
-        <p className="lp-map-reply" role="status">{tried ? <CodeSpans text={codebaseReply(map, tried)} /> : narrow ? "Tap a box on the map to answer with it." : "Point at a box to see what leans on it. Click it to answer."}</p>
-        <button type="button" className="lp-first-link" onClick={() => settle("shown")}>Show me</button>
-      </div>}
+        <a className="k-button k-accent" href={appHref(FLASK.address)}>Open {FLASK.name}<KeatingGlyph name="right" size={15} /></a>
+      </MarginAnswer> : <MarginQuestion question={codebaseQuestion} choices={codebaseChoices} tried={tried} choose={answerWith} show={() => settle("shown")}
+        hint={tried ? <CodeSpans text={codebaseReply(map, tried)} /> : narrow ? "Tap a box on the map to answer with it." : "Point at a box to see what leans on it. Click it to answer."} />}
     </div>
     <div ref={frame} className="lp-map" data-whole={whole || undefined} onFocus={() => setWhole(true)}>
       <section className="ca" aria-label={`Map of ${FLASK.name}`}>
@@ -102,6 +88,6 @@ function Explorer({ codebase, map }: { codebase: LandingCodebase; map: CodebaseM
           shows={shows} start={settled ? FLASK.answer : undefined} />
       </section>
     </div>
-    {narrow && !whole && <button type="button" className="lp-first-link lp-map-more" onClick={() => setWhole(true)}>Show the whole map</button>}
+    {narrow && !whole && <button type="button" className="lp-first-link lp-example-more" onClick={() => setWhole(true)}>Show the whole map</button>}
   </>;
 }
