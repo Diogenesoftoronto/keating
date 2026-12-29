@@ -10,7 +10,7 @@ Requests use the existing Not Organic public account client, DPoP, idempotency k
 
 Every accepted quote must reconstruct an exact UTF-16 slice of the original source. Its session, message identity, full-message revision fingerprint and offsets travel together. Missing, ambiguous, edited and deleted sources fail closed. Model guesses never become exact citations. This does not verify the truth of a quoted lesson claim or the correctness of a learner answer.
 
-Derived evidence is stored locally in a bounded cache for that conversation and account session. The next teacher turn rechecks the live and saved source before adding evidence to its context. No new portable learner-data schema or cross-device upload is introduced. Turning the feature off clears the active conversation's derived cache. Extracted memory candidates pass through the existing independently enabled, calibrated memory admission path; extraction cannot directly change the learner profile or durable memory bank.
+Derived evidence is stored locally in a bounded cache for that conversation and account session. The next teacher turn rechecks the live and saved source before adding evidence to its context. No new portable learner-data schema or cross-device upload is introduced. Turning the feature off clears the active conversation's derived cache. Deleting a conversation removes its cache as well. Extracted memory candidates pass through the existing independently enabled, calibrated memory admission path; extraction cannot directly change the learner profile or durable memory bank.
 
 ## Forecast semantics
 
