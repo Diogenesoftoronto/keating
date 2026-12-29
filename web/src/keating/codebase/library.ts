@@ -1,6 +1,6 @@
 import {
-	createGitHubSource, isGalleryCatalogue, validateCodebaseIndex, validateCodebaseTour, validateQuestionBank,
-	type ChangeWalkthrough, type GalleryCatalogue, type GalleryEntry, type RepoCommit, type RepoIdentity, type RepoRef,
+	createGitHubSource, isGalleryCatalogue, validateCodebaseCourse, validateCodebaseIndex, validateCodebaseTour, validateQuestionBank,
+	type ChangeWalkthrough, type CodebaseCourse, type GalleryCatalogue, type GalleryEntry, type RepoCommit, type RepoIdentity, type RepoRef,
 } from "../../../../shared/codebase/index.js";
 import { repositoryKey } from "./address";
 import { CodebaseOpenError, runIndexer, type BuiltCodebase, type IndexerOptions, type IndexerProgress, type RepoTarget, type ReviewedChange } from "./indexer";
@@ -62,15 +62,15 @@ function namesCommit(wanted: string | null, held: { sha: string; ref: string | n
 }
 
 function shelved(
-	parts: Pick<BuiltCodebase, "index" | "tour" | "questions" | "blobs" | "description" | "defaultBranch">, origin: SavedCodebase["origin"], ref: string | null, updates: ChangeWalkthrough[] = [],
+	parts: Pick<BuiltCodebase, "index" | "tour" | "questions" | "blobs" | "description" | "defaultBranch"> & { course?: CodebaseCourse }, origin: SavedCodebase["origin"], ref: string | null, updates: ChangeWalkthrough[] = [],
 ): SavedCodebase {
-	const { index, tour, questions, blobs } = parts;
+	const { index, tour, questions, course, blobs } = parts;
 	const now = Date.now();
 	return {
 		key: repositoryKey(index.repo), repo: index.repo, ref, defaultBranch: parts.defaultBranch, description: parts.description, origin,
 		languages: index.stats.languages.map((share) => share.language), files: index.stats.analysedFiles, lines: index.stats.lines,
 		stops: tour.stops.length, questions: questions.questions.length, savedAt: now, openedAt: now, checkedAt: now,
-		documents: { index, tour, questions, updates, blobs },
+		documents: { index, tour, questions, ...(course ? { course } : {}), updates, blobs },
 	};
 }
 
@@ -85,9 +85,25 @@ async function keep(codebase: SavedCodebase, texts: BuiltCodebase["texts"] = [])
 
 async function openFromGallery(entry: GalleryEntry, options: OpenOptions): Promise<SavedCodebase> {
 	const folder = `${GALLERY}/${entry.owner}/${entry.name}`;
-	const [index, tour, questions] = await Promise.all(["index", "tour", "questions"].map((name) => json(`${folder}/${name}.json`, options)));
+	const [index, tour, questions, course] = await Promise.all([
+		...["index", "tour", "questions"].map((name) => json(`${folder}/${name}.json`, options)),
+		// A course can be made from the other three, so a copy without one still opens.
+		json(`${folder}/course.json`, options).catch(() => undefined),
+	]);
 	if (!validateCodebaseIndex(index) || !validateCodebaseTour(tour) || !validateQuestionBank(questions)) throw new Error("The prepared copy is from another version of Keating.");
-	return shelved({ index, tour, questions, blobs: {}, description: entry.description, defaultBranch: entry.defaultBranch }, "gallery", null);
+	return shelved({ index, tour, questions, ...(validateCodebaseCourse(course) && course.repo.sha === index.repo.sha ? { course } : {}), blobs: {}, description: entry.description, defaultBranch: entry.defaultBranch }, "gallery", null);
+}
+
+/** Makes the course of a copy that came without one, and keeps it with the copy. */
+export async function makeCourse(codebase: SavedCodebase, options: IndexerOptions = {}): Promise<CodebaseCourse> {
+	const { index, tour, questions, blobs } = codebase.documents;
+	const { owner, name, sha, subpath } = codebase.repo;
+	const texts = await loadTexts(snapshotId(codebase.repo)).catch(() => new Map<string, string>());
+	const made = await runIndexer({ kind: "course", target: { owner: owner!, repo: name, ref: sha, refPath: null, subpath }, copy: { index, blobs, texts: [...texts] }, tour, questions }, options);
+	const latest = await loadCodebase(codebase.key).catch(() => undefined);
+	// Another tab may have brought the repository up to date in the meantime. Its course is then not this one.
+	if (latest?.repo.sha === sha) await keep({ ...latest, documents: { ...latest.documents, course: made.course } }, made.texts.filter(([path]) => !texts.has(path)));
+	return made.course;
 }
 
 export async function openCodebase(ref: RepoRef, options: OpenOptions = {}): Promise<SavedCodebase> {
