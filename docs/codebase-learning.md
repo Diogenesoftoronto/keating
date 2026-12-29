@@ -1,0 +1,159 @@
+# Learn a codebase
+
+Keating turns a repository into something to study: a map, a course, questions, short films, a review of any change, and the story of the people who made it. All of that is worked out from the repository itself. A model takes part only when you ask for it.
+
+The first half of this guide says what you can do. The second half is for whoever changes how it works. Four neighbors go further into one thing each:
+
+- [Codebases on GitHub, Tangled and Radicle](codebase-forges.md): what each forge can do, and how to add another.
+- [Why the code is this way](codebase-history.md): where the reasons behind a file, some lines or a change come from.
+- [Code explainers](code-explainers.md): films about code, in the app and as a video file.
+- [Open papers](open-papers.md): the same idea for research papers, at `/papers/`.
+
+## On the web
+
+Open <https://chat.keating.help/code> and paste the address of a public repository. A link to a folder, a file, a commit, a pull request or a patch works as well, and so does `owner/name` for GitHub. The address in Keating is the forge's own address with `/code/` in front of it, for example <https://chat.keating.help/code/karpathy/micrograd>.
+
+Under the field are the repositories you opened before, and nine that Keating has read in advance. Those open at once.
+
+| View | What you do there |
+| --- | --- |
+| Overview | Read what it is, how it got here, who makes it, what is happening now, what comes next, what it rests on, and how to join in. |
+| Course | Work through lessons of about ten minutes. A checkpoint at the end of each unit asks about code that no lesson used. |
+| Films | Watch how the code works, a few places at a time. Ask for a film about something of your own. |
+| Map | Go from the whole to one part to one file. Every arrow opens the lines it stands for. |
+| Files | Read the code, with what each file defines, who uses it, and why people say it is there. |
+| Practice | Answer questions that the code settles, six at a time. Each comes back when it is due, sooner when you missed it. |
+| Changes | Paste a pull request, a patch or a commit, or see what is new since you last looked. |
+
+Find in this code, or the `/` key, looks for names and answers a question with the places that settle it. Ask opens a tutor that has to cite lines for what it says about the code. Arcade plays games made from the repository.
+
+None of this needs an account. Three things use a model, the one you chose in Settings: the tutor, a film you ask for, and the review of an answer in your own words. Without a model you compare that answer yourself.
+
+The learner guides explain each part step by step: [Learn a codebase](https://docs.keating.help/learn-a-codebase/), [Take its course](https://docs.keating.help/codebase-course/), [People and reasons](https://docs.keating.help/codebase-story/), [Review a change](https://docs.keating.help/review-a-change/) and [Films](https://docs.keating.help/code-films/).
+
+## In the terminal
+
+`<repository>` is a folder on this computer or anything the web page takes. A folder can also be private, because nothing is sent anywhere.
+
+```bash
+keating codebase index .                             # the parts, where it starts, what was left out
+keating codebase tour karpathy/micrograd             # a reading order, with the code
+keating codebase course karpathy/micrograd           # the course as a page to read
+keating codebase quiz karpathy/micrograd --count=10  # questions, with the answers at the end
+keating codebase search . "retry"                    # the places that match, best first
+keating codebase diff . HEAD~1                       # what a commit, a range or a pull request changes
+keating codebase why src/cli/main.ts                 # why a file is there, in people's own words
+```
+
+| Option | For | What it does |
+| --- | --- | --- |
+| `--ref=<name>` | index, tour, quiz, course, search | Reads another branch, tag or commit |
+| `--out=<folder>` | index, tour, quiz, course, diff | Saves the pages somewhere else |
+| `--json` | all of them | Prints data and saves nothing |
+| `--count=<n>` | quiz, diff | How many questions |
+| `--kind=<kind>` | quiz | Only `locate`, `structure`, `trace`, `read` or `bug-hunt` questions |
+| `--seed=<text>` | quiz, course, diff | Another choice of questions |
+| `--limit=<n>` | search | How many places to show |
+| `--all` | why | Every change to the place, not only the latest |
+
+`index`, `tour`, `quiz`, `course` and `diff` save what they made in `.keating/outputs/codebases/`, in a folder for each repository. `why` reads a repository on this computer only. None of the commands starts a model. What they read from a forge is kept for an hour, and `GITHUB_TOKEN` raises the number of questions that GitHub answers.
+
+The page that `quiz` or `course` saves does not mark your answers and does not ask again. The web app does both. To talk about the code in the terminal, open `keating tui` in the project and send a file along with your question, as [the tutorial](TUTORIAL.md#learn-from-a-repository) shows.
+
+## How it works
+
+```text
+forge or folder ──> RepoSource ──> index ──> tour ──> course
+                                     │         └────> films
+                                     ├──> map, search, changes
+                                     └──> questions ──> course
+history ──────────> HistoryReader ──> story ──> reasons in lessons
+```
+
+[`shared/codebase`](../shared/codebase) holds everything that reads and works out. It is plain TypeScript, runs in a browser and in Node, and calls no model. Files come in through a `RepoSource`, the past through a `HistoryReader`. The same commit, limits and seed give the same result, byte for byte.
+
+[`web/src/keating/codebase`](../web/src/keating/codebase) adds opening, storage, progress, the tutor and the films. [`src/core/codebase.ts`](../src/core/codebase.ts) holds the commands.
+
+### What an index holds
+
+One index describes one repository at one commit. It is JSON, and [`types.ts`](../shared/codebase/types.ts) says what every field means.
+
+- **Of a file:** its category and language, how many lines are code and how many comment, how many branches it has, a hash of its text, its rank and its layer, and the first sentence of its opening comment. The rank says how much of the repository leans on it. The layer is 0 when it leans on nothing.
+- **Of a function, a class or a type:** its lines, its signature, the first sentence of its comment, and how many other files use it.
+- **Between files:** every import with its line, the packages from outside, the imports that lead nowhere, and which files a test covers.
+- **Of the whole:** its modules, where it starts and what shows that, the main paths from there through the files that matter most, its import cycles, its license, the packages it uses, and what was left out, with the reason.
+
+A module's purpose is one line, and `purposeSource` says where it is from: the manifest, a README, a doc comment, or worked out from what the module defines.
+
+Keating finds functions, types and imports in TypeScript, JavaScript, Vue, Svelte, Astro, Python, Go, Rust, C, C++, Java, Kotlin, C#, PHP, Swift, Ruby and shell. From Markdown and reStructuredText it takes the headings. A file in another language can be opened and read, but Keating finds nothing in it to ask about. Raise `CODEBASE_ANALYSER_VERSION` when a change to [`analyse/`](../shared/codebase/analyse) can alter an index for the same input.
+
+### What is made from it
+
+| | How | Where |
+| --- | --- | --- |
+| Tour | 10 to 20 stops, each a range of real lines, in an order that explains itself | [`tour.ts`](../shared/codebase/tour.ts) |
+| Questions | 40 to 160, by the size of the repository. A wrong choice is offered only when the code rules it out. For a bug hunt, one thing in a real piece of code is changed. | [`questions.ts`](../shared/codebase/questions.ts), [`mutations.ts`](../shared/codebase/mutations.ts) |
+| Course | Units for finding your way, one path from start to end, up to four main parts, the tests, and making a change. Tour stops become the reading, questions the checks. | [`course.ts`](../shared/codebase/course.ts) |
+| Map | Levels of at most twelve boxes. An arrow is drawn only when lines of code prove it. | [`atlas.ts`](../shared/codebase/atlas.ts), [`atlas-layout.ts`](../shared/codebase/atlas-layout.ts) |
+| Films | The whole, one for each unit and one for each update, from the tour or the change. For a film you ask for, a model picks up to eight places and writes what is said. The code on screen is always the repository's. | [`films.ts`](../web/src/keating/codebase/films.ts) |
+| Story | Commits, issues, proposed changes, releases and written decisions, put in order. People are quoted, never ranked. What could not be read is named. | [`story/build.ts`](../shared/codebase/story/build.ts) |
+| Changes | A pull request, a patch, a commit or an update, in the order that explains it, with questions about it | [`changes.ts`](../shared/codebase/changes.ts), [`change-questions.ts`](../shared/codebase/change-questions.ts) |
+| Search | Names, comments and file text, best match first | [`search.ts`](../shared/codebase/search.ts) |
+
+Whatever claims something about the code points at it. A citation is a path, a range of lines, a commit and a hash of the text, and `checkCitation` in [`cite.ts`](../shared/codebase/cite.ts) says whether it still holds. The tutor's citations go through the same check, and a wrong one is marked in its answer.
+
+### What counts as shown
+
+Lessons are practice. A checkpoint asks three to five questions that no lesson used, and you need 75 percent of them. Opening the code or asking the tutor meanwhile makes it practice too. At least twelve hours later each unit is asked about again, and only then does the course say that it stayed. The unit about making a change is the exception: it is itself where everything before is used. The rules are in [`course-progress.ts`](../web/src/keating/codebase/course-progress.ts) and [`evidence.ts`](../shared/evidence.ts). Progress hangs on ids that stay the same when a repository is read again.
+
+### Opening a repository
+
+The app takes the copy on the device first, then the gallery, and asks the forge only when neither has it. A worker does the reading, so the page stays usable. Check for newer commits, under Changes, downloads only the files that changed, tells what the update did, and keeps your progress. An answer about lines that have changed comes due again.
+
+## The gallery
+
+`GALLERY_PICKS` in [`gallery.ts`](../shared/codebase/gallery.ts) names the nine repositories that are ready, three from each forge, with the reason each is worth reading, what it teaches, and its license. One script makes their files:
+
+```bash
+bun scripts/build-codebase-gallery.ts             # all, each at the commit it has now
+bun scripts/build-codebase-gallery.ts --newest    # all, at their newest commits
+bun scripts/build-codebase-gallery.ts --stories   # the same commits, with their history read again
+bun scripts/build-codebase-gallery.ts koan ky     # only these two
+```
+
+It writes `index.json`, `tour.json`, `questions.json`, `course.json` and `story.json` for each repository, and the list `web/public/codebases/index.json`. No model writes any of it.
+
+What it read stays in `.keating/cache/gallery`. After a change to Keating you can therefore make every file again without asking a forge, and a run that met a forge's limit goes on where it stopped. It works through one repository after another, because many of the servers belong to volunteers.
+
+A repository is not published when its own license file says something else than the list, when a document or a citation is not valid, or when its five files are more than 1 MB together after packing. The script then says why and ends with exit code 1. The others are published all the same.
+
+To add a repository, read its license file, add a pick, run the script with its name, and open it in the app before you commit.
+
+## Limits
+
+- At most 1,500 files, 300 KB of one file and 30 MB of text. In a larger repository Keating begins with the README, the manifests and the files at the front, and goes on with what those import. The page says what is missing. A link to one folder opens only that folder.
+- An index stays under 1.5 MB. The least important symbols are dropped to keep it there.
+- Generated, vendored and binary files, lock files, pictures, links and submodules are never read.
+- Keating reads code and does not run it. A call that is decided while the program runs, through a registry or a name in a string, is missing from the map.
+- GitHub answers 60 questions an hour from one network. Opening a repository takes a few, its whole history about ten, and the note beside a file two or three. The history of a repository is read by itself only while enough are left.
+- A repository with very little code gets a tour, but few questions or none, and no course.
+
+## Privacy
+
+The browser asks the forge itself, so the forge sees the request and Keating's server does not. There is no account to make and no token to paste. A link that points at an IP address, at `localhost` or at a private network is refused.
+
+The twelve repositories you opened last are kept in the browser, in the IndexedDB database `keating-codebases`, with their text. Your answers and the films you asked for stay longer, and come back with the repository. Keating uploads none of this. Usage analytics are a separate matter: they record which pages you open, and you can turn them off in Settings, under What leaves this device.
+
+When you ask the tutor, your question and the code it looks up go to the model you chose. Text from a repository reaches the model marked as quoted material, because strangers wrote it and it may contain instructions.
+
+People appear in a story through their public work, under the name they use on the forge. Email addresses are never shown.
+
+## Tests
+
+```bash
+bun test test/codebase-index.test.ts test/codebase-questions.test.ts test/codebase-course.test.ts
+bun test test/codebase-gallery.test.ts test/codebase-gallery-build.test.ts
+cd web && bun test src/test/codebase-course-progress.test.ts
+```
+
+They need no network. Each forge answers from `test/fixtures/codebase`, where a few real answers were recorded once.

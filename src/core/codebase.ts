@@ -66,7 +66,7 @@ have not committed yet.
 What was read from a forge is kept for an hour, and index always looks for something newer. GitHub answers sixty
 questions an hour from one network, and more to a token in GITHUB_TOKEN.
 
-The guide is https://github.com/Diogenesoftoronto/keating/blob/main/docs/TUTORIAL.md#learn-from-a-repository`;
+The guide is https://github.com/Diogenesoftoronto/keating/blob/main/docs/codebase-learning.md`;
 
 /* What was asked for */
 
