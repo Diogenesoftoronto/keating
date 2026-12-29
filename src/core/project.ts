@@ -574,7 +574,7 @@ export async function masteryTopicArtifact(cwd: string, topicName: string) {
   const lines = [
     `# Diagnostic Questions: ${topic.title}`,
     "",
-    `> Answer each question in your own words. Self-score using the rubric, or run \`keating assess ${topicName}\` after answering.`,
+    "> Answer each question in your own words, then score yourself with the rubric.",
     "",
   ];
   for (const q of questions) {
