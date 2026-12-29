@@ -4,7 +4,7 @@ import {
 	type CutQuote, type Discussion, type RepoChange, type StorySource, type WhyChange,
 } from "../../../../shared/codebase/index.js";
 import { createTool } from "../browser-tools/shared";
-import type { CodeHistory, FileHistory, LineHistory, Lines } from "./history";
+import type { CodeHistory, FileHistory, LineChange, LineHistory, Lines } from "./history";
 import type { CodeTexts } from "./library";
 import type { CodebaseNavigator } from "./navigate";
 import { attributes, day, quote, quoted, type QuoteFrom } from "./record-markup";
@@ -32,7 +32,7 @@ const NAMED = 10;
 /** Most of one text that is handed over, in a list of changes and for a change that was asked about alone. */
 const IN_LIST = 700;
 const ALONE = 2_400;
-/** How many hundreds of older changes to go back through for lines that none of the latest wrote. */
+/** How many hundreds of older changes to go back through for a beginning, or for lines that none of the latest wrote. */
 const FURTHER = 2;
 
 /**
@@ -45,7 +45,7 @@ const seven = (sha: string) => sha.slice(0, 7);
 const spans = (lines: readonly Lines[]) => lines.map(({ startLine, endLine }) => endLine > startLine ? `${startLine}-${endLine}` : String(startLine)).join(", ");
 
 const headOf = ({ commit, title }: WhyChange, lines?: readonly Lines[]) =>
-	`<change${attributes({ commit: seven(commit.sha), by: commit.author, on: day(commit.date), link: commit.url, wrote: lines && `lines ${spans(lines)}` })}>\n<title>${quoted(title)}</title>`;
+	`<change${attributes({ commit: seven(commit.sha), by: commit.author, on: day(commit.date), link: commit.url, wrote: lines?.length ? `lines ${spans(lines)}` : undefined })}>\n<title>${quoted(title)}</title>`;
 /** The title of an issue says where its words are from, unless it is what is quoted. */
 const quoteFrom = (says: string, words: CutQuote, { kind, title, ...source }: StorySource) =>
 	quote(says, asShown(words), { ...source, place: kind === "session" || (kind === "issue" && !title.includes(words.text)) ? title : null });
@@ -97,7 +97,7 @@ function tell(change: WhyChange, telling: Telling): string {
 		...(isWhole ? everything(change, telling) : []),
 		...said.filter(({ source }) => !isWhole || isApart(source)).flatMap(({ label, quotes, source }) => quotes.map((quote) => quoteFrom(label, quote, source))),
 		...(isWhole ? [] : turnedDown.flatMap((quote) => { const source = sources.find(({ id }) => id === quote.source); return source ? [quoteFrom("What was turned down", quote, source)] : []; })),
-		askedWith && `<note>It was made for the same request as "${quoted(askedWith)}", which is told below.</note>`,
+		askedWith && `<note>It was made for the same request as "${quoted(askedWith)}", which is told with that change.</note>`,
 		also.length > 0 && `<note>The same request also led to ${also.map(({ sha }) => seven(sha)).join(", ")}.</note>`,
 		guess && `<guess>${quoted(guess.text)}</guess>`,
 		!askedWith && !isTold(change) && `<note>${!isBare ? "Nothing in these words was recognised as a reason. Judge whether they give one." : canAsk ? "The commit has only a title." : "Nobody wrote more than a title."}${
@@ -125,17 +125,21 @@ export function createWhyTool({ navigator, texts, history, change, missing }: Wh
 
 	const aboutLines = async (path: string, lines: Lines, signal?: AbortSignal): Promise<string> => {
 		const read = async (): Promise<LineHistory> => { await history!.readLines(path, lines, await texts.read(path, signal), signal); return history!.lines(path, lines)!; };
+		const isFurther = ({ first, since, older }: LineHistory) => first === null || (!first && !since.length && older.length > 0);
 		let known = await read();
-		for (let round = 0; round < FURTHER && !known.changes.length && known.older.length && history!.file(path)!.unread; round += 1) {
+		for (let round = 0; round < FURTHER && isFurther(known) && history!.file(path)!.unread; round += 1) {
 			await history!.readOlder(path);
 			known = await read();
 		}
-		await lookBehind(known.changes.map((one) => one.change));
-		const { changes, older, unsure } = history!.lines(path, lines)!;
+		await lookBehind([known.first, ...known.since, ...known.before].flatMap((one) => one ? [one.change] : []));
+		const { first, since, before, older, unsure } = history!.lines(path, lines)!;
+		const one = ({ change: wrote, lines, askedWith }: LineChange) => telling(wrote, { lines, askedWith });
+		const list = (says: string, changes: readonly LineChange[]) => changes.length > 0 && [says, ...changes.slice(0, TOLD).map(one), ...(changes.length > TOLD ? [`And these:\n${named(changes.slice(TOLD).map(({ change }) => change))}`] : [])].join("\n\n");
+		const place = `lines ${spans([lines])} of ${path}`;
 		return [
-			changes.length ? `The changes that wrote lines ${spans([lines])} of ${path}, newest first:` : `No change that was read wrote lines ${spans([lines])} of ${path}.`,
-			...changes.slice(0, TOLD).map(({ change: wrote, lines, askedWith }) => telling(wrote, { lines, askedWith })),
-			changes.length > TOLD && `They were also changed by:\n${named(changes.slice(TOLD).map((one) => one.change))}`,
+			first ? `What is declared at ${place} came with this change:\n\n${one(first)}` : first === null ? `What is declared at ${place} is older than the changes that were read.` : !since.length && `No change that was read wrote ${place}.`,
+			list(first === undefined ? `The changes that wrote ${place}, newest first:` : "These changes wrote some of its lines since, newest first:", since),
+			list("Some of its lines are older than that. These changes wrote them, newest first:", before),
 			older.length > 0 && `Lines ${spans(older)} are older than the changes that were read.`,
 			unsure.length > 0 && `Which change wrote lines ${spans(unsure)} could not be told.`,
 		].filter(Boolean).join("\n\n");
@@ -176,7 +180,7 @@ export function createWhyTool({ navigator, texts, history, change, missing }: Wh
 	return createTool("why_code", `Looks up why code is there, in the words people wrote when they made it: what was asked for in a recorded session, the ${proposal}, the commit, and the problem it settled. ${
 		change ? "Without a path, it tells why the change under review was made. " : ""}Use it for questions about intent, history or who decided something, and about one place at a time, because ${forge?.name ?? "the forge"} answers few questions an hour. It says so when it finds no reason.`, {
 		path: { type: "string", description: `Full path in the repository${change ? ". Leave it out for the change under review" : ""}` },
-		start_line: { type: "integer", minimum: 1, description: "With lines, only the changes that wrote them" },
+		start_line: { type: "integer", minimum: 1, description: "With lines, only what is there: the change a function came with, and those that wrote its lines. The first line of a function is enough for the whole of it" },
 		end_line: { type: "integer", minimum: 1 },
 		commit: { type: "string", description: "Id of one change from an earlier answer about this path, to read all that was written about it" },
 	}, async (params, signal) => {
@@ -190,6 +194,7 @@ export function createWhyTool({ navigator, texts, history, change, missing }: Wh
 		if (commit) return `${PREFACE}\n\n${/^[0-9a-f]{7,40}$/.test(commit) ? await aboutCommit(path, commit) : "That is no commit id."}`;
 		if (!start) return `${PREFACE}\n\n${await aboutFile(path)}`;
 		if (start > file.lines) return `${path} has only ${file.lines} lines.`;
-		return `${PREFACE}\n\n${await aboutLines(path, { startLine: start, endLine: Math.min(file.lines, Math.max(start, Number(params.end_line) || start)) }, signal)}`;
+		const end = Number(params.end_line) || file.symbols.find(({ line }) => line === start)?.endLine || start;
+		return `${PREFACE}\n\n${await aboutLines(path, { startLine: start, endLine: Math.min(file.lines, Math.max(start, end)) }, signal)}`;
 	}, change ? [] : ["path"]);
 }

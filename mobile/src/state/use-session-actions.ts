@@ -2,6 +2,7 @@
 import * as Haptics from "expo-haptics";
 import { useCallback } from "react";
 import { generateLearningArtifact } from "@/lib/learning-artifacts";
+import { forgetMobileMemories } from "@/lib/judgement/memory-admission";
 import { createForkedSession } from "@/lib/session-lineage";
 import {
   type ArtifactKind,
@@ -92,6 +93,8 @@ export function useSessionActions({ store, queueLearnerState, stopGeneration, ge
   const deleteSession = useCallback((sessionId: string) => {
     stopGeneration();
     apply(withoutSession(stateRef.current, sessionId));
+    // The tutor no longer sees memories of a deleted lesson, so a failed cleanup changes nothing for the learner.
+    void forgetMobileMemories([sessionId]).catch(() => undefined);
   }, [apply, stateRef, stopGeneration]);
 
   const setMessageFeedback = useCallback((messageId: string, feedback: MessageFeedback) => {

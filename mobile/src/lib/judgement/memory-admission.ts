@@ -1,5 +1,5 @@
 /** Optional durable proxy memory; explicit learner profiles are a separate store. */
-import { admitMemoryBank, memoryBankPrompt, memoryQuotes, reviewMemoryCandidates, roomInMemoryBank, type MemoryBank, type MemoryAdmissionCandidate,
+import { admitMemoryBank, forgetChats, memoryBankPrompt, memoryQuotes, reviewMemoryCandidates, roomInMemoryBank, type MemoryBank, type MemoryAdmissionCandidate,
   type MemoryAdmissionDecision, type NeedleSearchResult, type JudgementCaller } from "@keating/learner-contracts";
 import { learnerWordRanges } from "../keating-core";
 import type { ChatSession } from "../types";
@@ -79,6 +79,24 @@ export function clearMobileMemoryBanks(storage?: { getAllKeys(): Promise<readonl
     const target = storage ?? (await import("@react-native-async-storage/async-storage")).default;
     const keys = (await target.getAllKeys()).filter(key => key.startsWith(BANK_KEY));
     if (keys.length) await target.multiRemove(keys);
+  });
+  storageQueue = work;
+  return work;
+}
+/** Drops everything saved from lessons that were deleted, whichever account it was saved under. */
+export function forgetMobileMemories(sessionIds: readonly string[], storage?: Pick<MobileMemoryStorage, "getItem" | "setItem"> & { getAllKeys(): Promise<readonly string[]> }): Promise<void> {
+  if (!sessionIds.length) return Promise.resolve();
+  const work = storageQueue.catch(() => {}).then(async () => {
+    const target = storage ?? (await import("@react-native-async-storage/async-storage")).default;
+    for (const key of await target.getAllKeys()) {
+      if (!key.startsWith(BANK_KEY)) continue;
+      const raw = await target.getItem(key);
+      let before: MobileMemoryRecord;
+      // Another account's unreadable bank does not keep the rest from being cleared.
+      try { before = parseRecord(raw); } catch { continue; }
+      const after = forgetChats(before, sessionIds);
+      if (after !== before) await target.setItem(key, JSON.stringify(after));
+    }
   });
   storageQueue = work;
   return work;

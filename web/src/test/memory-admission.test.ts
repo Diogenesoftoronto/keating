@@ -1,7 +1,7 @@
 import { expect, test } from "bun:test";
 import { IDBFactory } from "fake-indexeddb";
 import { admitMemoryBank, memoryAdmissionQuestions, questionDigest, reviewMemoryCandidates, thresholdKey, type JudgementCaller, type MemoryBank, type NeedleSearchResult } from "@keating/learner-contracts";
-import { createIndexedDbWebMemoryStore, createWebMemoryAdmission, createWebMemoryAccount, webMemoryCandidates, withWebMemoryBank } from "../keating/judgement/memory-admission";
+import { createIndexedDbWebMemoryStore, createWebMemoryAdmission, createWebMemoryAccount, forgetWebMemories, webMemoryCandidates, withWebMemoryBank } from "../keating/judgement/memory-admission";
 import { attachmentText } from "../keating/attachment-text";
 import { desktopNeedleSources, type NeedleSessionStore } from "../keating/needle-retrieval";
 import type { WebJudgementRuntime } from "../keating/judgement/runtime";
@@ -63,6 +63,21 @@ test("text the learner attached, quoted or imported cannot become their memory, 
     f.controller.reviewExtracted([candidate], "extractor", () => true); await f.controller.settled();
     expect(f.calls()).toBe(0); expect((await f.store.read("account-a")).bank).toEqual([]); f.controller.dispose();
   }
+});
+
+test("a deleted chat leaves every account's bank and recent reviews, and a review under way cannot put it back", async () => {
+  const f = fixture(); await f.review(); f.setScope("account-b"); await f.review();
+  expect(JSON.stringify([await f.store.read("account-a"), await f.store.read("account-b")])).toContain("astronomy");
+  const before = await f.store.read("account-a");
+  await forgetWebMemories(["another"], f.store);
+  expect(await f.store.read("account-a")).toEqual(before);
+  await forgetWebMemories(["past"], f.store);
+  for (const scope of ["account-a", "account-b"]) {
+    const saved = await f.store.read(scope);
+    expect(saved.bank).toEqual([]); expect(JSON.stringify(saved)).not.toContain("astronomy");
+  }
+  expect(await f.store.commit("account-a", before.revision, before.bank, before.reviews[0]!, () => true)).toBe(false);
+  expect((await f.store.read("account-a")).bank).toEqual([]); f.controller.dispose();
 });
 
 test("review writes account-scoped raw receipts and prompt rereads original learner evidence", async () => {

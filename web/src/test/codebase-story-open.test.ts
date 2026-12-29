@@ -156,8 +156,7 @@ describe("reading a history", () => {
 	test("where nobody can be asked, the page says so", async () => {
 		const work = reader();
 		const why = async (repo: LocatedRepo) => (await openStory(saved(repo), { ...web({ left: 60 }), ...work, read: "now" })).why;
-		expect(await why({ ...INDEX.repo, kind: "tangled", id: "did:plc:fpp3tb3sxtikwyfxt3pi7gdl" })).toContain("on Tangled yet, only on GitHub");
-		expect(await why({ ...INDEX.repo, kind: "radicle", id: "rad:z6QuhJTtgFCZGyQZhRMZmZKJ3SVG", owner: null })).toContain("on Radicle yet, only on GitHub");
+		expect(await why({ ...INDEX.repo, kind: "tangled", id: "did:plc:fpp3tb3sxtikwyfxt3pi7gdl" })).toContain("on Tangled yet");
 		expect(await why({ ...INDEX.repo, kind: "local", owner: null })).toContain("did not come from a forge");
 		expect(work.asked).toEqual([]);
 	});

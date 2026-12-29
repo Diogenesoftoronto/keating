@@ -48,6 +48,9 @@ export function compareProjects(older: Project, newer: Project): Comparison {
   return { older, newer, files, origin, areWaysKnown, symbols: compareSymbols(older, newer, files) };
 }
 
+/** Files of one family can hold the same declarations: JavaScript that becomes TypeScript keeps them. */
+const familyOf = ({ language }: IndexedFile): string | null => language === "javascript" ? "typescript" : language === "c" ? "cpp" : language;
+
 // ---- Files ----
 
 const HIDING: ReadonlySet<SkipReason> = new Set<SkipReason>(["too-large", "over-file-budget", "over-byte-budget", "unreadable", "link"]);
@@ -84,7 +87,7 @@ function movedFiles(older: readonly IndexedFile[], newer: readonly IndexedFile[]
   const namesOf = (file: IndexedFile) => { const found = known.get(file) ?? names(file); known.set(file, found); return found; };
   const scored = [...left].flatMap((from) => [...open].flatMap((to) => {
     const [a, b] = [older[from]!, newer[to]!];
-    if (a.language !== b.language || a.category !== b.category || Math.max(a.lines, b.lines) > 2 * Math.min(a.lines, b.lines) + 10) return [];
+    if (familyOf(a) !== familyOf(b) || a.category !== b.category || Math.max(a.lines, b.lines) > 2 * Math.min(a.lines, b.lines) + 10) return [];
     const [one, other] = [namesOf(a), namesOf(b)];
     const shared = [...one].filter((name) => other.has(name)).length;
     const part = shared / Math.max(1, one.size, other.size);
@@ -124,7 +127,7 @@ function compareSymbols(older: Project, newer: Project, files: Comparison["files
     if (isWhole(older, from)) added.push(...unmatched);
     if (isWhole(newer, to)) removed.push(...[...waiting.values()].flat());
   }
-  const moved = movedSymbols(added, removed);
+  const moved = movedSymbols(added.map((one) => [one, familyOf(newer.file(one.file))]), removed.map((one) => [one, familyOf(older.file(one.file))]));
   // What a type holds moves along with it.
   const holders = new Map(moved.filter(({ to }) => isType(to.symbol)).map(({ from, to }) => [`${to.file} ${to.symbol.name}`, from]));
   const follows = new Set<Declared>();
@@ -144,10 +147,10 @@ function compareSymbols(older: Project, newer: Project, files: Comparison["files
 /** Names that many files declare for themselves. */
 const COMMON = /^(?:main|new|New|init|setup|teardown|run|test\w*|Test\w*|constructor|__\w+__|\w{1,2})$/;
 
-function movedSymbols(added: readonly Declared[], removed: readonly Declared[]): SymbolPair[] {
-  const group = (all: readonly Declared[]) => {
+function movedSymbols(added: ReadonlyArray<[Declared, family: string | null]>, removed: ReadonlyArray<[Declared, family: string | null]>): SymbolPair[] {
+  const group = (all: typeof added) => {
     const found = new Map<string, Declared[]>();
-    for (const one of all) { const key = `${one.symbol.kind}\n${keyOf(one.symbol)}`; const same = found.get(key); if (same) same.push(one); else found.set(key, [one]); }
+    for (const [one, family] of all) { const key = `${family}\n${one.symbol.kind}\n${keyOf(one.symbol)}`; const same = found.get(key); if (same) same.push(one); else found.set(key, [one]); }
     return found;
   };
   const before = group(removed);

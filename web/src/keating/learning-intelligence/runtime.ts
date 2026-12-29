@@ -3,7 +3,7 @@ import { groundLearningExtractions, LEARNING_EXTRACTION_KINDS, learningSourceHas
   type GroundedLearningExtraction, type LearningExtractionKind, type RankedImportantLearningQuestion, type LearningEvidenceAnchor, type MemoryAdmissionCandidate } from "@keating/learner-contracts";
 import type { AgentOptions } from "@earendil-works/pi-agent-core";
 import type { NeedleSessionStore } from "../needle-retrieval";
-import { forgetLearningReferences, learningReferenceId, rememberLearningReferences, type LearningReference } from "./references";
+import { forgetLearningPassages, learningEvidenceKey, learningReferenceId, rememberLearningReferences, type LearningReference } from "./references";
 import { clearLearningOutlook, LEARNING_PASSAGES_CHANGED_EVENT, saveLearningOutlook } from "./outlook";
 import { LEARNING_EVIDENCE_CHANGED_EVENT, LEARNING_HISTORY_REPLACEMENT_EVENT, QUESTION_JUDGEMENT_CHANGED_EVENT } from "../storage";
 import { learningIntelligenceAccount, learningIntelligenceEnabled, subscribeLearningIntelligence } from "./account";
@@ -55,7 +55,7 @@ export function createLearningIntelligence(options: LearningIntelligenceOptions)
   const account = options.account ?? learningIntelligenceAccount, enabled = options.enabled ?? learningIntelligenceEnabled;
   const request = options.request ?? requestLearningExtraction, diagnostic = options.diagnostic ?? recordLearningDiagnostic, now = options.now ?? Date.now;
   const storage = options.storage === undefined ? (() => { try { return localStorage; } catch { return null; } })() : options.storage;
-  const key = `keating:learning-evidence:v1:${options.sessionId}`;
+  const key = learningEvidenceKey(options.sessionId);
   let disposed = false, generation = 0, controller: AbortController | null = null, pending = Promise.resolve();
   let evidence: SavedEvidence = { scope: "", items: [] }, forecasts: LearningForecastProposal[] = [], forecastsAt = 0;
   let lastForecast = "", forecastHistoryId = "";
@@ -84,7 +84,7 @@ export function createLearningIntelligence(options: LearningIntelligenceOptions)
   const revision = () => JSON.stringify([options.messages().length, recentSources().map(item => [item.source.messageId, item.source.sourceHash])]);
   function clear() {
     generation++; controller?.abort(); controller = null; evidence = { scope: "", items: [] }; forecasts = []; forecastsAt = 0; seen.clear(); lastForecast = ""; offered = [];
-    try { storage?.removeItem(key); forgetLearningReferences(options.sessionId, storage ?? undefined); clearLearningOutlook(storage ?? undefined); } catch { /* In-memory state is still cleared. */ }
+    try { forgetLearningPassages(options.sessionId, storage ?? undefined); clearLearningOutlook(storage ?? undefined); } catch { /* In-memory state is still cleared. */ }
     if (typeof window !== "undefined") window.dispatchEvent(new Event(LEARNING_PASSAGES_CHANGED_EVENT));
   }
   let preferenceIdentity = JSON.stringify([enabled(), accountScope()]);

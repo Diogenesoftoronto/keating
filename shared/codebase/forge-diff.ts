@@ -1,5 +1,5 @@
 /** Reads a change that a forge sends as text, and keeps it to what a review can show. */
-import { gitHubCommit } from "./github-history.js";
+import { gitHubCommit, type GitHubCommit } from "./github-history.js";
 import { isSafeRepoPath, isUnderSubpath, type RepoChange, type RepoDiffFile } from "./source.js";
 
 /** Files of one change, and characters of one file's patch, before the rest is left out. GitHub's own API stops in about the same places. */
@@ -34,14 +34,14 @@ export interface SentCommit {
 }
 export interface SentPerson { name?: unknown; email?: unknown; date?: unknown }
 
-/**
- * The commits of a change, so that a review can quote the reasons in their
- * messages. `sent` comes newest first, as servers list them. They go through the
- * same reader as GitHub's, which is where addresses and keys are taken out.
- */
+/** The commit in the shape that stories, notes and reviews read. It goes through the same reader as GitHub's, which is where addresses and keys are taken out. */
+export function commitOf({ sha, parents, ...commit }: SentCommit, pageOf: (sha: string) => string): GitHubCommit | null {
+  return gitHubCommit({ sha, commit, parents: parents.map((parent) => ({ sha: parent })), html_url: pageOf(sha) });
+}
+
+/** The commits of a change, so that a review can quote the reasons in their messages. `sent` comes newest first, as servers list them. */
 export function changeCommits(sent: readonly SentCommit[], pageOf: (sha: string) => string): Pick<RepoChange, "commits"> {
-  const commits = sent.slice(0, MAX_CHANGE_COMMITS).reverse().flatMap(({ sha, parents, ...commit }) =>
-    gitHubCommit({ sha, commit, parents: parents.map((parent) => ({ sha: parent })), html_url: pageOf(sha) }) ?? []);
+  const commits = sent.slice(0, MAX_CHANGE_COMMITS).reverse().flatMap((commit) => commitOf(commit, pageOf) ?? []);
   return commits.length ? { commits } : {};
 }
 
