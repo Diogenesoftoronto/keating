@@ -53,7 +53,7 @@ export interface LogoPlan {
 /** Cap height in samples below which rasterised letters stop reading as letters. */
 const RASTER_WORDMARK_MIN_SAMPLES = 7;
 const LETTER_HEIGHT = 120;
-const WORDMARK_BOX = { left: 894, right: 1636, top: 357, bottom: 479 } as const;
+const WORDMARK_BOX = { left: 864, right: 1636, top: 357, bottom: 479 } as const;
 const SPACED_WORDMARK = "K E A T I N G";
 const TIGHT_WORDMARK = "KEATING";
 

@@ -95,24 +95,33 @@ const LOWER_FORM: Shape = {
   ])],
 };
 
+/**
+ * The letters stand further apart than on the brand sheet, spreading to the
+ * left into the paper between the arms. A terminal gives them eight to twenty
+ * samples of height, each wider than the sheet's spaces, and E and A or T and I
+ * would run together. For the same reason the bar of the T is shorter and the
+ * G opens wider: as high as its strokes are thick, or it would be an O.
+ */
 const WORDMARK_LETTERS: readonly Shape[] = [
-  { id: "K", contours: [[[894, 359], [931, 359], [931, 402], [971, 359], [1009, 359], [966, 412], [1010, 478], [972, 478], [941, 438], [931, 447], [931, 478], [894, 478]]] },
-  { id: "E", contours: [[[1018, 359], [1112, 359], [1112, 390], [1054, 390], [1054, 404], [1104, 404], [1104, 432], [1054, 432], [1054, 447], [1113, 447], [1113, 478], [1018, 478]]] },
+  { id: "K", contours: [[[864, 359], [901, 359], [901, 402], [941, 359], [979, 359], [936, 412], [980, 478], [942, 478], [911, 438], [901, 447], [901, 478], [864, 478]]] },
+  { id: "E", contours: [[[994, 359], [1088, 359], [1088, 390], [1030, 390], [1030, 404], [1080, 404], [1080, 432], [1030, 432], [1030, 447], [1089, 447], [1089, 478], [994, 478]]] },
   { id: "A", contours: [
-    [[1165, 359], [1195, 359], [1247, 478], [1211, 478], [1201, 455], [1158, 455], [1149, 478], [1113, 478]],
-    [[1180, 404], [1170, 427], [1189, 427]],
+    [[1157, 359], [1187, 359], [1239, 478], [1203, 478], [1193, 455], [1150, 455], [1141, 478], [1105, 478]],
+    [[1172, 404], [1162, 427], [1181, 427]],
   ] },
-  { id: "T", contours: [[[1234, 359], [1339, 359], [1339, 390], [1305, 390], [1305, 478], [1268, 478], [1268, 390], [1234, 390]]] },
-  { id: "I", contours: [[[1344, 359], [1381, 359], [1381, 478], [1344, 478]]] },
-  { id: "N", contours: [[[1397, 359], [1430, 359], [1473, 414], [1473, 359], [1510, 359], [1510, 478], [1477, 478], [1434, 423], [1434, 478], [1397, 478]]] },
+  { id: "T", contours: [[[1229, 359], [1323, 359], [1323, 390], [1292, 390], [1292, 478], [1260, 478], [1260, 390], [1229, 390]]] },
+  { id: "I", contours: [[[1339, 359], [1376, 359], [1376, 478], [1339, 478]]] },
+  { id: "N", contours: [[[1392, 359], [1425, 359], [1468, 414], [1468, 359], [1505, 359], [1505, 478], [1472, 478], [1429, 423], [1429, 478], [1392, 478]]] },
   { id: "G", contours: [[
-    [1581, 357], [1609, 360], [1627, 369], [1635, 377], [1634, 384], [1617, 400], [1610, 400], [1606, 395],
-    [1596, 390], [1583, 389], [1569, 394], [1559, 407], [1558, 426], [1561, 434], [1569, 443], [1582, 448],
-    [1601, 445], [1601, 415], [1603, 413], [1632, 412], [1636, 415], [1636, 463], [1619, 474], [1601, 479],
-    [1572, 479], [1550, 471], [1532, 455], [1524, 441], [1521, 428], [1523, 400], [1533, 381], [1552, 365],
-    [1564, 360],
+    [1581, 357], [1609, 360], [1627, 369], [1636, 380], [1636, 389], [1583, 389], [1569, 394], [1559, 407],
+    [1558, 426], [1561, 434], [1569, 443], [1582, 448], [1590, 448], [1590, 424], [1636, 424], [1636, 463],
+    [1619, 474], [1601, 479], [1572, 479], [1550, 471], [1532, 455], [1524, 441], [1521, 428], [1523, 400],
+    [1533, 381], [1552, 365], [1564, 360],
   ]] },
 ];
+
+/** Tops and feet of the letters. */
+export const LETTER_LINES = { top: 359, foot: 478 } as const;
 
 /** Design-space rectangle a logo variant occupies. */
 export interface Bounds {
@@ -142,8 +151,8 @@ const LOCKUP_BOUNDS: Bounds = { x: 0, y: 0, width: LOCKUP_WIDTH, height: LOCKUP_
 /** The monogram is the lockup's left square: the arms run off its right edge. */
 const MARK_BOUNDS: Bounds = { x: 0, y: 0, width: LOCKUP_HEIGHT, height: LOCKUP_HEIGHT };
 
-/** The letters alone, with the side bearing the lockup gives them. */
-const WORDMARK_BOUNDS: Bounds = { x: 886, y: 349, width: 758, height: 138 };
+/** The letters alone, with a little paper around them. */
+const WORDMARK_BOUNDS: Bounds = { x: 856, y: 349, width: 788, height: 138 };
 
 const ARTWORK: Readonly<Record<LogoVariant, LogoArtwork>> = {
   lockup: { forms: [UPPER_FORM, LOWER_FORM, ...WORDMARK_LETTERS], markForms: 2, bounds: LOCKUP_BOUNDS },

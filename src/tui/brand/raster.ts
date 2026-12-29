@@ -4,7 +4,7 @@
  * Pure arithmetic on typed arrays, so every logo size and animation frame can
  * be produced (and tested) without a renderer.
  */
-import { logoArtwork, type Bounds, type Contour, type LogoVariant, type Shape } from "./shape.js";
+import { LETTER_LINES, logoArtwork, type Contour, type LogoArtwork, type LogoVariant } from "./shape.js";
 
 /** Row-major grid of samples, each a light value: 0 is unlit, 1 over-driven. */
 export interface SampleGrid {
@@ -85,11 +85,37 @@ export function scanContours(
   }
 }
 
-/** Map design-space contours onto a grid that `bounds` fills exactly. */
-export function fitContours(shape: Shape, bounds: Bounds, width: number, height: number): Contour[] {
-  const scaleX = width / bounds.width;
-  const scaleY = height / bounds.height;
-  return shape.contours.map((contour) => contour.map(([x, y]) => [(x - bounds.x) * scaleX, (y - bounds.y) * scaleY] as const));
+/**
+ * Map the artwork's forms onto a grid that its bounds fill exactly. The letters
+ * are set as a word: every one takes the whole number of samples nearest to its
+ * width and height, which keeps their stems equally thick, and a blank sample
+ * parts it from the next. They are placed from the right, because the paper
+ * that can give way is on their left.
+ */
+export function fitForms({ forms, markForms, bounds }: LogoArtwork, width: number, height: number): readonly Contour[][] {
+  const across = (x: number) => (x - bounds.x) * (width / bounds.width);
+  const down = (y: number) => (y - bounds.y) * (height / bounds.height);
+  const fitted = forms.map(({ contours }) => contours.map((contour) => contour.map(([x, y]) => [across(x), down(y)] as const)));
+  const top = Math.round(down(LETTER_LINES.top));
+  const rows = Math.max(1, Math.round(down(LETTER_LINES.foot) - down(LETTER_LINES.top)));
+  const stretch = rows / (down(LETTER_LINES.foot) - down(LETTER_LINES.top));
+  // Where the letter to the right begins: on the grid, and before it was moved there.
+  let next = { start: Infinity, left: Infinity };
+  for (let form = forms.length - 1; form >= markForms; form -= 1) {
+    const columns = fitted[form]!.flat().map(([x]) => x);
+    const left = Math.min(...columns);
+    const right = Math.max(...columns);
+    const samples = Math.max(1, Math.round(right - left));
+    // A letter whose foot reaches under its neighbour, as A does under T, may go on doing so.
+    const gap = next.left < right ? Math.round(next.left - right) : 1;
+    const start = Math.min(Math.round(right), next.start - gap) - samples;
+    fitted[form] = fitted[form]!.map((contour) => contour.map(([x, y]) => [
+      start + (((x - left) / (right - left)) * samples),
+      top + ((y - down(LETTER_LINES.top)) * stretch),
+    ] as const));
+    next = { start, left };
+  }
+  return fitted;
 }
 
 /** A logo variant sampled at one size. */
@@ -114,10 +140,9 @@ export function rasterizeLogo(variant: LogoVariant, width: number, height: numbe
   const key = `${variant}:${safeWidth}x${safeHeight}`;
   const cached = rasterCache.get(key);
   if (cached) return cached;
-  const { forms: shapes, bounds } = logoArtwork(variant);
   const forms = new Uint8Array(safeWidth * safeHeight);
-  shapes.forEach((shape, form) => {
-    scanContours(fitContours(shape, bounds, safeWidth, safeHeight), safeWidth, safeHeight, (y, coverage) => {
+  fitForms(logoArtwork(variant), safeWidth, safeHeight).forEach((contours, form) => {
+    scanContours(contours, safeWidth, safeHeight, (y, coverage) => {
       for (let x = 0; x < safeWidth; x += 1) {
         if (coverage[x]! >= 0.5) forms[(y * safeWidth) + x] = form + 1;
       }

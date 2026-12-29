@@ -16,7 +16,7 @@ import { CELL_SAMPLES } from "./cells.js";
 import {
   RESTING_SPILL, drawLight, drawType, lightLogo, logoFrame, planArtwork, planRaster, restingLight, type LogoPlan,
 } from "./logo.js";
-import { createGrid, fitContours, type SampleGrid } from "./raster.js";
+import { createGrid, fitForms, type SampleGrid } from "./raster.js";
 import type { Contour } from "./shape.js";
 import { renderSolid } from "./solid.js";
 
@@ -91,9 +91,8 @@ function outlinePaths(plan: LogoPlan, width: number, height: number): readonly T
   const key = `${plan.kind}:${width}x${height}`;
   const cached = pathCache.get(key);
   if (cached) return cached;
-  const { forms, markForms, bounds } = planArtwork(plan);
-  const paths = (markForms > 0 ? forms.slice(0, markForms) : forms)
-    .flatMap((shape) => fitContours(shape, bounds, width, height))
+  const artwork = planArtwork(plan);
+  const paths = fitForms(artwork, width, height).slice(0, artwork.markForms || undefined).flat()
     .map((contour) => tracePath(contour, width, height));
   pathCache.clear();
   pathCache.set(key, paths);

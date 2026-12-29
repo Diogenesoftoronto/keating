@@ -11,8 +11,8 @@ import {
   turnFrame,
   type LogoField,
 } from "../src/tui/brand/logo-motion.js";
-import { headerMark, logoEncoding, logoFrame, planLogo, planMark, typesetWordmark, type LogoPlan } from "../src/tui/brand/logo.js";
-import { createGrid, rasterizeLogo } from "../src/tui/brand/raster.js";
+import { headerMark, logoEncoding, logoFrame, planArtwork, planLogo, planMark, planRaster, typesetWordmark, type LogoPlan } from "../src/tui/brand/logo.js";
+import { createGrid, fitForms, rasterizeLogo } from "../src/tui/brand/raster.js";
 import { logoArtwork, logoAspect } from "../src/tui/brand/shape.js";
 import { faceLight, renderSolid } from "../src/tui/brand/solid.js";
 import type { TerminalColorMode } from "../src/tui/design-contract.js";
@@ -39,15 +39,59 @@ describe("brand mark geometry", () => {
   test("every size inks the same share of the lockup, so no size drifts from the source shape", () => {
     const share = (width: number, height: number) => {
       const { forms } = rasterizeLogo("lockup", width, height);
-      return forms.filter((form) => form > 0).length / forms.length;
+      const { markForms } = logoArtwork("lockup");
+      return {
+        mark: forms.filter((form) => form > 0 && form <= markForms).length / forms.length,
+        letters: forms.filter((form) => form > markForms).length / forms.length,
+      };
     };
     const reference = share(1638, 872);
     for (const encoding of ENCODINGS) {
       const samples = CELL_SAMPLES[encoding];
       for (const cells of [48, 60, 72, 80]) {
         const rows = Math.round(cells / (logoAspect("lockup") * 2));
-        expect(Math.abs(share(cells * samples.x, rows * samples.y) - reference)).toBeLessThan(0.03);
+        const drawn = share(cells * samples.x, rows * samples.y);
+        expect(Math.abs(drawn.mark - reference.mark)).toBeLessThan(0.04);
+        expect(Math.abs(drawn.letters - reference.letters)).toBeLessThan(0.01);
       }
+    }
+  });
+
+  test("at every size they are drawn the letters stand clear of each other and of the K, and the G stays open", () => {
+    const plans = new Map<string, LogoPlan>();
+    for (const encoding of ENCODINGS) {
+      for (let width = 30; width <= 90; width += 1) {
+        for (let height = 3; height <= 24; height += 1) {
+          const plan = planLogo(width, height, encoding);
+          if (plan.wordmark === "raster") plans.set(`${plan.kind} ${encoding} ${plan.width}x${plan.height}`, plan);
+        }
+      }
+    }
+    expect(plans.size).toBeGreaterThan(100);
+    for (const [size, plan] of plans) {
+      const raster = planRaster(plan);
+      const { forms, markForms } = planArtwork(plan);
+      const at = (x: number, y: number) => raster.forms[(y * raster.width) + x]!;
+      const touches = (one: number, other: number) => one !== other && one > 0 && other > 0 && Math.max(one, other) > markForms;
+      let touching = 0;
+      const reach: number[] = [];
+      for (let y = 0; y < raster.height; y += 1) {
+        const inG: number[] = [];
+        for (let x = 0; x < raster.width; x += 1) {
+          if (at(x, y) === forms.length) inG.push(x);
+          if (x + 1 < raster.width && touches(at(x, y), at(x + 1, y))) touching += 1;
+          if (y + 1 < raster.height && touches(at(x, y), at(x, y + 1))) touching += 1;
+        }
+        if (inG.length > 0) reach.push(inG.at(-1)! - inG[0]!);
+      }
+      const columns = fitForms(planArtwork(plan), raster.width, raster.height).slice(markForms).flat(2).map(([x]) => x);
+      expect({
+        size,
+        touching,
+        clipped: Math.min(...columns) < 0 || Math.max(...columns) > raster.width,
+        // Between its arms the G is little more than its own stem.
+        open: Math.min(...reach) < Math.max(...reach) / 2,
+      }).toEqual({ size, touching: 0, clipped: false, open: true });
     }
   });
 
