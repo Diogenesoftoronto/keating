@@ -6,7 +6,7 @@
  * decided entirely in the reducer; this module only translates effects into
  * flow calls and widget updates.
  */
-import { activeComposerFileReference } from "../composer.js";
+import { activeComposerFileReference, completedCommand } from "../composer.js";
 import { TUI_LEADER_HINT } from "../leader.js";
 import { tuiOnboardingPages } from "../onboarding.js";
 import { TUI_COMMANDS } from "../view-model.js";
@@ -14,6 +14,7 @@ import type { HostContext } from "./context.js";
 import { applyKeySuppression, applyTuiEffects, type TuiEffectHandlers } from "./effects.js";
 import { finishOnboarding, type OnboardingDeps } from "./flows/onboarding.js";
 import { runCommandAndRefocus, type CommandDeps } from "./flows/commands.js";
+import { composerCommands } from "./flows/composer-hints.js";
 import {
   showCommandPalette,
   showFileReferencePicker,
@@ -37,6 +38,11 @@ export function invokeHostCommand(deps: KeyboardDeps, command: TuiHostCommand): 
   }
 }
 
+/** The slash command being typed, finished; null when there is none to finish. */
+const finishedCommand = ({ state, view }: Pick<KeyboardDeps, "state" | "view">) => (
+  completedCommand(view.composer.value, composerCommands(state.knownPiCommands))
+);
+
 /** Facts the reducer needs but cannot own, read fresh for every key. */
 export function keyContext(deps: Pick<KeyboardDeps, "dialogs" | "state" | "view">): TuiKeyContext {
   const { dialogs, state, view } = deps;
@@ -44,11 +50,14 @@ export function keyContext(deps: Pick<KeyboardDeps, "dialogs" | "state" | "view"
     modalSearchFocused: dialogs.searchFocused(),
     providerLoginActive: state.activeProviderLoginAbort !== null,
     sidebarVisible: state.sidebar?.visible === true,
+    transcriptVisible: !view.atHome(),
     composerAllowsLeader: view.composer.value.length === 0 || view.composer.value === ":",
     fileReferenceActive: Boolean(activeComposerFileReference(view.composer.value)),
+    commandCompletable: finishedCommand(deps) !== null,
     onboardingPageCount: state.interaction.onboarding.active
       ? tuiOnboardingPages({ hasProvider: state.firstRunHasProvider }).length
       : 0,
+    homeHasKeys: view.homeHasKeys(),
   };
 }
 
@@ -57,12 +66,14 @@ export function createEffectHandlers(deps: KeyboardDeps): TuiEffectHandlers {
   return {
     cancelDialog: () => dialogs.cancel(),
     scrollDialog: (direction) => { dialogs.scroll(direction); },
+    moveDialogSelection: (direction) => dialogs.move(direction),
     focusDialog: (direction) => { if (direction === "next") dialogs.focusNext(); else dialogs.focusPrevious(); },
     abortProviderLogin: () => state.activeProviderLoginAbort?.abort(),
     setStatus: (text) => { view.status.content = text; },
     applyFocus: view.applyFocusArea,
     toggleSidebar: () => sidebar.toggle(),
     showFilePicker: () => { void showFileReferencePicker(deps); },
+    completeCommand: () => { view.composer.value = finishedCommand(deps) ?? view.composer.value; },
     beginLeader: () => {
       view.composer.value = "";
       view.status.content = TUI_LEADER_HINT;
@@ -77,6 +88,8 @@ export function createEffectHandlers(deps: KeyboardDeps): TuiEffectHandlers {
     vimEdit: view.vimEdit,
     renderOnboarding: view.renderOnboarding,
     finishOnboarding: (outcome) => { void finishOnboarding(deps, outcome); },
+    moveHomeSelection: view.moveHomeSelection,
+    chooseHomeSelection: view.chooseHomeSelection,
     invoke: (command) => invokeHostCommand(deps, command),
   };
 }

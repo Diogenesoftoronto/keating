@@ -18,6 +18,13 @@ export interface ChangelogItem {
   numbers: string[];
 }
 
+/** What a version's notes say in sentences before they list anything. */
+export interface Intro {
+  text: string;
+  line: number;
+  endLine: number;
+}
+
 export interface ChangelogEntry {
   path: string;
   /** Null for what has not been released yet. */
@@ -26,6 +33,7 @@ export interface ChangelogEntry {
   date: string | null;
   line: number;
   endLine: number;
+  intro: Intro | null;
   items: ChangelogItem[];
 }
 
@@ -69,7 +77,9 @@ function readChangelog(path: string, text: string): ChangelogEntry[] {
     const items = listItems(lines, heading.line + 1, heading.endLine).map((item): ChangelogItem => ({
       ...item, under: plainLine(inside.filter(({ line }) => line < item.line).at(-1)?.title ?? labelAbove(lines, item.line, heading.line), 80), numbers: namedIn(item.text),
     }));
-    found.push({ path, version: pending ? null : version, date: dateIn(heading.title) ?? (/^\s*(?:released|date|\d{4}|_)/im.test(intro) ? dateIn(intro) : null), line: heading.line, endLine: heading.endLine, items });
+    const end = Math.min(items[0]?.line ?? Infinity, next?.line ?? Infinity, heading.endLine + 1, heading.line + 80) - 1;
+    const said = lines.slice(heading.line, end).join("\n");
+    found.push({ path, version: pending ? null : version, intro: /[a-z]{3}/i.test(said) ? { text: said, line: heading.line + 1, endLine: Math.max(heading.line + 1, end) } : null, date: dateIn(heading.title) ?? (/^\s*(?:released|date|\d{4}|_)/im.test(intro) ? dateIn(intro) : null), line: heading.line, endLine: heading.endLine, items });
   });
   return found;
 }

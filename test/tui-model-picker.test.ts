@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 
-import { formatModelContextWindow, modelChoices, modelKey, modelName, modelPickerTitle, modelProviderChoices } from "../src/tui/model-picker.js";
+import { formatModelContextWindow, modelChoices, modelKey, modelName, modelPickerTitle } from "../src/tui/model-picker.js";
 import type { KeatingPiModel } from "../src/runtime/pty-rpc-client.js";
 
 const models: KeatingPiModel[] = [
@@ -10,17 +10,17 @@ const models: KeatingPiModel[] = [
 ];
 
 describe("TUI model picker", () => {
-  test("formats model metadata for a searchable current-model-highlighted list", () => {
+  test("formats model metadata and marks the model in use", () => {
     expect(modelKey(models[0]!)).toBe("openai-codex/gpt-5.5");
     expect(modelName({ provider: "local", id: "llama" })).toBe("llama");
     expect(formatModelContextWindow(1_000_000)).toBe("1M ctx");
     expect(formatModelContextWindow(272_000)).toBe("272k ctx");
     const choices = modelChoices(models, models[1]);
-    expect(choices[0]).toMatchObject({ key: "anthropic/claude-sonnet-4-6" });
-    expect(choices[0]?.label).toContain("●");
-    expect(choices[0]?.label).toContain("Claude Sonnet 4.6");
-    expect(choices[0]?.label).toContain("anthropic/claude-sonnet-4-6");
-    expect(choices[0]?.description).toContain("vision");
+    expect(choices.map(({ key, row }) => [key, row])).toEqual([
+      ["anthropic/claude-sonnet-4-6", { group: "anthropic", label: "Claude Sonnet 4.6", detail: "1M ctx · reasoning · vision", current: true }],
+      ["anthropic/claude-haiku-4-5", { group: "anthropic", label: "Claude Haiku 4.5", detail: "200k ctx · reasoning", current: false }],
+      ["openai-codex/gpt-5.5", { group: "openai-codex", label: "GPT-5.5", detail: "272k ctx · reasoning", current: false }],
+    ]);
   });
 
   test("describes the configured provider scope without inventing catalog entries", () => {
@@ -33,11 +33,9 @@ describe("TUI model picker", () => {
   });
 
   test("groups the complete configured catalog by provider with the current provider first", () => {
-    expect(modelProviderChoices(models, "openai-codex")).toEqual([
-      { provider: "openai-codex", label: "● openai-codex", description: "1 configured model", count: 1 },
-      { provider: "anthropic", label: "  anthropic", description: "2 configured models", count: 2 },
-    ]);
-    expect(modelChoices(models.filter((model) => model.provider === "anthropic"))).toHaveLength(2);
+    expect(modelChoices(models, models[0]).map((choice) => choice.row.group)).toEqual(["openai-codex", "anthropic", "anthropic"]);
+    // A provider whose current model is gone still comes first.
+    expect(modelChoices(models, { provider: "openai-codex", id: "retired" }).map((choice) => choice.row.current)).toEqual([false, false, false]);
   });
 
   test("does not truncate a large provider catalog", () => {
@@ -48,8 +46,5 @@ describe("TUI model picker", () => {
       contextWindow: 200_000,
     }));
     expect(modelChoices(catalog)).toHaveLength(25);
-    expect(modelProviderChoices(catalog)).toEqual([
-      { provider: "anthropic", label: "  anthropic", description: "25 configured models", count: 25 },
-    ]);
   });
 });

@@ -3,7 +3,7 @@ import { classifyPath } from "../classify.js";
 import { stepAt, storyClock } from "../story-time.js";
 import type { HistoryCommit, HistoryDiscussion, RepositoryHistory, StoryPulse, StoryReasonKind } from "../story-types.js";
 import type { CodebaseIndex, FileTexts } from "../types.js";
-import { kindOfTitle, readMessage, type ReadMessage } from "./messages.js";
+import { kindFromLabels, kindOfTitle, readMessage, type ReadMessage } from "./messages.js";
 import { readPeople, type People, type Someone } from "./people.js";
 import { createPlaces, followFiles, type FollowedFiles } from "./places.js";
 
@@ -25,8 +25,8 @@ export interface Change {
   makers: Someone[];
   /** Whoever took it in, when that was somebody else. */
   reviewers: Someone[];
-  /** What it changed, by module: how many files and lines. */
-  modules: Map<number, { files: number; lines: number }>;
+  /** What it did to each module: files changed, and lines added and removed. */
+  modules: Map<number, { files: number; added: number; removed: number }>;
   /** Files it changed that are still here, with how many of its lines are thought to be left in each. */
   files: Map<string, number>;
   /** Lines added and removed in code, tests and documents that people write. */
@@ -37,6 +37,8 @@ export interface Change {
   tests: number;
   /** Its share of today's code, from 0 to 1, with the files that matter most counting most. */
   share: number;
+  /** The largest part of any one module that it replaced, from 0 to 1. */
+  replaced: number;
   /** Numbers of the issues it settles, and of what else it mentions. */
   closes: string[];
   mentions: string[];
@@ -102,7 +104,7 @@ export function gather(index: CodebaseIndex, files: FileTexts, history: Reposito
 }
 
 function readChanges(material: Material): Change[] {
-  const { commits, read, today, people, placeOf, timeOf, issues } = material;
+  const { index, commits, read, today, people, placeOf, timeOf, issues } = material;
   const position = new Map(commits.map(({ sha }, at) => [sha, at]));
   const isRequest = (at: number) => read[at]!.pull !== null && commits[at]!.parents > 1;
   /** The commits a merged pull request brought in, by position of the merge. */
@@ -128,7 +130,7 @@ function readChanges(material: Material): Change[] {
       commit, pull: message.pull, discussion: request, title: request ? readMessage(request.title).title || message.title : message.title,
       time: timeOf(commit), kind: message.kind, isBreaking: message.isBreaking, isRoutine: message.isRoutine,
       messages: members.map((member) => ({ commit: commits[member]!, read: read[member]! })),
-      makers: [], reviewers: [], modules, files, added: 0, removed: 0, touched: 0, tests: 0, share: 0, closes: [], mentions: [], echoes: 0, undoneBy: null,
+      makers: [], reviewers: [], modules, files, added: 0, removed: 0, touched: 0, tests: 0, share: 0, replaced: 0, closes: [], mentions: [], echoes: 0, undoneBy: null,
     };
     for (const member of members) {
       commits[member]!.files?.forEach(({ path, additions, deletions }, file) => {
@@ -139,7 +141,7 @@ function readChanges(material: Material): Change[] {
         change.added += additions;
         change.removed += deletions;
         const module = placeOf(name ?? path);
-        if (module !== null) { const known = modules.get(module) ?? { files: 0, lines: 0 }; modules.set(module, { files: known.files + 1, lines: known.lines + additions + deletions }); }
+        if (module !== null) { const known = modules.get(module) ?? { files: 0, added: 0, removed: 0 }; modules.set(module, { files: known.files + 1, added: known.added + additions, removed: known.removed + deletions }); }
         if (name !== null) files.set(name, (files.get(name) ?? 0) + (alive.lines[member]![file] ?? 0));
       });
       change.share += alive.share[member]!;
@@ -153,7 +155,7 @@ function readChanges(material: Material): Change[] {
       change.kind = kindFromLabels(request.labels) ?? kindOfTitle(change.title) ?? change.kind;
     }
     // A pull request titled in passing is what its commits are.
-    if (change.kind === null && members.length > 1) change.kind = mostCommon(members.slice(1).flatMap((member) => read[member]!.kind ?? []));
+    if (change.kind === null && members.length > 1) change.kind = mainKind(members.slice(1).map((member) => ({ kind: read[member]!.kind, lines: (commits[member]!.files ?? []).reduce((sum, { additions, deletions }) => sum + additions + deletions, 1) })));
 
     const makers = new Set<Someone>();
     for (const member of members.length > 1 ? members.slice(1) : members) {
@@ -170,6 +172,13 @@ function readChanges(material: Material): Change[] {
   // The order of the log, which knows which came first even when two clocks disagree, decides between equal times.
   changes.sort((a, b) => a.time - b.time);
 
+  const sizes = index.modules.map(() => 0);
+  for (const change of changes) for (const [module, { added, removed }] of change.modules) {
+    const size = sizes[module]!;
+    if (size >= 150) change.replaced = Math.max(change.replaced, Math.min(1, removed / size));
+    sizes[module] = Math.max(0, size + added - removed);
+  }
+
   const byNumber = new Map(changes.flatMap((change) => change.pull ? [[change.pull, change] as const] : []));
   for (const change of changes) for (const number of [...change.closes, ...change.mentions]) { const earlier = byNumber.get(number); if (earlier && earlier !== change && earlier.time <= change.time) earlier.echoes += 1; }
   const byTitle = new Map<string, Change>();
@@ -183,14 +192,17 @@ function readChanges(material: Material): Change[] {
     }
     byTitle.set(change.title, change);
   }
+  // Lines that were taken back are not in today's code, whatever the count of them says.
+  for (const change of changes) if (change.undoneBy && !change.undoneBy.undoneBy) change.share = 0;
   return changes;
 }
 
-export function kindFromLabels(labels: readonly string[]): StoryReasonKind | null {
-  const text = labels.join(" | ").toLowerCase();
-  const found = ([["security", /security|vulnerab/], ["bug", /\bbug|regression|crash|defect|\bfix\b/], ["speed", /performance|\bperf\b|speed/], ["docs", /\bdocs?\b|documentation/], ["need", /feature|enhancement|proposal|improvement/], ["upkeep", /dependenc|\bci\b|\bbuild\b|chore|maintenance|tooling/], ["simplify", /refactor|cleanup|tech(?:nical)? debt/]] as const)
-    .find(([, pattern]) => pattern.test(text));
-  return found?.[0] ?? null;
+/** The kind that most of the lines of a pull request belong to; null when no kind has half of them. */
+function mainKind(parts: ReadonlyArray<{ kind: StoryReasonKind | null; lines: number }>): StoryReasonKind | null {
+  const lines = new Map<StoryReasonKind | null, number>();
+  for (const part of parts) lines.set(part.kind, (lines.get(part.kind) ?? 0) + part.lines);
+  const total = parts.reduce((sum, part) => sum + part.lines, 0);
+  return [...lines].find(([, count]) => count * 2 > total)?.[0] ?? null;
 }
 
 export function mostCommon<T>(items: readonly T[]): T | null {

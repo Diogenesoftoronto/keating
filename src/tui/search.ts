@@ -16,6 +16,9 @@ export interface TranscriptSearchResult {
   excerpt: string;
 }
 
+/** Below any label that contains the query, above any that merely has its letters in order. */
+const DESCRIPTION_SCORE = 300;
+
 function tokens(query: string): string[] {
   return query.toLowerCase().trim().split(/\s+/).filter(Boolean).slice(0, 12);
 }
@@ -39,7 +42,11 @@ export function searchScore(value: string, query: string): number {
   return score;
 }
 
-/** Filter an option list while retaining stable, keyboard-friendly ordering. */
+/**
+ * Filter an option list while retaining stable, keyboard-friendly ordering.
+ * Scattered letters are enough to find a label; a description has to contain
+ * what was typed, or nearly every sentence would match.
+ */
 export function filterSearchOptions(
   options: readonly SearchOption[],
   query: string,
@@ -49,7 +56,7 @@ export function filterSearchOptions(
   return options
     .map((option, index) => {
       const labelScore = searchScore(option.label, needle);
-      const descriptionScore = option.description ? searchScore(option.description, needle) : -1;
+      const descriptionScore = option.description?.toLowerCase().includes(needle.toLowerCase()) ? DESCRIPTION_SCORE : -1;
       const score = !needle ? 0 : Math.max(labelScore, descriptionScore);
       return { ...option, score, index };
     })
@@ -59,39 +66,43 @@ export function filterSearchOptions(
     .map(({ index: _index, ...option }) => option);
 }
 
-function excerpt(body: string, queryTokens: readonly string[]): string {
+/** Characters of an excerpt that a results list can be counted on to show. */
+const EXCERPT_LINE = 56;
+
+/** The words around the first place the query occurs in `body`. */
+function excerpt(body: string, phrase: string, queryTokens: readonly string[]): string {
   const compact = body.replace(/\s+/g, " ").trim();
-  if (!compact) return "";
   const lower = compact.toLowerCase();
-  const match = queryTokens
-    .map((token) => ({ token, index: lower.indexOf(token) }))
-    .filter((candidate) => candidate.index >= 0)
-    .sort((left, right) => left.index - right.index)[0];
-  if (!match) return compact.slice(0, 120);
-  const start = Math.max(0, match.index - 42);
-  const end = Math.min(compact.length, start + 140);
-  return `${start > 0 ? "…" : ""}${compact.slice(start, end)}${end < compact.length ? "…" : ""}`;
+  const places = [phrase, ...queryTokens].map((text) => lower.indexOf(text));
+  const at = places[0]! >= 0 ? places[0]! : Math.min(...places.map((place) => (place < 0 ? Infinity : place)));
+  // Close enough to the front, the opening words are the better context.
+  if (at === Infinity || at <= 30 || compact.length <= EXCERPT_LINE) return compact.slice(0, 140);
+  // Near the end little follows the match, so more of what comes before it fills the line.
+  const start = compact.indexOf(" ", Math.min(at - 24, compact.length - EXCERPT_LINE)) + 1;
+  return `…${compact.slice(start > 0 && start <= at ? start : at, at + 120)}`;
 }
 
-/** Search transcript titles and bodies, returning the original entry object. */
+/**
+ * Entries that contain every word of the query, with the part that shows it.
+ * Those that hold it as one phrase come first; otherwise the order is the
+ * conversation's own.
+ */
 export function searchTranscript(
   entries: readonly TranscriptEntry[],
   query: string,
   limit = 25,
 ): TranscriptSearchResult[] {
-  const needle = query.trim();
-  const queryTokens = tokens(needle);
-  if (!needle) return [];
+  const queryTokens = tokens(query);
+  const phrase = queryTokens.join(" ");
+  if (!phrase) return [];
   return entries
     .map((entry, index) => {
-      const haystack = `${entry.title}\n${entry.body}`.toLowerCase();
-      const score = queryTokens.reduce((total, token) => {
-        const match = searchScore(haystack, token);
-        return match < 0 ? -1 : total + match;
-      }, 0);
-      return { entry, index, score, excerpt: excerpt(entry.body, queryTokens) };
+      const haystack = `${entry.title}\n${entry.body}`.toLowerCase().replace(/\s+/g, " ");
+      const score = haystack.includes(phrase) ? 2 : queryTokens.every((token) => haystack.includes(token)) ? 1 : 0;
+      return { entry, index, score };
     })
-    .filter((result) => result.score >= 0)
+    .filter((result) => result.score > 0)
     .sort((left, right) => right.score - left.score || left.index - right.index)
-    .slice(0, Math.max(0, limit));
+    .slice(0, Math.max(0, limit))
+    .map((result) => ({ ...result, excerpt: excerpt(result.entry.body, phrase, queryTokens) }));
 }

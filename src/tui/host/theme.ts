@@ -1,12 +1,14 @@
 /**
- * Terminal theme for the OpenTUI host: resolves the presentation profile into
- * OpenTUI colours, border glyphs and the markdown syntax style. Pure value
- * construction; nothing here touches the renderer.
+ * Terminal theme for the OpenTUI host: resolves the presentation profile's
+ * palette into OpenTUI colours, text attributes and border glyphs, and builds
+ * the markdown syntax style. Pure value construction; nothing here touches the
+ * renderer.
  */
-import { RGBA, SyntaxStyle, type ColorInput } from "@opentui/core";
-import { terminalSurfaceColor, type TuiPresentationProfile } from "../terminal-profile.js";
-
-export type TerminalColorRole = keyof TuiPresentationProfile["design"]["colors"];
+import { RGBA, StyledText, SyntaxStyle, TextAttributes, type BorderStyle, type TextChunk } from "@opentui/core";
+import type { ChromeSpan } from "../chrome.js";
+import { createFramePainter, type FramePainter } from "../motion/paint.js";
+import type { TuiColorRole } from "../palette.js";
+import type { TuiPresentationProfile } from "../terminal-profile.js";
 
 export const ASCII_BORDER_CHARS = {
   topLeft: "+", topRight: "+", bottomLeft: "+", bottomRight: "+",
@@ -15,32 +17,59 @@ export const ASCII_BORDER_CHARS = {
 } as const;
 
 export interface TuiTheme {
-  profile: TuiPresentationProfile;
-  /** Surface from the profile, before `colorMode: none` falls back to the terminal default. */
-  configuredSurfaceColor: string | undefined;
-  surfaceColor: ColorInput | undefined;
-  sidebarSurfaceColor: ColorInput;
-  customBorderChars: typeof ASCII_BORDER_CHARS | undefined;
-  textColor: ColorInput | undefined;
-  mutedColor: ColorInput | undefined;
-  accentColor: ColorInput | undefined;
-  borderColor: ColorInput | undefined;
+  readonly profile: TuiPresentationProfile;
+  readonly ascii: boolean;
+  /** A role as ink; the terminal's own foreground where the palette leaves it open. */
+  ink(role: TuiColorRole): RGBA;
+  /** A role as ground; the terminal's own background where the palette leaves it open. */
+  ground(role: TuiColorRole): RGBA;
+  /** How words in a role are set: by colour where there is one, by weight where there is not. */
+  type(role: TuiColorRole, bold?: boolean): { fg: RGBA; attributes: number };
+  /** Border of anything that encloses: rounded corners, or `+-|` in ASCII. */
+  readonly frame: { borderStyle: BorderStyle; customBorderChars?: typeof ASCII_BORDER_CHARS };
+  /** Turns drawn and animated frames into this theme's colours. */
+  readonly painter: FramePainter;
 }
 
-export function openTuiColor(profile: TuiPresentationProfile, role: TerminalColorRole): ColorInput | undefined {
-  if (profile.design.colorMode === "none") return RGBA.defaultForeground();
-  const token = profile.design.colors[role];
-  if (!token) return undefined;
-  if (profile.design.colorMode === "truecolor") return token.truecolor;
-  const index = profile.design.colorMode === "ansi256" ? token.ansi256 : token.ansi16;
-  return index === undefined ? undefined : RGBA.fromIndex(index);
+function resolve(value: string | number | undefined, open: RGBA): RGBA {
+  if (value === undefined) return open;
+  return typeof value === "string" ? RGBA.fromHex(value) : RGBA.fromIndex(value);
 }
 
-export function markdownSyntaxStyle(profile: TuiPresentationProfile): SyntaxStyle {
-  const style = (role: TerminalColorRole, attributes: Record<string, boolean> = {}) => {
-    const fg = openTuiColor(profile, role);
-    return { ...(fg ? { fg } : {}), ...attributes };
+/** Roles that sit back when weight is all that separates them from the text. */
+const QUIET_ROLES: ReadonlySet<TuiColorRole> = new Set(["muted", "rule", "border"]);
+
+export function createTuiTheme(profile: TuiPresentationProfile): TuiTheme {
+  const { palette, design } = profile;
+  const ascii = design.glyphMode === "ascii";
+  const weight = (role: TuiColorRole) => (
+    design.colorMode !== "none" ? TextAttributes.NONE
+      : QUIET_ROLES.has(role) ? TextAttributes.DIM
+        : role === "accent" ? TextAttributes.BOLD : TextAttributes.NONE
+  );
+  const ink = (role: TuiColorRole) => resolve(palette[role], RGBA.defaultForeground());
+  return {
+    profile,
+    ascii,
+    ink,
+    ground: (role) => resolve(palette[role], RGBA.defaultBackground()),
+    type: (role, bold = false) => ({ fg: ink(role), attributes: weight(role) | (bold ? TextAttributes.BOLD : TextAttributes.NONE) }),
+    frame: ascii ? { borderStyle: "single", customBorderChars: ASCII_BORDER_CHARS } : { borderStyle: "rounded" },
+    painter: createFramePainter(profile),
   };
+}
+
+/** Coloured spans as text a `TextRenderable` can show. */
+export function chromeText(theme: TuiTheme, spans: readonly ChromeSpan[]): StyledText {
+  return new StyledText(spans.map((span): TextChunk => ({
+    __isChunk: true,
+    text: span.text,
+    ...theme.type(span.ink, span.bold),
+  })));
+}
+
+export function markdownSyntaxStyle(theme: TuiTheme): SyntaxStyle {
+  const style = (role: TuiColorRole, attributes: Record<string, boolean> = {}) => ({ fg: theme.ink(role), ...attributes });
   // Hierarchy comes from weight, not hue: only the top heading is accented,
   // so warning and danger colours keep their meaning.
   const heading = style("text", { bold: true });
@@ -50,41 +79,30 @@ export function markdownSyntaxStyle(profile: TuiPresentationProfile): SyntaxStyl
     "markup.heading.1": style("accent", { bold: true }),
     "markup.heading.2": heading,
     "markup.heading.3": heading,
-    "markup.heading.4": style("mutedText", { bold: true }),
-    "markup.heading.5": style("mutedText", { bold: true }),
-    "markup.heading.6": style("mutedText", { bold: true }),
+    "markup.heading.4": style("muted", { bold: true }),
+    "markup.heading.5": style("muted", { bold: true }),
+    "markup.heading.6": style("muted", { bold: true }),
     "markup.strong": style("text", { bold: true }),
     "markup.italic": style("text", { italic: true }),
-    "markup.strikethrough": style("mutedText", { dim: true }),
+    "markup.strikethrough": style("muted", { dim: true }),
     "markup.raw": style("info"),
     "markup.raw.block": style("info"),
     "markup.link": style("info", { underline: true }),
     "markup.link.label": style("info", { underline: true }),
-    "markup.link.url": style("mutedText", { underline: true }),
+    "markup.link.url": style("muted", { underline: true }),
     "markup.list": style("accent"),
     "markup.list.checked": style("success", { bold: true }),
-    "markup.list.unchecked": style("mutedText"),
-    "markup.quote": style("mutedText", { italic: true }),
-    label: style("mutedText"),
-    "punctuation.special": style("mutedText"),
+    "markup.list.unchecked": style("muted"),
+    "markup.quote": style("muted", { italic: true }),
+    label: style("muted"),
+    "punctuation.special": style("muted"),
+    // Rules, table lines and the bar beside a quotation.
+    conceal: style("border"),
+    // Code keeps to three inks as well: what the language says, what is quoted, and what is remarked.
+    keyword: style("info"),
+    string: style("accent"),
+    number: style("accent"),
+    comment: style("muted", { italic: true }),
+    function: style("text", { bold: true }),
   });
-}
-
-export function createTuiTheme(profile: TuiPresentationProfile): TuiTheme {
-  const configuredSurfaceColor = terminalSurfaceColor(profile);
-  const surfaceColor: ColorInput | undefined = profile.design.colorMode === "none"
-    ? RGBA.defaultBackground()
-    : configuredSurfaceColor;
-  const mutedColor = openTuiColor(profile, "mutedText");
-  return {
-    profile,
-    configuredSurfaceColor,
-    surfaceColor,
-    sidebarSurfaceColor: surfaceColor ?? RGBA.defaultBackground(),
-    customBorderChars: profile.design.glyphMode === "ascii" ? ASCII_BORDER_CHARS : undefined,
-    textColor: openTuiColor(profile, "text"),
-    mutedColor,
-    accentColor: openTuiColor(profile, "accent"),
-    borderColor: mutedColor,
-  };
 }

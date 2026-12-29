@@ -240,7 +240,7 @@ export async function resolveComposerInput(
 
 export type ComposerSuggestion = Ranked<ComposerCommand>;
 
-/** Rank slash-command completions for the current composer token. */
+/** Rank slash-command completions for the current composer token. Before anything is typed they keep their order. */
 export function commandSuggestions(
   query: string,
   commands: readonly ComposerCommand[],
@@ -250,8 +250,15 @@ export function commandSuggestions(
   return commands
     .map((command) => ({ ...command, score: searchScore(command.name, needle) }))
     .filter((command) => command.score >= 0)
-    .sort((left, right) => right.score - left.score || left.name.localeCompare(right.name))
+    .sort((left, right) => right.score - left.score || (needle ? left.name.localeCompare(right.name) : 0))
     .slice(0, Math.max(1, limit));
+}
+
+/** What a slash command still being typed most likely means to be, or null when there is nothing to complete. */
+export function completedCommand(raw: string, commands: readonly ComposerCommand[]): string | null {
+  const typed = /^\s*\/([^\s]+)$/.exec(raw)?.[1];
+  const best = typed ? commandSuggestions(typed.toLowerCase(), commands, 1)[0] : undefined;
+  return best ? `/${best.name.replace(/^\//, "")} ` : null;
 }
 
 /** Human-readable validation text for an @ reference failure. */
