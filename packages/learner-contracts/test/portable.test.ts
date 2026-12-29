@@ -1,7 +1,9 @@
 import { describe, expect, test } from "bun:test";
 import {
+  applyReview,
   ContractValidationError,
   createPortableLearnerEnvelope,
+  initialSrsState,
   isContractTimestamp,
   mergeDatedRecords,
   mergePortableLearnerData,
@@ -254,6 +256,44 @@ describe("portable learner contracts", () => {
     expect(merged.artifacts).toHaveLength(1);
     expect(merged.artifacts[0]!.title).toBe("Updated Bayes plan");
     expect(left.artifacts[0]!.title).toBe("Bayes plan");
+  });
+
+  test("a deck studied on two devices keeps every review, whichever copy is newer", () => {
+    const base = portableLearnerFixture(), deck = base.decks[0]!;
+    deck.cards.push({ id: "card-2", front: "Prior?", back: "Belief before evidence", tags: [], srs: initialSrsState("2026-08-10T00:00:00.000Z") });
+    const review = (data: PortableLearnerData, cardId: string, at: string) => {
+      const target = data.decks[0]!, card = target.cards.find((row) => row.id === cardId)!, before = card.srs, outcome = applyReview(before, 2, at);
+      card.srs = outcome.next; target.updatedAt = at;
+      data.cardReviews.push({ id: `review-${cardId}-${at.slice(8, 13)}`, deckId: target.id, cardId, rating: 2, previousIntervalDays: before.intervalDays, appliedIntervalDays: outcome.appliedIntervalDays,
+        easeAfter: outcome.next.ease, createdAt: at, nextDueAt: outcome.next.dueAt, repetitionsAfter: outcome.next.repetitions, lapsesAfter: outcome.next.lapses, isLapse: outcome.isLapse });
+    };
+    const phone = structuredClone(base), laptop = structuredClone(base);
+    review(phone, "card-1", "2026-09-01T00:00:00.000Z");
+    review(laptop, "card-2", "2026-09-02T00:00:00.000Z");
+    laptop.decks[0]!.title = "Bayes, renamed";
+    phone.decks[0]!.cards.push({ id: "card-3", front: "Posterior?", back: "Belief after evidence", tags: [], srs: initialSrsState("2026-09-01T00:00:00.000Z") });
+    for (const merged of [mergePortableLearnerData(phone, laptop), mergePortableLearnerData(laptop, phone)]) {
+      expect(merged.decks[0]!.title).toBe("Bayes, renamed");
+      expect(merged.decks[0]!.cards.map((card) => [card.id, card.srs.lastReviewedAt])).toEqual([
+        ["card-1", "2026-09-01T00:00:00.000Z"], ["card-2", "2026-09-02T00:00:00.000Z"], ["card-3", null]]);
+      expect(merged.cardReviews).toHaveLength(base.cardReviews.length + 2);
+    }
+    laptop.decks[0]!.updatedAt = phone.decks[0]!.updatedAt;
+    expect(() => mergePortableLearnerData(phone, laptop)).toThrow("Concurrent records conflict");
+  });
+
+  test("a question about tokens or passwords does not stop an export, and a credential still does", () => {
+    const data = portableLearnerFixture(), quiz = data.quizResults[0]!;
+    quiz.answers = { "token-basics": "A unit of text", "password-hashing": "bcrypt" };
+    quiz.partialCredits = { "token-basics": 1 };
+    quiz.timing = { totalMs: 10, perQuestionMs: { "token-basics": 4, "password-hashing": 6 } };
+    quiz.flaggedQuestionIds = quiz.pendingGradeQuestionIds = quiz.skippedQuestionIds = ["password-hashing"];
+    const envelope = createPortableLearnerEnvelope(data);
+    expect(parsePortableLearnerEnvelope(JSON.parse(JSON.stringify(envelope))).payload.quizResults[0]!.answers).toEqual(quiz.answers);
+    quiz.answers["token-basics"] = "Bearer abcdefghijklmnopqrstuvwxyz";
+    expect(() => createPortableLearnerEnvelope(data)).toThrow("credential-like text");
+    quiz.answers = {}; (quiz as unknown as Record<string, unknown>).token = "x";
+    expect(() => createPortableLearnerEnvelope(data)).toThrow("may not contain token");
   });
 
   test("merges usage and topic evidence deterministically", () => {
