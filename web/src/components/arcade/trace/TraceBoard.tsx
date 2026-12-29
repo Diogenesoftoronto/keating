@@ -132,7 +132,7 @@ export default function TraceBoard({ content, seed, level, running, timed, calm,
       case "wire": {
         const card = cards.current.get(event.node);
         const pan = card && layout ? card.offsetLeft / layout.field.w - .3 : 0;
-        playCue("arcade.trace.wire", { pitch: Math.min(12, (event.combo - 1) * 2), pan });
+        playCue("arcade.trace.wire", { pitch: Math.min(12, Math.max(0, event.combo - 1) * 2), pan });
         if (card) {
           effects.burst(card.querySelector(".trace-pin") ?? card, "good", 5 + Math.min(10, event.combo));
           effects.pop(card, `+${event.points}`, -2);
@@ -219,7 +219,8 @@ export default function TraceBoard({ content, seed, level, running, timed, calm,
         <g ref={dot} className="trace-pulse" style={{ opacity: 0 }}><circle r={16} /><circle r={7} /><circle r={3.5} /></g>
       </svg>}
       <div className="trace-top">
-        <span ref={battery} className="trace-battery" aria-hidden="true" data-charge="0"><GameArt src="/games/trace/battery-1.webp" />
+        <span ref={battery} className="trace-battery" aria-hidden="true" data-charge="0">
+          <GameArt src="/games/trace/battery-1.webp" />
           <span><i /><i /><i /><i /></span>
         </span>
         <p className="trace-ask">

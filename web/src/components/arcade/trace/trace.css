@@ -176,8 +176,10 @@
   15% { transform: scale(1.08); }
   50% { transform: scale(.99); }
 }
-.trace-lamp:has(.trace-cold[data-ready]) svg, [data-lit] .trace-lamp:has(.trace-hot[data-ready]) svg { display: none; }
-[data-lit] .trace-lamp:has(.trace-hot[data-ready]) .trace-cold { opacity: 0; }
+/* Either sprite may fail on its own. Never leave a cold bulb on a live board. */
+.trace-field:not([data-lit]) .trace-lamp:has(.trace-cold[data-ready]) svg,
+[data-lit] .trace-lamp:has(.trace-hot[data-ready]) svg { display: none; }
+[data-lit] .trace-cold { opacity: 0; }
 .trace-lamp svg { display: block; width: 100%; transform: rotate(180deg); }
 .trace-lamp path { fill: none; stroke: var(--ink); stroke-width: 2; stroke-linejoin: round; stroke-linecap: round; }
 .trace-lamp .trace-glass { fill: var(--card); }
