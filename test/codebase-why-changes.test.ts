@@ -37,12 +37,9 @@ describe("why one change was made", () => {
   });
 
   test("the words of the pull request come next, and the issue it answers is told as the problem", () => {
-    const change = whyChange(RETRIES, { sessions: [session("a", REQUEST)], discussion: { pull: PULL, issues: [ISSUE] } });
-    const labels = whatWasSaid(change).map(({ label }) => label);
-    expect(labels[0]).toBe("What was asked for");
-    expect(labels.at(-1)).toBe("The problem it answers");
-    expect(labels).toContain("The pull request says");
-    expect(whatWasSaid(change, { problemFirst: true, proposal: "patch" }).map(({ label }) => label).slice(0, 3)).toEqual(["The problem it answers", "What was asked for", "The patch says"]);
+    const change = whyChange(commit("a", "Retry failed jobs (#14)"), { sessions: [session("a", REQUEST)], discussion: { pull: PULL, issues: [ISSUE] } });
+    expect(whatWasSaid(change).map(({ label }) => label)).toEqual(["What was asked for", "The pull request says", "The problem it answers"]);
+    expect(whatWasSaid(change, { problemFirst: true, proposal: "patch" }).map(({ label }) => label)).toEqual(["The problem it answers", "What was asked for", "The patch says"]);
     const problem = whatWasSaid(change, { problemFirst: true })[0]!;
     expect(problem.source).toMatchObject({ kind: "issue", title: ISSUE.title, by: "tomas", url: ISSUE.url });
     expect(ISSUE.body).toContain(problem.quotes[0]!.text);

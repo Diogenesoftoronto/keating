@@ -7,6 +7,7 @@ import {
   type AskedSession, type HistoryCommit, type LineRange, type RepoPlace, type StorySourceKind, type ToldChange,
 } from "../../shared/codebase/index.js";
 import { blameLines, changesTo, openRecords, openRepository, readCommits, type BlamedChange, type GitRepository } from "./codebase-git.js";
+import { color } from "./theme.js";
 
 /** Why a place in the code is the way it is. `--json` prints it as it stands. */
 export interface WhyAnswer {
@@ -164,6 +165,16 @@ function answered({ change, askedWith }: ToldChange, wrote: BlamedChange | undef
 
 /* Telling it */
 
+/** How the answer is laid out. */
+export interface Telling {
+  /** Columns to fit it in. */
+  width: number;
+  /** Shows every change, not only the latest few. */
+  isWhole: boolean;
+  /** Makes titles and headings stand out. */
+  strong(text: string): string;
+}
+
 /** Changes with a reason, and changes without one, that are shown before the rest is asked for. */
 const LATEST = 5;
 
@@ -191,11 +202,11 @@ function setIn(text: string, indent: string, width: number): string[] {
   });
 }
 
-function tellChange({ commit, title, author, date, lines, isBare, hasReason, said, turnedDown, guess, askedWith, also, links }: AnsweredChange, width: number): string {
+function tellChange({ commit, title, author, date, lines, isBare, hasReason, said, turnedDown, guess, askedWith, also, links }: AnsweredChange, { width, strong }: Telling): string {
   const wrapped = (text: string) => setIn(text, "  ", width);
   const quoted = (label: string, quotes: readonly string[]) => [`  ${label}:`, ...quotes.flatMap((quote) => setIn(quote, "    ", width))];
   return [
-    ...setIn(title, "", width),
+    ...setIn(title, "", width).map(strong),
     ...wrapped(`${seven(commit)}, ${author}, ${day(date)}${lines?.length ? `, ${spans(lines)}` : ""}`),
     // A request has no name on it: the record does not say who typed it, only to whom.
     ...said.flatMap(({ label, kind, source, date: on, quotes }) => quoted(kind === "session" ? `${label} (${source.replace(/^Asked of /, "")}${on ? `, ${day(on)}` : ""})` : label, quotes)),
@@ -208,27 +219,28 @@ function tellChange({ commit, title, author, date, lines, isBare, hasReason, sai
   ].join("\n");
 }
 
-/** Those that say why, as they are, and the others by their titles: the latest few of each, unless `most` is higher. */
-function tellSome(changes: readonly AnsweredChange[], most: number, width: number): string[] {
+/** Those that say why, as they are, and the others by their titles. */
+function tellSome(changes: readonly AnsweredChange[], telling: Telling): string[] {
+  const most = telling.isWhole ? Infinity : LATEST;
   const told = changes.filter(({ hasReason }) => hasReason);
   const others = changes.filter(({ hasReason }) => !hasReason);
   const hidden = Math.max(0, told.length - most) + Math.max(0, others.length - most);
   return [
-    ...told.slice(0, most).map((change) => tellChange(change, width)),
+    ...told.slice(0, most).map((change) => tellChange(change, telling)),
     ...(others.length ? [[
       `Keating found no reason in ${told.length ? `${others.length} of them` : "what was written about them"}:`,
-      ...others.slice(0, most).flatMap(({ commit, title, date }) => setIn(`${seven(commit)}, ${day(date)}: ${title}`, "  ", width)),
+      ...others.slice(0, most).flatMap(({ commit, title, date }) => setIn(`${seven(commit)}, ${day(date)}: ${title}`, "  ", telling.width)),
     ].join("\n")] : []),
     ...(hidden ? [`${counted(hidden, "older change")} ${hidden === 1 ? "is" : "are"} not shown. Add --all to see ${hidden === 1 ? "it" : "them"}.`] : []),
   ];
 }
 
 /** The answer in words, for a terminal. */
-export function tellWhy({ path, lines, changes, uncommitted, missingRecords }: WhyAnswer, { width = 80, isWhole = false }: { width?: number; isWhole?: boolean } = {}): string {
-  const most = isWhole ? Infinity : LATEST;
+export function tellWhy({ path, lines, changes, uncommitted, missingRecords }: WhyAnswer, { width = 80, isWhole = false, strong = (text) => text }: Partial<Telling> = {}): string {
+  const telling = { width, isWhole, strong };
   const parts: string[] = [];
   if (lines) {
-    parts.push(`${path}, ${spans([lines])}`, ...changes.length > most ? tellSome(changes, most, width) : changes.map((change) => tellChange(change, width)));
+    parts.push(strong(`${path}, ${spans([lines])}`), ...changes.length > LATEST && !isWhole ? tellSome(changes, telling) : changes.map((change) => tellChange(change, telling)));
     if (uncommitted.length) parts.push(`${capital(spans(uncommitted))} ${uncommitted.length === 1 && uncommitted[0]!.startLine === uncommitted[0]!.endLine ? "is" : "are"} not committed yet.`);
   } else {
     const first = changes.find(({ isFirst }) => isFirst);
@@ -236,8 +248,8 @@ export function tellWhy({ path, lines, changes, uncommitted, missingRecords }: W
     // One that is told with its request is not in the list, and happened all the same.
     const times = changes.reduce((sum, { also }) => sum + also.length, since.length);
     const often = times === 1 ? "once" : `${times} times`;
-    parts.push(path, ...first ? ["Why it is here:", tellChange(first, width)] : [],
-      since.length ? `Why it changed since, ${often}:` : times ? `It changed ${often} since, for the same request.` : "It has not changed since.", ...tellSome(since, most, width));
+    parts.push(strong(path), ...first ? [strong("Why it is here:"), tellChange(first, telling)] : [],
+      since.length ? strong(`Why it changed since, ${often}:`) : times ? `It changed ${often} since, for the same request.` : "It has not changed since.", ...tellSome(since, telling));
   }
   if (missingRecords.length) {
     const commands = [...new Set(missingRecords.flatMap(({ fetch }) => fetch ?? []))].slice(0, 3);
@@ -257,7 +269,7 @@ Tells why a file, or some of its lines, are the way they are, in the words of wh
   src/queue.ts:35     Why line 35 is the way it is.
   src/queue.ts:35-48  The same for lines 35 to 48.
 
-  --all   Show every change to a file, not only the latest.
+  --all   Show every change, not only the latest.
   --json  Print everything that was found as data.
 
 It reads the history of the repository you are in with git, and asks no server. Where Entire recorded the sessions
@@ -265,17 +277,23 @@ behind a commit, you see what was asked for. Otherwise the words are those of th
 
 The guide is docs/codebase-history.md.`;
 
-export interface WhyTools {
+export interface WhyTools extends Pick<Telling, "strong"> {
   say(line: string): void;
   /** Columns of the terminal. */
-  width?: number;
+  width: number;
 }
 
-export async function codebaseWhyCommand(cwd: string, args: readonly string[], { say, width = process.stdout.columns }: WhyTools = { say: console.log }): Promise<void> {
+const inTerminal = (): WhyTools => ({
+  say: console.log, width: process.stdout.columns || 80,
+  strong: process.stdout.isTTY && !process.env.NO_COLOR ? (text) => `${color.bold}${text}${color.reset}` : (text) => text,
+});
+
+export async function codebaseWhyCommand(cwd: string, args: readonly string[], tools: Partial<WhyTools> = {}): Promise<void> {
+  const { say, width, strong } = { ...inTerminal(), ...tools };
   if (args.includes("--help") || args.includes("-h")) return say(HELP);
   const [place, ...more] = args.filter((arg) => arg !== "--json" && arg !== "--all");
   const odd = args.find((arg) => arg.startsWith("-") && arg !== "--json" && arg !== "--all") ?? more[0];
   if (!place || odd) throw new Error(`${odd ? `why does not know what to do with ${odd}` : "why needs a file"}. Run keating codebase why --help.`);
   const answer = await whyHere(cwd, place);
-  say(args.includes("--json") ? JSON.stringify(answer, null, 2) : tellWhy(answer, { width: Math.max(40, Math.min(width || 80, 100)), isWhole: args.includes("--all") }));
+  say(args.includes("--json") ? JSON.stringify(answer, null, 2) : tellWhy(answer, { width: Math.max(40, Math.min(width, 100)), isWhole: args.includes("--all"), strong }));
 }

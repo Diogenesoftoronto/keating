@@ -65,7 +65,7 @@ afterAll(() => {
 /** What the command prints. */
 async function why(cwd: string, ...args: string[]): Promise<string> {
   const lines: string[] = [];
-  await codebaseWhyCommand(cwd, args, { say: (line) => { lines.push(line); }, width: 80 });
+  await codebaseWhyCommand(cwd, args, { say: (line) => { lines.push(line); }, width: 80, strong: (text) => text });
   return lines.join("\n");
 }
 const day = (at: number) => ids[at]!.slice(0, 7);
