@@ -34,7 +34,11 @@ export interface StorySource {
   citation?: Citation;
 }
 
-/** Words copied exactly from a source, cut only at the ends and at most 400 characters. A stranger wrote them. */
+/**
+ * Words copied exactly from a source, cut only at the ends and at most 400
+ * characters. A stranger wrote them. Only the brackets of a link whose address
+ * stands elsewhere in the document are gone: `[WSGI]` is quoted as `WSGI`.
+ */
 export interface StoryQuote {
   text: string;
   /** Id of the source. */
@@ -300,6 +304,8 @@ export interface HistoryFile {
   previousPath?: string;
   additions: number;
   deletions: number;
+  /** The commit created it. Left out by a source that does not tell, and then only a complete record shows what was new. */
+  isNew?: true;
 }
 
 /** An issue or a pull request. */
