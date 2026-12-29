@@ -1,12 +1,14 @@
 import "fake-indexeddb/auto";
 import { IDBFactory } from "fake-indexeddb";
 import { beforeEach, expect, test } from "bun:test";
+import { openStory } from "../keating/codebase/library";
 import { emptyProgress, withStopRead } from "../keating/codebase/progress";
 import {
-	deleteCodebase, listCodebases, listProgress, loadCodebase, loadProgress, loadText, loadTexts, resetCodebaseStore, saveCodebase, saveProgress, saveTexts, snapshotId, touchCodebase,
+	deleteCodebase, listCodebases, listProgress, loadCodebase, loadProgress, loadStory, loadText, loadTexts, resetCodebaseStore, saveCodebase, saveProgress, saveStory, saveTexts, snapshotId, touchCodebase,
 	type SavedCodebase,
 } from "../keating/codebase/store";
 import { BANK, INDEX, SHA, TEXTS, TOUR } from "./fixtures/codebase";
+import { STORY } from "./fixtures/codebase-story";
 
 function saved(name: string, openedAt: number, sha = SHA): SavedCodebase {
 	const repo = { ...INDEX.repo, name, sha };
@@ -71,4 +73,24 @@ test("removing a repository keeps progress unless asked", async () => {
 	expect((await listProgress()).has("acme/serve")).toBe(true);
 	await deleteCodebase("acme/serve", { progress: true });
 	expect((await listProgress()).size).toBe(0);
+});
+
+test("a story is kept with its repository, shown only at the commit it tells of, and goes when the repository goes", async () => {
+	const codebase = saved("serve", 1);
+	await saveCodebase(codebase);
+	expect(await openStory(codebase)).toBeUndefined();
+	await saveStory(codebase.key, STORY);
+	expect((await openStory(codebase))?.eras).toHaveLength(STORY.eras.length);
+	expect(await openStory(saved("serve", 2, "f".repeat(40)))).toBeUndefined();
+	expect(await loadStory("acme/other")).toBeUndefined();
+	await deleteCodebase(codebase.key);
+	expect(await loadStory(codebase.key)).toBeUndefined();
+});
+
+test("the shelf lets the story go with the repository it has no more room for", async () => {
+	await saveCodebase(saved("oldest", 1));
+	await saveStory("acme/oldest", STORY);
+	for (let count = 0; count < 12; count += 1) await saveCodebase(saved(`newer-${count}`, 10 + count));
+	expect(await loadCodebase("acme/oldest")).toBeUndefined();
+	expect(await loadStory("acme/oldest")).toBeUndefined();
 });

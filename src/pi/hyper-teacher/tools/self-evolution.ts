@@ -55,7 +55,7 @@ export const selfEvolutionTools = [
       }
       const artifact = await improveArtifact(getCwd());
       return {
-        content: [{ type: "text", text: `Improvement proposal ${artifact.proposal.id} targets ${artifact.proposal.targets.map((t: any) => t.file).join(", ")}\n${relative(getCwd(), artifact.proposalPath)}` }],
+        content: [{ type: "text", text: `Improvement proposal ${artifact.proposal.id} targets ${artifact.files.join(", ")}\n${relative(getCwd(), artifact.proposalPath)}` }],
         details: artifact
       };
     }

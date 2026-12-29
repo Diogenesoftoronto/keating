@@ -2,11 +2,11 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import type { ChangeStep, ChangeStepKind, ChangeWalkthrough, CodebaseQuestion } from "../../../../shared/codebase/index.js";
 import { KeatingGlyph } from "../../design-system/glyphs";
 import { Button, Eyebrow } from "../../design-system/kit";
-import { sourceUrl } from "../../keating/codebase/address";
 import { CodeSpans } from "../lesson/CodeSpans";
 import { CodeDiff } from "./code-text";
 import { CodeProse } from "./CodeProse";
 import { useDesk } from "./desk";
+import { OpenOnForge } from "./ForgeMark";
 import { plural } from "./labels";
 import { QuestionCard } from "./QuestionCard";
 
@@ -30,12 +30,11 @@ export function ChangeCode({ step }: { step: ChangeStep }) {
 	const language = desk.navigator.file(step.path)?.language ?? null;
 	const shown = step.after ?? step.before;
 	const cut = [step.before, step.after].some((citation, side) => citation && citation.endLine - citation.startLine + 1 > (step.excerpts[side ? "after" : "before"]?.split("\n").length ?? 0));
-	const external = shown && sourceUrl({ ...desk.repo, sha: shown.sha }, shown);
 	const slash = step.path.lastIndexOf("/") + 1;
 	return <section className="cb-reader" aria-label={step.path}>
 		<header className="cb-file"><h2 title={step.path}><span><bdi>{step.path.slice(0, slash)}</bdi></span><b>{step.path.slice(slash)}</b></h2>
 			{step.after && desk.navigator.file(step.path) && <Button size="sm" glyph="doc" onClick={() => desk.open({ path: step.after!.path, startLine: step.after!.startLine, endLine: step.after!.endLine })}>Whole file</Button>}
-			{external && <a className="k-icon k-sm k-bloom" href={external} target="_blank" rel="noreferrer" aria-label="Open these lines on GitHub" title="Open these lines on GitHub"><KeatingGlyph name="ext" /></a>}</header>
+			{shown && <OpenOnForge repo={{ ...desk.repo, sha: shown.sha }} at={shown} />}</header>
 		<div className="cb-stage cb-change-code">
 			{step.excerpts.before === undefined && step.excerpts.after === undefined ? <p className="cb-problem">There are no lines to show for this step.</p>
 				: <CodeDiff key={step.id} path={step.path} language={language} label={`${step.path}, before and after`} before={step.before && step.excerpts.before !== undefined ? { text: step.excerpts.before, startLine: step.before.startLine } : undefined} after={step.after && step.excerpts.after !== undefined ? { text: step.excerpts.after, startLine: step.after.startLine } : undefined} />}

@@ -11,7 +11,7 @@ interface Scope {
 }
 
 const TYPE = /^(\s*)(class|module)\s+(?:<<\s*(self)|([\w:]+))/;
-const METHOD = /^(\s*)(?:(private|protected|public|private_class_method|module_function|memoize|override)\s+)?def\s+(?:(?:self|[A-Z]\w*)\.)?([A-Za-z_]\w*[?!]?=?(?=[\s(;]|$)|[^\w\s(]+)/;
+const METHOD = /^(\s*)(?:(private|protected|public|private_class_method|module_function|memoize|override)\s+)?def\s+(?:(?:self|[A-Z]\w*)\.)?([A-Za-z_]\w*[?!]?=?(?=[\s(;]|$)|[^\w\s(@$]+)/;
 const CONSTANT = /^(\s*)([A-Z]\w*)\s*(?:\|\|)?=(?![=~])\s*(\w+(?:\.\w+)?)?/;
 const REQUIRE = /^\s*(require|require_relative|load|autoload)\b\s*\(?\s*(?::(\w+)\s*,\s*)?(["'])/;
 

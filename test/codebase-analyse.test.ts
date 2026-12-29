@@ -3,6 +3,7 @@ import fc from "fast-check";
 import { readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { analyseFile, analyseText } from "../shared/codebase/analyse/index.js";
+import { plainWords } from "../shared/codebase/analyse/source-text.js";
 import { ANALYSED_LANGUAGES } from "../shared/codebase/classify.js";
 
 const LANGUAGES = join(import.meta.dir, "fixtures/codebase/languages");
@@ -20,6 +21,17 @@ function outline(path: string, text: string): string {
     ...facts.symbols.map((item) => `${item.line}-${item.endLine} ${item.exported ? "+" : "-"} ${item.kind} ${item.parent ? `${item.parent}.` : ""}${item.name}${item.signature ? ` | ${item.signature}` : ""}${item.doc ? ` // ${item.doc}` : ""}`),
   ].join("\n") + "\n";
 }
+
+test("prose keeps its code spans and loses all other mark-up", () => {
+  const cases: Array<[string, string]> = [
+    ["it replaces our *voice* with a **much** better one", "it replaces our voice with a much better one"],
+    ["Hono - _means flame in Japanese_ - is ~~slow~~ ***fast***", "Hono - means flame in Japanese - is slow fast"],
+    ["takes *args, **kwargs, `a *b* _c_` and __init__", "takes *args, **kwargs, `a *b* _c_` and __init__"],
+    ["`HL_*` defines, 2 * 3 * 4 and snake_case_name", "`HL_*` defines, 2 * 3 * 4 and snake_case_name"],
+    ["[**Read** me](https://x.org/a_b_c) or ![logo](a.png)<b>this</b> [*guide*][g].", "Read me or this guide."],
+  ];
+  for (const [written, plain] of cases) expect(plainWords(written)).toBe(plain);
+});
 
 describe("outlines of awkward code in each language", () => {
   // Each fixture packs keywords and brackets into strings, comments, templates and heredocs, next to

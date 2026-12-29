@@ -1,4 +1,5 @@
-import type { Citation, CodebaseQuestion, IndexReference } from "../../../../shared/codebase/index.js";
+import type { Citation, CodebaseQuestion } from "../../../../shared/codebase/index.js";
+import { repositoryTopic, type NamedRepo } from "../codebase/topic";
 import { checkGameContent, type GameContent, type GameItem, type GameSkill } from "./content";
 
 /* Feeds the arcade from a lesson about a code repository: the questions its index proves by lines. Calls and
@@ -6,7 +7,7 @@ import { checkGameContent, type GameContent, type GameItem, type GameSkill } fro
 
 /** What each kind of question exercises, unless it asks for an order. */
 const SKILLS: Record<CodebaseQuestion["kind"], GameSkill> = {
-  locate: "recall", structure: "recall", trace: "ordering", read: "transfer", "bug-hunt": "discrimination",
+  locate: "recall", structure: "recall", trace: "ordering", read: "transfer", "bug-hunt": "discrimination", why: "discrimination",
 };
 
 const sourceOf = (cited: Citation | undefined) => cited ? { source: { path: cited.path, lines: [cited.startLine, cited.endLine] as const } } : {};
@@ -36,8 +37,8 @@ function itemsFrom({ id, kind, question, citations, code, mutation }: CodebaseQu
 }
 
 /** The questions about a repository, or about one part of it, as game content. Null when none of them can be played. */
-export function gameContentFromRepository(repo: IndexReference, questions: readonly CodebaseQuestion[]): GameContent | null {
+export function gameContentFromRepository(repo: NamedRepo, questions: readonly CodebaseQuestion[]): GameContent | null {
   const name = repo.owner ? `${repo.owner}/${repo.name}` : repo.name;
   // The topic is the one the practice page records its answers under.
-  return checkGameContent({ id: `repository:${name}`, title: name, topic: `${repo.owner ?? "local"}/${repo.name}`, origin: "repository", items: questions.flatMap(itemsFrom) });
+  return checkGameContent({ id: `repository:${name}`, title: name, topic: repositoryTopic(repo), origin: "repository", items: questions.flatMap(itemsFrom) });
 }

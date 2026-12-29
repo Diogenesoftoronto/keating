@@ -241,6 +241,7 @@ keating plan <topic>
 keating map <topic>
 keating animate <topic>
 keating verify <topic>
+keating explain <film.json> [--voice] [--no-render] # Narrated film about code; see code-explainers.md
 
 # Evaluation & improvement
 keating bench [topic]           # Summarize retrospective learner evidence and missing measurements

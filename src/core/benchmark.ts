@@ -28,7 +28,7 @@ import {
 } from "./benchmark-real.js";
 import type { BenchmarkMeasurement } from "../../shared/pedagogy/types.js";
 import { sessionsDir } from "./paths.js";
-import { inferLearnerTurnSignal, learnerTurnSignalToOutcome } from "./learner-turn-analysis.js";
+import { learnerReactions, type ChatMessage } from "./learner-turn-analysis.js";
 
 // ---------------------------------------------------------------------------
 // Real learner outcome extraction: convert stored student data into
@@ -84,64 +84,64 @@ export function extractRealOutcomes(state: LearnerState): SourcedLearnerOutcome[
   return outcomes;
 }
 
+/** Everything on record about the learner: feedback, quizzes, and reactions in the chats of this workspace. */
 export async function extractHarnessOutcomes(cwd: string, state: LearnerState): Promise<SourcedLearnerOutcome[]> {
   const outcomes = extractRealOutcomes(state);
-  const fallbackTopic =
-    state.coveredTopics.at(-1)?.slug ??
-    state.feedback.at(-1)?.topic ??
-    "general";
-
-  for (const message of await readLearnerMessages(cwd)) {
-    const signal = inferLearnerTurnSignal(message, fallbackTopic);
-    if (!signal || signal.topic === "general") continue;
-    outcomes.push({ ...learnerTurnSignalToOutcome(signal, state.profile.id), evidenceKind: "inferred-feedback" });
+  const counted = new Set<string>();
+  for (const chat of await savedChats(cwd)) {
+    for (const { topic, signal, messageId } of learnerReactions(chat)) {
+      if (messageId !== undefined) {
+        // A forked chat begins with a copy of the messages before the fork, under the same IDs.
+        if (counted.has(messageId)) continue;
+        counted.add(messageId);
+      }
+      outcomes.push({
+        learnerId: state.profile.id,
+        topic,
+        feedbackSignal: signal,
+        quizScore: null,
+        sessionDurationMs: null,
+        masteryEstimate: state.coveredTopics.find((covered) => covered.slug === topic)?.masteryEstimate ?? 0.5,
+        outcomeScore: feedbackToOutcomeScore(signal),
+        evidenceKind: "inferred-feedback",
+      });
+    }
   }
-
   return outcomes;
 }
 
-async function readLearnerMessages(cwd: string): Promise<string[]> {
-  const dir = sessionsDir(cwd);
-  const entries = await readdir(dir, { withFileTypes: true }).catch(() => []);
-  const messages: string[] = [];
-
-  for (const entry of entries) {
-    if (!entry.isFile() || !entry.name.endsWith(".json")) continue;
-    const fullPath = join(dir, entry.name);
+/** The chats held in this workspace. Imported training examples are left out: somebody else may have written them. */
+async function savedChats(cwd: string): Promise<ChatMessage[][]> {
+  const directory = sessionsDir(cwd);
+  const chats: ChatMessage[][] = [];
+  for (const name of (await readdir(directory).catch(() => [])).sort()) {
+    const file = join(directory, name);
     try {
-      const parsed = JSON.parse(await readFile(fullPath, "utf8")) as { messages?: unknown[] };
-      for (const message of parsed.messages ?? []) {
-        if (!message || typeof message !== "object") continue;
-        const role = (message as { role?: unknown }).role;
-        if (role !== "user" && role !== "user-with-attachments") continue;
-        const text = messageText(message);
-        if (text) messages.push(text);
+      if (name.endsWith(".jsonl")) {
+        chats.push(await activeBranch(await readFile(file, "utf8")));
+      } else if (name.endsWith(".json")) {
+        const chat = JSON.parse(await readFile(file, "utf8")) as { source?: unknown; messages?: unknown[] };
+        if (typeof chat.source !== "string") chats.push((chat.messages ?? []).flatMap((message) => message && typeof message === "object" ? [{ message }] : []));
       }
     } catch {
-      continue;
+      // A chat that cannot be read says nothing about the learner.
     }
   }
-
-  return messages;
+  return chats;
 }
 
-function messageText(message: unknown): string {
-  const content = (message as { content?: unknown }).content;
-  if (typeof content === "string") return content.trim();
-  if (Array.isArray(content)) {
-    return content
-      .map((item) => {
-        if (typeof item === "string") return item;
-        if (item && typeof item === "object" && typeof (item as { text?: unknown }).text === "string") {
-          return (item as { text: string }).text;
-        }
-        return "";
-      })
-      .filter(Boolean)
-      .join(" ")
-      .trim();
+/** The messages a Pi transcript ends on, without the replies the learner went back on. Pi's session manager would rewrite an older file. */
+async function activeBranch(transcript: string): Promise<ChatMessage[]> {
+  const { migrateSessionEntries, parseSessionEntries } = await import("@earendil-works/pi-coding-agent");
+  const entries = parseSessionEntries(transcript);
+  migrateSessionEntries(entries);
+  const byId = new Map(entries.map((entry) => [entry.id, entry]));
+  const branch: ChatMessage[] = [];
+  for (let entry = entries.at(-1); entry && entry.type !== "session"; entry = entry.parentId ? byId.get(entry.parentId) : undefined) {
+    byId.delete(entry.id);
+    if (entry.type === "message") branch.push({ id: entry.id, message: entry.message });
   }
-  return "";
+  return branch.reverse();
 }
 
 // ---------------------------------------------------------------------------

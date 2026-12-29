@@ -1,5 +1,5 @@
 import type { AgentTool } from "@earendil-works/pi-agent-core";
-import { searchCodebase, type AtlasNode, type CodebaseIndex, type CodebaseTour, type QuestionBank, type QuestionKind } from "../../../../shared/codebase/index.js";
+import { changeName, searchCodebase, type AtlasNode, type CodebaseIndex, type CodebaseTour, type QuestionBank, type QuestionKind } from "../../../../shared/codebase/index.js";
 import { createTool } from "../browser-tools/shared";
 import type { CodebaseView } from "./address";
 import type { ReviewedChange } from "./indexer";
@@ -86,7 +86,7 @@ export function tutorPrompt(host: Pick<TutorHost, "navigator" | "tour" | "change
 	return `## This conversation is about one repository
 
 The learner has ${repository} open at commit ${sha.slice(0, 12)}, with its code beside this chat. ${change
-		? `They are reviewing one change to it: ${change.change.kind === "pull" ? `pull request #${change.change.number}` : `commit ${change.change.to.slice(0, 7)}`}, "${change.change.title}". Help them understand what it did, why it matters and what it could break.`
+		? `They are reviewing one change to it: ${changeName(index.repo.kind, change.change)}, "${change.change.title}". Help them understand what it did, why it matters and what it could break.`
 		: "Help them understand how it works well enough to change it."}
 
 ### Say only what the code shows
@@ -241,7 +241,7 @@ export function tutorTools(host: TutorHost): AgentTool[] {
 			const file = files.find((candidate) => candidate.path === path || candidate.previousPath === path);
 			if (!file) return `The change does not touch ${path}. It touches: ${files.slice(0, 80).map((candidate) => candidate.path).join(", ")}`;
 			const head = `${file.path}: ${file.status}, +${file.additions} -${file.deletions}${file.previousPath ? `, was ${file.previousPath}` : ""}`;
-			return file.patch ? `${head}\n${file.patch.slice(0, PATCH_CHARACTERS)}${file.patch.length > PATCH_CHARACTERS ? "\n… cut short" : ""}` : `${head}\nGitHub gives no diff for this file.`;
+			return file.patch ? `${head}\n${file.patch.slice(0, PATCH_CHARACTERS)}${file.patch.length > PATCH_CHARACTERS ? "\n… cut short" : ""}` : `${head}\nThere is no diff for this file: it is not text, or the change to it is too large.`;
 		}, ["path"])] : []),
 	];
 }

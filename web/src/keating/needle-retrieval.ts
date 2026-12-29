@@ -1,7 +1,7 @@
 import { createNeedleRetrieval, needleRecallPrompt, needleSourceWindows, needleQueryText, type NeedleEmbedding, type NeedleSource, type NeedleSearchResult } from "@keating/learner-contracts";
 import type { AgentOptions } from "@earendil-works/pi-agent-core";
 import { desktopNativeBridge, executeDesktopNative } from "../lib/desktop-native";
-import { isPrivateForkContextMessage, learnerWordRanges } from "./learner-words";
+import { isPrivateForkContextMessage, learnerWordRanges } from "../../../shared/learner-words";
 import { createLocalSetting } from "./local-setting";
 import { browserNeedleAvailable, browserNeedleStatus, browserNeedleEmbed, subscribeBrowserNeedle } from "./browser-needle-runtime";
 

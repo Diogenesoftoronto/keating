@@ -202,7 +202,7 @@ export function sessionsBehind(checkpoint: RecordedCheckpoint, commit: CommitAbo
   });
 }
 
-export interface ReadSessionsOptions extends Pick<BehindOptions, "address"> {
+export interface ReadSessionsOptions extends BehindOptions {
   signal?: AbortSignal;
   /** Most records to read. 40 by default. */
   limit?: number;
@@ -213,11 +213,11 @@ const TRIED_FIRST = 3;
 const READ_AT_ONCE = 6;
 
 /**
- * The recorded requests behind a list of commits, in the order of the commits,
- * for a repository's story. A record that is missing or broken is passed over.
+ * The recorded requests behind a list of commits, in the order of the commits.
+ * A record that is missing or broken is passed over.
  */
 export async function readSessions(commits: readonly CommitAbout[], read: ReadRecordFile, options: ReadSessionsOptions = {}): Promise<HistorySession[]> {
-  const { signal, address, limit = 40 } = options;
+  const { signal, limit = 40, ...behind } = options;
   const wanted = new Map<string, CommitAbout>();
   for (const commit of commits) for (const id of checkpointIds(commit.message)) if (!wanted.has(id) && wanted.size < limit) wanted.set(id, commit);
   const waiting = [...wanted];
@@ -225,7 +225,7 @@ export async function readSessions(commits: readonly CommitAbout[], read: ReadRe
   while (waiting.length && !(found.length === TRIED_FIRST && found.every((sessions) => sessions === null))) {
     found.push(...await Promise.all(waiting.splice(0, found.length ? READ_AT_ONCE : TRIED_FIRST).map(async ([id, commit]) => {
       const checkpoint = await readCheckpoint(id, read, signal);
-      return checkpoint && sessionsBehind(checkpoint, commit, address ? { address } : {});
+      return checkpoint && sessionsBehind(checkpoint, commit, behind);
     })));
   }
   return found.flatMap((sessions) => sessions ?? []);

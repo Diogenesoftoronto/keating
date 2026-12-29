@@ -7,7 +7,7 @@ import { readFile } from "node:fs/promises";
 import { DEFAULT_KEATING_CONFIG, configPath, loadKeatingConfig, writeKeatingConfig } from "../core/config.js";
 import { learnerStatePath } from "../core/paths.js";
 import { learnerProfileEnvironment, withLearnerProfileArgs } from "../core/learner-profile-selection.js";
-import { loadLearnerState, recordFeedback, updateLearnerState } from "../core/learner-state.js";
+import { feedbackOnlyTopics, loadLearnerState, recordFeedback, updateLearnerState } from "../core/learner-state.js";
 import {
   animateTopicArtifact,
   autoImproveArtifact,
@@ -524,15 +524,6 @@ function parseChoice<T extends string>(value: string | undefined, allowed: reado
   throw new Error(`${label} must be one of: ${allowed.join(", ")}`);
 }
 
-function learnerFeedbackTopics(state: Awaited<ReturnType<typeof loadLearnerState>>): string[] {
-  const covered = new Set(state.coveredTopics.map((topic) => topic.slug));
-  return [...new Set(
-    state.feedback
-      .map((feedback) => feedback.topic.trim())
-      .filter((topic) => topic && topic !== "general" && !covered.has(topic))
-  )].slice(-10);
-}
-
 async function runExportCommand(cwd: string, args: string[]): Promise<void> {
   if (!args.includes("--finetune")) {
     throw new Error([
@@ -973,6 +964,12 @@ async function runSelectedCommand(rawArgs: string[]): Promise<void> {
       console.log(relative(cwd, artifact.manifestPath));
       return;
     }
+    case "explain": {
+      if (!args.length) throw commandUsage("explain", "keating explain film.json");
+      const { explainCommand } = await import("../core/code-explainer-command.js");
+      await explainCommand(cwd, args);
+      return;
+    }
     case "verify": {
       const topic = args.join(" ").trim();
       if (!topic) throw commandUsage("verify", "keating verify derivative");
@@ -995,7 +992,7 @@ async function runSelectedCommand(rawArgs: string[]): Promise<void> {
     case "bench": {
       const topic = args.join(" ").trim() || undefined;
       const result = await benchPolicyArtifact(cwd, topic);
-      console.log(`${result.overallScore.toFixed(2)} ${relative(cwd, result.reportPath)}`);
+      console.log(`${result.overallScore?.toFixed(2) ?? "unknown"} ${relative(cwd, result.reportPath)}`);
       if (result.tracePath) console.log(relative(cwd, result.tracePath));
       return;
     }
@@ -1048,20 +1045,18 @@ async function runSelectedCommand(rawArgs: string[]): Promise<void> {
       if (args[0] === "accept") {
         const proposalId = args[1];
         if (!proposalId) throw commandUsage("improve accept", "keating improve accept improve-abc123");
-        const result = await improveAccept(cwd, proposalId);
-        console.log(`${color.ok}Accepted ${proposalId}.${color.reset} After: ${result.afterScore.toFixed(2)} Delta: ${result.delta >= 0 ? "+" : ""}${result.delta.toFixed(2)}`);
+        console.log(`${color.ok}${await improveAccept(cwd, proposalId)}${color.reset}`);
         return;
       }
       if (args[0] === "reject") {
         const proposalId = args[1];
         if (!proposalId) throw commandUsage("improve reject", "keating improve reject improve-abc123");
-        await improveReject(cwd, proposalId);
-        console.log(`${color.ok}Rejected ${proposalId} and restored snapshots when available.${color.reset}`);
+        console.log(`${color.ok}${(await improveReject(cwd, proposalId)).message}${color.reset}`);
         return;
       }
       const artifact = await improveArtifact(cwd);
       console.log(`Proposal: ${artifact.proposal.id}`);
-      console.log(`Targets: ${artifact.proposal.targets.map(t => t.file).join(", ")}`);
+      console.log(`Targets: ${artifact.files.join(", ")}`);
       console.log(relative(cwd, artifact.proposalPath));
       return;
     }
@@ -1121,10 +1116,10 @@ async function runSelectedCommand(rawArgs: string[]): Promise<void> {
       console.log(`  Sessions: ${state.sessions?.length ?? 0}`);
       console.log(`  Topics covered: ${state.coveredTopics.length}`);
       for (const t of state.coveredTopics.slice(-10)) console.log(`    - ${t.slug} (${t.domain})`);
-      const feedbackTopics = learnerFeedbackTopics(state);
+      const feedbackTopics = feedbackOnlyTopics(state);
       if (feedbackTopics.length > 0) {
         console.log(`  Feedback-only topics: ${feedbackTopics.length}`);
-        for (const topic of feedbackTopics) console.log(`    - ${topic}`);
+        for (const topic of feedbackTopics.slice(-10)) console.log(`    - ${topic.slug} (${topic.domain})`);
       }
       console.log(`  Feedback: 👍${upCount} 👎${downCount} 🤔${confusedCount}`);
       console.log(`  Misconceptions identified: ${state.identifiedMisconceptions.length}`);

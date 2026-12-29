@@ -25,14 +25,28 @@ export const SKIP_REASONS = ["generated", "vendored", "lockfile", "binary", "ass
 /** Why a listed file was not analysed. `link` covers symbolic links and submodules, which are never followed. */
 export type SkipReason = typeof SKIP_REASONS[number];
 
+/** Where Keating can read public repositories. `forge.ts` holds each one's name and words. */
+export const FORGE_KINDS = ["github", "tangled", "radicle"] as const;
+export type ForgeKind = typeof FORGE_KINDS[number];
+
 /** Which repository and commit an index describes. Holds only facts the commit fixes. */
 export interface RepoIdentity {
-  kind: "github" | "local" | "memory";
-  /** GitHub account; null for in-memory sources and local ones without a GitHub remote. */
+  kind: ForgeKind | "local" | "memory";
+  /**
+   * GitHub account, or Tangled handle. Null on Radicle, where a repository
+   * belongs to no single account, for in-memory sources, and for local ones
+   * without a GitHub remote.
+   */
   owner: string | null;
+  /**
+   * The forge's permanent id of the repository, which a new name or owner does
+   * not change: `rad:z…` on Radicle, the repository's own `did:plc:…` on Tangled.
+   * Always there for those two, never for the others.
+   */
+  id?: string;
   /** Repository name, or the directory name for a local source. */
   name: string;
-  /** The pinned commit (40 hex digits), or a content-derived id when there is no git history. */
+  /** The pinned commit (40 hex digits, or 64 in a repository made with SHA-256), or a content-derived id when there is no git history. */
   sha: string;
   /** Directory the index is limited to, without slashes at either end; "" for the whole repository. */
   subpath: string;
@@ -373,6 +387,12 @@ export interface QuestionQuote {
   date: string | null;
 }
 
+/**
+ * A question whose answer lines of code settle. In a bug hunt the learner picks a
+ * line: there is one choice for each line that could be the wrong one, its id is
+ * `L` and the line's number in the file (`L142`), and `question.correctAnswer` is
+ * the id of the changed line. No other kind of question uses such ids.
+ */
 export interface CodebaseQuestion {
   /** Stable for the same index, seed and subject. */
   id: string;

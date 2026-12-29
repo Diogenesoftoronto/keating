@@ -1,16 +1,16 @@
 import {
-	createGitHubSource, isGalleryCatalogue, validateCodebaseIndex, validateCodebaseTour, validateQuestionBank,
-	type ChangeWalkthrough, type GalleryCatalogue, type GalleryEntry, type RepoCommit, type RepoIdentity, type RepoRef,
+	createRepoSource, FORGES, galleryFolder, galleryRepo, isCommitName, isForge, isGalleryCatalogue, parseRepoRef, targetOf, validateCodebaseIndex, validateCodebaseTour, validateQuestionBank,
+	type ChangeWalkthrough, type CodebaseIndex, type CodebaseStory, type ForgeKind, type GalleryCatalogue, type GalleryEntry, type LocatedRepo, type RepoChangeRequest, type RepoCommit, type RepoRef,
 } from "../../../../shared/codebase/index.js";
-import { repositoryKey } from "./address";
-import { CodebaseOpenError, runIndexer, type BuiltCodebase, type IndexerOptions, type IndexerProgress, type RepoTarget, type ReviewedChange } from "./indexer";
+import { isSameRepository, linkedFile, linkName, repositoryKey } from "./address";
+import { CodebaseOpenError, runIndexer, type BuiltCodebase, type IndexerOptions, type IndexerProgress, type ReviewedChange } from "./indexer";
 import { afterUpdate, type CodebaseProgress } from "./progress";
-import { loadCodebase, loadProgress, loadText, loadTexts, saveCodebase, saveProgress, saveTexts, snapshotId, touchCodebase, type SavedCodebase } from "./store";
+import { listCodebases, loadCodebase, loadProgress, loadStory, loadText, loadTexts, saveCodebase, saveProgress, saveTexts, snapshotId, touchCodebase, type SavedCodebase } from "./store";
 
 /**
  * Opening a repository: the copy on this device first, then the gallery's
- * prepared index, then an index built here from GitHub. The copy is a cache, so
- * a browser that refuses storage only opens things more slowly.
+ * prepared index, then an index built here from its forge. The copy is a cache,
+ * so a browser that refuses storage only opens things more slowly.
  */
 
 const GALLERY = "/codebases";
@@ -31,7 +31,7 @@ async function json(url: string, options: OpenOptions): Promise<unknown> {
 	return response.json();
 }
 
-/** Repositories prepared in advance. They open without asking GitHub anything. */
+/** Repositories prepared in advance. They open without asking their forge anything. */
 export function loadCatalogue(options: OpenOptions = {}): Promise<GalleryCatalogue> {
 	catalogue ??= json(`${GALLERY}/index.json`, { ...options, signal: undefined }).then((value) => {
 		if (!isGalleryCatalogue(value)) throw new Error("The gallery list could not be read.");
@@ -48,26 +48,61 @@ export function resetCatalogue() {
 	catalogue = null;
 }
 
-/** A link to one commit or pull request, which opens as a change to review rather than a repository to read. */
-export function changeIn(ref: RepoRef): { pull: number } | { commit: string } | undefined {
+/** A link to one commit, pull request or patch, which opens as a change to review rather than a repository to read. */
+export function changeIn(ref: RepoRef): RepoChangeRequest | undefined {
 	if (ref.pull !== null) return { pull: ref.pull };
-	return ref.ref && !ref.refPath && /^[0-9a-f]{7,40}$/i.test(ref.ref) ? { commit: ref.ref } : undefined;
+	return ref.ref && !ref.refPath && isCommitName(ref.ref) ? { commit: ref.ref } : undefined;
 }
 
-const targetOf = (ref: RepoRef): RepoTarget => ({ owner: ref.owner, repo: ref.repo, ref: ref.ref, refPath: ref.refPath, subpath: ref.subpath });
-
-function namesCommit(wanted: string | null, held: { sha: string; ref: string | null; defaultBranch: string | null }): boolean {
-	if (wanted === null || wanted === held.defaultBranch) return held.ref === null || held.ref === held.defaultBranch;
-	return wanted === held.ref || (/^[0-9a-f]{7,40}$/i.test(wanted) && held.sha.startsWith(wanted.toLowerCase()));
+/** What a learner asks to review of the repository they are reading: a link to it, or the short name their forge has for it. */
+export function askedChange(asked: string, repo: LocatedRepo): { change: RepoChangeRequest } | { problem: string } {
+	const value = asked.trim();
+	const word = isForge(repo.kind) ? FORGES[repo.kind].change : "pull request";
+	// Radicle does not number its patches. They have ids that look like a commit's, and commits are in the list below the box.
+	const isNumbered = word === "pull request";
+	const number = isNumbered ? /^#?([1-9]\d{0,8})$/.exec(value)?.[1] : undefined;
+	if (number) return { change: { pull: Number(number) } };
+	if (isCommitName(value)) return { change: isNumbered ? { commit: value } : { pull: value } };
+	const parsed = parseRepoRef(value);
+	if (!parsed.ok) return { problem: parsed.message };
+	if (!isSameRepository(parsed.ref, repo)) return { problem: `That link is to ${linkName(parsed.ref)}. Open it from the Codebases page.` };
+	const change = changeIn(parsed.ref);
+	return change ? { change } : { problem: `That link is not to a commit or a ${word}.` };
 }
 
-function shelved(
-	parts: Pick<BuiltCodebase, "index" | "tour" | "questions" | "blobs" | "description" | "defaultBranch">, origin: SavedCodebase["origin"], ref: string | null, updates: ChangeWalkthrough[] = [],
-): SavedCodebase {
-	const { index, tour, questions, blobs } = parts;
+/** Whether a link asks for the commit that a copy holds. A branch name can hold slashes, so the name in the link may only be its first part. */
+function namesCommit({ ref, refPath }: Pick<RepoRef, "ref" | "refPath">, held: { sha: string; ref: string | null; defaultBranch: string | null }): boolean {
+	const isNamed = (name: string | null) => name !== null && (ref === name || refPath === name || refPath?.startsWith(`${name}/`) === true);
+	if (ref === null || isNamed(held.defaultBranch)) return held.ref === null || held.ref === held.defaultBranch;
+	return isNamed(held.ref) || (isCommitName(ref) && held.sha.startsWith(ref.toLowerCase()));
+}
+
+/** Whether a copy of a whole repository shows what a link is to. A folder is indexed on its own, and Radicle's links do not say whether a path is one. */
+function shows(ref: RepoRef, { files }: CodebaseIndex): boolean {
+	return !ref.subpath || (ref.file === ref.subpath && linkedFile(ref, (path) => files.some((file) => file.path === path)) !== undefined);
+}
+
+/** The copy of a linked repository on this device. A link that names one finds the repository the name meant when it was saved. */
+async function savedCopy(ref: RepoRef): Promise<SavedCodebase | undefined> {
+	const shelf = (await listCodebases()).filter((entry) => isSameRepository(ref, entry.repo));
+	const copyOf = async (subpath: string) => {
+		const entry = shelf.find((candidate) => candidate.key === repositoryKey({ ...candidate.repo, subpath }))
+			// Of a branch with slashes in its name, the link's own reading takes the end for a folder.
+			?? shelf.find((candidate) => ref.refPath === [candidate.ref ?? candidate.defaultBranch, candidate.repo.subpath].filter(Boolean).join("/"));
+		return entry && loadCodebase(entry.key);
+	};
+	const saved = await copyOf(ref.subpath);
+	if (saved || ref.file !== ref.subpath) return saved;
+	const whole = await copyOf("");
+	return whole && shows(ref, whole.documents.index) ? whole : undefined;
+}
+
+type Shelvable = Pick<BuiltCodebase, "index" | "tour" | "questions" | "blobs" | "description" | "defaultBranch" | "ref" | "host">;
+
+function shelved({ index, tour, questions, blobs, description, defaultBranch, ref, host }: Shelvable, origin: SavedCodebase["origin"], updates: ChangeWalkthrough[] = []): SavedCodebase {
 	const now = Date.now();
 	return {
-		key: repositoryKey(index.repo), repo: index.repo, ref, defaultBranch: parts.defaultBranch, description: parts.description, origin,
+		key: repositoryKey(index.repo), repo: { ...index.repo, ...(host ? { host } : {}) }, ref, defaultBranch, description, origin,
 		languages: index.stats.languages.map((share) => share.language), files: index.stats.analysedFiles, lines: index.stats.lines,
 		stops: tour.stops.length, questions: questions.questions.length, savedAt: now, openedAt: now, checkedAt: now,
 		documents: { index, tour, questions, updates, blobs },
@@ -84,54 +119,65 @@ async function keep(codebase: SavedCodebase, texts: BuiltCodebase["texts"] = [])
 }
 
 async function openFromGallery(entry: GalleryEntry, options: OpenOptions): Promise<SavedCodebase> {
-	const folder = `${GALLERY}/${entry.owner}/${entry.name}`;
+	const folder = `${GALLERY}/${galleryFolder(entry)}`;
 	const [index, tour, questions] = await Promise.all(["index", "tour", "questions"].map((name) => json(`${folder}/${name}.json`, options)));
 	if (!validateCodebaseIndex(index) || !validateCodebaseTour(tour) || !validateQuestionBank(questions)) throw new Error("The prepared copy is from another version of Keating.");
-	return shelved({ index, tour, questions, blobs: {}, description: entry.description, defaultBranch: entry.defaultBranch }, "gallery", null);
+	return shelved({ index, tour, questions, blobs: {}, description: entry.description, defaultBranch: entry.defaultBranch, ref: null }, "gallery");
 }
 
 export async function openCodebase(ref: RepoRef, options: OpenOptions = {}): Promise<SavedCodebase> {
 	options.onStage?.({ kind: "looking" });
-	const key = repositoryKey({ owner: ref.owner, name: ref.repo, subpath: ref.subpath });
-	const saved = await loadCodebase(key).catch(() => undefined);
-	if (saved && namesCommit(ref.ref, { ...saved, sha: saved.repo.sha })) {
-		void touchCodebase(key, { openedAt: Date.now() }).catch(() => undefined);
+	const saved = await savedCopy(ref).catch(() => undefined);
+	if (saved && namesCommit(ref, { ...saved, sha: saved.repo.sha })) {
+		void touchCodebase(saved.key, { openedAt: Date.now() }).catch(() => undefined);
 		return saved;
 	}
-	if (!ref.subpath) {
+	if (!ref.subpath || ref.file === ref.subpath) {
 		const entries = (await loadCatalogue(options).catch(() => undefined))?.repositories ?? [];
-		const entry = entries.find((candidate) => repositoryKey(candidate) === key);
-		if (entry && namesCommit(ref.ref, { ...entry, ref: null })) {
+		const entry = entries.find((candidate) => isSameRepository(ref, galleryRepo(candidate)));
+		if (entry && namesCommit(ref, { ...entry, ref: null })) {
 			const prepared = await openFromGallery(entry, options).catch((error: unknown) => {
 				options.signal?.throwIfAborted();
-				console.warn("[keating] The prepared copy could not be used; indexing from GitHub.", error);
+				console.warn("[keating] The prepared copy could not be used; reading the repository instead.", error);
 			});
-			if (prepared) return keep(prepared);
+			if (prepared && shows(ref, prepared.documents.index)) return keep(prepared);
 		}
 	}
 	options.onStage?.({ kind: "indexing", progress: null });
-	const built = await runIndexer({ kind: "index", target: targetOf(ref) }, { ...options, onProgress: (progress) => options.onStage?.({ kind: "indexing", progress }) });
-	return keep(shelved(built, "indexed", ref.ref), built.texts);
+	const built = await runIndexer({ kind: "index", target: ref }, { ...options, onProgress: (progress) => options.onStage?.({ kind: "indexing", progress }) });
+	return keep(shelved(built, "indexed"), built.texts);
 }
 
-/** The commit the repository is at now. Costs two of the sixty requests GitHub allows a visitor each hour. */
-export async function currentCommit(codebase: SavedCodebase, signal?: AbortSignal): Promise<string> {
-	const { owner, name, subpath } = codebase.repo;
-	const { sha } = await createGitHubSource({ owner: owner!, repo: name, ref: codebase.ref, subpath }).describe(signal);
-	void touchCodebase(codebase.key, { checkedAt: Date.now() }).catch(() => undefined);
-	return sha;
+export interface StoryOptions extends OpenOptions {
+	/** Reads everything again, although a story is kept. */
+	fresh?: boolean;
+	/** The history is being read, which takes longer than finding what is kept. */
+	onReading?: () => void;
 }
 
-/** Reads the repository again and works out what changed since the learner's copy, carrying their progress over. */
+/** Who made this repository, why, and where it is going, as it was last put together for this commit. Undefined when nobody has read its history yet. */
+export async function openStory(codebase: SavedCodebase, options: StoryOptions = {}): Promise<CodebaseStory | undefined> {
+	const saved = options.fresh ? undefined : await loadStory(codebase.key).catch(() => undefined);
+	return saved?.repo.sha === codebase.repo.sha ? saved : undefined;
+}
+
+/**
+ * Asks its forge whether a repository has moved on. If it has, reads it again and
+ * works out what changed since the learner's copy, carrying their progress over;
+ * if not, gives back the same copy.
+ */
 export async function updateCodebase(codebase: SavedCodebase, progress: CodebaseProgress | undefined, options: OpenOptions = {}): Promise<{ codebase: SavedCodebase; progress: CodebaseProgress | undefined }> {
 	const { index, blobs, tour, questions, updates } = codebase.documents;
-	const { owner, name, subpath } = codebase.repo;
+	const target = targetOf(codebase.repo, { ref: codebase.ref });
+	if (!target) return { codebase, progress };
 	const texts = await loadTexts(snapshotId(codebase.repo)).catch(() => new Map<string, string>());
-	const { codebase: built, walkthrough } = await runIndexer({
-		kind: "update", target: { owner: owner!, repo: name, ref: codebase.ref, refPath: null, subpath }, older: { index, blobs, texts: [...texts] }, tour, questions,
-	}, options);
-	const next = await keep(shelved(built, "indexed", codebase.ref, [walkthrough, ...updates].slice(0, KEPT_UPDATES)), built.texts);
-	const carried = progress ? afterUpdate(progress, walkthrough, Date.now()) : undefined;
+	const found = await runIndexer({ kind: "update", target, older: { index, blobs, texts: [...texts] }, tour, questions }, options);
+	if (!found) {
+		void touchCodebase(codebase.key, { checkedAt: Date.now() }).catch(() => undefined);
+		return { codebase, progress };
+	}
+	const next = await keep(shelved(found.codebase, "indexed", [found.walkthrough, ...updates].slice(0, KEPT_UPDATES)), found.codebase.texts);
+	const carried = progress ? afterUpdate(progress, found.walkthrough, Date.now()) : undefined;
 	if (carried) await saveProgress(carried).catch(() => undefined);
 	return { codebase: next, progress: carried };
 }
@@ -140,15 +186,17 @@ export async function updateCodebase(codebase: SavedCodebase, progress: Codebase
 const reviewed = new Map<string, ReviewedChange>();
 const KEPT_REVIEWS = 4;
 
-export async function openChange(ref: RepoRef, change: { pull: number } | { commit: string }, options: OpenOptions = {}): Promise<ReviewedChange> {
-	const key = `${repositoryKey({ owner: ref.owner, name: ref.repo })}#${"pull" in change ? change.pull : change.commit.toLowerCase()}`;
+export async function openChange(ref: RepoRef, change: RepoChangeRequest, options: OpenOptions = {}): Promise<ReviewedChange> {
+	const key = `${repositoryKey({ owner: ref.owner, name: ref.repo, id: ref.id })}#${"pull" in change ? change.pull : change.commit.toLowerCase()}`;
 	const ready = reviewed.get(key);
 	if (ready) return ready;
 	options.onStage?.({ kind: "indexing", progress: null });
-	const saved = await loadCodebase(repositoryKey({ owner: ref.owner, name: ref.repo })).catch(() => undefined);
+	const saved = await savedCopy(ref).catch(() => undefined);
 	const texts = saved ? await loadTexts(snapshotId(saved.repo)).catch(() => new Map<string, string>()) : undefined;
+	// A copy on this device knows where its repository is even when the link only names it.
+	const { forge, owner, repo, id = saved?.repo.id, host = saved?.repo.host } = ref;
 	const result = await runIndexer({
-		kind: "change", target: { ...targetOf(ref), ref: null, refPath: null }, change,
+		kind: "change", target: { forge, owner, repo, id, host }, change,
 		...(saved ? { nearby: { index: saved.documents.index, blobs: saved.documents.blobs, texts: [...texts!] }, tour: saved.documents.tour, questions: saved.documents.questions } : {}),
 	}, { ...options, onProgress: (progress) => options.onStage?.({ kind: "indexing", progress }) });
 	reviewed.set(key, result);
@@ -156,9 +204,10 @@ export async function openChange(ref: RepoRef, change: { pull: number } | { comm
 	return result;
 }
 
+/** The latest commits up to the one being read; none for a repository that is on no forge. */
 export async function recentCommits(codebase: SavedCodebase, limit: number, signal?: AbortSignal): Promise<RepoCommit[]> {
-	const { owner, name, sha, subpath } = codebase.repo;
-	return createGitHubSource({ owner: owner!, repo: name, ref: sha, subpath }).listCommits!(limit, signal);
+	const target = targetOf(codebase.repo);
+	return target ? createRepoSource(target).listCommits!(limit, signal) : [];
 }
 
 export const openProgress = (key: string) => loadProgress(key).catch(() => undefined);
@@ -175,12 +224,16 @@ export interface CodeTexts {
 }
 
 const FILLS_AT_ONCE = 8;
+/** Files worth asking for one by one, where a single download could bring the whole repository. */
+const FEW_FILES = 6;
 
-/** File text at one commit: from memory, then this device, then GitHub's raw file host, which no quota counts. */
-export function createTexts(repo: RepoIdentity, held: Iterable<readonly [path: string, text: string]> = []): CodeTexts {
+/** File text at one commit: from memory, then this device, then its forge. */
+export function createTexts(repo: LocatedRepo, held: Iterable<readonly [path: string, text: string]> = []): CodeTexts {
 	const memory = new Map(held);
 	const reading = new Map<string, Promise<string>>();
 	const snapshot = snapshotId(repo);
+	const target = targetOf(repo);
+	const source = target && createRepoSource(target);
 	let stored: Promise<void> | null = null;
 	return {
 		peek: (path) => memory.get(path),
@@ -192,8 +245,8 @@ export function createTexts(repo: RepoIdentity, held: Iterable<readonly [path: s
 				job = (async () => {
 					let text = await loadText(snapshot, path).catch(() => undefined);
 					if (text === undefined) {
-						if (repo.kind !== "github" || !repo.owner) throw new CodebaseOpenError(`The text of ${path} is not on this device.`);
-						text = await createGitHubSource({ owner: repo.owner, repo: repo.name, ref: repo.sha }).readText(path);
+						if (!source) throw new CodebaseOpenError(`The text of ${path} is not on this device.`);
+						text = await source.readText(path);
 						void saveTexts(snapshot, [[path, text]]).catch(() => undefined);
 					}
 					memory.set(path, text);
@@ -217,6 +270,8 @@ export function createTexts(repo: RepoIdentity, held: Iterable<readonly [path: s
 		async fill(paths, bytes, signal) {
 			await this.all();
 			const missing = paths.filter((path) => !memory.has(path));
+			// If this fails, asking for hundreds of files instead would not be welcome either.
+			if (source?.bringsText && missing.length > FEW_FILES) await source.listFiles(signal);
 			let read = 0;
 			let next = 0;
 			await Promise.all(Array.from({ length: Math.min(FILLS_AT_ONCE, missing.length) }, async () => {
@@ -240,26 +295,45 @@ export interface OpenFailure {
 	retry: boolean;
 }
 
+/** What to say when a forge has no such repository, from what its source said. */
+const MISSING: Record<ForgeKind, (name: string, said: string) => string> = {
+	github: (name) => `GitHub has no public repository called ${name}. Check the spelling. Private repositories cannot be read from the browser: run \`keating codebase index\` in a local checkout instead.`,
+	tangled: (_, said) => `${said} Check the spelling: the owner's handle comes first, then the name of the repository.`,
+	radicle: (_, said) => `${said} Check that the id is complete: capital and small letters matter in it. If you know a seed that holds the repository, paste the link to it there.`,
+};
+
+/** Why a server that did not answer is not the end of it, on forges that have many. */
+const SERVERS: Record<NonNullable<typeof FORGES[ForgeKind]["server"]>, string> = {
+	knot: "Repositories on Tangled are kept on servers called knots, which anyone can run, so one can be down while the others work.",
+	seed: "Repositories on Radicle are copied between servers called seeds. Keating asked every seed it knows, and none could give this one.",
+};
+
 /** What went wrong, in terms of what the learner can do next. */
-export function explainFailure(error: unknown, ref: Pick<RepoRef, "owner" | "repo">): OpenFailure {
+export function explainFailure(error: unknown, ref: Pick<RepoRef, "forge" | "owner" | "repo" | "id">): OpenFailure {
 	const detail = error instanceof CodebaseOpenError || (error instanceof Error && error.name === "RepoSourceError") ? (error as CodebaseOpenError).detail : undefined;
-	const name = `${ref.owner}/${ref.repo}`;
+	const said = error instanceof Error ? error.message : "Something went wrong while reading it.";
+	const { name: forge, server } = FORGES[ref.forge];
+	const name = linkName(ref);
 	switch (detail?.code) {
 		case "not_found":
-			return detail.what === "repository"
-				? { title: "No public repository there", message: `GitHub has no public repository called ${name}. Check the spelling. Private repositories cannot be read from the browser: run \`keating codebase index\` in a local checkout instead.`, retry: false }
-				: { title: "That link points at nothing", message: (error as Error).message, retry: false };
+			return detail.what === "repository" ? { title: "No public repository there", message: MISSING[ref.forge](name, said), retry: false }
+				: { title: "That link points at nothing", message: said, retry: false };
 		case "rate_limited": {
 			const at = detail.resetAt === null ? "in a while" : `after ${new Date(detail.resetAt).toLocaleTimeString(undefined, { hour: "numeric", minute: "2-digit" })}`;
-			return { title: "GitHub's hourly limit is used up", message: `GitHub lets one network ask 60 questions an hour without signing in. Try again ${at}. Repositories in the gallery, and ones you have opened before, still work.`, retry: true };
+			const saved = "Repositories in the gallery, and ones you have opened before, still work.";
+			return ref.forge === "github" ? { title: "GitHub's hourly limit is used up", message: `GitHub lets one network ask 60 questions an hour without signing in. Try again ${at}. ${saved}`, retry: true }
+				: { title: `${forge} is busy`, message: `${said} Try again ${at}. ${saved}`, retry: true };
 		}
 		case "tree_truncated":
-			return { title: "Too big to open whole", message: `${name} has more files than GitHub will list at once. Choose the folder you want to learn.`, folders: detail.directories, retry: false };
+			return { title: "Too big to open whole", message: `${name} has more files than ${forge} will list at once. Choose the folder you want to learn.`, folders: detail.directories, retry: false };
+		case "too_large":
+			return { title: "Too big to read in a page", message: `${said} Run \`keating codebase index\` in a local checkout instead.`, retry: false };
 		case "forbidden":
-			return { title: "GitHub will not share this repository", message: (error as Error).message, retry: false };
+			return { title: `${forge} will not share this repository`, message: said, retry: false };
 		case "network":
-			return { title: "GitHub could not be reached", message: "Check your connection and try again. Repositories you have opened before work offline.", retry: true };
+			return server ? { title: said.replace(/\.$/, ""), message: `Check your connection and try again in a while. ${SERVERS[server]} Repositories you have opened before work offline.`, retry: true }
+				: { title: `${forge} could not be reached`, message: "Check your connection and try again. Repositories you have opened before work offline.", retry: true };
 		default:
-			return { title: "This repository could not be read", message: error instanceof Error ? error.message : "Something went wrong while reading it.", retry: true };
+			return { title: "This repository could not be read", message: said, retry: true };
 	}
 }

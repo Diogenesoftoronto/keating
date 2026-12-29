@@ -19,7 +19,7 @@ export const selfEvaluationTools = [
       const topic = (params.topic as string) || undefined;
       const artifact = await benchPolicyArtifact(getCwd(), topic, "pi");
       return {
-        content: [{ type: "text", text: `[artifact://benchmark]\nOverall Score: ${artifact.overallScore.toFixed(2)}/100\nReport: ${relative(getCwd(), artifact.reportPath)}` }],
+        content: [{ type: "text", text: `[artifact://benchmark]\nOverall Score: ${artifact.overallScore === null ? "unknown (no learner evidence yet)" : `${artifact.overallScore.toFixed(2)}/100`}\nReport: ${relative(getCwd(), artifact.reportPath)}` }],
         details: artifact
       };
     }
