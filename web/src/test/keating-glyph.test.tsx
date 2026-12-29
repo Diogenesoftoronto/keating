@@ -6,8 +6,8 @@ import { bindGlyph } from "../design-system/glyphs/runtime";
 import type { GlyphNode } from "../design-system/glyphs/types";
 import { motionAllowed } from "../design-system/motion";
 
-test("all 119 glyphs render SVGs and every animated part exists in the drawing", () => {
-  expect(GLYPH_NAMES).toHaveLength(119);
+test("all 122 glyphs render SVGs and every animated part exists in the drawing", () => {
+  expect(GLYPH_NAMES).toHaveLength(122);
   for (const name of GLYPH_NAMES) {
     const { nodes, play, hold, loop, press } = GLYPHS[name];
     const svg = renderToStaticMarkup(<KeatingGlyph name={name} />);

@@ -1,5 +1,5 @@
 import {
-	createRepoSource, FORGES, isCommitName, isForge, isGalleryCatalogue, parseRepoRef, targetOf, validateCodebaseIndex, validateCodebaseTour, validateQuestionBank,
+	createRepoSource, FORGES, galleryFolder, galleryRepo, isCommitName, isForge, isGalleryCatalogue, parseRepoRef, targetOf, validateCodebaseIndex, validateCodebaseTour, validateQuestionBank,
 	type ChangeWalkthrough, type CodebaseIndex, type ForgeKind, type GalleryCatalogue, type GalleryEntry, type LocatedRepo, type RepoChangeRequest, type RepoCommit, type RepoRef,
 } from "../../../../shared/codebase/index.js";
 import { isSameRepository, linkedFile, linkName, repositoryKey } from "./address";
@@ -119,7 +119,7 @@ async function keep(codebase: SavedCodebase, texts: BuiltCodebase["texts"] = [])
 }
 
 async function openFromGallery(entry: GalleryEntry, options: OpenOptions): Promise<SavedCodebase> {
-	const folder = `${GALLERY}/${entry.owner}/${entry.name}`;
+	const folder = `${GALLERY}/${galleryFolder(entry)}`;
 	const [index, tour, questions] = await Promise.all(["index", "tour", "questions"].map((name) => json(`${folder}/${name}.json`, options)));
 	if (!validateCodebaseIndex(index) || !validateCodebaseTour(tour) || !validateQuestionBank(questions)) throw new Error("The prepared copy is from another version of Keating.");
 	return shelved({ index, tour, questions, blobs: {}, description: entry.description, defaultBranch: entry.defaultBranch, ref: null }, "gallery");
@@ -134,7 +134,7 @@ export async function openCodebase(ref: RepoRef, options: OpenOptions = {}): Pro
 	}
 	if (!ref.subpath || ref.file === ref.subpath) {
 		const entries = (await loadCatalogue(options).catch(() => undefined))?.repositories ?? [];
-		const entry = entries.find((candidate) => isSameRepository(ref, { kind: "github", ...candidate }));
+		const entry = entries.find((candidate) => isSameRepository(ref, galleryRepo(candidate)));
 		if (entry && namesCommit(ref, { ...entry, ref: null })) {
 			const prepared = await openFromGallery(entry, options).catch((error: unknown) => {
 				options.signal?.throwIfAborted();

@@ -12,6 +12,7 @@ import { DeskProvider, type AskRequest, type CodebaseDesk, type PracticeAbout } 
 import { FileNote } from "../components/codebase/FileNote";
 import { FileTree } from "../components/codebase/FileTree";
 import { Finder } from "../components/codebase/Finder";
+import { ForgeMark } from "../components/codebase/ForgeMark";
 import { languageName, plural } from "../components/codebase/labels";
 import { FailurePage, OpeningPage } from "../components/codebase/Opening";
 import { Panes } from "../components/codebase/Panes";
@@ -161,7 +162,7 @@ function Workspace({ codebase, link, search, state }: { codebase: SavedCodebase;
 
 	const panes = view === "map" ? undefined : body();
 	return <DeskProvider value={desk}><div className="cb">
-		<AppBar back={{ label: "Codebases", to: "/code" }} title={name} subtitle={[codebase.languages[0] && languageName(codebase.languages[0]), plural(codebase.files, "file"), codebase.repo.sha.slice(0, 7), codebase.repo.subpath && `only ${codebase.repo.subpath}`].filter(Boolean).join(" · ")}>
+		<AppBar back={{ label: "Codebases", to: "/code" }} title={name} subtitle={<><ForgeMark kind={codebase.repo.kind} /> · {[codebase.languages[0] && languageName(codebase.languages[0]), plural(codebase.files, "file"), codebase.repo.sha.slice(0, 7), codebase.repo.subpath && `only ${codebase.repo.subpath}`].filter(Boolean).join(" · ")}</>}>
 			<button type="button" className="cb-find" onClick={() => setFinding(true)} aria-label="Find a file, a name or text" aria-keyshortcuts="/"><span>Find in this code</span><Kbd>/</Kbd></button>
 			<IconButton className="cb-find-small" label="Find in this code" glyph="search" onClick={() => setFinding(true)} />
 			<Button glyph="message" variant={asking.open ? "primary" : "outline"} aria-expanded={asking.open} onClick={() => setAsking((current) => ({ ...current, open: !current.open }))} data-collapse="">Ask</Button>

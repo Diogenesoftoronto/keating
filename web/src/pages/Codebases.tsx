@@ -1,11 +1,12 @@
 import { useEffect, useMemo, useState, type FormEvent } from "react";
 import { Link, useNavigate } from "@tanstack/react-router";
-import { parseRepoRef, type GalleryCatalogue, type GalleryEntry } from "../../../shared/codebase/index.js";
+import { galleryRepo, parseRepoRef, type GalleryCatalogue, type GalleryEntry } from "../../../shared/codebase/index.js";
+import { ForgeMark } from "../components/codebase/ForgeMark";
 import { ago, languageName, plural } from "../components/codebase/labels";
 import { KeatingGlyph } from "../design-system/glyphs";
 import { AppBar, Button, ButtonLink, Chip, ConfirmDialog, IconButton, Loading, Meter } from "../design-system/kit";
 import { useSeo } from "../hooks/useSeo";
-import { codeSplat, repositoryKey, repositoryName, savedSplat } from "../keating/codebase/address";
+import { codeSplat, repositoryKey, repositoryName, repositorySplat, savedSplat } from "../keating/codebase/address";
 import { loadCatalogue } from "../keating/codebase/library";
 import type { CodebaseProgress } from "../keating/codebase/progress";
 import { deleteCodebase, listCodebases, listProgress, type ShelfEntry } from "../keating/codebase/store";
@@ -46,7 +47,7 @@ function Shelf({ entries, progress, forget }: { entries: ShelfEntry[]; progress:
 				<Link to="/code/$" params={{ _splat: savedSplat(entry) }}>
 					<b>{name}</b>{entry.repo.subpath && <small>{entry.repo.subpath}</small>}
 					<Meter label={`Tour of ${name}`} value={read} max={Math.max(1, entry.stops)} />
-					<span>{read} of {plural(entry.stops, "stop")}{due > 0 && ` · ${due} due`}</span><small>Opened {ago(entry.openedAt)}</small>
+					<span>{read} of {plural(entry.stops, "stop")}{due > 0 && ` · ${due} due`}</span><small><ForgeMark kind={entry.repo.kind} /> · Opened {ago(entry.openedAt)}</small>
 				</Link>
 				<IconButton size="sm" glyph="trash" label={`Remove ${name} from this device`} onClick={() => forget(entry)} />
 			</li>;
@@ -58,9 +59,9 @@ function Entry({ entry, progress }: { entry: GalleryEntry; progress?: CodebasePr
 	const { read, answered, right } = done(progress, entry.stops);
 	const total = entry.languages.reduce((sum, share) => sum + share.lines, 0) || 1;
 	const started = read > 0 || answered > 0;
-	const name = `${entry.owner}/${entry.name}`;
+	const repo = galleryRepo(entry);
 	return <li className="cb-entry" data-started={started || undefined}>
-		<div className="cb-entry-name"><h3><Link to="/code/$" params={{ _splat: name }}><span>{entry.owner}/</span>{entry.name}</Link></h3><small>{entry.license}</small></div>
+		<div className="cb-entry-name"><h3><Link to="/code/$" params={{ _splat: repositorySplat(repo) }}>{entry.owner && <span>{entry.owner}/</span>}{entry.name}</Link></h3><small><ForgeMark kind={repo.kind} /> · {entry.license}</small></div>
 		<div className="cb-entry-why"><p>{entry.reason}</p><ul aria-label="What it teaches">{entry.teaches.map((topic) => <li key={topic}>{topic}</li>)}</ul></div>
 		<div className="cb-entry-size">
 			{entry.languages.length > 1 && <div className="cb-shares" role="img" aria-label={entry.languages.map((share) => `${languageName(share.language)} ${Math.round(share.lines / total * 100)}%`).join(", ")}>{entry.languages.map((share, index) => <i key={share.language} data-n={index} style={{ flexGrow: share.lines / total }} />)}</div>}
@@ -99,7 +100,7 @@ export function Codebases() {
 			{shelf.length > 0 && <Shelf entries={shelf} progress={progress} forget={setForgetting} />}
 			<section aria-labelledby="cb-list" className="cb-list"><header><h2 id="cb-list">Worth reading</h2><p>Public repositories Keating has already read. They open at once.</p>
 				{languages.length > 1 && <div role="group" aria-label="Main language">{languages.map(([id, count]) => <Chip as="button" key={id} selected={language === id} count={count} onClick={() => setLanguage(language === id ? undefined : id)}>{languageName(id)}</Chip>)}</div>}</header>
-				{catalogue ? <ul>{shown.map((entry) => <Entry key={`${entry.owner}/${entry.name}`} entry={entry} progress={progress.get(repositoryKey(entry))} />)}</ul>
+				{catalogue ? <ul>{shown.map((entry) => <Entry key={repositoryKey(entry)} entry={entry} progress={progress.get(repositoryKey(entry))} />)}</ul>
 					: missing ? <p className="cb-problem">The reading list could not be loaded. Opening a repository by its link still works.</p> : <Loading label="Fetching the list" />}
 			</section>
 		</main>
