@@ -100,6 +100,21 @@ describe("OpenTUI host controller", () => {
     expect(parsed).toEqual({ content: "Visible", documents: [] });
   });
 
+  test("lets go of the tutor, who may still be talking when the learner leaves", () => {
+    const listeners = new Set<(event: unknown) => void>();
+    const entries: TranscriptEntry[] = [];
+    const { controller } = harness(undefined, {
+      onEvent(next: (event: unknown) => void) { listeners.add(next); return () => { listeners.delete(next); }; },
+    }, { appendEntry(entry) { entries.push(entry); } });
+    const say = (content: string) => listeners.forEach((listener) => listener({ type: "message_end", message: { role: "assistant", content, timestamp: 1 } }));
+    say("Heard once.");
+    const detach = controller.attach();
+    say("Heard twice.");
+    detach();
+    say("Heard once again.");
+    expect(entries.map(({ body }) => body)).toEqual(["Heard once.", "Heard twice.", "Heard twice.", "Heard once again."]);
+  });
+
   test("answers RPC dialogs instead of cancelling Pi extension UI", async () => {
     const h = harness();
     h.emit({ type: "extension_ui_request", id: "s", method: "select", title: "Pick", options: ["a", "b"] });

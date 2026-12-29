@@ -124,7 +124,7 @@ export interface HostControllerOptions {
 }
 
 export interface HostClientLike {
-  onEvent(listener: (event: unknown) => void): unknown;
+  onEvent(listener: (event: unknown) => void): (() => void) | void;
   getMessages?(): Promise<unknown[]>;
   respondToExtensionUI?(response: { type: "extension_ui_response"; id: string; value?: string; confirmed?: boolean; cancelled?: true; reason?: string }): Promise<void>;
   getState?(): Promise<unknown>;
@@ -254,8 +254,10 @@ export class HostController {
     return this.currentSessionPath;
   }
 
-  attach(): void {
-    this.client.onEvent((event) => this.handleEvent(event));
+  /** Listen to the tutor. The returned function stops that: the tutor may still be talking when the learner leaves. */
+  attach(): () => void {
+    const detach = this.client.onEvent((event) => this.handleEvent(event)) ?? undefined;
+    return () => detach?.();
   }
 
   async initialize(): Promise<void> {

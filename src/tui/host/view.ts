@@ -291,8 +291,6 @@ export function createHostView(deps: HostViewDeps): HostView {
   const paintTranscript = () => {
     if (repaint !== null) clearTimeout(repaint);
     repaint = null;
-    // The tutor may still be talking while the terminal is being put back.
-    if (renderer.isDestroyed) return;
     const wasAtHome = home.visible;
     transcript.reconcile(state.entries, state.streaming, layout.columns);
     refreshSidebarActivity();
