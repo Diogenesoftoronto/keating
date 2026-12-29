@@ -174,6 +174,11 @@ export interface StoryPulse {
   modules: number[][];
   /** For each file of the index, by position; null when the record does not reach it. */
   files: Array<StoryFilePulse | null>;
+  /**
+   * The first step for which `modules` and `files` can speak, when the changed files are known only for the latest
+   * part of the record. What came before is counted in `all` alone. Absent when they are known from the beginning.
+   */
+  filesFrom?: number;
 }
 
 export const STORY_TRENDS = ["new", "busy", "mending", "settling", "settled"] as const;
@@ -333,12 +338,24 @@ export interface HistorySession {
   url: string | null;
 }
 
+/** When one account committed, counted by the source for commits it does not list one by one. */
+export interface HistoryActivity {
+  /** Account name. */
+  handle: string;
+  /** Weeks with commits, oldest first: the first day of the week as YYYY-MM-DD, and how many. */
+  weeks: Array<[start: string, commits: number]>;
+}
+
 /** Everything that was read about how a repository came to be. */
 export interface RepositoryHistory {
-  /** Newest first. */
+  /** Newest first, with none left out between the first and the last of them. */
   commits: HistoryCommit[];
   /** Every commit back to the first is in `commits`. */
   complete: boolean;
+  /** The very first commits, newest first, when the ones between them and `commits` were not read. */
+  beginnings?: HistoryCommit[];
+  /** How the work was spread over the whole life of the repository, when `commits` does not reach back to its beginning. */
+  activity?: HistoryActivity[];
   discussions: HistoryDiscussion[];
   releases: HistoryRelease[];
   sessions: HistorySession[];
