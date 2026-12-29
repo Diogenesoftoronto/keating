@@ -337,6 +337,11 @@ dl.cb-key > div { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0,
   .cb-find { display: none; }
   .cb-find-small { display: inline-grid; }
 }
+@media (max-width: 32rem) {
+  /* The actions leave no room for the words of the way back; its arrow stays, and the words for a screen reader. */
+  .cb-top > .k-button { gap: 0; }
+  .cb-top > .k-button > span:not(:has(svg)) { position: absolute; clip-path: inset(50%); }
+}
 @media (max-width: 760px) {
   .cb-work[data-asking] { grid-template-columns: minmax(0, 1fr); }
   .cb-panes[data-margin], .cb-panes[data-view=practice][data-margin] { grid-template-columns: minmax(0, 1fr); grid-template-rows: 42dvh minmax(0, 1fr); }

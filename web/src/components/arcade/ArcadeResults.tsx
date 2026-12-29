@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useLayoutEffect, useRef, useState } from "react";
 import { Link } from "@tanstack/react-router";
 import { KeatingGlyph } from "../../design-system/glyphs";
 import { SKILL_LABELS, gameInfo } from "../../keating/arcade/catalog";
@@ -7,6 +7,7 @@ import { GAP } from "../../keating/arcade/marks";
 import type { ArcadePick } from "../../keating/arcade/recommend";
 import { missCards, missDraft, missesDraft } from "../../keating/arcade/record";
 import { runRank, summaryAnswers, summaryMisses, type GameCheck, type GameSummary } from "../../keating/arcade/session";
+import { breakable } from "../lesson/InlineCode";
 import { GameText, GapText } from "./ArcadeText";
 
 /** What became of the session once it was over. */
@@ -27,19 +28,23 @@ interface Props {
   onAgain(): void;
   onNext(): void;
   onArcade(): void;
-  onDraft(draft: string): void;
+  /** Hands words to the tutor, with the place they are about when it is a single one. */
+  onDraft(draft: string, source?: GameSource): void;
   /** Shows the words in the chat behind the arcade. Absent when there is no chat to show. */
   onSource?: (source: GameSource) => void;
+  /** Shows the lines of a file behind the arcade. Absent on a page that cannot. */
+  onLines?: (source: GameSource) => void;
   /** Saves the misses as flashcards and returns the deck's title. */
   onCards(): Promise<string>;
 }
 
 const minutes = (ms: number) => { const seconds = Math.round(ms / 1000); return seconds < 60 ? `${seconds} s` : `${Math.floor(seconds / 60)} min ${String(seconds % 60).padStart(2, "0")} s`; };
 
-export function ArcadeResults({ summary, content, best, recorded, next, onAgain, onNext, onArcade, onDraft, onSource, onCards }: Props) {
+export function ArcadeResults({ summary, content, best, recorded, next, onAgain, onNext, onArcade, onDraft, onSource, onLines, onCards }: Props) {
   const heading = useRef<HTMLHeadingElement>(null);
   const [cards, setCards] = useState<{ state: "offer" | "saving" | "failed" } | { state: "saved"; title: string }>({ state: "offer" });
-  useEffect(() => { heading.current?.focus({ preventScroll: true }); }, []);
+  // With the board gone in the same moment, so the focus is never on nothing.
+  useLayoutEffect(() => { heading.current?.focus({ preventScroll: true }); }, []);
   const info = gameInfo(summary.game), rank = runRank(summary);
   const misses = summaryMisses(summary), answers = summaryAnswers(summary), right = summary.checks.filter(check => check.credit >= 1);
   const review = missesDraft(summary, info.name), newCards = missCards(summary, content).length;
@@ -74,7 +79,7 @@ export function ArcadeResults({ summary, content, best, recorded, next, onAgain,
     </header>
 
     <div className="arc-row">
-      {review && <button type="button" className="arc-key" data-primary onClick={() => onDraft(review)}>{misses.length === 1 ? "Ask Keating about the miss" : "Go over the misses with Keating"}</button>}
+      {review && <button type="button" className="arc-key" data-primary onClick={() => onDraft(review, misses.length === 1 ? misses[0].source : undefined)}>{misses.length === 1 ? "Ask Keating about the miss" : "Go over the misses with Keating"}</button>}
       <button type="button" className="arc-key" data-primary={!review || undefined} onClick={onAgain}>Play again</button>
       {/* It stays, with the focus on it, once the cards are saved. */}
       {newCards > 0 && <button type="button" className="arc-key" aria-disabled={cardsHeld || undefined} onClick={() => { if (!cardsHeld) void save(); }}>
@@ -90,7 +95,7 @@ export function ArcadeResults({ summary, content, best, recorded, next, onAgain,
 
     {misses.length > 0 && <section aria-label="What you missed">
       <h3 className="arc-section">What you missed</h3>
-      <ol className="arc-checks">{misses.map(check => <Miss key={check.itemId} check={check} onDraft={() => onDraft(missDraft(check, info.name))} onSource={onSource} />)}</ol>
+      <ol className="arc-checks">{misses.map(check => <Miss key={check.itemId} check={check} onDraft={() => onDraft(missDraft(check, info.name), check.source)} onSource={onSource} onLines={onLines} />)}</ol>
     </section>}
     {right.length > 0 && <details className="arc-held" open={misses.length === 0}>
       <summary>Right first time <span>{right.length}</span></summary>
@@ -110,14 +115,14 @@ const rewardWords = ({ cogs, sparks }: { cogs: number; sparks: number }) =>
 const Asked = ({ check }: { check: GameCheck }) => check.prompt.includes(GAP)
   ? <GapText text={check.prompt} hole={<span className="arc-blank"><span className="arc-sr">blank</span></span>} /> : <GameText text={check.prompt} />;
 
-function Miss({ check, onDraft, onSource }: { check: GameCheck; onDraft(): void; onSource?: (source: GameSource) => void }) {
+function Miss({ check, onDraft, onSource, onLines }: { check: GameCheck; onDraft(): void } & Pick<Props, "onSource" | "onLines">) {
   const { source } = check, place = source?.path ? gameSourceLabel(source) : null;
   return <li>
     <p className="arc-asked"><span className="arc-skill">{SKILL_LABELS[check.skill]}</span><Asked check={check} /></p>
     <p className="arc-picked">{check.picked === null ? "No answer in time" : <><b>You:</b> <GameText text={check.picked} format={check.format} /></>}</p>
     <p className="arc-right"><b>Answer:</b> <GameText text={check.right} format={check.format} /></p>
     <div className="arc-row">
-      {place && <code className="arc-place">{place}</code>}
+      {place && (onLines ? <button type="button" className="arc-link" onClick={() => onLines(source!)} data-glyph-host><KeatingGlyph name="code" size={13} /><span>{breakable(place)}</span></button> : <code className="arc-place">{breakable(place)}</code>)}
       {source?.quote && onSource && <button type="button" className="arc-link" onClick={() => onSource(source)} data-glyph-host><KeatingGlyph name="quote" size={13} />Show it in the chat</button>}
       <button type="button" className="arc-link" onClick={onDraft} data-glyph-host><KeatingGlyph name="message" size={13} />Ask Keating why</button>
     </div>

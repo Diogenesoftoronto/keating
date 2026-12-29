@@ -1,5 +1,5 @@
 import type { RecessQuestion, RecessQuestionKind } from "../../components/recess/types";
-import type { FlashcardDeck } from "../flashcard-types";
+import { isPlainText, type Flashcard, type FlashcardDeck } from "../flashcard-types";
 import type { HabitLesson } from "../habits/lesson";
 import { analyzeRecessLesson, recessPlainText } from "../habits/recess-lesson";
 import { codeFaults } from "./code-faults";
@@ -93,12 +93,14 @@ export function gameContentFromLesson(lesson: HabitLesson, options: { questions?
 }
 
 const CARD_CUE_MAX = 160, CARD_ANSWER_MAX = 90, DECK_CARDS = 24;
-const plainCard = (text: string) => !/<[a-z!/][^>]*>/i.test(text);
+/** Boards show Markdown, so a card with HTML in it, or an imported one whose own marks would be read as formatting, stays in its deck. */
+const showsAsWritten = (card: Flashcard) => [card.front, card.back].every(text =>
+  !/<[a-z!/][^>]*>/i.test(text) && !(isPlainText(card) && /[*_`~$]|^\s*(?:[#>+-]|\d+[.)])\s/m.test(text)));
 
 /** Cards that are due, soonest first, then the rest. A card too long to read on a playing card is left to the deck's own review. */
 export function gameContentFromDeck(deck: FlashcardDeck, now: number): GameContent | null {
   const pairs = [...deck.cards]
-    .filter(card => card.front.trim() && card.back.trim() && plainCard(card.front) && plainCard(card.back)
+    .filter(card => card.front.trim() && card.back.trim() && showsAsWritten(card)
       && card.front.length <= CARD_CUE_MAX && card.back.length <= CARD_ANSWER_MAX)
     .sort((a, b) => Number(a.srs.dueAt > now) - Number(b.srs.dueAt > now) || a.srs.dueAt - b.srs.dueAt)
     .slice(0, DECK_CARDS)

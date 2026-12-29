@@ -79,11 +79,15 @@ export function ArcadeStage({ game, content, seed, level, timed, onTimed, calm, 
   useEffect(() => {
     if (phase !== "play" && phase !== "count") return;
     const hidden = () => { if (document.hidden) pause(); };
+    // Something opened over the arcade, or the learner went on to the rest of the page.
+    const elsewhere = (event: FocusEvent) => { if (!(event.target as Element).closest?.(".arcade")) pause(); };
     window.addEventListener("blur", pause);
     document.addEventListener("visibilitychange", hidden);
+    document.addEventListener("focusin", elsewhere);
     return () => {
       window.removeEventListener("blur", pause);
       document.removeEventListener("visibilitychange", hidden);
+      document.removeEventListener("focusin", elsewhere);
     };
   }, [phase, pause]);
 
@@ -112,7 +116,7 @@ export function ArcadeStage({ game, content, seed, level, timed, onTimed, calm, 
   return <section ref={stage} className="arc-stage" data-game={game} data-phase={phase} tabIndex={-1} aria-label={info.name}>
     <Hud game={game} name={info.name} hud={hud}>
       <button type="button" className="arc-icon" aria-label="Pause" disabled={phase !== "play" && phase !== "count"} onClick={pause} data-glyph-host><KeatingGlyph name="pause" size={16} /></button>
-      {onFill && <button type="button" className="arc-icon" aria-label={filled ? "Back into the chat" : "Fill the window"} aria-pressed={filled} onClick={onFill} data-glyph-host><KeatingGlyph name={filled ? "collapse" : "expand"} size={16} /></button>}
+      {onFill && <button type="button" className="arc-icon" aria-label={filled ? "Back to the page" : "Fill the window"} aria-pressed={filled} onClick={onFill} data-glyph-host><KeatingGlyph name={filled ? "collapse" : "expand"} size={16} /></button>}
     </Hud>
     <div className="arc-field">
       <div ref={board} className="arc-board" inert={!running} data-covered={!running || undefined}>

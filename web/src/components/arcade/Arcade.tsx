@@ -6,7 +6,7 @@ import { useMediaQuery } from "../../hooks/use-media-query";
 import { useKeatingUiSettings } from "../../hooks/use-ui-settings";
 import { bookmothReady } from "../../keating/arcade/bookmoth";
 import { gameFit, type PlayableId } from "../../keating/arcade/catalog";
-import { mergeGameContent, registeredGameContent, type GameContent, type GameSource } from "../../keating/arcade/content";
+import { gameSourceLabel, mergeGameContent, registeredGameContent, type GameContent, type GameSource } from "../../keating/arcade/content";
 import { ARCADE_DEMOS } from "../../keating/arcade/demo-content";
 import { dueCardCount, gameContentFromDeck, gameContentFromLesson } from "../../keating/arcade/lesson-content";
 import { keepClock, openingLevel, readArcadeMemory, readClock, rememberGame } from "../../keating/arcade/memory";
@@ -34,23 +34,32 @@ type Screen =
   | { at: "results"; run: Run; summary: GameSummary; best: { best: number; beaten: boolean } };
 
 interface Props {
-  lesson: HabitLesson;
+  /** The chat it is opened from. */
+  lesson?: HabitLesson;
+  /** The lesson of a page that has one of its own. */
+  content?: GameContent | null;
   sessionId?: string;
   mode: HabitsMode;
-  /** The chat thread the arcade opens over. */
+  /** What the arcade opens over: the chat thread, or an element marked `data-arcade-host`. */
   host: HTMLElement | null;
-  onDraft(draft: string): void;
-  /** Recess has its own way into the chat. */
-  onRecess(): void;
+  /** Names the view it covers, on a page with several. */
+  page?: string;
+  /** Puts words to the tutor. A miss from a repository brings the lines that settle it. */
+  onDraft(draft: string, source?: GameSource): void;
+  /** Recess has its own way into the chat. A page with no chat leaves it out, and what Keating does in a chat with it. */
+  onRecess?(): void;
+  /** Shows the lines of a file, on a page that can. */
+  onOpen?(source: GameSource): void;
   onClose(): void;
 }
 
 const NOT_SAVED: Recorded = { written: null, failed: false, reward: null };
 /** Decks with cards due that the arcade offers to play on. */
 const DUE_DECKS = 3;
+const NO_CHAT: HabitLesson = [];
 
-/** One place for every game: pick one, play it over the chat, and take what was missed back to the lesson. */
-export default function Arcade({ lesson, sessionId, mode, host, onDraft, onRecess, onClose }: Props) {
+/** One place for every game: pick one, play it over the lesson, and take what was missed back to it. */
+export default function Arcade({ lesson = NO_CHAT, content = null, sessionId, mode, host, page, onDraft, onRecess, onOpen, onClose }: Props) {
   const [ui] = useKeatingUiSettings();
   const motionAllowed = useMotionAllowed();
   const calm = !ui.visualEffects || !motionAllowed;
@@ -62,7 +71,7 @@ export default function Arcade({ lesson, sessionId, mode, host, onDraft, onReces
   const [filled, setFilled] = useState(false);
   const [decks, setDecks] = useState<readonly FlashcardDeck[]>([]);
   const [recorded, setRecorded] = useState<Recorded>(NOT_SAVED);
-  /** The arcade has stepped aside to show the chat; null when it has not, otherwise what to say there. */
+  /** The arcade has stepped aside to show what is behind it; null when it has not, otherwise what to say there. */
   const [aside, setAside] = useState<string | null>(null);
   const back = useRef<HTMLButtonElement>(null);
 
@@ -96,15 +105,27 @@ export default function Arcade({ lesson, sessionId, mode, host, onDraft, onReces
     onClose();
     if (opener instanceof HTMLElement && opener !== document.body && opener.isConnected) opener.focus({ preventScroll: true });
   }
-  useEffect(() => { if (aside !== null) back.current?.focus({ preventScroll: true }); }, [aside]);
+  // Coming back returns the focus to the link that was followed.
+  const followed = useRef<Element | null>(null);
+  useEffect(() => {
+    if (aside !== null) { back.current?.focus({ preventScroll: true }); return; }
+    if (followed.current instanceof HTMLElement) followed.current.focus();
+    followed.current = null;
+  }, [aside]);
+  // The browser's own Back changes the page underneath, so the arcade makes way, unless it already stands aside.
+  const under = useRef(page);
+  useEffect(() => {
+    if (page !== under.current && aside === null) close();
+    under.current = page;
+  }, [page, aside]);
 
   // ── what there is to play on ──
   const lessonKey = useMemo(() => JSON.stringify(lessonForPrompt(lesson)), [lesson]);
   const stable = useMemo(() => lesson, [lessonKey]);
   const chat = useMemo(() => {
-    const [first, ...rest] = [gameContentFromLesson(stable), ...registeredGameContent({ sessionId, lesson: stable })].filter(content => content !== null);
+    const [first, ...rest] = [content, gameContentFromLesson(stable), ...registeredGameContent({ sessionId, lesson: stable })].filter(found => found !== null);
     return first ? mergeGameContent(first, ...rest) : null;
-  }, [stable, sessionId]);
+  }, [content, stable, sessionId]);
   const recess = useMemo(() => recessReadinessRules(stable).level === "ready", [stable]);
   useEffect(() => {
     let active = true;
@@ -130,7 +151,7 @@ export default function Arcade({ lesson, sessionId, mode, host, onDraft, onReces
 
   // ── playing ──
   function launch(game: PlayableId, content: GameContent | null, again = false) {
-    if (game === "recess") { uncover(); onRecess(); return; }
+    if (game === "recess") { uncover(); onRecess?.(); return; }
     if (!content || !gameFit(game, content).ready) return;
     setRecorded(NOT_SAVED);
     setScreen({ at: "game", run: { id: crypto.randomUUID(), game, content, seed: freshSeed(), level: openingLevel(readArcadeMemory(scope), game), again, scope } });
@@ -154,13 +175,17 @@ export default function Arcade({ lesson, sessionId, mode, host, onDraft, onReces
     else setScreen({ at: "hub" });
   }
 
-  function draft(text: string) { setFilled(false); uncover(); onDraft(text); }
+  function draft(text: string, source?: GameSource) { setFilled(false); uncover(); onDraft(text, source); }
+  function standAside(say: string) { followed.current = document.activeElement; setFilled(false); setAside(say); }
   function showSource(source: GameSource) {
     if (!host || !source.quote) return;
-    setFilled(false);
-    setAside("Looking for that part of the chat…");
+    standAside("Looking for that part of the chat…");
     // Once the arcade is out of the way, so the scroll lands where the learner can see it.
     requestAnimationFrame(() => setAside(citeInChat(host, source.quote!, calm) ? "This is where Keating taught it." : "That part of the chat isn’t loaded any more."));
+  }
+  function showLines(source: GameSource) {
+    standAside(`${gameSourceLabel(source)} settles it.`);
+    onOpen?.(source);
   }
   async function saveCards(run: Run, summary: GameSummary): Promise<string> {
     const deck = await saveMissCards(keatingStorage, missCards(summary, run.content), summary.topic, { now: Date.now(), sessionId });
@@ -183,8 +208,8 @@ export default function Arcade({ lesson, sessionId, mode, host, onDraft, onReces
     return () => window.removeEventListener("keydown", onKey, true);
   });
   // The list takes the focus when it opens, so Escape and Tab start from the arcade.
-  const page = useRef<HTMLDivElement>(null);
-  useEffect(() => { if (screen.at === "hub") page.current?.focus({ preventScroll: true }); }, [screen.at]);
+  const front = useRef<HTMLDivElement>(null);
+  useEffect(() => { if (screen.at === "hub") front.current?.focus({ preventScroll: true }); }, [screen.at]);
 
   if (!host) return null;
   return createPortal(<>
@@ -192,14 +217,14 @@ export default function Arcade({ lesson, sessionId, mode, host, onDraft, onReces
       <p role="status">{aside}</p>
       <button ref={back} type="button" className="arc-key" data-primary onClick={() => setAside(null)}>Back to the results</button>
     </div>}
-    <div ref={page} className="arc-page" role={filled ? "dialog" : "region"} aria-modal={filled || undefined} aria-label="Arcade" tabIndex={-1} hidden={aside !== null}>
-      {screen.at === "hub" ? <ArcadeHub feeds={feeds} feed={feed} onFeed={setChosen} pick={pick} memory={memory} dueCount={dueCardCount(decks, now)}
+    <div ref={front} className="arc-page" role={filled ? "dialog" : "region"} aria-modal={filled || undefined} aria-label="Arcade" tabIndex={-1} hidden={aside !== null}>
+      {screen.at === "hub" ? <ArcadeHub inChat={Boolean(onRecess)} feeds={feeds} feed={feed} onFeed={setChosen} pick={pick} memory={memory} dueCount={dueCardCount(decks, now)}
         onPlay={(game, from) => launch(game, from ? contentOf(from) : feed.content)} onDraft={draft} onClose={close} />
         : screen.at === "game" ? <ArcadeStage key={screen.run.id} {...screen.run} timed={timed} onTimed={on => { setTimed(on); keepClock(on); }} calm={calm}
           filled={filled} onFill={roomy || filled ? () => setFilled(on => !on) : undefined} onEnd={summary => void settle(screen.run, summary)} onLeave={summary => leave(screen.run, summary)} />
         : <ArcadeResults key={screen.run.id} summary={screen.summary} content={screen.run.content} best={screen.best} recorded={recorded} next={pick}
           onAgain={() => launch(screen.run.game, screen.run.content, true)} onNext={() => { if (pick) launch(pick.game, contentOf(pick.feed)); }}
-          onArcade={() => setScreen({ at: "hub" })} onDraft={draft} onSource={screen.run.content.origin === "chat" ? showSource : undefined} onCards={() => saveCards(screen.run, screen.summary)} />}
+          onArcade={() => setScreen({ at: "hub" })} onDraft={(text, source) => draft(text, screen.run.content.origin === "repository" ? source : undefined)} onSource={screen.run.content.origin === "chat" ? showSource : undefined} onLines={onOpen && screen.run.content.origin === "repository" ? showLines : undefined} onCards={() => saveCards(screen.run, screen.summary)} />}
     </div>
   </>, root);
 }
