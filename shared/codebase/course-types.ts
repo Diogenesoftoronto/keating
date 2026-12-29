@@ -190,8 +190,8 @@ export interface CourseChange {
   from: string | null;
   to: string;
   title: string;
-  /** Files to choose from: those the change touched, and others it might have. */
-  files: Array<{ path: string; touched: boolean }>;
+  /** Files to choose from: those the change touched, and others it might have. `about` says what one is for, "" when nothing in it does. */
+  files: Array<{ path: string; about: string; touched: boolean }>;
 }
 
 export interface ChangeActivity extends ActivityBase {

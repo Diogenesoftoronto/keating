@@ -24,7 +24,7 @@ const LETTERS = "abcdefgh";
 
 const idOf = (kind: string, ...parts: Array<string | number>) => `${kind}-${shortHash(parts.join("\0")).slice(0, 12)}`;
 const chance = ({ seed }: Maker, id: string) => seededRandom(`${seed}\0${id}`);
-const code = (text: string) => `\`${text.replace(/`/g, "")}\``;
+export const code = (text: string) => `\`${text.replace(/`/g, "")}\``;
 export const quoted = (text: string) => `“${text.replace(/[“”]/g, '"')}”`;
 export const nameOf = ({ symbol }: Site) => symbol.parent ? `${symbol.parent}.${symbol.name}` : symbol.name;
 const keyOf = (maker: Maker, site: Site) => `${maker.code.files[site.file]!.path}\0${nameOf(site)}`;
@@ -44,6 +44,8 @@ export const docOf = ({ doc }: Site["symbol"]) => doc && doc.length >= 12 && !/^
 const saying = (site: Site) => { const doc = docOf(site.symbol); return doc ? ` Its comment says: ${quoted(sentence(doc))}` : ""; };
 /** The folder a learner sees named; the index calls the top one ".". */
 export const folder = (path: string) => path === "." ? "the top folder" : path;
+/** A folder or file inside a sentence. */
+export const folderCode = (path: string) => path === "." ? folder(path) : code(path);
 
 const sentence = (text: string) => /[.!?…]$/.test(text) ? text : `${text}.`;
 const words = (name: string) => name.replace(/([a-z\d])([A-Z])/g, "$1 $2").replace(/([A-Z]+)([A-Z][a-z])/g, "$1 $2").toLowerCase().split(/[^a-z\d]+/).filter((word) => word.length > 2);
@@ -130,10 +132,10 @@ function traceStep(maker: Maker, { site, call }: Chain["hops"][number], next: Si
   const citation = reader.cite(site.file, from, to);
   const others = shown && otherNames(maker, site, call, shown.text, random);
   if (!shown || !citation || !others || others.length < 2) return null;
-  const choices = options(shuffled([call.name, ...others], random));
+  const choices = codeOptions(shuffled([call.name, ...others], random));
   const made = next.symbol.parent === call.name || !isFunction(call.target.symbol);
   return {
-    symbol: nameOf(site), line: call.line, choices, citation, code: { ...shown, text: hide(shown.text, call.name) }, answer: choices.find(({ label }) => label === call.name)!.id,
+    symbol: nameOf(site), line: call.line, choices, citation, code: { ...shown, text: hide(shown.text, call.name) }, answer: choices.find(({ label }) => label === code(call.name))!.id,
     explanation: `${code(nameOf(site))} ${made ? "makes a" : "calls"} ${code(call.name)} on line ${call.line}. ${next.file === site.file ? "It is in the same file" : `It is in ${code(pathOf(maker, next.file))}`}.${saying(next)}`,
   };
 }
@@ -177,10 +179,10 @@ export function missingCall(maker: Maker, site: Site): QuestionActivity | null {
     const shown = to - from < 4 ? null : reader.excerpt(site.file, from, to);
     const others = shown && otherNames(maker, site, call, shown.text, random);
     if (!shown || !others || others.length < 3) continue;
-    const choices = options(shuffled([call.name, ...others], random));
+    const choices = codeOptions(shuffled([call.name, ...others], random));
     const target = entered(maker, call) ?? call.target;
     return question(maker, id, { kind: "trace", difficulty: "medium", module: moduleOf(maker, site.file), code: { ...shown, text: hide(shown.text, call.name) } }, {
-      kind: "multiple_choice", level: "application", choices, correctAnswer: choices.find(({ label }) => label === call.name)!.id,
+      kind: "multiple_choice", level: "application", choices, correctAnswer: choices.find(({ label }) => label === code(call.name))!.id,
       prompt: `This is ${from === site.symbol.line && to === site.symbol.endLine ? "" : "part of "}${code(nameOf(site))} in ${code(pathOf(maker, site.file))}. What does it call where the name is missing?`,
       explanation: `It calls ${code(call.name)} on line ${call.line}.${saying(target)}`,
     }, [reader.cite(site.file, call.line, call.line)]);
@@ -434,6 +436,8 @@ function question(maker: Maker, id: string, about: Pick<CodebaseQuestion, "kind"
 }
 
 function options(labels: readonly string[]): Array<{ id: string; label: string }> { return labels.map((label, at) => ({ id: LETTERS[at]!, label })); }
+/** Names or paths to choose from. */
+const codeOptions = (names: readonly string[]) => options(names.map(code));
 
 /** What a declaration's comment says of it, with its own name taken out. Null when there is none, or it gives the name away. */
 export function description({ symbol }: Site): string | null {
@@ -455,8 +459,8 @@ export function matchNames(maker: Maker, sites: readonly Site[], topic: string):
   });
   const asked = items.slice(0, 4);
   if (asked.length < 3) return null;
-  const choices = options(shuffled(items.slice(0, asked.length + 1).map(({ site }) => site.symbol.name), random));
-  const matches = asked.map(({ site }) => choices.find(({ label }) => label === site.symbol.name)!.id);
+  const choices = codeOptions(shuffled(items.slice(0, asked.length + 1).map(({ site }) => site.symbol.name), random));
+  const matches = asked.map(({ site }) => choices.find(({ label }) => label === code(site.symbol.name))!.id);
   return question(maker, id, { kind: "structure", difficulty: "medium", module: moduleOf(maker, asked[0]!.site.file) }, {
     kind: "matching", level: "comprehension", prompt: `These comments are written above functions and types in ${topic}. Which name belongs to which?`,
     items: asked.map(({ text }) => text), choices, correctMatches: matches, correctAnswer: asked.map(({ text }, at) => `${text}:${matches[at]}`).join("; "),
@@ -479,8 +483,8 @@ function whichIsWhich(maker: Maker, all: readonly Row[], what: "folder" | "file"
   const id = idOf(`${what}s`, ...rows.map(({ path }) => path));
   const random = chance(maker, id);
   const asked = shuffled(rows, random).slice(0, 4);
-  const choices = options(shuffled(rows.map(({ path }) => folder(path)), random));
-  const matches = asked.map(({ path }) => choices.find(({ label }) => label === folder(path))!.id);
+  const choices = options(shuffled(rows.map(({ path }) => folderCode(path)), random));
+  const matches = asked.map(({ path }) => choices.find(({ label }) => label === folderCode(path))!.id);
   return question(maker, id, { kind: "structure", difficulty: "easy", module: what === "folder" ? asked[0]!.path : moduleOf(maker, maker.code.file(asked[0]!.path)!) }, {
     kind: "matching", level: "comprehension", prompt: `Which ${what} is which? Match each one with what it holds.`,
     items: asked.map(({ text }) => text), choices, correctMatches: matches, correctAnswer: asked.map(({ text }, at) => `${text}:${matches[at]}`).join("; "),
@@ -533,14 +537,13 @@ export function whereIs(maker: Maker, site: Site): QuestionActivity | null {
     .sort((a, b) => Number(users.has(b)) - Number(users.has(a)) || files[b]!.rank - files[a]!.rank || a - b).slice(0, 8);
   const picked = shuffled(others, random).slice(0, 3);
   if (picked.length < 2) return null;
-  const labels = [site.file, ...picked].map((at) => files[at]!.path).sort(compareText);
-  const choices = options(labels);
+  const choices = codeOptions([site.file, ...picked].map((at) => files[at]!.path).sort(compareText));
   /** Words a path shares with what is wanted. Easy means that the paths alone lead there, hard that they lead elsewhere. */
   const wanted = words(`${told ? "" : nameOf(site)} ${site.symbol.doc ?? ""}`).map((word) => word.slice(0, 5));
   const hints = ({ path }: { path: string }) => new Set(words(path).map((word) => word.slice(0, 5)).filter((word) => wanted.includes(word))).size;
   const lead = hints(file) - Math.max(...picked.map((at) => hints(files[at]!)));
   return question(maker, id, { kind: "locate", difficulty: lead > 0 ? "easy" : lead === 0 ? "medium" : "hard", module: moduleOf(maker, site.file) }, {
-    kind: "multiple_choice", level: "recall", choices, correctAnswer: choices.find(({ label }) => label === file.path)!.id,
+    kind: "multiple_choice", level: "recall", choices, correctAnswer: choices.find(({ label }) => label === code(file.path))!.id,
     prompt: told ? `You need the code behind this comment: ${quoted(told)} Which file do you open?` : `You want to change ${isFunction(site.symbol) ? `how ${code(nameOf(site))} works` : code(nameOf(site))}. Which file do you open?`,
     explanation: `${code(nameOf(site))} is defined in ${code(file.path)}, on line ${site.symbol.line}.`,
   }, [reader.citeSite(site)]);
@@ -560,7 +563,7 @@ export function whoCalls(maker: Maker, site: Site, scope: readonly number[]): Qu
   const random = chance(maker, id);
   const [right] = shuffled(callers.filter(({ caller }) => caller.symbol.name !== name), random);
   if (!right) return null;
-  const label = (one: Site) => `${nameOf(one)} in ${baseName(pathOf(maker, one.file))}`;
+  const label = (one: Site) => `${code(nameOf(one))} in ${code(baseName(pathOf(maker, one.file)))}`;
   const calling = new Set(callers.map(({ caller }) => caller.symbol.name));
   const labels = [label(right.caller)];
   // Functions beside the caller make the best wrong choices, then those of the files around it.
@@ -596,7 +599,7 @@ export function callOrder(maker: Maker, site: Site): QuestionActivity | null {
   let items = shuffled(asked, chance(maker, id));
   if (items.every((name, at) => name === asked[at])) items = [...items.slice(1), items[0]!];
   return question(maker, id, { kind: "trace", difficulty: "medium", module: moduleOf(maker, site.file) }, {
-    kind: "ordering", level: "comprehension", items, correctAnswers: asked,
+    kind: "ordering", level: "comprehension", items: items.map(code), correctAnswers: asked.map(code),
     prompt: `${code(nameOf(site))} in ${code(pathOf(maker, site.file))} calls these one after another. Put them in that order, first to last.`,
     explanation: `${listed(straight.slice(0, 5).map(([name, line]) => `${code(name)} on line ${line}`))}.`,
   }, straight.slice(0, 5).map(([, line]) => reader.cite(site.file, line, line)));
@@ -628,7 +631,7 @@ export function reading(maker: Maker, site: Site): ReadActivity | null {
   const calls = new Set(reader.calls(site).map(({ name }) => name).filter((name) => !DULL.test(name)));
   const ends = reader.exits(site).length;
   return {
-    id: idOf("read", keyOf(maker, site)), kind: "read", stopId: null, title: `${nameOf(site)} in ${baseName(pathOf(maker, site.file))}`, symbols: [site.symbol.name], citation,
+    id: idOf("read", keyOf(maker, site)), kind: "read", stopId: null, title: `${code(nameOf(site))} in ${code(baseName(pathOf(maker, site.file)))}`, symbols: [site.symbol.name], citation,
     why: `${users > 1 ? `${NUMBERS[users] ?? users} other files rely on ${code(nameOf(site))}. ` : ""}As you read, look for ${calls.size ? `what it hands to ${listed([...calls].slice(0, 3).map(code))}` : "what goes in and what comes back"}.${ends ? " Then find where it gives up with an error, and why." : ""}`,
   };
 }
@@ -678,7 +681,7 @@ export function readingOfTest(maker: Maker, site: Site): TestBlock | null {
     for (const [from, to] of spans) {
       const inside = source.code.slice(source.lineStarts[from - 1]!, source.lineStarts[to] ?? source.code.length);
       const citation = wordOf(name).test(inside) && ASSERTION.test(inside) ? reader.cite(file, from, to) : null;
-      if (citation) return { site, file, from, to, read: { id: idOf("read", pathOf(maker, file), name), kind: "read", stopId: null, title: `A test of ${name}`, why: "Look for three things: what it sets up, what it calls, and what it insists on.", symbols: [name], citation } };
+      if (citation) return { site, file, from, to, read: { id: idOf("read", pathOf(maker, file), name), kind: "read", stopId: null, title: `A test of ${code(name)}`, why: "Look for three things: what it sets up, what it calls, and what it insists on.", symbols: [name], citation } };
     }
   }
   return null;
@@ -715,11 +718,11 @@ export function testUses(maker: Maker, file: number): QuestionActivity | null {
   const asked = shuffled(right, random).slice(0, 3);
   const labels = shuffled([...asked.map(({ symbol }) => symbol.name), ...shuffled([...new Set(wrong)], random).slice(0, 5 - asked.length)], random);
   if (labels.length < asked.length + 2) return null;
-  const choices = options(labels);
+  const choices = codeOptions(labels);
   const lines = asked.map(({ symbol }) => reader.useLine(file, symbol.name));
   if (lines.includes(null)) return null;
   return question(maker, id, { kind: "structure", difficulty: "medium", module: moduleOf(maker, file) }, {
-    kind: "multi_select", level: "comprehension", choices, correctAnswers: choices.filter(({ label }) => names.has(label)).map((choice) => choice.id),
+    kind: "multi_select", level: "comprehension", choices, correctAnswers: choices.filter((_, at) => names.has(labels[at]!)).map((choice) => choice.id),
     prompt: `The tests in ${code(test.path)} use some of these directly. Which ones?`, explanation: `${listed(asked.map(({ symbol }, at) => `${code(symbol.name)} on line ${lines[at]}`))}.`,
   }, lines.map((line) => reader.cite(file, line!, line!)));
 }
@@ -791,7 +794,7 @@ export function cards(maker: Maker, sites: readonly Site[], title: string): Card
     const citation = maker.code.citeSite(site);
     if (!doc || !citation || known.has(nameOf(site)) || known.has(doc)) return [];
     known.add(nameOf(site)).add(doc);
-    return [{ id: idOf("card", keyOf(maker, site)), front: nameOf(site), back: `${sentence(doc)} In ${pathOf(maker, site.file)}.`, citation }];
+    return [{ id: idOf("card", keyOf(maker, site)), front: code(nameOf(site)), back: `${sentence(doc)} In ${code(pathOf(maker, site.file))}.`, citation }];
   });
   const whole = made.filter(({ back }) => !back.includes("…"));
   const kept = (whole.length < 3 ? made : whole).slice(0, 6);

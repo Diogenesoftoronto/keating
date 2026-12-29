@@ -3,12 +3,13 @@ import { FORGES, isForge, type StoryMoment } from "../../../../../shared/codebas
 import { KeatingGlyph, type GlyphName } from "../../../design-system/glyphs";
 import { Button, Eyebrow, Loading } from "../../../design-system/kit";
 import { codebaseMap } from "../../../keating/codebase/map";
-import type { CodebaseSummary } from "../../../keating/codebase/progress";
 import type { SavedCodebase } from "../../../keating/codebase/store";
 import { momentsIn, partOf, partsChanged, people, peopleIn, streamsOf } from "../../../keating/codebase/story";
 import { scrollBehavior } from "../../../lib/motion";
 import { CodeSpans } from "../../lesson/CodeSpans";
 import { CodeProse } from "../CodeProse";
+import { CourseDoor, CourseInBrief } from "../course/CourseDoor";
+import type { CourseStudy } from "../course/study";
 import { useDesk } from "../desk";
 import { ago, languageName, plural } from "../labels";
 import { Panes } from "../Panes";
@@ -39,23 +40,24 @@ function Contents({ parts, current, go }: { parts: readonly Part[]; current: str
 }
 
 /** What it is, why it exists, and the ways into it. */
-function Beginning({ codebase, summary }: { codebase: SavedCodebase; summary: CodebaseSummary }) {
+function Beginning({ codebase, study, due }: Pick<OverviewPanesProps, "codebase" | "study" | "due">) {
 	const desk = useDesk();
 	const { index } = desk.navigator;
-	const { story, tour } = desk;
+	const { story } = desk;
 	const [first, ...others] = story?.purpose ?? [];
 	const says = codebase.description ?? index.readme?.summary;
-	const next = tour.stops.find((stop) => stop.id === summary.nextStop);
-	const done = summary.stops > 0 && summary.stopsRead === summary.stops;
+	// Until the course has been made, nothing says that there is too little code for one.
+	const hasCourse = !study || study.course.units.length > 0;
 	return <header className="cs-beginning" data-part="what">
 		<Eyebrow>{[codebase.languages.slice(0, 2).map(languageName).join(" and "), plural(codebase.files, "file"), `${codebase.lines.toLocaleString()} lines`, index.license?.spdx].filter(Boolean).join(" · ")}</Eyebrow>
 		<h2 tabIndex={-1}>{index.readme?.title || codebase.repo.name}</h2>
 		{says && <p className="cb-lede"><CodeProse text={says} /></p>}
 		<div className="cb-actions">
-			{next && <Button variant="primary" glyph="route" onClick={() => desk.openStop(done ? tour.stops[0]!.id : next.id)}>{done ? "Walk the tour again" : summary.stopsRead ? `Go on with the tour at stop ${tour.stops.indexOf(next) + 1}` : "Start the tour"}</Button>}
-			<Button glyph="shapes" onClick={() => desk.show("map")}>Explore the map</Button>
-			{summary.due > 0 ? <Button glyph="quiz" onClick={() => desk.show("practice")}>{plural(summary.due, "answer is", "answers are")} due again</Button> : desk.questions.questions.length > 0 && <Button variant="ghost" glyph="quiz" onClick={() => desk.show("practice")}>Test yourself</Button>}
+			{hasCourse && <CourseDoor study={study} />}
+			<Button variant={hasCourse ? "outline" : "primary"} glyph="shapes" onClick={() => desk.show("map")}>Explore the map</Button>
+			{due > 0 ? <Button glyph="quiz" onClick={() => desk.show("practice")}>{plural(due, "answer is", "answers are")} due again</Button> : desk.questions.questions.length > 0 && <Button variant="ghost" glyph="quiz" onClick={() => desk.show("practice")}>Test yourself</Button>}
 		</div>
+		{study && hasCourse && <CourseInBrief study={study} />}
 		{first && <section className="cs-purpose" aria-labelledby="cs-purpose"><h3 id="cs-purpose">Why it exists</h3><Quote quote={first} />{others.length > 0 && <div>{others.map((quote) => <Quote key={quote.text} quote={quote} />)}</div>}</section>}
 	</header>;
 }
@@ -99,7 +101,10 @@ function Following({ box, leave }: { box: string; leave(): void }) {
 
 export interface OverviewPanesProps {
 	codebase: SavedCodebase;
-	summary: CodebaseSummary;
+	/** The course and how far the learner is in it. Absent until it has been made. */
+	study?: CourseStudy;
+	/** How many answers are due to be asked again. */
+	due: number;
 	history: History;
 	/** Turning point or chapter to open at. */
 	at?: string;
@@ -111,7 +116,7 @@ export interface OverviewPanesProps {
  * The first page of a repository: what it is and why it exists, how it came to
  * be this way, who makes it, and where it is going.
  */
-export function OverviewPanes({ codebase, summary, history, at, settle }: OverviewPanesProps) {
+export function OverviewPanes({ codebase, study, due, history, at, settle }: OverviewPanesProps) {
 	const desk = useDesk();
 	const { story, navigator: { index } } = desk;
 	const { atlas } = codebaseMap(index);
@@ -186,7 +191,7 @@ export function OverviewPanes({ codebase, summary, history, at, settle }: Overvi
 
 	const chapter = story?.eras.some((era) => era.id === current) ? current : undefined;
 	return <Panes view="overview" sideLabel="On this page" side={<Contents parts={parts} current={current} go={go} />} main={<div className="cs" ref={page}>
-		<Beginning codebase={codebase} summary={summary} />
+		<Beginning codebase={codebase} study={study} due={due} />
 		{section("time", story
 			? <>
 				{streams.length > 0 && <Timeline story={story} streams={streams} boxesOf={boxesOf} followed={followed} follow={setFollowed} chapter={chapter} openChapter={go} openMoment={(id) => { openMoment(id); settle(id); }} />}
