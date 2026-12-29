@@ -200,7 +200,7 @@ const CALLED: Readonly<Record<StoryReasonKind, string>> = {
 /** What stands beside the quote: what the words leave out and a reader would have to look up, which is where it was done, how big it was, and how much of it is left. */
 function besides(kind: StoryReasonKind, { files, added, removed, tests }: Measure, part: string | null | undefined, left: number | null | undefined): string {
   const what = CALLED[kind].replace("@", part && part !== "." ? ` in \`${part.replaceAll("`", "'")}\`` : "");
-  if (!files) return `${what}.`;
+  if (!files) return `${what}${kind === "undo" ? "" : ", in the words of its makers"}.`;
   const isNew = added > 30 && added > removed * 4;
   const size = kind === "simplify" && removed > added * 1.3 ? `${counted(removed - added, "line")} fewer` : `${counted(isNew ? added : added + removed, "line")}${isNew ? "" : " changed"} in ${counted(files, "file")}`;
   const many = isNew && added > 60 && left != null && kind !== "undo";
@@ -227,7 +227,7 @@ export function inferReason(kind: StoryReasonKind | null, changed: readonly Hist
   const { files, kinds, added, removed, tests, isNew } = measure(changed);
   const guess = kind ?? (files && kinds.size === 1 && kinds.has("docs") ? "docs" : files && kinds.size === 1 && kinds.has("test") ? "upkeep" : removed > 20 && removed > added * 2 ? "simplify" : isNew ? "need" : null);
   if (guess === null) return null;
-  const nobody = `${LOOKS.undo}, and nobody wrote down why.`;
+  const nobody = `${LOOKS.undo}. Keating found no reason for that in what was written.`;
   if (!files) return guess === "undo" ? { kind: guess, basis: "inferred", text: nobody, quotes: [] } : null;
   const size = `it changes ${counted(added + removed, "line")} in ${counted(files, "file")}`;
   const facts = guess === "docs" && kinds.size === 1 ? "it changes only documents" : guess === "simplify" && removed > added ? `it removes ${counted(removed, "line")} and adds ${inWords(added)}`

@@ -224,6 +224,18 @@ describe("a repository of which only a part was read", () => {
     expect(whole.eras[0]!.summary).toMatch(/^At least /);
   });
 
+  test("calls no version the first, or a new one, on the strength of a late page", () => {
+    // Without its changelog, which knows better.
+    const files = new Map([...built.files].filter(([path]) => path !== "CHANGELOG.md"));
+    const tell = (...versions: Array<[tag: string, date: string]>) => buildStory(built.index, files, { ...history(), releases: versions.map(([tag, date]) => ({ tag, title: tag, body: "- Jobs can wait for a day, because shops close at night.", url: null, date, author: null })) })
+      .moments.filter(({ id }) => id.startsWith("release-")).map(({ id, title }) => [id, /first release/.test(title)]);
+    expect(tell(["v1.0", "2023-04-02T10:00:00Z"], ["v2.0", "2024-03-10T10:05:00Z"])).toEqual([["release-1.0", false], ["release-2.0", false]]);
+    // The page of 1.2 was made after the one of 2.0, and nobody tagged what came before 1.2.
+    expect(tell(["v2.0", "2024-03-10T10:05:00Z"], ["v1.2", "2024-03-12T10:00:00Z"]).map(([id]) => id)).toEqual(["release-2.0"]);
+    expect(tell(["v1.2", "2023-04-02T10:00:00Z"], ["v2.0", "2024-03-10T10:05:00Z"]).map(([id]) => id)).toEqual(["release-2.0"]);
+    expect(tell(["v1.0", "2023-04-02T10:00:00Z"]).length).toBeGreaterThan(0);
+  });
+
   test("tells of the years between from releases and from pull requests known only by their page", () => {
     expect(whole.moments.map(({ id }) => id)).toEqual(expect.arrayContaining(["beginning", "release-1.0", "pull-12", "pull-21", "release-2.0"]));
     const waiting = whole.moments.find(({ id }) => id === "pull-12")!;
