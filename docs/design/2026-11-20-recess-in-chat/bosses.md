@@ -70,9 +70,9 @@ Four full Chromium runs used the chat's flight and recap. An incorrect first His
 
 The built-in ImageGen tool generated eight four-pose actors. Each runtime WebP has a transparent 512 × 512 atlas. The four 256 × 256 cells run left to right, top to bottom, in the order ready, warning, attack, recovery. The chat portrait and the fight draw the same character.
 
-[Pose sheet](./recess-boss-poses.webp) · [The Anglewright](../../../web/src/components/recess/art/boss-compass.webp) · [Doublet](../../../web/src/components/recess/art/boss-cell.webp) · [Offbeat](../../../web/src/components/recess/art/boss-metronome.webp)
+[Pose sheet](./recess-boss-poses.webp) · [The Anglewright](../../../web/public/games/recess/cast-1/boss-compass.webp) · [Doublet](../../../web/public/games/recess/cast-1/boss-cell.webp) · [Offbeat](../../../web/public/games/recess/cast-1/boss-metronome.webp)
 
-[Two finales and three minibosses, all 20 poses](./recess-miniboss-wave.webp) · [Carbon Copy](../../../web/src/components/recess/art/boss-carbon.webp) · [Limelight](../../../web/src/components/recess/art/boss-projector.webp) · [Margin Clip](../../../web/src/components/recess/art/boss-clip.webp) · [Pinwheel](../../../web/src/components/recess/art/boss-pinwheel.webp) · [Pocket Magnet](../../../web/src/components/recess/art/boss-magnet.webp)
+[Two finales and three minibosses, all 20 poses](./recess-miniboss-wave.webp) · [Carbon Copy](../../../web/public/games/recess/cast-1/boss-carbon.webp) · [Limelight](../../../web/public/games/recess/cast-1/boss-projector.webp) · [Margin Clip](../../../web/public/games/recess/cast-1/boss-clip.webp) · [Pinwheel](../../../web/public/games/recess/cast-1/boss-pinwheel.webp) · [Pocket Magnet](../../../web/public/games/recess/cast-1/boss-magnet.webp)
 
 <details>
 <summary>ImageGen prompts for the original three rivals</summary>

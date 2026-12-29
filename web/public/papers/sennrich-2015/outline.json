@@ -1,0 +1,143 @@
+{
+	"version": 1,
+	"slug": "sennrich-2015",
+	"about": {
+		"who": "Rico Sennrich, Barry Haddow and Alexandra Birch of the School of Informatics at the University of Edinburgh, in work done in cooperation with a Samsung research institute in Poland.",
+		"why": "Neural translation had lately shown impressive results, yet its vocabulary was usually 30 000 to 50 000 words, while languages such as German build new words freely. Looking a missing word up, or copying it, assumes that one word turns into one word, which often fails."
+	},
+	"sections": [
+		{
+			"title": "Abstract",
+			"page": 1
+		},
+		{
+			"title": "Introduction",
+			"number": "1",
+			"page": 1,
+			"says": "States the problem of rare words, what was done about it before, and what the authors set out to do."
+		},
+		{
+			"title": "Neural Machine Translation",
+			"number": "2",
+			"page": 2,
+			"says": "Summarises the network that the authors build on."
+		},
+		{
+			"title": "Subword Translation",
+			"number": "3",
+			"page": 2,
+			"says": "Asks which rare words could be translated part by part, reviews earlier work and sets out byte pair encoding."
+		},
+		{
+			"title": "Evaluation",
+			"number": "4",
+			"page": 4,
+			"says": "Describes the data and the scores, compares ways of cutting words and reports the translation results."
+		},
+		{
+			"title": "Analysis",
+			"number": "5",
+			"page": 7,
+			"says": "Looks at accuracy by how rare a word is, then reads examples by hand."
+		},
+		{
+			"title": "Conclusion",
+			"number": "6",
+			"page": 9,
+			"says": "Sums up and names work still to be done."
+		},
+		{
+			"title": "Notes and references",
+			"page": 9,
+			"back": true
+		}
+	],
+	"terms": [
+		{
+			"term": "out-of-vocabulary",
+			"meaning": "Said of a word that is not in the list a system works with.",
+			"page": 1
+		},
+		{
+			"term": "byte pair encoding",
+			"meaning": "A compression method that keeps joining the most frequent neighbouring pair into one new symbol.",
+			"page": 1
+		},
+		{
+			"term": "back-off",
+			"meaning": "Falling back on a second method, such as a dictionary, when the main one has nothing to offer.",
+			"page": 1
+		},
+		{
+			"term": "transliteration",
+			"meaning": "Writing a word of one alphabet in the letters of another, as with a Russian name in English.",
+			"page": 1
+		},
+		{
+			"term": "compounding",
+			"meaning": "Building one word out of several, as German often does.",
+			"page": 1
+		},
+		{
+			"term": "BLEU",
+			"meaning": "A score of how much a machine translation shares, in runs of words, with a human one. Higher is better.",
+			"page": 1
+		},
+		{
+			"term": "unigram F1",
+			"meaning": "A score for single words that balances how many of the wanted words appear and how many of the produced words are right.",
+			"page": 5
+		},
+		{
+			"term": "ensemble",
+			"meaning": "Several trained models used together to produce one translation.",
+			"page": 5
+		}
+	],
+	"figures": [
+		{
+			"label": "Algorithm 1",
+			"page": 4
+		},
+		{
+			"label": "Figure 1",
+			"page": 4,
+			"says": "Follow the merges in order and note what each one builds. Then try them on a word that is not in the list."
+		},
+		{
+			"label": "Table 2",
+			"page": 6,
+			"says": "Read the score for all words beside the scores for rare and unseen words."
+		},
+		{
+			"label": "Table 1",
+			"page": 6,
+			"says": "For each way of cutting, compare how long the text becomes with how large the list of pieces is."
+		},
+		{
+			"label": "Table 3",
+			"page": 8,
+			"says": "Compare with Table 2, remembering that Russian uses another alphabet."
+		},
+		{
+			"label": "Figure 2",
+			"page": 8,
+			"says": "Words run from frequent on the left to rare on the right. Watch where the lines part."
+		},
+		{
+			"label": "Figure 3",
+			"page": 8,
+			"says": "The same plot for Russian. Compare its right end with that of Figure 2."
+		},
+		{
+			"label": "Table 4",
+			"page": 9,
+			"says": "Find where each system cuts the words, and whether the cuts fall between meaningful parts."
+		},
+		{
+			"label": "Table 5",
+			"page": 9,
+			"says": "Follow a name piece by piece from one alphabet to the other."
+		}
+	]
+}

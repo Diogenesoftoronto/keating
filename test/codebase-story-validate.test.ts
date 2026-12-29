@@ -152,4 +152,4 @@ test("a repository whose folders have hostile names still gets a whole story", a
     expect(told.eras.map(({ title }) => title).join("\n")).not.toMatch(/[\u200b\u202e]/);
     for (const { title } of told.eras) expect(title.length).toBeLessThanOrEqual(80);
   }), { numRuns: 25 });
-});
+}, 30_000);

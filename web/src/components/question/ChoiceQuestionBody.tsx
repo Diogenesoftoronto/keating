@@ -43,7 +43,7 @@ export function ChoiceQuestionBody({
 					<input
 						type="text"
 						aria-label="Your answer" className={cx(questionStyles.field, "activity-field", css({ paddingInline: "0.75rem" }))}
-						placeholder="Your answer..."
+						placeholder="Your answer…"
 						value={state.text}
 						disabled={submitted}
 						onChange={(e) => onSetText(e.target.value)}

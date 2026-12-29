@@ -24,14 +24,14 @@ const questions = {
   },
 };
 export function LandingLesson() {
-  const [id, setId] = useState<LandingExampleId>("recursion");
+  const [id, setId] = useState<LandingExampleId>("photosynthesis");
   const [guess, setGuess] = useState<number | null>(null);
   const posthog = usePostHog();
   const question = questions[id];
   const example = LANDING_EXAMPLES.find(item => item.id === id)!;
   return <section className="lp-lesson" id="keating-lesson">
     <div><h2 data-landing-section="lesson">You do the thinking.<br/><em>Keating helps it click.</em></h2>
-      <p className="lead">Pick a topic and try a lesson.</p>
+      <p className="lead">Pick a topic and make a guess. The exercise follows from it.</p>
     </div>
     <div className="lp-chat"><div className="lp-tabs" role="group" aria-label="Choose a lesson subject">
       {LANDING_EXAMPLES.map(item => <Chip as="button" key={item.id} selected={id === item.id} onClick={() => {
@@ -42,10 +42,13 @@ export function LandingLesson() {
       <div className="lp-guess" role="group" aria-label="Make a guess">{question.choices.map((choice,i) =>
         <Chip as="button" key={choice} selected={guess === i} onClick={() => setGuess(i)}>{choice}</Chip>)}</div>
       <Prose aria-live="polite">{guess !== null && <p>{question.replies[guess]}</p>}</Prose>
-      <LandingPractice exampleId={id}/>
+      {guess !== null && <LandingPractice exampleId={id}/>}
     </div><div className="lp-dock" aria-hidden="true" data-glyph-host>
       <div className="lp-seat"><KeatingBot variant="body" state="sitting" size={62} label=""/></div>
       <div className="lp-composer"><span>Message Keating</span><div>{(["clip","mic","wave","send"] as const).map(name => <i key={name}><KeatingGlyph name={name} size={15}/></i>)}</div></div>
     </div></div>
+    <div className="lp-lesson-check" id="reply-review" data-glyph-host>
+      <KeatingGlyph name="check" size={18}/><p><b data-landing-section="reply_review">Keating is checked, too.</b> It reviews each draft before sending it, and marks a best-effort reply as unverified.</p>
+    </div>
   </section>;
 }

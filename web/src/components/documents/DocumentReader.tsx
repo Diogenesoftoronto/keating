@@ -28,8 +28,11 @@ interface DocumentReaderProps {
 const percent = (part: number, whole: number) => `${(100 * part) / Math.max(1, whole)}%`;
 const plural = (count: number, one: string, many: string) => `${count} ${count === 1 ? one : many}`;
 
+/** A page's number and size are enough to draw it; its lines are for outlining what was read. */
+type SheetPage = Pick<ReadPage, "number" | "width" | "height"> & Partial<Pick<ReadPage, "lines">>;
+
 /** One page as the file shows it, with the lines that were read outlined on request. */
-function PageSheet({ pages, page, marks, selectable = false }: { pages: PdfPages | null; page: ReadPage; marks: boolean; selectable?: boolean }) {
+function PageSheet({ pages, page, marks, selectable = false }: { pages: PdfPages | null; page: SheetPage; marks: boolean; selectable?: boolean }) {
 	const layer = useRef<HTMLDivElement>(null);
 	const [visible, setVisible] = useState(!selectable);
 	const [failed, setFailed] = useState(false);
@@ -77,7 +80,7 @@ function PageSheet({ pages, page, marks, selectable = false }: { pages: PdfPages
 			<canvas ref={canvas} role="img" aria-label={`Page ${page.number} as it appears in the file`} />
 			{selectable && <div ref={layer} />}
 			{failed && <p role="alert">Could not draw page {page.number}. The text is still available.</p>}
-			{marks ? page.lines.map((line, index) => (
+			{marks ? page.lines?.map((line, index) => (
 				<span
 					key={index}
 					className="document-reader__line"
@@ -95,7 +98,7 @@ function PageSheet({ pages, page, marks, selectable = false }: { pages: PdfPages
  * file beside the text Keating read from it. Scanned pages left unread when the
  * file was attached can be read from here.
  */
-export function DocumentReader(props: DocumentReaderProps | { pages: PdfPages; page: ReadPage }) {
+export function DocumentReader(props: DocumentReaderProps | { pages: PdfPages; page: SheetPage }) {
 	if ("page" in props) return <PageSheet {...props} marks={false} selectable />;
 	return <StoredDocumentView {...props} />;
 }

@@ -1,0 +1,136 @@
+{
+	"version": 1,
+	"slug": "abbott-2016",
+	"about": {
+		"who": "Two large teams writing together, the LIGO Scientific Collaboration and the Virgo Collaboration. The two detectors that recorded the signal are LIGO’s, in the United States. Virgo’s detector in Italy was being upgraded at the time.",
+		"why": "Einstein predicted gravitational waves in 1916, and until 1957 physicists argued about whether they were real. A pair of stars losing energy later showed that they exist, but none had been detected directly, and no merger of black holes had been observed. In 2015 the upgraded LIGO detectors began observing, far more sensitive than the ones before."
+	},
+	"sections": [
+		{
+			"title": "Abstract",
+			"page": 1
+		},
+		{
+			"title": "Introduction",
+			"number": "I",
+			"page": 1,
+			"says": "Tells the story from Einstein’s prediction to the detectors of 2015."
+		},
+		{
+			"title": "Observation",
+			"number": "II",
+			"page": 2,
+			"says": "Describes the signal as recorded and reasons from its shape about what kind of objects could make it."
+		},
+		{
+			"title": "Detectors",
+			"number": "III",
+			"page": 3,
+			"says": "Explains how a wave is turned into light on a sensor, and how the mirrors are kept still."
+		},
+		{
+			"title": "Detector validation",
+			"number": "IV",
+			"page": 5,
+			"says": "Asks whether something in the instruments or their surroundings could have produced the signal."
+		},
+		{
+			"title": "Searches",
+			"number": "V",
+			"page": 5,
+			"says": "Shows two ways of looking for signals and how each works out how often noise would fool it."
+		},
+		{
+			"title": "Source discussion",
+			"number": "VI",
+			"page": 7,
+			"says": "Works out the properties of the source, then checks them against general relativity."
+		},
+		{
+			"title": "Outlook",
+			"number": "VII",
+			"page": 8,
+			"says": "Says what further detectors would add."
+		},
+		{
+			"title": "Conclusion",
+			"number": "VIII",
+			"page": 8,
+			"says": "Sums up what the authors claim."
+		},
+		{
+			"title": "Acknowledgments",
+			"page": 8,
+			"back": true
+		}
+	],
+	"terms": [
+		{
+			"term": "strain",
+			"meaning": "The fraction by which a passing wave stretches or squeezes a length. Multiply it by the length of a detector’s arm to get the change in that arm.",
+			"page": 1
+		},
+		{
+			"term": "interferometer",
+			"meaning": "An instrument that splits light, sends it along two paths and brings it back together, so that a tiny difference between the paths shows up.",
+			"page": 1
+		},
+		{
+			"term": "inspiral",
+			"meaning": "The stage in which two objects circle each other and draw closer, before they touch.",
+			"page": 1
+		},
+		{
+			"term": "ringdown",
+			"meaning": "The fading vibration of the single object left after a merger, as it settles.",
+			"page": 1
+		},
+		{
+			"term": "Schwarzschild radii",
+			"meaning": "For each mass, the Schwarzschild radius is the size it would have to be squeezed to in order to be a black hole. For one that does not spin, it marks the edge.",
+			"page": 3
+		},
+		{
+			"term": "chirp mass",
+			"meaning": "A combination of the two masses that sets how fast the pitch of the signal rises while the objects spiral inward.",
+			"page": 3
+		},
+		{
+			"term": "matched filtering",
+			"meaning": "Sliding a predicted wave shape along the noisy record and measuring how well the two agree at each moment.",
+			"page": 5
+		},
+		{
+			"term": "false alarm rate",
+			"meaning": "How often noise alone would be expected to produce a candidate at least as strong as the one in hand.",
+			"page": 1
+		}
+	],
+	"figures": [
+		{
+			"label": "Figure 1",
+			"page": 2,
+			"says": "Compare the two sites, and see how one record is shifted and flipped to lay it over the other. Then look at what is left in the row of residuals."
+		},
+		{
+			"label": "Figure 2",
+			"page": 3,
+			"says": "Match the shape of the wave above to the distance and speed of the two objects below."
+		},
+		{
+			"label": "Figure 3",
+			"page": 4,
+			"says": "Follow the light from the laser to the output, and find what a passing wave does to the two arms."
+		},
+		{
+			"label": "Figure 4",
+			"page": 6,
+			"says": "The black line is what noise alone gives. See where the orange points stand beside it."
+		},
+		{
+			"label": "Table I",
+			"page": 7,
+			"says": "Read the uncertainty of each value as well as the value."
+		}
+	]
+}

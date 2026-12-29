@@ -1,0 +1,187 @@
+/// Keating's desktop app: the web app in a window of its own, with the learner's files, keys and models on
+/// this computer. `README.md` says how its parts fit together.
+namespace keating
+
+const APP_ID: str = "help.keating.desktop"
+/// Requests for the workspace's files that are looked at side by side.
+const FILE_TASKS: u64 = 2
+
+pub fn main() -> u8 needs { std.sys.Stdio, std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.Net, std.sys.Clock, std.sys.Random, std.sys.Unix, std.sys.ProcSys, std.os.Libc, std.sys.Poll } {
+    provide { WindowApi, Window.System, KeyringApi, Keyring.System, std.tasks.PoolTasks } {
+        let problem = try {
+            run()?
+            return 0
+        } catch {
+            CannotStart { message } => message,
+            NoScreen {} => "Keating needs a graphical session.",
+            RulesRefused {} => "The system's web view refused the rules that keep Keating's pages apart.",
+            std.sys.IoError { path, kind } => "Keating cannot use $path: $kind.",
+        }
+        std.sys.Stdio.eprintln("keating: $problem")
+        1
+    }
+}
+
+/// Tells the main loop something from another task.
+pub fn tell(news: std.sync.Channel<News>, move item: News) needs { Window } {
+    let _ = news.send(move item)
+    Window.wake()
+}
+
+priv fn random_name(bytes: u64) -> str needs { std.sys.Random } fails { CannotStart } {
+    let random = std.sys.Random.bytes(bytes) ?? []
+    if random.len() != bytes { fail CannotStart { message: "The system gave no random numbers." } }
+    std.enc.hex_str(random)
+}
+
+/// A file that came with the app.
+priv fn resource(resources: str, name: str) -> str needs { std.sys.Fs } fails { CannotStart } {
+    try { std.sys.Fs.read_text(std.path.join(resources, name))? } catch {
+        _ => fail CannotStart { message: "Keating's file $name is missing. Install the app again." },
+    }
+}
+
+/// What only this run of the app knows, and what the bridge in the page is given.
+struct Launch {
+    origin: str,
+    /// Starts every message of the bridge.
+    key: str,
+    /// The page's function that takes the app's messages.
+    receiver: str,
+}
+
+/// Puts the bridge into the window: `page/link.js` says how its two halves meet.
+priv fn inject_bridge(resources: str, to: Launch) needs { std.sys.Fs, std.sys.Random, Window } fails { CannotStart } {
+    let launch = "\"use strict\";const launch={\"key\":\"${to.key}\",\"origin\":${json_text(to.origin)},\"receiver\":\"${to.receiver}\",\"handover\":\"${random_name(16)?}\",\"ready\":\"${random_name(16)?}\",\"supportedModels\":[],\"supportedJudgementModels\":[]};"
+    Window.inject("(()=>{$launch\n${resource(resources, "page/apart.js")?}\n})();", true)
+    Window.inject("(()=>{$launch\n${resource(resources, "page/bridge.js")?}\n${resource(resources, "page/link.js")?}\n})();", false)
+}
+
+/// A page of the app itself, with one sentence for the learner.
+priv fn notice(page: str, text: str) -> str {
+    page.replace("{{text}}", text.replace("&", "&amp;").replace("<", "&lt;"))
+}
+
+priv fn run() needs { std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.Net, std.sys.Clock, std.sys.Random, std.sys.Unix, std.sys.ProcSys, std.os.Libc, std.sys.Poll, std.sys.Stdio, Window, Keyring, std.tasks.Tasks } fails { CannotStart, NoScreen, RulesRefused, std.sys.IoError } {
+    let places = find_places()?
+    make_private_folder(places.data)?
+    let .Some((lock, bell)) = move take_folder(places.data)? else { return }
+    defer std.sys.Fs.Lock.release(move lock)
+    defer std.sys.Net.close_quiet(move bell)
+    make_private_folder(places.cache)?
+    let secret = user_secret(places.data)?
+    let remembered = read_remembered(places.data)
+    let port = choose_port(remembered.port)?
+    if port != remembered.port { write_remembered(places.data, Remembered { port, size: remembered.size })? }
+    let launch = Launch { origin: "http://127.0.0.1:$port", key: random_name(32)?, receiver: "keating${random_name(16)?}" }
+    let parent = std.sys.Env.vars()
+    let page = resource(places.resources, "page/notice.html")?
+    Window.open(WindowOptions { id: APP_ID, title: "Keating", data: std.path.join(places.data, "web-view"), cache: std.path.join(places.cache, "web-view"), size: remembered.size, shortcuts: shortcuts() })?
+    defer Window.close()
+    Window.show(notice(page, "Keating is starting."))
+    Window.restrict(document_rules(launch.origin))?
+    inject_bridge(places.resources, launch)?
+    let workspace = open_workspace(places.data, parent.clone())?
+    // Shutting the first end down tells every task that waits on a socket to stop.
+    let (stop, stopped) = std.sys.Unix.pair()?
+    defer std.sys.Net.close_quiet(move stop)
+    defer std.sys.Net.close_quiet(move stopped)
+    let (host, line) = Host.start([std.path.join(places.resources, "node"), std.path.join(places.resources, "host/host.js")], host_environment(parent))?
+    let news: std.sync.Channel<News> = std.sync.Channel.unbounded()
+    let lines: std.sync.Channel<str> = std.sync.Channel.unbounded()
+    let size = remembered.size
+    let errands: std.sync.Channel<Errand> = std.sync.Channel.unbounded()
+    let orders: std.sync.Channel<ProgramOrder> = std.sync.Channel.unbounded()
+    let programs = std.sync.Mutex.new(Programs.new())
+    let credentials: std.sync.Channel<CredentialOrder> = std.sync.Channel.unbounded()
+    let answers: std.sync.Channel<str> = std.sync.Channel.unbounded()
+    let shell = Shell.new(launch.origin, launch.key, workspace.root, opening_calls(places, workspace.root, secret, port, parent))
+    scope {
+        let doorman = fork { answer_bell(bell, stopped, news) }
+        let listener = fork { Host.listen(line, news) }
+        let speaker = fork { Host.speak(line, lines) }
+        let helpers = [fork { run_errands(workspace, errands, programs, orders, news) } for _ in 0..FILE_TASKS]
+        let keeper = fork { run_credentials(places.data, credentials, news, answers) }
+        let runners = [fork { run_programs(orders, programs, news) } for _ in 0..MAX_RUNNING]
+        let running = true
+        let closed_at: Option<u64> = .None
+        while running {
+            let left: i32 = if closed_at is .Some(at) { (CLOSE_MS - std.num.min(CLOSE_MS, (std.sys.Clock.now() - at) / 1_000_000)).to_i32() } else { -1 }
+            if left == 0 { break }
+            let acts = shell.on_event(Window.next(left))
+            while news.try_recv().ok() is .Some(item) { acts.append_move(shell.on_news(item)) }
+            for act in move acts {
+                match move act {
+                    .ToHost { line: text } => { let _ = lines.send(text) },
+                    .Run { errand } => { let _ = errands.send(errand) },
+                    .Unlock { order } => { let _ = credentials.send(order) },
+                    .ToCredentials { line: text } => { let _ = answers.send(text) },
+                    .Tell { text } => Window.call(launch.receiver, text),
+                    .GiveUp { message } => Window.show(notice(page, message)),
+                    .Hide => {
+                        size = Window.size()
+                        Window.hide()
+                        closed_at = .Some(std.sys.Clock.now())
+                    },
+                    .Quit => { running = false },
+                    other => take_step(other),
+                }
+            }
+        }
+        if closed_at.is_none() { size = Window.size() }
+        Window.hide()
+        close_door(places.data)
+        programs.with { all => all.stop_all() }
+        std.sync.Channel.close(errands)
+        for task in move helpers { std.tasks.Task.join_ok(move task) }
+        std.sync.Channel.close(orders)
+        for task in move runners { std.tasks.Task.join_ok(move task) }
+        std.sys.Net.shutdown_write(stop) ?? ()
+        std.tasks.Task.join_ok(move doorman)
+        Keyring.stop()
+        std.sync.Channel.close(credentials)
+        std.sync.Channel.close(answers)
+        std.tasks.Task.join_ok(move keeper)
+        std.sync.Channel.close(lines)
+        std.tasks.Task.join_ok(move speaker)
+        std.sys.Net.shutdown_write(line) ?? ()
+        std.tasks.Task.join_ok(move listener)
+    }
+    std.sys.Net.close_quiet(move line)
+    Host.close(move host)
+    std.sync.Channel.release(move news)
+    std.sync.Channel.release(move lines)
+    std.sync.Channel.release(move errands)
+    std.sync.Channel.release(move orders)
+    std.sync.Channel.release(move credentials)
+    std.sync.Channel.release(move answers)
+    let _ = std.sync.Mutex.into_inner(move programs)
+    // A full screen says nothing about the size the window has without it.
+    let kept = if size.filled { Size { width: remembered.size.width, height: remembered.size.height, filled: true } } else { size }
+    write_remembered(places.data, Remembered { port, size: kept })?
+}
+
+/// A step that needs only the window or the system.
+priv fn take_step(act: Act) needs { Window, std.sys.Process, std.sys.Stdio } {
+    match act {
+        .Answer { id, yes } => Window.answer(id, yes),
+        .Browse { address } => open_in_browser(address),
+        .Go { address } => Window.go(address),
+        .Reload => Window.reload(),
+        .Zoom { percent } => Window.zoom(percent),
+        .FullScreen { on } => Window.full_screen(on),
+        .Raise => Window.raise(),
+        .Tell { .. } | .ToHost { .. } | .Run { .. } | .Unlock { .. } | .ToCredentials { .. } | .GiveUp { .. } | .Hide | .Quit => {},
+    }
+}
+
+/// Hands an address to the system's browser. The shell in between ends at once, so nothing stays with the app,
+/// and a browser that starts now goes on when the app ends.
+priv fn open_in_browser(address: str) needs { std.sys.Process, std.sys.Stdio } {
+    let command = std.sys.command("/bin/sh")
+    command.args = ["-c", "xdg-open \"$$1\" >/dev/null 2>&1 &", "sh", address.clone()]
+    let options = std.sys.SpawnOptions { stdin: .Null, stdout: .Null, stderr: .Null, own_group: true, reset_sigpipe: true, detached: true }
+    try { let _ = std.sys.IoChild.close_exit(std.sys.spawn_io(command, options)?)? } catch {
+        std.sys.IoError { kind, .. } => std.sys.Stdio.eprintln("keating: the browser could not be started: $kind."),
+    }
+}

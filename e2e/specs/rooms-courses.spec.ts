@@ -197,7 +197,11 @@ const PLAN = {
 };
 const MATERIAL = {
   explanation: 'Multiply the top and bottom by the same number and the value stays the same.',
-  questions: [{ prompt: 'Write 1/2 in eighths.', rubric: 'Answers 4/8.', hint: 'What times 2 makes 8?' }],
+  questions: [
+    { kind: 'multiple_choice', prompt: 'Which fraction equals 1/2?', choices: ['4/8', '2/8', '4/6'], answer: '4/8', explanation: 'Half of eight is four.', hint: 'Halve the bottom number.' },
+    { kind: 'fill_in', prompt: '1/2 is ____ eighths.', answers: ['4'], explanation: 'Half of eight is four.', hint: 'What times 2 makes 8?' },
+    { kind: 'open', prompt: 'How do you write 1/2 in eighths?', rubric: 'Answers 4/8.', hint: 'What times 2 makes 8?' },
+  ],
 };
 
 test('RC4: /learn drafts, starts and keeps a self-paced course', async ({ page, authority, learner }) => {
@@ -206,7 +210,7 @@ test('RC4: /learn drafts, starts and keeps a self-paced course', async ({ page, 
   authority.onModel(/You prepare study material/, { text: JSON.stringify(MATERIAL) });
   await signInThenOpen(page, '/learn');
   await expect(page.getByRole('heading', { name: 'Study one thing at your own pace' })).toBeVisible();
-  await page.getByLabel('Paper or topic').fill('Equivalent fractions');
+  await page.getByLabel('Paper, topic or repository').fill('Equivalent fractions');
   await page.getByRole('button', { name: 'Draft a plan' }).click();
   await expect(page).toHaveURL(/\/learn\/[^/]+$/);
   await expect(page.getByRole('heading', { name: 'Review this plan' })).toBeVisible();

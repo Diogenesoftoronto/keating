@@ -1,0 +1,148 @@
+{
+	"version": 1,
+	"slug": "wilson-2017",
+	"about": {
+		"who": "Greg Wilson, Jennifer Bryan, Karen Cranston, Justin Kitzes, Lex Nederbragt and Tracy Teal, from Software Carpentry, Data Carpentry, RStudio and several universities.",
+		"why": "An earlier paper from their community spoke to researchers who already did much computing. As computing became part of all research, far more people needed to know where to start. Since 2010, volunteer organisations the authors work with have run workshops for over 11,000 people."
+	},
+	"sections": [
+		{
+			"title": "Abstract",
+			"page": 1
+		},
+		{
+			"title": "Author summary",
+			"page": 1,
+			"says": "Puts the problem and the aim in a few sentences."
+		},
+		{
+			"title": "Overview",
+			"page": 1,
+			"says": "Says what the recommendations draw on and whom they are for."
+		},
+		{
+			"title": "Introduction",
+			"page": 1,
+			"says": "Sets the rule for what gets onto the list and names its six topics."
+		},
+		{
+			"title": "Data management",
+			"page": 2,
+			"says": "Follows data from the moment it arrives to the form that is analysed and shared."
+		},
+		{
+			"title": "Software",
+			"page": 6,
+			"says": "Gives habits for writing scripts that others, and you, can read and reuse."
+		},
+		{
+			"title": "Collaboration",
+			"page": 8,
+			"says": "Says what a project needs so that others can join it, reuse it and give credit."
+		},
+		{
+			"title": "Project organization",
+			"page": 9,
+			"says": "Proposes one layout of folders and file names."
+		},
+		{
+			"title": "Keeping track of changes",
+			"page": 12,
+			"says": "Offers two ways to record how files change, one by hand and one with a tool."
+		},
+		{
+			"title": "Manuscripts",
+			"page": 15,
+			"says": "Offers two ways to write a paper together."
+		},
+		{
+			"title": "Supplementary materials",
+			"page": 17,
+			"back": true
+		},
+		{
+			"title": "What we left out",
+			"page": 17,
+			"says": "Names tools the authors did not put on the list, and why."
+		},
+		{
+			"title": "Conclusion",
+			"page": 19,
+			"says": "Turns to what labs, universities and funders can do."
+		},
+		{
+			"title": "Notes and references",
+			"page": 19,
+			"back": true
+		}
+	],
+	"terms": [
+		{
+			"term": "raw data",
+			"meaning": "Data exactly as it first arrived, from an instrument or a survey, before anyone changed it.",
+			"page": 2
+		},
+		{
+			"term": "tidy data",
+			"meaning": "A table in which each column holds one variable and each row one observation.",
+			"page": 2
+		},
+		{
+			"term": "metadata",
+			"meaning": "Information about data, such as what was measured, how and when.",
+			"page": 3
+		},
+		{
+			"term": "dependencies",
+			"meaning": "The other software that a program needs before it will run.",
+			"page": 3
+		},
+		{
+			"term": "README",
+			"meaning": "A short file that greets whoever opens a project and says what it is and how to use it.",
+			"page": 6
+		},
+		{
+			"term": "DOI",
+			"meaning": "A lasting identifier for a published thing, so that it can be found and cited.",
+			"page": 1
+		},
+		{
+			"term": "version control",
+			"meaning": "Software that records each saved change to files, with who made it and when.",
+			"page": 4
+		},
+		{
+			"term": "repository",
+			"meaning": "A place where files are deposited and kept, such as the store a version control system builds, or an online archive.",
+			"page": 3
+		}
+	],
+	"figures": [
+		{
+			"label": "Box 1",
+			"page": 3,
+			"says": "The whole list in one place. Use it as a map of the paper."
+		},
+		{
+			"label": "Figure 1",
+			"page": 5,
+			"says": "Compare the table before and after, and ask what counts as one observation."
+		},
+		{
+			"label": "Box 2",
+			"page": 10,
+			"says": "Read the script line by line and find the name that is set once and then reused."
+		},
+		{
+			"label": "Box 3",
+			"page": 11,
+			"says": "For each file in the layout, find the rule that puts it there."
+		},
+		{
+			"label": "Box 4",
+			"page": 14,
+			"says": "Note what the system records without being asked."
+		}
+	]
+}

@@ -9,6 +9,7 @@ import { missCards, missDraft, missesDraft } from "../../keating/arcade/record";
 import { runRank, summaryAnswers, summaryMisses, type GameCheck, type GameSummary } from "../../keating/arcade/session";
 import { breakable } from "../lesson/InlineCode";
 import { GameText, GapText } from "./ArcadeText";
+import { Vignette } from "./vignettes";
 
 /** What became of the session once it was over. */
 export interface Recorded {
@@ -55,11 +56,16 @@ export function ArcadeResults({ summary, content, best, recorded, next, onAgain,
     try { setCards({ state: "saved", title: await onCards() }); } catch { setCards({ state: "failed" }); }
   }
 
-  return <div className="arc-results" data-won={summary.won || undefined}>
+  return <div className="arc-results" data-won={summary.won || undefined} data-quit={summary.quit || undefined}>
     <header>
-      <p className="arc-kicker">{info.name} on <GameText text={content.title} /></p>
-      <h2 ref={heading} tabIndex={-1}>{rank.label}</h2>
-      <p>{rank.detail}</p>
+      <div className="arc-title">
+        <Vignette game={summary.game} />
+        <div>
+          <p className="arc-kicker">{info.name} on <GameText text={content.title} /></p>
+          <h2 ref={heading} tabIndex={-1}>{rank.label}</h2>
+          <p>{rank.detail}</p>
+        </div>
+      </div>
       <dl className="arc-stats">
         <div><dt>Score</dt><dd>{summary.score.toLocaleString()}{best.beaten && <small>your best yet</small>}{!best.beaten && best.best > summary.score && <small>best {best.best.toLocaleString()}</small>}</dd></div>
         <div><dt>Right first time</dt><dd>{answers.right} of {answers.of}</dd></div>

@@ -8,7 +8,7 @@ import { arrange, impact, trace, whereIs, whoCalls, type Maker } from "../shared
 import { CourseCode, type Site } from "../shared/codebase/course-code.js";
 import { literalArguments, tryIt } from "../shared/codebase/course-try.js";
 import {
-  arrowKey, buildCourse, courseLessons, courseProblems, givesAway, gradeArrange, gradeImpact, gradeWire, isChecked, lessonOfStop, minutesFor, overlaps, passMark, restsOn, shows, unitActivities, validateCodebaseCourse,
+  arrowKey, buildCourse, courseLessons, courseProblems, givesAway, gradeArrange, gradeImpact, gradeWire, isChecked, lessonOfStop, minutesFor, overlaps, passMark, restsOn, shows, studyTime, unitActivities, validateCodebaseCourse,
   type ArrangeActivity, type CheckedActivity, type CodeActivity, type CodebaseCourse, type CourseUnit, type TraceActivity,
 } from "../shared/codebase/course.js";
 import { seededRandom, shortHash } from "../shared/codebase/hash.js";
@@ -242,17 +242,21 @@ describe("a tour and a question bank", () => {
     };
   }
 
-  test("every stop is read in some lesson, so an old link finds it", async () => {
+  test("a stop is read where its file belongs, so an old link finds it, or in no lesson at all", async () => {
     const { index, files } = await build(synthetic(24, 4, 3, "tour"));
     const tour = tourOf(index, files);
     const course = buildCourse(index, files, { tour });
     expectSoundCourse(course, index, files);
-    for (const stop of tour.stops) {
-      const found = lessonOfStop(course, stop.id);
-      expect(found?.lesson.activities.some((one) => one.kind === "read" && one.stopId === stop.id)).toBe(true);
+    const read = tour.stops.flatMap((stop) => { const found = lessonOfStop(course, stop.id); return found ? [{ stop, ...found }] : []; });
+    expect(read.length).toBeGreaterThanOrEqual(6);
+    for (const { stop, unit, lesson } of read) {
+      expect(lesson.activities.some((one) => one.kind === "read" && one.stopId === stop.id)).toBe(true);
+      if (stop.kind === "orientation" || stop.kind === "layout") expect(unit.kind).toBe("orientation");
+      if (unit.kind === "part") expect(unit.modules).toContain(stop.module);
     }
     expect(lessonOfStop(course, "nowhere")).toBeNull();
-    expect(course.units.flatMap((unit) => unit.film ?? []).sort()).toEqual(tour.stops.map((stop) => stop.id).sort());
+    // The film of a unit shows what its lessons have the learner read.
+    expect(course.units.flatMap((unit) => unit.film ?? []).sort()).toEqual(read.map(({ stop }) => stop.id).sort());
   });
 
   test("bank questions are asked at most once, and a lesson never follows the lines that answer them", async () => {
@@ -464,6 +468,11 @@ test("arrows count once, and drawing them all is not an answer", () => {
   expect(gradeWire(activity, [arrow("b", "c"), arrow("b", "c"), arrow("a", "b")])).toBe(0.5);
   expect(gradeWire(activity, [arrow("b", "c"), arrow("c", "d"), arrow("a", "c"), arrow("d", "a"), arrow("b", "d")])).toBe(0);
   expect(arrowKey(arrow("a", "b"))).toBe("a>b");
+});
+
+test("the length of a course is told in words that anyone can plan with", () => {
+  const taking = (...minutes: number[]) => studyTime(...minutes.map((one) => ({ lessons: [{ minutes: one }] }) as CourseUnit));
+  expect([taking(1), taking(10, 15), taking(60), taking(45, 45), taking(173)]).toEqual(["1 minute", "25 minutes", "about an hour", "about 1 and a half hours", "about 3 hours"]);
 });
 
 test("a longer excerpt takes longer to read", () => {

@@ -10,6 +10,7 @@
  *   figures a text points to, `structure.ts` asks questions about a paper nobody
  *   has prepared.
  * - `open-index.ts` describes and checks the open index in `web/public/papers/`.
+ *   `cards.ts` makes it from the cards people write. Only the script uses that one, so it is not exported here.
  *
  * Nothing here fetches, stores or draws: it runs the same in the browser, on the
  * server and in `scripts/build-paper-index.ts`. docs/open-papers.md is the guide.
@@ -22,13 +23,13 @@ export {
   answerResolves, INDEX_VERSION, validateOpenIndex, validateOutline, validateQuestions,
   type IndexedPaper, type OpenPaperIndex, type PaperGroup, type PaperLevel, type PaperOutline, type PaperQuestions,
 } from "./open-index.js";
-export { readBookmarks, readPageText, type PdfTextSource } from "./pdf-text.js";
+export { readText, type PdfTextSource } from "./pdf-text.js";
 export { findQuote, isWritten, locatePassage, sentencesOf, type PlacedQuote, type Span } from "./passage.js";
 export {
   describePaperRef, keysOf, OWN_PAPER, OWN_PAPER_PAGE, PAPER_SOURCES, paperKey, paperPage, paperPath, parsePaperRef, refFromPath, sourcePage,
   type PaperRef, type PaperRefRejection, type PaperSource, type ParsedPaperRef,
 } from "./ref.js";
-export { countWords, isBackMatter, readFigures, readHeading, readingMinutes, readSections, sectionAt, sectionBlocks, type PaperFigure } from "./sections.js";
+export { countWords, isBackMatter, readFigures, readHeading, readingMinutes, readSections, sectionAt, sectionBlocks, sectionWords, type PaperFigure } from "./sections.js";
 export { structureQuestions } from "./structure.js";
 export {
   BLOCK_KINDS, PAPER_QUESTION_KINDS,

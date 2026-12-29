@@ -55,6 +55,9 @@ export function madeGitHub(name: string, hub: MadeHub) {
       const [login, repo] = name.split("/");
       return reply(200, { name: repo, owner: { login }, default_branch: "main", description: hub.description ?? null, homepage: "", license: hub.license ? { spdx_id: hub.license } : null });
     }
+    const [, newest] = /^\/commits\?(?:.*&)?sha=([0-9a-f]{40})/.exec(path) ?? [];
+    const most = Number(/[?&]per_page=(\d+)/.exec(path)?.[1] ?? 30);
+    if (newest) return reply(200, hub.commits.slice(0, find(newest) + 1).map((_, at) => commitAt(at)).reverse().slice(0, most));
     const [, commit] = /^\/commits\/(.+)$/.exec(path) ?? [];
     if (commit) { const at = find(decodeURIComponent(commit)); return at < 0 ? missing() : reply(200, commitAt(at)); }
     const [, tree, folder = "", deep] = /^\/git\/trees\/([0-9a-f]{40})(?::([^?]+))?(\?recursive=1)?$/.exec(path) ?? [];
@@ -83,11 +86,13 @@ export function madeGitHub(name: string, hub: MadeHub) {
       const text = hub.commits[sha ? find(sha) : -1]?.files[decodeURIComponent(path ?? "")];
       return text === undefined ? missing() : reply(200, text);
     }
+    // What is left is told for nothing.
+    if (url === `${API}/rate_limit`) return reply(200, { resources: { core: { remaining: Math.max(0, hub.left ?? 60), limit: 60, reset: hub.resetAt ?? 0 } } });
     if (!url.startsWith(`${API}/repos/${name}`)) return missing();
     if (hub.left !== undefined && (hub.left -= 1) < 0) return reply(403, { message: "API rate limit exceeded" }, { "x-ratelimit-remaining": "0", ...(hub.resetAt ? { "x-ratelimit-reset": String(hub.resetAt) } : {}) });
     return answer(url.slice(API.length + 7 + name.length));
   }) as FetchLike;
   /** What was asked since the last time: the questions that count, and the files. */
-  const since = () => { const all = asked.splice(0); return { questions: all.filter(({ url }) => url.startsWith(API)).length, files: all.filter(({ url }) => url.startsWith(RAW)).map(({ url }) => url.split("/").slice(6).join("/")), tokens: [...new Set(all.map(({ token }) => token))] }; };
+  const since = () => { const all = asked.splice(0); return { questions: all.filter(({ url }) => url.startsWith(`${API}/repos/`)).length, files: all.filter(({ url }) => url.startsWith(RAW)).map(({ url }) => url.split("/").slice(6).join("/")), tokens: [...new Set(all.map(({ token }) => token))] }; };
   return { fetch, since, idOf };
 }

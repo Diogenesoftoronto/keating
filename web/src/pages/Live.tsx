@@ -135,7 +135,7 @@ export function Live() {
 		needsConsent: settings.providerId === "gpt-live" && !gptLiveConsentGranted});
 	const startMode = !providerHostedLive && liveTier.video && settings.videoEnabled ? settings.videoSource : "voice";
 	const hint = providerHostedLive
-		? "Video PAL and Magic Canvas. The Tavus call requests camera and microphone access inside its own secure video surface. Interactive activities appear beside KeatingBot."
+		? "Video PAL and Magic Canvas. The Tavus call requests camera and microphone access inside its own secure video surface. Interactive activities appear beside Keating Bot."
 		: liveTier.video ? "Voice stays on. You can turn camera or screen sharing on or off during the conversation."
 		: liveTier.image ? "Add an image once the conversation starts. This model accepts still images, but it does not receive live video."
 		: "This session uses audio only. Choose a provider with visual input to share images or video.";
@@ -159,7 +159,7 @@ export function Live() {
 							...(value === "gpt-live" ? {voiceName: "marin", videoEnabled: false} : {})});
 					}}>
 						{!isLiveProviderId(settings.providerId) && <option value={settings.providerId}>{settings.providerId}</option>}
-						<option value="tavus">Tavus KeatingBot</option><option value="gpt-live">GPT Live (Not Organic)</option>
+						<option value="tavus">Tavus Keating Bot</option><option value="gpt-live">GPT Live (Not Organic)</option>
 						<option value="gemini-live">Gemini Live</option><option value="openai-realtime">OpenAI Realtime</option>
 					</SelectField>
 				</div>

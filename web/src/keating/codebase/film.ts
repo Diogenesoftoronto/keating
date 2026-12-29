@@ -66,7 +66,7 @@ export function filmOfPlaces({ sha, title, opening, places, check }: AskedFilm, 
 }
 
 /** Any film of the shelf, ready to play, with how many seconds it runs. Undefined when none of its code can be shown. */
-export function filmOf({ from, title }: ShelvedFilm, tour: CodebaseTour, index: CodebaseIndex): { spec: CodeExplainerSpec; seconds: number } | undefined {
+export function filmOf({ from, title }: Pick<ShelvedFilm, "from" | "title">, tour: CodebaseTour, index: CodebaseIndex): { spec: CodeExplainerSpec; seconds: number } | undefined {
 	const { atlas } = codebaseMap(index);
 	const spec = "asked" in from ? filmOfPlaces(from.asked, index)?.spec
 		: "walkthrough" in from ? filmOfChange(from.walkthrough, { atlas, opening: "Here is what changed since you last looked." })?.spec

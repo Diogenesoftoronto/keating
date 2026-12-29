@@ -3,6 +3,9 @@ import { resolve } from "node:path";
 import type { CodebaseStory } from "../../../../shared/codebase/index.js";
 import type { CodebaseProgress } from "../../keating/codebase/progress";
 import type { SavedCodebase } from "../../keating/codebase/store";
+import type { BrowserQuestionJudgement } from "../../keating/judgement/browser-grading";
+import type { ActivityMaterial, CourseEvidence, SelfPacedCourse } from "../../keating/self-paced/contract";
+import type { PrepJob } from "../../keating/self-paced/jobs";
 
 /** What a browser holds of a repository somebody opened in it before. */
 export interface Kept {
@@ -10,6 +13,14 @@ export interface Kept {
 	texts: Record<string, string>;
 	story?: CodebaseStory;
 	progress?: CodebaseProgress;
+}
+
+/** Everything a browser holds of one self-paced course. */
+export interface StoredCourse {
+	course: SelfPacedCourse;
+	materials: ActivityMaterial[];
+	evidence: CourseEvidence[];
+	jobs: PrepJob[];
 }
 
 export interface CodebaseVisit {
@@ -21,14 +32,24 @@ export interface CodebaseVisit {
 	later(path: string, at: number): Promise<CodebaseVisit>;
 	/** What this device has written down about the learner and the repository. */
 	progress(key: string): Promise<CodebaseProgress>;
+	/** The self-paced courses on this device, the latest first. */
+	courses(): Promise<StoredCourse[]>;
 	close(): Promise<void>;
 }
+
+/** What the page asks a model, and what the model writes back. */
+export type Scripted = (request: { systemPrompt: string; asked: string }) => string | Promise<string>;
 
 export interface VisitOptions {
 	path: string;
 	/** The time the visit begins at. The clock runs on from there. */
 	at: number;
-	kept: Kept[];
+	kept?: Kept[];
+	learning?: StoredCourse[];
+	/** Writes the plans and materials of self-paced courses. Without it, no model is connected. */
+	model?: Scripted;
+	/** Reads answers in words. Without it they are read as on a device where nobody set up a judge. */
+	judge?(answer: { id: string; question: string; learnerAnswer: string }): BrowserQuestionJudgement | Promise<BrowserQuestionJudgement>;
 	/** Answers for addresses outside the site, by their start. Anything else outside is refused. */
 	outside?: Record<string, (url: URL) => unknown>;
 	viewport?: { width: number; height: number };
@@ -39,11 +60,34 @@ export interface CodebaseSite {
 	close(): Promise<void>;
 }
 
+const LOADING = 60_000;
 const MODULES = ["@huggingface/tokenizers", "@huggingface/transformers", "onnxruntime-web", "onnxruntime-web/webgpu", "onnxruntime-web/wasm"];
 
+/** Where the pages would talk to a model, they ask the test instead. Everything around that is the real thing. */
+const DOUBLES: ReadonlyArray<{ asked: string; from: string; module(file: string): string }> = [
+	{ asked: "../../rooms/facilitator-model", from: "self-paced/agent.ts", module: () => `export async function resolveFacilitatorModel() {
+		if (!window.scripted.model) throw new Error("No model is connected. Choose one in Chat.");
+		return { id: "scripted", name: "A scripted model" };
+	}` },
+	{ asked: "../../hooks/keating-stream", from: "self-paced/agent.ts", module: () => `export const hybridStreamFn = async (model, { systemPrompt, messages }, { signal }) => ({ result: async () => {
+		const response = await fetch("/model", { method: "POST", body: JSON.stringify({ systemPrompt, asked: messages.map(({ content }) => content).join("\\n") }), signal });
+		if (!response.ok) throw new Error(await response.text());
+		return { content: [{ type: "text", text: await response.text() }], usage: { totalTokens: 500 } };
+	} });` },
+	{ asked: "./marking", from: "self-paced/controller.ts", module: (file) => `import { readAnswer as real } from ${JSON.stringify(file)};
+	export * from ${JSON.stringify(file)};
+	export const readAnswer = async (answer, signal) => {
+		if (!window.scripted.judge) return real(answer, signal);
+		const response = await fetch("/judge", { method: "POST", body: JSON.stringify(answer), signal });
+		if (!response.ok) throw new Error(await response.text());
+		return response.json();
+	};` },
+];
+
 /**
- * The pages for learning a codebase, built as they are for a visitor and opened
- * in a real browser. Only the tutor is left out, because it talks to a model.
+ * The pages for learning a codebase and those of self-paced courses, built as
+ * they are for a visitor and opened in a real browser. The tutor is left out,
+ * because it talks to a model.
  */
 export async function openCodebaseSite(): Promise<CodebaseSite> {
 	const web = resolve(import.meta.dir, "../../..");
@@ -52,6 +96,16 @@ export async function openCodebaseSite(): Promise<CodebaseSite> {
 		entrypoints: [entry], target: "browser", splitting: true, publicPath: "/", naming: { entry: "app.[ext]", chunk: "[hash].[ext]", asset: "[hash].[ext]" },
 		external: [...MODULES, "*?url", "*?raw", "*?worker", "/textures/*"], define: { "process.env.NODE_ENV": '"production"', "import.meta.env": "({})" },
 		loader: { ".woff2": "file", ".png": "file", ".webp": "file", ".svg": "file", ".mp3": "file" },
+		plugins: [{
+			name: "scripted-models",
+			setup(build) {
+				for (const { asked, from, module } of DOUBLES) {
+					const file = resolve(web, "src/keating/self-paced", `${asked}.ts`);
+					build.onResolve({ filter: new RegExp(`^${asked.replace(/[./]/g, "\\$&")}$`) }, ({ importer }) => importer.endsWith(from) ? { path: asked, namespace: "scripted" } : undefined);
+					build.onLoad({ filter: new RegExp(`^${asked.replace(/[./]/g, "\\$&")}$`), namespace: "scripted" }, () => ({ loader: "js", contents: module(file), resolveDir: web }));
+				}
+			},
+		}],
 		files: {
 			[resolve(web, "src/components/codebase/CodeTutor.tsx")]: "export default () => <p>The tutor</p>;",
 			[entry]: `
@@ -64,19 +118,36 @@ export async function openCodebaseSite(): Promise<CodebaseSite> {
 				import { createRootRoute, createRoute, createRouter, Outlet, RouterProvider } from "@tanstack/react-router";
 				import { Codebases } from "../pages/Codebases";
 				import { CodebaseWorkspace } from "../pages/CodebaseWorkspace";
+				import { SelfPacedCourse, SelfPacedIndex } from "../pages/SelfPaced";
 				import { codebaseSearch } from "../keating/codebase/address";
 				import { listCodebases, loadProgress, saveCodebase, saveProgress, saveStory, saveTexts, snapshotId } from "../keating/codebase/store";
-				if (!(await listCodebases()).length) for (const { codebase, texts, story, progress } of await (await fetch("/kept.json")).json()) {
-					await saveCodebase(codebase);
-					await saveTexts(snapshotId(codebase.repo), Object.entries(texts));
-					if (story) await saveStory(codebase.key, story);
-					if (progress) await saveProgress(progress);
+				import { selfPacedStore } from "../keating/self-paced/store";
+				const learning = selfPacedStore();
+				if (!(await listCodebases()).length && !(await learning.listCourses()).length) {
+					const kept = await (await fetch("/kept.json")).json();
+					for (const { codebase, texts, story, progress } of kept.codebases) {
+						await saveCodebase(codebase);
+						await saveTexts(snapshotId(codebase.repo), Object.entries(texts));
+						if (story) await saveStory(codebase.key, story);
+						if (progress) await saveProgress(progress);
+					}
+					for (const { course, materials, evidence, jobs } of kept.learning) {
+						await learning.putCourse(course);
+						for (const row of materials) await learning.putMaterial(row);
+						for (const row of evidence) await learning.addEvidence(row);
+						for (const row of jobs) await learning.putJob(row);
+					}
 				}
 				window.loadProgress = loadProgress;
+				window.loadCourses = async () => Promise.all((await learning.listCourses()).sort((a, b) => b.updatedAt - a.updatedAt).map(async (course) => ({
+					course, materials: await learning.listMaterials(course.id), evidence: (await learning.listEvidence(course.id)).sort((a, b) => a.at - b.at), jobs: await learning.listJobs(course.id),
+				})));
 				const root = createRootRoute({ component: Outlet });
 				const routes = [
 					createRoute({ getParentRoute: () => root, path: "/code/", component: Codebases }),
 					createRoute({ getParentRoute: () => root, path: "/code/$", validateSearch: codebaseSearch.parse, component: CodebaseWorkspace }),
+					createRoute({ getParentRoute: () => root, path: "/learn", component: SelfPacedIndex }),
+					createRoute({ getParentRoute: () => root, path: "/learn/$courseId", component: SelfPacedCourse }),
 					createRoute({ getParentRoute: () => root, path: "/$", component: () => <p>Another page</p> }),
 				];
 				createRoot(document.querySelector("main")).render(<RouterProvider router={createRouter({ routeTree: root.addChildren(routes) })} />);
@@ -103,12 +174,19 @@ export async function openCodebaseSite(): Promise<CodebaseSite> {
 	const browser = await chromium.launch({ executablePath: process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE });
 
 	return {
-		async visit({ path, at, kept, outside = {}, viewport = { width: 1280, height: 900 } }) {
+		async visit({ path, at, kept = [], learning = [], model, judge, outside = {}, viewport = { width: 1280, height: 900 } }) {
 			const context = await browser.newContext({ viewport, reducedMotion: "reduce" });
+			await context.addInitScript((scripted: object) => { Object.assign(window, { scripted }); }, { model: model !== undefined, judge: judge !== undefined });
 			const problems: string[] = [];
+			const scripted = async (route: any, answer: () => string | Promise<string>) => {
+				try { await route.fulfill({ body: await answer() }); }
+				catch (error) { await route.fulfill({ status: 500, body: error instanceof Error ? error.message : String(error) }).catch(() => undefined); }
+			};
 			await context.route("**/*", async (route: any) => {
 				const url = new URL(route.request().url());
-				if (url.pathname === "/kept.json") return route.fulfill({ json: kept });
+				if (url.pathname === "/kept.json") return route.fulfill({ json: { codebases: kept, learning } });
+				if (model && url.pathname === "/model") return scripted(route, () => model(route.request().postDataJSON()));
+				if (judge && url.pathname === "/judge") return scripted(route, async () => JSON.stringify(await judge(route.request().postDataJSON())));
 				if (url.origin === server.url.origin) return route.continue();
 				const answer = Object.entries(outside).find(([start]) => url.href.startsWith(start))?.[1](url);
 				if (answer !== undefined) return route.fulfill({ json: answer, headers: { "Access-Control-Allow-Origin": "*" } });
@@ -117,17 +195,20 @@ export async function openCodebaseSite(): Promise<CodebaseSite> {
 			});
 			const open = async (path: string, at: number): Promise<CodebaseVisit> => {
 				const page = await context.newPage();
-				page.setDefaultTimeout(10_000);
+				page.setDefaultTimeout(15_000);
+				page.setDefaultNavigationTimeout(LOADING);
 				page.on("pageerror", (error: Error) => problems.push(error.message));
 				page.on("console", (message: any) => { if (message.type() === "error" && !message.text().startsWith("Failed to load resource")) problems.push(message.text()); });
 				await page.clock.install({ time: at });
+				// Several visits begin at once, and a busy machine takes its time to load a page.
 				await page.goto(new URL(path, server.url).href);
 				// The page shows nothing until everything is kept, and going on before that would cut it short.
-				await page.locator("main > *").first().waitFor();
+				await page.locator("main > *").first().waitFor({ timeout: LOADING });
 				return {
 					page, problems,
 					async later(next, when) { await page.close(); return open(next, when); },
 					progress: (key) => page.evaluate((key: string) => (window as unknown as { loadProgress(key: string): Promise<CodebaseProgress> }).loadProgress(key), key),
+					courses: () => page.evaluate(() => (window as unknown as { loadCourses(): Promise<StoredCourse[]> }).loadCourses()),
 					close: () => context.close(),
 				};
 			};

@@ -1,10 +1,12 @@
-/** `keating codebase why`: why a file, or a function or some lines in it, are the way they are, as far as anyone wrote it down. */
+/** `keating codebase why`: why a file, or a function or some lines in it, are the way they are, as far as anyone wrote it down. `keating codebase diff` hears from here why a change was made. */
 import { readFileSync, statSync } from "node:fs";
 import { basename, dirname, join, resolve } from "node:path";
 
 import {
-  analyseFile, asShown, checkpointIds, declaredAt, ENTIRE_SETTINGS, forgeLink, isTold, readMessage, readSessions, recordsHome, tellApart, tellOnce, traceLines, whatWasSaid, whyChange,
-  type AskedSession, type Declared, type HistoryCommit, type IndexedSymbol, type LineRange, type RepoPlace, type StorySourceKind, type ToldChange,
+  analyseFile, asShown, changeName, checkpointIds, createWhyReader, declaredAt, ENTIRE_SETTINGS, FORGES, forgeLink, headingOf, isForge, isSilent, isTold, readEvidence, readMessage, readSessions, recordsHome, shortNumber, silenceOf, tellApart,
+  tellOnce, titleOf, traceLines, whatWasSaid, whyChange, whyReview,
+  type AskedSession, type Declared, type HistoryCommit, type IndexedSymbol, type LineRange, type LocatedRepo, type RepoChange, type RepoIdentity, type RepoPlace, type SaidOptions, type StorySourceKind, type ToldChange, type WhyChange,
+  type WhyReaderOptions,
 } from "../../shared/codebase/index.js";
 import { blameLines, changesTo, openRecords, openRepository, readCommits, type BlamedChange, type GitRepository } from "./codebase-git.js";
 import { color } from "./theme.js";
@@ -23,13 +25,47 @@ export interface WhyAnswer {
   repository: string | null;
   /** The changes that wrote the lines and the one that a function came with, or all changes to the file. Newest first. */
   changes: AnsweredChange[];
+  /** The change that gave the file the name it has now. Null where it always had it, or where only a part of it was asked about. */
+  renamed: Pick<AnsweredChange, "commit" | "title" | "date"> | null;
   /** Lines nobody has committed yet. */
   uncommitted: LineRange[];
   /** Recorded sessions that these changes name and that are not on this computer. */
   missingRecords: MissingRecord[];
 }
 
-export interface AnsweredChange {
+/** Why one change was made, as far as anyone wrote it down. */
+export interface ToldReason {
+  /** Someone wrote down why, as far as Keating can tell from the words. */
+  hasReason: boolean;
+  /** Nobody wrote more than a title. */
+  isBare: boolean;
+  /** Who said what, in the order they are heard. */
+  said: ToldWords[];
+  /** What was thought of and not done. */
+  turnedDown: string[];
+  /** What the change itself suggests, where nobody says why. */
+  guess: string | null;
+  /** The pull request it came with and the issues it settles, where more may be written. */
+  links: Array<{ label: string; kind: "pull" | "issue"; number: string; url: string }>;
+}
+
+export interface ToldWords {
+  /** Whose words they are: "The commit message says". */
+  label: string;
+  /** What they are from, by its kind and what names it there: `commit:<sha>`, `pull:14`, `issue:12`, `session:<id>`. */
+  id: string;
+  kind: StorySourceKind;
+  /** Its title. */
+  source: string;
+  by: string | null;
+  date: string | null;
+  /** Its page; null when it has none. */
+  url: string | null;
+  /** Word for word, with "…" where a sentence was cut. */
+  quotes: string[];
+}
+
+export interface AnsweredChange extends ToldReason {
   commit: string;
   title: string;
   author: string;
@@ -37,26 +73,27 @@ export interface AnsweredChange {
   date: string;
   /** Its page on the forge; null when it was not pushed. */
   url: string | null;
+  /** What the file was called after it. */
+  path: string;
   /** The lines it wrote, of which none may be left; null when the whole file was asked about. */
   lines: LineRange[] | null;
   /** The file came with it. */
   isFirst: boolean;
-  /** Someone wrote down why, as far as Keating can tell from the words. */
-  hasReason: boolean;
-  /** Nobody wrote more than a title. */
-  isBare: boolean;
-  /** Who said what, in their own words, with "…" where a sentence was cut: what was asked for first, then the commit message. */
-  said: Array<{ label: string; kind: StorySourceKind; source: string; by: string | null; date: string | null; quotes: string[] }>;
-  /** What was thought of and not done. */
-  turnedDown: string[];
-  /** What the change itself suggests, where nobody says why. */
-  guess: string | null;
   /** Title of the earlier change that tells the request behind both. */
   askedWith: string | null;
   /** Commits that the same request also led to. */
   also: string[];
-  /** The pull request it came with and the issues it settles, where more may be written. */
-  links: Array<{ kind: "pull" | "issue"; number: string; url: string }>;
+}
+
+/** Why the change was made that `keating codebase diff` is about: the problem first. `--json` prints it as it stands. */
+export interface ChangeReason extends ToldReason {
+  title: string;
+  /** Null for a pull request, which can have many commits. */
+  commit: string | null;
+  /** What there is to say where nobody's words can be shown. Null where they can. */
+  silence: string | null;
+  /** Recorded sessions that it names and that are not on this computer. */
+  missingRecords: MissingRecord[];
 }
 
 export interface MissingRecord {
@@ -125,11 +162,19 @@ async function readRequests(repository: GitRepository, commits: readonly History
   return { sessions, missing };
 }
 
+/** The addresses of commits up to `tip` on the forge the repository is on, and the start of all of them where that is GitHub. */
+async function addressesIn({ home, run }: GitRepository, tip: string) {
+  const link = home && ((at?: RepoPlace) => forgeLink({ kind: home.forge, owner: home.owner, name: home.repo, id: home.id, host: home.host }, at) ?? null);
+  // A commit that was not pushed has no page yet.
+  const kept = new Set(link ? (await run(["rev-list", tip, "--not", "--remotes"])).split("\n") : []);
+  return { repository: link && link(), gitHub: home?.forge === "github" ? link!() : null, commitUrl: (sha: string) => link && !kept.has(sha) ? link({ commit: sha }) : null };
+}
+
 /** Finds out why a place in the code is the way it is. `place` is a path, and may end in `:35`, `:35-48` or the name of something in it. */
 export async function whyHere(cwd: string, place: string): Promise<WhyAnswer> {
   const { file, part } = readPlace(cwd, place);
   const repository = await openRepository(dirname(file)).catch((error: Error) => { throw /not a git repository/i.test(error.message) ? new Error(`${place} is not in a git repository, so there is no history to read.`) : error; });
-  const { head, home, prefix } = repository;
+  const { head, prefix } = repository;
   const path = `${prefix}${basename(file)}`;
   const isKnown = head !== null && Boolean((await repository.run(["ls-files", "--", path])).trim());
   if (!isKnown) throw new Error(`${path} is not committed yet, so git cannot say why it is there.`);
@@ -140,19 +185,15 @@ export async function whyHere(cwd: string, place: string): Promise<WhyAnswer> {
   const lines = asked && { ...asked, endLine: Math.min(asked.endLine, size) };
   const declared = lines ? declaredAt(path, text, lines) : undefined;
 
-  const link = home && ((at?: RepoPlace) => forgeLink({ kind: home.forge, owner: home.owner, name: home.repo, id: home.id, host: home.host }, at) ?? null);
-  // A commit that was not pushed has no page yet.
-  const kept = new Set(link ? (await repository.run(["rev-list", "HEAD", "--not", "--remotes"])).split("\n") : []);
-  const commitUrl = (sha: string) => link && !kept.has(sha) ? link({ commit: sha }) : null;
-
-  const { commits, wrote, cameWith = null } = lines ? await behindLines(repository, path, lines, declared, commitUrl) : await behindFile(repository, path, commitUrl);
+  const { repository: address, gitHub, commitUrl } = await addressesIn(repository, "HEAD");
+  const { commits, wrote, cameWith = null, renamed } = lines ? await behindLines(repository, path, lines, declared, commitUrl) : await behindFile(repository, path, commitUrl);
   const { sessions, missing } = await readRequests(repository, commits);
   const changes = commits.map((commit) => whyChange(commit, { sessions }, wrote.get(commit.sha)?.path ?? path));
   const told: ToldChange[] = lines ? tellApart(changes) : tellOnce(changes).map((change) => ({ change }));
   return {
-    path, lines: asked, declares: declared ? { name: fullName(declared), cameWith } : null, commit: head!, repository: link && link(),
-    // Only GitHub numbers its pull requests and issues in commit messages the way they are read here.
-    changes: told.map((one) => answered(one, wrote.get(one.change.commit.sha), lines !== null, home?.forge === "github" ? link!() : null)),
+    path, lines: asked, declares: declared ? { name: fullName(declared), cameWith } : null, commit: head!, repository: address,
+    changes: told.map((one) => answered(one, wrote.get(one.change.commit.sha), lines !== null, gitHub)),
+    renamed: renamed ? { commit: renamed.sha, title: readMessage(renamed.message).title, date: renamed.date } : null,
     uncommitted: wrote.get(null)?.lines ?? [], missingRecords: missing,
   };
 }
@@ -163,6 +204,8 @@ interface Behind {
   wrote: Map<string | null, BlamedChange>;
   /** The one among them that a declaration came with. */
   cameWith?: string | null;
+  /** The one that gave the file its present name. */
+  renamed?: HistoryCommit | undefined;
 }
 
 async function behindLines(repository: GitRepository, path: string, lines: LineRange, declared: Declared | undefined, commitUrl: (sha: string) => string | null): Promise<Behind> {
@@ -192,19 +235,64 @@ async function behindFile(repository: GitRepository, path: string, commitUrl: (s
   const wrote = new Map(all.map(({ sha, files }) => [sha, { commit: sha, lines: [], path: files?.[0]?.path ?? path, isFirst: sha === first?.sha }]));
   // The rest of what a commit changed was not read, and nothing may be guessed from a part of it. For the first one it is worth reading.
   const commits = all.map(({ files: _, ...commit }) => commit);
-  return { commits: [...commits.slice(0, -1), ...first ? await readCommits(repository, [first.sha], commitUrl) : []], wrote };
+  return { commits: [...commits.slice(0, -1), ...first ? await readCommits(repository, [first.sha], commitUrl) : []], wrote, renamed: all.find(({ files }) => files?.[0]?.previousPath) };
 }
 
 function answered({ change, askedWith }: ToldChange, wrote: BlamedChange | undefined, hasLines: boolean, gitHub: string | null): AnsweredChange {
-  const { commit, title, turnedDown, reasons, also, isBare } = change;
-  const { pull, closes } = readMessage(commit.message);
+  const { commit, title, path, also } = change;
   return {
-    commit: commit.sha, title, author: commit.author, date: commit.date, url: commit.url ?? null,
-    lines: hasLines ? wrote?.lines ?? [] : null, isFirst: wrote?.isFirst ?? false, hasReason: isTold(change), isBare,
-    said: whatWasSaid(change).map(({ label, quotes, source }) => ({ label, kind: source.kind, source: source.title, by: source.by, date: source.date, quotes: quotes.map(asShown) })),
-    turnedDown: turnedDown.map(asShown), guess: reasons.find(({ basis }) => basis === "inferred")?.text ?? null,
-    askedWith: askedWith ?? null, also: also.map(({ sha }) => sha),
-    links: gitHub ? [...(pull ? [{ kind: "pull" as const, number: pull, url: `${gitHub}/pull/${pull}` }] : []), ...closes.map((number) => ({ kind: "issue" as const, number, url: `${gitHub}/issues/${number}` }))] : [],
+    commit: commit.sha, title, author: commit.author, date: commit.date, url: commit.url ?? null, path: path!, lines: hasLines ? wrote?.lines ?? [] : null, isFirst: wrote?.isFirst ?? false,
+    ...toldReason(change, linksIn(commit.message, gitHub)), askedWith: askedWith ?? null, also: also.map(({ sha }) => sha),
+  };
+}
+
+function toldReason(change: WhyChange, links: ToldReason["links"], options?: SaidOptions): ToldReason {
+  const { turnedDown, reasons, isBare } = change;
+  return {
+    hasReason: isTold(change), isBare,
+    said: whatWasSaid(change, options).map(({ label, quotes, source: { id, kind, title, by, date, url } }) => ({ label, id, kind, source: title, by, date: date || null, url, quotes: quotes.map(asShown) })),
+    turnedDown: turnedDown.map(asShown), guess: reasons.find(({ basis }) => basis === "inferred")?.text ?? null, links,
+  };
+}
+
+type Linked = ToldReason["links"][number];
+const linkTo = (forge: RepoIdentity["kind"], kind: Linked["kind"], number: number | string, url: string): Linked =>
+  ({ label: capital(kind === "pull" ? changeName(forge, { pull: number }) : `issue ${shortNumber(number)}`), kind, number: String(number), url });
+
+/** What a message names. Only GitHub numbers its pull requests and issues in the way they are read here. */
+function linksIn(message: string, gitHub: string | null): Linked[] {
+  const { pull, closes } = readMessage(message);
+  return gitHub ? [...(pull ? [linkTo("github", "pull", pull, `${gitHub}/pull/${pull}`)] : []), ...closes.map((number) => linkTo("github", "issue", number, `${gitHub}/issues/${number}`))] : [];
+}
+
+/** A merge that brings in more commits than this is about no single thing, and none of them speaks for it. */
+const MOST_MERGED = 30;
+
+/** Why a commit of the repository in a folder was made, in its own words and those of whoever asked for it. For a merge, the commits it brought in are heard as well. */
+export async function whyCommitted(folder: string, commit: string): Promise<ChangeReason> {
+  const repository = await openRepository(folder);
+  const { gitHub, commitUrl } = await addressesIn(repository, commit);
+  // The first commit has nothing before it, and git says so with an error.
+  const since = (await repository.run(["rev-list", "--no-merges", `--max-count=${MOST_MERGED + 1}`, `${commit}^1..${commit}`]).catch(() => "")).split("\n").filter(Boolean);
+  const read = await readCommits(repository, [...new Set([commit, ...(since.length > MOST_MERGED ? [] : since)])], commitUrl);
+  const itself = read.find(({ sha }) => sha === commit)!;
+  const { sessions, missing } = await readRequests(repository, read);
+  const change = whyChange(itself, { sessions, commits: read.filter((one) => one !== itself) });
+  return { title: headingOf(itself.message), commit, ...toldReason(change, linksIn(itself.message, gitHub), { problemFirst: true }), silence: isSilent(change) ? silenceOf(change) : null, missingRecords: missing };
+}
+
+/** Why a change on a forge was made. What its author wrote is known already. The rest takes two questions at most, and what is not answered is left out. */
+export async function whyProposed(change: RepoChange, repo: LocatedRepo, options: WhyReaderOptions = {}): Promise<ChangeReason> {
+  const { kind } = repo;
+  const reader = createWhyReader(repo, options);
+  const { sessions, discussion } = reader ? await readEvidence(change, reader) : {};
+  const why = whyReview(change, { sessions, discussion });
+  const proposal = isForge(kind) ? FORGES[kind].change : undefined;
+  const talk = discussion && [discussion.pull, ...discussion.issues].flatMap((one) => one ? [linkTo(kind, one.kind, one.number, one.url)] : []);
+  const links = [...(change.kind === "pull" ? [linkTo(kind, "pull", change.number!, change.url)] : []), ...talk ?? linksIn(why.commit.message, kind === "github" ? forgeLink(repo) ?? null : null)];
+  return {
+    title: titleOf(change), commit: change.kind === "commit" ? change.to : null, ...toldReason(why, links.filter(({ url }, at) => links.findIndex((one) => one.url === url) === at), { problemFirst: true, proposal }),
+    silence: isSilent(why) ? silenceOf(why, { discussion, under: change, proposal }) : null, missingRecords: [],
   };
 }
 
@@ -247,20 +335,56 @@ export function setIn(text: string, indent: string, width: number): string[] {
   });
 }
 
-function tellChange({ commit, title, author, date, lines, isBare, hasReason, said, turnedDown, guess, askedWith, also, links }: AnsweredChange, { width, strong }: Telling): string {
-  const wrapped = (text: string) => setIn(text, "  ", width);
-  const quoted = (label: string, quotes: readonly string[]) => [`  ${label}:`, ...quotes.flatMap((quote) => setIn(quote, "    ", width))];
+/** Lines that fit, each set in by `indent`. */
+type Wrap = (text: string, indent: string) => string[];
+
+/** What some words are called, with who wrote them, when, and in which commit, unless that is the one the change is. */
+export function nameWords({ label, id, kind, source, by, date }: ToldWords, commit: string | null): string {
+  // A request has no name on it: the record does not say who typed it, only to whom.
+  const about = [kind === "session" ? source.replace(/^Asked of /, "") : by, date && day(date), kind === "commit" && id !== `commit:${commit}` && `commit ${seven(id.slice(7))}`].filter(Boolean);
+  return about.length ? `${label} (${about.join(", ")})` : label;
+}
+
+const quoted = (label: string, quotes: readonly string[], wrap: Wrap) => [...wrap(`${label}:`, "  "), ...quotes.flatMap((quote) => wrap(quote, "    "))];
+const tellTurnedDown = ({ turnedDown }: ToldReason, wrap: Wrap) => turnedDown.length ? quoted("What was turned down", turnedDown, wrap) : [];
+const tellGuess = ({ guess }: ToldReason, wrap: Wrap) => guess ? wrap(`Keating's guess: ${guess}`, "  ") : [];
+const tellLinks = ({ links }: ToldReason) => links.map(({ label, url }) => `  ${label}: ${url}`);
+
+/** Says that records are not here, and how to bring them, if the project shares them. A command stays in one line, so that it can be copied. */
+function tellMissing(records: readonly MissingRecord[], who: string, wrap: Wrap, indent: string): string[] {
+  const commands = [...new Set(records.flatMap(({ fetch }) => fetch ?? []))].slice(0, 3);
   return [
-    ...setIn(title, "", width).map(strong),
+    ...wrap(`${who} a recorded session that is not on this computer.${commands.length ? ` If the project shares its records, this brings ${records.length > 1 ? "the latest" : "it"} here:` : ""}`, indent),
+    ...commands.map((command) => `${indent}  ${command}`),
+  ];
+}
+
+/** Why a change was made, for a terminal: the part that comes before what the change did. */
+export function tellReason(reason: ChangeReason, wrap: Wrap): string[] {
+  const { commit, said, silence, missingRecords } = reason;
+  return [
+    ...said.flatMap((words) => quoted(nameWords(words, commit), words.quotes, wrap)),
+    ...tellTurnedDown(reason, wrap), ...(silence ? wrap(silence, "  ") : []), ...tellGuess(reason, wrap), ...tellLinks(reason),
+    ...(missingRecords.length ? tellMissing(missingRecords, missingRecords.length > 1 ? `${missingRecords.length} of its commits name` : "It names", wrap, "  ") : []),
+  ];
+}
+
+/** `path` is what the file is called now, for a change that tells where something began: the file can have had another name then. */
+function tellChange(change: AnsweredChange, { width, strong }: Telling, path = change.path): string {
+  const { commit, title, author, date, path: then, lines, isBare, hasReason, said, askedWith, also } = change;
+  const wrap: Wrap = (text, indent) => setIn(text, indent, width);
+  const wrapped = (text: string) => wrap(text, "  ");
+  return [
+    ...wrap(title, "").map(strong),
     ...wrapped(`${seven(commit)}, ${author}, ${day(date)}${lines?.length ? `, ${spans(lines)}` : ""}`),
-    // A request has no name on it: the record does not say who typed it, only to whom.
-    ...said.flatMap(({ label, kind, source, date: on, quotes }) => quoted(kind === "session" ? `${label} (${source.replace(/^Asked of /, "")}${on ? `, ${day(on)}` : ""})` : label, quotes)),
-    ...(turnedDown.length ? quoted("What was turned down", turnedDown) : []),
+    ...(then !== path ? wrapped(`The file was called ${then} then.`) : []),
+    // Who made the change and when stands right above.
+    ...said.flatMap((words) => quoted(words.kind === "commit" ? words.label : nameWords(words, commit), words.quotes, wrap)),
+    ...tellTurnedDown(change, wrap),
     ...(askedWith ? wrapped(`It was made for the same request as "${askedWith}", which is told with that change.`) : []),
     ...(also.length ? wrapped(`The same request also led to ${also.map(seven).join(", ")}.`) : []),
     ...(askedWith || hasReason || said.length ? [] : wrapped(isBare ? "The commit says no more than that." : "Keating found no reason in what was written.")),
-    ...(guess ? wrapped(`Keating's guess: ${guess}`) : []),
-    ...links.map(({ kind, number, url }) => `  ${kind === "pull" ? "Pull request" : "Issue"} ${number}: ${url}`),
+    ...tellGuess(change, wrap), ...tellLinks(change),
   ].join("\n");
 }
 
@@ -282,7 +406,7 @@ function tellSome(changes: readonly AnsweredChange[], telling: Telling): string[
 }
 
 /** The answer in words, for a terminal. */
-export function tellWhy({ path, lines, declares, changes, uncommitted, missingRecords }: WhyAnswer, { width = 80, isWhole = false, strong = (text) => text }: Partial<Telling> = {}): string {
+export function tellWhy({ path, lines, declares, changes, renamed, uncommitted, missingRecords }: WhyAnswer, { width = 80, isWhole = false, strong = (text) => text }: Partial<Telling> = {}): string {
   const telling = { width, isWhole, strong };
   const parts: string[] = [];
   if (lines) {
@@ -291,7 +415,7 @@ export function tellWhy({ path, lines, declares, changes, uncommitted, missingRe
     // A function is older than most of its lines, so it begins with the change that brought it.
     const at = changes.findIndex(({ commit }) => commit === declares?.cameWith);
     if (at < 0) parts.push(...tell("", changes));
-    else parts.push(...tell("Why it is here:", [{ ...changes[at]!, lines: null }]), ...tell("Why it changed since:", changes.slice(0, at)), ...tell("Some of its lines are older than that:", changes.slice(at + 1)));
+    else parts.push(strong("Why it is here:"), tellChange({ ...changes[at]!, lines: null }, telling, path), ...tell("Why it changed since:", changes.slice(0, at)), ...tell("Some of its lines are older than that:", changes.slice(at + 1)));
     if (uncommitted.length) parts.push(`${capital(spans(uncommitted))} ${uncommitted.length === 1 && uncommitted[0]!.startLine === uncommitted[0]!.endLine ? "is" : "are"} not committed yet.`);
   } else {
     const first = changes.find(({ isFirst }) => isFirst);
@@ -299,16 +423,11 @@ export function tellWhy({ path, lines, declares, changes, uncommitted, missingRe
     // One that is told with its request is not in the list, and happened all the same.
     const times = changes.reduce((sum, { also }) => sum + also.length, since.length);
     const often = times === 1 ? "once" : `${times} times`;
-    parts.push(strong(path), ...first ? [strong("Why it is here:"), tellChange(first, telling)] : [],
+    parts.push(strong(path), ...first ? [strong("Why it is here:"), tellChange(first, telling, path)] : [],
+      ...renamed ? [setIn(`It got the name it has now on ${day(renamed.date)}: ${renamed.title}`, "", width).join("\n")] : [],
       since.length ? strong(`Why it changed since, ${often}:`) : times ? `It changed ${often} since, for the same request.` : "It has not changed since.", ...tellSome(since, telling));
   }
-  if (missingRecords.length) {
-    const commands = [...new Set(missingRecords.flatMap(({ fetch }) => fetch ?? []))].slice(0, 3);
-    parts.push([
-      ...setIn(`${counted(missingRecords.length, "change")} ${missingRecords.length === 1 ? "names" : "name"} a recorded session that is not on this computer.${commands.length ? " If the project shares its records, this brings the latest here:" : ""}`, "", width),
-      ...commands.map((command) => `  ${command}`),
-    ].join("\n"));
-  }
+  if (missingRecords.length) parts.push(tellMissing(missingRecords, `${counted(missingRecords.length, "change")} ${missingRecords.length === 1 ? "names" : "name"}`, (text, indent) => setIn(text, indent, width), "").join("\n"));
   return parts.join("\n\n");
 }
 

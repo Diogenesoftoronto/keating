@@ -242,6 +242,12 @@ const within = (path: string, directory: string) => !directory || path === direc
 
 interface Description { purpose: string; purposeSource: PurposeSource }
 
+/** Whether two descriptions have a word in common, by how it begins. Yes as well when one of them says too little to tell. */
+function isAlike(one: string, other: string): boolean {
+  const [first, second] = [one, other].map((text) => new Set((text.toLowerCase().match(/[a-z]{4,}/g) ?? []).map((word) => word.slice(0, 4))));
+  return first!.size < 3 || second!.size < 3 || [...first!].some((start) => second!.has(start));
+}
+
 /** What the project's own overview documents say about directories: map tables, bullet lists and drawn trees. */
 export function directoryNotes(documents: readonly string[]): Map<string, string> {
   const notes = new Map<string, string>();
@@ -290,10 +296,13 @@ function describeModules(input: ModuleInput & { ordered: readonly Cluster[]; kin
     return words.replace(/`[^`]*`/g, "x").split(/\s+/).length >= 3 ? { purpose: upper(/[\p{L}\p{N})`”"']$/u.test(words) && words.length < MAX_PURPOSE ? `${words}.` : words), purposeSource: source } : null;
   };
 
+  const front = files.find(({ path, category }) => category === "docs" && /^readme(?:\.\w+)?$/i.test(path));
+  const introduction = front ? describingParagraph(read(front.path) ?? "") : "";
   /** Package descriptions go to the module that holds the package's own code. */
   const described = new Map<number, string>();
   for (const manifest of manifests) {
-    if (!manifest.description) continue;
+    // Some only say what the file with the description itself is there for.
+    if (!manifest.description || (manifest.dir === "" && !isAlike(manifest.description, introduction))) continue;
     const file = mainFile(manifest, resolver);
     const main = file ? of[position.get(file) ?? -1] : undefined;
     const holds = (module: number | undefined) => module !== undefined && kinds[module] === "source" && !isFrontDoor[module] && within(ordered[module]!.path, manifest.dir);
@@ -311,7 +320,7 @@ function describeModules(input: ModuleInput & { ordered: readonly Cluster[]; kin
     const kind = kinds[module]!;
     // The root's README speaks for the whole project; it describes the root module only when the code lives there.
     if (!isFrontDoor[module]) {
-      const readme = members.find((at) => directoryOf(files[at]!.path) === path && /^readme(?:\.\w+)?$/i.test(baseName(files[at]!.path)));
+      const readme = members.find((at) => files[at]!.category === "docs" && directoryOf(files[at]!.path) === path && /^readme(?:\.\w+)?$/i.test(baseName(files[at]!.path)));
       const opening = readme === undefined ? "" : firstSentence(describingParagraph(read(files[readme]!.path) ?? ""), MAX_PURPOSE);
       const front = members.filter((at) => directoryOf(files[at]!.path) === path && files[at]!.analysis.facts.summary && (FRONT.test(baseName(files[at]!.path)) || baseName(files[at]!.path).replace(/\.\w+$/, "") === baseName(path) || /^Package \w+ /.test(files[at]!.analysis.facts.summary!)))
         .sort((a, b) => Number(/^Package \w+ /.test(files[b]!.analysis.facts.summary!)) - Number(/^Package \w+ /.test(files[a]!.analysis.facts.summary!)) || ranks[b]! - ranks[a]! || a - b)[0];

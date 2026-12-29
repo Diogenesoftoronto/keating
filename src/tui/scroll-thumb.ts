@@ -2,8 +2,9 @@
  * The mark beside lines that do not all fit. Only the thumb is drawn, never a
  * track, so where everything is in view there is nothing to see.
  */
-import type { OptimizedBuffer, RGBA } from "@opentui/core";
+import type { OptimizedBuffer } from "@opentui/core";
 import type { TuiTheme } from "./host/theme.js";
+import type { TuiColorRole } from "./palette.js";
 
 const GLYPH = { unicode: "▐", ascii: "|" } as const;
 
@@ -22,11 +23,11 @@ export function scrollThumb({ first, visible, total }: ScrolledLines): { readonl
   return { top: Math.round((first / (total - visible)) * (visible - rows)), rows };
 }
 
-/** Draw the thumb in column `x`, with the first line in view at `y`. */
-export function paintThumb(buffer: OptimizedBuffer, theme: TuiTheme, x: number, y: number, lines: ScrolledLines, ground: RGBA): void {
+/** Draw the thumb in column `x`, with the first line in view at `y`, over whatever is there. */
+export function paintThumb(buffer: OptimizedBuffer, theme: TuiTheme, x: number, y: number, lines: ScrolledLines, ink: TuiColorRole = "border"): void {
   const thumb = scrollThumb(lines);
   if (!thumb) return;
-  const { fg, attributes } = theme.type("border");
+  const { fg, attributes } = theme.type(ink);
   const glyph = GLYPH[theme.profile.design.glyphMode];
-  for (let row = 0; row < thumb.rows; row += 1) buffer.drawText(glyph, x, y + thumb.top + row, fg, ground, attributes);
+  for (let row = 0; row < thumb.rows; row += 1) buffer.drawText(glyph, x, y + thumb.top + row, fg, undefined, attributes);
 }

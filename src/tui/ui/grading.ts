@@ -1,9 +1,10 @@
-import type { UiQuestion, UiRowAnswer } from "../learner-contracts.js";
+import { isOpenEndedQuestion, type UiAnswer, type UiQuestion } from "../learner-contracts.js";
 
 const normalize = (value: string): string => value.trim().toLocaleLowerCase().replace(/\s+/g, " ");
 
 /** Only grade objective work locally. Null means the tutor must assess it. */
-export function gradeTerminalAnswer(question: UiQuestion, answer: string | string[] | UiRowAnswer[]): boolean | null {
+export function gradeTerminalAnswer(question: UiQuestion, answer: UiAnswer): boolean | null {
+  if (question.mathProblem || isOpenEndedQuestion(question)) return null;
   const expected = question.correctAnswers ?? (question.correctAnswer !== undefined ? [question.correctAnswer] : []);
   const choiceId = (value: string): string => {
     const choice = question.choices?.find((item) => item.id === value || normalize(item.label) === normalize(value));
@@ -22,12 +23,14 @@ export function gradeTerminalAnswer(question: UiQuestion, answer: string | strin
     const key = new Set(expected.map(choiceId));
     return selected.size === key.size && [...key].every((value) => selected.has(value));
   }
-  if (question.kind === "blanks" || question.kind === "fill_in") {
+  // Blanks and arrangements are right part by part, each in its place.
+  if (question.kind === "blanks" || question.kind === "fill_in" || question.kind === "ordering") {
     const values = Array.isArray(answer) ? answer : answer.split("\n");
     return values.length === expected.length && values.every((value, index) => typeof value === "string" && normalize(value) === normalize(expected[index]!));
   }
   if (question.choices?.length || question.kind === "true_false" || question.kind === "slider") {
-    return typeof answer === "string" && expected.some((value) => choiceId(value) === choiceId(answer));
+    const chosen = Array.isArray(answer) && answer.length === 1 ? answer[0]! : answer;
+    return typeof chosen === "string" && expected.some((value) => choiceId(value) === choiceId(chosen));
   }
   return null;
 }

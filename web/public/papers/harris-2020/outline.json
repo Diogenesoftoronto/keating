@@ -1,0 +1,94 @@
+{
+	"version": 1,
+	"slug": "harris-2020",
+	"about": {
+		"who": "Charles Harris, K. Jarrod Millman, Stéfan van der Walt, Ralf Gommers, Travis Oliphant and many co-authors, all of whom have contributed to NumPy.",
+		"why": "NumPy was made in 2005 to unite two earlier array packages. Fifteen years later a great deal of scientific work depended on it, while deep learning and new processors had brought many new array libraries."
+	},
+	"sections": [
+		{
+			"title": "Opening",
+			"page": 1,
+			"says": "Says what array programming is and how NumPy came out of two earlier packages."
+		},
+		{
+			"title": "NumPy arrays",
+			"page": 1,
+			"says": "Explains the data structure and the few kinds of operation that programs are built from."
+		},
+		{
+			"title": "Scientific Python ecosystem",
+			"page": 3,
+			"says": "Shows what is built on top of NumPy, with one large example, and the working habits around it."
+		},
+		{
+			"title": "Array proliferation and interoperability",
+			"page": 4,
+			"says": "Describes new hardware and new kinds of array, and how NumPy deals with them."
+		},
+		{
+			"title": "Discussion",
+			"page": 5,
+			"says": "Looks at where the project came from, how it is run and what lies ahead."
+		}
+	],
+	"terms": [
+		{
+			"term": "data type",
+			"meaning": "What kind of thing each element of an array is, such as a whole number or a real number.",
+			"page": 1
+		},
+		{
+			"term": "strides",
+			"meaning": "How many bytes to step forward in memory to reach the next item along each direction of an array.",
+			"page": 1
+		},
+		{
+			"term": "view",
+			"meaning": "A second window onto the same data, not a copy of it.",
+			"page": 1
+		},
+		{
+			"term": "vectorization",
+			"meaning": "Writing one operation on a whole array in place of a loop over its elements.",
+			"page": 2
+		},
+		{
+			"term": "broadcasting",
+			"meaning": "Treating a smaller array as if it were repeated, so that its shape matches a larger one.",
+			"page": 2
+		},
+		{
+			"term": "reductions",
+			"meaning": "Operations that collapse many values into fewer, such as a sum or a maximum.",
+			"page": 2
+		},
+		{
+			"term": "protocols",
+			"meaning": "Agreed rules that let an object from another library take part in NumPy’s functions.",
+			"page": 3
+		},
+		{
+			"term": "interoperability",
+			"meaning": "The ability of separate libraries to work together on the same program and data.",
+			"page": 1
+		}
+	],
+	"figures": [
+		{
+			"label": "Figure 1",
+			"page": 2,
+			"says": "Work out each small example yourself before reading its result. Note which kinds of indexing give a view and which a copy."
+		},
+		{
+			"label": "Figure 2",
+			"page": 3,
+			"says": "Read from the base upward and find what each layer rests on."
+		},
+		{
+			"label": "Figure 3",
+			"page": 4,
+			"says": "Compare the code with the example in the first figure, line by line."
+		}
+	]
+}

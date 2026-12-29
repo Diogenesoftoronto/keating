@@ -57,7 +57,7 @@ describe("the index", () => {
 
 describe("outlines and questions", () => {
   test("sections stand in the order of their pages", () => {
-    const outline = { version: 1, slug: "example-2015", sections: [{ title: "Abstract", page: 1 }, { title: "Results", page: 4, says: "What they found." }], terms: [{ term: "savings", meaning: "Time spared when learning again.", page: 2 }], figures: [{ label: "Figure 1", page: 3 }] };
+    const outline = { version: 1, slug: "example-2015", about: { who: "Two people at one university.", why: "Nobody had repeated the study." }, sections: [{ title: "Abstract", page: 1 }, { title: "Results", page: 4, says: "What they found." }], terms: [{ term: "savings", meaning: "Time spared when learning again.", page: 2 }], figures: [{ label: "Figure 1", page: 3 }] };
     expect(validateOutline(outline)).toBe(true);
     expect(validateOutline({ ...outline, sections: [...outline.sections].reverse() })).toBe(false);
   });

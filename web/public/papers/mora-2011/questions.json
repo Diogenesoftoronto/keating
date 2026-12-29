@@ -1,0 +1,424 @@
+{
+	"version": 1,
+	"slug": "mora-2011",
+	"questions": [
+		{
+			"id": "guess",
+			"kind": "predict",
+			"question": {
+				"id": "guess",
+				"prompt": "The authors estimate how many species there are and compare that with those catalogued. What share of Earth’s species do you expect they find still undescribed?",
+				"explanation": "They put it at some 86 per cent on land and sea together, and 91 per cent in the ocean, against the species in a central database. This is for species with a cell nucleus.",
+				"level": "analysis",
+				"kind": "multiple_choice",
+				"choices": [
+					{
+						"id": "a",
+						"label": "Fewer than one in ten"
+					},
+					{
+						"id": "b",
+						"label": "About half of them"
+					},
+					{
+						"id": "c",
+						"label": "About one in four"
+					},
+					{
+						"id": "d",
+						"label": "More than eight in ten"
+					}
+				],
+				"correctAnswer": "d"
+			},
+			"passages": [
+				{
+					"page": 1,
+					"quote": "our results suggest that some 86% of existing species on Earth and 91% of species in the ocean still await description."
+				}
+			]
+		},
+		{
+			"id": "curves",
+			"kind": "passage",
+			"section": 2,
+			"question": {
+				"id": "curves",
+				"prompt": "Why can the total of species not simply be read off the curve of species described over the years?",
+				"explanation": "A level can only be projected from a curve that is bending towards one. The curves for phyla and other high ranks bend, and the one for species does not yet.",
+				"level": "comprehension",
+				"kind": "multiple_choice",
+				"choices": [
+					{
+						"id": "a",
+						"label": "The dates when species were described were never written down"
+					},
+					{
+						"id": "b",
+						"label": "That curve has already levelled off, well below the number that must exist"
+					},
+					{
+						"id": "c",
+						"label": "Species are described in bursts, so no curve can be drawn through them"
+					},
+					{
+						"id": "d",
+						"label": "That curve keeps climbing, while those for higher ranks are levelling off"
+					}
+				],
+				"correctAnswer": "d"
+			},
+			"passages": [
+				{
+					"page": 2,
+					"quote": "the rate of discovery of new taxa has slowed along the taxonomic hierarchy, with clear signs of asymptotes for phyla"
+				}
+			]
+		},
+		{
+			"id": "check",
+			"kind": "passage",
+			"section": 2,
+			"question": {
+				"id": "check",
+				"prompt": "The method gives a total for all animals that nobody can check. How do the authors find out whether it can be trusted?",
+				"explanation": "Where the answer is already roughly known, the prediction can be set beside it. Eighteen groups served as such a test. Running the same sum twice would test nothing.",
+				"level": "comprehension",
+				"kind": "multiple_choice",
+				"choices": [
+					{
+						"id": "a",
+						"label": "They wait for new species and count how fast the total is filled"
+					},
+					{
+						"id": "b",
+						"label": "They try it on groups whose species totals are thought to be well known"
+					},
+					{
+						"id": "c",
+						"label": "They run it twice on the same data and see that the totals agree"
+					},
+					{
+						"id": "d",
+						"label": "They ask experts to vote on whether the total for animals sounds right"
+					}
+				],
+				"correctAnswer": "b"
+			},
+			"passages": [
+				{
+					"page": 2,
+					"quote": "We applied this approach to 18 taxonomic groups for which the total numbers of species are thought to be relatively well known."
+				}
+			]
+		},
+		{
+			"id": "what-is-a-species",
+			"kind": "passage",
+			"section": 2,
+			"question": {
+				"id": "what-is-a-species",
+				"prompt": "Bacteria and archaea make up about a thousandth of known species. Someone concludes that they are hardly diverse. What do the authors say?",
+				"explanation": "One species of bacteria may span far more genetic difference than one of animals. Counts made by different conventions cannot be compared directly.",
+				"level": "comprehension",
+				"kind": "multiple_choice",
+				"choices": [
+					{
+						"id": "a",
+						"label": "The figure shows that nearly all of them have already been described"
+					},
+					{
+						"id": "b",
+						"label": "The figure says more about how a species is drawn there than about variety"
+					},
+					{
+						"id": "c",
+						"label": "The figure is wrong because the databases left these groups out"
+					},
+					{
+						"id": "d",
+						"label": "The figure is right, since their cells are too simple to differ much"
+					}
+				],
+				"correctAnswer": "b"
+			},
+			"passages": [
+				{
+					"page": 2,
+					"quote": "that prokaryotes add only 0.1% to the total number of known species is not so much a statement about the diversity of prokaryotes as it is a statement about what a species means in this group."
+				}
+			]
+		},
+		{
+			"id": "effort",
+			"kind": "passage",
+			"section": 2,
+			"question": {
+				"id": "effort",
+				"prompt": "A sceptic says the curves for higher ranks flatten only because fewer people are still describing life. What is the best reply from the paper?",
+				"explanation": "If work had dried up, new species would slow too. They have not. Most experts polled did think their numbers were falling, but other helps have kept the rate up.",
+				"level": "comprehension",
+				"kind": "multiple_choice",
+				"choices": [
+					{
+						"id": "a",
+						"label": "The curves stop in the year when effort was at its peak"
+					},
+					{
+						"id": "b",
+						"label": "New species are still being described at a steady rate"
+					},
+					{
+						"id": "c",
+						"label": "Higher ranks are named without any study of specimens"
+					},
+					{
+						"id": "d",
+						"label": "The number of experts has been rising in every field"
+					}
+				],
+				"correctAnswer": "b"
+			},
+			"passages": [
+				{
+					"page": 2,
+					"quote": "the rate of description of new species remains relatively constant"
+				},
+				{
+					"page": 3,
+					"quote": "a majority (79.4%) of experts that we polled in our taxonomic survey felt that the number of taxonomic experts is decreasing"
+				}
+			]
+		},
+		{
+			"id": "thin-data",
+			"kind": "passage",
+			"section": 2,
+			"question": {
+				"id": "thin-data",
+				"prompt": "A group has barely been studied, so its record of discovery is very incomplete. Which way is the method likely to err for it?",
+				"explanation": "The tests with cut-down curves gave too few higher taxa, and so too few species. That is why the authors call their figures conservative, above all for poorly sampled groups.",
+				"level": "comprehension",
+				"kind": "multiple_choice",
+				"choices": [
+					{
+						"id": "a",
+						"label": "Neither way, as the higher ranks are complete for every group"
+					},
+					{
+						"id": "b",
+						"label": "Either way equally, as thin data only widen the error"
+					},
+					{
+						"id": "c",
+						"label": "Too low, as the level its curves head for is underrated"
+					},
+					{
+						"id": "d",
+						"label": "Too high, as each new find raises the level its curves head for"
+					}
+				],
+				"correctAnswer": "c"
+			},
+			"passages": [
+				{
+					"page": 3,
+					"quote": "the asymptotic regression models used here would underestimate the number of predicted taxa when very incomplete inventories are used"
+				}
+			]
+		},
+		{
+			"id": "remaining",
+			"kind": "passage",
+			"section": 3,
+			"question": {
+				"id": "remaining",
+				"prompt": "Where would you expect to find most of the species that are still undescribed, going by the discussion?",
+				"explanation": "Catalogues lean towards what is large, common and widespread. What is left should be the opposite, in hotspots, soil and the deep sea, but small hidden forms may also be near us.",
+				"level": "comprehension",
+				"kind": "multiple_choice",
+				"choices": [
+					{
+						"id": "a",
+						"label": "Among widespread and common species that look much alike"
+					},
+					{
+						"id": "b",
+						"label": "Only in the deep sea, the one place still left to explore"
+					},
+					{
+						"id": "c",
+						"label": "Among small and local forms, some of them close to home"
+					},
+					{
+						"id": "d",
+						"label": "Among large animals in the best studied parts of the world"
+					}
+				],
+				"correctAnswer": "c"
+			},
+			"passages": [
+				{
+					"page": 5,
+					"quote": "This suggests that the bulk of species that remain to be discovered are likely to be small-ranged and perhaps concentrated in hotspots and less explored areas such as the deep sea and soil"
+				},
+				{
+					"page": 5,
+					"quote": "many could be found literally in our own ‘‘backyards’’"
+				}
+			]
+		},
+		{
+			"id": "argument",
+			"kind": "argument",
+			"question": {
+				"id": "argument",
+				"prompt": "Put the argument of the paper in order.",
+				"explanation": "Each step uses the one before: the gap in species, the better known ranks, the pattern among them, the extension to species and then the comparison.",
+				"level": "analysis",
+				"kind": "ordering",
+				"items": [
+					"The ranks above are known far better, so their totals can be projected",
+					"Species cannot be counted directly, as their discovery is far from done",
+					"Carrying the pattern one step further gives a total for species",
+					"Set against the catalogue, that total shows how much is left to describe",
+					"Those totals follow a regular pattern from one rank to the next"
+				],
+				"correctAnswers": [
+					"Species cannot be counted directly, as their discovery is far from done",
+					"The ranks above are known far better, so their totals can be projected",
+					"Those totals follow a regular pattern from one rank to the next",
+					"Carrying the pattern one step further gives a total for species",
+					"Set against the catalogue, that total shows how much is left to describe"
+				]
+			},
+			"passages": [
+				{
+					"page": 1,
+					"quote": "limited sampling of the world’s biodiversity to date has prevented a direct quantification of the number of species on Earth"
+				},
+				{
+					"page": 2,
+					"quote": "the increasing completeness of higher taxonomic ranks could facilitate the estimation of the total number of species"
+				},
+				{
+					"page": 2,
+					"quote": "the predicted number of taxa at each taxonomic rank down to genus was regressed against the numerical rank, and the fitted models used to predict the number of species"
+				}
+			]
+		},
+		{
+			"id": "evidence",
+			"kind": "claims",
+			"question": {
+				"id": "evidence",
+				"prompt": "Match each claim with the test or finding behind it.",
+				"explanation": "The first comes from validation, the second and third from rerunning the method on altered data, and the last from a survey of taxonomists.",
+				"level": "comprehension",
+				"kind": "matching",
+				"itemLabel": "Claim",
+				"choiceLabel": "Evidence",
+				"uniqueMatches": true,
+				"items": [
+					"Duplicate names trouble the method less",
+					"Some figures for chromists need caution",
+					"The method gives sensible totals",
+					"Reshuffled classification would matter little"
+				],
+				"choices": [
+					{
+						"id": "a",
+						"label": "Adding or removing higher taxa mostly stays within range"
+					},
+					{
+						"id": "b",
+						"label": "Predictions agree with inventories of well studied groups"
+					},
+					{
+						"id": "c",
+						"label": "Leaving out the data on genera inflates the prediction"
+					},
+					{
+						"id": "d",
+						"label": "Experts report far fewer of them above the species level"
+					}
+				],
+				"correctMatches": [
+					"d",
+					"c",
+					"b",
+					"a"
+				],
+				"correctAnswer": "Duplicate names trouble the method less:d; Some figures for chromists need caution:c; The method gives sensible totals:b; Reshuffled classification would matter little:a"
+			},
+			"passages": [
+				{
+					"page": 2,
+					"quote": "We found that this approach yields predictions of species numbers that are consistent with inventory totals for these groups"
+				},
+				{
+					"page": 2,
+					"quote": "This analysis indicates that our current estimates are remarkably robust to changes in higher taxonomy."
+				},
+				{
+					"page": 4,
+					"quote": "This inflation in the predicted number of species without genera data highlights the high incompleteness of at least the genera data in those three cases."
+				},
+				{
+					"page": 2,
+					"quote": "synonyms are a major problem at the species level, but much less so at higher taxonomic levels."
+				}
+			]
+		},
+		{
+			"id": "limits",
+			"kind": "limits",
+			"question": {
+				"id": "limits",
+				"prompt": "Which of these does the paper put a figure or floor on, and which can it not settle?",
+				"explanation": "For cells without a nucleus the curves do not level off, so only a floor is possible. The method yields totals, not names, and it takes over the definitions its databases use.",
+				"level": "analysis",
+				"kind": "classification",
+				"itemLabel": "Statement",
+				"choiceLabel": "What it is",
+				"items": [
+					"How the total would change under another idea of species",
+					"How many species of animals there are on Earth",
+					"Which particular species are still unknown",
+					"How many species with a nucleus live in the ocean",
+					"How many species of bacteria there really are",
+					"The least number of bacteria and archaea species"
+				],
+				"choices": [
+					{
+						"id": "a",
+						"label": "The paper gives a figure or floor"
+					},
+					{
+						"id": "b",
+						"label": "The paper cannot settle it"
+					}
+				],
+				"correctMatches": [
+					"b",
+					"a",
+					"b",
+					"a",
+					"b",
+					"a"
+				],
+				"correctAnswer": "How the total would change under another idea of species:b; How many species of animals there are on Earth:a; Which particular species are still unknown:b; How many species with a nucleus live in the ocean:a; How many species of bacteria there really are:b; The least number of bacteria and archaea species:a"
+			},
+			"passages": [
+				{
+					"page": 2,
+					"quote": "we used raw numbers of higher taxa (rather than asymptotic estimates) for prokaryotes, and as such our estimates represent only lower bounds on the diversity in this group."
+				},
+				{
+					"page": 2,
+					"quote": "An important caveat to the interpretation of our results concerns the definition of species."
+				}
+			]
+		}
+	]
+}

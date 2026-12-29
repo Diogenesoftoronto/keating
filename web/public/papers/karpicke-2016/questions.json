@@ -1,0 +1,391 @@
+{
+	"version": 1,
+	"slug": "karpicke-2016",
+	"questions": [
+		{
+			"id": "guess",
+			"kind": "predict",
+			"question": {
+				"id": "guess",
+				"prompt": "The title says retrieval practice had positive effects on these children. How do you expect the gain to differ with how well a child reads?",
+				"explanation": "In all three experiments the gain over studying again was about the same at every level of reading comprehension, and of processing speed. Better readers could still score higher overall.",
+				"level": "analysis",
+				"kind": "multiple_choice",
+				"choices": [
+					{
+						"id": "a",
+						"label": "Hardly at all: weaker and stronger readers gain about alike"
+					},
+					{
+						"id": "b",
+						"label": "Clearly: stronger readers gain more, as they link ideas better"
+					},
+					{
+						"id": "c",
+						"label": "Clearly: weaker readers gain more, as they have more to make up"
+					},
+					{
+						"id": "d",
+						"label": "Sharply: stronger readers gain, and weaker readers lose by it"
+					}
+				],
+				"correctAnswer": "a"
+			},
+			"passages": [
+				{
+					"page": 5,
+					"quote": "Overall, the results indicate that the benefit of retrieval practice over repeated study was approximately equivalent for children at all levels of reading comprehension and processing speed."
+				}
+			]
+		},
+		{
+			"id": "control",
+			"kind": "passage",
+			"section": 0,
+			"question": {
+				"id": "control",
+				"prompt": "A teacher quizzes half a class on Monday and gives the other half nothing. On Friday the quizzed half remembers more. By the standard set here, why does this not show that retrieving helped?",
+				"explanation": "The quizzed pupils met the material once more than the others. Only a comparison with pupils who study it again can separate meeting it from retrieving it.",
+				"level": "comprehension",
+				"kind": "multiple_choice",
+				"choices": [
+					{
+						"id": "a",
+						"label": "The quiz may have helped just by showing the material again"
+					},
+					{
+						"id": "b",
+						"label": "Four days may be too short a gap to show any lasting learning"
+					},
+					{
+						"id": "c",
+						"label": "A quiz with no marks may not change what pupils remember"
+					},
+					{
+						"id": "d",
+						"label": "Half a class may be too few pupils to compare in this way"
+					}
+				],
+				"correctAnswer": "a"
+			},
+			"passages": [
+				{
+					"page": 2,
+					"quote": "without a repeated study condition, any advantage of retrieval practice may simply be due to re-exposure to the material, rather than to the act of retrieval itself."
+				}
+			]
+		},
+		{
+			"id": "no-feedback",
+			"kind": "passage",
+			"section": 0,
+			"question": {
+				"id": "no-feedback",
+				"prompt": "Feedback helps children learn, yet after the practice sheet they were shown no answers. Why did the authors leave it out?",
+				"explanation": "An answer shown after a try is another chance to study. With it, nobody could say whether the gain came from retrieving or from what was read afterwards.",
+				"level": "comprehension",
+				"kind": "multiple_choice",
+				"choices": [
+					{
+						"id": "a",
+						"label": "So that the final test would be hard enough to show a gap"
+					},
+					{
+						"id": "b",
+						"label": "So that practice would take no longer than studying again"
+					},
+					{
+						"id": "c",
+						"label": "So that children who had failed would not feel singled out"
+					},
+					{
+						"id": "d",
+						"label": "So that a gain could be put down to the act of retrieving"
+					}
+				],
+				"correctAnswer": "d"
+			},
+			"passages": [
+				{
+					"page": 2,
+					"quote": "we did not use feedback to ensure any learning benefits found were direct benefits of retrieval practice and not indirect effects"
+				}
+			]
+		},
+		{
+			"id": "swap",
+			"kind": "passage",
+			"section": 1,
+			"question": {
+				"id": "swap",
+				"prompt": "The words that one child completed from stems, another child saw written out in full. What explanation of a gain does this swap rule out?",
+				"explanation": "If one half of the list were easier to remember, it would be the practised half for some children and the restudied half for others, so it could not favour one condition.",
+				"level": "comprehension",
+				"kind": "multiple_choice",
+				"choices": [
+					{
+						"id": "a",
+						"label": "That some children copied answers from those beside them"
+					},
+					{
+						"id": "b",
+						"label": "That words met earlier in the school year were recalled better"
+					},
+					{
+						"id": "c",
+						"label": "That stronger readers happened to get more practice items"
+					},
+					{
+						"id": "d",
+						"label": "That the words chosen for practice were simply easier"
+					}
+				],
+				"correctAnswer": "d"
+			},
+			"passages": [
+				{
+					"page": 3,
+					"quote": "The assignment of sets to condition was counterbalanced across children so that each set was presented in both conditions."
+				}
+			]
+		},
+		{
+			"id": "readers",
+			"kind": "passage",
+			"section": 2,
+			"question": {
+				"id": "readers",
+				"prompt": "In Experiment 1, better readers scored higher on the final test. How can the authors still say that the gain from practice did not depend on reading?",
+				"explanation": "Doing well and gaining from a method are two things. A good reader could recall more words of both kinds while the practised words led the restudied ones by about as much as for anyone else.",
+				"level": "comprehension",
+				"kind": "multiple_choice",
+				"choices": [
+					{
+						"id": "a",
+						"label": "Reading mattered only for the words that children had studied again"
+					},
+					{
+						"id": "b",
+						"label": "Reading stopped mattering once retrieval practice was taken into account"
+					},
+					{
+						"id": "c",
+						"label": "Reading raised the scores but did not widen the gap between conditions"
+					},
+					{
+						"id": "d",
+						"label": "Reading scores differed too little between children to count for anything"
+					}
+				],
+				"correctAnswer": "c"
+			},
+			"passages": [
+				{
+					"page": 5,
+					"quote": "Children with higher reading comprehension scores performed better on the final test"
+				},
+				{
+					"page": 5,
+					"quote": "There were no reading comprehension × condition or processing speed × condition interactions"
+				}
+			]
+		},
+		{
+			"id": "new-words",
+			"kind": "passage",
+			"section": 1,
+			"question": {
+				"id": "new-words",
+				"prompt": "The recognition test mixed in 12 words that had never been studied. What could not be told apart without them?",
+				"explanation": "A child who circled “yes” on every line would get every studied word right. The new words catch this, and children rarely claimed to have seen them.",
+				"level": "comprehension",
+				"kind": "multiple_choice",
+				"choices": [
+					{
+						"id": "a",
+						"label": "Remembering a word and saying “yes” to everything"
+					},
+					{
+						"id": "b",
+						"label": "Remembering a word and having read it quickly"
+					},
+					{
+						"id": "c",
+						"label": "Recognising a word and being able to spell it"
+					},
+					{
+						"id": "d",
+						"label": "Practising a word and merely seeing it again"
+					}
+				],
+				"correctAnswer": "a"
+			},
+			"passages": [
+				{
+					"page": 3,
+					"quote": "The recognition test in Experiment 3 comprised 36 words: the 24 target words and 12 new distracter words."
+				},
+				{
+					"page": 4,
+					"quote": "False alarm rates were low (M = 0.13, SE = 0.03)"
+				}
+			]
+		},
+		{
+			"id": "argument",
+			"kind": "argument",
+			"question": {
+				"id": "argument",
+				"prompt": "Put the argument of the paper in order.",
+				"explanation": "The gap in the research sets the question, the demands of a fair test shape the method, and only then can the two results mean what the authors take them to mean.",
+				"level": "analysis",
+				"kind": "ordering",
+				"items": [
+					"So children completed some words from clues and reread others, unanswered",
+					"Later, the words they had completed were remembered better than the reread ones",
+					"That gain held across reading and speed scores, so it may suit many children",
+					"Retrieval practice is well tested in college students but not in children",
+					"A fair test needs words studied again, no feedback and mostly successful recall"
+				],
+				"correctAnswers": [
+					"Retrieval practice is well tested in college students but not in children",
+					"A fair test needs words studied again, no feedback and mostly successful recall",
+					"So children completed some words from clues and reread others, unanswered",
+					"Later, the words they had completed were remembered better than the reread ones",
+					"That gain held across reading and speed scores, so it may suit many children"
+				]
+			},
+			"passages": [
+				{
+					"page": 1,
+					"quote": "The vast majority of work on retrieval-based learning has been done with college-aged students."
+				},
+				{
+					"page": 2,
+					"quote": "To examine whether children benefit from the mnemonic effects of retrieval, per se, experiments must meet several criteria"
+				},
+				{
+					"page": 7,
+					"quote": "Practicing retrieval enhanced learning in elementary school children on final free recall and recognition tests."
+				},
+				{
+					"page": 7,
+					"quote": "Collectively, the preliminary results from the current experiments provide no evidence that retrieval practice was moderated by these two factors."
+				}
+			]
+		},
+		{
+			"id": "evidence",
+			"kind": "claims",
+			"question": {
+				"id": "evidence",
+				"prompt": "Match each claim with the evidence the paper gives for it.",
+				"explanation": "Each claim answers a doubt: that practice failed, that one group was a fluke, that one test flattered the method, or that something else about the children did the work.",
+				"level": "comprehension",
+				"kind": "matching",
+				"itemLabel": "Claim",
+				"choiceLabel": "Evidence",
+				"uniqueMatches": true,
+				"items": [
+					"The gain does not rest on one kind of final test",
+					"Practice was arranged so that children mostly succeeded",
+					"The result was not tied to one group and one set of words",
+					"Reading and speed did not account for the gain"
+				],
+				"choices": [
+					{
+						"id": "a",
+						"label": "They completed between 75 and 87 per cent of the word stems"
+					},
+					{
+						"id": "b",
+						"label": "It remained when both scores were entered as covariates"
+					},
+					{
+						"id": "c",
+						"label": "It showed both in free recall and in recognition"
+					},
+					{
+						"id": "d",
+						"label": "Experiment 2 used other classrooms and new materials"
+					}
+				],
+				"correctMatches": [
+					"c",
+					"a",
+					"d",
+					"b"
+				],
+				"correctAnswer": "The gain does not rest on one kind of final test:c; Practice was arranged so that children mostly succeeded:a; The result was not tied to one group and one set of words:d; Reading and speed did not account for the gain:b"
+			},
+			"passages": [
+				{
+					"page": 4,
+					"quote": "The children were able to retrieve 87% (SEM = 3%), 75% (SEM = 3%), and 87% (SEM = 3%) of the target words"
+				},
+				{
+					"page": 3,
+					"quote": "Experiment 2 was aimed at replicating Experiment 1 with a different group of 4th grade children and a new set of materials."
+				},
+				{
+					"page": 7,
+					"quote": "Practicing retrieval enhanced learning in elementary school children on final free recall and recognition tests."
+				},
+				{
+					"page": 5,
+					"quote": "when reading comprehension and processing speed were entered as covariates, there were still robust effects of retrieval practice in each analysis"
+				}
+			]
+		},
+		{
+			"id": "limits",
+			"kind": "limits",
+			"question": {
+				"id": "limits",
+				"prompt": "Which of these do the experiments show, and which would it take another study to know?",
+				"explanation": "The final test came after a brief delay and used lists of unrelated words. Finding no difference in this sample is weaker than showing there can be none, as the authors say themselves.",
+				"level": "analysis",
+				"kind": "classification",
+				"itemLabel": "Statement",
+				"choiceLabel": "What it is",
+				"items": [
+					"In these children the gain did not clearly vary with reading scores",
+					"Soon after practice, completed words were recalled better than reread ones",
+					"A gain can appear with no feedback on the practice answers",
+					"The gain is still there weeks later",
+					"No difference between children ever changes the size of the gain",
+					"The same method helps children understand a textbook chapter"
+				],
+				"choices": [
+					{
+						"id": "a",
+						"label": "These experiments show it"
+					},
+					{
+						"id": "b",
+						"label": "It would take another study"
+					}
+				],
+				"correctMatches": [
+					"a",
+					"a",
+					"a",
+					"b",
+					"b",
+					"b"
+				],
+				"correctAnswer": "In these children the gain did not clearly vary with reading scores:a; Soon after practice, completed words were recalled better than reread ones:a; A gain can appear with no feedback on the practice answers:a; The gain is still there weeks later:b; No difference between children ever changes the size of the gain:b; The same method helps children understand a textbook chapter:b"
+			},
+			"passages": [
+				{
+					"page": 2,
+					"quote": "In Phase 3, after a brief delay, the children took a final free recall test (Experiments 1 and 2) or recognition test (Experiment 3"
+				},
+				{
+					"page": 7,
+					"quote": "It is possible that with a wider range of individual difference scores and additional children, there may be individual difference factors that matter for retrieval practice effects."
+				}
+			]
+		}
+	]
+}

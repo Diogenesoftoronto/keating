@@ -33,6 +33,10 @@ export interface WhyChange extends Reasoning {
   commit: HistoryCommit;
   /** The first line of its message as a title. */
   title: string;
+  /** Who made it. Where the forge made the commit itself, whoever opened its pull request, once that was read. Null when that is not known. */
+  by: string | null;
+  /** The file it is told for, by the name that it left the file with. */
+  path?: string;
   problem: CutQuote | null;
   reasons: Array<StoryReason & { quotes: CutQuote[] }>;
   turnedDown: CutQuote[];
@@ -40,8 +44,9 @@ export interface WhyChange extends Reasoning {
   asked: CutQuote[];
   /**
    * How the pull request, the commit and the issues begin, one quote from each.
-   * They are told where no reason was found: a reason can be put in more ways
-   * than anyone can list, and whoever reads the words will see it.
+   * A pull request without words of its own is spoken for by its first commit
+   * that has some. They are told where no reason was found: a reason can be put
+   * in more ways than anyone can list, and whoever reads the words will see it.
    */
   openings: CutQuote[];
   /** Nobody wrote more than a title, in anything that was read. */
@@ -114,11 +119,12 @@ export function asShown({ text, isCutBefore, isCutAfter }: CutQuote): string {
 }
 
 /**
- * Puts together why one change was made. With `path`, only sessions that
- * changed that file count, or whose record does not say what they changed. The
- * sources carry the names of whoever wrote them in `by`, because there is no
- * list of people here to look them up in, and a session is called by whom its
- * requests were put to: the record does not say who typed them.
+ * Puts together why one change was made. With `path`, which is what the file
+ * was called then, only sessions that changed that file count, or whose record
+ * does not say what they changed. The sources carry the names of whoever wrote
+ * them in `by`, because there is no list of people here to look them up in, and
+ * a session is called by whom its requests were put to: the record does not say
+ * who typed them.
  */
 export function whyChange(commit: HistoryCommit, { sessions = [], discussion, commits = [] }: Evidence = {}, path?: string): WhyChange {
   // A forge names whoever opened a discussion by account alone. Whoever also made one of the commits has a name there.
@@ -132,12 +138,15 @@ export function whyChange(commit: HistoryCommit, { sessions = [], discussion, co
   const { title, isRoutine } = readMessage(commit.message);
   const { pull = null, issues = [] } = discussion ?? {};
   const reasoning = reasonsBehind({ commit, commits, pull, issues }, sources);
-  const texts = [
-    ...(pull ? [{ text: pull.body, source: () => sources.discussion(pull) }] : []),
-    { text: wordsOf(commit), source: () => sources.commit(commit) },
-    ...issues.map((issue) => ({ text: issue.body, source: () => sources.discussion(issue) })),
+  const opening = (text: string, source: () => string, heading = title): StoryQuote[] => { const words = openingOf(text, heading); return words ? [{ text: words, source: source() }] : []; };
+  const proposed = pull ? opening(pull.body, () => sources.discussion(pull)) : [];
+  // Where a pull request says nothing itself, the first of its commits that does speaks for it.
+  const speaker = proposed.length ? undefined : commits.find((one) => openingOf(wordsOf(one), readMessage(one.message).title));
+  const openings = [
+    ...proposed, ...opening(wordsOf(commit), () => sources.commit(commit)), ...(speaker ? opening(wordsOf(speaker), () => sources.commit(speaker), readMessage(speaker.message).title) : []),
+    ...issues.flatMap((issue) => opening(issue.body, () => sources.discussion(issue))),
   ];
-  const openings = texts.flatMap(({ text, source }): StoryQuote[] => { const words = openingOf(text, title); return words ? [{ text: words, source: source() }] : []; });
+  const texts = [pull?.body ?? "", ...[commit, ...commits].map(wordsOf), ...issues.map(({ body }) => body)];
   const wholes = new Map([
     ...own.map((session) => [sources.session(session), session.prompts.join("\n\n")] as const),
     ...[commit, ...commits].map((one) => [sources.commit(one), one.message] as const),
@@ -146,8 +155,8 @@ export function whyChange(commit: HistoryCommit, { sessions = [], discussion, co
   const mark = (quote: StoryQuote) => marked(quote, wholes.get(quote.source) ?? "");
   const reasons = reasoning.reasons.map((reason) => ({ ...reason, quotes: reason.quotes.map(mark) }));
   return {
-    commit, title: title || commit.sha.slice(0, 7), problem: reasoning.problem && mark(reasoning.problem), turnedDown: reasoning.turnedDown.map(mark),
-    asked: asked.map(mark), openings: openings.map(mark), isBare: !texts.some(({ text }) => saysMore(authorsWords(text))), also: [], isRoutine,
+    commit, title: title || commit.sha.slice(0, 7), by: commit.author || pull?.author || null, ...(path ? { path } : {}), problem: reasoning.problem && mark(reasoning.problem), turnedDown: reasoning.turnedDown.map(mark),
+    asked: asked.map(mark), openings: openings.map(mark), isBare: !texts.some((text) => saysMore(authorsWords(text))), also: [], isRoutine,
     // Whoever asked has said it better than any guess could.
     reasons: asked.length ? reasons.filter(({ basis }) => basis !== "inferred") : reasons,
     sources: sources.pick(new Set([...asked, ...openings].map(({ source }) => source).concat(reasoning.sources.map(({ id }) => id))))
@@ -169,6 +178,18 @@ export function whyReview(change: RepoChange, { sessions, discussion }: Evidence
   // It is no commit itself, so nothing made up for it here may be quoted as one, or stand in the way of its last commit, whose id it has.
   const whole = whyChange({ ...itself, sha: `pull:${number}`, message: title, files: touched }, { sessions, commits, discussion: { pull, issues: discussion?.issues ?? [] } });
   return { ...whole, commit: itself };
+}
+
+/** What a commit is called: the first line of its message. A merge goes by the title of what it brought in, where the lines below tell that. */
+export function headingOf(message: string): string {
+  const [line = ""] = message.split("\n", 1);
+  const { title } = readMessage(message);
+  return /^Merge/.test(line) && title && message.includes(title) ? title : line;
+}
+
+/** The same for a change that is open for review. */
+export function titleOf({ kind, title, body, commits = [] }: RepoChange): string {
+  return kind === "pull" ? title : headingOf(commits[0]?.message ?? [title, body].filter(Boolean).join("\n\n"));
 }
 
 /** Somebody wrote down why, as far as can be told from the words: a guess does not count, and neither does an opening. */
@@ -218,6 +239,20 @@ export function isSilent(change: WhyChange): boolean {
   return !isTold(change) && !whatWasSaid(change).length;
 }
 
+/**
+ * What to say of a change when there are no words to show. That nobody wrote
+ * down why is said only of a change under review (`under`) that nothing is
+ * linked to: what was not read may say it, and so may the comments on a pull
+ * request that was opened with only a title.
+ */
+export function silenceOf({ isBare }: Pick<WhyChange, "isBare">, { discussion, under, proposal = "pull request" }: { discussion?: Discussion; under?: RepoChange; proposal?: string } = {}): string {
+  if (!isBare) return "Keating found no reason in what was written.";
+  const isProposed = under?.kind === "pull";
+  const linked = discussion?.pull ? proposal : discussion?.issues.length ? "issue" : null;
+  if (under && !isProposed && discussion && !linked) return "Nobody wrote down why this was done.";
+  return `The ${isProposed ? proposal : "commit"} says no more than that${linked ? `, and the ${linked} was opened with only a title` : isProposed && under.commits?.length ? ", and neither does any of its commits" : ""}.`;
+}
+
 /** Words about a change from one source, ready to be shown. */
 export interface Said {
   /** What to call them, so that a request is never taken for a commit message, or the other way round. */
@@ -232,6 +267,9 @@ export interface SaidOptions {
   /** What the forge calls a change that is put forward: "pull request" when absent. */
   proposal?: string;
 }
+
+/** How people write the number of an issue: "#12". Radicle has ids in place of numbers, and those go by their first digits. */
+export const shortNumber = (number: number | string) => /^\d{1,9}$/.test(String(number)) ? `#${number}` : String(number).slice(0, 7);
 
 /** Who said it, in the order they are heard: whoever asked for the change, whoever made it, and whoever had the trouble. */
 const TURNS: readonly StorySourceKind[] = ["session", "pull", "commit", "issue"];

@@ -40,7 +40,11 @@ export interface HostStatusLine {
 export interface HostView {
   readonly composer: HostComposer;
   readonly status: HostStatusLine;
-  appendEntry(entry: TranscriptEntry): void;
+  /**
+   * Add an entry and show it. One that `arrived` while the learner may have
+   * been reading something else leaves them where they are.
+   */
+  appendEntry(entry: TranscriptEntry, arrived?: boolean): void;
   /** Repaint the transcript now, or with the next few tokens when `coalesce` is set. */
   renderTranscript(coalesce?: boolean): void;
   renderHeader(): void;
@@ -79,8 +83,12 @@ export interface HostView {
   modalChanged(): void;
   refreshSidebarIdentity(): void;
   refreshSidebarActivity(): void;
-  /** Scroll the transcript to entry `index` of the committed entries. */
-  revealEntry(index: number): void;
+  /** Scroll the transcript to entry `index` of the committed entries, or to where one of `phrases` stands in it. */
+  revealEntry(index: number, phrases?: readonly string[]): void;
+  /** Go half a page up or down the transcript. */
+  scrollTranscript(direction: -1 | 1): void;
+  /** Go to the end of the transcript, and along with what is added there. */
+  followTranscript(): void;
 }
 
 export interface HostViewDeps {
@@ -101,7 +109,7 @@ const STREAM_REPAINT_MS = 40;
 
 export function createHostView(deps: HostViewDeps): HostView {
   const { renderer, theme, parts, state, cwd, promptRecovery } = deps;
-  const { page, header, tour, home, workspace, scroll, transcript, composer, inputFrame, inputPrompt, input, signal, celebration } = parts;
+  const { page, header, tour, home, workspace, scroll, below, transcript, composer, inputFrame, inputPrompt, input, signal, celebration } = parts;
   const { marks } = theme.profile;
   const place = placeName(cwd, homedir());
   let layout: TuiPage = tuiPage(renderer.terminalWidth, renderer.terminalHeight);
@@ -161,7 +169,7 @@ export function createHostView(deps: HostViewDeps): HostView {
   let hintsShown = "";
   const idleStatus = () => {
     if (state.starting && state.heldActivity === null && !atHome()) return hintsShown = statusLine("Starting the tutor… · :p commands");
-    const actions = state.activeUiControls.length;
+    const actions = state.activeUiControls.filter(({ aside }) => !aside).length;
     return hintsShown = statusLine([
       ...(promptRecovery.draft === null ? [] : ["^R retry"]),
       ...(state.activeUiDocument && actions > 0 ? [`^U ${actions} action${actions === 1 ? "" : "s"}`] : []),
@@ -169,6 +177,7 @@ export function createHostView(deps: HostViewDeps): HostView {
       // A colon only calls a command while there is nothing in front of it.
       ...(input.value === "" ? [":p commands", ":m model", ":s sessions", ...(atHome() ? [] : [":n new"])] : ["↵ ask", "^J new line", "@ attach a file", "^P commands"]),
       "^B panel",
+      ...(atHome() ? [] : ["PgUp earlier"]),
     ].join(" · "));
   };
   const renderActivity = () => {
@@ -185,7 +194,7 @@ export function createHostView(deps: HostViewDeps): HostView {
     const { fg, attributes } = theme.type(focused ? "accent" : "muted");
     inputPrompt.fg = fg;
     inputPrompt.attributes = attributes;
-    scroll.verticalScrollBar.slider.foregroundColor = theme.ink(state.interaction.focusArea === "transcript" ? "accent" : "rule");
+    scroll.thumbInk = state.interaction.focusArea === "transcript" ? "accent" : "border";
   };
 
   // --- celebrations -----------------------------------------------------------------
@@ -217,7 +226,7 @@ export function createHostView(deps: HostViewDeps): HostView {
     if (next === "composer") {
       if (!state.busy && !readsAside()) status.content = idleStatus();
     } else if (next === "transcript") {
-      status.content = statusLine(`↑/↓ scroll · ^F search · tab ${state.sidebar?.visible ? "panel" : "composer"}`);
+      status.content = statusLine(`↑/↓ scroll · End newest · ^F search · tab ${state.sidebar?.visible ? "panel" : "composer"}`);
     } else {
       status.content = statusLine("↵ open · tab next · esc back");
     }
@@ -291,8 +300,6 @@ export function createHostView(deps: HostViewDeps): HostView {
   const paintTranscript = () => {
     if (repaint !== null) clearTimeout(repaint);
     repaint = null;
-    // The tutor may still be talking while the terminal is being put back.
-    if (renderer.isDestroyed) return;
     const wasAtHome = home.visible;
     transcript.reconcile(state.entries, state.streaming, layout.columns);
     refreshSidebarActivity();
@@ -303,27 +310,24 @@ export function createHostView(deps: HostViewDeps): HostView {
       // The home screen's keys come and go with it.
       if (statusText === hintsShown && !state.busy && state.interaction.modal === null) status.content = idleStatus();
     }
-    scroll.scrollTo({ y: scroll.scrollHeight, x: 0 });
+    if (state.streaming !== null) below.added();
   };
   const renderTranscript = (coalesce = false) => {
     if (!coalesce) paintTranscript();
     else repaint ??= setTimeout(paintTranscript, STREAM_REPAINT_MS);
   };
-  const appendEntry = (entry: TranscriptEntry) => {
+  const appendEntry = (entry: TranscriptEntry, arrived = false) => {
     state.entries.push(entry);
+    if (arrived) below.added();
+    else scroll.toEnd();
     renderTranscript();
     renderHeader();
     if (atHome()) status.content = aside = [entry.title, entry.body.trim()].filter(Boolean).join(" · ");
   };
-  const revealEntry = (index: number) => {
-    const { entries } = state;
-    const matchedEntry = transcript.getEntryRenderable(entries[index]!.id);
-    // Reconciled message layers expose their measured content position. The
-    // proportional fallback covers the first frame before layout has measured.
-    const target = matchedEntry && matchedEntry.y > 0
-      ? matchedEntry.y
-      : entries.length <= 1 ? 0 : Math.round((index / (entries.length - 1)) * scroll.scrollHeight);
-    scroll.scrollTo({ y: target, x: 0 });
+  const revealEntry = (index: number, phrases: readonly string[] = []) => {
+    const { id } = state.entries[index]!;
+    const entry = transcript.getEntryRenderable(id);
+    if (entry) scroll.reveal(entry, transcript.lineOf(id, phrases));
   };
 
   // --- tour --------------------------------------------------------------------------------
@@ -361,6 +365,7 @@ export function createHostView(deps: HostViewDeps): HostView {
     state.sidebar?.setMargin(layout.margin);
     header.marginBottom = Math.max(0, layout.header - 1);
     composer.marginTop = layout.rest;
+    below.visible = layout.rest > 0;
     celebration.top = layout.margin + layout.header;
     fitCelebration();
     input.rows = layout.lines;
@@ -404,5 +409,7 @@ export function createHostView(deps: HostViewDeps): HostView {
     },
     chooseHomeSelection: () => home.choose(),
     refreshSidebarIdentity, refreshSidebarActivity, revealEntry,
+    scrollTranscript: (direction) => scroll.scrollBy(direction / 2, "viewport"),
+    followTranscript: () => scroll.toEnd(),
   };
 }

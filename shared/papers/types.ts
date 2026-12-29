@@ -18,6 +18,8 @@ export interface PageText {
   number: number;
   width: number;
   height: number;
+  /** How far the page was turned clockwise to be read, when its text is set sideways. The sizes and places are those of the turned page. */
+  turned?: 90 | 270;
   /** In the order the file draws them. */
   runs: readonly TextRun[];
 }
@@ -62,6 +64,7 @@ export interface PaperPage {
   number: number;
   width: number;
   height: number;
+  turned?: 90 | 270;
   blocks: Block[];
 }
 

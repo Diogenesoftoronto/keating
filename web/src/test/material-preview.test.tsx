@@ -8,7 +8,7 @@ import { artifactBrowserStorage } from "../components/artifact-browser-shared";
 it("announces the saved library while its local records load", () => {
 	const html = renderToStaticMarkup(<ArtifactViewer storage={artifactBrowserStorage} />);
 	expect(html).toContain('role="status"');
-	expect(html).toContain("Loading artifacts...");
+	expect(html).toContain("Loading artifacts…");
 });
 
 type QuizNode = Extract<UiDocumentNode, { type: "quiz" }>;

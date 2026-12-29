@@ -27,6 +27,8 @@ Every surface hangs from the columns in `src/tui/page.ts`: a turn's glyph two ce
 | 9 to 11 | the blank row under the header as well |
 | fewer than 9 | the header |
 
+A conversation longer than the page goes along with an answer only while its end is in view. Whoever has gone back to read stays where they are, whatever arrives below and however the window changes; a mark above the composer says that there is more, and when it is new. A click on it, or anything the learner sends or asks for, leads back to the end. Where text does not fit, a thumb as long as the part in view lies in the margin and can be dragged.
+
 One surface fills the page at a time: the tour on a first run, the home screen until a conversation begins, then the transcript. The composer and the status line keep their place under the last two. The side panel (`Ctrl+B`) stands beside the page on terminals of at least 88 columns by 22 rows, and its edge can be dragged.
 
 ## Home
@@ -36,6 +38,18 @@ Before the first word of a session the page shows what there is to do, read from
 While the composer is empty the arrow keys and Enter belong to the list, and the first letter typed takes them back. Choosing a question puts it in the composer to be changed or sent; nothing is sent by choosing. A notice of one short line is an aside: it is read in the status line and leaves the home screen up.
 
 With no model connected the header says so and connecting one is the first row. A question asked anyway stays in the composer while the list of providers opens, so nothing has to be typed twice; `/login` opens the same list at any time.
+
+## Writing and answering
+
+The composer grows with what is written in it, up to eight lines or half of a small page, and after that follows the cursor with a thumb at its edge. Lines that are pasted stay lines. While something is written the status line says how to start another one.
+
+A quiz or a group of questions is asked one at a time, each in the way its kind wants to be answered: a choice from a list; several, marked with `●` and taken back the same way; a line for each blank; an order, picked place by place; or a passage, with room for a few lines from the start. The frame says which question of how many it is.
+
+Cards the tutor sets are gone through the way Review does it: the front, the answer once the learner asks for it, and under it the ratings. The hint of a quiz question is read in a dialog that leads on to the quiz.
+
+Esc keeps the answers and ratings given so far. `Ctrl+U` then says how many there are and goes on from there, or begins again. What was half written for the tutor moves to the composer, under anything already begun there.
+
+What is handed in reads as the learner's own turn, with each question quoted above its answer. The result says what was right and which questions to look at again; talking them over is left to the tutor.
 
 ## Answers
 
@@ -72,7 +86,10 @@ Settings stay up while their values change. Review walks through the due cards o
 
 | Key | What it does |
 | --- | --- |
-| Enter | Sends the question; on the home screen opens the selected row |
+| Enter | Sends the question, or finishes an answer; on the home screen opens the selected row |
+| `Ctrl+J` | Starts a new line in the composer or in an answer. So do Shift+Enter and Alt+Enter, where the terminal reports them |
+| Home, End | The ends of the line; with Ctrl, the ends of the text |
+| PgUp, PgDn | Go back and forth in the conversation without leaving the composer; in a dialog, in the text above its choices |
 | Tab, Shift+Tab | Tab moves on to the transcript and the side panel; in a dialog both move between its parts |
 | Tab while typing | Finishes a `/command`, or browses project files for an `@reference` |
 | Esc | Closes a dialog, or leaves the side panel |
@@ -146,6 +163,7 @@ Keating asks the terminal's environment and takes the best it can be sure of. Th
 | Message, MessageViewer (gutter glyphs, no bubbles) | `src/tui/sacred-transcript.ts` |
 | Generated components as Markdown | `src/tui/ui/render.ts`, `src/core/cards.ts` (`toolResultCard`) |
 | ListItem, ActionListItem, selection state | `src/tui/sacred-menu.ts` |
+| Input, TextArea | `src/tui/host/growing-input.ts` |
 | Card, Window, Dialog, Popover behavior | `src/tui/overlay.ts` (what is said and how large), `src/tui/host/dialogs.ts`, `src/tui/host/dialog-frame.ts` |
 | SidebarLayout, draggable handle | `src/tui/sacred-sidebar.ts` |
 | TreeView | `src/tui/session-browser.ts` |
@@ -165,7 +183,7 @@ Opaque values such as session paths remain separate from bounded display labels.
 3. Put what its choices do in a module under `src/tui/host/flows/`, and its command in `TUI_COMMANDS`; the palette, the slash command, and Tab completion follow from that.
 4. Give it a story in `textbook/`.
 
-A flow that only asks needs none of this: hand `presentSelect` its rows. A new tool gets its phase and its words in `src/tui/activity.ts`, and something new worth celebrating goes in `src/tui/celebration.ts`.
+A flow that only asks needs none of this: hand `presentSelect` its rows, or `chooseSeveral` in `src/tui/host/flows/common.ts` its options. A new tool gets its phase and its words in `src/tui/activity.ts`, and something new worth celebrating goes in `src/tui/celebration.ts`.
 
 ## Portrait assets
 

@@ -68,7 +68,8 @@ async function byDoi(doi: string, version: number | undefined, asking: Asking): 
 	const [held, registered] = await Promise.all([europePmc(`DOI:"${doi.replaceAll("\"", "")}"`, asking), ask(`https://api.crossref.org/works/${encodeURIComponent(doi)}`, asking).then(fromCrossref)]);
 	// The search answers with its nearest match, so what it found has to be this very paper.
 	const same = held?.meta.keys.includes(`doi:${doi}`) ? held : undefined;
-	const meta = same ? { ...registered, ...same.meta, licence: registered?.licence ?? same.meta.licence } : registered ?? fromDataCite(await ask(`https://api.datacite.org/dois/${encodeURIComponent(doi)}`, asking));
+	// Crossref writes a journal's name as the journal does, and says which version of a licence it means.
+	const meta = same ? { ...registered, ...same.meta, venue: registered?.venue ?? same.meta.venue, licence: registered?.licence ?? same.meta.licence } : registered ?? fromDataCite(await ask(`https://api.datacite.org/dois/${encodeURIComponent(doi)}`, asking));
 	if (same?.pdf) return { meta, copies: [europePmcFile(same.pdf)] };
 	// Authors often keep a copy on arXiv, which names the published paper it belongs to.
 	const copy = arxivCopy(await ask(`https://api.datacite.org/dois?query=${encodeURIComponent(`relatedIdentifiers.relatedIdentifier:"${doi.replaceAll("\"", "")}"`)}&client-id=arxiv.content&page%5Bsize%5D=1`, asking));

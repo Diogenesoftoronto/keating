@@ -260,7 +260,7 @@ export function CandidateLedger({
 									<div className={css({ marginTop: "1rem", maxWidth: "72ch", overflowWrap: "anywhere", fontSize: "0.875rem", lineHeight: 1.65, color: "var(--foreground)" })}>
 										{contentView === "rendered" ? <OpenUIPreview blocks={buildOpenUIPreview(active.content, { sessionId: "candidate", messageId: active.id })} /> : <pre className={css({ overflow: "auto", whiteSpace: "pre-wrap", overflowWrap: "anywhere", fontFamily: "var(--font-mono, ui-monospace, monospace)", fontSize: "0.8125rem", lineHeight: 1.6 })}>{active.content}</pre>}
 									</div>
-								) : active.state === "running" || active.state === "queued" ? <Loading label="Waiting for model output..." /> : null}
+								) : active.state === "running" || active.state === "queued" ? <Loading label="Waiting for model output…" /> : null}
 								<div className={css({ display: "flex", flexWrap: "wrap", justifyContent: "flex-end", gap: "0.375rem", borderTop: "1px solid var(--border)", marginTop: "0.75rem", paddingTop: "0.625rem" })}>
 									<button type="button" className="k-button k-sm k-ghost" disabled={active.state !== "completed" || !active.content?.trim()} onClick={() => onChoose(active.id)}>
 										<ReviewIcon icon={reviewIcon.accept} size={12} /> Choose

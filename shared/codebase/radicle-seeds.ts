@@ -86,11 +86,11 @@ export interface Seeds {
   certain<T>(seed: Server, work: Promise<T>, signal?: AbortSignal): Promise<T>;
 }
 
-/** Nothing is asked until a method is called. `host` names a seed to ask first. */
-export function createSeeds(id: string, host: string | undefined, send: FetchLike = (url, init) => fetch(url, init)): Seeds {
+/** Nothing is asked until a method is called. `host` names a seed to ask first, and `name` is what to call the repository until a seed has told it. */
+export function createSeeds(id: string, host: string | undefined, send: FetchLike = (url, init) => fetch(url, init), name = id): Seeds {
   const hosts = [...new Set([...(host ? [host.toLowerCase()] : []), ...RADICLE_SEEDS])];
   const turn = inTurn(hosts.map(seedNamed));
-  let label = id;
+  let label = name;
 
   const get: Seeds["get"] = async (seed, path, what, said, signal) => {
     const response = await ask(send, `https://${seed.host}${path}`, { ...seed, signal });

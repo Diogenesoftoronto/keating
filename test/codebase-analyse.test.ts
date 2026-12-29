@@ -3,7 +3,8 @@ import fc from "fast-check";
 import { readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { analyseFile, analyseText } from "../shared/codebase/analyse/index.js";
-import { plainWords } from "../shared/codebase/analyse/source-text.js";
+import { describingParagraph } from "../shared/codebase/analyse/markdown.js";
+import { firstSentence, plainWords } from "../shared/codebase/analyse/source-text.js";
 import { ANALYSED_LANGUAGES } from "../shared/codebase/classify.js";
 
 const LANGUAGES = join(import.meta.dir, "fixtures/codebase/languages");
@@ -29,8 +30,42 @@ test("prose keeps its code spans and loses all other mark-up", () => {
     ["takes *args, **kwargs, `a *b* _c_` and __init__", "takes *args, **kwargs, `a *b* _c_` and __init__"],
     ["`HL_*` defines, 2 * 3 * 4 and snake_case_name", "`HL_*` defines, 2 * 3 * 4 and snake_case_name"],
     ["[**Read** me](https://x.org/a_b_c) or ![logo](a.png)<b>this</b> [*guide*][g].", "Read me or this guide."],
+    // Tags go. What a reader has to fill in, and the types of a list, only look like tags.
+    ["one<br>two <br/> <a href=\"x\">three</a> <i>four</i>", "one two three four"],
+    ["an address such as `at://<did>/<rkey>`", "an address such as `at://<did>/<rkey>`"],
+    ["run it with <name>, giving Vec<u8> or Map<K, V>", "run it with <name>, giving Vec<u8> or Map<K, V>"],
+    ["<Note kind=\"tip\">short</Note> of the <para>rest</para>", "short of the rest"],
+    // Links in doc comments: the label, or else the name as code.
+    ["all {@link Vet Vet's} and {@link Vet#visits|visits}", "all Vet's and visits"],
+    ["see {@link #visits}, {@link Vet#visits(int)} and {@code a < b}", "see `visits`, `Vet.visits(int)` and `a < b`"],
+    ["as {@link https://x.org/spec the spec} and {@link https://x.org/a} say", "as the spec and https://x.org/a say"],
   ];
   for (const [written, plain] of cases) expect(plainWords(written)).toBe(plain);
+});
+
+test("a first sentence ends where the next one begins, in the author's own way of writing", () => {
+  const cases: Array<[string, string]> = [
+    ["Reads one row. Then it reads the next.", "Reads one row."],
+    ["Works with e.g. rows. It is fast.", "Works with e.g. rows."],
+    ["Reads v1.2 files, i.e. old ones, and new ones.", "Reads v1.2 files, i.e. old ones, and new ones."],
+    ["Rows are read in turn. e is the last of them.", "Rows are read in turn. e is the last of them."],
+    // Whoever starts with a small letter does so in every sentence.
+    ["reads one row. then it reads the next.", "reads one row."],
+  ];
+  for (const [written, first] of cases) expect(firstSentence(written)).toBe(first);
+});
+
+test("the motto quoted under a title describes a project; a poem, a note and a saying do not", () => {
+  const rest = "\n\nWalks a tree of folders and prints what it finds.\n";
+  const cases: Array<[string, string]> = [
+    ["> Tiny and elegant walks through a tree of folders", "Tiny and elegant walks through a tree of folders"],
+    ["> Tiny and elegant walks\n> through a tree of folders", "Tiny and elegant walks through a tree of folders"],
+    ["> The woods are lovely,\n> dark and deep,\n> but I have promises\n> to keep.", "Walks a tree of folders and prints what it finds."],
+    ["> Note: this package has moved to another place", "Walks a tree of folders and prints what it finds."],
+    ["> [!WARNING]\n> This is not finished in any way", "Walks a tree of folders and prints what it finds."],
+    ["> \"Not all those who wander are lost\"", "Walks a tree of folders and prints what it finds."],
+  ];
+  for (const [quote, says] of cases) expect(describingParagraph(`# walk\n\n${quote}${rest}`)).toBe(says);
 });
 
 describe("outlines of awkward code in each language", () => {

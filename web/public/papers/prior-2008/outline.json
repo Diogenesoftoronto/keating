@@ -1,0 +1,115 @@
+{
+	"version": 1,
+	"slug": "prior-2008",
+	"about": {
+		"who": "Helmut Prior worked in psychology at Goethe University in Frankfurt. Ariane Schwarz and Onur Güntürkün worked in biopsychology at the Ruhr University Bochum.",
+		"why": "Signs of knowing oneself in a mirror had been found in some apes, and more recently in dolphins and elephants. Crows and their relatives were showing a fine grasp of what others see and know, which made them likely candidates."
+	},
+	"sections": [
+		{
+			"title": "Abstract",
+			"page": 1
+		},
+		{
+			"title": "Introduction",
+			"page": 1,
+			"says": "Describes the mirror and mark test and which animals had been tried, then says why magpies and how the tests were built."
+		},
+		{
+			"title": "Results and Discussion",
+			"page": 2,
+			"says": "Follows the birds from their first look at a mirror to the tests with marks, and argues what this means."
+		},
+		{
+			"title": "Materials and Methods",
+			"page": 7,
+			"says": "Gives the rooms, cages, marks and the way behaviour was scored."
+		},
+		{
+			"title": "Supporting Information",
+			"page": 8,
+			"back": true
+		}
+	],
+	"terms": [
+		{
+			"term": "mark test",
+			"meaning": "A mark is put where the animal cannot see it directly, to find out whether a mirror leads it to search its own body there.",
+			"page": 1
+		},
+		{
+			"term": "self-directed behavior",
+			"meaning": "Actions aimed at the animal’s own body, such as touching it with beak or foot.",
+			"page": 1
+		},
+		{
+			"term": "contingencies",
+			"meaning": "Here, whether the image moves when the animal moves. Testing them means trying movements to see if the mirror follows.",
+			"page": 1
+		},
+		{
+			"term": "sham",
+			"meaning": "A stand-in treatment that matches the real one except for the part being tested.",
+			"page": 2
+		},
+		{
+			"term": "corvids",
+			"meaning": "The crow family: crows, ravens, jays, magpies and their relatives.",
+			"page": 1
+		},
+		{
+			"term": "conspecifics",
+			"meaning": "Other animals of the same species.",
+			"page": 1
+		},
+		{
+			"term": "operant conditioning",
+			"meaning": "Training in which rewards shape what an animal does.",
+			"page": 2
+		},
+		{
+			"term": "convergent evolution",
+			"meaning": "Two lines of animals arriving at a similar trait separately, not from a shared ancestor that had it.",
+			"page": 1
+		}
+	],
+	"figures": [
+		{
+			"label": "Figure 1",
+			"page": 2,
+			"says": "See where the mark sits, and ask whether the bird could see it without a mirror."
+		},
+		{
+			"label": "Figure 2",
+			"page": 3,
+			"says": "Sort the four actions into those that are about the mark and those that are not."
+		},
+		{
+			"label": "Table 1",
+			"page": 4
+		},
+		{
+			"label": "Figure 3",
+			"page": 5,
+			"says": "Compare coloured and black marks, each with and without the mirror."
+		},
+		{
+			"label": "Table 2",
+			"page": 5
+		},
+		{
+			"label": "Figure 4",
+			"page": 6,
+			"says": "In the first panel follow the mark’s colour over time. In the second compare mirror and no mirror."
+		},
+		{
+			"label": "Table 3",
+			"page": 6
+		},
+		{
+			"label": "Table 4",
+			"page": 6,
+			"says": "Compare brain weight as a share of body weight across the species."
+		}
+	]
+}

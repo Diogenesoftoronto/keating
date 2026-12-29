@@ -1,0 +1,141 @@
+{
+	"version": 1,
+	"slug": "ashton-2014",
+	"about": {
+		"who": "Nick Ashton of the British Museum, with colleagues from the Natural History Museum and from universities and museums in Britain.",
+		"why": "Flint tools found at the same village since 2005 had already pushed back human presence in northern Europe by hundreds of thousands of years, yet no human fossils of that age were known from the UK."
+	},
+	"sections": [
+		{
+			"title": "Abstract",
+			"page": 1
+		},
+		{
+			"title": "Introduction",
+			"page": 1,
+			"says": "Reviews the few ancient footprint sites known and what it takes for a print to survive."
+		},
+		{
+			"title": "Methods and Analysis",
+			"page": 2,
+			"says": "Places the silts in the local rock record and tells how the surface was recorded against the tide."
+		},
+		{
+			"title": "Results",
+			"page": 4,
+			"says": "Asks what made the hollows, then measures their shapes, sizes and directions."
+		},
+		{
+			"title": "Discussion",
+			"page": 10,
+			"says": "Puts the walkers into their landscape and compares them with known kinds of early human."
+		},
+		{
+			"title": "Conclusion",
+			"page": 11,
+			"says": "Sums up, and says what is at risk on this coast."
+		},
+		{
+			"title": "Notes and references",
+			"page": 11,
+			"back": true
+		}
+	],
+	"terms": [
+		{
+			"term": "hominin",
+			"meaning": "Humans and their extinct close relatives since the split from the line leading to chimpanzees.",
+			"page": 1
+		},
+		{
+			"term": "Early Pleistocene",
+			"meaning": "The earliest part of the ice age epoch, ending about 780,000 years ago.",
+			"page": 1
+		},
+		{
+			"term": "estuarine",
+			"meaning": "Belonging to an estuary, the lower reach of a river where the tide comes in.",
+			"page": 2
+		},
+		{
+			"term": "laminated",
+			"meaning": "Made of many thin layers.",
+			"page": 1
+		},
+		{
+			"term": "photogrammetry",
+			"meaning": "Measuring shapes from photographs taken from several positions.",
+			"page": 1
+		},
+		{
+			"term": "foot index",
+			"meaning": "The width of a foot as a percentage of its length.",
+			"page": 7
+		},
+		{
+			"term": "interglacial",
+			"meaning": "A warmer spell between two ice advances.",
+			"page": 1
+		},
+		{
+			"term": "bipedalism",
+			"meaning": "Walking upright on two legs.",
+			"page": 1
+		}
+	],
+	"figures": [
+		{
+			"label": "Figure 1",
+			"page": 2
+		},
+		{
+			"label": "Figure 2",
+			"page": 3
+		},
+		{
+			"label": "Figure 3",
+			"page": 4
+		},
+		{
+			"label": "Figure 4",
+			"page": 5,
+			"says": "Compare the surface with the flat layers under it."
+		},
+		{
+			"label": "Figure 5",
+			"page": 5
+		},
+		{
+			"label": "Figure 6",
+			"page": 6,
+			"says": "Each point is one hollow. See how length goes with width, and which shape is most common."
+		},
+		{
+			"label": "Figure 7",
+			"page": 7,
+			"says": "Find the enlarged print and count what you can make out at its front."
+		},
+		{
+			"label": "Figure 8",
+			"page": 8,
+			"says": "Set the twelve measured prints beside the foot sizes of people of different ages today."
+		},
+		{
+			"label": "Table 1",
+			"page": 9
+		},
+		{
+			"label": "Figure 9",
+			"page": 10,
+			"says": "In the round diagrams, longer wedges mean more prints pointing that way."
+		},
+		{
+			"label": "Figure 10",
+			"page": 11
+		},
+		{
+			"label": "Table 2",
+			"page": 12
+		}
+	]
+}

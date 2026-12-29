@@ -30,8 +30,8 @@ export interface PaperProgress {
 	quiet?: true;
 	/** The question the tutor asked last, and the section it was about. */
 	open?: { question: string; section: string };
-	/** What they expected before reading, in their own words. */
-	expected?: Written;
+	/** What they expected before reading. `seen` once they compared it with what the paper found. */
+	expected?: Written & { seen?: true };
 	/** The paper said back in their own words. */
 	retold?: Written;
 	answers: Record<string, PaperAnswer>;

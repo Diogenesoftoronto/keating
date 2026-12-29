@@ -4,6 +4,7 @@ import {
   MarkdownRenderable,
   Renderable,
   TextAttributes,
+  TextBufferRenderable,
   TextRenderable,
   type MarkdownOptions,
   type MarkdownTableOptions,
@@ -14,9 +15,11 @@ import {
 } from "@opentui/core";
 
 import { studyHighlighter } from "./highlighter.js";
+import { rowWithin } from "./host/scroll-pane.js";
 import { ASCII_BORDER_CHARS, chromeText, type TuiTheme } from "./host/theme.js";
 import { PAGE_GLYPH, PAGE_MARGIN, PAGE_WORDS } from "./page.js";
 import type { TuiColorRole } from "./palette.js";
+import { sacredTextWidth } from "./sacred.js";
 import { prepareTerminalMarkdown } from "./terminal-markdown.js";
 import {
   TRANSCRIPT_EMPTY_TEXT,
@@ -151,6 +154,12 @@ class BandRenderable extends BoxRenderable {
   }
 }
 
+/** The texts printed in `whole`, from top to bottom. */
+function* textsIn(whole: Renderable): Generator<TextBufferRenderable> {
+  if (whole instanceof TextBufferRenderable) yield whole;
+  for (const part of whole.getChildren()) yield* textsIn(part);
+}
+
 /** Blocks of code that have been drawn, and so have a rule to run beside them. */
 const ruled = new WeakSet<Renderable>();
 
@@ -257,6 +266,31 @@ export class SacredTranscriptRenderable extends BoxRenderable {
 
   getEntryMarkdown(id: string): MarkdownRenderable | undefined {
     return this.layers.get(id)?.markdown;
+  }
+
+  /** Every entry and every part of its text, from top to bottom: what a place in the conversation is told by. */
+  *blocks(): Generator<Renderable> {
+    for (const id of this.orderedIds) {
+      const { root, markdown } = this.layers.get(id)!;
+      yield root;
+      yield* markdown?.getChildren() ?? [];
+    }
+  }
+
+  /** Lines from the top of an entry to where one of `phrases` first stands in it, trying them in turn; 0 if none is printed as it was written. */
+  lineOf(id: string, phrases: readonly string[]): number {
+    const root = this.layers.get(id)?.root;
+    if (!root) return 0;
+    for (const phrase of phrases) {
+      for (const text of textsIn(root)) {
+        const at = text.plainText.toLowerCase().indexOf(phrase.toLowerCase());
+        if (at < 0) continue;
+        // OpenTUI counts a line break as one column.
+        const column = text.plainText.slice(0, at).split("\n").reduce((sum, line) => sum + sacredTextWidth(line) + 1, -1);
+        return rowWithin(root, text) + text.lineInfo.lineStartCols.filter((start) => start <= column).length - 1;
+      }
+    }
+    return 0;
   }
 
   setViewportWidth(width: number): void {

@@ -1,0 +1,64 @@
+{
+  "model": "OpenAI ImageGen (built-in)",
+  "date": "2026-12-29",
+  "licence": "Original generated artwork for this project, subject to OpenAI terms. No third-party source art.",
+  "processing": "ImageMagick crop, resize to width, strip metadata, WebP at listed quality",
+  "sources": {
+    "bench": {
+      "prompt": "A transparent game sprite sheet of four separate cutout objects arranged in a precise 2 by 2 grid, square canvas. Orthographic front elevation of chunky classroom electrical toys. Hand-painted gouache with confident brush marks, slightly chipped enamel, warm brass, realistic tactile solid volume, lively highlights from upper left, rich occlusion. No lettering, no marks, no symbols, no ground shadows. Each object isolated, complete with generous clear space around it, no overlap.\nTop left: one upright UNLIT round smoke-blue clear glass light bulb with dark fine coiled tungsten filament visible, in a short cylindrical chunky brick red enamel socket base with polished brass screw fittings. Top right: EXACT SAME round lightbulb and socket, same size and position, turned ON with a brilliant golden glowing filament inside the warm honey yellow glass, glass highlights, no halo outside its outline. Bottom left: one chunky rectangular vintage battery pack, forest green enamel with two chunky brass terminals on top (one on a red insulator and one on a black insulator), a wide inset blank unmarked dark rectangular panel with brass rim on its front face, and two bolts. No wires. Bottom right: one horizontal glass tube fuse, three times as wide as tall, bright brass caps on both ends, thin spiral copper wire running horizontally inside the blue tinted glass. No words or labels. Nothing else on sheet. Transparent background.",
+      "crops": [
+        [
+          "cold-1",
+          105,
+          5,
+          412,
+          676,
+          168
+        ],
+        [
+          "hot-1",
+          734,
+          5,
+          412,
+          676,
+          168
+        ],
+        [
+          "battery-1",
+          26,
+          713,
+          575,
+          520,
+          188
+        ],
+        [
+          "fuse-1",
+          618,
+          870,
+          628,
+          214,
+          124
+        ]
+      ],
+      "quality": 88
+    }
+  },
+  "files": {
+    "cold-1.webp": {
+      "bytes": 17556,
+      "sha256": "1d92815a30edb551603bc2db1fdfe2c6996d780670a38bbbfee371085710e7e5"
+    },
+    "hot-1.webp": {
+      "bytes": 17480,
+      "sha256": "97fd4feef2ebc147564f62a3f8414a635ae8ae292e7bb4feebf5611255c197a5"
+    },
+    "battery-1.webp": {
+      "bytes": 12572,
+      "sha256": "5b2c3bd1de82a82106c68b5cd69ed9ac9eac1f508def252d9a72e033e93f80d1"
+    },
+    "fuse-1.webp": {
+      "bytes": 3506,
+      "sha256": "7a65014c9488e2ae3b65b0b9e246b352b089b240dcd3fc2c398d317bccefbc44"
+    }
+  }
+}

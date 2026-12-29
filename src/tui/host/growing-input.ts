@@ -134,6 +134,6 @@ export class GrowingInput extends InputRenderable {
   protected override renderSelf(buffer: OptimizedBuffer): void {
     super.renderSelf(buffer);
     const lines = { first: this.scrollY, visible: this.height, total: this.editorView.getTotalVirtualLineCount() };
-    paintThumb(buffer, this.theme, this.x + this.width, this.y, lines, this.theme.ground("surface"));
+    paintThumb(buffer, this.theme, this.x + this.width, this.y, lines);
   }
 }
