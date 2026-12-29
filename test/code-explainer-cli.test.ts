@@ -161,6 +161,11 @@ describe("the narration", () => {
     expect(total).toBe(timing.total);
     expect(destination).toBe(film.narration!);
     for (const page of ["index.html", "player.html"]) expect(readFileSync(join(film.folder, page), "utf8")).toContain('<audio id="narration" src="narration.m4a" data-start="0"');
+    // English words for the signs in a name would sound odd in a film told in another language.
+    writeFileSync(join(root, "autre.json"), JSON.stringify({ ...spec, language: "fr", scenes: spec.scenes.map((entry) => ({ ...entry, narration: "Tout passe par `load()`.", layout: { type: "title" } })) }));
+    const french = reader();
+    await makeFilm(root, "autre.json", { voice: true, narrator: french.narrator });
+    expect(new Set(french.heard.lines)).toEqual(new Set(["Tout passe par load()."]));
   });
 
   const fal = (answers: Record<string, () => Response | Promise<Response>>) => {
