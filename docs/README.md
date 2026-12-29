@@ -50,6 +50,7 @@ Short entry points into the repository documentation.
 - [Code Explainers](code-explainers.md)
 - [Codebases On GitHub, Tangled And Radicle](codebase-forges.md)
 - [Why The Code Is This Way](codebase-history.md)
+- [The Story Of A Codebase](codebase-story.md)
 - [Credit Waitlist](credit-waitlist.md)
 - [Desktop Sign In](desktop-sign-in.md)
 - [Desktop Workspace](desktop-workspace.md)
