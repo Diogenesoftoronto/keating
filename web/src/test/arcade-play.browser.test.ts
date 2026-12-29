@@ -1,7 +1,6 @@
 import { expect, test } from "bun:test";
-import { createRequire } from "node:module";
-import { resolve } from "node:path";
 import type { GameContent } from "../keating/arcade/content";
+import { openBrowserPage } from "./fixtures/browser-page";
 
 /** What another feature would offer: listings from its own files, each with one line that is wrong. */
 const lesson: GameContent = {
@@ -17,48 +16,27 @@ const lesson: GameContent = {
 };
 
 test("a lesson from another feature is played by keyboard, and what was missed reaches the learner record", async () => {
-	const entry = resolve(import.meta.dir, "arcade-play-fixture.tsx");
-	const built = await Bun.build({
-		entrypoints: [entry], target: "browser",
-		external: ["@huggingface/transformers", "onnxruntime-web/*", "*?url"],
-		define: { "process.env.NODE_ENV": '"production"', "import.meta.env": "{}" },
-		files: {
-			[entry]: `
-			import { useState } from "react";
-			import { createRoot } from "react-dom/client";
-			import { RouterProvider, createMemoryHistory, createRootRoute, createRouter } from "@tanstack/react-router";
-			import Arcade from "../components/arcade/Arcade";
-			import { keatingStorage } from "../hooks/keating-storage";
-			import { registerGameContentSource } from "../keating/arcade/content";
+	const { page, errors, close } = await openBrowserPage("arcade-play", `
+		import { useState } from "react";
+		import { createRoot } from "react-dom/client";
+		import { RouterProvider, createMemoryHistory, createRootRoute, createRouter } from "@tanstack/react-router";
+		import Arcade from "../components/arcade/Arcade";
+		import { keatingStorage } from "../hooks/keating-storage";
+		import { registerGameContentSource } from "../keating/arcade/content";
 
-			registerGameContentSource(() => (${JSON.stringify(lesson)}));
-			window.learnerRecord = () => keatingStorage.getQuestionChecks("serve");
-			function Chat() {
-				const [host, setHost] = useState(null), [open, setOpen] = useState(false);
-				return <div ref={setHost} style={{ position: "relative", height: "90vh" }}>
-					<button type="button" onClick={() => setOpen(true)}>Open the arcade</button>
-					{open && <Arcade lesson={[]} sessionId="chat-1" mode="calm" host={host} onDraft={() => {}} onRecess={() => {}} onClose={() => setOpen(false)} />}
-				</div>;
-			}
-			const router = createRouter({ routeTree: createRootRoute({ component: Chat }), history: createMemoryHistory() });
-			createRoot(document.querySelector("main")).render(<RouterProvider router={router} />);
-		` },
-	});
-	if (!built.success) throw new AggregateError(built.logs, "Arcade fixture build failed");
-	const output = (extension: string) => built.outputs.find(file => file.path.endsWith(extension))!.text();
-	const [script, style] = await Promise.all([output(".js"), output(".css")]);
-	const { chromium } = createRequire(resolve(import.meta.dir, "../../../spikes/flue-host/package.json"))("playwright");
-	const browser = await chromium.launch({ executablePath: process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE });
+		registerGameContentSource(() => (${JSON.stringify(lesson)}));
+		window.learnerRecord = () => keatingStorage.getQuestionChecks("serve");
+		function Chat() {
+			const [host, setHost] = useState(null), [open, setOpen] = useState(false);
+			return <div ref={setHost} style={{ position: "relative", height: "90vh" }}>
+				<button type="button" onClick={() => setOpen(true)}>Open the arcade</button>
+				{open && <Arcade lesson={[]} sessionId="chat-1" mode="calm" host={host} onDraft={() => {}} onRecess={() => {}} onClose={() => setOpen(false)} />}
+			</div>;
+		}
+		const router = createRouter({ routeTree: createRootRoute({ component: Chat }), history: createMemoryHistory() });
+		createRoot(document.querySelector("main")).render(<RouterProvider router={router} />);
+	`);
 	try {
-		const page = await browser.newPage();
-		const errors: string[] = [];
-		page.on("pageerror", (error: Error) => errors.push(error.message));
-		// An origin of its own, for storage. Nothing leaves the page.
-		await page.route("**/*", (route: { abort(): Promise<void> }) => route.abort());
-		await page.route("http://localhost/", (route: { fulfill(reply: object): Promise<void> }) => route.fulfill({ contentType: "text/html", body: "<!doctype html><main></main>" }));
-		await page.goto("http://localhost/");
-		await page.addStyleTag({ content: style });
-		await page.addScriptTag({ type: "module", content: script });
 		const focused = () => page.evaluate(() => document.activeElement?.textContent ?? "");
 
 		const opener = page.getByRole("button", { name: "Open the arcade" });
@@ -105,6 +83,6 @@ test("a lesson from another feature is played by keyboard, and what was missed r
 		expect(await focused()).toBe("Open the arcade");
 		expect(errors).toEqual([]);
 	} finally {
-		await browser.close();
+		await close();
 	}
 }, 60_000);
