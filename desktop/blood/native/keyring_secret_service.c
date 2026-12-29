@@ -139,6 +139,9 @@ int32_t kk_names(const uint8_t *kind, size_t kind_len, const uint8_t *owner, siz
 
 int32_t kk_keep(const uint8_t *kind, size_t kind_len, const uint8_t *owner, size_t owner_len, const uint8_t *name, size_t name_len,
 	const uint8_t *label, size_t label_len, const uint8_t *secret, size_t secret_len) {
+	// Storing in a closed keyring would make the system ask a person who may have said no already.
+	int32_t place = kk_open(0);
+	if (place != KK_DONE) return place;
 	Call call;
 	if (!begin(&call, kind, kind_len, owner, owner_len, name, name_len)) return end(&call, KK_MISSING);
 	char *shown = g_strndup((const char *)label, label_len);

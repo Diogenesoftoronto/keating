@@ -4,7 +4,7 @@ import { execFileSync } from "node:child_process";
 import { readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { test } from "node:test";
-import { dataFolder, inPage, leftBehind, photograph, start, startKeyring, tool, until } from "./support/app.mjs";
+import { dataFolder, inPage, leftBehind, pause, photograph, start, startKeyring, tool, until } from "./support/app.mjs";
 
 const folder = process.env.APP_FOLDER;
 const env = { KEATING_TEST_PAGE: "remote" };
@@ -60,10 +60,16 @@ test("with a locked keyring a key lasts until the app ends, and the page is told
 	await open();
 	const status = credentials("status()");
 	// The system asks for the password. This learner does not give it, and is not asked again.
-	const dialog = await until("the system's dialog", () => tool("search", "--onlyvisible", "--class", "gcr-prompter").split("\n")[0]);
+	const dialog = () => { try { return tool("search", "--onlyvisible", "--class", "gcr-prompter").split("\n")[0]; } catch { return ""; } };
+	await until("the system's dialog", dialog);
 	photograph("keyring-locked");
-	tool("windowfocus", "--sync", dialog);
-	tool("key", "Escape");
+	// It listens to keys a moment after it can be seen. One that comes too early leaves it stuck.
+	await until("the dialog to close", async () => {
+		await pause(700);
+		const open = dialog();
+		if (open) tool("windowfocus", open, "key", "Escape");
+		return !open;
+	});
 	assert.deepEqual(await status, { persistence: "session" });
 	assert.deepEqual(await credentials("keys()"), []);
 	await credentials('set("openai", "sk-only-for-now")');
