@@ -6,6 +6,7 @@ import { NOT_FINISHED, SPEAKING, THINKING, toolActivity, type Activity } from ".
 import { captureTuiDebugEvent } from "../../debug.js";
 import { sanitizeDiagnostic } from "../../view-model.js";
 import type { HostContext } from "../context.js";
+import { inBackground } from "../state.js";
 
 /** Most recent RPC events kept for the debug service. */
 export const RUNTIME_DEBUG_EVENT_LIMIT = 100;
@@ -83,7 +84,7 @@ export function attachRecoveryEvents(deps: RecoveryEventDeps): () => void {
       return;
     }
     if (candidate.type !== "agent_end") return;
-    void deps.sidebar.refreshSessions();
+    inBackground(state, deps.sidebar.refreshSessions());
     if (!terminalResponseError) {
       promptRecovery.completePending();
       return;

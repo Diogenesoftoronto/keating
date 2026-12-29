@@ -390,7 +390,8 @@ export function createTuiDialogs(deps: TuiDialogDeps): TuiDialogs {
           list.setSelectedIndex(at);
           place();
         } catch (error) {
-          fail(error);
+          // Whoever leaves in the meantime takes the dialog along.
+          if (!renderer.isDestroyed) fail(error);
         } finally {
           working = false;
         }

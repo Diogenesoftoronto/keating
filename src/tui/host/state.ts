@@ -120,6 +120,16 @@ export function countToday(state: HostState, now = new Date()): Celebration | nu
   return earned;
 }
 
+/**
+ * Start work that nobody waits for. The learner may leave before it is done;
+ * that it then finds the screen gone is no error.
+ */
+export function inBackground(state: Pick<HostState, "settled">, work: Promise<unknown>): void {
+  work.catch((error: unknown) => {
+    if (!state.settled) throw error;
+  });
+}
+
 /** Run the reducer, adopt its state, and hand back the verdict for the caller to apply. */
 export function dispatchInteraction(state: HostState, action: TuiInteractionAction): TuiInteractionResult {
   const result = tuiInteractionReducer(state.interaction, action);

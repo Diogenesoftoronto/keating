@@ -23,18 +23,18 @@ import {
   type PickerDeps,
 } from "./flows/pickers.js";
 import type { TuiHostCommand, TuiKey, TuiKeyContext, TuiLeaderOutcome } from "./interaction.js";
-import { dispatchInteraction } from "./state.js";
+import { dispatchInteraction, inBackground } from "./state.js";
 
 export type KeyboardDeps = CommandDeps & PickerDeps & OnboardingDeps & Pick<HostContext, "renderer" | "sidebar">;
 
 /** Run one host command from a shortcut, leader key or palette entry. */
 export function invokeHostCommand(deps: KeyboardDeps, command: TuiHostCommand): void {
-  if (command === "palette") void showCommandPalette(deps);
-  else if (command === "ui-actions") void showUiActions(deps);
-  else if (command === "transcript-search") void showTranscriptSearch(deps);
+  if (command === "palette") inBackground(deps.state, showCommandPalette(deps));
+  else if (command === "ui-actions") inBackground(deps.state, showUiActions(deps));
+  else if (command === "transcript-search") inBackground(deps.state, showTranscriptSearch(deps));
   else {
     const match = TUI_COMMANDS.find((candidate) => candidate.id === command);
-    if (match) void runCommandAndRefocus(deps, match);
+    if (match) inBackground(deps.state, runCommandAndRefocus(deps, match));
   }
 }
 
@@ -72,7 +72,7 @@ export function createEffectHandlers(deps: KeyboardDeps): TuiEffectHandlers {
     setStatus: (text) => { view.status.content = text; },
     applyFocus: view.applyFocusArea,
     toggleSidebar: () => sidebar.toggle(),
-    showFilePicker: () => { void showFileReferencePicker(deps); },
+    showFilePicker: () => inBackground(state, showFileReferencePicker(deps)),
     completeCommand: () => { view.composer.value = finishedCommand(deps) ?? view.composer.value; },
     beginLeader: () => {
       view.composer.value = "";
@@ -87,7 +87,7 @@ export function createEffectHandlers(deps: KeyboardDeps): TuiEffectHandlers {
     paintVimMode: view.paintVimMode,
     vimEdit: view.vimEdit,
     renderOnboarding: view.renderOnboarding,
-    finishOnboarding: (outcome) => { void finishOnboarding(deps, outcome); },
+    finishOnboarding: (outcome) => inBackground(state, finishOnboarding(deps, outcome)),
     moveHomeSelection: view.moveHomeSelection,
     chooseHomeSelection: view.chooseHomeSelection,
     invoke: (command) => invokeHostCommand(deps, command),

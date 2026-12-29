@@ -37,7 +37,7 @@ import { attachRecoveryEvents } from "./host/flows/recovery.js";
 import { createSidebarControl } from "./host/flows/sidebar.js";
 import { installKeyboard } from "./host/keyboard.js";
 import { pendingClient } from "./host/pending-client.js";
-import { createHostState, dispatchInteraction } from "./host/state.js";
+import { createHostState, dispatchInteraction, inBackground } from "./host/state.js";
 import { createTuiShell } from "./host/shell.js";
 import { createHostSurface } from "./host/surface.js";
 import { createTuiTheme } from "./host/theme.js";
@@ -208,10 +208,10 @@ export async function launchOpenTui(cwd: string, initialPrompt?: string, options
   view.refreshSidebarIdentity();
   view.refreshSidebarActivity();
   view.updateResponsiveLayout();
-  parts.home.onChoose = (action) => { void runHomeAction(context, action); };
-  parts.home.onStale = () => { void refreshHome(context); };
+  parts.home.onChoose = (action) => { inBackground(state, runHomeAction(context, action)); };
+  parts.home.onStale = () => { inBackground(state, refreshHome(context)); };
   parts.input.on(InputRenderableEvents.INPUT, () => updateComposerHint(context));
-  parts.input.on(InputRenderableEvents.ENTER, () => { void submit(context, parts.input.value); });
+  parts.input.on(InputRenderableEvents.ENTER, () => { inBackground(state, submit(context, parts.input.value)); });
   installKeyboard(context);
 
   // --- startup: the screen first, then the tutor -----------------------------
@@ -219,9 +219,9 @@ export async function launchOpenTui(cwd: string, initialPrompt?: string, options
   view.setFocusArea("composer");
   parts.home.stage.open();
   if (known) showHome(context, known);
-  else void home.then((reading) => showHome(context, reading));
-  void context.sidebar.refreshSessions();
-  if (initialPrompt?.trim()) void submit(context, initialPrompt);
+  else inBackground(state, home.then((reading) => showHome(context, reading)));
+  inBackground(state, context.sidebar.refreshSessions());
+  if (initialPrompt?.trim()) inBackground(state, submit(context, initialPrompt));
   let failure: unknown = null;
   try {
     await tutor.open(async () => {
@@ -230,8 +230,8 @@ export async function launchOpenTui(cwd: string, initialPrompt?: string, options
     });
     parts.home.stage.ready();
     view.updateHints();
-    void refreshKnownPiCommands(context);
-    void context.sidebar.refreshSessions();
+    inBackground(state, refreshKnownPiCommands(context));
+    inBackground(state, context.sidebar.refreshSessions());
     // The tour waits for the logo, and gives way to a learner who has already begun.
     await parts.home.stage.opened();
     if (view.untouched() && shouldShowTuiOnboarding(await loadTuiOnboardingState(cwd), { version: KEATING_VERSION, hasSavedSession: false })) {

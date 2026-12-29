@@ -79,6 +79,7 @@ export function tuiOnboardingPages(options: TuiOnboardingOptions = {}): readonly
         ["Ctrl+X", "stop a response"],
         ["Tab", "move to the transcript or panel"],
         ["Esc", "go back, or close a dialog"],
+        ["Ctrl+C", "leave; the session stays saved"],
       ],
     },
     {
