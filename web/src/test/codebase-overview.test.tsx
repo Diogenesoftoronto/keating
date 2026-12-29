@@ -1,6 +1,7 @@
+import { createMemoryHistory, createRootRoute, createRouter, RouterContextProvider } from "@tanstack/react-router";
 import { describe, expect, test } from "bun:test";
 import { renderToStaticMarkup } from "react-dom/server";
-import { stepStart, type CodebaseStory, type StoryPulse } from "../../../shared/codebase/index.js";
+import { stepStart, type CodebaseStory, type StoryPerson, type StoryPulse } from "../../../shared/codebase/index.js";
 import type { CourseStudy } from "../components/codebase/course/study";
 import { DeskProvider, type CodebaseDesk } from "../components/codebase/desk";
 import { Moment } from "../components/codebase/story/Moment";
@@ -15,7 +16,7 @@ import { placeIn } from "../keating/codebase/course-place";
 import { courseStanding, emptyCourse, withActivity } from "../keating/codebase/course-progress";
 import { emptyProgress } from "../keating/codebase/progress";
 import type { SavedCodebase } from "../keating/codebase/store";
-import { chapterAt, momentsIn, partsChanged, people, peopleIn, placeOf, questionIn, streamPath, streamsOf, streamWidth, ticksOf } from "../keating/codebase/story";
+import { chapterAt, momentsIn, partsChanged, people, peopleAround, peopleIn, placeOf, questionIn, streamPath, streamsOf, streamWidth, ticksOf } from "../keating/codebase/story";
 import { BANK, INDEX, SHA, TOUR } from "./fixtures/codebase";
 import { STORY, WHY } from "./fixtures/codebase-story";
 import { jotter } from "./fixtures/jotter";
@@ -132,6 +133,13 @@ describe("parts, people and questions", () => {
 		expect(peopleIn(atlas, STORY, "src/config/load.ts").map((person) => person.id)).toEqual(["wren"]);
 	});
 
+	test("whoever a repository names as looking after it is there, whether or not its record shows them at work", () => {
+		const keeper: StoryPerson = { ...STORY.people[0]!, id: "ada", name: "Ada Quill", handle: null, url: null, roles: ["maintains"], areas: [], since: null, latest: null };
+		const { around, earlier } = peopleAround({ ...STORY, people: [...STORY.people, keeper] });
+		expect(around).toContain(keeper);
+		expect(earlier).not.toContain(keeper);
+	});
+
 	test("a chapter is checked with a question about something written in it", () => {
 		const bank = { ...BANK, questions: [...BANK.questions, ...WHY] };
 		const of = (id: string, right = false) => questionIn(STORY, STORY.eras.find((era) => era.id === id)!, bank, () => right)?.id;
@@ -170,8 +178,9 @@ describe("the overview", () => {
 	const codebase = { key: "acme/serve", repo: INDEX.repo, description: null, files: 3, lines: 33, languages: ["typescript"], documents: { index: INDEX, tour: TOUR, questions: BANK } } as unknown as SavedCodebase;
 	const progress = emptyProgress("acme/serve", SHA, NOW);
 	const deskWith = (rest: Partial<CodebaseDesk> = {}) => ({ repo: INDEX.repo, navigator: createNavigator(INDEX), tour: TOUR, questions: BANK, progress, now: NOW, open: nothing, openModule: nothing, show: nothing, ask: nothing, review: nothing, ...rest }) as unknown as CodebaseDesk;
-	const page = (history: History, rest?: Partial<CodebaseDesk>, study?: CourseStudy) => renderToStaticMarkup(<DeskProvider value={deskWith({ ...(history.story ? { story: history.story } : {}), ...rest })}>
-		<OverviewPanes codebase={codebase} study={study} due={0} history={history} settle={nothing} /></DeskProvider>);
+	const router = createRouter({ routeTree: createRootRoute(), history: createMemoryHistory() });
+	const page = (history: History, rest?: Partial<CodebaseDesk>, study?: CourseStudy) => renderToStaticMarkup(<RouterContextProvider router={router}><DeskProvider value={deskWith({ ...(history.story ? { story: history.story } : {}), ...rest })}>
+		<OverviewPanes codebase={codebase} study={study} due={0} history={history} settle={nothing} /></DeskProvider></RouterContextProvider>);
 	const ready = page({ status: "ready", story: STORY });
 
 	test("the first thing to do from here is the course, and the button says where it leads", async () => {
@@ -207,6 +216,13 @@ describe("the overview", () => {
 		const empty: CodebaseStory = { ...STORY, people: [], threads: [], foundations: [], direction: { parts: [], wanted: [], planned: [] }, takingPart: { guide: null, conduct: null, decisions: null, owners: [], firstIssues: [] } };
 		const words = text(page({ status: "ready", story: empty }));
 		for (const title of ["Who makes it", "What is happening now", "What comes next", "What it rests on", "Joining in"]) expect(words).not.toContain(title);
+	});
+
+	test("a paper it rests on can be read here, and a standard only where it is published", () => {
+		const papers = page({ status: "ready", story: { ...STORY, foundations: [{ ...STORY.foundations[1]!, id: "arxiv:1706.03762", words: "" }, STORY.foundations[0]!] } });
+		expect([...papers.matchAll(/<a [^>]*href="([^"]*)"[^>]*>Read it with Keating<\/a>/g)].map(([, href]) => href)).toEqual(["/papers/arxiv/1706.03762"]);
+		// A reference that stands alone has no sentence around it.
+		expect(papers.match(/class="cs-around"/g)).toHaveLength(1);
 	});
 
 	test("every reason nobody wrote down is marked as a guess, and only those", () => {

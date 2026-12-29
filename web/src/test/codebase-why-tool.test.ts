@@ -131,7 +131,7 @@ test("on Radicle it speaks of patches, names them by the start of their ids, and
 	const answer = await ask({ path: FILE, commit: id(2) });
 	expect(answer).toContain('<quote says="The patch says"');
 	expect(answer).toContain("It is linked to patch 2f43a4a, with 0 comments: https://radicle.network/patch\nIt is linked to issue 9c1d2e3, with 0 comments:");
-	expect(await ask({ path: FILE, commit: id(1) })).toEndWith("No patch or issue is linked to it.");
+	expect(await ask({ path: FILE, commit: id(1) })).toEndWith("Keating found no patch or issue for it.");
 	expect(answer).not.toMatch(/pull request|#7 says/);
 });
 

@@ -5,7 +5,8 @@
  */
 import type { AgentMessage, ThinkingLevel } from "@earendil-works/pi-agent-core";
 import type { Model } from "@earendil-works/pi-ai";
-import type { SessionData, SessionMetadata } from "../../types/session";
+import { chatSubject } from "../../keating/chat-home";
+import type { ChatHome, SessionData, SessionMetadata } from "../../types/session";
 import { hasAutoTitleContext } from "../session-auto-title";
 import {
   sessionModelMetadata,
@@ -61,6 +62,7 @@ export function resolveSnapshotTitle(
 export function buildSessionSnapshotRecord({
   sessionId,
   documentId,
+  home,
   createdAt,
   now,
   model,
@@ -71,6 +73,7 @@ export function buildSessionSnapshotRecord({
 }: {
   sessionId: string;
   documentId?: string;
+  home?: ChatHome;
   createdAt: string;
   now: string;
   model: Model<any>;
@@ -80,10 +83,10 @@ export function buildSessionSnapshotRecord({
   ancestry: SessionAncestry | undefined;
 }): { data: SessionData; metadata: SessionMetadata } & SnapshotTitle {
   const { title, hasManualTitle, aiGeneratedTitle } = resolveSnapshotTitle(existing, messages);
-  const paper = existing?.documentId ?? documentId;
+  const subject = chatSubject({ documentId: existing?.documentId ?? documentId, home: existing?.home ?? home });
   const metadata: SessionMetadata = {
     id: sessionId,
-    ...(paper ? { documentId: paper } : {}),
+    ...subject,
     title,
     parentSessionId: ancestry ? ancestry.parentSessionId : existing?.parentSessionId ?? null,
     forkedAt: ancestry ? ancestry.forkedAt : existing?.forkedAt,
@@ -106,7 +109,7 @@ export function buildSessionSnapshotRecord({
   const data: SessionData = {
     nativeSession: existing?.nativeSession,
     id: sessionId,
-    ...(paper ? { documentId: paper } : {}),
+    ...subject,
     title,
     parentSessionId: ancestry ? ancestry.parentSessionId : existing?.parentSessionId ?? null,
     forkedAt: ancestry ? ancestry.forkedAt : existing?.forkedAt,

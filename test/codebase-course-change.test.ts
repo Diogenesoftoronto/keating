@@ -39,6 +39,18 @@ describe("a commit as a question", () => {
     expect([[one!, two!], [one!], [one!, two!, other], [other], []].map((paths) => gradeChange(question, paths))).toEqual([1, 0.5, 0.5, 0, 0]);
   });
 
+  test("does not describe a file by an export that has no name", async () => {
+    const { index: scripts } = await buildCodebaseIndex(createMemorySource({ name: "query", files: {
+      "package.json": `{ "name": "query", "main": "lib/index.js" }\n`,
+      "lib/index.js": `module.exports = { parse: require("./parse"), stringify: require("./stringify") };\n`,
+      "lib/parse.js": `function splitKeys(text) {\n  return text.split("&");\n}\n\nmodule.exports = function (text) {\n  return splitKeys(text);\n};\n`,
+      "lib/stringify.js": `module.exports = function (rows) {\n  return rows.join("&");\n};\n`,
+      "lib/formats.js": `function plusForSpace(text) {\n  return text.replace(/ /g, "+");\n}\n\nmodule.exports = { plusForSpace };\n`,
+    } }));
+    const about = Object.fromEntries(courseChange(scripts, commit("Keep empty keys apart", [touch("lib/parse.js")]))!.files.map((file) => [file.path, file.about]));
+    expect([about["lib/parse.js"], about["lib/stringify.js"]]).toEqual(["Defines `splitKeys`.", ""]);
+  });
+
   test("is left alone when guessing would be pointless or hopeless", () => {
     const small = [touch("src/search/rank.ts")];
     expect(courseChange(index, commit("Rank newer notes first", small))).not.toBeNull();
