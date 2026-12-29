@@ -25,6 +25,7 @@ function fixture(failAt?: string) {
       clearComposerDrafts: async () => step("drafts"),
       clearComposerAttachmentFiles: async () => step("files"),
       clearLearnerContext: async () => step("context"),
+      clearSavedMemories: async () => step("memories"),
     },
   };
 }
@@ -40,7 +41,7 @@ describe("learning-data clear recovery", () => {
   test("clears every store and removes the intent last", async () => {
     const state = fixture();
     expect(await resumePendingLearningDataClear(state.records, state.dependencies)).toEqual(intent);
-    expect(state.calls).toEqual(["state", "drafts", "files", "context", "repository", "complete:clear-1"]);
+    expect(state.calls).toEqual(["state", "drafts", "files", "context", "memories", "repository", "complete:clear-1"]);
     expect(await state.records.pendingClear()).toBeNull();
   });
 

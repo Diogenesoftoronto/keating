@@ -68,8 +68,19 @@ export interface MobileMemoryStorage {
 const empty = (): MobileMemoryRecord => ({ revision: 0, bank: [], reviews: [] });
 function parseRecord(raw: string | null): MobileMemoryRecord {
   if (raw === null) return empty();
+const BANK_KEY = "keating:proxy-memory:v1:";
   if (raw.length > 2_000_000 || new TextEncoder().encode(raw).byteLength > 2_000_000) throw new Error("memory_bank_invalid");
   const value: unknown = JSON.parse(raw);
+/** Every account's saved memories on this device. Waits for a commit that already started. */
+export function clearMobileMemoryBanks(storage?: { getAllKeys(): Promise<readonly string[]>; multiRemove(keys: readonly string[]): Promise<void> }): Promise<void> {
+  const work = storageQueue.catch(() => {}).then(async () => {
+    const target = storage ?? (await import("@react-native-async-storage/async-storage")).default;
+    const keys = (await target.getAllKeys()).filter(key => key.startsWith(BANK_KEY));
+    if (keys.length) await target.multiRemove(keys);
+  });
+  storageQueue = work;
+  return work;
+}
   if (!object(value) || !Number.isSafeInteger(value.revision) || (value.revision as number) < 0 || !Array.isArray(value.bank)
     || !Array.isArray(value.reviews) || value.reviews.length > 8 || value.reviews.some(review => !object(review)
       || typeof review.needleModel !== "string" || !review.needleModel || review.needleModel.length > 512
@@ -82,7 +93,7 @@ let storageQueue: Promise<unknown> = Promise.resolve();
 export function createAsyncStorageMobileMemoryStore(storage: MobileMemoryStorage, hash: Digest = digest): MobileMemoryStore {
   const key = async (scope: string) => {
     if (typeof scope !== "string" || !scope.trim() || scope.length > 1024) throw new Error("memory_scope_invalid");
-    return `keating:proxy-memory:v1:${await hash(scope)}`;
+    return `${BANK_KEY}${await hash(scope)}`;
   };
   return {
     async read(scope) { return parseRecord(await storage.getItem(await key(scope))); },

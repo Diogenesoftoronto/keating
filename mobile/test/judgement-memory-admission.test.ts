@@ -1,7 +1,7 @@
 import { expect, test } from "bun:test";
 import { createHash } from "node:crypto";
 import { memoryAdmissionQuestions, questionDigest, thresholdKey, type JudgementCaller, type NeedleSearchResult } from "@keating/learner-contracts";
-import { createAsyncStorageMobileMemoryStore, createMobileMemoryAdmission, mobileMemoryCandidates } from "../src/lib/judgement/memory-admission";
+import { clearMobileMemoryBanks, createAsyncStorageMobileMemoryStore, createMobileMemoryAdmission, mobileMemoryCandidates } from "../src/lib/judgement/memory-admission";
 import { mobileNeedleSources } from "../src/lib/needle-retrieval";
 import type { ChatSession } from "../src/lib/types";
 import type { MobileJudgementRuntime } from "../src/lib/judgement/runtime";
@@ -60,6 +60,14 @@ test("mid-sentence shortlist boundaries never become fabricated standalone memor
   sessions[0].messages[0].content = "Someone else says I enjoy astronomy."; f.replace(sessions);
   const result = f.result(); result.matches[0].source.start = 18; result.matches[0].source.text = sessions[0].messages[0].content.slice(18);
   expect(await mobileMemoryCandidates(result, sessions, hash)).toEqual([]); f.controller.dispose();
+});
+
+test("clearing learning data removes the memories of every account and nothing else", async () => {
+  const f = fixture(); await f.review(); f.setScope("account-b"); await f.review();
+  expect(f.items.size).toBe(2); f.items.set("keating.mobile.other", "keep");
+  await clearMobileMemoryBanks({ getAllKeys: async () => [...f.items.keys()], multiRemove: async keys => { for (const key of keys) f.items.delete(key); } });
+  expect([...f.items.keys()]).toEqual(["keating.mobile.other"]);
+  expect((await f.store.read("account-a")).bank).toEqual([]); f.controller.dispose();
 });
 
 test("durable bank is account scoped, retains raw receipts, and reloads source before prompting", async () => {

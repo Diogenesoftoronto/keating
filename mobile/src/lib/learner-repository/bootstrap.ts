@@ -1,6 +1,7 @@
 import { CryptoDigestAlgorithm, digestStringAsync } from "expo-crypto";
 import { clearAllComposerDrafts } from "../composer-draft-storage";
 import { clearComposerAttachmentFiles } from "../composer-attachments";
+import { clearMobileMemoryBanks } from "../judgement/memory-admission";
 import { saveLearnerContext } from "../learner-context-storage";
 import { clearPersistedState, loadPersistedStateSource } from "../storage";
 import { learningDataClearDependencies } from "./learning-data-clear";
@@ -29,6 +30,7 @@ export async function bootstrapLearnerRepository(): Promise<BootstrappedLearnerR
       clearComposerDrafts: clearAllComposerDrafts,
       clearComposerAttachmentFiles,
       clearLearnerContext: () => saveLearnerContext(""),
+      clearSavedMemories: clearMobileMemoryBanks,
     }));
     if (recoveredClear) return { repository, migration: null, recoveredClear: true };
     const existing = await repository.migrations.get(LEGACY_ASYNC_STORAGE_MIGRATION_ID);
