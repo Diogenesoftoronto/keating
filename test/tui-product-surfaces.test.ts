@@ -13,7 +13,7 @@ import {
   previewTuiArtifact,
   trashTuiArtifact,
 } from "../src/tui/library.js";
-import { loadTuiReviewDashboard, rateTuiReviewCard } from "../src/tui/review.js";
+import { loadTuiReviewDashboard, rateTuiReviewCard, topicsWithoutCards } from "../src/tui/review.js";
 import { tuiRuntimeSettings, tuiSettingsMarkdown } from "../src/tui/settings.js";
 import { OPEN_TUI_TOOL_POLICY } from "../src/runtime/tool-policy.js";
 
@@ -74,6 +74,18 @@ describe("OpenTUI Review", () => {
     expect(outcome.next.dueAt).toBe("2026-08-12T12:00:00.000Z");
     const reloaded = await loadTuiReviewDashboard(cwd, now);
     expect(reloaded.dueCards.some((card) => card.key === reviewed.key)).toBe(false);
+  });
+
+  test("a fading topic with cards of its own is left to their schedule", async () => {
+    const cwd = await temporaryProject("tui-review-fading");
+    await flashcardsTopicArtifact(cwd, "derivative");
+    const learner = await loadLearnerState(learnerStatePath(cwd));
+    for (const topic of ["derivative", "entropy"]) recordTopicCoverage(learner, resolveTopic(topic), 0.45);
+    for (const topic of learner.coveredTopics) topic.lastSeen = "2026-07-01T00:00:00.000Z";
+    await saveLearnerState(learnerStatePath(cwd), learner);
+    const dashboard = await loadTuiReviewDashboard(cwd, "2026-08-11T12:00:00.000Z");
+    expect(dashboard.dueTopics.map((topic) => topic.slug).sort()).toEqual(["derivative", "entropy"]);
+    expect(topicsWithoutCards(dashboard).map((topic) => topic.slug)).toEqual(["entropy"]);
   });
 
   test("surfaces a corrupt schedule without overwriting it", async () => {

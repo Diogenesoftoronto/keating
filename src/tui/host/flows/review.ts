@@ -5,7 +5,7 @@
 import { flashcardsTopicArtifact } from "../../../core/project.js";
 import { roundCelebration } from "../../celebration.js";
 import { type SrsRating, formatDueIn } from "../../learner-contracts.js";
-import { REVIEW_RATINGS, type TuiReviewCard, type TuiReviewDashboard, loadTuiReviewDashboard, rateTuiReviewCard, ratingRows, reviewCardOption, reviewCardRow } from "../../review.js";
+import { REVIEW_RATINGS, type TuiReviewCard, type TuiReviewDashboard, loadTuiReviewDashboard, rateTuiReviewCard, ratingRows, reviewCardOption, reviewCardRow, topicsWithoutCards } from "../../review.js";
 import { sanitizeDiagnostic } from "../../view-model.js";
 import type { HostContext } from "../context.js";
 import { busySurfaceNotice, chooseFrom, restoreIdleStatus } from "./common.js";
@@ -99,7 +99,8 @@ export async function showReview(deps: ReviewDeps): Promise<void> {
     const now = new Date().toISOString();
     const dashboard = await loadTuiReviewDashboard(deps.cwd, now);
     if (dashboard.dueCards.length > 0) return await reviewDueCards(deps, dashboard.dueCards, now);
-    if (dashboard.dueTopics.length > 0) return await reviewFadingTopic(deps, dashboard.dueTopics);
+    const fading = topicsWithoutCards(dashboard);
+    if (fading.length > 0) return await reviewFadingTopic(deps, fading);
     const [next] = dashboard.cards;
     appendEntry({
       id: `review-empty-${Date.now()}`,

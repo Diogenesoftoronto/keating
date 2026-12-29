@@ -146,6 +146,12 @@ export async function loadTuiReviewDashboard(cwd: string, now = new Date().toISO
   };
 }
 
+/** Fading topics to make cards for. One that has cards comes back when they are due, whatever the estimate says. */
+export function topicsWithoutCards({ cards, dueTopics: fading }: Pick<TuiReviewDashboard, "cards" | "dueTopics">): TuiReviewDashboard["dueTopics"] {
+  const decks = new Set(cards.map((card) => card.deckId));
+  return fading.filter((topic) => !decks.has(topic.slug));
+}
+
 export function reviewCardOption(card: TuiReviewCard, index: number, now: string): string {
   return `${index + 1}. ${card.front} · ${card.topic} · ${formatDueIn(card.srs.dueAt, now)}`;
 }

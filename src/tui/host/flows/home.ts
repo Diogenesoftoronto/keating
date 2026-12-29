@@ -7,7 +7,7 @@ import { loadLearnerState } from "../../../core/learner-state.js";
 import { learnerStatePath } from "../../../core/paths.js";
 import { listLocalTuiCourses } from "../../courses.js";
 import { dayKey, type HomeAction } from "../../home.js";
-import { loadTuiReviewDashboard } from "../../review.js";
+import { loadTuiReviewDashboard, topicsWithoutCards } from "../../review.js";
 import { tuiSessionItems, type TuiSessionInfo } from "../../session-browser.js";
 import { TUI_COMMANDS } from "../../view-model.js";
 import type { HostContext } from "../context.js";
@@ -37,9 +37,11 @@ export async function refreshHome(deps: HomeFactsDeps, now = new Date()): Promis
         .filter((session) => !session.active && session.messageCount > 0)
         .map(({ path, title, modified }) => ({ path, title, modified })),
     })),
-    loadTuiReviewDashboard(cwd, now.toISOString()).then(({ dueCards, dueTopics }) => view.learnHome({
-      dueCards: dueCards.length,
-      dueTopics: dueCards.length > 0 ? [...new Set(dueCards.map((card) => card.topic))] : dueTopics.map((topic) => topic.title),
+    loadTuiReviewDashboard(cwd, now.toISOString()).then((dashboard) => view.learnHome({
+      dueCards: dashboard.dueCards.length,
+      dueTopics: dashboard.dueCards.length > 0
+        ? [...new Set(dashboard.dueCards.map((card) => card.topic))]
+        : topicsWithoutCards(dashboard).map((topic) => topic.title),
     })),
     listLocalTuiCourses(cwd).then((courses) => view.learnHome({ courses: courses.map((course) => course.title) })),
     Promise.allSettled([sessions, learner]).then(([saved, known]) => {

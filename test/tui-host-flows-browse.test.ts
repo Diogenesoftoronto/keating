@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, test } from "bun:test";
 import { mkdir, utimes, writeFile } from "node:fs/promises";
 import { join } from "node:path";
-import { flashcardsDir, plansDir } from "../src/core/paths.js";
+import { flashcardsDir, learnerStatePath, plansDir } from "../src/core/paths.js";
 import { showCourses } from "../src/tui/host/flows/courses.js";
 import { showLibrary } from "../src/tui/host/flows/library.js";
 import { showReview } from "../src/tui/host/flows/review.js";
@@ -185,6 +185,20 @@ describe("showReview", () => {
     expect(harness.entryTitles()).toEqual(["Review recorded"]);
     // Part of the queue is not a round, however well it went.
     expect(harness.parts.celebration.playing).toBe(false);
+  });
+
+  test("once a topic's cards are done it is not offered again as fading", async () => {
+    harness = await createFlowHarness();
+    await deck(harness.cwd, ["What is ATP?", "The cell's energy currency."]);
+    await mkdir(join(learnerStatePath(harness.cwd), ".."), { recursive: true });
+    await writeFile(learnerStatePath(harness.cwd), JSON.stringify({ coveredTopics: [
+      { slug: "bio", domain: "science", lastSeen: "2026-01-01T00:00:00.000Z", masteryEstimate: 0.4, sessionCount: 1 },
+    ] }));
+    harness.script(choose("What is ATP?"), "Reveal answer", choose("Good"));
+    await showReview(harness.ctx);
+    await showReview(harness.ctx);
+    expect(harness.entryTitles()).toEqual(["Review recorded", "Nothing due"]);
+    expect(harness.entries()[1]!.body).toMatch(/^The next of 1 card comes back in /);
   });
 
   test("a round that came back is worth a moment on the composer's frame", async () => {
