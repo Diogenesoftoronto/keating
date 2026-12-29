@@ -177,6 +177,7 @@ const bank = shape({
   questions: list(shape({
     id: isId, kind: oneOf(QUESTION_KINDS), difficulty: oneOf(QUESTION_DIFFICULTIES), question: payload, citations: list(citation, 12), stopId: nullable(isId), module: isDirectory,
   }, {
+    stepId: isId,
     quotes: list(shape({ text: words(400), title: text(300), url: nullable(isWebAddress), date: nullable(isTimestamp) }), 4, 1),
     code: shape({ path: isPath, startLine: line, language: nullable(isLanguage), text: verbatim(MAX_EXCERPT_TEXT) }),
     mutation: shape({ operator: oneOf(MUTATION_OPERATORS), line, original: verbatim(2000), mutated: verbatim(2000) }),

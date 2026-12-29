@@ -9,9 +9,9 @@
  * repository on GitHub, Tangled or Radicle and `createMemorySource` for text at
  * hand, `buildCodebaseIndex`, `analyseFile` for one file's full outline,
  * citations and quotes (`citeLines`, `checkCitation`, `verifyQuote`),
- * `buildTour`, `buildQuestions`, `searchCodebase`, `diffIndexes` and
- * `buildChangeWalkthrough` for two commits, the gallery catalogue, the shape of a
- * repository's story (`story-types.ts`: its people, reasons and direction), the
+ * `buildTour`, `buildQuestions`, `searchCodebase`, `diffIndexes`,
+ * `buildChangeWalkthrough` and `buildChangeQuestions` for two commits, the gallery
+ * catalogue, the shape of a repository's story (`story-types.ts`: its people, reasons and direction), the
  * story itself (`buildStory`, from the `RepositoryHistory` that a reader brings
  * back: `createHistoryReader` for a forge, `storyDocuments` for its documents;
  * `createGitLogParser` reads git's own log, and `reasonsBehind` says why a single
@@ -22,10 +22,6 @@
  * repository as nested levels of boxes (`buildAtlas`, `atlasPlate`) and where each
  * one is drawn (`layoutPlate`), and the course: units, lessons, activities and
  * checkpoints (`buildCourse`).
- *
- * Landing on this branch, with this signature:
- *
- *   buildChangeQuestions(older: ChangeSide | undefined, newer: ChangeSide, walkthrough: ChangeWalkthrough, options?: { seed?; count? }): QuestionBank
  */
 export * from "./types.js";
 export * from "./story-types.js";
@@ -41,6 +37,7 @@ export { reasonsBehind, type Behind, type Note, type Reasoning } from "./story/r
 export { createSources, type SourceOptions, type Sources } from "./story/sources.js";
 export { analyseFile, type FileOutline } from "./analyse/index.js";
 export { buildCodebaseIndex, type BuildIndexOptions, type BuiltIndex } from "./build.js";
+export { buildChangeQuestions, type BuildChangeQuestionsOptions } from "./change-questions.js";
 export { buildChangeWalkthrough, type BuildChangeOptions, type ChangeSide } from "./changes.js";
 export { checkCitation, citeLines, verifyQuote, type CitationCheck, type CitationProblem } from "./cite.js";
 export {

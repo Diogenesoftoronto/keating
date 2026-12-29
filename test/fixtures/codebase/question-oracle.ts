@@ -6,11 +6,21 @@ import type { CodebaseIndex, CodebaseQuestion, FileTexts, IndexedSymbol } from "
 
 interface Named { path: string; symbol: IndexedSymbol }
 
-const spans = (text: string) => [...text.matchAll(/`([^`]+)`/g)].map((match) => match[1]!);
+export const spans = (text: string) => [...text.matchAll(/`([^`]+)`/g)].map((match) => match[1]!);
 const bare = (label: string) => label.replace(/`/g, "").split(/\.|::|#/).pop()!;
 /** Every place where a name stands as a whole word. */
 const places = (text: string, name: string) => [...text.matchAll(new RegExp(`(?<![\\w$])${name.replace(/[$!?.*+()[\]{}|\\^]/g, "\\$&")}(?![\\w$])`, "g"))].map((match) => match.index);
-const says = (text: string, name: string) => places(text, name).length > 0;
+export const says = (text: string, name: string) => places(text, name).length > 0;
+
+/** What is wrong with the words of a question, whatever it asks. */
+export function writingFaults({ id, question }: CodebaseQuestion): string[] {
+  const { prompt, explanation = "", hint = "-", choices = [] } = question;
+  const faults = ([["prompt", prompt], ["explanation", explanation], ["hint", hint], ...choices.map(({ label }) => ["choice", label] as const)] as const).flatMap(([what, text]) => {
+    const prose = text.replace(/`[^`]*`/g, "x").replace(/“[^”]*”/g, "y");
+    return text.trim() !== "" && text.split("`").length % 2 === 1 && !/ {2}|\n| ,|(?<!\.)\.\.(?!\.)/.test(prose) && (what === "choice" || !/undefined|null|\[object|NaN/.test(prose)) ? [] : [`${id}: ${what} is badly written: ${text} | ${prompt}`];
+  });
+  return new Set(choices.map(({ label }) => label)).size === choices.length ? faults : [...faults, `${id}: two choices are the same | ${prompt}`];
+}
 
 function* permutations<T>(items: readonly T[]): Generator<T[]> {
   if (items.length < 2) { yield [...items]; return; }
@@ -37,18 +47,12 @@ export function createOracle(index: CodebaseIndex, files: FileTexts): (question:
 
   return (entry) => {
     const { question, citations, code, mutation, kind, id } = entry;
-    const { prompt, explanation = "", choices = [], correctAnswer, correctAnswers = [] } = question;
+    const { prompt, choices = [], correctAnswer, correctAnswers = [] } = question;
     const form = id.replace(`${kind}-`, "").replace(/-[0-9a-f]+$/, "");
     const right = choices.filter((choice) => question.kind === "multi_select" ? correctAnswers.includes(choice.id) : choice.id === correctAnswer).map(({ label }) => label);
     const wrong = choices.map(({ label }) => label).filter((label) => !right.includes(label));
-    const found: string[] = [];
+    const found = writingFaults(entry);
     const must = (isSo: boolean, what: string) => { if (!isSo) found.push(`${id}: ${what} | ${prompt}`); };
-
-    for (const [what, text] of [["prompt", prompt], ["explanation", explanation], ["hint", question.hint ?? "-"], ...choices.map(({ label }) => ["choice", label] as const)] as const) {
-      const prose = text.replace(/`[^`]*`/g, "x");
-      must(text.trim() !== "" && text.split("`").length % 2 === 1 && !/ {2}|\n| ,|(?<!\.)\.\.(?!\.)/.test(prose) && (what === "choice" || !/undefined|null|\[object|NaN/.test(prose)), `${what} is badly written: ${text}`);
-    }
-    must(new Set(choices.map(({ label }) => label)).size === choices.length, "two choices are the same");
     for (const cited of citations) { const check = checkCitation(index, cited, files.get(cited.path)); must(check.ok && check.excerptChecked, `the citation of ${cited.path} does not hold`); }
     const [first, second] = spans(prompt);
 
