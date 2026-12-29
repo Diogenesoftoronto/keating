@@ -218,10 +218,10 @@ describe("pitch, place and level", () => {
 		expect(await rate(12)).toBeCloseTo(2, 5);
 		expect(await rate(40)).toBeCloseTo(2 ** (19 / 12), 5);
 	});
-	test("the noise under a note stays where it is", async () => {
+	test("the noise under a note stays where it is, and the note lands on the nearest one in key", async () => {
 		const [chalk, first] = await heard("arcade.correct", { pitch: 4 });
 		expect(chalk.playbackRate.value).toBeCloseTo(1, 5);
-		expect(first.playbackRate.value).toBeCloseTo(2 ** (11 / 12), 5);
+		expect(first.playbackRate.value).toBeCloseTo(2, 5);
 	});
 	test("intensity scales the cue and silence plays nothing", async () => {
 		const full = (await heard("arcade.combo", {}))[0].loudness;

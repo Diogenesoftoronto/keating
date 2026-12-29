@@ -3,7 +3,7 @@
  * category's recordings when the first of its cues plays, and decides what a cue may do to the others: a cooldown, a limit
  * on voices, and a short duck for the sounds that matter less. Everything leaves through one limiter.
  */
-import { type Cue, type CueId, type RecordingName, recordingsOf, resolveCue, type SoundLayer, takesOf } from "./catalogue";
+import { type Cue, type CueId, type RecordingName, recordingsOf, resolveCue, type SoundLayer, takesOf, transpose } from "./catalogue";
 import type { SoundCueOptions } from "./cue";
 import { makeNoise, RECIPES } from "./recipes";
 import { categoryGain, masterGain, SOUND_CATEGORIES, type SoundCategory, type SoundSettings } from "./settings";
@@ -190,12 +190,12 @@ export function createSoundPlayer(host: SoundHost, initial: SoundSettings): Soun
 
 	/** Connects one layer and returns when it ends. */
 	function sound(layer: SoundLayer, start: number, shift: number, into: AudioNode): number {
-		const { context, noise } = rig!, at = start + (layer.at ?? 0), semitones = (layer.note ?? 0) + shift;
+		const { context, noise } = rig!, at = start + (layer.at ?? 0), semitones = layer.note === undefined ? shift : transpose(layer.note, shift);
 		const out = context.createGain();
 		out.gain.value = decibels(layer.gain ?? 0);
 		out.connect(into);
 		if ("recipe" in layer.source) {
-			return RECIPES[layer.source.recipe]({ context, out, at, ratio: ratioOf(semitones), toRatio: ratioOf(semitones + (layer.to ?? layer.note ?? 0) - (layer.note ?? 0)), noise });
+			return RECIPES[layer.source.recipe]({ context, out, at, ratio: ratioOf(semitones), toRatio: ratioOf(layer.to === undefined ? semitones : transpose(layer.to, shift)), noise });
 		}
 		const { buffer, onset } = pick(layer.source.file), source = context.createBufferSource();
 		source.buffer = buffer;
@@ -223,7 +223,7 @@ export function createSoundPlayer(host: SoundHost, initial: SoundSettings): Soun
 		last.connect(buses[cue.category].level);
 
 		const at = context.currentTime + 0.005, shift = reach(cue, pitch), hasNotes = cue.layers.some((layer) => layer.note !== undefined);
-		// A note is played exactly. A noise drifts, and only follows the pitch asked for when there is no note to carry it.
+		// A note is played in tune. A noise drifts, and only follows the pitch asked for when there is no note to carry it.
 		const until = Math.max(...cue.layers.map((layer) => sound(layer, at, layer.note !== undefined ? shift : (hasNotes ? 0 : shift) + spread(0.5), out)));
 		voices.push({ id, out, last, until });
 		makeWay(cue.category, at, until);

@@ -2,7 +2,7 @@ import { describe, expect, test } from "bun:test";
 import { createHash } from "node:crypto";
 import { readdirSync, readFileSync } from "node:fs";
 import { resolve } from "node:path";
-import { type Cue, CUES, RECORDINGS, type RecordingName, recordingsOf, resolveCue, takesOf } from "../keating/sound/catalogue";
+import { type Cue, CUES, RECORDINGS, type RecordingName, recordingsOf, resolveCue, takesOf, transpose } from "../keating/sound/catalogue";
 import { answerCue, gradeCue } from "../keating/sound/cue-ids";
 import { SOUND_CATEGORIES } from "../keating/sound/settings";
 import manifest from "../../public/sounds/manifest.json";
@@ -54,6 +54,14 @@ describe("cues", () => {
 			if (!house.has(((note % 12) + 12) % 12)) offKey.push(`${id} ${note}`);
 		}
 		expect(offKey).toEqual(["chat.error -7", "quiz.wrong -7", "arcade.wrong -7"]);
+	});
+	test("a run raised by one semitone at a time climbs the key and never leaves it", () => {
+		expect(Array.from({ length: 13 }, (_, pitch) => transpose(0, pitch))).toEqual([0, 2, 2, 4, 4, 4, 7, 7, 9, 9, 9, 12, 12]);
+		expect([0, 2, 4, 7, 9, 12].map((pitch) => transpose(-12, pitch))).toEqual([-12, -10, -8, -5, -3, 0]);
+	});
+	test("the falling step keeps its shape until it is moved, and D is never pulled into the key", () => {
+		expect([-5, -7].map((note) => transpose(note, 0))).toEqual([-5, -7]);
+		expect(transpose(-7, 1)).toBe(-6);
 	});
 	test("nothing but music lasts longer than a moment", () => {
 		for (const [id, { category, layers }] of cues) {

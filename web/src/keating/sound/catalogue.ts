@@ -124,6 +124,24 @@ export const CUES = {
 } satisfies Record<string, Cue>;
 export type CueId = keyof typeof CUES;
 
+/** The key every note is in, as semitones above any A. */
+const KEY = [0, 2, 4, 7, 9];
+const inKey = (note: number): boolean => KEY.includes(((note % 12) + 12) % 12);
+
+/**
+ * Moves a note by some semitones and on to the nearest note of the key, the upper one of two. A game that raises its pitch
+ * by one for every right answer in a row then climbs a scale instead of drifting away from every other sound. The step that
+ * says "not quite" is outside the key on purpose, so it moves exactly.
+ */
+export function transpose(note: number, semitones: number): number {
+	const moved = note + semitones;
+	if (!semitones || !inKey(note)) return moved;
+	for (let away = 0; ; away++) {
+		if (inKey(Math.round(moved) + away)) return Math.round(moved) + away;
+		if (inKey(Math.round(moved) - away)) return Math.round(moved) - away;
+	}
+}
+
 const has = (id: string): id is CueId => Object.hasOwn(CUES, id);
 
 /** Other words surfaces use for an event the catalogue already names. */
