@@ -1,5 +1,6 @@
 import { RenderableEvents, type CliRenderer } from "@opentui/core";
 import { defineStories, story } from "textbook-sh";
+import { createScrollBox } from "../src/tui/host/scroll-box.js";
 import { markdownSyntaxStyle } from "../src/tui/host/theme.js";
 import { SacredTranscriptRenderable } from "../src/tui/sacred-transcript.js";
 import type { TerminalEnvironment } from "../src/tui/terminal-profile.js";
@@ -18,10 +19,13 @@ function transcript(renderer: CliRenderer, entries: readonly TranscriptEntry[], 
 } = {}) {
   const stage = new StoryStage(renderer, "transcript", options.env);
   const syntaxStyle = markdownSyntaxStyle(stage.theme);
-  stage.add(new SacredTranscriptRenderable(renderer, {
+  // As in the application, a page taller than its pane scrolls; it is never squeezed into it.
+  const scroll = createScrollBox(renderer, stage.theme, { id: "textbook-transcript-scroll", flexGrow: 1 });
+  scroll.add(new SacredTranscriptRenderable(renderer, {
     entries, streaming: options.streaming, theme: stage.theme, syntaxStyle,
     width: Math.max(20, Math.min(options.width ?? 88, renderer.width)),
   }));
+  stage.add(scroll);
   stage.once(RenderableEvents.DESTROYED, () => syntaxStyle.destroy());
   return stage;
 }
