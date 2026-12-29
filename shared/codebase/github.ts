@@ -260,7 +260,7 @@ export function createGitHubSource(target: GitHubTarget, options: GitHubSourceOp
     },
 
     async listCommits(limit, signal) {
-      const { sha, subpath } = await pinned(signal);
+      const { sha, subpath } = isSha(wantedRef) ? { sha: wantedRef, subpath: wantedSubpath } : await pinned(signal);
       const count = Math.min(100, Math.max(1, Math.floor(limit)));
       const listed = await apiJson(`/commits?sha=${sha}&per_page=${count}${subpath ? `&path=${encodeURIComponent(subpath)}` : ""}`, "ref", signal);
       if (!Array.isArray(listed)) throw invalidResponse("the commit list");

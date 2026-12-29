@@ -14,6 +14,26 @@ export interface FetchResponse {
 /** The part of `fetch` a source uses. Any runtime's own `fetch` fits. */
 export type FetchLike = (url: string, init?: { headers?: Record<string, string>; signal?: AbortSignal }) => Promise<FetchResponse>;
 
+/**
+ * A `fetch` that asks for the same thing once. Reading both sides of a change
+ * opens one repository three times, and each time would ask whose it is. What a
+ * server says about a repository is kept, its files are not, and nobody notices
+ * when a branch moves: make one for a piece of work, and drop it afterwards.
+ */
+export function askOnce<R extends FetchResponse & { clone(): FetchResponse }>(send: (...request: Parameters<FetchLike>) => Promise<R>): typeof send {
+  const answers = new Map<string, R>();
+  // Runtimes disagree about the type of a clone, but it is always what it was made from.
+  const copy = (answer: R) => answer.clone() as R;
+  return async (url, init) => {
+    const question = JSON.stringify([url, init?.headers]);
+    const held = answers.get(question);
+    if (held) return copy(held);
+    const answer = await send(url, init);
+    if (answer.ok && answer.headers.get("content-type")?.startsWith("application/json")) answers.set(question, copy(answer));
+    return answer;
+  };
+}
+
 export type Json = Record<string, unknown>;
 
 export function isObject(value: unknown): value is Json {

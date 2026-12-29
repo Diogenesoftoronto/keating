@@ -43,10 +43,11 @@ describe("Radicle source", () => {
     expect(asked).toEqual([api(OAK), api(OAK, `/commits?parent=${SHA}&perPage=1&page=0`), raw(OAK, archive)]);
   });
 
-  test("one file of a commit that was opened before costs one request", async () => {
+  test("one file of a commit that was opened before costs one request, and so does its history", async () => {
     const { source, asked } = open({}, { ref: SHA });
     expect(await source.readText("LICENSE-MIT")).toContain("Permission is hereby granted");
-    expect(asked).toEqual([raw(OAK, `${SHA}/LICENSE-MIT`)]);
+    expect(await source.listCommits!(5)).toHaveLength(5);
+    expect(asked).toEqual([raw(OAK, `${SHA}/LICENSE-MIT`), api(OAK, `/commits?parent=${SHA}&perPage=5&page=0`)]);
   });
 
   test("lists recent commits, newest first", async () => {

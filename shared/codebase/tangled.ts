@@ -265,6 +265,7 @@ export function createTangledSource(target: TangledTarget, options: TangledSourc
 
   return createArchiveSource({
     sha: commitId(wantedRef),
+    subpath: wantedSubpath,
     async describe(signal) {
       const [{ id, owner: account, name, defaultBranch, description, homepage }, pinned] = await Promise.all([found(signal), pin(signal)]).catch(async (error: unknown) => {
         // Both fail when the repository is missing; that is the more useful thing to say.

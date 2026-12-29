@@ -492,6 +492,8 @@ const browserHistory = createBrowserHistory();
 const router = createRouter({
   routeTree,
   history: browserHistory,
+  // A repository on Radicle goes by its id, `rad:z…`, and its address should read like one.
+  pathParamsAllowedCharacters: [":"],
   defaultPendingComponent: RouteLoadingScreen,
   defaultNotFoundComponent: () => <RouteNotFoundScreen />,
   defaultErrorComponent: RouteFailure,
