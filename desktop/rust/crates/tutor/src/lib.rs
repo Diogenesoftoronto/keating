@@ -6,10 +6,19 @@
 //! library behind the web app, and is held to exchanges recorded from it.
 
 pub mod answer;
+pub mod answers;
 pub mod ask;
+mod clock;
+pub mod conversation;
+#[cfg(feature = "fake")]
+pub mod fake;
 mod hash;
 pub mod history;
 mod json;
+mod names;
+pub mod network;
 pub mod provider;
 mod size;
 mod sse;
+pub mod tool;
+pub mod trouble;

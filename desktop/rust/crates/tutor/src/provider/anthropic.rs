@@ -10,8 +10,8 @@ use keating_core::failure::{Result, told};
 use reqwest::header::HeaderName;
 use serde_json::{Value, json};
 
-use super::{Protocol, Read, Request, data, headers, refusal, sign, url};
-use crate::{answer::Answer, ask::Ask, history, json, size, sse};
+use super::{Protocol, Read, Request, data, headers, history, refusal, sign, url};
+use crate::{answer::Answer, ask::Ask, json, size, sse};
 
 /// Lets the arguments of a tool arrive piece by piece where a tool cannot ask for it itself.
 const STREAMED_TOOLS: &str = "fine-grained-tool-streaming-2025-05-14";
@@ -26,8 +26,8 @@ impl Protocol for Messages {
         // Claude's own apps get such tokens, and only they may use them.
         if key.is_some_and(|key| key.contains("sk-ant-oat")) {
             return Err(told(
-                "Keating cannot use a Claude subscription. Add an API key from console.anthropic.com in Settings, or \
-                 choose another model.",
+                "Authentication error: Keating cannot use a Claude subscription. Add an API key from \
+                 console.anthropic.com in Settings, or choose another model.",
             ));
         }
         let model = ask.model;

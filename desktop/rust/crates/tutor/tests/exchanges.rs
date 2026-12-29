@@ -55,18 +55,20 @@ impl Asked {
     }
 }
 
-fn as_recorded(change: &Change) -> Value {
-    match change {
+fn as_recorded(change: &Change) -> Option<Value> {
+    Some(match change {
         Change::TextStarted(at) => json!(["text_start", at]),
         Change::Text(at, more) => json!(["text_delta", at, more]),
         Change::TextEnded(at) => json!(["text_end", at]),
         Change::ThinkingStarted(at) => json!(["thinking_start", at]),
         Change::Thinking(at, more) => json!(["thinking_delta", at, more]),
         Change::ThinkingEnded(at) => json!(["thinking_end", at]),
-        Change::ToolCallStarted(at) => json!(["toolcall_start", at]),
+        Change::ToolCallStarted(at, ..) => json!(["toolcall_start", at]),
         Change::ToolCall(at, more) => json!(["toolcall_delta", at, more]),
-        Change::ToolCallEnded(at) => json!(["toolcall_end", at]),
-    }
+        Change::ToolCallEnded(at, _) => json!(["toolcall_end", at]),
+        // Pi does not announce it, but puts it into the message.
+        Change::Spent(_) => return None,
+    })
 }
 
 /// Reads a reply that comes in these pieces.
@@ -90,7 +92,7 @@ fn understand<'a>(asked: &Asked, now: i64, reply: &Value, pieces: impl Iterator<
         Some(problem) => incoming.fail(StopReason::Error, &problem),
         None => incoming.message(),
     };
-    (changes.iter().map(as_recorded).collect(), json!(message))
+    (changes.iter().filter_map(as_recorded).collect(), json!(message))
 }
 
 /// What differs, short enough to read.

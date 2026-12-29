@@ -11,8 +11,8 @@ use keating_core::failure::Result;
 use reqwest::header::AUTHORIZATION;
 use serde_json::{Map, Value, json};
 
-use super::{Protocol, Read, Request, cut, data, headers, is_there, refusal, said, sign, url};
-use crate::{answer::Answer, ask::Ask, hash::short_hash, history, size, sse};
+use super::{Protocol, Read, Request, cut, data, headers, history, is_there, refusal, said, sign, url};
+use crate::{answer::Answer, ask::Ask, hash::short_hash, size, sse};
 
 mod dialect;
 

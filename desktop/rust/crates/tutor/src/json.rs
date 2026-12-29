@@ -2,7 +2,7 @@
 
 use std::borrow::Cow;
 
-use keating_core::json::whole_letters;
+use keating_contracts::text::whole_letters;
 use serde_json::{Map, Value};
 
 /// Deeper nesting than any tool asks for, and shallow enough for the stack.

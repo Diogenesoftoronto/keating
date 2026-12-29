@@ -5,6 +5,7 @@
 use keating_contracts::{
     message::{Message, Part, StopReason},
     model::Model,
+    text,
 };
 use keating_core::failure::{Result, told};
 use reqwest::header::{ACCEPT, AUTHORIZATION, CONTENT_TYPE, HeaderMap, HeaderName, HeaderValue, USER_AGENT};
@@ -18,6 +19,7 @@ use crate::{
 
 mod anthropic;
 mod completions;
+mod history;
 
 /// What goes over the network. The key is in the headers, marked so that no
 /// debug output shows it.
@@ -114,11 +116,6 @@ impl Incoming {
         self.answer.take_changes()
     }
 
-    /// The answer as far as it arrived.
-    pub fn so_far(&self) -> Message {
-        self.answer.so_far()
-    }
-
     pub fn refusal(&self, status: u16, body: &str) -> String {
         self.reader.refusal(status, body)
     }
@@ -159,8 +156,7 @@ fn sign(headers: &mut HeaderMap, name: HeaderName, scheme: &str, key: Option<&st
     let Some(key) = key.map(str::trim).filter(|key| !key.is_empty()) else {
         return if is_signed { Ok(()) } else { Err(told(NO_KEY)) };
     };
-    let mut value = HeaderValue::try_from(format!("{scheme}{key}"))
-        .map_err(|_| told("The key for this provider holds letters that no key has. Enter it again in Settings."))?;
+    let mut value = HeaderValue::try_from(format!("{scheme}{key}")).map_err(|_| told(BROKEN_KEY))?;
     value.set_sensitive(true);
     headers.insert(name, value);
     Ok(())
@@ -168,6 +164,8 @@ fn sign(headers: &mut HeaderMap, name: HeaderName, scheme: &str, key: Option<&st
 
 const NO_KEY: &str = "Authentication error: there is no key or sign-in for this provider. Open Settings, connect it, \
                       then try this message again.";
+const BROKEN_KEY: &str = "Authentication error: the key for this provider holds letters that no key has. Enter it \
+                          again in Settings.";
 
 /// The provider's own address with the path of a request.
 fn url(model: &Model, path: &str) -> String {
@@ -176,8 +174,8 @@ fn url(model: &Model, path: &str) -> String {
 
 /// What a provider said when it refused, in the form of the OpenAI and
 /// Anthropic libraries, from which the rest of Keating reads the kind of failure.
-fn refusal(status: u16, error: &Value, text: &str) -> String {
-    match said(error).or_else(|| (error.is_null() && !text.trim().is_empty()).then(|| cut(text))) {
+fn refusal(status: u16, error: &Value, page: &str) -> String {
+    match said(error).or_else(|| (error.is_null() && !page.trim().is_empty()).then(|| cut(page))) {
         Some(said) => format!("{status} {said}"),
         None => format!("{status} status code (no body)"),
     }
@@ -201,17 +199,10 @@ fn is_there(value: &Value) -> bool {
 /// Providers sometimes answer with whole pages.
 fn cut(text: &str) -> String {
     const MOST: usize = 4000;
-    let length = text.encode_utf16().count();
-    if length <= MOST {
-        return text.to_owned();
+    match text::length(text).checked_sub(MOST) {
+        Some(more @ 1..) => format!("{}... [truncated {more} chars]", text::cut(text, MOST)),
+        _ => text.to_owned(),
     }
-    let mut units = 0;
-    let end = text.char_indices().find(|(_, letter)| {
-        units += letter.len_utf16();
-        units > MOST
-    });
-    let kept = end.map_or(text, |(end, _)| &text[..end]);
-    format!("{kept}... [truncated {} chars]", length - MOST)
 }
 
 /// Reads one event as JSON.

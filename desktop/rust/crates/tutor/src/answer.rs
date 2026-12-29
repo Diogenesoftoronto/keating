@@ -1,15 +1,16 @@
 //! An answer while it arrives.
 
 use keating_contracts::{
-    message::{Message, Part, StopReason, Usage},
+    message::{Message, Part, StopReason, ToolCall, Usage},
     model::Model,
 };
 use serde_json::{Value, json};
 
 use crate::json;
 
-/// What changed in an answer. The number is the place of the piece in the message.
-#[derive(Debug, Clone, PartialEq, Eq)]
+/// What changed in an answer. The number is the place of the piece in the
+/// message. All changes in their order make the answer: see [`Change::apply`].
+#[derive(Debug, Clone, PartialEq)]
 pub enum Change {
     TextStarted(usize),
     Text(usize, String),
@@ -17,10 +18,44 @@ pub enum Change {
     ThinkingStarted(usize),
     Thinking(usize, String),
     ThinkingEnded(usize),
-    ToolCallStarted(usize),
+    /// A tool call, with its id and the name of the tool.
+    ToolCallStarted(usize, String, String),
     /// More of the arguments, as JSON text.
     ToolCall(usize, String),
-    ToolCallEnded(usize),
+    /// All of the arguments.
+    ToolCallEnded(usize, Value),
+    Spent(Usage),
+}
+
+impl Change {
+    /// Makes the change in a copy of the answer that has all changes before it.
+    pub fn apply(&self, message: &mut Message) {
+        match self {
+            Self::TextStarted(_) => message.content_mut().push(Part::Text("").into()),
+            Self::ThinkingStarted(_) => message.content_mut().push(Part::Thinking("").into()),
+            Self::ToolCallStarted(_, id, name) => {
+                let call = ToolCall { id, name, arguments: &json!({}) };
+                message.content_mut().push(Part::ToolCall(call).into());
+            }
+            Self::Text(at, more) => extend(message, *at, "text", more),
+            Self::Thinking(at, more) => extend(message, *at, "thinking", more),
+            Self::ToolCallEnded(at, arguments) => {
+                if let Some(part) = message.content_mut().get_mut(*at) {
+                    part["arguments"] = arguments.clone();
+                }
+            }
+            Self::Spent(usage) => message.set("usage", json!(usage)),
+            Self::TextEnded(_) | Self::ThinkingEnded(_) | Self::ToolCall(..) => {}
+        }
+    }
+}
+
+fn extend(message: &mut Message, at: usize, field: &str, more: &str) {
+    match message.content_mut().get_mut(at).map(|part| &mut part[field]) {
+        Some(Value::String(text)) => text.push_str(more),
+        Some(missing) => *missing = more.into(),
+        None => {}
+    }
 }
 
 /// Builds the message of an answer, piece by piece, as Pi builds it.
@@ -48,64 +83,43 @@ impl Answer {
         &mut self.message
     }
 
-    /// The message as it is now, with the arguments of its tool calls as far as they arrived.
-    pub fn so_far(&self) -> Message {
-        let mut message = self.message.clone();
-        for (at, text) in &self.arguments {
-            message.content_mut()[*at]["arguments"] = json::arguments(text);
-        }
-        message
-    }
-
     pub fn take_changes(&mut self) -> Vec<Change> {
         std::mem::take(&mut self.changes)
     }
 
-    fn part(&mut self, at: usize) -> &mut Value {
-        &mut self.message.content_mut()[at]
+    fn change(&mut self, change: Change) {
+        change.apply(&mut self.message);
+        self.changes.push(change);
     }
 
-    fn open(&mut self, part: Value) -> usize {
-        let parts = self.message.content_mut();
-        parts.push(part);
-        parts.len() - 1
-    }
-
-    /// Adds to a text of a piece.
-    pub fn extend(&mut self, at: usize, field: &str, more: &str) {
-        match &mut self.part(at)[field] {
-            Value::String(text) => text.push_str(more),
-            missing => *missing = more.into(),
-        }
-    }
-
-    pub fn start_text(&mut self) -> usize {
-        let at = self.open(Part::Text("").into());
-        self.changes.push(Change::TextStarted(at));
+    fn start(&mut self, change: impl FnOnce(usize) -> Change) -> usize {
+        let at = self.message.content_mut().len();
+        self.change(change(at));
         at
     }
 
+    pub fn start_text(&mut self) -> usize {
+        self.start(Change::TextStarted)
+    }
+
     pub fn text(&mut self, at: usize, more: &str) {
-        self.extend(at, "text", more);
-        self.changes.push(Change::Text(at, more.to_owned()));
+        self.change(Change::Text(at, more.to_owned()));
     }
 
     /// The signature is what the provider wants back together with the thoughts.
     pub fn start_thinking(&mut self, signature: &str) -> usize {
-        let at = self.open(json!({ "type": "thinking", "thinking": "", "thinkingSignature": signature }));
-        self.changes.push(Change::ThinkingStarted(at));
+        let at = self.start(Change::ThinkingStarted);
+        self.set(at, "thinkingSignature", signature);
         at
     }
 
     pub fn thinking(&mut self, at: usize, more: &str) {
-        self.extend(at, "thinking", more);
-        self.changes.push(Change::Thinking(at, more.to_owned()));
+        self.change(Change::Thinking(at, more.to_owned()));
     }
 
     pub fn start_tool_call(&mut self, id: &str, name: &str) -> usize {
-        let at = self.open(json!({ "type": "toolCall", "id": id, "name": name, "arguments": {} }));
+        let at = self.start(|at| Change::ToolCallStarted(at, id.to_owned(), name.to_owned()));
         self.arguments.push((at, String::new()));
-        self.changes.push(Change::ToolCallStarted(at));
         at
     }
 
@@ -113,38 +127,42 @@ impl Answer {
         if let Some((_, text)) = self.arguments.iter_mut().find(|(place, _)| *place == at) {
             text.push_str(more);
         }
-        self.changes.push(Change::ToolCall(at, more.to_owned()));
+        self.change(Change::ToolCall(at, more.to_owned()));
     }
 
-    /// Sets a field of a piece, for example the signature of a tool call.
+    /// Sets a field that nobody watches, for example a signature.
     pub fn set(&mut self, at: usize, field: &str, value: impl Into<Value>) {
-        self.part(at)[field] = value.into();
+        self.message.content_mut()[at][field] = value.into();
+    }
+
+    pub fn extend(&mut self, at: usize, field: &str, more: &str) {
+        extend(&mut self.message, at, field, more);
     }
 
     pub fn end(&mut self, at: usize) {
-        self.settle(at);
-        let change = match Part::read(self.part(at)) {
+        let part = &self.message.content_mut()[at];
+        let change = match Part::read(part) {
             Part::Thinking(_) => Change::ThinkingEnded(at),
-            Part::ToolCall(_) => Change::ToolCallEnded(at),
+            Part::ToolCall(call) => {
+                let whole = call.arguments.clone();
+                Change::ToolCallEnded(at, self.take_arguments(at).unwrap_or(whole))
+            }
             _ => Change::TextEnded(at),
         };
-        self.changes.push(change);
+        self.change(change);
     }
 
-    fn settle(&mut self, at: usize) {
-        if let Some(found) = self.arguments.iter().position(|(place, _)| *place == at) {
-            let (_, text) = self.arguments.swap_remove(found);
-            // A provider can also send the arguments whole.
-            if !text.is_empty() {
-                self.set(at, "arguments", json::arguments(&text));
-            }
-        }
+    /// The arguments that arrived in pieces. A provider can also send them whole.
+    fn take_arguments(&mut self, at: usize) -> Option<Value> {
+        let found = self.arguments.iter().position(|(place, _)| *place == at)?;
+        let (_, text) = self.arguments.swap_remove(found);
+        (!text.is_empty()).then(|| json::arguments(&text))
     }
 
     pub fn spend(&mut self, model: &Model, mut usage: Usage) {
         usage.total_tokens = usage.input + usage.output + usage.cache_read + usage.cache_write;
         usage.cost = model.cost_of(&usage);
-        self.message.set("usage", json!(usage));
+        self.change(Change::Spent(usage));
     }
 
     /// The provider's word for why the answer ended, and what it means.
@@ -159,8 +177,10 @@ impl Answer {
 
     /// Ends an answer that did not arrive whole. What there is of it stays.
     pub fn fail(&mut self, reason: StopReason, sentence: &str) {
-        while let Some((at, _)) = self.arguments.first() {
-            self.settle(*at);
+        while let Some((at, _)) = self.arguments.first().cloned() {
+            if let Some(arguments) = self.take_arguments(at) {
+                self.set(at, "arguments", arguments);
+            }
         }
         self.message.set("stopReason", json!(reason));
         self.message.set("errorMessage", sentence);

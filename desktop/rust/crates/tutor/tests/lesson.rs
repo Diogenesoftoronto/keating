@@ -1,0 +1,428 @@
+//! Whole lessons against a model server on this computer: what a learner sees,
+//! and what must not go wrong.
+
+use std::{sync::Arc, time::Duration};
+
+use keating_contracts::{
+    message::{Message, Role, StopReason},
+    model::ThinkingLevel,
+};
+use keating_core::failure::{Failure, Result, told};
+use keating_tutor::{
+    answer::Change,
+    answers::Boxed,
+    ask::ToolText,
+    conversation::{Brief, Conversation, Desk, Event, Setup},
+    fake::{AnyKey, FakeModel, Reply},
+    network::{Direct, Key, Keys, Patience},
+    tool::{Call, Outcome, Tool},
+    trouble::{Kind, Trouble},
+};
+use serde_json::{Value, json};
+use tokio::{runtime::Handle, sync::mpsc::UnboundedReceiver, time::timeout};
+
+/// Tools for the tests, by name.
+struct TestTool(ToolText);
+
+fn tool(name: &str) -> Arc<dyn Tool> {
+    Arc::new(TestTool(ToolText {
+        name: name.to_owned(),
+        description: format!("The tool {name}"),
+        parameters: json!({ "type": "object", "properties": { "topic": { "type": "string" } } }),
+    }))
+}
+
+impl Tool for TestTool {
+    fn text(&self) -> &ToolText {
+        &self.0
+    }
+
+    fn run(self: Arc<Self>, call: Call) -> Boxed<'static, Result<Outcome>> {
+        Box::pin(async move {
+            match self.0.name.as_str() {
+                "quiz" => Ok(Outcome::text(&format!("A quiz about {}", call.arguments["topic"]))
+                    .with_details(json!({ "session": call.session }))),
+                "refuse" => Err(told("There is no such card.")),
+                "secret" => Err(Failure::hidden("/home/learner/secret")),
+                "panic" => panic!("a fault in a tool"),
+                _ => std::future::pending().await,
+            }
+        })
+    }
+}
+
+fn brief() -> Brief {
+    Brief {
+        system: "You are Keating.".to_owned(),
+        tools: ["quiz", "refuse", "secret", "panic", "forever"].map(tool).to_vec(),
+    }
+}
+
+fn quick() -> Patience {
+    Patience { pause: Duration::from_millis(5), gap: Duration::ZERO, ..Patience::default() }
+}
+
+struct Lesson {
+    server: FakeModel,
+    conversation: Conversation,
+    events: UnboundedReceiver<Event>,
+}
+
+async fn lesson_with(
+    replies: impl IntoIterator<Item = Reply>,
+    messages: Vec<Message>,
+    desk: impl Desk + 'static,
+) -> Lesson {
+    let server = FakeModel::start(replies).await.unwrap();
+    let conversation = Conversation::new(Setup {
+        runtime: Handle::current(),
+        session: "s1".to_owned(),
+        messages,
+        model: server.model(),
+        thinking: ThinkingLevel::Off,
+        answers: Arc::new(Direct::new(Arc::new(AnyKey), quick()).unwrap()),
+        desk: Arc::new(desk),
+    });
+    let (_, events) = conversation.watch();
+    Lesson { server, conversation, events }
+}
+
+async fn lesson(replies: impl IntoIterator<Item = Reply>) -> Lesson {
+    lesson_with(replies, Vec::new(), brief()).await
+}
+
+impl Lesson {
+    fn ask(&self, text: &str) {
+        self.conversation.send(Message::typed(text, 1));
+    }
+
+    async fn next(&mut self) -> Event {
+        timeout(Duration::from_secs(10), self.events.recv()).await.expect("the lesson stands still").unwrap()
+    }
+
+    /// Waits until the tutor rests, and gives what went wrong.
+    async fn rest(&mut self) -> Option<Trouble> {
+        loop {
+            if let Event::Resting(trouble) = self.next().await {
+                return trouble;
+            }
+        }
+    }
+
+    /// Listens until the tutor rests, and keeps a copy of the messages as a screen would.
+    async fn listen(&mut self) -> (Vec<Message>, Option<Trouble>) {
+        let (mut shown, mut draft) = (Vec::new(), None);
+        loop {
+            match self.next().await {
+                Event::Added(message) => shown.push(message),
+                Event::Answering(message) => draft = Some(message),
+                Event::Changed(change) => change.apply(draft.as_mut().expect("a change belongs to an answer")),
+                Event::Answered(message) => {
+                    if let Some(draft) = draft.take()
+                        && message.stop_reason() != Some(StopReason::Error)
+                    {
+                        assert!(
+                            draft.parts().eq(message.parts()),
+                            "the screen shows something else: {draft:?} {message:?}"
+                        );
+                    }
+                    shown.push(message);
+                }
+                Event::Rewound(kept) => shown.truncate(kept),
+                Event::Resting(trouble) => return (shown, trouble),
+                Event::Working | Event::Waiting(..) | Event::ToolStarted { .. } => {}
+            }
+        }
+    }
+}
+
+/// The conversation in short: who, and what is written.
+fn short(messages: &[Message]) -> Vec<(Role, String)> {
+    messages.iter().map(|message| (message.role(), message.texts().collect::<String>())).collect()
+}
+
+fn roles_asked(request: &Value) -> Vec<&str> {
+    request["messages"].as_array().unwrap().iter().map(|message| message["role"].as_str().unwrap()).collect()
+}
+
+#[tokio::test]
+async fn a_learner_asks_and_the_answer_arrives_word_by_word() {
+    let answer = "Ebbe und Flut 🌊 folgen dem Mond.";
+    let mut lesson = lesson([Reply::text(answer).with_thoughts("Einfach anfangen.").in_bytes(7)]).await;
+    lesson.ask("Was sind Gezeiten?");
+    let mut texts = Vec::new();
+    loop {
+        match lesson.next().await {
+            Event::Changed(Change::Text(_, more)) => texts.push(more),
+            Event::Resting(trouble) => break assert_eq!(trouble, None),
+            _ => {}
+        }
+    }
+    assert_eq!(texts, answer.split_inclusive(' ').collect::<Vec<_>>());
+    let (messages, _) = lesson.conversation.watch();
+    assert_eq!(short(&messages), [(Role::User, "Was sind Gezeiten?".into()), (Role::Assistant, answer.into())]);
+    assert_eq!(messages[1].stop_reason(), Some(StopReason::Stop));
+    assert_eq!(messages[1].usage().unwrap().input, 1200);
+    let asked = &lesson.server.asked()[0];
+    assert_eq!(asked["messages"][0], json!({ "role": "developer", "content": "You are Keating." }));
+    assert_eq!(asked["tools"][0]["function"]["name"], "quiz");
+}
+
+#[tokio::test]
+async fn tools_run_and_the_tutor_goes_on() {
+    let calls = [
+        ("quiz", json!({ "topic": "tides" })),
+        ("Refuse", json!({})),
+        ("secret", json!({})),
+        ("panic", json!({})),
+        ("unknown", json!({})),
+    ];
+    let mut lesson = lesson([Reply::tools(calls), Reply::text("Good.")]).await;
+    lesson.ask("Test me");
+    let (messages, trouble) = lesson.listen().await;
+    assert_eq!(trouble, None);
+    let results: Vec<_> = messages[2..7]
+        .iter()
+        .map(|message| (message.answered_call().1, message.texts().collect::<String>(), message.is_tool_error()))
+        .collect();
+    assert_eq!(
+        results,
+        [
+            ("quiz", "A quiz about \"tides\"".into(), false),
+            // The model wrote the name in another way.
+            ("refuse", "There is no such card.".into(), true),
+            // Nothing of the cause reaches the model or the learner.
+            ("secret", "The tool could not do this. Try something else.".into(), true),
+            ("panic", "The tool stopped because of a fault in Keating.".into(), true),
+            ("unknown", "Tool is no longer available: unknown".into(), true),
+        ]
+    );
+    assert_eq!(messages[2].get("details"), &json!({ "session": "s1" }));
+    assert_eq!(short(&messages).last().unwrap().1, "Good.");
+    let roles = lesson.server.asked()[1].clone();
+    assert_eq!(roles_asked(&roles), ["developer", "user", "assistant", "tool", "tool", "tool", "tool", "tool"]);
+}
+
+#[tokio::test]
+async fn a_call_from_an_answer_that_was_cut_off_does_not_run() {
+    let cut = "data: {\"choices\":[{\"delta\":{\"tool_calls\":[{\"index\":0,\"id\":\"c\",\"function\":{\"name\":\"quiz\",\
+               \"arguments\":\"{\\\"topic\\\":\\\"ti\"}}]},\"finish_reason\":\"length\"}]}\n\n";
+    let mut lesson = lesson([Reply::raw(200, cut), Reply::text("Again.")]).await;
+    lesson.ask("Test me");
+    let (messages, _) = lesson.listen().await;
+    assert!(messages[2].is_tool_error());
+    assert!(short(&messages)[2].1.contains("was not executed"));
+}
+
+#[tokio::test]
+async fn stop_stops_at_once_and_keeps_what_there_is() {
+    let slow = Reply::texts(["One ", "two ", "three"]).slowly(Duration::from_secs(1));
+    let mut lesson = lesson([slow, Reply::text("Yes.")]).await;
+    lesson.ask("Count");
+    while !matches!(lesson.next().await, Event::Changed(Change::Text(..))) {}
+    lesson.ask("Never mind");
+    let start = std::time::Instant::now();
+    let unread = lesson.conversation.stop();
+    assert_eq!(short(&unread), [(Role::User, "Never mind".into())], "the learner gets back what was not read");
+    let trouble = lesson.rest().await;
+    assert!(start.elapsed() < Duration::from_millis(500));
+    assert_eq!(trouble.unwrap().kind, Kind::Aborted);
+    let (messages, _) = lesson.conversation.watch();
+    let answer = messages.last().unwrap();
+    assert_eq!((answer.stop_reason(), answer.error()), (Some(StopReason::Aborted), Some("Response stopped")));
+    assert!(answer.texts().collect::<String>().starts_with("One "));
+    assert!(!lesson.conversation.is_busy());
+
+    // The next question goes out without the broken answer.
+    lesson.ask("Go on");
+    let (_, trouble) = lesson.listen().await;
+    assert_eq!(trouble, None);
+    assert_eq!(roles_asked(&lesson.server.asked()[1]), ["developer", "user", "user"]);
+}
+
+#[tokio::test]
+async fn stop_ends_a_tool_and_a_preparation_that_never_end() {
+    struct Never;
+    impl Desk for Never {
+        fn brief(&self) -> Boxed<'_, Result<Brief>> {
+            Box::pin(std::future::pending())
+        }
+    }
+    let mut busy = lesson([Reply::tool("forever", json!({}))]).await;
+    busy.ask("Go");
+    while !matches!(busy.next().await, Event::ToolStarted { .. }) {}
+    busy.conversation.stop();
+    let (messages, trouble) = busy.listen().await;
+    assert_eq!(trouble.unwrap().kind, Kind::Aborted);
+    assert_eq!(short(&messages)[0].1, "The learner stopped this before it was finished.");
+
+    let mut stuck = lesson_with([], Vec::new(), Never).await;
+    stuck.ask("Go");
+    stuck.conversation.stop();
+    let (messages, trouble) = stuck.listen().await;
+    assert_eq!((messages.len(), trouble.unwrap().kind), (2, Kind::Aborted));
+    assert!(stuck.server.asked().is_empty());
+}
+
+#[tokio::test]
+async fn a_message_during_an_answer_is_read_at_the_next_step() {
+    let mut lesson = lesson([
+        Reply::tool("quiz", json!({ "topic": "a" })).slowly(Duration::from_millis(30)),
+        Reply::text("First.").slowly(Duration::from_millis(30)),
+        Reply::text("Second."),
+    ])
+    .await;
+    lesson.ask("One");
+    while !matches!(lesson.next().await, Event::Answering(_)) {}
+    lesson.ask("Two");
+    while !matches!(lesson.next().await, Event::Changed(Change::Text(..))) {}
+    lesson.ask("Three");
+    assert_eq!(lesson.rest().await, None);
+    let (messages, _) = lesson.conversation.watch();
+    let texts: Vec<_> = short(&messages).into_iter().map(|(_, text)| text).collect();
+    assert_eq!(texts, ["One", "", "A quiz about \"a\"", "Two", "First.", "Three", "Second."]);
+}
+
+#[tokio::test]
+async fn a_busy_provider_is_asked_again() {
+    let mut lesson = lesson([
+        Reply::refusal(429, "Rate limit reached").with_header("retry-after-ms", "20"),
+        Reply::raw(503, "<html>busy</html>"),
+        Reply::texts(["never "]).broken_after(0),
+        Reply::text("There."),
+    ])
+    .await;
+    lesson.ask("Hello");
+    let mut pauses = Vec::new();
+    let trouble = loop {
+        match lesson.next().await {
+            Event::Waiting(trouble, pause) => pauses.push((trouble.kind, pause)),
+            Event::Resting(trouble) => break trouble,
+            _ => {}
+        }
+    };
+    assert_eq!(trouble, None);
+    assert_eq!(
+        pauses.iter().map(|(kind, _)| *kind).collect::<Vec<_>>(),
+        [Kind::RateLimit, Kind::Server, Kind::Network]
+    );
+    assert!(pauses[0].1 >= Duration::from_millis(20), "the provider's own pause counts");
+    let (messages, _) = lesson.conversation.watch();
+    assert_eq!(short(&messages)[1].1, "There.");
+    assert_eq!(lesson.server.asked().len(), 4);
+}
+
+#[tokio::test]
+async fn an_answer_that_breaks_off_stays_and_can_be_asked_for_again() {
+    let mut lesson = lesson([
+        Reply::texts(["Half ", "an ", "answer"]).broken_after(2),
+        Reply::refusal(401, "Incorrect API key"),
+        Reply::text("Whole."),
+    ])
+    .await;
+    lesson.ask("Hello");
+    let (messages, trouble) = lesson.listen().await;
+    let trouble = trouble.unwrap();
+    assert_eq!((trouble.kind, trouble.is_worth_a_retry()), (Kind::Network, true));
+    let broken = messages.last().unwrap();
+    assert_eq!(
+        (broken.texts().collect::<String>().as_str(), broken.stop_reason()),
+        ("Half an ", Some(StopReason::Error))
+    );
+    assert_eq!(broken.get("__keatingRetryAttempts"), 1, "words that were shown are not taken back by a retry");
+
+    assert!(lesson.conversation.retry());
+    let (_, trouble) = lesson.listen().await;
+    assert_eq!(trouble.unwrap().kind, Kind::Auth);
+    assert!(lesson.conversation.retry());
+    let (_, trouble) = lesson.listen().await;
+    assert_eq!(trouble, None);
+    let (messages, _) = lesson.conversation.watch();
+    assert_eq!(short(&messages), [(Role::User, "Hello".into()), (Role::Assistant, "Whole.".into())]);
+    assert!(!lesson.conversation.retry(), "a whole answer is not asked for again");
+    assert_eq!(roles_asked(&lesson.server.asked()[2]), ["developer", "user"]);
+}
+
+#[tokio::test]
+async fn a_lesson_from_the_electron_app_goes_on() {
+    let saved: Vec<Message> = serde_json::from_value(json!([
+        { "role": "user", "content": "Explain limits", "timestamp": 1_700_000_000_000_i64 },
+        { "role": "assistant", "content": [
+            { "type": "thinking", "thinking": "Hm", "thinkingSignature": "x" },
+            { "type": "toolCall", "id": "call_1|fc_1", "name": "quiz", "arguments": {} }],
+          "api": "openai-responses", "provider": "openai", "model": "gpt", "usage": {}, "stopReason": "toolUse",
+          "timestamp": 1_700_000_001_000_i64, "future": 1 },
+        { "role": "toolResult", "toolCallId": "call_1|fc_1", "toolName": "quiz", "content": [], "isError": false,
+          "timestamp": 1_700_000_002_000_i64 },
+        { "role": "artifact", "action": "create", "filename": "a.md", "timestamp": "2026-01-01T00:00:00.000Z" },
+        { "role": "assistant", "content": "An old answer", "timestamp": 1_700_000_003_000_i64 },
+    ]))
+    .unwrap();
+    let mut lesson = lesson_with([Reply::text("Yes.")], saved.clone(), brief()).await;
+    lesson.conversation.send(Message::typed("Go on", 1_700_100_000_000));
+    let (_, trouble) = lesson.listen().await;
+    assert_eq!(trouble, None);
+    let messages = lesson.conversation.to_save();
+    assert_eq!(json!(messages[..5]), json!(saved), "what was saved stays as it was");
+    let asked = lesson.server.asked()[0].clone();
+    assert_eq!(roles_asked(&asked), ["developer", "user", "assistant", "tool", "assistant", "user"]);
+    assert_eq!(asked["messages"][3]["tool_call_id"], asked["messages"][2]["tool_calls"][0]["id"]);
+    let note = asked["messages"][5]["content"][0]["text"].as_str().unwrap();
+    assert!(note.starts_with("[Keating time note: sent ") && note.contains("28 hours after"), "{note}");
+}
+
+#[tokio::test]
+async fn an_answer_that_still_arrives_is_saved_as_unfinished() {
+    let mut lesson = lesson([Reply::texts(["One ", "two"]).slowly(Duration::from_millis(400))]).await;
+    lesson.ask("Count");
+    while !matches!(lesson.next().await, Event::Changed(Change::Text(..))) {}
+    let saved = lesson.conversation.to_save();
+    assert_eq!(saved.len(), 2);
+    assert_eq!(saved[1].stop_reason(), Some(StopReason::Aborted));
+    assert!(saved[1].error().unwrap().contains("interrupted before it finished"));
+    let (shown, _) = lesson.conversation.watch();
+    assert_eq!(shown[1].stop_reason(), Some(StopReason::Pending));
+    lesson.conversation.stop();
+}
+
+#[tokio::test]
+async fn a_tutor_that_never_stops_using_tools_is_stopped() {
+    let mut lesson = lesson((0..50).map(|_| Reply::tool("quiz", json!({ "topic": "x" })))).await;
+    lesson.ask("Go");
+    let (messages, trouble) = lesson.listen().await;
+    let trouble = trouble.unwrap();
+    assert!(trouble.description.contains("40 times"), "{trouble:?}");
+    assert_eq!(lesson.server.asked().len(), 40);
+    assert_eq!(messages.len(), 1 + 40 * 2 + 1);
+}
+
+#[tokio::test]
+async fn without_a_key_nobody_is_asked_and_the_learner_reads_why() {
+    struct None;
+    impl Keys for None {
+        fn key<'a>(&'a self, _: &'a str) -> Boxed<'a, Result<Option<Key>>> {
+            Box::pin(async { Ok(Option::None) })
+        }
+    }
+    let server = FakeModel::start([]).await.unwrap();
+    let conversation = Conversation::new(Setup {
+        runtime: Handle::current(),
+        session: "s".to_owned(),
+        messages: Vec::new(),
+        model: server.model(),
+        thinking: ThinkingLevel::Off,
+        answers: Arc::new(Direct::new(Arc::new(None), quick()).unwrap()),
+        desk: Arc::new(Brief::default()),
+    });
+    let (_, mut events) = conversation.watch();
+    conversation.send(Message::typed("Hello", 1));
+    let trouble = loop {
+        if let Event::Resting(trouble) = events.recv().await.unwrap() {
+            break trouble.unwrap();
+        }
+    };
+    assert_eq!(trouble.kind, Kind::Auth);
+    assert!(trouble.description.contains("Open Settings"));
+    assert!(server.asked().is_empty());
+    assert_eq!(format!("{:?}", Key::new("sk-1234")), "Key(…)");
+}
