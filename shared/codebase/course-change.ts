@@ -15,7 +15,8 @@ export const worthPredicting = (subject: string): boolean => !ROUTINE.test(subje
 /** What a file is for, to reason from: its opening comment, or the names it defines that are used most. */
 function aboutFile({ summary, symbols }: IndexedFile): string {
   if (summary && summary.length >= 12 && !/^[:@\\]/.test(summary)) return /[.!?…]$/.test(summary) ? summary : `${summary}.`;
-  const names = symbols.filter((symbol) => !symbol.parent && symbol.name.length >= 4 && !["constant", "variable", "module", "heading"].includes(symbol.kind)).sort((a, b) => (b.uses ?? 0) - (a.uses ?? 0) || Number(b.exported) - Number(a.exported));
+  // "default" is what the index calls an export without a name: it says nothing about the file.
+  const names = symbols.filter((symbol) => !symbol.parent && symbol.name.length >= 4 && symbol.name !== "default" && !["constant", "variable", "module", "heading"].includes(symbol.kind)).sort((a, b) => (b.uses ?? 0) - (a.uses ?? 0) || Number(b.exported) - Number(a.exported));
   const defined = [...new Set(names.map((symbol) => symbol.name))].slice(0, 3);
   return defined.length ? `Defines ${listed(defined.map((name) => `\`${name}\``))}.` : "";
 }

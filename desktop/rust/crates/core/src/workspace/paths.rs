@@ -54,7 +54,7 @@ pub fn check(root: &Path, target: &Path) -> Result<()> {
     Err(told("Workspace is unavailable."))
 }
 
-/// The path as the page knows it: below the workspace, with `/` between the names.
+/// The path as learner and tutor know it: below the workspace, with `/` between the names.
 pub fn name(root: &Path, path: &Path) -> String {
     let parts = below(root, path).unwrap_or(path).components();
     parts.map(|part| part.as_os_str().to_string_lossy()).collect::<Vec<_>>().join("/")
@@ -79,7 +79,7 @@ fn below<'a>(root: &Path, path: &'a Path) -> Option<&'a Path> {
     let mut parts = path.components();
     root.components()
         .all(|known| parts.next().is_some_and(|part| same(known.as_os_str(), part.as_os_str())))
-        .then(|| parts.as_path())
+        .then_some(parts.as_path())
 }
 
 #[cfg(not(windows))]

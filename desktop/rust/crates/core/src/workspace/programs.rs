@@ -3,7 +3,6 @@
 //! has limits, finds only the listed environment, and never outlives the app.
 
 use std::{
-    ffi::OsStr,
     io::ErrorKind,
     path::Path,
     process::{ExitStatus, Stdio},
@@ -275,6 +274,8 @@ fn shell_command(command: &str, _: &Environment) -> Command {
 
 #[cfg(windows)]
 fn shell_command(command: &str, environment: &Environment) -> Command {
+    use std::ffi::OsStr;
+
     let shell = environment.get(OsStr::new("COMSPEC")).map_or(OsStr::new("cmd.exe"), |shell| shell.as_os_str());
     let mut process = Command::new(shell);
     // With /s, cmd takes away the outer quotes and reads the rest as it was typed.

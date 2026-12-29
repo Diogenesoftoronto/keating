@@ -66,7 +66,7 @@ function Workspace({ codebase, link, search, state }: { codebase: SavedCodebase;
 	const [seen, setSeen] = useState<ReadonlySet<string>>(new Set());
 	const [watching, setWatching] = useState(false);
 	const [finding, setFinding] = useState(false);
-	const [asking, setAsking] = useState<{ open: boolean; request?: AskRequest; count: number }>({ open: false, count: 0 });
+	const [asking, setAsking] = useState<{ open: boolean; request?: AskRequest; count: number; chat?: string }>({ open: false, count: 0 });
 	const [playing, setPlaying] = useState(false);
 	const [work, setWork] = useState<HTMLDivElement | null>(null);
 	const companion = useCompanionMode();
@@ -81,6 +81,13 @@ function Workspace({ codebase, link, search, state }: { codebase: SavedCodebase;
 		setPlaying(false);
 		void navigate({ to: "/code/$", params: { _splat: base }, search: codebaseSearch.parse(next), replace });
 	}, [navigate, base]);
+
+	// The address names a chat only to open it. From then on the conversation itself is what counts.
+	useEffect(() => {
+		if (!search.chat) return;
+		setAsking((current) => ({ ...current, open: true, chat: search.chat }));
+		go({ ...search, chat: undefined }, true);
+	}, [search.chat]);
 
 	// A link to a file opens that file; anything else starts with what this is and who it is by.
 	const view: CodebaseView = search.view ?? (search.path || linked ? "files" : search.stop || search.unit || search.lesson || search.check ? "course" : "overview");
@@ -103,8 +110,8 @@ function Workspace({ codebase, link, search, state }: { codebase: SavedCodebase;
 	// Not every stop of the tour found room in a lesson. A link to one of those opens its lines.
 	const strayStop = view === "course" && course && search.stop && !lessonOfStop(course, search.stop) ? tour.stops.find((stop) => stop.id === search.stop) : undefined;
 	useEffect(() => { if (strayStop) go({ view: "files", path: strayStop.path, lines: linesParam(strayStop) }, true); }, [strayStop, go]);
-	const asked = useMemo(() => withReasonQuestions(questions, index, story), [questions, index, story]);
-	const bank = useMemo(() => practiceBank(asked, course, progress), [asked, course, progress]);
+	const everyQuestion = useMemo(() => withReasonQuestions(questions, index, story), [questions, index, story]);
+	const bank = useMemo(() => practiceBank(everyQuestion, course, progress), [everyQuestion, course, progress]);
 	const due = dueQuestions(bank, progress!, now).length;
 	const games = useMemo(() => gameContentFromRepository(codebase.repo, bank.questions), [codebase.repo, bank]);
 	const wanted = search.path && navigator.file(search.path) ? search.path : undefined;
@@ -249,7 +256,7 @@ function Workspace({ codebase, link, search, state }: { codebase: SavedCodebase;
 			{view === "map" ? <MapPanes at={part!.id} hideMargin={hideMargin} file={partFile && { reader: (lead) => reader(partFile.path, lines, lines ? [{ ...lines, tone: "cited" }] : [], lead), note: <FileNote key={partFile.path} file={partFile} line={lines?.startLine} looking={picked ?? lines} /> }} />
 				: view === "overview" ? <OverviewPanes codebase={codebase} study={study} due={due} history={history} at={search.stop} settle={(at) => go({ view, stop: at }, true)} />
 					: <Panes view={view} {...panes!} margin={hideMargin ? undefined : panes!.margin} />}
-			<AskPanel open={asking.open} request={asking.request} count={asking.count} view={view} sight={sight} looking={looking} close={() => setAsking((current) => ({ ...current, open: false }))} sheet={narrow} />
+			<AskPanel open={asking.open} request={asking.request} count={asking.count} view={view} sight={sight} looking={looking} chat={asking.chat} onChat={(chat) => setAsking((current) => ({ ...current, chat }))} close={() => setAsking((current) => ({ ...current, open: false }))} sheet={narrow} />
 		</div>
 		{playing && <Suspense fallback={null}>
 			{/* Going anywhere closes the arcade, except to the lines of a miss: it stands aside for those. */}
@@ -284,5 +291,5 @@ export function CodebaseWorkspace() {
 	if (!parsed.ok) return <div className="cb"><AppBar back={{ label: "Codebases", to: "/code" }} title="Learn a codebase" />
 		<FailurePage failure={{ title: "That is not a repository", message: parsed.message, retry: false }} retry={() => undefined} /></div>;
 	const change = changeIn(parsed.ref);
-	return change ? <ChangePage key={_splat} link={parsed.ref} change={change} /> : <Repository key={codePath(parsed.ref)} link={parsed.ref} search={search} />;
+	return change ? <ChangePage key={_splat} link={parsed.ref} change={change} chat={search.chat} /> : <Repository key={codePath(parsed.ref)} link={parsed.ref} search={search} />;
 }

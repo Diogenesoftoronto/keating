@@ -91,11 +91,6 @@ impl DataFolder {
         self.0.join("offline-tutor")
     }
 
-    /// What the web view keeps for the page. Electron's own files lie beside it.
-    pub fn web_view(&self) -> PathBuf {
-        self.0.join("web-view")
-    }
-
     /// The 32 bytes that name the learner's store, as hexadecimal letters. Made
     /// on the first start; whoever has them can read the lessons.
     pub fn secret(&self, environment: &Environment) -> Result<String> {
@@ -109,7 +104,8 @@ impl DataFolder {
         match fs::read(&path) {
             Ok(secret) if secret.len() == 32 => {
                 #[cfg(unix)]
-                fs::set_permissions(&path, std::os::unix::fs::PermissionsExt::from_mode(0o600)).map_err(Failure::hidden)?;
+                fs::set_permissions(&path, std::os::unix::fs::PermissionsExt::from_mode(0o600))
+                    .map_err(Failure::hidden)?;
                 Ok(random::to_hex(&secret))
             }
             // Never replaced: with another secret the lessons on this computer could not be opened.
@@ -147,7 +143,6 @@ impl DataFolder {
 #[derive(Debug, Clone, Default, PartialEq, Deserialize, Serialize)]
 #[serde(default)]
 pub struct Remembered {
-    /// The page's own storage belongs to its address, port included.
     pub port: Option<u16>,
     pub window: Option<Bounds>,
 }

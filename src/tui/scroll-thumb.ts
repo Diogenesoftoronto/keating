@@ -23,11 +23,12 @@ export function scrollThumb({ first, visible, total }: ScrolledLines): { readonl
   return { top: Math.round((first / (total - visible)) * (visible - rows)), rows };
 }
 
-/** Draw the thumb in column `x`, with the first line in view at `y`, over whatever is there. */
+/** Draw the thumb in column `x`, with the first line in view at `y`. It brings the page's ground, so that a band ends in one line beside it. */
 export function paintThumb(buffer: OptimizedBuffer, theme: TuiTheme, x: number, y: number, lines: ScrolledLines, ink: TuiColorRole = "border"): void {
   const thumb = scrollThumb(lines);
   if (!thumb) return;
   const { fg, attributes } = theme.type(ink);
+  const surface = theme.ground("surface");
   const glyph = GLYPH[theme.profile.design.glyphMode];
-  for (let row = 0; row < thumb.rows; row += 1) buffer.drawText(glyph, x, y + thumb.top + row, fg, undefined, attributes);
+  for (let row = 0; row < thumb.rows; row += 1) buffer.drawText(glyph, x, y + thumb.top + row, fg, surface, attributes);
 }

@@ -149,7 +149,7 @@ impl Attempt {
 
 type Deliver = dyn Fn(String) + Send + Sync;
 
-/// The page's side: at most one sign-in waits at a time.
+/// The app's side: at most one sign-in waits at a time.
 pub struct SignIns {
     deliver: Arc<Deliver>,
     /// Grows with every new sign-in and every cancellation, so that a callback for an older one stops at once.
@@ -170,7 +170,7 @@ impl SignIns {
     }
 
     /// Opens the listener for a new sign-in and ends the one before. False
-    /// means that the browser cannot reach the app, and the page offers another way.
+    /// means that the browser cannot reach the app, and the learner is offered another way.
     pub async fn prepare(&self, state: &str, provider: &str) -> Result<bool> {
         let provider = Provider::named(provider).ok_or_else(|| told("Unsupported desktop OAuth provider."))?;
         if !is_valid_state(state) {
@@ -329,7 +329,9 @@ impl SignIn {
             attempt.judge(&callback.state, Instant::now())
         };
         match verdict {
-            Verdict::Accepted if (self.deliver)(callback.url) => Answer { status: 200, text: RECEIVED, with_body: true },
+            Verdict::Accepted if (self.deliver)(callback.url) => {
+                Answer { status: 200, text: RECEIVED, with_body: true }
+            }
             Verdict::Accepted => Answer::refuse(500),
             Verdict::Wrong => Answer::refuse(400),
             Verdict::Over => Answer { status: 410, text: ALREADY_USED, with_body: true },
@@ -337,7 +339,8 @@ impl SignIn {
     }
 }
 
-const RECEIVED: &str = "Keating received the callback. Return to Keating to confirm sign-in; this window may now be closed.";
+const RECEIVED: &str =
+    "Keating received the callback. Return to Keating to confirm sign-in; this window may now be closed.";
 const NOT_ACCEPTED: &str = "Keating could not accept this callback. Return to Keating and try again.";
 const ALREADY_USED: &str = "This sign-in callback was already used. Return to Keating.";
 
@@ -398,7 +401,7 @@ mod tests {
         listener: JoinHandle<()>,
     }
 
-    /// A listener on a free port. `accept` is what the page's side answers to a delivery.
+    /// A listener on a free port. `accept` is what the app's side answers to a delivery.
     async fn fixture(accept: bool) -> Fixture {
         let socket = TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).await.unwrap();
         let address = socket.local_addr().unwrap();

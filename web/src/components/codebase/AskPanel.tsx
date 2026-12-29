@@ -21,11 +21,15 @@ export interface AskPanelProps {
 	sight: Omit<TutorSight, "view">;
 	looking?: CodeLocation;
 	change?: ReviewedChange;
+	/** The saved chat to open first, and what is told when the learner turns to another. */
+	chat?: string;
+	onChat(id: string | undefined): void;
 }
 
 /** The tutor, beside whatever is on screen. */
 export function AskPanel({ open, close, sheet, ...conversation }: AskPanelProps) {
 	const [started, setStarted] = useState(open);
+	const [head, setHead] = useState<HTMLElement | null>(null);
 	const panel = useRef<HTMLElement>(null);
 	const before = useRef<HTMLElement | null>(null);
 	useEffect(() => {
@@ -36,7 +40,7 @@ export function AskPanel({ open, close, sheet, ...conversation }: AskPanelProps)
 	if (!started) return null;
 	const leave = () => { close(); before.current?.focus?.(); };
 	return <aside ref={panel} className="cb-ask" data-sheet={sheet || undefined} hidden={!open} aria-label="Ask Keating" onKeyDown={(event) => { if (event.key === "Escape" && !event.defaultPrevented && !(event.target as HTMLElement).closest("[role=menu],dialog")) leave(); }}>
-		<header><b>Ask Keating</b><IconButton size="sm" label="Close" glyph="x" onClick={leave} /></header>
-		<Suspense fallback={<Loading label="Opening the conversation" />}><CodeTutor {...conversation} /></Suspense>
+		<header><b>Ask Keating</b><span ref={setHead} /><IconButton size="sm" label="Close" glyph="x" onClick={leave} /></header>
+		<Suspense fallback={<Loading label="Opening the conversation" />}><CodeTutor {...conversation} head={head} /></Suspense>
 	</aside>;
 }
