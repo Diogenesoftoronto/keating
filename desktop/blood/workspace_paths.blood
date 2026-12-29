@@ -1,0 +1,77 @@
+/// The learner's workspace: a folder that the page's file tools never leave, whatever a path or a link says.
+/// Programs are not held to it. They run as the learner, like in a terminal.
+namespace keating
+
+const MAX_PATH: u64 = 8192
+const OUTSIDE: str = "Path must stay inside the desktop workspace."
+
+/// A text of the page, without zeros and with at most `limit` bytes.
+pub fn plain_text(value: Option<view std.json.Value>, label: str, limit: u64) -> str fails { Refused } {
+    if value is .Some(given) {
+        if given.as_str() is .Some(text) {
+            if text.len() <= limit && !text.contains("\0") { return text }
+        }
+    }
+    fail Refused { message: "$label is invalid or too large." }
+}
+
+/// What the page is told when the system refuses. The system's own words may name a path.
+pub fn refusal(problem: std.sys.IoError) -> Refused {
+    Refused {
+        message: match problem.kind {
+            .NotFound => "There is no such file or folder.",
+            .Exists => "There is already something with that name.",
+            .IsDir => "That is a folder.",
+            .NotDir => "That is not a folder.",
+            .NotEmpty => "The folder is not empty.",
+            .Denied | .NotPermitted => "The system does not allow that.",
+            _ => "The system could not do that.",
+        },
+    }
+}
+
+priv fn inside(root: str, path: str) -> bool { path == root || std.path.is_under_in(.Posix, path, root) }
+
+/// The place in the workspace at `root` that the page means by `value`. `root` is the folder's real path.
+/// Nothing on the way there may be a link that leads outside, and a link to nothing is refused, because
+/// writing would create what it points to.
+pub fn workspace_path(root: str, value: Option<view std.json.Value>, allow_root: bool) -> str needs { std.sys.Fs } fails { Refused } {
+    let path: str = if value.is_none() { "." } else { plain_text(value, "Path", MAX_PATH)? }
+    checked_path(root, path, allow_root)?
+}
+
+/// The same for a path that is already a text.
+pub fn checked_path(root: str, path: str, allow_root: bool) -> str needs { std.sys.Fs } fails { Refused } {
+    // The page's tools name the workspace this way whatever the folder is called.
+    let given: str = if path == "/workspace" || path.starts_with("/workspace/") { ".${path["/workspace".len()..]}" } else { path.clone() }
+    let target = std.path.normalize(std.path.join(root, given))
+    if !inside(root, target) || (!allow_root && target == root) { fail Refused { message: OUTSIDE } }
+    let found = target.clone()
+    try {
+        // What is not there yet cannot lead anywhere. The last part of the way that is there can.
+        while kind_at(found, false)?.is_none() {
+            if found == root { fail Refused { message: "Workspace is unavailable." } }
+            found = std.path.parent(found) ?? root.clone()
+        }
+        if kind_at(found, true)?.is_none() { fail Refused { message: "Dangling symlinks are not allowed." } }
+        if !inside(root, std.sys.Fs.resolve(found)?) { fail Refused { message: "Symlink points outside the desktop workspace." } }
+    } catch {
+        std.sys.IoError { path, kind } => fail refusal(std.sys.IoError { path, kind }),
+        Refused { message } => fail Refused { message },
+    }
+    target
+}
+
+/// What is at `path`, or what is behind it when it is a link and `through`. `.None` when there is nothing.
+priv fn kind_at(path: str, through: bool) -> Option<std.sys.FileKind> needs { std.sys.Fs } fails { std.sys.IoError } {
+    try {
+        let about = if through { stat_target(path)? } else { std.sys.Fs.lstat(path)? }
+        .Some(about.kind)
+    } catch {
+        std.sys.IoError { kind: .NotFound, .. } => .None,
+        problem => fail problem,
+    }
+}
+
+/// How the page's tools name a path of the workspace.
+pub fn shown_path(root: str, path: str) -> str { if path == root { "" } else { path[root.len() + 1..].clone() } }
