@@ -17,6 +17,12 @@ export function pageOfSource(key: string, id: string): number | undefined {
 	return page && pageSource(key, page) === id ? page : undefined;
 }
 
+/** A page's size as the file prints it. One that was turned to be read is printed the other way round. */
+export const printedSize = ({ number, width, height, turned }: PaperPage) => turned ? { number, width: height, height: width } : { number, width, height };
+
+/** How far down its printed page a block begins, from 0 to 1. On a page that was turned the top is as good a place as any. */
+export const depthOf = (page: PaperPage, block: number) => page.turned ? 0 : (page.blocks[block]?.box.y ?? 0) / page.height;
+
 export const placeLabel = (page: number, section: string) => `p. ${page} · ${section}`.slice(0, LABEL_LENGTH);
 
 /** Marks a page as a source, so that words selected in it know where they are from. */

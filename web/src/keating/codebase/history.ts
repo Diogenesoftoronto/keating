@@ -1,5 +1,5 @@
 import {
-	checkpointIds, createWhyReader, declaredAt, readMessage, tellApart, tellOnce, traceLines, whyChange, whyReview,
+	checkpointIds, createWhyReader, declaredAt, readEvidence, readMessage, tellApart, tellOnce, traceLines, whyChange, whyReview,
 	type AskedSession, type Discussion, type FileCommits, type HistoryCommit, type LineTrace, type LocatedRepo, type RepoChange, type ToldChange, type WhyChange, type WhyCommit, type WhyReader,
 } from "../../../../shared/codebase/index.js";
 import { repositoryKey } from "./address";
@@ -443,17 +443,11 @@ export function createHistory(repo: LocatedRepo, reader: WhyReader): CodeHistory
 		review: (change) => view(`review:${nameOf(change)}`, () => whyReview(change, changes.get(nameOf(change)))),
 		readReview: (change) => once(`review:${nameOf(change)}`, async () => {
 			const name = nameOf(change);
-			const { kind, title, body, state, to, commits = [] } = change;
-			const known = changes.get(name) ?? {};
-			const said = [title, body ?? "", ...commits.map(({ message }) => message)].join("\n\n");
-			const [discussion, sessions] = await Promise.allSettled([
-				known.discussion ?? (kind === "commit" ? reader.discussion({ sha: to, message: commits[0]?.message ?? said }) : reader.issues(said).then((issues) => ({ pull: null, issues }))),
-				known.sessions ?? reader.sessions(commits.slice(-REQUESTS_AT_ONCE)),
-			]);
-			learn(name, { ...(discussion.status === "fulfilled" ? { discussion: discussion.value } : {}), ...(sessions.status === "fulfilled" ? { sessions: sessions.value } : {}) });
+			const { failure, ...found } = await readEvidence(change, reader, changes.get(name));
+			learn(name, found);
 			// What is still being talked about can read differently tomorrow.
-			changed(...(state === "open" ? [] : [changeRow(name)]));
-			if (discussion.status === "rejected") throw discussion.reason;
+			changed(...(change.state === "open" ? [] : [changeRow(name)]));
+			if (failure) throw failure;
 		}),
 	};
 }

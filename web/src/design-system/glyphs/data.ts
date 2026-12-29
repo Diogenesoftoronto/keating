@@ -1292,7 +1292,7 @@ export const LABELS = {
   key: "access key",
   card: "payment",
   hand: "ask to step in",
-  bot: "Keating bot",
+  bot: "Keating Bot",
   react: "react",
   image: "image",
   camera: "camera",

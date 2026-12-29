@@ -1,0 +1,202 @@
+{
+  "key": "arxiv:2507.09089",
+  "field": "Software engineering",
+  "level": 2,
+  "summary": "Many programmers now work with AI tools, but small made-up tasks cannot show what happens in large projects that people know well. Counting lines of code or finished changes can mislead too. The authors had 16 experienced open-source developers work on real tasks from their own projects, let chance decide for each task whether AI was allowed, and measured how long each one took.",
+  "before": [
+    "What random assignment does in an experiment",
+    "How an open-source project takes in changes: issues, pull requests and review",
+    "What a confidence interval says about an estimate"
+  ],
+  "after": [
+    "Why the tasks were listed before anyone knew whether AI would be allowed",
+    "Why counting code or finished changes can be a poor measure of productivity",
+    "How to weigh possible causes in a study not built to test each of them",
+    "Which settings the result can and cannot be carried over to"
+  ],
+  "about": {
+    "who": "Joel Becker, Nate Rush, Beth Barnes and David Rein work at METR, short for Model Evaluation & Threat Research. Becker and Rush contributed equally.",
+    "why": "AI systems did well on software tests and in laboratory tasks, but those tasks were mostly small and self-contained. Earlier studies in real workplaces counted output that AI can swell without more work being done. The authors saw software as a key place to watch what AI can do, and wanted a measure of time on real tasks."
+  },
+  "sections": {
+    "Introduction": "Says why benchmarks and earlier field studies leave the question open, and what this study does differently.",
+    "Methodology": "Describes the developers and their projects, how tasks were listed and assigned, what the tools were and what was recorded.",
+    "Results": "Reports the measured effect, sets it beside what developers and experts forecast, shows where the time went and examines possible causes.",
+    "Discussion": "Says what the authors think the result shows and warns against stretching it.",
+    "Extended Discussion": "Lists readings of the study that its evidence does not support and compares it with other studies.",
+    "Factor Analysis": "Goes through each possible cause of the result and weighs the evidence for and against it.",
+    "Empirical Strategy": "Sets out the statistical model, the intervals around the estimates and checks on both.",
+    "Open-Source Development and AI Tooling Primers": "Explains how open-source projects work and what the AI tools do.",
+    "Recruitment and Onboarding": "Gives the messages, instructions, training and questions used with the developers, and describes who they were."
+  },
+  "terms": [
+    { "term": "repository", "meaning": "The store of a software project's code and its history of changes." },
+    { "term": "issue", "meaning": "A written task on a project, such as a bug to fix or a feature to add. It is the unit that was randomized here." },
+    { "term": "pull request", "meaning": "A proposed change to a project, sent for another developer to review before it is merged." },
+    { "term": "Cursor Pro", "meaning": "A code editor with AI built in: a chat, and an agent that can edit files and run commands." },
+    { "term": "slowdown", "meaning": "The authors' word for tasks taking longer when AI was allowed than when it was not." },
+    { "term": "experimental artifact", "meaning": "A result produced by the way the study was set up, not by the thing being studied." },
+    { "term": "tacit", "meaning": "Known from experience but not written down, as much knowledge of an old project is." },
+    { "term": "greenfield", "meaning": "A project started from nothing, with no old code to fit into." }
+  ],
+  "figures": {
+    "Figure 1": "See who forecast what, and at which moment, before comparing it with what was measured.",
+    "Figure 2": "Find the point where tasks are assigned by chance and what had already been written down by then.",
+    "Figure 5": "Each curve shows the share of tasks done within a given time. Compare them at short and at long tasks.",
+    "Figure 6": "Compare how working time is divided in the two conditions. These are shares, not minutes.",
+    "Table 1": "The possible causes, grouped by how much evidence there is. Keep the marks apart from the verdicts.",
+    "Table 2": "Claims the authors say they do not support. Check your own summary of the paper against this list."
+  },
+  "questions": [
+    {
+      "id": "guess",
+      "kind": "predict",
+      "ask": "Experienced developers worked on tasks in projects they knew, with AI tools allowed on some and not on others. What do you expect was found?",
+      "options": [
+        "With AI, tasks took longer, though the developers felt faster",
+        "With AI, tasks took a quarter less time, as developers forecast",
+        "With AI, tasks were a little faster, though developers felt no gain",
+        "With AI, tasks took as long, though much more code was written"
+      ],
+      "why": "Allowing AI increased completion time by 19 per cent. Before starting, the developers had forecast a 24 per cent saving, and afterwards they still believed they had saved 20 per cent.",
+      "quotes": ["Surprisingly, we find that allowing AI actually increases completion time by 19%—AI tooling slowed developers down."]
+    },
+    {
+      "id": "lines",
+      "kind": "passage",
+      "ask": "With a new tool, a developer's share of merged changes doubles. Why might the authors still doubt that the developer became more productive?",
+      "options": [
+        "The same work may have been cut into more and smaller pieces",
+        "Merged changes are never checked, so they may not work at all",
+        "Developers merge more whenever they know they are being watched",
+        "A change in one person's share says nothing without a benchmark"
+      ],
+      "why": "A count of outputs can rise while the work done stays the same. That is why this study fixes each task first and then measures the time it takes.",
+      "quotes": ["code can be more verbose but functionally equivalent, and tasks can be broken up into multiple smaller tasks without the total amount of work changing"]
+    },
+    {
+      "id": "forecast-first",
+      "kind": "passage",
+      "ask": "Developers forecast the time for each task before chance decided whether AI would be allowed. What made that order useful?",
+      "options": [
+        "The forecasts gauge difficulty without being swayed by the assignment",
+        "The forecasts let developers pick which tasks would be done with AI",
+        "The forecasts set a time limit that both conditions then had to keep",
+        "The forecasts replaced timing on tasks that nobody managed to finish"
+      ],
+      "why": "A forecast made after the assignment could be coloured by it. Made before, it says how hard a task looked, which helps to compare like with like.",
+      "quotes": ["This provides a measure of issue difficulty independent of random treatment assignment"]
+    },
+    {
+      "id": "calibrated",
+      "kind": "passage",
+      "ask": "Developers' forecasts went along fairly well with the actual times, both with and without AI. What were they nonetheless wrong about?",
+      "options": [
+        "Which way AI would push the time a task took",
+        "Which tasks would take longer than the others",
+        "How often their changes would be sent back",
+        "How hard it would be to learn the new editor"
+      ],
+      "why": "Ranking tasks by length and judging a tool are different skills. A developer can know that one task is bigger than another and still be wrong that AI will shorten both.",
+      "quotes": ["This suggests that developers are broadly well-calibrated on the relative amount of time that issues will take, but their expectations regarding the usefulness of AI assistance are reversed."]
+    },
+    {
+      "id": "carry-over",
+      "kind": "passage",
+      "ask": "Which case do the authors say their results leave room for a large speedup in?",
+      "options": [
+        "A developer building a small new program in unfamiliar territory",
+        "A maintainer mending a part of an old project they wrote themselves",
+        "A team with strict review rules working on a very large codebase",
+        "A long-time contributor doing a kind of task they have often done"
+      ],
+      "why": "Deep familiarity and large, mature code seem to add to the slowdown, and a small new project has neither. The authors say their results are consistent with a speedup there, not that they showed one.",
+      "quotes": ["our results are consistent with small greenfield projects or development in unfamiliar codebases seeing substantial speedup from AI assistance."]
+    },
+    {
+      "id": "kept-using",
+      "kind": "passage",
+      "ask": "Developers were free to ignore AI when it was allowed. What does the factor analysis suggest about why they might use it even where it cost them time?",
+      "options": [
+        "They believed it saved time, so they saw no reason to stop",
+        "They had been told to use it on every task where allowed",
+        "They were paid more for each task on which they used it",
+        "They could not turn it off inside the editor they were given"
+      ],
+      "why": "A person who thinks a tool is helping will not set it aside. Their forecasts and their estimates afterwards both show that belief. The authors put it as something that may happen.",
+      "quotes": ["This overoptimistic view may lead developers to overuse AI assistance, despite its negative effect on their productivity."]
+    },
+    {
+      "id": "own-reports",
+      "kind": "passage",
+      "ask": "The developers reported their own times. How did the authors check that this had not created the slowdown?",
+      "options": [
+        "They timed the work from screen recordings and compared",
+        "They asked developers to report each time a second time",
+        "They had reviewers guess how long each change had taken",
+        "They left out every task whose time looked surprisingly long"
+      ],
+      "why": "A recording does not depend on what the developer remembers or believes. On the same tasks, timing by recording gave much the same slowdown as the reports.",
+      "quotes": ["We observe a 25% slowdown when using total screen recording time instead of the self-reported time spent"]
+    },
+    {
+      "id": "argument",
+      "kind": "argument",
+      "ask": "Put the argument of the paper in order.",
+      "steps": [
+        "Tests and laboratory tasks leave out much of real software work",
+        "In real work, output counts can rise with no gain, so time on set tasks is measured",
+        "Tasks are listed first, and then chance decides where AI is allowed",
+        "With AI allowed the tasks take longer, against what everyone forecast",
+        "So possible causes are sought, with warnings about other settings"
+      ],
+      "why": "Each step answers the one before: the gap in the evidence calls for real work, real work calls for a fixed measure, and the surprise calls for explanation and caution.",
+      "quotes": [
+        "tasks used in these lab experiments sacrifice realism for scale and efficiency",
+        "Crucially, the tasks are defined before they are randomized",
+        "Given the surprising nature of this result, we investigate 21 potential contributing factors"
+      ]
+    },
+    {
+      "id": "evidence",
+      "kind": "claims",
+      "ask": "Match each claim with the evidence the paper gives for it.",
+      "pairs": [
+        ["An unfamiliar editor does not explain the result", "Those with comparable editors in both conditions were still slowed"],
+        ["The result is not from developers ignoring the tools", "Recordings show AI in use on most tasks where it was allowed"],
+        ["Much of what the tool offered was not taken", "Under 44 per cent of generations in Cursor were accepted"],
+        ["Tasks that were never reviewed do not drive the result", "Even extreme guesses for their review time left a slowdown"]
+      ],
+      "why": "Three of these rule an explanation out, and one supports a cause. The authors warn that such pieces are suggestive, since the study was not sized to test each.",
+      "quotes": [
+        "When we restrict to developers who are using comparible IDEs between treatment conditions, we observe a slowdown of 24%.",
+        "developers do not use AI in only 16.4% of them",
+        "When using Cursor, developers accept <44% of the generations.",
+        "we still do not observe substantial impacts on our speedup estimates in either case"
+      ]
+    },
+    {
+      "id": "limits",
+      "kind": "limits",
+      "ask": "Which of these does the study show, and which would it take another study to know?",
+      "groups": {
+        "This study shows it": [
+          "In this setting, allowing AI made tasks take longer on average",
+          "On average these developers believed AI had saved them time",
+          "Experts in two fields forecast a saving that did not appear"
+        ],
+        "It would take another study": [
+          "Most software developers are slowed down by AI tools",
+          "Later models would also slow these developers down",
+          "Far longer practice with the tools would not change the result"
+        ]
+      },
+      "why": "Sixteen developers, mature projects they knew well and the tools of early 2025 make a particular setting. The authors list these wider claims among those their evidence does not support.",
+      "quotes": [
+        "these results do not imply that current AI systems are not useful in many realistic, economically relevant settings.",
+        "these results do not imply that future models will not speed up developers in this exact setting",
+        "it’s plausible that much more experience could yield speedup."
+      ]
+    }
+  ]
+}

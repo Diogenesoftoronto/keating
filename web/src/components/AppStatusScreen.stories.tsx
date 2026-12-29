@@ -14,7 +14,7 @@ type Story = StoryObj<typeof meta>;
 
 export const Loading: Story = {
 	args: { status: "loading", onBack: undefined },
-	parameters: { docs: { description: { story: "Moving TV snow stays inside Keatingbot's screen. It freezes for the system reduced-motion preference or Keating's reduced-motion setting." } } },
+	parameters: { docs: { description: { story: "Moving TV snow stays inside Keating Bot's screen. It freezes for the system reduced-motion preference or Keating's reduced-motion setting." } } },
 };
 export const NotFound: Story = { args: { status: "404" } };
 export const Forbidden: Story = { args: { status: "403" } };

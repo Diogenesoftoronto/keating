@@ -143,10 +143,11 @@ pub fn choose_port(last: u16) -> u16 needs { std.sys.Net } fails { std.sys.IoErr
     std.sys.Net.local_port(fd)?
 }
 
-/// What the host is asked for before a page can be shown.
-pub fn opening_calls(places: Places, secret: str, port: u16, parent: Vec<(str, str)>) -> Vec<HostCall> {
+/// What the host is asked for before a page can be shown. `workspace` is the learner's folder.
+pub fn opening_calls(places: Places, workspace: str, secret: str, port: u16, parent: Vec<(str, str)>) -> Vec<HostCall> {
     let variables = ["${json_text(name)}:${json_text(value)}" for (name, value) in server_environment(parent, places.data, port)]
     [
+        HostCall { method: "needle.open", params: "{\"workspace\":${json_text(workspace)}}" },
         HostCall { method: "store.open", params: "{\"directory\":${json_text(std.path.join(places.data, "p2p"))},\"secret\":\"$secret\",\"label\":\"desktop:linux\"}" },
         HostCall { method: "server.start", params: "{\"entry\":${json_text(std.path.join(places.resources, "nitro/server/index.mjs"))},\"environment\":{${std.text.join(variables, ",")}}}" },
     ]

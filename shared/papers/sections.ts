@@ -1,7 +1,7 @@
 /** The parts of a paper: its sections, its figures and tables, and how long it takes to read. */
 import type { Block, PaperPage, PaperSection } from "./types.js";
 
-const BACK = /^(?:references|bibliography|literature cited|works cited|notes(?: and references)?|endnotes|acknowledge?ments?|author(?:s’|s')? (?:contributions?|information|details)|(?:competing|conflicts? of|conflicting|declaration of(?: competing)?) interests?|funding|(?:data|code|software)(?: and (?:data|code|software))? availability|availability of|code and reproducibility|ethic(?:s|al)\b|consent for|supporting information|supplementa(?:l|ry)|additional (?:information|files)|publisher[’']s note|abbreviations|online content|reporting summary|disclosures?|credit author)/i;
+const BACK = /^(?:references|bibliography|literature cited|works cited|notes(?: and references)?|endnotes|acknowledge?ments?|author(?:s’|s')? (?:contributions?|information|details)|(?:competing|conflicts? of|conflicting|declaration of(?: competing)?) interests?|funding|(?:data|code|software)(?: and (?:data|code|software))? availability|(?:data and code|code and data)$|availability of|code and reproducibility|ethic(?:s|al)\b|consent for|supporting information|supplementa(?:l|ry)|additional (?:information|files)|publisher[’']s note|abbreviations|online content|reporting summary|disclosures?|credit author)/i;
 /** Capitals a heading keeps when it is set in ordinary letters again. */
 const SMALL = /^(?:a|an|and|as|at|by|for|from|in|of|on|or|the|to|vs|with)$/;
 
@@ -25,7 +25,15 @@ export function readHeading(text: string, capitals: ReadonlySet<string> = new Se
   return { title, ...(number ? { number } : {}) };
 }
 
+/** What no other part can hold: these begin a part of their own even right below another heading. */
+const OPENS = /^(?:abstract|summary|introduction|background)$/i;
+/** A summary for everyone, which some journals set in a box wherever there is room. */
+const BOXED = /^(?:author|editors?[’']?) summary$/i;
+const MOST_BOXED = 400;
+
 const isText = (block: Block) => block.kind === "paragraph" || block.kind === "item";
+
+interface Heading { block: Block; at: number; page: number }
 
 /**
  * Where a paper divides. The main headings decide; without any, each page is a
@@ -38,16 +46,33 @@ export function readSections(pages: readonly PaperPage[]): PaperSection[] {
   const chosen = main.length > 1 ? main : headings;
   if (chosen.length < 2) return byPage(pages);
 
+  const words = (from: Heading, to: Heading | undefined) => pages.slice(from.page - 1, to ? to.page : undefined).reduce((sum, page) => sum + page.blocks.reduce((count, block, at) =>
+    isText(block) && (page.number > from.page || at > from.at) && (!to || page.number < to.page || at < to.at) ? count + block.text.split(/\s+/).length : count, 0), 0);
   const sections: PaperSection[] = [];
   const [first] = chosen;
   const before = pages.flatMap((page) => page.blocks.flatMap((block, at) => isText(block) && (page.number < first!.page || (page.number === first!.page && at < first!.at)) ? [{ block, at, page: page.number }] : []));
   const opening = before.reduce((sum, { block }) => sum + block.text.length, 0);
-  if (opening > 200) sections.push({ title: opening < 3500 && before[0]!.page === 1 ? "Abstract" : "Opening", page: before[0]!.page, block: before[0]!.at });
-  for (const { block, at, page } of chosen) {
+  if (opening > 200 && !(opening < 3500 && OPENS.test(readHeading(first!.block.text, capitals).title))) sections.push({ title: opening < 3500 && before[0]!.page === 1 ? "Abstract" : "Opening", page: before[0]!.page, block: before[0]!.at });
+  /** The last heading that began a part, when nothing has been said under it yet. */
+  let bare: Heading | undefined;
+  for (const [index, heading] of chosen.entries()) {
+    const { block, at, page } = heading;
     const { title, number } = readHeading(block.text, capitals);
     const back = isBackMatter(title);
     const last = sections.at(-1);
-    if (back && last?.back) { if (/^references|^bibliography/i.test(title) && !/reference/i.test(last.title)) last.title = "Notes and references"; continue; }
+    const length = words(heading, chosen[index + 1]);
+    // Such a box ends without a sign, and the part it stands in goes on.
+    if (BOXED.test(title) && length > MOST_BOXED && last) continue;
+    if (back && last?.back) {
+      if (/^references|^bibliography/i.test(title) && !/reference/i.test(last.title)) { last.title = "Notes and references"; delete last.number; }
+      continue;
+    }
+    if (bare && !last!.back) {
+      // A heading right below another is a part of it, unless the one above was only the title once more.
+      if (!OPENS.test(title)) { if (length) bare = undefined; continue; }
+      sections.pop();
+    }
+    bare = length ? undefined : heading;
     sections.push({ title, ...(number ? { number } : {}), page, block: at, ...(back ? { back: true as const } : {}) });
   }
   return sections;

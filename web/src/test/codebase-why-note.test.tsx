@@ -158,8 +158,8 @@ describe("the note beside the code", () => {
 		inOrder(words(show(<WhyNote file={FILE} lines={lines} />)), "Read the port as a number", "The commit says no more than that.", "No pull request or issue is linked to it.");
 	});
 
-	test("is not there where the forge cannot say what changed a file", () => {
-		expect(show(<WhyNote file={FILE} />, { repo: { ...repo, kind: "tangled" } })).toBe("");
+	test("is not there where there is no forge to ask", () => {
+		expect(show(<WhyNote file={FILE} />, { repo: { ...repo, kind: "local" } })).toBe("");
 	});
 });
 
@@ -209,9 +209,22 @@ describe("the top of a review", () => {
 		inOrder(top, "The problem it answers", "tomas", "The commit message says", "so that a short outage does not lose any of them", "Mira Olsen", "commit 0000000", "10 months ago");
 	});
 
-	test("marks a guess as one, and says so when there is nothing at all", () => {
+	test("marks a guess as one, and says that nobody wrote anything only after it has looked", async () => {
 		const quiet: RepoChange = { ...change, kind: "commit", number: null, title: "Fix worker loop", body: null, state: null };
 		expect(review(quiet).top).toContain("Keating’s guess");
-		expect(review({ ...quiet, title: "Wip", files: [] }).top).toBe("Nobody wrote down why this was done.");
+		const silent = { ...quiet, title: "Wip", files: [] };
+		expect(review(silent).top).toBe("The commit says no more than that.");
+		await historyOf(repo)!.readReview(silent);
+		expect(review(silent).top).toBe("Nobody wrote down why this was done.");
+	});
+
+	test("shows the way to a pull request that has only a title, because its comments may say more", async () => {
+		const answer = globalThis.fetch;
+		const pull = { number: 21, title: "Wip", body: null, html_url: "https://github.com/acme/serve/pull/21", user: { login: "mira" }, state: "closed", created_at: "2026-03-01T00:00:00Z", closed_at: "2026-03-02T00:00:00Z", merged_at: "2026-03-02T00:00:00Z", comments: 7 };
+		globalThis.fetch = (async (input: string) => input.includes(`/commits/${change.to}/pulls`) ? Response.json([pull]) : answer(input)) as unknown as typeof fetch;
+		const silent: RepoChange = { ...change, kind: "commit", number: null, title: "Wip", body: null, state: null, files: [] };
+		await historyOf(repo)!.readReview(silent);
+		const { top } = review(silent);
+		expect(top).toBe("The commit says no more than that, and the pull request was opened with only a title. Pull request #21, 7 comments");
 	});
 });

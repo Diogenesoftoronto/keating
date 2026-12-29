@@ -244,8 +244,9 @@ export function useAgentSessionLifecycle({
       refs.ensureSessionStartContextRef.current = ensureSessionStartContext;
 
       // NodePod is the browser-only local sandbox. Explicit remote/cloud modes
-      // stay external and must never be silently captured by a local pod.
-      if (shouldAutoBootNodePod(agentRuntime)) {
+      // stay external and must never be silently captured by a local pod. A chat
+      // about a repository reads its code and has nothing to run.
+      if (shouldAutoBootNodePod(agentRuntime) && !refs.document?.source) {
         refreshToolsForNodePod({
           refs, agent, sessionId: agentSessionId, resolvedModel, portableHosts,
           speechSettings, courseContext, toolOptions, bootNodePod,

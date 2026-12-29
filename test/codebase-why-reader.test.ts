@@ -2,10 +2,10 @@
 import { describe, expect, test } from "bun:test";
 import fc from "fast-check";
 import { createGitHubAsk, gitHubCommit, gitHubDiscussion } from "../shared/codebase/github-history.js";
-import { RepoSourceError } from "../shared/codebase/source.js";
+import { RepoSourceError, type RepoChange } from "../shared/codebase/source.js";
 import { declaredAt } from "../shared/codebase/why/declaration.js";
 import { isTelling, matchLines, traceLines, type LineRange, type LineTrace, type Step } from "../shared/codebase/why/lines.js";
-import { createWhyReader, type FetchFile } from "../shared/codebase/why/reader.js";
+import { createWhyReader, readEvidence, type Discussion, type FetchFile, type WhyReader } from "../shared/codebase/why/reader.js";
 
 const sha = (seed: number | string) => String(seed).padStart(40, "0");
 const REPO = { kind: "github", owner: "acme", name: "tool" } as const;
@@ -308,7 +308,6 @@ describe("the reader for one place", () => {
     expect((await reader.commits("src/a b.ts", sha(9), { page: 7 })).pages).toBe(7);
     expect(asked).toHaveLength(2);
     expect((await reader.commits("nothing", sha(9)).catch((error: unknown) => error) as RepoSourceError).detail).toEqual({ code: "not_found", what: "ref" });
-    expect(createWhyReader({ kind: "tangled", owner: "acme", name: "tool" })).toBeNull();
     expect(createWhyReader({ kind: "local", owner: null, name: "tool" })).toBeNull();
   });
 
@@ -365,6 +364,39 @@ describe("the reader for one place", () => {
     expect(await reader.text("src/a b.ts", sha(2))).toBe("one\ntwo");
     expect(await reader.text("src/a b.ts", sha(1))).toBeNull();
     expect(asked.every((address) => address.startsWith("raw:"))).toBe(true);
+  });
+});
+
+describe("what else tells why a change under review was made", () => {
+  const made = Array.from({ length: 20 }, (_, at) => ({ sha: sha(at + 1), message: `Step ${at + 1}`, author: "Mira Olsen", handle: null, coAuthors: [], date: "2026-03-01T00:00:00Z", parents: 1, url: null }));
+  const pull: RepoChange = { kind: "pull", number: 12, title: "Cache the settings", body: "Fixes #7", author: "mira", date: null, url: "https://github.com/acme/tool/pull/12", state: "open", from: sha(0), to: sha(20), files: [], commits: made };
+  const talk: Discussion = { pull: null, issues: [] };
+  function source(more: Partial<WhyReader> = {}) {
+    const asked: string[] = [];
+    const note = (what: string) => { asked.push(what.replace(/\s+/g, " ")); };
+    return { asked, reader: {
+      discussion: async ({ sha: id, message }: { sha: string; message: string }) => { note(`discussion ${Number(id)} ${message}`); return talk; },
+      issues: async (text: string) => { note(`issues ${text}`); return []; },
+      sessions: async (commits: readonly unknown[]) => { note(`sessions ${commits.length}`); return []; }, ...more,
+    } };
+  }
+
+  test("is asked of the issues it names, or of what was said about a commit, and of the latest records", async () => {
+    const { asked, reader } = source();
+    expect(await readEvidence(pull, reader)).toEqual({ discussion: talk, sessions: [] });
+    expect(asked).toEqual([expect.stringMatching(/^issues Cache the settings Fixes #7 Step 1 .*Step 20$/) as unknown as string, "sessions 12"]);
+    asked.length = 0;
+    await readEvidence({ ...pull, kind: "commit", number: null, state: null, commits: [made[19]!] }, reader);
+    expect(asked).toEqual(["discussion 20 Step 20", "sessions 1"]);
+    asked.length = 0;
+    expect(await readEvidence(pull, reader, { discussion: talk, sessions: [] })).toEqual({ discussion: talk, sessions: [] });
+    expect(asked).toEqual([]);
+  });
+
+  test("can be missing in part, and says why", async () => {
+    const limit = new Error("limit");
+    expect(await readEvidence(pull, source({ issues: async () => { throw limit; } }).reader)).toEqual({ sessions: [], failure: limit });
+    expect(await readEvidence(pull, source({ sessions: async () => { throw limit; } }).reader)).toEqual({ discussion: talk });
   });
 });
 

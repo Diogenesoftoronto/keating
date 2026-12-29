@@ -1,0 +1,118 @@
+/// Reads what Electron's `safeStorage` encrypted on Linux: AES-128 in CBC mode, in the format of Chromium. This
+/// app never writes it. What it keeps itself goes to the system's keyring as it is.
+namespace keating
+
+const BLOCK: u64 = 16
+const ROUNDS: u64 = 10
+/// What the bytes of a column are multiplied with to undo their mixing.
+const UNMIX: [u8; 4] = [14, 11, 13, 9]
+/// Before every ciphertext that was made with the keyring's password. With `v10` the password is one that
+/// Chromium has built in, which protects nothing, so it is refused.
+const KEYRING_FORMAT: str = "v11"
+
+/// The cipher's substitution of bytes, and the same backwards.
+struct Substitution { forward: [u8; 256], back: [u8; 256] }
+
+/// Multiplies by two in the field that the cipher calculates in.
+priv fn doubled(byte: u8) -> u8 {
+    let shifted = (byte & 0x7f) << 1
+    if (byte & 0x80) != 0 { shifted ^ 0x1b } else { shifted }
+}
+
+priv fn multiplied(byte: u8, factor: u8) -> u8 {
+    let sum: u8 = 0
+    let power = byte
+    let left = factor
+    while left != 0 {
+        if (left & 1) != 0 { sum = sum ^ power }
+        power = doubled(power)
+        left = left >> 1
+    }
+    sum
+}
+
+priv fn rotated(byte: u8, by: u8) -> u8 { ((byte & (0xff >> by)) << by) | (byte >> (8 - by)) }
+
+priv fn make_substitution() -> Substitution {
+    let s = Substitution { forward: [0u8; 256], back: [0u8; 256] }
+    s.forward[0] = 0x63
+    s.back[0x63] = 0
+    // `power` takes every value but 0, as the powers of three, and `inverse` is what it has to be multiplied
+    // with to give one.
+    let power: u8 = 1
+    let inverse: u8 = 1
+    for _ in 0..255 {
+        power = power ^ doubled(power)
+        inverse = inverse ^ ((inverse & 0x7f) << 1)
+        inverse = inverse ^ ((inverse & 0x3f) << 2)
+        inverse = inverse ^ ((inverse & 0x0f) << 4)
+        if (inverse & 0x80) != 0 { inverse = inverse ^ 0x09 }
+        let byte = inverse ^ rotated(inverse, 1) ^ rotated(inverse, 2) ^ rotated(inverse, 3) ^ rotated(inverse, 4) ^ 0x63
+        s.forward[power.to_u64()] = byte
+        s.back[byte.to_u64()] = power
+    }
+    s
+}
+
+/// One key for the start and one for each round.
+priv fn round_keys(key: [u8], s: Substitution) -> [u8; 176] {
+    let keys: [u8; 176] = [0u8; 176]
+    for i in 0..BLOCK { keys[i] = key[i] }
+    let constant: u8 = 1
+    let at = BLOCK
+    while at < keys.len() {
+        let word: [u8; 4] = [keys[at - 4], keys[at - 3], keys[at - 2], keys[at - 1]]
+        if at % BLOCK == 0 {
+            word = [s.forward[word[1].to_u64()] ^ constant, s.forward[word[2].to_u64()], s.forward[word[3].to_u64()], s.forward[word[0].to_u64()]]
+            constant = doubled(constant)
+        }
+        for i in 0..4 { keys[at + i] = keys[at + i - BLOCK] ^ word[i] }
+        at += 4
+    }
+    keys
+}
+
+/// Takes the cipher off one block.
+priv fn open_block(sealed: [u8], keys: [u8], s: Substitution) -> [u8; 16] {
+    let state: [u8; 16] = [0u8; 16]
+    for i in 0..BLOCK { state[i] = sealed[i] ^ keys[ROUNDS * BLOCK + i] }
+    let round = ROUNDS
+    while round > 0 {
+        round -= 1
+        let moved: [u8; 16] = [0u8; 16]
+        // The block is four columns of four bytes. Each row moves back by its own number.
+        for i in 0..BLOCK { moved[(i + 4 * (i % 4)) % BLOCK] = s.back[state[i].to_u64()] }
+        for i in 0..BLOCK { state[i] = moved[i] ^ keys[round * BLOCK + i] }
+        if round == 0 { break }
+        for i in 0..BLOCK { moved[i] = state[i] }
+        for i in 0..BLOCK {
+            state[i] = 0
+            for step in 0..4 { state[i] = state[i] ^ multiplied(moved[i - i % 4 + (i + step) % 4], UNMIX[step]) }
+        }
+    }
+    state
+}
+
+/// The text behind `sealed`, which was encrypted with the `password` that Electron keeps in the keyring.
+pub fn open_sealed(password: str, sealed: [u8]) -> str fails { Refused } {
+    let unreadable = Refused { message: "Credential vault could not be decrypted." }
+    let start = KEYRING_FORMAT.len()
+    if sealed.len() < start + BLOCK || (sealed.len() - start) % BLOCK != 0 || sealed[..start] != std.bytes.of_str(KEYRING_FORMAT) { fail unreadable }
+    // One round of PBKDF2, which is one HMAC over the salt and the number of the part.
+    let key = std.crypto.hmac_sha1(password, "saltysalt\0\0\0\u{1}")
+    let s = make_substitution()
+    let keys = round_keys(key[..BLOCK], s)
+    let text: Vec<u8> = Vec.with_capacity(sealed.len())
+    let at = start
+    while at < sealed.len() {
+        let opened = open_block(sealed[at..at + BLOCK], keys, s)
+        for i in 0..BLOCK { text.push(opened[i] ^ (if at == start { ' ' } else { sealed[at + i - BLOCK] })) }
+        at += BLOCK
+    }
+    // The last byte says how many were added to fill the block, and each of them says the same.
+    let added = text[text.len() - 1].to_u64()
+    if added == 0 || added > BLOCK { fail unreadable }
+    for i in 0..added { if text[text.len() - 1 - i].to_u64() != added { fail unreadable } }
+    text.truncate(text.len() - added)
+    std.text.from_utf8(text) ?? { fail unreadable }
+}
