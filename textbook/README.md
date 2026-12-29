@@ -72,25 +72,15 @@ learner, the sessions, and the evening they all share.
 
 ## Documentation visual coverage
 
-The learner guides show captures of the running apps: desktop and narrow web
-classrooms, onboarding, model picker, custom provider, offline download and
-ready states, credit recovery, graded quiz, flashcard review, assignment and
-delivery indicators, workspace files, and three real terminal views
-(conversation, model picker, and session tree). The
+The learner guides show pictures of the running apps. The
+[capture notes](../scripts/docs-site/README.md#screenshot-contract) say what a
+picture and its caption need, and where its source is recorded. The
 [terminal guide](../docs/sacred-tui.md#component-workshop-and-still-frames) has
 stills of its own.
 
-The [capture notes](../scripts/docs-site/README.md#screenshot-contract) and
-[provenance manifest](../scripts/docs-site/assets/screenshots/captures.json)
-identify the sources. Component screenshots use authored fixtures; classrooms
-restore an authored lesson through local session storage; terminal screenshots
-run the actual host with an isolated demo provider. Native desktop/mobile
-captures and real payment, download, and course delivery verification remain
-outside this set. Older review images retain historical captions.
-
-Run `devenv tasks run keating:docs-screenshots` to recapture that set, update the
-guides' image dimensions and capture dates, and rebuild the docs. The pictures of
-the repository and paper pages are not part of it.
+Some pictures show a component or a lesson with authored data. They show how a
+screen looks. They do not prove that a payment, a download or the delivery of a
+course works.
 
 Existing tools can supply real captures: `video/shared/capture.mjs` captures
 Storybook stories or app routes, `scripts/capture-web-clips.mjs` records web
