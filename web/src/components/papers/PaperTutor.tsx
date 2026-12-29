@@ -11,6 +11,7 @@ import { addDraftQuote } from "../../keating/passage-quote-draft";
 import { playCue } from "../../keating/sound/cue";
 import type { StarterPrompt } from "../../keating/starter-prompts";
 import { AssistantChatPanel } from "../AssistantChatPanel";
+import { ChatsAbout } from "../ChatsAbout";
 import { pageCitations, type ReaderPanel } from "../documents/ReaderReply";
 import { usePaperDesk, type PaperDesk, type PaperRequest } from "./desk";
 import "../../pages/chat/chat-surface.css";
@@ -29,6 +30,10 @@ export interface PaperTutorProps {
 	pose(question: PaperQuestion): void;
 	onProvider(name: string): void;
 	keepReading(): void;
+	chat?: string;
+	onChat(id: string | undefined): void;
+	/** The head of the pane, where the menu of chats goes. */
+	head: HTMLElement | null;
 }
 
 function starters({ paper }: PaperDesk): StarterPrompt[] {
@@ -103,7 +108,7 @@ function Exchange({ turn, request, count, sight, switchModel, keepReading }: { t
 }
 
 /** The conversation about this paper. It keeps its own saved chat, apart from the main one. */
-export default function PaperTutor({ access, request, count, sight, pose, onProvider, keepReading }: PaperTutorProps) {
+export default function PaperTutor({ access, request, count, sight, pose, onProvider, keepReading, chat, onChat, head }: PaperTutorProps) {
 	const desk = usePaperDesk();
 	const { paper, progress, change, goTo } = desk;
 	const { intent } = progress;
@@ -113,10 +118,11 @@ export default function PaperTutor({ access, request, count, sight, pose, onProv
 		paper, progress: () => latest.current.desk.progress, sight: () => latest.current.sight,
 		show: (page, quote) => latest.current.desk.goTo({ page, quote }), pose: (question) => latest.current.pose(question),
 	}), [paper]);
+	const about = conversationOf(paper.key);
 	const document = useMemo((): AgentDocument => ({
-		id: conversationOf(paper.key), intent, keyProvider: access === "account" ? undefined : access,
+		id: about, home: { name: paper.meta.title, page: window.location.pathname }, chat, intent, keyProvider: access === "account" ? undefined : access,
 		prompt: () => paperPrompt(host, intent), source: { tools: () => paperTools(host), keeps: PAPER_KEEPS },
-	}), [paper.key, intent, access, host]);
+	}), [about, paper.meta.title, chat, intent, access, host]);
 	const agent = useKeatingAgent({ document });
 	const provider = agent.activeModel?.provider;
 	useEffect(() => { if (provider) onProvider(provider === "notorganic" ? "Not Organic" : provider); }, [provider, onProvider]);
@@ -127,6 +133,7 @@ export default function PaperTutor({ access, request, count, sight, pose, onProv
 			reader={{ cite: pageCitations(paper.pages.length, (page) => goTo({ page }, true)), footer: (turn) => <Exchange turn={turn} request={request} count={count} sight={sight} switchModel={agent.openModelSelector} keepReading={keepReading} /> }} />
 		<div className="pp-stance"><Segmented size="sm" label="I'm reading this to" value={intent} onChange={(next) => change((current) => ({ ...current, intent: next }))}
 			options={[{ value: "learn", label: "Learn it" }, { value: "use", label: "Use it" }]} /><span>{intent === "learn" ? "Keating asks first" : "Keating answers first, with pages"}</span></div>
+		<ChatsAbout agent={agent} about={about} label="this paper" place={head} onChat={onChat} />
 		{agent.dialogs}
 	</>;
 }

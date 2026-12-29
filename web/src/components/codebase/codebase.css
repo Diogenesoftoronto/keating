@@ -392,8 +392,8 @@ html[data-high-contrast=true] .cb { --line: var(--ink); --line-soft: var(--ink-s
 /* ── Asking ────────────────────────────────────────────────────────────── */
 .cb-ask { display: flex; flex-direction: column; min-width: 0; min-height: 0; border-left: 1px solid var(--line); background: var(--background); }
 .cb-ask[hidden] { display: none; }
-.cb-ask > header { flex: none; display: flex; align-items: center; justify-content: space-between; min-height: 1.8269rem; padding: .24rem .4rem .24rem .82rem; border-bottom: 1px solid var(--line-soft); }
-.cb-ask > header b { font: 600 .625rem/1.4 var(--font-ui); }
+.cb-ask > header { flex: none; display: flex; align-items: center; gap: .2rem; min-height: 1.8269rem; padding: .24rem .4rem .24rem .82rem; border-bottom: 1px solid var(--line-soft); }
+.cb-ask > header b { flex: 1; font: 600 .625rem/1.4 var(--font-ui); }
 .cb-ask > .k-busy { flex: 1; }
 .cb-ask [data-compact=reader] { flex: 1; min-height: 0; min-width: 0; display: flex; flex-direction: column; overflow: auto; --ch-column: 100%; }
 .cb-ask .ch-starters { grid-template-columns: minmax(0, 1fr); }
