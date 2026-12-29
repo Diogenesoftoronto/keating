@@ -1,38 +1,11 @@
 import "fake-indexeddb/auto";
 import { IDBFactory } from "fake-indexeddb";
 import { beforeEach, describe, expect, test } from "bun:test";
-import { isTold, type AskedSession, type HistoryDiscussion, type RepoChange, type WhyCommit, type WhyReader } from "../../../shared/codebase/index.js";
+import { isTold, type RepoChange } from "../../../shared/codebase/index.js";
 import { createHistory, historyOf } from "../keating/codebase/history";
 import { deleteCodebase, loadHistory, resetCodebaseStore, saveCodebase, saveHistory, type SavedCodebase } from "../keating/codebase/store";
 import { BANK, INDEX, SHA, TOUR } from "./fixtures/codebase";
-
-const REPO = { ...INDEX.repo, kind: "github" as const, owner: "acme", name: "serve", sha: SHA };
-const FILE = "src/server.ts";
-const REQUEST = "Close the port when the process is told to stop, so that a restart does not fail.";
-const RECORD = "Entire-Checkpoint: a3b2c4d5e6f7";
-
-const id = (number: number) => number.toString(16).padStart(40, "0");
-/** Commit 1 is the oldest. */
-const commit = (number: number, message = `Change ${number}`): WhyCommit =>
-	({ sha: id(number), message, author: "Mira Olsen", handle: "mira", coAuthors: [], date: new Date(Date.UTC(2026, 0, number % 300 + 1)).toISOString(), parents: number === 1 ? 0 : 1, parent: number === 1 ? null : id(number - 1) });
-const newestFirst = (count: number, message?: (number: number) => string | undefined) => Array.from({ length: count }, (_, at) => commit(count - at, message?.(count - at)));
-const session = (sha: string, files = [FILE]): AskedSession => ({ id: `a3b2c4d5e6f7-${sha.slice(-4)}`, commit: sha, date: "2026-02-01T00:00:00Z", prompts: [REQUEST], agent: "Claude Code", url: null, files });
-const issue: HistoryDiscussion = { kind: "issue", number: 12, title: "Restarting fails half the time", body: "After a restart the port is still in use, and the server does not come up.", author: "tomas", url: "https://github.com/acme/serve/issues/12", openedAt: "2026-01-01T00:00:00Z", closedAt: null, state: "closed", labels: [], comments: 0, support: 0 };
-
-/** A reader that answers from memory and writes down what it was asked. */
-function reader(commits: WhyCommit[], more: Partial<WhyReader> = {}) {
-	const asked: string[] = [];
-	const answer: WhyReader = {
-		forge: "GitHub",
-		async commits(path, sha, { page = 1 } = {}) { asked.push(`commits ${path}@${sha.slice(0, 4)} ${page}`); return { commits: commits.slice((page - 1) * 100, page * 100), pages: Math.max(1, Math.ceil(commits.length / 100)) }; },
-		async text(path, sha) { asked.push(`text ${sha.slice(-4)}`); return `${path}\n`; },
-		async discussion({ sha }) { asked.push(`discussion ${sha.slice(-4)}`); return { pull: null, issues: [issue] }; },
-		async issues() { asked.push("issues"); return [issue]; },
-		async sessions(list) { asked.push(`sessions ${list.length}`); return list.map(({ sha }) => session(sha)); },
-		...more,
-	};
-	return { asked, reader: answer };
-}
+import { commit, FILE, id, newestFirst, reader, RECORD, REPO, REQUEST, session } from "./fixtures/codebase-history";
 
 const saved = (sha = SHA): SavedCodebase => ({
 	key: "acme/serve", repo: { ...REPO, sha }, ref: null, defaultBranch: "main", description: null, origin: "indexed", languages: ["typescript"], files: 3, lines: 33, stops: 3, questions: 3, savedAt: 1, openedAt: 1, checkedAt: 1,

@@ -69,8 +69,8 @@ export interface CodeHistory {
 	/** Finds the changes that wrote some lines, by comparing earlier versions of the file. `text` is the file as it is now. Costs no question beyond `readFile`. */
 	readLines(path: string, lines: Lines, text: string, signal?: AbortSignal): Promise<void>;
 
-	/** What was said about a commit; undefined before it was read. */
-	discussion(sha: string): Discussion | undefined;
+	/** What was said about a commit or a change under review; undefined before it was read. */
+	discussion(about: string | RepoChange): Discussion | undefined;
 	/** Reads the pull request that brought a commit in, and the issue it settles. At most two questions. */
 	readDiscussion(commit: Pick<HistoryCommit, "sha" | "message">): Promise<void>;
 
@@ -259,7 +259,7 @@ export function createHistory(repo: LocatedRepo, reader: WhyReader): CodeHistory
 			changed();
 		},
 
-		discussion: (sha) => changes.get(sha)?.discussion,
+		discussion: (about) => changes.get(typeof about === "string" ? about : nameOf(about))?.discussion,
 		readDiscussion: (commit) => once(`discussion:${commit.sha}`, async () => {
 			if (changes.get(commit.sha)?.discussion) return;
 			learn(commit.sha, { discussion: await reader.discussion(commit) });
