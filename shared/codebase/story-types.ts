@@ -148,8 +148,18 @@ export interface StoryEra {
   moments: string[];
 }
 
-/** One file's record: month it first appears, month of its latest change, changes in the last 90 days, changes in all, and how many of those were fixes. */
-export type StoryFilePulse = [first: number, latest: number, recent: number, total: number, fixes: number];
+/** One file's record. */
+export interface StoryFilePulse {
+  /**
+   * Months in which it changed and how often, as pairs, oldest first: `[3, 1, 9, 4]` is one change in month 3 and
+   * four in month 9. Changes under earlier names count, so the first month is when it appeared, as far as the record reaches.
+   */
+  changes: number[];
+  /** Changes in the last 90 days of the record. */
+  recent: number;
+  /** How many of all its changes were fixes. */
+  fixes: number;
+}
 
 /** How much changed where, by month. Months are counted from `start`. */
 export interface StoryPulse {
