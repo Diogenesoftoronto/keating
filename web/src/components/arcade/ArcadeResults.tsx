@@ -43,6 +43,7 @@ export function ArcadeResults({ summary, content, best, recorded, next, onAgain,
   const info = gameInfo(summary.game), rank = runRank(summary);
   const misses = summaryMisses(summary), answers = summaryAnswers(summary), right = summary.checks.filter(check => check.credit >= 1);
   const review = missesDraft(summary, info.name), newCards = missCards(summary, content).length;
+  const cardsHeld = cards.state === "saving" || cards.state === "saved";
 
   async function save() {
     setCards({ state: "saving" });
@@ -75,7 +76,10 @@ export function ArcadeResults({ summary, content, best, recorded, next, onAgain,
     <div className="arc-row">
       {review && <button type="button" className="arc-key" data-primary onClick={() => onDraft(review)}>{misses.length === 1 ? "Ask Keating about the miss" : "Go over the misses with Keating"}</button>}
       <button type="button" className="arc-key" data-primary={!review || undefined} onClick={onAgain}>Play again</button>
-      {newCards > 0 && cards.state !== "saved" && <button type="button" className="arc-key" disabled={cards.state === "saving"} onClick={() => void save()}>{cards.state === "saving" ? "Saving…" : `Make ${newCards === 1 ? "a flashcard" : `${newCards} flashcards`}`}</button>}
+      {/* It stays, with the focus on it, once the cards are saved. */}
+      {newCards > 0 && <button type="button" className="arc-key" aria-disabled={cardsHeld || undefined} onClick={() => { if (!cardsHeld) void save(); }}>
+        {cards.state === "saving" ? "Saving…" : cards.state === "saved" ? `${newCards === 1 ? "Flashcard" : "Flashcards"} saved` : `Make ${newCards === 1 ? "a flashcard" : `${newCards} flashcards`}`}
+      </button>}
       <button type="button" className="arc-key" onClick={onArcade}>Back to the arcade</button>
     </div>
     <p className="arc-note" role="status">

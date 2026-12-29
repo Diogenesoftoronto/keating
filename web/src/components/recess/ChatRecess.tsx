@@ -384,7 +384,8 @@ export default function ChatRecess({ lesson, sessionId, model, mode, host, onDra
     window.dispatchEvent(new CustomEvent(RECESS_OPEN_SESSION_EVENT, { detail: { sessionId: chat.id } }));
   }
 
-  async function saveCards({ play }: Recorded) {
+  async function saveCards({ play, cards: { state } }: Recorded) {
+    if (state === "saving" || state === "saved") return;
     const show = (cards: Recorded["cards"]) => setRecorded(now => now?.play === play ? { ...now, cards } : now);
     show({ state: "saving" });
     try {
@@ -638,9 +639,11 @@ export default function ChatRecess({ lesson, sessionId, model, mode, host, onDra
           onClick={() => onDraft(review)}>
           <RecessIcon name="quiz" size={14}/>{missed ? "Quiz me on what I missed" : "Quiz me on these"}
         </button>}
-        {stage === "log" && recorded && recorded.play.cards.length > 0 && recorded.cards.state !== "saved" && <button type="button" className="recess-key" data-glyph-host
-          disabled={recorded.cards.state === "saving"} onClick={() => void saveCards(recorded)}>
-          <RecessIcon name="lessons" size={14}/>{recorded.cards.state === "saving" ? "Saving…" : `Make ${recorded.play.cards.length === 1 ? "a flashcard" : `${recorded.play.cards.length} flashcards`}`}
+        {stage === "log" && recorded && recorded.play.cards.length > 0 && <button type="button" className="recess-key" data-glyph-host
+          aria-disabled={recorded.cards.state === "saving" || recorded.cards.state === "saved" || undefined} onClick={() => void saveCards(recorded)}>
+          <RecessIcon name="lessons" size={14}/>{recorded.cards.state === "saving" ? "Saving…"
+            : recorded.cards.state === "saved" ? `${recorded.play.cards.length === 1 ? "Flashcard" : "Flashcards"} saved`
+            : `Make ${recorded.play.cards.length === 1 ? "a flashcard" : `${recorded.play.cards.length} flashcards`}`}
         </button>}
       </div>
       <span className="recess-source-note">

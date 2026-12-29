@@ -67,10 +67,10 @@
   cursor: pointer;
   transition: transform 100ms ease-out, box-shadow 100ms ease-out;
 }
-.arc-key:not(:disabled):hover { transform: translate(-1px, -1px); box-shadow: 3px 3px 0 var(--arc-shadow); }
-.arc-key:not(:disabled):active { transform: none; box-shadow: none; }
+.arc-key:not(:disabled, [aria-disabled]):hover { transform: translate(-1px, -1px); box-shadow: 3px 3px 0 var(--arc-shadow); }
+.arc-key:not(:disabled, [aria-disabled]):active { transform: none; box-shadow: none; }
 .arc-key[data-primary] { border-color: var(--arc-green); background: var(--arc-green); color: var(--arc-on-green); }
-.arc-key:disabled { border-color: var(--arc-line); background: transparent; color: var(--ink-soft); cursor: default; }
+.arc-key:is(:disabled, [aria-disabled]) { border-color: var(--arc-line); background: transparent; color: var(--ink-soft); cursor: default; }
 .arc-link { display: inline-flex; align-items: center; gap: 6px; min-height: 28px; color: var(--arc-green); font: 600 var(--arc-s)/1.4 var(--font-ui); text-decoration: underline; text-underline-offset: 3px; cursor: pointer; }
 .arc-icon { display: inline-grid; place-items: center; flex: none; width: 36px; height: 36px; border: 1px solid transparent; border-radius: 4px; color: var(--ink); cursor: pointer; }
 .arc-icon:hover { border-color: var(--arc-line); background: var(--card); }
