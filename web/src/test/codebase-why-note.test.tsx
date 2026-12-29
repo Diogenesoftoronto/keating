@@ -157,6 +157,11 @@ describe("the top of a review", () => {
 		expect(rest).toBe("");
 	});
 
+	test("names the writer of a commit message beside its words, because others are heard before", () => {
+		const { top } = review({ ...change, kind: "commit", number: null, author: "Mira Olsen", state: null, commits: [{ sha: change.to, message: `${change.title}\n\n${change.body}`, author: "Mira Olsen", handle: "mira", coAuthors: [], date: change.date!, parents: 1, url: change.url }] }, [issue]);
+		inOrder(top, "The problem it answers", "tomas", "The commit message says", "so that a short outage does not lose any of them", "Mira Olsen", "commit 0000000", "10 months ago");
+	});
+
 	test("marks a guess as one, and says so when there is nothing at all", () => {
 		const quiet: RepoChange = { ...change, kind: "commit", number: null, title: "Fix worker loop", body: null, state: null };
 		expect(review(quiet).top).toContain("Keating’s guess");

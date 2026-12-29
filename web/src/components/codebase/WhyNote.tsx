@@ -218,7 +218,7 @@ export function ReviewWhy({ change, why }: { change: RepoChange; why: WhyChange 
 	// What is proposed can come without the messages of its commits, and those may say why.
 	const isRead = change.kind === "commit" || change.commits !== undefined;
 	return <div className="cw cw-review">
-		<Voices change={why} heading="h3" options={{ problemFirst: true, ...(proposal ? { proposal } : {}) }} known={change.kind === "commit" ? `commit:${change.to}` : undefined} />
+		<Voices change={why} heading="h3" options={{ problemFirst: true, ...(proposal ? { proposal } : {}) }} />
 		{isSilent(why) && why.isBare && !why.reasons.length && isRead && <p className="cw-silence">Nobody wrote down why this was done.</p>}
 	</div>;
 }
