@@ -246,7 +246,7 @@ keating map <topic>
 keating animate <topic>
 keating verify <topic>
 keating explain <film.json> [--voice] [--no-render] # Narrated film about code; see code-explainers.md
-keating codebase course <folder|address> [--seed TEXT] [--ref NAME] [--out DIR] [--json] # A whole course about a repository, as course.md and course.json; see codebase-courses.md
+keating codebase course <folder|address> [--seed TEXT] [--ref NAME] [--out DIR] [--json] # A whole course about a repository, as course.md and course.json
 keating codebase why <file>[:<name>|:<line>[-<line>]] [--all] [--json] # Why code is there, from git; see codebase-history.md
 
 # Evaluation & improvement
