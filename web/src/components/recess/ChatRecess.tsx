@@ -498,8 +498,8 @@ export default function ChatRecess({ lesson, sessionId, model, mode, host, onDra
             onChange={event => setSettings(s => ({ ...s, bossScenes: event.target.checked }))} />
         </label>
         <label className="recess-row">
-          <span className="recess-row-label">Sound</span>
-          <input type="checkbox" role="switch" className="recess-switch" checked={settings.sound}
+          <span className="recess-row-label">Sound{ui.sound.muted && <small>Off, because sound is off in Settings</small>}</span>
+          <input type="checkbox" role="switch" className="recess-switch" checked={settings.sound && !ui.sound.muted} disabled={ui.sound.muted}
             onChange={event => setSettings(s => ({ ...s, sound: event.target.checked }))} />
         </label>
       </div>
