@@ -119,3 +119,16 @@ test("recall budgeting removes whole source rows instead of clipping evidence", 
   expect(payload.matches).toHaveLength(1);
   expect(payload.matches[0].source.text).toBe("<".repeat(500));
 });
+
+test("an interrupted search keeps the vectors it finished, so a slow device gets there", async () => {
+  const sources = Array.from({ length: 40 }, (_, i) => source(`${i}`, i === 39 ? "near" : "far"));
+  let batches = 0, controller = new AbortController();
+  // The device has time for the question and two batches per search.
+  const index = createNeedleRetrieval(async texts => { if (texts.length > 1 && ++batches % 3 === 0) controller.abort(); return result(texts); });
+  const attempts: (number | undefined)[] = [];
+  for (let turn = 0; turn < 4; turn++) {
+    controller = new AbortController();
+    attempts.push((await index.search("near", sources, { signal: controller.signal }))?.considered);
+  }
+  expect(attempts.at(-1)).toBe(40);
+});

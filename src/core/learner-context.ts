@@ -57,7 +57,7 @@ export async function loadLearnerContext(cwd: string, retrieval: NeedleMemoryOpt
     if (a.source === "observed" && a.confidence !== b.confidence) return b.confidence - a.confidence;
     return b.updatedAt - a.updatedAt || a.id.localeCompare(b.id);
   });
-  if (!recalled) {
+  if (!recalled?.facts) {
     // Keep baseline positions across incomparable receipts; a conditional pairwise
     // comparator could be nontransitive. Only reorder each exact cohort's slots.
     const cohorts = new Map<string, number[]>();

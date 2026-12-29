@@ -69,6 +69,8 @@ export function createNeedleRetrieval(embed: NeedleEmbed) {
             if (previous?.text === source.text) next.set(source.id, previous);
           }
           const missing = sources.filter(source => !next.has(source.id));
+          // Kept from here on: a search that runs out of time leaves less for the next one.
+          cache = next;
           // Eight 500-code-unit spans fit the native 16 KiB UTF-8 request budget.
           for (let offset = 0; offset < missing.length; offset += 8) {
             if (!current()) return null;
@@ -78,7 +80,6 @@ export function createNeedleRetrieval(embed: NeedleEmbed) {
             batch.forEach((source, index) => next.set(source.id, { text: source.text, vector: [...result.vectors[index]] }));
           }
           if (!current()) return null;
-          cache = next;
           const limit = Math.max(1, Math.min(Number.isInteger(options.limit) ? options.limit! : 4, 16));
           const ranked = rankBySimilarity(queryResult.vectors[0], sources.map(source => ({ item: source, embedding: next.get(source.id)!.vector })), { limit });
           return { model: queryResult.model, considered: sources.length, matches: ranked.map(row => ({
