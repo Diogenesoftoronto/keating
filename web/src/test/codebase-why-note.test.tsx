@@ -83,7 +83,7 @@ describe("the note beside the code", () => {
 		const markup = show(<WhyNote file={FILE} />);
 		inOrder(words(markup),
 			"Why this file is here", "Load settings from a file", "Mira Olsen, 12 months ago", "The commit message says", "People had to edit the code to change the port", "commit 0000000",
-			"Why it changed since 3", "Cache the settings", "What was asked for", REQUEST, "Asked of Claude Code", "The commit message says", "because nothing kept them", "2 changes without a reason");
+			"Why it changed since 3", "Cache the settings", "What was asked for", REQUEST, "Asked of Claude Code", "The commit message says", "because nothing kept them", "2 other changes");
 		expect(markup).toContain(`href="https://github.com/acme/${repo.name}/blob/entire/checkpoints/v1/a3/b2c4d5e6f7/0/prompt.txt"`);
 		expect(markup).not.toContain("example.org");
 		expect(asked.filter((url) => url.startsWith("https://api.github.com/"))).toHaveLength(1);
@@ -98,13 +98,13 @@ describe("the note beside the code", () => {
 		inOrder(words(show(<WhyNote file={FILE} lines={{ startLine: 11, endLine: 13 }} />)), "Why parse is here It came with the file. Why this file is here");
 	});
 
-	test("a change that does not say why offers the pull request it names, and then says that nobody wrote it down", async () => {
+	test("a change with nothing but a title says so, and offers the pull request it names", async () => {
 		const history = historyOf(repo)!;
 		const lines = { startLine: 3, endLine: 3 };
 		await history.readLines(PATH, lines, TEXTS[PATH]!);
-		inOrder(words(show(<WhyNote file={FILE} lines={lines} />)), "Why Config is here", "Read the port as a number", "The commit does not say why.", "See what pull request #9 says");
+		inOrder(words(show(<WhyNote file={FILE} lines={lines} />)), "Why Config is here", "Read the port as a number", "The commit says no more than that.", "See what pull request #9 says");
 		await history.readDiscussion(history.lines(PATH, lines)!.changes[0]!.change.commit);
-		inOrder(words(show(<WhyNote file={FILE} lines={lines} />)), "Read the port as a number", "Nobody wrote down why, in the commit or in the discussion.", "No pull request or issue is linked to it.");
+		inOrder(words(show(<WhyNote file={FILE} lines={lines} />)), "Read the port as a number", "The commit says no more than that.", "No pull request or issue is linked to it.");
 	});
 
 	test("is not there where the forge cannot say what changed a file", () => {
@@ -135,14 +135,21 @@ describe("the top of a review", () => {
 		expect(rest).toStartWith('<details class="cw-words"><summary>');
 		expect(words(rest)).toContain("Stop the database for a minute.");
 		expect(rest).not.toContain("example.org");
-		const { top, rest: shown } = review({ ...change, body: "Three tries, then the job is put aside." });
-		expect(top).not.toContain("Three tries");
+		const { top, rest: shown } = review({ ...change, body: "```\nretry(job, 3)\n```" });
+		expect(top).not.toContain("retry(job, 3)");
 		expect(shown).toStartWith('<details class="cw-words" open="">');
+	});
+
+	test("shows what the author wrote where Keating finds no reason in it, and does not say that there is none", () => {
+		const { top, rest } = review({ ...change, title: "Try jobs again", body: "Three tries, then the job is put aside." });
+		inOrder(top, "The pull request says", "Three tries, then the job is put aside.");
+		expect(top).not.toContain("Nobody wrote");
+		expect(rest).toBe("");
 	});
 
 	test("marks a guess as one, and says so when there is nothing at all", () => {
 		const quiet: RepoChange = { ...change, kind: "commit", number: null, title: "Fix worker loop", body: null, state: null };
 		expect(review(quiet).top).toContain("Keating’s guess");
-		expect(review({ ...quiet, title: "Wip", files: [] }).top).toMatch(/Keating’s guess|Nobody wrote down why this was done\./);
+		expect(review({ ...quiet, title: "Wip", files: [] }).top).toBe("Nobody wrote down why this was done.");
 	});
 });

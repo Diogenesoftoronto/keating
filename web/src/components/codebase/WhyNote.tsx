@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
 import {
-	authorsWords, FORGES, isForge, isTold, readMessage, targetOf, whatWasSaid, whyReview,
+	authorsWords, FORGES, isForge, isSilent, isTold, readMessage, saysMore, targetOf, whatWasSaid, whyReview,
 	type IndexedFile, type LocatedRepo, type RepoChange, type SaidOptions, type StoryQuote, type StorySource, type WhyChange,
 } from "../../../../shared/codebase/index.js";
 import { KeatingGlyph } from "../../design-system/glyphs";
@@ -52,7 +52,7 @@ function Voices({ change, options, known, heading: Heading = "h5" }: { change: W
 	return <>
 		{whatWasSaid(change, options).map(({ label, quotes, source }) => <div key={source.id} className="cw-said cw-one"><Heading>{label}</Heading>{quotes.map((quote) => words(quote, source))}</div>)}
 		{turnedDown.length > 0 && <div className="cw-said"><Heading>What was turned down</Heading>{turnedDown.map((quote) => { const source = sources.find(({ id }) => id === quote.source); return source && words(quote, source); })}</div>}
-		{guess && <p className="cw-guess"><CodeProse text={guess.text} /> <em className="cs-guess" title="Nobody wrote down a reason. This is what the change itself suggests.">Keating’s guess</em></p>}
+		{guess && <p className="cw-guess"><CodeProse text={guess.text} /> <em className="cs-guess" title="Nobody wrote this. It is what the change itself suggests.">Keating’s guess</em></p>}
 	</>;
 }
 
@@ -106,6 +106,13 @@ function Discussion({ history, change: { commit } }: { history: CodeHistory; cha
 	return <p className="cw-links">{talk.map(({ kind, number, url, comments }) => <a key={url} href={url} target="_blank" rel="noreferrer">{kind === "pull" ? "Pull request" : "Issue"} #{number}{comments > 0 && `, ${plural(comments, "comment")}`}<KeatingGlyph name="ext" size={11} label="Opens in a new tab" /></a>)}</p>;
 }
 
+/** What to say where there are no words to show. That nobody wrote any is said only when that is so. */
+function Silence({ history, change }: { history: CodeHistory; change: WhyChange }) {
+	const { pull, issues } = history.discussion(change.commit.sha) ?? { pull: null, issues: [] };
+	return <p className="cw-silence">{!change.isBare ? "Keating found no reason in what was written."
+		: `The commit says no more than that${pull || issues.length ? `, and the ${pull ? "pull request" : "issue"} was opened with only a title` : ""}.`}</p>;
+}
+
 /** One change, who made it and when, and why, as far as anyone wrote it down. `askedWith` is the title of another one in the list, which tells the request behind both. */
 function Change({ history, change, lines, askedWith }: { history: CodeHistory; change: WhyChange; lines?: readonly Lines[]; askedWith?: string }) {
 	const { review, now } = useDesk();
@@ -116,7 +123,7 @@ function Change({ history, change, lines, askedWith }: { history: CodeHistory; c
 		<Voices change={change} known={`commit:${commit.sha}`} />
 		{askedWith && <p className="cb-faint">It was made for the same request as “<CodeSpans text={askedWith} />”.</p>}
 		{also.length > 0 && <p className="cb-faint">The same request led to {plural(also.length, "other change")} to this file.</p>}
-		{!askedWith && !isTold(change) && <p className="cw-silence">{history.discussion(commit.sha) ? "Nobody wrote down why, in the commit or in the discussion." : "The commit does not say why."}</p>}
+		{!askedWith && isSilent(change) && <Silence history={history} change={change} />}
 		<Discussion history={history} change={change} />
 	</li>;
 }
@@ -164,10 +171,10 @@ function FilePart({ history, path, isAside }: { history: CodeHistory; path: stri
 		</section>
 		{since.length > 0 && <details key={String(isAside)} open={!isAside} className="cw-since"><summary><h4>Why it changed since <span>{unread ? `latest ${since.length}` : since.length}</span></h4></summary><div>
 			{told.length > 0 ? <ol className="cw-changes">{(isWhole ? told : told.slice(0, SHOWN)).map((change) => <Change key={change.commit.sha} history={history} change={change} />)}</ol>
-				: <p className="cw-silence">None of these changes says why it was made.</p>}
+				: <p className="cw-silence">Keating found no reason in what was written about {since.length > 1 ? "these" : "this one"}.</p>}
 			{!isWhole && told.length > SHOWN && <div className="cw-ask"><button type="button" className="cb-link" onClick={() => setWhole(true)}>Show {told.length - SHOWN} more with a reason</button></div>}
 			{unasked > 0 && <Ask quiet work={() => history.readRequests(path)}>Look for what was asked for behind older changes</Ask>}
-			{silent.length > 0 && <details className="cb-more"><summary>{plural(silent.length, "change")} without a reason</summary><ul className="cb-links">{silent.map(({ commit, title }) => <li key={commit.sha}>
+			{silent.length > 0 && <details className="cb-more"><summary>{plural(silent.length, told.length ? "other change" : "change")}</summary><ul className="cb-links">{silent.map(({ commit, title }) => <li key={commit.sha}>
 				<button type="button" disabled={!review} onClick={() => review?.({ commit: commit.sha })}><span><CodeSpans text={title} /></span><small>{ago(commit.date, now)}</small></button></li>)}</ul></details>}
 			{unread > 0 && <Ask quiet work={() => history.readOlder(path)}>Read the changes before those</Ask>}
 		</div></details>}
@@ -205,20 +212,18 @@ export function ReviewWhy({ change, why }: { change: RepoChange; why: WhyChange 
 	const proposal = isForge(repo.kind) ? FORGES[repo.kind].change : undefined;
 	return <div className="cw cw-review">
 		<Voices change={why} heading="h3" options={{ problemFirst: true, ...(proposal ? { proposal } : {}) }} known={change.kind === "commit" ? `commit:${change.to}` : undefined} />
-		{!isTold(why) && !why.reasons.length && <p className="cw-silence">Nobody wrote down why this was done.</p>}
+		{isSilent(why) && why.isBare && !why.reasons.length && <p className="cw-silence">Nobody wrote down why this was done.</p>}
 	</div>;
 }
 
 const squeezed = (text: string) => text.replace(/\s+/g, " ").trim();
-/** "Fixes #12" says nothing once the issue itself is on the page. */
-const SETTLES = /\b(?:close[sd]?|fix(?:e[sd])?|resolve[sd]?|refs?|see):? (?:[\w.-]+\/[\w.-]+)?#\d+/gi;
 
 /** Everything the author wrote, for whoever wants more than the words quoted above. It is folded away when some of them were, and left out when those were all. */
-export function AuthorsWords({ change, why: { problem, reasons, turnedDown } }: { change: RepoChange; why: WhyChange }) {
+export function AuthorsWords({ change, why }: { change: RepoChange; why: WhyChange }) {
 	const words = authorsWords(change.body);
 	const whole = squeezed(words);
-	const quoted = [...(problem ? [problem] : []), ...reasons.flatMap(({ quotes }) => quotes), ...turnedDown].map(({ text }) => squeezed(text)).filter((text) => whole.includes(text));
-	const rest = quoted.reduce((left, text) => left.replace(text, ""), whole).replace(SETTLES, "");
-	if (!/[\p{L}\p{N}]/u.test(rest)) return null;
+	const quoted = [...whatWasSaid(why).flatMap(({ quotes }) => quotes), ...why.turnedDown].map(({ text }) => squeezed(text)).filter((text) => whole.includes(text));
+	// "Fixes #12" says nothing once the issue itself is on the page.
+	if (!saysMore(quoted.reduce((left, text) => left.replace(text, ""), whole))) return null;
 	return <details className="cw-words" open={!quoted.length}><summary><h3>Everything the author wrote</h3></summary><p className="cb-author-words">{words}</p></details>;
 }
