@@ -1,0 +1,152 @@
+/// JSON as a model writes it: with small mistakes, or broken off in the middle.
+namespace keating
+
+/// Mends what a model often gets wrong inside of texts: raw line ends, and strokes that begin no sign.
+priv fn mended(text: str) -> str {
+    let bytes = std.bytes.of_str(text)
+    let out = std.bytes.Bytes.with_capacity(text.len() + 16)
+    let quoted = false
+    let at: u64 = 0
+    while at < bytes.len() {
+        let byte = bytes[at]
+        at += 1
+        if !quoted || byte == '"' {
+            if byte == '"' { quoted = !quoted }
+            out.push_byte(byte)
+            continue
+        }
+        if byte < 0x20 {
+            std.json.push_escape_byte(mut out, byte)
+            continue
+        }
+        if byte != '\\' {
+            out.push_byte(byte)
+            continue
+        }
+        // A sign that is cut off at the very end is left out.
+        if at >= bytes.len() || (bytes[at] == 'u' && at + 5 > bytes.len()) { break }
+        out.push_byte('\\')
+        let next = bytes[at]
+        if next == 'u' && std.json.decode_hex4(bytes, at + 1).is_some() || std.json.is_simple_escape(next) {
+            out.push_byte(next)
+            at += 1
+        } else { out.push_byte('\\') }
+    }
+    std.text.from_utf8_lossy(out.view_of())
+}
+
+/// Reads as far as it goes. `broken` when what stands there is no JSON.
+struct LooseReader { text: str, at: u64, broken: bool }
+
+priv fn LooseReader.done(r: LooseReader) -> bool { r.at >= r.text.len() }
+
+priv fn LooseReader.peek(mut r: LooseReader) -> u8 {
+    while !r.done() && std.json.is_ws(r.text.byte(r.at)) { r.at += 1 }
+    if r.done() { 0 } else { r.text.byte(r.at) }
+}
+
+/// A text, as JSON. One that breaks off is closed.
+priv fn LooseReader.quoted(mut r: LooseReader) -> (str, bool) {
+    let start = r.at
+    r.at += 1
+    // Where the text can be cut without cutting a sign.
+    let whole = r.at
+    while !r.done() {
+        let byte = r.text.byte(r.at)
+        if byte == '"' {
+            r.at += 1
+            return (r.text[start..r.at].clone(), true)
+        }
+        r.at += if byte != '\\' { 1 } else if r.at + 1 < r.text.len() && r.text.byte(r.at + 1) == 'u' { 6 } else { 2 }
+        if r.at <= r.text.len() { whole = r.at }
+    }
+    while whole > start && !r.text.is_char_boundary(whole) { whole -= 1 }
+    ("${r.text[start..whole]}\"", false)
+}
+
+/// The longest number that stands here, empty when there is none.
+priv fn LooseReader.number(mut r: LooseReader) -> str {
+    let start = r.at
+    while !r.done() && one_of(r.text[r.at..r.at + 1], ["-", "+", ".", "e", "E", "0", "1", "2", "3", "4", "5", "6", "7", "8", "9"]) { r.at += 1 }
+    let whole = r.text[start..r.at].clone()
+    if (try std.json.Value.parse(whole)) is .Ok(_) { return whole }
+    // Only a number at the very end may be half of one. Its exponent can be missing.
+    let .Some(at) = (try whole.lower().rfind("e")).ok() else { return "" }
+    let short_ = whole[..at].clone()
+    if r.done() && (try std.json.Value.parse(short_)) is .Ok(_) { short_ } else { "" }
+}
+
+/// What stands here, as JSON. `.None` when there is nothing.
+priv fn LooseReader.value(mut r: LooseReader, depth: u64) -> Option<str> {
+    let next = r.peek()
+    if r.done() || depth > 64 { return .None }
+    if next == '{' { return .Some(r.object(depth)) }
+    if next == '[' { return .Some(r.list(depth)) }
+    if next == '"' {
+        let (text, _) = r.quoted()
+        return .Some(text)
+    }
+    for (word, value) in [("true", "true"), ("false", "false"), ("null", "null"), ("NaN", "null"), ("Infinity", "null"), ("-Infinity", "null")] {
+        let rest = r.text[r.at..].clone()
+        if rest.starts_with(word) || (rest != "-" && word.starts_with(rest)) {
+            r.at = std.num.min(r.at + word.len(), r.text.len())
+            return .Some(value.clone())
+        }
+    }
+    let number = r.number()
+    if !number.is_empty() { return .Some(number) }
+    if !(next == '-' || std.text.is_ascii_digit(next)) { r.broken = true }
+    .None
+}
+
+priv fn LooseReader.object(mut r: LooseReader, depth: u64) -> str {
+    let out = JsonObject.new()
+    r.at += 1
+    while !r.broken {
+        let next = r.peek()
+        if next == ',' {
+            r.at += 1
+            continue
+        }
+        if next != '"' {
+            r.broken = !r.done() && next != '}'
+            r.at += 1
+            break
+        }
+        let (name, whole) = r.quoted()
+        if !whole || r.peek() != ':' { break }
+        r.at += 1
+        let .Some(value) = r.value(depth + 1) else { break }
+        out.put(((try std.json.Value.parse(name)).ok() ?? std.json.Value.Null).as_str() ?? "", value)
+    }
+    out.finish()
+}
+
+priv fn LooseReader.list(mut r: LooseReader, depth: u64) -> str {
+    let all: Vec<str> = []
+    r.at += 1
+    while !r.broken {
+        let next = r.peek()
+        if next == ',' {
+            r.at += 1
+            continue
+        }
+        if r.done() || next == ']' {
+            r.at += 1
+            break
+        }
+        let .Some(value) = r.value(depth + 1) else { break }
+        all.push(value)
+    }
+    json_list(all)
+}
+
+/// Reads JSON that a model wrote. What is missing at the end is left out, and what is no JSON at all is `Null`.
+pub fn loose_json(text: str) -> std.json.Value {
+    if (try std.json.Value.parse(text)) is .Ok(value) { return value }
+    let better = mended(js_trim(text))
+    if (try std.json.Value.parse(better)) is .Ok(value) { return value }
+    let reader = LooseReader { text: better, at: 0, broken: false }
+    let found = reader.value(0) ?? "null"
+    std.json.Value.parse(found) ?? .Null
+}

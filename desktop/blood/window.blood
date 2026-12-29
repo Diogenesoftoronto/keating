@@ -1,67 +1,59 @@
-/// The app's window and the page in it. `native/window.h` says what each foreign call means.
+/// The app's window: parts that are shown, and a queue of what happened to them. `native/window.h` says what
+/// each foreign call means. No name here belongs to one system's window library.
 namespace keating
 
 /// The native window layer.
 shareable extern service WindowApi {
-    fn open(id: [u8], title: [u8], data: [u8], cache: [u8], width: i32, height: i32) -> i32 = "kw_open"
+    fn open(id: [u8], title: [u8], width: i32, height: i32) -> i32 = "kw_open"
+    fn title(title: [u8]) -> () = "kw_title"
     fn hide() -> () = "kw_hide"
     fn close() -> () = "kw_close"
-    fn next(timeout_ms: i32, mut id: u64, mut flags: u32, mut len: u64) -> i32 = "kw_next"
-    fn text(mut out: [u8]) -> u64 = "kw_text"
-    fn answer(id: u64, yes: i32) -> () = "kw_answer"
-    fn wake() -> () = "kw_wake"
-    fn script(source: [u8], apart: i32) -> () = "kw_script"
-    fn rules(source: [u8]) -> i32 = "kw_rules"
-    fn keys(names: [u8]) -> () = "kw_keys"
-    fn go(address: [u8]) -> () = "kw_go"
-    fn page(html: [u8]) -> () = "kw_page"
-    fn reload() -> () = "kw_reload"
-    fn call(name: [u8], text: [u8]) -> () = "kw_call"
-    fn zoom(percent: i32) -> () = "kw_zoom"
-    fn full_screen(on: i32) -> () = "kw_full_screen"
     fn raise() -> () = "kw_raise"
+    fn full_screen(on: i32) -> () = "kw_full_screen"
     fn size(mut width: i32, mut height: i32) -> i32 = "kw_size"
     fn fill() -> () = "kw_fill"
+    fn font(path: [u8]) -> () = "kw_font"
+    fn colours(lines: [u8], dark: i32) -> () = "kw_colours"
+    fn keys(names: [u8]) -> () = "kw_keys"
+    fn copy(text: [u8]) -> () = "kw_copy"
+    fn announce(text: [u8]) -> () = "kw_announce"
+    fn next(timeout_ms: i32, mut part: u32, mut number: f64, mut len: u64) -> i32 = "kw_next"
+    fn text(mut out: [u8]) -> u64 = "kw_text"
+    fn wake() -> () = "kw_wake"
+    fn make_part(part: u32, kind: i32) -> () = "kw_make"
+    fn place_part(part: u32, into: u32, after: u32) -> () = "kw_place"
+    fn drop_part(part: u32) -> () = "kw_drop"
+    fn say(part: u32, what: i32, text: [u8]) -> () = "kw_say"
+    fn set(part: u32, what: i32, number: f64) -> () = "kw_set"
+    fn focus(part: u32) -> () = "kw_focus"
+    fn show(part: u32) -> () = "kw_show"
 }
 
-const KW_WOKEN: i32 = 1
-const KW_MESSAGE: i32 = 2
-const KW_VISIT: i32 = 3
-const KW_POPUP: i32 = 4
-const KW_ARRIVED: i32 = 5
-const KW_FAILED: i32 = 6
-const KW_PERMISSION: i32 = 7
-const KW_SAVE: i32 = 8
-const KW_KEY: i32 = 9
-const KW_CRASHED: i32 = 10
-const KW_CLOSE: i32 = 11
-const KW_BY_PERSON: u32 = 1
-const KW_REDIRECTED: u32 = 2
-const KW_STOPPED: u32 = 1
+const KW_PRESSED: i32 = 2
+const KW_CHANGED: i32 = 3
+const KW_SENT: i32 = 4
+const KW_MOVED: i32 = 5
+const KW_LINK: i32 = 6
+const KW_KEY: i32 = 7
+const KW_THEME: i32 = 8
+const KW_CLOSE: i32 = 9
 
-/// What the window reports. An event with an `id` is a question, and waits for `Window.answer`.
+/// What the window reports.
 pub enum Event {
     /// Nothing happened in the time given, or another task rang.
     Quiet,
-    /// The bridge script posted this.
-    Message { text: str },
-    /// A frame wants to go somewhere: `by_person` after a click or a key, `redirected` when a server sent it on,
-    /// and otherwise because a script wants it.
-    Visit { id: u64, address: str, by_person: bool, redirected: bool },
-    /// The page asked for a new window. None was opened.
-    Popup { address: str },
-    /// This document is now in the window.
-    Arrived { address: str },
-    /// The window did not get there. `stopped` when that was the app's own answer.
-    Failed { address: str, stopped: bool },
-    /// The page at `page` wants what the bits in `wants` name.
-    Permission { id: u64, page: str, wants: u32 },
-    /// Something is to be saved. "Yes" lets the learner choose where.
-    Save { id: u64 },
+    Pressed { part: u32 },
+    /// This is now written in a field or an editor.
+    Changed { part: u32, text: str },
+    /// Enter in a field, or in an editor that sends.
+    Sent { part: u32 },
+    Moved { part: u32, to: f64 },
+    /// A link in a text.
+    Link { address: str },
     /// One of the shortcuts given to `Window.open`.
     Key { name: str },
-    /// The process that draws the page is gone.
-    Crashed,
+    /// The learner's desktop is dark now, or light.
+    Theme { dark: bool },
     /// The learner closed the window, or the system wants the app to end.
     Close,
 }
@@ -75,11 +67,10 @@ pub struct WindowOptions {
     /// The name the desktop knows the app by, as in its `.desktop` file.
     id: str,
     title: str,
-    /// Where the page's own storage goes.
-    data: str,
-    cache: str,
     size: Size,
-    /// Keys that reach the app instead of the page.
+    /// Font files that came with the app.
+    fonts: Vec<str>,
+    /// Keys that reach the app instead of a part.
     shortcuts: Vec<str>,
 }
 
@@ -87,32 +78,26 @@ pub struct WindowOptions {
 @derive(Copy, Eq, Show)
 pub struct NoScreen {}
 
-/// The page's rules were refused, so nothing may be shown.
-@derive(Copy, Eq, Show)
-pub struct RulesRefused {}
-
 /// The one window. Only `wake` may be called from another task.
 pub shareable service Window {
     fn open(options: WindowOptions) -> () fails { NoScreen }
+    fn title(text: str)
     /// Takes the window off the screen while the app puts everything away.
     fn hide()
     fn close()
     /// Waits at most `timeout_ms`, or for as long as it takes when that is negative.
     fn next(timeout_ms: i32) -> Event
-    fn answer(id: u64, yes: bool)
     /// Ends the current `next`.
     fn wake()
-    /// Adds a script that runs before the page's own. `apart` gives it a world the page cannot see.
-    fn inject(script: str, apart: bool)
-    /// Limits what any frame may load. See `document_rules`.
-    fn restrict(rules: str) fails { RulesRefused }
-    fn go(address: str)
-    /// Shows a page of the app itself.
-    fn show(html: str)
-    fn reload()
-    /// Calls the page's function with one text.
-    fn call(function: str, text: str)
-    fn zoom(percent: i32)
+    fn change(change: Change)
+    fn colours(colours: Colours)
+    /// Puts the keyboard into a part.
+    fn focus(part: u32)
+    /// Scrolls to a part. A scroll itself goes to its end.
+    fn reveal(part: u32)
+    fn copy(text: str)
+    /// Lets a screen reader say something that nobody has the focus on.
+    fn announce(text: str)
     fn full_screen(on: bool)
     /// Brings the window to the front.
     fn raise()
@@ -128,42 +113,46 @@ priv fn event_text(len: u64) -> str needs { WindowApi } {
 /// The window of this system.
 pub layer Window.System: Window needs { WindowApi } {
     fn open(options: WindowOptions) -> () fails { NoScreen } {
-        let opened = WindowApi.open(options.id, options.title, options.data, options.cache, options.size.width, options.size.height)
-        if opened != 0 { fail NoScreen {} }
+        for path in options.fonts { WindowApi.font(path) }
+        if WindowApi.open(options.id, options.title, options.size.width, options.size.height) != 0 { fail NoScreen {} }
         if options.size.filled { WindowApi.fill() }
         WindowApi.keys(std.text.join(options.shortcuts, "\n"))
     }
+    fn title(text: str) { WindowApi.title(text) }
     fn hide() { WindowApi.hide() }
     fn close() { WindowApi.close() }
     fn next(timeout_ms: i32) -> Event {
-        let id: u64 = 0
-        let flags: u32 = 0
+        let part: u32 = 0
+        let number: f64 = 0.0
         let len: u64 = 0
-        let kind = WindowApi.next(timeout_ms, mut id, mut flags, mut len)
-        let text = event_text(len)
+        let kind = WindowApi.next(timeout_ms, mut part, mut number, mut len)
         match kind {
-            KW_MESSAGE => .Message { text },
-            KW_VISIT => .Visit { id, address: text, by_person: (flags & KW_BY_PERSON) != 0, redirected: (flags & KW_REDIRECTED) != 0 },
-            KW_POPUP => .Popup { address: text },
-            KW_ARRIVED => .Arrived { address: text },
-            KW_FAILED => .Failed { address: text, stopped: flags == KW_STOPPED },
-            KW_PERMISSION => .Permission { id, page: text, wants: flags },
-            KW_SAVE => .Save { id },
-            KW_KEY => .Key { name: text },
-            KW_CRASHED => .Crashed,
+            KW_PRESSED => .Pressed { part },
+            KW_CHANGED => .Changed { part, text: event_text(len) },
+            KW_SENT => .Sent { part },
+            KW_MOVED => .Moved { part, to: number },
+            KW_LINK => .Link { address: event_text(len) },
+            KW_KEY => .Key { name: event_text(len) },
+            KW_THEME => .Theme { dark: number != 0.0 },
             KW_CLOSE => .Close,
             _ => .Quiet,
         }
     }
-    fn answer(id: u64, yes: bool) { WindowApi.answer(id, if yes { 1 } else { 0 }) }
     fn wake() { WindowApi.wake() }
-    fn inject(script: str, apart: bool) { WindowApi.script(script, if apart { 1 } else { 0 }) }
-    fn restrict(rules: str) fails { RulesRefused } { if WindowApi.rules(rules) != 0 { fail RulesRefused {} } }
-    fn go(address: str) { WindowApi.go(address) }
-    fn show(html: str) { WindowApi.page(html) }
-    fn reload() { WindowApi.reload() }
-    fn call(function: str, text: str) { WindowApi.call(function, text) }
-    fn zoom(percent: i32) { WindowApi.zoom(percent) }
+    fn change(change: Change) {
+        match change {
+            .Make { part, kind } => WindowApi.make_part(part, kind.code()),
+            .Say { part, what, text } => WindowApi.say(part, what, text),
+            .Set { part, what, number } => WindowApi.set(part, what, number),
+            .Place { part, into, after } => WindowApi.place_part(part, into, after),
+            .Drop { part } => WindowApi.drop_part(part),
+        }
+    }
+    fn colours(colours: Colours) { WindowApi.colours(colours.lines(), if colours.dark { 1 } else { 0 }) }
+    fn focus(part: u32) { WindowApi.focus(part) }
+    fn reveal(part: u32) { WindowApi.show(part) }
+    fn copy(text: str) { WindowApi.copy(text) }
+    fn announce(text: str) { WindowApi.announce(text) }
     fn full_screen(on: bool) { WindowApi.full_screen(if on { 1 } else { 0 }) }
     fn raise() { WindowApi.raise() }
     fn size() -> Size {

@@ -1,0 +1,144 @@
+/* How the parts look. The names without a dot in front are the window library's own, the others are the looks that the
+   screens in Blood give their parts. Every colour is a name from colours.blood. The measures are those of the kit that
+   Keating's desktop apps share (desktop/rust/crates/kit). */
+* { all: unset; }
+
+window { background: var(--paper); color: var(--ink); font-size: 14px; }
+window.csd { box-shadow: 0 1px 10px rgba(0, 0, 0, .3); border-radius: 8px 8px 0 0; }
+headerbar { min-height: 36px; padding: 0 8px; background: var(--paper); border-bottom: 1px solid var(--line); }
+headerbar .title { font-size: 12px; font-weight: 600; }
+windowcontrols button { min-width: 24px; min-height: 24px; margin: 0 2px; border-radius: 4px; }
+windowcontrols button:hover { background: var(--accentSurface); }
+
+selection { background: alpha(var(--primary), .28); }
+text, textview { caret-color: var(--ink); }
+button:focus-visible, scale:focus-visible > trough { box-shadow: 0 0 0 2px var(--paper), 0 0 0 4px var(--accentDim); }
+button:disabled, .off { opacity: .45; }
+link { color: var(--accentDim); text-decoration: underline; text-decoration-color: var(--line); }
+tooltip { padding: 4px 8px; border-radius: 4px; background: var(--ink); color: var(--paper); font-family: "JetBrains Mono", monospace; font-size: 11px; }
+
+scrollbar { transition: opacity 160ms; }
+scrollbar.vertical slider { min-width: 5px; min-height: 36px; margin: 3px 3px; }
+scrollbar.horizontal slider { min-width: 36px; min-height: 5px; margin: 3px 3px; }
+scrollbar slider { border-radius: 4px; background: alpha(var(--ink), .28); }
+scrollbar slider:hover { background: alpha(var(--ink), .5); }
+
+popover > contents { padding: 4px; border: 1.5px solid var(--strongLine); border-radius: 4px; background: var(--card); box-shadow: 3px 3px 0 var(--shadow); }
+modelbutton { padding: 5px 10px; border-radius: 3px; }
+modelbutton:hover { background: var(--accentSurface); }
+modelbutton accelerator { margin-left: 24px; color: var(--inkSoft); }
+
+scale { min-height: 24px; padding: 0 9px; }
+scale trough { min-height: 6px; background: var(--paperDeep); }
+scale highlight { min-height: 6px; background: var(--accentDim); }
+scale slider { min-width: 16px; min-height: 16px; margin: -6px; border: 1.5px solid var(--strongLine); border-radius: 3px; background: var(--card); }
+
+/* Words */
+.headline { font-family: "Keating Broadside", serif; font-size: 39px; line-height: .98; }
+.wordmark { font-family: "Space Mono", monospace; font-size: 15px; }
+.question { font-family: "Keating Margin", cursive; font-size: 20px; }
+.sum { font-size: 17px; font-style: italic; }
+.title { font-size: 20px; font-weight: 600; }
+.heading1 { font-size: 20px; font-weight: 600; }
+.heading2 { font-size: 17px; font-weight: 600; }
+.heading3 { font-size: 15px; font-weight: 600; }
+.strong { font-weight: 600; }
+.reading { font-size: 15px; line-height: 1.16; }
+.soft { color: var(--inkSoft); }
+.small { font-size: 12.5px; }
+.hint { font-family: "JetBrains Mono", monospace; font-size: 11px; color: var(--inkFaint); }
+.label { font-family: "JetBrains Mono", monospace; font-size: 10.5px; font-weight: 600; color: var(--inkSoft); }
+.mono { font-family: "JetBrains Mono", monospace; font-size: 11.5px; }
+.eyebrow { font-family: "JetBrains Mono", monospace; font-size: 10px; font-weight: 700; color: var(--accentDim); }
+.good { color: var(--accentDim); }
+.bad { color: var(--destructive); }
+.amber { color: var(--amberDeep); }
+
+/* Space between parts */
+.gap2 { border-spacing: 2px; }
+.gap4 { border-spacing: 4px; }
+.gap6 { border-spacing: 6px; }
+.gap8 { border-spacing: 8px; }
+.gap12 { border-spacing: 12px; }
+.gap16 { border-spacing: 16px; }
+.gap24 { border-spacing: 24px; }
+
+/* The frame of the app */
+.sidebar { padding: 12px; border-right: 1px solid var(--line); background: var(--paperDeep); }
+.header { min-height: 46px; padding: 0 12px 0 16px; border-bottom: 1.5px solid var(--strongLine); }
+.thread { padding: 28px 24px 20px; }
+.foot { padding: 0 24px 18px; }
+.page { padding: 36px 32px; }
+
+/* Buttons */
+.primary, .accent, .plain, .line, .quiet, .chip { font-family: "JetBrains Mono", monospace; font-size: 11.5px; font-weight: 500; }
+.primary, .accent, .plain, .line { min-height: 28px; padding: 0 10px; border: 1px solid var(--ink); border-radius: 4px; }
+.primary { background: var(--ink); color: var(--paper); }
+.accent { border-color: var(--accentDim); background: var(--accentDim); color: var(--primaryForeground); }
+.plain { background: var(--card); }
+.line { border-color: var(--line); }
+.primary:hover, .accent:hover { box-shadow: 2px 2px 0 var(--accentDim); }
+.accent:hover { box-shadow: 2px 2px 0 var(--strongLine); }
+.primary:active, .accent:active { box-shadow: 0 0 0 transparent; }
+.plain:hover, .line:hover { background: var(--accentSurface); }
+.quiet { min-height: 28px; padding: 0 8px; border-radius: 4px; color: var(--inkSoft); }
+.quiet:hover { background: var(--accentSurface); color: var(--ink); }
+.danger { color: var(--destructive); }
+.round { min-width: 28px; padding: 0; }
+.send { min-width: 34px; min-height: 30px; border-radius: 4px; background: var(--accentDim); color: var(--primaryForeground); }
+.send:hover { box-shadow: 2px 2px 0 var(--strongLine); }
+.stop { min-width: 34px; min-height: 30px; border-radius: 4px; background: var(--ink); color: var(--paper); }
+.row { min-height: 30px; padding: 3px 8px; border-radius: 4px; }
+.row:hover { background: alpha(var(--accentSurface), .6); }
+.row.chosen { background: var(--accentSurface); }
+.lit { color: inherit; }
+button:hover .lit, .chosen .lit { color: var(--accentDim); }
+.primary .lit, .send .lit, .stop .lit { color: inherit; }
+
+/* Fields are frames. */
+entry { min-height: 30px; padding: 0 9px; border: 1px solid var(--strongLine); border-radius: 4px; background: var(--paper); }
+entry > text > placeholder, .editor > .hint { color: var(--inkFaint); font-family: inherit; font-size: inherit; }
+entry:focus-within, .editor:focus-within { box-shadow: 0 0 0 2px var(--accentDim); }
+.editor { border: 1px solid var(--strongLine); border-radius: 4px; background: var(--paper); font-size: 15px; }
+.editor textview, .editor > .hint { padding: 7px 9px; }
+
+/* A lesson */
+.composer { padding: 4px; border: 1.5px solid var(--strongLine); border-radius: 4px; background: var(--card); box-shadow: 3px 3px 0 var(--shadow); }
+.composer .editor { border-color: transparent; background: transparent; }
+.composer .editor:focus-within { box-shadow: 0 0 0 transparent; }
+.learner { padding: 8px 13px; border-radius: 4px; background: var(--accentSurface); }
+.card { padding: 12px 14px 14px; border: 1px solid var(--line); border-radius: 4px; background: var(--card); }
+.card.hard { border: 1.5px solid var(--strongLine); box-shadow: 3px 3px 0 var(--shadow); }
+.note { padding: 8px 12px; border-left: 2px solid var(--primary); background: var(--accentSurface); }
+.note.warning { border-color: var(--amber); background: var(--amberWash); }
+.note.failed { border-color: var(--destructive); background: var(--redWash); }
+.code { padding: 10px 14px; border: 1px solid var(--line); border-radius: 4px; background: var(--codeGround); font-family: "JetBrains Mono", monospace; font-size: 13px; line-height: 1.12; }
+.quote { padding: 2px 14px; border-left: 2px solid var(--primary); color: var(--inkSoft); font-style: italic; }
+.table { border: 1px solid var(--line); border-radius: 4px; background: var(--card); }
+.cell { padding: 6px 12px; border-top: 1px solid var(--line); }
+.cell.top { border-top-width: 0; background: var(--paperDeep); color: var(--inkSoft); font-weight: 600; }
+.under { padding: 8px 0; border-top: 1px solid var(--lineSoft); }
+.rule { min-height: 1px; margin: 6px 0; background: var(--line); }
+
+/* Answers to choose from */
+.chip { min-height: 22px; padding: 0 8px; border: 1px solid var(--line); border-radius: 4px; background: var(--card); color: var(--inkSoft); }
+.chip:hover { background: var(--accentSurface); }
+.chip.chosen { border-color: var(--ink); background: var(--ink); color: var(--paper); font-weight: 700; }
+.chip.right { box-shadow: 0 0 0 2px var(--primary); }
+.chip.wrong { box-shadow: 0 0 0 2px var(--destructive); }
+.chip:disabled, .choice:disabled { opacity: 1; }
+.choice { padding: 7px 12px; border: 1px solid var(--line); border-radius: 4px; background: var(--card); }
+.choice:hover { background: alpha(var(--accentSurface), .6); }
+.choice.chosen { border-color: var(--strongLine); background: var(--accentSurface); }
+.choice .dot { min-width: 14px; min-height: 14px; border: 1.5px solid var(--strongLine); border-radius: 8px; background: var(--paper); }
+.choice .dot.square { border-radius: 3px; }
+.choice.chosen .dot { background: var(--ink); box-shadow: inset 0 0 0 3px var(--paper); }
+.choice.right { border-color: var(--primary); box-shadow: inset 3px 0 0 var(--primary); }
+.choice.wrong { border-color: var(--destructive); box-shadow: inset 3px 0 0 var(--destructive); }
+
+@keyframes breathe { 0%, 33% { opacity: 1; } 34%, 66% { opacity: .62; } 67%, 100% { opacity: .25; } }
+.busy { border-spacing: 3px; }
+.busy > box { min-width: 5px; min-height: 5px; background: var(--accentDim); animation: breathe .9s infinite; }
+.busy > .second { animation-delay: -.6s; }
+.busy > .third { animation-delay: -.3s; }
+.still .busy > box { animation: none; opacity: .7; }

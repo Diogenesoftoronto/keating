@@ -1,11 +1,14 @@
-/// The child process that carries Keating's JavaScript parts: the store and the local web server.
+/// The child process that carries Keating's JavaScript parts: the store that all Keating apps share.
 /// `desktop/contract/README.md` lists what is said to it, one JSON text a line.
 namespace keating
 
-/// Longer than any answer a page may ask for, so a longer line is a fault.
+/// Longer than any lesson, so a longer line is a fault.
 const MAX_HOST_LINE: u64 = 64 * 1024 * 1024
 /// Time for the host to put the store away before it is killed.
 const HOST_CLOSE_NS: u64 = 6_000_000_000
+
+/// Something to ask the host process. `params` is JSON.
+pub struct HostCall { method: str, params: str }
 
 /// The child. `Host.close` ends it.
 pub linear struct Host { priv pid: i32 }
