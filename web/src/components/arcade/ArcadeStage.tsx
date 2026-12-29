@@ -50,7 +50,7 @@ export function ArcadeStage({ game, content, seed, level, timed, onTimed, calm, 
   const [hud, setHud] = useState<GameHud | null>(null);
   const [spoken, setSpoken] = useState({ text: "", turn: 0 });
   const [effects] = useState(() => new Effects());
-  const stage = useRef<HTMLElement>(null), board = useRef<HTMLDivElement>(null), canvas = useRef<HTMLCanvasElement>(null), first = useRef<HTMLButtonElement>(null);
+  const stage = useRef<HTMLElement>(null), canvas = useRef<HTMLCanvasElement>(null), first = useRef<HTMLButtonElement>(null);
   const standing = useRef<(() => GameSummary) | null>(null);
   const ended = useRef(false);
   const clocked = game !== "bookmoth";
@@ -59,8 +59,8 @@ export function ArcadeStage({ game, content, seed, level, timed, onTimed, calm, 
   effects.calm = calm || !running;
   useLayoutEffect(() => {
     if (calm || !running) return;
-    effects.attach(canvas.current, board.current);
-    return () => effects.attach(null, null);
+    effects.attach(canvas.current);
+    return () => effects.attach(null);
   }, [effects, calm, running]);
 
   const start = () => { setCount(3); setPhase("count"); };
@@ -121,7 +121,7 @@ export function ArcadeStage({ game, content, seed, level, timed, onTimed, calm, 
       {onFill && <button type="button" className="arc-icon" aria-label={filled ? "Back to the page" : "Fill the window"} aria-pressed={filled} onClick={onFill} data-glyph-host><KeatingGlyph name={filled ? "collapse" : "expand"} size={16} /></button>}
     </Hud>
     <div className="arc-field">
-      <div ref={board} className="arc-board" inert={!running} data-covered={!running || undefined}>
+      <div className="arc-board" inert={!running} data-covered={!running || undefined}>
         <Board key={`${seed}-${timed}`} content={content} seed={seed} level={level} running={running} timed={timed || !clocked} calm={calm} effects={effects}
           onHud={setHud} onEnd={finish} say={say} standing={standing} />
       </div>
