@@ -14,6 +14,7 @@ import type { HostContext } from "../context.js";
 import { runCommandAndRefocus, type CommandDeps } from "./commands.js";
 
 export type HomeDeps = CommandDeps & Pick<HostContext, "sidebar">;
+type HomeFactsDeps = Pick<HomeDeps, "controller" | "cwd" | "listSessions" | "state" | "view">;
 
 /** Days with something to show for them: a saved conversation or an answered quiz. */
 export function studiedDays(sessions: readonly TuiSessionInfo[], quizzes: readonly { timestamp: string }[]): Set<string> {
@@ -25,8 +26,8 @@ export function studiedDays(sessions: readonly TuiSessionInfo[], quizzes: readon
 }
 
 /** Read the facts and pass each on as it lands; the screen keeps what it knew about the rest. */
-export async function refreshHome(deps: Pick<HomeDeps, "controller" | "cwd" | "listSessions" | "view">, now = new Date()): Promise<void> {
-  const { controller, cwd, listSessions, view } = deps;
+export async function refreshHome(deps: HomeFactsDeps, now = new Date()): Promise<void> {
+  const { controller, cwd, listSessions, state, view } = deps;
   const sessions = listSessions(cwd);
   const learner = loadLearnerState(learnerStatePath(cwd));
   await Promise.allSettled([
@@ -41,12 +42,13 @@ export async function refreshHome(deps: Pick<HomeDeps, "controller" | "cwd" | "l
       dueTopics: dueCards.length > 0 ? [...new Set(dueCards.map((card) => card.topic))] : dueTopics.map((topic) => topic.title),
     })),
     listLocalTuiCourses(cwd).then((courses) => view.learnHome({ courses: courses.map((course) => course.title) })),
-    Promise.allSettled([sessions, learner]).then(([saved, known]) => view.learnHome({
-      studied: studiedDays(
+    Promise.allSettled([sessions, learner]).then(([saved, known]) => {
+      state.studied = studiedDays(
         saved.status === "fulfilled" ? saved.value : [],
         known.status === "fulfilled" ? known.value.quizResults ?? [] : [],
-      ),
-    })),
+      );
+      view.learnHome({ studied: state.studied });
+    }),
   ]);
 }
 

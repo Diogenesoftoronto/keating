@@ -36,7 +36,7 @@ describe("createTuiShell", () => {
     }
   });
 
-  test("lays out header, tour, home, workspace, composer and status in order", async () => {
+  test("lays out header, tour, home, workspace, composer and status in order, and celebrations over them", async () => {
     const { setup, parts } = await mountShell();
     try {
       expect(parts.page.getChildren().map((child) => child.id)).toEqual([
@@ -46,7 +46,12 @@ describe("createTuiShell", () => {
         "keating-open-tui-workspace",
         "keating-open-tui-composer",
         "keating-open-tui-status",
+        "keating-open-tui-celebration",
       ]);
+      // Until something is earned there is nothing over the page, and it takes no room.
+      expect(parts.celebration.visible).toBe(false);
+      await setup.renderOnce();
+      expect(parts.status.y).toBe(29);
     } finally {
       setup.renderer.destroy();
     }

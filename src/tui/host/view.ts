@@ -11,6 +11,7 @@
 import { homedir } from "node:os";
 import { CliRenderEvents, InputRenderableEvents, RenderableEvents, type CliRenderer } from "@opentui/core";
 import { KEATING_VERSION } from "../../core/version.js";
+import type { Celebration } from "../celebration.js";
 import { headerSpans, placeName, sessionTitle, statusSpans } from "../chrome.js";
 import { type VimInputAction, type VimState, editorModeLabel } from "../editor-mode.js";
 import { isAside, type HomeFacts } from "../home.js";
@@ -45,6 +46,8 @@ export interface HostView {
   renderHeader(): void;
   /** Bring the composer's frame up to date with what Keating is doing. */
   renderActivity(): void;
+  /** Make something of what the learner has just done, as soon as it would not be in the way. */
+  celebrate(earned: Celebration): void;
   idleStatus(): string;
   /** True while the status line reads out a notice that the home screen has no other place for. */
   readsAside(): boolean;
@@ -63,11 +66,11 @@ export interface HostView {
   homeHasKeys(): boolean;
   /** Tell the home screen something more about the learner. */
   learnHome(facts: Partial<HomeFacts>): void;
+  /** A command has run: if the home screen is up, have it look again at what there is to do. */
+  recheckHome(): void;
   moveHomeSelection(direction: -1 | 1): void;
   chooseHomeSelection(): void;
   updateResponsiveLayout(): void;
-  /** A command has run: if the home screen is up, have it look again at what there is to do. */
-  recheckHome(): void;
   /** Lay everything out again and, unless something else is using the status line, say what the keys do. */
   updateHints(): void;
   /** A dialog opened or the last one closed: the page steps back, or takes over again. */
@@ -96,7 +99,7 @@ const STREAM_REPAINT_MS = 40;
 
 export function createHostView(deps: HostViewDeps): HostView {
   const { renderer, theme, parts, state, cwd, promptRecovery } = deps;
-  const { page, header, tour, home, workspace, scroll, transcript, composer, inputFrame, inputPrompt, input, signal } = parts;
+  const { page, header, tour, home, workspace, scroll, transcript, composer, inputFrame, inputPrompt, input, signal, celebration } = parts;
   const { marks } = theme.profile;
   const place = placeName(cwd, homedir());
   let layout: TuiPage = tuiPage(renderer.terminalWidth, renderer.terminalHeight);
@@ -165,16 +168,40 @@ export function createHostView(deps: HostViewDeps): HostView {
   };
   const renderActivity = () => {
     signal.activity = touring() ? null : state.busy ? state.activity : state.heldActivity;
+    // An answer that starts to arrive has the page to itself.
+    if (state.streaming !== null && celebration.inTheWay) celebration.cut();
     paintComposer();
+    celebrateNext();
   };
   const paintComposer = () => {
     const focused = state.interaction.focusArea === "composer" && state.interaction.modal === null;
     // While the signal runs, the frame underneath steps back and lets it show.
-    inputFrame.borderColor = theme.ink(focused && signal.activity === null ? "border" : "rule");
+    inputFrame.borderColor = theme.ink(focused && signal.activity === null && !celebration.playing ? "border" : "rule");
     const { fg, attributes } = theme.type(focused ? "accent" : "muted");
     inputPrompt.fg = fg;
     inputPrompt.attributes = attributes;
     scroll.verticalScrollBar.slider.foregroundColor = theme.ink(state.interaction.focusArea === "transcript" ? "accent" : "rule");
+  };
+
+  // --- celebrations -----------------------------------------------------------------
+  const earned: Celebration[] = [];
+  /** Play what has been earned: one at a time, and not over a dialog or an answer that is still arriving. */
+  const celebrateNext = () => {
+    if (celebration.playing || touring() || state.streaming !== null || state.interaction.modal !== null) return;
+    const next = earned.shift();
+    if (!next) return;
+    // The two share the frame, so what Keating is doing waits its turn.
+    signal.visible = false;
+    if (atHome()) home.stage.turn();
+    celebration.play(next, () => {
+      signal.visible = true;
+      renderActivity();
+    });
+    paintComposer();
+  };
+  const celebrate = (next: Celebration) => {
+    earned.push(next);
+    celebrateNext();
   };
 
   // --- focus ----------------------------------------------------------------------
@@ -223,6 +250,8 @@ export function createHostView(deps: HostViewDeps): HostView {
     home.armed = homeHasKeys();
     home.stage.hurry();
     home.stage.stir();
+    earned.length = 0;
+    celebration.cut();
     // A failure stands until the learner does something about it.
     if (state.heldActivity?.phase === "error") {
       state.heldActivity = null;
@@ -320,6 +349,8 @@ export function createHostView(deps: HostViewDeps): HostView {
     state.sidebar?.setMargin(layout.margin);
     header.marginBottom = Math.max(0, layout.header - 1);
     composer.marginTop = layout.rest;
+    celebration.top = layout.margin + layout.header;
+    celebration.height = layout.rows + layout.rest + 1;
     home.setPage(layout);
     renderOnboarding();
     renderTranscript();
@@ -331,6 +362,7 @@ export function createHostView(deps: HostViewDeps): HostView {
     // A dialog prints its own keys; the ones down here would not work.
     if (state.interaction.modal === null) paintStatus();
     else parts.status.content = "";
+    celebrateNext();
   };
   const updateHints = () => {
     updateResponsiveLayout();
@@ -345,12 +377,13 @@ export function createHostView(deps: HostViewDeps): HostView {
   return {
     composer: input,
     status,
-    appendEntry, renderTranscript, renderHeader, renderActivity, idleStatus, statusLine,
+    appendEntry, renderTranscript, renderHeader, renderActivity, celebrate, idleStatus, statusLine,
     synchronizeFocusArea, applyFocusArea, setFocusArea, paintVimMode, setVimState,
     vimEdit: (action) => applyVimEdit(input, action),
     renderOnboarding, updateResponsiveLayout, updateHints, modalChanged,
     atHome, homeHasKeys, readsAside,
     learnHome: (facts) => home.learn(facts),
+    recheckHome: () => home.recheck(),
     moveHomeSelection(direction) {
       if (readsAside()) status.content = idleStatus();
       home.move(direction);
@@ -360,4 +393,3 @@ export function createHostView(deps: HostViewDeps): HostView {
     refreshSidebarIdentity, refreshSidebarActivity, revealEntry,
   };
 }
-    recheckHome: () => home.recheck(),

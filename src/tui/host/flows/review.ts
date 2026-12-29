@@ -3,6 +3,7 @@
  * topic that is fading when no card is due.
  */
 import { flashcardsTopicArtifact } from "../../../core/project.js";
+import { roundCelebration } from "../../celebration.js";
 import { type SrsRating, formatDueIn } from "../../learner-contracts.js";
 import { REVIEW_RATINGS, type TuiReviewCard, type TuiReviewDashboard, loadTuiReviewDashboard, rateTuiReviewCard, ratingRows, reviewCardOption, reviewCardRow } from "../../review.js";
 import { sanitizeDiagnostic } from "../../view-model.js";
@@ -13,13 +14,13 @@ export type ReviewDeps = Pick<HostContext, "cwd" | "dialogs" | "state" | "surfac
 
 const cards = (count: number) => `${count} card${count === 1 ? "" : "s"}`;
 
-/** What came of a round, in one line: how many cards, how they went and when the next one is back. */
 interface RatedCard {
   readonly rating: number;
   readonly ratedAt: string;
   readonly dueAt: string;
 }
 
+/** What came of a round, in one line: how many cards, how they went and when the next one is back. */
 function roundSummary(rated: readonly RatedCard[], due: number): string {
   const tally = REVIEW_RATINGS.flatMap((option, rating) => {
     const count = rated.filter((card) => card.rating === rating).length;
@@ -66,6 +67,8 @@ async function reviewDueCards(deps: ReviewDeps, due: readonly TuiReviewCard[], n
         body: roundSummary(rated, due.length),
       });
     }
+    const earned = rated.length === due.length ? roundCelebration("Review done", rated.map(({ rating }) => rating > 0), " came back") : null;
+    if (earned) deps.view.celebrate(earned);
   }
 }
 

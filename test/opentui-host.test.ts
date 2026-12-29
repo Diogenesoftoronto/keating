@@ -3,7 +3,7 @@ import { describe, expect, test } from "bun:test";
 import { cardLines, toolResultCardLines } from "../src/core/cards.js";
 import { HostController, splitAssistantOpenUiDocuments, type HostClientLike, type HostSurface, type UiDocumentControl } from "../src/tui/host-controller.js";
 import type { TranscriptEntry } from "../src/tui/view-model.js";
-import type { UiAction, UiActionDispatcher, UiDocument } from "@keating/learner-contracts";
+import type { UiAction, UiActionDispatcher, UiActionResult, UiDocument } from "@keating/learner-contracts";
 
 function deferredTick(): Promise<void> {
   return new Promise((resolve) => setTimeout(resolve, 0));
@@ -35,7 +35,7 @@ function documentFixture(lifecycle: UiDocument["lifecycle"] = "ready"): UiDocume
   };
 }
 
-function harness(dispatcher?: UiActionDispatcher, clientOverrides: Partial<HostClientLike> = {}) {
+function harness(dispatcher?: UiActionDispatcher, clientOverrides: Partial<HostClientLike> = {}, surfaceOverrides: Partial<HostSurface> = {}) {
   let listener: ((event: unknown) => void) | undefined;
   const sent: Array<Record<string, unknown>> = [];
   const entries: TranscriptEntry[] = [];
@@ -71,6 +71,7 @@ function harness(dispatcher?: UiActionDispatcher, clientOverrides: Partial<HostC
     async presentConfirm() { return true; },
     async presentInput() { return "typed"; },
     async presentEditor() { return undefined; },
+    ...surfaceOverrides,
   };
   const controller = new HostController(client, surface, { uiActionDispatcher: dispatcher });
   controller.attach();
@@ -124,6 +125,40 @@ describe("OpenTUI host controller", () => {
     expect(h.entries.map((entry) => entry.body).join("\n")).toContain("Limits");
     expect(h.controller.getActiveUiDocument()?.nodes[0]).toMatchObject({ type: "goal", title: "Calculus" });
     expect(h.documents.at(-1)?.controls.map((control) => control.label)).toContain("Complete goal step: Limits");
+  });
+
+  test("tells the host what the learner has got done, and only once it is so", async () => {
+    const earned: string[] = [];
+    const answers: UiActionResult["status"][] = ["rejected", "completed"];
+    const dispatcher: UiActionDispatcher = {
+      async dispatch(action, document) {
+        const status = answers.shift()!;
+        return {
+          schemaVersion: 1, documentId: document.id, sourceRevision: document.revision, actionIdempotencyKey: action.idempotencyKey,
+          status, documentLifecycle: document.lifecycle,
+          ...(status === "completed" ? { resultingDocument: { ...document, revision: document.revision + 1 } } : {}),
+        };
+      },
+    };
+    const h = harness(dispatcher, {}, { celebrate: ({ label, note }) => { earned.push(`${label} · ${note}`); } });
+    h.emit({ type: "ui_document", document: documentFixture() });
+    const complete = async () => { await h.documents.at(-1)!.controls.find((control) => control.label.startsWith("Complete goal step"))!.run(); };
+    await complete();
+    expect(earned).toEqual([]);
+    await complete();
+    expect(earned).toEqual(["Goal reached · 1 of 1"]);
+
+    const graded = (verdict: string) => ({ type: "tool_execution_end", toolName: "grade_quiz", isError: false, result: { details: {
+      quiz: { topic: "Limits", questions: [{ id: "a", question: "Why?" }] }, answers: { a: "Because." }, objectiveResults: {}, openEndedGrades: { a: { verdict } },
+    } } });
+    h.emit(graded("incorrect"));
+    expect(earned).toHaveLength(1);
+    h.emit(graded("correct"));
+    expect(earned.at(-1)).toBe("Passed · 1 of 1");
+    // A host that makes nothing of it loses nothing.
+    const plain = harness();
+    plain.emit(graded("correct"));
+    expect(plain.entries.at(-1)!.kind).toBe("artifact");
   });
 
   test("reports a terminal tool event without a result as an error", () => {

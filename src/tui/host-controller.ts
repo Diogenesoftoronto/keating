@@ -1,6 +1,7 @@
 import { createHash, randomUUID } from "node:crypto";
 import { toolResultCard } from "../core/cards.js";
 import type { KeatingPiModel } from "../runtime/pty-rpc-client.js";
+import { actionCelebration, gradedQuizCelebration, type Celebration } from "./celebration.js";
 import {
   messageText,
   sanitizeDiagnostic,
@@ -55,6 +56,8 @@ export interface HostSurface {
   setTitle(title: string): void;
   /** Present the active canonical document and its keyboard-addressable controls. */
   setUiDocument(document: UiDocument | null, controls: readonly UiDocumentControl[]): void;
+  /** The learner has got something done. The transcript says so too, so a host may leave this out. */
+  celebrate?(earned: Celebration): void;
   /** Resolve with the chosen option string, or undefined when cancelled. */
   presentSelect(title: string, options: string[]): Promise<string | undefined>;
   /** Resolve with the decision, or undefined when cancelled. */
@@ -257,6 +260,10 @@ export class HostController {
 
   private appendError(title: string, error: unknown): void {
     this.append("error", title, sanitizeDiagnostic(error) || "No diagnostic was provided.");
+  }
+
+  private celebrate(earned: Celebration | null): void {
+    if (earned) this.surface.celebrate?.(earned);
   }
 
   private applySessionState(raw: unknown): void {
@@ -504,6 +511,7 @@ export class HostController {
           this.append("error", `${toolName} failed`, MISSING_TOOL_RESULT_MESSAGE);
           return;
         }
+        this.celebrate(gradedQuizCelebration(toolName, result));
         if (carriesUiDocument(toolName, result)) {
           const adapted = adaptToolResultToUiDocument(toolName, result);
           if (adapted.ok) {
@@ -598,6 +606,7 @@ export class HostController {
       // A delayed response must not replace a newly selected session/document.
       if (this.activeDocument !== document) return;
       this.applyUiActionResult(action, result);
+      if (result.status === "completed") this.celebrate(actionCelebration(action, document));
     } catch (error) {
       if (this.activeDocument !== document) return;
       this.lastUndeliveredAction = action;

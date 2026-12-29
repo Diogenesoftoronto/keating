@@ -58,6 +58,8 @@ export interface HostState {
   firstRunHasProvider: boolean | undefined;
   /** What automatic retry was last set to from here; Pi does not report it. */
   autoRetry: boolean | null;
+  /** Days with something to show for them, as `dayKey` strings; null until the disk has been read. */
+  studied: Set<string> | null;
   tuiProfile: TuiProfile;
   sidebar: SacredSidebar<string> | null;
   sidebarSessionTree: ReturnType<typeof tuiSessionTreeRows>;
@@ -95,6 +97,7 @@ export function createHostState(init: HostStateInit): HostState {
     activeUiControls: [],
     firstRunHasProvider: undefined,
     autoRetry: null,
+    studied: null,
     tuiProfile: init.tuiProfile,
     sidebar: null,
     sidebarSessionTree: [],

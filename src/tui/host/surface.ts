@@ -4,6 +4,8 @@
  * here touches a widget directly.
  */
 import { SPEAKING, THINKING, waitingActivity } from "../activity.js";
+import { studyDaysCelebration } from "../celebration.js";
+import { dayKey } from "../home.js";
 import type { HostSurface } from "../host-controller.js";
 import type { TuiDialogs } from "./dialogs.js";
 import type { HostState } from "./state.js";
@@ -21,6 +23,19 @@ export const BUSY_STATUS = "↵ queues a follow-up · ^X stops · :p commands";
 export function createHostSurface(deps: HostSurfaceDeps): HostSurface {
   const { state, view, dialogs } = deps;
   const { presentSelect, presentTextInput } = dialogs;
+  /** The last thing the learner sent has an answer, and not only an error. */
+  const answered = () => {
+    const kinds = state.entries.map((entry) => entry.kind);
+    return kinds.includes("user") && kinds.lastIndexOf("assistant") > kinds.lastIndexOf("user");
+  };
+  /** The first answer of a day makes it a day of study. */
+  const countToday = () => {
+    if (state.studied === null) return;
+    const now = new Date();
+    const earned = studyDaysCelebration(state.studied, now);
+    state.studied.add(dayKey(now));
+    if (earned) view.celebrate(earned);
+  };
   return {
     hydrateEntries(next) {
       // What the learner sent while the tutor was starting comes after what was saved.
@@ -49,6 +64,7 @@ export function createHostSurface(deps: HostSurfaceDeps): HostSurface {
       view.renderTranscript();
       view.status.content = state.busy ? BUSY_STATUS : view.idleStatus();
       view.renderActivity();
+      if (wasBusy && !state.busy && answered()) countToday();
     },
     setEditorText(text) { view.composer.value = text; },
     setWidget(key, lines, placement) {
@@ -70,6 +86,7 @@ export function createHostSurface(deps: HostSurfaceDeps): HostSurface {
       if (!state.busy) view.status.content = view.idleStatus();
       view.renderActivity();
     },
+    celebrate: view.celebrate,
     presentSelect,
     presentConfirm(title, message) { return presentSelect(title, ["Yes", "No"], { message }).then((value) => value === undefined ? undefined : value === "Yes"); },
     presentInput(title, placeholder) { return presentTextInput(title, undefined, placeholder); },

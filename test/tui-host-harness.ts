@@ -81,6 +81,10 @@ export interface HarnessOptions {
   height?: number;
   /** Real project directory; defaults to a fresh temp dir removed on destroy. */
   cwd?: string;
+  /** Environment the terminal is described by; colourless unless a test asks for more. */
+  env?: Record<string, string>;
+  /** Everything stands still unless a test brings a clock. */
+  motion?: MotionScheduler;
 }
 
 const DEFAULT_PROFILE: TuiProfile = { schemaVersion: 1, displayName: "Learner", avatar: { kind: "learner" } };
@@ -89,9 +93,9 @@ export async function createFlowHarness(options: HarnessOptions = {}): Promise<F
   const ownsCwd = options.cwd === undefined;
   const cwd = options.cwd ?? await mkdtemp(join(tmpdir(), "keating-tui-flow-"));
   const setup = await createTestRenderer({ width: options.width ?? 120, height: options.height ?? 36, exitOnCtrlC: false });
-  const theme = createTuiPresentationProfile({ NO_COLOR: "1", TERM: "xterm" });
+  const theme = createTuiPresentationProfile(options.env ?? { NO_COLOR: "1", TERM: "xterm" });
   const tuiTheme = createTuiTheme(theme);
-  const parts = createTuiShell(setup.renderer, tuiTheme, new MotionScheduler({ moving: false }));
+  const parts = createTuiShell(setup.renderer, tuiTheme, options.motion ?? new MotionScheduler({ moving: false }));
   const state = createHostState({ cwd, tuiProfile: options.tuiProfile ?? DEFAULT_PROFILE, editorMode: "emacs" });
 
   const calls: FakeCalls = { client: [], controller: [], sidebar: [] };

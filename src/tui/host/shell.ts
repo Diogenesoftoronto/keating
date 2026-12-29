@@ -5,7 +5,8 @@
  *   shell   the terminal, side by side: [side panel when open] desk
  *   desk    holds the page; dialogs lie over it and leave the panel alone
  *   page    one column every surface spans, hung from the edges in `../page.ts`:
- *           header, then one of tour, home or workspace, then composer, status
+ *           header, then one of tour, home or workspace, then composer, status;
+ *           celebrations play on a layer over all but the header
  *
  * To add a surface that fills the page (a course, a codebase to study), build it
  * the way `home-screen.ts` is built: a class that owns its renderables under one
@@ -16,6 +17,7 @@
  */
 import { BoxRenderable, InputRenderable, TextRenderable, type CliRenderer, type ScrollBoxRenderable } from "@opentui/core";
 import { ActivitySignalRenderable } from "../activity-signal.js";
+import { CelebrationLayer } from "../celebration-layer.js";
 import type { MotionScheduler } from "../motion/scheduler.js";
 import { COMPOSER_ROWS, PAGE_WORDS } from "../page.js";
 import { SacredTranscriptRenderable } from "../sacred-transcript.js";
@@ -40,6 +42,7 @@ export interface TuiShell {
   input: InputRenderable;
   signal: ActivitySignalRenderable;
   status: TextRenderable;
+  celebration: CelebrationLayer;
 }
 
 /** Build every renderable, wire the parent/child tree, and mount it on `renderer.root`. */
@@ -115,6 +118,7 @@ export function createTuiShell(renderer: CliRenderer, theme: TuiTheme, motion: M
     id: `${id}-signal`, theme, motion, position: "absolute", top: 0, left: 0, width: "100%", height: COMPOSER_ROWS,
   });
   const status = new TextRenderable(renderer, { id: `${id}-status`, content: "", height: 1, width: "100%", flexShrink: 0, wrapMode: "none" });
+  const celebration = new CelebrationLayer(renderer, { id: `${id}-celebration`, theme, motion });
 
   scroll.add(transcript);
   workspace.add(scroll);
@@ -122,12 +126,12 @@ export function createTuiShell(renderer: CliRenderer, theme: TuiTheme, motion: M
   inputFrame.add(input);
   composer.add(inputFrame);
   composer.add(signal);
-  for (const part of [header, tour.root, home.root, workspace, composer, status]) page.add(part);
+  for (const part of [header, tour.root, home.root, workspace, composer, status, celebration]) page.add(part);
   desk.add(page);
   shell.add(desk);
   renderer.root.add(shell);
 
   return {
-    shell, desk, page, header, tour, home, workspace, scroll, transcript, composer, inputFrame, inputPrompt, input, signal, status,
+    shell, desk, page, header, tour, home, workspace, scroll, transcript, composer, inputFrame, inputPrompt, input, signal, status, celebration,
   };
 }

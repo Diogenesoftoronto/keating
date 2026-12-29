@@ -166,6 +166,8 @@ describe("showReview", () => {
     expect(harness.entryTitles()).toEqual(["Review recorded"]);
     expect(harness.entries()[0]!.body).toMatch(/^2 cards · 1 again, 1 good · next one in /);
     expect(harness.ctx.view.atHome()).toBe(true);
+    // Half of them had gone; that is recorded, and nothing is made of it.
+    expect(harness.parts.celebration.playing).toBe(false);
   });
 
   test("starting further down comes back to the cards above, and stopping keeps what was rated", async () => {
@@ -181,6 +183,17 @@ describe("showReview", () => {
     await showReview(harness.ctx);
     expect(harness.dialogs.at(-2)!.title).toBe("Review · 2 cards due, longest overdue first");
     expect(harness.entryTitles()).toEqual(["Review recorded"]);
+    // Part of the queue is not a round, however well it went.
+    expect(harness.parts.celebration.playing).toBe(false);
+  });
+
+  test("a round that came back is worth a moment on the composer's frame", async () => {
+    harness = await createFlowHarness();
+    await deck(harness.cwd, ["One?", "1"], ["Two?", "2"]);
+    harness.script(choose("One?"), "Reveal answer", choose("Easy"), "Reveal answer", choose("Hard"));
+    await showReview(harness.ctx);
+    await harness.setup.renderOnce();
+    expect(harness.setup.captureCharFrame()).toContain("Review done · 2 of 2 came back");
   });
 
   test("refuses while busy", async () => {
