@@ -8,7 +8,8 @@
  * path classification, the source interface with its GitHub and in-memory
  * implementations, `buildCodebaseIndex`, `analyseFile` for one file's full
  * outline, citations and quotes (`citeLines`, `checkCitation`, `verifyQuote`),
- * the gallery catalogue, and the atlas: the repository as nested levels of
+ * the gallery catalogue, the shape of a repository's story (`story-types.ts`:
+ * its people, reasons and direction), and the atlas: the repository as nested levels of
  * boxes (`buildAtlas`, `atlasPlate`) and where each one is drawn (`layoutPlate`).
  *
  * Landing on this branch, with these signatures:
@@ -23,6 +24,7 @@
  *   buildChangeQuestions(older: { index; files }, newer: { index; files }, walkthrough: ChangeWalkthrough, options?: { seed?; count? }): QuestionBank
  */
 export * from "./types.js";
+export * from "./story-types.js";
 export { analyseFile, type FileOutline } from "./analyse/index.js";
 export { buildCodebaseIndex, type BuildIndexOptions, type BuiltIndex } from "./build.js";
 export { checkCitation, citeLines, verifyQuote, type CitationCheck, type CitationProblem } from "./cite.js";

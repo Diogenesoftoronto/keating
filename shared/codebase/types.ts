@@ -338,7 +338,8 @@ export interface CodebaseTour {
   stops: TourStop[];
 }
 
-export const QUESTION_KINDS = ["locate", "structure", "trace", "read", "bug-hunt"] as const;
+/** `why` asks for the reason behind something. People's own words settle it; code settles all the others. */
+export const QUESTION_KINDS = ["locate", "structure", "trace", "read", "bug-hunt", "why"] as const;
 export type QuestionKind = typeof QUESTION_KINDS[number];
 export const QUESTION_DIFFICULTIES = ["easy", "medium", "hard"] as const;
 export type QuestionDifficulty = typeof QUESTION_DIFFICULTIES[number];
@@ -360,6 +361,18 @@ export interface QuestionCode {
   text: string;
 }
 
+/** Words from the record of a repository that settle a question. */
+export interface QuestionQuote {
+  /** At most 400 characters. */
+  text: string;
+  /** Title of the commit, issue, pull request, release or document they come from. */
+  title: string;
+  /** Where to read it in full; null when it exists only on this device. */
+  url: string | null;
+  /** ISO-8601. */
+  date: string | null;
+}
+
 export interface CodebaseQuestion {
   /** Stable for the same index, seed and subject. */
   id: string;
@@ -367,8 +380,10 @@ export interface CodebaseQuestion {
   difficulty: QuestionDifficulty;
   /** Renderable by the shared question components; the answer key and explanation live here. */
   question: CodebaseQuestionPayload;
-  /** The lines that prove the answer, at the indexed commit. */
+  /** The lines that prove the answer, at the indexed commit. Empty only for a `why` question about something other than code. */
   citations: Citation[];
+  /** The written words that prove the answer to a `why` question, copied exactly. A stranger wrote them. */
+  quotes?: QuestionQuote[];
   /** The tour stop this question belongs to, when one covers its file. */
   stopId: string | null;
   /** Module path (`ModuleInfo.path`). */

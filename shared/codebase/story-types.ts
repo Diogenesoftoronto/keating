@@ -1,0 +1,322 @@
+/**
+ * The story of a repository: who makes it, why it is the way it is, and where it
+ * is going. It is put together from what the repository and its forge publish:
+ * commits, issues, pull requests, releases, decision records, recorded sessions,
+ * and the papers and standards the code refers to.
+ *
+ * Every statement keeps the words it rests on and says how it is known. People
+ * appear only through their public work on this repository: no e-mail addresses,
+ * and nothing that ranks one person against another.
+ */
+import type { Citation, IndexReference } from "./types.js";
+
+export const STORY_SCHEMA_VERSION = 1 as const;
+
+export const STORY_SOURCE_KINDS = ["commit", "pull", "issue", "release", "document", "code", "session", "paper", "standard", "article"] as const;
+export type StorySourceKind = typeof STORY_SOURCE_KINDS[number];
+
+/** Something that was written down and can be opened. */
+export interface StorySource {
+  /** Unique in the story: its kind and what names it there, such as `pull:142`, `commit:<sha>`, `release:v2.0`, `document:docs/adr/0003.md#12`. */
+  id: string;
+  kind: StorySourceKind;
+  /** First line of a commit message, title of an issue, a release or a paper, heading or path of a document. Plain text by a stranger. */
+  title: string;
+  /** Where to read it in full; null when it exists only on this device. */
+  url: string | null;
+  /** ISO-8601 time it was written; for a pull request, when it was merged. */
+  date: string | null;
+  /** Id of who wrote it, in `CodebaseStory.people`; null when nobody is named. */
+  by: string | null;
+  state?: "open" | "closed" | "merged";
+  /** The lines, for a document or code in this repository. */
+  citation?: Citation;
+}
+
+/** Words copied exactly from a source, cut only at the ends and at most 400 characters. A stranger wrote them. */
+export interface StoryQuote {
+  text: string;
+  /** Id of the source. */
+  source: string;
+}
+
+export const STORY_REASON_KINDS = ["bug", "need", "speed", "security", "design", "simplify", "upkeep", "docs", "undo"] as const;
+/** What a change was for. `design` covers structure and trade-offs, `upkeep` covers dependencies and tooling, `undo` takes an earlier change back. */
+export type StoryReasonKind = typeof STORY_REASON_KINDS[number];
+
+export const STORY_BASES = ["stated", "linked", "inferred"] as const;
+/**
+ * How a reason is known. `stated`: whoever made the change wrote it down.
+ * `linked`: the change points at a problem that someone wrote down. `inferred`:
+ * nobody said, and this is what the change itself suggests. A page has to show
+ * the last one as a guess.
+ */
+export type StoryBasis = typeof STORY_BASES[number];
+
+export interface StoryReason {
+  kind: StoryReasonKind;
+  basis: StoryBasis;
+  /** One sentence in Keating's words. Markdown with code spans only. */
+  text: string;
+  /** The words it rests on; empty only when it is inferred. */
+  quotes: StoryQuote[];
+}
+
+export const STORY_ROLES = ["started", "maintains", "reviews", "writes", "documents", "reports"] as const;
+/** What the record shows someone doing here. */
+export type StoryRole = typeof STORY_ROLES[number];
+
+export interface StoryPerson {
+  id: string;
+  /** The name they work under here: their account's, or the one their commits carry. */
+  name: string;
+  /** Account name on the forge, when it is known. */
+  handle: string | null;
+  url: string | null;
+  /** `agent` is an AI coding agent that wrote or shared a commit; `bot` is an automated account such as a dependency updater. Neither is listed among the people. */
+  kind: "person" | "agent" | "bot";
+  /** Most telling first. */
+  roles: StoryRole[];
+  /** Module paths they changed in the last year, the ones they know best first; at most 4. */
+  areas: string[];
+  /** ISO-8601 time of the first and the latest thing they did here, as far as the record reaches. */
+  since: string | null;
+  latest: string | null;
+}
+
+export const STORY_MOMENT_KINDS = ["beginning", "decision", "release", "rewrite", "incident", "undo"] as const;
+export type StoryMomentKind = typeof STORY_MOMENT_KINDS[number];
+
+/** The commit or pull request to walk through. */
+export type StoryChange = { pull: number } | { commit: string };
+
+/** A turning point: a problem, what was decided about it, and what that did to the code. */
+export interface StoryMoment {
+  /** Stable while its leading source stays the same. */
+  id: string;
+  kind: StoryMomentKind;
+  title: string;
+  /** ISO-8601. */
+  date: string;
+  /** The problem, as it was put by whoever had it. */
+  problem: StoryQuote | null;
+  /** Why this was done, the best evidence first. */
+  reasons: StoryReason[];
+  /** What was considered and not done, in the words of the discussion. */
+  turnedDown: StoryQuote[];
+  people: Array<{ person: string; part: "raised" | "made" | "reviewed" | "discussed" }>;
+  /** Paths of the modules it changed most, as they are called today. */
+  modules: string[];
+  /** Files it changed that are still here, most important first; at most 12. */
+  paths: string[];
+  change: StoryChange | null;
+  /** Ids of everything it was read from, most telling first. */
+  sources: string[];
+}
+
+/** A run of recent changes with one purpose. */
+export interface StoryThread {
+  id: string;
+  title: string;
+  /** ISO-8601 time of its first and latest change. */
+  from: string;
+  to: string;
+  /** Still going on: changed in the last thirty days of the record, or it has an open pull request. */
+  open: boolean;
+  people: string[];
+  modules: string[];
+  reasons: StoryReason[];
+  /** Ids of its commits and pull requests, newest first. */
+  changes: string[];
+}
+
+/** A stretch of time in which the work had one character. */
+export interface StoryEra {
+  id: string;
+  from: string;
+  to: string;
+  title: string;
+  /** What the work was about. Markdown with code spans only. */
+  summary: string;
+  /** Module paths: where most of the work went, what appeared, and what was removed. */
+  busiest: string[];
+  appeared: string[];
+  removed: string[];
+  /** Ids of people whose first change here falls in it. */
+  joined: string[];
+  /** Ids of its turning points, oldest first. */
+  moments: string[];
+}
+
+/** One file's record: month it first appears, month of its latest change, changes in the last 90 days, changes in all, and how many of those were fixes. */
+export type StoryFilePulse = [first: number, latest: number, recent: number, total: number, fixes: number];
+
+/** How much changed where, by month. Months are counted from `start`. */
+export interface StoryPulse {
+  /** YYYY-MM. */
+  start: string;
+  /** Commits in each month of the record. */
+  all: number[];
+  /** For each module of the index, by position: changes in each month. Empty when the source cannot tell which files a commit touched. */
+  modules: number[][];
+  /** For each file of the index, by position; null when the record does not reach it. */
+  files: Array<StoryFilePulse | null>;
+}
+
+export const STORY_TRENDS = ["new", "busy", "mending", "settling", "settled"] as const;
+/** `mending`: mostly fixes. `settling`: it was busy and has gone quiet. `settled`: much used and long unchanged. */
+export type StoryTrend = typeof STORY_TRENDS[number];
+
+/** Where it is going. */
+export interface StoryDirection {
+  /** What is happening to the parts that stand out, the most telling first. */
+  parts: Array<{ module: string; trend: StoryTrend; /** One sentence. Markdown with code spans only. */ text: string }>;
+  /** Ids of open issues that many people support or discuss. */
+  wanted: string[];
+  /** What its makers say comes next, from a roadmap, a milestone or an unreleased part of the changelog. */
+  planned: StoryQuote[];
+}
+
+/** Published work the repository says it rests on. */
+export interface StoryFoundation {
+  /** `arxiv:1706.03762`, `doi:10.1145/3368089`, `rfc:9110`, `pep:8`, or the address of anything else. */
+  id: string;
+  kind: "paper" | "standard" | "article";
+  /** As the repository or the publisher gives it; null when neither does. */
+  title: string | null;
+  url: string;
+  /** Where the repository refers to it, code before documents; at most 6. */
+  citations: Citation[];
+  /** The sentence around the first reference. */
+  words: string;
+}
+
+/** How to join in. */
+export interface StoryTakingPart {
+  /** Path of the contributing guide and of the code of conduct. */
+  guide: string | null;
+  conduct: string | null;
+  /** How decisions are made, in its own words. */
+  decisions: StoryQuote | null;
+  /** From a CODEOWNERS or MAINTAINERS file: who looks after which paths. */
+  owners: Array<{ paths: string; people: string[] }>;
+  /** Ids of open issues marked as good to begin with. */
+  firstIssues: string[];
+}
+
+/** What was read, so that nobody takes a part for the whole. */
+export interface StoryCoverage {
+  commits: number;
+  /** Every commit was read, back to the first. */
+  complete: boolean;
+  /** ISO-8601 times of the oldest and newest commit read. */
+  from: string | null;
+  to: string | null;
+  issues: number;
+  pulls: number;
+  /** What was left out and why, one sentence each, in words a learner can use. */
+  gaps: string[];
+}
+
+export interface CodebaseStory {
+  schemaVersion: typeof STORY_SCHEMA_VERSION;
+  repo: IndexReference;
+  /** ISO-8601 time the forge was read. Issues and people can change without a new commit. */
+  readAt: string;
+  coverage: StoryCoverage;
+  /** Why it exists, in its makers' words: from the README, the first commits or the first release; at most 4. */
+  purpose: StoryQuote[];
+  /** Whoever another part of the story names, and the people most active now. */
+  people: StoryPerson[];
+  /** Everything another part of the story names. */
+  sources: StorySource[];
+  /** Oldest first. */
+  eras: StoryEra[];
+  /** Oldest first; at most 40. */
+  moments: StoryMoment[];
+  /** What is being worked on, latest first; at most 12. */
+  threads: StoryThread[];
+  pulse: StoryPulse;
+  direction: StoryDirection;
+  foundations: StoryFoundation[];
+  takingPart: StoryTakingPart;
+}
+
+/* ── What a story is built from ──────────────────────────────────────────── */
+
+/** A commit as a history source hands it over. Text and names come from strangers. */
+export interface HistoryCommit {
+  sha: string;
+  /** The whole message. */
+  message: string;
+  /** Name the commit carries, without the e-mail address. */
+  author: string;
+  /** Account on the forge, when the source knows it. */
+  handle: string | null;
+  /** Names from `Co-authored-by` trailers, without addresses. */
+  coAuthors: string[];
+  /** ISO-8601. */
+  date: string;
+  /** More than one for a merge. */
+  parents: number;
+  /** Absent when the source cannot tell without another request. */
+  files?: Array<{ path: string; previousPath?: string; additions: number; deletions: number }>;
+}
+
+/** An issue or a pull request. */
+export interface HistoryDiscussion {
+  kind: "issue" | "pull";
+  number: number | string;
+  title: string;
+  body: string;
+  /** Account name. */
+  author: string | null;
+  url: string;
+  openedAt: string;
+  closedAt: string | null;
+  state: "open" | "closed" | "merged";
+  labels: string[];
+  comments: number;
+  /** Reactions in favour. */
+  support: number;
+  /** For a merged pull request: the commit it became. */
+  mergeCommit?: string;
+  /** The replies that were read, oldest first. */
+  replies?: Array<{ author: string | null; body: string; date: string }>;
+}
+
+export interface HistoryRelease {
+  tag: string;
+  title: string;
+  body: string;
+  url: string | null;
+  date: string;
+  author: string | null;
+}
+
+/** What was asked for when a commit was made with an AI agent, from a recorded session such as Entire keeps. */
+export interface HistorySession {
+  /** The recorder's id for it. */
+  id: string;
+  commit: string;
+  date: string;
+  /** What the person asked for, in order, with secrets and addresses already taken out. */
+  prompts: string[];
+  agent: string | null;
+  url: string | null;
+}
+
+/** Everything that was read about how a repository came to be. */
+export interface RepositoryHistory {
+  /** Newest first. */
+  commits: HistoryCommit[];
+  /** Every commit back to the first is in `commits`. */
+  complete: boolean;
+  discussions: HistoryDiscussion[];
+  releases: HistoryRelease[];
+  sessions: HistorySession[];
+  /** ISO-8601. */
+  readAt: string;
+  /** What could not be read, one plain sentence each. */
+  gaps: string[];
+}
