@@ -184,8 +184,8 @@ it.skipIf(!origin)("the landing story, codebase, paper, study, games, films and 
   steps.push({ eval: "document.querySelector('#short-reviews button').click()" }, { wait: 60 },
     { eval: "document.querySelector('#short-reviews button').click()" }, { wait: 60 });
   check("sample review reveals its answer", "document.querySelector('#short-reviews').textContent.includes('From the carbon dioxide in the air.')");
-  check("three pictures of what Keating keeps", "document.querySelectorAll('.lp-keeps .lp-vig h4').length === 3");
-  check("session, codebase, paper, course and guide destinations", "['/chat','/download','/courses','/papers','/chat?courseMode=create'].every(href => [...document.querySelectorAll('main a')].some(a => a.getAttribute('href') === href)) && !!document.querySelector('main a[href^=\u0022/code/\u0022]') && !!document.querySelector('.lp-own a[href*=\u0022start-here\u0022]')");
+  check("three pictures of what Keating keeps", "document.querySelectorAll('.lp-keeps .lp-vig-name').length === 3");
+  check("session, codebase, paper, course and guide destinations", "['/chat','/download','/courses','/papers','/learn','/chat?courseMode=create'].every(href => [...document.querySelectorAll('main a')].some(a => a.getAttribute('href') === href)) && !!document.querySelector('main a[href^=\u0022/code/\u0022]') && !!document.querySelector('.lp-own a[href*=\u0022start-here\u0022]')");
   check("four real walkthroughs", "document.querySelectorAll('.lp-clips a[href^=\u0022/landing/walkthroughs/\u0022] img').length === 4");
   const rail = "document.querySelector('.lp-clips')";
   const clipBoxes = "[...document.querySelectorAll('.lp-clips > li')].map(clip => clip.getBoundingClientRect())";
