@@ -98,7 +98,9 @@ export function findEntryPoints({ files, graph, reaches, resolver, manifests, re
       } else if (language === "rust") {
         const manifest = manifests.filter((one) => one.kind === "cargo" && (!one.dir || path.startsWith(`${one.dir}/`))).sort((a, b) => b.dir.length - a.dir.length)[0];
         const program = name === "main" ? /\/src\/bin\/|\/examples\//.test(`/${path}`) ? directory : manifest?.name ?? repoName : name;
-        if (name !== "build") add(path, "main-function", program, `${code("fn main")} starts the ${code(program)} program here.`, facts.mainLine);
+        // Anywhere else Cargo builds a file only when the manifest names it, and then it is an entry already.
+        const isBuilt = !manifest || /^(?:src\/main\.rs|(?:src\/bin|examples)\/(?:[^/]+\.rs|[^/]+\/main\.rs))$/.test(manifest.dir ? path.slice(manifest.dir.length + 1) : path);
+        if (name !== "build" && isBuilt) add(path, "main-function", program, `${code("fn main")} starts the ${code(program)} program here.`, facts.mainLine);
       } else if (language === "python" || language === "ruby" || language === "javascript" || language === "typescript") {
         add(path, "main-function", name, "Running this file directly starts the program.", facts.mainLine);
       } else add(path, "main-function", name === "main" || name === "Main" || name === "Program" ? (directory && directory !== "src" ? directory : repoName) : name, `${code("main")} starts the program here.`, facts.mainLine);

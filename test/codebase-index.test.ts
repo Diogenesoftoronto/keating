@@ -229,6 +229,16 @@ describe("what files say about each other", () => {
     expect(index.files[index.entryPoints.at(-1)!.file]!.path).toBe("examples/demo.py");
   });
 
+  test("a Rust file with a `fn main` is a program only where Cargo builds one", async () => {
+    const main = "fn main() {\n    println!(\"on\");\n}\n";
+    const entries = async (files: Record<string, string>) => { const { index } = await buildCodebaseIndex(createMemorySource({ files, name: "punct" })); return index.entryPoints.map(({ file, kind }) => `${kind} ${index.files[file]!.path}`).sort(); };
+    const crate = { "Cargo.toml": "[package]\nname = \"punct\"\nversion = \"0.1.0\"\n", "src/lib.rs": "/// Reads one sign.\npub fn read(text: &str) -> usize {\n    text.len()\n}\n" };
+    expect(await entries({ ...crate, "try_new_things.rs": main, "src/bin/show.rs": main })).toEqual(["exports src/lib.rs", "main-function src/bin/show.rs"]);
+    expect(await entries({ ...crate, "Cargo.toml": `${crate["Cargo.toml"]}\n[[bin]]\nname = \"tool\"\npath = \"tool/start.rs\"\n`, "tool/start.rs": main })).toEqual(["bin tool/start.rs", "exports src/lib.rs"]);
+    // Without a manifest somebody hands the file to the compiler.
+    expect(await entries({ "hello.rs": main })).toEqual(["main-function hello.rs"]);
+  });
+
   test("a compiled file named by a package leads to its source, where the compiler's settings say it is", async () => {
     const start = async (files: Record<string, string>) => {
       const { index } = await buildCodebaseIndex(createMemorySource({ files, name: "pack" }));
