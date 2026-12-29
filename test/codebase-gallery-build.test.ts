@@ -107,12 +107,13 @@ describe("building the gallery", () => {
     asked.length = 0;
     await build({ picks: [ARGS] });
     expect(asked).toEqual([]);
-    // What was kept is of another commit now.
+    // At the newest commit it was already, so there is nothing to ask for; what is kept of another commit is of no use.
+    expect((await build({ picks: [ARGS], newest: true })).problems).toEqual([]);
     const kept = join(root, "cache", "tangled.org", "bomb.sh", "args.json");
     const held = JSON.parse(readFileSync(kept, "utf8")) as { repository: { sha: string }; isUntold?: true };
     expect(held.isUntold).toBe(true);
     writeFileSync(kept, JSON.stringify({ ...held, repository: { ...held.repository, sha: "0".repeat(40) } }));
-    expect((await build({ picks: [ARGS] })).problems).toEqual([expect.stringContaining("tangled.org/bomb.sh/args: its story is missing.")]);
+    expect((await build({ picks: [ARGS], newest: true })).problems).toEqual([expect.stringContaining("tangled.org/bomb.sh/args: its story is missing.")]);
   });
 
   test("goes on where a limit stopped it", async () => {
