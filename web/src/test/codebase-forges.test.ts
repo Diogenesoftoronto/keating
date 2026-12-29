@@ -4,6 +4,8 @@ import { afterEach, beforeEach, describe, expect, spyOn, test } from "bun:test";
 import { buildCodebaseIndex, buildTour, createMemorySource, galleryRepo, RepoSourceError, type ForgeKind, type LocatedRepo, type RepoRef, type RepoSourceErrorDetail } from "../../../shared/codebase/index";
 import { recorded, replay } from "../../../test/fixtures/codebase/replay";
 import { changeExample, codePath, codeSplat, isSameRepository, linkName, parseCodePath, progressKey, repositoryKey, repositoryName, repositorySplat, savedSplat, sourceUrl } from "../keating/codebase/address";
+import { readCourseChange } from "../keating/codebase/course-change";
+import { topicOf } from "../keating/codebase/course-records";
 import type { IndexerRequest } from "../keating/codebase/indexer.worker";
 import { askedChange, createTexts, explainFailure, openChange, openCodebase, openProgress, resetCatalogue, updateCodebase } from "../keating/codebase/library";
 import { emptyProgress, withStopRead } from "../keating/codebase/progress";
@@ -347,4 +349,22 @@ describe("the text of files", () => {
 	test("a copy that is on no forge says that a file is missing", async () => {
 		await expect(createTexts({ ...INDEX.repo, kind: "local", owner: null }).read("src/gone.ts")).rejects.toThrow("not on this device");
 	});
+});
+
+describe("the course", () => {
+	let stub: { mockRestore(): void } | undefined;
+	afterEach(() => { stub?.mockRestore(); stub = undefined; });
+
+	test("files its answers where the rest of a repository's practice is", () => {
+		expect([GITHUB, TANGLED, RADICLE].map(topicOf)).toEqual([GITHUB, TANGLED, RADICLE].map(repositoryTopic));
+	});
+
+	for (const [repo, host] of [[GITHUB, "api.github.com"], [TANGLED, "api.tangled.org"], [RADICLE, "seed.example.org"]] as const) {
+		test(`goes back to a commit on ${host}`, async () => {
+			const { fetch, asked } = replay({});
+			stub = spyOn(globalThis, "fetch").mockImplementation(fetch as typeof globalThis.fetch);
+			await expect(readCourseChange({ ...INDEX, repo }, { from: null, to: SHA, title: "", files: [] })).rejects.toThrow();
+			expect(new URL(asked[0]!).host).toBe(host);
+		});
+	}
 });

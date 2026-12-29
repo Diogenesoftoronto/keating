@@ -1,6 +1,6 @@
 import {
-	createRepoSource, FORGES, galleryFolder, galleryRepo, isCommitName, isForge, isGalleryCatalogue, parseRepoRef, targetOf, validateCodebaseIndex, validateCodebaseTour, validateQuestionBank,
-	type ChangeWalkthrough, type CodebaseIndex, type CodebaseStory, type ForgeKind, type GalleryCatalogue, type GalleryEntry, type LocatedRepo, type RepoChangeRequest, type RepoCommit, type RepoRef,
+	createRepoSource, FORGES, galleryFolder, galleryRepo, isCommitName, isForge, isGalleryCatalogue, parseRepoRef, targetOf, validateCodebaseCourse, validateCodebaseIndex, validateCodebaseTour, validateQuestionBank,
+	type ChangeWalkthrough, type CodebaseCourse, type CodebaseIndex, type CodebaseStory, type ForgeKind, type GalleryCatalogue, type GalleryEntry, type LocatedRepo, type RepoChangeRequest, type RepoCommit, type RepoRef,
 } from "../../../../shared/codebase/index.js";
 import { isSameRepository, linkedFile, linkName, repositoryKey } from "./address";
 import { CodebaseOpenError, runIndexer, type BuiltCodebase, type IndexerOptions, type IndexerProgress, type ReviewedChange } from "./indexer";
@@ -101,15 +101,15 @@ async function savedCopy(ref: RepoRef): Promise<SavedCodebase | undefined> {
 	return whole && shows(ref, whole.documents.index) ? whole : undefined;
 }
 
-type Shelvable = Pick<BuiltCodebase, "index" | "tour" | "questions" | "blobs" | "description" | "defaultBranch" | "ref" | "host">;
+type Shelvable = Pick<BuiltCodebase, "index" | "tour" | "questions" | "blobs" | "description" | "defaultBranch" | "ref" | "host"> & { course?: CodebaseCourse };
 
-function shelved({ index, tour, questions, blobs, description, defaultBranch, ref, host }: Shelvable, origin: SavedCodebase["origin"], updates: ChangeWalkthrough[] = []): SavedCodebase {
+function shelved({ index, tour, questions, course, blobs, description, defaultBranch, ref, host }: Shelvable, origin: SavedCodebase["origin"], updates: ChangeWalkthrough[] = []): SavedCodebase {
 	const now = Date.now();
 	return {
 		key: repositoryKey(index.repo), repo: { ...index.repo, ...(host ? { host } : {}) }, ref, defaultBranch, description, origin,
 		languages: index.stats.languages.map((share) => share.language), files: index.stats.analysedFiles, lines: index.stats.lines,
 		stops: tour.stops.length, questions: questions.questions.length, savedAt: now, openedAt: now, checkedAt: now,
-		documents: { index, tour, questions, updates, blobs },
+		documents: { index, tour, questions, ...(course ? { course } : {}), updates, blobs },
 	};
 }
 
@@ -124,9 +124,24 @@ async function keep(codebase: SavedCodebase, texts: BuiltCodebase["texts"] = [])
 
 async function openFromGallery(entry: GalleryEntry, options: OpenOptions): Promise<SavedCodebase> {
 	const folder = `${GALLERY}/${galleryFolder(entry)}`;
-	const [index, tour, questions] = await Promise.all(["index", "tour", "questions"].map((name) => json(`${folder}/${name}.json`, options)));
+	const [index, tour, questions, course] = await Promise.all([
+		...["index", "tour", "questions"].map((name) => json(`${folder}/${name}.json`, options)),
+		// A course can be made from the other three, so a copy without one still opens.
+		json(`${folder}/course.json`, options).catch(() => undefined),
+	]);
 	if (!validateCodebaseIndex(index) || !validateCodebaseTour(tour) || !validateQuestionBank(questions)) throw new Error("The prepared copy is from another version of Keating.");
-	return shelved({ index, tour, questions, blobs: {}, description: entry.description, defaultBranch: entry.defaultBranch, ref: null }, "gallery");
+	return shelved({ index, tour, questions, ...(validateCodebaseCourse(course) && course.repo.sha === index.repo.sha ? { course } : {}), blobs: {}, description: entry.description, defaultBranch: entry.defaultBranch, ref: null }, "gallery");
+}
+
+/** Makes the course of a copy that came without one, and keeps it with the copy. */
+export async function makeCourse(codebase: SavedCodebase, options: IndexerOptions = {}): Promise<CodebaseCourse> {
+	const { index, tour, questions, blobs } = codebase.documents;
+	const texts = await loadTexts(snapshotId(codebase.repo)).catch(() => new Map<string, string>());
+	const made = await runIndexer({ kind: "course", target: targetOf(codebase.repo)!, copy: { index, blobs, texts: [...texts] }, tour, questions }, options);
+	const latest = await loadCodebase(codebase.key).catch(() => undefined);
+	// Another tab may have brought the repository up to date in the meantime. Its course is then not this one.
+	if (latest?.repo.sha === codebase.repo.sha) await keep({ ...latest, documents: { ...latest.documents, course: made.course } }, made.texts.filter(([path]) => !texts.has(path)));
+	return made.course;
 }
 
 export async function openCodebase(ref: RepoRef, options: OpenOptions = {}): Promise<SavedCodebase> {

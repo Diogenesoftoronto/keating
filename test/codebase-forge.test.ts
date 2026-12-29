@@ -2,7 +2,7 @@
 import { describe, expect, test } from "bun:test";
 import fc from "fast-check";
 import { buildCodebaseIndex } from "../shared/codebase/build.js";
-import { changedFiles, MAX_CHANGED_FILES, newFile, readUnifiedDiff } from "../shared/codebase/diff.js";
+import { changedFiles, MAX_CHANGED_FILES, newFile, readUnifiedDiff } from "../shared/codebase/forge-diff.js";
 import { changeName, createRepoSource, FORGES, forgeLink, isForge, targetOf } from "../shared/codebase/forge.js";
 import { askOnce } from "../shared/codebase/http.js";
 import { parseRepoRef, type RepoRef } from "../shared/codebase/ref.js";

@@ -1,0 +1,45 @@
+/* Why the code is the way it is: beside a file, and at the top of a change. 1rem is 20.8px here. */
+
+.cw { display: grid; grid-template-columns: minmax(0, 1fr); gap: .72rem; }
+.cw :is(section, li, .cw):focus, .cw:focus { outline: none; }
+.cw h5 { font: 600 .5529rem/1.5 var(--font-ui); color: var(--ink-soft); }
+.cw-lead { display: grid; gap: .24rem; }
+.cw-lead > p { color: var(--ink-soft); font-size: .5769rem; }
+.cw-ask { display: grid; justify-items: start; gap: .34rem; }
+.cw-ask .k-button { max-width: 100%; }
+.cw-ask .k-button > span { overflow: hidden; text-overflow: ellipsis; }
+.cw-ask code { font-size: .94em; }
+.cw-ask > .cb-link { font-size: .5769rem; }
+.cw-ask > .cb-link[aria-disabled] { color: var(--ink-soft); text-decoration: none; cursor: progress; }
+.cw-failure { padding: .34rem .53rem; border-inline-start: 2px solid var(--destructive); background: var(--paper-deep); color: var(--ink-soft); font-size: .5769rem; }
+.cw-failure b { color: var(--ink); }
+.cw-unseen { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+
+/* ── One change ────────────────────────────────────────────────────────── */
+.cw-changes { display: grid; grid-template-columns: minmax(0, 1fr); gap: .77rem; }
+.cw-changes > li { display: grid; grid-template-columns: minmax(0, 1fr); gap: .3rem; }
+.cw-changes > li + li { padding-top: .77rem; border-top: 1px solid var(--line-soft); }
+.cw-title { font: 600 .6346rem/1.4 var(--font-ui); overflow-wrap: anywhere; }
+.cw-title .cb-link { color: var(--ink); text-decoration-color: var(--line); }
+.cw-title .cb-link:hover { color: var(--green-deep); text-decoration-color: currentColor; }
+.cw-title code { font-size: .94em; }
+.cw-title + .cb-faint { margin-top: -.24rem; }
+.cw-said { display: grid; grid-template-columns: minmax(0, 1fr); gap: .24rem; padding-top: .1rem; }
+.cw-said .cb-words blockquote { font-size: .6346rem; }
+.cw-silence, .cw-guess { color: var(--ink-soft); font-size: .601rem; }
+.cw-links { display: flex; flex-wrap: wrap; gap: .1rem .72rem; font-size: .5769rem; }
+.cw-links a { color: var(--green-deep); text-underline-offset: .2em; }
+.cw-links svg { display: inline-block; margin-inline-start: .2em; vertical-align: -.12em; }
+
+/* ── At the top of a review ────────────────────────────────────────────── */
+.cw-review { gap: .86rem; padding-block: .38rem; }
+.cw-review h3 { margin: 0; }
+.cw-review .cb-words { border-inline-start-width: 3px; border-color: var(--green); }
+.cw-review .cb-words blockquote { font-size: .7692rem; line-height: 1.55; }
+.cw-review :is(.cw-silence, .cw-guess) { font: .7212rem/1.55 var(--k-reading); }
+
+@media (pointer: coarse) {
+  .cw-ask > .cb-link, .cw-links a { display: inline-flex; align-items: center; min-height: 44px; }
+}
+html[data-dyslexia-font=true] .cw-review :is(.cw-silence, .cw-guess) { font-family: "Atkinson Hyperlegible", sans-serif; }
+@media print { .cw-ask, .cw-lead { display: none; } }

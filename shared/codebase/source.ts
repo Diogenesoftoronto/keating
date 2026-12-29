@@ -1,5 +1,6 @@
 /** Where repository content comes from. The indexer performs no I/O of its own. */
 import { compareText, normaliseNewlines, sha256Hex, utf8Length } from "./hash.js";
+import type { HistoryCommit } from "./story-types.js";
 import type { RepoIdentity } from "./types.js";
 
 /** A repository as its host reports it, including facts that can change without a new commit. */
@@ -72,6 +73,8 @@ export interface RepoChange {
   files: RepoDiffFile[];
   /** Present when the host listed only some of the changed files. */
   incomplete?: true;
+  /** The commits it is made of with their whole messages, oldest first, when the host gives them. */
+  commits?: HistoryCommit[];
   /**
    * Which version of the pull request or patch this is, counting from 1, when it
    * was sent more than once: the one that was merged, or else the latest. `author`

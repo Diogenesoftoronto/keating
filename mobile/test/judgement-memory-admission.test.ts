@@ -1,6 +1,6 @@
 import { expect, test } from "bun:test";
 import { createHash } from "node:crypto";
-import { memoryAdmissionQuestions, questionDigest, thresholdKey, type JudgementCaller, type NeedleSearchResult } from "@keating/learner-contracts";
+import { admitMemoryBank, memoryAdmissionQuestions, questionDigest, reviewMemoryCandidates, thresholdKey, type JudgementCaller, type MemoryBank, type NeedleSearchResult } from "@keating/learner-contracts";
 import { clearMobileMemoryBanks, createAsyncStorageMobileMemoryStore, createMobileMemoryAdmission, mobileMemoryCandidates } from "../src/lib/judgement/memory-admission";
 import { mobileNeedleSources } from "../src/lib/needle-retrieval";
 import type { ChatSession } from "../src/lib/types";
@@ -66,6 +66,20 @@ test("whole sentences are reviewed: decimals stay together and a greeting does n
   const f = fixture(), sessions = structuredClone(f.sessions());
   sessions[0].messages[0].content = "Hi! Can you help me with algebra? I have 1.5 hours a week for maths."; f.replace(sessions);
   expect((await mobileMemoryCandidates(f.result(), sessions, hash))[0].evidence).toBe("I have 1.5 hours a week for maths."); f.controller.dispose();
+});
+
+test("memories of deleted chats make room for new ones", async () => {
+  let bank: MemoryBank = [];
+  for (let index = 0; index < 128; index += 1) {
+    const evidence = `I enjoy subject number ${index}.`;
+    bank = admitMemoryBank(bank, await reviewMemoryCandidates([{ id: `memory-${index}`, evidence, message: evidence, sessionId: `deleted-${index}`,
+      messageId: "learner", start: 0, end: evidence.length }], answer, calibration), calibration);
+  }
+  const f = fixture();
+  await f.store.commit("account-a", 0, bank, { needleModel: "needle-pinned", decisions: [] }, () => true);
+  await f.review();
+  expect((await f.store.read("account-a")).bank).toHaveLength(128);
+  expect(await f.controller.prompt()).toContain("I enjoy astronomy."); f.controller.dispose();
 });
 
 test("clearing learning data removes the memories of every account and nothing else", async () => {

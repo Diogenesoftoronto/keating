@@ -10,6 +10,7 @@ import { detectLicense, licenceFileOrder } from "./license.js";
 import { linkFiles, type LinkFile } from "./link.js";
 import { readManifest, type Manifest } from "./manifest.js";
 import { clusterModules } from "./modules.js";
+import { keepAnalyses } from "./project.js";
 import { createResolver, isStandardLibrary, type Resolver } from "./resolve.js";
 import { Budget, DEFAULT_LIMITS, SkipLog, triage, type Candidate } from "./select.js";
 import { RepoSourceError, type RepoDescription, type RepoSource } from "./source.js";
@@ -199,6 +200,7 @@ export async function buildCodebaseIndex(source: RepoSource, options: BuildIndex
     cycles: cycles.slice(0, MAX_CYCLES), dependencies: countDependencies(files, links.external),
   };
   trimSymbols(index);
+  keepAnalyses(texts, analyses);
   report({ filesDone: texts.size });
   return { index, files: texts, blobs: new Map([...kept].flatMap(([path, { blob }]) => blob && texts.has(path) ? [[path, blob]] : [])), repository };
 }
