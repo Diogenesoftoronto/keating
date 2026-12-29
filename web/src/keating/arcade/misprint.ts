@@ -2,7 +2,7 @@ import type { RecessQuestionKind } from "../../components/recess/types";
 import { gameItemsOf, quoted, textKey, type GameChoice, type GameContent, type GameFault, type GameSkill, type GameSource } from "./content";
 import { randomInt, roundRng, shuffled, type Rng } from "./rng";
 import {
-  adaptDifficulty, answerPoints, plainLength, readingMs, startDifficulty,
+  READING_PACE, adaptDifficulty, answerPoints, plainLength, readingMs, startDifficulty,
   type Difficulty, type GameCheck, type GameHud, type GameSummary, type RoundPip,
 } from "./session";
 
@@ -21,8 +21,6 @@ export const MISPRINT_PAPER = 4;
 export const INK_STREAK = 5;
 const EDITION_LINES = 6;
 const PROOF_LINES = 4;
-/** By level: what the press allows for reading, as a multiple of an easy pace. */
-const PACE = [0, 1.6, 1.3, 1.05, 0.88, 0.72];
 /** On top of reading: time to decide. */
 const DECIDE_MS = 1300;
 /** With nothing new to read, the paper moves on at this pace. */
@@ -225,7 +223,7 @@ const pageName = ({ format, source }: GameFault) => format !== "code" ? "One of 
 /** A listing from the lesson while there are any, then four of its statements with one of them wrong. */
 function setProof(state: MisprintState): MisprintState {
   const { level } = state.difficulty;
-  const budget = (lines: PageProof["lines"]) => 6500 + readingMs(lines.map(line => `${line.lead ?? ""} ${line.text}`).join(" "), PACE[level] * 1.15);
+  const budget = (lines: PageProof["lines"]) => 6500 + readingMs(lines.map(line => `${line.lead ?? ""} ${line.text}`).join(" "), READING_PACE[level] * 1.15);
   const [fault, ...faults] = state.faults;
   if (fault) {
     const lines = fault.lines.map(text => ({ text }));
@@ -284,7 +282,7 @@ function feed(state: MisprintState): MisprintState {
   if (next.left > 0 && entry) {
     const print = next.prints[entry.print], key = next.nextKey;
     const text = entry.misprint ? wrongText(print, next.difficulty.level, roundRng(next.seed, 100 + key)) : print.right;
-    const waitMs = DECIDE_MS + readingMs(`${print.lead ?? ""} ${text}`, PACE[next.difficulty.level]);
+    const waitMs = DECIDE_MS + readingMs(`${print.lead ?? ""} ${text}`, READING_PACE[next.difficulty.level]);
     events.push({ type: "print", key });
     return {
       ...next, queue, left: next.left - 1, nextKey: key + 1, waitMs, feedMs: waitMs,

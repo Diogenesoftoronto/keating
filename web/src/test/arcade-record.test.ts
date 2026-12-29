@@ -8,6 +8,7 @@ import { recommendGame, type ArcadeSituation } from "../keating/arcade/recommend
 import { recessPlay } from "../keating/arcade/recess-play";
 import { cardRatings, checkRows, missCard, missCards, missDeck, missDraft, missesDraft, runReward, saveGame, saveMissCards } from "../keating/arcade/record";
 import type { GameCheck, GameSummary } from "../keating/arcade/session";
+import { createTrace, traceNext, tracePick, traceSummary } from "../keating/arcade/trace";
 import { buildChatRecessPack } from "../keating/habits/recess-lesson";
 import type { FlashcardDeck } from "../keating/flashcard-types";
 import { applyHabitsCommand, createHabitsState, habitsSnapshot } from "../keating/habits/engine";
@@ -54,6 +55,20 @@ describe("The learner record", () => {
     expect(await saveGame(store, again, chat([]), { sessionId: "s1", now: now + 3_600_000 })).toBe(0);
     expect(store.checks.get("arcade:s1:i1:2026-12-25")).toMatchObject({ score: 0 });
     expect(await saveGame(store, again, chat([]), { sessionId: "s1", now: now + DAY })).toBe(1);
+  });
+
+  test("a sequence wired both ways is one entry, and a clean way back does not hide the miss", async () => {
+    const steps = ["Prophase", "Metaphase", "Anaphase", "Telophase"];
+    let state = createTrace(chat([{ type: "sequence", id: "seq", skill: "ordering", prompt: "Mitosis", steps }]), { seed: 1 });
+    const pick = (right: boolean) => { state = tracePick(state, state.circuit.nodes.find(node => (node.step === state.wired.length) === right && !state.wired.includes(node.id))!.id); };
+    pick(false);
+    while (state.phase !== "done") if (state.phase === "play") pick(true); else state = traceNext(state);
+    const store = fakeStore(), played = traceSummary(state);
+    expect(await saveGame(store, played, chat([]), { sessionId: "s1", now })).toBe(1);
+    expect(store.checks.get("arcade:s1:seq:2026-12-25")).toMatchObject({ question: "Mitosis: what comes first?", score: 0.75 });
+    // Eleven steps were answered, so it earns as a session even though they are one entry.
+    expect(played.answers).toEqual({ right: 10, of: 11 });
+    expect(runReward(played).cogs).toBe(2);
   });
 
   test("a demo writes nothing; a repository lesson writes checks", () => {

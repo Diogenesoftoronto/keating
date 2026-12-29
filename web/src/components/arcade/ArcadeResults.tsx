@@ -6,7 +6,7 @@ import { gameSourceLabel, type GameContent, type GameSource } from "../../keatin
 import { GAP } from "../../keating/arcade/marks";
 import type { ArcadePick } from "../../keating/arcade/recommend";
 import { missCards, missDraft, missesDraft } from "../../keating/arcade/record";
-import { runRank, summaryMisses, type GameCheck, type GameSummary } from "../../keating/arcade/session";
+import { runRank, summaryAnswers, summaryMisses, type GameCheck, type GameSummary } from "../../keating/arcade/session";
 import { GameText, GapText } from "./ArcadeText";
 
 /** What became of the session once it was over. */
@@ -41,7 +41,7 @@ export function ArcadeResults({ summary, content, best, recorded, next, onAgain,
   const [cards, setCards] = useState<{ state: "offer" | "saving" | "failed" } | { state: "saved"; title: string }>({ state: "offer" });
   useEffect(() => { heading.current?.focus({ preventScroll: true }); }, []);
   const info = gameInfo(summary.game), rank = runRank(summary);
-  const misses = summaryMisses(summary), right = summary.checks.filter(check => check.credit >= 1);
+  const misses = summaryMisses(summary), answers = summaryAnswers(summary), right = summary.checks.filter(check => check.credit >= 1);
   const review = missesDraft(summary, info.name), newCards = missCards(summary, content).length;
 
   async function save() {
@@ -56,7 +56,7 @@ export function ArcadeResults({ summary, content, best, recorded, next, onAgain,
       <p>{rank.detail}</p>
       <dl className="arc-stats">
         <div><dt>Score</dt><dd>{summary.score.toLocaleString()}{best.beaten && <small>your best yet</small>}{!best.beaten && best.best > summary.score && <small>best {best.best.toLocaleString()}</small>}</dd></div>
-        <div><dt>Right first time</dt><dd>{right.length} of {summary.checks.length}</dd></div>
+        <div><dt>Right first time</dt><dd>{answers.right} of {answers.of}</dd></div>
         <div><dt>Longest combo</dt><dd>{summary.bestCombo}</dd></div>
         <div><dt>Time</dt><dd>{minutes(summary.durationMs)}</dd></div>
       </dl>

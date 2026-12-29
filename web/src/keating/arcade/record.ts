@@ -4,7 +4,7 @@ import { applyReview, initialSrsState } from "../srs";
 import type { KeatingStorage } from "../storage";
 import { quoted, type GameContent, type GameItem } from "./content";
 import { GAP, lineGap } from "./marks";
-import { summaryAccuracy, summaryMisses, type GameCheck, type GameSummary } from "./session";
+import { summaryAccuracy, summaryAnswers, summaryMisses, type GameCheck, type GameSummary } from "./session";
 
 /* How a finished game reaches the learner's one record. A chat or repository session writes question
  * checks, as a quiz does; a deck session reviews its cards, as flashcard recall does. Either way the run
@@ -21,7 +21,7 @@ const REWARD_ANSWERS = 4;
 
 /** What a run gives the companion: a cog for finishing, one more for winning, sparks for accuracy. */
 export function runReward(summary: GameSummary): RunEnd["result"]["care"] {
-  if (summary.quit || summary.checks.length < REWARD_ANSWERS) return { used: 0, cogs: 0, sparks: 0 };
+  if (summary.quit || summaryAnswers(summary).of < REWARD_ANSWERS) return { used: 0, cogs: 0, sparks: 0 };
   const accuracy = summaryAccuracy(summary);
   return { used: 0, cogs: summary.won ? 2 : 1, sparks: accuracy >= 0.85 ? 2 : accuracy >= 0.6 ? 1 : 0 };
 }

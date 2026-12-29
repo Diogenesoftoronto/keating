@@ -24,6 +24,7 @@
 .trace-way::before { content: "→ "; }
 .trace-way[data-back]::before { content: "← "; }
 .trace-way[data-back] { color: var(--arc-amber); }
+.trace-again { padding: 1px 7px; border: 1.5px solid currentColor; border-radius: 3px; font: 700 var(--arc-xs)/1.4 var(--mono-body); color: var(--arc-green); }
 
 .trace-field { position: relative; flex: 1; display: grid; grid-template-rows: auto 1fr auto; }
 /* The lamp lights the whole board. */

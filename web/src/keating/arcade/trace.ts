@@ -1,7 +1,7 @@
 import { gameItemsOf, quoted, type GameContent, type GameSequence } from "./content";
 import { roundRng, scrambled, shuffled } from "./rng";
 import {
-  adaptDifficulty, answerPoints, plainLength, startDifficulty,
+  READING_PACE, adaptDifficulty, answerPoints, plainLength, readingMs, startDifficulty,
   type Difficulty, type GameCheck, type GameHud, type GameSummary, type RoundPip,
 } from "./session";
 
@@ -12,7 +12,11 @@ import {
  * These are the rules only: no clock is read and nothing is drawn here. */
 
 export const TRACE_FUSES = 3;
+/** Circuits in a session, before anything comes round again. */
 export const TRACE_CIRCUITS = 4;
+const MIN_CIRCUITS = 3;
+/** Missed circuits that come round once more at the end. */
+const SECOND_GOES = 2;
 /** A board holds this many steps; a longer sequence is played as overlapping stretches. */
 export const TRACE_MAX_STEPS = 6;
 const MAX_NODES = 8;
@@ -22,7 +26,7 @@ const DECOYS = [0, 0, 1, 2, 2, 3];
 /** The pulse this close to a loose end is worth a warning. */
 const WARN_MS = 2600;
 /** After a short the battery needs this long before it sends another pulse. */
-const RECHARGE_MS = 2200;
+const RECHARGE_MS = 3200;
 
 export interface TraceNode {
   id: number;
@@ -66,9 +70,12 @@ export type TraceEvent =
   | { type: "warning" }
   | { type: "lit"; clean: boolean; bonus: number }
   | { type: "dark" }
-  | { type: "deal"; back: boolean }
+  | { type: "deal"; back: boolean; again: boolean }
   | { type: "won" }
   | { type: "lost" };
+
+/** How a circuit stands: `clean` when every step was right first time, `late` when a dark lamp was lit on the second go. */
+export type TraceOutcome = "clean" | "lit" | "late" | "dark";
 
 export interface TraceState {
   content: GameContent;
@@ -77,10 +84,17 @@ export interface TraceState {
   timed: boolean;
   /** The circuits this session plays, fixed at the start. */
   runs: readonly TraceRun[];
+  /** The one on the board, by its place in `runs`. */
   index: number;
+  /** Null while every circuit has its first go; then the ones still to come round once more. */
+  again: readonly number[] | null;
+  /** Circuits dealt so far, the one on the board included. */
+  dealt: number;
   circuit: TraceCircuit;
   /** `lit` and `dark` hold a finished circuit on the board until `traceNext`. */
   phase: "play" | "lit" | "dark" | "done";
+  /** The lamp of the circuit on the board. */
+  lamp: "off" | "lit" | "dark";
   /** Node ids from the battery outward, the given ones included. */
   wired: readonly number[];
   /** Wrong picks at the hop in play. */
@@ -98,8 +112,10 @@ export interface TraceState {
   totalMs: number;
   warned: boolean;
   fuses: number;
-  /** How each finished circuit ended, in order. */
-  outcomes: readonly ("lit" | "dark")[];
+  /** How each finished circuit stands, by its place in `runs`. */
+  outcomes: readonly TraceOutcome[];
+  /** Steps judged on the first go at their circuit, and how many of them were right first time. */
+  answers: { right: number; of: number };
   score: number;
   combo: number;
   bestCombo: number;
@@ -115,7 +131,10 @@ export function traceReady(content: GameContent): boolean {
   return gameItemsOf(content, "sequence").length > 0;
 }
 
-/** Every stretch once forwards, then again backwards until the session is full. */
+/**
+ * Every stretch once forwards, then again backwards until the session is full. One short sequence is not
+ * a session yet, so it goes forwards a last time, by then against a quicker pulse.
+ */
 function planRuns(content: GameContent, seed: number): TraceRun[] {
   const forward: TraceRun[] = [];
   for (const item of shuffled(gameItemsOf(content, "sequence"), roundRng(seed, -1))) {
@@ -124,12 +143,13 @@ function planRuns(content: GameContent, seed: number): TraceRun[] {
     const each = Math.ceil(hops / stretches);
     for (let offset = 0; offset < hops; offset += each) forward.push({ item, offset, length: Math.min(each, hops - offset) + 1, back: false });
   }
-  return [...forward, ...forward.map(run => ({ ...run, back: true }))].slice(0, TRACE_CIRCUITS);
+  const runs = [...forward, ...forward.map(run => ({ ...run, back: true }))];
+  return (runs.length < MIN_CIRCUITS ? [...runs, ...forward] : runs).slice(0, TRACE_CIRCUITS);
 }
 
-function deal(state: Pick<TraceState, "content" | "seed" | "runs">, index: number, level: number): TraceCircuit {
+function deal(state: Pick<TraceState, "content" | "seed" | "runs">, index: number, dealt: number, level: number): TraceCircuit {
   const { item, offset, length, back } = state.runs[index];
-  const rng = roundRng(state.seed, index);
+  const rng = roundRng(state.seed, dealt);
   const stretch = item.steps.slice(offset, offset + length);
   const steps = back ? stretch.reverse() : stretch;
   const taken = new Set(item.steps.map(step => step.trim().toLowerCase()));
@@ -149,7 +169,8 @@ function deal(state: Pick<TraceState, "content" | "seed" | "runs">, index: numbe
   const letters = nodes.reduce((sum, node) => sum + plainLength(node.text), 0);
   return {
     item, back, offset, steps, nodes, given, level,
-    leadMs: 2600 + letters * 14,
+    // Finding the first step takes reading most of the board, so the pulse gives time for all of it.
+    leadMs: 3000 + readingMs(nodes.map(node => node.text).join(" "), READING_PACE[level]),
     hopMs: HOP_MS[level] + Math.round(letters / nodes.length) * 15,
   };
 }
@@ -157,7 +178,7 @@ function deal(state: Pick<TraceState, "content" | "seed" | "runs">, index: numbe
 const nodeAt = (circuit: TraceCircuit, step: number) => circuit.nodes.find(node => node.step === step)!;
 
 const fresh = (circuit: TraceCircuit) => ({
-  circuit, phase: "play" as const, wired: Array.from({ length: circuit.given }, (_, step) => nodeAt(circuit, step).id),
+  circuit, phase: "play" as const, lamp: "off" as const, wired: Array.from({ length: circuit.given }, (_, step) => nodeAt(circuit, step).id),
   tried: [], hint: null, slip: null, missedHops: 0, hopFresh: true,
   waitMs: circuit.leadMs, pulse: 0, warned: false, fuses: TRACE_FUSES,
 });
@@ -167,8 +188,8 @@ export function createTrace(content: GameContent, options: { seed: number; level
   const plan = { content, seed: options.seed, timed: options.timed ?? true, runs: planRuns(content, options.seed) };
   if (!plan.runs.length) throw new Error("Trace needs a sequence to play.");
   return {
-    ...plan, ...fresh(deal(plan, 0, difficulty.level)), index: 0, totalMs: 0, outcomes: [], score: 0, combo: 0, bestCombo: 0,
-    difficulty, checks: [], won: false, events: [{ type: "start" }],
+    ...plan, ...fresh(deal(plan, 0, 0, difficulty.level)), index: 0, again: null, dealt: 1, totalMs: 0, outcomes: [], answers: { right: 0, of: 0 },
+    score: 0, combo: 0, bestCombo: 0, difficulty, checks: [], won: false, events: [{ type: "start" }],
   };
 }
 
@@ -182,7 +203,7 @@ function checkFor(state: TraceState): GameCheck {
   const { item, back } = circuit;
   const hops = circuit.steps.length - circuit.given;
   const place = (hop: number) => back ? circuit.offset + circuit.steps.length - 1 - hop : circuit.offset + hop;
-  const base = { itemId: item.id, skill: "ordering" as const, kind: "order", format: item.format };
+  const base = { itemId: circuit.offset ? `${item.id}@${circuit.offset}` : item.id, skill: "ordering" as const, kind: "order", format: item.format };
   if (!slip) {
     const order = (back ? [...circuit.steps].reverse() : circuit.steps).join(" → ");
     return { ...base, prompt: `${item.prompt}: put the steps in order.`, right: order, picked: order, ok: true, credit: 1, source: item.source };
@@ -192,6 +213,30 @@ function checkFor(state: TraceState): GameCheck {
     ...base, prompt: slip.hop === 0 ? `${item.prompt}: what comes first?` : `${item.prompt}: what comes right ${back ? "before" : "after"} ${quoted(from)}?`,
     right: circuit.steps[slip.hop], picked: slip.text, ok: false, credit: Math.max(0, hops - state.missedHops) / hops,
     source: item.stepSources?.[place(slip.hop)] ?? item.source,
+  };
+}
+
+/**
+ * One check for each stretch of a sequence, whichever way it was wired: both ways round it is the same thing
+ * to know. The first go is the one that counts; missing it later still shows.
+ */
+function withCheck(checks: readonly GameCheck[], check: GameCheck): readonly GameCheck[] {
+  const old = checks.find(item => item.itemId === check.itemId);
+  if (!old) return [...checks, check];
+  return check.ok || !old.ok ? checks : checks.map(item => item === old ? { ...check, credit: (old.credit + check.credit) / 2 } : item);
+}
+
+/** A circuit is over. Only the first go at it is judged; a second can still light a lamp that went dark. */
+function finish(state: TraceState, lamp: "lit" | "dark"): TraceState {
+  const { circuit, missedHops, outcomes, answers } = state;
+  if (state.again) {
+    const late = lamp === "lit" && outcomes[state.index] === "dark";
+    return { ...state, phase: lamp, lamp, outcomes: late ? outcomes.map((old, index) => index === state.index ? "late" : old) : outcomes };
+  }
+  const hops = circuit.steps.length - circuit.given;
+  return {
+    ...state, phase: lamp, lamp, outcomes: [...outcomes, lamp === "dark" ? "dark" : missedHops ? "lit" : "clean"],
+    answers: { right: answers.right + hops - missedHops, of: answers.of + hops }, checks: withCheck(state.checks, checkFor(state)),
   };
 }
 
@@ -211,10 +256,8 @@ function blow(state: TraceState, text: string | null, events: TraceEvent[]): Tra
     const hint = nodeAt(state.circuit, hop).id;
     return { ...next, hint, events: [...events, { type: "hint", node: hint }] };
   }
-  const missedHops = next.missedHops + next.circuit.steps.length - hop - 1;
-  const closed = { ...next, missedHops };
   return {
-    ...closed, phase: "dark", hint: null, tried: [], outcomes: [...state.outcomes, "dark"], checks: [...state.checks, checkFor(closed)],
+    ...finish({ ...next, missedHops: next.missedHops + next.circuit.steps.length - hop - 1 }, "dark"), hint: null, tried: [],
     wired: state.circuit.steps.map((_, step) => nodeAt(state.circuit, step).id), events: [...events, { type: "dark" }],
   };
 }
@@ -228,10 +271,12 @@ export function tracePick(state: TraceState, nodeId: number): TraceState {
   if (node.step !== hop) {
     return blow({ ...state, tried: [...state.tried, nodeId] }, node.text, [{ type: "short", cause: "pick", node: nodeId, fuses: state.fuses - 1 }]);
   }
-  const combo = state.hopFresh ? state.combo + 1 : 0;
+  // Only a step right first time, on the first go at its circuit, pays in full: a miss never leads to more points.
+  const counts = state.hopFresh && !state.again;
+  const combo = counts ? state.combo + 1 : 0;
   // Two hops in hand is as quick as it pays to be.
   const quickness = state.timed ? traceTimeLeft(state) / (state.circuit.hopMs * 2) : 0;
-  const points = state.hopFresh ? answerPoints({ combo, level: state.difficulty.level, quickness }) : 25;
+  const points = counts ? answerPoints({ combo, level: state.difficulty.level, quickness }) : 25;
   const wired = [...state.wired, nodeId];
   const next: TraceState = {
     ...state, wired, tried: [], hint: null, hopFresh: true, warned: false, combo, bestCombo: Math.max(state.bestCombo, combo),
@@ -240,11 +285,8 @@ export function tracePick(state: TraceState, nodeId: number): TraceState {
   };
   if (wired.length < state.circuit.steps.length) return next;
   const clean = state.missedHops === 0;
-  const bonus = state.fuses * 50 + (clean ? 100 : 0);
-  return {
-    ...next, phase: "lit", score: next.score + bonus, outcomes: [...state.outcomes, "lit"], checks: [...state.checks, checkFor(next)],
-    events: [...next.events, { type: "lit", clean, bonus }],
-  };
+  const bonus = state.again ? 50 : state.fuses * 50 + (clean ? 100 : 0);
+  return { ...finish(next, "lit"), score: next.score + bonus, events: [...next.events, { type: "lit", clean, bonus }] };
 }
 
 /** The session clock moved on by `ms` of play. Paused time is never passed in. */
@@ -264,33 +306,52 @@ export function traceAdvance(state: TraceState, ms: number): TraceState {
   return next;
 }
 
+/** Circuits worth a second go: each path whose last go was missed, the lamps still dark before the ones that cost a fuse. */
+function secondGoes({ runs, outcomes }: Pick<TraceState, "runs" | "outcomes">): readonly number[] {
+  const last = runs.map((_, index) => index).filter(index => !runs.some((other, at) =>
+    at > index && other.item === runs[index].item && other.offset === runs[index].offset && other.back === runs[index].back));
+  return (["dark", "lit"] as const).flatMap(outcome => last.filter(index => outcomes[index] === outcome)).slice(0, SECOND_GOES);
+}
+
+/** What follows the circuit on the board: another, one that was missed, or the results. */
+export function traceFollows(state: TraceState): "next" | "again" | "end" {
+  if (!state.again && state.index + 1 < state.runs.length) return "next";
+  return (state.again ?? secondGoes(state)).length ? "again" : "end";
+}
+
 /** Leave a finished circuit: deal the next one, or end the session. */
 export function traceNext(state: TraceState): TraceState {
   if (state.phase !== "lit" && state.phase !== "dark") return state;
-  const index = state.index + 1;
-  if (index >= state.runs.length) {
-    const lit = state.outcomes.filter(outcome => outcome === "lit").length;
-    const won = lit > state.outcomes.length - lit;
+  const follows = traceFollows(state);
+  if (follows === "end") {
+    const dark = state.outcomes.filter(outcome => outcome === "dark").length;
+    const won = state.outcomes.length - dark > dark;
     return { ...state, phase: "done", won, events: [{ type: won ? "won" : "lost" }] };
   }
-  const circuit = deal(state, index, state.difficulty.level);
-  return { ...state, ...fresh(circuit), index, events: [{ type: "deal", back: circuit.back }] };
+  const [index, ...again] = follows === "next" ? [state.index + 1] : state.again ?? secondGoes(state);
+  const circuit = deal(state, index, state.dealt, state.difficulty.level);
+  return {
+    ...state, ...fresh(circuit), index, again: follows === "next" ? null : again, dealt: state.dealt + 1,
+    events: [{ type: "deal", back: circuit.back, again: follows === "again" }],
+  };
 }
 
 export function traceHud(state: TraceState): GameHud {
   return {
     score: state.score, combo: state.combo, lives: Math.max(0, state.fuses), maxLives: TRACE_FUSES,
     round: state.index + 1, rounds: state.runs.length, urgent: state.phase === "play" && state.warned, level: state.difficulty.level,
-    pips: state.runs.map((_, index): RoundPip => state.outcomes[index] === "lit" ? "won" : state.outcomes[index] === "dark" ? "lost" : index === state.index ? "now" : "next"),
+    pips: state.runs.map((_, index): RoundPip => index === state.index && state.phase === "play" ? "now"
+      : !state.outcomes[index] ? "next" : state.outcomes[index] === "dark" ? "lost" : "won"),
   };
 }
 
 /** The record of the session. `quit` is for a learner who left before the last circuit ended. */
 export function traceSummary(state: TraceState, quit = false): GameSummary {
+  const lamps = state.outcomes.length, count = (outcome: TraceOutcome) => state.outcomes.filter(item => item === outcome).length;
   return {
     game: "trace", contentId: state.content.id, topic: state.content.topic, seed: state.seed,
     won: state.phase === "done" && state.won, quit: quit && state.phase !== "done",
-    score: state.score, bestCombo: state.bestCombo, level: state.difficulty.level, durationMs: Math.round(state.totalMs), checks: state.checks,
-    notes: [`${state.outcomes.filter(outcome => outcome === "lit").length} of ${state.outcomes.length || state.runs.length} lamps lit`],
+    score: state.score, bestCombo: state.bestCombo, level: state.difficulty.level, durationMs: Math.round(state.totalMs), checks: state.checks, answers: state.answers,
+    notes: [`${lamps - count("dark")} of ${lamps || state.runs.length} lamps lit`, ...(count("late") ? [`${count("late")} on the second go`] : [])],
   };
 }
