@@ -114,10 +114,10 @@ export const CUES = {
 	"arcade.misprint.tick": { category: "games", level: -2.5, layers: [file("key")], cooldown: 160 },
 	"arcade.misprint.move": { category: "games", level: -2, layers: [file("roller"), file("card", { at: .04, gain: -6 })], cooldown: 55, voices: 2 },
 	"arcade.misprint.type": { category: "games", level: -4, layers: [file("key", { at: .06 }), file("stamp", { at: .065, gain: -6 })], voices: 2 },
-	"arcade.misprint.correct": { category: "games", level: -5, essential: true, layers: [file("tick"), ...notes([0, 7], { at: .05, every: .08 })] },
+	"arcade.misprint.correct": { category: "games", level: -6, essential: true, layers: [file("tick"), ...notes([0, 7], { at: .05, every: .08 })] },
 	"arcade.misprint.wrong": { category: "games", level: -6.5, essential: true, layers: [file("stamp"), ...notes([-5, -7], { at: .05, every: .16 })] },
-	"arcade.misprint.warning": { category: "games", level: -4, essential: true, layers: [file("roller"), file("key", { at: .16, gain: -4 })], cooldown: 750 },
-	"arcade.misprint.stamp": { category: "games", level: -5, essential: true, layers: [file("rip", { gain: -4 }), file("stamp", { at: .14 }), ...notes([-5], { at: .14, gain: -4 })], cooldown: 800 },
+	"arcade.misprint.warning": { category: "games", level: -3, essential: true, layers: [file("roller"), file("key", { at: .16, gain: -4 })], cooldown: 750 },
+	"arcade.misprint.stamp": { category: "games", level: -6, essential: true, layers: [file("rip", { gain: -4 }), file("stamp", { at: .14 }), ...notes([-5], { at: .14, gain: -4 })], cooldown: 800 },
 
 	// The moth carries the rustle of a whole book. The learner holds one slip.
 	"arcade.bookmoth.tick": { category: "games", level: -2.5, layers: [file("card")], cooldown: 160 },
