@@ -66,7 +66,12 @@ export default function MisprintBoard({ content, seed, level, running, timed, ca
     const timer = setTimeout(() => onEnd(misprintSummary(rules.live.current)), END_MS);
     return () => clearTimeout(timer);
   }, [state.phase, running]);
-  useEffect(() => { if (missedProof) next.current?.focus({ preventScroll: true }); }, [missedProof]);
+  // A moving sheet can take the focused line or the Feed button away with it.
+  useLayoutEffect(() => {
+    if (!running) return;
+    if (missedProof) next.current?.focus({ preventScroll: true });
+    else if (document.activeElement === document.body) root.current?.closest<HTMLElement>(".arc-stage")?.focus({ preventScroll: true });
+  }, [running, state.paper, state.phase, missedProof]);
   // The first line's words have to be heard too, and it was printed before anything was running.
   useEffect(() => { if (running && state.nextKey === 1 && state.paper[0]) say(`Line ${lineKey(0)}: ${spoken(lineWords(state.paper[0]))}`); }, [running]);
 

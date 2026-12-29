@@ -11,6 +11,7 @@
   display: flex;
   flex-direction: column;
   justify-content: center;
+  overflow-x: clip;
   min-height: 100%;
   padding: 12px 20px 14px;
   gap: 10px;
