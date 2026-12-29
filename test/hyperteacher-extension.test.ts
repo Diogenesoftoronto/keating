@@ -5,6 +5,7 @@ import { join } from "node:path";
 import { tmpdir } from "node:os";
 
 import { emptyEvolutionState } from "../shared/evolution/loop.js";
+import { standInPi } from "./stand-in-pi.js";
 import { configPath } from "../src/core/config.js";
 import { stripLearnerContext } from "../src/core/learner-context.js";
 import { recordQuizResult, updateLearnerState } from "../src/core/learner-state.js";
@@ -156,16 +157,28 @@ test("/map with string arg produces map", async () => {
   assert.ok(ctx.notifications.some((n) => n.message.includes("Generated")));
 });
 
-test("/animate with string arg produces animation", async () => {
+test("/animate with string arg produces animation", { timeout: 30_000 }, async () => {
   const { pi, ctx } = await setup();
-  await pi.commands.get("animate")!.handler("entropy" as any, ctx);
-  assert.ok(ctx.notifications.some((n) => n.message.includes("Generated")));
+  const model = await standInPi(ctx.cwd, [{ to: "Hyperframes animation developer", say: "<!doctype html><title>Entropy</title>" }]);
+  try {
+    await pi.commands.get("animate")!.handler("entropy" as any, ctx);
+    assert.ok(ctx.notifications.some((n) => n.message.includes("Generated")));
+    assert.equal((await model.prompts()).length, 1);
+  } finally { model.restore(); }
 });
 
-test("/verify with string arg produces checklist", async () => {
+test("/verify with string arg produces checklist", { timeout: 30_000 }, async () => {
   const { pi, ctx } = await setup();
-  await pi.commands.get("verify")!.handler("derivative" as any, ctx);
-  assert.ok(ctx.notifications.some((n) => n.message.includes("checklist")));
+  const model = await standInPi(ctx.cwd, [
+    { to: "generate 3 specific, granular questions", say: "Is it a limit of slopes?" },
+    { to: "Answer this factual question", say: "Yes." },
+    { to: "Original Claim:", say: JSON.stringify({ status: "confirmed", reasoning: "The answer agrees.", correction: null, confidence: 0.9 }) },
+  ]);
+  try {
+    await pi.commands.get("verify")!.handler("derivative" as any, ctx);
+    assert.ok(ctx.notifications.some((n) => n.message.includes("checklist")));
+    assert.ok((await model.prompts()).some((prompt) => prompt.includes("Is it a limit of slopes?")));
+  } finally { model.restore(); }
 });
 
 test("/verify with empty arg shows usage", async () => {
