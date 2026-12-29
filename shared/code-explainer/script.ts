@@ -6,11 +6,18 @@ import {
   CODE_EXPLAINER_LIMITS, codeExplainerWords, type CodeExplainerChange, type CodeExplainerOutline, type CodeExplainerOutlineStep,
 } from "../../packages/learner-contracts/src/code-explainer.js";
 import { plainText, startOf } from "./text.js";
+import { TIMING_DEFAULTS } from "./timing.js";
 
 /** Longer than this and a viewer looks at one piece of code for more than half a minute. */
 const STEP_NARRATION = 480;
 /** What the steps share, once the opening, the overview and the recap have had their part. */
 const STEPS_NARRATION = 6_400;
+/** The part of a video's length its steps share. */
+const STEPS_SHARE = 0.55;
+/** Characters a narrator says in a second, with the spaces between them. */
+const PACE = 15;
+/** Room for one good sentence. A video with too many steps for its length runs over rather than saying nothing. */
+const LEAST_NARRATION = 150;
 const NUMBERS = ["no", "one", "two", "three", "four", "five", "six", "seven", "eight", "nine", "ten", "eleven", "twelve"];
 
 export const spell = (count: number): string => NUMBERS[count] ?? String(count);
@@ -40,10 +47,10 @@ function sentencesOf(text: string): string[] {
   return sentences;
 }
 
-/** Keeps the whole sentences that fit. */
-export function trimSentences(text: string, limit: number): string {
+/** Keeps the whole sentences that fit. The first one may run on to `longest`, because half a sentence helps nobody. */
+export function trimSentences(text: string, limit: number, longest: number = limit): string {
   const [first = "", ...rest] = sentencesOf(clean(text));
-  let kept = trimLabel(first, limit);
+  let kept = trimLabel(first, longest);
   for (const next of rest) {
     if (kept.length + 1 + next.length > limit) break;
     kept = `${kept} ${next}`;
@@ -61,9 +68,9 @@ export const codeSpans = (text: string): string[] => [...text.matchAll(/`([^`]+)
 export const barePart = (word: string): string => word.replace(/^[^\p{L}\p{N}_$]+|[^\p{L}\p{N}_$]+$/gu, "");
 export const nameIn = (word: string): string => barePart(word).replace(/['’]s$/, "");
 
-/** What a step defines first, when that is a name a diagram has room for. */
-export const leadSymbol = (step: CodeExplainerOutlineStep): string | undefined =>
-  step.symbols?.find((name) => IDENTIFIER.test(name) && !UNNAMED.test(name) && name.length <= CODE_EXPLAINER_LIMITS.nodeLabel);
+/** What some code defines first, when that is a name a diagram has room for. */
+export const leadSymbol = ({ symbols }: { symbols?: readonly string[] }): string | undefined =>
+  symbols?.find((name) => IDENTIFIER.test(name) && !UNNAMED.test(name) && name.length <= CODE_EXPLAINER_LIMITS.nodeLabel);
 
 export function uniqueId(wanted: string, taken: Set<string>): string {
   let id = wanted;
@@ -96,13 +103,14 @@ export interface Stop {
 
 /** File names so common that they say nothing without their folder. */
 const COMMON_NAME = /^(?:index|mod|page|route|layout|__init__|__main__|\[.*\])\./;
+/** What to call a file: its name, with the folder when the name alone could be anything. */
+export const placeOf = (path: string, vague = COMMON_NAME.test(baseName(path))): string => vague ? path.split("/").slice(-2).join("/") : baseName(path);
 
 export function stopsOf({ steps }: CodeExplainerOutline): Stop[] {
   const taken = new Set(steps.flatMap((step) => step.id ?? []));
   const stops = steps.map((step, index): Stop => {
-    const name = baseName(step.path);
-    const vague = COMMON_NAME.test(name) || steps.some((other) => other.path !== step.path && baseName(other.path) === name);
-    return { step, id: step.id ?? uniqueId(`step-${index + 1}`, taken), place: trimLabel(vague ? step.path.split("/").slice(-2).join("/") : name, CODE_EXPLAINER_LIMITS.nodeLabel), links: [] };
+    const twin = steps.some((other) => other.path !== step.path && baseName(other.path) === baseName(step.path));
+    return { step, id: step.id ?? uniqueId(`step-${index + 1}`, taken), place: trimLabel(placeOf(step.path, twin || undefined), CODE_EXPLAINER_LIMITS.nodeLabel), links: [] };
   });
   const find = (name: string) => stops.find((stop) => stop.id === name) ?? stops.find(({ step }) => step.symbols?.[0] === name)
     ?? stops.find(({ step }) => step.symbols?.includes(name)) ?? stops.find(({ step }) => step.path === name);
@@ -122,9 +130,19 @@ export function stopsOf({ steps }: CodeExplainerOutline): Stop[] {
   return stops;
 }
 
-/** The most characters one step may take, so that many steps still make a video someone will finish. */
-export const stepNarrationLimit = (outline: CodeExplainerOutline): number =>
-  Math.min(STEP_NARRATION, Math.floor(STEPS_NARRATION / outline.steps.length));
+/** The most characters one step may ever take, so that many steps still make a video someone will finish. */
+const longestNarration = ({ steps }: CodeExplainerOutline): number => Math.min(STEP_NARRATION, Math.floor(STEPS_NARRATION / steps.length));
+
+/** How many characters to give one step: its share of the time there is, or the most it may take when there is no hurry. */
+export function stepNarrationLimit(outline: CodeExplainerOutline): number {
+  const longest = longestNarration(outline);
+  if (outline.seconds === undefined) return longest;
+  const speaking = outline.seconds * STEPS_SHARE / outline.steps.length - TIMING_DEFAULTS.lead - TIMING_DEFAULTS.tail;
+  return Math.min(longest, Math.max(LEAST_NARRATION, Math.round(speaking * PACE)));
+}
+
+/** A video of a minute or two shows fewer connections and repeats fewer points. */
+export const isShort = ({ seconds }: CodeExplainerOutline): boolean => seconds !== undefined && seconds <= 150;
 
 /** What a step is in a change. A step of a tour is nothing, and so is one that is only there for context. */
 export const changeOf = (outline: CodeExplainerOutline, step: CodeExplainerOutlineStep): CodeExplainerChange | undefined =>
@@ -169,10 +187,11 @@ function onward({ step, links }: Stop, why: string): string {
 /** Narration for every step by scene id, made from the outline alone. */
 export function templateNarration(outline: CodeExplainerOutline): Record<string, string> {
   const limit = stepNarrationLimit(outline);
+  const longest = longestNarration(outline);
   const stops = stopsOf(outline);
   return Object.fromEntries(stops.map((stop, index) => {
     const start = opening(outline, stops, index);
-    const why = sentence(trimSentences(stop.step.why, limit - start.length - 2));
+    const why = sentence(trimSentences(stop.step.why, limit - start.length - 2, longest - start.length - 2));
     const end = onward(stop, why);
     return [stop.id, `${start} ${why}${start.length + 1 + why.length + end.length <= limit ? end : ""}`];
   }));

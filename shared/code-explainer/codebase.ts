@@ -8,19 +8,24 @@ import {
 } from "../../packages/learner-contracts/src/code-explainer.js";
 import { languageOfPath } from "../codebase/classify.js";
 import type { ChangeStep, ChangeWalkthrough, Citation, CodebaseTour, IndexDiff, TourStop } from "../codebase/types.js";
+import { leadSymbol } from "./script.js";
 import { revealHidden, startOf } from "./text.js";
 
 /** What `outlineToSpec` takes. */
 export interface OutlineWithFiles { outline: CodeExplainerOutline; files: CodeExplainerFile[] }
 
-interface OutlineWording extends Partial<Pick<CodeExplainerOutline, "title" | "subtitle" | "theme" | "check">> {
+interface OutlineWording extends Partial<Pick<CodeExplainerOutline, "title" | "subtitle" | "opening" | "seconds" | "theme" | "check">> {
   /** Every path of the repository, to draw the neighbours of the files that are visited. */
   paths?: readonly string[];
 }
 
 export interface TourOutlineOptions extends OutlineWording {
-  /** The stops to visit, in the order of the tour. Defaults to its first eight. */
-  stopIds?: readonly string[];
+  /**
+   * Ids of the stops to visit, in this order, for a video about one part of the
+   * repository. It then opens by saying where that part is. Ids the tour no longer
+   * has are passed over. Defaults to the first six stops of the tour.
+   */
+  stops?: readonly string[];
 }
 
 export interface ChangeOutlineOptions extends OutlineWording {
@@ -28,8 +33,10 @@ export interface ChangeOutlineOptions extends OutlineWording {
   files?: IndexDiff["files"];
 }
 
-/** Enough to tell a story and short enough to finish: about four minutes. */
-const MAXIMUM_STEPS = 8;
+/** Several short videos teach better than a long one, so each aims to stay under two minutes. */
+const SECONDS = 110;
+/** More steps than this leave no time to say something about each. */
+const MAXIMUM_STEPS = 6;
 
 const tidy = (text: string, limit: number): string => startOf(revealHidden(text).replace(/\s+/g, " ").trim(), limit);
 const label = (text: string): string => tidy(text, CODE_EXPLAINER_LIMITS.outlineLabel);
@@ -57,7 +64,7 @@ function tourStep(stop: TourStop, shown: ReadonlySet<string>, stops: readonly To
     const target = stops.find((other) => other.id === to);
     if (!target) return [];
     // A stop this video skips is still worth naming, as something outside it.
-    const name = shown.has(to) ? to : label(target.symbols[0] ?? target.path);
+    const name = shown.has(to) ? to : leadSymbol(target) ?? label(target.path);
     return [{ to: name, ...(label(via) ? { label: label(via) } : {}), ...(line === undefined ? {} : { line }) }];
   }).slice(0, CODE_EXPLAINER_LIMITS.edges);
   return { step: { id: stop.id, ...wording(stop.title, stop.why, stop.symbols), ...linesOf(file), ...(edges.length ? { edges } : {}) }, files: [file] };
@@ -115,10 +122,10 @@ function outlineOf(
   const marked = marks.map((mark) => mark.path);
   const paths = [...marked.filter((path) => !visited.includes(path)), ...surroundings(words.paths ?? [], [...visited, ...marked], CODE_EXPLAINER_LIMITS.contextPaths - marks.length)];
   const commits = Object.entries({ commit: repo.commit, baseCommit: repo.baseCommit }).filter(([, id]) => id && /^[0-9a-f]{7,64}$/.test(id));
-  const subtitle = tidy(words.subtitle ?? "", CODE_EXPLAINER_LIMITS.outlineText);
+  const [subtitle, opening] = [words.subtitle, words.opening].map((text) => tidy(text ?? "", CODE_EXPLAINER_LIMITS.outlineText));
   return {
     outline: {
-      title: label(words.title) || "Untitled", kind, ...(subtitle ? { subtitle } : {}),
+      title: label(words.title) || "Untitled", kind, ...(subtitle ? { subtitle } : {}), ...(opening ? { opening } : {}), seconds: words.seconds ?? SECONDS,
       repo: { name: tidy(repo.owner ? `${repo.owner}/${repo.name}` : repo.name, CODE_EXPLAINER_LIMITS.title) || "repository", ...Object.fromEntries(commits) },
       ...(words.theme ? { theme: words.theme } : {}), ...(paths.length ? { paths } : {}), ...(marks.length ? { marks } : {}),
       steps: steps.map((shown) => shown.step), ...(words.check ? { check: words.check } : {}),
@@ -127,17 +134,42 @@ function outlineOf(
   };
 }
 
-/** The outline of a tour, or null when none of its stops has lines to show. Its scenes keep the ids of the stops. */
-export function tourOutline(tour: Pick<CodebaseTour, "repo" | "stops">, options: TourOutlineOptions = {}): OutlineWithFiles | null {
-  const { stopIds, ...words } = options;
-  const wanted = tour.stops.filter((stop) => (!stopIds || stopIds.includes(stop.id)) && usable("tour")(tourStep(stop, new Set(), tour.stops)))
-    .slice(0, stopIds ? CODE_EXPLAINER_LIMITS.outlineSteps : MAXIMUM_STEPS);
-  const shown = new Set(wanted.map((stop) => stop.id));
-  const { owner, name, sha } = tour.repo;
-  return outlineOf("tour", wanted.map((stop) => tourStep(stop, shown, tour.stops)!), { owner, name, commit: sha }, [], { title: `How ${name} works`, ...words });
+/** Where in the repository some stops are, and what leads there from outside them. */
+function whereabouts(repository: string, visited: readonly TourStop[], stops: readonly TourStop[]): string {
+  const folders = visited.map((stop) => stop.path.split("/").slice(0, -1));
+  const parting = folders[0]!.findIndex((name, index) => folders.some((names) => names[index] !== name));
+  const shared = folders[0]!.slice(0, parting < 0 ? undefined : parting);
+  const tops = [...new Set(folders.map(([name]) => name ? `\`${name}\`` : "its top folder"))];
+  const place = shared.length ? `We are in \`${shared.join("/")}\`, in the ${repository} repository.`
+    : tops.length === 1 ? `We are at the top of the ${repository} repository.`
+    : `This part of ${repository} crosses ${tops.length > 3 ? "several folders" : `${tops.slice(0, -1).join(", ")} and ${tops.at(-1)}`}.`;
+  const known = new Set(visited.map((stop) => stop.id));
+  for (const stop of stops) {
+    const name = leadSymbol(stop);
+    const way = known.has(stop.id) || !name ? undefined : stop.next.find((edge) => known.has(edge.to) && /^(?:calls|runs|starts|uses|imports|loads|mounts|opens)\s/.test(edge.via));
+    if (way) return `${place} We get here from \`${name}\`, which ${way.via}.`;
+  }
+  return place;
 }
 
-/** The outline of a change, or null when none of its steps has lines to show. Its scenes keep the ids of the steps. */
+/** The outline of a tour, or null when none of its stops has lines to show. Its scenes keep the ids of the stops. */
+export function tourOutline(tour: Pick<CodebaseTour, "repo" | "stops">, options: TourOutlineOptions = {}): OutlineWithFiles | null {
+  const { stops: picked, ...words } = options;
+  const chosen = picked ? [...new Set(picked)].flatMap((id) => tour.stops.find((stop) => stop.id === id) ?? []) : tour.stops;
+  const wanted = chosen.filter((stop) => usable("tour")(tourStep(stop, new Set(), tour.stops))).slice(0, picked ? CODE_EXPLAINER_LIMITS.outlineSteps : MAXIMUM_STEPS);
+  if (!wanted.length) return null;
+  const shown = new Set(wanted.map((stop) => stop.id));
+  const { owner, name, sha } = tour.repo;
+  return outlineOf("tour", wanted.map((stop) => tourStep(stop, shown, tour.stops)!), { owner, name, commit: sha }, [], {
+    title: picked && wanted.length === 1 ? wanted[0]!.title : `How ${name} works`, ...(picked ? { opening: whereabouts(name, wanted, tour.stops) } : {}), ...words,
+  });
+}
+
+/**
+ * The outline of a change, or null when none of its steps has lines to show. Its
+ * scenes keep the ids of the steps. For someone coming back to a repository, pass
+ * an `opening` that says since when: "Here is what changed since you were last here."
+ */
 export function changeOutline(walkthrough: Pick<ChangeWalkthrough, "repo" | "from" | "to" | "title" | "summary" | "steps">, options: ChangeOutlineOptions = {}): OutlineWithFiles | null {
   const { files, ...words } = options;
   const steps = walkthrough.steps.map(changeStep).filter(usable("change")).slice(0, MAXIMUM_STEPS);

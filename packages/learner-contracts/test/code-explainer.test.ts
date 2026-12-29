@@ -174,6 +174,13 @@ describe("code explainer outline", () => {
     ]);
   });
 
+  test("takes an opening and a length worth watching", () => {
+    const value = outline();
+    expect(codeExplainerOutlineIssues({ ...value, opening: "We are in `src`.", seconds: 90 }, files())).toEqual([]);
+    expect(codeExplainerOutlineIssues({ ...value, opening: " ", seconds: 5 }, files())).toEqual(["opening must be text.", "seconds must be a number of seconds from 30 to 600."]);
+    expect(codeExplainerOutlineIssues({ ...value, seconds: Number.NaN }, files())).toEqual(["seconds must be a number of seconds from 30 to 600."]);
+  });
+
   test("rejects steps that point outside the sources", () => {
     const value: any = outline();
     value.steps[0].endLine = 60;

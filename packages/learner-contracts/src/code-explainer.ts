@@ -46,6 +46,7 @@ export const CODE_EXPLAINER_LIMITS = {
   /** Outlines come from other tools, so their text may run long; `outlineToSpec` trims it to what fits on screen. */
   outlineLabel: 240,
   outlineText: 2_000,
+  outlineSeconds: 600,
 } as const;
 
 export type CodeExplainerTheme = typeof CODE_EXPLAINER_THEMES[number];
@@ -228,6 +229,10 @@ export interface CodeExplainerOutline {
   title: string;
   kind: "tour" | "change";
   subtitle?: string;
+  /** Said after the title instead of the usual announcement: where in the repository this is, or since when things changed. */
+  opening?: string;
+  /** About how long the video should run. Its steps share the time, so more of them say less each. */
+  seconds?: number;
   repo?: CodeExplainerRepo;
   theme?: CodeExplainerTheme;
   /** Repository paths without source, for context in the file tree. */
@@ -299,7 +304,7 @@ const EDGE_KEYS = new Set(["id", "from", "to", "label"]);
 const CHECK_KEYS = new Set(["question", "answer"]);
 const SCENE_KEYS = new Set(["id", "title", "narration", "caption", "minSeconds", "layout"]);
 const SPEC_KEYS = new Set(["version", "title", "subtitle", "repo", "theme", "files", "paths", "scenes"]);
-const OUTLINE_KEYS = new Set(["title", "kind", "subtitle", "repo", "theme", "paths", "marks", "steps", "check"]);
+const OUTLINE_KEYS = new Set(["title", "kind", "subtitle", "opening", "seconds", "repo", "theme", "paths", "marks", "steps", "check"]);
 const OUTLINE_EDGE_KEYS = new Set(["to", "label", "line"]);
 const OUTLINE_STEP_KEYS = new Set([...PLACE_KEYS, "id", "title", "why", "focus", "before", "change", "symbols", "edges"]);
 
@@ -754,6 +759,10 @@ export function codeExplainerOutlineIssues(value: unknown, files: unknown): stri
   if (value.kind !== "tour" && value.kind !== "change") report.add("kind", "must be tour or change.");
   const { outlineLabel, outlineText } = CODE_EXPLAINER_LIMITS;
   const paths = checkHeader(report, value, { title: outlineLabel, subtitle: outlineText });
+  checkOptionalText(report, "opening", value.opening, outlineText, true);
+  if (value.seconds !== undefined && (typeof value.seconds !== "number" || !(value.seconds >= 30) || value.seconds > CODE_EXPLAINER_LIMITS.outlineSeconds)) {
+    report.add("seconds", `must be a number of seconds from 30 to ${CODE_EXPLAINER_LIMITS.outlineSeconds}.`);
+  }
   const sources = sourcesOf(checkFiles(report, files), paths);
   checkMarks(report, "marks", value.marks, sources);
   checkQuestion(report, "check", value.check);
