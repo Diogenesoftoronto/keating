@@ -1,5 +1,6 @@
 import type { AgentTool } from "@earendil-works/pi-agent-core";
 import { verdictCredit } from "@keating/learner-contracts";
+import { recordedBenchmarkScore } from "../../../../shared/pedagogy/benchmark-real";
 import { answeredCards } from "../quiz-evidence";
 import type { KeatingStorage } from "../storage";
 import { submittedGradeCommitted, submittedGradeTarget } from "../judgement/submitted-grade-execution";
@@ -75,7 +76,7 @@ export function createAssessmentTools(storage: KeatingStorage, collectRealOutcom
 					? `${benchmarkToMarkdown(result).trimEnd()}\n\n${perModelReport}\n`
 					: benchmarkToMarkdown(result);
 
-				const score = result.topicBenchmarks.some((entry) => entry.evidence?.score.value != null) ? result.overallScore : null;
+				const score = recordedBenchmarkScore(result);
 				const saved = await storage.saveBenchmark(
 					score,
 					report,

@@ -6,7 +6,7 @@ import { join, relative } from "node:path";
 import { loadKeatingConfig } from "./config.js";
 import { writeLessonAnimation } from "./animation.js";
 import { applyFeedbackBias, benchmarkToMarkdown, extractHarnessOutcomes, runBenchmarkSuite, type FeedbackSummary } from "./benchmark.js";
-import { MIN_REAL_OUTCOMES, hasEnoughRealData } from "./benchmark-real.js";
+import { MIN_REAL_OUTCOMES, hasEnoughRealData, recordedBenchmarkScore } from "./benchmark-real.js";
 import {
   buildEngagementTimeline,
   dueTopics,
@@ -222,7 +222,7 @@ export async function benchPolicyArtifact(
   cwd: string,
   focusTopic?: string,
   surface: EvaluationObservationV1["surface"] = "cli",
-): Promise<{ reportPath: string; tracePath: string | null; overallScore: number }> {
+): Promise<{ reportPath: string; tracePath: string | null; overallScore: number | null }> {
   const startedAt = Date.now();
   await ensureProjectScaffold(cwd);
   const policy = await loadPolicy(currentPolicyPath(cwd));
@@ -234,11 +234,12 @@ export async function benchPolicyArtifact(
   const { reportPath, tracePath } = await writeArtifactWithTrace(
     cwd, benchmarksDir(cwd), slug, benchmarkToMarkdown(result), "benchmark", result
   );
+  const overallScore = recordedBenchmarkScore(result);
   await observeEvaluation("benchmark", "deterministic", focusTopic ? "focused" : "core", startedAt, surface, {
-    score: result.overallScore,
+    score: overallScore ?? undefined,
     outcome_count: result.trace.realOutcomeCount,
   });
-  return { reportPath, tracePath, overallScore: result.overallScore };
+  return { reportPath, tracePath, overallScore };
 }
 
 function summarizeFeedback(feedback: Array<{ signal: "thumbs-up" | "thumbs-down" | "confused" }>): FeedbackSummary {

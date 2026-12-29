@@ -986,7 +986,7 @@ async function runSelectedCommand(rawArgs: string[]): Promise<void> {
     case "bench": {
       const topic = args.join(" ").trim() || undefined;
       const result = await benchPolicyArtifact(cwd, topic);
-      console.log(`${result.overallScore.toFixed(2)} ${relative(cwd, result.reportPath)}`);
+      console.log(`${result.overallScore?.toFixed(2) ?? "unknown"} ${relative(cwd, result.reportPath)}`);
       if (result.tracePath) console.log(relative(cwd, result.tracePath));
       return;
     }

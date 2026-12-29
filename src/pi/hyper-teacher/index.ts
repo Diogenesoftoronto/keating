@@ -137,7 +137,7 @@ export default function hyperteacher(pi: any): void {
       ctx.ui.setEditorText(`read ${relative(ctx.cwd, artifact.reportPath)}`);
       info(
         ctx,
-        `Benchmark score ${artifact.overallScore.toFixed(2)} saved to ${relative(ctx.cwd, artifact.reportPath)}${artifact.tracePath ? ` with trace ${relative(ctx.cwd, artifact.tracePath)}` : ""}`
+        `Benchmark score ${artifact.overallScore === null ? "unknown: no learner evidence yet. Report" : artifact.overallScore.toFixed(2)} saved to ${relative(ctx.cwd, artifact.reportPath)}${artifact.tracePath ? ` with trace ${relative(ctx.cwd, artifact.tracePath)}` : ""}`
       );
     }
   });
