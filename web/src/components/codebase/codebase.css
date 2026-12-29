@@ -27,7 +27,7 @@
 .cb-tabs > button { flex: none; }
 .cb-find { display: flex; align-items: center; gap: 1.2rem; min-height: 1.3462rem; padding: 0 .24rem 0 .48rem; border: 1px solid var(--line); border-radius: .1923rem; background: var(--card); color: var(--ink-soft); font: .5529rem/1 var(--font-ui); cursor: pointer; }
 .cb-find:hover { border-color: var(--ink); color: var(--ink); }
-.cb-find-small { display: none; }
+.cb .cb-find-small { display: none; }
 .cb-work { flex: 1; min-height: 0; display: grid; grid-template-columns: minmax(0, 1fr); }
 .cb-work[data-asking] { grid-template-columns: minmax(0, 1fr) clamp(17rem, 30vw, 25rem); }
 .cb-panes { position: relative; display: grid; grid-template-columns: minmax(0, 1fr); min-width: 0; min-height: 0; }
@@ -312,13 +312,16 @@ dl.cb-key > div { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0,
 
 /* ── Finder ────────────────────────────────────────────────────────────── */
 .k-sheet.cb-finder { width: min(31rem, calc(100vw - 1.5rem)); margin-top: 8vh; }
-.cb-finder [role=listbox] { display: grid; margin-top: .43rem; max-height: 52vh; overflow: auto; }
+.cb-finder [role=listbox] { display: grid; gap: .38rem; margin-top: .43rem; max-height: 52vh; overflow: auto; }
+.cb-finder [role=group] { display: grid; grid-template-columns: minmax(0, 1fr); }
+.cb-finder [role=group] > p { padding: .19rem .38rem .14rem; color: var(--k-ink-faint); font: 600 .4808rem/1.4 var(--mono-body); }
+.cb-finder-foot { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: .38rem .58rem; width: 100%; }
+.cb-finder-foot > p { flex: 1 1 12rem; }
 .cb-finder [role=option] { display: flex; align-items: flex-start; gap: .43rem; width: 100%; padding: .29rem .38rem; border: 0; background: transparent; color: inherit; font: .601rem/1.4 var(--font-ui); text-align: start; cursor: pointer; }
 .cb-finder [role=option][aria-selected=true] { background: var(--k-wash); box-shadow: inset 3px 0 0 var(--green); }
 .cb-finder [role=option] > svg { flex: none; margin-top: .12rem; color: var(--k-ink-faint); }
 .cb-finder [role=option] > span { min-width: 0; }
-.cb-finder [role=option] :is(b, small, code) { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.cb-finder [role=option] b code { display: inline; }
+.cb-finder [role=option] > span > * { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .cb-finder [role=option] code { font: .5529rem/1.5 var(--font-code); }
 .cb-finder [role=option] small { color: var(--k-ink-faint); font-size: .5048rem; }
 .cb-finder .k-input { width: 100%; }
@@ -337,7 +340,7 @@ dl.cb-key > div { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0,
 }
 @media (max-width: 900px) {
   .cb-find { display: none; }
-  .cb-find-small { display: inline-grid; }
+  .cb .cb-find-small { display: inline-grid; }
 }
 @media (max-width: 32rem) {
   /* The actions leave no room for the words of the way back; its arrow stays, and the words for a screen reader. */
@@ -364,6 +367,7 @@ dl.cb-key > div { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0,
   .cb, .cb-excerpt { --cb-line: 1.16rem; }
   .cb-pin { height: 1.05rem; padding-inline: .5rem; }
   .cb-finder [role=option] { min-height: 44px; }
+  .cb-keys { display: none; }
 }
 
 /* ── Learner settings ──────────────────────────────────────────────────── */
