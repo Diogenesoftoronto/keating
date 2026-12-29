@@ -24,6 +24,7 @@ import { registerNativeIpc } from "./native-ipc.js";
 import { registerOfflineIpc } from "./offline-ipc.js";
 import { OfflineModels } from "./offline-models.js";
 import { OFFLINE_MODEL } from "./offline-contract.js";
+import { joinInBackground } from "./join-in-background.js";
 import { DesktopLifecycle } from "./lifecycle.js";
 import { installDesktopPermissionPolicy } from "./permissions.js";
 import { resolveDesktopRuntimePaths } from "./runtime-paths.js";
@@ -150,6 +151,7 @@ async function getP2PStore(): Promise<P2PStore> {
 			storageDir: join(app.getPath("userData"), "p2p"),
 			userSecret,
 			label: `desktop:${process.platform}`,
+			joinSwarm: joinInBackground,
 		});
 	});
 }
