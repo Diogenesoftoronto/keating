@@ -1,149 +1,163 @@
 # Architecture
 
-## Goal
+Keating is a tutor whose teaching you can inspect, test and change. This page says which parts it has, which of them ask a model, and what may cross from one part to the next.
 
-Keating is not just "an AI tutor." It is an attempt to make tutoring behavior inspectable and self-improvable without collapsing the system into opaque prompt churn.
+Single parts have their own documents:
 
-Source diagram: `docs/hyperteacher-architecture.mmd`
+- What Keating remembers, how that reaches the tutor, and how a teaching change has to earn its place: [memory and evolution](memory-and-evolution.md)
+- Repositories: [the three forges](codebase-forges.md), [the history of a project](codebase-history.md), [films about code](code-explainers.md)
+- Papers: [open papers](open-papers.md)
+- What Keating draws: [visual architecture](VISUAL-ARCHITECTURE.md)
+- The browser's databases: [web storage](web-storage-architecture.md)
+- One lesson on every screen: [OpenUI and the terminal](openui-opentui-architecture.md)
+- Accounts and remote runners: [Flue, mobile and accounts](architecture/flue-mobile-account.md)
 
-What Keating remembers about a learner, how that reaches the tutor, and how the improvement loops use it: [memory and evolution](memory-and-evolution.md)
+The [developer handbook](https://dev.keating.help) covers the same ground page by page, with the files and the tests for each part.
 
-## Design Split
+## The parts
 
-The project is intentionally divided into four layers:
+```mermaid
+flowchart TD
+  subgraph common["Rules every client needs"]
+    shared["shared/"]
+    packages["packages/learner-contracts<br/>packages/runtime-config"]
+  end
+  subgraph terminal["Terminal"]
+    core["src/core, src/cli"]
+    pi["src/runtime, src/pi<br/>Keating inside Pi"]
+    tui["src/tui"]
+  end
+  subgraph browser["Browser"]
+    web["web/src"]
+    flue["spikes/flue-host"]
+    server["web/server"]
+  end
+  mobile["mobile/"]
+  desktop["desktop/"]
+  common --> core
+  common --> web
+  common --> mobile
+  core --> pi
+  pi <-->|RPC| tui
+  web --> flue
+  web <-->|HTTP| server
+```
 
-1. Pi runtime layer
-   - supplies the Feynman-like shell, prompt templates, skills, and extension commands
-   - keeps the interactive teaching experience flexible
+| Part | What it does | Does it ask a model? |
+| --- | --- | --- |
+| `shared/` | Teaching rules, reading repositories and papers, films about code, teaching experiments, conversation sync | No. An experiment is handed its tutor and its judge |
+| `packages/learner-contracts` | What a question, a card, a diagram and a grade are | No. A judge is handed in |
+| `packages/runtime-config` | Models, service addresses and spending limits of every client | No |
+| `src/core`, `src/cli` | Plans, maps, quizzes, saved files, the learner's record, the `keating` command | Some commands do, see below |
+| `src/runtime`, `src/pi` | Start Pi and give it Keating's commands, tools and prompts | Yes, the tutor |
+| `src/tui` | Keating's own terminal interface. Pi runs in the background | Through Pi |
+| `web/src` | The web app: pages, chat, tools, records | Yes |
+| `spikes/flue-host` | Runs every typed chat of the web app inside the page. It is shipped code, in spite of its folder | Yes |
+| `web/server` | Server routes: courses, rooms, sign-in, and proxies for services that refuse a web page | It passes requests on |
+| `mobile/` | The phone app, in React Native, with a database of its own | Yes |
+| `desktop/` | The Electron app, with a local workspace, an encrypted vault for keys and an offline edition | Yes |
 
-2. Deterministic pedagogy layer
-   - builds lesson plans
-   - generates richer concept and meaning maps as Mermaid source
-   - generates self-contained Hyperframes animation bundles
-   - stores verification, benchmark, evolution, and prompt-evolution artifacts
-   - gives the system a stable non-LLM substrate
+`shared/` and `src/` never import from `web/`. A rule that more than one client needs belongs in `shared/` or `packages/`, so that there is no second copy to keep in step. The phone app imports one file of the web app, the portable core in `web/src/keating/core.ts`.
 
-3. Self-improvement layer
-   - verifies factual claims before teaching
-   - summarizes saved answers, ratings and remarks as a benchmark, without replaying them
-   - proposes policy mutations; these proposals remain unvalidated and do not activate a policy
-   - proposes prompt revisions from natural-language feedback, beside the source prompt
-   - runs teaching experiments and activates a teaching skill only after two independent gates
-   - records learner feedback and persistent traces
-   - persists an explicit decision ledger for every candidate
+What a tool means is part of the shared contracts. Each client decides which tools it may run: `src/runtime/tool-policy.ts` for the two terminal hosts, `web/src/keating/browser-tools.ts` for the browser.
 
-4. Agent runtime and serving layer
-   - keeps browser-compatible work local by default
-   - exposes the current runtime mode through `/api/agent-runtime/config`
-   - routes remote-only work through `/api/agent-runtime/remote/**` when a server or cloud backend is configured
-   - shares sandbox abstractions through `packages/browser-agent-runtime/`
-   - lets the browser and CLI converge on one capability model instead of growing separate tool stacks
+## With and without a model
 
-## Borrowed Ideas
+Keating does what it can with plain code, so that the same input gives the same result and a test can check it.
 
-### Feynman
+Worked out without a model:
 
-- artifact-first workflows
-- slash-command shell ergonomics
-- a packageable prompt/skill/extension model
+- lesson plans and maps
+- everything read from a repository: its index, map, tour, questions, course and history
+- everything read from a paper: its layout, sections, references, and the questions about how it is built
+- the grade of a question that has a key, the time of the next review, and which topics are due
+- what `bench` reports, what `evolve` proposes, and whether a teaching experiment passed its gates
 
-### Pi Mono
+Written by a model:
 
-- minimal core, aggressive extensibility
-- prompts, skills, and extensions rather than forking the runtime
-- compatibility with embedded or standalone Pi
+- the tutor's replies, in every client
+- the scene that `animate` saves, and the questions, answers and verdicts that `verify` saves
+- what `prompt-eval` and `prompt-evolve` say about a prompt. Without a model they count keywords, and the report says so
+- the runs of `teaching-bench` and `auto-improve`, and the skills that `auto-improve` proposes
+- the reviews, grades and memory decisions of the judge, a second model with a setting of its own
+- the plan and the texts of a course toward a goal of the learner's own, and a film they ask the tutor for
 
-### Chrysalis Forge
+`verify` lists the claims of a topic and what the model itself says about them. It reads no outside source, so its result is a list for a person to check. A scene from `animate` loads its animation library from the network. When no model answers, a fixed scene is saved instead.
 
-- evaluation-gated evolution
-- explicit archive of candidate strategies
-- meta-level improvement rather than one-shot prompt tuning
+## Repositories
 
-### HyperAgent
+`shared/codebase` turns a repository into a lesson: an index, a map, a tour, questions, a course and the story of the project. The files come through a `RepoSource`. There is one for each forge (GitHub, Tangled, Radicle) and one for a folder on disk. The past comes through a `HistoryReader` and a `WhyReader`.
 
-- separate planning from execution and verification
-- treat "teach", "benchmark", and "evolve" as distinct modes instead of one overloaded agent behavior
+- The same commit gives the same result. A question without lines of code to prove its key is dropped.
+- What people wrote is quoted with its source. A reason that Keating works out by itself is shown as a guess.
+- A model writes the tutor's replies, the words of a film that was asked for, and the review of an answer in the learner's own words. The code in all of them comes from the repository.
 
-### Meta-Harness
+The web app reads forges from the learner's browser and keeps the last twelve repositories on the device (`web/src/keating/codebase`). The command line offers the same through `keating codebase` (`src/core/codebase.ts`). See [how a repository becomes a lesson](https://dev.keating.help/how-a-repository-becomes-a-lesson/).
 
-- optimize the harness, not just the system prompt
-- front-load environment and artifact context
-- reward saved exploratory turns and sharper initial action selection
+## Papers
 
-### Prompt Learning + PROSPER
+`shared/papers` turns a paper into a lesson: its sections, figures and references, questions, and a record of what the learner did with it. It gets the text of a PDF and where each letter stands, and works out the rest. It fetches nothing itself.
 
-- use natural-language evaluator feedback to revise prompt templates instead of relying on scalar reward alone
-- score prompt candidates on multiple teaching objectives rather than a single blended metric
-- pick prompt winners with a PROSPER-style pairwise preference rule so balanced candidates beat narrow overfit edits
+- The same file gives the same result. For a paper nobody prepared, the questions come from how it is built, and the page says what they can and cannot show.
+- A paper of the open index has a card with questions that quote it. Each quote is found again in the paper before the card is accepted.
+- A model writes the tutor's replies and the questions it makes while they talk. Such a question is refused unless it quotes a passage that is really on the page it names.
 
-## Current Control Surface
+The web app asks each paper's own source from the learner's browser and keeps the last twelve files on the device (`web/src/keating/papers`). Three archives answer no web page, and their files come through one server route with a fixed list of hosts. `scripts/build-paper-index.ts` builds the open index with the same code. See [how a paper becomes a lesson](https://dev.keating.help/how-a-paper-becomes-a-lesson/).
 
-- `/plan <topic>` creates a deterministic lesson plan.
-- `/map <topic>` creates Mermaid and SVG lesson maps.
-- `/animate <topic>` creates a browser-runnable animation bundle with storyboard and manifest.
-- `/verify <topic>` creates a fact-checking checklist before instruction.
-- `/bench [topic]` summarizes the saved learner evidence and names what was not measured.
-- `/evolve [topic]` writes unvalidated policy mutation proposals; the active policy is unchanged.
-- `/prompt-evolve [prompt]` revises a prompt template and writes an evolved prompt artifact instead of silently overwriting the checked-in prompt.
-- `/feedback <up|down|confused> [topic]` records learner-state signals for later teaching sessions.
-- `/trace [substring]` browses persisted benchmark and evolution traces.
-- `/improve` writes a code improvement proposal for a weak spot the benchmark measured; without one it proposes nothing.
-- `/auto-improve` runs a [teaching experiment](teaching-evolution.md) and activates a skill only after both gates.
-- `/policy` exposes the currently active policy.
+In both, seeing something is not knowing it. Reading is recorded as reading. An answer given with the code, the paper or the tutor in view is recorded as helped. For courses, `shared/evidence.ts` keeps five things apart: read, answered with help, answered alone, recalled later, and applied to a new case.
 
-The web surface also exposes an explicit agent runtime contract:
+## Where the web app runs commands
 
-- `keating web --browser-only-agent [port]` starts the free/local browser agent mode. Browser-compatible work runs on the learner's device. Remote-only work returns a fallback error.
-- `keating web --remote [port]` starts the same browser app with a configured remote sandbox endpoint for operations that need native binaries, durable compute, server-side secrets, public inbound networking, or isolation stronger than a browser worker.
-- `keating web --cloud [port]` routes those remote-only operations through the canonical Keating backend, `https://keating.help` unless `--cloud-endpoint` overrides it.
-- The browser agent calls `agent_runtime` to inspect capabilities before attempting sensitive work.
-- The browser agent calls `remote_execute` only when browser-local tools cannot satisfy the request.
+A chat can ask for a command to be run or a file to be changed. `/api/agent-runtime/config` tells the page where that may happen, and `web/src/keating/agent-runtime.ts` applies it. The teaching tools never name a provider.
 
-This keeps the free tier browser-only while making server-backed execution a deliberate serving choice instead of an implicit fallback.
+| Start the server with | Commands run |
+| --- | --- |
+| `keating web` or `--browser-only-agent` | in NodePod, a small Node environment inside the tab. It starts with a chat, but not with a chat about a repository or a paper, where the tutor only reads |
+| `--host --allow-local-exec` | on the serving machine, inside the folder given with `--root` and only for a browser on that machine. This is not a sandbox |
+| `--remote` | at an execution service that you configure |
+| `--cloud` | nowhere yet. The flag is reserved for a hosted sandbox, and today it behaves like `--browser-only-agent` |
 
-## Runtime Boundary
+Work that the chosen mode cannot do is refused with an error.
 
-`packages/browser-agent-runtime/` defines the shared vocabulary for local and remote execution:
+`packages/browser-agent-runtime` is an experiment that only `spikes/flue-keating` uses. The web app does not import it.
 
-- sandboxes advertise capabilities instead of leaking implementation details into tools
-- local memory and future NodePod-backed sandboxes can snapshot and roll back self-modifying work
-- remote sandboxes can be selected when the local browser cannot satisfy a capability requirement
-- the Daytona-shaped facade lets a browser-hosted sandbox look like a remote workspace to agents that already understand Daytona-style filesystem and process calls
-- the RPC relay protocol gives NodePod, postMessage, WebSocket, or fetch transports the same operation envelope
+## Commands in a session
 
-The boundary is intentionally small. Keating should add providers behind it, not spread provider-specific assumptions through the teaching tools.
+Keating adds these to a Pi session. The files in `pi/prompts` add the teaching workflows `/learn`, `/diagnose`, `/quiz` and `/bridge`.
 
-## Visual Artifact Strategy
+| Command | What it does |
+| --- | --- |
+| `/plan <topic>` | writes a lesson plan |
+| `/map <topic>` | writes a concept map as Mermaid source |
+| `/animate <topic>` | asks the model for an animated scene |
+| `/verify <topic>` | lists the claims of a topic to check |
+| `/feedback <up\|down\|confused> [topic]` | records how a reply was, with `--comment=…` if you like |
+| `/learner-state`, `/timeline`, `/due` | show the learner's record, what was covered, and what is due |
+| `/outputs`, `/trace [text]` | show saved work. `/trace` lists all of it, newest first, or what has the text in its name |
+| `/bench [topic]` | describes the saved answers, ratings and remarks, and names what was not measured |
+| `/evolve [topic]` | writes untested proposals for the teaching policy |
+| `/prompt-eval`, `/prompt-evolve [prompt]` | rate a prompt, or write revisions beside it |
+| `/improve` | writes a task for a coding agent about a weak spot that was measured. `/improve history`, `accept <id>` and `reject <id>` follow it up |
+| `/auto-improve` | runs a [teaching experiment](teaching-evolution.md) |
+| `/policy` | shows the active teaching policy |
+| `/setup`, `/packages`, `/speech`, `/version` | configure the session, or say what it runs |
 
-The visual layer has two distinct roles:
+Of all of these only `/auto-improve` can change how Keating teaches, and only from the next session on, after two independent gates.
 
-1. Meaning maps
-   - static structure for prerequisites, misconceptions, practice, and transfer
-   - cheap to diff, persist, and inspect
+## Where synthetic learners are used
 
-2. Animated scenes
-   - dynamic explanation for graph motion, probability updates, and conceptual emphasis
-   - generated as source bundles rather than opaque binaries so they can participate in testing and future evolution
+How good a lesson is depends on people. Synthetic learners do two smaller jobs:
 
-## Visual Subsystem
+- Teaching experiments run the tutor on fixed synthetic conversations and compare two versions of its instructions, with a model as judge.
+- A simulated learner made of formulas gives tests and research code fast scores that repeat. No command uses it to accept a policy.
 
-The visual path has its own internal pipeline:
+Neither says that people learn more.
 
-- `src/core/map.ts` generates semantic Mermaid graphs for teaching structure.
-- `src/core/animation.ts` generates Hyperframes source bundles for animated explanation.
-- `src/core/project.ts` makes both of those first-class outputs under `.keating/outputs/`.
+## Where the ideas come from
 
-See also:
-
-- `docs/VISUAL-ARCHITECTURE.md`
-
-## Where Synthetic Learners Are Used
-
-Real tutoring quality depends on human feedback. Synthetic learners serve two narrower purposes:
-
-- Teaching experiments run the tutor on fixed synthetic conversations and compare two revisions of its instructions, with a model as judge.
-- An algebraic learner simulation gives tests and research code fast, repeatable scores. No command uses it to accept a policy.
-
-Prompt evolution can use a typed evaluator, including a configured model-backed judgement path; when unavailable, it records a heuristic keyword baseline. Evaluation provenance is recorded with the artifacts. These prompt proposals do not activate teaching revisions or replace source prompts.
-
-They are not a substitute for human evaluation. They are an engineering harness.
+- **Feynman**: work that leaves files behind, a shell with slash commands, and prompts, skills and extensions in one package.
+- **Pi Mono**: a small core that is extended instead of forked.
+- **Chrysalis Forge**: changes that pass an evaluation before they count, and an archive of the ones that did not.
+- **HyperAgent**: planning, doing and checking as separate steps.
+- **Meta-Harness**: improve everything around the model, not only the system prompt.
+- **Prompt learning and PROSPER**: revise a prompt from feedback in words, score it on several aims, and prefer the version that is balanced across them.
