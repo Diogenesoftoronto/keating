@@ -6,10 +6,12 @@ import { changedFiles, MAX_CHANGED_FILES, newFile, readUnifiedDiff } from "../sh
 import { changeName, createRepoSource, FORGES, forgeLink, isForge, targetOf } from "../shared/codebase/forge.js";
 import { askOnce } from "../shared/codebase/http.js";
 import { parseRepoRef, type RepoRef } from "../shared/codebase/ref.js";
+import { cleanWords, KEY_REMOVED } from "../shared/codebase/plain.js";
 import { atMost, inTurn } from "../shared/codebase/servers.js";
 import { RepoSourceError, type RepoChange, type RepoSourceErrorDetail } from "../shared/codebase/source.js";
 import { FORGE_KINDS, type RepoIdentity } from "../shared/codebase/types.js";
 import { validateCodebaseIndex } from "../shared/codebase/validate.js";
+import { whatWasSaid, whyReview } from "../shared/codebase/why/changes.js";
 import { recorded, replay } from "./fixtures/codebase/replay.js";
 
 const SHA = "0db73d473f4eb4a0464872103641335daad5d85c";
@@ -121,6 +123,28 @@ describe("the table of forges", () => {
     expect(headers.filter(([host, sent]) => host !== "api.github.com" && sent)).toEqual([]);
     expect(new Set(headers.map(([host]) => host)).size).toBeGreaterThan(2);
     expect(() => createRepoSource({ forge: "github", owner: null, repo: "x" })).toThrow(TypeError);
+  });
+
+  test("what the author of a change wrote is quoted on every forge, with a link to where it stands", () => {
+    const base32 = [..."abcdefghijklmnopqrstuvwxyz234567"];
+    const base58 = [..."123456789ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz"];
+    const word = (letters: string[], length: number) => fc.array(fc.constantFrom(...letters), { minLength: length, maxLength: length }).map((all) => all.join(""));
+    const ids = fc.record({ tangled: word(base32, 24), radicle: word(base58, 27) });
+    fc.assert(fc.property(ids, (id) => {
+      for (const repo of [gitHub, { ...tangled, id: `did:plc:${id.tangled}` }, { ...radicle, id: `rad:z${id.radicle}` }]) {
+        const [url, page] = [forgeLink(repo, { pull: repo.kind === "radicle" ? SHA : 7 })!, forgeLink(repo, { commit: SHA })!];
+        const change: RepoChange = {
+          kind: "pull", number: repo.kind === "radicle" ? SHA : 7, title: "Keep the last line", body: "The reader crashed because the count began at one.", author: "ada", date: null, url, state: "open", from: null, to: SHA, files: [],
+          commits: [{ sha: SHA, message: `Count from zero\n\nReading ${repo.id ?? "the project"} failed because the last line was lost.`, author: "Ada", handle: null, coAuthors: [], date: "2026-01-02T03:04:05Z", parents: 1, url: page }],
+        };
+        const proposal = FORGES[repo.kind as "github"].change;
+        const said = (body: string | null) => whatWasSaid(whyReview({ ...change, body }), { proposal }).map(({ label, quotes, source }) => [label, quotes[0]!.text, source.url]);
+        expect(said(change.body)[0]).toEqual([`The ${proposal} says`, change.body!, url]);
+        expect(said(null)).toEqual([["The commit message says", `Reading ${repo.id ?? "the project"} failed because the last line was lost.`, page]]);
+      }
+    }), { numRuns: 200 });
+    const key = "q7Rk2LxP9vTn4WbZ8mCd3HsY6JfG5aUe";
+    expect(cleanWords(`Clone ${RID} or rad://${RID.slice(4)}, or read at://${DID}/sh.tangled.repo/self with ${key}.`)).toBe(`Clone ${RID} or rad://${RID.slice(4)}, or read at://${DID}/sh.tangled.repo/self with ${KEY_REMOVED}.`);
   });
 
   test("calls a change what its forge calls it", () => {

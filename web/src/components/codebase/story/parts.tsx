@@ -41,7 +41,9 @@ export function Quote({ quote }: { quote: StoryQuote }) {
 	const from = source(quote.source);
 	if (!from) return null;
 	const { citation } = from;
-	return <WrittenWords text={quote.text} title={from.title} url={from.url} date={from.date} by={from.by ? person(from.by)?.name : undefined} now={now} open={citation && (() => open(citation))} />;
+	// The heading of a README is the name of the project, which is no help under words about it.
+	const title = citation && /(?:^|\/)readme[^/]*$/i.test(citation.path) ? "README" : from.title;
+	return <WrittenWords text={quote.text} title={title} url={from.url} date={from.date} by={from.by ? person(from.by)?.name : undefined} now={now} open={citation && (() => open(citation))} />;
 }
 
 /**

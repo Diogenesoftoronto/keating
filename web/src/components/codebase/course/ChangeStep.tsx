@@ -39,7 +39,7 @@ export function ChangeStep({ unit, activity, next }: StepProps<ChangeActivity>) 
 		const { signal } = controller;
 		const tell = (next: Search) => { if (!signal.aborted) setSearch(next); };
 		setSearch({ status: "looking" });
-		(activity.change ? readCourseChange(index, activity.change, signal) : findSmallChange(index, { signal })).then(
+		(activity.change ? readCourseChange(repo, activity.change, signal) : findSmallChange(repo, index, { signal })).then(
 			(found) => tell(found ? { status: "found", found } : { status: "none" }),
 			(error: unknown) => tell({ status: "failed", message: explainFailure(error, targetOf(repo)!).message }),
 		);
