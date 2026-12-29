@@ -386,6 +386,8 @@ export interface QuestionCheckRecord {
 	source?: OpenUiRecordSource;
 	/** The quiz submission this answer belongs to, as `grade_quiz` addresses it. */
 	quiz?: { resultId: string; questionId: string };
+	/** The learner had a hint, the material or the tutor in view. Such an answer says less about what they know. */
+	assisted?: true;
 }
 
 export interface OpenUiRecordSource {
@@ -938,7 +940,7 @@ export class KeatingStorage {
 				kind: "diagnostic" as const,
 				score: check.score,
 				createdAt: check.createdAt,
-				weight: 0.8,
+				weight: check.assisted ? 0.3 : 0.8,
 				note: check.misconception,
 			})),
 			...cardReviews.map((review) => ({
@@ -2181,6 +2183,7 @@ export class KeatingStorage {
 			answer: check.answer,
 			score: typeof check.score === "number" ? Math.max(0, Math.min(1, check.score)) : undefined,
 			grading: check.grading,
+			...(check.assisted ? { assisted: true as const } : {}),
 			createdAt: check.createdAt ?? Date.now(),
 			sessionId: check.sessionId ?? this.currentSessionId ?? undefined,
 		};

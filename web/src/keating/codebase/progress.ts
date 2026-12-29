@@ -1,6 +1,7 @@
 import type { ChangeWalkthrough, CodebaseIndex, CodebaseQuestion, CodebaseTour, QuestionBank, QuestionDifficulty, QuestionKind } from "../../../../shared/codebase/index.js";
 import type { CardSrsState } from "../flashcard-types";
 import { applyReview, initialSrsState } from "../srs";
+import type { CourseRecord } from "./course-progress";
 
 /**
  * What one learner has done with one repository. It belongs to the repository,
@@ -20,6 +21,8 @@ export interface CodebaseProgress {
 	questions: Record<string, QuestionProgress>;
 	/** Stops and questions whose lines an update changed since the learner last saw them. */
 	changed: string[];
+	/** What they did in the course. Absent until they begin it. */
+	course?: CourseRecord;
 }
 
 export interface QuestionProgress {
@@ -27,8 +30,10 @@ export interface QuestionProgress {
 	difficulty: QuestionDifficulty;
 	module: string;
 	attempts: number;
-	/** Whether the latest answer was fully right. */
+	/** Whether the latest answer was fully right, and given without help. */
 	right: boolean;
+	/** The latest answer was given with the code or the tutor in view. */
+	helped?: true;
 	answeredAt: number;
 	srs: CardSrsState;
 }
@@ -45,12 +50,12 @@ export function withStopRead(progress: CodebaseProgress, stopId: string, now: nu
 	return { ...progress, studiedAt: now, stops: { ...progress.stops, [stopId]: now }, changed: progress.changed.filter((id) => id !== stopId) };
 }
 
-/** Records an answer and schedules the question again. `credit` is 0 to 1; only full credit counts as right. */
-export function withAnswer(progress: CodebaseProgress, question: CodebaseQuestion, credit: number, now: number): CodebaseProgress {
+/** Records an answer and schedules the question again. `credit` is 0 to 1; only full credit without help counts as right. */
+export function withAnswer(progress: CodebaseProgress, question: CodebaseQuestion, credit: number, now: number, helped = false): CodebaseProgress {
 	const before = progress.questions[question.id];
-	const right = credit >= 1;
-	// A hard question answered cold can wait longer than an easy one.
-	const rating = !right ? 0 : question.difficulty === "hard" && !before ? 3 : 2;
+	const right = credit >= 1 && !helped;
+	// A hard question answered cold can wait longer than an easy one. One answered with help comes back sooner.
+	const rating = right ? question.difficulty === "hard" && !before ? 3 : 2 : credit >= 1 ? 1 : 0;
 	return {
 		...progress,
 		studiedAt: now,
@@ -59,7 +64,7 @@ export function withAnswer(progress: CodebaseProgress, question: CodebaseQuestio
 			...progress.questions,
 			[question.id]: {
 				kind: question.kind, difficulty: question.difficulty, module: question.module,
-				attempts: (before?.attempts ?? 0) + 1, right, answeredAt: now,
+				attempts: (before?.attempts ?? 0) + 1, right, ...(helped ? { helped: true as const } : {}), answeredAt: now,
 				srs: applyReview(before?.srs ?? initialSrsState(now), rating, now).next,
 			},
 		},
