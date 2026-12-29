@@ -258,6 +258,7 @@
   filter: drop-shadow(0 0 1.5px var(--mp-paper));
   animation: mp-blot 500ms ease-out both;
 }
+.dark .mp-blot { filter: drop-shadow(0 0 1px #d7e5ff) drop-shadow(0 0 2px #87a3d4); }
 @keyframes mp-blot { 0% { transform: scale(.15); } 20% { transform: scale(1.1); } 45% { transform: none; } 100% { opacity: .75; } }
 
 .mp-foot { display: flex; align-items: center; justify-content: space-between; gap: 12px; width: 100%; max-width: 760px; min-height: 46px; margin-inline: auto; }
