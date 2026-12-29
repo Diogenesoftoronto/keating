@@ -270,7 +270,14 @@ export function analyseScript(source: SourceText): FileFacts {
       let kind: SymbolKind = word === "const" ? "constant" : "variable";
       let fn: FunctionValue | null = null;
       if (code[at] === "=" && code[at + 1] !== ">") {
-        const value = skipSpace(code, at + 1);
+        let value = skipSpace(code, at + 1);
+        // `var app = exports = module.exports = {}`
+        const assigned = matchAt(/(?:(?:module\s*\.\s*)?exports\s*=(?![=>])\s*)+/y, code, value);
+        if (assigned && !scope.nested) {
+          value += assigned[0].length;
+          anyExport = true;
+          if (name && assigned[0].includes("module")) exportedAs.set(name, "default");
+        }
         fn = functionValueAt(value);
         if (fn) {
           kind = "function";
@@ -556,7 +563,7 @@ export function analyseScript(source: SourceText): FileFacts {
       const isUrl = match[1]!.startsWith("new");
       const open = match.index + match[1]!.length - 1;
       const close = afterPair(source, open);
-      if (!specifier || specifier.includes("${") || (isUrl && !(specifier.startsWith(".") && /import\s*\.\s*meta\s*\.\s*url/.test(code.slice(quote, close))))) continue;
+      if (!specifier || specifier.includes("${") || (isUrl && !(/^\.{1,2}\/.*[^./]$/.test(specifier) && /import\s*\.\s*meta\s*\.\s*url/.test(code.slice(quote, close))))) continue;
       const before = code.slice(Math.max(0, match.index - 400), match.index);
       const bound = isUrl ? null : /(?:\b(?:const|let|var)\s+|,\s*|^|[;\n{(]\s*)(?:([\w$]+)|\{([^{}]*)\})\s*(?::[^=;]+)?=\s*(?:\(\s*)?(?:await\s+)?$/.exec(before);
       const names: ImportedName[] = bound?.[2] !== undefined ? splitNames(bound[2]) : [];
