@@ -5,6 +5,7 @@ import { KeatingGlyph } from "../../design-system/glyphs";
 import { Button } from "../../design-system/kit";
 import { answerText } from "../../keating/codebase/grade";
 import { QUESTION_KIND_LABELS } from "../../keating/codebase/practice";
+import { repositoryTopic } from "../../keating/codebase/topic";
 import { Question } from "../../keating/openui/shared-renderer";
 import { playCue } from "../../keating/sound/cue";
 import { answerCue } from "../../keating/sound/cue-ids";
@@ -61,7 +62,7 @@ export function QuestionCard({ question, answered, onAnswered, next }: QuestionC
 		desk.answered(question, credit);
 		onAnswered(credit);
 		void import("../../hooks/keating-storage").then(({ keatingStorage }) => keatingStorage.recordQuestionCheck({
-			topic: `${desk.repo.owner ?? "local"}/${desk.repo.name}`, question: question.question.prompt, answer, score: credit, grading: "auto",
+			topic: repositoryTopic(desk.repo), question: question.question.prompt, answer, score: credit, grading: "auto",
 		})).catch(() => { /* Progress on this repository is kept separately, so nothing is lost here. */ });
 		requestAnimationFrame(() => verdict.current?.focus({ preventScroll: false }));
 	}

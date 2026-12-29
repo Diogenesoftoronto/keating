@@ -375,7 +375,7 @@ const codebasesRoute = createRoute({
   component: Codebases,
 });
 
-// Everything after /code/ is a GitHub path, so any link there opens here.
+// Everything after /code/ is a repository's address on its own forge, so any link there opens here.
 const codebaseRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: "/code/$",

@@ -55,7 +55,8 @@
 .cb-live code { text-decoration: underline dotted; text-decoration-thickness: 1px; text-underline-offset: .22em; }
 .cb-live:hover code { color: var(--green-deep); text-decoration-style: solid; }
 .cb-faint, .cb-label { color: var(--k-ink-faint); font-size: .5769rem; }
-.cb-faint > svg { display: inline-block; vertical-align: -.14em; }
+:is(.cb-faint, .cb-forge) > svg { display: inline-block; vertical-align: -.14em; }
+.cb-forge { white-space: nowrap; }
 .cb-label, .cb-note h4, .cb-changes h4 { font: 600 .5048rem/1.5 var(--mono-body); color: var(--ink-soft); }
 .cb-actions { display: flex; flex-wrap: wrap; align-items: center; gap: .3846rem; }
 .cb :is(.cb-link, .cb-live, .cb-find, .cb-rail button, .cb-tree [role=treeitem], .cb-matches button, .cb-links button, .cb-outline button, .cb-next button, .cb-pin, .cb-n, .cb-code, .cb-excerpt, .cb-change-list button, summary, h3):focus-visible, .cb-finder :focus-visible { outline: 2px solid var(--green-deep); outline-offset: -2px; border-radius: 2px; }

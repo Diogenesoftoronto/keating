@@ -1160,6 +1160,33 @@ const definitions = {
     play: [["c", {pathLength: [0, 1]}, {duration: 0.3}]],
     note: "The tick is drawn inside the shield.",
   },
+  cat: {
+    nodes: [
+      {tag: "path", role: "stroke", attributes: {d: "M4 4l4 4h8l4-4v11l-5 5H9l-5-5z"}},
+      {tag: "rect", role: "accentFill", attributes: {x: "8", y: "12", width: "2", height: "2"}, part: "e"},
+      {tag: "rect", role: "accentFill", attributes: {x: "14", y: "12", width: "2", height: "2"}, part: "e"},
+    ],
+    play: [["e", {scaleY: [1, 0.1, 1]}, {duration: 0.3}]],
+    note: "Blinks once.",
+  },
+  knot: {
+    nodes: [
+      {tag: "path", role: "stroke", attributes: {d: "M3 18h6l8-8V7l-3-3h-4L7 7v3l3.5 3.5"}},
+      {tag: "path", role: "accent", attributes: {d: "M13.5 16.5L15 18h6"}, part: "e"},
+    ],
+    play: [["e", {x: [0, 1.5, 0], y: [0, 0.5, 0]}]],
+    note: "The loose end is tugged.",
+  },
+  sprout: {
+    nodes: [
+      {tag: "path", role: "stroke", attributes: {d: "M12 20V8"}},
+      {tag: "path", role: "stroke", attributes: {d: "M6 20h12"}},
+      {tag: "path", role: "stroke", attributes: {d: "M12 10h4l4-4V3h-3l-5 5z"}, part: "l", origin: "0% 100%"},
+      {tag: "path", role: "accent", attributes: {d: "M12 17H9l-5-5V9h3l5 5z"}, part: "l", origin: "100% 100%"},
+    ],
+    play: [["l", {scale: [0.6, 1]}, {stagger: 0.08, duration: 0.3}]],
+    note: "The two leaves open.",
+  },
   kmark: {
     nodes: [
       {tag: "path", role: "stroke", attributes: {d: "M5 4v16"}},
@@ -1183,6 +1210,7 @@ export const GROUPS = [
   ["People and rooms", ["person", "people", "hand", "bot", "react", "camera", "cameraoff", "video", "screen", "headphones", "music", "hangup"]],
   ["Settings and account", ["gear", "tool", "bug", "chip", "server", "keyboard", "key", "card", "signin", "signout", "globe", "sun", "moon", "power"]],
   ["Sharing", ["share", "link", "qr", "print", "scan", "image", "hash"]],
+  ["Forges", ["cat", "knot", "sprout"]],
   ["Status and mark", ["shield", "verified", "alert", "help", "info", "spin", "ring", "signal", "kmark"]],
 ] as const satisfies readonly (readonly [string, readonly GlyphName[]])[];
 
@@ -1305,5 +1333,8 @@ export const LABELS = {
   sun: "light theme",
   moon: "dark theme",
   verified: "checked and safe",
+  cat: "on GitHub",
+  knot: "on Tangled",
+  sprout: "on Radicle",
   kmark: "Keating",
 } satisfies Record<GlyphName, string>;

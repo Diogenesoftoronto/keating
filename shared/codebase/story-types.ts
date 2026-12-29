@@ -8,6 +8,7 @@
  * appear only through their public work on this repository: no e-mail addresses,
  * and nothing that ranks one person against another.
  */
+import type { RepoChangeRequest } from "./source.js";
 import type { Citation, IndexReference } from "./types.js";
 
 export const STORY_SCHEMA_VERSION = 1 as const;
@@ -87,8 +88,8 @@ export interface StoryPerson {
 export const STORY_MOMENT_KINDS = ["beginning", "decision", "release", "rewrite", "incident", "undo"] as const;
 export type StoryMomentKind = typeof STORY_MOMENT_KINDS[number];
 
-/** The commit or pull request to walk through. */
-export type StoryChange = { pull: number } | { commit: string };
+/** The commit, pull request or patch to walk through, named the way its forge does. */
+export type StoryChange = RepoChangeRequest;
 
 /** A turning point: a problem, what was decided about it, and what that did to the code. */
 export interface StoryMoment {

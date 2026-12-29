@@ -1,9 +1,9 @@
 import type { RepoSourceErrorDetail } from "../../../../shared/codebase/index.js";
 import type { IndexerProgress, IndexerReply, IndexerRequest, IndexerResults } from "./indexer.worker";
 
-export type { BuiltCodebase, CodebaseCopy, IndexerProgress, RepoTarget, ReviewedChange } from "./indexer.worker";
+export type { BuiltCodebase, CodebaseCopy, IndexerProgress, ReviewedChange } from "./indexer.worker";
 
-/** A repository could not be opened. `detail` says why when the host did. */
+/** A repository could not be opened. `detail` says why when its forge did. */
 export class CodebaseOpenError extends Error {
 	readonly detail: RepoSourceErrorDetail | undefined;
 	constructor(message: string, detail?: RepoSourceErrorDetail) {
