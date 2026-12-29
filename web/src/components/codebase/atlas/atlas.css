@@ -1,0 +1,172 @@
+/* The map of a repository. It starts in pencil, reading inks it in, and right answers colour it. 1rem is 20.8px here. */
+
+.ca { flex: 1; min-height: 0; display: flex; flex-direction: column; background: var(--paper); }
+.ca-head { flex: none; display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: .1rem 1rem; padding: .34rem .82rem .34rem .48rem; border-bottom: 1px solid var(--line-soft); }
+.ca-trail { display: flex; align-items: center; gap: .24rem; min-width: 0; }
+.ca-trail ol { display: flex; flex-wrap: wrap; align-items: baseline; font: .625rem/1.5 var(--font-code); }
+.ca-trail li + li::before { content: "›"; margin-inline: .34rem; color: var(--k-ink-faint); }
+.ca-trail li { overflow-wrap: anywhere; }
+.ca-head > .k-hint { display: none; }
+.cb .ca-caption { grid-column: 1 / -1; padding-inline-start: .34rem; color: var(--ink-soft); font: .649rem/1.5 var(--k-reading); }
+
+/* ── The window onto it ────────────────────────────────────────────────── */
+.ca-view { position: relative; flex: 1; min-height: 0; overflow: hidden; }
+.ca-scroll { position: absolute; inset: 0; overflow: hidden auto; overscroll-behavior: contain; }
+.ca-view[data-file] > .ca-scroll { overflow: hidden; }
+.ca-file { position: absolute; inset: 0; display: flex; background: var(--paper); }
+.ca-file > .cb-reader { min-width: 0; }
+/* The trail already ends in the file's name. */
+.ca-file .cb-file h2 { display: none; }
+.ca-file .ca-trail { flex: 1; }
+.ca-file .cb-file { padding-inline-start: .48rem; }
+.ca-stage { position: relative; }
+.ca-stage:has(> [data-leaving]) { overflow: clip; }
+.ca-camera { position: absolute; top: 0; left: 0; transform-origin: 0 0; }
+.ca-camera[data-leaving] { pointer-events: none; }
+.ca-level { position: relative; background: radial-gradient(circle, color-mix(in srgb, var(--ink) 15%, transparent) 0 .6px, transparent 1px) 0 0 / 20px 20px; }
+
+/* ── What lies beyond its edges ────────────────────────────────────────── */
+.ca-edge { display: flex; align-items: center; gap: .29rem; height: 1.6rem; padding-inline: .82rem; overflow: auto hidden; overscroll-behavior-x: contain; scrollbar-width: none; white-space: nowrap; color: var(--k-ink-faint); font: .5048rem/1 var(--mono-body); }
+.ca-edge > span:not(.ca-chip) { flex: none; margin-inline-end: .1rem; }
+.ca-edge > .ca-chip + span:not(.ca-chip) { margin-inline-start: .7rem; }
+.ca-chip { flex: none; display: inline-flex; align-items: center; gap: .24rem; height: 1.1058rem; padding: 0 .38rem; border: 1px solid var(--line); border-radius: .5529rem; background: var(--card); color: var(--ink); font: .5288rem/1 var(--font-code); }
+.ca-chip code { font: inherit; }
+.ca-chip small { color: var(--k-ink-faint); font: .4808rem/1 var(--mono-body); }
+.ca-chip > b { display: grid; place-items: center; min-width: .8173rem; height: .8173rem; border: 1.5px solid var(--green-deep); border-radius: 50%; color: var(--green-deep); font: 700 .4808rem/1 var(--mono-body); }
+button.ca-chip { cursor: zoom-in; }
+.ca-chip:is([data-lit], button:hover) { border-color: var(--ink); background: var(--ink); color: var(--paper); }
+.ca-chip:is([data-lit], button:hover) small { color: inherit; }
+
+/* ── Boxes ─────────────────────────────────────────────────────────────── */
+.ca-box { position: absolute; display: block; min-height: 0; padding: 0; border: 1.5px dashed var(--k-ink-faint); border-radius: .24rem; background: var(--card); color: var(--ink); text-align: start; cursor: zoom-in; }
+.ca-box[data-kind=group] { box-shadow: 3px 3px 0 -1.5px var(--card), 3px 3px 0 -.5px var(--k-ink-faint); }
+.ca-box[data-state=started] { border-style: solid; border-color: var(--ink); }
+.ca-box[data-state=checked] { border-style: solid; border-color: var(--green-deep); background: var(--k-wash); }
+.ca-box[data-pointed], button.ca-box:hover { border-color: var(--ink); box-shadow: 3px 3px 0 var(--k-strong-line); }
+.ca-words { position: absolute; top: 8px; bottom: 8px; left: 9px; width: var(--ca-words); display: flex; flex-direction: column; gap: .05rem; overflow: hidden; }
+.ca-name { flex: none; display: flex; align-items: center; gap: .24rem; min-width: 0; min-height: 1.0577rem; }
+.ca-name > b { flex: 1 1 auto; display: flex; min-width: 0; font: 600 .625rem/1.4 var(--font-code); white-space: nowrap; }
+.ca-name > b > span { flex: 0 1 auto; overflow: hidden; text-overflow: ellipsis; direction: rtl; color: var(--k-ink-faint); font-weight: 400; }
+.ca-name > b > strong { flex: 0 1 auto; min-width: 3ch; overflow: hidden; text-overflow: ellipsis; font-weight: inherit; }
+.ca-name > b > span + strong { flex-shrink: .2; }
+[data-wraps] > .ca-words > .ca-name > b { display: block; white-space: normal; overflow-wrap: anywhere; }
+[data-wraps] > .ca-words > .ca-name > b > span { direction: ltr; }
+.ca-name > i { flex: none; display: grid; place-items: center; width: .8654rem; height: .8654rem; border-radius: 50%; background: var(--ink); color: var(--paper); }
+.ca-name > svg { flex: none; color: var(--green-deep); }
+.ca-words em { flex: none; margin-block-start: auto; padding-block-end: .05rem; color: var(--k-ink-faint); font: .4808rem/1 var(--mono-body); }
+.ca-name > em, .ca-says > em { margin-block: auto; padding: 0; }
+.ca-words em b { margin-inline-start: .34rem; color: var(--ink); }
+.ca-says { flex: none; display: -webkit-box; overflow: hidden; overflow-wrap: anywhere; -webkit-box-orient: vertical; -webkit-line-clamp: var(--ca-lines, 3); color: var(--ink-soft); font: .5288rem/1.4 var(--font-ui); }
+.ca-ties { color: var(--ink); }
+.ca-frame { position: absolute; }
+
+/* The picture of what a box holds. */
+.ca-inside { display: block; overflow: visible; }
+.ca-inside path { fill: none; stroke: color-mix(in srgb, var(--k-ink-faint) 60%, transparent); stroke-width: 1; vector-effect: non-scaling-stroke; }
+.ca-inside rect[data-state] { fill: var(--paper); stroke: var(--k-ink-faint); stroke-width: 1; stroke-dasharray: 3 2; vector-effect: non-scaling-stroke; }
+.ca-inside rect[data-state=started] { stroke: var(--ink); stroke-dasharray: none; }
+.ca-inside rect[data-state=checked] { fill: color-mix(in srgb, var(--green) 30%, var(--card)); stroke: var(--green-deep); stroke-dasharray: none; }
+.ca-inside text { fill: var(--ink-soft); font-family: var(--font-code); }
+.ca-inside .ca-symbol { fill: color-mix(in srgb, var(--ink) 7%, transparent); }
+.ca-inside .ca-symbol[data-offered] { fill: color-mix(in srgb, var(--series-1) 15%, transparent); }
+
+/* ── Arrows ────────────────────────────────────────────────────────────── */
+.ca-lines, .ca-route { position: absolute; inset: 0; overflow: visible; pointer-events: none; }
+.ca-line { fill: none; stroke: var(--k-ink-faint); stroke-width: 1.25; }
+.ca-lines g:not([data-shown]) { display: none; }
+.ca-hit { fill: none; stroke: transparent; stroke-width: 13; pointer-events: stroke; cursor: pointer; }
+[data-look=circle] > .ca-line { stroke: var(--amber); }
+[data-look=uses] > .ca-line { stroke: var(--ink); stroke-width: 2; }
+[data-look=used-by] > .ca-line { stroke: var(--ink); stroke-width: 1.6; stroke-dasharray: 5 4; }
+marker[data-look] path { fill: var(--k-ink-faint); }
+marker[data-look=circle] path { fill: var(--amber); }
+marker:is([data-look=uses], [data-look=used-by]) path { fill: var(--ink); }
+.ca-level[data-pointing] :is(g[data-look=rest], g[data-look=circle]) > .ca-line { opacity: .14; }
+.ca-level[data-pointing] .ca-box:not([data-lit]) { opacity: .4; }
+
+/* ── The tour as a line on it ──────────────────────────────────────────── */
+.ca-level[data-mode=route] > .ca-lines { opacity: .3; }
+.ca-route path { fill: none; stroke-linecap: round; stroke-linejoin: round; }
+.ca-casing { stroke: var(--paper); stroke-width: 8; }
+.ca-track { stroke: var(--green-deep); stroke-width: 3.5; }
+.ca-route [data-away] .ca-track { stroke-width: 3; stroke-dasharray: .1 7; }
+.ca-station { position: absolute; z-index: 1; display: grid; place-items: center; width: 1.0096rem; min-height: 0; height: 1.0096rem; padding: 0; border: 2px solid var(--green-deep); border-radius: 50%; background: var(--paper); color: var(--green-deep); font: 700 .5048rem/1 var(--mono-body); cursor: pointer; transform: translate(-50%, -50%); }
+.ca-station[data-read] { background: var(--green-deep); color: var(--card); }
+.ca-station:is(:hover, :focus-visible) { z-index: 2; background: var(--ink); border-color: var(--ink); color: var(--paper); }
+
+/* ── The tutor's pen ───────────────────────────────────────────────────── */
+.ca-start { position: absolute; z-index: 1; display: flex; align-items: flex-end; gap: .1rem; color: var(--green-deep); font: var(--margin-weight) .8654rem/1 var(--font-margin); font-synthesis: none; pointer-events: none; transform: translate(-30%, -112%) rotate(-3deg); }
+.ca-start svg { fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; transform: translateY(35%); }
+
+/* ── Names taken off ───────────────────────────────────────────────────── */
+.ca-box[data-blank] { cursor: default; }
+.ca-box[data-blank=right] { border-style: solid; border-color: var(--green-deep); background: var(--k-wash); }
+.ca-box[data-blank=wrong] { border-color: var(--destructive); }
+.ca-box[data-blank=wrong] .ca-name > svg { color: var(--destructive); }
+.ca-box[data-blank=wrong] .ca-says code { text-decoration: line-through; text-decoration-color: var(--destructive); }
+.ca-box[data-blank] > .ca-words { gap: .19rem; overflow: visible; }
+.ca-select { width: 100%; min-width: 0; height: 1.0577rem; min-height: 0; padding: 0 .19rem; border: 1px solid var(--k-strong-line); border-radius: 2px; background: var(--paper); color: var(--ink); font: .577rem/1 var(--font-code); text-overflow: ellipsis; cursor: pointer; }
+.ca-tray { display: flex; flex-wrap: wrap; gap: .24rem; }
+.ca-tray code { display: block; padding: .1rem .34rem; border: 1px solid var(--line); border-radius: 3px; background: var(--card); font-size: .5529rem; overflow-wrap: anywhere; }
+.ca-tray [data-placed] code { border-style: dashed; background: none; color: var(--k-ink-faint); text-decoration: line-through; }
+
+/* ── Notes ─────────────────────────────────────────────────────────────── */
+.ca-note-head { display: flex; align-items: center; justify-content: space-between; }
+.ca-proofs > h3 { display: grid; justify-items: start; gap: .1rem; font: 600 .673rem/1.4 var(--font-code); }
+.ca-proofs .ca-uses { color: var(--k-ink-faint); font: .5529rem/1.4 var(--font-ui); }
+.ca-proofs .cb-links button { padding-block: .24rem; }
+.ca-proofs .cb-links button > span { font: .5529rem/1.45 var(--font-code); }
+
+/* ── What the marks mean ───────────────────────────────────────────────── */
+.ca-legend { flex: none; display: flex; flex-wrap: wrap; justify-content: space-between; gap: .1rem 1rem; padding: .29rem .82rem; border-top: 1px solid var(--line-soft); color: var(--ink-soft); font: .5048rem/1.4 var(--mono-body); }
+.ca-legend ul { display: flex; flex-wrap: wrap; gap: .1rem .8rem; }
+.ca-legend li { display: flex; align-items: center; gap: .3rem; }
+:is(.ca-legend, .ca-chip) i { flex: none; width: .7212rem; height: .5288rem; border: 1px dashed var(--k-ink-faint); border-radius: 2px; background: var(--card); }
+:is(.ca-legend, .ca-chip) i[data-state=started] { border: 1.5px solid var(--ink); }
+:is(.ca-legend, .ca-chip) i[data-state=checked] { border: 1.5px solid var(--green-deep); background: color-mix(in srgb, var(--green) 30%, var(--card)); }
+.ca-legend svg path { fill: none; stroke: var(--k-ink-faint); stroke-width: 1.25; }
+.ca-legend svg path:last-child { fill: var(--k-ink-faint); stroke: none; }
+.ca-legend svg[data-look=circle] path { stroke: var(--amber); }
+.ca-legend svg[data-look=circle] path:last-child { fill: var(--amber); stroke: none; }
+.ca :is(.ca-box, .ca-chip, .ca-station, .ca-select):focus-visible { outline: 2.5px solid var(--green-deep); outline-offset: 2px; }
+
+/* ── Movement ──────────────────────────────────────────────────────────── */
+@media (prefers-reduced-motion: no-preference) {
+  :root:not([data-reduce-motion=true]) .ca-box { transition: opacity .14s ease; }
+  :root:not([data-reduce-motion=true]) .ca-line { transition: opacity .14s ease; }
+  :root:not([data-reduce-motion=true]) .ca-route g:not([data-away]) .ca-track { stroke-dasharray: 1; animation: ca-draw .42s cubic-bezier(.3, 0, .2, 1) calc(var(--ca-order) * .11s) both; }
+  :root:not([data-reduce-motion=true]) .ca-file[data-arriving] { animation: ca-arrive .3s ease-out .16s both; }
+}
+@keyframes ca-draw { from { stroke-dashoffset: 1; } to { stroke-dashoffset: 0; } }
+@keyframes ca-arrive { from { opacity: 0; } }
+
+/* ── Phones: the page scrolls past the map to its note ─────────────────── */
+@media (max-width: 760px) {
+  .cb-panes[data-view=map] { display: block; overflow: auto; }
+  .cb-panes[data-view=map] > .cb-main { display: block; overflow: visible; }
+  .cb-panes[data-view=map] > .cb-margin { overflow: visible; }
+  .ca { display: block; }
+  .ca-head { grid-template-columns: minmax(0, 1fr); gap: .29rem; padding-inline: .34rem .6rem; }
+  .ca-head > .k-seg { justify-self: start; max-width: 100%; overflow: auto; }
+  .ca-view { overflow: hidden; }
+  .ca-scroll { position: static; overflow: visible; }
+  .ca-view[data-file] > .ca-scroll { position: absolute; }
+  .ca-file { position: relative; height: 62dvh; }
+  .ca-edge { padding-inline: .6rem; }
+}
+@media (pointer: coarse) {
+  .ca-chip { height: 1.3462rem; border-radius: .6731rem; }
+  .ca-station { width: 1.1539rem; height: 1.1539rem; }
+}
+
+/* ── Learner settings ──────────────────────────────────────────────────── */
+html[data-dyslexia-font=true] .cb .ca-caption { font-family: "Atkinson Hyperlegible", sans-serif; }
+html[data-high-contrast=true] .ca { --k-ink-faint: var(--ink); --ink-soft: var(--ink); }
+html[data-high-contrast=true] .ca-level[data-pointing] .ca-box:not([data-lit]) { opacity: 1; border-style: dotted; }
+@media (forced-colors: active) {
+  .ca-line, .ca-track, .ca-inside path, .ca-inside rect, .ca-start svg, .ca-legend svg path { stroke: CanvasText !important; }
+  .ca-inside text, marker[data-look] path { fill: CanvasText !important; }
+  .ca-box[data-state=checked] { border-width: 3px; }
+  .ca-station[data-read], .ca-chip[data-lit] { background: Highlight; color: HighlightText; forced-color-adjust: none; }
+}
+@media print { .ca-legend, .ca-edge { break-inside: avoid; } }

@@ -4,6 +4,7 @@ import { join } from "node:path";
 import { buildLessonPlan } from "./lesson-plan.js";
 import { mapsDir } from "./paths.js";
 import { TeacherPolicy } from "./types.js";
+import { slugIdStem } from "../../shared/pedagogy/topic-slug.js";
 import { slugify } from "./util.js";
 
 function mermaidLabel(text: string): string {
@@ -12,7 +13,7 @@ function mermaidLabel(text: string): string {
 
 export function lessonPlanToMermaid(topicName: string, policy: TeacherPolicy): string {
   const plan = buildLessonPlan(topicName, policy);
-  const topicId = slugify(plan.topic.title);
+  const topicId = slugIdStem(slugify(plan.topic.title));
   const lines = [
     "graph TD",
     "  classDef phase fill:#12263f,stroke:#8db5ff,color:#f8f5ec,stroke-width:1px;",

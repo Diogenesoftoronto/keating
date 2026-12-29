@@ -7,14 +7,15 @@ import {
   sessions,
 } from "../hooks/keating-storage";
 import type { SessionData, SessionMetadata } from "../types/session";
-import type {
-  Animation,
-  BenchmarkResult,
-  EvolutionResult,
-  LessonMap,
-  LessonPlan,
-  PromptEvolutionResult,
-  Verification,
+import {
+  benchmarkScoreText,
+  type Animation,
+  type BenchmarkResult,
+  type EvolutionResult,
+  type LessonMap,
+  type LessonPlan,
+  type PromptEvolutionResult,
+  type Verification,
 } from "../keating/storage";
 import type { Quiz } from "../keating/core";
 import type {
@@ -364,7 +365,7 @@ export function artifactSourcesFromSavedWork(
         kind: "benchmark",
         format: "markdown",
         title: titled(benchmark.topic, "benchmark"),
-        description: `Saved teaching benchmark · score ${benchmark.score.toFixed(1)}.`,
+        description: `Saved teaching benchmark · score ${benchmarkScoreText(benchmark.score, 1)}.`,
         content: benchmark.trace
           ? `${benchmark.report}\n\n## Trace\n\n\`\`\`text\n${benchmark.trace}\n\`\`\``
           : benchmark.report,

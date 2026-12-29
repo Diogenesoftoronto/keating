@@ -1,5 +1,6 @@
 import type { AgentTool } from "@earendil-works/pi-agent-core";
 import { verdictCredit } from "@keating/learner-contracts";
+import { answeredCards } from "../quiz-evidence";
 import type { KeatingStorage } from "../storage";
 import { submittedGradeCommitted, submittedGradeTarget } from "../judgement/submitted-grade-execution";
 import {
@@ -39,11 +40,17 @@ export function createOutcomeCollector(
 		const modelBySessionId = new Map(
 			samples.filter((sample) => sample.id).map((sample) => [sample.id, benchModelLabel(sample.model)]),
 		);
-		const quizRecords = await storage.getQuizResults().catch(() => []);
+		const [quizRecords, questionChecks] = await Promise.all([
+			storage.getQuizResults().catch(() => []),
+			storage.getQuestionChecks().catch(() => []),
+		]);
+		// Remarks are read from the chats when those are at hand; their saved copies would count them twice.
+		const reactions = learnerState.feedbackHistory.filter((entry) => entry.source !== "turn-analysis"
+			|| (entry.sessionId ? !modelBySessionId.has(entry.sessionId) : samples.length === 0));
 		return [
-			...extractBrowserOutcomes(learnerState.feedbackHistory, learnerState.topicsExplored),
+			...extractBrowserOutcomes(reactions, learnerState.topicsExplored),
 			...extractSessionTurnOutcomes(samples),
-			...quizRecordsToOutcomes(quizRecords, modelBySessionId),
+			...quizRecordsToOutcomes([...quizRecords, ...answeredCards(questionChecks)], modelBySessionId),
 		];
 	};
 }
@@ -68,14 +75,15 @@ export function createAssessmentTools(storage: KeatingStorage, collectRealOutcom
 					? `${benchmarkToMarkdown(result).trimEnd()}\n\n${perModelReport}\n`
 					: benchmarkToMarkdown(result);
 
+				const score = result.topicBenchmarks.some((entry) => entry.evidence?.score.value != null) ? result.overallScore : null;
 				const saved = await storage.saveBenchmark(
-					result.overallScore,
+					score,
 					report,
 					topic,
 					JSON.stringify({ ...result.trace, perModel }, null, 2)
 				);
 
-				return `[artifact://benchmark/${saved.id}]\n\n**Overall Score:** ${result.overallScore.toFixed(2)}/100\n\n${report}`;
+				return `[artifact://benchmark/${saved.id}]\n\n**Overall Score:** ${score === null ? "unknown" : `${score.toFixed(2)}/100`}\n\n${report}`;
 			}
 		),
 

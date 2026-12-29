@@ -41,6 +41,18 @@ function session(id: string, title: string) {
 }
 
 describe("learner progress projection", () => {
+  test("a topic saved as a slug by a quiz and by name in a check is one row", () => {
+    const { topics } = buildLearnerProgress(baseData({
+      quizResults: [{ id: "quiz-1", topic: "bayes-rule", createdAt: T0, score: 1, totalQuestions: 4, answers: {} }],
+      questionChecks: [
+        { id: "check-1", topic: "Bayes' Rule", question: "What is a prior?", answer: "Belief before the evidence", grading: "auto", score: 1, createdAt: T1 },
+        { id: "check-2", topic: "微积分", question: "什么是导数?", answer: "瞬时变化率", grading: "auto", score: 1, createdAt: T1 },
+        { id: "check-3", topic: "物理学", question: "什么是力?", answer: "质量乘以加速度", grading: "auto", score: 0, createdAt: T1 },
+      ],
+    }), NOW);
+    expect(topics.map(({ topic, evidenceCount }) => [topic, evidenceCount]).sort()).toEqual([["Bayes' Rule", 2], ["微积分", 1], ["物理学", 1]]);
+  });
+
   test("activity, a lesson title, feedback, and learner-recorded context never fabricate mastery", () => {
     const data = baseData({
       sessions: [session("session-title", "Title that must not become a score")],

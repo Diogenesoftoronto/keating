@@ -134,6 +134,6 @@ ${colours}
 .cap{display:flex;align-items:flex-end;justify-content:center;padding-bottom:38px;pointer-events:none}
 .cap p{padding:12px 28px 15px;font-size:${CAPTION_SIZE}px;line-height:50px;font-weight:500;text-align:center;white-space:pre;color:var(--cap-ink);background:var(--cap-back);box-shadow:7px 7px 0 var(--cap-shade)}
 .cap span{display:block}
-[data-captions="off"] .cap{display:none}
+[data-captions="off"] .cap,[data-hosted] .progress{display:none}
 `;
 }

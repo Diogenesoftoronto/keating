@@ -12,9 +12,11 @@
 //
 // The parent controller counterpart lives in HyperframesPlayer.tsx. The two
 // sides communicate via window.postMessage using these message shapes:
-//   command (parent -> iframe): { type: "keating-hyperframes-command", action, progress? }
-//   state   (iframe -> parent): { type: "keating-hyperframes-state", progress, playing, hasTimeline }
+//   command (parent -> iframe): { type: "keating-hyperframes-command", action, progress?, resume?, id? }
+//   state   (iframe -> parent): { type: "keating-hyperframes-state", progress, playing, hasTimeline, seekable, answers? }
 //   error   (iframe -> parent): { type: "keating-hyperframes-error", message, source? }
+// A seek pauses unless `resume` is set. The state posted for a command with an `id`
+// carries it as `answers`, so the parent can tell it from one sent before the command.
 
 export const HYPERFRAMES_BRIDGE_SCRIPT = String.raw`
 (function () {
@@ -171,7 +173,7 @@ export const HYPERFRAMES_BRIDGE_SCRIPT = String.raw`
       || value.action === "request-state";
   }
 
-  function postState(win) {
+  function postState(win, id) {
     var current = targets(win);
     var nativeState = nativeProgress(current.animations);
     var timelineDuration = current.timeline ? duration(current.timeline) : 0;
@@ -182,6 +184,7 @@ export const HYPERFRAMES_BRIDGE_SCRIPT = String.raw`
       hasTimeline: current.available,
       seekable: Boolean(timelineDuration) || nativeState.seekable,
     };
+    if (id !== undefined) state.answers = id;
     win.parent.postMessage(state, "*");
   }
 
@@ -211,13 +214,15 @@ export const HYPERFRAMES_BRIDGE_SCRIPT = String.raw`
       var progress = Math.max(0, Math.min(1, message.progress));
       var total = tl ? duration(tl) : 0;
       if (tl && total) tl.pause(progress * total);
+      if (tl && message.resume) tl.play();
       animations.forEach(function (animation) {
         var animationTotal = animationDuration(animation);
         if (animationTotal) animation.currentTime = progress * animationTotal;
-        animation.pause();
+        if (message.resume) animation.play();
+        else animation.pause();
       });
     }
-    postState(win);
+    postState(win, message.id);
   }
 
   function installHyperframesBridge(win) {

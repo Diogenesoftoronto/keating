@@ -1,5 +1,5 @@
 import type { AgentTool } from "@earendil-works/pi-agent-core";
-import { DEFAULT_BROWSER_POLICY, type KeatingStorage, type Policy } from "../storage";
+import { benchmarkScoreText, DEFAULT_BROWSER_POLICY, type KeatingStorage, type Policy } from "../storage";
 import {
 	runBenchmarkSuite,
 	benchmarkToMarkdown,
@@ -147,7 +147,7 @@ export function createImprovementTools(
 				if (type === "all" || type === "benchmark") {
 					lines.push("## Benchmarks");
 					for (const b of benchmarks.slice(0, 10)) {
-						lines.push(`- ${b.topic || "general"}: ${b.score.toFixed(2)} (${new Date(b.createdAt).toLocaleDateString()})`);
+						lines.push(`- ${b.topic || "general"}: ${benchmarkScoreText(b.score, 2)} (${new Date(b.createdAt).toLocaleDateString()})`);
 					}
 					lines.push("");
 				}

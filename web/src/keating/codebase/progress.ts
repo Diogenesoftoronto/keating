@@ -106,9 +106,17 @@ export interface ModuleProgress {
 /** Right answers a module needs before it reads as checked, when it has that many questions. */
 const CHECKED_ANSWERS = 3;
 
+export const emptyRecord = (): ModuleProgress => ({ state: "untouched", stops: 0, stopsRead: 0, questions: 0, answered: 0, right: 0, due: 0 });
+
+/** What a count of stops and answers amounts to: the same rule for a module and for a box on the map. */
+export function stateOf(entry: ModuleProgress): ModuleState {
+	if (!entry.stopsRead && !entry.answered) return "untouched";
+	const needed = Math.min(CHECKED_ANSWERS, entry.questions);
+	return needed > 0 && entry.stopsRead === entry.stops && entry.right >= needed && entry.right === entry.answered && !entry.due ? "checked" : "started";
+}
+
 export function moduleProgress(index: CodebaseIndex, tour: CodebaseTour, bank: QuestionBank, progress: CodebaseProgress, now: number): Map<string, ModuleProgress> {
-	const result = new Map<string, ModuleProgress>(index.modules.map((module) =>
-		[module.path, { state: "untouched", stops: 0, stopsRead: 0, questions: 0, answered: 0, right: 0, due: 0 }]));
+	const result = new Map<string, ModuleProgress>(index.modules.map((module) => [module.path, emptyRecord()]));
 	for (const stop of tour.stops) {
 		const entry = result.get(stop.module);
 		if (!entry) continue;
@@ -125,12 +133,7 @@ export function moduleProgress(index: CodebaseIndex, tour: CodebaseTour, bank: Q
 		if (record.right) entry.right += 1;
 		if (isDue(record, now)) entry.due += 1;
 	}
-	for (const entry of result.values()) {
-		if (!entry.stopsRead && !entry.answered) continue;
-		const needed = Math.min(CHECKED_ANSWERS, entry.questions);
-		entry.state = needed > 0 && entry.stopsRead === entry.stops && entry.right >= needed && entry.right === entry.answered && !entry.due
-			? "checked" : "started";
-	}
+	for (const entry of result.values()) entry.state = stateOf(entry);
 	return result;
 }
 

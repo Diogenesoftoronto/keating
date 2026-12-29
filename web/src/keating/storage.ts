@@ -6,8 +6,11 @@ import type { SubmittedGradeTarget } from "./judgement/submitted-grade-execution
 
 import { collectCommittedQuizPerformance } from "./judgement/quiz-performance";
 import { advanceGoalStep, type GoalStepStatus, type LearnerGoal } from "./goals";
+import { studyPriorityKey, topicLabels } from "../../../shared/pedagogy/topic-slug";
 import { inferBrowserLearnerTurnSignal, type QuizQuestionGrade } from "./core";
 import { deriveLearnerProfile, type LearnerTopicProfile } from "./learner-profile";
+import { learnerWords } from "./learner-words";
+import { quizEvidenceScore } from "./quiz-evidence";
 import type { Flashcard, FlashcardDeck, FlashcardSrsState, SrsRating } from "./flashcard-types";
 import { applyReview, initialSrsState, type ReviewOutcome } from "./srs";
 import { isPresentationTwin, withoutPresentationTwins } from "./openui/presentation-twins";
@@ -43,6 +46,7 @@ import {
 	verdictCredit,
 } from "@keating/learner-contracts";
 export type { Flashcard, FlashcardDeck, FlashcardSrsState } from "./flashcard-types";
+export { quizEvidenceScore } from "./quiz-evidence";
 
 const DB_NAME = "keating-db";
 const DB_VERSION = 10;
@@ -157,10 +161,15 @@ export interface BenchmarkResult {
 	id: string;
 	topic?: string;
 	createdAt: number;
-	score: number;
+	/** Null when no learner evidence was available to score. */
+	score: number | null;
 	trace?: string;
 	report: string;
 	sessionId?: string;
+}
+
+export function benchmarkScoreText(score: number | null, digits: number): string {
+	return score === null ? "unknown" : score.toFixed(digits);
 }
 
 export interface EvolutionResult {
@@ -255,7 +264,7 @@ export function normalizeStudyPriorities(value: unknown): StudyPriorityRecord[] 
 			priority: candidate.priority as StudyPriority,
 			updatedAt: candidate.updatedAt,
 		};
-		const key = `${normalized.targetType}:${normalized.targetId}`;
+		const key = studyPriorityKey(normalized);
 		const current = byTarget.get(key);
 		if (!current || normalized.updatedAt >= current.updatedAt) byTarget.set(key, normalized);
 	}
@@ -332,20 +341,6 @@ export interface QuizResultDetails {
 	timedOutQuestionIds?: string[];
 	examTimedOut?: boolean;
 	pendingGradeQuestionIds?: string[];
-}
-
-/** Convert persisted answer evidence into a normalized 0..1 learner signal. */
-export function quizEvidenceScore(result: QuizResultRecord): number {
-	const grades = (result.openEndedGrades ?? []).filter(grade => !Object.prototype.hasOwnProperty.call(result.mathVerification ?? {}, grade.questionId));
-	const openEndedPoints = grades.reduce((sum, grade) =>
-		sum + verdictCredit(grade.verdict), 0);
-	const totalQuestions = result.totalQuestions + grades.length;
-	const objectivePoints = typeof result.partialCreditPoints === "number"
-		? result.partialCreditPoints
-		: result.score;
-	return totalQuestions > 0
-		? Math.max(0, Math.min(1, (objectivePoints + openEndedPoints) / totalQuestions))
-		: 0;
 }
 
 export interface PromptEvolutionResult {
@@ -954,16 +949,12 @@ export class KeatingStorage {
 				createdAt: entry.createdAt,
 				weight: entry.source === "explicit" ? 0.25 : 0.1,
 				note: entry.evidence,
+				confused: entry.source === "turn-analysis" ? undefined : entry.signal === "confused",
 			})),
-			...quizResults
-				.filter((result) => result.totalQuestions > 0 || (result.openEndedGrades?.length ?? 0) > 0)
-				.map((result) => ({
-				topic: result.topic,
-				kind: "quiz" as const,
-				score: quizEvidenceScore(result),
-				createdAt: result.createdAt,
-				weight: 1.2,
-				})),
+			...quizResults.flatMap((result) => {
+				const score = quizEvidenceScore(result);
+				return score === undefined ? [] : [{ topic: result.topic, kind: "quiz" as const, score, createdAt: result.createdAt, weight: 1.2 }];
+			}),
 			...questionChecks.filter((check): check is QuestionCheckRecord & { score: number } => typeof check.score === "number").map((check) => ({
 				topic: check.topic,
 				kind: "diagnostic" as const,
@@ -986,11 +977,11 @@ export class KeatingStorage {
 			return {
 				...state,
 				feedbackHistory,
-				topicsExplored: [...new Set([
+				topicsExplored: [...topicLabels([
 					...state.topicsExplored,
 					...feedbackHistory.map((entry) => entry.topic).filter(Boolean),
 					...profile.topics.map((topic) => topic.topic),
-				])],
+				]).values()],
 				topicProfiles: profile.topics,
 				strengths: profile.strengths,
 				weaknesses: profile.weaknesses,
@@ -1602,7 +1593,7 @@ export class KeatingStorage {
 	}
 
 	// Benchmarks
-	async saveBenchmark(score: number, report: string, topic?: string, trace?: string): Promise<BenchmarkResult> {
+	async saveBenchmark(score: number | null, report: string, topic?: string, trace?: string): Promise<BenchmarkResult> {
 		const benchmark: BenchmarkResult = {
 			id: this.generateId(),
 			topic,
@@ -1814,27 +1805,52 @@ export class KeatingStorage {
 		return entry;
 	}
 
-	async recordLearnerTurnFeedback(messages: Array<{ role?: unknown; content?: unknown }>): Promise<number> {
-		const state = await this.getLearnerState();
-		const fallbackTopic = state.topicsExplored.at(-1) ?? state.feedbackHistory.at(-1)?.topic ?? "general";
+	/** What a chat was about by a given time: the last topic planned, mapped, answered or reviewed in it. */
+	async chatTopic(sessionId: string, by = Infinity): Promise<string | undefined> {
+		const stores = [STORES.LESSON_PLANS, STORES.LESSON_MAPS, STORES.DECKS, STORES.QUIZ_RESULTS, STORES.QUESTION_CHECKS, STORES.CARD_REVIEWS];
+		const work = await Promise.all(stores.map((store) => this.getAll<{ topic?: string; createdAt: number; sessionId?: string }>(store)));
+		return work.flat()
+			.filter((entry) => entry.sessionId === sessionId && entry.createdAt <= by && entry.topic?.trim() && entry.topic !== "general")
+			.sort((a, b) => a.createdAt - b.createdAt).at(-1)?.topic;
+	}
+
+	/**
+	 * Reads the learner's remarks in one chat ("I'm lost") as reactions to what it was teaching.
+	 * `title` is the chat's title once the learner or the model chose one. A remark waits while
+	 * the chat has no topic: every save of the chat reads all of its messages again.
+	 */
+	async recordLearnerTurnFeedback(
+		messages: ReadonlyArray<{ role?: unknown; content?: unknown; timestamp?: unknown }>,
+		chat: { sessionId?: string; title?: string } = {},
+	): Promise<number> {
+		const sessionId = chat.sessionId ?? this.currentSessionId ?? undefined;
+		const known = (await this.getFeedback()).filter((entry) => entry.source === "turn-analysis");
 		let count = 0;
 
 		for (const message of messages) {
-			const role = message.role;
-			if (role !== "user" && role !== "user-with-attachments") continue;
-			const text = browserMessageText(message);
-			const inferred = inferBrowserLearnerTurnSignal(text, fallbackTopic);
-			if (!inferred || inferred.topic === "general") continue;
-			if (state.feedbackHistory.some((entry) => entry.source === "turn-analysis" && entry.evidence === inferred.evidence)) continue;
+			if (message.role !== "user" && message.role !== "user-with-attachments") continue;
+			const inferred = inferBrowserLearnerTurnSignal(learnerWords(message));
+			if (!inferred) continue;
+			const saidAt = typeof message.timestamp === "number" && Number.isFinite(message.timestamp) ? message.timestamp : undefined;
+			if (known.some((entry) => entry.evidence === inferred.evidence && (entry.sessionId
+				? entry.createdAt === saidAt || (saidAt === undefined && entry.sessionId === sessionId)
+				// Earlier versions kept neither the chat nor the time of a remark, only when it was saved.
+				: saidAt === undefined || saidAt <= entry.createdAt))) continue;
+			const worked = sessionId ? await this.chatTopic(sessionId, saidAt) : undefined;
+			const topic = worked ?? chat.title?.trim();
+			if (!topic) continue;
 			const entry: FeedbackEntry = {
 				id: this.generateId(),
-				topic: inferred.topic,
+				topic,
 				signal: inferred.signal,
-				createdAt: Date.now(),
+				createdAt: saidAt ?? Date.now(),
 				source: "turn-analysis",
 				evidence: inferred.evidence,
+				sessionId,
+				topicSource: worked ? "turn-analysis" : "session-title",
 			};
 			await this.put(STORES.FEEDBACK, entry);
+			known.push(entry);
 			count += 1;
 		}
 
@@ -1857,8 +1873,7 @@ export class KeatingStorage {
 
 	async setStudyPriority(input: Omit<StudyPriorityRecord, "updatedAt">): Promise<LearnerState> {
 		return this.updateLearnerState((state) => {
-			state.studyPriorities = state.studyPriorities.filter((record) =>
-				record.targetId !== input.targetId || record.targetType !== input.targetType);
+			state.studyPriorities = state.studyPriorities.filter((record) => studyPriorityKey(record) !== studyPriorityKey(input));
 			state.studyPriorities.push({ ...input, updatedAt: Date.now() });
 		});
 	}
@@ -2310,7 +2325,7 @@ export class KeatingStorage {
 			...decks.map((d) => ({ id: d.id, label: `Deck: ${d.title} (${d.cards.length} cards)`, type: "deck", createdAt: d.updatedAt })),
 			...benchmarks.map((b) => ({
 				id: b.id,
-				label: `Benchmark: ${b.topic || "general"} (${b.score.toFixed(2)})`,
+				label: `Benchmark: ${b.topic || "general"} (${benchmarkScoreText(b.score, 2)})`,
 				type: "benchmark",
 				createdAt: b.createdAt,
 			})),
@@ -2334,25 +2349,6 @@ export class KeatingStorage {
 			})),
 		].sort((a, b) => b.createdAt - a.createdAt);
 	}
-}
-
-function browserMessageText(message: { content?: unknown }): string {
-	const content = message.content;
-	if (typeof content === "string") return content.trim();
-	if (Array.isArray(content)) {
-		return content
-			.map((item) => {
-				if (typeof item === "string") return item;
-				if (item && typeof item === "object" && typeof (item as { text?: unknown }).text === "string") {
-					return (item as { text: string }).text;
-				}
-				return "";
-			})
-			.filter(Boolean)
-			.join(" ")
-			.trim();
-	}
-	return "";
 }
 
 // Default policy for browser

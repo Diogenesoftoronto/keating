@@ -1,5 +1,5 @@
 import type { AgentTool } from "@earendil-works/pi-agent-core";
-import { searchCodebase, type CodebaseIndex, type CodebaseTour, type QuestionBank, type QuestionKind } from "../../../../shared/codebase/index.js";
+import { searchCodebase, type AtlasNode, type CodebaseIndex, type CodebaseTour, type QuestionBank, type QuestionKind } from "../../../../shared/codebase/index.js";
 import { createTool } from "../browser-tools/shared";
 import type { CodebaseView } from "./address";
 import type { ReviewedChange } from "./indexer";
@@ -24,6 +24,8 @@ export interface TutorSight {
 	stopId?: string;
 	/** Lines in the code pane. */
 	shown?: { path: string } & Partial<Omit<CodeLocation, "path">>;
+	/** The part of the map in view, when it is not a single file. */
+	part?: Pick<AtlasNode, "kind" | "name" | "path" | "purpose">;
 	/** Lines the learner picked out. */
 	picked?: CodeLocation;
 	/** A question they are working on and have not answered. */
@@ -141,6 +143,7 @@ export function tutorTools(host: TutorHost): AgentTool[] {
 				`They are on the ${sight.view} view.`,
 				sight.picked && `They selected ${at(sight.picked)}.`,
 				sight.shown && `The code pane shows ${at(sight.shown)}.`,
+				sight.part && (sight.part.kind === "repository" ? "The map shows the whole repository." : `The map shows the ${sight.part.kind} ${sight.part.kind === "group" ? `${sight.part.name} in ${sight.part.path || "the top folder"}` : sight.part.path}${sight.part.purpose ? `: ${sight.part.purpose}` : "."}`),
 				stop && `Tour stop ${host.tour.stops.indexOf(stop) + 1}: ${stop.title} [${at(stop)}]. The tour's note says: ${stop.why}`,
 				sight.question && `They are answering this practice question and have not checked it yet, so help without giving the answer: ${sight.question}`,
 			].filter(Boolean).join("\n");

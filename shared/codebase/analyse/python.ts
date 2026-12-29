@@ -124,7 +124,7 @@ export function analysePython(source: SourceText): FileFacts {
     }
     if (/^(?:if|elif|else|for|while|try|except|finally|with|match|case|async\s+(?:for|with))\b/.test(code_)) {
       if (!mainLine && line.indent === 0 && /^if\s+__name__\s*==/.test(code_)) mainLine = lineOf(line.start);
-      stack.push({ indent: line.indent, kind: "other", name: "" });
+      stack.push({ indent: line.indent, kind: "other", name: /^if\s+(?:\w+\.)?TYPE_CHECKING\s*:/.test(code_) ? "TYPE_CHECKING" : "" });
       // `try: import x` on one line still imports.
       if (!/:\s*(?:import|from)\s/.test(code_)) continue;
     }
@@ -135,12 +135,14 @@ export function analysePython(source: SourceText): FileFacts {
         return match ? [{ name: match[1]!, local: match[2] ?? match[1]! }] : [];
       });
       const at = lineOf(line.start);
+      const when = stack.some((block) => block.kind === "other" && block.name === "TYPE_CHECKING") ? { typeOnly: true as const }
+        : stack.some((block) => block.kind === "def") ? { deferred: true as const } : {};
       if (importing[1] !== undefined) {
         for (const { name, local } of names(importing[1])) {
-          imports.push({ specifier: name, line: at, names: [{ name: "*", local: local === name ? name.split(".")[0]! : local }], form: "module" });
+          imports.push({ specifier: name, line: at, names: [{ name: "*", local: local === name ? name.split(".")[0]! : local }], ...when, form: "module" });
         }
       } else {
-        imports.push({ specifier: importing[2]!, line: at, names: names(importing[3]!), ...(isPackage && line.indent === 0 ? { reexport: true as const } : {}), form: "module" });
+        imports.push({ specifier: importing[2]!, line: at, names: names(importing[3]!), ...(isPackage && line.indent === 0 ? { reexport: true as const } : {}), ...when, form: "module" });
       }
       continue;
     }

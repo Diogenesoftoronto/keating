@@ -7,13 +7,15 @@ const EXTENSIONS: Readonly<Record<string, string>> = {
 };
 const ACRONYMS = new Set(["api", "url", "uri", "http", "https", "html", "css", "pdf", "cli", "sql", "ui", "ux", "id", "ip", "cdn", "sdk", "jwt", "csv", "xml", "rss", "ts", "js", "tls", "ssh", "dns", "cpu", "gpu", "ai", "db", "io"]);
 const SYMBOLS: Readonly<Record<string, string>> = { "→": "to", "->": "to", "=>": "to", "===": "equals", "==": "equals", "=": "equals", "!==": "is not", "!=": "is not", "&&": "and", "||": "or", "&": "and", "+": "plus", "%": "percent" };
+const PER: Readonly<Record<string, string>> = { s: "second", sec: "second", min: "minute", h: "hour" };
 const ORDINARY = /^(?:e\.g|i\.e|etc|vs|a\.m|p\.m|u\.s|[\d.,:%]+(?:st|nd|rd|th|x|s|ms|kb|mb|gb|am|pm)?)$/i;
 
 /** Splits an identifier at its underscores, hyphens and capitals. */
 function spokenName(name: string): string {
   const parts = name.split(/[_-]+|(?<=[a-z\d])(?=[A-Z])|(?<=[A-Z])(?=[A-Z][a-z])/).filter(Boolean);
+  const [only = name] = parts;
   // One ordinary word, or an acronym that is already in capitals, is said as it is written.
-  if (parts.length === 1 && !(name === name.toUpperCase() && name.length > 4)) return ACRONYMS.has(name.toLowerCase()) ? spelled(name) : name;
+  if (parts.length < 2 && !(only === only.toUpperCase() && only.length > 4)) return ACRONYMS.has(only.toLowerCase()) ? spelled(only) : only;
   return parts.map((part) => ACRONYMS.has(part.toLowerCase()) ? spelled(part) : part.toLowerCase()).join(" ");
 }
 
@@ -23,10 +25,11 @@ function spokenCode(core: string): string {
   const flag = /^(--?)(?=[A-Za-z])/.exec(core)?.[1];
   const body = flag ? core.slice(flag.length) : core;
   const said: string[] = flag ? [flag === "--" ? "dash dash" : "dash"] : [];
-  const pieces = body.match(/\.{2,}|[./]|[^\s./()[\]{}<>"'`,;=]+/g) ?? [];
+  const pieces = body.match(/\.{2,}|[./~]|[^\s./~()[\]{}<>"'`,;=?&|:]+/g) ?? [];
   pieces.forEach((piece, index) => {
     if (/^\.{2,}$/.test(piece)) return;
-    if (piece === "/") {
+    if (piece === "~") said.push("home");
+    else if (piece === "/") {
       if (index < pieces.length - 1 || pieces.length === 1) said.push("slash");
     } else if (piece === ".") {
       if (index < pieces.length - 1) said.push("dot");
@@ -43,11 +46,12 @@ function spokenWord(word: string): string {
   if (Object.hasOwn(SYMBOLS, bare)) return SYMBOLS[bare]!;
   const [, before = "", core = "", after = ""] = /^(["'“‘(]*)(.*?)([.,;:!?…"'”’)]*)$/su.exec(bare) ?? [];
   if (!core) return bare;
-  const isCode = !ORDINARY.test(core) && (/^--?[A-Za-z]|[_/\\()[\]{}<>#$@=]|[a-z\d][A-Z]|[\p{L}\d]\.[\p{L}\d]/u.test(core) || word.includes("`"));
+  const [, unit, span = ""] = /^(\d*[A-Za-z]+)\/([a-z]+)$/.exec(core) ?? [];
+  if (unit && Object.hasOwn(PER, span)) return `${before}${unit} per ${PER[span]}${after}`;
+  const isCode = !ORDINARY.test(core) && (/^--?[A-Za-z]|^\.[A-Za-z]|[_/\\()[\]{}<>#$@=~]|::|[a-z\d][A-Z]|[\p{L}\d]\.[\p{L}\d]/u.test(core) || word.includes("`"));
   if (!isCode) return bare;
-  // The closing bracket of a call belongs to the name, not to the sentence.
-  const said = spokenCode(core);
-  return `${before.replace(/\($/, "")}${said}${after.replace(/^\)+/, "")}`;
+  // What closes a call belongs to the name, not to the sentence.
+  return `${before.replace(/\($/, "")}${spokenCode(core)}${after.replace(core.includes("(") ? /^["'”’)]+/ : /^\)+/, "")}`;
 }
 
 /** The narration with its code names spelled out: `--root` becomes "dash dash root". */

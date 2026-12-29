@@ -134,6 +134,7 @@ import { Spinner } from "./Spinner";
 import { ImageGenerationRetryButton } from "./ImageGenerationRetryButton";
 import { SceneRenderer } from "./SceneRenderer";
 import { AnimatedScene, parseAnimationPayload } from "./AnimatedScene";
+import { CodeExplainerCard } from "./code-explainer/CodeExplainerCard";
 import { TutorInteractivePage } from "./interactive/TutorInteractivePage";
 import { QuestionRenderer, normalizeQuestionForm } from "./QuestionRenderer";
 import type { QuestionFormData } from "./QuestionRenderer";
@@ -1388,6 +1389,13 @@ function renderInteractiveSegment(
       const parsed = parseAnimationPayload(payloadStr);
       if (!parsed) return null;
       return <AnimatedScene key={key} payload={parsed} />;
+    } catch {
+      return null;
+    }
+  }
+  if (seg.type === "code-explainer") {
+    try {
+      return <CodeExplainerCard key={key} source={JSON.parse(seg.json) as string} />;
     } catch {
       return null;
     }

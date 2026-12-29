@@ -4,6 +4,12 @@
  * the web app build the same document. The full guide is `docs/code-explainers.md`.
  */
 export { explainerCaptions, explainerVtt, type ExplainerCaption } from "./captions.js";
+export { chapterAt, explainerChapters, type ExplainerChapter } from "./chapters.js";
+export { changeOutline, tourOutline, type ChangeOutlineOptions, type OutlineWithFiles, type TourOutlineOptions } from "./codebase.js";
 export { compileExplainer, EXPLAINER_CAPTIONS_MESSAGE, EXPLAINER_COMPOSITION, type CompileExplainerOptions } from "./compile.js";
-export { estimateNarration, planSteps, planTiming, timingMatches, TIMING_DEFAULTS, type ExplainerSceneTiming, type ExplainerTimedWord, type ExplainerTiming, type MeasuredNarration, type TimingOptions } from "./timing.js";
+export { readExplainerInput, type ExplainerInput } from "./input.js";
+export { writeNarration, type CompleteNarration, type NarrationRequest, type WriteNarrationOptions, type WrittenNarration } from "./narration.js";
+export { outlineToSpec, type OutlineToSpecOptions } from "./outline.js";
+export { templateNarration } from "./script.js";
 export { speakable } from "./speech.js";
+export { estimateNarration, planSteps, planTiming, timingMatches, TIMING_DEFAULTS, type ExplainerSceneTiming, type ExplainerTimedWord, type ExplainerTiming, type MeasuredNarration, type TimingOptions } from "./timing.js";
