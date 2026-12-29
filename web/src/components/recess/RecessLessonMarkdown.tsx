@@ -4,6 +4,7 @@ import ReactMarkdown, { type Components } from "react-markdown";
 import rehypeKatex from "rehype-katex";
 import remarkGfm from "remark-gfm";
 import remarkMath from "remark-math";
+import { InlineCode } from "../lesson/InlineCode";
 import { normalizeLatexDelimiters } from "../MarkdownBlock";
 
 function wrapWords() {
@@ -44,6 +45,7 @@ export const RecessLessonMarkdown = memo(function RecessLessonMarkdown({ text }:
 
 const inlineComponents: Components = {
   ...components,
+  code: ({ children }) => <InlineCode>{children}</InlineCode>,
   p: ({ children }) => <span className="recess-md-line">{children}</span>,
   h1: ({ children }) => <strong>{children}</strong>, h2: ({ children }) => <strong>{children}</strong>, h3: ({ children }) => <strong>{children}</strong>,
 };

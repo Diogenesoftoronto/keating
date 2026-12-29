@@ -30,6 +30,28 @@ describe("derived learner profile", () => {
 		expect(profile.topics[0]?.status).toBe("strong");
 	});
 
+	it("does not read a reaction to a reply as knowledge of its topic", () => {
+		for (const score of [0.85, 0.15, 0.35]) {
+			const profile = deriveLearnerProfile([{ topic: "tides", kind: "feedback", score, weight: 0.25, createdAt: 1, confused: false }]);
+			expect(profile.topics[0]).toMatchObject({ mastery: null, retention: null, status: "insufficient", evidenceCount: 1 });
+			expect([profile.strengths, profile.weaknesses]).toEqual([[], []]);
+		}
+	});
+
+	it("puts a topic up for review when the learner last said they were confused about it", () => {
+		const confused = { topic: "tides", kind: "feedback" as const, score: 0.35, weight: 0.25, createdAt: 1, confused: true };
+		expect(deriveLearnerProfile([confused]).topics[0]).toMatchObject({ mastery: null, status: "needs-review" });
+		const cleared = { ...confused, score: 0.85, createdAt: 2, confused: false };
+		expect(deriveLearnerProfile([confused, cleared]).topics[0]).toMatchObject({ mastery: null, status: "insufficient" });
+	});
+
+	it("scores a reviewed topic by its reviews, not by one reaction", () => {
+		const reviews = [1, 2, 3].map((createdAt) => ({ topic: "tides", kind: "review" as const, score: 0.9, weight: 0.8, createdAt }));
+		const profile = deriveLearnerProfile([...reviews, { topic: "tides", kind: "feedback", score: 0.15, weight: 0.25, createdAt: 4 }]);
+		expect(profile.topics[0]?.mastery).toBeGreaterThan(0.75);
+		expect(profile.weaknesses).toEqual([]);
+	});
+
 	it("does not make unobserved topics look strong", () => {
 		expect(deriveLearnerProfile([])).toEqual({ topics: [], strengths: [], weaknesses: [] });
 	});

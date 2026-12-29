@@ -26,6 +26,8 @@
   inset: 0;
   z-index: 40;
   container: arcade / size;
+  /* Reading code here means reading every sign of it, so no two are drawn as one. */
+  --code-features: "liga" 0;
   color: var(--ink);
   font-family: var(--font-ui);
 }
@@ -46,6 +48,7 @@
 .chat-page-shell:has(.arcade[data-aside="false"]) .ch-tabbar { display: none; }
 .arc-page { height: 100%; overflow: hidden auto; background: var(--paper); outline: none; overscroll-behavior: contain; }
 .arc-page[hidden] { display: none; }
+:where(.arcade) button { margin: 0; }
 .arc-sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 
 /* ── parts used throughout ── */
@@ -65,12 +68,14 @@
   cursor: pointer;
   transition: transform 100ms ease-out, box-shadow 100ms ease-out;
 }
-.arc-key:not(:disabled):hover { transform: translate(-1px, -1px); box-shadow: 3px 3px 0 var(--arc-shadow); }
-.arc-key:not(:disabled):active { transform: none; box-shadow: none; }
+.arc-key:not(:disabled, [aria-disabled]):hover { transform: translate(-1px, -1px); box-shadow: 3px 3px 0 var(--arc-shadow); }
+.arc-key:not(:disabled, [aria-disabled]):active { transform: none; box-shadow: none; }
 .arc-key[data-primary] { border-color: var(--arc-green); background: var(--arc-green); color: var(--arc-on-green); }
-.arc-key:disabled { border-color: var(--arc-line); background: transparent; color: var(--ink-soft); cursor: default; }
+.arc-key:is(:disabled, [aria-disabled]) { border-color: var(--arc-line); background: transparent; color: var(--ink-soft); cursor: default; }
 .arc-link { display: inline-flex; align-items: center; gap: 6px; min-height: 28px; color: var(--arc-green); font: 600 var(--arc-s)/1.4 var(--font-ui); text-decoration: underline; text-underline-offset: 3px; cursor: pointer; }
-.arc-icon { display: inline-grid; place-items: center; flex: none; width: 36px; height: 36px; border: 1px solid transparent; border-radius: 4px; color: var(--ink); cursor: pointer; }
+/* A minimum, because the app takes the width off every button in a dialog, which is what the filled window is.
+   Buttons that fill a row sit in grids for the same reason. */
+.arc-icon { display: inline-grid; place-items: center; flex: none; min-width: 36px; height: 36px; border: 1px solid transparent; border-radius: 4px; color: var(--ink); cursor: pointer; }
 .arc-icon:hover { border-color: var(--arc-line); background: var(--card); }
 .arc-icon:disabled { opacity: .4; cursor: default; }
 .arcade :is(button, a, input, summary):focus-visible, .arc-feeds label:has(:focus-visible) { outline: 2.5px solid var(--arc-green); outline-offset: 2px; }
@@ -83,7 +88,7 @@
 .arcade .katex { font-size: 1.05em; }
 .arc-cut { text-decoration: line-through 2.5px var(--arc-red); color: var(--arc-red); }
 .arc-add { font-family: var(--font-margin); font-weight: 600; font-size: 1.04em; text-decoration: none; color: var(--arc-green); }
-.arc-add.arc-code { font-family: var(--font-code); }
+.arc-add.arc-code { font-family: var(--font-code); font-size: 1em; }
 
 /* ── the list of games ── */
 .arc-hub, .arc-results { width: 100%; max-width: 900px; margin-inline: auto; padding: 22px 28px 40px; }
@@ -254,6 +259,14 @@
 @media (hover: none) {
   .arcade kbd { display: none; }
   .arc-key, .arc-link { min-height: 44px; }
-  .arc-icon { width: 44px; height: 44px; }
+  .arc-icon { min-width: 44px; height: 44px; }
   .arc-held summary { padding-block: 12px; }
+}
+/* Forced colours drop every background and shadow. What those said is said here with the reader's own colours. */
+@media (forced-colors: active) {
+  .arc-feeds label[data-on] { outline: 3px solid Highlight; outline-offset: -3px; }
+  .arc-pips [data-pip="now"] { background: Highlight; }
+  .arc-key[data-primary] { border-color: Highlight; }
+  .arc-switch input { appearance: auto; width: 20px; height: 20px; }
+  .arc-switch input::after { content: none; }
 }

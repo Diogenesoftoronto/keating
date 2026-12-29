@@ -50,16 +50,17 @@ import {
   subscribeKeatingUiSettings,
   type KeatingUiSettings,
 } from "../keating/ui-settings";
-import type {
-  LessonPlan,
-  LessonMap,
-  Animation,
-  BenchmarkResult,
-  EvolutionResult,
-  Verification,
-  PromptEvolutionResult,
-  ImprovementAttemptRecord,
-  FlashcardDeck,
+import {
+  benchmarkScoreText,
+  type LessonPlan,
+  type LessonMap,
+  type Animation,
+  type BenchmarkResult,
+  type EvolutionResult,
+  type Verification,
+  type PromptEvolutionResult,
+  type ImprovementAttemptRecord,
+  type FlashcardDeck,
 } from "../keating/storage";
 import {
   courseChatContext,
@@ -233,7 +234,7 @@ function InlineArtifactCard({
   const subline = (() => {
     switch (artifact.type) {
       case "benchmark":
-        return `Score ${artifact.data.score.toFixed(2)}`;
+        return `Score ${benchmarkScoreText(artifact.data.score, 2)}`;
       case "evolution":
         return `Best score ${artifact.data.bestScore.toFixed(2)}`;
       case "prompt-evolution":
@@ -701,6 +702,7 @@ async function resolveInlineArtifact(
     map: "map",
     animate: "animation",
     animation: "animation",
+    code_explainer: "animation",
     verify: "verification",
     bench: "benchmark",
     benchmark: "benchmark",

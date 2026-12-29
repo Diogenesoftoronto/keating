@@ -11,6 +11,7 @@ import type { KeatingSandboxPortableBundle } from "./sandbox-export";
 import { keatingStorage, sessions } from "../hooks/keating-storage";
 import { buildSandboxPortableBundle } from "./sandbox-export";
 import { loadPersona } from "./persona";
+import { answeredCards } from "./quiz-evidence";
 import {
 	CanonicalTrainingRecordSchema,
 	type CanonicalTrainingRecord,
@@ -84,6 +85,7 @@ export interface WebExportSources {
 	sandbox?: KeatingSandboxPortableBundle;
 	feedback?: import("./storage").FeedbackEntry[];
 	quizResults?: import("./storage").QuizResultRecord[];
+	questionChecks?: import("./storage").QuestionCheckRecord[];
 	persona?: string;
 }
 
@@ -667,6 +669,7 @@ export async function buildWebFineTuneExportFromSources(
 	const filteredSessionIds = new Set<string>();
 	rewardedTurns.length = 0;
 	const selectedFeedbackIds = new Set<string>();
+	const quizResults = [...(sources.quizResults ?? []), ...answeredCards(sources.questionChecks ?? [])];
 	for (const session of sources.sessions ?? []) {
 		const normalized = normalizedSessions.get(session.id);
 		if (!normalized) continue;
@@ -691,7 +694,7 @@ export async function buildWebFineTuneExportFromSources(
 		if (selected.length !== normalized.messages.length) filteredSessionIds.add(session.id);
 		normalized.messages = selected;
 		normalized.pairMessages = selected;
-		rewardedTurns.push(...computeSessionRewardedTurns({ sessionId: session.id, title: session.title, persona: normalizedPersona, messages: selected, feedback: sources.feedback ?? [], quizResults: sources.quizResults ?? [], usedFeedbackIds: selectedFeedbackIds }));
+		rewardedTurns.push(...computeSessionRewardedTurns({ sessionId: session.id, title: session.title, persona: normalizedPersona, messages: selected, feedback: sources.feedback ?? [], quizResults, usedFeedbackIds: selectedFeedbackIds }));
 	}
 	// One batch keeps the judge's budget global across the export, not per session.
 	if (options.judge && rewardedTurns.length > 0) {
@@ -751,7 +754,7 @@ export async function buildWebFineTuneExportFromSources(
 			verifications: sources.verifications ?? [], benchmarks: sources.benchmarks ?? [], evolutions: sources.evolutions ?? [],
 		} : {}),
 		...(includeSessions ? {
-			sessions: sources.sessions ?? [], feedback: sources.feedback ?? [], quizResults: sources.quizResults ?? [], persona: sources.persona ?? "",
+			sessions: sources.sessions ?? [], feedback: sources.feedback ?? [], quizResults: sources.quizResults ?? [], questionChecks: sources.questionChecks ?? [], persona: sources.persona ?? "",
 		} : {}),
 		...(includeSandbox ? { sandbox: sources.sandbox ?? null } : {}),
 	}, (_key, value: unknown) => {
@@ -892,6 +895,7 @@ export async function loadWebExportSources(): Promise<WebExportSources> {
 		sandbox,
 		feedback,
 		quizResults,
+		questionChecks,
 		persona,
 	] = await Promise.all([
 		keatingStorage.getLessonPlans(),
@@ -903,6 +907,7 @@ export async function loadWebExportSources(): Promise<WebExportSources> {
 		buildSandboxPortableBundle().catch(() => undefined),
 		keatingStorage.getFeedback(),
 		keatingStorage.getQuizResults(),
+		keatingStorage.getQuestionChecks(),
 		Promise.resolve(loadPersona()),
 	]);
 	return {
@@ -916,6 +921,7 @@ export async function loadWebExportSources(): Promise<WebExportSources> {
 		sandbox,
 		feedback,
 		quizResults,
+		questionChecks,
 		persona,
 	};
 }

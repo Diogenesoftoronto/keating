@@ -5,6 +5,7 @@
  */
 import { useEffect } from "react";
 import type { PostHog } from "posthog-js";
+import type { KeatingStorage } from "../../keating/storage";
 import type { SessionData } from "../../types/session";
 import { keatingStorage, sessions } from "../keating-storage";
 import type { AgentHostRefs } from "./host-refs";
@@ -88,6 +89,30 @@ export function answeredQuestions(detail: AnsweredQuestionDetail | undefined) {
   ) ?? [];
 }
 
+/** Saves each answer under the topic its card named, else under what that chat was last about. */
+export async function saveAnsweredQuestions(
+  storage: Pick<KeatingStorage, "chatTopic" | "recordQuestionCheck">,
+  detail: AnsweredQuestionDetail | undefined,
+  sessionId: string,
+): Promise<void> {
+  const answers = answeredQuestions(detail);
+  if (answers.length === 0) return;
+  const named = typeof detail?.topic === "string" ? detail.topic.trim() : "";
+  const topic = named || (await storage.chatTopic(sessionId)) || "general";
+  await Promise.all(
+    answers.map((answer) =>
+      storage.recordQuestionCheck({
+        topic,
+        question: answer.question,
+        answer: answer.answer,
+        score: typeof answer.score === "number" ? answer.score : undefined,
+        grading: answer.grading === "auto" ? "auto" : "pending",
+        sessionId,
+      }),
+    ),
+  );
+}
+
 export function useLearnerSignalEvents(
   refs: Pick<AgentHostRefs, "sessionIdRef">,
   posthog: Pick<PostHog, "capture">,
@@ -121,28 +146,7 @@ export function useLearnerSignalEvents(
   useEffect(() => {
     const onQuestionAnswered = (event: Event) => {
       const detail = (event as CustomEvent<AnsweredQuestionDetail>).detail;
-      const answers = answeredQuestions(detail);
-      if (answers.length === 0) return;
-      void (async () => {
-        const state = await keatingStorage.getLearnerState();
-        const topic =
-          typeof detail?.topic === "string" && detail.topic.trim()
-            ? detail.topic.trim()
-            : (state.topicsExplored.at(-1) ?? "general");
-        await Promise.all(
-          answers.map((answer) =>
-            keatingStorage.recordQuestionCheck({
-              topic,
-              question: answer.question,
-              answer: answer.answer,
-              score:
-                typeof answer.score === "number" ? answer.score : undefined,
-              grading: answer.grading === "auto" ? "auto" : "pending",
-              sessionId: sessionIdRef.current,
-            }),
-          ),
-        );
-      })();
+      void saveAnsweredQuestions(keatingStorage, detail, sessionIdRef.current);
     };
     window.addEventListener("keating:question-answered", onQuestionAnswered);
     return () =>

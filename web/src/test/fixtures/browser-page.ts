@@ -1,0 +1,29 @@
+import { createRequire } from "node:module";
+import { resolve } from "node:path";
+
+/**
+ * Builds `source` as if it were a module beside the tests and opens it in a browser, on a page with one empty
+ * `main`. The page has an origin of its own, for storage, and nothing on it can reach the network.
+ */
+export async function openBrowserPage(name: string, source: string) {
+	const entry = resolve(import.meta.dir, "..", `${name}-fixture.tsx`);
+	const built = await Bun.build({
+		entrypoints: [entry], target: "browser", files: { [entry]: source },
+		external: ["@huggingface/transformers", "onnxruntime-web/*", "*?url"],
+		define: { "process.env.NODE_ENV": '"production"', "import.meta.env": "{}" },
+	});
+	if (!built.success) throw new AggregateError(built.logs, `The ${name} fixture did not build`);
+	const output = (extension: string) => built.outputs.find(file => file.path.endsWith(extension))?.text() ?? "";
+	const [script, style] = await Promise.all([output(".js"), output(".css")]);
+	const { chromium } = createRequire(resolve(import.meta.dir, "../../../../spikes/flue-host/package.json"))("playwright");
+	const browser = await chromium.launch({ executablePath: process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE });
+	const page = await browser.newPage();
+	const errors: string[] = [];
+	page.on("pageerror", (error: Error) => errors.push(error.message));
+	await page.route("**/*", (route: { abort(): Promise<void> }) => route.abort());
+	await page.route("http://localhost/", (route: { fulfill(reply: object): Promise<void> }) => route.fulfill({ contentType: "text/html", body: "<!doctype html><main></main>" }));
+	await page.goto("http://localhost/");
+	await page.addStyleTag({ content: style });
+	await page.addScriptTag({ type: "module", content: script });
+	return { page, errors, close: (): Promise<void> => browser.close() };
+}

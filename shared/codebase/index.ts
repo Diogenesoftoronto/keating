@@ -8,8 +8,9 @@
  * path classification, the source interface with `createRepoSource` to open a
  * repository on GitHub, Tangled or Radicle and `createMemorySource` for text at
  * hand, `buildCodebaseIndex`, `analyseFile` for one file's full outline,
- * citations and quotes (`citeLines`, `checkCitation`, `verifyQuote`), and the
- * gallery catalogue.
+ * citations and quotes (`citeLines`, `checkCitation`, `verifyQuote`), the
+ * gallery catalogue, and the atlas: the repository as nested levels of boxes
+ * (`buildAtlas`, `atlasPlate`) and where each one is drawn (`layoutPlate`).
  *
  * Landing on this branch, with these signatures:
  *
@@ -26,6 +27,11 @@ export * from "./types.js";
 export { analyseFile, type FileOutline } from "./analyse/index.js";
 export { buildCodebaseIndex, type BuildIndexOptions, type BuiltIndex } from "./build.js";
 export { checkCitation, citeLines, verifyQuote, type CitationCheck, type CitationProblem } from "./cite.js";
+export {
+  arrange, atlasPlate, buildAtlas, linkKey, plateCaption,
+  type Atlas, type AtlasDoor, type AtlasKind, type AtlasLibrary, type AtlasLink, type AtlasNeighbour, type AtlasNode, type AtlasPlate, type AtlasProof,
+} from "./atlas.js";
+export { layoutPlate, PLATE_SPACE, trackBetween, type PlacedBox, type PlacedLine, type PlateLayout, type PlateRow, type PlateSpace, type Point, type Rect } from "./atlas-layout.js";
 export { classifyPath, languageOfPath, type PathClass } from "./classify.js";
 export {
   changeName, createRepoSource, FORGES, forgeLink, isForge, targetOf,

@@ -5,6 +5,8 @@
 
 import { checkedMathQuestion } from "@keating/learner-contracts";
 import { classifyLearnerTurnSignal } from "../../../shared/pedagogy/learner-turn-signal";
+import { learnerWords } from "./learner-words";
+import { quizEvidenceScore, type QuizEvidence } from "./quiz-evidence";
 import {
 	MIN_REAL_OUTCOMES,
 	blendRealSyntheticScore,
@@ -17,6 +19,7 @@ import {
 import { DEFAULT_ENGAGEMENT_POLICY, formatDaysAgo } from "../../../shared/pedagogy/engagement";
 import { DEFAULT_WEIGHTS } from "../../../shared/pedagogy/policy";
 import { familyOf, guessField } from "../../../shared/pedagogy/domains";
+import { slugIdStem, topicSlug, topicTitle } from "../../../shared/pedagogy/topic-slug";
 import type { ScoreableLearnerOutcome } from "../../../shared/pedagogy/benchmark-real";
 import type {
 	BenchmarkMeasurement,
@@ -82,21 +85,6 @@ function mean(values: number[]): number {
 	if (values.length === 0) return 0;
 	return values.reduce((sum, v) => sum + v, 0) / values.length;
 }
-
-function slugify(text: string): string {
-	return text
-		.toLowerCase()
-		.replace(/[^a-z0-9]+/g, "-")
-		.replace(/^-|-$/g, "");
-}
-
-function titleCase(text: string): string {
-	return text
-		.split(/\s+/)
-		.map((word) => word.charAt(0).toUpperCase() + word.slice(1).toLowerCase())
-		.join(" ");
-}
-
 
 // ============================================================================
 // Prng (from src/core/random.ts)
@@ -265,8 +253,8 @@ const TOPICS: Record<string, TopicDefinition> = {
 };
 
 function buildFallbackTopic(rawTopic: string): TopicDefinition {
-	const title = titleCase(rawTopic.trim());
-	const slug = slugify(rawTopic);
+	const title = topicTitle(rawTopic);
+	const slug = topicSlug(rawTopic);
 	const field = guessField(slug);
 	const domain = field ? familyOf(field) : "general";
 	return {
@@ -301,8 +289,9 @@ function buildFallbackTopic(rawTopic: string): TopicDefinition {
 }
 
 export function resolveTopic(query: string): TopicDefinition {
-	const normalized = slugify(query);
-	return TOPICS[normalized] ?? TOPICS[normalized.replace(/-rule$/, "")] ?? buildFallbackTopic(query);
+	const slug = topicSlug(query);
+	const known = [slug, slug.replace(/-rule$/, "")].find((key) => Object.hasOwn(TOPICS, key));
+	return known ? TOPICS[known] : buildFallbackTopic(query);
 }
 
 export function benchmarkTopics(focusTopic?: string): TopicDefinition[] {
@@ -543,13 +532,13 @@ export function inferBrowserLearnerTurnSignal(text: string, fallbackTopic = "gen
 	};
 }
 
-export function extractBrowserOutcomes(feedbackHistory: Array<{ topic: string; signal: "thumbs-up" | "thumbs-down" | "confused" }>, topicsExplored: string[]): BrowserLearnerOutcome[] {
+export function extractBrowserOutcomes(feedbackHistory: Array<{ topic: string; signal: "thumbs-up" | "thumbs-down" | "confused"; source?: "explicit" | "turn-analysis" }>, topicsExplored: string[]): BrowserLearnerOutcome[] {
 	return feedbackHistory.map((fb) => ({
 		topic: resolveTopic(fb.topic).slug,
 		feedbackSignal: fb.signal,
 		masteryEstimate: topicsExplored.includes(fb.topic) ? 0.6 : 0.4,
 		outcomeScore: feedbackToOutcomeScore(fb.signal),
-		evidenceKind: "explicit-feedback",
+		evidenceKind: fb.source === "turn-analysis" ? "inferred-feedback" : "explicit-feedback",
 	}));
 }
 
@@ -567,23 +556,6 @@ export function benchModelLabel(model?: BenchSessionSample["model"]): string {
 	return model.provider ? `${model.provider}/${name}` : name;
 }
 
-function benchMessageText(message: unknown): string {
-	const content = (message as { content?: unknown }).content;
-	if (typeof content === "string") return content.trim();
-	if (!Array.isArray(content)) return "";
-	return content
-		.map((item) => {
-			if (typeof item === "string") return item;
-			if (item && typeof item === "object" && typeof (item as { text?: unknown }).text === "string") {
-				return (item as { text: string }).text;
-			}
-			return "";
-		})
-		.filter(Boolean)
-		.join(" ")
-		.trim();
-}
-
 export function extractSessionTurnOutcomes(samples: BenchSessionSample[]): BrowserLearnerOutcome[] {
 	const outcomes: BrowserLearnerOutcome[] = [];
 	for (const sample of samples) {
@@ -592,9 +564,7 @@ export function extractSessionTurnOutcomes(samples: BenchSessionSample[]): Brows
 			if (!message || typeof message !== "object") continue;
 			const role = (message as { role?: unknown }).role;
 			if (role !== "user" && role !== "user-with-attachments") continue;
-			const text = benchMessageText(message);
-			if (!text) continue;
-			const inferred = inferBrowserLearnerTurnSignal(text, sample.title);
+			const inferred = inferBrowserLearnerTurnSignal(learnerWords(message), sample.title);
 			if (!inferred || inferred.topic === "general") continue;
 			outcomes.push({
 				topic: inferred.topic,
@@ -610,14 +580,13 @@ export function extractSessionTurnOutcomes(samples: BenchSessionSample[]): Brows
 }
 
 export function quizRecordsToOutcomes(
-	records: Array<{ topic: string; score: number; totalQuestions: number; sessionId?: string }>,
+	records: Array<QuizEvidence & { topic: string; sessionId?: string }>,
 	modelBySessionId?: Map<string, string>
 ): BrowserLearnerOutcome[] {
 	const outcomes: BrowserLearnerOutcome[] = [];
 	for (const record of records) {
-		if (!Number.isFinite(record.totalQuestions) || !(record.totalQuestions > 0)
-			|| !Number.isFinite(record.score) || record.score < 0 || record.score > record.totalQuestions) continue;
-		const score = clamp(record.score / record.totalQuestions);
+		const score = quizEvidenceScore(record);
+		if (score === undefined) continue;
 		outcomes.push({
 			topic: resolveTopic(record.topic).slug,
 			feedbackSignal: score >= 0.75 ? "thumbs-up" : score < 0.4 ? "thumbs-down" : "confused",
@@ -1376,7 +1345,7 @@ export function computeTopicEngagement(
 	const nextReview = estimateNextReviewMs(topic.lastSeenAt, topic.masteryEstimate, policy.retentionHalfLifeDays, policy.dueThreshold);
 	return {
 		slug: topic.slug,
-		title: titleCase(topic.slug.replace(/-/g, " ")),
+		title: topicTitle(topic.slug.replace(/-/g, " ")),
 		domain: topic.domain,
 		lastSeenAt: topic.lastSeenAt,
 		daysSinceLastSeen: daysSince,
@@ -1668,7 +1637,7 @@ function refineQuizQuestions(questions: QuizQuestion[], limits: QuizLimits): { q
 
 function makeRecallQ(topic: TopicDefinition, prng: Prng, idx: number): QuizQuestion {
 	return {
-		id: `${topic.slug}-r${idx}`,
+		id: `${slugIdStem(topic.slug)}-r${idx}`,
 		type: "short_answer",
 		level: "recall",
 		question: idx === 1
@@ -1682,7 +1651,7 @@ function makeRecallQ(topic: TopicDefinition, prng: Prng, idx: number): QuizQuest
 
 function makeFillInQ(topic: TopicDefinition, _prng: Prng, idx: number): QuizQuestion {
 	return {
-		id: `${topic.slug}-f${idx}`,
+		id: `${slugIdStem(topic.slug)}-f${idx}`,
 		type: "fill_in",
 		level: "recall",
 		question: `Complete the sentence: "${topic.title} is a concept that _____."`,
@@ -1696,7 +1665,7 @@ function makeTrueFalseQ(topic: TopicDefinition, prng: Prng, idx: number): QuizQu
 	const isTrue = prng.bool();
 	const mis = topic.misconceptions[prng.int(0, topic.misconceptions.length - 1)] ?? "a common misconception";
 	return {
-		id: `${topic.slug}-tf${idx}`,
+		id: `${slugIdStem(topic.slug)}-tf${idx}`,
 		type: "true_false",
 		level: "comprehension",
 		question: isTrue
@@ -1713,7 +1682,7 @@ function makeTrueFalseQ(topic: TopicDefinition, prng: Prng, idx: number): QuizQu
 function makeComprehensionQ(topic: TopicDefinition, prng: Prng, idx: number): QuizQuestion {
 	const hook = pickDistinctQuizItem(topic.intuition, prng, idx, "the concept");
 	return {
-		id: `${topic.slug}-c${idx}`,
+		id: `${slugIdStem(topic.slug)}-c${idx}`,
 		type: "short_answer",
 		level: "comprehension",
 		question: `Explain the intuition: "${hook}". Why is this a helpful way to think about ${topic.title}?`,
@@ -1726,7 +1695,7 @@ function makeComprehensionQ(topic: TopicDefinition, prng: Prng, idx: number): Qu
 function makeApplicationQ(topic: TopicDefinition, prng: Prng, idx: number): QuizQuestion {
 	const ex = pickDistinctQuizItem(topic.examples, prng, idx, `an example involving ${topic.title}`);
 	return {
-		id: `${topic.slug}-a${idx}`,
+		id: `${slugIdStem(topic.slug)}-a${idx}`,
 		type: "short_answer",
 		level: "application",
 		question: idx === 1
@@ -1742,7 +1711,7 @@ function makeMisconceptionQ(topic: TopicDefinition, prng: Prng, idx: number): Qu
 	const mis = topic.misconceptions;
 	const m = mis[prng.int(0, mis.length - 1)] ?? "a common misconception";
 	return {
-		id: `${topic.slug}-m${idx}`,
+		id: `${slugIdStem(topic.slug)}-m${idx}`,
 		type: "multiple_choice",
 		level: "comprehension",
 		question: `Which of the following statements about ${topic.title} is FALSE?`,
@@ -1760,7 +1729,7 @@ function makeMisconceptionQ(topic: TopicDefinition, prng: Prng, idx: number): Qu
 function makeTransferQ(topic: TopicDefinition, prng: Prng, idx: number): QuizQuestion {
 	const domain = pickDistinctQuizItem(topic.interdisciplinaryHooks, prng, idx, "a new domain");
 	return {
-		id: `${topic.slug}-t${idx}`,
+		id: `${slugIdStem(topic.slug)}-t${idx}`,
 		type: "short_answer",
 		level: "transfer",
 		question: idx === 1
@@ -1869,7 +1838,7 @@ export function buildAuthoredQuestions(
 
 		out.push({
 			...(math ? { mathProblem: math.mathProblem } : {}),
-			id: `${topic.slug}-q${out.length + 1}`,
+			id: `${slugIdStem(topic.slug)}-q${out.length + 1}`,
 			type,
 			level,
 			question,

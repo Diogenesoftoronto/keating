@@ -36,6 +36,8 @@ const PLAYER = `(function () {
   window.addEventListener("message", function (event) {
     if (event.source !== window.parent || !event.data || event.data.type !== "${EXPLAINER_CAPTIONS_MESSAGE}") return;
     document.documentElement.setAttribute("data-captions", event.data.visible ? "on" : "off");
+    // A page that sends messages has a progress bar of its own.
+    document.documentElement.setAttribute("data-hosted", "");
   });
 })();`;
 

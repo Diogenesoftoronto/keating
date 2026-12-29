@@ -4,7 +4,7 @@
  * same places, and every node and edge keeps its id, so motion can find it.
  */
 import type { CodeExplainerEdge, CodeExplainerGraph, CodeExplainerNode } from "../../packages/learner-contracts/src/code-explainer.js";
-import { textWidth, wrapText } from "./text.js";
+import { textWidth, wordParts, wrapText } from "./text.js";
 
 export interface FlowPoint { x: number; y: number }
 export interface FlowRect { x: number; y: number; width: number; height: number }
@@ -54,15 +54,19 @@ const LABEL_MARGIN = 44;
 const LAYER_CAPS = [Infinity, 4, 3, 2, 1];
 
 /** One way to set a diagram, with how much is given up by choosing it. */
-interface Choice { along: boolean; bands: number; cap: number; size: number; lines: number; cost: number }
+interface Choice { along: boolean; bands: number; cap: number; size: number; lines: number; breaks: Breaks; cost: number }
+
+/** Where a label may start a new line: between words, inside a name where its parts join, or anywhere. */
+type Breaks = "words" | "parts" | "anywhere";
+const BREAKS: ReadonlyArray<readonly [Breaks, number]> = [["words", 0], ["parts", 3], ["anywhere", 9]];
 
 /**
- * Every way worth trying, the best first: large type, natural layers, few rows, arrows that run along the
- * longer side of the area. Type smaller than the last size is reached by scaling the whole diagram.
+ * Every way worth trying, the best first: large type, natural layers, few rows, whole names, arrows that run
+ * along the longer side of the area. Type smaller than the last size is reached by scaling the whole diagram.
  */
-const CHOICES: readonly Choice[] = [[32, 0], [30, 1], [28, 2], [26, 3.5], [24, 5.5], [22, 8]].flatMap(([size, small]) =>
+const CHOICES: readonly Choice[] = BREAKS.flatMap(([breaks, broken]) => [[32, 0], [30, 1], [28, 2], [26, 3.5], [24, 5.5], [22, 8]].flatMap(([size, small]) =>
   [[2, 0], [3, 2], [5, 5]].flatMap(([lines, tall]) => [0, 4, 4.5, 5, 6].flatMap((narrow, cap) => [1, 2, 3].flatMap((bands) => [true, false].map((along): Choice =>
-    ({ along, bands, cap, size: size!, lines: lines!, cost: small! + tall! + narrow + (bands - 1) * 0.8 + (along ? 0 : 2.2) })))))).sort((left, right) => left.cost - right.cost);
+    ({ along, bands, cap, size: size!, lines: lines!, breaks, cost: broken + small! + tall! + narrow + (bands - 1) * 0.8 + (along ? 0 : 2.2) }))))))).sort((left, right) => left.cost - right.cost);
 
 /** A node, or the room an edge needs to pass a layer it only crosses. */
 interface Item { node?: CodeExplainerNode; layer: number; order: number; cross: number; above: Item[]; below: Item[] }
@@ -206,8 +210,30 @@ function columnGaps({ layers, routes }: Arrangement, horizontal: boolean, perBan
   return gaps;
 }
 
+/** How the node labels break, worked out once per size: the search asks thousands of times. */
+interface Labels {
+  /** What has to fit on one line. A name too long for any box may break, or the search would never end. */
+  longest: (breaks: Breaks, size: number) => number;
+  /** Lines the tallest label takes at a width. */
+  lines: (size: number, width: number) => number;
+}
+
+function measureLabels(graph: CodeExplainerGraph): Labels {
+  const known = new Map<string, number>();
+  const once = (key: string, measure: () => number): number => {
+    if (!known.has(key)) known.set(key, measure());
+    return known.get(key)!;
+  };
+  const words = graph.nodes.flatMap((node) => node.label.trim().split(/\s+/));
+  const pieces = { words, parts: words.flatMap(wordParts), anywhere: [] };
+  return {
+    longest: (breaks, size) => once(`${breaks} ${size}`, () => Math.max(0, ...pieces[breaks].map((piece) => textWidth(piece, "code", size)))),
+    lines: (size, width) => once(`${size} ${width}`, () => Math.max(...graph.nodes.map((node) => wrapText(node.label, "code", size, width).length))),
+  };
+}
+
 /** Node size and spacing for one way of arranging the layers, or null when it does not fit the area. */
-function shapeFor(graph: CodeExplainerGraph, arrangement: Arrangement, area: { width: number; height: number }, horizontal: boolean, bands: number, size: number, maximumLines: number): Shape | null {
+function shapeFor(graph: CodeExplainerGraph, labels: Labels, arrangement: Arrangement, area: { width: number; height: number }, horizontal: boolean, { bands, size, lines: maximumLines, breaks }: Choice): Shape | null {
   const { layers } = arrangement;
   const labelled = graph.edges.some((edge) => edge.label);
   const perBand = Math.ceil(layers.length / bands);
@@ -223,11 +249,10 @@ function shapeFor(graph: CodeExplainerGraph, arrangement: Arrangement, area: { w
   const hasDetail = graph.nodes.some((node) => node.symbol || node.path);
   const widest = Math.min(440, horizontal ? (main - total(gaps)) / perBand
     : (cross - (bands - 1) * bandGap - total(counts.map((count) => (count - 1) * crossGap))) / total(counts));
-  const longestWord = Math.max(...graph.nodes.flatMap((node) => node.label.trim().split(/\s+/).map((word) => textWidth(word, "code", size))));
   for (let width = 200; width <= widest; width += 20) {
     const inner = width - NODE_PADDING * 2;
-    if (longestWord > inner) continue;
-    const lines = Math.max(...graph.nodes.map((node) => wrapText(node.label, "code", size, inner).length));
+    if (labels.longest(breaks, size) > inner) continue;
+    const lines = labels.lines(size, inner);
     if (lines > maximumLines) continue;
     const height = nodeHeight(lines, size, hasDetail);
     const crossSize = horizontal ? height : width;
@@ -268,12 +293,12 @@ function arrange(graph: CodeExplainerGraph, cap: number): Arrangement {
 }
 
 /** The first choice that fits the area. */
-function chooseShape(graph: CodeExplainerGraph, arrangements: readonly Arrangement[], area: { width: number; height: number }): { arrangement: Arrangement; shape: Shape } | null {
+function chooseShape(graph: CodeExplainerGraph, labels: Labels, arrangements: readonly Arrangement[], area: { width: number; height: number }): { arrangement: Arrangement; shape: Shape } | null {
   const landscape = area.width >= area.height;
-  for (const { along, bands, cap, size, lines } of CHOICES) {
-    const arrangement = arrangements[cap]!;
-    if (bands > arrangement.layers.length) continue;
-    const shape = shapeFor(graph, arrangement, area, along === landscape, bands, size, lines);
+  for (const choice of CHOICES) {
+    const arrangement = arrangements[choice.cap]!;
+    if (choice.bands > arrangement.layers.length) continue;
+    const shape = shapeFor(graph, labels, arrangement, area, choice.along === landscape, choice);
     if (shape) return { arrangement, shape };
   }
   return null;
@@ -286,11 +311,12 @@ const overlaps = (left: FlowRect, right: FlowRect, margin: number): boolean =>
 export function layoutFlow(graph: CodeExplainerGraph, area: { width: number; height: number }): FlowPlan {
   // A crowded diagram is laid out on a larger sheet and shown smaller.
   const arrangements = LAYER_CAPS.map((cap) => arrange(graph, cap));
+  const labels = measureLabels(graph);
   let scale = 1;
-  let chosen = chooseShape(graph, arrangements, area);
+  let chosen = chooseShape(graph, labels, arrangements, area);
   while (!chosen) {
     scale *= 1.15;
-    chosen = chooseShape(graph, arrangements, { width: area.width * scale, height: area.height * scale });
+    chosen = chooseShape(graph, labels, arrangements, { width: area.width * scale, height: area.height * scale });
   }
   const plan = placeFlow(graph, { width: area.width * scale, height: area.height * scale }, chosen);
   const corners = [...plan.nodes, ...plan.edges.flatMap((edge) => edge.label ?? [])].flatMap((rect) => [{ x: rect.x, y: rect.y }, { x: rect.x + rect.width, y: rect.y + rect.height }]);

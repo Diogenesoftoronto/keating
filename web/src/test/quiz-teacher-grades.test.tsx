@@ -16,7 +16,7 @@ const AT = Date.parse("2026-08-11T00:00:00.000Z");
 let storage: KeatingStorage;
 
 beforeEach(() => {
-	(globalThis as unknown as { indexedDB: IDBFactory }).indexedDB = new IDBFactory();
+	Object.defineProperty(globalThis, "indexedDB", { configurable: true, writable: true, value: new IDBFactory() });
 	storage = new KeatingStorage();
 	storage.setCurrentSessionId("chat");
 });
@@ -53,7 +53,7 @@ test("the teacher's verdict on a lesson quiz reaches the learner's record", asyn
 	const before = (await storage.getLearnerState()).topicProfiles[0]!.mastery;
 	expect((await grade((action as { resultId: string }).resultId, { q2: "partial" })).text).toContain("Recorded 1 open-ended grade");
 	expect(await open()).toEqual({ Caching: 0.5 });
-	expect((await storage.getLearnerState()).topicProfiles[0]!.mastery).toBeLessThan(before);
+	expect((await storage.getLearnerState()).topicProfiles[0]!.mastery).toBeLessThan(before!);
 });
 
 test("two quizzes in one chat keep their own verdicts, on the record and on their cards", async () => {

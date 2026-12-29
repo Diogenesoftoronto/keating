@@ -80,6 +80,8 @@ export interface GameSummary {
   level: number;
   durationMs: number;
   checks: readonly GameCheck[];
+  /** Answers given and right first time, for a game whose checks cover several each. */
+  answers?: { right: number; of: number };
   /** What happened, in the game's own terms: "3 of 4 lamps lit". */
   notes: readonly string[];
 }
@@ -88,6 +90,9 @@ export function summaryAccuracy(summary: Pick<GameSummary, "checks">): number {
   if (!summary.checks.length) return 0;
   return summary.checks.reduce((sum, check) => sum + Math.max(0, Math.min(1, check.credit)), 0) / summary.checks.length;
 }
+
+export const summaryAnswers = ({ answers, checks }: Pick<GameSummary, "answers" | "checks">) =>
+  answers ?? { right: checks.filter(check => check.credit >= 1).length, of: checks.length };
 
 export const summaryMisses = (summary: Pick<GameSummary, "checks">) => summary.checks.filter(check => check.credit < 1);
 
@@ -125,6 +130,8 @@ export type RoundPip = "won" | "lost" | "now" | "next";
 
 /** Reading time for text on a board, before any time to think: about 230 words a minute at 1. */
 export const readingMs = (text: string, pace = 1) => plainLength(text) * 43 * pace;
+/** By level: what a game against the clock allows for reading, as a multiple of an easy pace. */
+export const READING_PACE = [0, 1.6, 1.3, 1.05, 0.88, 0.72];
 
 /** Length as the eye meets it: Markdown marks and TeX commands do not take reading time of their own. */
 export function plainLength(text: string): number {

@@ -3,6 +3,7 @@
  */
 
 import type { QuizLimits, QuizReview } from "../../shared/pedagogy/types.js";
+import { slugIdStem } from "../../shared/pedagogy/topic-slug.js";
 import { TopicDefinition, resolveTopic } from "./topics.js";
 import { Prng } from "./random.js";
 import { checkedMathQuestion, type MathProblem } from "../../packages/learner-contracts/src/index.js";
@@ -128,7 +129,7 @@ export function buildAuthoredQuestions(topic: TopicDefinition, authored: Authore
 
     out.push({
       ...(math ? { mathProblem: math.mathProblem } : {}),
-      id: `${topic.slug}-q${out.length + 1}`,
+      id: `${slugIdStem(topic.slug)}-q${out.length + 1}`,
       type,
       level,
       question,
@@ -256,7 +257,7 @@ function refineQuizQuestions(questions: QuizQuestion[], limits: QuizLimits): { q
 
 function makeRecallQ(topic: TopicDefinition, _prng: Prng, idx: number): QuizQuestion {
   return {
-    id: `${topic.slug}-r${idx}`,
+    id: `${slugIdStem(topic.slug)}-r${idx}`,
     type: "short_answer",
     level: "recall",
     question: idx === 1
@@ -271,7 +272,7 @@ function makeRecallQ(topic: TopicDefinition, _prng: Prng, idx: number): QuizQues
 function makeComprehensionQ(topic: TopicDefinition, prng: Prng, idx: number): QuizQuestion {
   const hook = pickDistinct(topic.intuition, prng, idx, "the concept");
   return {
-    id: `${topic.slug}-c${idx}`,
+    id: `${slugIdStem(topic.slug)}-c${idx}`,
     type: "short_answer",
     level: "comprehension",
     question: `Explain the intuition: "${hook}". Why is this a helpful way to think about ${topic.title}?`,
@@ -284,7 +285,7 @@ function makeComprehensionQ(topic: TopicDefinition, prng: Prng, idx: number): Qu
 function makeApplicationQ(topic: TopicDefinition, prng: Prng, idx: number): QuizQuestion {
   const ex = pickDistinct(topic.examples, prng, idx, `an example involving ${topic.title}`);
   return {
-    id: `${topic.slug}-a${idx}`,
+    id: `${slugIdStem(topic.slug)}-a${idx}`,
     type: "short_answer",
     level: "application",
     question: idx === 1
@@ -300,7 +301,7 @@ function makeMisconceptionQ(topic: TopicDefinition, prng: Prng, idx: number): Qu
   const mis = topic.misconceptions;
   const m = mis[prng.int(0, mis.length - 1)] ?? "a common misconception";
   return {
-    id: `${topic.slug}-m${idx}`,
+    id: `${slugIdStem(topic.slug)}-m${idx}`,
     type: "multiple_choice",
     level: "comprehension",
     question: `Which of the following statements about ${topic.title} is FALSE?`,
@@ -318,7 +319,7 @@ function makeMisconceptionQ(topic: TopicDefinition, prng: Prng, idx: number): Qu
 function makeTransferQ(topic: TopicDefinition, prng: Prng, idx: number): QuizQuestion {
   const domain = pickDistinct(topic.interdisciplinaryHooks, prng, idx, "a new domain");
   return {
-    id: `${topic.slug}-t${idx}`,
+    id: `${slugIdStem(topic.slug)}-t${idx}`,
     type: "short_answer",
     level: "transfer",
     question: idx === 1

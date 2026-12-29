@@ -4,6 +4,7 @@ import type { Api, Model } from "@earendil-works/pi-ai/compat";
 import { useMotionAllowed } from "../../design-system/motion";
 import { useKeatingUiSettings } from "../../hooks/use-ui-settings";
 import { keatingStorage, sessions } from "../../hooks/keating-storage";
+import { quoted } from "../../keating/arcade/content";
 import { recessPlay, type RecessPlay } from "../../keating/arcade/recess-play";
 import { saveGame, saveMissCards } from "../../keating/arcade/record";
 import type { HabitsCommand, HabitsMode, HabitsSnapshot } from "../../keating/habits/contracts";
@@ -383,7 +384,8 @@ export default function ChatRecess({ lesson, sessionId, model, mode, host, onDra
     window.dispatchEvent(new CustomEvent(RECESS_OPEN_SESSION_EVENT, { detail: { sessionId: chat.id } }));
   }
 
-  async function saveCards({ play }: Recorded) {
+  async function saveCards({ play, cards: { state } }: Recorded) {
+    if (state === "saving" || state === "saved") return;
     const show = (cards: Recorded["cards"]) => setRecorded(now => now?.play === play ? { ...now, cards } : now);
     show({ state: "saving" });
     try {
@@ -399,8 +401,8 @@ export default function ChatRecess({ lesson, sessionId, model, mode, host, onDra
     setCiteNote(!quote || !host ? "Keating can’t point to one place in the chat for that one." : citeInChat(host, quote, effective.calm) ? "" : "That part of the chat isn’t loaded any more.");
   }
   const askDraft = (check: RecessCheckResult) => check.picked
-    ? `In Recess I picked “${check.picked}” for “${check.q}”, but the answer was “${check.right}”. Can you help me see why?`
-    : `In Recess I didn’t get to answer “${check.q}” (the answer was “${check.right}”). Can you walk me through it?`;
+    ? `In Recess I picked ${quoted(check.picked)} for ${quoted(check.q)}, but the answer was ${quoted(check.right)}. Can you help me see why?`
+    : `In Recess I didn’t get to answer ${quoted(check.q)} (the answer was ${quoted(check.right)}). Can you walk me through it?`;
 
   const moveLabels: Record<RecessNextMove, string> = {
     continue: "Keep learning here",
@@ -637,9 +639,11 @@ export default function ChatRecess({ lesson, sessionId, model, mode, host, onDra
           onClick={() => onDraft(review)}>
           <RecessIcon name="quiz" size={14}/>{missed ? "Quiz me on what I missed" : "Quiz me on these"}
         </button>}
-        {stage === "log" && recorded && recorded.play.cards.length > 0 && recorded.cards.state !== "saved" && <button type="button" className="recess-key" data-glyph-host
-          disabled={recorded.cards.state === "saving"} onClick={() => void saveCards(recorded)}>
-          <RecessIcon name="lessons" size={14}/>{recorded.cards.state === "saving" ? "Saving…" : `Make ${recorded.play.cards.length === 1 ? "a flashcard" : `${recorded.play.cards.length} flashcards`}`}
+        {stage === "log" && recorded && recorded.play.cards.length > 0 && <button type="button" className="recess-key" data-glyph-host
+          aria-disabled={recorded.cards.state === "saving" || recorded.cards.state === "saved" || undefined} onClick={() => void saveCards(recorded)}>
+          <RecessIcon name="lessons" size={14}/>{recorded.cards.state === "saving" ? "Saving…"
+            : recorded.cards.state === "saved" ? `${recorded.play.cards.length === 1 ? "Flashcard" : "Flashcards"} saved`
+            : `Make ${recorded.play.cards.length === 1 ? "a flashcard" : `${recorded.play.cards.length} flashcards`}`}
         </button>}
       </div>
       <span className="recess-source-note">

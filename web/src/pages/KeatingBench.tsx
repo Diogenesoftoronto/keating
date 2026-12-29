@@ -10,6 +10,8 @@ import type { FeedbackEntry, QuizResultRecord } from "../keating/storage";
 import { sessionUsage } from "../hooks/session-metadata";
 import type { SessionData } from "../types/session";
 import { feedbackToOutcomeScore, inferBrowserLearnerTurnSignal, MIN_REAL_OUTCOMES } from "../keating/core";
+import { learnerWords } from "../keating/learner-words";
+import { answeredCards, quizEvidenceScore } from "../keating/quiz-evidence";
 import { listCachedSharedSessions, type SharedModelInfo } from "../keating/shared-sessions";
 import { downloadTextFile } from "../lib/browser-download";
 import { describeRanking, meanInterval, rankByEvidence, type RankResult, type ScoreInterval } from "../keating/bench-stats";
@@ -156,8 +158,9 @@ async function loadBenchmarkData(): Promise<BenchmarkData> {
 		model: session.model,
 		messages: session.messages,
 	}));
-	const [quizRecords, learnerState] = await Promise.all([
+	const [quizResults, questionChecks, learnerState] = await Promise.all([
 		keatingStorage.getQuizResults(),
+		keatingStorage.getQuestionChecks(),
 		keatingStorage.getLearnerState(),
 	]);
 	return {
@@ -165,7 +168,7 @@ async function loadBenchmarkData(): Promise<BenchmarkData> {
 			...shared,
 			...localSessions.filter((session): session is NonNullable<typeof session> => Boolean(session)),
 		],
-		quizRecords,
+		quizRecords: [...quizResults, ...answeredCards(questionChecks)],
 		feedbackEntries: learnerState?.feedbackHistory ?? [],
 	};
 }
@@ -278,7 +281,7 @@ function extractReplayCases(sample: SessionSample, model: SharedModelInfo): Repl
 		const message = sample.messages[index];
 		const role = (message as any).role;
 		if (role !== "user" && role !== "user-with-attachments") continue;
-		const learnerText = textFromMessage(message);
+		const learnerText = learnerWords(message as { content?: unknown });
 		const inferred = inferBrowserLearnerTurnSignal(learnerText, sample.title);
 		if (!inferred) continue;
 		const beforeAssistantText = [...sample.messages.slice(0, index)].reverse().find((candidate) => (candidate as any).role === "assistant");
@@ -373,10 +376,9 @@ function aggregateSamples(
 		filtered.map((sample) => [sample.id, aggregates.get(modelKey(serializeModel(sample.model)))])
 	);
 	for (const record of quizRecords) {
-		if (!(record.totalQuestions > 0) || !record.sessionId) continue;
-		const aggregate = aggregateBySessionId.get(record.sessionId);
-		if (!aggregate) continue;
-		const score = clamp01(record.score / record.totalQuestions);
+		const score = quizEvidenceScore(record);
+		const aggregate = record.sessionId ? aggregateBySessionId.get(record.sessionId) : undefined;
+		if (score === undefined || !aggregate) continue;
 		aggregate.quizCount += 1;
 		aggregate.outcomes.push({
 			score,
