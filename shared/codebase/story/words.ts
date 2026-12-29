@@ -1,5 +1,7 @@
 /** Numbers, shares and spans of time in the words a reader can check against a chart. */
 export const DAY = 86_400_000;
+/** From the first day of a week to its middle, which says which month most of it is in. */
+export const MIDWEEK = 3 * DAY;
 
 const NUMBERS = ["no", "one", "two", "three", "four", "five", "six", "seven", "eight", "nine", "ten"];
 export const inWords = (count: number) => NUMBERS[count] ?? count.toLocaleString("en-GB");
