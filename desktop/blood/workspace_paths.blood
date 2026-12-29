@@ -56,7 +56,7 @@ pub fn checked_path(root: str, path: str, allow_root: bool) -> str needs { std.s
         if kind_at(found, true)?.is_none() { fail Refused { message: "Dangling symlinks are not allowed." } }
         if !inside(root, std.sys.Fs.resolve(found)?) { fail Refused { message: "Symlink points outside the desktop workspace." } }
     } catch {
-        std.sys.IoError { path, kind } => fail refusal(std.sys.IoError { path, kind }),
+        std.sys.IoError { path: at, kind } => fail refusal(std.sys.IoError { path: at, kind }),
         Refused { message } => fail Refused { message },
     }
     target
