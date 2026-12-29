@@ -1,0 +1,1589 @@
+{
+	"version": 1,
+	"title": "Open papers worth learning from",
+	"about": "Each paper here may be read, copied and shared by anyone. For each we say what it asks, what to know first and what you can explain afterwards, and we ask questions that its own words settle. The papers stay with their sources; the index holds only what was written about them, with the page of every passage it quotes.",
+	"licence": {
+		"id": "cc-by-4.0",
+		"name": "CC BY 4.0",
+		"url": "https://creativecommons.org/licenses/by/4.0/"
+	},
+	"checked": "2026-12-29",
+	"groups": [
+		{
+			"id": "learning",
+			"question": "How do people learn, and how do we know?",
+			"about": "What helps things stay in memory, how that was measured, and an idea about learning that is popular and wrong. Keating's own way of teaching rests on findings like these.",
+			"papers": [
+				"weinstein-2018",
+				"murre-2015",
+				"karpicke-2016",
+				"settles-2016",
+				"newton-2017"
+			]
+		},
+		{
+			"id": "help",
+			"question": "Does help from a machine also teach you?",
+			"about": "Three experiments on people who hand part of their thinking to a machine. They measure different things, so compare what each could have seen.",
+			"papers": [
+				"grinschgl-2021",
+				"wang-2024",
+				"becker-2025"
+			]
+		},
+		{
+			"id": "trust",
+			"question": "How do we know a published result will hold up?",
+			"about": "Begin with how to read a paper at all. Then come the reasons why many findings fail when someone repeats them, and a test of a whole field's methods on something we understand completely.",
+			"papers": [
+				"carey-2020",
+				"ioannidis-2005",
+				"head-2015",
+				"jonas-2017"
+			]
+		},
+		{
+			"id": "count",
+			"question": "How do we count what nobody can count?",
+			"about": "Cells in a body, species on Earth, deaths that did not happen. Each paper reaches its number from things that can be counted, and says how far off it may be.",
+			"papers": [
+				"sender-2016",
+				"mora-2011",
+				"shattock-2024"
+			]
+		},
+		{
+			"id": "animals",
+			"question": "How do we know what an animal knows?",
+			"about": "One test, two species and a disagreement about what passing it means. Read them in this order.",
+			"papers": [
+				"prior-2008",
+				"kohda-2019"
+			]
+		},
+		{
+			"id": "unseen",
+			"question": "How do we know what happened when nobody was there?",
+			"about": "Footprints that the sea took back within weeks of their being found, and a tremor from more than a billion years ago. Both papers turn a trace into an event, step by step.",
+			"papers": [
+				"ashton-2014",
+				"abbott-2016"
+			]
+		},
+		{
+			"id": "treatment",
+			"question": "How do we know that a treatment works?",
+			"about": "Two trials that divided patients by chance. One could not hide the treatment from them, and that was the point. The other had to answer quickly, and give a clear answer.",
+			"papers": [
+				"kaptchuk-2010",
+				"recovery-2021"
+			]
+		},
+		{
+			"id": "pattern",
+			"question": "Is the pattern real, or do we see it because we look for one?",
+			"about": "A coin toss, a small word and the insects of 63 nature reserves. Each team suspected a pattern, and each shows what it takes to believe one.",
+			"papers": [
+				"bartos-2023",
+				"dingemanse-2013",
+				"hallmann-2017"
+			]
+		},
+		{
+			"id": "examples",
+			"question": "What can a machine learn from examples?",
+			"about": "Two ideas that language models still use, each simple enough to work out by hand.",
+			"papers": [
+				"sennrich-2015",
+				"wei-2022"
+			]
+		},
+		{
+			"id": "tools",
+			"question": "What does it take to make a tool that everyone can use?",
+			"about": "Habits for work that others can repeat, a library under much of science, and an enzyme from bacteria that became a way to edit genomes.",
+			"papers": [
+				"wilson-2017",
+				"harris-2020",
+				"jinek-2013"
+			]
+		}
+	],
+	"papers": [
+		{
+			"slug": "weinstein-2018",
+			"key": "doi:10.1186/s41235-017-0087-y",
+			"also": [
+				"pmc:PMC5780548",
+				"pubmed:29399621"
+			],
+			"title": "Teaching the science of learning",
+			"authors": [
+				"Yana Weinstein",
+				"Christopher R Madan",
+				"Megan A Sumeracki"
+			],
+			"year": 2018,
+			"venue": "Cognitive Research: Principles and Implications",
+			"field": "Psychology of learning",
+			"summary": "Memory researchers have tested ways of studying for more than a century, but few teachers get to hear about the work. This review takes six strategies, from spacing out study to pairing words with pictures. For each one it asks what the experiments show and how a teacher could use it, and it reads teachers' blogs to see what happens to the ideas in class.",
+			"licence": {
+				"id": "cc-by-4.0",
+				"name": "CC BY 4.0",
+				"url": "https://creativecommons.org/licenses/by/4.0/",
+				"readAt": "https://europepmc.org/api/getPdf?pmcid=PMC5780548",
+				"checked": "2026-12-29"
+			},
+			"source": "https://doi.org/10.1186/s41235-017-0087-y",
+			"pdf": {
+				"url": "https://europepmc.org/api/getPdf?pmcid=PMC5780548",
+				"bytes": 1848693,
+				"sha256": "45b97e958185e4074e1d1bfed82ea7f05a618014fd48a46f592b74c8e71b262f"
+			},
+			"pages": 17,
+			"words": 8772,
+			"level": 1,
+			"before": [
+				"That memory for new material fades with time, as a forgetting curve shows",
+				"Why an experiment compares a group that gets something with a group that does not"
+			],
+			"after": [
+				"Why the same hours of study can do different things on one day and on several",
+				"How mixing kinds of problem differs from coming back to a topic later",
+				"What retrieval practice asks a learner to do, and when it may not work",
+				"Why dual coding is a different idea from learning styles"
+			],
+			"code": [],
+			"questions": 10
+		},
+		{
+			"slug": "murre-2015",
+			"key": "doi:10.1371/journal.pone.0120644",
+			"also": [
+				"pmc:PMC4492928",
+				"pubmed:26148023"
+			],
+			"title": "Replication and Analysis of Ebbinghaus' Forgetting Curve",
+			"authors": [
+				"Jaap M J Murre",
+				"Joeri Dros"
+			],
+			"year": 2015,
+			"venue": "PLOS ONE",
+			"field": "Psychology of learning",
+			"summary": "In 1880 Hermann Ebbinghaus learned lists of nonsense syllables, waited, and timed how long it took to learn them again. His forgetting curve is in every textbook, yet it comes from one man's memory. Here a student repeats the experiment, with some 70 hours of learning spread over 75 days and gaps from twenty minutes to a month, to see whether the curve comes back.",
+			"licence": {
+				"id": "cc-by-4.0",
+				"name": "CC BY 4.0",
+				"url": "https://creativecommons.org/licenses/by/4.0/",
+				"readAt": "https://api.crossref.org/works/10.1371%2Fjournal.pone.0120644",
+				"checked": "2026-12-29"
+			},
+			"source": "https://doi.org/10.1371/journal.pone.0120644",
+			"pdf": {
+				"url": "https://europepmc.org/api/getPdf?pmcid=PMC4492928",
+				"bytes": 807435,
+				"sha256": "2407f0f32f73ae944fd57736d6f825b787719f3c0fd6487f07392833ceee9120"
+			},
+			"pages": 23,
+			"words": 9627,
+			"level": 1,
+			"before": [
+				"What a mean and an error bar say",
+				"How to read an axis whose steps grow from minutes to days"
+			],
+			"after": [
+				"What savings measure, and how that differs from being able to recall something",
+				"Why a curve from one person had to be repeated by another",
+				"Why the first and last items of a list bend the curve",
+				"Why a bump after one day is no proof that sleep helps memory"
+			],
+			"code": [],
+			"questions": 10
+		},
+		{
+			"slug": "karpicke-2016",
+			"key": "doi:10.3389/fpsyg.2016.00350",
+			"also": [
+				"pmc:PMC4786565",
+				"pubmed:27014156"
+			],
+			"title": "Retrieval-Based Learning: Positive Effects of Retrieval Practice in Elementary School Children",
+			"authors": [
+				"Jeffrey D Karpicke",
+				"Janell R Blunt",
+				"Megan A Smith"
+			],
+			"year": 2016,
+			"venue": "Frontiers in Psychology",
+			"field": "Psychology of learning",
+			"summary": "Pulling something out of memory is a known way to help college students learn it, but much less is known about children. They might recall too little to gain anything, or the gain might depend on how well they read. The authors had 88 fourth graders in Indianapolis study word lists, then either read words again or complete them from clues, and tested what stayed.",
+			"licence": {
+				"id": "cc-by-4.0",
+				"name": "CC BY 4.0",
+				"url": "https://creativecommons.org/licenses/by/4.0/",
+				"readAt": "https://www.frontiersin.org/journals/psychology/articles/10.3389/fpsyg.2016.00350/full",
+				"checked": "2026-12-29"
+			},
+			"source": "https://doi.org/10.3389/fpsyg.2016.00350",
+			"pdf": {
+				"url": "https://europepmc.org/api/getPdf?pmcid=PMC4786565",
+				"bytes": 879252,
+				"sha256": "43717b184f19d7d2f1b02c7589b2641c69e01cddbffcf4116fde7c79e7237b8d"
+			},
+			"pages": 9,
+			"words": 5020,
+			"level": 1,
+			"before": [
+				"What it means to compare two conditions within the same person",
+				"What it means for a method to help some people more than others"
+			],
+			"after": [
+				"Why a study of retrieval practice needs words that are simply studied again",
+				"Why it matters how often children succeed while they practise",
+				"What leaving out feedback lets an experiment claim",
+				"How a skill can raise test scores without changing what a method adds"
+			],
+			"code": [],
+			"questions": 9
+		},
+		{
+			"slug": "settles-2016",
+			"key": "acl:P16-1174",
+			"also": [],
+			"title": "A Trainable Spaced Repetition Model for Language Learning",
+			"authors": [
+				"Burr Settles",
+				"Brendan Meeder"
+			],
+			"year": 2016,
+			"venue": "Proceedings of the 54th Annual Meeting of the Association for Computational Linguistics (Volume 1: Long Papers)",
+			"field": "Psychology of learning",
+			"summary": "A language app has to decide when to show you a word again. Older rules rely on a few numbers chosen by hand, and nobody can look into a learner's head to see how fast a word is fading. Two researchers fit a model of forgetting to practice records from Duolingo, compare it with older rules, and then try it on the app's own students.",
+			"licence": {
+				"id": "cc-by-4.0",
+				"name": "CC BY 4.0",
+				"url": "https://creativecommons.org/licenses/by/4.0/",
+				"readAt": "https://aclanthology.org/P16-1174/",
+				"checked": "2026-12-29"
+			},
+			"source": "https://aclanthology.org/P16-1174/",
+			"pdf": {
+				"url": "https://aclanthology.org/P16-1174.pdf",
+				"bytes": 444284,
+				"sha256": "99ca9c26aebbaaf449ccdbccb062114bec484ee48a22e679f9b827eab0e1dcd2"
+			},
+			"pages": 11,
+			"words": 5080,
+			"level": 2,
+			"before": [
+				"What a half-life is, and how something decays by halves",
+				"What it means to fit a model to some data and test it on other data",
+				"That practice spread over time tends to beat cramming"
+			],
+			"after": [
+				"How a half-life turns the time since practice into a chance of recall",
+				"How two older practice schedules can be written as cases of one model",
+				"Why one measure of a model may not fit every use of it",
+				"What a study of return visits can and cannot say about learning"
+			],
+			"code": [
+				"https://github.com/duolingo/halflife-regression"
+			],
+			"questions": 10
+		},
+		{
+			"slug": "newton-2017",
+			"key": "doi:10.3389/fpsyg.2017.00444",
+			"also": [
+				"pmc:PMC5366351",
+				"pubmed:28396647"
+			],
+			"title": "Evidence-Based Higher Education - Is the Learning Styles 'Myth' Important?",
+			"authors": [
+				"Philip M Newton",
+				"Mahallad Miah"
+			],
+			"year": 2017,
+			"venue": "Frontiers in Psychology",
+			"field": "Psychology of learning",
+			"summary": "The idea that people learn best when teaching matches their “learning style” has been tested many times, and no evidence supports it. Surveys still find that many teachers believe it. Two researchers asked academics in UK universities what they believe, what they use, how serious they find the possible harms, and what they would do after being told about the evidence.",
+			"licence": {
+				"id": "cc-by-4.0",
+				"name": "CC BY 4.0",
+				"url": "https://creativecommons.org/licenses/by/4.0/",
+				"readAt": "https://www.frontiersin.org/journals/psychology/articles/10.3389/fpsyg.2017.00444/full",
+				"checked": "2026-12-29"
+			},
+			"source": "https://doi.org/10.3389/fpsyg.2017.00444",
+			"pdf": {
+				"url": "https://europepmc.org/api/getPdf?pmcid=PMC5366351",
+				"bytes": 1739656,
+				"sha256": "5073856693b5f4cfe902b1233c9fdce99ff8976980176d23ea301d065b7fdf89"
+			},
+			"pages": 9,
+			"words": 6187,
+			"level": 1,
+			"before": [
+				"The difference between liking a way of learning and learning more from it",
+				"How people who choose to answer a survey can differ from everyone it is meant to cover"
+			],
+			"after": [
+				"What would have to be true for matching teaching to a style to work",
+				"Why a survey may hide its subject and mix its statements",
+				"Why variety in teaching is a different thing from learning styles",
+				"What an answer given at the end of a survey can and cannot show"
+			],
+			"code": [],
+			"questions": 10
+		},
+		{
+			"slug": "grinschgl-2021",
+			"key": "doi:10.1177/17470218211008060",
+			"also": [
+				"pmc:PMC8358584",
+				"pubmed:33752519"
+			],
+			"title": "Consequences of cognitive offloading: Boosting performance but diminishing memory",
+			"authors": [
+				"Sandra Grinschgl",
+				"Frank Papenmeier",
+				"Hauke S Meyerhoff"
+			],
+			"year": 2021,
+			"venue": "Quarterly Journal of Experimental Psychology",
+			"field": "Psychology of learning",
+			"summary": "Phones, notes and calendars let us put information outside our heads and get on with the job. Whether what we put there also stays in memory is harder to tell, and it may depend on whether we mean to remember it. In three experiments students rebuilt patterns of pictures on a tablet while the researchers changed how they could look back at the original, and then tested their memory.",
+			"licence": {
+				"id": "cc-by-4.0",
+				"name": "CC BY 4.0",
+				"url": "https://creativecommons.org/licenses/by/4.0/",
+				"readAt": "https://api.crossref.org/works/10.1177%2F17470218211008060",
+				"checked": "2026-12-29"
+			},
+			"source": "https://doi.org/10.1177/17470218211008060",
+			"pdf": {
+				"url": "https://europepmc.org/api/getPdf?pmcid=PMC8358584",
+				"bytes": 843553,
+				"sha256": "7b24aeb24497983be84ba80d37816594d907d97b34e587ec7127e4137a39501c"
+			},
+			"pages": 20,
+			"words": 10943,
+			"level": 2,
+			"before": [
+				"What working memory is: the small amount you can hold in mind at once",
+				"That some things which make study harder can help it last",
+				"What it means when the effect of one factor depends on another"
+			],
+			"after": [
+				"Why raising the cost of a look changes how people go about a task",
+				"Why doing a task well and remembering it are measured separately",
+				"Why it matters whether people know a memory test is coming",
+				"What forcing one way of working can show that free choice cannot"
+			],
+			"code": [],
+			"questions": 10
+		},
+		{
+			"slug": "wang-2024",
+			"key": "arxiv:2410.03017",
+			"also": [],
+			"title": "Tutor CoPilot: A Human-AI Approach for Scaling Real-Time Expertise",
+			"authors": [
+				"Rose E. Wang",
+				"Ana T. Ribeiro",
+				"Carly D. Robinson",
+				"Susanna Loeb",
+				"Dora Demszky"
+			],
+			"year": 2024,
+			"venue": "arXiv",
+			"field": "Education",
+			"summary": "Coaching by experts can help new tutors, but it costs money and time. A language model can offer help in the middle of a lesson, yet it may not teach as an experienced teacher would. Stanford researchers built Tutor CoPilot, which suggests replies to maths tutors as they chat with pupils, and tested it in a randomized trial inside a school district's tutoring programme.",
+			"licence": {
+				"id": "cc-by-4.0",
+				"name": "CC BY 4.0",
+				"url": "https://creativecommons.org/licenses/by/4.0/",
+				"readAt": "https://api.datacite.org/dois/10.48550/arXiv.2410.03017",
+				"checked": "2026-12-29"
+			},
+			"source": "https://arxiv.org/abs/2410.03017",
+			"pdf": {
+				"url": "https://arxiv.org/pdf/2410.03017",
+				"bytes": 1993820,
+				"sha256": "90274f5c23ea01d4c3c4921b4abb6b369665a1d23deabb0dd4fb255cd09bfa7f"
+			},
+			"pages": 53,
+			"words": 14253,
+			"level": 2,
+			"before": [
+				"What a randomized controlled trial is",
+				"The difference between being offered a tool and using it",
+				"What a p-value says, and why testing many outcomes at once needs care"
+			],
+			"after": [
+				"Why the tutors, not the pupils, were put into groups, and what that rules out",
+				"How the effect of offering a tool differs from the effect of using it",
+				"What a short test at the end of a lesson can and cannot stand for",
+				"What it would take to know whether the tutors themselves learned"
+			],
+			"code": [
+				"https://github.com/anatrindaderibeiro/tutorcopilot_analysis",
+				"https://github.com/rosewang2008/tutor-copilot"
+			],
+			"questions": 10
+		},
+		{
+			"slug": "becker-2025",
+			"key": "arxiv:2507.09089",
+			"also": [],
+			"title": "Measuring the Impact of Early-2025 AI on Experienced Open-Source Developer Productivity",
+			"authors": [
+				"Joel Becker",
+				"Nate Rush",
+				"Elizabeth Barnes",
+				"David Rein"
+			],
+			"year": 2025,
+			"venue": "arXiv",
+			"field": "Software engineering",
+			"summary": "Many programmers now work with AI tools, but small made-up tasks cannot show what happens in large projects that people know well. Counting lines of code or finished changes can mislead too. The authors had 16 experienced open-source developers work on real tasks from their own projects, let chance decide for each task whether AI was allowed, and measured how long each one took.",
+			"licence": {
+				"id": "cc-by-4.0",
+				"name": "CC BY 4.0",
+				"url": "https://creativecommons.org/licenses/by/4.0/",
+				"readAt": "https://api.datacite.org/dois/10.48550/arXiv.2507.09089",
+				"checked": "2026-12-29"
+			},
+			"source": "https://arxiv.org/abs/2507.09089",
+			"pdf": {
+				"url": "https://arxiv.org/pdf/2507.09089",
+				"bytes": 5668559,
+				"sha256": "e34c776c8fd1bf644a549f082f9b4e01190e5c22c9da2226fae6d1b5fb62d7ac"
+			},
+			"pages": 51,
+			"words": 18900,
+			"level": 2,
+			"before": [
+				"What random assignment does in an experiment",
+				"How an open-source project takes in changes: issues, pull requests and review",
+				"What a confidence interval says about an estimate"
+			],
+			"after": [
+				"Why the tasks were listed before anyone knew whether AI would be allowed",
+				"Why counting code or finished changes can be a poor measure of productivity",
+				"How to weigh possible causes in a study not built to test each of them",
+				"Which settings the result can and cannot be carried over to"
+			],
+			"code": [],
+			"questions": 10
+		},
+		{
+			"slug": "carey-2020",
+			"key": "doi:10.1371/journal.pcbi.1008032",
+			"also": [
+				"pmc:PMC7392212",
+				"pubmed:32730251"
+			],
+			"title": "Ten simple rules for reading a scientific paper",
+			"authors": [
+				"Maureen A Carey",
+				"Kevin L Steiner",
+				"William A Petri"
+			],
+			"year": 2020,
+			"venue": "PLOS Computational Biology",
+			"field": "Research methods",
+			"summary": "A scientific paper is not read like a news story or a textbook, and newcomers are often handed a stack of them with little help. Three researchers ask how to read one so that you understand it. They set out ten rules, drawn from their own time as readers and as mentors.",
+			"licence": {
+				"id": "cc-by-4.0",
+				"name": "CC BY 4.0",
+				"url": "https://creativecommons.org/licenses/by/4.0/",
+				"readAt": "https://api.crossref.org/works/10.1371%2Fjournal.pcbi.1008032",
+				"checked": "2026-12-29"
+			},
+			"source": "https://doi.org/10.1371/journal.pcbi.1008032",
+			"pdf": {
+				"url": "https://europepmc.org/api/getPdf?pmcid=PMC7392212",
+				"bytes": 253727,
+				"sha256": "902729a94a310a65bfa86a48dcab464b3847cb541d1432778abe3d5370fb6ba1"
+			},
+			"pages": 6,
+			"words": 2479,
+			"level": 1,
+			"before": [
+				"That a research paper is split into parts such as methods, results and discussion",
+				"What the legend or caption under a figure is for"
+			],
+			"after": [
+				"How to keep a long paper from becoming too much at once",
+				"What to ask of a whole paper, and of each figure in it",
+				"What reading critically asks of you, about the paper and about yourself",
+				"How to carry what you read into your own work"
+			],
+			"code": [],
+			"questions": 10
+		},
+		{
+			"slug": "ioannidis-2005",
+			"key": "doi:10.1371/journal.pmed.0020124",
+			"also": [
+				"pmc:PMC1182327",
+				"pubmed:16060722"
+			],
+			"title": "Why most published research findings are false",
+			"authors": [
+				"John P A Ioannidis"
+			],
+			"year": 2005,
+			"venue": "PLoS Medicine",
+			"field": "Research methods",
+			"summary": "Studies report a new link, and later studies often fail to find it again. How can that happen so much, when each result passed a statistical test? John Ioannidis builds a simple model of the chance that a claimed finding is true, and works through what raises and lowers it. This is an essay with calculations, not a new experiment.",
+			"licence": {
+				"id": "cc-by-4.0",
+				"name": "CC BY 4.0",
+				"url": "https://creativecommons.org/licenses/by/4.0/",
+				"readAt": "https://api.crossref.org/works/10.1371%2Fjournal.pmed.0020124",
+				"checked": "2026-12-29"
+			},
+			"source": "https://doi.org/10.1371/journal.pmed.0020124",
+			"pdf": {
+				"url": "https://europepmc.org/api/getPdf?pmcid=PMC1182327",
+				"bytes": 255629,
+				"sha256": "ffc1005680cb620eec4c913437dfabbf311b535cfe16cbaeb2faec1f92afc362"
+			},
+			"pages": 6,
+			"words": 4416,
+			"level": 2,
+			"before": [
+				"What it means to call a result significant at a p-value below 0.05",
+				"What a false positive is",
+				"How to read a ratio, such as one true link for every thousand false ones"
+			],
+			"after": [
+				"What the chance that a claim is true depends on, besides its p-value",
+				"What bias means here, and how it differs from bad luck",
+				"Why the same significance test can deserve different trust in different fields",
+				"What researchers and readers can do about it"
+			],
+			"code": [],
+			"questions": 9
+		},
+		{
+			"slug": "head-2015",
+			"key": "doi:10.1371/journal.pbio.1002106",
+			"also": [
+				"pmc:PMC4359000",
+				"pubmed:25768323"
+			],
+			"title": "The extent and consequences of p-hacking in science",
+			"authors": [
+				"Megan L Head",
+				"Luke Holman",
+				"Rob Lanfear",
+				"Andrew T Kahn",
+				"Michael D Jennions"
+			],
+			"year": 2015,
+			"venue": "PLOS Biology",
+			"field": "Research methods",
+			"summary": "Journals and careers favour results that pass the line called statistical significance. That invites a quiet fix known as p-hacking: trying data and analyses until something passes. It is hard to see in any one paper. The authors gather p-values from great numbers of papers, and from studies pooled in meta-analyses, and ask what their spread gives away.",
+			"licence": {
+				"id": "cc-by-4.0",
+				"name": "CC BY 4.0",
+				"url": "https://creativecommons.org/licenses/by/4.0/",
+				"readAt": "https://api.crossref.org/works/10.1371%2Fjournal.pbio.1002106",
+				"checked": "2026-12-29"
+			},
+			"source": "https://doi.org/10.1371/journal.pbio.1002106",
+			"pdf": {
+				"url": "https://europepmc.org/api/getPdf?pmcid=PMC4359000",
+				"bytes": 579104,
+				"sha256": "769d967609d464d2079e92a0c968ce8eb9d895bcfefd51256e097584eb050a4a"
+			},
+			"pages": 15,
+			"words": 4617,
+			"level": 2,
+			"before": [
+				"What a p-value is, and what the usual cut-off of 0.05 does",
+				"How to read a histogram: bars that count how many values fall in each range",
+				"That a meta-analysis pools the results of several studies on one question"
+			],
+			"after": [
+				"Which everyday choices in an analysis can amount to p-hacking",
+				"How the spread of many p-values can show a real effect, and how it can show tampering",
+				"What p-hacking can and cannot do to a meta-analysis",
+				"What counting p-values from many papers cannot tell you"
+			],
+			"code": [],
+			"questions": 10
+		},
+		{
+			"slug": "jonas-2017",
+			"key": "doi:10.1371/journal.pcbi.1005268",
+			"also": [
+				"pmc:PMC5230747",
+				"pubmed:28081141"
+			],
+			"title": "Could a Neuroscientist Understand a Microprocessor?",
+			"authors": [
+				"Eric Jonas",
+				"Konrad Paul Kording"
+			],
+			"year": 2017,
+			"venue": "PLOS Computational Biology",
+			"field": "Neuroscience",
+			"summary": "Neuroscientists gather ever more data about brains. Yet it is hard to tell whether an analysis of such data has found the truth, since nobody knows the right answer. Eric Jonas and Konrad Kording take a simulated microprocessor that ran early video games, whose workings are known, and study it with the methods used on brains.",
+			"licence": {
+				"id": "cc-by-4.0",
+				"name": "CC BY 4.0",
+				"url": "https://creativecommons.org/licenses/by/4.0/",
+				"readAt": "https://api.crossref.org/works/10.1371%2Fjournal.pcbi.1005268",
+				"checked": "2026-12-29"
+			},
+			"source": "https://doi.org/10.1371/journal.pcbi.1005268",
+			"pdf": {
+				"url": "https://europepmc.org/api/getPdf?pmcid=PMC5230747",
+				"bytes": 3121265,
+				"sha256": "9aa4f4db91746959b880843c05b3d3f5a62b75cba5bfc903d6581bb2ae3c81f6"
+			},
+			"pages": 24,
+			"words": 8337,
+			"level": 2,
+			"before": [
+				"That a processor is built from transistors, which act as tiny switches",
+				"That neurons signal with brief pulses called spikes",
+				"What it means for two signals to be correlated"
+			],
+			"after": [
+				"Why a machine that people built can test methods meant for brains",
+				"What would count as understanding such a machine",
+				"What removing parts, recording activity and looking for links can each tell",
+				"How far a test on a chip says anything about the brain"
+			],
+			"code": [],
+			"questions": 10
+		},
+		{
+			"slug": "sender-2016",
+			"key": "doi:10.1371/journal.pbio.1002533",
+			"also": [
+				"pmc:PMC4991899",
+				"pubmed:27541692"
+			],
+			"title": "Revised Estimates for the Number of Human and Bacteria Cells in the Body",
+			"authors": [
+				"Ron Sender",
+				"Shai Fuchs",
+				"Ron Milo"
+			],
+			"year": 2016,
+			"venue": "PLOS Biology",
+			"field": "Human biology",
+			"summary": "How many cells are you made of, and how many bacteria live with them? Published totals differ by orders of magnitude, and few rest on any measurement. Nobody can count them one by one. Three researchers rebuild both numbers for a standard adult man from published data, showing each step and how unsure it is.",
+			"licence": {
+				"id": "cc-by-4.0",
+				"name": "CC BY 4.0",
+				"url": "https://creativecommons.org/licenses/by/4.0/",
+				"readAt": "https://api.crossref.org/works/10.1371%2Fjournal.pbio.1002533",
+				"checked": "2026-12-29"
+			},
+			"source": "https://doi.org/10.1371/journal.pbio.1002533",
+			"pdf": {
+				"url": "https://europepmc.org/api/getPdf?pmcid=PMC4991899",
+				"bytes": 699471,
+				"sha256": "23a547d8c8c95a665e6d2f8b7bdea4d1b0369b8273db5b13fd2b01a3f2b2f09b"
+			},
+			"pages": 14,
+			"words": 5023,
+			"level": 1,
+			"before": [
+				"What a power of ten is, so that a million million makes sense",
+				"That a number per litre times a volume in litres gives a total"
+			],
+			"after": [
+				"How to estimate a total from how crowded something is and how much room it takes",
+				"Why counting cells and weighing them give very different pictures of a body",
+				"How a rough sum can check a detailed count",
+				"Where these estimates could still be wrong"
+			],
+			"code": [],
+			"questions": 10
+		},
+		{
+			"slug": "mora-2011",
+			"key": "doi:10.1371/journal.pbio.1001127",
+			"also": [
+				"pmc:PMC3160336",
+				"pubmed:21886479"
+			],
+			"title": "How many species are there on Earth and in the ocean?",
+			"authors": [
+				"Camilo Mora",
+				"Derek P Tittensor",
+				"Sina Adl",
+				"Alastair G B Simpson",
+				"Boris Worm"
+			],
+			"year": 2011,
+			"venue": "PLoS Biology",
+			"field": "Ecology",
+			"summary": "Nobody knows how many species live on Earth. Sampling is far from complete, and experts’ guesses ran from 3 million to 100 million. The ranks above species, such as families and orders, are much better known. The authors ask whether the pattern among those ranks can show how many species there must be.",
+			"licence": {
+				"id": "cc-by-4.0",
+				"name": "CC BY 4.0",
+				"url": "https://creativecommons.org/licenses/by/4.0/",
+				"readAt": "https://api.crossref.org/works/10.1371%2Fjournal.pbio.1001127",
+				"checked": "2026-12-29"
+			},
+			"source": "https://doi.org/10.1371/journal.pbio.1001127",
+			"pdf": {
+				"url": "https://europepmc.org/api/getPdf?pmcid=PMC3160336",
+				"bytes": 447085,
+				"sha256": "d4f53cb333623b0f6e4c5ea3288e753abfbc2ff2efbdef262c64b9d1fb67b51b"
+			},
+			"pages": 8,
+			"words": 4406,
+			"level": 2,
+			"before": [
+				"That living things are sorted into nested ranks: species, genus, family, order, class, phylum",
+				"What it means for a curve to level off",
+				"What a fitted line is, and why extending it past the data is risky"
+			],
+			"after": [
+				"Why species cannot simply be counted, or their number read off a discovery curve",
+				"How better known ranks can be used to estimate a lesser known one",
+				"How such an estimate can be tested and where it may lean",
+				"Why the answer depends on what is meant by a species"
+			],
+			"code": [],
+			"questions": 10
+		},
+		{
+			"slug": "shattock-2024",
+			"key": "doi:10.1016/s0140-6736(24)00850-x",
+			"also": [
+				"pmc:PMC11140691",
+				"pubmed:38705159"
+			],
+			"title": "Contribution of vaccination to improved survival and health: modelling 50 years of the Expanded Programme on Immunization",
+			"authors": [
+				"Andrew J Shattock",
+				"Helen C Johnson",
+				"So Yoon Sim",
+				"Austin Carter",
+				"Philipp Lambach",
+				"Raymond C W Hutubessy",
+				"Kimberly M Thompson",
+				"Kamran Badizadegan",
+				"Brian Lambert",
+				"Matthew J Ferrari",
+				"Mark Jit",
+				"Han Fu",
+				"Sheetal P Silal",
+				"Rachel A Hounsell",
+				"Richard G White",
+				"Jonathan F Mosser",
+				"Katy A M Gaythorpe",
+				"Caroline L Trotter",
+				"Ann Lindstrand",
+				"Katherine L O'Brien",
+				"Naor Bar-Zeev"
+			],
+			"year": 2024,
+			"venue": "The Lancet",
+			"field": "Public health",
+			"summary": "Since 1974 a programme of the World Health Organization has worked to bring vaccines to children everywhere. How many lives has that saved? A death that did not happen leaves no record. The authors combine many models to compare what happened with a world where nobody had been vaccinated since then, for 14 diseases and infections.",
+			"licence": {
+				"id": "cc-by-3.0-igo",
+				"name": "CC BY 3.0 IGO",
+				"url": "https://creativecommons.org/licenses/by/3.0/igo/",
+				"readAt": "https://api.crossref.org/works/10.1016%2Fs0140-6736(24)00850-x",
+				"checked": "2026-12-29"
+			},
+			"source": "https://doi.org/10.1016/s0140-6736(24)00850-x",
+			"pdf": {
+				"url": "https://europepmc.org/api/getPdf?pmcid=PMC11140691",
+				"bytes": 709497,
+				"sha256": "6cff17e4f290ae476869f008a6845e4bb190db82b17c234d9b8bfe74d0a89be2"
+			},
+			"pages": 10,
+			"words": 5652,
+			"level": 2,
+			"before": [
+				"What a model is in this sense: rules and data used to work out what would happen",
+				"The difference between a fall of so many per cent and a fall of so many deaths",
+				"That some infections spread from person to person and others do not"
+			],
+			"after": [
+				"How anyone can estimate deaths that never happened",
+				"Why some vaccines also protect people who did not get them",
+				"Why relative and absolute gains can rank regions differently",
+				"What the figures leave out and how sure they are"
+			],
+			"code": [
+				"https://github.com/WorldHealthOrganization/epi50-vaccine-impact"
+			],
+			"questions": 10
+		},
+		{
+			"slug": "prior-2008",
+			"key": "doi:10.1371/journal.pbio.0060202",
+			"also": [
+				"pmc:PMC2517622",
+				"pubmed:18715117"
+			],
+			"title": "Mirror-induced behavior in the magpie (Pica pica): evidence of self-recognition",
+			"authors": [
+				"Helmut Prior",
+				"Ariane Schwarz",
+				"Onur Güntürkün"
+			],
+			"year": 2008,
+			"venue": "PLoS Biology",
+			"field": "Animal cognition",
+			"summary": "A few apes come to treat the face in a mirror as their own, and a mark that only the mirror shows is the usual test. Magpies belong to the crows, a family known for clever feats, but their brains are built very differently from ours. The authors put five magpies in front of mirrors to see how they behave.",
+			"licence": {
+				"id": "cc-by-4.0",
+				"name": "CC BY 4.0",
+				"url": "https://creativecommons.org/licenses/by/4.0/",
+				"readAt": "https://api.crossref.org/works/10.1371%2Fjournal.pbio.0060202",
+				"checked": "2026-12-29"
+			},
+			"source": "https://doi.org/10.1371/journal.pbio.0060202",
+			"pdf": {
+				"url": "https://europepmc.org/api/getPdf?pmcid=PMC2517622",
+				"bytes": 343253,
+				"sha256": "2e606eeaebe7dbc0d85557f2684be5698803297a771a0f69869408a2f5060eb1"
+			},
+			"pages": 9,
+			"words": 4383,
+			"level": 1,
+			"before": [
+				"That apes and birds are only distantly related",
+				"What a control condition is for",
+				"That the neocortex is the layered outer part of a mammal’s brain"
+			],
+			"after": [
+				"What the mark test asks of an animal, and why the mark goes where it does",
+				"Which other explanations the control conditions are meant to shut out",
+				"Why the way an animal behaves before the test also matters",
+				"What passing would and would not say about an animal’s mind"
+			],
+			"code": [],
+			"questions": 10
+		},
+		{
+			"slug": "kohda-2019",
+			"key": "doi:10.1371/journal.pbio.3000021",
+			"also": [
+				"pmc:PMC6366756",
+				"pubmed:30730878"
+			],
+			"title": "If a fish can pass the mark test, what are the implications for consciousness and self-awareness testing in animals?",
+			"authors": [
+				"Masanori Kohda",
+				"Takashi Hotta",
+				"Tomohiro Takeyama",
+				"Satoshi Awata",
+				"Hirokazu Tanaka",
+				"Jun-Ya Asai",
+				"Alex L Jordan"
+			],
+			"year": 2019,
+			"venue": "PLOS Biology",
+			"field": "Animal cognition",
+			"summary": "Passing the mirror and mark test is often read as a sign of self-awareness, and it was designed for animals with hands and faces like ours. The authors put a small fish, the cleaner wrasse, which lives by picking parasites off other fish, through a version of the test. Then they ask what the outcome means for the test itself.",
+			"licence": {
+				"id": "cc-by-4.0",
+				"name": "CC BY 4.0",
+				"url": "https://creativecommons.org/licenses/by/4.0/",
+				"readAt": "https://api.crossref.org/works/10.1371%2Fjournal.pbio.3000021",
+				"checked": "2026-12-29"
+			},
+			"source": "https://doi.org/10.1371/journal.pbio.3000021",
+			"pdf": {
+				"url": "https://europepmc.org/api/getPdf?pmcid=PMC6366756",
+				"bytes": 1174946,
+				"sha256": "c053b99a9a69b845b0bcb1cf2c1e737e6d69d15e78f468e0adbaae76bc57b7d5"
+			},
+			"pages": 17,
+			"words": 7318,
+			"level": 2,
+			"before": [
+				"What the mirror and mark test asks of an animal",
+				"What a sham treatment controls for",
+				"That a fish has no hands to touch a mark with"
+			],
+			"after": [
+				"How a test made for apes can be fitted to a fish, and what is lost on the way",
+				"Which controls bear on other explanations of what the fish did",
+				"What different readers could conclude from the same behaviour",
+				"How the authors read their own observations, and why"
+			],
+			"code": [],
+			"questions": 10
+		},
+		{
+			"slug": "ashton-2014",
+			"key": "doi:10.1371/journal.pone.0088329",
+			"also": [
+				"pmc:PMC3917592",
+				"pubmed:24516637"
+			],
+			"title": "Hominin footprints from early Pleistocene deposits at Happisburgh, UK",
+			"authors": [
+				"Nick Ashton",
+				"Simon G Lewis",
+				"Isabelle De Groote",
+				"Sarah M Duffy",
+				"Martin Bates",
+				"Richard Bates",
+				"Peter Hoare",
+				"Mark Lewis",
+				"Simon A Parfitt",
+				"Sylvia Peglar",
+				"Craig Williams",
+				"Chris Stringer"
+			],
+			"year": 2014,
+			"venue": "PLoS ONE",
+			"field": "Archaeology",
+			"summary": "Footprints of early humans almost never survive. In 2013 the sea stripped the sand from a beach in eastern England and laid bare old river silts dotted with hollows, which the tides wiped out within weeks. The authors recorded the surface while they could, and ask what made the hollows and what they can tell.",
+			"licence": {
+				"id": "cc-by-4.0",
+				"name": "CC BY 4.0",
+				"url": "https://creativecommons.org/licenses/by/4.0/",
+				"readAt": "https://api.crossref.org/works/10.1371%2Fjournal.pone.0088329",
+				"checked": "2026-12-29"
+			},
+			"source": "https://doi.org/10.1371/journal.pone.0088329",
+			"pdf": {
+				"url": "https://europepmc.org/api/getPdf?pmcid=PMC3917592",
+				"bytes": 8039098,
+				"sha256": "919c977f184c71432c317c4d429f4405a435e76100ea3d2c21f5022d58c8fd40"
+			},
+			"pages": 13,
+			"words": 3629,
+			"level": 1,
+			"before": [
+				"What a sediment is: sand or mud that settles in layers",
+				"That there have been several kinds of human, most now extinct",
+				"What it means to estimate one measurement from another, such as height from foot length"
+			],
+			"after": [
+				"Why a footprint so rarely lasts, and what it takes",
+				"How other explanations for a set of hollows can be ruled out",
+				"What the size and direction of prints can be made to say",
+				"Where the evidence stops"
+			],
+			"code": [],
+			"questions": 10
+		},
+		{
+			"slug": "abbott-2016",
+			"key": "arxiv:1602.03837",
+			"also": [
+				"doi:10.1103/physrevlett.116.061102"
+			],
+			"title": "Observation of Gravitational Waves from a Binary Black Hole Merger",
+			"authors": [
+				"The LIGO Scientific Collaboration",
+				"The Virgo Collaboration"
+			],
+			"year": 2016,
+			"venue": "arXiv",
+			"field": "Physics",
+			"summary": "Einstein’s theory says that masses in motion can send out ripples that stretch space, but by the time such a ripple reaches Earth the stretch is extremely small. This paper reports a signal that two detectors in the United States recorded on 14 September 2015. The authors ask what made it, and how to tell it from noise when no detector can be shielded from gravitational waves.",
+			"licence": {
+				"id": "cc-by-4.0",
+				"name": "CC BY 4.0",
+				"url": "https://creativecommons.org/licenses/by/4.0/",
+				"readAt": "https://api.datacite.org/dois/10.48550/arXiv.1602.03837",
+				"checked": "2026-12-29"
+			},
+			"source": "https://arxiv.org/abs/1602.03837",
+			"pdf": {
+				"url": "https://arxiv.org/pdf/1602.03837",
+				"bytes": 935476,
+				"sha256": "e5e864c23d015b69be17e5b5d51b5b462d2829353a867513414b6728f54589c4"
+			},
+			"pages": 16,
+			"words": 5298,
+			"level": 2,
+			"before": [
+				"What the frequency and the amplitude of a wave are",
+				"That in Einstein’s theory, gravity is a matter of space and time being bent",
+				"What it means that chance alone would give a result only once in very many tries"
+			],
+			"after": [
+				"Why a detector has two long arms, and why a second detector stands far away",
+				"How to count false alarms when the detector cannot be shielded from the thing it looks for",
+				"Why a signal that rises in pitch can tell how heavy and how small its source is",
+				"How one recorded signal can be used to test a theory"
+			],
+			"code": [],
+			"questions": 10
+		},
+		{
+			"slug": "kaptchuk-2010",
+			"key": "doi:10.1371/journal.pone.0015591",
+			"also": [
+				"pmc:PMC3008733",
+				"pubmed:21203519"
+			],
+			"title": "Placebos without deception: a randomized controlled trial in irritable bowel syndrome",
+			"authors": [
+				"Ted J Kaptchuk",
+				"Elizabeth Friedlander",
+				"John M Kelley",
+				"M Norma Sanchez",
+				"Efi Kokkotou",
+				"Joyce P Singer",
+				"Magda Kowalczykowski",
+				"Franklin G Miller",
+				"Irving Kirsch",
+				"Anthony J Lembo"
+			],
+			"year": 2010,
+			"venue": "PLoS ONE",
+			"field": "Medicine",
+			"summary": "People given a dummy pill often report feeling better, and it is widely believed that this works only if they think the pill may be real. That would leave a doctor to choose between the effect and honesty. Testing it is awkward, because a person who is told the truth cannot be kept from knowing it. This trial gave people with irritable bowel syndrome either pills openly called placebo or no pills, for three weeks.",
+			"licence": {
+				"id": "cc0-1.0",
+				"name": "CC0 1.0",
+				"url": "https://creativecommons.org/publicdomain/zero/1.0/",
+				"readAt": "https://api.crossref.org/works/10.1371%2Fjournal.pone.0015591",
+				"checked": "2026-12-29"
+			},
+			"source": "https://doi.org/10.1371/journal.pone.0015591",
+			"pdf": {
+				"url": "https://europepmc.org/api/getPdf?pmcid=PMC3008733",
+				"bytes": 419864,
+				"sha256": "daf3b9a4bf28c1c01a644f5a8ee8494932472558ea45337e344351c359fa1502"
+			},
+			"pages": 7,
+			"words": 4270,
+			"level": 1,
+			"before": [
+				"What a placebo is",
+				"Why a trial divides its patients into groups by chance",
+				"What an average and the spread around it say"
+			],
+			"after": [
+				"Why a trial of an open placebo needs a group that gets no pills",
+				"What the patients were told, and why that belongs to the treatment tested",
+				"What it means that the patients could not be blind, and which doubts that leaves",
+				"What a small trial of three weeks can and cannot settle"
+			],
+			"code": [],
+			"questions": 10
+		},
+		{
+			"slug": "recovery-2021",
+			"key": "doi:10.1016/s0140-6736(21)00149-5",
+			"also": [
+				"pmc:PMC7884931",
+				"pubmed:33545096"
+			],
+			"title": "Azithromycin in patients admitted to hospital with COVID-19 (RECOVERY): a randomised, controlled, open-label, platform trial",
+			"authors": [
+				"RECOVERY Collaborative Group"
+			],
+			"year": 2021,
+			"venue": "The Lancet",
+			"field": "Medicine",
+			"summary": "During the COVID-19 pandemic many patients in hospital were given azithromycin, a common antibiotic that was also thought to calm the immune system. Whether it helped was hard to say: patients recover or die for many reasons, and earlier trials were small. This trial in the United Kingdom let chance decide which patients got it on top of their usual care, and followed them for 28 days.",
+			"licence": {
+				"id": "cc-by-4.0",
+				"name": "CC BY 4.0",
+				"url": "https://creativecommons.org/licenses/by/4.0/",
+				"readAt": "https://api.crossref.org/works/10.1016%2Fs0140-6736(21)00149-5",
+				"checked": "2026-12-29"
+			},
+			"source": "https://doi.org/10.1016/s0140-6736(21)00149-5",
+			"pdf": {
+				"url": "https://europepmc.org/api/getPdf?pmcid=PMC7884931",
+				"bytes": 740319,
+				"sha256": "a9adcf10ad4b184c4741a7588f8044883f46450223dec24df3cbe7ac9cf95468"
+			},
+			"pages": 9,
+			"words": 4502,
+			"level": 2,
+			"before": [
+				"Why a trial lets chance decide who gets a treatment",
+				"What a confidence interval is",
+				"That antibiotics act on bacteria, and that COVID-19 is caused by a virus"
+			],
+			"after": [
+				"Why a drug that many doctors already use still has to be tested against usual care",
+				"Why some outcomes can be trusted even when everyone knows who got the drug",
+				"What a rate ratio and its interval let you rule out, and what they do not",
+				"Why some patients were kept out of the comparison, and what that means for them"
+			],
+			"code": [],
+			"questions": 10
+		},
+		{
+			"slug": "bartos-2023",
+			"key": "arxiv:2310.04153",
+			"also": [
+				"doi:10.1080/01621459.2025.2516210"
+			],
+			"title": "Fair coins tend to land on the same side they started: Evidence from 350,757 flips",
+			"authors": [
+				"František Bartoš",
+				"Alexandra Sarafoglou",
+				"Henrik R. Godmann",
+				"Amir Sahrani",
+				"David Klein Leunk",
+				"Pierre Y. Gui",
+				"David Voss",
+				"Kaleem Ullah",
+				"Malte J. Zoubek",
+				"Franziska Nippold",
+				"Frederik Aust",
+				"Felipe F. Vieira",
+				"Chris-Gabriel Islam",
+				"Anton J. Zoubek",
+				"Sara Shabani",
+				"Jonas Petter",
+				"Ingeborg B. Roos",
+				"Adam Finnemann",
+				"Aaron B. Lob",
+				"Madlen F. Hoffstadt",
+				"Jason Nak",
+				"Jill de Ron",
+				"Koen Derks",
+				"Karoline Huth",
+				"Sjoerd Terpstra",
+				"Thomas Bastelica",
+				"Magda Matetovici",
+				"Vincent L. Ott",
+				"Andreea S. Zetea",
+				"Katharina Karnbach",
+				"Michelle C. Donzallaz",
+				"Arne John",
+				"Roy M. Moore",
+				"Franziska Assion",
+				"Riet van Bork",
+				"Theresa E. Leidinger",
+				"Xiaochang Zhao",
+				"Adrian Karami Motaghi",
+				"Ting Pan",
+				"Hannah Armstrong",
+				"Tianqi Peng",
+				"Mara Bialas",
+				"Joyce Y. -C. Pang",
+				"Bohan Fu",
+				"Shujun Yang",
+				"Xiaoyi Lin",
+				"Dana Sleiffer",
+				"Miklos Bognar",
+				"Balazs Aczel",
+				"Eric-Jan Wagenmakers"
+			],
+			"year": 2023,
+			"venue": "arXiv",
+			"field": "Statistics",
+			"summary": "A coin toss is the usual example of pure chance. Yet a physical model of how people flip coins says that the side facing up before the toss should have a slight edge. An edge that small is hard to tell from luck, so 48 people flipped coins 350,757 times and wrote down how each one started and landed.",
+			"licence": {
+				"id": "cc-by-4.0",
+				"name": "CC BY 4.0",
+				"url": "https://creativecommons.org/licenses/by/4.0/",
+				"readAt": "https://api.datacite.org/dois/10.48550/arXiv.2310.04153",
+				"checked": "2026-12-29"
+			},
+			"source": "https://arxiv.org/abs/2310.04153",
+			"pdf": {
+				"url": "https://arxiv.org/pdf/2310.04153",
+				"bytes": 656150,
+				"sha256": "96b8f3990b5123c069b97cad02aa0f55ab39a1a40cdd92b41f5a43b72bc6176c"
+			},
+			"pages": 23,
+			"words": 9489,
+			"level": 2,
+			"before": [
+				"Why a small difference from half and half needs very many trials to show",
+				"What a confidence or credible interval is",
+				"What a prior and a posterior are in Bayesian statistics"
+			],
+			"after": [
+				"Why the physics of a wobbling coin predicts an edge for one side",
+				"Why heads against tails and start against finish are two separate questions",
+				"How evidence for an effect is weighed against evidence that there is none",
+				"What could have misled this experiment, and what the authors did about it"
+			],
+			"code": [],
+			"questions": 10
+		},
+		{
+			"slug": "dingemanse-2013",
+			"key": "doi:10.1371/journal.pone.0078273",
+			"also": [
+				"pmc:PMC3832628",
+				"pubmed:24260108"
+			],
+			"title": "Is \"huh?\" a universal word? Conversational infrastructure and the convergent evolution of linguistic items",
+			"authors": [
+				"Mark Dingemanse",
+				"Francisco Torreira",
+				"N J Enfield"
+			],
+			"year": 2013,
+			"venue": "PLoS ONE",
+			"field": "Linguistics",
+			"summary": "Words for the same thing usually sound nothing alike across languages: a dog is chien in French and inu in Japanese. Yet the little “Huh?” that asks someone to say something again looked surprisingly similar in published accounts of many languages. Written sources say little about how such words really sound, so the authors studied it in recordings of everyday talk in ten languages, and asked whether it is a word at all and why it sounds as it does.",
+			"licence": {
+				"id": "cc-by-4.0",
+				"name": "CC BY 4.0",
+				"url": "https://creativecommons.org/licenses/by/4.0/",
+				"readAt": "https://api.crossref.org/works/10.1371%2Fjournal.pone.0078273",
+				"checked": "2026-12-29"
+			},
+			"source": "https://doi.org/10.1371/journal.pone.0078273",
+			"pdf": {
+				"url": "https://europepmc.org/api/getPdf?pmcid=PMC3832628",
+				"bytes": 586467,
+				"sha256": "3e8934ff39b8e1093494b86dd94978777352552873139301e0d4943269a5e4b1"
+			},
+			"pages": 10,
+			"words": 6426,
+			"level": 2,
+			"before": [
+				"That the sound of a word usually has no natural link to what it means",
+				"What vowels and consonants are, and that the position of the tongue shapes a vowel",
+				"What biologists mean by separate lines evolving alike, as sharks and dolphins did"
+			],
+			"after": [
+				"Why linguists expect unrelated languages to use different sounds for the same thing",
+				"How to compare a sound across languages without letting expectations decide what is heard",
+				"What separates a word from a grunt, and how that can be checked",
+				"What kinds of explanation there are when unrelated languages sound alike"
+			],
+			"code": [],
+			"questions": 10
+		},
+		{
+			"slug": "hallmann-2017",
+			"key": "doi:10.1371/journal.pone.0185809",
+			"also": [
+				"pmc:PMC5646769",
+				"pubmed:29045418"
+			],
+			"title": "More than 75 percent decline over 27 years in total flying insect biomass in protected areas",
+			"authors": [
+				"Caspar A Hallmann",
+				"Martin Sorg",
+				"Eelke Jongejans",
+				"Henk Siepel",
+				"Nick Hofland",
+				"Heinz Schwan",
+				"Werner Stenmans",
+				"Andreas Müller",
+				"Hubert Sumser",
+				"Thomas Hörren",
+				"Dave Goulson",
+				"Hans de Kroon"
+			],
+			"year": 2017,
+			"venue": "PLOS ONE",
+			"field": "Ecology",
+			"summary": "Reports of fewer butterflies and bees mostly follow particular kinds of insect, and say little about how much insect life there is altogether. This study weighs what was caught in traps in 63 protected areas in Germany between 1989 and 2016. The difficulty is that most places were sampled in only one year, while a catch also depends on the season, the weather and the surroundings.",
+			"licence": {
+				"id": "cc-by-4.0",
+				"name": "CC BY 4.0",
+				"url": "https://creativecommons.org/licenses/by/4.0/",
+				"readAt": "https://api.crossref.org/works/10.1371%2Fjournal.pone.0185809",
+				"checked": "2026-12-29"
+			},
+			"source": "https://doi.org/10.1371/journal.pone.0185809",
+			"pdf": {
+				"url": "https://europepmc.org/api/getPdf?pmcid=PMC5646769",
+				"bytes": 13474128,
+				"sha256": "888c929659a8841dea7ea6c8a884ad2e5cf0ecc1501b996cad17c5474f038266"
+			},
+			"pages": 21,
+			"words": 6170,
+			"level": 2,
+			"before": [
+				"What biomass means",
+				"How a model can weigh several possible influences at the same time",
+				"Why something that changes along with your subject can be mistaken for its cause"
+			],
+			"after": [
+				"What the total weight of insects tells that counts of single species do not",
+				"How a trend can be drawn from places mostly visited once, and how that could mislead",
+				"How the authors tested whether weather, land use or plants account for a change",
+				"What such a test can settle, and what it leaves open"
+			],
+			"code": [],
+			"questions": 10
+		},
+		{
+			"slug": "sennrich-2015",
+			"key": "arxiv:1508.07909",
+			"also": [],
+			"title": "Neural Machine Translation of Rare Words with Subword Units",
+			"authors": [
+				"Rico Sennrich",
+				"Barry Haddow",
+				"Alexandra Birch"
+			],
+			"year": 2015,
+			"venue": "arXiv",
+			"field": "Machine learning",
+			"summary": "A neural translation system works with a fixed list of words, but people keep using new ones: names, compounds and other built-up forms. A common repair was to look such words up in a dictionary. This paper asks whether the network can instead treat any word as a string of smaller pieces, and proposes a way to choose the pieces that is borrowed from data compression.",
+			"licence": {
+				"id": "cc-by-4.0",
+				"name": "CC BY 4.0",
+				"url": "https://creativecommons.org/licenses/by/4.0/",
+				"readAt": "https://api.datacite.org/dois/10.48550/arXiv.1508.07909",
+				"checked": "2026-12-29"
+			},
+			"source": "https://arxiv.org/abs/1508.07909",
+			"pdf": {
+				"url": "https://arxiv.org/pdf/1508.07909",
+				"bytes": 193216,
+				"sha256": "f4e5a6bbbe0d87459997fffe892f8be485e33903cc71f923c2884639fbf96401"
+			},
+			"pages": 11,
+			"words": 4739,
+			"level": 2,
+			"before": [
+				"That a neural network handles words as numbers and is given a fixed list of them",
+				"That a word can be cut into characters, or into parts such as stems and endings",
+				"What precision and recall measure"
+			],
+			"after": [
+				"How byte pair encoding builds a list of pieces from a text, by hand if need be",
+				"How a word that was never seen can still be cut into pieces the system knows",
+				"What is traded when the pieces are made smaller",
+				"Why translation of rare words is scored apart from translation as a whole"
+			],
+			"code": [
+				"https://github.com/rsennrich/subword-nmt"
+			],
+			"questions": 10
+		},
+		{
+			"slug": "wei-2022",
+			"key": "arxiv:2201.11903",
+			"also": [],
+			"title": "Chain-of-Thought Prompting Elicits Reasoning in Large Language Models",
+			"authors": [
+				"Jason Wei",
+				"Xuezhi Wang",
+				"Dale Schuurmans",
+				"Maarten Bosma",
+				"Brian Ichter",
+				"Fei Xia",
+				"Ed Chi",
+				"Quoc Le",
+				"Denny Zhou"
+			],
+			"year": 2022,
+			"venue": "arXiv",
+			"field": "Machine learning",
+			"summary": "A large language model can take up a task from a few examples written into its prompt, yet it often stumbles when an answer needs several steps, as in a school word problem. This paper asks what happens when the examples show the working and not only the answer. The authors compare the two kinds of prompt on arithmetic, everyday knowledge and symbol puzzles, across models of many sizes.",
+			"licence": {
+				"id": "cc-by-4.0",
+				"name": "CC BY 4.0",
+				"url": "https://creativecommons.org/licenses/by/4.0/",
+				"readAt": "https://api.datacite.org/dois/10.48550/arXiv.2201.11903",
+				"checked": "2026-12-29"
+			},
+			"source": "https://arxiv.org/abs/2201.11903",
+			"pdf": {
+				"url": "https://arxiv.org/pdf/2201.11903",
+				"bytes": 891773,
+				"sha256": "7d9f878c23b460e4566aa4ec9201b1abfb3b8faefb2b1356e411cb90fef72a12"
+			},
+			"pages": 43,
+			"words": 10317,
+			"level": 1,
+			"before": [
+				"That a language model works by continuing a text",
+				"What a prompt is, and what it means to put worked examples in one",
+				"That the size of a model is counted in parameters"
+			],
+			"after": [
+				"What a chain of thought is, and how such a prompt differs from one that only shows answers",
+				"Why the authors also try prompts with dots, with a bare equation and with the reasons after the answer",
+				"Why a test on longer inputs than the examples asks more than a test on inputs like them",
+				"What a better score does and does not show about whether a model reasons"
+			],
+			"code": [],
+			"questions": 10
+		},
+		{
+			"slug": "wilson-2017",
+			"key": "doi:10.1371/journal.pcbi.1005510",
+			"also": [
+				"pmc:PMC5480810",
+				"pubmed:28640806"
+			],
+			"title": "Good enough practices in scientific computing",
+			"authors": [
+				"Greg Wilson",
+				"Jennifer Bryan",
+				"Karen Cranston",
+				"Justin Kitzes",
+				"Lex Nederbragt",
+				"Tracy K Teal"
+			],
+			"year": 2017,
+			"venue": "PLOS Computational Biology",
+			"field": "Scientific computing",
+			"summary": "Researchers in every science now work with data and programs, yet most were never taught how to look after them. Files get overwritten, steps are forgotten, and work cannot be done again. This paper offers newcomers a list of habits, from keeping data to writing up, and gives reasons for them.",
+			"licence": {
+				"id": "cc-by-4.0",
+				"name": "CC BY 4.0",
+				"url": "https://creativecommons.org/licenses/by/4.0/",
+				"readAt": "https://api.crossref.org/works/10.1371%2Fjournal.pcbi.1005510",
+				"checked": "2026-12-29"
+			},
+			"source": "https://doi.org/10.1371/journal.pcbi.1005510",
+			"pdf": {
+				"url": "https://europepmc.org/api/getPdf?pmcid=PMC5480810",
+				"bytes": 2061591,
+				"sha256": "ed60d4b71c36d650757c7adfe1d52afb5b6b125b7b747f74f79d5ad80e94c017"
+			},
+			"pages": 20,
+			"words": 9115,
+			"level": 1,
+			"before": [
+				"That research data is usually kept in files and processed by programs",
+				"What a folder and a plain text file are"
+			],
+			"after": [
+				"Why raw data is kept untouched and each step of processing is recorded",
+				"How to lay out a project so that someone else, or you in a few months, can find things",
+				"What a version control system does that copying folders by hand does not",
+				"Why advice that suits large software teams may not suit a newcomer"
+			],
+			"code": [],
+			"questions": 10
+		},
+		{
+			"slug": "harris-2020",
+			"key": "doi:10.1038/s41586-020-2649-2",
+			"also": [
+				"pmc:PMC7759461",
+				"pubmed:32939066"
+			],
+			"title": "Array programming with NumPy",
+			"authors": [
+				"Charles R Harris",
+				"K Jarrod Millman",
+				"Stéfan J van der Walt",
+				"Ralf Gommers",
+				"Pauli Virtanen",
+				"David Cournapeau",
+				"Eric Wieser",
+				"Julian Taylor",
+				"Sebastian Berg",
+				"Nathaniel J Smith",
+				"Robert Kern",
+				"Matti Picus",
+				"Stephan Hoyer",
+				"Marten H van Kerkwijk",
+				"Matthew Brett",
+				"Allan Haldane",
+				"Jaime Fernández Del Río",
+				"Mark Wiebe",
+				"Pearu Peterson",
+				"Pierre Gérard-Marchant",
+				"Kevin Sheppard",
+				"Tyler Reddy",
+				"Warren Weckesser",
+				"Hameer Abbasi",
+				"Christoph Gohlke",
+				"Travis E Oliphant"
+			],
+			"year": 2020,
+			"venue": "Nature",
+			"field": "Scientific computing",
+			"summary": "Much of science works on long lists, tables and larger grids of numbers, and in Python the library that holds them is usually NumPy. In this review, people who build it explain the few ideas its arrays rest on and how so many other tools came to stand on it. They then ask what becomes of it now that data and processors have outgrown the memory of one computer.",
+			"licence": {
+				"id": "cc-by-4.0",
+				"name": "CC BY 4.0",
+				"url": "https://creativecommons.org/licenses/by/4.0/",
+				"readAt": "https://api.crossref.org/works/10.1038%2Fs41586-020-2649-2",
+				"checked": "2026-12-29"
+			},
+			"source": "https://doi.org/10.1038/s41586-020-2649-2",
+			"pdf": {
+				"url": "https://europepmc.org/api/getPdf?pmcid=PMC7759461",
+				"bytes": 1218474,
+				"sha256": "6728d4ba00fcb73e7872b1cb4b05a7a51482a152da6a9464a15d8f6dcdeb8a3d"
+			},
+			"pages": 6,
+			"words": 3627,
+			"level": 2,
+			"before": [
+				"A little Python: variables, functions and importing a library",
+				"What a matrix is: numbers laid out in rows and columns",
+				"That a computer’s memory is one long row of bytes"
+			],
+			"after": [
+				"How a shape and strides turn a flat stretch of memory into rows and columns",
+				"What broadcasting does with two arrays of different shapes",
+				"When changing part of an array changes the original as well",
+				"What it means for another kind of array to work with NumPy’s functions"
+			],
+			"code": [],
+			"questions": 10
+		},
+		{
+			"slug": "jinek-2013",
+			"key": "doi:10.7554/elife.00471",
+			"also": [
+				"pmc:PMC3557905",
+				"pubmed:23386978"
+			],
+			"title": "RNA-programmed genome editing in human cells",
+			"authors": [
+				"Martin Jinek",
+				"Alexandra East",
+				"Aaron Cheng",
+				"Steven Lin",
+				"Enbo Ma",
+				"Jennifer Doudna"
+			],
+			"year": 2013,
+			"venue": "eLife",
+			"field": "Molecular biology",
+			"summary": "To change a chosen place in a genome, researchers first cut the DNA there, and earlier cutting tools needed a new protein to be engineered for each place. Bacteria have a defence in which one protein, Cas9, is led to its target by a piece of RNA. This paper asks whether that bacterial system can be made to work inside human cells, which nobody then knew.",
+			"licence": {
+				"id": "cc-by-3.0",
+				"name": "CC BY 3.0",
+				"url": "https://creativecommons.org/licenses/by/3.0/",
+				"readAt": "https://api.crossref.org/works/10.7554%2Felife.00471",
+				"checked": "2026-12-29"
+			},
+			"source": "https://doi.org/10.7554/elife.00471",
+			"pdf": {
+				"url": "https://europepmc.org/api/getPdf?pmcid=PMC3557905",
+				"bytes": 2285228,
+				"sha256": "a5d01a11b07d50a0fc4f2c11b15cf044c3385c21e588b01c732a3fb39eb7e5f2"
+			},
+			"pages": 9,
+			"words": 3669,
+			"level": 3,
+			"before": [
+				"That DNA is a double strand whose letters pair up, and that RNA can pair with it",
+				"What genes and proteins are, and how a cell makes one from the other",
+				"That a cell repairs its DNA when it is broken"
+			],
+			"after": [
+				"How a short stretch of RNA can lead a protein to one place in a genome",
+				"How a cut in DNA can be detected from the traces its repair leaves",
+				"What tests on broken-open cells can tell that tests on living cells cannot",
+				"Why a tool aimed by RNA is easier to aim anew than one built from protein"
+			],
+			"code": [],
+			"questions": 10
+		}
+	]
+}

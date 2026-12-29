@@ -26,7 +26,6 @@
     "Experiments": "Tests the models on past records, reads the weights they learned, and then runs two trials with students using the app.",
     "Other Related Work": "Compares the model with others that start from different theories of memory or from rules of thumb.",
     "Conclusion": "Sums up the work, names one thing that surprised the authors and suggests what to try next.",
-    "Data and Code": "Gives the address of the released data and code.",
     "Appendix": "Explains how words are tagged, how the older schedules fit inside the model and how it is trained."
   },
   "terms": [

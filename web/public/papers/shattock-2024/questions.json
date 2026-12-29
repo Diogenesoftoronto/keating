@@ -1,0 +1,428 @@
+{
+	"version": 1,
+	"slug": "shattock-2024",
+	"questions": [
+		{
+			"id": "guess",
+			"kind": "predict",
+			"question": {
+				"id": "guess",
+				"prompt": "Deaths of infants have fallen greatly since 1974. About how much of that fall do you expect the authors to credit to vaccination?",
+				"explanation": "They estimate that vaccination was directly responsible for 40 per cent worldwide, with the share running from 21 per cent in one region to 52 per cent in another.",
+				"level": "analysis",
+				"kind": "multiple_choice",
+				"choices": [
+					{
+						"id": "a",
+						"label": "About 90 per cent"
+					},
+					{
+						"id": "b",
+						"label": "About 40 per cent"
+					},
+					{
+						"id": "c",
+						"label": "About 10 per cent"
+					},
+					{
+						"id": "d",
+						"label": "About 70 per cent"
+					}
+				],
+				"correctAnswer": "b"
+			},
+			"passages": [
+				{
+					"page": 6,
+					"quote": "Vaccination was estimated to be directly responsible for 40% of this achievement, varying from 21% in the Western Pacific region to 52% in the African region"
+				}
+			]
+		},
+		{
+			"id": "averted",
+			"kind": "passage",
+			"section": 0,
+			"question": {
+				"id": "averted",
+				"prompt": "The paper speaks of deaths averted. What is one such death?",
+				"explanation": "No record shows a death that did not happen. It is the gap between two cases, and one of them is imagined: the same years with no vaccination. A fall from year to year mixes in every other cause.",
+				"level": "comprehension",
+				"kind": "multiple_choice",
+				"choices": [
+					{
+						"id": "a",
+						"label": "A death in the model without vaccines that did not occur with them"
+					},
+					{
+						"id": "b",
+						"label": "One that doctors recorded as prevented after giving a vaccine"
+					},
+					{
+						"id": "c",
+						"label": "One person who was vaccinated and later met the infection"
+					},
+					{
+						"id": "d",
+						"label": "One fewer in a country’s death count than in the year before"
+					}
+				],
+				"correctAnswer": "a"
+			},
+			"passages": [
+				{
+					"page": 1,
+					"quote": "estimated the mortality and morbidity averted for each age cohort relative to a hypothetical scenario of no historical vaccination."
+				}
+			]
+		},
+		{
+			"id": "missing",
+			"kind": "passage",
+			"section": 2,
+			"question": {
+				"id": "missing",
+				"prompt": "A country has records of how many people were vaccinated, but no model of the disease was run for it. How is the effect estimated?",
+				"explanation": "A statistical model learns from countries in the same region how impact goes with social and population measures, and then uses the country’s own values for those.",
+				"level": "comprehension",
+				"kind": "multiple_choice",
+				"choices": [
+					{
+						"id": "a",
+						"label": "By assuming every dose there saved as many lives as anywhere else"
+					},
+					{
+						"id": "b",
+						"label": "By taking the pattern fitted in modelled countries and adding local data"
+					},
+					{
+						"id": "c",
+						"label": "By copying the figure of the nearest neighbouring country unchanged"
+					},
+					{
+						"id": "d",
+						"label": "By leaving the country out and scaling up the world total afterwards"
+					}
+				],
+				"correctAnswer": "b"
+			},
+			"passages": [
+				{
+					"page": 4,
+					"quote": "Using the regional median coefficient for each included predictor variable, combined with local data, we used the selected model to impute the impact in countries with missing data"
+				}
+			]
+		},
+		{
+			"id": "intervals",
+			"kind": "passage",
+			"section": 2,
+			"question": {
+				"id": "intervals",
+				"prompt": "Someone wants to quote the study’s intervals as the range the true figure must lie in. What is wrong with that?",
+				"explanation": "The authors say the widths were arbitrarily fixed and are no bounds on the results. Uncertainty in coverage, population figures and some underlying models was not passed on.",
+				"level": "comprehension",
+				"kind": "multiple_choice",
+				"choices": [
+					{
+						"id": "a",
+						"label": "They describe single countries and cannot be added into a world total"
+					},
+					{
+						"id": "b",
+						"label": "Their widths were set by choice, and not all doubt was carried through"
+					},
+					{
+						"id": "c",
+						"label": "They cover only the diseases for which spread between people was modelled"
+					},
+					{
+						"id": "d",
+						"label": "They are so narrow because every input was measured without any error"
+					}
+				],
+				"correctAnswer": "b"
+			},
+			"passages": [
+				{
+					"page": 4,
+					"quote": "posterior credible intervals were produced, but these were of arbitrarily predefined widths and should not be interpreted as bounds for the final reported outcomes"
+				},
+				{
+					"page": 4,
+					"quote": "Propagation of uncertainty at all levels of estimation was also not possible"
+				}
+			]
+		},
+		{
+			"id": "tetanus",
+			"kind": "passage",
+			"section": 4,
+			"question": {
+				"id": "tetanus",
+				"prompt": "As coverage grows, why does a dose against tetanus keep its effect better than a dose against measles?",
+				"explanation": "Measles vaccination breaks chains of infection. The more are vaccinated, the less disease there is for the next dose to prevent. A tetanus shot protects its receiver, or a newborn through the mother, and leaves the risk to others unchanged.",
+				"level": "comprehension",
+				"kind": "multiple_choice",
+				"choices": [
+					{
+						"id": "a",
+						"label": "Measles shots are given to adults, who have fewer years left to gain"
+					},
+					{
+						"id": "b",
+						"label": "Tetanus shots give lifelong protection, while measles shots wear off"
+					},
+					{
+						"id": "c",
+						"label": "Tetanus spreads much faster, so more doses are needed to stop it"
+					},
+					{
+						"id": "d",
+						"label": "Tetanus shots do not cut spread, so others stay as exposed as before"
+					}
+				],
+				"correctAnswer": "d"
+			},
+			"passages": [
+				{
+					"page": 7,
+					"quote": "tetanus vaccinations only protect the vaccinated individual or newborns through placental transfer of immunity."
+				},
+				{
+					"page": 7,
+					"quote": "Paradoxically, as vaccination programmes reduce community transmission, the measurable marginal direct individual benefit of vaccination becomes more modest"
+				}
+			]
+		},
+		{
+			"id": "regions",
+			"kind": "passage",
+			"section": 4,
+			"question": {
+				"id": "regions",
+				"prompt": "Vaccines save more lives in a region with high death rates than in one with low rates. Why can its relative gain in survival still be smaller?",
+				"explanation": "A relative gain compares what vaccines took away with all the risk there is. Where that total is large, even many saved lives make up a smaller part of it.",
+				"level": "comprehension",
+				"kind": "multiple_choice",
+				"choices": [
+					{
+						"id": "a",
+						"label": "Vaccines work less well there, so each dose protects fewer people"
+					},
+					{
+						"id": "b",
+						"label": "Fewer doses are given there, so the gain is spread over fewer people"
+					},
+					{
+						"id": "c",
+						"label": "Deaths are counted less fully there, so the relative figure is rounded down"
+					},
+					{
+						"id": "d",
+						"label": "Many other dangers remain there, so the saved deaths are a smaller share"
+					}
+				],
+				"correctAnswer": "d"
+			},
+			"passages": [
+				{
+					"page": 8,
+					"quote": "We found that larger absolute gains occurred in regions with initially high mortality, although relative benefit has been lower in such areas, because of competing mortality risks."
+				}
+			]
+		},
+		{
+			"id": "late-deaths",
+			"kind": "passage",
+			"section": 4,
+			"question": {
+				"id": "late-deaths",
+				"prompt": "A vaccine given in infancy prevents a disease that kills mostly in later life. How will this study’s way of counting treat it?",
+				"explanation": "The count goes by calendar year up to 2024. Lives that will be saved later do not appear. The authors name hepatitis B as a case that is probably understated a good deal.",
+				"level": "comprehension",
+				"kind": "multiple_choice",
+				"choices": [
+					{
+						"id": "a",
+						"label": "It will leave it out, since only deaths of children are ever counted"
+					},
+					{
+						"id": "b",
+						"label": "It will count it fully, since each child is followed for a whole life"
+					},
+					{
+						"id": "c",
+						"label": "It will overstate it, since every later death is credited in advance"
+					},
+					{
+						"id": "d",
+						"label": "It will understate it, since deaths prevented after 2024 are not counted"
+					}
+				],
+				"correctAnswer": "d"
+			},
+			"passages": [
+				{
+					"page": 8,
+					"quote": "the calendar-year-based approach does not fully account for any post-2024 lifetime vaccination impacts, especially for diseases that occur later in life, implying a substantial underestimate for diseases such as hepatitis B."
+				}
+			]
+		},
+		{
+			"id": "argument",
+			"kind": "argument",
+			"question": {
+				"id": "argument",
+				"prompt": "Put the steps of the estimate in order.",
+				"explanation": "The comparison defines what is counted. Gaps can only be filled from results that models have given, totals need the gaps filled, and the share of the decline needs the totals.",
+				"level": "analysis",
+				"kind": "ordering",
+				"items": [
+					"Set up the comparison: the years since 1974 with and without vaccination",
+					"Add up the deaths and years of health across diseases and countries",
+					"Simulate the effect for the diseases and places that models cover",
+					"Set the total against death rates to find its share of their fall",
+					"Use the fitted patterns to fill the countries and years that are missing"
+				],
+				"correctAnswers": [
+					"Set up the comparison: the years since 1974 with and without vaccination",
+					"Simulate the effect for the diseases and places that models cover",
+					"Use the fitted patterns to fill the countries and years that are missing",
+					"Add up the deaths and years of health across diseases and countries",
+					"Set the total against death rates to find its share of their fall"
+				]
+			},
+			"passages": [
+				{
+					"page": 2,
+					"quote": "First, impact estimates were derived directly through simulation of published transmission models for measles and poliomyelitis"
+				},
+				{
+					"page": 4,
+					"quote": "To impute vaccine impact in countries outside of the scope of the VIMC, we fitted time series regression models"
+				},
+				{
+					"page": 5,
+					"quote": "Using population and all-cause mortality estimates from World Population Prospects along with our modelled estimates of deaths averted, we estimated infant (younger than 1 year) mortality rates in the hypothetical scenario of no vaccination since 1974."
+				}
+			]
+		},
+		{
+			"id": "evidence",
+			"kind": "claims",
+			"question": {
+				"id": "evidence",
+				"prompt": "Match each claim with the support the paper gives for it.",
+				"explanation": "One rests on how well the models fitted, one on what is known of the vaccine, one on the difference between deaths and healthy years, and one on a check of the method.",
+				"level": "comprehension",
+				"kind": "matching",
+				"itemLabel": "Claim",
+				"choiceLabel": "Evidence",
+				"uniqueMatches": true,
+				"items": [
+					"Counting one life twice hardly changes the total",
+					"The tuberculosis vaccine cut deaths only modestly",
+					"Small drops in coverage could raise risk a lot",
+					"Polio vaccination matters beyond the lives it saved"
+				],
+				"choices": [
+					{
+						"id": "a",
+						"label": "A calculation puts the effect at about 0.01 per cent"
+					},
+					{
+						"id": "b",
+						"label": "It prevented paralysis that would have cost healthy years"
+					},
+					{
+						"id": "c",
+						"label": "It works weakly and probably fades by adulthood"
+					},
+					{
+						"id": "d",
+						"label": "Many models fitted better when they included community effects"
+					}
+				],
+				"correctMatches": [
+					"a",
+					"c",
+					"d",
+					"b"
+				],
+				"correctAnswer": "Counting one life twice hardly changes the total:a; The tuberculosis vaccine cut deaths only modestly:c; Small drops in coverage could raise risk a lot:d; Polio vaccination matters beyond the lives it saved:b"
+			},
+			"passages": [
+				{
+					"page": 7,
+					"quote": "The observation that many models fitted local data better when the model function incorporates community effects suggests that even small reductions in community vaccine coverage can result in substantial increased risk of disease"
+				},
+				{
+					"page": 7,
+					"quote": "This finding is explained by the vaccine’s low biological efficacy, which varies by strain, and the probable waning efficacy by adulthood."
+				},
+				{
+					"page": 7,
+					"quote": "has led to substantial public health gains by reducing poliomyelitis-induced paralysis"
+				},
+				{
+					"page": 6,
+					"quote": "We calculated that the risk of double counting would have a small (0·01%) effect on our overall estimates"
+				}
+			]
+		},
+		{
+			"id": "limits",
+			"kind": "limits",
+			"question": {
+				"id": "limits",
+				"prompt": "Which of these does the study estimate, and which does it not?",
+				"explanation": "Results are given for the world and its regions. COVID-19 vaccines were left out, and possible effects beyond the targeted disease were not modelled.",
+				"level": "analysis",
+				"kind": "classification",
+				"itemLabel": "Statement",
+				"choiceLabel": "What it is",
+				"items": [
+					"What happened within any single country",
+					"What vaccines do against diseases they do not target",
+					"How many lives COVID-19 vaccines saved",
+					"How much of the fall in infant deaths vaccination explains",
+					"Years of full health gained from those vaccines",
+					"Deaths averted by vaccines against 14 pathogens since 1974"
+				],
+				"choices": [
+					{
+						"id": "a",
+						"label": "The study estimates it"
+					},
+					{
+						"id": "b",
+						"label": "The study does not"
+					}
+				],
+				"correctMatches": [
+					"b",
+					"b",
+					"b",
+					"a",
+					"a",
+					"a"
+				],
+				"correctAnswer": "What happened within any single country:b; What vaccines do against diseases they do not target:b; How many lives COVID-19 vaccines saved:b; How much of the fall in infant deaths vaccination explains:a; Years of full health gained from those vaccines:a; Deaths averted by vaccines against 14 pathogens since 1974:a"
+			},
+			"passages": [
+				{
+					"page": 8,
+					"quote": "We cannot claim a complete analysis of the impact of immunisation, since we exclude vaccines such as those against COVID-19"
+				},
+				{
+					"page": 8,
+					"quote": "We have presented global and regional findings, which delimits the geographical resolution at which conclusions can be drawn."
+				},
+				{
+					"page": 8,
+					"quote": "We also did not include possible heterologous effects of vaccines on epitopically non-specific immune training or other potential mechanisms."
+				}
+			]
+		}
+	]
+}

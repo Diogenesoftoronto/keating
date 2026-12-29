@@ -30,7 +30,7 @@
     "Frequently Asked Questions": "Takes up doubts a reader may have, about model size and wording among other things.",
     "All Experimental Results": "Gives the full tables for every model and benchmark.",
     "Appendix: Additional Analysis": "Reads chains of thought by hand and sorts what went wrong in them.",
-    "Appendix: Full Prompts": "Prints the examples that the models were shown."
+    "Appendix: Input/Output Examples": "Prints what the models were shown and what they answered."
   },
   "terms": [
     { "term": "chain of thought", "meaning": "The steps of reasoning written out in words between a question and its answer." },

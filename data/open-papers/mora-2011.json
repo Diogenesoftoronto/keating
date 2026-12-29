@@ -20,8 +20,7 @@
   },
   "sections": {
     "Introduction": "Says why the question is open and what the new idea is.",
-    "Results": "Looks at how fast each rank is being discovered and sets out the method.",
-    "Author Summary": "A plain summary. The results then go on, followed by tests of what could throw the estimate off.",
+    "Results": "Looks at how fast each rank is being discovered, sets out the method, then tests what could throw the estimate off.",
     "Discussion": "Sets the estimate beside what has been catalogued and asks what describing the rest would take.",
     "Materials and Methods": "Names the databases and explains the curve fitting."
   },
