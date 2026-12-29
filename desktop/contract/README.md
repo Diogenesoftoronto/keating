@@ -103,7 +103,8 @@ The page shows `error.message` to a learner, so it is a sentence made for them. 
 | What | Limit |
 | --- | --- |
 | one message | 32 MiB |
-| a store or credential request | 64 KiB as JSON, 12 levels, 1000 values, 100 changes in one batch |
+| a store or credential request | 64 KiB as JSON, 12 levels, 1000 values |
+| what is kept in the store (`set`, `batch`) | 14 MiB as JSON, 64 levels, 1,000,000 values, 100 changes in one batch |
 | request ids remembered against a second use | the last 1024 |
 | a workspace request | 2 MiB; 16 at once, then `Native runtime is busy.`; an operation's name up to 64 letters |
 | a file read or written | 1 MiB |

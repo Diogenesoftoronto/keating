@@ -37,9 +37,6 @@ pub fn local_client() -> Result<Client> {
 }
 
 fn builder() -> reqwest::ClientBuilder {
-    // Does nothing when it was done before.
-    #[cfg(target_os = "linux")]
-    let _ = rustls::crypto::ring::default_provider().install_default();
     Client::builder().user_agent("Keating").connect_timeout(CONNECT_LIMIT)
 }
 

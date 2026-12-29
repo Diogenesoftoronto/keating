@@ -21,7 +21,7 @@ pub struct LiteRtModel {
     pub multimodal: bool,
 }
 
-#[derive(Debug, Deserialize)]
+#[derive(Debug, Clone, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct BonsaiFiles {
     pub id: String,
@@ -47,7 +47,7 @@ pub struct Julia {
 #[derive(Debug, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Catalogue {
-    /// The first one is used when the page names none.
+    /// The first one is used when none is named.
     pub tutors: Vec<String>,
     pub judges: Vec<String>,
     pub runner: Runner,
@@ -57,5 +57,6 @@ pub struct Catalogue {
 }
 
 pub static CATALOGUE: LazyLock<Catalogue> = LazyLock::new(|| {
-    serde_json::from_str(include_str!("../../../../../contract/offline-models.json")).expect("the list of models is right")
+    serde_json::from_str(include_str!("../../../../../contract/offline-models.json"))
+        .expect("the list of models is right")
 });

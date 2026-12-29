@@ -131,7 +131,8 @@ impl Bonsai {
     /// The archive with the server, or why Bonsai cannot run here.
     fn supported(&self) -> Result<&Asset> {
         let runtime = self.runtime.as_ref();
-        let runtime = runtime.ok_or_else(|| told("No verified Bonsai runtime is available for this desktop architecture."))?;
+        let runtime =
+            runtime.ok_or_else(|| told("No verified Bonsai runtime is available for this desktop architecture."))?;
         if self.settings.memory < self.settings.files.minimum_memory_bytes {
             return Err(told(
                 "Keating enables Bonsai 27B on desktops with at least 12 GB of RAM. Choose a smaller offline model.",
@@ -462,7 +463,9 @@ impl Bonsai {
         let turns = conversation.turns.iter().map(|turn| {
             let content = turn.content.iter().map(|part| match part {
                 Part::Text { text } => json!({ "type": "text", "text": text }),
-                Part::Image { path } | Part::Audio { path } => json!({ "type": "image_url", "image_url": { "url": path } }),
+                Part::Image { path } | Part::Audio { path } => {
+                    json!({ "type": "image_url", "image_url": { "url": path } })
+                }
             });
             json!({ "role": turn.role, "content": content.collect::<Vec<_>>() })
         });

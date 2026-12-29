@@ -13,7 +13,7 @@ use std::{
     time::Duration,
 };
 
-use serde::Deserialize;
+use serde::{Deserialize, Deserializer};
 use serde_json::value::RawValue;
 use tokio::{
     io::{AsyncBufReadExt, AsyncWriteExt, BufReader},
@@ -23,7 +23,6 @@ use tokio::{
 };
 
 use crate::{
-    channel::present,
     environment::Environment,
     failure::{Failure, Result},
     tree::{self, Tree},
@@ -73,6 +72,11 @@ struct Line<'a> {
 #[derive(Deserialize)]
 struct Problem {
     message: String,
+}
+
+/// `null` is a value the host sent, not a missing one.
+fn present<'de, D: Deserializer<'de>>(reader: D) -> Result<Option<&'de RawValue>, D::Error> {
+    <&RawValue>::deserialize(reader).map(Some)
 }
 
 fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
