@@ -170,6 +170,17 @@ describe("showReview", () => {
     expect(harness.parts.celebration.playing).toBe(false);
   });
 
+  test("a card's formulas are set, in the queue as on its two sides", async () => {
+    harness = await createFlowHarness();
+    await deck(harness.cwd, ["What is $\\frac{d}{dx} x^2$?", "It is $2x$, **not** $x$."]);
+    harness.script(choose("What is (d/dx) x²?"), "Reveal answer", "Stop here");
+    await showReview(harness.ctx);
+    const [, question, answer] = harness.dialogs;
+    expect(question!.title).toBe("Card 1 of 1\nWhat is (d/dx) x²?");
+    if (answer!.kind !== "select") throw new Error("expected a list");
+    expect(answer!.presentation.message).toBe("It is 2x, not x.");
+  });
+
   test("starting further down comes back to the cards above, and stopping keeps what was rated", async () => {
     harness = await createFlowHarness();
     await deck(harness.cwd, ["One?", "1"], ["Two?", "2"], ["Three?", "3"]);

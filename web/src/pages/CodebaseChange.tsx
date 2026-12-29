@@ -12,6 +12,7 @@ import { FailurePage, OpeningPage } from "../components/codebase/Opening";
 import { Panes } from "../components/codebase/Panes";
 import { PracticeRoundView, type PracticeRound } from "../components/codebase/PracticeView";
 import { AuthorsWords, prepareReview, ReviewWhy, useReview } from "../components/codebase/WhyNote";
+import { CodeSpans } from "../components/lesson/CodeSpans";
 import { AppBar, Button, Chip } from "../design-system/kit";
 import { useMediaQuery } from "../hooks/use-media-query";
 import { useSeo } from "../hooks/useSeo";
@@ -40,7 +41,7 @@ function About({ reviewed, begin, watch }: { reviewed: ReviewedChange; begin(): 
 			{revision && <p className="cb-faint">Revision {revision.number} of {revision.of}{revision.author && ` from ${revision.author}`}, {change.state === "merged" ? "the one that was merged" : revision.number === revision.of ? "the latest" : "the latest that changes anything"}.</p>}
 			<ReviewWhy change={change} why={why} />
 			<h3>What it did</h3>
-			<p className="cb-lede">{walkthrough.summary}</p>
+			<p className="cb-lede"><CodeSpans text={walkthrough.summary} /></p>
 			<div className="cb-actions">{walkthrough.steps.length > 0 && <><Button variant="primary" glyph="right" onClick={begin}>Walk through it</Button><Button glyph="play" onClick={watch}>Watch it</Button></>}<span className="cb-faint">{plural(walkthrough.steps.length, "step")} · {plural(change.files.length, "file")} · <span className="cb-added">+{added.toLocaleString()}</span> <span className="cb-removed">−{removed.toLocaleString()}</span></span></div>
 		</header>
 		<AuthorsWords change={change} why={why} />

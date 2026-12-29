@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { admitMemoryBank, memoryBankPrompt } from "../src/judgement/memory-bank.js";
+import { admitMemoryBank, memoryBankPrompt, roomInMemoryBank } from "../src/judgement/memory-bank.js";
 import { memoryAdmissionQuestions, reviewMemoryCandidates, type MemoryAdmissionDecision } from "../src/judgement/memory-admission.js";
 import { questionDigest, type JudgementBackendKey } from "../src/judgement/contracts.js";
 import { thresholdKey, type CalibrationTable } from "../src/judgement/projections.js";
@@ -58,6 +58,22 @@ test("capacity evicts only strictly lower worth with the identical full comparis
   }
   const historic = bank.map(row => ({ ...row, questions: { ...row.questions, worth: { ...row.questions.worth, instructions: "Earlier worth rubric." } } }));
   expect(admitMemoryBank(historic, [better], calibration())).toEqual(historic);
+});
+
+test("a full bank gives up only as many memories as needed, and only ones whose message is gone", async () => {
+  const bank = await Promise.all(Array.from({ length: 128 }, (_, i) => decision(String(i))));
+  const gone = new Set(["3", "40", "90"]);
+  const asked: string[] = [];
+  const current = async (candidate: MemoryAdmissionDecision["candidate"]) => { asked.push(candidate.id); return !gone.has(candidate.id); };
+  expect(ids(await roomInMemoryBank(bank, 2, current))).toEqual(ids(bank).filter(id => id !== "3" && id !== "40"));
+  expect(asked).toHaveLength(41);
+  expect(await roomInMemoryBank(bank, 4, current)).toHaveLength(125);
+  expect(await roomInMemoryBank(bank, 0, () => false)).toEqual(bank);
+  expect(await roomInMemoryBank(bank.slice(0, 100), 4, () => false)).toHaveLength(100);
+});
+
+test("the prompt counts memories its caller left out", async () => {
+  expect(memoryBankPrompt([await decision("a")], 4000, [], 12)).toContain("Omitted memories: 12.");
 });
 
 test("prompt ordering compares only like identities in their original slots", async () => {

@@ -6,7 +6,7 @@ import {
 } from "../packages/learner-contracts/src/code-explainer.js";
 import { CAPTION_SIZE, CAPTION_WIDTH } from "../shared/code-explainer/captions.js";
 import {
-  compileExplainer, estimateNarration, explainerCaptions, explainerChapters, explainerPage, explainerVtt, planSteps, planTiming, speakable, spokenTimes, timingMatches, type ExplainerTiming,
+  compileExplainer, estimateNarration, explainerCaptions, explainerChapters, explainerPage, explainerVtt, planSteps, planTiming, sentenceAt, speakable, spokenTimes, timingMatches, type ExplainerTiming,
 } from "../shared/code-explainer/index.js";
 import { textWidth } from "../shared/code-explainer/text.js";
 import { sceneCues } from "../shared/code-explainer/timing.js";
@@ -43,6 +43,14 @@ const motions = (html: string): Array<[string, Record<string, number>, Record<st
   JSON.parse(/<script type="application\/json" id="motion">(.*?)<\/script>/s.exec(html)![1]!);
 
 describe("the compiled document", () => {
+  test("says which language it is in", () => {
+    const timing = planTiming(tour);
+    for (const document of [compileExplainer, explainerPage]) {
+      expect(document(tour, timing)).toContain('<html lang="en" ');
+      expect(document({ ...tour, language: "pt-BR" }, timing)).toContain('<html lang="pt-BR" ');
+    }
+  });
+
   test.each(films)("is the same every time, whatever the clock and the language of the machine: %s", (_, spec) => {
     expect(codeExplainerSpecIssues(spec)).toEqual([]);
     const input = freeze(structuredClone(spec));
@@ -188,6 +196,41 @@ describe("timing", () => {
     expect(spokenTimes(text, characters.slice(1))).toBeUndefined();
     const planned = planTiming({ scenes: [scene("one", text)] }, { one: { duration: 49, words: times } }).scenes[0]!;
     expect(planned.words[1]).toEqual({ w: "`--root`", s: 4.5, e: 18.5 });
+  });
+
+  test("a voice in another language gets the names as they are written, not in English words", () => {
+    const text = "`--root` va jusqu'à  main.ts.";
+    const said = speakable(text, "fr-CA");
+    expect(said).toBe("--root va jusqu'à main.ts.");
+    expect(speakable(text, "en_GB")).toBe(speakable(text));
+    const times = spokenTimes(text, Array.from(said, (_, index) => ({ start: index, end: index + 1 })), "fr-CA")!;
+    expect(times.map(({ w, s, e }) => [w, said.slice(s, e)])).toEqual([["`--root`", "--root"], ["va", "va"], ["jusqu'à", "jusqu'à"], ["main.ts.", "main.ts"]]);
+  });
+
+  test("a sentence ends where its words do, and only what is left of it is still to be said", () => {
+    const timing = planTiming({ scenes: [scene("one", "Open `main.ts` first. Then, after 3.5 seconds, it stops!"), scene("two", "Why?")] });
+    const [{ words: first }, { words: second }] = timing.scenes as [ExplainerTiming["scenes"][number], ExplainerTiming["scenes"][number]];
+    expect(sentenceAt(timing, 0)).toMatchObject({ text: "Open `main.ts` first.", start: 0.5, end: first[2]!.e });
+    expect(sentenceAt(timing, first[1]!.s)!.text).toBe("`main.ts` first.");
+    expect(sentenceAt(timing, first[2]!.e)).toMatchObject({ text: "Then, after 3.5 seconds, it stops!", start: first[3]!.s, end: first.at(-1)!.e });
+    expect(sentenceAt(timing, first.at(-1)!.e)).toMatchObject({ text: "Why?", start: second[0]!.s });
+    expect(sentenceAt(timing, second[0]!.e)).toBeUndefined();
+  });
+
+  test.each(films)("a film can wait for a slow voice under the caption of its sentence, before the next one begins: %s", (_, spec) => {
+    const timing = planTiming(spec);
+    const captions = explainerCaptions(spec, timing);
+    const said: string[] = [];
+    for (let sentence = sentenceAt(timing, 0); sentence; ) {
+      const { text, end, until } = sentence;
+      said.push(text);
+      expect(until, text).toBeWithin(end - 0.15, end + 0.21);
+      const caption = captions.find((entry) => until >= entry.start && until < entry.end);
+      expect(caption?.lines.join(" "), text).toContain(text.replaceAll("`", "").split(/\s+/).at(-1)!);
+      sentence = sentenceAt(timing, end);
+      if (sentence) expect(until).toBeLessThan(sentence.start - 0.29);
+    }
+    expect(said.join(" ")).toBe(spec.scenes.map((scene) => scene.narration.trim()).join(" "));
   });
 
   test.each(films)("steps come in order, on their words, with time to follow each one: %s", (_, spec) => {

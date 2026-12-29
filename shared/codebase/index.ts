@@ -9,9 +9,10 @@
  * repository on GitHub, Tangled or Radicle and `createMemorySource` for text at
  * hand, `buildCodebaseIndex`, `analyseFile` for one file's full outline,
  * citations and quotes (`citeLines`, `checkCitation`, `verifyQuote`),
- * `buildTour`, `buildQuestions`, the gallery catalogue, the shape of a
- * repository's story (`story-types.ts`: its people, reasons and direction), the
- * story itself (`buildStory`, from the `RepositoryHistory` a reader brings back;
+ * `buildTour`, `buildQuestions`, `diffIndexes` and `buildChangeWalkthrough` for
+ * two commits, the gallery catalogue, the shape of a repository's story
+ * (`story-types.ts`: its people, reasons and direction), the story itself
+ * (`buildStory`, from the `RepositoryHistory` a reader brings back;
  * `createGitLogParser` reads git's own log, and `reasonsBehind` says why a single
  * change was made), the sessions recorded behind its commits (`readCheckpoint`,
  * `readSessions`), why one place is the way it is (`createWhyReader` reads the
@@ -23,10 +24,8 @@
  *
  * Landing on this branch, with these signatures:
  *
+ *   buildChangeQuestions(older: ChangeSide | undefined, newer: ChangeSide, walkthrough: ChangeWalkthrough, options?: { seed?; count? }): QuestionBank
  *   searchCodebase(index: CodebaseIndex, query: string, options?: { files?: FileTexts; limit?: number }): SearchResult[]
- *   diffIndexes(older: CodebaseIndex, newer: CodebaseIndex): IndexDiff
- *   buildChangeWalkthrough(older: { index; files }, newer: { index; files }, options?: { tour?; questions? }): ChangeWalkthrough
- *   buildChangeQuestions(older: { index; files }, newer: { index; files }, walkthrough: ChangeWalkthrough, options?: { seed?; count? }): QuestionBank
  */
 export * from "./types.js";
 export * from "./story-types.js";
@@ -40,6 +39,7 @@ export { reasonsBehind, type Behind, type Note, type Reasoning } from "./story/r
 export { createSources, type SourceOptions, type Sources } from "./story/sources.js";
 export { analyseFile, type FileOutline } from "./analyse/index.js";
 export { buildCodebaseIndex, type BuildIndexOptions, type BuiltIndex } from "./build.js";
+export { buildChangeWalkthrough, type BuildChangeOptions, type ChangeSide } from "./changes.js";
 export { checkCitation, citeLines, verifyQuote, type CitationCheck, type CitationProblem } from "./cite.js";
 export {
   checkpointIds, checkpointPlaces, ENTIRE_SETTINGS, isCheckpointId, readCheckpoint, readSessions, recordsHome, sessionsBehind,
@@ -51,6 +51,7 @@ export {
 } from "./atlas.js";
 export { layoutPlate, PLATE_SPACE, trackBetween, type PlacedBox, type PlacedLine, type PlateLayout, type PlateRow, type PlateSpace, type Point, type Rect } from "./atlas-layout.js";
 export { classifyPath, languageOfPath, type PathClass } from "./classify.js";
+export { diffIndexes } from "./diff.js";
 export {
   changeName, createRepoSource, FORGES, forgeLink, isForge, targetOf,
   type Forge, type LocatedRepo, type RepoSourceOptions, type RepoTarget,
@@ -69,7 +70,7 @@ export {
 } from "./source.js";
 export { buildQuestions, type BuildQuestionsOptions } from "./questions.js";
 export { buildTour, type BuildTourOptions } from "./tour.js";
-export { validateCodebaseIndex, validateCodebaseTour, validateQuestionBank } from "./validate.js";
+export { validateChangeWalkthrough, validateCodebaseIndex, validateCodebaseTour, validateQuestionBank } from "./validate.js";
 export { authorsWords, isTold, tellOnce, whatWasSaid, whyChange, whyReview, type Evidence, type Said, type SaidOptions, type WhyChange } from "./why/changes.js";
 export { traceLines, type LineRange, type LineTrace, type TracedChange, type TraceOptions } from "./why/lines.js";
 export { createWhyReader, type Discussion, type FileCommits, type WhyCommit, type WhyReader, type WhyReaderOptions } from "./why/reader.js";

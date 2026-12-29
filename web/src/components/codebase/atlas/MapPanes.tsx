@@ -2,6 +2,7 @@ import { useMemo, useState, type ReactNode } from "react";
 import { plateCaption, type AtlasLink, type PlacedLine } from "../../../../../shared/codebase/index.js";
 import { IconButton, Segmented } from "../../../design-system/kit";
 import { useMediaQuery } from "../../../hooks/use-media-query";
+import { busiestOn, heatOf, scaleOf, stretchName } from "../../../keating/codebase/heat";
 import { blankMap, blankMapQuestion, codebaseMap, mapProgress, stationsOn } from "../../../keating/codebase/map";
 import type { ModuleState } from "../../../keating/codebase/progress";
 import { answerCue } from "../../../keating/sound/cue-ids";
@@ -10,9 +11,11 @@ import { CodeSpans } from "../../lesson/CodeSpans";
 import { useDesk } from "../desk";
 import { plural } from "../labels";
 import { Panes } from "../Panes";
+import { usePlayhead } from "../use-playhead";
 import { MapStage } from "./MapStage";
 import { STATE_NAMES, type MapMode } from "./MapLevel";
 import { BlankNote, LinkNote, PartNote } from "./notes";
+import { Reel } from "./Reel";
 import "./atlas.css";
 
 const NARROW = "(max-width: 760px)";
@@ -41,13 +44,17 @@ export interface MapPanesProps {
 /** The map of the repository, and beside it what there is to say about the part in view. */
 export function MapPanes({ at = "", file, hideMargin }: MapPanesProps) {
 	const desk = useDesk();
-	const { navigator: { index }, tour, questions, progress, now } = desk;
+	const { navigator: { index }, tour, questions, progress, story, now } = desk;
 	const narrow = useMediaQuery(NARROW);
 	const map = codebaseMap(index);
 	const node = map.atlas.locate(at);
 	const { id } = node;
 	const plate = map.plate(id);
-	const [route, setRoute] = useState(false);
+	/** What the map shows while the learner is not being asked for its names. */
+	const [shown, setShown] = useState<Exclude<MapMode, "blank">>("links");
+	const record = useMemo(() => story && heatOf(map.atlas, story), [map, story]);
+	const head = usePlayhead(record?.first ?? 0, record?.steps ?? 0);
+	const step = head.at ?? (record?.steps ?? 1) - 1;
 	const fresh: Here = { id, blank: false, chosen: {}, graded: false, told: false };
 	const [stored, setHere] = useState(fresh);
 	const here = stored.id === id ? stored : fresh;
@@ -56,7 +63,8 @@ export function MapPanes({ at = "", file, hideMargin }: MapPanesProps) {
 	const stations = useMemo(() => stationsOn(map.atlas, id, tour), [map, id, tour]);
 	const read = useMemo(() => new Set(Object.keys(progress.stops)), [progress.stops]);
 	const quiz = useMemo(() => blankMap(plate), [plate]);
-	const mode: MapMode = here.blank && quiz ? "blank" : route && tour.stops.length ? "route" : "links";
+	const mode: MapMode = here.blank && quiz ? "blank" : (shown === "route" && tour.stops.length) || (shown === "heat" && record) ? shown : "links";
+	const heat = useMemo(() => (mode === "heat" && record ? { heat: record, step, when: stretchName(record, story!, step) } : undefined), [mode, record, story, step]);
 
 	const right = plate.rows.flat().filter((box) => here.chosen[box.id] === box.name).length;
 	const blank = mode === "blank" && quiz ? { ...quiz, chosen: here.chosen, graded: here.graded, choose: (box: string, name: string) => change({ chosen: name ? { ...here.chosen, [box]: name } : Object.fromEntries(Object.entries(here.chosen).filter(([other]) => other !== box)) }) } : undefined;
@@ -66,11 +74,15 @@ export function MapPanes({ at = "", file, hideMargin }: MapPanesProps) {
 		playCue(answerCue(credit));
 		if (!here.told) desk.answered(blankMapQuestion(map.atlas, plate), credit);
 	};
-	const show = (next: MapMode) => { if (next !== "blank") setRoute(next === "route"); change({ links: undefined, blank: next === "blank", chosen: {}, graded: false }); };
+	const show = (next: MapMode) => { if (next !== "blank") setShown(next); head.set(undefined); change({ links: undefined, blank: next === "blank", chosen: {}, graded: false }); };
 	const chooseLine = (line: PlacedLine) => change({ links: [line.down, line.up].filter((link) => link !== undefined) });
 
 	const stopsHere = new Set(stations.map((station) => station.number)).size;
-	const caption = mode === "route" ? (stopsHere ? `The tour makes ${plural(stopsHere, "stop")} here. The ones you have read are filled in.` : "The tour does not come through here.")
+	const busy = heat && busiestOn(heat.heat, plate, step);
+	const caption = busy ? head.playing ? "The darker a part, the more it was edited. An edit is one file changed by one commit."
+		: !busy.busiest.length ? `Nothing here was edited in ${heat!.when}.`
+			: `Of ${plural(busy.all, "edit")} in ${heat!.when}, ${new Intl.ListFormat(undefined, { type: "conjunction" }).format(busy.busiest.slice(0, 3).map(({ name, edits }) => `${edits.toLocaleString()} were in \`${name}\``))}.`
+		: mode === "route" ? (stopsHere ? `The tour makes ${plural(stopsHere, "stop")} here. The ones you have read are filled in.` : "The tour does not come through here.")
 		: mode === "blank" ? "Each part keeps its clue, its size and its arrows. The names are yours to put back."
 			: plateCaption(plate) || node.purpose;
 	const nothingYet = id === "" && mode === "links" && states.get("")!.state === "untouched";
@@ -83,12 +95,13 @@ export function MapPanes({ at = "", file, hideMargin }: MapPanesProps) {
 	const main = <section className="ca" aria-label="Map of the repository">
 		{!file && <header className="ca-head">
 			{trail}
-			<Segmented label="What the map shows" size="sm" value={mode} onChange={show} options={[{ value: "links", label: "What uses what" }, ...(tour.stops.length ? [{ value: "route" as const, label: "Tour route" }] : []), ...(quiz ? [{ value: "blank" as const, label: "Name the parts" }] : [])]} />
+			<Segmented label="What the map shows" size="sm" value={mode} onChange={show} options={[{ value: "links", label: "What uses what" }, ...(record ? [{ value: "heat" as const, label: "What is changing" }] : []), ...(tour.stops.length ? [{ value: "route" as const, label: "Tour route" }] : []), ...(quiz ? [{ value: "blank" as const, label: "Name the parts" }] : [])]} />
 			<p className="ca-caption"><CodeSpans text={caption} /></p>
 		</header>}
-		<MapStage map={map} id={id} reader={file?.reader(trail)} states={states} mode={mode} stations={stations} read={read} blank={blank} start={nothingYet ? plate.doors.find((door) => plate.rows.flat().some((box) => box.id === door.box))?.box : undefined} narrow={narrow}
+		<MapStage map={map} id={id} reader={file?.reader(trail)} states={states} mode={mode} stations={stations} read={read} blank={blank} heat={heat} start={nothingYet ? plate.doors.find((door) => plate.rows.flat().some((box) => box.id === door.box))?.box : undefined} narrow={narrow}
 			open={desk.openModule} openStop={desk.openStop} chooseLine={chooseLine} />
-		{!file && <footer className="ca-legend">
+		{!file && heat && <Reel story={story!} heat={heat} node={node} most={scaleOf(heat.heat, plate)} head={head} />}
+		{!file && !heat && <footer className="ca-legend">
 			<ul aria-label="What the boxes mean">{(Object.keys(STATE_NAMES) as ModuleState[]).map((state) => <li key={state} title={STATE_NAMES[state].means}><i data-state={state} />{STATE_NAMES[state].name}</li>)}</ul>
 			<ul aria-label="What the arrows mean">
 				<li><svg viewBox="0 0 26 8" width="26" height="8" data-look="rest" aria-hidden="true"><path d="M0 4H19" /><path d="M18 .8L26 4L18 7.2z" /></svg>uses</li>

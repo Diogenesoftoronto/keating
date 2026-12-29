@@ -148,14 +148,14 @@ function readSource(cwd: string, path: string, old: boolean, repo: Record<string
 
 /** The words go out to be spoken, and only the words: the code on screen stays here. */
 async function narrate(cwd: string, folder: string, spec: CodeExplainerSpec, { voice, onProgress, narrator = STUDIO }: FilmOptions): Promise<ExplainerTiming> {
-  const lines = spec.scenes.map((scene) => speakable(scene.narration));
+  const lines = spec.scenes.map((scene) => speakable(scene.narration, spec.language));
   let key: Promise<string> | undefined;
   const takes = await narrator.record(lines, {
     key: () => key ??= falKey(), cache: join(keatingRoot(cwd), "cache", "narration"), ...(typeof voice === "string" ? { voice } : {}),
     onRecord: (line) => onProgress?.(`Recording scene ${lines.indexOf(line) + 1} of ${lines.length}`),
   });
   const timing = planTiming(spec, Object.fromEntries(spec.scenes.map((scene, index) =>
-    [scene.id, { duration: takes[index]!.seconds, words: spokenTimes(scene.narration, takes[index]!.characters) }])));
+    [scene.id, { duration: takes[index]!.seconds, words: spokenTimes(scene.narration, takes[index]!.characters, spec.language) }])));
   narrator.mix(takes.map(({ file, seconds }, index) => ({ file, seconds, at: timing.scenes[index]!.voStart })), timing.total, join(folder, NARRATION));
   return timing;
 }

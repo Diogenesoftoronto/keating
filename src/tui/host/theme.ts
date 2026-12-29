@@ -104,5 +104,8 @@ export function markdownSyntaxStyle(theme: TuiTheme): SyntaxStyle {
     number: style("accent"),
     comment: style("muted", { italic: true }),
     function: style("text", { bold: true }),
+    "function.method": style("text"),
+    "function.call": style("text"),
+    "function.builtin": style("text"),
   });
 }

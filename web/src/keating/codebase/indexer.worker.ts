@@ -1,6 +1,6 @@
 import {
-	askOnce, buildChangeQuestions, buildChangeWalkthrough, buildCodebaseIndex, buildQuestions, buildTour, createRepoSource, diffIndexes, RepoSourceError,
-	type ChangeWalkthrough, type CodebaseIndex, type CodebaseTour, type FetchLike, type IndexProgress, type LocatedRepo, type QuestionBank, type RepoChange, type RepoChangeRequest,
+	askOnce, buildChangeQuestions, buildChangeWalkthrough, buildCodebaseIndex, buildCourse, buildQuestions, buildTour, createRepoSource, diffIndexes, RepoSourceError,
+	type ChangeWalkthrough, type CodebaseCourse, type CodebaseIndex, type CodebaseTour, type FetchLike, type IndexProgress, type LocatedRepo, type QuestionBank, type RepoChange, type RepoChangeRequest,
 	type RepoSource, type RepoSourceErrorDetail, type RepoTarget,
 } from "../../../../shared/codebase/index.js";
 
@@ -17,6 +17,7 @@ export interface CodebaseCopy {
 export interface BuiltCodebase extends CodebaseCopy {
 	tour: CodebaseTour;
 	questions: QuestionBank;
+	course: CodebaseCourse;
 	description: string | null;
 	defaultBranch: string | null;
 	/** The branch, tag or commit that was read, by its whole name; null for the default branch. */
@@ -40,12 +41,15 @@ export type IndexerRequest =
 	| { kind: "index"; target: RepoTarget }
 	/** Indexes the target again and says what changed since `older`, or answers null when it is still at the same commit. */
 	| { kind: "update"; target: RepoTarget; older: CodebaseCopy; tour: CodebaseTour; questions: QuestionBank }
+	/** Makes the course for a copy that has none yet, reading what it lacks of the source first. */
+	| { kind: "course"; target: RepoTarget; copy: CodebaseCopy; tour: CodebaseTour; questions: QuestionBank }
 	/** Compares the two sides of a commit or pull request. `nearby` is any index of the repository, for the files it shares. */
 	| { kind: "change"; target: RepoTarget; change: RepoChangeRequest; nearby?: CodebaseCopy; tour?: CodebaseTour; questions?: QuestionBank };
 
 export interface IndexerResults {
 	index: BuiltCodebase;
 	update: { codebase: BuiltCodebase; walkthrough: ChangeWalkthrough } | null;
+	course: { course: CodebaseCourse; texts: CodebaseCopy["texts"] };
 	change: ReviewedChange;
 }
 
@@ -67,6 +71,8 @@ const REPORT_EVERY_MS = 100;
 const RECEIVED_EVERY_MS = 1000;
 /** Older versions of changed files worth fetching to show a before beside the after. */
 const MAX_BEFORE_FILES = 60;
+/** Files read to make a course for a prepared copy, the most used first. */
+const MAX_COURSE_FILES = 400;
 const FETCHES_AT_ONCE = 6;
 /** Asking for more files than this one by one is worse, for everyone, than one download of the whole repository. */
 const FEW_FILES = 6;
@@ -128,20 +134,19 @@ async function build(reading: Reading, known: ReadonlyMap<string, string>) {
 	const { index, files, repository, copy } = await read(reading, known);
 	const { description, defaultBranch, ref, host } = repository;
 	const tour = buildTour(index, files);
-	const codebase: BuiltCodebase = { ...copy, tour, questions: buildQuestions(index, files, { tour }), description, defaultBranch, ref, ...(host ? { host } : {}) };
+	const questions = buildQuestions(index, files, { tour });
+	const codebase: BuiltCodebase = { ...copy, tour, questions, course: buildCourse(index, files, { tour, questions }), description, defaultBranch, ref, ...(host ? { host } : {}) };
 	return { codebase, files };
 }
 
-/** A gallery copy holds no source, so what the changed files used to say is fetched before comparing. */
-async function beforeTexts(older: CodebaseCopy, newer: CodebaseIndex, target: RepoTarget): Promise<Map<string, string>> {
-	const texts = new Map(older.texts);
-	const { files } = diffIndexes(older.index, newer);
-	const missing = [...files.modified, ...files.removed, ...files.moved.map((move) => move.from)].filter((path) => !texts.has(path)).slice(0, MAX_BEFORE_FILES);
-	const source = createRepoSource({ ...target, ref: older.index.repo.sha, refPath: null }, { fetch: ask });
+/** The text of a copy with some of its missing files read as well. A file that cannot be read is left out. */
+async function fillTexts(copy: CodebaseCopy, wanted: readonly string[], most: number, target: RepoTarget): Promise<Map<string, string>> {
+	const texts = new Map(copy.texts);
+	const missing = wanted.filter((path) => !texts.has(path)).slice(0, most);
+	const source = createRepoSource({ ...target, ref: copy.index.repo.sha, refPath: null }, { fetch: ask });
 	if (source.bringsText && missing.length > FEW_FILES && !await source.listFiles().then(() => true, () => false)) return texts;
 	const next = async (): Promise<void> => {
 		for (let path = missing.pop(); path !== undefined; path = missing.pop()) {
-			// The comparison still stands without this file's text; it only loses an excerpt.
 			const text = await source.readText(path).catch(() => undefined);
 			if (text !== undefined) texts.set(path, text);
 		}
@@ -150,9 +155,24 @@ async function beforeTexts(older: CodebaseCopy, newer: CodebaseIndex, target: Re
 	return texts;
 }
 
+/** A gallery copy holds no source, so what the changed files used to say is fetched before comparing. */
+function beforeTexts(older: CodebaseCopy, newer: CodebaseIndex, target: RepoTarget): Promise<Map<string, string>> {
+	const { files } = diffIndexes(older.index, newer);
+	return fillTexts(older, [...files.modified, ...files.removed, ...files.moved.map((move) => move.from)], MAX_BEFORE_FILES, target);
+}
+
+async function courseFor({ target, copy, tour, questions }: Extract<IndexerRequest, { kind: "course" }>): Promise<IndexerResults["course"]> {
+	const { index } = copy;
+	const byUse = [...index.files].sort((a, b) => b.rank - a.rank).map((file) => file.path);
+	const files = await fillTexts(copy, byUse, MAX_COURSE_FILES, target);
+	if (!files.size) throw new Error("The source of this repository could not be read.");
+	return { course: buildCourse(index, files, { tour, questions }), texts: [...files] };
+}
+
 async function run(request: IndexerRequest): Promise<IndexerResults[keyof IndexerResults]> {
 	const { target } = request;
 	if (request.kind === "index") return (await build(open(target), new Map())).codebase;
+	if (request.kind === "course") return courseFor(request);
 	if (request.kind === "update") {
 		const reading = open(target);
 		if ((await reading.source.describe()).sha === request.older.index.repo.sha) return null;

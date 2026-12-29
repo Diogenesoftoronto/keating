@@ -6,7 +6,7 @@
 import { directoryOf } from "./classify.js";
 import { seededRandom, shuffled } from "./hash.js";
 import { aboutSymbol, sentenceList, tick } from "./modules.js";
-import { closing, fullName, isCallable, isType, parametersOf, sameSymbol, stemOf, type Declared, type Project, type Reference } from "./project.js";
+import { closing, fullName, isCallable, isType, isWordCode, parametersOf, sameSymbol, stemOf, type Declared, type Project, type Reference } from "./project.js";
 import type { Citation, CodebaseQuestion, CodebaseQuestionPayload, EntryPoint, IndexedSymbol, QuestionDifficulty, QuestionKind } from "./types.js";
 
 /** A question before it is given an id and a place in the bank. */
@@ -63,10 +63,9 @@ export function isAlike(a: string, b: string): boolean {
 }
 
 const escaped = (name: string) => name.replace(/[$!?.*+()[\]{}|\\^]/g, "\\$&");
-const isPart = (char: string | undefined) => char !== undefined && /[\w$]/.test(char);
 /** Where a name stands as a whole word, from an offset on; -1 when it does not. */
 export function wordAt(text: string, name: string, from = 0): number {
-  for (let at = text.indexOf(name, from); at >= 0; at = text.indexOf(name, at + 1)) if (!isPart(text[at - 1]) && !isPart(text[at + name.length])) return at;
+  for (let at = text.indexOf(name, from); at >= 0; at = text.indexOf(name, at + 1)) if (!isWordCode(text.charCodeAt(at - 1)) && !isWordCode(text.charCodeAt(at + name.length))) return at;
   return -1;
 }
 export const hasWord = (text: string, name: string): boolean => wordAt(text, name) >= 0;
@@ -95,6 +94,9 @@ export function isOnlyOrder<T>(items: readonly T[], leads: (from: T, to: T) => b
 
 export class Examiner {
   private readonly nearby = new Map<number, readonly Declared[]>();
+  private readonly names = new Map<IndexedSymbol, string>();
+  private readonly guarded = new Map<IndexedSymbol, readonly Guard[]>();
+  private readonly neighbours = new Map<number, readonly number[]>();
   private readonly stepsOf = new Map<string, readonly Step[]>();
   private readonly jobs = new Map<IndexedSymbol, string | null>();
   private readonly given = new Map<IndexedSymbol, readonly string[]>();
@@ -115,7 +117,11 @@ export class Examiner {
   // ---- Naming and citing ----
 
   path(file: number): string { return tick(this.project.file(file).path); }
-  name({ file, symbol }: Declared): string { return tick(fullName(symbol, this.project.file(file).language)); }
+  name({ file, symbol }: Declared): string {
+    const known = this.names.get(symbol) ?? tick(fullName(symbol, this.project.file(file).language));
+    this.names.set(symbol, known);
+    return known;
+  }
   /** Its name, with its file when others are called the same. */
   title(on: Declared): string { return this.isOnly(on) ? this.name(on) : `${this.name(on)} in ${this.path(on.file)}`; }
   /** Whether no other declaration has its full name, so that the name alone says which one is meant. */
@@ -168,12 +174,16 @@ export class Examiner {
   private readable(file: number): boolean { return this.project.isMain(file) && this.project.lines(file).length > 0; }
 
   /** Files around one, nearest first: its module, what it uses and what uses it, then the most important ones. */
-  around(file: number): number[] {
+  around(file: number): readonly number[] {
+    const known = this.neighbours.get(file);
+    if (known) return known;
     const { module, imports } = this.project.file(file);
     const isMain = (at: number) => at !== file && this.project.isMain(at);
-    return [...new Set([
+    const around = [...new Set([
       ...this.byRank.filter((at) => this.project.file(at).module === module).slice(0, 10), ...imports.map(({ to }) => to).slice(0, 8), ...this.project.users(file).map(({ from }) => from).slice(0, 8), ...this.byRank.slice(0, 10),
     ])].filter(isMain).filter((at) => this.readable(at));
+    this.neighbours.set(file, around);
+    return around;
   }
 
   /** Functions and types in and around a file, each under a name only it has. */
@@ -195,8 +205,13 @@ export class Examiner {
   /** Neighbours that make a wrong choice, the ones hardest to tell apart from the right one first. */
   private wrong(file: number, random: Random, isWrong: (one: Declared) => boolean, closeness: (one: Declared) => number = () => 0): Declared[] {
     const { module } = this.project.file(file);
-    return this.near(file).map((one) => ({ one, score: (one.file === file ? 2 : 0) + (this.project.file(one.file).module === module ? 1.5 : 0) + (one.symbol.doc ? 0.5 : 0) + closeness(one) + random() * 2.5 }))
-      .sort((a, b) => b.score - a.score).filter(({ one }) => isWrong(one)).slice(0, 12).map(({ one }) => one);
+    const found: Declared[] = [];
+    // Telling whether a choice is wrong means reading code, so it stops as soon as there are enough.
+    for (const { one } of this.near(file).map((other) => ({ one: other, score: (other.file === file ? 2 : 0) + (this.project.file(other.file).module === module ? 1.5 : 0) + (other.symbol.doc ? 0.5 : 0) + closeness(other) + random() * 2.5 })).sort((a, b) => b.score - a.score)) {
+      if (isWrong(one)) found.push(one);
+      if (found.length >= 12) break;
+    }
+    return found;
   }
 
   private wrongFiles(file: number, random: Random, isWrong: (file: number) => boolean, closeness: (file: number) => number = () => 0): number[] {
@@ -266,13 +281,13 @@ export class Examiner {
     return steps;
   }
 
-  /** Functions that use a declaration, with the place where each does. */
-  usersOf(on: Declared): Array<{ from: Declared; use: Reference }> {
+  /** Functions that use a declaration, with the place where each does: those whose name tells them apart, or all of them. */
+  usersOf(on: Declared, isAll = false): Array<{ from: Declared; use: Reference }> {
     const { file, symbol } = on;
     const holder = symbol.parent ?? symbol.name;
     const files = [...new Set([file, ...this.project.users(file).filter(({ names }) => !names.length || names.includes(holder) || names.includes(symbol.name)).map(({ from }) => from)])]
       .sort((a, b) => Number(b === file) - Number(a === file) || this.project.file(b).rank - this.project.file(a).rank || a - b).slice(0, 14);
-    return files.filter((at) => this.readable(at)).flatMap((at) => this.project.symbols(at).filter((from) => isCallable(from) && !(at === file && ((from.line <= symbol.line && symbol.endLine <= from.endLine) || (symbol.line <= from.line && from.endLine <= symbol.endLine))) && !(isType(symbol) && from.parent === symbol.name) && from.name !== from.parent && !isPlain(from) && this.isOnly({ file: at, symbol: from })).flatMap((from) => {
+    return files.filter((at) => this.readable(at)).flatMap((at) => this.project.symbols(at).filter((from) => isCallable(from) && !(at === file && ((from.line <= symbol.line && symbol.endLine <= from.endLine) || (symbol.line <= from.line && from.endLine <= symbol.endLine))) && !(isType(symbol) && from.parent === symbol.name) && (isAll || (from.name !== from.parent && !isPlain(from) && this.isOnly({ file: at, symbol: from })))).flatMap((from) => {
       if (!this.mentions({ file: at, symbol: from }, symbol.name)) return [];
       const use = this.project.references(at, from).find(({ to, certain }) => certain && sameSymbol(to, on));
       return use ? [{ from: { file: at, symbol: from }, use }] : [];
@@ -419,7 +434,13 @@ export class Examiner {
   }
 
   /** Conditions of a function that settle at once what happens. */
-  private guards(on: Declared): Guard[] {
+  private guards(on: Declared): readonly Guard[] {
+    const known = this.guarded.get(on.symbol) ?? this.readGuards(on);
+    this.guarded.set(on.symbol, known);
+    return known;
+  }
+
+  private readGuards(on: Declared): Guard[] {
     const { file, symbol } = on;
     const { language } = this.project.file(file);
     const analysis = this.project.analysis(file);
@@ -882,7 +903,7 @@ export class Examiner {
     const { name } = base.symbol;
     const files = [...new Set([base.file, ...this.project.users(base.file).filter(({ names }) => !names.length || names.includes(name)).map(({ from }) => from)])].slice(0, 30).filter((at) => this.readable(at));
     const found = files.flatMap((file) => this.project.symbols(file).filter((symbol) => isType(symbol) && symbol.kind !== "type" && symbol.name !== name).map((symbol) => ({ file, symbol })))
-      .filter((one) => new RegExp(`\\b${escaped(one.symbol.name)}\\b[\\s\\S]*(?:\\bextends\\b|\\bimplements\\b|:|<|\\()[\\s\\S]*\\b${escaped(name)}\\b`).test(this.headOf(one)) && this.isKnownAs(one.file, name, base));
+      .filter((one) => { const head = this.headOf(one); return hasWord(head, name) && new RegExp(`\\b${escaped(one.symbol.name)}\\b[\\s\\S]*(?:\\bextends\\b|\\bimplements\\b|:|<|\\()[\\s\\S]*\\b${escaped(name)}\\b`).test(head) && this.isKnownAs(one.file, name, base); });
     const known = found.filter((one) => this.isOnly(one));
     const right = known[Math.floor(random() * known.length)];
     if (!right) return null;

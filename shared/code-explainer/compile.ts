@@ -105,7 +105,7 @@ ${PLAYER}
 export function compileExplainer(spec: CodeExplainerSpec, timing: ExplainerTiming, options: CompileExplainerOptions = {}): string {
   const { css, duration, stage, scripts } = explainerStage(spec, timing, options.audio);
   return `<!doctype html>
-<html data-captions="on"${options.motion === "reduced" ? ' data-motion="reduced"' : ""}>
+<html lang="${spec.language ?? "en"}" data-captions="on"${options.motion === "reduced" ? ' data-motion="reduced"' : ""}>
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=${STAGE.width}, height=${STAGE.height}">

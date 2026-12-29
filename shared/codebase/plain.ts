@@ -48,8 +48,8 @@ function isRandom(run: string): boolean {
   });
 }
 
-/** The start only counts at the edge of a word, so a long run of letters is read once. */
-const MAIL = /(?<![\p{L}\p{N}._%+-])(?!git@)[\p{L}\p{N}._%+-]{1,64}@(?:[\p{L}\p{N}-]{1,63}\.){1,8}\p{L}{2,24}/gu;
+/** The start only counts at the edge of a word, so a long run of letters is read once. `git@host:owner/name` is where a repository is, and nobody's address. */
+const MAIL = /(?<![\p{L}\p{N}._%+-])(?!git@[\p{L}\p{N}.-]{1,253}[:/][^\s:/])[\p{L}\p{N}._%+-]{1,64}@(?:[\p{L}\p{N}-]{1,63}\.){1,8}\p{L}{2,24}/gu;
 /** A home folder carries its owner's account name. */
 const HOME = /(?<![\w.~/\\-])(?:\/(?:Users|home|var\/home)\/|[A-Za-z]:\\Users\\)[^\s/\\:"'`<>|]{1,64}/g;
 
