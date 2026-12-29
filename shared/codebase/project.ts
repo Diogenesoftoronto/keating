@@ -662,6 +662,13 @@ const SILENT = /^(?:void|\*|\/|&?\s*(?:mut\s+)?self|cls|this)$/;
 /** A function's parameters as its signature writes them; null when there is none, or it was cut. */
 export const parameterTexts = (symbol: IndexedSymbol): string[] | null => partsOf(symbol)?.parts.filter((part) => !SILENT.test(part)) ?? null;
 
+/** Whether a call may leave a parameter out, by how it is written: with a default, a question mark, or taking what is left over. */
+export function canLeaveOut(parameter: string, language: string | null): boolean {
+  let flat = parameter;
+  for (let last = ""; last !== flat;) { last = flat; flat = flat.replace(/\([^()]*\)|\[[^[\]]*\]|\{[^{}]*\}|<[^<>]*>/g, ""); }
+  return /(?<![=!<>])=(?![=>])|\.\.\.|^\*|[\w$]\?\s*:|^(?:params|vararg)\b/.test(flat) || (language === "ruby" && /^&|^\w+:\s*\S/.test(flat));
+}
+
 /** The signature with its parameters put down another way; null when it cannot be taken apart. */
 export function headWith(symbol: IndexedSymbol, rewrite: (texts: readonly string[]) => readonly string[]): string | null {
   const found = partsOf(symbol);

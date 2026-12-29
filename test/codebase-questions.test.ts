@@ -140,6 +140,14 @@ describe("a function is asked about only for what it does itself", () => {
   });
 });
 
+test("what has to be given to create something leaves out what a call may leave out", async () => {
+  const [python] = await asked("arguments", "__init__", { "nn.py": `class Neuron:\n    def __init__(self, nin, nonlin=True):\n        self.nin = nin\n\nclass Layer:\n    def __init__(self, nin, nout, **kwargs):\n        self.nin = nin\n\ndef scale(rows, by):\n    return rows\n\ndef train(model, steps):\n    return model\n` });
+  expect([python!.right, python!.labels.includes("`nin` and `nonlin`")]).toEqual([["`nin`"], true]);
+  expect(python!.explanation).toEndWith("A call may leave out `nonlin`.");
+  const [script] = await asked("arguments", "constructor", { "src/error.ts": `export class NetworkError extends Error {\n  constructor(request: Request, options?: { cause: Error }) {\n    super("no");\n  }\n}\nexport function send(request: Request, body: string) {\n  return body;\n}\nexport function read(path: string, limit: number) {\n  return path;\n}\n` });
+  expect(script!.right).toEqual(["`request`"]);
+});
+
 test("a folder is no wrong answer when a folder in it is the right one, or when it lies in the one asked about", async () => {
   const uses = (name: string, ...from: string[]) => `${from.map((path) => `import { ${path.split("/").pop()} } from "${path}.js";`).join("\n")}\n\nexport function ${name}(a: number) {\n  return ${from.map((path) => `${path.split("/").pop()}(a)`).join(" + ") || "a"};\n}\n`;
   const { index: built, files } = await build({

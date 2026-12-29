@@ -8,7 +8,7 @@ import { compareProjects, hasRoom, isOtherHead, packagesOf, type Comparison, typ
 import { shortHash } from "./hash.js";
 import { diffLines, type Hunk } from "./lines.js";
 import { sentenceList, tick } from "./modules.js";
-import { closing, doingIt, isCallable, isType, parametersOf, parameterTexts, Project, projectOf, sameSymbol, spanOf, type Declared } from "./project.js";
+import { canLeaveOut, closing, doingIt, isCallable, isType, parametersOf, parameterTexts, Project, projectOf, sameSymbol, spanOf, type Declared } from "./project.js";
 import { Examiner, hasWord, isConstructor, isPlain, returnTypeOf } from "./question-forms.js";
 import { languageName } from "./tour.js";
 import {
@@ -190,13 +190,6 @@ export function casesOf(head: string): string[] | null {
 // ---- Finding the steps ----
 
 const isShort = (symbol: IndexedSymbol) => spanOf(symbol) < 4;
-
-/** Whether a call may leave a parameter out, by how it is written: with a default, a question mark, or taking what is left over. */
-export function canLeaveOut(parameter: string, language: string | null): boolean {
-  let flat = parameter;
-  for (let last = ""; last !== flat;) { last = flat; flat = flat.replace(/\([^()]*\)|\[[^[\]]*\]|\{[^{}]*\}|<[^<>]*>/g, ""); }
-  return /(?<![=!<>])=(?![=>])|\.\.\.|^\*|[\w$]\?\s*:|^(?:params|vararg)\b/.test(flat) || (language === "ruby" && /^&|^\w+:\s*\S/.test(flat));
-}
 
 class Reviewer {
   private readonly now: Project;

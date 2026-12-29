@@ -7,7 +7,7 @@ import { directoryOf } from "./classify.js";
 import { seededRandom, shuffled } from "./hash.js";
 import { innerFunctions, type Inner } from "./inner.js";
 import { aboutSymbol, sentenceList, tick } from "./modules.js";
-import { closing, doing, doingIt, fullName, isCallable, isType, isWordCode, parametersOf, sameSymbol, stemOf, type Declared, type Project, type Reference } from "./project.js";
+import { canLeaveOut, closing, doing, doingIt, fullName, isCallable, isType, isWordCode, parametersOf, parameterTexts, sameSymbol, stemOf, type Declared, type Project, type Reference } from "./project.js";
 import type { Citation, CodebaseQuestion, CodebaseQuestionPayload, EntryPoint, IndexedSymbol, QuestionDifficulty, QuestionKind } from "./types.js";
 
 /** A question before it is given an id and a place in the bank. */
@@ -574,20 +574,28 @@ export class Examiner {
   /** "Which arguments does `scoreNote` take?" */
   takesArguments(on: Declared): Candidate | null {
     if (!isCallable(on.symbol)) return null;
-    const listed = (one: Declared) => { const names = parametersOf(one.symbol, this.project.file(one.file).language); return names && names.length > 1 && new Set(names).size === names.length ? sentenceList(names.map(tick)) : null; };
-    const right = listed(on);
-    if (!right) return null;
+    const isMaker = isConstructor(on.symbol);
+    const named = (one: Declared) => {
+      const { language } = this.project.file(one.file);
+      const names = parametersOf(one.symbol, language);
+      const isFree = parameterTexts(one.symbol)?.map((text) => canLeaveOut(text, language)) ?? [];
+      return names && names.length > 1 && new Set(names).size === names.length ? { names, needed: names.filter((_, at) => !isFree[at]) } : null;
+    };
+    // Only what a call cannot leave out has to be given.
+    const listed = (one: Declared) => { const found = named(one); const names = isMaker ? found?.needed : found?.names; return names?.length ? sentenceList(names.map(tick)) : null; };
+    const [own, right] = [named(on), listed(on)];
+    if (!own || !right) return null;
+    const free = isMaker ? own.names.filter((name) => !own.needed.includes(name)) : [];
     const about = this.key(on);
     const random = this.random("arguments", about);
     const count = right.split("`").length;
-    const isMaker = isConstructor(on.symbol);
     const others = [...this.wrong(on.file, random, (one) => isCallable(one.symbol) && !sameSymbol(one, on)), ...(isMaker ? this.project.symbols(on.file).filter((symbol) => isConstructor(symbol) && symbol !== on.symbol).map((symbol) => ({ file: on.file, symbol })) : [])]
       .flatMap((one) => listed(one) ?? []).map((label, order) => ({ label, score: -Math.abs(label.split("`").length - count) - order * 0.1 })).sort((a, b) => b.score - a.score).map(({ label }) => label);
     return this.one({
       kind: "read", form: "arguments", about, value: 5, difficulty: "easy", level: "recall", place: this.place(on), citations: [this.head(on)],
       prompt: isMaker ? `What do you have to give ${tick(on.symbol.parent!)}${this.isOnly(on) ? "" : ` in ${this.path(on.file)}`} to create one?` : `Which arguments does ${this.title(on)} take?`,
-      explanation: `Line ${on.symbol.line} of ${this.path(on.file)} says so: ${tick(on.symbol.signature!)}.`,
-    }, right, others, random);
+      explanation: `Line ${on.symbol.line} of ${this.path(on.file)} says so: ${tick(on.symbol.signature!)}.${free.length ? ` A call may leave out ${sentenceList(free.map(tick))}.` : ""}`,
+    }, right, [...(free.length ? [sentenceList(own.names.map(tick))] : []), ...others], random);
   }
 
   // ---- Following the calls ----
