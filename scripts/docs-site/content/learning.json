@@ -667,6 +667,310 @@
     ]
   },
   {
+    "slug": "study-games",
+    "title": "Play games made from your lesson",
+    "navTitle": "Games and Recess",
+    "description": "Open the arcade in a chat or a repository, choose a game by what it trains, fly through a chat in Recess, and go over what you missed.",
+    "group": "Games and sound",
+    "sections": [
+      {
+        "heading": "Open the arcade",
+        "paragraphs": [
+          "The arcade holds games built from your own lesson: its steps, its statements and its terms. Start in a chat where Keating has already explained something. Press Arcade above the message box. In a repository, press Arcade at the top of the page.",
+          "Play this next names one game and says why, for example that this chat has steps in an order and you have not tried ordering them yet. You can pick any other game instead."
+        ],
+        "bullets": [
+          "Play on chooses the material: this chat or this repository, a flashcard deck with cards that are due, or one of three demo lessons.",
+          "Each game says what it trains, how long a round takes and how much your lesson gives it to work with.",
+          "If a lesson has too little for a game, the game says what it needs. Ask Keating for some puts that request in your message box."
+        ],
+        "screenshots": [
+          {
+            "src": "/assets/screenshots/games-arcade.png",
+            "alt": "The arcade over a chat about mitosis and meiosis, with Misprint suggested first and Trace, Misprint, Bookmoth and Recess listed below",
+            "caption": "The reason under Play this next comes from the lesson and from what you have already tried.",
+            "width": 940,
+            "height": 850
+          }
+        ]
+      },
+      {
+        "heading": "Trace: put the steps in order",
+        "paragraphs": [
+          "Trace trains ordering. Choose the step that comes next and the wire runs to it. The last step lights the lamp.",
+          "A pulse follows your wire. If it reaches a loose end, or you choose a wrong step, a fuse blows. You have three fuses for each circuit. Some steps belong to another circuit, so leave them out. A circuit you miss comes round once more at the end."
+        ],
+        "screenshots": [
+          {
+            "src": "/assets/screenshots/games-trace.png",
+            "alt": "A Trace board with prophase and metaphase wired in order and two steps still to place",
+            "caption": "In a repository, the steps are functions that call one another.",
+            "width": 1080,
+            "height": 820
+          }
+        ]
+      },
+      {
+        "heading": "Misprint: find the lines that are wrong",
+        "paragraphs": [
+          "Misprint trains telling things apart. Lines from the lesson come off a press, and some have been changed so that they are wrong. Strike those out and leave the true ones alone.",
+          "Letting a wrong line go under the roller costs a drop of ink, and so does striking a true one. Five clean strikes win a drop back. On a page proof, exactly one line is wrong."
+        ],
+        "screenshots": [
+          {
+            "src": "/assets/screenshots/games-misprint.png",
+            "alt": "Four printed lines about cell division, one of them struck and corrected from four to two new nuclei",
+            "caption": "A struck line shows the right word beside the wrong one.",
+            "width": 1080,
+            "height": 820
+          }
+        ]
+      },
+      {
+        "heading": "Bookmoth: put the missing words back",
+        "paragraphs": [
+          "Bookmoth trains recall. A moth bites words out of your lesson, and you put the right slip in each hole. There is no clock. Each bite tells you how many turns you have left.",
+          "If you are certain, press I'm sure first. It counts double when you are right and costs a page when you are wrong. Right answers earn sparks, which buy a lamp, smoke or tape. The lamp removes two slips that fit nowhere, smoke holds every bite back for a turn, and tape mends two pages."
+        ],
+        "screenshots": [
+          {
+            "src": "/assets/screenshots/games-bookmoth.png",
+            "alt": "A moth beside a line about anaphase with a word missing, five word slips below and the three tools",
+            "caption": "The slips carry numbers, so you can play with the keyboard.",
+            "width": 1080,
+            "height": 820
+          }
+        ]
+      },
+      {
+        "heading": "Recess: fly through the chat",
+        "paragraphs": [
+          "Recess trains recall, telling apart and using what you know. It needs a chat, so a repository does not offer it. Your robot flies over the conversation while its terms come at you. Now and then a gate asks a question. Fly through the right answer or press its number.",
+          "If the chat is still short, Recess says so and offers three ways on: keep learning, try a demo lesson, or use another chat.",
+          "The first questions are made on your device. When a model is connected, it writes more of them while you get ready, which uses it like a short message. You can take off without waiting for it."
+        ],
+        "bullets": [
+          "Move with the pointer, by dragging, or with the arrow keys. Flight settings also offers a twin-stick and a thrust mode.",
+          "Space uses your bomb, P pauses and Escape lands.",
+          "On a touch screen, drag to fly. A second finger aims, and a tap with two fingers uses the bomb.",
+          "A flight may stop once and ask you to explain something in a sentence of your own. You can skip it.",
+          "Calm effects makes the flight quieter to look at. It is always on when you have asked for reduced motion or turned visual effects off."
+        ],
+        "screenshots": [
+          {
+            "src": "/assets/screenshots/games-recess.png",
+            "alt": "The robot flying over a chat towards a gate that asks which idea produces two identical daughter cells",
+            "caption": "The conversation stays in view under the flight.",
+            "width": 1180,
+            "height": 860
+          }
+        ]
+      },
+      {
+        "heading": "Go over what you missed",
+        "paragraphs": [
+          "After a game you see your score, how many answers were right first time, and every one you missed with the right answer beside it. Show it in the chat takes you to the place it came from. Ask Keating why puts the question in your message box.",
+          "Make flashcards turns the misses into cards that are due now in Coming up. Recess ends with a flight log that offers the same things.",
+          "Answers from your own lesson are added to your learner record. Demo lessons are not, and neither is the same question a second time on one day. A high score shows how that round went. Whether you still know it next week is a question for a later review."
+        ],
+        "screenshots": [
+          {
+            "src": "/assets/screenshots/games-results.png",
+            "alt": "The results of a Bookmoth round with six of seven right first time and the missed line below",
+            "caption": "Leaving early keeps what you answered.",
+            "width": 900,
+            "height": 640
+          }
+        ]
+      },
+      {
+        "heading": "Ask for a quiz, flashcards or language practice",
+        "paragraphs": [
+          "The arcade in a chat also lists three activities that Keating writes for you: a quiz round, flashcards and language practice. Ask for one puts a request in your message box. Change it if you like, then send it.",
+          "Trace, Misprint and Bookmoth are made on your device and ask no model for anything. A quiz, flashcards or language practice use your model like any other message."
+        ],
+        "links": [
+          {
+            "label": "Quizzes and flashcards",
+            "href": "/quizzes-and-practice/"
+          },
+          {
+            "label": "Dress and look after your robot",
+            "href": "/robot-workshop/"
+          },
+          {
+            "label": "Choose the sounds",
+            "href": "/sounds/"
+          }
+        ]
+      }
+    ]
+  },
+  {
+    "slug": "robot-workshop",
+    "title": "Dress and look after your robot",
+    "navTitle": "The workshop",
+    "description": "Change how the robot looks, earn and fit parts, top up its charge, plan study days, and turn the whole thing down or off.",
+    "group": "Games and sound",
+    "sections": [
+      {
+        "heading": "Open the study panel",
+        "paragraphs": [
+          "Press the robot beside the message box for its menu, or press Study progress above the message box. The panel has five parts: Care, Workshop, Quests and kit, Habits, and Rankings.",
+          "None of this changes how Keating teaches or marks your answers. You can use Keating and never open it."
+        ]
+      },
+      {
+        "heading": "Change how he looks",
+        "paragraphs": [
+          "The workshop sorts pieces by what they change: paint, trim, screen, face, topper, antenna, boots, pack, blaster and helper. Relics only stand on his shelf. Choose any piece to see it on him, even one you do not have yet. A piece you own stays on. For any other, press Put it back when you have seen enough.",
+          "The robot you dress here is the one beside your messages and the one that flies in Recess."
+        ],
+        "bullets": [
+          "A locked piece says how to earn it.",
+          "Give him a name of up to 16 characters under His name, then press Rename.",
+          "Loadouts save what he has on under a name, so you can put it all back in one go.",
+          "Manner decides how he takes it when an answer is marked: Spirited, Gentle or Theatrical. You see it in the chat while Companion is set to Lively. Show a right answer and Show a wrong answer play it for you here."
+        ],
+        "screenshots": [
+          {
+            "src": "/assets/screenshots/workshop-try-on.png",
+            "alt": "The workshop with a copper paint being tried on and the shelves of pieces beside the robot",
+            "caption": "Trying a piece on costs nothing and changes nothing until you own it.",
+            "width": 1140,
+            "height": 900
+          }
+        ]
+      },
+      {
+        "heading": "Earn pieces by studying",
+        "paragraphs": [
+          "Pieces come from checked study, not from time spent. Checked means that your answer to a quiz, to a question in a lesson or to a problem in this panel was marked right."
+        ],
+        "bullets": [
+          "A quest is written work on a small real task, such as tracing a loop before you run it. It earns parts and blueprint pieces for one named piece, which you then build in the workshop.",
+          "An expedition is a set of quests that follow one another.",
+          "Some pieces mark a milestone, such as a number of study days or finished quests.",
+          "Mystery crates sometimes arrive after checked study. Drop chances in the Habits part spells out the odds. Nothing in the workshop is sold for money.",
+          "Blueprint shards buy some pieces directly."
+        ]
+      },
+      {
+        "heading": "Keep him charged",
+        "paragraphs": [
+          "Care shows three things. Charge powers his jetpack and blaster in Recess and is topped up with sparks. Tuning uses cogs, and Shine uses polish. When you have run out of one, Solve to skip lets you answer a problem instead.",
+          "Finish a lesson check and he keeps a souvenir of that lesson on his shelf. Six days later it is due for review, and Teach it back asks you to explain the idea again."
+        ],
+        "screenshots": [
+          {
+            "src": "/assets/screenshots/workshop-care.png",
+            "alt": "The Care part with meters for charge, tuning and shine and an empty shelf",
+            "caption": "A low charge only affects Recess. Your lessons work the same.",
+            "width": 1140,
+            "height": 860
+          }
+        ]
+      },
+      {
+        "heading": "Plan study days and rest days",
+        "paragraphs": [
+          "Habits counts the days on which you did checked study. A study day ends at four in the morning, so a late evening still belongs to the day before."
+        ],
+        "bullets": [
+          "Plan a rest day in advance and it does not break your streak.",
+          "Pause study days for between 1 and 30 days when you are ill or away.",
+          "If you miss a single day, Solve to rescue offers a fresh problem that brings the streak back. It is open until ten the next evening, and works once in four weeks.",
+          "Away messages can be Gentle, Spirited, Dramatic or Off."
+        ]
+      },
+      {
+        "heading": "Decide whether to join the rankings",
+        "paragraphs": [
+          "Rankings are public, so nobody is entered by default. To join you sign in, say that you are 18 or older, and agree to publish a made-up name, your division, your rank and your points. You see the listing before you agree. Switch to private takes it down again.",
+          "Points come from ranked questions only. Your lessons and their marks are never shown."
+        ]
+      },
+      {
+        "heading": "Turn the robot down or off",
+        "paragraphs": [
+          "Go to Settings, then Interface, then Companion. Lively lets you pick him up and shows him reacting to your lesson. Calm keeps him beside your message, where he shows when Keating is working. Off leaves a still picture.",
+          "Off also pauses streaks, quests, crates and charge. You can still dress him in the workshop. This choice is kept on this device."
+        ],
+        "links": [
+          {
+            "label": "Play games made from your lesson",
+            "href": "/study-games/"
+          },
+          {
+            "label": "Your learning data",
+            "href": "/privacy-and-data/"
+          }
+        ]
+      }
+    ]
+  },
+  {
+    "slug": "sounds",
+    "title": "Choose the sounds, or turn them off",
+    "navTitle": "Sounds",
+    "description": "Turn all sounds off with one switch, keep only the essential ones, and set how loud each kind is.",
+    "group": "Games and sound",
+    "sections": [
+      {
+        "heading": "Turn everything off",
+        "paragraphs": [
+          "Go to Settings, then Interface, then Sound. The first switch silences everything Keating plays by itself, Recess and its music included. It does not touch voices and videos, which have their own controls.",
+          "The choice is kept on this device, so your phone and your computer can differ."
+        ],
+        "screenshots": [
+          {
+            "src": "/assets/screenshots/settings-sound.png",
+            "alt": "The sound settings with a main switch, a choice between everything and essential only, and six volume sliders",
+            "caption": "Every change is saved as you make it.",
+            "width": 860,
+            "height": 720
+          }
+        ]
+      },
+      {
+        "heading": "Keep only the sounds that tell you something",
+        "paragraphs": [
+          "Set What plays to Essential only. You then hear how an answer went, that a reply is ready, and that something failed. Clicks, turning cards and the robot stay quiet.",
+          "No sound is the only sign of anything. Whatever a sound tells you is also on the screen."
+        ]
+      },
+      {
+        "heading": "Set how loud each kind is",
+        "paragraphs": [
+          "Volume changes everything together. Below it, five kinds have a level of their own, each with a Preview button."
+        ],
+        "bullets": [
+          "Interface sounds: sending and receiving messages, turning cards, saving passages.",
+          "Answer sounds: how an answer went, a graded card, a finished quiz or lesson.",
+          "Companion sounds: picking the robot up, setting him down, fitting parts.",
+          "Game sounds: the study games, and Recess once its own sound is on.",
+          "Music: short tunes when a course or a game ends, and the music in Recess."
+        ]
+      },
+      {
+        "heading": "Turn on sound in Recess",
+        "paragraphs": [
+          "Recess starts silent. Open Flight settings before you take off and turn on Sound under Look and sound. If the switch cannot be moved, sound is off in Settings."
+        ],
+        "links": [
+          {
+            "label": "Play games made from your lesson",
+            "href": "/study-games/"
+          },
+          {
+            "label": "Voice and attachments",
+            "href": "/voice-and-attachments/"
+          }
+        ]
+      }
+    ]
+  },
+  {
     "slug": "privacy-and-data",
     "title": "Keep control of your learning data",
     "description": "Understand local storage, choose what leaves your device, and export or restore your lessons.",
