@@ -315,6 +315,7 @@ dl.pp-key > div { display: grid; grid-template-columns: minmax(0, 3fr) minmax(0,
 .pp-list-head > nav a { color: var(--green-deep); text-underline-offset: .2em; }
 .pp-list-head > [role=group] { display: flex; flex-wrap: wrap; gap: .24rem; margin-top: .2rem; }
 .pp-group { padding-top: 1.8rem; scroll-margin-top: 1rem; }
+.pp-group:focus { outline: none; }
 .pp-group > header { display: grid; gap: .2rem; padding-bottom: .5rem; border-bottom: 1.5px solid var(--k-strong-line); }
 .pp-gallery .pp-group h2 { font: var(--margin-weight) 1.1538rem/1.25 var(--font-margin); letter-spacing: var(--keating-type-tracking); font-synthesis: none; }
 .pp-group > header p { max-width: 42em; color: var(--ink-soft); }
