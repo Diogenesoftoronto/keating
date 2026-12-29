@@ -16,6 +16,7 @@ import {
   type IndexedSymbol, type QuestionBank,
 } from "./types.js";
 import { MAX_EXCERPT_LINES } from "./validate.js";
+import { wordingOf, type Wording } from "./wording.js";
 
 /** One commit: its index and the texts at hand. */
 export interface ChangeSide {
@@ -129,6 +130,8 @@ function ownersIn(project: Project, file: number): Array<IndexedSymbol | undefin
 export function traceChange({ older: was, newer: now, symbols, files, hunks }: Change): ReadonlyMap<IndexedSymbol, Touched> {
   const touched = new Map<IndexedSymbol, Touched>();
   const partner = new Map([...symbols.kept, ...symbols.moved].flatMap((pair) => [[pair.to.symbol, pair] as const, [pair.from.symbol, pair] as const]));
+  const read = [new Map<number, Wording>(), new Map<number, Wording>()] as const;
+  const wording = (project: Project, file: number) => { const known = read[project === now ? 1 : 0]; const made = known.get(file) ?? wordingOf(project, file); known.set(file, made); return made; };
   for (const { from, to } of [...files.modified, ...files.moved]) {
     const [before, after] = [ownersIn(was, from), ownersIn(now, to)];
     const put = (side: "added" | "removed", project: Project, file: number, owner: IndexedSymbol | undefined, line: number) => {
@@ -136,7 +139,7 @@ export function traceChange({ older: was, newer: now, symbols, files, hunks }: C
       if (!pair || !project.lines(file)[line - 1]?.trim()) return;
       const seen = touched.get(pair.to.symbol) ?? { ...pair, added: [], removed: [], isCode: false };
       seen[side].push(line);
-      seen.isCode ||= project.code(file, line, line).trim() !== "";
+      seen.isCode ||= wording(project, file).isCode(line);
       touched.set(pair.to.symbol, seen);
     };
     for (const hunk of hunks.get(to) ?? []) {
@@ -145,8 +148,7 @@ export function traceChange({ older: was, newer: now, symbols, files, hunks }: C
     }
   }
   // Moving a line break is no change to what the code does.
-  const squash = (project: Project, { file, symbol }: Declared) => project.lines(file).slice(symbol.line - 1, symbol.endLine).filter((_, row) => project.code(file, symbol.line + row, symbol.line + row).trim()).join("").replace(/\s+/g, "");
-  for (const one of touched.values()) if (one.isCode && squash(was, one.from) === squash(now, one.to)) one.isCode = false;
+  for (const one of touched.values()) if (one.isCode && wording(was, one.from.file).of(one.from.symbol) === wording(now, one.to.file).of(one.to.symbol)) one.isCode = false;
   return touched;
 }
 
