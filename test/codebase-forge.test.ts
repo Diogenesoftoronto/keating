@@ -1,12 +1,14 @@
 /** The one place a forge is chosen, the servers behind it, and the diffs forges send as text. */
 import { describe, expect, test } from "bun:test";
 import fc from "fast-check";
+import { buildCodebaseIndex } from "../shared/codebase/build.js";
 import { changedFiles, MAX_CHANGED_FILES, newFile, readUnifiedDiff } from "../shared/codebase/diff.js";
 import { changeName, createRepoSource, FORGES, forgeLink, isForge, targetOf } from "../shared/codebase/forge.js";
 import { parseRepoRef, type RepoRef } from "../shared/codebase/ref.js";
 import { atMost, inTurn } from "../shared/codebase/servers.js";
 import { RepoSourceError, type RepoChange, type RepoSourceErrorDetail } from "../shared/codebase/source.js";
 import { FORGE_KINDS, type RepoIdentity } from "../shared/codebase/types.js";
+import { validateCodebaseIndex } from "../shared/codebase/validate.js";
 import { recorded, replay } from "./fixtures/codebase/replay.js";
 
 const SHA = "0db73d473f4eb4a0464872103641335daad5d85c";
@@ -65,6 +67,24 @@ describe("the table of forges", () => {
     const files = await Promise.all([[tangled, "tangled-args", "LICENSE"], [{ ...radicle, sha: "513d03ec351ef2d028c7a99b66bdd34409b030ce" }, "radicle-rad-ci", "LICENSE-MIT"]].map(([repo, recording, path]) =>
       createRepoSource(targetOf(repo as RepoIdentity)!, { fetch: replay(recorded(recording as string)).fetch }).readText(path as string)));
     expect(files.every((text) => text.includes("Permission is hereby granted"))).toBe(true);
+  });
+
+  test("an index of either forge's repository can be stored, checked and opened again", async () => {
+    for (const [repo, recording] of [[tangled, "tangled-args"], [{ ...radicle, sha: "513d03ec351ef2d028c7a99b66bdd34409b030ce" }, "radicle-rad-ci"]] as const) {
+      const { fetch, asked } = replay(recorded(recording));
+      const { index, files } = await buildCodebaseIndex(createRepoSource(targetOf(repo, { ref: null })!, { fetch }));
+      const stored: unknown = JSON.parse(JSON.stringify(index));
+      expect(validateCodebaseIndex(stored)).toBe(true);
+      expect(index.repo).toMatchObject({ kind: repo.kind, id: repo.id, owner: repo.owner, name: repo.name, sha: repo.sha });
+      expect(targetOf(index.repo)).toEqual(targetOf(repo));
+      // Which seed answered is not part of the index: another one gives the same files.
+      expect(index.repo).not.toHaveProperty("host");
+      expect(index.license).toMatchObject({ spdx: "MIT" });
+      expect(files.size).toBe(index.files.length);
+      // The files came with the list of them.
+      expect(asked.filter((url) => /tar\.gz/.test(url))).toHaveLength(1);
+      expect(asked.length).toBeLessThanOrEqual(4);
+    }
   });
 
   test("a token goes to GitHub and nowhere else", async () => {
