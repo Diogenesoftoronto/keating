@@ -1,3 +1,7 @@
+import { topicSlug } from "../../shared/pedagogy/topic-slug.js";
+
+export { topicTitle as titleCase } from "../../shared/pedagogy/topic-slug.js";
+
 export function clamp(value: number, min = 0, max = 1): number {
   if (!Number.isFinite(value)) return min;
   return Math.min(max, Math.max(min, value));
@@ -9,15 +13,7 @@ export function mean(values: number[]): number {
 }
 
 export function slugify(text: string): string {
-  return text
-    .toLowerCase()
-    .replace(/[^a-z0-9]+/g, "-")
-    .replace(/^-+|-+$/g, "")
-    .slice(0, 48) || "topic";
-}
-
-export function titleCase(text: string): string {
-  return text.replace(/\b\w/g, (char) => char.toUpperCase());
+  return topicSlug(text, 48) || "topic";
 }
 
 export function chunk<T>(items: T[], size: number): T[][] {

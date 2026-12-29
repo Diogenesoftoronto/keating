@@ -51,6 +51,14 @@ describe("mobile saved-work readiness", () => {
     } finally { await db.closeAsync(); }
   });
 
+  test("work on one topic is not exposure to another in the same script", () => {
+    const data = fixture();
+    data.artifacts = [];
+    data.decks[0] = { ...data.decks[0]!, topic: "微积分", title: "微积分 flashcards" };
+    data.questionChecks = [{ ...data.questionChecks[0]!, topic: "物理学" }];
+    expect(buildMobileReadinessCandidates(data, AT)).toMatchObject([{ title: "微积分 flashcards", covered: false, work: [] }]);
+  });
+
   test("never invents a graph from a title or a mastery score, and gates unmet prerequisites before dispatch", async () => {
     for (const variant of ["missing-graph", "unmet", "not-due", "model-grade"] as const) {
       const data = fixture();

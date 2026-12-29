@@ -4,6 +4,7 @@ import {
   type LearnerQuizResult,
   type PortableLearnerData,
 } from "@keating/learner-contracts";
+import { topicKey } from "../../../shared/pedagogy/topic-slug";
 
 /** Matches the web learner-profile thresholds while keeping activity separate from performance. */
 export const LEARNER_PROGRESS_THRESHOLDS = {
@@ -108,10 +109,6 @@ function weightedMean(evidence: ReadonlyArray<{ score: number; weight: number }>
   return clamp01(evidence.reduce((total, item) => total + item.score * item.weight, 0) / weight);
 }
 
-function topicKey(topic: string): string {
-  return topic.trim().replace(/\s+/g, " ").toLocaleLowerCase();
-}
-
 function compareTopics(left: LearnerTopicProgress, right: LearnerTopicProgress): number {
   const leftLatest = Math.max(
     left.lastActivityAt ?? Number.NEGATIVE_INFINITY,
@@ -176,11 +173,16 @@ export function buildLearnerProgress(data: PortableLearnerData, now: number): Le
 
   const byTopic = new Map<string, TopicAccumulator>();
   const getTopic = (label: string): TopicAccumulator => {
-    const normalized = topicKey(label);
-    const existing = byTopic.get(normalized);
-    if (existing) return existing;
+    const key = topicKey(label);
+    const name = label.trim().replace(/\s+/g, " ");
+    const existing = byTopic.get(key);
+    if (existing) {
+      // Quizzes save a topic as its slug. Show the name as soon as a record has one.
+      if (existing.topic === key) existing.topic = name;
+      return existing;
+    }
     const next: TopicAccumulator = {
-      topic: label.trim().replace(/\s+/g, " "),
+      topic: name,
       activityCount: 0,
       feedbackCount: 0,
       lastActivityAt: null,
@@ -188,7 +190,7 @@ export function buildLearnerProgress(data: PortableLearnerData, now: number): Le
       reviewEvidence: [],
       pendingAssessmentCount: 0,
     };
-    byTopic.set(normalized, next);
+    byTopic.set(key, next);
     return next;
   };
 

@@ -13,6 +13,7 @@ import {
   type StudyPriorityRecord,
   type StudyPriorityTargetType,
 } from "@keating/learner-contracts";
+import { studyPriorityKey, topicKey } from "../../../shared/pedagogy/topic-slug";
 import type { LearnerProgressDashboard } from "./learner-progress";
 
 const MS_PER_DAY = 86_400_000;
@@ -81,12 +82,10 @@ function time(value: string): number {
   return parsed;
 }
 
-function normalizedTopic(value: string): string {
-  return value.trim().replace(/\s+/g, " ").toLocaleLowerCase();
-}
-
+/** The newest choice wins when two devices wrote one topic's name differently. */
 function priorityMap(records: readonly StudyPriorityRecord[]): Map<string, StudyPriorityRecord> {
-  return new Map(records.map((record) => [`${record.targetType}:${record.targetId}`, record]));
+  const oldestFirst = [...records].sort((left, right) => time(left.updatedAt) - time(right.updatedAt));
+  return new Map(oldestFirst.map((record) => [studyPriorityKey(record), record]));
 }
 
 function laneFor(
@@ -96,10 +95,10 @@ function laneFor(
   topic: string,
   recommended: StudyPriority,
 ): Pick<ComingUpItem, "priority" | "prioritySource"> {
-  const exact = priorities.get(`${targetType}:${targetId}`);
+  const exact = priorities.get(studyPriorityKey({ targetType, targetId }));
   // A topic-level choice applies to factual work in that topic only when the
   // learner has not made a more specific deck/goal/verification choice.
-  const topicChoice = priorities.get(`topic:${topic}`);
+  const topicChoice = priorities.get(studyPriorityKey({ targetType: "topic", targetId: topic }));
   const saved = exact ?? topicChoice;
   return saved ? { priority: saved.priority, prioritySource: "learner" } : { priority: recommended, prioritySource: "recommended" };
 }
@@ -140,8 +139,8 @@ function deckItem(deck: FlashcardDeck, priorities: Map<string, StudyPriorityReco
 }
 
 function topicForLabel(label: string, progress: LearnerProgressDashboard): string {
-  const key = normalizedTopic(label);
-  return progress.topics.find((topic) => normalizedTopic(topic.topic) === key)?.topic ?? label;
+  const key = topicKey(label);
+  return progress.topics.find((topic) => topicKey(topic.topic) === key)?.topic ?? label;
 }
 
 /**
@@ -160,13 +159,13 @@ export function buildComingUp(
   if (progress.now !== now) throw new Error("Coming Up requires progress calculated with the same supplied clock.");
   const priorities = priorityMap(data.studyPriorities);
   const items: ComingUpItem[] = data.decks.map((deck) => deckItem(deck, priorities, nowIso));
-  const coveredTopics = new Set(data.decks.map((deck) => normalizedTopic(deck.topic)));
+  const coveredTopics = new Set(data.decks.map((deck) => topicKey(deck.topic)));
 
   for (const goal of data.goals.filter((candidate) => candidate.steps.some((step) => step.status !== "done"))) {
     // Goals do not carry an arbitrary hidden topic. Exact label matching is the
     // only conservative way to avoid duplicating an assessed-topic item.
     const topic = topicForLabel(goal.title, progress);
-    coveredTopics.add(normalizedTopic(topic));
+    coveredTopics.add(topicKey(topic));
     const completed = goal.steps.filter((step) => step.status === "done").length;
     items.push({
       id: `goal:${goal.id}`,
@@ -187,7 +186,7 @@ export function buildComingUp(
 
   for (const artifact of data.artifacts.filter((candidate) => candidate.kind === "verification")) {
     const topic = topicForLabel(artifact.title, progress);
-    coveredTopics.add(normalizedTopic(topic));
+    coveredTopics.add(topicKey(topic));
     items.push({
       id: `verification:${artifact.id}`,
       targetId: artifact.id,
@@ -206,7 +205,7 @@ export function buildComingUp(
   }
 
   for (const topic of progress.topics.filter((candidate) => candidate.status === "needs-review")) {
-    if (coveredTopics.has(normalizedTopic(topic.topic))) continue;
+    if (coveredTopics.has(topicKey(topic.topic))) continue;
     items.push({
       id: `topic:${topic.topic}`,
       targetId: topic.topic,

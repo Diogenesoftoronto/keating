@@ -1,6 +1,7 @@
 /** Optional durable proxy memory; explicit learner profiles are a separate store. */
 import { admitMemoryBank, memoryBankPrompt, memoryQuotes, reviewMemoryCandidates, type MemoryBank, type MemoryAdmissionCandidate,
   type MemoryAdmissionDecision, type NeedleSearchResult, type JudgementCaller } from "@keating/learner-contracts";
+import { learnerWordRanges } from "../keating-core";
 import type { ChatSession } from "../types";
 import type { MobileJudgementRuntime } from "./runtime";
 
@@ -39,7 +40,8 @@ export async function mobileMemoryCandidates(result: NeedleSearchResult, session
 }
 export function mobileMemorySourceCurrent(candidate: MemoryAdmissionCandidate, sessions: readonly ChatSession[]): boolean {
   const message = original(sessions, candidate.sessionId, candidate.messageId);
-  return !!message && message.content === candidate.message && message.content.slice(candidate.start, candidate.end) === candidate.evidence;
+  return !!message && message.content === candidate.message && message.content.slice(candidate.start, candidate.end) === candidate.evidence
+    && learnerWordRanges(message.content).some(range => candidate.start >= range.start && candidate.end <= range.end);
 }
 
 export interface MobileMemoryRecord {
