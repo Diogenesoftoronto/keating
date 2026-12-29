@@ -4,7 +4,7 @@ import {
 	nodePodWriteTextFile,
 	isNodePodActive,
 } from "./nodepod-runtime";
-import { persistSnapshot, type SnapshotRecord } from "./nodepod-snapshot-db";
+import { deleteSnapshot, persistSnapshot, type SnapshotRecord } from "./nodepod-snapshot-db";
 import { exportSandboxGit, importSandboxGit, type SandboxGitExport } from "./sandbox-git";
 
 export interface PortableSnapshotRecord extends Omit<SnapshotRecord, "data"> {
@@ -116,18 +116,24 @@ export async function importSandboxPortableBundle(bundle: KeatingSandboxPortable
 	if (bundle.schemaVersion !== 2) {
 		throw new Error("Unsupported Keating sandbox portable bundle.");
 	}
+	const snapshots = (bundle.nodepod.snapshots ?? []).map((snapshot) => ({ ...snapshot, data: decodeSnapshotData(snapshot.data) }));
+	const known = new Set((await nodePodLoadSnapshotsFromDB()).map((snapshot) => snapshot.id));
+	const added: string[] = [];
+	try {
+		for (const snapshot of snapshots) {
+			if (!known.has(snapshot.id)) added.push(snapshot.id);
+			await persistSnapshot(snapshot);
+		}
+		await importSandboxGit(bundle.vc);
+	} catch (error) {
+		for (const id of added) await deleteSnapshot(id).catch(() => {});
+		throw error;
+	}
 	if (isNodePodActive()) {
 		for (const file of bundle.nodepod.files ?? []) {
 			await nodePodWriteTextFile(file.path, file.content);
 		}
 	}
-	for (const snapshot of bundle.nodepod.snapshots ?? []) {
-		await persistSnapshot({
-			...snapshot,
-			data: decodeSnapshotData(snapshot.data),
-		});
-	}
-	await importSandboxGit(bundle.vc);
 	return {
 		filesImported: isNodePodActive() ? bundle.nodepod.files.length : 0,
 		snapshotsImported: bundle.nodepod.snapshots.length,

@@ -1,4 +1,6 @@
 import type { SessionData, SessionMetadata } from "../types/session";
+import { chatSubject } from "./chat-home";
+import { readmitChat } from "./flue/persistence";
 import { sessionModelMetadata, sessionPreview, sessionSearchText, sessionUsage } from "../hooks/session-metadata";
 import type { KeatingStorageImportResult, KeatingStoragePortableData } from "./storage";
 import type { KeatingSandboxPortableBundle } from "./sandbox-export";
@@ -36,7 +38,7 @@ export interface KeatingPortableImportResult extends KeatingStorageImportResult 
 function metadataForSession(data: SessionData, existing?: Partial<SessionMetadata>): SessionMetadata {
 	return {
 		id: data.id,
-		...(data.documentId ? { documentId: data.documentId } : {}),
+		...chatSubject(data),
 		title: data.title,
 		parentSessionId: data.parentSessionId,
 		forkedAt: data.forkedAt,
@@ -96,33 +98,35 @@ export async function buildKeatingPortableDataBundle(options: { includeSandbox?:
 	});
 }
 
+/** Brings in the whole file or nothing of it. */
 export async function importKeatingPortableDataBundle(bundle: KeatingPortableDataBundle): Promise<KeatingPortableImportResult> {
 	const parsed = parseKeatingPortableDataBundle(bundle);
 	await getInitPromise();
-	let sessionCount = 0;
-	for (const session of parsed.sessions ?? []) {
-		await sessions.save(session.data, metadataForSession(session.data, session.metadata));
-		sessionCount += 1;
+	const undo: (() => Promise<void>)[] = [];
+	let storageResult: KeatingStorageImportResult;
+	let sandboxResult: Awaited<ReturnType<typeof importSandboxPortableBundle>> | undefined;
+	let chats: KeatingPortableSession[];
+	try {
+		chats = (parsed.sessions ?? []).map((session) => ({ data: session.data, metadata: metadataForSession(session.data, session.metadata) }));
+		undo.push(await sessions.saveAll(chats));
+		const records = await keatingStorage.importRecords(parsed.storage ?? {});
+		undo.push(records.undo);
+		storageResult = records.result;
+		if (parsed.sandbox) sandboxResult = await importSandboxPortableBundle(parsed.sandbox);
+	} catch (error) {
+		for (const step of undo.reverse()) await step();
+		throw new Error(`Nothing was imported. ${error instanceof Error ? error.message : String(error)}`, { cause: error });
 	}
-	const storageResult = await keatingStorage.importPortableData(parsed.storage);
-	let sandboxFilesImported = 0;
-	let sandboxSnapshotsImported = 0;
-	let sandboxCommitsImported = 0;
-	if (parsed.sandbox) {
-		const sandboxResult = await importSandboxPortableBundle(parsed.sandbox);
-		sandboxFilesImported = sandboxResult.filesImported;
-		sandboxSnapshotsImported = sandboxResult.snapshotsImported;
-		sandboxCommitsImported = sandboxResult.commitsImported;
-	}
+	for (const { data } of chats) await readmitChat(data.id).catch(() => {});
 	if (typeof window !== "undefined") {
 		window.dispatchEvent(new CustomEvent("keating:sessions-changed"));
 		window.dispatchEvent(new CustomEvent("keating:artifacts-changed"));
 	}
 	return {
 		...storageResult,
-		sessions: sessionCount,
-		sandboxFilesImported,
-		sandboxSnapshotsImported,
-		sandboxCommitsImported,
+		sessions: chats.length,
+		sandboxFilesImported: sandboxResult?.filesImported ?? 0,
+		sandboxSnapshotsImported: sandboxResult?.snapshotsImported ?? 0,
+		sandboxCommitsImported: sandboxResult?.commitsImported ?? 0,
 	};
 }
