@@ -74,19 +74,19 @@ describe("a commit to work through", () => {
 	};
 
 	test("is the latest one worth a guess, opened after those that are too large and without opening housekeeping", async () => {
-		const found = await findSmallChange(index, { source });
+		const found = await findSmallChange(index.repo, index, { source });
 		expect(found?.change.title).toBe("Rank newer notes first");
 		expect(found?.question.files.filter((file) => file.touched).map((file) => file.path)).toEqual(["src/search/rank.ts"]);
 		expect(opened).toEqual(["2".repeat(40), "3".repeat(40)]);
 	});
 
 	test("is missing when none fits, and when there is no history to ask", async () => {
-		expect(await findSmallChange(index, { source: { ...source, listCommits: async () => commits.slice(0, 3) } })).toBeUndefined();
-		expect(await findSmallChange(index)).toBeUndefined();
+		expect(await findSmallChange(index.repo, index, { source: { ...source, listCommits: async () => commits.slice(0, 3) } })).toBeUndefined();
+		expect(await findSmallChange(index.repo, index)).toBeUndefined();
 	});
 
 	test("lets a failure be seen, so that the page can offer to try again", async () => {
-		await expect(findSmallChange(index, { source: { ...source, listCommits: async () => { throw new Error("rate limit"); } } })).rejects.toThrow("rate limit");
+		await expect(findSmallChange(index.repo, index, { source: { ...source, listCommits: async () => { throw new Error("rate limit"); } } })).rejects.toThrow("rate limit");
 	});
 });
 

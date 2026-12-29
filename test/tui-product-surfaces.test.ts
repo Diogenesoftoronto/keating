@@ -128,7 +128,7 @@ describe("OpenTUI Settings", () => {
     expect(markdown).toContain("Agent tools: **read, grep, find, ls**");
     expect(markdown).toContain("command execution: **unavailable**");
     expect(markdown).toContain("source mutation: **unavailable**");
-    expect(markdown).toContain("proposed-diff, confirmation, validation, and rollback");
+    expect(markdown).toContain("runs no commands and changes no code here");
     expect(markdown).toContain("`.keating/`");
   });
 });

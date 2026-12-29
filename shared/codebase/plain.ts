@@ -31,8 +31,11 @@ const IN_ADDRESS = /\b([a-z][a-z0-9+.-]{1,20}:\/\/)[^\s/@]{0,200}:[^\s/@]{1,400}
 const IN_QUERY = /([?&][\w.-]{0,40}(?:key|token|sig|signature|secret|password|auth|credential|session|code)=)[^\s&#"'<>)]{4,}/gi;
 const NAMED = /\b((?:api|access|private|secret|signing|client)?[ _-]?(?:key|secret|token|password|passwd|passphrase|pwd|credential)s?["'`]?[ \t]{0,3}(?::|=|is)[ \t]{0,3}["'`]?)([^\s"'`,;]{6,400})/gi;
 const SCHEME = /\b(Bearer|Basic)[ \t]+[A-Za-z0-9._~+/=-]{16,}/g;
-/** A run long enough to be a key. Paths fall apart at their slashes, and `isRandom` looks at each part. */
-const LONG_RUN = /(?<![\w+=-])[\w+=-]{24,}(?![\w+=-])/g;
+/**
+ * A run long enough to be a key. Paths fall apart at their slashes, and `isRandom` looks at each part. What follows
+ * `rad:` or `did:plc:` is the permanent id of a repository on Radicle or Tangled, and part of every link to it.
+ */
+const LONG_RUN = /(?<![\w+=-]|\brad:(?:\/\/)?|\bdid:plc:)[\w+=-]{24,}(?![\w+=-])/g;
 
 /** Commit ids and the ids of recorded sessions are long and random too, and are not secrets. */
 const PUBLIC_ID = /^(?:[0-9a-f]{40}|[0-7][0-9A-HJKMNP-TV-Z]{25})$/;
@@ -48,8 +51,8 @@ function isRandom(run: string): boolean {
   });
 }
 
-/** The start only counts at the edge of a word, so a long run of letters is read once. */
-const MAIL = /(?<![\p{L}\p{N}._%+-])(?!git@)[\p{L}\p{N}._%+-]{1,64}@(?:[\p{L}\p{N}-]{1,63}\.){1,8}\p{L}{2,24}/gu;
+/** The start only counts at the edge of a word, so a long run of letters is read once. `git@host:owner/name` is where a repository is, and nobody's address. */
+const MAIL = /(?<![\p{L}\p{N}._%+-])(?!git@[\p{L}\p{N}.-]{1,253}[:/][^\s:/])[\p{L}\p{N}._%+-]{1,64}@(?:[\p{L}\p{N}-]{1,63}\.){1,8}\p{L}{2,24}/gu;
 /** A home folder carries its owner's account name. */
 const HOME = /(?<![\w.~/\\-])(?:\/(?:Users|home|var\/home)\/|[A-Za-z]:\\Users\\)[^\s/\\:"'`<>|]{1,64}/g;
 

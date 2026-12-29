@@ -33,8 +33,10 @@ export { stepAt, stepStart, storyClock } from "./story-time.js";
 export { buildStory } from "./story/build.js";
 export { createGitLogParser, GIT_LOG_ARGUMENTS, GIT_TAG_ARGUMENTS, parseGitLog, parseGitTags, type GitLogOptions, type GitLogParser } from "./story/git-log.js";
 export { createGitHubHistoryReader, type GitHubHistoryOptions, type GitHubHistoryTarget } from "./story/github.js";
-export type { HistoryReader } from "./story/history.js";
+export { storyDocuments } from "./story/documents.js";
+export type { Allowance, HistoryReader } from "./story/history.js";
 export { numbersIn, readMessage, type ReadMessage } from "./story/messages.js";
+export { createHistoryReader } from "./story/reader.js";
 export { reasonsBehind, type Behind, type Note, type Reasoning } from "./story/reasons.js";
 export { createSources, type SourceOptions, type Sources } from "./story/sources.js";
 export { analyseFile, type FileOutline } from "./analyse/index.js";
@@ -45,6 +47,7 @@ export {
   checkpointIds, checkpointPlaces, ENTIRE_SETTINGS, isCheckpointId, readCheckpoint, readSessions, recordsHome, sessionsBehind,
   type AskedSession, type CheckpointPlace, type ReadRecordFile, type ReadSessionsOptions, type RecordAddress, type RecordedCheckpoint, type RecordedSession, type RecordFile, type RecordsHome,
 } from "./entire.js";
+export { clip } from "./plain.js";
 export {
   arrange, atlasPlate, buildAtlas, linkKey, plateCaption,
   type Atlas, type AtlasDoor, type AtlasKind, type AtlasLibrary, type AtlasLink, type AtlasNeighbour, type AtlasNode, type AtlasPlate, type AtlasProof,
@@ -71,6 +74,6 @@ export {
 export { buildQuestions, type BuildQuestionsOptions } from "./questions.js";
 export { buildTour, type BuildTourOptions } from "./tour.js";
 export { validateChangeWalkthrough, validateCodebaseIndex, validateCodebaseTour, validateQuestionBank } from "./validate.js";
-export { authorsWords, isTold, tellOnce, whatWasSaid, whyChange, whyReview, type Evidence, type Said, type SaidOptions, type WhyChange } from "./why/changes.js";
+export { authorsWords, isSilent, isTold, saysMore, tellOnce, whatWasSaid, whyChange, whyReview, type Evidence, type Said, type SaidOptions, type WhyChange } from "./why/changes.js";
 export { traceLines, type LineRange, type LineTrace, type TracedChange, type TraceOptions } from "./why/lines.js";
 export { createWhyReader, type Discussion, type FileCommits, type WhyCommit, type WhyReader, type WhyReaderOptions } from "./why/reader.js";

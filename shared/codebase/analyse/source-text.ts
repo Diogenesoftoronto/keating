@@ -177,9 +177,12 @@ function withoutEmphasis(text: string): string {
     .replace(/(?<![\w\\])_(?=[^\s_])([^_]*[^\s_])_(?!\w)/g, "$1")).join("");
 }
 
+/** Characters nobody can see, other than the ones that end a line or stand for a space. */
+const CONTROLS = /[\u0000-\u0008\u000e-\u001f\u007f]+/g;
+
 /** Plain words from the mark-up used in documents and doc comments: only code spans stay. */
 export function plainWords(text: string): string {
-  return withoutEmphasis(text.slice(0, MAX_PROSE)
+  return withoutEmphasis(text.slice(0, MAX_PROSE).replace(CONTROLS, "")
     .replace(/&(nbsp|amp|lt|gt|quot|#39);/g, (_, entity: string) => ENTITIES[entity]!)
     .replace(/\{?@inheritdoc\}?|<inheritdoc\s*\/>/gi, "")
     .replace(/\{@(?:link|linkplain|code|literal|see|value)\s+([^}|]+)(?:\|[^}]*)?\}/g, (_, inner: string) => inner.trim())
@@ -323,8 +326,8 @@ const BARE_HEAD = /^(?:(?:pub(?:\([^)]*\))?|public|private|protected|internal|fi
 
 function signatureOf(head: string, name: string, kind: SymbolKind): string {
   if (kind === "heading") return "";
-  // A head spread over several lines reads as if it had been written on one.
-  const text = head.replace(HEAD_NOISE, "").replace(/(?:\s|=>|[{=:,])+$/, "").replace(WRAPPED, "").replace(/([([])\s+/g, "$1").replace(/,?\s+([)\]])/g, "$1").trim();
+  // A head spread over several lines reads as if it had been written on one, and what nobody can see is left out.
+  const text = head.replace(CONTROLS, "").replace(HEAD_NOISE, "").replace(/(?:\s|=>|[{=:,])+$/, "").replace(WRAPPED, "").replace(/([([])\s+/g, "$1").replace(/,?\s+([)\]])/g, "$1").trim();
   const rest = text.replace(BARE_HEAD, "");
   return rest === name || rest === "" || rest === `${name} struct` || rest === `${name} interface` ? "" : clip(text, MAX_SIGNATURE);
 }

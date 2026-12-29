@@ -14,6 +14,26 @@ export type FaceProgram =
 	| "k"
 	| "pong";
 type Blank = "blank-idle" | "blank-sitting";
+/** How the live face stands at this instant, in pixels of the 32 by 24 screen. */
+export interface LivePose {
+	gx: number;
+	gy: number;
+	blink: boolean;
+	/** The pointer is close enough to startle him. */
+	near: boolean;
+	/** He is following what the learner types. */
+	watching: boolean;
+	time: number;
+}
+/** Another expression set for this screen. `live-face.ts` makes them. */
+export interface LiveFace {
+	/** Draws the face. `classic` draws a part the set leaves as it was. */
+	draw(c: CanvasRenderingContext2D, pose: LivePose, classic: (part: "eyes" | "mouth") => void): void;
+	/** Goes over anything else the screen shows. */
+	finish?(c: CanvasRenderingContext2D): void;
+}
+/** The classic face is made of whole pixels. The other sets are drawn this many times finer. */
+const FINE = 4;
 const rectangles = {
 	"blank-idle": [
 		[100, 52, 67, 51],
@@ -62,14 +82,12 @@ const font: Record<string, string> = {
 function paint(
 	c: CanvasRenderingContext2D,
 	program: FaceProgram,
-	t: number,
-	gx: number,
-	gy: number,
-	near: boolean,
-	watching: boolean,
+	pose: LivePose,
 	game: { x: number; y: number; vx: number; vy: number; p: number; score: number },
 	dt: number,
+	live?: LiveFace,
 ) {
+	const { gx, gy, near, watching, time: t } = pose;
 	c.clearRect(0, 0, 32, 24);
 	c.fillStyle = "#0d1b14";
 	const dot = (x: number, y: number, w = 1, h = 1) => c.fillRect(Math.round(x), Math.round(y), w, h);
@@ -83,26 +101,36 @@ function paint(
 	};
 	switch (program) {
 		case "face": {
-			for (const x of [9 + gx, 20 + gx]) {
-				if (t % 3.9 < 0.13) dot(x, 10 + gy, 3);
-				else if (near) {
-					dot(x - 1, 7 + gy, 5, 6);
-					c.clearRect(x, 8 + gy, 3, 4);
-					dot(x + 1, 9 + gy, 1, 2);
-				} else dot(x, 8 + gy, 3, 4);
-			}
-			const x = 12 + Math.round(gx / 2),
-				y = 15 + Math.round(gy / 2);
-			if (near) {
-				dot(x + 3, y, 3, 3);
-				c.clearRect(x + 4, y + 1, 1, 1);
-			} else if (watching) dot(x + 2, y + 1, 5);
+			const classic = (part: "eyes" | "mouth") => {
+				if (part === "eyes") {
+					for (const x of [9 + gx, 20 + gx]) {
+						if (pose.blink) dot(x, 10 + gy, 3);
+						else if (near) {
+							dot(x - 1, 7 + gy, 5, 6);
+							c.clearRect(x, 8 + gy, 3, 4);
+							dot(x + 1, 9 + gy, 1, 2);
+						} else dot(x, 8 + gy, 3, 4);
+					}
+					return;
+				}
+				const x = 12 + Math.round(gx / 2),
+					y = 15 + Math.round(gy / 2);
+				if (near) {
+					dot(x + 3, y, 3, 3);
+					c.clearRect(x + 4, y + 1, 1, 1);
+				} else if (watching) dot(x + 2, y + 1, 5);
+				else {
+					dot(x, y);
+					dot(x + 1, y + 1);
+					dot(x + 2, y + 2, 5);
+					dot(x + 7, y + 1);
+					dot(x + 8, y);
+				}
+			};
+			if (live) live.draw(c, pose, classic);
 			else {
-				dot(x, y);
-				dot(x + 1, y + 1);
-				dot(x + 2, y + 2, 5);
-				dot(x + 7, y + 1);
-				dot(x + 8, y);
+				classic("eyes");
+				classic("mouth");
 			}
 			break;
 		}
@@ -178,6 +206,14 @@ function paint(
 			text(String(game.score % 100), 1, 1);
 			break;
 	}
+	if (program !== "face") live?.finish?.(c);
+}
+
+/** His face at rest, for a picture of it. The canvas is four times the classic screen each way. */
+export function drawFace(c: CanvasRenderingContext2D, live?: LiveFace) {
+	c.setTransform(FINE, 0, 0, FINE, 0, 0);
+	const rest = { gx: 0, gy: 0, blink: false, near: false, watching: false, time: 0 };
+	paint(c, "face", rest, { x: 0, y: 0, vx: 0, vy: 0, p: 0, score: 0 }, 0, live);
 }
 
 export function PixelScreen({
@@ -185,11 +221,13 @@ export function PixelScreen({
 	program,
 	active,
 	frame,
+	live,
 }: {
 	state: Blank;
 	program: FaceProgram;
 	active: boolean;
 	frame?: number;
+	live?: LiveFace;
 }) {
 	const canvas = useRef<HTMLCanvasElement>(null);
 	const motion = useMotionAllowed();
@@ -229,16 +267,22 @@ export function PixelScreen({
 				const glass = el.getBoundingClientRect();
 				game.p = Math.max(4, Math.min(28, ((point.x - glass.left) / glass.width) * 32));
 			}
+			const time = 0.2 + elapsed;
+			if (live) c!.setTransform(FINE, 0, 0, FINE, 0, 0);
 			paint(
 				c!,
 				program,
-				0.2 + elapsed,
-				Math.round((3 * dx) / Math.max(90, dist)),
-				Math.round((2 * dy) / Math.max(90, dist)),
-				!!point && !watching && dist < 46,
-				watching,
+				{
+					gx: Math.round((3 * dx) / Math.max(90, dist)),
+					gy: Math.round((2 * dy) / Math.max(90, dist)),
+					blink: time % 3.9 < 0.13,
+					near: !!point && !watching && dist < 46,
+					watching,
+					time,
+				},
 				game,
 				dt,
+				live,
 			);
 			if (active && motion && !document.hidden && (inside || now - lastActive < 3000))
 				raf = requestAnimationFrame(draw);
@@ -287,6 +331,7 @@ export function PixelScreen({
 			document.documentElement.removeEventListener("pointerleave", leave);
 			document.removeEventListener("input", input);
 		};
-	}, [state, program, frame, active, motion]);
-	return <canvas className="keating-bot__screen" ref={canvas} width={32} height={24} aria-hidden="true" />;
+	}, [state, program, frame, active, motion, live]);
+	const scale = live ? FINE : 1;
+	return <canvas className="keating-bot__screen" data-fine={Boolean(live)} ref={canvas} width={32 * scale} height={24 * scale} aria-hidden="true" />;
 }

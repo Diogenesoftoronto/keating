@@ -108,7 +108,8 @@ describe("the story of a small repository", () => {
   test("ties a problem to the change that answered it, and says who did what", () => {
     const kept = moment("pull-21");
     expect(kept).toMatchObject({ title: "Keep jobs in order when a worker dies", modules: ["src", "test"], change: { commit: sha(11) } });
-    expect(kept.reasons[0]).toMatchObject({ kind: "bug", basis: "stated" });
+    // Neither its title nor a report calls it a bug, whatever its message says about jobs that were lost.
+    expect(kept.reasons[0]).toMatchObject({ kind: "design", basis: "stated" });
     expect(kept.problem).toEqual({ text: "Jobs were lost when a worker crashed, because they were removed from the queue\nbefore they had finished. They now stay until the worker says so.", source: `commit:${sha(9)}` });
     expect(kept.reasons[0]!.quotes).toEqual([{ text: "Jobs stay in the queue until a worker says they are done, so that a crash cannot lose them (#21)", source: "document:CHANGELOG.md#13" }]);
     expect(kept.people).toEqual([{ person: "bofix", part: "made" }, { person: "ada-writer", part: "reviewed" }]);

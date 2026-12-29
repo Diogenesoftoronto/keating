@@ -170,7 +170,7 @@ describe("the overview", () => {
 	const codebase = { key: "acme/serve", repo: INDEX.repo, description: null, files: 3, lines: 33, languages: ["typescript"], documents: { index: INDEX, tour: TOUR, questions: BANK } } as unknown as SavedCodebase;
 	const progress = emptyProgress("acme/serve", SHA, NOW);
 	const deskWith = (rest: Partial<CodebaseDesk> = {}) => ({ repo: INDEX.repo, navigator: createNavigator(INDEX), tour: TOUR, questions: BANK, progress, now: NOW, open: nothing, openModule: nothing, show: nothing, ask: nothing, review: nothing, ...rest }) as unknown as CodebaseDesk;
-	const page = (history: History, rest?: Partial<CodebaseDesk>, study?: CourseStudy) => renderToStaticMarkup(<DeskProvider value={deskWith({ ...(history.status === "ready" ? { story: history.story } : {}), ...rest })}>
+	const page = (history: History, rest?: Partial<CodebaseDesk>, study?: CourseStudy) => renderToStaticMarkup(<DeskProvider value={deskWith({ ...(history.story ? { story: history.story } : {}), ...rest })}>
 		<OverviewPanes codebase={codebase} study={study} due={0} history={history} settle={nothing} /></DeskProvider>);
 	const ready = page({ status: "ready", story: STORY });
 
@@ -227,7 +227,20 @@ describe("the overview", () => {
 		expect(text(page({ status: "unread", read: nothing }))).toContain("Read its history");
 		const failure = { title: "GitHub is not answering", message: "Try again in a while." } as Extract<History, { status: "failed" }>["failure"];
 		expect(text(page({ status: "failed", failure, read: nothing }))).toContain("Try again in a while. Try again");
-		expect(text(page({ status: "reading" }))).toContain("Reading its history");
+		expect(text(page({ status: "reading" }))).toContain("Keating is asking GitHub for its commits");
+		expect(text(page({ status: "unread", why: "Only 3 questions are left.", read: nothing }))).toContain("Only 3 questions are left. Read its history");
+	});
+
+	test("a story stays on the page while it is read again, and when that fails", () => {
+		const failure = { title: "GitHub is not answering", message: "Try again in a while." } as Extract<History, { status: "failed" }>["failure"];
+		for (const [history, says] of [
+			[{ status: "ready", read: nothing }, "Read it again"], [{ status: "reading" }, "Reading it again…"],
+			[{ status: "failed", failure, read: nothing }, "It could not be read again, so this is what was read before. GitHub is not answering. Try again in a while."],
+		] as const) {
+			const words = text(page({ ...history, story: STORY }));
+			expect(words).toContain(says);
+			expect(words).toContain(STORY.eras[0]!.title);
+		}
 	});
 
 	const opened = (id: string, rest?: Partial<CodebaseDesk>) => renderToStaticMarkup(<DeskProvider value={deskWith({ story: STORY, ...rest })}><Moment moment={STORY.moments.find((moment) => moment.id === id)!} open toggle={nothing} /></DeskProvider>);

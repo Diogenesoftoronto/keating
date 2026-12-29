@@ -56,8 +56,6 @@ const NARROW = "(max-width: 760px)";
 function Workspace({ codebase, link, search, state }: { codebase: SavedCodebase; link: RepoRef; search: CodebaseSearch; state: ReturnType<typeof useCodebase> }) {
 	const { tour, questions, index } = codebase.documents;
 	const { progress, texts, change, update, updating } = state;
-	const history = useStoryOf(codebase);
-	const story = history.status === "ready" ? history.story : undefined;
 	const navigate = useNavigate();
 	const [now] = useState(() => Date.now());
 	const [request, setRequest] = useState(0);
@@ -84,6 +82,8 @@ function Workspace({ codebase, link, search, state }: { codebase: SavedCodebase;
 
 	// A link to a file opens that file; anything else starts with what this is and who it is by.
 	const view: CodebaseView = search.view ?? (search.path || linked ? "files" : search.stop || search.unit || search.lesson || search.check ? "course" : "overview");
+	const history = useStoryOf(codebase, view === "overview");
+	const { story } = history;
 	// Practice and the arcade have to know which questions the checkpoints of the course keep for themselves.
 	const made = useCourse(codebase, link, view === "course" || view === "practice" || playing);
 	const taught = made.status === "ready" ? made.course : undefined;

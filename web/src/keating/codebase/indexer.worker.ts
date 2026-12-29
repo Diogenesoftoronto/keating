@@ -1,6 +1,6 @@
 import {
-	askOnce, buildChangeQuestions, buildChangeWalkthrough, buildCodebaseIndex, buildCourse, buildQuestions, buildTour, createRepoSource, diffIndexes, RepoSourceError,
-	type ChangeWalkthrough, type CodebaseCourse, type CodebaseIndex, type CodebaseTour, type FetchLike, type IndexProgress, type LocatedRepo, type QuestionBank, type RepoChange, type RepoChangeRequest,
+	askOnce, buildChangeQuestions, buildChangeWalkthrough, buildCodebaseIndex, buildCourse, buildQuestions, buildStory, buildTour, createHistoryReader, createRepoSource, diffIndexes, RepoSourceError, storyDocuments,
+	type ChangeWalkthrough, type CodebaseCourse, type CodebaseIndex, type CodebaseStory, type CodebaseTour, type FetchLike, type IndexProgress, type LocatedRepo, type QuestionBank, type RepoChange, type RepoChangeRequest,
 	type RepoSource, type RepoSourceErrorDetail, type RepoTarget,
 } from "../../../../shared/codebase/index.js";
 
@@ -43,6 +43,8 @@ export type IndexerRequest =
 	| { kind: "update"; target: RepoTarget; older: CodebaseCopy; tour: CodebaseTour; questions: QuestionBank }
 	/** Makes the course for a copy that has none yet, reading what it lacks of the source first. */
 	| { kind: "course"; target: RepoTarget; copy: CodebaseCopy; tour: CodebaseTour; questions: QuestionBank }
+	/** Reads the past of a copy from its forge: who made it, why, and where it is going. */
+	| { kind: "story"; target: RepoTarget; copy: CodebaseCopy }
 	/** Compares the two sides of a commit or pull request. `nearby` is any index of the repository, for the files it shares. */
 	| { kind: "change"; target: RepoTarget; change: RepoChangeRequest; nearby?: CodebaseCopy; tour?: CodebaseTour; questions?: QuestionBank };
 
@@ -50,6 +52,8 @@ export interface IndexerResults {
 	index: BuiltCodebase;
 	update: { codebase: BuiltCodebase; walkthrough: ChangeWalkthrough } | null;
 	course: { course: CodebaseCourse; texts: CodebaseCopy["texts"] };
+	/** `texts` are the files that were read for it and that the copy did not hold. */
+	story: { story: CodebaseStory; texts: CodebaseCopy["texts"] };
 	change: ReviewedChange;
 }
 
@@ -73,6 +77,8 @@ const RECEIVED_EVERY_MS = 1000;
 const MAX_BEFORE_FILES = 60;
 /** Files read to make a course for a prepared copy, the most used first. */
 const MAX_COURSE_FILES = 400;
+/** Documents read to tell the story of a prepared copy, the most telling first. */
+const MAX_STORY_FILES = 60;
 const FETCHES_AT_ONCE = 6;
 /** Asking for more files than this one by one is worse, for everyone, than one download of the whole repository. */
 const FEW_FILES = 6;
@@ -169,10 +175,18 @@ async function courseFor({ target, copy, tour, questions }: Extract<IndexerReque
 	return { course: buildCourse(index, files, { tour, questions }), texts: [...files] };
 }
 
+async function storyOf({ target, copy }: Extract<IndexerRequest, { kind: "story" }>): Promise<IndexerResults["story"]> {
+	const { index } = copy;
+	const [files, history] = await Promise.all([fillTexts(copy, storyDocuments(index), MAX_STORY_FILES, target), createHistoryReader(index.repo, { fetch: ask })!.read()]);
+	const held = new Set(copy.texts.map(([path]) => path));
+	return { story: buildStory(index, files, history), texts: [...files].filter(([path]) => !held.has(path)) };
+}
+
 async function run(request: IndexerRequest): Promise<IndexerResults[keyof IndexerResults]> {
 	const { target } = request;
 	if (request.kind === "index") return (await build(open(target), new Map())).codebase;
 	if (request.kind === "course") return courseFor(request);
+	if (request.kind === "story") return storyOf(request);
 	if (request.kind === "update") {
 		const reading = open(target);
 		if ((await reading.source.describe()).sha === request.older.index.repo.sha) return null;

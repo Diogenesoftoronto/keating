@@ -526,6 +526,12 @@ function transactionCompletion(transaction: IDBTransaction): Promise<void> {
 	});
 }
 
+/** A write counts once its transaction commits. The request can succeed and still be taken back, for example when storage is full. */
+async function committed<T>(store: IDBObjectStore, request: IDBRequest<T>): Promise<T> {
+	const [value] = await Promise.all([requestValue(request), transactionCompletion(store.transaction)]);
+	return value;
+}
+
 function targetForOpenUiAction(document: UiDocument, nodeId: string): { node: UiDocumentNode; question?: UiQuestion } | null {
 	for (const node of document.nodes) {
 		if (node.id === nodeId) return { node };
@@ -823,11 +829,7 @@ export class KeatingStorage {
 
 	private async put<T>(storeName: string, data: T): Promise<string> {
 		const store = await this.getStore(storeName, "readwrite");
-		return new Promise((resolve, reject) => {
-			const request = store.put(data);
-			request.onsuccess = () => resolve(request.result as string);
-			request.onerror = () => reject(request.error);
-		});
+		return await committed(store, store.put(data)) as string;
 	}
 
 	private async putMany<T>(storeName: string, records: T[] | undefined): Promise<number> {
@@ -858,11 +860,7 @@ export class KeatingStorage {
 
 	private async deleteById(storeName: string, id: string): Promise<void> {
 		const store = await this.getStore(storeName, "readwrite");
-		return new Promise((resolve, reject) => {
-			const request = store.delete(id);
-			request.onsuccess = () => resolve();
-			request.onerror = () => reject(request.error);
-		});
+		await committed(store, store.delete(id));
 	}
 
 	private generateId(): string {
@@ -1984,51 +1982,7 @@ export class KeatingStorage {
 		return this.getAll<PromptEvolutionResult>(STORES.PROMPT_EVOLUTIONS);
 	}
 
-	// Improvements
-	async saveImprovementAttempt(attempt: {
-		proposalId: string;
-		baselineScore: number;
-		afterScore: number | null;
-		scoreDelta: number | null;
-		accepted: boolean;
-		targets: string;
-		hypothesis: string;
-	}): Promise<ImprovementAttemptRecord> {
-		const record: ImprovementAttemptRecord = {
-			id: this.generateId(),
-			createdAt: Date.now(),
-			...attempt,
-			sessionId: this.currentSessionId ?? undefined,
-		};
-		await this.put(STORES.IMPROVEMENTS, record);
-
-		const archive = await this.getImprovementArchive();
-		archive.attempts.push({
-			proposal: {
-				id: attempt.proposalId,
-				timestamp: new Date().toISOString(),
-				targets: [],
-				hypothesis: attempt.hypothesis,
-				baselineScore: attempt.baselineScore,
-				status: attempt.accepted ? "accepted" : "rejected",
-			},
-			baselineScore: attempt.baselineScore,
-			afterScore: attempt.afterScore,
-			scoreDelta: attempt.scoreDelta,
-			accepted: attempt.accepted,
-			completedAt: new Date().toISOString(),
-		});
-		if (attempt.accepted) {
-			archive.totalAccepted += 1;
-			archive.cumulativeImprovement += attempt.scoreDelta ?? 0;
-		} else {
-			archive.totalRejected += 1;
-		}
-		await this.saveImprovementArchive(archive);
-
-		return record;
-	}
-
+	// Improvements recorded by earlier versions. Teaching experiments keep their own records.
 	async getImprovementAttempts(): Promise<ImprovementAttemptRecord[]> {
 		return this.getAll<ImprovementAttemptRecord>(STORES.IMPROVEMENTS);
 	}
@@ -2068,20 +2022,6 @@ export class KeatingStorage {
 			cumulativeImprovement: attempts.filter((a) => a.accepted).reduce((sum, a) => sum + (a.scoreDelta ?? 0), 0),
 		};
 		return archive;
-	}
-
-	async saveImprovementArchive(archive: {
-		totalAccepted: number;
-		totalRejected: number;
-		cumulativeImprovement: number;
-		attempts: unknown[];
-	}): Promise<void> {
-		const store = await this.getStore(STORES.LEARNER_STATE, "readwrite");
-		return new Promise((resolve, reject) => {
-			const request = store.put({ id: "improvement-archive", ...archive });
-			request.onsuccess = () => resolve();
-			request.onerror = () => reject(request.error);
-		});
 	}
 
 	// Flashcard Decks (SM-2 spaced repetition)

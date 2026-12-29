@@ -1,6 +1,15 @@
 /** What every reader of a repository's past has in common, whichever forge or tool it reads. */
 import type { HistoryCommit, RepositoryHistory } from "../story-types.js";
 
+/** What a source still answers before it makes a visitor wait. */
+export interface Allowance {
+  /** Questions left, of how many. */
+  left: number;
+  most: number;
+  /** When all of them are there again, in milliseconds since 1970. */
+  resetAt: number;
+}
+
 /**
  * Reads how one repository came to be. Every reader answers with the same
  * record, as far as its source can tell, and says in `gaps` what it could not
@@ -10,6 +19,10 @@ import type { HistoryCommit, RepositoryHistory } from "../story-types.js";
 export interface HistoryReader {
   /** What it reads, for messages: "GitHub". */
   name: string;
+  /** How many of the questions that its source counts one `read` takes at most. */
+  cost: number;
+  /** What is left of them. Asking this is free. Null when the source does not say. */
+  allowance(signal?: AbortSignal): Promise<Allowance | null>;
   /** Everything it can afford to read in one go. */
   read(signal?: AbortSignal): Promise<RepositoryHistory>;
   /** The latest commits that changed one file or folder, newest first, each with that path in its `files`. */

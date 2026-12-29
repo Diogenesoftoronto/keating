@@ -31,7 +31,7 @@ describe("showSetupWizard", () => {
 
     expect(harness.dialogs.map((call) => call.title)).toEqual([
       "Set your learner name\nShown in the side panel. Change it later with /setup.",
-      "Choose your profile image\nUse a built-in portrait, initials, or a local file. Change it later with /setup.",
+      "Choose your profile image\nKept with your name. Change it later with /setup.",
       "Initials · one or two characters",
       "Connect a model\nNothing can answer without one. Connect it later with /login.",
       "Thinking effort",
@@ -52,8 +52,10 @@ describe("showSetupWizard", () => {
     expect(harness.state.tuiProfile.avatar).toEqual({ kind: "initials", initials: "AL" });
     const saved = JSON.parse(await readFile(tuiProfilePath(harness.cwd), "utf8"));
     expect(saved).toMatchObject({ displayName: "Ada Lovelace", avatar: { kind: "initials", initials: "AL" } });
-    expect(harness.entryTitles()).toContain("Keating setup complete");
-    expect(harness.entries().at(-1)!.body).toContain("No model is connected yet. Type /login to connect one.");
+    // One line says so, and a first visit ends on the home screen.
+    expect(harness.entries().at(-1)).toMatchObject({ kind: "notice", title: "Set up for Ada Lovelace", body: "/login connects a model" });
+    expect(harness.status()).toBe("Set up for Ada Lovelace · /login connects a model");
+    expect(harness.parts.home.visible).toBe(true);
   });
 
   test("keeps the current name and image when the learner cancels those steps", async () => {

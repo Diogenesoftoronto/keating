@@ -1,4 +1,5 @@
 /** Reads a change that a forge sends as text, and keeps it to what a review can show. */
+import { gitHubCommit } from "./github-history.js";
 import { isSafeRepoPath, isUnderSubpath, type RepoChange, type RepoDiffFile } from "./source.js";
 
 /** Files of one change, and characters of one file's patch, before the rest is left out. GitHub's own API stops in about the same places. */
@@ -18,6 +19,30 @@ export function changedFiles(files: readonly RepoDiffFile[], subpath: string): C
     })),
     ...(inside.length > MAX_CHANGED_FILES ? { incomplete: true as const } : {}),
   };
+}
+
+/** The last commits of a very long change say what it came to. */
+export const MAX_CHANGE_COMMITS = 100;
+
+/** A commit as its server sent it, with the whole of its message. */
+export interface SentCommit {
+  sha: string;
+  message: string;
+  author: SentPerson;
+  committer: SentPerson;
+  parents: readonly string[];
+}
+export interface SentPerson { name?: unknown; email?: unknown; date?: unknown }
+
+/**
+ * The commits of a change, so that a review can quote the reasons in their
+ * messages. `sent` comes newest first, as servers list them. They go through the
+ * same reader as GitHub's, which is where addresses and keys are taken out.
+ */
+export function changeCommits(sent: readonly SentCommit[], pageOf: (sha: string) => string): Pick<RepoChange, "commits"> {
+  const commits = sent.slice(0, MAX_CHANGE_COMMITS).reverse().flatMap(({ sha, parents, ...commit }) =>
+    gitHubCommit({ sha, commit, parents: parents.map((parent) => ({ sha: parent })), html_url: pageOf(sha) }) ?? []);
+  return commits.length ? { commits } : {};
 }
 
 const ESCAPES: Readonly<Record<string, number>> = { a: 7, b: 8, t: 9, n: 10, v: 11, f: 12, r: 13, '"': 34, "\\": 92 };

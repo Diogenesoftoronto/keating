@@ -88,6 +88,7 @@ class Screen:
         self.pending = ""
         self.replies: list[str] = []
         self.cursor_visible = True
+        self.mid_frame = False
         self.reset()
 
     def reset(self) -> None:
@@ -218,6 +219,8 @@ class Screen:
                 self.reset()
             if 25 in numbers:
                 self.cursor_visible = final == "h"
+            if 2026 in numbers:
+                self.mid_frame = final == "h"
         elif final == "n" and first == 6:
             self.replies.append(f"\x1b[{self.y + 1};{self.x + 1}R")
         elif final == "c" and not prefix:
@@ -337,6 +340,10 @@ class Session:
         os.write(self.fd, text.encode())
 
     def mark(self, name: str) -> None:
+        # A terminal shows whole frames, so a photograph waits for the one being written.
+        end = time.monotonic() + 0.5
+        while self.screen.mid_frame and not self.exited and time.monotonic() < end:
+            self.pump(0.05)
         self.marks.append({
             "name": name,
             "time": round(time.monotonic() - self.started, 4),
