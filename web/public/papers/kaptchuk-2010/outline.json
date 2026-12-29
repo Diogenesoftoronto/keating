@@ -1,0 +1,107 @@
+{
+	"version": 1,
+	"slug": "kaptchuk-2010",
+	"about": {
+		"who": "Ted Kaptchuk and colleagues, most of them at Harvard Medical School and hospitals tied to it, with a bioethicist from the US National Institutes of Health and a psychologist from the University of Hull in England.",
+		"why": "In a survey, about half of the American internists and rheumatologists prescribed treatments that they saw as placebos, which is hard to square with informed consent. The authors’ own earlier interviews suggested that patients given hidden placebos could live with much doubt and still benefit."
+	},
+	"sections": [
+		{
+			"title": "Abstract",
+			"page": 1
+		},
+		{
+			"title": "Introduction",
+			"page": 1
+		},
+		{
+			"title": "Methods",
+			"page": 2,
+			"says": "Says who could take part, what each group was told and given, what was measured and who did the measuring."
+		},
+		{
+			"title": "Results",
+			"page": 3,
+			"says": "Reports who was in each group, what changed, and what patients wrote when the trial ended."
+		},
+		{
+			"title": "Discussion",
+			"page": 4,
+			"says": "Weighs the size of what was seen, sets it beside drug trials, suggests reasons and turns to the ethics."
+		},
+		{
+			"title": "Limitations",
+			"page": 6,
+			"says": "Lists what could be wrong with the study and answers each worry as far as it can."
+		},
+		{
+			"title": "Notes and references",
+			"page": 7,
+			"back": true
+		}
+	],
+	"terms": [
+		{
+			"term": "placebo",
+			"meaning": "A treatment with nothing in it that acts on the illness, such as a sugar pill.",
+			"page": 1
+		},
+		{
+			"term": "open-label",
+			"meaning": "Given openly: the patient is told what the pill is.",
+			"page": 1
+		},
+		{
+			"term": "irritable bowel syndrome",
+			"meaning": "A long-lasting disorder of the gut, with pain and changed bowel habits.",
+			"page": 1
+		},
+		{
+			"term": "informed consent",
+			"meaning": "A patient agrees to a treatment only after being told what it is.",
+			"page": 1
+		},
+		{
+			"term": "double-blind",
+			"meaning": "Neither the patient nor the person judging the result knows which treatment was given.",
+			"page": 6
+		},
+		{
+			"term": "intent-to-treat",
+			"meaning": "Everyone is counted in the group they were put in, whether or not they followed the plan to the end.",
+			"page": 3
+		},
+		{
+			"term": "effect size",
+			"meaning": "How far apart two groups are, measured against how much people within them differ.",
+			"page": 6
+		},
+		{
+			"term": "report bias",
+			"meaning": "Answers that drift from what a person feels, for instance out of a wish to please the researcher.",
+			"page": 6
+		}
+	],
+	"figures": [
+		{
+			"label": "Figure 1",
+			"page": 4,
+			"says": "Follow the patients down the chart and count how many of each group were still answering at the end."
+		},
+		{
+			"label": "Table 1",
+			"page": 4,
+			"says": "See how alike the two groups were before anything was done."
+		},
+		{
+			"label": "Figure 2",
+			"page": 5,
+			"says": "Compare the two groups on each measure, and look at the error bars."
+		},
+		{
+			"label": "Table 2",
+			"page": 5,
+			"says": "Read every measure at both visits, not only the one the paper leads with."
+		}
+	]
+}

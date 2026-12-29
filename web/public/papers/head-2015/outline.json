@@ -1,0 +1,128 @@
+{
+	"version": 1,
+	"slug": "head-2015",
+	"about": {
+		"who": "Megan Head and four colleagues are biologists at the Australian National University. One of them was also at Macquarie University.",
+		"why": "There was growing concern that many published results were false, and that journals and employers reward significant ones. What this does to the pooled evidence that guides treatments and further research was not known."
+	},
+	"sections": [
+		{
+			"title": "Abstract",
+			"page": 1
+		},
+		{
+			"title": "Introduction",
+			"page": 1,
+			"says": "Explains what p-hacking is, why people do it, and the tool the authors use to look for it."
+		},
+		{
+			"title": "Assessing the Extent of P-Hacking in the Scientific Literature Using Text-Mining",
+			"page": 5,
+			"says": "Looks for signs of it in p-values collected by computer across many disciplines."
+		},
+		{
+			"title": "The Consequences of P-Hacking for Meta-analyses",
+			"page": 9,
+			"says": "Runs the same tests on studies that meta-analyses had pooled, and asks what that means for their conclusions."
+		},
+		{
+			"title": "Summary and Conclusions",
+			"page": 11,
+			"says": "Draws the two lines of evidence together and lists what researchers and journals can do."
+		},
+		{
+			"title": "Notes and references",
+			"page": 12,
+			"back": true
+		}
+	],
+	"terms": [
+		{
+			"term": "p-hacking",
+			"meaning": "Collecting or choosing data or analyses until a result that was not significant becomes so.",
+			"page": 1
+		},
+		{
+			"term": "p-value",
+			"meaning": "If there were no effect, the chance of a finding at least as extreme as the one seen.",
+			"page": 1
+		},
+		{
+			"term": "p-curve",
+			"meaning": "A graph of how the p-values from a set of studies are spread.",
+			"page": 3
+		},
+		{
+			"term": "evidential value",
+			"meaning": "Whether a set of results suggests that there is any effect at all.",
+			"page": 3
+		},
+		{
+			"term": "publication bias",
+			"meaning": "What gets published is not a fair sample of what was found, for instance when null results stay in a drawer.",
+			"page": 1
+		},
+		{
+			"term": "effect size",
+			"meaning": "How large a difference or a link is, as against how sure one is that it exists.",
+			"page": 1
+		},
+		{
+			"term": "meta-analysis",
+			"meaning": "A study that combines the results of earlier studies on the same question.",
+			"page": 1
+		},
+		{
+			"term": "text-mining",
+			"meaning": "Having a computer pull information, here p-values, out of the text of many papers.",
+			"page": 1
+		}
+	],
+	"figures": [
+		{
+			"label": "Box 1",
+			"page": 2
+		},
+		{
+			"label": "Box 2",
+			"page": 3
+		},
+		{
+			"label": "Figure 1",
+			"page": 5,
+			"says": "Compare the black and red lines in each panel, on both sides of 0.05."
+		},
+		{
+			"label": "Figure 2",
+			"page": 6,
+			"says": "Watch what the red line does just below 0.05, with and without a real effect."
+		},
+		{
+			"label": "Table 1",
+			"page": 7
+		},
+		{
+			"label": "Table 2",
+			"page": 7
+		},
+		{
+			"label": "Figure 3",
+			"page": 8,
+			"says": "Each point is a discipline. Compare it with one half, and see how wide its interval is."
+		},
+		{
+			"label": "Table 3",
+			"page": 10,
+			"says": "Compare each meta-analysis with and without the misreported values."
+		},
+		{
+			"label": "Figure 4",
+			"page": 10,
+			"says": "Look at both ends: how much lies near zero, and what happens in the last bar before 0.05."
+		},
+		{
+			"label": "Box 3",
+			"page": 11
+		}
+	]
+}
