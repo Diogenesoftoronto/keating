@@ -4,7 +4,7 @@ import { markdownSyntaxStyle } from "../src/tui/host/theme.js";
 import { SacredTranscriptRenderable } from "../src/tui/sacred-transcript.js";
 import type { TerminalEnvironment } from "../src/tui/terminal-profile.js";
 import type { TranscriptEntry } from "../src/tui/view-model.js";
-import { artifactAndNotice, generatedComponents, markdownExplanation, teachingConversation, toolFailure } from "./fixtures.js";
+import { artifactAndNotice, generatedComponents, markdownExplanation, teachingConversation, toolFailure, workedDerivation } from "./fixtures.js";
 import { ASCII, LIGHT, StoryStage } from "./stage.js";
 
 export default defineStories({
@@ -29,6 +29,8 @@ function transcript(renderer: CliRenderer, entries: readonly TranscriptEntry[], 
 export const Empty = story({ name: "Start a lesson", description: "Fresh transcript before the first learner turn.", render: (renderer) => transcript(renderer, []) });
 export const TeachingConversation = story({ name: "Teaching conversation", description: "Learner question and a concise tutor explanation.", render: (renderer) => transcript(renderer, teachingConversation) });
 export const Markdown = story({ name: "Worked table and code", description: "Production Markdown rendering: headings, table, code, quotation, and transfer question.", render: (renderer) => transcript(renderer, markdownExplanation) });
+export const Derivation = story({ name: "Worked derivation", description: "A long answer as the page sets it: stacked formulas, nested items with code of their own, tasks, a table, and a note.", render: (renderer) => transcript(renderer, workedDerivation) });
+export const DerivationAscii = story({ name: "Worked derivation, narrow and in ASCII", description: "The same answer in 60 plain columns: formulas are drawn with letters and dashes, and long lines still break between words.", render: (renderer) => transcript(renderer, workedDerivation, { width: 60, env: ASCII }) });
 export const Streaming = story({ name: "Response in progress", description: "Fixed partial response with the production streaming caret; no live inference.", render: (renderer) => transcript(renderer, teachingConversation.slice(0, 1), {
   streaming: { id: "streaming", kind: "assistant", title: "Keating", body: "## Follow the energy\n\nWhen speed doubles, kinetic energy increases by **four times**. Now consider the work done by the brakes" },
 }) });
