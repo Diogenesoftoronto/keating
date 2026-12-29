@@ -2,7 +2,7 @@ import { expect, test } from "bun:test";
 import { readdirSync } from "node:fs";
 import { resolve } from "node:path";
 import sharp from "sharp";
-import { PART, STOCK, paintSheet, parseColor, type PaintColors, type Pixels } from "../components/companion/bot-paint";
+import { FINISHES, PART, STOCK, paintSheet, parseColor, type Finish, type PaintColors, type Pixels } from "../components/companion/bot-paint";
 import { cutCell, dressSheet, type Fitting, type SheetLook } from "../components/companion/bot-sheet";
 import { rigFor } from "../components/companion/rig";
 import { colorsOf, sheetJob } from "../components/companion/wardrobe";
@@ -88,6 +88,19 @@ test("a coat of paint takes each part to its colour and leaves the joints and hi
   expect(near(at(1), [220, 60, 50])).toBeLessThan(12);
   expect(near(at(2), [90, 180, 255])).toBeLessThan(20);
   expect([at(3), at(4)]).toEqual([joint, [...prop]]);
+});
+
+test("a metal gathers the light that satin spreads", () => {
+  // His housing in shade, in plain light, and where the light falls hardest.
+  const lit = (finish: Finish) => [0.75, 0.86, 1.1].map(light => {
+    const data = new Uint8ClampedArray([...STOCK.housing.map(value => value * light), 255]);
+    paintSheet({ data, width: 1, height: 1 }, Uint8Array.of(PART.body), { ...plain, housing: { color: [150, 110, 60], finish } });
+    return data[0]!;
+  });
+  const satin = lit(FINISHES.satin), metal = lit(FINISHES.metal);
+  expect(metal[2]!).toBeGreaterThan(satin[2]! * 1.2);
+  expect(metal[1]!).toBeLessThan(satin[1]! * 0.85);
+  expect(metal.toSorted((a, b) => a - b)).toEqual(metal);
 });
 
 test("paint and faces never change his shape", async () => {

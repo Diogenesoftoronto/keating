@@ -10,7 +10,7 @@ export interface Pixels { data: Uint8ClampedArray; width: number; height: number
 
 /**
  * How a coat takes the light. Contrast above 1 deepens the shading and gloss adds a white highlight. A polish makes
- * metal of it: the light gathers into bright bands of the coat's own colour, and what lies between them falls away.
+ * metal of it: the coat's own colour flares where the light falls hardest and drops away just short of it.
  */
 export interface Finish { contrast: number; gloss: number; polish: number }
 export const FINISHES = {
@@ -135,11 +135,11 @@ export function guessParts({ data, width, height }: Pixels, columns: number, row
 const [CREAM_IN, TRIM_IN] = unmixer(STOCK.housing, STOCK.trim);
 const [LIGHT_IN, GLARE_IN] = unmixer(STOCK.screen, [255, 255, 255]);
 /** How much brighter or darker than satin a polished coat is, for a pixel this well lit. 1 is his housing in plain light. */
-const BANDS: readonly Point[] = [[0, -0.2], [0.5, -0.32], [0.72, -0.05], [0.82, -0.34], [0.93, -0.22], [1.02, 0.12], [1.1, 0.55], [1.2, 0.8]];
-function band(shade: number): number {
-	const next = BANDS.findIndex(([at]) => at > shade);
-	if (next <= 0) return next ? BANDS.at(-1)![1] : BANDS[0]![1];
-	const [x0, y0] = BANDS[next - 1]!, [x1, y1] = BANDS[next]!;
+const FLARE: readonly Point[] = [[0, -0.12], [0.6, -0.24], [0.86, -0.21], [1, 0.03], [1.1, 0.34], [1.2, 0.5]];
+function flare(shade: number): number {
+	const next = FLARE.findIndex(([at]) => at > shade);
+	if (next <= 0) return next ? FLARE.at(-1)![1] : FLARE[0]![1];
+	const [x0, y0] = FLARE[next - 1]!, [x1, y1] = FLARE[next]!;
 	return y0 + (y1 - y0) * smooth(x0, x1, shade);
 }
 
@@ -230,7 +230,8 @@ export function paintSheet({ data, width, height }: Pixels, parts: Uint8Array, c
 			for (let c = 0; c < 3; c++) { const lit = Math.min(255, colors.trim[c]! * shade); mixed[c]! += (lit + (255 - lit) * glint) * green; }
 		}
 		if (cream > 0 && coat) {
-			const shade = creamShade ** (coat.finish.contrast - 1), shine = smooth(0.93, 1, value) * (1 - smooth(0.1, 0.24, saturation)) * coat.finish.gloss;
+			const { contrast, gloss, polish } = coat.finish;
+			const shade = creamShade ** (contrast - 1) * (1 + polish * flare(creamShade)), shine = smooth(0.93, 1, value) * (1 - smooth(0.1, 0.24, saturation)) * gloss;
 			const split = green > 0;
 			for (let c = 0; c < 3; c++) {
 				const old = split ? STOCK.housing[c]! * creamShade : data[p + c]!;
