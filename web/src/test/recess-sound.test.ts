@@ -1,4 +1,8 @@
 import { afterEach, beforeEach, expect, test } from "bun:test";
+import { createHash } from "node:crypto";
+import { readdirSync, readFileSync } from "node:fs";
+import { resolve } from "node:path";
+import { machines, openFoley, recordings } from "../components/recess/engine/foley";
 import { RecessAudio } from "../components/recess/engine/audio.js";
 import type { SoundSettings } from "../keating/sound/settings";
 import { loadKeatingUiSettings, saveKeatingUiSettings } from "../keating/ui-settings";
@@ -26,7 +30,13 @@ class Context {
 	};
 	createGain = () => { const node = this.node(); this.gains.push(node.gain); return node; };
 	createBiquadFilter = this.node; createDynamicsCompressor = this.node; createDelay = this.node; createStereoPanner = this.node;
-	createOscillator = this.node; createBufferSource = this.node;
+	notes: Param[] = [];
+	createOscillator = () => {
+		const node = this.node();
+		this.notes.push(node.frequency);
+		return node;
+	};
+	createBufferSource = this.node;
 	createBuffer = (_channels: number, length: number) => ({ getChannelData: () => new Float32Array(length) });
 	resume = async () => { this.state = "running"; };
 	suspend = async () => { this.state = "suspended"; };
@@ -116,4 +126,80 @@ test("a finished flight no longer follows the settings", () => {
 	choose({ volume: 10 });
 	page.dispatchEvent(new Event("visibilitychange"));
 	expect(Context.made[0]).toMatchObject({ state: "closed", mix: { master: 0.24 } });
+});
+
+test("the strike rises through the house notes and a miss falls from E to D", () => {
+	const { synth } = fly();
+	const { notes } = Context.made[0];
+	for (const [index, semitones] of [0, 2, 4, 7, 9, 9].entries()) {
+		notes.length = 0;
+		synth.play("right", index + 1);
+		expect(notes[0].value).toBeCloseTo(440 * 2 ** (semitones / 12));
+	}
+	notes.length = 0;
+	synth.play("wrong");
+	expect(notes.map(note => note.value)).toEqual([329.63, 293.66]);
+	synth.dispose();
+});
+
+test("the bank rotates takes, spaces repeated impacts and only fetches a machine it meets", async () => {
+	const original = globalThis.fetch;
+	const loaded: string[] = [];
+	let signal: AbortSignal | undefined;
+	globalThis.fetch = (async (url: string, init: RequestInit) => {
+		signal = init.signal ?? undefined;
+		loaded.push(url);
+		if (url.endsWith("/launch.mp3")) throw new Error("offline");
+		return new Response(url);
+	}) as unknown as typeof fetch;
+	const context = {
+		currentTime: 0,
+		decodeAudioData: async (data: ArrayBuffer) => ({ path: new TextDecoder().decode(data) }),
+	};
+	try {
+		const bank = openFoley(context as unknown as AudioContext);
+		expect(bank.next("tap", 75)).toBeUndefined();
+		await Bun.sleep(0);
+		expect(bank.next("launch", 0)).toBeUndefined();
+		expect(loaded.some(path => path.includes("magnet"))).toBe(false);
+		bank.prepare("magnet");
+		bank.prepare("magnet");
+		await Bun.sleep(0);
+		expect(loaded.filter(path => path.includes("magnet"))).toHaveLength(3);
+		expect(bank.next("magnet", 0)).toBeDefined();
+		const sequence = Array.from({ length: 4 }, (_, index) => {
+			context.currentTime = index / 10;
+			const tap = bank.next("tap", 75);
+			expect(bank.next("tap", 75)).toBeUndefined();
+			return tap;
+		});
+		expect(new Set(sequence).size).toBe(3);
+		expect(sequence[0]).toBe(sequence[3]);
+		bank.dispose();
+		expect(signal?.aborted).toBe(true);
+		expect(bank.next("tap", 0)).toBeUndefined();
+	} finally {
+		globalThis.fetch = original;
+	}
+});
+
+test("every flight recording is named, measured and inside the download budget", () => {
+	const dir = resolve(import.meta.dir, "../../public/sounds/recess");
+	const manifest = JSON.parse(readFileSync(resolve(dir, "manifest.json"), "utf8"));
+	expect(readdirSync(dir).sort()).toEqual([...recordings, "manifest.json"].sort());
+	expect(Object.keys(manifest.files).sort()).toEqual([...recordings].sort());
+	for (const id of machines) expect(recordings.filter(file => file.startsWith(id + "-"))).toHaveLength(3);
+	let bytes = 0;
+	for (const name of recordings) {
+		const entry = manifest.files[name];
+		const data = readFileSync(resolve(dir, name));
+		bytes += data.length;
+		expect(entry.bytes).toBe(data.length);
+		expect(entry.sha256).toBe(createHash("sha256").update(data).digest("hex"));
+		expect(entry.measured.clipped).toBe(0);
+		expect(entry.measured.leadMs).toBeLessThanOrEqual(10);
+		for (const field of ["model", "prompt", "licence", "request", "heardAs"]) expect(entry[field].length).toBeGreaterThan(5);
+	}
+	expect(bytes).toBe(manifest.totalBytes);
+	expect(bytes).toBeLessThanOrEqual(250_000);
 });

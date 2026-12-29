@@ -12,13 +12,18 @@ import {
 } from "./view-model.js";
 import {
   UI_CONTRACT_VERSION,
+  applyReview,
+  initialSrsState,
   objectiveCredit,
   validateUiActionCorrelation,
+  type SrsRating,
   type UiAction,
   type UiActionDispatcher,
   type UiActionResult,
+  type UiDeckRating,
   type UiDocument,
   type UiDocumentNode,
+  type UiOption,
   type UiQuestion,
   type UiRowAnswer,
   type UiQuestionGroupResponse,
@@ -26,6 +31,7 @@ import {
   type UiStudyPlanItem,
 } from "./learner-contracts.js";
 import { adaptToolResultToUiDocument, adaptUiDocument } from "./ui/adapter.js";
+import { answerForQuizResponse } from "./ui/answers.js";
 import { PI_UI_ACTION_RESULT_PREFIX } from "./ui/rpc-action-transport.js";
 import { uiDocumentPresentation } from "./ui/render.js";
 import { carriesUiDocument, documentsFromMessage, splitAssistantOpenUiDocuments, TUI_SUBMISSION_MESSAGE } from "./ui/assistant-documents.js";
@@ -59,12 +65,17 @@ export interface HostSurface {
   setUiDocument(document: UiDocument | null, controls: readonly UiDocumentControl[]): void;
   /** The learner has got something done. The transcript says so too, so a host may leave this out. */
   celebrate?(earned: Celebration): void;
-  /** Resolve with the chosen option string, or undefined when cancelled. */
-  presentSelect(title: string, options: string[]): Promise<string | undefined>;
+  /** Resolve with the chosen option string, or undefined when cancelled. `message` is there to be read before choosing. */
+  presentSelect(title: string, options: string[], message?: string): Promise<string | undefined>;
+  /** Resolve with every option the learner has marked, at least one and in the order given, or undefined when cancelled. */
+  presentChoices(title: string, options: string[]): Promise<string[] | undefined>;
+  /** Show a card: its front, which is in the title, and once the learner asks for it the back. Resolve with how well it came to mind, or undefined when they stop. */
+  presentCard(title: string, back: string): Promise<{ rating: SrsRating; at: string } | undefined>;
   /** Resolve with the decision, or undefined when cancelled. */
   presentConfirm(title: string, message: string): Promise<boolean | undefined>;
   presentInput(title: string, placeholder?: string): Promise<string | undefined>;
-  presentEditor(title: string, prefill?: string): Promise<string | undefined>;
+  /** `message` says what to keep to while writing. */
+  presentEditor(title: string, prefill?: string, message?: string): Promise<string | undefined>;
 }
 
 /** A deliberately small, renderer-independent terminal control. */
@@ -72,6 +83,8 @@ export interface UiDocumentControl {
   id: string;
   label: string;
   description?: string;
+  /** There for whoever looks for it. The learner is neither waited for nor pointed to it. */
+  aside?: boolean;
   /** Cancelling never dispatches; failures retain the entered action for retry. */
   run(): Promise<void>;
 }
@@ -85,6 +98,16 @@ export interface TuiQuizPerformanceController {
   collectCommitted(action: UiAction, document: UiDocument): Promise<unknown>;
   dispose(): void;
 }
+
+/** A quiz or a group of questions being worked through: the answers so far, and the time they took. */
+interface Sitting {
+  readonly responses: UiQuestionGroupResponse[];
+  readonly perQuestionMs: Record<string, number>;
+  totalMs: number;
+}
+
+type QuestionsNode = Extract<UiDocumentNode, { type: "quiz" | "question-group" }>;
+type DeckNode = Extract<UiDocumentNode, { type: "deck" }>;
 
 interface TuiQuizAttempt {
   controller?: TuiQuizPerformanceController;
@@ -108,7 +131,7 @@ export interface HostControllerOptions {
 }
 
 export interface HostClientLike {
-  onEvent(listener: (event: unknown) => void): unknown;
+  onEvent(listener: (event: unknown) => void): (() => void) | void;
   getMessages?(): Promise<unknown[]>;
   respondToExtensionUI?(response: { type: "extension_ui_response"; id: string; value?: string; confirmed?: boolean; cancelled?: true; reason?: string }): Promise<void>;
   getState?(): Promise<unknown>;
@@ -187,6 +210,17 @@ function worded(node: UiDocumentNode, words: (text: string) => string): UiDocume
   }
 }
 
+/** What the dialog of one question among several says: how far along it is, then the question. */
+function numbered(questions: readonly UiQuestion[], question: UiQuestion): string {
+  return `${questions.length > 1 ? `Question ${questions.indexOf(question) + 1} of ${questions.length}` : "Your answer"}\n${question.prompt}`;
+}
+
+/** Choices as they are listed: with their ids where these are keys, such as "b", and never with one that is only a name for the machine. */
+function choiceOptions(choices: readonly UiOption[]): string[] {
+  const shared = (label: string) => choices.filter((choice) => choice.label === label).length > 1;
+  return choices.map(({ id, label }) => (id.length <= 2 || shared(label) ? `${id} · ${label}` : label));
+}
+
 export class HostController {
   private client: HostClientLike;
   private surface: HostSurface;
@@ -197,6 +231,10 @@ export class HostController {
   private readonly actionNonce = randomUUID();
   private quizSource: string | undefined;
   private readonly quizAttempts = new Map<string, TuiQuizAttempt>();
+  /** What the learner turned away from halfway, by the node it belongs to. */
+  private readonly sittings = new Map<string, Sitting>();
+  /** The cards already rated of a deck being gone through, by node. */
+  private readonly rounds = new Map<string, UiDeckRating[]>();
   private readonly exposedQuizSources = new Set<string>();
   private readonly knownQuizDocuments = new Set<string>();
   private readonly quizOptions: Pick<HostControllerOptions, "createQuizPerformance" | "exportQuizPerformanceEvidence">;
@@ -225,8 +263,10 @@ export class HostController {
     return this.currentSessionPath;
   }
 
-  attach(): void {
-    this.client.onEvent((event) => this.handleEvent(event));
+  /** Listen to the tutor. The returned function stops that: the tutor may still be talking when the learner leaves. */
+  attach(): () => void {
+    const detach = this.client.onEvent((event) => this.handleEvent(event)) ?? undefined;
+    return () => detach?.();
   }
 
   async initialize(): Promise<void> {
@@ -403,7 +443,7 @@ export class HostController {
         }
       }
       await this.reloadSession(true);
-      this.append("notice", "Session resumed", "The selected transcript and its saved state are active.");
+      this.append("notice", "Session resumed", "Everything is as you left it.");
       return true;
     } catch (error) {
       this.appendError("Could not resume session", error);
@@ -444,7 +484,7 @@ export class HostController {
         return false;
       }
       await this.reloadSession(true);
-      this.append("notice", "Session forked", "A new session now contains the complete active branch. The original remains saved.");
+      this.append("notice", "Session forked", "This is the copy; the original stays saved.");
       return true;
     } catch (error) {
       this.appendError("Could not fork session", error);
@@ -478,7 +518,7 @@ export class HostController {
       }
       await this.reloadSession(true);
       this.surface.setEditorText(result.text);
-      this.append("notice", "Fork ready", "The earlier prompt is restored in the composer. Edit it, then send to create the new branch.");
+      this.append("notice", "Fork ready", "The earlier question is in the composer. Edit it, then send it to begin the branch.");
       return true;
     } catch (error) {
       this.appendError("Could not fork from turn", error);
@@ -682,12 +722,6 @@ export class HostController {
   private documentControls(document: UiDocument): UiDocumentControl[] {
     this.reconcileQuizAttempts(document);
     const controls: UiDocumentControl[] = [];
-    if (this.quizOptions.exportQuizPerformanceEvidence && this.knownQuizDocuments.has(JSON.stringify([document.id, document.createdAt]))) controls.push(this.control("quiz-evidence-export", "Export quiz prediction evidence", async () => {
-      try {
-        const result = await this.quizOptions.exportQuizPerformanceEvidence!(document.id);
-        this.append("notice", "Quiz prediction evidence exported", result.path);
-      } catch { this.append("notice", "Export unavailable", "Quiz prediction evidence could not be exported."); }
-    }));
     if (document.lifecycle === "failed" || document.lifecycle === "cancelled") {
       controls.push(this.control(`retry-${document.id}`, "Retry document", async () => {
         await this.dispatchUiAction(this.action(document, document.nodes[0]?.id || document.id, "retry", {}));
@@ -698,8 +732,14 @@ export class HostController {
         await this.dispatchUiAction(this.lastUndeliveredAction!);
       }, "Replays the exact saved action and idempotency key."));
     }
-    if (document.lifecycle !== "ready") return controls;
-    for (const node of document.nodes) controls.push(...this.nodeControls(document, worded(node, this.words)));
+    if (document.lifecycle === "ready") for (const node of document.nodes) controls.push(...this.nodeControls(document, worded(node, this.words)));
+    // Below everything there is to learn from: the first of these is what Enter does.
+    if (this.quizOptions.exportQuizPerformanceEvidence && this.knownQuizDocuments.has(JSON.stringify([document.id, document.createdAt]))) controls.push({ ...this.control("quiz-evidence-export", "Export quiz prediction evidence", async () => {
+      try {
+        const result = await this.quizOptions.exportQuizPerformanceEvidence!(document.id);
+        this.append("notice", "Quiz prediction evidence exported", result.path);
+      } catch { this.append("notice", "Export unavailable", "Quiz prediction evidence could not be exported."); }
+    }), aside: true });
     return controls;
   }
 
@@ -710,16 +750,39 @@ export class HostController {
           const action = await this.questionAction(document, node);
           if (action) await this.dispatchUiAction(action);
         }, node.prompt)];
-      case "question-group":
-        return [this.control(`question-group-${node.id}`, "Submit question group", async () => {
-          const action = await this.questionGroupAction(document, node);
-          if (action) await this.dispatchUiAction(action);
-        }, node.title || "Answer every question, then submit once.")];
+      case "question-group": {
+        const kept = this.kept(node);
+        const answer = async () => this.handIn(node, await this.questionGroupAction(document, node));
+        return [
+          this.control(`question-group-${node.id}`, "Submit question group", answer, kept ?? (node.title || "Answer every question, then submit once.")),
+          ...(kept ? [this.startAgain(node, answer)] : []),
+        ];
+      }
       case "quiz": {
         if (node.mode === "exam") return [];
         const attempt = this.quizAttempt(document, node.id);
         const current = () => this.activeDocument === document && JSON.stringify(document) === this.quizSource && this.quizAttempts.get(node.id) === attempt;
+        const kept = this.kept(node);
+        const take = async () => {
+          if (!current() || attempt.busy) return;
+          attempt.busy = true;
+          this.touchQuiz(attempt);
+          this.refreshDocumentControls();
+          try {
+            const action = await this.quizAction(document, node);
+            if (!action || !current()) return;
+            try { await attempt.controller?.prepareSubmission(action); }
+            catch { this.disableQuizEvidence(attempt); this.append("notice", "Quiz evidence unavailable", "Your answer can still be submitted."); }
+            if (current()) await this.dispatchUiAction(action);
+          } finally {
+            attempt.busy = false;
+            this.refreshDocumentControls();
+            if (current()) this.tellWhatIsKept(node);
+          }
+        };
         return [
+          this.control(`quiz-${node.id}`, `Take quiz: ${node.title}`, take, kept),
+          ...(kept ? [this.startAgain(node, take)] : []),
           ...(attempt.controller && !attempt.touched && !attempt.estimated ? [this.control(`quiz-estimate-${node.id}`, `Estimate before answering: ${node.title}`, async () => {
             if (!current() || attempt.busy || attempt.touched || attempt.estimated) return;
             attempt.busy = true;
@@ -733,19 +796,6 @@ export class HostController {
             } catch { this.append("notice", "Prediction unavailable", "You can continue answering the quiz."); }
             finally { attempt.busy = false; this.refreshDocumentControls(); }
           }, "Estimate from your learning history before opening answers or hints.")] : []),
-          this.control(`quiz-${node.id}`, `Take quiz: ${node.title}`, async () => {
-            if (!current() || attempt.busy) return;
-            attempt.busy = true;
-            this.touchQuiz(attempt);
-            this.refreshDocumentControls();
-            try {
-              const action = await this.quizAction(document, node);
-              if (!action || !current()) return;
-              try { await attempt.controller?.prepareSubmission(action); }
-              catch { this.disableQuizEvidence(attempt); this.append("notice", "Quiz evidence unavailable", "Your answer can still be submitted."); }
-              if (current()) await this.dispatchUiAction(action);
-            } finally { attempt.busy = false; this.refreshDocumentControls(); }
-          }),
           ...node.questions.filter((question) => question.hint).map((question) => this.control(`quiz-hint-${node.id}-${question.id}`, `Reveal hint: ${question.prompt}`, async () => {
             if (!current() || attempt.busy) return;
             attempt.busy = true;
@@ -753,8 +803,10 @@ export class HostController {
             // Record use before exposing text, including if the dialog is cancelled.
             try { attempt.controller?.hint(question.id); } catch { this.disableQuizEvidence(attempt); }
             this.refreshDocumentControls();
-            try { await this.surface.presentConfirm(`Hint: ${question.prompt}`, question.hint!); }
+            let next: string | undefined;
+            try { next = await this.surface.presentSelect(`Hint: ${question.prompt}`, [kept ? "Go on with the quiz" : "Take the quiz"], question.hint!); }
             finally { attempt.busy = false; this.refreshDocumentControls(); }
+            if (next !== undefined) await take();
           })),
         ];
       }
@@ -772,17 +824,22 @@ export class HostController {
           if (value === undefined) return;
           await this.dispatchUiAction(this.action(document, node.id, "update-notes", { value }));
         }, "Esc keeps the typed text in the composer.")];
-      case "deck":
-        return [
-          ...node.cards.map((card) => this.control(`deck-rate-${node.id}-${card.id}`, `Rate card: ${card.front}`, async () => {
-            const action = await this.deckRateAction(document, node.id, card.id, card.front, card.back);
-            if (action) await this.dispatchUiAction(action);
-          })),
-          this.control(`deck-complete-${node.id}`, `Complete deck: ${node.title}`, async () => {
-            const action = await this.deckCompletionAction(document, node);
-            if (action) await this.dispatchUiAction(action);
-          }),
+      case "deck": {
+        const count = node.cards.length;
+        if (count === 0) return [];
+        const kept = this.kept(node);
+        const review = async () => this.handIn(node, await this.deckCompletionAction(document, node));
+        const all = [
+          this.control(`deck-complete-${node.id}`, `Complete deck: ${node.title}`, review, kept ?? `${count} card${count === 1 ? "" : "s"}, one after another`),
+          ...(kept ? [this.startAgain(node, review)] : []),
         ];
+        const each = node.cards.map((card) => this.control(`deck-rate-${node.id}-${card.id}`, `Rate card: ${card.front}`, async () => {
+          const recall = await this.surface.presentCard(`Recall\n${card.front}`, card.back);
+          if (recall) await this.dispatchUiAction(this.action(document, node.id, "rate-card", { cardId: card.id, rating: recall.rating }));
+        }));
+        // Where there are several, going through all of them is what Enter does.
+        return count > 1 ? [...all, ...each] : [...each, ...all];
+      }
       case "artifact":
       case "image":
       case "media":
@@ -802,64 +859,131 @@ export class HostController {
     }
   }
 
+  /** Send what the learner has worked through, or say how much of it is kept when they turned away. */
+  private async handIn(node: QuestionsNode | DeckNode, action: UiAction | undefined): Promise<void> {
+    if (action) return this.dispatchUiAction(action);
+    this.refreshDocumentControls();
+    this.tellWhatIsKept(node);
+  }
+
+  /** How far the learner had got with these questions or cards before they turned away. */
+  private kept(node: QuestionsNode | DeckNode): string | undefined {
+    if (node.type === "deck") {
+      const rated = this.rounds.get(node.id)?.length;
+      return rated ? `${rated} of ${node.cards.length} rated` : undefined;
+    }
+    const answered = this.sittings.get(node.id)?.responses.length;
+    return answered ? `${answered} of ${node.questions.length} answered` : undefined;
+  }
+
+  private tellWhatIsKept(node: QuestionsNode | DeckNode): void {
+    const kept = this.kept(node);
+    if (kept) this.surface.setStatus(`${kept} · ^U goes on from there`);
+  }
+
+  private startAgain(node: QuestionsNode | DeckNode, run: () => Promise<void>): UiDocumentControl {
+    return this.control(`start-again-${node.id}`, `Start again from the first ${node.type === "deck" ? "card" : "question"}`, async () => {
+      this.sittings.delete(node.id);
+      this.rounds.delete(node.id);
+      await run();
+    });
+  }
+
   private planItems(items: readonly UiStudyPlanItem[]): UiStudyPlanItem[] {
     return items.flatMap((item) => [{ id: item.id, title: item.title, status: item.status }, ...this.planItems(item.children ?? [])]);
   }
 
   private async questionAction(document: UiDocument, question: UiQuestion): Promise<UiAction | undefined> {
-    if (question.kind === "classification" || question.kind === "matching") {
-      const rows = await this.questionRows(question);
-      return rows ? this.action(document, question.id, "submit-answer", { answer: rows }) : undefined;
+    const response = await this.respond(question, `${question.header || "Your answer"}\n${question.prompt}`);
+    if (!response) return undefined;
+    switch (response.type) {
+      case "choice": return this.action(document, question.id, "choose-option", { optionIds: response.optionIds });
+      case "rows": return this.action(document, question.id, "submit-answer", { answer: response.rows });
+      case "order": return this.action(document, question.id, "submit-answer", { answer: response.items });
+      case "blanks": return this.action(document, question.id, "submit-answer", { answer: response.answers });
+      case "text": return this.action(document, question.id, "submit-answer", { answer: response.answer });
+    }
+  }
+
+  /** Take the learner through one question, in the way its kind asks for; undefined when they turn away from it. */
+  private async respond(question: UiQuestion, title: string): Promise<UiQuestionGroupResponse | undefined> {
+    const { id: questionId, kind, max, min } = question;
+    if (kind === "classification" || kind === "matching") {
+      const rows = await this.questionRows(question, title);
+      return rows && { questionId, type: "rows", rows };
+    }
+    if (kind === "ordering") {
+      const items = await this.orderItems(question, title);
+      return items && { questionId, type: "order", items };
     }
     if (question.choices?.length) {
-      const selection = await this.selectQuestionChoices(question, question.prompt);
-      if (!selection) return undefined;
-      return this.action(document, question.id, "choose-option", { optionIds: selection });
+      const optionIds = await this.selectQuestionChoices(question, title);
+      return optionIds && { questionId, type: "choice", optionIds };
     }
-    const value = await this.surface.presentEditor(question.header || "Answer question", question.prompt ? "" : undefined);
-    if (value === undefined) return undefined;
-    if (question.kind === "blanks" || question.kind === "fill_in") {
-      const answers = value.split("\n").map((part) => part.trim());
-      if (answers.length !== question.blanks?.length) {
-        this.append("error", "Answer not sent", `Enter one line for each of the ${question.blanks?.length ?? 0} blanks. Your text remains in the composer.`);
-        this.surface.setEditorText(value);
-        return undefined;
-      }
-      return this.action(document, question.id, "submit-answer", { answer: answers });
+    if (kind === "blanks" || kind === "fill_in") {
+      const answers = await this.fillBlanks(question, title);
+      return answers && { questionId, type: "blanks", answers };
     }
-    return this.action(document, question.id, "submit-answer", { answer: value });
+    const range = min === undefined || max === undefined ? undefined : `A number from ${min} to ${max}.`;
+    const answer = await this.surface.presentEditor(title, undefined, range);
+    return answer === undefined ? undefined : { questionId, type: "text", answer };
   }
 
-  private async selectQuestionChoices(question: UiQuestion, title: string): Promise<string[] | undefined> {
-    const choices = question.choices ?? [];
-    if (!question.multiSelect && question.kind !== "multi_select") {
-      const chosen = await this.surface.presentSelect(title, choices.map((choice) => `${choice.id} · ${choice.label}`));
-      if (chosen === undefined) return undefined;
-      const option = choices.find((choice) => chosen.startsWith(`${choice.id} ·`));
-      return option ? [option.id] : undefined;
-    }
-    const selected: string[] = [];
+  /** The blanks of a question, a line for each. Asked again, with what was written, until there are as many lines as blanks. */
+  private async fillBlanks(question: UiQuestion, title: string): Promise<string[] | undefined> {
+    const count = question.blanks?.length || 1;
+    let written: string | undefined;
+    let message = count > 1 ? `Write one line for each of the ${count} blanks.` : undefined;
     while (true) {
-      const options = [...choices.filter((choice) => !selected.includes(choice.id)).map((choice) => `${choice.id} · ${choice.label}`), "Submit selected choices"];
-      const chosen = await this.surface.presentSelect(`${title} (${selected.length} selected)`, options);
-      if (chosen === undefined) return undefined;
-      if (chosen === "Submit selected choices") return selected;
-      const option = choices.find((choice) => chosen.startsWith(`${choice.id} ·`));
-      if (option) selected.push(option.id);
+      written = await this.surface.presentEditor(title, written, message);
+      if (written === undefined) return undefined;
+      const answers = written.split("\n").map((line) => line.trim());
+      while (answers.length > count && answers.at(-1) === "") answers.pop();
+      if (answers.length === count) return answers;
+      message = `That was ${answers.length} line${answers.length === 1 ? "" : "s"}. ${count === 1 ? "The blank takes one." : `Write one for each of the ${count} blanks.`}`;
     }
   }
 
-  private async questionRows(question: UiQuestion): Promise<UiRowAnswer[] | undefined> {
+  /** The items of a question, picked one after another; the last falls into place by itself. */
+  private async orderItems(question: UiQuestion, title: string): Promise<string[] | undefined> {
+    const left = [...question.items ?? []];
+    const order: string[] = [];
+    while (left.length > 1) {
+      const options = left.map((item) => this.words(item));
+      const places = [...order.map((item) => this.words(item)), order.length === 0 ? "What comes first?" : "What comes next?"];
+      const chosen = await this.surface.presentSelect(title, options, places.map((place, index) => `${index + 1}. ${place}`).join("\n"));
+      if (chosen === undefined) return undefined;
+      order.push(...left.splice(options.indexOf(chosen), 1));
+    }
+    return [...order, ...left];
+  }
+
+  private async selectQuestionChoices(question: UiQuestion, title: string, message?: string): Promise<string[] | undefined> {
+    const choices = question.choices ?? [];
+    const options = choiceOptions(choices);
+    if (question.multiSelect || question.kind === "multi_select") {
+      const marked = await this.surface.presentChoices(title, options);
+      return marked && choices.filter((_, index) => marked.includes(options[index]!)).map(({ id }) => id);
+    }
+    const chosen = await this.surface.presentSelect(title, options, message);
+    const choice = chosen === undefined ? undefined : choices[options.indexOf(chosen)];
+    return choice && [choice.id];
+  }
+
+  private async questionRows(question: UiQuestion, title: string): Promise<UiRowAnswer[] | undefined> {
+    const items = question.items ?? [];
     const rows: UiRowAnswer[] = [];
-    for (const item of question.items ?? []) {
+    for (const [index, item] of items.entries()) {
       const choices = question.kind === "matching" && question.uniqueMatches !== false
         ? question.choices?.filter((choice) => !rows.some((row) => row.optionId === choice.id)) : question.choices;
-      const options = await this.selectQuestionChoices({ ...question, kind: "choice", multiSelect: false, choices }, `${question.prompt}: ${this.words(item)}`);
+      const place = items.length > 1 ? `${index + 1} of ${items.length} · ` : "";
+      const options = await this.selectQuestionChoices({ ...question, kind: "choice", multiSelect: false, choices }, title, `${place}${this.words(item)}`);
       if (!options?.[0]) return undefined;
       let reason: string | undefined;
       if (question.requireReasons) {
+        const label = choices?.find((choice) => choice.id === options[0])?.label;
         do {
-          reason = await this.surface.presentInput(`Reason for ${this.words(item)}`);
+          reason = await this.surface.presentInput(`Your reason\n${this.words(item)}: ${label}`);
           if (reason === undefined) return undefined;
         } while (!reason.trim());
       }
@@ -868,36 +992,30 @@ export class HostController {
     return rows;
   }
 
-  private async questionGroupAction(document: UiDocument, node: Extract<UiDocumentNode, { type: "question-group" }>): Promise<UiAction | undefined> {
-    const responses: UiQuestionGroupResponse[] = [];
-    for (const question of node.questions) {
-      if (question.kind === "classification" || question.kind === "matching") {
-        const rows = await this.questionRows(question);
-        if (!rows) return undefined;
-        responses.push({ questionId: question.id, type: "rows", rows });
-      } else if (question.choices?.length) {
-        const optionIds = await this.selectQuestionChoices(question, question.prompt);
-        if (!optionIds) return undefined;
-        let text: string | undefined;
-        if (question.allowText) {
-          const value = await this.surface.presentInput(`${question.prompt} (optional detail)`);
-          if (value === undefined) return undefined;
-          text = value || undefined;
-        }
-        responses.push({ questionId: question.id, type: "choice", optionIds, ...(text ? { text } : {}) });
-      } else if (question.kind === "blanks" || question.kind === "fill_in") {
-        const value = await this.surface.presentEditor(question.prompt);
-        if (value === undefined) return undefined;
-        const answers = value.split("\n").map((part) => part.trim());
-        if (answers.length !== question.blanks?.length) { this.surface.setEditorText(value); return undefined; }
-        responses.push({ questionId: question.id, type: "blanks", answers });
-      } else {
-        const answer = await this.surface.presentEditor(question.prompt);
-        if (answer === undefined) return undefined;
-        responses.push({ questionId: question.id, type: "text", answer });
+  /** Ask one question after another. Turning away from one keeps the answers before it, and coming back goes on from there. */
+  private async sit(node: QuestionsNode): Promise<Sitting | undefined> {
+    const sitting = this.sittings.get(node.id) ?? { responses: [], perQuestionMs: {}, totalMs: 0 };
+    this.sittings.set(node.id, sitting);
+    for (const question of node.questions.slice(sitting.responses.length)) {
+      const askedAt = Date.now();
+      let response = await this.respond(question, numbered(node.questions, question));
+      if (response?.type === "choice" && question.allowText && node.type === "question-group") {
+        const text = await this.surface.presentInput(`Optional detail\n${question.prompt}`);
+        response = text === undefined ? undefined : { ...response, ...(text ? { text } : {}) };
       }
+      const took = Math.max(0, Date.now() - askedAt);
+      sitting.totalMs += took;
+      if (!response) return undefined;
+      sitting.responses.push(response);
+      sitting.perQuestionMs[question.id] = took;
     }
-    return this.action(document, node.id, "submit-question-group", { responses });
+    this.sittings.delete(node.id);
+    return sitting;
+  }
+
+  private async questionGroupAction(document: UiDocument, node: Extract<UiDocumentNode, { type: "question-group" }>): Promise<UiAction | undefined> {
+    const sitting = await this.sit(node);
+    return sitting && this.action(document, node.id, "submit-question-group", { responses: sitting.responses });
   }
 
   /** Release predictions on shutdown or session replacement. */
@@ -906,6 +1024,8 @@ export class HostController {
       try { attempt.controller?.dispose(); } catch { /* Optional diagnostic teardown. */ }
     }
     this.quizAttempts.clear();
+    this.sittings.clear();
+    this.rounds.clear();
     this.quizSource = undefined;
   }
 
@@ -954,22 +1074,15 @@ export class HostController {
   }
 
   private async quizAction(document: UiDocument, node: Extract<UiDocumentNode, { type: "quiz" }>): Promise<UiAction | undefined> {
-    const answers: UiQuizResponse[] = [];
+    const sitting = await this.sit(node);
+    if (!sitting) return undefined;
+    const answers = sitting.responses.map((response): UiQuizResponse => ({ questionId: response.questionId, answer: answerForQuizResponse(response) }));
     const partialCredits: Record<string, number> = {};
-    const perQuestionMs: Record<string, number> = {};
     const pendingGradeQuestionIds: string[] = [];
-    const startedAt = Date.now();
-    for (const question of node.questions) {
-      const questionStartedAt = Date.now();
-      const answer = question.choices?.length
-        ? await this.selectQuestionChoices(question, question.prompt).then((selection) => selection?.join(","))
-        : await this.surface.presentEditor(question.prompt);
-      if (answer === undefined) return undefined;
-      answers.push({ questionId: question.id, answer });
-      const credit = question.mathProblem ? undefined : objectiveCredit(question, answer);
+    for (const [index, question] of node.questions.entries()) {
+      const credit = question.mathProblem ? undefined : objectiveCredit(question, answers[index]!.answer);
       if (credit === undefined) pendingGradeQuestionIds.push(question.id);
       partialCredits[question.id] = credit ?? 0;
-      perQuestionMs[question.id] = Math.max(0, Date.now() - questionStartedAt);
     }
     return this.action(document, node.id, "complete-quiz", {
       resultId: `tui-quiz-${this.actionNonce}-${document.id}-${node.id}-${this.actionSequence + 1}`,
@@ -977,37 +1090,28 @@ export class HostController {
       score: Object.values(partialCredits).filter((credit) => credit === 1).length,
       partialCreditPoints: Object.values(partialCredits).reduce((sum, credit) => sum + credit, 0),
       partialCredits,
-      timing: { totalMs: Math.max(0, Date.now() - startedAt), perQuestionMs },
+      timing: { totalMs: sitting.totalMs, perQuestionMs: sitting.perQuestionMs },
       flaggedQuestionIds: [],
       pendingGradeQuestionIds,
       skippedQuestionIds: [],
     });
   }
 
-  private async deckRateAction(document: UiDocument, nodeId: string, cardId: string, title: string, back: string): Promise<UiAction | undefined> {
-    if (!await this.surface.presentConfirm(`Recall: ${title}`, "Try answering before revealing. Show the answer?")) return undefined;
-    if (!await this.surface.presentConfirm(`Answer: ${title}`, `${back}\n\nContinue to rate your recall?`)) return undefined;
-    const selected = await this.surface.presentSelect(`Rate: ${title}`, ["0 · Again", "1 · Hard", "2 · Good", "3 · Easy"]);
-    if (selected === undefined) return undefined;
-    const rating = Number(selected[0]);
-    if (rating !== 0 && rating !== 1 && rating !== 2 && rating !== 3) return undefined;
-    return this.action(document, nodeId, "rate-card", { cardId, rating });
-  }
-
-  private async deckCompletionAction(document: UiDocument, node: Extract<UiDocumentNode, { type: "deck" }>): Promise<UiAction | undefined> {
-    const ratings = [] as Array<{ cardId: string; rating: 0 | 1 | 2 | 3; appliedIntervalDays: number; easeAfter: number }>;
-    for (const card of node.cards) {
-      if (!await this.surface.presentConfirm(`Recall: ${card.front}`, "Try answering before revealing. Show the answer?")) return undefined;
-      if (!await this.surface.presentConfirm(`Answer: ${card.front}`, `${card.back}\n\nContinue to rate your recall?`)) return undefined;
-      const selected = await this.surface.presentSelect(`Rate: ${card.front}`, ["0 · Again", "1 · Hard", "2 · Good", "3 · Easy"]);
-      if (selected === undefined) return undefined;
-      const rating = Number(selected[0]);
-      if (rating !== 0 && rating !== 1 && rating !== 2 && rating !== 3) return undefined;
-      ratings.push({ cardId: card.id, rating, appliedIntervalDays: [1, 2, 6, 15][rating]!, easeAfter: rating === 0 ? 2.3 : 2.5 });
+  /** Go through a deck card by card. Stopping keeps the ratings so far, and coming back goes on from there. */
+  private async deckCompletionAction(document: UiDocument, node: DeckNode): Promise<UiAction | undefined> {
+    const ratings = this.rounds.get(node.id) ?? [];
+    this.rounds.set(node.id, ratings);
+    for (const [index, card] of [...node.cards.entries()].slice(ratings.length)) {
+      const recall = await this.surface.presentCard(`Card ${index + 1} of ${node.cards.length}\n${card.front}`, card.back);
+      if (!recall) return undefined;
+      const { rating, at } = recall;
+      const { next, appliedIntervalDays } = applyReview(initialSrsState(at), rating, at);
+      ratings.push({ cardId: card.id, rating, appliedIntervalDays, easeAfter: next.ease });
     }
+    this.rounds.delete(node.id);
     return this.action(document, node.id, "complete-deck", {
       ratings,
-      summary: { reviewed: ratings.length, lapses: ratings.filter((rating) => rating.rating === 0).length },
+      summary: { reviewed: ratings.length, lapses: ratings.filter(({ rating }) => rating === 0).length },
     });
   }
 

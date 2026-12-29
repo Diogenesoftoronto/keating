@@ -4,6 +4,8 @@ Keating can now execute teaching experiments, propose one teaching skill, and ac
 
 The design separates raw executions, a maintained pattern wiki, and deployable teaching procedures, informed by [WikiSkill](https://arxiv.org/html/2608.27454). Failed proposals remain inspectable. The current implementation evolves bounded skill instructions, not its own evaluator, assessment keys, tool permissions, source code, or scoring thresholds.
 
+This document covers experiments and learning checks. [Memory and evolution](memory-and-evolution.md) shows how they fit with saved learner records and the other improvement commands.
+
 ## Commands
 
 Run these from the project whose teaching state you want to use, inside its Devenv environment:
@@ -17,12 +19,12 @@ keating auto-improve --cases ./independent-cases.json --force
 keating evolve [topic]
 ```
 
-- `bench` summarizes historical assessment and feedback records. Recorded quiz performance is observed; feedback and inferred conversation signals are proxies. Learning gain, retention, and transfer remain unknown without corresponding measurements. A fixed corpus produces the same scores under different candidate policies or weights.
+- `bench` summarizes historical assessment and feedback records. Recorded quiz performance is observed; feedback and inferred conversation signals are proxies. Learning gain, retention, and transfer remain unknown without corresponding measurements. A fixed corpus produces the same scores under different candidate policies or weights. Without a recorded answer, rating or remark the score is unknown.
 - `teaching-bench` executes only the training split using the active tutor revision. It never runs a validation or release holdout and never activates a revision. `--cases <file>` selects a case pack.
 - `auto-improve` selects one revision from a persistent frontier of up to three distinct proposals, then runs candidate training, paired validation, and a sealed holdout. Its verdict is `accepted`, `rejected`, or `failed`. A positive score delta cannot override failed criteria. Failure scores can be unavailable.
 - `--force` bypasses only the 30-minute cooldown. It cannot bypass evidence gates or reopen a consumed holdout.
 - Legacy `evolve` writes unvalidated parameter proposals and a descriptive baseline report. It preserves the active policy and existing policy archive. Its minimum corpus count is a proposal-generation prerequisite, never statistical validation.
-- Legacy prompt scores and `prompt-evolve` snapshots remain prompt-quality diagnostics. They do not establish learner outcomes or authorize the teaching revision gate.
+- Legacy prompt scores and `prompt-evolve` snapshots remain prompt-quality diagnostics. `prompt-evolve` accepts a revision only when it scores higher than the prompt it started from. Its scores do not establish learner outcomes or authorize the teaching revision gate.
 
 The CLI no longer treats a positional topic on `auto-improve` as an experiment specification. Use an independent case pack to choose the experiment's scope.
 
@@ -50,6 +52,10 @@ The shared implementation is in `shared/evolution/`. Each experiment:
 6. Runs incumbent and candidate independently on the same validation cases, using the same recorded model/runtime.
 7. If validation passes, marks the release holdout consumed before executing it and independently compares both revisions there.
 8. Persists the experiment before atomically changing the active revision pointer. Accepted skills apply to subsequent sessions; running sessions keep their revision.
+
+A session verifies its revision and the evidence behind it before teaching with it. When that fails, for example after a file was cut off, the revision does not teach: the session uses the standard teaching, and the CLI says so. An experiment does not fall back. It refuses to run until the active revision can be verified.
+
+Once the gates have decided, a record that cannot be saved does not change the verdict. The report says when the wiki entry or, in the browser, the judge's raw answers are missing. **Stop** in a web chat also stops the experiment that reply started. A stopped experiment counts as failed, and a holdout it had already opened stays used.
 
 The actor sees the learner conversation prefix and composed teaching instructions. It does not receive the case rubric, validation results, holdout results, the hypothesis ledger, or wiki pages. The judge sees the fixed case and actual execution, not candidate instructions. The maintainer and proposer see training evidence, indexed patterns, maintenance logs, and aggregate skill-impact history, never held-out conversations or their answer criteria.
 
@@ -87,8 +93,11 @@ proposal preserves the committed knowledge. Changing the base persona starts a
 separate empty wiki while keeping previous snapshots archived.
 
 The implementation is deliberately bounded: 128 patterns, 16 patches per pass,
-12,000 characters per page, 2 MB per snapshot, and bounded model inspection. Limits
-fail explicitly rather than silently dropping evidence. There is no automatic
+12,000 characters per page, 2 MB per snapshot, and 180,000 characters per model
+inspection. A run that reaches a limit fails, and its report names the limit,
+rather than silently dropping evidence. A page keeps every evidence reference it
+was given. The index grows with each experiment, so the inspection limit is the
+first one a long-running wiki meets. There is no automatic
 archive compaction, page deletion/merging, account-wide wiki synchronization, or
 claim to reproduce WikiSkill's published benchmark gains. Long-running curation
 will need an explicit archival policy before these limits are reached.

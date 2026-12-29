@@ -205,8 +205,8 @@ export const GLYPHS = {
   hash: { d: `<path d="M9 4v16"/><path d="M15 4v16"/><path d="M4 9h16"/><path class="a" data-p="l" style="transform-origin:0% 50%" d="M4 15h16"/>`, play: [["l", { scaleX: [0, 1] }, { duration: 0.3 }]], note: "The last stroke is drawn." },
   power: { d: `<path d="M8 6L5 9v7l4 4h6l4-4V9l-3-3"/><path class="a" data-p="s" d="M12 3v9"/>`, play: [["s", { y: [-2, 0], opacity: [0.2, 1] }, { duration: 0.3 }]], note: "The switch is thrown." },
   // ── theme ──
-  sun: { d: `<path d="M10 8h4l2 2v4l-2 2h-4l-2-2v-4z"/><g data-p="r" style="transform-origin:12px 12px"><path d="M12 3v2"/><path d="M12 19v2"/><path d="M3 12h2"/><path d="M19 12h2"/><path class="a" d="M5.5 5.5l1.5 1.5"/><path class="a" d="M17 17l1.5 1.5"/><path class="a" d="M18.5 5.5L17 7"/><path class="a" d="M7 17l-1.5 1.5"/></g>`,
-    hold: [["r", { rotate: 45 }]], note: "The rays turn an eighth." },
+  sun: { d: `<path d="M10 8h4l2 2v4l-2 2h-4l-2-2v-4z"/><g data-p="r"><path d="M12 3v2"/><path d="M12 19v2"/><path d="M3 12h2"/><path d="M19 12h2"/><path class="a" d="M5.5 5.5l1.5 1.5"/><path class="a" d="M17 17l1.5 1.5"/><path class="a" d="M18.5 5.5L17 7"/><path class="a" d="M7 17l-1.5 1.5"/></g>`,
+    hold: [["r", { rotate: 22.5 }]], note: "The rays turn around the center." },
   moon: { d: `<path data-p="m" d="M14 3H9L4 8v8l5 5h7l4-4h-5l-5-5V7z"/>${px(17, 6)}`, play: [["px", { opacity: [1, 0, 1, 0, 1] }, { duration: 0.6 }]], note: "A star glints beside it." },
   verified: { d: `<path d="M7 4h10l2 2v7l-7 7-7-7V6z"/><path class="a" data-p="c" d="M9 11l2 2 4-4"/>`, play: [["c", { pathLength: [0, 1] }, { duration: 0.3 }]], note: "The tick is drawn inside the shield." },
   // ── forges: where a repository lives ──
@@ -242,7 +242,7 @@ export const LABELS = {
   chevl: "previous", chevu: "close up", corner: "nested under", undo: "undo", expand: "full size", collapse: "smaller", grip: "drag to reorder", minus: "remove",
   pause: "pause", stop: "stop", skip: "skip",
   help: "help", info: "about this", clock: "time", calendar: "due date", spin: "working", flag: "flag", bookmark: "keep", target: "goal", ring: "not started", spark: "made by Keating", trend: "progress", signal: "strength",
-  person: "you", people: "people", signin: "sign in", signout: "sign out", key: "access key", card: "payment", hand: "ask to step in", bot: "Keating bot", react: "react",
+  person: "you", people: "people", signin: "sign in", signout: "sign out", key: "access key", card: "payment", hand: "ask to step in", bot: "Keating Bot", react: "react",
   image: "image", camera: "camera", cameraoff: "camera off", video: "video", screen: "share screen", speaker: "read aloud", mute: "muted", micoff: "microphone off", eyeoff: "hidden", headphones: "listen", music: "audio", hangup: "leave call",
   doc: "document", note: "note", quiz: "quiz", checklist: "assignment", folder: "files", message: "discussion", reply: "reply", code: "code", terminal: "terminal", tree: "outline", compare: "compare", shapes: "components", gear: "settings", tool: "tools", bug: "diagnostics", chip: "model", server: "provider", keyboard: "shortcuts",
   share: "share", link: "link", qr: "QR code", print: "print", scan: "scan", globe: "language", hash: "topic", power: "turn off",

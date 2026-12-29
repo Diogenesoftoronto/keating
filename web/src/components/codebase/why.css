@@ -5,7 +5,8 @@
 .cw h5 { font: 600 .5529rem/1.5 var(--font-ui); color: var(--ink-soft); }
 .cw-lead { display: grid; gap: .24rem; }
 .cw-lead > p { color: var(--ink-soft); font-size: .5769rem; }
-.cw-ask { display: grid; justify-items: start; gap: .34rem; }
+/* The text for screen readers in it is placed from here. Placed from further out, it would stretch the page around the pane that scrolls. */
+.cw-ask { position: relative; display: grid; justify-items: start; gap: .34rem; }
 .cw-ask .k-button { max-width: 100%; }
 .cw-ask .k-button > span { overflow: hidden; text-overflow: ellipsis; }
 .cw-ask code { font-size: .94em; }
@@ -13,6 +14,9 @@
 .cw-ask > .cb-link[aria-disabled] { color: var(--ink-soft); text-decoration: none; cursor: progress; }
 .cw-failure { padding: .34rem .53rem; border-inline-start: 2px solid var(--destructive); background: var(--paper-deep); color: var(--ink-soft); font-size: .5769rem; }
 .cw-failure b { color: var(--ink); }
+.cw-since > summary { padding-block: .1rem; color: var(--ink-soft); cursor: pointer; }
+.cw-since > summary > h4 { display: inline; }
+.cw-since > div { display: grid; grid-template-columns: minmax(0, 1fr); gap: .53rem; padding-top: .24rem; }
 .cw-unseen { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 
 /* ── One change ────────────────────────────────────────────────────────── */
@@ -22,24 +26,32 @@
 .cw-title { font: 600 .6346rem/1.4 var(--font-ui); overflow-wrap: anywhere; }
 .cw-title .cb-link { color: var(--ink); text-decoration-color: var(--line); }
 .cw-title .cb-link:hover { color: var(--green-deep); text-decoration-color: currentColor; }
-.cw-title code { font-size: .94em; }
+.cw p > code { font-size: .94em; overflow-wrap: anywhere; }
 .cw-title + .cb-faint { margin-top: -.24rem; }
 .cw-said { display: grid; grid-template-columns: minmax(0, 1fr); gap: .24rem; padding-top: .1rem; }
 .cw-said .cb-words blockquote { font-size: .6346rem; }
+/* Words from one source: it is named once, under the last of them. */
+.cw-one > .cb-words:not(:last-child) > figcaption { display: none; }
 .cw-silence, .cw-guess { color: var(--ink-soft); font-size: .601rem; }
 .cw-links { display: flex; flex-wrap: wrap; gap: .1rem .72rem; font-size: .5769rem; }
 .cw-links a { color: var(--green-deep); text-underline-offset: .2em; }
 .cw-links svg { display: inline-block; margin-inline-start: .2em; vertical-align: -.12em; }
 
 /* ── At the top of a review ────────────────────────────────────────────── */
-.cw-review { gap: .86rem; padding-block: .38rem; }
+.cw-review { gap: .86rem; padding-block: .38rem .58rem; }
 .cw-review h3 { margin: 0; }
 .cw-review .cb-words { border-inline-start-width: 3px; border-color: var(--green); }
 .cw-review .cb-words blockquote { font-size: .7692rem; line-height: 1.55; }
 .cw-review :is(.cw-silence, .cw-guess) { font: .7212rem/1.55 var(--k-reading); }
+.cw-words > summary { cursor: pointer; }
+.cw-words > summary > h3 { display: inline; }
+.cw-words > .cb-author-words { margin-top: .34rem; }
 
 @media (pointer: coarse) {
   .cw-ask > .cb-link, .cw-links a { display: inline-flex; align-items: center; min-height: 44px; }
+  .cw-since > summary, .cw-words > summary { padding-block: .72rem; }
+  /* Lines of text stay as close as they are, but a finger gets the space around them. */
+  .cw p > .cb-link, .cw .cb-words figcaption a { display: inline-block; padding-block: .67rem; margin-block: -.67rem; }
 }
-html[data-dyslexia-font=true] .cw-review :is(.cw-silence, .cw-guess) { font-family: "Atkinson Hyperlegible", sans-serif; }
+html[data-dyslexia-font=true] :is(.cw .cb-words blockquote, .cw-review .cw-silence, .cw-review .cw-guess) { font-family: "Atkinson Hyperlegible", sans-serif; }
 @media print { .cw-ask, .cw-lead { display: none; } }

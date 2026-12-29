@@ -2,9 +2,10 @@
 import { describe, expect, test } from "bun:test";
 import fc from "fast-check";
 import { createGitHubAsk, gitHubCommit, gitHubDiscussion } from "../shared/codebase/github-history.js";
-import { RepoSourceError } from "../shared/codebase/source.js";
+import { RepoSourceError, type RepoChange } from "../shared/codebase/source.js";
+import { declaredAt } from "../shared/codebase/why/declaration.js";
 import { isTelling, matchLines, traceLines, type LineRange, type LineTrace, type Step } from "../shared/codebase/why/lines.js";
-import { createWhyReader, type FetchFile } from "../shared/codebase/why/reader.js";
+import { createWhyReader, readEvidence, type Discussion, type FetchFile, type WhyReader } from "../shared/codebase/why/reader.js";
 
 const sha = (seed: number | string) => String(seed).padStart(40, "0");
 const REPO = { kind: "github", owner: "acme", name: "tool" } as const;
@@ -114,6 +115,13 @@ describe("finding the change that wrote a line", () => {
     expect(asked.length).toBeLessThanOrEqual(60);
     expect(trace.unsure.length).toBeGreaterThan(0);
     for (const { commit, lines } of trace.changes) expect(lineNumbers(lines)).toEqual([Number(commit)]);
+    // A small server is asked for fewer, and for a third more when there is a declaration to find.
+    asked.length = 0;
+    await traceLines({ text, range: all, commits, read, most: 12 });
+    expect(asked.length).toBeLessThanOrEqual(12);
+    asked.length = 0;
+    await traceLines({ text, range: all, declaration: { isIn: (earlier) => earlier.includes("call(70, true)") }, commits, read, most: 12 });
+    expect(asked.length).toBeLessThanOrEqual(16);
   });
 
   test("stops when it is told to, and passes on a lost connection", async () => {
@@ -123,6 +131,92 @@ describe("finding the change that wrote a line", () => {
     await expect(traceLines({ text, range: all, commits, read: async () => { stop.abort(reason); return "one line"; }, signal: stop.signal })).rejects.toBe(reason);
     await expect(traceLines({ text, range: all, commits, read: () => Promise.reject(new Error("offline")) })).rejects.toThrow("offline");
     expect(await traceLines({ text: "}\n\n}", range: { startLine: 1, endLine: 3 }, commits, read: async () => null })).toEqual({ changes: [], older: [], unsure: [] });
+  });
+});
+
+/* ── Declarations ────────────────────────────────────────────────────────── */
+
+describe("what some lines declare", () => {
+  const text = `import { find } from "./find.js";
+
+/** Opens a file. */
+export function open(path) {
+  const file = find(path);
+  return file;
+}
+
+export const LIMIT = 20;
+
+export class Shelf {
+  @cached
+  open(path) {
+    return open(path);
+  }
+  close() {
+    this.isOpen = false;
+  }
+}
+`;
+  const at = (startLine: number, endLine = startLine) => { const { name, parent } = declaredAt("shelf.ts", text, { startLine, endLine }) ?? {}; return parent ? `${parent}.${name}` : name; };
+
+  test("is the one declaration that they are, with the comment and the decorators above it", () => {
+    expect([at(4, 7), at(3, 7), at(3, 8), at(9), at(11, 19), at(12, 15), at(16, 18)]).toEqual(["open", "open", "open", "LIMIT", "Shelf", "Shelf.open", "Shelf.close"]);
+    // The first screen of a long class is still about that class.
+    expect(at(11, 16)).toBe("Shelf");
+  });
+
+  test("is nothing for other lines: one of them, two declarations, what stands above, or the middle", () => {
+    expect([at(4), at(4, 9), at(1, 7), at(3, 5), at(5, 6), at(10, 14), at(1), at(1, 20)]).toEqual(Array(8).fill(undefined));
+    expect(declaredAt("notes.txt", "one\ntwo", { startLine: 1, endLine: 2 })).toBeUndefined();
+  });
+
+  test("is recognised in an earlier version however it was written there, and in the right class", () => {
+    const open = declaredAt("shelf.ts", text, { startLine: 4, endLine: 7 })!;
+    expect(open.isIn("const open = (path, mode) => find(path, mode);")).toBe(true);
+    expect(open.isIn("// open(path) will come later\nexport const shut = () => {};")).toBe(false);
+    // Two things have this name, so a method cannot stand in for the function.
+    expect(open.isIn("class Shelf {\n  open(path) {\n    return path;\n  }\n}")).toBe(false);
+    const close = declaredAt("shelf.ts", text, { startLine: 16, endLine: 18 })!;
+    expect(close.isIn("class Rack {\n  close(force) {\n    this.isOpen = force;\n  }\n}")).toBe(true);
+    expect(close.isIn("")).toBe(false);
+  });
+});
+
+describe("finding the change a declaration came with", () => {
+  test("goes past every change that has rewritten it since", async () => {
+    const other = ["export function shut() {", "  stop();", "}"];
+    const { text, commits, read, all } = straight([
+      other, [...other, "function open(path) {", "  return find(path);", "}"], [...other, "export function open(path, mode) {", "  return find(path);", "}"], [...other, "export function open(path, mode) {", "  return find(path, mode);", "}"],
+    ]);
+    const range = { startLine: 4, endLine: 6 };
+    const declaration = declaredAt("shelf.ts", text, range);
+    const trace = await traceLines({ text, range, declaration, commits, read });
+    // None of what it came with is left.
+    expect(trace).toEqual({ changes: [{ commit: sha(4), lines: [{ startLine: 5, endLine: 5 }] }, { commit: sha(3), lines: [{ startLine: 4, endLine: 4 }] }], older: [], unsure: [], came: { commit: sha(2) } });
+    expect(await traceLines({ text, range: null, declaration, commits, read })).toEqual({ changes: [], older: [], unsure: [], came: { commit: sha(2) } });
+    expect((await traceLines({ text, range, declaration, commits: commits.slice(0, 1), read })).came).toBeNull();
+    expect((await traceLines({ text, range: { startLine: 1, endLine: 3 }, declaration: declaredAt("shelf.ts", text, { startLine: 1, endLine: 3 }), commits, read })).came).toEqual({ commit: sha(1), began: true });
+    expect(await traceLines({ text, range: all, commits, read })).not.toHaveProperty("came");
+  });
+
+  test("looks at few versions, whenever it came", async () => {
+    await fc.assert(fc.asyncProperty(fc.integer({ min: 1, max: 400 }), fc.nat(), async (count, seed) => {
+      const born = seed % count + 1;
+      const { text, commits, read, asked } = straight(Array.from({ length: count }, (_, at) => [`version ${at + 1}`, ...(at + 1 >= born ? ["here it is"] : [])]));
+      const { came } = await traceLines({ text, range: null, declaration: { isIn: (earlier) => earlier.includes("here it is") }, commits, read });
+      expect(came).toEqual({ commit: sha(born), ...(born === 1 ? { began: true } : {}) });
+      expect(asked.length).toBeLessThanOrEqual(18);
+    }), { numRuns: 200 });
+  });
+
+  test("is not given up when its lines alone take all the versions there are to spend", async () => {
+    // Every change adds one line to it, and it came after thirty others.
+    const versions = Array.from({ length: 300 }, (_, at) => at < 30 ? [`before(${at}, true)`] : ["here it is", ...Array.from({ length: at - 29 }, (_, line) => `call(${line}, true)`)]);
+    const { text, commits, read, asked, all } = straight(versions);
+    const trace = await traceLines({ text, range: all, declaration: { isIn: (earlier) => earlier.startsWith("here it is") }, commits, read });
+    expect(trace.came).toEqual({ commit: sha(31) });
+    expect(trace.unsure.length).toBeGreaterThan(0);
+    expect(asked.length).toBeLessThanOrEqual(80);
   });
 });
 
@@ -214,8 +308,27 @@ describe("the reader for one place", () => {
     expect((await reader.commits("src/a b.ts", sha(9), { page: 7 })).pages).toBe(7);
     expect(asked).toHaveLength(2);
     expect((await reader.commits("nothing", sha(9)).catch((error: unknown) => error) as RepoSourceError).detail).toEqual({ code: "not_found", what: "ref" });
-    expect(createWhyReader({ kind: "tangled", owner: "acme", name: "tool" })).toBeNull();
     expect(createWhyReader({ kind: "local", owner: null, name: "tool" })).toBeNull();
+  });
+
+  test("says what a file was called before a commit moved it, for one question unless the commit is very large", async () => {
+    const file = (filename: string, more: Record<string, unknown> = {}) => ({ filename, status: "added", ...more });
+    const files = [file("src/new.ts"), file("src/copy.ts", { status: "copied", previous_filename: "src/new.ts" }), file("src/tool.ts", { status: "renamed", previous_filename: "tool.ts" }), file("src/odd.ts", { status: "renamed", previous_filename: "../odd.ts" })];
+    const large = `repos/acme/tool/commits/${sha(5)}`;
+    const { reader, asked } = gitHub({
+      [`repos/acme/tool/commits/${sha(4)}`]: { body: { ...listed(4, "Move it all"), files } },
+      [large]: { body: { files: [file("a.ts")] }, headers: { link: `<${API}/x?page=2>; rel="next", <${API}/x?page=9>; rel="last"` } },
+      ...Object.fromEntries([2, 3, 4, 5].map((page) => [`${large}?page=${page}`, { body: { files: [file(`${page}.ts`, { status: "renamed", previous_filename: `old/${page}.ts` })] }, headers: { link: `<${API}/x?page=9>; rel="last"` } }])),
+    });
+    expect(await Promise.all(["src/tool.ts", "src/new.ts", "src/copy.ts", "src/odd.ts", "elsewhere.ts"].map((path) => reader.nameBefore(path, sha(4))))).toEqual(["tool.ts", null, null, null, null]);
+    expect(asked).toHaveLength(5);
+    expect(await reader.nameBefore("3.ts", sha(5))).toBe("old/3.ts");
+    expect(asked).toHaveLength(8);
+    // It is not looked for forever.
+    expect(await reader.nameBefore("5.ts", sha(5))).toBeNull();
+    expect(asked).toHaveLength(12);
+    // Not knowing is not the same as being new.
+    expect((await reader.nameBefore("src/new.ts", sha(6)).catch((error: unknown) => error) as RepoSourceError).detail.code).toBe("invalid_response");
   });
 
   const squashed = { sha: sha(2), message: "Cache the settings (#12)" };
@@ -251,6 +364,39 @@ describe("the reader for one place", () => {
     expect(await reader.text("src/a b.ts", sha(2))).toBe("one\ntwo");
     expect(await reader.text("src/a b.ts", sha(1))).toBeNull();
     expect(asked.every((address) => address.startsWith("raw:"))).toBe(true);
+  });
+});
+
+describe("what else tells why a change under review was made", () => {
+  const made = Array.from({ length: 20 }, (_, at) => ({ sha: sha(at + 1), message: `Step ${at + 1}`, author: "Mira Olsen", handle: null, coAuthors: [], date: "2026-03-01T00:00:00Z", parents: 1, url: null }));
+  const pull: RepoChange = { kind: "pull", number: 12, title: "Cache the settings", body: "Fixes #7", author: "mira", date: null, url: "https://github.com/acme/tool/pull/12", state: "open", from: sha(0), to: sha(20), files: [], commits: made };
+  const talk: Discussion = { pull: null, issues: [] };
+  function source(more: Partial<WhyReader> = {}) {
+    const asked: string[] = [];
+    const note = (what: string) => { asked.push(what.replace(/\s+/g, " ")); };
+    return { asked, reader: {
+      discussion: async ({ sha: id, message }: { sha: string; message: string }) => { note(`discussion ${Number(id)} ${message}`); return talk; },
+      issues: async (text: string) => { note(`issues ${text}`); return []; },
+      sessions: async (commits: readonly unknown[]) => { note(`sessions ${commits.length}`); return []; }, ...more,
+    } };
+  }
+
+  test("is asked of the issues it names, or of what was said about a commit, and of the latest records", async () => {
+    const { asked, reader } = source();
+    expect(await readEvidence(pull, reader)).toEqual({ discussion: talk, sessions: [] });
+    expect(asked).toEqual([expect.stringMatching(/^issues Cache the settings Fixes #7 Step 1 .*Step 20$/) as unknown as string, "sessions 12"]);
+    asked.length = 0;
+    await readEvidence({ ...pull, kind: "commit", number: null, state: null, commits: [made[19]!] }, reader);
+    expect(asked).toEqual(["discussion 20 Step 20", "sessions 1"]);
+    asked.length = 0;
+    expect(await readEvidence(pull, reader, { discussion: talk, sessions: [] })).toEqual({ discussion: talk, sessions: [] });
+    expect(asked).toEqual([]);
+  });
+
+  test("can be missing in part, and says why", async () => {
+    const limit = new Error("limit");
+    expect(await readEvidence(pull, source({ issues: async () => { throw limit; } }).reader)).toEqual({ sessions: [], failure: limit });
+    expect(await readEvidence(pull, source({ sessions: async () => { throw limit; } }).reader)).toEqual({ discussion: talk });
   });
 });
 

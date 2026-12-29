@@ -27,7 +27,7 @@
 .cb-tabs > button { flex: none; }
 .cb-find { display: flex; align-items: center; gap: 1.2rem; min-height: 1.3462rem; padding: 0 .24rem 0 .48rem; border: 1px solid var(--line); border-radius: .1923rem; background: var(--card); color: var(--ink-soft); font: .5529rem/1 var(--font-ui); cursor: pointer; }
 .cb-find:hover { border-color: var(--ink); color: var(--ink); }
-.cb-find-small { display: none; }
+.cb .cb-find-small { display: none; }
 .cb-work { flex: 1; min-height: 0; display: grid; grid-template-columns: minmax(0, 1fr); }
 .cb-work[data-asking] { grid-template-columns: minmax(0, 1fr) clamp(17rem, 30vw, 25rem); }
 .cb-panes { position: relative; display: grid; grid-template-columns: minmax(0, 1fr); min-width: 0; min-height: 0; }
@@ -118,6 +118,7 @@ button.cb-n:hover { color: var(--ink); text-decoration: underline; }
 .cb-picked { flex: none; display: flex; align-items: center; gap: .34rem; padding: .34rem .58rem; border-top: 1px solid var(--line); background: var(--paper); font: .5529rem/1.4 var(--mono-body); }
 .cb-picked > span { margin-inline-end: auto; }
 .cb-problem { padding: 1rem; color: var(--ink-soft); }
+.cb-question > .cb-problem { padding: 0; }
 .cb-changes .cb-problem { padding: .53rem .62rem; border-inline-start: 2px solid var(--destructive); background: var(--paper-deep); }
 div.cb-problem { display: grid; justify-items: start; gap: .5rem; }
 
@@ -194,8 +195,9 @@ div.cb-problem { display: grid; justify-items: start; gap: .5rem; }
 .cb-question .shared-sort__text { overflow-wrap: break-word; }
 .cb-question .shared-activity__choice { border: 1px solid var(--line); border-inline-start-width: 3px; border-radius: .1923rem; background: var(--card); overflow-wrap: anywhere; }
 .cb-question .shared-activity__choice:has(input:checked) { border-color: var(--green-deep); background: var(--k-wash); }
-.cb-prompt, .cb .cb-question :is(.activity-prompt, legend) { font: var(--margin-weight) .8173rem/1.38 var(--font-margin); letter-spacing: var(--keating-type-tracking); font-synthesis: none; }
-.cb .cb-question :is(.activity-prompt, legend, .cb-prompt) code, .cb-prompt code { font-size: .8em; padding: 0 .2em; background: var(--paper-deep); border-radius: 3px; overflow-wrap: anywhere; }
+.cb-question .lesson-verdict { flex: none; }
+.cb-prompt, :is(.cb, .sp-main) .cb-question :is(.activity-prompt, legend) { font: var(--margin-weight) .8173rem/1.38 var(--font-margin); letter-spacing: var(--keating-type-tracking); font-synthesis: none; }
+:is(.cb, .sp-main) .cb-question :is(.activity-prompt, legend, .cb-prompt) code, .cb-prompt code { font-size: .8em; padding: 0 .2em; background: var(--paper-deep); border-radius: 3px; overflow-wrap: anywhere; }
 .cb-verdict { display: grid; gap: .48rem; padding: .53rem .62rem; border-inline-start: 3px solid var(--green); background: var(--paper-deep); color: var(--ink); }
 .cb-verdict[data-result=wrong] { border-inline-start: 3px dashed var(--destructive); color: var(--ink); }
 .cb-verdict:focus { outline: none; }
@@ -206,6 +208,9 @@ ol.cb-key { padding-inline-start: 1.1rem; list-style: decimal; }
 .cb-key { display: grid; gap: .19rem; font-size: .601rem; }
 dl.cb-key > div { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: .5rem; padding: .14rem 0; border-top: 1px solid var(--line-soft); }
 .cb-key dd { margin: 0; color: var(--ink-soft); }
+/* What a model made of an answer in words. */
+.cb-judge { display: grid; gap: .29rem; padding: .43rem .58rem; border: 1px dashed var(--line); border-radius: .1923rem; font: .6rem/1.5 var(--font-ui); }
+.cb-judge small { color: var(--ink-soft); font: .5288rem/1.4 var(--mono-body); overflow-wrap: anywhere; }
 /* What someone wrote about this code, in their own words. */
 .cb-words { margin: 0; padding: .1rem 0 .1rem .58rem; border-inline-start: 2px solid var(--k-strong-line); display: grid; gap: .24rem; }
 .cb-words blockquote { margin: 0; font: .673rem/1.55 var(--k-reading); white-space: pre-line; overflow-wrap: anywhere; }
@@ -311,13 +316,16 @@ dl.cb-key > div { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0,
 
 /* ── Finder ────────────────────────────────────────────────────────────── */
 .k-sheet.cb-finder { width: min(31rem, calc(100vw - 1.5rem)); margin-top: 8vh; }
-.cb-finder [role=listbox] { display: grid; margin-top: .43rem; max-height: 52vh; overflow: auto; }
+.cb-finder [role=listbox] { display: grid; gap: .38rem; margin-top: .43rem; max-height: 52vh; overflow: auto; }
+.cb-finder [role=group] { display: grid; grid-template-columns: minmax(0, 1fr); }
+.cb-finder [role=group] > p { padding: .19rem .38rem .14rem; color: var(--k-ink-faint); font: 600 .4808rem/1.4 var(--mono-body); }
+.cb-finder-foot { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: .38rem .58rem; width: 100%; }
+.cb-finder-foot > p { flex: 1 1 12rem; }
 .cb-finder [role=option] { display: flex; align-items: flex-start; gap: .43rem; width: 100%; padding: .29rem .38rem; border: 0; background: transparent; color: inherit; font: .601rem/1.4 var(--font-ui); text-align: start; cursor: pointer; }
 .cb-finder [role=option][aria-selected=true] { background: var(--k-wash); box-shadow: inset 3px 0 0 var(--green); }
 .cb-finder [role=option] > svg { flex: none; margin-top: .12rem; color: var(--k-ink-faint); }
 .cb-finder [role=option] > span { min-width: 0; }
-.cb-finder [role=option] :is(b, small, code) { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.cb-finder [role=option] b code { display: inline; }
+.cb-finder [role=option] > span > * { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .cb-finder [role=option] code { font: .5529rem/1.5 var(--font-code); }
 .cb-finder [role=option] small { color: var(--k-ink-faint); font-size: .5048rem; }
 .cb-finder .k-input { width: 100%; }
@@ -332,11 +340,11 @@ dl.cb-key > div { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0,
 
 /* ── Smaller screens ───────────────────────────────────────────────────── */
 @media (max-width: 1099px) {
-  .cb-panes[data-view=tour] .cb-main, .cb-panes[data-view=files] .cb-main, .cb-panes[data-view=changes] .cb-main { min-width: 0; }
+  .cb-panes[data-view=files] .cb-main, .cb-panes[data-view=changes] .cb-main { min-width: 0; }
 }
 @media (max-width: 900px) {
   .cb-find { display: none; }
-  .cb-find-small { display: inline-grid; }
+  .cb .cb-find-small { display: inline-grid; }
 }
 @media (max-width: 32rem) {
   /* The actions leave no room for the words of the way back; its arrow stays, and the words for a screen reader. */
@@ -358,10 +366,12 @@ dl.cb-key > div { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0,
   .cb-record td:nth-child(3), .cb-record thead th:nth-child(3) { display: none; }
 }
 @media (pointer: coarse) {
+  .cb-top { padding-block: .15rem; }
   .cb :is(.cb-rail button, .cb-tree [role=treeitem], .cb-links button, .cb-next button, .cb-outline button, .cb-matches button, .cb-find, .cb-more summary, .cb-left-out summary) { min-height: 44px; align-items: center; }
   .cb, .cb-excerpt { --cb-line: 1.16rem; }
   .cb-pin { height: 1.05rem; padding-inline: .5rem; }
   .cb-finder [role=option] { min-height: 44px; }
+  .cb-keys { display: none; }
 }
 
 /* ── Learner settings ──────────────────────────────────────────────────── */

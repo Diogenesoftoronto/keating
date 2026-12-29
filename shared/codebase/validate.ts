@@ -58,10 +58,10 @@ export const isWebAddress: Check = (value) => typeof value === "string" && value
 const isHash: Check = (value) => typeof value === "string" && /^[0-9a-f]{16}$/.test(value);
 const isTrue: Check = (value) => value === true;
 const isPath: Check = isSafeRepoPath;
-const isDirectory: Check = (value) => value === "." || isSafeRepoPath(value);
+export const isDirectory: Check = (value) => value === "." || isSafeRepoPath(value);
 const isSubpath: Check = (value) => value === "" || isSafeRepoPath(value);
 const isLanguage: Check = (value) => typeof value === "string" && /^[a-z][a-z0-9-]{0,31}$/.test(value);
-const isId: Check = (value) => typeof value === "string" && /^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$/.test(value);
+export const isId: Check = (value) => typeof value === "string" && /^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$/.test(value);
 const isVersion: Check = (value) => value === CODEBASE_SCHEMA_VERSION;
 const name = text(200);
 const line = integer(1);
@@ -106,7 +106,7 @@ function ascending<T>(items: readonly T[], key: (item: T) => string): boolean {
   return items.every((item, at) => at === 0 || compareText(key(items[at - 1]!), key(item)) < 0);
 }
 
-function unique(items: readonly unknown[]): boolean {
+export function unique(items: readonly unknown[]): boolean {
   return new Set(items).size === items.length;
 }
 
@@ -130,7 +130,7 @@ export function validateCodebaseIndex(value: unknown): value is CodebaseIndex {
     && skipped.every((group) => group.count >= group.paths.length);
 }
 
-const reference = shape({ owner: nullable(name), name, sha: isCommitId });
+export const reference = shape({ owner: nullable(name), name, sha: isCommitId });
 export const citation = shape({ path: isPath, startLine: line, endLine: line, sha: isCommitId, excerptHash: isHash });
 
 /** The excerpt shown with a citation must be the cited lines, or the first of them when there are too many to show. */
@@ -177,6 +177,7 @@ const bank = shape({
   questions: list(shape({
     id: isId, kind: oneOf(QUESTION_KINDS), difficulty: oneOf(QUESTION_DIFFICULTIES), question: payload, citations: list(citation, 12), stopId: nullable(isId), module: isDirectory,
   }, {
+    stepId: isId,
     quotes: list(shape({ text: words(400), title: text(300), url: nullable(isWebAddress), date: nullable(isTimestamp) }), 4, 1),
     code: shape({ path: isPath, startLine: line, language: nullable(isLanguage), text: verbatim(MAX_EXCERPT_TEXT) }),
     mutation: shape({ operator: oneOf(MUTATION_OPERATORS), line, original: verbatim(2000), mutated: verbatim(2000) }),

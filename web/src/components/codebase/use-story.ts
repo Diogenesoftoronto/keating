@@ -1,36 +1,28 @@
-import { useCallback, useEffect, useRef, useState } from "react";
-import { targetOf, type CodebaseStory } from "../../../../shared/codebase/index.js";
-import { explainFailure, openStory, type OpenFailure } from "../../keating/codebase/library";
-import type { SavedCodebase } from "../../keating/codebase/store";
+import { useEffect, useMemo, useState, useSyncExternalStore } from "react";
+import { createHistoryReader } from "../../../../shared/codebase/index.js";
+import type { StorySearch } from "../../keating/codebase/library";
+import { snapshotId, type SavedCodebase } from "../../keating/codebase/store";
+import { createStoryReading, type Reading } from "../../keating/codebase/story-reading";
 
-/** Where reading the history of a repository stands. `read` starts it, or does it again; absent when there is nothing to read it from. */
-export type History = { read?: () => void } & (
-	| { status: "looking" | "reading" }
-	| { status: "unread"; why?: string }
-	| { status: "failed"; failure: OpenFailure }
-	| { status: "ready"; story: CodebaseStory }
-);
+/** Where reading the history stands. `read` starts reading; it is absent meanwhile, and when there is nobody to read it from. */
+export type History = Reading & { read?: () => void };
 
-/** The story of the repository on screen: the one kept with it, or one read when somebody asks. */
-export function useStoryOf(codebase: SavedCodebase): History {
-	const [state, setState] = useState<Exclude<History, { read: never }>>({ status: "looking" });
-	const reading = useRef<AbortController>(undefined);
-	const { key, repo } = codebase;
-	const start = useCallback((fresh: boolean) => {
-		reading.current?.abort();
-		const controller = reading.current = new AbortController();
-		const { signal } = controller;
-		const settle = (next: typeof state) => { if (!signal.aborted) setState(next); };
-		openStory(codebase, { signal, fresh, onReading: () => settle({ status: "reading" }) }).then(
-			(story) => settle(story ? { status: "ready", story } : { status: "unread" }),
-			(error: unknown) => settle({ status: "failed", failure: explainFailure(error, targetOf(repo)!) }),
-		);
-		// The key and the commit name everything about it that decides what its story is.
-	}, [key, repo.sha]);
-	useEffect(() => {
-		setState({ status: "looking" });
-		start(false);
-		return () => reading.current?.abort();
-	}, [start]);
-	return state;
+/**
+ * The story of the repository on screen: the one kept with it, or one read from
+ * its forge. Reading takes a good part of what a visitor may ask in an hour, so
+ * it only begins by itself once a page that is about it has been open (`wanted`),
+ * or when something that cannot do without it calls `ask`.
+ */
+export function useStoryOf(codebase: SavedCodebase, wanted: boolean): History & { ask(): Promise<StorySearch> } {
+	// The commit names everything about the copy that decides what its story is.
+	const at = snapshotId(codebase.repo);
+	const reading = useMemo(() => createStoryReading(codebase), [at]);
+	const state = useSyncExternalStore(reading.subscribe, reading.current, reading.current);
+	const [isWanted, setWanted] = useState(wanted);
+	if (wanted && !isWanted) setWanted(true);
+	useEffect(() => () => reading.stop(), [reading]);
+	useEffect(() => reading.look(isWanted), [reading, isWanted]);
+	const canRead = useMemo(() => createHistoryReader(codebase.repo) !== null, [at]);
+	const isRunning = state.status === "looking" || state.status === "reading";
+	return { ...state, ask: reading.ask, ...(canRead && !isRunning ? { read: reading.read } : {}) };
 }

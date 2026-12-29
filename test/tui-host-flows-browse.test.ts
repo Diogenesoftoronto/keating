@@ -7,6 +7,8 @@ import { showLibrary } from "../src/tui/host/flows/library.js";
 import { showReview } from "../src/tui/host/flows/review.js";
 import { showSessions } from "../src/tui/host/flows/sessions.js";
 import { showShareSession } from "../src/tui/host/flows/share.js";
+import { dayKey, daysAgo } from "../src/tui/home.js";
+import { shareOrigin } from "../src/tui/share.js";
 import type { TuiSessionInfo } from "../src/tui/session-browser.js";
 import { SESSION_ACTIONS } from "../src/tui/session-browser.js";
 import { choose, createFlowHarness, type FlowHarness } from "./tui-host-harness.js";
@@ -108,15 +110,20 @@ describe("showSessions", () => {
 describe("showShareSession", () => {
   test("declining the confirmation publishes nothing", async () => {
     harness = await createFlowHarness();
-    harness.script(choose("No"));
+    harness.script(choose("Keep it here"));
     await showShareSession(harness.ctx);
     expect(harness.dialogs[0]!.title).toBe("Publish a read-only session?");
+    // It says where the words would go before anyone agrees, and Enter pressed twice agrees to nothing.
+    const [asked] = harness.dialogs;
+    if (asked!.kind !== "select") throw new Error("expected a list");
+    expect(asked!.presentation.message).toContain(`goes to ${new URL(shareOrigin()).host}`);
+    expect(asked!.options).toEqual(["Keep it here", "Publish it"]);
     expect(harness.calls.client.map(([name]) => name)).not.toContain("getMessages");
   });
 
   test("a failed publish is reported and leaves the composer untouched", async () => {
     harness = await createFlowHarness({ client: { getMessages: async () => { throw new Error("offline"); } } });
-    harness.script(choose("Yes"));
+    harness.script(choose("Publish it"));
     await showShareSession(harness.ctx);
     expect(harness.entryTitles()).toContain("Session was not shared");
     expect(harness.composer.value).toBe("");
@@ -139,7 +146,7 @@ describe("showReview", () => {
     expect(harness.entryTitles()).toEqual(["Nothing due"]);
     expect(harness.ctx.view.atHome()).toBe(true);
     // The line that was printed for the learner to read is still there once the flow is over.
-    expect(harness.status()).toContain("Nothing due · No saved cards");
+    expect(harness.status()).toContain("Nothing due · No card is saved");
     harness.ctx.view.moveHomeSelection(1);
     expect(harness.status()).toBe(harness.ctx.view.idleStatus());
   });
@@ -219,6 +226,23 @@ describe("showReview", () => {
     await showReview(harness.ctx);
     await harness.setup.renderOnce();
     expect(harness.setup.captureCharFrame()).toContain("Review done · 2 of 2 came back");
+  });
+
+  test("the first cards of a day make it a day of study, however many they are", async () => {
+    const today = dayKey(new Date());
+    const review = async (...steps: Parameters<FlowHarness["script"]>) => {
+      await harness?.destroy();
+      harness = await createFlowHarness();
+      await deck(harness.cwd, ["One?", "1"], ["Two?", "2"]);
+      harness.state.studied = new Set([dayKey(daysAgo(new Date(), 1))]);
+      harness.script(choose("One?"), "Reveal answer", choose("Easy"), "Reveal answer", ...steps);
+      await showReview(harness.ctx);
+      expect(harness.state.studied).toContain(today);
+      await harness.setup.renderOnce();
+      return harness.setup.captureCharFrame();
+    };
+    expect(await review("Stop here")).toMatch(/─ 2 days running ─/);
+    expect(await review(choose("Good"))).toContain("Review done · 2 of 2 came back · 2 days running");
   });
 
   test("refuses while busy", async () => {

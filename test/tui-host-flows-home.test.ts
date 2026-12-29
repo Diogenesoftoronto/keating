@@ -6,6 +6,7 @@ import { flashcardsDir, learnerStatePath } from "../src/core/paths.js";
 import { runCommandAndRefocus } from "../src/tui/host/flows/commands.js";
 import { refreshHome, runHomeAction, studiedDays } from "../src/tui/host/flows/home.js";
 import { dayKey } from "../src/tui/home.js";
+import { initialSrsState } from "../src/tui/learner-contracts.js";
 import type { TuiSessionInfo } from "../src/tui/session-browser.js";
 import { TUI_COMMANDS } from "../src/tui/view-model.js";
 import { choose, createFlowHarness, type FlowHarness } from "./tui-host-harness.js";
@@ -31,9 +32,14 @@ async function deck(cwd: string): Promise<void> {
 }
 
 describe("days of study", () => {
-  test("are the days something was said or answered; an empty session is not one", () => {
-    const days = studiedDays([saved("talk", 1), saved("opened", 5, { messageCount: 0 })], [{ timestamp: at(3).toISOString() }, { timestamp: "nonsense" }]);
-    expect([...days].sort()).toEqual([at(3), at(2), at(1)].map(dayKey));
+  test("are the days something was said, answered or recalled; an empty session is not one, nor is a card that was never turned", () => {
+    const card = (lastReviewedAt: string | null) => ({ srs: { ...initialSrsState(at(6).toISOString()), lastReviewedAt } });
+    const days = studiedDays(
+      [saved("talk", 1), saved("opened", 5, { messageCount: 0 })],
+      [{ timestamp: at(3).toISOString() }, { timestamp: "nonsense" }],
+      [card(at(4).toISOString()), card(null)],
+    );
+    expect([...days].sort()).toEqual([at(4), at(3), at(2), at(1)].map(dayKey));
   });
 });
 
@@ -66,7 +72,7 @@ describe("the hint line", () => {
   test("drops the home screen's keys when something takes its place, and gets them back with it", async () => {
     harness = await createFlowHarness();
     const { view } = harness.ctx;
-    const summary = { id: "summary", kind: "notice", title: "Keating setup complete", body: "- one thing\n- another" } as const;
+    const summary = { id: "summary", kind: "notice", title: "Session diagnostics", body: "- one thing\n- another" } as const;
     expect(harness.status()).toContain("↑/↓ choose");
     view.appendEntry(summary);
     expect(view.atHome()).toBe(false);
@@ -121,6 +127,8 @@ describe("the home screen's rows", () => {
     await runCommandAndRefocus(harness.ctx, TUI_COMMANDS.find((command) => command.id === "review")!);
     await refreshes;
     expect(await offered()).not.toContain("card due");
+    // The card is enough to make today a day of study.
+    expect(harness.state.studied).toContain(dayKey(new Date()));
     // The whole round came back.
     expect(harness.parts.celebration.playing).toBe(true);
   });

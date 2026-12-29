@@ -11,7 +11,7 @@ const cases: Array<[string, string, string | null]> = [
   ["test/app.test.ts", "test", "typescript"], ["tests/test_basic.py", "test", "python"], ["mux_test.go", "test", "go"],
   ["src/test/java/org/x/OwnerTests.java", "test", "java"], ["src/OwnerControllerTest.java", "test", "java"], ["spec/helpers_spec.rb", "test", "ruby"],
   ["src/__tests__/a.jsx", "test", "javascript"], ["test/fixtures/data.json", "test", "json"], ["src/latest.ts", "source", "typescript"], ["src/contest.py", "source", "python"],
-  ["README.md", "docs", "markdown"], ["LICENSE", "docs", "text"], ["docs/guide.rst", "docs", "restructuredtext"], ["CHANGELOG", "docs", "text"], ["src/history.ts", "source", "typescript"],
+  ["README.md", "docs", "markdown"], ["LICENSE", "docs", "text"], ["docs/guide.rst", "docs", "restructuredtext"], ["CHANGELOG", "docs", "text"], [".github/CODEOWNERS", "docs", "text"], ["src/history.ts", "source", "typescript"],
   ["package.json", "config", "json"], ["tsconfig.json", "config", "json"], [".eslintrc", "config", "json"], [".npmrc", "config", "ini"], ["vite.config.ts", "config", "typescript"],
   ["Makefile", "build", "makefile"], ["Dockerfile", "build", "dockerfile"], [".github/workflows/ci.yml", "build", "yaml"], ["setup.py", "build", "python"],
   ["go.mod", "build", "gomod"], ["requirements-dev.txt", "build", "text"], ["App.csproj", "build", "xml"], ["build.rs", "build", "rust"],

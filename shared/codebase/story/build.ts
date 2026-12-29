@@ -7,15 +7,21 @@ import { STORY_SCHEMA_VERSION, type CodebaseStory, type RepositoryHistory } from
 import type { CodebaseIndex, FileTexts } from "../types.js";
 import { compareText } from "../hash.js";
 import { gather, type Material } from "./changes.js";
+import { readDirection } from "./direction.js";
 import { readChangelogs, readDecisions } from "./documents.js";
 import { boundsOf, findStretches, nameEras } from "./eras.js";
+import { readFoundations } from "./foundations.js";
 import { buildMoments } from "./moments.js";
+import { notesByNumber } from "./notes.js";
 import { buildPulse } from "./pulse.js";
 import { readPurpose } from "./purpose.js";
-import { counted } from "./reasons.js";
+import { findReleases } from "./releases.js";
 import { readRoles } from "./roles.js";
 import { createSources } from "./sources.js";
+import { readTakingPart } from "./taking-part.js";
 import { plainLine } from "./text.js";
+import { readThreads } from "./threads.js";
+import { counted } from "./words.js";
 
 export function buildStory(index: CodebaseIndex, files: FileTexts, history: RepositoryHistory): CodebaseStory {
   const material = gather(index, files, history);
@@ -24,17 +30,22 @@ export function buildStory(index: CodebaseIndex, files: FileTexts, history: Repo
   const changelogs = readChangelogs(files);
   const decisions = readDecisions(files);
 
+  const releases = findReleases(material, changelogs);
+
   const pulse = buildPulse(material);
-  const stretches = findStretches(material, pulse);
-  const { moments, people: inMoments, releases } = buildMoments(material, sources, boundsOf(material, stretches), { changelogs, decisions });
+  const stretches = findStretches(material, pulse, releases);
+  const { moments, people: inMoments } = buildMoments(material, sources, boundsOf(material, stretches), { changelogs, decisions, releases });
   const { eras, people: inEras } = nameEras(material, pulse, stretches, moments, releases);
   const purpose = readPurpose(material, sources);
   const roles = readRoles(material);
+  const direction = readDirection(material, pulse, sources, changelogs);
+  const { takingPart, people: keepers } = readTakingPart(material, sources);
+  const { threads, people: inThreads } = readThreads(material, sources, notesByNumber(changelogs, sources));
 
   /* Everything named so far, each once. */
-  const cited = new Set<string>([...purpose.map(({ source }) => source), ...moments.flatMap((moment) => [...moment.sources, ...moment.turnedDown.map(({ source }) => source), ...(moment.problem ? [moment.problem.source] : []), ...moment.reasons.flatMap(({ quotes }) => quotes.map(({ source }) => source))])]);
+  const cited = new Set<string>([...purpose.map(({ source }) => source), ...direction.wanted, ...direction.planned.map(({ source }) => source), ...(takingPart.decisions ? [takingPart.decisions.source] : []), ...takingPart.firstIssues, ...threads.flatMap(({ changes, reasons }) => [...changes, ...reasons.flatMap(({ quotes }) => quotes.map(({ source }) => source))]), ...moments.flatMap((moment) => [...moment.sources, ...moment.turnedDown.map(({ source }) => source), ...(moment.problem ? [moment.problem.source] : []), ...moment.reasons.flatMap(({ quotes }) => quotes.map(({ source }) => source))])]);
   const kept = sources.pick(cited);
-  const named = new Set([...inMoments, ...inEras, ...roles.active]);
+  const named = new Set([...inMoments, ...inEras, ...roles.active, ...keepers, ...inThreads]);
   const byId = new Map([...people.all].map((one) => [one.id, one]));
   for (const { by } of kept) { const one = by ? byId.get(by) : undefined; if (one) named.add(one); }
 
@@ -44,14 +55,13 @@ export function buildStory(index: CodebaseIndex, files: FileTexts, history: Repo
     readAt: new Date(history.readAt).toISOString(),
     coverage: coverageOf(material),
     purpose,
-    people: [...named].sort((a, b) => a.first - b.first || compareText(a.id, b.id)).map((one) => roles.describe(one)),
+    people: [...named].sort((a, b) => a.first - b.first || compareText(a.id, b.id)).map((one) => roles.describe(one, keepers.has(one))),
     sources: kept,
     eras, moments,
-    threads: [],
-    pulse,
-    direction: { parts: [], wanted: [], planned: [] },
-    foundations: [],
-    takingPart: { guide: null, conduct: null, decisions: null, owners: [], firstIssues: [] },
+    threads,
+    pulse, direction,
+    foundations: readFoundations(index, files),
+    takingPart,
   };
 }
 

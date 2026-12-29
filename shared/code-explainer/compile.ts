@@ -30,15 +30,21 @@ const PLAYER = `(function () {
   "use strict";
   var timeline = gsap.timeline({ paused: true });
   var calm = document.documentElement.getAttribute("data-motion") === "reduced";
+  function easing(ease) {
+    if (typeof ease === "string") return ease;
+    var times = ease[0], pace = gsap.parseEase(ease[1]);
+    return function (at) { return (Math.pow(times, pace(at)) - 1) / (times - 1); };
+  }
   function play(targets, from, to, at, duration, ease) {
-    timeline.fromTo(targets, from, Object.assign({ duration: duration, ease: ease, immediateRender: false, lazy: false }, to), at);
+    timeline.fromTo(targets, from, Object.assign({ duration: duration, ease: easing(ease), immediateRender: false, lazy: false }, to), at);
   }
   function part(values, fades) {
     return Object.fromEntries(Object.entries(values).filter(function (entry) { return (entry[0] === "autoAlpha" || entry[0] === "opacity") === fades; }));
   }
   JSON.parse(document.getElementById("motion").textContent).forEach(function (motion) {
     if (!calm) return play.apply(null, motion);
-    // For someone who asked for less motion, things still fade, but nothing travels: it is already where it was going.
+    // For someone who asked for less motion, things still fade, but nothing travels: it is already where it was going, and a camera stays where it is.
+    if (typeof motion[5] !== "string") return;
     [false, true].forEach(function (fades) {
       var to = part(motion[2], fades);
       if (Object.keys(to).length) play(motion[0], part(motion[1], fades), to, motion[3], fades ? Math.min(motion[4], 0.2) : 0.001, "none");

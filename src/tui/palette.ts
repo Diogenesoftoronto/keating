@@ -17,7 +17,7 @@ import { keatingDesignContract, type DesignThemeName, type TerminalColorMode } f
  * fill:     Keating's green as a filled bar: the one row that has the keyboard.
  * onFill:   words on `fill`.
  */
-export const TUI_COLOR_ROLES = [
+const TUI_COLOR_ROLES = [
   "surface", "raised", "text", "muted", "rule", "border", "accent", "fill", "onFill",
   "focus", "success", "warning", "danger", "info",
 ] as const;

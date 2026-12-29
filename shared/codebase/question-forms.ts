@@ -6,7 +6,7 @@
 import { directoryOf } from "./classify.js";
 import { seededRandom, shuffled } from "./hash.js";
 import { aboutSymbol, sentenceList, tick } from "./modules.js";
-import { closing, fullName, isCallable, isType, isWordCode, parametersOf, sameSymbol, stemOf, type Declared, type Project, type Reference } from "./project.js";
+import { closing, doing, doingIt, fullName, isCallable, isType, isWordCode, parametersOf, sameSymbol, stemOf, type Declared, type Project, type Reference } from "./project.js";
 import type { Citation, CodebaseQuestion, CodebaseQuestionPayload, EntryPoint, IndexedSymbol, QuestionDifficulty, QuestionKind } from "./types.js";
 
 /** A question before it is given an id and a place in the bank. */
@@ -76,7 +76,6 @@ function wordCount(text: string, name: string): number {
 }
 /** Declarations to pick wrong choices from; those further off are no more likely to be mistaken for the right one. */
 const MOST_NEAR = 300;
-const article = (name: string) => /^[AEIOU]/i.test(name) ? "an" : "a";
 const lineRange = (startLine: number, endLine: number) => startLine === endLine ? `line ${startLine}` : `lines ${startLine} to ${endLine}`;
 /** What to say when the learner may choose more than one. */
 const ALL_THAT_FIT = "Choose all that fit.";
@@ -105,11 +104,14 @@ export class Examiner {
   private tests: readonly number[] | undefined;
   /** How many declarations of the project's own code have each full name. */
   private readonly named = new Map<string, number>();
+  /** Names that tests, examples and the like declare. */
+  private readonly outside = new Set<string>();
 
   /** `main` holds the files to ask about: the project's own code. */
   constructor(readonly project: Project, private readonly seed: string, private readonly main: readonly number[]) {
     this.byRank = [...main].sort((a, b) => project.file(b).rank - project.file(a).rank || a - b);
     for (const file of main) for (const symbol of project.file(file).symbols) { const name = this.name({ file, symbol }); this.named.set(name, (this.named.get(name) ?? 0) + 1); }
+    project.index.files.forEach(({ symbols }, file) => { if (!project.isMain(file)) for (const symbol of symbols) this.outside.add(this.name({ file, symbol })); });
   }
 
   random(...parts: readonly string[]): Random { return seededRandom([this.seed, ...parts].join("\n")); }
@@ -124,8 +126,8 @@ export class Examiner {
   }
   /** Its name, with its file when others are called the same. */
   title(on: Declared): string { return this.isOnly(on) ? this.name(on) : `${this.name(on)} in ${this.path(on.file)}`; }
-  /** Whether no other declaration has its full name, so that the name alone says which one is meant. */
-  isOnly(on: Declared): boolean { return (this.named.get(this.name(on)) ?? 1) < 2; }
+  /** Whether no other declaration has its full name, so that the name alone says which one is meant. Every test may have helpers of the same name. */
+  isOnly(on: Declared): boolean { return this.project.isMain(on.file) && (this.named.get(this.name(on)) ?? 1) < 2; }
   /** The same declaration has the same key as long as its file and name stay. */
   key({ file, symbol }: Declared): string { return `${this.project.file(file).path}#${symbol.parent ?? ""}#${symbol.name}`; }
 
@@ -137,7 +139,7 @@ export class Examiner {
   }
 
   /** One line, or a few when a call is spread over them. */
-  private at(file: number, line: number, endLine = line): Citation { return this.project.cite(file, line, Math.min(endLine, line + 11, this.project.lines(file).length)); }
+  at(file: number, line: number, endLine = line): Citation { return this.project.cite(file, line, Math.min(endLine, line + 11, this.project.lines(file).length)); }
   private lineAt(file: number, offset: number): number {
     const { lineStarts } = this.project.analysis(file)!;
     let line = lineStarts.length;
@@ -145,7 +147,7 @@ export class Examiner {
     return line;
   }
 
-  private code({ file, symbol }: Declared): string {
+  code({ file, symbol }: Declared): string {
     const known = this.codes.get(symbol) ?? this.project.code(file, symbol.line, symbol.endLine);
     this.codes.set(symbol, known);
     return known;
@@ -194,8 +196,8 @@ export class Examiner {
     for (const at of [file, ...this.around(file)]) for (const symbol of this.project.symbols(at)) {
       if ((!isCallable(symbol) && !isType(symbol)) || isPlain(symbol) || symbol.name === symbol.parent) continue;
       const one = { file: at, symbol };
-      // Of two with one name neither can be told from the other in a choice, nor `#respond` from `respond`.
-      if (this.isOnly(one) && !(symbol.name[0] === "#" && this.project.symbols(at).some(({ name }) => name === symbol.name.slice(1)))) found.set(this.name(one), one);
+      // Of two with one name neither can be told from the other in a choice, not even when one is in a test, nor `#respond` from `respond`.
+      if (this.isOnly(one) && !this.outside.has(this.name(one)) && !(symbol.name[0] === "#" && this.project.symbols(at).some(({ name }) => name === symbol.name.slice(1)))) found.set(this.name(one), one);
     }
     const near = [...found.values()].slice(0, MOST_NEAR);
     this.nearby.set(file, near);
@@ -203,7 +205,7 @@ export class Examiner {
   }
 
   /** Neighbours that make a wrong choice, the ones hardest to tell apart from the right one first. */
-  private wrong(file: number, random: Random, isWrong: (one: Declared) => boolean, closeness: (one: Declared) => number = () => 0): Declared[] {
+  wrong(file: number, random: Random, isWrong: (one: Declared) => boolean, closeness: (one: Declared) => number = () => 0): Declared[] {
     const { module } = this.project.file(file);
     const found: Declared[] = [];
     // Telling whether a choice is wrong means reading code, so it stops as soon as there are enough.
@@ -214,7 +216,7 @@ export class Examiner {
     return found;
   }
 
-  private wrongFiles(file: number, random: Random, isWrong: (file: number) => boolean, closeness: (file: number) => number = () => 0): number[] {
+  wrongFiles(file: number, random: Random, isWrong: (file: number) => boolean, closeness: (file: number) => number = () => 0): number[] {
     const { module, language } = this.project.file(file);
     return this.around(file).filter(isWrong).map((at, order) => ({ at, score: (this.project.file(at).module === module ? 1.5 : 0) + (this.project.file(at).language === language ? 2 : 0) + closeness(at) + random() * 2.5 - order * 0.02 }))
       .sort((a, b) => b.score - a.score).map(({ at }) => at);
@@ -308,11 +310,12 @@ export class Examiner {
       if (other && !hasWord(other, on.symbol.name) && [job, ...jobs].every((told) => !isAlike(told, other))) jobs.push(other);
     }
     const isGivenAway = shared(named, stems(job)) > Math.max(0, ...jobs.slice(0, 3).map((other) => shared(named, stems(other))));
-    const users = this.usersOf(on).slice(0, 2).map(({ from }) => this.name(from));
+    const callers = this.usersOf(on).slice(0, 2);
+    const users = callers.map(({ from }) => this.name(from));
     return this.one({
       kind: "read", form: "does", about, value: isGivenAway ? 5 : 8, difficulty: isGivenAway ? "easy" : "medium", level: "comprehension", place: this.place(on), citations: [this.head(on)],
       prompt: ofType ? `What is ${this.title(on)} for?` : random() < 0.5 ? `What does ${this.title(on)} do?` : `You come across a call to ${this.title(on)}. What does it do?`,
-      explanation: `The comment ${this.project.file(on.file).language === "python" ? "below" : "above"} line ${on.symbol.line} of ${this.path(on.file)} says so.${users.length ? ` ${sentenceList(users)} ${ofType ? "use" : "call"}${users.length > 1 ? "" : "s"} it.` : ""}`,
+      explanation: `The comment ${this.project.file(on.file).language === "python" ? "below" : "above"} line ${on.symbol.line} of ${this.path(on.file)} says so.${users.length ? ` ${sentenceList(users)} ${callers.every(({ use }) => use.how === "calls") ? "call" : "use"}${users.length > 1 ? "" : "s"} it.` : ""}`,
       hint: `Look at line ${on.symbol.line} of ${this.path(on.file)}.`,
     }, job, jobs, random);
   }
@@ -356,7 +359,7 @@ export class Examiner {
   }
 
   /** Whether a file neither declares a name nor passes it on. */
-  private isElsewhere(file: number, { file: home, symbol: { name } }: Declared): boolean {
+  isElsewhere(file: number, { file: home, symbol: { name } }: Declared): boolean {
     if (file === home || this.project.symbols(file).some((symbol) => symbol.name === name)) return false;
     const facts = this.project.analysis(file)?.facts.imports ?? [];
     return !facts.some(({ reexport, names }) => reexport && (!names.length || names.some((one) => one.name === name || one.name === "*")));
@@ -375,12 +378,11 @@ export class Examiner {
       .filter((file) => this.isElsewhere(file, to));
     const isGivenAway = hint(to.file) > Math.max(0, ...wrong.map(hint));
     const name = to.symbol.parent ? this.name(to) : tick(to.symbol.name);
-    const verb = use.how === "calls" ? `calls ${name}` : use.how === "creates" ? `creates ${article(to.symbol.name)} ${name}` : `uses ${name}`;
     const edge = this.project.file(from.file).imports.find((one) => one.to === to.file && !one.reference && (one.names ?? []).includes(to.symbol.parent ?? to.symbol.name));
     return this.one({
       kind: "read", form: "opened", about, subjects: [this.key(from), this.key(to)], value: isGivenAway ? 4 : 7, difficulty: "easy", level: "application", place: { file: from.file, startLine: line, endLine: line },
       citations: [this.head(to), ...(edge ? [this.at(from.file, edge.line)] : []), this.at(from.file, line)],
-      prompt: `Line ${line} of ${this.path(from.file)} ${verb}. Which file do you open to see ${use.how === "calls" ? "what it does" : "what that is"}?`,
+      prompt: `Line ${line} of ${this.path(from.file)} ${doing(use, name)}. Which file do you open to see ${use.how === "calls" ? "what it does" : "what that is"}?`,
       explanation: `${edge ? `Line ${edge.line} brings it in from there, and line` : "Line"} ${to.symbol.line} of ${this.path(to.file)} declares it.`,
       hint: edge ? `See where the name comes from at the top of ${this.path(from.file)}.` : `Look for the file that declares ${tick(to.symbol.name)}.`,
     }, this.path(to.file), wrong.slice(0, 3).map((file) => this.path(file)), random);
@@ -623,11 +625,11 @@ export class Examiner {
     const { from, use } = users[Math.floor(random() * Math.min(4, users.length))]!;
     const name = this.title(on);
     const wrong = this.wrong(from.file, random, (one) => isCallable(one.symbol) && !sameSymbol(one, on) && !sameSymbol(one, from) && !this.mentions(one, on.symbol.name));
-    const what = use.how === "calls" ? `calls ${name}` : use.how === "creates" ? `creates ${article(on.symbol.name)} ${name}` : `uses ${name}`;
+    const what = doing(use, name);
     const others = users.length - 1;
     return this.one({
       kind: "trace", form: "who", about, subjects: [this.key(on), this.key(from)], value: 7 - Math.min(3, Math.max(0, others - 3) * 0.5), difficulty: "medium", level: "comprehension", place: this.place(on), citations: [this.at(from.file, use.line), this.head(on)],
-      prompt: isCallable(on.symbol) ? random() < 0.5 ? `Which of these functions calls ${name}?` : `Something goes wrong inside ${name}. Which of these functions calls it directly?` : `Which of these functions ${what}?`,
+      prompt: isCallable(on.symbol) && random() < 0.5 ? `Something goes wrong inside ${name}. Which of these functions ${doingIt(use)} directly?` : `Which of these functions ${what}?`,
       explanation: `${this.name(from)} ${what} on line ${use.line} of ${this.path(from.file)}. ${others ? `${others === 1 ? "One more function does" : `${others} more functions do`} the same, but not the others listed here.` : "The others never mention it."}`,
       hint: `${name} is declared in ${this.path(on.file)}.`,
     }, this.name(from), wrong.map((one) => this.name(one)), random);

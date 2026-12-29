@@ -8,16 +8,21 @@ import { arrange, impact, trace, whereIs, whoCalls, type Maker } from "../shared
 import { CourseCode, type Site } from "../shared/codebase/course-code.js";
 import { literalArguments, tryIt } from "../shared/codebase/course-try.js";
 import {
-  arrowKey, buildCourse, courseLessons, courseProblems, givesAway, gradeArrange, gradeImpact, gradeWire, isChecked, lessonOfStop, minutesFor, overlaps, passMark, restsOn, shows, unitActivities, validateCodebaseCourse,
+  arrowKey, buildCourse, courseLessons, courseProblems, givesAway, gradeArrange, gradeImpact, gradeWire, isChecked, lessonOfStop, minutesFor, overlaps, passMark, restsOn, shows, studyTime, unitActivities, validateCodebaseCourse,
   type ArrangeActivity, type CheckedActivity, type CodeActivity, type CodebaseCourse, type CourseUnit, type TraceActivity,
 } from "../shared/codebase/course.js";
 import { seededRandom, shortHash } from "../shared/codebase/hash.js";
+import { buildQuestions } from "../shared/codebase/questions.js";
 import { createMemorySource } from "../shared/codebase/source.js";
+import { buildTour } from "../shared/codebase/tour.js";
 import type { CodebaseIndex, CodebaseTour, QuestionBank, TourStopKind } from "../shared/codebase/types.js";
 import { NOTES } from "./fixtures/codebase/notes-repository.js";
+import { RUNNABLE_NOTES } from "./fixtures/codebase/runnable-notes.js";
 
 const build = (files: Readonly<Record<string, string>>, name = "sample") => buildCodebaseIndex(createMemorySource({ files, name }));
 const kindsOf = (activities: readonly CodeActivity[]) => activities.map((one) => one.kind);
+/** The name a choice shows as code. */
+const named = (label: string) => label.replace(/`/g, "");
 
 /** A repository that hangs together: every file does a little work and hands the rest to files before it. */
 function synthetic(files: number, folders: number, functions: number, seed: string, language: "ts" | "py" = "ts"): Record<string, string> {
@@ -138,7 +143,7 @@ describe("a course for a small project", () => {
     expect(followed.kind).toBe("trace");
     // The name that leads on is nowhere on the screen while it is asked for.
     for (const step of followed.steps) {
-      const right = step.choices.find((choice) => choice.id === step.answer)!.label;
+      const right = named(step.choices.find((choice) => choice.id === step.answer)!.label);
       expect(step.code.text).not.toMatch(new RegExp(`(?<![\\w$])${right}(?![\\w$])`));
       expect(files.get(step.citation.path)!.split("\n")[step.line - 1]).toContain(right);
     }
@@ -150,6 +155,15 @@ describe("a course for a small project", () => {
       expect(lesson.aim).toMatch(/^[A-Z].*\.$/);
       expect(unit.outcome).not.toMatch(/\.$|undefined|null/);
       expect(lesson.title).not.toMatch(/undefined|null/);
+    }
+  });
+
+  test("the lesson about one run begins with following it, whatever other units would like to ask", async () => {
+    const { index, files } = await build(RUNNABLE_NOTES, "jotter");
+    const tour = buildTour(index, files);
+    for (const seed of ["keating", "another", "third"]) {
+      const { units } = buildCourse(index, files, { tour, questions: buildQuestions(index, files, { tour }), seed });
+      expect(kindsOf(units.find((unit) => unit.kind === "path")!.lessons[0]!.activities)[0], seed).toBe("trace");
     }
   });
 
@@ -360,7 +374,7 @@ describe("reading code for a course", () => {
     const sites = index.files.flatMap((file, at) => file.category === "source" ? maker.code.functions(at) : []);
     for (const site of sites) {
       const where = whereIs(maker, site);
-      if (where) expect(where.question.question.choices!.filter(({ label }) => maker.code.symbols(maker.code.file(label)!).some((one) => one.name === site.symbol.name)).map(({ id }) => id)).toEqual([where.question.question.correctAnswer!]);
+      if (where) expect(where.question.question.choices!.filter(({ label }) => maker.code.symbols(maker.code.file(named(label))!).some((one) => one.name === site.symbol.name)).map(({ id }) => id)).toEqual([where.question.question.correctAnswer!]);
       const callers = whoCalls(maker, site, sites.map((one) => one.file));
       if (callers) expect(callers.question.question.choices).toHaveLength(callers.question.question.choices!.length);
     }
@@ -416,7 +430,7 @@ describe("a stored course", () => {
     expect(changed((copy) => { copy.units[0]!.lessons[0]!.activities = []; })).toBe(false);
     expect(changed((copy) => { copy.units[1]!.id = copy.units[0]!.id; })).toBe(false);
     expect(changed((copy) => { find(copy, "trace").steps[0]!.answer = "z"; })).toBe(false);
-    expect(changed((copy) => { const step = find(copy, "trace").steps[0]!; step.code.text += `\n${step.choices.find((choice) => choice.id === step.answer)!.label}()`; })).toBe(false);
+    expect(changed((copy) => { const step = find(copy, "trace").steps[0]!; step.code.text += `\n${named(step.choices.find((choice) => choice.id === step.answer)!.label)}()`; })).toBe(false);
     expect(changed((copy) => { find(copy, "arrange").order.pop(); })).toBe(false);
     expect(changed((copy) => { for (const one of find(copy, "impact").candidates) one.use = null; })).toBe(false);
     expect(changed((copy) => { const one = find(copy, "read"); one.citation.path = "../../etc/passwd"; })).toBe(false);
@@ -450,6 +464,11 @@ test("arrows count once, and drawing them all is not an answer", () => {
   expect(gradeWire(activity, [arrow("b", "c"), arrow("b", "c"), arrow("a", "b")])).toBe(0.5);
   expect(gradeWire(activity, [arrow("b", "c"), arrow("c", "d"), arrow("a", "c"), arrow("d", "a"), arrow("b", "d")])).toBe(0);
   expect(arrowKey(arrow("a", "b"))).toBe("a>b");
+});
+
+test("the length of a course is told in words that anyone can plan with", () => {
+  const taking = (...minutes: number[]) => studyTime(...minutes.map((one) => ({ lessons: [{ minutes: one }] }) as CourseUnit));
+  expect([taking(1), taking(10, 15), taking(60), taking(45, 45), taking(173)]).toEqual(["1 minute", "25 minutes", "about an hour", "about 1 and a half hours", "about 3 hours"]);
 });
 
 test("a longer excerpt takes longer to read", () => {

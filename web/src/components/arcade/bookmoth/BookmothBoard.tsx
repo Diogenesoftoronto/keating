@@ -10,6 +10,7 @@ import { recessPlainText } from "../../../keating/habits/recess-lesson";
 import { playCue } from "../../../keating/sound/cue";
 import { GameText, GapText } from "../ArcadeText";
 import { plainKey, type BoardProps } from "../board";
+import { GameArt } from "../GameArt";
 import { useRules } from "../use-rules";
 import { Moth, type MothPose } from "./Moth";
 import "./bookmoth.css";
@@ -36,11 +37,12 @@ export default function BookmothBoard({ content, seed, level, running, calm, eff
   const slips = useRef(new Map<number, HTMLButtonElement>()), holes = useRef(new Map<number, HTMLSpanElement>()), strips = useRef(new Map<number, HTMLElement>());
   /** The rules keep no clock, so the board counts the play time. */
   const played = useRef(0);
-  const flying = useRef(false);
+  const flying = useRef<Animation | null>(null);
   const [marked, setMarked] = useState<number | null>(null);
   const [over, setOver] = useState<number | null>(null);
   const [settled, setSettled] = useState<readonly Settled[]>([]);
   const [pose, setPose] = useState<MothPose>("flutter");
+  const [used, setUsed] = useState<{ tool: MothTool; count: number }>();
   const [news, setNews] = useState<ReactNode>(null);
 
   const rules = useRules<BookmothState>({ create: () => createBookmoth(content, { seed, level }), paint: (_, ms) => { played.current += ms; }, onEvents, running });
@@ -48,49 +50,60 @@ export default function BookmothBoard({ content, seed, level, running, calm, eff
   const target = state.bites.some(bite => bite.key === marked) ? marked : urgent(state.bites);
   const summary = (quit?: boolean) => bookmothSummary(rules.live.current, played.current, quit);
 
+  // A slip already in the air still belongs to this turn when play resumes.
+  useEffect(() => {
+    const flight = flying.current;
+    if (!flight) return;
+    if (!running) flight.pause();
+    else if (calm) flight.finish();
+    else flight.play();
+  }, [running, calm]);
   useEffect(() => { standing.current = () => summary(true); });
   useEffect(() => { onHud(bookmothHud(state)); }, [state, onHud]);
   useEffect(() => {
-    if (state.phase !== "done") return;
+    if (!running || state.phase !== "done") return;
     const timer = setTimeout(() => onEnd(summary()), END_MS);
     return () => clearTimeout(timer);
-  }, [state.phase]);
+  }, [running, state.phase]);
   // A pose is a moment: the moth goes back to fluttering, except when it is dazed until the next slip.
   useEffect(() => {
-    if (pose === "flutter" || pose === "daze" || state.phase === "done") return;
+    if (!running || pose === "flutter" || pose === "daze" || state.phase === "done") return;
     const timer = setTimeout(() => setPose("flutter"), POSE_MS);
     return () => clearTimeout(timer);
-  }, [pose, state]);
+  }, [running, pose, state.turn]);
   // A mended line leaves by itself. An eaten one stays until the next slip is played, because its words are news.
   useEffect(() => {
-    if (!settled.some(item => !item.eaten)) return;
+    if (!running || !settled.some(item => !item.eaten)) return;
     const timer = setTimeout(() => setSettled(items => items.filter(item => item.eaten)), MENDED_MS);
     return () => clearTimeout(timer);
-  }, [settled]);
+  }, [running, settled]);
 
   function onEvents(now: BookmothState) {
     const gone: Settled[] = [], lines: ReactNode[] = [], words: string[] = [];
     let next: MothPose = "flutter";
     const moth = night.current?.querySelector(".moth-body") ?? null;
+    const landed = now.events.find(event => event.type === "land");
+    const dazed = now.events.some(event => event.type === "daze");
     for (const event of now.events) switch (event.type) {
       case "mend": {
         const strip = strips.current.get(event.bite.key);
         playCue("arcade.bookmoth.correct", { pitch: Math.min(12, Math.max(0, event.combo - 1)) });
-        if (event.sure) playCue("arcade.bookmoth.streak");
-        else if (event.combo >= 3) playCue("arcade.bookmoth.combo", { pitch: Math.min(12, event.combo - 1) });
+        if (!dazed && !landed && now.phase === "play") {
+          if (event.sure) playCue("arcade.bookmoth.streak");
+          else if (event.combo >= 3) playCue("arcade.bookmoth.combo", { pitch: Math.min(12, event.combo - 1) });
+        }
         gone.push({ bite: event.bite, eaten: false });
         next = "recoil";
-        if (moth) effects.burst(moth, "dust", 12 + event.dust * 6);
+        if (moth) effects.burst(moth, "dust", 8 + event.dust * 4 + Math.min(6, event.combo) * 3);
         if (strip) effects.pop(strip, `+${event.points}`);
         lines.push(<span key="mend">Mended. The moth drops <b>{event.dust} dust</b>{event.sure ? ", twice as much because you were sure" : ""}.</span>);
         words.push(`Mended: ${recessPlainText(event.slip.text)}. The moth drops ${event.dust} dust, ${now.dust} left.`);
         break;
       }
       case "chew": {
-        playCue("arcade.bookmoth.wrong", { intensity: 0.7 });
-        const hole = holes.current.get(event.bite), eaten = now.events.some(other => other.type === "land" && other.bite.key === event.bite);
-        if (hole) effects.burst(hole, "scrap", 14);
-        effects.shake(event.sure ? 5 : 3);
+        if (!landed) playCue("arcade.bookmoth.wrong", { intensity: 0.7 });
+        const eaten = now.events.some(other => other.type === "land" && other.bite.key === event.bite);
+        next = "swoop";
         // When the turn it cost was the last one, what comes next says so.
         const cost = [!eaten && "That hole is a turn nearer.", event.sure && "Being sure cost a page."].filter(Boolean).join(" ");
         lines.push(<span key="chew">Not <em><GameText text={event.slip.text} format={event.slip.format} /></em>. {cost}</span>);
@@ -98,10 +111,10 @@ export default function BookmothBoard({ content, seed, level, running, calm, eff
         break;
       }
       case "land": {
-        playCue("arcade.bookmoth.wrong");
-        effects.shake(5);
-        const strip = strips.current.get(event.bite.key);
-        if (strip) effects.burst(strip, "scrap", 20);
+        if (event === landed) {
+          playCue("arcade.bookmoth.land");
+          if (moth) effects.burst(moth, "scrap", 14);
+        }
         gone.push({ bite: event.bite, eaten: true });
         next = "swoop";
         lines.push(<span key={`land-${event.bite.key}`}>It ate <em><GameText text={event.bite.card.answer} format={event.bite.card.format} /></em> and {plural(event.bite.size, "page")} with it.</span>);
@@ -109,18 +122,19 @@ export default function BookmothBoard({ content, seed, level, running, calm, eff
         break;
       }
       case "daze":
-        playCue("arcade.bookmoth.streak");
+        playCue("arcade.bookmoth.daze", { pitch: Math.min(12, now.combo - 1) });
         next = "daze";
         lines.push(<span key="daze">Three in a row: it is dazed and misses its turn.</span>);
         words.push("Three in a row. The moth is dazed and misses its turn.");
         break;
       case "mood":
-        playCue("arcade.bookmoth.warning", { intensity: 0.6 });
+        if (!now.events.some(other => other.type === "warning")) playCue("arcade.bookmoth.warning", { intensity: 0.6 });
         lines.push(<span key="mood">It is {MOODS[event.mood].toLowerCase()} now, and bites faster.</span>);
         words.push(`It is ${MOODS[event.mood].toLowerCase()} now.`);
         break;
       case "tool": {
-        playCue("arcade.bookmoth.select");
+        playCue(`arcade.bookmoth.${event.tool}`);
+        setUsed(last => ({ tool: event.tool, count: (last?.count ?? 0) + 1 }));
         const tool = TOOLS.find(item => item.id === event.tool)!;
         lines.push(<span key="tool">{event.tool === "lamp" ? `The lamp burns ${plural(event.slips.length, "slip")} that fitted nowhere.` : event.tool === "smoke" ? "Smoke: every bite lands a turn later." : "Taped: two pages back."}</span>);
         words.push(`${tool.name} ${tool.does}.`);
@@ -162,7 +176,7 @@ export default function BookmothBoard({ content, seed, level, running, calm, eff
     const slip = slips.current.get(slipKey), hole = holes.current.get(biteKey);
     const place = document.activeElement === slip ? before.hand.findIndex(item => item.key === slipKey) : -1;
     const land = () => {
-      flying.current = false;
+      flying.current = null;
       act(now => mothPlay(now, slipKey, biteKey));
       // The slip that had the focus is gone; the one now in its place takes it.
       if (place >= 0) requestAnimationFrame(() => {
@@ -172,7 +186,7 @@ export default function BookmothBoard({ content, seed, level, running, calm, eff
       });
     };
     if (calm || !slip?.animate || !hole) { land(); return; }
-    flying.current = true;
+    setPose("flutter");
     playCue("arcade.bookmoth.move");
     // Measured from where the slip belongs in the hand, wherever a drag has taken it.
     const start = getComputedStyle(slip).transform;
@@ -181,10 +195,12 @@ export default function BookmothBoard({ content, seed, level, running, calm, eff
     slip.style.transform = "";
     const flight = slip.animate([
       { transform: start },
+      { transform: `${start === "none" ? "" : start} scale(.94)`, offset: .4 },
       { transform: `translate(${to.left + to.width / 2 - from.left - from.width / 2}px, ${to.top + to.height / 2 - from.top - from.height / 2}px) rotate(0deg) scale(.86)` },
-    ], { duration: FLY_MS, easing: "cubic-bezier(.3,.6,.2,1)" });
+    ], { duration: FLY_MS });
+    flying.current = flight;
     flight.onfinish = land;
-    flight.oncancel = () => { flying.current = false; };
+    flight.oncancel = () => { flying.current = null; };
   }
 
   // ── dragging a slip onto a hole does what tapping it does ──
@@ -247,9 +263,10 @@ export default function BookmothBoard({ content, seed, level, running, calm, eff
   const done = state.phase === "done";
   // A line keeps its place in the column while it is being mended or eaten.
   const page = [...settled, ...state.bites.map(bite => ({ bite, eaten: null }))].sort((a, b) => a.bite.key - b.bite.key);
-  return <div className="bm" data-sure={state.sure || undefined}>
+  return <div className="bm" data-sure={state.sure || undefined} data-calm={calm || undefined}>
     <div ref={night} className="bm-night">
-      <Moth mood={state.mood} pose={pose} words={state.eaten.map(recessPlainText)} />
+      <Moth mood={state.mood} pose={pose} words={state.eaten.map(recessPlainText)}
+        combo={state.combo} shed={state.maxDust - state.dust} tool={used} />
       <p className="bm-news">{news ?? <span>It has eaten the words out of your lesson. Put them back.</span>}</p>
       <div className="bm-dust">
         <span>{done && state.won ? "Gone" : MOODS[state.mood]}</span>
@@ -293,7 +310,11 @@ export default function BookmothBoard({ content, seed, level, running, calm, eff
           <small>A spark for each mend</small>
         </span>
         {TOOLS.map(tool => <button key={tool.id} type="button" className="bm-tool" aria-disabled={!toolReady(state, tool.id) || undefined} onClick={() => use(tool.id)}>
-          <kbd>{tool.key}</kbd><KeatingGlyph name={tool.glyph} size={16} /><b>{tool.name}</b>
+          <kbd>{tool.key}</kbd>
+          <span className="bm-prop" aria-hidden="true">
+            <GameArt src={`/games/bookmoth/${tool.id}-1.webp`} /><KeatingGlyph name={tool.glyph} size={16} />
+          </span>
+          <b>{tool.name}</b>
           <span className="bm-price" aria-hidden="true">{Array.from({ length: TOOL_COST[tool.id] }, (_, index) => <i key={index} />)}</span>
           <small>{tool.does}<span className="arc-sr">, costs {plural(TOOL_COST[tool.id], "spark")}</span></small>
         </button>)}

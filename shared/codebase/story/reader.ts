@@ -1,0 +1,19 @@
+/** Which reader can tell the past of a repository. */
+import type { LocatedRepo } from "../forge.js";
+import { createGitHubHistoryReader, type GitHubHistoryOptions } from "./github.js";
+import type { HistoryReader } from "./history.js";
+import { createRadicleHistoryReader } from "./radicle.js";
+import { createTangledHistoryReader } from "./tangled.js";
+
+/**
+ * Reads the past of a repository up to its indexed commit, from the forge it is
+ * on. `host` is a Radicle seed to ask first. Null for a repository that is on no
+ * forge, whose past nobody can be asked for.
+ */
+export function createHistoryReader({ kind, owner, name, id, host, sha }: Pick<LocatedRepo, "kind" | "owner" | "name" | "id" | "host" | "sha">, { token, ...options }: GitHubHistoryOptions = {}): HistoryReader | null {
+  if (kind === "github" && owner !== null) return createGitHubHistoryReader({ owner, repo: name, sha }, { ...options, ...(token ? { token } : {}) });
+  // The token is GitHub's and goes nowhere else.
+  if (kind === "tangled" && id !== undefined) return createTangledHistoryReader({ id, name: owner === null ? name : `${owner}/${name}`, sha }, options);
+  if (kind === "radicle" && id !== undefined) return createRadicleHistoryReader({ id, sha, ...(host ? { host } : {}) }, options);
+  return null;
+}

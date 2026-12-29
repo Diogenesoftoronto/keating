@@ -19,12 +19,16 @@ Keating uses storage by data lifetime and authority, not by whichever browser AP
 3. Provider keys are keyed by provider identity and reused by its models. A model never owns a duplicate credential.
 4. Model discovery is advisory. Failure of `/models` cannot invalidate or prevent saving a provider.
 5. Every persisted aggregate carries a schema version or lives in a database with an explicit migration version.
+6. A change to a learning record is applied to the row as it is saved now, inside one transaction. Writing back a copy read earlier would undo what another tab changed since.
+7. A learning record counts as saved when its transaction has completed, not when the request has succeeded. The browser can still refuse the commit, for example when storage is full.
 
 ## Versioning and upgrades
 
 The app-record database is `keating` version 2. Its IndexedDB backend declaratively reconciles missing stores and indices during upgrades, closes on `versionchange`, and reports upgrades blocked by an older tab.
 
-The learning-record database is `keating-db` version 7. It writes upgrade metadata to `_meta`, closes stale connections on `versionchange`, and normalizes the learner aggregate to schema version 2. Record normalization is intentionally separate from database layout migration: adding a field does not require destructive store recreation.
+The learning-record database is `keating-db` version 10. It writes upgrade metadata to `_meta`, closes stale connections on `versionchange`, and normalizes the learner aggregate to schema version 3. Record normalization is intentionally separate from database layout migration: adding a field does not require destructive store recreation.
+
+Two parts of the learner's record have their own database: `keating-memory-bank-v1` holds the judged memories of each account, and `keating-teaching-evolution` holds teaching experiments and revisions. [Memory and evolution](memory-and-evolution.md#what-is-remembered) lists what each store is for on every client.
 
 Portable data formats keep their own schema versions because their compatibility boundary is independent of either browser database.
 

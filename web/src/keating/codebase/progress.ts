@@ -15,7 +15,6 @@ export interface CodebaseProgress {
 	studiedAt: number;
 	/** Commit the learner last studied. */
 	sha: string;
-	lastStop?: string;
 	/** Stops read, by id, with when. */
 	stops: Record<string, number>;
 	questions: Record<string, QuestionProgress>;
@@ -23,6 +22,8 @@ export interface CodebaseProgress {
 	changed: string[];
 	/** What they did in the course. Absent until they begin it. */
 	course?: CourseRecord;
+	/** Films watched to their end, by id, with when. It says what they have seen, and nothing about what they can do. */
+	films?: Record<string, number>;
 }
 
 export interface QuestionProgress {
@@ -42,16 +43,16 @@ export function emptyProgress(key: string, sha: string, now: number): CodebasePr
 	return { key, sha, startedAt: now, studiedAt: now, stops: {}, questions: {}, changed: [] };
 }
 
-export function withStopOpened(progress: CodebaseProgress, stopId: string, now: number): CodebaseProgress {
-	return progress.lastStop === stopId ? progress : { ...progress, lastStop: stopId, studiedAt: now };
-}
-
 export function withStopRead(progress: CodebaseProgress, stopId: string, now: number): CodebaseProgress {
 	return { ...progress, studiedAt: now, stops: { ...progress.stops, [stopId]: now }, changed: progress.changed.filter((id) => id !== stopId) };
 }
 
+export function withFilmWatched(progress: CodebaseProgress, id: string, now: number): CodebaseProgress {
+	return { ...progress, studiedAt: now, films: { ...progress.films, [id]: now } };
+}
+
 /** Records an answer and schedules the question again. `credit` is 0 to 1; only full credit without help counts as right. */
-export function withAnswer(progress: CodebaseProgress, question: CodebaseQuestion, credit: number, now: number, helped = false): CodebaseProgress {
+export function withAnswer(progress: CodebaseProgress, question: Omit<CodebaseQuestion, "question">, credit: number, now: number, helped = false): CodebaseProgress {
 	const before = progress.questions[question.id];
 	const right = credit >= 1 && !helped;
 	// A hard question answered cold can wait longer than an easy one. One answered with help comes back sooner.
@@ -140,27 +141,4 @@ export function moduleProgress(index: CodebaseIndex, tour: CodebaseTour, bank: Q
 	}
 	for (const entry of result.values()) entry.state = stateOf(entry);
 	return result;
-}
-
-export interface CodebaseSummary {
-	stops: number;
-	stopsRead: number;
-	answered: number;
-	right: number;
-	due: number;
-	/** The stop to open next: where the learner stopped, else the first unread one. */
-	nextStop: string | undefined;
-}
-
-export function summarise(tour: CodebaseTour, bank: QuestionBank, progress: CodebaseProgress | undefined, now: number): CodebaseSummary {
-	const unread = tour.stops.filter((stop) => !progress?.stops[stop.id]);
-	const records = progress ? bank.questions.map((question) => progress.questions[question.id]).filter((record) => record !== undefined) : [];
-	return {
-		stops: tour.stops.length,
-		stopsRead: tour.stops.length - unread.length,
-		answered: records.length,
-		right: records.filter((record) => record.right).length,
-		due: records.filter((record) => isDue(record, now)).length,
-		nextStop: unread.find((stop) => stop.id === progress?.lastStop)?.id ?? unread[0]?.id ?? tour.stops[0]?.id,
-	};
 }

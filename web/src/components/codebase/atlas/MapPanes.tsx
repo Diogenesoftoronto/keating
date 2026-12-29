@@ -8,7 +8,7 @@ import type { ModuleState } from "../../../keating/codebase/progress";
 import { answerCue } from "../../../keating/sound/cue-ids";
 import { playCue } from "../../../keating/sound/cue";
 import { CodeSpans } from "../../lesson/CodeSpans";
-import { useDesk } from "../desk";
+import { useDesk, useSight } from "../desk";
 import { plural } from "../labels";
 import { Panes } from "../Panes";
 import { usePlayhead } from "../use-playhead";
@@ -77,12 +77,19 @@ export function MapPanes({ at = "", file, hideMargin }: MapPanesProps) {
 	const show = (next: MapMode) => { if (next !== "blank") setShown(next); head.set(undefined); change({ links: undefined, blank: next === "blank", chosen: {}, graded: false }); };
 	const chooseLine = (line: PlacedLine) => change({ links: [line.down, line.up].filter((link) => link !== undefined) });
 
+	const picked = here.links?.[0];
+	useSight(
+		blank ? here.graded ? `They put the names back on the map from memory and got ${right} of ${quiz!.names.length} right.` : "The names are off the map and they are putting them back from memory. Help them think, but name no part of it."
+			: heat ? `The map shows what was being changed in ${heat.when}.` : mode === "route" && "The map shows the places the course reads.",
+		mode === "links" && picked && `They picked an arrow: ${map.atlas.nodes.get(picked.from)!.name} uses ${map.atlas.nodes.get(picked.to)!.name}.`,
+	);
+
 	const stopsHere = new Set(stations.map((station) => station.number)).size;
 	const busy = heat && busiestOn(heat.heat, plate, step);
 	const caption = busy ? head.playing ? "The darker a part, the more it was edited. An edit is one file changed by one commit."
 		: !busy.busiest.length ? `Nothing here was edited in ${heat!.when}.`
 			: `Of ${plural(busy.all, "edit")} in ${heat!.when}, ${new Intl.ListFormat(undefined, { type: "conjunction" }).format(busy.busiest.slice(0, 3).map(({ name, edits }) => `${edits.toLocaleString()} were in \`${name}\``))}.`
-		: mode === "route" ? (stopsHere ? `The tour makes ${plural(stopsHere, "stop")} here. The ones you have read are filled in.` : "The tour does not come through here.")
+		: mode === "route" ? (stopsHere ? `The course reads ${plural(stopsHere, "place")} here. The ones you have read are filled in.` : "The course does not come through here.")
 		: mode === "blank" ? "Each part keeps its clue, its size and its arrows. The names are yours to put back."
 			: plateCaption(plate) || node.purpose;
 	const nothingYet = id === "" && mode === "links" && states.get("")!.state === "untouched";
@@ -95,7 +102,7 @@ export function MapPanes({ at = "", file, hideMargin }: MapPanesProps) {
 	const main = <section className="ca" aria-label="Map of the repository">
 		{!file && <header className="ca-head">
 			{trail}
-			<Segmented label="What the map shows" size="sm" value={mode} onChange={show} options={[{ value: "links", label: "What uses what" }, ...(record ? [{ value: "heat" as const, label: "What is changing" }] : []), ...(tour.stops.length ? [{ value: "route" as const, label: "Tour route" }] : []), ...(quiz ? [{ value: "blank" as const, label: "Name the parts" }] : [])]} />
+			<Segmented label="What the map shows" size="sm" value={mode} onChange={show} options={[{ value: "links", label: "What uses what" }, ...(record ? [{ value: "heat" as const, label: "What is changing" }] : []), ...(tour.stops.length ? [{ value: "route" as const, label: "The course" }] : []), ...(quiz ? [{ value: "blank" as const, label: "Name the parts" }] : [])]} />
 			<p className="ca-caption"><CodeSpans text={caption} /></p>
 		</header>}
 		<MapStage map={map} id={id} reader={file?.reader(trail)} states={states} mode={mode} stations={stations} read={read} blank={blank} heat={heat} start={nothingYet ? plate.doors.find((door) => plate.rows.flat().some((box) => box.id === door.box))?.box : undefined} narrow={narrow}

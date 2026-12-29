@@ -123,6 +123,11 @@ export class KeatingPtyRpcClient {
 
     const child = await (this.options.spawnTransport ?? createRelayTransport)(this.options);
     this.process = child;
+    // Told to stop while the process was still being made, when there was nothing to stop.
+    if (this.stopping) {
+      await this.stop();
+      throw new Error("Pi RPC client stopped.");
+    }
     this.dataSubscription = child.onData((data) => {
       this.readBuffer += data;
       let newline = this.readBuffer.indexOf("\n");
@@ -162,9 +167,9 @@ export class KeatingPtyRpcClient {
   }
 
   async stop(): Promise<void> {
+    this.stopping = true;
     const child = this.process;
     if (!child) return;
-    this.stopping = true;
     await new Promise<void>((resolve) => {
       let settled = false;
       let timeout: ReturnType<typeof setTimeout> | undefined;

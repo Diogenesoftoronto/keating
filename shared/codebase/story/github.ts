@@ -3,7 +3,8 @@
  * it. Such a visitor may ask sixty questions an hour, and opening the
  * repository has used a few, so a whole story takes at most ten of them, and
  * three searches, which have a limit of their own. What could not be read is
- * said in `gaps`, and nothing is asked twice.
+ * said in `gaps`. Nothing is asked twice, except once for the count of a
+ * repository's commits when GitHub was still working on it.
  */
 import { createGitHubAsk, gitHubCommit, gitHubDiscussion, notUnderstood, type GitHubAskOptions, type GitHubReply } from "../github-history.js";
 import { isObject, isoTime, textOf } from "../http.js";
@@ -12,17 +13,22 @@ import { commitId } from "../servers.js";
 import { RepoSourceError } from "../source.js";
 import type { HistoryActivity, HistoryCommit, HistoryDiscussion, HistoryRelease, RepositoryHistory } from "../story-types.js";
 import { isBot } from "./accounts.js";
-import { markMerges, type HistoryReader } from "./history.js";
+import { markMerges, mostTelling, type HistoryReader } from "./history.js";
 import { readPatches } from "./patch.js";
 import { MAX_READ, plainLine, webAddress } from "./text.js";
 
 const PAGE = 100;
+/** Questions a whole story takes at most, besides its searches. */
+const COST = 10;
 /** A history of up to this many pages is read whole. */
 const WHOLE_PAGES = 3;
 /** GitHub's count of who committed when lists every week of a hundred people, also the empty ones. */
 const MAX_ACTIVITY_BYTES = 40 * 1024 * 1024;
-/** The discussions whose replies are read, one question each. */
+/** The discussions whose replies are read, one question each, and how many replies one needs: two or three people settle little. */
 const DISCUSSED = 2;
+const LEAST_REPLIES = 6;
+/** What GitHub's count is asked for, as a gap names it. */
+const SPREAD = "how the work was spread over the years";
 
 export interface GitHubHistoryTarget {
   owner: string;
@@ -51,6 +57,7 @@ export function createGitHubHistoryReader({ owner, repo, sha = null }: GitHubHis
       return [kept];
     });
   };
+  const spread = (signal?: AbortSignal) => ask(`${repository}/stats/contributors`, signal, { limit: MAX_ACTIVITY_BYTES }).then(activityIn);
   const search = async (words: string, order: string, signal?: AbortSignal) => {
     const reply = await ask(`search/issues?q=${encodeURIComponent(`repo:${owner}/${repo} ${words}`)}&${order}`, signal);
     return isObject(reply?.value) && Array.isArray(reply.value.items) ? reply.value.items.flatMap((item) => gitHubDiscussion(item) ?? []) : [];
@@ -58,6 +65,14 @@ export function createGitHubHistoryReader({ owner, repo, sha = null }: GitHubHis
 
   return {
     name: "GitHub",
+    cost: COST,
+    async allowance(signal) {
+      const reply = await ask("rate_limit", signal);
+      const { core } = isObject(reply?.value) && isObject(reply.value.resources) ? reply.value.resources : {};
+      if (!isObject(core)) return null;
+      const [left, most, resetAt] = [Number(core.remaining), Number(core.limit), Number(core.reset) * 1000];
+      return [left, most, resetAt].every(Number.isSafeInteger) ? { left, most, resetAt } : null;
+    },
     async read(signal) {
       const first = await ask(`${repository}/commits?per_page=${PAGE}${at}`, signal);
       if (!first) throw new RepoSourceError({ code: "not_found", what: sha ? "ref" : "repository" }, sha ? `${owner}/${repo} has no commit ${sha.slice(0, 7)} that GitHub still lists.` : `GitHub has no public repository ${owner}/${repo}.`);
@@ -77,7 +92,7 @@ export function createGitHubHistoryReader({ owner, repo, sha = null }: GitHubHis
       const isWhole = pages <= WHOLE_PAGES;
 
       const oldest = commits.at(-1);
-      const [more, last, releases, discussed, wanted, merged, firstIssues, activity] = await Promise.all([
+      const [more, last, releases, discussed, wanted, merged, firstIssues, counted] = await Promise.all([
         isWhole ? attempt("the older commits", Promise.all(Array.from({ length: pages - 1 }, (_, position) => page(position + 2))), null) : [],
         isWhole ? [] : attempt("the first commits", page(pages), []),
         attempt("the releases", ask(`${repository}/releases?per_page=50`, signal).then(releasesIn), []),
@@ -85,7 +100,7 @@ export function createGitHubHistoryReader({ owner, repo, sha = null }: GitHubHis
         attempt("the most wanted issues", search("is:issue is:open", "sort=reactions-%2B1&order=desc&per_page=30", signal), []),
         attempt("the merged pull requests", search(`is:pr is:merged${isWhole || !oldest ? "" : ` merged:>=${oldest.date.slice(0, 10)}`}`, `sort=${isWhole ? "comments" : "updated"}&order=desc&per_page=${PAGE}`, signal), []),
         attempt("the issues to begin with", search("is:issue is:open label:\"good first issue\",\"good-first-issue\",\"help wanted\",\"first-timers-only\"", "sort=created&order=desc&per_page=12", signal), []),
-        isWhole ? null : attempt("how the work was spread over the years", ask(`${repository}/stats/contributors`, signal, { limit: MAX_ACTIVITY_BYTES }).then(activityIn), null),
+        isWhole ? [] : attempt(SPREAD, spread(signal), []),
       ]);
       const complete = isWhole && more !== null;
       if (more) for (const commit of more.flat()) commits.push(commit);
@@ -94,13 +109,15 @@ export function createGitHubHistoryReader({ owner, repo, sha = null }: GitHubHis
       const root = complete ? commits.filter((commit) => commit.parents === 0).at(-1) : undefined;
       const discussions = [...new Map([...merged, ...wanted, ...firstIssues, ...discussed].map((one) => [String(one.number), one])).values()];
       const [base, head] = [commits.at(-1)?.sha, commits[0]?.sha];
-      const talked = mostTelling(discussions).slice(0, DISCUSSED);
+      const talked = mostTelling(discussions, LEAST_REPLIES).slice(0, DISCUSSED);
       const [files, , ...replies] = await Promise.all([
         base && head && base !== head ? attempt("which files the commits changed", ask(`${repository}/compare/${base}...${head}`, signal, { patch: true }).then((reply) => typeof reply?.value === "string" ? readPatches(reply.value) : null), null) : null,
         // A comparison leaves out what it starts from, and the first commit is where everything began.
         root ? attempt("what the first commit held", ask(`${repository}/commits/${root.sha}`, signal).then((reply) => { root.files = filesIn(reply?.value); }), undefined) : undefined,
         ...talked.map((one) => attempt("what was said about the most discussed changes", ask(`${repository}/issues/${one.number}/comments?per_page=60`, signal).then(repliesIn), [])),
       ]);
+      // By now GitHub has often finished counting.
+      const activity = counted ?? await attempt(SPREAD, spread(signal), []);
       talked.forEach((one, position) => { if (replies[position]!.length) one.replies = replies[position]!; });
       if (files) for (const commit of commits) { const changed = files.get(commit.sha); if (changed && commit.parents < 2) commit.files = changed; }
 
@@ -109,7 +126,7 @@ export function createGitHubHistoryReader({ owner, repo, sha = null }: GitHubHis
       return {
         commits, complete, discussions, releases, sessions: [], readAt: new Date(now()).toISOString(), accounts: "https://github.com/",
         ...(beginnings ? { beginnings } : {}), ...(activity?.length ? { activity } : {}),
-        gaps: gapsOf({ latest: commits.length, first: last.length, total: isWhole ? commits.length : (pages - 1) * PAGE + last.length, complete, hasFiles: files !== null || commits.length < 2, hasActivity: Boolean(activity?.length), discussions: discussions.length, missed }),
+        gaps: gapsOf({ latest: commits.length, first: last.length, total: isWhole ? commits.length : (pages - 1) * PAGE + last.length, complete, hasFiles: files !== null || commits.length < 2, activity: activity === null ? "late" : activity.length ? "read" : "missed", discussions: discussions.length, missed }),
       };
     },
     async readPath(path, signal) {
@@ -121,12 +138,27 @@ export function createGitHubHistoryReader({ owner, repo, sha = null }: GitHubHis
   };
 }
 
-function gapsOf({ latest, first, total, complete, hasFiles, hasActivity, discussions, missed }: { latest: number; first: number; total: number; complete: boolean; hasFiles: boolean; hasActivity: boolean; discussions: number; missed: ReadonlyArray<{ what: string; isLimit: boolean }> }): string[] {
+interface Reach {
+  latest: number;
+  first: number;
+  total: number;
+  complete: boolean;
+  hasFiles: boolean;
+  /** How the work was spread over the years between: known, not yet counted, or not answered. */
+  activity: "read" | "late" | "missed";
+  discussions: number;
+  missed: ReadonlyArray<{ what: string; isLimit: boolean }>;
+}
+
+function gapsOf({ latest, first, total, complete, hasFiles, activity, discussions, missed }: Reach): string[] {
   const number = (count: number) => count.toLocaleString("en-GB");
   const gaps: string[] = [];
   if (!complete) {
-    gaps.push(first ? `Only the latest ${number(latest)} and the first ${number(first)} of ${number(total)} commits were read. What came between is told from releases, discussions and the changelog.` : `Only the latest ${number(latest)} ${total > latest ? `of ${number(total)} ` : ""}commits were read, so the beginnings are missing.`);
-    if (hasActivity) gaps.push("How much was done in the years between is GitHub's own count. It leaves out merges, and everyone but the hundred accounts with the most commits.");
+    // Only the last page says how many commits it holds.
+    const all = total > latest ? ` of ${first ? "" : "more than "}${number(total)}` : "";
+    if (activity !== "read") gaps.push(`Only the latest ${number(latest)}${all} commits were read, so the beginnings are missing.`);
+    else gaps.push(`Only the latest ${number(latest)}${first ? ` and the first ${number(first)}` : ""}${all} commits were read. What came ${first ? "between" : "before"} is told from releases, discussions and the changelog.`, `How much was done in the years ${first ? "between" : "before"} is GitHub's own count. It leaves out merges, and everyone but the hundred accounts with the most commits.`);
+    if (activity === "late") gaps.push("GitHub was still counting how the work was spread over the years. It is usually ready a minute later.");
   }
   if (!hasFiles) gaps.push("Which files the commits changed was not read, so the story cannot say where in the code the work went.");
   if (discussions >= 60) gaps.push("Of the issues and pull requests, only the most discussed, the most wanted and the latest were read.");
@@ -135,12 +167,6 @@ function gapsOf({ latest, first, total, complete, hasFiles, hasActivity, discuss
   if (limited.length) gaps.push(`GitHub's limit for this hour was used up before it could be asked for ${list(limited)}.`);
   if (failed.length) gaps.push(`GitHub did not answer when it was asked for ${list(failed)}.`);
   return gaps;
-}
-
-/** Discussions that settled something: finished, talked over by more than two or three people, and not so long that no page of replies could show it. */
-function mostTelling(discussions: readonly HistoryDiscussion[]): HistoryDiscussion[] {
-  const worth = ({ kind, state, comments, support, body }: HistoryDiscussion) => (state === "merged" ? 3 : kind === "issue" && state === "closed" ? 1.5 : 0) * Math.log2(1 + Math.min(comments, 80)) + Math.log2(1 + support) + Math.min(1.5, body.length / 800);
-  return discussions.filter(({ state, comments }) => state !== "open" && comments >= 6).sort((a, b) => worth(b) - worth(a) || Number(a.number) - Number(b.number));
 }
 
 function releasesIn(reply: GitHubReply | null): HistoryRelease[] {
@@ -161,21 +187,21 @@ function repliesIn(reply: GitHubReply | null): NonNullable<HistoryDiscussion["re
   });
 }
 
-/** Who committed in which weeks. GitHub works this out when it is first asked, and until it has, it answers with nothing. */
+/** Who committed in which weeks. Null while GitHub is still working that out, which it begins to do when it is first asked. */
 function activityIn(reply: GitHubReply | null): HistoryActivity[] | null {
-  if (!Array.isArray(reply?.value)) throw new RepoSourceError({ code: "network", status: 202 }, "GitHub is still counting.");
-  const found = reply.value.flatMap((value): HistoryActivity[] => {
+  if (!reply) return [];
+  if (!Array.isArray(reply.value)) return null;
+  return reply.value.flatMap((value): HistoryActivity[] => {
     const login = isObject(value) && isObject(value.author) ? textOf(value.author.login) : null;
     if (!isObject(value) || !login || !Array.isArray(value.weeks)) return [];
     const weeks = value.weeks.flatMap((week): HistoryActivity["weeks"] => isObject(week) && Number(week.c) > 0 && Number.isSafeInteger(week.w) && (week.w as number) > 0 && (week.w as number) < 1e11 ? [[new Date((week.w as number) * 1000).toISOString().slice(0, 10), Number(week.c)]] : []);
     return weeks.length ? [{ handle: login, weeks: weeks.sort((a, b) => a[0] < b[0] ? -1 : 1) }] : [];
   });
-  return found.length ? found : null;
 }
 
 function filesIn(value: unknown): NonNullable<HistoryCommit["files"]> {
   return (isObject(value) && Array.isArray(value.files) ? value.files : []).flatMap((file) => {
     const path = isObject(file) ? textOf(file.filename) : null;
-    return isObject(file) && path ? [{ path, additions: Number(file.additions) || 0, deletions: Number(file.deletions) || 0 }] : [];
+    return isObject(file) && path ? [{ path, additions: Number(file.additions) || 0, deletions: Number(file.deletions) || 0, ...(file.status === "added" ? { isNew: true as const } : {}) }] : [];
   });
 }

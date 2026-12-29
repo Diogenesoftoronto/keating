@@ -1,7 +1,9 @@
 /** Turns a commit that really happened into something to predict: which files would it touch, and why? */
-import type { CourseChange } from "./course-types.js";
+import { listed } from "./course-activities.js";
+import { pickCredit } from "./course-check.js";
+import type { CodebaseCourse, CourseChange } from "./course-types.js";
 import { shortHash } from "./hash.js";
-import type { RepoChange } from "./source.js";
+import type { RepoChange, RepoCommit, RepoDiffFile } from "./source.js";
 import type { CodebaseIndex, IndexedFile } from "./types.js";
 
 /** Commits that say little about how the code works, told by their subject line. */
@@ -10,18 +12,29 @@ const ROUTINE = /^(?:merge\b|bump\b|release\b|revert\b|prepare\b|publish\b|v?\d+
 /** Whether a commit is worth a learner's guess: its subject says what it is about, and it is not housekeeping. */
 export const worthPredicting = (subject: string): boolean => !ROUTINE.test(subject.trim()) && subject.trim().split(/\s+/).length >= 3;
 
+/** What a file is for, to reason from: its opening comment, or the names it defines that are used most. */
+function aboutFile({ summary, symbols }: IndexedFile): string {
+  if (summary && summary.length >= 12 && !/^[:@\\]/.test(summary)) return /[.!?…]$/.test(summary) ? summary : `${summary}.`;
+  const names = symbols.filter((symbol) => !symbol.parent && symbol.name.length >= 4 && !["constant", "variable", "module", "heading"].includes(symbol.kind)).sort((a, b) => (b.uses ?? 0) - (a.uses ?? 0) || Number(b.exported) - Number(a.exported));
+  const defined = [...new Set(names.map((symbol) => symbol.name))].slice(0, 3);
+  return defined.length ? `Defines ${listed(defined.map((name) => `\`${name}\``))}.` : "";
+}
+
 /** Files a change can touch and still be held in mind. */
 const MOST_TOUCHED = 4;
 const MOST_LINES = 160;
 const FEWEST_OTHERS = 2;
 const CHOICES = 7;
 
+/** What has to be known of a change to ask about it. */
+export type ChangeFacts = Pick<RepoChange, "from" | "to" | "title" | "incomplete"> & { files: ReadonlyArray<Pick<RepoDiffFile, "path" | "additions" | "deletions">> };
+
 /**
  * A commit as a question: its title, the files with code that it touched, and
  * others close to them that it might have. Null when it is too big, changes no
  * program code that this index holds, or leaves nothing to choose from.
  */
-export function courseChange(index: CodebaseIndex, change: RepoChange, seed = "keating"): CourseChange | null {
+export function courseChange(index: CodebaseIndex, change: ChangeFacts, seed = "keating"): CourseChange | null {
   const { files } = index;
   const at = new Map(files.map((file, position) => [file.path, position]));
   const isCode = (file: IndexedFile | undefined): file is IndexedFile => file?.category === "source" || file?.category === "test";
@@ -43,6 +56,41 @@ export function courseChange(index: CodebaseIndex, change: RepoChange, seed = "k
   if (others.length < FEWEST_OTHERS) return null;
   return {
     from: change.from, to: change.to, title: change.title,
-    files: [...touched, ...others].sort((a, b) => a - b).map((position) => ({ path: files[position]!.path, touched: mine.has(position) })),
+    files: [...touched, ...others].sort((a, b) => a - b).map((position) => ({ path: files[position]!.path, about: aboutFile(files[position]!), touched: mine.has(position) })),
   };
+}
+
+/** Where commits come from. A `RepoSource` that has both methods fits. */
+export interface ChangeSource<C extends ChangeFacts> {
+  /** Newest first. */
+  listCommits(limit: number, signal?: AbortSignal): Promise<RepoCommit[]>;
+  readChange(wanted: { commit: string }, signal?: AbortSignal): Promise<C>;
+}
+
+/** Subjects to look through for a commit worth a guess. */
+const LOOKED_THROUGH = 60;
+/** Commits opened before giving up. Each costs one of the sixty questions that GitHub answers a visitor in an hour. */
+const OPENED = 6;
+
+/** The latest small commit that changed code of this index, with the question it makes; undefined when there is none among the recent ones. */
+export async function findCourseChange<C extends ChangeFacts>(index: CodebaseIndex, source: ChangeSource<C>, { seed, signal }: { seed?: string; signal?: AbortSignal } = {}): Promise<{ change: C; question: CourseChange } | undefined> {
+  const commits = await source.listCommits(LOOKED_THROUGH, signal);
+  for (const commit of commits.filter(({ subject }) => worthPredicting(subject)).slice(0, OPENED)) {
+    const change = await source.readChange({ commit: commit.sha }, signal);
+    const question = courseChange(index, change, seed);
+    if (question) return { change, question };
+  }
+  return undefined;
+}
+
+/** The same course with this change where `buildCourse`, which knows of none, left the place open. */
+export function withChange(course: CodebaseCourse, change: CourseChange): CodebaseCourse {
+  return {
+    ...course,
+    units: course.units.map((unit) => ({ ...unit, lessons: unit.lessons.map((lesson) => ({ ...lesson, activities: lesson.activities.map((one) => one.kind === "change" && !one.change ? { ...one, change } : one) })) })),
+  };
+}
+
+export function gradeChange({ files }: Pick<CourseChange, "files">, paths: readonly string[]): number {
+  return pickCredit(new Set(paths), new Set(files.flatMap(({ path, touched }) => touched ? [path] : [])));
 }

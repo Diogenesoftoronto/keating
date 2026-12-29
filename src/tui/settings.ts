@@ -64,11 +64,11 @@ export function tuiSettingsMarkdown(settings: TuiRuntimeSettings): string {
     "### Capability boundary",
     "",
     `Read/search: **${settings.toolPolicy.read ? "available" : "unavailable"}** · command execution: **${settings.toolPolicy.execute ? "available" : "unavailable"}** · source mutation: **${settings.toolPolicy.sourceMutation ? "available" : "unavailable"}**.`,
-    "OpenTUI does not advertise execution or source-mutation tools because this host has no proposed-diff, confirmation, validation, and rollback surface. Use `/shell` for an exact-session capable-surface handoff; OpenTUI will not claim it changed its own code.",
+    "The tutor runs no commands and changes no code here, because there is nowhere to look a change over, confirm it, test it, and take it back. `/shell` carries this session over to Pi, where it can.",
     "",
     "### Data and privacy",
     "",
-    "Sessions remain in Pi's project session directory. Keating artifacts, learner history, terminal review schedules, and action receipts remain under this project's `.keating/` directory unless an explicit export or hosted action says otherwise.",
+    "What you ask goes to the model you connected. Sessions, artifacts, learner history, review schedules, and action receipts stay under this project's `.keating/` directory unless you export them, share them, or use a hosted action.",
   ].join("\n");
 }
 

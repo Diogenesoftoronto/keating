@@ -25,22 +25,6 @@ export interface LandingExample {
 
 export const LANDING_EXAMPLES: LandingExample[] = [
 	{
-		id: "recursion", label: "Recursion", provider: "ChatGPT", query: "Explain recursion.",
-		paragraphs: [
-			"Recursion is a programming technique in which a function calls itself to solve a smaller instance of the same problem. A recursive function generally has two parts: a base case, which returns a result without making another call, and a recursive case, which reduces the problem and calls the function again.",
-			"For example, to sum the integers from zero to a positive integer n, a recursive function can return zero when n is zero, and otherwise return n plus the result of calling the function with n minus one. The call sum(2) therefore becomes 2 + sum(1), which becomes 2 + 1 + sum(0). Once the base case returns zero, the waiting calls finish, giving a final result of three.",
-			"Each unfinished call has a frame on the call stack. Those frames hold the information needed to continue after the smaller call returns. Calls must make progress toward a base case; otherwise, recursion can exhaust the stack. Understanding both the descent into smaller calls and the return through waiting calls is essential to reasoning about recursive programs.",
-		],
-		practice: {
-			context: "Understand recursion · you know functions",
-			stimulus: "function sum(n) {\n  return n === 0 ? 0 : n + sum(n - 1);\n}", stimulusKind: "code",
-			hint: "sum(0) reaches the base case and returns 0. It makes no further call. Use that return value to work back outward.",
-			question: "What comes back first?", choices: ["0", "1", "3"], items: ["sum(0) returns", "sum(1) returns", "sum(2) returns"], correctMatches: ["0", "1", "3"], choiceLabel: "Match each call to its return value",
-			success: "You rebuilt the return path.", retry: "Start at the base case.",
-			feedback: "sum(0) returns 0 first. Then sum(1) returns 1 + 0 = 1, and sum(2) returns 2 + 1 = 3. Each waiting call finishes as the stack unwinds.",
-		},
-	},
-	{
 		id: "photosynthesis", label: "Photosynthesis", provider: "Claude", query: "Explain photosynthesis.",
 		paragraphs: [
 			"Photosynthesis is the process by which plants, algae, and some bacteria use light energy to build organic compounds. In plants, it takes place in chloroplasts. The overall process uses carbon dioxide and water to build sugars, while releasing oxygen. Light provides the energy needed to drive the chemical transformations; it does not supply the atoms from which sugar is assembled.",
@@ -54,6 +38,22 @@ export const LANDING_EXAMPLES: LandingExample[] = [
 			question: "Where does each contribution go?", choices: ["Sugar’s carbon", "Released oxygen", "Energy, not atoms"], items: ["Carbon from CO₂", "Oxygen from water", "Incoming sunlight"], correctMatches: ["Sugar’s carbon", "Released oxygen", "Energy, not atoms"], choiceLabel: "Rebuild the path from inputs to products",
 			success: "You separated matter from energy.", retry: "Trace the atoms separately from the energy.",
 			feedback: "CO₂ supplies the carbon used to build sugar. Splitting water releases oxygen gas. Light supplies energy to drive the process—it does not become the sugar’s atoms.",
+		},
+	},
+	{
+		id: "recursion", label: "Recursion", provider: "ChatGPT", query: "Explain recursion.",
+		paragraphs: [
+			"Recursion is a programming technique in which a function calls itself to solve a smaller instance of the same problem. A recursive function generally has two parts: a base case, which returns a result without making another call, and a recursive case, which reduces the problem and calls the function again.",
+			"For example, to sum the integers from zero to a positive integer n, a recursive function can return zero when n is zero, and otherwise return n plus the result of calling the function with n minus one. The call sum(2) therefore becomes 2 + sum(1), which becomes 2 + 1 + sum(0). Once the base case returns zero, the waiting calls finish, giving a final result of three.",
+			"Each unfinished call has a frame on the call stack. Those frames hold the information needed to continue after the smaller call returns. Calls must make progress toward a base case; otherwise, recursion can exhaust the stack. Understanding both the descent into smaller calls and the return through waiting calls is essential to reasoning about recursive programs.",
+		],
+		practice: {
+			context: "Understand recursion · you know functions",
+			stimulus: "function sum(n) {\n  return n === 0 ? 0 : n + sum(n - 1);\n}", stimulusKind: "code",
+			hint: "sum(0) reaches the base case and returns 0. It makes no further call. Use that return value to work back outward.",
+			question: "What comes back first?", choices: ["0", "1", "3"], items: ["sum(0) returns", "sum(1) returns", "sum(2) returns"], correctMatches: ["0", "1", "3"], choiceLabel: "Match each call to its return value",
+			success: "You rebuilt the return path.", retry: "Start at the base case.",
+			feedback: "sum(0) returns 0 first. Then sum(1) returns 1 + 0 = 1, and sum(2) returns 2 + 1 = 3. Each waiting call finishes as the stack unwinds.",
 		},
 	},
 	{

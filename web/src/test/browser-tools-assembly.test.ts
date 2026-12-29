@@ -313,6 +313,18 @@ describe("browser tool assembly contract", () => {
     expect(received).toEqual([stop.signal, stop.signal]);
   });
 
+  test("the tutor is told what an improvement request really does", async () => {
+    const { createKeatingTools, KEATING_OPERATIONAL_PROTOCOL } = await import("../keating/browser-tools");
+    const improve = (await createKeatingTools({} as any)).find((tool) => tool.name === "request_teaching_improvement")!;
+    const protocol = KEATING_OPERATIONAL_PROTOCOL.split("\n").find((line) => line.startsWith("- `request_teaching_improvement`"))!;
+    // A request runs a teaching experiment or saves a prompt proposal. It searches no policies and has nothing to roll back.
+    expect(protocol).not.toMatch(/MAP-Elites|rollback/i);
+    for (const text of [protocol, JSON.stringify(improve.parameters)]) {
+      expect(text).toContain("two independent gates");
+      expect(text).toMatch(/saves? a proposed prompt/);
+    }
+  });
+
   test("posts remote execution to the configured external relay", async () => {
     const { createKeatingTools } = await import("../keating/browser-tools");
     const originalFetch = globalThis.fetch;

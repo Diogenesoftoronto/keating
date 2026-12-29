@@ -905,6 +905,10 @@ body .recess-row > button.keating-select.keating-select {
   letter-spacing: -0.01em;
 }
 .recess-log[data-outcome="won"] .recess-log-head strong { color: var(--recess-green); }
+/* The learner's own bot stands beside the score. The log scrolls, so he needs room above for a hat. */
+.recess-log-head:has(> .keating-bot) { display: grid; grid-template-columns: auto minmax(0, 1fr); align-items: start; }
+.recess-log-head > .keating-bot { grid-row: 1 / 3; margin: 15px -8px 0; }
+.recess-log-head > .keating-bot + strong { align-self: end; }
 .recess-log-stats {
   display: inline-flex;
   flex-wrap: wrap;
@@ -1309,6 +1313,9 @@ body .recess-row > button.keating-select.keating-select {
 .recess-gate-lanes[hidden] { display: none; }
 .recess-gate-lanes > span {
   justify-self: center;
+  min-width: min(138px, calc(100% - 18px));
+  color: var(--recess-ink);
+  align-content: center;
   max-width: calc(100% - 14px);
   padding: 6px 10px;
   transform: translateY(-50%);
@@ -1324,7 +1331,7 @@ body .recess-row > button.keating-select.keating-select {
   transition-duration: 150ms;
   transition-timing-function: ease-out;
 }
-.recess-gate-lanes[style*="--lanes: 2"] > span { min-width: 7rem; font-size: 0.9rem; }
+.recess-gate-lanes[style*="--lanes: 2"] > span { min-width: min(7rem, 92%); font-size: 0.9rem; }
 .recess-gate-lanes[data-st="1"] > span { opacity: 0.28; }
 .recess-gate-lanes[data-st="1"][data-ok="0"] > [data-lane="0"],
 .recess-gate-lanes[data-st="1"][data-ok="1"] > [data-lane="1"],
@@ -1420,7 +1427,6 @@ body .recess-row > button.keating-select.keating-select {
   color: var(--recess-ink);
   font: 400 0.92rem/1.45 var(--recess-ui);
   cursor: default;
-  animation: recess-fade-in 200ms ease-out both;
 }
 .recess-wind small {
   color: var(--recess-green);
@@ -1591,13 +1597,19 @@ body .recess-row > button.keating-select.keating-select {
     max-width: calc(100% - 16px);
     font-size: 0.8rem;
   }
+  .recess-gate-lanes .recess-choice-n {
+    display: grid;
+    width: fit-content;
+    margin: 0 auto 3px;
+  }
   .recess-gate-lanes > span {
     font-size: 0.74rem;
     padding: 4px 6px;
   }
   .recess-gate-lanes[style*="--lanes: 4"] > span {
     font-size: 0.68rem;
-    padding: 4px 5px;
+    padding: 4px 2px;
+    max-width: calc(100% - 7px);
   }
   .recess-gate-targets > span {
     max-width: min(128px, 36vw);
@@ -1615,7 +1627,7 @@ body .recess-row > button.keating-select.keating-select {
     grid-template-columns: minmax(0, 1fr) auto auto;
     gap: 8px;
   }
-  .recess-hold { padding-inline: 14px; }
+  .recess-hold { min-width: 44px; padding-inline: 14px; }
   .recess-hold > span { display: none; }
   .recess-root select {
     font-size: 16px; /* iOS zooms below 16px; 1rem is 20.8px under the app's 130% root */
@@ -1646,10 +1658,101 @@ body .recess-row > button.keating-select.keating-select {
   }
   .recess-gate-keys button {
     min-width: 44px;
-    min-height: 40px;
+    min-height: 44px;
   }
   .recess-hud {
     min-height: 38px;
     padding-inline: 10px;
   }
+}
+
+/* The page is the floor of the flight. Keep all grain behind the letters.
+   The two outer strips of the desk share a texture, with paper down its middle. */
+@media (forced-colors: none) {
+  html:not([data-high-contrast="true"]) .recess-field {
+    --edge: clamp(12px, calc((100% - 722px) / 2), 96px);
+    background-color: var(--recess-paper);
+    background-image: radial-gradient(ellipse at 48% 32%, #fff6da77, transparent 68%),
+      url("/games/recess/paper-1.webp");
+    background-size: auto, 256px 256px;
+    background-blend-mode: normal, luminosity;
+  }
+  html:not([data-high-contrast="true"]) .recess-root[data-theme="term"] .recess-field {
+    background-image: radial-gradient(ellipse at 48% 32%, #2b533c66, transparent 69%),
+      url("/games/recess/paper-1.webp");
+    background-blend-mode: normal, soft-light;
+  }
+  html:not([data-high-contrast="true"]) .recess-field::before,
+  html:not([data-high-contrast="true"]) .recess-field::after {
+    content: "";
+    position: absolute;
+    pointer-events: none;
+    inset-block: 0;
+    width: var(--edge);
+    background: url("/games/recess/desk-1.webp") left top / 200% 100% no-repeat;
+    mask-image: linear-gradient(to right, black 56%, transparent 100%);
+    opacity: .72;
+    z-index: -1;
+  }
+  .recess-field::before { left: 0; }
+  html:not([data-high-contrast="true"]) .recess-field::after {
+    right: 0;
+    background-position: right top;
+    mask-image: linear-gradient(to left, black 56%, transparent 100%);
+  }
+  html:not([data-high-contrast="true"]) .recess-root[data-theme="term"] .recess-field::before,
+  html:not([data-high-contrast="true"]) .recess-root[data-theme="term"] .recess-field::after { opacity: .36; }
+  @media (max-width: 790px) {
+    .recess-field::before, .recess-field::after { display: none; }
+  }
+
+  .recess-strip-mark::before,
+  .recess-wind:not(.recess-paused, .recess-explain) > small:first-child::before {
+    content: "";
+    display: inline-block;
+    width: 24px;
+    height: 24px;
+    vertical-align: middle;
+    background: url("/games/recess/parts-1.webp") 100% 0 / 400% 400% no-repeat;
+    transform: rotate(32deg);
+  }
+  .recess-strip-mark { gap: 4px; padding: 2px 9px 2px 2px; }
+  .recess-strip-mark .recess-icon { display: none; }
+  .recess-wind:not(.recess-paused, .recess-explain) > small:first-child::before {
+    margin-right: 8px;
+    width: 35px;
+    height: 35px;
+    background-position: 0 66.6667%;
+    transform: none;
+  }
+  .recess-log-head {
+    padding-bottom: 8px;
+    border-bottom: 1px dashed var(--recess-field-line);
+  }
+  .recess-log-head > .keating-bot {
+    background: radial-gradient(ellipse at 50% 92%, var(--recess-wash) 0 33%, transparent 34%);
+  }
+  .recess-hud .recess-hearts svg { width: clamp(15px, 5vw, 23px); height: auto; aspect-ratio: 1; }
+  .recess-hearts svg[data-empty="false"] {
+    background: url("/games/recess/parts-1.webp") 0 66.6667% / 400% 400% no-repeat;
+  }
+  .recess-hearts svg path { transform: scale(.5); transform-origin: center; }
+  .recess-hud .recess-energy svg { width: 16px; height: 16px; }
+  .recess-hud .recess-boss[data-visible="true"] {
+    height: 8px;
+    border-radius: 6px;
+    box-shadow: inset 0 1px 2px #0004;
+  }
+  .recess-boss > i { background-image: linear-gradient(#fff4, transparent 48%, #0003); }
+}
+
+html[data-reduce-motion="true"] .recess-root,
+html[data-reduce-motion="true"] .recess-root *,
+.recess-root[data-calm="true"] *,
+.recess-field:has(.recess-paused) * {
+  animation: none;
+  transition: none;
+}
+@media (prefers-reduced-motion: reduce) {
+  .recess-root, .recess-root * { animation: none; transition: none; }
 }

@@ -5,7 +5,8 @@
  */
 import { createGitHubSource } from "./github.js";
 import type { FetchLike } from "./http.js";
-import { createRadicleSource, RADICLE_SEEDS } from "./radicle.js";
+import { createRadicleSource } from "./radicle.js";
+import { RADICLE_SEEDS } from "./radicle-seeds.js";
 import { gitHubUrl, radicleUrl, tangledUrl, type RepoPlace, type RepoRef } from "./ref.js";
 import type { RepoChange, RepoChangeRequest, RepoSource } from "./source.js";
 import { createTangledSource } from "./tangled.js";
@@ -14,8 +15,9 @@ import { FORGE_KINDS, type ForgeKind, type RepoIdentity } from "./types.js";
 /** How a forge is spoken of. Words that depend on the forge belong here, so that no screen or command has to ask which one it is. */
 export interface Forge {
   name: string;
-  /** What people there call a proposed change. */
+  /** What people there call a proposed change, and several of them. */
   change: "pull request" | "patch";
+  changes: "pull requests" | "patches";
   /** How to ask for one change, as an instruction. */
   askForChange: string;
   /** Where its list of recent commits comes from, and what a reader should know about it. */
@@ -26,17 +28,17 @@ export interface Forge {
 
 export const FORGES: Readonly<Record<ForgeKind, Forge>> = {
   github: {
-    name: "GitHub", change: "pull request", server: null,
+    name: "GitHub", change: "pull request", changes: "pull requests", server: null,
     askForChange: "Paste a GitHub link, a pull request number or a commit id.",
     history: "The list comes from GitHub, which allows sixty questions an hour from one network.",
   },
   tangled: {
-    name: "Tangled", change: "pull request", server: "knot",
+    name: "Tangled", change: "pull request", changes: "pull requests", server: "knot",
     askForChange: "Paste a Tangled link, a pull request number or a commit id.",
     history: "The list comes from Tangled.",
   },
   radicle: {
-    name: "Radicle", change: "patch", server: "seed",
+    name: "Radicle", change: "patch", changes: "patches", server: "seed",
     askForChange: "Paste a Radicle link, or the whole id of a patch.",
     history: "The list comes from a Radicle seed, and is always of the whole repository.",
   },

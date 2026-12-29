@@ -31,7 +31,7 @@ export function FileTree({ current }: { current?: string }) {
 	const rows = useMemo(() => treeRows(root, open), [root, open]);
 	const matches = useMemo(() => filter.trim() ? findByName(index, filter, 80).filter((match) => match.kind === "file") : undefined, [index, filter]);
 	const purposes = useMemo(() => new Map(index.modules.map((module) => [module.path, module.purpose])), [index]);
-	const stops = useMemo(() => new Map(tour.stops.map((stop, position) => [stop.path, position + 1] as const).reverse()), [tour]);
+	const taught = useMemo(() => new Set(tour.stops.map((stop) => stop.path)), [tour]);
 	useEffect(() => {
 		if (!current) return;
 		setOpen((known) => foldersAbove(current).every((folder) => known.has(folder)) ? known : new Set([...known, ...foldersAbove(current)]));
@@ -57,7 +57,7 @@ export function FileTree({ current }: { current?: string }) {
 		setFocused(next);
 		requestAnimationFrame(() => list.current?.querySelector<HTMLElement>('[tabindex="0"]')?.focus());
 	}
-	const badge = (path: string) => stops.has(path) && <span className="cb-badge" title={`Tour stop ${stops.get(path)}`}><KeatingGlyph name="route" size={11} />{stops.get(path)}</span>;
+	const badge = (path: string) => taught.has(path) && <span className="cb-badge" role="img" aria-label="in the course" title="In the course"><KeatingGlyph name="route" size={11} /></span>;
 
 	return <div className="cb-tree">
 		<SearchField label="Filter files by name" placeholder="Filter files" value={filter} onChange={setFilter} />

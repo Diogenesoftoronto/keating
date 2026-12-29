@@ -1,7 +1,7 @@
-// Recess sound: a small synth. Every effect is an oscillator, a two-operator FM bell or
-// filtered noise; a layered loop runs under play. No audio files.
+// Recess sound: toy mechanisms over a small synth. The layered loop follows the flight.
 // Owner: the sound lane. Core never plays a sound: it emits events, and the table at the
 // bottom of this file decides what each one sounds like. Notes on why: research/sound.md.
+import { machines, openFoley } from "./foley";
 import { categoryGain, masterGain } from "../../../keating/sound/settings";
 import { loadKeatingUiSettings, subscribeKeatingUiSettings } from "../../../keating/ui-settings";
 
@@ -10,8 +10,8 @@ export const RecessAudio = (function () {
   const st = (n) => Math.pow(2, n / 12), rnd = (a, b) => a + Math.random() * (b - a);
   const cents = (c) => st(rnd(-c, c) / 100); // a little pitch drift so repeats never match
   // Nothing here can be heard in the headless harness, so it counts what it would play.
-  const LOW = { shot: 1, hit: 1, slurp: 1, ring: 1, graze: 1, pick: 1, click: 1, stir: 1, sparks: 1, whoosh: 1 };
-  const GAP = { shot: 70, hit: 70, hit3: 70, slurp: 60, chip: 40, ring: 120, toss: 60, slow: 300, graze: 55, pick: 35, pop: 30, click: 80, home: 400, warn: 90, whoosh: 60, stir: 150, sparks: 220, seg: 25 };
+  const LOW = { thrust: 1, shot: 1, hit: 1, slurp: 1, ring: 1, graze: 1, pick: 1, click: 1, stir: 1, sparks: 1, whoosh: 1 };
+  const GAP = { thrust: 350, big: 80, shot: 70, hit: 70, hit3: 70, slurp: 60, chip: 40, ring: 120, toss: 60, slow: 300, graze: 55, pick: 35, pop: 30, click: 80, home: 400, warn: 90, whoosh: 60, stir: 150, sparks: 220, seg: 25 };
   // Levels, set by measuring this synth beside the app's other cues: how an answer went has to be heard over the
   // bed, and no thump may be the loudest thing in the app. What is not listed plays as it is written below.
   const TRIM = { right: 2.1, count: 2.1, wrong: 3.4, ask: 2.6, win: 1.9, end: 1.9, rest: 1.75, big: 0.7, slam: 0.85, bomb: 0.75, revive: 0.8 };
@@ -24,12 +24,27 @@ export const RecessAudio = (function () {
     calm: [[0, 4, 7], [5, 9, 12]], //                           the wall has fallen: major, at rest
   };
   const WH = { beam: 260, stop: 420, shell: 500, fan: 800, list: 1000, stream: 1300, dodge: 900, break: 700 };
-  const PENT = [0, 3, 5, 7, 10, 12, 15, 17, 19, 22, 24]; // minor pentatonic: every note fits every chord above
+  // The arranger keeps its modulations, but the notes it lands on belong to the room.
+  const HOUSE = [0, 2, 2, 4, 4, 4, 7, 7, 9, 9, 9, 12];
+  const PENT = [0, 2, 4, 7, 9, 12, 14, 16, 19, 21, 24];
+  // Gain, minimum spacing in milliseconds, and speed. A clump of pellets gets one clatter.
+  const LAYERS = {
+    launch: ["launch", 1.5, 500, 0.92], thrust: ["thrust", 0.35, 350],
+    shot: ["nib", 0.14, 70], hit: ["tap", 0.39, 75], hit3: ["tap", 0.58, 75],
+    pop: ["scatter", 0.66, 110], big: ["scatter", 1.3, 110, 0.84],
+    charge: ["nib", 0.6, 0, 0.87], power: ["gate", 0.64, 120, 1.18],
+    click: ["ink", 0.42, 170], hurt: ["tap", 0.88, 0, 0.76],
+    ask: ["gate", 0.69, 120, 0.89], right: ["gate", 1.02, 120, 1.13],
+    count: ["gate", 1.02, 120, 1.13], wrong: ["tap", 0.55, 0, 0.8],
+    bomb: ["eureka", 1.65, 450], revive: ["thrust", 1.15, 0, 0.82],
+    land: ["tap", 0.82, 0, 0.85], slam: ["wall", 1.5, 150],
+  };
   // The game keeps its own Sound switch. Under it, the learner's Settings hold: one mute and one volume for
   // everything, "Game sounds" for the effects and "Music" for the bed. All of them are 1 at the default volumes.
   const volumes = (s) => ({ all: masterGain(s), games: categoryGain(s, "games"), music: categoryGain(s, "music") });
   function create() {
     let ac = null, master, sfx, bed, bedLP, duckG, verbIn, noiseBuf, pans = [], bus = null, on = false, want = false;
+    let foley = null;
     let mix = volumes(loadKeatingUiSettings().sound);
     const unfollow = subscribeKeatingUiSettings(({ sound }) => { mix = volumes(sound); settle(); });
     const heard = () => on && mix.all > 0 && !document.hidden;
@@ -66,7 +81,19 @@ export const RecessAudio = (function () {
       bed.connect(bedLP); bedLP.connect(duckG); duckG.connect(master); duckG.connect(verbIn);
       const n = (ac.sampleRate * 0.6) | 0; noiseBuf = ac.createBuffer(1, n, ac.sampleRate);
       const d = noiseBuf.getChannelData(0); for (let i = 0; i < n; i++) d[i] = Math.random() * 2 - 1;
+      if (ac.decodeAudioData) foley = openFoley(ac);
       return true;
+    }
+    function sample(name, gain, gap, speed = 1) {
+      const buffer = foley?.next(name, gap);
+      if (!buffer) return;
+      const src = ac.createBufferSource(), level = ac.createGain();
+      src.buffer = buffer;
+      src.playbackRate.value = speed;
+      level.gain.value = gain;
+      src.connect(level); level.connect(bus);
+      src.start(ac.currentTime);
+      track(src, ac.currentTime + buffer.duration / speed + 0.01, [src, level]);
     }
     // Every source counts itself live until it ends, then lets go of its nodes.
     function track(src, t1, nodes) {
@@ -97,7 +124,10 @@ export const RecessAudio = (function () {
       mg.gain.setValueAtTime(f * 1.6, t); mg.gain.exponentialRampToValueAtTime(f * 0.02, t + dur * 0.5);
       m.connect(mg); mg.connect(c.frequency); c.connect(g); c.start(t); m.start(t); m.stop(t + dur + 0.03); track(c, t + dur + 0.03, [mg, g, m]);
     }
-    const hz = (n) => 220 * st(M.key + n);
+    const hz = (n) => {
+      const note = M.key + n;
+      return 220 * st(Math.floor(note / 12) * 12 + HOUSE[(note % 12 + 12) % 12]);
+    };
     const chord = () => M.prog[bar % M.prog.length];
     const pent = (i) => hz(12 + PENT[Math.max(0, Math.min(i, 10))]);
     // Delay to the next eighth, so stingers land in time with the bed (at most one eighth late).
@@ -118,6 +148,8 @@ export const RecessAudio = (function () {
         const c = chord(), f = hz(c[shotN++ % 3] + (a && a.focus ? 12 : 24)) * cents(12), busy = 1 - Math.min(0.5, activeVoices / 60);
         tone("sine", f, f * 0.94, 0.04, 0.03 * rnd(0.75, 1) * busy); if (shotN % 2) noise(0.02, 0.012 * busy, 3200, 2200, 0, 2);
       },
+      thrust() { noise(0.16, 0.025, 560, 290, 0, 0.8, null, 0.024); },
+      land() { tone("triangle", 185, 110, 0.14, 0.08); },
       hit() { const f = rnd(780, 980); tone("triangle", f, f * 0.6, 0.035, 0.05); noise(0.025, 0.04, 1900, 1200, 0, 2); }, // a wooden tock
       pop(n) { const f = pent(n || 0) * cents(10); tone("triangle", f, f * 0.45, 0.13, 0.09); noise(0.09, 0.06, 1500, 400); },
       big() { tone("sine", 140, 44, 0.6, 0.32); tone("triangle", 280, 88, 0.35, 0.08); noise(0.45, 0.16, 800, 80); }, // the triangle is the thump laptops can play
@@ -137,14 +169,22 @@ export const RecessAudio = (function () {
         [0, 4, 7, 11, 14, 19].forEach((s, i) => bell(hz(12 + s), 1.3 - i * 0.1, 0.055, 0.12 + i * 0.065, i === 5 ? 3.5 : 2));
         duck(0.25, 0.9);
       },
-      right(d) { [0, 4, 7, 12].forEach((s, i) => tone("triangle", hz(12 + s), hz(12 + s), 0.18, 0.09, d + i * 0.07)); bell(hz(24), 1.1, 0.06, d + 0.28); duck(0.5, 0.6); },
+      right(streak) {
+        const step = Math.min(4, Math.max(0, (streak || 1) - 1));
+        for (const [i, interval] of [0, 2, 3, 5].entries()) {
+          const f = 440 * st(PENT[step + interval]);
+          tone("triangle", f, f, 0.18, 0.09, i * 0.07);
+        }
+        bell(440 * st(PENT[step + 5]), 1.1, 0.055, 0.28);
+        duck(0.5, 0.6);
+      },
       // The music lesson's gates play their own answer: twelve semitones, or three beats.
       count(n) {
         const d = beat(), run = n === 12, gap = run ? 0.05 : 60 / M.tempo;
-        for (let i = 0; i < n; i++) tone("triangle", hz(12 + (run ? i : 0)), hz(12 + (run ? i : 0)), run ? 0.09 : 0.2, i === n - 1 || !i ? 0.09 : 0.06, d + i * gap);
-        bell(hz(24), 1.1, 0.06, d + n * gap); duck(0.5, 0.6 + n * gap);
+        for (let i = 0; i < n; i++) tone("triangle", 440 * st(run ? i : 0), 440 * st(run ? i : 0), run ? 0.09 : 0.2, i === n - 1 || !i ? 0.09 : 0.06, d + i * gap);
+        bell(880, 1.1, 0.06, d + n * gap); duck(0.5, 0.6 + n * gap);
       },
-      wrong() { tone("triangle", hz(7), hz(7), 0.18, 0.06); tone("triangle", hz(5), hz(5), 0.3, 0.05, 0.16); }, // "hm, not quite": soft, never a buzzer
+      wrong() { tone("triangle", 329.63, 329.63, 0.18, 0.06); tone("triangle", 293.66, 293.66, 0.3, 0.05, 0.16); }, // "hm, not quite": soft, never a buzzer
       ask() { tone("triangle", hz(7), hz(7), 0.12, 0.05); tone("triangle", hz(9), hz(9), 0.26, 0.05, 0.12); }, // a rising "hm?"
       warn(boss) { const r = hz(chord()[0] + (boss ? 0 : 12)); tone("triangle", r, r * st(7), boss ? 0.5 : 0.28, 0.05, 0, null, 0.05); }, // a wind-up
       whoosh(k) { const f = WH[k] || 600; noise(0.18, 0.05, f, f * 4, 0, 1.2, null, 0.04); }, // pitched by the attack, so each reads apart
@@ -260,14 +300,21 @@ export const RecessAudio = (function () {
       play(name, arg, x) {
         if (!heard() || !ensure() || !S[name]) return; if (ac.state === "suspended") void ac.resume().catch(() => {});
         const now = performance.now(), gap = GAP[name] || 0;
-        if (gap && now - (last[name] || 0) < gap) return;
+        if (gap && now - (last[name] ?? -Infinity) < gap) return;
         if (activeVoices > (LOW[name] ? 36 : 64)) { return; } // a voice cap: busy moments drop the small stuff first
         last[name] = now;
         bus = pans[Math.max(0, Math.min(4, Math.round(((x || 0) + 1) * 2)))] || pans[2];
         trim = TRIM[name] || 1;
         try { S[name](arg); } catch { /* A dropped sound does not interrupt gameplay. */ }
+        if (mix.games && foley) {
+          const layer = LAYERS[name];
+          if (layer) sample(...layer);
+          if (name === "whoosh" && machines.includes(arg)) sample(arg, 1.1, 120);
+          if (name === "big" && arg === "wall") sample("wall", 1.05, 120);
+        }
         bus = pans[2]; trim = 1;
       },
+      prepare(name) { foley?.prepare(name); },
       music(run, bpm) {
         if (bpm) M.tempo = bpm;
         want = !!run; sec = run ? sec || "play" : "";
@@ -290,6 +337,7 @@ export const RecessAudio = (function () {
       dispose() {
         on = false; want = false;
         unfollow();
+        foley?.dispose(); foley = null;
         stopBed();
         for (const timer of cleanupTimers) clearTimeout(timer);
         cleanupTimers.clear();
@@ -306,6 +354,7 @@ export function install(G) {
     const snd = G.snd; if (!snd.section) return; // an older sound object: play nothing new
     const px = (x) => (x == null ? 0 : (x / G.W) * 2 - 1), play = (n, a, x) => snd.play(n, a, px(x));
     const music = () => G.pack && G.pack.id === "music"; // the music lesson is in 3/4, like its own question
+    let streak = 0, boosting = false;
     let phase = -1, bm = "", eat = 0, wind = 0, lift = 0; // lift: the key a second wind raised the lesson loop to
     const BP = ["boss0", "boss1", "play", "boss0"];
     // attack kinds with their own voice; the rest get a whoosh pitched by kind
@@ -320,20 +369,28 @@ export function install(G) {
     const base = () => ({ key: lift, meter: music() ? 3 : 4, tempo: music() ? 132 : 124, wave: G.theme === "term" ? "square" : "triangle", tick: 7000 });
     const relayer = () => { if (!G.boss || phase >= 0) snd.section(G.boss ? "boss" : G.gates ? "gate" : "play", Object.assign(G.boss ? {} : base(), { want: layers(), prog: G.boss ? BP[Math.min(phase, 3)] : undefined })); };
     const clear = () => { lift = 0; bm = ""; eat = 0; wind = 0; snd.flag({ stuck: 0, halt: 0, rev: 0 }); snd.bed(1); };
-    G.on("start", () => { phase = -1; clear(); play("start"); snd.music(true, base().tempo); snd.section("play", Object.assign(base(), { want: layers(), now: true })); });
+    G.on("start", () => { phase = -1; streak = 0; boosting = false; clear(); play("start"); snd.music(true, base().tempo); snd.section("play", Object.assign(base(), { want: layers(), now: true })); });
     G.on("launch", (d) => play("launch", 0, d.x));
+    // A puff on the leading edge only. Hysteresis keeps a slow drag from chattering.
+    G.hook("update", () => {
+      if (G.state !== "play" || G.P.thrust < 0.48) boosting = false;
+      else if (!boosting && G.P.thrust >= 0.75) { boosting = true; play("thrust", 0, G.P.x); }
+    });
     G.on("shot", (d) => play("shot", d, d.x));
-    G.on("foeHit", (d) => play(d.e === G.boss && d.e.mode === "thesis" ? "hit3" : "hit", 0, d.x));
+    G.on("foeHit", (d) => play(d.critical || (d.e === G.boss && d.e.mode === "thesis") ? "hit3" : "hit", 0, d.x));
     G.on("kill", (d) => {
       const b = d.e.boss; if (d.e.k === "note" && b) play(b.notes.some((f) => f !== d.e && !f.dead) ? "chip" : "shield", 0, d.e.x);
       if (music() && d.e.k === "drift") play("sour", 0, d.e.x); // a wrong note, put right
-      play(d.big ? "big" : "pop", Math.min(G.chain, 10), d.e.x);
+      if (d.e !== G.boss) play(d.big ? "big" : "pop", Math.min(G.chain, 10), d.e.x);
     });
     G.on("segPop", (d) => play("seg", d.i, d.x));
     G.on("mythStruck", (d) => play("fix", 0, d.e.x));
     G.on("termStir", (d) => play("stir", 0, d.x));
     G.on("termLift", (d) => play("lift", 0, d.x));
-    G.on("telegraph", (d) => play("warn", d.e === G.boss, d.e.x));
+    G.on("telegraph", (d) => {
+      if (d.e.bossId) snd.prepare?.(d.e.bossId);
+      play("warn", d.e === G.boss, d.e.x);
+    });
     G.on("attack", (d) => {
       const e = d.e || {}, k = d.kind;
       if (k === "charge" && e === G.boss) play("rush", e.ang, e.x); else play(KIND[k] || "whoosh", k, e.x);
@@ -356,15 +413,22 @@ export function install(G) {
     G.on("cancel", (d) => { if (d.toSparks && d.bullets && d.bullets.length > 4) play("sparks"); });
     G.on("gateStart", () => { play("ask"); snd.section("gate", Object.assign(base(), { want: [0.5, 1, 0, 0, 0] })); });
     G.on("gateResolve", (d) => {
-      const n = +d.picked, b = snd.beat;
-      if (d.ok && music() && (n === 12 || n === 3)) play("count", n); else play(d.ok ? "right" : "wrong", b, d.x);
+      const n = +d.picked;
+      streak = d.ok ? streak + 1 : 0;
+      if (d.ok && music() && (n === 12 || n === 3)) play("count", n); else play(d.ok ? "right" : "wrong", streak, d.x);
       G.later(0.05, relayer);
     });
-    G.on("bossSpawn", (d) => { phase = 0; play("swell", 0, d.e.x); snd.music(true); snd.section("boss0", { key: 5, meter: 4, tempo: 148, want: [1, 0.4, 1, 1, 0] }); });
+    G.on("bossSpawn", (d) => {
+      phase = 0;
+      snd.prepare?.(d.e.bossId || "wall");
+      play("swell", 0, d.e.x);
+      snd.music(true);
+      snd.section("boss0", { key: 5, meter: 4, tempo: 148, want: [1, 0.4, 1, 1, 0] });
+    });
     // Each phase of the Wall of Text changes the bed: straight 4/4, then a 7/8 that never
     // lands where you expect (a run-on sentence), then up a fourth with tiny high ticks.
     G.on("bossPhase", (d) => {
-      phase = d.stage; play("big", 0, d.x);
+      phase = d.stage; play("big", d.e.k, d.x);
       if (d.stage === 1) snd.section("boss1", { key: 5, meter: 7, tempo: 150, want: layers() });
       else if (d.stage === 3) snd.section("boss0", { key: 7, meter: 4, tempo: 164, tick: 11000, want: [1, 0.6, 1, 1, 1], now: !d.first }); // Fine print, after "However,": straight back in, higher and faster
       else if (d.stage >= 2) snd.section("boss0", { prog: "play", key: 10, meter: 4, tempo: 156, tick: 11000, want: [1, 0.4, 1, 1, 1] });
@@ -385,9 +449,17 @@ export function install(G) {
     G.on("bomb", (d) => play("bomb", 0, d.x));
     G.on("graze", (d) => play("graze", Math.min(1, G.meter / 36), d.x));
     G.on("charge", (d) => play("charge", 0, d.x));
-    G.on("pickup", (d) => { const k = d.p.k; play(k === "s" ? "pick" : k === "c" || k === "e" ? "charge" : "heart", Math.min(d.streak, 10), d.p.x); });
+    G.on("pickup", (d) => {
+      const cue = { s: "pick", c: "charge", e: "charge", w: "power", h: "heart" }[d.p.k];
+      play(cue, Math.min(d.streak, 10), d.p.x);
+    });
     G.on("powerUp", (d) => play("power", 0, d.x));
     G.on("multUp", (d) => { play("mult", d.mult); relayer(); });
     G.on("chainLost", () => { play("drop"); relayer(); });
-    G.on("finish", (d) => { snd.music(false); snd.flag({ stuck: 0, halt: 0, rev: 0 }); if (!d.quit) play(d.won ? "win" : wind ? "rest" : "end"); wind = 0; });
+    G.on("finish", (d) => {
+      G.later(1.76, () => play("land", 0, G.home.x));
+      snd.music(false); snd.flag({ stuck: 0, halt: 0, rev: 0 });
+      if (!d.quit) play(d.won ? "win" : wind ? "rest" : "end");
+      wind = 0;
+    });
 }

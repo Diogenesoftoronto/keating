@@ -31,11 +31,14 @@ const IN_ADDRESS = /\b([a-z][a-z0-9+.-]{1,20}:\/\/)[^\s/@]{0,200}:[^\s/@]{1,400}
 const IN_QUERY = /([?&][\w.-]{0,40}(?:key|token|sig|signature|secret|password|auth|credential|session|code)=)[^\s&#"'<>)]{4,}/gi;
 const NAMED = /\b((?:api|access|private|secret|signing|client)?[ _-]?(?:key|secret|token|password|passwd|passphrase|pwd|credential)s?["'`]?[ \t]{0,3}(?::|=|is)[ \t]{0,3}["'`]?)([^\s"'`,;]{6,400})/gi;
 const SCHEME = /\b(Bearer|Basic)[ \t]+[A-Za-z0-9._~+/=-]{16,}/g;
-/** A run long enough to be a key. Paths fall apart at their slashes, and `isRandom` looks at each part. */
-const LONG_RUN = /(?<![\w+=-])[\w+=-]{24,}(?![\w+=-])/g;
+/**
+ * A run long enough to be a key. Paths fall apart at their slashes, and `isRandom` looks at each part. What follows
+ * `rad:` or `did:plc:` is the permanent id of a repository on Radicle or Tangled, and part of every link to it.
+ */
+const LONG_RUN = /(?<![\w+=-]|\brad(?::(?:\/\/)?|%)|\bdid(?::plc:|%3[Aa]plc%))[\w+=-]{24,}(?![\w+=-])/g;
 
-/** Commit ids and the ids of recorded sessions are long and random too, and are not secrets. */
-const PUBLIC_ID = /^(?:[0-9a-f]{40}|[0-7][0-9A-HJKMNP-TV-Z]{25})$/;
+/** Commit ids and the ids of recorded sessions, which end in a number when a record holds several, are long and random too, and are not secrets. */
+const PUBLIC_ID = /^(?:[0-9a-f]{40}|[0-7][0-9A-HJKMNP-TV-Z]{25}(?:-\d{1,4})?)$/;
 
 /** Whether letters, capitals and digits change places as often as chance would have it. Names people choose rarely do. */
 function isRandom(run: string): boolean {

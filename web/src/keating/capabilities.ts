@@ -58,6 +58,9 @@ export const BASELINE_TEACHING_TOOLS = new Set([
   "start_practice",
   "learner_progress",
   "read_change",
+  "why_code",
+  "read_story",
+  "make_film",
 ]);
 
 const TOOL_NAMES: Record<KeatingCapabilityId, string[]> = {

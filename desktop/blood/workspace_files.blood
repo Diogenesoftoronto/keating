@@ -1,0 +1,140 @@
+/// What the page's file tools do in the workspace. Every answer is JSON.
+namespace keating
+
+const MAX_FILE: u64 = 1024 * 1024
+/// A file may arrive as base64, which is longer.
+const MAX_CONTENT: u64 = 2 * MAX_FILE
+const MAX_ENTRIES: u64 = 2000
+const PRIVATE_FILE: u32 = 0o600
+
+priv fn done(root: str, path: str) -> str { "{\"ok\":true,\"path\":${json_text(shown_path(root, path))}}" }
+
+priv fn stat_target(path: str) -> std.sys.Stat needs { std.sys.Fs } fails { std.sys.IoError } {
+    std.sys.Fs.stat_follow_os(std.path.OsPath.from_str(path))?
+}
+
+pub fn list_folder(root: str, payload: std.json.Value) -> str needs { std.sys.Fs } fails { Refused, std.sys.IoError } {
+    let folder = workspace_path(root, payload.get_view("path"), true)?
+    let entries = std.sys.Fs.list(folder)?
+    if entries.len() > MAX_ENTRIES { fail Refused { message: "Directory has too many entries; select a smaller directory." } }
+    entries.sort_by { a, b => name_order(a.name, b.name) }
+    let shown: Vec<str> = []
+    for entry in entries {
+        let path = checked_path(root, std.path.join(folder, entry.name), true)?
+        let about = stat_target(path)?
+        shown.push("{\"name\":${json_text(entry.name)},\"path\":${json_text(shown_path(root, path))},\"isDir\":${about.kind == .Dir},\"size\":${about.len}}")
+    }
+    "[${std.text.join(shown, ",")}]"
+}
+
+priv fn read_bytes(path: str) -> std.bytes.Bytes needs { std.sys.Fs } fails { Refused, std.sys.IoError } {
+    let about = stat_target(path)?
+    if about.kind != .File || about.len > MAX_FILE { fail Refused { message: "Read requires a regular file at most 1 MiB." } }
+    std.sys.Fs.read_regular_bounded(path, MAX_FILE)?
+}
+
+priv fn read_plain(path: str) -> str needs { std.sys.Fs } fails { Refused, std.sys.IoError } {
+    let text = try { std.text.from_utf8_slice(read_bytes(path)?)? } catch {
+        std.Malformed { .. } => fail Refused { message: "The file is not text." },
+        Refused { message } => fail Refused { message },
+        std.sys.IoError { path: at, kind } => fail std.sys.IoError { path: at, kind },
+    }
+    // A mark at the start says how the bytes are ordered, and is not a part of the text.
+    text.strip_prefix("\u{FEFF}") ?? text
+}
+
+pub fn read_file(root: str, payload: std.json.Value) -> str needs { std.sys.Fs } fails { Refused, std.sys.IoError } {
+    let path = workspace_path(root, payload.get_view("path"), false)?
+    let shown = json_text(shown_path(root, path))
+    if wants_base64(payload) {
+        return "{\"path\":$shown,\"content\":\"${std.enc.base64_str(read_bytes(path)?, .Standard)}\",\"encoding\":\"base64\"}"
+    }
+    "{\"path\":$shown,\"content\":${json_text(read_plain(path)?)},\"encoding\":\"utf8\"}"
+}
+
+priv fn wants_base64(payload: std.json.Value) -> bool { text_or(payload.get_view("encoding"), "") == "base64" }
+
+priv fn text_or(value: Option<view std.json.Value>, otherwise: str) -> str {
+    if value is .Some(given) { given.as_str() ?? otherwise.clone() } else { otherwise.clone() }
+}
+
+/// Whether a field is there and `true`.
+pub fn is_true(value: Option<view std.json.Value>) -> bool {
+    if value is .Some(given) { given.as_bool() ?? false } else { false }
+}
+
+/// Reads base64 as the page's tools always could: both alphabets, whatever stands between the letters, and
+/// nothing after the first `=`.
+pub fn loose_base64(text: str) -> Vec<u8> {
+    let out: Vec<u8> = Vec.with_capacity(text.len() / 4 * 3 + 3)
+    let held: u32 = 0
+    let bits: u32 = 0
+    for byte in std.bytes.of_str(text) {
+        let six: u32 = match byte {
+            capital if capital >= 'A' && capital <= 'Z' => (capital - 'A').to_u32(),
+            small if small >= 'a' && small <= 'z' => (small - 'a').to_u32() + 26,
+            digit if digit >= '0' && digit <= '9' => (digit - '0').to_u32() + 52,
+            '+' | '-' => 62,
+            '/' | '_' => 63,
+            '=' => break,
+            _ => continue,
+        }
+        held = ((held << 6) | six) & 0xffff
+        bits += 6
+        if bits >= 8 {
+            bits -= 8
+            out.push(((held >> bits) & 0xff).to_u8())
+        }
+    }
+    out
+}
+
+priv fn put_file(root: str, path: str, bytes: [u8], exclusive: bool) -> str needs { std.sys.Fs } fails { Refused, std.sys.IoError } {
+    if bytes.len() > MAX_FILE { fail Refused { message: "File exceeds 1 MiB write limit." } }
+    std.sys.Fs.make_dir_all(std.path.parent(path) ?? root.clone())?
+    let _ = checked_path(root, path, false)?
+    if !exclusive && std.sys.Fs.exists(path)? {
+        // Opening a pipe would wait for somebody who reads it.
+        if stat_target(path)?.kind != .File { fail Refused { message: "That is not a file that can be written." } }
+    }
+    let file = std.sys.Fs.open_mode_os(std.path.OsPath.from_str(path), if exclusive { .CreateNew } else { .Truncate }, PRIVATE_FILE)?
+    defer std.sys.Fs.close_quiet(move file)
+    std.sys.Fs.write_all(file, bytes)?
+    "{\"ok\":true,\"path\":${json_text(shown_path(root, path))},\"bytes\":${bytes.len()}}"
+}
+
+pub fn write_file(root: str, payload: std.json.Value) -> str needs { std.sys.Fs } fails { Refused, std.sys.IoError } {
+    let path = workspace_path(root, payload.get_view("path"), false)?
+    let content = plain_text(payload.get_view("content"), "File content", MAX_CONTENT)?
+    let exclusive = is_true(payload.get_view("exclusive"))
+    if wants_base64(payload) { put_file(root, path, loose_base64(content), exclusive)? } else { put_file(root, path, content, exclusive)? }
+}
+
+/// Replaces a text that stands in the file exactly once.
+pub fn edit_file(root: str, payload: std.json.Value) -> str needs { std.sys.Fs } fails { Refused, std.sys.IoError } {
+    let path = workspace_path(root, payload.get_view("path"), false)?
+    let content = read_plain(path)?
+    let search = plain_text(payload.get_view("search"), "Search", MAX_FILE)?
+    let replacement = plain_text(payload.get_view("replace"), "Replacement", MAX_FILE)?
+    let first = (try content.find(search)).ok()
+    if search.is_empty() || first.is_none() || first != (try content.rfind(search)).ok() { fail Refused { message: "Edit search must match exactly once." } }
+    let at = first ?? 0
+    put_file(root, path, "${content[..at]}$replacement${content[at + search.len()..]}", false)?
+}
+
+pub fn make_folder(root: str, payload: std.json.Value) -> str needs { std.sys.Fs } fails { Refused, std.sys.IoError } {
+    let path = workspace_path(root, payload.get_view("path"), true)?
+    std.sys.Fs.make_dir_all(path)?
+    done(root, path)
+}
+
+/// Removes a file, a link or, when asked to, a folder with everything in it. What a link points to stays.
+pub fn delete_entry(root: str, payload: std.json.Value) -> str needs { std.sys.Fs } fails { Refused, std.sys.IoError } {
+    let path = workspace_path(root, payload.get_view("path"), false)?
+    let about = std.sys.Fs.lstat(path)?
+    if about.kind == .Dir {
+        if !is_true(payload.get_view("recursive")) { fail Refused { message: "That is a folder." } }
+        std.sys.Fs.remove_tree(path)?
+    } else { std.sys.Fs.remove(path)? }
+    done(root, path)
+}

@@ -37,7 +37,7 @@ export const EMPTY_HEADER_STATE: TuiHeaderState = {
 };
 
 export interface TuiCommand {
-  id: "onboarding" | "setup" | "sessions" | "library" | "review" | "courses" | "share" | "settings" | "debug" | "model" | "thinking" | "new-session" | "abort" | "retry" | "shell";
+  id: "onboarding" | "setup" | "sessions" | "library" | "review" | "courses" | "share" | "settings" | "debug" | "model" | "thinking" | "new-session" | "abort" | "retry" | "shell" | "quit";
   label: string;
   /** What the palette files it under. */
   group: "Study" | "Tutor" | "Keating";
@@ -58,11 +58,12 @@ export const TUI_COMMANDS: readonly TuiCommand[] = [
   { group: "Tutor", id: "abort", label: "Stop response", shortcut: "Ctrl+X", description: "End the answer in progress" },
   { group: "Tutor", id: "retry", label: "Retry last prompt", shortcut: "Ctrl+R", description: "Send the last failed draft again" },
   { group: "Tutor", id: "share", label: "Share session", description: "Publish a read-only copy" },
-  { group: "Keating", id: "setup", label: "Profile & setup", description: "Your name or profile image, provider" },
-  { group: "Keating", id: "settings", label: "Settings", description: "Model, runtime, capabilities, privacy" },
+  { group: "Keating", id: "setup", label: "Profile & setup", description: "Name, image, provider and runtime" },
+  { group: "Keating", id: "settings", label: "Settings", description: "Model, runtime and privacy" },
   { group: "Keating", id: "onboarding", label: "Replay onboarding", description: "Take the keyboard tour again" },
   { group: "Keating", id: "debug", label: "Debug service", description: "Context, events, tools, processes" },
   { group: "Keating", id: "shell", label: "Classic Pi shell", description: "Leave for Pi's own interface" },
+  { group: "Keating", id: "quit", label: "Quit", shortcut: "Ctrl+C", description: "Leave; this session stays saved" },
 ] as const;
 
 function asRecord(value: unknown): Record<string, unknown> {

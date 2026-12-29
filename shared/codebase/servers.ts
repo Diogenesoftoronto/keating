@@ -71,6 +71,8 @@ export function atMost(most: number) {
 
 export const FILES_AT_ONCE = 4;
 
+export const notUnderstood = (what: string, { who, host }: Server) => new RepoSourceError({ code: "invalid_response", host }, `${who} sent ${what} in a form this version does not understand.`);
+
 /** A whole commit id, from a reply; git makes them 40 or 64 digits long. */
 export function commitId(value: unknown): string | null {
   return typeof value === "string" && /^(?:[0-9a-f]{40}|[0-9a-f]{64})$/.test(value) ? value : null;

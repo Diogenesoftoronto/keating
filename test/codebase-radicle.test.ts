@@ -1,6 +1,7 @@
 /** The Radicle source over recorded replies about rad-ci. Never touches the network. */
 import { describe, expect, test } from "bun:test";
-import { createRadicleSource, RADICLE_SEEDS, type RadicleTarget } from "../shared/codebase/radicle.js";
+import { createRadicleSource, type RadicleTarget } from "../shared/codebase/radicle.js";
+import { RADICLE_SEEDS } from "../shared/codebase/radicle-seeds.js";
 import { parseRepoRef } from "../shared/codebase/ref.js";
 import { RepoSourceError } from "../shared/codebase/source.js";
 import { recorded, replay, type Replies, type Reply } from "./fixtures/codebase/replay.js";
@@ -161,6 +162,8 @@ describe("changes on Radicle", () => {
       from: "146b98f2deab97695a67f6a2eca552a4752d4c0f", to: "44c06f15e8b2467910f21331e38ac67e886bce75", url: `https://radicle.network/nodes/${OAK}/${RID}/patches/${ONCE}`,
     });
     expect(change.revision).toBeUndefined();
+    // Not every seed sends the commits along.
+    expect(change.commits).toBeUndefined();
     expect(change.files).toHaveLength(1);
     const [{ patch, ...file }] = change.files as [typeof change.files[number]];
     expect(file).toEqual({ path: "src/main.rs", status: "modified", additions: 0, deletions: 1 });
@@ -176,6 +179,29 @@ describe("changes on Radicle", () => {
     expect(asked.at(-1)).toContain("/diff/ee9ab3d");
   });
 
+  test("brings what its commits say, oldest first and without the addresses in them", async () => {
+    const at = "/diff/ee9ab3d97691e904ee5c39405041cb933bb29e69/92b34a783ee7a4d6b489a6c6a4bdafc4aab2a8bd";
+    const diff = json(at);
+    const [head] = diff.commits;
+    const url = (sha: string) => `https://radicle.network/nodes/${OAK}/${RID}/commits/${sha}`;
+    expect((await open().source.readChange!({ pull: TWICE })).commits).toMatchObject([{ sha: head.id, message: head.summary, author: "Lars Wirzenius", parents: 1, date: "2026-09-04T14:02:49Z", url: url(head.id) }]);
+    const [last, wrapped, first] = ["a", "b", "c"].map((letter) => letter.repeat(40)) as [string, string, string];
+    const ada = { name: "Ada", email: "ada@example.org" };
+    diff.commits = [
+      { ...head, id: last, parents: [wrapped], author: ada, summary: "Keep the last line", description: "The reader stopped early.\n\nCo-authored-by: Cy <cy@example.org>", committer: { name: "Bo", email: "bo@example.org", time: 1788530569 } },
+      // A seed puts a first paragraph of several lines on one, and then sends the whole message after it.
+      { ...head, id: wrapped, parents: [first], summary: "Read the files as they are in the folder", description: "Read the files as they are\nin the folder\n\nA copy can be old." },
+      { ...head, id: first, parents: [], summary: "Begin", description: "" }, { id: "HEAD" }, null,
+    ];
+    const { commits } = await open({ [api(OAK, at)]: { json: diff } }).source.readChange!({ pull: TWICE });
+    expect(commits).toMatchObject([
+      { sha: first, message: "Begin", parents: 0 },
+      { sha: wrapped, message: "Read the files as they are\nin the folder\n\nA copy can be old." },
+      { sha: last, message: "Keep the last line\n\nThe reader stopped early.\n\nCo-authored-by: Cy <[address removed]>", author: "Ada", appliedBy: "Bo", coAuthors: ["Cy"], url: url(last) },
+    ]);
+    expect(JSON.stringify(commits)).not.toContain("@");
+  });
+
   test("shows the latest version of an open patch and says who sent it", async () => {
     const patch = json(`/patches/${TWICE}`);
     patch.merges = [];
@@ -183,7 +209,7 @@ describe("changes on Radicle", () => {
     Object.assign(patch.revisions[1], { base: "b".repeat(40), author: { id: `did:key:${NODE}` } });
     const diff = json("/diff/ee9ab3d97691e904ee5c39405041cb933bb29e69/92b34a783ee7a4d6b489a6c6a4bdafc4aab2a8bd");
     const { source } = open({ [api(OAK, `/patches/${TWICE}`)]: { json: patch }, [api(OAK, `/diff/${"b".repeat(40)}/${patch.revisions[1].oid}`)]: { json: diff } });
-    expect(await source.readChange!({ pull: TWICE })).toMatchObject({ state: "open", revision: { number: 2, of: 2, author: NODE.slice(0, 12) }, date: "2026-09-04T14:03:43Z" });
+    expect(await source.readChange!({ pull: TWICE })).toMatchObject({ state: "open", revision: { number: 2, of: 2, author: `id ${NODE.slice(0, 12)}` }, date: "2026-09-04T14:03:43Z" });
   });
 
   test("reads a commit with its parent, in every form its lines come in", async () => {
@@ -191,6 +217,7 @@ describe("changes on Radicle", () => {
     const change = await open().source.readChange!({ commit: SHA });
     expect(change).toMatchObject({ kind: "commit", number: null, state: null, author: "Lars Wirzenius", from: commit.commit.parents[0], to: SHA, url: `https://radicle.network/nodes/${OAK}/${RID}/commits/${SHA}` });
     expect(change.files.length).toBeGreaterThan(0);
+    expect(change.commits).toMatchObject([{ sha: SHA, message: "chore: update dch", parents: 1 }]);
     const hunk = { header: "@@ -1 +1,2 @@\n", lines: [{ type: "deletion", line: [104, 105, 10] }, { type: "addition", line: "hi\n" }, { type: "addition", line: "there" }, { type: "mystery", line: "?" }] };
     commit.diff = { files: [
       { status: "modified", path: "a.txt", diff: { hunks: [hunk], stats: { additions: 2, deletions: 1 } } },
@@ -199,9 +226,9 @@ describe("changes on Radicle", () => {
       { status: "deleted", path: "gone.bin", diff: { type: "binary" } },
       { status: "added", path: "../escape", diff: {} }, { status: "unheard-of", path: "b.txt" }, null,
     ] };
-    commit.commit.parents = [];
+    Object.assign(commit.commit, { parents: [], summary: "Say it on one line, and why", description: "Say it on one line,\nand why\n\nBecause it is short." });
     const made = await open({ [api(OAK, `/commits/${SHA}`)]: { json: commit } }).source.readChange!({ commit: SHA });
-    expect(made.from).toBeNull();
+    expect(made).toMatchObject({ from: null, title: "Say it on one line, and why", body: "Because it is short." });
     expect(made.files).toEqual([
       { path: "a.txt", status: "modified", additions: 2, deletions: 1, patch: "@@ -1 +1,2 @@\n-hi\n+hi\n+there\n\\ No newline at end of file" },
       { path: "new.txt", previousPath: "old.txt", status: "renamed", additions: 0, deletions: 0 },

@@ -148,7 +148,7 @@ export function MatchingQuestionBody({
 									onValueChange={(value) => onSetChoice(rowIndex, value, q.uniqueMatches !== false)}
 									aria-label={`Match for ${row.item}`} className={css({ height: "3rem", width: "100%", borderRadius: "0.375rem", border: "1px dashed var(--border)", background: "color-mix(in srgb, var(--muted) 20%, transparent)", paddingInline: "0.5rem", fontSize: "0.75rem", color: "var(--muted-foreground)", outline: "none", _focus: { borderColor: "var(--primary)" }, [sm]: { fontSize: "0.875rem" } })}
 								>
-									<option value="">Drop or choose...</option>
+									<option value="">Drop or choose…</option>
 									{q.choices?.map((choice, choiceIndex) => {
 										const usedElsewhere = q.uniqueMatches !== false && selectedMatches.has(choice) && row.choice !== choice;
 										return (

@@ -143,6 +143,20 @@ describe("before a gesture", () => {
 });
 
 describe("downloads", () => {
+	test("the count warms just this game and its shared cues", async () => {
+		const { player, loaded, settle } = rig();
+		player.unlock();
+		player.play("arcade.trace.tick");
+		await settle();
+		expect(loaded).toContain("brass-1.mp3");
+		expect(loaded).toContain("glass.mp3");
+		expect(loaded).not.toContain("roller-1.mp3");
+		expect(loaded).not.toContain("flutter-1.mp3");
+		player.play("arcade.bookmoth.tick");
+		await settle();
+		expect(loaded).toContain("flutter-1.mp3");
+		expect(loaded).not.toContain("roller-1.mp3");
+	});
 	test("a category comes with its first cue, and answers follow whatever played first", async () => {
 		const { player, loaded, settle, advance } = rig();
 		player.unlock();

@@ -1,0 +1,63 @@
+/* The films of a repository: the shelf, and the page of one film. 1rem is 20.8px here, so .625rem is 13px. */
+
+.cb-panes[data-view=films]:not(:has(.cb-watch)) > .cb-main { overflow: auto; overscroll-behavior: contain; }
+.cb-panes[data-view=films][data-margin] { grid-template-columns: minmax(20rem, 7fr) minmax(0, 5fr); }
+.cb-panes[data-view=films] > .cb-margin { overflow: hidden; display: flex; flex-direction: column; }
+
+/* ── Shelf ─────────────────────────────────────────────────────────────── */
+.cf-shelf { width: 100%; max-width: 46rem; margin: 0 auto; padding: 1.35rem 1rem 3rem; display: grid; grid-template-columns: minmax(0, 1fr); gap: 1.35rem; }
+.cf-shelf > header { display: grid; gap: .3rem; }
+.cf-shelf > header h2 { font: var(--margin-weight) 1.3462rem/1.18 var(--font-margin); letter-spacing: var(--keating-type-tracking); font-synthesis: none; }
+.cf-shelf > header h2:focus { outline: none; }
+.cf-shelf > header p { max-width: 36em; color: var(--ink-soft); }
+.cf-shelf > section { display: grid; grid-template-columns: minmax(0, 1fr); gap: .34rem; }
+.cf-shelf h3 { font: 600 .721rem/1.4 var(--font-ui); }
+.cb .cf-films { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(11.5rem, 100%), 1fr)); gap: .96rem .82rem; margin-top: .24rem; }
+.cf-card > button { display: grid; gap: .43rem; align-content: start; width: 100%; height: 100%; padding: 0; border: 0; background: none; color: inherit; font: inherit; text-align: start; cursor: pointer; }
+.cf-card > button:focus-visible { outline: 2px solid var(--green-deep); outline-offset: 4px; border-radius: .1923rem; }
+.cf-says { display: grid; gap: .1rem; }
+.cf-says > b { font: 600 .673rem/1.35 var(--font-ui); overflow-wrap: anywhere; }
+.cf-says > span { display: -webkit-box; overflow: hidden; -webkit-box-orient: vertical; -webkit-line-clamp: 3; color: var(--ink-soft); font-size: .5769rem; line-height: 1.5; overflow-wrap: anywhere; }
+.cf-says code { font-size: .94em; }
+.cf-card[data-large] { grid-column: 1 / -1; }
+.cf-card[data-large] > button { grid-template-columns: minmax(0, 6fr) minmax(0, 5fr); align-items: center; gap: 1.1rem; }
+.cf-card[data-large] .cf-says { gap: .3rem; }
+.cf-card[data-large] .cf-says > b { font: 600 1.0577rem/1.25 var(--k-reading); }
+.cf-card[data-large] .cf-says > span { font-size: .673rem; }
+.cf-card[data-large] .cf-through { display: grid; gap: .19rem; margin-top: .34rem; counter-reset: place; font-size: .625rem; line-height: 1.45; }
+.cf-through > span { position: relative; padding-inline-start: 1.15rem; color: var(--ink); }
+.cf-through > span::before { counter-increment: place; content: counter(place); position: absolute; inset-inline-start: 0; width: .72rem; color: var(--k-ink-faint); font: 600 .5288rem/1.71 var(--mono-body); text-align: end; }
+
+/* The opening card of the film in small: its files on squared paper, the one with the most to see on top. */
+.cf-poster { position: relative; display: block; overflow: hidden; container-type: inline-size; aspect-ratio: 16 / 9; border: 1.5px solid var(--k-strong-line); border-radius: .1923rem; background: linear-gradient(var(--cf-grid) 1px, transparent 1px) 0 5px / 12px 12px, linear-gradient(90deg, var(--cf-grid) 1px, transparent 1px) 5px 0 / 12px 12px, var(--paper); --cf-grid: color-mix(in srgb, var(--ink) 7%, transparent); }
+.cf-sheet { position: absolute; top: calc(12% + var(--above) * 12%); left: calc(16% + (var(--below) - var(--above)) * 4%); width: 68%; aspect-ratio: 1; border: 1.5px solid var(--k-strong-line); background: #0c1510; box-shadow: 3px 3px 0 var(--k-strong-line); }
+.cf-sheet > b { display: block; overflow: hidden; padding: 1.4cqi 3.2cqi; border-bottom: 1px solid #24382b; color: #fff; font: 700 max(9px, 2.9cqi)/1.35 var(--mono-body); text-overflow: ellipsis; white-space: nowrap; }
+.cf-sheet > svg { display: block; width: 100%; opacity: .85; }
+.cf-card > button:is(:hover, :focus-visible) .cf-sheet { translate: 0 calc((var(--above) + 1) * -1.6%); }
+.cf-card > button:hover .cf-poster { box-shadow: var(--k-hard-shadow); }
+.cf-length, .cf-watched { position: absolute; bottom: .38rem; display: inline-flex; align-items: center; gap: .24rem; padding: .19rem .38rem; border: 1.5px solid var(--k-strong-line); border-radius: .1442rem; background: var(--card); color: var(--ink); font: 600 .5529rem/1.3 var(--mono-body); font-variant-numeric: tabular-nums; }
+.cf-length { left: .38rem; }
+.cf-watched { right: .38rem; color: var(--green-deep); }
+
+.cf-ask { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: end; gap: .43rem; padding: .77rem .82rem .72rem; border: 1px solid var(--line); border-radius: .1923rem; background: var(--paper-deep); }
+.cf-ideas { grid-column: 1 / -1; display: flex; flex-wrap: wrap; gap: .29rem; }
+.cf-ideas .k-chip { height: auto; min-height: 1.1538rem; white-space: normal; text-align: start; }
+
+/* ── One film ──────────────────────────────────────────────────────────── */
+.cf-page:focus { outline: none; }
+.cf-under { display: grid; gap: .58rem; max-width: 46rem; }
+.cf-under .cb-more p { margin-top: .3rem; }
+.cf-page .cb-stage { container-type: inline-size; }
+
+@media (max-width: 760px) {
+  .cf-card[data-large] > button { grid-template-columns: minmax(0, 1fr); gap: .53rem; }
+  .cb .cf-films { grid-template-columns: repeat(auto-fill, minmax(min(9.5rem, 100%), 1fr)); }
+  .cf-ask { grid-template-columns: minmax(0, 1fr); }
+  .cf-ask > .k-button { justify-self: start; }
+}
+@media (pointer: coarse) {
+  .cf-ideas .k-chip { min-height: 44px; }
+}
+@media (prefers-reduced-motion: no-preference) {
+  :root:not([data-reduce-motion=true]) .cf-sheet { transition: translate .28s cubic-bezier(.2, .7, .2, 1); }
+}

@@ -1,0 +1,22 @@
+{
+  "about": "The size and shape of a store or credential request: at most 64 KiB as JSON.stringify writes it, 12 levels and 1000 values. The outermost value is level 0, and every value counts, the outermost and each container included; names of fields count towards the size, not towards the number.",
+  "cases": [
+    { "name": "nothing", "value": null },
+    { "name": "a lesson with line separators inside a sentence", "value": { "text": "one\u2028two\u2029three" } },
+    { "name": "numbers", "value": [0, -1, 1.5, 1e21, 5e-324] },
+    { "name": "text of exactly 64 KiB with its quotes", "value": { "$repeat": ["a", 65534] } },
+    { "name": "text one byte longer", "value": { "$repeat": ["a", 65535] }, "error": "RPC payload is too large." },
+    { "name": "quotes, which take two bytes each", "value": { "$repeat": ["\"", 32767] } },
+    { "name": "one quote more", "value": { "$repeat": ["\"", 32768] }, "error": "RPC payload is too large." },
+    { "name": "control characters, which take six bytes each", "value": { "$repeat": ["\u0001", 10922] } },
+    { "name": "one control character more", "value": { "$repeat": ["\u0001", 10923] }, "error": "RPC payload is too large." },
+    { "name": "letters of two bytes", "value": { "$repeat": ["é", 32767] } },
+    { "name": "one letter of two bytes more", "value": { "$repeat": ["é", 32768] }, "error": "RPC payload is too large." },
+    { "name": "a field name counts as well", "value": { "$fields": [1, { "$repeat": ["k", 65536] }, null] }, "error": "RPC payload is too large." },
+    { "name": "1000 values, the list included", "value": { "$fill": [null, 999] } },
+    { "name": "1001 values", "value": { "$fill": [null, 1000] }, "error": "RPC payload has too many values." },
+    { "name": "1000 fields", "value": { "$fields": [1000, "k", null] }, "error": "RPC payload has too many values." },
+    { "name": "12 levels", "value": { "$nest": [12, "deep"] } },
+    { "name": "13 levels", "value": { "$nest": [13, "deep"] }, "error": "RPC payload is too deeply nested." }
+  ]
+}

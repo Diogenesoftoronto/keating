@@ -1,5 +1,5 @@
 /** Optional, account-scoped proxy memory. Review never delays the teacher. */
-import { MEMORY_CATEGORIES, admitMemoryBank, memoryBankPrompt, memoryQuotes, rankedMemoryBank, reviewMemoryCandidates, roomInMemoryBank, type MemoryBank,
+import { MEMORY_CATEGORIES, admitMemoryBank, forgetChats, memoryBankPrompt, memoryQuotes, rankedMemoryBank, reviewMemoryCandidates, roomInMemoryBank, type MemoryBank,
   type MemoryAdmissionCandidate, type MemoryAdmissionDecision, type MemoryCategory, type RecalledPassage, type ReviewerMemory,
   type JudgementCaller, type NeedleSearchResult } from "@keating/learner-contracts";
 import type { AgentOptions } from "@earendil-works/pi-agent-core";
@@ -71,6 +71,8 @@ export interface WebMemoryStore {
   read(scope: string): Promise<BankRecord>;
   commit(scope: string, revision: number, bank: MemoryBank, review: BankRecord["reviews"][number], current: () => boolean): Promise<boolean>;
   override?(scope: string, change: MemoryOverride): Promise<void>;
+  /** Drops what every account's bank holds from these chats. */
+  forget?(sessionIds: readonly string[]): Promise<void>;
 }
 const OVERRIDE_LIMIT = 128;
 const noOverrides = (): MemoryOverrides => ({ rejected: [], admitted: [] });
@@ -104,6 +106,13 @@ export function applyMemoryOverride(before: BankRecord, change: MemoryOverride):
   const bank = change.kind === "reject" ? before.bank.filter(row => row.candidate.id !== id) : before.bank;
   return record({ revision: before.revision + 1, bank, reviews: before.reviews,
     overrides: { rejected: rejected.slice(-OVERRIDE_LIMIT), admitted: admitted.slice(-OVERRIDE_LIMIT) } });
+}
+
+function withoutChats(before: BankRecord, sessionIds: readonly string[]): BankRecord {
+  const after = forgetChats(before, sessionIds);
+  const admitted = before.overrides.admitted.filter(row => !sessionIds.includes(row.candidate.sessionId));
+  return admitted.length === before.overrides.admitted.length ? after
+    : { ...after, revision: before.revision + 1, overrides: { ...before.overrides, admitted } };
 }
 
 /** IndexedDB compare-and-swap protects another tab's bank; never shares the explicit profile store. */
@@ -150,6 +159,23 @@ export function createIndexedDbWebMemoryStore(factory: IDBFactory = indexedDB, n
         const tx = db.transaction("banks", "readwrite"), storage = tx.objectStore("banks"), request = storage.get(scope);
         request.onsuccess = () => {
           try { storage.put(applyMemoryOverride(record(request.result), change), scope); } catch { tx.abort(); }
+        };
+        tx.oncomplete = () => resolve();
+        tx.onerror = tx.onabort = () => reject(new Error("memory_storage_unavailable"));
+      });
+    },
+    async forget(sessionIds) {
+      const db = await open();
+      return new Promise((resolve, reject) => {
+        const tx = db.transaction("banks", "readwrite"), request = tx.objectStore("banks").openCursor();
+        request.onsuccess = () => {
+          const cursor = request.result;
+          if (!cursor) return;
+          try {
+            const before = record(cursor.value), after = withoutChats(before, sessionIds);
+            if (after !== before) cursor.update(after);
+          } catch { /* Another account's unreadable bank does not keep the rest from being cleared. */ }
+          cursor.continue();
         };
         tx.oncomplete = () => resolve();
         tx.onerror = tx.onabort = () => reject(new Error("memory_storage_unavailable"));
@@ -369,4 +395,8 @@ export async function currentWebMemoryScope(account = sharedAccount ??= createWe
 export async function applyWebMemoryOverride(scope: string, change: MemoryOverride, store: WebMemoryStore = sharedStore ??= createIndexedDbWebMemoryStore()): Promise<void> {
   if (!store.override) throw new Error("memory_storage_unavailable");
   await store.override(scope, change);
+}
+/** Drops everything saved from chats that were deleted, whichever account they were saved under. */
+export async function forgetWebMemories(sessionIds: readonly string[], store: WebMemoryStore = createIndexedDbWebMemoryStore()): Promise<void> {
+  if (sessionIds.length) await store.forget?.(sessionIds);
 }

@@ -8,6 +8,7 @@ import { composerCommands } from "../src/tui/host/flows/composer-hints.js";
 import { showCommandPalette, showFileReferencePicker, showTranscriptSearch, showUiActions } from "../src/tui/host/flows/pickers.js";
 import { presentPromptOutcome, retryLastPrompt, runExplicitShell, submit } from "../src/tui/host/flows/prompt.js";
 import { showDebug, showSettings } from "../src/tui/host/flows/settings.js";
+import { inBackground } from "../src/tui/host/state.js";
 import { SPEAKING, THINKING } from "../src/tui/activity.js";
 import { NO_MODEL, TUI_COMMANDS, type TranscriptEntry } from "../src/tui/view-model.js";
 import { TUI_DEBUG_ACTIONS } from "../src/tui/debug.js";
@@ -89,9 +90,30 @@ describe("showTranscriptSearch / showUiActions", () => {
     ];
     harness.script(choose("Hint"));
     await showUiActions(harness.ctx);
-    expect(harness.dialogs[0]!.title).toBe("Quiz actions");
+    expect(harness.dialogs[0]!.title).toBe("Quiz");
     expect(harness.dialogs[0]!.kind === "select" && harness.dialogs[0].options).toEqual(["1. Answer — write", "2. Hint"]);
     expect(ran).toEqual(["b"]);
+  });
+
+  test("the learner is waited for only where there is something for them to do", async () => {
+    harness = await createFlowHarness();
+    const { surface } = harness.ctx;
+    const holding = (id: string, ...types: string[]) => ({ id, title: "Quiz", nodes: types.map((type) => ({ type })) }) as never;
+    const [take, file] = [{ id: "take", label: "Take quiz", run: async () => {} }, { id: "export", label: "Export evidence", aside: true, run: async () => {} }];
+    surface.setUiDocument(holding("lesson", "deck", "quiz"), [take, file]);
+    expect(harness.parts.signal.activity?.label).toBe("Cards ready");
+    surface.setUiDocument(holding("lesson", "callout", "quiz"), [take, file]);
+    expect(harness.parts.signal.activity?.label).toBe("Quiz ready");
+    expect(harness.status()).toContain("^U 1 action ");
+    // The paperwork that is left when a quiz is over stays in the list, and nothing points there.
+    for (const document of [holding("lesson", "callout"), holding("an older one", "quiz")]) {
+      surface.setUiDocument(document, [file]);
+      expect(harness.status()).not.toContain("^U");
+      expect(harness.parts.signal.activity).toBeNull();
+    }
+    harness.script(choose("Export evidence"));
+    await showUiActions(harness.ctx);
+    expect(harness.dialogs).toHaveLength(1);
   });
 });
 
@@ -323,7 +345,7 @@ describe("prompt flows", () => {
   });
 
   test("every local command the composer advertises is run here, never sent to Pi", async () => {
-    const elsewhere = new Set(["shell", "onboarding", "setup"]);
+    const elsewhere = new Set(["shell", "quit", "onboarding", "setup"]);
     for (const { name } of composerCommands([]).filter((command) => !elsewhere.has(command.name))) {
       harness = await createFlowHarness();
       harness.script(undefined);
@@ -342,6 +364,31 @@ describe("prompt flows", () => {
     expect(settled?.action).toBe("shell");
   });
 
+  test("/quit and /exit leave, and stop the tutor behind them", async () => {
+    for (const words of ["/quit", "/exit"]) {
+      harness = await createFlowHarness();
+      const { ctx, setup, state } = harness;
+      const settled: OpenTuiExitResult[] = [];
+      state.settle = (result) => { settled.push(result); };
+      await submit(ctx, words);
+      expect(settled).toEqual([{ action: "exit" }]);
+      expect(setup.renderer.isDestroyed).toBe(true);
+      expect(harness.calls.client.map(([method]) => method)).toEqual(["stop"]);
+    }
+  });
+
+  test("work that is under way when the learner leaves ends without a word", () => {
+    const failing = (heard: unknown[]) => ({
+      catch(handler: (error: unknown) => void) {
+        try { handler("The screen is gone."); } catch (error) { heard.push(error); }
+      },
+    }) as unknown as Promise<unknown>;
+    const [gone, up]: unknown[][] = [[], []];
+    inBackground({ settled: true }, failing(gone!));
+    inBackground({ settled: false }, failing(up!));
+    expect([gone, up]).toEqual([[], ["The screen is gone."]]);
+  });
+
   test("an unreadable @file keeps the exact draft and sends nothing", async () => {
     harness = await createFlowHarness();
     await submit(harness.ctx, "summarise @missing-file.md");
@@ -355,7 +402,7 @@ describe("prompt flows", () => {
     await submit(harness.ctx, "hello");
     expect(harness.composer.value).toBe("hello");
     expect(harness.entryTitles()).toEqual(["You", "Message not sent"]);
-    expect(harness.status()).toContain("Exact draft restored");
+    expect(harness.status()).toContain("Your words are back");
     await retryLastPrompt(harness.ctx);
     expect(harness.calls.client.filter(([name]) => name === "prompt")).toHaveLength(2);
   });
@@ -450,7 +497,7 @@ describe("recovery", () => {
     expect(restorePendingDraft(harness.ctx, "provider timeout")).toBe("draft");
     expect(harness.composer.value).toBe("draft");
     expect(harness.entries()[0]!.body).toContain("provider timeout");
-    expect(harness.status()).toContain("^R retries");
+    expect(harness.status()).toContain("^R sends them again");
   });
 
   function fakeEvents() {

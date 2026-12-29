@@ -1,4 +1,4 @@
-import type { StoryRole, StoryTrend } from "../../../../../shared/codebase/index.js";
+import type { StoryTrend } from "../../../../../shared/codebase/index.js";
 
 const DAY = new Intl.DateTimeFormat(undefined, { day: "numeric", month: "long", year: "numeric", timeZone: "UTC" });
 const MONTH = new Intl.DateTimeFormat(undefined, { month: "long", year: "numeric", timeZone: "UTC" });
@@ -14,9 +14,5 @@ export function stretch(from: string, to: string): string {
 	const start = Date.parse(from);
 	return MONTH.formatRange(start, Math.max(start, Date.parse(to) - 1));
 }
-
-export const ROLES: Record<StoryRole, string> = {
-	started: "started it", maintains: "looks after it", reviews: "reviews changes", writes: "writes code", documents: "writes documentation", reports: "reports problems",
-};
 
 export const TRENDS: Record<StoryTrend, string> = { new: "New", busy: "Busy", mending: "Being mended", settling: "Settling", settled: "Settled" };

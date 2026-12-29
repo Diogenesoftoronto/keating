@@ -24,6 +24,7 @@ A scenario is JSON:
         {"until": "Ask Keating"},          wait for text on screen
         {"strip": "intro", "frames": 8, "every": 0.12},
         {"type": "What is Raft?"}, {"key": "enter"},
+        {"paste": "Two lines\\nat once"},
         {"settle": 0.8},                   wait for the output to go quiet
         {"mark": "answer"}
       ]
@@ -88,6 +89,7 @@ class Screen:
         self.pending = ""
         self.replies: list[str] = []
         self.cursor_visible = True
+        self.mid_frame = False
         self.reset()
 
     def reset(self) -> None:
@@ -218,6 +220,8 @@ class Screen:
                 self.reset()
             if 25 in numbers:
                 self.cursor_visible = final == "h"
+            if 2026 in numbers:
+                self.mid_frame = final == "h"
         elif final == "n" and first == 6:
             self.replies.append(f"\x1b[{self.y + 1};{self.x + 1}R")
         elif final == "c" and not prefix:
@@ -337,6 +341,10 @@ class Session:
         os.write(self.fd, text.encode())
 
     def mark(self, name: str) -> None:
+        # A terminal shows whole frames, so a photograph waits for the one being written.
+        end = time.monotonic() + 0.5
+        while self.screen.mid_frame and not self.exited and time.monotonic() < end:
+            self.pump(0.05)
         self.marks.append({
             "name": name,
             "time": round(time.monotonic() - self.started, 4),
@@ -394,6 +402,9 @@ def play(session: Session, steps: list[dict]) -> None:
             for char in step["type"]:
                 session.write(char)
                 session.run_for(float(step.get("delay", 0.02)))
+        elif "paste" in step:
+            session.write(f"\x1b[200~{step['paste']}\x1b[201~")
+            session.run_for(float(step.get("delay", 0.15)))
         elif "key" in step or "keys" in step:
             for name in step.get("keys") or [step["key"]]:
                 session.write(key_bytes(name))

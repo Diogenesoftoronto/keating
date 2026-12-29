@@ -69,6 +69,14 @@ describe("a tutor that is still starting", () => {
     expect(client.getStderr()).toBe("");
   });
 
+  test("a tutor that comes up but cannot be used is no use to anyone waiting either", async () => {
+    const { client, open, start, calls } = tutor();
+    const waiting = Promise.allSettled([client.getState(), open(async () => { throw new Error("No session."); })]);
+    start();
+    expect((await waiting).map((outcome) => outcome.status === "rejected" && outcome.reason.message)).toEqual(["No session.", "No session."]);
+    expect(calls).toEqual([]);
+  });
+
   test("stopping early calls the start off; stopping later stops the tutor", async () => {
     const early = tutor();
     await early.client.stop();

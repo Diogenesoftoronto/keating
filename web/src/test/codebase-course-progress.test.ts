@@ -1,8 +1,8 @@
 import { beforeAll, describe, expect, test } from "bun:test";
 import fc from "fast-check";
-import type { CodebaseCourse, CourseUnit } from "../../../shared/codebase/index.js";
+import { overlaps, restsOn, shows, type CodebaseCourse, type CourseUnit } from "../../../shared/codebase/index.js";
 import {
-	courseStanding, emptyCourse, evidenceNow, NO_HELP, reservedQuestions, resultOf, sittingEvidence, unitStanding, withActivity, withFinish, withPlace, withSittingAnswer, withSittingBegun, withSittingEnded, withSittingHelped,
+	askedNow, courseStanding, emptyCourse, evidenceNow, lessonsToRevisit, NO_HELP, reservedQuestions, resultOf, sittingEvidence, unitStanding, withActivity, withFinish, withPlace, withSittingAnswer, withSittingBegun, withSittingEnded, withSittingHelped,
 	type CourseRecord,
 } from "../keating/codebase/course-progress";
 import { jotter } from "./fixtures/jotter";
@@ -96,6 +96,41 @@ describe("a unit", () => {
 		const { latest, open } = unitStanding(ended, first);
 		expect(open).toBeUndefined();
 		expect(resultOf(latest!)).toEqual({ credit: 1, asked: next.set.activities.length, needed: Math.ceil(next.set.activities.length * 0.75), passed: false });
+	});
+});
+
+describe("a checkpoint", () => {
+	test("goes on at the first question without an answer", () => {
+		const begun = withSittingBegun(emptyCourse(START), first, first.checkpoint[0]!, "show", START);
+		const { activities } = first.checkpoint[0]!;
+		expect(askedNow(unitStanding(emptyCourse(START), first))).toBeUndefined();
+		expect(askedNow(unitStanding(begun, first))).toEqual({ set: first.checkpoint[0]!, position: 0 });
+		const answered = withSittingAnswer(begun, first, activities[0]!.id, 0, START);
+		expect(askedNow(unitStanding(answered, first))?.position).toBe(1);
+	});
+
+	test("that lost its questions in an update can be begun again", () => {
+		const begun = withSittingBegun(emptyCourse(START), first, first.checkpoint[0]!, "show", START);
+		const updated: CourseUnit = { ...first, checkpoint: first.checkpoint.map((set) => ({ ...set, id: `${set.id}-new` })) };
+		expect(unitStanding(begun, updated).open).toBeUndefined();
+		const again = withSittingBegun(begun, updated, updated.checkpoint[0]!, "show", START + HOUR);
+		expect(unitStanding(again, updated).open).toMatchObject({ set: updated.checkpoint[0]!.id, credits: {} });
+		// The one that cannot be finished is not kept beside it.
+		expect(again.sittings[first.id]).toHaveLength(1);
+		expect(sit(again, updated, 1, START + HOUR).sittings[first.id]!.every((sitting) => sitting.endedAt !== undefined)).toBe(true);
+	});
+
+	test("that went wrong sends the learner to the lessons that opened the code", () => {
+		for (const unit of course.units) {
+			const [set] = unit.checkpoint;
+			const sitting = (credit: number) => ({ set: set!.id, purpose: "show" as const, at: START, endedAt: START, credits: Object.fromEntries(set!.activities.map((one) => [one.id, credit])) });
+			expect(lessonsToRevisit(unit, sitting(1))).toEqual([]);
+			const back = lessonsToRevisit(unit, sitting(0));
+			expect(back.length).toBeLessThanOrEqual(2);
+			for (const lesson of back) expect(unit.lessons).toContain(lesson);
+			const opens = (lesson: CourseUnit["lessons"][number]) => set!.activities.flatMap(restsOn).some((line) => lesson.activities.flatMap(shows).some((seen) => overlaps(line, seen)));
+			if (unit.lessons.some(opens)) expect(opens(back[0]!)).toBe(true);
+		}
 	});
 });
 

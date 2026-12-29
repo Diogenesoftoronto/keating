@@ -363,7 +363,7 @@ describe("the course", () => {
 		test(`goes back to a commit on ${host}`, async () => {
 			const { fetch, asked } = replay({});
 			stub = spyOn(globalThis, "fetch").mockImplementation(fetch as typeof globalThis.fetch);
-			await expect(readCourseChange({ ...INDEX, repo }, { from: null, to: SHA, title: "", files: [] })).rejects.toThrow();
+			await expect(readCourseChange(repo, { from: null, to: SHA, title: "", files: [] })).rejects.toThrow();
 			expect(new URL(asked[0]!).host).toBe(host);
 		});
 	}

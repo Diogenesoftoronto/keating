@@ -1,7 +1,7 @@
 import { expect, test } from "bun:test";
 import { createHash } from "node:crypto";
 import { admitMemoryBank, memoryAdmissionQuestions, questionDigest, reviewMemoryCandidates, thresholdKey, type JudgementCaller, type MemoryBank, type NeedleSearchResult } from "@keating/learner-contracts";
-import { clearMobileMemoryBanks, createAsyncStorageMobileMemoryStore, createMobileMemoryAdmission, mobileMemoryCandidates } from "../src/lib/judgement/memory-admission";
+import { clearMobileMemoryBanks, createAsyncStorageMobileMemoryStore, createMobileMemoryAdmission, forgetMobileMemories, mobileMemoryCandidates } from "../src/lib/judgement/memory-admission";
 import { mobileNeedleSources } from "../src/lib/needle-retrieval";
 import type { ChatSession } from "../src/lib/types";
 import type { MobileJudgementRuntime } from "../src/lib/judgement/runtime";
@@ -87,6 +87,23 @@ test("clearing learning data removes the memories of every account and nothing e
   expect(f.items.size).toBe(2); f.items.set("keating.mobile.other", "keep");
   await clearMobileMemoryBanks({ getAllKeys: async () => [...f.items.keys()], multiRemove: async keys => { for (const key of keys) f.items.delete(key); } });
   expect([...f.items.keys()]).toEqual(["keating.mobile.other"]);
+  expect((await f.store.read("account-a")).bank).toEqual([]); f.controller.dispose();
+});
+
+test("a deleted lesson leaves every account's bank and recent reviews, and a review under way cannot put it back", async () => {
+  const f = fixture(); await f.review(); f.setScope("account-b"); await f.review();
+  f.items.set("keating.mobile.other", "astronomy notes"); f.items.set("keating:proxy-memory:v1:unreadable", "{");
+  const storage = { ...f.rawStorage, getAllKeys: async () => [...f.items.keys()] };
+  const before = await f.store.read("account-a"), stored = [...f.items];
+  await forgetMobileMemories([], storage); await forgetMobileMemories(["another"], storage);
+  expect([...f.items]).toEqual(stored);
+  await forgetMobileMemories(["past"], storage);
+  for (const scope of ["account-a", "account-b"]) {
+    const saved = await f.store.read(scope);
+    expect(saved.bank).toEqual([]); expect(JSON.stringify(saved)).not.toContain("astronomy");
+  }
+  expect(f.items.get("keating.mobile.other")).toBe("astronomy notes");
+  expect(await f.store.commit("account-a", before.revision, before.bank, before.reviews[0], () => true)).toBe(false);
   expect((await f.store.read("account-a")).bank).toEqual([]); f.controller.dispose();
 });
 

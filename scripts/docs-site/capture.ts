@@ -105,7 +105,7 @@ console.log(`Recorded provenance for ${screenshots.length} documentation screens
 type DocsPage = { sections: { screenshots?: { src: string; width: number; height: number; caption: string }[] }[] };
 const byFile = new Map(screenshots.map(shot => [`/assets/screenshots/${shot.file}`, shot]));
 const referenced = new Set<string>();
-for (const name of ["getting-started.json", "learning.json"]) {
+for (const name of ["getting-started.json", "codebases.json", "learning.json"]) {
   const path = join(root, "scripts/docs-site/content", name);
   const pages = JSON.parse(await readFile(path, "utf8")) as DocsPage[];
   for (const page of pages) for (const section of page.sections) for (const picture of section.screenshots ?? []) {

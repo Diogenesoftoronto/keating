@@ -971,6 +971,11 @@ async function runSelectedCommand(rawArgs: string[]): Promise<void> {
       await explainCommand(cwd, args);
       return;
     }
+    case "codebase": {
+      const { codebaseCommand } = await import("../core/codebase.js");
+      await codebaseCommand(cwd, args);
+      return;
+    }
     case "verify": {
       const topic = args.join(" ").trim();
       if (!topic) throw commandUsage("verify", "keating verify derivative");

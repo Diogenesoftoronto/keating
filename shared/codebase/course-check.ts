@@ -100,21 +100,23 @@ function answers(activity: CodeActivity): string[][] {
   switch (activity.kind) {
     case "question": {
       const { kind, correctAnswer, choices, explanation } = activity.question.question;
-      if (kind === "matching") return pairs(activity.question.question).map(({ item, label }) => [label, ...(spans(item).length ? spans(item) : [item])]);
-      const right = kind === "multiple_choice" ? choices?.find((choice) => choice.id === correctAnswer)?.label : undefined;
+      if (kind === "matching") return pairs(activity.question.question).map(({ item, label }) => [bare(label), ...(spans(item).length ? spans(item) : [item])]);
+      const right = kind === "multiple_choice" ? bare(choices?.find((choice) => choice.id === correctAnswer)?.label ?? "") : "";
       if (right && activity.question.kind === "why") return [[right]];
       if (!right || !/^[\w$./@-]{3,}$/.test(right)) return [];
       // A file on its own says nothing: what gives it away is seeing it together with the name that was asked for.
       const wanted = activity.question.kind === "locate" ? spans(explanation ?? "").find((name) => name !== right) : undefined;
       return [[right, ...(wanted ? [wanted.split(".").at(-1)!] : [])]];
     }
-    case "trace": return activity.steps.map((step) => [step.choices.find((choice) => choice.id === step.answer)?.label ?? ""]);
+    case "trace": return activity.steps.map((step) => [bare(step.choices.find((choice) => choice.id === step.answer)?.label ?? "")]);
     case "impact": return activity.candidates.flatMap(({ path, use }) => use ? [[path]] : []);
     case "wire": return activity.missing.map((edge) => [edge.from, edge.to].map((id) => activity.nodes.find((node) => node.id === id)?.label ?? ""));
     default: return [];
   }
 }
 
+/** A label without the marks that set it as code. */
+const bare = (label: string) => label.replace(/`/g, "");
 const spans = (text: string) => [...text.matchAll(/`([^`]+)`/g)].map((match) => match[1]!);
 
 const patterns = new Map<string, RegExp>();
@@ -169,6 +171,14 @@ export function minutesFor(activity: CodeActivity): number {
   }
 }
 
+/** How long the lessons of some units take, in words: "25 minutes" for one of them, "about 2 hours" for a whole course. */
+export function studyTime(...units: readonly CourseUnit[]): string {
+  const minutes = units.flatMap((unit) => unit.lessons).reduce((sum, lesson) => sum + lesson.minutes, 0);
+  if (minutes < 60) return `${minutes} ${minutes === 1 ? "minute" : "minutes"}`;
+  const halves = Math.round(minutes / 30) / 2;
+  return halves === 1 ? "about an hour" : `about ${halves % 1 ? `${Math.floor(halves)} and a half` : halves} hours`;
+}
+
 export function courseLessons(course: CodebaseCourse): Array<{ unit: CourseUnit; lesson: CourseLesson }> {
   return course.units.flatMap((unit) => unit.lessons.map((lesson) => ({ unit, lesson })));
 }
@@ -188,7 +198,7 @@ export function lessonOfStop(course: CodebaseCourse, stopId: string): { unit: Co
 }
 
 /** Credit from 0 to 1 for picking some of a set: what was found, less what was picked wrongly. */
-function creditFor(picked: ReadonlySet<string>, right: ReadonlySet<string>): number {
+export function pickCredit(picked: ReadonlySet<string>, right: ReadonlySet<string>): number {
   let found = 0;
   let wrong = 0;
   for (const one of picked) { if (right.has(one)) found += 1; else wrong += 1; }
@@ -202,7 +212,7 @@ export function gradeArrange(activity: ArrangeActivity, order: readonly string[]
 }
 
 export function gradeImpact(activity: ImpactActivity, paths: readonly string[]): number {
-  return creditFor(new Set(paths), new Set(activity.candidates.flatMap(({ path, use }) => use ? [path] : [])));
+  return pickCredit(new Set(paths), new Set(activity.candidates.flatMap(({ path, use }) => use ? [path] : [])));
 }
 
 export const arrowKey = ({ from, to }: { from: string; to: string }) => `${from}>${to}`;
@@ -210,7 +220,7 @@ export const arrowKey = ({ from, to }: { from: string; to: string }) => `${from}
 /** Only the arrows the learner drew count; the ones already there are not theirs. */
 export function gradeWire(activity: WireActivity, arrows: ReadonlyArray<{ from: string; to: string }>): number {
   const given = new Set(activity.given.map(arrowKey));
-  return creditFor(new Set(arrows.map(arrowKey).filter((key) => !given.has(key))), new Set(activity.missing.map(arrowKey)));
+  return pickCredit(new Set(arrows.map(arrowKey).filter((key) => !given.has(key))), new Set(activity.missing.map(arrowKey)));
 }
 
 const isId: Check = (value) => typeof value === "string" && /^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$/.test(value);
@@ -261,7 +271,7 @@ const ACTIVITY: Readonly<Record<CodeActivity["kind"], Check>> = {
   account: shape({
     id: isId, kind: oneOf(["account"]), title: text(300), text: prose(4000), basis: oneOf(STORY_BASES), quotes: list(quote, 6), citation: nullable(citation), change: nullable((value) => byPull(value) || byCommit(value)),
   }, { people: list(person, 12, 1) }),
-  change: shape({ id: isId, kind: oneOf(["change"]), change: nullable(shape({ from: nullable(isCommitId), to: isCommitId, title: text(400), files: list(shape({ path: isSafeRepoPath, touched: (value) => typeof value === "boolean" }), 20, 2) })) }),
+  change: shape({ id: isId, kind: oneOf(["change"]), change: nullable(shape({ from: nullable(isCommitId), to: isCommitId, title: text(400), files: list(shape({ path: isSafeRepoPath, about: prose(400), touched: (value) => typeof value === "boolean" }), 20, 2) })) }),
 };
 const activity: Check = (value) => {
   const kind = (value as { kind?: unknown } | null)?.kind;
@@ -276,7 +286,7 @@ const course = shape({
   units: list(shape({
     id: isId, kind: oneOf(COURSE_UNIT_KINDS), title: text(300), outcome: text(1000), modules: list(isDirectory, 200),
     lessons: list(shape({ id: isId, title: text(300), aim: text(1000), minutes: integer(1, 60), activities: list(activity, 12, 1) }, {
-      brief: text(1000), reason: shape({ text: words(1000), basis: oneOf(["stated", "linked"]), quotes: list(quote, 4, 1) }),
+      brief: text(1000), reason: shape({ text: words(1000), basis: oneOf(["stated", "linked"]), quotes: list(quote, 4, 1) }, { moment: text(300) }),
     }), 12, 1),
     checkpoint: list(shape({ id: isId, activities: list(checked, 12, SMALLEST_SET) }, { brief: text(1000) }), 8, 1),
   }, { film: list(isId, 64, 1) }), 12),
@@ -290,7 +300,7 @@ function keyResolves(one: CodeActivity): boolean {
     case "trace": return one.steps.every((step) => {
       const right = step.choices.find((option) => option.id === step.answer);
       return right !== undefined && new Set(step.choices.map((option) => option.label)).size === step.choices.length && step.code.text.includes(GAP)
-        && !new RegExp(`(?<![\\w$])${right.label.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}(?![\\w$])`).test(step.code.text);
+        && !new RegExp(`(?<![\\w$])${bare(right.label).replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}(?![\\w$])`).test(step.code.text);
     });
     case "arrange": return one.blocks.length === one.order.length && new Set(one.order).size === one.order.length && one.order.every((id) => one.blocks.some((block) => block.id === id));
     case "wire": {

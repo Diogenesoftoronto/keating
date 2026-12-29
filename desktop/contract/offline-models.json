@@ -1,0 +1,98 @@
+{
+  "about": "The models that run on this computer: what the page may choose, and the exact files behind each choice. A shell downloads only these addresses and uses a file only when its size and SHA-256 match.",
+  "tutors": [
+    "mlboydaisuke/MiniCPM5-2B-LiteRT",
+    "litert-community/gemma-4-E4B-it-litert-lm",
+    "prism-ml/Ternary-Bonsai-2-27B-gguf"
+  ],
+  "judges": [
+    "mlboydaisuke/MiniCPM5-2B-LiteRT",
+    "SupersonicLabs/Julia-1-ONNX@82a2fadf8fccfccdc5fd4e1009ba8f1a265eb7a8/keating-scorer-v1/ort-1.29.0-cpu/tokenizers-0.1.3-metaspace-split-strict-v1/context2048-head512/threads4"
+  ],
+  "runner": {
+    "about": "What keating-offline prints for --probe.",
+    "identity": "keating-litert-0.16.0"
+  },
+  "liteRt": {
+    "mlboydaisuke/MiniCPM5-2B-LiteRT": {
+      "file": "MiniCPM5-2B_int4.litertlm",
+      "url": "https://huggingface.co/mlboydaisuke/MiniCPM5-2B-LiteRT/resolve/02e8a867ae318e633f2372ac81fc78dc4d8448e7/MiniCPM5-2B_int4.litertlm",
+      "bytes": 1553670064,
+      "sha256": "9858563beafbc6d5e0d25fcee3827541515296a9302ed3d088b16a58d4fbe7b8",
+      "multimodal": false
+    },
+    "litert-community/gemma-4-E4B-it-litert-lm": {
+      "file": "gemma-4-E4B-it.litertlm",
+      "url": "https://huggingface.co/litert-community/gemma-4-E4B-it-litert-lm/resolve/2eee7ac325f20eb8c9ac1d0e972f7c84663062da/gemma-4-E4B-it.litertlm",
+      "bytes": 3659530240,
+      "sha256": "0b2a8980ce155fd97673d8e820b4d29d9c7d99b8fa6806f425d969b145bd52e0",
+      "multimodal": true
+    }
+  },
+  "bonsai": {
+    "id": "prism-ml/Ternary-Bonsai-2-27B-gguf",
+    "runtime": "prism-b10743-adfffbe",
+    "endpoint": "http://127.0.0.1:8433/v1",
+    "minimumMemoryBytes": 12884901888,
+    "model": {
+      "file": "Ternary-Bonsai-2-27B-PTQ1_0.gguf",
+      "url": "https://huggingface.co/prism-ml/Ternary-Bonsai-2-27B-gguf/resolve/b072e1d3b35a0a630cece372c2127528e0994386/Ternary-Bonsai-2-27B-PTQ1_0.gguf",
+      "bytes": 5946648928,
+      "sha256": "53107f530aa52eb00912263ab1ee29bd199261c87cd7b4ad4ca1318c1fe33ee3"
+    },
+    "projector": {
+      "file": "Ternary-Bonsai-2-27B-mmproj-Q8_0.gguf",
+      "url": "https://huggingface.co/prism-ml/Ternary-Bonsai-2-27B-gguf/resolve/b072e1d3b35a0a630cece372c2127528e0994386/Ternary-Bonsai-2-27B-mmproj-Q8_0.gguf",
+      "bytes": 629246976,
+      "sha256": "6807ede61d570bb86ba34b756a0fa109edc33668604de867c6ea6d8f1d631903"
+    },
+    "runtimes": {
+      "linux:x64:cpu": {
+        "file": "llama-prism-b10743-adfffbe-bin-ubuntu-x64.tar.gz",
+        "url": "https://github.com/PrismML-Eng/llama.cpp/releases/download/prism-b10743-adfffbe/llama-prism-b10743-adfffbe-bin-ubuntu-x64.tar.gz",
+        "bytes": 17779725,
+        "sha256": "1bb340929fddae8667c97ec6d4064a5768fe1dd08eeee0074b8d5e08f07dfc31"
+      },
+      "linux:arm64:cpu": {
+        "file": "llama-prism-b10743-adfffbe-bin-ubuntu-arm64.tar.gz",
+        "url": "https://github.com/PrismML-Eng/llama.cpp/releases/download/prism-b10743-adfffbe/llama-prism-b10743-adfffbe-bin-ubuntu-arm64.tar.gz",
+        "bytes": 13800344,
+        "sha256": "ee4cb83a2985572459a5686ef175503d4e526b46b97c7fcc7152e868169b3060"
+      },
+      "linux:x64:cuda": {
+        "file": "llama-prism-b10743-adfffbe-bin-linux-cuda-12.4-x64.tar.gz",
+        "url": "https://github.com/PrismML-Eng/llama.cpp/releases/download/prism-b10743-adfffbe/llama-prism-b10743-adfffbe-bin-linux-cuda-12.4-x64.tar.gz",
+        "bytes": 268256336,
+        "sha256": "fef4c7e8d83ff261d89809c1b302fe5f826adc1a74e13654b67ec056fbc1c639"
+      },
+      "darwin:x64:cpu": {
+        "file": "llama-prism-b10743-adfffbe-bin-macos-x64.tar.gz",
+        "url": "https://github.com/PrismML-Eng/llama.cpp/releases/download/prism-b10743-adfffbe/llama-prism-b10743-adfffbe-bin-macos-x64.tar.gz",
+        "bytes": 11559738,
+        "sha256": "3527598651d783b66d525afbcdd0cbbba12a8d59c388bb0e13fa85715381969d"
+      },
+      "darwin:arm64:metal": {
+        "file": "llama-prism-b10743-adfffbe-bin-macos-arm64.tar.gz",
+        "url": "https://github.com/PrismML-Eng/llama.cpp/releases/download/prism-b10743-adfffbe/llama-prism-b10743-adfffbe-bin-macos-arm64.tar.gz",
+        "bytes": 11517506,
+        "sha256": "596d257973080ca5011a4be50477c5f93ed1d231fcccfc2afb44bb573bb9629a"
+      },
+      "win32:x64:cpu": {
+        "file": "llama-prism-b10743-adfffbe-bin-win-cpu-x64.zip",
+        "url": "https://github.com/PrismML-Eng/llama.cpp/releases/download/prism-b10743-adfffbe/llama-prism-b10743-adfffbe-bin-win-cpu-x64.zip",
+        "bytes": 19441568,
+        "sha256": "d0b3016c9cc4bc1385de68be034adee570277ba952dd94292ba3888b7f18cc44"
+      },
+      "win32:arm64:cpu": {
+        "file": "llama-prism-b10743-adfffbe-bin-win-cpu-arm64.zip",
+        "url": "https://github.com/PrismML-Eng/llama.cpp/releases/download/prism-b10743-adfffbe/llama-prism-b10743-adfffbe-bin-win-cpu-arm64.zip",
+        "bytes": 12358985,
+        "sha256": "b834a13a9ee655bb25e07fd08dc7b2e8c6854fb8c32c6f92b56afb6e548acd6a"
+      }
+    }
+  },
+  "julia": {
+    "id": "SupersonicLabs/Julia-1-ONNX@82a2fadf8fccfccdc5fd4e1009ba8f1a265eb7a8/keating-scorer-v1/ort-1.29.0-cpu/tokenizers-0.1.3-metaspace-split-strict-v1/context2048-head512/threads4",
+    "about": "Runs in the host process; its files are listed in shared/julia/manifest.ts."
+  }
+}

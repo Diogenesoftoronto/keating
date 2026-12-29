@@ -7,7 +7,7 @@
  */
 import { asAccount, givesAway, validateCodebaseCourse } from "./course-check.js";
 import type { CodeActivity, CodebaseCourse, CourseLesson, CourseReason, CourseUnit, PlacedUnit } from "./course-types.js";
-import type { CodebaseStory, StoryReason } from "./story-types.js";
+import type { CodebaseStory, StoryQuote, StoryReason } from "./story-types.js";
 import type { QuestionQuote } from "./types.js";
 
 /**
@@ -46,42 +46,70 @@ interface Recorded {
   /** What it belongs to; one lesson uses it, no other. */
   from: string;
   reason: CourseReason;
-  /** Files it is about, most important first. */
+  /** Files it changed. */
   paths: readonly string[];
+  /** Modules it changed most, the one it changed most first. */
   modules: readonly string[];
   date: string;
+}
+
+const MONTHS = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"];
+/** "In March 2024", the same wherever it is worked out. */
+function monthOf(date: string): string {
+  const at = new Date(date);
+  return `In ${MONTHS[at.getUTCMonth()]} ${at.getUTCFullYear()}`;
 }
 
 /** Reasons that someone wrote down, or that a change points at. What was only guessed stays with the story. */
 function reasonsOf(story: CodebaseStory): Recorded[] {
   const sources = new Map(story.sources.map((source) => [source.id, source]));
-  const written = (reasons: readonly StoryReason[]): CourseReason | undefined => {
+  const written = (reasons: readonly StoryReason[], title: string, date: string, problem: StoryQuote | null): CourseReason | undefined => {
     for (const { basis, text, quotes } of reasons) {
       if (basis === "inferred") continue;
-      const words = quotes.flatMap(({ text: said, source: id }): QuestionQuote[] => { const source = sources.get(id); return source ? [{ text: said, title: source.title, url: source.url, date: source.date }] : []; }).slice(0, 4);
-      if (words.length) return { text, basis, quotes: words };
+      const words = quotes.filter((quote) => sources.has(quote.source));
+      if (!words.length) continue;
+      // The trouble comes before what was done about it.
+      const said = problem && sources.has(problem.source) && !words.some((quote) => quote.text === problem.text) ? [problem, ...words] : words;
+      return {
+        // The story says what "it" did, under a title of its own.
+        text: `${monthOf(date)}: “${title}”. ${text}`, basis,
+        quotes: said.slice(0, 4).map(({ text: words, source: id }): QuestionQuote => { const source = sources.get(id)!; return { text: words, title: source.title, url: source.url, date: source.date }; }),
+      };
     }
     return undefined;
   };
   return [
-    ...story.moments.map(({ id, reasons, paths, modules, date }) => ({ from: id, reason: written(reasons), paths, modules, date })),
-    ...story.threads.map(({ id, reasons, modules, to }) => ({ from: id, reason: written(reasons), paths: [], modules, date: to })),
+    ...story.moments.map(({ id, title, problem, reasons, paths, modules, date }) => { const reason = written(reasons, title, date, problem); return { from: id, reason: reason && { ...reason, moment: id }, paths, modules, date }; }),
+    ...story.threads.map(({ id, title, reasons, modules, to }) => ({ from: id, reason: written(reasons, title, to, null), paths: [], modules, date: to })),
   ].flatMap(({ reason, ...rest }) => reason ? [{ reason, ...rest }] : []);
 }
 
-/** The least two things must have in common for one to explain the other. */
-const NEAR = 0.4;
+/** Units whose lessons are about some code in particular. */
+const ABOUT_CODE: ReadonlySet<CourseUnit["kind"]> = new Set(["path", "part", "change"]);
+/** How much of a lesson a change must have been about to belong with it: one of its two main files is enough. */
+const ENOUGH = 0.4;
 
-/** Say with a lesson why its code is the way it is, where the record of the repository tells. */
+/** The innermost of these modules that holds a file. */
+const moduleOf = (path: string, modules: readonly string[]): string | undefined =>
+  modules.filter((module) => module === "." || path.startsWith(`${module}/`)).sort((a, b) => b.length - a.length)[0];
+
+/** How well a change and a lesson belong together, from 0 to 1. One that only passed through the code explains nothing about it. */
+function closeness(unit: CourseUnit, position: number, files: ReadonlyMap<string, number>, { paths, modules }: Recorded): number {
+  if (unit.kind === "part" && modules[0] !== undefined && modules[0] !== unit.modules[0]) return 0;
+  const isAbout = (path: string) => paths.includes(path) && (!modules.length || moduleOf(path, modules) === modules[0]);
+  const all = [...files.values()].reduce((sum, weight) => sum + weight, 0);
+  const share = all ? [...files].reduce((sum, [path, weight]) => sum + (isAbout(path) ? weight : 0), 0) / all : 0;
+  // A lesson about several files of a part introduces the whole of it, and so does what is known about all of it.
+  return Math.max(share, unit.kind === "part" && position === 0 && files.size > 1 && modules[0] === unit.modules[0] ? ENOUGH : 0);
+}
+
+/** Say with a lesson what is on record about its code: a change, and why it was made. */
 export function withReasons(course: CodebaseCourse, story: CodebaseStory): CodebaseCourse {
   const recorded = reasonsOf(story);
-  const lessons = course.units.flatMap((unit) => unit.kind === "story" ? [] : unit.lessons.map((lesson, position) => ({ unit, lesson, position, files: filesOf(lesson.activities) })));
+  const lessons = course.units.flatMap((unit) => ABOUT_CODE.has(unit.kind) ? unit.lessons.map((lesson, position) => ({ unit, lesson, position, files: filesOf(lesson.activities) })) : []);
   const pairs = lessons.flatMap(({ unit, lesson, position, files }) => recorded.flatMap((one) => {
-    const direct = Math.max(0, ...one.paths.map((path, at) => (files.get(path) ?? 0) * (1 - at / 24)));
-    // What is known about a whole part belongs where the part is introduced.
-    const around = unit.kind === "part" && position === 0 && one.modules[0] === unit.modules[0] ? NEAR : 0;
-    const near = Math.max(direct, around);
-    return near >= NEAR ? [{ lesson, one, near }] : [];
+    const near = closeness(unit, position, files, one);
+    return near >= ENOUGH ? [{ lesson, one, near }] : [];
   })).sort((a, b) => b.near - a.near || b.one.date.localeCompare(a.one.date) || a.one.from.localeCompare(b.one.from));
   const given = new Map<CourseLesson, CourseReason>();
   const used = new Set<string>();

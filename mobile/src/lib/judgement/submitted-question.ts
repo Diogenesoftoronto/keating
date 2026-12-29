@@ -1,5 +1,5 @@
 import {
-  canonicalUiAction, isSemanticAssessmentQuestion, validateUiActionAgainstDocument, validateUiActionReceipt,
+  canonicalUiAction, isSemanticAssessmentQuestion, validateUiActionAgainstDocument, validateUiActionReceipt, verdictCredit,
   type LearnerQuestionCheck, type PortableLearnerData, type TeachingPolicyTurn, type UiAction, type UiActionJournal, type UiDocument,
 } from "@keating/learner-contracts";
 import type { ProviderToolDefinition, ProviderToolResult } from "../provider-client";
@@ -122,7 +122,7 @@ export function nativeQuestionGrade(check: LearnerQuestionCheck | undefined, val
   if (!item || typeof item !== "object" || Object.keys(item).some(key => !["question", "verdict", "misconception"].includes(key))
     || item.question !== check.question || !["correct", "partial", "incorrect"].includes(item.verdict)
     || (item.misconception !== undefined && (typeof item.misconception !== "string" || item.misconception.length > 500))) return;
-  return { check, verdict: item.verdict, score: item.verdict === "correct" ? 1 : item.verdict === "partial" ? 0.5 : 0,
+  return { check, verdict: item.verdict, score: verdictCredit(item.verdict),
     ...(item.misconception?.trim() ? { misconception: item.misconception.trim() } : {}) };
 }
 

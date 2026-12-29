@@ -6,6 +6,8 @@ Keating is not just "an AI tutor." It is an attempt to make tutoring behavior in
 
 Source diagram: `docs/hyperteacher-architecture.mmd`
 
+What Keating remembers about a learner, how that reaches the tutor, and how the improvement loops use it: [memory and evolution](memory-and-evolution.md)
+
 ## Design Split
 
 The project is intentionally divided into four layers:
@@ -23,9 +25,10 @@ The project is intentionally divided into four layers:
 
 3. Self-improvement layer
    - verifies factual claims before teaching
-   - benchmarks a teaching policy against synthetic learners
+   - summarizes saved answers, ratings and remarks as a benchmark, without replaying them
    - proposes policy mutations; these proposals remain unvalidated and do not activate a policy
-   - evolves prompt templates from natural-language feedback
+   - proposes prompt revisions from natural-language feedback, beside the source prompt
+   - runs teaching experiments and activates a teaching skill only after two independent gates
    - records learner feedback and persistent traces
    - persists an explicit decision ledger for every candidate
 
@@ -79,12 +82,13 @@ The project is intentionally divided into four layers:
 - `/map <topic>` creates Mermaid and SVG lesson maps.
 - `/animate <topic>` creates a browser-runnable animation bundle with storyboard and manifest.
 - `/verify <topic>` creates a fact-checking checklist before instruction.
-- `/bench [topic]` evaluates the current policy on a benchmark suite.
+- `/bench [topic]` summarizes the saved learner evidence and names what was not measured.
 - `/evolve [topic]` writes unvalidated policy mutation proposals; the active policy is unchanged.
 - `/prompt-evolve [prompt]` revises a prompt template and writes an evolved prompt artifact instead of silently overwriting the checked-in prompt.
 - `/feedback <up|down|confused> [topic]` records learner-state signals for later teaching sessions.
 - `/trace [substring]` browses persisted benchmark and evolution traces.
-- `/improve` generates a code self-improvement proposal from benchmark weaknesses.
+- `/improve` writes a code improvement proposal for a weak spot the benchmark measured; without one it proposes nothing.
+- `/auto-improve` runs a [teaching experiment](teaching-evolution.md) and activates a skill only after both gates.
 - `/policy` exposes the currently active policy.
 
 The web surface also exposes an explicit agent runtime contract:
@@ -133,14 +137,12 @@ See also:
 
 - `docs/VISUAL-ARCHITECTURE.md`
 
-## Why Synthetic Learners
+## Where Synthetic Learners Are Used
 
-Real tutoring quality depends on human feedback, but synthetic learners are still useful for:
+Real tutoring quality depends on human feedback. Synthetic learners serve two narrower purposes:
 
-- regression detection
-- fast offline comparisons
-- gating clearly worse policies
-- making properties and fuzz tests meaningful
+- Teaching experiments run the tutor on fixed synthetic conversations and compare two revisions of its instructions, with a model as judge.
+- An algebraic learner simulation gives tests and research code fast, repeatable scores. No command uses it to accept a policy.
 
 Prompt evolution can use a typed evaluator, including a configured model-backed judgement path; when unavailable, it records a heuristic keyword baseline. Evaluation provenance is recorded with the artifacts. These prompt proposals do not activate teaching revisions or replace source prompts.
 

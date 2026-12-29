@@ -833,7 +833,7 @@ export function KeatingBench() {
 			<main className="bench-state">{failure ? <>
 				<p role="alert">Could not load benchmark evidence.</p>
 				<Button onClick={retry}>Try again</Button>
-			</> : <Loading size="page" label="Loading KeatingBench..."/>}</main>
+			</> : <Loading size="page" label="Loading KeatingBench…"/>}</main>
 		</LearningShell>}
 	</div>;
 }

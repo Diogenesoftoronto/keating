@@ -6,7 +6,7 @@ import { NOT_SENT, STARTING, THINKING } from "../../activity.js";
 import { composerReferenceErrors, parseComposerInput, resolveComposerInput } from "../../composer.js";
 import { type TuiPromptSendOutcome } from "../../prompt-recovery.js";
 import { NO_MODEL, TUI_COMMANDS, type TuiCommand, sanitizeDiagnostic } from "../../view-model.js";
-import { type CommandDeps, exitToShell, runCommandAndRefocus } from "./commands.js";
+import { type CommandDeps, runCommandAndRefocus } from "./commands.js";
 import { composerCommands } from "./composer-hints.js";
 import { showCommandPalette, showTranscriptSearch, showUiActions } from "./pickers.js";
 import { connectProvider, showModelPicker } from "./provider.js";
@@ -14,7 +14,7 @@ import { connectProvider, showModelPicker } from "./provider.js";
 export type PromptDeps = CommandDeps;
 
 /** Other names a command answers to after a slash; each command also answers to its own id. */
-const COMMAND_ALIASES: ReadonlyMap<string, TuiCommand["id"]> = new Map([["models", "model"], ["new", "new-session"]] as const);
+const COMMAND_ALIASES: ReadonlyMap<string, TuiCommand["id"]> = new Map([["models", "model"], ["new", "new-session"], ["exit", "quit"]] as const);
 
 /** Slash names for the surfaces that are not commands of their own. */
 const SLASH_SURFACES: ReadonlyMap<string, (deps: PromptDeps) => Promise<void>> = new Map([
@@ -70,11 +70,11 @@ export function presentPromptOutcome(deps: PromptDeps, outcome: TuiPromptSendOut
     title: "Message not sent",
     body: nobody
       ? "No model is connected yet, so nothing could answer.\n\nYour question is back in the composer. Press Enter to connect a model."
-      : `${sanitizeDiagnostic(outcome.error)}\n\nYour exact draft is restored below. Edit it or press Ctrl+R to retry.`,
+      : `${sanitizeDiagnostic(outcome.error)}\n\nYour words are back in the composer. Edit them, or press Ctrl+R to send them again.`,
   });
   state.heldActivity = NOT_SENT;
   renderActivity();
-  status.content = nobody ? NOBODY_THERE : "Message not sent. Exact draft restored · ^R retries it · ^P Settings repairs provider access";
+  status.content = nobody ? NOBODY_THERE : "Message not sent. Your words are back · ^R sends them again · /login repairs a provider";
 }
 
 /** Show at once that a prompt is on its way; Pi's own events take over when it starts on it. */
@@ -107,7 +107,7 @@ export async function runExplicitShell(deps: PromptDeps, command: string, draft:
   }
   if (!client.bash) {
     input.value = draft;
-    appendEntry({ id: `shell-unavailable-${Date.now()}`, kind: "error", title: "Shell unavailable", body: "This RPC host does not expose the shell runner. Your exact command remains in the composer." });
+    appendEntry({ id: `shell-unavailable-${Date.now()}`, kind: "error", title: "Shell unavailable", body: "This version of Pi cannot run one for Keating. Your command is back in the composer." });
     setFocusArea("composer");
     return;
   }
@@ -152,14 +152,14 @@ export async function submit(deps: PromptDeps, raw: string): Promise<void> {
     const surface = SLASH_SURFACES.get(name);
     if (surface) return surface(deps);
     const command = TUI_COMMANDS.find(({ id }) => id === (COMMAND_ALIASES.get(name) ?? name));
-    if (command) return command.id === "shell" ? exitToShell(deps) : runCommandAndRefocus(deps, command);
+    if (command) return runCommandAndRefocus(deps, command);
   } else if (await nobodyToAsk(deps, raw)) return;
   const resolved = await resolveComposerInput(parsed, cwd);
   const referenceErrors = composerReferenceErrors(resolved);
   if (referenceErrors.length > 0) {
     input.value = raw;
-    appendEntry({ id: `composer-reference-error-${Date.now()}`, kind: "error", title: "File reference not sent", body: `${referenceErrors.join("\n")}\n\nYour exact draft is preserved. Fix the @ path and press Enter again.` });
-    status.content = "File reference failed. The draft remains in the composer.";
+    appendEntry({ id: `composer-reference-error-${Date.now()}`, kind: "error", title: "File reference not sent", body: `${referenceErrors.join("\n")}\n\nYour words are back in the composer. Mend the @ path and press Enter again.` });
+    status.content = "The file could not be attached. Your words are back in the composer.";
     return;
   }
   const attached = resolved.fileReferences.filter((reference) => reference.content !== undefined);

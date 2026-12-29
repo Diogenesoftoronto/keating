@@ -1,0 +1,142 @@
+{
+  "model": "OpenAI ImageGen (built-in)",
+  "date": "2026-12-29",
+  "licence": "Original generated artwork for this project, subject to OpenAI terms. No third-party source art.",
+  "processing": "ImageMagick crop, resize to width, strip metadata, WebP at listed quality",
+  "sources": {
+    "moth": {
+      "prompt": "Adapt ONLY the little fuzzy red-scarf moth of the lower left illustration into a transparent game asset sprite sheet. Square sheet of NINE individual isolated objects in an exact 3 by 3 grid of equal square cells, no dividers, 8% safe padding on every side of each object. Blank transparent background, no ground shadows. Meticulous traditional gouache, warm golden edge light from upper left, dark dimensional shadows. Big simple silhouettes. NO letters or numbers or writing anywhere.\nTOP ROW: THREE copies of the SAME cute little black furry moth body, front view, looking at viewer, curly warm gold antennae, glossy black bead eyes, knitted red scarf and two little paws, NO wings, no book, floating. Same size, same pose, same proportions. Top left is curious, nibbling a tiny paper scrap. Top center is hungry, raising its brows and licking its lips. Top right is ravenous, mouth wide open in a comical happy gasp. No giant teeth.\nMIDDLE ROW: left cell is a SINGLE detached left wing made from ivory pages like a fan, with rounded scalloped outer edge at left and hinge at middle-right; wide flat unmarked cream paper surface on top with just a few very thin folded page edges visible underneath. Middle cell is the identical SINGLE right wing, hinge at middle-left, scalloped outer edge at right, mirrored partner to the other wing. Right cell is the little open book alone, front view, blank ivory pages, burgundy cover, lying flat, seen from a low angle.\nBOTTOM ROW: three separate miniature props in the same style. Left is a little glowing red enamel desk lamp with curved brass stem and a heavy base. Middle is a little brass incense pot releasing a white puff of smoke. Right is a roll of golden paper tape, the end partly unrolled. No overlaps, no props in any other cell. No text or marks.",
+      "crops": [
+        [
+          "nibble-1",
+          27,
+          7,
+          366,
+          408,
+          300
+        ],
+        [
+          "hungry-1",
+          433,
+          7,
+          366,
+          408,
+          300
+        ],
+        [
+          "frantic-1",
+          845,
+          7,
+          366,
+          408,
+          300
+        ],
+        [
+          "left-1",
+          20,
+          439,
+          359,
+          378,
+          350
+        ],
+        [
+          "right-1",
+          450,
+          439,
+          366,
+          378,
+          350
+        ],
+        [
+          "book-1",
+          830,
+          526,
+          420,
+          206,
+          420
+        ],
+        [
+          "lamp-1",
+          51,
+          835,
+          344,
+          405,
+          128
+        ],
+        [
+          "smoke-1",
+          472,
+          830,
+          300,
+          410,
+          120
+        ],
+        [
+          "tape-1",
+          831,
+          897,
+          403,
+          337,
+          154
+        ]
+      ],
+      "quality": 88
+    },
+    "moth2": {
+      "prompt": "Adapt ONLY the lower left illustration into a LANDSCAPE 4:3 video game environment background plate. Full bleed single scene, no grid. Late at night in a cozy study, looking straight at an EMPTY worn dark wooden desk from low down. Desk surface across the bottom quarter. A single little glowing worn red enamel desk lamp with a brass neck clips the TOP LEFT CORNER, shining diagonally down, with golden glow on the center of the desk. A small moon shines high through a dark mullioned window in the TOP RIGHT corner. Leave the broad center perfectly clear for a character I will add later: dark warm nearly black teal, atmospheric soft focus. Deep midnight blue and forest green shadows. A few warm golden motes in the lamplight. Simple readable shapes, hand painted gouache children's storybook art. NO character, no moth, no book on the desk, no other objects in the middle, no labels, no writing, no letters, no symbols. Single unified scene.",
+      "crops": [
+        [
+          "study-1",
+          0,
+          0,
+          1448,
+          1086,
+          1200
+        ]
+      ],
+      "quality": 88
+    }
+  },
+  "files": {
+    "nibble-1.webp": {
+      "bytes": 48120,
+      "sha256": "e29937290ad073fad203a4fe95addb7030ed95966ccb90d8d63051ef4788ba97"
+    },
+    "hungry-1.webp": {
+      "bytes": 47664,
+      "sha256": "996b649be556cc424b47f3bed2769d4c1ad04806cbc214483ba678244db36f2c"
+    },
+    "frantic-1.webp": {
+      "bytes": 48672,
+      "sha256": "ccf983e8ac683133f78e02fd1397a9d38fa65ccfe9c117c7a110b2dd0aec634e"
+    },
+    "left-1.webp": {
+      "bytes": 41506,
+      "sha256": "4fd783ae025de3435b04c14a6d0d5a8a9514ec945751f157b504864a3b944fdc"
+    },
+    "right-1.webp": {
+      "bytes": 42554,
+      "sha256": "6a251d416ef3672febe5326ae9677119499d8956304ab8a0d38da071280bf9ac"
+    },
+    "book-1.webp": {
+      "bytes": 33096,
+      "sha256": "6dc67447d8ebe62b0794303c8b210558ece5cf59ac50a5211fad8429113c3082"
+    },
+    "lamp-1.webp": {
+      "bytes": 9684,
+      "sha256": "528638831f027809b3248b75372dfa9639444efef366909b8b23e4d591da7ef5"
+    },
+    "smoke-1.webp": {
+      "bytes": 9684,
+      "sha256": "f31e08a69678449f7e368cd614ff85a1f0804db53b497567521a2b7e4728b3d6"
+    },
+    "tape-1.webp": {
+      "bytes": 7516,
+      "sha256": "b5c5fab8f3a34313ab5a1ab8e7526edc03879e5d785b456d4be02882b4719fef"
+    },
+    "study-1.webp": {
+      "bytes": 102912,
+      "sha256": "85f4f5657f029f6aa0632a63dca2d84ad01fab1ea451d0e3d195f6ea83bfee22"
+    }
+  }
+}

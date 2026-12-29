@@ -1,17 +1,23 @@
 /** The turning points: the few dozen changes that explain the code as it is today. */
 import { compareText, shortHash } from "../hash.js";
 import type { StoryMoment, StoryMomentKind, StoryQuote, StoryReason } from "../story-types.js";
-import { DAY, type Change, type Material } from "./changes.js";
-import type { ChangelogEntry, ChangelogItem, DecisionRecord } from "./documents.js";
+import { effect, type Change, type Material } from "./changes.js";
+import { ASIDE, PROOF } from "./cues.js";
+import type { ChangelogEntry, DecisionRecord } from "./documents.js";
 import { kindOfTitle, readMessage, shortTitle } from "./messages.js";
+import { introQuote, itemQuote, itemTitle, itemWorth, lowerFirst, notesByNumber } from "./notes.js";
 import type { Someone } from "./people.js";
-import { reasonsBehind, strengthOf, wordsOf, type Note } from "./reasons.js";
-import { findReleases, type ReleaseRecord } from "./releases.js";
+import { reasonsBehind, strengthOf, type Note } from "./reasons.js";
+import { versionLabel, type ReleaseRecord } from "./releases.js";
 import { decisionReasoning } from "./decisions.js";
 import { isSameQuote, type Sources } from "./sources.js";
-import { fitQuote, plainLine, quoteAround, readability, readable, sentencesOf } from "./text.js";
+import { quoteAround, readability, readable, sentencesOf } from "./text.js";
+import { overlap } from "./topics.js";
+import { counted, DAY, span } from "./words.js";
 
 const MOST_MOMENTS = 40;
+/** What a change has to be worth to be a turning point at all: a big one, a much discussed one, or a small one whose reason somebody wrote down well. */
+const LEAST = 2;
 /** Reading every message closely takes time that a very long history does not need. */
 const MOST_READ = 700;
 
@@ -30,11 +36,14 @@ interface Candidate {
   sources: string[];
   /** Whoever raised it, made it, took it in or talked about it. */
   people: Array<{ person: Someone; part: StoryMoment["people"][number]["part"] }>;
+  /** The version, for a release. */
+  label?: string;
 }
 
 export interface Written {
   changelogs: readonly ChangelogEntry[];
   decisions: readonly DecisionRecord[];
+  releases: readonly ReleaseRecord[];
 }
 
 export interface FoundMoments {
@@ -42,29 +51,33 @@ export interface FoundMoments {
   moments: StoryMoment[];
   /** Everyone a moment names. */
   people: Set<Someone>;
-  releases: ReleaseRecord[];
 }
 
-/** How much a change did to the code of today, from 0 to about 4. */
-const effect = ({ share }: Change) => Math.min(4, 1.3 * Math.log2(1 + share * 100));
+/** How much of what a change added is still in the code, from 0 to 1; null while it is too young for that to say anything. */
+function leftOf({ files, added, time, undoneBy }: Change, now: number): number | null {
+  if (added <= 0 || now - time < 60 * DAY) return null;
+  return undoneBy && !undoneBy.undoneBy ? 0 : Math.min(1, [...files.values()].reduce((sum, lines) => sum + lines, 0) / added);
+}
 
 /** What can be seen of a change's weight before reading closely what was written about it. */
 function glance(change: Change): number {
-  const said = change.messages.reduce((sum, { read }) => sum + Math.min(600, read.body.length), 0);
+  const said = change.commit ? change.messages.reduce((sum, { read }) => sum + Math.min(600, read.body.length), 0) : Math.min(600, change.discussion?.body.length ?? 0);
   const discussion = change.discussion ? Math.log2(1 + change.discussion.comments + change.discussion.support) * 0.3 : 0;
   return effect(change) + Math.min(1.5, said / 400) + Math.min(2, discussion) + Math.min(1.2, change.echoes * 0.4) + (change.isBreaking ? 0.8 : 0) + (change.replaced > 0.4 ? 0.8 : 0);
 }
 
 export function buildMoments(material: Material, sources: Sources, bounds: ReadonlyArray<{ from: number; to: number }>, written: Written): FoundMoments {
-  const { changes, history, index, issues, people } = material;
+  const { activity, changes, created, history, index, people, unread } = material;
   const notes = notesByNumber(written.changelogs, sources);
+  const { releases } = written;
+  const versions = new Set(releases.map(({ label }) => label));
   const candidates: Candidate[] = [];
-  const real = changes.filter((change) => !change.isRoutine);
+  const real = [...unread, ...changes].filter((change) => !change.isRoutine);
   const records = new Map<Change, DecisionRecord[]>();
   for (const record of written.decisions) {
-    const origin = changes.find(({ files }) => files.has(record.path));
+    const origin = created.get(record.path) ?? null;
     if (origin) { const list = records.get(origin); if (list) list.push(record); else records.set(origin, [record]); }
-    const candidate = fromRecord(record, origin ?? null, material, sources);
+    const candidate = fromRecord(record, origin, material, sources);
     if (candidate) candidates.push(candidate);
   }
 
@@ -75,20 +88,31 @@ export function buildMoments(material: Material, sources: Sources, bounds: Reado
     const candidate = fromChange(change, worth, material, sources, notes);
     if (candidate) candidates.push(candidate);
   }
-  const releases = findReleases(material, written.changelogs);
-  candidates.push(...releases.filter(({ isMajor }) => isMajor).flatMap((release) => fromRelease(release, material, sources) ?? []));
+  // A version that was one large piece of work is told once, with what its notes say.
+  for (const release of releases.filter(({ isMajor }) => isMajor)) {
+    const candidate = fromRelease(release, releases, sources);
+    if (!candidate) continue;
+    const same = candidates.findIndex(({ kind, label }) => kind === "release" && label === release.label);
+    if (same >= 0) candidates.splice(same, 1);
+    candidates.push(candidate);
+  }
 
-  const wanted = Math.min(MOST_MOMENTS, Math.max(8, Math.round(Math.sqrt(real.length) * 0.9)));
+  const known = activity.reduce((sum, { weeks }) => sum + weeks.reduce((all, [, count]) => all + count, 0), 0);
+  const wanted = Math.min(MOST_MOMENTS, Math.max(8, Math.round(Math.sqrt(Math.max(real.length, known)) * 0.9)));
   const chosen = choose(candidates, wanted - 1, bounds);
-  const first = history.complete ? fromBeginning(changes, sources) : null;
-  if (first && !chosen.some(({ change }) => change === first.change)) chosen.push(first);
+  const first = history.complete || (activity.length && material.root) ? fromBeginning(changes, sources) : null;
+  if (first) {
+    const same = chosen.findIndex(({ change }) => change === first.change);
+    // The first commit can matter for more than being the first.
+    chosen.push(same < 0 ? first : { ...chosen.splice(same, 1)[0]!, kind: first.kind, id: first.id, title: first.title });
+  }
   chosen.sort((a, b) => a.time - b.time || compareText(a.id, b.id));
 
   const named = new Set<Someone>();
   const usesNumbers = index.repo.owner !== null;
   const ids = new Set<string>();
   return {
-    releases, people: named,
+    people: named,
     moments: chosen.map((candidate): StoryMoment => {
       const { change, kind, title, time, problem, reasons, turnedDown } = candidate;
       let id = candidate.id;
@@ -101,7 +125,7 @@ export function buildMoments(material: Material, sources: Sources, bounds: Reado
         people: taking.map(({ person, part }) => ({ person: person.id, part })),
         modules: change ? modulesOf(change, index) : [],
         paths: change ? pathsOf(change, index) : [],
-        change: !change ? null : change.pull && usesNumbers && /^\d{1,9}$/.test(change.pull) ? { pull: Number(change.pull) } : { commit: change.commit.sha },
+        change: !change ? null : change.pull && usesNumbers && /^\d{1,9}$/.test(change.pull) ? { pull: Number(change.pull) } : change.commit && { commit: change.commit.sha },
         sources: [...new Set(candidate.sources)].slice(0, 12),
       };
     }),
@@ -120,149 +144,146 @@ export function buildMoments(material: Material, sources: Sources, bounds: Reado
   }
 
   function fromChange(change: Change, worth: number, { placeOf }: Material, held: Sources, noted: ReadonlyMap<string, Note[]>): Candidate | null {
-    const settled = change.closes.flatMap((number) => { const issue = issues.get(number); return issue?.kind === "issue" ? [issue] : []; });
-    const part = modulesOf(change, index)[0] ?? null;
-    const own = [...new Set([change.pull, ...change.closes].filter((number) => number !== null))].flatMap((number) => noted.get(number) ?? []);
     const undone = change.kind === "undo" ? changes.find(({ undoneBy }) => undoneBy === change) ?? null : null;
-    const { problem, reasons, turnedDown } = reasonsBehind({
-      commit: change.commit, commits: change.messages.slice(1).map(({ commit }) => commit), pull: change.discussion, issues: settled, sessions: history.sessions, notes: own, part: part === "." ? null : part,
-    }, held);
-    if (!reasons.some(({ basis }) => basis !== "inferred") && change.share >= 0.02) {
-      const said = [change.discussion?.body ? { text: readable(change.discussion.body), source: () => held.discussion(change.discussion!) } : null, { text: readable(wordsOf(change.commit)), source: () => held.commit(change.commit) }].filter((one) => one !== null);
-      for (const { text, source } of said) {
-        const sentences = sentencesOf(text);
-        const at = sentences.slice(0, 4).findIndex((sentence) => readability(sentence.text) >= 0.7);
-        const words = at < 0 ? null : quoteAround(text, sentences, at);
-        if (words) { reasons.splice(0, reasons.length, { kind: change.kind ?? "design", basis: "stated", text: "Its author wrote down what it is, but not why it was needed.", quotes: [{ text: words, source: source() }] }); break; }
-      }
+    const { problem, reasons, turnedDown, settled, notes: own } = reasonsOf(change, material, held, noted);
+    // Much of today's code comes from it, or many people spoke for it or about it.
+    const isWeighty = change.share >= 0.02 || (change.discussion !== null && change.discussion.comments + change.discussion.support * 2 >= 20);
+    if (!reasons.some(({ basis }) => basis !== "inferred") && isWeighty) {
+      const said = describes(change, held);
+      if (said) reasons.splice(0, reasons.length, { kind: change.kind ?? "design", basis: "inferred", text: "Nobody wrote down why. This is how its makers describe it.", quotes: [said] });
     }
-    const strength = strengthOf(reasons[0]?.basis);
+    const title = shortTitle(change.title);
+    // A title that says why is a reason, but quoting it below itself says it twice.
+    const repeats = reasons.length === 1 && reasons[0]!.quotes.length === 1 && overlap(reasons[0]!.quotes[0]!.text, title) > 0.75;
+    const strength = repeats ? 1 : strengthOf(reasons[0]?.basis);
+    if (repeats) reasons.length = 0;
     const size = change.added + change.removed;
     const only = (pattern: RegExp) => change.files.size > 0 && [...change.files.keys()].every((path) => pattern.test(placeKind(path)));
     let score = worth + (strength === 2 ? 1.6 : strength === 1 ? 1 : -1.6) + Math.min(1, turnedDown.length * 0.7) + (problem ? 0.4 : 0) + (own.length ? 0.5 : 0);
     if (settled.length) score += Math.min(1.6, Math.log2(1 + settled.reduce((sum, { comments, support }) => sum + comments + support, 0)) * 0.25);
-    if (only(/^docs$/)) score -= 1.6; else if (only(/^(?:docs|test|config)$/)) score -= 1.1;
-    if (change.kind === "upkeep" || change.kind === "docs") score -= 1;
-    if (size < 12) score -= 1.4; else if (size < 40) score -= 0.5;
+    if (only(/^docs$/)) score -= 1.6; else if (only(/^(?:docs|test|config)$/)) score -= 2.4;
+    if (change.kind === "docs") score -= 2; else if (change.kind === "upkeep") score -= 1;
+    // "Address #175 and #176", "X10 offline, A7b invite": a title made of numbers that only its makers know.
+    if ((change.title.match(/#\d+|\b[A-Z]{1,3}\d+[a-z]?\b/g)?.length ?? 0) > 1) score -= 1.5;
+    if (change.messages.some(({ commit }) => commit.files)) { if (size < 12) score -= 1.4; else if (size < 40) score -= 0.5; }
     if (change.undoneBy && !change.undoneBy.undoneBy) score -= 1;
-    // Nobody wrote down why, and little of today's code comes from it: there is nothing to tell.
-    if (strength === 0 && change.share < 0.02) return null;
+    // Nobody wrote down why, and it left little behind: there is nothing to tell.
+    if (strength === 0 && !isWeighty) return null;
     const text = `${change.title}\n${reasons.flatMap(({ quotes }) => quotes).map((quote) => quote.text).join("\n")}\n${problem?.text ?? ""}`;
-    const isIncident = change.kind === "security" || reasons[0]?.kind === "security" || (change.kind === "bug" && /\b(?:regress(?:ion|ed)|cve-\d|vulnerab|data loss|corrupt(?:s|ed|ion)?|outage|deadlock)\b/i.test(text));
+    const version = releaseIn(change, versions);
+    // Something broke when a fix says so, and it weighs more when it could have cost people their data or their safety.
+    const isIncident = change.kind === "bug" || change.kind === "security";
+    const isSerious = isIncident && /\b(?:regress(?:ion|ed)|cve-\d|vulnerab\w*|data loss|corrupt(?:s|ed|ion)?|outage|deadlock)\b/i.test(text);
     const isRewrite = (change.replaced > 0.45 && change.added > 100 && change.kind !== "undo") || (/\b(?:rewr(?:ite|ote|itten)|overhaul|redesign|from scratch)\b/i.test(change.title) && size > 400);
-    if (isIncident) score += 0.6;
+    if (isSerious) score += 0.6;
     if (undone) { if (undone.share + change.share < 0.0001 && strength === 0) return null; score += 1.6; }
-    const kind = undone ? "undo" as const : isRewrite ? "rewrite" as const : isIncident ? "incident" as const : "decision" as const;
-    const itself = [change.discussion ? held.discussion(change.discussion) : null, held.commit(change.commit)].filter((id) => id !== null);
+    const kind: StoryMomentKind = version ? "release" : undone ? "undo" : isRewrite ? "rewrite" : isSerious ? "incident" : isIncident ? "fix" : turnedDown.length ? "decision" : (change.kind ?? reasons[0]?.kind) === "need" ? "ability" : "change";
+    const itself = [...(change.discussion ? [held.discussion(change.discussion)] : []), ...(change.commit ? [held.commit(change.commit)] : [])];
     return {
-      kind, score, change, problem, reasons, turnedDown, time: change.time, id: change.pull ? `pull-${change.pull}` : `commit-${change.commit.sha.slice(0, 12)}`,
-      title: undone ? `Taken back: ${shortTitle(lowerFirst(undone.title), 48)}` : shortTitle(change.title),
+      kind, score, change, problem, reasons, turnedDown, time: change.time, id: change.pull ? `pull-${change.pull}` : `commit-${change.commit?.sha.slice(0, 12)}`,
+      ...(version ? { label: version.label } : {}),
+      title: version ? `Version ${version.label}: ${shortTitle(lowerFirst(version.about), 50 - version.label.length)}` : undone ? `Taken back: ${shortTitle(lowerFirst(undone.title), 48)}` : title,
       sources: [...reasons.flatMap(({ quotes }) => quotes.map(({ source }) => source)), ...(problem ? [problem.source] : []), ...turnedDown.map(({ source }) => source), ...itself, ...settled.map((issue) => held.discussion(issue))],
       people: takingPart(change, settled.map(({ author }) => author)),
     };
     function placeKind(path: string): string { const at = placeOf(path); const module = at === null ? null : index.modules[at]!; const file = index.files.find((one) => one.path === path); return file?.category === "source" ? "source" : file?.category ?? module?.kind ?? "source"; }
   }
 
-  function fromRecord(record: DecisionRecord, origin: Change | null, { index: { repo } }: Material, held: Sources): Candidate | null {
+  function fromRecord(record: DecisionRecord, origin: Change | null, { from, to }: Material, held: Sources): Candidate | null {
     const { problem, reasons, turnedDown, sources: cited } = decisionReasoning(record, held);
     if (!reasons.length && !problem) return null;
-    const time = origin?.time ?? Date.parse(record.date ?? repo.committedAt ?? history.readAt);
+    // Without a date, and without the change that brought it in, it may be from any time before the record begins.
+    const dated = origin?.time ?? (record.date ? Date.parse(record.date) : history.complete ? to : NaN);
+    if (!(dated > from - 2 * DAY)) return null;
+    const time = Math.min(to, Math.max(from, dated));
     const isTurnedDown = /^(?:rejected|declined|withdrawn)$/.test(record.status);
     return {
       kind: "decision", change: origin, problem, reasons, turnedDown, time, id: `record-${slug(record.path)}`,
       title: isTurnedDown ? `Turned down: ${shortTitle(lowerFirst(record.title), 46)}` : shortTitle(record.title),
       // A project that writes its decisions down has said what mattered to it.
       score: 3.2 + (origin ? effect(origin) * 0.4 : 0) + reasons.length * 0.5 + Math.min(1, turnedDown.length * 0.5) + (problem ? 0.4 : 0) - (/^(?:superseded|deprecated)$/.test(record.status) ? 0.6 : 0),
-      sources: [...cited, ...(origin?.discussion ? [held.discussion(origin.discussion)] : []), ...(origin ? [held.commit(origin.commit)] : [])],
+      sources: [...cited, ...(origin?.discussion ? [held.discussion(origin.discussion)] : []), ...(origin?.commit ? [held.commit(origin.commit)] : [])],
       people: origin ? takingPart(origin, []) : [],
     };
   }
 
-  function fromRelease(release: ReleaseRecord, _: Material, held: Sources): Candidate | null {
-    const items = release.items.map((item) => ({ item, worth: itemWorth(item, changes) })).sort((a, b) => b.worth - a.worth);
+  function fromRelease(release: ReleaseRecord, all: readonly ReleaseRecord[], held: Sources): Candidate | null {
+    const { intro, change } = release;
+    const said = intro ? introQuote(intro.text) : null;
+    const items = release.items.map((item) => ({ item, worth: itemWorth(item, changes, said) })).sort((a, b) => b.worth - a.worth);
     const best = items[0];
     if (!best && !release.isFirst) return null;
-    const { intro } = release;
-    const said = intro ? introQuote(intro.text) : null;
-    const quotes = [
-      ...(said ? [{ text: said, source: release.cite(held, intro!) }] : []),
-      ...items.filter(({ worth }, at) => at < 2 && worth > (at ? 1.2 : -Infinity)).flatMap(({ item }) => { const text = itemQuote(item.text); return text && !isSameQuote({ text }, said ? { text: said } : null) ? [{ text, source: release.cite(held, item) }] : []; }),
-    ].slice(0, 2);
-    const reasons: StoryReason[] = [];
-    for (const quote of quotes) {
-      const kind = kindOfTitle(quote.text) ?? "need";
-      const known = reasons.find((reason) => reason.kind === kind);
-      if (known) known.quotes.push(quote); else reasons.push({ kind, basis: "stated", text: RELEASE_SAYS[kind] ?? "The notes for this version put it like this.", quotes: [quote] });
-    }
     const name = `Version ${release.label}`;
-    const what = best ? itemTitle(best.item.text, 58 - name.length) : "";
-    const change = release.change;
+    // When nothing in a long list stands out, its first line would pass one detail off as the whole version.
+    const standsOut = best && best.worth >= (release.items.length > 8 ? 1 : 0.5);
+    const titled = !standsOut ? [] : items.slice(0, 8).filter(({ worth }) => worth > 0 && worth >= best.worth - 0.7).flatMap(({ item }) => { const line = itemTitle(item, 58 - name.length); return line ? [{ item, line }] : []; });
+    // Of those that matter as much, one that fits as it is says more than one that has to be cut.
+    const what = titled.find(({ line }) => !line.endsWith("…")) ?? titled[0];
+    const quotes: StoryQuote[] = said ? [{ text: said, source: release.cite(held, intro!) }] : [];
+    // What the title names is quoted first.
+    for (const [at, item] of [...new Set([...(what ? [what.item] : []), ...items.filter(({ worth }, position) => worth > (position ? 1.2 : 0)).map(({ item }) => item)])].slice(0, 3).entries()) {
+      const found = quotes.length < 2 && (at < 2 || !quotes.length) ? itemQuote(item) : null;
+      if (found && !quotes.some((quote) => isSameQuote(quote, found))) quotes.push({ text: found.text, source: release.cite(held, item, found.line) });
+    }
     return {
-      kind: "release", change, problem: null, reasons, turnedDown: [], time: release.time, id: `release-${slug(release.label)}`,
-      title: what ? `${name}: ${what}` : release.isFirst ? `${name}, the first release` : name,
+      kind: "release", label: release.label, change, problem: null, turnedDown: [], time: release.time, id: `release-${slug(release.label)}`,
+      reasons: quotes.length ? [{ kind: kindOfTitle(quotes[0]!.text) ?? "need", basis: "stated", text: sinceThen(release, all), quotes }] : [],
+      title: what ? `${name}: ${what.line}` : release.isFirst ? `${name}, the first release` : name,
       score: 2.6 + (release.isFirst ? 0.8 : 0) + (release.weight === "major" ? 1.6 : 0) + Math.min(1.5, (best?.worth ?? 0) * 0.4) + Math.min(1, release.items.length / 30),
       sources: [...quotes.map(({ source }) => source), ...release.sources(held)],
       people: change ? takingPart(change, []).filter(({ part }) => part === "made") : [],
     };
   }
-}
 
-const RELEASE_SAYS: Partial<Record<StoryReason["kind"], string>> = {
-  need: "The notes for this version name what it brought.", design: "The notes for this version name what it changed.", simplify: "The notes for this version name what it took away.",
-  bug: "The notes for this version name what it mended.", speed: "The notes for this version name what it made faster.", security: "The notes for this version name a hole it closed.",
-};
-
-/** A changelog item without the reference in front of it: `[BUG #820](https://…): `. The rest stays as it was written. */
-const withoutReference = (text: string) => text.replace(/^(?:\[[^\]]{1,60}\]\([^)]{1,300}\)|\*\*\[?[^*]{1,60}\]?(?:\([^)]{1,300}\))?\*\*|\[?(?:gh-|#)\d+\]?|[A-Z]{3,12} #?\d+)\s*[:.–-]?\s+/, "");
-
-/** Items of a changelog by the number they name, ready to be quoted. */
-function notesByNumber(changelogs: readonly ChangelogEntry[], sources: Sources): ReadonlyMap<string, Note[]> {
-  const found = new Map<string, Note[]>();
-  for (const { path, version, items } of changelogs) for (const { text, line, endLine, numbers } of items) for (const number of numbers.slice(0, 5)) {
-    const note: Note = { text: withoutReference(text), weight: 0.95, source: () => sources.lines("document", path, line, endLine, version ? `Version ${version}` : "Not released yet") };
-    const list = found.get(number);
-    if (list) list.push(note); else found.set(number, [note]);
+  /** How far a version is from the last one that mattered as much. */
+  function sinceThen(release: ReleaseRecord, all: readonly ReleaseRecord[]): string {
+    const { commits, timeOf, from, isRead } = material;
+    const before = all.filter(({ time }) => time < release.time);
+    const earlier = before.filter(({ weight }) => weight === "major").at(-1) ?? before.filter(({ weight }) => weight === "minor").at(-1);
+    const since = earlier?.time ?? from;
+    const isKnown = isRead(since, release.time);
+    const count = isKnown ? commits.filter((commit) => { const time = timeOf(commit); return time > since && time <= release.time; }).length : 0;
+    if ((isKnown && !count) || release.time - since < DAY || !(earlier || release.isFirst)) return release.isFirst ? "The first version." : "From the notes for this version.";
+    const after = `${span(release.time - since, true)}${count ? ` and ${counted(count, "commit")}` : ""} after`;
+    return earlier ? `It came ${after} version ${earlier.label}.` : `The first version, ${after} the beginning.`;
   }
-  return found;
 }
 
-function itemWorth(item: ChangelogItem, changes: readonly Change[]): number {
-  const text = withoutReference(item.text);
-  const first = sentencesOf(readable(text))[0]?.text ?? text;
-  if (!readability(first)) return -1;
-  const linked = item.numbers.length ? changes.filter(({ pull, closes }) => (pull && item.numbers.includes(pull)) || closes.some((number) => item.numbers.includes(number))) : [];
-  return (/break|incompatib|highlight|major|important/i.test(item.under) ? 1.5 : /feature|added|new|change/i.test(item.under) ? 0.8 : /fix|bug|internal|deprecat/i.test(item.under) ? -0.4 : 0)
-    + (/\b(?:drop(?:s|ped)?|remov\w+|rewr\w+|new|introduc\w+|replac\w+|now|no longer|requires?|support(?:s|ed)?|add(?:s|ed)?|default)\b/i.test(first) ? 0.6 : 0)
-    + (/\b(?:because|so that|in order to|to avoid|instead of)\b/i.test(text) ? 0.7 : 0)
-    + Math.min(2.5, linked.reduce((sum, change) => sum + effect(change), 0)) + (first.length > 200 ? -0.5 : 0) - (/^(?:in order|when|if|while|because|since|as|after|before|to|for)\b/i.test(first) ? 0.8 : 0) + (/\b(?:typo|docs?|documentation|lint|ci)\b/i.test(first) ? -0.8 : 0);
+/** The reasons behind a change, with everything that was read about it: the issues it settles and what the changelog says of them. */
+export function reasonsOf(change: Change, material: Material, sources: Sources, noted: ReadonlyMap<string, Note[]>) {
+  const { history, index, issues, to } = material;
+  const settled = change.closes.flatMap((number) => { const issue = issues.get(number); return issue?.kind === "issue" ? [issue] : []; });
+  const part = modulesOf(change, index)[0] ?? null;
+  const numbers = [...new Set([change.pull, ...change.closes].filter((number) => number !== null))];
+  // One line of the changelog among many that a change settled is a detail of it.
+  const notes = numbers.flatMap((number) => noted.get(number) ?? []).map((note, _, all) => ({ ...note, weight: 0.9 / Math.sqrt(all.length) }));
+  const reasoning = reasonsBehind({
+    commit: change.commit, kind: change.kind, commits: change.messages.slice(1).map(({ commit }) => commit), pull: change.discussion, issues: settled, sessions: history.sessions, notes, part: part === "." ? null : part, left: leftOf(change, to),
+  }, sources);
+  return { ...reasoning, settled, notes };
 }
 
-function itemQuote(raw: string): string | null {
-  const text = readable(withoutReference(raw));
-  const first = sentencesOf(text).find((sentence) => readability(sentence.text) >= 0.4);
-  return first ? fitQuote(first.text) : null;
+/** The first words that say what a change is, when nothing says why it was made. */
+function describes({ discussion, commit, title }: Change, sources: Sources): StoryQuote | null {
+  for (const { raw, source } of [...(discussion?.body ? [{ raw: discussion.body, source: () => sources.discussion(discussion) }] : []), ...(commit ? [{ raw: readMessage(commit.message).body, source: () => sources.commit(commit) }] : [])]) {
+    const text = readable(raw);
+    const sentences = sentencesOf(text);
+    // The title of a step or a point of a list describes no whole.
+    const at = sentences.slice(0, 3).findIndex((sentence) => !sentence.isItem && readability(sentence.text) >= 0.7 && /[.!:]$/.test(sentence.text) && !ASIDE.test(sentence.text) && !PROOF.test(sentence.text));
+    const quote = at < 0 ? null : quoteAround(text, sentences, at);
+    if (quote && !isSameQuote({ text: quote }, { text: title })) return { text: quote, source: source() };
+  }
+  return null;
 }
 
-/** The sentence that says what a version is about, from what its notes say before they list anything. */
-function introQuote(raw: string): string | null {
-  const sentences = sentencesOf(raw).slice(0, 25);
-  const best = sentences.map((sentence, at) => ({
-    at, worth: (readability(sentence.text) >= 0.6 ? 0 : -9) - at * 0.12 + (/\b(?:headlin\w+|notabl[ey]|highlight\w*|biggest|most (?:important|significant|notable)|main (?:change|feature|goal|focus)|focus\w*|brings?|introduc\w+|rewr\w+|drop(?:s|ped)?|first (?:stable|public)?\s*(?:version|release))\b/i.test(sentence.text) ? 2 : 0)
-      + (/\b(?:because|so that|in order to|goal|reason|motivat\w+|which means)\b/i.test(sentence.text) ? 1.2 : 0) + (/\b(?:new|feature|support|breaking|performance|faster)\b/i.test(sentence.text) ? 0.6 : 0)
-      - (/\b(?:thank|sponsor|download|install|upgrade (?:guide|now)|see (?:the|below)|changelog|bug fix(?:es)? release|if you|please|released on|patch release)\b/i.test(sentence.text) ? 2.5 : 0),
-  })).sort((a, b) => b.worth - a.worth)[0];
-  return best && best.worth > 1 ? quoteAround(raw, sentences, best.at) : null;
+/** The version that a change says it is, with what the title says about it: "Release 4.0: time-aware tutoring". A bare number counts when a version has it. */
+function releaseIn({ commit, discussion, title }: Change, versions: ReadonlySet<string>): { label: string; about: string } | null {
+  for (const line of [discussion?.title, commit?.message.split("\n", 1)[0], title]) {
+    const [, named, number, about] = /^((?:release|version|publish|ship)\s+v?|v)?(\d{1,4}\.\d+(?:\.\d+){0,2})\s*(?:[:,–—-]|\s-)\s+(\S.{3,})$/i.exec(line?.trim() ?? "") ?? [];
+    if (number && about && (named || versions.has(versionLabel(number)))) return { label: versionLabel(number), about };
+  }
+  return null;
 }
-
-/** The start of a changelog item as part of a title. */
-function itemTitle(raw: string, max: number): string {
-  const plain = plainLine((sentencesOf(readable(withoutReference(raw)))[0]?.text ?? raw).replace(/\s+/g, " "), 400)
-    .replace(/:[a-z]+:`~?([^`<]+?)(?:\s*<[^>]*>)?`/gi, "$1").replace(/\[([^\]]+)\]\([^)]*\)/g, "$1").replace(/[*_]{2}([^*_]+)[*_]{2}/g, "$1").replace(/`{2}([^`]+)`{2}/g, "`$1`")
-    .replace(/^\W*(?:\[?#\d+\]?|(?:BUG|FEATURE|PERF|BREAKING CHANGES?|Feature|Bug)\s*(?:#?\d+)?)\s*[:.]?\s*/i, "").replace(/^(?:\*\*)?[\w /-]{2,20}(?:\*\*)?:\s+/, "").replace(/\s*\(?#\d+\)?/g, "").trim();
-  return plain.split(/\s+/).length < 2 ? "" : shortTitle(lowerFirst(plain), Math.max(20, max));
-}
-
-const lowerFirst = (text: string) => /^[A-Z][a-z]+(?:\s|$)/.test(text) && !/^(?:I|Python|Windows|Linux|Rust|Node|Git|React|Docker|Go|Java|Ruby|Swift|English|Chrome|Safari|Firefox|Mac)\b/.test(text) ? text[0]!.toLowerCase() + text.slice(1) : text;
 
 const slug = (text: string) => { const plain = text.replace(/\.[a-z]+$/i, "").replace(/[^A-Za-z0-9.]+/g, "-").replace(/^[-.]+|[-.]+$/g, ""); return plain && plain.length <= 80 ? plain : `${plain.slice(-60).replace(/^[-.]+/, "")}-${shortHash(text)}`; };
 
@@ -281,8 +302,8 @@ function pathsOf(change: Change, index: Material["index"]): string[] {
 
 /** The first commit, with the first words anyone wrote about the project. */
 function fromBeginning(changes: readonly Change[], sources: Sources): Candidate | null {
-  const change = changes.find(({ commit }) => commit.parents === 0) ?? changes[0];
-  if (!change) return null;
+  const change = changes.find(({ commit }) => commit?.parents === 0) ?? changes[0];
+  if (!change?.commit) return null;
   const { problem, reasons, turnedDown } = reasonsBehind({ commit: change.commit }, sources);
   const told = reasons.filter(({ basis }) => basis === "stated");
   const title = readMessage(change.commit.message);
@@ -305,7 +326,7 @@ function choose(candidates: readonly Candidate[], wanted: number, bounds: Readon
   const chosen: typeof left = [];
   const quota = Math.max(1, wanted / Math.max(1, bounds.length));
   while (chosen.length < wanted && left.length) {
-    let [best, value] = [-1, 1.2];
+    let [best, value] = [-1, LEAST];
     left.forEach((one, at) => {
       const same = chosen.filter(({ era }) => era === one.era).length;
       let worth = one.candidate.score - Math.max(0, same - quota) * 0.5 / Math.sqrt(quota) + (same === 0 ? 1 : 0);

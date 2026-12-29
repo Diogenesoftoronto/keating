@@ -11,8 +11,10 @@ export const PAGE_GLYPH = 2;
 export const PAGE_WORDS = 4;
 /** Cells kept clear on the right, so prose ends where the composer's text does. */
 export const PAGE_MARGIN = 2;
-/** The composer: one line of text inside a frame. */
+/** The composer around one line of text. It rises over the reading surface as the question gets longer. */
 export const COMPOSER_ROWS = 3;
+/** Lines of a question in view at once: about a paragraph. Longer ones scroll. */
+const MAX_LINES = 8;
 
 /** The eye loses its place on longer lines, so a wider terminal gets margins instead. */
 const MAX_COLUMNS = 100;
@@ -26,6 +28,8 @@ export interface TuiPage {
   readonly words: number;
   /** Rows of a reading surface: what the header, composer and status line leave over. */
   readonly rows: number;
+  /** Most lines the composer shows, so that it never takes more than half of the reading surface. */
+  readonly lines: number;
   /** Blank rows above the header and below the status line. */
   readonly margin: number;
   /** Rows the header takes with the blank row under it; 0 on terminals too short to spare one. */
@@ -43,11 +47,13 @@ export function tuiPage(width: number, height: number, panel = 0): TuiPage {
   const margin = tall >= 30 ? 1 : 0;
   const header = tall >= 12 ? 2 : tall >= 9 ? 1 : 0;
   const rest = tall >= 18 ? 1 : 0;
+  const rows = Math.max(1, tall - (2 * margin) - header - rest - COMPOSER_ROWS - 1);
   return {
     left: Math.max(0, Math.floor((desk - columns) / 2)),
     columns,
     words: columns - PAGE_WORDS - PAGE_MARGIN,
-    rows: Math.max(1, tall - (2 * margin) - header - rest - COMPOSER_ROWS - 1),
+    rows,
+    lines: Math.max(1, Math.min(MAX_LINES, Math.floor(rows / 2))),
     margin,
     header,
     rest,

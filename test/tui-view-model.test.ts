@@ -86,15 +86,16 @@ describe("TUI view model", () => {
       "Keating onboarding",
       "Keating debug",
       "Keating shell",
+      "Keating quit",
     ]);
-    // At 80 columns the palette has this much room beside the longest label.
-    for (const { description } of TUI_COMMANDS) expect(description.length).toBeLessThanOrEqual(40);
+    // At 80 columns the palette has this much room beside these labels.
+    for (const { description } of TUI_COMMANDS) expect(description.length).toBeLessThanOrEqual(33);
     expect(commandRow(TUI_COMMANDS.find((command) => command.id === "sessions")!)).toEqual({
       group: "Study", label: "Sessions", detail: "Resume, rename or fork", hint: "^S",
     });
     expect(TUI_COMMANDS.find((command) => command.id === "setup")).toMatchObject({
       label: "Profile & setup",
-      description: expect.stringContaining("name or profile image"),
+      description: expect.stringContaining("image"),
     });
     expect(TUI_COMMANDS.find((command) => command.id === "library")?.shortcut).toBe("Ctrl+L");
   });

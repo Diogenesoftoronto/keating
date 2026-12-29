@@ -5,6 +5,7 @@ import {
   applyReview,
   canonicalUiAction,
   compareContractTimestamps,
+  formatDueIn,
   initialSrsState,
   UI_CONTRACT_VERSION,
   validateUiAction,
@@ -15,10 +16,12 @@ import {
   type UiAction,
   type UiActionDispatcher,
   type UiActionResult,
+  type UiAnswer,
   type UiDocument,
   type UiStudyPlanItem,
 } from "../learner-contracts.js";
 
+import { answerMarkdown } from "./answers.js";
 import { TUI_SUBMISSION_MESSAGE } from "./assistant-documents.js";
 import { gradeTerminalAnswer } from "./grading.js";
 import { FileUiActionJournalStorage } from "./filesystem-journal.js";
@@ -175,12 +178,16 @@ function updatePlanItems(items: UiStudyPlanItem[] | undefined, itemId: string, c
   return false;
 }
 
-function appendResultCallout(document: UiDocument, nodeId: string, title: string, markdown: string): void {
+/** Put what came of `nodeId` in its place, a paragraph for everything there is to say. */
+function appendResultCallout(document: UiDocument, nodeId: string, title: string, paragraphs: readonly string[]): void {
   const index = document.nodes.findIndex((node) => node.id === nodeId);
-  const callout = { type: "callout" as const, id: `${nodeId}-result-${document.revision + 1}`, tone: "check" as const, title, markdown };
+  const callout = { type: "callout" as const, id: `${nodeId}-result-${document.revision + 1}`, tone: "check" as const, title, markdown: paragraphs.filter(Boolean).join("\n\n") };
   if (index >= 0) document.nodes.splice(index, 1, callout);
   else document.nodes.push(callout);
 }
+
+const labelled = (label: string, text: string) => (text.includes("\n") ? `${label}:\n\n${text}` : `${label}: ${text}`);
+const pendingReview = (count: number) => `${count} response${count === 1 ? "" : "s"} pending tutor review.`;
 
 async function saveArtifactNode(cwd: string, node: Extract<UiDocument["nodes"][number], { type: "artifact" | "image" | "media" }> | undefined): Promise<string | undefined> {
   if (!node) return undefined;
@@ -210,36 +217,31 @@ async function materializeUiAction(action: UiAction, sourceDocument: UiDocument,
   } else if (action.type === "complete-plan-item" && node?.type === "study-plan") {
     changed = updatePlanItems(node.items, action.itemId, action.completed);
   } else if ((action.type === "submit-answer" || action.type === "choose-option") && node?.type === "question") {
-    const answer = action.type === "choose-option" ? action.optionIds.join(", ") : Array.isArray(action.answer) ? action.answer.map((item) => typeof item === "string" ? item : `${item.item}: ${item.optionId}${item.reason ? ` — ${item.reason}` : ""}`).join("\n") : String(action.answer);
-    const expected = node.correctMatches ?? node.correctAnswers ?? (node.correctAnswer ? [node.correctAnswer] : []);
-    const correct = gradeTerminalAnswer(node, action.type === "choose-option" ? (node.multiSelect || node.kind === "multi_select" ? action.optionIds : action.optionIds[0]!) : action.answer);
-    appendResultCallout(resultingDocument, node.id, correct !== null ? (correct ? "Answer recorded: correct" : "Answer recorded: check this") : "Answer recorded", [
-      `Your answer: ${answer}`,
-      correct !== null ? `Expected: ${expected.join(", ")}` : "This response requires tutor review.",
+    const answer = action.type === "choose-option" ? action.optionIds : action.answer;
+    const correct = gradeTerminalAnswer(node, answer);
+    const expected: UiAnswer = node.correctMatches?.map((optionId, index) => ({ item: node.items?.[index] ?? "", optionId }))
+      ?? node.correctAnswers ?? (node.correctAnswer !== undefined ? [node.correctAnswer] : []);
+    appendResultCallout(resultingDocument, node.id, correct === null ? "Answer recorded" : `Answer recorded: ${correct ? "correct" : "not quite"}`, [
+      labelled("Your answer", answerMarkdown(node, answer)),
+      correct === null ? "This response requires tutor review." : correct ? "" : labelled("Expected", answerMarkdown(node, expected)),
       node.explanation ?? "",
-    ].filter(Boolean).join("\n\n"));
+    ]);
     changed = true;
   } else if (action.type === "submit-question-group" && node?.type === "question-group") {
-    appendResultCallout(resultingDocument, node.id, "Question group submitted", `${action.responses.length} response${action.responses.length === 1 ? "" : "s"} recorded for tutor review.`);
+    appendResultCallout(resultingDocument, node.id, "Answers submitted", [pendingReview(action.responses.length)]);
     changed = true;
   } else if (action.type === "complete-quiz" && node?.type === "quiz") {
-    let graded = 0;
-    let correct = 0;
-    const pending: string[] = [];
-    for (const response of action.answers) {
-      const question = node.questions.find((candidate) => candidate.id === response.questionId);
-      const outcome = question ? gradeTerminalAnswer(question, response.answer) : null;
-      if (outcome === null) pending.push(response.questionId);
-      else {
-        graded += 1;
-        if (outcome) correct += 1;
-      }
-    }
+    // Marked where it was answered, by the same rules on every surface.
+    const pending = new Set(action.pendingGradeQuestionIds);
+    const marked = action.answers.filter(({ questionId }) => !pending.has(questionId));
+    const missed = marked.filter(({ questionId }) => action.partialCredits[questionId] !== 1).map(({ questionId }) => questionId);
+    const again = node.questions.flatMap(({ id, prompt }, index) => (missed.includes(id) ? [`${index + 1}. ${prompt.split("\n")[0]}`] : []));
     appendResultCallout(resultingDocument, node.id, "Quiz submitted", [
-      graded ? `Objective score: ${correct}/${graded}` : "No objective answers were available for local grading.",
-      pending.length ? `${pending.length} response${pending.length === 1 ? "" : "s"} pending tutor review.` : "All answers graded locally.",
-    ].join("\n\n"));
-    resultingDocument.lifecycle = pending.length ? "submitted" : "completed";
+      marked.length ? `Objective score: ${marked.length - missed.length}/${marked.length}` : "",
+      pending.size ? pendingReview(pending.size) : "",
+      again.length ? `Look again at:\n\n${again.join("\n")}` : "",
+    ]);
+    resultingDocument.lifecycle = pending.size ? "submitted" : "completed";
     changed = true;
   } else if (action.type === "rate-card" && node?.type === "deck") {
     const card = node.cards.find((candidate) => candidate.id === action.cardId);
@@ -252,22 +254,25 @@ async function materializeUiAction(action: UiAction, sourceDocument: UiDocument,
         id: `${action.cardId}-rating-${resultingDocument.revision + 1}`,
         tone: "check",
         title: `Card rated ${action.rating}`,
-        markdown: `${card.front}\n\nNext review: ${outcome.next.dueAt} · ease ${outcome.next.ease.toFixed(2)}`,
+        markdown: `${card.front}\n\nNext review: ${formatDueIn(outcome.next.dueAt, reviewedAt)}`,
       });
       changed = true;
     }
   } else if (action.type === "complete-deck" && node?.type === "deck") {
-    appendResultCallout(resultingDocument, node.id, "Deck completed", `${action.summary.reviewed} reviewed · ${action.summary.lapses} lapse${action.summary.lapses === 1 ? "" : "s"}`);
+    const { reviewed, lapses } = action.summary;
+    appendResultCallout(resultingDocument, node.id, "Deck completed", [
+      `${reviewed} card${reviewed === 1 ? "" : "s"} reviewed${lapses ? ` · ${lapses} did not come back` : ""}`,
+    ]);
     changed = true;
   } else if (action.type === "save-artifact") {
     const artifactNode = node && (node.type === "artifact" || node.type === "image" || node.type === "media") ? node : undefined;
     const path = await saveArtifactNode(cwd, artifactNode);
     if (artifactNode && path) {
-      appendResultCallout(resultingDocument, artifactNode.id, "Artifact saved", path);
+      appendResultCallout(resultingDocument, artifactNode.id, "Artifact saved", [path]);
       changed = true;
     }
   } else if (action.type === "open-handoff" && node?.type === "handoff") {
-    appendResultCallout(resultingDocument, node.id, `Handoff prepared for ${node.target}`, `${node.reason}\n\n${node.context}`);
+    appendResultCallout(resultingDocument, node.id, `Handoff prepared for ${node.target}`, [node.reason, node.context]);
     changed = true;
   }
 
@@ -295,31 +300,45 @@ async function materializeUiAction(action: UiAction, sourceDocument: UiDocument,
     actionIdempotencyKey: action.idempotencyKey,
     status: "rejected",
     documentLifecycle: sourceDocument.lifecycle,
-    message: "This action is not implemented by the terminal receiver. No state was changed.",
+    message: "The terminal cannot do this. Nothing was changed.",
   };
 }
 
+/** The learner's turn after an activity, as Markdown: each question quoted, and their answer under it. */
 export function terminalSubmissionSummary(action: UiAction, document: UiDocument): string {
   const node = "nodeId" in action ? document.nodes.find((item) => item.id === action.nodeId) : undefined;
+  const questions = node?.type === "quiz" || node?.type === "question-group" ? node.questions : node?.type === "question" ? [node] : [];
+  const reply = (id: string, answer: UiAnswer, addendum?: string) => {
+    const question = questions.find((candidate) => candidate.id === id) ?? { id, prompt: id };
+    const said = [answerMarkdown(question, answer), addendum].filter(Boolean).join("\n\n");
+    return `${question.prompt.split("\n").map((line) => `> ${line}`).join("\n")}\n\n${said}`;
+  };
   if (!node) return "Activity response saved.";
-  const questionText = (id: string) => node.type === "quiz" || node.type === "question-group"
-    ? node.questions.find((question) => question.id === id)?.prompt ?? id : node.type === "question" ? node.prompt : id;
-  if (action.type === "choose-option") {
-    const choices = node.type === "question" ? node.choices : undefined;
-    return `${questionText(node.id)}\n${action.optionIds.map((id) => choices?.find((choice) => choice.id === id)?.label ?? id).join(", ")}`;
+  switch (action.type) {
+    case "choose-option": return reply(node.id, action.optionIds);
+    case "submit-answer": return reply(node.id, action.answer);
+    case "complete-quiz": return action.answers.map(({ questionId, answer }) => reply(questionId, answer)).join("\n\n");
+    case "submit-question-group": return action.responses.map((response) => {
+      switch (response.type) {
+        case "text": return reply(response.questionId, response.answer);
+        case "choice": return reply(response.questionId, response.optionIds, response.text);
+        case "blanks": return reply(response.questionId, response.answers);
+        case "order": return reply(response.questionId, response.items);
+        case "rows": return reply(response.questionId, response.rows);
+      }
+    }).join("\n\n");
+    default: return "Activity response saved.";
   }
-  if (action.type === "submit-answer") return `${questionText(node.id)}\n${typeof action.answer === "string" ? action.answer : action.answer.map((answer) => typeof answer === "string" ? answer : `${answer.item}: ${answer.optionId}${answer.reason ? ` — ${answer.reason}` : ""}`).join("\n")}`;
-  if (action.type === "complete-quiz") return action.answers.map((answer) => `${questionText(answer.questionId)}\n${answer.answer}`).join("\n\n");
-  if (action.type === "submit-question-group") return action.responses.map((response) => {
-    const value = response.type === "text" ? response.answer : response.type === "choice" ? [response.optionIds.join(", "), response.text].filter(Boolean).join(" — ")
-      : response.type === "blanks" ? response.answers.join("\n") : response.type === "order" ? response.items.join(" → ") : response.rows.map((row) => `${row.item}: ${row.optionId}${row.reason ? ` — ${row.reason}` : ""}`).join("\n");
-    return `${questionText(response.questionId)}\n${value}`;
-  }).join("\n\n");
-  return "Activity response saved.";
 }
 
-/** Save actions first, then send learner work through Pi's normal persisted agent loop. */
-export function registerPiUiActionCommand(pi: { registerCommand(name: string, command: { description: string; handler(args: string | string[], ctx: any): Promise<void> }): void; sendMessage?: ExtensionAPI["sendMessage"] }): void {
+/**
+ * Save actions first, then send learner work through Pi's normal persisted agent loop.
+ * `onCompleted` runs in between, and again whenever a saved action is replayed.
+ */
+export function registerPiUiActionCommand(
+  pi: { registerCommand(name: string, command: { description: string; handler(args: string | string[], ctx: any): Promise<void> }): void; sendMessage?: ExtensionAPI["sendMessage"] },
+  onCompleted?: (action: UiAction, sourceDocument: UiDocument, ctx: any) => Promise<void>,
+): void {
   const queuedSubmissions = new Set<string>();
   pi.registerCommand(PI_UI_ACTION_COMMAND, {
     description: "Internal versioned receiver for canonical Keating UI actions.",
@@ -340,6 +359,7 @@ export function registerPiUiActionCommand(pi: { registerCommand(name: string, co
       let result = outcome.ok
         ? outcome.result
         : retryableResult(envelope.action, envelope.sourceDocument, outcome.recovery.message);
+      if (result.status === "completed") await onCompleted?.(envelope.action, envelope.sourceDocument, ctx);
       const assessment = ["submit-answer", "choose-option", "submit-question-group", "complete-quiz"].includes(envelope.action.type);
       const fingerprint = canonicalUiAction(envelope.action);
       const session = ctx.sessionManager?.getSessionId?.() ?? ctx.cwd;

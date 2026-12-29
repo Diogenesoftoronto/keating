@@ -4,11 +4,10 @@
  * here touches a widget directly.
  */
 import { SPEAKING, THINKING, waitingActivity } from "../activity.js";
-import { studyDaysCelebration } from "../celebration.js";
-import { dayKey } from "../home.js";
 import type { HostSurface } from "../host-controller.js";
 import type { TuiDialogs } from "./dialogs.js";
-import type { HostState } from "./state.js";
+import { chooseSeveral, recallCard } from "./flows/common.js";
+import { countToday, type HostState } from "./state.js";
 import type { HostView } from "./view.js";
 
 export interface HostSurfaceDeps {
@@ -18,7 +17,7 @@ export interface HostSurfaceDeps {
 }
 
 /** Hints while a response is on its way; the composer's frame says what it is doing. */
-export const BUSY_STATUS = "↵ queues a follow-up · ^X stops · :p commands";
+const BUSY_STATUS = "↵ queues a follow-up · ^X stops · :p commands";
 
 export function createHostSurface(deps: HostSurfaceDeps): HostSurface {
   const { state, view, dialogs } = deps;
@@ -27,14 +26,6 @@ export function createHostSurface(deps: HostSurfaceDeps): HostSurface {
   const answered = () => {
     const kinds = state.entries.map((entry) => entry.kind);
     return kinds.includes("user") && kinds.lastIndexOf("assistant") > kinds.lastIndexOf("user");
-  };
-  /** The first answer of a day makes it a day of study. */
-  const countToday = () => {
-    if (state.studied === null) return;
-    const now = new Date();
-    const earned = studyDaysCelebration(state.studied, now);
-    state.studied.add(dayKey(now));
-    if (earned) view.celebrate(earned);
   };
   return {
     hydrateEntries(next) {
@@ -64,7 +55,8 @@ export function createHostSurface(deps: HostSurfaceDeps): HostSurface {
       view.renderTranscript();
       view.status.content = state.busy ? BUSY_STATUS : view.idleStatus();
       view.renderActivity();
-      if (wasBusy && !state.busy && answered()) countToday();
+      const earned = wasBusy && !state.busy && answered() ? countToday(state) : null;
+      if (earned) view.celebrate(earned);
     },
     setEditorText(text) { view.composer.value = text; },
     setWidget(key, lines, placement) {
@@ -81,15 +73,20 @@ export function createHostSurface(deps: HostSurfaceDeps): HostSurface {
       const isNew = document !== null && document.id !== state.activeUiDocument?.id;
       state.activeUiDocument = document;
       state.activeUiControls = [...controls];
-      if (isNew && controls.length > 0) state.heldActivity = waitingActivity(document.nodes.map((node) => node.type));
-      else if (!document || controls.length === 0) state.heldActivity = state.heldActivity?.phase === "waiting" ? null : state.heldActivity;
+      const waiting = state.heldActivity?.phase === "waiting";
+      const wanted = document !== null && controls.some(({ aside }) => !aside);
+      // With the cards done, it is the quiz under them that is waited for.
+      if (wanted && (isNew || waiting)) state.heldActivity = waitingActivity(document.nodes.map((node) => node.type));
+      else if (!wanted && waiting) state.heldActivity = null;
       if (!state.busy) view.status.content = view.idleStatus();
       view.renderActivity();
     },
     celebrate: view.celebrate,
-    presentSelect,
+    presentSelect(title, options, message) { return presentSelect(title, options, { message }); },
+    presentChoices(title, options) { return chooseSeveral(dialogs, title, options); },
+    presentCard(title, back) { return recallCard(dialogs, title, back); },
     presentConfirm(title, message) { return presentSelect(title, ["Yes", "No"], { message }).then((value) => value === undefined ? undefined : value === "Yes"); },
-    presentInput(title, placeholder) { return presentTextInput(title, undefined, placeholder); },
-    presentEditor(title, prefill) { return presentTextInput(title, prefill, "Edit response…"); },
+    presentInput(title, placeholder) { return presentTextInput(title, undefined, placeholder, { keepDraft: true }); },
+    presentEditor(title, prefill, message) { return presentTextInput(title, prefill, undefined, { keepDraft: true, breaks: "keep", message }); },
   };
 }

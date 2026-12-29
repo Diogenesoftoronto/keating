@@ -2,7 +2,8 @@
 import { citeLines } from "../cite.js";
 import type { HistoryCommit, HistoryDiscussion, HistoryRelease, HistorySession, StoryQuote, StorySource } from "../story-types.js";
 import type { CodebaseIndex, FileTexts } from "../types.js";
-import { MAX_TITLE, plainLine, webAddress } from "./text.js";
+import { readMessage } from "./messages.js";
+import { plainLine, webAddress } from "./text.js";
 
 export interface Sources {
   commit(commit: HistoryCommit): string;
@@ -25,12 +26,19 @@ export interface SourceOptions {
 
 const isoDate = (date: string | null): string | null => { const time = date === null ? NaN : Date.parse(date); return Number.isNaN(time) ? null : new Date(time).toISOString(); };
 
+/** The first line of a message. GitHub writes "Merge pull request #12 from …" there, and what the change was called below it. */
+function titleOf({ message, sha }: HistoryCommit): string {
+  const first = plainLine(message);
+  if (/^Merge(?:d in\b| pull request\b| PR\b)/i.test(first)) { const { title, pull } = readMessage(message); if (title && pull) return `${title} (#${pull})`; }
+  return first || sha.slice(0, 7);
+}
+
 export function createSources({ personOf = () => null, cite }: SourceOptions = {}): Sources {
   const held = new Map<string, StorySource>();
   const hold = (source: StorySource): string => { if (!held.has(source.id)) held.set(source.id, source); return source.id; };
   return {
     commit: (commit) => hold({
-      id: `commit:${commit.sha}`, kind: "commit", title: plainLine(commit.message) || commit.sha.slice(0, 7), url: commit.url ? webAddress(commit.url) : null, date: isoDate(commit.date), by: personOf(commit.author, commit.handle),
+      id: `commit:${commit.sha}`, kind: "commit", title: titleOf(commit), url: commit.url ? webAddress(commit.url) : null, date: isoDate(commit.date), by: personOf(commit.author, commit.handle),
     }),
     discussion: ({ kind, number, title, url, openedAt, closedAt, state, author }) => hold({
       id: `${kind}:${number}`, kind, title: plainLine(title) || `${kind === "pull" ? "Pull request" : "Issue"} ${number}`, url: webAddress(url),
@@ -41,7 +49,7 @@ export function createSources({ personOf = () => null, cite }: SourceOptions = {
     lines: (kind, path, startLine, endLine, title, date = null) => {
       const text = cite?.files.get(path);
       if (!cite || text === undefined) throw new RangeError(`${path} is not among the files that can be cited.`);
-      return hold({ id: `${kind}:${path}#${startLine}`, kind, title: plainLine(title, MAX_TITLE) || path, url: null, date: isoDate(date), by: null, citation: citeLines(cite.index, path, text, startLine, endLine) });
+      return hold({ id: `${kind}:${path}#${startLine}`, kind, title: plainLine(title) || plainLine(path) || "A file without a name", url: null, date: isoDate(date), by: null, citation: citeLines(cite.index, path, text, startLine, endLine) });
     },
     get: (id) => held.get(id),
     pick: (ids) => [...ids].flatMap((id) => held.get(id) ?? []).sort((a, b) => (a.date === null ? 1 : 0) - (b.date === null ? 1 : 0) || (a.date! < b.date! ? -1 : a.date! > b.date! ? 1 : 0) || (a.id < b.id ? -1 : 1)),

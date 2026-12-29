@@ -196,11 +196,14 @@ export function recordQuizResult(
   state: LearnerState,
   topicSlug: string,
   correct: number,
-  total: number
+  total: number,
+  id?: string
 ): LearnerState {
   if (total <= 0) return state;
   if (!state.quizResults) state.quizResults = [];
+  if (id !== undefined && state.quizResults.some((saved) => saved?.id === id)) return state;
   const quiz: QuizResultRecord = {
+    ...(id !== undefined ? { id } : {}),
     topic: topicSlug,
     timestamp: new Date().toISOString(),
     correct,

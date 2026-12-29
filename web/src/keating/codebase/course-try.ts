@@ -13,7 +13,7 @@ export interface Prediction {
 /** What can be done with a function of the repository that runs on its own. */
 export interface Exercise {
 	/** A copy with one mistake in it, to put right. Absent when no mistake shows in what it gives back. */
-	repair?: { node: UiCodingChallengeNode; operator: MutationOperator };
+	repair?: { node: UiCodingChallengeNode; operator: MutationOperator; /** The copy itself, without what it needs from its file. */ broken: string };
 	predictions: Prediction[];
 }
 
@@ -61,7 +61,7 @@ export async function prepareExercise(activity: TryActivity, options: { signal?:
 		const shows = outcome && steady.find((_, position) => !outcome.cases[position]?.passed);
 		if (!shows) continue;
 		const held = heldBack(shows);
-		return { repair: { node: nodeFor(source, steady.filter((one) => !held.includes(one))), operator }, predictions: asked(held) };
+		return { repair: { node: nodeFor(source, steady.filter((one) => !held.includes(one))), operator, broken: source }, predictions: asked(held) };
 	}
 	const held = heldBack();
 	return held.length ? { predictions: asked(held) } : undefined;

@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from "react";
 import { useNavigate } from "@tanstack/react-router";
-import { changeName, type RepoChangeRequest, type RepoRef } from "../../../shared/codebase/index.js";
+import { changeName, titleOf, type RepoChangeRequest, type RepoRef } from "../../../shared/codebase/index.js";
 import { AskPanel } from "../components/codebase/AskPanel";
 import { ChangeFilm } from "../components/codebase/ChangeFilm";
 import { ChangeCode, ChangeNote, ChangeRail } from "../components/codebase/ChangeReview";
@@ -11,8 +11,8 @@ import { ago, plural } from "../components/codebase/labels";
 import { FailurePage, OpeningPage } from "../components/codebase/Opening";
 import { Panes } from "../components/codebase/Panes";
 import { PracticeRoundView, type PracticeRound } from "../components/codebase/PracticeView";
+import { AuthorsWords, prepareReview, ReviewWhy, useReview } from "../components/codebase/WhyNote";
 import { CodeSpans } from "../components/lesson/CodeSpans";
-import { prepareReview, restOfWords, ReviewWhy, useReview } from "../components/codebase/WhyNote";
 import { AppBar, Button, Chip } from "../design-system/kit";
 import { useMediaQuery } from "../hooks/use-media-query";
 import { useSeo } from "../hooks/useSeo";
@@ -29,23 +29,28 @@ const asSentence = (name: string) => name.charAt(0).toUpperCase() + name.slice(1
 
 /** What the change was for, in the words of whoever had the problem and whoever made it, before Keating says anything about what it did. */
 function About({ reviewed, begin, watch }: { reviewed: ReviewedChange; begin(): void; watch(): void }) {
-	const { repo, change, walkthrough } = reviewed;
+	const { repo, change, walkthrough, older, newer } = reviewed;
 	const { revision } = change;
 	const why = useReview(repo, change);
-	const words = restOfWords(change, why);
-	const added = change.files.reduce((sum, file) => sum + file.additions, 0);
-	const removed = change.files.reduce((sum, file) => sum + file.deletions, 0);
+	// Lock files and generated code are not read, so what is said about the change is about the others.
+	const isRead = useMemo(() => { const paths = new Set([older, newer].flatMap((side) => side?.index.files.map((file) => file.path) ?? [])); return (file: { path: string }) => paths.has(file.path); }, [older, newer]);
+	const read = change.files.filter(isRead);
+	const unread = change.files.filter((file) => !isRead(file));
+	const added = read.reduce((sum, file) => sum + file.additions, 0);
+	const removed = read.reduce((sum, file) => sum + file.deletions, 0);
 	return <div className="cb-about">
 		<header>
 			<p className="cb-byline">{asSentence(changeName(repo.kind, change))}{change.author && ` by ${change.author}`}{change.date && `, ${ago(change.date)}`}{change.state && <Chip>{STATE[change.state]}</Chip>}</p>
-			<h2>{change.title}</h2>
+			<h2>{titleOf(change)}</h2>
 			{revision && <p className="cb-faint">Revision {revision.number} of {revision.of}{revision.author && ` from ${revision.author}`}, {change.state === "merged" ? "the one that was merged" : revision.number === revision.of ? "the latest" : "the latest that changes anything"}.</p>}
 			<ReviewWhy change={change} why={why} />
 			<h3>What it did</h3>
 			<p className="cb-lede"><CodeSpans text={walkthrough.summary} /></p>
-			<div className="cb-actions">{walkthrough.steps.length > 0 && <><Button variant="primary" glyph="right" onClick={begin}>Walk through it</Button><Button glyph="play" onClick={watch}>Watch it</Button></>}<span className="cb-faint">{plural(walkthrough.steps.length, "step")} · {plural(change.files.length, "file")} · <span className="cb-added">+{added.toLocaleString()}</span> <span className="cb-removed">−{removed.toLocaleString()}</span></span></div>
+			<div className="cb-actions">{walkthrough.steps.length > 0 && <><Button variant="primary" glyph="right" onClick={begin}>Walk through it</Button><Button glyph="play" onClick={watch}>Watch it</Button></>}<span className="cb-faint">{plural(walkthrough.steps.length, "step")} · <span className="cb-added">+{added.toLocaleString()}</span> <span className="cb-removed">−{removed.toLocaleString()}</span></span></div>
+			{unread.length > 0 && <p className="cb-faint">{unread.length > 3 ? `It also changes ${unread.length} files that Keating does not read, such as lock files and generated code.`
+				: <>It also changes {unread.map((file, at) => <span key={file.path}>{at > 0 && (at === unread.length - 1 ? " and " : ", ")}<code>{file.path}</code></span>)}, which Keating does not read.</>}</p>}
 		</header>
-		{words && <section><h3>Everything the author wrote</h3><p className="cb-author-words">{words}</p></section>}
+		<AuthorsWords change={change} why={why} />
 		{walkthrough.affected.modules.length > 0 && <section><h3>Parts of the code it touches</h3><p className="cb-packages">{walkthrough.affected.modules.map((module) => <code key={module}>{module === "." ? "top folder" : module}</code>)}</p></section>}
 		{!walkthrough.steps.length && <p className="cb-problem">Nothing in it changes code that Keating reads, so there is nothing to walk through.</p>}
 		{change.incomplete && <p className="cb-faint">Only some of the changed files are listed, because there are so many.</p>}
@@ -84,7 +89,7 @@ function Review({ link, reviewed, saved }: { link: RepoRef; reviewed: ReviewedCh
 			answered: (question, credit) => setProgress((current) => { const next = withAnswer(current, question, credit, Date.now()); void keepProgress(next); return next; }),
 		};
 	}, [navigate, link, repo, navigator, texts, questions, progress, now]);
-	useSeo({ title: `${change.title} — ${home} | Keating`, description: `What ${called} did to ${home}, one step at a time.` });
+	useSeo({ title: `${titleOf(change)} — ${home} | Keating`, description: `What ${called} did to ${home}, one step at a time.` });
 	const step = (next: number) => { setFile(undefined); setPicked(undefined); if (position !== undefined) setSeen((known) => new Set([...known, walkthrough.steps[position]!.id])); setPosition(next); };
 	const focus = file?.startLine && file.endLine ? { startLine: file.startLine, endLine: file.endLine } : undefined;
 	const beside = file && <CodeReader path={file.path} focus={focus} request={String(file.request)} marks={focus ? [{ ...focus, tone: "cited" }] : []} picked={picked} onPicked={setPicked} lead={<Button size="sm" glyph="left" onClick={() => setFile(undefined)}>{round ? "Close" : `Step ${(position ?? 0) + 1}`}</Button>} />;
@@ -102,7 +107,7 @@ function Review({ link, reviewed, saved }: { link: RepoRef; reviewed: ReviewedCh
 		question: asked && round!.credits[asked.id] === undefined ? asked.question.prompt : undefined,
 	};
 	return <DeskProvider value={desk}><div className="cb">
-		<AppBar back={{ label: home, to: codePath(whole) }} title={change.title} subtitle={`${called.split(" ").at(-1)} · ${plural(walkthrough.steps.length, "step")}`}>
+		<AppBar back={{ label: home, to: codePath(whole) }} title={titleOf(change)} subtitle={`${called.split(" ").at(-1)} · ${plural(walkthrough.steps.length, "step")}`}>
 			{(position !== undefined || round) && <Button variant="ghost" onClick={() => { setRound(undefined); setFile(undefined); setPosition(undefined); setWatching(false); }} data-collapse="" glyph="doc">Overview</Button>}
 			<Button glyph="message" variant={asking.open ? "primary" : "outline"} aria-expanded={asking.open} onClick={() => setAsking((current) => ({ ...current, open: !current.open }))} data-collapse="">Ask</Button>
 		</AppBar>

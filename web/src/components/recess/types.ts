@@ -98,6 +98,9 @@ export interface RecessResult {
 
 export interface RecessBotArt {
   sheet: HTMLImageElement;
+  parts?: HTMLImageElement;
+  /** Clear space on every side of each frame of `sheet`, as a share of the frame, when he is dressed and wears something. */
+  margin?: number;
   rivalSheets?: Partial<Record<RecessActorId, HTMLImageElement>>;
   rows: Record<string, number>;
   hasJetpack: boolean;
