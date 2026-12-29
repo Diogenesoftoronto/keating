@@ -239,6 +239,16 @@ export function peopleAround(story: CodebaseStory): { around: StoryPerson[]; ear
 }
 
 /**
+ * Accounts that look after it and that no commit names. Where commits carry only
+ * names, as on Radicle and Tangled, each can belong to somebody who is listed
+ * under another one.
+ */
+export function unplaced({ people }: CodebaseStory): StoryPerson[] {
+	const works = ({ roles }: StoryPerson) => roles.some((role) => role !== "maintains" && role !== "reports");
+	return people.some((person) => person.kind === "person" && person.handle === null && works(person)) ? people.filter((person) => person.handle !== null && person.roles.includes("maintains") && !works(person)) : [];
+}
+
+/**
  * A question about the reasons in one chapter: one that quotes something
  * written in it, not yet answered right, chosen the same way every time.
  */

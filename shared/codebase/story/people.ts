@@ -29,6 +29,8 @@ export interface People {
 /** What is the same about one name written in different ways. */
 const nameKey = (name: string) => name.normalize("NFKC").toLowerCase().replace(/[.,'’"`]/g, "").replace(/[\s_]+/g, " ").trim();
 const handleKey = (handle: string) => handle.replace(/^@/, "").toLowerCase();
+/** A name of two words or more as an account would spell it: "Zoë van Dam" is `zoevandam`. */
+const asHandle = (name: string) => /\S\s\S/.test(name) ? name.normalize("NFKD").replace(/\p{M}/gu, "").replace(/\s+/g, "") : name;
 
 /** The page of an account on its forge, when it has one. */
 function pageOf(account: string, pages: RepositoryHistory["accounts"]): string | null {
@@ -74,7 +76,7 @@ export function readPeople(history: RepositoryHistory, repository: string): Peop
     const claimed = accountsOf.get(key);
     if (claimed?.size === 1) return `@${[...claimed][0]!}`;
     // Many people use the name of their account as their name. On some forges that is a web address, whose dots count.
-    const account = [handleKey(name!), key].find((one) => accounts.has(one));
+    const account = [handleKey(name!), key, asHandle(key)].find((one) => accounts.has(one));
     return !claimed && account ? `@${account}` : key;
   };
   const meet = (name: string | null, handle: string | null, date: string, isWork = false) => {

@@ -196,6 +196,16 @@ describe("the story of a small repository", () => {
     expect(story.moments[0]).toMatchObject({ kind: "beginning", id: "beginning", title: "The first commit" });
   });
 
+  test("joins a name to the account that spells it, and leaves other names apart", () => {
+    const opened = (author: string) => buildStory(built.index, built.files, { ...history(), discussions: [{
+      kind: "pull", number: 21, title: "Keep jobs in order when a worker dies", body: "", author, url: "https://github.com/acme/postbox/pull/21", openedAt: "2024-02-27T10:00:00Z", closedAt: "2024-03-01T10:00:00Z", state: "merged", labels: [], comments: 0, support: 0,
+    }] }).people.map(({ name, handle }) => [name, handle]);
+    expect(opened("AdaWriter")).toContainEqual(["Ada Writer", "AdaWriter"]);
+    expect(opened("AdaWriter")).toHaveLength(3);
+    expect(opened("awriter")).toContainEqual(["Ada Writer", null]);
+    expect(opened("awriter")).toHaveLength(4);
+  });
+
   test("says that something broke only when it did", () => {
     const kind = (message: string) => buildStory(built.index, built.files, history([{ sha: sha(15), parents: [sha(14)], date: "2025-05-20T12:00:00Z", message, files: ["200 30 src/server.ts"] }, ...COMMITS])).moments.at(-1)!.kind;
     expect(kind("Fix the colour of the badge\n\nThe badge was grey because the class was misspelled. Also adds a regression test so that the colour stays blue.")).toBe("fix");

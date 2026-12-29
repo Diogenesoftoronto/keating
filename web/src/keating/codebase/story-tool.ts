@@ -8,7 +8,7 @@ import type { StorySearch } from "./library";
 import { codebaseMap } from "./map";
 import type { CodebaseNavigator } from "./navigate";
 import { attributes, day, quote, quoted } from "./record-markup";
-import { isFromNotes, lookup, people, peopleAround, ROLES, stepName, storyOfPart } from "./story";
+import { isFromNotes, lookup, people, peopleAround, ROLES, stepName, storyOfPart, unplaced } from "./story";
 
 /**
  * Lets the tutor look up what no file says: who makes a repository, how it came
@@ -117,6 +117,7 @@ function teller(story: CodebaseStory, { index }: CodebaseNavigator) {
 				around.length > 0 && `Around now, in the order they came:\n${around.map(someone).join("\n")}`,
 				earlier.length > 0 && `Here before, in the order they came:\n${earlier.slice(0, EARLIER).map(someone).join("\n")}${earlier.length > EARLIER ? `\nand ${earlier.length - EARLIER} more.` : ""}`,
 				helpers.length > 0 && `Not people:\n${helpers.map(someone).join("\n")}`,
+				unplaced(story).length > 0 && `No commit names the accounts of ${names(unplaced(story).map(({ id }) => id))}. Each may belong to someone listed here under another name, so do not call them different people.`,
 				!story.people.length && "Nobody is named in what was read.",
 				"This is what they did here, not how much or how well. Do not rank them, and say nothing about them that is not written here.",
 			]);
