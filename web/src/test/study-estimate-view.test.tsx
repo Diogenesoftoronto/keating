@@ -1,9 +1,11 @@
-import { expect, mock, test } from "bun:test";
+import { afterAll, expect, mock, test } from "bun:test";
 import { renderToStaticMarkup } from "react-dom/server";
 import type { StudyEstimateReceipt } from "../keating/judgement/study-estimates";
-mock.module("../hooks/keating-storage", () => ({ getInitPromise: () => Promise.resolve(), keatingStorage: {} }));
+// The other files of a run share this module, and mock.restore() does not put it back.
+const storage = { ...await import("../hooks/keating-storage") };
+mock.module("../hooks/keating-storage", () => ({ ...storage, getInitPromise: () => Promise.resolve(), keatingStorage: {} }));
 const { StudyEstimateDetails } = await import("../pages/ComingUp");
-mock.restore();
+afterAll(() => { mock.module("../hooks/keating-storage", () => storage); });
 
 test("study estimates visibly separate unknown values, concrete model and generic effort from learning outcomes", () => {
   const receipt: StudyEstimateReceipt = { version: 1, deckId: "deck", sourceDigest: "digest", questionsDigest: "questions", cardIds: ["one"],

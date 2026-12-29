@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, expect, test } from "bun:test";
+import { dressedInTime } from "../components/companion/sprites";
 import { STANDARD_BOT_LOOK, STANDARD_KIT, STANDARD_LOOK, currentBotLook, isStockLook, publishBotLook, subscribeBotLook } from "../keating/habits/bot-look";
 
 const MIRROR = "keating.bot-look.v1";
@@ -74,4 +75,23 @@ test("only what shows at the desk needs a repaint", () => {
   expect(isStockLook({ ...STANDARD_BOT_LOOK, kit: { pack: "calc", blaster: "gavel", helper: "aegis" } })).toBe(true);
   expect(isStockLook({ ...STANDARD_BOT_LOOK, screen: "screen:p3" })).toBe(false);
   expect(isStockLook({ ...STANDARD_BOT_LOOK, kit: { ...STANDARD_KIT, antenna: "moon" } })).toBe(false);
+});
+
+test("a game that will not wait for his clothes still gets them when they are ready", async () => {
+  const worn: string[] = [], wear = (picture: string) => { worn.push(picture); };
+  await dressedInTime(() => { throw new Error("Standard issue needs no dressing."); }, wear);
+  publishBotLook({ ...STANDARD_LOOK, paint: "paint:copper" }, STANDARD_KIT);
+
+  let finish!: (picture: string) => void;
+  const slow = new Promise<string>(resolve => { finish = resolve; });
+  await dressedInTime(() => slow, wear, 5);
+  expect(worn).toEqual([]);
+  finish("late");
+  await slow;
+  expect(worn).toEqual(["late"]);
+
+  // Ready in time, he has them on before the game goes ahead. Paint that never comes holds nothing up.
+  await dressedInTime(async () => "in time", wear, 60_000);
+  await dressedInTime(() => Promise.reject<string>(new Error("No paint.")), wear, 60_000);
+  expect(worn).toEqual(["late", "in time"]);
 });

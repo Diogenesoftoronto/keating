@@ -9,19 +9,6 @@
 .lp-game :is(img, video) { display: block; width: 100%; height: auto; }
 .lp-game video { position: absolute; inset: 0; height: 100%; }
 
-.lp-boards { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 1.1rem; margin: 1.6rem 0 0; padding: 0; list-style: none; }
-.lp-boards h3 { margin-top: .6rem; font-size: .92rem; line-height: 1.2; }
-.lp-boards p { margin-top: .2rem; color: var(--ink-soft); font-size: max(14px, .6rem); }
-
-@media (max-width: 800px) {
-  .lp-boards { grid-template-columns: minmax(0, 1fr); }
-  .lp-boards > li { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); grid-template-rows: 1fr auto auto 1fr; column-gap: 1.1rem; }
-  .lp-boards .lp-game { grid-row: 1 / -1; }
-  .lp-boards h3 { grid-area: 2 / 2; margin-top: 0; }
-  .lp-boards p { grid-area: 3 / 2; }
-}
 @media (max-width: 600px) {
   .lp-recess-flight { grid-template-columns: minmax(0, 1fr); gap: 1.1rem; }
-  .lp-boards > li { display: block; }
-  .lp-boards h3 { margin-top: .6rem; }
 }

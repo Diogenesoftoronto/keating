@@ -115,7 +115,7 @@ export function JudgementSettingsView({ settings, desktop, scoringAvailable, off
         : googleSelected ? "Review requests send lesson context and draft replies directly to Google. Google bills the API key you save here."
         : "Reviews go through your Not Organic account and may use credit."}
     </p>
-    <p className="judgement-settings__hint">New to this? <a href="https://docs.keating.help/" target="_blank" rel="noopener noreferrer">Read the judgement setup guide</a> for Jev, your own TypeSafe key, and on-device options.</p>
+    <p className="judgement-settings__hint">New to this? <a href="https://docs.keating.help/judgement-model/" target="_blank" rel="noopener noreferrer">Read the judgement setup guide</a> for Jev, your own TypeSafe key, and on-device options.</p>
     {(typesafeSelected || googleSelected) && <div id="checking-key" className="judgement-settings__account">
       {typesafeSelected && <><label className="judgement-settings__field" htmlFor={`${id}-typesafe-model`}>
         <span>Model ID</span>
@@ -183,7 +183,7 @@ export function JudgementSettingsView({ settings, desktop, scoringAvailable, off
       </label>
       <p id={`${id}-context-window-help`}>
         {googleSelected ? "Keating defaults to 64,000 tokens per review and 32,000 for state plus question. Google accepts up to 262,144 input tokens."
-          : "Leave blank for the model default. Hosted Jev allows 64,000 and 32,000 tokens; long chats drop the oldest turns first."} <a href="https://docs.keating.help/" target="_blank" rel="noopener noreferrer">Learn more</a>
+          : "Leave blank for the model default. Hosted Jev allows 64,000 and 32,000 tokens; long chats drop the oldest turns first."} <a href="https://docs.keating.help/judgement-model/" target="_blank" rel="noopener noreferrer">Learn more</a>
       </p>
       </details>
       <p>Automatic grading stays with the existing checks until calibration and validation are complete.</p>

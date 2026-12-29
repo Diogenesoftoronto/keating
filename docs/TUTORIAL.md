@@ -1,200 +1,214 @@
-# Keating Hyperteacher Tutorial
+# Tutorial: your first hour with Keating
 
-> *"Identity exists; the powerful play goes on. What will your verse be?"*
+In this hour you install Keating, connect a model, learn one thing by answering questions about it, take a quiz, and see how it comes back. Everything happens in a terminal. After that there are two shorter parts: [learn from a repository](#learn-from-a-repository) and [read a paper](#read-a-paper).
 
-Keating is a hyperteacher scaffold designed to ensure that technology serves as a bridge to independent human understanding, not a shortcut to rote agreement. This guide will help you set up the environment and use Keating from both a teacher's and a student's perspective.
+Would you rather not use a terminal? Open [chat.keating.help](https://chat.keating.help). It is the same kind of tutor in your browser, with nothing to install.
 
----
+## 1. Install it
 
-## 1. Prerequisites & Installation
-
-Keating runs on top of the **Pi agent**. 
-
-### Install Pi
-The recommended way to install Pi is via `npm` or `bun`:
+You need [Node.js](https://nodejs.org) 22.19 or later, and [Bun](https://bun.sh) for the terminal app. Then:
 
 ```bash
-# Using npm
-npm install -g @earendil-works/pi-coding-agent
-
-# Or using bun
-bun add -g @earendil-works/pi-coding-agent
+npm install -g keating
+keating version
 ```
 
-### Install Keating
-Install via npm or use the curl installer:
+`pnpm add -g keating` and `bun add -g keating` work too. On macOS and Linux there is also an installer. It brings its own Bun, but not the web app that `keating web` serves:
 
 ```bash
-# Using npm
-npm install -g keating
-
-# Or via curl installer (macOS/Linux)
 curl -fsSL https://raw.githubusercontent.com/Diogenesoftoronto/keating/main/scripts/install/install.sh | bash
 ```
 
-Or clone and build from source:
+The conversation runs on an agent called Pi, which comes with Keating. If you already have `pi`, Keating uses yours.
 
-Or clone and build from source:
+To run Keating from its source instead:
+
 ```bash
 git clone https://github.com/Diogenesoftoronto/keating.git
 cd keating
 bun install
+bun x tsc -p tsconfig.json && bun scripts/copy-core-templates.ts
+node ./bin/keating.js version
 ```
 
-### API Keys
-Keating requires an API key for the "Smart Teacher" logic (defaults to Gemini). You can set this in a `.env` file or use the `skate` secret manager if available.
+From here on, type `node /path/to/keating/bin/keating.js` wherever you read `keating`.
+
+## 2. Make a place for it
+
+Keating keeps what you learn in the folder you start it from. Make one for learning:
 
 ```bash
-echo "GEMINI_API_KEY=your_key_here" > .env
+mkdir learning
+cd learning
 ```
 
-In the web app, open **Settings -> Providers & Models** and paste the key beside the provider. If you do not have one yet:
+Your conversations, your record and the keys you save are in `.keating/` in that folder. If you ever start Keating inside a Git repository, add `.keating/` to its `.gitignore` first, so that you do not publish them.
 
-- Gemini: <https://aistudio.google.com/app/apikey>
-- OpenAI: <https://platform.openai.com/api-keys>
-- Anthropic: <https://console.anthropic.com/>
+## 3. Connect a model
 
----
+Keating needs a language model to talk with you. Use one of these ways.
 
-## 2. Teacher's Objective: Building the Scaffold
-
-As a teacher, your goal is to generate high-quality, deterministic artifacts that ground the student's learning session.
-
-### Generating Artifacts
-Use the Keating CLI to build the foundations for a topic:
+**Sign in.** This opens your browser and connects a model hosted by Not Organic, on your account there. The sign-in lasts five minutes. Run it again when it has run out.
 
 ```bash
-# 1. Generate a lesson plan
-keating plan "Special Relativity"
-
-# 2. Generate a meaning map (visual diagram)
-keating map "Special Relativity"
-
-# 3. Generate an animated teaching artifact
-keating animate "Special Relativity"
+keating login
 ```
 
-These artifacts are stored in `.keating/outputs/`. You can inspect them to ensure the "intuition first" logic is sound before the student starts.
-
-### Verifying Knowledge
-Before teaching, ensure the AI's claims are verified:
-```bash
-keating verify "Special Relativity"
-```
-This runs a **Chain-of-Verification (CoVe)** loop to fact-check the topic's core claims.
-
----
-
-## 3. Student's Objective: Finding the Voice
-
-As a student, you use Keating to move beyond surface understanding. The teacher will explicitly penalize you if you just repeat its words.
-
-### Starting a Session
-Launch the interactive Pi shell with the Keating extension loaded:
+**Use a key.** If you have an account with a model provider, make a key there and put it in a file named `.env` in your learning folder:
 
 ```bash
-keating shell
+echo "GEMINI_API_KEY=your-key" > .env
 ```
 
-Inside the shell, you can use specialized slash-commands:
+| Provider | Variable | Where to get a key |
+| --- | --- | --- |
+| Google | `GEMINI_API_KEY` | <https://aistudio.google.com/app/apikey> |
+| OpenAI | `OPENAI_API_KEY` | <https://platform.openai.com/api-keys> |
+| Anthropic | `ANTHROPIC_API_KEY` | <https://console.anthropic.com/> |
+| OpenRouter, which has free models | `OPENROUTER_API_KEY` | <https://openrouter.ai/keys> |
 
-- `/learn <topic>`: Start an adaptive lesson.
-- `/map <topic>`: View the visual map of the concept.
-- `/quiz <topic>`: Test your reconstruction of the idea.
-- `/feedback <up|down|confused>`: Tell the system how the pedagogy is working for you.
+You can also leave this for the next step: the terminal app asks for a provider when it has none. Never paste a key into a message to the tutor. [Credentials](configuration.md#credentials) has the other providers, and which one is used when there are several.
 
-### The Mandate of Divergence
-When Keating explains something, **do not just say "I understand."**
-Instead:
-- Explain it back using a completely different analogy.
-- Connect it to your own life or a different field of study.
-- If you use the AI's exact phrasing, it will ask you to "say it again, but in your own voice."
-
----
-
-## 4. Advanced Setup: Web UI
-
-If you prefer a visual chat interface over the terminal, you can use Pi's web capabilities.
-
-1. **Local Web Server:** Some versions of Pi support a `--web` flag to launch a local UI.
-2. **Hosted Pi:** If you are using a hosted version of the Pi runtime, ensure you upload the `pi/skills/` and `pi/prompts/` directories from this repo to your agent configuration.
-
----
-
-## 5. Improving the Teacher
-
-If you find a certain topic isn't being taught well:
+## 4. Ask
 
 ```bash
-# See what your saved answers, ratings and remarks say, topic by topic
-keating bench
-
-# Test one new teaching skill on fresh tutor episodes
-keating auto-improve
+keating tui
 ```
 
-`auto-improve` uses your configured model and costs provider usage. It changes later sessions only when the skill passes two independent gates. Otherwise Keating keeps teaching as before and saves a report. [Memory and evolution](memory-and-evolution.md) explains the other improvement commands and what they can change.
+The first time, a short tour shows the keys. After it comes the home screen, with questions to start from and a line to write in. Ask something you really want to know, and say what you think already:
 
----
+> I think ice floats because it is lighter than water. But why is it lighter?
 
-## 6. Exporting Keating Data for Fine-Tuning
+Press Enter to send it. A few keys are enough for now:
 
-Keating can export its teaching artifacts and saved tutoring sessions as training-ready JSONL.
+| Key | What it does |
+| --- | --- |
+| Enter | Sends what you wrote |
+| `Ctrl+J` | Starts a new line |
+| `Ctrl+X` | Stops an answer |
+| `Ctrl+P` | Finds any command |
+| `:m` | Chooses another model |
+| `Ctrl+C` | Leaves. The conversation is saved. |
 
-```bash
-keating export --finetune
-keating export --finetune --source=artifacts --format=chatml
-keating export --finetune --source=sessions --format=alpaca --out=.keating/exports/session-run
-```
+If no model is connected, the list of providers opens and your question waits for you.
 
-Options:
+## 5. Answer
 
-- `--source=all|artifacts|sessions`
-- `--format=chatml|alpaca|both`
-- `--no-redact` to disable secret redaction
-- `--min-assistant-chars=N` to skip short assistant replies
+Keating asks back. That is the point of it, so answer before you ask for the explanation:
 
-The export writes:
+- **Guess.** A wrong guess shows where to begin.
+- **Use your own words**, or an example of your own. If you repeat the tutor's words, it asks you to say it differently.
+- **Say "I don't know"** when you don't, and say which word or step lost you. `/feedback confused` records that an explanation did not help.
+
+You can also ask for a certain kind of lesson:
 
 ```text
-.keating/outputs/exports/<timestamp>/
-  manifest.json
-  train.chatml.jsonl
-  train.alpaca.jsonl
-  corpus.md
-  requirements.txt
-  unsloth_train.py
-  runpod/
-    README.md
-    start.sh
+/learn why ice floats        a whole lesson, starting from what you know
+/diagnose why ice floats     what you need to know first
+/bridge why ice floats       the same idea in another field
 ```
 
-The web app exposes the same workflow from **Usage -> Fine-tune export**. Choose ChatML, Alpaca, or both, then download the generated dataset and manifest.
+A model can be wrong with great confidence. When something matters, ask where it comes from, and look it up.
 
-### Unsloth Studio
+## 6. Take a quiz
 
-Use Unsloth Studio when you want a visual training workflow:
+When you think you have it, type:
+
+```text
+/quiz why ice floats
+```
+
+The questions come one at a time. Some ask you to recall, others to use the idea in a new place. Answer without scrolling up. Esc puts the quiz aside and keeps your answers, and `Ctrl+U` goes on with it. When you hand it in, you see what was right and which questions to look at again. Ask about those.
+
+You can ask for flash cards on whatever you missed. You see the front, then the answer, and then you say how well you knew it.
+
+A quiz shows what you could do today. Whether it stays is what the next step is for.
+
+## 7. Come back
+
+Press `Ctrl+C` to leave. Tomorrow, start it in the same folder:
 
 ```bash
-pip install unsloth
-unsloth studio -H 0.0.0.0 -p 8888
+cd learning
+keating tui
 ```
 
-Docs: <https://unsloth.ai/docs>
+The home screen now offers the conversation you left, and whatever is due. Type `/review` to go through it. With every card you say how well you knew it, and see when it will come back. If no card is due but a topic is fading, it makes cards for that topic.
 
-### RunPod
-
-For cloud GPU experiments, upload the export directory to a RunPod pod and run:
+You can also look without opening the app:
 
 ```bash
-pip install -r requirements.txt
-python unsloth_train.py --data train.chatml.jsonl --out keating-lora
+keating due              # topics to go over again
+keating timeline         # every topic, and when you last met it
+keating learner-state    # what Keating has recorded about you
 ```
 
-The generated `runpod/start.sh` wraps this command. Tune the base model, sequence length, and batch size for the GPU you rent.
+If two people share a computer, give each a record of their own: `keating tui --profile=ada`. See [learner profiles](learner-profiles.md).
 
-### Doc-to-LoRA and Feynman
+## Learn from a repository
 
-Doc-to-LoRA is an advanced research path for turning documents into LoRA adapters: <https://pub.sakana.ai/doc-to-lora/>.
+Keating can teach you how a program is built, from its own code. This needs no model and costs nothing. Go to a project you want to understand, and take the tour:
 
-Feynman can be used alongside Keating as a research and replication harness for literature review, recipes, and training checks: <https://feynman.is>.
+```bash
+cd some-project
+keating codebase tour .
+```
+
+It walks through the parts in the order in which to read them, and names the file and the lines at every stop. The tour with all the code goes into `.keating/outputs/codebases/`.
+
+It works for a project that is not on your computer, too. Give its address on GitHub, [Tangled](https://tangled.org) or [Radicle](https://radicle.xyz):
+
+```bash
+keating codebase tour sindresorhus/ky
+```
+
+Then find out what you understood:
+
+1. **Take the quiz.** `keating codebase quiz .` writes twenty questions to `quiz.md`, with the answers at the end. Lines of the code settle every one of them.
+2. **Ask why.** `keating codebase why src/order.ts:isLarge` tells why a function is there and why it changed, in the words of whoever wrote it. It reads them from the history of the project you are in. Use a file and a name of your own.
+3. **Read a change.** `keating codebase diff . HEAD` explains the last commit and asks you about it. Without `HEAD` it takes what you have not committed yet.
+4. **Take the course.** `keating codebase course .` puts it all together: lessons, exercises, and checkpoints that say what you should be able to do by then.
+
+To talk about it, open `keating tui` in the project and send a file along with your question:
+
+```text
+@src/order.ts What would break if this returned a string?
+```
+
+In the browser, [chat.keating.help/code](https://chat.keating.help/code/) does the same for a public repository. It checks your answers and asks again later. Address it like this: <https://chat.keating.help/code/sindresorhus/ky>.
+
+[Learn a codebase](codebase-learning.md) is the full guide. All options are in the [agent reference](agent-reference.md#learn-a-repository).
+
+## Read a paper
+
+Papers are read in the browser. The command line has no command for them.
+
+Open [chat.keating.help/papers](https://chat.keating.help/papers/) and paste the address of a paper: from arXiv, PubMed Central, bioRxiv or medRxiv, a DOI, or the address of a PDF. You can also choose a PDF from your computer. It is not uploaded. Or go straight to one, for example "Chain-of-Thought Prompting Elicits Reasoning in Large Language Models":
+
+<https://chat.keating.help/papers/arxiv/2201.11903>
+
+No paper in mind? Under the field where you paste an address, "Papers worth learning from" lists some that are free to read and share, grouped by the question they help to answer. The first group is "How do people learn, and how do we know?"
+
+1. **Guess first.** Before you read, write down what you expect them to have found. The page keeps it for later.
+2. **Read, and stop when you are lost.** Select a sentence and choose "I'm lost", "Say it in my words" or "Ask". The tutor sits beside the paper. It needs a model, as in [step 3](#3-connect-a-model). Reading does not.
+3. **Answer at the end of a section.** Words of the paper settle each question, and you see them once you have answered. The papers on that list have questions written for them. For any other paper the questions come from how it is built: they show whether you read with attention, not whether you understood. Under each question, Keating says how it was made.
+4. **Say it back.** Under "Check yourself", write in three sentences what they asked, what they did and what they found. Then ask Keating to compare that with the paper, and look at your guess again.
+
+Your notes and answers stay in your browser, and the page asks again when a question is due.
+
+## If something does not work
+
+| What you see | What to do |
+| --- | --- |
+| `keating requires Node.js 22.19.0 or later` | Install a newer [Node.js](https://nodejs.org). |
+| `keating tui requires Bun` | Install [Bun](https://bun.sh). `keating shell` works without it, in a plainer form. |
+| "model unavailable" at the top right | Type `/login` and connect a provider. |
+| `No credentials found for "openai"` | Keating used another provider that you have connected. To make that one the default, run `keating setup`. |
+| Something else | `keating doctor` prints the settings in use. |
+
+## Where to go next
+
+- [The terminal app](sacred-tui.md): its page, its lists and all its keys.
+- [Configuration](configuration.md): settings, credentials, your name and portrait.
+- [Commands](agent-reference.md#commands): lesson plans, maps, animations, films about code, and the rest.
+- [Memory and evolution](memory-and-evolution.md): what Keating remembers about you, and how it tries to teach better.

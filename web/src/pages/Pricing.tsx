@@ -24,7 +24,7 @@ import "./public-pages.css";
 import "./pricing-page.css";
 
 const FAQ_ITEMS = [
-	{ q: "What does the free option include?", a: "Keating’s teaching tools, practice, review, local data, and export/import backups. Local sandbox execution is available where supported. Connect your own model provider; that provider bills any AI usage separately." },
+	{ q: "What does the free option include?", a: "Lessons, codebases, papers, practice, games, and review, with local data and export/import backups. You can read a codebase or a paper and answer its questions without an account or a model. Local sandbox execution is available where supported. Connect your own model provider; that provider bills any AI usage separately." },
 	{ q: "Does Personal include sync and a cloud sandbox?", a: "Encrypted cross-device sync, hosted recovery, and a cloud sandbox are planned subscriber benefits. They are not available yet. Cloud execution will have an explicit compute allowance; it will not be unlimited." },
 	{ q: "How are credits used?", a: "Credits buy hosted services at Not Organic’s published retail rates, not raw model-provider cost. Usage depends on the model and conversation length. Extra usage requires a top-up." },
 	{ q: "Can I buy credits without a subscription?", a: "Yes. A free account can use any of the three credit packs. The Prepaid credits section shows which packs are available for checkout. Purchased credit never expires." },
@@ -329,7 +329,7 @@ export function Pricing() {
 						</div>
 						<p className="pricing-price"><strong>$0</strong> <span>for Keating</span></p>
 						<ul className="pricing-plan-facts">
-							<li>Use your own model for lessons, practice, and review.</li>
+							<li>Use your own model for lessons, codebases, papers, practice, and review.</li>
 							<li>Your provider bills AI usage separately.</li>
 						</ul>
 						<Link to="/chat" className="pricing-button">Start learning <KeatingGlyph name="right" size={17} /></Link>

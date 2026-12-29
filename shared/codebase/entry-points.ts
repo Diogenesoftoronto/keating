@@ -152,10 +152,10 @@ export function findEntryPoints({ files, graph, reaches, resolver, manifests, re
 
   // A library in Python, Go, Ruby or Java need not say anywhere which file its users meet first.
   if (!found.some(({ file, kind }) => !isExamplePath(files[file]!.path) && kind !== "script")) {
-    const top = libraryFile(files, graph, manifests, repoName) ?? likelyFile(files, graph, repoName, talk);
+    const top = libraryFile(files, graph, manifests) ?? likelyFile(files, graph, repoName, talk);
     if (top) add(files[top.file]!.path, "exports", top.name, top.reason, top.line);
   } else if (!found.some(({ kind }) => kind === "exports")) {
-    const top = libraryFile(files, graph, manifests, repoName);
+    const top = libraryFile(files, graph, manifests);
     if (top) add(files[top.file]!.path, "exports", top.name, top.reason, top.line);
   }
 
@@ -207,7 +207,7 @@ const plain = (text: string) => text.toLowerCase().replace(/[^a-z\d]/g, "");
 const candidatesOf = (files: readonly LinkFile[]) => files.map((file, at) => ({ ...file, at })).filter(({ path, category, analysis }) => category === "source" && !isExamplePath(path) && analysis.masked !== "");
 
 /** The file a library's users meet first, where its language settles that and no manifest does. */
-function libraryFile(files: readonly LinkFile[], graph: Graph, manifests: readonly Manifest[], repoName: string): LibraryFile | null {
+function libraryFile(files: readonly LinkFile[], graph: Graph, manifests: readonly Manifest[]): LibraryFile | null {
   const candidates = candidatesOf(files);
   const python = candidates.filter(({ path }) => baseName(path) === "__init__.py" && !files.some((other) => other.path === `${directoryOf(directoryOf(path))}/__init__.py`) && !/(?:^|\/)(?:docs?|scripts?)\//.test(path))
     .sort((a, b) => b.analysis.facts.imports.length - a.analysis.facts.imports.length || compareText(a.path, b.path))[0];

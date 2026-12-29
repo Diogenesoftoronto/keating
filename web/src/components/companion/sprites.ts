@@ -90,3 +90,16 @@ export async function flightPicture(url: string, look = currentBotLook()): Promi
 	}
 	return { image: await plainPicture(url), margin: 0 };
 }
+
+/**
+ * For a game that must not keep the learner waiting. `wear` gets him the moment he is dressed. The promise settles then,
+ * or after `patience` milliseconds if that comes first: a slow device starts with him as he was drawn, and he changes when
+ * his clothes are ready. A bot in standard issue has nothing to wait for.
+ */
+export async function dressedInTime<Picture>(dress: () => Promise<Picture>, wear: (picture: Picture) => void, patience = 3000): Promise<void> {
+	if (isStockLook(currentBotLook())) return;
+	let timer: ReturnType<typeof setTimeout> | undefined;
+	const late = new Promise<void>(resolve => { timer = setTimeout(resolve, patience); });
+	await Promise.race([dress().then(wear, () => {}), late]);
+	clearTimeout(timer);
+}

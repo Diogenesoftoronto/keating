@@ -10,7 +10,7 @@
         "paragraphs": [
           "Go to https://chat.keating.help/papers/ and paste a link, a DOI or an arXiv number. Under the field, Keating says what it recognized before you choose Open. It knows arXiv, bioRxiv, medRxiv, PubMed, PubMed Central, OpenReview, the ACL Anthology, any DOI, and a link to a PDF.",
           "You can also choose a PDF from your device, or drop one on the page. It is not uploaded.",
-          "Every paper has an address you can keep or send to somebody. These two open at once:"
+          "Every paper has an address you can keep or send to somebody. These two are from the list that Keating has prepared:"
         ],
         "code": "https://chat.keating.help/papers/arxiv/2201.11903\nhttps://chat.keating.help/papers/doi/10.1371/journal.pone.0120644",
         "language": "Addresses",
@@ -27,6 +27,29 @@
           {
             "label": "Open the papers page",
             "href": "https://chat.keating.help/papers/"
+          }
+        ]
+      },
+      {
+        "heading": "Or begin with one that is ready",
+        "paragraphs": [
+          "Below the field stands Papers worth learning from: 29 papers that anyone may read, copy and share, grouped by a question they help to answer, such as How do people learn, and how do we know? Inside a group, the first paper is the best one to begin with. Choose a field to see only its papers.",
+          "Each entry says what the paper asks, how hard and how long it is, how many questions there are about it, and what you can explain afterwards. When you open one, About also says what to know first, who made it and why, and which of its words a newcomer would stop at.",
+          "An AI model wrote these descriptions and questions from the text of each paper. A script checked that every passage they quote is really there. No person has gone through them yet, and the page says so."
+        ],
+        "screenshots": [
+          {
+            "src": "/assets/screenshots/papers-index.png",
+            "alt": "The list Papers worth learning from: ten questions, a row of fields, and the first paper under How do people learn, and how do we know?",
+            "caption": "You can go to a question, or choose a field.",
+            "width": 1180,
+            "height": 598
+          }
+        ],
+        "links": [
+          {
+            "label": "How the list is made, and how to add a paper",
+            "href": "https://github.com/Diogenesoftoronto/keating/blob/main/docs/open-papers.md"
           }
         ]
       },
@@ -175,7 +198,8 @@
           "Under every question Keating says who made it."
         ],
         "bullets": [
-          "Made from how the paper is built. Such a question asks which section holds a sentence, in which order the sections open, or what a figure shows. It tells whether you read with attention, not whether you understood.",
+          "Written by an AI model from the text of the paper. These are the questions for the papers in the list. A script checked that the passages they quote are really there. It could not check that every explanation is right.",
+          "Made from how the paper is built. You get these for any other paper. Such a question asks which section holds a sentence, in which order the sections open, or what a figure shows. It tells whether you read with attention, not whether you understood.",
           "Written by Keating while you talked. Ask the tutor to test you, and it writes one. Keating takes it only when the passage it quotes really is in the paper. The tutor can still be wrong about what a passage means, so read the passage."
         ]
       },
@@ -200,7 +224,7 @@
           },
           {
             "label": "Make a course about a paper",
-            "href": "/courses-and-sharing/"
+            "href": "/self-paced-courses/"
           }
         ]
       }
