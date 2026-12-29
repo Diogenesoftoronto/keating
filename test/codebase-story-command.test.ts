@@ -9,6 +9,7 @@ import { prose } from "../src/core/codebase-markdown.js";
 import { readFolderHistory } from "../src/core/codebase-story.js";
 import { git, GIT_ALONE, makeRepository, recordOnRef, type MadeCommit } from "./fixtures/codebase-repository.js";
 import { madeGitHub, type MadeHub } from "./fixtures/codebase/made-github.js";
+import { NOTES } from "./fixtures/codebase/notes-repository.js";
 import { TOLD } from "./fixtures/codebase/story-repository.js";
 
 // Each story starts git some dozen times, which takes long on a busy computer.
@@ -149,8 +150,20 @@ describe("the story of a folder", () => {
     const at = whole.units.findIndex(({ kind }) => kind === "story");
     expect(at).toBe(1);
     expect(whole.units[at]!.title).toBe("Why postbox exists");
+    expect((await course(postbox, "--seed=rain")).units[at]!.checkpoint).not.toEqual(whole.units[at]!.checkpoint);
     await run("course", postbox);
     expect(made("postbox/course.md")).toContain("\n## Unit 2: Why postbox exists\n");
+  });
+
+  test("tells a lesson about some code why the code is there", async () => {
+    const folder = join(home, "notes");
+    const why = "Reading every note for each search took seconds, because the whole file was gone through again and again.";
+    const [search, rest] = [true, false].map((isSearch) => Object.fromEntries(Object.entries(NOTES).filter(([path]) => path.startsWith("src/search/") === isSearch)));
+    makeRepository(folder, [{ on: "2026-01-10T10:00:00Z", message: "Keep notes", files: rest! }, { on: "2026-03-10T10:00:00Z", message: `Find notes by the words in them\n\n${why}`, files: search! }]);
+    const { run, course, made } = desk();
+    expect((await course(folder)).units.flatMap(({ lessons }) => lessons.flatMap(({ reason }) => reason?.quotes.map(({ text }) => text) ?? []))).toEqual([why]);
+    await run("course", folder);
+    expect(made("notes/course.md")).toContain(`> “${why}”`);
   });
 
   test("goes where `--out` says, and nowhere with `--json`", async () => {
@@ -254,7 +267,7 @@ describe("the story of a repository on a forge", () => {
     const kinds = async (): Promise<string[]> => (await course("acme/postbox")).units.map(({ kind }) => kind);
     const without = await kinds();
     expect(without).not.toContain("story");
-    const hint = "Once its story was told, a course also teaches why it exists and how it got here: keating codebase story acme/postbox";
+    const hint = "To have why it exists and where it is going in it as well, run keating codebase story acme/postbox and then this again.";
     expect(await run("course", "acme/postbox")).toContain(hint);
     await run("story", "acme/postbox");
     expect(await run("course", "acme/postbox")).not.toContain(hint);

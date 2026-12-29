@@ -5,7 +5,7 @@ import { join, relative, resolve } from "node:path";
 
 import {
   buildChangeQuestions, buildChangeWalkthrough, buildCodebaseIndex, buildCourse, buildQuestions, buildStory, buildStoryQuestions, buildStoryUnits, buildTour, changeName, courseLessons, createHistoryReader, createRepoSource, findCourseChange, FORGES, forgeLink, isCommitName,
-  isForge, isStoryOf, parseRepoRef, plainText, QUESTION_DIFFICULTIES, repoAddress, RepoSourceError, searchCodebase, studyTime, titleOf, validateCodebaseIndex, validateCodebaseStory, withChange, withUnits,
+  isForge, isStoryOf, parseRepoRef, plainText, QUESTION_DIFFICULTIES, repoAddress, RepoSourceError, searchCodebase, studyTime, titleOf, validateCodebaseIndex, validateCodebaseStory, withChange,
   type BuiltIndex, type ChangeFacts, type ChangeSource, type ChangeWalkthrough, type CodebaseCourse, type CodebaseIndex, type CodebaseStory, type CodebaseTour, type FetchLike, type IndexProgress, type QuestionBank, type QuestionKind, type RepoChange, type RepoChangeRequest, type RepoDescription, type RepoRef,
   type RepoSource, type SearchResult, type SkipReason, type StoryChange,
 } from "../../shared/codebase/index.js";
@@ -409,14 +409,15 @@ async function storyOnForge({ index, files, repository }: BuiltIndex, out: strin
 }
 
 /**
- * A course that also teaches why the repository exists and how it got here. A
- * folder has its past with it. A forge is not asked for one, because that takes
- * many questions, so there the story has to have been told before.
+ * The story as far as a course can have it for nothing. A folder has its past
+ * with it. A forge is not asked for one, because that takes many questions, so
+ * there the story has to have been told before. Null when there is none.
  */
-async function withStory(course: CodebaseCourse, { index, files }: BuiltIndex, { folder }: Place, out: string, options: Options, tools: CodebaseTools): Promise<CodebaseCourse> {
-  const past = folder === null ? null : await pastOf(folder, options, tools).catch(() => null);
-  const story = past ? buildStory(index, files, past.history) : folder === null ? await keptStory(out, index) : null;
-  return story ? withUnits(course, buildStoryUnits(story, index, buildStoryQuestions(story, index, { seed: options.seed }), files)) : course;
+async function storyAtHand({ index, files }: BuiltIndex, { folder }: Place, out: string, options: Options, tools: CodebaseTools): Promise<CodebaseStory | null> {
+  if (folder === null) return keptStory(out, index);
+  // A folder that nothing is on record about gets a course all the same.
+  const past = await pastOf(folder, options, tools).catch(() => null);
+  return past && buildStory(index, files, past.history);
 }
 
 /* The commands */
@@ -458,17 +459,19 @@ const RUN: Readonly<Record<Command, Run>> = {
     const built = await read(cwd, place, { ref: options.ref }, tools);
     const { index, files } = built;
     const tour = buildTour(index, files);
-    const { course: about, history, trouble } = await withRealChange(buildCourse(index, files, { tour, seed, questions: buildQuestions(index, files, { tour, seed }) }), built, place, options, tools);
-    if (!about.units.length && !options.json) throw new Error(`There is too little code in ${place.name} for a course. ${again("tour", place.name)} shows what there is.`);
     const out = folderFor(cwd, index, options.out);
-    const course = await withStory(about, built, place, out, options, tools);
+    const story = await storyAtHand(built, place, out, options, tools);
+    // Its lessons say why their code is the way it is, and two units of their own tell the rest.
+    const told = story && { story, units: buildStoryUnits(story, index, buildStoryQuestions(story, index, { seed }), files) };
+    const { course, history, trouble } = await withRealChange(buildCourse(index, files, { tour, seed, questions: buildQuestions(index, files, { tour, seed }), ...told }), built, place, options, tools);
     if (options.json) return tools.say(JSON.stringify(course));
+    if (!course.units.some(({ kind }) => kind !== "story")) throw new Error(`There is too little code in ${place.name} for a course. ${again("tour", place.name)} shows what there is.`);
     const commit = (sha: string) => { const page = place.link && forgeLink(built.repository, { commit: sha }); return page ? `[commit \`${shortId(sha)}\`](${page})` : `\`git show ${shortId(sha)}\``; };
     const [page, data] = await save(out, { "course.md": courseToMarkdown(course, built, { ...pageOptions(built), commit, history }), "course.json": `${JSON.stringify(course, null, 2)}\n` });
     for (const line of tellCourse(course, index, voice)) tools.say(line);
     if (trouble) tools.say(["", ...voice.wrap(`${trouble} So the last unit asks you to look for a change yourself.`)].join("\n"));
     tools.say(`\nThe whole course, with all answers at the end: ${shown(cwd, page!)}\nThe same as data: ${shown(cwd, data!)}`);
-    if (place.link && !await keptStory(out, index)) tools.say(`Once its story was told, a course also teaches why it exists and how it got here: ${again("story", place.name)}`);
+    if (!story && place.link) tools.say(`To have why it exists and where it is going in it as well, run ${again("story", place.name)} and then this again.`);
     if (place.link) tools.say(`In the browser it checks your answers and shows what you still know later. Run keating web, and open /code/${repoAddress(place.link)}?view=course there.`);
   },
   async story({ cwd, place, options, tools, voice }) {
