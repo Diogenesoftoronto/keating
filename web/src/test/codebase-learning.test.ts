@@ -1,9 +1,9 @@
 import { describe, expect, test } from "bun:test";
 import { codebaseSearch, codePath, linesParam, parseCodePath, parseLines, repositoryKey, sourceUrl } from "../keating/codebase/address";
-import { createNavigator, identifierAt, outline } from "../keating/codebase/navigate";
+import { createNavigator, identifierAt, outline, type CodeLocation } from "../keating/codebase/navigate";
 import { composeRound, targetLevel } from "../keating/codebase/practice";
 import { afterUpdate, dueQuestions, emptyProgress, moduleProgress, withAnswer, withStopRead, type CodebaseProgress } from "../keating/codebase/progress";
-import { linkCodeReferences, locationFromHref, pastFromHref, resolveReference } from "../keating/codebase/references";
+import { linkCodeReferences, locationFromHref, pastFromHref, resolveReference, type PastLocation } from "../keating/codebase/references";
 import { MS_PER_DAY } from "../keating/srs";
 import { BANK, INDEX, SHA, TOUR } from "./fixtures/codebase";
 
@@ -95,7 +95,7 @@ describe("cited lines", () => {
 		expect(linkCodeReferences("[src/cli.ts:5; src/server.ts:10-12]", navigator).match(/\]\(#code-/g)).toHaveLength(2);
 	});
 
-	const leadsTo = (text: string, at = navigator, writtenAt?: string) => [...linkCodeReferences(text, at, undefined, writtenAt).matchAll(/\]\((#[^)]+)\)/g)].map(([, href]) => locationFromHref(href!) ?? pastFromHref(href!));
+	const leadsTo = (text: string, at = navigator, writtenAt?: string): Array<CodeLocation | PastLocation | "missing" | undefined> => [...linkCodeReferences(text, at, undefined, writtenAt).matchAll(/\]\((#[^)]+)\)/g)].map(([, href]) => locationFromHref(href!) ?? pastFromHref(href!));
 
 	test("a reference is one before a colon too, and a wrong one is marked there", () => {
 		expect(leadsTo("[src/cli.ts:1-3]: this is where it begins")).toEqual([{ path: "src/cli.ts", startLine: 1, endLine: 3 }]);

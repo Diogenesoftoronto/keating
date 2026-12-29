@@ -117,7 +117,7 @@ button.cb-n:hover { color: var(--ink); text-decoration: underline; }
 .cb-signature { padding: .24rem .34rem; background: var(--paper-deep); border-radius: 3px; white-space: pre-wrap; overflow-wrap: anywhere; }
 .cb-card small { color: var(--k-ink-faint); }
 .cb-card .k-button { justify-self: start; }
-.cb-picked { flex: none; display: flex; flex-wrap: wrap; align-items: center; gap: .34rem; padding: .34rem .58rem; border-top: 1px solid var(--line); background: var(--paper); font: .5529rem/1.4 var(--mono-body); }
+.cb-picked { flex: none; display: flex; flex-wrap: wrap; justify-content: flex-end; align-items: center; gap: .34rem; padding: .34rem .58rem; border-top: 1px solid var(--line); background: var(--paper); font: .5529rem/1.4 var(--mono-body); }
 .cb-picked > span { margin-inline-end: auto; }
 .cb-problem { padding: 1rem; color: var(--ink-soft); }
 .cb-question > .cb-problem { padding: 0; }
