@@ -62,10 +62,10 @@ export function ArcadeResults({ summary, content, best, recorded, next, onAgain,
       </dl>
       <p className="arc-record" role="status">
         {summary.notes.join(", ")}.{" "}
-        {content.origin === "demo" ? "A demo lesson is not kept in your record."
+        {content.origin === "demo" ? "A demo lesson is not kept in your learner record."
           : recorded.failed ? "This session could not be saved to your learner record."
           : recorded.written === null ? "Saving to your learner record…"
-          : recorded.written === 0 ? "Your record already has today’s answers to these."
+          : recorded.written === 0 ? "Your learner record already has today’s answers to these."
           : content.origin !== "deck" && recorded.written < summary.checks.length ? `${recorded.written} new ${recorded.written === 1 ? "answer" : "answers"} added to your learner record. It already had today’s answers to the rest.`
           : `${recorded.written} ${recorded.written === 1 ? "answer" : "answers"} added to your learner record.`}
         {recorded.reward && ` Keating gets ${rewardWords(recorded.reward)}.`}
@@ -79,7 +79,7 @@ export function ArcadeResults({ summary, content, best, recorded, next, onAgain,
       <button type="button" className="arc-key" onClick={onArcade}>Back to the arcade</button>
     </div>
     <p className="arc-note" role="status">
-      {cards.state === "saved" ? <>Saved to “{cards.title}”. <Link to="/coming-up">They are due now in Coming up.</Link></>
+      {cards.state === "saved" ? <>{newCards === 1 ? "Flashcard" : "Flashcards"} saved to “{cards.title}”, due now in <Link to="/coming-up">Coming up</Link>.</>
         : cards.state === "failed" ? "The cards could not be saved. Try again."
         : content.origin === "deck" && misses.length > 0 ? "The cards you missed will come back sooner." : ""}
     </p>

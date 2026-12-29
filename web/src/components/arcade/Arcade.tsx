@@ -79,13 +79,23 @@ export default function Arcade({ lesson, sessionId, mode, host, onDraft, onReces
     root.dataset.aside = String(aside !== null);
   }, [root, filled, aside]);
   // What it covers is inert, so Tab and screen readers stay with what can be seen.
+  const covered = useRef<HTMLElement[]>([]);
+  const uncover = () => { for (const child of covered.current) child.inert = false; covered.current = []; };
   useLayoutEffect(() => {
     const parent = root.parentElement;
     if (!parent || aside !== null) return;
-    const covered = [...parent.children].filter((child): child is HTMLElement => child instanceof HTMLElement && child !== root && !child.inert);
-    for (const child of covered) child.inert = true;
-    return () => { for (const child of covered) child.inert = false; };
+    covered.current = [...parent.children].filter((child): child is HTMLElement => child instanceof HTMLElement && child !== root && !child.inert);
+    for (const child of covered.current) child.inert = true;
+    return uncover;
   }, [root, host, filled, aside]);
+  // Closing hands the focus back to what opened the arcade, which can only take it once it is no longer inert.
+  // When that has gone (a menu item, a finished flight) the caller's own choice stands.
+  const [opener] = useState(() => document.activeElement);
+  function close() {
+    uncover();
+    onClose();
+    if (opener instanceof HTMLElement && opener !== document.body && opener.isConnected) opener.focus({ preventScroll: true });
+  }
   useEffect(() => { if (aside !== null) back.current?.focus({ preventScroll: true }); }, [aside]);
 
   // ── what there is to play on ──
@@ -120,7 +130,7 @@ export default function Arcade({ lesson, sessionId, mode, host, onDraft, onReces
 
   // ── playing ──
   function launch(game: PlayableId, content: GameContent | null, again = false) {
-    if (game === "recess") { onRecess(); return; }
+    if (game === "recess") { uncover(); onRecess(); return; }
     if (!content || !gameFit(game, content).ready) return;
     setRecorded(NOT_SAVED);
     setScreen({ at: "game", run: { id: crypto.randomUUID(), game, content, seed: freshSeed(), level: openingLevel(readArcadeMemory(scope), game), again, scope } });
@@ -144,7 +154,7 @@ export default function Arcade({ lesson, sessionId, mode, host, onDraft, onReces
     else setScreen({ at: "hub" });
   }
 
-  function draft(text: string) { setFilled(false); onDraft(text); }
+  function draft(text: string) { setFilled(false); uncover(); onDraft(text); }
   function showSource(source: GameSource) {
     if (!host || !source.quote) return;
     setFilled(false);
@@ -167,7 +177,7 @@ export default function Arcade({ lesson, sessionId, mode, host, onDraft, onReces
       event.stopPropagation();
       if (aside !== null) setAside(null);
       else if (screen.at === "results") setScreen({ at: "hub" });
-      else onClose();
+      else close();
     };
     window.addEventListener("keydown", onKey, true);
     return () => window.removeEventListener("keydown", onKey, true);
@@ -184,7 +194,7 @@ export default function Arcade({ lesson, sessionId, mode, host, onDraft, onReces
     </div>}
     <div ref={page} className="arc-page" role={filled ? "dialog" : "region"} aria-modal={filled || undefined} aria-label="Arcade" tabIndex={-1} hidden={aside !== null}>
       {screen.at === "hub" ? <ArcadeHub feeds={feeds} feed={feed} onFeed={setChosen} pick={pick} memory={memory} dueCount={dueCardCount(decks, now)}
-        onPlay={(game, from) => launch(game, from ? contentOf(from) : feed.content)} onDraft={draft} onClose={onClose} />
+        onPlay={(game, from) => launch(game, from ? contentOf(from) : feed.content)} onDraft={draft} onClose={close} />
         : screen.at === "game" ? <ArcadeStage key={screen.run.id} {...screen.run} timed={timed} onTimed={on => { setTimed(on); keepClock(on); }} calm={calm}
           filled={filled} onFill={roomy || filled ? () => setFilled(on => !on) : undefined} onEnd={summary => void settle(screen.run, summary)} onLeave={summary => leave(screen.run, summary)} />
         : <ArcadeResults key={screen.run.id} summary={screen.summary} content={screen.run.content} best={screen.best} recorded={recorded} next={pick}
