@@ -6,6 +6,9 @@ const ADDRESS = /^(?:(?:https?|ssh|git):\/\/)?(?:[\w.-]+@)?(?:www\.)?(?:github\.
 /** Whether what was typed is the address of a repository, for a field that takes other things as well. */
 export const isRepositoryAddress = (text: string): boolean => ADDRESS.test(text.trim());
 
+/** Where a page of the app is for whoever reads the website: on its own host once that is published. */
+export const appHref = (path: string): string => hostedNavigationHref(path, window.location.hostname, import.meta.env.KEATING_WEB_BUILD_TARGET === "app");
+
 /** The parser is loaded once somebody has an address for it. */
 export const loadAddressReader = () => import("./repository-address");
 
@@ -14,5 +17,5 @@ export async function openRepository(address: string): Promise<string | undefine
 	const { readerPath } = await loadAddressReader();
 	const found = readerPath(address);
 	if ("problem" in found) return found.problem;
-	window.location.assign(hostedNavigationHref(found.path, window.location.hostname, import.meta.env.KEATING_WEB_BUILD_TARGET === "app"));
+	window.location.assign(appHref(found.path));
 }

@@ -6,5 +6,5 @@ export function readerPath(address: string): { path: string } | { problem: strin
 	const parsed = parseRepoRef(address);
 	if (!parsed.ok) return { problem: parsed.message };
 	const { lines } = parsed.ref;
-	return { path: codePath(parsed.ref) + (lines ? `#L${lines.start}-L${lines.end}` : "") };
+	return { path: codePath(parsed.ref) + (lines ? `#L${lines.start}${lines.end > lines.start ? `-L${lines.end}` : ""}` : "") };
 }

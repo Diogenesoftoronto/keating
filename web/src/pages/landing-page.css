@@ -694,8 +694,9 @@ html:is([data-reduce-motion=true],[data-fx=off]) .lp-play * { animation: none; t
 /* Desktop reads like the original design at 150% browser zoom. CSS zoom lays the subtree out the same way
    browser zoom does; it steps down before the layout would cross the 800px single-column breakpoint, and
    phones keep their own layout. */
-@media (min-width: 1000px) { .retro-layout.landing-page { zoom: 1.25; } }
-@media (min-width: 1200px) { .retro-layout.landing-page { zoom: 1.5; } }
+/* `--lp-unzoom` takes the zoom back where a piece of the app is shown at its own size. */
+@media (min-width: 1000px) { .retro-layout.landing-page { zoom: 1.25; --lp-unzoom: .8; } }
+@media (min-width: 1200px) { .retro-layout.landing-page { zoom: 1.5; --lp-unzoom: .66667; } }
 @media (min-width: 1000px) {
   /* Popovers are portalled outside the zoomed subtree; size them with it so they match their trigger. */
   html:has(.landing-page) .keating-select-menu { font-size: 1.25em; }

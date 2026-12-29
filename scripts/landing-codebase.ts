@@ -11,18 +11,10 @@
 import { execFileSync } from "node:child_process";
 import { mkdirSync, writeFileSync } from "node:fs";
 import { basename, dirname, resolve } from "node:path";
-import { atlasPlate, buildAtlas, buildCodebaseIndex, createMemorySource, type CodebaseIndex } from "../shared/codebase/index.js";
+import { atlasPlate, buildAtlas, buildCodebaseIndex, buildCourse, buildQuestions, buildTour, createMemorySource, type CodebaseIndex, type FileTexts } from "../shared/codebase/index.js";
+import { CODEBASE_FILE, FLASK, type LandingCodebase } from "../web/src/components/landing-codebase";
 
-const OUT = resolve(import.meta.dir, "../web/public/landing/codebases/flask.json");
-/** The part the page opens, and the file in it that its question is about. */
-const LEVEL = "src/flask";
-const ANSWER = "src/flask/globals.py";
-
-export interface LandingCodebase {
-	index: CodebaseIndex;
-	/** The lines that settle the question: one import in each part that leans on the answer. */
-	proof: Array<{ path: string; line: number; text: string }>;
-}
+const OUT = resolve(import.meta.dir, "../web/public", CODEBASE_FILE.slice(1));
 
 /** What the map draws from: names, sizes, outlines and who imports whom. */
 export function cutIndex({ schemaVersion, analyser, repo, readme, license, packages, files, modules, entryPoints }: CodebaseIndex): CodebaseIndex {
@@ -36,12 +28,15 @@ export function cutIndex({ schemaVersion, analyser, repo, readme, license, packa
 	} as unknown as CodebaseIndex;
 }
 
-export function cutCodebase(index: CodebaseIndex, textOf: (path: string) => string): LandingCodebase {
-	const proof = atlasPlate(buildAtlas(index), LEVEL).links.filter((link) => link.to === ANSWER).map(({ proofs: [first] }) => {
+export function cutCodebase(index: CodebaseIndex, files: FileTexts, textOf: (path: string) => string): LandingCodebase {
+	const proof = atlasPlate(buildAtlas(index), FLASK.level).links.filter((link) => link.to === FLASK.answer).map(({ proofs: [first] }) => {
 		const { from: path, line } = first!;
 		return { path, line, text: textOf(path).split("\n")[line - 1]!.trim() };
 	}).sort((a, b) => a.path.localeCompare(b.path, "en"));
-	return { index: cutIndex(index), proof };
+	const tour = buildTour(index, files);
+	const { units } = buildCourse(index, files, { tour, questions: buildQuestions(index, files, { tour }) });
+	const minutes = units.flatMap((unit) => unit.lessons).reduce((sum, lesson) => sum + lesson.minutes, 0);
+	return { index: cutIndex(index), proof, course: { units: units.map((unit) => unit.title), minutes } };
 }
 
 if (import.meta.main) {
@@ -51,11 +46,12 @@ if (import.meta.main) {
 	const paths = git("ls-tree", "-r", "--name-only", "-z", "HEAD").split("\0").filter(Boolean);
 	const texts = Object.fromEntries(paths.map((path) => [path, git("show", `HEAD:${path}`)]));
 	const sha = git("rev-parse", "HEAD").trim();
-	const { index } = await buildCodebaseIndex(createMemorySource({ files: texts, sha, name: "flask", committedAt: new Date(git("show", "-s", "--format=%cI", "HEAD").trim()).toISOString() }));
+	const { index, files } = await buildCodebaseIndex(createMemorySource({ files: texts, sha, name: "flask", committedAt: new Date(git("show", "-s", "--format=%cI", "HEAD").trim()).toISOString() }));
 	index.repo = { ...index.repo, kind: "github", owner: "pallets" };
-	const cut = cutCodebase(index, (path) => texts[path]!);
+	const cut = cutCodebase(index, files, (path) => texts[path]!);
 	mkdirSync(dirname(OUT), { recursive: true });
 	writeFileSync(OUT, JSON.stringify(cut));
 	console.log(`${basename(OUT)}: ${index.repo.owner}/${index.repo.name} at ${sha.slice(0, 7)}, ${index.files.length} files, ${Math.round(JSON.stringify(cut).length / 1024)} KB, ${Math.round(Bun.gzipSync(JSON.stringify(cut)).length / 1024)} KB compressed`);
+	console.log(`  course: ${cut.course.units.length} units, ${cut.course.minutes} minutes`);
 	for (const { path, line, text } of cut.proof) console.log(`  ${path}:${line}  ${text}`);
 }

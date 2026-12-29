@@ -1,0 +1,125 @@
+/* A repository to try. The map is the one the app draws, so it keeps the app's size: the page's own zoom is taken back here. */
+.lp-codebases > header { max-width: 33rem; }
+.lp-codebases .lead { margin-top: .5rem; }
+.lp-codebase {
+  display: grid;
+  grid-template-columns: clamp(11rem, 27%, 13rem) minmax(0, 1fr);
+  gap: 1.1rem;
+  margin-top: 1.1rem;
+  min-height: calc(38rem * var(--lp-unzoom, 1));
+}
+.lp-map-wait { grid-column: 1 / -1; align-self: center; text-align: center; color: var(--ink-soft); }
+.lp-map {
+  min-width: 0;
+  height: 38rem;
+  zoom: var(--lp-unzoom, 1);
+  overflow: hidden;
+  border: 1px solid var(--line);
+  border-radius: .3rem;
+}
+.lp-map > .ca { height: 100%; }
+.lp-map .ca-scroll { overscroll-behavior: auto; }
+.lp-map .ca-hit { cursor: default; }
+.lp .lp-map .ca-chip { min-height: 0; }
+.lp-map .ca-start { padding-inline: .2rem; white-space: nowrap; border-radius: .2rem; background: var(--paper); }
+/* The marks for where a program starts are left to the app, which explains them. */
+.lp-map :is([data-point^="door:"], .ca-edge > span:has(+ [data-point^="door:"]), .ca-name > i) { display: none; }
+.lp-map-trail {
+  flex: none;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: .8rem;
+  min-height: 1.75rem;
+  padding: 0 .82rem;
+  border-bottom: 1px solid var(--line-soft);
+  font: .625rem/1.5 var(--font-code);
+}
+.lp-map-trail ol { display: flex; flex-wrap: wrap; }
+.lp-map-trail li + li::before { content: "›"; margin-inline: .34rem; color: var(--k-ink-faint); }
+.lp-map-trail li { display: flex; align-items: center; }
+.lp-map-trail button { min-width: 0; padding: 0; font: inherit; color: var(--green-deep); text-decoration: underline; text-underline-offset: .2em; cursor: pointer; }
+
+/* ── The question beside it ─────────────────────────────────────────────── */
+.lp-map-note { min-width: 0; padding-top: .3rem; }
+.lp-map-question, .lp-map-answer { display: grid; justify-items: start; gap: .6rem; }
+.lp-codebases .lp-tutor-question { margin: 0; }
+.lp-map-question > .lp-tutor-question { font-size: max(22px, 1.02rem); line-height: 1.25; text-wrap: pretty; }
+.lp-map-question > [role=group] { display: grid; grid-template-columns: minmax(0, 1fr); gap: .3rem; width: 100%; }
+.lp-map-question .k-line { justify-content: start; min-height: max(44px, 1.55rem); background: var(--card); font: 500 max(14px, .56rem)/1.3 var(--font-code); text-align: start; }
+.lp-map-question .k-line:hover { border-color: var(--green-deep); background: var(--k-wash); }
+.lp-map-question .k-line[data-tried] { border-style: dashed; color: var(--ink-soft); text-decoration: line-through; }
+.lp-map-reply { min-height: 2lh; color: var(--ink-soft); font: max(14px, .56rem)/1.5 var(--font-ui); }
+.lp-map-note code { font-family: var(--font-code); font-size: .95em; overflow-wrap: anywhere; }
+.lp-map-said { display: flex; gap: .35rem; font: max(17px, .79rem)/1.4 var(--k-reading); }
+.lp-map-said svg { flex: none; margin-top: .2em; color: var(--green-deep); }
+.lp-map-proof { width: 100%; border-block: 1px solid var(--line-soft); }
+.lp-map-proof li + li { border-top: 1px solid var(--line-soft); }
+.lp-map-proof a { display: grid; padding: .16rem 0; color: inherit; font: max(12px, .47rem)/1.45 var(--font-code); }
+.lp-map-proof a > span { color: var(--green-deep); text-decoration: underline; text-underline-offset: .2em; }
+.lp-map-looked { margin-bottom: .7rem; padding-bottom: .6rem; border-bottom: 1px solid var(--line); font: max(14px, .56rem)/1.5 var(--font-ui); }
+.lp-map-looked b { font-family: var(--font-code); }
+.lp-map-looked a, .lp-codebase-credit a, .lp-map-wait a { color: var(--green-deep); text-decoration: underline; text-underline-offset: .15em; }
+
+/* ── What else is made of the same code ─────────────────────────────────── */
+.lp-codebase-more { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 1.1rem; margin-top: 1.4rem; }
+.lp-codebase-more > li { display: grid; grid-template-rows: minmax(8.4rem, 1fr) auto auto; min-width: 0; }
+.lp-codebase-more h3 { margin-top: .6rem; font-size: .92rem; line-height: 1.2; }
+.lp-codebase-more > li > p { margin-top: .2rem; color: var(--ink-soft); font-size: max(14px, .6rem); }
+.lp-piece { display: grid; align-content: center; gap: .4rem; min-width: 0; padding: .6rem .7rem; border: 1px solid var(--line); border-radius: .2rem; background: var(--card); }
+.lp-units { counter-reset: unit; gap: .12rem; font-size: max(13px, .54rem); line-height: 1.45; }
+.lp-units > li { counter-increment: unit; display: grid; grid-template-columns: 1rem minmax(0, 1fr); }
+.lp-units > li::before { content: counter(unit); color: var(--green-deep); font-family: var(--mono-body); font-weight: 600; }
+.lp-units code { font-family: var(--font-code); font-size: .95em; }
+.lp-change > p:first-child, .lp-reason figcaption { color: var(--ink-soft); font-size: max(13px, .52rem); line-height: 1.45; }
+.lp-piece a { color: var(--green-deep); text-decoration: underline; text-underline-offset: .15em; }
+.lp-change pre { margin: 0; font: max(13px, .58rem)/1.6 var(--font-code); white-space: pre-wrap; }
+.lp-change :is(del, ins) { display: inline-block; width: 100%; padding-inline: .3rem; text-decoration: none; }
+.lp-change del { background: color-mix(in srgb, var(--destructive) 12%, transparent); }
+.lp-change del::before { content: "− "; }
+.lp-change ins { background: color-mix(in srgb, var(--green) 20%, transparent); }
+.lp-change ins::before { content: "+ "; }
+.lp-change .lp-tutor-question { font-size: max(18px, .82rem); line-height: 1.25; }
+.lp-change .lp-tutor-question code { font: 500 .8em var(--font-code); }
+.lp-reason { margin: 0; }
+.lp-reason blockquote { margin: 0; font: max(17px, .76rem)/1.45 var(--k-reading); }
+
+/* ── Yours ──────────────────────────────────────────────────────────────── */
+.lp-codebase-yours { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.6fr); align-items: center; gap: 1.1rem; margin-top: 1.4rem; }
+.lp-codebase-yours .lp-repository { grid-template-columns: minmax(0, 1fr) auto; column-gap: .8rem; }
+.lp-codebase-yours .lp-first-label { grid-column: 1 / -1; }
+.lp-codebase-yours .lp-first-actions { grid-area: 2 / 2; }
+.lp-codebase-yours .lp-repository > p { grid-column: 1 / -1; }
+.lp-codebase-yours h3 { font-size: 1.25rem; line-height: 1.12; text-wrap: balance; }
+.lp-codebase-credit { margin-top: .7rem; color: var(--ink-soft); font-size: max(12px, .5rem); }
+
+/* Below this the map needs the whole width. */
+@media (max-width: 1279px) {
+  .lp-codebase { grid-template-columns: minmax(0, 1fr); gap: .9rem; }
+  .lp-map-question { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); column-gap: 1.4rem; }
+  .lp-map-question > [role=group] { grid-row: span 3; }
+  .lp-map-reply { min-height: 0; }
+  .lp-map-proof { columns: 2; column-gap: 1.4rem; }
+  .lp-map-proof li { break-inside: avoid; }
+}
+@media (min-width: 761px) and (max-width: 880px) { .lp-map { height: 47rem; } }
+@media (max-width: 800px) {
+  .lp-codebase-more { grid-template-columns: minmax(0, 1fr); gap: 1.3rem; }
+  .lp-codebase-more > li { grid-template-rows: auto; }
+  .lp-codebase-yours { grid-template-columns: minmax(0, 1fr); gap: .7rem; }
+}
+/* A phone shows a window onto the map until it is asked for the whole. */
+@media (max-width: 760px) {
+  .lp-map { height: 22rem; }
+  .lp-map[data-whole] { height: auto; }
+  .lp-map-more { justify-self: center; margin-top: -.6rem; }
+}
+@media (max-width: 600px) {
+  .lp-map-question { grid-template-columns: minmax(0, 1fr); }
+  .lp-map-question > [role=group] { grid-row: auto; grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .lp-map-proof { columns: 1; }
+  .lp-codebase-yours .lp-first-actions { grid-area: auto; }
+}
+@media (forced-colors: active) {
+  .lp-change :is(del, ins) { border-inline-start: 3px solid CanvasText; }
+}

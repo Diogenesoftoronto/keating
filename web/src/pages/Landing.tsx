@@ -1,6 +1,7 @@
 import { Nav } from "../components/Nav";
 import { Footer } from "../components/Footer";
 import { LandingOpening } from "../components/LandingOpening";
+import { LandingCodebases } from "../components/LandingCodebases";
 import { LandingStudy } from "../components/LandingStudy";
 import { LandingIntro } from "../components/LandingIntro";
 import { LandingLesson } from "../components/LandingLesson";
@@ -32,7 +33,7 @@ export function Landing() {
     <Nav publication />
     <div className="retro-layout retro-page landing-page">
       <main className="lp" ref={root}>
-        <LandingOpening/><LandingStudy/><LandingIntro/><LandingLesson/><LandingLearning/><LandingRecess/>
+        <LandingOpening/><LandingCodebases/><LandingStudy/><LandingIntro/><LandingLesson/><LandingLearning/><LandingRecess/>
         <section className="lp-own"><h2 data-landing-section="setup">Make it your own.</h2>
           <div className="lp-tiles">{options.map(([glyph, title, copy]) => <div key={title} data-glyph-host>
             <KeatingGlyph name={glyph} size={22}/><b>{title}</b><p>{copy}</p>
