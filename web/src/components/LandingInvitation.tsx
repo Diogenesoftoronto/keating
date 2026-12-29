@@ -3,8 +3,8 @@ import { usePostHog } from "@posthog/react";
 import { continueLandingDraft } from "../lib/landing-draft";
 import { CoolingPrediction } from "./CoolingPrediction";
 import { KeatingBot, type KeatingBotState } from "./KeatingBot";
+import { LandingAddress } from "./LandingAddress";
 import { LandingFirstTurn } from "./LandingFirstTurn";
-import { LandingRepository } from "./LandingRepository";
 import { invitationModes, openings, type InvitationMode } from "./landing-first-lessons";
 import "./landing-invitation.css";
 
@@ -52,9 +52,9 @@ export function LandingInvitation() {
     <div className="lp-invitation-work">
       {invitationModes.map(mode => <div key={mode} hidden={activity !== mode}>
         {mode === "sketch" ? <CoolingPrediction onContinue={continueExercise} />
-          : mode === "codebase" ? <div className="lp-first-turn" data-mode={mode}><LandingRepository source="opening" label="Its address">
+          : mode === "codebase" ? <div className="lp-first-turn" data-mode={mode}><LandingAddress kind="repository" source="opening" label="Its address">
             <a className="lp-first-link" href="#codebases">See one opened</a>
-          </LandingRepository></div>
+          </LandingAddress></div>
           : <LandingFirstTurn mode={mode} active={activity === mode} onContinue={continueExercise} />}
       </div>)}
     </div>

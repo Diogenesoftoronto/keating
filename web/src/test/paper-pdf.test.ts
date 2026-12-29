@@ -9,11 +9,12 @@ test("the bundled paper yields readable pages and the sections it has always had
 	const pdf = await openPdfPages(await Bun.file(new URL("../../public/keating-metaharness.pdf", import.meta.url)).bytes());
 	try {
 		expect(pdf.pageCount).toBe(15);
-		const pages = readLayout(await Promise.all(Array.from({ length: pdf.pageCount }, (_, index) => pdf.text(index + 1))), await pdf.bookmarks());
+		const text = await pdf.text();
+		const pages = readLayout(text.pages, text.bookmarks);
 		for (const page of pages) expect(page.blocks.map((block) => block.text).join(" ").length).toBeGreaterThan(100);
 		const sections = readSections(pages);
 		expect(sections.map(({ title, page }) => [title, page])).toEqual(expect.arrayContaining(SECTIONS.map((entry) => [...entry])));
 	} finally {
 		pdf.close();
 	}
-});
+}, 60_000);

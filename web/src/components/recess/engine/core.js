@@ -1,3 +1,5 @@
+import { spotlight, wear } from "./spotlight.js";
+import { drawRails } from "./rails.js";
 import { install as installAudio } from "./audio.js";
 import { autoAimSpread } from "./aim.js";
 import { install as installFeedback } from "./feedback.js";
@@ -322,7 +324,9 @@ export const Recess = (function () {
         if (!Gt.side && (Gt.hold <= 0 || (Gt.t > 0.6 && Math.abs(P.y - Gt.y) > 40))) Gt.side = P.y > Gt.y ? 1 : -1;
         const crossed = Gt.side > 0 ? Gt.y >= P.y - 8 : Gt.side < 0 && (P.y >= Gt.y - 8 || Gt.y > G.floorY - 24);
         if (crossed && G.state === "play") resolveLane(Gt, clamp(Math.floor(P.x / (G.W / Gt.a.length)), 0, Gt.a.length - 1));
-      } else { Gt.y += 20 * dt; if (Gt.t > G.gateHold(Gt.a[Gt.pick].ok)) { G.gates = null; if (o.ask) o.ask(null); } }
+      } else if (Gt.t > G.gateHold(Gt.a[Gt.pick].ok)) {
+        G.gates = null; if (o.ask) o.ask(null);
+      }
     }
 
     // ── a pause the learner asked for, or that the window losing focus asks for them ──
@@ -598,46 +602,84 @@ export const Recess = (function () {
         // Frame the actual opponent. Frozen pickups, shots and wave announcements return with play.
         const boss = G.boss;
         c.save();
+        spotlight(c, G, boss);
         c.fillStyle = G.dark ? "rgba(168, 218, 168, 0.15)" : "rgba(65, 57, 33, 0.13)";
         c.beginPath();
         c.ellipse(boss.x, boss.y + boss.h * 0.49, boss.w * 0.34, 5, 0, 0, TAU);
         c.fill();
-        c.restore();
         // Let the idle poses breathe while the combat clock is stopped.
         A.drawFoe(c, boss, { ...env, T: G.calm ? G.T : G.RT });
+        c.restore();
         return;
       }
       // loose words
       c.textAlign = "center"; c.textBaseline = "middle";
       for (const w of G.words) {
         if (w.st === 0 || (w.st === 1 && w.taken)) continue;
-        c.save(); c.translate(w.x, w.y); c.rotate(w.rot); c.globalAlpha = w.st === 2 ? 0.9 : 0.42; c.font = w.font; c.fillStyle = w.col; c.fillText(w.text, 0, 0); c.restore(); // loose words sit at a midtone so they never compete with a bullet
+        // When the heap fills, let the ink soak away rather than printing dozens
+        // of words on top of one another. In calm mode keep the type in place.
+        if (w.rest) w.landedAt ??= G.T;
+        else w.landedAt = undefined;
+        const settled = w.rest ? Math.min(1, (G.T - w.landedAt) / .55) : 0;
+        c.save();
+        c.font = w.font; c.fillStyle = w.col;
+        if (G.calm) {
+          c.globalAlpha = o.thread.style?.opacity ? Number(o.thread.style.opacity) : .36;
+          c.fillText(w.text, w.hx, w.hy);
+        } else {
+          c.translate(w.x, w.y); c.rotate(w.rot);
+          c.globalAlpha = w.st === 2 ? .65 : .36 * (1 - settled);
+          if (c.globalAlpha > 0) c.fillText(w.text, 0, 0);
+        }
+        c.restore();
       }
       // gates
       if (G.gates && G.gates.mode === "targets") {
         drawTargetGate(G, c, em, pal);
       } else if (G.gates) {
         const Gt = G.gates, n = Gt.a.length, sw = W / n, layer = o.gateLayer;
-        // With a DOM label layer (Markdown and maths), the canvas draws only the lane lines; the layer follows the gate.
+        // Keep the hinge below the tallest answer. The ticket itself lives outside
+        // the shaken canvas and stays put for the whole outcome reading time.
+        let rails = false;
         if (layer) {
           layer.style.setProperty("--gate-y", Gt.y + "px"); layer.dataset.st = String(Gt.st); layer.dataset.pick = String(Gt.pick);
           layer.dataset.ok = String(Gt.a.findIndex((a) => a.ok));
+          if (!Gt.ticketHeight) Gt.ticketHeight = layer.offsetHeight;
+          if (Gt.ticketHeight) rails = drawRails(c, G, Gt, Gt.ticketHeight);
         }
-        for (let i = 0; i < n; i++) {
-          if (layer) { const a = Gt.a[i], x0 = i * sw; c.globalAlpha = Gt.st === 1 && !a.ok && i !== Gt.pick ? 0.3 : 1; c.strokeStyle = Gt.st === 1 ? (a.ok ? pal.deep : i === Gt.pick ? pal.red : pal.ink) : pal.ink; c.lineWidth = 2; c.setLineDash([6, 5]); c.beginPath(); c.moveTo(x0 + 10, Gt.y); c.lineTo(x0 + sw - 10, Gt.y); c.stroke(); c.setLineDash([]); c.globalAlpha = 1; continue; }
-          const a = Gt.a[i], x0 = i * sw, cx = x0 + sw / 2; let col = pal.ink, fill = pal.card;
-          if (Gt.st === 1) { if (a.ok) { col = pal.deep; fill = pal.wash; } else if (i === Gt.pick) { col = pal.red; fill = pal.blush; } else c.globalAlpha = 0.3; }
-          c.strokeStyle = col; c.lineWidth = 2; c.setLineDash([6, 5]); c.beginPath(); c.moveTo(x0 + 10, Gt.y); c.lineTo(x0 + sw - 10, Gt.y); c.stroke(); c.setLineDash([]);
-          c.font = "700 13px " + MONO; const tw = Math.min(sw - 22, c.measureText(a.t).width + 24);
-          rr(cx - tw / 2, c, Gt.y - 14, tw, 28, 5); c.fillStyle = fill; c.fill(); c.stroke();
-          c.fillStyle = col; c.textAlign = "center"; c.textBaseline = "middle"; c.fillText(a.t, cx, Gt.y + 0.5, tw - 12); c.globalAlpha = 1;
+        if (!rails) {
+          for (let i = 0; i < n; i++) {
+            if (layer) { const a = Gt.a[i], x0 = i * sw; c.globalAlpha = Gt.st === 1 && !a.ok && i !== Gt.pick ? 0.3 : 1; c.strokeStyle = Gt.st === 1 ? (a.ok ? pal.deep : i === Gt.pick ? pal.red : pal.ink) : pal.ink; c.lineWidth = 2; c.setLineDash([6, 5]); c.beginPath(); c.moveTo(x0 + 10, Gt.y); c.lineTo(x0 + sw - 10, Gt.y); c.stroke(); c.setLineDash([]); c.globalAlpha = 1; continue; }
+            const a = Gt.a[i], x0 = i * sw, cx = x0 + sw / 2; let col = pal.ink, fill = pal.card;
+            if (Gt.st === 1) { if (a.ok) { col = pal.deep; fill = pal.wash; } else if (i === Gt.pick) { col = pal.red; fill = pal.blush; } else c.globalAlpha = 0.3; }
+            c.strokeStyle = col; c.lineWidth = 2; c.setLineDash([6, 5]); c.beginPath(); c.moveTo(x0 + 10, Gt.y); c.lineTo(x0 + sw - 10, Gt.y); c.stroke(); c.setLineDash([]);
+            c.font = "700 13px " + MONO; const tw = Math.min(sw - 22, c.measureText(a.t).width + 24);
+            rr(cx - tw / 2, c, Gt.y - 14, tw, 28, 5); c.fillStyle = fill; c.fill(); c.stroke();
+            c.fillStyle = col; c.textAlign = "center"; c.textBaseline = "middle"; c.fillText(a.t, cx, Gt.y + 0.5, tw - 12); c.globalAlpha = 1;
+          }
+          c.fillStyle = pal.ink; for (let i = 0; i <= n; i++) { const x = clamp(i * sw, 5, W - 5); c.beginPath(); c.moveTo(x, Gt.y - 6); c.lineTo(x + 6, Gt.y); c.lineTo(x, Gt.y + 6); c.lineTo(x - 6, Gt.y); c.closePath(); c.fill(); }
         }
-        c.fillStyle = pal.ink; for (let i = 0; i <= n; i++) { const x = clamp(i * sw, 5, W - 5); c.beginPath(); c.moveTo(x, Gt.y - 6); c.lineTo(x + 6, Gt.y); c.lineTo(x, Gt.y + 6); c.lineTo(x - 6, Gt.y); c.closePath(); c.fill(); }
       }
       run("draw.back", env);
       drawBombFields(G);
+      if (G.toy && !G.gates) {
+        c.save();
+        c.fillStyle = G.dark ? "#0006" : "#422b121f";
+        c.beginPath();
+        for (const e of G.foes) {
+          const r = e.r * .92;
+          c.moveTo(e.x + r + 3, e.y + e.r + 6);
+          c.ellipse(e.x + 3, e.y + e.r + 6, r, r * .23, 0, 0, TAU);
+        }
+        c.moveTo(P.x + 36, P.y + 54);
+        c.ellipse(P.x + 6, P.y + 54, 30, 7, 0, 0, TAU);
+        c.fill(); c.restore();
+      }
       for (const p of G.picks) A.drawPickup(c, p, env);
-      for (const e of G.foes) A.drawFoe(c, e, env);
+      for (const e of G.foes) {
+        A.drawFoe(c, e, env);
+        if (e === G.boss || e.k === "mini") wear(c, G, e);
+      }
       drawShots(c, em, G, pal);
       run("draw.flames", env);
       drawHelpers(c, em, G, pal);
@@ -673,11 +715,12 @@ export const Recess = (function () {
     }
     function step(rdt) {
       pauseIfWanted();
+      if (G.state === "pause") return;
       G.RT += rdt; fx.shake = G.calm ? 0 : Math.max(0, fx.shake - rdt * 40); fx.flash = Math.max(0, fx.flash - rdt * 3.2); fx.hit = Math.max(0, fx.hit - rdt * 1.6);
       fx.on = clamp(fx.on + (G.state === "outro" && G.T - outT > 1.1 ? -rdt * 1.6 : rdt * 2.2), 0, 1);
       fx.focus += ((P.focus && G.state === "play" ? 1 : 0) - fx.focus) * (1 - Math.exp(-rdt * 12));
       for (const s of fx.shocks) s.t += rdt; while (fx.shocks.length && fx.shocks[0].t > 1.3) fx.shocks.shift();
-      let dt = G.state === "down" || G.state === "pause" ? 0 : rdt;
+      let dt = G.state === "down" ? 0 : rdt;
       if (G.state === "cutscene") {
         dt = 0;
         bossScenes.tick(rdt);

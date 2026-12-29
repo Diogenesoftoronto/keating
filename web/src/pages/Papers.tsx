@@ -51,7 +51,7 @@ function Entry({ entry, position, progress }: { entry: IndexedPaper; position: n
 }
 
 function Group({ group, papers, progress }: { group: PaperGroup; papers: readonly IndexedPaper[]; progress(entry: IndexedPaper): PaperProgress | undefined }) {
-	return <section className="pp-group" aria-labelledby={`about-${group.id}`} id={group.id}>
+	return <section className="pp-group" aria-labelledby={`about-${group.id}`} id={group.id} tabIndex={-1}>
 		<header><h2 id={`about-${group.id}`}>{group.question}</h2><p>{group.about}</p></header>
 		<ol>{papers.map((entry) => <Entry key={entry.slug} entry={entry} position={group.papers.indexOf(entry.slug) + 1} progress={progress(entry)} />)}</ol>
 	</section>;
@@ -89,10 +89,17 @@ export function Papers() {
 	const [shelf, setShelf] = useState<{ entries: ShelfEntry[]; records: PaperProgress[] }>({ entries: [], records: [] });
 	const [field, setField] = useState<string>();
 	const [forgetting, setForgetting] = useState<ShelfEntry>();
+	const [shelved, setShelved] = useState(false);
 	useEffect(() => {
 		loadIndex().then(setIndex, () => setMissing(true));
-		void loadShelf(Date.now()).then(setShelf);
+		void loadShelf(Date.now()).then((found) => { setShelf(found); setShelved(true); });
 	}, []);
+	// A link to one of the questions arrives before the list does, so it is followed once everything above it is in place.
+	useEffect(() => {
+		const target = index && shelved ? document.getElementById(location.hash.slice(1)) : null;
+		target?.focus({ preventScroll: true });
+		target?.scrollIntoView();
+	}, [index, shelved]);
 	const fields = useMemo(() => {
 		const counts = new Map<string, number>();
 		for (const { field: name } of index?.papers ?? []) counts.set(name, (counts.get(name) ?? 0) + 1);
@@ -108,7 +115,7 @@ export function Papers() {
 				<OpenPaper /></header>
 			{shelf.entries.length > 0 && <Shelf entries={shelf.entries} forget={setForgetting} />}
 			{index ? <>
-				<header className="pp-list-head"><h2>Papers worth learning from</h2><p>{plural(index.papers.length, "paper")} that are free to read and share, grouped by the question they help to answer. Inside a group, the first is the best one to begin with.</p>
+				<header className="pp-list-head"><h2>Papers worth learning from</h2><p>{plural(index.papers.length, "paper")}, all free to read and share, grouped by the question they help to answer. Inside a group, the first is the best one to begin with.</p>
 					<nav aria-label="Questions"><ul>{groups.map(({ group }) => <li key={group.id}><a href={`#${group.id}`}>{group.question}</a></li>)}</ul></nav>
 					{fields.length > 1 && <div role="group" aria-label="Field">{fields.map(([name, count]) => <Chip as="button" key={name} selected={field === name} count={count} onClick={() => setField(field === name ? undefined : name)}>{name}</Chip>)}</div>}</header>
 				{groups.map(({ group, papers }) => <Group key={group.id} group={group} papers={papers} progress={progress} />)}

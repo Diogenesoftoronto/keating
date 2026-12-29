@@ -3,6 +3,7 @@ import {
   languageOfPath, plainText,
   type ChangeWalkthrough, type Citation, type CodebaseIndex, type CodebaseQuestion, type CodebaseTour, type QuestionBank, type QuestionCode, type QuestionQuote,
 } from "../../shared/codebase/index.js";
+import { nameWords, type ChangeReason } from "./codebase-why.js";
 
 export interface PageOptions {
   /** The address of some lines on the repository's forge; null when they are nowhere but here. */
@@ -128,11 +129,22 @@ export function quizToMarkdown(bank: QuestionBank, options: PageOptions): string
   ]);
 }
 
-/** A change as it was told, with its questions. `title` names it: "Pull request #12: Retry failed requests". */
-export function changesToMarkdown(walkthrough: ChangeWalkthrough, bank: QuestionBank, title: string, options: PageOptions): string {
+/** What people wrote about why a change was made. In quote marks, words that begin like a heading or a list stay words. */
+function reasonOf({ commit, said, turnedDown, silence, guess, links }: ChangeReason): Array<string | false> {
+  const quote = (text: string) => `> “${prose(text.replace(/\s+/g, " "))}”`;
+  return [
+    ...said.flatMap((words) => [`${prose(nameWords(words, commit))}:`, ...words.quotes.map(quote)]),
+    ...(turnedDown.length ? ["What was turned down:", ...turnedDown.map(quote)] : []),
+    silence !== null && prose(silence), guess !== null && `Keating's guess: ${prose(guess)}`,
+    links.length > 0 && links.map(({ label, url }) => `[${prose(label)}](${url})`).join(", "),
+  ];
+}
+
+/** A change as it was told, with its questions. `title` names it: "Pull request #12: Retry failed requests". `why` is null where no one reason is behind it. */
+export function changesToMarkdown(walkthrough: ChangeWalkthrough, bank: QuestionBank, title: string, why: ChangeReason | null, options: PageOptions): string {
   const { steps, summary } = walkthrough;
   return page([
-    `# ${prose(title)}`, prose(summary),
+    `# ${prose(title)}`, ...(why ? ["## Why it was made", ...reasonOf(why), "## What it did"] : []), prose(summary),
     ...steps.flatMap(({ title: name, what, why, before, after, excerpts }, at) => [
       `## ${at + 1}. ${prose(name)}`, prose([what, why].filter(Boolean).join(" ")),
       ...(before && excerpts.before ? [`Before: ${place(before, options)}`, block(excerpts.before, before.path)] : []),

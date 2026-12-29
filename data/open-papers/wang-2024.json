@@ -1,0 +1,215 @@
+{
+  "key": "arxiv:2410.03017",
+  "field": "Education",
+  "level": 2,
+  "summary": "Coaching by experts can help new tutors, but it costs money and time. A language model can offer help in the middle of a lesson, yet it may not teach as an experienced teacher would. Stanford researchers built Tutor CoPilot, which suggests replies to maths tutors as they chat with pupils, and tested it in a randomized trial inside a school district's tutoring programme.",
+  "before": [
+    "What a randomized controlled trial is",
+    "The difference between being offered a tool and using it",
+    "What a p-value says, and why testing many outcomes at once needs care"
+  ],
+  "after": [
+    "Why the tutors, not the pupils, were put into groups, and what that rules out",
+    "How the effect of offering a tool differs from the effect of using it",
+    "What a short test at the end of a lesson can and cannot stand for",
+    "What it would take to know whether the tutors themselves learned"
+  ],
+  "about": {
+    "who": "Rose Wang, Ana Ribeiro, Carly Robinson, Susanna Loeb and Dora Demszky are at Stanford University, and Wang and Ribeiro share first authorship. One of the authors also worked part time with FEV Tutor, the company whose tutors took part.",
+    "why": "Training by experts is costly and hard to fit around part-time work, so many new tutors learn on the job while their pupils may lose out. Language models learn mostly from web text and often miss how experienced teachers think. The group had earlier recorded experts' reasoning and used it to steer a model, and now asked whether this helps in live lessons."
+  },
+  "sections": {
+    "Introduction": "Sets out the problem of training tutors, what language models lack, how the tool is meant to work and four research questions.",
+    "Methods": "Describes the tutoring programme, how tutors were assigned, who the tutors and pupils were, the data and the analyses.",
+    "Results": "Takes the four questions in turn: pupils' results, differences between tutors, what tutors wrote and what they thought.",
+    "Discussion": "Places the work among other research, says what the authors think it means and lists its limits and next steps.",
+    "Tutor CoPilot: A Human-AI Approach for Scaling Real-Time Expertise": "Opens the supplementary material.",
+    "Appendix A. Tutor CoPilot": "Shows what the tutor sees, what is sent to the model and how the tool was tried out first.",
+    "Appendix B. Exit Ticket Significance and Expected Impact on MAP": "Asks how lesson tests relate to yearly scores and estimates what a full year might bring.",
+    "Appendix C. Descriptive Statistics": "Counts the sessions and shows how often, by whom and at what moments the tool was used.",
+    "Appendix D. Student-level analysis": "Looks at yearly test scores against how much each pupil met tutors who had the tool.",
+    "Appendix E. Tutor Survey Analysis": "Reports the tutors' answers to a survey at the end.",
+    "Appendix F. Compliance": "Deals with control tutors who got access by mistake.",
+    "Appendix G. Alternative Model Specifications": "Repeats the main analyses with other statistical models.",
+    "Appendix H. Treatment on the Treated Analysis": "Estimates what using the tool does, as distinct from having it.",
+    "Appendix I. Structured Interview Protocol with Tutors": "Gives the plan followed in the interviews with tutors.",
+    "Appendix J. Balance Checks and Attrition": "Checks that the groups stayed comparable and describes the training given.",
+    "Appendix L. Study data": "Says what was known about tutors, pupils and sessions.",
+    "Appendix M. Development of NLP Classifiers": "Explains how programs were trained to label strategies and moments in the chats.",
+    "Appendix N. Study Costs": "Works out what the model calls cost."
+  },
+  "terms": [
+    { "term": "exit ticket", "meaning": "A short check at the end of a session. A pupil has to pass it to move on to the next lesson." },
+    { "term": "intent-to-treat", "meaning": "Comparing groups as they were assigned, whether or not people used what they were offered." },
+    { "term": "treatment on the treated", "meaning": "An estimate of the effect where the tool was actually used, not only offered." },
+    { "term": "p.p.", "meaning": "Percentage points: the plain difference between two percentages. From 50 to 55 per cent is 5 points." },
+    { "term": "heterogeneity analysis", "meaning": "Asking whether an effect differs between kinds of people, here between tutors." },
+    { "term": "Romano-Wolf", "meaning": "A correction that makes p-values stricter when many outcomes are tested at once." },
+    { "term": "classifiers", "meaning": "Programs trained to label text, here to spot which teaching strategy a message uses." },
+    { "term": "Bridge", "meaning": "The method that turns experienced teachers' thinking aloud into instructions for a language model." }
+  ],
+  "figures": {
+    "Figure 1": "Follow one click: what the tutor sees, what is removed before anything is sent, and how much say the tutor keeps.",
+    "Table 1": "Compare the outcomes, and set each starred p-value beside its corrected one in brackets.",
+    "Figure 2": "Compare the two groups within each third of tutors, then compare across the thirds.",
+    "Table 2": "Read the examples of each strategy and decide which ones make a pupil think.",
+    "Figure 3": "Sides and colours show which group used a strategy more. Grey marks no clear difference.",
+    "Figure 7": "How much of their tutoring each pupil had with tutors who held the tool. Keep it in mind when reading about yearly scores."
+  },
+  "code": [
+    "https://github.com/anatrindaderibeiro/tutorcopilot_analysis",
+    "https://github.com/rosewang2008/tutor-copilot"
+  ],
+  "questions": [
+    {
+      "id": "guess",
+      "kind": "predict",
+      "ask": "Some maths tutors could ask an AI for suggested replies during lessons and others could not. What do you expect for how often their pupils passed the test at the end of a lesson?",
+      "options": [
+        "A few points more, with the largest gain for lower-rated tutors",
+        "A fifth more or better, about alike for all kinds of tutor",
+        "A few points more, but only for tutors already rated highly",
+        "No change in passing, though the tutors wrote better messages"
+      ],
+      "why": "Offering the tool raised the pass rate by 4 percentage points, from 62 to 66 per cent. Among lower-rated tutors the rise was 9 points.",
+      "quotes": ["students whose tutors used Tutor CoPilot were 4 percentage points more likely to master mathematics topics (p<.01). Gains were largest for students of lower-rated tutors (9 percentage points)"]
+    },
+    {
+      "id": "who-random",
+      "kind": "passage",
+      "ask": "Dee had a tutor with the tool on Monday and one without it on Wednesday. Which question does this kind of mixing make hard to answer?",
+      "options": [
+        "Whether the tool raised Dee's score on the yearly test",
+        "Whether Dee passed the test at the end of Monday's lesson",
+        "Whether Monday's tutor asked Dee to explain an answer",
+        "Whether Monday's tutor opened the tool during the lesson"
+      ],
+      "why": "Tutors were randomized, not pupils, so one pupil could sit in both groups. Each lesson still belongs to one group, but a score at the end of the year mixes them all.",
+      "quotes": ["For this reason, we are not able to estimate the impact of Tutor CoPilot directly on student EOY achievement scores, but rather focus our analysis on session-level outcomes for students, such as session exit tickets."]
+    },
+    {
+      "id": "never-clicked",
+      "kind": "passage",
+      "ask": "A tutor was given the tool but never clicked it in a lesson. How does the main analysis count that lesson?",
+      "options": [
+        "With the tool group, since being offered it is what is compared",
+        "With the control group, since the tool played no part in it",
+        "Not at all, since it cannot show anything about the tool",
+        "Partly in each group, by how often that tutor clicked elsewhere"
+      ],
+      "why": "The main analysis is intent-to-treat: it keeps people in the groups chance put them in. Moving unused lessons would let tutors' own choices decide the groups.",
+      "quotes": ["While the ITT analysis captures the overall impact of the intervention, it ignores whether the tutor used Tutor CoPilot during a session."]
+    },
+    {
+      "id": "offer-use",
+      "kind": "passage",
+      "ask": "The paper reports 4 points for having the tool and 14 points for using it. A district plans to hand it to all tutors and leave use to them. Which figure is the better guide, and why?",
+      "options": [
+        "The 4 points, since many who have the tool will not use it",
+        "The 14 points, since it measures what the tool really does",
+        "Their sum, since having the tool and using it each add a gain",
+        "Neither, since the two figures contradict one another"
+      ],
+      "why": "Handing out a tool is an offer. The larger figure is an estimate for lessons where it was used, and in this trial most lessons with access did not use it.",
+      "quotes": ["estimate the impact of using Tutor CoPilot during the session, rather than just having access to it, showing students were 14 p.p. more likely to pass their exit tickets"]
+    },
+    {
+      "id": "weaker",
+      "kind": "passage",
+      "ask": "Pupils of lower-rated tutors with the tool did at least as well as pupils of higher-rated tutors without it. What do the authors suggest this shows?",
+      "options": [
+        "With the tool, weaker tutors reached the results of stronger ones",
+        "With the tool, weaker tutors turned into lasting experts",
+        "The ratings used to sort the tutors did not measure anything",
+        "The stronger tutors would have done worse with the tool"
+      ],
+      "why": "The claim is about results in lessons where the tool was on offer. Whether the tutors could do the same without it was not measured.",
+      "quotes": ["This suggests that Tutor CoPilot helped less-effective tutors achieve outcomes comparable to their more-effective peers."]
+    },
+    {
+      "id": "surveys",
+      "kind": "passage",
+      "ask": "Pupils' survey answers showed no significant change, though the authors had expected one. What do they offer as a likely reason?",
+      "options": [
+        "Pupils met the same tutor less often than had been planned",
+        "Pupils noticed that replies came from a machine and resented it",
+        "Pupils in the control group also had the tool in most lessons",
+        "Pupils answered the surveys before the tool was switched on"
+      ],
+      "why": "A pupil's view of a tutor builds over many lessons. With partners changing often, a change in one tutor had little chance to show. The authors say this might be so, not that it is.",
+      "quotes": ["Frequent changes in tutor-student pairings might have made it difficult to influence the student perceptions measured by our surveys"]
+    },
+    {
+      "id": "yearly",
+      "kind": "passage",
+      "ask": "Yearly maths scores showed no significant gain. Why do the authors not read this as proof that the tool has no lasting value?",
+      "options": [
+        "Few pupils had much contact with the tool in so short a study",
+        "The yearly test covered subjects the tutors did not teach",
+        "The lesson tests had already been shown to measure more",
+        "The yearly scores were lost for most of the tool group"
+      ],
+      "why": "If most pupils had zero or near-zero exposure and it lasted only two months, a real effect could easily go unseen. That leaves the question open, not answered either way.",
+      "quotes": ["This may be due to the little variation in students’ exposure to the treatment and the relatively short duration of the study (two months)."]
+    },
+    {
+      "id": "argument",
+      "kind": "argument",
+      "ask": "Put the argument of the paper in order.",
+      "steps": [
+        "New tutors often lack expert guidance, and training by experts is costly",
+        "A model steered by experts' reasoning might give that guidance in the lesson",
+        "To test this, chance decides which tutors get the tool",
+        "Pupils of those tutors pass more lesson tests, and the tutors probe more",
+        "So the tool may spread expert practice cheaply, with lasting effects still open"
+      ],
+      "why": "The cost of training is the need, the steered model is the proposed answer, and the random assignment is what lets the difference in results be put down to it.",
+      "quotes": [
+        "expert-guided training is costly and difficult to scale",
+        "We introduce Tutor CoPilot, a Human-AI approach to scale expertise by providing real-time suggestions to tutors remediating students’ mathematical mistakes.",
+        "we opted for randomizing tutors into the treatment (access to Tutor CoPilot) or control (business as usual) conditions."
+      ]
+    },
+    {
+      "id": "evidence",
+      "kind": "claims",
+      "ask": "Match each claim with the evidence the paper gives for it.",
+      "pairs": [
+        ["The tool changed how tutors wrote", "They asked for explanations more and gave generic praise less"],
+        ["The main result does not hang on one statistical model", "It stayed significant under other models and a stricter correction"],
+        ["The two groups of tutors started out alike", "No significant difference on the measures taken at the start"],
+        ["Lesson tests matter beyond the lesson", "In an earlier year, passing more of them predicted yearly scores"]
+      ],
+      "why": "The pair about lesson tests is a prediction from past records, not an experiment. It gives a reason to care about lesson tests without showing that the tool moves yearly scores.",
+      "quotes": [
+        "The higher likelihood of treatment tutors “prompting the student to explain” and control tutors “encouraging students in a generic way” are robust across all specifications",
+        "These results remain significant under the Romano-Wolf multiple-hypothesis correction and under different model specifications",
+        "Balance checks show that the control and treatment groups do not differ statistically on any baseline variables",
+        "We find that the exit ticket passing rate predicts students’ end-of-year test scores"
+      ]
+    },
+    {
+      "id": "limits",
+      "kind": "limits",
+      "ask": "Which of these does the study show, and which would it take another study to know?",
+      "groups": {
+        "This study shows it": [
+          "In this programme, offering the tool raised the share of lesson tests passed",
+          "Tutors offered the tool asked pupils to explain more often",
+          "Here the gain was largest among the lower-rated tutors"
+        ],
+        "It would take another study": [
+          "Pupils whose tutors have the tool score higher on yearly tests",
+          "Tutors keep the better habits once the tool is taken away",
+          "Asking pupils to explain is the thing that produced the gain"
+        ]
+      },
+      "why": "The trial compared offering a bundle of suggestions with not offering it. It did not test one strategy at a time, take the tool away again, or find a gain on yearly scores.",
+      "quotes": [
+        "we did not find statistically significant improvements in end-of-year math test scores",
+        "We are measuring the causal impact of offering the tool, rather than that of using particular strategies.",
+        "we aim to explore how well novices retain the skills they acquired from real-time expert guidance."
+      ]
+    }
+  ]
+}

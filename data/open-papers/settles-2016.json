@@ -1,0 +1,202 @@
+{
+  "key": "acl:P16-1174",
+  "licence": { "url": "https://creativecommons.org/licenses/by/4.0/", "readAt": "https://aclanthology.org/P16-1174/" },
+  "field": "Psychology of learning",
+  "level": 2,
+  "summary": "A language app has to decide when to show you a word again. Older rules rely on a few numbers chosen by hand, and nobody can look into a learner's head to see how fast a word is fading. Two researchers fit a model of forgetting to practice records from Duolingo, compare it with older rules, and then try it on the app's own students.",
+  "before": [
+    "What a half-life is, and how something decays by halves",
+    "What it means to fit a model to some data and test it on other data",
+    "That practice spread over time tends to beat cramming"
+  ],
+  "after": [
+    "How a half-life turns the time since practice into a chance of recall",
+    "How two older practice schedules can be written as cases of one model",
+    "Why one measure of a model may not fit every use of it",
+    "What a study of return visits can and cannot say about learning"
+  ],
+  "about": {
+    "who": "Burr Settles worked at Duolingo, the app whose records and students the study uses. Brendan Meeder was at Uber's Advanced Technologies Center and did the research while at Duolingo.",
+    "why": "Most working schedules for spaced practice dated from the 1960s to the 1980s, when people had to manage them without computers. Duolingo used a flashcard rule of that kind, and students complained that its strength meters did not reflect what they had learned. An app with many users could try learning the schedule from data."
+  },
+  "sections": {
+    "Introduction": "Says what the spacing and lag effects are and why the usual schedules rest on numbers picked by hand.",
+    "Duolingo": "Shows how the app teaches, how its strength meters work and where a model of the student fits in.",
+    "Spaced Repetition Models": "Describes two older schedules, then builds the new one from a forgetting curve and lists what it is allowed to look at.",
+    "Experiments": "Tests the models on past records, reads the weights they learned, and then runs two trials with students using the app.",
+    "Other Related Work": "Compares the model with others that start from different theories of memory or from rules of thumb.",
+    "Conclusion": "Sums up the work, names one thing that surprised the authors and suggests what to try next.",
+    "Appendix": "Explains how words are tagged, how the older schedules fit inside the model and how it is trained."
+  },
+  "terms": [
+    { "term": "half-life", "meaning": "Here, the time after practice at which the chance of recalling a word has fallen to one half." },
+    { "term": "lag time", "meaning": "The time since the learner last practised the item." },
+    { "term": "lexeme tag", "meaning": "A label for a word together with its grammar, such as its tense or gender. The model can learn a weight for each one." },
+    { "term": "strength meter", "meaning": "The bars in the app that show how well the student is expected to remember a skill right now." },
+    { "term": "MAE", "meaning": "Mean absolute error: how far the predicted recall is from what happened, on average. Lower is better." },
+    { "term": "AUC", "meaning": "A score for ranking: how often a word that was recalled is ranked above one that was not. One half is random guessing." },
+    { "term": "overfitting", "meaning": "When a model learns quirks of the data it was trained on and does worse elsewhere." },
+    { "term": "daily retention", "meaning": "The share of students doing an activity who come back to do it again the next day. It is not about memory." }
+  ],
+  "figures": {
+    "Figure 1": "Find the strength bars under each skill and the screen that lists weak words. These are the two places where the model shows itself.",
+    "Figure 3": "Follow one card through right and wrong answers and note how long it waits each time.",
+    "Figure 4": "In the second panel, watch what the dashed curve does at each practice and how its slope changes over the month.",
+    "Table 2": "Read the arrows first. Then compare each method with the bottom row, which guesses the same value every time.",
+    "Table 3": "For a language you know, look at which words have positive and negative weights and ask what each group shares.",
+    "Table 4": "Each row is one trial. Check which two groups it compares before reading the changes."
+  },
+  "code": ["https://github.com/duolingo/halflife-regression"],
+  "questions": [
+    {
+      "id": "guess",
+      "kind": "predict",
+      "ask": "The new model predicted recall better, so students were given it in place of the old flashcard rule for six weeks. How do you expect their return visits to have changed?",
+      "options": [
+        "Activity and new lessons rose a little, but practice fell",
+        "All kinds of return rose, and practice rose the most",
+        "Nothing moved, as students do not notice how meters work",
+        "Practice rose a lot, while new lessons became rarer"
+      ],
+      "why": "Overall activity and new lessons went up slightly while practice sessions dropped. The authors read the drop as students no longer practising just to keep their skills gold.",
+      "quotes": ["The HLR group showed a slight increase in overall activity and new lessons, but a significant decrease in practice."]
+    },
+    {
+      "id": "adapt",
+      "kind": "passage",
+      "ask": "A French student finds one word easy and another hard. Why can the Leitner boxes serve this student better than Pimsleur's recordings?",
+      "options": [
+        "A wrong answer shortens the wait, so hard words return sooner",
+        "New words arrive more slowly, so hard ones get more room",
+        "Each wait is twice the last, so every word is learned faster",
+        "The waits are worked out from records of many other students"
+      ],
+      "why": "Pimsleur's schedule is recorded in advance and treats both words alike. In the Leitner system a card moves to a longer or shorter wait according to the answer.",
+      "quotes": [
+        "With the Pimsleur method, she is forced to practice both words at the same fixed, increasing schedule.",
+        "Conversely, if she is incorrect, the card gets “demoted” to a shorter interval box."
+      ]
+    },
+    {
+      "id": "two-halves",
+      "kind": "passage",
+      "ask": "A word has a half-life of 4 days, and you last practised it 8 days ago. What chance of recalling it does the model give you?",
+      "options": ["25 per cent", "50 per cent", "0 per cent", "12.5 per cent"],
+      "why": "Eight days is two half-lives. The chance halves after the first 4 days and halves again after the next 4, leaving a quarter. It does not fall in a straight line to nothing.",
+      "quotes": ["which is a function of ∆, the lag time since the item was last practiced, and h, the half-life or measure of strength in the learner’s long-term memory."]
+    },
+    {
+      "id": "constant",
+      "kind": "passage",
+      "ask": "One row of the comparison predicts the average recall rate for every word and student. Some methods have a higher error than this row. What does that mean?",
+      "options": [
+        "Their forecasts miss by more than a guess that ignores the student",
+        "Their ranking of weak words is no better than picking at random",
+        "Their training data were too few for any fair comparison",
+        "Their forecasts of recall are on average higher than the truth"
+      ],
+      "why": "A constant guess uses nothing about the word or the learner, so it is a floor that a useful predictor should beat on error. It says nothing about ranking, where all the methods did better than chance.",
+      "quotes": ["In fact, these are the only two approaches with MAE lower than a baseline constant prediction of the average recall rate in the training data"]
+    },
+    {
+      "id": "two-uses",
+      "kind": "passage",
+      "ask": "The app uses the model to fill the strength meters and to pick which words to practise. Which way of scoring a model suits which use?",
+      "options": [
+        "Error for the meters, and ranking for picking words",
+        "Ranking for the meters, and error for picking words",
+        "Error for both, as an order says nothing about memory",
+        "Ranking for both, as students only ever see an order"
+      ],
+      "why": "A meter shows a predicted level, so the number itself has to be close. Picking words only needs the weaker ones to come before the stronger ones.",
+      "quotes": [
+        "Since the strength meters in Duolingo’s interface are based on model predictions, we use MAE as a measure of prediction quality.",
+        "Since our model is used to prioritize words for practice, we use AUC to help evaluate these rankings."
+      ]
+    },
+    {
+      "id": "negative",
+      "kind": "passage",
+      "ask": "The model gives a verb form a strongly negative weight. What follows for a student who is learning it?",
+      "options": [
+        "Its half-life is shorter, so it comes up for practice sooner",
+        "Its half-life is longer, so it comes up for practice later",
+        "It is taken out of practice until easier forms are learned",
+        "Its wrong answers count for less when the meter is filled"
+      ],
+      "why": "A negative weight marks something harder to hold on to. The model expects it to fade faster and so brings it back more often.",
+      "quotes": ["the “harder” concepts take on negative weights (more frequent practice resulting from shorter half-lifes)."]
+    },
+    {
+      "id": "retention",
+      "kind": "passage",
+      "ask": "The trials with students report a rise in “daily retention” for one group. What has risen?",
+      "options": [
+        "The share of students who came back the next day",
+        "The share of words students still knew the next day",
+        "The number of minutes students spent in each session",
+        "The accuracy of forecasts about the following day"
+      ],
+      "why": "The word sounds like memory, but here it counts returns. The trials measure whether people keep using the app, not how much they remember.",
+      "quotes": ["we examined changes in daily retention: what percentage of students who engage in an activity return to do it again the following day?"]
+    },
+    {
+      "id": "argument",
+      "kind": "argument",
+      "ask": "Put the argument of the paper in order.",
+      "steps": [
+        "The usual schedules for spaced practice rest on numbers picked by hand",
+        "An app with many students has records from which to learn such numbers",
+        "So recall is modelled as fading with a half-life set by a word's history",
+        "On records held back for testing, this model's error is far below the old rule's",
+        "So it goes into the app, to see whether students behave any differently"
+      ],
+      "why": "The weakness of hand-picked rules is the motive, the data make a fitted rule possible, and only a model that does well on records is worth trying on people.",
+      "quotes": [
+        "Most practical algorithms for spaced repetition are simple functions with a few hand-picked parameters.",
+        "the recent popularity of large-scale online learning software makes it possible to collect vast amounts of parallel student data",
+        "To see what effect, if any, these gains have on actual student behavior, we ran controlled user experiments in the Duolingo production system."
+      ]
+    },
+    {
+      "id": "evidence",
+      "kind": "claims",
+      "ask": "Match each claim with the evidence the paper gives for it.",
+      "pairs": [
+        ["Fitting the half-life as well as recall matters", "Without that part of the objective the error more than doubles"],
+        ["The word labels added little to prediction", "The model without them was virtually tied with the full one"],
+        ["The word labels could also do harm", "Some words faded fast however often students practised them"],
+        ["Dropping the word labels was good for engagement", "All three measures of return rose in a two-week trial"]
+      ],
+      "why": "What helped or did not help prediction comes from the tests on past records. The harm and the rise in engagement could only come from students using the app.",
+      "quotes": [
+        "MAE more than doubles without it",
+        "Since the top two HLR variants were virtually tied in our §4.1 experiments",
+        "particular words or skills would decay rapidly, regardless of how often they practiced.",
+        "All three retention metrics were significantly higher for the HLR -lex group."
+      ]
+    },
+    {
+      "id": "limits",
+      "kind": "limits",
+      "ask": "Which of these does the paper show, and which would it take another study to know?",
+      "groups": {
+        "The paper shows it": [
+          "The new model forecast logged recall with less error than the old rule",
+          "Changing the model changed how often students came back",
+          "Removing the word labels raised return visits over two weeks"
+        ],
+        "It would take another study": [
+          "Students taught with the new model know more words months later",
+          "Learners of subjects other than languages would gain the same way",
+          "The later growth in monthly users was caused by the new model"
+        ]
+      },
+      "why": "The trials counted returns, not words remembered, and only in this app. The authors say they believe the change helped the growth in users, which is a belief and not a controlled comparison.",
+      "quotes": [
+        "what percentage of students who engage in an activity return to do it again the following day?",
+        "believe that its improvements are at least partially responsible for the consistent 5% month-on-month growth in active Duolingo users since the model was launched."
+      ]
+    }
+  ]
+}

@@ -13,7 +13,7 @@ What people wrote is what they meant to do. The code is what they did. A learner
 | Beside the code, on the map and in the files | "Why is this file here?" With a function or some lines in focus also "Why is `retry` here?" |
 | At the top of a change review | The problem the change answers, what was asked for and what its author says, all before what the change did. It is read when the review opens. |
 | From the tutor | Any question about intent, such as "who decided this?" The tutor looks it up with its `why_code` tool and quotes what it finds. |
-| On the command line | `keating codebase why src/queue.ts:retry`, for a repository on this computer. |
+| On the command line | `keating codebase why src/queue.ts:retry`, for a repository on this computer. `keating codebase diff` begins with why a commit or a pull request was made, here or on a forge. |
 
 The answer about a file, a function or a class begins with the change it came with, because that one says why it is there. Then come the changes since, newest first. Other lines have no such beginning, so their answer is the list of the changes that wrote them.
 
@@ -37,7 +37,8 @@ The words are quoted and never put differently. "…" marks where a sentence was
 Often there is no reason to show, and Keating says which kind of silence it is:
 
 - **"Keating found no reason in what was written."** There were words, but none that Keating recognises as a reason. Where they can be quoted, it shows how they begin and leaves the judgement to the learner.
-- **"The commit says no more than that."** There is only a title.
+- **"The commit says no more than that."** There is only a title. When the pull request has only a title too, Keating says so and links to it, because its comments may say more.
+- **"Nobody wrote down why this was done."** A review says this only of a commit with nothing but a title, once Keating has looked and found no pull request or issue that is linked to it.
 - **"Keating's guess".** Nobody said why, but the change itself suggests it: it undoes an earlier one, for example. A guess never stands in for somebody's words, and it is left out where there is a request.
 
 ## What was asked for
@@ -77,6 +78,8 @@ GitHub answers a visitor sixty questions an hour. The note beside the code asks 
 Earlier versions of a file, for finding out who wrote a line, and recorded sessions come from GitHub's raw file host, which the limit does not count. At most eighty versions are compared at a time.
 
 Keating looks for an earlier name every time, because the words of a commit do not tell. In those nine projects, one move in seven is in a commit that says nothing of moving or renaming.
+
+Tangled and Radicle count nothing. On Tangled the same answers take about as many questions, and the earlier versions of a file come from its API. On Radicle each change to a file takes a question, so they are told ten at a time, and at most twenty-four versions of a file are compared, because volunteers run the servers. How the words are found on each forge is in [Codebases on GitHub, Tangled and Radicle](codebase-forges.md#the-note-beside-a-file).
 
 What was read is kept on the device with the repository, so that it is not asked for again, and it is deleted with it. Only what is said about an open pull request is read anew on each visit, because it can still change.
 
@@ -127,7 +130,9 @@ shares its records, this brings the latest here:
   git fetch origin refs/entire/checkpoints/EF/01JNKZ6Y4Q8W3T5R7V9XABCDEF:refs/entire/checkpoints/EF/01JNKZ6Y4Q8W3T5R7V9XABCDEF
 ```
 
-`--json` prints a `WhyAnswer`, which [`codebase-why.ts`](../src/core/codebase-why.ts) describes field by field. In short: `changes` holds the changes, newest first, each with its `commit`, `author`, `date`, `lines`, `said`, and the `path` that the file had after it. `said` holds the quotes, each with its `kind` (`session`, `commit`), `label`, `by` and `date`. `renamed` is the change that gave a file the name it has now. `hasReason` says whether Keating found a reason, and `guess` holds a guess, apart from what people wrote. For a function, `declares.cameWith` names the commit it came with.
+`keating codebase diff` tells why a change was made before it tells what the change did. The problem comes first, as in the browser, and each text names who wrote it and when. In a folder it reads the commit and the records on this computer. For a merge it also hears the commits that the merge brought in, up to thirty of them. On a forge it asks two questions more at most, after it has read the code, and leaves out what is not answered. It gives no reason for all that happened between two states, or for what is not committed yet. The page it writes, `changes.md`, holds the same words, so look at them before you share a page about a repository of your own.
+
+`why --json` prints a `WhyAnswer`, which [`codebase-why.ts`](../src/core/codebase-why.ts) describes field by field. In short: `changes` holds the changes, newest first, each with its `commit`, `author`, `date`, `lines`, `said`, and the `path` that the file had after it. `said` holds the quotes, each with its `kind` (`session`, `commit`), `label`, `by` and `date`. `renamed` is the change that gave a file the name it has now. `hasReason` says whether Keating found a reason, and `guess` holds a guess, apart from what people wrote. For a function, `declares.cameWith` names the commit it came with. `diff --json` has the reason in `why`, a `ChangeReason` with the same fields.
 
 ## What is read, and what is not
 
@@ -138,7 +143,7 @@ shares its records, this brings the latest here:
 
 ## What does not work
 
-- **Other forges in the browser.** Keating can ask only GitHub so far which changes a file has seen. On Tangled and Radicle there is no note beside the code, and a review quotes what its author wrote, without the issue or the request. The command line works for any repository.
+- **Recorded sessions on other forges.** In the browser, Keating looks for what was asked for only on GitHub.
 - **Moves that git does not see.** A file is followed where git recognises it under its old name, which it does when at least half of the text stayed the same. A file that was taken out of another one, which is still there, counts as new.
 - **Lines are sometimes given to the wrong change.** A browser has no `git blame`, so Keating compares earlier versions of the file ([`lines.ts`](../shared/codebase/why/lines.ts)). For ripgrep, click and express it named the same change as `git blame -w -M` for 97, 94 and 90 of 100 lines. The command line uses `git blame` itself.
 - **A function with a new name counts as new.** The answer then begins with the change that renamed it. What its lines were part of before is told under "Some of its lines are older than that".
@@ -152,6 +157,7 @@ shares its records, this brings the latest here:
 | [`shared/codebase/entire.ts`](../shared/codebase/entire.ts) | Finds a commit's records and reads them (`checkpointIds`, `readSessions`) |
 | [`shared/codebase/github-history.ts`](../shared/codebase/github-history.ts) | Asks GitHub, and checks what it answers |
 | [`shared/codebase/why/reader.ts`](../shared/codebase/why/reader.ts) | `WhyReader`: the changes to a file, what it was called before, an earlier version of it, what was said about a change, and what was asked for |
+| [`shared/codebase/why/tangled.ts`](../shared/codebase/why/tangled.ts), [`radicle.ts`](../shared/codebase/why/radicle.ts) | The same for a repository on Tangled and on Radicle |
 | [`shared/codebase/why/lines.ts`](../shared/codebase/why/lines.ts) | `traceLines`: the changes that wrote some lines, and the one that a function came with |
 | [`shared/codebase/why/declaration.ts`](../shared/codebase/why/declaration.ts) | `declaredAt`: what some lines declare, and whether an earlier version of the file declares it too |
 | [`shared/codebase/why/changes.ts`](../shared/codebase/why/changes.ts) | `whyChange`, `whyReview` and `whatWasSaid`: who said what about a change, in order |

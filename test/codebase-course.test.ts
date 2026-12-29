@@ -4,7 +4,7 @@ import fc from "fast-check";
 import { gradeQuestionResponse } from "../packages/learner-contracts/src/objective-quiz.js";
 import type { UiQuestion, UiQuestionGroupResponse } from "../packages/learner-contracts/src/ui.js";
 import { buildCodebaseIndex } from "../shared/codebase/build.js";
-import { arrange, impact, trace, whereIs, whoCalls, type Maker } from "../shared/codebase/course-activities.js";
+import { arrange, impact, longestChain, reading, readingOfExample, trace, whereIs, whoCalls, type Maker } from "../shared/codebase/course-activities.js";
 import { CourseCode, type Site } from "../shared/codebase/course-code.js";
 import { literalArguments, tryIt } from "../shared/codebase/course-try.js";
 import {
@@ -167,6 +167,28 @@ describe("a course for a small project", () => {
     }
   });
 
+  test("a program that answers requests is followed from one, and what is read lies on the way", async () => {
+    const files = synthetic(18, 3, 3, "requests");
+    const [first, second] = Object.entries(files).flatMap(([path, text]) => /^src\/area\d\/file[1-9]\.ts$/.test(path) && /= \w+\(kept/.test(text) ? [{ path, name: /export function (\w+)/.exec(text)![1]! }] : []);
+    const handler = (method: string, { path, name }: { path: string; name: string }) => `import { ${name} } from "../../../${path.replace(/^src\//, "").replace(/\.ts$/, ".js")}";\n\nexport async function ${method}(request: Request) {\n  const rows: number[] = await request.json();\n  if (!rows.length) return new Response("empty", { status: 400 });\n  const total = ${name}(rows, 9);\n  return Response.json({ total });\n}\n`;
+    for (const [folder, method, target] of [["notes", "POST", first!], ["pages", "GET", second!], ["users", "PUT", second!]] as const) files[`src/app/api/${folder}/route.ts`] = handler(method, target);
+    const { index, files: texts } = await build(files);
+    const course = buildCourse(index, texts, { tour: buildTour(index, texts) });
+    expectSoundCourse(course, index, texts);
+    const path = course.units.find((unit) => unit.kind === "path")!;
+    expect(path.title).toBe("Follow one request from start to end");
+    const [followed, ...rest] = path.lessons.flatMap((lesson) => lesson.activities);
+    const { steps, end } = followed as TraceActivity;
+    expect(steps[0]!.symbol).toMatch(/^(?:GET|POST|PUT)$/);
+    // Or one call away from it.
+    const code = new CourseCode(index, texts);
+    const way = [...steps, end].map(({ citation }) => code.functionAt(code.file(citation.path)!, citation.startLine)!);
+    const near = new Set([...way, ...way.flatMap((site) => code.calls(site).map(({ target }) => target))].map(({ file }) => index.files[file]!.path));
+    const read = rest.flatMap((one) => one.kind === "read" ? [one.citation.path] : []);
+    expect(read.length).toBeGreaterThan(0);
+    for (const one of read) expect(near).toContain(one);
+  });
+
   test("another seed asks other questions about the same units", async () => {
     const { index, files } = await build(synthetic(12, 3, 3, "seeds"));
     const [one, other] = ["one", "other"].map((seed) => buildCourse(index, files, { seed }));
@@ -242,17 +264,40 @@ describe("a tour and a question bank", () => {
     };
   }
 
-  test("every stop is read in some lesson, so an old link finds it", async () => {
+  test("a stop is read where its file belongs, so an old link finds it, or in no lesson at all", async () => {
     const { index, files } = await build(synthetic(24, 4, 3, "tour"));
     const tour = tourOf(index, files);
     const course = buildCourse(index, files, { tour });
     expectSoundCourse(course, index, files);
-    for (const stop of tour.stops) {
-      const found = lessonOfStop(course, stop.id);
-      expect(found?.lesson.activities.some((one) => one.kind === "read" && one.stopId === stop.id)).toBe(true);
+    const read = tour.stops.flatMap((stop) => { const found = lessonOfStop(course, stop.id); return found ? [{ stop, ...found }] : []; });
+    expect(read.map(({ stop }) => stop.kind)).toEqual(expect.arrayContaining(["orientation", "layout"]));
+    for (const { stop, unit, lesson } of read) {
+      expect(lesson.activities.some((one) => one.kind === "read" && one.stopId === stop.id)).toBe(true);
+      if (stop.kind === "orientation" || stop.kind === "layout") expect(unit.kind).toBe("orientation");
+      if (unit.kind === "part") expect(unit.modules).toContain(stop.module);
     }
     expect(lessonOfStop(course, "nowhere")).toBeNull();
-    expect(course.units.flatMap((unit) => unit.film ?? []).sort()).toEqual(tour.stops.map((stop) => stop.id).sort());
+    // The film of a unit shows what its lessons have the learner read.
+    expect(course.units.flatMap((unit) => unit.film ?? []).sort()).toEqual(read.map(({ stop }) => stop.id).sort());
+    // Of a tour made for the repository, lessons read most.
+    const { stops } = buildTour(index, files);
+    const taught = buildCourse(index, files, { tour: { ...tour, stops } });
+    expect(stops.filter((stop) => lessonOfStop(taught, stop.id)).length).toBeGreaterThan(stops.length / 2);
+  });
+
+  test("an export without a name is called the same wherever a learner meets it", async () => {
+    const named = synthetic(14, 2, 3, "nameless");
+    const first = Object.entries(named).flatMap(([path, text]) => path.startsWith("src/") ? [/export function (\w+)/.exec(text)![1]!] : []);
+    const nameless = Object.fromEntries(Object.entries(named).map(([path, text]) => [path, first.reduce((made, name) => made.replace(`export function ${name}(`, "export default function (").replace(`import { ${name} }`, `import ${name}`), text)]));
+    const { index, files } = await build(nameless);
+    const tour = buildTour(index, files);
+    const questions = buildQuestions(index, files, { tour });
+    // The index, the tour and the bank can only say "default".
+    expect(JSON.stringify([tour, questions])).toContain("`default`");
+    const course = buildCourse(index, files, { tour, questions });
+    expectSoundCourse(course, index, files);
+    expect(JSON.stringify(course)).not.toMatch(/`default[`.]/);
+    expect(JSON.stringify(course)).toMatch(/`file\d+`/);
   });
 
   test("bank questions are asked at most once, and a lesson never follows the lines that answer them", async () => {
@@ -324,12 +369,59 @@ describe("reading code for a course", () => {
     const { maker, site } = await reader({
       "src/app.ts": `export class App {\n  fetch(path: string) {\n    return this.#dispatch(path);\n  }\n\n  #dispatch(path: string) {\n    return path;\n  }\n}\n`,
       "go.mod": "module example.org/app\n",
-      "app.go": `package app\n\ntype App struct{}\n\nfunc (a *App) Run() error {\n\treturn a.start()\n}\n\nfunc (a *App) start() error {\n\treturn nil\n}\n`,
-      "lib/app.rb": `class App\n  def call!(env)\n    route = 1\n    invoke { dispatch! }\n    respond\n    route\n  end\n\n  def dispatch!\n    nil\n  end\n\n  def respond\n    nil\n  end\n\n  def route\n    nil\n  end\n\n  def route!\n    nil\n  end\nend\n`,
+      "app.go": `package app\n\ntype App struct{}\n\nfunc (a *App) Run() error {\n\treturn a.start()\n}\n\nfunc (a *App) start() error {\n\treturn nil\n}\n\nfunc NewApp(folder string) (*App, error) {\n\treturn &App{}, nil\n}\n\nfunc Main() error {\n\tapp, err := NewApp("notes")\n\tif err != nil {\n\t\treturn err\n\t}\n\treturn app.Run()\n}\n`,
+      "lib/app.rb": `class App\n  def call!(env)\n    route = 1\n    invoke { dispatch! }\n    respond\n    route\n  end\n\n  def dispatch!\n    nil\n  end\n\n  def respond\n    nil\n  end\n\n  def route\n    nil\n  end\n\n  def route!\n    nil\n  end\n\n  def filter\n    run :respond\n    dispatch!\n  end\nend\n`,
     });
     expect(called(maker, site("src/app.ts", "fetch"))).toEqual(["#dispatch@src/app.ts:6"]);
     expect(called(maker, site("app.go", "Run"))).toEqual(["start@app.go:9"]);
+    expect(called(maker, site("app.go", "Main"))).toEqual(["NewApp@app.go:13", "Run@app.go:5"]);
     expect(called(maker, site("lib/app.rb", "call!"))).toEqual(["dispatch!@lib/app.rb:9", "respond@lib/app.rb:13"]);
+    // `:respond` is the name of something, not a call to it.
+    expect(called(maker, site("lib/app.rb", "filter"))).toEqual(["dispatch!@lib/app.rb:9"]);
+  });
+
+  test("an export without a name goes by that of its file, and a method called default keeps its own", async () => {
+    const { maker, site } = await reader({
+      "lib/parse.js": `module.exports = function (text) {\n  const rows = text.split("&");\n  return rows.map((row) => row.trim());\n};\n`,
+      "lib/stringify.js": `function stringify(row) {\n  return row.join("=");\n}\n\nmodule.exports = function (rows) {\n  const parts = rows.map(stringify);\n  return parts.join("&");\n};\n`,
+      "lib/run.js": `const read = require("./parse");\n\nfunction run(text) {\n  return read(text);\n}\n\nmodule.exports = { run };\n`,
+      "lib/argument.js": `class Argument {\n  default(value) {\n    this.value = value;\n    return this;\n  }\n}\n\nmodule.exports = { Argument };\n`,
+      "src/options.rs": `pub struct Options {\n    pub width: u32,\n}\n\nimpl Default for Options {\n    fn default() -> Options {\n        Options { width: 80 }\n    }\n}\n`,
+    });
+    const names = (path: string) => maker.code.symbols(maker.code.file(path)!).map(({ name, parent }) => parent ? `${parent}.${name}` : name);
+    expect(names("lib/parse.js")).toEqual(["parse"]);
+    expect(names("lib/stringify.js")).toEqual(["stringify", "stringify.js"]);
+    expect(names("lib/argument.js")).toContain("Argument.default");
+    expect(names("src/options.rs")).toContain("Options.default");
+    // The file that takes it calls it something else again.
+    expect(called(maker, site("lib/run.js", "run"))).toEqual(["read@lib/parse.js:1"]);
+    expect(maker.code.users(site("lib/parse.js", "parse")).map(({ file }) => maker.code.files[file]!.path)).toEqual(["lib/run.js"]);
+    expect([reading(maker, site("lib/parse.js", "parse"))!.title, reading(maker, site("lib/run.js", "run"))!.title]).toEqual(["What `parse.js` exports", "`run` in `run.js`"]);
+  });
+
+  test("the way through goes where the work is done, not where it is longest", async () => {
+    const busy = (name: string, next: string) => `export function ${name}(rows: string[]) {\n${Array.from({ length: 14 }, (_, at) => `  if (rows.length > ${at * 3}) rows.push(String(${at}));`).join("\n")}\n  return ${next};\n}\n`;
+    const { maker, site } = await reader({
+      "src/run.ts": `import { note } from "./note.js";\nimport { store } from "./store.js";\n\nexport function run(rows: string[]) {\n  note(rows);\n  return store(rows);\n}\n`,
+      "src/note.ts": `const pad = (text: string) => {\n  return text + " ";\n};\nconst mark = (text: string) => {\n  return pad(text);\n};\nconst stamp = (text: string) => {\n  return mark(text);\n};\nexport function note(rows: string[]) {\n  return stamp(rows.join());\n}\n`,
+      "src/store.ts": `import { write } from "./write.js";\n\n${busy("store", "write(rows)")}`,
+      "src/write.ts": busy("write", "rows.length"),
+    });
+    const { hops, end } = longestChain(maker, site("src/run.ts", "run"))!;
+    expect([...hops.map((hop) => hop.site.symbol.name), end.symbol.name]).toEqual(["run", "store", "write"]);
+  });
+
+  test("the example of a README is the one that uses the project, not the one that installs it", async () => {
+    const example = async (...blocks: string[]) => {
+      const { maker } = await reader({ "README.md": `# Sample\n\nSample folds text.\n\n${blocks.join("\n\n")}\n`, "package.json": `{ "name": "sample" }\n`, "src/index.ts": "export const fold = (text: string) => text;\n" });
+      const found = readingOfExample(maker);
+      return found && maker.code.lines(maker.code.file("README.md")!)!.slice(found.citation.startLine - 1, found.citation.endLine).join("\n");
+    };
+    const install = "## Install\n\n```sh\nnpm install sample\n```";
+    const program = "Give it a text:\n\n```js\nimport { fold } from \"sample\";\nfold(\"a long line\");\n```";
+    expect(await example(install, `## Usage\n\n${program}`)).toBe(program);
+    expect(await example(install, "## Usage\n\n```sh\nsample notes.txt --width 40\n```")).toBe("```sh\nsample notes.txt --width 40\n```");
+    expect(await example(install)).toBeNull();
   });
 
   test("steps that could change places stay together, so one order is right", async () => {

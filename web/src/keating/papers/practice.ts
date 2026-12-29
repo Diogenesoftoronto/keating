@@ -19,7 +19,7 @@ export const ROUND_SIZE = 6;
 /** Who a question comes from, said with every question. */
 export function originOf(question: PaperQuestion, made: readonly PaperQuestion[], prepared: boolean): string {
 	if (made.some((one) => one.id === question.id)) return "Written by Keating while you talked. Its passage was checked against the paper.";
-	return prepared ? "Written by people who read the paper, and checked against its text." : "Made from how the paper is built, not from what it means.";
+	return prepared ? "Written by an AI model from the text of this paper. A script checked that its passages are really there." : "Made from how the paper is built, not from what it means.";
 }
 
 /** The next round: what is due again first, then what was never asked. */

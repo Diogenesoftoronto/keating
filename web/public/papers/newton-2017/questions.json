@@ -1,0 +1,420 @@
+{
+	"version": 1,
+	"slug": "newton-2017",
+	"questions": [
+		{
+			"id": "guess",
+			"kind": "predict",
+			"question": {
+				"id": "guess",
+				"prompt": "University teachers were asked whether people learn better in their preferred learning style, and whether they had used learning styles themselves. What do you expect?",
+				"explanation": "58 per cent agreed with the statement, but only 33 per cent had given a learning styles questionnaire or used styles in the past year. Believing and doing were far apart.",
+				"level": "analysis",
+				"kind": "multiple_choice",
+				"choices": [
+					{
+						"id": "a",
+						"label": "More had acted on it than said they agreed with it"
+					},
+					{
+						"id": "b",
+						"label": "About as many had acted on it as agreed with it"
+					},
+					{
+						"id": "c",
+						"label": "Few agreed with the idea, and fewer had acted on it"
+					},
+					{
+						"id": "d",
+						"label": "Far more agreed with the idea than had acted on it"
+					}
+				],
+				"correctAnswer": "d"
+			},
+			"passages": [
+				{
+					"page": 2,
+					"quote": "We found that belief in the use of Learning Styles was high (58% of participants), but that actual use of Learning Styles was much lower (33"
+				}
+			]
+		},
+		{
+			"id": "test-it",
+			"kind": "passage",
+			"section": 1,
+			"question": {
+				"id": "test-it",
+				"prompt": "Which study would test the claim of learning styles theory as the introduction puts it?",
+				"explanation": "The claim is about an effect of matching on learning, so matching has to be varied and learning measured. Sorting people or asking what they like tests neither.",
+				"level": "comprehension",
+				"kind": "multiple_choice",
+				"choices": [
+					{
+						"id": "a",
+						"label": "Check that each learner gets the same style result again a month later"
+					},
+					{
+						"id": "b",
+						"label": "Teach some learners to fit their style and others not, then compare learning"
+					},
+					{
+						"id": "c",
+						"label": "Ask learners which method they like, then ask whether they felt they learned"
+					},
+					{
+						"id": "d",
+						"label": "Give learners a style questionnaire, then count how many fall in each type"
+					}
+				],
+				"correctAnswer": "b"
+			},
+			"passages": [
+				{
+					"page": 1,
+					"quote": "to teach individuals using methods which are matched to their ‘Learning Style’ will result in improved learning"
+				}
+			]
+		},
+		{
+			"id": "hidden-title",
+			"kind": "passage",
+			"section": 2,
+			"question": {
+				"id": "hidden-title",
+				"prompt": "The survey was called “Teaching Methods in Higher Education” and its invitation never mentioned learning styles. What was this meant to prevent?",
+				"explanation": "With a topic this disputed, a survey named after it might draw in one side and put off those who already knew the evidence. The answers would then describe a lopsided group.",
+				"level": "comprehension",
+				"kind": "multiple_choice",
+				"choices": [
+					{
+						"id": "a",
+						"label": "Teachers who had never heard of styles giving up early"
+					},
+					{
+						"id": "b",
+						"label": "Strong views on the topic shaping who chose to take part"
+					},
+					{
+						"id": "c",
+						"label": "Teachers reading up on the evidence before they answered"
+					},
+					{
+						"id": "d",
+						"label": "Universities refusing to pass the invitation to their staff"
+					}
+				],
+				"correctAnswer": "b"
+			},
+			"passages": [
+				{
+					"page": 2,
+					"quote": "were aimed at avoiding biasing and/or polarizing the participant pool"
+				}
+			]
+		},
+		{
+			"id": "mixed-in",
+			"kind": "passage",
+			"section": 2,
+			"question": {
+				"id": "mixed-in",
+				"prompt": "Among statements about the harms of learning styles, the authors placed some reasons to go on using them. Why?",
+				"explanation": "If every statement leans the same way, someone who simply agrees looks like someone who is convinced. Statements that lean the other way break the habit.",
+				"level": "comprehension",
+				"kind": "multiple_choice",
+				"choices": [
+					{
+						"id": "a",
+						"label": "To let supporters of the idea feel welcome enough to finish"
+					},
+					{
+						"id": "b",
+						"label": "To make the survey long enough to ask about each idea twice"
+					},
+					{
+						"id": "c",
+						"label": "To stop people agreeing with line after line without weighing each"
+					},
+					{
+						"id": "d",
+						"label": "To find out which of the harms people had not understood"
+					}
+				],
+				"correctAnswer": "c"
+			},
+			"passages": [
+				{
+					"page": 3,
+					"quote": "These questions were interspersed so as to avoid ‘acquiescence bias’"
+				}
+			]
+		},
+		{
+			"id": "flaw",
+			"kind": "passage",
+			"section": 3,
+			"question": {
+				"id": "flaw",
+				"prompt": "Which new example shows the kind of objection that participants agreed with most strongly?",
+				"explanation": "The strongest agreement was with the flaw in the idea itself: some things cannot be put into one style. Pigeonholing, profit and wasted effort are harms of using it, and were rated less compelling.",
+				"level": "comprehension",
+				"kind": "multiple_choice",
+				"choices": [
+					{
+						"id": "a",
+						"label": "A pupil called a visual learner gives up on learning an instrument"
+					},
+					{
+						"id": "b",
+						"label": "A teacher spends hours making three versions of the same lesson"
+					},
+					{
+						"id": "c",
+						"label": "A school pays a firm a large fee for a questionnaire about styles"
+					},
+					{
+						"id": "d",
+						"label": "A bird's song cannot be taught by pictures, whatever a pupil's style"
+					}
+				],
+				"correctAnswer": "d"
+			},
+			"passages": [
+				{
+					"page": 5,
+					"quote": "participants showed stronger agreement with the statement “The theory of Learning Styles is conceptually flawed”"
+				},
+				{
+					"page": 5,
+					"quote": "In addition, some information cannot be presented in a single style"
+				}
+			]
+		},
+		{
+			"id": "politeness",
+			"kind": "passage",
+			"section": 4,
+			"question": {
+				"id": "politeness",
+				"prompt": "After reading about the evidence, far fewer said they would use learning styles. What reason do the authors give for reading this with care?",
+				"explanation": "Everyone had just been told that the idea lacks support, and saying one will carry on is then awkward. The shift itself was statistically significant, so chance is not the worry.",
+				"level": "comprehension",
+				"kind": "multiple_choice",
+				"choices": [
+					{
+						"id": "a",
+						"label": "The later question went to a different set of people"
+					},
+					{
+						"id": "b",
+						"label": "Some may have answered as they thought the researchers hoped"
+					},
+					{
+						"id": "c",
+						"label": "A shift of this size could easily have come about by chance"
+					},
+					{
+						"id": "d",
+						"label": "Only those who already doubted the idea were shown the evidence"
+					}
+				],
+				"correctAnswer": "b"
+			},
+			"passages": [
+				{
+					"page": 7,
+					"quote": "some participants may succumb to some form of social desirability bias, wherein participants respond in the way that they perceive the researchers desire or expect"
+				}
+			]
+		},
+		{
+			"id": "variety",
+			"kind": "passage",
+			"section": 4,
+			"question": {
+				"id": "variety",
+				"prompt": "Many wrote that they would still use a range of teaching methods. Why do the authors see a mix-up in offering this as a defence of learning styles?",
+				"explanation": "Variety, preferences and reflection can all make sense without the claim that matching a diagnosed style helps. Giving up that claim does not mean teaching everyone in one way.",
+				"level": "comprehension",
+				"kind": "multiple_choice",
+				"choices": [
+					{
+						"id": "a",
+						"label": "Teaching in varied ways does not require sorting anyone into a style"
+					},
+					{
+						"id": "b",
+						"label": "Teaching in varied ways is possible only once styles are diagnosed"
+					},
+					{
+						"id": "c",
+						"label": "Teaching in varied ways is matching to styles under another name"
+					},
+					{
+						"id": "d",
+						"label": "Teaching in varied ways has been shown to hold most students back"
+					}
+				],
+				"correctAnswer": "a"
+			},
+			"passages": [
+				{
+					"page": 7,
+					"quote": "there was no suggestion in the survey that to not use Learning Styles was to advocate for all students to be taught the same way"
+				}
+			]
+		},
+		{
+			"id": "argument",
+			"kind": "argument",
+			"question": {
+				"id": "argument",
+				"prompt": "Put the argument of the paper in order.",
+				"explanation": "The distinction between belief and use shapes the survey. The finding that some would carry on is what turns the authors away from debunking and towards promoting other methods.",
+				"level": "analysis",
+				"kind": "ordering",
+				"items": [
+					"Fewer used styles than believed in them, but some would go on despite the evidence",
+					"So attacking the myth may not stop those people, and could even harden some",
+					"Learning styles lack evidence, yet many teachers say they believe in them",
+					"So effort may be better spent on promoting methods that are shown to work",
+					"Believing is not the same as doing, so both have to be asked about"
+				],
+				"correctAnswers": [
+					"Learning styles lack evidence, yet many teachers say they believe in them",
+					"Believing is not the same as doing, so both have to be asked about",
+					"Fewer used styles than believed in them, but some would go on despite the evidence",
+					"So attacking the myth may not stop those people, and could even harden some",
+					"So effort may be better spent on promoting methods that are shown to work"
+				]
+			},
+			"passages": [
+				{
+					"page": 2,
+					"quote": "We then attempted to go beyond the controversy and ask whether academics actually use Learning Styles"
+				},
+				{
+					"page": 8,
+					"quote": "However, approximately one-third of academics stated that they would continue to use Learning Styles despite being presented with all the evidence."
+				},
+				{
+					"page": 8,
+					"quote": "Thus it may be better still to focus on the promotion of techniques that are demonstrably effective."
+				}
+			]
+		},
+		{
+			"id": "evidence",
+			"kind": "claims",
+			"question": {
+				"id": "evidence",
+				"prompt": "Match each claim with the evidence the paper gives for it.",
+				"explanation": "That belief may be declining rests on a comparison between surveys, which the authors treat with caution. The others rest on how answers within this survey fit together.",
+				"level": "comprehension",
+				"kind": "matching",
+				"itemLabel": "Claim",
+				"choiceLabel": "Evidence",
+				"uniqueMatches": true,
+				"items": [
+					"Belief in learning styles may be declining",
+					"Those who would carry on were mostly doing so already",
+					"People use the methods they think work",
+					"Actual use may be low"
+				],
+				"choices": [
+					{
+						"id": "a",
+						"label": "How much each method was used tracked how useful it was rated"
+					},
+					{
+						"id": "b",
+						"label": "Agreement here was lower than in earlier surveys of other groups"
+					},
+					{
+						"id": "c",
+						"label": "Nearly all of them had said they try to fit teaching to styles"
+					},
+					{
+						"id": "d",
+						"label": "About a third had given a style questionnaire to students"
+					}
+				],
+				"correctMatches": [
+					"b",
+					"c",
+					"a",
+					"d"
+				],
+				"correctAnswer": "Belief in learning styles may be declining:b; Those who would carry on were mostly doing so already:c; People use the methods they think work:a; Actual use may be low:d"
+			},
+			"passages": [
+				{
+					"page": 7,
+					"quote": "the actual numbers observed are the lowest of any similar study."
+				},
+				{
+					"page": 8,
+					"quote": "participants stated use of different teaching methods mapped directly on to their perceived usefulness"
+				},
+				{
+					"page": 6,
+					"quote": "almost all (94.4%) of those who said they would still use Learning Styles at the end of the survey had originally agreed"
+				},
+				{
+					"page": 3,
+					"quote": "33.1% of participants had given their students any sort of Learning Styles Questionnaire"
+				}
+			]
+		},
+		{
+			"id": "limits",
+			"kind": "limits",
+			"question": {
+				"id": "limits",
+				"prompt": "Which of these does the survey show, and which would it take another study to know?",
+				"explanation": "The sample was a convenience sample of 114, so it may not stand for all. A stated plan is not observed practice, and earlier surveys asked other people in other countries.",
+				"level": "analysis",
+				"kind": "classification",
+				"itemLabel": "Statement",
+				"choiceLabel": "What it is",
+				"items": [
+					"UK academics as a whole would answer in these proportions",
+					"Among those who answered, more believed in styles than used them",
+					"Belief among any one group of teachers has fallen over the years",
+					"Some who read of the evidence still said they meant to use styles",
+					"After reading of the evidence, fewer said they would use styles",
+					"What these teachers did in class changed after the survey"
+				],
+				"choices": [
+					{
+						"id": "a",
+						"label": "This survey shows it"
+					},
+					{
+						"id": "b",
+						"label": "It would take another study"
+					}
+				],
+				"correctMatches": [
+					"b",
+					"a",
+					"b",
+					"a",
+					"a",
+					"b"
+				],
+				"correctAnswer": "UK academics as a whole would answer in these proportions:b; Among those who answered, more believed in styles than used them:a; Belief among any one group of teachers has fallen over the years:b; Some who read of the evidence still said they meant to use styles:a; After reading of the evidence, fewer said they would use styles:a; What these teachers did in class changed after the survey:b"
+			},
+			"passages": [
+				{
+					"page": 2,
+					"quote": "Although this inevitably results in a convenience sample"
+				},
+				{
+					"page": 7,
+					"quote": "A follow-up, longitudinal study across different populations/contexts would be informative to address whether belief in the use of Learning Styles is truly declining"
+				}
+			]
+		}
+	]
+}

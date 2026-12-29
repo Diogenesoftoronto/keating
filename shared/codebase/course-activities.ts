@@ -58,11 +58,15 @@ export function giveaway(name: string, text: string): number {
 
 /** Calls that say little about where a program goes: logging, plain getters, raising an error. */
 const DULL = /^(?:log|debug|info|warn|warning|error|trace|print|println|printf|echo|noop|assert\w*|get|set|has|format|toString|String|len|min|max)$|(?:Error|Exception|Warning)$/;
+/** Those of them that some programs are all about. */
+const PLAIN = /^(?:get|set|has|format)$/;
 
 function lineSpan({ symbol }: Site): number { return symbol.endLine - symbol.line + 1; }
 
 /** Where a call leads: the function itself, or the constructor of the class it makes. */
 const entered = (maker: Maker, call: Call) => maker.code.entered(call.target);
+
+const DOES: Readonly<Record<Call["how"], string>> = { calls: "calls", creates: "makes a", renders: "draws" };
 
 /** The lines of a function to show around one of its calls. */
 function around(site: Site, line: number): [number, number] {
@@ -80,47 +84,76 @@ interface Chain {
 
 const hopKey = (maker: Maker, site: Site, call: Call) => `${keyOf(maker, site)}\0${call.name}`;
 
-/** The most telling chain of calls from a function: long, crossing files, through functions that do something. `barred` hops are gone around. */
-export function longestChain(maker: Maker, start: Site, most = 5, barred: ReadonlySet<string> = new Set()): Chain | null {
+/** What stands beside the way a program goes: failures, settings, help. */
+const BESIDE = /(?:^|_)(?:error|exception|fail|panic|abort|crash|warn|deprecat|debug|log|usage|help|version|opt|option|arg|argument|param|config|setting|preference|flag|env|environ|default)/;
+/** What has to be ready before the work begins. */
+const GROUNDWORK = /^_*(?:new|init|setup|set_up|create|make|build|register|load|prepare|configure|install|ensure|add|get|constructor|validate|check)(?:_|$)/;
+/** Files that hold what the others share. The way a program goes seldom leads there to stay. */
+const HELPERS = /(?:^|[/_.-])(?:utils?|helpers?|common|shared|misc|support)(?=[/_.-]|$)/i;
+const spread = (name: string) => name.replace(/([a-z\d])([A-Z])/g, "$1_$2").replace(/([A-Z]+)([A-Z][a-z])/g, "$1_$2").toLowerCase();
+
+/** From 0 to 1: whether a function sounds like the work itself, by its name. */
+export const bearing = (name: string): number => { const words = spread(name); return BESIDE.test(words) ? 0.5 : GROUNDWORK.test(words) ? 0.75 : 1; };
+
+/** From 0 to 1: how much a function has to show of what a program does. A helper that everything uses says little about the way through. */
+function substance(maker: Maker, site: Site): number {
   const { code: reader } = maker;
-  const worth = (from: Site, to: Site) => {
-    if (DULL.test(to.symbol.name)) return 0.05;
-    const size = lineSpan(to);
-    return (size <= 2 ? 0.3 : size <= 80 ? 1 : 0.8) + (to.file === from.file ? 0 : 0.6) + (to.symbol.doc ? 0.2 : 0) + Math.min(0.5, reader.calls(to).length / 10);
-  };
+  if ((DULL.test(site.symbol.name) && !(PLAIN.test(site.symbol.name) && lineSpan(site) > 6)) || DULL.test(site.symbol.parent ?? "")) return 0;
+  const demand = reader.demand(site);
+  return Math.min(1, Math.log2(1 + reader.work(site) / 8) / 6) * (demand <= 2 ? 1 : demand <= 4 ? 0.8 : 0.5) * bearing(site.symbol.name) * (HELPERS.test(pathOf(maker, site.file)) ? 0.75 : 1);
+}
+
+/** Least substance of a step: below it a chain has arrived at the helpers. The second is for code that is small all over. */
+const LEAST = [0.3, 0.1];
+/** What each further step of a chain counts for: three that matter teach more than five that do not. */
+const STEP = [1, 0.9, 0.75, 0.6, 0.45];
+
+/** The most telling chain of calls from a function: through the functions that do the work, and across files. `barred` hops are gone around. */
+export function longestChain(maker: Maker, start: Site, steps = 5, barred: ReadonlySet<string> = new Set()): Chain | null {
+  const { code: reader } = maker;
+  const { files } = reader;
   let best: Chain | null = null;
-  const walk = (site: Site, hops: Chain["hops"], total: number) => {
+  const walk = (site: Site, hops: Chain["hops"], total: number, least: number) => {
     if (hops.length >= 2 && total > (best?.worth ?? 0)) best = { hops: [...hops], end: site, worth: total };
-    if (hops.length >= most) return;
+    if (hops.length >= steps) return;
     const seen = new Set<string>();
+    const way = [...hops.map((hop) => hop.site), site];
     const next = reader.calls(site).flatMap((call) => {
       const target = entered(maker, call);
-      if (!target || seen.has(keyOf(maker, target)) || same(target, site) || call.name === site.symbol.name || hops.some((hop) => same(hop.site, target)) || (barred.size > 0 && barred.has(hopKey(maker, site, call)))) return [];
+      if (!target || seen.has(keyOf(maker, target)) || same(target, site) || call.name === site.symbol.name || (barred.size > 0 && barred.has(hopKey(maker, site, call)))) return [];
       seen.add(keyOf(maker, target));
+      // No detours: what an earlier function calls itself is one step from there.
+      if (hops.some((hop) => same(hop.site, target) || reader.calls(hop.site).some((other) => same(other.target, call.target)))) return [];
       // A function written inside one already on the screen would show its answer.
-      if ([...hops.map((hop) => hop.site), site].some((shown) => shown.file === target.file && shown.symbol.line <= target.symbol.endLine && target.symbol.line <= shown.symbol.endLine)) return [];
-      return [{ call, target, value: worth(site, target) }];
-    }).filter(({ value }) => value > 0.1).sort((a, b) => b.value - a.value || a.call.line - b.call.line).slice(0, 4);
-    for (const { call, target, value } of next) walk(target, [...hops, { site, call }], total + value);
+      if (way.some((shown) => shown.file === target.file && shown.symbol.line <= target.symbol.endLine && target.symbol.line <= shown.symbol.endLine)) return [];
+      const value = substance(maker, target);
+      if (value < least) return [];
+      const isNew = !way.some(({ file }) => file === target.file) && !HELPERS.test(files[target.file]!.path);
+      return [{ call, target, work: reader.work(target), value: value * (1 + (isNew ? 0.35 : 0) + (isNew && !way.some(({ file }) => files[file]!.module === files[target.file]!.module) ? 0.15 : 0) + (target.symbol.doc ? 0.1 : 0)) }];
+    });
+    // Of all that a function calls, the way goes on where most of the work is done.
+    const most = Math.max(...next.map(({ work }) => work));
+    const options = next.map((one) => ({ ...one, value: one.value * (0.4 + 0.6 * Math.sqrt(one.work / most)) })).sort((a, b) => b.value - a.value || a.call.line - b.call.line).slice(0, 4);
+    for (const { call, target, value } of options) walk(target, [...hops, { site, call }], total + value * (STEP[hops.length] ?? STEP.at(-1)!), least);
   };
-  walk(start, [], 0);
+  for (const least of LEAST) { walk(start, [], 0, least); if (best) break; }
   return best;
 }
 
 /** Three function names a learner could take for the next step, none of them visible in the code shown. */
-function otherNames(maker: Maker, site: Site, { name: right, target }: Call, shown: string, random: () => number): string[] {
+function otherNames(maker: Maker, site: Site, { name: right, target, how }: Call, shown: string, random: () => number): string[] {
   const { code: reader } = maker;
   const names = (sites: readonly Site[]) => sites.map(({ symbol }) => symbol.name);
-  const known = [...reader.taken(site.file).values()].filter((one): one is Site => one !== null);
+  const known = [...reader.taken(site.file).values()];
   const taken = known.filter((one) => isFunction(one.symbol));
   /** The likeliest mistakes first: what sits beside the right answer, then what this file could call. */
   const near = [
     reader.symbols(target.file).filter((symbol) => symbol.kind === target.symbol.kind && symbol.parent === target.symbol.parent).map((symbol) => symbol.name),
     [...names(taken), ...names(reader.functions(site.file).filter(({ symbol }) => !symbol.parent || symbol.parent === site.symbol.parent))],
     names(known.flatMap((one) => reader.functions(one.file).filter(({ symbol }) => !symbol.parent || symbol.parent === one.symbol.name))),
-    names([...new Set(known.map((one) => one.file))].flatMap((file) => [...reader.taken(file).values()].filter((one): one is Site => one !== null && isFunction(one.symbol)))),
+    names([...new Set(known.map((one) => one.file))].flatMap((file) => [...reader.taken(file).values()].filter((one) => isFunction(one.symbol)))),
   ];
-  const fits = (name: string) => name !== right && name !== site.symbol.name && name.length > 2 && !DULL.test(name) && !/^__\w+__$/.test(name) && /^#?[A-Za-z_$][\w$]*[!?]?$/.test(name) && !wordOf(name).test(shown);
+  const fits = (name: string) => name !== right && (how !== "renders" || /^[A-Z]/.test(name)) && name !== site.symbol.name && name.length > 2 && !DULL.test(name) && !/^__\w+__$/.test(name) && /^#?[A-Za-z_$][\w$]*[!?]?$/.test(name) && !wordOf(name).test(shown);
   return [...new Set(near.flatMap((tier) => shuffled([...new Set(tier)].filter(fits), random)))].slice(0, 3);
 }
 
@@ -133,10 +166,9 @@ function traceStep(maker: Maker, { site, call }: Chain["hops"][number], next: Si
   const others = shown && otherNames(maker, site, call, shown.text, random);
   if (!shown || !citation || !others || others.length < 2) return null;
   const choices = codeOptions(shuffled([call.name, ...others], random));
-  const made = next.symbol.parent === call.name || !isFunction(call.target.symbol);
   return {
     symbol: nameOf(site), line: call.line, choices, citation, code: { ...shown, text: hide(shown.text, call.name) }, answer: choices.find(({ label }) => label === code(call.name))!.id,
-    explanation: `${code(nameOf(site))} ${made ? "makes a" : "calls"} ${code(call.name)} on line ${call.line}. ${next.file === site.file ? "It is in the same file" : `It is in ${code(pathOf(maker, next.file))}`}.${saying(next)}`,
+    explanation: `${code(nameOf(site))} ${DOES[call.how]} ${code(call.name)} on line ${call.line}. ${next.file === site.file ? "It is in the same file" : `It is in ${code(pathOf(maker, next.file))}`}.${saying(next)}`,
   };
 }
 
@@ -289,9 +321,10 @@ function definedIn(maker: Maker, files: readonly number[], fits: (name: string) 
   const { code: reader } = maker;
   const known = new Set<string>();
   return files.flatMap((file) => reader.symbols(file).flatMap((symbol) => {
-    if (symbol.parent || symbol.kind === "constant" || symbol.kind === "variable" || symbol.kind === "module" || symbol.kind === "heading" || symbol.name.length < 4 || known.has(symbol.name) || !fits(symbol.name)) return [];
+    const site = { file, symbol };
+    if (symbol.parent || symbol.kind === "constant" || symbol.kind === "variable" || symbol.kind === "module" || symbol.kind === "heading" || symbol.name.length < 4 || known.has(symbol.name) || !fits(symbol.name) || reader.isNameless(site)) return [];
     known.add(symbol.name);
-    return [{ file, symbol }];
+    return [site];
   })).sort((a, b) => (b.symbol.uses ?? 0) - (a.symbol.uses ?? 0) || Number(b.symbol.exported) - Number(a.symbol.exported) || compareText(a.symbol.name, b.symbol.name)).slice(0, 3);
 }
 
@@ -518,6 +551,8 @@ export function matchFiles(maker: Maker, files: readonly number[]): QuestionActi
 
 /** Names every program has, which say nothing about where to look. */
 const OPENERS = /^(?:constructor|__init__|initialize|init|__construct|new|main)$/;
+/** Whether a function only makes an object of its class. */
+export const isMaker = ({ symbol }: Site) => symbol.parent !== undefined && (symbol.name === symbol.parent || (symbol.name !== "main" && OPENERS.test(symbol.name)));
 
 /** From what is wanted to where it is. */
 export function whereIs(maker: Maker, site: Site): QuestionActivity | null {
@@ -527,7 +562,7 @@ export function whereIs(maker: Maker, site: Site): QuestionActivity | null {
   const file = files[site.file]!;
   const base = baseName(file.path).replace(/\.\w+$/, "");
   const told = description(site);
-  if (OPENERS.test(name) || (!told && [name, parent].some((one) => giveaway(one, base) > 0.5 || giveaway(base, one) > 0.5))) return null;
+  if (OPENERS.test(name) || (!told && (!reader.isOnlyOne(site) || [name, parent].some((one) => giveaway(one, base) > 0.5 || giveaway(base, one) > 0.5)))) return null;
   const id = idOf("where", keyOf(maker, site));
   const random = chance(maker, id);
   const declares = (at: number) => reader.symbols(at).some((symbol) => symbol.name === name);
@@ -544,7 +579,7 @@ export function whereIs(maker: Maker, site: Site): QuestionActivity | null {
   const lead = hints(file) - Math.max(...picked.map((at) => hints(files[at]!)));
   return question(maker, id, { kind: "locate", difficulty: lead > 0 ? "easy" : lead === 0 ? "medium" : "hard", module: moduleOf(maker, site.file) }, {
     kind: "multiple_choice", level: "recall", choices, correctAnswer: choices.find(({ label }) => label === code(file.path))!.id,
-    prompt: told ? `You need the code behind this comment: ${quoted(told)} Which file do you open?` : `You want to change ${isFunction(site.symbol) ? `how ${code(nameOf(site))} works` : code(nameOf(site))}. Which file do you open?`,
+    prompt: told ? `You need the code behind this comment: ${quoted(told)} Which file do you open?` : !parent && reader.isShownOff(name) ? `The README shows how to use ${code(name)}. Which file do you open to see how it works?` : `You want to change ${isFunction(site.symbol) ? `how ${code(nameOf(site))} works` : code(nameOf(site))}. Which file do you open?`,
     explanation: `${code(nameOf(site))} is defined in ${code(file.path)}, on line ${site.symbol.line}.`,
   }, [reader.citeSite(site)]);
 }
@@ -631,7 +666,7 @@ export function reading(maker: Maker, site: Site): ReadActivity | null {
   const calls = new Set(reader.calls(site).map(({ name }) => name).filter((name) => !DULL.test(name)));
   const ends = reader.exits(site).length;
   return {
-    id: idOf("read", keyOf(maker, site)), kind: "read", stopId: null, title: `${code(nameOf(site))} in ${code(baseName(pathOf(maker, site.file)))}`, symbols: [site.symbol.name], citation,
+    id: idOf("read", keyOf(maker, site)), kind: "read", stopId: null, title: reader.isNameless(site) ? `What ${code(baseName(pathOf(maker, site.file)))} exports` : `${code(nameOf(site))} in ${code(baseName(pathOf(maker, site.file)))}`, symbols: [site.symbol.name], citation,
     why: `${users > 1 ? `${NUMBERS[users] ?? users} other files rely on ${code(nameOf(site))}. ` : ""}As you read, look for ${calls.size ? `what it hands to ${listed([...calls].slice(0, 3).map(code))}` : "what goes in and what comes back"}.${ends ? " Then find where it gives up with an error, and why." : ""}`,
   };
 }
@@ -654,6 +689,51 @@ export function readingOfReadme(maker: Maker): ReadActivity | null {
   const from = Math.max(1, end - 39);
   const citation = reader.cite(file, from, end);
   return citation && { id: idOf("read", readme.path), kind: "read", stopId: null, title: `${repo.name} in its own words`, why: "This is how the project introduces itself. Look for what it does, and for whom.", symbols: [], citation };
+}
+
+/** Lines that set the project up, which show nothing of what it does. */
+const SETTING_UP = /^\s*(?:[$>#]\s*)?(?:sudo\s+)?(?:npm|npx|yarn|pnpm|bun|deno|pip3?|python3? -m pip|uv|pipx|conda|brew|port|apt(?:-get)?|dnf|yum|pacman|apk|choco|scoop|winget|gem|bundle|cargo|go|composer|dotnet|docker|podman|helm|git|curl|wget|make|cmake|mvn|gradle|nix\S*|mise|asdf|snap|flatpak|cd|mkdir|export|eval|source)\b/m;
+
+/** The same in the words of a build file. */
+const DEPENDENCY = /\bdependenc(?:y|ies)\b|^\s*(?:\w*[iI]mplementation|api|compile)\s*[("']|\[[\w-]*dependencies\]/m;
+
+/** The README's first example of the project at work: a program that calls it, or a command line that runs it. */
+export function readingOfExample(maker: Maker): ReadActivity | null {
+  const { code: reader } = maker;
+  const { readme, repo, entryPoints } = reader.index;
+  const file = readme ? reader.file(readme.path) : undefined;
+  const lines = file === undefined ? null : reader.lines(file);
+  if (file === undefined || !lines) return null;
+  const names = new Set([repo.name, repo.name.replace(/\.\w+$/, ""), ...entryPoints.filter(({ kind }) => kind === "bin" || kind === "exports").map(({ name }) => name)].filter((name) => name.length > 1).map((name) => name.split("/").pop()!.toLowerCase()));
+  const says = (text: string) => (text.toLowerCase().match(/[a-z_][\w-]*/g) ?? []).some((word) => names.has(word));
+  let heading = "";
+  let open = -1;
+  let fence = "";
+  for (let at = 0; at < lines.length; at += 1) {
+    const mark = /^\s{0,3}(```+|~~~+)\s*([\w+-]*)/.exec(lines[at]!);
+    if (open < 0) {
+      if (/^\s{0,3}#{1,6}\s/.test(lines[at]!)) heading = lines[at]!;
+      if (mark) { open = at; fence = mark[1]!; }
+      continue;
+    }
+    if (!mark || !mark[1]!.startsWith(fence) || mark[2]) continue;
+    const block = lines.slice(open + 1, at);
+    const text = block.join("\n");
+    const isShell = /^(?:sh|bash|shell|zsh|console|fish|text|powershell|cmd|)$/i.test(/^\s*(?:`+|~+)\s*([\w+-]*)/.exec(lines[open]!)![1]!);
+    // A command line is an example when it runs the project itself, a program when it mentions it.
+    const isUse = isShell ? block.some((line) => { const [first = ""] = /[\w./-]+/.exec(line.replace(/^\s*[$>%]\s*/, "").replace(/^.*\|\s*/, "")) ?? []; return names.has(first.toLowerCase()); }) : says(text);
+    if (isUse && text.trim().length >= 20 && block.length <= 36 && !(isShell ? SETTING_UP : DEPENDENCY).test(text) && !/install|set(?:ting)?[ -]?up|contribut|develop|upgrad|migrat|licen[cs]e/i.test(heading)) {
+      // With the sentence that introduces it.
+      let from = open;
+      while (from > 0 && open - from < 5 && !lines[from - 1]!.trim()) from -= 1;
+      while (from > 0 && open - from < 5 && lines[from - 1]!.trim() && !/^\s*(?:#|```|~~~|[-*]\s*$|<)/.test(lines[from - 1]!)) from -= 1;
+      while (!lines[from]!.trim()) from += 1;
+      const citation = reader.cite(file, from + 1, at + 1);
+      return citation && { id: idOf("read", readme!.path, "example"), kind: "read", stopId: null, title: `${code(repo.name)} in use`, why: "This example is the README's own. Before you look at any code, say what goes in and what comes out. The rest of the course is about what happens in between.", symbols: [], citation };
+    }
+    open = -1;
+  }
+  return null;
 }
 
 /** A test that puts a declaration to use, from its first line to its last. */
@@ -707,7 +787,7 @@ export function explainTest(maker: Maker, { site, file, from, to }: TestBlock): 
 export function testUses(maker: Maker, file: number): QuestionActivity | null {
   const { code: reader } = maker;
   const test = reader.files[file]!;
-  const used = [...reader.taken(file).values()].filter((site): site is Site => site !== null && reader.files[site.file]!.category === "source" && (isFunction(site.symbol) || site.symbol.kind === "class" || site.symbol.kind === "struct"));
+  const used = [...reader.taken(file).values()].filter((site) => reader.files[site.file]!.category === "source" && (isFunction(site.symbol) || site.symbol.kind === "class" || site.symbol.kind === "struct"));
   const right = [...new Map(used.map((site) => [site.symbol.name, site])).values()].filter(({ symbol }) => symbol.name.length > 2);
   if (!right.length) return null;
   const targets = new Set(right.map((site) => site.file));

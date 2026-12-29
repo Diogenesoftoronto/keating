@@ -1,0 +1,215 @@
+{
+  "key": "arxiv:1508.07909",
+  "field": "Machine learning",
+  "level": 2,
+  "summary": "A neural translation system works with a fixed list of words, but people keep using new ones: names, compounds and other built-up forms. A common repair was to look such words up in a dictionary. This paper asks whether the network can instead treat any word as a string of smaller pieces, and proposes a way to choose the pieces that is borrowed from data compression.",
+  "before": [
+    "That a neural network handles words as numbers and is given a fixed list of them",
+    "That a word can be cut into characters, or into parts such as stems and endings",
+    "What precision and recall measure"
+  ],
+  "after": [
+    "How byte pair encoding builds a list of pieces from a text, by hand if need be",
+    "How a word that was never seen can still be cut into pieces the system knows",
+    "What is traded when the pieces are made smaller",
+    "Why translation of rare words is scored apart from translation as a whole"
+  ],
+  "code": ["https://github.com/rsennrich/subword-nmt"],
+  "about": {
+    "who": "Rico Sennrich, Barry Haddow and Alexandra Birch of the School of Informatics at the University of Edinburgh, in work done in cooperation with a Samsung research institute in Poland.",
+    "why": "Neural translation had lately shown impressive results, yet its vocabulary was usually 30 000 to 50 000 words, while languages such as German build new words freely. Looking a missing word up, or copying it, assumes that one word turns into one word, which often fails."
+  },
+  "sections": {
+    "Introduction": "States the problem of rare words, what was done about it before, and what the authors set out to do.",
+    "Neural Machine Translation": "Summarises the network that the authors build on.",
+    "Subword Translation": "Asks which rare words could be translated part by part, reviews earlier work and sets out byte pair encoding.",
+    "Evaluation": "Describes the data and the scores, compares ways of cutting words and reports the translation results.",
+    "Analysis": "Looks at accuracy by how rare a word is, then reads examples by hand.",
+    "Conclusion": "Sums up and names work still to be done."
+  },
+  "terms": [
+    { "term": "out-of-vocabulary", "meaning": "Said of a word that is not in the list a system works with." },
+    { "term": "byte pair encoding", "meaning": "A compression method that keeps joining the most frequent neighbouring pair into one new symbol." },
+    { "term": "back-off", "meaning": "Falling back on a second method, such as a dictionary, when the main one has nothing to offer." },
+    { "term": "transliteration", "meaning": "Writing a word of one alphabet in the letters of another, as with a Russian name in English." },
+    { "term": "compounding", "meaning": "Building one word out of several, as German often does." },
+    { "term": "BLEU", "meaning": "A score of how much a machine translation shares, in runs of words, with a human one. Higher is better." },
+    { "term": "unigram F1", "meaning": "A score for single words that balances how many of the wanted words appear and how many of the produced words are right." },
+    { "term": "ensemble", "meaning": "Several trained models used together to produce one translation." }
+  ],
+  "figures": {
+    "Figure 1": "Follow the merges in order and note what each one builds. Then try them on a word that is not in the list.",
+    "Table 1": "For each way of cutting, compare how long the text becomes with how large the list of pieces is.",
+    "Table 2": "Read the score for all words beside the scores for rare and unseen words.",
+    "Table 3": "Compare with Table 2, remembering that Russian uses another alphabet.",
+    "Figure 2": "Words run from frequent on the left to rare on the right. Watch where the lines part.",
+    "Figure 3": "The same plot for Russian. Compare its right end with that of Figure 2.",
+    "Table 4": "Find where each system cuts the words, and whether the cuts fall between meaningful parts.",
+    "Table 5": "Follow a name piece by piece from one alphabet to the other."
+  },
+  "questions": [
+    {
+      "id": "guess",
+      "kind": "predict",
+      "ask": "Beside pieces learnt from data, the authors try cutting rare words into plain pairs of letters. How do you expect that crude cut to do?",
+      "options": [
+        "It also beats the word system with a dictionary",
+        "It fails, since pairs of letters carry no meaning",
+        "It only matches the word system that has no dictionary",
+        "It helps with names and does harm to all other words"
+      ],
+      "why": "The pairs of letters, with the most frequent words kept whole, also did better than the baseline with its dictionary, and even gave the best BLEU for German. The learnt pieces did better on some other scores.",
+      "quotes": [
+        "but all reported subword segmentations are viable choices and outperform the back-off dictionary baseline.",
+        "For English→German, we observe the best BLEU score of 25.3 with C2-50k"
+      ]
+    },
+    {
+      "id": "one-to-one",
+      "kind": "passage",
+      "ask": "A system fills each unknown word by looking up a single word for it. Which of these would it handle worst?",
+      "options": [
+        "A German compound that English writes as several words",
+        "A person’s name that both languages spell the same way",
+        "A rare noun with one exact partner in the other language",
+        "A common word that the network has seen many times over"
+      ],
+      "why": "The look-up assumes that one word stands for one word. Languages differ in how much they pack into a word, so for a compound that assumption breaks.",
+      "quotes": ["there is not always a 1-to-1 correspondence between source and target words because of variance in the degree of morphological synthesis between languages"]
+    },
+    {
+      "id": "cost-of-small",
+      "kind": "passage",
+      "ask": "Very small pieces need only a short list. Why are they still a cost to the network?",
+      "options": [
+        "Sentences grow longer, so information has further to travel",
+        "The network can then learn no more than a few dozen symbols",
+        "Rare words can then no longer be spelled out in full",
+        "Single letters can never be matched between two different alphabets"
+      ],
+      "why": "The same text in smaller pieces is a longer row of symbols. That slows the work and makes the model carry what it has read over a greater distance.",
+      "quotes": ["an increase in text length reduces efficiency and increases the distances over which neural models need to pass information."]
+    },
+    {
+      "id": "first-merge",
+      "kind": "passage",
+      "ask": "A text holds “hot” six times, “hop” five times and “top” once. Which two symbols does byte pair encoding join first?",
+      "options": [
+        "h and o",
+        "o and t",
+        "o and p",
+        "t and the end-of-word mark"
+      ],
+      "why": "Pairs are counted over every occurrence of every word. h next to o occurs 6 plus 5 times, 11 in all, which beats every other pair. “top” holds no h.",
+      "quotes": ["We iteratively count all symbol pairs and replace each occurrence of the most frequent pair (‘A’, ‘B’) with a new symbol ‘AB’."]
+    },
+    {
+      "id": "unseen-word",
+      "kind": "passage",
+      "ask": "A new word uses only familiar letters, but none of the learnt merges applies to it. What happens to it?",
+      "options": [
+        "It goes through as single characters, still known",
+        "It is marked unknown and handed to the dictionary",
+        "It is copied into the translation without being read",
+        "New merges are learnt for it before it is translated"
+      ],
+      "why": "Splitting starts from characters and only then merges. If nothing merges, the characters remain, and they are in the list.",
+      "quotes": [
+        "At test time, we first split words into sequences of characters, then apply the learned operations to merge the characters into larger, known symbols.",
+        "This is applicable to any word, and allows for open-vocabulary networks with fixed symbol vocabularies."
+      ]
+    },
+    {
+      "id": "names",
+      "kind": "passage",
+      "ask": "The word-level baseline does oddly well on unseen words into German, and badly into Russian. Why?",
+      "options": [
+        "Many are names, copied where the alphabet is shared",
+        "German has far fewer unseen words than Russian does",
+        "The Russian dictionary was built from much less text",
+        "German compounds are easier than Russian word endings"
+      ],
+      "why": "Copying a name unchanged is right when both languages write it alike. Russian uses another alphabet, so the name has to be rewritten letter by letter.",
+      "quotes": [
+        "This is because a high proportion of OOVs are names, for which a copy from the source to the target text is a good strategy for English→German.",
+        "For English→Russian, unknown names can only rarely be copied, and usually require transliteration."
+      ]
+    },
+    {
+      "id": "sparse",
+      "kind": "passage",
+      "ask": "Two systems spell out unseen words in pairs of letters. One keeps 500 000 whole words and the other 50 000. Why does the second hold up better on words in between?",
+      "options": [
+        "Its pieces turn up in training far more often",
+        "Its network is smaller and trains for more rounds",
+        "It looks those words up in a dictionary instead",
+        "It was scored on fewer of those words than the first"
+      ],
+      "why": "A whole word at those ranks may occur only a few times in training, too few to learn from. The pairs of letters it is made of occur again and again.",
+      "quotes": ["We attribute this to the fact that subword units are less sparse than words."]
+    },
+    {
+      "id": "argument",
+      "kind": "argument",
+      "ask": "Put the argument of the paper in order.",
+      "steps": [
+        "A neural translator has a limited list of words, while languages keep making new ones",
+        "Many of the missing words could be translated from their parts",
+        "So a fixed list of pieces, learnt from text, might be enough to cover any word",
+        "Systems built on such pieces drop the dictionary and are compared with one that has it",
+        "Their gains on rare words show that the network can do without the dictionary"
+      ],
+      "why": "The gap comes first, then the reason to think parts could fill it, then the tool, the test and what the test allows one to say.",
+      "quotes": [
+        "The vocabulary of neural models is typically limited to 30 000–50 000 words, but translation is an open-vocabulary problem",
+        "the majority of tokens are potentially translatable from English through smaller units.",
+        "allows for open-vocabulary networks with fixed symbol vocabularies.",
+        "All subword systems operate without a back-off dictionary.",
+        "This is both simpler and more effective than using a back-off translation model."
+      ]
+    },
+    {
+      "id": "evidence",
+      "kind": "claims",
+      "ask": "Match each claim with the evidence the paper gives for it.",
+      "pairs": [
+        ["Many rare words can be translated part by part", "Of 100 rare German tokens, 56 were compounds and 21 were names"],
+        ["Pieces help most where they were meant to", "On rare words into German, the F1 score rose from 36.8% to 41.8%"],
+        ["Cutting the two sides differently causes errors", "A wrong letter in Russian was traced to mismatched cuts in training"],
+        ["Older ways of splitting words do not solve the problem", "They shrink the list only moderately and leave words unknown"],
+        ["A shorter word list can translate better", "Keeping 50 000 whole words beat keeping 500 000 on mid-rank words"]
+      ],
+      "why": "The claims run from why the method should work, through how well it did, to what goes wrong when the cuts are badly chosen.",
+      "quotes": [
+        "We find 56 compounds, 21 names, 6 loanwords with a common origin",
+        "especially for rare words (36.8%→41.8% for EN→DE; 26.5%→29.7% for EN→RU).",
+        "We trace this error back to translation pairs in the training data with inconsistent segmentations",
+        "We find that they only moderately reduce vocabulary size, and do not solve the unknown word problem",
+        "The performance of C2-50k remains more stable."
+      ]
+    },
+    {
+      "id": "limits",
+      "kind": "limits",
+      "ask": "Which of these does the paper show, and which does it leave open?",
+      "groups": {
+        "The paper shows it": [
+          "A network can translate unseen words with no dictionary to fall back on",
+          "Rare words came out better with pieces than with the baseline"
+        ],
+        "The paper leaves it open": [
+          "What size of list is best for a given pair of languages",
+          "Whether cutting with both languages in view could give better pieces",
+          "How to keep chance differences between training runs under control"
+        ]
+      },
+      "why": "Two language pairs were tested, with list sizes the authors call somewhat arbitrary. Models trained alike also differed from one another, which the authors name as a problem still to solve.",
+      "quotes": [
+        "In this work, our choice of vocabulary size is somewhat arbitrary",
+        "We also believe there is further potential in bilingually informed segmentation algorithms to create more alignable subword units",
+        "how to control for randomness deserves further attention in future research.",
+        "we show that neural machine translation systems are capable of open-vocabulary translation"
+      ]
+    }
+  ]
+}

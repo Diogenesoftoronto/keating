@@ -1,3 +1,5 @@
+import { parts, paint } from "./parts.js";
+
 export const RECESS_BOMBS = {
   eureka: { name: "Eureka", effect: "Clear the page of bullets, collect the sparks, and hit every active enemy." },
   sweep: { name: "Redaction sweep", effect: "Send a line up the page. It erases shots and hits each enemy it crosses." },
@@ -109,6 +111,11 @@ export function drawBombFields(G) {
       c.beginPath(); c.moveTo(0, field.y + 8); c.lineTo(G.W, field.y + 8); c.stroke();
     } else {
       const { x, y, radius, age } = field;
+      const atlas = parts(G);
+      if (atlas) {
+        c.globalAlpha = Math.min(1, (2.5 - age) * 4) * .75;
+        paint(c, atlas, "ink", x, y, radius * 1.65);
+      }
       const turn = G.calm ? 0 : age * 1.8;
       c.globalAlpha = Math.min(1, (2.5 - age) * 4) * 0.15;
       c.fillStyle = pal.deep;

@@ -1,5 +1,5 @@
 import {
-	createHistoryReader, createRepoSource, FORGES, galleryFolder, galleryRepo, isCommitName, isForge, isGalleryCatalogue, parseRepoRef, STORY_SCHEMA_VERSION, targetOf, validateCodebaseCourse, validateCodebaseIndex, validateCodebaseTour, validateQuestionBank,
+	createHistoryReader, createRepoSource, FORGES, galleryFolder, galleryRepo, isCommitName, isForge, isGalleryCatalogue, isStoryOf, parseRepoRef, targetOf, validateCodebaseCourse, validateCodebaseIndex, validateCodebaseStory, validateCodebaseTour, validateQuestionBank,
 	type ChangeWalkthrough, type CodebaseCourse, type CodebaseIndex, type CodebaseStory, type ForgeKind, type GalleryCatalogue, type GalleryEntry, type LocatedRepo, type RepoChangeRequest, type RepoCommit, type RepoRef,
 } from "../../../../shared/codebase/index.js";
 import { isSameRepository, linkedFile, linkName, repositoryKey } from "./address";
@@ -187,12 +187,12 @@ export interface StorySearch {
 const SPARED = 15;
 
 /** The story published with the gallery, when it tells of the commit on screen. */
-async function preparedStory({ repo }: SavedCodebase, options: OpenOptions): Promise<CodebaseStory | undefined> {
+async function preparedStory({ repo, documents }: SavedCodebase, options: OpenOptions): Promise<CodebaseStory | undefined> {
 	const target = targetOf(repo);
 	const entry = target && !repo.subpath ? (await loadCatalogue(options)).repositories.find((candidate) => isSameRepository(target, galleryRepo(candidate))) : undefined;
 	if (entry?.sha !== repo.sha) return undefined;
-	const story = await json(`${GALLERY}/${galleryFolder(entry)}/story.json`, options) as CodebaseStory;
-	return story.schemaVersion === STORY_SCHEMA_VERSION && story.repo.sha === repo.sha ? story : undefined;
+	const story = await json(`${GALLERY}/${galleryFolder(entry)}/story.json`, options);
+	return validateCodebaseStory(story) && isStoryOf(documents.index, story) ? story : undefined;
 }
 
 /** Who made this repository, why, and where it is going: as it was last put together for this commit, or prepared for the gallery, or read now from its forge. */
@@ -201,7 +201,7 @@ export async function openStory(codebase: SavedCodebase, options: StoryOptions =
 	const { read, signal } = options;
 	if (read !== "now") {
 		const kept = await loadStory(key).catch(() => undefined);
-		if (kept?.repo.sha === repo.sha) return { story: kept };
+		if (kept && isStoryOf(codebase.documents.index, kept)) return { story: kept };
 		const prepared = await preparedStory(codebase, options).catch(() => undefined);
 		signal?.throwIfAborted();
 		if (prepared) {

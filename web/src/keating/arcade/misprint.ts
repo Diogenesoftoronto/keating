@@ -70,6 +70,7 @@ export type MisprintSheet = { type: "edition"; lines: number; late: boolean } | 
 export type MisprintEvent =
   | { type: "start" }
   | { type: "sheet"; sheet: MisprintSheet }
+  | { type: "feed" }
   | { type: "print"; key: number }
   | { type: "strike"; key: number; combo: number; points: number }
   | { type: "stet"; key: number; ink: number }
@@ -274,7 +275,8 @@ function lineCheck(line: PrintedLine, ok: boolean): GameCheck {
 
 /** Moves the paper up a line: the oldest leaves when the paper is full or nothing is left to print, and the next one is printed. */
 function feed(state: MisprintState): MisprintState {
-  const events: MisprintEvent[] = [];
+  // Removing an already marked line may be the only change. The board redraws on events.
+  const events: MisprintEvent[] = [{ type: "feed" }];
   let next: MisprintState = { ...state, paper: state.paper.map(line => ({ ...line, age: line.age + 1 })), events };
   if (next.paper.length && (next.paper.length >= MISPRINT_PAPER || !next.left)) next = roll(next, events);
   if (next.phase === "done") return next;

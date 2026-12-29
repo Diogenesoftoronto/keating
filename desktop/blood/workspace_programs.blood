@@ -286,10 +286,10 @@ priv fn look_after(order: ProgramOrder, programs: std.sync.Mutex<Programs>, news
     let started = try std.sys.spawn_io(order.command, options)
     let .Ok(child) = move started else {
         programs.with { all => all.forget(order.id) }
-        tell(news, .Answered { id: order.request.clone(), text: answer_error(order.request, "The program could not be started.") })
+        tell(news, .Answered { side: .Desktop, text: answer_error(order.request, "The program could not be started.") })
         return
     }
-    if order.kept { tell(news, .Answered { id: order.request.clone(), text: answer_ok(order.request, "{\"processId\":\"${order.id}\"}") }) }
+    if order.kept { tell(news, .Answered { side: .Desktop, text: answer_ok(order.request, "{\"processId\":\"${order.id}\"}") }) }
     if order.close_input { child.close_stdin() }
     let deadline = std.sys.Clock.now() + order.timeout_ms * 1_000_000
     let killed = false
@@ -314,7 +314,7 @@ priv fn look_after(order: ProgramOrder, programs: std.sync.Mutex<Programs>, news
     let now = std.sys.Clock.now()
     let (report, waiting) = programs.with { all => all.end(order.id, exit ?? .Unknown, now, order.kept) }
     if !order.kept { waiting.push(order.request.clone()) }
-    for request in waiting { tell(news, .Answered { id: request.clone(), text: answer_ok(request, report) }) }
+    for request in waiting { tell(news, .Answered { side: .Desktop, text: answer_ok(request, report) }) }
 }
 
 /// Writes down how a program ended. The results are its last report and the requests that waited for it.

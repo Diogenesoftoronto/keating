@@ -27,6 +27,8 @@ Every surface hangs from the columns in `src/tui/page.ts`: a turn's glyph two ce
 | 9 to 11 | the blank row under the header as well |
 | fewer than 9 | the header |
 
+A conversation longer than the page goes along with an answer only while its end is in view. Whoever has gone back to read stays where they are, whatever arrives below and however the window changes; a mark above the composer says that there is more, and when it is new. A click on it, or anything the learner sends or asks for, leads back to the end. Where text does not fit, a thumb as long as the part in view lies in the margin and can be dragged.
+
 One surface fills the page at a time: the tour on a first run, the home screen until a conversation begins, then the transcript. The composer and the status line keep their place under the last two. The side panel (`Ctrl+B`) stands beside the page on terminals of at least 88 columns by 22 rows, and its edge can be dragged.
 
 ## Home
@@ -87,6 +89,7 @@ Settings stay up while their values change. Review walks through the due cards o
 | Enter | Sends the question, or finishes an answer; on the home screen opens the selected row |
 | `Ctrl+J` | Starts a new line in the composer or in an answer. So do Shift+Enter and Alt+Enter, where the terminal reports them |
 | Home, End | The ends of the line; with Ctrl, the ends of the text |
+| PgUp, PgDn | Go back and forth in the conversation without leaving the composer; in a dialog, in the text above its choices |
 | Tab, Shift+Tab | Tab moves on to the transcript and the side panel; in a dialog both move between its parts |
 | Tab while typing | Finishes a `/command`, or browses project files for an `@reference` |
 | Esc | Closes a dialog, or leaves the side panel |

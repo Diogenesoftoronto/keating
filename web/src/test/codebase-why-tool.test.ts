@@ -64,15 +64,15 @@ describe("why some lines are there", () => {
 		const silent = [commit(3, "Start the server from one place"), commit(2, "Take the port from the settings (#7)"), commit(1, "Add a server")];
 		const { ask } = tutor(silent, { discussion: async () => ({ pull: null, issues: [] }) });
 		const answer = await ask({ path: FILE, start_line: 6, end_line: 12 });
-		expect(answer).toContain("<title>Start the server from one place</title>\n<note>Nobody wrote more than a title.</note>");
-		expect(answer).toContain("<note>The commit has only a title. Ask again with commit 0000000 for what pull request #7 says.</note>");
+		expect(answer).toContain("<title>Start the server from one place</title>\n<note>The commit says no more than that. No pull request or issue is linked to it.</note>");
+		expect(answer).toContain("<note>The commit says no more than that. Ask again with commit 0000000 for what pull request #7 says.</note>");
 	});
 
 	test("words in which no reason was recognised are handed over whole, to be judged", async () => {
 		const words = "Going to the disk for every page is very heavy.\n\nIt prefers to be asked once.";
 		const { ask } = tutor([commit(2, `Keep the pages\n\n${words}\n\nSigned-off-by: Mira Olsen <mira@example.org>`), commit(1)], { discussion: async () => ({ pull: null, issues: [] }), text: async (_, sha) => versions[sha === id(2) ? 2 : 0]! });
 		const answer = await ask({ path: FILE, start_line: 10, end_line: 12 });
-		expect(answer).toContain(`<quote says="The commit message says">${words}</quote>\n<note>Nothing in these words was recognised as a reason. Judge whether they give one.</note>`);
+		expect(answer).toContain(`<quote says="The commit message says">${words}</quote>\n<note>Nothing in these words was recognised as a reason. Judge whether they give one. No pull request or issue is linked to it.</note>`);
 		expect(answer).not.toContain("example.org");
 	});
 
@@ -131,7 +131,7 @@ test("on Radicle it speaks of patches, names them by the start of their ids, and
 	const answer = await ask({ path: FILE, commit: id(2) });
 	expect(answer).toContain('<quote says="The patch says"');
 	expect(answer).toContain("It is linked to patch 2f43a4a, with 0 comments: https://radicle.network/patch\nIt is linked to issue 9c1d2e3, with 0 comments:");
-	expect(await ask({ path: FILE, commit: id(1) })).toEndWith("No patch or issue is linked to it.");
+	expect(await ask({ path: FILE, commit: id(1) })).toEndWith("Keating found no patch or issue for it.");
 	expect(answer).not.toMatch(/pull request|#7 says/);
 });
 
@@ -164,6 +164,16 @@ describe("a change under review", () => {
 		const answer = await ask({});
 		expect(answer.indexOf("The problem it answers")).toBeGreaterThan(0);
 		expect(answer.indexOf("The pull request says")).toBeGreaterThan(answer.indexOf("The problem it answers"));
+		expect(answer).toMatch(/It is linked to issue #12, with \d+ comments: https:\/\/github\.com\/acme\/serve\/issues\/12$/);
+	});
+
+	test("with only a title is called silent once everything was read, and not before", async () => {
+		const silent: RepoChange = { ...change, kind: "commit", number: null, title: "Wip", body: null, state: null, files: [], commits: [commit(3, "Wip")] };
+		const history = createHistory(REPO, reader([], { discussion: async () => ({ pull: null, issues: [] }), sessions: async () => [] }).reader);
+		const { ask } = tutor([], {}, { change: silent, history });
+		expect(await ask({})).toContain("<note>The commit says no more than that.</note>");
+		await history.readReview(silent);
+		expect(await ask({})).toContain("<note>Nobody wrote down why this was done.</note>");
 	});
 
 	test("still has its author's words where the forge cannot say what changed one file", async () => {

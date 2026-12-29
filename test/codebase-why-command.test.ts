@@ -1,12 +1,14 @@
 /** `keating codebase why`, in throwaway repositories with a made-up past. */
 import { afterAll, beforeAll, describe, expect, setDefaultTimeout, test } from "bun:test";
-import { appendFileSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { appendFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { checkpointPlaces, readSessions } from "../shared/codebase/index.js";
+import { codebaseCommand } from "../src/core/codebase.js";
 import { openRecords, openRepository } from "../src/core/codebase-git.js";
-import { codebaseWhyCommand, whyHere, type WhyAnswer } from "../src/core/codebase-why.js";
+import { codebaseWhyCommand, whyHere, type ChangeReason, type WhyAnswer } from "../src/core/codebase-why.js";
 import { git, GIT_ALONE, makeRepository, recordOnBranch, recordOnRef } from "./fixtures/codebase-repository.js";
+import { madeGitHub, type MadeHub } from "./fixtures/codebase/made-github.js";
 
 // Each answer starts git some dozen times, which takes long on a busy computer.
 setDefaultTimeout(60_000);
@@ -87,8 +89,8 @@ Retry failed jobs
   The commit message says:
     A job that failed once was lost without a word, because the worker stopped
     at the first error.
-  Pull request 14: https://github.com/acme/queue/pull/14
-  Issue 12: https://github.com/acme/queue/issues/12
+  Pull request #14: https://github.com/acme/queue/pull/14
+  Issue #12: https://github.com/acme/queue/issues/12
 
 Start a job queue
   ${day(0)}, Mira Olsen, 3 February 2025, line 10
@@ -102,7 +104,7 @@ Start a job queue
     expect(answer).toMatchObject({ path: "src/queue.js", lines: { startLine: 5, endLine: 5 }, declares: null, commit: ids[5], repository: "https://github.com/acme/queue", uncommitted: [], missingRecords: [] });
     expect(answer.changes).toHaveLength(1);
     expect(answer.changes[0]).toMatchObject({ commit: ids[3], author: "Ines Aalto", lines: [{ startLine: 5, endLine: 5 }], isFirst: false, hasReason: true, url: `https://github.com/acme/queue/commit/${ids[3]}` });
-    expect(answer.changes[0]!.said).toEqual([{ label: "What was asked for", kind: "session", source: "Asked of Codex", by: null, date: "2025-04-02T07:30:00.000Z", quotes: [`${URGENT} Write to [address removed] when it is done.`] }]);
+    expect(answer.changes[0]!.said).toEqual([{ label: "What was asked for", id: `session:${NEW_RECORD}-0`, kind: "session", source: "Asked of Codex", by: null, date: "2025-04-02T07:30:00.000Z", url: null, quotes: [`${URGENT} Write to [address removed] when it is done.`] }]);
   });
 
   test("lines nobody has committed yet are named, and the rest is told", async () => {
@@ -183,7 +185,7 @@ describe("why a file is there", () => {
   });
 
   test("a record that is elsewhere is named, with the command that would bring it here", async () => {
-    expect(await why(queue, "src/queue.js")).toEndWith(`1 change names a recorded session that is not on this computer. If the project\nshares its records, this brings the latest here:\n  git fetch origin refs/entire/checkpoints/QT/${LOST_RECORD}:refs/entire/checkpoints/QT/${LOST_RECORD}`);
+    expect(await why(queue, "src/queue.js")).toEndWith(`1 change names a recorded session that is not on this computer. If the project\nshares its records, this brings it here:\n  git fetch origin refs/entire/checkpoints/QT/${LOST_RECORD}:refs/entire/checkpoints/QT/${LOST_RECORD}`);
     mkdirSync(join(queue, ".entire"), { recursive: true });
     writeFileSync(join(queue, ".entire", "settings.json"), JSON.stringify({ strategy_options: { checkpoint_remote: { provider: "github", repo: "acme/queue-records" } } }));
     try {
@@ -240,6 +242,162 @@ Add line 1
     const file = await why(twice, "a.js");
     expect(file).toContain(`The same request also led to ${made[1]!.slice(0, 7)}.`);
     expect(file).toEndWith("It changed once since, for the same request.");
+  });
+});
+
+describe("why a change was made, above what it did", () => {
+  /** What `keating codebase diff` prints and writes, in a folder of its own. It has no network unless a test brings one. */
+  async function diff(args: readonly string[], fetch: ReturnType<typeof madeGitHub>["fetch"] = async (url) => { throw new Error(`The network was asked for ${url}.`); }) {
+    const cwd = mkdtempSync(join(home, "desk-"));
+    const run = async (...more: string[]) => {
+      const lines: string[] = [];
+      await codebaseCommand(cwd, ["diff", ...args, ...more], { say: (line) => { lines.push(line); }, progress: () => undefined, strong: (text) => text, width: 80, token: undefined, fetch });
+      return lines.join("\n");
+    };
+    const said = await run(`--out=${cwd}`);
+    return { said, page: existsSync(join(cwd, "changes.md")) ? readFileSync(join(cwd, "changes.md"), "utf8") : "", why: (JSON.parse(await run("--json")) as { why: ChangeReason | null }).why };
+  }
+
+  test("in a folder it tells the request, then the message, each with who said it and when", async () => {
+    const { said, page, why } = await diff([queue, ids[1]!]);
+    expect(said).toStartWith(`Commit ${day(1)}: Retry failed jobs (#14)
+
+Why it was made
+  What was asked for (Claude Code, 1 March 2025):
+    Retry a job three times before giving up. We lost four orders last night
+    because the database restarted while they were running.
+  The commit message says (Tomas Reyes, 1 March 2025):
+    A job that failed once was lost without a word, because the worker stopped
+    at the first error.
+  Pull request #14: https://github.com/acme/queue/pull/14
+  Issue #12: https://github.com/acme/queue/issues/12
+
+What it did
+  `);
+    expect(page).toStartWith(`# Commit ${day(1)}: Retry failed jobs (#14)
+
+## Why it was made
+
+What was asked for (Claude Code, 1 March 2025):
+
+> “${REQUEST}”
+
+The commit message says (Tomas Reyes, 1 March 2025):
+
+> “A job that failed once was lost without a word, because the worker stopped at the first error.”
+
+[Pull request #14](https://github.com/acme/queue/pull/14), [Issue #12](https://github.com/acme/queue/issues/12)
+
+## What it did
+
+`);
+    expect(why).toMatchObject({ title: "Retry failed jobs (#14)", commit: ids[1], hasReason: true, silence: null, guess: null, missingRecords: [] });
+    expect(why!.said.map(({ kind, by }) => [kind, by])).toEqual([["session", null], ["commit", "Tomas Reyes"]]);
+  });
+
+  test("a record that is elsewhere is named, with the command that would bring it here", async () => {
+    const { said } = await diff([queue, "main"]);
+    expect(said).toContain(`  It names a recorded session that is not on this computer. If the project\n  shares its records, this brings it here:\n    git fetch origin refs/entire/checkpoints/QT/${LOST_RECORD}:refs/entire/checkpoints/QT/${LOST_RECORD}\n\nWhat it did\n`);
+    expect(said).not.toContain("\u001b");
+  });
+
+  test("a merge is called by what it brought in, and the commits it brought in speak for it", async () => {
+    const merged = join(home, "merged");
+    const made = makeRepository(merged, [
+      { on: "2025-02-03T09:00:00Z", message: "Start a list", files: { "list.js": "export const list = [];\n" } },
+      { ref: "refs/heads/side", from: 0, by: "Ines Aalto", on: "2025-02-04T09:00:00Z", message: "Keep the list sorted\n\nNobody found a name in it, because the names stood in the order they came in.", files: { "sort.js": "export function sort(list) {\n  return [...list].sort();\n}\n" } },
+      { ref: "refs/heads/side", by: "Ines Aalto", on: "2025-02-05T09:00:00Z", message: "Fix a typo", files: { "sort.js": "export function sorted(list) {\n  return [...list].sort();\n}\n" } },
+      { on: "2025-02-06T09:00:00Z", message: "Merge pull request #3 from ines/sorted\n\nShow names in their order", merges: 2, files: { "sort.js": "export function sorted(list) {\n  return [...list].sort();\n}\n" } },
+      { on: "2025-02-07T09:00:00Z", message: "Merge pull request #4 from ines/names", files: { "list.js": "export const list = [\"a\"];\n" } },
+    ]);
+    const { said } = await diff([merged, made[3]!]);
+    expect(said).toStartWith(`Commit ${made[3]!.slice(0, 7)}: Show names in their order
+
+Why it was made
+  The commit message says (Ines Aalto, 4 February 2025, commit ${made[1]!.slice(0, 7)}):
+    Nobody found a name in it, because the names stood in the order they came
+    in.
+
+What it did
+`);
+    // Without a title in it, the message has nothing better than its first line.
+    expect((await diff([merged, "main"])).said).toStartWith(`Commit ${made[4]!.slice(0, 7)}: Merge pull request #4 from ines/names\n\nWhy it was made\n  The commit says no more than that.\n`);
+    // The first commit of all has nothing before it.
+    expect((await diff([merged, made[0]!])).said).toStartWith(`Commit ${made[0]!.slice(0, 7)}: Start a list\n\nWhy it was made\n  The commit says no more than that.\n`);
+  });
+
+  test("there is no one reason behind all that happened between two states, or behind what is not committed yet", async () => {
+    const between = await diff([queue, ids[0]!, "main"]);
+    expect(between.why).toBeNull();
+    for (const text of [between.said, between.page]) expect(text).not.toMatch(/Why it was made|What it did/);
+    const lines = join(queue, "src", "queue.js");
+    appendFileSync(lines, "export const queue = new Queue();\n");
+    try {
+      const { said, why } = await diff([queue]);
+      expect(said).toStartWith("What is not committed yet\n`");
+      expect(why).toBeNull();
+    } finally { writeFileSync(lines, counted); }
+  });
+
+  const OPEN: MadeHub = {
+    commits: [
+      { message: "Start a job queue", on: "2025-02-03T09:00:00Z", files: { "src/queue.js": start } },
+      { message: "Try a job again", on: "2025-03-01T11:00:00Z", by: "Tomas Reyes", files: { "src/queue.js": retried } },
+    ],
+    pulls: { 14: { title: "Retry failed jobs", body: "Jobs are tried three times now, so that a short outage does not lose any of them.\n\nFixes #12", from: 0, to: 1 } },
+  };
+  const lost = "We lost four orders last night. Every job that is running when the database restarts fails, and is never tried again.\nMail ines@example.org about it.";
+  const issue = { number: 12, title: "Orders vanish when the database restarts", body: lost, html_url: "https://github.com/acme/queue/issues/12", user: { login: "ines" }, state: "closed", created_at: "2025-02-26T08:00:00Z", closed_at: null, comments: 4 };
+  /** The made-up GitHub, with an issue on it. */
+  const withIssue = (hub: ReturnType<typeof madeGitHub>, body: object = issue): typeof hub.fetch => async (url, init) => url.endsWith("/issues/12") ? new Response(JSON.stringify(body)) : hub.fetch(url, init);
+
+  test("on a forge it tells the problem first, then what its author says", async () => {
+    const hub = madeGitHub("acme/queue", OPEN);
+    const { said, page, why } = await diff(["acme/queue", "14"], withIssue(hub));
+    expect(said).toStartWith(`Pull request #14: Retry failed jobs
+
+Why it was made
+  The problem it answers (ines, 26 February 2025):
+    We lost four orders last night. Every job that is running when the database
+    restarts fails, and is never tried again. Mail [address removed] about it.
+  The pull request says (mira, 1 March 2025):
+    Jobs are tried three times now, so that a short outage does not lose any of
+    them.
+  Pull request #14: https://github.com/acme/queue/pull/14
+  Issue #12: https://github.com/acme/queue/issues/12
+
+What it did
+`);
+    expect(why).toMatchObject({ title: "Retry failed jobs", commit: null, said: [{ id: "issue:12", url: issue.html_url }, { id: "pull:14" }] });
+    expect(page).toContain("\n## Why it was made\n\nThe problem it answers (ines, 26 February 2025):\n\n> “We lost four orders");
+    expect(said + page).not.toContain("example.org");
+  });
+
+  test("on a forge that answers no more it still tells what the change did, and claims nothing about why", async () => {
+    const tell = async (state: MadeHub) => {
+      const hub = madeGitHub("acme/queue", state);
+      const lines: string[] = [];
+      await codebaseCommand(mkdtempSync(join(home, "desk-")), ["diff", "acme/queue", hub.idOf(1)], { say: (line) => { lines.push(line); }, progress: () => undefined, strong: (text) => text, width: 80, token: undefined, fetch: hub.fetch });
+      return { said: lines.join("\n").split("\n").slice(0, 6), questions: hub.since().questions };
+    };
+    const { said, questions } = await tell(OPEN);
+    expect(said.slice(1, 4)).toEqual(["", "Why it was made", "  Nobody wrote down why this was done."]);
+    // Everything is answered but the last question, which is about the reason.
+    expect((await tell({ ...OPEN, left: questions - 1 })).said.slice(1, 4)).toEqual(["", "Why it was made", "  The commit says no more than that."]);
+  });
+
+  test("a stranger's words stay words, in the terminal and on the page", async () => {
+    const evil = "It broke because nobody looked at <img src=x onerror=alert(1)> or [here](javascript:alert(1)) *ever* again.";
+    const hub = madeGitHub("acme/queue", { ...OPEN, pulls: { 14: { ...OPEN.pulls![14]!, title: "Retry\u001b[31m failed\u202E <b>jobs</b>", body: `- ${evil}\n\nFixes #12` } } });
+    const { said, page } = await diff(["acme/queue", "14"], withIssue(hub, { ...issue, body: `1. ${evil}` }));
+    for (const text of [said, page]) {
+      expect(text).toContain("It broke because nobody looked at");
+      expect(text).not.toMatch(/[\u0000-\u0008\u000b-\u001f\u007f-\u009f\u202a-\u202e\u2066-\u2069]/);
+    }
+    const top = page.slice(0, page.indexOf("## What it did"));
+    expect(top.split("\n").filter((line) => /^(?:#|>|[-+*] |\d+[.)] )/.test(line)).every((line) => /^(?:# Pull request|## Why|> “)/.test(line))).toBe(true);
+    expect(top).not.toMatch(/(?<!\\)<|(?<!\\)\*ever/);
+    expect([...top.matchAll(/(?<!\\)\]\(([^)]*)/g)].map(([, url]) => url)).toEqual(["https://github.com/acme/queue/pull/14", "https://github.com/acme/queue/issues/12"]);
   });
 });
 

@@ -1,0 +1,205 @@
+{
+  "key": "doi:10.1371/journal.pcbi.1005268",
+  "field": "Neuroscience",
+  "level": 2,
+  "summary": "Neuroscientists gather ever more data about brains. Yet it is hard to tell whether an analysis of such data has found the truth, since nobody knows the right answer. Eric Jonas and Konrad Kording take a simulated microprocessor that ran early video games, whose workings are known, and study it with the methods used on brains.",
+  "before": [
+    "That a processor is built from transistors, which act as tiny switches",
+    "That neurons signal with brief pulses called spikes",
+    "What it means for two signals to be correlated"
+  ],
+  "after": [
+    "Why a machine that people built can test methods meant for brains",
+    "What would count as understanding such a machine",
+    "What removing parts, recording activity and looking for links can each tell",
+    "How far a test on a chip says anything about the brain"
+  ],
+  "about": {
+    "who": "Eric Jonas was in electrical engineering and computer science at the University of California, Berkeley. Konrad Kording worked in rehabilitation medicine and physiology at Northwestern University in Chicago.",
+    "why": "Brains were being mapped and recorded on a new scale, and many hoped that enough data and clever algorithms would show how they process information. The authors took a cue from Yuri Lazebnik’s 2002 essay, which asked whether a biologist could fix a radio."
+  },
+  "sections": {
+    "Introduction": "Presents the chip and its three games, compares it with a brain, and says what a good explanation of it would look like.",
+    "Results": "Applies one method after another, from the wiring diagram to recordings of every transistor.",
+    "Discussion": "Asks whether the outcome carries over to brains, and what would help.",
+    "Methods": "Says how the chip was photographed, simulated and analysed."
+  },
+  "terms": [
+    { "term": "ground truth", "meaning": "What is really the case, known independently, against which a method’s answer can be checked." },
+    { "term": "connectome", "meaning": "The full map of which parts connect to which." },
+    { "term": "lesion", "meaning": "Destroying or disabling a part to see what stops working." },
+    { "term": "tuning curves", "meaning": "Graphs of how active a unit is as something in the outside world, such as brightness, changes." },
+    { "term": "local field potentials", "meaning": "The averaged electrical activity of a small patch of brain, mixing many cells." },
+    { "term": "Granger causality", "meaning": "A test of whether the past of one signal helps to predict another. It is about prediction more than cause." },
+    { "term": "dimensionality reduction", "meaning": "Summing up thousands of signals as a few that together account for much of what they do." }
+  ],
+  "figures": {
+    "Figure 1": "Follow how each level is built from the one below. This is the kind of answer a method should lead towards.",
+    "Figure 4": "Ask what you would learn by naming a transistor after the game that fails without it.",
+    "Figure 6": "Look at the shape of each curve, and remember what these units are.",
+    "Figure 8": "Compare the patches and their spectra with what you know of brain recordings.",
+    "Figure 9": "Check each arrow against the plan of the processor in Figure 1.",
+    "Figure 13": "Compare what is known about each box for the chip and for the brain."
+  },
+  "questions": [
+    {
+      "id": "guess",
+      "kind": "predict",
+      "ask": "Two researchers turn the standard tools of neuroscience on a chip whose design is fully known. What do you expect the tools to give them?",
+      "options": [
+        "Patterns much like those from brains, but little grasp of how it works",
+        "A correct outline of its main parts, with only the finer details missing",
+        "Mostly noise, since a chip behaves nothing like living tissue does",
+        "A poor account at first, which turns sound once the data are large enough"
+      ],
+      "why": "Many measures looked surprisingly like brain data. Yet none led to the account of registers, adders and instructions that engineers have, even with every transistor recorded.",
+      "quotes": ["We find that many measures are surprisingly similar between the brain and the processor but that our results do not lead to a meaningful understanding of the processor."]
+    },
+    {
+      "id": "lesion",
+      "kind": "passage",
+      "ask": "Disabling one transistor stops Donkey Kong from starting, while the other two games still start. What does this most likely tell you about its job?",
+      "options": [
+        "It does some simple step that this game happens to need",
+        "It holds the part of the program that draws Donkey Kong",
+        "It is one of the central parts that the whole chip relies on",
+        "It does nothing at all while either of the other games runs"
+      ],
+      "why": "The parts carry out small operations, such as adding, that are not about any game. A game may need one of them on its way to the first picture while another does not.",
+      "quotes": ["The transistors are not specific to any one behavior or game but rather implement simple functions, like full adders."]
+    },
+    {
+      "id": "tuning",
+      "kind": "passage",
+      "ask": "A transistor’s activity follows the brightness of the screen in a smooth curve. What is the lesson for a neuron that does the same?",
+      "options": [
+        "A clear curve need not mean that the unit’s job concerns brightness",
+        "A clear curve shows that the unit sets the brightness of the picture",
+        "A clear curve proves that the unit receives the picture as its input",
+        "A clear curve can only be trusted when it has a single peak"
+      ],
+      "why": "The authors know these transistors are not directly concerned with pixel brightness, however neat the curves. Something can sit before or after a computation, or beside it, and still seem tuned.",
+      "quotes": [
+        "we know for each of the five displayed transistors that they are not directly related to the luminance of the pixel to be written, despite their strong tuning.",
+        "In the brain a neuron can calculate something, or be upstream or downstream of the calculation and still show apparent tuning"
+      ]
+    },
+    {
+      "id": "rhythms",
+      "kind": "passage",
+      "ask": "Areas of the chip show rhythms of different frequencies, much as brain areas do. What caution follows?",
+      "options": [
+        "Rich rhythms can arise from simple parts and say little about the flow of signals",
+        "Rhythms in a brain are caused by clocks just like the one that drives a chip",
+        "Each rhythm marks one kind of computation, in a chip as much as in a brain",
+        "Rhythms vanish once activity is averaged, so they need single units to be seen"
+      ],
+      "why": "The chip has only one kind of part, yet shows a rich spread of frequencies. The authors know these are side effects of the computation, so a rich spectrum alone does not reveal how information moves.",
+      "quotes": [
+        "They arise as an artifact of the computation and tell us little about the underlying flow of information.",
+        "This shows that complex multi-frequency behavior can emerge from the combination of many simple elements."
+      ]
+    },
+    {
+      "id": "clock",
+      "kind": "passage",
+      "ask": "One of the few summary signals drawn from all the transistors rises and falls with the chip’s clock. Why is this not much of an advance?",
+      "options": [
+        "Spotting a known signal does not show how the chip processes information",
+        "The clock is so fast that no summary of the activity can follow it",
+        "The match appears in one game only, so it is likely to be chance",
+        "The clock lies outside the chip, so it cannot affect the transistors"
+      ],
+      "why": "It shows that the variable is present in the activity. Neuroscientists often read such a find as a sign that the brain cares about it, but it does not say what is computed or how.",
+      "quotes": ["the link to the read-write signal and the clock does not lead to an overly important insight into the way the processor actually processes information."]
+    },
+    {
+      "id": "not-a-brain",
+      "kind": "passage",
+      "ask": "A critic says the methods failed only because a chip is so unlike a brain. How do the authors answer?",
+      "options": [
+        "They differ, but nothing suggests the methods do better on brains",
+        "The two are alike in every way that matters for how they compute",
+        "The critic is right, so the test says nothing about neuroscience",
+        "The methods have already been shown to work well on real brains"
+      ],
+      "why": "They grant the differences and warn against easy generalising. But brains also have modules, rhythms and uneven connections, so the difference alone does not rescue the methods.",
+      "quotes": [
+        "we cannot write off the failure of the methods we used on the processor simply because processors are different from neural systems.",
+        "there seems to be little reason to assume that any of the methods we used should be more meaningful on brains than on the processor."
+      ]
+    },
+    {
+      "id": "sieve",
+      "kind": "passage",
+      "ask": "A laboratory invents a new way to analyse recordings from brains. What would these authors have it do first?",
+      "options": [
+        "Try it on the processor and see whether it finds what is known",
+        "Try it on the largest brain dataset and see what structure appears",
+        "Check that its results agree with those of the classic methods",
+        "Wait for a theory of the brain that says what it should find"
+      ],
+      "why": "On the chip the answer is known, so success and failure can be told apart. Finding structure in brain data, or agreeing with older methods, shows neither.",
+      "quotes": ["The microprocessor may help us by being a sieve for ideas: good ideas for understanding the brain should also help us understand the processor."]
+    },
+    {
+      "id": "argument",
+      "kind": "argument",
+      "ask": "Put the argument of the paper in order.",
+      "steps": [
+        "In neuroscience it is hard to check whether an analysis got the answer right",
+        "A processor is a complex system whose working is already known",
+        "So the usual methods can be run on it and compared with that knowledge",
+        "They turn up structure, but not an account of how the processor computes",
+        "So methods meant for brains should first be tried on systems like this"
+      ],
+      "why": "The problem calls for a case with a known answer, the chip supplies it, the comparison shows the shortfall, and the advice follows from that.",
+      "quotes": [
+        "In neuroscience it can be difficult to evaluate the quality of a particular model or analysis method, especially in the absence of known truth.",
+        "one can take a human-engineered system and ask if the methods used for studying biological systems would allow understanding the artificial system.",
+        "We argue that when studying a complex system like the brain, methods and approaches should first be sanity checked on complex man-made systems"
+      ]
+    },
+    {
+      "id": "evidence",
+      "kind": "claims",
+      "ask": "Match each warning with what happened on the chip.",
+      "pairs": [
+        ["Sorting parts by their wiring can mislead", "Several types came out, though there is only one kind of transistor"],
+        ["Weak links between pairs do not mean independence", "Treating units as independent failed badly for large groups"],
+        ["Estimates of who drives whom are shaky", "Some arrows were right and others missed or distorted the facts"],
+        ["Knowing where a function lives is only a start", "Lesions picked out parts but not how the chip works"]
+      ],
+      "why": "Each method found something real in the data. In each case the knowledge of the chip shows how far that something is from an explanation.",
+      "quotes": [
+        "Indeed, we know that for this processor there is only one physical “type” of transistor",
+        "this assumption fails disastrously at predicting correlations across many transistors.",
+        "Some of these findings are true, registers really affect the accumulator and decoders really affect the status bits. Other insights are less true",
+        "Simply knowing functional localization, at any spatial scale, is only the most nacent step to the sorts of understanding we have outlined above."
+      ]
+    },
+    {
+      "id": "limits",
+      "kind": "limits",
+      "ask": "Which of these does the study show, and which does it not?",
+      "groups": {
+        "The study shows it": [
+          "Common methods, simply applied, missed how this chip works",
+          "Activity in a chip can look much like activity in a brain",
+          "A strong tuning curve can belong to an unrelated part"
+        ],
+        "The study does not show it": [
+          "That these methods fail in just the same way on brains",
+          "That newer analysis tools would do no better",
+          "That no experiments could ever explain the chip"
+        ]
+      },
+      "why": "The authors tested classic methods, used without much tailoring, on one chip running three games. They say newer tools may add insight, name experiments that might have worked better, and warn about carrying the result over to brains.",
+      "quotes": [
+        "We have used it as a test case to check the naïve use of various approaches used in neuroscience.",
+        "As such, we should be skeptical about generalizing from processors to the brain.",
+        "we see multiple ways in which we could have better understood the processor."
+      ]
+    }
+  ]
+}

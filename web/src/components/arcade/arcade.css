@@ -98,7 +98,7 @@
 .arc-hub-head h2 { margin: 0; font: 700 var(--arc-xxl)/1.1 var(--mono-display); letter-spacing: -.03em; }
 .arc-hub-head p { margin: 0; font: 400 var(--arc-m)/1.5 var(--font-ui); color: var(--ink-soft); }
 .arc-hub-head .arc-icon { position: absolute; top: 0; right: 0; }
-.arc-pick { display: grid; grid-template-columns: 250px minmax(0, 1fr); gap: 22px; align-items: center; margin-top: 18px; padding: 16px; border: 1.5px solid var(--ink); border-radius: 5px; background: var(--card); box-shadow: 5px 5px 0 var(--arc-shadow); }
+.arc-pick { display: grid; grid-template-columns: 160px minmax(0, 1fr); gap: 22px; align-items: center; margin-top: 18px; padding: 16px; border: 1.5px solid var(--ink); border-radius: 5px; background: var(--card); box-shadow: 5px 5px 0 var(--arc-shadow); }
 .arc-pick > div { display: grid; gap: 5px; }
 .arc-pick h3 { margin: 0; font: 700 var(--arc-xl)/1.2 var(--mono-display); }
 .arc-pick p { margin: 0; font: 400 var(--arc-m)/1.5 var(--font-ui); }
@@ -109,9 +109,24 @@
 .arc-skills { display: inline-flex; flex-wrap: wrap; gap: 5px; }
 .arc-skills > span:not(.arc-sr), .arc-skill { padding: 1px 7px; border: 1px solid var(--arc-green); border-radius: 2px; color: var(--arc-green); font: 600 var(--arc-xs)/1.5 var(--mono-body); white-space: nowrap; }
 
-.arc-screen { position: relative; display: block; overflow: hidden; border: 3px solid #26312a; border-radius: 9px; background: #0c1510; box-shadow: inset 0 0 22px rgb(0 0 0 / .8); }
-.arc-screen::after { content: ""; position: absolute; inset: 0; background: repeating-linear-gradient(rgb(0 0 0 / .22) 0 1px, transparent 1px 3px), radial-gradient(120% 90% at 50% 0, rgb(75 227 136 / .1), transparent 60%); pointer-events: none; }
+/* A painted cover with a narrow spine and the edges of the leaves showing underneath. */
+.arc-screen {
+  position: relative;
+  display: grid;
+  place-items: center;
+  width: 100%;
+  aspect-ratio: 1;
+  overflow: hidden;
+  border: 1px solid #29241c;
+  border-radius: 3px 7px 7px 3px;
+  background: #0c1510;
+  box-shadow: 0 2px 0 #dfcda2, 0 3px 0 #604635, 0 6px 9px -4px rgb(33 23 10 / .45);
+}
 .arc-screen svg { display: block; width: 100%; }
+.arc-painting { position: absolute; inset: 0; width: 100%; height: 100%; }
+.arc-screen::before, .arc-screen::after { content: ""; position: absolute; inset: 0; pointer-events: none; z-index: 1; }
+.arc-screen::before { background: linear-gradient(90deg, #ffebbb40, #1c140e30 4%, #1c140e70 5%, #fff2ca26 6%, transparent 7%); box-shadow: inset 0 0 0 1px #fff1bc38; }
+.arc-screen::after { opacity: 0; }
 .arc-screen path, .arc-screen rect, .arc-screen circle { fill: none; stroke: #4be388; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
 .arc-screen .vg-dim { stroke: #2a6d47; }
 .arc-screen .vg-box { fill: #10251a; }
@@ -131,15 +146,42 @@
 .arc-screen .vg-moth { transform-origin: 80px 42px; }
 .arc-screen .vg-gate { fill: #10251a; }
 .arc-screen .vg-shot { stroke: #e8b04a; stroke-width: 2.6; }
-:is(.arc-pick, .arc-list li):is(:hover, :focus-within) .vg-live { animation: vg-draw 1.8s linear infinite; }
-:is(.arc-pick, .arc-list li):is(:hover, :focus-within) .vg-pulse { animation: vg-run 1.8s linear infinite; }
-:is(.arc-pick, .arc-list li):is(:hover, :focus-within) .vg-strike { animation: vg-draw 1.5s steps(9) infinite; }
-:is(.arc-pick, .arc-list li):is(:hover, :focus-within) .vg-moth { animation: vg-flap .5s ease-in-out infinite alternate; }
-:is(.arc-pick, .arc-list li):is(:hover, :focus-within) .vg-bot { animation: vg-fly 1.7s ease-in-out infinite alternate; }
-@keyframes vg-draw { from { stroke-dashoffset: 1; } to { stroke-dashoffset: 0; } }
-@keyframes vg-run { from { offset-distance: 0%; } to { offset-distance: 100%; } }
-@keyframes vg-flap { to { transform: scaleX(.72) translateY(-2px); } }
-@keyframes vg-fly { from { transform: translateX(-20px); } to { transform: translateX(20px); } }
+/* One short response per cover. The painted parts line up only once the image is ready. */
+:is(.arc-pick, .arc-list li):is(:hover, :focus-within) .arc-screen { animation: arc-lift 380ms ease-out both; }
+@keyframes arc-lift {
+  30% { transform: translateY(-5px) rotate(-2deg); }
+  to { transform: translateY(-2px) rotate(-1deg); }
+}
+.arc-screen[data-game="trace"] { --arc-accent: arc-kindle; }
+.arc-screen[data-game="trace"]::after { background: radial-gradient(circle at 48% 29%, #fffcd5 2%, #ffdb6070 21%, transparent 48%); transform-origin: 48% 29%; }
+@keyframes arc-kindle {
+  20% { opacity: .18; transform: scale(.7); }
+  42% { opacity: .94; transform: scale(1.15); }
+  100% { opacity: 0; transform: scale(1.45); }
+}
+.arc-screen[data-game="misprint"] { --arc-accent: arc-mark; }
+.arc-screen[data-game="misprint"]::after { inset: 76% 37% auto 32%; height: 4%; border-radius: 100%; background: #b12a18; rotate: -19deg; transform-origin: left; }
+@keyframes arc-mark {
+  0%, 14% { transform: scaleX(0); opacity: 1; }
+  45%, 68% { transform: scaleX(1); opacity: 1; }
+}
+.arc-screen[data-game="bookmoth"] { --arc-accent: arc-crumbs; }
+.arc-screen[data-game="bookmoth"]::after { background: radial-gradient(circle at 57% 64%, #fff5c2 1.8%, transparent 2.5%), radial-gradient(circle at 65% 61%, #ffc74a 1.4%, transparent 2%), radial-gradient(circle at 51% 70%, #fff5c2 1%, transparent 1.6%); }
+@keyframes arc-crumbs {
+  20% { transform: translateY(-5%); opacity: 1; }
+  70% { opacity: 1; }
+  to { transform: translate(-5%, 18%); opacity: 0; }
+}
+.arc-screen[data-game="recess"] { --arc-accent: arc-jet; }
+.arc-screen[data-game="recess"]::after { background: radial-gradient(circle at 35% 65%, #fffdd9 2%, #ffbc31b0 8%, transparent 25%); }
+@keyframes arc-jet {
+  20% { opacity: 1; }
+  to { transform: translate(-24%, 24%); opacity: 0; }
+}
+:is(.arc-pick, .arc-list li):is(:hover, :focus-within) .arc-screen:has([data-ready])::after,
+:is(.arc-stage[data-phase="ready"], .arc-results[data-won]:not([data-quit])) .arc-screen:has([data-ready])::after {
+  animation: var(--arc-accent) 630ms ease-out;
+}
 
 .arc-feeds { display: flex; flex-wrap: wrap; gap: 8px; margin: 26px 0 4px; padding: 0; border: 0; }
 .arc-feeds legend { padding: 0; margin-bottom: 8px; font: 700 var(--arc-m)/1.35 var(--mono-display); }
@@ -151,7 +193,7 @@
 .arc-feeds label[data-on] { border-color: var(--arc-green); background: var(--arc-wash); box-shadow: inset 0 -3px 0 var(--arc-green); }
 
 .arcade .arc-list { display: grid; margin: 14px 0 0; padding: 0; list-style: none; border-top: 1px solid var(--arc-line); }
-.arc-list > li { display: grid; grid-template-columns: 148px minmax(0, 1fr) auto; gap: 18px; align-items: center; padding: 14px 4px; border-bottom: 1px solid var(--arc-line); }
+.arc-list > li { display: grid; grid-template-columns: 96px minmax(0, 1fr) auto; gap: 18px; align-items: center; padding: 14px 4px; border-bottom: 1px solid var(--arc-line); }
 .arc-list--plain > li { grid-template-columns: minmax(0, 1fr) auto; }
 .arc-about { display: grid; gap: 3px; }
 .arc-about h4 { margin: 0; font: 700 var(--arc-l)/1.3 var(--mono-display); }
@@ -185,13 +227,24 @@
 .arc-board[data-covered] { visibility: hidden; }
 .arc-stage[data-phase="ready"] .arc-board { visibility: visible; filter: blur(5px); opacity: .35; }
 .arc-sparks { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; }
-.arc-cover { position: absolute; inset: 0; display: grid; place-items: center; padding: 16px; overflow: auto; }
+.arc-cover { position: absolute; inset: 0; display: grid; grid-template-columns: minmax(0, 1fr); place-items: safe center; padding: 16px; overflow: auto; }
 .arc-stage:not([data-phase="ready"]) .arc-cover { background: var(--paper); }
 .arc-count { font: 700 calc(var(--arc-xxl) * 2.4)/1 var(--mono-display); animation: arc-count 480ms cubic-bezier(.2, .8, .2, 1); }
 @keyframes arc-count { from { transform: scale(1.5); opacity: 0; } }
 .arc-card { display: grid; gap: 12px; width: 100%; max-width: 470px; padding: 22px 24px; border: 1.5px solid var(--ink); border-radius: 5px; background: var(--card); box-shadow: 6px 6px 0 var(--arc-shadow); }
+.arc-title { display: grid; align-items: center; grid-template-columns: 76px minmax(0, 1fr); gap: 18px; overflow-wrap: anywhere; }
+.arc-card .arc-title { padding-bottom: 14px; border-bottom: 1px solid var(--arc-line); }
+.arc-stage[data-phase="ready"] .arc-screen { animation: arc-deal 370ms ease-out; }
+@keyframes arc-deal {
+  from { opacity: .3; transform: translateY(-10px) rotate(-8deg); }
+  60% { opacity: 1; transform: translateY(2px) rotate(2deg); }
+}
+.arc-stage[data-phase="paused"] .arc-screen::after {
+  inset: 0; height: auto; border-radius: 0; rotate: none; opacity: 1;
+  background: linear-gradient(#fff4d5 0 0) 40% 50% / 10% 36% no-repeat, linear-gradient(#fff4d5 0 0) 60% 50% / 10% 36% no-repeat, rgb(17 15 12 / .55);
+}
 .arc-card h2 { margin: 0; font: 700 var(--arc-xl)/1.2 var(--mono-display); }
-.arcade .arc-card-from { margin: -8px 0 0; font: 400 var(--arc-s)/1.45 var(--font-ui); color: var(--ink-soft); }
+.arcade .arc-card-from { margin: 4px 0 0; font: 400 var(--arc-s)/1.45 var(--font-ui); color: var(--ink-soft); }
 .arc-rules { display: grid; gap: 9px; margin: 0; padding: 0; list-style: none; counter-reset: rule; font: 400 var(--arc-m)/1.45 var(--font-ui); }
 .arc-rules li { display: grid; grid-template-columns: 24px minmax(0, 1fr); counter-increment: rule; }
 .arc-rules li::before { content: counter(rule); color: var(--arc-green); font: 700 var(--arc-m)/1.45 var(--mono-body); }
@@ -206,8 +259,17 @@
 
 /* ── results ── */
 .arc-results h2 { margin: 0; padding-top: 2px; font: 700 var(--arc-xxl)/1.15 var(--mono-display); letter-spacing: -.03em; outline: none; }
-.arc-results header > p { margin: 0; font: 400 var(--arc-m)/1.5 var(--font-ui); }
-.arc-results header > .arc-kicker { font: 700 var(--arc-xs)/1.4 var(--mono-body); }
+.arc-results .arc-title { grid-template-columns: 94px minmax(0, 1fr); }
+.arc-results:not([data-quit]) .arc-screen { animation: arc-settle 420ms ease-out; }
+.arc-results[data-won]:not([data-quit]) .arc-screen { animation-name: arc-stamp; }
+@keyframes arc-settle { from { opacity: 0; transform: translateY(-5px); } }
+@keyframes arc-stamp {
+  from { transform: rotate(-7deg) scale(1.16); opacity: 0; }
+  30%, 42% { transform: rotate(2deg) scale(.94); opacity: 1; }
+  67% { transform: rotate(-1deg) scale(1.03); }
+}
+.arc-results header p { margin: 0; font: 400 var(--arc-m)/1.5 var(--font-ui); }
+.arc-results header .arc-kicker { font: 700 var(--arc-xs)/1.4 var(--mono-body); }
 .arc-stats { display: grid; grid-template-columns: repeat(4, auto); justify-content: space-between; gap: 10px 24px; margin: 16px 0 12px; padding: 12px 0; border-block: 1.5px solid var(--ink); }
 .arc-stats dt { font: 500 var(--arc-xs)/1.4 var(--mono-body); color: var(--ink-soft); }
 .arc-stats dd { margin: 0; font: 700 var(--arc-l)/1.3 var(--mono-display); font-variant-numeric: tabular-nums; }
@@ -241,8 +303,15 @@
 @container arcade (max-width: 599px) {
   .arc-hub, .arc-results { padding: 14px 14px 32px; }
   .arc-pick { grid-template-columns: minmax(0, 1fr); gap: 12px; padding: 12px; }
-  .arc-pick .arc-screen { max-height: 118px; }
-  .arc-pick .arc-screen svg { height: 112px; }
+  .arc-pick .arc-screen { width: 96px; grid-row: 1 / 3; }
+  .arc-pick:not(.arc-pick--none) { grid-template-columns: auto minmax(0, 1fr); gap: 4px 16px; }
+  .arc-pick:not(.arc-pick--none) > div { display: contents; }
+  .arc-pick .arc-kicker { align-self: end; }
+  .arc-pick h3 { align-self: start; overflow-wrap: anywhere; }
+  .arc-pick p:not(.arc-kicker), .arc-pick .arc-row { grid-column: 1 / -1; }
+  .arc-pick h3 + p { margin-top: 10px; }
+  .arc-title, .arc-results .arc-title { grid-template-columns: 60px minmax(0, 1fr); gap: 14px; }
+  .arc-results h2 { font-size: var(--arc-xl); }
   .arc-feeds { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 6px; }
   .arc-feeds label { padding: 6px 10px; }
   .arc-list > li { grid-template-columns: 92px minmax(0, 1fr); gap: 6px 12px; align-items: start; }
@@ -275,3 +344,18 @@
   .arc-switch input { appearance: auto; width: 20px; height: 20px; }
   .arc-switch input::after { content: none; }
 }
+
+/* Stop the painted pieces as well as their glints, including underneath the count back in. */
+:is(.arcade[data-hidden="true"], .arc-stage[data-phase="paused"], .arc-board[data-covered]) * {
+  &, &::before, &::after {
+    animation-play-state: paused !important;
+    transition: none !important;
+  }
+}
+.arcade[data-calm="true"] * {
+  &, &::before, &::after {
+    animation: none !important;
+    transition: none !important;
+  }
+}
+.arcade[data-calm="true"] .arc-key:hover { transform: none; }

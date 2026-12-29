@@ -1,3 +1,4 @@
+import { parts as flightParts, paint } from "./parts.js";
 import { RecessArt } from "./foes.js";
 import { HELPER_LABELS } from "./arsenal.js";
 // Recess feedback (feedback lane): particles, pops, shockwaves, shake, hit-stop, slow motion, flames.
@@ -18,7 +19,7 @@ export function install(G) {
       if (parts.length >= 900) return null;
       const p = free.pop() || {};
       p.k = k; p.x = x; p.y = y; p.vx = vx; p.vy = vy; p.life = p.max = life; p.size = size; p.col = col;
-      p.L = k in LAYER ? LAYER[k] : 1; p.rot = 0; p.vr = 0; p.grow = 0; p.wait = 0; p.rest = false; p.row = ""; p.ch = ""; p.a = 0; p.pts = null; p.flut = undefined; p.e = null; p.ring = 0;
+      p.sprite = null; p.L = k in LAYER ? LAYER[k] : 1; p.rot = 0; p.vr = 0; p.grow = 0; p.wait = 0; p.rest = false; p.row = ""; p.ch = ""; p.a = 0; p.pts = null; p.flut = undefined; p.e = null; p.ring = 0;
       if (extra) Object.assign(p, extra);
       parts.push(p); return p;
     }
@@ -79,14 +80,29 @@ export function install(G) {
       return tint;
     }
 
+    const hardware = ["gear", "bolt", "spring"];
+    function hardwareBurst(x, y, r, count) {
+      if (G.calm || !flightParts(G)) return;
+      for (let i = 0; i < count; i++) {
+        const a = i * TAU / count + .3, speed = 75 + r * (i % 2 ? 2 : 3);
+        part("chunk", x, y, Math.cos(a) * speed, Math.sin(a) * speed - 105, .62 + (i % 3) * .12,
+          clamp(r * .62, 9, 21), G.pal.soft, { sprite: hardware[i % 3], vr: i % 2 ? -7 : 8 });
+      }
+    }
+
     // toys pop into chunks; ink splats and stains the page
     function death(x, y, r, w) {
       const pal = G.pal, ink = DEB();
       part("flash", x, y, 0, 0, 0.05, Math.max(7, r * 0.6), pal.core); // impact frame: one bright disc
       if (G.toy) {
-        flip("pop", x, y, r * 3.4, 0.42, { rot: rnd(TAU) });
+        const painted = flightParts(G);
+        if (painted && !G.calm) {
+          part("print", x, y, 0, 0, 1.35, r * 3.7, ink, { L: 0, sprite: "ink" });
+          part("print", x, y, 0, 0, .16, Math.min(96, r * 3), pal.core, { sprite: "flash" });
+          hardwareBurst(x, y, r, r < 20 ? 2 : 4);
+        } else if (!G.calm) flip("pop", x, y, r * 3.4, 0.42, { rot: rnd(TAU) });
         const cols = G.dark ? [pal.soft, pal.faint, pal.ink] : [pal.card, pal.soft, pal.ink];
-        for (let i = 0; i < N(2 + Math.round(w * 2)); i++) { const a = rnd(TAU), s = rnd(90, 260); part("chunk", x, y, Math.cos(a) * s, Math.sin(a) * s - 150, rnd(0.55, 0.9), rnd(2.5, 4.5) * Math.min(1.4, w), cols[i % 3], { rot: rnd(TAU), vr: rnd(-12, 12) }); }
+        if (!painted) for (let i = 0; i < N(2 + Math.round(w * 2)); i++) { const a = rnd(TAU), s = rnd(90, 260); part("chunk", x, y, Math.cos(a) * s, Math.sin(a) * s - 150, rnd(0.55, 0.9), rnd(2.5, 4.5) * Math.min(1.4, w), cols[i % 3], { rot: rnd(TAU), vr: rnd(-12, 12) }); }
       } else {
         if (!G.dark) flip("ink", x, y, r * 2.8, 0.4, { rot: rnd(TAU) });
         for (let i = 0; i < N(6 + w * 4); i++) { const a = rnd(TAU), s = rnd(70, 240); part("ink", x, y, Math.cos(a) * s, Math.sin(a) * s - 60, rnd(0.4, 0.8), rnd(1.6, 3.8), ink); }
@@ -111,6 +127,9 @@ export function install(G) {
       // held breath, the boss trembles, and one "×3" that swells with every hit instead of a stack of numbers
       const crit = d.critical || (e === G.boss && e.mode === "thesis" && Math.abs(d.y - G.aimPoint(e).y) < 15), n = crit ? 4 : 2;
       for (let i = 0; i < n; i++) { const b = a + rnd(-0.6, 0.6), s = rnd(120, 240) * (crit ? 1.5 : 1); part("spark", d.x, d.y, Math.cos(b) * s, Math.sin(b) * s, crit ? 0.2 : 0.12, crit ? 10 : 6, G.pal.phos); }
+      if (flightParts(G) && !G.calm && e.hp > 0) {
+        part("print", d.x, d.y, 0, 0, .095, crit ? 34 : 18, G.pal.core, { sprite: "flash" });
+      }
       if (crit) {
         const mini = e.k === "mini";
         const label = mini ? "×2 damage" : "×3";
@@ -196,13 +215,35 @@ export function install(G) {
     function arcs(x, y, r, col) { for (const a of [0, Math.PI]) part("arc", x, y, 0, 0, 0.35, r, col, { a }); }
     function ticks(n) { let i = 0; for (const b of G.bul) { if (i++ >= N(n)) break; ring(b.x, b.y, 0.22, 3, 9, DEB()); } }
     G.on("bossSpawn", (d) => { shock(d.e.x, d.e.y, 1); shake(8, 0, 1); });
-    G.on("bossPhase", (d) => { thud(d.e.x, d.e.y, 1.2, 10, d.e.x - P.x, d.e.y - P.y, d.first ? 0.04 : 0.09); if (!d.first) chars(d.e.x, d.e.y, d.line || "…", 14); pop(d.x, d.y + 18, d.name, G.pal.ink, 13, 1.5); });
+    G.on("bossPhase", (d) => {
+      const e = d.e;
+      thud(e.x, e.y, 1.2, 10, e.x - P.x, e.y - P.y, d.first ? .04 : .08);
+      if (!d.first) chars(e.x, e.y, d.line || "…", 14);
+      pop(d.x, d.y + 18, d.name, G.pal.ink, 13, 1.5);
+      if (!G.calm && flightParts(G)) {
+        ring(e.x, e.y, .46, e.h * .45, 40, G.pal.amber, 1);
+        for (const side of [-1, 1]) hardwareBurst(e.x + side * e.w * .38, e.y, 20, 3);
+      }
+    });
+    // A rival repeats its own move each round. Its recovery is the opening to aim for.
+    G.on("telegraph", ({ e }) => {
+      if (!G.calm && e?.k === "rival" && e.round && e.index === 0 && flightParts(G)) {
+        hardwareBurst(e.x, e.y, 24, 5);
+        ring(e.x, e.y, .38, e.h * .4, 45, G.pal.amber, 1);
+      }
+    });
     // the boss: the frame holds on the final blow (the "boss stop"), then the world slows as the wall comes apart
     G.on("bossDeath", (d) => {
       if (d.e.k === "rival") {
         const e = d.e;
-        stop(0.1);
-        if (!G.calm) slow(0.6, 0.38);
+        stop(.08);
+        if (!G.calm) {
+          slow(.6, .38);
+          for (const side of [-1, 1]) {
+            hardwareBurst(e.x + side * e.w * .24, e.y, 32, 5);
+            if (flightParts(G)) part("print", e.x + side * e.w * .32, e.y - 22, 0, 0, .26, 64, G.pal.core, { sprite: "flash", wait: side < 0 ? .04 : .11 });
+          }
+        }
         ring(e.x, e.y, 0.55, e.w * 0.35, e.w * 0.7, GRN(), 2);
         sparkles(e.x, e.y, 6, e.w * 0.44, e.h * 0.32, 16, 0.45, 0.04);
         return;
@@ -259,7 +300,17 @@ export function install(G) {
         pop(d.x, d.y - 40, d.kind === "sweep" ? "SWEEP" : "INK WELL", GRN(), 13, 0.9);
         return;
       }
-      shock(d.x, d.y, 1.6); if (!G.calm) fx.flash = 0.9; shake(12); flip("eureka", d.x, d.y, 300, 0.7); pop(d.x, d.y - 46, "EUREKA", GRN(), 16, 1.1);
+      shock(d.x, d.y, 1.6); shake(12);
+      if (!G.calm && flightParts(G)) {
+        const y = clamp(d.y - 65, 46, G.floorY - 40);
+        part("print", d.x, y, 0, -40, .65, 48, G.pal.core, { sprite: "bulb" });
+        for (let i = 0; i < 12; i++) {
+          const a = i * TAU / 12;
+          part("print", d.x, d.y, Math.cos(a) * 300, Math.sin(a) * 300, .46, 21, G.pal.core, { sprite: "flash" });
+        }
+      } else if (!G.calm) flip("eureka", d.x, d.y, 300, .7);
+      if (!G.calm) fx.flash = .42;
+      pop(d.x, d.y - 38, "EUREKA", GRN(), 16, 1.1);
     });
     // graze: an arc on the side the bullet passed, a glint, and the charge ring shows
     G.on("graze", (d) => {
@@ -284,8 +335,20 @@ export function install(G) {
     // a lost streak is told gently: the multiplier drops off and falls away, no red
     G.on("chainLost", (d) => { if (d.mult > 1) part("char", P.x, P.y - 40, rnd(-30, 30), -60, 1.2, 13, G.pal.faint, { ch: "×" + d.mult, vr: rnd(-2, 2) }); });
     // a wrong gate costs nothing and looks like nothing went wrong: the answer, in plain ink, unless the page is showing it
+    let answers = 0;
+    G.on("start", () => { answers = 0; });
     G.on("gateResolve", (d) => {
-      if (d.ok) { pop(d.x, P.y - 40, "Correct  +" + d.pts, GRN(), 14, 1.2); shock(d.x, d.y, 0.9); fx.flash = Math.max(fx.flash, G.calm ? 0 : 0.35); sparkles(d.x, d.y, 8, 70, 14, 14, 0.5, 0.03); }
+      answers = d.ok ? Math.min(5, answers + 1) : 0;
+      if (d.ok) {
+        const lane = G.gates?.mode !== "targets" && G.gates;
+        const x = lane ? (lane.pick + .5) * G.W / lane.a.length : d.x;
+        pop(d.x, P.y - 40, "Correct  +" + d.pts, GRN(), 13 + answers, 1.2);
+        if (!G.calm) {
+          shock(x, d.y, .7 + .1 * answers);
+          fx.flash = Math.max(fx.flash, .19 + .04 * answers);
+          sparkles(x, d.y + (lane?.ticketHeight || 0) / 2 + 30, 4 + answers * 2, 50, 18, 12 + answers * 2, .5, .03);
+        }
+      }
       else if (!G.o.answered) pop(d.x, P.y - 40, "It was " + d.right, G.pal.ink, 13, 1.6);
     });
     // a cancel turns bullets to green sparkles in a wave spreading out from the bot
@@ -308,8 +371,8 @@ export function install(G) {
 
     // ── jets: flames follow how hard he is thrusting ──
     function jets() {
-      if (G.state === "idle" || P.thrust <= 0) return;
-      const n = G.calm ? 1 : P.thrust > 0.9 ? 3 : P.thrust > 0.7 ? 2 : 1, cs = Math.cos(P.tilt), sn = Math.sin(P.tilt), sc = P.scale;
+      if (G.calm || G.state === "idle" || P.thrust <= 0) return;
+      const n = P.thrust > 0.9 ? 3 : P.thrust > 0.7 ? 2 : 1, cs = Math.cos(P.tilt), sn = Math.sin(P.tilt), sc = P.scale;
       for (let s = -1; s <= 1; s += 2) {
         const nx = P.x + (s * 15 * cs - 20 * sn) * sc, ny = P.y + (s * 15 * sn + 20 * cs) * sc;
         for (let i = 0; i < n; i++) part("flame", nx + rnd(-2, 2), ny, -P.vx * 0.22 + rnd(-24, 24) - sn * 120, 150 + rnd(0, 130) - Math.min(0, P.vy) * 0.3, rnd(0.16, 0.34), rnd(3.6, 6.6) * sc, "");
@@ -437,7 +500,17 @@ export function install(G) {
     function drawPart(c, p, pal) {
       const q = clamp(p.life / p.max, 0, 1), k = p.k;
       c.globalAlpha = q; c.strokeStyle = c.fillStyle = p.col;
-      if (k === "ink" || k === "trail") { c.globalAlpha = Math.min(1, q * 2) * (k === "trail" ? 0.7 : 1); c.beginPath(); c.arc(p.x, p.y, p.size * (0.4 + q * 0.6), 0, TAU); c.fill(); }
+      if (p.sprite) {
+        const atlas = flightParts(G);
+        if (!atlas || G.calm) return;
+        c.save();
+        c.translate(p.x, p.y); c.rotate(p.rot);
+        const stain = p.sprite === "ink";
+        c.globalAlpha = Math.min(1, q * 2) * (stain ? (G.dark ? .36 : .13) : 1);
+        paint(c, atlas, p.sprite, 0, 0, p.size * (p.sprite === "flash" ? .45 + q * .55 : 1));
+        c.restore();
+      }
+      else if (k === "ink" || k === "trail") { c.globalAlpha = Math.min(1, q * 2) * (k === "trail" ? 0.7 : 1); c.beginPath(); c.arc(p.x, p.y, p.size * (0.4 + q * 0.6), 0, TAU); c.fill(); }
       else if (k === "spark") { const l = Math.hypot(p.vx, p.vy) || 1; c.lineWidth = 2; c.lineCap = "round"; c.beginPath(); c.moveTo(p.x, p.y); c.lineTo(p.x - (p.vx / l) * p.size, p.y - (p.vy / l) * p.size); c.stroke(); }
       else if (k === "ring") { c.globalAlpha = q * 0.8; c.lineWidth = 2.2 * q + 0.4; c.beginPath(); c.arc(p.x, p.y, p.size + p.grow * (1 - q * q), 0, TAU); c.stroke(); }
       else if (k === "char") { c.save(); c.translate(p.x, p.y); c.rotate(p.rot); c.globalAlpha = Math.min(1, q * 2.5) * 0.85; c.font = "600 " + p.size + "px " + SERIF; c.textAlign = "center"; c.textBaseline = "middle"; c.fillText(p.ch, 0, 0); c.restore(); }
@@ -449,7 +522,14 @@ export function install(G) {
       else if (k === "stain") { c.globalAlpha = (G.dark ? 0.1 : 0.13) * Math.min(1, q * 2.5); c.beginPath(); for (let i = 0; i < 15; i += 3) { c.moveTo(p.x + p.pts[i] + p.pts[i + 2], p.y + p.pts[i + 1]); c.arc(p.x + p.pts[i], p.y + p.pts[i + 1], p.pts[i + 2], 0, TAU); } c.fill(); }
       else if (k === "fb" || k === "sparkle" || k === "eureka") drawFlip(c, p, q);
     }
-    function layer(c, L, pal) { for (const p of parts) if (p.L === L && p.k !== "flame" && p.wait <= 0) drawPart(c, p, pal); c.globalAlpha = 1; }
+    function layer(c, L, pal) {
+      for (const p of parts) {
+        if (p.L !== L || p.k === "flame" || p.wait > 0) continue;
+        if (G.calm && p.k !== "tele" && p.k !== "flash") continue;
+        drawPart(c, p, pal);
+      }
+      c.globalAlpha = 1;
+    }
 
     G.hook("draw.back", (env) => layer(G.c, 0, env.pal));
 
@@ -473,13 +553,17 @@ export function install(G) {
       c.textAlign = "center"; c.textBaseline = "middle"; c.lineJoin = "round";
       for (const p of pops) {
         if (p.big !== big) continue;
-        const q = p.t / p.life, a = q < 0.12 ? q / 0.12 : q > 0.75 ? (1 - q) / 0.25 : 1, y = p.y - (p.big ? 0 : 26 * (1 - Math.pow(1 - q, 2)));
+        const q = p.t / p.life, a = q < 0.12 ? q / 0.12 : q > 0.75 ? (1 - q) / 0.25 : 1, y = p.y - (p.big || G.calm ? 0 : 26 * (1 - Math.pow(1 - q, 2)));
         // pops overshoot as they appear, and bump when they absorb another score
-        const s = (q < 0.09 ? 0.5 + q / 0.09 * 0.75 : q < 0.2 ? 1.25 - (q - 0.09) / 0.11 * 0.25 : 1) + p.bump * 0.25;
-        c.save(); c.translate(p.x, y); c.scale(s, s);
-        c.globalAlpha = clamp(a, 0, 1); c.font = "700 " + p.size + "px " + MONO;
+        const s = G.calm ? 1 : (q < 0.09 ? 0.5 + q / 0.09 * 0.75 : q < 0.2 ? 1.25 - (q - 0.09) / 0.11 * 0.25 : 1) + p.bump * 0.25;
+        c.save();
+        c.font = "700 " + p.size + "px " + MONO;
+        const tw = c.measureText(p.text).width, fit = Math.min(s, (G.W - 24) / Math.max(1, tw));
+        const inset = tw * fit / 2 + 8;
+        c.translate(clamp(p.x, inset, G.W - inset), y); c.scale(fit, fit);
+        c.globalAlpha = clamp(a, 0, 1);
         c.lineWidth = p.big ? 6 : 3.5; c.strokeStyle = pal.paper; c.strokeText(p.text, 0, 0); c.fillStyle = p.col; c.fillText(p.text, 0, 0);
-        if (p.big) { const tw = c.measureText(p.text).width; c.fillStyle = pal.green; c.fillRect(-tw / 2, p.size * 0.78, tw * clamp(q * 3, 0, 1), 3); }
+        if (p.big) { c.fillStyle = pal.green; c.fillRect(-tw / 2, p.size * 0.78, tw * (G.calm ? 1 : clamp(q * 3, 0, 1)), 3); }
         c.restore();
       }
       c.globalAlpha = 1;

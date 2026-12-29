@@ -191,7 +191,7 @@ function calledWith(maker: Maker, site: Site): UiCodeValue[][] {
     const source = reader.source(caller);
     if (!source) continue;
     // A default export goes by whatever name the importing file gives it.
-    const names = site.symbol.name === "default"
+    const names = reader.isNameless(site)
       ? files[caller]!.imports.filter((edge) => edge.to === site.file).flatMap((edge) => [...(reader.lines(caller)?.[edge.line - 1] ?? "").matchAll(/(?:import\s+|(?:const|let|var)\s+)([A-Za-z_$][\w$]*)\s*(?:,|from\b|=\s*require)/g)].map(([, name]) => name!))
       : [site.symbol.name];
     for (const name of names) for (const { index } of source.code.matchAll(everyWord(name))) {
@@ -242,7 +242,7 @@ export function tryIt(maker: Maker, site: Site): TryActivity | null {
   const inputs = calledWith(maker, site);
   if (inputs.length < 2) return null;
   // A function exported without a name still needs one to be called by.
-  const unnamed = symbol.name === "default";
+  const unnamed = reader.isNameless(site);
   const entrypoint = unnamed ? "solve" : symbol.name;
   const named = (text: string) => unnamed ? text.replace(/^(function)\s*(?=\()/, "$1 solve").replace(/^(?=\(|[\w$]+\s*=>)/, "const solve = ") : text;
   if (unnamed && !/^(?:function\b|\(|[\w$]+\s*=>)/.test(made.source)) return null;
