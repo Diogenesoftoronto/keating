@@ -76,3 +76,9 @@ where SAM misreads a frame, the tables at the top of `build.ts` set it by hand.
 
 His kit is drawn by `web/scripts/generate-bot-kit.mjs`, with masters in
 `web/artwork/bot-kit/`.
+
+The 3D bot of the live stage wears the same look through
+`web/src/components/companion/bot-model.ts`, which repaints the flat colours of
+his model. A rebuilt model has to keep what that relies on: ivory housing and
+jade trim, hard parts named `…Shell` with the boots as `Boot…`, and the lid and
+the ball of the antenna where `LID` and `BALL` put them.
