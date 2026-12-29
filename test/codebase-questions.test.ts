@@ -8,7 +8,7 @@ import { languageOfPath } from "../shared/codebase/classify.js";
 import { mutationsOf } from "../shared/codebase/mutations.js";
 import { projectOf } from "../shared/codebase/project.js";
 import { Examiner, isOnlyOrder } from "../shared/codebase/question-forms.js";
-import { buildQuestions } from "../shared/codebase/questions.js";
+import { askAbout, buildQuestions } from "../shared/codebase/questions.js";
 import { createMemorySource } from "../shared/codebase/source.js";
 import { buildTour } from "../shared/codebase/tour.js";
 import { validateQuestionBank } from "../shared/codebase/validate.js";
@@ -97,6 +97,48 @@ test("any repository gets a valid bank with true keys", async () => {
     expect(bank.questions.flatMap(createOracle(index, files))).toEqual([]);
   }), { numRuns: 60 });
 }, 60_000);
+
+/** The questions of one form about one function, with the right answer first. */
+async function asked(form: string, name: string, files: Readonly<Record<string, string>>) {
+  const { index, files: texts } = await build(files);
+  const project = projectOf(index, texts);
+  const examiner = new Examiner(project, "seed", index.files.flatMap(({ category }, at) => category === "source" ? [at] : []));
+  return index.files.flatMap((_, file) => project.symbols(file).filter((symbol) => symbol.name === name).flatMap((symbol) => askAbout(examiner, { file, symbol }, false))).filter((one) => one.form === form)
+    .map(({ question: { prompt, explanation = "", choices = [], correctAnswer, correctAnswers = [] } }) => ({ prompt, explanation, right: choices.filter(({ id }) => id === correctAnswer || correctAnswers.includes(id)).map(({ label }) => label), labels: choices.map(({ label }) => label) }));
+}
+
+describe("a function is asked about only for what it does itself", () => {
+  const TOOLS = `def abort():\n    print("no")\n\ndef option(name):\n    print(name)\n\ndef confirm(text):\n    print(text)\n\ndef finish(text):\n    print(text)\n`;
+  test("the calls of a function that it only defines are not its own", async () => {
+    const files = { "pkg/tools.py": TOOLS, "pkg/ask.py": `from .tools import abort, confirm, finish, option\n\ndef confirming(names):\n    """Ask before going on."""\n    def callback(value):\n        if not value:\n            abort()\n    found = option(callback)\n    finish(found)\n    return confirm(found)\n` };
+    const [first] = await asked("first", "confirming", files);
+    expect(first!.right).toEqual(["`option`"]);
+    expect(first!.labels).not.toContain("`abort`");
+    expect((await asked("calls", "confirming", files)).flatMap(({ labels }) => labels)).not.toContain("`abort`");
+    expect((await asked("who", "abort", files)).flatMap(({ right }) => right)).not.toContain("`confirming`");
+  });
+
+  test("nothing is asked about the first call when a function is handed over before it", async () => {
+    const files = { "src/tools.ts": ["load", "clean", "store", "count", "rank"].map((name) => `export function ${name}(row: string) {\n  return row;\n}\n`).join("\n"), "src/run.ts": `import { clean, load, store } from "./tools.js";\n\nexport function runAll(rows: string[]) {\n  rows.forEach((row) => {\n    load(row);\n  });\n  clean("a");\n  return store("b");\n}\n` };
+    expect(await asked("first", "runAll", files)).toEqual([]);
+    expect((await asked("calls", "runAll", files))[0]!.right.sort()).toEqual(["`clean`", "`load`", "`store`"]);
+  });
+
+  test("a `return` in a callback ends the callback, and a `break` in a `switch` no loop", async () => {
+    const files = { "src/use.ts": `export function useAll(fns: Array<() => void>, path: string) {\n  if (!path) return "nowhere";\n  fns.forEach(function (fn) {\n    if (!fn) {\n      return path;\n    }\n    fn();\n  });\n  for (const fn of fns) {\n    if (fn.length > 2) continue;\n    switch (fn.name) {\n      case "a":\n        if (path.length > 9) break;\n        fn();\n    }\n  }\n  return "done";\n}\n` };
+    const found = await asked("outcome", "useAll", files);
+    expect(found.map(({ prompt, right, explanation }) => [/checks `(.*?)` on/.exec(prompt)![1], right[0], explanation.includes("Nothing below it runs")])).toEqual([["!path", 'It returns `"nowhere"`.', true], ["fn.length > 2", "It skips the rest of this round of the loop.", false]]);
+  });
+
+  test("handing back nothing is no wrong answer where it is the same as the right one", async () => {
+    const python = await asked("outcome", "keep", { "pkg/keep.py": `def keep(book, books):\n    if book in books:\n        return\n    books.append(book)\n    return None\n` });
+    expect(python[0]!.right).toEqual(["It returns at once, with nothing to hand back."]);
+    expect(python[0]!.labels).not.toContain("It returns `None`.");
+    const ruby = await asked("outcome", "clear", { "lib/drawer.rb": `class Drawer\n  def clear(coins)\n    return nil if coins.size == 0\n    return if coins.size > 100\n    coins.clear\n  end\nend\n` });
+    expect(ruby.length).toBeGreaterThan(0);
+    for (const { labels } of ruby) { expect(labels.filter((label) => /nil|nothing to hand back/.test(label))).toHaveLength(1); expect(labels.join()).not.toContain(" if "); }
+  });
+});
 
 async function changesTo(path: string, text: string) {
   const { index, files } = await build({ [path]: text });

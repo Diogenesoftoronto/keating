@@ -5,6 +5,7 @@
  */
 import { directoryOf } from "./classify.js";
 import { seededRandom, shuffled } from "./hash.js";
+import { innerFunctions, type Inner } from "./inner.js";
 import { aboutSymbol, sentenceList, tick } from "./modules.js";
 import { closing, doing, doingIt, fullName, isCallable, isType, isWordCode, parametersOf, sameSymbol, stemOf, type Declared, type Project, type Reference } from "./project.js";
 import type { Citation, CodebaseQuestion, CodebaseQuestionPayload, EntryPoint, IndexedSymbol, QuestionDifficulty, QuestionKind } from "./types.js";
@@ -32,8 +33,8 @@ export interface Candidate {
 
 type Asked = Omit<Candidate, "question" | "subjects"> & { prompt: string; level: NonNullable<CodebaseQuestionPayload["level"]>; explanation: string; hint?: string; subjects?: readonly string[] };
 type Random = () => number;
-/** One call in a function: where it is written and where its arguments end. */
-interface Step { to: Declared; name: string; line: number; at: number; end: number }
+/** One call in a function: where it is written, where its arguments end, and the function inside that makes it, if one does. */
+interface Step { to: Declared; name: string; line: number; at: number; end: number; inner?: Inner }
 
 /** Names that tell a learner nothing about what a function does. */
 export const PLAIN_NAME = /^(?:constructor|init|new|initialize|main|_*\w{1,2}|__\w+__?|toString|to_s|String|equals|hashCode|clone|dispose|close|default|Default|fmt|drop|inspect|describe|get|set|clear|reset|size|length|empty|begin|end|next|self|this|value|name|key|test|setup|teardown|log|debug|warn|error|info|assert\w*|panic|print\w*|exit|min|max|Error\w*|Test\w*)$/;
@@ -100,6 +101,7 @@ export class Examiner {
   private readonly jobs = new Map<IndexedSymbol, string | null>();
   private readonly given = new Map<IndexedSymbol, readonly string[]>();
   private readonly codes = new Map<IndexedSymbol, string>();
+  private readonly inners = new Map<IndexedSymbol, readonly Inner[]>();
   private readonly byRank: readonly number[];
   private tests: readonly number[] | undefined;
   /** How many declarations of the project's own code have each full name. */
@@ -151,6 +153,23 @@ export class Examiner {
     const known = this.codes.get(symbol) ?? this.project.code(file, symbol.line, symbol.endLine);
     this.codes.set(symbol, known);
     return known;
+  }
+  /** The functions written inside a function. */
+  private inner(on: Declared): readonly Inner[] {
+    const known = this.inners.get(on.symbol) ?? (isCallable(on.symbol) ? innerFunctions(this.code(on), on.symbol.name, this.project.file(on.file).language) : []);
+    this.inners.set(on.symbol, known);
+    return known;
+  }
+  /** The function inside a function that the code at an offset of the file belongs to. */
+  private innerAt(on: Declared, at: number): Inner | undefined {
+    const start = this.project.analysis(on.file)?.lineStarts[on.symbol.line - 1] ?? 0;
+    return this.inner(on).find((one) => start + one.start <= at && at < start + one.end);
+  }
+  /** The code that runs when a function does: that of the functions inside it is blanked. */
+  private ownCode(on: Declared): string {
+    const code = this.code(on);
+    let done = 0;
+    return this.inner(on).map(({ start, end }) => { const part = code.slice(done, start) + code.slice(start, end).replace(/[^\n]/g, " "); done = end; return part; }).join("") + code.slice(done);
   }
   mentions(on: Declared, name: string): boolean { return hasWord(this.code(on), name); }
   place({ file, symbol }: Declared): Candidate["place"] { return { file, ...this.project.range(file, symbol) }; }
@@ -266,7 +285,7 @@ export class Examiner {
 
   // ---- What a function does ----
 
-  /** Its calls into the project, each function once, in the order written. */
+  /** Its calls into the project, each function once, in the order written. Calls of its own come before those of a function inside it. */
   steps(on: Declared): readonly Step[] {
     const key = `${on.file} ${on.symbol.line} ${on.symbol.name}`;
     const known = this.stepsOf.get(key);
@@ -275,15 +294,22 @@ export class Examiner {
     const masked = this.project.analysis(on.file)?.masked ?? "";
     for (const { to, how, certain, line, at } of isCallable(on.symbol) ? this.project.references(on.file, on.symbol) : []) {
       // A name that an import changed would send the reader looking for a word that is not there.
-      if (how !== "calls" || !certain || !masked.startsWith(to.symbol.name, at) || !this.readable(to.file) || !this.isOnly(to) || isPlain(to.symbol) || to.symbol.name === to.symbol.parent || /^[A-Z][A-Z0-9_]+$/.test(to.symbol.name) || steps.some((step) => sameSymbol(step.to, to))) continue;
+      if (how !== "calls" || !certain || !masked.startsWith(to.symbol.name, at) || !this.readable(to.file) || !this.isOnly(to) || isPlain(to.symbol) || to.symbol.name === to.symbol.parent || /^[A-Z][A-Z0-9_]+$/.test(to.symbol.name)) continue;
+      const inner = this.innerAt(on, at);
+      const same = steps.findIndex((step) => sameSymbol(step.to, to));
+      if (same >= 0 && nearness(steps[same]!) >= nearness({ inner })) continue;
+      if (same >= 0) steps.splice(same, 1);
       const open = /^[\w$!?]*\s*(?:(?:::)?<[^()]*>)?\s*\(/.exec(masked.slice(at, at + 200));
-      steps.push({ to, name: this.name(to), line, at, end: open ? closing(masked, at + open[0].length - 1) : at + to.symbol.name.length });
+      steps.push({ to, name: this.name(to), line, at, end: open ? closing(masked, at + open[0].length - 1) : at + to.symbol.name.length, ...(inner ? { inner } : {}) });
     }
     this.stepsOf.set(key, steps);
     return steps;
   }
 
-  /** Functions that use a declaration, with the place where each does: those whose name tells them apart, or all of them. */
+  /** The calls that can be put down to a function itself: not those of a function with a life of its own inside it. */
+  private callsOf(on: Declared): readonly Step[] { return this.steps(on).filter(({ inner }) => !inner || inner.isHanded); }
+
+  /** Functions that use a declaration, with the place where each does: those that do so themselves and whose name tells them apart, or all of them. */
   usersOf(on: Declared, isAll = false): Array<{ from: Declared; use: Reference }> {
     const { file, symbol } = on;
     const holder = symbol.parent ?? symbol.name;
@@ -291,7 +317,7 @@ export class Examiner {
       .sort((a, b) => Number(b === file) - Number(a === file) || this.project.file(b).rank - this.project.file(a).rank || a - b).slice(0, 14);
     return files.filter((at) => this.readable(at)).flatMap((at) => this.project.symbols(at).filter((from) => isCallable(from) && !(at === file && ((from.line <= symbol.line && symbol.endLine <= from.endLine) || (symbol.line <= from.line && from.endLine <= symbol.endLine))) && !(isType(symbol) && from.parent === symbol.name) && (isAll || (from.name !== from.parent && !isPlain(from) && this.isOnly({ file: at, symbol: from })))).flatMap((from) => {
       if (!this.mentions({ file: at, symbol: from }, symbol.name)) return [];
-      const use = this.project.references(at, from).find(({ to, certain }) => certain && sameSymbol(to, on));
+      const use = this.project.references(at, from).find(({ to, certain, at: place }) => certain && sameSymbol(to, on) && (isAll || (this.innerAt({ file: at, symbol: from }, place)?.isHanded ?? !this.innerAt({ file: at, symbol: from }, place))));
       return use ? [{ from: { file: at, symbol: from }, use }] : [];
     }));
   }
@@ -424,11 +450,12 @@ export class Examiner {
       if (guards.filter(({ condition }) => condition === guard.condition).length > 1) return [];
       const random = this.random("outcome", about);
       const elsewhere = this.wrong(on.file, random, (one) => isCallable(one.symbol) && !sameSymbol(one, on)).flatMap((one) => [...this.guards(one).map(({ outcome }) => outcome), ...this.returns(one)]);
-      const wrong = [...new Set([...(guard.otherwise ? [guard.otherwise] : []), ...shuffled([...new Set(near)], random).slice(0, 2), ...shuffled(usualOutcomes(this.project.file(on.file).language, guard.outcome), random), ...near, ...elsewhere])].filter((outcome) => outcome !== guard.outcome);
+      const { language } = this.project.file(on.file);
+      const wrong = [...new Set([...(guard.otherwise ? [guard.otherwise] : []), ...shuffled([...new Set(near)], random).slice(0, 2), ...shuffled(usualOutcomes(language, guard.outcome), random), ...near, ...elsewhere])].filter((outcome) => outcome !== guard.outcome && !(isNothing(outcome, language) && isNothing(guard.outcome, language)));
       const made = this.one({
         kind: "read", form: "outcome", about, subjects: [this.key(on)], value: 8 + (new Set(near).size > 2 ? 1 : 0), difficulty: "medium", level: "comprehension", place: { file: on.file, startLine: guard.line, endLine: guard.endLine }, citations: [this.at(on.file, guard.line, guard.endLine)],
         prompt: `${this.name(on)} checks ${tick(guard.condition)} on line ${guard.line} of ${this.path(on.file)}. What happens when that is ${guard.when ? "true" : "not true"}?`,
-        explanation: `${guard.endLine > guard.line ? `Lines ${guard.line} and ${guard.outcomeLine}` : `Line ${guard.line}`} of ${this.path(on.file)} ${guard.endLine > guard.line ? "say" : "says"} so.${guard.otherwise ? "" : " Nothing below it runs in that case."}`,
+        explanation: `${guard.endLine > guard.line ? `Lines ${guard.line} and ${guard.outcomeLine}` : `Line ${guard.line}`} of ${this.path(on.file)} ${guard.endLine > guard.line ? "say" : "says"} so.${guard.isLast ? " Nothing below it runs in that case." : ""}`,
         hint: `Read ${this.name(on)} from line ${on.symbol.line}.`,
       }, guard.outcome, wrong, random);
       return made ? [made] : [];
@@ -447,18 +474,24 @@ export class Examiner {
     const { language } = this.project.file(file);
     const analysis = this.project.analysis(file);
     if (!analysis?.masked || language === "shell") return [];
-    const { masked, lineStarts } = analysis;
     const text = this.project.text(file);
-    const [from, to] = [lineStarts[symbol.line - 1]!, lineStarts[symbol.endLine] ?? masked.length];
+    const from = analysis.lineStarts[symbol.line - 1]!;
+    // A `return` in a function inside this one ends that one.
+    const [code, body] = [this.code(on), this.ownCode(on)];
     const found: Guard[] = [];
+    // Go hands back what its named results hold, and code that waits for an end or a failure still runs.
+    const namesResults = language === "go" && /^\s*\(\s*\w+[\w, ]*\s[*\w[\].]+/.test(body.slice(closing(body, body.indexOf("(", body.search(new RegExp(`\\b${escaped(symbol.name)}\\s*[([]`))))));
+    const isCaught = /\b(?:finally|ensure|defer|catch|except|rescue)\b/.test(body);
     const add = (condition: readonly [number, number], outcome: readonly [number, number], when: boolean, end: number) => {
-      const said = text.slice(...condition).trim();
-      const done = outcomeOf(text.slice(...outcome).trim());
-      if (!done || said.length < 3 || said.length > 90 || /\n/.test(said) || /\berr\b\s*!=\s*nil|:=|\blet\b|^\(.*\)$/.test(said) || !balanced(masked.slice(...condition))) return;
-      const line = this.lineAt(file, condition[0]);
-      found.push({ condition: said, when, outcome: done, line, outcomeLine: this.lineAt(file, outcome[0]), endLine: this.lineAt(file, end) });
+      const [said, statement] = [condition, outcome].map(([a, b]) => text.slice(from + a, from + b).trim()) as [string, string];
+      const done = outcomeOf(statement);
+      // `return function () {` hands back more than one line can say.
+      if (/^\s*\{/.test(code.slice(outcome[1])) || /[=-]>$/.test(statement)) return;
+      if (!done || said.length < 3 || said.length > 90 || /\n/.test(said) || /\berr\b\s*!=\s*nil|:=|\blet\b|^\(.*\)$/.test(said) || !balanced(body.slice(...condition))) return;
+      if ((statement === "return" && namesResults) || (/^break\b/.test(statement) && leavesSwitch(body, condition[0]))) return;
+      const line = this.lineAt(file, from + condition[0]);
+      found.push({ condition: said, when, outcome: done, line, outcomeLine: this.lineAt(file, from + outcome[0]), endLine: this.lineAt(file, from + end), ...(/^(?:return|throw|raise)\b/.test(statement) && !isCaught ? { isLast: true } : {}) });
     };
-    const body = masked.slice(from, to);
     // `return a if b else c`, `return b ? a : c`
     for (const match of body.matchAll(/^[ \t]*return[ \t]+([^\n;]+?);?[ \t]*$/gm)) {
       const start = from + match.index + match[0].indexOf(match[1]!);
@@ -473,27 +506,27 @@ export class Examiner {
     // `return x if y`, `raise Z unless y`
     if (language === "ruby") {
       for (const match of body.matchAll(/^[ \t]*((?:return|raise|next|break)\b[^\n]*?)[ \t]+(if|unless)[ \t]+([^\n]+?)[ \t]*$/gm)) {
-        const start = from + match.index + match[0].indexOf(match[1]!);
-        const condition = from + match.index + match[0].lastIndexOf(match[3]!);
+        const start = match.index + match[0].indexOf(match[1]!);
+        const condition = match.index + match[0].lastIndexOf(match[3]!);
         add([condition, condition + match[3]!.trimEnd().length], [start, start + match[1]!.trimEnd().length], match[2] === "if", start);
       }
       return found;
     }
     for (const match of body.matchAll(/(?<=^|\n)([ \t]*)(if|unless)\b[ \t]*(?=[^\n])/g)) {
-      const start = from + match.index + match[0].length;
+      const start = match.index + match[0].length;
       let condition: [number, number];
       let after: number;
-      if (masked[start] === "(" && language !== "python" && language !== "go" && language !== "rust" && language !== "swift") {
-        const close = closing(masked, start);
+      if (body[start] === "(" && language !== "python" && language !== "go" && language !== "rust" && language !== "swift") {
+        const close = closing(body, start);
         condition = [start + 1, close - 1];
         after = close;
       } else {
-        const stop = masked.slice(start, start + 200).search(language === "python" ? /:[ \t]*(?:\n|$)/ : /\{[ \t]*(?:\n|$)/);
-        if (stop < 0 || masked.slice(start, start + stop).includes("\n")) continue;
+        const stop = body.slice(start, start + 200).search(language === "python" ? /:[ \t]*(?:\n|$)/ : /\{[ \t]*(?:\n|$)/);
+        if (stop < 0 || body.slice(start, start + stop).includes("\n")) continue;
         condition = [start, start + stop];
         after = start + stop;
       }
-      const rest = masked.slice(after, Math.min(to, after + 400));
+      const rest = body.slice(after, after + 400);
       const block = language === "python" ? /^:[ \t]*\n[ \t]*((?:return|raise|continue|break)\b[^\n]*)\n?/.exec(rest)
         : /^[ \t]*\{[ \t]*\n[ \t]*((?:return|throw|continue|break)\b[^\n]*?);?[ \t]*\n[ \t]*\}/.exec(rest) ?? /^[ \t]*\{?[ \t]*\n?[ \t]*((?:return|throw|continue|break)\b[^\n;]*?);?[ \t]*\}?[ \t]*(?:\n|$)/.exec(rest);
       if (!block || !balanced(block[1]!)) continue;
@@ -513,7 +546,10 @@ export class Examiner {
     const text = this.project.text(file);
     const found = !analysis?.masked ? [] : [...this.code(on).matchAll(/^[ \t]*(?:[{;][ \t]*)?(return\b[^\n;{}]+)(?:;|$)/gm)].flatMap((match) => {
       const at = from + match.index + match[0].indexOf(match[1]!);
-      return balanced(match[1]!) && !/ \? .* : |\bif\b.*\belse\b/.test(match[1]!) ? outcomeOf(text.slice(at, at + match[1]!.trimEnd().length)) ?? [] : [];
+      if (this.innerAt(on, at)) return [];
+      // `return total if total > 0` hands back what stands before the condition.
+      const said = this.project.file(file).language === "ruby" ? match[1]!.split(/\s(?:if|unless)\s/)[0]! : match[1]!;
+      return balanced(said) && !/ \? .* : |\bif\b.*\belse\b/.test(said) ? outcomeOf(text.slice(at, at + said.trimEnd().length)) ?? [] : [];
     });
     this.given.set(symbol, found);
     return found;
@@ -558,9 +594,10 @@ export class Examiner {
 
   /** "Which of these does `main` call first?" */
   callsFirst(on: Declared): Candidate | null {
-    const steps = this.steps(on);
+    const [steps, handed] = [this.steps(on).filter(({ inner }) => !inner), this.steps(on).filter(({ inner }) => inner?.isHanded)];
     const [first] = steps;
-    if (steps.length < 2 || !first) return null;
+    // Nobody can say from here when a function that is handed over runs.
+    if (steps.length < 2 || !first || handed.some(({ at }) => at < first.at)) return null;
     const about = this.key(on);
     const random = this.random("first", about);
     const code = this.code(on);
@@ -572,10 +609,18 @@ export class Examiner {
     const wrong = [...shuffled(later, random).slice(0, 2).map(({ name }) => name), ...outside.map((one) => this.name(one)), ...later.map(({ name }) => name)];
     return this.one({
       kind: "trace", form: "first", about, subjects: [this.key(on), this.key(first.to)], value: 7, difficulty: later.length > 1 ? "medium" : "easy", level: "comprehension", place: this.place(on), citations: [this.at(on.file, first.line), this.head(on)],
-      prompt: random() < 0.5 ? `Read ${this.name(on)} in ${this.path(on.file)} from the top. Which of these does it call first?` : `${this.name(on)} in ${this.path(on.file)} starts to run. Which of these functions is the first it calls?`,
+      prompt: random() < 0.5 || !this.isAlways(on, first.line) ? `Read ${this.name(on)} in ${this.path(on.file)} from the top. Which of these does it call first?` : `${this.name(on)} in ${this.path(on.file)} starts to run. Which of these functions is the first it calls?`,
       explanation: `It calls ${first.name} on line ${first.line}. ${later.length > 1 ? `The others come later or not at all: ${sentenceList(later.slice(0, 2).map(({ name, line }) => `${name} is on line ${line}`))}.` : `${later[0]!.name} comes later, on line ${later[0]!.line}.`}`,
       hint: `The function starts on line ${on.symbol.line}.`,
     }, first.name, wrong, random);
+  }
+
+  /** Whether a line runs every time its function does: no condition or loop holds it, and nothing ends the function before. */
+  private isAlways({ file, symbol }: Declared, line: number): boolean {
+    const indent = (at: number) => /^\s*/.exec(this.project.lines(file)[at - 1]!)![0].length;
+    const code = (at: number) => this.project.code(file, at, at);
+    return !/&&|\|\||\?|\b(?:if|unless|for|while|and|or|case|else)\b/.test(code(line))
+      && Array.from({ length: Math.max(0, line - symbol.line - 1) }, (_, row) => symbol.line + row + 1).every((at) => !code(at).trim() || (indent(at) >= indent(line) && !/\b(?:return|throw|raise|break|continue)\b/.test(code(at))));
   }
 
   /** "In which order do these calls come?" */
@@ -584,7 +629,7 @@ export class Examiner {
     const chosen: Step[] = [];
     for (const step of this.steps(on)) {
       const last = chosen.at(-1);
-      if (wordCount(code, step.to.symbol.name) === 1 && (!last || (step.line > last.line && step.at >= last.end))) chosen.push(step);
+      if (!step.inner && wordCount(code, step.to.symbol.name) === 1 && (!last || (step.line > last.line && step.at >= last.end))) chosen.push(step);
     }
     if (chosen.length < 3) return null;
     const about = this.key(on);
@@ -603,7 +648,7 @@ export class Examiner {
 
   /** "Which of these does `find` call?" */
   callsWhich(on: Declared): Candidate | null {
-    const steps = this.steps(on);
+    const steps = this.callsOf(on);
     if (steps.length < 2) return null;
     const about = this.key(on);
     const random = this.random("calls", about);
@@ -640,12 +685,12 @@ export class Examiner {
     const code = this.code(on);
     const about = this.key(on);
     const random = this.random("between", about);
-    const ways = this.steps(on).flatMap((step) => this.steps(step.to).filter(({ to }) => !sameSymbol(to, on) && !sameSymbol(to, step.to) && to.symbol.name !== step.to.symbol.name && !hasWord(code, to.symbol.name)).map((next) => ({ step, next, score: (next.to.symbol.doc ? 1 : 0) + (next.to.file !== step.to.file ? 1 : 0) + (this.steps(next.to).length ? 1 : 0) + random() * 2 })));
+    const ways = this.callsOf(on).flatMap((step) => this.callsOf(step.to).filter(({ to }) => !sameSymbol(to, on) && !sameSymbol(to, step.to) && to.symbol.name !== step.to.symbol.name && !hasWord(code, to.symbol.name)).map((next) => ({ step, next, score: (next.to.symbol.doc ? 1 : 0) + (next.to.file !== step.to.file ? 1 : 0) + (this.steps(next.to).length ? 1 : 0) + random() * 2 })));
     const [best] = ways.sort((a, b) => b.score - a.score);
     if (!best) return null;
     const { step, next } = best;
     const target = next.to.symbol.name;
-    const others = this.steps(on).filter(({ to }) => !sameSymbol(to, step.to) && !this.mentions(to, target)).map(({ name }) => name);
+    const others = this.callsOf(on).filter(({ to }) => !sameSymbol(to, step.to) && !this.mentions(to, target)).map(({ name }) => name);
     const wrong = this.wrong(step.to.file, random, (one) => isCallable(one.symbol) && !sameSymbol(one, on) && !sameSymbol(one, step.to) && !sameSymbol(one, next.to) && !this.mentions(one, target)).map((one) => this.name(one));
     return this.one({
       kind: "trace", form: "between", about, subjects: [this.key(on), this.key(step.to), this.key(next.to)], value: 9, difficulty: "hard", level: "analysis", place: this.place(on), citations: [this.at(on.file, step.line), this.at(step.to.file, next.line)],
@@ -666,7 +711,7 @@ export class Examiner {
     const walk = (path: Step[]): void => {
       if (path.length > best.length && path.length > 2 && isOnlyOrder(path, leads)) best = path;
       if (path.length >= 5) return;
-      for (const next of shuffled(this.steps(path.at(-1)!.to), random).slice(0, 6)) {
+      for (const next of shuffled(this.callsOf(path.at(-1)!.to), random).slice(0, 6)) {
         if (best.length >= 5 || (budget -= 1) < 0) return;
         if (path.every(({ to, name }) => !sameSymbol(to, next.to) && name !== next.name)) walk([...path, next]);
       }
@@ -1058,8 +1103,9 @@ export class Examiner {
   }
 }
 
-interface Guard { condition: string; when: boolean; outcome: string; /** What happens in the other case, when the same line says so. */ otherwise?: string; line: number; outcomeLine: number; endLine: number }
+interface Guard { condition: string; when: boolean; outcome: string; /** What happens in the other case, when the same line says so. */ otherwise?: string; line: number; outcomeLine: number; endLine: number; /** Nothing below it runs. */ isLast?: true }
 const GOES_ON = "It carries on with the line below.";
+const NOTHING = "It returns at once, with nothing to hand back.";
 
 /** What might as well have happened, and is ruled out by what does. */
 function usualOutcomes(language: string | null, right: string): string[] {
@@ -1067,6 +1113,30 @@ function usualOutcomes(language: string | null, right: string): string[] {
   const fails = language === "python" || language === "ruby" ? "It raises an error." : language === "go" || language === "rust" ? "It panics." : language === "c" ? "It ends the program." : "It throws an error.";
   return [GOES_ON, ...(/^It (?:throws|raises)/.test(right) || /panic|exit|abort|throw|raise/.test(right) ? [] : [fails]), ...(/\b(?:null|nil|None|NULL|undefined|nullptr)\b/.test(right) ? [] : [`It returns \`${nothing}\`.`])];
 }
+
+/** Whether an outcome hands back nothing at all; where a function always hands something back, that is what a bare `return` gives. */
+function isNothing(outcome: string, language: string | null): boolean {
+  const nothing = language === "python" ? "None" : language === "ruby" ? "nil" : /^(?:typescript|javascript|vue|svelte|astro)$/.test(language ?? "") ? "undefined" : null;
+  return outcome === NOTHING || (nothing !== null && outcome === `It returns \`${nothing}\`.`);
+}
+
+/** Whether a `break` in a place of a function ends a `switch` rather than a loop. */
+function leavesSwitch(code: string, at: number): boolean {
+  let depth = 0;
+  for (let open = at; open >= 0; open -= 1) {
+    if (code[open] === "}") depth += 1;
+    else if (code[open] === "{" && (depth -= 1) < 0) {
+      depth = 0;
+      const head = code.slice(Math.max(code.lastIndexOf(";", open), code.lastIndexOf("}", open), code.lastIndexOf("{", open - 1)) + 1, open);
+      if (/\b(?:switch|select)\b/.test(head)) return true;
+      if (/\b(?:for|while|do|loop|foreach|repeat)\b/.test(code.slice(code.lastIndexOf("\n", open) + 1, open) + head)) return false;
+    }
+  }
+  return false;
+}
+
+/** How closely a call belongs to a function: its own, that of a function it hands over, or that of one that stands inside it. */
+const nearness = ({ inner }: Pick<Step, "inner">) => !inner ? 2 : inner.isHanded ? 1 : 0;
 
 function balanced(code: string): boolean {
   let depth = 0;
@@ -1098,7 +1168,7 @@ function outcomeOf(statement: string): string | null {
   const [, word, rest = ""] = /^(return|throw|raise|continue|break|next)\b\s*([\s\S]*)$/.exec(statement.replace(/;$/, "")) ?? [];
   if (!word || /\n/.test(rest) || rest.length > 100) return null;
   switch (word) {
-    case "return": return !rest ? "It returns at once, with nothing to hand back." : /^err(?:or)?$/.test(rest) ? null : `It returns ${tick(rest)}.`;
+    case "return": return !rest ? NOTHING : /^err(?:or)?$/.test(rest) ? null : `It returns ${tick(rest)}.`;
     case "throw": return rest ? `It throws ${tick(rest.replace(/^new\s+/, ""))}.` : null;
     case "raise": return rest ? `It raises ${tick(rest)}.` : null;
     case "break": return rest ? null : "It leaves the loop.";
