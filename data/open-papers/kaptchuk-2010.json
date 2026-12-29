@@ -1,0 +1,211 @@
+{
+  "key": "doi:10.1371/journal.pone.0015591",
+  "field": "Medicine",
+  "level": 1,
+  "summary": "People given a dummy pill often report feeling better, and it is widely believed that this works only if they think the pill may be real. That would leave a doctor to choose between the effect and honesty. Testing it is awkward, because a person who is told the truth cannot be kept from knowing it. This trial gave people with irritable bowel syndrome either pills openly called placebo or no pills, for three weeks.",
+  "before": [
+    "What a placebo is",
+    "Why a trial divides its patients into groups by chance",
+    "What an average and the spread around it say"
+  ],
+  "after": [
+    "Why a trial of an open placebo needs a group that gets no pills",
+    "What the patients were told, and why that belongs to the treatment tested",
+    "What it means that the patients could not be blind, and which doubts that leaves",
+    "What a small trial of three weeks can and cannot settle"
+  ],
+  "about": {
+    "who": "Ted Kaptchuk and colleagues, most of them at Harvard Medical School and hospitals tied to it, with a bioethicist from the US National Institutes of Health and a psychologist from the University of Hull in England.",
+    "why": "In a survey, about half of the American internists and rheumatologists prescribed treatments that they saw as placebos, which is hard to square with informed consent. The authors’ own earlier interviews suggested that patients given hidden placebos could live with much doubt and still benefit."
+  },
+  "sections": {
+    "Methods": "Says who could take part, what each group was told and given, what was measured and who did the measuring.",
+    "Results": "Reports who was in each group, what changed, and what patients wrote when the trial ended.",
+    "Discussion": "Weighs the size of what was seen, sets it beside drug trials, suggests reasons and turns to the ethics.",
+    "Limitations": "Lists what could be wrong with the study and answers each worry as far as it can."
+  },
+  "terms": [
+    { "term": "placebo", "meaning": "A treatment with nothing in it that acts on the illness, such as a sugar pill." },
+    { "term": "open-label", "meaning": "Given openly: the patient is told what the pill is." },
+    { "term": "irritable bowel syndrome", "meaning": "A long-lasting disorder of the gut, with pain and changed bowel habits." },
+    { "term": "informed consent", "meaning": "A patient agrees to a treatment only after being told what it is." },
+    { "term": "double-blind", "meaning": "Neither the patient nor the person judging the result knows which treatment was given." },
+    { "term": "intent-to-treat", "meaning": "Everyone is counted in the group they were put in, whether or not they followed the plan to the end." },
+    { "term": "effect size", "meaning": "How far apart two groups are, measured against how much people within them differ." },
+    { "term": "report bias", "meaning": "Answers that drift from what a person feels, for instance out of a wish to please the researcher." }
+  ],
+  "figures": {
+    "Figure 1": "Follow the patients down the chart and count how many of each group were still answering at the end.",
+    "Table 1": "See how alike the two groups were before anything was done.",
+    "Figure 2": "Compare the two groups on each measure, and look at the error bars.",
+    "Table 2": "Read every measure at both visits, not only the one the paper leads with."
+  },
+  "questions": [
+    {
+      "id": "guess",
+      "kind": "predict",
+      "ask": "Patients were told plainly that their pills had no medicine in them. After three weeks, how do you expect them to compare with patients who got no pills?",
+      "options": [
+        "They report clearly more improvement",
+        "About the same, since knowing cancels the effect",
+        "Better in the first days, then no different",
+        "Worse, since being handed nothing discourages them"
+      ],
+      "why": "At both visits the group on open placebo reported more improvement than the group without pills. The belief that knowing cancels the effect did not hold up in this trial, which was small and short.",
+      "quotes": ["patients treated with open-label placebo had significantly greater scores than the no-treatment control on the main outcome measure, Global Improvement Scale (IBS-GIS)"]
+    },
+    {
+      "id": "rationale",
+      "kind": "passage",
+      "ask": "A doctor hands a patient a bottle marked placebo and says nothing more. Does this trial tell the doctor what to expect?",
+      "options": [
+        "No, since the pills came with an upbeat explanation that was tested with them",
+        "Yes, since the honest label is the part of the treatment that was under test",
+        "Yes, since the patients paid little attention to what the staff told them",
+        "No, since the patients in the trial took the pills to hold some medicine"
+      ],
+      "why": "What was tested is a package: the pills, the honest description and about fifteen minutes on why such pills might help. The trial cannot say what a bare bottle would do.",
+      "quotes": [
+        "Our rationale had a positive framing with the aim of optimizing placebo response.",
+        "then explained in an approximately fifteen minute a priori script the following ‘‘four discussion points:’’"
+      ]
+    },
+    {
+      "id": "same-care",
+      "kind": "passage",
+      "ask": "Suppose the group without pills had only filled in forms by post. What would the trial then be unable to tell?",
+      "options": [
+        "Whether the pills or the attention made the difference",
+        "Whether the patients given pills felt any better at all",
+        "Whether chance had decided which group a patient joined",
+        "Whether the patients knew that their pills were inert"
+      ],
+      "why": "Seeing a kind professional can help on its own, and this group did improve. Because both groups had the same visits, the extra gain is not explained by the visits.",
+      "quotes": [
+        "The patient-provider relationship and contact time was similar in both groups.",
+        "we believe that the incremental improvement in our open-label arm was due to the addition of open-label placebo treatment"
+      ]
+    },
+    {
+      "id": "told-last",
+      "kind": "passage",
+      "ask": "Patients learned their group only in the last moments of the first interview. What is gained by waiting so long?",
+      "options": [
+        "Up to then nobody could treat the two groups differently",
+        "The patients could not find out that any pills were inert",
+        "The envelopes could be filled to suit each examination",
+        "Each provider could choose who would do well on pills"
+      ],
+      "why": "If the staff had known who would get pills, they might have been warmer or more hopeful with them. Everyone heard the same explanation before the envelope was opened.",
+      "quotes": ["Until this point, the patient-provider interaction --- including delivering the persuasive rationale and the explanation of the importance of both groups – was similar for all participants."]
+    },
+    {
+      "id": "understood",
+      "kind": "passage",
+      "ask": "Suppose most pill takers had written that they guessed the pills held a real drug. What would that do to the point of the study?",
+      "options": [
+        "It would no longer show what an open placebo does",
+        "It would show that the pills had no effect on anyone",
+        "It would matter little, since the pills were still inert",
+        "It would show that the other group felt disappointed"
+      ],
+      "why": "The question is what happens when people know. If they believed in a hidden drug, the trial would be an ordinary placebo effect under another name. The answers suggest that in general they did understand.",
+      "quotes": ["This qualitative data seemed to indicate that, in general, patients understood they were taking placebo and were not overly disappointed in being in the no-treatment arm."]
+    },
+    {
+      "id": "certainty",
+      "kind": "passage",
+      "ask": "Relief was more common here than on placebo in usual drug trials. What explanation do the authors suggest?",
+      "options": [
+        "Being sure to get the treatment may do more than a half chance",
+        "Inert pills may work better than the drugs they are compared with",
+        "Drug trials tell their patients that the pills will not help",
+        "The patients here were less ill than those in drug trials"
+      ],
+      "why": "In a blind drug trial a patient knows that the pill may be a dummy. Here the dummy was the treatment, and everyone in the group knew they had it. The authors call this speculation, not a finding.",
+      "quotes": [
+        "It may be that one hundred percent certainty that one is receiving the ‘‘treatment of interest’’ (in this case open-label placebo) is more placebogenic than a fifty percent probability of receiving an inactive control.",
+        "We speculate that it is an indication of the credibility of our open-label rationale."
+      ]
+    },
+    {
+      "id": "pleasing",
+      "kind": "passage",
+      "ask": "The results rest on what patients say about themselves. Why can the authors not rule out that some said what would please?",
+      "options": [
+        "Neither group could be kept from knowing what it was getting",
+        "The assessors were told which patients had been given pills",
+        "The questionnaires were filled in at home without any help",
+        "The sample was too small for the assessors to be kept blind"
+      ],
+      "why": "The researcher who took the answers did not know the groups, but the patients did. A person who has just been given hopeful pills may lean towards saying they helped.",
+      "quotes": [
+        "However, given the impossibility of double-blind assessment of open placebo versus no-treatment control, the effects of report bias cannot be eliminated.",
+        "All assessments were performed by a researcher who was blind to treatment assignment."
+      ]
+    },
+    {
+      "id": "argument",
+      "kind": "argument",
+      "ask": "Put the argument of the paper in order.",
+      "steps": [
+        "A placebo is thought to work only when it is hidden, which clashes with honesty",
+        "So the belief is put to a test in which the placebo is given openly",
+        "Patients cannot then be blind, so the comparison is a group with the same care but no pills",
+        "The group with open pills reports more improvement than that group",
+        "So honest placebos may have a use, if further and larger trials bear this out"
+      ],
+      "why": "The problem comes before the test, and the test decides what it has to be compared with. The claim about use comes last and stays tentative.",
+      "quotes": [
+        "However, it is widely believed that response to placebo requires concealment or deception.",
+        "We tested whether open-label placebo (non-deceptive and non-concealed administration) is superior to a no-treatment control with matched patient-provider interactions",
+        "The patient-provider relationship and contact time was similar in both groups.",
+        "rationale had clinically meaningful symptom improvement that was significantly better than a no-treatment control group with matched patient-provider interaction.",
+        "Clearly replication and further research is essential before such a practice could be implemented."
+      ]
+    },
+    {
+      "id": "evidence",
+      "kind": "claims",
+      "ask": "Match each claim with the evidence the paper gives for it.",
+      "pairs": [
+        ["The pill takers knew there was no drug in the pills", "Asked what was inside, most who answered named sugar, the like, or nothing"],
+        ["Disappointment in the other group is unlikely to explain the gap", "Three in four who answered said they were not let down"],
+        ["The gain is large enough to matter to a patient", "A symptom score fell by more than the 50 points that mark real change"],
+        ["Which of the two providers a patient saw made no clear difference", "The main score did not differ significantly between the two"],
+        ["The open placebo may compare well with a drug in use", "The shares with relief looked much like those in trials of alosetron"]
+      ],
+      "why": "Each claim meets a different doubt: whether the patients were deceived, whether the other group sulked, whether the gain is worth having, whether one provider drove it, and how it stands beside a drug.",
+      "quotes": [
+        "of the 29 who responded, 16 wrote ‘‘sugar’’ (12), ‘‘flour’’ (3) or ‘‘calcium’’ (1),’’ 6 responded ‘‘nothing,’’",
+        "with 76% of them reporting that they were not disappointed with their assignment",
+        "An improvement from baseline of 50 points on the IBS-SSS reliably indicates meaningful symptomatic improvement.",
+        "No significant differences were found between providers on the primary outcome measure, IBS-GIS",
+        "Our results were remarkably similar (59% for openplacebo; 35% for no-treatment control)"
+      ]
+    },
+    {
+      "id": "limits",
+      "kind": "limits",
+      "ask": "Which of these does the trial support, and which would take another study to know?",
+      "groups": {
+        "This trial supports it": [
+          "Some patients with this illness will take pills they know to be inert",
+          "Over three weeks they can report more gain than patients without pills"
+        ],
+        "It would take another study": [
+          "Whether the gain is still there after half a year",
+          "Whether pills without the hopeful explanation would do the same",
+          "Whether illnesses measured by blood tests or scans respond alike",
+          "How much of the gain comes from a wish to please"
+        ]
+      },
+      "why": "The trial was small and short, used one illness judged by what patients report, and tested the pills together with their explanation. It had no way to separate felt change from polite answers.",
+      "quotes": [
+        "Most importantly, our sample size was relatively small and the trial duration was too short to obtain estimates of long-term effects.",
+        "patients are willing to take open-label placebos and that such a treatment may have salubrious effects",
+        "Further studies of open placebo are merited not only for IBS but for illnesses primarily diagnosed by subjective symptoms and introspective self-appraisal."
+      ]
+    }
+  ]
+}
