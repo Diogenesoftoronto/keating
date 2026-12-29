@@ -55,8 +55,8 @@ interface Draft {
   after: Lines | null;
 }
 
-/** What happened inside one declaration that is in both versions. */
-interface Touched extends SymbolPair { added: number[]; removed: number[]; isCode: boolean }
+/** What happened inside one declaration that is in both versions: newer lines that came and older ones that went. */
+export interface Touched extends SymbolPair { added: number[]; removed: number[]; /** Whether more than a comment or the layout is different. */ isCode: boolean }
 
 /** "line 18", or "lines 18 and 21". */
 const lines = (all: readonly number[]) => { const each = [...new Set(all)]; return `line${each.length > 1 ? "s" : ""} ${sentenceList(each.map(String))}`; };
@@ -76,8 +76,7 @@ const BRANCH = /^(?:\}\s*)?(?:else\s+)?(?:if|elif|elsif|unless|guard|while|when|
  * lines of a commit only when its text is at hand.
  */
 export function buildChangeWalkthrough(older: ChangeSide | undefined, newer: ChangeSide, options: BuildChangeOptions = {}): ChangeWalkthrough {
-  const now = projectOf(newer.index, newer.files);
-  const was = older ? projectOf(older.index, older.files) : new Project({ ...newer.index, files: [], modules: [], entryPoints: [], hotPaths: [], cycles: [], dependencies: [], skipped: [] }, new Map());
+  const [was, now] = sidesOf(older, newer);
   const change = readChange(was, now);
   const drafts = arrange(new Reviewer(change).drafts());
   const { index } = now;
@@ -98,6 +97,11 @@ export function buildChangeWalkthrough(older: ChangeSide | undefined, newer: Cha
   };
 }
 
+/** Both commits as projects. Before a first commit there was nothing. */
+export function sidesOf(older: ChangeSide | undefined, newer: ChangeSide): [was: Project, now: Project] {
+  return [older ? projectOf(older.index, older.files) : new Project({ ...newer.index, files: [], modules: [], entryPoints: [], hotPaths: [], cycles: [], dependencies: [], skipped: [] }, new Map()), projectOf(newer.index, newer.files)];
+}
+
 /** A comparison with the lines that differ in each file. */
 export interface Change extends Comparison {
   /** By position of the newer file; only for files whose two texts are at hand. */
@@ -111,12 +115,82 @@ export function readChange(was: Project, now: Project): Change {
   return { ...comparison, hunks };
 }
 
+/** The innermost declaration around each line, its comment included. */
+function ownersIn(project: Project, file: number): Array<IndexedSymbol | undefined> {
+  const owners: Array<IndexedSymbol | undefined> = [];
+  for (const symbol of project.symbols(file).filter(({ kind }) => kind !== "heading").sort((a, b) => spanOf(b) - spanOf(a) || a.line - b.line)) {
+    const { startLine, endLine } = project.range(file, symbol);
+    for (let line = startLine; line <= endLine; line += 1) owners[line] = symbol;
+  }
+  return owners;
+}
+
+/** The declarations of both commits in which lines differ, by the newer one. */
+export function traceChange({ older: was, newer: now, symbols, files, hunks }: Change): ReadonlyMap<IndexedSymbol, Touched> {
+  const touched = new Map<IndexedSymbol, Touched>();
+  const partner = new Map([...symbols.kept, ...symbols.moved].flatMap((pair) => [[pair.to.symbol, pair] as const, [pair.from.symbol, pair] as const]));
+  for (const { from, to } of [...files.modified, ...files.moved]) {
+    const [before, after] = [ownersIn(was, from), ownersIn(now, to)];
+    const put = (side: "added" | "removed", project: Project, file: number, owner: IndexedSymbol | undefined, line: number) => {
+      const pair = owner && partner.get(owner);
+      if (!pair || !project.lines(file)[line - 1]?.trim()) return;
+      const seen = touched.get(pair.to.symbol) ?? { ...pair, added: [], removed: [], isCode: false };
+      seen[side].push(line);
+      seen.isCode ||= project.code(file, line, line).trim() !== "";
+      touched.set(pair.to.symbol, seen);
+    };
+    for (const hunk of hunks.get(to) ?? []) {
+      for (let line = hunk.from + 1; line <= hunk.to; line += 1) put("removed", was, from, before[line], line);
+      for (let line = hunk.newFrom + 1; line <= hunk.newTo; line += 1) put("added", now, to, after[line], line);
+    }
+  }
+  // Moving a line break is no change to what the code does.
+  const squash = (project: Project, { file, symbol }: Declared) => project.lines(file).slice(symbol.line - 1, symbol.endLine).filter((_, row) => project.code(file, symbol.line + row, symbol.line + row).trim()).join("").replace(/\s+/g, "");
+  for (const one of touched.values()) if (one.isCode && squash(was, one.from) === squash(now, one.to)) one.isCode = false;
+  return touched;
+}
+
+/** Whether a line of the newer commit was not there before. */
+export function isNewLine({ files, hunks }: Change, file: number, line: number): boolean {
+  return files.added.includes(file) || (hunks.get(file) ?? []).some(({ newFrom, newTo }) => newFrom < line && line <= newTo);
+}
+
+/** Whether the head of a declaration says something else now. What stands before it can change how a head is understood, but not what it says. */
+export function isRedeclared({ older, newer }: Pick<Change, "older" | "newer">, pair: SymbolPair): boolean {
+  if (!isOtherHead(pair)) return false;
+  const { from, to } = pair;
+  const squash = (text: string) => text.replace(/\s+/g, "");
+  const length = Math.max(squash(from.symbol.signature!).length, squash(to.symbol.signature!).length);
+  const head = (project: Project, { file, symbol }: Declared) => {
+    let text = "";
+    for (const line of project.lines(file).slice(symbol.line - 1, symbol.endLine)) { if (text.length >= length) break; text += squash(line); }
+    return text;
+  };
+  const [before, after] = [head(older, from), head(newer, to)];
+  return !before || !after || before !== after;
+}
+
+/** A declaration with its head as the file has it, where the index had to cut that short. */
+export function wholeHead(project: Project, { file, symbol }: Declared): IndexedSymbol {
+  if (!symbol.signature?.endsWith("…")) return symbol;
+  const code = project.code(file, symbol.line, Math.min(symbol.endLine, symbol.line + 30));
+  const open = code.indexOf("(", Math.max(0, code.indexOf(symbol.name)));
+  const start = project.analysis(file)?.lineStarts[symbol.line - 1];
+  if (open < 0 || start === undefined) return symbol;
+  return { ...symbol, signature: project.text(file).slice(start, start + closing(code, open)).replace(/\s+/g, " ").trim() };
+}
+
+/** What `type Mode = "add" | "find"` lists; null when a head lists nothing. */
+export function casesOf(head: string): string[] | null {
+  return head.endsWith("…") || !/^(?:export\s+)?type\b[^=]*=/.test(head) ? null : head.slice(head.indexOf("=") + 1).split("|").map((part) => part.trim()).filter(Boolean);
+}
+
 // ---- Finding the steps ----
 
 const isShort = (symbol: IndexedSymbol) => spanOf(symbol) < 4;
 
 /** Whether a call may leave a parameter out, by how it is written: with a default, a question mark, or taking what is left over. */
-function canLeaveOut(parameter: string, language: string | null): boolean {
+export function canLeaveOut(parameter: string, language: string | null): boolean {
   let flat = parameter;
   for (let last = ""; last !== flat;) { last = flat; flat = flat.replace(/\([^()]*\)|\[[^[\]]*\]|\{[^{}]*\}|<[^<>]*>/g, ""); }
   return /(?<![=!<>])=(?![=>])|\.\.\.|^\*|[\w$]\?\s*:|^(?:params|vararg)\b/.test(flat) || (language === "ruby" && /^&|^\w+:\s*\S/.test(flat));
@@ -127,9 +201,7 @@ class Reviewer {
   private readonly was: Project;
   private readonly newer: Examiner;
   private readonly older: Examiner;
-  private readonly touched = new Map<IndexedSymbol, Touched>();
-  /** Newer lines of a file that changed outside every declaration, with older ones that went. */
-  private readonly loose = new Map<number, { added: number[]; removed: number[] }>();
+  private readonly touched: ReadonlyMap<IndexedSymbol, Touched>;
   private readonly told = new Set<IndexedSymbol>();
   /** Nothing came before, so that a thing is new goes without saying. */
   private readonly isFirst: boolean;
@@ -141,7 +213,7 @@ class Reviewer {
     const main = (project: Project) => project.index.files.map((_, at) => at).filter((at) => project.isMain(at) && project.file(at).code > 0);
     this.newer = new Examiner(this.now, "change", main(this.now));
     this.older = new Examiner(this.was, "change", main(this.was));
-    this.trace();
+    this.touched = traceChange(change);
   }
 
   drafts(): Draft[] {
@@ -150,45 +222,6 @@ class Reviewer {
     steps.push(...this.otherFiles(known));
     this.addLinks(steps);
     return this.fold(steps);
-  }
-
-  // ---- Which lines belong to what ----
-
-  /** The innermost declaration around each line, its comment included. */
-  private owners(project: Project, file: number): Array<IndexedSymbol | undefined> {
-    const owners: Array<IndexedSymbol | undefined> = [];
-    for (const symbol of project.symbols(file).filter(({ kind }) => kind !== "heading").sort((a, b) => spanOf(b) - spanOf(a) || a.line - b.line)) {
-      const { startLine, endLine } = project.range(file, symbol);
-      for (let line = startLine; line <= endLine; line += 1) owners[line] = symbol;
-    }
-    return owners;
-  }
-
-  private trace(): void {
-    const { symbols, files, hunks } = this.change;
-    const partner = new Map([...symbols.kept, ...symbols.moved].flatMap((pair) => [[pair.to.symbol, pair] as const, [pair.from.symbol, pair] as const]));
-    const lost = new Set([...symbols.added, ...symbols.removed].map(({ symbol }) => symbol));
-    for (const { from, to } of [...files.modified, ...files.moved]) {
-      const [before, after] = [this.owners(this.was, from), this.owners(this.now, to)];
-      const loose = { added: [] as number[], removed: [] as number[] };
-      const put = (side: "added" | "removed", project: Project, file: number, owner: IndexedSymbol | undefined, line: number) => {
-        if (!project.lines(file)[line - 1]?.trim() || (owner && lost.has(owner))) return;
-        const pair = owner && partner.get(owner);
-        if (!pair) { loose[side].push(line); return; }
-        const seen = this.touched.get(pair.to.symbol) ?? { ...pair, added: [], removed: [], isCode: false };
-        seen[side].push(line);
-        seen.isCode ||= project.code(file, line, line).trim() !== "";
-        this.touched.set(pair.to.symbol, seen);
-      };
-      for (const hunk of hunks.get(to) ?? []) {
-        for (let line = hunk.from + 1; line <= hunk.to; line += 1) put("removed", this.was, from, before[line], line);
-        for (let line = hunk.newFrom + 1; line <= hunk.newTo; line += 1) put("added", this.now, to, after[line], line);
-      }
-      if (loose.added.length || loose.removed.length) this.loose.set(to, loose);
-    }
-    // Moving a line break is no change to what the code does.
-    const squash = (project: Project, { file, symbol }: Declared) => project.lines(file).slice(symbol.line - 1, symbol.endLine).filter((_, row) => project.code(file, symbol.line + row, symbol.line + row).trim()).join("").replace(/\s+/g, "");
-    for (const one of this.touched.values()) if (one.isCode && squash(this.was, one.from) === squash(this.now, one.to)) one.isCode = false;
   }
 
   // ---- Saying who needs it ----
@@ -235,9 +268,7 @@ class Reviewer {
     return known;
   }
 
-  private isNewLine(file: number, line: number): boolean {
-    return this.change.files.added.includes(file) || (this.change.hunks.get(file) ?? []).some(({ newFrom, newTo }) => newFrom < line && line <= newTo);
-  }
+  private isNewLine(file: number, line: number): boolean { return isNewLine(this.change, file, line); }
 
   /** The declaration a way in leads to. */
   private starter({ file, line }: { file: number; line?: number }): IndexedSymbol | undefined {
@@ -320,7 +351,7 @@ class Reviewer {
   /** Declarations that are called or written differently now. */
   private heads(): Draft[] {
     const found: Draft[] = [];
-    for (const pair of [...this.change.symbols.kept, ...this.change.symbols.moved].filter((one) => isOtherHead(one) || this.isOtherAfterCut(one))) {
+    for (const pair of [...this.change.symbols.kept, ...this.change.symbols.moved].filter((one) => isRedeclared(this.change, one) || this.isOtherAfterCut(one))) {
       const { to } = pair;
       const { symbol, file } = to;
       const isInner = symbol.kind === "variable" || (symbol.kind === "constant" && !symbol.exported);
@@ -375,16 +406,14 @@ class Reviewer {
       if (before.includes("=") && after.includes("=")) return [`${name} has another value`, `${name} was ${tick(value(before))}, and is ${tick(value(after))} now.`, null];
       return [`${name} is declared differently`, `${name} is declared differently. ${heads}`, null];
     }
-    // `type Mode = "add" | "find"` lists what it allows.
-    const cases = (head: string) => head.endsWith("…") || !/^(?:export\s+)?type\b[^=]*=/.test(head) ? null : head.slice(head.indexOf("=") + 1).split("|").map((part) => part.trim()).filter(Boolean);
-    const [allowed, allows] = [cases(before), cases(after)];
+    const [allowed, allows] = [casesOf(before), casesOf(after)];
     if (allowed && allows && allows.length + allowed.length > 2 && [...allowed, ...allows].every((part) => /^(?:"[^"]*"|'[^']*'|[\w.]+)$/.test(part))) {
       const [more, less] = [allows.filter((part) => !allowed.includes(part)), allowed.filter((part) => !allows.includes(part))];
       if (more.length + less.length) return [`${name} ${more.length ? "now allows" : "no longer allows"} ${sentenceList((more.length ? more : less).slice(0, 3).map(tick))}`, `${name} ${[more.length ? `now allows ${sentenceList(more.map(tick))}` : "", less.length ? `no longer allows ${sentenceList(less.map(tick))}` : ""].filter(Boolean).join(", and ")}. ${heads}`, less.length ? "Code that still uses the old value has to change." : "Code that tells the values apart has one more to deal with."];
     }
     if (!isCallable(to.symbol)) return [`${name} is declared differently`, `${name} is declared differently. ${heads}`, null];
-    const whole = this.wholeHead(this.now, to);
-    const [old, fresh] = [parametersOf(this.wholeHead(this.was, from), language), parametersOf(whole, language)];
+    const whole = wholeHead(this.now, to);
+    const [old, fresh] = [parametersOf(wholeHead(this.was, from), language), parametersOf(whole, language)];
     if (old && fresh) {
       const [gained, lost] = [fresh.filter((one) => !old.includes(one)), old.filter((one) => !fresh.includes(one))];
       // The first argument that was there before and now comes after a new one.
@@ -409,18 +438,8 @@ class Reviewer {
   /** Whether two long heads that look alike differ in the part that the index had to cut off. */
   private isOtherAfterCut({ from, to }: SymbolPair): boolean {
     if (!isCallable(to.symbol) || !to.symbol.signature?.endsWith("…") || !this.was.lines(from.file).length || !this.now.lines(to.file).length) return false;
-    const [old, fresh] = [parameterTexts(this.wholeHead(this.was, from)), parameterTexts(this.wholeHead(this.now, to))];
+    const [old, fresh] = [parameterTexts(wholeHead(this.was, from)), parameterTexts(wholeHead(this.now, to))];
     return old !== null && fresh !== null && old.join() !== fresh.join();
-  }
-
-  /** A declaration with its head as the file has it, where the index had to cut that short. */
-  private wholeHead(project: Project, { file, symbol }: Declared): IndexedSymbol {
-    if (!symbol.signature?.endsWith("…")) return symbol;
-    const code = project.code(file, symbol.line, Math.min(symbol.endLine, symbol.line + 30));
-    const open = code.indexOf("(", Math.max(0, code.indexOf(symbol.name)));
-    const start = project.analysis(file)?.lineStarts[symbol.line - 1];
-    if (open < 0 || start === undefined) return symbol;
-    return { ...symbol, signature: project.text(file).slice(start, start + closing(code, open)).replace(/\s+/g, " ").trim() };
   }
 
   // ---- Things that came, went or moved ----

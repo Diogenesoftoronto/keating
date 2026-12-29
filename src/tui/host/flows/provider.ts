@@ -46,7 +46,8 @@ export async function showProviderLogin(deps: ProviderDeps, why?: string): Promi
         return presentTextInput(prompt.message, undefined, prompt.placeholder, {
           secret: prompt.type === "secret",
           signal: prompt.signal,
-          preserveOnCancel: false,
+          // A code or an address copied over several lines is still one.
+          breaks: "drop",
         });
       },
       notify: (event) => {

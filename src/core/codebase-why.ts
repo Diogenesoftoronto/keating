@@ -1,10 +1,10 @@
-/** `keating codebase why`: why a file, or some of its lines, are the way they are, as far as anyone wrote it down. */
+/** `keating codebase why`: why a file, or a function or some lines in it, are the way they are, as far as anyone wrote it down. */
 import { readFileSync, statSync } from "node:fs";
 import { basename, dirname, join, resolve } from "node:path";
 
 import {
-  asShown, checkpointIds, ENTIRE_SETTINGS, forgeLink, isSilent, isTold, readMessage, readSessions, recordsHome, tellApart, tellOnce, whatWasSaid, whyChange,
-  type AskedSession, type HistoryCommit, type LineRange, type RepoPlace, type StorySourceKind, type ToldChange,
+  analyseFile, asShown, checkpointIds, declaredAt, ENTIRE_SETTINGS, forgeLink, isTold, readMessage, readSessions, recordsHome, tellApart, tellOnce, traceLines, whatWasSaid, whyChange,
+  type AskedSession, type Declared, type HistoryCommit, type IndexedSymbol, type LineRange, type RepoPlace, type StorySourceKind, type ToldChange,
 } from "../../shared/codebase/index.js";
 import { blameLines, changesTo, openRecords, openRepository, readCommits, type BlamedChange, type GitRepository } from "./codebase-git.js";
 import { color } from "./theme.js";
@@ -15,11 +15,13 @@ export interface WhyAnswer {
   path: string;
   /** Null when the whole file was asked about. */
   lines: LineRange | null;
+  /** What the lines declare, when they are a function, a class or the like, and the commit it came with. That is null where it could not be told, as for one that is not committed yet. */
+  declares: { name: string; cameWith: string | null } | null;
   /** The commit that is checked out. */
   commit: string;
   /** The address of the repository on its forge, when it is on one Keating knows. */
   repository: string | null;
-  /** The changes that wrote the lines, or all changes to the file. Newest first. */
+  /** The changes that wrote the lines and the one that a function came with, or all changes to the file. Newest first. */
   changes: AnsweredChange[];
   /** Lines nobody has committed yet. */
   uncommitted: LineRange[];
@@ -35,7 +37,7 @@ export interface AnsweredChange {
   date: string;
   /** Its page on the forge; null when it was not pushed. */
   url: string | null;
-  /** The lines it wrote; null when the whole file was asked about. */
+  /** The lines it wrote, of which none may be left; null when the whole file was asked about. */
   lines: LineRange[] | null;
   /** The file came with it. */
   isFirst: boolean;
@@ -64,19 +66,41 @@ export interface MissingRecord {
   fetch: string | null;
 }
 
-/** Reads `src/queue.ts`, `src/queue.ts:35` or `src/queue.ts:35-48`. A file whose own name ends like that is found by its name. */
-function readPlace(cwd: string, place: string): { file: string; lines: LineRange | null } {
+/** Reads `src/queue.ts`, `src/queue.ts:35`, `src/queue.ts:35-48` or `src/queue.ts:retry`. A file whose own name ends like that is found by its name. */
+function readPlace(cwd: string, place: string): { file: string; part: LineRange | string | null } {
   const isThere = (path: string) => statSync(resolve(cwd, path), { throwIfNoEntry: false });
-  const [, path = place, start, end = start] = isThere(place) ? [] : /^(.+?):(\d{1,9})(?:-(\d{1,9}))?$/.exec(place) ?? [];
+  const [, path = place, name = null] = isThere(place) ? [] : /^(.+?):([^/\\]+)$/.exec(place) ?? [];
   const found = isThere(path);
   if (!found) throw new Error(`There is no file ${path} here.`);
   if (found.isDirectory()) throw new Error(`${path} is a folder. Name a file in it.`);
-  const lines = start === undefined ? null : { startLine: Number(start), endLine: Number(end) };
-  if (lines && (lines.startLine < 1 || lines.endLine < lines.startLine)) throw new Error(`Lines are counted from 1, and the first comes before the last: ${path}:35-48.`);
-  return { file: resolve(cwd, path), lines };
+  const [, start, end = start] = /^(\d{1,9})(?:-(\d{1,9}))?$/.exec(name ?? "") ?? [];
+  if (start === undefined) return { file: resolve(cwd, path), part: name };
+  const lines = { startLine: Number(start), endLine: Number(end) };
+  if (lines.startLine < 1 || lines.endLine < lines.startLine) throw new Error(`Lines are counted from 1, and the first comes before the last: ${path}:35-48.`);
+  return { file: resolve(cwd, path), part: lines };
 }
 
 const countLines = (text: string) => text ? text.replace(/\n$/, "").split("\n").length : 0;
+const listed = (names: readonly string[]) => new Intl.ListFormat("en-GB", { type: "conjunction" }).format(names);
+/** What to call a declaration, so that it is not taken for another one of that name. */
+const fullName = ({ name, parent }: Pick<IndexedSymbol, "name" | "parent">) => parent ? `${parent}.${name}` : name;
+
+/** The lines of what a file declares as `retry` or `Queue.retry`. */
+function linesOf(path: string, text: string, asked: string): LineRange {
+  const { symbols } = analyseFile(path, text);
+  const name = asked.replace(/::|#/g, ".");
+  const named = symbols.filter((symbol) => symbol.name === name || fullName(symbol) === name);
+  // A function outside of every class has no longer name to be asked for by.
+  const outside = named.filter(({ parent }) => !parent);
+  const found = outside.length ? outside : named;
+  const names = [...new Set((found.length ? found : symbols.filter(({ parent }) => !parent)).map(fullName))];
+  if (!names.length) throw new Error(`Keating finds nothing declared in ${path}. Ask about its lines: ${path}:3-9.`);
+  if (!found.length) throw new Error(`${path} declares no ${asked}. It has ${listed(names.length > 8 ? [...names.slice(0, 7), `${names.length - 7} more`] : names)}.`);
+  if (names.length > 1) throw new Error(`${path} declares ${asked} more than once. Ask for ${new Intl.ListFormat("en-GB", { type: "disjunction" }).format(names)}.`);
+  // Several with one name are the ways to call it, and the longest is the code.
+  const { line, endLine } = found.reduce((longest, symbol) => symbol.endLine - symbol.line > longest.endLine - longest.line ? symbol : longest);
+  return { startLine: line, endLine };
+}
 
 /** Where a record can be fetched from, and how: a session of its own ref is a small download, and the whole branch may not be. */
 function fetchCommand(repository: GitRepository, id: string): string | null {
@@ -101,28 +125,32 @@ async function readRequests(repository: GitRepository, commits: readonly History
   return { sessions, missing };
 }
 
-/** Finds out why a place in the code is the way it is. `place` is a path, and may end in `:35` or `:35-48`. */
+/** Finds out why a place in the code is the way it is. `place` is a path, and may end in `:35`, `:35-48` or the name of something in it. */
 export async function whyHere(cwd: string, place: string): Promise<WhyAnswer> {
-  const { file, lines } = readPlace(cwd, place);
+  const { file, part } = readPlace(cwd, place);
   const repository = await openRepository(dirname(file)).catch((error: Error) => { throw /not a git repository/i.test(error.message) ? new Error(`${place} is not in a git repository, so there is no history to read.`) : error; });
   const { head, home, prefix } = repository;
   const path = `${prefix}${basename(file)}`;
   const isKnown = head !== null && Boolean((await repository.run(["ls-files", "--", path])).trim());
   if (!isKnown) throw new Error(`${path} is not committed yet, so git cannot say why it is there.`);
-  const size = countLines(readFileSync(file, "utf8"));
-  if (lines && lines.startLine > size) throw new Error(`${path} has only ${size} lines.`);
+  const text = readFileSync(file, "utf8");
+  const size = countLines(text);
+  const asked = typeof part === "string" ? linesOf(path, text, part) : part;
+  if (asked && asked.startLine > size) throw new Error(`${path} has only ${size} lines.`);
+  const lines = asked && { ...asked, endLine: Math.min(asked.endLine, size) };
+  const declared = lines ? declaredAt(path, text, lines) : undefined;
 
   const link = home && ((at?: RepoPlace) => forgeLink({ kind: home.forge, owner: home.owner, name: home.repo, id: home.id, host: home.host }, at) ?? null);
   // A commit that was not pushed has no page yet.
   const kept = new Set(link ? (await repository.run(["rev-list", "HEAD", "--not", "--remotes"])).split("\n") : []);
   const commitUrl = (sha: string) => link && !kept.has(sha) ? link({ commit: sha }) : null;
 
-  const { commits, wrote } = lines ? await behindLines(repository, path, { ...lines, endLine: Math.min(lines.endLine, size) }, commitUrl) : await behindFile(repository, path, commitUrl);
+  const { commits, wrote, cameWith = null } = lines ? await behindLines(repository, path, lines, declared, commitUrl) : await behindFile(repository, path, commitUrl);
   const { sessions, missing } = await readRequests(repository, commits);
   const changes = commits.map((commit) => whyChange(commit, { sessions }, wrote.get(commit.sha)?.path ?? path));
   const told: ToldChange[] = lines ? tellApart(changes) : tellOnce(changes).map((change) => ({ change }));
   return {
-    path, lines, commit: head!, repository: link && link(),
+    path, lines: asked, declares: declared ? { name: fullName(declared), cameWith } : null, commit: head!, repository: link && link(),
     // Only GitHub numbers its pull requests and issues in commit messages the way they are read here.
     changes: told.map((one) => answered(one, wrote.get(one.change.commit.sha), lines !== null, home?.forge === "github" ? link!() : null)),
     uncommitted: wrote.get(null)?.lines ?? [], missingRecords: missing,
@@ -133,12 +161,29 @@ interface Behind {
   /** Newest first, without merges. */
   commits: HistoryCommit[];
   wrote: Map<string | null, BlamedChange>;
+  /** The one among them that a declaration came with. */
+  cameWith?: string | null;
 }
 
-async function behindLines(repository: GitRepository, path: string, lines: LineRange, commitUrl: (sha: string) => string | null): Promise<Behind> {
-  const wrote = new Map((await blameLines(repository, path, lines)).map((change) => [change.commit, change]));
+async function behindLines(repository: GitRepository, path: string, lines: LineRange, declared: Declared | undefined, commitUrl: (sha: string) => string | null): Promise<Behind> {
+  const [blamed, { came, order }] = await Promise.all([blameLines(repository, path, lines), declared ? beginningOf(repository, path, declared) : { came: null, order: [] as string[] }]);
+  const wrote = new Map(blamed.map((change) => [change.commit, change]));
+  if (came && !wrote.has(came.commit)) wrote.set(came.commit, came);
   const commits = await readCommits(repository, [...wrote.keys()].filter((sha) => sha !== null), commitUrl);
-  return { commits: commits.sort((a, b) => Date.parse(b.date) - Date.parse(a.date)), wrote };
+  return { commits: commits.sort((a, b) => order.indexOf(a.sha) - order.indexOf(b.sha) || Date.parse(b.date) - Date.parse(a.date)), wrote, cameWith: came?.commit ?? null };
+}
+
+/** The commit that a declaration came with, whatever the file was called then, and all the changes to the file in their order. */
+async function beginningOf(repository: GitRepository, path: string, declared: Declared): Promise<{ came: (BlamedChange & { commit: string }) | null; order: string[] }> {
+  const changes = await changesTo(repository, path);
+  const names = new Map(changes.flatMap(({ sha, files }) => { const { path: then = path, previousPath: before = then } = files?.[0] ?? {}; return [[sha, then], [`${sha}^`, before]] as const; }));
+  const read = (commit: string) => repository.run(["cat-file", "blob", `${commit}:${names.get(commit) ?? path}`]).catch(() => null);
+  const order = changes.map(({ sha }) => sha);
+  const text = await read(repository.head!);
+  // It can have been written since the last commit.
+  if (text === null || !declared.isIn(text)) return { came: null, order };
+  const { came } = await traceLines({ text, range: null, declaration: declared, read, commits: changes.map(({ sha, parents }) => ({ sha, parent: parents ? `${sha}^` : null, parents })) });
+  return { came: came ? { commit: came.commit, lines: [], path: names.get(came.commit)!, isFirst: came.began ?? false } : null, order };
 }
 
 async function behindFile(repository: GitRepository, path: string, commitUrl: (sha: string) => string | null): Promise<Behind> {
@@ -189,7 +234,7 @@ function spans(ranges: readonly LineRange[]): string {
 const capital = (text: string) => text.charAt(0).toUpperCase() + text.slice(1);
 
 /** Text in lines of at most `width` characters, each of them set in. Line breaks that only served someone's own width are undone. */
-function setIn(text: string, indent: string, width: number): string[] {
+export function setIn(text: string, indent: string, width: number): string[] {
   const flowing = text.replace(/(?<=\S)[ \t]*\n(?!\s|[-*+•] |\d+[.)] |$)/g, " ");
   return flowing.split("\n").flatMap((paragraph) => {
     const lines = [""];
@@ -211,7 +256,7 @@ function tellChange({ commit, title, author, date, lines, isBare, hasReason, sai
     // A request has no name on it: the record does not say who typed it, only to whom.
     ...said.flatMap(({ label, kind, source, date: on, quotes }) => quoted(kind === "session" ? `${label} (${source.replace(/^Asked of /, "")}${on ? `, ${day(on)}` : ""})` : label, quotes)),
     ...(turnedDown.length ? quoted("What was turned down", turnedDown) : []),
-    ...(askedWith ? wrapped(`It was made for the same request as "${askedWith}", which is told below.`) : []),
+    ...(askedWith ? wrapped(`It was made for the same request as "${askedWith}", which is told with that change.`) : []),
     ...(also.length ? wrapped(`The same request also led to ${also.map(seven).join(", ")}.`) : []),
     ...(askedWith || hasReason || said.length ? [] : wrapped(isBare ? "The commit says no more than that." : "Keating found no reason in what was written.")),
     ...(guess ? wrapped(`Keating's guess: ${guess}`) : []),
@@ -222,8 +267,9 @@ function tellChange({ commit, title, author, date, lines, isBare, hasReason, sai
 /** Those that say why, as they are, and the others by their titles. */
 function tellSome(changes: readonly AnsweredChange[], telling: Telling): string[] {
   const most = telling.isWhole ? Infinity : LATEST;
-  const told = changes.filter(({ hasReason }) => hasReason);
-  const others = changes.filter(({ hasReason }) => !hasReason);
+  const says = ({ hasReason, askedWith }: AnsweredChange) => hasReason || askedWith !== null;
+  const told = changes.filter(says);
+  const others = changes.filter((change) => !says(change));
   const hidden = Math.max(0, told.length - most) + Math.max(0, others.length - most);
   return [
     ...told.slice(0, most).map((change) => tellChange(change, telling)),
@@ -236,11 +282,16 @@ function tellSome(changes: readonly AnsweredChange[], telling: Telling): string[
 }
 
 /** The answer in words, for a terminal. */
-export function tellWhy({ path, lines, changes, uncommitted, missingRecords }: WhyAnswer, { width = 80, isWhole = false, strong = (text) => text }: Partial<Telling> = {}): string {
+export function tellWhy({ path, lines, declares, changes, uncommitted, missingRecords }: WhyAnswer, { width = 80, isWhole = false, strong = (text) => text }: Partial<Telling> = {}): string {
   const telling = { width, isWhole, strong };
   const parts: string[] = [];
   if (lines) {
-    parts.push(strong(`${path}, ${spans([lines])}`), ...changes.length > LATEST && !isWhole ? tellSome(changes, telling) : changes.map((change) => tellChange(change, telling)));
+    const tell = (title: string, some: readonly AnsweredChange[]) => some.length ? [...title ? [strong(title)] : [], ...some.length > LATEST && !isWhole ? tellSome(some, telling) : some.map((change) => tellChange(change, telling))] : [];
+    parts.push(strong(declares ? `${declares.name}, ${spans([lines])} of ${path}` : `${path}, ${spans([lines])}`));
+    // A function is older than most of its lines, so it begins with the change that brought it.
+    const at = changes.findIndex(({ commit }) => commit === declares?.cameWith);
+    if (at < 0) parts.push(...tell("", changes));
+    else parts.push(...tell("Why it is here:", [{ ...changes[at]!, lines: null }]), ...tell("Why it changed since:", changes.slice(0, at)), ...tell("Some of its lines are older than that:", changes.slice(at + 1)));
     if (uncommitted.length) parts.push(`${capital(spans(uncommitted))} ${uncommitted.length === 1 && uncommitted[0]!.startLine === uncommitted[0]!.endLine ? "is" : "are"} not committed yet.`);
   } else {
     const first = changes.find(({ isFirst }) => isFirst);
@@ -261,11 +312,13 @@ export function tellWhy({ path, lines, changes, uncommitted, missingRecords }: W
   return parts.join("\n\n");
 }
 
-const HELP = `Usage: keating codebase why <path>[:<line>[-<line>]] [--all] [--json]
+const HELP = `Usage: keating codebase why <file>[:<name>|:<line>[-<line>]] [--all] [--json]
 
-Tells why a file, or some of its lines, are the way they are, in the words of whoever asked for them or wrote them.
+Tells why a file, or a part of it, is the way it is, in the words of whoever asked for it or wrote it.
 
   src/queue.ts        Why the file is here, and why it changed since.
+  src/queue.ts:retry  The same for a function, a class or anything else it declares.
+                      Write Queue.retry where several have that name.
   src/queue.ts:35     Why line 35 is the way it is.
   src/queue.ts:35-48  The same for lines 35 to 48.
 

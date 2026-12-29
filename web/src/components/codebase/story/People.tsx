@@ -1,13 +1,9 @@
 import type { StoryPerson } from "../../../../../shared/codebase/index.js";
-import { people } from "../../../keating/codebase/story";
+import { peopleAround, ROLES } from "../../../keating/codebase/story";
 import { useDesk } from "../desk";
 import { ago } from "../labels";
 import { Names, Parts, PersonName, useStory } from "./parts";
-import { ROLES, sentence } from "./words";
-
-const DAY = 86_400_000;
-/** Whoever did something this close to the end of the record is around. */
-const AROUND = 120 * DAY;
+import { sentence } from "./words";
 
 function Person({ person }: { person: StoryPerson }) {
 	const { now } = useDesk();
@@ -22,10 +18,7 @@ function Person({ person }: { person: StoryPerson }) {
 /** Who makes this, in the order they came. What each one does is said; how much is not. */
 export function People() {
 	const { story } = useStory();
-	const everyone = people(story);
-	const end = Date.parse(story.coverage.to ?? story.readAt);
-	const around = everyone.filter((person) => person.latest && end - Date.parse(person.latest) < AROUND);
-	const earlier = everyone.filter((person) => !around.includes(person));
+	const { around, earlier } = peopleAround(story);
 	const helpers = (kind: StoryPerson["kind"]) => story.people.filter((person) => person.kind === kind).map((person) => person.id);
 	const [agents, bots] = [helpers("agent"), helpers("bot")];
 	return <>

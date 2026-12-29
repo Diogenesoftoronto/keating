@@ -192,7 +192,12 @@ function creators({ changes, commits, today, history }: Material): ReadonlyMap<s
 function readChanges(material: Material): Change[] {
   const { index, history, commits, read, today, people, placeOf, timeOf, issues } = material;
   const position = new Map(commits.map(({ sha }, at) => [sha, at]));
-  const isRequest = (at: number) => read[at]!.pull !== null && commits[at]!.parents > 1;
+  const became = new Map(history.discussions.flatMap(({ kind, number, mergeCommit }) => kind === "pull" && mergeCommit ? [[mergeCommit, String(number)] as const] : []));
+  // A number in a message on Tangled or Radicle is often one of another forge, where the repository came from. There, only the forge's own word counts.
+  const isNumbered = index.repo.kind !== "tangled" && index.repo.kind !== "radicle";
+  /** The pull request that a commit came from. */
+  const pullOf = (at: number): string | null => became.get(commits[at]!.sha) ?? (isNumbered ? read[at]!.pull : null);
+  const isRequest = (at: number) => pullOf(at) !== null && commits[at]!.parents > 1;
   /** The commits a merged pull request brought in, by position of the merge. */
   const parts = new Map<number, number[]>();
   commits.forEach(({ mergedIn }, at) => {
@@ -208,12 +213,13 @@ function readChanges(material: Material): Change[] {
     if (inside !== undefined && isRequest(inside)) return;
     if (commit.parents > 1 && !isRequest(at)) return;
     const members = [at, ...parts.get(at) ?? []];
-    const discussion = message.pull === null ? null : issues.get(message.pull) ?? null;
+    const pull = pullOf(at);
+    const discussion = pull === null ? null : issues.get(pull) ?? null;
     const request = discussion?.kind === "pull" ? discussion : null;
     const modules: Change["modules"] = new Map();
     const files: Change["files"] = new Map();
     const change: Change = {
-      commit, pull: message.pull, discussion: request, title: request ? readMessage(request.title).title || message.title : message.title,
+      commit, pull, discussion: request, title: request ? readMessage(request.title).title || message.title : message.title,
       time: timeOf(commit), kind: message.kind, isBreaking: message.isBreaking, isRoutine: message.isRoutine,
       messages: members.map((member) => ({ commit: commits[member]!, read: read[member]! })),
       makers: [], reviewers: [], modules, files, added: 0, removed: 0, touched: 0, tests: 0, share: 0, replaced: 0, closes: [], mentions: [], echoes: 0, undoneBy: null,
@@ -233,9 +239,12 @@ function readChanges(material: Material): Change[] {
       change.share += alive.share[member]!;
       if (read[member]!.isBreaking) change.isBreaking = true;
     }
-    const said = [message, ...members.slice(1).map((member) => read[member]!)];
-    change.closes = [...new Set(said.flatMap(({ closes }) => closes))].filter((number) => number !== message.pull);
-    change.mentions = [...new Set(said.flatMap(({ mentions }) => mentions))].filter((number) => number !== message.pull && !change.closes.includes(number));
+    // A forge that puts a request's commits on the main line as they are leaves its description out of their messages.
+    const said = [message, ...members.slice(1).map((member) => read[member]!), ...(request && became.has(commit.sha) ? [numbersIn(`${request.title}\n${request.body}`)] : [])];
+    /** Nothing refers to what was only written later, so such a number is one of another forge. */
+    const isKnown = (number: string) => number !== pull && !(Date.parse(issues.get(number)?.openedAt ?? "") > change.time + DAY);
+    change.closes = [...new Set(said.flatMap(({ closes }) => closes))].filter(isKnown);
+    change.mentions = [...new Set(said.flatMap(({ mentions }) => mentions))].filter((number) => isKnown(number) && !change.closes.includes(number));
     if (request) {
       change.isRoutine &&= readMessage(request.title).isRoutine;
       change.kind = kindFromLabels(request.labels) ?? kindOfTitle(change.title) ?? change.kind;

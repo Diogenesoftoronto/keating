@@ -7,7 +7,7 @@ import { repositoryKey } from "../../keating/codebase/address";
 import { historyOf } from "../../keating/codebase/history";
 import type { CodeLocation } from "../../keating/codebase/navigate";
 import { composeRound } from "../../keating/codebase/practice";
-import { linkCodeReferences, locationFromHref, locationLabel } from "../../keating/codebase/references";
+import { filmFromHref, linkCodeReferences, locationFromHref, locationLabel } from "../../keating/codebase/references";
 import { splitSource } from "../../keating/codebase/text";
 import { TUTOR_KEEPS, tutorPrompt, tutorTools, type TutorHost, type TutorStance } from "../../keating/codebase/tutor";
 import { createPassageQuote, REVEAL_QUOTE_SOURCE_EVENT, serializeQuotedTurn, type PassageQuote, type RevealQuoteSourceDetail } from "../../keating/passage-quote";
@@ -62,7 +62,7 @@ function Requests({ turn, request, count }: { turn: Turn; request?: AskRequest; 
 	return full ? <p role="alert" className="cb-faint">Take a quote out before adding another.</p> : null;
 }
 
-function starters(desk: CodebaseDesk, change: Conversation["change"]): StarterPrompt[] {
+function starters(desk: CodebaseDesk, change: Conversation["change"], view: Conversation["view"]): StarterPrompt[] {
 	const domain = "codebase";
 	if (change) return [
 		{ label: "Start here", text: "What did this change do, in plain words?", detail: "then the lines that show it", domain },
@@ -70,8 +70,20 @@ function starters(desk: CodebaseDesk, change: Conversation["change"]): StarterPr
 		{ label: "Predict", text: "Ask me what I expect it to do first", detail: "you guess, then compare", domain },
 		{ label: "Assess", text: "Test me on this change", detail: "questions settled by the code", domain },
 	];
+	if (view === "overview" && desk.readStory) return [
+		{ label: "Start here", text: "Why does this project exist, and who makes it?", detail: "in the words of its makers", domain },
+		{ label: "Learn", text: "Which decisions shaped this code, and what problems were behind them?", detail: "with who said so, and when", domain },
+		{ label: "Diagnose", text: "What are they working on now, and why?", detail: "from the latest changes", domain },
+		...(desk.questions.questions.some(({ kind }) => kind === "why") ? [{ label: "Assess" as const, text: "Test me on why this code is the way it is", detail: "questions settled by the record", domain }] : []),
+	];
 	const { index } = desk.navigator;
 	const entry = index.files[index.entryPoints[0]?.file ?? -1];
+	if (view === "films" && desk.keepFilm) return [
+		{ label: "Learn", text: `Make me a short film of the main path through this code${entry ? `, starting from \`${entry.path}\`` : ""}`, detail: "about a minute, with the code on screen", domain },
+		{ label: "Diagnose", text: "Make me a short film of the part that is hardest to change, and say why", detail: "what depends on it, line by line", domain },
+		{ label: "Plan", text: "What should I watch, and what should I read instead?", detail: "for what you want to do here", domain },
+		{ label: "Assess", text: "Test me on what I have seen so far", detail: "questions settled by the code", domain },
+	];
 	return [
 		{ label: "Start here", text: "What is this project, and how is it put together?", detail: "the shape first, then the files", domain },
 		{ label: "Plan", text: entry ? `Follow what happens when \`${entry.path}\` runs` : "Follow the main path through this code", detail: "one step at a time", domain },
@@ -88,8 +100,9 @@ function Tutor({ access, conversation }: { access: string; conversation: Convers
 	latest.current = { desk, conversation };
 	const host = useMemo((): TutorHost => ({
 		navigator: desk.navigator, tour: desk.tour, questions: desk.questions, texts: desk.texts, change, history: historyOf(desk.repo),
+		...(desk.readStory ? { story: () => latest.current.desk.readStory!() } : {}),
 		progress: () => latest.current.desk.progress,
-		sight: () => ({ view: latest.current.conversation.view, ...latest.current.conversation.sight, picked: latest.current.conversation.looking }),
+		sight: () => ({ view: latest.current.conversation.view, ...latest.current.conversation.sight, picked: latest.current.conversation.looking, inside: latest.current.desk.inside?.current }),
 		show: (location) => latest.current.desk.open(location),
 		practise(about) {
 			const { questions, progress, practise } = latest.current.desk;
@@ -97,7 +110,8 @@ function Tutor({ access, conversation }: { access: string; conversation: Convers
 			if (round.length) practise({ ...about, only: round.map((question) => question.id) });
 			return round.map((question) => question.question.prompt);
 		},
-	}), [desk.repo, desk.navigator, desk.tour, desk.questions, desk.texts, change]);
+		...(desk.keepFilm ? { keepFilm: (film) => latest.current.desk.keepFilm!(film) } : {}),
+	}), [desk.repo, desk.navigator, desk.tour, desk.questions, desk.texts, desk.readStory === undefined, desk.keepFilm === undefined, change]);
 	const { repo } = desk;
 	const about = `codebase:${repositoryKey(repo)}${change ? `#${change.change.number ?? change.change.to}` : ""}`;
 	const document = useMemo((): AgentDocument => ({
@@ -105,7 +119,7 @@ function Tutor({ access, conversation }: { access: string; conversation: Convers
 		prompt: () => tutorPrompt(host, stance), source: { tools: () => tutorTools(host), keeps: TUTOR_KEEPS },
 	}), [about, stance, access, host]);
 	const agent = useKeatingAgent({ document });
-	const prompts = useMemo(() => starters(desk, change), [desk.navigator, change]);
+	const prompts = useMemo(() => starters(desk, change, conversation.view), [desk.navigator, change, conversation.view]);
 
 	useEffect(() => {
 		const reveal = (event: Event) => {
@@ -118,8 +132,10 @@ function Tutor({ access, conversation }: { access: string; conversation: Convers
 	}, []);
 
 	const cite: ReaderPanel["cite"] = {
-		link: (markdown) => linkCodeReferences(markdown, desk.navigator),
+		link: (markdown) => linkCodeReferences(markdown, desk.navigator, desk.filmTitle),
 		render(href: string, children: ReactNode) {
+			const film = filmFromHref(href);
+			if (film && desk.watch) return <button type="button" className="cb-cite" onClick={() => desk.watch!(film)}><KeatingGlyph name="play" size={11} label="Film:" /> {children}</button>;
 			const location = locationFromHref(href);
 			if (location === "missing") return <span className="cb-cite-missing" title="Keating pointed at lines that are not in this commit. Check this claim yourself."><KeatingGlyph name="alert" size={12} label="Not in this commit:" />{children}</span>;
 			return location && <button type="button" className="cb-cite" onClick={() => desk.open(location)}>{children}</button>;

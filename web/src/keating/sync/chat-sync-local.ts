@@ -14,7 +14,8 @@ export class BrowserChatSyncLocalStore {
 		private readonly account: string,
 		private readonly writer: string,
 		private readonly isCurrent: () => boolean = () => true,
-		private readonly imported: (ids: string[]) => void = () => {},
+		/** Every chat a download changed, and which of those it deleted. */
+		private readonly imported: (ids: string[], deleted: string[]) => void = () => {},
 	) { this.checkpointKey = `keating:chat-sync:state:${account}`; }
 
 	private check(): void { if (!this.isCurrent()) throw new Error("Chat sync account changed."); }
@@ -38,6 +39,7 @@ export class BrowserChatSyncLocalStore {
 	async reconcile(remote: ChatSyncState | null): Promise<ChatSyncState> {
 		const ids = await this.backend.keys("sessions");
 		const changed: string[] = [];
+		const deleted: string[] = [];
 		const result = await this.backend.transaction(["settings", "sessions", "sessions-metadata"], "readwrite", async tx => {
 			this.check();
 			const journal = await tx.get<ChatSyncJournal>("settings", CHAT_SYNC_JOURNAL_KEY);
@@ -81,6 +83,7 @@ export class BrowserChatSyncLocalStore {
 					await tx.delete("sessions", entry.id);
 					await tx.delete("sessions-metadata", entry.id);
 					changed.push(entry.id);
+					deleted.push(entry.id);
 				}
 			}
 			this.check();
@@ -89,7 +92,7 @@ export class BrowserChatSyncLocalStore {
 			this.check();
 			return merged;
 		});
-		if (changed.length && this.isCurrent()) this.imported(changed);
+		if (changed.length && this.isCurrent()) this.imported(changed, deleted);
 		return result;
 	}
 }

@@ -8,6 +8,7 @@ import { defaultNotOrganicAccountConfig } from "../lib/notorganic-account/contra
 import { loadNativeSyncBridge, nativeSyncCrypto, unlockNativeSyncKey } from "../lib/account-sync/native-crypto";
 import { NativeChatSyncStorage } from "../lib/account-sync/storage";
 import { createNativeChatReconciler } from "../lib/account-sync/reconcile";
+import { forgetMobileMemories } from "../lib/judgement/memory-admission";
 import { replaceSyncedLearnerData } from "../lib/account-sync/guarded-write";
 import { reconcileNativeStateIntoPortable } from "../lib/learner-repository/portable-native-state";
 import { useNotOrganicAccount } from "./NotOrganicAccountProvider";
@@ -82,6 +83,9 @@ export function useAccountChatSync(
             if (!current() || latest.current.store.stateRef.current !== expected) return false;
             latest.current.store.commitState(next);
             latest.current.repo.setLearnerData(reconciled.data);
+            const kept = new Set(next.sessions.map(session => session.id));
+            const deleted = expected.sessions.map(session => session.id).filter(id => !kept.has(id));
+            void forgetMobileMemories(deleted).catch(() => undefined);
             return true;
           }),
         });

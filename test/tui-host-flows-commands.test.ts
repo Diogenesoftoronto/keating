@@ -90,7 +90,7 @@ describe("showTranscriptSearch / showUiActions", () => {
     ];
     harness.script(choose("Hint"));
     await showUiActions(harness.ctx);
-    expect(harness.dialogs[0]!.title).toBe("Quiz actions");
+    expect(harness.dialogs[0]!.title).toBe("Quiz");
     expect(harness.dialogs[0]!.kind === "select" && harness.dialogs[0].options).toEqual(["1. Answer — write", "2. Hint"]);
     expect(ran).toEqual(["b"]);
   });
