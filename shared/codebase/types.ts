@@ -406,6 +406,8 @@ export interface CodebaseQuestion {
   quotes?: QuestionQuote[];
   /** The tour stop this question belongs to, when one covers its file. */
   stopId: string | null;
+  /** Only in a bank about a change: the step it is about (`ChangeStep.id`), unless it is about all of them. */
+  stepId?: string;
   /** Module path (`ModuleInfo.path`). */
   module: string;
   /** Code to show with the prompt. */
