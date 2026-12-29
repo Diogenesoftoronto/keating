@@ -139,21 +139,37 @@ export function tourProse(paragraph: string): ChromeSpan[] {
   return spans;
 }
 
-const KEY_COLUMN = 10;
+/** Cells for the name of a key, with the gap after it: usually, and where rows are scarce. */
+const KEY_COLUMN = { usual: 10, tight: 8 } as const;
 
-/** The whole page below its title: paragraphs, then the table of keys if it has one. */
-export function tourText(page: TuiOnboardingPage): ChromeSpan[] {
+/** The keys, one to a row; side by side in two columns where rows are scarce and there is width for both. */
+function keyTable(keys: NonNullable<TuiOnboardingPage["keys"]>, tight: number | null): ChromeSpan[] {
+  const column = KEY_COLUMN[tight === null ? "usual" : "tight"];
+  const cell = ([key, action]: (typeof keys)[number]): ChromeSpan[] => [{ text: key.padEnd(column), ink: "accent" }, { text: action, ink: "text" }];
+  const width = (part: typeof keys) => column + Math.max(...part.map(([, action]) => action.length));
+  const half = Math.ceil(keys.length / 2);
+  const [left, right] = [keys.slice(0, half), keys.slice(half)];
+  const paired = tight !== null && right.length > 0 && width(left) + TOUR_GUTTER + width(right) <= tight;
+  return (paired ? left : keys).flatMap((entry, index): ChromeSpan[] => {
+    const beside = paired ? right[index] : undefined;
+    return [
+      ...(index > 0 ? [{ text: "\n", ink: "text" } as const] : []),
+      ...cell(entry),
+      ...(beside ? [{ text: " ".repeat(width(left) + TOUR_GUTTER - column - entry[1].length), ink: "text" } as const, ...cell(beside)] : []),
+    ];
+  });
+}
+
+/** The whole page below its title: paragraphs, then the table of keys if it has one. `tight` is the width where rows are scarce. */
+export function tourText(page: TuiOnboardingPage, tight: number | null = null): ChromeSpan[] {
   const paragraphs = page.body.flatMap((paragraph, index): ChromeSpan[] => [
     ...(index > 0 ? [{ text: "\n\n", ink: "text" } as const] : []), ...tourProse(paragraph),
   ]);
-  const table = (page.keys ?? []).flatMap(([key, action], index): ChromeSpan[] => [
-    { text: `${index === 0 ? "\n\n" : "\n"}${key.padEnd(KEY_COLUMN)}`, ink: "accent" }, { text: action, ink: "text" },
-  ]);
-  return [...paragraphs, ...table];
+  return page.keys ? [...paragraphs, { text: "\n\n", ink: "text" }, ...keyTable(page.keys, tight)] : paragraphs;
 }
 
-/** Lines the pages are set to. */
-const TOUR_MEASURE = 58;
+/** Lines the pages are set to: a comfortable measure, and the longest one that saves rows and can still be read. */
+const TOUR_MEASURE = { usual: 58, tight: 92 } as const;
 /** Stands in for a page there is no room to read. */
 export const TOUR_TOO_SMALL = "Make the window a little larger to read this page.";
 export const TOUR_GUTTER = 4;
@@ -166,31 +182,41 @@ export interface TourLayout {
   readonly text: number;
   /** Rows of mark and text together, the same for every page. */
   readonly rows: number;
+  /** Rows below the text: the progress bar and the keys, each under a blank row while there is one to spare. */
+  readonly foot: number;
+  /** Rows are scarce: longer lines, the keys in two columns, and no counter, since the bar says as much. */
+  readonly tight: boolean;
   /** False when the page cannot be read at this size and says so instead. */
   readonly readable: boolean;
 }
 
-/** Rows below the text: a blank one, the progress bar, another blank one, the keys. */
-export const TOUR_FOOT = 4;
+const TOUR_FOOT = 4;
 
 /** Fit the longest page, so nothing moves from one page to the next. */
 export function tourLayout({ columns, height }: { columns: number; height: number }, pages: readonly TuiOnboardingPage[]): TourLayout {
   const rows = (text: string, width: number) => sacredWrapText(text, width).length;
-  const longest = (width: number) => Math.max(...pages.map((page) => (
-    rows(page.title, width) + rows(tourText(page).map((span) => span.text).join(""), width)
+  const longest = (width: number, tight: number | null = null) => Math.max(...pages.map((page) => (
+    rows(page.title, width) + rows(tourText(page, tight).map((span) => span.text).join(""), width)
   )));
   const room = height - TOUR_FOOT;
   // The counter, and a blank row under the title.
   const needed = (width: number) => longest(width) + 2;
+  const plain = { foot: TOUR_FOOT, tight: false, readable: true } as const;
   for (const mark of [11, 9, 7]) {
-    const width = Math.min(TOUR_MEASURE, columns - (mark * 2) - TOUR_GUTTER - 4);
-    if (width >= 44 && needed(width) <= room) return { mark, beside: true, text: width, rows: Math.max(mark, needed(width)), readable: true };
+    const width = Math.min(TOUR_MEASURE.usual, columns - (mark * 2) - TOUR_GUTTER - 4);
+    if (width >= 44 && needed(width) <= room) return { ...plain, mark, beside: true, text: width, rows: Math.max(mark, needed(width)) };
   }
-  const text = Math.max(1, Math.min(TOUR_MEASURE, columns - 4));
+  const text = Math.max(1, Math.min(TOUR_MEASURE.usual, columns - 4));
   const words = needed(text);
-  if (text < 24 || words > room) return { mark: 0, beside: false, text, rows: Math.max(1, Math.min(room, rows(TOUR_TOO_SMALL, text))), readable: false };
-  const mark = [9, 7, 5].find((rows) => words + rows + 1 <= room) ?? 0;
-  return { mark, beside: false, text, rows: words + (mark > 0 ? mark + 1 : 0), readable: true };
+  if (text >= 24 && words <= room) {
+    const mark = [9, 7, 5].find((rows) => words + rows + 1 <= room) ?? 0;
+    return { ...plain, mark, beside: false, text, rows: words + (mark > 0 ? mark + 1 : 0) };
+  }
+  const wide = Math.min(TOUR_MEASURE.tight, columns - 4);
+  const few = longest(Math.max(1, wide), wide) + 1;
+  const foot = [4, 3, 2].find((rows) => few + rows <= height);
+  if (wide >= 24 && foot) return { mark: 0, beside: false, text: wide, rows: few, foot, tight: true, readable: true };
+  return { ...plain, mark: 0, beside: false, text, rows: Math.max(1, Math.min(room, rows(TOUR_TOO_SMALL, text))), readable: false };
 }
 
 /** One segment per page, the ones already read filled in. */
