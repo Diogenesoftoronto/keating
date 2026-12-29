@@ -210,9 +210,11 @@ export function useReview(repo: LocatedRepo, change: RepoChange): WhyChange {
 export function ReviewWhy({ change, why }: { change: RepoChange; why: WhyChange }) {
 	const { repo } = useDesk();
 	const proposal = isForge(repo.kind) ? FORGES[repo.kind].change : undefined;
+	// What is proposed can come without the messages of its commits, and those may say why.
+	const isRead = change.kind === "commit" || change.commits !== undefined;
 	return <div className="cw cw-review">
 		<Voices change={why} heading="h3" options={{ problemFirst: true, ...(proposal ? { proposal } : {}) }} known={change.kind === "commit" ? `commit:${change.to}` : undefined} />
-		{isSilent(why) && why.isBare && !why.reasons.length && <p className="cw-silence">Nobody wrote down why this was done.</p>}
+		{isSilent(why) && why.isBare && !why.reasons.length && isRead && <p className="cw-silence">Nobody wrote down why this was done.</p>}
 	</div>;
 }
 

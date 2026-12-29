@@ -318,8 +318,14 @@ export function terminalSubmissionSummary(action: UiAction, document: UiDocument
   return "Activity response saved.";
 }
 
-/** Save actions first, then send learner work through Pi's normal persisted agent loop. */
-export function registerPiUiActionCommand(pi: { registerCommand(name: string, command: { description: string; handler(args: string | string[], ctx: any): Promise<void> }): void; sendMessage?: ExtensionAPI["sendMessage"] }): void {
+/**
+ * Save actions first, then send learner work through Pi's normal persisted agent loop.
+ * `onCompleted` runs in between, and again whenever a saved action is replayed.
+ */
+export function registerPiUiActionCommand(
+  pi: { registerCommand(name: string, command: { description: string; handler(args: string | string[], ctx: any): Promise<void> }): void; sendMessage?: ExtensionAPI["sendMessage"] },
+  onCompleted?: (action: UiAction, sourceDocument: UiDocument, ctx: any) => Promise<void>,
+): void {
   const queuedSubmissions = new Set<string>();
   pi.registerCommand(PI_UI_ACTION_COMMAND, {
     description: "Internal versioned receiver for canonical Keating UI actions.",
@@ -340,6 +346,7 @@ export function registerPiUiActionCommand(pi: { registerCommand(name: string, co
       let result = outcome.ok
         ? outcome.result
         : retryableResult(envelope.action, envelope.sourceDocument, outcome.recovery.message);
+      if (result.status === "completed") await onCompleted?.(envelope.action, envelope.sourceDocument, ctx);
       const assessment = ["submit-answer", "choose-option", "submit-question-group", "complete-quiz"].includes(envelope.action.type);
       const fingerprint = canonicalUiAction(envelope.action);
       const session = ctx.sessionManager?.getSessionId?.() ?? ctx.cwd;

@@ -403,7 +403,7 @@ export class HostController {
         }
       }
       await this.reloadSession(true);
-      this.append("notice", "Session resumed", "The selected transcript and its saved state are active.");
+      this.append("notice", "Session resumed", "Everything is as you left it.");
       return true;
     } catch (error) {
       this.appendError("Could not resume session", error);
@@ -444,7 +444,7 @@ export class HostController {
         return false;
       }
       await this.reloadSession(true);
-      this.append("notice", "Session forked", "A new session now contains the complete active branch. The original remains saved.");
+      this.append("notice", "Session forked", "This is the copy; the original stays saved.");
       return true;
     } catch (error) {
       this.appendError("Could not fork session", error);
@@ -478,7 +478,7 @@ export class HostController {
       }
       await this.reloadSession(true);
       this.surface.setEditorText(result.text);
-      this.append("notice", "Fork ready", "The earlier prompt is restored in the composer. Edit it, then send to create the new branch.");
+      this.append("notice", "Fork ready", "The earlier question is in the composer. Edit it, then send it to begin the branch.");
       return true;
     } catch (error) {
       this.appendError("Could not fork from turn", error);

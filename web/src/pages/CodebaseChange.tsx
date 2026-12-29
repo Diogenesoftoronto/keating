@@ -29,11 +29,15 @@ const asSentence = (name: string) => name.charAt(0).toUpperCase() + name.slice(1
 
 /** What the change was for, in the words of whoever had the problem and whoever made it, before Keating says anything about what it did. */
 function About({ reviewed, begin, watch }: { reviewed: ReviewedChange; begin(): void; watch(): void }) {
-	const { repo, change, walkthrough } = reviewed;
+	const { repo, change, walkthrough, older, newer } = reviewed;
 	const { revision } = change;
 	const why = useReview(repo, change);
-	const added = change.files.reduce((sum, file) => sum + file.additions, 0);
-	const removed = change.files.reduce((sum, file) => sum + file.deletions, 0);
+	// Lock files and generated code are not read, so what is said about the change is about the others.
+	const isRead = useMemo(() => { const paths = new Set([older, newer].flatMap((side) => side?.index.files.map((file) => file.path) ?? [])); return (file: { path: string }) => paths.has(file.path); }, [older, newer]);
+	const read = change.files.filter(isRead);
+	const unread = change.files.filter((file) => !isRead(file));
+	const added = read.reduce((sum, file) => sum + file.additions, 0);
+	const removed = read.reduce((sum, file) => sum + file.deletions, 0);
 	return <div className="cb-about">
 		<header>
 			<p className="cb-byline">{asSentence(changeName(repo.kind, change))}{change.author && ` by ${change.author}`}{change.date && `, ${ago(change.date)}`}{change.state && <Chip>{STATE[change.state]}</Chip>}</p>
@@ -42,7 +46,9 @@ function About({ reviewed, begin, watch }: { reviewed: ReviewedChange; begin(): 
 			<ReviewWhy change={change} why={why} />
 			<h3>What it did</h3>
 			<p className="cb-lede"><CodeSpans text={walkthrough.summary} /></p>
-			<div className="cb-actions">{walkthrough.steps.length > 0 && <><Button variant="primary" glyph="right" onClick={begin}>Walk through it</Button><Button glyph="play" onClick={watch}>Watch it</Button></>}<span className="cb-faint">{plural(walkthrough.steps.length, "step")} · {plural(change.files.length, "file")} · <span className="cb-added">+{added.toLocaleString()}</span> <span className="cb-removed">−{removed.toLocaleString()}</span></span></div>
+			<div className="cb-actions">{walkthrough.steps.length > 0 && <><Button variant="primary" glyph="right" onClick={begin}>Walk through it</Button><Button glyph="play" onClick={watch}>Watch it</Button></>}<span className="cb-faint">{plural(walkthrough.steps.length, "step")} · <span className="cb-added">+{added.toLocaleString()}</span> <span className="cb-removed">−{removed.toLocaleString()}</span></span></div>
+			{unread.length > 0 && <p className="cb-faint">{unread.length > 3 ? `It also changes ${unread.length} files that Keating does not read, such as lock files and generated code.`
+				: <>It also changes {unread.map((file, at) => <span key={file.path}>{at > 0 && (at === unread.length - 1 ? " and " : ", ")}<code>{file.path}</code></span>)}, which Keating does not read.</>}</p>}
 		</header>
 		<AuthorsWords change={change} why={why} />
 		{walkthrough.affected.modules.length > 0 && <section><h3>Parts of the code it touches</h3><p className="cb-packages">{walkthrough.affected.modules.map((module) => <code key={module}>{module === "." ? "top folder" : module}</code>)}</p></section>}

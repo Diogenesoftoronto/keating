@@ -40,6 +40,7 @@ import { runKeatingSetupInTui } from "./setup-wizard.js";
 import { runPiPackagesCommand } from "./commands/packages.js";
 import { registerKeatingTools, setActiveCtx } from "./tools/index.js";
 import { registerSpeechTool } from "./tools/speech.js";
+import { recordTerminalQuiz } from "./tools/teaching.js";
 import { registerPiUiActionCommand } from "../../tui/ui/rpc-action-transport.js";
 import registerKeatingProviders from "../providers-extension.js";
 import { activeTeachingPrompt, standardTeachingPrompt, teachingBasePrompt, type SessionTeaching } from "../../core/teaching-evolution.js";
@@ -84,7 +85,10 @@ export default function hyperteacher(pi: any): void {
     memoryAdmissionCwd = undefined;
   });
   if (typeof pi.registerProvider === "function") registerKeatingProviders(pi);
-  registerPiUiActionCommand(pi);
+  registerPiUiActionCommand(pi, async (action, document, ctx) => {
+    try { await recordTerminalQuiz(ctx.cwd, action, document); }
+    catch { info(ctx, "Your answers are saved, but this quiz could not be added to your learner record."); }
+  });
 
   pi.registerCommand("plan", {
     description: "Generate a deterministic lesson plan artifact for a topic.",

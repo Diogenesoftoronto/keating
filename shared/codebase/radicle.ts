@@ -6,7 +6,7 @@
  * client reads.
  */
 import { readArchive } from "./archive.js";
-import { changedFiles } from "./forge-diff.js";
+import { changeCommits, changedFiles, type SentCommit } from "./forge-diff.js";
 import { ask, encodePath, isObject, isoTime, readBytes, textOf, type FetchLike, type FetchResponse, type Json } from "./http.js";
 import { isCommitName, isGitRefName, isPublicHost, isRadicleId, radicleUrl } from "./ref.js";
 import { atMost, commitId, createArchiveSource, FILES_AT_ONCE, inTurn, isMissing, type Server } from "./servers.js";
@@ -43,14 +43,25 @@ const SIGNS: Readonly<Record<string, string>> = { addition: "+", deletion: "-", 
 const seedNamed = (host: string): Server => ({ who: `The Radicle seed ${host}`, host });
 const invalid = (what: string, { who, host }: Server) => new RepoSourceError({ code: "invalid_response", host }, `${who} sent ${what} in a form this version does not understand.`);
 
-function parseCommit(value: unknown, seed: Server): RepoCommit & { body: string | null; parents: string[] } {
+function parseCommit(value: unknown, seed: Server): RepoCommit & { body: string | null; sent: SentCommit } {
   const sha = isObject(value) ? commitId(value.id) : null;
   if (!isObject(value) || !sha) throw invalid("a commit", seed);
+  const person = (sent: unknown) => isObject(sent) ? { name: sent.name, email: sent.email, date: sent.time } : {} as Json;
+  const [author, committer] = [person(value.author), person(value.committer)];
+  const subject = textOf(value.summary) ?? "";
+  const { message, body } = joined(subject, textOf(value.description));
   return {
-    sha, subject: textOf(value.summary) ?? "", body: textOf(value.description), author: isObject(value.author) ? textOf(value.author.name) : null,
-    date: isObject(value.committer) ? isoTime(value.committer.time) : null,
-    parents: (Array.isArray(value.parents) ? value.parents : []).flatMap((parent) => commitId(parent) ?? []),
+    sha, subject, body, author: textOf(author.name), date: isoTime(committer.date),
+    sent: { sha, message, author, committer, parents: (Array.isArray(value.parents) ? value.parents : []).flatMap((parent) => commitId(parent) ?? []) },
   };
+}
+
+/** A commit message from the two parts a seed makes of it. The summary is the first paragraph on one line; when that had several, the description is the whole message. */
+function joined(summary: string, description: string | null): { message: string; body: string | null } {
+  const [opening = "", ...rest] = (description ?? "").split(/\n[^\S\n]*\n/);
+  const onOneLine = (text: string) => text.replace(/\s+/g, " ").trim();
+  if (description && opening.includes("\n") && onOneLine(opening) === onOneLine(summary)) return { message: description, body: textOf(rest.join("\n\n")) };
+  return { message: [summary, description].filter(Boolean).join("\n\n"), body: description };
 }
 
 /** A line of a diff: text, or its bytes when they are not UTF-8. */
@@ -216,21 +227,25 @@ export function createRadicleSource(target: RadicleTarget, options: RadicleSourc
     if (!first || !shown || !from || !to || !status) throw invalid("a patch", seed);
     const nameOf = (person: unknown) => isObject(person) ? textOf(person.alias) ?? (typeof person.id === "string" ? person.id.replace(/^did:key:/, "").slice(0, 12) : null) : null;
     const comparison = await json(seed, `/diff/${from}/${to}`, "ref", `${label} no longer has the commits of this patch.`, signal);
+    const { diff, commits } = isObject(comparison) ? comparison : {} as Json;
+    const sentCommits = (Array.isArray(commits) ? commits : []).filter((commit) => isObject(commit) && commitId(commit.id)).map((commit) => parseCommit(commit, seed).sent);
     const [by, sentBy] = [nameOf(author), nameOf(shown.author)];
     return {
       kind: "pull", number: patch, title: textOf(title) ?? `Patch ${patch.slice(0, 7)}`, body: textOf(first.description), author: by,
       date: isoTime(merge?.timestamp) ?? isoTime(first.timestamp), url: radicleUrl(id, seed.host, { pull: patch }), state: status, from, to,
-      ...parseDiff(isObject(comparison) ? comparison.diff : null, wantedSubpath, seed),
+      ...parseDiff(diff, wantedSubpath, seed), ...commitsOf(seed, sentCommits),
       ...(sent.length > 1 ? { revision: { number, of: sent.length, author: sentBy === by ? null : sentBy } } : {}),
     };
   };
 
+  const commitsOf = (seed: Server, sent: readonly SentCommit[]) => changeCommits(sent, (commit) => radicleUrl(id, seed.host, { commit }));
+
   const readCommit = async (seed: Server, commit: string, signal?: AbortSignal): Promise<RepoChange> => {
     const reply = await json(seed, `/commits/${commit}`, "ref", `${label} has no commit ${commit.slice(0, 7)}.`, signal);
-    const { sha, subject, body, author, date, parents } = parseCommit(isObject(reply) ? reply.commit : null, seed);
+    const { sha, subject, body, author, date, sent } = parseCommit(isObject(reply) ? reply.commit : null, seed);
     return {
       kind: "commit", number: null, title: subject, body, author, date, url: radicleUrl(id, seed.host, { commit: sha }), state: null,
-      from: parents[0] ?? null, to: sha, ...parseDiff((reply as Json).diff, wantedSubpath, seed),
+      from: sent.parents[0] ?? null, to: sha, ...parseDiff((reply as Json).diff, wantedSubpath, seed), ...commitsOf(seed, [sent]),
     };
   };
 
@@ -257,7 +272,7 @@ export function createRadicleSource(target: RadicleTarget, options: RadicleSourc
     }, signal).catch(nowhere)),
     // Seeds cannot limit the history to one folder.
     async listCommits(sha, _, limit, signal) {
-      return (await turn((seed) => certain(seed, history(seed, sha, limit, signal), signal), signal)).map(({ body, parents, ...commit }) => commit);
+      return (await turn((seed) => certain(seed, history(seed, sha, limit, signal), signal), signal)).map(({ body, sent, ...commit }) => commit);
     },
     async readChange(change, signal) {
       const wanted = String("commit" in change ? change.commit : change.pull).toLowerCase();

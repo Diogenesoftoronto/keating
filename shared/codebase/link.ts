@@ -34,7 +34,7 @@ export interface Declared {
 const SCRIPTS = new Set(["typescript", "javascript", "vue", "svelte", "astro"]);
 /** How a member of an imported module is written. */
 const MEMBER: Readonly<Record<string, string>> = { rust: "::", ruby: "::" };
-const MAX_NAMES = 8;
+export const MAX_NAMES = 8;
 const MAX_COVERS = 12;
 
 const escaped = (text: string) => text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");

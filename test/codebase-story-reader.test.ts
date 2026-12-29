@@ -29,7 +29,7 @@ describe("the reader for a repository's past", () => {
         if (pathname.endsWith("/commits") && !searchParams.has("path")) {
           const page = Number(searchParams.get("page") ?? 1);
           const shas = Array.from({ length: 3 }, (_, at) => (page * 100 + at).toString(16).padStart(40, "0"));
-          return { json: shas.map((sha, at) => commit(sha, 28 - at, page === pages && at === 2 ? [] : [shas[at + 1] ?? ((page + 1) * 100).toString(16).padStart(40, "0")])), headers: page < pages ? { link: `<https://api.github.com/x?page=${pages}>; rel="last"` } : {} };
+          return { json: shas.map((sha, at) => commit(sha, 28 - at, page === pages && at === 2 ? [] : [shas[at + 1] ?? ((page + 1) * 100).toString(16).padStart(40, "0")])), ...(page < pages ? { headers: { link: `<https://api.github.com/x?page=${pages}>; rel="last"` } } : {}) };
         }
         if (pathname.endsWith("/issues") || pathname.startsWith("/search/")) return { json: pathname.startsWith("/search/") ? { items: [issue(1), issue(2)] } : [issue(3), issue(4), issue(5)] };
         if (pathname.includes("/compare/")) return { text: "" };

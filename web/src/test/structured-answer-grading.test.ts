@@ -20,7 +20,7 @@ function document(node: UiDocument["nodes"][number]): UiDocument {
 
 /** The records one submission leaves in a new learner's storage. */
 async function saved(action: Record<string, unknown>, node: UiDocument["nodes"][number]): Promise<QuestionCheckRecord[]> {
-	(globalThis as unknown as { indexedDB: IDBFactory }).indexedDB = new IDBFactory();
+	Object.defineProperty(globalThis, "indexedDB", { configurable: true, writable: true, value: new IDBFactory() });
 	const storage = new KeatingStorage();
 	await storage.materializeCanonicalOpenUiAction({ schemaVersion: 1, documentId: "lesson", documentRevision: 0, idempotencyKey: "once", ...action } as UiAction,
 		document(node), AT);

@@ -3,7 +3,7 @@ import { IDBFactory } from "fake-indexeddb";
 import { getVisibleCurriculumSessions } from "../components/usage-chart-data";
 import { KeatingStorage } from "../keating/storage";
 
-beforeEach(() => { (globalThis as unknown as { indexedDB: IDBFactory }).indexedDB = new IDBFactory(); });
+beforeEach(() => { Object.defineProperty(globalThis, "indexedDB", { configurable: true, writable: true, value: new IDBFactory() }); });
 
 async function fixture() {
   const storage = new KeatingStorage();

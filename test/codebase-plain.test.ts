@@ -88,7 +88,7 @@ describe("cutting words to size", () => {
       const cut = clip(text, max);
       expect(cut.length).toBeLessThanOrEqual(max);
       expect(text.trim().startsWith(cut)).toBe(true);
-      expect(cut.isWellFormed()).toBe(text.trim().slice(0, cut.length).isWellFormed());
+      expect(/\p{Surrogate}/u.test(cut)).toBe(/\p{Surrogate}/u.test(text.trim().slice(0, cut.length)));
       if (text.trim() && max > 2) expect(cut).not.toBe("");
     }), { numRuns: 500 });
   });

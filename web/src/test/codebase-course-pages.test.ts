@@ -59,7 +59,8 @@ describe("words for a course", () => {
 	});
 
 	test("say where a unit stands, and never that it is known", () => {
-		const [unit] = course.units as [CodebaseCourse["units"][number]];
+		// With one set of questions, a second try has to wait until they are no longer fresh.
+		const unit = { ...course.units[0]!, checkpoint: course.units[0]!.checkpoint.slice(0, 1) };
 		const words = (record = emptyCourse(NOW), now = NOW) => unitWords(unitStanding(record, unit), now);
 		const [set] = unit.checkpoint;
 		const answer = (credit: number) => set!.activities.reduce((record, one) => withSittingAnswer(record, unit, one.id, credit, NOW), withSittingBegun(emptyCourse(NOW), unit, set!, "show", NOW));
@@ -69,7 +70,6 @@ describe("words for a course", () => {
 		expect(isUntouched(unitStanding(begun, unit))).toBe(false);
 		expect(words(begun)).toBe(`Not shown yet. 0 of ${unit.lessons.length} lessons done`);
 		expect(words(withSittingBegun(emptyCourse(NOW), unit, set!, "show", NOW))).toBe("Checkpoint begun");
-		// This unit has one set of questions, so a second try has to wait until they are no longer fresh.
 		expect(words(answer(0))).toMatch(/^Not shown yet\. Next try today at /);
 		expect(words(answer(0), NOW + 13 * HOUR)).toBe("Not shown yet. Another try is open");
 		expect(words(answer(1))).toMatch(/^Shown\. Asked again today at /);

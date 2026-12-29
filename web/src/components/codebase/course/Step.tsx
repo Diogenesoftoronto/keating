@@ -62,8 +62,9 @@ export function LessonHead({ unit, lesson, step }: { unit: CourseUnit; lesson: C
 
 /** Why something is the way it is, from the record, with the words it rests on. */
 export function Reason({ reason }: { reason: CourseReason }) {
-	const { now } = useDesk();
-	return <section className="cb-matters cc-reason"><h4>Why it is like this</h4><p><CodeSpans text={reason.text} /></p>
+	const { now, story, openMoment } = useDesk();
+	const moment = story?.moments.find((one) => one.id === reason.moment);
+	return <section className="cb-matters cc-reason"><h4>From its history</h4><p><CodeSpans text={reason.text} />{moment && openMoment && <> <button type="button" className="cb-link" onClick={() => openMoment(moment.id)}>How it came about</button></>}</p>
 		<details><summary>{reason.basis === "stated" ? "In the words of its makers" : "What this rests on"}</summary>{reason.quotes.map((quote) => <WrittenWords key={quote.text} {...quote} now={now} />)}</details></section>;
 }
 

@@ -118,6 +118,7 @@ button.cb-n:hover { color: var(--ink); text-decoration: underline; }
 .cb-picked { flex: none; display: flex; align-items: center; gap: .34rem; padding: .34rem .58rem; border-top: 1px solid var(--line); background: var(--paper); font: .5529rem/1.4 var(--mono-body); }
 .cb-picked > span { margin-inline-end: auto; }
 .cb-problem { padding: 1rem; color: var(--ink-soft); }
+.cb-question > .cb-problem { padding: 0; }
 .cb-changes .cb-problem { padding: .53rem .62rem; border-inline-start: 2px solid var(--destructive); background: var(--paper-deep); }
 div.cb-problem { display: grid; justify-items: start; gap: .5rem; }
 
@@ -358,6 +359,7 @@ dl.cb-key > div { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0,
   .cb-record td:nth-child(3), .cb-record thead th:nth-child(3) { display: none; }
 }
 @media (pointer: coarse) {
+  .cb-top { padding-block: .15rem; }
   .cb :is(.cb-rail button, .cb-tree [role=treeitem], .cb-links button, .cb-next button, .cb-outline button, .cb-matches button, .cb-find, .cb-more summary, .cb-left-out summary) { min-height: 44px; align-items: center; }
   .cb, .cb-excerpt { --cb-line: 1.16rem; }
   .cb-pin { height: 1.05rem; padding-inline: .5rem; }
