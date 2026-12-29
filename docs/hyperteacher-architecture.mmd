@@ -7,11 +7,12 @@ graph TD
   maps[Mermaid maps]
   verify[Verification checklist engine]
   bench[Benchmark suite]
-  evo[Policy evolution engine]
-  pevo[Prompt evolution engine]
+  evo[Policy proposals, untested]
+  pevo[Prompt revisions beside the source]
   policy[Current teaching policy]
-  archive[Policy archive]
   promptsnap[Prompt evolution archive]
+  experiment[Teaching experiment with two gates]
+  revision[Active teaching revision]
   learner[Learner state and feedback]
   outputs[Artifacts under .keating]
 
@@ -24,17 +25,21 @@ graph TD
   ext --> bench
   ext --> evo
   ext --> pevo
+  ext --> experiment
   ext --> learner
   planner --> outputs
   maps --> outputs
   verify --> outputs
   bench --> outputs
+  evo --> outputs
   pevo --> outputs
-  bench --> policy
-  evo --> policy
-  evo --> archive
+  experiment --> outputs
+  learner --> bench
+  learner --> shell
+  bench --> evo
   pevo --> promptsnap
   policy --> planner
-  policy --> bench
-  archive --> evo
+  policy --> evo
+  experiment -->|both gates passed| revision
+  revision -->|next session| shell
   prompts --> pevo
