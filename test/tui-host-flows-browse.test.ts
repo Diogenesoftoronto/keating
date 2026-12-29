@@ -7,6 +7,7 @@ import { showLibrary } from "../src/tui/host/flows/library.js";
 import { showReview } from "../src/tui/host/flows/review.js";
 import { showSessions } from "../src/tui/host/flows/sessions.js";
 import { showShareSession } from "../src/tui/host/flows/share.js";
+import { dayKey, daysAgo } from "../src/tui/home.js";
 import { shareOrigin } from "../src/tui/share.js";
 import type { TuiSessionInfo } from "../src/tui/session-browser.js";
 import { SESSION_ACTIONS } from "../src/tui/session-browser.js";
@@ -223,6 +224,23 @@ describe("showReview", () => {
     await showReview(harness.ctx);
     await harness.setup.renderOnce();
     expect(harness.setup.captureCharFrame()).toContain("Review done · 2 of 2 came back");
+  });
+
+  test("the first cards of a day make it a day of study, however many they are", async () => {
+    const today = dayKey(new Date());
+    const review = async (...steps: Parameters<FlowHarness["script"]>) => {
+      await harness?.destroy();
+      harness = await createFlowHarness();
+      await deck(harness.cwd, ["One?", "1"], ["Two?", "2"]);
+      harness.state.studied = new Set([dayKey(daysAgo(new Date(), 1))]);
+      harness.script(choose("One?"), "Reveal answer", choose("Easy"), "Reveal answer", ...steps);
+      await showReview(harness.ctx);
+      expect(harness.state.studied).toContain(today);
+      await harness.setup.renderOnce();
+      return harness.setup.captureCharFrame();
+    };
+    expect(await review("Stop here")).toMatch(/─ 2 days running ─/);
+    expect(await review(choose("Good"))).toContain("Review done · 2 of 2 came back · 2 days running");
   });
 
   test("refuses while busy", async () => {

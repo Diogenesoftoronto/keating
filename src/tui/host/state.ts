@@ -10,6 +10,8 @@ import type { UiDocument } from "../learner-contracts.js";
 import type { UiDocumentControl } from "../host-controller.js";
 import type { ComposerCommand } from "../composer.js";
 import { THINKING, type Activity } from "../activity.js";
+import { studyDaysCelebration, type Celebration } from "../celebration.js";
+import { dayKey } from "../home.js";
 import type { SacredSidebar } from "../sacred-sidebar.js";
 import type { TuiProfile } from "../profile.js";
 import type { OpenTuiExitResult } from "../shell-handoff.js";
@@ -108,6 +110,14 @@ export function createHostState(init: HostStateInit): HostState {
     settled: false,
     settle: null,
   };
+}
+
+/** The first answer or card of a day makes it a day of study. What that is worth, once the days before it have been read. */
+export function countToday(state: HostState, now = new Date()): Celebration | null {
+  if (state.studied === null) return null;
+  const earned = studyDaysCelebration(state.studied, now);
+  state.studied.add(dayKey(now));
+  return earned;
 }
 
 /** Run the reducer, adopt its state, and hand back the verdict for the caller to apply. */

@@ -9,6 +9,7 @@
  */
 import { InputRenderableEvents, createCliRenderer } from "@opentui/core";
 import { spawn } from "node:child_process";
+import { setTimeout as delay } from "node:timers/promises";
 import { createCliQuizPerformanceController, exportCliQuizPerformanceEvidence } from "../judgement/cli-quiz-performance.js";
 import { launchRpcClient } from "../runtime/pi.js";
 import { HostController, type HostControllerOptions } from "./host-controller.js";
@@ -29,7 +30,7 @@ import { createHostContext } from "./host/context.js";
 import { createTuiDialogs } from "./host/dialogs.js";
 import { refreshKnownPiCommands } from "./host/flows/common.js";
 import { updateComposerHint } from "./host/flows/composer-hints.js";
-import { refreshHome, runHomeAction } from "./host/flows/home.js";
+import { readHome, refreshHome, runHomeAction, showHome } from "./host/flows/home.js";
 import { beginOnboarding } from "./host/flows/onboarding.js";
 import { submit } from "./host/flows/prompt.js";
 import { attachRecoveryEvents } from "./host/flows/recovery.js";
@@ -52,6 +53,13 @@ export interface OpenTuiOptions extends Pick<HostControllerOptions, "uiActionDis
   /** Test/integration seam for opening provider authorization pages. */
   openExternalUrl?: (url: string) => void;
 }
+
+/**
+ * How long the first screen waits for what it lists, so that it is laid out
+ * once. Reading takes a few milliseconds; a history of many hundred sessions
+ * takes longer than anyone should look at an empty terminal, and follows.
+ */
+const HOME_WAIT_MS = 250;
 
 function tryOpenExternalUrl(url: string): void {
   try {
@@ -94,6 +102,9 @@ export async function launchOpenTui(cwd: string, initialPrompt?: string, options
     () => starting.abort(new Error("Keating was closed before the tutor had started.")),
   );
   const { client } = tutor;
+  const listSessions = options.listSessions ?? listProjectTuiSessions;
+  const home = readHome({ cwd, listSessions });
+  const known = await Promise.race([home, delay(HOME_WAIT_MS)]);
   const rpcUiActionDispatcher = options.uiActionDispatcher ? undefined : new RpcUiActionDispatcher(client);
   const journalStore = rpcUiActionDispatcher
     ? new UiActionJournalStore({ storage: new FileUiActionJournalStorage(cwd), dispatcher: rpcUiActionDispatcher })
@@ -171,7 +182,7 @@ export async function launchOpenTui(cwd: string, initialPrompt?: string, options
     dialogs,
     surface,
     promptRecovery,
-    listSessions: options.listSessions ?? listProjectTuiSessions,
+    listSessions,
     openExternalUrl: options.openExternalUrl ?? tryOpenExternalUrl,
   });
   teardown.detachRecoveryEvents = attachRecoveryEvents(context);
@@ -207,7 +218,8 @@ export async function launchOpenTui(cwd: string, initialPrompt?: string, options
   view.setVimState("insert");
   view.setFocusArea("composer");
   parts.home.stage.open();
-  void refreshHome(context);
+  if (known) showHome(context, known);
+  else void home.then((reading) => showHome(context, reading));
   void context.sidebar.refreshSessions();
   if (initialPrompt?.trim()) void submit(context, initialPrompt);
   let failure: unknown = null;

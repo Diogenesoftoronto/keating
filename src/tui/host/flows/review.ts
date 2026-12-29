@@ -9,6 +9,7 @@ import { REVIEW_RATINGS, type TuiReviewCard, type TuiReviewDashboard, loadTuiRev
 import { readable } from "../../terminal-words.js";
 import { sanitizeDiagnostic } from "../../view-model.js";
 import type { HostContext } from "../context.js";
+import { countToday } from "../state.js";
 import { busySurfaceNotice, chooseFrom, restoreIdleStatus } from "./common.js";
 
 export type ReviewDeps = Pick<HostContext, "cwd" | "dialogs" | "state" | "surface" | "theme" | "view">;
@@ -69,9 +70,11 @@ async function reviewDueCards(deps: ReviewDeps, dueCards: readonly TuiReviewCard
         title: "Review recorded",
         body: roundSummary(rated, due.length),
       });
+      const round = rated.length === due.length ? roundCelebration("Review done", rated.map(({ rating }) => rating > 0), " came back") : null;
+      const days = countToday(deps.state);
+      const earned = round && days ? { ...round, note: `${round.note} · ${days.label}` } : round ?? days;
+      if (earned) deps.view.celebrate(earned);
     }
-    const earned = rated.length === due.length ? roundCelebration("Review done", rated.map(({ rating }) => rating > 0), " came back") : null;
-    if (earned) deps.view.celebrate(earned);
   }
 }
 
