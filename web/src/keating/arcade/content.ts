@@ -114,6 +114,9 @@ export function textKey(text: string): string {
   return text.replace(/\*+|`|[“”"]/g, "").replace(/\s+/g, " ").trim().replace(/[.,;:]+$/, "").toLowerCase();
 }
 
+/** In quotation marks, with any that the words already hold turned into single ones. */
+export const quoted = (text: string): string => `“${text.replace(/“/g, "‘").replace(/”/g, "’")}”`;
+
 /** "src/auth/login.ts:12–18", or the quoted words, for a results list. */
 export function gameSourceLabel(source: GameSource | undefined): string | null {
   if (!source) return null;

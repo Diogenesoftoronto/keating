@@ -1,4 +1,4 @@
-import { gameItemsOf, type GameContent, type GameSequence } from "./content";
+import { gameItemsOf, quoted, type GameContent, type GameSequence } from "./content";
 import { roundRng, scrambled, shuffled } from "./rng";
 import {
   adaptDifficulty, answerPoints, plainLength, startDifficulty,
@@ -189,7 +189,7 @@ function checkFor(state: TraceState): GameCheck {
   }
   const from = circuit.steps[slip.hop - 1];
   return {
-    ...base, prompt: slip.hop === 0 ? `${item.prompt}: what comes first?` : `${item.prompt}: what comes right ${back ? "before" : "after"} “${from}”?`,
+    ...base, prompt: slip.hop === 0 ? `${item.prompt}: what comes first?` : `${item.prompt}: what comes right ${back ? "before" : "after"} ${quoted(from)}?`,
     right: circuit.steps[slip.hop], picked: slip.text, ok: false, credit: Math.max(0, hops - state.missedHops) / hops,
     source: item.stepSources?.[place(slip.hop)] ?? item.source,
   };

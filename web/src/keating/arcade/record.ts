@@ -2,7 +2,7 @@ import type { HabitsCommand } from "../habits/contracts";
 import type { FlashcardDeck, SrsRating } from "../flashcard-types";
 import { applyReview, initialSrsState } from "../srs";
 import type { KeatingStorage } from "../storage";
-import type { GameContent, GameItem } from "./content";
+import { quoted, type GameContent, type GameItem } from "./content";
 import { GAP, lineGap } from "./marks";
 import { summaryAccuracy, summaryMisses, type GameCheck, type GameSummary } from "./session";
 
@@ -94,14 +94,16 @@ export async function saveGame(store: RecordStore, summary: Played, content: Pla
 
 /** Results keep to one line, so a listing or a long line is cut there. */
 const short = (text: string, limit = 160) => text.length > limit ? `${text.slice(0, limit - 1).trimEnd()}…` : text;
-const inline = (text: string, format: GameCheck["format"]) => format === "code" ? `\`${short(text.trim())}\`` : short(text);
+const said = (text: string, format: GameCheck["format"]) => format === "code" ? `\`${short(text.trim())}\`` : quoted(short(text));
+/** Closed with a stop, unless the words already are. */
+const sentence = (text: string) => /[.!?…][”’)\]]*$/.test(text) ? text : `${text}.`;
 
 /** Hands one miss to the tutor, in the learner's words. */
 export function missDraft(check: GameCheck, game: string): string {
-  const right = inline(check.right, check.format);
+  const asked = sentence(short(check.prompt, 240)), answer = sentence(`The answer was ${said(check.right, check.format)}`);
   return check.picked
-    ? `In ${game} I was asked “${short(check.prompt, 240)}” and answered “${inline(check.picked, check.format)}”. The answer was “${right}”. Can you help me see why?`
-    : `In ${game} I didn’t get to answer “${short(check.prompt, 240)}”. The answer was “${right}”. Can you walk me through it?`;
+    ? `In ${game} I was asked: ${asked} ${sentence(`I answered ${said(check.picked, check.format)}`)} ${answer} Can you help me see why?`
+    : `In ${game} I didn’t get to answer this: ${asked} ${answer} Can you walk me through it?`;
 }
 
 /** Hands the session's misses to the tutor together. */
@@ -110,7 +112,7 @@ export function missesDraft(summary: GameSummary, game: string): string | null {
   if (!misses.length) return null;
   if (misses.length === 1) return missDraft(misses[0], game);
   return `I missed these in ${game}. Take them one at a time: ask me why before you explain.${misses.map(check =>
-    `\n- ${short(check.prompt, 200)} The answer was ${inline(check.right, check.format)}`).join("")}`;
+    `\n- ${sentence(short(check.prompt, 200))} ${sentence(`The answer was ${said(check.right, check.format)}`)}`).join("")}`;
 }
 
 export interface MissCard { front: string; back: string }

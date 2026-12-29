@@ -110,8 +110,11 @@ describe("The learner record", () => {
 
 describe("Handing misses on", () => {
   test("one miss is asked about in the learner's words, several one at a time", () => {
-    expect(missDraft(check(), "Bookmoth")).toBe("In Bookmoth I was asked “What is a stroma?” and answered “Sac”. The answer was “Fluid”. Can you help me see why?");
-    expect(missDraft(check({ picked: null }), "Trace")).toStartWith("In Trace I didn’t get to answer “What is a stroma?”.");
+    expect(missDraft(check(), "Bookmoth")).toBe("In Bookmoth I was asked: What is a stroma? I answered “Sac”. The answer was “Fluid”. Can you help me see why?");
+    expect(missDraft(check({ prompt: "Golgi apparatus", picked: null }), "Trace")).toBe("In Trace I didn’t get to answer this: Golgi apparatus. The answer was “Fluid”. Can you walk me through it?");
+    // Quotation marks never pile up, and a sentence is closed once.
+    expect(missDraft(check({ prompt: "Right, or a misprint? “Prophase forms two nuclei.”", picked: "Let it through", right: "It should read: “Telophase” forms two nuclei." }), "Misprint"))
+      .toBe("In Misprint I was asked: Right, or a misprint? “Prophase forms two nuclei.” I answered “Let it through”. The answer was “It should read: ‘Telophase’ forms two nuclei.” Can you help me see why?");
     const draft = missesDraft(summary([check(), check({ itemId: "b", prompt: "Which line?", right: "Line 3: a <= b", format: "code" }), check({ itemId: "c", ok: true, credit: 1 })]), "Bookmoth")!;
     expect(draft.split("\n- ")).toHaveLength(3);
     expect(draft).toContain("The answer was `Line 3: a <= b`");

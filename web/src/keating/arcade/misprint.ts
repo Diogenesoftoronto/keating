@@ -1,5 +1,5 @@
 import type { RecessQuestionKind } from "../../components/recess/types";
-import { gameItemsOf, textKey, type GameChoice, type GameContent, type GameFault, type GameSkill, type GameSource } from "./content";
+import { gameItemsOf, quoted, textKey, type GameChoice, type GameContent, type GameFault, type GameSkill, type GameSource } from "./content";
 import { randomInt, roundRng, shuffled, type Rng } from "./rng";
 import {
   adaptDifficulty, answerPoints, plainLength, readingMs, startDifficulty,
@@ -263,7 +263,7 @@ function withCheck(checks: readonly GameCheck[], check: GameCheck): readonly Gam
   return check.ok || !old.ok ? checks : checks.map(item => item === old ? { ...check, credit: 0.5 } : item);
 }
 
-const asked = (line: { lead?: string; text: string }) => `Right, or a misprint? “${line.lead ? `${line.lead} ` : ""}${line.text}”`;
+const asked = (line: { lead?: string; text: string }) => `Right, or a misprint? ${quoted(`${line.lead ? `${line.lead} ` : ""}${line.text}`)}`;
 const shouldRead = (right: string) => `A misprint. It should read: ${right}`;
 
 function lineCheck(line: PrintedLine, ok: boolean): GameCheck {

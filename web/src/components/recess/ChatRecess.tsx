@@ -4,6 +4,7 @@ import type { Api, Model } from "@earendil-works/pi-ai/compat";
 import { useMotionAllowed } from "../../design-system/motion";
 import { useKeatingUiSettings } from "../../hooks/use-ui-settings";
 import { keatingStorage, sessions } from "../../hooks/keating-storage";
+import { quoted } from "../../keating/arcade/content";
 import { recessPlay, type RecessPlay } from "../../keating/arcade/recess-play";
 import { saveGame, saveMissCards } from "../../keating/arcade/record";
 import type { HabitsCommand, HabitsMode, HabitsSnapshot } from "../../keating/habits/contracts";
@@ -399,8 +400,8 @@ export default function ChatRecess({ lesson, sessionId, model, mode, host, onDra
     setCiteNote(!quote || !host ? "Keating can’t point to one place in the chat for that one." : citeInChat(host, quote, effective.calm) ? "" : "That part of the chat isn’t loaded any more.");
   }
   const askDraft = (check: RecessCheckResult) => check.picked
-    ? `In Recess I picked “${check.picked}” for “${check.q}”, but the answer was “${check.right}”. Can you help me see why?`
-    : `In Recess I didn’t get to answer “${check.q}” (the answer was “${check.right}”). Can you walk me through it?`;
+    ? `In Recess I picked ${quoted(check.picked)} for ${quoted(check.q)}, but the answer was ${quoted(check.right)}. Can you help me see why?`
+    : `In Recess I didn’t get to answer ${quoted(check.q)} (the answer was ${quoted(check.right)}). Can you walk me through it?`;
 
   const moveLabels: Record<RecessNextMove, string> = {
     continue: "Keep learning here",
