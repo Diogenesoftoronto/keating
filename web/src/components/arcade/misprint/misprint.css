@@ -1,7 +1,10 @@
 /* Misprint: continuous paper coming off a line printer, ruled in pale green bars. A line is printed at the
    foot and the oldest is under the roller at the top; the paper moves when the print head has crossed. */
 .mp {
-  --mp-paper: #fbf9f2;
+  --mp-paper: #fffaf0;
+  --mp-height: clamp(54px, 9cqw, 84px);
+  --mp-cap: calc(var(--mp-height) * .57);
+  --mp-brass: #bc8844;
   --mp-bar: #e2efe2;
   --mp-perf: rgb(28 33 27 / .28);
   --mp-hole: color-mix(in srgb, var(--paper) 80%, #000);
@@ -11,7 +14,9 @@
   min-height: 100%;
   padding: 12px 20px 14px;
   gap: 10px;
-  background: var(--paper);
+  background:
+    radial-gradient(ellipse at 50% 30%, transparent 34%, color-mix(in srgb, var(--arc-amber) 7%, transparent)),
+    var(--paper);
 }
 .dark .mp {
   --mp-paper: #13241c;
@@ -19,37 +24,109 @@
   --mp-perf: rgb(75 227 136 / .3);
   --mp-hole: #060d09;
 }
-.mp-tray { width: 100%; max-width: 760px; min-height: 62px; margin-inline: auto; display: flex; align-items: flex-end; }
-.mp-out { display: grid; gap: 2px; margin: 0; font: 400 var(--arc-s)/1.45 var(--arc-serif); color: var(--ink-soft); animation: mp-out 200ms steps(4, end); }
+.mp-tray { width: 100%; max-width: 760px; min-height: 62px; padding-right: var(--mp-cap); margin-inline: auto; display: flex; align-items: flex-end; }
+.mp-out { display: grid; gap: 2px; margin: 0; font: 400 var(--arc-s)/1.45 var(--arc-serif); color: var(--ink-soft); animation: mp-print 130ms ease-out; overflow-wrap: anywhere; }
 .mp-out strong { font: 700 var(--arc-xs)/1.4 var(--mono-body); color: var(--arc-green); }
 .mp-tray[data-wrong] .mp-out strong { color: var(--arc-red); }
 .mp-tray[data-wrong] .mp-out { color: var(--ink); }
 .mp-out--rule span { font-family: var(--font-ui); }
 .mp-out small { margin-right: .6em; font: 500 .86em/1.45 var(--font-ui); color: var(--ink-soft); }
-@keyframes mp-out { from { transform: translateY(14px); } }
 
 .mp-press { --mp-tall: 460px; position: relative; flex: none; display: flex; flex-direction: column; width: 100%; max-width: 760px; min-height: clamp(280px, 100cqh - 216px, var(--mp-tall)); margin-inline: auto; }
-.mp-roller { position: relative; z-index: 2; flex: none; height: 24px; margin-inline: -8px; border-radius: 4px; background: linear-gradient(#5d665a, #2a302a 38%, #161b16 72%, #3b433a); box-shadow: 0 5px 8px -3px rgb(0 0 0 / .4); }
-.mp-roller i { position: absolute; top: 3px; bottom: 3px; width: 9px; border-radius: 2px; background: #8d9688; }
-.mp-roller i:first-child { left: -5px; }
-.mp-roller i:last-child { right: -5px; }
+/* The end caps keep their proportions. Only the barrel stretches across a wider sheet. */
+.mp-roller {
+  position: relative;
+  z-index: 2;
+  flex: none;
+  height: var(--mp-height);
+  margin: 0 -10px calc(var(--mp-height) * -.1);
+  pointer-events: none;
+  filter: drop-shadow(0 4px 3px rgb(22 15 6 / .38));
+}
+.mp-roller::before {
+  content: "";
+  position: absolute;
+  inset: 24% 3% 12%;
+  border-radius: 5px;
+  background: linear-gradient(#343638, #585a5e 24%, #1a1a22 46%, #100e0a 86%, #3e3732);
+}
+.mp-roller:has(.mp-drum[data-ready])::before { display: none; }
+.mp-cap, .mp-drum { position: absolute; top: 0; height: 100%; width: var(--mp-cap); }
+.mp-cap { left: 0; }
+.mp-cap--right { left: auto; right: 0; }
+.mp-drum { left: calc(var(--mp-cap) - 1px); width: calc(100% - var(--mp-cap) * 2 + 2px); height: 94.18%; }
+.mp-wheel {
+  position: absolute;
+  right: 1%;
+  top: 8%;
+  width: var(--mp-height);
+  aspect-ratio: 1;
+  transform-origin: 46% 49%;
+  transition: transform 260ms cubic-bezier(.24, .6, .24, 1.18);
+}
+.mp-wheel img { width: 100%; height: 100%; filter: drop-shadow(2px 3px 2px rgb(0 0 0 / .5)); }
+.mp-wheel::before {
+  content: "";
+  position: absolute;
+  inset: -16%;
+  border-radius: 50%;
+  background: radial-gradient(#ffd988 0 20%, transparent 68%);
+  opacity: calc(var(--mp-run) * .14);
+  transform: scale(calc(.65 + var(--mp-run) * .1));
+}
+.mp-shine { position: absolute; inset: 23% var(--mp-cap) 11%; overflow: hidden; }
+.mp-shine::after {
+  content: "";
+  display: block;
+  height: 55%;
+  background: linear-gradient(transparent, rgb(252 241 205 / .42), transparent);
+  animation: mp-turn 230ms ease-out both;
+  opacity: 0;
+}
+@keyframes mp-turn {
+  from { transform: translateY(188%); opacity: .1; }
+  50% { opacity: 1; }
+  to { transform: translateY(-100%); opacity: 0; }
+}
+
 .mp-paper {
   position: relative;
+  overflow: clip;
+  overflow-clip-margin: 12px;
   flex: 1 0 auto;
   display: flex;
   flex-direction: column;
   padding-inline: 25px;
   border-inline: 1px solid var(--mp-perf);
   background: var(--mp-paper);
+  box-shadow: 1px 7px 18px -4px rgb(27 18 4 / .22), inset 0 0 0 1px var(--mp-perf);
 }
 /* The strips the printer pulls the paper by. */
-.mp-paper::before, .mp-paper::after { content: ""; position: absolute; inset-block: 0; left: 0; width: 24px; border-right: 1px solid var(--mp-perf); background: radial-gradient(circle at 12px 14px, var(--mp-hole) 4.5px, transparent 5px) 0 0 / 24px 28px repeat-y; }
-.mp-paper::after { left: auto; right: 0; border-right: 0; border-left: 1px solid var(--mp-perf); }
+.mp-holes { position: absolute; inset: 0; overflow: hidden; pointer-events: none; }
+.mp-holes::before, .mp-holes::after {
+  content: "";
+  position: absolute;
+  inset-block: 0 -84px;
+  left: 0;
+  width: 24px;
+  border-right: 1px dashed var(--mp-perf);
+  background: radial-gradient(circle at 12px 14px, var(--mp-hole) 4px, var(--mp-perf) 4.5px, transparent 5px) 0 0 / 24px 28px repeat-y;
+  animation: mp-feed 245ms cubic-bezier(.28, .05, .18, 1) both;
+}
+.mp-holes::after { left: auto; right: 0; border-right: 0; border-left: 1px dashed var(--mp-perf); }
+@keyframes mp-feed { to { transform: translateY(-84px); } }
 .mp-lines, .mp-proof ol { display: grid; margin: 0; padding: 0; list-style: none; }
 .mp-lines { flex: 1; }
-.mp-lines > li { display: grid; animation: mp-print 260ms steps(16, end) both; }
+.mp-lines > li { display: grid; animation: mp-print 135ms ease-out both; }
 .mp-lines > li[data-bar="0"] { background: var(--mp-bar); }
-@keyframes mp-print { from { clip-path: inset(0 100% 0 0); } to { clip-path: inset(0 -40px 0 -40px); } }
+@keyframes mp-print { 0% { opacity: .12; } 45% { opacity: .26; } 62% { opacity: 1; } 78% { opacity: .8; } }
+.mp-lines > li .mp-key { animation: mp-type 205ms ease-out both; }
+@keyframes mp-type {
+  0% { transform: translateY(-4px) scale(1.14); }
+  30% { transform: translateY(1px) scale(.86); }
+  65% { transform: scale(1.08); }
+}
+
 .mp-line {
   position: relative;
   display: grid;
@@ -66,39 +143,126 @@
   cursor: pointer;
 }
 .mp-line[aria-disabled] { cursor: default; }
+.mp-line:not([aria-disabled]):active { box-shadow: inset 4px 0 var(--arc-red); }
+.mp-line:not([aria-disabled]):active .mp-key { color: var(--mp-paper); background: var(--arc-red); }
 /* The pen hovers over a line; only a strike draws through it. */
 .mp-line:not([aria-disabled]):hover { background: color-mix(in srgb, var(--arc-red) 9%, transparent); }
 .mp-line:not([aria-disabled]):hover .mp-key { border-color: var(--arc-red); color: var(--arc-red); }
 .mp-key { min-width: 22px; padding: 2px 5px; border: 1px solid var(--arc-line); border-radius: 3px; background: var(--mp-paper); color: var(--ink-soft); font: 700 var(--arc-xs)/1.4 var(--mono-body); text-align: center; }
-.mp-text { min-width: 0; overflow-wrap: anywhere; }
+.mp-text { position: relative; min-width: 0; overflow-wrap: anywhere; }
 .mp-lead { display: block; margin-bottom: 2px; font: 500 var(--arc-xs)/1.45 var(--font-ui); color: var(--ink-soft); }
 .mp-note { grid-column: -2 / -1; font: 400 var(--arc-s)/1.4 var(--font-margin); color: var(--arc-red); }
 .mp-line[data-mark="struck"] .mp-key { border-color: var(--arc-green); color: var(--arc-green); }
 .mp-line[data-mark="stet"] .mp-text { text-decoration: underline dotted 2px var(--arc-red); text-underline-offset: 4px; }
 .mp-line[data-mark="plain"] { color: var(--ink-soft); }
 
-.mp-proof { flex: 1; display: flex; flex-direction: column; justify-content: center; gap: 8px; padding-block: 14px; animation: mp-print 300ms steps(16, end) both; }
+.mp-proof { flex: 1; display: flex; flex-direction: column; justify-content: center; gap: 8px; padding-block: 14px; animation: mp-print 135ms ease-out both; }
 .arcade .mp-prompt { margin: 0 14px 4px; font: 600 var(--arc-m)/1.4 var(--font-ui); }
 .mp-proof li { display: grid; }
 .mp-proof li + li { border-top: 1px dashed var(--mp-perf); }
 .mp-proof[data-numbered] .mp-line { grid-template-columns: auto auto minmax(0, 1fr); }
-.mp-proof[data-format="code"] .mp-line { min-height: 38px; padding-block: 6px; }
+.mp-proof[data-format="code"] .mp-line { min-height: 44px; padding-block: 6px; }
 .mp-proof[data-format="code"] li + li { border-top: 0; }
 .mp-proof[data-format="code"] .mp-text { white-space: pre-wrap; }
 /* The two versions of a line of code stand one above the other, sign under sign. */
 .mp-proof[data-format="code"] .mp-line[data-mark="struck"] .mp-text { display: grid; }
 .mp-number { color: var(--ink-soft); font: 400 var(--arc-xs)/1.6 var(--font-code); font-variant-numeric: tabular-nums; }
 
-.mp-rest { flex: 1; display: grid; align-content: center; justify-items: center; gap: 6px; padding: 30px 10px; text-align: center; }
-.mp-rest strong { font: 700 var(--arc-l)/1.3 var(--mono-display); }
-.mp-rest span { font: 400 var(--arc-m)/1.5 var(--font-ui); color: var(--ink-soft); }
+.mp-rest { position: relative; isolation: isolate; flex: 1; display: grid; align-content: center; justify-items: center; gap: 10px; padding: 40px 16px; text-align: center; }
+/* The completed proof tears free of the tractor strips. The words remain still. */
+.mp-rest::before {
+  content: "";
+  position: absolute;
+  inset: 20px 0;
+  z-index: -1;
+  background:
+    radial-gradient(circle at 50% 0, transparent 3px, var(--mp-paper) 3.5px) 0 0 / 12px 8px repeat-x,
+    linear-gradient(var(--mp-paper) 0 0) 0 8px / 100% calc(100% - 8px) no-repeat;
+  filter: drop-shadow(0 3px 5px rgb(15 10 5 / .36));
+  animation: mp-tear 300ms ease-out both;
+  transform: rotate(-1deg);
+}
+@keyframes mp-tear {
+  from { transform: translateY(-24px); }
+  50% { transform: translateY(3px) rotate(-1.5deg); }
+}
+.mp-rest strong {
+  padding: 8px 16px;
+  color: var(--arc-green);
+  font: 700 var(--arc-l)/1.3 var(--mono-display);
+  border: 4px double;
+  border-radius: 4px;
+  animation: mp-imprint 140ms steps(1, end) both;
+}
+.mp-rest > span { font: 400 var(--arc-m)/1.5 var(--font-ui); color: var(--ink-soft); }
+.mp-stamp { display: block; width: 74px; height: 80px; animation: mp-stamp 560ms both; transform-origin: 50% 100%; }
+.mp-stamp img { width: 100%; }
+@keyframes mp-imprint { from { opacity: 0; } to { opacity: 1; } }
+@keyframes mp-stamp {
+  0% { opacity: 0; transform: translateY(-20px) rotate(-15deg); }
+  14% { opacity: 1; transform: translateY(-26px) rotate(-3deg); }
+  25%, 35% { transform: translateY(12px); }
+  65% { transform: translateY(-8px) rotate(7deg); }
+}
 
-.mp-rail { position: relative; z-index: 2; flex: none; display: block; height: 16px; margin-inline: -8px; border: 1.5px solid var(--ink); border-radius: 3px; background: color-mix(in srgb, var(--ink) 10%, var(--card)); }
-.mp-head { position: absolute; top: -7px; left: 0; width: 46px; height: 22px; border-radius: 3px 3px 2px 2px; background: var(--ink); }
-.mp-head::before { content: ""; position: absolute; top: -5px; left: 50%; border: 5px solid transparent; border-top: 0; border-bottom-color: var(--ink); translate: -50%; }
+.mp-rail {
+  position: relative;
+  z-index: 2;
+  flex: none;
+  height: 17px;
+  margin: 0 -7px 7px;
+  border: 2px solid #463114;
+  border-radius: 4px;
+  background: linear-gradient(#84521d, #ffe4a1 20%, var(--mp-brass) 39%, #845324 59%, #ab7739);
+  box-shadow: 0 4px 4px rgb(0 0 0 / .23);
+}
+.mp-head { position: absolute; top: -14px; left: 0; width: 70px; height: 38px; }
+.mp-head img { width: 100%; filter: drop-shadow(1px 3px 2px rgb(0 0 0 / .36)); }
+.mp-head:not(:has([data-ready])) { border-radius: 4px; background: var(--ink); }
+.mp[data-near] .mp-rail, .mp:has(.mp-left[data-urgent]) .mp-rail { outline: 2px dashed var(--arc-red); outline-offset: 2px; }
+.mp[data-near] .mp-head img { animation: mp-clutch 650ms ease-in-out both; }
+@keyframes mp-clutch { 25%, 65%, 90% { transform: translateY(-3px); } 50%, 80% { transform: none; } }
+
+/* Strike only the changed words. The old reading stays legible under the pencil. */
+.mp-stroke, .mp-stroke > span { position: absolute; height: 0; z-index: 1; pointer-events: none; }
+.mp-stroke { animation: mp-lift 140ms both; opacity: 0; }
+.mp-stroke::before {
+  content: "";
+  position: absolute;
+  inset: -2px -3px;
+  background: var(--arc-red);
+  transform-origin: left;
+  animation: mp-strike 115ms ease-out both;
+}
+.mp-stroke > span { left: 0; width: 100%; animation: mp-write 115ms ease-out both; }
+.mp-stroke img {
+  position: absolute;
+  left: -1px;
+  top: -5px;
+  width: calc(96px + var(--mp-run) * 5px);
+  max-width: none;
+  transform-origin: 0 50%;
+  transform: rotate(-32deg);
+}
+@keyframes mp-lift { 0%, 80% { opacity: 1; } 100% { opacity: 0; } }
+@keyframes mp-strike { from { transform: scaleX(0); } }
+@keyframes mp-write { to { transform: translateX(100%); } }
+.mp-line .arc-add { animation: mp-print 135ms 65ms both; }
+.mp-blot {
+  position: absolute;
+  top: 4%;
+  left: -11px;
+  width: 40px;
+  z-index: 1;
+  pointer-events: none;
+  filter: drop-shadow(0 0 1.5px var(--mp-paper));
+  animation: mp-blot 500ms ease-out both;
+}
+@keyframes mp-blot { 0% { transform: scale(.15); } 20% { transform: scale(1.1); } 45% { transform: none; } 100% { opacity: .75; } }
+
 .mp-foot { display: flex; align-items: center; justify-content: space-between; gap: 12px; width: 100%; max-width: 760px; min-height: 46px; margin-inline: auto; }
 .mp-left { font: 500 var(--arc-xs)/1.4 var(--mono-body); color: var(--ink-soft); font-variant-numeric: tabular-nums; }
-.mp-left[data-urgent] { color: var(--arc-red); font-weight: 700; }
+.mp[data-near] .mp-left, .mp-left[data-urgent] { color: var(--arc-red); font-weight: 700; }
 
 @container arcade (min-width: 760px) and (min-height: 700px) {
   .mp-press { --mp-tall: 560px; }
@@ -112,7 +276,7 @@
   .mp-tray, .mp-press, .mp-foot { max-width: 880px; }
 }
 @container arcade (max-width: 599px) {
-  .mp { padding: 8px 14px 10px; gap: 6px; }
+  .mp { padding: 8px 14px 10px; gap: 8px; }
   .mp-line { gap: 3px 8px; padding: 9px 10px; }
   .arcade .mp-prompt { margin-inline: 10px; }
   .mp-proof[data-format="code"] .mp-line { font-size: var(--arc-s); padding-block: 5px; }
@@ -125,5 +289,4 @@
 }
 @media (forced-colors: active) {
   .mp-head { background: Highlight; }
-  .mp-head::before { content: none; }
 }
