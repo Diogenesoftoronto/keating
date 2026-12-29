@@ -57,7 +57,7 @@ export function buildStory(index: CodebaseIndex, files: FileTexts, history: Repo
     repo: { owner: index.repo.owner, name: index.repo.name, sha: index.repo.sha },
     ...(index.repo.subpath ? { folder: index.repo.subpath } : {}),
     readAt: new Date(history.readAt).toISOString(),
-    coverage: coverageOf(material),
+    coverage: coverageOf(material, unsaid(index, purpose.length > 0, takingPart.guide !== null)),
     purpose,
     people: [...named].sort((a, b) => a.first - b.first || compareText(a.id, b.id)).map((one) => roles.describe(one, keepers.has(one))),
     sources: kept,
@@ -69,11 +69,18 @@ export function buildStory(index: CodebaseIndex, files: FileTexts, history: Repo
   };
 }
 
-function coverageOf({ history, commits, from, to }: Material): CodebaseStory["coverage"] {
+/** What a folder does not say of itself, and the repository around it may. */
+function unsaid({ repo }: CodebaseIndex, hasPurpose: boolean, hasGuide: boolean): string[] {
+  const left = [...(hasPurpose ? [] : ["what it is for"]), ...(hasGuide ? [] : ["how to join in"])];
+  return repo.subpath && left.length ? [`Nothing in this folder says ${left.join(" or ")}. The repository around it may, but only the folder was read.`] : [];
+}
+
+function coverageOf({ history, commits, from, to }: Material, more: readonly string[]): CodebaseStory["coverage"] {
   const issues = history.discussions.filter(({ kind }) => kind === "issue").length;
   const gaps = history.gaps.map((gap) => plainLine(gap, 300)).filter(Boolean);
   if (!history.complete && commits.length && !gaps.some((gap) => /commit/i.test(gap))) gaps.push(`Only the latest ${counted(commits.length, "commit")} ${commits.length === 1 ? "was" : "were"} read, so the beginnings are missing.`);
   if (commits.length && !commits.some(({ files }) => files?.length)) gaps.push(NO_FILES);
+  gaps.push(...more);
   return {
     commits: commits.length, complete: history.complete, issues, pulls: history.discussions.length - issues, gaps: [...new Set(gaps)].slice(0, 12),
     from: commits.length ? new Date(from).toISOString() : null, to: commits.length ? new Date(to).toISOString() : null,

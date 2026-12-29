@@ -1,5 +1,6 @@
 /** The story of one folder of a repository: what is about it, what is not, and what it is called. In a made-up repository of two packages, and never on the network. */
 import { afterAll, beforeAll, describe, expect, setDefaultTimeout, test } from "bun:test";
+import fc from "fast-check";
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -118,11 +119,12 @@ describe("the story of a folder", () => {
   });
 
   test("knows its own versions, and what it says of itself", async () => {
-    const { moments, purpose, takingPart } = await data<CodebaseStory>("story", folderOf("queue"));
+    const { moments, purpose, takingPart, coverage } = await data<CodebaseStory>("story", folderOf("queue"));
     expect(moments.filter(({ id }) => id.startsWith("release-")).map(({ id }) => id)).toEqual(["release-2.0"]);
     expect(purpose.map(({ text }) => text)).toEqual(["Keeps the jobs of a shop in order and runs them when nobody is waiting.", "The page was white while the shop sent its mail, because both happened in one request."]);
     // The guide at the top is about the whole, and was not read.
     expect(takingPart).toMatchObject({ guide: null, decisions: null });
+    expect(coverage.gaps).toContain("Nothing in this folder says how to join in. The repository around it may, but only the folder was read.");
   });
 
   test("goes on to the end of the record, although the folder was left alone before that", async () => {
@@ -185,10 +187,35 @@ describe("the story of a folder", () => {
   });
 });
 
+test("whatever a history holds, the story of a folder stays inside it", async () => {
+  const [inside, outside] = [["packages/queue/src/queue.ts", "packages/queue/src/retry.ts", "packages/queue/src/gone.ts", "packages/queue/test/queue.test.ts"], ["packages/page/src/page.ts", "web/src/a.ts", "README.md", "packages/queue2/a.ts"]];
+  const { index, files } = await buildCodebaseIndex(createMemorySource({ name: "shop", sha: "d".repeat(40), subpath: "packages/queue", files: { "packages/queue/README.md": "# Queue\n\nQueue keeps the jobs of a shop, because nobody wants to wait.\n", [inside[0]!]: body("Queue", 60), [inside[1]!]: body("Retry", 40), [inside[3]!]: body("Check", 20) } }));
+  const file = fc.record({ path: fc.constantFrom(...inside, ...outside), from: fc.option(fc.constantFrom(...inside, ...outside), { nil: undefined }), additions: fc.nat(400), deletions: fc.nat(400) });
+  const commit = fc.record({ files: fc.option(fc.uniqueArray(file, { maxLength: 4, selector: ({ path }) => path }), { nil: undefined, freq: 6 }), author: fc.constantFrom("Mira Olsen", "Tomas Reyes", "Ines Aalto"), message: fc.constantFrom("Retry (#7)\n\nJobs were lost, because nobody tried again.", "Tidy up", "Paint it blue\n\nFixes #9"), days: fc.nat(20), isMerge: fc.boolean() });
+  fc.assert(fc.property(fc.array(commit, { maxLength: 24 }), fc.boolean(), fc.boolean(), (all, complete, isListed) => {
+    let time = Date.UTC(2025, 0, 1);
+    const commits = all.map(({ files: changed, author, message, days, isMerge }, at) => {
+      time += days * 86_400_000;
+      const parents = at ? isMerge ? 2 : 1 : 0;
+      return { sha: (at + 1).toString(16).padStart(40, "0"), message, author, handle: null, coAuthors: [], date: new Date(time).toISOString(), parents, ...(changed && parents < 2 ? { files: changed.map(({ path, from, ...lines }) => ({ path, ...lines, ...(from && from !== path ? { previousPath: from } : {}) })) } : {}) };
+    }).reverse();
+    const talk = (number: number, kind: HistoryDiscussion["kind"]): HistoryDiscussion => ({ kind, number, title: `Talk ${number}`, body: "", author: `writer-${number}`, url: `https://github.com/acme/shop/issues/${number}`, openedAt: "2025-01-01T00:00:00Z", closedAt: null, state: "open", labels: [], comments: 9, support: 9 });
+    const story = buildStory(index, files, { commits, complete, ...(isListed ? { folder: "packages/queue" } : {}), discussions: [talk(7, "pull"), talk(9, "issue"), talk(11, "issue")], releases: [], sessions: [], readAt: "2027-01-01T00:00:00Z", gaps: [], keepers: ["writer-11", "writer-7"] });
+    expect(validateCodebaseStory(story)).toBe(true);
+    expect(isStoryOf(index, story)).toBe(true);
+    expect(placesIn(story).filter((path) => path !== "packages/queue" && !path.startsWith("packages/queue/"))).toEqual([]);
+    expect(story.pulse.all.reduce((sum, count) => sum + count, 0)).toBe(story.coverage.commits);
+    // Nobody names number 11, so nobody is met through it.
+    expect(JSON.stringify(story)).not.toContain("writer-11");
+    if (!isListed && !commits.some((one) => one.files?.some(({ path, previousPath }) => inside.includes(path) || inside.includes(previousPath ?? "")))) expect(story.coverage.commits).toBe(0);
+  }), { numRuns: 120 });
+});
+
 describe("the story of a folder on a forge", () => {
   const API = "https://api.github.com/repos/acme/shop";
   const SHA = "c".repeat(40);
   const NOW = Date.parse("2026-01-05T10:00:00Z");
+  const UNSAID = "Nothing in this folder says how to join in. The repository around it may, but only the folder was read.";
   const own = [...OWN].reverse().filter((at) => at > 1);
   const listing = () => own.map((at) => ({ sha: ids[at], html_url: `https://github.com/acme/shop/commit/${ids[at]}`, commit: { message: PAST[at]!.message, author: { name: "Mira Olsen", date: PAST[at]!.on }, committer: { name: "Mira Olsen", date: PAST[at]!.on } }, author: { login: "mira" }, parents: [{ sha: ids[at - 1] }] }));
   const talk = (number: number, title: string, more: object = {}) => ({ number, title, body: "It happens every night, because the backup takes the connection.", html_url: `https://github.com/acme/shop/issues/${number}`, user: { login: `user-${number}` }, state: "closed", created_at: day(5), closed_at: day(6), comments: 2, labels: [], reactions: { "+1": 1 }, ...more });
@@ -216,6 +243,7 @@ describe("the story of a folder on a forge", () => {
       "GitHub lists what changed this folder under the name it has now. What its files went through before they were moved here is missing.",
       "Which files each commit changed was not read, so the story cannot say where in the code the work went.",
       "Of the issues and pull requests, only those are told that a commit to this folder names.",
+      UNSAID,
     ]);
   });
 
@@ -226,13 +254,13 @@ describe("the story of a folder on a forge", () => {
       complete: true, discussions: [], releases: [], sessions: [], readAt: new Date(NOW).toISOString(), gaps: [],
     };
     const { coverage, people, moments, purpose } = buildStory(index, files, history);
-    expect(coverage).toMatchObject({ commits: 0, complete: false, from: null, gaps: ["No commit says here which files it changed, so nobody can tell which of them changed this folder."] });
+    expect(coverage).toMatchObject({ commits: 0, complete: false, from: null, gaps: ["No commit says here which files it changed, so nobody can tell which of them changed this folder.", UNSAID] });
     expect([people, moments]).toEqual([[], []]);
     expect(purpose).toHaveLength(1);
     // Of those that say it, the folder has its share.
     const some = history.commits.map((commit, at) => at < 6 ? { ...commit, files: at === 2 || at === 4 ? [{ path: "packages/queue/src/retry.ts", additions: 80, deletions: 0 }] : [{ path: "packages/page/src/show.ts", additions: 9, deletions: 0 }] } : commit);
     const partly = buildStory(index, files, { ...history, commits: some });
-    expect(partly.coverage).toMatchObject({ commits: 2, complete: false, gaps: [`Which files were changed is known for 6 of ${PAST.length} commits. The others are left out, because nobody can tell whether they changed this folder.`] });
+    expect(partly.coverage).toMatchObject({ commits: 2, complete: false, gaps: [`Which files were changed is known for 6 of ${PAST.length} commits. The others are left out, because nobody can tell whether they changed this folder.`, UNSAID] });
   });
 
   test("on Tangled uses the patches where they reach back to the first commit, and asks by path where they do not", async () => {
