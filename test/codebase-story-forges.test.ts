@@ -2,6 +2,7 @@
 import { describe, expect, test } from "bun:test";
 import { buildStory, numbersIn, type HistoryCommit, type HistoryDiscussion, type RepositoryHistory, type RepoIdentity } from "../shared/codebase/index.js";
 import { cleanWords } from "../shared/codebase/plain.js";
+import { gather } from "../shared/codebase/story/changes.js";
 import { index } from "./fixtures/codebase/story-repository.js";
 
 const built = await index();
@@ -15,8 +16,10 @@ const talk = (kind: "pull" | "issue", number: string | number, title: string, bo
   ({ kind, number, title, body, author: "juno", url: `https://radicle.network/nodes/oak.radicle.garden/${RID}/patches/${number}`, openedAt: "2026-03-02T09:00:00Z", closedAt: null, state: kind === "pull" ? "merged" : "open", labels: [], comments: 0, support: 0, ...more });
 const past = (commits: HistoryCommit[], more: Partial<RepositoryHistory> = {}): RepositoryHistory =>
   ({ commits: commits.sort((a, b) => a.date < b.date ? 1 : -1), complete: true, discussions: [], releases: [], sessions: [], readAt: "2026-04-01T00:00:00Z", gaps: [], ...more });
-const tell = (history: RepositoryHistory, kind: RepoIdentity["kind"] = "radicle") =>
-  buildStory({ ...built.index, repo: { ...built.index.repo, kind, owner: null, id: RID } }, built.files, history);
+const from = (kind: RepoIdentity["kind"]) => ({ ...built.index, repo: { ...built.index.repo, kind, owner: null, id: RID } });
+const tell = (history: RepositoryHistory) => buildStory(from("radicle"), built.files, history);
+/** The newest piece of work in a history, as the builder sees it before it chooses what to tell. */
+const newest = (history: RepositoryHistory, kind: RepoIdentity["kind"] = "radicle") => gather(from(kind), built.files, history).changes.at(-1)!;
 const roles = (story: ReturnType<typeof tell>) => Object.fromEntries(story.people.map(({ name, roles }) => [name, roles]));
 
 describe("who looks after a repository", () => {
@@ -54,27 +57,25 @@ describe("a change that came through a request", () => {
   const why = "Orders were lost whenever the queue was restarted, because it only kept them in memory.";
   const made = commit(5, "Keep the queue on disk");
 
-  test("is known by the commit it became, and tells its reasons", () => {
-    const story = tell(past([commit(1, "Begin"), made], { discussions: [talk("pull", PATCH, "Keep the queue on disk", why, { mergeCommit: made.sha })] }));
-    expect(story.sources.map(({ id }) => id)).toContain(`pull:${PATCH}`);
-    expect(story.moments.flatMap(({ reasons }) => reasons.flatMap(({ quotes }) => quotes))).toContainEqual({ text: why, source: `pull:${PATCH}` });
+  test("is known by the commit it became, and brings its words along", () => {
+    const { pull, discussion } = newest(past([commit(1, "Begin"), made], { discussions: [talk("pull", PATCH, "Keep the queue on disk", why, { mergeCommit: made.sha })] }));
+    expect({ pull, body: discussion?.body }).toEqual({ pull: PATCH, body: why });
   });
 
   test("a number in a message belongs to another forge, except where numbers are how changes are named", () => {
     const history = () => past([commit(1, "Begin"), commit(5, "Keep the queue on disk (#7)")], { discussions: [talk("pull", 7, "Keep the queue on disk", why)] });
-    expect(tell(history(), "radicle").sources.map(({ id }) => id)).not.toContain("pull:7");
-    expect(tell(history(), "tangled").sources.map(({ id }) => id)).not.toContain("pull:7");
-    expect(tell(history(), "github").sources.map(({ id }) => id)).toContain("pull:7");
+    expect(newest(history(), "radicle")).toMatchObject({ pull: null, discussion: null });
+    expect(newest(history(), "tangled")).toMatchObject({ pull: null, discussion: null });
+    expect(newest(history(), "github")).toMatchObject({ pull: "7", discussion: { body: why } });
   });
 
   test("settles the issue its description names, unless that was opened afterwards", () => {
-    const lost = "After a restart the shop had no orders, and three customers wrote to us about it.";
     const history = (openedAt: string) => past([commit(1, "Begin"), made], { discussions: [
       talk("pull", PATCH, "Keep the queue on disk", `${why}\n\nCloses: https://radicle.network/nodes/oak.radicle.garden/rad%3Az6QuhJTtgFCZGyQZhRMZmZKJ3SVG/issues/${ISSUE}.`, { mergeCommit: made.sha }),
-      talk("issue", ISSUE, "Orders are gone after a restart", lost, { author: "wren", openedAt }),
+      talk("issue", ISSUE, "Orders are gone after a restart", "After a restart the shop had no orders.", { author: "wren", openedAt }),
     ] });
-    expect(tell(history("2026-03-01T00:00:00Z")).sources.map(({ id }) => id)).toContain(`issue:${ISSUE}`);
-    expect(tell(history("2026-03-20T00:00:00Z")).sources.map(({ id }) => id)).not.toContain(`issue:${ISSUE}`);
+    expect(newest(history("2026-03-01T00:00:00Z")).closes).toEqual([ISSUE]);
+    expect(newest(history("2026-03-20T00:00:00Z")).closes).toEqual([]);
   });
 });
 

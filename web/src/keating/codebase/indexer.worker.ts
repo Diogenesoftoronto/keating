@@ -177,7 +177,7 @@ async function courseFor({ target, copy, tour, questions }: Extract<IndexerReque
 
 async function storyOf({ target, copy }: Extract<IndexerRequest, { kind: "story" }>): Promise<IndexerResults["story"]> {
 	const { index } = copy;
-	const [files, history] = await Promise.all([fillTexts(copy, storyDocuments(index), MAX_STORY_FILES, target), createHistoryReader(index.repo, { fetch: ask })!.read()]);
+	const [files, history] = await Promise.all([fillTexts(copy, storyDocuments(index), MAX_STORY_FILES, target), createHistoryReader({ ...index.repo, host: target.host }, { fetch: ask })!.read()]);
 	const held = new Set(copy.texts.map(([path]) => path));
 	return { story: buildStory(index, files, history), texts: [...files].filter(([path]) => !held.has(path)) };
 }
