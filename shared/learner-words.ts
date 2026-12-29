@@ -54,6 +54,15 @@ export function learnerMessage(message: { content?: unknown }): { text: string; 
 	return { text: parts.join("\n"), words };
 }
 
+/**
+ * Whether one learner message holds this exact quote in words the learner wrote.
+ * A quote may not run on into an attached file or a quoted passage. Every client
+ * asks this before it keeps something about the learner.
+ */
+export function quotesLearner(message: { text: string; words: readonly TextRange[] }, quote: string): boolean {
+	return quote.trim() !== "" && message.words.some(({ start, end }) => message.text.slice(start, end).includes(quote));
+}
+
 /** The learner's own words in one saved learner message; empty when it holds none. */
 export function learnerWords(message: { content?: unknown }): string {
 	const { text, words } = learnerMessage(message);

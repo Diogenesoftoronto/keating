@@ -9,7 +9,7 @@ import { advanceGoalStep, type GoalStepStatus, type LearnerGoal } from "./goals"
 import { studyPriorityKey, topicLabels } from "../../../shared/pedagogy/topic-slug";
 import { inferBrowserLearnerTurnSignal, type QuizQuestionGrade } from "./core";
 import { deriveLearnerProfile, type LearnerTopicProfile } from "./learner-profile";
-import { learnerWords } from "../../../shared/learner-words";
+import { learnerMessage, learnerWords, quotesLearner } from "../../../shared/learner-words";
 import { quizEvidenceScore, type QuizResultRecord } from "./quiz-evidence";
 import type { Flashcard, FlashcardDeck, FlashcardSrsState, SrsRating } from "./flashcard-types";
 import { applyReview, initialSrsState, type ReviewOutcome } from "./srs";
@@ -308,7 +308,12 @@ export interface LearnerProfileBelief {
 	evidence: string;
 	createdAt: number;
 	updatedAt: number;
+	/** The learner's message the evidence quotes. Notes from before evidence was checked have none. */
+	quotedFrom?: { sessionId?: string; messageAt?: number };
 }
+
+/** A message of the chat a note about the learner was made in. */
+export interface ConversationMessage { role?: unknown; content?: unknown; timestamp?: unknown }
 
 const beliefKey = ({ category, value }: Pick<LearnerProfileBelief, "category" | "value">) => `${category}:${value.toLocaleLowerCase()}`;
 
@@ -1869,16 +1874,25 @@ export class KeatingStorage {
 		});
 	}
 
+	/** Keeps a note about the learner only when its evidence is an exact quote of what they wrote in this conversation. */
 	async rememberLearnerProfileBelief(input: {
 		category: LearnerProfileCategory;
 		value: string;
 		source: "explicit" | "observed";
 		evidence: string;
 		confidence?: number;
-	}): Promise<LearnerProfileBelief> {
+	}, conversation: readonly ConversationMessage[]): Promise<LearnerProfileBelief> {
 		const value = input.value.trim().slice(0, 240);
-		const evidence = input.evidence.trim().slice(0, 500);
+		const evidence = input.evidence.trim();
 		if (!value || !evidence) throw new Error("A profile belief needs both a value and supporting evidence.");
+		if (evidence.length > 500) throw new Error("Quote at most 500 characters of what the learner wrote.");
+		const quoted = conversation.findLast((message) => (message.role === "user" || message.role === "user-with-attachments")
+			&& quotesLearner(learnerMessage(message), evidence));
+		if (!quoted) throw new Error("Nothing was saved. The evidence must be an exact quote from a message the learner wrote in this chat, not a summary, a file, a quiz report or your own words.");
+		const quotedFrom: LearnerProfileBelief["quotedFrom"] = {
+			...(this.currentSessionId ? { sessionId: this.currentSessionId } : {}),
+			...(typeof quoted.timestamp === "number" ? { messageAt: quoted.timestamp } : {}),
+		};
 		const now = Date.now();
 		let saved: LearnerProfileBelief | null = null;
 		await this.updateLearnerState((state) => {
@@ -1898,6 +1912,7 @@ export class KeatingStorage {
 				existing.source = input.source;
 				existing.confidence = Math.max(existing.confidence, confidence);
 				existing.evidence = evidence;
+				existing.quotedFrom = quotedFrom;
 				existing.updatedAt = now;
 				saved = { ...existing };
 				return;
@@ -1911,6 +1926,7 @@ export class KeatingStorage {
 				evidence,
 				createdAt: now,
 				updatedAt: now,
+				quotedFrom,
 			};
 			state.profileBeliefs.push(belief);
 			saved = belief;

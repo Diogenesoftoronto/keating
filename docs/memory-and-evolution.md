@@ -89,7 +89,7 @@ The CLI, web and mobile apps read the same records, so a rule that exists twice 
 | --- | --- |
 | Credit for a structured answer, and the value of a teacher's verdict | `packages/learner-contracts/src/objective-quiz.ts` |
 | Which name and key a topic has | `shared/pedagogy/topic-slug.ts` |
-| Which part of a message the learner wrote | `shared/learner-words.ts` |
+| Which part of a message the learner wrote, and whether a note quotes it | `shared/learner-words.ts` |
 | Which remark counts as a reaction | `shared/pedagogy/learner-turn-signal.ts` |
 | Which sentences may be remembered | `packages/learner-contracts/src/judgement/memory-admission.ts`, `needle-index.ts` |
 | Which memories a full bank keeps, and what leaves it with a deleted chat | `packages/learner-contracts/src/judgement/memory-bank.ts` |
@@ -199,7 +199,7 @@ Nothing here needs a manual migration.
 
 - **Records without a writer.** The CLI never records the end of a session, its topics, misconceptions or profile traits. The web stores `evolutions`, `policies` and `improvements` only show older rows: experiments are kept in `keating-teaching-evolution`, and their report appears only in the chat that started them.
 - **Only chats sync between devices.** `web/src/keating/sync/browser-sync.ts` can store and restore an encrypted copy of the learner's records, but nothing in the app starts it. Until then a record moves to another device by export and import.
-- **Tutor notes about the learner.** With `remember_learner_profile` the CLI saves only what it can find as an exact quote in the learner's own words. The web saves the evidence the tutor writes, without that check.
+- **Tutor notes about the learner.** `remember_learner_profile` saves a note only when its evidence is an exact quote of what the learner typed in the running chat, on the CLI and on the web. Web notes made before this was checked have no `quotedFrom`; the tutor is told to treat them as guesses. What a learner says aloud is not typed, so it cannot be quoted while a voice session is running.
 - **Reaction window.** The CLI and mobile read the next remark as a reaction only within ten minutes. The web has no limit.
 - **Accounts.** A connected account's revision replaces the one accepted in the browser. Experiments start from the browser's own persona, not from the account's revision. Local recall on the web uses all chats on the device, whichever account is signed in.
 - **Experiments stop on a damaged revision.** Teaching falls back to the standard; an experiment refuses to run until the saved revision can be verified.

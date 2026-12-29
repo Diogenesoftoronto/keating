@@ -6,7 +6,7 @@ import { learnerMemoryPath } from "./paths.js";
 import { withLock } from "./state-file.js";
 import { isAcceptedMemoryAdmissionDecision, isConsistentMemoryAdmissionDecision, type MemoryAdmissionDecision } from "../../packages/learner-contracts/src/judgement/memory-admission.js";
 import type { CalibrationTable } from "../../packages/learner-contracts/src/judgement/projections.js";
-import { learnerMessage, type TextRange } from "../../shared/learner-words.js";
+import { learnerMessage, quotesLearner, type TextRange } from "../../shared/learner-words.js";
 
 // Matches the browser's existing four categories, with a narrow category for current study context.
 export const LEARNER_MEMORY_CATEGORIES = ["motivation", "communication-preference", "learning-preference", "interest", "study-context"] as const;
@@ -75,7 +75,7 @@ export function groundLearnerMemoryEvidence(session: LearnerMemorySession, evide
   const sessionId = boundedText(session.getSessionId(), 200, "session");
   for (const entry of [...session.getBranch()].reverse()) {
     const message = learnerBranchMessage(entry);
-    if (message?.words.some(({ start, end }) => message.text.slice(start, end).includes(evidence))) {
+    if (message && quotesLearner(message, evidence)) {
       return { sessionId, messageId: message.id, quoteSha256: createHash("sha256").update(evidence).digest("hex") };
     }
   }
