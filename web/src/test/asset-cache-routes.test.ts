@@ -14,9 +14,14 @@ describe("production cache boundaries", () => {
   test.each(["/", "/chat", "/pricing", "/notorganic/callback", "/oauth/callback", "/api/oauth/token", "/api/courses"])("keeps %s out of shared caches", (path) => {
     expect(headersFor(path)["Cache-Control"]).toContain("no-store");
   });
-  test.each(["/brand/logo.webp", "/brand/logo.avif", "/tutorial/chat.webp", "/tapes/demo.jpg", "/games/recess/parts-1.webp", "/sounds/mallet.mp3", "/favicon.svg"])("caches replaceable public asset %s for a day", (path) => {
+  test.each(["/brand/logo.webp", "/brand/logo.avif", "/tutorial/chat.webp", "/tapes/demo.jpg", "/games/trace/hot-1.webp", "/sounds/mallet.mp3", "/favicon.svg"])("caches replaceable public asset %s for a day", (path) => {
     expect(headersFor(path)["Cache-Control"]).toContain("public, max-age=86400");
     expect(headersFor(path)["Cache-Control"]).not.toContain("immutable");
+  });
+  test("Recess keeps its on-demand atlas and cast in the same daily cache", () => {
+    for (const path of ["/games/recess/parts-1.webp", "/games/recess/cast-1/cast-coding.webp"]) {
+      expect(headersFor(path)["Cache-Control"]).toContain("public, max-age=86400");
+    }
   });
   test("only content-hashed build assets are immutable", () => {
     expect(headersFor("/assets/app-abcd.js")["Cache-Control"]).toContain("max-age=31536000, immutable");
