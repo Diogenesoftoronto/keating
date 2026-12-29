@@ -5,7 +5,7 @@ import {
 } from "../../../../shared/codebase/index.js";
 import { KeatingGlyph } from "../../design-system/glyphs";
 import { Button } from "../../design-system/kit";
-import { historyOf, type CodeHistory, type LineChange, type Lines } from "../../keating/codebase/history";
+import { historyOf, unlinkedWords, type CodeHistory, type LineChange, type Lines } from "../../keating/codebase/history";
 import { explainFailure, type OpenFailure } from "../../keating/codebase/library";
 import { CodeSpans } from "../lesson/CodeSpans";
 import { CodeProse } from "./CodeProse";
@@ -119,7 +119,7 @@ function Discussion({ history, change: { commit } }: { history: CodeHistory; cha
 	const found = history.discussion(commit.sha);
 	const pull = useMemo(() => history.pullNamedBy(commit), [history, commit]);
 	if (!found) return <Ask quiet work={() => history.readDiscussion(commit)}>{pull ? `See what ${changeName(repo.kind, { pull })} says` : "See what was said about it"}</Ask>;
-	return linkedTo(found).length ? <Links talk={found} /> : <p className="cb-faint">No {proposalOn(repo)} or issue is linked to it.</p>;
+	return linkedTo(found).length ? <Links talk={found} /> : <p className="cb-faint">{unlinkedWords(repo, proposalOn(repo))}</p>;
 }
 
 interface ChangeProps extends ToldChange {

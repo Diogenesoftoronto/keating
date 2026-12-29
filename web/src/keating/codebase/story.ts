@@ -224,13 +224,13 @@ export function people(story: CodebaseStory): StoryPerson[] {
 	return story.people.filter((person) => person.kind === "person").sort((a, b) => (a.since ?? "9999") < (b.since ?? "9999") ? -1 : 1);
 }
 
-/** Whoever did something in the last four months of the record is around. */
+/** Whoever did something in the last four months of the record is around, and so is whoever the repository names as looking after it. */
 const AROUND = 120 * 86_400_000;
 
 /** Everyone, those who are around apart from those who were here before. */
 export function peopleAround(story: CodebaseStory): { around: StoryPerson[]; earlier: StoryPerson[] } {
 	const end = Date.parse(story.coverage.to ?? story.readAt);
-	const isAround = ({ latest }: StoryPerson) => latest !== null && end - Date.parse(latest) < AROUND;
+	const isAround = ({ latest }: StoryPerson) => latest === null || end - Date.parse(latest) < AROUND;
 	const everyone = people(story);
 	return { around: everyone.filter(isAround), earlier: everyone.filter((person) => !isAround(person)) };
 }

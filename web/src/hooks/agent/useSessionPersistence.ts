@@ -88,6 +88,7 @@ export function useSessionPersistence(refs: AgentHostRefs): SessionPersistence {
         )) as SessionData | null;
         const record = buildSessionSnapshotRecord({
           documentId: refs.document?.id,
+          home: refs.document?.home,
           sessionId,
           createdAt,
           now,

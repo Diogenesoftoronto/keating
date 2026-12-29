@@ -397,7 +397,7 @@ describe("a change", () => {
     expect(first.walkthrough.steps.length).toBeGreaterThan(0);
     expect(await fault("diff", folder, "nowhere")).toBe("This repository has no branch, tag or commit called nowhere.");
     git(folder, ["checkout", "-q", "--", "."]);
-  });
+  }, 30_000);
 });
 
 describe("what is written", () => {

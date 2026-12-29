@@ -29,13 +29,11 @@ export async function withSessionRestoreTimeout<T>(
   }
 }
 
-/** The most recently modified session the learner can see (not a hidden alternative). */
-export function latestRestorableSessionId(items: readonly SessionMetadata[], documentId?: string): string | null {
-  return items
-    .filter((item) => !item.hiddenAlternative && item.documentId === documentId)
-    .sort((left, right) =>
-      right.lastModified.localeCompare(left.lastModified),
-    )[0]?.id ?? null;
+/** The session wanted, if it is one the learner can see (not a hidden alternative) about the same document; otherwise the one modified last. */
+export function latestRestorableSessionId(items: readonly SessionMetadata[], documentId?: string, wanted?: string): string | null {
+  const visible = items.filter((item) => !item.hiddenAlternative && item.documentId === documentId);
+  if (wanted !== undefined && visible.some((item) => item.id === wanted)) return wanted;
+  return visible.sort((left, right) => right.lastModified.localeCompare(left.lastModified))[0]?.id ?? null;
 }
 
 const TAB_SESSION_KEY = "keating:tab-chat-session";

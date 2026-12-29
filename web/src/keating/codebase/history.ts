@@ -452,6 +452,11 @@ export function createHistory(repo: LocatedRepo, reader: WhyReader): CodeHistory
 	};
 }
 
+/** What to say when nothing was found behind a commit. Only GitHub knows what a commit came in with; elsewhere it is found by its number or its title. */
+export function unlinkedWords({ kind }: Pick<LocatedRepo, "kind">, proposal: string): string {
+	return kind === "github" ? `No ${proposal} or issue is linked to it.` : `Keating found no ${proposal} or issue for it.`;
+}
+
 /** Histories opened on this visit, so that every part of a page adds to the same one. */
 const opened = new Map<string, CodeHistory>();
 const KEPT = 4;

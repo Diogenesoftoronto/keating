@@ -63,8 +63,8 @@ const HEADINGS: Record<CardQuestion["kind"], [question: PaperQuestionPayload["le
   predict: ["analysis"], passage: ["comprehension"], argument: ["analysis"], claims: ["comprehension", "Claim", "Evidence"], limits: ["analysis", "Statement", "What it is"],
 };
 const letters = "abcdefgh";
-/** "The last pair", "the first two": places that change when the pairs are mixed. */
-const BY_PLACE = /\b(?:first|second|third|fourth|fifth|last)(?: and (?:last|second|third|fourth|fifth))? (?:pair|claim|statement|item|one|two|three)s?\b/i;
+/** "The last pair", "the first rests on": places that change when the pairs are mixed. */
+const BY_PLACE = /\bthe (?:first|second|third|fourth|fifth|last|former|latter)\b/i;
 
 function payload(slug: string, question: CardQuestion): PaperQuestionPayload {
   const { id, kind, ask, why } = question;

@@ -57,7 +57,7 @@ function About({ reviewed, begin, watch }: { reviewed: ReviewedChange; begin(): 
 	</div>;
 }
 
-function Review({ link, reviewed, saved }: { link: RepoRef; reviewed: ReviewedChange; saved: CodebaseProgress }) {
+function Review({ link, reviewed, saved, chat }: { link: RepoRef; reviewed: ReviewedChange; saved: CodebaseProgress; chat?: string }) {
 	const { repo, change, walkthrough, questions, newer } = reviewed;
 	const navigate = useNavigate();
 	const narrow = useMediaQuery("(max-width: 760px)");
@@ -69,7 +69,7 @@ function Review({ link, reviewed, saved }: { link: RepoRef; reviewed: ReviewedCh
 	const [file, setFile] = useState<{ path: string; request: number } & Partial<CodeRange>>();
 	const [picked, setPicked] = useState<CodeRange>();
 	const [round, setRound] = useState<PracticeRound>();
-	const [asking, setAsking] = useState<{ open: boolean; request?: AskRequest; count: number }>({ open: false, count: 0 });
+	const [asking, setAsking] = useState<{ open: boolean; request?: AskRequest; count: number; chat?: string }>({ open: chat !== undefined, count: 0, chat });
 	const navigator = useMemo(() => createNavigator(newer.index), [newer]);
 	const texts = useMemo(() => createTexts(repo, newer.texts), [newer]);
 	const [home, whole] = [repositoryName(repo), wholeRepository(link)];
@@ -113,13 +113,13 @@ function Review({ link, reviewed, saved }: { link: RepoRef; reviewed: ReviewedCh
 		</AppBar>
 		<div className="cb-work" data-asking={asking.open || undefined}>
 			<Panes view={round ? "practice" : position === undefined ? "about" : "changes"} {...panes} margin={asking.open && !narrow ? undefined : panes.margin} />
-			<AskPanel open={asking.open} request={asking.request} count={asking.count} view="changes" change={reviewed} sight={sight} looking={picked && file ? { path: file.path, ...picked } : undefined} close={() => setAsking((current) => ({ ...current, open: false }))} sheet={narrow} />
+			<AskPanel open={asking.open} request={asking.request} count={asking.count} view="changes" change={reviewed} sight={sight} looking={picked && file ? { path: file.path, ...picked } : undefined} chat={asking.chat} onChat={(chosen) => setAsking((current) => ({ ...current, chat: chosen }))} close={() => setAsking((current) => ({ ...current, open: false }))} sheet={narrow} />
 		</div>
 	</div></DeskProvider>;
 }
 
 /** One commit, pull request or patch, walked through step by step. */
-export function ChangePage({ link, change }: { link: RepoRef; change: RepoChangeRequest }) {
+export function ChangePage({ link, change, chat }: { link: RepoRef; change: RepoChangeRequest; chat?: string }) {
 	const [stage, setStage] = useState<OpenStage>({ kind: "indexing", progress: null });
 	const [ready, setReady] = useState<{ reviewed: ReviewedChange; progress: CodebaseProgress }>();
 	const [failure, setFailure] = useState<OpenFailure>();
@@ -135,7 +135,7 @@ export function ChangePage({ link, change }: { link: RepoRef; change: RepoChange
 		}).catch((error: unknown) => { if (!controller.signal.aborted) setFailure(explainFailure(error, link)); });
 		return () => controller.abort();
 	}, [link, attempt]);
-	if (ready) return <Review link={link} reviewed={ready.reviewed} saved={ready.progress} />;
+	if (ready) return <Review link={link} reviewed={ready.reviewed} saved={ready.progress} chat={chat} />;
 	const name = changeName(link.forge, change);
 	return <div className="cb"><AppBar back={{ label: home, to: codePath(wholeRepository(link)) }} title={home} subtitle={name} />
 		{failure ? <FailurePage failure={failure} retry={() => setAttempt((count) => count + 1)} link={link} />

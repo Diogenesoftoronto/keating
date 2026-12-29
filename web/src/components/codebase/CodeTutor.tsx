@@ -3,7 +3,8 @@ import { Loading, Segmented } from "../../design-system/kit";
 import { KeatingGlyph } from "../../design-system/glyphs";
 import { useKeatingAgent } from "../../hooks/useKeatingAgent";
 import type { AgentDocument } from "../../hooks/agent/system-prompt";
-import { repositoryKey } from "../../keating/codebase/address";
+import { changeName } from "../../../../shared/codebase/index.js";
+import { repositoryKey, repositoryName } from "../../keating/codebase/address";
 import { historyOf } from "../../keating/codebase/history";
 import type { CodeLocation } from "../../keating/codebase/navigate";
 import { composeRound } from "../../keating/codebase/practice";
@@ -14,13 +15,14 @@ import { createPassageQuote, REVEAL_QUOTE_SOURCE_EVENT, serializeQuotedTurn, typ
 import { addDraftQuote } from "../../keating/passage-quote-draft";
 import type { StarterPrompt } from "../../keating/starter-prompts";
 import { AssistantChatPanel } from "../AssistantChatPanel";
+import { ChatsAbout } from "../ChatsAbout";
 import type { ReaderPanel } from "../documents/ReaderReply";
 import { TutorAccessPrompt, useTutorAccess } from "../documents/tutor-access";
 import type { AskPanelProps } from "./AskPanel";
 import { useDesk, type AskRequest, type CodebaseDesk } from "./desk";
 import "../../pages/chat/chat-surface.css";
 
-type Conversation = Omit<AskPanelProps, "open" | "close" | "sheet">;
+type Conversation = Omit<AskPanelProps, "open" | "close" | "sheet"> & { head: HTMLElement | null };
 type Turn = Parameters<NonNullable<ReaderPanel["footer"]>>[0];
 
 const STANCE = "keating:codebase-stance";
@@ -94,7 +96,7 @@ function starters(desk: CodebaseDesk, change: Conversation["change"], view: Conv
 
 function Tutor({ access, conversation }: { access: string; conversation: Conversation }) {
 	const desk = useDesk();
-	const { change, request, count } = conversation;
+	const { change, request, count, chat } = conversation;
 	const [stance, setStance] = useState(savedStance);
 	const latest = useRef({ desk, conversation });
 	latest.current = { desk, conversation };
@@ -114,10 +116,11 @@ function Tutor({ access, conversation }: { access: string; conversation: Convers
 	}), [desk.repo, desk.navigator, desk.tour, desk.questions, desk.texts, desk.readStory === undefined, desk.keepFilm === undefined, change]);
 	const { repo } = desk;
 	const about = `codebase:${repositoryKey(repo)}${change ? `#${change.change.number ?? change.change.to}` : ""}`;
+	const name = [repositoryName(repo), change && changeName(repo.kind, change.change)].filter(Boolean).join(", ");
 	const document = useMemo((): AgentDocument => ({
-		id: about, intent: stance, keyProvider: access === "account" ? undefined : access,
+		id: about, home: { name, page: window.location.pathname }, chat, intent: stance, keyProvider: access === "account" ? undefined : access,
 		prompt: () => tutorPrompt(host, stance), source: { tools: () => tutorTools(host), keeps: TUTOR_KEEPS },
-	}), [about, stance, access, host]);
+	}), [about, name, chat, stance, access, host]);
 	const agent = useKeatingAgent({ document });
 	const prompts = useMemo(() => starters(desk, change, conversation.view), [desk.navigator, change, conversation.view]);
 
@@ -147,6 +150,7 @@ function Tutor({ access, conversation }: { access: string; conversation: Convers
 			reader={{ cite, footer: (turn) => <Requests turn={turn} request={request} count={count} /> }} />
 		<div className="cb-stance"><Segmented size="sm" label="How Keating answers" value={stance} onChange={(next) => { setStance(next); try { localStorage.setItem(STANCE, next); } catch { /* It lasts for this visit. */ } }}
 			options={[{ value: "guide", label: "Guide me" }, { value: "answer", label: "Just answer" }]} /><span>{stance === "guide" ? "Answers, then asks you to use it" : "Answers with the lines, no questions"}</span></div>
+		<ChatsAbout agent={agent} about={about} label={change ? "this change" : "this repository"} place={conversation.head} onChat={conversation.onChat} />
 		{agent.dialogs}
 	</>;
 }
