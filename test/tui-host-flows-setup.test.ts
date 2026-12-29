@@ -37,6 +37,8 @@ describe("showSetupWizard", () => {
       "Thinking effort",
       "Runtime behavior",
     ]);
+    // Escape leaves a list, so none of them has a row for it.
+    expect(harness.dialogs[3]!.kind === "select" && harness.dialogs[3]!.options).toEqual(["Connect a provider in OpenTUI", "Continue with local interface tour"]);
     const thinking = harness.dialogs[4]!;
     expect(thinking.kind === "select" && thinking.options).toEqual(["off", "minimal", "low", "medium", "high", "xhigh"]);
 

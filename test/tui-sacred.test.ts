@@ -36,6 +36,9 @@ describe("Sacred terminal presentation", () => {
     expect(sacredWrapText("one\n\ntwo", 7)).toEqual(["one", "", "two"]);
     expect(sacredWrapText("", 7)).toEqual([""]);
     expect(sacredWrapText("see https://example.test/a", 9)).toEqual(["see", "https://e", "xample.te", "st/a"]);
+    // An address or a path is cut between its parts where it can be.
+    expect(sacredWrapText("https://example.test/a/guide.md", 25)).toEqual(["https://example.test/a/", "guide.md"]);
+    expect(sacredWrapText("at .keating/outputs/plans/limits.md", 20)).toEqual(["at", ".keating/outputs/", "plans/limits.md"]);
     // Two cells each, so three of them do not fit in five.
     expect(sacredWrapText("界界界", 5)).toEqual(["界界", "界"]);
     expect(sacredWrapText("界", 1)).toEqual(["界", ""]);

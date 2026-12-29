@@ -229,7 +229,13 @@ export function sacredFitText(
   return padColumns(sacredTruncateText(value, safeWidth, glyphMode), safeWidth);
 }
 
-/** Break text at word boundaries into lines of at most `width` cells. A longer word is cut; line breaks are kept. */
+/** An address or a path up to its last slash, not counting the two after a scheme. */
+const WHOLE_PARTS = /^.*[^:/]\//;
+
+/**
+ * Break text at word boundaries into lines of at most `width` cells; line breaks
+ * are kept. A longer word is cut, an address or a path between two of its parts.
+ */
 export function sacredWrapText(text: string, width: number): string[] {
   const limit = Math.max(1, Math.floor(width));
   return text.split("\n").flatMap((paragraph) => {
@@ -244,7 +250,7 @@ export function sacredWrapText(text: string, width: number): string[] {
       while (sacredTextWidth(line) > limit) {
         const head = takeColumns(line, limit);
         // A character wider than the line still has to go somewhere.
-        const cut = head || [...line][0]!;
+        const cut = WHOLE_PARTS.exec(head)?.[0] || head || [...line][0]!;
         lines.push(cut);
         line = line.slice(cut.length);
       }

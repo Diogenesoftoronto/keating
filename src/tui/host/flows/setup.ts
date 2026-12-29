@@ -94,7 +94,7 @@ export async function showSetupWizard(deps: SetupDeps, options: { confirm?: bool
   try {
     let models = await client.getAvailableModels();
     if (models.length === 0) {
-      const recovery = await presentSelect("No connected inference provider", ["Connect a provider in OpenTUI", "Continue with local interface tour", "Cancel"]);
+      const recovery = await presentSelect("No connected inference provider", ["Connect a provider in OpenTUI", "Continue with local interface tour"]);
       if (recovery === "Connect a provider in OpenTUI") {
         if (!await showProviderLogin(deps)) return;
         models = await client.getAvailableModels();
