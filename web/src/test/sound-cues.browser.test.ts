@@ -56,7 +56,7 @@ describe("what reaches the speakers", () => {
 	}, 30_000);
 });
 
-test("the installed player waits for a touch, obeys mute and goes quiet with the tab", async () => {
+test("the installed player waits for a touch, obeys mute and goes quiet with the tab and during a call", async () => {
 	const { page, errors } = await open();
 	const ask = (script: string): Promise<number> => page.evaluate(`(${inPage})((sound) => ${script})`);
 	// Both are over within the half second that is listened to. The first is a recording, the second is synthesized.
@@ -75,6 +75,14 @@ test("the installed player waits for a touch, obeys mute and goes quiet with the
 	expect(await ask(`sound.play("${SYNTHESIZED}")`)).toBeLessThan(SILENT);
 	await ask("sound.hide(false)");
 	expect(await ask(`sound.play("${SYNTHESIZED}")`)).toBeGreaterThan(AUDIBLE);
+
+	// A tab that comes back into view does not end the call.
+	await ask("sound.call(true)");
+	await ask("sound.hide(true)");
+	await ask("sound.hide(false)");
+	expect(await ask(`sound.play("${RECORDED}")`)).toBeLessThan(SILENT);
+	await ask("sound.call(false)");
+	expect(await ask(`sound.play("${RECORDED}")`)).toBeGreaterThan(AUDIBLE);
 
 	await ask("sound.set({ essentialOnly: true })");
 	expect(await ask(`sound.play("chat.send")`)).toBeLessThan(SILENT);

@@ -1,7 +1,7 @@
 /** Runs in the browser for sound-cues.browser.test.ts: plays cues through the real player and reports what came out. */
 import { type Cue, type CueId, CUES } from "../../keating/sound/catalogue";
 import { playCue } from "../../keating/sound/cue";
-import { installSound, previewCue } from "../../keating/sound/install";
+import { holdSound, installSound, previewCue } from "../../keating/sound/install";
 import { createSoundPlayer, MIX } from "../../keating/sound/player";
 import { DEFAULT_SOUND_SETTINGS, type SoundCategory, type SoundSettings } from "../../keating/sound/settings";
 import { loadKeatingUiSettings, saveKeatingUiSettings } from "../../keating/ui-settings";
@@ -120,6 +120,7 @@ async function listen(run: () => void): Promise<number> {
 
 /** How long the player takes to fade out whatever was still sounding. */
 const faded = () => new Promise<void>((resolve) => setTimeout(resolve, 250));
+let hangUp = () => {};
 
 const fixture = {
 	measureCues, measurePileUp,
@@ -135,6 +136,12 @@ const fixture = {
 	hide: (hidden: boolean) => {
 		Object.defineProperty(document, "hidden", { configurable: true, value: hidden });
 		document.dispatchEvent(new Event("visibilitychange"));
+		return faded();
+	},
+	/** Starts a voice call, or ends it. */
+	call: (on: boolean) => {
+		if (on) hangUp = holdSound();
+		else hangUp();
 		return faded();
 	},
 };
