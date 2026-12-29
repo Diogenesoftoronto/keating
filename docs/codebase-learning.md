@@ -91,8 +91,8 @@ Keating finds functions, types and imports in TypeScript, JavaScript, Vue, Svelt
 
 | | How | Where |
 | --- | --- | --- |
-| Tour | 10 to 20 stops, each a range of real lines, in an order that explains itself | [`tour.ts`](../shared/codebase/tour.ts) |
-| Questions | 40 to 160, by the size of the repository. A wrong choice is offered only when the code rules it out. For a bug hunt, one thing in a real piece of code is changed. | [`questions.ts`](../shared/codebase/questions.ts), [`mutations.ts`](../shared/codebase/mutations.ts) |
+| Tour | 8 to 20 stops, by the size of the repository. Each is a range of real lines, and every step from one to the next is a connection that the code makes. | [`tour.ts`](../shared/codebase/tour.ts) |
+| Questions | 40 to 160, by the size of the repository, and fewer where there is little code. A wrong choice is offered only when the code rules it out. For a bug hunt, one thing in a real piece of code is changed. | [`questions.ts`](../shared/codebase/questions.ts), [`mutations.ts`](../shared/codebase/mutations.ts) |
 | Course | Units for finding your way, one path from start to end, up to four main parts, the tests, and making a change. Tour stops become the reading, questions the checks. | [`course.ts`](../shared/codebase/course.ts) |
 | Map | Levels of at most twelve boxes. An arrow is drawn only when lines of code prove it. | [`atlas.ts`](../shared/codebase/atlas.ts), [`atlas-layout.ts`](../shared/codebase/atlas-layout.ts) |
 | Films | The whole, one for each unit and one for each update, from the tour or the change. For a film you ask for, a model picks up to eight places and writes what is said. The code on screen is always the repository's. | [`films.ts`](../web/src/keating/codebase/films.ts) |
