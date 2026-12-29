@@ -2,6 +2,7 @@ import { describe, expect, test } from "bun:test";
 import { RGBA, TextAttributes, TextRenderable, type OptimizedBuffer } from "@opentui/core";
 import { createTestRenderer } from "@opentui/core/testing";
 
+import { createTuiTheme } from "../src/tui/host/theme.js";
 import { decay, easeInOut, easeOut, speckle, stage } from "../src/tui/motion/curve.js";
 import { FrameCanvas, LIGHT, frameLight, frameLines, sameFrame } from "../src/tui/motion/frame.js";
 import { FrameRenderable, LayerRenderable, createFramePainter } from "../src/tui/motion/paint.js";
@@ -211,7 +212,7 @@ describe("painting", () => {
       class Veil extends LayerRenderable {
         spot = false;
         protected override renderSelf(buffer: OptimizedBuffer): void {
-          painter.veil!(buffer, 0.5, this.spot ? { x: 25, y: 5, width: 10, height: 2, amount: 1 } : undefined);
+          painter.veil(buffer, 0.5, this.spot ? { x: 25, y: 5, width: 10, height: 2, amount: 1 } : undefined);
         }
       }
       setup.renderer.root.add(new TextRenderable(setup.renderer, { content: Array(12).fill("#".repeat(60)).join("\n"), fg: "#ffffff" }));
@@ -237,10 +238,74 @@ describe("painting", () => {
     } finally {
       setup.renderer.destroy();
     }
-    // Colours that belong to the terminal cannot be mixed.
-    const own: Record<string, string>[] = [{ TERM: "xterm-256color" }, { TERM: "xterm" }, { TERM: "xterm-256color", NO_COLOR: "1" }];
-    for (const env of own) {
-      expect(createFramePainter(profile(env)).veil).toBeNull();
+  });
+
+  /** The first cell of a word, one in the accent, a rule and a selected row, with a veil over them. */
+  async function stepBack(env: Record<string, string>, amount: number) {
+    const setup = await createTestRenderer({ width: 8, height: 4 });
+    try {
+      const own = profile(env);
+      const { ink, ground } = createTuiTheme(own);
+      const painter = createFramePainter(own);
+      class Veil extends LayerRenderable {
+        protected override renderSelf(buffer: OptimizedBuffer): void {
+          painter.veil(buffer, amount);
+        }
+      }
+      const inverse = own.palette.fill === undefined ? TextAttributes.INVERSE : TextAttributes.NONE;
+      const rows = [
+        { fg: ink("text"), attributes: TextAttributes.BOLD | TextAttributes.ITALIC },
+        { fg: ink("accent") },
+        { fg: ink("rule") },
+        { fg: ink("onFill"), bg: ground("fill"), attributes: inverse },
+      ];
+      rows.forEach((row, top) => setup.renderer.root.add(new TextRenderable(setup.renderer, { position: "absolute", left: 0, top, content: "########", ...row })));
+      setup.renderer.root.add(new Veil(setup.renderer, { position: "absolute", left: 0, top: 0, width: 8, height: 4 }));
+      await setup.renderOnce();
+      const { fg, bg, attributes } = setup.renderer.currentRenderBuffer.buffers;
+      const color = (colors: Uint16Array, cell: number) => RGBA.fromArray(colors.slice(cell * 4, (cell + 1) * 4));
+      return rows.map((_, top) => ({ fg: color(fg, top * 8), bg: color(bg, top * 8), attributes: attributes[top * 8]! }));
+    } finally {
+      setup.renderer.destroy();
+    }
+  }
+
+  test("in 256 colours the page steps back through the greys, each word as far as it stood out", async () => {
+    for (const [theme, ground] of [["dark", 232], ["light", 255]] as const) {
+      const env = { TERM: "xterm-256color", KEATING_THEME: theme };
+      const { ink } = createTuiTheme(profile(env));
+      const [plain] = await stepBack(env, 0);
+      expect(plain!.fg.equals(ink("text"))).toBe(true);
+      /** Steps on the ramp of greys between a colour and the page. */
+      const away = ({ intent, slot }: RGBA) => {
+        expect(intent).toBe("indexed");
+        expect(slot).toBeWithin(232, 256);
+        return Math.abs(slot - ground);
+      };
+      const [word, accent, rule, row] = await stepBack(env, 0.6);
+      expect(away(word!.fg)).toBeWithin(6, 12);
+      expect(away(accent!.fg)).toBeWithin(away(rule!.fg) + 1, away(word!.fg) + 1);
+      // The bar goes with the rest, and the page itself stays the terminal's own.
+      expect(away(row!.bg)).toBeLessThanOrEqual(away(word!.fg));
+      expect(word!.bg.equals(plain!.bg)).toBe(true);
+      const [further] = await stepBack(env, 0.9);
+      expect(away(further!.fg)).toBeLessThan(away(word!.fg));
+    }
+  });
+
+  test("with sixteen colours or none the page goes faint in one step and loses its bars", async () => {
+    const envs: Record<string, string>[] = [
+      { TERM: "xterm", KEATING_THEME: "dark" }, { TERM: "xterm", KEATING_THEME: "light" }, { TERM: "xterm-256color", NO_COLOR: "1" },
+    ];
+    for (const env of envs) {
+      expect(await stepBack(env, 0.2)).toEqual(await stepBack(env, 0));
+      const { ink } = createTuiTheme(profile(env));
+      const [word, accent, rule, row] = await stepBack(env, 0.6);
+      for (const { fg } of [word!, accent!, row!]) expect(fg.equals(ink("muted"))).toBe(true);
+      expect(rule!.fg.equals(ink("rule"))).toBe(true);
+      expect(word!.attributes).toBe(TextAttributes.DIM | TextAttributes.ITALIC);
+      expect([accent!, rule!, row!].map(({ attributes }) => attributes)).toEqual(Array(3).fill(TextAttributes.DIM));
+      expect(row!.bg.intent).toBe("default");
     }
   });
 
@@ -252,7 +317,7 @@ describe("painting", () => {
         const painter = createFramePainter({ palette, ...rest });
         class Veil extends LayerRenderable {
           protected override renderSelf(buffer: OptimizedBuffer): void {
-            painter.veil!(buffer, 0.6);
+            painter.veil(buffer, 0.6);
           }
         }
         setup.renderer.root.add(new TextRenderable(setup.renderer, { content: "####", fg: palette.accent as string, bg: palette.surface as string }));

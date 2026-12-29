@@ -8,6 +8,7 @@ import { composerCommands } from "../src/tui/host/flows/composer-hints.js";
 import { showCommandPalette, showFileReferencePicker, showTranscriptSearch, showUiActions } from "../src/tui/host/flows/pickers.js";
 import { presentPromptOutcome, retryLastPrompt, runExplicitShell, submit } from "../src/tui/host/flows/prompt.js";
 import { showDebug, showSettings } from "../src/tui/host/flows/settings.js";
+import { inBackground } from "../src/tui/host/state.js";
 import { SPEAKING, THINKING } from "../src/tui/activity.js";
 import { NO_MODEL, TUI_COMMANDS, type TranscriptEntry } from "../src/tui/view-model.js";
 import { TUI_DEBUG_ACTIONS } from "../src/tui/debug.js";
@@ -323,7 +324,7 @@ describe("prompt flows", () => {
   });
 
   test("every local command the composer advertises is run here, never sent to Pi", async () => {
-    const elsewhere = new Set(["shell", "onboarding", "setup"]);
+    const elsewhere = new Set(["shell", "quit", "onboarding", "setup"]);
     for (const { name } of composerCommands([]).filter((command) => !elsewhere.has(command.name))) {
       harness = await createFlowHarness();
       harness.script(undefined);
@@ -340,6 +341,31 @@ describe("prompt flows", () => {
     harness.state.settle = (result) => { settled = result; };
     await submit(harness.ctx, "/shell");
     expect(settled?.action).toBe("shell");
+  });
+
+  test("/quit and /exit leave, and stop the tutor behind them", async () => {
+    for (const words of ["/quit", "/exit"]) {
+      harness = await createFlowHarness();
+      const { ctx, setup, state } = harness;
+      const settled: OpenTuiExitResult[] = [];
+      state.settle = (result) => { settled.push(result); };
+      await submit(ctx, words);
+      expect(settled).toEqual([{ action: "exit" }]);
+      expect(setup.renderer.isDestroyed).toBe(true);
+      expect(harness.calls.client.map(([method]) => method)).toEqual(["stop"]);
+    }
+  });
+
+  test("work that is under way when the learner leaves ends without a word", () => {
+    const failing = (heard: unknown[]) => ({
+      catch(handler: (error: unknown) => void) {
+        try { handler("The screen is gone."); } catch (error) { heard.push(error); }
+      },
+    }) as unknown as Promise<unknown>;
+    const [gone, up]: unknown[][] = [[], []];
+    inBackground({ settled: true }, failing(gone!));
+    inBackground({ settled: false }, failing(up!));
+    expect([gone, up]).toEqual([[], ["The screen is gone."]]);
   });
 
   test("an unreadable @file keeps the exact draft and sends nothing", async () => {
