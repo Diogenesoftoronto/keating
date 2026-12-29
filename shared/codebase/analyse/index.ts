@@ -1,7 +1,7 @@
 /** Turns one file's text into symbols, imports and simple measurements, whatever its language. */
 import { languageOfPath, languageOfShebang } from "../classify.js";
 import { normaliseNewlines } from "../hash.js";
-import { splitLines } from "../lex.js";
+import { lineAt, splitLines } from "../lex.js";
 import type { IndexedSymbol } from "../types.js";
 import { analyseC } from "./c.js";
 import { analyseClasses } from "./classes.js";
@@ -73,9 +73,15 @@ export function analyseText(path: string, input: string, language = languageOf(p
   const branches = analyser ? source.code.match(BRANCHES[language === "javascript" || language === "vue" || language === "svelte" || language === "astro" ? "typescript" : language!] ?? C_BRANCH)?.length ?? 0 : 0;
   return {
     language, lines: splitLines(source.text).length, code, comments, complexity: branches + 1,
-    facts: analyser ? analyser(source) : { symbols: [], imports: [] },
+    facts: analyser ? analyser(source) : { symbols: [], imports: language === "html" ? pageScripts(source) : [] },
     masked: analyser ? source.code : "", lineStarts: analyser ? source.lineStarts : [],
   };
+}
+
+/** The scripts a web page loads from its own site: for a web app, that is where the program starts. */
+function pageScripts({ text, lineStarts }: SourceText): FileFacts["imports"] {
+  return [...text.matchAll(/<script\b[^>]*?\bsrc\s*=\s*["']([^"'?#\s{}<>]+)/gi)].filter(([, target]) => !/^(?:[\w.+-]+:|\/\/)/.test(target!))
+    .map((match) => ({ specifier: /^[./]/.test(match[1]!) ? match[1]! : `./${match[1]}`, line: lineAt(lineStarts, match.index), names: [], form: "module" as const }));
 }
 
 /** Lines holding code, and lines holding nothing but comment. */

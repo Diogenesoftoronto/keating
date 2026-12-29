@@ -34,7 +34,7 @@ const SCRIPT_EXTENSIONS = [".ts", ".tsx", ".mts", ".cts", ".d.ts", ".js", ".jsx"
 const CONDITIONS = ["source", "development", "bun", "import", "module", "default", "require", "node", "browser", "react-server", "types"];
 
 const NODE_MODULES = new Set("assert async_hooks buffer child_process cluster console constants crypto dgram diagnostics_channel dns domain events fs http http2 https inspector module net os path perf_hooks process punycode querystring readline repl stream string_decoder sys timers tls trace_events tty url util v8 vm wasi worker_threads zlib".split(" "));
-const PYTHON_MODULES = new Set("__future__ _thread abc aifc argparse array ast asyncio atexit base64 bdb binascii bisect builtins bz2 calendar cgi cgitb chunk cmath cmd code codecs codeop collections colorsys compileall concurrent configparser contextvars copy copyreg cProfile crypt csv ctypes curses dataclasses datetime dbm decimal difflib dis distutils doctest email encodings ensurepip enum errno faulthandler fcntl filecmp fileinput fnmatch fractions ftplib functools gc getopt getpass gettext glob graphlib grp gzip hashlib heapq hmac html http imaplib imghdr imp importlib inspect io ipaddress itertools json keyword lib2to3 linecache locale logging lzma mailbox mailcap marshal math mimetypes mmap modulefinder msvcrt multiprocessing netrc nntplib ntpath numbers operator optparse os ossaudiodev pathlib pdb pickle pickletools pipes pkgutil platform plistlib poplib posix posixpath pprint profile pstats pty pwd py_compile pyclbr pydoc queue quopri random re readline reprlib resource rlcompleter runpy sched secrets select selectors shelve shlex shutil signal site smtpd smtplib sndhdr socket socketserver spwd sqlite3 sre_constants ssl stat statistics string stringprep struct subprocess sunau symtable sys sysconfig syslog tabnanny tarfile telnetlib tempfile termios test textwrap threading time timeit tkinter token tokenize tomllib trace traceback tracemalloc tty turtle types typing unicodedata unittest urllib uu uuid venv warnings wave weakref webbrowser winreg winsound wsgiref xdrlib xml xmlrpc zipapp zipfile zipimport zlib zoneinfo".split(" "));
+const PYTHON_MODULES = new Set("__future__ _thread abc aifc argparse array ast asyncio atexit base64 bdb binascii bisect builtins bz2 calendar cgi cgitb chunk cmath cmd code codecs codeop collections colorsys compileall concurrent configparser contextlib contextvars copy copyreg cProfile crypt csv ctypes curses dataclasses datetime dbm decimal difflib dis distutils doctest email encodings ensurepip enum errno faulthandler fcntl filecmp fileinput fnmatch fractions ftplib functools gc getopt getpass gettext glob graphlib grp gzip hashlib heapq hmac html http imaplib imghdr imp importlib inspect io ipaddress itertools json keyword lib2to3 linecache locale logging lzma mailbox mailcap marshal math mimetypes mmap modulefinder msvcrt multiprocessing netrc nntplib ntpath numbers operator optparse os ossaudiodev pathlib pdb pickle pickletools pipes pkgutil platform plistlib poplib posix posixpath pprint profile pstats pty pwd py_compile pyclbr pydoc queue quopri random re readline reprlib resource rlcompleter runpy sched secrets select selectors shelve shlex shutil signal site smtpd smtplib sndhdr socket socketserver spwd sqlite3 sre_constants ssl stat statistics string stringprep struct subprocess sunau symtable sys sysconfig syslog tabnanny tarfile telnetlib tempfile termios test textwrap threading time timeit tkinter token tokenize tomllib trace traceback tracemalloc tty turtle types typing unicodedata unittest urllib uu uuid venv warnings wave weakref webbrowser winreg winsound wsgiref xdrlib xml xmlrpc zipapp zipfile zipimport zlib zoneinfo".split(" "));
 const RUBY_MODULES = new Set("abbrev base64 benchmark bigdecimal bundler cgi coverage csv date delegate digest drb English erb etc fcntl fiddle fileutils find forwardable getoptlong io ipaddr irb json logger matrix minitest monitor mutex_m net nkf objspace observer open-uri open3 openssl optparse ostruct pathname pp prettyprint prime pstore psych pty racc rbconfig rdoc readline reline resolv rexml ripper rubygems securerandom set shellwords singleton socket stringio strscan syslog tempfile test time timeout tmpdir tsort un uri weakref yaml zlib".split(" "));
 const APPLE_MODULES = /^(?:Foundation|UIKit|SwiftUI|AppKit|Combine|Dispatch|Darwin|Glibc|Swift|os|XCTest|Testing|Core\w+|AV\w+|Security|Network|SystemConfiguration|MobileCoreServices|UniformTypeIdentifiers|WebKit|MapKit|ObjectiveC|FoundationNetworking|WinSDK|Observation|StoreKit|UserNotifications|Accelerate|CryptoKit|OSLog)$/;
 
@@ -45,7 +45,7 @@ const CPP_HEADERS = new Set("algorithm any array atomic barrier bit bitset charc
 /** Whether a module ships with the language, so it is not something a project depends on. */
 export function isStandardLibrary(language: string, name: string): boolean {
   switch (language) {
-    case "python": return PYTHON_MODULES.has(name);
+    case "python": return PYTHON_MODULES.has(name) || name === "_typeshed";
     case "go": return !name.split("/")[0]!.includes(".");
     case "rust": return /^(?:std|core|alloc|proc_macro|test)$/.test(name);
     case "java": case "kotlin": return /^(?:javax?|kotlin|jdk|sun)(?:\.|$)/.test(name);
@@ -237,7 +237,12 @@ export function createResolver(input: ResolverInput): Resolver {
       // A leading slash means the web root: the app's own directory, or the public files beside it.
       const bases = specifier.startsWith("/") ? ancestors(directoryOf(from)).flatMap((dir) => [dir, dir ? `${dir}/public` : "public"]) : [directoryOf(from)];
       for (const base of bases) { const joined = joinPath(base, specifier); const found = joined === null ? null : scriptFile(joined); if (found) return one(found); }
-      return { matches: [], missing: true };
+      // A command that starts the compiled program, `../dist/cli.js`, is there for the source it was compiled from.
+      const built = specifier.startsWith("/") ? null : joinPath(directoryOf(from), specifier);
+      const owner = built === null ? undefined : ancestors(directoryOf(built)).map((dir) => npmByDir.get(dir)).find((manifest) => manifest !== undefined);
+      const tail = owner ? built!.slice(owner.dir ? owner.dir.length + 1 : 0) : "";
+      const source = /^(?:\.?dist|build|out)\//.test(tail) ? declaredFile(owner!, tail) : null;
+      return source ? one(source) : { matches: [], missing: true };
     }
     const home = ancestors(directoryOf(from)).map((dir) => npmByDir.get(dir)).find((manifest) => manifest !== undefined);
     if (specifier.startsWith("#")) {
@@ -483,6 +488,8 @@ export function createResolver(input: ResolverInput): Resolver {
     resolve(from, language, fact) {
       switch (language) {
         case "typescript": case "javascript": case "vue": case "svelte": case "astro": return resolveScript(from, fact);
+        // A page may well load a file that only exists once the app is built, which is nothing to report.
+        case "html": return { matches: resolveScript(from, fact).matches };
         case "python": return resolvePython(from, fact);
         case "go": return resolveGo(from, fact);
         case "rust": return resolveRust(from, fact);

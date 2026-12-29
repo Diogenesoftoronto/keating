@@ -2,6 +2,7 @@
 import type { Analysis } from "./analyse/index.js";
 import type { ImportedName, ImportFact } from "./analyse/source-text.js";
 import { baseName, directoryOf, isExamplePath } from "./classify.js";
+import { components } from "./graph.js";
 import { lineAt } from "./lex.js";
 import type { Resolver } from "./resolve.js";
 import type { AnalysedCategory, FileEdge } from "./types.js";
@@ -20,6 +21,8 @@ export interface Links {
   /** Per file, how many other files take each symbol, by symbol position. */
   uses: Array<Map<number, number>>;
   covers: number[][];
+  /** Per file, the files that declare what it uses, past any re-export, with how many names it takes from each. */
+  reaches: ReadonlyArray<ReadonlyMap<number, number>>;
 }
 
 /** Where a name is really declared, after following re-exports. */
@@ -54,7 +57,8 @@ export function linkFiles(files: readonly LinkFile[], resolver: Resolver): Links
   /** The local name behind each exported one, where the two differ. */
   const exportedAs = files.map(({ analysis }) => new Map([...analysis.facts.aliases ?? []].map(([local, exported]) => [exported, local])));
 
-  const resolved = files.map(({ path, analysis }) => analysis.facts.imports.map((fact) => ({ fact, result: resolver.resolve(path, analysis.language ?? "", fact) })));
+  // Every page of a generated manual loads the same few scripts, which says nothing about the project.
+  const resolved = files.map(({ path, category, analysis }) => category === "docs" && analysis.language === "html" ? [] : analysis.facts.imports.map((fact) => ({ fact, result: resolver.resolve(path, analysis.language ?? "", fact) })));
 
   /** Follow a name through re-exports to the file and symbol that declare it. */
   const definition = (file: number, name: string, seen = new Set<string>()): Declared | null => {
@@ -130,14 +134,16 @@ export function linkFiles(files: readonly LinkFile[], resolver: Resolver): Links
     if (users) users.add(by); else usedBy[declared.file]!.set(declared.symbol, new Set([by]));
   };
 
-  interface Draft { line: number; names: string[]; reference: boolean }
+  interface Draft { line: number; names: string[]; reference: boolean; loose: boolean; deferred: boolean }
   const drafts = files.map(() => new Map<number, Draft>());
-  /** Files whose declarations each file takes, with how many names: what a test exercises, seen past any barrel. */
   const reaches = files.map(() => new Map<number, number>());
-  const connect = (from: number, to: number, line: number, names: readonly string[], reference: boolean) => {
+  const connect = (from: number, to: number, line: number, names: readonly string[], reference: boolean, loose = false, deferred = false) => {
     if (from === to) return;
     const known = drafts[from]!.get(to);
-    if (!known) { drafts[from]!.set(to, { line, names: [...new Set(names)], reference }); return; }
+    if (!known) { drafts[from]!.set(to, { line, names: [...new Set(names)], reference, loose, deferred }); return; }
+    known.loose &&= loose;
+    // Only another import statement says when the file is loaded; a later use of its names does not.
+    if (!reference) known.deferred = deferred && (known.reference || known.deferred);
     for (const name of names) if (!known.names.includes(name)) known.names.push(name);
     if (known.reference && !reference) { known.reference = false; known.line = line; } else if (known.reference === reference) known.line = Math.min(known.line, line);
   };
@@ -173,7 +179,11 @@ export function linkFiles(files: readonly LinkFile[], resolver: Resolver): Links
     for (const { fact, result } of entries) {
       if (result.external !== undefined) { const name = result.external.slice(0, 200); if (name) external[from]!.add(name); continue; }
       const targets = result.matches.flatMap((match) => { const to = position.get(match.path); return to === undefined || to === from ? [] : [{ to, names: match.names }]; });
-      if (!targets.length) { if (result.missing) unresolved[from]!.add(fact.specifier.slice(0, 400)); continue; }
+      if (!targets.length) {
+        // Missing altogether, or left out of the index: either way there is no file here to lead to.
+        if (result.missing || (result.matches.length > 0 && !result.matches.some((match) => position.has(match.path)))) unresolved[from]!.add(fact.specifier.slice(0, 400));
+        continue;
+      }
 
       if (kind === "go" || (fact.form === "wildcard" && kind !== "rust")) {
         // The import names a package of several files; the ones that count are those whose names are used.
@@ -192,7 +202,11 @@ export function linkFiles(files: readonly LinkFile[], resolver: Resolver): Links
         // A Rust path written out in full reaches a module; the crate root that merely declares it is not a dependency.
         if (kind === "rust" && fact.form === "wildcard" && resolved[to]!.some((entry) => entry.fact.form === "path" && entry.result.matches.some((match) => match.path === path))) continue;
         const target = kind === "rust" ? throughRust(to, wanted) : [{ to, names: wanted }];
-        for (const one of target) if (one.to !== from) connect(from, one.to, fact.line, take(one.to, one.names, members), false);
+        for (const one of target) if (one.to !== from) {
+          const taken = take(one.to, one.names, members);
+          const isPassedOn = kind === "rust" && (fact.form === "path" ? !taken.length : fact.reexport === true && !taken.some((name) => writtenTwice(files[from]!.analysis.masked, name)));
+          connect(from, one.to, fact.line, taken, false, fact.typeOnly === true || isPassedOn, fact.deferred);
+        }
       }
     }
   });
@@ -306,6 +320,19 @@ export function linkFiles(files: readonly LinkFile[], resolver: Resolver): Links
       if (kind === "shell") { const name = baseName(path); scripts.set(name, scripts.has(name) ? null : file); }
     });
 
+    /** For each C++ class, the file that holds most of its methods' bodies. */
+    const bodies = new Map<string, Map<number, { count: number; symbol: number }>>();
+    files.forEach(({ path, category, analysis }, file) => {
+      if (category !== "source" || language(file) !== "cpp" || !/\.(?:cc|cpp|cxx)$/i.test(path)) return;
+      analysis.facts.symbols.forEach((symbol, at) => {
+        if (symbol.kind !== "method" || !symbol.parent) return;
+        let homes = bodies.get(symbol.parent);
+        if (!homes) bodies.set(symbol.parent, homes = new Map());
+        const known = homes.get(file);
+        if (known) known.count += 1; else homes.set(file, { count: 1, symbol: at });
+      });
+    });
+
     files.forEach(({ path, analysis }, from) => {
       const kind = language(from);
       const { package: space } = analysis.facts;
@@ -342,6 +369,11 @@ export function linkFiles(files: readonly LinkFile[], resolver: Resolver): Links
           if (to !== undefined && to !== null && to !== from) connect(from, to, lineAt(analysis.lineStarts, match.index), [], true);
         }
       } else if (kind === "c" || kind === "cpp") {
+        // Using a class declared in a header is using the file its methods are written in.
+        if (/\.(?:cc|cpp|cxx)$/i.test(path)) for (const { line, names } of [...drafts[from]!.values()]) for (const name of names) {
+          const [home] = [...bodies.get(name) ?? []].sort((a, b) => b[1].count - a[1].count || a[0] - b[0]);
+          if (home && home[0] !== from && !bodies.get(name)!.has(from)) reach(home[0], home[1].symbol, name, line);
+        }
         const names = unique.get("c");
         if (!names) return;
         for (const match of analysis.masked.matchAll(/(?<![\w.]|->)((?:[A-Za-z_]\w*::)?[A-Za-z_]\w*)\s*\(/g)) {
@@ -354,8 +386,13 @@ export function linkFiles(files: readonly LinkFile[], resolver: Resolver): Links
     });
   }
 
-  const edges = drafts.map((targets) => [...targets].map(([to, { line, names, reference }]): FileEdge => ({
-    to, line, ...(names.length ? { names: names.slice(0, MAX_NAMES).map((name) => name.slice(0, 200)) } : {}), ...(reference ? { reference: true as const } : {}),
+  // Putting an import off until it is needed is how a program gets out of a circle of imports.
+  const circle = new Map<number, number>();
+  components(drafts.map((targets) => [...targets].map(([to, { loose }]) => loose ? { to, loose } : { to }))).forEach((group, at) => { for (const file of group) circle.set(file, at); });
+  drafts.forEach((targets, from) => { for (const [to, draft] of targets) if (draft.deferred && circle.get(from) === circle.get(to)) draft.loose = true; });
+
+  const edges = drafts.map((targets) => [...targets].map(([to, { line, names, reference, loose }]): FileEdge => ({
+    to, line, ...(names.length ? { names: names.slice(0, MAX_NAMES).map((name) => name.slice(0, 200)) } : {}), ...(reference ? { reference: true as const } : {}), ...(loose ? { loose: true as const } : {}),
   })).sort((a, b) => a.line - b.line || a.to - b.to));
 
   return {
@@ -363,8 +400,12 @@ export function linkFiles(files: readonly LinkFile[], resolver: Resolver): Links
     external: external.map((names) => [...names].sort()),
     unresolved: unresolved.map((names) => [...names].sort()),
     uses: usedBy.map((symbols) => new Map([...symbols].map(([symbol, users]) => [symbol, users.size]))),
-    covers: coverage(files, edges, reaches),
+    covers: coverage(files, edges, reaches), reaches,
   };
+}
+
+function writtenTwice(code: string, name: string): boolean {
+  return (code.match(new RegExp(`\\b${escaped(name)}\\b`, "g"))?.length ?? 0) > 1;
 }
 
 /** Names that stand for a whole module in this file, so what follows them is taken from it. */

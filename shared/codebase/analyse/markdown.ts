@@ -89,26 +89,41 @@ export function restructuredHeadings(text: string): Heading[] {
 const NOT_PROSE = /^(?:#{1,6}(?:\s|$)|<h[1-6]|[-*+]\s|\d+[.)]\s|[|>]|:::|import\s|export\s|\[[^\]]+\]:|={2,}|-{2,}|\.\.\s|:\w+:)/i;
 
 /**
- * The opening prose of a section: the first paragraph after line `from` that is
- * not a badge row, list, table, quote or raw HTML. Joined into one line.
+ * The opening prose of a document: its first paragraphs that are not a badge
+ * row, list, table, quote or raw HTML, each joined into one line.
  */
-export function openingParagraph(text: string, from = 1): string {
+export function proseParagraphs(text: string, limit: number): string[] {
   const lines = splitLines(text);
   const isProse = proseLines(lines);
+  const found: string[] = [];
   const paragraph: string[] = [];
-  for (let at = from - 1; at < lines.length; at += 1) {
+  const close = () => {
+    const words = paragraph.join(" ").replace(/\s+/g, " ").trim();
+    paragraph.length = 0;
+    // A row of links is navigation, not a description.
+    if (words && /[.!?:]|\w+\s+\w+\s+\w+\s+\w+/.test(words) && !/^(?:[^.]{1,40}[|•·]){2}/.test(words)) found.push(words);
+  };
+  for (let at = 0; at < lines.length && found.length < limit; at += 1) {
     const line = lines[at]!.slice(0, MAX_PROSE).trim();
     const words = plainWords(line.replace(/<\/?[a-z][^>]*>/gi, " "));
     const isPlain = isProse[at] && /[A-Za-zÀ-￿]{2}/.test(words) && !NOT_PROSE.test(line) && !/^ {0,3}(?:=+|-{2,}|~{3,})\s*$/.test(lines[at + 1] ?? "")
       && (paragraph.length > 0 || !/^\s{2,}/.test(lines[at]!) || line.startsWith("<"));
-    if (isPlain) paragraph.push(words);
-    else if (paragraph.length) {
-      // A row of links is navigation, not a description.
-      if (/[.!?:]|\w+\s+\w+\s+\w+\s+\w+/.test(paragraph.join(" ")) && !/^(?:[^.]{1,40}[|•·]){2}/.test(paragraph.join(" "))) break;
-      paragraph.length = 0;
-    }
+    if (isPlain) paragraph.push(words); else close();
   }
-  return paragraph.join(" ").replace(/\s+/g, " ").trim();
+  close();
+  return found.slice(0, limit);
+}
+
+export function openingParagraph(text: string): string {
+  return proseParagraphs(text, 1)[0] ?? "";
+}
+
+/** The paragraph that says what the thing is, when one of the first few does; otherwise the first that is not a pointer elsewhere. */
+export function describingParagraph(text: string): string {
+  const paragraphs = proseParagraphs(text, 8);
+  const isPointer = (words: string) => /^(?:see|please|note|check|visit|read|click|if you|for (?:more|the)|looking|to (?:install|get|run)|this (?:readme|page|document)|welcome|want|english|warning|important|deprecated|you can)\b/i.test(words) || (/:$/.test(words) && !/\b(?:is|are) (?:an?|the)\b/.test(words)) || words.length < 20;
+  const says = /\b(?:is|are|provides?|implements?|helps?|lets?|makes?|enables?|offers?|contains?|aims?|brings?|gives?|for)\b/i;
+  return (paragraphs.slice(0, 2).find((words) => !isPointer(words)) ?? paragraphs.find((words) => !isPointer(words) && says.test(words)) ?? paragraphs[0] ?? "").replace(/:$/, ".");
 }
 
 export function analyseDocument(text: string, language: string): FileFacts {

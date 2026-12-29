@@ -16,6 +16,8 @@ export interface DeclaredEntry {
 export interface Manifest extends PackageManifest {
   /** Directory of the manifest; "" for the repository root. */
   dir: string;
+  /** package.json only: an app or workspace that is never published for others to import. */
+  isPrivate?: true;
   entries: DeclaredEntry[];
   /** package.json only: the `exports` and `imports` fields as written. */
   exports?: unknown;
@@ -183,7 +185,7 @@ function readNpm(text: string): Omit<Manifest, "path" | "kind" | "dir"> | null {
     const target = RUN_SCRIPTS.test(script) && typeof command === "string" ? RUNNERS.exec(command)?.[1] : undefined;
     if (target) entries.push({ kind: "script", name: script, target });
   }
-  return { name, description: asText(json.description), entries, ...(json.exports !== undefined ? { exports: json.exports } : {}), ...(json.imports !== undefined ? { imports: json.imports } : {}) };
+  return { name, description: asText(json.description), entries, ...(json.private === true ? { isPrivate: true as const } : {}), ...(json.exports !== undefined ? { exports: json.exports } : {}), ...(json.imports !== undefined ? { imports: json.imports } : {}) };
 }
 
 function readCargo(text: string): Omit<Manifest, "path" | "kind" | "dir"> {

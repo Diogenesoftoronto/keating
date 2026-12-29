@@ -24,6 +24,10 @@ export interface ImportFact {
   names: ImportedName[];
   /** Set when the file passes these names on to whoever imports it. */
   reexport?: true;
+  /** Set when only types are taken, so nothing of the target is needed while the program runs. */
+  typeOnly?: true;
+  /** Set when the import waits until a function runs. */
+  deferred?: true;
   /** How the target is named, which decides how it is resolved. */
   form: "module" | "path" | "name" | "wildcard";
 }

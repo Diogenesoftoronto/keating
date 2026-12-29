@@ -46,7 +46,7 @@ export function analyseRuby(source: SourceText): FileFacts {
       const open = start + required[0].length;
       const specifier = text.slice(open, code.indexOf(required[3]!, open));
       if (specifier && !specifier.includes("#{")) {
-        imports.push({ specifier, line: row + 1, names: required[2] ? [{ name: required[2], local: required[2] }] : [], form: required[1] === "require_relative" || required[1] === "load" ? "path" : "module" });
+        imports.push({ specifier, line: row + 1, names: required[2] ? [{ name: required[2], local: required[2] }] : [], ...(required[1] === "autoload" ? { deferred: true as const } : {}), form: required[1] === "require_relative" || required[1] === "load" ? "path" : "module" });
       }
       return;
     }

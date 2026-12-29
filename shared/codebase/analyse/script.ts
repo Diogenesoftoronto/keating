@@ -315,9 +315,11 @@ export function analyseScript(source: SourceText): FileFacts {
     const named = bare ?? /^import\s+(?:(?:type|typeof|defer)\s+(?!from\b|,))?([\s\S]*?)\bfrom\s*(["'])/.exec(statement) ?? /^import\s+(?:type\s+)?([\w$]+)\s*=\s*require\s*\(\s*(["'])/.exec(statement);
     if (!named) return end;
     const names: ImportedName[] = [];
+    let typeOnly = /^import\s+(?:type|typeof)\s+(?!from\b|,|=)/.test(statement);
     if (!bare) {
       const clause = named[1]!;
       const braces = /\{([\s\S]*?)\}/.exec(clause);
+      typeOnly ||= braces !== null && !/[\w$]/.test(clause.slice(0, braces.index)) && /\w/.test(braces[1]!) && braces[1]!.split(",").every((part) => !part.trim() || /^\s*type\s+\w/.test(part));
       if (braces) names.push(...splitNames(braces[1]!));
       const outside = clause.replace(/\{[\s\S]*?\}/, "");
       const whole = /\*\s*as\s+([\w$]+)/.exec(outside);
@@ -326,17 +328,18 @@ export function analyseScript(source: SourceText): FileFacts {
       if (byDefault) names.unshift({ name: "default", local: byDefault[1]! });
     }
     const quote = at + named[0].length - 1;
-    imports.push({ specifier: stringAt(quote), line: lineOf(at), names, form: "module" });
+    imports.push({ specifier: stringAt(quote), line: lineOf(at), names, ...(typeOnly ? { typeOnly } : {}), form: "module" });
     return Math.max(end, code.indexOf(code[quote]!, quote + 1) + 1);
   };
 
   /** `export` lists, stars and re-exports, or null when a declaration follows the keyword. */
   const scanExport = (at: number): number | null => {
     const after = skipSpace(code, at + 6);
+    const typeOnly = matchAt(/type\s*[{*]/y, code, after) ? { typeOnly: true as const } : {};
     const star = matchAt(/(?:type\s+)?\*\s*(?:as\s+([\w$]+)\s*)?from\s*(["'])/y, code, after);
     if (star) {
       const quote = after + star[0].length - 1;
-      imports.push({ specifier: stringAt(quote), line: lineOf(at), names: [{ name: "*", local: star[1] ?? "*" }], reexport: true, form: "module" });
+      imports.push({ specifier: stringAt(quote), line: lineOf(at), names: [{ name: "*", local: star[1] ?? "*" }], reexport: true, ...typeOnly, form: "module" });
       return endOf(quote);
     }
     const list = matchAt(/(?:type\s*)?\{/y, code, after);
@@ -347,7 +350,7 @@ export function analyseScript(source: SourceText): FileFacts {
       const from = matchAt(/\s*from\s*(["'])/y, code, close);
       if (from) {
         const quote = close + from[0].length - 1;
-        imports.push({ specifier: stringAt(quote), line: lineOf(at), names, reexport: true, form: "module" });
+        imports.push({ specifier: stringAt(quote), line: lineOf(at), names, reexport: true, ...typeOnly, form: "module" });
         return endOf(quote);
       }
       for (const { name, local } of names) exportedAs.set(name, local);
@@ -579,7 +582,7 @@ export function analyseScript(source: SourceText): FileFacts {
         }
       } else if (match[1]!.startsWith("require") && code[skipSpace(code, close)] === "(") names.push({ name: "default", local: "default" });
       const reexport = /(?:\bmodule\s*\.\s*exports|\bexports\s*\.\s*([\w$]+))\s*=\s*$/.exec(before);
-      imports.push({ specifier, line: lineOf(match.index), names: reexport && !names.length ? [{ name: reexport[1] ? "default" : "*", local: reexport[1] ?? "*" }] : names, ...(reexport ? { reexport: true as const } : {}), form: "module" });
+      imports.push({ specifier, line: lineOf(match.index), names: reexport && !names.length ? [{ name: reexport[1] ? "default" : "*", local: reexport[1] ?? "*" }] : names, ...(reexport ? { reexport: true as const } : {}), ...(match[1]!.startsWith("import") ? { deferred: true as const } : {}), form: "module" });
     }
   }
 }
