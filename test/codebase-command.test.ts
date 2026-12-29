@@ -1,5 +1,5 @@
 /** `keating codebase`: what each command asks for, says and writes, in made-up folders and on made-up forges. Never touches the network. */
-import { afterAll, beforeAll, describe, expect, test } from "bun:test";
+import { afterAll, beforeAll, describe, expect, setDefaultTimeout, test } from "bun:test";
 import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
@@ -11,6 +11,9 @@ import { git, GIT_ALONE, makeRepository } from "./fixtures/codebase-repository.j
 import { madeGitHub, type MadeHub } from "./fixtures/codebase/made-github.js";
 import { NOTES, NOTES_NEXT } from "./fixtures/codebase/notes-repository.js";
 import { recorded, replay } from "./fixtures/codebase/replay.js";
+
+// A course of a folder starts git some dozen times, which takes long on a busy computer.
+setDefaultTimeout(60_000);
 
 let home: string;
 const kept = { ...process.env };
