@@ -5,6 +5,8 @@
  */
 import { SPEAKING, THINKING, waitingActivity } from "../activity.js";
 import type { HostSurface } from "../host-controller.js";
+import { overlayOptionRow } from "../overlay.js";
+import type { SacredMenuRow } from "../sacred-menu.js";
 import type { TuiDialogs } from "./dialogs.js";
 import { countToday, type HostState } from "./state.js";
 import type { HostView } from "./view.js";
@@ -14,6 +16,9 @@ export interface HostSurfaceDeps {
   view: HostView;
   dialogs: Pick<TuiDialogs, "presentSelect" | "presentTextInput">;
 }
+
+/** What the row under several choices resolves with, which no choice of a tutor's is called. */
+const DONE = "\0done";
 
 /** Hints while a response is on its way; the composer's frame says what it is doing. */
 const BUSY_STATUS = "↵ queues a follow-up · ^X stops · :p commands";
@@ -78,9 +83,25 @@ export function createHostSurface(deps: HostSurfaceDeps): HostSurface {
       view.renderActivity();
     },
     celebrate: view.celebrate,
-    presentSelect,
+    presentSelect(title, options, message) { return presentSelect(title, options, { message }); },
+    async presentChoices(title, options) {
+      const chosen = new Set<string>();
+      const rows = () => new Map<string, SacredMenuRow>([
+        ...options.map((option) => [option, { ...overlayOptionRow(option), current: chosen.has(option) }] as const),
+        [DONE, { label: "Done", ink: "accent", hint: chosen.size > 0 ? `${chosen.size} chosen` : "choose at least one" }],
+      ]);
+      const answer = await presentSelect(title, [...options, DONE], {
+        message: "Choose every one that fits; choose it again to take it back.", rows: rows(),
+        async keepOpen(option) {
+          if (option === DONE && chosen.size > 0) return undefined;
+          if (option !== DONE && !chosen.delete(option)) chosen.add(option);
+          return rows();
+        },
+      });
+      return answer === undefined ? undefined : options.filter((option) => chosen.has(option));
+    },
     presentConfirm(title, message) { return presentSelect(title, ["Yes", "No"], { message }).then((value) => value === undefined ? undefined : value === "Yes"); },
     presentInput(title, placeholder) { return presentTextInput(title, undefined, placeholder, { keepDraft: true }); },
-    presentEditor(title, prefill) { return presentTextInput(title, prefill, undefined, { keepDraft: true, breaks: "keep" }); },
+    presentEditor(title, prefill, message) { return presentTextInput(title, prefill, undefined, { keepDraft: true, breaks: "keep", message }); },
   };
 }

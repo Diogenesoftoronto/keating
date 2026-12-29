@@ -22,6 +22,7 @@ function host(document: UiDocument) {
     setStreaming() {}, setStatus() {}, setHeaderState() {}, setEditorText() {}, setWidget() {}, setTitle() {},
     setUiDocument(_document, value) { controls = value; },
     async presentSelect(_title, options) { choices.push(options); return options[0]; },
+    async presentChoices(_title, options) { choices.push(options); return options; },
     async presentInput() { return "An observed property"; }, async presentEditor() { return "My explanation"; },
     async presentConfirm(_title, message) { confirmations.push(message); return true; },
   };
@@ -46,6 +47,11 @@ test("local grading compares multi-select sets and positional blanks, and defers
   expect(gradeTerminalAnswer({ id: "b", prompt: "Complete", kind: "blanks", correctAnswers: ["prior", "posterior"] }, ["prior", "posterior"])).toBe(true);
   expect(gradeTerminalAnswer({ id: "b", prompt: "Complete", kind: "blanks", correctAnswers: ["prior", "posterior"] }, ["posterior", "prior"])).toBe(false);
   expect(gradeTerminalAnswer({ id: "why", prompt: "Explain", kind: "short_answer", correctAnswer: "The reference wording" }, "The reference wording")).toBeNull();
+  expect(gradeTerminalAnswer(order, ["early", "middle", "late"])).toBe(true);
+  expect(gradeTerminalAnswer(order, ["middle", "early", "late"])).toBe(false);
+  // A gap to be filled in one's own words has no wrong answer that a machine could tell.
+  expect(gradeTerminalAnswer({ id: "gap", prompt: "The ___ comes first", kind: "fill_in", correctAnswer: "prior" }, ["belief"])).toBeNull();
+  expect(gradeTerminalAnswer({ ...question, kind: "choice", multiSelect: false, correctAnswers: ["two"] }, ["two"])).toBe(true);
 });
 
 test("matching and classification collect every row and preserve reasons", async () => {
@@ -58,30 +64,40 @@ test("matching and classification collect every row and preserve reasons", async
     const action = h.actions[0]!;
     const rows = action.type === "submit-question-group" ? (action.responses[0] as any).rows : (action as any).answer;
     expect(rows).toEqual([{ item: "salmon", optionId: "fish", reason: "An observed property" }, { item: "sparrow", optionId: "bird", reason: "An observed property" }]);
-    expect(h.choices[1]).toEqual(["bird · Bird"]);
+    // An id that is only a name for the machine is not something to read.
+    expect(h.choices[1]).toEqual(["Bird"]);
   }
 });
 
+const blanks = { id: "blanks", kind: "fill_in" as const, prompt: "Bayes turns a ___ into a ___", blanks: [{}, {}], correctAnswers: ["prior", "posterior"] };
+const order = { id: "order", kind: "ordering" as const, prompt: "Which came when?", items: ["late", "early", "middle"], correctAnswers: ["early", "middle", "late"] };
+const why = { id: "why", kind: "short_answer" as const, prompt: "Why?" };
+
+/** A host whose learner writes `written` and puts early things first; `asked` is every dialog with what it said. */
+function learner(node: UiDocumentNode, written: Array<string | undefined>) {
+  const h = host(lesson([node]));
+  const asked: string[] = [];
+  const said = (title: string, message?: string) => { asked.push(message === undefined ? title : `${title}\n(${message})`); };
+  h.surface.presentEditor = async (title, prefill, message) => { said(prefill === undefined ? title : `${title} <${prefill}>`, message); return written.shift(); };
+  h.surface.presentSelect = async (title, options, message) => { said(title, message); return ["early", "middle"].find((item) => options.includes(item)); };
+  h.activate();
+  return { ...h, asked, act: (label: string) => h.controls.find((control) => control.label.startsWith(label))!.run(), get controls() { return h.controls; } };
+}
+
 test("blanks take a line each, items are put in order one by one, and each question says how far along it is", async () => {
-  const blanks = { id: "blanks", kind: "fill_in" as const, prompt: "Bayes turns a ___ into a ___", blanks: [{}, {}], correctAnswers: ["prior", "posterior"] };
-  const order = { id: "order", kind: "ordering" as const, prompt: "Which came when?", items: ["late", "early", "middle"], correctAnswers: ["early", "middle", "late"] };
-  const why = { id: "why", kind: "short_answer" as const, prompt: "Why?" };
   const sit = async (node: UiDocumentNode, written: string[]) => {
-    const h = host(lesson([node]));
-    const asked: string[] = [];
-    h.surface.presentEditor = async (title, prefill) => { asked.push(prefill === undefined ? title : `${title} <${prefill}>`); return written.shift(); };
-    h.surface.presentSelect = async (title, options) => { asked.push(title); return ["early", "middle"].find((item) => options.includes(item)); };
-    h.activate(); await h.controls[0]!.run();
-    return { asked, action: h.actions[0] };
+    const h = learner(node, written);
+    await h.controls[0]!.run();
+    return { asked: h.asked, action: h.actions[0] };
   };
 
   // One line too few is asked for again with what was written; empty lines at the end are nobody's answer.
   const group = await sit({ type: "question-group", id: "group", questions: [blanks, order, why] }, ["prior", " prior\nposterior\n\n", "Because.\nTwice."]);
   expect(group.asked).toEqual([
-    "Question 1 of 3\nBayes turns a ___ into a ___\n\nWrite one line for each of the 2 blanks.",
-    "Question 1 of 3\nBayes turns a ___ into a ___\n\nThat was 1 line. Write one for each of the 2 blanks. <prior>",
-    "Question 2 of 3\nWhich came when?\n\nWhich comes first?",
-    "Question 2 of 3\nWhich came when?\n\nAfter early?",
+    "Question 1 of 3\nBayes turns a ___ into a ___\n(Write one line for each of the 2 blanks.)",
+    "Question 1 of 3\nBayes turns a ___ into a ___ <prior>\n(That was 1 line. Write one for each of the 2 blanks.)",
+    "Question 2 of 3\nWhich came when?\n(1. What comes first?)",
+    "Question 2 of 3\nWhich came when?\n(1. early\n2. What comes next?)",
     "Question 3 of 3\nWhy?",
   ]);
   expect(group.action).toMatchObject({ type: "submit-question-group", responses: [
@@ -99,8 +115,49 @@ test("blanks take a line each, items are put in order one by one, and each quest
   const single = await sit({ id: "one", type: "question", kind: "fill_in", header: "Recall", prompt: "The ___ comes first" }, ["prior"]);
   expect(single.asked).toEqual(["Recall\nThe ___ comes first"]);
   expect(single.action).toMatchObject({ type: "submit-answer", answer: ["prior"] });
-  // Turning away in the middle sends nothing.
-  expect((await sit({ type: "quiz", id: "quiz", title: "Quiz", questions: [why, blanks] }, ["Because."])).action).toBeUndefined();
+  const measured = await sit({ id: "how", type: "question", kind: "slider", prompt: "How sure are you?", min: 0, max: 10 }, ["7"]);
+  expect(measured.asked).toEqual(["Your answer\nHow sure are you?\n(A number from 0 to 10.)"]);
+});
+
+test.each(["quiz", "question-group"] as const)("a %s left halfway keeps its answers, and can be gone on with or begun again", async (type) => {
+  const questions = [why, { ...why, id: "how", prompt: "How?" }, { ...why, id: "when", prompt: "When?" }];
+  const h = learner(type === "quiz" ? { type, id: "node", title: "Quiz", questions } : { type, id: "node", questions }, [
+    "Because.", undefined, "Slowly.", undefined, "Another reason.", "Quickly.", "Now.",
+  ]);
+  const told: string[] = [];
+  h.surface.setStatus = (text) => { told.push(text); };
+  const list = () => h.controls.map(({ label, description }) => `${label} — ${description}`);
+  const first = type === "quiz" ? "Take quiz" : "Submit question group";
+
+  await h.act(first);
+  expect(h.actions).toHaveLength(0);
+  expect(told).toEqual(["1 of 3 answered · ^U goes on from there"]);
+  expect(list()).toEqual([expect.stringMatching(/^(Take quiz: Quiz|Submit question group) — 1 of 3 answered$/), "Start again from the first question — undefined"]);
+  await h.act(first);
+  expect(h.asked).toEqual(["Question 1 of 3\nWhy?", "Question 2 of 3\nHow?", "Question 2 of 3\nHow?", "Question 3 of 3\nWhen?"]);
+  expect(told.at(-1)).toBe("2 of 3 answered · ^U goes on from there");
+
+  await h.act("Start again");
+  expect(h.asked.slice(4)).toEqual(["Question 1 of 3\nWhy?", "Question 2 of 3\nHow?", "Question 3 of 3\nWhen?"]);
+  expect(told).toHaveLength(2);
+  expect(h.actions).toHaveLength(1);
+  const [action] = h.actions;
+  const given = action!.type === "complete-quiz" ? action.answers : action!.type === "submit-question-group" ? action.responses : [];
+  expect(given.map((response) => "answer" in response && response.answer)).toEqual(["Another reason.", "Quickly.", "Now."]);
+  // What has been sent is not gone on with.
+  expect(h.controls.some(({ label }) => label.startsWith("Start again"))).toBe(false);
+});
+
+test("a question with several answers is asked once and sends the ids of what was marked", async () => {
+  const choices = [{ id: "a", label: "A sheep" }, { id: "b", label: "A goat" }, { id: "a-cow", label: "A cow" }, { id: "another-cow", label: "A cow" }];
+  const h = host(lesson([{ type: "question", id: "q", kind: "multi_select", prompt: "Which have horns?", choices }]));
+  h.surface.presentChoices = async (_title, options) => {
+    // Two that read the same can only be told apart by their ids.
+    expect(options).toEqual(["a · A sheep", "b · A goat", "a-cow · A cow", "another-cow · A cow"]);
+    return [options[3]!, options[1]!];
+  };
+  h.activate(); await h.controls[0]!.run();
+  expect(h.actions).toMatchObject([{ type: "choose-option", optionIds: ["b", "another-cow"] }]);
 });
 
 test("reopening assistant OpenUI restores controls without exposing wire JSON", async () => {

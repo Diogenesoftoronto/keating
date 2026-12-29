@@ -69,6 +69,7 @@ function harness(dispatcher?: UiActionDispatcher, clientOverrides: Partial<HostC
     setTitle() {},
     setUiDocument(document, controls) { documents.push({ document, controls }); },
     async presentSelect(_title, options) { return options.at(-1); },
+    async presentChoices(_title, options) { return options; },
     async presentConfirm() { return true; },
     async presentInput() { return "typed"; },
     async presentEditor() { return undefined; },
@@ -156,7 +157,7 @@ describe("OpenTUI host controller", () => {
     expect(controls.map(({ label, description }) => description ?? label)).toEqual(["Pick x²", "Rate card: ½?", "Complete deck: Deck"]);
     await controls[0]!.run();
     await controls[1]!.run();
-    expect(titles).toEqual(expect.arrayContaining(["Your answer\nPick x²", "right · x*x", "wrong · 2x", "Recall: ½?", "Answer: ½?", "Half\n\nContinue to rate your recall?"]));
+    expect(titles).toEqual(expect.arrayContaining(["Your answer\nPick x²", "x*x", "2x", "Recall: ½?", "Answer: ½?", "Half\n\nContinue to rate your recall?"]));
     expect(actions).toMatchObject([{ nodeId: "q", optionIds: ["right"] }, { nodeId: "deck", cardId: "card" }]);
     // The document itself keeps the tutor's words.
     expect(h.controller.getActiveUiDocument()!.nodes[0]).toMatchObject({ prompt: "Pick $x^2$" });

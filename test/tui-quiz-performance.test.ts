@@ -28,6 +28,7 @@ function harness(document = lesson()) {
     setHeaderState() {}, setEditorText() {}, setWidget() {}, setTitle() {},
     setUiDocument(_document, next) { controls = next; },
     async presentSelect(_title, options) { events.push("answer-open"); return options[0]; },
+    async presentChoices(_title, options) { events.push("answer-open"); return options; },
     async presentInput() { return "a"; }, async presentEditor() { events.push("answer-open"); return "answer"; },
     async presentConfirm(_title, message) { events.push(`reveal:${message}`); return false; },
   };

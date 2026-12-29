@@ -27,6 +27,7 @@ function surface() {
     setStreaming() {},setStatus() {},setHeaderState() {},setEditorText() {},setWidget() {},setTitle() {},
     setUiDocument(document,controls) { state.document=document;state.controls=controls; },
     async presentSelect(_title,options) { const index=state.choices.shift();return index === undefined ? undefined : options[index]; },
+    async presentChoices(_title,options) { const index=state.choices.shift();return index === undefined ? undefined : [options[index]!]; },
     async presentConfirm(title,message) { state.confirmations.push({title,message});return true; },async presentInput() { return state.answers.shift(); },async presentEditor() { return state.answers.shift(); },
   };
   return {state,port};

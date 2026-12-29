@@ -36,7 +36,7 @@ test("saved learner work enters the tutor loop once and survives receiver restar
     const journal = await new FileUiActionJournalStorage(cwd, "receiver").load(document.id);
     expect(journal?.receipts[0]?.state).toBe("completed");
     const result = decodeUiActionResultNotification(notifications[0]!);
-    expect(JSON.stringify(result?.resultingDocument)).not.toContain("check this");
+    expect(JSON.stringify(result?.resultingDocument)).not.toContain("not quite");
     expect(JSON.stringify(result?.resultingDocument)).toContain("requires tutor review");
     await handler(envelope, ctx);
     registerPiUiActionCommand(pi); // New extension instance; de-duplicate using persisted session entries.
