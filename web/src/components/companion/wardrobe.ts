@@ -171,23 +171,27 @@ export function dressSheet(sheet: string, look: CurrentBotLook, url?: string): P
 	return order.done;
 }
 
-/** Painted pictures and kit, the last used at the end. One may be on show, so its address stays good while it is here. */
-const painted = new Map<string, Promise<HTMLImageElement>>();
-const PAINTED = 24;
+/**
+ * Painted pictures and kit. Each one is kept in the last few colours it was asked for, the newest at the end. It may be on
+ * show by its address alone, so trying paint on one picture must never clear away another.
+ */
+const painted = new Map<string, Map<string, Promise<HTMLImageElement>>>();
+const COATS = 4;
 
 function repaint(url: string, look: CurrentBotLook, order: (colors: PaintColors) => DressJob): Promise<HTMLImageElement> {
-	const key = `${look.paint}|${look.trim}|${look.screen}~${url}`;
-	let image = painted.get(key);
+	const colours = `${look.paint}|${look.trim}|${look.screen}`, coats = painted.get(url) ?? new Map<string, Promise<HTMLImageElement>>();
+	painted.set(url, coats);
+	let image = coats.get(colours);
 	if (!image) {
 		// Only the part maps of the stop-motion sheets say which pixels are boots.
 		image = run(order({ ...colorsOf(look), boots: null })).then(hang);
-		image.catch(() => painted.delete(key));
+		image.catch(() => coats.delete(colours));
 	}
-	painted.delete(key);
-	painted.set(key, image);
-	for (const [oldest, old] of painted) {
-		if (painted.size <= PAINTED) break;
-		painted.delete(oldest);
+	coats.delete(colours);
+	coats.set(colours, image);
+	for (const [oldest, old] of coats) {
+		if (coats.size <= COATS) break;
+		coats.delete(oldest);
 		void old.then(({ src }) => URL.revokeObjectURL(src), () => {});
 	}
 	return image;

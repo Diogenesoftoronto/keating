@@ -5,7 +5,8 @@
  */
 import { createGitHubSource } from "./github.js";
 import type { FetchLike } from "./http.js";
-import { createRadicleSource, RADICLE_SEEDS } from "./radicle.js";
+import { createRadicleSource } from "./radicle.js";
+import { RADICLE_SEEDS } from "./radicle-seeds.js";
 import { gitHubUrl, radicleUrl, tangledUrl, type RepoPlace, type RepoRef } from "./ref.js";
 import type { RepoChange, RepoChangeRequest, RepoSource } from "./source.js";
 import { createTangledSource } from "./tangled.js";

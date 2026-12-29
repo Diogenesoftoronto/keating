@@ -13,11 +13,11 @@ const MAX_FILES = 3_000;
 export function readPatches(text: string): Map<string, HistoryFile[]> {
   const found = new Map<string, HistoryFile[]>();
   let files: HistoryFile[] | null = null;
-  let file: { path: string | null; from: string | null; additions: number; deletions: number } | null = null;
+  let file: { path: string | null; from: string | null; additions: number; deletions: number; isNew: boolean } | null = null;
   /** Lines of the old and the new text that the current hunk still has to give. */
   let [old, next] = [0, 0];
   const close = () => {
-    if (file?.path && files && files.length < MAX_FILES) files.push({ path: file.path, ...(file.from !== null && file.from !== file.path ? { previousPath: file.from } : {}), additions: file.additions, deletions: file.deletions });
+    if (file?.path && files && files.length < MAX_FILES) files.push({ path: file.path, ...(file.from !== null && file.from !== file.path ? { previousPath: file.from } : {}), additions: file.additions, deletions: file.deletions, ...(file.isNew ? { isNew: true as const } : {}) });
     file = null;
   };
   let at = 0;
@@ -32,15 +32,16 @@ export function readPatches(text: string): Map<string, HistoryFile[]> {
       at = end + 1;
       continue;
     }
-    if (mark === "F" || mark === "d" || mark === "r" || mark === "+" || mark === "-" || mark === "@") {
+    if (mark === "F" || mark === "d" || mark === "r" || mark === "n" || mark === "+" || mark === "-" || mark === "@") {
       const line = text.slice(at, Math.min(end, at + 4000));
       const start = mark === "F" ? START.exec(line) : null;
       if (start && text.startsWith("From: ", end + 1)) { close(); files = []; found.set(start[1]!, files); }
-      else if (files && line.startsWith("diff --git ")) { close(); file = { path: sameName(line.slice(11)), from: null, additions: 0, deletions: 0 }; }
+      else if (files && line.startsWith("diff --git ")) { close(); file = { path: sameName(line.slice(11)), from: null, additions: 0, deletions: 0, isNew: false }; }
       else if (file) {
         const open: NonNullable<typeof file> = file;
         const hunk = mark === "@" ? /^@@ -\d+(?:,(\d+))? \+\d+(?:,(\d+))? @@/.exec(line) : null;
         if (hunk) [old, next] = [Number(hunk[1] ?? 1), Number(hunk[2] ?? 1)];
+        else if (line.startsWith("new file mode ")) open.isNew = true;
         else if (line.startsWith("rename from ")) open.from = unquote(line.slice(12));
         else if (line.startsWith("rename to ")) open.path = unquote(line.slice(10));
         // The name after "+++" is the new one, and a deleted file has only the old one.

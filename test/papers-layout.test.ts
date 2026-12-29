@@ -111,6 +111,29 @@ describe("readLayout", () => {
     expect(all.filter((block) => block.kind === "reference").map((block) => block.text.slice(0, 10))).toEqual(["Example A.", "Sample B. ", text[8]!.slice(0, 10)]);
   });
 
+  test("finds a numbered list of references that has no heading, and where it ends", () => {
+    const [left, right] = [60, 320];
+    const body: TextRun[] = [];
+    for (const [at, x] of [left, right].entries()) { let y = 80; for (let part = 0; part < 4; part += 1) { const block = set(prose(40 + at * 4 + part, 6), x, y, 230); body.push(...block.runs); y = block.next + 6; } }
+    const entries = Array.from({ length: 24 }, (_, at) => `${at + 1}. Sample, B. & Example, A. Forgetting lists of words, part ${at + 1}. Journal of Memory 12, 3–9 (${1990 + at}).`);
+    const list: TextRun[] = [...set(prose(60, 6), left, 80, 230).runs];
+    let [x, y] = [left, 260];
+    for (const entry of entries) {
+      if (y > 700) [x, y] = [right, 80];
+      const [number, ...rest] = entry.split(" ");
+      const block = set(rest.join(" "), x + 14, y, 216, { size: 7 });
+      list.push(run(number!, x, y, 7), ...block.runs);
+      y = block.next;
+    }
+    list.push(...set("Publisher’s note The publisher remains neutral with regard to claims in maps.", right, y + 20, 230, { size: 7 }).runs);
+    const read = readLayout([page(1, body), page(2, list)]);
+    expect(read[1]!.blocks.filter((block) => block.kind === "reference").map((block) => block.text)).toEqual(entries);
+    expect(read[1]!.blocks.at(-1)).toMatchObject({ kind: "note", text: expect.stringContaining("Publisher’s note") });
+    // Ten rules in ordinary type are not a list of sources.
+    const rules = Array.from({ length: 12 }, (_, at) => run(`${at + 1}. Read the abstract first, then the figures.`, left, 80 + at * 14));
+    expect(readLayout([page(1, body), page(2, rules)])[1]!.blocks.some((block) => block.kind === "reference")).toBe(false);
+  });
+
   test("gives the same blocks every time", () => { expect(readLayout(pages)).toEqual(read); });
 
   test("marks letters above and below the line", () => {

@@ -42,7 +42,7 @@ const HELP = `Usage: keating codebase <command> <repository> [options]
   quiz <repository>                  Questions about it. Lines of its code settle every one of them.
   search <repository> <words>        Find a file, a function or a text in it.
   diff <repository> [<old> [<new>]]  What a change did, why it matters, and questions about it.
-  why <file>[:<line>[-<line>]]       Why code of this project is there, in the words of whoever wrote it.
+  why <file>[:<name>|:<lines>]       Why code of this project is there, in the words of whoever wrote it.
 
 A repository is a folder on this computer, or an address on GitHub, Tangled or Radicle:
   .                                  sindresorhus/ky

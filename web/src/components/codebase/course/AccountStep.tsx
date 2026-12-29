@@ -1,5 +1,6 @@
-import type { AccountActivity, StoryPerson, StoryRole } from "../../../../../shared/codebase/index.js";
+import type { AccountActivity, StoryPerson } from "../../../../../shared/codebase/index.js";
 import { Button, Chip } from "../../../design-system/kit";
+import { ROLES } from "../../../keating/codebase/story";
 import { CodeSpans } from "../../lesson/CodeSpans";
 import { CodeProse } from "../CodeProse";
 import { useDesk } from "../desk";
@@ -8,7 +9,6 @@ import { WrittenWords } from "../WrittenWords";
 import type { StepProps } from "./Step";
 import { useWork } from "./study";
 
-const ROLES: Record<StoryRole, string> = { started: "started it", maintains: "looks after it", reviews: "reviews changes", writes: "writes code", documents: "writes the documentation", reports: "reports problems" };
 const KINDS: Record<StoryPerson["kind"], string | undefined> = { person: undefined, agent: "A coding agent", bot: "A bot" };
 
 function Person({ person }: { person: StoryPerson }) {

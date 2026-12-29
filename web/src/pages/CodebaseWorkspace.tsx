@@ -114,6 +114,7 @@ function Workspace({ codebase, link, search, state }: { codebase: SavedCodebase;
 	const partFile = part?.kind === "file" ? navigator.file(part.path) : undefined;
 
 	const [help] = useState(() => new HelpLog());
+	const inside = useRef<readonly string[]>([]);
 	/** Something that explains the code is on screen, so a question that waits is answered with help. */
 	const showing = asking.open || view === "overview" || view === "map" || view === "files" || view === "changes" || wanted !== undefined || reading !== undefined;
 	useLayoutEffect(() => help.see(showing), [help, showing]);
@@ -130,7 +131,7 @@ function Workspace({ codebase, link, search, state }: { codebase: SavedCodebase;
 	const review = useCallback((next: StoryChange) => void navigate({ to: "/code/$", params: { _splat: codeSplat({ ...wholeRepository(link), ...("pull" in next ? next : { ref: next.commit }) }) } }), [navigate, link]);
 
 	const desk = useMemo((): CodebaseDesk => ({
-		repo: codebase.repo, navigator, texts: texts!, tour, questions: bank, progress: progress!, story, now, help,
+		repo: codebase.repo, navigator, texts: texts!, tour, questions: bank, progress: progress!, story, readStory: history.ask, inside, now, help,
 		open(location) {
 			setRequest((count) => count + 1);
 			const where: CodebaseSearch = { path: location.path, ...(location.startLine ? { lines: linesParam({ startLine: location.startLine, endLine: location.endLine ?? location.startLine }) } : {}) };
@@ -150,7 +151,7 @@ function Workspace({ codebase, link, search, state }: { codebase: SavedCodebase;
 		ask: (asked) => setAsking((current) => ({ open: true, request: asked, count: current.count + 1 })),
 		markRead: (id) => change((current) => withStopRead(current, id, Date.now())),
 		answered: (question, credit, helped) => change((current) => withAnswer(current, question, credit, Date.now(), helped)),
-	}), [codebase, index, navigator, texts, tour, bank, progress, story, now, help, view, here, search.module, go, start, review, change]);
+	}), [codebase, index, navigator, texts, tour, bank, progress, story, history.ask, now, help, view, here, search.module, go, start, review, change]);
 
 	// Where the tabs do not all fit, the chosen one is brought into sight.
 	useLayoutEffect(() => {

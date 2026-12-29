@@ -68,9 +68,27 @@ export interface Sentence {
   isCut: boolean;
 }
 
+const labelKey = (text: string) => text.replace(/\s+/g, " ").trim().toLowerCase();
+/** `[label]: https://…` on a line of its own. `[^1]: …` is a footnote. */
+const DEFINITION = /^ {0,3}\[(?!\^)([^[\]\n]{1,200})\]:[ \t]*\S/gm;
+/** `[text][label]`, `[label][]` and `[label]`, but no image, no link that carries its address, and nothing in code. */
+const BY_REFERENCE = /(`{1,3})[^`]{1,400}\1(?!`)|(!?)\[([^[\]]{1,300})\](?:\[([^[\]]{0,200})\])?(?![(:])/g;
+
+/**
+ * A text without the brackets of links whose address it gives elsewhere, which
+ * a quote could not take along. Every line stays where it was, and "[1]" stays
+ * too, because the number says nothing without them.
+ */
+export function withoutReferences(text: string): string {
+  const labels = new Set([...text.matchAll(DEFINITION)].map(([, label]) => labelKey(label!)));
+  if (!labels.size) return text;
+  return text.replace(BY_REFERENCE, (whole, _code, image: string | undefined, words: string | undefined, label: string | undefined) =>
+    words === undefined || image || !labels.has(labelKey(label || words)) || (!label && /^\W*\d+\W*$/.test(words)) ? whole : words);
+}
+
 /** A text ready to be cut into sentences: no more of it than is worth reading, and a gap where HTML comments were. */
 export function readable(raw: string, max = MAX_READ): string {
-  return normaliseNewlines(raw.slice(0, max)).replaceAll(GAP, " ").replace(/<!--[\s\S]*?(?:-->|$)/g, `\n${GAP}\n`);
+  return normaliseNewlines(withoutReferences(raw).slice(0, max)).replaceAll(GAP, " ").replace(/<!--[\s\S]*?(?:-->|$)/g, `\n${GAP}\n`);
 }
 
 /** Lines that name things for programs, not for readers: trailers, and references alone on their line. */

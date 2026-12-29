@@ -12,6 +12,7 @@ import { boundsOf, findStretches, nameEras } from "./eras.js";
 import { buildMoments } from "./moments.js";
 import { buildPulse } from "./pulse.js";
 import { readPurpose } from "./purpose.js";
+import { findReleases } from "./releases.js";
 import { readRoles } from "./roles.js";
 import { createSources } from "./sources.js";
 import { plainLine } from "./text.js";
@@ -24,9 +25,11 @@ export function buildStory(index: CodebaseIndex, files: FileTexts, history: Repo
   const changelogs = readChangelogs(files);
   const decisions = readDecisions(files);
 
+  const releases = findReleases(material, changelogs);
+
   const pulse = buildPulse(material);
-  const stretches = findStretches(material, pulse);
-  const { moments, people: inMoments, releases } = buildMoments(material, sources, boundsOf(material, stretches), { changelogs, decisions });
+  const stretches = findStretches(material, pulse, releases);
+  const { moments, people: inMoments } = buildMoments(material, sources, boundsOf(material, stretches), { changelogs, decisions, releases });
   const { eras, people: inEras } = nameEras(material, pulse, stretches, moments, releases);
   const purpose = readPurpose(material, sources);
   const roles = readRoles(material);
