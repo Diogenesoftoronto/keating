@@ -171,4 +171,18 @@ function total(array $rows, $limit) {
     "4 flipped-comparison: return text.Length >= max;",
     "4 off-by-one: return text.Length < max;",
   ]],
+  // An empty list has nothing in it, whatever the check before says.
+  ["b.ts", `export function typeOf(key: string, names: string[], rows: string[]): string {
+  if (names.length > 0 && names.includes(key)) return "name";
+  if (rows.length > 0) {
+    for (const row of rows) key += row;
+  }
+  return rows.length > 0 ? key : "none";
+}
+`, [
+    "2 flipped-comparison: if (names.length < 0 && names.includes(key)) return \"name\";",
+    "3 flipped-comparison: if (rows.length < 0) {",
+    "6 flipped-comparison: return rows.length < 0 ? key : \"none\";",
+    "6 off-by-one: return rows.length >= 0 ? key : \"none\";",
+  ]],
 ];
