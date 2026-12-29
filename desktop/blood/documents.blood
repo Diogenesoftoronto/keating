@@ -128,6 +128,12 @@ pub fn document_header(header: Option<str>, scope: str, at: u64) -> DocumentHead
 
 const DOCUMENT_FENCES: [str; 5] = ["openui", "openui-lang", "keating-ui", "ui-document", "openui-json"]
 
+/// A document as it stands in a reply, not yet read. `whole` when it has an end.
+pub struct Block { header: DocumentHeader, source: str, is_json: bool, whole: bool }
+
+/// A reply cut where its documents begin and end.
+pub enum Cut { Words { text: str }, Card { block: Block } }
+
 /// Where a document starts in a reply.
 struct Fence { start: u64, body: u64, name: str, header: Option<str> }
 
@@ -204,31 +210,41 @@ priv fn committed(program: str) -> str {
     program[..whole].trim_end()
 }
 
-/// Takes a reply apart. `scope` is `<lesson>:<message>`, `at` the time of the reply, and `running` says that more
-/// of it may come.
-pub fn split_reply(text: str, scope: str, at: str, running: bool) -> Vec<Segment> {
-    let all: Vec<Segment> = []
+/// Cuts a reply. `scope` is `<lesson>:<message>`.
+pub fn cut_reply(text: str, scope: str) -> Vec<Cut> {
+    let all: Vec<Cut> = []
     let from: u64 = 0
     while next_fence(text, from) is .Some(fence) {
-        let before = text[from..fence.start].clone()
-        if !before.trim().is_empty() { all.push(.Prose { text: before }) }
+        if fence.start > from { all.push(.Words { text: text[from..fence.start].clone() }) }
         let closing = closing_fence(text, fence.body)
         let (end, next) = closing ?? (text.len(), text.len())
-        let program = text[fence.body..std.num.max(end, fence.body)].clone()
-        let whole = closing.is_some()
+        let source = text[fence.body..std.num.max(end, fence.body)].clone()
+        let is_json = source.trim_start().starts_with("{") || (fence.name != "openui" && fence.name != "openui-lang")
         let header = document_header(fence.header, scope, js_len(text[..fence.start]))
-        all.push(read_segment(program, header, at, fence.name, whole, running))
+        all.push(.Card { block: Block { header, source, is_json, whole: closing.is_some() } })
         from = next
-        if !whole { break }
+        if closing.is_none() { break }
     }
-    let left = text[std.num.min(from, text.len())..].clone()
-    if !left.trim().is_empty() { all.push(.Prose { text: left }) }
+    if from < text.len() { all.push(.Words { text: text[from..].clone() }) }
     all
 }
 
-priv fn read_segment(program: str, header: DocumentHeader, at: str, name: str, whole: bool, running: bool) -> Segment {
+/// Takes a reply apart. `at` is the time of the reply, and `running` says that more of it may come.
+pub fn split_reply(text: str, scope: str, at: str, running: bool) -> Vec<Segment> {
+    let all: Vec<Segment> = []
+    for cut in cut_reply(text, scope) {
+        match cut {
+            .Words { text: words } => if !words.trim().is_empty() { all.push(.Prose { text: words.clone() }) },
+            .Card { block } => all.push(read_block(block, at, running)),
+        }
+    }
+    all
+}
+
+priv fn read_block(block: Block, at: str, running: bool) -> Segment {
+    let Block { header, source: program, is_json, whole } = block
     let coming = Document { id: header.id.clone(), revision: header.revision, title: "", description: "", nodes: [], json: "" }
-    if program.trim_start().starts_with("{") || (name != "openui" && name != "openui-lang") {
+    if is_json {
         if !whole && running { return .Activity { document: coming, whole: false } }
         let given = std.json.Value.parse(program.trim()) ?? .Null
         if !given.is_object() || !(given.get_view("nodes") is .Some(_)) { return .Broken { message: "The OpenUI JSON document is invalid." } }
