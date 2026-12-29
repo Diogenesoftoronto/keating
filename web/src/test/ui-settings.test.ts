@@ -7,6 +7,7 @@ import {
 	shareModeExposesDataPublicly,
 	type KeatingUiSettings,
 } from "../keating/ui-settings";
+import { DEFAULT_SOUND_SETTINGS } from "../keating/sound/settings";
 
 const LEGACY_GOOGLE_GROUNDING_KEY = "google" + "Grounding";
 
@@ -118,6 +119,34 @@ describe("Keating UI Settings", () => {
 		it("keeps explicit webSearch when the legacy grounding key disagrees", () => {
 			localStorage.setItem("keating_ui_settings", JSON.stringify({ [LEGACY_GOOGLE_GROUNDING_KEY]: "off", webSearch: "auto" }));
 			expect(loadKeatingUiSettings().webSearch).toBe("auto");
+		});
+
+		it("starts muted for a learner who had turned flashcard sounds off, and only for them", () => {
+			expect(loadKeatingUiSettings().sound).toEqual(DEFAULT_SOUND_SETTINGS);
+			localStorage.setItem("keating_ui_settings", JSON.stringify({ schemaVersion: 3, flashcardSoundEnabled: true }));
+			expect(loadKeatingUiSettings().sound).toEqual(DEFAULT_SOUND_SETTINGS);
+			localStorage.setItem("keating_ui_settings", JSON.stringify({ schemaVersion: 3, flashcardSoundEnabled: false }));
+			expect(loadKeatingUiSettings().sound).toEqual({ ...DEFAULT_SOUND_SETTINGS, muted: true });
+		});
+
+		it("asks the old flashcard switch only until sound settings are saved", () => {
+			localStorage.setItem("keating_ui_settings", JSON.stringify({ schemaVersion: 3, flashcardSoundEnabled: false }));
+			const settings = loadKeatingUiSettings();
+			saveKeatingUiSettings({ ...settings, sound: { ...settings.sound, muted: false, essentialOnly: true } });
+			expect(localStorage.getItem("keating_ui_settings")).not.toContain("flashcardSoundEnabled");
+			expect(loadKeatingUiSettings().sound).toEqual({ ...DEFAULT_SOUND_SETTINGS, essentialOnly: true });
+			localStorage.setItem("keating_ui_settings", JSON.stringify({ flashcardSoundEnabled: false, sound: { muted: false } }));
+			expect(loadKeatingUiSettings().sound.muted).toBe(false);
+		});
+
+		it("repairs stored volumes that are out of range or not numbers", () => {
+			const sound = { muted: "yes", volume: 900, levels: { games: -4, music: "loud", companion: 33.4, other: 12 } };
+			localStorage.setItem("keating_ui_settings", JSON.stringify({ sound }));
+			expect(loadKeatingUiSettings().sound).toEqual({
+				...DEFAULT_SOUND_SETTINGS, volume: 100, levels: { ...DEFAULT_SOUND_SETTINGS.levels, games: 0, companion: 33 },
+			});
+			localStorage.setItem("keating_ui_settings", JSON.stringify({ sound: "loud" }));
+			expect(loadKeatingUiSettings().sound).toEqual(DEFAULT_SOUND_SETTINGS);
 		});
 
 		it("clamps alternative response chance to a probability", () => {
