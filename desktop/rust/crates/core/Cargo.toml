@@ -21,13 +21,13 @@ getrandom = "0.4"
 httparse = "1"
 pbkdf2 = { version = "0.13", features = ["hmac"] }
 reqwest = { version = "0.13", default-features = false, features = ["stream", "system-proxy"] }
-serde = { version = "1", features = ["derive"] }
-serde_json = { version = "1", features = ["float_roundtrip", "preserve_order", "raw_value"] }
+serde.workspace = true
+serde_json.workspace = true
 sha1 = "0.11"
 sha2 = "0.11"
 subtle = "2"
-tempfile = "3"
-tokio = { version = "1", features = ["fs", "io-util", "macros", "net", "process", "rt-multi-thread", "sync", "time"] }
+tempfile.workspace = true
+tokio.workspace = true
 tokio-util = "0.7"
 unicode-normalization = "0.1"
 url = "2"
@@ -52,4 +52,5 @@ security-framework = "3"
 windows-sys = { version = "0.61", features = ["Win32_Foundation", "Win32_Security_Cryptography", "Win32_System_JobObjects", "Win32_System_SystemInformation", "Win32_System_Threading"] }
 
 [dev-dependencies]
+keating-cases.workspace = true
 tokio = { version = "1", features = ["test-util"] }
