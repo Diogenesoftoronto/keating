@@ -497,11 +497,33 @@ function entriesOf(drafts: readonly Draft[]): Draft[] {
   if (!hanging && !numbered) return drafts.map((draft) => ({ ...draft, kind: "reference" }));
   const entries: Draft[] = [];
   for (const line of lines) {
-    const starts = numbered ? /^\[?\d{1,3}[\].]?(?:\s+\D|$)/.test(line.text) && line.x < left + 1.6 * line.size : near(line.x, left, 0.35 * line.size);
-    if (starts || !entries.length) entries.push({ lines: [line], column: drafts[0]!.column, kind: "reference" });
+    const atMargin = near(line.x, left, 0.35 * line.size);
+    const starts = numbered ? /^\[?\d{1,3}[\].]?(?:\s+\D|$)/.test(line.text) && line.x < left + 1.6 * line.size : atMargin;
+    // Without a number at the margin of a numbered list stands something else: a publisher's note, a licence.
+    const kind = numbered && hanging && !starts && atMargin ? "note" : "reference";
+    if (starts || !entries.length || (kind === "note" && entries.at(-1)!.kind !== "note")) entries.push({ lines: [line], column: drafts[0]!.column, kind });
     else entries.at(-1)!.lines.push(line);
   }
   return entries;
+}
+
+/** The number an entry of a list of references begins with. */
+const entryNumber = (line: Line | undefined) => Number(/^\[?(\d{1,3})[\].](?:\s+\S|$)/.exec(line?.text ?? "")?.[1]);
+
+/** Where a numbered list of references begins that has no heading, as in Nature and Physical Review: small type that counts up from 1 and names years. */
+function bareReferences(sheets: readonly Sheet[], body: Style): Draft | undefined {
+  const lines = sheets.flatMap(({ drafts }) => drafts.filter((draft) => !draft.kind && draft.column !== MARGIN).flatMap((draft) => draft.lines.map((line) => ({ draft, line }))));
+  return lines.find(({ draft, line }, at) => {
+    if (entryNumber(line) !== 1 || draft.lines[0] !== line || line.size > body.size * 0.97) return false;
+    let [next, since, years] = [2, 0, 0];
+    for (const { line: following } of lines.slice(at + 1)) {
+      if (/\((?:19|20)\d\d\)|\b(?:19|20)\d\d\./.test(following.text)) years += 1;
+      if (entryNumber(following) === next) [next, since] = [next + 1, 0];
+      else if ((since += 1) > 14) break;
+      if (next > 8 && years > 3) return true;
+    }
+    return false;
+  })?.draft;
 }
 
 // ── Text ────────────────────────────────────────────────────────────────────
@@ -586,7 +608,7 @@ function joinParagraphs(pages: PaperPage[], vocabulary: Vocabulary): void {
 // ── All of it ───────────────────────────────────────────────────────────────
 
 /** A file whose contents list is one title with everything under it has its main sections one level down. */
-export function levelled(bookmarks: readonly Bookmark[]): readonly Bookmark[] {
+function levelled(bookmarks: readonly Bookmark[]): readonly Bookmark[] {
   const roots = bookmarks.filter((bookmark) => bookmark.depth === 1);
   return roots.length === 1 && bookmarks.length > 2 ? bookmarks.filter((bookmark) => bookmark !== roots[0]).map((bookmark) => ({ ...bookmark, depth: bookmark.depth - 1 })) : bookmarks;
 }
@@ -605,7 +627,12 @@ export function readLayout(pages: readonly PageText[], contents: readonly Bookma
   const vocabulary = vocabularyOf(all);
 
   const usual = columnsOf(all, body);
-  const laid = read.map(({ page, lines }) => { const own = columnsOf(lines, body); return { page, lines, columns: own.length ? own : usual }; });
+  const laid = read.map(({ page, lines }) => {
+    const own = columnsOf(lines, body);
+    // A page can fill a column with small print alone. It is a column all the same.
+    const missed = lines.filter((line) => line.text.length > 24 && columnOf(line, own) === MARGIN && columnOf(line, usual) >= 0).length;
+    return { page, lines, columns: own.length && (own.length >= usual.length || missed < 6) ? own : usual };
+  });
   const steps: Array<readonly [number, number]> = [];
   let flush = 0;
   let measured = 0;
@@ -632,7 +659,10 @@ export function readLayout(pages: readonly PageText[], contents: readonly Bookma
     roman: known.some((draft) => ROMAN.test(words(draft))),
   };
 
+  const bare = known.some((draft) => REFERENCES.test(named(words(draft)))) ? undefined : bareReferences(sheets, body);
   let inReferences = false;
+  /** The last entry of such a list. Some papers go on with it after their methods. */
+  let counted = 0;
   const out = sheets.map((sheet): PaperPage => {
     const { page } = sheet;
     readCaptions(sheet, body);
@@ -643,11 +673,22 @@ export function readLayout(pages: readonly PageText[], contents: readonly Bookma
     const queue = [...sheet.drafts];
     while (queue.length) {
       const draft = queue.shift()!;
+      // A list without a heading has no other end than its last number.
+      if (bare && !draft.kind) inReferences = counted > 0 ? [draft, ...queue].flatMap((next) => next.lines).slice(0, 16).some((line) => entryNumber(line) === counted + 1) : draft === bare;
       const listed = (next: Draft | undefined) => next !== undefined && !next.kind && next.column === draft.column && draft.column !== MARGIN && !looksLikeHeading(next, body);
       if (inReferences && listed(draft)) {
         const column = [draft];
         while (listed(queue[0])) column.push(queue.shift()!);
-        queue.unshift(...entriesOf(column));
+        if (bare) {
+          // What stands apart below its last number is something else: who the authors are, a licence.
+          let end = column.length;
+          while (end > 1 && !column[end - 1]!.lines.some((line) => entryNumber(line))) end -= 1;
+          while (end < column.length && top(column[end]!) - foot(column[end - 1]!) < 0.9 * sizeOf(column[end]!)) end += 1;
+          queue.unshift(...column.splice(end));
+        }
+        const entries = entriesOf(column);
+        if (bare) counted = Math.max(counted, ...entries.map((entry) => entryNumber(entry.lines[0]) || 0));
+        queue.unshift(...entries);
         continue;
       }
       const text = words(draft);

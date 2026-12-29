@@ -77,7 +77,7 @@ export interface PaperFigure { label: string; page: number; block: number; capti
 /** Figures and tables with a caption, in the order they appear. */
 export function readFigures(pages: readonly PaperPage[]): PaperFigure[] {
   return pages.flatMap((page) => page.blocks.flatMap((block, at) => block.kind === "caption" && block.label
-    ? [{ label: block.label, page: page.number, block: at, caption: block.text.replace(/^[^.:|]{3,40}?\d[A-Za-z]?\s*[.:|]?\s*/, "") }] : []));
+    ? [{ label: block.label, page: page.number, block: at, caption: block.text.replace(/^(?:Supplementary |Extended Data )?\p{L}+\.?\s*(?:[A-Z]?\d{1,3}[A-Z]?|[IVX]{1,4})\s*[.:|]?\s*/u, "") }] : []));
 }
 
 /** How many words there are to read, without references and small print. */
