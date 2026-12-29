@@ -428,7 +428,7 @@ export default function SettingsScreen() {
           <T>
             <Num>{state.sessions.length}</Num> sessions, <Num>{state.artifacts.length}</Num> saved notes, and{" "}
             <Num>{state.learnerFeedback.helpful + state.learnerFeedback.missed}</Num> ratings on this device.
-            Mobile storage is local-only; desktop P2P sync is not enabled on Android yet.
+            When you are signed in, your chats are also copied to your account, encrypted. Notes and ratings stay on this phone.
           </T>
         )}
       >

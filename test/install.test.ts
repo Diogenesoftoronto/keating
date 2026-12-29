@@ -24,12 +24,9 @@ function currentInstallerTarget() {
 	return os && arch ? `${os}-${arch}` : null;
 }
 
-test("standalone installer downloads, links, and runs a release bundle", () => {
-	const target = currentInstallerTarget();
-	if (!target) return;
-
+/** Installs a made-up release and runs it. With `home`, into the folder the script chooses under it. */
+function installAndRun(root: string, target: string, home?: string) {
 	const version = "9.9.9-test";
-	const root = makeTempRoot();
 	const releaseDir = join(root, "release");
 	const installBinDir = join(root, "bin");
 	const installAppDir = join(root, "app");
@@ -57,7 +54,7 @@ test("standalone installer downloads, links, and runs a release bundle", () => {
 			...process.env,
 			KEATING_INSTALL_BASE_URL: `file://${releaseDir}`,
 			KEATING_INSTALL_BIN_DIR: installBinDir,
-			KEATING_INSTALL_APP_DIR: installAppDir,
+			...(home ? { HOME: home, KEATING_INSTALL_APP_DIR: undefined } : { KEATING_INSTALL_APP_DIR: installAppDir }),
 			KEATING_INSTALL_SKIP_PATH_UPDATE: "1",
 		},
 		encoding: "utf8",
@@ -72,4 +69,21 @@ test("standalone installer downloads, links, and runs a release bundle", () => {
 	expect(run.status).toBe(0);
 	expect(existsSync(markerPath)).toBe(true);
 	expect(readFileSync(markerPath, "utf8")).toBe("keating install smoke ok");
+	return bundleName;
+}
+
+test("standalone installer downloads, links, and runs a release bundle", () => {
+	const target = currentInstallerTarget();
+	if (target) installAndRun(makeTempRoot(), target);
+});
+
+test("the default folder is under .local/share, and copies in the misspelt one are cleared away", () => {
+	const target = currentInstallerTarget();
+	if (!target) return;
+	const root = makeTempRoot();
+	const home = join(root, "home"), misplaced = join(home, ".local", "sharekeating");
+	mkdirSync(join(misplaced, "keating-4.2.28-linux-x64", "bin"), { recursive: true });
+	const bundleName = installAndRun(root, target, home);
+	expect(existsSync(join(home, ".local", "share", "keating", bundleName, "bin", "keating.js"))).toBe(true);
+	expect(existsSync(misplaced)).toBe(false);
 });

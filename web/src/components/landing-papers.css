@@ -75,6 +75,7 @@
 @media (max-width: 600px) {
   .lp-paper-questions ul { grid-template-columns: minmax(0, 1fr); }
   .lp-paper-questions li:nth-child(n + 6) { display: none; }
+  .lp-paper-questions > p + p { padding-top: .4rem; }
 }
 html[data-high-contrast=true] .lp-paper { --pp-mark: transparent; --line-soft: var(--ink); }
 @media (forced-colors: active) {

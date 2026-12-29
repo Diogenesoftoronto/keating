@@ -21,7 +21,7 @@ export function LandingCodebases() {
       <li>
         <ol className="lp-piece lp-units" aria-label="The course for Flask">{courseUnits.map(title => <li key={title}><span><CodeSpans text={title} /></span></li>)}</ol>
         <h3>Then take the course.</h3>
-        <p>Seven units for Flask, about two and a half hours. You trace calls, put functions back together and plan a change of your own.</p>
+        <p>Seven units on Flask’s code, about two and a half hours. You trace calls, put functions back together and plan a change.</p>
       </li>
       <li>
         <div className="lp-piece lp-change">

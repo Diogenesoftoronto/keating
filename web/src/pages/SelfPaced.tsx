@@ -248,7 +248,7 @@ function PreparationPanel({ course, jobs, materials, onChanged }: { course: Self
 				: ready >= total ? `All ${total} activities are prepared.`
 				: pending === 0 ? `${ready} of ${total} activities are prepared. Preparation is stopped.`
 				: paused ? `Paused. ${ready} of ${total} activities prepared.`
-				: `Preparing in the background: ${ready} of ${total} ready. You can start on what is ready, or leave this page; it continues whenever Keating is open.`}
+				: `Preparing: ${ready} of ${total} ready. You can start on what is ready. This stops when you leave the page, and goes on when you come back.`}
 		</p>
 		<div><small>Activities ready</small><Meter live={running && !paused && ready < total && !queue.blocked && !queue.overBudget} label="Activities ready" value={ready} max={total} valueText={`${ready} of ${total}`} /></div>
 		<div><small>Token budget</small><Meter tone="ink" label="Tokens used" value={used} max={max} valueText={`${used.toLocaleString()} of ${max.toLocaleString()}`} /></div>

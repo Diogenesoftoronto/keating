@@ -2,12 +2,15 @@ import { defineEventHandler, getRequestURL, createError } from "h3";
 import { resolve, sep, relative } from "node:path";
 import { stat, readFile, readdir, realpath } from "node:fs/promises";
 import ignore from "ignore";
+import { assertLoopbackHost } from "../../utils/local-exec";
 
 const MAX_FILE_BYTES = 2 * 1024 * 1024; // 2 MiB
 
 // Always-blocked dirs that should never be served even with --no-ignore.
 // These are security-critical (secrets, build artifacts that could be huge).
-const HARD_BLOCKED_DIRS = new Set([".git", "node_modules"]);
+const HARD_BLOCKED_DIRS = new Set([".git", "node_modules", ".ssh", ".aws", ".gnupg"]);
+// Files that hold keys and passwords by custom, whatever .gitignore says. An example without them may be read.
+const SECRET_FILE = /^(?:\.env(?!\.(?:example|sample|template|dist)$)(?:\..+)?|\.npmrc|\.pypirc|\.netrc|\.git-credentials|\.htpasswd|id_(?:rsa|dsa|ecdsa|ed25519)|.+\.(?:pem|key|p12|pfx|jks|keystore|kdbx))$/i;
 
 function envProjectRoot(): string | null {
     const value = process.env.KEATING_WEB_PROJECT_ROOT?.trim();
@@ -57,11 +60,9 @@ async function buildIgnoreFilter(root: string): Promise<ignore.Ignore> {
     return ig;
 }
 
-function isHardBlocked(relPath: string): boolean {
-    for (const segment of relPath.split(sep)) {
-        if (HARD_BLOCKED_DIRS.has(segment)) return true;
-    }
-    return false;
+export function isHardBlocked(relPath: string): boolean {
+    const segments = relPath.split(sep);
+    return segments.some((segment) => HARD_BLOCKED_DIRS.has(segment)) || SECRET_FILE.test(segments.at(-1) ?? "");
 }
 
 function toPosix(p: string): string {
@@ -151,7 +152,7 @@ async function listDirectory(
         const childRel = lexicalRel ? `${lexicalRel}${sep}${entry.name}` : entry.name;
         const childPosix = toPosix(childRel);
 
-        // Hard-blocked dirs are always filtered
+        // Hard-blocked dirs and files with secrets are always filtered
         if (isHardBlocked(childRel)) continue;
 
         const childIsDir = entry.isDirectory();
@@ -170,6 +171,7 @@ async function listDirectory(
 }
 
 export default defineEventHandler(async (event) => {
+    if (process.env.KEATING_WEB_ONLY_THIS_COMPUTER === "1") assertLoopbackHost(event);
     const root = envProjectRoot();
     if (!root) {
         throw createError({
