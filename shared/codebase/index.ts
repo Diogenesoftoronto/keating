@@ -27,6 +27,7 @@
  */
 export * from "./types.js";
 export * from "./story-types.js";
+export { stepAt, stepStart, storyClock } from "./story-time.js";
 export { analyseFile, type FileOutline } from "./analyse/index.js";
 export { buildCodebaseIndex, type BuildIndexOptions, type BuiltIndex } from "./build.js";
 export { checkCitation, citeLines, verifyQuote, type CitationCheck, type CitationProblem } from "./cite.js";

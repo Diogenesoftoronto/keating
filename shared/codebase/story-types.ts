@@ -151,8 +151,8 @@ export interface StoryEra {
 /** One file's record. */
 export interface StoryFilePulse {
   /**
-   * Months in which it changed and how often, as pairs, oldest first: `[3, 1, 9, 4]` is one change in month 3 and
-   * four in month 9. Changes under earlier names count, so the first month is when it appeared, as far as the record reaches.
+   * Steps in which it changed and how often, as pairs, oldest first: `[3, 1, 9, 4]` is one change in step 3 and
+   * four in step 9. Changes under earlier names count, so the first step is when it appeared, as far as the record reaches.
    */
   changes: number[];
   /** Changes in the last 90 days of the record. */
@@ -161,13 +161,15 @@ export interface StoryFilePulse {
   fixes: number;
 }
 
-/** How much changed where, by month. Months are counted from `start`. */
+/** How much changed where, step by step from the beginning of the record to its end. */
 export interface StoryPulse {
-  /** YYYY-MM. */
+  /** Weeks for a record of up to 80 of them, so that a young repository has a shape too; months for a longer one. */
+  step: "week" | "month";
+  /** YYYY-MM-DD: the first day of the first step, a Monday or the first of a month, in UTC. */
   start: string;
-  /** Commits in each month of the record. */
+  /** Commits in each step. */
   all: number[];
-  /** For each module of the index, by position: changes in each month. Empty when the source cannot tell which files a commit touched. */
+  /** For each module of the index, by position: changes in each step. Empty when the source cannot tell which files a commit touched. */
   modules: number[][];
   /** For each file of the index, by position; null when the record does not reach it. */
   files: Array<StoryFilePulse | null>;
