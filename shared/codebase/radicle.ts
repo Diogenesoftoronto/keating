@@ -8,9 +8,9 @@
 import { readArchive } from "./archive.js";
 import { changeCommits, changedFiles, type SentCommit } from "./forge-diff.js";
 import { encodePath, isObject, isoTime, readBytes, textOf, type FetchLike, type Json } from "./http.js";
-import { createSeeds, nameOf, notUnderstood, parseCommit, type SeedProject } from "./radicle-seeds.js";
+import { createSeeds, nameOf, parseCommit, type SeedProject } from "./radicle-seeds.js";
 import { isCommitName, isGitRefName, isPublicHost, isRadicleId, radicleUrl } from "./ref.js";
-import { atMost, commitId, createArchiveSource, FILES_AT_ONCE, isMissing, type Server } from "./servers.js";
+import { atMost, commitId, createArchiveSource, FILES_AT_ONCE, isMissing, notUnderstood, type Server } from "./servers.js";
 import { isSafeRepoPath, RepoSourceError, type RepoChange, type RepoDescription, type RepoDiffFile, type RepoSource } from "./source.js";
 
 /** Which repository to open. The `ref` of a successful `parseRepoRef` fits as it is. */

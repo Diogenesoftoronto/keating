@@ -9,9 +9,9 @@
 import { commitOf, type SentCommit } from "../forge-diff.js";
 import { isObject, isoTime, textOf, type FetchLike, type Json } from "../http.js";
 import { cleanWords } from "../plain.js";
-import { createSeeds, keyOf, nameOf, notUnderstood, shortId } from "../radicle-seeds.js";
+import { createSeeds, keyOf, nameOf, shortId } from "../radicle-seeds.js";
 import { isPublicHost, isRadicleId, radicleUrl } from "../ref.js";
-import { commitId } from "../servers.js";
+import { commitId, notUnderstood } from "../servers.js";
 import type { HistoryCommit, HistoryDiscussion, HistoryRelease, RepositoryHistory } from "../story-types.js";
 import { isBot } from "./accounts.js";
 import { accountsByName, createAttempts, inFigures, listed, markMerges, NO_FILES, releaseDate, tagNotes, type HistoryReader } from "./history.js";
