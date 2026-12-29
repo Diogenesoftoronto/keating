@@ -66,7 +66,7 @@ function Workspace({ codebase, link, search, state }: { codebase: SavedCodebase;
 	const [playing, setPlaying] = useState(false);
 	const [work, setWork] = useState<HTMLDivElement | null>(null);
 	const companion = useCompanionMode();
-	const games = useMemo(() => gameContentFromRepository(questions.repo, questions.questions), [questions]);
+	const games = useMemo(() => gameContentFromRepository(codebase.repo, questions.questions), [codebase.repo, questions]);
 	const narrow = useMediaQuery(NARROW);
 	const tabs = useRef<HTMLDivElement>(null);
 	const navigator = useMemo(() => createNavigator(index), [index]);

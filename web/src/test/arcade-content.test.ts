@@ -202,6 +202,7 @@ describe("game content from a deck", () => {
 
 describe("game content from a repository", () => {
   const repo = { owner: "acme", name: "serve", sha: SHA };
+  const named = { ...repo, kind: "github" as const };
   function ask(id: string, kind: CodebaseQuestion["kind"], path: string, [startLine, endLine]: [number, number], question: Partial<CodebaseQuestion["question"]>, rest: Partial<CodebaseQuestion> = {}): CodebaseQuestion {
     const excerpt = TEXTS[path].split("\n").slice(startLine - 1, endLine).join("\n");
     return {
@@ -224,7 +225,7 @@ describe("game content from a repository", () => {
 
   test("paths become sequences, changed lines faults and definitions choices, each citing its lines", () => {
     expect(validateQuestionBank({ schemaVersion: 1, repo, seed: "test", questions })).toBe(true);
-    const content = gameContentFromRepository(repo, questions)!;
+    const content = gameContentFromRepository(named, questions)!;
     expect(content).toMatchObject({ title: "acme/serve", topic: "acme/serve", origin: "repository" });
     // What needs its code beside it, or has several right answers, stays with the practice questions.
     expect(content.items.map(item => [item.id, item.type, item.skill])).toEqual([
@@ -241,8 +242,10 @@ describe("game content from a repository", () => {
   });
 
   test("a repository without an owner is named by itself, and one with nothing to play has no content", () => {
-    expect(gameContentFromRepository({ ...repo, owner: null }, questions)).toMatchObject({ title: "serve", topic: "local/serve" });
-    expect(gameContentFromRepository(repo, questions.filter(question => question.id === "shown"))).toBeNull();
+    expect(gameContentFromRepository({ ...named, kind: "local", owner: null }, questions)).toMatchObject({ title: "serve", topic: "local/serve" });
+    // Radicle has no owners, and a repository there is not a folder of the learner's own.
+    expect(gameContentFromRepository({ ...named, kind: "radicle", owner: null }, questions)).toMatchObject({ title: "serve", topic: "radicle/serve" });
+    expect(gameContentFromRepository(named, questions.filter(question => question.id === "shown"))).toBeNull();
   });
 });
 
