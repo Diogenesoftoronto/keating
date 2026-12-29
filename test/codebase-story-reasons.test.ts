@@ -153,6 +153,7 @@ test("a changelog item is quoted without the id in front of it, and never from t
   const quoted = (text: string) => itemQuote({ text, line: 1, endLine: 1, under: "", numbers: [] })?.text ?? null;
   expect(quoted("07f23c7: Read everything in a single loop")).toBe("Read everything in a single loop");
   expect(quoted("Read everything in a single loop  a8a3a26")).toBe("Read everything in a single loop");
+  expect(quoted("Read the calendar from 20250101")).toBe("Read the calendar from 20250101");
   expect(quoted("The `store::Db::queued` method has been dropped. This also means that the old queue is not checked.")).toBe("The `store::Db::queued` method has been dropped.");
   expect(quoted("Gone. This also means that the old queue is not checked any more.")).toBeNull();
 });
