@@ -420,28 +420,58 @@ export function parseRepoRef(input: string): ParsedRepoRef {
 /** Something in a repository to link to: a commit, a pull request or patch, or its files as they were at one commit. */
 export type RepoPlace = { commit: string } | { pull: number | string } | { sha: string; path?: string; startLine?: number; endLine?: number };
 
-/** The address of a place in a repository. The forges differ in the words they use and in how they write a range of lines. */
-function placeUrl(base: string, at: RepoPlace | undefined, words: { commit: string; pull: string; file: string }, range: (start: number, end: number) => string): string {
+/** What stands between a repository and the rest of an address on each forge. A folder is under `tree` on all of them. */
+const WORDS: Readonly<Record<ForgeKind, { commit: string; pull: string; file: string }>> = {
+  github: { commit: "commit", pull: "pull", file: "blob" },
+  tangled: { commit: "commit", pull: "pulls", file: "blob" },
+  radicle: { commit: "commits", pull: "patches", file: "tree" },
+};
+
+const encoded = (path: string) => path.split("/").map(encodeURIComponent).join("/");
+
+/**
+ * The shortest address of a reference, which `parseRepoRef` reads back as the
+ * same one: a path on github.com for GitHub, the same after its host for
+ * Tangled, and the repository's id for Radicle, after the seed when there is one.
+ */
+export function repoAddress(ref: Pick<RepoRef, "forge" | "owner" | "repo"> & Partial<RepoRef>): string {
+  const { forge, owner, repo, host, refPath, subpath } = ref;
+  const words = WORDS[forge];
+  const named = owner === null ? repo : `${owner}/${repo}`;
+  const base = forge === "tangled" ? `tangled.org/${named}` : host ? `nodes/${host}/${named}` : named;
+  if (ref.pull) return `${base}/${words.pull}/${encodeURIComponent(ref.pull)}`;
+  if (!ref.ref) return base;
+  if (!refPath && !subpath && isCommitName(ref.ref)) return `${base}/${words.commit}/${ref.ref}`;
+  // On Radicle a contributor's branches have addresses of their own.
+  const [within = "", node] = /^refs\/namespaces\/([^/]+)\/(?:HEAD$|refs\/heads\/)/.exec(refPath ?? ref.ref) ?? [];
+  const from = node ? `${base}/remotes/${node}` : base;
+  const path = (refPath ?? [ref.ref, subpath].filter(Boolean).join("/")).slice(within.length);
+  return path ? `${from}/${ref.file ? words.file : "tree"}/${encoded(path)}` : from;
+}
+
+/** The address of a place in a repository. The forges also differ in how they write a range of lines. */
+function placeUrl(base: string, forge: ForgeKind, at: RepoPlace | undefined, range: (start: number, end: number) => string): string {
+  const words = WORDS[forge];
   if (!at) return base;
   if ("commit" in at) return `${base}/${words.commit}/${at.commit}`;
   if ("pull" in at) return `${base}/${words.pull}/${encodeURIComponent(at.pull)}`;
   if (!at.path) return `${base}/tree/${at.sha}`;
   const { startLine, endLine } = at;
   const lines = startLine ? `#L${endLine && endLine > startLine ? range(startLine, endLine) : startLine}` : "";
-  return `${base}/${words.file}/${at.sha}/${at.path.split("/").map(encodeURIComponent).join("/")}${lines}`;
+  return `${base}/${words.file}/${at.sha}/${encoded(at.path)}${lines}`;
 }
 
 /** The github.com address of a repository, or of a place in it. */
 export function gitHubUrl(repo: { owner: string; repo: string }, at?: RepoPlace): string {
-  return placeUrl(`https://github.com/${repo.owner}/${repo.repo}`, at, { commit: "commit", pull: "pull", file: "blob" }, (start, end) => `${start}-L${end}`);
+  return placeUrl(`https://github.com/${repo.owner}/${repo.repo}`, "github", at, (start, end) => `${start}-L${end}`);
 }
 
 /** The tangled.org address of a repository by its own DID, which leads on to the name it has today. */
 export function tangledUrl(id: string, at?: RepoPlace): string {
-  return placeUrl(`https://tangled.org/${id}`, at, { commit: "commit", pull: "pulls", file: "blob" }, (start, end) => `${start}-${end}`);
+  return placeUrl(`https://tangled.org/${id}`, "tangled", at, (start, end) => `${start}-${end}`);
 }
 
 /** Where Radicle's web client shows a repository, as the seed `host` holds it. It marks one line, not a range. */
 export function radicleUrl(id: string, host: string, at?: RepoPlace): string {
-  return placeUrl(`https://radicle.network/nodes/${host}/${id}`, at, { commit: "commits", pull: "patches", file: "tree" }, String);
+  return placeUrl(`https://radicle.network/nodes/${host}/${id}`, "radicle", at, String);
 }

@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import fc from "fast-check";
 import {
-  gitHubUrl, isDid, isGitHubOwner, isGitHubRepoName, isGitRefName, isPublicHost, isRadicleId, isTangledHandle, parseRepoRef, type RepoRef,
+  gitHubUrl, isDid, isGitHubOwner, isGitHubRepoName, isCommitName, isGitRefName, isPublicHost, isRadicleId, isTangledHandle, parseRepoRef, repoAddress, type RepoRef,
 } from "../shared/codebase/ref.js";
 
 const none: Omit<RepoRef, "forge" | "owner" | "repo"> = { ref: null, subpath: "", file: null, lines: null, pull: null, refPath: null };
@@ -17,6 +17,16 @@ const NODE = "z6MkireRatUThvd3qzfKht1S44wpm4FEWSSa4PRMTSQZ3voM";
 const SHA = "132b8d173584e3e8601b3e338985b9f1a0cf0d1a";
 const radicle = (extra: Partial<RepoRef> = {}): RepoRef => ({ forge: "radicle", owner: null, repo: RID, id: RID, ...none, ...extra });
 const seeded = (extra: Partial<RepoRef> = {}) => radicle({ host: "seed.radicle.xyz", ...extra });
+
+/** The address Keating gives a reference must lead to the same place. All of what follows `/tree/` is compared: where a branch name ends in it is a guess either way. */
+function leadsBack(ref: RepoRef) {
+  const place = ({ refPath, ref: at, subpath, file, lines, ...rest }: RepoRef) => {
+    const whole = refPath ?? [at, subpath].filter(Boolean).join("/");
+    return { ...rest, whole: isCommitName(whole) ? whole.toLowerCase() : whole, isFile: file !== null };
+  };
+  const again = parseRepoRef(repoAddress(ref));
+  expect(again.ok ? place(again.ref) : again.message).toEqual(place(ref));
+}
 
 describe("parseRepoRef accepts", () => {
   const accepted: Array<[string, RepoRef]> = [
@@ -42,7 +52,7 @@ describe("parseRepoRef accepts", () => {
     ["https://github.com/expressjs/express/pull/6525/files", repo({ pull: 6525, ref: "refs/pull/6525/head" })],
     ["https://github.com/expressjs/express/releases/tag/v5.1.0", repo({ ref: "v5.1.0" })],
   ];
-  for (const [input, ref] of accepted) test(input, () => expect(parseRepoRef(input)).toEqual({ ok: true, ref }));
+  for (const [input, ref] of accepted) test(input, () => { expect(parseRepoRef(input)).toEqual({ ok: true, ref }); leadsBack(ref); });
 });
 
 describe("parseRepoRef accepts Tangled's", () => {
@@ -84,7 +94,7 @@ describe("parseRepoRef accepts Tangled's", () => {
     ["at://tangled.org/sh.tangled.repo/core", tangled()],
     [`https://tangled.org/at://${CORE}/org.tangled.repo.manifest/self`, byId()],
   ];
-  for (const [input, ref] of accepted) test(input, () => expect(parseRepoRef(input)).toEqual({ ok: true, ref }));
+  for (const [input, ref] of accepted) test(input, () => { expect(parseRepoRef(input)).toEqual({ ok: true, ref }); leadsBack(ref); });
 });
 
 describe("parseRepoRef accepts Radicle's", () => {
@@ -114,7 +124,7 @@ describe("parseRepoRef accepts Radicle's", () => {
     [`${RID}/issues/${SHA}`, radicle()],
     [`${RID}/patches`, radicle()],
   ];
-  for (const [input, ref] of accepted) test(input, () => expect(parseRepoRef(input)).toEqual({ ok: true, ref }));
+  for (const [input, ref] of accepted) test(input, () => { expect(parseRepoRef(input)).toEqual({ ok: true, ref }); leadsBack(ref); });
 });
 
 describe("parseRepoRef rejects", () => {
@@ -213,6 +223,8 @@ describe("parseRepoRef properties", () => {
       expect(parseRepoRef(`${id}/tree/${commit}/${encoded}#L7`)).toMatchObject({ ok: true, ref: { ref: commit, subpath: "", file: whole, lines: { start: 7, end: 7 } } });
       expect(parseRepoRef(`${id}/commits/${commit}`)).toMatchObject({ ok: true, ref: { ref: commit, refPath: null, pull: null } });
       expect(parseRepoRef(`${id}/patches/${commit}`)).toMatchObject({ ok: true, ref: { ref: null, pull: commit } });
+      const links = [`https://github.com/${r}/${r}/blob/${at}/${encoded}#L3`, `https://tangled.org/${h}/${r}/blob/${at}/${encoded}`, `https://app.radicle.xyz/nodes/${h}/${id}/tree/${at}/${encoded}`, `${id}/remotes/${NODE}/tree/${at}/${encoded}#L2`];
+      for (const link of links) { const parsed = parseRepoRef(link); if (parsed.ok) leadsBack(parsed.ref); }
     }));
   });
   test("whatever is accepted is safe to put in a request", () => {
@@ -229,6 +241,7 @@ describe("parseRepoRef properties", () => {
       if (at !== null) expect(isGitRefName(at)).toBe(true);
       if (typeof pull === "string") expect(pull).toMatch(/^[A-Za-z0-9._~-]{1,64}$/);
       for (const place of [subpath, file ?? ""]) expect(place.split("/").some((part) => part === "." || part === "..")).toBe(false);
+      leadsBack(parsed.ref);
     }), { numRuns: 3000 });
   });
   test("only servers on the public internet are ever asked", () => {

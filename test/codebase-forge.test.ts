@@ -63,7 +63,7 @@ describe("the table of forges", () => {
   test("opens a stored repository again at the commit it was stored at", async () => {
     expect(targetOf(gitHub)).toEqual({ forge: "github", owner: "Sindresorhus", repo: "is-odd.js", ref: SHA, subpath: "" });
     expect(targetOf(tangled, { ref: null })).toEqual({ forge: "tangled", owner: "bomb.sh", repo: "args", id: DID, ref: null, subpath: "" });
-    expect(targetOf(radicle, { host: "seed.example.net" })).toEqual({ forge: "radicle", owner: null, repo: RID, id: RID, host: "seed.example.net", ref: SHA, subpath: "" });
+    expect(targetOf({ ...radicle, host: "seed.example.net" })).toEqual({ forge: "radicle", owner: null, repo: RID, id: RID, host: "seed.example.net", ref: SHA, subpath: "" });
     const files = await Promise.all([[tangled, "tangled-args", "LICENSE"], [{ ...radicle, sha: "513d03ec351ef2d028c7a99b66bdd34409b030ce" }, "radicle-rad-ci", "LICENSE-MIT"]].map(([repo, recording, path]) =>
       createRepoSource(targetOf(repo as RepoIdentity)!, { fetch: replay(recorded(recording as string)).fetch }).readText(path as string)));
     expect(files.every((text) => text.includes("Permission is hereby granted"))).toBe(true);

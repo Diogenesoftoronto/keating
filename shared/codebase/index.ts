@@ -35,11 +35,11 @@ export { layoutPlate, PLATE_SPACE, trackBetween, type PlacedBox, type PlacedLine
 export { classifyPath, languageOfPath, type PathClass } from "./classify.js";
 export {
   changeName, createRepoSource, FORGES, forgeLink, isForge, targetOf,
-  type Forge, type RepoSourceOptions, type RepoTarget,
+  type Forge, type LocatedRepo, type RepoSourceOptions, type RepoTarget,
 } from "./forge.js";
 export { isGalleryCatalogue, type GalleryCatalogue, type GalleryEntry, type GalleryPick } from "./gallery.js";
 export { createGitHubSource, type FetchLike, type FetchResponse, type GitHubSourceOptions, type GitHubTarget } from "./github.js";
-export { gitHubUrl, parseRepoRef, type ParsedRepoRef, type RepoPlace, type RepoRef, type RepoRefRejection } from "./ref.js";
+export { gitHubUrl, isCommitName, parseRepoRef, repoAddress, type ParsedRepoRef, type RepoPlace, type RepoRef, type RepoRefRejection } from "./ref.js";
 export { DEFAULT_LIMITS } from "./select.js";
 export {
   createMemorySource, isSafeRepoPath, RepoSourceError,
