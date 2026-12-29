@@ -417,6 +417,8 @@
   border-radius: 0.2404rem;
   background: var(--card);
 }
+.lp-keeps .lp-vig { display: flex; flex-direction: column; }
+.lp-keeps .lp-vig > :is(.k-button, .lp-recall) { margin-top: auto; }
 .lp-vig h4 {
   font-size: .625rem;
   font-weight: 600;
@@ -475,6 +477,8 @@
   line-height: 1.5;
   color: var(--ink-soft);
 }
+/* No line of these ends on a word by itself. */
+.lp :is(.lead, .lp-cards > li > p, .lp-tiles p, .lp-clips p, .lp-paper-questions span) { text-wrap: pretty; }
 /* Cards in a row, each a picture with its name and a line. `LandingCards` draws them. */
 .lp-cards { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 1.1rem; margin-top: 1.4rem; }
 .lp-cards > li { display: grid; grid-row: span 4; grid-template-rows: subgrid; row-gap: 0; min-width: 0; }
@@ -593,7 +597,10 @@
   .lp-chart .lp-val { font-size: .6rem; }
   .lp-close h2 { font-size: 1.85rem; }
   .lp-tiles { grid-template-columns: minmax(0,1fr); }
+  .lp-tiles > div { display: grid; grid-template-columns: auto minmax(0, 1fr); column-gap: .6rem; padding: .72rem .77rem; }
   .lp-tiles > div + div { border-left: 0; border-top: 1px solid var(--line); }
+  .lp-tiles b { margin: 0 0 .15rem; }
+  .lp-tiles p { grid-column: 2; }
   .lp-chat .lp-th,.lp-chat .lp-dock { padding-inline: .65rem; }
   .lp .lp-intro { grid-template-columns: minmax(0, 1fr); }
   .lp-half { padding-block: 1.1rem; }

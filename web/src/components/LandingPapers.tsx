@@ -43,7 +43,7 @@ export function LandingPapers() {
           <div><dt>What the code rests on</dt><dd>That paper, named in <a href={appHref(`${paperWithCode.codeAddress}/blob/${paperWithCode.commit}/${paperWithCode.named.path}#L${paperWithCode.named.line}`)}><code>{paperWithCode.named.path}:{paperWithCode.named.line}</code></a></dd></div>
         </dl>
         <h3>Then open its code.</h3>
-        <p>Keating links a paper to its code, and a codebase to the papers and standards that its files name.</p>
+        <p>Keating links a paper to its code. In a codebase it finds the papers that the files name, and opens those too.</p>
       </li>
     </LandingCards>
     {listed > 0 && <div className="lp-paper-questions">
