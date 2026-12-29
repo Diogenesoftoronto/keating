@@ -19,3 +19,11 @@ gpui.workspace = true
 
 [dev-dependencies]
 gpui = { workspace = true, features = ["driver"] }
+
+[[example]]
+name = "trial"
+required-features = ["driver"]
+
+[[test]]
+name = "pictures"
+harness = false
