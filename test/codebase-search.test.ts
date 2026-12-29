@@ -25,7 +25,7 @@ function check(index: CodebaseIndex, results: readonly SearchResult[], files?: F
     if (at) expect(result.score).toBeLessThanOrEqual(results[at - 1]!.score);
     expect(result.preview).not.toMatch(/[\n\r]|undefined|\[object/);
     expect(result.preview.length).toBeLessThanOrEqual(400);
-    const key = JSON.stringify([result.path, result.startLine, result.endLine, result.symbol, result.preview]);
+    const key = JSON.stringify([result.path, result.startLine, result.endLine, result.symbol]);
     expect(seen.has(key)).toBe(false);
     seen.add(key);
   });
@@ -148,6 +148,13 @@ describe("any repository and any question", () => {
       expect(JSON.stringify(built.index)).toBe(before);
     }), { numRuns: 60 });
   }, 60_000);
+
+  test("names a place once when the file's name and its text both answer", async () => {
+    const built = await build({ "alpha.md": `{ "name": "alpha", "main": "./alpha.js", "bin": "alpha.ts" }`, "alpha.ts": "" });
+    const results = searchCodebase(built.index, "alpha", { files: built.files });
+    check(built.index, results, built.files);
+    expect(results.map(where)).toEqual(["alpha.ts", "alpha.md"]);
+  });
 
   test("finds every declaration by its own name", async () => {
     await fc.assert(fc.asyncProperty(randomRepository, async (files) => {

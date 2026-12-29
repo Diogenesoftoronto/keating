@@ -971,6 +971,13 @@ async function runSelectedCommand(rawArgs: string[]): Promise<void> {
       await explainCommand(cwd, args);
       return;
     }
+    case "codebase": {
+      const [subcommand, ...rest] = args;
+      if (subcommand !== "why") throw commandUsage("codebase", "keating codebase why src/index.ts:20-40");
+      const { codebaseWhyCommand } = await import("../core/codebase-why.js");
+      await codebaseWhyCommand(cwd, rest);
+      return;
+    }
     case "verify": {
       const topic = args.join(" ").trim();
       if (!topic) throw commandUsage("verify", "keating verify derivative");
