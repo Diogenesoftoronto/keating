@@ -110,18 +110,20 @@ describe("showSessions", () => {
 describe("showShareSession", () => {
   test("declining the confirmation publishes nothing", async () => {
     harness = await createFlowHarness();
-    harness.script(choose("No"));
+    harness.script(choose("Keep it here"));
     await showShareSession(harness.ctx);
     expect(harness.dialogs[0]!.title).toBe("Publish a read-only session?");
-    // It says where the words would go before anyone agrees.
+    // It says where the words would go before anyone agrees, and Enter pressed twice agrees to nothing.
     const [asked] = harness.dialogs;
-    expect(asked!.kind === "select" && asked!.presentation.message).toContain(`goes to ${new URL(shareOrigin()).host}`);
+    if (asked!.kind !== "select") throw new Error("expected a list");
+    expect(asked!.presentation.message).toContain(`goes to ${new URL(shareOrigin()).host}`);
+    expect(asked!.options).toEqual(["Keep it here", "Publish it"]);
     expect(harness.calls.client.map(([name]) => name)).not.toContain("getMessages");
   });
 
   test("a failed publish is reported and leaves the composer untouched", async () => {
     harness = await createFlowHarness({ client: { getMessages: async () => { throw new Error("offline"); } } });
-    harness.script(choose("Yes"));
+    harness.script(choose("Publish it"));
     await showShareSession(harness.ctx);
     expect(harness.entryTitles()).toContain("Session was not shared");
     expect(harness.composer.value).toBe("");
