@@ -1,7 +1,7 @@
 /** Why a change was made, put together from whatever was read about it. Everything here is made up. */
 import { describe, expect, test } from "bun:test";
-import type { AskedSession, HistoryCommit, HistoryDiscussion, RepoChange } from "../shared/codebase/index.js";
-import { asShown, authorsWords, isSilent, isTold, saysMore, shortNumber, tellOnce, whatWasSaid, whyChange, whyReview } from "../shared/codebase/index.js";
+import type { AskedSession, Discussion, HistoryCommit, HistoryDiscussion, RepoChange } from "../shared/codebase/index.js";
+import { asShown, authorsWords, isSilent, isTold, saysMore, shortNumber, silenceOf, tellOnce, whatWasSaid, whyChange, whyReview } from "../shared/codebase/index.js";
 
 const id = (letter: string) => letter.repeat(40);
 const commit = (letter: string, message: string, more: Partial<HistoryCommit> = {}): HistoryCommit =>
@@ -173,6 +173,31 @@ describe("a change that is open for review", () => {
   test("the last commit of a pull request is heard when nothing else says why", () => {
     const why = whyReview({ ...change, body: null });
     expect(why.reasons[0]!.quotes[0]).toEqual({ text: "The shop could not tell a slow order from a lost one, because both looked the same.", source: `commit:${id("a")}` });
+  });
+
+  test("a commit of a pull request without words speaks for it, also when no reason is found in what it says", () => {
+    const quiet = { ...change, title: "Try jobs again", body: null, commits: [commit("b", "Try jobs again"), commit("a", "Count the tries\n\nThree tries, then the job is put aside.")] };
+    const why = whyReview(quiet);
+    expect([isTold(why), isSilent(why), why.isBare]).toEqual([false, false, false]);
+    expect(whatWasSaid(why)).toMatchObject([{ label: "The commit message says", quotes: [{ text: "Three tries, then the job is put aside." }], source: { id: `commit:${id("a")}` } }]);
+    // The pull request speaks for itself when it has words.
+    expect(whatWasSaid(whyReview({ ...quiet, body: "It works like the mail queue does." })).map(({ label }) => label)).toEqual(["The pull request says"]);
+  });
+
+  test("that nobody wrote down why is said only when nothing is left that could tell", () => {
+    const [one, many] = [{ ...change, kind: "commit" as const, number: null, title: "Wip", body: null, files: [], commits: [commit("a", "Wip")] }, { ...change, title: "Wip", body: null, files: [], commits: [commit("b", "Wip"), commit("a", "More")] }];
+    const nothing = { pull: null, issues: [] };
+    const [pull, issue] = [{ ...PULL, body: "" }, { ...ISSUE, body: "" }];
+    const say = (under: RepoChange, discussion?: Discussion, proposal?: string) => silenceOf(whyReview(under, { discussion }), { under, discussion, proposal });
+    expect(say(one)).toBe("The commit says no more than that.");
+    expect(say(one, nothing)).toBe("Nobody wrote down why this was done.");
+    expect(say(one, { pull, issues: [] })).toBe("The commit says no more than that, and the pull request was opened with only a title.");
+    expect(say(one, { pull: null, issues: [issue] })).toBe("The commit says no more than that, and the issue was opened with only a title.");
+    // Its comments may say why, so nobody can be said to have kept silent.
+    expect(say(many, nothing)).toBe("The pull request says no more than that, and neither does any of its commits.");
+    expect(say({ ...many, commits: undefined }, nothing, "patch")).toBe("The patch says no more than that.");
+    expect(silenceOf(whyChange(commit("a", "Wip\n\n| a | b |")))).toBe("Keating found no reason in what was written.");
+    expect(silenceOf(whyChange(commit("a", "Wip"), { discussion: nothing }), { discussion: nothing })).toBe("The commit says no more than that.");
   });
 
   test("a commit speaks for itself, with the name its host gave it when there is one", () => {

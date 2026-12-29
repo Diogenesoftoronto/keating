@@ -37,7 +37,8 @@ The words are quoted and never put differently. "…" marks where a sentence was
 Often there is no reason to show, and Keating says which kind of silence it is:
 
 - **"Keating found no reason in what was written."** There were words, but none that Keating recognises as a reason. Where they can be quoted, it shows how they begin and leaves the judgement to the learner.
-- **"The commit says no more than that."** There is only a title.
+- **"The commit says no more than that."** There is only a title. When the pull request has only a title too, Keating says so and links to it, because its comments may say more.
+- **"Nobody wrote down why this was done."** A review says this only of a commit with nothing but a title, once Keating has looked and found no pull request or issue that is linked to it.
 - **"Keating's guess".** Nobody said why, but the change itself suggests it: it undoes an earlier one, for example. A guess never stands in for somebody's words, and it is left out where there is a request.
 
 ## What was asked for

@@ -44,8 +44,9 @@ export interface WhyChange extends Reasoning {
   asked: CutQuote[];
   /**
    * How the pull request, the commit and the issues begin, one quote from each.
-   * They are told where no reason was found: a reason can be put in more ways
-   * than anyone can list, and whoever reads the words will see it.
+   * A pull request without words of its own is spoken for by its first commit
+   * that has some. They are told where no reason was found: a reason can be put
+   * in more ways than anyone can list, and whoever reads the words will see it.
    */
   openings: CutQuote[];
   /** Nobody wrote more than a title, in anything that was read. */
@@ -137,12 +138,15 @@ export function whyChange(commit: HistoryCommit, { sessions = [], discussion, co
   const { title, isRoutine } = readMessage(commit.message);
   const { pull = null, issues = [] } = discussion ?? {};
   const reasoning = reasonsBehind({ commit, commits, pull, issues }, sources);
-  const texts = [
-    ...(pull ? [{ text: pull.body, source: () => sources.discussion(pull) }] : []),
-    { text: wordsOf(commit), source: () => sources.commit(commit) },
-    ...issues.map((issue) => ({ text: issue.body, source: () => sources.discussion(issue) })),
+  const opening = (text: string, source: () => string, heading = title): StoryQuote[] => { const words = openingOf(text, heading); return words ? [{ text: words, source: source() }] : []; };
+  const proposed = pull ? opening(pull.body, () => sources.discussion(pull)) : [];
+  // Where a pull request says nothing itself, the first of its commits that does speaks for it.
+  const speaker = proposed.length ? undefined : commits.find((one) => openingOf(wordsOf(one), readMessage(one.message).title));
+  const openings = [
+    ...proposed, ...opening(wordsOf(commit), () => sources.commit(commit)), ...(speaker ? opening(wordsOf(speaker), () => sources.commit(speaker), readMessage(speaker.message).title) : []),
+    ...issues.flatMap((issue) => opening(issue.body, () => sources.discussion(issue))),
   ];
-  const openings = texts.flatMap(({ text, source }): StoryQuote[] => { const words = openingOf(text, title); return words ? [{ text: words, source: source() }] : []; });
+  const texts = [pull?.body ?? "", ...[commit, ...commits].map(wordsOf), ...issues.map(({ body }) => body)];
   const wholes = new Map([
     ...own.map((session) => [sources.session(session), session.prompts.join("\n\n")] as const),
     ...[commit, ...commits].map((one) => [sources.commit(one), one.message] as const),
@@ -152,7 +156,7 @@ export function whyChange(commit: HistoryCommit, { sessions = [], discussion, co
   const reasons = reasoning.reasons.map((reason) => ({ ...reason, quotes: reason.quotes.map(mark) }));
   return {
     commit, title: title || commit.sha.slice(0, 7), by: commit.author || pull?.author || null, ...(path ? { path } : {}), problem: reasoning.problem && mark(reasoning.problem), turnedDown: reasoning.turnedDown.map(mark),
-    asked: asked.map(mark), openings: openings.map(mark), isBare: !texts.some(({ text }) => saysMore(authorsWords(text))), also: [], isRoutine,
+    asked: asked.map(mark), openings: openings.map(mark), isBare: !texts.some((text) => saysMore(authorsWords(text))), also: [], isRoutine,
     // Whoever asked has said it better than any guess could.
     reasons: asked.length ? reasons.filter(({ basis }) => basis !== "inferred") : reasons,
     sources: sources.pick(new Set([...asked, ...openings].map(({ source }) => source).concat(reasoning.sources.map(({ id }) => id))))
@@ -221,6 +225,20 @@ export function tellApart(changes: readonly WhyChange[]): ToldChange[] {
 /** Nobody wrote anything about why that could be shown, not even something it could be read out of. */
 export function isSilent(change: WhyChange): boolean {
   return !isTold(change) && !whatWasSaid(change).length;
+}
+
+/**
+ * What to say of a change when there are no words to show. That nobody wrote
+ * down why is said only of a change under review (`under`) that nothing is
+ * linked to: what was not read may say it, and so may the comments on a pull
+ * request that was opened with only a title.
+ */
+export function silenceOf({ isBare }: Pick<WhyChange, "isBare">, { discussion, under, proposal = "pull request" }: { discussion?: Discussion; under?: RepoChange; proposal?: string } = {}): string {
+  if (!isBare) return "Keating found no reason in what was written.";
+  const isProposed = under?.kind === "pull";
+  const linked = discussion?.pull ? proposal : discussion?.issues.length ? "issue" : null;
+  if (under && !isProposed && discussion && !linked) return "Nobody wrote down why this was done.";
+  return `The ${isProposed ? proposal : "commit"} says no more than that${linked ? `, and the ${linked} was opened with only a title` : isProposed && under.commits?.length ? ", and neither does any of its commits" : ""}.`;
 }
 
 /** Words about a change from one source, ready to be shown. */
