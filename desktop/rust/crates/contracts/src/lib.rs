@@ -5,6 +5,8 @@
 //! recorded cases, in `desktop/contract/rules`.
 
 pub mod attachment_text;
+pub mod document;
+mod fields;
 pub mod json;
 pub mod learner_response;
 pub mod message;
@@ -12,6 +14,7 @@ pub mod model;
 pub mod number;
 pub mod openui;
 pub mod passage_quote;
+pub mod question;
 pub mod review_notice;
 pub mod session;
 pub mod session_list;

@@ -8,8 +8,15 @@
 //! ```
 //! ````
 
+mod compile;
+mod counting;
+mod language;
+mod reply;
 pub mod segments;
 pub mod shown;
 pub mod tags;
 
+pub use compile::{LocalClock, Settings, compile};
+pub use language::{Problem, ProblemKind};
+pub use reply::{ARRIVING, Activity, NOT_SHOWN, Part, Reply, State, from_json};
 pub use segments::{Block, Form, Header, Retention, Scope, Segment, prose, split};
