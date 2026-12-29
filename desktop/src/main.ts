@@ -14,6 +14,7 @@ import { DesktopCredentialService } from "./credential-service.js";
 import { CredentialVault } from "./credential-vault.js";
 import { DesktopOAuthLifecycle } from "./oauth-lifecycle.js";
 import { registerOAuthIpc } from "./oauth-ipc.js";
+import { choosePagePort } from "./page-port.js";
 import {
 	startPackagedNitro,
 	type NitroRuntime,
@@ -253,7 +254,7 @@ async function ensurePackagedNitro(): Promise<NitroRuntime> {
 			resourcesPath: process.resourcesPath,
 			userData: app.getPath("userData"),
 		});
-		return startPackagedNitro(paths);
+		return startPackagedNitro(paths, { findPort: () => choosePagePort(app.getPath("userData")) });
 	});
 }
 

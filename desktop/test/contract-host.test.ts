@@ -7,6 +7,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { bundleHost } from "../scripts/stage-host.mjs";
+import { assertBoundedSerializablePayload, STORED_VALUE_LIMITS } from "../src/security.js";
 
 // Beside dist/host, so that the host finds the installed native packages as it does in an app.
 const program = fileURLToPath(new URL(`../dist/host-test-${process.pid}/`, import.meta.url));
@@ -120,6 +121,17 @@ describe("the desktop host", () => {
       await second.request("store.clear", { storeName: "sessions" });
       expect(await second.request("store.keys", { storeName: "sessions" })).toEqual([]);
     } finally { second.signal("SIGKILL"); await second.exit; }
+  }, 20_000);
+
+  test("keeps the longest lesson that a page may save", async () => {
+    await open();
+    const lesson = { messages: Array.from({ length: 13 }, (_, index) => ({ role: "assistant", content: String(index % 10).repeat(1024 * 1024) })) };
+    const summary = { id: "s1", searchText: "x".repeat(1024 * 1024 - 1000) };
+    assertBoundedSerializablePayload({ mutations: [lesson, summary] }, STORED_VALUE_LIMITS);
+    await shell.request("store.batch", { mutations: [
+      { type: "put", store: "sessions", key: "s1", value: lesson }, { type: "put", store: "sessions-metadata", key: "s1", value: summary },
+    ] });
+    expect(Bun.deepEquals(await shell.request("store.get", { storeName: "sessions", key: "s1" }), lesson)).toBe(true);
   }, 20_000);
 
   test("answers a hundred requests that arrive in one piece", async () => {

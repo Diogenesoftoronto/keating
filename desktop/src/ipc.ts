@@ -24,6 +24,7 @@ import {
 	MAX_RPC_ID_LENGTH,
 	MAX_STORE_NAME_LENGTH,
 	sanitizeIpcError,
+	STORED_VALUE_LIMITS,
 } from "./security.js";
 import { PROVIDER_KEYS_STORE } from "./credential-service.js";
 
@@ -60,7 +61,7 @@ function parseRequest(value: unknown): ParsedRequest {
 	const id = assertBoundedName(request["id"], "RPC id", MAX_RPC_ID_LENGTH);
 	const method = assertKnownRpcMethod(request["method"]) as P2PRpcRequest["method"];
 	const params = assertPlainParams(request["params"]);
-	assertBoundedSerializablePayload({ id, method, params: params ?? null });
+	assertBoundedSerializablePayload({ id, method, params: params ?? null }, method === "set" || method === "batch" ? STORED_VALUE_LIMITS : undefined);
 	return { id, method, params };
 }
 
@@ -101,7 +102,6 @@ function requireStoreKeys(params: Record<string, unknown> | undefined): { storeN
 
 function requireValue(params: Record<string, unknown> | undefined): unknown {
 	if (!params || !("value" in params)) throw new IpcValidationError("RPC value is required.");
-	assertBoundedSerializablePayload(params["value"]);
 	return params["value"];
 }
 
@@ -119,7 +119,6 @@ function parseMutations(params: Record<string, unknown> | undefined): Mutation[]
 		if (candidate["type"] === "put") {
 			assertAllowedParams(candidate, ["type", "store", "key", "value"]);
 			if (!("value" in candidate)) throw new IpcValidationError(`RPC mutation ${index} needs a value.`);
-			assertBoundedSerializablePayload(candidate["value"]);
 			return {
 				type: "put" as const,
 				store: (() => {

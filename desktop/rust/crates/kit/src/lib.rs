@@ -1,3 +1,46 @@
 //! Keating's look and its controls, drawn natively.
 
+pub mod assets;
+pub mod button;
+pub mod choice;
+pub mod dress;
+pub mod field;
+pub mod fonts;
+pub mod glyph;
+pub mod look;
+pub mod menu;
+pub mod pattern;
+pub mod prose;
+pub mod sheet;
+#[cfg(feature = "driver")]
+pub mod studio;
+pub mod surface;
+pub mod tip;
+mod toolkit;
+pub mod waiting;
+pub mod words;
+
+pub use assets::Assets;
+pub use button::{button, icon_button};
+pub use choice::{checkbox, chip, choice, segmented, switch, tabs};
+pub use dress::{Dress, page};
+pub use field::{search_field, text_area, text_field};
+pub use glyph::{Glyph, icon};
 pub use gpui;
+pub use look::{ActiveLook, Choices, Colours, Look, Scheme, TextScale, rem};
+pub use menu::{Entry, item, menu};
+pub use prose::{prose, prose_state, still_prose};
+pub use sheet::{confirm, sheet};
+pub use surface::{Status, app_bar, avatar, card, facts, key, meter, note, status_dot, sub_bar, warning};
+pub use toolkit::set_look;
+pub use waiting::{empty, loading, loading_block};
+pub use words::{eyebrow, heading, headline, hint, question, words};
+
+use gpui::App;
+
+/// Prepares the toolkit, the typefaces and the look. Call it once, before the first window.
+pub fn init(choices: Choices, cx: &mut App) {
+    gpui::init(cx);
+    cx.text_system().add_fonts(fonts::all()).expect("the app's own typefaces can be read");
+    set_look(choices, cx);
+}
