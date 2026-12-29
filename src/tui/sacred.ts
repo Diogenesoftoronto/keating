@@ -63,6 +63,8 @@ const ASCII_REPLACEMENTS: ReadonlyArray<readonly [RegExp, string]> = [
   [/[╭╮╰╯┌┐└┘├┤┬┴┼╦]/g, "+"],
   [/[▶▸›]/g, ">"],
   [/[▼▾]/g, "v"],
+  [/[▲▴]/g, "^"],
+  [/◐/g, "~"],
   [/[◆●•▣]/g, "*"],
   [/·/g, "-"],
   [/[◇○]/g, "o"],

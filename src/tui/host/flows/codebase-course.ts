@@ -21,7 +21,7 @@ import type { EvidenceKind } from "../../../../shared/evidence.js";
 import { roundCelebration } from "../../celebration.js";
 import type { LineMark, PageBlock } from "../../codebase/blocks.js";
 import { isKept, keepCards, keptCards } from "../../codebase/cards.js";
-import { accountBlocks, apart, codeBlock, coursePage, GAP, lessonEndPage, lessonIntro, linesAt, listed, placeWords, plural, quoteWords, stepHead, trail, unitPage, type ShownLines, type StudyPage, type StudyRow } from "../../codebase/pages.js";
+import { accountBlocks, apart, codeBlock, coursePage, GAP, lessonEndPage, lessonIntro, linesAt, listed, placeWords, plural, quoteWords, sentence, stepHead, trail, unitPage, type ShownLines, type StudyPage, type StudyRow } from "../../codebase/pages.js";
 import { askQuestion, type QuestionSurface } from "../../question-walk.js";
 import type { SacredMenuRow } from "../../sacred-menu.js";
 import { countToday } from "../state.js";
@@ -30,7 +30,6 @@ import type { StudiedCodebase } from "./codebase-study.js";
 
 const words = (text: string, more: Partial<Omit<PageBlock & { kind: "words" }, "kind" | "text">> = {}): PageBlock => ({ kind: "words", text, ...more });
 const quiet = (text: string): PageBlock => words(text, { ink: "muted" });
-const sentence = (text: string) => (/[.!?…]$/.test(text) ? text : `${text}.`);
 
 const studiedIn = (session: StudySession): StudiedCodebase => session.studied!;
 
@@ -210,7 +209,7 @@ function solution(studied: StudiedCodebase, activity: CheckedActivity, said?: An
       const key = mutation ? [] : question.kind === "ordering" ? [right(correctAnswers.join(" → "))] : correctMatches ? items.map((item, at) => {
         const picked = said?.kind === "question" && said.response.type === "rows" ? said.response.rows.find((row) => row.item === item)?.optionId : undefined;
         const isRight = picked === undefined || picked === correctMatches[at];
-        return words(`${label(correctMatches[at]!)}  ${item}${isRight ? "" : ` You said ${label(picked!)}.`}`, isRight ? { mark: "✓", markInk: "success" } : { mark: "✗", markInk: "danger" });
+        return words(`${label(correctMatches[at]!)} · ${item}${isRight ? "" : ` You said ${label(picked!)}.`}`, isRight ? { mark: "✓", markInk: "success" } : { mark: "✗", markInk: "danger" });
       })
         : choices.filter(({ id }) => id === correctAnswer || correctAnswers.includes(id)).map((choice) => right(choice.label));
       const shown = proof(studied, citations);
@@ -224,12 +223,12 @@ function solution(studied: StudiedCodebase, activity: CheckedActivity, said?: An
     case "wire": {
       const label = (id: string) => activity.nodes.find((node) => node.id === id)?.label ?? id;
       const shown = proof(studied, activity.missing.map(({ citation }) => citation));
-      return { lines: shown.lines, blocks: apart(activity.missing.map(({ from, to, citation }) => right(`\`${label(from)}\` → \`${label(to)}\`  ${placeWords(citation)}`)), shown.blocks) };
+      return { lines: shown.lines, blocks: apart(activity.missing.map(({ from, to, citation }) => right(`\`${label(from)}\` → \`${label(to)}\` · ${placeWords(citation)}`)), shown.blocks) };
     }
     case "impact": {
       const users = activity.candidates.flatMap(({ path, use }) => (use ? [{ path, use }] : []));
       const shown = proof(studied, [activity.citation, ...users.map(({ use }) => use)], 2);
-      return { lines: shown.lines, blocks: apart([...users.map(({ path, use }) => right(`\`${path}\`  line ${use.startLine}`)), words(activity.explanation)], shown.blocks) };
+      return { lines: shown.lines, blocks: apart([...users.map(({ path, use }) => right(`\`${path}\`, line ${use.startLine}`)), words(activity.explanation)], shown.blocks) };
     }
   }
 }
@@ -538,7 +537,7 @@ async function explainStep(session: StudySession, step: StepOf<ExplainActivity>)
   let said = "";
   while (true) {
     const answer = await session.show(() => ({
-      ...pageOf(step), question: prompt, blocks: apart([...headOf(session, step), ...beforeWords(studied, id, session.now())], [words(prompt, { bold: true }), quiet("Say it as you would to a colleague. Names are enough, exact wording is not needed.")], said ? [{ kind: "quote", text: said, from: "you, so far" }] : []),
+      ...pageOf(step), ...(said ? { id: `step:${id}:said` } : {}), question: prompt, blocks: apart([...headOf(session, step), ...beforeWords(studied, id, session.now())], [words(prompt, { bold: true }), quiet("Say it as you would to a colleague. Names are enough, exact wording is not needed.")], said ? [{ kind: "quote", text: said, from: "you, so far" }] : []),
       rows: [{ id: "write", label: said ? "Go on writing" : "Write it" }, ...(said ? [{ id: "compare", label: "Compare it with the code" }] : []), { id: "unknown", label: "I can't say it yet", ink: "muted" }],
       ...(said ? { selected: "compare" } : {}),
     }));
@@ -558,7 +557,7 @@ async function explainStep(session: StudySession, step: StepOf<ExplainActivity>)
     const answer = await session.show(() => ({
       ...pageOf(step), id: `step:${id}:points`, explains: true, lines: shown.lines,
       blocks: apart(stepHead(step.lesson, activity, studied.record), said ? [{ kind: "quote", text: said, from: "you" }] : [],
-        [words(said ? "What a full answer says. Mark what yours said too." : "What a full answer says.", { bold: true }), ...points.flatMap(({ text, citation, quote }) => [words(`${text}${citation ? `  ${placeWords(citation)}` : ""}`, { mark: "·", markInk: "border" }), ...(quote ? [{ kind: "quote", text: quote.text, from: quoteWords(quote) } as const] : [])])], shown.blocks),
+        [words(said ? "What a full answer says. Mark what yours said too." : "What a full answer says.", { bold: true }), ...points.flatMap(({ text, citation, quote }) => [words(`${text}${citation ? ` · ${placeWords(citation)}` : ""}`, { mark: "·", markInk: "border" }), ...(quote ? [{ kind: "quote", text: quote.text, from: quoteWords(quote) } as const] : [])])], shown.blocks),
       rows: [...(said ? points.map(({ text }, at): StudyRow => ({ id: String(at), lead: `${at + 1}  `, label: withoutCodeSpans(text), current: covered.has(at) })) : []), { id: NEXT, label: onwardLabel(step), ink: "accent", ...(said ? { hint: `${covered.size} of ${points.length} said` } : {}) }],
     }));
     if (answer.kind === "back") return { go: "back" };
@@ -594,7 +593,7 @@ async function cardsStep(session: StudySession, step: StepOf<CardsActivity>): Pr
   const isHeld = isKept(await keptCards(cwd, repo).catch(() => new Set<string>()), cards);
   const answer = await session.show(() => ({
     ...pageOf(step), id: `step:${id}:keep`,
-    blocks: apart(stepHead(step.lesson, activity, studied.record), [words(isHeld ? "These are kept with your cards and come back when they are due." : "Keep these names, and Review brings them back when you are about to forget them.")], cards.map((card) => words(`${card.front}  ${withoutCodeSpans(card.back)}`, { mark: "·", markInk: "border" }))),
+    blocks: apart(stepHead(step.lesson, activity, studied.record), [words(isHeld ? "These are kept with your cards and come back when they are due." : "Keep these names, and Review brings them back when you are about to forget them.")], cards.map((card) => words(`${card.front} · ${withoutCodeSpans(card.back)}`, { mark: "·", markInk: "border" }))),
     rows: isHeld ? [{ id: NEXT, label: onwardLabel(step) }] : [{ id: "keep", label: "Keep them for review", hint: plural(cards.length, "card") }, { id: NEXT, label: "Go on without them" }],
   }));
   if (answer.kind === "back") return { go: "back" };

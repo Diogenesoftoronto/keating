@@ -191,11 +191,12 @@ export function createHostView(deps: HostViewDeps): HostView {
       ...(promptRecovery.draft === null ? [] : ["^R retry"]),
       ...(state.activeUiDocument && actions > 0 ? [`^U ${actions} action${actions === 1 ? "" : "s"}`] : []),
       ...(homeHasKeys() ? ["↑/↓ choose", "↵ open"] : []),
+      ...(state.study && input.value === "" ? ["^G codebase"] : []),
       // A colon only calls a command while there is nothing in front of it.
       ...(input.value === "" ? [":p commands", ":m model", ":s sessions", ...(atHome() ? [] : [":n new"])] : ["↵ ask", "^J new line", "@ attach a file", "^P commands"]),
       "^B panel",
       ...(atHome() ? [] : ["PgUp earlier"]),
-      ...(state.study ? ["^G codebase"] : []),
+
     ].join(" · "));
   };
   const renderActivity = () => {

@@ -17,7 +17,7 @@ import type { ChromeSpan } from "../chrome.js";
 import type { SacredMenuRow } from "../sacred-menu.js";
 import { relativeAge } from "../session-browser.js";
 import type { LineMark, PageBlock } from "./blocks.js";
-import { compact, drawParts, partName, tiesTo } from "./parts.js";
+import { compact, drawParts, listParts, partName, TIE_MARKS, tiesTo } from "./parts.js";
 
 export interface StudyRow extends SacredMenuRow {
   /** What choosing it means to whoever put it there. */
@@ -58,6 +58,8 @@ export const listed = (all: readonly string[]) => (all.length < 2 ? all.join("")
 const words = (text: string, more: Omit<PageBlock & { kind: "words" }, "kind" | "text"> = {}): PageBlock => ({ kind: "words", text, ...more });
 const quiet = (text: string): PageBlock => words(text, { ink: "muted" });
 export const GAP: PageBlock = { kind: "gap" };
+/** With a full stop at its end, unless it has one. */
+export const sentence = (text: string) => (/[.!?…]$/.test(text) ? text : `${text}.`);
 const heading = (text: string, note?: string): PageBlock => ({ kind: "heading", text, ...(note ? { note } : {}) });
 /** Parts of a page with a blank row between them; what is empty is left out. */
 export const apart = (...parts: ReadonlyArray<readonly PageBlock[]>): PageBlock[] => parts.filter((part) => part.length > 0).flatMap((part, at) => (at ? [GAP, ...part] : part));
@@ -180,7 +182,7 @@ export function languagesOf({ stats }: Pick<CodebaseIndex, "stats">): string {
 }
 
 function factsLine({ repo, stats, license }: CodebaseIndex): string {
-  const state = repo.dirty ? "with changes not committed yet" : repo.committedAt ? `commit ${shortId(repo.sha)} of ${dayOf(repo.committedAt)}` : repo.kind === "local" ? "as it is now" : `commit ${shortId(repo.sha)}`;
+  const state = repo.dirty ? "with changes not committed yet" : repo.committedAt ? `commit ${shortId(repo.sha)}, ${new Date(repo.committedAt).toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric", timeZone: "UTC" })}` : repo.kind === "local" ? "as it is now" : `commit ${shortId(repo.sha)}`;
   return [plural(stats.analysedFiles, "file"), `${compact(stats.lines)} lines`, languagesOf({ stats }), license?.spdx ?? "", state].filter(Boolean).join(" · ");
 }
 
@@ -232,8 +234,8 @@ export function overviewPage(facts: OverviewFacts): StudyPage {
     id: "overview", title: "",
     blocks: apart(
       [...(index.readme?.summary ? [words(index.readme.summary)] : []), quiet(factsLine(index))],
-      [heading("What it is made of", plate.rows.length > 1 ? "each part uses those below it" : ""), { kind: "drawing", draw: drawParts(plate, null, facts.rows < 30) }, ...(caption ? [words(caption)] : []), ...(beside.length ? [quiet(`Beside them: ${listed(beside)}.`)] : [])],
-      index.entryPoints.length ? [heading("Where it starts"), ...index.entryPoints.slice(0, 3).map(({ file, line, reason }) => words(`\`${index.files[file]!.path}${line ? `:${line}` : ""}\`  ${reason}.`))] : [],
+      [heading("What it is made of", plate.rows.length > 1 ? "each part uses those below it" : ""), { kind: "drawing", draw: facts.rows < 26 ? listParts(plate) : drawParts(plate, null, facts.rows < 30) }, ...(facts.rows < 26 ? [] : [GAP]), ...(caption ? [words(caption)] : []), ...(beside.length ? [quiet(`Beside them: ${listed(beside)}.`)] : [])],
+      index.entryPoints.length ? [heading("Where it starts"), ...index.entryPoints.slice(0, 3).map(({ file, line, reason }) => words(`\`${index.files[file]!.path}${line ? `:${line}` : ""}\` · ${sentence(reason)}`))] : [],
       story ? [
         heading("Who makes it, and why"),
         ...(story.purpose[0] ? [quoteFrom(story, story.purpose[0])] : []),
@@ -281,11 +283,11 @@ export function partsPage(atlas: Atlas, id: string, picked: string | null, rows:
         ...(uses.length ? [words(`Uses ${listed(uses)}.`, { mark: "▼", markInk: "info" })] : []),
         ...(users.length ? [words(`Used by ${listed(users)}.`, { mark: "▲", markInk: "info" })] : []),
         ...(proof ? [quiet(`For example ${proof.from}:${proof.line}${proof.names.length ? ` takes ${listed(proof.names.slice(0, 3).map((name) => `\`${name}\``))} from ${proof.to}` : ` uses ${proof.to}`}.`)] : []),
-        ...(one.kind === "file" ? [] : keyFiles(index, one).map((file) => quiet(`\`${file.path}\`${file.summary ? `  ${file.summary}` : ""}`))),
+        ...(one.kind === "file" ? [] : keyFiles(index, one).map((file) => quiet(`\`${file.path}\`${file.summary ? ` · ${file.summary}` : ""}`))),
       ] : [quiet("There is no code here to draw.")],
       [{ kind: "drawing", draw: drawParts(plate, one?.id ?? null, rows < 30) }],
     ),
-    rows: boxes.map((node) => ({ id: node.id, label: partName(node), hint: node.kind === "file" ? "file" : plural(node.files.length, "file"), ...(node.role === "around" ? { group: "Beside" } : { group: "Code" }) })),
+    rows: boxes.map((node) => ({ id: node.id, lead: `${TIE_MARKS[tie(node.id) ?? "picked"]} `, label: partName(node), hint: node.kind === "file" ? "file" : plural(node.files.length, "file"), ...(node.role === "around" ? { group: "Beside" } : { group: "Code" }) })),
   };
 }
 

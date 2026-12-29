@@ -46,6 +46,30 @@ function nameIn(name: string, room: number, glyphMode: TerminalGlyphMode): strin
 
 export const partName = ({ name }: Pick<AtlasNode, "name">) => name || "the top folder";
 
+/** The marks of `tiesTo`, for a list of the parts. */
+export const TIE_MARKS: Readonly<Record<Exclude<PartTie, null>, string>> = { picked: " ", uses: "▼", usedBy: "▲", both: "◆" };
+
+/** The same as `drawParts` with a row for each part, for a page that is too low for frames. */
+export function listParts(plate: AtlasPlate) {
+  return (width: number, glyphMode: TerminalGlyphMode): ChromeSpan[][] => {
+    const glyph = GLYPHS[glyphMode];
+    const boxes = plate.rows.flat();
+    const most = Math.max(1, ...boxes.map(({ lines }) => lines));
+    const names = Math.min(24, Math.max(0, ...boxes.map((node) => sacredTextWidth(partName(node)))));
+    const [bars, counts] = [10, 5];
+    const room = width - 2 - names - 2 - bars - 1 - counts - 2;
+    return plate.rows.flatMap((row, layer) => row.map((node, at): ChromeSpan[] => {
+      const name = nameIn(partName(node), names, glyphMode);
+      const bar = glyph.bar.repeat(Math.max(1, Math.round((node.lines / most) * bars)));
+      const said = node.purpose && room >= 12 ? sacredTruncateText(node.purpose.replaceAll("`", ""), room, glyphMode) : "";
+      return [
+        { text: `${layer > 0 && at === 0 ? glyph.down : " "} `, ink: "border" }, { text: name.padEnd(names + 2 + name.length - sacredTextWidth(name)), ink: "text", bold: true },
+        { text: bar.padEnd(bars + 1), ink: "accent" }, { text: compact(node.lines).padStart(counts), ink: "muted" }, { text: said ? `  ${said}` : "", ink: "muted" },
+      ];
+    }));
+  };
+}
+
 /** Draws one level of the map. `isDense` leaves out the rows between the layers. */
 export function drawParts(plate: AtlasPlate, picked: string | null = null, isDense = false) {
   return (width: number, glyphMode: TerminalGlyphMode): ChromeSpan[][] => {

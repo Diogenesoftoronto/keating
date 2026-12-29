@@ -122,6 +122,7 @@ export class CodebaseScreen {
   /** Takes everything down; what was being waited for never comes. */
   clear(): void {
     this.maker = this.shown = this.answer = null;
+    this.places.clear();
     this.text.content = "";
     this.menu.options = [];
   }
@@ -176,6 +177,14 @@ export class CodebaseScreen {
   }
 
   private overflows = false;
+  /** Where the learner was on pages they have left, for when they come back. */
+  private readonly places = new Map<string, { readonly marked: string | null; readonly top: number }>();
+
+  /** Notes the place on a page that is about to go. A question that is put again begins at its first answer. */
+  private keepPlace(): void {
+    const { shown } = this;
+    if (shown && shown.question === undefined) this.places.set(shown.id, { marked: this.menu.getSelectedIndex() > 0 ? this.markedId() : null, top: this.pane.scrollTop });
+  }
 
   private give(answer: StudyAnswer): void {
     const { answer: resolve } = this;
@@ -198,8 +207,11 @@ export class CodebaseScreen {
     if (columns <= 0) return page;
     const { glyphMode } = this.theme.profile.design;
     const same = before?.id === page.id;
-    const top = same ? this.pane.scrollTop : 0;
-    const marked = same ? this.markedId() : null;
+    if (!same) this.keepPlace();
+    const left = same ? undefined : this.places.get(page.id);
+    const top = same ? this.pane.scrollTop : left?.top ?? 0;
+    // Rows can come in above the first one, and whoever has not moved stands on the first.
+    const marked = same && this.menu.getSelectedIndex() > 0 ? this.markedId() : left?.marked ?? null;
     const isDense = room < AIRY;
     const { lines } = setBlocks(page.blocks, columns - PAGE_WORDS - PAGE_MARGIN, glyphMode);
 
@@ -231,7 +243,7 @@ export class CodebaseScreen {
     this.menu.height = Math.max(1, height);
     this.menu.dense = isDense;
     this.menu.options = page.rows.map((row) => menuOption(row, row));
-    const place = [marked, page.selected].map((id) => page.rows.findIndex((row) => row.id === id)).find((at) => at >= 0) ?? 0;
+    const place = (same ? [marked] : [page.selected, marked]).map((id) => page.rows.findIndex((row) => row.id === id)).find((at) => at >= 0) ?? 0;
     if (page.rows.length) this.menu.selectedIndex = place;
     this.laying = false;
     this.cut = rest.cut;
