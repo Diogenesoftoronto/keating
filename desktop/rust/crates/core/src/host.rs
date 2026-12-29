@@ -4,6 +4,7 @@
 
 use std::{
     collections::HashMap,
+    fmt,
     path::PathBuf,
     process::Stdio,
     sync::{
@@ -41,7 +42,31 @@ pub struct Settings {
 }
 
 /// JSON as the host wrote it. Nothing means `undefined`.
-pub type Answer = Result<Option<Box<RawValue>>>;
+pub type Answer = Result<Option<Box<RawValue>>, Refusal>;
+
+/// Why there is no answer.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Refusal {
+    /// The host ended first. It may have done what it was asked, or not.
+    Ended,
+    /// The host's own words. They can name a file, so they are not for the learner.
+    Said(String),
+}
+
+impl fmt::Display for Refusal {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Ended => formatter.write_str("The host has ended."),
+            Self::Said(words) => formatter.write_str(words),
+        }
+    }
+}
+
+impl From<Refusal> for Failure {
+    fn from(refusal: Refusal) -> Self {
+        Self::hidden(refusal)
+    }
+}
 
 /// One run of the host.
 pub struct Host {
@@ -149,12 +174,20 @@ impl Host {
     }
 
     pub async fn call(&self, method: &str, params: &str) -> Answer {
-        self.send(method, params).await.unwrap_or_else(|_| Err(Failure::hidden("The host has ended.")))
+        self.send(method, params).await.unwrap_or(Err(Refusal::Ended))
     }
 
-    pub async fn ended(&self) {
-        // An error means that the task which stays with the host is gone, and so is the host.
-        let _ = self.ended.clone().wait_for(|ended| *ended).await;
+    /// Waits for the end of the host, whoever brings it about.
+    pub fn ended(&self) -> impl Future<Output = ()> + Send + use<> {
+        let mut ended = self.ended.clone();
+        async move {
+            // An error means that the task which stays with the host is gone, and so is the host.
+            let _ = ended.wait_for(|ended| *ended).await;
+        }
+    }
+
+    pub fn has_ended(&self) -> bool {
+        *self.ended.borrow() || self.ended.has_changed().is_err()
     }
 
     /// Lets the host close the store, and ends it when that takes too long.
@@ -219,7 +252,7 @@ async fn stay(
             let _ = answer.send(if line.ok {
                 Ok(line.result.map(ToOwned::to_owned))
             } else {
-                Err(Failure::Hidden(problem()))
+                Err(Refusal::Said(problem()))
             });
         }
     }
@@ -229,7 +262,7 @@ async fn stay(
         let _ = child.wait().await;
     }
     tree.kill();
+    end.send_replace(true);
     // Everyone who still waits learns that there will be no answer.
     lock(&waiting).take();
-    end.send_replace(true);
 }

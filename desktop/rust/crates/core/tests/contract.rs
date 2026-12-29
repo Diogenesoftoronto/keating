@@ -2,10 +2,9 @@
 //! app passes too. A whole file of cases is one test, and every case that went
 //! wrong is named.
 
-mod support;
-
 use std::{collections::BTreeMap, path::Path};
 
+use keating_cases::{cases, expand, list, matches, plant, short, text};
 use keating_core::{
     environment::{self, Environment},
     failure::Result,
@@ -18,7 +17,6 @@ use keating_core::{
     vault::{Document, Vault, check_id, check_value},
 };
 use serde_json::{Value, json};
-use support::{cases, expand, list, matches, short, text};
 
 #[track_caller]
 fn expect_none(problems: impl IntoIterator<Item = String>) {
@@ -353,7 +351,7 @@ mod workspace {
         fn new(tree: &Value) -> Self {
             let folder = tempfile::tempdir().unwrap();
             let root = folder.path().join("workspace");
-            support::plant(&root, &folder.path().canonicalize().unwrap().join("outside"), tree.as_object().unwrap());
+            plant(&root, &folder.path().canonicalize().unwrap().join("outside"), tree.as_object().unwrap());
             Self { workspace: Workspace::open(&root, environment::own()).unwrap(), folder }
         }
 
