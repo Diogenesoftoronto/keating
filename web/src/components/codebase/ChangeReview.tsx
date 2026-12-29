@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import type { ChangeStep, ChangeStepKind, ChangeWalkthrough, CodebaseQuestion } from "../../../../shared/codebase/index.js";
 import { KeatingGlyph } from "../../design-system/glyphs";
 import { Button, Eyebrow } from "../../design-system/kit";
+import { placeNow } from "../../keating/codebase/moved";
 import { CodeSpans } from "../lesson/CodeSpans";
 import { CodeDiff } from "./code-text";
 import { CodeProse } from "./CodeProse";
@@ -31,9 +32,19 @@ export function ChangeCode({ step }: { step: ChangeStep }) {
 	const shown = step.after ?? step.before;
 	const cut = [step.before, step.after].some((citation, side) => citation && citation.endLine - citation.startLine + 1 > (step.excerpts[side ? "after" : "before"]?.split("\n").length ?? 0));
 	const slash = step.path.lastIndexOf("/") + 1;
+	const { after } = step;
+	/** The update led to an earlier commit than the one that is open, so its lines can be somewhere else by now, or gone. */
+	const isOlder = after !== null && after.sha !== desk.repo.sha;
+	const openFile = () => {
+		if (!after) return;
+		const { path, startLine } = after;
+		const code = step.excerpts.after ?? "";
+		if (isOlder) void placeNow(desk.texts, { path, startLine, endLine: startLine + code.split("\n").length - 1, code }).then(desk.open);
+		else desk.open({ path, startLine, endLine: after.endLine });
+	};
 	return <section className="cb-reader" aria-label={step.path}>
 		<header className="cb-file"><h2 title={step.path}><span><bdi>{step.path.slice(0, slash)}</bdi></span><b>{step.path.slice(slash)}</b></h2>
-			{step.after && desk.navigator.file(step.path) && <Button size="sm" glyph="doc" onClick={() => desk.open({ path: step.after!.path, startLine: step.after!.startLine, endLine: step.after!.endLine })}>Whole file</Button>}
+			{after && desk.navigator.file(step.path) && <Button size="sm" glyph="doc" onClick={openFile} title={isOlder ? "The code has moved on since this change. The same lines are marked if they are still in the file." : undefined}>{isOlder ? "The file as it is now" : "Whole file"}</Button>}
 			{shown && <OpenOnForge repo={{ ...desk.repo, sha: shown.sha }} at={shown} />}</header>
 		<div className="cb-stage cb-change-code">
 			{step.excerpts.before === undefined && step.excerpts.after === undefined ? <p className="cb-problem">There are no lines to show for this step.</p>
@@ -78,13 +89,15 @@ export function ChangeNote({ walkthrough, position, questions, open, finish, wat
 
 /** Parts of the learner's own knowledge a change made stale. */
 export function StillTrue({ walkthrough }: { walkthrough: ChangeWalkthrough }) {
-	const { progress, tour, openStop, practise } = useDesk();
+	const { progress, tour, questions, openStop, practise } = useDesk();
 	const stops = walkthrough.affected.stops.filter((id) => progress.stops[id]).map((id) => tour.stops.find((stop) => stop.id === id)).filter((stop) => stop !== undefined);
 	const answers = walkthrough.affected.questions.filter((id) => progress.questions[id]);
 	if (!stops.length && !answers.length) return null;
+	// The questions follow the code, so some of these can be gone.
+	const left = answers.filter((id) => questions.questions.some((question) => question.id === id));
 	return <section className="cb-stale"><h3>What you knew that this changed</h3>
-		<p>{[stops.length ? plural(stops.length, "stop you read has", "stops you read have") : "", answers.length ? plural(answers.length, "question you answered has", "questions you answered have") : ""].filter(Boolean).join(" and ")} new code behind {stops.length + answers.length === 1 ? "it" : "them"}.</p>
+		<p>{[stops.length ? plural(stops.length, "stop you read has", "stops you read have") : "", answers.length ? plural(answers.length, "question you answered has", "questions you answered have") : ""].filter(Boolean).join(" and ")} new code behind {stops.length + answers.length === 1 ? "it" : "them"}.{left.length < answers.length && ` ${left.length ? `${answers.length - left.length} of the questions` : answers.length === 1 ? "The question" : "The questions"} cannot be asked again, because practice has moved on with the code.`}</p>
 		{stops.length > 0 && <ul className="cb-links">{stops.map((stop) => <li key={stop.id}><button type="button" onClick={() => openStop(stop.id)}><span><CodeSpans text={stop.title} /></span></button></li>)}</ul>}
-		{answers.length > 0 && <Button size="sm" glyph="refresh" onClick={() => practise({ only: answers })}>Ask me those again</Button>}
+		{left.length > 0 && <Button size="sm" glyph="refresh" onClick={() => practise({ only: left })}>{left.length < answers.length ? "Ask me the others again" : "Ask me those again"}</Button>}
 	</section>;
 }

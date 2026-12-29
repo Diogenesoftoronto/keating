@@ -600,6 +600,7 @@ function StreamingTextPart({
   const literalAttachmentText = presentation === "literal-learner-text";
   const messageRole = literalAttachmentText ? "user" : presentation;
   const messageCreatedAt = useAuiState(({ message }) => message.createdAt);
+  const writtenAt = useMessageTimestamp();
 	const sessionId = useContext(OpenUISessionScopeContext);
   const developerMode = useContext(DeveloperChatDetails);
   const handledFailure = useAuiState(({ message }) => Boolean(message.metadata.custom?.keatingLlmFailure || (message.status?.type === "incomplete" && message.metadata.custom?.keatingRetryable)));
@@ -743,6 +744,7 @@ function StreamingTextPart({
 		documentScope={sessionId ? { sessionId, messageId } : messageId}
       isRunning={status?.type === "running"}
       learnerRequest={diagnosticPart === "ready" && !notice ? answeredLearnerRequest : undefined}
+      writtenAt={writtenAt}
     />
     {searchContent.sites.length > 0 && <WebSearchCitations sites={searchContent.sites} />}
     </>
@@ -2068,6 +2070,7 @@ const MarkdownText = memo(function MarkdownText({
   isRunning,
   diagnosticPart,
   learnerRequest,
+  writtenAt,
 }: {
   text: string;
   documentScope: string | OpenUIDocumentScope;
@@ -2075,6 +2078,7 @@ const MarkdownText = memo(function MarkdownText({
   diagnosticPart?: "ready" | "pending";
   /** Set only for a finished reply; lets a requested simulation come first. */
   learnerRequest?: string;
+  writtenAt?: number;
 }) {
   const developerMode = useContext(DeveloperChatDetails);
   const reader = useContext(ReaderContext);
@@ -2131,7 +2135,7 @@ const MarkdownText = memo(function MarkdownText({
             if (card !== null) return card;
             return <Prose className="ch-reading" key={`${i}-${legacyIndex}`}>
               {reader && diagnosticPart && legacy.type === "text"
-                ? <ReaderReply reader={reader} content={legacy.content} streaming={isRunning} />
+                ? <ReaderReply reader={reader} content={legacy.content} writtenAt={writtenAt} streaming={isRunning} />
                 : <MarkdownBlock content={legacy.type === "text" ? legacy.content : ""} streaming={isRunning} />}
             </Prose>;
           });
@@ -4187,12 +4191,18 @@ function ThreadComposer({
 // toLocaleTimeString([], options) builds a formatter on every call; one per message added up on each switch.
 const messageTimeFormat = new Intl.DateTimeFormat([], { hour: "2-digit", minute: "2-digit" });
 
-function MessageTime() {
+/** When a message was written. Undefined while that is not known, such as for a reply that is still coming in. */
+function useMessageTimestamp(): number | undefined {
   const timestamp = useAuiState(({ message }) => {
     const metadata = message.metadata.custom;
     return metadata?.timestamp ?? (metadata?.keatingDiagnosticTimestamps as number[] | undefined)?.at(-1);
   });
-  if (typeof timestamp !== "number" || !Number.isFinite(timestamp)) return null;
+  return typeof timestamp === "number" && Number.isFinite(timestamp) ? timestamp : undefined;
+}
+
+function MessageTime() {
+  const timestamp = useMessageTimestamp();
+  if (timestamp === undefined) return null;
   const date = new Date(timestamp);
   if (!Number.isFinite(date.getTime())) return null;
   return <time dateTime={date.toISOString()}>{messageTimeFormat.format(date)}</time>;
