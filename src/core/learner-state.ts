@@ -250,7 +250,7 @@ export function recordSessionEnd(
   if (!state.sessions) state.sessions = [];
   const current = sessionId === undefined
     ? state.sessions[state.sessions.length - 1]
-    : state.sessions.findLast((session) => session.sessionId === sessionId);
+    : state.sessions.filter((session) => session.sessionId === sessionId).at(-1);
   if (current && !current.endedAt) {
     current.endedAt = new Date().toISOString();
     current.topicsCovered = topicsCovered;
