@@ -80,7 +80,8 @@ function listing(title: string, lines: readonly string[], short: readonly string
 	return `${title} (${kept.length} of ${short.length}, names only; use search_code for the rest)\n${kept.join("\n")}`;
 }
 
-function repositoryMap(index: CodebaseIndex, tour: CodebaseTour): string {
+/** What there is in a repository, for a model that has to find its way in it. */
+export function repositoryMap(index: CodebaseIndex, tour: CodebaseTour): string {
 	const { modules, files, entryPoints, readme, dependencies } = index;
 	const named = [...modules].sort((a, b) => b.layer - a.layer || b.lines - a.lines);
 	return [

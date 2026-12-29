@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { gradeQuestionResponse, sourceCitationLabel, type UiQuestionGroupResponse } from "@keating/learner-contracts";
+import { gradeQuestionResponse, sourceCitationLabel, type UiQuestion, type UiQuestionGroupResponse } from "@keating/learner-contracts";
 import type { CodebaseQuestion } from "../../../../shared/codebase/index.js";
 import { KeatingGlyph } from "../../design-system/glyphs";
 import { Button } from "../../design-system/kit";
@@ -17,8 +17,11 @@ import { CodeProse } from "./CodeProse";
 import { useDesk } from "./desk";
 import { WrittenWords } from "./WrittenWords";
 
+/** Anything that can be asked with these controls: a question out of a bank, or one with nothing but its words and a key. */
+export type Askable = { id: string; question: UiQuestion } & Partial<Pick<CodebaseQuestion, "kind" | "code" | "mutation">>;
+
 /** Lines of the snippet a question can be answered by pointing at, when its choices are lines. */
-function lineChoices(question: CodebaseQuestion): Map<number, string> | undefined {
+function lineChoices(question: Askable): Map<number, string> | undefined {
 	if (question.kind !== "bug-hunt" || !question.code) return undefined;
 	const lines = new Map<number, string>();
 	for (const choice of question.question.choices ?? []) {
@@ -30,27 +33,30 @@ function lineChoices(question: CodebaseQuestion): Map<number, string> | undefine
 }
 
 /** The right answer spelled out, for the kinds whose own controls cannot show it. */
-export function Key({ question }: { question: CodebaseQuestion }) {
-	const { kind, items, choices, correctAnswers, correctMatches } = question.question;
-	if (kind === "ordering") return <ol className="cb-key">{correctAnswers?.map((item) => <li key={item}><CodeSpans text={item} /></li>)}</ol>;
+export function Key({ question: { kind, items, choices, correctAnswers, correctMatches } }: { question: UiQuestion }) {
+	if (kind === "ordering" || kind === "fill_in" || kind === "blanks") return <ol className="cb-key">{correctAnswers?.map((item, at) => <li key={at}><CodeSpans text={item} /></li>)}</ol>;
 	if (kind !== "matching") return null;
 	return <dl className="cb-key">{items?.map((item, index) => <div key={item}><dt><CodeSpans text={item} /></dt><dd><CodeSpans text={choices?.find((choice) => choice.id === correctMatches?.[index])?.label ?? ""} /></dd></div>)}</dl>;
 }
 
 export interface QuestionBodyProps {
-	question: CodebaseQuestion;
+	question: Askable;
 	/** The answer has been given and is on show. */
 	checked: boolean;
+	/** The answer it opens with, for one that was given before. */
+	given?: UiQuestionGroupResponse;
 	/** The answer as it stands, or undefined while it is not complete. Called with every change, so hold it in a ref. */
 	onAnswer(response: UiQuestionGroupResponse | undefined): void;
 	/** Enter was pressed on a complete answer. */
 	onEnter?(): void;
+	/** The hint of the question was opened. */
+	onHint?(): void;
 }
 
 /** What a question asks and the controls to answer it with, and nothing about whether the answer is right until `checked`. */
-export function QuestionBody({ question, checked, onAnswer, onEnter }: QuestionBodyProps) {
-	const [pickedLine, setPickedLine] = useState<number>();
+export function QuestionBody({ question, checked, given, onAnswer, onEnter, onHint }: QuestionBodyProps) {
 	const lines = useMemo(() => lineChoices(question), [question]);
+	const [pickedLine, setPickedLine] = useState(() => given?.type === "choice" ? [...lines ?? []].find(([, choice]) => choice === given.optionIds[0])?.[0] : undefined);
 	const { mutation, code } = question;
 	const heard = useCallback((value: UiQuestionGroupResponse, isReady: boolean) => onAnswer(isReady ? value : undefined), [onAnswer]);
 	const tones = useMemo(() => {
@@ -71,8 +77,13 @@ export function QuestionBody({ question, checked, onAnswer, onEnter }: QuestionB
 			<p className="cb-prompt" id={`${question.id}-prompt`}><CodeSpans text={question.question.prompt} /></p>
 			<CodeExcerpt text={code!.text} path={code!.path} language={code!.language} startLine={code!.startLine} tones={tones} label={withoutCodeSpans(question.question.prompt)} onPick={pick} picked={pickedLine} disabled={checked} />
 			{!checked && <p className="cb-faint">{pickedLine ? `Line ${pickedLine} chosen.` : "Choose the line you think was changed."}</p>}
-		</> : <div className="lesson-frame"><Question node={question.question} disabled={checked} hideSubmit checked={checked} onAdvance={onEnter} onResponseChange={heard} /></div>}
+		</> : <div className="lesson-frame"><Question node={question.question} disabled={checked} hideSubmit checked={checked} groupResponse={given} onAdvance={onEnter} onResponseChange={heard} onHint={onHint} /></div>}
 	</>;
+}
+
+/** The line a bug hunt changed, before and after. */
+export function MutatedLine({ original, mutated }: NonNullable<CodebaseQuestion["mutation"]>) {
+	return <dl className="cb-mutation"><div data-tone="removed"><dt>Written as</dt><dd><code>{original.trim()}</code></dd></div><div data-tone="added"><dt>Changed to</dt><dd><code>{mutated.trim()}</code></dd></div></dl>;
 }
 
 /** What settles a question, once it has been answered: the change that was made, what people wrote, and the lines. */
@@ -80,7 +91,7 @@ export function QuestionProof({ question }: { question: CodebaseQuestion }) {
 	const desk = useDesk();
 	const { mutation, quotes, citations } = question;
 	return <>
-		{mutation && <dl className="cb-mutation"><div data-tone="removed"><dt>Written as</dt><dd><code>{mutation.original.trim()}</code></dd></div><div data-tone="added"><dt>Changed to</dt><dd><code>{mutation.mutated.trim()}</code></dd></div></dl>}
+		{mutation && <MutatedLine {...mutation} />}
 		{quotes?.map((quote) => <WrittenWords key={quote.text} {...quote} now={desk.now} />)}
 		{citations.length > 0 && <OpenSourceContext.Provider value={(citation) => desk.open(citation)}><SourceCitations citations={citations.map(({ path, startLine, endLine }) => ({ path, startLine, endLine }))} /></OpenSourceContext.Provider>}
 	</>;
@@ -137,7 +148,7 @@ export function QuestionCard({ question, answered, onAnswered, next, fresh = fal
 			<Button variant="ghost" onClick={() => { setSkipped(true); settle(0, "I don't know"); }}>I don't know</Button>
 		</div> : <div ref={verdict} className="cb-verdict" role="status" tabIndex={-1} data-result={right ? "correct" : "wrong"}>
 			<p><KeatingGlyph name={right ? "check" : skipped ? "bulb" : "x"} size={14} /> <b>{right ? "Right." : skipped ? "Here is the answer." : answered > 0 ? "Partly right." : "Not quite."}</b> {question.question.explanation && <CodeProse text={question.question.explanation} from={question.citations[0] && { path: question.citations[0].path, line: question.citations[0].startLine }} />}</p>
-			{!right && <Key question={question} />}
+			{!right && <Key question={question.question} />}
 			<QuestionProof question={question} />
 			{helped && right && <p className="cb-faint">{fresh ? "You saw the answer not long ago" : "The code or the tutor was in view"}, so this counts as answered with help.</p>}
 			<div className="cb-actions">

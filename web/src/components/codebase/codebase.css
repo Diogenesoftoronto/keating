@@ -195,8 +195,9 @@ div.cb-problem { display: grid; justify-items: start; gap: .5rem; }
 .cb-question .shared-sort__text { overflow-wrap: break-word; }
 .cb-question .shared-activity__choice { border: 1px solid var(--line); border-inline-start-width: 3px; border-radius: .1923rem; background: var(--card); overflow-wrap: anywhere; }
 .cb-question .shared-activity__choice:has(input:checked) { border-color: var(--green-deep); background: var(--k-wash); }
-.cb-prompt, .cb .cb-question :is(.activity-prompt, legend) { font: var(--margin-weight) .8173rem/1.38 var(--font-margin); letter-spacing: var(--keating-type-tracking); font-synthesis: none; }
-.cb .cb-question :is(.activity-prompt, legend, .cb-prompt) code, .cb-prompt code { font-size: .8em; padding: 0 .2em; background: var(--paper-deep); border-radius: 3px; overflow-wrap: anywhere; }
+.cb-question .lesson-verdict { flex: none; }
+.cb-prompt, :is(.cb, .sp-main) .cb-question :is(.activity-prompt, legend) { font: var(--margin-weight) .8173rem/1.38 var(--font-margin); letter-spacing: var(--keating-type-tracking); font-synthesis: none; }
+:is(.cb, .sp-main) .cb-question :is(.activity-prompt, legend, .cb-prompt) code, .cb-prompt code { font-size: .8em; padding: 0 .2em; background: var(--paper-deep); border-radius: 3px; overflow-wrap: anywhere; }
 .cb-verdict { display: grid; gap: .48rem; padding: .53rem .62rem; border-inline-start: 3px solid var(--green); background: var(--paper-deep); color: var(--ink); }
 .cb-verdict[data-result=wrong] { border-inline-start: 3px dashed var(--destructive); color: var(--ink); }
 .cb-verdict:focus { outline: none; }
@@ -207,6 +208,9 @@ ol.cb-key { padding-inline-start: 1.1rem; list-style: decimal; }
 .cb-key { display: grid; gap: .19rem; font-size: .601rem; }
 dl.cb-key > div { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: .5rem; padding: .14rem 0; border-top: 1px solid var(--line-soft); }
 .cb-key dd { margin: 0; color: var(--ink-soft); }
+/* What a model made of an answer in words. */
+.cb-judge { display: grid; gap: .29rem; padding: .43rem .58rem; border: 1px dashed var(--line); border-radius: .1923rem; font: .6rem/1.5 var(--font-ui); }
+.cb-judge small { color: var(--ink-soft); font: .5288rem/1.4 var(--mono-body); overflow-wrap: anywhere; }
 /* What someone wrote about this code, in their own words. */
 .cb-words { margin: 0; padding: .1rem 0 .1rem .58rem; border-inline-start: 2px solid var(--k-strong-line); display: grid; gap: .24rem; }
 .cb-words blockquote { margin: 0; font: .673rem/1.55 var(--k-reading); white-space: pre-line; overflow-wrap: anywhere; }
