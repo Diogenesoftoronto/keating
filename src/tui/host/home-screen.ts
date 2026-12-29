@@ -40,6 +40,8 @@ export class HomeScreen {
       width: "100%",
       flexGrow: 1,
       flexShrink: 1,
+      // A long question in the composer covers the lower rows rather than moving the logo.
+      overflow: "hidden",
       flexDirection: "column",
       alignItems: "center",
     });

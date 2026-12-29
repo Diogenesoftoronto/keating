@@ -72,7 +72,7 @@ export async function showUiActions(deps: PickerDeps): Promise<void> {
     appendEntry({ id: `ui-readonly-${Date.now()}`, kind: "notice", title: "Document is read-only", body: "It has nothing left to do from the terminal." });
     return;
   }
-  const control = await chooseFrom(dialogs, `${state.activeUiDocument.title || "Document"} actions`, state.activeUiControls, ({ label, description }, index) => ({
+  const control = await chooseFrom(dialogs, state.activeUiDocument.title || "Document", state.activeUiControls, ({ label, description }, index) => ({
     option: `${index + 1}. ${label}${description ? ` — ${description}` : ""}`,
     row: { lead: `${index + 1}  `, label, ...(description ? { detail: description } : {}) },
   }));

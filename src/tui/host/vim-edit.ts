@@ -1,27 +1,28 @@
 /**
- * Applies a Vim normal-mode action to the single-line composer input. Kept
- * separate from the key reducer so the reducer stays free of renderables.
+ * Applies a Vim normal-mode action to the composer. Kept separate from the key
+ * reducer so the reducer stays free of renderables.
  */
 import type { VimInputAction } from "../editor-mode.js";
 
-/** The slice of OpenTUI's InputRenderable that Vim normal mode drives. */
+/** The slice of the composer's `GrowingInput` that Vim normal mode drives. */
 export interface VimEditableInput {
   moveCursorLeft(): void;
   moveCursorRight(): void;
   moveCursorUp(): void;
   moveCursorDown(): void;
-  gotoLineHome(): void;
-  gotoLineEnd(): void;
+  gotoLineStart(): void;
+  gotoLineTextEnd(): void;
   moveWordForward(): void;
   moveWordBackward(): void;
   deleteChar(): void;
+  openLine(): void;
   undo(): void;
 }
 
 /**
- * Cursor/edit side effects of `action`. Mode switches (insert, append,
- * open-line, escape) are the reducer's concern and are no-ops here, except
- * that `append` first steps the cursor past the current character.
+ * Cursor/edit side effects of `action`. Switching modes is the reducer's
+ * concern, so `insert` and `escape` do nothing here; `append` first steps past
+ * the current character, and `open-line` starts a line under the current one.
  */
 export function applyVimEdit(input: VimEditableInput, action: VimInputAction): void {
   switch (action) {
@@ -39,10 +40,10 @@ export function applyVimEdit(input: VimEditableInput, action: VimInputAction): v
       input.moveCursorDown();
       return;
     case "line-home":
-      input.gotoLineHome();
+      input.gotoLineStart();
       return;
     case "line-end":
-      input.gotoLineEnd();
+      input.gotoLineTextEnd();
       return;
     case "word-forward":
       input.moveWordForward();
@@ -53,11 +54,13 @@ export function applyVimEdit(input: VimEditableInput, action: VimInputAction): v
     case "delete":
       input.deleteChar();
       return;
+    case "open-line":
+      input.openLine();
+      return;
     case "undo":
       input.undo();
       return;
     case "insert":
-    case "open-line":
     case "escape":
       return;
   }

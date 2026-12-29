@@ -256,11 +256,9 @@ const homeStage: KeyStage = ({ state, key, context, name }) => {
 function vimNormalResult(state: TuiInteractionState, action: VimInputAction): TuiInteractionResult {
   switch (action) {
     case "insert":
-    // The composer is intentionally single-line; `o` enters insert mode at the
-    // current cursor instead of creating an impossible new line.
-    case "open-line":
       return done({ ...state, vimState: "insert" }, "all", [{ type: "vim-mode", mode: "insert" }]);
     case "append":
+    case "open-line":
       return done({ ...state, vimState: "insert" }, "all", [
         { type: "vim-edit", action },
         { type: "vim-mode", mode: "insert" },
