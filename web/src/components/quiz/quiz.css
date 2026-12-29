@@ -71,6 +71,9 @@ body .lesson-frame .quiz-reframe button.keating-select.keating-select { min-heig
 .quiz-result-toggle:hover { background: var(--k-wash); }
 .quiz-result-toggle > svg { flex: none; transform: translateY(.12rem); }
 .quiz-result-question { flex: 1 1 10rem; min-width: 0; overflow-wrap: anywhere; }
+ol.quiz-result-rows { list-style: none; margin: 0; padding: 0; }
+.quiz-result-missed { display: flex; align-items: flex-start; gap: .3rem; margin: 0; font: .6rem/1.5 var(--font-ui); }
+.quiz-result-missed > svg { flex: none; transform: translateY(.12rem); }
 .quiz-result-detail { display: grid; gap: .16rem; margin-top: .16rem; padding-inline-start: .95rem; font: .6rem/1.5 var(--font-ui); }
 .quiz-result-detail p { margin: 0; }
 .quiz-result-note { display: flex; align-items: flex-start; gap: .24rem; color: var(--ink-soft); }

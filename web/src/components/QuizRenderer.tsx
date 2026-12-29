@@ -5,7 +5,7 @@
  * navigation and results are components under ./quiz/.
  */
 import { EmptyState } from "../design-system/kit";
-import { useCallback } from "react";
+import { useCallback, useEffect, useRef, type KeyboardEvent } from "react";
 import type { Quiz } from "../keating/core";
 import type { FlashcardShaderPreset } from "./flashcards/game";
 import { quizTimerState } from "./quiz/game";
@@ -54,6 +54,8 @@ export interface QuizRendererProps {
 	topicStats?: TopicStats | null;
 	/** Initial visual atmosphere. A saved learner choice takes precedence. */
 	defaultShaderPreset?: FlashcardShaderPreset;
+	/** Takes focus when it appears, for a quiz that replaces the button the learner just pressed. */
+	focusOnMount?: boolean;
 }
 
 function speakQuestion(text: string) {
@@ -82,6 +84,24 @@ export function QuizRenderer(props: QuizRendererProps) {
 		timeRemaining,
 		timeLimit,
 	} = run;
+
+	// Finishing and retaking remove the button that was just pressed. Focus stays with the quiz, not lost to
+	// the page, so the next key still reaches it.
+	const frame = useRef<HTMLElement>(null);
+	const phase = useRef(props.focusOnMount ? null : revealed);
+	useEffect(() => {
+		if (phase.current === revealed) return;
+		phase.current = revealed;
+		if (!document.activeElement || document.activeElement === document.body) frame.current?.focus({ preventScroll: true });
+	}, [revealed]);
+
+	// With the quiz itself in focus, Enter moves on once the question has an answer, so "B, Enter" is a whole turn.
+	const moveOn = (event: KeyboardEvent<HTMLElement>) => {
+		if (event.key !== "Enter" || event.repeat || event.target !== event.currentTarget || revealed || run.isQuestionPending || !(currentQuestion && answers[currentQuestion.id]?.trim())) return;
+		event.preventDefault();
+		if (!run.isLast) run.goTo(current + 1);
+		else if (run.allAnswered) run.doSubmit();
+	};
 
 	const handleRequestRemediation = useCallback((level: string) => {
 		window.dispatchEvent(new CustomEvent("keating:quiz-remediation-requested", {
@@ -133,7 +153,7 @@ export function QuizRenderer(props: QuizRendererProps) {
 	// must not reload over them.
 	const openWork = !revealed && Object.values(answers).some((answer) => answer.trim() !== "");
 	return (
-		<section className="lesson-frame activity-game quiz-frame" aria-label={`Quiz: ${quiz.topic}`} data-open-work={openWork || undefined}>
+		<section ref={frame} tabIndex={-1} onKeyDown={moveOn} className="lesson-frame activity-game quiz-frame" aria-label={`Quiz: ${quiz.topic}`} data-open-work={openWork || undefined}>
 			{header}
 
 			{!revealed ? (

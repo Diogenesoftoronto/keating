@@ -1,7 +1,8 @@
 import { LessonScore } from "../lesson/LessonFrame";
 /**
- * Revealed quiz: completion summary and meta chips, collapsible review of every
- * question (remediation, benchmark, answers) and the retake button.
+ * Revealed quiz: completion summary and meta chips, the missed questions with
+ * their answers and reasons, a collapsible review of every question
+ * (remediation, benchmark, answers) and the retake button.
  */
 import { KeatingGlyph } from "../../design-system/glyphs";
 import type { Quiz, QuizQuestion } from "../../keating/core";
@@ -11,6 +12,51 @@ import { formatQuizDuration } from "./game";
 import { BenchmarkComparison, RemediationDashboard } from "./QuizFeedbackPanels";
 import { QuestionCard } from "./QuestionCard";
 import { completionSummary, isOpenEnded, isCorrect, questionCredit } from "./quiz-scoring";
+
+/** What was picked and what was right, as text. Several choices and several blanks are stored joined; one answer stays as written. */
+function readAnswers(q: QuizQuestion, answer: string): { given: string; right: string } {
+	const joint = q.type === "multi_select" ? "," : q.type === "fill_in" && q.blanks?.length ? "|" : null;
+	if (!joint) return { given: answer.trim(), right: q.correctAnswer };
+	return {
+		given: answer.split(joint).map((part) => part.trim()).filter(Boolean).join(", "),
+		right: (q.correctAnswers ?? [q.correctAnswer]).join(", "),
+	};
+}
+
+/** The questions that did not come out right, open on arrival: what was picked, what was right, and why. */
+function MissedQuestions({ questions, answers, timedOutIds }: {
+	questions: { question: QuizQuestion; index: number }[];
+	answers: Record<string, string>;
+	timedOutIds: Set<string>;
+}) {
+	return (
+		<section className="lesson-section quiz-review-panel">
+			<h4 data-glyph-host className="lesson-section-title">
+				<KeatingGlyph name="target" size={13} />
+				<span>Go over {questions.length === 1 ? "this one" : `these ${questions.length}`}</span>
+			</h4>
+			<ol className="lesson-results quiz-result-rows">
+				{questions.map(({ question: q, index }) => {
+					const { given, right } = readAnswers(q, answers[q.id] ?? "");
+					const partly = questionCredit(q, answers[q.id] ?? "") > 0;
+					return (
+						<li key={q.id} className="lesson-result-row">
+							<p className="quiz-result-missed" data-glyph-host>
+								<KeatingGlyph name={partly ? "minus" : "x"} size={13} className={partly ? "lesson-partly" : "lesson-bad"} />
+								<span><span className="lesson-meta">{index + 1}.</span> {q.question}</span>
+							</p>
+							<div className="quiz-result-detail">
+								<p><span className="lesson-muted">You:</span> {given || (timedOutIds.has(q.id) ? "ran out of time" : "no answer")}{partly ? " (partly right)" : ""}</p>
+								<p><span className="lesson-muted">Answer:</span> <b className="lesson-ok">{right}</b></p>
+								{q.explanation && <p className="quiz-result-note" data-tone="hint"><KeatingGlyph name="bulb" size={13} />{q.explanation}</p>}
+							</div>
+						</li>
+					);
+				})}
+			</ol>
+		</section>
+	);
+}
 
 export function QuizResultsView({
 	normalizedQuiz,
@@ -53,7 +99,8 @@ export function QuizResultsView({
 	onRequestRemediation: (level: string) => void;
 	onRetake: () => void;
 }) {
-	const partly = visibleQuestions.filter(q => !isOpenEnded(q) && !isCorrect(q, answers[q.id] ?? "") && questionCredit(q, answers[q.id] ?? "") > 0).length;
+	const missed = visibleQuestions.map((question, index) => ({ question, index })).filter(({ question }) => !isOpenEnded(question) && !isCorrect(question, answers[question.id] ?? ""));
+	const partly = missed.filter(({ question }) => questionCredit(question, answers[question.id] ?? "") > 0).length;
 	const summary = completionSummary({ totalScored, rawScore, pendingReviewCount });
 	return (
 		<>
@@ -70,6 +117,8 @@ export function QuizResultsView({
 						{partialCreditPoints !== rawScore ? <span>{partialCreditPoints.toFixed(2)} partial points</span> : null}
 					</div>
 				</div>
+
+				{missed.length > 0 && <MissedQuestions questions={missed} answers={answers} timedOutIds={timedOutIds} />}
 
 				<details className="activity-review">
 					<summary><KeatingGlyph name="checklist" size={13} />All answers<span className="lesson-meta">{visibleQuestions.length}</span><KeatingGlyph name="chev" size={13} /><KeatingGlyph name="chevu" size={13} /></summary>

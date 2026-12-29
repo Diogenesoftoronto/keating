@@ -2,6 +2,9 @@ import { describe, expect, it } from "bun:test";
 
 import type { QuizQuestion } from "../keating/core";
 import {
+	answerForKey,
+	answerKeys,
+	answerLetter,
 	defaultQuizShaderPreset,
 	formatQuizDuration,
 	isQuickQuizAnswer,
@@ -46,6 +49,16 @@ describe("quiz minigame helpers", () => {
 		expect(isQuickQuizAnswer({ ...answer, timeMs: -1 })).toBe(false);
 		expect(isQuickQuizAnswer({ ...answer, timeMs: Number.NaN })).toBe(false);
 		expect(isQuickQuizAnswer({ ...answer, timeMs: 0 })).toBe(true);
+	});
+
+	it("reads the letter drawn on a tile, or its number, as that answer", () => {
+		const press = (key: string, held: Partial<KeyboardEvent> = {}) => answerForKey({ key, altKey: false, ctrlKey: false, metaKey: false, ...held });
+		expect([press("a"), press("B"), press("1"), press("4")]).toEqual([0, 1, 0, 3]);
+		for (const index of [0, 3, 8]) for (const key of answerKeys(index).split(" ")) expect(press(key)).toBe(index);
+		expect(answerKeys(1)).toBe("B 2");
+		expect(answerKeys(9)).toBe(answerLetter(9));
+		expect([press("0"), press("Enter"), press(" "), press("é"), press("ArrowDown")]).toEqual([null, null, null, null, null]);
+		expect([press("c", { ctrlKey: true }), press("c", { metaKey: true }), press("1", { altKey: true })]).toEqual([null, null, null]);
 	});
 
 	it("picks a stable animated default and preserves an explicit preset", () => {

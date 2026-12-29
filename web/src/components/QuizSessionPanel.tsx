@@ -57,6 +57,7 @@ export function QuizSessionPanel({ quiz, onSubmit, onDismiss }: QuizSessionProps
 				quiz={{ ...quiz, questions }}
 				onSubmit={onSubmit}
 				defaultShaderPreset={preset}
+				focusOnMount
 			/>
 		);
 	}

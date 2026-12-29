@@ -78,6 +78,23 @@ export function uniqueQuizQuestions(
 	return unique;
 }
 
+/** The letter drawn on an answer tile: A for the first. */
+export function answerLetter(index: number): string {
+	return String.fromCharCode(65 + index);
+}
+
+/** The keys that pick an answer, in the form `aria-keyshortcuts` takes: its letter, or its number up to nine. */
+export function answerKeys(index: number): string {
+	return index < 9 ? `${answerLetter(index)} ${index + 1}` : answerLetter(index);
+}
+
+/** The answer a key press picks, by its letter or its number, or null when the key belongs to something else. */
+export function answerForKey(event: Pick<KeyboardEvent, "key" | "altKey" | "ctrlKey" | "metaKey">): number | null {
+	if (event.altKey || event.ctrlKey || event.metaKey) return null;
+	if (/^[a-z]$/i.test(event.key)) return event.key.toUpperCase().charCodeAt(0) - 65;
+	return /^[1-9]$/.test(event.key) ? Number(event.key) - 1 : null;
+}
+
 export interface QuizRunSignal {
 	label: string;
 	detail: string;
