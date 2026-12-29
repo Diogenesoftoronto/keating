@@ -13,7 +13,7 @@
 .activity-answer[data-state="selected"] .activity-answer-key, .activity-answer[data-state="correct"] .activity-answer-key { background: var(--accent-green); color: var(--paper); }
 .activity-answer[data-state="wrong"] .activity-answer-key { background: var(--destructive); color: var(--paper); }
 /* The fill is all that says which answer is picked, so it survives forced colours. */
-@media (forced-colors: active) { .activity-answer[data-state="selected"] .activity-answer-key { background: Highlight; color: HighlightText; } }
+@media (forced-colors: active) { .activity-answer[data-state="selected"] .activity-answer-key { forced-color-adjust: none; background: Highlight; color: HighlightText; } }
 .activity-game .activity-prompt { margin: 0; overflow-wrap: anywhere; }
 
 /* The round finished: a quiet check and a level-2 heading, never a stamped badge. */
