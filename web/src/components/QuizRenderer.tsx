@@ -85,19 +85,24 @@ export function QuizRenderer(props: QuizRendererProps) {
 		timeLimit,
 	} = run;
 
-	// Finishing and retaking remove the button that was just pressed. Focus stays with the quiz, not lost to
+	// Every step disables or removes the button that was just pressed. Focus stays with the quiz, not lost to
 	// the page, so the next key still reaches it.
 	const frame = useRef<HTMLElement>(null);
-	const phase = useRef(props.focusOnMount ? null : revealed);
+	const step = `${revealed}:${current}:${run.isQuestionPending}`;
+	const seen = useRef(props.focusOnMount ? null : step);
 	useEffect(() => {
-		if (phase.current === revealed) return;
-		phase.current = revealed;
-		if (!document.activeElement || document.activeElement === document.body) frame.current?.focus({ preventScroll: true });
-	}, [revealed]);
+		if (seen.current === step) return;
+		seen.current = step;
+		const held = document.activeElement;
+		if (!held || held === document.body || (held.matches(":disabled") && frame.current?.contains(held))) frame.current?.focus({ preventScroll: true });
+	}, [step]);
 
-	// With the quiz itself in focus, Enter moves on once the question has an answer, so "B, Enter" is a whole turn.
-	const moveOn = (event: KeyboardEvent<HTMLElement>) => {
-		if (event.key !== "Enter" || event.repeat || event.target !== event.currentTarget || revealed || run.isQuestionPending || !(currentQuestion && answers[currentQuestion.id]?.trim())) return;
+	// With the quiz itself in focus, "B, Enter" is a whole turn: letters pick, typing starts a written answer,
+	// and Enter moves on once the question has one.
+	const onQuizKey = (event: KeyboardEvent<HTMLElement>) => {
+		if (event.target !== event.currentTarget || event.repeat || event.ctrlKey || event.metaKey || event.altKey || revealed || run.isQuestionPending) return;
+		if (event.key.length === 1 && event.key !== " ") frame.current?.querySelector<HTMLElement>(":is(textarea, input[type=text]).quiz-field")?.focus();
+		if (event.key !== "Enter" || !(currentQuestion && answers[currentQuestion.id]?.trim())) return;
 		event.preventDefault();
 		if (!run.isLast) run.goTo(current + 1);
 		else if (run.allAnswered) run.doSubmit();
@@ -153,7 +158,7 @@ export function QuizRenderer(props: QuizRendererProps) {
 	// must not reload over them.
 	const openWork = !revealed && Object.values(answers).some((answer) => answer.trim() !== "");
 	return (
-		<section ref={frame} tabIndex={-1} onKeyDown={moveOn} className="lesson-frame activity-game quiz-frame" aria-label={`Quiz: ${quiz.topic}`} data-open-work={openWork || undefined}>
+		<section ref={frame} tabIndex={-1} onKeyDown={onQuizKey} className="lesson-frame activity-game quiz-frame" aria-label={`Quiz: ${quiz.topic}`} data-open-work={openWork || undefined}>
 			{header}
 
 			{!revealed ? (
