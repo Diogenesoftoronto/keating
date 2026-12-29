@@ -1,5 +1,6 @@
 /** Turns narration as it is written, code names included, into words a voice can say. */
 import { codeExplainerWords } from "../../packages/learner-contracts/src/code-explainer.js";
+import type { ExplainerTimedWord } from "./timing.js";
 
 const EXTENSIONS: Readonly<Record<string, string>> = {
   ts: "T S", tsx: "T S X", js: "J S", jsx: "J S X", mjs: "M J S", cjs: "C J S", py: "P Y", rs: "R S", rb: "R B", kt: "K T", cs: "C S", go: "go",
@@ -62,4 +63,25 @@ export function speakable(text: string): string {
 /** How many words a voice says for each written word, in order. */
 export function spokenWordCounts(text: string): number[] {
   return codeExplainerWords(text).map((word) => Math.max(1, codeExplainerWords(speakable(word.text)).length));
+}
+
+/**
+ * When each written word is said, from when each character of `speakable(text)`
+ * is. Undefined when the two do not line up, and then the words share the voice
+ * by their length instead.
+ */
+export function spokenTimes(text: string, characters: ReadonlyArray<{ start: number; end: number }>): ExplainerTimedWord[] | undefined {
+  const spoken = speakable(text);
+  const said = codeExplainerWords(spoken);
+  const counts = spokenWordCounts(text);
+  if (characters.length !== spoken.length || counts.reduce((sum, count) => sum + count, 0) !== said.length) return undefined;
+  let next = 0;
+  return codeExplainerWords(text).map((word, index) => {
+    const first = said[next]!;
+    next += counts[index]!;
+    const last = said[next - 1]!;
+    // The pause after a comma or a full stop counts as part of the mark, and is no part of the word.
+    const ends = last.start + last.text.search(/[\p{L}\p{N}][^\p{L}\p{N}]*$/u);
+    return { w: word.text, s: characters[first.start]!.start, e: characters[ends]!.end };
+  });
 }

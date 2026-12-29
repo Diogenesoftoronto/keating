@@ -119,6 +119,11 @@ const EXCLUDE_PATTERNS = [
   /^web\/src\/keating\/(?:pdf-attachment|attachment-text)\.ts$/,
   // Sound plays in the page. The sandbox needs only the choices that ui-settings.ts stores.
   /^web\/src\/keating\/sound\/(?!settings\.ts$)/,
+  // Films about code are compiled and played in the page, and written to disk by the terminal
+  // command. The sandbox does neither, and the fonts and animation library inside them would
+  // add most of a megabyte to the same budget.
+  /^shared\/code-explainer\//,
+  /^src\/core\/code-explainer(?:-\w+)?\.ts$/,
 ];
 
 async function* walkDir(dir: string): AsyncGenerator<string> {

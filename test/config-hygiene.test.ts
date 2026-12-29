@@ -59,8 +59,9 @@ function modelLiterals(source: string, file: string): Finding[] {
 /**
  * Generated copies of scanned sources. Their literals are checked at the source
  * they were generated from, so listing them here avoids per-literal churn.
+ * The explainer's assets are fonts and GSAP: chance letters in base64 read as model names.
  */
-const GENERATED_FILES = new Set(["web/src/keating/nodepod-boot-files.ts"]);
+const GENERATED_FILES = new Set(["web/src/keating/nodepod-boot-files.ts", "shared/code-explainer/assets.ts"]);
 
 function sourceFiles(directory: string): string[] {
   return readdirSync(join(root, directory), { withFileTypes: true }).flatMap(entry => {

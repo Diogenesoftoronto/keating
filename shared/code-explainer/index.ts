@@ -10,6 +10,7 @@ export { compileExplainer, EXPLAINER_CAPTIONS_MESSAGE, EXPLAINER_COMPOSITION, ty
 export { readExplainerInput, type ExplainerInput } from "./input.js";
 export { writeNarration, type CompleteNarration, type NarrationRequest, type WriteNarrationOptions, type WrittenNarration } from "./narration.js";
 export { outlineToSpec, type OutlineToSpecOptions } from "./outline.js";
+export { explainerPage, type ExplainerPageOptions } from "./page.js";
 export { templateNarration } from "./script.js";
-export { speakable } from "./speech.js";
+export { speakable, spokenTimes } from "./speech.js";
 export { estimateNarration, planSteps, planTiming, timingMatches, TIMING_DEFAULTS, type ExplainerSceneTiming, type ExplainerTimedWord, type ExplainerTiming, type MeasuredNarration, type TimingOptions } from "./timing.js";

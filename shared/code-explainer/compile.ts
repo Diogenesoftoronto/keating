@@ -27,8 +27,20 @@ export interface CompileExplainerOptions {
 const PLAYER = `(function () {
   "use strict";
   var timeline = gsap.timeline({ paused: true });
+  var calm = document.documentElement.getAttribute("data-motion") === "reduced";
+  function play(targets, from, to, at, duration, ease) {
+    timeline.fromTo(targets, from, Object.assign({ duration: duration, ease: ease, immediateRender: false, lazy: false }, to), at);
+  }
+  function part(values, fades) {
+    return Object.fromEntries(Object.entries(values).filter(function (entry) { return (entry[0] === "autoAlpha" || entry[0] === "opacity") === fades; }));
+  }
   JSON.parse(document.getElementById("motion").textContent).forEach(function (motion) {
-    timeline.fromTo(motion[0], motion[1], Object.assign({ duration: motion[4], ease: motion[5], immediateRender: false, lazy: false }, motion[2]), motion[3]);
+    if (!calm) return play.apply(null, motion);
+    // For someone who asked for less motion, things still fade, but nothing travels: it is already where it was going.
+    [false, true].forEach(function (fades) {
+      var to = part(motion[2], fades);
+      if (Object.keys(to).length) play(motion[0], part(motion[1], fades), to, motion[3], fades ? Math.min(motion[4], 0.2) : 0.001, "none");
+    });
   });
   timeline.set({}, {}, Number(document.getElementById("explainer").getAttribute("data-duration")));
   window.__timelines = window.__timelines || {};
@@ -43,10 +55,10 @@ const PLAYER = `(function () {
 
 const motionEntry = ({ ids, from, to, at, duration, ease }: Motion) => [ids.map((id) => `#${id}`).join(","), from, to, at, duration, ease];
 
-/** The spec must have passed `validateCodeExplainerSpec`, and the timing must have been planned for it. */
-export function compileExplainer(spec: CodeExplainerSpec, timing: ExplainerTiming, options: CompileExplainerOptions = {}): string {
+/** The film itself, for a document to put its styles in the head and the rest in the body. */
+export function explainerStage(spec: CodeExplainerSpec, timing: ExplainerTiming, audio?: string): { css: string; stage: string; scripts: string } {
   if (!timingMatches(spec, timing)) throw new Error("The timing was planned for a different script. Plan it again.");
-  const track = new MotionTrack(options.motion === "reduced");
+  const track = new MotionTrack();
   const clip = (start: number, duration: number, layer: number) => `data-start="${seconds(start)}" data-duration="${seconds(duration)}" data-track-index="${layer}"`;
   const scenes = spec.scenes.map((scene, index) => {
     const planned = timing.scenes[index]!;
@@ -71,29 +83,39 @@ export function compileExplainer(spec: CodeExplainerSpec, timing: ExplainerTimin
     track.move([`c${index}p`], { autoAlpha: 0 }, caption.end - 0.002, 0, EASE.steady);
     return `<div class="clip cap" id="c${index}" ${clip(caption.start, caption.end - caption.start, 1)}><p id="c${index}p">${caption.lines.map((line) => `<span>${escapeHtml(line)}</span>`).join("")}</p></div>`;
   });
-  const audio = options.audio ? `\n<audio id="narration" src="${escapeHtml(options.audio)}" ${clip(0, timing.total, 2)} data-volume="1"></audio>` : "";
+  const sound = audio ? `\n<audio id="narration" src="${escapeHtml(audio)}" ${clip(0, timing.total, 2)} data-volume="1"></audio>` : "";
   // Seeking backwards undoes the list from its end, so it has to be in the order things happen.
   const motions = [...track.motions].sort((left, right) => left.at - right.at).map(motionEntry);
+  return {
+    css: explainerCss(spec.theme ?? "paper"),
+    stage: `<main id="explainer" data-composition-id="${EXPLAINER_COMPOSITION}" data-start="0" data-duration="${seconds(timing.total)}" data-width="${STAGE.width}" data-height="${STAGE.height}">
+${scenes.join("\n")}
+<ol class="progress">${progress.join("")}</ol>
+${captions.join("\n")}${sound}
+</main>`,
+    scripts: `<script type="application/json" id="motion">${JSON.stringify(motions).replace(/</g, "\\u003c")}</script>
+<script>
+${PLAYER}
+</script>`,
+  };
+}
+
+/** The spec must have passed `validateCodeExplainerSpec`, and the timing must have been planned for it. */
+export function compileExplainer(spec: CodeExplainerSpec, timing: ExplainerTiming, options: CompileExplainerOptions = {}): string {
+  const { css, stage, scripts } = explainerStage(spec, timing, options.audio);
   return `<!doctype html>
-<html data-captions="on">
+<html data-captions="on"${options.motion === "reduced" ? ' data-motion="reduced"' : ""}>
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=${STAGE.width}, height=${STAGE.height}">
 <title>${escapeHtml(spec.title)}</title>
 <style>
-${explainerCss(spec.theme ?? "paper")}</style>
+${css}</style>
 <script data-gsap="inline">${GSAP_SOURCE}</script>
 </head>
 <body>
-<main id="explainer" data-composition-id="${EXPLAINER_COMPOSITION}" data-start="0" data-duration="${seconds(timing.total)}" data-width="${STAGE.width}" data-height="${STAGE.height}">
-${scenes.join("\n")}
-<ol class="progress">${progress.join("")}</ol>
-${captions.join("\n")}${audio}
-</main>
-<script type="application/json" id="motion">${JSON.stringify(motions).replace(/</g, "\\u003c")}</script>
-<script>
-${PLAYER}
-</script>
+${stage}
+${scripts}
 </body>
 </html>
 `;

@@ -11,6 +11,8 @@ import { createHash } from "node:crypto";
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { basename, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
+// Shared with `keating explain`.
+import { analyseAudio, audioSeconds, falFile, falRequest, layNarration, normalizeLoudness, takeId } from "../../../../src/core/code-explainer-voice.ts";
 
 const ROOT = resolve(process.argv[2] ?? process.cwd());
 const CACHE = join(ROOT, "audio/cache");
@@ -41,9 +43,7 @@ function falKey() {
   return falApiKey;
 }
 
-const sha = (...parts) => createHash("sha256").update(parts.join("\u0000")).digest("hex").slice(0, 20);
 const run = (cmd, args) => execFileSync(cmd, args, { stdio: ["ignore", "pipe", "pipe"], encoding: "utf8" });
-const probe = (file) => Number(run("ffprobe", ["-v", "error", "-show_entries", "format=duration", "-of", "csv=p=0", file]).trim());
 
 async function openai(path, init) {
   if (process.env.KEATING_OFFLINE === "1") throw new Error(`Speech cache miss (${path}): KEATING_OFFLINE=1 forbids paid API calls.`);
@@ -103,37 +103,9 @@ async function viaSpeech(text, tts) {
 }
 
 async function viaFal(text, tts) {
-  if (process.env.KEATING_OFFLINE === "1") throw new Error("Speech cache miss: KEATING_OFFLINE=1 forbids paid API calls.");
-  const model = tts.model ?? "google/gemini-3.8-flash-tts";
-  const response = await fetch(`https://queue.fal.run/${model}`, {
-    method: "POST",
-    headers: { "Content-Type": "application/json", Authorization: `Key ${falKey()}` },
-    body: JSON.stringify({ prompt: text, voice: tts.voice, style_instructions: tts.instructions, speakers: null, turns: null }),
-    signal: AbortSignal.timeout(180_000),
-  });
-  if (!response.ok) throw new Error(`fal Gemini TTS ${response.status}: ${(await response.text()).slice(0, 400)}`);
-  const queued = await response.json();
-  if (!queued.request_id) throw new Error(`fal Gemini TTS did not return a request ID: ${JSON.stringify(queued).slice(0, 400)}`);
-  for (let attempt = 0; attempt < 90; attempt++) {
-    const statusResponse = await fetch(`https://queue.fal.run/${model}/requests/${queued.request_id}/status`, {
-      headers: { Authorization: `Key ${falKey()}` }, signal: AbortSignal.timeout(30_000),
-    });
-    if (!statusResponse.ok) throw new Error(`fal Gemini TTS status ${statusResponse.status}: ${(await statusResponse.text()).slice(0, 400)}`);
-    const status = await statusResponse.json();
-    if (status.status === "COMPLETED") break;
-    if (status.status !== "IN_QUEUE" && status.status !== "IN_PROGRESS") throw new Error(`fal Gemini TTS failed: ${JSON.stringify(status).slice(0, 400)}`);
-    if (attempt === 89) throw new Error("fal Gemini TTS timed out while queued");
-    await new Promise((resolve) => setTimeout(resolve, 2000));
-  }
-  const resultResponse = await fetch(`https://queue.fal.run/${model}/requests/${queued.request_id}`, {
-    headers: { Authorization: `Key ${falKey()}` }, signal: AbortSignal.timeout(180_000),
-  });
-  if (!resultResponse.ok) throw new Error(`fal Gemini TTS result ${resultResponse.status}: ${(await resultResponse.text()).slice(0, 400)}`);
-  const result = await resultResponse.json();
-  if (!result.audio?.url) throw new Error(`fal Gemini TTS returned no audio: ${JSON.stringify(result).slice(0, 400)}`);
-  const audioResponse = await fetch(result.audio.url, { signal: AbortSignal.timeout(180_000) });
-  if (!audioResponse.ok) throw new Error(`fal audio download ${audioResponse.status}`);
-  return { wav: Buffer.from(await audioResponse.arrayBuffer()), said: text };
+  const { audio } = await falRequest(tts.model ?? "google/gemini-3.8-flash-tts",
+    { prompt: text, voice: tts.voice, style_instructions: tts.instructions, speakers: null, turns: null }, falKey());
+  return { wav: await falFile(audio), said: text };
 }
 
 async function viaChat(text, tts) {
@@ -185,7 +157,7 @@ const ENGINES = { speech: viaSpeech, chat: viaChat, realtime: viaRealtime, fal: 
 async function speak(text, tts) {
   const engine = tts.engine ?? "speech";
   if (!ENGINES[engine]) throw new Error(`unknown tts.engine "${engine}" (speech | chat | realtime | gemini)`);
-  const id = sha(engine, tts.model, tts.voice, tts.instructions, text);
+  const id = takeId(engine, tts.model, tts.voice, tts.instructions, text);
   const raw = join(CACHE, `${id}.raw.wav`);
   const clean = join(CACHE, `${id}.wav`);
   if (!existsSync(raw)) {
@@ -256,7 +228,7 @@ console.log(`[voice] ${spec.scenes.length} lines · ${tts.engine ?? "speech"} ·
 for (const scene of spec.scenes) {
   const sceneTts = { ...tts, voice: scene.voice ?? tts.voice, instructions: scene.instructions ?? tts.instructions };
   const { id: hash, file } = await speak(scene.text, sceneTts);
-  const voDuration = probe(file);
+  const voDuration = audioSeconds(file);
   const heard = await transcribe(hash, file, scene.text);
   const duration = frame(Math.max(scene.min ?? 0, timing.lead + voDuration + timing.tail));
   const voStart = frame(cursor + timing.lead);
@@ -274,7 +246,8 @@ writeFileSync(join(BUILD, "timing.json"), JSON.stringify({ total, fps: timing.fp
 const music = join(ROOT, "../music", `${basename(ROOT)}.mp3`);
 const fileHash = (path) => createHash("sha256").update(readFileSync(path)).digest("hex");
 const bedHash = existsSync(music) ? fileHash(music) : "synthetic-pad-v1";
-const mixKey = sha(fileHash(fileURLToPath(import.meta.url)), bedHash,
+const code = [import.meta.url, new URL("../../../../src/core/code-explainer-voice.ts", import.meta.url)];
+const mixKey = takeId(...code.map((url) => fileHash(fileURLToPath(url))), bedHash,
   JSON.stringify({ total, scenes }), ...scenes.map((s) => fileHash(s.file)));
 const mix = join(OUT, "mix.wav");
 const manifest = join(BUILD, "audio-mix.json");
@@ -285,29 +258,13 @@ const cachedMix = existsSync(manifest) && JSON.parse(readFileSync(manifest, "utf
 if (cachedMix && outputs.every(existsSync)) {
   console.log(`[voice] mix cache hit ${mixKey} (${existsSync(music) ? "Lyria" : "pad"})`);
 } else {
-// FFmpeg analysis goes to stderr; fail explicitly rather than parsing a failed run.
-const analyse = (file, filter) => {
-  const result = spawnSync("ffmpeg", ["-hide_banner", "-nostats", "-i", file, "-af", filter, "-f", "null", "-"], { encoding: "utf8", maxBuffer: 1 << 24 });
-  if (result.status !== 0) throw new Error(`Audio analysis failed: ${result.stderr.slice(-2000)}`);
-  return result.stderr;
-};
-const normalize = (source, destination, target) => {
-  const loud = `I=${target}:TP=-6:LRA=11`;
-  const m = JSON.parse(analyse(source, `loudnorm=${loud}:print_format=json`).match(/\{[^{}]*"input_i"[^{}]*\}/)[0]);
-  run("ffmpeg", ["-v", "error", "-y", "-i", source, "-af",
-    `loudnorm=${loud}:linear=true:measured_I=${m.input_i}:measured_TP=${m.input_tp}:measured_LRA=${m.input_lra}:measured_thresh=${m.input_thresh}:offset=${m.target_offset}`,
-    "-ar", "48000", "-ac", "2", destination]);
-};
-const rms = (file, start, end) => Number(analyse(file,
+const normalize = (source, destination, loudness) => normalizeLoudness(source, destination, { loudness, peak: -6 });
+const rms = (file, start, end) => Number(analyseAudio(file,
   `atrim=start=${start}:end=${end},astats=metadata=0:reset=0`).match(/Overall[\s\S]*?RMS level dB: ([-\w.]+)/)[1]);
 
 // Narration bus: each line placed at its voStart; level before balancing the bed.
 const rawNarration = join(BUILD, "narration-raw.wav");
-const inputs = scenes.flatMap((s) => ["-i", s.file]);
-const delays = scenes.map((s, i) => `[${i}]adelay=${Math.round(s.voStart * 1000)}:all=1[v${i}]`).join(";");
-run("ffmpeg", ["-v", "error", "-y", ...inputs, "-filter_complex",
-  `${delays};${scenes.map((_, i) => `[v${i}]`).join("")}amix=inputs=${scenes.length}:normalize=0,apad=whole_dur=${total}[out]`,
-  "-map", "[out]", "-ar", "48000", "-ac", "2", "-t", String(total), rawNarration]);
+layNarration(scenes.map((s) => ({ file: s.file, at: s.voStart })), total, rawNarration);
 normalize(rawNarration, narration, -16.5);
 
 const rawBed = join(BUILD, "bed-raw.wav");
@@ -347,7 +304,7 @@ run("ffmpeg", ["-v", "error", "-y", "-i", narration, "-i", bed, "-filter_complex
   "[0][1]amix=inputs=2:normalize=0[out]", "-map", "[out]", "-ar", "48000", "-ac", "2", premix]);
 // One common linear gain preserves the stem relationship and makes the saved
 // verification stems exactly additive. Fail rather than silently clip a new track.
-const measured = JSON.parse(analyse(premix, "loudnorm=I=-16:TP=-1.5:LRA=11:print_format=json").match(/\{[^{}]*"input_i"[^{}]*\}/)[0]);
+const measured = JSON.parse(analyseAudio(premix, "loudnorm=I=-16:TP=-1.5:LRA=11:print_format=json").match(/\{[^{}]*"input_i"[^{}]*\}/)[0]);
 const gainDb = -16 - Number(measured.input_i);
 if (Number(measured.input_tp) + gainDb > -1.5) throw new Error("Mix needs peak control before normalization; refusing to exceed -1 dBTP");
 for (const [source, destination] of [[premix, mix], [narration, outputs[3]], [bed, outputs[4]]]) {
