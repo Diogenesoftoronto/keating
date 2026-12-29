@@ -180,7 +180,7 @@
         ["The two groups of tutors started out alike", "No significant difference on the measures taken at the start"],
         ["Lesson tests matter beyond the lesson", "In an earlier year, passing more of them predicted yearly scores"]
       ],
-      "why": "The last pair is a prediction from past records, not an experiment. It gives a reason to care about lesson tests without showing that the tool moves yearly scores.",
+      "why": "The pair about lesson tests is a prediction from past records, not an experiment. It gives a reason to care about lesson tests without showing that the tool moves yearly scores.",
       "quotes": [
         "The higher likelihood of treatment tutors “prompting the student to explain” and control tutors “encouraging students in a generic way” are robust across all specifications",
         "These results remain significant under the Romano-Wolf multiple-hypothesis correction and under different model specifications",

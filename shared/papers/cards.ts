@@ -63,6 +63,8 @@ const HEADINGS: Record<CardQuestion["kind"], [question: PaperQuestionPayload["le
   predict: ["analysis"], passage: ["comprehension"], argument: ["analysis"], claims: ["comprehension", "Claim", "Evidence"], limits: ["analysis", "Statement", "What it is"],
 };
 const letters = "abcdefgh";
+/** "The last pair", "the first two": places that change when the pairs are mixed. */
+const BY_PLACE = /\b(?:first|second|third|fourth|fifth|last)(?: and (?:last|second|third|fourth|fifth))? (?:pair|claim|statement|item|one|two|three)s?\b/i;
 
 function payload(slug: string, question: CardQuestion): PaperQuestionPayload {
   const { id, kind, ask, why } = question;
@@ -134,6 +136,7 @@ export function prepareCard(slug: string, card: PaperCard, facts: PaperFacts, pa
       return found.slice(0, 1);
     });
     if (/\b(?:option|answer|choice)s? [A-H]\b/.test(question.why)) say(`${question.id}: options are mixed, so the explanation cannot call one by its letter.`);
+    if ((question.kind === "claims" || question.kind === "limits") && BY_PLACE.test(question.why)) say(`${question.id}: pairs and statements are mixed, so the explanation cannot call one by its place.`);
     const [first] = passages;
     return {
       id: question.id, kind: question.kind, ...(question.kind === "passage" && first ? { section: sectionAt(sections, first.page, first.block) } : {}),
