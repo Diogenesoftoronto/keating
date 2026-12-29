@@ -9,7 +9,8 @@
  * implementations, `buildCodebaseIndex`, `analyseFile` for one file's full
  * outline, citations and quotes (`citeLines`, `checkCitation`, `verifyQuote`),
  * the gallery catalogue, and the atlas: the repository as nested levels of
- * boxes (`buildAtlas`, `atlasPlate`) and where each one is drawn (`layoutPlate`).
+ * boxes (`buildAtlas`, `atlasPlate`) and where each one is drawn (`layoutPlate`),
+ * and the course: units, lessons, activities and checkpoints (`buildCourse`).
  *
  * Landing on this branch, with these signatures:
  *
@@ -33,6 +34,7 @@ export {
 export { layoutPlate, PLATE_SPACE, type PlacedBox, type PlacedLine, type PlateLayout, type PlateSpace, type Rect } from "./atlas-layout.js";
 export { classifyPath, languageOfPath, type PathClass } from "./classify.js";
 export { isGalleryCatalogue, type GalleryCatalogue, type GalleryEntry, type GalleryPick } from "./gallery.js";
+export * from "./course.js";
 export { createGitHubSource, type FetchLike, type FetchResponse, type GitHubSourceOptions, type GitHubTarget } from "./github.js";
 export { gitHubUrl, parseRepoRef, type ParsedRepoRef, type RepoRef, type RepoRefRejection } from "./ref.js";
 export { DEFAULT_LIMITS } from "./select.js";
