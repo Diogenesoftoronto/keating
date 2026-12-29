@@ -14,7 +14,7 @@ const TAB_COPY_TEXT: Record<InstallTab, string> = {
   bun: "bun add -g keating\nkeating setup\n# Configure Gemini, OpenAI, or Anthropic after install",
   pnpm: "pnpm add -g keating\nkeating setup\n# Requires Node.js 22.19+ and a configured provider",
   curl: "curl -fsSL https://raw.githubusercontent.com/Diogenesoftoronto/keating/main/scripts/install/install.sh | bash\nkeating setup\n# Standalone install. No package manager needed.",
-  agent: `Install the Keating hyperteacher CLI, then configure one supported provider.
+  agent: `Install the Keating CLI, then configure one supported provider.
 
 Option 1: NPM (most common)
 npm install -g keating
