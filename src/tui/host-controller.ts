@@ -698,12 +698,6 @@ export class HostController {
   private documentControls(document: UiDocument): UiDocumentControl[] {
     this.reconcileQuizAttempts(document);
     const controls: UiDocumentControl[] = [];
-    if (this.quizOptions.exportQuizPerformanceEvidence && this.knownQuizDocuments.has(JSON.stringify([document.id, document.createdAt]))) controls.push(this.control("quiz-evidence-export", "Export quiz prediction evidence", async () => {
-      try {
-        const result = await this.quizOptions.exportQuizPerformanceEvidence!(document.id);
-        this.append("notice", "Quiz prediction evidence exported", result.path);
-      } catch { this.append("notice", "Export unavailable", "Quiz prediction evidence could not be exported."); }
-    }));
     if (document.lifecycle === "failed" || document.lifecycle === "cancelled") {
       controls.push(this.control(`retry-${document.id}`, "Retry document", async () => {
         await this.dispatchUiAction(this.action(document, document.nodes[0]?.id || document.id, "retry", {}));
@@ -714,8 +708,14 @@ export class HostController {
         await this.dispatchUiAction(this.lastUndeliveredAction!);
       }, "Replays the exact saved action and idempotency key."));
     }
-    if (document.lifecycle !== "ready") return controls;
-    for (const node of document.nodes) controls.push(...this.nodeControls(document, worded(node, this.words)));
+    if (document.lifecycle === "ready") for (const node of document.nodes) controls.push(...this.nodeControls(document, worded(node, this.words)));
+    // Below everything there is to learn from: the first of these is what Enter does.
+    if (this.quizOptions.exportQuizPerformanceEvidence && this.knownQuizDocuments.has(JSON.stringify([document.id, document.createdAt]))) controls.push(this.control("quiz-evidence-export", "Export quiz prediction evidence", async () => {
+      try {
+        const result = await this.quizOptions.exportQuizPerformanceEvidence!(document.id);
+        this.append("notice", "Quiz prediction evidence exported", result.path);
+      } catch { this.append("notice", "Export unavailable", "Quiz prediction evidence could not be exported."); }
+    }));
     return controls;
   }
 
@@ -736,19 +736,6 @@ export class HostController {
         const attempt = this.quizAttempt(document, node.id);
         const current = () => this.activeDocument === document && JSON.stringify(document) === this.quizSource && this.quizAttempts.get(node.id) === attempt;
         return [
-          ...(attempt.controller && !attempt.touched && !attempt.estimated ? [this.control(`quiz-estimate-${node.id}`, `Estimate before answering: ${node.title}`, async () => {
-            if (!current() || attempt.busy || attempt.touched || attempt.estimated) return;
-            attempt.busy = true;
-            try {
-              const result = await attempt.controller!.estimate();
-              if (!current() || attempt.touched) return;
-              if (result.ok) {
-                attempt.estimated = true;
-                this.append("notice", "Quiz prediction", `Model estimate, correct without in-app hints: ${result.expectedCorrect.toFixed(1)} of ${result.itemCount}. This is an estimate, not a grade.`);
-              } else this.append("notice", "Prediction unavailable", result.reason);
-            } catch { this.append("notice", "Prediction unavailable", "You can continue answering the quiz."); }
-            finally { attempt.busy = false; this.refreshDocumentControls(); }
-          }, "Estimate from your learning history before opening answers or hints.")] : []),
           this.control(`quiz-${node.id}`, `Take quiz: ${node.title}`, async () => {
             if (!current() || attempt.busy) return;
             attempt.busy = true;
@@ -762,6 +749,19 @@ export class HostController {
               if (current()) await this.dispatchUiAction(action);
             } finally { attempt.busy = false; this.refreshDocumentControls(); }
           }),
+          ...(attempt.controller && !attempt.touched && !attempt.estimated ? [this.control(`quiz-estimate-${node.id}`, `Estimate before answering: ${node.title}`, async () => {
+            if (!current() || attempt.busy || attempt.touched || attempt.estimated) return;
+            attempt.busy = true;
+            try {
+              const result = await attempt.controller!.estimate();
+              if (!current() || attempt.touched) return;
+              if (result.ok) {
+                attempt.estimated = true;
+                this.append("notice", "Quiz prediction", `Model estimate, correct without in-app hints: ${result.expectedCorrect.toFixed(1)} of ${result.itemCount}. This is an estimate, not a grade.`);
+              } else this.append("notice", "Prediction unavailable", result.reason);
+            } catch { this.append("notice", "Prediction unavailable", "You can continue answering the quiz."); }
+            finally { attempt.busy = false; this.refreshDocumentControls(); }
+          }, "Estimate from your learning history before opening answers or hints.")] : []),
           ...node.questions.filter((question) => question.hint).map((question) => this.control(`quiz-hint-${node.id}-${question.id}`, `Reveal hint: ${question.prompt}`, async () => {
             if (!current() || attempt.busy) return;
             attempt.busy = true;

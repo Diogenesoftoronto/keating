@@ -79,6 +79,11 @@ test("practice presentation hides hints and explanations until an explicit track
   await staleEstimate.run(); expect(h.events).not.toContain("estimate");
 });
 
+test("Enter on a ready quiz takes it; what is only about the quiz comes after", () => {
+  const h = harness(); h.activate();
+  expect(h.controls.map(({ id }) => id)).toEqual(["quiz-quiz", "quiz-estimate-quiz", "quiz-hint-quiz-q", "quiz-evidence-export"]);
+});
+
 test("explicit estimate precedes answer interaction and collection follows durable delivery", async () => {
   const h = harness(); h.activate(); expect(h.events).toEqual([]);
   await h.run("quiz-estimate-quiz"); await h.run("quiz-quiz");
