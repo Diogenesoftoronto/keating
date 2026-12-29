@@ -6,6 +6,7 @@ import { carriedFrom, components, cyclesOf, layersOf, pathsFrom, rankFiles, type
 import { shortHash, utf8Length } from "../shared/codebase/hash.js";
 import { directoryNotes } from "../shared/codebase/modules.js";
 import { createMemorySource, RepoSourceError, type RepoSource } from "../shared/codebase/source.js";
+import { buildTour } from "../shared/codebase/tour.js";
 import type { CodebaseIndex, IndexProgress } from "../shared/codebase/types.js";
 import { validateCodebaseIndex } from "../shared/codebase/validate.js";
 import { NOTES } from "./fixtures/codebase/notes-repository.js";
@@ -140,6 +141,26 @@ describe("reading", () => {
     });
     expect(index.files.map(({ path }) => path)).toEqual(["src/a.ts", "src/talk.ts"]);
     expect(index.stats).toMatchObject({ listedFiles: 9, analysedFiles: 2 });
+  });
+
+  test("a folder called like build output is read when somebody wrote what is in it", async () => {
+    const read = async (files: Record<string, string>, subpath = "") => (await buildCodebaseIndex(createMemorySource({ name: "odd", files, subpath }))).index.files.map(({ path }) => path);
+    expect(await read({ "coverage/__init__.py": "from .control import run\n", "coverage/control.py": "def run():\n    return 1\n" })).toEqual(["coverage/__init__.py", "coverage/control.py"]);
+    expect(await read({ "src/a.ts": "export const a = 1;\n", "coverage/lcov-report/sorter.js": "var a;\n", "coverage/block.js": "var b;\n", "out/a.js": "var a = 1;\n", "target/debug/build.rs": "fn main() {}\n" })).toEqual(["src/a.ts"]);
+    expect(await read({ "out/a.js": "var a = 1;\n", "src/a.ts": "export const a = 1;\n" }, "out")).toEqual(["out/a.js"]);
+  });
+
+  test("a folder of examples can be learned when it is asked for, or when it is all there is", async () => {
+    const todo = { "README.md": "# Demo\n\nShows how it is done.\n", "examples/todo/index.ts": "import { add } from \"./store.js\";\nexport function run(x: number) {\n  return add(x);\n}\n", "examples/todo/store.ts": "/** Adds one to a number. */\nexport function add(count: number) {\n  return count + 1;\n}\n" };
+    for (const input of [{ files: { ...todo, "src/lib.ts": "export const a = 1;\n" }, subpath: "examples/todo" }, { files: todo }]) {
+      const { index, files } = await buildCodebaseIndex(createMemorySource({ name: "demo", ...input }));
+      expect(index.entryPoints.map(({ file }) => index.files[file]!.path)).toEqual(["examples/todo/index.ts"]);
+      expect(index.modules.filter(({ kind }) => kind === "source").map(({ path }) => path)).toEqual(["examples/todo"]);
+      expect(buildTour(index, files).stops.map(({ path }) => path)).toContain("examples/todo/store.ts");
+    }
+    // Beside code of its own it shows that code.
+    const { index } = await buildCodebaseIndex(createMemorySource({ name: "demo", files: { ...todo, "src/lib.ts": "export const a = 1;\n" } }));
+    expect(index.modules.map(({ kind, path }) => `${kind} ${path}`).sort()).toContain("example examples");
   });
 });
 

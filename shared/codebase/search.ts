@@ -4,7 +4,7 @@
  * and each place is weighed by BM25 over its name, comment, head, path and the lines that match best.
  * Nothing is learnt or stored: the same index, texts and query always give the same list.
  */
-import { isExamplePath } from "./classify.js";
+import { homeOf, isExamplePath } from "./classify.js";
 import { normaliseNewlines } from "./hash.js";
 import { lineAt } from "./lex.js";
 import { fullName } from "./project.js";
@@ -416,7 +416,8 @@ export function searchCodebase(index: CodebaseIndex, query: string, { files, lim
   const weights = weightsOf(places, index.files.reduce((sum, { symbols }) => sum + symbols.length + 1, 0), asked);
   const full = asked.words.reduce((total, _, term) => total + weights[term]!, 0);
   const average = index.files.reduce((sum, { rank }) => sum + rank, 0) / index.files.length;
-  const kinds = index.files.map(({ category, language, path }) => category === "test" ? 0.6 : isExamplePath(path) ? 0.7 : category !== "source" || language === "html" ? 0.75 : 1);
+  const home = homeOf(index.files, index.repo.subpath);
+  const kinds = index.files.map(({ category, language, path }) => category === "test" ? 0.6 : isExamplePath(path, home) ? 0.7 : category !== "source" || language === "html" ? 0.75 : 1);
 
   const found = places.map((place) => {
     const file = index.files[place.file]!;

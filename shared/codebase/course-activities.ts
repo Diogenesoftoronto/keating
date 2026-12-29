@@ -4,7 +4,7 @@
  * on the seed and its own subject, so an activity stays the same when the code
  * around it changes.
  */
-import { baseName, isExamplePath } from "./classify.js";
+import { baseName, homeOf, isExamplePath } from "./classify.js";
 import { hide, isFunction, same, wordOf, type Body, type Call, type CourseCode, type Site } from "./course-code.js";
 import type {
   ArrangeActivity, CardsActivity, ExplainActivity, ImpactActivity, QuestionActivity, ReadActivity, TraceActivity, TraceStep, WireActivity, WireEdge,
@@ -349,7 +349,8 @@ export function impact(maker: Maker, site: Site, of: "source" | "test" = "source
   if (site.symbol.parent || name.length < 3 || !(kind === "function" || kind === "class" || kind === "struct" || kind === "trait" || kind === "interface" || kind === "enum" || kind === "type" || kind === "macro")) return null;
   const users = reader.users(site);
   const using = new Set(users.map(({ file }) => file));
-  const fits = (file: number) => file !== site.file && files[file]!.category === of && (of === "test" || !isExamplePath(files[file]!.path)) && !/(?:^|[/.])(?:index|mod|__init__)\.\w+$|\.d\.ts$/.test(files[file]!.path);
+  const home = homeOf(files, reader.index.repo.subpath);
+  const fits = (file: number) => file !== site.file && files[file]!.category === of && (of === "test" || !isExamplePath(files[file]!.path, home)) && !/(?:^|[/.])(?:index|mod|__init__)\.\w+$|\.d\.ts$/.test(files[file]!.path);
   const real = users.filter(({ file }) => fits(file));
   if (!real.length) return null;
   const definer = files[site.file]!;

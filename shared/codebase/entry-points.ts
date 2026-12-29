@@ -1,5 +1,5 @@
 /** Finds where a program starts, or what a library hands its users, from manifests, main functions and conventions. */
-import { baseName, directoryOf, isExamplePath } from "./classify.js";
+import { baseName, directoryOf } from "./classify.js";
 import { distancesFrom, type Graph } from "./graph.js";
 import { compareText } from "./hash.js";
 import type { LinkFile, Links } from "./link.js";
@@ -47,12 +47,13 @@ export function findEntryPoints({ files, graph, reaches, resolver, manifests, re
   const talk = talkOf(readme);
   const position = new Map(files.map(({ path }, at) => [path, at]));
   const found: EntryPoint[] = [];
+  const hasOther = files.some(({ path, category, isExample }) => category === "source" && !isExample && !path.startsWith("site/"));
   const add = (path: string | null | undefined, kind: EntryPointKind, name: string, reason: string, line?: number) => {
     const file = path ? position.get(path) : undefined;
     if (file === undefined || !["source", "test", "build", "config"].includes(files[file]!.category)) return;
     if (files[file]!.category !== "source" && kind !== "bin") return;
     // Scripts of a documentation site show nothing about the project.
-    if (/^(?:docs?|website|site)\//.test(path!)) return;
+    if (files[file]!.isExample ? /^(?:docs?|website)\//.test(path!) : /^site\//.test(path!) && hasOther) return;
     const start = line ?? files[file]!.analysis.facts.mainLine;
     found.push({ file, kind, name: name.slice(0, 200) || stem(path!), reason: reason.slice(0, 400), ...(start ? { line: start } : {}) });
   };
@@ -138,7 +139,7 @@ export function findEntryPoints({ files, graph, reaches, resolver, manifests, re
   const headers = lines(["c", "cpp"]) * 2 > lines([]) ? [...libraries].map((path) => position.get(path)!) : [];
   if (headers.length) {
     const using = new Map(headers.map((at) => [at, 0]));
-    graph.forEach((edges, from) => { if (files[from]!.category === "test" || isExamplePath(files[from]!.path)) for (const { to } of edges) if (using.has(to)) using.set(to, using.get(to)! + 1); });
+    graph.forEach((edges, from) => { if (files[from]!.category === "test" || files[from]!.isExample) for (const { to } of edges) if (using.has(to)) using.set(to, using.get(to)! + 1); });
     const [first] = headers.sort((a, b) => using.get(b)! - using.get(a)! || graph[b]!.length - graph[a]!.length || a - b);
     const { path } = files[first!]!;
     const written = path.replace(/^(?:.*\/)?include\//, "");
@@ -153,7 +154,7 @@ export function findEntryPoints({ files, graph, reaches, resolver, manifests, re
   }
 
   // A library in Python, Go, Ruby or Java need not say anywhere which file its users meet first.
-  if (!found.some(({ file, kind }) => !isExamplePath(files[file]!.path) && kind !== "script")) {
+  if (!found.some(({ file, kind }) => !files[file]!.isExample && kind !== "script")) {
     const top = libraryFile(files, graph, manifests, repoName) ?? likelyFile(files, graph, repoName, talk);
     if (top) add(files[top.file]!.path, "exports", top.name, top.reason, top.line);
   } else if (!found.some(({ kind }) => kind === "exports")) {
@@ -161,10 +162,10 @@ export function findEntryPoints({ files, graph, reaches, resolver, manifests, re
     if (top) add(files[top.file]!.path, "exports", top.name, top.reason, top.line);
   }
 
-  const users = files.map(({ path, category, analysis }, at) => analysis.masked && (category === "test" || isExamplePath(path)) ? at : -1).filter((at) => at >= 0);
-  const sources = Math.max(1, files.filter(({ path, category }) => category === "source" && !isExamplePath(path)).length);
+  const users = files.map(({ category, analysis, isExample }, at) => analysis.masked && (category === "test" || isExample) ? at : -1).filter((at) => at >= 0);
+  const sources = Math.max(1, files.filter(({ category, isExample }) => category === "source" && !isExample).length);
   // Of several programs a README names the one to start with before the tools beside it.
-  const [foremost] = found.filter(({ file, kind }) => (kind === "bin" || kind === "main-function") && !isExamplePath(files[file]!.path)).flatMap(({ file, name }) => {
+  const [foremost] = found.filter(({ file, kind }) => (kind === "bin" || kind === "main-function") && !files[file]!.isExample).flatMap(({ file, name }) => {
     const at = talk.code.search(new RegExp(`(?<![\\w-])${name.replace(/[^\w]/g, "\\$&")}(?![\\w-])`));
     return at < 0 ? [] : [{ file, at }];
   }).sort((a, b) => a.at - b.at || a.file - b.file);
@@ -180,11 +181,11 @@ export function findEntryPoints({ files, graph, reaches, resolver, manifests, re
     return value;
   };
   for (const entry of found) {
-    const { path, category } = files[entry.file]!;
+    const { path, category, isExample } = files[entry.file]!;
     const depth = path.split("/").length - 1;
     // A Rust crate's `lib.rs` often exists to serve the programs beside it, and those are where things happen.
     const servesPrograms = entry.kind === "exports" && baseName(path) === "lib.rs" && found.some((other) => other.kind === "bin" && directoryOf(files[other.file]!.path).startsWith(directoryOf(path)));
-    scores.set(entry, BASE[entry.kind] + (entry.file === foremost?.file ? 8 : 0) - (servesPrograms ? 25 : 0) + (/^(?:server|app|daemon)$/i.test(stem(path)) ? 4 : 0) - 2 * Math.min(depth, 8) + connection(entry.file) - (category !== "source" || isExamplePath(path) ? 60 : 0) - (/(?:^|\/)(?:scripts?|tools?|hack|ci|bench\w*|dev)\//i.test(path) ? 20 : 0));
+    scores.set(entry, BASE[entry.kind] + (entry.file === foremost?.file ? 8 : 0) - (servesPrograms ? 25 : 0) + (/^(?:server|app|daemon)$/i.test(stem(path)) ? 4 : 0) - 2 * Math.min(depth, 8) + connection(entry.file) - (category !== "source" || isExample ? 60 : 0) - (/(?:^|\/)(?:scripts?|tools?|hack|ci|bench\w*|dev)\//i.test(path) ? 20 : 0));
   }
   const best = new Map<number, EntryPoint>();
   for (const entry of [...found].sort((a, b) => scores.get(b)! - scores.get(a)! || compareText(files[a.file]!.path, files[b.file]!.path) || compareText(a.name, b.name))) {
@@ -206,12 +207,12 @@ export function findEntryPoints({ files, graph, reaches, resolver, manifests, re
 interface LibraryFile { file: number; name: string; reason: string; line?: number }
 
 const plain = (text: string) => text.toLowerCase().replace(/[^a-z\d]/g, "");
-const candidatesOf = (files: readonly LinkFile[]) => files.map((file, at) => ({ ...file, at })).filter(({ path, category, analysis }) => category === "source" && !isExamplePath(path) && analysis.masked !== "");
+const candidatesOf = (files: readonly LinkFile[]) => files.map((file, at) => ({ ...file, at })).filter(({ category, analysis, isExample }) => category === "source" && !isExample && analysis.masked !== "");
 
 /** The file a library's users meet first, where its language settles that and no manifest does. */
 function libraryFile(files: readonly LinkFile[], graph: Graph, manifests: readonly Manifest[], repoName: string): LibraryFile | null {
   const candidates = candidatesOf(files);
-  const python = candidates.filter(({ path }) => baseName(path) === "__init__.py" && !files.some((other) => other.path === `${directoryOf(directoryOf(path))}/__init__.py`) && !/(?:^|\/)(?:docs?|scripts?)\//.test(path))
+  const python = candidates.filter(({ path }) => baseName(path) === "__init__.py" && !files.some((other) => other.path === `${directoryOf(directoryOf(path))}/__init__.py`) && !/(?:^|\/)scripts?\//.test(path))
     .sort((a, b) => b.analysis.facts.imports.length - a.analysis.facts.imports.length || compareText(a.path, b.path))[0];
   if (python && (python.analysis.facts.imports.length || python.analysis.facts.symbols.length)) {
     const name = baseName(directoryOf(python.path));

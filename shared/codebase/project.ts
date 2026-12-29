@@ -1,7 +1,7 @@
 /** An index together with the text of its files: what a range of lines holds, what a name stands for, and what a function calls. */
 import { analyseText, type Analysis } from "./analyse/index.js";
 import { commentLines, firstSentence, plainWords } from "./analyse/source-text.js";
-import { baseName, directoryOf, isExamplePath } from "./classify.js";
+import { baseName, directoryOf, homeOf, isExamplePath } from "./classify.js";
 import { normaliseNewlines, shortHash } from "./hash.js";
 import { lineAt, splitLines } from "./lex.js";
 import { MAX_NAMES, qualifiersOf } from "./link.js";
@@ -95,7 +95,8 @@ export class Project {
 
   constructor(readonly index: CodebaseIndex, readonly texts: FileTexts) {
     this.positions = new Map(index.files.map(({ path }, at) => [path, at]));
-    this.own = index.files.map(({ category, path }) => category === "source" && !isExamplePath(path));
+    const home = homeOf(index.files, index.repo.subpath);
+    this.own = index.files.map(({ category, path }) => category === "source" && !isExamplePath(path, home));
     this.methodNames = index.files.some(({ symbolsOmitted }) => symbolsOmitted) ? undefined : new Set(index.files.flatMap(({ symbols }) => symbols.filter((symbol) => symbol.parent !== undefined && isCallable(symbol)).map(({ name }) => name)));
   }
 

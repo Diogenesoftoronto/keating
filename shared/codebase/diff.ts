@@ -3,7 +3,7 @@
  * ways in and packages. An index that ran out of room does not name everything it
  * left out, so a file missing from one is called new or gone only when that is certain.
  */
-import { baseName, directoryOf, isExamplePath } from "./classify.js";
+import { baseName, directoryOf, homeOf, isExamplePath } from "./classify.js";
 import { MAX_ENTRIES } from "./entry-points.js";
 import { compareText } from "./hash.js";
 import { isStandardLibrary } from "./resolve.js";
@@ -173,7 +173,8 @@ export const hasRoom = ({ skipped }: CodebaseIndex): boolean => skipped.every(({
 
 /** Outside packages the project's own code uses. */
 export function packagesOf(index: CodebaseIndex): Set<string> {
-  return new Set(index.files.flatMap(({ path, category, language, external = [] }) => category === "source" && !isExamplePath(path) ? external.filter((name) => !isStandardLibrary(language ?? "", name)) : []));
+  const home = homeOf(index.files, index.repo.subpath);
+  return new Set(index.files.flatMap(({ path, category, language, external = [] }) => category === "source" && !isExamplePath(path, home) ? external.filter((name) => !isStandardLibrary(language ?? "", name)) : []));
 }
 
 /** What changed in the structure of a repository between two indexes of it. */
