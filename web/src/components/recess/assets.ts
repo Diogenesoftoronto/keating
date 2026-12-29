@@ -105,6 +105,8 @@ async function loadEquipment(ids: readonly string[]): Promise<RecessBotArt["equi
 export async function loadRecessArt(cast: string, toy: boolean, kit: readonly string[]): Promise<RecessBotArt> {
   // The pilot is required. Take the skin available at launch so a late download cannot
   // switch the geometry of the Wall of Text in the middle of a flight.
+  const parts = toy ? new Image() : undefined;
+  if (parts) parts.src = "/games/recess/parts-1.webp";
   let selectedToy: RecessBotArt["toy"] = null;
   let flip: RecessBotArt["flip"] = null;
   if (toy) void loadToy(cast).then(value => { selectedToy = value; });
@@ -117,7 +119,7 @@ export async function loadRecessArt(cast: string, toy: boolean, kit: readonly st
   // A sheet with a margin has his hat on already.
   if (pilot.margin) delete equipment.topper;
   return {
-    ...pilot, equipment, rivalSheets: toy ? loadRivalSheets() : undefined,
+    ...pilot, equipment, parts, rivalSheets: toy ? loadRivalSheets() : undefined,
     get flip() { return flip; },
     get toy() { return selectedToy; },
     keycapBoots: kit.includes("keyboots"), rows: manifest.rows, hasJetpack: manifest.hasJetpack,

@@ -1,3 +1,4 @@
+import { parts as flightParts, paint } from "./parts.js";
 import { RecessArt } from "./foes.js";
 import { HELPER_LABELS } from "./arsenal.js";
 // Recess feedback (feedback lane): particles, pops, shockwaves, shake, hit-stop, slow motion, flames.
@@ -18,7 +19,7 @@ export function install(G) {
       if (parts.length >= 900) return null;
       const p = free.pop() || {};
       p.k = k; p.x = x; p.y = y; p.vx = vx; p.vy = vy; p.life = p.max = life; p.size = size; p.col = col;
-      p.L = k in LAYER ? LAYER[k] : 1; p.rot = 0; p.vr = 0; p.grow = 0; p.wait = 0; p.rest = false; p.row = ""; p.ch = ""; p.a = 0; p.pts = null; p.flut = undefined; p.e = null; p.ring = 0;
+      p.sprite = null; p.L = k in LAYER ? LAYER[k] : 1; p.rot = 0; p.vr = 0; p.grow = 0; p.wait = 0; p.rest = false; p.row = ""; p.ch = ""; p.a = 0; p.pts = null; p.flut = undefined; p.e = null; p.ring = 0;
       if (extra) Object.assign(p, extra);
       parts.push(p); return p;
     }
@@ -79,14 +80,29 @@ export function install(G) {
       return tint;
     }
 
+    const hardware = ["gear", "bolt", "spring"];
+    function hardwareBurst(x, y, r, count) {
+      if (G.calm || !flightParts(G)) return;
+      for (let i = 0; i < count; i++) {
+        const a = i * TAU / count + .3, speed = 75 + r * (i % 2 ? 2 : 3);
+        part("chunk", x, y, Math.cos(a) * speed, Math.sin(a) * speed - 105, .62 + (i % 3) * .12,
+          clamp(r * .62, 9, 21), G.pal.soft, { sprite: hardware[i % 3], vr: i % 2 ? -7 : 8 });
+      }
+    }
+
     // toys pop into chunks; ink splats and stains the page
     function death(x, y, r, w) {
       const pal = G.pal, ink = DEB();
       part("flash", x, y, 0, 0, 0.05, Math.max(7, r * 0.6), pal.core); // impact frame: one bright disc
       if (G.toy) {
-        flip("pop", x, y, r * 3.4, 0.42, { rot: rnd(TAU) });
+        const painted = flightParts(G);
+        if (painted && !G.calm) {
+          part("print", x, y, 0, 0, 1.35, r * 3.7, ink, { L: 0, sprite: "ink" });
+          part("print", x, y, 0, 0, .16, Math.min(96, r * 3), pal.core, { sprite: "flash" });
+          hardwareBurst(x, y, r, r < 20 ? 2 : 4);
+        } else if (!G.calm) flip("pop", x, y, r * 3.4, 0.42, { rot: rnd(TAU) });
         const cols = G.dark ? [pal.soft, pal.faint, pal.ink] : [pal.card, pal.soft, pal.ink];
-        for (let i = 0; i < N(2 + Math.round(w * 2)); i++) { const a = rnd(TAU), s = rnd(90, 260); part("chunk", x, y, Math.cos(a) * s, Math.sin(a) * s - 150, rnd(0.55, 0.9), rnd(2.5, 4.5) * Math.min(1.4, w), cols[i % 3], { rot: rnd(TAU), vr: rnd(-12, 12) }); }
+        if (!painted) for (let i = 0; i < N(2 + Math.round(w * 2)); i++) { const a = rnd(TAU), s = rnd(90, 260); part("chunk", x, y, Math.cos(a) * s, Math.sin(a) * s - 150, rnd(0.55, 0.9), rnd(2.5, 4.5) * Math.min(1.4, w), cols[i % 3], { rot: rnd(TAU), vr: rnd(-12, 12) }); }
       } else {
         if (!G.dark) flip("ink", x, y, r * 2.8, 0.4, { rot: rnd(TAU) });
         for (let i = 0; i < N(6 + w * 4); i++) { const a = rnd(TAU), s = rnd(70, 240); part("ink", x, y, Math.cos(a) * s, Math.sin(a) * s - 60, rnd(0.4, 0.8), rnd(1.6, 3.8), ink); }
@@ -111,6 +127,9 @@ export function install(G) {
       // held breath, the boss trembles, and one "×3" that swells with every hit instead of a stack of numbers
       const crit = d.critical || (e === G.boss && e.mode === "thesis" && Math.abs(d.y - G.aimPoint(e).y) < 15), n = crit ? 4 : 2;
       for (let i = 0; i < n; i++) { const b = a + rnd(-0.6, 0.6), s = rnd(120, 240) * (crit ? 1.5 : 1); part("spark", d.x, d.y, Math.cos(b) * s, Math.sin(b) * s, crit ? 0.2 : 0.12, crit ? 10 : 6, G.pal.phos); }
+      if (flightParts(G) && !G.calm && e.hp > 0) {
+        part("print", d.x, d.y, 0, 0, .095, crit ? 34 : 18, G.pal.core, { sprite: "flash" });
+      }
       if (crit) {
         const mini = e.k === "mini";
         const label = mini ? "×2 damage" : "×3";
@@ -259,7 +278,17 @@ export function install(G) {
         pop(d.x, d.y - 40, d.kind === "sweep" ? "SWEEP" : "INK WELL", GRN(), 13, 0.9);
         return;
       }
-      shock(d.x, d.y, 1.6); if (!G.calm) fx.flash = 0.9; shake(12); flip("eureka", d.x, d.y, 300, 0.7); pop(d.x, d.y - 46, "EUREKA", GRN(), 16, 1.1);
+      shock(d.x, d.y, 1.6); shake(12);
+      if (!G.calm && flightParts(G)) {
+        const y = clamp(d.y - 65, 46, G.floorY - 40);
+        part("print", d.x, y, 0, -40, .65, 48, G.pal.core, { sprite: "bulb" });
+        for (let i = 0; i < 12; i++) {
+          const a = i * TAU / 12;
+          part("print", d.x, d.y, Math.cos(a) * 300, Math.sin(a) * 300, .46, 21, G.pal.core, { sprite: "flash" });
+        }
+      } else if (!G.calm) flip("eureka", d.x, d.y, 300, .7);
+      if (!G.calm) fx.flash = .42;
+      pop(d.x, d.y - 38, "EUREKA", GRN(), 16, 1.1);
     });
     // graze: an arc on the side the bullet passed, a glint, and the charge ring shows
     G.on("graze", (d) => {
@@ -437,7 +466,17 @@ export function install(G) {
     function drawPart(c, p, pal) {
       const q = clamp(p.life / p.max, 0, 1), k = p.k;
       c.globalAlpha = q; c.strokeStyle = c.fillStyle = p.col;
-      if (k === "ink" || k === "trail") { c.globalAlpha = Math.min(1, q * 2) * (k === "trail" ? 0.7 : 1); c.beginPath(); c.arc(p.x, p.y, p.size * (0.4 + q * 0.6), 0, TAU); c.fill(); }
+      if (p.sprite) {
+        const atlas = flightParts(G);
+        if (!atlas || G.calm) return;
+        c.save();
+        c.translate(p.x, p.y); c.rotate(p.rot);
+        const stain = p.sprite === "ink";
+        c.globalAlpha = Math.min(1, q * 2) * (stain ? (G.dark ? .36 : .13) : 1);
+        paint(c, atlas, p.sprite, 0, 0, p.size * (p.sprite === "flash" ? .45 + q * .55 : 1));
+        c.restore();
+      }
+      else if (k === "ink" || k === "trail") { c.globalAlpha = Math.min(1, q * 2) * (k === "trail" ? 0.7 : 1); c.beginPath(); c.arc(p.x, p.y, p.size * (0.4 + q * 0.6), 0, TAU); c.fill(); }
       else if (k === "spark") { const l = Math.hypot(p.vx, p.vy) || 1; c.lineWidth = 2; c.lineCap = "round"; c.beginPath(); c.moveTo(p.x, p.y); c.lineTo(p.x - (p.vx / l) * p.size, p.y - (p.vy / l) * p.size); c.stroke(); }
       else if (k === "ring") { c.globalAlpha = q * 0.8; c.lineWidth = 2.2 * q + 0.4; c.beginPath(); c.arc(p.x, p.y, p.size + p.grow * (1 - q * q), 0, TAU); c.stroke(); }
       else if (k === "char") { c.save(); c.translate(p.x, p.y); c.rotate(p.rot); c.globalAlpha = Math.min(1, q * 2.5) * 0.85; c.font = "600 " + p.size + "px " + SERIF; c.textAlign = "center"; c.textBaseline = "middle"; c.fillText(p.ch, 0, 0); c.restore(); }
