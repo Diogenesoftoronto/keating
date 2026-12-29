@@ -55,25 +55,30 @@ function spokenWord(word: string): string {
   return `${before.replace(/\($/, "")}${spokenCode(core)}${after.replace(core.includes("(") ? /^["'”’)]+/ : /^\)+/, "")}`;
 }
 
-/** The narration with its code names spelled out: `--root` becomes "dash dash root". */
-export function speakable(text: string): string {
-  return text.replace(/\S+/g, spokenWord).replace(/\s+/g, " ").trim();
+/**
+ * The narration with its code names spelled out: `--root` becomes "dash dash
+ * root". Those words are English, so a voice in another language gets each name
+ * as it is written, and says it its own way.
+ */
+export function speakable(text: string, language = "en"): string {
+  const say = /^en(?![a-z])/i.test(language) ? spokenWord : (word: string) => word.replaceAll("`", "");
+  return text.replace(/\S+/g, (word) => say(word)).replace(/\s+/g, " ").trim();
 }
 
 /** How many words a voice says for each written word, in order. */
-export function spokenWordCounts(text: string): number[] {
-  return codeExplainerWords(text).map((word) => Math.max(1, codeExplainerWords(speakable(word.text)).length));
+export function spokenWordCounts(text: string, language?: string): number[] {
+  return codeExplainerWords(text).map((word) => Math.max(1, codeExplainerWords(speakable(word.text, language)).length));
 }
 
 /**
- * When each written word is said, from when each character of `speakable(text)`
- * is. Undefined when the two do not line up, and then the words share the voice
- * by their length instead.
+ * When each written word is said, from when each character of
+ * `speakable(text, language)` is. Undefined when the two do not line up, and
+ * then the words share the voice by their length instead.
  */
-export function spokenTimes(text: string, characters: ReadonlyArray<{ start: number; end: number }>): ExplainerTimedWord[] | undefined {
-  const spoken = speakable(text);
+export function spokenTimes(text: string, characters: ReadonlyArray<{ start: number; end: number }>, language?: string): ExplainerTimedWord[] | undefined {
+  const spoken = speakable(text, language);
   const said = codeExplainerWords(spoken);
-  const counts = spokenWordCounts(text);
+  const counts = spokenWordCounts(text, language);
   if (characters.length !== spoken.length || counts.reduce((sum, count) => sum + count, 0) !== said.length) return undefined;
   let next = 0;
   return codeExplainerWords(text).map((word, index) => {

@@ -184,7 +184,7 @@ export function explainerPage(spec: CodeExplainerSpec, timing: ExplainerTiming, 
   const { css, duration, stage, scripts } = explainerStage(spec, timing, options.audio);
   const chapters = explainerChapters(spec, timing);
   return `<!doctype html>
-<html data-captions="on">
+<html lang="${spec.language ?? "en"}" data-captions="on">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width">

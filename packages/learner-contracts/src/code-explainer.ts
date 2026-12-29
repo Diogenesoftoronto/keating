@@ -188,6 +188,8 @@ export interface CodeExplainerSpec {
   version: typeof CODE_EXPLAINER_VERSION;
   title: string;
   subtitle?: string;
+  /** What the narration is written in, as a language tag such as `fr` or `pt-BR`. English when absent. */
+  language?: string;
   repo?: CodeExplainerRepo;
   theme?: CodeExplainerTheme;
   files: CodeExplainerFile[];
@@ -288,6 +290,7 @@ export function findCodeExplainerFile(files: readonly CodeExplainerFile[], windo
 
 const MAX_ISSUES = 24;
 const LANGUAGE = /^[a-z0-9][a-z0-9+#.-]{0,23}$/;
+const SPOKEN_LANGUAGE = /^[a-z]{2,3}(?:-[A-Za-z0-9]{2,8}){0,3}$/;
 const COMMIT = /^[A-Za-z0-9][A-Za-z0-9._/-]{0,79}$/;
 const SYMBOL = /^[\p{L}\p{N}_$#@.:<>~!?*-]{1,80}$/u;
 // Line breaks, control characters, bidirectional overrides and unpaired surrogates.
@@ -303,7 +306,7 @@ const NODE_KEYS = new Set(["id", "label", "path", "startLine", "endLine", "symbo
 const EDGE_KEYS = new Set(["id", "from", "to", "label"]);
 const CHECK_KEYS = new Set(["question", "answer"]);
 const SCENE_KEYS = new Set(["id", "title", "narration", "caption", "minSeconds", "layout"]);
-const SPEC_KEYS = new Set(["version", "title", "subtitle", "repo", "theme", "files", "paths", "scenes"]);
+const SPEC_KEYS = new Set(["version", "title", "subtitle", "language", "repo", "theme", "files", "paths", "scenes"]);
 const OUTLINE_KEYS = new Set(["title", "kind", "subtitle", "opening", "seconds", "repo", "theme", "paths", "marks", "steps", "check"]);
 const OUTLINE_EDGE_KEYS = new Set(["to", "label", "line"]);
 const OUTLINE_STEP_KEYS = new Set([...PLACE_KEYS, "id", "title", "why", "focus", "before", "change", "symbols", "edges"]);
@@ -723,6 +726,7 @@ export function codeExplainerSpecIssues(value: unknown): string[] {
   const report = createReport();
   if (!checkRecord(report, "The spec", value, SPEC_KEYS)) return report.issues;
   if (value.version !== CODE_EXPLAINER_VERSION) report.add("version", `must be ${CODE_EXPLAINER_VERSION}.`);
+  if (value.language !== undefined && (typeof value.language !== "string" || !SPOKEN_LANGUAGE.test(value.language))) report.add("language", "must be a language tag, such as fr or pt-BR.");
   const paths = checkHeader(report, value, CODE_EXPLAINER_LIMITS);
   const sources = sourcesOf(checkFiles(report, value.files), paths);
   if (!checkList(report, "scenes", value.scenes, 1, CODE_EXPLAINER_LIMITS.scenes)) return report.issues;

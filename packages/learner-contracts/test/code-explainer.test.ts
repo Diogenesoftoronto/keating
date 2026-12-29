@@ -61,6 +61,13 @@ describe("code explainer spec", () => {
     expect(validateCodeExplainerSpec(JSON.parse(JSON.stringify(value)))).toBe(true);
   });
 
+  test("names the language it is told in, with a tag that a browser knows", () => {
+    for (const language of ["fr", "pt-BR", "zh-Hant-TW"]) expect(codeExplainerSpecIssues({ ...spec(everyLayout[0]!), language })).toEqual([]);
+    for (const language of ["French", "fr_FR", "", 'fr" onload="', 7]) {
+      expect(codeExplainerSpecIssues({ ...spec(everyLayout[0]!), language })).toEqual(["language must be a language tag, such as fr or pt-BR."]);
+    }
+  });
+
   const rejected: Array<[string, (value: any) => void, string]> = [
     ["an unknown version", (value) => { value.version = 2; }, "version must be 1."],
     ["markup smuggled in as a new field", (value) => { value.scenes[0].html = "<script>alert(1)</script>"; }, 'scenes[0] has an unknown field "html".'],
