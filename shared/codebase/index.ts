@@ -14,9 +14,12 @@
  * story itself (`buildStory`, from the `RepositoryHistory` a reader brings back;
  * `createGitLogParser` reads git's own log, and `reasonsBehind` says why a single
  * change was made), the sessions recorded behind its commits (`readCheckpoint`,
- * `readSessions`), the atlas: the repository as nested levels of boxes
- * (`buildAtlas`, `atlasPlate`) and where each one is drawn (`layoutPlate`), and
- * the course: units, lessons, activities and checkpoints (`buildCourse`).
+ * `readSessions`), why one place is the way it is (`createWhyReader` reads the
+ * changes to a file and what was said about one, `traceLines` finds the changes
+ * that wrote some lines, `whyChange` and `whatWasSaid` tell it), the atlas: the
+ * repository as nested levels of boxes (`buildAtlas`, `atlasPlate`) and where each
+ * one is drawn (`layoutPlate`), and the course: units, lessons, activities and
+ * checkpoints (`buildCourse`).
  *
  * Landing on this branch, with these signatures:
  *
@@ -65,3 +68,6 @@ export {
 export { buildQuestions, type BuildQuestionsOptions } from "./questions.js";
 export { buildTour, type BuildTourOptions } from "./tour.js";
 export { validateCodebaseIndex, validateCodebaseTour, validateQuestionBank } from "./validate.js";
+export { isTold, whatWasSaid, whyChange, whyChanges, whyReview, type Evidence, type Said, type SaidOptions, type WhyChange } from "./why/changes.js";
+export { traceLines, type LineRange, type LineTrace, type TracedChange, type TraceOptions } from "./why/lines.js";
+export { createWhyReader, type Discussion, type FileCommits, type WhyCommit, type WhyReader, type WhyReaderOptions } from "./why/reader.js";

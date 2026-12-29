@@ -1,0 +1,138 @@
+/**
+ * Why a change was made, from whatever has been read about it: what was asked
+ * for in a recorded session, what its makers wrote, and the trouble it answers.
+ * The note beside the code, the review of a change, the tutor and the command
+ * line all say it from here, so that they never disagree.
+ */
+import type { AskedSession } from "../entire.js";
+import { clip } from "../plain.js";
+import type { RepoChange } from "../source.js";
+import type { HistoryCommit, HistoryDiscussion, StoryQuote, StorySource, StorySourceKind } from "../story-types.js";
+import { readMessage } from "../story/messages.js";
+import { reasonsBehind, type Reasoning } from "../story/reasons.js";
+import { createSources, isSameQuote } from "../story/sources.js";
+import { MAX_QUOTE } from "../story/text.js";
+import type { Discussion } from "./reader.js";
+
+/** What has been read about one change. All of it can be missing. */
+export interface Evidence {
+  sessions?: readonly AskedSession[];
+  discussion?: Discussion;
+  /** The commits it is made of, for a pull request. */
+  commits?: readonly HistoryCommit[];
+}
+
+export interface WhyChange extends Reasoning {
+  commit: HistoryCommit;
+  /** The first line of its message as a title. */
+  title: string;
+  /** What was asked for, in the words of whoever asked: the first request of each recorded session, at most 2. */
+  asked: StoryQuote[];
+  /** Other changes in the list that the same request led to. */
+  also: HistoryCommit[];
+  /** Nothing anyone would ask about, such as formatting or a version number. */
+  isRoutine: boolean;
+}
+
+const MOST_REQUESTS = 2;
+
+/**
+ * Puts together why one change was made. With `path`, only sessions that
+ * changed that file count, or whose record does not say what they changed. The
+ * sources carry the names of whoever wrote them in `by`, because there is no
+ * list of people here to look them up in.
+ */
+export function whyChange(commit: HistoryCommit, { sessions = [], discussion, commits = [] }: Evidence = {}, path?: string): WhyChange {
+  const sources = createSources({ personOf: (name, handle) => name || handle });
+  const made = new Set([commit, ...commits].map(({ sha }) => sha));
+  const own = sessions.filter((session) => made.has(session.commit) && (!path || !session.files.length || session.files.includes(path)));
+  const requests = new Map(own.map((session) => [session.prompts[0]!, session]));
+  const asked = [...requests].slice(0, MOST_REQUESTS).map(([request, session]): StoryQuote => ({ text: clip(request, MAX_QUOTE), source: sources.session(session) }));
+  const { title, isRoutine } = readMessage(commit.message);
+  const reasoning = reasonsBehind({ commit, commits, pull: discussion?.pull ?? null, issues: discussion?.issues ?? [] }, sources);
+  return {
+    ...reasoning, commit, title: title || commit.sha.slice(0, 7), asked, also: [], isRoutine,
+    // Whoever asked has said it better than any guess could.
+    reasons: asked.length ? reasoning.reasons.filter(({ basis }) => basis !== "inferred") : reasoning.reasons,
+    sources: sources.pick(new Set([...asked.map(({ source }) => source), ...reasoning.sources.map(({ id }) => id)])),
+  };
+}
+
+/** The same for a change that is open for review. What its author wrote is in it already; `evidence` adds the issue and the requests, once they have been read. */
+export function whyReview(change: RepoChange, { sessions, discussion }: Evidence = {}): WhyChange {
+  const { kind, number, title, body, author, date, url, state, to, files, commits = [] } = change;
+  const itself: HistoryCommit = (kind === "commit" && commits.find(({ sha }) => sha === to)) || {
+    sha: to, message: [title, body].filter(Boolean).join("\n\n"), author: author ?? "", handle: null, coAuthors: [], date: date ?? "", parents: 1, url,
+  };
+  const touched = files.map(({ path, previousPath, additions, deletions }) => ({ path, ...(previousPath ? { previousPath } : {}), additions, deletions }));
+  if (kind === "commit") return whyChange({ ...itself, files: touched }, { sessions, discussion });
+  const pull: HistoryDiscussion = {
+    kind: "pull", number: number!, title, body: body ?? "", author, url, openedAt: date ?? "", closedAt: state === "open" ? null : date, state: state ?? "open", labels: [], comments: 0, support: 0,
+  };
+  // It is no commit itself, so nothing made up for it here may be quoted as one, or stand in the way of its last commit, whose id it has.
+  const whole = whyChange({ ...itself, sha: `pull:${number}`, message: title, files: touched }, { sessions, commits, discussion: { pull, issues: discussion?.issues ?? [] } });
+  return { ...whole, commit: itself };
+}
+
+/** Somebody wrote down why: a guess does not count. */
+export function isTold({ asked, problem, reasons }: Pick<WhyChange, "asked" | "problem" | "reasons">): boolean {
+  return asked.length > 0 || problem !== null || reasons.some(({ basis }) => basis !== "inferred");
+}
+
+/**
+ * The changes in a list of commits with why each was made, in the same order.
+ * Merges are left out, since they only bring together what others wrote. A
+ * request that led to several changes is told once, with the first of them.
+ */
+export function whyChanges(commits: readonly HistoryCommit[], evidenceOf: (commit: HistoryCommit) => Evidence | undefined, path?: string): WhyChange[] {
+  const byRequest = new Map<string, WhyChange>();
+  return commits.filter(({ parents }) => parents < 2).flatMap((commit): WhyChange[] => {
+    const change = whyChange(commit, evidenceOf(commit), path);
+    const request = change.asked[0]?.text;
+    const earlier = request === undefined ? undefined : byRequest.get(request);
+    if (!earlier) { if (request !== undefined) byRequest.set(request, change); return [change]; }
+    const rest = { ...change, asked: change.asked.slice(1) };
+    if (isTold(rest)) return [rest];
+    earlier.also.push(commit);
+    return [];
+  });
+}
+
+/** Words about a change from one source, ready to be shown. */
+export interface Said {
+  /** What to call them, so that a request is never taken for a commit message, or the other way round. */
+  label: string;
+  quotes: StoryQuote[];
+  source: StorySource;
+}
+
+export interface SaidOptions {
+  /** Begins with the trouble, as a review does. Otherwise whoever asked for the change or made it speaks first. */
+  problemFirst?: boolean;
+  /** What the forge calls a change that is put forward: "pull request" when absent. */
+  proposal?: string;
+}
+
+/** Who said it, in the order they are heard: whoever asked for the change, whoever made it, and whoever had the trouble. */
+const TURNS: readonly StorySourceKind[] = ["session", "pull", "commit", "issue"];
+
+/** Who said what about why a change was made, one entry for each source. What only repeats its title is left out. */
+export function whatWasSaid({ asked, problem, reasons, sources, title, commit }: WhyChange, { problemFirst = false, proposal = "pull request" }: SaidOptions = {}): Said[] {
+  const labels: Partial<Record<StorySourceKind, string>> = { session: "What was asked for", pull: `The ${proposal} says`, commit: "The commit message says", issue: "The problem it answers" };
+  const heading = [title, commit.message.split("\n", 1)[0]!].map(bare);
+  const said = new Map<string, Said>();
+  const told: StoryQuote[] = [];
+  // What was wrong comes before what was done about it, when one person tells both.
+  for (const quote of [...(problem ? [problem] : []), ...asked, ...reasons.flatMap(({ quotes }) => quotes)]) {
+    const source = sources.find(({ id }) => id === quote.source);
+    if (!source || heading.some((line) => line.includes(bare(quote.text))) || told.some((earlier) => isSameQuote(earlier, quote))) continue;
+    told.push(quote);
+    const known = said.get(source.id);
+    if (known) known.quotes.push(quote);
+    else said.set(source.id, { label: labels[source.kind] ?? source.title, quotes: [quote], source });
+  }
+  const turn = ({ id, kind }: StorySource) => problemFirst && id === problem?.source ? -1 : TURNS.indexOf(kind);
+  return [...said.values()].sort((a, b) => turn(a.source) - turn(b.source));
+}
+
+const bare = (text: string) => text.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, " ").trim();
