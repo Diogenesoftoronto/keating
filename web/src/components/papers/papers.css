@@ -342,6 +342,8 @@ dl.pp-key > div { display: grid; grid-template-columns: minmax(0, 3fr) minmax(0,
   .pp-entry { grid-template-columns: minmax(0, 1fr); }
 }
 @media (max-width: 760px) {
+  .pp-top > .k-button { gap: 0; }
+  .pp-top > .k-button > span:not(:has(svg)) { position: absolute; clip-path: inset(50%); }
   .pp-main[data-view=read] { grid-template-columns: minmax(0, 1fr); }
   .pp-bar { padding-inline-start: .6rem; }
   .pp-text { padding-inline: .8rem; }
@@ -352,8 +354,10 @@ dl.pp-key > div { display: grid; grid-template-columns: minmax(0, 3fr) minmax(0,
   .pp-resume { max-height: 32dvh; overflow: auto; }
 }
 @media (pointer: coarse) {
-  .pp :is(.rd-seg button, .pp-moves button, .pp-chips button, .pp-recovery button, .rd-sign button, .pp-contents button, .pp-link) { min-height: 44px; }
-  .pp-passages .pp-link, .pp-facts dt .pp-link, .pp-resume .pp-link { display: inline-flex; align-items: center; }
+  .pp :is(.rd-seg button, .pp-moves button, .pp-chips button, .pp-recovery button, .rd-sign button, .pp-contents button, .pp-actions .pp-link, .pp-bar .pp-link) { min-height: 44px; }
+  .pp-contents li { padding-block: 0 .2rem; }
+  .pp p > .pp-link, .pp-gallery p > .pp-link { min-height: 0; }
+  .pp-passages .pp-link, .pp-facts dt .pp-link { display: inline-flex; align-items: center; min-height: 44px; }
   .rd-row > a { min-height: 44px; align-items: center; }
   .pp-mention-card > button:not(.pp-picture) { min-height: 44px; }
   .pp-entry h3 a, .pp-list-head nav a { display: inline-block; min-height: 44px; padding-top: .3rem; }

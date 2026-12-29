@@ -10,6 +10,7 @@
  *   figures a text points to, `structure.ts` asks questions about a paper nobody
  *   has prepared.
  * - `open-index.ts` describes and checks the open index in `web/public/papers/`.
+ *   `cards.ts` makes it from the cards people write. Only the script uses that one, so it is not exported here.
  *
  * Nothing here fetches, stores or draws: it runs the same in the browser, on the
  * server and in `scripts/build-paper-index.ts`. docs/open-papers.md is the guide.
