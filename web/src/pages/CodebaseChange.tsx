@@ -11,8 +11,8 @@ import { ago, plural } from "../components/codebase/labels";
 import { FailurePage, OpeningPage } from "../components/codebase/Opening";
 import { Panes } from "../components/codebase/Panes";
 import { PracticeRoundView, type PracticeRound } from "../components/codebase/PracticeView";
+import { AuthorsWords, prepareReview, ReviewWhy, useReview } from "../components/codebase/WhyNote";
 import { CodeSpans } from "../components/lesson/CodeSpans";
-import { prepareReview, restOfWords, ReviewWhy, useReview } from "../components/codebase/WhyNote";
 import { AppBar, Button, Chip } from "../design-system/kit";
 import { useMediaQuery } from "../hooks/use-media-query";
 import { useSeo } from "../hooks/useSeo";
@@ -32,7 +32,6 @@ function About({ reviewed, begin, watch }: { reviewed: ReviewedChange; begin(): 
 	const { repo, change, walkthrough, older, newer } = reviewed;
 	const { revision } = change;
 	const why = useReview(repo, change);
-	const words = restOfWords(change, why);
 	// Lock files and generated code are not read, so what is said about the change is about the others.
 	const isRead = useMemo(() => { const paths = new Set([older, newer].flatMap((side) => side?.index.files.map((file) => file.path) ?? [])); return (file: { path: string }) => paths.has(file.path); }, [older, newer]);
 	const read = change.files.filter(isRead);
@@ -51,7 +50,7 @@ function About({ reviewed, begin, watch }: { reviewed: ReviewedChange; begin(): 
 			{unread.length > 0 && <p className="cb-faint">{unread.length > 3 ? `It also changes ${unread.length} files that Keating does not read, such as lock files and generated code.`
 				: <>It also changes {unread.map((file, at) => <span key={file.path}>{at > 0 && (at === unread.length - 1 ? " and " : ", ")}<code>{file.path}</code></span>)}, which Keating does not read.</>}</p>}
 		</header>
-		{words && <section><h3>Everything the author wrote</h3><p className="cb-author-words">{words}</p></section>}
+		<AuthorsWords change={change} why={why} />
 		{walkthrough.affected.modules.length > 0 && <section><h3>Parts of the code it touches</h3><p className="cb-packages">{walkthrough.affected.modules.map((module) => <code key={module}>{module === "." ? "top folder" : module}</code>)}</p></section>}
 		{!walkthrough.steps.length && <p className="cb-problem">Nothing in it changes code that Keating reads, so there is nothing to walk through.</p>}
 		{change.incomplete && <p className="cb-faint">Only some of the changed files are listed, because there are so many.</p>}

@@ -80,6 +80,7 @@ export const KEATING_TOOL_RISKS: Readonly<Record<string, ToolRiskClass>> = {
   start_practice: "informational",
   learner_progress: "sensitive-read",
   read_change: "informational",
+  why_code: "informational",
 };
 
 export function classifyTool(name: string): ToolSecurityDescriptor {
