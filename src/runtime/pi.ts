@@ -3,8 +3,9 @@ import { existsSync, statSync, readFileSync } from "node:fs";
 import { mkdir, readFile, readdir, writeFile } from "node:fs/promises";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
-import { spawn, spawnSync } from "node:child_process";
+import { execFile, spawn } from "node:child_process";
 import { homedir } from "node:os";
+import { promisify } from "node:util";
 import { FileAuthStorageBackend } from "@earendil-works/pi-coding-agent";
 
 import { DEFAULT_PI_PROVIDER, FALLBACK_PI_MODELS, type KeatingConfig, loadKeatingConfig, mergePiDefaultsWithOverrides } from "../core/config.js";
@@ -80,19 +81,23 @@ function missingRuntimeMessage(report: AiRuntimeReport): string {
   ].join("\n");
 }
 
-function resolveStandaloneAgent(): AiRuntimeDetails | null {
-  const result = spawnSync("which", ["pi"], { encoding: "utf8", env: process.env });
-  if (result.status === 0 && result.stdout.trim()) {
-    const command = result.stdout.trim();
-    const versionResult = spawnSync(command, ["--version"], { encoding: "utf8", env: process.env });
-    if (versionResult.status === 0 && /^\d+\.\d+\.\d+/.test(versionResult.stdout.trim())) {
-      return {
-        kind: "binary",
-        command
-      };
-    }
+const execFileAsync = promisify(execFile);
+
+/** What a command prints, or null when it is missing or fails. Waiting for it leaves the terminal interface free to draw. */
+async function commandOutput(command: string, args: string[]): Promise<string | null> {
+  try {
+    const { stdout } = await execFileAsync(command, args, { encoding: "utf8", env: process.env });
+    return stdout.trim();
+  } catch {
+    return null;
   }
-  return null;
+}
+
+async function resolveStandaloneAgent(): Promise<AiRuntimeDetails | null> {
+  const command = await commandOutput("which", ["pi"]);
+  if (!command) return null;
+  const version = await commandOutput(command, ["--version"]);
+  return version && /^\d+\.\d+\.\d+/.test(version) ? { kind: "binary", command } : null;
 }
 
 const CLI_AGENT_PACKAGES = [
@@ -351,7 +356,7 @@ async function resolveEmbeddedAgent(packageRoot = resolvePackageRoot()): Promise
 
 export async function detectAiRuntime(cwd: string): Promise<AiRuntimeReport> {
   const config = await loadKeatingConfig(cwd);
-  const standalone = resolveStandaloneAgent();
+  const standalone = await resolveStandaloneAgent();
   const embedded = await resolveEmbeddedAgent();
 
   let selected: AiRuntimeDetails | null = null;
