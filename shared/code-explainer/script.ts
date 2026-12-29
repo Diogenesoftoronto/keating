@@ -114,7 +114,7 @@ const FILE_PATH = /(?<![\p{L}\p{N}_/:.@-])(?:[\p{L}\p{N}_@.$+[\]-]+\/)+[\p{L}\p{
  * and the picture shows where things are. A path keeps them when its file would
  * sound the same as another one that is talked about.
  */
-export function withoutFolders(text: string, known: readonly string[] = []): string {
+function withoutFolders(text: string, known: readonly string[] = []): string {
   const paths = [...known, ...text.match(FILE_PATH) ?? []];
   return text.replace(FILE_PATH, (path) => paths.some((other) => other !== path && placeOf(other) === placeOf(path)) ? path : placeOf(path));
 }
