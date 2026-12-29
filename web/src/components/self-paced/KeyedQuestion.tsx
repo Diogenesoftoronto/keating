@@ -54,7 +54,7 @@ export function KeyedQuestion({ heading, question, attempts, passages, source, n
 		if (response && !isBusy) void run(() => onSubmit(response, isHinted.current), "Your answer could not be saved. It is still here, so try again.");
 	};
 	const isRight = shown?.verdict === "met";
-	return <section className="self-paced__question sp-keyed" aria-label={heading}>
+	return <section className="self-paced__question sp-keyed cb-question" aria-label={heading}>
 		<h4>{heading}</h4>
 		<QuestionBody key={shown?.id ?? `open-${last?.id}`} question={{ id: question.id, question, ...question.about }} checked={shown !== undefined} given={shown?.response} onAnswer={heard} onEnter={check} onHint={() => { isHinted.current = true; }} />
 		{!shown ? <footer className="lesson-foot sp-footer">

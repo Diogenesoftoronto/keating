@@ -1,8 +1,9 @@
-import { useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import type { UiDocumentNode } from "@keating/learner-contracts";
 import { KeatingGlyph } from "../../design-system/glyphs";
 import { Button, EmptyState, Note } from "../../design-system/kit";
-import { ACTIVITY_LABELS, completionCondition, RIGHT_ANSWERS, type ActivityMaterial, type ActivityProgress, type CourseEvidence, type SelfPacedCourse, type Verdict } from "../../keating/self-paced/contract";
+import type { CodeTexts } from "../../keating/codebase/library";
+import { ACTIVITY_LABELS, completionCondition, RIGHT_ANSWERS, type ActivityMaterial, type ActivityProgress, type CourseEvidence, type CourseSource, type SelfPacedCourse, type Verdict } from "../../keating/self-paced/contract";
 import { compareAnswer, hasFreshNotes, isAnswerFresh, recordOutcome, recordRead, reviewAnswer, submitAnswer } from "../../keating/self-paced/controller";
 import { prepareAgain } from "../../keating/self-paced/jobs";
 import { canSettle, documentOf, isKeyed, outcomeOf, verdictOf, type Outcome } from "../../keating/self-paced/questions";
@@ -10,6 +11,7 @@ import { selfPacedStore as store } from "../../keating/self-paced/store";
 import { SharedUiDocumentRenderer } from "../../keating/openui/shared-renderer";
 import { playCue } from "../../keating/sound/cue";
 import { answerCue } from "../../keating/sound/cue-ids";
+import { FilesProvider } from "../codebase/desk";
 import { LessonFrame } from "../lesson/LessonFrame";
 import { Attempt } from "./Attempt";
 import { KeyedQuestion } from "./KeyedQuestion";
@@ -37,6 +39,19 @@ function Exercise({ node, material, attempts, onOutcome }: { node: UiDocumentNod
 	</div>;
 }
 
+/** The files that code in a course about a repository was cut from. What reads them comes with the first such course. */
+function useRepositoryFiles({ repository }: CourseSource): CodeTexts | undefined {
+	const key = repository?.key;
+	const [files, setFiles] = useState<CodeTexts>();
+	useEffect(() => {
+		if (!key) return;
+		let isGone = false;
+		void import("../../keating/self-paced/repository").then(({ filesOf }) => filesOf(key)).then((found) => { if (!isGone) setFiles(found); }).catch(() => undefined);
+		return () => { isGone = true; };
+	}, [key]);
+	return files;
+}
+
 export type AfterActivity = { title: string; go: () => void } | { waiting: string } | undefined;
 
 export interface ActivityWorkProps {
@@ -61,6 +76,7 @@ export function ActivityWork({ course, item, material, evidence, isChanging, now
 	const { isBusy, error, run } = useTask(onChanged);
 	const latest = useRef(evidence);
 	latest.current = evidence;
+	const files = useRepositoryFiles(course.source);
 	if (!material) return <EmptyState role="status" heading="This activity is not prepared yet.">It appears here as soon as it is ready.</EmptyState>;
 
 	const { source } = course;
@@ -72,9 +88,10 @@ export function ActivityWork({ course, item, material, evidence, isChanging, now
 	const isFresh = hasFreshNotes(activity, evidence, now);
 	const headingOf = (index: number) => isAssessed ? `Question ${index + 1}` : questions.length > 1 ? `Check yourself, question ${index + 1} (optional)` : "Check yourself (optional)";
 	const noteOn = (id: string) => !isAssessed ? undefined
+		: isNotesOpen ? "The notes are open, so this counts as “with help”."
 		: isFresh ? "You saw the notes not long ago, so answers count as “with help” for now."
 		: isAnswerFresh(id, evidence, now) ? "You saw what answers this not long ago, so it counts as “with help” for now."
-		: "Answers given with the notes or a hint in view count as “with help”.";
+		: undefined;
 	const showNotes = () => {
 		setNotesOpen(!isNotesOpen);
 		if (!isNotesOpen && !isDone && !isFresh) void run(() => recordRead(store(), course.id, activity.id), "That the notes were opened could not be saved.");
@@ -87,7 +104,7 @@ export function ActivityWork({ course, item, material, evidence, isChanging, now
 	};
 	const gone = own.filter(({ questionId, answer }) => questionId && answer && !questions.some(({ id }) => id === questionId) && !components.some(({ id }) => id === questionId));
 
-	return <LessonFrame className="self-paced__work k-reveal" glyph={isAssessed ? "edit" : "book"} title={activity.title} kind={ACTIVITY_LABELS[activity.kind]}
+	return <FilesProvider value={files}><LessonFrame className="self-paced__work k-reveal" glyph={isAssessed ? "edit" : "book"} title={activity.title} kind={ACTIVITY_LABELS[activity.kind]}
 		tools={isAssessed && <Button size="sm" variant="ghost" aria-expanded={isNotesOpen} onClick={showNotes}>{isNotesOpen ? "Hide the notes" : "Show the notes"}</Button>}>
 		<p className="self-paced__hint">{completionCondition(activity.kind).description}{isAssessed && !isDone && item.right > 0 && ` ${item.right} of ${RIGHT_ANSWERS} so far.`}</p>
 		{material.groundedIn === "model-knowledge" ? <Note>Prepared from what the model knows about the source, not from text you supplied. Check details against the source.</Note>
@@ -122,5 +139,5 @@ export function ActivityWork({ course, item, material, evidence, isChanging, now
 		{isDone && after && ("go" in after
 			? <div className="self-paced__actions k-reveal"><Button variant="primary" onClick={after.go}>Next: {after.title} <KeatingGlyph name="right" size={14} /></Button></div>
 			: <p className="self-paced__hint k-reveal">{after.waiting}</p>)}
-	</LessonFrame>;
+	</LessonFrame></FilesProvider>;
 }

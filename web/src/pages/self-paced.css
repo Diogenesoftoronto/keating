@@ -40,12 +40,13 @@
 .self-paced__question + .self-paced__question { border-top: 1px solid var(--line); padding-top: .48rem; }
 .sp-main .k-prose { min-width: 0; overflow-x: auto; }
 .sp-main .k-prose p { font-family: var(--k-reading); }
+/* The tutor's pen, as for every other question put to the learner. */
+.sp-main .self-paced__prompt p { font: var(--margin-weight) .8173rem/1.38 var(--font-margin); letter-spacing: var(--keating-type-tracking); font-synthesis: none; }
 .self-paced__attempts li { border-top: 1px solid var(--line); padding-block: .38rem; }
-.sp-keyed .shared-activity { border: 0; padding: 0; margin: 0; }
 .sp-keyed .cb-verdict > .k-prose { font: .625rem/1.5 var(--font-ui); }
 .sp-rubric { display: grid; gap: .38rem; padding: .48rem .58rem; border-inline-start: 3px solid var(--line); background: var(--paper-deep); }
-.sp-origin { margin-block: -.3rem .6rem; font: .52rem/1.45 var(--mono-body); color: var(--ink-soft); }
-.sp-main .k-prose .sp-origin { font-family: var(--mono-body); }
+.self-paced__material { display: grid; grid-template-columns: minmax(0,1fr); gap: .48rem; }
+.sp-main .sp-origin { margin-top: -.24rem; font: .52rem/1.45 var(--mono-body); color: var(--ink-soft); }
 .sp-passages { display: grid; gap: .48rem; min-width: 0; }
 .sp-passages figure { display: grid; gap: .2rem; min-width: 0; margin: 0 0 .58rem; }
 .sp-passages figcaption { font: .52rem/1.45 var(--mono-body); color: var(--ink-soft); }

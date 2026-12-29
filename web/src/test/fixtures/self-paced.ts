@@ -55,7 +55,7 @@ export const inWords = (question: { id: string }, answer: string): UiQuestionGro
 export const judged = (id: string, credit: number, isMeasured: boolean): BrowserQuestionJudgement => {
 	const verdict = credit === 1 ? "correct" : credit === 0 ? "incorrect" : "partial";
 	return {
-		final: { id, verdict: isMeasured ? verdict : "abstain", credit: isMeasured ? credit : null, grading: isMeasured ? "model" : "pending", tier: "typed-judgement", source: "proxy", evidenceQuote: null, rubricSource: "authored", attempts: [] } as unknown as BrowserQuestionJudgement["final"],
+		final: { id, verdict: isMeasured ? verdict : "pending", credit: isMeasured ? credit : null, grading: isMeasured ? "model" : "pending", tier: "typed-judgement", source: "proxy", evidenceQuote: null, rubricSource: "authored", attempts: [] } as unknown as BrowserQuestionJudgement["final"],
 		proposal: isMeasured ? null : { verdict, credit, evidenceQuote: null, backend: { model: "test-judge" } } as unknown as BrowserQuestionJudgement["proposal"],
 		evidenceKind: isMeasured ? "calibrated-model-grade" : "model-estimate",
 	};

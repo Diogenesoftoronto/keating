@@ -236,7 +236,7 @@ test.concurrent("a reading that failed can be asked for again, and an estimate i
 	expect(await page.getByText("socket hang up").count()).toBe(0);
 	isBack = true;
 	await press(opened, "Have it read");
-	await page.getByText("The review suggests the answer is correct.").waitFor();
+	await page.getByText("A model read this and thinks it is right.").waitFor();
 	// It settles nothing, so the learner is still asked how theirs compares.
 	expect((await only(opened)).evidence.at(-1)!.verdict).toBeUndefined();
 	await page.getByRole("button", { name: "It says all of this" }).waitFor();

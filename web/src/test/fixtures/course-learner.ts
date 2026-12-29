@@ -65,8 +65,10 @@ export class CourseLearner {
 			return;
 		}
 		if (question.kind !== "matching") throw new Error(`No learner knows how to answer ${question.kind}.`);
+		// A match belongs to one row at a time, so a wrong answer gives each row the match of the next.
+		const wanted = right ? correctMatches : [...correctMatches.slice(1), ...correctMatches.slice(0, 1)];
 		for (const [at, item] of items.entries()) {
-			const match = choices.find((choice) => (choice.id === correctMatches[at]) === right)!;
+			const match = choices.find((choice) => choice.id === wanted[at])!;
 			await this.#page.getByRole("combobox", { name: `${question.choiceLabel ?? "Choice"} for ${withoutCodeSpans(item)}`, exact: true }).click();
 			await this.#page.getByRole("option", { name: withoutCodeSpans(match.label), exact: true }).click();
 		}

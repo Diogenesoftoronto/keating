@@ -1,8 +1,7 @@
 import type { ReactNode } from "react";
 import { KeatingGlyph, type GlyphName } from "../../design-system/glyphs";
 import { EVIDENCE_LABELS, type CourseEvidence, type Verdict } from "../../keating/self-paced/contract";
-import { checkOf, creditOf } from "../../keating/self-paced/marking";
-import { QuestionJudgementReviewView } from "../QuestionJudgementReview";
+import { JudgeNote } from "./JudgeNote";
 import { dated } from "./words";
 
 const VERDICTS: Record<Verdict, { glyph: GlyphName; words: string; own: string }> = {
@@ -30,7 +29,7 @@ export function Attempt({ record, isNew, children }: AttemptProps) {
 		</p>
 		<p className="self-paced__answer">{answer}</p>
 		{feedback && <p className="self-paced__feedback"><strong>Keating’s feedback (AI):</strong> {feedback}</p>}
-		{judgement && <QuestionJudgementReviewView checks={[checkOf(record, "", creditOf(judgement))]} />}
+		{judgement && <JudgeNote judgement={judgement} answer={answer ?? ""} />}
 		{children}
 	</li>;
 }
