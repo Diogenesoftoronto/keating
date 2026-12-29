@@ -1,0 +1,46 @@
+[workspace]
+resolver = "3"
+members = ["crates/*"]
+
+[workspace.package]
+version = "0.0.0" # The app's version is the one in desktop/package.json.
+edition = "2024"
+rust-version = "1.92"
+license = "MPL-2.0"
+publish = false
+
+[workspace.dependencies]
+keating-cases = { path = "crates/cases" }
+keating-contracts = { path = "crates/contracts" }
+keating-core = { path = "crates/core" }
+keating-kit = { path = "crates/kit" }
+serde = { version = "1", features = ["derive"] }
+# The web app counts on the order of fields and on exact numbers, and so does everything that reads its data.
+serde_json = { version = "1", features = ["float_roundtrip", "preserve_order", "raw_value"] }
+tempfile = "3"
+tokio = { version = "1", features = ["fs", "io-util", "macros", "net", "process", "rt-multi-thread", "sync", "time"] }
+
+# GPUI Kit pins the GPUI release it belongs to and hands on all of its names.
+gpui = { package = "gpui-kit", version = "1.2", default-features = false, features = ["assets", "component", "gpui-pre", "syntect", "x11"] }
+
+[workspace.lints.rust]
+unsafe_op_in_unsafe_fn = "deny"
+unused_must_use = "deny"
+
+[workspace.lints.clippy]
+dbg_macro = "deny"
+todo = "deny"
+unimplemented = "deny"
+
+[profile.dev]
+debug = "line-tables-only"
+
+[profile.dev.package."*"]
+debug = false
+opt-level = 1
+
+[profile.release]
+codegen-units = 1
+lto = "thin"
+opt-level = "s"
+strip = "symbols"

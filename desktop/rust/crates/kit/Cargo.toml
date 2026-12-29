@@ -1,0 +1,21 @@
+[package]
+name = "keating-kit"
+description = "Keating's look and its controls, drawn natively."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+[features]
+# Lets a program on this computer drive the window and photograph it. Never part of a released app.
+driver = ["gpui/driver"]
+
+[dependencies]
+gpui.workspace = true
+
+[dev-dependencies]
+gpui = { workspace = true, features = ["driver"] }

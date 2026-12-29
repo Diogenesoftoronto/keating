@@ -1,0 +1,22 @@
+//! What a Keating desktop app does with the computer: the workspace and its
+//! programs, credentials, sign-ins, the offline tutor and the host process. It
+//! knows no window.
+//!
+//! `desktop/contract` says how these parts behave; the tests here run the same
+//! cases as those of the Electron app.
+
+pub mod credentials;
+pub mod environment;
+pub mod failure;
+pub mod folders;
+pub mod host;
+pub mod json;
+pub mod keyring;
+pub mod links;
+pub mod oauth;
+pub mod offline;
+mod random;
+pub mod safe_storage;
+pub mod tree;
+pub mod vault;
+pub mod workspace;

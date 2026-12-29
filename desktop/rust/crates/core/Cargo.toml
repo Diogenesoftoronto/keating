@@ -1,0 +1,55 @@
+[package]
+name = "keating-core"
+description = "Everything a Keating desktop app does outside its window: the workspace, credentials, sign-ins, the offline tutor and the processes behind them."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+aes = "0.9"
+aes-gcm = { version = "0.11", default-features = false, features = ["aes", "alloc"] }
+base64 = "0.23"
+cbc = { version = "0.2", features = ["alloc", "block-padding"] }
+dunce = "1"
+futures-util = { version = "0.3", default-features = false, features = ["std"] }
+getrandom = "0.4"
+httparse = "1"
+pbkdf2 = { version = "0.13", features = ["hmac"] }
+reqwest = { version = "0.13", default-features = false, features = ["stream", "system-proxy"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = { version = "1", features = ["float_roundtrip", "preserve_order", "raw_value"] }
+sha1 = "0.11"
+sha2 = "0.11"
+subtle = "2"
+tempfile = "3"
+tokio = { version = "1", features = ["fs", "io-util", "macros", "net", "process", "rt-multi-thread", "sync", "time"] }
+tokio-util = "0.7"
+unicode-normalization = "0.1"
+url = "2"
+
+[target.'cfg(unix)'.dependencies]
+libc = "0.2"
+rustix = { version = "1", features = ["fs", "process"] }
+
+[target.'cfg(target_os = "linux")'.dependencies]
+reqwest = { version = "0.13", default-features = false, features = ["rustls"] }
+secret-service = { version = "6", default-features = false, features = ["crypto-rust", "rt-tokio"] }
+zbus = { version = "6", default-features = false, features = ["proxy", "tokio"] }
+
+# macOS and Windows bring TLS and the list of trusted certificates themselves.
+[target.'cfg(not(target_os = "linux"))'.dependencies]
+reqwest = { version = "0.13", default-features = false, features = ["native-tls"] }
+
+[target.'cfg(target_os = "macos")'.dependencies]
+security-framework = "3"
+
+[target.'cfg(windows)'.dependencies]
+windows-sys = { version = "0.61", features = ["Win32_Foundation", "Win32_Security_Cryptography", "Win32_System_JobObjects", "Win32_System_SystemInformation", "Win32_System_Threading"] }
+
+[dev-dependencies]
+tokio = { version = "1", features = ["test-util"] }
