@@ -14,7 +14,7 @@ import { Row } from "./InterfaceSections";
 /** What a category sounds like, for its Preview button and for the slider when it is let go. */
 const EXAMPLES: Record<SoundCategory, { cue: CueId; name: string }> = {
 	interface: { cue: "chat.send", name: "interface sounds" },
-	learning: { cue: "quiz.correct", name: "answers and progress" },
+	learning: { cue: "quiz.correct", name: "answer sounds" },
 	companion: { cue: "companion.happy", name: "companion sounds" },
 	games: { cue: "arcade.start", name: "game sounds" },
 	music: { cue: "arcade.win", name: "music" },

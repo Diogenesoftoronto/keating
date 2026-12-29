@@ -19,7 +19,7 @@ afterEach(() => {
 
 test("every category has its own volume and a button to hear it", () => {
 	const html = render({ volume: 55, levels: { interface: 5, learning: 15, companion: 25, games: 35, music: 45 } });
-	expect(html.match(/<output>\d+%<\/output>/g)).toEqual([55, 5, 15, 25, 35, 45].map((percent) => `<output>${percent}%</output>`));
+	expect([...html.matchAll(/<output>(\d+)%<\/output>/g)].map(([, percent]) => Number(percent))).toEqual([55, 5, 15, 25, 35, 45]);
 	for (const category of SOUND_CATEGORIES) expect(html).toContain(`aria-labelledby="sound-${category}-label"`);
 	expect(html.match(/aria-label="Preview [^"]+"/g)).toHaveLength(SOUND_CATEGORIES.length);
 	expect(html).not.toContain("disabled");

@@ -106,10 +106,10 @@ export const interfaceEntries = [
 	),
 	row(
 		"sound-learning",
-		"Answers and progress",
+		"Answer sounds",
 		"sound",
 		"How an answer went, a graded card, a finished quiz or lesson.",
-		"volume correct wrong feedback flashcard",
+		"volume correct wrong progress feedback flashcard",
 	),
 	row(
 		"sound-companion",

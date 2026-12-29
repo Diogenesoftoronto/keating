@@ -250,6 +250,10 @@
 	font: 400 0.56rem / 1 var(--mono-body, monospace);
 	font-variant-numeric: tabular-nums;
 }
+/* Dialog buttons carry a margin below on phones, for when they are stacked. This one sits beside a slider. */
+.st-volume + button {
+	margin: 0;
+}
 .st-status {
 	padding-block: 0.55rem;
 }
@@ -790,6 +794,7 @@ html[data-reply-typeface="mono"] .st-reply-preview { font-family: var(--mono-bod
 	}
 	.st-dialog .k-seg button {
 		min-height: 44px;
+		margin: 0;
 		padding-inline: 0.6rem;
 		font-size: 0.673rem;
 	}
