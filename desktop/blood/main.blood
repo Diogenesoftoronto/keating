@@ -3,6 +3,8 @@
 namespace keating
 
 const APP_ID: str = "help.keating.desktop"
+/// Requests for the workspace's files that are looked at side by side.
+const FILE_TASKS: u64 = 2
 
 pub fn main() -> u8 needs { std.sys.Stdio, std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.Net, std.sys.Clock, std.sys.Random, std.sys.Unix, std.sys.ProcSys, std.os.Libc, std.sys.Poll } {
     provide { WindowApi, Window.System, std.tasks.PoolTasks } {
@@ -79,6 +81,7 @@ priv fn run() needs { std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.Net, std
     Window.show(notice(page, "Keating is starting."))
     Window.restrict(document_rules(launch.origin))?
     inject_bridge(places.resources, launch)?
+    let workspace = open_workspace(places.data, parent.clone())?
     // Shutting the first end down tells every task that waits on a socket to stop.
     let (stop, stopped) = std.sys.Unix.pair()?
     defer std.sys.Net.close_quiet(move stop)
@@ -87,11 +90,16 @@ priv fn run() needs { std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.Net, std
     let news: std.sync.Channel<News> = std.sync.Channel.unbounded()
     let lines: std.sync.Channel<str> = std.sync.Channel.unbounded()
     let size = remembered.size
-    let shell = Shell.new(launch.origin, launch.key, opening_calls(places, secret, port, parent))
+    let errands: std.sync.Channel<Errand> = std.sync.Channel.unbounded()
+    let orders: std.sync.Channel<ProgramOrder> = std.sync.Channel.unbounded()
+    let programs = std.sync.Mutex.new(Programs.new())
+    let shell = Shell.new(launch.origin, launch.key, workspace.root, opening_calls(places, workspace.root, secret, port, parent))
     scope {
         let doorman = fork { answer_bell(bell, stopped, news) }
         let listener = fork { Host.listen(line, news) }
         let speaker = fork { Host.speak(line, lines) }
+        let helpers = [fork { run_errands(workspace, errands, programs, orders, news) } for _ in 0..FILE_TASKS]
+        let runners = [fork { run_programs(orders, programs, news) } for _ in 0..MAX_RUNNING]
         let running = true
         let closed_at: Option<u64> = .None
         while running {
@@ -100,8 +108,9 @@ priv fn run() needs { std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.Net, std
             let acts = shell.on_event(Window.next(left))
             while news.try_recv().ok() is .Some(item) { acts.append_move(shell.on_news(item)) }
             for act in move acts {
-                match act {
-                    .ToHost { line: text } => { let _ = lines.send(text.clone()) },
+                match move act {
+                    .ToHost { line: text } => { let _ = lines.send(text) },
+                    .Run { errand } => { let _ = errands.send(errand) },
                     .Tell { text } => Window.call(launch.receiver, text),
                     .GiveUp { message } => Window.show(notice(page, message)),
                     .Hide => {
@@ -117,6 +126,11 @@ priv fn run() needs { std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.Net, std
         if closed_at.is_none() { size = Window.size() }
         Window.hide()
         close_door(places.data)
+        programs.with { all => all.stop_all() }
+        std.sync.Channel.close(errands)
+        for task in move helpers { std.tasks.Task.join_ok(move task) }
+        std.sync.Channel.close(orders)
+        for task in move runners { std.tasks.Task.join_ok(move task) }
         std.sys.Net.shutdown_write(stop) ?? ()
         std.tasks.Task.join_ok(move doorman)
         std.sync.Channel.close(lines)
@@ -128,6 +142,9 @@ priv fn run() needs { std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.Net, std
     Host.close(move host)
     std.sync.Channel.release(move news)
     std.sync.Channel.release(move lines)
+    std.sync.Channel.release(move errands)
+    std.sync.Channel.release(move orders)
+    let _ = std.sync.Mutex.into_inner(move programs)
     // A full screen says nothing about the size the window has without it.
     let kept = if size.filled { Size { width: remembered.size.width, height: remembered.size.height, filled: true } } else { size }
     write_remembered(places.data, Remembered { port, size: kept })?
@@ -143,7 +160,7 @@ priv fn take_step(act: Act) needs { Window, std.sys.Process, std.sys.Stdio } {
         .Zoom { percent } => Window.zoom(percent),
         .FullScreen { on } => Window.full_screen(on),
         .Raise => Window.raise(),
-        .Tell { .. } | .ToHost { .. } | .GiveUp { .. } | .Hide | .Quit => {},
+        .Tell { .. } | .ToHost { .. } | .Run { .. } | .GiveUp { .. } | .Hide | .Quit => {},
     }
 }
 

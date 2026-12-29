@@ -10,6 +10,9 @@ const browserLog = join(home, "browser.log");
 
 export const pause = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
+/** What the page under `origin` has told about `name`. */
+export const reported = (origin, name) => until(`the page's report "${name}"`, async () => (await (await fetch(`${origin}/reports`)).json())[name]);
+
 /** Asks again and again until there is an answer. */
 export async function until(what, ask, ms = 20_000) {
 	const end = Date.now() + ms;
@@ -25,13 +28,13 @@ export async function until(what, ask, ms = 20_000) {
 export const browsed = () => (existsSync(browserLog) ? readFileSync(browserLog, "utf8").split("\n").filter(Boolean) : []);
 
 /** Everything the app of this test run started that still runs, web view included. */
-function running(folder) {
+export function running(folder) {
 	const lines = [];
 	for (const pid of readdirSync("/proc").filter((name) => /^\d+$/.test(name))) {
 		try {
 			const line = readFileSync(`/proc/${pid}/cmdline`, "utf8").replaceAll("\0", " ").trim();
 			const ours = readFileSync(`/proc/${pid}/environ`, "utf8").split("\0").includes(`HOME=${home}`);
-			if (ours && (line.startsWith(folder) || /WebKit(Web|Network|GPU)Process|xdg-dbus-proxy|bwrap/.test(line))) lines.push(`${pid} ${line.slice(0, 160)}`);
+			if (ours && (line.startsWith(folder) || /WebKit(Web|Network|GPU)Process|xdg-dbus-proxy|bwrap|sleep 60\d/.test(line))) lines.push(`${pid} ${line.slice(0, 160)}`);
 		} catch { /* It ended while we looked. */ }
 	}
 	return lines;

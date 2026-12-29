@@ -1,10 +1,7 @@
-// The checks that need Keating's page in the real window. `other` and `hostile` come from the server.
-const report = {};
-const tell = (name, value) => fetch(`/${name}`, { method: "POST", body: JSON.stringify(value) });
-const pause = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
-async function check(name, run) {
-	try { report[name] = await run() ?? null; } catch (error) { report[name] = `refused: ${error.message}`; }
-}
+// The bridge and the store, hostile frames, and where addresses go.
+import { check, pause, report, tell } from "/checks.js";
+import { hostile, other } from "/other.js";
+
 /** Opens a frame and waits for what the hostile script in it reports. */
 function frame(name, attributes) {
 	return new Promise((resolve) => {

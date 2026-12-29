@@ -252,7 +252,7 @@ test "what a page may use" {
         for i in 0..list.len() {
             let item = list.at_view(i) ?? NO_VALUE
             // Neither another window nor a request from a child frame reaches this rule: there is one window,
-            // and WebKit refuses the frames. test/frames.mjs shows that in the real web view.
+            // and WebKit refuses the frames. test/window.test.mjs shows that in the real web view.
             if field(item, "mainFrame").as_bool() != .Some(true) || field(item, "ownWindow").as_bool() != .Some(true) { continue }
             let wants: u32 = 0
             let media = field(item, "media")
