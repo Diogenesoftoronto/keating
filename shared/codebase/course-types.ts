@@ -4,24 +4,34 @@
  * published with the gallery and checked without the documents it came from.
  */
 import type { UiCodeValue } from "../../packages/learner-contracts/src/ui.js";
-import type { Citation, CodebaseQuestion, IndexReference, MutationOperator, QuestionCode } from "./types.js";
+import type { StoryBasis, StoryChange, StoryPerson } from "./story-types.js";
+import type { Citation, CodebaseQuestion, IndexReference, MutationOperator, QuestionCode, QuestionQuote } from "./types.js";
 
 export const COURSE_SCHEMA_VERSION = 1 as const;
 
-export const COURSE_UNIT_KINDS = ["orientation", "path", "part", "tests", "change"] as const;
+export const COURSE_UNIT_KINDS = ["orientation", "path", "part", "tests", "change", "story"] as const;
 /**
  * What a unit is for: finding the way around, following one path from start to
- * end, one part that matters, how it is tested, and changing it. The last kind
- * is transfer: its checkpoint asks the learner to plan a change.
+ * end, one part that matters, how it is tested, changing it, and the people and
+ * reasons behind it. The unit about changing is transfer: its checkpoint asks
+ * the learner to plan a change. `buildCourse` makes every kind but `story`,
+ * which comes to it as a `PlacedUnit`.
  */
 export type CourseUnitKind = typeof COURSE_UNIT_KINDS[number];
 
-export const CODE_ACTIVITY_KINDS = ["read", "question", "trace", "arrange", "wire", "impact", "try", "explain", "cards", "change"] as const;
+export const CODE_ACTIVITY_KINDS = ["read", "question", "trace", "arrange", "wire", "impact", "try", "explain", "cards", "change", "account"] as const;
 export type CodeActivityKind = typeof CODE_ACTIVITY_KINDS[number];
 
 interface ActivityBase {
   /** Stable for the same subject across re-indexing, so progress outlives an update. */
   id: string;
+}
+
+/** What a statement rests on: lines of code, words someone wrote, or both. */
+export interface Grounds {
+  citation: Citation | null;
+  /** Needed when there are no lines. */
+  quote?: QuestionQuote;
 }
 
 /** Lines to read, and what to look for in them. */
@@ -37,10 +47,32 @@ export interface ReadActivity extends ActivityBase {
   citation: Citation;
 }
 
-/** One question from the bank, or one written for the course in the same shape. */
+/** One question from the bank, or one written for the course in the same shape. A `why` question can do without lines of code. */
 export interface QuestionActivity extends ActivityBase {
   kind: "question";
   question: CodebaseQuestion;
+}
+
+/**
+ * Something that happened to the repository, or the people it concerns, to read
+ * about. Ask before you tell: a question whose answer stands in these words has
+ * to come earlier in the lesson, or in the checkpoint.
+ */
+export interface AccountActivity extends ActivityBase {
+  kind: "account";
+  title: string;
+  /** What happened and why, in Keating's words. Markdown with code spans only. */
+  text: string;
+  /** `inferred` is a guess, and a page has to show it as one. */
+  basis: StoryBasis;
+  /** What people wrote about it, copied exactly; empty only when it is inferred. */
+  quotes: QuestionQuote[];
+  /** The people it concerns, with what they do here. */
+  people?: StoryPerson[];
+  /** Lines it led to that are still there. */
+  citation: Citation | null;
+  /** The commit or pull request to walk through. */
+  change: StoryChange | null;
 }
 
 /** One function on the way, with the name of what it calls next taken out. */
@@ -137,19 +169,19 @@ export interface TryActivity extends ActivityBase {
   citation: Citation;
 }
 
-/** Explain a part in your own words, held against points taken from the index. */
+/** Explain something in your own words, held against points taken from the index or the record. */
 export interface ExplainActivity extends ActivityBase {
   kind: "explain";
   prompt: string;
-  /** What a full answer covers, each with the lines it rests on. */
-  points: Array<{ text: string; citation: Citation }>;
+  /** What a full answer covers, each with what it rests on. */
+  points: Array<Grounds & { text: string }>;
 }
 
 /** Names and what they are for, to keep for spaced review. */
 export interface CardsActivity extends ActivityBase {
   kind: "cards";
   title: string;
-  cards: Array<{ id: string; front: string; back: string; citation: Citation }>;
+  cards: Array<Grounds & { id: string; front: string; back: string }>;
 }
 
 /** What one real change did, for the learner to predict from its title. */
@@ -170,24 +202,35 @@ export interface ChangeActivity extends ActivityBase {
 
 export type CodeActivity =
   | ReadActivity | QuestionActivity | TraceActivity | ArrangeActivity | WireActivity | ImpactActivity
-  | TryActivity | ExplainActivity | CardsActivity | ChangeActivity;
+  | TryActivity | ExplainActivity | CardsActivity | ChangeActivity | AccountActivity;
 
 export const CHECKED_ACTIVITY_KINDS = ["question", "arrange", "wire", "impact"] as const;
 /** Activities with one right answer, which are the ones a checkpoint may ask. */
 export type CheckedActivity = Extract<CodeActivity, { kind: typeof CHECKED_ACTIVITY_KINDS[number] }>;
+
+/** Why the code of a lesson is the way it is, from the record of the repository. A guess has no place here. */
+export interface CourseReason {
+  /** One sentence in Keating's words. Markdown with code spans only. */
+  text: string;
+  basis: Exclude<StoryBasis, "inferred">;
+  /** The words it rests on, copied exactly. Never empty. */
+  quotes: QuestionQuote[];
+}
 
 export interface CourseLesson {
   id: string;
   title: string;
   /** What the learner does here and why, in one or two sentences. */
   aim: string;
+  /** Absent when nobody wrote one down. */
+  reason?: CourseReason;
   /** A situation the activities share, such as a change to plan. */
   brief?: string;
   minutes: number;
   activities: CodeActivity[];
 }
 
-/** One sitting of a checkpoint. No activity in it appears in a lesson or in another set. */
+/** One sitting of a checkpoint: at least `SMALLEST_SET` questions, none of which appears in a lesson or in another set. */
 export interface CheckpointSet {
   id: string;
   brief?: string;
@@ -209,6 +252,15 @@ export interface CourseUnit {
   film?: string[];
 }
 
+export const UNIT_PLACES = ["after-first", "before-last"] as const;
+
+/** A unit made by something other than `buildCourse`, such as the story of the repository, and where it goes. */
+export interface PlacedUnit {
+  place: typeof UNIT_PLACES[number];
+  /** Complete, with lessons and checkpoints of its own, and ids that no other unit uses. */
+  unit: CourseUnit;
+}
+
 export interface CodebaseCourse {
   schemaVersion: typeof COURSE_SCHEMA_VERSION;
   repo: IndexReference;
@@ -225,6 +277,9 @@ export const GAP = "______";
 
 /** Hours a unit rests before it is asked again from memory. */
 export const RECALL_DELAY_HOURS = 12;
+
+/** Fewest questions a checkpoint can decide on. */
+export const SMALLEST_SET = 3;
 
 /** How many of a set must be right, without help, to show a unit. */
 export const passMark = (asked: number): number => Math.ceil(asked * 0.75);

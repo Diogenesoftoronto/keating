@@ -10,19 +10,22 @@ import {
 } from "./course-activities.js";
 import { givesAway, isChecked, minutesFor, overlaps, restsOn, shows, type LineRange } from "./course-check.js";
 import { CourseCode, isFunction, same, type Site } from "./course-code.js";
+import { withReasons, withUnits } from "./course-story.js";
 import { tryIt } from "./course-try.js";
 import {
-  COURSE_SCHEMA_VERSION, type ChangeActivity, type CheckedActivity, type CheckpointSet, type CodeActivity, type CodebaseCourse, type CourseUnit, type CourseUnitKind, type QuestionActivity,
-  type TraceActivity,
+  COURSE_SCHEMA_VERSION, SMALLEST_SET, type ChangeActivity, type CheckedActivity, type CheckpointSet, type CodeActivity, type CodebaseCourse, type CourseUnit, type CourseUnitKind, type PlacedUnit,
+  type QuestionActivity, type TraceActivity,
 } from "./course-types.js";
 import { baseName } from "./classify.js";
 import { shortHash } from "./hash.js";
+import type { CodebaseStory } from "./story-types.js";
 import type { CodebaseIndex, CodebaseTour, FileTexts, QuestionBank, TourStop } from "./types.js";
 
 export * from "./course-types.js";
 export {
   arrowKey, courseLessons, courseProblems, givesAway, gradeArrange, gradeImpact, gradeWire, isChecked, lessonOfStop, minutesFor, overlaps, restsOn, shows, unitActivities, validateCodebaseCourse, type LineRange,
 } from "./course-check.js";
+export { withReasons, withUnits } from "./course-story.js";
 
 export interface BuildCourseOptions {
   /** Its stops become the reading inside lessons. */
@@ -31,6 +34,10 @@ export interface BuildCourseOptions {
   questions?: QuestionBank;
   /** Another seed gives another choice of questions about the same units. */
   seed?: string;
+  /** Lessons say why their code is the way it is where this has it on record. `withReasons` adds the same later. */
+  story?: CodebaseStory;
+  /** Units made elsewhere, such as those about the story. `withUnits` adds the same later. */
+  units?: readonly PlacedUnit[];
 }
 
 /** Which units set questions aside first, in a repository with few to go round. */
@@ -38,7 +45,6 @@ const FIRST: CourseUnitKind[] = ["orientation", "path", "change", "part", "tests
 const MAX_PARTS = 4;
 const LESSON_MINUTES = 10;
 const SET_SIZE = 5;
-const SMALLEST_SET = 3;
 /** Code that is run beside the program, not by it. */
 const ASIDE = /(?:^|\/)(?:bench(?:mark)?s?|examples?|samples?|demos?|scripts?|tools?|extras?)\/|bench(?:mark)?s?\.\w+$/i;
 /** Files of one unit that are looked at closely, best first. */
@@ -111,6 +117,7 @@ function doing(activity: CodeActivity): string {
       case "trace": return "work out what calls what";
       case "read": return "work out what a piece of code does";
       case "bug-hunt": return "find a mistake";
+      case "why": return "say why something was done";
     }
     case "trace": return `follow ${count(activity.steps.length, "call")} from \`${activity.steps[0]!.symbol}\` to \`${activity.end.symbol}\``;
     case "arrange": return `put \`${activity.symbol}\` back together`;
@@ -120,6 +127,7 @@ function doing(activity: CodeActivity): string {
     case "explain": return "say it in your own words";
     case "cards": return "keep a few names for later";
     case "change": return "work out what a real change touched";
+    case "account": return `read about ${quoted(activity.title)}`;
   }
 }
 
@@ -140,7 +148,9 @@ const titled = (otherwise: string) => (activities: readonly CodeActivity[]): str
 };
 
 export function buildCourse(index: CodebaseIndex, files: FileTexts, options: BuildCourseOptions = {}): CodebaseCourse {
-  return new Planner(index, files, options).course();
+  const course = new Planner(index, files, options).course();
+  const explained = options.story ? withReasons(course, options.story) : course;
+  return options.units?.length ? withUnits(explained, options.units) : explained;
 }
 
 class Planner {

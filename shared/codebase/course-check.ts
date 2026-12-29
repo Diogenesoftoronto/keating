@@ -3,14 +3,16 @@
  * right; and the checks a course must pass before anyone takes it.
  */
 import {
-  CHECKED_ACTIVITY_KINDS, COURSE_SCHEMA_VERSION, COURSE_UNIT_KINDS, GAP,
-  type ArrangeActivity, type CheckedActivity, type CodeActivity, type CodebaseCourse, type CourseLesson, type CourseUnit, type ImpactActivity, type QuestionActivity, type WireActivity,
+  CHECKED_ACTIVITY_KINDS, COURSE_SCHEMA_VERSION, COURSE_UNIT_KINDS, GAP, SMALLEST_SET,
+  type AccountActivity, type ArrangeActivity, type CheckedActivity, type CodeActivity, type CodebaseCourse, type CourseLesson, type CourseReason, type CourseUnit, type Grounds, type ImpactActivity,
+  type QuestionActivity, type WireActivity,
 } from "./course-types.js";
 import { shortHash } from "./hash.js";
 import { splitLines } from "./lex.js";
 import { isSafeRepoPath } from "./source.js";
+import { STORY_BASES, STORY_ROLES } from "./story-types.js";
 import { MUTATION_OPERATORS, type Citation, type CodebaseIndex, type FileTexts, type QuestionCode } from "./types.js";
-import { citation, integer, isCommitId, list, nullable, oneOf, prose, shape, text, validateQuestionBank, type Check } from "./validate.js";
+import { citation, integer, isCommitId, isTimestamp, isWebAddress, list, nullable, oneOf, prose, shape, text, validateQuestionBank, words, type Check } from "./validate.js";
 
 export interface LineRange {
   path: string;
@@ -23,17 +25,33 @@ export const isChecked = (activity: CodeActivity): activity is CheckedActivity =
 const lineOf = (cited: Citation, line: number): LineRange => ({ path: cited.path, startLine: line, endLine: line });
 const linesOf = (code: QuestionCode): LineRange => ({ path: code.path, startLine: code.startLine, endLine: code.startLine + code.text.split("\n").length - 1 });
 
-/** Lines the learner has seen once an activity is done, its answer included. */
-export function shows(activity: CodeActivity): LineRange[] {
+/** Every place in the code that an activity points at. */
+function citationsOf(activity: CodeActivity): Citation[] {
   switch (activity.kind) {
     case "read": case "arrange": case "try": return [activity.citation];
-    case "question": return [...(activity.question.code ? [linesOf(activity.question.code)] : []), ...activity.question.citations];
+    case "question": return activity.question.citations;
     case "trace": return [...activity.steps.map((step) => step.citation), activity.end.citation];
     case "wire": return [...activity.given, ...activity.missing].map((edge) => edge.citation);
     case "impact": return [activity.citation, ...activity.candidates.flatMap(({ use }) => use ?? [])];
-    case "explain": return activity.points.map((point) => point.citation);
-    case "cards": return activity.cards.map((card) => card.citation);
+    case "explain": return activity.points.flatMap((point) => point.citation ?? []);
+    case "cards": return activity.cards.flatMap((card) => card.citation ?? []);
+    case "account": return activity.citation ? [activity.citation] : [];
     case "change": return [];
+  }
+}
+
+/** Lines the learner has seen once an activity is done, its answer included. */
+export const shows = (activity: CodeActivity): LineRange[] => [...(activity.kind === "question" && activity.question.code ? [linesOf(activity.question.code)] : []), ...citationsOf(activity)];
+
+/** What people wrote that an activity shows, its answer included. */
+function quotesIn(activity: CodeActivity): string[] {
+  const those = (grounds: readonly Grounds[]) => grounds.flatMap(({ quote }) => quote ? [quote.text] : []);
+  switch (activity.kind) {
+    case "account": return activity.quotes.map((quote) => quote.text);
+    case "question": return (activity.question.quotes ?? []).map((quote) => quote.text);
+    case "explain": return those(activity.points);
+    case "cards": return those(activity.cards);
+    default: return [];
   }
 }
 
@@ -73,6 +91,7 @@ function said(activity: CodeActivity): string[] {
     case "try": case "change": return [];
     case "explain": return [activity.prompt, ...activity.points.map((point) => point.text)];
     case "cards": return activity.cards.map((card) => `${card.front}: ${card.back}`);
+    case "account": return [activity.title, activity.text];
   }
 }
 
@@ -83,6 +102,7 @@ function answers(activity: CodeActivity): string[][] {
       const { kind, correctAnswer, choices, explanation } = activity.question.question;
       if (kind === "matching") return pairs(activity.question.question).map(({ item, label }) => [label, ...(spans(item).length ? spans(item) : [item])]);
       const right = kind === "multiple_choice" ? choices?.find((choice) => choice.id === correctAnswer)?.label : undefined;
+      if (right && activity.question.kind === "why") return [[right]];
       if (!right || !/^[\w$./@-]{3,}$/.test(right)) return [];
       // A file on its own says nothing: what gives it away is seeing it together with the name that was asked for.
       const wanted = activity.question.kind === "locate" ? spans(explanation ?? "").find((name) => name !== right) : undefined;
@@ -109,15 +129,27 @@ function mentions(sentence: string, name: string): boolean {
   return pattern.test(sentence);
 }
 
+const plainly = (written: string) => written.toLowerCase().replace(/\s+/g, " ").trim();
+/** Whether two quotes are the same words, or one is cut from the other. */
+function sameWords(a: string, b: string): boolean {
+  const [short, long] = [plainly(a), plainly(b)].sort((one, other) => one.length - other.length) as [string, string];
+  return short.length < 12 ? short === long : long.includes(short);
+}
+
 /** Whether something done earlier already showed or told the answer to an activity. */
 export function givesAway(earlier: readonly CodeActivity[], activity: CodeActivity): boolean {
   const lines = restsOn(activity);
   const names = answers(activity);
+  const written = activity.kind === "question" ? quotesIn(activity) : [];
   // The order of statements shows in two lines that follow each other. One line on its own says nothing about it.
   const least = activity.kind === "arrange" ? 2 : 1;
   return earlier.some((one) => shows(one).some((range) => lines.some((line) => shared(range, line) >= least))
-    || (names.length > 0 && said(one).some((sentence) => names.some((group) => group.every((name) => mentions(sentence, name))))));
+    || (names.length > 0 && said(one).some((sentence) => names.some((group) => group.every((name) => mentions(sentence, name)))))
+    || (written.length > 0 && quotesIn(one).some((quote) => written.some((wanted) => sameWords(quote, wanted)))));
 }
+
+/** A reason as something the learner reads before the lesson begins, to hold against what the lesson asks. */
+export const asAccount = ({ text, basis, quotes }: CourseReason): AccountActivity => ({ id: "reason", kind: "account", title: "", text, basis, quotes, citation: null, change: null });
 
 /** How long an activity takes someone who reads carefully, in minutes. */
 export function minutesFor(activity: CodeActivity): number {
@@ -132,6 +164,7 @@ export function minutesFor(activity: CodeActivity): number {
     case "try": return 2.5 + lines(activity.citation);
     case "explain": return 2.5;
     case "cards": return 0.2 * activity.cards.length;
+    case "account": return 0.5 + [activity.text, ...activity.quotes.map((quote) => quote.text)].join(" ").split(/\s+/).length / 180 + 0.15 * (activity.people?.length ?? 0) + (activity.citation ? lines(activity.citation) : 0);
     case "change": return 5;
   }
 }
@@ -192,6 +225,13 @@ const isValue: Check = (value) => {
   try { return JSON.stringify(value).length <= 2000; } catch { return false; }
 };
 const excerpt = shape({ path: isSafeRepoPath, startLine: line, language: nullable(isLanguage), text: code });
+const quote = shape({ text: words(400), title: text(300), url: nullable(isWebAddress), date: nullable(isTimestamp) });
+const person = shape({
+  id: text(200), name: text(200), handle: nullable(text(200)), url: nullable(isWebAddress), kind: oneOf(["person", "agent", "bot"]), roles: list(oneOf(STORY_ROLES), 6), areas: list(isDirectory, 4),
+  since: nullable(isTimestamp), latest: nullable(isTimestamp),
+});
+const byPull = shape({ pull: integer(1) });
+const byCommit = shape({ commit: isCommitId });
 const edge = shape({ from: isId, to: isId, citation });
 const choice = shape({ id: isId, label: text(200) });
 
@@ -216,8 +256,11 @@ const ACTIVITY: Readonly<Record<CodeActivity["kind"], Check>> = {
     id: isId, kind: oneOf(["try"]), prompt: text(1000), symbol, language: oneOf(["javascript", "typescript"]), helpers: code, source: code, entrypoint: (value) => typeof value === "string" && /^[A-Za-z_$][\w$]{0,199}$/.test(value),
     cases: list(shape({ id: isId, args: list(isValue, 12) }), 12, 1), broken: list(shape({ source: code, operator: oneOf(MUTATION_OPERATORS) }), 6), citation,
   }),
-  explain: shape({ id: isId, kind: oneOf(["explain"]), prompt: text(1000), points: list(shape({ text: text(1000), citation }), 12, 1) }),
-  cards: shape({ id: isId, kind: oneOf(["cards"]), title: text(300), cards: list(shape({ id: isId, front: text(300), back: text(1000), citation }), 20, 1) }),
+  explain: shape({ id: isId, kind: oneOf(["explain"]), prompt: text(1000), points: list(shape({ text: text(1000), citation: nullable(citation) }, { quote }), 12, 1) }),
+  cards: shape({ id: isId, kind: oneOf(["cards"]), title: text(300), cards: list(shape({ id: isId, front: text(300), back: text(1000), citation: nullable(citation) }, { quote }), 20, 1) }),
+  account: shape({
+    id: isId, kind: oneOf(["account"]), title: text(300), text: prose(4000), basis: oneOf(STORY_BASES), quotes: list(quote, 6), citation: nullable(citation), change: nullable((value) => byPull(value) || byCommit(value)),
+  }, { people: list(person, 12, 1) }),
   change: shape({ id: isId, kind: oneOf(["change"]), change: nullable(shape({ from: nullable(isCommitId), to: isCommitId, title: text(400), files: list(shape({ path: isSafeRepoPath, touched: (value) => typeof value === "boolean" }), 20, 2) })) }),
 };
 const activity: Check = (value) => {
@@ -232,12 +275,16 @@ const course = shape({
   seed: text(200), title: text(300), promise: text(1000),
   units: list(shape({
     id: isId, kind: oneOf(COURSE_UNIT_KINDS), title: text(300), outcome: text(1000), modules: list(isDirectory, 200),
-    lessons: list(shape({ id: isId, title: text(300), aim: text(1000), minutes: integer(1, 60), activities: list(activity, 12, 1) }, { brief: text(1000) }), 12, 1),
-    checkpoint: list(shape({ id: isId, activities: list(checked, 12, 1) }, { brief: text(1000) }), 8, 1),
+    lessons: list(shape({ id: isId, title: text(300), aim: text(1000), minutes: integer(1, 60), activities: list(activity, 12, 1) }, {
+      brief: text(1000), reason: shape({ text: words(1000), basis: oneOf(["stated", "linked"]), quotes: list(quote, 4, 1) }),
+    }), 12, 1),
+    checkpoint: list(shape({ id: isId, activities: list(checked, 12, SMALLEST_SET) }, { brief: text(1000) }), 8, 1),
   }, { film: list(isId, 64, 1) }), 12),
 });
 
-/** Answer keys must name what is on the screen. */
+const isGrounded = ({ citation: cited, quote: written }: Grounds) => cited !== null || written !== undefined;
+
+/** Answer keys must name what is on the screen, and statements must rest on something. */
 function keyResolves(one: CodeActivity): boolean {
   switch (one.kind) {
     case "trace": return one.steps.every((step) => {
@@ -253,6 +300,9 @@ function keyResolves(one: CodeActivity): boolean {
     }
     case "impact": return new Set(one.candidates.map(({ path }) => path)).size === one.candidates.length && one.candidates.some(({ use }) => use) && one.candidates.some(({ use }) => !use)
       && one.candidates.every(({ path, use }) => !use || use.path === path);
+    case "explain": return one.points.every(isGrounded);
+    case "cards": return one.cards.every(isGrounded);
+    case "account": return one.text.trim() !== "" && (one.basis === "inferred" || one.quotes.length > 0);
     default: return true;
   }
 }
@@ -268,19 +318,6 @@ export function validateCodebaseCourse(value: unknown): value is CodebaseCourse 
     && all.every((one) => keyResolves(one) && [...shows(one), ...restsOn(one)].every((range) => range.startLine <= range.endLine))
     && questions.every((one) => one.id === one.question.id)
     && validateQuestionBank({ schemaVersion: 1, repo, seed, questions: questions.map((one) => one.question) });
-}
-
-function citationsOf(one: CodeActivity): Citation[] {
-  switch (one.kind) {
-    case "read": case "arrange": case "try": return [one.citation];
-    case "question": return one.question.citations;
-    case "trace": return [...one.steps.map((step) => step.citation), one.end.citation];
-    case "wire": return [...one.given, ...one.missing].map((arrow) => arrow.citation);
-    case "impact": return [one.citation, ...one.candidates.flatMap(({ use }) => use ?? [])];
-    case "explain": return one.points.map((point) => point.citation);
-    case "cards": return one.cards.map((card) => card.citation);
-    case "change": return [];
-  }
 }
 
 /**
@@ -306,8 +343,9 @@ export function courseProblems(built: CodebaseCourse, index: CodebaseIndex, file
       }
     }
     for (const lesson of unit.lessons) {
-      if (lesson.activities.every((one) => one.kind === "read")) problems.push(`${lesson.id} has nothing to do.`);
-      lesson.activities.forEach((one, at) => { if (givesAway(lesson.activities.slice(0, at), one)) problems.push(`${lesson.id} shows the answer to ${one.id} before asking it.`); });
+      if (lesson.activities.every((one) => one.kind === "read" || one.kind === "account")) problems.push(`${lesson.id} has nothing to do.`);
+      const told = lesson.reason ? [asAccount(lesson.reason)] : [];
+      lesson.activities.forEach((one, at) => { if (givesAway([...told, ...lesson.activities.slice(0, at)], one)) problems.push(`${lesson.id} shows the answer to ${one.id} before asking it.`); });
     }
   }
   return problems;
