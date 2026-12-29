@@ -169,43 +169,6 @@ const PHRASE = "Played dry and close in a small room. No drums, no bass, no stri
 /** A tune has to be played on something that could stand in the room. */
 const WOOD = /piano|marimba|xylophone|kalimba|wood/i;
 const ASSETS = {
-  // Three toy machines. The player layers these dry close-ups with the desk and the pitched voice.
-  brass: {
-    category: "games", ship: 3, takes: 6, seconds: 0.5, active: [30, 340], centroid: [550, 4800], events: [1, 3], attack: 12, hears: /metal|click|switch|clack|lock|snap|clink|latch|button|key|plug/i,
-    prompt: `A wire jack pushed into a brass socket once, a firm short metal click and a delicate clink. ${DRY}`,
-  },
-  spark: {
-    category: "games", ship: 3, takes: 13, seconds: 0.75, active: [35, 440], centroid: [600, 5400], keep: 360, fade: 70, hears: /electric|static|spark|zap|crack|buzz|sizz|pop|short circuit/i,
-    prompt: `A faulty electrical cable short circuits: one little low voltage electrical buzz with irregular static crackles, then silence. ${DRY}`,
-  },
-  glass: {
-    category: "games", ship: 1, takes: 7, seconds: 1.2, active: [180, 1190], centroid: [500, 3500], events: [1, 2], ring: HOME, pitch: [430, 1900], attack: 14, fade: 300, hears: /glass|chime|bell|ring|ding|clink/i,
-    prompt: `A single soft tap on a thick crystal glass, one round warm low resonant ding fading smoothly. ${DRY}`,
-  },
-  roller: {
-    category: "games", ship: 3, takes: 7, seconds: 0.75, active: [125, 740], centroid: [250, 4300], keep: 570, fade: 90, hears: /paper|roll|gear|mechan|printer|typewriter|lever|ratchet|clack|crank|machine|drawer|slid/i,
-    prompt: `One turn of a heavy mechanical typewriter paper feed roller. A short rolling ratchet sound ending in a satisfying low clunk. ${DRY}`,
-  },
-  rip: {
-    category: "games", ship: 3, takes: 12, seconds: 0.7, active: [120, 690], centroid: [800, 5200], keep: 520, fade: 60, hears: /rip|tear|paper|card|tape|peel/i,
-    prompt: `A single fast crisp rip, a sheet of thick paper torn neatly along a perforation. ${DRY}`,
-  },
-  flutter: {
-    category: "games", ship: 3, takes: 8, seconds: 1.1, active: [140, 735], centroid: [600, 5100], keep: 600, fade: 100, hears: /flap|flutter|wing|paper|card|page|book|rustl|flip/i,
-    prompt: `Soft paper rustling. A paperback book riffled once by hand, several thin pages rapidly flipping over each other. ${DRY}`,
-  },
-  puff: {
-    category: "games", ship: 3, takes: 10, seconds: 0.6, active: [110, 600], centroid: [300, 4900], keep: 460, fade: 120, hears: /air|puff|hiss|spray|swoosh|whoosh|steam|blow|sweep|brush|wind/i,
-    prompt: `One small squeeze of a rubber air bulb: a short soft puff of air with a rounded whoosh. ${DRY}`,
-  },
-  tape: {
-    category: "games", ship: 1, takes: 10, seconds: 1.1, active: [90, 590], centroid: [700, 5300], keep: 490, fade: 60, hears: /tape|peel|adhesive/i,
-    prompt: `Sticky masking tape peeling slowly off a cardboard box with a sticky irregular crackle, adhesive stretching and tearing. ${DRY}`,
-  },
-  match: {
-    category: "games", ship: 3, takes: 18, seconds: 0.7, active: [150, 700], centroid: [650, 5200], keep: 640, fade: 100, hears: /match|light|strik|flame|scratch|scrap|ignite|flint|fire/i,
-    prompt: `One wooden match struck on a matchbox, a scratch then a little burst of flame. ${DRY}`,
-  },
   // The desk: what the learner's own hands do.
   card: {
     category: "interface", ship: 3, takes: 8, seconds: 0.6, active: [50, 420], centroid: [1200, 5500], hears: PAPER,
@@ -270,6 +233,43 @@ const ASSETS = {
     prompt: `A wide paint brush loaded with paint, dragged once across a wooden board: one slow, soft bristly stroke. ${DRY}`,
   },
   // Games: chalk and a stopwatch.
+  // Three toy machines. The player layers these dry close-ups with the desk and the pitched voice.
+  brass: {
+    category: "games", ship: 3, takes: 6, seconds: 0.5, active: [30, 340], centroid: [550, 4800], events: [1, 3], attack: 12, hears: /metal|click|switch|clack|lock|snap|clink|latch|button|key|plug/i,
+    prompt: `A wire jack pushed into a brass socket once, a firm short metal click and a delicate clink. ${DRY}`,
+  },
+  spark: {
+    category: "games", ship: 3, takes: 13, seconds: 0.75, active: [35, 440], centroid: [600, 5400], keep: 360, fade: 70, hears: /electric|static|spark|zap|crack|buzz|sizz|pop|short circuit/i,
+    prompt: `A faulty electrical cable short circuits: one little low voltage electrical buzz with irregular static crackles, then silence. ${DRY}`,
+  },
+  glass: {
+    category: "games", ship: 1, takes: 7, seconds: 1.2, active: [180, 1190], centroid: [500, 3500], events: [1, 2], ring: HOME, pitch: [430, 1900], attack: 14, fade: 300, hears: /glass|chime|bell|ring|ding|clink/i,
+    prompt: `A single soft tap on a thick crystal glass, one round warm low resonant ding fading smoothly. ${DRY}`,
+  },
+  roller: {
+    category: "games", ship: 3, takes: 7, seconds: 0.75, active: [125, 740], centroid: [250, 4300], keep: 570, fade: 90, hears: /paper|roll|gear|mechan|printer|typewriter|lever|ratchet|clack|crank|machine|drawer|slid/i,
+    prompt: `One turn of a heavy mechanical typewriter paper feed roller. A short rolling ratchet sound ending in a satisfying low clunk. ${DRY}`,
+  },
+  rip: {
+    category: "games", ship: 3, takes: 12, seconds: 0.7, active: [120, 690], centroid: [800, 5200], keep: 520, fade: 60, hears: /rip|tear|paper|card|tape|peel/i,
+    prompt: `A single fast crisp rip, a sheet of thick paper torn neatly along a perforation. ${DRY}`,
+  },
+  flutter: {
+    category: "games", ship: 3, takes: 8, seconds: 1.1, active: [140, 735], centroid: [600, 5100], keep: 600, fade: 100, hears: /flap|flutter|wing|paper|card|page|book|rustl|flip/i,
+    prompt: `Soft paper rustling. A paperback book riffled once by hand, several thin pages rapidly flipping over each other. ${DRY}`,
+  },
+  puff: {
+    category: "games", ship: 3, takes: 10, seconds: 0.6, active: [110, 600], centroid: [300, 4900], keep: 460, fade: 120, hears: /air|puff|hiss|spray|swoosh|whoosh|steam|blow|sweep|brush|wind/i,
+    prompt: `One small squeeze of a rubber air bulb: a short soft puff of air with a rounded whoosh. ${DRY}`,
+  },
+  tape: {
+    category: "games", ship: 1, takes: 10, seconds: 1.1, active: [90, 590], centroid: [700, 5300], keep: 490, fade: 60, hears: /tape|peel|adhesive/i,
+    prompt: `Sticky masking tape peeling slowly off a cardboard box with a sticky irregular crackle, adhesive stretching and tearing. ${DRY}`,
+  },
+  match: {
+    category: "games", ship: 3, takes: 18, seconds: 0.7, active: [150, 700], centroid: [650, 5200], keep: 640, fade: 100, hears: /match|light|strik|flame|scratch|scrap|ignite|flint|fire/i,
+    prompt: `One wooden match struck on a matchbox, a scratch then a little burst of flame. ${DRY}`,
+  },
   chalk: {
     category: "games", ship: 3, takes: 8, seconds: 0.5, active: [10, 170], centroid: [600, 5000], events: [1, 1], attack: 8, hears: /chalk|tap|click|pencil|pen\b|knock|board|wood|tick/i,
     prompt: `A piece of chalk tapped once on a slate blackboard: one short, dry, light click. ${DRY}`,

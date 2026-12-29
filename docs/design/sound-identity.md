@@ -28,6 +28,21 @@ The robot is rigid, so its sounds start, run at one speed and stop. Nothing in i
 - **One way to silence it.** Settings, Sound turns off everything Keating plays by itself, Recess included. "Essential only"
   keeps how an answer went, a finished reply, an error and the end of something.
 
+## The arcade
+
+The count brings in the recordings of the game about to start. Its switches and tools play at the games level.
+Winning and losing still use the shared music level. The room stays quiet between moves so there is time to read.
+
+- **Trace.** A brass jack clicks as it seats. A quiet electrical buzz and a rising note follow. The current ticks at
+  each pin, a loose end crackles twice in warning, and a blown fuse drops a step. The lamp closes the switch,
+  rings the glass and fills in the low notes of the chord.
+- **Misprint.** A ratchet pulls a card through. A key and a low thump set the type 60 ms later. A pencil marks
+  a good strike. A dull stamp and the falling step mark lost ink. The finished sheet tears off and the stamp
+  lands 140 ms into the tear.
+- **Bookmoth.** A slip flicks, wings rustle and a bite tears the page. A match scrapes under the lamp's glass
+  note, smoke puffs the wings aside, and tape peels before the paper settles. The lamp glass and the strip of
+  tape each have one take. They pair with a different click, scrape or card on each use.
+
 ## Loudness
 
 A short sound is judged by its loudest moment, so cues are levelled by their loudest eighth of a second (K-weighted, in LUFS),
@@ -43,21 +58,6 @@ measured through the real player at the default volumes.
 
 A few cues sit off their category on purpose: a wrong answer 1.5 dB lower, a ticking clock and a cursor move 3 to 4 dB
 lower, a finished reply and an error 2 dB higher.
-
-## The arcade
-
-The count brings in the recordings of the game about to start. Its switches and tools play at the games level.
-Winning and losing still use the shared music level. The room stays quiet between moves so there is time to read.
-
-- **Trace.** A brass jack clicks as it seats. A quiet electrical buzz and a rising note follow. The current ticks at
-  each pin, a loose end crackles twice in warning, and a blown fuse drops a step. The lamp closes the switch,
-  rings the glass and fills in the low notes of the chord.
-- **Misprint.** A ratchet pulls a card through. A key and a low thump set the type 60 ms later. A pencil marks
-  a good strike. A dull stamp and the falling step mark lost ink. The finished sheet tears off and the stamp
-  lands 140 ms into the tear.
-- **Bookmoth.** A slip flicks, wings rustle and a bite tears the page. A match scrapes under the lamp's glass
-  note, smoke puffs the wings aside, and tape peels before the paper settles. The lamp glass and the strip of
-  tape each have one take. They pair with a different click, scrape or card on each use.
 
 ## Where things are
 

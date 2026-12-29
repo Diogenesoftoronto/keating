@@ -15,7 +15,7 @@ const to = (id: string) => resolveCue(id)?.id;
 
 describe("recordings", () => {
 	test("the folder, the manifest and the catalogue name the same files", () => {
-		expect(readdirSync(folder, { withFileTypes: true }).filter(entry => entry.isFile()).map(entry => entry.name).sort()).toEqual([...shipped, "manifest.json"].sort());
+		expect(readdirSync(folder).sort()).toEqual([...shipped, "manifest.json"].sort());
 		expect(Object.keys(manifest.files).sort()).toEqual([...shipped].sort());
 	});
 	test.each(shipped)("%s is the file the manifest describes, and says where it came from", (name) => {
