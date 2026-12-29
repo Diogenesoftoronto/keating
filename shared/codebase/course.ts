@@ -182,7 +182,10 @@ class Planner {
     const { repo } = this.#index;
     const parts = this.#parts();
     const drafts = [this.#orientation(parts), this.#path(), ...parts.map((part) => this.#part(part)), this.#tests(), this.#change()].filter((draft): draft is Draft => draft !== null);
-    for (const draft of drafts) for (const one of [...(draft.keep ?? []), ...(draft.scenes ?? []).flatMap((scene) => scene.activities)]) if (one) for (const subject of this.#subjects(one)) this.#reserved.set(subject, draft.id);
+    // What a lesson is built around is claimed first: a scene can do without one of its questions.
+    for (const claimed of [(draft: Draft) => draft.keep ?? [], (draft: Draft) => (draft.scenes ?? []).flatMap((scene) => scene.activities)]) {
+      for (const draft of drafts) for (const one of claimed(draft)) if (one) for (const subject of this.#subjects(one)) if (!this.#reserved.has(subject)) this.#reserved.set(subject, draft.id);
+    }
     // A unit cannot stand without a checkpoint, so each gets its first before any lesson takes something. A change of one's own comes before the parts.
     const checks = new Map([...drafts].sort((a, b) => FIRST.indexOf(a.kind) - FIRST.indexOf(b.kind)).map((draft) => [draft, this.#firstSets(draft)]));
     const units = drafts.flatMap((draft) => this.#unit(draft, checks.get(draft)!) ?? []);
