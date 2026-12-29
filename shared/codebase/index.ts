@@ -8,7 +8,8 @@
  * path classification, the source interface with its GitHub and in-memory
  * implementations, `buildCodebaseIndex`, `analyseFile` for one file's full
  * outline, citations and quotes (`citeLines`, `checkCitation`, `verifyQuote`),
- * and the gallery catalogue.
+ * the gallery catalogue, and the atlas: the repository as nested levels of
+ * boxes (`buildAtlas`, `atlasPlate`) and where each one is drawn (`layoutPlate`).
  *
  * Landing on this branch, with these signatures:
  *
@@ -25,6 +26,11 @@ export * from "./types.js";
 export { analyseFile, type FileOutline } from "./analyse/index.js";
 export { buildCodebaseIndex, type BuildIndexOptions, type BuiltIndex } from "./build.js";
 export { checkCitation, citeLines, verifyQuote, type CitationCheck, type CitationProblem } from "./cite.js";
+export {
+  arrange, atlasPlate, buildAtlas, linkKey, plateCaption,
+  type Atlas, type AtlasDoor, type AtlasKind, type AtlasLibrary, type AtlasLink, type AtlasNeighbour, type AtlasNode, type AtlasPlate, type AtlasProof,
+} from "./atlas.js";
+export { layoutPlate, PLATE_SPACE, type PlacedBox, type PlacedLine, type PlateLayout, type PlateSpace, type Rect } from "./atlas-layout.js";
 export { classifyPath, languageOfPath, type PathClass } from "./classify.js";
 export { isGalleryCatalogue, type GalleryCatalogue, type GalleryEntry, type GalleryPick } from "./gallery.js";
 export { createGitHubSource, type FetchLike, type FetchResponse, type GitHubSourceOptions, type GitHubTarget } from "./github.js";
