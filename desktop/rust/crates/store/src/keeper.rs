@@ -50,6 +50,9 @@ pub struct Plan {
     /// False keeps the store on this computer: no other device is looked for.
     pub is_shared: bool,
     pub patience: Patience,
+    /// Answers in the place of the host.
+    #[cfg(feature = "fake")]
+    pub fake: Option<Arc<crate::fake::Memory>>,
 }
 
 /// What the keeper puts up with.
@@ -89,6 +92,8 @@ impl Plan {
             bundled_julia: resources.bundled_julia(),
             is_shared: true,
             patience: Patience::default(),
+            #[cfg(feature = "fake")]
+            fake: None,
         }
     }
 }
@@ -161,11 +166,28 @@ impl Keeper {
         params: &(impl Serialize + Sync),
     ) -> Result<T> {
         let params = serde_json::to_string(params).map_err(Failure::hidden)?;
+        self.ask_in_json(service, operation, &params).await
+    }
+
+    /// `ask` with parameters that are JSON already.
+    pub(crate) async fn ask_in_json<T: DeserializeOwned>(
+        &self,
+        service: Service,
+        operation: &str,
+        params: &str,
+    ) -> Result<T> {
+        #[cfg(feature = "fake")]
+        if let Some(memory) = &self.0.plan.fake {
+            if *self.0.is_closing.borrow() {
+                return Err(CLOSED);
+            }
+            return memory.answer(service, operation, params).await.and_then(|answer| read(answer.as_deref()));
+        }
         let method = format!("{}.{operation}", service.name());
         let mut has_ended = false;
         loop {
             let host = self.0.host(Some(service)).await?;
-            match self.0.call(&host, service, &method, &params).await {
+            match self.0.call(&host, service, &method, params).await {
                 Ok(answer) => return read(answer.as_deref()),
                 // Once more with the next host. What ends two of them in a row may be the question.
                 Err(Refusal::Ended) if !has_ended && !*self.0.is_closing.borrow() => has_ended = true,
@@ -176,6 +198,12 @@ impl Keeper {
 
     /// Opens a service now, so that the first question finds it ready.
     pub async fn open(&self, service: Service) -> Result<()> {
+        #[cfg(feature = "fake")]
+        if self.0.plan.fake.is_some() {
+            let stats = self.ask::<Stats>(service, "stats", &json!({})).await?;
+            self.0.stats.send_replace(stats);
+            return Ok(());
+        }
         self.0.host(Some(service)).await.map(drop)
     }
 
@@ -197,6 +225,10 @@ impl Keeper {
     /// Starts the host and everything in it again. A store that could not
     /// write does not recover by itself, for example after the disk was full.
     pub async fn restart(&self) -> Result<()> {
+        #[cfg(feature = "fake")]
+        if self.0.plan.fake.is_some() {
+            return Ok(());
+        }
         let host = self.0.state.lock().await.host.clone();
         if let Some(host) = host {
             host.close().await;
