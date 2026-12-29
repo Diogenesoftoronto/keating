@@ -60,6 +60,23 @@ describe("tour screen", () => {
     }
   });
 
+  test("a terminal panel of a dozen rows has every page whole, with the keys side by side", async () => {
+    for (const [width, height] of [[100, 14], [80, 12]] as const) {
+      const { show, screen } = await mountTour({ width, height, moving: false });
+      for (const [index, page] of PAGES.entries()) {
+        show(index);
+        const lines = (await screen()).map((line) => line.trim());
+        expect(lines).toContain(page.title);
+        // From the first word to the last, and the keys of the tour in the last row that is used.
+        expect(lines.join(" ").replace(/\s+/g, " ")).toContain(page.body.at(-1)!.replaceAll("`", ""));
+        expect(lines.filter(Boolean).at(-1)).toMatch(/^Space /);
+        for (const [key, does] of page.keys ?? []) expect(lines.some((line) => line.includes(`${key.padEnd(8)}${does}`))).toBe(true);
+      }
+      show(2);
+      expect((await screen()).some((line) => line.includes("send what you wrote") && line.includes("show or hide the side panel"))).toBe(true);
+    }
+  });
+
   test("at 60 columns the last page still names every way on", async () => {
     const { show, screen } = await mountTour({ width: 60, height: 24, moving: false });
     show(PAGES.length - 1);

@@ -86,6 +86,10 @@ describe("the note beside the code", () => {
 			"Why it changed since 3", "Cache the settings", "What was asked for", REQUEST, "Asked of Claude Code", "The commit message says", "because nothing kept them", "2 other changes");
 		expect(markup).toContain(`href="https://github.com/acme/${repo.name}/blob/entire/checkpoints/v1/a3/b2c4d5e6f7/0/prompt.txt"`);
 		expect(markup).not.toContain("example.org");
+		// Analytics leaves out what stands in such an element, and nobody's words are anywhere else.
+		const captured = markup.split(/<div class="[^"]*\bph-no-capture"/).map((part, at) => at ? part.slice(part.indexOf("</div>")) : part).join("");
+		expect(words(captured)).toContain("Cache the settings");
+		for (const quote of [REQUEST, "People had to edit the code", "prompt.txt"]) expect(captured).not.toContain(quote);
 		expect(asked.filter((url) => url.startsWith("https://api.github.com/"))).toHaveLength(1);
 	});
 
@@ -130,6 +134,12 @@ describe("the top of a review", () => {
 		expect(rest).toBe("");
 	});
 
+	test("does not say the title of an issue twice when it is the problem", () => {
+		const { top } = review(change, [{ ...issue, body: "### Version\n\n2.1" }]);
+		inOrder(top, "The problem it answers", issue.title, "tomas", "issue #12", "The pull request says");
+		expect(top.split(issue.title)).toHaveLength(2);
+	});
+
 	test("folds the author's whole text away when some of it is quoted, and shows it when none of it is", () => {
 		const { rest } = review({ ...change, body: `${change.body}\n\n## How to test\n\nStop the database for a minute.\n\nSigned-off-by: Mira Olsen <mira@example.org>` });
 		expect(rest).toStartWith('<details class="cw-words"><summary>');
@@ -145,6 +155,11 @@ describe("the top of a review", () => {
 		inOrder(top, "The pull request says", "Three tries, then the job is put aside.");
 		expect(top).not.toContain("Nobody wrote");
 		expect(rest).toBe("");
+	});
+
+	test("names the writer of a commit message beside its words, because others are heard before", () => {
+		const { top } = review({ ...change, kind: "commit", number: null, author: "Mira Olsen", state: null, commits: [{ sha: change.to, message: `${change.title}\n\n${change.body}`, author: "Mira Olsen", handle: "mira", coAuthors: [], date: change.date!, parents: 1, url: change.url }] }, [issue]);
+		inOrder(top, "The problem it answers", "tomas", "The commit message says", "so that a short outage does not lose any of them", "Mira Olsen", "commit 0000000", "10 months ago");
 	});
 
 	test("marks a guess as one, and says so when there is nothing at all", () => {

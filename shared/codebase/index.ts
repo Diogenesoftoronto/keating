@@ -75,6 +75,6 @@ export { buildQuestions, type BuildQuestionsOptions } from "./questions.js";
 export { searchCodebase, type SearchOptions } from "./search.js";
 export { buildTour, type BuildTourOptions } from "./tour.js";
 export { validateChangeWalkthrough, validateCodebaseIndex, validateCodebaseTour, validateQuestionBank } from "./validate.js";
-export { authorsWords, isSilent, isTold, saysMore, tellOnce, whatWasSaid, whyChange, whyReview, type Evidence, type Said, type SaidOptions, type WhyChange } from "./why/changes.js";
+export { asShown, authorsWords, isSilent, isTold, saysMore, tellApart, tellOnce, whatWasSaid, whyChange, whyReview, type CutQuote, type Evidence, type Said, type SaidOptions, type ToldChange, type WhyChange } from "./why/changes.js";
 export { traceLines, type LineRange, type LineTrace, type TracedChange, type TraceOptions } from "./why/lines.js";
 export { createWhyReader, type Discussion, type FileCommits, type WhyCommit, type WhyReader, type WhyReaderOptions } from "./why/reader.js";

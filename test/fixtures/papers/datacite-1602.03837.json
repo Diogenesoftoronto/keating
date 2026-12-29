@@ -1,0 +1,79 @@
+{
+ "data": {
+  "id": "10.48550/arxiv.1602.03837",
+  "type": "dois",
+  "attributes": {
+   "doi": "10.48550/arxiv.1602.03837",
+   "creators": [
+    {
+     "name": "The LIGO Scientific Collaboration",
+     "nameType": "Organizational",
+     "affiliation": [],
+     "nameIdentifiers": []
+    },
+    {
+     "name": "The Virgo Collaboration",
+     "nameType": "Organizational",
+     "affiliation": [],
+     "nameIdentifiers": []
+    }
+   ],
+   "titles": [
+    {
+     "title": "Observation of Gravitational Waves from a Binary Black Hole Merger"
+    }
+   ],
+   "publisher": "arXiv",
+   "publicationYear": 2016,
+   "dates": [
+    {
+     "date": "2016-02-11T19:26:44Z",
+     "dateType": "Submitted",
+     "dateInformation": "v1"
+    },
+    {
+     "date": "2016-02-24T14:32:35Z",
+     "dateType": "Updated",
+     "dateInformation": "v1"
+    },
+    {
+     "date": "2016-02",
+     "dateType": "Available",
+     "dateInformation": "v1"
+    },
+    {
+     "date": "2016",
+     "dateType": "Issued"
+    }
+   ],
+   "relatedIdentifiers": [
+    {
+     "relationType": "IsVersionOf",
+     "relatedIdentifier": "10.1103/physrevlett.116.061102",
+     "relatedIdentifierType": "DOI"
+    }
+   ],
+   "version": "1",
+   "rightsList": [
+    {
+     "rights": "Creative Commons Attribution 4.0 International",
+     "rightsUri": "https://creativecommons.org/licenses/by/4.0/legalcode",
+     "schemeUri": "https://spdx.org/licenses/",
+     "rightsIdentifier": "cc-by-4.0",
+     "rightsIdentifierScheme": "SPDX"
+    }
+   ],
+   "descriptions": [
+    {
+     "description": "On September 14, 2015 at 09:50:45 UTC the two detectors of the Laser Interferometer Gravitational-Wave Observatory simultaneously observed a transient gravitational-wave signal. The signal sweeps upwards in frequency from 35 to 250 Hz with a peak gravitational-wave strain of $1.0 \\times 10^{-21}$. It matches the waveform predicted by general relativity for the inspiral and merger of a pair of black holes and the ringdown of the resulting single black hole. The signal was observed with a matched-filter signal-to-noise ratio of 24 and a false alarm rate estimated to be less than 1 event per 203 000 years, equivalent to a significance greater than 5.1 σ. The source lies at a luminosity distance of $410^{+160}_{-180}$ Mpc corresponding to a redshift $z = 0.09^{+0.03}_{-0.04}$. In the source frame, the initial black hole masses are $36^{+5}_{-4} M_\\odot$ and $29^{+4}_{-4} M_\\odot$, and the final black hole mass is $62^{+4}_{-4} M_\\odot$, with $3.0^{+0.5}_{-0.5} M_\\odot c^2$ radiated in gravitational waves. All uncertainties define 90% credible intervals.These observations demonstrate the existence of binary stellar-mass black hole systems. This is the first direct detection of gravitational waves and the first observation of a binary black hole merger.",
+     "descriptionType": "Abstract"
+    },
+    {
+     "description": "16 pages, 4 figures",
+     "descriptionType": "Other"
+    }
+   ],
+   "url": "https://arxiv.org/abs/1602.03837"
+  }
+ }
+}

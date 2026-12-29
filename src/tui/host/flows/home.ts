@@ -1,57 +1,85 @@
 /**
  * What the home screen knows and what its rows do. The facts come from several
  * places on disk; each is allowed to be missing or broken without costing the
- * learner the others, and the screen fills in as they arrive.
+ * learner the others. They are shown together, so that the list is laid out
+ * once and does not move under the reader's eyes.
  */
 import { loadLearnerState } from "../../../core/learner-state.js";
 import { learnerStatePath } from "../../../core/paths.js";
 import { listLocalTuiCourses } from "../../courses.js";
-import { dayKey, type HomeAction } from "../../home.js";
-import { loadTuiReviewDashboard, topicsWithoutCards } from "../../review.js";
+import { dayKey, type HomeAction, type HomeFacts } from "../../home.js";
+import { loadTuiReviewDashboard, topicsWithoutCards, type TuiReviewCard } from "../../review.js";
 import { tuiSessionItems, type TuiSessionInfo } from "../../session-browser.js";
 import { TUI_COMMANDS } from "../../view-model.js";
 import type { HostContext } from "../context.js";
 import { runCommandAndRefocus, type CommandDeps } from "./commands.js";
 
 export type HomeDeps = CommandDeps & Pick<HostContext, "sidebar">;
-type HomeFactsDeps = Pick<HomeDeps, "controller" | "cwd" | "listSessions" | "state" | "view">;
 
-/** Days with something to show for them: a saved conversation or an answered quiz. */
-export function studiedDays(sessions: readonly TuiSessionInfo[], quizzes: readonly { timestamp: string }[]): Set<string> {
+/** Days with something to show for them: a saved conversation, an answered quiz or a reviewed card. */
+export function studiedDays(sessions: readonly TuiSessionInfo[], quizzes: readonly { timestamp: string }[], cards: readonly Pick<TuiReviewCard, "srs">[]): Set<string> {
   const dates = [
     ...sessions.filter((session) => session.messageCount > 0).flatMap((session) => [session.created, session.modified]),
     ...quizzes.map((quiz) => new Date(quiz.timestamp)),
+    ...cards.flatMap(({ srs }) => (srs.lastReviewedAt ? [new Date(srs.lastReviewedAt)] : [])),
   ];
   return new Set(dates.filter((date) => Number.isFinite(date.getTime())).map(dayKey));
 }
 
-/** Read the facts and pass each on as it lands; the screen keeps what it knew about the rest. */
-export async function refreshHome(deps: HomeFactsDeps, now = new Date()): Promise<void> {
-  const { controller, cwd, listSessions, state, view } = deps;
-  const sessions = listSessions(cwd);
-  const learner = loadLearnerState(learnerStatePath(cwd));
-  await Promise.allSettled([
-    sessions.then((saved) => view.learnHome({
-      now,
-      sessions: tuiSessionItems(saved, controller.getCurrentSessionPath())
+/** What was on disk at one moment. A source that could not be read is left out. */
+export interface HomeReading {
+  readonly now: Date;
+  readonly sessions?: readonly TuiSessionInfo[];
+  readonly review?: Pick<HomeFacts, "dueCards" | "dueTopics">;
+  readonly courses?: readonly string[];
+  readonly studied: Set<string>;
+}
+
+const got = <Value>(result: PromiseSettledResult<Value>): Value | undefined => (result.status === "fulfilled" ? result.value : undefined);
+
+export async function readHome({ cwd, listSessions }: Pick<HomeDeps, "cwd" | "listSessions">, now = new Date()): Promise<HomeReading> {
+  const [saved, learner, dashboard, found] = await Promise.allSettled([
+    listSessions(cwd),
+    loadLearnerState(learnerStatePath(cwd)),
+    loadTuiReviewDashboard(cwd, now.toISOString()),
+    listLocalTuiCourses(cwd),
+  ]);
+  const sessions = got(saved);
+  const review = got(dashboard);
+  const courses = got(found);
+  return {
+    now,
+    ...(sessions ? { sessions } : {}),
+    ...(review ? { review: {
+      dueCards: review.dueCards.length,
+      dueTopics: review.dueCards.length > 0
+        ? [...new Set(review.dueCards.map((card) => card.topic))]
+        : topicsWithoutCards(review).map((topic) => topic.title),
+    } } : {}),
+    ...(courses ? { courses: courses.map((course) => course.title) } : {}),
+    studied: studiedDays(sessions ?? [], got(learner)?.quizResults ?? [], review?.cards ?? []),
+  };
+}
+
+/** Put a reading on the screen, which keeps what it knew about anything left out of it. */
+export function showHome({ controller, state, view }: Pick<HomeDeps, "controller" | "state" | "view">, reading: HomeReading): void {
+  const { now, sessions, review, courses, studied } = reading;
+  state.studied = studied;
+  view.learnHome({
+    now,
+    studied,
+    ...review,
+    ...(courses ? { courses } : {}),
+    ...(sessions ? {
+      sessions: tuiSessionItems(sessions, controller.getCurrentSessionPath())
         .filter((session) => !session.active && session.messageCount > 0)
         .map(({ path, title, modified }) => ({ path, title, modified })),
-    })),
-    loadTuiReviewDashboard(cwd, now.toISOString()).then((dashboard) => view.learnHome({
-      dueCards: dashboard.dueCards.length,
-      dueTopics: dashboard.dueCards.length > 0
-        ? [...new Set(dashboard.dueCards.map((card) => card.topic))]
-        : topicsWithoutCards(dashboard).map((topic) => topic.title),
-    })),
-    listLocalTuiCourses(cwd).then((courses) => view.learnHome({ courses: courses.map((course) => course.title) })),
-    Promise.allSettled([sessions, learner]).then(([saved, known]) => {
-      state.studied = studiedDays(
-        saved.status === "fulfilled" ? saved.value : [],
-        known.status === "fulfilled" ? known.value.quizResults ?? [] : [],
-      );
-      view.learnHome({ studied: state.studied });
-    }),
-  ]);
+    } : {}),
+  });
+}
+
+export async function refreshHome(deps: Pick<HomeDeps, "controller" | "cwd" | "listSessions" | "state" | "view">, now = new Date()): Promise<void> {
+  showHome(deps, await readHome(deps, now));
 }
 
 export async function runHomeAction(deps: HomeDeps, action: HomeAction): Promise<void> {

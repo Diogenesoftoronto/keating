@@ -113,6 +113,34 @@ describe("KeatingPtyRpcClient", () => {
     await client.stop();
   });
 
+  test("told to stop while its process is still being made, it does not wait for it to come up", async () => {
+    const harness = fakePtyHarness();
+    let made!: () => void;
+    let killed = 0;
+    const client = new KeatingPtyRpcClient({
+      cliPath: "/tmp/pi-rpc-entry.js",
+      relayPath: "/tmp/pi-pty-relay.js",
+      cwd: "/tmp",
+      spawnTransport: (async (options: { cliPath: string }) => {
+        await new Promise<void>((resolve) => { made = resolve; });
+        const transport = harness.spawnTransport(options);
+        return { ...transport, kill: () => { killed += 1; transport.kill(); } };
+      }) as never,
+    });
+
+    const starting = client.start();
+    await client.stop();
+    made();
+    await expect(starting).rejects.toThrow("stopped");
+    expect(killed).toBe(1);
+    // It can be started again.
+    const again = client.start();
+    made();
+    await again;
+    await client.stop();
+    expect(killed).toBe(2);
+  });
+
   test("restarts the RPC process on the same session and preserves event listeners", async () => {
     const harness = fakePtyHarness();
     const client = new KeatingPtyRpcClient({

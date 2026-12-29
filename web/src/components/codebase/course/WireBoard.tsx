@@ -31,6 +31,8 @@ export function WireBoard({ activity, arrows, onArrows, checked }: WireBoardProp
 	const label = (node: string) => nodes.find((one) => one.id === node)?.label ?? node;
 	const known = new Set(missing.map(arrowKey));
 	const drawn = new Set(arrows.map(arrowKey));
+	/** A box has room for the first lines of what it is for. The one chosen says all of it below. */
+	const chosen = nodes.find((node) => node.id === from);
 
 	useLayoutEffect(() => {
 		const measure = () => {
@@ -72,7 +74,7 @@ export function WireBoard({ activity, arrows, onArrows, checked }: WireBoardProp
 			{nodes.map((node, at) => <button type="button" key={node.id} data-node={node.id} disabled={checked} aria-pressed={from === node.id} style={{ left: `${places[at]!.x}%`, top: `${places[at]!.y}%` }} onClick={() => choose(node.id)}>
 				<b>{node.label}</b>{node.about && <small><CodeSpans text={node.about} /></small>}</button>)}
 		</div>
-		{!checked && <p className="cc-wire-say" role="status">{said || "Choose a box, then the one it uses."}</p>}
+		{!checked && <p className="cc-wire-say" role="status">{said || "Choose a box, then the one it uses."}{chosen?.about && <small><CodeSpans text={chosen.about} /></small>}</p>}
 		<ul className="cc-arrows" aria-label="Arrows">{lines.filter((line) => line.look !== "given").map((line) => {
 			const cited = checked ? proof(line) : undefined;
 			return <li key={`${arrowKey(line)}-${line.look}`} data-look={line.look}>

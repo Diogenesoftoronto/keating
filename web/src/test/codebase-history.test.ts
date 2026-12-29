@@ -147,6 +147,8 @@ describe("what was asked for", () => {
 		// One request led to them all, so it is told once, with the first of them.
 		expect(known.first?.asked[0]?.text).toBe(REQUEST);
 		expect(known.first?.also).toHaveLength(11);
+		// Those told with it are not in the list, and count all the same.
+		expect([known.since.length, known.times]).toEqual([18, 29]);
 		expect(known.since.filter(({ asked }) => asked.length)).toEqual([]);
 		expect(known.unasked).toBe(3);
 		await history.readRequests(FILE);

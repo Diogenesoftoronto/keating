@@ -2,6 +2,7 @@
  * Dispatch of local Keating commands (palette, leader keys, slash commands and
  * sidebar entries all land in `runCommand`) and the hand-off to the classic Pi shell.
  */
+import type { OpenTuiExitResult } from "../../shell-handoff.js";
 import { type TuiCommand } from "../../view-model.js";
 import type { HostContext } from "../context.js";
 import { showCourses } from "./courses.js";
@@ -18,12 +19,16 @@ import { showShareSession } from "./share.js";
 
 export type CommandDeps = Pick<HostContext, "client" | "controller" | "cwd" | "dialogs" | "listSessions" | "openExternalUrl" | "promptRecovery" | "renderer" | "sidebar" | "state" | "surface" | "theme" | "view">;
 
-export async function exitToShell(deps: CommandDeps): Promise<void> {
-  const { client, controller, state, renderer } = deps;
+/** Give the terminal back, and say to whom. */
+async function leave({ client, state, renderer }: CommandDeps, result: OpenTuiExitResult): Promise<void> {
   state.settled = true;
-  state.settle?.({ action: "shell", sessionPath: controller.getCurrentSessionPath() || undefined });
+  state.settle?.(result);
   renderer.destroy();
   await client.stop();
+}
+
+export function exitToShell(deps: CommandDeps): Promise<void> {
+  return leave(deps, { action: "shell", sessionPath: deps.controller.getCurrentSessionPath() || undefined });
 }
 
 export async function runCommand(deps: CommandDeps, command: TuiCommand): Promise<void> {
@@ -81,6 +86,9 @@ export async function runCommand(deps: CommandDeps, command: TuiCommand): Promis
       return;
     case "shell":
       await exitToShell(deps);
+      return;
+    case "quit":
+      await leave(deps, { action: "exit" });
   }
 }
 

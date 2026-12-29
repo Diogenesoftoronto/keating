@@ -286,6 +286,9 @@ describe("the video", () => {
     const lines = await command(root, ["--out", "films/door", "film.json"], { findRenderer: () => renderer, renderFilm: async (...given) => { rendered.push(given.slice(0, 3)); } });
     expect(rendered).toEqual([[join(root, "films/door"), "the-door-to-the-disk", renderer]]);
     expect(lines.at(-1)).toBe("Video: films/door/the-door-to-the-disk.mp4");
+    expect((await command(root, ["film.json", "--out=.", "--no-render"])).at(-1)).toBe("Captions: captions.vtt");
+    const elsewhere = project();
+    expect((await command(root, ["film.json", `--out=${elsewhere}`, "--no-render"])).at(-1)).toBe(`Captions: ${join(elsewhere, "captions.vtt")}`);
   });
 
   test("explains its arguments, and stops at one it does not know", async () => {

@@ -172,7 +172,8 @@
 .cc-wire-stage button[aria-pressed=true] { border-color: var(--green-deep); background: var(--k-wash); box-shadow: 0 0 0 2px var(--green-deep); }
 .cc-wire-stage b { display: block; font: 600 .5769rem/1.35 var(--font-code); overflow-wrap: anywhere; }
 .cc-wire-stage small { display: -webkit-box; overflow: hidden; -webkit-box-orient: vertical; -webkit-line-clamp: 3; margin-top: .1rem; color: var(--ink-soft); font: .5048rem/1.4 var(--font-ui); overflow-wrap: anywhere; }
-.cc-wire-say { min-height: 1.5em; color: var(--ink-soft); }
+/* Room for two lines, so that choosing a box moves nothing below it. */
+.cc-wire-say { min-height: 3.1em; color: var(--ink-soft); }
 .cc-wire-say small { display: block; }
 .cc-arrows { display: grid; gap: .1rem; }
 .cc-arrows li { display: flex; flex-wrap: wrap; align-items: baseline; gap: .1rem .58rem; padding: .17rem 0; }

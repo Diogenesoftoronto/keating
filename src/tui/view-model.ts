@@ -37,7 +37,7 @@ export const EMPTY_HEADER_STATE: TuiHeaderState = {
 };
 
 export interface TuiCommand {
-  id: "onboarding" | "setup" | "sessions" | "library" | "review" | "courses" | "share" | "settings" | "debug" | "model" | "thinking" | "new-session" | "abort" | "retry" | "shell";
+  id: "onboarding" | "setup" | "sessions" | "library" | "review" | "courses" | "share" | "settings" | "debug" | "model" | "thinking" | "new-session" | "abort" | "retry" | "shell" | "quit";
   label: string;
   /** What the palette files it under. */
   group: "Study" | "Tutor" | "Keating";
@@ -63,6 +63,7 @@ export const TUI_COMMANDS: readonly TuiCommand[] = [
   { group: "Keating", id: "onboarding", label: "Replay onboarding", description: "Take the keyboard tour again" },
   { group: "Keating", id: "debug", label: "Debug service", description: "Context, events, tools, processes" },
   { group: "Keating", id: "shell", label: "Classic Pi shell", description: "Leave for Pi's own interface" },
+  { group: "Keating", id: "quit", label: "Quit", shortcut: "Ctrl+C", description: "Leave; this session stays saved" },
 ] as const;
 
 function asRecord(value: unknown): Record<string, unknown> {
