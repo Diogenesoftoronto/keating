@@ -39,7 +39,7 @@ it("says what is wrong with an address instead of opening nothing", () => {
   }
 });
 
-it("offers a codebase beside the other first lessons, each at an address of its own", () => {
-  expect(invitationModes).toEqual(["topic", "codebase", "sentence", "hunch", "sketch"]);
+it("offers a codebase and a paper beside the other first lessons, each at an address of its own", () => {
+  expect(invitationModes).toEqual(["topic", "codebase", "paper", "sentence", "hunch", "sketch"]);
   expect(new Set(invitationModes.map(mode => openings[mode].id)).size).toBe(invitationModes.length);
 });

@@ -6,7 +6,7 @@ import { fileURLToPath } from "node:url";
 
 // Opt in against an already running web app; deterministic tests need no server.
 const origin = process.env.KEATING_LANDING_TEST_URL;
-it.skipIf(!origin)("the landing story, examples, study, films and destinations work in the browser", async () => {
+it.skipIf(!origin)("the landing story, codebase, paper, study, games, films and destinations work in the browser", async () => {
   const driver = fileURLToPath(new URL("../../../docs/design/2026-11-19-review-chat-mockups/src/tools/harness/cdp.mjs", import.meta.url));
   const scratch = await mkdtemp(join(tmpdir(), "keating-landing-test-"));
   const steps: Record<string, unknown>[] = [];
@@ -35,11 +35,11 @@ it.skipIf(!origin)("the landing story, examples, study, films and destinations w
   function writeInOpening(value: string) {
     steps.push({ eval: `(field => {
       field.focus();
-      Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value').set.call(field, ${JSON.stringify(value)});
+      Object.getOwnPropertyDescriptor(Object.getPrototypeOf(field), 'value').set.call(field, ${JSON.stringify(value)});
       field.dispatchEvent(new Event('input', { bubbles: true }));
-    })(${firstTurn}.querySelector('textarea'))` }, { wait: 60 });
+    })(${firstTurn}.querySelector('input, textarea'))` }, { wait: 60 });
   }
-  function waitForOpening(condition: string) {
+  function waitFor(condition: string) {
     steps.push({ eval: `(async () => {
       const deadline = performance.now() + 8000;
       while (!(${condition}) && performance.now() < deadline) {
@@ -60,11 +60,14 @@ it.skipIf(!origin)("the landing story, examples, study, films and destinations w
   check("four real story buttons", buttons + ".length === 4");
   check("the opening offers a personal topic and a one-click example above the fold",
     `document.querySelector('main h1').innerText.replace(/\\s+/g, ' ').trim() === 'What do you keep looking up?' && ${openingButton("Ask me one question")}?.getBoundingClientRect().bottom <= innerHeight && !!${openingButton("Try an example")}`);
+  check("a visitor can start from a topic, a codebase, a paper, a sentence, a hunch or a sketch",
+    `[...${opening}.querySelectorAll('.lp-activity-picker a')].map(tab => tab.lastChild.textContent).join() === 'topic,codebase,paper,sentence,hunch,sketch'`);
   check("the cooling sketch is fetched on demand", "!performance.getEntriesByType('resource').some(entry => entry.name.includes('cooling-sketch'))");
   steps.push({ scrollTo: ".lp-play", top: 85 }, { wait: 200 });
   steps.push({ eval: buttons + "[0].focus();" + buttons + "[0].click()" }, { wait: 1750 });
   check("selection holds the chosen beat", beat + " === '0' && " + buttons + "[0].getAttribute('aria-pressed') === 'true'");
-  steps.push({ clickSel: toggle }, { hoverSel: ".lp-stack" }, { wait: 1800 });
+  steps.push({ clickSel: toggle }, { hoverSel: ".lp-stack" });
+  waitFor(beat + " === '1'");
   check("story advances under the pointer", beat + " === '1' && " + story + ".matches(':hover')");
   steps.push({ clickSel: toggle }, { wait: 1800 });
   check("pause holds the current beat", beat + " === '1'");
@@ -72,6 +75,11 @@ it.skipIf(!origin)("the landing story, examples, study, films and destinations w
   check("offscreen play holds its place", beat + " === '0'");
   steps.push({ scrollTo: ".lp-chart" }, { wait: 450 });
   check("study chart animates when scrolled into view", "document.querySelector('.lp-chart').dataset.entered === 'true' && getComputedStyle(document.querySelector('.lp-chart .lp-up')).animationName === 'lp-chart-grow' && getComputedStyle(document.querySelector('.lp-chart .lp-nil')).animationName === 'lp-chart-point'");
+  // A silent recording has its turn while it is on screen.
+  const flight = "document.querySelector('[data-game=recess] video')";
+  steps.push({ scrollTo: "[data-game=recess]", top: 120 });
+  waitFor(flight + ".currentTime > 0.2");
+  check("the game on screen plays without sound", `!${flight}.paused && ${flight}.muted && [...document.querySelectorAll('[data-game] video')].filter(video => !video.paused).length === 1`);
   steps.push({ scrollTo: ".frustration-clip" }, { wait: 900 });
   check("the original CRT reaction plays once, silently and without controls",
     `${reaction}.currentSrc.includes('office-rage') && ${reaction}.muted && !${reaction}.loop && ${reaction}.currentTime > 0 && !document.querySelector('.frustration-clip :is(button, input, video[controls])')`);
@@ -101,7 +109,7 @@ it.skipIf(!origin)("the landing story, examples, study, films and destinations w
   writeInOpening("I seem to finish my drawing sooner with music.");
   clickOpeningButton("Reply");
   const nextHunch = `/what else could explain/i.test(${turnText})`;
-  waitForOpening(nextHunch);
+  waitFor(nextHunch);
   check("a written reply to the example gets a guided follow-up", `${nextHunch} && /guided practice/i.test(${turnText}) && !!${openingButton("Continue in chat")}`);
   chooseOpening("unpack-a-sentence");
   clickOpeningButton("Try an example");
@@ -111,7 +119,7 @@ it.skipIf(!origin)("the landing story, examples, study, films and destinations w
   writeInOpening(passage);
   clickOpeningButton("Work through this line");
   const guidedSentence = `/which words in that sentence/i.test(${turnText})`;
-  waitForOpening(guidedSentence);
+  waitFor(guidedSentence);
   check("a personal sentence starts guided practice without a model", `${guidedSentence} && ${turnText}.includes(${JSON.stringify(passage)}) && /guided practice/i.test(${turnText})`);
   chooseOpening("draw-a-prediction");
   clickOpeningButton("Evenly");
@@ -119,7 +127,7 @@ it.skipIf(!origin)("the landing story, examples, study, films and destinations w
   check("the accessible cooling comparison uses the visitor's prediction",
     `document.querySelector('.cooling-feedback[role=status]').innerText.includes('57.5°C') && document.querySelector('.cooling-feedback').innerText.includes('50°C') && !!${openingButton("Try again")}`);
   const coolingCanvas = "document.querySelector('.cooling-board canvas')?.width > 1";
-  waitForOpening(coolingCanvas);
+  waitFor(coolingCanvas);
   check("the prediction loads its p5 drawing with reduced motion", coolingCanvas);
   clickOpeningButton("Try again");
   steps.push({ scrollTo: ".cooling-board", top: 200 }, { wait: 200 }, { clickSel: ".cooling-board" });
@@ -127,12 +135,44 @@ it.skipIf(!origin)("the landing story, examples, study, films and destinations w
   check("a pointer mark changes the prediction at ten minutes", "Math.abs(parseFloat(document.querySelector('.cooling-key--guess').innerText.replace('You ', '')) - 50) < 0.5");
   chooseOpening("try-a-topic");
   check("returning to a topic preserves its follow-up", `/lamp/i.test(${turnText})`);
-  for (const [index, topic] of ["recursion", "photosynthesis", "probability"].entries()) {
+  clickOpeningButton("Edit topic");
+  writeInOpening("https://github.com/pallets/flask");
+  check("the topic field recognizes a repository", `!!${openingButton("Open this repository")} && /that is a repository/i.test(${turnText})`);
+  writeInOpening("https://arxiv.org/abs/2201.11903");
+  check("the topic field recognizes a paper", `!!${openingButton("Open this paper")} && /that is a paper/i.test(${turnText})`);
+  writeInOpening("Moon phases");
+  check("a topic stays a topic", `!!${openingButton("Ask me one question")}`);
+  for (const [id, target] of [["open-a-codebase", "#codebases"], ["open-a-paper", "#papers"]] as const) {
+    chooseOpening(id);
+    check(id + " takes an address and shows one opened", `!!${firstTurn}.querySelector('input[inputmode=url]') && !!${firstTurn}.querySelector('a[href="${target}"]') && !!${openingButton("Open it")}`);
+  }
+  const map = "document.querySelector('.lp-map-example')", told = "document.activeElement.closest('.lp-margin-told')";
+  const press = (place: string, label: string) => steps.push({ eval: `[...${place}.querySelectorAll('button')].find(button => button.textContent.trim() === ${JSON.stringify(label)}).click()` }, { wait: 150 });
+  steps.push({ scrollTo: ".lp-map-example" });
+  waitFor(map + ".querySelectorAll('[data-part]').length > 8");
+  press(map, "app.py");
+  check("a wrong file gets a hint and keeps the question", `${map}.querySelector('.lp-margin-hint').innerText.length > 20 && !!${map}.querySelector('[data-tried]')`);
+  press(map, "globals.py");
+  check("the code settles the question about Flask", `${told}?.innerText.includes('Yes.') && ${map}.querySelectorAll('.lp-map-proof a[href^="/code/pallets/flask/blob/"]').length === 8`);
+  const paper = "document.querySelector('.lp-paper-example')";
+  steps.push({ scrollTo: ".lp-paper-example" });
+  waitFor(paper + ".querySelectorAll('.pp-text p').length > 1");
+  press(paper, "One adult who crossed the mud alone");
+  check("the paper settles a wrong guess with its own words", `${told}?.innerText.includes('Not quite.') && ${paper}.querySelector('mark[data-highlight]').textContent.length > 20`);
+  check("the marked words are in view", `((mark, page) => mark.top >= page.top && mark.bottom <= page.bottom)(${paper}.querySelector('mark[data-highlight]').getBoundingClientRect(), ${paper}.querySelector('.lp-paper-page').getBoundingClientRect())`);
+  press(paper, "Next question");
+  check("a second question follows", `!!${paper}.querySelector('.lp-margin-ask') && !${paper}.querySelector('mark[data-highlight]')`);
+  check("the open index is listed by its questions", "document.querySelectorAll('.lp-paper-questions a[href*=\u0022/papers#\u0022]').length >= 5 && document.querySelectorAll('.lp-paper-questions li').length >= 5");
+  for (const [index, topic] of ["photosynthesis", "recursion", "probability"].entries()) {
     steps.push({ eval: `document.querySelectorAll('.lp-tabs button')[${index}].click()` }, { wait: 60 },
       { eval: "document.querySelector('.lp-guess button').click()" }, { wait: 60 });
     check(topic + " gives feedback", "document.querySelector('.lp-th [aria-live=polite]').textContent.length > 10");
   }
-  steps.push({ eval: "document.querySelectorAll('.lp-tabs button')[0].click()" }, { wait: 80 },
+  steps.push({ eval: "document.querySelectorAll('.lp-tabs button')[1].click()" }, { wait: 80 });
+  check("the exercise waits for a guess", "!document.querySelector('.landing-practice')");
+  steps.push({ eval: "document.querySelector('.lp-guess button').click()" });
+  waitFor("document.querySelector('.landing-practice .keating-select')");
+  steps.push(
     { eval: "document.querySelector('.landing-practice .keating-select').scrollIntoView({ block: 'center' })" }, { wait: 250 },
     { eval: "document.querySelector('.landing-practice .keating-select').dispatchEvent(new PointerEvent('pointerdown', { bubbles: true, button: 0, pointerType: 'mouse' }))" }, { wait: 400 });
   check("the return-value select opens anchored under its trigger", "(t => { const m = document.querySelector('.keating-select-menu'); if (!m) return false; const a = t.getBoundingClientRect(), b = m.getBoundingClientRect(); return Math.abs(b.left - a.left) < 2 && b.top - a.bottom >= 0 && b.top - a.bottom < 16; })(document.querySelector('.landing-practice .keating-select'))");
@@ -143,30 +183,15 @@ it.skipIf(!origin)("the landing story, examples, study, films and destinations w
   check("study chart stays still with reduced motion", "getComputedStyle(document.querySelector('.lp-chart .lp-up')).animationName === 'none'");
   steps.push({ eval: "document.querySelector('#short-reviews button').click()" }, { wait: 60 },
     { eval: "document.querySelector('#short-reviews button').click()" }, { wait: 60 });
-  check("sample review reveals its answer", "document.querySelector('#short-reviews').textContent.includes('It returns without making a smaller call.')");
-  steps.push({ eval: "document.querySelector('.lp-vig details').open = true; document.querySelector('.landing-plan__options button').click()" }, { wait: 60 });
-  check("synth plan can change depth", "document.querySelectorAll('.lp-path > div').length === 2");
-  check("four example screens", "document.querySelectorAll('.lp-pair .lp-vig h4').length === 4");
-  check("session, course and guide destinations", "['/chat','/download','/courses','/chat?courseMode=create'].every(href => [...document.querySelectorAll('main a')].some(a => a.getAttribute('href') === href)) && !!document.querySelector('.lp-own a[href*=\u0022start-here\u0022]')");
-  check("four real walkthroughs", "document.querySelectorAll('.lp-clip video[preload=none] track[kind=captions]').length === 4");
+  check("sample review reveals its answer", "document.querySelector('#short-reviews').textContent.includes('From the carbon dioxide in the air.')");
+  check("three pictures of what Keating keeps", "document.querySelectorAll('.lp-keeps .lp-vig h4').length === 3");
+  check("session, codebase, paper, course and guide destinations", "['/chat','/download','/courses','/papers','/chat?courseMode=create'].every(href => [...document.querySelectorAll('main a')].some(a => a.getAttribute('href') === href)) && !!document.querySelector('main a[href^=\u0022/code/\u0022]') && !!document.querySelector('.lp-own a[href*=\u0022start-here\u0022]')");
+  check("four real walkthroughs", "document.querySelectorAll('.lp-clips a[href^=\u0022/landing/walkthroughs/\u0022] img').length === 4");
   const rail = "document.querySelector('.lp-clips')";
-  const clipBoxes = "[...document.querySelectorAll('.lp-clip')].map(clip => clip.getBoundingClientRect())";
-  const firstVideo = "document.querySelector('.lp-clip video')";
-  const secondVideo = "document.querySelectorAll('.lp-clip video')[1]";
-  const firstPlay = '.lp-clip button[aria-label="Play A lesson in chat"]';
-  const secondPlay = '.lp-clip button[aria-label="Play Reading a session back"]';
+  const clipBoxes = "[...document.querySelectorAll('.lp-clips > li')].map(clip => clip.getBoundingClientRect())";
   check("desktop reads at the 150% reference scale", "getComputedStyle(document.querySelector('.landing-page')).zoom === '1.5'");
-  check("walkthroughs sit two up beside the first, with no hidden track", `(b => Math.abs(b[0].top - b[1].top) < 2 && b[1].left > b[0].right && b[2].top > b[0].bottom)(${clipBoxes}) && ${rail}.scrollWidth <= ${rail}.clientWidth && !document.querySelector('.lp-watch-controls')`);
-  steps.push({ scrollTo: firstPlay }, { wait: 250 }, { clickSel: firstPlay }, { wait: 800 });
-  check("walkthrough uses custom playback controls", `!${firstVideo}.controls && ${firstVideo}.currentTime > 0 && !!document.querySelector('.lp-clip button[aria-label="Pause A lesson in chat"]')`);
-  steps.push({ clickSel: '.lp-clip input[type=range]' }, { wait: 450 });
-  check("custom seek changes playback position", `${firstVideo}.currentTime > 10`);
-  steps.push({ clickSel: '.lp-clip button[aria-label="Captions"]' }, { wait: 150 });
-  check("custom captions toggle enables the track", `${firstVideo}.textTracks[0].mode === 'showing'`);
-  steps.push({ clickSel: secondPlay }, { wait: 800 });
-  check("starting another walkthrough pauses the first", `${firstVideo}.paused && !${secondVideo}.paused`);
-  steps.push({ eval: `${secondVideo}.pause()` });
-  const filmToggle = ".lp-intro > button";
+  check("the walkthroughs stand in one row, with no hidden track", `(b => b.every((box, i) => Math.abs(box.top - b[0].top) < 2 && (i === 0 || box.left > b[i - 1].right)))(${clipBoxes}) && ${rail}.scrollWidth <= ${rail}.clientWidth`);
+  const filmToggle = ".lp-intro .lp-half > button";
   const filmPlayer = "document.querySelector('.lp-intro .landing-video')";
   const film = "document.querySelector('.lp-intro video')";
   // The zoomed desktop nav is taller than the harness default 80px scroll offset.
@@ -180,7 +205,8 @@ it.skipIf(!origin)("the landing story, examples, study, films and destinations w
   steps.push({ eval: "document.documentElement.dataset.fx = 'off'; document.documentElement.classList.add('dark')" }, { wait: 60 });
   check("film closes and pauses", `${filmPlayer}.hidden && ${film}.paused`);
   check("phone fits", "document.documentElement.scrollWidth <= innerWidth");
-  check("phone stacks the walkthroughs directly after one another", `(b => b.every((box, i) => i === 0 || (box.top - b[i - 1].bottom >= 0 && box.top - b[i - 1].bottom < 16 && Math.abs(box.left - b[0].left) < 2)))(${clipBoxes}) && document.querySelector('.lp-clip .landing-video').offsetWidth > ${rail}.clientWidth * 0.95`);
+  check("phone lays the walkthroughs out in pairs", `(b => Math.abs(b[0].top - b[1].top) < 2 && b[1].left > b[0].right && b[2].top > b[0].bottom && Math.abs(b[2].left - b[0].left) < 2)(${clipBoxes})`);
+  check("phone swipes the cards, and the keyboard reaches them", "[...document.querySelectorAll('.lp-cards')].every(row => row.scrollWidth > row.clientWidth && row.tabIndex === 0)");
   check("phone keeps the original layout scale", "getComputedStyle(document.querySelector('.landing-page')).zoom === '1'");
   steps.push({ eval: "document.querySelector('.pub-compact-toggle').click()" }, { wait: 100 });
   check("phone publication menu exposes the site links and fits the viewport",
