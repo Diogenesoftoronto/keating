@@ -11,7 +11,7 @@ import { createGitHubAsk, gitHubCommit, gitHubDiscussion, notUnderstood, type Gi
 import { createGitHubSource } from "../github.js";
 import { ask, encodePath, isObject, once, type FetchLike } from "../http.js";
 import { isMissing } from "../servers.js";
-import { isSafeRepoPath, RepoSourceError } from "../source.js";
+import { isSafeRepoPath, RepoSourceError, type RepoChange } from "../source.js";
 import { numbersIn, readMessage } from "../story/messages.js";
 import type { HistoryCommit, HistoryDiscussion } from "../story-types.js";
 import { createRadicleWhyReader } from "./radicle.js";
@@ -82,6 +82,25 @@ export function createWhyReader({ kind, owner, name, id, host }: Pick<LocatedRep
   if (kind === "tangled" && id !== undefined) return createTangledWhyReader({ id, name: owner === null ? name : `${owner}/${name}` }, options);
   if (kind === "radicle" && id !== undefined) return createRadicleWhyReader({ id, name, ...(host ? { host } : {}) }, options);
   return null;
+}
+
+/** Commits of one change whose records are looked at. Each takes a few small files. */
+const MOST_COMMITS = 12;
+
+/**
+ * Reads what else tells why a change under review was made, beside the words of its author: the pull request behind a commit, the issue it
+ * settles, and what was asked for. At most two questions, and none for what is `known`. One can fail without the other, and `failure` says why
+ * there is no discussion.
+ */
+export async function readEvidence(
+  { kind, title, body, to, commits = [] }: RepoChange, reader: Pick<WhyReader, "discussion" | "issues" | "sessions">, known: { sessions?: AskedSession[]; discussion?: Discussion } = {}, signal?: AbortSignal,
+): Promise<{ sessions?: AskedSession[]; discussion?: Discussion; failure?: unknown }> {
+  const said = [title, body ?? "", ...commits.map(({ message }) => message)].join("\n\n");
+  const [discussion, sessions] = await Promise.allSettled([
+    known.discussion ?? (kind === "commit" ? reader.discussion({ sha: to, message: commits[0]?.message ?? said }, signal) : reader.issues(said, signal).then((issues) => ({ pull: null, issues }))),
+    known.sessions ?? reader.sessions(commits.slice(-MOST_COMMITS), signal),
+  ]);
+  return { ...(discussion.status === "fulfilled" ? { discussion: discussion.value } : { failure: discussion.reason }), ...(sessions.status === "fulfilled" ? { sessions: sessions.value } : {}) };
 }
 
 interface GitHubPlace {
