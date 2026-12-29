@@ -204,13 +204,15 @@ function checkFor(state: TraceState): GameCheck {
   const hops = circuit.steps.length - circuit.given;
   const place = (hop: number) => back ? circuit.offset + circuit.steps.length - 1 - hop : circuit.offset + hop;
   const base = { itemId: circuit.offset ? `${item.id}@${circuit.offset}` : item.id, skill: "ordering" as const, kind: "order", format: item.format };
+  // What the steps are the order of may be a sentence of its own.
+  const about = item.prompt.replace(/[\s.:?]+$/, "");
   if (!slip) {
     const order = (back ? [...circuit.steps].reverse() : circuit.steps).join(" → ");
-    return { ...base, prompt: `${item.prompt}: put the steps in order.`, right: order, picked: order, ok: true, credit: 1, source: item.source };
+    return { ...base, prompt: `${about}: put the steps in order.`, right: order, picked: order, ok: true, credit: 1, source: item.source };
   }
   const from = circuit.steps[slip.hop - 1];
   return {
-    ...base, prompt: slip.hop === 0 ? `${item.prompt}: what comes first?` : `${item.prompt}: what comes right ${back ? "before" : "after"} ${quoted(from)}?`,
+    ...base, prompt: slip.hop === 0 ? `${about}: what comes first?` : `${about}: what comes right ${back ? "before" : "after"} ${quoted(from)}?`,
     right: circuit.steps[slip.hop], picked: slip.text, ok: false, credit: Math.max(0, hops - state.missedHops) / hops,
     source: item.stepSources?.[place(slip.hop)] ?? item.source,
   };
