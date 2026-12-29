@@ -61,7 +61,7 @@ function Entry({ entry, progress }: { entry: GalleryEntry; progress?: CodebasePr
 	const started = read > 0 || answered > 0;
 	const repo = galleryRepo(entry);
 	return <li className="cb-entry" data-started={started || undefined}>
-		<div className="cb-entry-name"><h3><Link to="/code/$" params={{ _splat: repositorySplat(repo) }}>{entry.owner && <span>{entry.owner}/</span>}{entry.name}</Link></h3><small><ForgeMark kind={repo.kind} /> · {entry.license}</small></div>
+		<div className="cb-entry-name"><h3><Link to="/code/$" params={{ _splat: repositorySplat(repo) }}>{entry.owner && <span>{entry.owner}/</span>}{entry.name}</Link></h3><small><ForgeMark kind={repo.kind} /> · {entry.license.replaceAll(" OR ", " or ")}</small></div>
 		<div className="cb-entry-why"><p>{entry.reason}</p><ul aria-label="What it teaches">{entry.teaches.map((topic) => <li key={topic}>{topic}</li>)}</ul></div>
 		<div className="cb-entry-size">
 			{entry.languages.length > 1 && <div className="cb-shares" role="img" aria-label={entry.languages.map((share) => `${languageName(share.language)} ${Math.round(share.lines / total * 100)}%`).join(", ")}>{entry.languages.map((share, index) => <i key={share.language} data-n={index} style={{ flexGrow: share.lines / total }} />)}</div>}

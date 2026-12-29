@@ -40,7 +40,7 @@ export {
   changeName, createRepoSource, FORGES, forgeLink, isForge, targetOf,
   type Forge, type LocatedRepo, type RepoSourceOptions, type RepoTarget,
 } from "./forge.js";
-export { galleryFolder, galleryRepo, isGalleryCatalogue, type GalleryCatalogue, type GalleryEntry, type GalleryPick } from "./gallery.js";
+export { GALLERY_PICKS, galleryFolder, galleryRepo, isGalleryCatalogue, type GalleryCatalogue, type GalleryEntry, type GalleryPick } from "./gallery.js";
 export { createGitHubSource, type FetchLike, type FetchResponse, type GitHubSourceOptions, type GitHubTarget } from "./github.js";
 export { RADICLE_SEEDS } from "./radicle.js";
 export { gitHubUrl, isCommitName, parseRepoRef, repoAddress, type ParsedRepoRef, type RepoPlace, type RepoRef, type RepoRefRejection } from "./ref.js";

@@ -16,7 +16,7 @@ export interface GalleryPick {
   reason: string;
   /** Two to four concepts a learner would recognise, all present in the code at the indexed commit. */
   teaches: string[];
-  /** SPDX id. The build refuses to publish a repository whose licence file says otherwise. */
+  /** SPDX id, or a choice of them: `Apache-2.0 OR MIT`. The build refuses to publish a repository whose licence file says otherwise. */
   license: string;
 }
 
@@ -37,6 +37,58 @@ export interface GalleryEntry extends GalleryPick {
   stops: number;
   questions: number;
 }
+
+/**
+ * What the gallery is built from. Every licence here was read in the repository's
+ * own licence file, and every concept was found in its code.
+ */
+export const GALLERY_PICKS: readonly GalleryPick[] = [
+  {
+    owner: "karpathy", name: "micrograd", license: "MIT",
+    reason: "Backpropagation in about a hundred lines of Python, with a small neural network library on top.",
+    teaches: ["Automatic differentiation", "Operator overloading", "Neural networks"],
+  },
+  {
+    owner: "antirez", name: "kilo", license: "BSD-2-Clause",
+    reason: "A whole text editor in one C file, with no library between it and the terminal.",
+    teaches: ["Terminal raw mode", "Escape sequences", "Syntax highlighting"],
+  },
+  {
+    owner: "sindresorhus", name: "ky", license: "MIT",
+    reason: "Shows what it takes to put a kinder interface on something the browser already does.",
+    teaches: ["Wrapping a platform API", "Retries and timeouts", "Hooks"],
+  },
+  {
+    kind: "tangled", id: "did:plc:fpp3tb3sxtikwyfxt3pi7gdl", owner: "bomb.sh", name: "args", license: "MIT",
+    reason: "One function turns a command line into an object, and the types know its shape beforehand.",
+    teaches: ["Parsing command-line flags", "Turning text into values", "Programming with types"],
+  },
+  {
+    kind: "tangled", id: "did:plc:d6yl2ckcddohm5vawjrz6n6a", owner: "tangled.org", name: "sdk-ts", license: "MIT",
+    reason: "A client for a web service whose calls hand back their failures, so the types list what can go wrong.",
+    teaches: ["Errors as values", "Branded types", "Retrying politely"],
+  },
+  {
+    kind: "tangled", id: "did:plc:5b2kxhfjohcb5h53sil4deie", owner: "permadeath.com", name: "gnome-shell-extension-tangled-reviewer", license: "MIT",
+    reason: "The part that decides never touches the network: it takes a message and answers with what to do next.",
+    teaches: ["State machines", "Keeping side effects apart", "Messages between processes"],
+  },
+  {
+    kind: "radicle", id: "rad:z3wj3YmZmrYJkLY9GwgdpiMD7YUQ", owner: null, name: "koan", license: "MIT",
+    reason: "A small language you can follow all the way, from the text of a program to its answer.",
+    teaches: ["Lexing", "Operator precedence", "Walking a syntax tree"],
+  },
+  {
+    kind: "radicle", id: "rad:zwTxygwuz5LDGBq255RA2CbNGrz8", owner: null, name: "radicle-ci-broker", license: "Apache-2.0 OR MIT",
+    reason: "Turns events in a repository into runs of a program, and notes the reason for each decision.",
+    teaches: ["Filtering events", "Job queues", "Running programs with a time limit"],
+  },
+  {
+    kind: "radicle", id: "rad:z39WbeupErKS8TwbDS5yU8eZSa3C", owner: null, name: "unsynn", license: "Apache-2.0 OR MIT",
+    reason: "Large parsers are made by putting small ones together, and a failed attempt leaves no trace.",
+    teaches: ["Parser combinators", "Backtracking", "Generic types"],
+  },
+];
 
 /** The repository of a pick or an entry, named as the rest of Keating names one. */
 export function galleryRepo({ kind, owner, name, id }: GalleryPick): Pick<RepoIdentity, "kind" | "owner" | "name" | "id"> {
@@ -61,7 +113,7 @@ const catalogue = shape({
   builtAt: isTimestamp,
   repositories: list(shape({
     owner: nullable(text(300)), name: text(255),
-    description: text(500), reason: text(300), teaches: list(text(60), 4, 2), license: (value) => typeof value === "string" && /^[A-Za-z0-9.+-]{1,64}$/.test(value),
+    description: text(500), reason: text(300), teaches: list(text(60), 4, 2), license: (value) => typeof value === "string" && value.length <= 64 && /^[A-Za-z0-9.+-]+(?: OR [A-Za-z0-9.+-]+)*$/.test(value),
     sha: isCommitId, committedAt: nullable(isTimestamp), defaultBranch: text(255), languages: list(languageShare, 4),
     files: integer(), lines: integer(), modules: integer(), stops: integer(), questions: integer(),
   }, { kind: oneOf(["tangled", "radicle"]), id: text(100) }), 200),
