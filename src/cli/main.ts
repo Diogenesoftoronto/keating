@@ -7,7 +7,7 @@ import { readFile } from "node:fs/promises";
 import { DEFAULT_KEATING_CONFIG, configPath, loadKeatingConfig, writeKeatingConfig } from "../core/config.js";
 import { learnerStatePath } from "../core/paths.js";
 import { learnerProfileEnvironment, withLearnerProfileArgs } from "../core/learner-profile-selection.js";
-import { loadLearnerState, recordFeedback, updateLearnerState } from "../core/learner-state.js";
+import { feedbackOnlyTopics, loadLearnerState, recordFeedback, updateLearnerState } from "../core/learner-state.js";
 import {
   animateTopicArtifact,
   autoImproveArtifact,
@@ -522,15 +522,6 @@ function parseChoice<T extends string>(value: string | undefined, allowed: reado
   if (!value) return fallback;
   if ((allowed as readonly string[]).includes(value)) return value as T;
   throw new Error(`${label} must be one of: ${allowed.join(", ")}`);
-}
-
-function learnerFeedbackTopics(state: Awaited<ReturnType<typeof loadLearnerState>>): string[] {
-  const covered = new Set(state.coveredTopics.map((topic) => topic.slug));
-  return [...new Set(
-    state.feedback
-      .map((feedback) => feedback.topic.trim())
-      .filter((topic) => topic && topic !== "general" && !covered.has(topic))
-  )].slice(-10);
 }
 
 async function runExportCommand(cwd: string, args: string[]): Promise<void> {
@@ -1121,10 +1112,10 @@ async function runSelectedCommand(rawArgs: string[]): Promise<void> {
       console.log(`  Sessions: ${state.sessions?.length ?? 0}`);
       console.log(`  Topics covered: ${state.coveredTopics.length}`);
       for (const t of state.coveredTopics.slice(-10)) console.log(`    - ${t.slug} (${t.domain})`);
-      const feedbackTopics = learnerFeedbackTopics(state);
+      const feedbackTopics = feedbackOnlyTopics(state);
       if (feedbackTopics.length > 0) {
         console.log(`  Feedback-only topics: ${feedbackTopics.length}`);
-        for (const topic of feedbackTopics) console.log(`    - ${topic}`);
+        for (const topic of feedbackTopics.slice(-10)) console.log(`    - ${topic.slug} (${topic.domain})`);
       }
       console.log(`  Feedback: 👍${upCount} 👎${downCount} 🤔${confusedCount}`);
       console.log(`  Misconceptions identified: ${state.identifiedMisconceptions.length}`);

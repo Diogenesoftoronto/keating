@@ -2,9 +2,8 @@ import { constants } from "node:fs";
 import { lstat, mkdir, open, readFile, rename, unlink } from "node:fs/promises";
 import { basename, join } from "node:path";
 
-import { dueTopics } from "../core/engagement.js";
-import { loadLearnerState } from "../core/learner-state.js";
-import { learnerStatePath, stateDir } from "../core/paths.js";
+import { dueTopics, loadEngagement } from "../core/engagement.js";
+import { stateDir } from "../core/paths.js";
 import {
   applyReview,
   formatDueIn,
@@ -118,10 +117,10 @@ export function parseTuiFlashcardDeck(sourcePath: string, markdown: string, now:
 }
 
 export async function loadTuiReviewDashboard(cwd: string, now = new Date().toISOString()): Promise<TuiReviewDashboard> {
-  const [state, artifacts, learner] = await Promise.all([
+  const [state, artifacts, engagement] = await Promise.all([
     loadReviewState(cwd),
     listTuiLibraryArtifacts(cwd),
-    loadLearnerState(learnerStatePath(cwd)),
+    loadEngagement(cwd),
   ]);
   const cards: TuiReviewCard[] = [];
   for (const artifact of artifacts) {
@@ -139,7 +138,7 @@ export async function loadTuiReviewDashboard(cwd: string, now = new Date().toISO
   return {
     cards,
     dueCards: cards.filter((card) => isDue(card.srs, now)),
-    dueTopics: dueTopics(learner, undefined, new Date(now)),
+    dueTopics: dueTopics(engagement.state, engagement.policy, new Date(now)),
     provenance: "Card schedules are observed terminal review records. Topic urgency is an estimate derived from local learner history, not provider usage or proven mastery.",
   };
 }

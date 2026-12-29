@@ -12,8 +12,7 @@ import {
   dueTopics,
   dueTopicsToMarkdown,
   engagementTimelineToMarkdown,
-  loadEngagementPolicy,
-  DEFAULT_ENGAGEMENT_POLICY
+  loadEngagement
 } from "./engagement.js";
 import { evolutionToMarkdown, evolvePolicy } from "./evolution.js";
 import { mapElitesEvolve, mapElitesToMarkdown, mapElitesToEvolutionRun } from "./map-elites.js";
@@ -25,7 +24,6 @@ import {
   benchmarksDir,
   currentPolicyPath,
   ensureKeatingDirs,
-  engagementPolicyPath,
   evolutionDir,
   exportsDir,
   improvementsDir,
@@ -469,57 +467,11 @@ export async function promptEvalArtifact(
   return { ...result, reportPath, receiptPath };
 }
 
-async function loadEngagementContext(cwd: string) {
-  await ensureProjectScaffold(cwd);
-  const state = await loadLearnerState(learnerStatePath(cwd));
-  const policy = await loadEngagementPolicy(engagementPolicyPath(cwd));
-  return { state: learnerStateWithFeedbackCoverage(state), policy };
-}
-
-function learnerStateWithFeedbackCoverage(state: Awaited<ReturnType<typeof loadLearnerState>>) {
-  const covered = new Set((state.coveredTopics ?? []).map((topic) => topic.slug));
-  const feedbackByTopic = new Map<string, typeof state.feedback>();
-  for (const feedback of state.feedback ?? []) {
-    const topic = feedback.topic.trim();
-    if (!topic || topic === "general") continue;
-    const existing = feedbackByTopic.get(topic) ?? [];
-    existing.push(feedback);
-    feedbackByTopic.set(topic, existing);
-  }
-
-  const inferredTopics = [...feedbackByTopic.entries()]
-    .filter(([topic]) => !covered.has(resolveTopic(topic).slug))
-    .map(([topic, feedback]) => {
-      const resolved = resolveTopic(topic);
-      const latest = feedback
-        .map((entry) => entry.timestamp)
-        .sort((left, right) => Date.parse(right) - Date.parse(left))[0] ?? new Date().toISOString();
-      const signalScore = feedback.reduce((sum, entry) => {
-        if (entry.signal === "thumbs-up") return sum + 0.75;
-        if (entry.signal === "confused") return sum + 0.35;
-        return sum + 0.2;
-      }, 0) / Math.max(1, feedback.length);
-
-      return {
-        slug: resolved.slug,
-        domain: resolved.domain,
-        lastSeen: latest,
-        masteryEstimate: signalScore,
-        sessionCount: feedback.length
-      };
-    });
-
-  if (inferredTopics.length === 0) return state;
-  return {
-    ...state,
-    coveredTopics: [...state.coveredTopics, ...inferredTopics]
-  };
-}
-
 export async function timelineArtifact(
   cwd: string
 ): Promise<{ reportPath: string; markdown: string }> {
-  const { state, policy } = await loadEngagementContext(cwd);
+  await ensureProjectScaffold(cwd);
+  const { state, policy } = await loadEngagement(cwd);
   const timeline = buildEngagementTimeline(state, policy);
   const markdown = engagementTimelineToMarkdown(timeline);
   const reportPath = join(timelineDir(cwd), "latest.md");
@@ -531,7 +483,8 @@ export async function dueTopicsArtifact(
   cwd: string,
   options: { readiness?: boolean; judgement?: CliReadinessOptions } = {},
 ): Promise<{ reportPath: string; markdown: string; count: number; readiness?: CliReadinessReceipt }> {
-  const { state, policy } = await loadEngagementContext(cwd);
+  await ensureProjectScaffold(cwd);
+  const { state, policy } = await loadEngagement(cwd);
   const due = dueTopics(state, policy);
   let markdown = dueTopicsToMarkdown(due);
   const reportPath = join(timelineDir(cwd), "due.md");

@@ -18,7 +18,7 @@ import {
   verifyTopicArtifact
 } from "../../core/project.js";
 import { learnerStatePath } from "../../core/paths.js";
-import { loadLearnerState, recordFeedback, recordSessionStart, updateLearnerState } from "../../core/learner-state.js";
+import { feedbackOnlyTopics, loadLearnerState, recordFeedback, recordSessionStart, updateLearnerState } from "../../core/learner-state.js";
 import { DEFAULT_PI_PROVIDER, loadKeatingConfig } from "../../core/config.js";
 import {
   envWithProviderAliases,
@@ -37,7 +37,6 @@ import { runKeatingSetupInTui } from "./setup-wizard.js";
 import { runPiPackagesCommand } from "./commands/packages.js";
 import { registerKeatingTools, setActiveCtx } from "./tools/index.js";
 import { registerSpeechTool } from "./tools/speech.js";
-import { feedbackOnlyTopics } from "./tools/shared.js";
 import { registerPiUiActionCommand } from "../../tui/ui/rpc-action-transport.js";
 import registerKeatingProviders from "../providers-extension.js";
 import { activeTeachingPrompt, standardTeachingPrompt, teachingBasePrompt, type SessionTeaching } from "../../core/teaching-evolution.js";
@@ -355,7 +354,7 @@ export default function hyperteacher(pi: any): void {
         `Topics covered: ${state.coveredTopics.length}`,
         ...state.coveredTopics.slice(-10).map((t) => ` - ${t.slug} (${t.domain})`),
         ...(feedbackTopics.length > 0
-          ? [`Feedback-only topics: ${feedbackTopics.length}`, ...feedbackTopics.map((topic) => ` - ${topic}`)]
+          ? [`Feedback-only topics: ${feedbackTopics.length}`, ...feedbackTopics.slice(-10).map((topic) => ` - ${topic.slug} (${topic.domain})`)]
           : []),
         `Feedback: 👍${upCount} 👎${downCount} 🤔${confusedCount}`,
         `Misconceptions identified: ${state.identifiedMisconceptions.length}`,

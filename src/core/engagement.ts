@@ -9,6 +9,8 @@ import {
   type EngagementTimeline,
   type TopicEngagement
 } from "../../shared/pedagogy/engagement.js";
+import { feedbackOnlyTopics, loadLearnerState } from "./learner-state.js";
+import { engagementPolicyPath, learnerStatePath } from "./paths.js";
 import type { EngagementPolicy, LearnerState } from "./types.js";
 import { slugify } from "./util.js";
 
@@ -50,6 +52,15 @@ export function dueTopics(
   now: Date = new Date()
 ): TopicEngagement[] {
   return buildEngagementTimeline(state, policy, now).topics.filter((topic) => topic.isDue);
+}
+
+/** Every topic the learner has met here, and the workspace's review settings. */
+export async function loadEngagement(cwd: string): Promise<{ state: { coveredTopics: MetTopic[] }; policy: EngagementPolicy }> {
+  const [learner, policy] = await Promise.all([
+    loadLearnerState(learnerStatePath(cwd)),
+    loadEngagementPolicy(engagementPolicyPath(cwd))
+  ]);
+  return { state: { coveredTopics: [...learner.coveredTopics, ...feedbackOnlyTopics(learner)] }, policy };
 }
 
 export async function loadEngagementPolicy(filePath: string): Promise<EngagementPolicy> {
