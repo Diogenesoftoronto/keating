@@ -42,7 +42,7 @@ describe("classifyPath", () => {
 
 test("examples and documentation sites are recognised as peripheral", () => {
   for (const path of ["examples/auth/index.js", "_examples/rest/main.go", "docs/conf.py", "benches/run.rs"]) expect(isExamplePath(path)).toBe(true);
-  for (const path of ["src/examples.ts", "lib/index.js"]) expect(isExamplePath(path)).toBe(false);
+  for (const path of ["src/examples.ts", "lib/index.js", "src/main/java/org/acme/samples/App.java"]) expect(isExamplePath(path)).toBe(false);
 });
 
 test("a shebang names the language of a script without an extension", () => {

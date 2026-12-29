@@ -62,7 +62,7 @@ const symbol = shape(
   { name, kind: oneOf(SYMBOL_KINDS), line, endLine: line },
   { exported: isTrue, parent: name, signature: text(160), doc: text(200), uses: integer(1) },
 );
-const edge = shape({ to: integer(), line }, { names: list(name, 8, 1), reference: isTrue });
+const edge = shape({ to: integer(), line }, { names: list(name, 8, 1), reference: isTrue, loose: isTrue });
 const file = shape({
   path: isPath, category: oneOf(ANALYSED_CATEGORIES), language: nullable(isLanguage), size: integer(), lines: integer(),
   code: integer(), comments: integer(), complexity: integer(1), hash: isHash, module: integer(), rank: integer(0, 1_000_000), layer: integer(),
