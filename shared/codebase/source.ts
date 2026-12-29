@@ -11,6 +11,8 @@ export interface RepoDescription extends RepoIdentity {
   homepage: string | null;
   /** SPDX id reported by the host. The index detects its own from the licence file. */
   license: string | null;
+  /** The Radicle seed that answered, to ask first next time. Not part of an index: another seed would give the same one. */
+  host?: string;
 }
 
 export interface RepoFileEntry {
@@ -44,14 +46,14 @@ export interface RepoDiffFile {
   patch?: string;
 }
 
-/** Names a pull request, or a commit by its SHA. */
-export type RepoChangeRequest = { pull: number } | { commit: string };
+/** Names a pull request or patch the way its forge does, as in `RepoRef.pull`, or a commit by its SHA. */
+export type RepoChangeRequest = { pull: number | string } | { commit: string };
 
 /** One proposed or finished change: the two commits it compares and the files that differ between them. */
 export interface RepoChange {
   kind: "pull" | "commit";
-  /** Pull request number; null for a commit. */
-  number: number | null;
+  /** A pull request's number on GitHub and its key on Tangled, or a Radicle patch's id; null for a commit. */
+  number: number | string | null;
   /** Pull request title, or the first line of the commit message. */
   title: string;
   /** Pull request description, or the rest of the commit message. Markdown written by the author: untrusted. */
@@ -70,6 +72,12 @@ export interface RepoChange {
   files: RepoDiffFile[];
   /** Present when the host listed only some of the changed files. */
   incomplete?: true;
+  /**
+   * Which version of the pull request or patch this is, counting from 1, when it
+   * was sent more than once: the one that was merged, or else the latest. `author`
+   * is set when someone other than the change's own author sent it.
+   */
+  revision?: { number: number; of: number; author: string | null };
 }
 
 /**
@@ -78,6 +86,8 @@ export interface RepoChange {
  * `RepoSourceError`; an aborted `signal` rejects with the signal's own reason.
  */
 export interface RepoSource {
+  /** Set when listing the files downloads their text as well. Whoever needs many of them should then list first. */
+  readonly bringsText?: true;
   /** Which repository and commit this source is pinned to. */
   describe(signal?: AbortSignal): Promise<RepoDescription>;
   /** Every file at the pinned commit, limited to the subpath when one is set. */
@@ -91,7 +101,8 @@ export interface RepoSource {
 }
 
 export type RepoSourceErrorDetail =
-  | { code: "not_found"; what: "repository" | "ref" | "path" }
+  /** `asked` lists the servers that were asked for a repository, on forges where any of many could hold it. */
+  | { code: "not_found"; what: "repository" | "ref" | "path"; asked?: string[] }
   /** `resetAt` is epoch milliseconds, when the host said when the quota returns. */
   | { code: "rate_limited"; resetAt: number | null; authenticated: boolean; host?: string }
   /** The host could not list the whole tree. Any of `directories` can be indexed on its own as a subpath. */

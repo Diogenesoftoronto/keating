@@ -417,12 +417,31 @@ export function parseRepoRef(input: string): ParsedRepoRef {
   return located.forge === "github" ? gitHubRef(located, lines) : located.forge === "tangled" ? tangledRef(located, lines) : radicleRef(located, lines);
 }
 
-/** The github.com address of a repository, or of a path and line range in it at one commit. */
-export function gitHubUrl(repo: { owner: string; repo: string }, at?: { sha: string; path?: string; startLine?: number; endLine?: number }): string {
-  const base = `https://github.com/${repo.owner}/${repo.repo}`;
+/** Something in a repository to link to: a commit, a pull request or patch, or its files as they were at one commit. */
+export type RepoPlace = { commit: string } | { pull: number | string } | { sha: string; path?: string; startLine?: number; endLine?: number };
+
+/** The address of a place in a repository. The forges differ in the words they use and in how they write a range of lines. */
+function placeUrl(base: string, at: RepoPlace | undefined, words: { commit: string; pull: string; file: string }, range: (start: number, end: number) => string): string {
   if (!at) return base;
+  if ("commit" in at) return `${base}/${words.commit}/${at.commit}`;
+  if ("pull" in at) return `${base}/${words.pull}/${encodeURIComponent(at.pull)}`;
   if (!at.path) return `${base}/tree/${at.sha}`;
   const { startLine, endLine } = at;
-  const anchor = startLine ? `#L${startLine}${endLine && endLine > startLine ? `-L${endLine}` : ""}` : "";
-  return `${base}/blob/${at.sha}/${at.path.split("/").map(encodeURIComponent).join("/")}${anchor}`;
+  const lines = startLine ? `#L${endLine && endLine > startLine ? range(startLine, endLine) : startLine}` : "";
+  return `${base}/${words.file}/${at.sha}/${at.path.split("/").map(encodeURIComponent).join("/")}${lines}`;
+}
+
+/** The github.com address of a repository, or of a place in it. */
+export function gitHubUrl(repo: { owner: string; repo: string }, at?: RepoPlace): string {
+  return placeUrl(`https://github.com/${repo.owner}/${repo.repo}`, at, { commit: "commit", pull: "pull", file: "blob" }, (start, end) => `${start}-L${end}`);
+}
+
+/** The tangled.org address of a repository by its own DID, which leads on to the name it has today. */
+export function tangledUrl(id: string, at?: RepoPlace): string {
+  return placeUrl(`https://tangled.org/${id}`, at, { commit: "commit", pull: "pulls", file: "blob" }, (start, end) => `${start}-${end}`);
+}
+
+/** Where Radicle's web client shows a repository, as the seed `host` holds it. It marks one line, not a range. */
+export function radicleUrl(id: string, host: string, at?: RepoPlace): string {
+  return placeUrl(`https://radicle.network/nodes/${host}/${id}`, at, { commit: "commits", pull: "patches", file: "tree" }, String);
 }

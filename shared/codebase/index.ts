@@ -32,9 +32,13 @@
 export * from "./types.js";
 export { analyseFile, type FileOutline } from "./analyse/index.js";
 export { classifyPath, languageOfPath, type PathClass } from "./classify.js";
+export {
+  changeName, createRepoSource, FORGES, forgeLink, isForge, targetOf,
+  type Forge, type RepoSourceOptions, type RepoTarget,
+} from "./forge.js";
 export { isGalleryCatalogue, type GalleryCatalogue, type GalleryEntry, type GalleryPick } from "./gallery.js";
 export { createGitHubSource, type FetchLike, type FetchResponse, type GitHubSourceOptions, type GitHubTarget } from "./github.js";
-export { gitHubUrl, parseRepoRef, type ParsedRepoRef, type RepoRef, type RepoRefRejection } from "./ref.js";
+export { gitHubUrl, parseRepoRef, type ParsedRepoRef, type RepoPlace, type RepoRef, type RepoRefRejection } from "./ref.js";
 export {
   createMemorySource, isSafeRepoPath, RepoSourceError,
   type MemorySourceInput, type RepoChange, type RepoChangeRequest, type RepoCommit, type RepoDescription, type RepoDiffFile,
