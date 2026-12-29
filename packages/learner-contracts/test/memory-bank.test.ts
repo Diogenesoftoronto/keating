@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { admitMemoryBank, memoryBankPrompt, roomInMemoryBank } from "../src/judgement/memory-bank.js";
+import { admitMemoryBank, forgetChats, memoryBankPrompt, roomInMemoryBank } from "../src/judgement/memory-bank.js";
 import { memoryAdmissionQuestions, reviewMemoryCandidates, type MemoryAdmissionDecision } from "../src/judgement/memory-admission.js";
 import { questionDigest, type JudgementBackendKey } from "../src/judgement/contracts.js";
 import { thresholdKey, type CalibrationTable } from "../src/judgement/projections.js";
@@ -43,6 +43,16 @@ test("source and id deduplication cannot replace incomparable evidence or create
   const collision = { ...stronger, candidate: { ...stronger.candidate, id: "b" } };
   expect(admitMemoryBank([first, second], [collision], calibration())).toEqual([first, second]);
   expect(() => admitMemoryBank([first, first], [], calibration())).toThrow("memory_bank_invalid");
+});
+
+test("forgetting chats takes their quotes out of the bank and the reviews, and reports when there was nothing to take", async () => {
+  const kept = await decision("kept"), gone = structuredClone(await decision("gone"));
+  (gone.candidate as { sessionId: string }).sessionId = "deleted";
+  const saved = { revision: 4, bank: [gone, kept], reviews: [{ needleModel: "needle", decisions: [gone] }, { needleModel: "needle", decisions: [kept, gone] }] };
+  expect(forgetChats(saved, ["deleted", "other"])).toEqual({ revision: 5, bank: [kept],
+    reviews: [{ needleModel: "needle", decisions: [] }, { needleModel: "needle", decisions: [kept] }] });
+  expect(forgetChats(saved, ["other"])).toBe(saved);
+  expect(saved.bank).toHaveLength(2);
 });
 
 test("capacity evicts only strictly lower worth with the identical full comparison identity", async () => {

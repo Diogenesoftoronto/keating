@@ -1,0 +1,284 @@
+import { describe, expect, test } from "bun:test";
+import fc from "fast-check";
+import { seededRandom } from "../shared/codebase/hash.js";
+import { countWords, findQuote, locatePassage, readFigures, readHeading, readLayout, readSections, sectionAt, sectionBlocks, sentencesOf, structureQuestions, type Bookmark, type PageText, type PaperPage, type TextRun } from "../shared/papers/index.js";
+
+const WIDTH = 612;
+const HEIGHT = 792;
+const run = (text: string, x: number, y: number, size = 10, font = "serif"): TextRun => ({ text, x, y, width: text.length * size * 0.5, size, font });
+
+/** Sets a paragraph in lines of at most `width` points, as a typesetter would, breaking words when asked. */
+function set(text: string, x: number, y: number, width: number, { size = 10, font = "serif", indent = 0 }: { size?: number; font?: string; indent?: number } = {}): { runs: TextRun[]; next: number } {
+  const runs: TextRun[] = [];
+  const most = Math.floor(width / (size * 0.5));
+  let line = "";
+  let at = y;
+  const flush = (last = false) => {
+    const shift = runs.length ? 0 : indent;
+    // Justified text ends at the margin, except in the last line.
+    runs.push({ ...run(line, x + shift, at, size, font), width: last ? line.length * size * 0.5 : width - shift });
+    at += size * 1.2;
+    line = "";
+  };
+  for (const word of text.split(" ")) {
+    const room = most - line.length - 1 - (runs.length ? 0 : Math.ceil(indent / (size * 0.5)));
+    if (word.length <= room) { line = line ? `${line} ${word}` : word; continue; }
+    if (word.length > 8 && room > 5 && /^\p{Ll}+$/u.test(word)) { line = `${line} ${word.slice(0, 4)}-`; flush(); line = word.slice(4); continue; }
+    flush();
+    line = word;
+  }
+  flush(true);
+  return { runs, next: at };
+}
+
+const page = (number: number, runs: TextRun[]): PageText => ({ number, width: WIDTH, height: HEIGHT, runs });
+const kinds = (pages: PaperPage[]) => pages.flatMap((entry) => entry.blocks.map((block) => `${block.kind}${block.level ?? ""}`));
+
+const WORDS = "memory forgetting learners practice recall study delay interval evidence measured without during session curve material later early weeks answer rated strong weak result between groups which showed because retention lessons".split(" ");
+const sentence = (seed: number, length = 14) => {
+  const random = seededRandom(String(seed));
+  const words = Array.from({ length }, () => WORDS[Math.floor(random() * WORDS.length)]!);
+  return `${words[0]!.charAt(0).toUpperCase()}${words.join(" ").slice(1)}.`;
+};
+const prose = (seed: number, sentences = 5) => Array.from({ length: sentences }, (_, at) => sentence(seed * 31 + at)).join(" ");
+
+/** A small paper in two columns, with the furniture a journal adds. */
+function paper(): { pages: PageText[]; text: string[] } {
+  const text = Array.from({ length: 9 }, (_, at) => prose(at + 1, 6));
+  const furniture = (number: number) => [run("Journal of Examples", 250, 40, 8), run(String(number), 300, 760, 8)];
+  const first: TextRun[] = [run("How long do people remember what they read", 100, 90, 18, "bold"), run("Ada Example", 200, 115, 11), run("Ben Sample", 330, 115, 11)];
+  const left = 60, right = 320, column = 230;
+  let y = 160;
+  const add = (into: TextRun[], block: { runs: TextRun[]; next: number }, gap = 6) => { into.push(...block.runs); y = block.next + gap; };
+  add(first, set("Abstract", left, y, column, { font: "bold", size: 11 }), 2);
+  add(first, set(text[0]!, left, y, column));
+  add(first, set("1 Introduction", left, y, column, { font: "bold", size: 12 }), 2);
+  add(first, set(text[1]!, left, y, column));
+  add(first, set(text[2]!, left, y, column, { indent: 12 }));
+  y = 160;
+  add(first, set(text[3]!, right, y, column));
+  add(first, set("2 Method", right, y, column, { font: "bold", size: 12 }), 2);
+  add(first, set(text[4]!, right, y, column));
+  const second: TextRun[] = [];
+  // Labels of a drawing, above its caption.
+  second.push(run("100", 70, 100, 7, "sans"), run("50", 70, 150, 7, "sans"), run("0", 70, 200, 7, "sans"), run("days", 150, 215, 7, "sans"));
+  add(second, set("Figure 1: The share of words people remember falls quickly at first and slowly later.", left, 240, column, { size: 9 }), 14);
+  add(second, set(text[5]!, left, y, column));
+  add(second, set("3 Results", left, y, column, { font: "bold", size: 12 }), 2);
+  add(second, set(text[6]!, left, y, column));
+  add(second, set(text[7]!, right, 80, column));
+  add(second, set("Table 1: Answers by group.", right, y, column, { size: 9 }), 10);
+  for (const [at, row] of [["group", "right", "wrong"], ["early", "12", "8"], ["late", "6", "14"]].entries()) second.push(...row.map((cell, column) => run(cell, right + column * 70, y + at * 12, 9)));
+  y += 60;
+  add(second, set("References", right, y, column, { font: "bold", size: 12 }), 2);
+  for (const entry of ["Example A. Remembering lists of words. Journal of Memory 12, 2001, pages 1 to 20.", "Sample B. Forgetting lists of words again. Journal of Memory 13, 2002, pages 3 to 9."]) {
+    const block = set(entry, right + 12, y, column - 12, { size: 9 });
+    second.push({ ...block.runs[0]!, x: right }, ...block.runs.slice(1));
+    y = block.next;
+  }
+  const third: TextRun[] = [];
+  add(third, set(text[8]!, left, 80, column));
+  return { pages: [page(1, [...furniture(1), ...first]), page(2, [...furniture(2), ...second]), page(3, [...furniture(3), ...third])], text };
+}
+
+describe("readLayout", () => {
+  const { pages, text } = paper();
+  const read = readLayout(pages);
+  const all = read.flatMap((entry) => entry.blocks);
+
+  test("finds the title, the authors and the headings, and drops what every page repeats", () => {
+    expect(all[0]).toMatchObject({ kind: "title", text: "How long do people remember what they read" });
+    expect(all.filter((block) => block.kind === "byline").map((block) => block.text).join(" ")).toContain("Ada Example");
+    expect(all.filter((block) => block.kind === "heading").map((block) => block.text)).toEqual(["Abstract", "1 Introduction", "2 Method", "3 Results", "References"]);
+    expect(JSON.stringify(read)).not.toContain("Journal of Examples");
+  });
+
+  test("reads down one column and then the next, and mends words broken at the end of a line", () => {
+    const paragraphs = all.filter((block) => block.kind === "paragraph").map((block) => block.text);
+    expect(paragraphs).toEqual(text.slice(0, 8));
+  });
+
+  test("keeps the labels of a figure and the cells of a table out of the text, as areas of the page", () => {
+    const figure = all.find((block) => block.kind === "figure")!;
+    expect(figure).toMatchObject({ label: "Figure 1", text: "" });
+    expect(figure.box.y).toBeLessThan(100);
+    expect(figure.box.y + figure.box.height).toBeLessThan(240);
+    expect(all.find((block) => block.kind === "table")).toMatchObject({ label: "Table 1" });
+    expect(all.some((block) => block.kind !== "caption" && /\b(?:days|wrong|14)\b/.test(block.text))).toBe(false);
+  });
+
+  test("splits the reference list into its entries, and goes on with it on the next page", () => {
+    expect(all.filter((block) => block.kind === "reference").map((block) => block.text.slice(0, 10))).toEqual(["Example A.", "Sample B. ", text[8]!.slice(0, 10)]);
+  });
+
+  test("finds a numbered list of references that has no heading, and where it ends", () => {
+    const [left, right] = [60, 320];
+    const body: TextRun[] = [];
+    for (const [at, x] of [left, right].entries()) { let y = 80; for (let part = 0; part < 4; part += 1) { const block = set(prose(40 + at * 4 + part, 6), x, y, 230); body.push(...block.runs); y = block.next + 6; } }
+    const entries = Array.from({ length: 24 }, (_, at) => `${at + 1}. Sample, B. & Example, A. Forgetting lists of words, part ${at + 1}. Journal of Memory 12, 3–9 (${1990 + at}).`);
+    const list: TextRun[] = [...set(prose(60, 6), left, 80, 230).runs];
+    let [x, y] = [left, 260];
+    for (const entry of entries) {
+      if (y > 700) [x, y] = [right, 80];
+      const [number, ...rest] = entry.split(" ");
+      const block = set(rest.join(" "), x + 14, y, 216, { size: 7 });
+      list.push(run(number!, x, y, 7), ...block.runs);
+      y = block.next;
+    }
+    list.push(...set("Publisher’s note The publisher remains neutral with regard to claims in maps.", right, y + 20, 230, { size: 7 }).runs);
+    const read = readLayout([page(1, body), page(2, list)]);
+    expect(read[1]!.blocks.filter((block) => block.kind === "reference").map((block) => block.text)).toEqual(entries);
+    expect(read[1]!.blocks.at(-1)).toMatchObject({ kind: "note", text: expect.stringContaining("Publisher’s note") });
+    // Ten rules in ordinary type are not a list of sources.
+    const rules = Array.from({ length: 12 }, (_, at) => run(`${at + 1}. Read the abstract first, then the figures.`, left, 80 + at * 14));
+    expect(readLayout([page(1, body), page(2, rules)])[1]!.blocks.some((block) => block.kind === "reference")).toBe(false);
+  });
+
+  test("gives the same blocks every time", () => { expect(readLayout(pages)).toEqual(read); });
+
+  test("marks letters above and below the line", () => {
+    const [only] = readLayout([page(1, [run("Water is H", 60, 200), { ...run("2", 110, 202, 6), width: 4 }, run("O, as many have shown", 114, 200), { ...run("12,13", 219, 196, 6), width: 15 }, run(" over the years.", 234, 200)])]);
+    const [block] = only!.blocks;
+    expect(block!.text).toBe("Water is H2O, as many have shown12,13 over the years.");
+    expect(block!.lowered!.map(([from, to]) => block!.text.slice(from, to))).toEqual(["2"]);
+    expect(block!.raised!.map(([from, to]) => block!.text.slice(from, to))).toEqual(["12,13"]);
+  });
+
+  test("uses the file's own table of contents for the level of a heading", () => {
+    const bookmarks: Bookmark[] = [{ title: "A paper", page: 1, depth: 1 }, { title: "1 Introduction", page: 1, depth: 2 }, { title: "2 Method", page: 1, depth: 3 }, { title: "3 Results", page: 2, depth: 2 }];
+    const levels = readLayout(pages, bookmarks).flatMap((entry) => entry.blocks).filter((block) => block.kind === "heading").map((block) => [block.text, block.level]);
+    expect(levels).toContainEqual(["1 Introduction", 1]);
+    expect(levels).toContainEqual(["2 Method", 2]);
+  });
+
+  test("a scan has pages and no words", () => {
+    expect(readLayout([page(1, []), page(2, [])])).toEqual([{ number: 1, width: WIDTH, height: HEIGHT, blocks: [] }, { number: 2, width: WIDTH, height: HEIGHT, blocks: [] }]);
+  });
+
+  test("keeps every word of plain text, in order, in one column or two", () => {
+    fc.assert(fc.property(fc.array(fc.integer({ min: 1, max: 400 }), { minLength: 4, maxLength: 9 }), fc.boolean(), (seeds, two) => {
+      const paragraphs = seeds.map((seed) => prose(seed, 4));
+      const runs: TextRun[] = [];
+      let y = 90;
+      let x = 60;
+      const width = two ? 230 : 480;
+      for (const paragraph of paragraphs) {
+        const block = set(paragraph, x, y, width, { indent: 12 });
+        if (block.next > 740 && two && x === 60) { x = 320; y = 90; }
+        const placed = set(paragraph, x, y, width, { indent: 12 });
+        if (placed.next > 760) break;
+        runs.push(...placed.runs);
+        y = placed.next + 2;
+      }
+      const words = readLayout([page(1, runs)]).flatMap((entry) => entry.blocks).map((block) => block.text).join(" ");
+      const wanted = paragraphs.join(" ");
+      expect(wanted.startsWith(words.slice(0, words.length - 1))).toBe(true);
+      expect(words.length).toBeGreaterThan(200);
+    }), { numRuns: 60 });
+  });
+
+  test("whatever a file holds, it answers", () => {
+    const anyRun = fc.record({ text: fc.string({ maxLength: 60 }), x: fc.double({ min: -50, max: 900, noNaN: true }), y: fc.double({ min: -50, max: 900, noNaN: true }), width: fc.double({ min: 0, max: 700, noNaN: true }), size: fc.double({ min: 0, max: 60, noNaN: true }), font: fc.constantFrom("a", "b") });
+    fc.assert(fc.property(fc.array(fc.array(anyRun, { maxLength: 60 }), { minLength: 1, maxLength: 3 }), (sheets) => {
+      const read = readLayout(sheets.map((runs, at) => page(at + 1, runs)));
+      expect(read).toHaveLength(sheets.length);
+      expect(readSections(read).length).toBeGreaterThan(0);
+      expect(() => structureQuestions("key", read, readSections(read))).not.toThrow();
+    }));
+  });
+});
+
+describe("the parts of a paper", () => {
+  const { pages } = paper();
+  const read = readLayout(pages);
+  const sections = readSections(read);
+
+  test("are its main sections, with references set apart", () => {
+    expect(sections.map(({ title, number, page: on, back }) => [title, number, on, back])).toEqual([
+      ["Abstract", undefined, 1, undefined], ["Introduction", "1", 1, undefined], ["Method", "2", 1, undefined], ["Results", "3", 2, undefined], ["References", undefined, 2, true],
+    ]);
+    expect(readFigures(read)).toMatchObject([{ label: "Figure 1", page: 2 }, { label: "Table 1", page: 2, caption: "Answers by group." }]);
+    expect(countWords(read, sections)).toBeGreaterThan(500);
+  });
+
+  test("hold each block once", () => {
+    const held = sections.flatMap((_, index) => sectionBlocks(read, sections, index));
+    const from = read[0]!.blocks.slice(sections[0]!.block).length + read[1]!.blocks.length + read[2]!.blocks.length;
+    expect(held).toHaveLength(from);
+    for (const [index] of sections.entries()) for (const { page: on, at } of sectionBlocks(read, sections, index)) expect(sectionAt(sections, on, at)).toBe(index);
+  });
+
+  test("are its pages when it has no headings", () => {
+    const plain = readLayout([page(1, set(prose(3), 60, 100, 400).runs), page(2, set(prose(4), 60, 100, 400).runs)]);
+    expect(readSections(plain).map((section) => section.title)).toEqual(["Page 1", "Page 2"]);
+  });
+
+  test.each([
+    ["II. RESULTS AND DISCUSSION", { number: "II", title: "Results and discussion" }],
+    ["3.2 Training details", { number: "3.2", title: "Training details" }],
+    ["A New Approach", { number: "A", title: "New Approach" }],
+    ["A new approach", { title: "A new approach" }],
+    ["THE DNA OF A PAPER", { title: "The DNA of a paper" }],
+    ["Rule 1: Pick your goal", { title: "Rule 1: Pick your goal" }],
+    ["Discussion.", { title: "Discussion" }],
+  ])("a heading %p reads as %p", (text, expected) => { expect(readHeading(text, new Set(["DNA"]))).toEqual(expected); });
+});
+
+describe("passages", () => {
+  test("are found whatever the hyphens, spaces and ligatures", () => {
+    const text = "Results were ﬁne: long-term reten tion (n = 12) held. Then it fell.";
+    const span = findQuote(text, "Results were fine: longterm retention (n=12) held.")!;
+    expect(text.slice(span.start, span.end)).toBe("Results were ﬁne: long-term reten tion (n = 12) held.");
+    expect(findQuote(text, "Results were poor")).toBeUndefined();
+    expect(findQuote(text, " … ")).toBeUndefined();
+  });
+
+  test("a quote cut from anywhere leads back to where it was cut", () => {
+    fc.assert(fc.property(fc.integer({ min: 1, max: 500 }), fc.nat(200), fc.integer({ min: 30, max: 80 }), (seed, from, length) => {
+      const text = prose(seed, 6);
+      const quote = text.slice(from, from + length);
+      const span = findQuote(text, quote)!;
+      const plain = (part: string) => part.toLowerCase().replace(/[^a-z]/g, "");
+      expect(plain(text.slice(span.start, span.end))).toBe(plain(quote));
+    }));
+  });
+
+  test("are looked for only on the page they name", () => {
+    const { pages, text } = paper();
+    const read = readLayout(pages);
+    const quote = sentencesOf(text[4]!)[1]!;
+    expect(locatePassage(read, { page: 1, quote })).toMatchObject({ page: 1, text: quote });
+    expect(locatePassage(read, { page: 2, quote })).toBeUndefined();
+    expect(locatePassage(read, { page: 9, quote })).toBeUndefined();
+  });
+
+  test("sentences do not end at an abbreviation or a number", () => {
+    expect(sentencesOf("As Smith et al. (2001) showed in Fig. 2, it fell by 0.5 points. J. Doe disagreed.3 Why? Nobody knows.")).toEqual([
+      "As Smith et al. (2001) showed in Fig. 2, it fell by 0.5 points.", "J. Doe disagreed.3", "Why?", "Nobody knows.",
+    ]);
+  });
+});
+
+describe("questions from structure", () => {
+  const { pages } = paper();
+  const read = readLayout(pages);
+  const sections = readSections(read);
+  const questions = structureQuestions("doi:10.1/x", read, sections);
+
+  test("always cite passages that are on the page they name, and never change for the same paper", () => {
+    expect(questions.map((question) => question.kind)).toEqual(["place", "place", "place", "order"]);
+    for (const question of questions) for (const passage of question.passages) expect(locatePassage(read, passage)).toBeDefined();
+    expect(structureQuestions("doi:10.1/x", read, sections)).toEqual(questions);
+  });
+
+  test("the right choice is a sentence of the section asked about, and the others are not", () => {
+    for (const { question, section } of questions.filter((entry) => entry.kind === "place")) {
+      const text = sectionBlocks(read, sections, section!).map(({ block }) => block.text).join(" ");
+      for (const choice of question.choices!) expect(text.includes(choice.label)).toBe(choice.id === question.correctAnswer);
+    }
+  });
+});
+
+test("kinds of block stay the ones the reader knows how to show", () => {
+  expect(new Set(kinds(readLayout(paper().pages)))).toEqual(new Set(["title", "byline", "heading1", "paragraph", "figure", "caption", "table", "reference"]));
+});

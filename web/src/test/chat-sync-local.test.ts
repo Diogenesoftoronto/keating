@@ -94,6 +94,24 @@ describe("account chat local storage", () => {
 		expect(await first.sessions.loadSession("deleted")).toBeNull();
 	});
 
+	it("names the chats another device deleted, apart from the ones it changed", async () => {
+		const first = device();
+		await first.save(fixture("deleted"));
+		await first.save(fixture("changed"));
+		await first.save(fixture("same"));
+		const imports: string[][][] = [];
+		const local = new BrowserChatSyncLocalStore(first.backend, "account-a", "device-a", () => true, (ids, deleted) => { imports.push([ids, deleted]); });
+		await local.bind();
+		const before = await local.reconcile(null);
+		expect(imports).toEqual([]);
+		const longer = fixture("changed");
+		longer.data.messages.push({ role: "user", content: "And algebra", timestamp: 2 });
+		const kept = [longer, fixture("same")];
+		await local.reconcile(updateChatSyncState(before, kept, "device-b", [fixture("deleted"), fixture("changed"), fixture("same")]));
+		expect(imports.map(([ids, deleted]) => [ids!.sort(), deleted])).toEqual([[["changed", "deleted"], ["deleted"]]]);
+		expect(await first.sessions.loadSession("deleted")).toBeNull();
+	});
+
 	it("rejects another account's colliding remote ID without replacing local data", async () => {
 		const first = device();
 		await first.save(fixture("same-id", "Account A private transcript"));

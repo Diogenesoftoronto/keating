@@ -86,6 +86,7 @@ describe("TUI view model", () => {
       "Keating onboarding",
       "Keating debug",
       "Keating shell",
+      "Keating quit",
     ]);
     // At 80 columns the palette has this much room beside these labels.
     for (const { description } of TUI_COMMANDS) expect(description.length).toBeLessThanOrEqual(33);

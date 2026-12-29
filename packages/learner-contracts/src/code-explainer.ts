@@ -10,7 +10,7 @@ import { isRecord } from "./validation.js";
 
 export const CODE_EXPLAINER_VERSION = 1;
 export const CODE_EXPLAINER_THEMES = ["paper", "terminal"] as const;
-export const CODE_EXPLAINER_LAYOUTS = ["title", "tree", "code", "diff", "flow", "split", "recap"] as const;
+export const CODE_EXPLAINER_LAYOUTS = ["title", "map", "tree", "code", "diff", "flow", "split", "recap"] as const;
 export const CODE_EXPLAINER_CHANGES = ["added", "changed", "removed"] as const;
 
 /** Public bounds, so an authoring surface can state the limits the validators enforce. */
@@ -39,6 +39,12 @@ export const CODE_EXPLAINER_LIMITS = {
   edges: 16,
   nodeLabel: 48,
   edgeLabel: 28,
+  /** On one level of a map. */
+  mapBoxes: 16,
+  mapLinks: 40,
+  /** How many boxes deep a map goes, and how many it has on all of its levels. */
+  mapDepth: 8,
+  mapTotal: 400,
   recapPoints: 5,
   recapPoint: 140,
   question: 220,
@@ -90,6 +96,12 @@ export interface CodeExplainerTreeStep extends CodeExplainerStepBase { paths: st
 /** An empty `highlight` shows the whole window at full strength, for an overview before the first focus. */
 export interface CodeExplainerCodeStep extends CodeExplainerStepBase { highlight: CodeExplainerLineRange[] }
 export interface CodeExplainerDiffStep extends CodeExplainerStepBase { before?: CodeExplainerLineRange[]; after?: CodeExplainerLineRange[] }
+export interface CodeExplainerMapStep extends CodeExplainerStepBase {
+  /** The box whose inside is on screen: the camera flies there from wherever it was. Absent for the whole map. */
+  into?: string;
+  /** Boxes to light on that level. */
+  boxes?: string[];
+}
 /** The ends of an active edge count as active nodes. */
 export interface CodeExplainerFlowStep extends CodeExplainerStepBase { nodes?: string[]; edges?: string[] }
 export interface CodeExplainerSplitStep extends CodeExplainerCodeStep { nodes?: string[]; edges?: string[] }
@@ -116,6 +128,39 @@ export interface CodeExplainerTitleLayout {
   /** Defaults to the explainer's own title and subtitle, so a later title card can open a part. */
   heading?: string;
   subheading?: string;
+}
+
+/** A folder, a file, or a few of them that share a box. */
+export interface CodeExplainerMapBox {
+  /** The path, for a box that stands for one folder or file. */
+  id: string;
+  label: string;
+  /** What it is for, in a sentence. */
+  purpose?: string;
+  /** Lines of code in it. The more there are, the wider the box. */
+  lines?: number;
+  /** What is in it, for a box the camera can go into. */
+  inside?: CodeExplainerMapLevel;
+}
+
+export interface CodeExplainerMapLevel {
+  /** From the top down: a box stands above the ones it uses. */
+  rows: CodeExplainerMapBox[][];
+  /** Which box uses which, by id. */
+  links?: Array<{ from: string; to: string }>;
+}
+
+/**
+ * A repository as boxes inside boxes, and a camera that goes from the whole into
+ * a part. It shows far more than an explainer has sources for, so its boxes are
+ * not checked against them: draw it from an index, as `tourOutline` does.
+ */
+export interface CodeExplainerMapLayout {
+  type: "map";
+  /** What the whole is called: the repository, or the folder of it that is on the map. */
+  name: string;
+  whole: CodeExplainerMapLevel;
+  steps: CodeExplainerMapStep[];
 }
 
 export interface CodeExplainerMark { path: string; change: CodeExplainerChange }
@@ -165,6 +210,7 @@ export interface CodeExplainerRecapLayout {
 
 export type CodeExplainerLayout =
   | CodeExplainerTitleLayout
+  | CodeExplainerMapLayout
   | CodeExplainerTreeLayout
   | CodeExplainerCodeLayout
   | CodeExplainerDiffLayout
@@ -226,6 +272,14 @@ export interface CodeExplainerOutlineEdge {
   line?: number;
 }
 
+/** The repository as nested boxes, to begin with the whole of it and go to where the steps are. */
+export interface CodeExplainerOutlineMap extends Pick<CodeExplainerMapLayout, "name" | "whole"> {
+  /** The box the steps are in. Absent when they are spread over the whole. */
+  into?: string;
+  /** The boxes there that hold the steps' code, in the order of the steps. */
+  boxes: string[];
+}
+
 /** The neutral input: a tour stop or an update hunk maps onto a step in a few lines. */
 export interface CodeExplainerOutline {
   title: string;
@@ -239,6 +293,7 @@ export interface CodeExplainerOutline {
   theme?: CodeExplainerTheme;
   /** Repository paths without source, for context in the file tree. */
   paths?: string[];
+  map?: CodeExplainerOutlineMap;
   /** What happened to whole files in a change. Files the steps visit count as changed unless this says otherwise. */
   marks?: CodeExplainerMark[];
   steps: CodeExplainerOutlineStep[];
@@ -304,10 +359,13 @@ const WINDOW_KEYS = new Set([...PLACE_KEYS, "revision"]);
 const STEP_KEYS = ["cue", "note"];
 const NODE_KEYS = new Set(["id", "label", "path", "startLine", "endLine", "symbol"]);
 const EDGE_KEYS = new Set(["id", "from", "to", "label"]);
+const MAP_KEYS = new Set(["name", "whole", "into", "boxes"]);
+const MAP_LEVEL_KEYS = new Set(["rows", "links"]);
+const MAP_BOX_KEYS = new Set(["id", "label", "purpose", "lines", "inside"]);
 const CHECK_KEYS = new Set(["question", "answer"]);
 const SCENE_KEYS = new Set(["id", "title", "narration", "caption", "minSeconds", "layout"]);
 const SPEC_KEYS = new Set(["version", "title", "subtitle", "language", "repo", "theme", "files", "paths", "scenes"]);
-const OUTLINE_KEYS = new Set(["title", "kind", "subtitle", "opening", "seconds", "repo", "theme", "paths", "marks", "steps", "check"]);
+const OUTLINE_KEYS = new Set(["title", "kind", "subtitle", "opening", "seconds", "repo", "theme", "paths", "map", "marks", "steps", "check"]);
 const OUTLINE_EDGE_KEYS = new Set(["to", "label", "line"]);
 const OUTLINE_STEP_KEYS = new Set([...PLACE_KEYS, "id", "title", "why", "focus", "before", "change", "symbols", "edges"]);
 
@@ -554,6 +612,61 @@ function checkActive(report: Report, at: string, step: Record<string, unknown>, 
   }
 }
 
+/** The ids of the boxes on each level that is there, by the box it is inside of; "" is the whole. */
+type MapLevels = Map<string, Set<string>>;
+
+function checkMap(report: Report, at: string, whole: unknown): MapLevels {
+  const { mapBoxes, mapLinks, mapDepth, mapTotal, nodeLabel, note } = CODE_EXPLAINER_LIMITS;
+  const levels: MapLevels = new Map();
+  const ids = new Set<string>();
+  let count = 0;
+  const checkLevel = (place: string, value: unknown, inside: string, depth: number): void => {
+    if (!checkRecord(report, place, value, MAP_LEVEL_KEYS)) return;
+    if (depth > mapDepth) return report.add(place, `is more than ${mapDepth} boxes deep.`);
+    const own = new Set<string>();
+    levels.set(inside, own);
+    if (!checkList(report, `${place}.rows`, value.rows, 1, mapBoxes)) return;
+    const rows = value.rows.map((row, index) => checkList(report, `${place}.rows[${index}]`, row, 1, mapBoxes) ? row : []);
+    const size = rows.reduce((sum, row) => sum + row.length, 0);
+    if (size > mapBoxes) return report.add(`${place}.rows`, `hold ${size} boxes; the limit is ${mapBoxes}.`);
+    count += size;
+    if (count > mapTotal) return report.add(place, `brings the map to ${count} boxes; the limit is ${mapTotal}.`);
+    rows.forEach((row, index) => row.forEach((box, position) => {
+      const here = `${place}.rows[${index}][${position}]`;
+      if (!checkRecord(report, here, box, MAP_BOX_KEYS)) return;
+      checkId(report, `${here}.id`, box.id, ids);
+      checkText(report, `${here}.label`, box.label, nodeLabel);
+      checkOptionalText(report, `${here}.purpose`, box.purpose, note);
+      if (box.lines !== undefined && (!Number.isInteger(box.lines) || (box.lines as number) < 0)) report.add(`${here}.lines`, "must be a whole number of lines.");
+      if (typeof box.id !== "string") return;
+      own.add(box.id);
+      if (box.inside !== undefined) checkLevel(`${here}.inside`, box.inside, box.id, depth + 1);
+    }));
+    if (value.links === undefined || !checkList(report, `${place}.links`, value.links, 0, mapLinks)) return;
+    value.links.forEach((link, index) => {
+      const here = `${place}.links[${index}]`;
+      if (!checkRecord(report, here, link, new Set(["from", "to"]))) return;
+      for (const end of ["from", "to"] as const) {
+        if (typeof link[end] !== "string" || !own.has(link[end])) report.add(`${here}.${end}`, `names ${quote(link[end])}, which is not a box on this level.`);
+      }
+      if (link.from === link.to) report.add(here, "starts and ends at the same box.");
+    });
+  };
+  checkLevel(at, whole, "", 1);
+  return levels;
+}
+
+/** Checks which level a step shows, and that the boxes it lights are there. */
+function checkMapView(report: Report, at: string, view: Record<string, unknown>, levels: MapLevels): void {
+  const { into, boxes } = view;
+  const level = into === undefined ? levels.get("") : typeof into === "string" && into ? levels.get(into) : undefined;
+  if (into !== undefined && !level) report.add(`${at}.into`, `names ${quote(into)}, which is not a box with something inside.`);
+  if (boxes === undefined || !checkList(report, `${at}.boxes`, boxes, 0, CODE_EXPLAINER_LIMITS.mapBoxes) || !level) return;
+  boxes.forEach((id, index) => {
+    if (typeof id !== "string" || !level.has(id)) report.add(`${at}.boxes[${index}]`, `names ${quote(id)}, which is not ${into === undefined ? "on the first level" : `inside ${quote(into)}`}.`);
+  });
+}
+
 function checkQuestion(report: Report, at: string, value: unknown): void {
   if (value === undefined || !checkRecord(report, at, value, CHECK_KEYS)) return;
   checkText(report, `${at}.question`, value.question, CODE_EXPLAINER_LIMITS.question);
@@ -574,6 +687,13 @@ function checkLayout(report: Report, at: string, value: unknown, sources: Source
       checkOptionalText(report, `${at}.heading`, value.heading, CODE_EXPLAINER_LIMITS.title);
       checkOptionalText(report, `${at}.subheading`, value.subheading, CODE_EXPLAINER_LIMITS.subtitle);
       return;
+    case "map": {
+      keyed("name", "whole", "steps");
+      checkText(report, `${at}.name`, value.name, CODE_EXPLAINER_LIMITS.nodeLabel);
+      const levels = checkMap(report, `${at}.whole`, value.whole);
+      checkSteps(report, steps, value.steps, narration, ["into", "boxes"], (place, step) => checkMapView(report, place, step, levels));
+      return;
+    }
     case "tree":
       keyed("root", "marks", "steps");
       if (value.root !== undefined && checkPath(report, `${at}.root`, value.root) && !sources.directories.has(value.root)) {
@@ -769,6 +889,11 @@ export function codeExplainerOutlineIssues(value: unknown, files: unknown): stri
   }
   const sources = sourcesOf(checkFiles(report, files), paths);
   checkMarks(report, "marks", value.marks, sources);
+  if (value.map !== undefined && checkRecord(report, "map", value.map, MAP_KEYS)) {
+    checkText(report, "map.name", value.map.name, CODE_EXPLAINER_LIMITS.nodeLabel);
+    checkMapView(report, "map", value.map, checkMap(report, "map.whole", value.map.whole));
+    if (value.map.boxes === undefined) report.add("map.boxes", "must be a list.");
+  }
   checkQuestion(report, "check", value.check);
   if (!checkList(report, "steps", value.steps, 1, CODE_EXPLAINER_LIMITS.outlineSteps)) return report.issues;
   const ids = new Set<string>();

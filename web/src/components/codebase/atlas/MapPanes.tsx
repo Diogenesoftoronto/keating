@@ -8,7 +8,7 @@ import type { ModuleState } from "../../../keating/codebase/progress";
 import { answerCue } from "../../../keating/sound/cue-ids";
 import { playCue } from "../../../keating/sound/cue";
 import { CodeSpans } from "../../lesson/CodeSpans";
-import { useDesk } from "../desk";
+import { useDesk, useSight } from "../desk";
 import { plural } from "../labels";
 import { Panes } from "../Panes";
 import { usePlayhead } from "../use-playhead";
@@ -76,6 +76,13 @@ export function MapPanes({ at = "", file, hideMargin }: MapPanesProps) {
 	};
 	const show = (next: MapMode) => { if (next !== "blank") setShown(next); head.set(undefined); change({ links: undefined, blank: next === "blank", chosen: {}, graded: false }); };
 	const chooseLine = (line: PlacedLine) => change({ links: [line.down, line.up].filter((link) => link !== undefined) });
+
+	const picked = here.links?.[0];
+	useSight(
+		blank ? here.graded ? `They put the names back on the map from memory and got ${right} of ${quiz!.names.length} right.` : "The names are off the map and they are putting them back from memory. Help them think, but name no part of it."
+			: heat ? `The map shows what was being changed in ${heat.when}.` : mode === "route" && "The map shows the places the course reads.",
+		mode === "links" && picked && `They picked an arrow: ${map.atlas.nodes.get(picked.from)!.name} uses ${map.atlas.nodes.get(picked.to)!.name}.`,
+	);
 
 	const stopsHere = new Set(stations.map((station) => station.number)).size;
 	const busy = heat && busiestOn(heat.heat, plate, step);

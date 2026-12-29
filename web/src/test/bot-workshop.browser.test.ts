@@ -24,6 +24,8 @@ test("the bot dressed in the workshop is the one met everywhere else", async () 
 			[entry]: `
 			import { createRoot } from "react-dom/client";
 			import { KeatingBot } from "../components/KeatingBot";
+			import { botPicture } from "../components/companion/sprites";
+			import { kitPicture } from "../components/habits/kit-picture";
 			import StudyGameDialog from "../components/habits/StudyGameDialog";
 			import "../hooks/keating-storage";
 			import { getAppStorage } from "../keating/app-storage";
@@ -34,6 +36,7 @@ test("the bot dressed in the workshop is the one met everywhere else", async () 
 			// What the page knows of him before any storage has been opened.
 			window.atFirst = currentBotLook();
 			window.lookNow = currentBotLook;
+			window.pictures = { botPicture, kitPicture };
 			window.cues = [];
 			registerCuePlayer(id => { window.cues.push(id); });
 			if (!sessionStorage.getItem("seeded")) {
@@ -114,6 +117,15 @@ test("the bot dressed in the workshop is the one met everywhere else", async () 
 		const dark = await brightness(stock.url);
 		expect(await now("paint")).toBe("paint:ink");
 		expect(dark.light).toBeLessThan(stock.light * 0.75);
+
+		// A game shows its picture of him by address. That stays good while the kit is seen in one colour after another.
+		expect(await page.evaluate(async (paints: string[]) => {
+			const { lookNow, pictures } = window as never as { lookNow(): object; pictures: Record<"botPicture" | "kitPicture", (from: string, look?: object) => Promise<HTMLImageElement>> };
+			const { src } = await pictures.botPicture("/brand/mascot-full.avif"), shown = new Image();
+			for (const paint of paints) await Promise.all(["toppers", "packs", "blasters", "hats", "antenna", "extras"].map(sheet => pictures.kitPicture(sheet, { ...lookNow(), paint })));
+			shown.src = src;
+			return src.startsWith("blob:") && await shown.decode().then(() => true, () => false);
+		}, ["paint:typewriter", "paint:duckegg", "paint:copper", "paint:rose", "paint:slate"])).toBe(true);
 
 		await page.getByLabel("His name").fill("  Biscuit ");
 		await page.getByRole("button", { name: "Rename" }).click();

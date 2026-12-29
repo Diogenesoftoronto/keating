@@ -63,7 +63,7 @@ export const COSMETICS: readonly Cosmetic[] = [
     lore: "A fortnight of days in a row leaves this much chalk on a person." },
   { id: "paint:ink", part: "paint", name: "India ink", ...milestone("rare", "days", 30), color: "#3d424e", finish: "enamel",
     lore: "Thirty study days, ground fine and poured over the whole machine." },
-  { id: "paint:gilded", part: "paint", name: "Gilded cloth", ...crate("masterwork"), color: "#dcb84c", finish: "metal",
+  { id: "paint:gilded", part: "paint", name: "Gilded cloth", ...crate("masterwork"), color: "#d9a53a", finish: "metal",
     lore: "Gold leaf over linen. It arrives only in a Gilded folio." },
 
   // Trim: the ear caps, cuff studs, boot stripes and chest badge.

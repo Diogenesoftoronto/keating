@@ -9,6 +9,7 @@ import { sentence } from "./words";
 export const MOMENT_KINDS: Record<StoryMomentKind, { name: string; glyph: GlyphName }> = {
 	beginning: { name: "Beginning", glyph: "flag" }, decision: { name: "Decision", glyph: "fork" }, release: { name: "Release", glyph: "send" },
 	rewrite: { name: "Rewrite", glyph: "refresh" }, incident: { name: "Something broke", glyph: "alert" }, undo: { name: "Taken back", glyph: "undo" },
+	ability: { name: "Something new", glyph: "sprout" }, fix: { name: "Mended", glyph: "tool" }, change: { name: "Change", glyph: "compare" },
 };
 export const WENT_WRONG: ReadonlySet<StoryMomentKind> = new Set<StoryMomentKind>(["incident", "undo"]);
 

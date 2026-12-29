@@ -33,7 +33,7 @@ class VeilRenderable extends BoxRenderable {
   }
 
   protected override renderSelf(buffer: OptimizedBuffer): void {
-    this.theme.painter.veil?.(buffer, this.shadeValue);
+    this.theme.painter.veil(buffer, this.shadeValue);
   }
 }
 

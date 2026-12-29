@@ -75,7 +75,7 @@ export class CelebrationLayer extends LayerRenderable {
     const field: SparkField = { width: this.width, sky: this.height - 1, encoding: this.theme.profile.encoding, colorMode: profile.design.colorMode };
     const shade = finaleShade(field, celebration, elapsed);
     const box = shade > 0 ? finaleBox(field) : null;
-    if (box) painter.veil?.(buffer, STEP_BACK * shade, { ...box, x: this.x + box.x, y: this.y + box.y, amount: shade });
+    if (box) painter.veil(buffer, STEP_BACK * shade, { ...box, x: this.x + box.x, y: this.y + box.y, amount: shade });
     painter.paint(buffer, celebrationSky(field, celebration, elapsed), this.x, this.y, (column, row) => !box || !within(box, column, row));
     painter.paint(buffer, celebrationEdge(field, celebration, elapsed), this.x, this.y + this.height - 1);
   }

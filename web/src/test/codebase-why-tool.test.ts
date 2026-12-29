@@ -5,10 +5,12 @@ import type { RepoChange, WhyCommit, WhyReader } from "../../../shared/codebase/
 import { TOOL_REGISTRATION_ORDER } from "../keating/browser-tools";
 import { createHistory } from "../keating/codebase/history";
 import { createNavigator } from "../keating/codebase/navigate";
+import { emptyProgress } from "../keating/codebase/progress";
 import { resetCodebaseStore } from "../keating/codebase/store";
+import { TUTOR_TOOLS, tutorPrompt, tutorTools, type TutorHost } from "../keating/codebase/tutor";
 import { createWhyTool, type WhyHost } from "../keating/codebase/why-tool";
 import { classifyTool } from "../keating/security/policy";
-import { INDEX, TEXTS } from "./fixtures/codebase";
+import { BANK, INDEX, TEXTS, TOUR } from "./fixtures/codebase";
 import { commit, FILE, id, ISSUE, reader, RECORD, REPO, REQUEST } from "./fixtures/codebase-history";
 
 /** What the tutor is told when it asks why code is there. Everybody here is made up. */
@@ -32,11 +34,20 @@ beforeEach(() => { globalThis.indexedDB = new IDBFactory(); resetCodebaseStore()
 
 describe("why some lines are there", () => {
 	test("in the words of whoever asked for them, with what a citation needs", async () => {
-		const answer = await tutor().ask({ path: FILE, start_line: 10, end_line: 12 });
-		expect(answer).toContain(`The changes that wrote lines 10-12 of ${FILE}, newest first:`);
+		const { ask } = tutor();
+		const answer = await ask({ path: FILE, start_line: 8, end_line: 11 });
+		expect(answer).toContain(`The changes that wrote lines 8-11 of ${FILE}, newest first:`);
 		expect(answer).toContain(`<change commit="0000000" by="Mira Olsen" on="2026-01-04" wrote="lines 10-11">`);
 		expect(answer).toContain(`<quote says="What was asked for" in="Asked of Claude Code" on="2026-02-01">${REQUEST}</quote>`);
 		expect(answer).not.toContain("does not say why");
+	});
+
+	test("beginning with the change that a function came with, for which its first line is enough", async () => {
+		const answer = await tutor().ask({ path: FILE, start_line: 3 });
+		const order = [`What is declared at lines 3-8 of ${FILE} came with this change:`, "<title>Add a server</title>", "nobody could look at the pages", "These changes wrote some of its lines since, newest first:", 'wrote="lines 6"', "<title>Take the port from the settings</title>"];
+		expect(order.map((part) => answer.indexOf(part))).toEqual(order.map((part) => answer.indexOf(part)).toSorted((a, b) => a - b));
+		expect(answer).toContain(order[0]!);
+		expect(answer).not.toMatch(/undefined|wrote="lines "/);
 	});
 
 	test("a commit that keeps silent is followed to its discussion, once", async () => {
@@ -52,7 +63,7 @@ describe("why some lines are there", () => {
 	test("says so when there is nothing but a title, and what it still could look at", async () => {
 		const silent = [commit(3, "Start the server from one place"), commit(2, "Take the port from the settings (#7)"), commit(1, "Add a server")];
 		const { ask } = tutor(silent, { discussion: async () => ({ pull: null, issues: [] }) });
-		const answer = await ask({ path: FILE, start_line: 5, end_line: 12 });
+		const answer = await ask({ path: FILE, start_line: 6, end_line: 12 });
 		expect(answer).toContain("<title>Start the server from one place</title>\n<note>Nobody wrote more than a title.</note>");
 		expect(answer).toContain("<note>The commit has only a title. Ask again with commit 0000000 for what pull request 7 says.</note>");
 	});
@@ -132,4 +143,21 @@ test("it needs a path that is there, and reads only what is public", async () =>
 	await expect(tutor(COMMITS, { commits: async () => { throw new Error("GitHub's request limit is used up for now."); } }).ask({ path: FILE })).rejects.toThrow("limit is used up");
 	expect(classifyTool("why_code")).toMatchObject({ known: true, risk: "informational" });
 	expect(TOOL_REGISTRATION_ORDER).toContain("why_code");
+});
+
+test("the tutor has it, and is told how to use it, where something can be looked up", async () => {
+	const nothing = () => {};
+	const host = (more: Partial<TutorHost> = {}): TutorHost => ({
+		navigator: createNavigator(INDEX), tour: TOUR, questions: BANK, texts: { peek: (path: string) => TEXTS[path], read: async (path: string) => TEXTS[path]! } as TutorHost["texts"],
+		progress: () => emptyProgress("acme/serve", INDEX.repo.sha, 1), sight: () => ({ view: "files" }), show: nothing, practise: () => [], ...more,
+	});
+	const names = (one: TutorHost) => tutorTools(one).map(({ name }) => name);
+	const known = host({ history: createHistory(REPO, reader(COMMITS, { text }).reader) });
+	expect(names(known)).toContain("why_code");
+	expect(tutorPrompt(known, "guide")).toContain("Ask why_code");
+	expect(names(host())).not.toContain("why_code");
+	expect(tutorPrompt(host(), "guide")).not.toContain("why_code");
+	for (const name of names(known)) expect(TUTOR_TOOLS as readonly string[]).toContain(name);
+	const answer = await tutorTools(known).find(({ name }) => name === "why_code")!.execute("call", { path: FILE, start_line: 10, end_line: 12 });
+	expect((answer.content[0] as { text: string }).text).toContain(REQUEST);
 });

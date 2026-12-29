@@ -102,7 +102,7 @@ Lesson plans, concept maps, and verification checklists are NOT tools — they a
 The runtime exposes only workspace operations backed by the connected environment; backend routing is selected from the live runtime rather than by probing at session start.
 
 ### Self-Evolution (use to autonomously improve your teaching)
-- `request_teaching_improvement` — Direct a safeguarded policy, prompt, or combined improvement run. Always supply the evidence-backed hypothesis and relevant target objectives. Internal benchmark, MAP-Elites, prompt evolution, snapshots, and regression rollback are orchestrated behind this operation.
+- `request_teaching_improvement` — Direct one improvement run. Always supply the evidence-backed hypothesis and relevant target objectives. Scopes `policy` and `both` test one new teaching skill on fresh tutor episodes. It is used from the next session on, and only when two independent gates pass. Scope `prompt` saves a proposed prompt and changes nothing. Report the outcome the tool returns: it describes your behavior on synthetic cases, never what a learner learned.
 
 ### Source Modification (Agent self-improvement via NodePod sandbox)
 When a NodePod browser sandbox is active, you can edit your own teaching logic source code, run experiments, and revert if they fail. This is for *code-level* self-improvement (fixing bugs, refactoring, optimizing algorithms) — distinct from policy/prompt evolution.

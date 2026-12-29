@@ -1,6 +1,6 @@
 import {
-	checkpointIds, createWhyReader, tellOnce, traceLines, whyChange, whyReview,
-	type AskedSession, type Discussion, type HistoryCommit, type LineTrace, type LocatedRepo, type RepoChange, type WhyChange, type WhyCommit, type WhyReader,
+	checkpointIds, createWhyReader, declaredAt, tellApart, tellOnce, traceLines, whyChange, whyReview,
+	type AskedSession, type Discussion, type HistoryCommit, type LineTrace, type LocatedRepo, type RepoChange, type ToldChange, type WhyChange, type WhyCommit, type WhyReader,
 } from "../../../../shared/codebase/index.js";
 import { repositoryKey } from "./address";
 import { loadHistory, saveHistory, snapshotId, type HistoryRow } from "./store";
@@ -22,20 +22,28 @@ export interface Lines {
 export interface FileHistory {
 	/** The change the file came with, under the name it has now. Null while that is further back than what was read. */
 	first: WhyChange | null;
-	/** The changes after it, newest first, as far as they were read. Merges are left out. */
+	/** The changes after it, newest first, as far as they were read. Merges are left out, and so is one that is told with its request. */
 	since: WhyChange[];
+	/** How many changes after it were read, those told with others among them. */
+	times: number;
 	/** Hundreds of older changes that were not read. */
 	unread: number;
 	/** Changes that name a recorded session nobody has looked at yet. */
 	unasked: number;
 }
 
+/** `lines`: those it wrote, which can be none for the change a function came with. `began`: the file came with it, so they can be older than it says. */
+export type LineChange = ToldChange & { lines: Lines[]; began: boolean };
+
 export interface LineHistory {
-	/**
-	 * The changes that wrote the lines, newest first. `began`: the file came with this one, so the lines can be older than it says.
-	 * `askedWith`: the title of the earlier one among them that tells what was asked for behind both.
-	 */
-	changes: Array<{ change: WhyChange; lines: Lines[]; began: boolean; askedWith?: string }>;
+	/** What the lines declare, when they are a function, a class or the like. */
+	name?: string;
+	/** The change that it came with, or null when that is further back than what was read. Absent for other lines, and where it could not be told. */
+	first?: LineChange | null;
+	/** The changes that wrote the lines after that, newest first. All of them where there is no `first`. */
+	since: LineChange[];
+	/** Changes before it that some of its lines are from, as when it was taken out of something else. */
+	before: LineChange[];
 	/** Lines that were there before the oldest change that was read. */
 	older: Lines[];
 	/** Lines nobody could tell about. */
@@ -66,7 +74,7 @@ export interface CodeHistory {
 
 	/** What is known about some lines; undefined before it was found out. */
 	lines(path: string, lines: Lines): LineHistory | undefined;
-	/** Finds the changes that wrote some lines, by comparing earlier versions of the file. `text` is the file as it is now. Costs no question beyond `readFile`. */
+	/** Finds the changes that wrote some lines, and the one that a function came with, by comparing earlier versions of the file. `text` is the file as it is now. Costs no question beyond `readFile`. */
 	readLines(path: string, lines: Lines, text: string, signal?: AbortSignal): Promise<void>;
 
 	/** What was said about a commit or a change under review; undefined before it was read. */
@@ -108,7 +116,8 @@ export function createHistory(repo: LocatedRepo, reader: WhyReader): CodeHistory
 	const key = repositoryKey(repo);
 	const files = new Map<string, FileRecord>();
 	const changes = new Map<string, ChangeRecord>();
-	const traces = new Map<string, LineTrace>();
+	/** `among`: how many changes there were to choose from. */
+	const traces = new Map<string, LineTrace & { name?: string; among: number }>();
 	const jobs = new Map<string, Promise<void>>();
 	const listeners = new Set<() => void>();
 	/** What the records come to. Worked out when it is looked at, and again after something changed. */
@@ -153,9 +162,9 @@ export function createHistory(repo: LocatedRepo, reader: WhyReader): CodeHistory
 	const keep = (path: string, { oldest, ...record }: FileRecord) => {
 		const { commits, read, pages } = record;
 		files.set(path, oldest && read + 1 === pages ? { commits: [...commits, ...oldest], read: pages, pages } : oldest ? { ...record, oldest } : record);
-		// Lines that were older than all of them can be told about now.
-		for (const [name, { older }] of [...traces]) if (name.startsWith(`${path}#`) && older.length) traces.delete(name);
 	};
+	/** The commits that a trace is about, newest first. */
+	const traced = (path: string, { changes: wrote, came }: LineTrace) => { const names = new Set([came, ...wrote].map((change) => change?.commit)); return files.get(path)!.commits.filter(({ sha }) => names.has(sha)); };
 	const unasked = (commits: readonly WhyCommit[]) => commits.filter((commit) => namesRecord(commit) && !changes.get(commit.sha)?.sessions);
 	/** Looks at the records some commits name. That nothing was found is kept too, so nobody asks twice. */
 	const ask = async (commits: readonly WhyCommit[]) => {
@@ -207,10 +216,12 @@ export function createHistory(repo: LocatedRepo, reader: WhyReader): CodeHistory
 			const record = files.get(path);
 			if (!record) return undefined;
 			const first = beginning(record);
-			const told = tellOnce([...record.commits.filter((commit) => isPlain(commit) && commit.sha !== first?.sha), ...(first ? [first] : [])].map((commit) => why(commit, path)));
+			const later = record.commits.filter((commit) => isPlain(commit) && commit.sha !== first?.sha);
+			const told = tellOnce([...later, ...(first ? [first] : [])].map((commit) => why(commit, path)));
 			return {
 				first: first ? told.pop()! : null,
 				since: told,
+				times: later.length,
 				unread: Math.max(0, record.pages - record.read - (record.oldest ? 1 : 0)),
 				unasked: hasRecords ? unasked(record.commits).length : 0,
 			};
@@ -236,26 +247,27 @@ export function createHistory(repo: LocatedRepo, reader: WhyReader): CodeHistory
 
 		lines: (path, { startLine, endLine }) => view(`lines:${path}#${startLine}-${endLine}`, () => {
 			const trace = traces.get(`${path}#${startLine}-${endLine}`);
-			const record = files.get(path);
-			if (!trace || !record) return undefined;
-			const commits = new Map(record.commits.map((commit) => [commit.sha, commit]));
-			const changes = trace.changes.map(({ commit, lines, began = false }) => ({ change: why(commits.get(commit)!, path), lines, began }));
-			const tellers = new Map(changes.map(({ change }) => [change.asked[0]?.text, change]));
-			return { ...trace, changes: changes.map(({ change, ...rest }) => {
-				const [request, ...others] = change.asked;
-				const teller = request && tellers.get(request.text)!;
-				return teller && teller !== change ? { change: { ...change, asked: others }, ...rest, askedWith: teller.title } : { change, ...rest };
-			}) };
+			if (!trace || !files.has(path)) return undefined;
+			const { name, changes: wrote, came, older, unsure } = trace;
+			const told = tellApart(traced(path, trace).map((commit) => why(commit, path))).map((one): LineChange => {
+				const own = wrote.find(({ commit }) => commit === one.change.commit.sha);
+				return { ...one, lines: own?.lines ?? [], began: (own ?? came)?.began ?? false };
+			});
+			const at = came ? told.findIndex(({ change }) => change.commit.sha === came.commit) : told.length;
+			return { ...(name === undefined ? {} : { name }), ...(came === undefined ? {} : { first: told[at] ?? null }), since: told.slice(0, at), before: told.slice(at + 1), older, unsure };
 		}),
 		async readLines(path, lines, text, signal) {
 			const name = `${path}#${lines.startLine}-${lines.endLine}`;
 			await readFile(path);
-			if (traces.has(name)) return;
 			const { commits } = files.get(path)!;
-			const trace = await traceLines({ text, range: lines, commits, read: (sha) => reader.text(path, sha, signal), ...(signal ? { signal } : {}) });
-			const wrote = new Set(trace.changes.map(({ commit }) => commit));
-			await askBriefly(commits.filter(({ sha }) => wrote.has(sha)));
-			traces.set(name, trace);
+			const known = traces.get(name);
+			// What was older than all the changes that were read is looked for again once there are more of them. Until then the page keeps what it has.
+			if (known && (known.among === commits.length || (!known.older.length && known.came !== null))) return;
+			const declaration = declaredAt(path, text, lines);
+			const trace = await traceLines({ text, range: lines, declaration, commits, read: (sha) => reader.text(path, sha, signal), ...(signal ? { signal } : {}) });
+			// What was asked for behind the change it came with matters most.
+			await askBriefly(traced(path, trace).sort((a, b) => Number(b.sha === trace.came?.commit) - Number(a.sha === trace.came?.commit)));
+			traces.set(name, { ...trace, ...(declaration ? { name: declaration.name } : {}), among: commits.length });
 			changed();
 		},
 

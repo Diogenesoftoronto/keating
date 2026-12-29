@@ -86,6 +86,10 @@ describe("the note beside the code", () => {
 			"Why it changed since 3", "Cache the settings", "What was asked for", REQUEST, "Asked of Claude Code", "The commit message says", "because nothing kept them", "2 other changes");
 		expect(markup).toContain(`href="https://github.com/acme/${repo.name}/blob/entire/checkpoints/v1/a3/b2c4d5e6f7/0/prompt.txt"`);
 		expect(markup).not.toContain("example.org");
+		// Analytics leaves out what stands in such an element, and nobody's words are anywhere else.
+		const captured = markup.split(/<div class="[^"]*\bph-no-capture"/).map((part, at) => at ? part.slice(part.indexOf("</div>")) : part).join("");
+		expect(words(captured)).toContain("Cache the settings");
+		for (const quote of [REQUEST, "People had to edit the code", "prompt.txt"]) expect(captured).not.toContain(quote);
 		expect(asked.filter((url) => url.startsWith("https://api.github.com/"))).toHaveLength(1);
 	});
 
@@ -93,17 +97,31 @@ describe("the note beside the code", () => {
 		const history = historyOf(repo)!;
 		await history.readLines(PATH, { startLine: 6, endLine: 9 }, TEXTS[PATH]!);
 		inOrder(words(show(<WhyNote file={FILE} lines={{ startLine: 6, endLine: 9 }} />)),
-			"Why loadConfig is here", "Cache the settings", "line 7", "What was asked for", REQUEST, "Lines 6 and 8 came with the file.", "Why this file is here", "Load settings from a file", "Why it changed since 3");
+			"Why loadConfig is here It came with the file. Why this file is here", "Load settings from a file", "Why loadConfig changed since", "Cache the settings", "line 7", "What was asked for", REQUEST, "Why the file changed since 3");
 		await history.readLines(PATH, { startLine: 11, endLine: 13 }, TEXTS[PATH]!);
-		inOrder(words(show(<WhyNote file={FILE} lines={{ startLine: 11, endLine: 13 }} />)), "Why parse is here It came with the file. Why this file is here");
+		inOrder(words(show(<WhyNote file={FILE} lines={{ startLine: 11, endLine: 13 }} />)), "Why parse is here It came with the file. No line of it has changed since. Why this file is here");
+		await history.readLines(PATH, { startLine: 7, endLine: 8 }, TEXTS[PATH]!);
+		inOrder(words(show(<WhyNote file={FILE} lines={{ startLine: 7, endLine: 8 }} />)), "Why lines 7 to 8 are here", "Cache the settings", "line 7", REQUEST, "Line 8 came with the file.", "Why this file is here");
+	});
+
+	test("begins with the change a function came with, and tells what has changed it since", async () => {
+		// The first version of the file had neither the function nor what it calls.
+		const without = TEXTS[PATH]!.slice(0, TEXTS[PATH]!.indexOf("/** Reads"));
+		const answer = globalThis.fetch;
+		globalThis.fetch = (async (input: string | URL | Request) => String(input).endsWith(`${id(1)}/${PATH}`) ? new Response(without) : answer(input)) as typeof fetch;
+		const history = historyOf(repo)!;
+		await history.readLines(PATH, { startLine: 6, endLine: 9 }, TEXTS[PATH]!);
+		const note = words(show(<WhyNote file={FILE} lines={{ startLine: 6, endLine: 9 }} />));
+		inOrder(note, "Why loadConfig is here", "Run prettier", "The commit says no more than that.", "Why loadConfig changed since", "Cache the settings", "line 7", REQUEST, "Why this file is here", "Load settings from a file", "Why the file changed since 3");
+		expect(note).not.toContain("came with the file");
 	});
 
 	test("a change with nothing but a title says so, and offers the pull request it names", async () => {
 		const history = historyOf(repo)!;
 		const lines = { startLine: 3, endLine: 3 };
 		await history.readLines(PATH, lines, TEXTS[PATH]!);
-		inOrder(words(show(<WhyNote file={FILE} lines={lines} />)), "Why Config is here", "Read the port as a number", "The commit says no more than that.", "See what pull request #9 says");
-		await history.readDiscussion(history.lines(PATH, lines)!.changes[0]!.change.commit);
+		inOrder(words(show(<WhyNote file={FILE} lines={lines} />)), "Why Config changed since", "Read the port as a number", "The commit says no more than that.", "See what pull request #9 says");
+		await history.readDiscussion(history.lines(PATH, lines)!.since[0]!.change.commit);
 		inOrder(words(show(<WhyNote file={FILE} lines={lines} />)), "Read the port as a number", "The commit says no more than that.", "No pull request or issue is linked to it.");
 	});
 
@@ -130,6 +148,12 @@ describe("the top of a review", () => {
 		expect(rest).toBe("");
 	});
 
+	test("does not say the title of an issue twice when it is the problem", () => {
+		const { top } = review(change, [{ ...issue, body: "### Version\n\n2.1" }]);
+		inOrder(top, "The problem it answers", issue.title, "tomas", "issue #12", "The pull request says");
+		expect(top.split(issue.title)).toHaveLength(2);
+	});
+
 	test("folds the author's whole text away when some of it is quoted, and shows it when none of it is", () => {
 		const { rest } = review({ ...change, body: `${change.body}\n\n## How to test\n\nStop the database for a minute.\n\nSigned-off-by: Mira Olsen <mira@example.org>` });
 		expect(rest).toStartWith('<details class="cw-words"><summary>');
@@ -145,6 +169,11 @@ describe("the top of a review", () => {
 		inOrder(top, "The pull request says", "Three tries, then the job is put aside.");
 		expect(top).not.toContain("Nobody wrote");
 		expect(rest).toBe("");
+	});
+
+	test("names the writer of a commit message beside its words, because others are heard before", () => {
+		const { top } = review({ ...change, kind: "commit", number: null, author: "Mira Olsen", state: null, commits: [{ sha: change.to, message: `${change.title}\n\n${change.body}`, author: "Mira Olsen", handle: "mira", coAuthors: [], date: change.date!, parents: 1, url: change.url }] }, [issue]);
+		inOrder(top, "The problem it answers", "tomas", "The commit message says", "so that a short outage does not lose any of them", "Mira Olsen", "commit 0000000", "10 months ago");
 	});
 
 	test("marks a guess as one, and says so when there is nothing at all", () => {

@@ -6,7 +6,6 @@ import { join } from "node:path";
 import { spansWidth } from "../src/tui/chrome.js";
 import {
   KEATING_RESOURCES,
-  TOUR_FOOT,
   TOUR_GUTTER,
   hasOnboardingState,
   loadTuiOnboardingState,
@@ -97,15 +96,16 @@ describe("tour pages", () => {
   const pages = tuiOnboardingPages({ hasProvider: false });
 
   test("stand still from page to page and fit the terminals the tour can be read on", () => {
-    for (const [columns, height] of [[116, 38], [100, 40], [76, 24], [60, 30], [56, 24]] as const) {
+    for (const [columns, height] of [[116, 38], [100, 40], [76, 24], [60, 30], [56, 24], [100, 14], [80, 12]] as const) {
       const layout = tourLayout({ columns, height }, pages);
       expect(layout.readable).toBe(true);
-      expect(layout.rows + TOUR_FOOT).toBeLessThanOrEqual(height);
+      expect(layout.rows + layout.foot).toBeLessThanOrEqual(height);
       for (const page of pages) {
-        const words = sacredWrapText(page.title, layout.text).length + sacredWrapText(tourText(page).map((span) => span.text).join(""), layout.text).length;
+        const text = tourText(page, layout.tight ? layout.text : null).map((span) => span.text).join("");
+        const words = sacredWrapText(page.title, layout.text).length + sacredWrapText(text, layout.text).length;
         // The counter above, a blank row under the title, and the mark on top of both where it is not beside them.
-        const above = layout.beside || layout.mark === 0 ? 0 : layout.mark + 1;
-        expect(words + 2 + above).toBeLessThanOrEqual(layout.rows);
+        const above = (layout.tight ? 0 : 1) + (layout.beside || layout.mark === 0 ? 0 : layout.mark + 1);
+        expect(words + 1 + above).toBeLessThanOrEqual(layout.rows);
       }
     }
     // Beside the text where there is width for both, above it where there is height, gone before the words are.
@@ -113,6 +113,9 @@ describe("tour pages", () => {
     expect(tourLayout({ columns: 60, height: 30 }, pages)).toMatchObject({ beside: false });
     expect(tourLayout({ columns: 60, height: 30 }, pages).mark).toBeGreaterThan(0);
     expect(tourLayout({ columns: 56, height: 22 }, pages).mark).toBe(0);
+    // Where rows are scarce the lines run longer, and the space around the bar goes last.
+    expect(tourLayout({ columns: 100, height: 14 }, pages)).toMatchObject({ tight: true, mark: 0, text: 92, foot: 4 });
+    expect(tourLayout({ columns: 80, height: 12 }, pages)).toMatchObject({ tight: true, foot: 2 });
     expect(tourLayout({ columns: 40, height: 12 }, pages)).toMatchObject({ readable: false, mark: 0 });
   });
 

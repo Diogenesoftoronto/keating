@@ -4,11 +4,9 @@
  * here touches a widget directly.
  */
 import { SPEAKING, THINKING, waitingActivity } from "../activity.js";
-import { studyDaysCelebration } from "../celebration.js";
-import { dayKey } from "../home.js";
 import type { HostSurface } from "../host-controller.js";
 import type { TuiDialogs } from "./dialogs.js";
-import type { HostState } from "./state.js";
+import { countToday, type HostState } from "./state.js";
 import type { HostView } from "./view.js";
 
 export interface HostSurfaceDeps {
@@ -18,7 +16,7 @@ export interface HostSurfaceDeps {
 }
 
 /** Hints while a response is on its way; the composer's frame says what it is doing. */
-export const BUSY_STATUS = "↵ queues a follow-up · ^X stops · :p commands";
+const BUSY_STATUS = "↵ queues a follow-up · ^X stops · :p commands";
 
 export function createHostSurface(deps: HostSurfaceDeps): HostSurface {
   const { state, view, dialogs } = deps;
@@ -27,14 +25,6 @@ export function createHostSurface(deps: HostSurfaceDeps): HostSurface {
   const answered = () => {
     const kinds = state.entries.map((entry) => entry.kind);
     return kinds.includes("user") && kinds.lastIndexOf("assistant") > kinds.lastIndexOf("user");
-  };
-  /** The first answer of a day makes it a day of study. */
-  const countToday = () => {
-    if (state.studied === null) return;
-    const now = new Date();
-    const earned = studyDaysCelebration(state.studied, now);
-    state.studied.add(dayKey(now));
-    if (earned) view.celebrate(earned);
   };
   return {
     hydrateEntries(next) {
@@ -64,7 +54,8 @@ export function createHostSurface(deps: HostSurfaceDeps): HostSurface {
       view.renderTranscript();
       view.status.content = state.busy ? BUSY_STATUS : view.idleStatus();
       view.renderActivity();
-      if (wasBusy && !state.busy && answered()) countToday();
+      const earned = wasBusy && !state.busy && answered() ? countToday(state) : null;
+      if (earned) view.celebrate(earned);
     },
     setEditorText(text) { view.composer.value = text; },
     setWidget(key, lines, placement) {

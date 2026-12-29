@@ -1,17 +1,25 @@
 import { describe, expect, test } from "bun:test";
-import { createHistoryReader, storyDocuments, type CodebaseIndex, type RepoIdentity } from "../shared/codebase/index.js";
+import { createHistoryReader, storyDocuments, type CodebaseIndex, type FetchLike, type RepoIdentity } from "../shared/codebase/index.js";
 import { replay } from "./fixtures/codebase/replay.js";
 
 const SHA = "a".repeat(40);
 const REPO: RepoIdentity = { kind: "github", owner: "acme", name: "serve", sha: SHA, subpath: "", committedAt: null };
 const LIMIT = "https://api.github.com/rate_limit";
+const RID = "rad:z6QuhJTtgFCZGyQZhRMZmZKJ3SVG";
 
 describe("the reader for a repository's past", () => {
-  test("is there for GitHub, and for nobody else yet", () => {
+  test("is there for a repository on a forge, and says whether its questions are counted", () => {
     expect(createHistoryReader(REPO)).toMatchObject({ name: "GitHub", cost: 10 });
-    expect(createHistoryReader({ ...REPO, kind: "tangled" })).toBeNull();
-    expect(createHistoryReader({ ...REPO, kind: "radicle", owner: null })).toBeNull();
+    expect(createHistoryReader({ ...REPO, kind: "radicle", owner: null, id: RID })).toMatchObject({ name: "Radicle", cost: 0 });
     expect(createHistoryReader({ ...REPO, kind: "local", owner: null })).toBeNull();
+  });
+
+  test("asks the seed that is known to hold a Radicle repository first, and shows a GitHub token to nobody but GitHub", async () => {
+    const asked: Array<{ url: string; init: unknown }> = [];
+    const fetch: FetchLike = async (url, init) => { asked.push({ url, init }); return new Response("", { status: 404 }); };
+    await createHistoryReader({ ...REPO, kind: "radicle", owner: null, id: RID, host: "seed.example.org" }, { fetch, token: "secret" })!.read().catch(() => undefined);
+    expect(asked[0]!.url).toBe(`https://seed.example.org/api/v1/repos/${RID}`);
+    expect(JSON.stringify(asked)).not.toContain("secret");
   });
 
   test("says how many questions are left before it asks any that count", async () => {

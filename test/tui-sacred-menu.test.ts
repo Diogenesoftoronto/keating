@@ -85,8 +85,9 @@ describe("menuLines", () => {
     ]);
     expect([...cut.values()]).toEqual(rows.map((row) => row.detail));
     // One long detail among short ones is cut by itself.
-    const [first, second] = menuLines([{ ...rows[0]!, detail: "off" }, { ...rows[1]!, detail: "on" }, rows[2]!], { width: 50, glyphMode: "unicode" }).lines;
-    expect([text(first), text(second)]).toEqual(["  Automatic retry     off                      on", "  Steering messages   on                 together"]);
+    const mixed = menuLines([{ ...rows[0]!, detail: "off" }, { ...rows[1]!, detail: "on" }, rows[2]!], { width: 50, glyphMode: "unicode" });
+    expect(mixed.lines.slice(0, 2).map(text)).toEqual(["  Automatic retry        off                   on", "  Steering messages      on              together"]);
+    expect([...mixed.cut.values()]).toEqual([rows[2]!.detail!]);
   });
 
   test("does not let one long label cost every other row its words", () => {
@@ -101,6 +102,13 @@ describe("menuLines", () => {
     // Where labels are long as a rule they keep their half of the room.
     const long = ["The shape of an argument", "Limits and continuity", "Entropy, counted twice"].map((label) => ({ label, detail: "a course of six short lessons on reasons" }));
     expect(menuLines(long, { width: 52, glyphMode: "unicode" }).cut.get(0)).toBe("a course of six short lessons on reasons");
+  });
+
+  test("gives a label its last letters rather than a detail its own", () => {
+    const rows = [{ label: "Keating capture tutor", detail: "33k ctx" }, { label: "Connect or repair a provider", detail: "sign in, or paste a key" }];
+    const { lines, cut } = menuLines(rows, { width: 54, glyphMode: "unicode" });
+    expect(lines.map(text)).toEqual(["  Keating capture tutor         33k ctx", "  Connect or repair a provider  sign in, or paste a …"]);
+    expect(cut).toEqual(new Map([[1, "sign in, or paste a key"]]));
   });
 
   test("lets a label without a detail run on where the details would stand", () => {

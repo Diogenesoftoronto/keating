@@ -67,7 +67,7 @@ The legacy artifact engine is deterministic **except** its explicit model bounda
 - `pi-agent.ts` — thin wrapper over the Pi AI runtime for completions.
 - `teaching-evolution.ts` / `teaching-episode-runner.ts` — fresh Pi tutor executions plus independent judge/proposer calls.
 
-Topic definitions, lesson plans, algebraic simulations, policy mutations, and fixed learner-assessment grading are deterministic. Model-backed evaluation paths use injected doubles in tests.
+Topic definitions, lesson plans, algebraic simulations, policy mutations, and fixed learner-assessment grading are deterministic. Model-backed evaluation paths use injected doubles in tests. `prompt-evolution.ts` also asks the configured Pi model for revisions and falls back to fixed instructions, so its tests inject both the evaluator and the generator.
 
 The new teaching experiment path is a separate nondeterministic boundary: `src/core/teaching-evolution.ts` executes Pi teaching episodes and independent model judge/proposer calls. Its shared gate and fixed learner-assessment grader are deterministic. Tests inject episode runners/judges/proposers; never make the test suite require hosted inference. Historical `bench` records are descriptive, not counterfactual candidate execution, and missing retention/transfer must remain unknown.
 
@@ -80,24 +80,28 @@ The new teaching experiment path is a separate nondeterministic boundary: `src/c
 
 ### Browser Port
 
-`web/src/keating/core.ts` is a hand-port of `src/core/types.ts` for the browser (no Node.js fs imports). `web/src/keating/browser-tools.ts` re-implements CLI tools for the web agent. When updating core types, check if the browser port needs updating too.
+`web/src/keating/core.ts` started as a hand-port of `src/core/` for the browser (no Node.js fs imports). The rules both sides need now live in `shared/` and are only re-exported there: topic names, review timing, the teaching policy, benchmark evidence and prompt revisions. See [one rule per concept](memory-and-evolution.md#one-rule-per-concept). Topics, lesson plans, maps and quizzes are still separate copies, so change both. The mobile app imports `core.ts`: keep it free of web storage and DOM code. `web/src/keating/browser-tools.ts` re-implements CLI tools for the web agent.
 
 ### Artifact Directory Layout
 
 Artifacts are written under `.keating/` in the current working directory (gitignored). Structure:
 ```
 .keating/
-  plans/<topic>.md
-  maps/<topic>.mmd
+  outputs/plans/<topic>.md
+  outputs/maps/<topic>.mmd
   outputs/animations/<topic>/player.html, scene.html, storyboard.md, manifest.json
-  outputs/benchmarks/<topic>-
+  outputs/benchmarks/<topic>.md
   outputs/evolution/
   outputs/prompt-evolution/
+  outputs/improvements/
   outputs/traces/
   outputs/verifications/
-  state/learner.json
-  policy/
+  sessions/*.jsonl
+  state/learner.json, goals.json, learner-memory.json, current-policy.json
+  state/teaching-evolution/
 ```
+
+[Memory and evolution](memory-and-evolution.md#what-is-remembered) lists every store on every client.
 
 **Important**: `keating.config.json` and `.keating/` are per-project, gitignored. They are NOT checked into this repo. The checked-in `keating.config.json` in the repo root is only an example.
 
@@ -198,13 +202,13 @@ Tests use `bun:test` (not vitest/jest). Run with `bun test ./test/*.test.ts`.
 
 ## Prompt Evolution
 
-`prompt-evolve` scores prompt templates on 6 objectives: `voice`, `diagnosis`, `verification`, `retrieval`, `transfer`, `structure`. It does **not** silently overwrite the source prompt. It writes:
+`prompt-evolve` compares up to four revisions of a prompt template on 6 objectives: `voice_divergence`, `diagnosis`, `verification`, `retrieval`, `transfer`, `structure`. It never overwrites the source prompt. It writes:
 - `.keating/outputs/prompt-evolution/<name>.md` (report)
 - `.keating/outputs/prompt-evolution/<name>.evolved.md` (evolved snapshot)
 
-Successive runs resume from the prior `*.evolved.md` artifact when available, so evolution accumulates across runs rather than always restarting from the base prompt.
+Successive runs resume from the prior `*.evolved.md` artifact when available, so later edits to the source prompt are ignored until that file is removed. The report names the file it started from.
 
-The selector is PROSPER-style: balanced multi-objective candidates beat narrow overfit edits.
+One scorer compares the whole run: a configured judgement model, or a keyword count when there is none. The selector is PROSPER-style: balanced multi-objective candidates beat narrow overfit edits. The winner is accepted only when it also scores higher than the prompt it started from. The CLI and the web share these rules in `shared/pedagogy/prompt-proposals.ts`.
 
 ## Devenv Environment
 
@@ -242,6 +246,7 @@ keating map <topic>
 keating animate <topic>
 keating verify <topic>
 keating explain <film.json> [--voice] [--no-render] # Narrated film about code; see code-explainers.md
+keating codebase why <file>[:<name>|:<line>[-<line>]] [--all] [--json] # Why code is there, from git; see codebase-history.md
 
 # Evaluation & improvement
 keating bench [topic]           # Summarize retrospective learner evidence and missing measurements
@@ -254,9 +259,9 @@ keating learning-check start <fractions|loop-bounds> [--learner <id>]
 keating learning-check show <id>
 keating learning-check list
 keating learning-check submit <id> <precheck|immediate|delayed|transfer> --answers '<json>' --assistance <none|assisted|unknown>
-keating improve                 # Self-improvement proposal from benchmark weaknesses
+keating improve                 # Self-improvement proposal for a weak spot the benchmark measured
 keating improve accept <id>     # Accept a pending improvement proposal
-keating improve reject <id>     # Reject a pending proposal and restore snapshots
+keating improve reject <id>     # Reject a pending proposal and restore the files it targeted
 keating edit <file>             # Apply search/replace edit (stdin JSON or interactive mode)
 
 # State inspection

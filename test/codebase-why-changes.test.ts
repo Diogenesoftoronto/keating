@@ -1,7 +1,7 @@
 /** Why a change was made, put together from whatever was read about it. Everything here is made up. */
 import { describe, expect, test } from "bun:test";
 import type { AskedSession, HistoryCommit, HistoryDiscussion, RepoChange } from "../shared/codebase/index.js";
-import { authorsWords, isSilent, isTold, saysMore, tellOnce, whatWasSaid, whyChange, whyReview } from "../shared/codebase/index.js";
+import { asShown, authorsWords, isSilent, isTold, saysMore, tellOnce, whatWasSaid, whyChange, whyReview } from "../shared/codebase/index.js";
 
 const id = (letter: string) => letter.repeat(40);
 const commit = (letter: string, message: string, more: Partial<HistoryCommit> = {}): HistoryCommit =>
@@ -37,12 +37,9 @@ describe("why one change was made", () => {
   });
 
   test("the words of the pull request come next, and the issue it answers is told as the problem", () => {
-    const change = whyChange(RETRIES, { sessions: [session("a", REQUEST)], discussion: { pull: PULL, issues: [ISSUE] } });
-    const labels = whatWasSaid(change).map(({ label }) => label);
-    expect(labels[0]).toBe("What was asked for");
-    expect(labels.at(-1)).toBe("The problem it answers");
-    expect(labels).toContain("The pull request says");
-    expect(whatWasSaid(change, { problemFirst: true, proposal: "patch" }).map(({ label }) => label).slice(0, 3)).toEqual(["The problem it answers", "What was asked for", "The patch says"]);
+    const change = whyChange(commit("a", "Retry failed jobs (#14)"), { sessions: [session("a", REQUEST)], discussion: { pull: PULL, issues: [ISSUE] } });
+    expect(whatWasSaid(change).map(({ label }) => label)).toEqual(["What was asked for", "The pull request says", "The problem it answers"]);
+    expect(whatWasSaid(change, { problemFirst: true, proposal: "patch" }).map(({ label }) => label)).toEqual(["The problem it answers", "What was asked for", "The patch says"]);
     const problem = whatWasSaid(change, { problemFirst: true })[0]!;
     expect(problem.source).toMatchObject({ kind: "issue", title: ISSUE.title, by: "tomas", url: ISSUE.url });
     expect(ISSUE.body).toContain(problem.quotes[0]!.text);
@@ -74,6 +71,24 @@ describe("why one change was made", () => {
     expect(words("Read orders in batches\n\nWrite to mira@example.org about this one.\n\nEvery batch holds fifty orders.")).toEqual(["Every batch holds fifty orders."]);
     // Once somebody is heard saying why, nothing else takes the place of it.
     expect(whatWasSaid(whyChange(unheard.commit, { sessions: [session("c", REQUEST)] })).map(({ label }) => label)).toEqual(["What was asked for"]);
+  });
+
+  test("a sentence that was cut says so where it is shown, and the quote itself stays exact", () => {
+    const shown = (message: string, prompt?: string) => whatWasSaid(whyChange(commit("a", message), prompt ? { sessions: [session("a", prompt)] } : {})).flatMap(({ quotes }) => quotes.map(asShown));
+    const endless = `Retry a job three times ${"and tell the shop about it ".repeat(20)}because orders get lost`;
+    const [cut] = whyChange(RETRIES, { sessions: [session("a", endless)] }).asked;
+    expect(cut).toMatchObject({ isCutAfter: true });
+    expect(endless).toStartWith(cut!.text);
+    expect(asShown(cut!)).toBe(`${cut!.text} …`);
+    // A whole request needs no mark, with a full stop or without, and neither does a sentence with more after it.
+    expect(shown("Retry", "Retry a job three times, orders get lost")).toEqual(["Retry a job three times, orders get lost"]);
+    expect(shown(RETRIES.message)).toEqual(["A job that failed once was dropped without a word, because the worker swallowed the error."]);
+    expect(shown("Retry failed jobs\n\nThe worker stops at the first error, because nobody\ncatches it. It is tried again now.")).toEqual(["The worker stops at the first error, because nobody\ncatches it. It is tried again now."]);
+    // Items of a list end where the next begins.
+    expect(shown("Tidy the worker\n\n* read the limit once at the start\n* name the loop")).toEqual(["read the limit once at the start"]);
+    // Far into a long sentence, a quote begins where the reason does.
+    const winding = `The worker ${"looks at the next job in the list and then ".repeat(12)}waits, because the store is slow.`;
+    expect(shown(`Wait for the store\n\n${winding}`)[0]).toMatch(/^… .*because the store is slow\.$/s);
   });
 
   test("only a change of which nobody wrote more than a title is called bare", () => {
