@@ -4,6 +4,8 @@ import { afterEach, beforeEach, describe, expect, spyOn, test } from "bun:test";
 import { buildCodebaseIndex, buildTour, createMemorySource, galleryRepo, RepoSourceError, type ForgeKind, type LocatedRepo, type RepoRef, type RepoSourceErrorDetail } from "../../../shared/codebase/index";
 import { recorded, replay } from "../../../test/fixtures/codebase/replay";
 import { changeExample, codePath, codeSplat, isSameRepository, linkName, parseCodePath, progressKey, repositoryKey, repositoryName, repositorySplat, savedSplat, sourceUrl } from "../keating/codebase/address";
+import { readCourseChange } from "../keating/codebase/course-change";
+import { topicOf } from "../keating/codebase/course-records";
 import type { IndexerRequest } from "../keating/codebase/indexer.worker";
 import { askedChange, createTexts, explainFailure, openChange, openCodebase, openProgress, resetCatalogue, updateCodebase } from "../keating/codebase/library";
 import { emptyProgress, withStopRead } from "../keating/codebase/progress";
@@ -259,6 +261,7 @@ describe("asking for one change", () => {
 		expect(problem("acme/serve", GITHUB)).toBe("That link is not to a commit or a pull request.");
 		expect(problem(RID, RADICLE)).toBe("That link is not to a commit or a patch.");
 		expect(problem("12", RADICLE)).not.toBeUndefined();
+		expect(problem(PATCH.slice(0, 7), RADICLE)).toBe(`Radicle needs the whole id of a patch, and ${PATCH.slice(0, 7)} is only the start of one. Copy it, or the link, from the page of the patch.`);
 		expect(problem("", GITHUB)).not.toBeUndefined();
 	});
 });
@@ -280,6 +283,8 @@ describe("what went wrong", () => {
 		const knot = failure({ code: "network", status: null, host: "knot.example.org" }, "The knot knot.example.org did not answer.", "tangled.org/bomb.sh/args");
 		expect(knot).toMatchObject({ title: "The knot knot.example.org did not answer", retry: true });
 		expect(knot.message).toContain("servers called knots");
+		const itself = failure({ code: "network", status: null, host: "api.tangled.org" }, "Tangled did not answer.", "tangled.org/bomb.sh/args");
+		expect(itself).toEqual({ title: "Tangled did not answer", message: "Check your connection and try again in a while. Repositories you have opened before work offline.", retry: true });
 		const seed = failure({ code: "network", status: 502, host: "seed.example.org" }, "The Radicle seed seed.example.org answered with an error (502).", RID);
 		expect(seed).toMatchObject({ title: "The Radicle seed seed.example.org answered with an error (502)", retry: true });
 		expect(seed.message).toContain("servers called seeds");
@@ -344,4 +349,22 @@ describe("the text of files", () => {
 	test("a copy that is on no forge says that a file is missing", async () => {
 		await expect(createTexts({ ...INDEX.repo, kind: "local", owner: null }).read("src/gone.ts")).rejects.toThrow("not on this device");
 	});
+});
+
+describe("the course", () => {
+	let stub: { mockRestore(): void } | undefined;
+	afterEach(() => { stub?.mockRestore(); stub = undefined; });
+
+	test("files its answers where the rest of a repository's practice is", () => {
+		expect([GITHUB, TANGLED, RADICLE].map(topicOf)).toEqual([GITHUB, TANGLED, RADICLE].map(repositoryTopic));
+	});
+
+	for (const [repo, host] of [[GITHUB, "api.github.com"], [TANGLED, "api.tangled.org"], [RADICLE, "seed.example.org"]] as const) {
+		test(`goes back to a commit on ${host}`, async () => {
+			const { fetch, asked } = replay({});
+			stub = spyOn(globalThis, "fetch").mockImplementation(fetch as typeof globalThis.fetch);
+			await expect(readCourseChange(repo, { from: null, to: SHA, title: "", files: [] })).rejects.toThrow();
+			expect(new URL(asked[0]!).host).toBe(host);
+		});
+	}
 });

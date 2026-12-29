@@ -1,7 +1,7 @@
 import type { RepoIdentity } from "../../../../shared/codebase/index.js";
 
-/** A repository's name, with its forge where the caller has it. */
-export type NamedRepo = Pick<RepoIdentity, "owner" | "name"> & Partial<Pick<RepoIdentity, "kind">>;
+/** A repository's name and its forge. What a tour or a question bank calls its repository is not enough: it leaves the forge out. */
+export type NamedRepo = Pick<RepoIdentity, "kind" | "owner" | "name">;
 
 /**
  * What a repository's questions are recorded under in the learner's history. One

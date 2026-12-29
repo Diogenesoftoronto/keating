@@ -1,11 +1,11 @@
 import {
-	createRepoSource, FORGES, galleryFolder, galleryRepo, isCommitName, isForge, isGalleryCatalogue, parseRepoRef, targetOf, validateCodebaseIndex, validateCodebaseTour, validateQuestionBank,
-	type ChangeWalkthrough, type CodebaseIndex, type CodebaseStory, type ForgeKind, type GalleryCatalogue, type GalleryEntry, type LocatedRepo, type RepoChangeRequest, type RepoCommit, type RepoRef,
+	createHistoryReader, createRepoSource, FORGES, galleryFolder, galleryRepo, isCommitName, isForge, isGalleryCatalogue, parseRepoRef, STORY_SCHEMA_VERSION, targetOf, validateCodebaseCourse, validateCodebaseIndex, validateCodebaseTour, validateQuestionBank,
+	type ChangeWalkthrough, type CodebaseCourse, type CodebaseIndex, type CodebaseStory, type ForgeKind, type GalleryCatalogue, type GalleryEntry, type LocatedRepo, type RepoChangeRequest, type RepoCommit, type RepoRef,
 } from "../../../../shared/codebase/index.js";
 import { isSameRepository, linkedFile, linkName, repositoryKey } from "./address";
 import { CodebaseOpenError, runIndexer, type BuiltCodebase, type IndexerOptions, type IndexerProgress, type ReviewedChange } from "./indexer";
 import { afterUpdate, type CodebaseProgress } from "./progress";
-import { listCodebases, loadCodebase, loadProgress, loadStory, loadText, loadTexts, saveCodebase, saveProgress, saveTexts, snapshotId, touchCodebase, type SavedCodebase } from "./store";
+import { listCodebases, loadCodebase, loadProgress, loadStory, loadText, loadTexts, saveCodebase, saveProgress, saveStory, saveTexts, snapshotId, touchCodebase, type SavedCodebase } from "./store";
 
 /**
  * Opening a repository: the copy on this device first, then the gallery's
@@ -54,15 +54,19 @@ export function changeIn(ref: RepoRef): RepoChangeRequest | undefined {
 	return ref.ref && !ref.refPath && isCommitName(ref.ref) ? { commit: ref.ref } : undefined;
 }
 
+/** Digits of a whole git id; some repositories have longer ones. */
+const WHOLE_ID = 40;
+
 /** What a learner asks to review of the repository they are reading: a link to it, or the short name their forge has for it. */
 export function askedChange(asked: string, repo: LocatedRepo): { change: RepoChangeRequest } | { problem: string } {
 	const value = asked.trim();
-	const word = isForge(repo.kind) ? FORGES[repo.kind].change : "pull request";
+	const { name: forge, change: word } = FORGES[isForge(repo.kind) ? repo.kind : "github"];
 	// Radicle does not number its patches. They have ids that look like a commit's, and commits are in the list below the box.
 	const isNumbered = word === "pull request";
 	const number = isNumbered ? /^#?([1-9]\d{0,8})$/.exec(value)?.[1] : undefined;
 	if (number) return { change: { pull: Number(number) } };
-	if (isCommitName(value)) return { change: isNumbered ? { commit: value } : { pull: value } };
+	if (isCommitName(value)) return isNumbered ? { change: { commit: value } } : value.length >= WHOLE_ID ? { change: { pull: value } }
+		: { problem: `${forge} needs the whole id of a ${word}, and ${value} is only the start of one. Copy it, or the link, from the page of the ${word}.` };
 	const parsed = parseRepoRef(value);
 	if (!parsed.ok) return { problem: parsed.message };
 	if (!isSameRepository(parsed.ref, repo)) return { problem: `That link is to ${linkName(parsed.ref)}. Open it from the Codebases page.` };
@@ -97,15 +101,15 @@ async function savedCopy(ref: RepoRef): Promise<SavedCodebase | undefined> {
 	return whole && shows(ref, whole.documents.index) ? whole : undefined;
 }
 
-type Shelvable = Pick<BuiltCodebase, "index" | "tour" | "questions" | "blobs" | "description" | "defaultBranch" | "ref" | "host">;
+type Shelvable = Pick<BuiltCodebase, "index" | "tour" | "questions" | "blobs" | "description" | "defaultBranch" | "ref" | "host"> & { course?: CodebaseCourse };
 
-function shelved({ index, tour, questions, blobs, description, defaultBranch, ref, host }: Shelvable, origin: SavedCodebase["origin"], updates: ChangeWalkthrough[] = []): SavedCodebase {
+function shelved({ index, tour, questions, course, blobs, description, defaultBranch, ref, host }: Shelvable, origin: SavedCodebase["origin"], updates: ChangeWalkthrough[] = []): SavedCodebase {
 	const now = Date.now();
 	return {
 		key: repositoryKey(index.repo), repo: { ...index.repo, ...(host ? { host } : {}) }, ref, defaultBranch, description, origin,
 		languages: index.stats.languages.map((share) => share.language), files: index.stats.analysedFiles, lines: index.stats.lines,
 		stops: tour.stops.length, questions: questions.questions.length, savedAt: now, openedAt: now, checkedAt: now,
-		documents: { index, tour, questions, updates, blobs },
+		documents: { index, tour, questions, ...(course ? { course } : {}), updates, blobs },
 	};
 }
 
@@ -120,9 +124,24 @@ async function keep(codebase: SavedCodebase, texts: BuiltCodebase["texts"] = [])
 
 async function openFromGallery(entry: GalleryEntry, options: OpenOptions): Promise<SavedCodebase> {
 	const folder = `${GALLERY}/${galleryFolder(entry)}`;
-	const [index, tour, questions] = await Promise.all(["index", "tour", "questions"].map((name) => json(`${folder}/${name}.json`, options)));
+	const [index, tour, questions, course] = await Promise.all([
+		...["index", "tour", "questions"].map((name) => json(`${folder}/${name}.json`, options)),
+		// A course can be made from the other three, so a copy without one still opens.
+		json(`${folder}/course.json`, options).catch(() => undefined),
+	]);
 	if (!validateCodebaseIndex(index) || !validateCodebaseTour(tour) || !validateQuestionBank(questions)) throw new Error("The prepared copy is from another version of Keating.");
-	return shelved({ index, tour, questions, blobs: {}, description: entry.description, defaultBranch: entry.defaultBranch, ref: null }, "gallery");
+	return shelved({ index, tour, questions, ...(validateCodebaseCourse(course) && course.repo.sha === index.repo.sha ? { course } : {}), blobs: {}, description: entry.description, defaultBranch: entry.defaultBranch, ref: null }, "gallery");
+}
+
+/** Makes the course of a copy that came without one, and keeps it with the copy. */
+export async function makeCourse(codebase: SavedCodebase, options: IndexerOptions = {}): Promise<CodebaseCourse> {
+	const { index, tour, questions, blobs } = codebase.documents;
+	const texts = await loadTexts(snapshotId(codebase.repo)).catch(() => new Map<string, string>());
+	const made = await runIndexer({ kind: "course", target: targetOf(codebase.repo)!, copy: { index, blobs, texts: [...texts] }, tour, questions }, options);
+	const latest = await loadCodebase(codebase.key).catch(() => undefined);
+	// Another tab may have brought the repository up to date in the meantime. Its course is then not this one.
+	if (latest?.repo.sha === codebase.repo.sha) await keep({ ...latest, documents: { ...latest.documents, course: made.course } }, made.texts.filter(([path]) => !texts.has(path)));
+	return made.course;
 }
 
 export async function openCodebase(ref: RepoRef, options: OpenOptions = {}): Promise<SavedCodebase> {
@@ -149,16 +168,65 @@ export async function openCodebase(ref: RepoRef, options: OpenOptions = {}): Pro
 }
 
 export interface StoryOptions extends OpenOptions {
-	/** Reads everything again, although a story is kept. */
-	fresh?: boolean;
+	/**
+	 * Reads the history where no story is kept. `spare`: only if the learner can still open and review enough after
+	 * it. `now`: in any case, also in place of the story that is kept. Without it, nobody is asked for anything.
+	 */
+	read?: "spare" | "now";
 	/** The history is being read, which takes longer than finding what is kept. */
 	onReading?: () => void;
 }
 
-/** Who made this repository, why, and where it is going, as it was last put together for this commit. Undefined when nobody has read its history yet. */
-export async function openStory(codebase: SavedCodebase, options: StoryOptions = {}): Promise<CodebaseStory | undefined> {
-	const saved = options.fresh ? undefined : await loadStory(codebase.key).catch(() => undefined);
-	return saved?.repo.sha === codebase.repo.sha ? saved : undefined;
+/** What came of looking for a story. Without one, `why` says what keeps Keating from reading the history by itself, if anything does. */
+export interface StorySearch {
+	story?: CodebaseStory;
+	why?: string;
+}
+
+/** Questions to the forge that are left alone, so that a learner can go on opening files and changes after a history was read for them. */
+const SPARED = 15;
+
+/** The story published with the gallery, when it tells of the commit on screen. */
+async function preparedStory({ repo }: SavedCodebase, options: OpenOptions): Promise<CodebaseStory | undefined> {
+	const target = targetOf(repo);
+	const entry = target && !repo.subpath ? (await loadCatalogue(options)).repositories.find((candidate) => isSameRepository(target, galleryRepo(candidate))) : undefined;
+	if (entry?.sha !== repo.sha) return undefined;
+	const story = await json(`${GALLERY}/${galleryFolder(entry)}/story.json`, options) as CodebaseStory;
+	return story.schemaVersion === STORY_SCHEMA_VERSION && story.repo.sha === repo.sha ? story : undefined;
+}
+
+/** Who made this repository, why, and where it is going: as it was last put together for this commit, or prepared for the gallery, or read now from its forge. */
+export async function openStory(codebase: SavedCodebase, options: StoryOptions = {}): Promise<StorySearch> {
+	const { key, repo } = codebase;
+	const { read, signal } = options;
+	if (read !== "now") {
+		const kept = await loadStory(key).catch(() => undefined);
+		if (kept?.repo.sha === repo.sha) return { story: kept };
+		const prepared = await preparedStory(codebase, options).catch(() => undefined);
+		signal?.throwIfAborted();
+		if (prepared) {
+			void saveStory(key, prepared).catch(() => undefined);
+			return { story: prepared };
+		}
+	}
+	const reader = createHistoryReader(repo, options.fetch ? { fetch: options.fetch } : {});
+	if (!reader) return { why: isForge(repo.kind) ? `Keating cannot read the history of a repository on ${FORGES[repo.kind].name} yet, only on GitHub. So it cannot say here who made this code, or why.` : "This copy did not come from a forge, so there is nobody to ask who made this code, or why." };
+	if (!read) return {};
+	// Only a source that counts what it is asked can run out of answers.
+	if (read === "spare" && reader.cost > 0) {
+		const allowance = await reader.allowance(signal).catch(() => null);
+		signal?.throwIfAborted();
+		if (!allowance) return {};
+		const { left, most, resetAt } = allowance;
+		if (left < reader.cost + SPARED) return { why: `${reader.name} lets one network ask ${most} questions an hour without signing in. Until ${clock(resetAt)} there ${left === 1 ? "is 1" : `are ${left || "none"}`} left, and reading this history takes about ${reader.cost}.` };
+	}
+	options.onReading?.();
+	const { index, blobs } = codebase.documents;
+	const texts = await loadTexts(snapshotId(repo)).catch(() => new Map<string, string>());
+	const told = await runIndexer({ kind: "story", target: targetOf(repo)!, copy: { index, blobs, texts: [...texts] } }, options);
+	await saveStory(key, told.story).catch(() => undefined);
+	void saveTexts(snapshotId(repo), told.texts).catch(() => undefined);
+	return { story: told.story };
 }
 
 /**
@@ -286,6 +354,8 @@ export function createTexts(repo: LocatedRepo, held: Iterable<readonly [path: st
 	};
 }
 
+const clock = (time: number) => new Date(time).toLocaleTimeString(undefined, { hour: "numeric", minute: "2-digit" });
+
 export interface OpenFailure {
 	title: string;
 	message: string;
@@ -319,7 +389,7 @@ export function explainFailure(error: unknown, ref: Pick<RepoRef, "forge" | "own
 			return detail.what === "repository" ? { title: "No public repository there", message: MISSING[ref.forge](name, said), retry: false }
 				: { title: "That link points at nothing", message: said, retry: false };
 		case "rate_limited": {
-			const at = detail.resetAt === null ? "in a while" : `after ${new Date(detail.resetAt).toLocaleTimeString(undefined, { hour: "numeric", minute: "2-digit" })}`;
+			const at = detail.resetAt === null ? "in a while" : `after ${clock(detail.resetAt)}`;
 			const saved = "Repositories in the gallery, and ones you have opened before, still work.";
 			return ref.forge === "github" ? { title: "GitHub's hourly limit is used up", message: `GitHub lets one network ask 60 questions an hour without signing in. Try again ${at}. ${saved}`, retry: true }
 				: { title: `${forge} is busy`, message: `${said} Try again ${at}. ${saved}`, retry: true };
@@ -330,9 +400,12 @@ export function explainFailure(error: unknown, ref: Pick<RepoRef, "forge" | "own
 			return { title: "Too big to read in a page", message: `${said} Run \`keating codebase index\` in a local checkout instead.`, retry: false };
 		case "forbidden":
 			return { title: `${forge} will not share this repository`, message: said, retry: false };
-		case "network":
-			return server ? { title: said.replace(/\.$/, ""), message: `Check your connection and try again in a while. ${SERVERS[server]} Repositories you have opened before work offline.`, retry: true }
+		case "network": {
+			// What did not answer can also be Tangled itself, and there is only one of that.
+			const others = server && said.includes(` ${server} `) ? `${SERVERS[server]} ` : "";
+			return server ? { title: said.replace(/\.$/, ""), message: `Check your connection and try again in a while. ${others}Repositories you have opened before work offline.`, retry: true }
 				: { title: `${forge} could not be reached`, message: "Check your connection and try again. Repositories you have opened before work offline.", retry: true };
+		}
 		default:
 			return { title: "This repository could not be read", message: said, retry: true };
 	}

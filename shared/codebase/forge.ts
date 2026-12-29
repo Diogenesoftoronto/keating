@@ -14,8 +14,9 @@ import { FORGE_KINDS, type ForgeKind, type RepoIdentity } from "./types.js";
 /** How a forge is spoken of. Words that depend on the forge belong here, so that no screen or command has to ask which one it is. */
 export interface Forge {
   name: string;
-  /** What people there call a proposed change. */
+  /** What people there call a proposed change, and several of them. */
   change: "pull request" | "patch";
+  changes: "pull requests" | "patches";
   /** How to ask for one change, as an instruction. */
   askForChange: string;
   /** Where its list of recent commits comes from, and what a reader should know about it. */
@@ -26,17 +27,17 @@ export interface Forge {
 
 export const FORGES: Readonly<Record<ForgeKind, Forge>> = {
   github: {
-    name: "GitHub", change: "pull request", server: null,
+    name: "GitHub", change: "pull request", changes: "pull requests", server: null,
     askForChange: "Paste a GitHub link, a pull request number or a commit id.",
     history: "The list comes from GitHub, which allows sixty questions an hour from one network.",
   },
   tangled: {
-    name: "Tangled", change: "pull request", server: "knot",
+    name: "Tangled", change: "pull request", changes: "pull requests", server: "knot",
     askForChange: "Paste a Tangled link, a pull request number or a commit id.",
     history: "The list comes from Tangled.",
   },
   radicle: {
-    name: "Radicle", change: "patch", server: "seed",
+    name: "Radicle", change: "patch", changes: "patches", server: "seed",
     askForChange: "Paste a Radicle link, or the whole id of a patch.",
     history: "The list comes from a Radicle seed, and is always of the whole repository.",
   },
@@ -62,10 +63,13 @@ export interface RepoSourceOptions {
 /** Opens a repository on whichever forge it is on. Nothing is requested until the first method call. */
 export function createRepoSource(target: RepoTarget, { fetch, token }: RepoSourceOptions = {}): RepoSource {
   const { forge, owner, ...rest } = target;
-  if (forge === "tangled") return createTangledSource({ owner, ...rest }, { fetch });
-  if (forge === "radicle") return createRadicleSource(rest, { fetch });
-  if (owner === null) throw new TypeError("A GitHub repository needs an owner.");
-  return createGitHubSource({ owner, ...rest }, { fetch, token });
+  switch (forge) {
+    case "tangled": return createTangledSource({ owner, ...rest }, { fetch });
+    case "radicle": return createRadicleSource(rest, { fetch });
+    case "github":
+      if (owner === null) throw new TypeError("A GitHub repository needs an owner.");
+      return createGitHubSource({ owner, ...rest }, { fetch, token });
+  }
 }
 
 /** The target that opens a stored repository again: the same commit and folder, unless told otherwise. Null for one that is on no forge. */

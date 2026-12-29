@@ -91,6 +91,10 @@ describe("GitHub source", () => {
     const commits = await source.listCommits!(5);
     expect(commits[0]).toEqual({ sha: recording.sha, subject: "link to microgpt", author: "karpathy", date: "2026-08-03T04:04:01Z" });
     expect(commits.length).toBe(5);
+    // Of a commit that is known, only its history is asked for: visitors have sixty questions an hour.
+    const { fetch, requests } = recorded();
+    expect(await createGitHubSource({ owner: "karpathy", repo: "micrograd", ref: recording.sha }, { fetch }).listCommits!(5)).toEqual(commits);
+    expect(requests).toHaveLength(1);
   });
 
   test("a used-up quota says when it returns", async () => {
@@ -191,6 +195,21 @@ describe("GitHub source", () => {
     expect(change).toMatchObject({ kind: "commit", number: null, title: "link to microgpt", state: null, from: "c911406e5ace8742e5841a7e0df113ecb5d54685", to: recording.sha });
     expect(change.files.map((file) => [file.path, file.status])).toEqual([["README.md", "modified"]]);
     expect(change.files[0]!.patch).toContain("+### Training a GPT");
+    expect(change.commits).toMatchObject([{ sha: recording.sha, message: "link to microgpt", parents: 1 }]);
+  });
+
+  test("a pull request keeps the last hundred of its commits, with their whole messages", async () => {
+    const [base, head] = ["a", "b"].map((digit) => digit.repeat(40));
+    const id = (index: number) => index.toString(16).padStart(40, "0");
+    const commits = Array.from({ length: 130 }, (_, index) => ({ sha: id(index), parents: [{ sha: id(index + 1) }], commit: { message: `Step ${index}\n\nEntire-Checkpoint: a3b2c4d5e6f7`, author: { name: "Someone", date: "2026-01-02T03:04:05Z" }, committer: null } }));
+    const { fetch, requests } = fakeFetch({
+      [`${API}/pulls/7`]: { body: { title: "Many steps", body: null, state: "open", created_at: "2026-01-01T00:00:00Z", base: { sha: base }, head: { sha: head } } },
+      [`${API}/compare/${base}...${head}`]: { body: { merge_base_commit: { sha: base }, files: [], commits: [...commits, { sha: "not a commit" }] } },
+    });
+    const change = await createGitHubSource({ owner: "karpathy", repo: "micrograd" }, { fetch }).readChange!({ pull: 7 });
+    expect(change.commits!.map(({ sha }) => sha)).toEqual(commits.slice(-100).map(({ sha }) => sha));
+    expect(change.commits![0]).toMatchObject({ message: "Step 30\n\nEntire-Checkpoint: a3b2c4d5e6f7", author: "Someone", date: "2026-01-02T03:04:05Z" });
+    expect(requests.length).toBe(2);
   });
 
   test("refuses a target that parseRepoRef would not produce", () => {

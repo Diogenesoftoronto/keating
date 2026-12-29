@@ -49,11 +49,16 @@ describe("Tangled source", () => {
     expect(asked.every((url) => url.startsWith(API))).toBe(true);
   });
 
-  test("a repository opened before is found by its own DID, and one of its files costs one request", async () => {
+  test("a repository opened before is found by its own DID, and one of its files or its history costs one request", async () => {
     const { source, asked } = open({ [commits(SHA)]: commit(SHA) }, { ...byId, owner: "an.old-name.example.net", repo: "before" });
     expect(await source.readText("LICENSE")).toContain("MIT License");
     expect(asked).toEqual([`${API}/org.tangled.temp.git.getBlob?repo=${q(ARGS)}&ref=${SHA}&path=LICENSE`]);
+    expect(await source.listCommits!(5)).toHaveLength(5);
+    expect(asked.slice(1)).toEqual([commits(SHA, 5)]);
     expect(await source.describe()).toMatchObject({ id: ARGS, owner: "bomb.sh", name: "args" });
+    const folder = open({ [`${commits(SHA, 3)}&path=src`]: { json: { commits: [] } } }, { ...byId, subpath: "src" });
+    expect(await folder.source.listCommits!(3)).toEqual([]);
+    expect(folder.asked).toEqual([`${commits(SHA, 3)}&path=src`]);
   });
 
   test("an account whose handle does not resolve is shown by its DID", async () => {
@@ -179,6 +184,7 @@ describe("changes on Tangled", () => {
     });
     expect(change.files.map(({ path, status, additions, deletions }) => [path, status, additions, deletions])).toEqual([["src/index.ts", "modified", 1, 1], ["test/flags.test.ts", "modified", 21, 0]]);
     expect(change.files[0]!.patch).toStartWith("@@ -");
+    expect(change.commits).toMatchObject([{ sha: FIX, message: "fix(coercion): fix non-value boolean flags (#8)", author: "René", parents: 1, url: change.url }]);
     expect(asked).toHaveLength(2);
   });
 
@@ -210,7 +216,31 @@ describe("changes on Tangled", () => {
     expect(change.body).toStartWith("Closes https://tangled.org/tangled.org/core/issues/5068.");
     expect(change.files.map(({ path, additions, deletions }) => [path, additions, deletions])).toEqual([["icons/svg/clone-folder.svg", 1, 1], ["icons/svg/folder-submodule.svg", 1, 1], ["icons/svg/folder.svg", 1, 1]]);
     expect(change.incomplete).toBeUndefined();
-    expect(asked).toHaveLength(7);
+    expect(change.commits!.map(({ sha, message, date }) => [sha.slice(0, 7), message, date])).toEqual([
+      ["4d54724", "icons: fill folder icons to differentiate from file icons", "2026-12-25T17:41:01Z"], ["83431cc", "icons: fix tip of folder-submodule arrow", "2026-12-27T11:04:17Z"],
+    ]);
+    expect(asked).toHaveLength(8);
+  });
+
+  const RANGE = commits("b7fbcb9daa5687821ecafb14e40e7dc1dbcd0630..83431cc0b8f2dab0879dc9632f7c563dc6412cda", 100, CORE);
+  test("brings what its commits say, without the addresses in them, and does without when they cannot be read", async () => {
+    const person = (name: string, email: string) => ({ name, email, when: "2026-01-02T03:04:05Z" });
+    const [head, first] = ["a".repeat(40), "b".repeat(40)];
+    const sent = { commits: [
+      { oid: head, parents: [first], message: "Keep the last line\n\nThe reader stopped early.\n\nCo-authored-by: Cy <cy@example.org>\n", author: person("Ada", "ada@example.org"), committer: person("Bo", "bo@example.org") },
+      { oid: first, parents: [], message: "A title that goes on\nin the next line", author: person("Claude", "noreply@anthropic.com"), committer: person("Claude", "noreply@anthropic.com") },
+    ] };
+    const { commits: told } = await open({ [RANGE]: { json: sent } }, core).source.readChange!({ pull: "5071" });
+    expect(told).toMatchObject([
+      { sha: first, message: "A title that goes on\nin the next line", parents: 0, url: `https://tangled.org/${CORE}/commit/${first}` },
+      { sha: head, message: "Keep the last line\n\nThe reader stopped early.\n\nCo-authored-by: Cy <[address removed]>", author: "Ada", appliedBy: "Bo", coAuthors: ["Cy"], parents: 1 },
+    ]);
+    expect(JSON.stringify(told)).not.toContain("@");
+    const whole = await open({}, core).source.readChange!({ pull: "5071" });
+    for (const reply of [{ status: 504, json: { error: "ListCommitsTimeout" } }, { json: { commits: [] } }, { json: { commits: [{ oid: "HEAD" }] } }]) {
+      const { commits: _, ...rest } = whole;
+      expect(await open({ [RANGE]: reply }, core).source.readChange!({ pull: "5071" })).toEqual(rest);
+    }
   });
 
   test("compares a pull request with the commit it left its target at", async () => {

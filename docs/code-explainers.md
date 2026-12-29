@@ -107,6 +107,8 @@ A step has a `title`, a `why`, a `path`, a `startLine` and an `endLine`. The `wh
 
 A spec has a `version` of 1, a `title`, `files` and `scenes`, and optionally `subtitle`, `repo`, `theme` and `paths`. A scene has an `id`, a `title` that names its chapter, a `narration` and a `layout`. `caption` replaces the words on screen when they should differ from the spoken ones, and `minSeconds` keeps a scene up when little is said.
 
+`language` says what the narration is written in when it is not English, as a tag such as `fr` or `pt-BR`. Voices and screen readers go by it. An outline has none, because the sentences Keating adds around your steps are in English.
+
 | Layout | Shows | What a step points at |
 | --- | --- | --- |
 | `title` | A title card, with small pictures of the code to come. | It has no steps. |
@@ -162,7 +164,7 @@ Every path and every line range has to exist in `files`, every symbol has to app
 
 - One to two minutes teaches better than five. Make another film instead of a long one.
 - Say what the code does and why it matters. Do not read it aloud.
-- Write names as the source has them. `speakable` turns them into words for the voice: `--root` becomes "dash dash root", `stale-build-recovery.ts` becomes "stale build recovery dot T S".
+- Write names as the source has them. `speakable` turns them into words for the voice: `--root` becomes "dash dash root", `stale-build-recovery.ts` becomes "stale build recovery dot T S". In a film told in another language they stay as they are, and the voice says them its own way.
 - Name what is on screen. In a film made from an outline, a line lights up when its name is said.
 
 `writeNarration(outline, complete, { files })` asks a model for the words instead. `complete` is a function you supply that sends one request and returns the reply. The reply is used only when all of it holds up: every step answered, short enough, no code read aloud, no names or line numbers the outline does not have. Otherwise every step keeps the words of its `why`, and `problems` says what was wrong.
@@ -188,8 +190,11 @@ if (made) return <CodeExplainerPlayer spec={outlineToSpec(made.outline, made.fil
 
 - `tourOutline(tour, options)` makes an outline from a tour or some of its stops, and `changeOutline(walkthrough, options)` from the walkthrough of a change. Both work without a model or a server, aim for under two minutes, and return `null` when there are no lines to show.
 - `onChapter` is called when a film starts and whenever another scene comes on screen. It carries `path`, `startLine`, `endLine` and, for the old side of a change, `revision`, so the page around the film can open the same lines.
+- `startAt` takes the id of a scene to open at, for someone coming back to a film.
 - `audio` and `timing` add a recorded narration. They go together.
 - `StoredCodeExplainer` plays a film kept as JSON, checks it first, and says so when it cannot be played.
+
+A film without a recording is silent, and its captions and its pace carry it. When the learner's device has a voice for the film's language, the player offers to read it aloud as well. It is off until the learner asks. The voice gets one sentence at a time, each when the film reaches it, and the film waits for a voice that needs longer. When the browser cannot speak after all, the film goes on in silence and says so. Voices that work over the network are never used, because they would send the narration to someone else.
 
 The player keeps the film in a sandboxed frame that can load nothing. It works with the keyboard, follows the light or dark theme when the film names none, and for a viewer who asked for less motion things fade in place instead of travelling.
 

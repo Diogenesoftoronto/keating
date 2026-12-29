@@ -1,10 +1,11 @@
-import type { ChangeWalkthrough, CodebaseIndex, CodebaseStory, CodebaseTour, LocatedRepo, QuestionBank, RepoIdentity } from "../../../../shared/codebase/index.js";
+import type { ChangeWalkthrough, CodebaseCourse, CodebaseIndex, CodebaseStory, CodebaseTour, LocatedRepo, QuestionBank, RepoIdentity } from "../../../../shared/codebase/index.js";
 import type { CodebaseProgress } from "./progress";
 
 /**
  * Repositories opened in this browser: their index, tour and questions, the
- * file text read so far, and what the learner has done with them. Nothing here
- * is uploaded. Everything but progress can be rebuilt from the repository.
+ * file text and the history read so far, and what the learner has done with
+ * them. Nothing here is uploaded. Everything but progress can be rebuilt from
+ * the repository.
  */
 
 const DB_NAME = "keating-codebases";
@@ -17,6 +18,8 @@ const TEXTS = "texts";
 const PROGRESS = "progress";
 /** Who made a repository and why, read when somebody asks. */
 const STORIES = "stories";
+/** Why single files and changes are the way they are, by `[repository, kind, name]`, as far as somebody asked. */
+const HISTORY = "history";
 /** Repositories kept on the device. The least recently opened goes first; its progress stays. */
 const SHELF_SIZE = 12;
 
@@ -24,6 +27,8 @@ export interface CodebaseDocuments {
 	index: CodebaseIndex;
 	tour: CodebaseTour;
 	questions: QuestionBank;
+	/** Absent in copies kept before there were courses, and in prepared ones that came without. It can be made from the rest. */
+	course?: CodebaseCourse;
 	/** What each update changed since the learner first opened the repository, newest first. */
 	updates: ChangeWalkthrough[];
 	/** Git blob ids by path, so an update downloads only the files that changed. */
@@ -64,6 +69,7 @@ function open(): Promise<IDBDatabase> {
 			db.createObjectStore(TEXTS);
 			db.createObjectStore(PROGRESS, { keyPath: "key" });
 			db.createObjectStore(STORIES);
+			db.createObjectStore(HISTORY);
 		};
 		request.onsuccess = () => {
 			// Another tab upgrading the database must not wait for this one.
@@ -103,16 +109,22 @@ export function snapshotId(repo: Pick<RepoIdentity, "owner" | "name" | "id" | "s
 	return repo.id ? `${repo.id}@${repo.sha}` : `${repo.owner ?? "local"}/${repo.name}@${repo.sha}`.toLowerCase();
 }
 
-const textsOf = (snapshot: string) => IDBKeyRange.bound([snapshot], [snapshot, []]);
+/** Every row whose key begins with these names. */
+const under = (...names: string[]) => IDBKeyRange.bound(names, [...names, []]);
+const textsOf = (snapshot: string) => under(snapshot);
 
 export async function saveCodebase(codebase: SavedCodebase): Promise<void> {
 	const db = await open();
 	const { documents, ...entry } = codebase;
-	const transaction = db.transaction([SHELF, DOCUMENTS, TEXTS, STORIES], "readwrite");
+	const transaction = db.transaction([SHELF, DOCUMENTS, TEXTS, STORIES, HISTORY], "readwrite");
 	const done = finished(transaction);
 	const shelf = transaction.objectStore(SHELF);
 	const before = await settle<ShelfEntry | undefined>(shelf.get(entry.key));
-	if (before && before.repo.sha !== entry.repo.sha) transaction.objectStore(TEXTS).delete(textsOf(snapshotId(before.repo)));
+	if (before && before.repo.sha !== entry.repo.sha) {
+		transaction.objectStore(TEXTS).delete(textsOf(snapshotId(before.repo)));
+		// What was said about a change stays true. The list of changes to a file does not.
+		transaction.objectStore(HISTORY).delete(under(entry.key, "file"));
+	}
 	shelf.put(entry);
 	transaction.objectStore(DOCUMENTS).put(documents, entry.key);
 	const entries = await settle<ShelfEntry[]>(shelf.getAll());
@@ -121,6 +133,7 @@ export async function saveCodebase(codebase: SavedCodebase): Promise<void> {
 		shelf.delete(old.key);
 		transaction.objectStore(DOCUMENTS).delete(old.key);
 		transaction.objectStore(STORIES).delete(old.key);
+		transaction.objectStore(HISTORY).delete(under(old.key));
 		transaction.objectStore(TEXTS).delete(textsOf(snapshotId(old.repo)));
 	}
 	await done;
@@ -157,28 +170,50 @@ export async function listCodebases(): Promise<ShelfEntry[]> {
 /** Removes the saved copy. Progress goes too only when asked. */
 export async function deleteCodebase(key: string, options: { progress?: boolean } = {}): Promise<void> {
 	const db = await open();
-	const transaction = db.transaction([SHELF, DOCUMENTS, TEXTS, PROGRESS, STORIES], "readwrite");
+	const transaction = db.transaction([SHELF, DOCUMENTS, TEXTS, PROGRESS, STORIES, HISTORY], "readwrite");
 	const done = finished(transaction);
 	const entry = await settle<ShelfEntry | undefined>(transaction.objectStore(SHELF).get(key));
 	if (entry) transaction.objectStore(TEXTS).delete(textsOf(snapshotId(entry.repo)));
 	transaction.objectStore(SHELF).delete(key);
 	transaction.objectStore(DOCUMENTS).delete(key);
 	transaction.objectStore(STORIES).delete(key);
+	transaction.objectStore(HISTORY).delete(under(key));
 	if (options.progress) transaction.objectStore(PROGRESS).delete(key);
 	await done;
 }
 
+/** Keeps the story of a repository that is on the shelf: it has to go when the repository goes. */
 export async function saveStory(key: string, story: CodebaseStory): Promise<void> {
 	const db = await open();
-	const transaction = db.transaction(STORIES, "readwrite");
-	transaction.objectStore(STORIES).put(story, key);
-	await finished(transaction);
+	const transaction = db.transaction([SHELF, STORIES], "readwrite");
+	const done = finished(transaction);
+	if (await settle(transaction.objectStore(SHELF).getKey(key)) !== undefined) transaction.objectStore(STORIES).put(story, key);
+	await done;
 }
 
 /** The story last put together, which can be of an earlier commit than the one on the shelf. */
 export async function loadStory(key: string): Promise<CodebaseStory | undefined> {
 	const db = await open();
 	return settle<CodebaseStory | undefined>(db.transaction(STORIES, "readonly").objectStore(STORIES).get(key));
+}
+
+/** A file by its path, or a change by its commit or by the name of its pull request. */
+export type HistoryRow = readonly [kind: "file" | "change", name: string, value: unknown];
+
+/** Keeps what was read about a repository's past, for one that is on the shelf. */
+export async function saveHistory(key: string, rows: readonly HistoryRow[]): Promise<void> {
+	const db = await open();
+	const transaction = db.transaction([SHELF, HISTORY], "readwrite");
+	const done = finished(transaction);
+	if (await settle(transaction.objectStore(SHELF).getKey(key)) !== undefined) for (const [kind, name, value] of rows) transaction.objectStore(HISTORY).put(value, [key, kind, name]);
+	await done;
+}
+
+export async function loadHistory(key: string): Promise<HistoryRow[]> {
+	const db = await open();
+	const store = db.transaction(HISTORY, "readonly").objectStore(HISTORY);
+	const [keys, values] = await Promise.all([settle(store.getAllKeys(under(key))), settle<unknown[]>(store.getAll(under(key)))]);
+	return keys.map((row, position) => { const [, kind, name] = row as [string, HistoryRow[0], string]; return [kind, name, values[position]]; });
 }
 
 export async function saveTexts(snapshot: string, texts: Iterable<readonly [path: string, text: string]>): Promise<void> {

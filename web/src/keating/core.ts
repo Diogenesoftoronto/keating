@@ -18,6 +18,7 @@ import {
 } from "../../../shared/pedagogy/benchmark-real";
 import { DEFAULT_WEIGHTS } from "../../../shared/pedagogy/policy";
 import { familyOf, guessField } from "../../../shared/pedagogy/domains";
+import { decidePromptWinner, promptHeuristicBaseline, promptRevisions, type PromptDiagnostic } from "../../../shared/pedagogy/prompt-proposals";
 import { slugIdStem, topicSlug, topicTitle } from "../../../shared/pedagogy/topic-slug";
 import type { ScoreableLearnerOutcome } from "../../../shared/pedagogy/benchmark-real";
 import type {
@@ -73,10 +74,6 @@ export type {
 // ============================================================================
 // Utilities
 // ============================================================================
-
-function clamp(value: number, min = 0, max = 1): number {
-	return Math.max(min, Math.min(max, value));
-}
 
 function mean(values: number[]): number {
 	if (values.length === 0) return 0;
@@ -380,7 +377,7 @@ export function buildLessonPlan(topicName: string, policy: TeacherPolicy): Lesso
 
 	if (policy.socraticRatio >= 0.6) {
 		phases[0]!.bullets.unshift(`Open with a diagnostic question instead of a lecture on ${topic.title}.`);
-		phases[5]!.bullets.unshift(`Pause after each practice step and ask the learner to predict the next move.`);
+		phases.find((phase) => phase.id === "practice")!.bullets.unshift(`Pause after each practice step and ask the learner to predict the next move.`);
 	}
 
 	if (topic.domain === "code") {
@@ -816,50 +813,6 @@ export function benchmarkToMarkdown(result: BenchmarkResult): string {
 }
 
 // ============================================================================
-// Prompt Evolution (simplified for browser)
-// ============================================================================
-
-export interface PromptEvaluationResult {
-	score: number;
-	objectives: PromptObjectiveVector;
-	feedback: string[];
-}
-
-function heuristicPromptEvaluation(promptContent: string): PromptEvaluationResult {
-	const body = promptContent.toLowerCase();
-
-	const objectives: PromptObjectiveVector = {
-		voice_divergence: clamp(0.35 + (body.includes("own words") ? 0.18 : 0) + (body.includes("personal") ? 0.15 : 0)),
-		diagnosis: clamp(0.4 + (body.includes("prerequisite") ? 0.16 : 0) + (body.includes("misconception") ? 0.12 : 0)),
-		verification: clamp(0.2 + (body.includes("verify") ? 0.18 : 0) + (body.includes("source") ? 0.15 : 0)),
-		retrieval: clamp(0.35 + (body.includes("retrieval") ? 0.18 : 0) + (body.includes("recall") ? 0.12 : 0)),
-		transfer: clamp(0.3 + (body.includes("transfer") ? 0.18 : 0) + (body.includes("bridge") ? 0.12 : 0)),
-		structure: clamp(0.45 + (body.includes("diagnose") ? 0.09 : 0) + (body.includes("reflect") ? 0.09 : 0)),
-	};
-
-	const feedback: string[] = [];
-	if (objectives.voice_divergence < 0.7) feedback.push("Add an explicit requirement that the learner restate the idea in their own words.");
-	if (objectives.diagnosis < 0.7) feedback.push("Strengthen diagnosis of prerequisite gaps and misconceptions before teaching.");
-	if (objectives.verification < 0.7) feedback.push("Include a step that distinguishes verified claims from claims that still need checking.");
-	if (objectives.retrieval < 0.7) feedback.push("Add a retrieval checkpoint that requires reconstruction rather than agreement.");
-	if (objectives.transfer < 0.7) feedback.push("Bridge the concept into a different domain or practical context before ending.");
-
-	const score =
-		objectives.voice_divergence * 14 +
-		objectives.diagnosis * 20 +
-		objectives.verification * 18 +
-		objectives.retrieval * 18 +
-		objectives.transfer * 16 +
-		objectives.structure * 14;
-
-	return { score, objectives, feedback };
-}
-
-export function evaluatePrompt(promptContent: string): PromptEvaluationResult {
-	return heuristicPromptEvaluation(promptContent);
-}
-
-// ============================================================================
 // Prompt Evolution (iterative, PROSPER-style — browser-compatible)
 // ============================================================================
 
@@ -884,75 +837,29 @@ export interface PromptEvolutionRun {
 	acceptedCandidates: PromptEvolutionCandidate[];
 }
 
-function heuristicEvolvePrompt(basePrompt: string, evaluation: PromptEvaluationResult): string {
-	const body = basePrompt.trimEnd();
-	const additions = [
-		'4a. If the learner echoes your phrasing, stop and ask them to explain the idea again in their own words.',
-		'4b. Separate missing prerequisite, misconception, and partial intuition before choosing the next teaching move.',
-		'5a. Add one short retrieval checkpoint that the learner must answer without relying on your wording.',
-		'6a. Bridge the idea into a new domain, personal example, or practical consequence before ending.',
-		'6b. Mark any factual claim that still needs verification instead of presenting it as settled.',
-	].filter((line) => !body.includes(line));
-
-	if (additions.length === 0) {
-		return `${body}\n7a. Keep the learner cognitively active at every step. Challenge them to predict before you reveal.`;
-	}
-
-	const weakAreas: string[] = [];
-	if (evaluation.objectives.voice_divergence < 0.7) weakAreas.push("Force the learner to re-explain in their own words after each major concept.");
-	if (evaluation.objectives.diagnosis < 0.7) weakAreas.push("Before teaching, explicitly assess what the learner already knows and where gaps lie.");
-	if (evaluation.objectives.verification < 0.7) weakAreas.push("Flag unverified claims explicitly. Never present speculation as settled fact.");
-	if (evaluation.objectives.retrieval < 0.7) weakAreas.push("After each explanation, ask the learner to reconstruct the idea without looking at your words.");
-	if (evaluation.objectives.transfer < 0.7) weakAreas.push("Before concluding, bridge the concept into a different domain or practical setting.");
-
-	const targeted = weakAreas.length > 0 ? weakAreas : additions;
-	return `${body}\n${targeted.join("\n")}`;
-}
-
-function pairwisePreference(left: PromptEvolutionCandidate, right: PromptEvolutionCandidate): number {
-	const leftVector = [
-		left.objectives.voice_divergence,
-		left.objectives.diagnosis,
-		left.objectives.verification,
-		left.objectives.retrieval,
-		left.objectives.transfer,
-		left.objectives.structure,
-	];
-	const rightVector = [
-		right.objectives.voice_divergence,
-		right.objectives.diagnosis,
-		right.objectives.verification,
-		right.objectives.retrieval,
-		right.objectives.transfer,
-		right.objectives.structure,
-	];
-	let wins = 0;
-	let losses = 0;
-	for (let index = 0; index < leftVector.length; index += 1) {
-		if (leftVector[index] > rightVector[index]) wins += 1;
-		if (leftVector[index] < rightVector[index]) losses += 1;
-	}
-	const aggregateDelta = left.score - right.score;
-	return wins - losses + aggregateDelta / 25;
-}
-
-function prosperStyleWinner(candidates: PromptEvolutionCandidate[]): PromptEvolutionCandidate {
-	let best = candidates[0];
-	let bestScore = -Infinity;
-
-	for (const candidate of candidates) {
-		const score = candidates.reduce((sum, opponent) => {
-			if (candidate === opponent) return sum;
-			return sum + pairwisePreference(candidate, opponent);
-		}, 0);
-		candidate.preferenceScore = score;
-		if (score > bestScore) {
-			best = candidate;
-			bestScore = score;
-		}
-	}
-
-	return best;
+function promptEvolutionRun(
+	promptName: string,
+	baseline: PromptDiagnostic,
+	revisions: Array<{ prompt: string; evaluation: PromptDiagnostic }>,
+): PromptEvolutionRun {
+	const candidates = revisions.map(({ prompt, evaluation }, index): PromptEvolutionCandidate => ({
+		iteration: index + 1,
+		label: `${promptName}-candidate-${index + 1}`,
+		prompt,
+		...evaluation,
+		parentLabel: promptName,
+		accepted: false,
+		preferenceScore: 0,
+	}));
+	const best = decidePromptWinner(candidates, baseline.score, (candidate) => candidate);
+	return {
+		promptName,
+		baselineScore: baseline.score,
+		baselineObjectives: baseline.objectives,
+		best,
+		exploredCandidates: candidates,
+		acceptedCandidates: candidates.filter((candidate) => candidate.accepted),
+	};
 }
 
 export function evolvePromptTemplate(
@@ -960,68 +867,28 @@ export function evolvePromptTemplate(
 	promptName = "learn",
 	iterations = 4
 ): PromptEvolutionRun {
-	const baseline = heuristicPromptEvaluation(basePrompt);
-	const candidates: PromptEvolutionCandidate[] = [];
-
-	let currentPrompt = basePrompt;
-	for (let iteration = 1; iteration <= iterations; iteration += 1) {
-		const currentEval = heuristicPromptEvaluation(currentPrompt);
-		const candidatePrompt = heuristicEvolvePrompt(currentPrompt, currentEval);
-		const evaluation = heuristicPromptEvaluation(candidatePrompt);
-		candidates.push({
-			iteration,
-			label: `${promptName}-candidate-${iteration}`,
-			prompt: candidatePrompt,
-			score: evaluation.score,
-			objectives: evaluation.objectives,
-			feedback: evaluation.feedback,
-			parentLabel: promptName,
-			accepted: false,
-			preferenceScore: 0,
-		});
-		currentPrompt = candidatePrompt;
-	}
-
-	const best = prosperStyleWinner(candidates);
-	for (const candidate of candidates) {
-		candidate.accepted = candidate.label === best.label && candidate.score >= baseline.score;
-	}
-
-	return {
-		promptName,
-		baselineScore: baseline.score,
-		baselineObjectives: baseline.objectives,
-		best,
-		exploredCandidates: candidates,
-		acceptedCandidates: candidates.filter((c) => c.accepted),
-	};
+	const baseline = promptHeuristicBaseline(basePrompt);
+	return promptEvolutionRun(promptName, baseline, promptRevisions(basePrompt, baseline.objectives, iterations)
+		.map((prompt) => ({ prompt, evaluation: promptHeuristicBaseline(prompt) })));
 }
 
 /** Async scoring companion; retains the synchronous API's proposals and preference/acceptance rules. */
 export async function evolvePromptTemplateWithEvaluator(
 	basePrompt: string,
 	promptName: string,
-	evaluate: (prompt: string) => Promise<PromptEvaluationResult>,
+	evaluate: (prompt: string) => Promise<PromptDiagnostic>,
 	signal?: AbortSignal,
 ): Promise<PromptEvolutionRun> {
 	signal?.throwIfAborted();
 	const baseline = await evaluate(basePrompt);
-	const candidates: PromptEvolutionCandidate[] = [];
-	let currentPrompt = basePrompt;
-	for (let iteration = 1; iteration <= 4; iteration += 1) {
+	const revisions: Array<{ prompt: string; evaluation: PromptDiagnostic }> = [];
+	// Proposal generation stays deterministic and independent of model feedback prose.
+	for (const prompt of promptRevisions(basePrompt, promptHeuristicBaseline(basePrompt).objectives, 4)) {
 		signal?.throwIfAborted();
-		// Proposal generation stays deterministic and independent of model feedback prose.
-		const prompt = heuristicEvolvePrompt(currentPrompt, heuristicPromptEvaluation(currentPrompt));
-		const evaluation = await evaluate(prompt);
-		candidates.push({ iteration, label: `${promptName}-candidate-${iteration}`, prompt,
-			...evaluation, parentLabel: promptName, accepted: false, preferenceScore: 0 });
-		currentPrompt = prompt;
+		revisions.push({ prompt, evaluation: await evaluate(prompt) });
 	}
 	signal?.throwIfAborted();
-	const best = prosperStyleWinner(candidates);
-	for (const candidate of candidates) candidate.accepted = candidate.label === best.label && candidate.score >= baseline.score;
-	return { promptName, baselineScore: baseline.score, baselineObjectives: baseline.objectives,
-		best, exploredCandidates: candidates, acceptedCandidates: candidates.filter(candidate => candidate.accepted) };
+	return promptEvolutionRun(promptName, baseline, revisions);
 }
 
 export function promptEvolutionToMarkdown(run: PromptEvolutionRun): string {
@@ -1041,6 +908,7 @@ export function promptEvolutionToMarkdown(run: PromptEvolutionRun): string {
 		`- Best candidate: ${run.best.label}`,
 		`- Best candidate score: ${run.best.score.toFixed(2)}`,
 		`- PROSPER-style preference score: ${run.best.preferenceScore.toFixed(2)}`,
+		`- Accepted: ${run.best.accepted ? "yes" : "no, because no candidate scored above the baseline"}`,
 		"",
 		"## Candidates",
 		"",
@@ -1055,7 +923,7 @@ export function promptEvolutionToMarkdown(run: PromptEvolutionRun): string {
 		lines.push("");
 	}
 
-	lines.push("## Evolved Prompt");
+	lines.push(run.best.accepted ? "## Proposed Prompt" : "## Best Candidate Prompt (Not Proposed)");
 	lines.push("```md");
 	lines.push(run.best.prompt.trimEnd());
 	lines.push("```");

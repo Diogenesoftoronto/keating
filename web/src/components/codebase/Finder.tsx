@@ -14,7 +14,7 @@ interface Row {
 	open(): void;
 }
 
-/** Goes to a file, a name, a tour stop or a line of text without leaving the keyboard. */
+/** Goes to a file, a name, a place in the course or a line of text without leaving the keyboard. */
 export function Finder({ open, onClose }: { open: boolean; onClose(): void }) {
 	const desk = useDesk();
 	const { navigator: { index }, texts, tour } = desk;
@@ -35,7 +35,7 @@ export function Finder({ open, onClose }: { open: boolean; onClose(): void }) {
 	const rows = useMemo(() => {
 		const go = (action: () => void) => () => { onClose(); action(); };
 		const wanted = query.trim().toLowerCase();
-		if (!wanted) return tour.stops.slice(0, 8).map((stop, position): Row => ({ key: stop.id, glyph: "route", name: stop.title, detail: `Tour stop ${position + 1}`, open: go(() => desk.openStop(stop.id)) }));
+		if (!wanted) return tour.stops.slice(0, 8).map((stop): Row => ({ key: stop.id, glyph: "route", name: stop.title, detail: `In the course · ${stop.path}`, open: go(() => desk.openStop(stop.id)) }));
 		const names = findByName(index, query, 24).map((match): Row => ({ key: `${match.kind}:${match.path}:${match.name}:${match.startLine ?? 0}`, glyph: match.kind === "file" ? "doc" : "code", name: match.name, detail: match.detail, open: go(() => desk.open(match.startLine ? { path: match.path, startLine: match.startLine, endLine: match.endLine } : { path: match.path })) }));
 		const lines = findText(index, held, query, 24).map((match): Row => ({ key: `text:${match.path}:${match.line}`, glyph: "search", name: match.text, detail: `${match.path}:${match.line}`, open: go(() => desk.open({ path: match.path, startLine: match.line, endLine: match.line })) }));
 		return [...names, ...lines];

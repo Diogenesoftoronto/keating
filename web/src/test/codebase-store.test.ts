@@ -78,10 +78,11 @@ test("removing a repository keeps progress unless asked", async () => {
 test("a story is kept with its repository, shown only at the commit it tells of, and goes when the repository goes", async () => {
 	const codebase = saved("serve", 1);
 	await saveCodebase(codebase);
-	expect(await openStory(codebase)).toBeUndefined();
+	const offline = { fetch: async () => { throw new Error("offline"); } };
+	expect((await openStory(codebase, offline)).story).toBeUndefined();
 	await saveStory(codebase.key, STORY);
-	expect((await openStory(codebase))?.eras).toHaveLength(STORY.eras.length);
-	expect(await openStory(saved("serve", 2, "f".repeat(40)))).toBeUndefined();
+	expect((await openStory(codebase, offline)).story?.eras).toHaveLength(STORY.eras.length);
+	expect((await openStory(saved("serve", 2, "f".repeat(40)), offline)).story).toBeUndefined();
 	expect(await loadStory("acme/other")).toBeUndefined();
 	await deleteCodebase(codebase.key);
 	expect(await loadStory(codebase.key)).toBeUndefined();

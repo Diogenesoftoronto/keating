@@ -3,7 +3,7 @@ import { markdownHeadings, restructuredHeadings, type Heading } from "../analyse
 import { baseName } from "../classify.js";
 import { compareText } from "../hash.js";
 import { splitLines } from "../lex.js";
-import type { FileTexts } from "../types.js";
+import type { CodebaseIndex, FileTexts } from "../types.js";
 import { numbersIn } from "./messages.js";
 import { plainLine } from "./text.js";
 
@@ -57,9 +57,11 @@ const headingsOf = (path: string, text: string): Heading[] => /\.rst$/i.test(pat
 /** Numbers as documents write them: `#12`, `:pr:`12``, `GH-12`, or a link. */
 const namedIn = (text: string): string[] => { const { closes, mentions } = numbersIn(text.replace(/:(?:pr|issue|gh|ghpr|pull|ticket|user)s?:`#?(\d+)`/gi, " #$1 ")); return [...closes, ...mentions]; };
 
+const CHANGELOG = /^(?:changelog|changes|history|news|release[-_ ]?notes?|releases)(?:\.(?:md|markdown|rst|txt))?$/i;
+
 /** The versions of every changelog in the repository, the main one first, each newest first as written. */
 export function readChangelogs(files: FileTexts): ChangelogEntry[] {
-  const paths = [...files.keys()].filter((path) => /^(?:changelog|changes|history|news|release[-_ ]?notes?|releases)(?:\.(?:md|markdown|rst|txt))?$/i.test(baseName(path)) && !/(?:^|\/)(?:node_modules|vendor|fixtures?|tests?|examples?)\//i.test(path))
+  const paths = [...files.keys()].filter((path) => CHANGELOG.test(baseName(path)) && !/(?:^|\/)(?:node_modules|vendor|fixtures?|tests?|examples?)\//i.test(path))
     .sort((a, b) => a.split("/").length - b.split("/").length || compareText(a, b)).slice(0, 20);
   return paths.flatMap((path) => readChangelog(path, files.get(path)!));
 }
@@ -164,4 +166,18 @@ export function readDecisions(files: FileTexts): DecisionRecord[] {
     });
   }
   return found;
+}
+
+/** Documents in which a project speaks about itself, besides its README and its changelog. */
+const SPEAKS = /^(?:contributing|code[-_ ]of[-_ ]conduct|governance|maintainers|codeowners|authors|roadmap|philosophy|goals|design|architecture)\b/i;
+
+/**
+ * The documents a story is told from, the most telling first, for a copy of a
+ * repository that came without its text: what speaks for the whole project,
+ * then its decision records, then the rest from the top of the tree down.
+ */
+export function storyDocuments({ files, readme }: Pick<CodebaseIndex, "files" | "readme">): string[] {
+  const rank = (path: string) => path === readme?.path ? 0 : CHANGELOG.test(baseName(path)) || SPEAKS.test(baseName(path)) ? 1 : RECORD_PATH.test(path) ? 2 : 3;
+  return files.filter(({ category }) => category === "docs").map(({ path }) => path)
+    .sort((a, b) => rank(a) - rank(b) || a.split("/").length - b.split("/").length || compareText(a, b));
 }

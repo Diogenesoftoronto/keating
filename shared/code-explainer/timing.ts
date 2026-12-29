@@ -105,6 +105,33 @@ export function timingMatches(spec: Pick<CodeExplainerSpec, "scenes">, timing: E
   });
 }
 
+/** What a voice says at one go, when nobody knows beforehand how long it will take. */
+export interface SpokenSentence {
+  /** As it is written. `speakable` turns it into what a voice says. */
+  text: string;
+  start: number;
+  end: number;
+  /** Where the film can wait for a voice that is not done yet: its caption is still there, and nothing that follows has begun. */
+  until: number;
+}
+
+/** What is left of the sentence that is being said at a moment, or the next one when nothing is. */
+export function sentenceAt(timing: ExplainerTiming, at: number): SpokenSentence | undefined {
+  for (const { text, start, duration, words: times } of timing.scenes) {
+    const from = times.findIndex((time) => time.e > at);
+    if (from < 0) continue;
+    const words = codeExplainerWords(text);
+    let to = from;
+    while (words[to + 1] && !SENTENCE_END.test(text.slice(words[to]!.start, words[to + 1]!.start))) to++;
+    const end = times[to]!.e;
+    return {
+      text: text.slice(words[from]!.start, words[to + 1]?.start).trim(), start: times[from]!.s, end,
+      until: Math.min(end + 0.2, (times[to + 1]?.s ?? start + duration) - 0.3),
+    };
+  }
+  return undefined;
+}
+
 /** The highlight settles as the words are said, so it starts moving a little earlier. */
 const ANTICIPATION = 0.25;
 /** Time to take in a scene before its first focus, and to follow one step before the next. */

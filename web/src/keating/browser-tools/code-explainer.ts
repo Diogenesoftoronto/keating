@@ -52,6 +52,7 @@ const FILM = {
 	repo: { type: "object", required: ["name"], properties: { name: { type: "string" }, url: { type: "string" }, commit: { type: "string" }, baseCommit: { type: "string" } }, description: "Where the code comes from." },
 	theme: { type: "string", enum: [...CODE_EXPLAINER_THEMES], description: "Leave out to follow the learner's light or dark theme." },
 	version: { type: "integer", description: "1. Goes with scenes." },
+	language: { type: "string", description: "Goes with scenes: the language of the narration when it is not English, such as fr." },
 	scenes: {
 		type: "array",
 		items: { type: "object" },

@@ -355,7 +355,7 @@ describe("prompt flows", () => {
     await submit(harness.ctx, "hello");
     expect(harness.composer.value).toBe("hello");
     expect(harness.entryTitles()).toEqual(["You", "Message not sent"]);
-    expect(harness.status()).toContain("Exact draft restored");
+    expect(harness.status()).toContain("Your words are back");
     await retryLastPrompt(harness.ctx);
     expect(harness.calls.client.filter(([name]) => name === "prompt")).toHaveLength(2);
   });
@@ -450,7 +450,7 @@ describe("recovery", () => {
     expect(restorePendingDraft(harness.ctx, "provider timeout")).toBe("draft");
     expect(harness.composer.value).toBe("draft");
     expect(harness.entries()[0]!.body).toContain("provider timeout");
-    expect(harness.status()).toContain("^R retries");
+    expect(harness.status()).toContain("^R sends them again");
   });
 
   function fakeEvents() {

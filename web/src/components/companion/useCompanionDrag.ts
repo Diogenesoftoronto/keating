@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState, type RefObject } from "react";
+import { playCue } from "../../keating/sound/cue";
 import type { KeatingBotState } from "../KeatingBot";
 import { keatingBotFramePosition, preloadCompanionDragSprites } from "../KeatingBot";
 import { activityTarget, activityTargetSelector, isActivityDrop, ledgeSelector, resolveDropTarget, targetLabels, type DropTarget } from "./drop-targets";
@@ -86,7 +87,6 @@ export function useCompanionDrag(
 			phase = next.phase;
 			lastFrameTime = time;
 			node.style.setProperty("--companion-held-angle", `${next.settled ? 0 : angle}deg`);
-			node.style.setProperty("--companion-held-stretch", String(next.settled ? 1 : next.stretch));
 			if (next.frame !== spriteFrame) {
 				const frame = keatingBotFramePosition(next.frame);
 				node.style.setProperty("--companion-held-x", frame.x);
@@ -100,7 +100,7 @@ export function useCompanionDrag(
 			heldFrame = lastFrameTime = angle = phase = 0;
 			spriteFrame = -1;
 			delete node.dataset.companionHeld;
-			for (const property of ["angle", "stretch", "x", "y"]) node.style.removeProperty(`--companion-held-${property}`);
+			for (const property of ["angle", "x", "y"]) node.style.removeProperty(`--companion-held-${property}`);
 		}
 		function mark(target: DropTarget | null, label = target && targetLabels[target.kind]) {
 			if (hot?.el === target?.el && hot?.kind === target?.kind && (!target || target.el.dataset.companionDrop === label)) return;
@@ -318,6 +318,7 @@ export function useCompanionDrag(
 		}
 		function settle(target: DropTarget | null, dizzy: boolean) {
 			setPose("landing");
+			playCue("companion.land");
 			function done() {
 				if (target) {
 					reset();
@@ -450,6 +451,7 @@ export function useCompanionDrag(
 					if (rubs >= 5) {
 						rubs = 0;
 						setPose("petted");
+						playCue("companion.happy");
 						window.clearTimeout(timer);
 						timer = window.setTimeout(() => setPose(null), 2000);
 					}
@@ -462,6 +464,7 @@ export function useCompanionDrag(
 				cancel();
 				callbacks.current.onGrab();
 				setPose("held");
+				playCue("companion.pickup");
 				if (motion) node.dataset.companionHeld = "true";
 				perched = null;
 				drag.moved = true;
@@ -505,6 +508,7 @@ export function useCompanionDrag(
 			if (!d.moved) return;
 			suppressClick.current = true;
 			stopHeld();
+			playCue("companion.drop");
 			distanceSinceSnack += d.distance;
 			if (distanceSinceSnack >= snackDistance) setHungry(true);
 			const target = over(e),

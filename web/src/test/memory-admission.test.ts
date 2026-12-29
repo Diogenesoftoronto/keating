@@ -1,6 +1,6 @@
 import { expect, test } from "bun:test";
 import { IDBFactory } from "fake-indexeddb";
-import { memoryAdmissionQuestions, questionDigest, thresholdKey, type JudgementCaller, type NeedleSearchResult } from "@keating/learner-contracts";
+import { admitMemoryBank, memoryAdmissionQuestions, questionDigest, reviewMemoryCandidates, thresholdKey, type JudgementCaller, type MemoryBank, type NeedleSearchResult } from "@keating/learner-contracts";
 import { createIndexedDbWebMemoryStore, createWebMemoryAdmission, createWebMemoryAccount, webMemoryCandidates, withWebMemoryBank } from "../keating/judgement/memory-admission";
 import { attachmentText } from "../keating/attachment-text";
 import { desktopNeedleSources, type NeedleSessionStore } from "../keating/needle-retrieval";
@@ -176,4 +176,54 @@ test("stable account cache permits offline reload without storing a token, and f
   await reload.refresh(); expect(calls).toBe(2);
   now = 5001; offline = false; await reload.refresh(); expect(calls).toBe(3);
   expect(reload.current()).toBe(JSON.stringify(["https://accounts.example", "public-account-id"]));
+});
+
+/** A bank of memories, one per saved chat, and a controller that opens those chats through `open`. */
+async function savedMemories(count: number, open: (id: string, chat: unknown) => Promise<unknown>) {
+  const chat = (index: number) => ({ id: `chat-${index}`, messages: [{ id: "learner", role: "user", content: `I enjoy subject number ${index}.`, timestamp: 1 }] });
+  let bank: MemoryBank = [];
+  for (let index = 0; index < count; index += 1) {
+    const { id: sessionId, messages: [{ content }] } = chat(index);
+    const decisions = await reviewMemoryCandidates([{ id: `memory-${index}`, evidence: content, message: content, sessionId, messageId: "learner", start: 0, end: content.length }], answer, calibration);
+    bank = admitMemoryBank(bank, decisions, calibration);
+  }
+  const store = createIndexedDbWebMemoryStore(new IDBFactory());
+  await store.commit("account-a", 0, bank, { needleModel: "needle-pinned", decisions: [] }, () => true);
+  const opened: string[] = [];
+  const sessions: NeedleSessionStore = { getAllMetadata: async () => [],
+    async loadSession(id) { opened.push(id); return open(id, chat(Number(id.slice("chat-".length)))); } };
+  const controller = createWebMemoryAdmission({ sessions, store, enabled: () => true, current: () => true, requestIdentity: () => "turn",
+    account: { current: () => "account-a", refresh: async () => {} }, subscribe: () => () => {},
+    runtime: async () => ({ runtime: { settings: { backend: "hosted", localModelId: "local-model", gatewayPath: "/api/judgement" },
+      policy: { calibration, tiers: [{ key: backend, call: answer }] } }, current: () => true }) });
+  return { controller, store, opened };
+}
+
+test("a large memory still reaches the tutor when saved chats take a while to open", async () => {
+  const { controller, opened } = await savedMemories(60, async (_id, chat) => { await Bun.sleep(15); return chat; });
+  const prompt = await controller.prompt();
+  expect(prompt).toContain("I enjoy subject number 0.");
+  expect(prompt.match(/"quote"/g)!.length).toBeGreaterThan(5);
+  expect(Number(prompt.match(/Omitted memories: (\d+)/)![1])).toBe(60 - prompt.match(/"quote"/g)!.length);
+  expect(opened.length).toBeLessThan(60);
+  controller.dispose();
+});
+
+test("a chat that does not open costs only its own memory", async () => {
+  const { controller } = await savedMemories(3, (id, chat) => id === "chat-0" ? new Promise(() => {}) : Promise.resolve(chat));
+  const prompt = await controller.prompt();
+  expect(prompt).not.toContain("subject number 0");
+  expect(prompt).toContain("subject number 1"); expect(prompt).toContain("subject number 2");
+  controller.dispose();
+});
+
+test("memories of deleted chats make room for new ones", async () => {
+  const fresh = "I enjoy astronomy.";
+  const { controller, store } = await savedMemories(128, async (id) => id === "chat-new" || id === "chat-5"
+    ? { id, messages: [{ id: "learner", role: "user", content: id === "chat-new" ? fresh : "I enjoy subject number 5.", timestamp: 1 }] } : null);
+  controller.reviewExtracted([{ id: "new", evidence: fresh, message: fresh, sessionId: "chat-new", messageId: "learner", start: 0, end: fresh.length }], "extractor", () => true);
+  await controller.settled();
+  const kept = (await store.read("account-a")).bank.map((row) => row.candidate.id);
+  expect(kept).toContain("new"); expect(kept).toContain("memory-5"); expect(kept).toHaveLength(128);
+  controller.dispose();
 });

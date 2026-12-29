@@ -197,10 +197,15 @@ describe("matching requests with the commit they led to", () => {
     expect(closeness("Add a new option to the list and update the tests for the page", commit("Update the page and add tests for the new option"), [])).toBeLessThan(1);
   });
 
+  test("takes one job and two jobs for the same word", () => {
+    const lost = "Retry a job three times before giving up. We lost four orders last night because the database restarted, and nobody noticed until a customer called.";
+    expect(closeness(lost, commit("Retry failed jobs\n\nOne that failed was lost without a word."), ["src/queue.ts"])).toBeGreaterThan(1);
+  });
+
   test("gives only the requests of a long session that are about this commit", async () => {
     const { read } = reader({ [ownRef(LONG)]: record(LONG, [{ facts: { checkpoint_transcript_start: 9 }, prompts: ["Translate the welcome screen into Polish and Japanese", CACHE, "Clear the settings cache when the file changes on disk", "Which train do I take to the conference on Friday morning"] }]) });
     const found = (await readCheckpoint(LONG, read))!;
-    expect(sessionsBehind(found, SPEED)).toEqual([{ id: `${LONG}-0`, commit: SHA, date: WHEN, prompts: [CACHE, "Clear the settings cache when the file changes on disk"], agent: "Claude Code", url: null }]);
+    expect(sessionsBehind(found, SPEED)).toEqual([{ id: `${LONG}-0`, commit: SHA, date: WHEN, prompts: [CACHE, "Clear the settings cache when the file changes on disk"], agent: "Claude Code", url: null, files: ["src/cache.ts"] }]);
     expect(sessionsBehind(found, commit("Bump left-pad to 1.3.0"))).toEqual([]);
   });
 
@@ -211,11 +216,11 @@ describe("matching requests with the commit they led to", () => {
     expect(await behind("Send me the table with the travel costs of the conference")).toBe(0);
   });
 
-  test("asks about one file only of the sessions that changed it", async () => {
+  test("says which files each session changed, and where it can be read", async () => {
     const { read } = reader({ [ownRef(LONG)]: record(LONG, [{ prompts: [CACHE] }, { prompts: ["Describe the settings cache in the guide"], facts: { files_touched: ["docs/guide.md"] } }, { prompts: ["Measure how long the parsed settings take to load"], facts: { files_touched: [] } }]) });
     const found = (await readCheckpoint(LONG, read))!;
     const address = (_: unknown, session: { folder: string }) => `https://example.com/${session.folder}`;
-    expect(sessionsBehind(found, SPEED, { path: "src/cache.ts", address }).map((session) => session.url)).toEqual(["https://example.com/0", "https://example.com/2"]);
+    expect(sessionsBehind(found, SPEED, address).map(({ files, url }) => [files, url])).toEqual([[["src/cache.ts"], "https://example.com/0"], [["docs/guide.md"], "https://example.com/1"], [[], "https://example.com/2"]]);
   });
 });
 

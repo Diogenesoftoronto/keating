@@ -1,4 +1,5 @@
-import type { CodebaseQuestion, QuestionBank, QuestionDifficulty, QuestionKind } from "../../../../shared/codebase/index.js";
+import { unitActivities, type CodebaseCourse, type CodebaseQuestion, type QuestionBank, type QuestionDifficulty, type QuestionKind } from "../../../../shared/codebase/index.js";
+import { reservedQuestions } from "./course-progress";
 import { dueQuestions, isDue, type CodebaseProgress } from "./progress";
 
 export const QUESTION_KIND_LABELS: Record<QuestionKind, { name: string; does: string }> = {
@@ -26,6 +27,19 @@ export const ROUND_SIZE = 6;
 /** Answers that decide how hard the next questions are. */
 const RECENT_ANSWERS = 8;
 const LEVELS: Record<QuestionDifficulty, number> = { easy: 0, medium: 1, hard: 2 };
+
+/**
+ * What practice may ask: everything but the questions a checkpoint is still
+ * keeping for itself, and those the course wrote once the learner has answered
+ * them, so that they come back too.
+ */
+export function practiceBank(bank: QuestionBank, course: CodebaseCourse | undefined, progress: CodebaseProgress | undefined): QuestionBank {
+	if (!course) return bank;
+	const reserved = reservedQuestions(course, progress?.course);
+	const held = new Set(bank.questions.map((question) => question.id));
+	const written = course.units.flatMap(unitActivities).flatMap((activity) => activity.kind === "question" && !held.has(activity.id) && progress?.questions[activity.id] ? [activity.question] : []);
+	return { ...bank, questions: [...bank.questions.filter((question) => !reserved.has(question.id)), ...written] };
+}
 
 /** How hard new questions should be: up when recent answers were right, down when they were not. */
 export function targetLevel(progress: CodebaseProgress | undefined): number {

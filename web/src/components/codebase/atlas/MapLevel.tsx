@@ -1,12 +1,14 @@
 import { Fragment, useId, useMemo, useState, type CSSProperties, type KeyboardEvent } from "react";
 import { linkKey, trackBetween, type AtlasNode, type AtlasPlate, type PlacedBox, type PlacedLine, type PlateLayout, type PlateSpace } from "../../../../../shared/codebase/index.js";
 import { KeatingGlyph } from "../../../design-system/glyphs";
+import { scaleOf } from "../../../keating/codebase/heat";
 import type { CodebaseMap, Station } from "../../../keating/codebase/map";
 import type { ModuleProgress, ModuleState } from "../../../keating/codebase/progress";
 import { CodeSpans, withoutCodeSpans } from "../../lesson/CodeSpans";
 import { plural } from "../labels";
 import { Inside } from "./Inside";
 import { pointAt, type Lit, type Pointed, type Tie } from "./lit";
+import { heatColour, type HeatNow } from "./shade";
 import { boxTowards } from "./zoom";
 
 export const STATE_NAMES: Record<ModuleState, { name: string; means: string }> = {
@@ -15,7 +17,7 @@ export const STATE_NAMES: Record<ModuleState, { name: string; means: string }> =
 	checked: { name: "Checked", means: "Every stop read, and your latest answers were right" },
 };
 
-export type MapMode = "links" | "route" | "blank";
+export type MapMode = "links" | "route" | "blank" | "heat";
 
 /** The learner's attempt at putting the names back. */
 export interface BlankTry {
@@ -50,7 +52,7 @@ function Ties({ ties }: { ties: readonly Tie[] }) {
 }
 
 /** A line is drawn against its usual direction when the box lower down depends on the one above it. */
-function Lines({ layout, plate, lit, choose }: { layout: PlateLayout; plate: AtlasPlate; lit?: Lit; choose(line: PlacedLine): void }) {
+function Lines({ layout, plate, lit, isThere, choose }: { layout: PlateLayout; plate: AtlasPlate; lit?: Lit; isThere(id: string): boolean; choose(line: PlacedLine): void }) {
 	const id = useId();
 	const look = (line: PlacedLine) => {
 		const has = (keys: ReadonlySet<string> | undefined) => [line.down, line.up].some((link) => link && keys?.has(linkKey(link)));
@@ -62,7 +64,7 @@ function Lines({ layout, plate, lit, choose }: { layout: PlateLayout; plate: Atl
 			const kind = look(line);
 			const key = linkKey({ from: line.above, to: line.below });
 			const shown = kind === "uses" || kind === "used-by" || !line.implied;
-			return <g key={key} data-look={kind} data-shown={shown || undefined}>
+			return <g key={key} data-look={kind} data-shown={shown || undefined} data-absent={!(isThere(line.above) && isThere(line.below)) || undefined}>
 				<path className="ca-line" d={line.d} markerEnd={line.down && `url(#${id}${kind})`} markerStart={line.up && `url(#${id}${kind})`} />
 				{shown && <path className="ca-hit" {...pointAt("line", key)} d={line.d} onClick={() => choose(line)} />}
 			</g>;
@@ -122,14 +124,17 @@ export interface MapLevelProps {
 	read: ReadonlySet<string>;
 	openStop(id: string): void;
 	blank?: BlankTry;
+	/** Shades each part by how much it was changed, in place of what the learner has shown about it. */
+	heat?: HeatNow;
 	/** The box to begin with, for someone who has read nothing yet. */
 	start?: string;
 }
 
 /** One level of the map: its boxes, what each holds, and how they depend on each other. */
-export function MapLevel({ map, id, space, small, unit, states, lit, pointed, open, chooseLine, mode, stations, read, openStop, blank, start }: MapLevelProps) {
+export function MapLevel({ map, id, space, small, unit, states, lit, pointed, open, chooseLine, mode, stations, read, openStop, blank, heat, start }: MapLevelProps) {
 	const layout = map.layout(id, space);
 	const plate = map.plate(id);
+	const most = useMemo(() => (heat ? scaleOf(heat.heat, plate) : 0), [heat?.heat, plate]);
 	const { nodes } = map.atlas;
 	const [held, setHeld] = useState<string>();
 	const order = useMemo(() => [...layout.boxes].sort((a, b) => a.y - b.y || a.x - b.x), [layout]);
@@ -147,30 +152,34 @@ export function MapLevel({ map, id, space, small, unit, states, lit, pointed, op
 		event.currentTarget.querySelector<HTMLElement>(`[data-part="${CSS.escape(next)}"]`)?.focus();
 	};
 
-	/** Where a box's size goes: beside its name, at the bottom, or before its purpose when it fits in neither place. */
+	const isThere = (id: string) => !heat || heat.heat.isThere(id, heat.step);
+	/** Its size, or how much it was changed. The room for that is measured by the most it ever was, so nothing moves while time does. */
+	const amount = (node: AtlasNode) => (!heat ? sizeOf(node) : isThere(node.id) ? plural(heat.heat.edits(node.id, heat.step), "edit") : "not there yet");
+	const longest = (node: AtlasNode) => (heat ? Math.max("not there yet".length, plural(heat.heat.peak(node.id), "edit").length) : sizeOf(node).length);
+	/** Where that goes: beside its name, at the bottom, or before its purpose when it fits in neither place. */
 	const shape = (box: PlacedBox) => {
 		const node = nodes.get(box.id)!;
 		const name = (node.name.length * TEXT.letter + 40 * Number(plate.doors.some((door) => door.box === box.id))) * unit;
 		const wraps = !blank && name > box.words.width;
-		const size: "name" | "bottom" | "text" = box.beside ? (box.words.height >= TALL * unit ? "bottom" : "text") : name + (sizeOf(node).length * TEXT.small + 8) * unit <= box.words.width ? "name" : "text";
+		const size: "name" | "bottom" | "text" = box.beside ? (box.words.height >= TALL * unit ? "bottom" : "text") : name + (longest(node) * TEXT.small + 8) * unit <= box.words.width ? "name" : "text";
 		const lines = Math.floor((box.words.height - (22 + (wraps ? TEXT.name : 0) + (size === "bottom" ? 24 : 0)) * unit) / (TEXT.line * unit));
 		return { wraps, size, lines: Math.max(1, lines) };
 	};
 	const look = (box: PlacedBox) => {
 		const { wraps, lines } = shape(box);
 		return {
-			className: "ca-box", "data-part": box.id, ...pointAt("box", box.id), "data-kind": nodes.get(box.id)!.kind, "data-state": states.get(box.id)!.state, "data-wraps": wraps || undefined,
+			className: "ca-box", "data-part": box.id, ...pointAt("box", box.id), "data-kind": nodes.get(box.id)!.kind, "data-state": heat ? undefined : states.get(box.id)!.state, "data-absent": !isThere(box.id) || undefined, "data-wraps": wraps || undefined,
 			"data-lit": lit?.boxes.has(box.id) || undefined, "data-pointed": pointed?.kind === "box" && pointed.id === box.id ? "" : undefined,
-			style: { left: box.x, top: box.y, width: box.width, height: box.height, "--ca-words": `${box.words.width}px`, "--ca-lines": lines } as CSSProperties,
+			style: { left: box.x, top: box.y, width: box.width, height: box.height, background: heat && heatColour(heat.heat.edits(box.id, heat.step), most), "--ca-words": `${box.words.width}px`, "--ca-lines": lines } as CSSProperties,
 		};
 	};
 	const ties = (id: string) => { const found = lit?.ties.get(id); return found && <Ties ties={found} />; };
 	const inside = (box: PlacedBox) => <span className="ca-frame" style={{ left: box.inner.x - box.x, top: box.inner.y - box.y, width: box.inner.width, height: box.inner.height }}>
-		<Inside map={map} id={box.id} space={small} frame={box.inner} states={states} names={!blank || blank.graded} unit={unit} />
+		<Inside map={map} id={box.id} space={small} frame={box.inner} states={states} names={!blank || blank.graded} unit={unit} heat={heat} most={most} />
 	</span>;
 
 	return <div className="ca-level" style={{ width: layout.width, height: layout.height }} data-pointing={lit ? "" : undefined} data-mode={mode}>
-		<Lines layout={layout} plate={plate} lit={lit} choose={chooseLine} />
+		<Lines layout={layout} plate={plate} lit={lit} isThere={isThere} choose={chooseLine} />
 		<div role="group" aria-label={blank ? "Parts without their names" : "Parts on this level"} onKeyDown={blank ? undefined : onKeyDown}>
 			{order.map((box, position) => {
 				const node = nodes.get(box.id)!;
@@ -192,11 +201,11 @@ export function MapLevel({ map, id, space, small, unit, states, lit, pointed, op
 				}
 				const door = plate.doors.find((entry) => entry.box === box.id);
 				const { size: place } = shape(box);
-				const size = <em>{sizeOf(node)}{record.due > 0 && <b>{record.due} due</b>}</em>;
+				const size = <em>{amount(node)}{!heat && record.due > 0 && <b>{record.due} due</b>}</em>;
 				return <button type="button" key={box.id} {...look(box)} title={node.path || undefined} tabIndex={box.id === first ? 0 : -1}
-					aria-label={`${node.name}. ${withoutCodeSpans(node.purpose)} ${sizeOf(node)}. ${STATE_NAMES[record.state].name}.${door ? ` ${withoutCodeSpans(door.entry.reason)}.` : ""}${said(box.id, "uses")}${said(box.id, "is used by")}`}
+					aria-label={`${node.name}. ${withoutCodeSpans(node.purpose)} ${sizeOf(node)}. ${heat ? `${amount(node)} in ${heat.when}` : STATE_NAMES[record.state].name}.${door ? ` ${withoutCodeSpans(door.entry.reason)}.` : ""}${said(box.id, "uses")}${said(box.id, "is used by")}`}
 					onFocus={() => setHeld(box.id)} onClick={() => open(box.id)}>
-					<span className="ca-words"><span className="ca-name">{door && <i title={door.entry.reason}><KeatingGlyph name="play" size={11} /></i>}<BoxName name={node.name} />{record.state === "checked" && <KeatingGlyph name="check" size={13} />}{place === "name" && size}</span>
+					<span className="ca-words"><span className="ca-name">{door && <i title={door.entry.reason}><KeatingGlyph name="play" size={11} /></i>}<BoxName name={node.name} />{!heat && record.state === "checked" && <KeatingGlyph name="check" size={13} />}{place === "name" && size}</span>
 					{ties(box.id) ?? <small className="ca-says">{place === "text" && <>{size}{node.purpose && " · "}</>}<CodeSpans text={node.purpose} /></small>}{place === "bottom" && size}</span>
 					{inside(box)}
 				</button>;

@@ -7,7 +7,7 @@
  * only when the API cannot answer.
  */
 import { readArchive } from "./archive.js";
-import { changedFiles, newFile, readUnifiedDiff } from "./diff.js";
+import { changeCommits, changedFiles, MAX_CHANGE_COMMITS, newFile, readUnifiedDiff, type SentCommit } from "./forge-diff.js";
 import { ask, isObject, isoTime, once, readBytes, textOf, type FetchLike, type FetchResponse, type Json } from "./http.js";
 import { isCommitName, isDid, isGitHubRepoName, isGitRefName, isPublicHost, isTangledHandle, tangledUrl } from "./ref.js";
 import { atMost, commitId, createArchiveSource, FILES_AT_ONCE, inTurn, isMissing, type Server } from "./servers.js";
@@ -73,15 +73,16 @@ interface Found {
 const invalid = (what: string, { who, host }: Server) => new RepoSourceError({ code: "invalid_response", host }, `${who} sent ${what} in a form this version does not understand.`);
 
 /** A commit from either server. The API writes its id as `oid` and names its parents; a knot writes `hash` and does not. */
-function parseCommit(value: unknown, server: Server): RepoCommit & { body: string | null; parents: string[] } {
+function parseCommit(value: unknown, server: Server): RepoCommit & { body: string | null; sent: SentCommit } {
   const sha = isObject(value) ? commitId(value.oid ?? value.hash) : null;
   if (!isObject(value) || !sha) throw invalid("a commit", server);
-  const [subject = "", ...rest] = (typeof value.message === "string" ? value.message : "").split("\n");
-  const when = (person: unknown) => isObject(person) ? isoTime(person.when) : null;
+  const message = typeof value.message === "string" ? value.message : "";
+  const [subject = "", ...rest] = message.split("\n");
+  const person = (sent: unknown) => isObject(sent) ? { name: sent.name, email: sent.email, date: sent.when } : {} as Json;
+  const [author, committer] = [person(value.author), person(value.committer)];
   return {
-    sha, subject: subject.trim(), body: textOf(rest.join("\n")), author: isObject(value.author) ? textOf(value.author.name) : null,
-    date: when(value.committer) ?? when(value.author),
-    parents: (Array.isArray(value.parents) ? value.parents : []).flatMap((parent) => commitId(parent) ?? []),
+    sha, subject: subject.trim(), body: textOf(rest.join("\n")), author: textOf(author.name), date: isoTime(committer.date) ?? isoTime(author.date),
+    sent: { sha, message, author, committer, parents: (Array.isArray(value.parents) ? value.parents : []).flatMap((parent) => commitId(parent) ?? []) },
   };
 }
 
@@ -128,6 +129,10 @@ export function createTangledSource(target: TangledTarget, options: TangledSourc
     return value;
   };
 
+  /** What a page can do without: null when it cannot be read. */
+  const spare = <T>(work: Promise<T>, signal?: AbortSignal): Promise<T | null> =>
+    work.catch((error: unknown) => { signal?.throwIfAborted(); if (error instanceof RepoSourceError) return null; throw error; });
+
   const account = async (identifier: string, signal?: AbortSignal): Promise<{ did: string; handle: string | null; pds: string | null }> => {
     const { did, handle, pds } = await json(API, "blue.microcosm.identity.resolveMiniDoc", { identifier }, "repository", `Nobody on Tangled is called ${identifier}.`, signal);
     if (typeof did !== "string" || !isDid(did)) throw invalid("an account", API);
@@ -159,7 +164,7 @@ export function createTangledSource(target: TangledTarget, options: TangledSourc
     const { name, owner: holds } = isObject(declaration) ? declaration : {} as Json;
     if (!id || !isDid(id) || typeof holds !== "string" || !isDid(holds) || typeof name !== "string" || !isGitHubRepoName(name)) throw invalid("the repository", API);
     // A repository can have moved to another account since the link was made. Without a working handle the DID still says whose it is.
-    const known = holds === holder?.did && owner !== null && !isDid(owner) ? owner.toLowerCase() : (await account(holds, signal).catch((error: unknown) => { signal?.throwIfAborted(); if (!(error instanceof RepoSourceError)) throw error; }))?.handle;
+    const known = holds === holder?.did && owner !== null && !isDid(owner) ? owner.toLowerCase() : (await spare(account(holds, signal), signal))?.handle;
     return {
       id, owner: known ?? holds, name, knot: typeof knot === "string" && isPublicHost(knot) ? knot.toLowerCase() : null,
       defaultBranch: textOf(defaultBranch), description: textOf(description), homepage: textOf(website),
@@ -209,12 +214,14 @@ export function createTangledSource(target: TangledTarget, options: TangledSourc
     return changedFiles(readUnifiedDiff(new TextDecoder().decode(await readBytes(response, { ...API, signal }))), wantedSubpath);
   };
 
+  const commitsOf = (id: string, sent: readonly SentCommit[]) => changeCommits(sent, (commit) => tangledUrl(id, { commit }));
+
   const readCommit = async (id: string, commit: string, signal?: AbortSignal): Promise<RepoChange> => {
     const [read] = await commitsAt(api, commit, 1, "", signal);
-    const { sha, subject, body, author, date, parents } = read!;
-    const [from = null] = parents;
+    const { sha, subject, body, author, date, sent } = read!;
+    const [from = null] = sent.parents;
     const files = from ? await patchOf(id, from, sha, signal) : await firstCommit(sha, signal);
-    return { kind: "commit", number: null, title: subject, body, author, date, url: tangledUrl(id, { commit: sha }), state: null, from, to: sha, ...files };
+    return { kind: "commit", number: null, title: subject, body, author, date, url: tangledUrl(id, { commit: sha }), state: null, from, to: sha, ...files, ...commitsOf(id, [sent]) };
   };
 
   /** The commit that began the repository has nothing before it, so everything in it is new. */
@@ -236,23 +243,24 @@ export function createTangledSource(target: TangledTarget, options: TangledSourc
     const to = isObject(latest.head) ? commitId(latest.head.oid) : null;
     const state = typeof ticket.state === "string" && Object.hasOwn(STATES, ticket.state) ? STATES[ticket.state]! : null;
     if (!base || !to || !state) throw invalid("a pull request", API);
-    const [from, files, mergedAt] = await Promise.all([
+    const [from, files, mergedAt, commits] = await Promise.all([
       // What the pull request adds since it left its target, not what the target gained since.
       json(API, "org.tangled.temp.git.getMergeBase", { repos: id, base, head: to }, "ref", said, signal).then(({ commit }) => commitId(commit) ?? base, (error: unknown) => { if (!isMissing(error, "ref")) throw error; return base; }),
       patchOf(id, base, to, signal),
       state === "merged" ? mergeTime(uri, signal) : null,
+      spare(commitsAt(api, `${base}..${to}`, MAX_CHANGE_COMMITS, "", signal), signal),
     ]);
     const { author, title, body, createdAt } = ticket;
     return {
       kind: "pull", number: key, title: (isObject(title) ? textOf(title.text) : null) ?? `Pull request ${key}`, body: isObject(body) ? textOf(body.text) : null,
       author: isObject(author) ? textOf(author.handle) ?? textOf(author.did) : null, date: mergedAt ?? isoTime(createdAt), url: tangledUrl(id, { pull: key }), state,
-      from, to, ...files, ...(typeof total === "number" && total > 1 ? { revision: { number: total, of: total, author: null } } : {}),
+      from, to, ...files, ...commitsOf(id, (commits ?? []).map(({ sent }) => sent)), ...(typeof total === "number" && total > 1 ? { revision: { number: total, of: total, author: null } } : {}),
     };
   };
 
-  /** When a pull request was merged, from its log. The review only loses a date without it. */
+  /** When a pull request was merged, from its log. */
   const mergeTime = async (ticket: string, signal?: AbortSignal): Promise<string | null> => {
-    const { events } = await json(API, "org.tangled.temp.track.listTicketEvents", { ticket, limit: 1000 }, "ref", "", signal).catch((error: unknown) => { signal?.throwIfAborted(); if (error instanceof RepoSourceError) return {} as Json; throw error; });
+    const { events } = await spare(json(API, "org.tangled.temp.track.listTicketEvents", { ticket, limit: 1000 }, "ref", "", signal), signal) ?? {};
     const merges = (Array.isArray(events) ? events : []).filter((event) => isObject(event) && event.state === "completed") as Json[];
     return isoTime(merges.at(-1)?.createdAt);
   };
@@ -265,6 +273,7 @@ export function createTangledSource(target: TangledTarget, options: TangledSourc
 
   return createArchiveSource({
     sha: commitId(wantedRef),
+    subpath: wantedSubpath,
     async describe(signal) {
       const [{ id, owner: account, name, defaultBranch, description, homepage }, pinned] = await Promise.all([found(signal), pin(signal)]).catch(async (error: unknown) => {
         // Both fail when the repository is missing; that is the more useful thing to say.
@@ -279,7 +288,7 @@ export function createTangledSource(target: TangledTarget, options: TangledSourc
       return readBytes(await get(server, server.methods.file, { repo: id, ref: sha, path }, "path", `${label} has no file ${path} at this commit.`, signal), { ...server, signal });
     }, signal)),
     async listCommits(sha, subpath, limit, signal) {
-      return (await turn((holder) => commitsAt(holder, sha, limit, subpath, signal), signal)).map(({ body, parents, ...commit }) => commit);
+      return (await turn((holder) => commitsAt(holder, sha, limit, subpath, signal), signal)).map(({ body, sent, ...commit }) => commit);
     },
     async readChange(change, signal) {
       if ("commit" in change ? !isCommitName(change.commit) : !/^[A-Za-z0-9._~-]{1,64}$/.test(String(change.pull))) {

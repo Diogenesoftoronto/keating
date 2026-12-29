@@ -4,6 +4,7 @@ import { KeatingGlyph } from "../../design-system/glyphs";
 import { useKeatingAgent } from "../../hooks/useKeatingAgent";
 import type { AgentDocument } from "../../hooks/agent/system-prompt";
 import { repositoryKey } from "../../keating/codebase/address";
+import { historyOf } from "../../keating/codebase/history";
 import type { CodeLocation } from "../../keating/codebase/navigate";
 import { composeRound } from "../../keating/codebase/practice";
 import { linkCodeReferences, locationFromHref, locationLabel } from "../../keating/codebase/references";
@@ -86,7 +87,7 @@ function Tutor({ access, conversation }: { access: string; conversation: Convers
 	const latest = useRef({ desk, conversation });
 	latest.current = { desk, conversation };
 	const host = useMemo((): TutorHost => ({
-		navigator: desk.navigator, tour: desk.tour, questions: desk.questions, texts: desk.texts, change,
+		navigator: desk.navigator, tour: desk.tour, questions: desk.questions, texts: desk.texts, change, history: historyOf(desk.repo),
 		progress: () => latest.current.desk.progress,
 		sight: () => ({ view: latest.current.conversation.view, ...latest.current.conversation.sight, picked: latest.current.conversation.looking }),
 		show: (location) => latest.current.desk.open(location),
@@ -96,7 +97,7 @@ function Tutor({ access, conversation }: { access: string; conversation: Convers
 			if (round.length) practise({ ...about, only: round.map((question) => question.id) });
 			return round.map((question) => question.question.prompt);
 		},
-	}), [desk.navigator, desk.tour, desk.questions, desk.texts, change]);
+	}), [desk.repo, desk.navigator, desk.tour, desk.questions, desk.texts, change]);
 	const { repo } = desk;
 	const about = `codebase:${repositoryKey(repo)}${change ? `#${change.change.number ?? change.change.to}` : ""}`;
 	const document = useMemo((): AgentDocument => ({
@@ -140,7 +141,7 @@ export default function CodeTutor(conversation: Conversation) {
 	const [access, grant] = useTutorAccess();
 	if (access === undefined) return <Loading label="Opening the conversation" />;
 	if (!access) return <TutorAccessPrompt title="Read freely. Sign in to talk it through." grant={grant}>
-		The tour, the map, the files and practice are open to everyone. Asking your own questions needs an account or your own model key.
+		The course, the map, the files and practice are open to everyone. Asking your own questions needs an account or your own model key.
 	</TutorAccessPrompt>;
 	return <Tutor key={`${access}:${repo.sha}`} access={access} conversation={conversation} />;
 }

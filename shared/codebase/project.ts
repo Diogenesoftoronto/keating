@@ -1,10 +1,10 @@
 /** An index together with the text of its files: what a range of lines holds, what a name stands for, and what a function calls. */
 import { analyseText, type Analysis } from "./analyse/index.js";
 import { commentLines, firstSentence, plainWords } from "./analyse/source-text.js";
-import { baseName, isExamplePath } from "./classify.js";
+import { baseName, directoryOf, isExamplePath } from "./classify.js";
 import { normaliseNewlines, shortHash } from "./hash.js";
 import { lineAt, splitLines } from "./lex.js";
-import { qualifiersOf } from "./link.js";
+import { MAX_NAMES, qualifiersOf } from "./link.js";
 import type { Citation, CodebaseIndex, FileTexts, IndexedFile, IndexedSymbol, SymbolKind } from "./types.js";
 import { MAX_EXCERPT_LINES } from "./validate.js";
 
@@ -20,7 +20,7 @@ export interface Reference {
   line: number;
   /** Offset of the name in the file. */
   at: number;
-  how: "calls" | "creates" | "uses";
+  how: "calls" | "creates" | "renders" | "uses";
   /** False when the target was chosen among several declarations of that name, or the type of an object was guessed. */
   certain: boolean;
 }
@@ -32,8 +32,16 @@ export const isType = ({ kind }: IndexedSymbol): boolean => TYPES.has(kind);
 export const spanOf = ({ line, endLine }: { line: number; endLine: number }): number => endLine - line + 1;
 export const sameSymbol = (a: Declared, b: Declared): boolean => a.file === b.file && a.symbol.line === b.symbol.line && a.symbol.name === b.symbol.name;
 
+export const article = (name: string): string => /^[AEIOU]/i.test(name) ? "an" : "a";
+/** "calls `find`", "creates a `Note`": what a reference does, with the name as a reader should see it. */
+export const doing = ({ how, to }: Pick<Reference, "how" | "to">, name: string): string => `${how === "creates" ? `creates ${article(to.symbol.name)}` : how} ${name}`;
+/** The same about something just named: "calls it". */
+export const doingIt = ({ how }: Pick<Reference, "how">): string => how === "creates" ? "creates one" : `${how} it`;
+
 /** Languages in which a method may call another of its class without saying `this`. */
 const IMPLICIT_SELF = new Set(["java", "kotlin", "csharp", "cpp", "swift", "ruby", "groovy", "scala"]);
+/** Languages in which the methods of a type need not stand in the file that declares it. */
+const APART = new Set(["cpp", "go", "rust", "csharp", "swift"]);
 const SELF = /^(?:this|self|Self|cls|static)$/;
 const WORD = /[A-Za-z_$][\w$]*[!?]?/g;
 /** The longest documentation shown above a declaration; more would push the code out of sight. */
@@ -44,6 +52,12 @@ interface Imported {
   certain: boolean;
 }
 
+/** What the index builder found out about its texts, so that nothing made from them has to read them again. */
+const ANALYSED = new WeakMap<FileTexts, ReadonlyMap<string, { text: string; analysis: Analysis }>>();
+export function keepAnalyses(texts: FileTexts, analyses: ReadonlyMap<string, Analysis>): void {
+  ANALYSED.set(texts, new Map([...analyses].flatMap(([path, analysis]) => { const text = texts.get(path); return text === undefined ? [] : [[path, { text, analysis }] as const]; })));
+}
+
 export class Project {
   private readonly positions: ReadonlyMap<string, number>;
   private readonly analyses = new Map<number, Analysis | null>();
@@ -51,20 +65,28 @@ export class Project {
   private readonly whole = new Map<number, string>();
   private readonly tops = new Map<number, Map<string, { symbol: IndexedSymbol; count: number }>>();
   private readonly importedBy = new Map<number, Map<string, Imported>>();
+  private readonly members = new Map<number, Map<string, IndexedSymbol[]>>();
+  private readonly counts = new Map<number, Map<string, number>>();
+  private readonly fields = new Map<string, Imported | undefined>();
+  private readonly own: readonly boolean[];
+  private readonly hashes = new Map<string, string>();
   private readonly found = new Map<string, readonly Reference[]>();
+  private readonly apart = new Map<string, Map<string, Declared[]>>();
+  private readonly vocabulary = new Map<number, readonly string[]>();
   /** Every method name in the project; undefined when the index had to leave some out. */
   private readonly methodNames: ReadonlySet<string> | undefined;
   private incoming: ReadonlyArray<ReadonlyArray<{ from: number; line: number; names: readonly string[]; loose: boolean }>> | undefined;
 
   constructor(readonly index: CodebaseIndex, readonly texts: FileTexts) {
     this.positions = new Map(index.files.map(({ path }, at) => [path, at]));
+    this.own = index.files.map(({ category, path }) => category === "source" && !isExamplePath(path));
     this.methodNames = index.files.some(({ symbolsOmitted }) => symbolsOmitted) ? undefined : new Set(index.files.flatMap(({ symbols }) => symbols.filter((symbol) => symbol.parent !== undefined && isCallable(symbol)).map(({ name }) => name)));
   }
 
   at(path: string): number | undefined { return this.positions.get(path); }
   file(file: number): IndexedFile { return this.index.files[file]!; }
   /** Whether a file is the project's own source, rather than a test, an example or a setting. */
-  isMain(file: number): boolean { const { category, path } = this.file(file); return category === "source" && !isExamplePath(path); }
+  isMain(file: number): boolean { return this.own[file]!; }
 
   /** What the analyser says about a file, or null when its text is missing or is not the indexed version. */
   analysis(file: number): Analysis | null {
@@ -73,7 +95,8 @@ export class Project {
     const { path, hash } = this.file(file);
     const raw = this.texts.get(path);
     const text = raw === undefined ? undefined : normaliseNewlines(raw);
-    const analysis = text !== undefined && shortHash(text) === hash ? analyseText(path, text) : null;
+    const made = ANALYSED.get(this.texts)?.get(path);
+    const analysis = text === undefined ? null : made?.text === text ? made.analysis : shortHash(text) === hash ? analyseText(path, text) : null;
     this.analyses.set(file, analysis);
     this.split.set(file, analysis ? splitLines(text!) : []);
     return analysis;
@@ -99,14 +122,19 @@ export class Project {
 
   /** How many other files take a symbol by name. */
   uses(file: number, symbol: IndexedSymbol): number {
-    return this.file(file).symbols.find(({ name, line }) => line === symbol.line && name === symbol.name)?.uses ?? 0;
+    let counts = this.counts.get(file);
+    if (!counts) { counts = new Map(this.file(file).symbols.flatMap(({ name, line, uses }) => uses ? [[`${line} ${name}`, uses] as const] : [])); this.counts.set(file, counts); }
+    return counts.get(`${symbol.line} ${symbol.name}`) ?? 0;
   }
 
   cite(file: number, startLine: number, endLine: number): Citation {
     const lines = this.lines(file);
     const { path } = this.file(file);
     if (startLine < 1 || startLine > endLine || endLine > lines.length) throw new RangeError(`${path} has no lines ${startLine}-${endLine}.`);
-    return { path, startLine, endLine, sha: this.index.repo.sha, excerptHash: shortHash(lines.slice(startLine - 1, endLine).join("\n")) };
+    const key = `${file} ${startLine} ${endLine}`;
+    const excerptHash = this.hashes.get(key) ?? shortHash(lines.slice(startLine - 1, endLine).join("\n"));
+    this.hashes.set(key, excerptHash);
+    return { path, startLine, endLine, sha: this.index.repo.sha, excerptHash };
   }
   /** The cited lines, cut to the most a document may carry. */
   excerpt(file: number, startLine: number, endLine: number): string { return this.lines(file).slice(startLine - 1, Math.min(endLine, startLine - 1 + MAX_EXCERPT_LINES)).join("\n"); }
@@ -156,7 +184,37 @@ export class Project {
   }
 
   topLevel(file: number, name: string): IndexedSymbol | undefined { return this.top(file).get(name)?.symbol; }
-  methods(file: number, parent: string, name: string): IndexedSymbol[] { return this.symbols(file).filter((symbol) => symbol.parent === parent && symbol.name === name && isCallable(symbol)); }
+  methods(file: number, parent: string, name: string): readonly IndexedSymbol[] {
+    let members = this.members.get(file);
+    if (!members) {
+      members = new Map();
+      for (const symbol of this.symbols(file)) if (symbol.parent !== undefined && isCallable(symbol)) { const key = `${symbol.parent} ${symbol.name}`; const same = members.get(key); if (same) same.push(symbol); else members.set(key, [symbol]); }
+      this.members.set(file, members);
+    }
+    return members.get(`${parent} ${name}`) ?? [];
+  }
+
+  /** A method written in another file than its type, as C++ has it below a header, and Go, Rust, Swift and C# allow it. */
+  private written(file: number, parent: string, name: string): Imported | undefined {
+    // A header is C by its name, whatever it is a header of.
+    const kin = (at: number) => { const { language } = this.file(at); return language === "c" ? "cpp" : language ?? ""; };
+    const language = kin(file);
+    if (!APART.has(language)) return undefined;
+    let known = this.apart.get(language);
+    if (!known) {
+      known = new Map();
+      for (let at = 0; at < this.index.files.length; at += 1) if (kin(at) === language && this.isMain(at)) for (const symbol of this.symbols(at)) if (symbol.parent !== undefined && isCallable(symbol)) {
+        const key = `${symbol.parent} ${symbol.name}`;
+        const same = known.get(key);
+        if (same) same.push({ file: at, symbol }); else known.set(key, [{ file: at, symbol }]);
+      }
+      this.apart.set(language, known);
+    }
+    const all = known.get(`${parent} ${name}`) ?? [];
+    // Two types of one name are told apart by where they live.
+    const near = all.length > 1 ? all.filter((one) => directoryOf(this.file(one.file).path) === directoryOf(this.file(file).path)) : all;
+    return near.length === 1 ? { target: near[0]!, certain: true } : undefined;
+  }
 
   /** The innermost declaration around a line. */
   enclosing(file: number, line: number): IndexedSymbol | undefined {
@@ -198,7 +256,10 @@ export class Project {
     for (const edge of this.file(file).imports) {
       const written = facts.filter(({ line }) => line === edge.line);
       const renamed = new Map(facts.flatMap((fact) => fact.names.filter(({ name, local }) => name !== local && name !== "*" && local !== "*").map(({ name, local }) => [name, local] as const)));
-      const all = new Set([...(edge.names ?? []), ...written.flatMap((fact) => fact.names.map(({ name }) => name).filter((name) => name !== "*" && name !== "default"))]);
+      const said = written.flatMap((fact) => fact.names.map(({ name }) => name).filter((name) => name !== "*" && name !== "default"));
+      // The index keeps only so many names of an edge. Where no statement lists them, the code itself says which others it uses.
+      const more = edge.names?.length === MAX_NAMES && !said.length ? this.words(file).filter((name) => this.top(edge.to).has(name)) : [];
+      const all = new Set([...(edge.names ?? []), ...said, ...more]);
       // `use crate::server;` and `from . import utils` bring in a file under its own name.
       const { path } = this.file(edge.to);
       const isModule = (local: string) => language === "go" || ((language === "rust" || language === "python") && (local === stemOf(path) || path.includes(`/${local}/`)));
@@ -213,6 +274,13 @@ export class Project {
     }
     this.importedBy.set(file, names);
     return names;
+  }
+
+  /** The names in a file's code, each once. */
+  private words(file: number): readonly string[] {
+    const known = this.vocabulary.get(file) ?? [...new Set((this.analysis(file)?.masked ?? "").match(WORD))];
+    this.vocabulary.set(file, known);
+    return known;
   }
 
   /** Who uses a file, with the line and names of each. */
@@ -248,8 +316,11 @@ export class Project {
     const typeOf = (variable: string, isField: boolean) => { const key = `${isField} ${variable}`; if (!types.has(key)) types.set(key, this.typeOf(file, variable, body, isField)); return types.get(key); };
     // `use Command::*` makes every case of an enum a name of its own, whatever else is called that.
     const isCrowded = language === "rust" && /\buse\s+[\w:]+::\*\s*;/.test(body);
-    const locals = new Map<string, boolean>();
-    const isLocal = (name: string) => { const answer = locals.get(name) ?? isDeclaredWithin(body, name); locals.set(name, answer); return answer; };
+    const isLocal = localsOf(body, isCallable(symbol) || isType(symbol));
+    // `func (mx *Mux) handle(…)`: what other languages call `this` has a name of its own in Go.
+    const receiver = language === "go" ? /^func\s*\(\s*(\w+)\s/.exec(body)?.[1] : undefined;
+    const isSelf = (name: string | undefined) => name !== undefined && (SELF.test(name) || name === receiver);
+    const isScript = language === "typescript" || language === "javascript";
     // Where a type declares its members it names them, and its head names the types it builds on.
     const members = isType(symbol) ? new Set(this.symbols(file).filter(({ line, endLine }) => line >= symbol.line && endLine <= symbol.endLine).map(({ line, name }) => `${line} ${name}`)) : undefined;
     const brace = body.indexOf("{");
@@ -265,10 +336,15 @@ export class Project {
       const isCall = isBare || /^[\w$!?]*\s*(?:(?:::)?<[^<>()]*(?:<[^<>()]*>)?[^<>()]*>)?\s*\(/.test(body.slice(offset, offset + 160)) || /\bnew\s+$/.test(before);
       // `Reply{…}` and `Reply { … }` build a value in Go, Rust and C++; after `)` it is what a function returns.
       const isBuilt = offset < headEnd ? false : language === "ruby" ? /^[\w:]+\.new\b/.test(body.slice(offset, offset + 80)) : (language === "go" ? /\bnew\(\s*$/.test(before) : isCall) || (/^[\w$]+\s*\{/.test(body.slice(offset, offset + 80)) && /(?:[=(,&]|(?<!\)\s*):|\breturn)\s*&?\s*$/.test(before));
-      references.push({ to: target, line, at: from + offset, how: isType(target.symbol) ? isBuilt ? "creates" : "uses" : isCall && isCallable(target.symbol) ? "calls" : "uses", certain });
+      // `<Panel …>` draws a component; `Map<Panel>` names a type.
+      const isDrawn = isScript && /(?:^|[^\w$)\]])<$/.test(before) && (!isType(target.symbol) || target.symbol.kind === "class");
+      references.push({ to: target, line, at: from + offset, how: isDrawn ? "renders" : isType(target.symbol) ? isBuilt ? "creates" : "uses" : isCall && isCallable(target.symbol) ? "calls" : "uses", certain });
     };
     const own = (name: string) => { const found = this.top(file).get(name); return found ? { target: { file, symbol: found.symbol }, certain: found.count === 1 } : undefined; };
-    const method = (at: number, parent: string, name: string) => { const [first, ...others] = this.methods(at, parent, name); return first ? { target: { file: at, symbol: first }, certain: !others.length } : undefined; };
+    const method = (at: number, parent: string, name: string) => {
+      const [first, ...others] = this.methods(at, parent, name);
+      return first ? { target: { file: at, symbol: first }, certain: !others.length } : this.written(at, parent, name);
+    };
 
     // `app.use = function use(` names itself first; what a function refers to starts after its own name.
     const named = body.slice(0, (body.indexOf("\n") + 1 || body.length) - 1).lastIndexOf(symbol.name);
@@ -285,7 +361,14 @@ export class Project {
       // `name =` gives a local or an argument its value; `name:` in an object or call names a field.
       if (/^=(?![=>~])/.test(after) || (/^:(?!:)/.test(after) && /[{,(]\s*$/.test(body.slice(Math.max(0, offset - 40), offset)))) continue;
       const chain = receiversBefore(body, offset);
-      if (!chain) continue;
+      if (!chain) {
+        // `new Reader(file).lines()`, `Reader(file).lines()`, `Reader::new(file).lines()`
+        const made = /^\(/.test(after) ? madeBefore(body, offset) : undefined;
+        const holder = made === undefined || isLocal(made) ? undefined : this.typeNamed(file, made);
+        const found = holder && method(holder.target.file, holder.target.symbol.name, name);
+        if (found) add(found.target, offset, found.certain && holder.certain);
+        continue;
+      }
       const [near, further] = chain;
       let hit: { target: Declared; certain: boolean } | undefined;
       if (near === undefined) {
@@ -293,7 +376,7 @@ export class Project {
         hit = (self !== undefined && isBare && IMPLICIT_SELF.has(language ?? "") ? method(file, self, name) : undefined) ?? own(name) ?? imported.get(name);
         if (hit && (isLocal(name) || (isCrowded && /^[A-Z]/.test(name)))) continue;
       } else if (SELF.test(near) && chain.length === 1) hit = self === undefined ? undefined : method(file, self, name);
-      else if (chain.length === 1 || (SELF.test(further ?? "") && chain.length === 2)) {
+      else if (chain.length === 1 || (isSelf(further) && chain.length === 2)) {
         hit = chain.length === 1 ? imported.get(`${near}.${name}`) : undefined;
         if (!hit && /^(?:\(|<|::<)/.test(after) && this.methodNames?.has(name) !== false) {
           const type = chain.length === 1 && !isLocal(near) ? own(near) ?? imported.get(near) : undefined;
@@ -308,11 +391,20 @@ export class Project {
 
   /** The type of a variable, parameter or field, where the code says so. */
   private typeOf(file: number, variable: string, body: string, isField: boolean): Imported | undefined {
-    const text = isField ? this.analysis(file)!.masked : body;
+    if (!isField) return this.readType(file, variable, body);
+    const key = `${file} ${variable}`;
+    if (!this.fields.has(key)) this.fields.set(key, this.readType(file, variable, this.analysis(file)!.masked));
+    return this.fields.get(key);
+  }
+
+  private readType(file: number, variable: string, whole: string): Imported | undefined {
+    const text = linesWith(whole, variable, 1);
     const word = variable.replace(/\$/g, "\\$");
+    // In Go a small first letter only says that a type is private to its package.
+    const type = this.file(file).language === "go" ? "[A-Za-z]\\w*" : "[A-Z]\\w*";
     const patterns = [
-      `(?<![\\w$.])${word}\\s*[?!]?\\s*:\\s*(?:&(?:'\\w+\\s+)?(?:mut\\s+)?|\\*|\\w+\\.)?([A-Z]\\w*)`, `(?<![\\w$])${word}\\s*(?::[^=\\n]*)?(?::=|=)\\s*(?:await\\s+)?(?:new\\s+|&)?([A-Z]\\w*)\\s*(?:<[^()\\n]*>)?[({]`,
-      `(?<![\\w$.])([A-Z]\\w*)(?:<[^;()\\n]*>)?\\s*[*&]?\\s+[*&]?${word}\\s*[;=,)({]`, `(?<![\\w$.])${word}\\s+\\*?(?:\\w+\\.)?([A-Z]\\w*)\\s*[,)\\n]`,
+      `(?<![\\w$.])${word}\\s*[?!]?\\s*:\\s*(?:&(?:'\\w+\\s+)?(?:mut\\s+)?|\\*|\\w+\\.)?([A-Z]\\w*)`, `(?<![\\w$])${word}\\s*(?::[^=\\n]*)?(?::=|=)\\s*(?:await\\s+)?(?:new\\s+|&)?(${type})\\s*(?:<[^()\\n]*>)?[({]`,
+      `(?<![\\w$.])([A-Z]\\w*)(?:<[^;()\\n]*>)?\\s*[*&]?\\s+[*&]?${word}\\s*[;=,)({]`, `(?<![\\w$.])${word}\\s+\\*?(?:\\w+\\.)?(${type})\\s*[,)\\n]`,
     ];
     const names = new Set(patterns.flatMap((pattern) => [...text.matchAll(new RegExp(pattern, "g"))].map((match) => match[1]!)));
     const types = [...names].flatMap((name) => this.typeNamed(file, name) ?? []);
@@ -358,39 +450,96 @@ export function projectOf(index: CodebaseIndex, texts: FileTexts): Project {
   return project;
 }
 
+const isSpace = (code: number) => code === 32 || (code >= 9 && code <= 13);
+/** Whether a character can be part of a name, by its code; NaN, past either end of a text, cannot. */
+export const isWordCode = (code: number): boolean => (code >= 97 && code <= 122) || (code >= 65 && code <= 90) || (code >= 48 && code <= 57) || code === 95 || code === 36;
+
+/** Where the dot, arrow or double colon in front of a name starts, with the space around it; -1 when there is none. */
+function linkBefore(code: string, end: number): number {
+  let at = end;
+  while (isSpace(code.charCodeAt(at - 1))) at -= 1;
+  const [last, before] = [code[at - 1], code[at - 2]];
+  if (last === ".") at -= before === "?" || before === "!" || before === "&" ? 2 : 1;
+  else if ((last === ":" && before === ":") || (last === ">" && before === "-")) at -= 2;
+  else return -1;
+  while (isSpace(code.charCodeAt(at - 1))) at -= 1;
+  return at;
+}
+
 /** The names before a dot: for `this.notes.push`, "notes" and "this". Null when the receiver is itself a computed value. */
 function receiversBefore(code: string, at: number): string[] | null {
   const found: string[] = [];
   for (let end = at; ;) {
-    const link = /(?:\s*(?:\?\.|!\.|&\.|\.|::|->)\s*|@)$/.exec(code.slice(Math.max(0, end - 60), end));
-    if (!link) return found;
-    end -= link[0].length;
-    if (link[0] === "@") { found.push("self"); return found; }
-    const word = /[A-Za-z_$][\w$]*$/.exec(code.slice(Math.max(0, end - 100), end));
+    if (code[end - 1] === "@") { found.push("self"); return found; }
+    const link = linkBefore(code, end);
+    if (link < 0) return found;
+    let start = link;
+    while (isWordCode(code.charCodeAt(start - 1))) start -= 1;
+    while (start < link && /\d/.test(code[start]!)) start += 1;
     // A leading dot is Swift's or a spread's; a closing bracket ends a call whose result nobody named.
-    if (!word) return null;
-    found.push(word[0]);
-    end -= word[0].length;
+    if (start === link) return null;
+    found.push(code.slice(start, link));
+    end = start;
   }
+}
+
+/** The type whose new object a method is called on, when the object is made right there. */
+function madeBefore(code: string, at: number): string | undefined {
+  const link = linkBefore(code, at);
+  if (link < 1 || code[link - 1] !== ")") return undefined;
+  let open = link - 1;
+  for (let depth = 0; open >= 0; open -= 1) {
+    if (code[open] === ")") depth += 1; else if (code[open] === "(") { depth -= 1; if (!depth) break; }
+  }
+  const before = code.slice(Math.max(0, open - 120), Math.max(0, open));
+  return /(?:^|[^\w$.:])(?:new\s+)?([A-Z]\w*)(?:<[^<>()]*>)?(?:(?:::|\.)(?:new|default))?\s*$/.exec(before)?.[1];
+}
+
+/** The lines of a text that hold a name, each with as many of the lines after it as asked. */
+function linesWith(text: string, name: string, more = 0): string {
+  const parts: string[] = [];
+  let done = 0;
+  for (let at = text.indexOf(name); at >= 0; at = text.indexOf(name, Math.max(at + 1, done))) {
+    if (isWordCode(text.charCodeAt(at - 1)) || isWordCode(text.charCodeAt(at + name.length))) continue;
+    let end = at;
+    for (let line = 0; line <= more && end < text.length; line += 1) { const next = text.indexOf("\n", end); end = next < 0 ? text.length : next + 1; }
+    parts.push(text.slice(Math.max(done, text.lastIndexOf("\n", at) + 1), end));
+    done = end;
+  }
+  // Lines that were apart must not read as one.
+  return parts.join("\u0000\n");
 }
 
 /** Words that can stand before a name without being its type. */
 const NOT_A_TYPE = "return|new|throw|delete|else|case|goto|await|yield|in|of|not|and|or|is|do|typeof|instanceof|raise|assert|echo|print|defer|go|move|ref";
 
-/** Whether a declaration has a parameter or local variable of this name, which hides whatever the file knows by it. */
-export function isDeclaredWithin(body: string, name: string): boolean {
-  const word = name.replace(/[$!?]/g, "\\$&");
-  const has = (pattern: string) => new RegExp(pattern, "m").test(body);
-  if (has(`\\b(?:const|let|var|val|auto|mut|fn|func|def|function|class|as)\\s+${word}(?![\\w$])`) || has(`\\b(?:const|let|var)\\s*[{[][^=;]*(?<![\\w$])${word}(?![\\w$])[^=;]*[}\\]]\\s*=`)) return true;
+/** Whole names in a piece of code, but not the members of something else. */
+const NAMES = /(?<![\w$.])[A-Za-z_$][\w$]*/g;
+const TYPED = new RegExp(`(?:^|[;{(,])\\s*(?!(?:${NOT_A_TYPE})\\b)[A-Za-z_][\\w:<>,\\[\\].]*(?:\\s*[*&]+\\s*|\\s+)(?!(?:${NOT_A_TYPE})\\b)([\\w$]+)\\s*(?=[=;:])`, "gm");
+
+/** The names a declaration gives to its own parameters and variables, in any of the languages read here; they hide whatever the file knows by them. */
+function localsOf(body: string, hasParameters: boolean): (name: string) => boolean {
+  const found = new Set<string>();
+  const add = (text: string) => { for (const [name] of text.matchAll(NAMES)) found.add(name); };
+  for (const [, name] of body.matchAll(/\b(?:const|let|var|val|auto|mut|fn|func|def|function|class|as)\s+(?=([\w$]+))/g)) found.add(name!);
+  // `const { a, b: c } = …`
+  for (const [, names] of body.matchAll(/\b(?:const|let|var)\s*[{[]([^=;]*)[}\]]\s*(?==)/g)) for (const [name] of names!.matchAll(/(?<![\w$])[A-Za-z_$][\w$]*/g)) found.add(name);
   // Types and constants start with a capital in every language read here, and are not assigned in passing.
-  if (/^[A-Z]/.test(name)) return false;
-  const open = body.indexOf("(");
-  const head = open < 0 ? "" : body.slice(open, closing(body, open));
-  if (new RegExp(`(?<![\\w$.])(?<![:=]\\s*)${word}\\s*[,:)=?]`).test(head)) return true;
-  return has(`(?<![\\w$.])${word}(?:\\s*,\\s*[\\w$]+)*\\s*:=`) || has(`^\\s*(?:[\\w$]+\\s*,\\s*)*${word}\\s*(?:,\\s*[\\w$]+\\s*)*(?::[^=\\n]+)?=(?![=>~])`)
-    || has(`\\bfor\\b\\s*\\(?[^;{\\n]*(?<![\\w$.])${word}\\b[\\s\\w$,)\\]}]*(?:\\bof\\b|\\bin\\b|:|=|\\brange\\b)`)
-    || has(`\\|[^|\\n]*(?<![\\w$.])${word}\\b[^|\\n]*\\|`) || has(`(?<![\\w$.])${word}\\s*=>`) || has(`\\([^()]*(?<![\\w$.])${word}\\b[^()]*\\)\\s*(?::[^=\\n]*)?=>`)
-    || has(`(?:^|[;{(,])\\s*(?!(?:${NOT_A_TYPE})\\b)[A-Za-z_][\\w:<>,\\[\\].]*(?:\\s*[*&]+\\s*|\\s+)(?!(?:${NOT_A_TYPE})\\b)${word}\\s*[=;:]`);
+  const certain = new Set(found);
+  // The first bracket of a value is a call: `const router = createRouter({ routes })`.
+  const open = hasParameters ? body.indexOf("(") : -1;
+  if (open >= 0) for (const [, name] of body.slice(open, closing(body, open)).matchAll(/(?<![\w$.])(?<![:=]\s*)([\w$]+)\s*(?=[,:)=?])/g)) found.add(name!);
+  // `a, b := …` and `a, b = …`
+  if (body.includes(":=")) for (const [, names] of body.matchAll(/(?<![\w$.])([\w$]+(?:\s*,\s*[\w$]+)*)\s*:=/g)) add(names!);
+  for (const [, names] of body.matchAll(/^\s*([\w$]+(?:\s*,\s*[\w$]+)*)\s*(?::[^=\n]+)?=(?![=>~])/gm)) add(names!);
+  for (const [, head] of body.matchAll(/\bfor\b\s*\(?([^;{\n]*(?:\n[\s\w$,)\]}]*[:=]?)?)/g)) for (const [, names] of head!.matchAll(/([\s\w$,)\]}]*)(?:\bof\b|\bin\b|:|=|\brange\b)/g)) add(names!);
+  if (body.includes("|")) for (const line of body.split("\n")) if (line.includes("|")) for (const part of line.split("|").slice(1, -1)) add(part);
+  if (body.includes("=>")) {
+    for (const [, name] of body.matchAll(/(?<![\w$.])([\w$]+)\s*=>/g)) found.add(name!);
+    for (const [, names] of body.matchAll(/\(([^()]*)\)\s*(?::[^=\n]*)?=>/g)) add(names!);
+  }
+  for (const [, name] of body.matchAll(TYPED)) found.add(name!);
+  return (name) => (/^[A-Z]/.test(name) ? certain : found).has(name);
 }
 
 /** Offset just past the bracket that closes the one at `open`. */
@@ -411,8 +560,8 @@ export function fullName(symbol: IndexedSymbol, language: string | null): string
   return `${parent}${language === "rust" || language === "cpp" || language === "php" || (language === "ruby" && !isCallable(symbol)) ? "::" : language === "ruby" ? "#" : "."}${name}`;
 }
 
-/** Names of a function's parameters by its signature; null when there is none, or it was cut or takes values apart. */
-export function parametersOf({ name, signature }: IndexedSymbol, language: string | null): string[] | null {
+/** A function's parameters as its signature writes them; null when there is none, or it was cut. */
+export function parameterTexts({ name, signature }: IndexedSymbol): string[] | null {
   if (!signature || signature.endsWith("…")) return null;
   const open = signature.indexOf("(", Math.max(0, signature.indexOf(name)));
   const end = open < 0 ? 0 : closing(signature, open) - 1;
@@ -425,13 +574,18 @@ export function parametersOf({ name, signature }: IndexedSymbol, language: strin
     if ((char === "," && depth === 0) || at === end) { parts.push(signature.slice(from, at).trim()); from = at + 1; } else if ("([{<".includes(char)) depth += 1;
     else if (")]}".includes(char) || (char === ">" && !/[=-]/.test(signature[at - 1]!))) depth -= 1;
   }
+  return parts.filter((part) => part && !/^(?:void|\*|\/|&?\s*(?:mut\s+)?self|cls|this)$/.test(part));
+}
+
+/** Names of a function's parameters by its signature; null when there is none, or it was cut or takes values apart. */
+export function parametersOf(symbol: IndexedSymbol, language: string | null): string[] | null {
   const isTypeFirst = /^(?:java|csharp|c|cpp|groovy|dart|objectivec)$/.test(language ?? "");
-  const names = parts.filter((part) => part && !/^(?:void|\*|\/|&?\s*(?:mut\s+)?self|cls|this)$/.test(part)).map((part) => {
+  const names = parameterTexts(symbol)?.map((part) => {
     const plain = part.replace(/\s*=(?!>)[\s\S]*$/, "").replace(/^(?:(?:@\w+(?:\([^)]*\))?|public|private|protected|readonly|override|mut|const|final|vararg|crossinline|noinline)\s+)*/, "");
     if (language === "php") return /\$(\w+)/.exec(plain)?.[1];
     if (language === "swift") return /^(?:\w+\s+)?(\w+)\s*:/.exec(plain)?.[1];
     if (isTypeFirst) return /([A-Za-z_]\w*)\s*(?:\[[^\]]*\])*$/.exec(plain)?.[1];
     return /^(?:\.\.\.|\*{1,2}|&)?([A-Za-z_$][\w$]*)/.exec(plain)?.[1];
   });
-  return names.every((one) => one !== undefined) ? names as string[] : null;
+  return names?.every((one) => one !== undefined) ? names as string[] : null;
 }

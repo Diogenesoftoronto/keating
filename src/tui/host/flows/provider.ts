@@ -86,7 +86,7 @@ export async function showProviderLogin(deps: ProviderDeps, why?: string): Promi
       id: `provider-connected-${Date.now()}`,
       kind: "notice",
       title: `${provider.name} connected`,
-      body: `${modelCount} authenticated model${modelCount === 1 ? "" : "s"} available. The current OpenTUI session was preserved and refreshed.`,
+      body: `${modelCount} model${modelCount === 1 ? "" : "s"} to choose from. This session goes on where it was.`,
     });
     return true;
   } catch (error) {
@@ -98,7 +98,7 @@ export async function showProviderLogin(deps: ProviderDeps, why?: string): Promi
       id: `provider-login-error-${Date.now()}`,
       kind: "error",
       title: `${provider.name} connection failed`,
-      body: `${sanitizeDiagnostic(error)}\n\nNo successful-looking fallback was applied. Retry from the model picker or settings.`,
+      body: `${sanitizeDiagnostic(error)}\n\nIt is not ready to answer. /login tries again.`,
     });
     return false;
   } finally {

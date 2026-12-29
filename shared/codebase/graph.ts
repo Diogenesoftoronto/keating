@@ -107,6 +107,47 @@ export function distancesFrom(graph: Graph, from: number): Map<number, number> {
   return distance;
 }
 
+/**
+ * For every file reachable from `from`: its own weight and that of everything
+ * reachable only through it. Summed up the dominator tree, which is found the
+ * way Cooper, Harvey and Kennedy describe.
+ */
+export function carriedFrom(graph: Graph, from: number, weights: readonly number[]): Map<number, number> {
+  const onwards = (at: number): number[] => graph[at]!.filter(isFirm).map(({ to }) => to);
+  const finished: number[] = [];
+  const seen = new Set([from]);
+  const open = [{ at: from, ways: onwards(from), next: 0 }];
+  while (open.length) {
+    const top = open.at(-1)!;
+    const to = top.ways[top.next];
+    top.next += 1;
+    if (to === undefined) { finished.push(top.at); open.pop(); } else if (!seen.has(to)) { seen.add(to); open.push({ at: to, ways: onwards(to), next: 0 }); }
+  }
+  const order = finished.reverse();
+  const place = new Map(order.map((at, position) => [at, position]));
+  const sources = order.map((): number[] => []);
+  for (const at of order) for (const to of onwards(at)) sources[place.get(to)!]!.push(place.get(at)!);
+  // Positions instead of files from here on: what passes on to a file always has the lower one.
+  const through = new Int32Array(order.length).fill(-1);
+  through[0] = 0;
+  for (let changed = true; changed;) {
+    changed = false;
+    for (let at = 1; at < order.length; at += 1) {
+      let common = -1;
+      for (const source of sources[at]!) {
+        if (through[source] === -1) continue;
+        if (common === -1) { common = source; continue; }
+        let other = source;
+        while (common !== other) { while (common > other) common = through[common]!; while (other > common) other = through[other]!; }
+      }
+      if (through[at] !== common) { through[at] = common; changed = true; }
+    }
+  }
+  const carried = order.map((at) => weights[at]!);
+  for (let at = order.length - 1; at > 0; at -= 1) carried[through[at]!]! += carried[at]!;
+  return new Map(order.map((at, position) => [at, carried[position]!]));
+}
+
 export interface WeighedPath {
   files: number[];
   score: number;

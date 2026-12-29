@@ -189,9 +189,10 @@ export function createImprovementTools(
 				});
 				// This is a prompt proposal; activation requires fresh episode evidence.
 
-				const improved = run.best.score > run.baselineScore;
-
-				return `Prompt "${promptName}" evolved.\n\nBaseline: ${run.baselineScore.toFixed(2)} → Best: ${run.best.score.toFixed(2)} | Improved: ${improved}\n\n${report}`;
+				const outcome = run.best.accepted
+					? `Saved a proposal that revises prompt "${promptName}"`
+					: `No proposal for prompt "${promptName}": no revision scored higher`;
+				return `${outcome}. The active prompt is unchanged.\n\nBaseline: ${run.baselineScore.toFixed(2)} → Best: ${run.best.score.toFixed(2)} | Improved: ${run.best.accepted}\n\n${report}`;
 			}
 		),
 

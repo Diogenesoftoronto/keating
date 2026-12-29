@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 
-import { publishTuiSession, sanitizeTuiMessagesForShare } from "../src/tui/share.js";
+import { publishTuiSession, sanitizeTuiMessagesForShare, shareOrigin } from "../src/tui/share.js";
 
 describe("TUI session sharing", () => {
   test("publishes the same text-only message shape consumed by the web share renderer", async () => {
@@ -29,6 +29,11 @@ describe("TUI session sharing", () => {
     });
     expect(JSON.stringify(requests[0]?.body)).not.toContain("private");
     expect(JSON.stringify(requests[0]?.body)).not.toContain("secret tool output");
+  });
+
+  test("goes to keating.help unless another Keating is named", () => {
+    expect(shareOrigin(undefined)).toBe(process.env.KEATING_SHARE_ORIGIN ? new URL(process.env.KEATING_SHARE_ORIGIN).origin : "https://keating.help");
+    expect(shareOrigin("https://learn.example.test/path")).toBe("https://learn.example.test");
   });
 
   test("rejects empty sessions and preserves only public conversational text", async () => {

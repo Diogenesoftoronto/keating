@@ -19,6 +19,7 @@ import {
   timelineArtifact,
   verifyTopicArtifact
 } from "../../core/project.js";
+import { promptEvolutionSummary } from "../../core/prompt-evolution.js";
 import { learnerStatePath } from "../../core/paths.js";
 import { feedbackOnlyTopics, loadLearnerState, recordFeedback, recordSessionStart, updateLearnerState } from "../../core/learner-state.js";
 import { DEFAULT_PI_PROVIDER, loadKeatingConfig } from "../../core/config.js";
@@ -39,6 +40,7 @@ import { runKeatingSetupInTui } from "./setup-wizard.js";
 import { runPiPackagesCommand } from "./commands/packages.js";
 import { registerKeatingTools, setActiveCtx } from "./tools/index.js";
 import { registerSpeechTool } from "./tools/speech.js";
+import { recordTerminalQuiz } from "./tools/teaching.js";
 import { registerPiUiActionCommand } from "../../tui/ui/rpc-action-transport.js";
 import registerKeatingProviders from "../providers-extension.js";
 import { activeTeachingPrompt, standardTeachingPrompt, teachingBasePrompt, type SessionTeaching } from "../../core/teaching-evolution.js";
@@ -83,7 +85,10 @@ export default function hyperteacher(pi: any): void {
     memoryAdmissionCwd = undefined;
   });
   if (typeof pi.registerProvider === "function") registerKeatingProviders(pi);
-  registerPiUiActionCommand(pi);
+  registerPiUiActionCommand(pi, async (action, document, ctx) => {
+    try { await recordTerminalQuiz(ctx.cwd, action, document); }
+    catch { info(ctx, "Your answers are saved, but this quiz could not be added to your learner record."); }
+  });
 
   pi.registerCommand("plan", {
     description: "Generate a deterministic lesson plan artifact for a topic.",
@@ -152,21 +157,18 @@ export default function hyperteacher(pi: any): void {
       ctx.ui.setEditorText(`read ${relative(ctx.cwd, artifact.reportPath)}`);
       info(
         ctx,
-        `Policy evolved to ${artifact.bestScore.toFixed(2)} and saved to ${relative(ctx.cwd, artifact.policyPath)}${artifact.tracePath ? ` with trace ${relative(ctx.cwd, artifact.tracePath)}` : ""}`
+        `Unvalidated proposals saved to ${relative(ctx.cwd, artifact.proposalPath)}${artifact.tracePath ? ` with trace ${relative(ctx.cwd, artifact.tracePath)}` : ""}. The active policy is unchanged.`
       );
     }
   });
 
   pi.registerCommand("prompt-evolve", {
-    description: "Evolve a prompt template using prompt-learning feedback and PROSPER-style selection.",
+    description: "Propose a revised prompt template from prompt-learning feedback and PROSPER-style selection. The source prompt stays as it is.",
     handler: async (args: string[], ctx: any) => {
       const promptName = topicFromArgs(args) || "learn";
       const artifact = await evolvePromptArtifact(ctx.cwd, promptName, "pi");
       ctx.ui.setEditorText(`read ${relative(ctx.cwd, artifact.reportPath)}`);
-      info(
-        ctx,
-        `Prompt ${promptName} evolved to ${artifact.bestScore.toFixed(2)} and saved to ${relative(ctx.cwd, artifact.evolvedPromptPath)}`
-      );
+      info(ctx, promptEvolutionSummary(ctx.cwd, promptName, artifact));
     }
   });
 

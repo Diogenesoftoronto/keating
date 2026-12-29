@@ -14,4 +14,7 @@ export { outlineToSpec, type OutlineToSpecOptions } from "./outline.js";
 export { explainerPage, type ExplainerPageOptions } from "./page.js";
 export { templateNarration } from "./script.js";
 export { speakable, spokenTimes } from "./speech.js";
-export { estimateNarration, planSteps, planTiming, timingMatches, TIMING_DEFAULTS, type ExplainerSceneTiming, type ExplainerTimedWord, type ExplainerTiming, type MeasuredNarration, type TimingOptions } from "./timing.js";
+export {
+  estimateNarration, planSteps, planTiming, sentenceAt, timingMatches, TIMING_DEFAULTS,
+  type ExplainerSceneTiming, type ExplainerTimedWord, type ExplainerTiming, type MeasuredNarration, type SpokenSentence, type TimingOptions,
+} from "./timing.js";

@@ -2,6 +2,7 @@ import { useMemo, useState, type ReactNode } from "react";
 import type { StoryEra } from "../../../../../shared/codebase/index.js";
 import { questionIn } from "../../../keating/codebase/story";
 import { KeatingGlyph } from "../../../design-system/glyphs";
+import { Button } from "../../../design-system/kit";
 import { CodeProse } from "../CodeProse";
 import { useDesk } from "../desk";
 import { plural } from "../labels";
@@ -33,6 +34,7 @@ export interface ChapterProps {
 
 /** A stretch of the history with one character: what it was about, its turning points, and beside them the facts. */
 export function Chapter({ era, number, opened, toggle, shows, showAll }: ChapterProps) {
+	const desk = useDesk();
 	const { moment } = useStory();
 	const listed = era.moments.filter(shows);
 	const hidden = era.moments.length - listed.length;
@@ -49,6 +51,6 @@ export function Chapter({ era, number, opened, toggle, shows, showAll }: Chapter
 			{listed.length > 0 && <ol className="cs-moments">{listed.map((id) => { const found = moment(id); return found && <Moment key={id} moment={found} open={opened.has(id)} toggle={() => toggle(id)} />; })}</ol>}
 			{hidden > 0 && <p className="cb-faint">{plural(hidden, "turning point")} here did not change the part you are following. <button type="button" className="cb-link" onClick={showAll}>Show everything</button></p>}
 		</div>
-		<aside>{facts.length > 0 && <dl>{facts.map(([name, value]) => <div key={name}><dt>{name}</dt><dd>{value}</dd></div>)}</dl>}<Check era={era} /></aside>
+		<aside>{facts.length > 0 && <dl>{facts.map(([name, value]) => <div key={name}><dt>{name}</dt><dd>{value}</dd></div>)}</dl>}<Check era={era} /><Button size="sm" variant="ghost" glyph="message" onClick={() => desk.ask({ text: `Tell me about chapter ${number} of this repository, “${era.title}” (${stretch(era.from, era.to)}). What were they trying to do, what got in their way, and what came of it?` })}>Ask about this chapter</Button></aside>
 	</section>;
 }

@@ -1,0 +1,111 @@
+# Codebases on GitHub, Tangled and Radicle
+
+Keating opens a public repository from any of three forges: GitHub, [Tangled](https://tangled.org) and [Radicle](https://radicle.network). A learner gets the same course, map, code, questions and change reviews from each of them. There is no account to make and no token to paste, and nothing goes through Keating's own server: the browser asks the forge.
+
+The code is in [`shared/codebase`](../shared/codebase), which runs in a browser and in Node. [`forge.ts`](../shared/codebase/forge.ts) is the one place that knows how the forges differ, so that no screen or command has to ask which one it is dealing with.
+
+## What you can paste
+
+| | GitHub | Tangled | Radicle |
+| --- | --- | --- | --- |
+| A repository | `github.com/owner/name`, `owner/name`, `owner/name@ref` | `tangled.org/handle/name`, `handle/name`, the repository's own `did:plc:…` | `rad:z…`, or its page on `radicle.network`, `app.radicle.xyz` or a seed |
+| A folder or a file | `/tree/…`, `/blob/…` | `/tree/…`, `/blob/…` | `/tree/…` for both |
+| Lines in a file | `#L10-L20` | `#L10-20` | `#L10` |
+| A commit | `/commit/…` | `/commit/…` | `/commits/…` |
+| A proposed change | `/pull/12` | `/pulls/12` | `/patches/…` |
+| To clone it | https, ssh, `git clone …` | https, ssh, a knot's address, `at://…` | `rad clone …`, a seed's https address |
+
+An address in Keating is the forge's own address with `/code/` in front of it:
+
+- `/code/owner/name/…` for GitHub, as it always was;
+- `/code/tangled.org/handle/name/…`;
+- `/code/rad:z…/…`, or `/code/nodes/<seed>/rad:z…/…` to ask that seed first.
+
+`parseRepoRef` reads all of these, and `repoAddress` writes the shortest one back. Both are in [`ref.ts`](../shared/codebase/ref.ts).
+
+A link that names an IP address, `localhost` or a private zone is refused, and a record on Tangled that names one is not followed. Otherwise a stranger's link could point the learner's browser at their own network.
+
+## What works where
+
+| | GitHub | Tangled | Radicle |
+| --- | --- | --- | --- |
+| Course, map, files, questions | Yes | Yes | Yes |
+| Recent commits | Also of one folder | Also of one folder | Always of the whole repository |
+| Review a commit | Yes | Yes | Yes, by its whole id |
+| Review a proposed change | Pull requests | Pull requests, in their latest version | Patches, by their whole id |
+| Look for newer commits | Yes | Yes | Yes |
+| Private repositories | With a token, outside the browser | No | No |
+
+A patch can have several revisions. A merged one is shown as it was merged. Any other is shown in its latest revision. When there is more than one, the page says which it is showing.
+
+Progress and saved copies are kept under the repository's permanent id on Tangled and Radicle, and under its name on GitHub. A repository that is renamed or handed over on Tangled keeps its learner's progress.
+
+## Who is asked
+
+**GitHub.** Three questions to its API, then one request for each file from its raw file host, which the hourly limit of sixty does not count.
+
+**Tangled.** A handle names an account on the AT Protocol. The account's record of a repository gives its permanent DID and the server that holds it, called a knot. Tangled's public API at `api.tangled.org` answers for both and has a copy of what is on every knot, so it is asked first. The knot can be somebody's own small machine. It is asked only when the API cannot answer.
+
+**Radicle.** There is no central server. A repository is known by its id, and any number of seeds hold copies of it, each perhaps a little behind the others. The seed named in the link is asked first, then the ones in `RADICLE_SEEDS`: `oak.radicle.garden` and `seed.radicle.xyz`, which two different groups run.
+
+Tangled and Radicle hand over a whole commit as one archive, and allow a page from anywhere to read it. Opening a repository takes four requests on Tangled and three on Radicle. Reviewing a pull request takes twelve, and a patch seven. The list of recent commits takes one on every forge.
+
+These servers belong to other people, many of them volunteers:
+
+- Never more than four files are asked for at once, and more than six missing files are fetched as one archive instead.
+- A server that says it is busy is not pressed. The learner hears when to try again.
+- A server that has not begun to answer after 15 seconds is passed over, and from then on asked last.
+- While one job lasts, no question that was answered is asked again (`askOnce` in [`http.ts`](../shared/codebase/http.ts)).
+
+What arrives is written by strangers and treated that way. Paths are checked, links are never followed, archives are read under fixed limits, and text is only ever shown as text.
+
+## What does not work
+
+- **The past of a repository on Tangled or Radicle.** Who made the code, why, and where it is going is told from commits, issues and proposed changes. Keating can read those only from GitHub so far (`createHistoryReader`, and `createWhyReader` for the note beside a file), and the Overview says so. A review does quote what the author of a change wrote, in its description and in its commits, on every forge.
+- **Very large repositories.** From Tangled and Radicle, Keating reads archives of up to 100 MiB that unpack to at most 1 GiB. Choosing a folder does not help, because the archive is always of the whole repository. On GitHub it does, and Keating offers the folders of a repository that GitHub will not list whole.
+- **Files marked `export-ignore`** in `.gitattributes` are missing from the archives of Tangled and Radicle, and so from everything Keating makes of them.
+- **Submodules** are never followed. Tangled leaves them out of its archives, so there they are not even mentioned.
+- **Shortened ids on Radicle.** Its seeds answer only to the whole id of a commit or a patch.
+- **Tangled while its API is down.** Only the API says which repository a name stands for and which knot holds it. When it can say that but cannot give the code, the knot does. Changes always need the API, because a knot does not say which commit came before another.
+- **More than 300 files in one change.** The first 300 are shown, and the page says that some are missing.
+- **Radicle's own page marks one line,** so a link from Keating to a range of lines there points at the first of them.
+
+## When something fails
+
+Every source rejects with a `RepoSourceError`, whose `detail.code` says what happened. `explainFailure` in [`library.ts`](../web/src/keating/codebase/library.ts) turns that into words for a learner. When every seed or knot that was asked failed, the learner sees the failure that says most about the repository: "it has no such branch" before "that server did not answer".
+
+## Use it in code
+
+```ts
+import { createRepoSource, parseRepoRef } from "../shared/codebase/index.js";
+
+const parsed = parseRepoRef("https://tangled.org/bomb.sh/args");
+if (!parsed.ok) throw new Error(parsed.message);
+const source = createRepoSource(parsed.ref);
+const { name, sha } = await source.describe();
+const files = await source.listFiles();
+const text = await source.readText("src/index.ts");
+```
+
+`createRepoSource(target, { fetch, token })` is the only function that chooses between forges. A `token` raises GitHub's limit and is sent to GitHub's API only. `targetOf(repo)` gives the target for a repository that was stored earlier, and `forgeLink(repo, place)` its address on its own forge. Everything the source reads afterwards is at the commit that `describe` found.
+
+## The gallery
+
+`GALLERY_PICKS` in [`gallery.ts`](../shared/codebase/gallery.ts) lists the repositories chosen for it, three from each forge. Every licence there was read in the repository's own licence file.
+
+To build one, open `targetOf(galleryRepo(pick))`, index it, and write `index.json`, `tour.json` and `questions.json` to `web/public/codebases/<galleryFolder(pick)>/`. Refuse a repository whose `index.license.spdx` is not the pick's `license`. The folders are `owner/name`, `tangled.org/handle/name` and `radicle.network/z…`.
+
+## Add another forge
+
+A new kind in `FORGE_KINDS` ([`types.ts`](../shared/codebase/types.ts)) is the first step. After it, the compiler points at the tables that lack a row, marked with a star here.
+
+1. **Links.** In `ref.ts`: its hosts, what its links mean, the words in its addresses\*, and what a valid name or id looks like (`isNamedByForge`).
+2. **A source.** A file of its own that returns a `RepoSource` ([`source.ts`](../shared/codebase/source.ts)). For a forge that offers archives, `createArchiveSource` in [`servers.ts`](../shared/codebase/servers.ts) needs only five functions: find the commit, fetch the archive, fetch one file, list commits, read a change. `ask` and `readBytes` bring the patience and the limits, and `inTurn` goes through servers that hold the same thing.
+3. **Its row in `FORGES`**\*, with its name and what people there call a change, a case in `createRepoSource`\*, and one in `forgeLink`.
+4. **Words.** What to say when a repository is not there\* (`MISSING` in `library.ts`), and what to say about its servers if it has many (`SERVERS`).
+5. **A mark**\* in [`ForgeMark.tsx`](../web/src/components/codebase/ForgeMark.tsx).
+6. **The gallery,** if it should have picks: the `kind` a pick may name and its `galleryFolder`.
+7. **Its past,** if a visitor can read it in a few requests: a `HistoryReader` ([`history.ts`](../shared/codebase/story/history.ts)), which brings back commits and discussions and says in `gaps` what it could not read. `createHistoryReader` in [`reader.ts`](../shared/codebase/story/reader.ts) chooses it.
+8. **Tests.** Record a few real answers once, in `test/fixtures/codebase/<name>.json`, and answer from them with `replay`. Tests never use the network. `codebase-tangled.test.ts` and `codebase-radicle.test.ts` show what to cover: what is missing, what is slow, what is broken, and how many requests each thing takes.
+
+Check in a real browser that its servers let a page from another origin read them. Keating has no server route for repositories, because no forge has needed one so far.

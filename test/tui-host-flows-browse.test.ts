@@ -7,6 +7,7 @@ import { showLibrary } from "../src/tui/host/flows/library.js";
 import { showReview } from "../src/tui/host/flows/review.js";
 import { showSessions } from "../src/tui/host/flows/sessions.js";
 import { showShareSession } from "../src/tui/host/flows/share.js";
+import { shareOrigin } from "../src/tui/share.js";
 import type { TuiSessionInfo } from "../src/tui/session-browser.js";
 import { SESSION_ACTIONS } from "../src/tui/session-browser.js";
 import { choose, createFlowHarness, type FlowHarness } from "./tui-host-harness.js";
@@ -111,6 +112,9 @@ describe("showShareSession", () => {
     harness.script(choose("No"));
     await showShareSession(harness.ctx);
     expect(harness.dialogs[0]!.title).toBe("Publish a read-only session?");
+    // It says where the words would go before anyone agrees.
+    const [asked] = harness.dialogs;
+    expect(asked!.kind === "select" && asked!.presentation.message).toContain(`goes to ${new URL(shareOrigin()).host}`);
     expect(harness.calls.client.map(([name]) => name)).not.toContain("getMessages");
   });
 
@@ -139,7 +143,7 @@ describe("showReview", () => {
     expect(harness.entryTitles()).toEqual(["Nothing due"]);
     expect(harness.ctx.view.atHome()).toBe(true);
     // The line that was printed for the learner to read is still there once the flow is over.
-    expect(harness.status()).toContain("Nothing due · No saved cards");
+    expect(harness.status()).toContain("Nothing due · No card is saved");
     harness.ctx.view.moveHomeSelection(1);
     expect(harness.status()).toBe(harness.ctx.view.idleStatus());
   });
@@ -168,6 +172,17 @@ describe("showReview", () => {
     expect(harness.ctx.view.atHome()).toBe(true);
     // Half of them had gone; that is recorded, and nothing is made of it.
     expect(harness.parts.celebration.playing).toBe(false);
+  });
+
+  test("a card's formulas are set, in the queue as on its two sides", async () => {
+    harness = await createFlowHarness();
+    await deck(harness.cwd, ["What is $\\frac{d}{dx} x^2$?", "It is $2x$, **not** $x$."]);
+    harness.script(choose("What is (d/dx) x²?"), "Reveal answer", "Stop here");
+    await showReview(harness.ctx);
+    const [, question, answer] = harness.dialogs;
+    expect(question!.title).toBe("Card 1 of 1\nWhat is (d/dx) x²?");
+    if (answer!.kind !== "select") throw new Error("expected a list");
+    expect(answer!.presentation.message).toBe("It is 2x, not x.");
   });
 
   test("starting further down comes back to the cards above, and stopping keeps what was rated", async () => {

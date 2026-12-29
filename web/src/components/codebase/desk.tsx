@@ -2,6 +2,7 @@ import { createContext, useContext, useEffect, useState } from "react";
 import type { CodebaseQuestion, CodebaseStory, CodebaseTour, LocatedRepo, QuestionBank, StoryChange } from "../../../../shared/codebase/index.js";
 import type { CodebaseView } from "../../keating/codebase/address";
 import type { CodeTexts } from "../../keating/codebase/library";
+import type { HelpLog } from "../../keating/codebase/help";
 import type { CodebaseNavigator, CodeLocation } from "../../keating/codebase/navigate";
 import type { RoundOptions } from "../../keating/codebase/practice";
 import type { CodebaseProgress } from "../../keating/codebase/progress";
@@ -42,7 +43,10 @@ export interface CodebaseDesk {
 	/** Walks through one commit or pull request; absent when there is nowhere to read it from. */
 	review?(change: StoryChange): void;
 	markRead(stopId: string): void;
-	answered(question: CodebaseQuestion, credit: number): void;
+	/** `helped` says that the code or the tutor was in view while the question was open. */
+	answered(question: CodebaseQuestion, credit: number, helped?: boolean): void;
+	/** What was in view while each question waited. Absent where nothing keeps track of it. */
+	help?: HelpLog;
 }
 
 const Desk = createContext<CodebaseDesk | undefined>(undefined);

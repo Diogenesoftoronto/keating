@@ -103,6 +103,8 @@ export interface HostControllerOptions {
    */
   uiActionDispatcher?: UiActionDispatcher;
   restoreUiDocument?: (document: UiDocument) => Promise<UiDocument>;
+  /** How the words of a question or a card are printed, which the tutor writes in Markdown. */
+  words?: (text: string) => string;
 }
 
 export interface HostClientLike {
@@ -165,9 +167,25 @@ function briefArgs(args: unknown): string {
   return entries.join(", ");
 }
 
+/** The quiz tool asks through Pi's own dialogs, with the level of each question before it. */
+const QUIZ_QUESTION = /^\[(recall|comprehension|application|analysis|transfer)\] ([^]+)$/;
 
-
-
+/** A question, a quiz or a deck as it is printed. Ids and answers stay as they are, since they go back to the tutor. */
+function worded(node: UiDocumentNode, words: (text: string) => string): UiDocumentNode {
+  const question = <Question extends UiQuestion>(asked: Question): Question => ({
+    ...asked,
+    prompt: words(asked.prompt),
+    ...(asked.hint ? { hint: words(asked.hint) } : {}),
+    ...(asked.choices ? { choices: asked.choices.map((choice) => ({ ...choice, label: words(choice.label) })) } : {}),
+  });
+  switch (node.type) {
+    case "question": return question(node);
+    case "question-group": return { ...node, questions: node.questions.map(question) };
+    case "quiz": return { ...node, questions: node.questions.map(question) };
+    case "deck": return { ...node, cards: node.cards.map((card) => ({ ...card, front: words(card.front), back: words(card.back) })) };
+    default: return node;
+  }
+}
 
 export class HostController {
   private client: HostClientLike;
@@ -187,12 +205,14 @@ export class HostController {
   private currentSessionPath: string | undefined;
   private readonly uiActionDispatcher?: UiActionDispatcher;
   private readonly restoreUiDocument?: (document: UiDocument) => Promise<UiDocument>;
+  private readonly words: (text: string) => string;
 
   constructor(client: HostClientLike, surface: HostSurface, options: HostControllerOptions = {}) {
     this.client = client;
     this.surface = surface;
     this.uiActionDispatcher = options.uiActionDispatcher;
     this.restoreUiDocument = options.restoreUiDocument;
+    this.words = options.words ?? ((text) => text);
     this.quizOptions = options;
   }
 
@@ -383,7 +403,7 @@ export class HostController {
         }
       }
       await this.reloadSession(true);
-      this.append("notice", "Session resumed", "The selected transcript and its saved state are active.");
+      this.append("notice", "Session resumed", "Everything is as you left it.");
       return true;
     } catch (error) {
       this.appendError("Could not resume session", error);
@@ -424,7 +444,7 @@ export class HostController {
         return false;
       }
       await this.reloadSession(true);
-      this.append("notice", "Session forked", "A new session now contains the complete active branch. The original remains saved.");
+      this.append("notice", "Session forked", "This is the copy; the original stays saved.");
       return true;
     } catch (error) {
       this.appendError("Could not fork session", error);
@@ -458,7 +478,7 @@ export class HostController {
       }
       await this.reloadSession(true);
       this.surface.setEditorText(result.text);
-      this.append("notice", "Fork ready", "The earlier prompt is restored in the composer. Edit it, then send to create the new branch.");
+      this.append("notice", "Fork ready", "The earlier question is in the composer. Edit it, then send it to begin the branch.");
       return true;
     } catch (error) {
       this.appendError("Could not fork from turn", error);
@@ -679,7 +699,7 @@ export class HostController {
       }, "Replays the exact saved action and idempotency key."));
     }
     if (document.lifecycle !== "ready") return controls;
-    for (const node of document.nodes) controls.push(...this.nodeControls(document, node));
+    for (const node of document.nodes) controls.push(...this.nodeControls(document, worded(node, this.words)));
     return controls;
   }
 
@@ -834,12 +854,12 @@ export class HostController {
     for (const item of question.items ?? []) {
       const choices = question.kind === "matching" && question.uniqueMatches !== false
         ? question.choices?.filter((choice) => !rows.some((row) => row.optionId === choice.id)) : question.choices;
-      const options = await this.selectQuestionChoices({ ...question, kind: "choice", multiSelect: false, choices }, `${question.prompt}: ${item}`);
+      const options = await this.selectQuestionChoices({ ...question, kind: "choice", multiSelect: false, choices }, `${question.prompt}: ${this.words(item)}`);
       if (!options?.[0]) return undefined;
       let reason: string | undefined;
       if (question.requireReasons) {
         do {
-          reason = await this.surface.presentInput(`Reason for ${item}`);
+          reason = await this.surface.presentInput(`Reason for ${this.words(item)}`);
           if (reason === undefined) return undefined;
         } while (!reason.trim());
       }
@@ -1035,12 +1055,17 @@ export class HostController {
   }
 
   private async presentDialog(request: UiRequestEvent & { id: string }): Promise<void> {
-    const title = request.title ?? "";
+    const [, level = "", question] = QUIZ_QUESTION.exec(request.title ?? "") ?? [];
+    // Any other dialog may be asking leave to run a command, which has to be read to the letter.
+    const words = question ? this.words : (text: string) => text;
+    const title = question ? `${level[0]!.toUpperCase()}${level.slice(1)}\n${words(question)}` : request.title ?? "";
     try {
       switch (request.method) {
         case "select": {
-          const value = await this.surface.presentSelect(title, request.options ?? []);
-          await this.sendUiResponse(request.id, value === undefined ? { cancelled: true } : { value });
+          const options = request.options ?? [];
+          const printed = options.map(words);
+          const chosen = await this.surface.presentSelect(title, printed);
+          await this.sendUiResponse(request.id, chosen === undefined ? { cancelled: true } : { value: options[printed.indexOf(chosen)] ?? chosen });
           return;
         }
         case "confirm": {

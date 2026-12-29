@@ -27,7 +27,7 @@ export function StageReport({ stage }: { stage: OpenStage }) {
 			{index === at && progress?.received !== undefined && <small>{megabytes(progress.received)} so far</small>}
 			{index === at && progress && progress.filesTotal > 0 && <><small>{progress.filesDone.toLocaleString()} of {plural(progress.filesTotal, "file")}</small><Meter label={step.doing} value={progress.filesDone} max={progress.filesTotal} progress /></>}
 		</li>)}</ol>
-		{side && <p>{side === "before" ? "First the code as it was, then as it is after the change." : "Now the code after the change."}</p>}
+		{side && <p>{side === "after" ? "First the code as it is after the change, then as it was before." : "Now the code as it was before the change."}</p>}
 	</div>;
 }
 

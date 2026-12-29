@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent, type PointerEvent, type ReactNode } from "react";
 import { PLATE_SPACE, type AtlasNode, type AtlasPlate, type PlacedLine, type PlateSpace } from "../../../../../shared/codebase/index.js";
 import { KeatingGlyph } from "../../../design-system/glyphs";
+import { scaleOf } from "../../../keating/codebase/heat";
 import type { CodebaseMap, Station } from "../../../keating/codebase/map";
 import type { ModuleProgress } from "../../../keating/codebase/progress";
 import { motionReduced } from "../../../lib/motion";
@@ -8,6 +9,7 @@ import { withoutCodeSpans } from "../../lesson/CodeSpans";
 import { plural } from "../labels";
 import { litBy, pointAt, pointedFrom, type Lit, type Pointed } from "./lit";
 import { MapLevel, sizeOf, type BlankTry, type MapMode } from "./MapLevel";
+import { heatColour, type HeatNow } from "./shade";
 import { pictureIn, zoomFrames } from "./zoom";
 
 /** Pixels in 1rem at the usual text size. */
@@ -66,6 +68,7 @@ interface EdgeProps {
 	lit?: Lit;
 	open(id: string): void;
 	hideNames: boolean;
+	heat?: HeatNow;
 }
 
 /** What comes into this level from the rest of the repository: who uses it, and how the program is entered. */
@@ -77,12 +80,14 @@ function EdgeAbove({ plate, lit, open, hideNames }: EdgeProps) {
 }
 
 /** What stands beside the code here, and what the level leans on elsewhere. */
-function EdgesBelow({ plate, states, stations, lit, open, hideNames }: EdgeProps) {
+function EdgesBelow({ plate, states, stations, lit, open, hideNames, heat }: EdgeProps) {
 	const beside: AtlasNode[] = [...(plate.rest ? [plate.rest] : []), ...plate.around];
+	const most = heat && scaleOf(heat.heat, plate);
 	return <>
 		<div className="ca-edge" data-side="beside">{!hideNames && beside.length > 0 && <><span>Also here</span>{beside.map((node) => {
 			const stops = stations.filter((station) => station.box === node.id);
-			return <Chip key={node.id} kind="box" id={node.id} lit={lit?.boxes.has(node.id)} onClick={() => open(node.id)} title={withoutCodeSpans(node.purpose) || node.path} label={`${node.name}, ${sizeOf(node)}`}><i data-state={states.get(node.id)!.state} />{node.name}{node.kind !== "file" && node.kind !== "group" && <small>{node.files.length}</small>}{stops.map((stop) => <b key={stop.number} title={withoutCodeSpans(stop.stop.title)}>{stop.number}</b>)}</Chip>;
+			const edits = heat?.heat.edits(node.id, heat.step);
+			return <Chip key={node.id} kind="box" id={node.id} lit={lit?.boxes.has(node.id)} onClick={() => open(node.id)} title={withoutCodeSpans(node.purpose) || node.path} label={`${node.name}, ${edits === undefined ? sizeOf(node) : `${plural(edits, "edit")} in ${heat!.when}`}`}>{edits === undefined ? <i data-state={states.get(node.id)!.state} /> : <i data-heat="" style={{ background: heatColour(edits, most!) }} />}{node.name}{edits !== undefined ? <small>{edits.toLocaleString()}</small> : node.kind !== "file" && node.kind !== "group" && <small>{node.files.length}</small>}{stops.map((stop) => <b key={stop.number} title={withoutCodeSpans(stop.stop.title)}>{stop.number}</b>)}</Chip>;
 		})}</>}</div>
 		<div className="ca-edge" data-side="out">
 			{plate.uses.length > 0 && <><span>Uses</span>{plate.uses.map(({ node, count }) => <Chip key={node.id} kind="elsewhere" id={node.id} lit={lit?.elsewhere.has(node.id)} onClick={() => open(node.id)} title={`${node.path}: ${plural(count, "place")}`}>{node.name}<small>{count}</small></Chip>)}</>}
@@ -102,6 +107,7 @@ export interface MapStageProps {
 	stations: readonly Station[];
 	read: ReadonlySet<string>;
 	blank?: BlankTry;
+	heat?: HeatNow;
 	start?: string;
 	narrow: boolean;
 	open(id: string): void;
@@ -110,7 +116,7 @@ export interface MapStageProps {
 }
 
 /** The window onto the map. Going from one level to another is one camera move, so the learner never loses their place. */
-export function MapStage({ map, id, reader, states, mode, stations, read, blank, start, narrow, open, openStop, chooseLine }: MapStageProps) {
+export function MapStage({ map, id, reader, states, mode, stations, read, blank, heat, start, narrow, open, openStop, chooseLine }: MapStageProps) {
 	const { host, space, unit } = useSpace(narrow);
 	const small = space.width < 560 * unit ? WIDE_PICTURE : space;
 	const { nodes } = map.atlas;
@@ -221,7 +227,7 @@ export function MapStage({ map, id, reader, states, mode, stations, read, blank,
 		enter(node.parent);
 	};
 
-	const edges = { plate, states, stations: mode === "route" ? stations : [], lit, open: enter, hideNames: blank !== undefined && !blank.graded };
+	const edges = { plate, states, stations: mode === "route" ? stations : [], lit, open: enter, hideNames: blank !== undefined && !blank.graded, heat };
 	const drawn = shown.ghost !== undefined && shown.ghost !== id ? [shown.ghost, id] : [id];
 	const file = node.kind === "file";
 	const height = file ? map.layout(shown.ghost ?? "", space).height : map.layout(id, space).height;
@@ -236,7 +242,7 @@ export function MapStage({ map, id, reader, states, mode, stations, read, blank,
 					if (nodes.get(level)!.kind === "file") return null;
 					return <div key={level} ref={(element) => { if (element) levels.current.set(level, element); else levels.current.delete(level); }} className="ca-camera" inert={leaving} data-leaving={leaving || undefined}>
 						<MapLevel map={map} id={level} space={space} small={small} unit={unit} states={states} lit={leaving ? undefined : lit} pointed={leaving ? undefined : pointed} open={enter} chooseLine={chooseLine}
-							mode={leaving ? "links" : mode} stations={leaving ? [] : stations} read={read} openStop={openStop} blank={leaving ? undefined : blank} start={leaving ? undefined : start} />
+							mode={leaving && !heat ? "links" : mode} heat={heat} stations={leaving ? [] : stations} read={read} openStop={openStop} blank={leaving ? undefined : blank} start={leaving ? undefined : start} />
 					</div>;
 				})}
 			</div>

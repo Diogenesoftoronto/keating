@@ -2,7 +2,7 @@ import { afterAll, beforeAll, expect, test } from "bun:test";
 import { createRequire } from "node:module";
 import { resolve } from "node:path";
 import type { CodeExplainerLineRange, CodeExplainerSpec } from "@keating/learner-contracts";
-import { explainerCaptions, explainerChapters, planTiming, type ExplainerTiming } from "../../../shared/code-explainer/index.js";
+import { explainerCaptions, explainerChapters, planTiming, sentenceAt, speakable, type ExplainerTiming } from "../../../shared/code-explainer/index.js";
 import { planSteps } from "../../../shared/code-explainer/timing.js";
 import type { FilmChapter } from "../components/code-explainer/CodeExplainerPlayer";
 import { silence } from "./silence";
@@ -12,7 +12,7 @@ const timing = planTiming(spec);
 /** The same film cut to a recording that says something for three seconds in every scene. */
 const spoken = planTiming(spec, Object.fromEntries(spec.scenes.map((scene) => [scene.id, 3])));
 
-type Fixture = { chapters: FilmChapter[]; audio: HTMLAudioElement };
+type Fixture = { chapters: FilmChapter[]; said: Array<{ text: string; voice: string }> };
 
 // Playwright belongs to another package of this repository, so its types are out of reach here.
 let browser: any;
@@ -31,7 +31,8 @@ beforeAll(async () => {
 			const narrated = location.pathname === "/narrated";
 			// Held in memory, so the browser can jump about in it as it can with a file from a real server.
 			const audio = narrated ? URL.createObjectURL(await (await fetch("/narration.wav")).blob()) : undefined;
-			const props = { spec: await get("/spec.json"), audio, timing: narrated ? await get("/timing.json") : undefined };
+			const spec = await get("/spec.json");
+			const props = { spec: location.pathname === "/read" ? { ...spec, language: "fr" } : spec, audio, timing: narrated ? await get("/timing.json") : undefined };
 			window.chapters = [];
 			const source = JSON.stringify(props.spec);
 			createRoot(document.querySelector("main")).render(location.pathname === "/stored"
@@ -50,7 +51,7 @@ beforeAll(async () => {
 			if (pathname === "/spec.json") return Response.json(spec);
 			if (pathname === "/timing.json") return Response.json(spoken);
 			if (pathname === "/narration.wav") return new Response(silence(spoken.total));
-			if (!["/", "/narrated", "/stored"].includes(pathname)) return new Response(null, { status: 404 });
+			if (!["/", "/narrated", "/read", "/stored"].includes(pathname)) return new Response(null, { status: 404 });
 			const styles = [...outputs.keys()].filter((path) => path.endsWith(".css")).map((path) => `<link rel="stylesheet" href="${path}">`).join("");
 			return new Response(`<!doctype html>${styles}<main></main><script type="module" src="/code-explainer-player-fixture.js"></script>`, { headers: { "Content-Type": "text/html" } });
 		},
@@ -64,9 +65,10 @@ afterAll(async () => {
 	await server?.stop(true);
 });
 
-async function open(path: string, planned: ExplainerTiming, width = 1280) {
-	const page = await browser.newPage({ viewport: { width, height: 900 } });
+async function open(path: string, planned: ExplainerTiming, prepare?: () => void) {
+	const page = await browser.newPage({ viewport: { width: 1280, height: 900 } });
 	page.setDefaultTimeout(10_000);
+	if (prepare) await page.addInitScript(prepare);
 	const problems: string[] = [];
 	page.on("pageerror", (error: Error) => problems.push(error.message));
 	page.on("console", (message: any) => { if (message.type() === "error") problems.push(message.text()); });
@@ -207,6 +209,65 @@ test("a recording leads the picture: together they play, pause, jump and find ba
 
 	await page.getByRole("button", { name: "Narration", exact: true }).click();
 	expect(await sound()).toMatchObject({ paused: false, muted: true });
+	expect(problems).toEqual([]);
+	await page.close();
+}, 60_000);
+
+/** Runs in the page: a device whose voices turn up late, as Chrome's do, and say everything in a second. */
+function device() {
+	class Synthesiser extends EventTarget {
+		speaking = false;
+		pending = false;
+		private voices: Array<{ name: string; lang: string; localService: boolean; voiceURI: string }> = [];
+		private timer = 0;
+		getVoices() { return this.voices; }
+		speak(utterance: SpeechSynthesisUtterance) {
+			(window as unknown as Fixture).said.push({ text: utterance.text, voice: utterance.voice!.name });
+			this.speaking = true;
+			this.timer = window.setTimeout(() => { this.speaking = false; utterance.onend!({} as SpeechSynthesisEvent); }, 1_000);
+		}
+		cancel() { clearTimeout(this.timer); this.speaking = false; }
+		arrive() {
+			this.voices = [["English", "en-US", true], ["Online", "fr-FR", false], ["French", "fr-FR", true]].map(([name, lang, localService]) => ({ name, lang, localService, voiceURI: name }) as SpeechSynthesisVoice);
+			this.dispatchEvent(new Event("voiceschanged"));
+		}
+	}
+	class Utterance { constructor(readonly text: string) {} }
+	Object.assign(window, { said: [] });
+	for (const [name, value] of Object.entries({ speechSynthesis: new Synthesiser(), SpeechSynthesisUtterance: Utterance })) Object.defineProperty(window, name, { value });
+}
+
+test("the device's own voice reads a silent film when the learner asks, and stops with it", async () => {
+	const { page, seek, problems } = await open("/read", timing, device);
+	const said = (): Promise<Fixture["said"]> => page.evaluate(() => (window as unknown as Fixture).said);
+	const reading = page.getByRole("button", { name: "Read aloud", exact: true });
+	expect(await reading.count()).toBe(0);
+	await page.evaluate(() => (speechSynthesis as unknown as { arrive(): void }).arrive());
+	expect(await reading.getAttribute("aria-pressed")).toBe("false");
+
+	const { start } = timing.scenes[1]!;
+	const [play, pause] = ["Play", "Pause"].map((name) => page.getByRole("button", { name, exact: true }));
+	await seek(start - 1);
+	await play.click();
+	await page.waitForTimeout(300);
+	expect(await said()).toEqual([]);
+	await pause.click();
+	await seek(start);
+	await page.keyboard.press("m");
+	expect(await reading.getAttribute("aria-pressed")).toBe("true");
+	expect(await said()).toEqual([]);
+
+	await play.click();
+	expect(await said()).toEqual([{ text: speakable(sentenceAt(timing, start)!.text, "fr"), voice: "French" }]);
+	await pause.click();
+	expect(await page.evaluate(() => speechSynthesis.speaking)).toBe(false);
+	await play.click();
+	expect(await said()).toHaveLength(2);
+	await reading.click();
+	expect(await page.evaluate(() => speechSynthesis.speaking)).toBe(false);
+	expect(await pause.count()).toBe(1);
+
+	expect(await page.locator(".cx-chapters [lang=fr]").count()).toBe(spec.scenes.length);
 	expect(problems).toEqual([]);
 	await page.close();
 }, 60_000);

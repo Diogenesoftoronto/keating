@@ -5,7 +5,7 @@
  * involved; everything a learner is asked can be looked up in the code.
  */
 import {
-  arrange, askableChain, callOrder, cards, count, explain, explainChain, explainPlan, explainTest, folder, impact, listed, longestChain, matchFiles, matchNames, matchParts, missingCall, nameOf, quoted, reading,
+  arrange, askableChain, callOrder, cards, code, count, explain, explainChain, explainPlan, explainTest, folder, impact, listed, longestChain, matchFiles, matchNames, matchParts, missingCall, nameOf, quoted, reading,
   readingOfReadme, readingOfStop, readingOfTest, testUses, trace, whereIs, whoCalls, wireFiles, wireModules, type Maker,
 } from "./course-activities.js";
 import { givesAway, isChecked, minutesFor, overlaps, restsOn, shows, type LineRange } from "./course-check.js";
@@ -25,6 +25,7 @@ export * from "./course-types.js";
 export {
   arrowKey, courseLessons, courseProblems, givesAway, gradeArrange, gradeImpact, gradeWire, isChecked, lessonOfStop, minutesFor, overlaps, restsOn, shows, unitActivities, validateCodebaseCourse, type LineRange,
 } from "./course-check.js";
+export { courseChange, gradeChange, worthPredicting } from "./course-change.js";
 export { withReasons, withUnits } from "./course-story.js";
 
 export interface BuildCourseOptions {
@@ -140,9 +141,9 @@ function aimOf(activities: readonly CodeActivity[]): string {
 /** Name a lesson after the piece of work it turns on. */
 const titled = (otherwise: string) => (activities: readonly CodeActivity[]): string => {
   for (const one of activities) {
-    if (one.kind === "trace") return `From ${one.steps[0]!.symbol} to ${one.end.symbol}`;
-    if (one.kind === "try") return `Repair ${one.symbol}`;
-    if (one.kind === "arrange") return `How ${one.symbol} works`;
+    if (one.kind === "trace") return `From ${code(one.steps[0]!.symbol)} to ${code(one.end.symbol)}`;
+    if (one.kind === "try") return `Repair ${code(one.symbol)}`;
+    if (one.kind === "arrange") return `How ${code(one.symbol)} works`;
   }
   return otherwise;
 };
@@ -473,13 +474,13 @@ class Planner {
     const longest = [...way].sort((a, b) => (b.symbol.endLine - b.symbol.line) - (a.symbol.endLine - a.symbol.line));
     return {
       kind: "path", id: "path", title: program ? "Follow one run from start to end" : "Follow one call from start to end",
-      outcome: `follow the code from ${followed.steps[0]!.symbol} to ${followed.end.symbol}, and say what each step hands to the next`,
+      outcome: `follow the code from ${code(followed.steps[0]!.symbol)} to ${code(followed.end.symbol)}, and say what each step hands to the next`,
       modules: [...new Set(files.map((file) => this.#modulePath(file)))], pool, keep: [followed],
       asks: [["order", "next", "impact", "arrange", "callers", "read", "bug"], ["callers", "bug", "arrange", "next", "find", "impact"], ["read", "next", "impact", "find", "bug"]],
       lessons: [
-        { title: `From ${followed.steps[0]!.symbol} to ${followed.end.symbol}`, steps: [() => [followed], () => stops, () => [explainChain(maker, start, followed)]] },
+        { title: `From ${code(followed.steps[0]!.symbol)} to ${code(followed.end.symbol)}`, steps: [() => [followed], () => stops, () => [explainChain(maker, start, followed)]] },
         {
-          title: titled(`Inside ${nameOf(longest[0]!)}`),
+          title: titled(`Inside ${code(nameOf(longest[0]!))}`),
           steps: [
             () => pool("arrange"), (done) => [...stops, ...[...longest, ...this.#beyond(done, more)].map((site) => reading(maker, site))], () => pool("bug"),
             (done) => this.#following(done, [...way, ...more]).map((site) => impact(maker, site)), (done) => this.#dwelt(done, [...way, ...more]).map((site) => explain(maker, site)),
@@ -508,6 +509,7 @@ class Planner {
 
   #part({ label, module, files }: Part): Draft {
     const maker = this.#maker;
+    const named = label === folder(".") ? label : code(label);
     const paths = new Set(files.map((file) => this.#index.files[file]!.path));
     const visited = this.#tour.filter((stop) => paths.has(stop.path) && !["orientation", "layout", "tests", "change"].includes(stop.kind));
     const stops = visited.map(readingOfStop);
@@ -520,30 +522,30 @@ class Planner {
     const id = `part-${module === "." ? "root" : module.replace(/[^A-Za-z0-9]+/g, "-").replace(/^-|-$/g, "").slice(0, 40)}-${shortHash(`${module}\0${label}`).slice(0, 6)}`;
     const whole = files.length > 1;
     return {
-      kind: "part", id, title: `Inside ${label}`, modules: [module], pool,
+      kind: "part", id, title: `Inside ${named}`, modules: [module], pool,
       outcome: (done) => {
-        const taught = [...new Set(done.flatMap((one) => one.kind === "arrange" || one.kind === "try" ? [one.symbol] : one.kind === "read" && one.stopId === null ? [one.title.split(" in ")[0]!] : one.kind === "read" ? one.symbols.slice(0, 1) : []))].slice(0, 2);
-        return `say what ${label} is for, ${taught.length ? `explain ${listed(taught)}, ` : ""}and tell what a change to ${whole ? "it" : "that file"} would touch`;
+        const taught = [...new Set(done.flatMap((one) => one.kind === "arrange" || one.kind === "try" ? [code(one.symbol)] : one.kind === "read" && one.stopId === null ? [one.title.split(" in ")[0]!] : one.kind === "read" ? one.symbols.slice(0, 1).map(code) : []))].slice(0, 2);
+        return `say what ${named} is for, ${taught.length ? `explain ${listed(taught)}, ` : ""}and tell what a change to ${whole ? "it" : "that file"} would touch`;
       },
       asks: [["bug", "next", "impact", "arrange", "names", "callers", "read", "find"], ["read", "arrange", "callers", "find", "impact", "bug", "shape", "next"], ["bug", "names", "next", "impact", "read", "callers"]],
       lessons: [
         {
-          title: `What ${label} is for`,
+          title: `What ${named} is for`,
           steps: [
             () => [...leading.map((site) => whereIs(maker, site)), ...pool("find")],
             (done) => [...stops, ...this.#following(done, leading).map((site) => reading(maker, site)), ...functions.map((site) => reading(maker, site))],
             (done) => [...this.#following(done, sites).map((site) => impact(maker, site)), ...pool("shape")], () => pool("names"),
-            () => [cards(maker, sites.filter(({ symbol }) => !symbol.parent), `Names in ${label}`)],
+            () => [cards(maker, sites.filter(({ symbol }) => !symbol.parent), `Names in ${named}`)],
           ],
         },
         {
-          title: titled(`How ${label} does its work`),
+          title: titled(`How ${named} does its work`),
           steps: [
             () => pool("arrange"), () => pool("bug"), (done) => [...stops, ...[...this.#beyond(done, functions), ...leading, ...functions].map((site) => reading(maker, site))],
             (done) => [...this.#following(done, functions).map((site) => whoCalls(maker, site, files.slice(0, SCOPE_FILES))), ...pool("next")], (done) => this.#dwelt(done, [...leading, ...functions]).map((site) => explain(maker, site)),
           ],
         },
-        { title: titled(`Find your way through ${label}`), steps: [() => pool("try"), () => pool("trace"), () => pool("read"), () => pool("next")] },
+        { title: titled(`Find your way through ${named}`), steps: [() => pool("try"), () => pool("trace"), () => pool("read"), () => pool("next")] },
         ...(whole ? [{ title: "How the files fit together", steps: [() => pool("wire"), () => [...stops, ...leading.map((site) => reading(maker, site))], () => pool("shape"), () => pool("callers")] }] : []),
       ],
     };
@@ -606,8 +608,8 @@ class Planner {
       lessons: [
         { title: "What one real change did", steps: [() => [change], () => this.#stops("change")] },
         practised
-          ? { title: `Plan a change to ${nameOf(practised.site)}`, brief: practised.brief, steps: [...practised.activities.map((one) => () => [one]), () => [explainPlan(maker, practised.site)]] }
-          : { title: target ? `Plan a change to ${nameOf(target)}` : "Plan a change", steps: [() => target ? [impact(maker, target)] : [], () => target ? [impact(maker, target, "test")] : [], () => target ? [explainPlan(maker, target)] : []] },
+          ? { title: `Plan a change to ${code(nameOf(practised.site))}`, brief: practised.brief, steps: [...practised.activities.map((one) => () => [one]), () => [explainPlan(maker, practised.site)]] }
+          : { title: target ? `Plan a change to ${code(nameOf(target))}` : "Plan a change", steps: [() => target ? [impact(maker, target)] : [], () => target ? [impact(maker, target, "test")] : [], () => target ? [explainPlan(maker, target)] : []] },
         { title: titled("Make it work again"), steps: [() => pool("try"), () => pool("bug"), () => this.#stops("change")] },
       ],
     };

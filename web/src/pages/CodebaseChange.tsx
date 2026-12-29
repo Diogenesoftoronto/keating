@@ -11,6 +11,8 @@ import { ago, plural } from "../components/codebase/labels";
 import { FailurePage, OpeningPage } from "../components/codebase/Opening";
 import { Panes } from "../components/codebase/Panes";
 import { PracticeRoundView, type PracticeRound } from "../components/codebase/PracticeView";
+import { AuthorsWords, prepareReview, ReviewWhy, useReview } from "../components/codebase/WhyNote";
+import { CodeSpans } from "../components/lesson/CodeSpans";
 import { AppBar, Button, Chip } from "../design-system/kit";
 import { useMediaQuery } from "../hooks/use-media-query";
 import { useSeo } from "../hooks/useSeo";
@@ -25,21 +27,30 @@ const STATE: Record<"open" | "merged" | "closed", string> = { open: "Open", merg
 
 const asSentence = (name: string) => name.charAt(0).toUpperCase() + name.slice(1);
 
-/** What the change is, in its author's words, before Keating says anything about it. */
+/** What the change was for, in the words of whoever had the problem and whoever made it, before Keating says anything about what it did. */
 function About({ reviewed, begin, watch }: { reviewed: ReviewedChange; begin(): void; watch(): void }) {
-	const { repo, change, walkthrough } = reviewed;
+	const { repo, change, walkthrough, older, newer } = reviewed;
 	const { revision } = change;
-	const added = change.files.reduce((sum, file) => sum + file.additions, 0);
-	const removed = change.files.reduce((sum, file) => sum + file.deletions, 0);
+	const why = useReview(repo, change);
+	// Lock files and generated code are not read, so what is said about the change is about the others.
+	const isRead = useMemo(() => { const paths = new Set([older, newer].flatMap((side) => side?.index.files.map((file) => file.path) ?? [])); return (file: { path: string }) => paths.has(file.path); }, [older, newer]);
+	const read = change.files.filter(isRead);
+	const unread = change.files.filter((file) => !isRead(file));
+	const added = read.reduce((sum, file) => sum + file.additions, 0);
+	const removed = read.reduce((sum, file) => sum + file.deletions, 0);
 	return <div className="cb-about">
 		<header>
 			<p className="cb-byline">{asSentence(changeName(repo.kind, change))}{change.author && ` by ${change.author}`}{change.date && `, ${ago(change.date)}`}{change.state && <Chip>{STATE[change.state]}</Chip>}</p>
 			<h2>{change.title}</h2>
 			{revision && <p className="cb-faint">Revision {revision.number} of {revision.of}{revision.author && ` from ${revision.author}`}, {change.state === "merged" ? "the one that was merged" : revision.number === revision.of ? "the latest" : "the latest that changes anything"}.</p>}
-			<p className="cb-lede">{walkthrough.summary}</p>
-			<div className="cb-actions">{walkthrough.steps.length > 0 && <><Button variant="primary" glyph="right" onClick={begin}>Walk through it</Button><Button glyph="play" onClick={watch}>Watch it</Button></>}<span className="cb-faint">{plural(walkthrough.steps.length, "step")} · {plural(change.files.length, "file")} · <span className="cb-added">+{added.toLocaleString()}</span> <span className="cb-removed">−{removed.toLocaleString()}</span></span></div>
+			<ReviewWhy change={change} why={why} />
+			<h3>What it did</h3>
+			<p className="cb-lede"><CodeSpans text={walkthrough.summary} /></p>
+			<div className="cb-actions">{walkthrough.steps.length > 0 && <><Button variant="primary" glyph="right" onClick={begin}>Walk through it</Button><Button glyph="play" onClick={watch}>Watch it</Button></>}<span className="cb-faint">{plural(walkthrough.steps.length, "step")} · <span className="cb-added">+{added.toLocaleString()}</span> <span className="cb-removed">−{removed.toLocaleString()}</span></span></div>
+			{unread.length > 0 && <p className="cb-faint">{unread.length > 3 ? `It also changes ${unread.length} files that Keating does not read, such as lock files and generated code.`
+				: <>It also changes {unread.map((file, at) => <span key={file.path}>{at > 0 && (at === unread.length - 1 ? " and " : ", ")}<code>{file.path}</code></span>)}, which Keating does not read.</>}</p>}
 		</header>
-		{change.body && <section><h3>What the author wrote</h3><p className="cb-author-words">{change.body}</p></section>}
+		<AuthorsWords change={change} why={why} />
 		{walkthrough.affected.modules.length > 0 && <section><h3>Parts of the code it touches</h3><p className="cb-packages">{walkthrough.affected.modules.map((module) => <code key={module}>{module === "." ? "top folder" : module}</code>)}</p></section>}
 		{!walkthrough.steps.length && <p className="cb-problem">Nothing in it changes code that Keating reads, so there is nothing to walk through.</p>}
 		{change.incomplete && <p className="cb-faint">Only some of the changed files are listed, because there are so many.</p>}
@@ -119,7 +130,7 @@ export function ChangePage({ link, change }: { link: RepoRef; change: RepoChange
 		setFailure(undefined);
 		openChange(link, change, { signal: controller.signal, onStage: (next) => { if (!controller.signal.aborted) setStage(next); } }).then(async (reviewed) => {
 			const key = progressKey(link, reviewed.repo);
-			const progress = await openProgress(key);
+			const [progress] = await Promise.all([openProgress(key), prepareReview(reviewed.repo, reviewed.change)]);
 			if (!controller.signal.aborted) setReady({ reviewed, progress: progress ?? emptyProgress(key, reviewed.change.to, Date.now()) });
 		}).catch((error: unknown) => { if (!controller.signal.aborted) setFailure(explainFailure(error, link)); });
 		return () => controller.abort();

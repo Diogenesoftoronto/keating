@@ -211,6 +211,21 @@ export interface FeedbackEntry {
 	topicSource?: "session-title" | "explicit" | "turn-analysis";
 }
 
+/** The last rating of a reply stands: a learner who changes their mind does not count as both. */
+function standingFeedback(entries: FeedbackEntry[]): FeedbackEntry[] {
+	const ratedReply = (entry: FeedbackEntry) =>
+		entry.messageId && entry.source !== "turn-analysis" ? JSON.stringify([entry.sessionId, entry.messageId]) : null;
+	const last = new Map<string, FeedbackEntry>();
+	for (const entry of entries) {
+		const reply = ratedReply(entry);
+		if (reply && (last.get(reply)?.createdAt ?? -Infinity) <= entry.createdAt) last.set(reply, entry);
+	}
+	return entries.filter((entry) => {
+		const reply = ratedReply(entry);
+		return !reply || last.get(reply) === entry;
+	});
+}
+
 export interface LearnerState {
 	schemaVersion: typeof LEARNER_STATE_SCHEMA_VERSION;
 	topicsExplored: string[];
@@ -386,6 +401,8 @@ export interface QuestionCheckRecord {
 	source?: OpenUiRecordSource;
 	/** The quiz submission this answer belongs to, as `grade_quiz` addresses it. */
 	quiz?: { resultId: string; questionId: string };
+	/** The learner had a hint, the material or the tutor in view. Such an answer says less about what they know. */
+	assisted?: true;
 }
 
 export interface OpenUiRecordSource {
@@ -507,6 +524,12 @@ function transactionCompletion(transaction: IDBTransaction): Promise<void> {
 		transaction.onerror = () => reject(transaction.error ?? new Error("IndexedDB transaction failed."));
 		transaction.onabort = () => reject(transaction.error ?? new Error("IndexedDB transaction aborted."));
 	});
+}
+
+/** A write counts once its transaction commits. The request can succeed and still be taken back, for example when storage is full. */
+async function committed<T>(store: IDBObjectStore, request: IDBRequest<T>): Promise<T> {
+	const [value] = await Promise.all([requestValue(request), transactionCompletion(store.transaction)]);
+	return value;
 }
 
 function targetForOpenUiAction(document: UiDocument, nodeId: string): { node: UiDocumentNode; question?: UiQuestion } | null {
@@ -806,11 +829,7 @@ export class KeatingStorage {
 
 	private async put<T>(storeName: string, data: T): Promise<string> {
 		const store = await this.getStore(storeName, "readwrite");
-		return new Promise((resolve, reject) => {
-			const request = store.put(data);
-			request.onsuccess = () => resolve(request.result as string);
-			request.onerror = () => reject(request.error);
-		});
+		return await committed(store, store.put(data)) as string;
 	}
 
 	private async putMany<T>(storeName: string, records: T[] | undefined): Promise<number> {
@@ -841,11 +860,7 @@ export class KeatingStorage {
 
 	private async deleteById(storeName: string, id: string): Promise<void> {
 		const store = await this.getStore(storeName, "readwrite");
-		return new Promise((resolve, reject) => {
-			const request = store.delete(id);
-			request.onsuccess = () => resolve();
-			request.onerror = () => reject(request.error);
-		});
+		await committed(store, store.delete(id));
 	}
 
 	private generateId(): string {
@@ -914,7 +929,7 @@ export class KeatingStorage {
 	/** Rebuild the displayed learner profile from its durable evidence records, together with any other change to the record. */
 	private async refreshDerivedLearnerProfile(change?: (state: LearnerState) => void): Promise<LearnerState> {
 		const [feedback, quizResults, questionChecks, cardReviews] = await Promise.all([
-			this.getAll<FeedbackEntry>(STORES.FEEDBACK),
+			this.getFeedback(),
 			this.getAll<QuizResultRecord>(STORES.QUIZ_RESULTS),
 			this.getAll<QuestionCheckRecord>(STORES.QUESTION_CHECKS),
 			this.getAll<CardReviewRecord>(STORES.CARD_REVIEWS),
@@ -938,7 +953,7 @@ export class KeatingStorage {
 				kind: "diagnostic" as const,
 				score: check.score,
 				createdAt: check.createdAt,
-				weight: 0.8,
+				weight: check.assisted ? 0.3 : 0.8,
 				note: check.misconception,
 			})),
 			...cardReviews.map((review) => ({
@@ -1838,10 +1853,8 @@ export class KeatingStorage {
 	}
 
 	async getFeedback(topic?: string): Promise<FeedbackEntry[]> {
-		if (topic) {
-			return this.getByTopic<FeedbackEntry>(STORES.FEEDBACK, topic);
-		}
-		return this.getAll<FeedbackEntry>(STORES.FEEDBACK);
+		const standing = standingFeedback(await this.getAll<FeedbackEntry>(STORES.FEEDBACK));
+		return topic ? standing.filter((entry) => entry.topic === topic) : standing;
 	}
 
 	// Learner State
@@ -1969,51 +1982,7 @@ export class KeatingStorage {
 		return this.getAll<PromptEvolutionResult>(STORES.PROMPT_EVOLUTIONS);
 	}
 
-	// Improvements
-	async saveImprovementAttempt(attempt: {
-		proposalId: string;
-		baselineScore: number;
-		afterScore: number | null;
-		scoreDelta: number | null;
-		accepted: boolean;
-		targets: string;
-		hypothesis: string;
-	}): Promise<ImprovementAttemptRecord> {
-		const record: ImprovementAttemptRecord = {
-			id: this.generateId(),
-			createdAt: Date.now(),
-			...attempt,
-			sessionId: this.currentSessionId ?? undefined,
-		};
-		await this.put(STORES.IMPROVEMENTS, record);
-
-		const archive = await this.getImprovementArchive();
-		archive.attempts.push({
-			proposal: {
-				id: attempt.proposalId,
-				timestamp: new Date().toISOString(),
-				targets: [],
-				hypothesis: attempt.hypothesis,
-				baselineScore: attempt.baselineScore,
-				status: attempt.accepted ? "accepted" : "rejected",
-			},
-			baselineScore: attempt.baselineScore,
-			afterScore: attempt.afterScore,
-			scoreDelta: attempt.scoreDelta,
-			accepted: attempt.accepted,
-			completedAt: new Date().toISOString(),
-		});
-		if (attempt.accepted) {
-			archive.totalAccepted += 1;
-			archive.cumulativeImprovement += attempt.scoreDelta ?? 0;
-		} else {
-			archive.totalRejected += 1;
-		}
-		await this.saveImprovementArchive(archive);
-
-		return record;
-	}
-
+	// Improvements recorded by earlier versions. Teaching experiments keep their own records.
 	async getImprovementAttempts(): Promise<ImprovementAttemptRecord[]> {
 		return this.getAll<ImprovementAttemptRecord>(STORES.IMPROVEMENTS);
 	}
@@ -2053,20 +2022,6 @@ export class KeatingStorage {
 			cumulativeImprovement: attempts.filter((a) => a.accepted).reduce((sum, a) => sum + (a.scoreDelta ?? 0), 0),
 		};
 		return archive;
-	}
-
-	async saveImprovementArchive(archive: {
-		totalAccepted: number;
-		totalRejected: number;
-		cumulativeImprovement: number;
-		attempts: unknown[];
-	}): Promise<void> {
-		const store = await this.getStore(STORES.LEARNER_STATE, "readwrite");
-		return new Promise((resolve, reject) => {
-			const request = store.put({ id: "improvement-archive", ...archive });
-			request.onsuccess = () => resolve();
-			request.onerror = () => reject(request.error);
-		});
 	}
 
 	// Flashcard Decks (SM-2 spaced repetition)
@@ -2181,6 +2136,7 @@ export class KeatingStorage {
 			answer: check.answer,
 			score: typeof check.score === "number" ? Math.max(0, Math.min(1, check.score)) : undefined,
 			grading: check.grading,
+			...(check.assisted ? { assisted: true as const } : {}),
 			createdAt: check.createdAt ?? Date.now(),
 			sessionId: check.sessionId ?? this.currentSessionId ?? undefined,
 		};

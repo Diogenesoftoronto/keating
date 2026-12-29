@@ -2,9 +2,9 @@ import {
   BoxRenderable,
   CodeRenderable,
   MarkdownRenderable,
+  Renderable,
   TextAttributes,
   TextRenderable,
-  getTreeSitterClient,
   type MarkdownOptions,
   type MarkdownTableOptions,
   type OptimizedBuffer,
@@ -13,12 +13,13 @@ import {
   type SyntaxStyle,
 } from "@opentui/core";
 
+import { studyHighlighter } from "./highlighter.js";
 import { ASCII_BORDER_CHARS, chromeText, type TuiTheme } from "./host/theme.js";
 import { PAGE_GLYPH, PAGE_MARGIN, PAGE_WORDS } from "./page.js";
 import type { TuiColorRole } from "./palette.js";
+import { prepareTerminalMarkdown } from "./terminal-markdown.js";
 import {
   TRANSCRIPT_EMPTY_TEXT,
-  prepareTerminalMarkdown,
   streamCaret,
   type TranscriptEntry,
   type TranscriptEntryKind,
@@ -29,15 +30,6 @@ const INLINE_NOTICE_LIMIT = 96;
 
 /** Cells a code block stands in from the prose around it; its rule runs in them. */
 const CODE_INDENT = 2;
-
-/**
- * Markdown stays blank until it has been styled, and the worker that does so
- * takes most of a second to start. Start it before there is anything to read,
- * or the first answer and every resumed session would arrive as empty space.
- */
-export function warmTranscript(): void {
-  getTreeSitterClient().highlightOnce("# *a*", "markdown").catch(() => {});
-}
 
 export interface SacredTranscriptOptions {
   id?: string;
@@ -73,8 +65,17 @@ interface EntryLayer {
   /** Dim diagnostic under a one-line entry, e.g. why a tool call failed. */
   detail?: TextRenderable;
   markdown?: MarkdownRenderable;
-  renderedBody: string;
+  /** What the Markdown was set from; an entry is set again only when one of these changes. */
+  set: BodySource;
   streaming: boolean;
+}
+
+interface BodySource {
+  body: string;
+  detail: string | undefined;
+  streaming: boolean;
+  columns: number;
+  links: boolean;
 }
 
 /** Tool calls and notices are routine; they recede instead of competing with the lesson. */
@@ -150,31 +151,25 @@ class BandRenderable extends BoxRenderable {
   }
 }
 
+/** Blocks of code that have been drawn, and so have a rule to run beside them. */
+const ruled = new WeakSet<Renderable>();
+
 /**
- * How code, quotations and rules differ from OpenTUI's own rendering: code
- * stands behind a thin rule, and every line is drawn in the terminal's glyphs.
- * Each block is adjusted where OpenTUI made it, so streaming still updates it
- * in place.
+ * How code, quotations, tables and rules differ from OpenTUI's own rendering:
+ * they keep the indent they were given, code stands in behind a thin rule, and
+ * every line is drawn in the terminal's glyphs. Each block is adjusted where
+ * OpenTUI made it, so streaming still updates it in place.
  */
-function markdownBlocks(theme: TuiTheme): MarkdownOptions["renderNode"] {
-  const rule = theme.ascii ? "|" : "│";
-  const { fg, attributes } = theme.type("border");
-  const surface = theme.ground("surface");
+function markdownBlocks({ ascii }: TuiTheme): MarkdownOptions["renderNode"] {
   const renderNode: NonNullable<MarkdownOptions["renderNode"]> = (token, { defaultRender }) => {
-    if (token.type === "code") {
-      const code = defaultRender();
-      if (!code) return null;
-      code.marginLeft = CODE_INDENT;
-      code.renderBefore = (buffer) => {
-        for (let row = 0; row < code.height; row += 1) {
-          buffer.drawText(rule, code.screenX - CODE_INDENT, code.screenY + row, fg, surface, attributes);
-        }
-      };
-      return code;
-    }
-    if (!theme.ascii || (token.type !== "blockquote" && token.type !== "hr")) return null;
+    if (!["code", "blockquote", "table", "hr"].includes(token.type)) return null;
     const block = defaultRender();
-    if (block instanceof BoxRenderable) block.customBorderChars = ASCII_BORDER_CHARS;
+    if (!block) return null;
+    // Markdown keeps no indent for these; the blanks before their first line are all there is of it.
+    block.marginLeft = /^ */.exec(token.raw)![0].length + (token.type === "code" ? CODE_INDENT : 0);
+    block.width = "auto";
+    if (token.type === "code") ruled.add(block);
+    if (ascii && block instanceof BoxRenderable) block.customBorderChars = ASCII_BORDER_CHARS;
     return block;
   };
   // Without this mark OpenTUI also hands over every paragraph on its own, and
@@ -202,6 +197,7 @@ export class SacredTranscriptRenderable extends BoxRenderable {
   private readonly layers = new Map<string, EntryLayer>();
   private readonly empty: TextRenderable;
   private readonly renderNode: MarkdownOptions["renderNode"];
+  private readonly highlighter = studyHighlighter();
   /** Whether the learner's band can have half-row edges: it needs a colour of its own and block glyphs. */
   private readonly banded: boolean;
   private orderedIds: string[] = [];
@@ -222,7 +218,7 @@ export class SacredTranscriptRenderable extends BoxRenderable {
     this.columns = Math.max(20, Math.floor(options.width));
     this._tableOptions = {
       style: "columns",
-      widthMode: "full",
+      widthMode: "content",
       columnFitter: "proportional",
       wrapMode: "word",
       borders: false,
@@ -232,10 +228,8 @@ export class SacredTranscriptRenderable extends BoxRenderable {
       id: `${this.id}:empty`,
       content: options.emptyText ?? TRANSCRIPT_EMPTY_TEXT,
       ...options.theme.type("muted"),
-      width: "100%",
-      height: "auto",
-      paddingLeft: PAGE_WORDS,
-      paddingRight: PAGE_MARGIN,
+      marginLeft: PAGE_WORDS,
+      marginRight: PAGE_MARGIN,
     });
     this.add(this.empty);
     this.reconcile(options.entries ?? [], options.streaming ?? null);
@@ -269,7 +263,10 @@ export class SacredTranscriptRenderable extends BoxRenderable {
     const next = Math.max(20, Math.floor(width));
     if (next === this.columns) return;
     this.columns = next;
-    for (const layer of this.layers.values()) layer.body.width = this.bodyWidth;
+    for (const layer of this.layers.values()) {
+      layer.body.width = this.bodyWidth;
+      this.setBody(layer, layer.set);
+    }
   }
 
   update(
@@ -391,7 +388,7 @@ export class SacredTranscriptRenderable extends BoxRenderable {
     root.add(gutter);
     root.add(body);
 
-    const layer: EntryLayer = { kind: entry.kind, shape, root, body, renderedBody: "", streaming };
+    const layer: EntryLayer = { kind: entry.kind, shape, root, body, set: this.sourceOf({ ...entry, streaming }), streaming };
     if (shape === "line") {
       layer.line = new TextRenderable(this.ctx, {
         id: `${this.id}:line:${entry.id}`,
@@ -422,11 +419,11 @@ export class SacredTranscriptRenderable extends BoxRenderable {
         });
         body.add(layer.title);
       }
-      layer.renderedBody = this.renderBody(entry, streaming);
       layer.markdown = new MarkdownRenderable(this.ctx, {
         id: `${this.id}:body:${entry.id}`,
-        content: layer.renderedBody,
+        content: this.bodyOf(layer.set),
         syntaxStyle: this.syntaxStyle,
+        treeSitterClient: this.highlighter,
         fg: theme.ink("text"),
         width: "100%",
         height: "auto",
@@ -435,6 +432,7 @@ export class SacredTranscriptRenderable extends BoxRenderable {
         streaming,
         tableOptions: this._tableOptions,
         renderNode: this.renderNode,
+        renderBefore: (buffer) => this.drawCodeRules(layer, buffer),
       });
       // Markdown is styled a moment after it is laid out. The learner just typed
       // these words, so they show as typed until then instead of blinking out.
@@ -461,18 +459,42 @@ export class SacredTranscriptRenderable extends BoxRenderable {
     }
     if (!layer.markdown) return;
     if (streaming && !layer.markdown.streaming) layer.markdown.streaming = true;
-    const renderedBody = this.renderBody(entry, streaming);
-    if (renderedBody !== layer.renderedBody) {
-      layer.markdown.content = renderedBody;
-      layer.renderedBody = renderedBody;
-    }
+    this.setBody(layer, { ...entry, streaming });
     if (!streaming && layer.markdown.streaming) layer.markdown.streaming = false;
     layer.streaming = streaming;
   }
 
-  private renderBody(entry: TranscriptEntry, streaming: boolean): string {
-    const body = `${prepareTerminalMarkdown(entry.body)}${streaming ? streamCaret(this.theme.profile) : ""}`;
-    return entry.detail ? `${body}\n\n${quotedDetail(entry.detail)}` : body;
+  private sourceOf({ body, detail, streaming }: Pick<BodySource, "body" | "streaming"> & { detail?: string }): BodySource {
+    return { body, detail, streaming, columns: this.bodyWidth, links: this.ctx.capabilities?.hyperlinks === true };
+  }
+
+  /** Set an entry's Markdown for the page as it is now, if that would change anything. */
+  private setBody(layer: EntryLayer, entry: Pick<BodySource, "body" | "streaming"> & { detail?: string }): void {
+    if (!layer.markdown) return;
+    const next = this.sourceOf(entry);
+    const { set } = layer;
+    if ((Object.keys(next) as Array<keyof BodySource>).every((key) => next[key] === set[key])) return;
+    layer.set = next;
+    layer.markdown.content = this.bodyOf(next);
+  }
+
+  private bodyOf({ body, detail, streaming, columns, links }: BodySource): string {
+    const { profile } = this.theme;
+    const set = prepareTerminalMarkdown(body, {
+      glyphMode: profile.design.glyphMode, columns, links, ...(streaming ? { caret: streamCaret(profile) } : {}),
+    });
+    return detail ? `${set}\n\n${quotedDetail(detail)}` : set;
+  }
+
+  /** Code draws only its text, so the rule beside it is drawn by the Markdown around it. */
+  private drawCodeRules({ markdown }: EntryLayer, buffer: OptimizedBuffer): void {
+    const { fg, attributes } = this.theme.type("border");
+    for (const block of markdown?.getChildren() ?? []) {
+      if (!(block instanceof Renderable) || !ruled.has(block)) continue;
+      for (let row = 0; row < block.height; row += 1) {
+        buffer.drawText(this.theme.ascii ? "|" : "│", block.screenX - CODE_INDENT, block.screenY + row, fg, undefined, attributes);
+      }
+    }
   }
 
   /**

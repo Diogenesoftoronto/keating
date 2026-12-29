@@ -22,7 +22,7 @@ export const extensionCommandSpecs: CommandSpec[] = [
 	{ name: "teaching-bench", args: "[--cases <JSON pack>]", section: "Optimization", description: "Execute training episodes without accessing a release holdout.", cliOnly: true },
 	{ name: "learning-check", args: "start|show|list|submit [options]", section: "Assessment", description: "Record revision-linked prechecks, postchecks, delayed recall, and transfer.", cliOnly: true },
 	{ name: "evolve",       args: "[topic]",        section: "Optimization",  description: "Save unvalidated policy proposals; preserve the active policy." },
-	{ name: "prompt-evolve",args: "[name]",         section: "Optimization",  description: "Evolve a prompt template with ACE." },
+	{ name: "prompt-evolve",args: "[name]",         section: "Optimization",  description: "Propose a revised prompt template; preserve the source prompt." },
 	{ name: "prompt-eval",  args: "<prompt>",         section: "Optimization",  description: "Evaluate a prompt template in a single pass." },
 	{ name: "improve",      args: "[history|accept <id>|reject <id>]", section: "Self-Improvement", description: "Generate or resolve a self-improvement proposal." },
 	{ name: "auto-improve", args: "[--force]", section: "Self-Improvement", description: "Propose one teaching skill and require fresh validation and sealed holdout gates." },

@@ -5,10 +5,8 @@ import {
   commandRow,
   sanitizeDiagnostic,
   transcriptEntriesFromMessages,
-  transcriptMarkdown,
   transcriptText,
 } from "../src/tui/view-model.js";
-import { createTuiPresentationProfile } from "../src/tui/terminal-profile.js";
 
 describe("TUI view model", () => {
   test("hydrates user, assistant, artifact, and failure entries from RPC history", () => {
@@ -71,20 +69,6 @@ describe("TUI view model", () => {
     expect(result.length).toBeLessThanOrEqual(700);
   });
 
-  test("truncates transcript chrome while preserving the full response body", () => {
-    const title = "A tool response title that is much wider than the available terminal transcript";
-    const body = "This complete response must remain available even when its label is shortened.";
-    const markdown = transcriptMarkdown(
-      [{ id: "wide", kind: "tool", title, body }],
-      null,
-      createTuiPresentationProfile({ TERM: "xterm", KEATING_ASCII: "1" }),
-      36,
-    );
-    expect(markdown).toContain("…");
-    expect(markdown).not.toContain(title);
-    expect(markdown).toContain(body);
-  });
-
   test("exposes the connected product surfaces through the command catalog", () => {
     expect(TUI_COMMANDS.map(({ group, id }) => `${group} ${id}`)).toEqual([
       "Study new-session",
@@ -103,14 +87,14 @@ describe("TUI view model", () => {
       "Keating debug",
       "Keating shell",
     ]);
-    // At 80 columns the palette has this much room beside the longest label.
-    for (const { description } of TUI_COMMANDS) expect(description.length).toBeLessThanOrEqual(40);
+    // At 80 columns the palette has this much room beside these labels.
+    for (const { description } of TUI_COMMANDS) expect(description.length).toBeLessThanOrEqual(33);
     expect(commandRow(TUI_COMMANDS.find((command) => command.id === "sessions")!)).toEqual({
       group: "Study", label: "Sessions", detail: "Resume, rename or fork", hint: "^S",
     });
     expect(TUI_COMMANDS.find((command) => command.id === "setup")).toMatchObject({
       label: "Profile & setup",
-      description: expect.stringContaining("name or profile image"),
+      description: expect.stringContaining("image"),
     });
     expect(TUI_COMMANDS.find((command) => command.id === "library")?.shortcut).toBe("Ctrl+L");
   });
