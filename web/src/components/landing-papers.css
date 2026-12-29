@@ -1,0 +1,22 @@
+.lp-papers {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1.2fr);
+  align-items: center;
+  gap: 1.3rem 2.2rem;
+}
+.lp-papers .lead { margin-top: .5rem; max-width: 36ch; }
+.lp-paper-questions { grid-column: 1 / -1; display: grid; gap: .5rem; }
+.lp-paper-questions h3 { font-size: .92rem; line-height: 1.2; }
+.lp-paper-questions ul { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); column-gap: 2.2rem; }
+.lp-paper-questions li { display: grid; border-top: 1px solid var(--line-soft); }
+.lp-paper-questions li a { display: flex; align-items: center; min-height: max(44px, 1.9rem); padding-block: .3rem; color: var(--ink); font: max(17px, .79rem)/1.35 var(--k-reading); }
+.lp-paper-questions li a:hover { color: var(--green-deep); text-decoration: underline; text-underline-offset: .2em; }
+.lp-paper-questions > p { color: var(--ink-soft); font-size: max(14px, .6rem); }
+.lp-paper-questions > p a { color: var(--green-deep); text-decoration: underline; text-underline-offset: .15em; }
+@media (max-width: 800px) {
+  .lp-papers { grid-template-columns: minmax(0, 1fr); gap: 1rem; }
+  .lp-papers .lead { max-width: none; }
+}
+@media (max-width: 600px) {
+  .lp-paper-questions ul { grid-template-columns: minmax(0, 1fr); }
+}
