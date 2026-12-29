@@ -174,7 +174,7 @@ for (const { label, quotes, source } of whatWasSaid(change)) console.log(label, 
 if (!isTold(change)) console.log("Keating found no reason in it.");
 ```
 
-To add another forge, write a `WhyReader` for it and return it from `createWhyReader`. Say in each method what it costs. The note, the review, the tutor and what is kept on the device need no change, and the note appears by itself.
+To add another forge, write a `WhyReader` for it and return it from `createWhyReader`. Say in each method what it costs. The comments on `WhyReader` say what each of them has to promise, also for a forge that cannot say how many changes there are, or that runs on somebody's own small machine. The note, the review, the tutor and what is kept on the device need no change, and the note appears by itself.
 
 The rules that find a reason in a text are in [`story/reasons.ts`](../shared/codebase/story/reasons.ts) and [`story/cues.ts`](../shared/codebase/story/cues.ts). Everything that shows a reason goes through `whatWasSaid`, so that a request is never labelled as a commit message or the other way round.
 

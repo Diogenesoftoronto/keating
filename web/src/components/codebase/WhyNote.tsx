@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
 import {
-	asShown, authorsWords, FORGES, isForge, isSilent, isTold, readMessage, saysMore, targetOf, whatWasSaid, whyReview,
+	asShown, authorsWords, changeName, FORGES, isForge, isSilent, isTold, saysMore, shortNumber, targetOf, whatWasSaid, whyReview,
 	type IndexedFile, type LocatedRepo, type RepoChange, type CutQuote, type SaidOptions, type StorySource, type ToldChange, type WhyChange,
 } from "../../../../shared/codebase/index.js";
 import { KeatingGlyph } from "../../design-system/glyphs";
@@ -36,12 +36,15 @@ function spans(ranges: readonly Lines[]): string {
 
 const sentence = (text: string) => text.charAt(0).toUpperCase() + text.slice(1);
 
+/** What people call a change that is put forward, on the forge the repository is on. */
+const proposalOn = ({ kind }: LocatedRepo) => isForge(kind) ? FORGES[kind].change : "pull request";
+
 /** Where some words stand, as a link to them is called. A title is worth showing only when it does not stand above the words already, or is what is quoted. */
 function sourceName({ kind, id, title }: StorySource, quotes: readonly CutQuote[]): string {
 	const name = id.slice(id.indexOf(":") + 1);
 	if (kind === "commit") return `commit ${name.slice(0, 7)}`;
-	if (kind === "pull") return /^\d+$/.test(name) ? `#${name}` : name.slice(0, 7);
-	return kind === "issue" && quotes.some(({ text }) => title.includes(text)) ? `issue #${name}` : title;
+	if (kind === "pull") return shortNumber(name);
+	return kind === "issue" && quotes.some(({ text }) => title.includes(text)) ? `issue ${shortNumber(name)}` : title;
 }
 
 /**
@@ -49,13 +52,13 @@ function sourceName({ kind, id, title }: StorySource, quotes: readonly CutQuote[
  * `known` is the source whose writer and date stand right above. `ph-no-capture` keeps the words and their addresses out of analytics.
  */
 function Voices({ change, options, known, heading: Heading = "h5" }: { change: WhyChange; options?: SaidOptions; known?: string; heading?: "h3" | "h5" }) {
-	const { now } = useDesk();
+	const { repo, now } = useDesk();
 	const { sources, turnedDown, reasons } = change;
 	const words = (quote: CutQuote, source: StorySource, quotes: readonly CutQuote[] = [quote]) => <WrittenWords key={quote.text} text={asShown(quote)} title={sourceName(source, quotes)} url={source.url}
 		date={source.id === known ? null : source.date} by={source.id === known ? undefined : source.by ?? undefined} now={now} />;
 	const guess = reasons.find(({ basis }) => basis === "inferred");
 	return <>
-		{whatWasSaid(change, options).map(({ label, quotes, source }) => <div key={source.id} className="cw-said cw-one ph-no-capture"><Heading>{label}</Heading>{quotes.map((quote) => words(quote, source, quotes))}</div>)}
+		{whatWasSaid(change, { proposal: proposalOn(repo), ...options }).map(({ label, quotes, source }) => <div key={source.id} className="cw-said cw-one ph-no-capture"><Heading>{label}</Heading>{quotes.map((quote) => words(quote, source, quotes))}</div>)}
 		{turnedDown.length > 0 && <div className="cw-said ph-no-capture"><Heading>What was turned down</Heading>{turnedDown.map((quote) => { const source = sources.find(({ id }) => id === quote.source); return source && words(quote, source); })}</div>}
 		{guess && <p className="cw-guess"><CodeProse text={guess.text} /> <em className="cs-guess" title="Nobody wrote this. It is what the change itself suggests.">Keating’s guess</em></p>}
 	</>;
@@ -103,19 +106,22 @@ function Ask({ work, children, quiet = false }: AskProps) {
 
 /** The rest of what was written about a change: read when somebody asks, and then a way to the whole of it. */
 function Discussion({ history, change: { commit } }: { history: CodeHistory; change: WhyChange }) {
+	const { repo } = useDesk();
 	const found = history.discussion(commit.sha);
-	const { pull } = useMemo(() => readMessage(commit.message), [commit]);
-	if (!found) return <Ask quiet work={() => history.readDiscussion(commit)}>{pull ? `See what pull request #${pull} says` : "See what was said about it"}</Ask>;
+	const pull = useMemo(() => history.pullNamedBy(commit), [history, commit]);
+	const name = (kind: "pull" | "issue", number: number | string) => kind === "pull" ? changeName(repo.kind, { pull: number }) : `issue ${shortNumber(number)}`;
+	if (!found) return <Ask quiet work={() => history.readDiscussion(commit)}>{pull ? `See what ${name("pull", pull)} says` : "See what was said about it"}</Ask>;
 	const talk = [found.pull, ...found.issues].filter((one) => one !== null);
-	if (!talk.length) return <p className="cb-faint">No pull request or issue is linked to it.</p>;
-	return <p className="cw-links">{talk.map(({ kind, number, url, comments }) => <a key={url} href={url} target="_blank" rel="noreferrer">{kind === "pull" ? "Pull request" : "Issue"} #{number}{comments > 0 && `, ${plural(comments, "comment")}`}<KeatingGlyph name="ext" size={11} label="Opens in a new tab" /></a>)}</p>;
+	if (!talk.length) return <p className="cb-faint">No {proposalOn(repo)} or issue is linked to it.</p>;
+	return <p className="cw-links">{talk.map(({ kind, number, url, comments }) => <a key={url} href={url} target="_blank" rel="noreferrer">{sentence(name(kind, number))}{comments > 0 && `, ${plural(comments, "comment")}`}<KeatingGlyph name="ext" size={11} label="Opens in a new tab" /></a>)}</p>;
 }
 
 /** What to say where there are no words to show. That nobody wrote any is said only when that is so. */
 function Silence({ history, change }: { history: CodeHistory; change: WhyChange }) {
+	const { repo } = useDesk();
 	const { pull, issues } = history.discussion(change.commit.sha) ?? { pull: null, issues: [] };
 	return <p className="cw-silence">{!change.isBare ? "Keating found no reason in what was written."
-		: `The commit says no more than that${pull || issues.length ? `, and the ${pull ? "pull request" : "issue"} was opened with only a title` : ""}.`}</p>;
+		: `The commit says no more than that${pull || issues.length ? `, and the ${pull ? proposalOn(repo) : "issue"} was opened with only a title` : ""}.`}</p>;
 }
 
 interface ChangeProps extends ToldChange {
@@ -135,10 +141,10 @@ function Title({ change: { commit, title } }: { change: WhyChange }) {
 /** One change, who made it and when, and why, as far as anyone wrote it down. `askedWith` is the title of another one in the list, which tells the request behind both. */
 function Change({ history, change, lines, path, askedWith }: ChangeProps) {
 	const { now } = useDesk();
-	const { commit, also } = change;
+	const { commit, by, also } = change;
 	return <li>
 		<p className="cw-title"><Title change={change} /></p>
-		<p className="cb-faint">{commit.author}, <time dateTime={commit.date} title={new Date(commit.date).toLocaleDateString()}>{ago(commit.date, now)}</time>{lines && lines.length > 0 && `, ${spans(lines)}`}</p>
+		<p className="cb-faint">{by && `${by}, `}<time dateTime={commit.date} title={new Date(commit.date).toLocaleDateString()}>{ago(commit.date, now)}</time>{lines && lines.length > 0 && `, ${spans(lines)}`}</p>
 		{path && change.path && change.path !== path && <p className="cb-faint">The file was called <code>{change.path}</code> then.</p>}
 		<Voices change={change} known={`commit:${commit.sha}`} />
 		{askedWith && <p className="cb-faint">It was made for the same request as “<CodeSpans text={askedWith} />”.</p>}
@@ -259,7 +265,7 @@ export function WhyNote({ file, lines }: { file: IndexedFile; lines?: Lines }) {
 	const isUnread = !history.file(file.path);
 	const here = <FileHere history={history} path={file.path} />;
 	return <div className="cw">
-		{isUnread && <div className="cw-lead"><h4>Why it is this way</h4><p>What people wrote when they made this and changed it. Looking it up takes a few of the 60 questions {history.forge} answers in an hour.</p></div>}
+		{isUnread && <div className="cw-lead"><h4>Why it is this way</h4><p>What people wrote when they made this and changed it. {history.hourly ? `Looking it up takes a few of the ${history.hourly} questions ${history.forge} answers in an hour.` : `Keating looks it up on ${history.forge} when you ask.`}</p></div>}
 		{lines ? <LinesPart key={`${lines.startLine}-${lines.endLine}`} history={history} file={file} lines={lines}>{here}</LinesPart> : here}
 		<FileSince history={history} path={file.path} isAside={lines !== undefined && history.lines(file.path, lines) !== undefined} />
 	</div>;
@@ -279,12 +285,10 @@ export function useReview(repo: LocatedRepo, change: RepoChange): WhyChange {
 
 /** The problem a change answers, what was asked for, and what its author says: all of it before anything about what the change did. */
 export function ReviewWhy({ change, why }: { change: RepoChange; why: WhyChange }) {
-	const { repo } = useDesk();
-	const proposal = isForge(repo.kind) ? FORGES[repo.kind].change : undefined;
 	// What is proposed can come without the messages of its commits, and those may say why.
 	const isRead = change.kind === "commit" || change.commits !== undefined;
 	return <div className="cw cw-review">
-		<Voices change={why} heading="h3" options={{ problemFirst: true, ...(proposal ? { proposal } : {}) }} />
+		<Voices change={why} heading="h3" options={{ problemFirst: true }} />
 		{isSilent(why) && why.isBare && !why.reasons.length && isRead && <p className="cw-silence">Nobody wrote down why this was done.</p>}
 	</div>;
 }
