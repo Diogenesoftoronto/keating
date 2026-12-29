@@ -7,12 +7,13 @@
 import { clip } from "./analyse/source-text.js";
 import { readCode } from "./analyse/index.js";
 import { describingParagraphs } from "./analyse/markdown.js";
-import { baseName, directoryOf } from "./classify.js";
+import { baseName, directoryOf, PROGRAMMING_LANGUAGES } from "./classify.js";
 import { carriedFrom, distancesFrom } from "./graph.js";
 import { compareText, shortHash } from "./hash.js";
 import { lineAt } from "./lex.js";
 import { aboutSymbol, lower, sentenceList, tick } from "./modules.js";
 import { doing, doingIt, fullName, isCallable, isType, parametersOf, projectOf, sameSymbol, spanOf, stemOf, type Declared, type Project, type Reference } from "./project.js";
+import { rootOf, talkOf, wordsOf, type Talk } from "./readme.js";
 import { CODEBASE_SCHEMA_VERSION, type CodebaseIndex, type CodebaseTour, type FileTexts, type IndexedSymbol, type IndexReference, type TourEdge, type TourStop, type TourStopKind } from "./types.js";
 import { MAX_EXCERPT_LINES, MAX_EXCERPT_TEXT } from "./validate.js";
 
@@ -54,13 +55,15 @@ interface Program {
 const plainly = (text: string) => text.toLowerCase().replace(/[^a-z0-9]+/g, " ").trim();
 const hasName = (code: string, name: string): boolean => new RegExp(`(?<![\\w$])${name.replace(/[^\w]/g, "\\$&")}(?![\\w$])`).test(code);
 const plural = (count: number, one: string, many = `${one}s`) => `${count} ${count === 1 ? one : many}`;
-/** Names that say nothing about what a function does. */
-const PLAIN_NAMES = /^(?:constructor|init|new|initialize|__\w+__|toString|to_s|String|equals|hashCode|clone|dispose|close|default|Default|fmt|drop|inspect|describe|get|set|clear|reset|size|length|empty)$/;
+/** Names that say nothing about what a function does. What Python calls for `+`, `*` or `()` is often the heart of a class. */
+const PLAIN_NAMES = /^(?:constructor|init|new|initialize|__(?:init|init_subclass|post_init|new|del|repr|str|format|bytes|len|sizeof|eq|ne|lt|le|gt|ge|hash|bool|copy|deepcopy|dir|doc|slots|class_getitem|subclasshook|getstate|setstate|reduce|reduce_ex)__|__(?:construct|destruct|toString|get|set|isset|unset|clone|debugInfo|serialize|unserialize)|toString|to_s|String|equals|hashCode|clone|dispose|close|default|Default|fmt|drop|inspect|describe|get|set|clear|reset|size|length|empty)$/;
 
 /** What a constructor is called, where it does not have the name of its class. */
 const BUILDS = /^(?:constructor|__init__|initialize|init|new|__construct)$/;
 /** Names of functions that prepare the ground for any work: they are called from everywhere and explain none of it. */
-const GROUNDWORK = /^(?:ensure|mkdir)(?=$|[A-Z_])|^(?:make|create)_?[A-Za-z]*(?:Dir|Dirs|Directory|Directories|_dirs?|_director(?:y|ies))$|^(?:load|read|get|fetch)_?[A-Za-z]*(?:State|Config|Configuration|Settings|_state|_config|_settings)$/;
+const GROUNDWORK = /^(?:ensure|mkdir)(?=$|[A-Z_])|^(?:make|create)_?[A-Za-z]*(?:Dir|Dirs|Directory|Directories|_dirs?|_director(?:y|ies))$|^(?:load|read|get|fetch)_?[A-Za-z]*(?:State|_state)$|(?:^|[a-z]|_)(?:[Cc]onfig|[Cc]onfiguration|[Ss]ettings|[Dd]efaults)$/;
+/** Files that write down what happens. */
+const LOGGING = /^(?:log|logs|logger|logging|trace|tracing)$/i;
 
 /** Methods that classes of any purpose have. */
 const COMMON_METHODS = /^(?:copy|update|add|remove|delete|find|create|build|run|start|stop|open|read|write|load|save|name|type|value|keys|values|items|get\w*|set\w*|is\w*|has\w*|validate|parse|format|render)$/;
@@ -88,14 +91,17 @@ function planTour(project: Project, main: readonly number[], most: number): Draf
   const guide = new Guide(project, main);
   // What the other parts leave unused goes to the spine: a program in one file is nothing but its calls.
   let drafts: Draft[] = [];
-  for (let extra = 0, round = 0; round < 4; round += 1) {
+  let extra = 0;
+  for (let round = 0; round < 4; round += 1) {
     const plan = planWith(guide, programs, most, extra);
     if (plan.length <= drafts.length) break;
     drafts = plan;
-    if (drafts.length >= most) break;
+    if (drafts.length >= most) return drafts;
     extra += most - drafts.length;
   }
-  return drafts;
+  // Where the calls have led as far as they do, there may be more places worth seeing.
+  const fuller = planWith(guide, programs, most, extra, true);
+  return fuller.length > drafts.length ? fuller : drafts;
 }
 
 /** Most programs one tour goes through, and the least of the code that makes another one worth it. */
@@ -129,7 +135,7 @@ function programsOf(project: Project, main: readonly number[]): Program[] {
   });
 }
 
-function planWith(guide: Guide, programs: readonly Program[], most: number, extra: number): Draft[] {
+function planWith(guide: Guide, programs: readonly Program[], most: number, extra: number, isLast = false): Draft[] {
   const { project, main } = guide;
   const { index } = project;
   guide.startOver();
@@ -152,7 +158,8 @@ function planWith(guide: Guide, programs: readonly Program[], most: number, extr
   const beside = guide.keyPlaces(Math.max(forModules, room - spent - shared.length));
   const tests = guide.testStop([...way, ...beside, ...shared]);
   const change = guide.changeStops(most - before.length - way.length - beside.length - shared.length - Number(tests !== null));
-  return [...before, ...way, ...beside, ...shared, ...(tests ? [tests] : []), ...change]
+  const more = isLast ? guide.keyPlaces(most - before.length - way.length - beside.length - shared.length - Number(tests !== null) - change.length) : [];
+  return [...before, ...way, ...beside, ...more, ...shared, ...(tests ? [tests] : []), ...change]
     .filter((draft) => project.excerpt(draft.file, draft.startLine, draft.endLine).length <= MAX_EXCERPT_TEXT).slice(0, most);
 }
 
@@ -274,12 +281,21 @@ interface Held {
   to: { file: number; symbol?: IndexedSymbol };
 }
 
+/** The least of a project's code, in lines or as a share of all of it, that makes a module one of its parts. */
+const PART_LINES = 300;
+const PART_SHARE = 0.03;
+
 /** Fewest lines of a function that does something itself. */
 const LEAST_WORK = 4;
 
 function heldBy(project: Project, file: number, lead: IndexedSymbol): Held[] {
   const isValue = ({ to }: Reference, from: number) => to.file === from && !isCallable(to.symbol) && !isType(to.symbol);
   const isPassing = ({ to, how }: Reference) => how !== "uses" && isCallable(to.symbol) && spanOf(to.symbol) < LEAST_WORK && project.isMain(to.file);
+  // A method that an interface only promises is written in the types that keep the promise.
+  const kept = ({ file: at, symbol }: Declared): Declared[] => {
+    const type = symbol.parent && isCallable(symbol) ? project.symbols(at).find((one) => one.name === symbol.parent && isType(one) && one.line <= symbol.line && symbol.endLine <= one.endLine) : undefined;
+    return type ? project.implementers(at, type).flatMap((one) => isType(one.symbol) ? project.symbols(one.file).filter((member) => member.parent === one.symbol.name && member.name === symbol.name && isCallable(member)).map((member) => ({ file: one.file, symbol: member })) : one.symbol.name === symbol.name ? [one] : []) : [];
+  };
   const found: Held[] = [];
   const seen = new Set<IndexedSymbol>([lead]);
   let front = project.references(file, lead).filter((reference) => reference.certain && (isValue(reference, file) || isPassing(reference))).map(({ to, line }) => ({ at: to, by: to, line }));
@@ -288,6 +304,7 @@ function heldBy(project: Project, file: number, lead: IndexedSymbol): Held[] {
     for (const { at, by, line } of front) {
       if (seen.has(at.symbol)) continue;
       seen.add(at.symbol);
+      for (const to of kept(at)) if (project.isMain(to.file)) found.push({ by, line, to });
       for (const reference of project.references(at.file, at.symbol)) {
         if (!reference.certain || isType(reference.to.symbol)) continue;
         if (isValue(reference, at.file) || isPassing(reference)) next.push({ at: reference.to, by, line });
@@ -302,9 +319,29 @@ function heldBy(project: Project, file: number, lead: IndexedSymbol): Held[] {
 }
 
 /** Most lines of a function to mark as one stop; of a longer one, the part that leads on is shown. */
-const MAX_WHOLE = 80;
+const MAX_WHOLE = 100;
 /** Fewest lines worth stopping for when there are more around them. */
 const MIN_SHOWN = 12;
+
+/** The start of a sentence that can stand as a title, or "" when the rest of it is needed to understand it. */
+function headline(text: string, startsWithVerb: boolean): string {
+  if (text.length <= 88) return text;
+  // "Unlike the others, a read of the body …" says what it is about after the comma, and "errors, such as …, reject …" after the second.
+  if (!startsWithVerb && /^(?:unlike|when|whenever|if|for|in|on|at|after|before|while|because|since|although|though|as|with|without|instead|once|given|like|until|unless|whether|by|from|even|to)\b/i.test(text)) return "";
+  const clause = startsWithVerb ? /^((?:\S+ ){2,}?\S+?)(?:,| and | that | which | so | when | if | using | starting | because |; |\. )/ : /^((?:\S+ ){2,}?\S+?)(?:, (?=(?:so|which|and|but|or|then|because|if|unless|when|where|while|with|without|by|\w+ing)\b)| that | which | so | when | if | using | starting | because |; |\. )/;
+  return clause.exec(text.slice(0, 96))?.[1] ?? "";
+}
+
+/** What the README talks about, without the words that a good part of all names have in common: they tell none of them from the others. */
+function telling(project: Project, main: readonly number[]): Talk {
+  const { readme } = project.index;
+  const file = readme ? project.at(readme.path) : undefined;
+  const { code, names, words } = talkOf(file === undefined ? "" : project.text(file));
+  const all = main.flatMap((at) => project.symbols(at)).filter(({ kind }) => kind !== "heading");
+  const having = new Map<string, number>();
+  for (const { name } of all) for (const root of new Set(wordsOf(name).map(rootOf))) having.set(root, (having.get(root) ?? 0) + 1);
+  return { code, names, words: new Map([...words].filter(([word]) => (having.get(word) ?? 0) * 8 <= all.length)) };
+}
 
 /** Finds subjects worth a stop and remembers what has been shown. */
 class Guide {
@@ -316,7 +353,13 @@ class Guide {
   private outside: ReadonlyMap<number, ReadonlyMap<string, number>> | undefined;
   private readonly ways = new WeakMap<Draft, Array<{ to: Declared; line: number; share: number }>>();
 
-  constructor(readonly project: Project, readonly main: readonly number[]) {}
+  private readonly talk: Talk;
+  private readonly code: number;
+
+  constructor(readonly project: Project, readonly main: readonly number[]) {
+    this.talk = telling(project, main);
+    this.code = main.reduce((sum, at) => sum + this.weight(at), 0);
+  }
 
   startOver(): void { this.seen = []; this.program = undefined; }
   visit(draft: Draft): Draft { this.seen.push(draft); return draft; }
@@ -396,7 +439,7 @@ class Guide {
   private worth(file: number, symbol: IndexedSymbol, wanted: ReadonlySet<string>, called: ReadonlySet<number>, way?: number): number {
     const span = spanOf(symbol);
     const isAtWork = way !== undefined;
-    let value = (symbol.doc ? 2 : 0) + (symbol.exported ? 1 : 0);
+    let value = (symbol.doc ? 2 : 0) + (symbol.exported ? 1 : 0) + this.topic(symbol);
     // What everything calls is a helper: worth a stop of its own, but not the way the work goes.
     if (!isAtWork) value += Math.min(6, this.project.uses(file, symbol)) + Math.min(3, this.callers(file).get(`${symbol.line}`) ?? 0);
     if (wanted.has(symbol.name)) value += 6;
@@ -411,24 +454,39 @@ class Guide {
     }
     if (!isCallable(symbol)) return -10;
     if (symbol.parent && wanted.has(symbol.parent)) value += symbol.exported ? 5 : 2;
-    const direct = new Set(this.project.references(file, symbol).filter(({ how }) => how !== "uses").map(({ to }) => `${to.file} ${to.symbol.line}`)).size;
+    const direct = new Set(this.project.references(file, symbol).filter(({ how, to }) => how !== "uses" && !this.isLog(to.file)).map(({ to }) => `${to.file} ${to.symbol.line}`)).size;
     value += isAtWork ? Math.min(3, direct) + this.reach(file, symbol) : Math.min(5, direct);
-    if (PLAIN_NAMES.test(symbol.name) || symbol.name === symbol.parent) value -= 5;
+    if (PLAIN_NAMES.test(symbol.name) || symbol.name === symbol.parent || /Builder$/.test(symbol.parent ?? "")) value -= symbol.parent || span < 10 ? 5 : 1;
     // Failures and housekeeping are beside the way, and so is what everything calls.
     if (isAtWork && /(?:exception|error|fail|abort|debug|warn|deprecat|usage|assert|logg?(?:er|ing)?$|^log|free$|cleanup|shutdown)/i.test(symbol.name)) value -= 4;
     if (isAtWork && way > 0) {
-      if (GROUNDWORK.test(symbol.name)) value -= 6;
+      if (GROUNDWORK.test(symbol.name) || GROUNDWORK.test(symbol.parent ?? "") || this.isLog(file)) value -= 6;
       const uses = this.main.length > 12 ? this.project.uses(file, symbol) : 0;
       if (uses > 5) value -= Math.min(8, uses - 3);
       value += this.pull(file, symbol, way);
     }
-    return value + (span < LEAST_WORK ? direct > 1 ? -3 : -9 : span <= 45 ? 3 : span <= 90 ? 1 : span <= 150 ? 0 : isAtWork ? -1 : span <= 300 ? -3 : -6);
+    // Best to read are functions of a dozen lines to sixty.
+    const size = span <= 60 ? Math.min(3, (span - 2) / 4) : Math.max(-1, 3 - (span - 60) / 45);
+    return value + (span < LEAST_WORK ? direct > 1 ? -3 : -9 : isAtWork || span <= 150 ? size : span <= 300 ? -3 : -6);
+  }
+
+  /** From 0 to 5: how much a declaration is about what the README talks about. */
+  private topic(symbol: IndexedSymbol): number {
+    const { names, words } = this.talk;
+    // `get` in an example may be anybody's; `Query.get` is this one when the class is named as well.
+    const name = symbol.name.replace(/^[#_]+|[!?=]$/g, "");
+    const isOwn = name.length > 3 && !PLAIN_NAMES.test(name) && (!symbol.parent || !COMMON_METHODS.test(name) || names.has(symbol.parent));
+    const named = isOwn ? names.get(name) ?? 0 : 0;
+    const about = (text: string) => Math.max(0, ...wordsOf(text).map((word) => Math.min(2, (words.get(rootOf(word)) ?? 0) / 2)));
+    // `WordIndex.lookUp` is about words as well, though its class says so.
+    return (named ? 2 + Math.min(2, named / 2) : about(symbol.name)) + about(symbol.parent ?? "") / 2;
   }
 
   /** How strongly the way goes on through a declaration: by how much of what lies ahead hangs on it, when much lies ahead at all. */
   private pull(file: number, symbol: IndexedSymbol, way: number): number {
-    // One that only passes the call on shows nothing of the way.
-    return way <= 0 || spanOf(symbol) < LEAST_WORK ? 0 : WAY_AHEAD * Math.sqrt(Math.min(1, this.share(file, symbol) / way)) * this.distance(way);
+    // The less a function does before it passes the call on, the less it shows of the way.
+    const own = spanOf(symbol) < LEAST_WORK ? 0 : Math.min(1, (spanOf(symbol) - 2) / 8);
+    return way <= 0 || !own ? 0 : WAY_AHEAD * own * Math.sqrt(Math.min(1, this.share(file, symbol) / way)) * this.distance(way);
   }
 
   /** From 0 to 1: whether enough of the program lies ahead for one way to be better than another. */
@@ -447,7 +505,7 @@ class Guide {
       const next: Declared[] = [];
       for (const at of front) for (const { to, how, certain } of this.project.references(at.file, at.symbol)) {
         const id = `${to.file} ${to.symbol.line} ${to.symbol.name}`;
-        if (how === "uses" || !certain || seen.has(id) || !this.project.isMain(to.file)) continue;
+        if (how === "uses" || !certain || seen.has(id) || !this.project.isMain(to.file) || this.isLog(to.file)) continue;
         seen.add(id);
         if (isCallable(to.symbol)) next.push(to);
       }
@@ -485,11 +543,14 @@ class Guide {
 
   /** The second of a kind teaches little: `Set.parse` after `Get.parse`, or `compileTrust` after `compileETag`. */
   private isLike(file: number, symbol: IndexedSymbol, others: readonly Draft[]): boolean {
-    const first = (name: string) => /^(?:[A-Z]?[a-z]{4,}(?=[A-Z_])|[a-z]{4,}(?=_))/.exec(name)?.[0];
-    const start = first(symbol.name);
     const callables = this.project.symbols(file).filter(isCallable);
-    const isPrefix = start !== undefined && callables.filter(({ name }) => first(name) === start).length * 2 > callables.length;
-    return others.some(({ lead, file: at }) => lead !== undefined && isCallable(lead) === isCallable(symbol) && (lead.name === symbol.name && (at !== file || lead.parent !== symbol.parent) || (at === file && start !== undefined && !isPrefix && first(lead.name) === start)));
+    // Where most names of a file begin with the same word, the next one tells them apart: `editorInsertRow`.
+    const begin = (name: string) => /^[#_]*(?:[A-Z]?[a-z]{4,}(?=[A-Z_])|[a-z]{4,}(?=_))_?/.exec(name)?.[0];
+    const prefix = begin(symbol.name);
+    const isPrefix = prefix !== undefined && callables.filter(({ name }) => begin(name) === prefix).length * 2 > callables.length;
+    const first = (name: string) => begin(isPrefix && name.startsWith(prefix) ? name.slice(prefix.length) : name);
+    const start = first(symbol.name);
+    return others.some(({ lead, file: at }) => lead !== undefined && isCallable(lead) === isCallable(symbol) && (lead.name === symbol.name || (at === file && start !== undefined && first(lead.name) === start)));
   }
 
   /** The best thing to show in a file, or null when all it has was shown or says little. */
@@ -510,10 +571,21 @@ class Guide {
     if (isType(symbol)) {
       const methods = [...new Set(this.project.symbols(file).filter((member) => member.parent === symbol.name && isCallable(member) && !PLAIN_NAMES.test(member.name) && member.name !== symbol.name).map((member) => tick(member.name)))];
       const kind = symbol.kind === "type" ? "type" : symbol.kind;
-      const what = methods.length > 4 ? ` with ${methods.length} methods, among them ${sentenceList(methods.slice(0, 3))}` : methods.length ? ` with the ${methods.length > 1 ? "methods" : "method"} ${sentenceList(methods)}` : "";
+      const fields = methods.length ? [] : this.fieldsOf(file, symbol).map(tick);
+      const [all, one, many] = methods.length ? [methods, "method", "methods"] : [fields, "field", "fields"];
+      const what = all.length > 4 ? ` with ${all.length} ${many}, among them ${sentenceList(all.slice(0, 3))}` : all.length ? ` with the ${all.length > 1 ? many : one} ${sentenceList(all)}` : "";
       return `${tick(name)} is ${/^[aeiou]/.test(kind) ? "an" : "a"} ${kind}${what}.`;
     }
     return "";
+  }
+
+  /** The names that a type gives to its parts, where they are written `name: type`, one to a line. */
+  private fieldsOf(file: number, symbol: IndexedSymbol): string[] {
+    const { project } = this;
+    if (spanOf(symbol) > 200) return [];
+    const found = Array.from({ length: Math.max(0, spanOf(symbol) - 1) }, (_, at) => /^(\s*)(?:(?:pub(?:\([^)]*\))?|public|readonly|val|var|let)\s+)*([A-Za-z_$][\w$]*)\??:(?!:)/.exec(project.code(file, symbol.line + 1 + at, symbol.line + 1 + at))).filter((match) => match !== null);
+    const depth = Math.min(...found.map(([, indent]) => indent!.length));
+    return [...new Set(found.filter(([, indent, name]) => indent!.length === depth && !/^(?:default|case)$/.test(name!)).map(([, , name]) => name!))];
   }
 
   /** What the lines hand over to, with the line of each. */
@@ -557,10 +629,12 @@ class Guide {
   private narrow(draft: Draft, next: readonly Draft[]): void {
     const { file, lead } = draft;
     if (!lead || !isCallable(lead) || draft.endLine - draft.startLine < MAX_WHOLE) return;
-    const calls = next.flatMap((to) => to.lead ? [this.lineOf(draft, { file: to.file, symbol: to.lead })] : []).filter((line) => line !== undefined && line >= lead.line && line <= lead.endLine) as number[];
-    const [first, ...others] = calls;
-    const shown = first === undefined ? { startLine: draft.startLine, endLine: draft.startLine + MAX_EXCERPT_LINES - 1 } : this.block(file, first, lead);
-    for (const line of others) {
+    const ways = next.map((to) => to.lead ? this.linesTo(draft, { file: to.file, symbol: to.lead }).filter((line) => line >= lead.line && line <= lead.endLine) : []).filter((lines) => lines.length);
+    const isIn = ({ startLine, endLine }: { startLine: number; endLine: number }) => ways.filter((lines) => lines.some((line) => line >= startLine && line <= endLine)).length;
+    // Of the places where it leads on, the block that leads to most.
+    const [first] = ways.flat().map((line) => ({ line, block: this.block(file, line, lead) })).sort((a, b) => isIn(b.block) - isIn(a.block) || a.line - b.line);
+    const shown = first?.block ?? { startLine: draft.startLine, endLine: draft.startLine + MAX_EXCERPT_LINES - 1 };
+    for (const line of ways.flat()) {
       const [startLine, endLine] = [Math.min(shown.startLine, line), Math.max(shown.endLine, line)];
       if (endLine - startLine < MAX_EXCERPT_LINES) Object.assign(shown, { startLine, endLine });
     }
@@ -608,17 +682,17 @@ class Guide {
     // For a library the reason names everything the file offers; any of it may be the best to start with.
     const offered = kind === "exports" ? new Set([...reason.matchAll(/`(?:[^`]*(?:::|\.))?([\w$]+)`/g)].map((match) => match[1]!)) : new Set<string>();
     const named = line === undefined || offered.size > 1 ? undefined : this.project.symbols(file).filter((symbol) => symbol.line === line && symbol.kind !== "heading").sort((a, b) => spanOf(a) - spanOf(b))[0];
-    const best = named ?? (lines.length > MAX_EXCERPT_LINES || kind !== "exports" ? this.subject(file, new Set([...offered, "main", "run", "start", "cli", "App", "app"]), undefined, kind === "exports" ? 0 : 1)?.symbol : undefined);
+    const best = named ?? (lines.length > MAX_EXCERPT_LINES || kind !== "exports" ? this.subject(file, new Set([...offered, "main", "run", "start", "cli", "App", "app"]), undefined, kind === "exports" ? undefined : 1)?.symbol : undefined);
     const handover = named || kind === "exports" ? null : this.handover(file, best);
     const symbol = handover ? undefined : best;
-    const range = handover ?? (symbol ? this.linesOf(file, symbol) : line !== undefined && line > 1 ? { startLine: line, endLine: Math.min(lines.length, line + MAX_EXCERPT_LINES - 1) } : this.opening(file));
+    const range = handover && lines.length > MAX_EXCERPT_LINES ? handover : handover ? this.opening(file) : (symbol ? this.linesOf(file, symbol) : line !== undefined && line > 1 ? { startLine: line, endLine: Math.min(lines.length, line + MAX_EXCERPT_LINES - 1) } : this.opening(file));
     const draft: Draft = { kind: "entry", file, startLine: range.startLine, endLine: range.endLine, ...(symbol ? { lead: symbol } : {}), title, opening: [reason], closing: [] };
     if (programs.length > 1) {
       const others = programs.filter((one) => one !== program).map((one) => one.name);
       draft.opening.push(at ? `This is ${program.name}, ${programs.length > 2 ? "another" : "the other"} program that much of the code belongs to.` : `Most of the code belongs to ${programs.length === 2 ? "two" : "three"} programs: ${program.name}, which starts here, and ${sentenceList(others)}.`);
     }
     if (symbol) draft.opening.push(this.about(file, symbol));
-    else if (handover) draft.opening.push(`Line ${handover.line} loads ${tick(this.project.file(handover.to).path)}, and the work goes on there.`);
+    else if (handover) draft.opening.push(`Line ${handover.line} ${handover.isLoading ? "loads" : "hands over to"} ${tick(this.project.file(handover.to).path)}, and the work goes on there.`);
     else {
       const names = [...new Set(this.project.file(file).imports.filter(({ line: from, loose }) => from >= range.startLine && from <= range.endLine && !loose).flatMap(({ names: taken }) => taken ?? []))].filter((one) => !/^_/.test(one));
       if (names.length) draft.opening.push(kind === "exports" ? `It hands on ${sentenceList(names.slice(0, 4).map(tick))}${names.length > 4 ? " among others" : ""} from the files behind it.` : `It brings in ${sentenceList(names.slice(0, 4).map(tick))} from the rest of the project.`);
@@ -629,12 +703,12 @@ class Guide {
   }
 
   /** The lines outside any function where a script sets the file going that carries most of its program; null when `best`, a function of it, leads there. */
-  private handover(file: number, best: IndexedSymbol | undefined): { startLine: number; endLine: number; line: number; to: number } | null {
+  private handover(file: number, best: IndexedSymbol | undefined): { startLine: number; endLine: number; line: number; to: number; isLoading: boolean } | null {
     const { project, program } = this;
     const lines = project.lines(file);
     const { imports } = project.file(file);
     const [next] = imports.filter(({ to, loose }) => !loose && to !== file && program!.carried.has(to)).sort((a, b) => program!.carried.get(b.to)! - program!.carried.get(a.to)! || a.line - b.line);
-    if (!next || (best ? this.turnsTo(file, best).files.has(next.to) : lines.length <= MAX_EXCERPT_LINES)) return null;
+    if (!next || (best && this.turnsTo(file, best).files.has(next.to))) return null;
     const functions = project.symbols(file).filter((symbol) => isCallable(symbol) || isType(symbol));
     const isOutside = (line: number) => !functions.some((symbol) => symbol.line <= line && line <= symbol.endLine);
     const loading = new Set(imports.map(({ line }) => line));
@@ -648,7 +722,7 @@ class Guide {
     // Whole paragraphs before it, as many as leave the lines easy to take in.
     let startLine = line;
     for (let at = line; at > 0 && endLine - at < 28; at -= 1) if (!isBlank(at) && isBlank(at - 1)) startLine = at;
-    return { startLine, endLine, line, to: next.to };
+    return { startLine, endLine, line, to: next.to, isLoading: loading.has(line) };
   }
 
   /** The first lines of a file that hold code. */
@@ -670,8 +744,7 @@ class Guide {
   private stopTitle(file: number, symbol: IndexedSymbol): string {
     const name = tick(fullName(symbol, this.project.file(file).language));
     const [, said = "", isVerb] = /^`[^`]*`(?:: (.*)|( .*))$/.exec(aboutSymbol(symbol.name, symbol.doc ?? "").replace(/\s*\([^()]*\)/g, "").replace(/[.…]+$/, "")) ?? [];
-    const text = said || (isVerb ?? "").trim();
-    const short = text.length <= 88 ? text : /^((?:\S+ ){2,}?\S+?)(?:,| and | that | which | so | when | if | using | starting | because |; |\. )/.exec(text.slice(0, 96))?.[1] ?? "";
+    const short = headline(said || (isVerb ?? "").trim(), said === "");
     return short && short.split("`").length % 2 === 1 ? `${name}: ${short}` : name;
   }
 
@@ -689,8 +762,8 @@ class Guide {
     const root: Node = { draft: start, line: 0, depth: 0, next: [] };
     const nodes = [root];
     const behind = ({ draft }: Node) => draft.lead ? this.share(draft.file, draft.lead) : 1;
-    // In a project of many files a tour that stays in one of them misses the rest.
-    const crowd = (file: number) => this.main.length < 4 ? 0 : 1.5 * Math.max(0, nodes.filter(({ draft }) => draft.file === file).length - 2);
+    // In a project of many files a tour that stays in one of them misses the rest, unless that one holds most of the code.
+    const crowd = (file: number) => this.main.length < 4 ? 0 : 1.5 * Math.max(0, nodes.filter(({ draft }) => draft.file === file).length - Math.max(2, Math.round((count + 1) * project.file(file).code / Math.max(1, this.code))));
     let ahead = path.slice(1);
     let last = root;
     while (nodes.length <= count) {
@@ -707,16 +780,18 @@ class Guide {
         });
       });
       ahead = ahead.filter((file) => !this.hasSeenFile(file));
-      const [file] = ahead;
-      if (file !== undefined) {
+      for (const [place, file] of ahead.entries()) {
         // The files that lead here: the latest one on the path, or whichever stop takes something from it.
         const node = [last, ...[...nodes].reverse()].find((one) => this.taken(one.draft.file, file).size > 0 || project.file(one.draft.file).imports.some(({ to }) => to === file));
         const calls = new Set(node ? this.onwards(node.draft, behind(node)).filter(({ to }) => to.file === file).map(({ to }) => to.symbol.line) : []);
-        const best = node && this.subject(file, this.taken(node.draft.file, file), calls, behind(node));
-        if (!node || !best) { ahead = ahead.slice(1); continue; }
+        // Behind a file that only hands names on, a library starts over: with what its users take.
+        const best = node && this.subject(file, this.taken(node.draft.file, file), calls, node === root && !start.lead && program.entry.kind === "exports" ? undefined : behind(node));
+        if (!node || !best) continue;
         if (!calls.has(best.symbol.line) && isCallable(best.symbol)) best.symbol = this.root(file, best.symbol);
-        const line = this.lineOf(node.draft, { file, symbol: best.symbol });
-        options.push({ node, file, symbol: best.symbol, line: line ?? Infinity, value: best.value - (line === undefined ? 8 : 0) });
+        const [line] = this.linesTo(node.draft, { file, symbol: best.symbol });
+        // Where a stop names something else of that file, the way there is short.
+        const near = line ?? (node.draft.lead ? project.references(node.draft.file, node.draft.lead).find(({ to, certain }) => certain && to.file === file)?.line : undefined);
+        options.push({ node, file, symbol: best.symbol, line: near ?? Infinity, value: best.value - (line !== undefined ? 0 : near !== undefined ? 3 : 8) - place });
       }
       const [best] = options.sort((a, b) => b.value - a.value || nodes.indexOf(a.node) - nodes.indexOf(b.node) || a.line - b.line);
       if (!best) break;
@@ -763,13 +838,15 @@ class Guide {
     return ways;
   }
 
-  /** Where a stop's lines mention a declaration, or the value of its file that leads there. */
-  private lineOf({ file, lead }: Draft, to: Declared): number | undefined {
-    if (!lead) return undefined;
+  /** The lines where a stop mentions a declaration, or else the first that names a value of its file, or the class, that leads there. */
+  private linesTo({ file, lead }: Draft, to: Declared): number[] {
+    if (!lead) return [];
     const references = this.project.references(file, lead);
-    return references.find((reference) => sameSymbol(reference.to, to))?.line
-      ?? heldBy(this.project, file, lead).find(({ to: held }) => held.file === to.file && (!held.symbol || held.symbol === to.symbol))?.line
+    const direct = references.filter((reference) => sameSymbol(reference.to, to)).map(({ line }) => line);
+    if (direct.length) return direct;
+    const line = heldBy(this.project, file, lead).find(({ to: held }) => held.file === to.file && (!held.symbol || held.symbol === to.symbol))?.line
       ?? references.find((reference) => to.symbol.parent !== undefined && reference.to.file === to.file && reference.to.symbol.name === to.symbol.parent)?.line;
+    return line === undefined ? [] : [line];
   }
 
   /** What files take from each file of another module, by name, with how many of them do. */
@@ -806,7 +883,7 @@ class Guide {
     // Scripts and trials that nothing else builds on can wait.
     const isUsed = new Set([...this.takenOutside().keys()].map((file) => index.files[file]!.module));
     const modules = index.modules.map((module, at) => ({ module, at, weight: main.filter((file) => index.files[file]!.module === at).reduce((sum, file) => sum + importance(file), 0) * (isUsed.has(at) ? 1 : 0.25) }))
-      .filter(({ module, at }) => module.kind === "source" && !this.seen.some((draft) => index.files[draft.file]!.module === at)).sort((a, b) => b.weight - a.weight || a.at - b.at);
+      .filter(({ module, at }) => module.kind === "source" && this.isPart(at) && !this.seen.some((draft) => index.files[draft.file]!.module === at)).sort((a, b) => b.weight - a.weight || a.at - b.at);
     for (const { module, at } of modules) {
       if (chosen.length >= count) break;
       const inside = main.filter((file) => index.files[file]!.module === at).sort((a, b) => importance(b) - importance(a) || a - b);
@@ -839,6 +916,17 @@ class Guide {
       if (best && best.value >= (main.length <= 3 ? 4 : 8)) chosen.push(this.draft("module", file, best.symbol, this.stopTitle(file, best.symbol), [this.about(file, best.symbol)]));
     }
     return chosen;
+  }
+
+  private isLog(file: number): boolean { return LOGGING.test(stemOf(this.project.file(file).path)); }
+
+  /** Lines of program in a file; a style sheet has none. */
+  private weight(file: number): number { const { language, code } = this.project.file(file); return PROGRAMMING_LANGUAGES.has(language ?? "") ? code : 0; }
+
+  /** Whether a module is a part of the project to know about, and not a script or two that lie beside it. */
+  private isPart(module: number): boolean {
+    const code = this.main.reduce((sum, at) => sum + (this.project.file(at).module === module ? this.weight(at) : 0), 0);
+    return code >= PART_LINES || code >= this.code * PART_SHARE;
   }
 
   /** The names the rest of the project takes from a file. What only a test takes is a helper, and a file loaded as a whole is taken for what it is mainly there for. */
@@ -1067,7 +1155,8 @@ class Guide {
     const [best] = this.main.flatMap((file) => project.lines(file).length ? project.symbols(file).filter((symbol) => isCallable(symbol) && !symbol.parent && spanOf(symbol) >= 3 && spanOf(symbol) <= 80).map((symbol) => ({ file, symbol, uses: project.uses(file, symbol) })) : [])
       .map((one) => ({ ...one, callers: one.uses >= 2 ? [] : this.callersOf(one.file, one.symbol) }))
       .filter(({ uses, callers }) => uses >= 2 || callers.length >= 3)
-      .sort((a, b) => b.uses - a.uses || b.callers.length - a.callers.length || a.file - b.file || a.symbol.line - b.symbol.line)
+      .map((one) => ({ ...one, value: Math.min(12, one.uses || one.callers.length / 4) * Math.min(1, spanOf(one.symbol) / 8) }))
+      .sort((a, b) => b.value - a.value || b.uses - a.uses || b.callers.length - a.callers.length || a.file - b.file || a.symbol.line - b.symbol.line)
       .filter(({ file, symbol }) => { const { startLine, endLine } = this.linesOf(file, symbol); return !this.isSeen(file, startLine, endLine); });
     if (!best) return null;
     const { file, symbol, uses, callers } = best;
@@ -1175,6 +1264,7 @@ function relation(project: Project, from: Draft, to: Draft): Link | null {
     const near = project.references(from.file, from.lead).find((reference) => reference.to.file === to.file && (reference.to.symbol.parent === target.name || reference.to.symbol.name === target.parent));
     if (near) return { via: doing(near, tick(near.to.symbol.name)), line: near.line, distance: isShown(near.line) ? 1 : 2 };
   }
+  if (from.lead && target && isType(from.lead) && project.implementers(from.file, from.lead).some((one) => sameSymbol(one, { file: to.file, symbol: target }))) return { via: `is implemented by ${tick(fullName(target, index.files[to.file]!.language))}`, line: from.lead.line, distance: 1 };
   const held = from.lead ? heldBy(project, from.file, from.lead).find(({ to: { file, symbol } }) => file === to.file && (symbol ? target !== undefined && sameSymbol({ file, symbol }, { file, symbol: target }) : true)) : undefined;
   if (held) return { via: `reaches ${tick(held.to.symbol ? fullName(held.to.symbol, index.files[to.file]!.language) : index.files[to.file]!.path)} through ${tick(fullName(held.by.symbol, index.files[held.by.file]!.language))}`, line: held.line, distance: isShown(held.line) ? 1 : 2 };
   if (from.file === to.file) return null;
@@ -1190,6 +1280,7 @@ function arrivalSentence(project: Project, origin: Draft, draft: Draft): string 
   const { path } = project.file(origin.file);
   const isOwnFile = origin.file === draft.file;
   if (link.via.startsWith("has the method")) return `It is one of the methods of ${tick(origin.lead!.name)}.`;
+  if (link.via.startsWith("is implemented by")) return `It keeps the promise that ${tick(origin.lead!.name)} makes on line ${link.line}${isOwnFile ? "" : ` of ${tick(path)}`}.`;
   if (link.isFile) return `${tick(path)} ${link.via.replace(/ from `[^`]*`$/, " from this file").replace(/^loads `[^`]*`$/, "loads this file")} on line ${link.line}.`;
   const who = origin.lead ? tick(fullName(origin.lead, project.file(origin.file).language)) : tick(path);
   const where = isOwnFile ? `line ${link.line}` : `line ${link.line} of ${tick(path)}`;
