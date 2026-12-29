@@ -77,11 +77,33 @@ keating learning-check show <id>
 keating learning-check list
 keating trace [text]          # files that Keating has made, or those whose path contains the text
 keating policy                # the teaching policy in use
-keating export --finetune     # training data: [--source=all|artifacts|sessions] [--format=chatml|alpaca|both] [--out=DIR] [--no-redact]
+keating export --finetune     # training data, see below
 keating import --finetune <path>
 ```
 
 Whoever answers a learning check says for themselves whether they had help. A check compares answers over time. It does not show what caused a change.
+
+### Export training data
+
+`keating export --finetune` turns your conversations and what Keating made into data for fine-tuning a model:
+
+```bash
+keating export --finetune
+keating export --finetune --source=artifacts --format=chatml
+keating export --finetune --source=sessions --format=alpaca --out=./session-run
+```
+
+| Option | What it does |
+| --- | --- |
+| `--source=all\|artifacts\|sessions` | What to take. Both unless told otherwise. |
+| `--format=chatml\|alpaca\|both` | Which form to write. Both unless told otherwise. |
+| `--out=DIR` | Where to write, instead of `.keating/outputs/exports/<time>/`. |
+| `--no-redact` | Leaves in what looks like a secret. Without it, such text is taken out. |
+| `--min-assistant-chars=N` | Leaves out shorter answers. 80 unless told otherwise. |
+
+It writes `manifest.json`, `train.chatml.jsonl`, `train.alpaca.jsonl`, `corpus.md`, and `rewarded-turns.jsonl` with the turns you rated. Beside them it puts a script to train with, `unsloth_train.py`, its `requirements.txt`, and a `runpod/` folder that runs the script on a rented GPU. Read the data before you give it to anybody: it is made of your own words, and redaction finds only what looks like a key.
+
+`keating import --finetune <path>` turns such data back into conversations. In the web app the same is under Usage, "Prepare a training dataset". See [sharing training datasets](training-dataset-sharing.md).
 
 ### Improve the tutor
 
@@ -280,7 +302,7 @@ These modules of `src/core/` call the configured model:
 
 ### Files under .keating
 
-Everything Keating writes for a project is in `.keating/` in the folder you work in, which Git ignores.
+Everything Keating writes for a project is in `.keating/` in the folder you work in. This repository ignores it in Git. Any other project has to do so itself.
 
 ```text
 .keating/
