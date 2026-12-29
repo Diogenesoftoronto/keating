@@ -59,7 +59,7 @@ export async function showSessions(deps: SessionsDeps): Promise<void> {
           id: `fork-empty-${Date.now()}`,
           kind: "notice",
           title: "No forkable turns",
-          body: "This session does not yet contain an earlier learner turn that Pi can fork.",
+          body: "Nothing has been asked here yet that a fork could start from.",
         });
         return;
       }
@@ -77,7 +77,7 @@ export async function showSessions(deps: SessionsDeps): Promise<void> {
       id: `sessions-error-${Date.now()}`,
       kind: "error",
       title: "Could not load sessions",
-      body: `${sanitizeDiagnostic(error)}\n\nThe active session and composer were not changed. Retry or use /shell.`,
+      body: `${sanitizeDiagnostic(error)}\n\nThis session and your words are as they were.`,
     });
   } finally {
     restoreIdleStatus(deps);

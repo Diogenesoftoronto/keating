@@ -69,12 +69,12 @@ export async function showSettings(deps: SettingsDeps): Promise<void> {
       appendEntry({
         id: `settings-shell-${Date.now()}`,
         kind: "notice",
-        title: "Classic Pi handoff prepared",
-        body: "/shell is in the composer. Submit when ready to use execution and source-mutation tools; provider login and model selection stay available here.",
+        title: "Ready to go on in Pi",
+        body: "/shell is in the composer. Enter opens this session in Pi, which can run commands and change code.",
       });
     }
   } catch (error) {
-    appendEntry({ id: `settings-error-${Date.now()}`, kind: "error", title: "Settings change failed", body: `${sanitizeDiagnostic(error)}\n\nThe prior runtime setting remains in effect. Retry provider connection directly from settings.` });
+    appendEntry({ id: `settings-error-${Date.now()}`, kind: "error", title: "Settings change failed", body: `${sanitizeDiagnostic(error)}\n\nThe setting is as it was. /login connects or repairs a provider.` });
   } finally {
     restoreIdleStatus(deps);
   }
@@ -130,7 +130,7 @@ export async function showDebug(deps: SettingsDeps): Promise<void> {
       id: `debug-error-${Date.now()}`,
       kind: "error",
       title: "Debug service could not inspect the runtime",
-      body: `${sanitizeDiagnostic(error)}\n\nThe active session was not changed. Pi process diagnostics remain available after the next RPC response.`,
+      body: `${sanitizeDiagnostic(error)}\n\nYour session was not changed.`,
     });
   } finally {
     restoreIdleStatus(deps);

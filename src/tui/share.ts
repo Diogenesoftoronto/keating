@@ -40,6 +40,11 @@ function modelInfo(model: string | undefined): Record<string, string> | undefine
   return { provider: model.slice(0, separator), id: model.slice(separator + 1) };
 }
 
+/** The server a shared session is published to: keating.help, unless the environment names another. */
+export function shareOrigin(origin = process.env.KEATING_SHARE_ORIGIN): string {
+  return new URL(origin ?? "https://keating.help").origin;
+}
+
 export async function publishTuiSession(
   messages: readonly unknown[],
   options: PublishTuiSessionOptions = {},
@@ -49,7 +54,7 @@ export async function publishTuiSession(
   const firstUser = sharedMessages.find((message) => message.role === "user");
   const title = firstUser ? messageText(firstUser).replace(/\s+/g, " ").slice(0, 80) : "Keating session";
   const now = (options.now ?? (() => new Date()))();
-  const origin = new URL(options.origin ?? process.env.KEATING_SHARE_ORIGIN ?? "https://keating.help").origin;
+  const origin = shareOrigin(options.origin);
   const payload = {
     schemaVersion: 2,
     title,
