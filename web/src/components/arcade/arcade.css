@@ -255,5 +255,5 @@
   .arcade kbd { display: none; }
   .arc-key, .arc-link { min-height: 44px; }
   .arc-icon { width: 44px; height: 44px; }
-  .arc-held summary { padding-block: 10px; }
+  .arc-held summary { padding-block: 12px; }
 }
