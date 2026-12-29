@@ -117,28 +117,47 @@ describe("reasons for lessons", () => {
   });
   const told = (...moments: StoryMoment[]) => ({ sources: [source], moments, threads: [] }) as unknown as CodebaseStory;
   const without = (value: CodebaseCourse) => ({ ...value, units: value.units.map((unit) => ({ ...unit, lessons: unit.lessons.map(({ reason: _reason, ...lesson }) => lesson) })) });
-  /** The file the first lesson of the path unit is about. */
-  const followed = () => { const [first] = course.units.find((unit) => unit.kind === "path")!.lessons[0]!.activities; if (first?.kind !== "trace") throw new Error("The path starts with a trace."); return first.steps[0]!.citation.path; };
+  /** The file one lesson is all about, and the lesson. */
+  const SUBJECT = "src/notebook.ts";
+  const partOf = () => course.units.find((unit) => unit.kind === "part")!;
 
   test("come from what is on record about the files a lesson dwells on", () => {
-    const explained = withReasons(course, told(moment("m1", [followed()])));
+    const explained = withReasons(course, told(moment("m1", [SUBJECT])));
     const lessons = courseLessons(explained).filter(({ lesson }) => lesson.reason);
-    expect(lessons).toHaveLength(1);
-    expect(lessons[0]!.lesson.reason).toEqual({ basis: "stated", text: "People lost notes between files.", quotes: [{ text: "Which file was it in?", title: source.title, url: source.url, date: source.date }] });
+    expect(lessons.map(({ lesson }) => lesson.id)).toEqual([partOf().lessons[0]!.id]);
+    expect(lessons[0]!.lesson.reason).toEqual({ basis: "stated", text: "In January 2026: “One file”. People lost notes between files.", quotes: [{ text: "Which file was it in?", title: source.title, url: source.url, date: source.date }], moment: "m1" });
     expect(validateCodebaseCourse(explained)).toBe(true);
     expect(courseProblems(explained, index, files)).toEqual([]);
     // Everything a learner's progress refers to is as it was.
     expect(without(explained)).toEqual(course);
     expect(withReasons(explained, told())).toEqual(course);
-    expect(buildCourse(index, files, { story: told(moment("m1", [followed()])) })).toEqual(explained);
+    expect(buildCourse(index, files, { story: told(moment("m1", [SUBJECT])) })).toEqual(explained);
+  });
+
+  test("begin with the trouble, where someone described it", () => {
+    const [first] = courseLessons(withReasons(course, told(moment("m1", [SUBJECT], { problem: { text: "I lost a note today.", source: source.id } })))).flatMap(({ lesson }) => lesson.reason ?? []);
+    expect(first!.quotes.map((quote) => quote.text)).toEqual(["I lost a note today.", "Which file was it in?"]);
+  });
+
+  test("stay away from code the change only passed through, and from lessons about no code in particular", () => {
+    const about = (change: Partial<StoryMoment>, paths = [SUBJECT], from = course) => courseLessons(withReasons(from, told(moment("m1", paths, change)))).filter(({ lesson }) => lesson.reason).map(({ unit }) => unit.kind);
+    const { modules } = partOf();
+    expect(about({ modules })).toEqual(["part"]);
+    // The change was mostly about another module, although this file was in it.
+    expect(about({ modules: ["docs", ...modules] })).toEqual([]);
+    expect(about({ modules: ["docs"] }, ["docs/format.md"])).toEqual([]);
+    // What is known about a whole part belongs where several of its files are introduced, and not with one of them.
+    const broad = { ...course, units: course.units.map((unit) => unit.kind === "part" ? { ...unit, lessons: unit.lessons.slice(1) } : unit) };
+    expect(about({ modules }, [], broad)).toEqual(["part"]);
+    expect(about({ modules }, [])).toEqual([]);
   });
 
   test("are never guesses, and never without the words they rest on", () => {
-    const guessed = moment("m1", [followed()], { reasons: [reason({ basis: "inferred", quotes: [] })] });
-    const unsourced = moment("m2", [followed()], { reasons: [reason({ quotes: [{ text: "Who said this?", source: "issue:404" }] })] });
+    const guessed = moment("m1", [SUBJECT], { reasons: [reason({ basis: "inferred", quotes: [] })] });
+    const unsourced = moment("m2", [SUBJECT], { reasons: [reason({ quotes: [{ text: "Who said this?", source: "issue:404" }] })] });
     expect(withReasons(course, told(guessed, unsourced))).toEqual(course);
-    const second = withReasons(course, told(moment("m3", [followed()], { reasons: [reason({ basis: "inferred", quotes: [] }), reason({ basis: "linked", text: "Someone had asked." })] })));
-    expect(courseLessons(second).find(({ lesson }) => lesson.reason)?.lesson.reason?.text).toBe("Someone had asked.");
+    const second = withReasons(course, told(moment("m3", [SUBJECT], { reasons: [reason({ basis: "inferred", quotes: [] }), reason({ basis: "linked", text: "Someone had asked." })] })));
+    expect(courseLessons(second).find(({ lesson }) => lesson.reason)?.lesson.reason?.text).toBe("In January 2026: “One file”. Someone had asked.");
   });
 
   test("never answer what the lesson asks, and are given once", () => {

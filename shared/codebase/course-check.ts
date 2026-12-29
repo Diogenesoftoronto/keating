@@ -278,7 +278,7 @@ const course = shape({
   units: list(shape({
     id: isId, kind: oneOf(COURSE_UNIT_KINDS), title: text(300), outcome: text(1000), modules: list(isDirectory, 200),
     lessons: list(shape({ id: isId, title: text(300), aim: text(1000), minutes: integer(1, 60), activities: list(activity, 12, 1) }, {
-      brief: text(1000), reason: shape({ text: words(1000), basis: oneOf(["stated", "linked"]), quotes: list(quote, 4, 1) }),
+      brief: text(1000), reason: shape({ text: words(1000), basis: oneOf(["stated", "linked"]), quotes: list(quote, 4, 1) }, { moment: text(300) }),
     }), 12, 1),
     checkpoint: list(shape({ id: isId, activities: list(checked, 12, SMALLEST_SET) }, { brief: text(1000) }), 8, 1),
   }, { film: list(isId, 64, 1) }), 12),

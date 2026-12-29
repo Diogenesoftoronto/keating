@@ -1,6 +1,6 @@
 import { Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ComponentProps, type ReactNode } from "react";
 import { useLocation, useNavigate, useParams, useSearch } from "@tanstack/react-router";
-import { isForge, lessonOfStop, type ChangeWalkthrough, type RepoRef, type StoryChange } from "../../../shared/codebase/index.js";
+import { isForge, lessonOfStop, withReasons, type ChangeWalkthrough, type RepoRef, type StoryChange } from "../../../shared/codebase/index.js";
 import { AskPanel } from "../components/codebase/AskPanel";
 import { MapPanes } from "../components/codebase/atlas/MapPanes";
 import { ChangeFilm } from "../components/codebase/ChangeFilm";
@@ -86,7 +86,9 @@ function Workspace({ codebase, link, search, state }: { codebase: SavedCodebase;
 	const view: CodebaseView = search.view ?? (search.path || linked ? "files" : search.stop || search.unit || search.lesson || search.check ? "course" : "overview");
 	// Practice and the arcade have to know which questions the checkpoints of the course keep for themselves.
 	const made = useCourse(codebase, link, view === "course" || view === "practice" || playing);
-	const course = made.status === "ready" ? made.course : undefined;
+	const taught = made.status === "ready" ? made.course : undefined;
+	// The record of the repository can arrive long after the course. It adds reasons to lessons and changes nothing a learner has done.
+	const course = useMemo(() => taught && story ? withReasons(taught, story) : taught, [taught, story]);
 	const study = useCourseStudy({ course, progress: progress!, change, search, isOpen: view === "course", go });
 	const place = study?.place;
 	/** The step of the lesson on screen, while it is one for reading. */
