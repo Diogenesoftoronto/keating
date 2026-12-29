@@ -122,7 +122,7 @@ describe("why a function is there", () => {
   test("is found by its name, or by its lines, and begins with the change it came with", async () => {
     // It came when the file had another name.
     const said = await why(queue, "src/queue.js:fail");
-    expect(said).toStartWith(`${FAIL}${day(1)}, Tomas Reyes, 1 March 2025\n  What was asked for`);
+    expect(said).toStartWith(`${FAIL}${day(1)}, Tomas Reyes, 1 March 2025\n  The file was called src/jobs.js then.\n  What was asked for`);
     expect(said).not.toContain("changed since");
     for (const place of ["queue.js:Queue.fail", "queue.js:Queue::fail", "queue.js:7-9"]) expect(await why(join(queue, "src"), place)).toBe(said);
     const add = await why(queue, "src/queue.js:add");
@@ -173,10 +173,13 @@ describe("why a function is there", () => {
 describe("why a file is there", () => {
   test("follows it to its earlier name, and tells what it came with before what changed since", async () => {
     const said = await why(queue, "src/queue.js");
-    const order = ["src/queue.js\n\nWhy it is here:\n\nStart a job queue\n", "because everything", "Why it changed since, 5 times:", "Take urgent jobs first\n", "Retry failed jobs\n", REQUEST.slice(0, 40), "Keating found no reason in 3 of them:", ": Count what was taken", ": Run the formatter", ": Call it by its name"];
+    const order = ["src/queue.js\n\nWhy it is here:\n\nStart a job queue\n", "\n  The file was called src/jobs.js then.\n", "because everything", "\n\nIt got the name it has now on 5 March 2025: Call it by its name\n\nWhy it changed since, 5 times:", "Take urgent jobs first\n", "Retry failed jobs\n", REQUEST.slice(0, 40), "Keating found no reason in 3 of them:", ": Count what was taken", ": Run the formatter", ", 5 March 2025: Call it by its name"];
     expect(order.map((part) => said.indexOf(part))).toEqual(order.map((part) => said.indexOf(part)).toSorted((a, b) => a - b));
     expect(said.indexOf(order[0]!)).toBe(0);
     for (const line of said.split("\n")) if (!line.includes("git fetch")) expect(line.length).toBeLessThanOrEqual(80);
+    const { changes, renamed } = await whyHere(queue, "src/queue.js");
+    expect([changes.map(({ path }) => path), renamed]).toEqual([[...Array(4).fill("src/queue.js"), "src/jobs.js", "src/jobs.js"], { commit: ids[2]!, title: "Call it by its name", date: changes[3]!.date }]);
+    expect((await whyHere(queue, "src/queue.js:3")).renamed).toBeNull();
   });
 
   test("a record that is elsewhere is named, with the command that would bring it here", async () => {
