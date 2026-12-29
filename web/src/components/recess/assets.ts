@@ -1,6 +1,6 @@
-import { currentBotLook, isStockPaint } from "../../keating/habits/bot-look";
+import { currentBotLook, isStockLook } from "../../keating/habits/bot-look";
 import { HABIT_KIT } from "../../keating/habits/quest-catalog";
-import { botPicture } from "../companion/sprites";
+import { botPicture, flightPicture } from "../companion/sprites";
 import { kitPicture } from "../habits/kit-picture";
 import manifest from "./art-manifest.json";
 import type { RecessBotArt } from "./types";
@@ -51,19 +51,23 @@ async function loadToy(key: string): Promise<RecessBotArt["toy"]> {
   return { ...art, img, cast, poses: Object.fromEntries(poses.flat()) };
 }
 
-const PAINT_WAIT = 3000;
+const DRESSING_TIME = 3000;
 /**
- * A picture of Keating Bot in the learner's colours, painted while they are still choosing how to fly. If a slow device
- * needs longer than that, he flies this once as he was drawn, and the paint is dry by the next flight.
+ * Keating Bot as the learner has dressed him, made ready while they are still choosing how to fly. Null for a bot in
+ * standard issue. A slow device that needs longer flies him this once as he was drawn, and has him dressed by the next flight.
  */
-async function loadBot(name: string, columns = 1, rows = 1): Promise<HTMLImageElement> {
-  const src = url(name);
-  if (isStockPaint(currentBotLook())) return loadImage(src);
+async function dressed<Picture>(dress: () => Promise<Picture>): Promise<Picture | null> {
+  if (isStockLook(currentBotLook())) return null;
   let timer = 0;
-  const late = new Promise<null>(resolve => { timer = window.setTimeout(resolve, PAINT_WAIT, null); });
-  const painted = await Promise.race([botPicture(src, { columns, rows }), late]);
+  const late = new Promise<null>(resolve => { timer = window.setTimeout(resolve, DRESSING_TIME, null); });
+  const picture = await Promise.race([dress().catch(() => null), late]);
   window.clearTimeout(timer);
-  return painted ?? loadImage(src);
+  return picture;
+}
+
+async function loadPilot(): Promise<Pick<RecessBotArt, "sheet" | "margin">> {
+  const src = url(manifest.sheet), pilot = await dressed(() => flightPicture(src));
+  return pilot ? { sheet: pilot.image, margin: pilot.margin } : { sheet: await loadImage(src) };
 }
 
 async function loadRivalSheets(): Promise<RecessBotArt["rivalSheets"]> {
@@ -88,13 +92,15 @@ async function loadEquipment(ids: readonly string[]): Promise<RecessBotArt["equi
 }
 
 export async function loadRecessArt(cast: string, toy: boolean, kit: readonly string[]): Promise<RecessBotArt> {
-  const [sheet, flip, selectedToy, equipment, rivalSheets] = await Promise.all([
-    loadBot(manifest.sheet, 8, Object.keys(manifest.rows).length),
+  const [pilot, flip, selectedToy, equipment, rivalSheets] = await Promise.all([
+    loadPilot(),
     loadImage(url(manifest.fx.src)).then(img => ({ img, rows: manifest.fx.rows, cell: manifest.fx.cell })).catch(() => null),
     toy ? loadToy(cast) : Promise.resolve(null),
     loadEquipment(kit),
     toy ? loadRivalSheets() : undefined,
-    loadBot(manifest.sit).then(image => { sittingBot = image.src; }, () => {}),
+    dressed(() => botPicture(url(manifest.sit))).then(image => { sittingBot = image?.src ?? url(manifest.sit); }),
   ]);
-  return { sheet, flip, toy: selectedToy, equipment, rivalSheets, keycapBoots: kit.includes("keyboots"), rows: manifest.rows, hasJetpack: manifest.hasJetpack };
+  // A sheet with a margin has his hat on already.
+  if (pilot.margin) delete equipment.topper;
+  return { ...pilot, flip, toy: selectedToy, equipment, rivalSheets, keycapBoots: kit.includes("keyboots"), rows: manifest.rows, hasJetpack: manifest.hasJetpack };
 }
