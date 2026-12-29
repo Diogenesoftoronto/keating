@@ -17,8 +17,8 @@ The robot is rigid, so its sounds start, run at one speed and stop. Nothing in i
 
 ## Rules
 
-- **One key.** Every note is on the A major pentatonic (A B C♯ E F♯), so cues that overlap still agree. Callers that raise
-  `pitch` for a run should step through 0, 2, 4, 7, 9, 12.
+- **One key.** Every note is on the A major pentatonic (A B C♯ E F♯), so cues that overlap still agree. A game that raises
+  `pitch` by one for each answer in a row stays in it too: the player moves a raised note to the nearest one in the key.
 - **Up is right, a step down is not quite.** The step from E down to D is the one departure from the key. It means "not
   quite" in questions, games and Recess alike: soft, low, and quieter than the sound for a right answer.
 - **Short.** A click lasts about a tenth of a second, an answer about one at most, the end of something about two. The tune
