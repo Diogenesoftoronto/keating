@@ -212,8 +212,8 @@ export const GLYPHS = {
   // ── forges: where a repository lives ──
   cat: { d: `<path d="M4 4l4 4h8l4-4v11l-5 5H9l-5-5z"/><rect class="af" data-p="e" x="8" y="12" width="2" height="2"/><rect class="af" data-p="e" x="14" y="12" width="2" height="2"/>`,
     play: [["e", { scaleY: [1, 0.1, 1] }, { duration: 0.3 }]], note: "Blinks once." },
-  knot: { d: `<path d="M3 18h6l8-8V7l-3-3h-4L7 7v3l3.5 3.5"/><path class="a" data-p="e" d="M13.5 16.5L15 18h6"/>`,
-    play: [["e", { x: [0, 1.5, 0], y: [0, 0.5, 0] }]], note: "The loose end is tugged." },
+  sheep: { d: `<path d="M9 6l2-2h2l1 1 1-1h2l1 1h1l2 2v2l-1 1 1 1v2l-3 3h-8l-2-2"/><path d="M11 16v5"/><path d="M18 16v5"/><path class="af" data-p="e" d="M3 7h6v4l-2 2H5l-2-2z"/>`,
+    play: [["e", { y: [0, 3, 0] }, { duration: 0.5 }]], note: "Its head dips to graze." },
   sprout: { d: `<path d="M12 20V8"/><path d="M6 20h12"/><path data-p="l" style="transform-origin:0% 100%" d="M12 10h4l4-4V3h-3l-5 5z"/><path class="a" data-p="l" style="transform-origin:100% 100%" d="M12 17H9l-5-5V9h3l5 5z"/>`,
     play: [["l", { scale: [0.6, 1] }, { stagger: 0.08, duration: 0.3 }]], note: "The two leaves open." },
   // ── mark ──
@@ -229,7 +229,7 @@ export const GROUPS = [
   ["People and rooms", ["person", "people", "hand", "bot", "react", "camera", "cameraoff", "video", "screen", "headphones", "music", "hangup"]],
   ["Settings and account", ["gear", "tool", "bug", "chip", "server", "keyboard", "key", "card", "signin", "signout", "globe", "sun", "moon", "power"]],
   ["Sharing", ["share", "link", "qr", "print", "scan", "image", "hash"]],
-  ["Forges", ["cat", "knot", "sprout"]],
+  ["Forges", ["cat", "sheep", "sprout"]],
   ["Status and mark", ["shield", "verified", "alert", "help", "info", "spin", "ring", "signal", "kmark"]],
 ];
 
@@ -248,7 +248,7 @@ export const LABELS = {
   share: "share", link: "link", qr: "QR code", print: "print", scan: "scan", globe: "language", hash: "topic", power: "turn off",
   sun: "light theme", moon: "dark theme",
   verified: "checked and safe",
-  cat: "on GitHub", knot: "on Tangled", sprout: "on Radicle",
+  cat: "on GitHub", sheep: "on Tangled", sprout: "on Radicle",
 };
 
 export const svg = (name, cls = "") => `<svg class="i${cls ? " " + cls : ""}" data-i="${name}" viewBox="0 0 24 24" aria-hidden="true">${GLYPHS[name].d}</svg>`;

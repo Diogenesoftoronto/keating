@@ -3,7 +3,7 @@ import { KeatingGlyph, type GlyphName } from "../../design-system/glyphs";
 import { sourceUrl } from "../../keating/codebase/address";
 import type { CodeRange } from "./code-text";
 
-const MARKS: Record<ForgeKind, GlyphName> = { github: "cat", tangled: "knot", radicle: "sprout" };
+const MARKS: Record<ForgeKind, GlyphName> = { github: "cat", tangled: "sheep", radicle: "sprout" };
 
 /** The forge a repository is on, by its mark and its name. Nothing for one that is on none. */
 export function ForgeMark({ kind }: { kind: LocatedRepo["kind"] }) {
