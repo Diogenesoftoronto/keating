@@ -406,6 +406,8 @@ function scan(text: string, rules: Rules, jsx: boolean): { code: string; comment
         continue;
       }
     }
+    // `$'` and `$"` are variables of the language, not the start of a string.
+    if (dialect === "ruby" && code === DOLLAR && /[^\w\s]/.test(text[index + 1] ?? " ")) { previous = DOLLAR; previousWord = ""; index += 2; continue; }
     if (dialect === "ruby" && code === QUESTION && expressionPosition() && /^\?(?:\\.|\S)(?!\w)/.test(text.slice(index, index + 4))) {
       literal(index + 1, index + (next === BACKSLASH ? 3 : 2), index + (next === BACKSLASH ? 3 : 2));
       continue;

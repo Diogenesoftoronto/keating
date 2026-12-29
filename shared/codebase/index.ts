@@ -8,12 +8,11 @@
  * path classification, the source interface with its GitHub and in-memory
  * implementations, `buildCodebaseIndex`, `analyseFile` for one file's full
  * outline, citations and quotes (`citeLines`, `checkCitation`, `verifyQuote`),
- * and the gallery catalogue.
+ * `buildTour`, and the gallery catalogue.
  *
  * Landing on this branch, with these signatures:
  *
  *   searchCodebase(index: CodebaseIndex, query: string, options?: { files?: FileTexts; limit?: number }): SearchResult[]
- *   buildTour(index: CodebaseIndex, files: FileTexts, options?: { maxStops?: number }): CodebaseTour
  *   buildQuestions(index: CodebaseIndex, files: FileTexts, options?: {
  *     seed?: string; count?: number; kinds?: readonly QuestionKind[]; tour?: CodebaseTour;
  *   }): QuestionBank
@@ -35,4 +34,5 @@ export {
   type MemorySourceInput, type RepoChange, type RepoChangeRequest, type RepoCommit, type RepoDescription, type RepoDiffFile,
   type RepoFileEntry, type RepoSource, type RepoSourceErrorDetail,
 } from "./source.js";
+export { buildTour, type BuildTourOptions } from "./tour.js";
 export { validateCodebaseIndex, validateCodebaseTour, validateQuestionBank } from "./validate.js";
