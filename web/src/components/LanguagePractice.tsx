@@ -1,12 +1,12 @@
 import { Loading } from "../design-system/kit";
 import { LessonFrame } from "./lesson/LessonFrame";
-import { useEffect, useId, useRef, useState } from "react";
+import { useEffect, useId, useMemo, useRef, useState } from "react";
 import { KeatingGlyph } from "../design-system/glyphs";
 import type { UiActionReceipt, UiLanguagePracticeNode, UiLanguageRound, UiLanguageRoundResult } from "@keating/learner-contracts";
 import type { GlyphName } from "../design-system/glyphs";
 import type { SharedUiActionEvent } from "../keating/openui/shared-renderer";
 import { formatQuizDuration } from "./quiz/game";
-import { checkLanguageAnswer, languageCompletion, languageReferenceAnswer, languageRoundHasWork, type LanguageCompletion } from "./language/game";
+import { checkLanguageAnswer, languageCompletion, languageMiss, languageReferenceAnswer, languageRoundHasWork, type LanguageCompletion, type LanguageMiss, type LanguageWordMark } from "./language/game";
 import { playLanguageReference } from "./language/speech";
 import { usePronunciationRecording } from "./language/usePronunciationRecording";
 import "./language/language-practice.css";
@@ -84,11 +84,19 @@ function LanguageRun({ node, receipt, disabled = false, onAction }: LanguagePrac
       <ol className="lesson-rows language-recap">{completion.rounds.map((result) => {
         const round = node.rounds.find((item) => item.id === result.roundId)!;
         const tone = result.outcome === "correct" ? "ok" : result.outcome === "retry" ? "bad" : undefined;
-        return <li key={result.roundId}><span className="language-recap__text">{round.kind === "word-order" ? languageReferenceAnswer(round) : round.text}<span className="lesson-status" data-tone={tone}>{result.outcome === "practiced" ? "Practiced · not scored" : result.outcome === "skipped" ? "Skipped" : `${result.outcome === "correct" ? "Correct" : "Not quite"} · ${result.attempts} ${result.attempts === 1 ? "attempt" : "attempts"}`}</span></span><time className="lesson-meta">{formatQuizDuration(result.timeMs)}</time></li>;
+        return <li key={result.roundId}><span className="language-recap__text">{round.kind === "word-order" ? languageReferenceAnswer(round) : round.text}<span className="lesson-status" data-tone={tone}>{result.outcome === "practiced" ? "Practiced · not scored" : result.outcome === "skipped" ? "Skipped" : `${result.outcome === "correct" ? "Correct" : "Not quite"} · ${result.attempts} ${result.attempts === 1 ? "attempt" : "attempts"}`}</span>{round.kind === "translation" && result.outcome !== "correct" ? <span className="language-recap__answer">Answer: {languageReferenceAnswer(round)}</span> : null}</span><time className="lesson-meta">{formatQuizDuration(result.timeMs)}</time></li>;
       })}</ol>
       {error ? <p className="language-error" role="alert">{error}</p> : null}
     </> : current ? <LanguageRound key={current.id} round={current} language={node.language} disabled={disabled} last={index + 1 === node.rounds.length} onFinish={finishRound} /> : <p role="alert">This practice has no rounds.</p>}
   </LessonFrame>;
+}
+
+/** What a mark says to a screen reader; the learner's word is read first. */
+const MARK_WORDS: Partial<Record<LanguageWordMark, string>> = { punctuation: "check the punctuation", accent: "check the accents", close: "nearly right", wrong: "another word belongs here", extra: "not needed", missing: "a word is missing here", moved: "out of place" };
+
+/** The learner's own answer with each word marked, a gap standing where a word is missing. */
+function MarkedAnswer({ miss }: { miss: LanguageMiss }) {
+  return <p className="language-marks" data-joined={miss.joined || undefined}>{miss.words.map(({ text, mark }, index) => <span key={index} data-mark={mark}>{text}{MARK_WORDS[mark] ? <span className="lesson-sr"> ({MARK_WORDS[mark]}) </span> : null}</span>)}</p>;
 }
 
 const ROUND_GLYPH: Record<UiLanguageRound["kind"], GlyphName> = { translation: "globe", "word-order": "globe", listening: "speaker", pronunciation: "speaker" };
@@ -104,18 +112,36 @@ function LanguageRound({ round, language, disabled, last, onFinish }: { round: U
   const [compared, setCompared] = useState(false);
   const [audioError, setAudioError] = useState("");
   const [hintOpen, setHintOpen] = useState(false);
+  const [asked, setAsked] = useState(false);
   const controller = useRef<AbortController | undefined>(undefined);
   const heading = useRef<HTMLHeadingElement>(null);
   const recording = usePronunciationRecording(disabled, () => { setAttempts((value) => value + 1); setCompared(false); });
   const playback = useRef<HTMLAudioElement>(null);
+  const forward = useRef<HTMLButtonElement>(null);
+  const field = useRef<HTMLInputElement>(null);
+  const bank = useRef<HTMLDivElement>(null);
   const isAudio = round.kind === "listening" || round.kind === "pronunciation";
   const recordingBusy = recording.state !== "idle";
   const locked = disabled || Boolean(feedback);
+  const miss = useMemo(() => feedback === "retry" ? languageMiss(round, round.kind === "word-order" ? selected : text) : undefined, [feedback]);
+  // The first miss marks the learner's own words and leaves the answer to be recalled. A second one gives it.
+  const answerShown = feedback === "retry" && (asked || attempts > 1);
   useEffect(() => {
     heading.current?.focus({ preventScroll: true });
     return () => controller.current?.abort();
   }, []);
   useEffect(() => { if (disabled) controller.current?.abort(); }, [disabled]);
+  // Checking locks the field, trying again removes its own button and a placed word leaves the bank. Focus is
+  // handed on each time, so Enter checks and Enter goes on.
+  const checked = useRef(false);
+  useEffect(() => {
+    if (feedback) forward.current?.focus({ preventScroll: true });
+    else if (checked.current) (field.current ?? bank.current?.querySelector<HTMLElement>("button:enabled") ?? forward.current)?.focus({ preventScroll: true });
+    checked.current = Boolean(feedback);
+  }, [feedback, answerShown]);
+  useEffect(() => {
+    if (selected.length && !feedback && document.activeElement?.matches("body, :disabled")) (bank.current?.querySelector<HTMLElement>("button:enabled") ?? forward.current)?.focus({ preventScroll: true });
+  }, [selected]);
 
   const listen = async (slow: boolean) => {
     if (!isAudio || disabled || recordingBusy) return;
@@ -139,6 +165,12 @@ function LanguageRound({ round, language, disabled, last, onFinish }: { round: U
     setAttempts((value) => value + 1);
     setFeedback(checkLanguageAnswer(round, round.kind === "word-order" ? selected : text) ? "correct" : "retry");
   };
+  const tryAgain = () => {
+    setFeedback(undefined);
+    setAsked(false);
+    if (!miss?.kept) setText("");
+    setSelected((value) => value.slice(0, miss?.kept));
+  };
   const finish = (outcome: UiLanguageRoundResult["outcome"]) => {
     if (disabled || recordingBusy) return;
     controller.current?.abort();
@@ -160,12 +192,12 @@ function LanguageRound({ round, language, disabled, last, onFinish }: { round: U
     </> : null}
     {round.kind === "word-order" ? <>
       <div className="language-word-order__answer" role="group" aria-label="Your sentence">
-        {selected.length ? selected.map((tokenId) => <button key={tokenId} type="button" className="language-token" disabled={locked} onClick={() => setSelected((value) => value.filter((item) => item !== tokenId))} aria-label={`Remove ${round.tokens.find((token) => token.id === tokenId)!.label}`}>{round.tokens.find((token) => token.id === tokenId)!.label}</button>) : <span>Tap the words in order</span>}
+        {selected.length ? selected.map((tokenId, index) => <button key={tokenId} type="button" className="language-token" data-mark={miss?.words[index]?.mark} disabled={locked} onClick={() => setSelected((value) => value.filter((item) => item !== tokenId))} aria-label={`Remove ${round.tokens.find((token) => token.id === tokenId)!.label}`}>{round.tokens.find((token) => token.id === tokenId)!.label}</button>) : <span>Tap the words in order</span>}
       </div>
-      <div className="language-word-order__bank" role="group" aria-label="Word bank">{round.tokens.map((token) => <button key={token.id} type="button" className="language-token" disabled={locked || selected.includes(token.id)} data-used={selected.includes(token.id) || undefined} onClick={() => setSelected((value) => [...value, token.id])}>{token.label}</button>)}</div>
+      <div ref={bank} className="language-word-order__bank" role="group" aria-label="Word bank">{round.tokens.map((token) => <button key={token.id} type="button" className="language-token" disabled={locked || selected.includes(token.id)} data-used={selected.includes(token.id) || undefined} onClick={() => setSelected((value) => [...value, token.id])}>{token.label}</button>)}</div>
     </> : round.kind !== "pronunciation" ? <form onSubmit={(event) => { event.preventDefault(); check(); }}>
       <label className="lesson-sr" htmlFor={`${id}-answer`}>{round.kind === "listening" ? "What you heard" : "Your translation"}</label>
-      <input className="language-input" id={`${id}-answer`} value={text} onChange={(event) => setText(event.currentTarget.value)} disabled={locked} autoComplete="off" autoCapitalize="sentences" spellCheck={false} placeholder={round.kind === "listening" ? "What did you hear?" : "Your translation"} />
+      <input ref={field} className="language-input" id={`${id}-answer`} value={text} onChange={(event) => setText(event.currentTarget.value)} disabled={locked} autoComplete="off" autoCapitalize="sentences" spellCheck={false} placeholder={round.kind === "listening" ? "What did you hear?" : "Your translation"} />
     </form> : <div className="language-pronunciation">
       {recording.state === "recording" ? <div className="lesson-stage k-grid language-stage" role="status"><span className="lesson-live">Recording</span><b>{(recording.elapsedMs / 1000).toFixed(1)}s</b></div> : null}
       {recording.url ? <div className="language-pronunciation__playback"><label className="lesson-label" htmlFor={`${id}-recording`}><KeatingGlyph name="headphones" size={13} />Your recording</label><audio ref={playback} id={`${id}-recording`} controls src={recording.url} onPlay={() => controller.current?.abort()} onEnded={() => setCompared(true)} onError={() => setAudioError("Your recording could not play. Record it again.")} /></div> : null}
@@ -174,12 +206,16 @@ function LanguageRound({ round, language, disabled, last, onFinish }: { round: U
     </div>}
     {feedback ? <div className="lesson-feedback language-feedback" role="status" data-result={feedback === "correct" ? "correct" : "wrong"}>
       <KeatingGlyph name={feedback === "correct" ? "check" : "x"} size={13} /><b>{feedback === "correct" ? "Correct" : "Not quite"}</b>
-      {feedback === "retry" ? <span className="language-feedback__answer">{languageReferenceAnswer(round)}</span> : null}
+      {miss ? <span className="language-feedback__note">{miss.note}</span> : null}
+      {miss && round.kind !== "word-order" ? <MarkedAnswer miss={miss} /> : null}
+      {answerShown ? <p className="language-feedback__answer">Answer: <b>{languageReferenceAnswer(round)}</b></p> : null}
     </div> : null}
     {round.hint && !feedback && hintOpen ? <p className="language-hint" id={`${id}-hint`}><KeatingGlyph name="bulb" size={13} />Hint: {round.hint}</p> : null}
     {feedback ? <div className="lesson-foot language-actions">
-      {feedback === "retry" ? <button type="button" className="lesson-quiet" disabled={disabled} onClick={() => { setFeedback(undefined); setText(""); setSelected([]); }}><KeatingGlyph name="refresh" size={13} />Try again</button> : null}
-      <button type="button" className="lesson-primary" data-glyph-surface="inverse" disabled={disabled} onClick={() => finish(feedback)}><KeatingGlyph name="right" size={13} />{last ? "Finish practice" : "Continue"}</button>
+      {feedback === "retry" ? answerShown ? <button type="button" className="lesson-quiet" disabled={disabled} onClick={tryAgain}><KeatingGlyph name="refresh" size={13} />Try again</button>
+        : <button type="button" className="lesson-quiet" disabled={disabled} onClick={() => setAsked(true)}><KeatingGlyph name="eye" size={13} />Show the answer</button> : null}
+      {feedback === "retry" && !answerShown ? <button ref={forward} type="button" className="lesson-primary" data-glyph-surface="inverse" disabled={disabled} onClick={tryAgain}><KeatingGlyph name="refresh" size={13} />Try again</button>
+        : <button ref={forward} type="button" className="lesson-primary" data-glyph-surface="inverse" disabled={disabled} onClick={() => finish(feedback)}><KeatingGlyph name="right" size={13} />{last ? "Finish practice" : "Continue"}</button>}
     </div> : <div className="lesson-foot language-actions">
       <button type="button" className="lesson-quiet" disabled={disabled || recordingBusy || playing} onClick={() => finish("skipped")}><KeatingGlyph name="skip" size={13} />Skip</button>
       {round.hint ? <button type="button" className="lesson-quiet" aria-expanded={hintOpen} aria-controls={`${id}-hint`} onClick={() => setHintOpen((value) => !value)}><KeatingGlyph name="bulb" size={13} />Hint</button> : null}
@@ -192,7 +228,7 @@ function LanguageRound({ round, language, disabled, last, onFinish }: { round: U
           <button type="button" className="lesson-quiet language-finish" disabled>{last ? "Finish practice" : "Compared"}</button>
           <RecordButton recording={recording} disabled={disabled || playing} onToggle={() => playback.current?.pause()} />
         </>}
-      </> : <button type="button" className="lesson-primary" data-glyph-surface="inverse" disabled={disabled || recordingBusy || !canCheck} onClick={check}><KeatingGlyph name="check" size={13} />Check</button>}
+      </> : <button ref={forward} type="button" className="lesson-primary" data-glyph-surface="inverse" disabled={disabled || recordingBusy || !canCheck} onClick={check}><KeatingGlyph name="check" size={13} />Check</button>}
     </div>}
   </section>;
 }

@@ -1,5 +1,5 @@
 import { learnerStatePath } from "../../../core/paths.js";
-import { loadLearnerState, recordFeedback, saveLearnerState } from "../../../core/learner-state.js";
+import { recordFeedback, updateLearnerState } from "../../../core/learner-state.js";
 import { keatingToolMaker, getCwd, pick, up, down, confused } from "./shared.js";
 
 export const feedbackTools = [
@@ -16,10 +16,7 @@ export const feedbackTools = [
       const s = signalMap[pick(params.signal as string)];
       if (!s) return { content: [{ type: "text", text: "signal must be 'up', 'down', or 'confused'." }] };
       const topic = (params.topic as string) || "general";
-      const statePath = learnerStatePath(getCwd());
-      const state = await loadLearnerState(statePath);
-      recordFeedback(state, topic, s);
-      await saveLearnerState(statePath, state);
+      await updateLearnerState(learnerStatePath(getCwd()), (state) => recordFeedback(state, topic, s));
       return {
         content: [{ type: "text", text: `Recorded ${s} feedback for "${topic}".` }],
         details: { signal: s, topic }

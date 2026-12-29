@@ -1,0 +1,44 @@
+// A cache with a fixed size.
+#include "cache.h"
+#include <memory>
+
+namespace demo {
+namespace {
+constexpr int kSlots = 8;
+int Hash(const std::string& key) { return static_cast<int>(key.size()) % kSlots; }
+}  // namespace
+
+// Keeps recently used values.
+template <typename K, typename V = std::string>
+class EXPORT Cache final : public Base<K>, private Lock {
+ public:
+  explicit Cache(size_t size) : size_(size), items_{} {}
+  ~Cache() override = default;
+  // Look a value up.
+  const V* Find(const K& key) const;
+  bool operator==(const Cache& other) const { return size_ == other.size_; }
+  static Cache* New();
+
+ private:
+  void Evict();
+  size_t size_;
+};
+
+enum class Policy : int { kOldest, kLargest };
+struct Slot { int at = 0; };
+using Text = std::string;
+
+template <typename K, typename V>
+const V* Cache<K, V>::Find(const K& key) const {
+  auto text = R"x(class Fake { )" )x";
+  return nullptr;
+}
+
+Status DB::Open(const Options& options, DB** out) {
+  if (!options.ok && out != nullptr) return Status();
+  return [&] { return Status(); }();
+}
+
+}  // namespace demo
+
+extern "C" int demo_run(void) { return 0; }

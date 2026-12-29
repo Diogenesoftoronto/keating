@@ -19,6 +19,7 @@ import { KeatingStorage } from "../keating/storage";
 import { useKeatingUiSettings } from "../hooks/use-ui-settings";
 import { FlashcardShaderField } from "./flashcards/FlashcardShaderField";
 import {
+	cardsAfterGrade,
 	DEFAULT_FLASHCARD_SHADER_PRESET,
 	FLASHCARD_SHADER_OPTIONS,
 	normalizeFlashcardShaderPreset,
@@ -31,13 +32,9 @@ import { useFlashcardAutoReveal } from "./flashcards/useFlashcardAutoReveal";
 import { css, cx } from "../../styled-system/css";
 import { CompletionMark, RoundProgress } from "./quiz/ActivityGame";
 import "./flashcards/recall-game.css";
-import {
-	isStreakMilestone,
-	nextStreak,
-	playReviewSound,
-	prefersReducedMotion,
-	ratingSound,
-} from "./flashcards/review-feedback";
+import { isStreakMilestone, nextStreak, prefersReducedMotion } from "./flashcards/review-feedback";
+import { playCue } from "../keating/sound/cue";
+import { gradeCue } from "../keating/sound/cue-ids";
 
 const storage = new KeatingStorage();
 
@@ -754,7 +751,8 @@ export function FlashcardRenderer({
 	const commitStartedRef = useRef(false);
 	const containerRef = useRef<HTMLDivElement>(null);
 	const [settings, updateSettings] = useKeatingUiSettings();
-	const soundOn = settings.flashcardSoundEnabled;
+	const soundOn = !settings.sound.muted;
+	const toggleSound = () => updateSettings({ sound: { ...settings.sound, muted: soundOn } });
 
 	const queue = useMemo(() => {
 		const ids = restrictToCardIds ? new Set(restrictToCardIds) : null;
@@ -782,6 +780,17 @@ export function FlashcardRenderer({
 		completeDispatchedRef.current = false;
 	}, [queue]);
 
+	// A chat keeps its deck as it was first shown. The schedule is the saved one.
+	useEffect(() => {
+		let shown = true;
+		void storage.getDeck(deck.id).then((saved) => {
+			if (!shown || !saved) return;
+			const schedules = new Map(saved.cards.map((card) => [card.id, card.srs]));
+			setCards((current) => current.map((card) => ({ ...card, srs: schedules.get(card.id) ?? card.srs })));
+		}).catch(() => { /* the copy at hand is still reviewable */ });
+		return () => { shown = false; };
+	}, [deck.id, queue]);
+
 	useEffect(() => {
 		if (!defaultShaderPreset) return;
 		setShaderPreset(normalizeFlashcardShaderPreset(defaultShaderPreset));
@@ -793,13 +802,15 @@ export function FlashcardRenderer({
 
 	const current = cards[index];
 	const finished = !current;
+	/** Graded Again earlier in this round, and shown once more before it ends. */
+	const returning = index >= queue.length;
 	const autoReveal = useFlashcardAutoReveal({
 		cardKey: `${deck.id}:${current?.id ?? "complete"}:${index}`,
 		revealed,
 		disabled: finished || Boolean(exiting),
 		onReveal: () => {
 			if (!current || ratingLockRef.current) return;
-			playReviewSound("flip", soundOn);
+			playCue("flashcard.flip");
 			setRevealed(true);
 		},
 	});
@@ -818,11 +829,9 @@ export function FlashcardRenderer({
 
 
 	const toggleReveal = useCallback(() => {
-		setRevealed((wasRevealed) => {
-			if (!wasRevealed) playReviewSound("flip", soundOn);
-			return !wasRevealed;
-		});
-	}, [soundOn]);
+		playCue("flashcard.flip");
+		setRevealed((wasRevealed) => !wasRevealed);
+	}, []);
 
 	/** Persist the review and advance. Runs after the grade animation. */
 	const commitRate = useCallback(
@@ -837,11 +846,9 @@ export function FlashcardRenderer({
 			const nextCombo = nextStreak(streak, rating);
 			const points = reviewPoints(rating, nextCombo);
 
-			setCards((previous) => previous.map((card, cardIndex) => (
-				cardIndex === index ? { ...card, srs: nextSrs } : card
-			)));
-			setReviewedCount((count) => count + 1);
-			if (outcome.isLapse) setLapseCount((count) => count + 1);
+			setCards((previous) => cardsAfterGrade(previous, index, rating, nextSrs, queue.length));
+			if (!returning) setReviewedCount((count) => count + 1);
+			if (outcome.isLapse && !returning) setLapseCount((count) => count + 1);
 			setStreak(nextCombo);
 			setBestStreak((best) => Math.max(best, nextCombo));
 			setScore((total) => total + points);
@@ -863,22 +870,7 @@ export function FlashcardRenderer({
 			});
 
 			try {
-				await storage.updateDeckCardSrs(deck.id, current.id, nextSrs);
-				await storage.recordCardReview({
-					deckId: deck.id,
-					cardId: current.id,
-					topic: deck.topic,
-					slug: deck.slug,
-					rating,
-					appliedIntervalDays: outcome.appliedIntervalDays,
-					easeAfter: nextSrs.ease,
-					previousIntervalDays: current.srs.intervalDays,
-					createdAt: nextSrs.lastReviewedAt,
-					nextDueAt: nextSrs.dueAt,
-					repetitionsAfter: nextSrs.reps,
-					lapsesAfter: nextSrs.lapses,
-					isLapse: outcome.isLapse,
-				});
+				await storage.reviewDeckCard(deck, current, rating, nextSrs.lastReviewedAt);
 			} catch {
 				/* storage failure should not block the review flow */
 			}
@@ -890,7 +882,7 @@ export function FlashcardRenderer({
 			commitStartedRef.current = false;
 			containerRef.current?.focus({ preventScroll: true });
 		},
-		[current, deck.id, deck.slug, deck.topic, index, onReview, streak],
+		[current, deck, index, onReview, queue.length, returning, streak],
 	);
 
 	/** Start a grade immediately, then let motion or the fallback timer commit it. */
@@ -898,14 +890,14 @@ export function FlashcardRenderer({
 		(rating: SrsRating, viaSwipe = false) => {
 			if (!current || ratingLockRef.current) return;
 			ratingLockRef.current = true;
-			playReviewSound(ratingSound(rating), soundOn);
+			playCue(gradeCue(rating));
 			if (prefersReducedMotion()) {
 				void commitRate(rating);
 				return;
 			}
 			setExiting({ rating, viaSwipe });
 		},
-		[commitRate, current, soundOn],
+		[commitRate, current],
 	);
 
 	const { drag, handlers: gestureHandlers } = useCardGestures({
@@ -927,12 +919,10 @@ export function FlashcardRenderer({
 	useEffect(() => {
 		if (finished && !completeDispatchedRef.current) {
 			completeDispatchedRef.current = true;
-			if (reviewedCount > 0) {
-				playReviewSound("complete", soundOn);
-			}
+			if (reviewedCount > 0) playCue("flashcard.complete");
 			onComplete?.({ reviewed: reviewedCount, lapses: lapseCount });
 		}
-	}, [finished, lapseCount, onComplete, reviewedCount, soundOn]);
+	}, [finished, lapseCount, onComplete, reviewedCount]);
 
 	const goTo = useCallback(
 		(delta: number) => {
@@ -973,15 +963,15 @@ export function FlashcardRenderer({
 
 	if (finished) {
 		if (!arena) return <LessonFrame glyph="layers" kind="Flashcards" title={deck.title}>
-			<CompletionMark detail={reviewedCount ? `${reviewedCount} reviewed · ${lapseCount} to revisit` : "No cards in this round."}>Round complete</CompletionMark>
-			{reviewedCount > 0 && <small>{score} points · {bestStreak} best combo · Your next review is scheduled.</small>}
+			<CompletionMark detail={reviewedCount ? `${reviewedCount} reviewed · ${lapseCount ? `${lapseCount} missed the first time` : "all recalled"}` : "No cards in this round."}>Round complete</CompletionMark>
+			{reviewedCount > 0 && <small>{score} points · Best run {bestStreak} in a row · Your next review is scheduled.</small>}
 		</LessonFrame>;
 		return (
 			<div className={cx(gameStyles.shell, "activity-game recall-game")}>
 				<div className={cx(gameStyles.inner, "recall-inner")}>
 					<RoundProgress current={cards.length} total={cards.length} complete label="Flashcard run progress" />
-					<CompletionMark detail={reviewedCount > 0 ? `${reviewedCount} reviewed${lapseCount ? ` · ${lapseCount} to revisit` : " · all recalled"}` : "No cards in this round."}>{reviewedCount > 0 && lapseCount === 0 ? "Clean sweep" : "Round complete"}</CompletionMark>
-					{reviewedCount > 0 ? <div className="recall-finish-stats"><span><KeatingGlyph name="spark" size={16} />{score.toLocaleString()} points</span><span><KeatingGlyph name="spark" size={16} />{bestStreak} best combo</span></div> : null}
+					<CompletionMark detail={reviewedCount > 0 ? `${reviewedCount} reviewed${lapseCount ? ` · ${lapseCount} missed the first time` : " · all recalled"}` : "No cards in this round."}>{reviewedCount > 0 && lapseCount === 0 ? "Clean sweep" : "Round complete"}</CompletionMark>
+					{reviewedCount > 0 ? <div className="recall-finish-stats"><span><KeatingGlyph name="spark" size={16} />{score.toLocaleString()} points</span><span><KeatingGlyph name="spark" size={16} />Best run {bestStreak} in a row</span></div> : null}
 					{reviewedCount > 0 ? <p className={css({ fontSize: "0.8125rem", color: "var(--muted-foreground)" })}>Your next review is scheduled.</p> : null}
 				</div>
 			</div>
@@ -1011,15 +1001,15 @@ export function FlashcardRenderer({
 
 	if (!arena) return <div ref={containerRef} role="group" tabIndex={0} aria-label={`Flashcard recall run: ${deck.title}`} onKeyDown={handleKeyDown}>
 		<LessonFrame glyph="layers" title={deck.title} kind="Flashcards" footer={<>
-			<IconButton glyph={soundOn ? "speaker" : "mute"} label={soundOn ? "Mute flashcard sounds" : "Enable flashcard sounds"} pressed={soundOn} onClick={()=>updateSettings({flashcardSoundEnabled:!soundOn})}/>
+			<IconButton glyph={soundOn ? "speaker" : "mute"} label={soundOn ? "Mute sounds" : "Turn sounds on"} pressed={soundOn} onClick={toggleSound}/>
 			<IconButton glyph="bookmark" label={bookmarkIds.has(current.id) ? "Remove bookmark" : "Bookmark card"} pressed={bookmarkIds.has(current.id)} onClick={()=>toggleBookmark(current.id)}/>
 			<button disabled={index === 0 || Boolean(exiting)} onClick={()=>goTo(-1)}>Back</button>
-			<button disabled={index >= cards.length-1 || Boolean(exiting)} onClick={()=>goTo(1)}>Skip</button>
+			<button disabled={(index >= cards.length-1 && !returning) || Boolean(exiting)} onClick={()=>goTo(1)}>Skip</button>
 			{!revealed && <button className="lesson-primary k-lift" onClick={toggleReveal}>Reveal <Kbd>Space</Kbd></button>}
 		</>}>
 			<Meter label="Card position" tone="ink" value={index+1} max={cards.length} valueText={`${index+1} of ${cards.length}`}/>
 			<button className="lesson-face" {...gestureHandlers} aria-pressed={revealed} onClick={event=>{if(event.detail === 0) toggleReveal();}} style={{touchAction:revealed ? "none" : "pan-y"}}>
-				<small>{revealed ? "Answer" : "Recall the answer"}</small><strong aria-live="polite">{revealed ? current.back : current.front}</strong>
+				<small>{revealed ? "Answer" : returning ? "You missed this one. Try it again" : "Recall the answer"}</small><strong aria-live="polite">{revealed ? current.back : current.front}</strong>
 			</button>
 			<div className="shared-activity__ratings">{(["again","hard","good","easy"] as const).map((key,i)=><button className="shared-activity__rating" key={key} disabled={!revealed || Boolean(exiting)} onClick={()=>handleRate(i as SrsRating)}>
 				{RATING_META[i as SrsRating].label}<small>{formatInterval(nextIntervals[key])}</small><Kbd>{i+1}</Kbd>
@@ -1085,9 +1075,9 @@ export function FlashcardRenderer({
 								) : null}
 								<button
 									type="button"
-									onClick={() => updateSettings({ flashcardSoundEnabled: !soundOn })}
+									onClick={toggleSound}
 									className={gameStyles.iconButton}
-									aria-label={soundOn ? "Mute flashcard sounds" : "Enable flashcard sounds"}
+									aria-label={soundOn ? "Mute sounds" : "Turn sounds on"}
 									title={soundOn ? "Sounds on" : "Sounds off"}
 								>
 									{soundOn ? <KeatingGlyph name="speaker" size={16} /> : <KeatingGlyph name="mute" size={16} />}
@@ -1124,7 +1114,7 @@ export function FlashcardRenderer({
 
 					<div className={cx(gameStyles.cardStack, "recall-stack")} style={arenaStyle}>
 						<div
-							key={current.id}
+							key={`${current.id}:${index}`}
 							{...gestureHandlers}
 							role="button"
 							tabIndex={0}
@@ -1153,7 +1143,7 @@ export function FlashcardRenderer({
 						>
 							<div aria-hidden={revealed} className={cx("flashcard-face", gameStyles.face, "recall-face")}>
 								<div className={cx(gameStyles.faceLabel, "recall-face-label")}>
-									<span>Recall</span>
+									<span>{returning ? "Try it again" : "Recall"}</span>
 									<span>{index + 1}/{cards.length}</span>
 								</div>
 								<div className={cx(gameStyles.cardCopy, "recall-copy")}>{current.front}</div>
@@ -1207,7 +1197,7 @@ export function FlashcardRenderer({
 						<button type="button" onClick={toggleReveal} className={cx(gameStyles.controlButton, gameStyles.revealButton, "activity-main-action recall-reveal")}>
 							<KeatingGlyph name="bulb" size={16} /> Reveal answer
 						</button>
-						<button type="button" onClick={() => goTo(1)} disabled={index >= cards.length - 1} className={cx(gameStyles.controlButton, "activity-back-action")}>
+						<button type="button" onClick={() => goTo(1)} disabled={index >= cards.length - 1 && !returning} className={cx(gameStyles.controlButton, "activity-back-action")}>
 							Skip <KeatingGlyph name="chevr" size={16} />
 						</button>
 					</div>

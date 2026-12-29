@@ -1,0 +1,17 @@
+csharp: 39 lines, 30 code, 4 comment, complexity 5
+package: Example.Shop
+import 1 wildcard System { * }
+import 2 wildcard System.Collections.Generic { * }
+import 3 wildcard System.Decimal { * as Money }
+11-34 + class Cart | public sealed partial class Cart<T> : IEnumerable<T> where T : class, IItem // Keeps the items a Customer wants.
+13-13 + constant Cart.Max | public const int Max = 100;
+18-18 + method Cart.Cart | public Cart() : base()
+24-28 + method Cart.Add | public Dictionary<string, List<T>> Add<R>(T item, Func<T, R>? then = null) where R : struct // Add an item.
+30-30 - method Cart.Hidden | void Hidden()
+31-31 + method Cart.Allowed | protected internal static bool Allowed(T item)
+32-32 + type Cart.Changed | public delegate void Changed(object sender);
+33-33 + enum Cart.State
+36-36 + interface IItem
+36-36 + method IItem.Label | string Label(string culture)
+37-37 + class Line | public record Line(string Name, int Count)
+38-38 + struct Point

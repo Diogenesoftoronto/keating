@@ -5,7 +5,7 @@ export const SHARED_TEACHING_REPORTS_PATH = `/s${TEACHING_REPORTS_PATH}`;
 export const TEACHING_INTERFACES_REPORT_PATH = `${TEACHING_REPORTS_PATH}/index.html`;
 
 const PUBLIC_PATHS = new Set(["/", "/download", "/pricing", "/paper", "/terms", "/privacy"]);
-const APP_PATHS = new Set(["/chat", "/usage", "/bench", "/courses", "/coming-up", "/live", "/training-data", "/review", "/s", "/u", "/l", "/learn", "/join", "/labs/systems"]);
+const APP_PATHS = new Set(["/chat", "/usage", "/bench", "/courses", "/coming-up", "/live", "/training-data", "/review", "/s", "/u", "/l", "/learn", "/code", "/join", "/labs/systems"]);
 // Room invitations are application links: sign-in returns to them, and the website sends them to the app.
 const ROOM_INVITE_PATH = /^\/rooms\/join\/[A-Za-z0-9_-]+$/;
 // The room library and a room workspace (`room_` and 32 hex digits): sign-in returns to them too,

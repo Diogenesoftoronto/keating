@@ -44,10 +44,32 @@ export interface RepoDiffFile {
   patch?: string;
 }
 
-export interface RepoDiff extends RepoCommit {
-  /** The parent the diff is taken against; null for a root commit. */
-  parent: string | null;
+/** Names a pull request, or a commit by its SHA. */
+export type RepoChangeRequest = { pull: number } | { commit: string };
+
+/** One proposed or finished change: the two commits it compares and the files that differ between them. */
+export interface RepoChange {
+  kind: "pull" | "commit";
+  /** Pull request number; null for a commit. */
+  number: number | null;
+  /** Pull request title, or the first line of the commit message. */
+  title: string;
+  /** Pull request description, or the rest of the commit message. Markdown written by the author: untrusted. */
+  body: string | null;
+  /** Account name for a pull request, author name for a commit. */
+  author: string | null;
+  /** ISO-8601: when a pull request was merged, or opened if it has not been; the commit time for a commit. */
+  date: string | null;
+  url: string;
+  /** Null for a commit. */
+  state: "open" | "merged" | "closed" | null;
+  /** The older commit: a pull request's merge base, or a commit's first parent. Null for a root commit. */
+  from: string | null;
+  /** The newer commit. Both commits can be opened through the repository the change was asked of, forks included. */
+  to: string;
   files: RepoDiffFile[];
+  /** Present when the host listed only some of the changed files. */
+  incomplete?: true;
 }
 
 /**
@@ -64,8 +86,8 @@ export interface RepoSource {
   readText(path: string, signal?: AbortSignal): Promise<string>;
   /** Recent commits ending at the pinned one, newest first. */
   listCommits?(limit: number, signal?: AbortSignal): Promise<RepoCommit[]>;
-  /** One commit's changes against its first parent. Defaults to the pinned commit. */
-  readDiff?(sha?: string, signal?: AbortSignal): Promise<RepoDiff>;
+  /** A pull request or commit of this repository, whichever commit the source is pinned to. */
+  readChange?(change: RepoChangeRequest, signal?: AbortSignal): Promise<RepoChange>;
 }
 
 export type RepoSourceErrorDetail =
@@ -107,7 +129,7 @@ export interface MemorySourceInput {
   subpath?: string;
   committedAt?: string | null;
   commits?: RepoCommit[];
-  diffs?: Readonly<Record<string, RepoDiff>>;
+  changes?: RepoChange[];
 }
 
 /** A 40-digit id for content with no commit: the hash of every path and its text. */
@@ -122,7 +144,7 @@ export function createMemorySource(input: MemorySourceInput): RepoSource {
   const subpath = (input.subpath ?? "").replace(/^\/+|\/+$/g, "");
   const files = new Map(Object.entries(input.files).filter(([path]) => isSafeRepoPath(path)));
   const sha = input.sha ?? contentId(files);
-  const { commits, diffs } = input;
+  const { commits, changes } = input;
   return {
     async describe() {
       return {
@@ -140,11 +162,11 @@ export function createMemorySource(input: MemorySourceInput): RepoSource {
       return text;
     },
     ...(commits ? { listCommits: async (limit: number) => commits.slice(0, Math.max(0, limit)) } : {}),
-    ...(diffs ? {
-      readDiff: async (commit: string = sha) => {
-        const diff = Object.hasOwn(diffs, commit) ? diffs[commit] : undefined;
-        if (!diff) throw new RepoSourceError({ code: "not_found", what: "ref" }, `No diff recorded for ${commit}.`);
-        return diff;
+    ...(changes ? {
+      readChange: async (wanted: RepoChangeRequest) => {
+        const change = changes.find((one) => "pull" in wanted ? one.number === wanted.pull : one.kind === "commit" && one.to === wanted.commit);
+        if (!change) throw new RepoSourceError({ code: "not_found", what: "ref" }, "No such change is recorded.");
+        return change;
       },
     } : {}),
   };

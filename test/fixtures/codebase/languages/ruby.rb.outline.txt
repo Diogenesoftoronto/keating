@@ -1,0 +1,19 @@
+ruby: 66 lines, 49 code, 4 comment, complexity 3
+import 3 module json
+import 4 path ../lib/item
+import 5 module shop/money { Money }
+7-60 + module Shop
+9-9 + constant Shop.MAX | MAX = 100 // The most a cart may hold.
+10-13 + constant Shop.RATES
+14-16 + class Shop.Line | Line = Struct.new(:item, :count)
+15-15 + method Shop.total
+19-59 + class Shop.Cart | class Cart < Base::Store // Keeps the items a customer wants.
+23-26 + method Cart.initialize | def initialize(items = [], **options, &block)
+29-36 + method Cart.<< | def <<(item) // Add an item, unless the cart is full.
+38-38 + method Cart.full?
+39-39 + method Cart.empty | def self.empty()
+42-46 + method Cart.open | def open(path)
+51-53 - method Cart.reset!
+55-55 + method Cart.size
+57-57 - method Cart.helper
+62-62 + function main | def main(*)

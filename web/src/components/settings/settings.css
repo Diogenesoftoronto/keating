@@ -222,6 +222,38 @@
 .st-why {
 	grid-column: 1 / -1;
 }
+/* Rows that a switch above them turns on and off together. */
+.st-rows {
+	min-width: 0;
+	margin: 0.55rem 0 0;
+	padding: 0;
+	border: 0;
+}
+.st-rows:disabled :is(.k-seg, .st-volume) {
+	opacity: 0.45;
+}
+.st-control:has(> .st-volume),
+.st-volume {
+	display: flex;
+	align-items: center;
+	gap: 0.4rem;
+}
+.st-volume input {
+	flex: 1 1 6.5rem;
+	min-width: 0;
+	margin: 0;
+	accent-color: var(--primary);
+}
+.st-volume output {
+	min-width: 4ch;
+	text-align: end;
+	font: 400 0.56rem / 1 var(--mono-body, monospace);
+	font-variant-numeric: tabular-nums;
+}
+/* Dialog buttons carry a margin below on phones, for when they are stacked. This one sits beside a slider. */
+.st-volume + button {
+	margin: 0;
+}
 .st-status {
 	padding-block: 0.55rem;
 }
@@ -762,6 +794,7 @@ html[data-reply-typeface="mono"] .st-reply-preview { font-family: var(--mono-bod
 	}
 	.st-dialog .k-seg button {
 		min-height: 44px;
+		margin: 0;
 		padding-inline: 0.6rem;
 		font-size: 0.673rem;
 	}

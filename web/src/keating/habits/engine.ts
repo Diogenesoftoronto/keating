@@ -472,7 +472,7 @@ export function applyHabitsCommand(state: HabitsState, command: HabitsCommand): 
   }
   if (state.mode === "off") {
     if (command.type === "runEnd" && !command.result.quit) {
-      state.recessBest = Math.max(state.recessBest, natural(command.result.score ?? 0, 1_000_000));
+      if (!command.game) state.recessBest = Math.max(state.recessBest, natural(command.result.score ?? 0, 1_000_000));
       return true;
     }
     return reject(state, "Companion Off pauses habit stakes and care.");
@@ -550,10 +550,13 @@ export function applyHabitsCommand(state: HabitsState, command: HabitsCommand): 
         ? Math.max(-1, Math.min(1, delta))
         : -Math.min(0.15, unit(result.care.used));
       const change = result.quit ? Math.min(0, chargeChange) : chargeChange;
-      if (!result.quit || change < 0) state.overchargeUntil = null;
-      state.condition.charge = unit(state.condition.charge + change);
+      // Only Recess flies on Keating's charge.
+      if (!command.game) {
+        if (!result.quit || change < 0) state.overchargeUntil = null;
+        state.condition.charge = unit(state.condition.charge + change);
+      }
       if (result.quit) return true;
-      state.recessBest = Math.max(state.recessBest, natural(result.score ?? 0, 1_000_000));
+      if (!command.game) state.recessBest = Math.max(state.recessBest, natural(result.score ?? 0, 1_000_000));
       if (!state.recessRewards || state.recessRewards.day !== day) state.recessRewards = { day, total: 0 };
       if (state.recessRewards.total < 2) {
         state.inventory.cogs += natural(result.care.cogs, 3);

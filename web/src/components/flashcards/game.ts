@@ -82,6 +82,24 @@ export function reviewPoints(rating: SrsRating, comboAfterReview: number): numbe
 	return base + bonusSteps * (rating === 3 ? 18 : 12);
 }
 
+/**
+ * The round after a grade. Every copy of the card takes its new schedule, and a card graded Again joins the
+ * back of the round once, so it is recalled again before the round ends. `dealt` is how many cards the round
+ * started with: anything after those has come back.
+ */
+export function cardsAfterGrade<Card extends { id: string; srs: object }>(
+	cards: readonly Card[],
+	index: number,
+	rating: SrsRating,
+	srs: Card["srs"],
+	dealt: number,
+): Card[] {
+	const current = cards[index];
+	const graded = cards.map((card) => (card.id === current?.id ? { ...card, srs } : card));
+	const comingBack = cards.slice(dealt).some((card) => card.id === current?.id);
+	return current && rating === 0 && index < dealt && !comingBack ? [...graded, { ...current, srs }] : graded;
+}
+
 export interface RecallRunRank {
 	label: string;
 	detail: string;

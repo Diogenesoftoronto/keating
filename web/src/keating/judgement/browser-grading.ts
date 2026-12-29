@@ -1,6 +1,6 @@
 /** Typed grading for saved browser assessments; proposals never become final grades. */
 import {
-  gradeOpenResponses, proposeOpenResponses,
+  gradeOpenResponses, proposeOpenResponses, referenceAnswer,
   type OpenResponseGradeInput, type OpenResponseGradeResult, type UiQuestion,
 } from "@keating/learner-contracts";
 import { createWebJudgementRuntime, type WebJudgementRuntime } from "./runtime";
@@ -12,17 +12,10 @@ export interface BrowserQuestionJudgement {
   readonly evidenceKind: "model-estimate" | "calibrated-model-grade" | "deterministic" | "unavailable";
 }
 
-/** Preferences and goals without an assessment reference/rubric are not graded. */
-export function isSemanticAssessmentQuestion(question: UiQuestion): boolean {
-  const kind = question.kind ?? (question.choices?.length ? "choice" : "text");
-  return !question.mathProblem && (kind === "text" || kind === "short_answer" || kind === "transfer"
-    || (kind === "fill_in" && !question.blanks?.length && !question.correctAnswers?.length))
-    && Boolean(question.correctAnswer?.trim() || question.rubric?.trim());
-}
-
 export function browserQuestionGradeInput(id: string, question: UiQuestion, answer: string): OpenResponseGradeInput {
+  const reference = referenceAnswer(question);
   return { id, question: question.prompt, learnerAnswer: answer,
-    ...(question.correctAnswer === undefined ? {} : { referenceAnswer: question.correctAnswer }),
+    ...(reference === undefined ? {} : { referenceAnswer: reference }),
     ...(question.rubric === undefined ? {} : { rubric: question.rubric }) };
 }
 

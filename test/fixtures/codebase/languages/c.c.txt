@@ -1,0 +1,42 @@
+/* Tiny hash map. */
+#include <stdio.h>
+#include "map.h"
+#include "util/hash.h"
+
+#define LIMIT 64
+#define EACH(map, item) \
+  for (struct entry *item = (map)->first; item; item = item->next) {
+
+typedef struct entry {
+  const char *key;
+  struct entry *next;
+} entry_t;
+
+struct map { entry_t *first; int (*compare)(const char *, const char *); };
+enum mode { READ, WRITE };
+typedef int (*visitor)(void *context, const char *key);
+
+static const char *names[] = { "int fake(void) {", "}" };
+int map_count = 0;
+
+int map_size(const struct map *map);
+
+/* Find an entry by key. Returns NULL when there is none. */
+struct entry *
+map_find(const struct map *map,
+         const char *key)
+{
+#ifdef FAST
+  if (map->first) {
+#else
+  if (map && map->first) {
+#endif
+    return map->first;
+  }
+  char open = '{';
+  return NULL;
+}
+
+static inline int same(const char *a, const char *b) { return a == b; }
+
+int main(int argc, char **argv) { return map_find(NULL, argv[0]) != NULL; }

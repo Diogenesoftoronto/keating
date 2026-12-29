@@ -1,6 +1,7 @@
 import { Fragment, memo, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type CSSProperties } from "react";
 import { createPortal } from "react-dom";
 import { KeatingGlyph, type GlyphName } from "../../design-system/glyphs";
+import { readingMs } from "../../keating/arcade/session";
 import type { RecessLoadout } from "../../keating/habits/quest-catalog";
 import { recessPlainText } from "../../keating/habits/recess-lesson";
 import { RecessInlineMarkdown, RecessLessonMarkdown } from "./RecessLessonMarkdown";
@@ -11,7 +12,7 @@ import { RECESS_BOMBS, type RecessBombKind } from "./engine/bombs.js";
 import { Recess } from "./engine/core.js";
 import { createBossSceneView } from "./boss-scene-view";
 import "./boss-scene.css";
-import type { RecessBotArt, RecessCondition, RecessControl, RecessExplainItem, RecessExplainLevel, RecessHud, RecessLessonTurn, RecessPack, RecessQuestionImage, RecessQuestionKind, RecessResult, RecessWind } from "./types";
+import type { RecessBotArt, RecessCondition, RecessControl, RecessExplainItem, RecessExplainLevel, RecessHud, RecessLessonTurn, RecessPack, RecessQuestion, RecessQuestionImage, RecessQuestionKind, RecessResult, RecessWind } from "./types";
 
 export interface RecessFlightSettings {
   control: RecessControl;
@@ -95,6 +96,7 @@ export type RecessIconName =
   | "launch"
   | "replay"
   | "stop"
+  | "pause"
   | "eureka"
   | "chat"
   | "gear"
@@ -111,6 +113,7 @@ const GLYPH_MAP: Record<RecessIconName, GlyphName> = {
   launch: "play",
   replay: "refresh",
   stop: "stop",
+  pause: "pause",
   eureka: "spark",
   chat: "message",
   gear: "gear",
@@ -165,13 +168,11 @@ function WindQuestion({ wind, answer, stop }: { wind: RecessWind; answer(index: 
   const [picked, setPicked] = useState<number | null>(null);
   const selected = useRef(false);
   const submitted = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
-  const expires = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   const [remaining, setRemaining] = useState(wind.seconds);
 
   function resolve(index: number) {
     if (selected.current) return;
     selected.current = true;
-    clearTimeout(expires.current);
     setPicked(index);
     submitted.current = setTimeout(() => answer(index), wind.answers[index]?.ok ? 450 : 1050);
   }
@@ -183,10 +184,16 @@ function WindQuestion({ wind, answer, stop }: { wind: RecessWind; answer(index: 
 
   useEffect(() => {
     if (!wind.seconds) return;
-    const deadline = performance.now() + wind.seconds * 1000;
-    expires.current = setTimeout(() => resolve(-1), wind.seconds * 1000);
-    const tick = setInterval(() => setRemaining(Math.max(0, (deadline - performance.now()) / 1000)), 120);
-    return () => { clearTimeout(expires.current); clearInterval(tick); };
+    let left = wind.seconds, last = performance.now();
+    const tick = setInterval(() => {
+      const now = performance.now();
+      // The clock waits while the learner is looking at something else.
+      if (!selected.current && document.hasFocus() && !document.hidden) left -= Math.min(1, (now - last) / 1000);
+      last = now;
+      setRemaining(Math.max(0, left));
+      if (left <= 0) { clearInterval(tick); resolve(-1); }
+    }, 120);
+    return () => clearInterval(tick);
   }, [wind]);
 
   return <section className="recess-wind" aria-label="Second Wind" onKeyDown={event => {
@@ -220,11 +227,18 @@ const KIND_LABELS: Partial<Record<RecessQuestionKind, string>> = {
   oddone: "Odd one out", compare: "Tell them apart", formula: "Complete it", correction: "Fix the mistake", apply: "Try it",
   swap: "Which did Keating say?", name: "Name the idea", cloze: "Fill the gap",
 };
+const GATE_HOW = { targets: "Shoot the one that doesn’t belong, or press its number.", lanes: "Fly into an answer, or press its number." };
 /** Read out the choices by the number that answers them: numbers are true for lanes and targets alike, positions are not. */
 function gateHint(options: readonly string[], targets: boolean) {
   const choices = options.map((option, index) => `${index + 1}, ${recessPlainText(option)}`).join("; ");
-  return `${targets ? "Shoot the one that doesn’t belong, or press its number." : "Fly through a lane, or press its number."} ${choices}.`;
+  return `${targets ? GATE_HOW.targets : GATE_HOW.lanes} ${choices}.`;
 }
+
+/** Answers hang this far under the question. */
+const GATE_GAP = 14;
+/** Reading the question and every answer once, before the answers come down: longer for a picture, and in calm play. */
+const gateReadSeconds = (question: RecessQuestion, calm: boolean) =>
+  readingMs([question.q, ...question.a].join(" "), calm ? 1.5 : 1.1) / 1000 + (question.image ? 2.5 : 0);
 
 const EXPLAIN_FEEDBACK: Record<RecessExplainLevel, string> = {
   sound: "Spot on.",
@@ -286,6 +300,23 @@ function ExplainPause({ item, grade, done, stop }: {
   </section>;
 }
 
+/** The run stands still until the learner comes back to it. */
+function PausedCard({ resume, stop }: { resume(): void; stop(): void }) {
+  const back = useRef<HTMLButtonElement>(null);
+  useEffect(() => { back.current?.focus({ preventScroll: true }); }, []);
+  return <section className="recess-wind recess-paused" aria-label="Paused" onKeyDown={event => {
+    if (event.key === "Escape") { event.preventDefault(); event.stopPropagation(); stop(); }
+    else if (event.key.toLowerCase() === "p") { event.preventDefault(); resume(); }
+  }}>
+    <small>Paused</small>
+    <strong>Nothing moves until you come back.</strong>
+    <div className="recess-explain-actions">
+      <button type="button" ref={back} className="recess-key" data-primary="true" data-glyph-host aria-keyshortcuts="P" onClick={resume}><RecessIcon name="launch" size={14} />Resume flight</button>
+      <button type="button" className="recess-key recess-stop" data-glyph-host aria-keyshortcuts="Escape" onClick={stop}><RecessIcon name="stop" size={14} />Land</button>
+    </div>
+  </section>;
+}
+
 const initialHud: RecessHud = { hearts: 4, bombs: 2, score: 0, mult: 1, combo: 0, power: 1, charge: 0.75, meter: 0, boss: -1 };
 
 /** One run, laid over the chat thread. Mounting starts the run; ending it calls onEnd and the parent unmounts it. */
@@ -304,7 +335,10 @@ export function RecessFlight({ pack, lesson, assets, condition, loadout, setting
     wall: pack.wall.map(recessPlainText),
     myths: pack.myths.map(myth => ({ wrong: recessPlainText(myth.wrong), right: recessPlainText(myth.right) })),
   }), [pack]);
-  const [gate, setGate] = useState<{ question: string; options: string[]; kind?: string; image?: RecessQuestionImage } | null>(null);
+  const [gate, setGate] = useState<{ question: string; options: string[]; kind?: string; image?: RecessQuestionImage; again?: boolean; first: boolean } | null>(null);
+  /** How the open gate was answered; it stays up long enough to read. */
+  const [outcome, setOutcome] = useState<{ ok: boolean; right: string } | null>(null);
+  const [paused, setPaused] = useState(false);
   const [wind, setWind] = useState<{ question: RecessWind; answer(index: number): void } | null>(null);
   const [explain, setExplain] = useState<{ item: RecessExplainItem; done(level: RecessExplainLevel, answer: string): void } | null>(null);
   const arena = useRef<HTMLDivElement>(null);
@@ -316,12 +350,14 @@ export function RecessFlight({ pack, lesson, assets, condition, loadout, setting
   const lanes = useRef<HTMLDivElement>(null);
   const targets = useRef<HTMLDivElement>(null);
   const cinema = useRef<HTMLElement>(null);
+  const card = useRef<HTMLDivElement>(null);
   const engine = useRef<ReturnType<typeof Recess.create> | null>(null);
   const audio = useRef<ReturnType<typeof RecessAudio.create> | null>(null);
   const nextHud = useRef(0);
   // A flight keeps running as callbacks and the live motion preference change.
   const latest = useRef({ onEnd, onAbandon, onFailure, gradeExplain, calm: settings.calm });
   latest.current = { onEnd, onAbandon, onFailure, gradeExplain, calm: settings.calm };
+  const asked = useRef(0);
 
   useLayoutEffect(() => {
     if (!arena.current || !thread.current || !dock.current || !bot.current || !view.current || !cinema.current) return;
@@ -354,7 +390,10 @@ export function RecessFlight({ pack, lesson, assets, condition, loadout, setting
           nextHud.current = now + 65;
           hudStore.set(update);
         },
-        ask: setGate,
+        ask: next => { setOutcome(null); setGate(next && { ...next, first: asked.current++ === 0 }); },
+        readSeconds: question => gateReadSeconds(question, latest.current.calm),
+        answered: setOutcome,
+        paused: still => { setPaused(still); if (!still) playfield.focus({ preventScroll: true }); },
         minibossNotice: setMinibossNotice,
         phase: value => setStatus(value === "outro" ? "outro" : "play"),
         revive: (question, answer) => setWind(question && answer ? {
@@ -419,7 +458,30 @@ export function RecessFlight({ pack, lesson, assets, condition, loadout, setting
   }, [host]);
 
   useEffect(() => { engine.current?.setCalm(settings.calm); }, [settings.calm]);
-  useEffect(() => { audio.current?.set(settings.sound); }, [settings.sound]);
+  useEffect(() => { audio.current?.set(settings.sound && !paused); }, [settings.sound, paused]);
+
+  // The answers hang just under the question, however many lines it took, so neither covers the other.
+  useLayoutEffect(() => {
+    if (!gate || gate.kind === "oddone" || !card.current || !lanes.current) return;
+    const tallest = Math.max(0, ...[...lanes.current.children].map(lane => (lane as HTMLElement).offsetHeight));
+    engine.current?.placeGate(card.current.offsetTop + card.current.offsetHeight + GATE_GAP + tallest / 2);
+  }, [gate]);
+
+  // Looking away stops the run; coming back leaves it stopped until the learner says so.
+  useEffect(() => {
+    const away = () => engine.current?.pause();
+    const hidden = () => { if (document.hidden) away(); };
+    // An entrance or a question holds the run already. If the learner is back before it is over, there is nothing to stop.
+    const back = () => { if (!paused) engine.current?.resume(); };
+    window.addEventListener("blur", away);
+    window.addEventListener("focus", back);
+    document.addEventListener("visibilitychange", hidden);
+    return () => {
+      window.removeEventListener("blur", away);
+      window.removeEventListener("focus", back);
+      document.removeEventListener("visibilitychange", hidden);
+    };
+  }, [paused]);
 
   const columnStyle: Record<string, string> = column ? { "--recess-col-left": `${column.left}px`, "--recess-col-width": `${column.width}px` } : {};
   return createPortal(<div ref={stage} className="recess-root recess-chat-stage" data-theme={dark ? "term" : "paper"} data-phase={status} data-calm={settings.calm}
@@ -432,16 +494,23 @@ export function RecessFlight({ pack, lesson, assets, condition, loadout, setting
       {status === "play" && <Hud store={hudStore}/>}
       <span className="recess-sr" role="status" aria-atomic="true">{minibossNotice}</span>
       <section ref={cinema} className="recess-cinema" data-calm={settings.calm} hidden/>
-      {gate && <div className="recess-gate" role="status" data-kind={gate.kind}>
-        {gate.kind && KIND_LABELS[gate.kind as RecessQuestionKind] && <small className="recess-gate-kind">{KIND_LABELS[gate.kind as RecessQuestionKind]}</small>}
+      {gate && <div ref={card} className="recess-gate" role="status" data-kind={gate.kind} data-outcome={outcome ? outcome.ok ? "right" : "missed" : undefined}>
+        {(gate.again || KIND_LABELS[gate.kind as RecessQuestionKind]) && <small className="recess-gate-kind">{gate.again ? "You missed this one. Try it again" : KIND_LABELS[gate.kind as RecessQuestionKind]}</small>}
         {gate.image && <QuestionPicture image={gate.image} />}
-        <strong><RecessInlineMarkdown text={gate.question} /></strong>
+        {/* The label above already asks "True or false?"; saying it twice costs a phone a line. */}
+        <strong><RecessInlineMarkdown text={gate.kind === "truefalse" && !gate.again ? gate.question.replace(/^True or false:\s*/i, "") : gate.question} /></strong>
         <span className="recess-sr">{gateHint(gate.options, gate.kind === "oddone")}</span>
         {/* The same choices as buttons: answering never depends on aim, charge or flying. */}
-        <span className="recess-gate-keys" onPointerDown={event => event.stopPropagation()}>
-          {gate.options.map((option, index) => <button type="button" key={index} aria-label={`Answer ${index + 1}: ${recessPlainText(option)}`}
-            onClick={() => { engine.current?.answerGate(index); arena.current?.focus({ preventScroll: true }); }}>{index + 1}</button>)}
-        </span>
+        {outcome ? <span className="recess-gate-outcome">
+          <span className="recess-log-mark" data-state={outcome.ok ? "ok" : "miss"} aria-hidden="true"><RecessIcon name={outcome.ok ? "check" : "miss"} size={12} /></span>
+          <span>{outcome.ok ? "Right" : <>It was <b><RecessInlineMarkdown text={outcome.right} /></b></>}</span>
+        </span> : <>
+          <span className="recess-gate-keys" onPointerDown={event => event.stopPropagation()}>
+            {gate.options.map((option, index) => <button type="button" key={index} aria-label={`Answer ${index + 1}: ${recessPlainText(option)}`}
+              onClick={() => { engine.current?.answerGate(index); arena.current?.focus({ preventScroll: true }); }}>{index + 1}</button>)}
+          </span>
+          {gate.first && <span className="recess-gate-how" aria-hidden="true">{gate.kind === "oddone" ? GATE_HOW.targets : GATE_HOW.lanes}</span>}
+        </>}
       </div>}
       {/* Always mounted: the engine binds these layers when the run starts. */}
       <div ref={lanes} className="recess-gate-lanes" aria-hidden="true" hidden={!gate || gate.kind === "oddone"} style={{ "--lanes": gate?.options.length ?? 3 } as CSSProperties}>
@@ -453,13 +522,18 @@ export function RecessFlight({ pack, lesson, assets, condition, loadout, setting
       {wind && <WindQuestion wind={wind.question} answer={wind.answer} stop={() => engine.current?.stop()}/>}
       {explain && <ExplainPause item={explain.item} done={explain.done} stop={() => engine.current?.stop()}
         grade={(answer, signal) => latest.current.gradeExplain?.(answer, signal) ?? Promise.resolve("partial")} />}
+      {paused && <PausedCard resume={() => engine.current?.resume()} stop={() => engine.current?.stop()} />}
       <div ref={dock} className="recess-dock">
         <img src={sittingBot} alt="" ref={bot} draggable={false} />
         <div className="recess-flight-bar">
-          <button type="button" className="recess-key recess-eureka" data-glyph-host title={RECESS_BOMBS[settings.bombKind].effect} disabled={status !== "play" || inBossScene || Boolean(wind || explain) || bombs === 0}
+          <button type="button" className="recess-key recess-eureka" data-glyph-host title={RECESS_BOMBS[settings.bombKind].effect} disabled={status !== "play" || inBossScene || paused || Boolean(wind || explain) || bombs === 0}
             aria-keyshortcuts="Space" onClick={() => { engine.current?.bomb(); arena.current?.focus({ preventScroll: true }); }}>
             <RecessIcon name="eureka" size={15}/>{RECESS_BOMBS[settings.bombKind].name}<span className="recess-pips" aria-hidden="true">{Array.from({ length: 3 }, (_, index) => <i key={index} data-empty={index >= bombs}/>)}</span>
             <kbd className="recess-keycap" aria-hidden="true">Space</kbd>
+          </button>
+          <button type="button" className="recess-key recess-hold" data-glyph-host aria-label="Pause" disabled={status !== "play" || inBossScene || paused || Boolean(wind || explain)} aria-keyshortcuts="P"
+            onClick={() => engine.current?.pause()}>
+            <RecessIcon name="pause" size={14}/><span>Pause</span><kbd className="recess-keycap" aria-hidden="true">P</kbd>
           </button>
           <button type="button" className="recess-key recess-stop" data-glyph-host disabled={status === "outro"} aria-keyshortcuts="Escape"
             onClick={() => engine.current?.stop()}>

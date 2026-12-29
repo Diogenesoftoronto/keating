@@ -4,8 +4,12 @@ import { mkdtemp, readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
 
+import { emptyEvolutionState } from "../shared/evolution/loop.js";
 import { configPath } from "../src/core/config.js";
+import { stripLearnerContext } from "../src/core/learner-context.js";
 import { ensureProjectScaffold } from "../src/core/project.js";
+import { FileEvolutionStore } from "../src/core/teaching-evolution-store.js";
+import { teachingBasePrompt } from "../src/core/teaching-evolution.js";
 import hyperteacher, { createKeatingHeaderComponent } from "../src/pi/hyper-teacher/index.js";
 import { registerKeatingTools } from "../src/pi/hyper-teacher/tools/index.js";
 
@@ -260,6 +264,27 @@ test("session_start event fires notification", async () => {
   assert.ok(ctx.headerSet, "setHeader should be called for the startup card");
   assert.equal(ctx.widgetKeys.size, 0, "startup card should not occupy persistent widgets");
   assert.equal(pi.tools.has("keating_voice"), false);
+});
+
+test("teaching that cannot be verified leaves the session its tools, its memory and the standard teaching", async () => {
+  const gone = { revisionId: `sha256:${"a".repeat(64)}`, experimentId: "00000000-0000-4000-8000-000000000001" };
+  const base = await teachingBasePrompt();
+  for (const saved of ["project", "session"] as const) {
+    const { cwd, pi, ctx } = await setup();
+    if (saved === "project") {
+      await new FileEvolutionStore(cwd).writeState({
+        ...emptyEvolutionState(), active: { ...gone, generation: 1, activatedAt: "2026-01-01T00:00:00.000Z" },
+      });
+    }
+    const branch = saved === "session" ? [{ type: "custom", customType: "keating-teaching-revision", data: gone }] : [];
+    const session = { ...ctx, sessionManager: { getSessionId: () => "session-1", getBranch: () => branch } };
+    await pi.events.get("session_start")!({}, session);
+    assert.ok(pi.tools.has("quiz"), `${saved}: the tutor keeps its tools`);
+    assert.ok(ctx.notifications.some((n) => n.message.includes("standard teaching")), `${saved}: the learner is told`);
+    const turn = await pi.events.get("before_agent_start")!({ systemPrompt: base, prompt: "Hello" }, session) as unknown as { systemPrompt: string };
+    assert.equal(stripLearnerContext(turn.systemPrompt).trim(), base.trim());
+    assert.ok(turn.systemPrompt.includes("<keating-learner-context>"));
+  }
 });
 
 test("session_start surfaces missing credentials inside the TUI when shell preflight detected them", async () => {

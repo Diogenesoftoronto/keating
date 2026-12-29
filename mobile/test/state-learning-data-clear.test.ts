@@ -25,6 +25,7 @@ function fixture(storage: DiagramDraftStorage) {
     clearComposerDrafts: async () => { calls.push("composer-drafts"); },
     clearComposerAttachmentFiles: async () => { calls.push("files"); },
     clearLearnerContext: async () => { calls.push("context"); },
+    clearSavedMemories: async () => { calls.push("memories"); },
     diagramDraftStorage: storage,
   };
   const records = {
@@ -61,7 +62,7 @@ describe("clearing learning data", () => {
     await resumePendingLearningDataClear(records, learningDataClearDependencies(stores));
 
     expect(order).toEqual(["composer-drafts", "diagram-drafts", "files"]);
-    expect(calls).toEqual(["state", "context", "repository", "complete"]);
+    expect(calls).toEqual(["state", "context", "memories", "repository", "complete"]);
   });
 
   test("a failing diagram store stops the clear before the repository intent is removed", async () => {
@@ -81,6 +82,7 @@ describe("clearing learning data", () => {
     expect(dependencies.clearPersistedState).toBe(stores.clearPersistedState);
     expect(dependencies.clearComposerAttachmentFiles).toBe(stores.clearComposerAttachmentFiles);
     expect(dependencies.clearLearnerContext).toBe(stores.clearLearnerContext);
+    expect(dependencies.clearSavedMemories).toBe(stores.clearSavedMemories);
   });
 });
 

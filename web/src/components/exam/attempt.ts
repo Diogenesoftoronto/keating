@@ -4,7 +4,7 @@ import type {
   UiQuizTiming,
 } from "@keating/learner-contracts";
 import type { SharedUiActionIntent } from "../../keating/openui/shared-actions";
-import { objectiveCredit } from "../../keating/openui/quiz-progress";
+import { objectiveCredit, quizResultId } from "../../keating/openui/quiz-progress";
 
 export type ExamNode = Extract<UiDocumentNode, { type: "quiz" }>;
 export type ExamCompletion = Extract<
@@ -77,6 +77,7 @@ export function examResponseHasAnswer(
 }
 
 export function buildExamCompletion({
+  documentId,
   node,
   answers,
   flagged,
@@ -84,6 +85,7 @@ export function buildExamCompletion({
   timedOut,
   ready,
 }: {
+  documentId?: string;
   node: ExamNode;
   answers: Record<string, string>;
   flagged: string[];
@@ -108,7 +110,7 @@ export function buildExamCompletion({
   return {
     type: "complete-quiz",
     nodeId: node.id,
-    resultId: `${node.id}-result`,
+    resultId: quizResultId(documentId, node.id),
     answers: submitted,
     score: Object.values(credits).filter((credit) => credit === 1).length,
     partialCreditPoints: Object.values(credits).reduce(

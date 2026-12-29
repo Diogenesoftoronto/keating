@@ -1,0 +1,39 @@
+using System;
+using System.Collections.Generic;
+using Money = System.Decimal;
+
+namespace Example.Shop
+{
+    /// <summary>
+    /// Keeps the items a <see cref="Customer"/> wants.
+    /// </summary>
+    [Serializable, Obsolete("class Fake {")]
+    public sealed partial class Cart<T> : IEnumerable<T> where T : class, IItem
+    {
+        public const int Max = 100;
+        private readonly List<T> items = new();
+        public int Count { get; private set; }
+        public string this[int at] => $"{{{items[at]}}} void Fake() {{";
+
+        public Cart() : base() { }
+
+#if DEBUG
+        [Conditional("DEBUG")]
+#endif
+        /// <summary>Add an item.</summary>
+        public Dictionary<string, List<T>> Add<R>(T item, Func<T, R>? then = null) where R : struct
+        {
+            if (item is null || items.Count >= Max) throw new InvalidOperationException(@"C:\");
+            return new() { ["x"] = items };
+        }
+
+        void Hidden() { }
+        protected internal static bool Allowed(T item) => item != null;
+        public delegate void Changed(object sender);
+        internal enum State { Open, Paid }
+    }
+
+    public interface IItem { decimal Price { get; } string Label(string culture); }
+    public record Line(string Name, int Count);
+    public readonly struct Point { }
+}

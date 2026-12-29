@@ -111,6 +111,18 @@ export function attachmentSegments(text: string): AttachmentSegment[] {
 	return segments;
 }
 
+/** Exact ranges of the text around attached files. */
+export function textOutsideAttachments(text: string): { start: number; end: number }[] {
+	const ranges: { start: number; end: number }[] = [];
+	let cursor = 0;
+	for (const match of text.matchAll(ATTACHMENT_BLOCK)) {
+		ranges.push({ start: cursor, end: match.index });
+		cursor = match.index + match[0].length;
+	}
+	ranges.push({ start: cursor, end: text.length });
+	return ranges.filter(({ start, end }) => text.slice(start, end).trim());
+}
+
 /** "PDF, 2 pages", "MD", "File". */
 export function attachmentDetail(file: Pick<AttachedFile, "kind" | "pages">): string {
 	return file.pages > 0 ? `${file.kind}, ${file.pages} ${file.pages === 1 ? "page" : "pages"}` : file.kind;

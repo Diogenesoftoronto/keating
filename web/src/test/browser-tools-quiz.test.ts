@@ -112,7 +112,7 @@ describe("grade_quiz tool", () => {
 
 	test("emits a quiz-grade tag with normalized verdicts", async () => {
 		const { createKeatingTools } = await import("../keating/browser-tools");
-		const tools = await createKeatingTools({} as any);
+		const tools = await createKeatingTools({ gradeQuizSubmission: async (_id: string, grades: unknown[]) => grades } as any);
 		const gradeTool = tools.find((tool) => tool.name === "grade_quiz");
 
 		const result = await gradeTool!.execute("grade-ok", {

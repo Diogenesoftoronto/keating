@@ -4,10 +4,11 @@
    Board L1 (docs/design/2026-11-19-review-chat-mockups/lessons-mockups.html). */
 .activity-game { width: 100%; min-width: 0; color: var(--ink); }
 .activity-game > * { min-width: 0; }
-.activity-answer { cursor: pointer; color: var(--ink); }
+.activity-answer { cursor: pointer; color: var(--ink); flex-wrap: wrap; }
 .activity-answer:disabled { cursor: default; }
 .activity-answer:not(:disabled):hover { background: var(--k-wash); }
-.activity-answer-copy { min-width: 0; overflow-wrap: anywhere; }
+/* In a tile too narrow for both, the verdict goes under the answer instead of breaking its words. */
+.activity-answer-copy { flex: 1 1 2.4rem; min-width: 0; overflow-wrap: anywhere; }
 .activity-answer-grid { display: grid; grid-template-columns: minmax(0, 1fr); gap: .24rem; }
 .activity-answer[data-state="selected"] .activity-answer-key, .activity-answer[data-state="correct"] .activity-answer-key { background: var(--accent-green); color: var(--paper); }
 .activity-answer[data-state="wrong"] .activity-answer-key { background: var(--destructive); color: var(--paper); }

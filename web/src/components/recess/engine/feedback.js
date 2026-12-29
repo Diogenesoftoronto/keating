@@ -279,14 +279,14 @@ export function install(G) {
     G.on("chargeLow", (d) => pop(P.x, P.y - 44, d.tier === 1 ? "Charge almost gone" : "Low charge · fewer shots", G.pal.red, 12, 1.2));
     G.on("chargeEmpty", () => pop(P.x, P.y - 44, "Out of charge · catch a cell", G.pal.red, 13, 1.5));
     G.on("chargeCell", (d) => ring(d.x, d.y, 0.5, 8, 46, GRN()));
-    G.on("powerUp", (d) => { pop(d.x, d.y - 38, "POWER UP", GRN(), 13, 1.1); ring(d.x, d.y, 0.4, 14, 90, GRN()); stop(0.04, true); sparkles(d.x, d.y, 5, 30, 26, 13, 0.45, 0.05); });
+    G.on("powerUp", (d) => { pop(d.x, d.y - (G.gates?.st === 1 ? 62 : 38), "POWER UP", GRN(), 13, 1.1); ring(d.x, d.y, 0.4, 14, 90, GRN()); stop(0.04, true); sparkles(d.x, d.y, 5, 30, 26, 13, 0.45, 0.05); });
     G.on("multUp", (d) => { pop(P.x, P.y - 42, "×" + d.mult, GRN(), 14 + Math.min(6, d.mult), 0.9); ring(P.x, P.y, 0.35, 16, 34 + d.mult * 6, GRN()); });
     // a lost streak is told gently: the multiplier drops off and falls away, no red
     G.on("chainLost", (d) => { if (d.mult > 1) part("char", P.x, P.y - 40, rnd(-30, 30), -60, 1.2, 13, G.pal.faint, { ch: "×" + d.mult, vr: rnd(-2, 2) }); });
-    // a wrong gate costs nothing and looks like nothing went wrong: the answer, in plain ink
+    // a wrong gate costs nothing and looks like nothing went wrong: the answer, in plain ink, unless the page is showing it
     G.on("gateResolve", (d) => {
       if (d.ok) { pop(d.x, P.y - 40, "Correct  +" + d.pts, GRN(), 14, 1.2); shock(d.x, d.y, 0.9); fx.flash = Math.max(fx.flash, G.calm ? 0 : 0.35); sparkles(d.x, d.y, 8, 70, 14, 14, 0.5, 0.03); }
-      else pop(d.x, P.y - 40, "It was " + d.right, G.pal.ink, 13, 1.6);
+      else if (!G.o.answered) pop(d.x, P.y - 40, "It was " + d.right, G.pal.ink, 13, 1.6);
     });
     // a cancel turns bullets to green sparkles in a wave spreading out from the bot
     G.on("cancel", (d) => {

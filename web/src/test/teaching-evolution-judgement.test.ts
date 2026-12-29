@@ -67,6 +67,16 @@ test("production web evolution resolves one independent concrete judge before th
   expect(result.experiment.frontier?.mode).toBe("ranked");
 });
 
+test("an accepted experiment is reported even when the judge's raw answers cannot be saved", async () => {
+  const store = new MemoryStore();
+  const put = store.put.bind(store);
+  store.put = async (key, value) => { if (key.endsWith("-judgement")) throw new Error("QuotaExceededError"); await put(key, value); };
+  const result = await run(runtime([{ key: hosted, call: async (request) => response(request, { ...hosted, model: "jev-1.13.0" }) }]), store);
+  expect(result.report).toContain("- Status: accepted");
+  expect(result.report).toContain("raw answers could not be saved");
+  expect((await loadActiveTeachingRevision(store))?.id ?? null).toBe(result.experiment.candidateRevisionId);
+});
+
 test("a critical regression rejects uncalibrated estimates despite positive aggregate improvement", async () => {
   const result = await run(runtime([{ key: hosted, call: async (request) => response(request, { ...hosted, model: "jev-1.13.0" }, "regression") }]));
   expect(result.experiment.status).toBe("rejected"); expect(result.experiment.reasons).toContain("critical_criterion_failed");

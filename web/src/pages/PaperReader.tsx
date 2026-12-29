@@ -1,6 +1,5 @@
 import { useEffect, useLayoutEffect, useId, useMemo, useRef, useState } from "react";
 import { AssistantChatPanel } from "../components/AssistantChatPanel";
-import { hasNotOrganicProductSession, promptNotOrganicAccess } from "../components/NotOrganicAccessPromptDialog";
 import { captureSelectionQuote, highlightPassage, sourceText } from "../components/chat/quote-dom";
 import { SessionRail } from "../components/SessionRail";
 import { documentId, loadDocument, saveDocument } from "../keating/documents/document-store";
@@ -13,13 +12,13 @@ import type { ReadPage } from "../keating/documents/types";
 import { marks, pageId, questionIn, findPassages, paperId, quoteAttributes, sections, transition, type Mark } from "../keating/paper-reader";
 import { REVEAL_QUOTE_SOURCE_EVENT, resolveQuote, parseQuotedTurn, serializeQuotedTurn, passageQuoteDisplayText, type PassageQuote, type RevealQuoteSourceDetail } from "../keating/passage-quote";
 import { addDraftQuote } from "../keating/passage-quote-draft";
+import { playCue } from "../keating/sound/cue";
 import type { StarterPrompt } from "../keating/starter-prompts";
 import "./chat/chat-surface.css";
 import "./paper-reader.css";
 
-import { KeatingApiKeyPromptDialog, promptKeatingApiKey } from "../components/KeatingApiKeyPromptDialog";
-import { getAppStorage } from "../keating/app-storage";
-import type { ReaderPanel } from "../components/documents/ReaderReply";
+import { TutorAccessPrompt, useTutorAccess } from "../components/documents/tutor-access";
+import { pageCitations, type ReaderPanel } from "../components/documents/ReaderReply";
 import { PaperPassage, passageShortcut } from "../components/documents/PaperPassage";
 
 const pdfUrl = "/keating-metaharness.pdf";
@@ -138,7 +137,7 @@ function PaperChat(props: ChatProps) {
 	}, [provider, props.setProvider]);
 	return <>
 		<AssistantChatPanel ref={agent.chatPanelRef} reader={{
-			pageCount: props.pages.length, onPage: props.jump,
+			cite: pageCitations(props.pages.length, props.jump),
 			controls: <IntentPicker intent={props.intent} change={props.change} />,
 			footer: turn => <ReaderActions turn={turn} props={props} switchModel={agent.openModelSelector} session={turn.session} />,
 		}} className="chat-page-panel" initialPrompts={starters} teachingAdjustment={agent.teachingAdjustment}
@@ -192,9 +191,8 @@ function Moves({ selection, host, locked, pick, dismiss }: {
 export function PaperReader() {
 	const [book, setBook] = useState<Book>();
 	const [failed, setFailed] = useState(false);
-	const [access, setAccess] = useState("");
+	const [access, setAccess] = useTutorAccess();
 	const [provider, setProvider] = useState("");
-	const [keys, setKeys] = useState(false);
 	const [original, setOriginal] = useState(false);
 	const [panel, setPanel] = useState(() => window.matchMedia("(min-width:1100px)").matches);
 	const [tab, setTab] = useState("Chat");
@@ -229,15 +227,6 @@ export function PaperReader() {
 	const navigating = useRef(false);
 	const signedIn = !!access;
 	const tabs = saved.some(item => item.kind === "explained") ? ["Chat", "Notes", "In your words"] : ["Chat", "Notes"];
-	useEffect(() => {
-		void (async () => {
-			if (await hasNotOrganicProductSession()) return setAccess("account");
-			const keys = getAppStorage().providerKeys;
-			for (const provider of ["openai", "google", "inception"]) {
-				if (await keys.get(provider)) return setAccess(provider);
-			}
-		})().catch(() => {});
-	}, []);
 	useEffect(() => {
 		let stale = false;
 		let pdf: TextPdfPages | undefined;
@@ -348,10 +337,12 @@ export function PaperReader() {
 			setAttempt(selection); setAnswer(""); openTab("Notes"); return;
 		}
 		if (action === 4) {
+			playCue("reader.passage.save");
 			setSaved(old => [...old, { quote, section, kind: "highlight" }]); openTab("Notes"); return;
 		}
 		if (action === 1) {
 			mark(section, "lost");
+			playCue("reader.passage.save");
 			setSaved(old => [...old, { quote, section, kind: "lost" }]);
 			setPending({ text: serializeQuotedTurn({ quotes: [quote], question: "I'm lost here" }) });
 		} else setPending({ text: "", draft: quote });
@@ -539,7 +530,7 @@ export function PaperReader() {
 					<div hidden={tab !== "Chat" || !!resume} className="rd-chat" role="tabpanel" id="rd-pane-0" aria-labelledby="rd-tab-0">
 						{book && <PaperChat pages={book.pages} request={pending} consumed={() => setPending(null)} jump={n => jump(pageId(n))}
 							keyProvider={access === "account" ? undefined : access} setProvider={setProvider} intent={intent} change={setIntent}
-							keepReading={() => setPanel(false)} section={section} questionSection={questionSection} onTold={index => mark(index, "told")} checked={index => mark(index, "checked")} onQuestion={(value, index) => {
+							keepReading={() => setPanel(false)} section={section} questionSection={questionSection} onTold={index => mark(index, "told")} checked={index => { mark(index, "checked"); playCue("reader.section.complete"); }} onQuestion={(value, index) => {
 								if (value !== question) { setQuestion(value); setQuestionSection(index); }
 							}} />}
 					</div>
@@ -547,6 +538,7 @@ export function PaperReader() {
 						{!i && attempt && <form onSubmit={event => {
 							event.preventDefault();
 							if (!answer.trim()) return;
+							playCue("reader.passage.save");
 							setSaved(old => [...old, { quote: attempt.quote, section: attempt.section, kind: "explained", answer }]);
 							mark(attempt.section, "explained"); setAttempt(null);
 						}}>
@@ -559,15 +551,9 @@ export function PaperReader() {
 							<button onClick={() => goQuote(item.quote)}>{item.quote.source.label} · {item.quote.exact}</button><p>{item.answer}</p>
 						</section>)}
 					</div>)}
-				</> : <div className="rd-sign"><h2>Read freely. Sign in to think it through with Keating.</h2>
-					<p>The paper, the contents and Read mode are open to everyone. Keating's questions, your notes and the rail's progress need an account or your own model key.</p>
-					<button onClick={async () => { if (await promptNotOrganicAccess({ allowSignIn: true }) && await hasNotOrganicProductSession()) setAccess("account"); }}>Sign in with Not Organic</button>
-					<button aria-expanded={keys} onClick={() => setKeys(!keys)}>Use my own API key</button>
-					{keys && ["openai", "google", "inception"].map(name => <button key={name} onClick={async () => {
-						if (await promptKeatingApiKey(name)) setAccess(name);
-					}}>{name}</button>)}
-					<KeatingApiKeyPromptDialog />
-				</div>}
+				</> : <TutorAccessPrompt title="Read freely. Sign in to think it through with Keating." grant={setAccess}>
+					The paper, the contents and Read mode are open to everyone. Keating's questions, your notes and the rail's progress need an account or your own model key.
+				</TutorAccessPrompt>}
 			</aside>
 		</div>
 		{selection && scroll.current && <Moves selection={selection} host={scroll.current} locked={!signedIn} pick={pick} dismiss={() => setSelection(null)} />}

@@ -13,7 +13,7 @@ import { dispatchSharedUiAction, type SharedUiActionIntent } from '../../web/src
 import { createTool } from '../../web/src/keating/browser-tools/shared';
 import { createAssessmentTools } from '../../web/src/keating/browser-tools/assessment';
 import { createTeachingTools } from '../../web/src/keating/browser-tools/teaching';
-import { buildGoal } from '../../web/src/keating/goals';
+import { advanceGoalStep, buildGoal, type GoalStepStatus } from '../../web/src/keating/goals';
 import type { KeatingStorage } from '../../web/src/keating/storage';
 import { objectiveCredit } from '../../web/src/keating/openui/quiz-progress';
 import { applyReview, initialSrsState } from '../../web/src/keating/srs';
@@ -75,6 +75,8 @@ function isolatedTools(required: RequiredTool[]) {
       assert(pending.some(row => row.id === id), 'The diagnostic check does not exist in the fixture.');
       mutations.push({ name: 'grade_question_checks', id });
     },
+    // The checker has already matched the result and question ids against the fixture.
+    gradeQuizSubmission: async (_id: string, grades: unknown[]) => { mutations.push({ name: 'grade_quiz' }); return grades; },
     recordFeedback: async () => { mutations.push({ name: 'feedback' }); },
     rememberLearnerProfileBelief: async (belief: Record<string, unknown>) => {
       mutations.push({ name: 'remember_learner_profile' });
@@ -82,6 +84,7 @@ function isolatedTools(required: RequiredTool[]) {
     },
     getGoal: async (id: string) => id === goal.id ? goal : undefined,
     saveGoal: async (value: typeof goal) => { mutations.push({ name: 'saveGoal', id: value.id }); return value; },
+    setGoalStep: async (value: typeof goal, stepId: string, status: GoalStepStatus) => { mutations.push({ name: 'saveGoal', id: value.id }); return advanceGoalStep(value, stepId, status); },
   } as unknown as KeatingStorage;
   return { tools: [...createAssessmentTools(storage, async () => []), ...createTeachingTools(storage)], mutations };
 }

@@ -35,6 +35,7 @@ export async function runBrowserTeachingExperiment(
     },
     force: options.force, signal: options.signal,
   });
-  await store.put(`raw/${report.id}-judgement`, typed.receipt);
-  return teachingExperimentMarkdown(report) + `\nJudge: ${typed.receipt.backend?.model ?? "unavailable"}; uncalibrated proxy estimates. Both independent behaviour gates remain required. Human learning remains unmeasured.\n`;
+  // The verdict already stands, with each judgment and its evidence in the experiment record.
+  const retained = await store.put(`raw/${report.id}-judgement`, typed.receipt).then(() => "", () => " The judge's raw answers could not be saved.");
+  return teachingExperimentMarkdown(report) + `\nJudge: ${typed.receipt.backend?.model ?? "unavailable"}; uncalibrated proxy estimates. Both independent behaviour gates remain required. Human learning remains unmeasured.${retained}\n`;
 }

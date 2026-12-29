@@ -1,0 +1,18 @@
+go: 53 lines, 34 code, 7 comment, complexity 3
+summary: Package store keeps values by key.
+package: store
+import 7 module context { * as context }
+import 10 module fmt { * as fmt }
+import 11 module strings { * as str }
+import 12 module embed
+import 14 module example.com/demo/internal/codec { * as codec }
+19-19 + constant DefaultSize | DefaultSize = 16 // DefaultSize is used when no size is given.
+20-20 - constant minSize
+23-23 + variable ErrMissing | var ErrMissing = fmt.Errorf("missing: %s", `func inRaw() {`)
+26-29 + struct Store | type Store[K comparable, V any] struct // Store is a map with a lock.
+33-33 + interface Getter // Getter reads a value.
+34-34 - type reader | reader = Getter
+38-42 + function New | func New[K comparable, V any](size int) *Store[K, V] // New makes a store.
+44-49 + method Store.Get | func (s *Store[K, V]) Get(ctx context.Context, key K) (value V, err error)
+51-51 - method Store.name | func (Store[K, V]) name() string
+53-53 - function main | func main()

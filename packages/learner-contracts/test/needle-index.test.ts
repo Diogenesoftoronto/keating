@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { createNeedleRetrieval, needleRecallPrompt, needleSourceWindows, needleQueryText, type NeedleEmbedding, type NeedleSource } from "../src/needle-index.js";
+import { completeSentences, createNeedleRetrieval, needleRecallPrompt, needleSourceWindows, needleQueryText, type NeedleEmbedding, type NeedleSource } from "../src/needle-index.js";
 
 const vector = (x: number) => [1, x, ...Array(3070).fill(0)];
 const source = (id: string, text: string): NeedleSource => ({ id, text, kind: "learner-message", sessionId: "s", messageId: id, start: 0, end: text.length });
@@ -118,4 +118,26 @@ test("recall budgeting removes whole source rows instead of clipping evidence", 
   const payload = JSON.parse(prompt.split("\n").at(-2)!);
   expect(payload.matches).toHaveLength(1);
   expect(payload.matches[0].source.text).toBe("<".repeat(500));
+});
+
+test("an interrupted search keeps the vectors it finished, so a slow device gets there", async () => {
+  const sources = Array.from({ length: 40 }, (_, i) => source(`${i}`, i === 39 ? "near" : "far"));
+  let batches = 0, controller = new AbortController();
+  // The device has time for the question and two batches per search.
+  const index = createNeedleRetrieval(async texts => { if (texts.length > 1 && ++batches % 3 === 0) controller.abort(); return result(texts); });
+  const attempts: (number | undefined)[] = [];
+  for (let turn = 0; turn < 4; turn++) {
+    controller = new AbortController();
+    attempts.push((await index.search("near", sources, { signal: controller.signal }))?.considered);
+  }
+  expect(attempts.at(-1)).toBe(40);
+});
+
+test("complete sentences keep decimals and abbreviations whole and carry exact offsets", () => {
+  const text = "Hi! I have 1.5 hours a week, e.g. on Sunday. \"I like chess.\" My notes\nare here。我喜欢数学。谢谢！ no stop";
+  const sentences = completeSentences(text);
+  expect(sentences.map(sentence => sentence.text)).toEqual(["Hi!", "I have 1.5 hours a week, e.g. on Sunday.", "\"I like chess.\"", "My notes",
+    "are here。", "我喜欢数学。", "谢谢！", "no stop"]);
+  for (const sentence of sentences) expect(text.slice(sentence.start, sentence.end)).toBe(sentence.text);
+  expect(completeSentences(" \n ")).toEqual([]);
 });

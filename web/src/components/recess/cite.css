@@ -1,0 +1,18 @@
+/* The chat bubble a missed question came from, marked for a moment. */
+.keating-bubble.recess-cited {
+  border-radius: 6px;
+  outline: 2px solid var(--green-deep, #14743c);
+  outline-offset: 3px;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .keating-bubble.recess-cited {
+    outline: none;
+    animation: recess-cite 2.6s ease-out;
+  }
+}
+@keyframes recess-cite {
+  0%, 40% {
+    box-shadow: 0 0 0 3px color-mix(in srgb, var(--green-deep, #14743c) 70%, transparent);
+    background: color-mix(in srgb, var(--green-deep, #14743c) 10%, transparent);
+  }
+}

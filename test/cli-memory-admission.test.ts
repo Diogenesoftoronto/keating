@@ -54,6 +54,30 @@ test("calibrated background review persists exact observed memory with separate 
   expect(JSON.parse(await readFile(receipt, "utf8"))).toMatchObject({ source: "proxy", outcome: { savedIds: [facts[0].id] } });
 });
 
+test("the turn that started the review goes on while it runs", async () => {
+  const cwd = await directory(), { session: before } = source(), later: unknown[] = [];
+  // Pi asks for context first and only then adds the learner's new message, the reply and any tool results.
+  const session = { ...before, getBranch: () => [...before.getBranch() as unknown[], ...later] } as LearnerMemorySession;
+  const controller = createCliMemoryAdmissionController(cwd, { ...options, runtime: () => ({ current: () => true, call: async request => {
+    for (let turn = 0; turn < 64; turn++) later.push({ type: "message", id: `later-${turn}`, message: { role: "user", content: "What should I bake first?" } });
+    later.push({ type: "message", id: "reply", message: { role: "assistant", content: "A small loaf." } });
+    return caller(request);
+  } }) });
+  controller.enqueue(retrieval(), session); await controller.settled();
+  expect(controller.status()).toMatchObject({ phase: "saved", savedCount: 1 });
+  expect(await loadLearnerMemory(cwd)).toMatchObject([{ value: TEXT, source: "observed" }]);
+});
+
+test("a quoted fragment is reviewed and saved as the whole sentence it came from", async () => {
+  const text = "I do not enjoy baking bread. I like maps.", evidence = "enjoy baking bread", start = text.indexOf(evidence);
+  const cwd = await directory(), { session, edit } = source(); edit(text);
+  const controller = createCliMemoryAdmissionController(cwd, options), result = retrieval();
+  Object.assign(result.proposals[0]!, { evidence, quoteSha256: createHash("sha256").update(evidence).digest("hex"),
+    provenance: { sessionId: "session", messageId: "message", start, end: start + evidence.length } });
+  controller.enqueue(result, session); await controller.settled();
+  expect(await loadLearnerMemory(cwd)).toMatchObject([{ value: "I do not enjoy baking bread.", evidence: "I do not enjoy baking bread." }]);
+});
+
 test("uncalibrated reviews retain raw decisions but cannot save memory", async () => {
   const cwd = await directory(), { session } = source();
   const controller = createCliMemoryAdmissionController(cwd, { ...options, calibration: undefined });

@@ -295,6 +295,22 @@ describe("browser tool assembly contract", () => {
       expect(activeNames).toContain(expected);
   });
 
+  test("stopping a reply reaches the teaching work it started", async () => {
+    const { createKeatingTools } = await import("../keating/browser-tools");
+    const received: Array<AbortSignal | undefined> = [];
+    const tools = await createKeatingTools({} as any, {
+      runTeachingExperiment: async ({ signal }) => {
+        received.push(signal);
+        return "Experiment finished.";
+      },
+    });
+    const improve = tools.find((tool) => tool.name === "request_teaching_improvement")!;
+    const stop = new AbortController();
+    for (const scope of ["policy", "both"])
+      await improve.execute("call", { scope, hypothesis: "A check before advancing reveals guesses." }, stop.signal);
+    expect(received).toEqual([stop.signal, stop.signal]);
+  });
+
   test("posts remote execution to the configured external relay", async () => {
     const { createKeatingTools } = await import("../keating/browser-tools");
     const originalFetch = globalThis.fetch;

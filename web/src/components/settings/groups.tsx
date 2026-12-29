@@ -12,9 +12,10 @@ import {
 	DisplaySettings,
 	MotionSettings,
 	ChatLayout,
-	CompanionSound,
+	CompanionSection,
 	InterfacePreview,
 } from "./interface/InterfaceSections";
+import { SoundSettings } from "./interface/SoundSettings";
 import { StartTab } from "./StartTab";
 import { LearningTab, TeachingSection, VoiceSection, RecallSection } from "./LearningTab";
 import { Connections, ModelsAside, WebSearch, useModelsAttention } from "./ModelsProvidersTab";
@@ -78,7 +79,7 @@ export const groups: Group[] = [
 		docsPath: "start-here/",
 		title: "Interface",
 		glyph: "gear",
-		summary: "Display, motion and chat layout",
+		summary: "Display, motion, sound and chat layout",
 		currentSummary: () =>
 			(THEME_PALETTES.find(({ value }) => value === readThemePreference())?.label ?? "System theme") +
 			" · " +
@@ -89,8 +90,9 @@ export const groups: Group[] = [
 				"appearance",
 			]),
 			section("motion", "Motion and effects", MotionSettings),
+			section("sound", "Sound", SoundSettings),
 			section("layout", "Chat layout", ChatLayout, ["ui-chat"]),
-			section("companion", "Companion and sound", CompanionSound),
+			section("companion", "Companion", CompanionSection),
 			section("getting-around", "Getting around", StartTab, ["start"]),
 		].map((s) => ({ ...s, aside: InterfacePreview })),
 	},

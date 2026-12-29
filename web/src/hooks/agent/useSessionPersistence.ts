@@ -163,7 +163,7 @@ export function useSessionPersistence(refs: AgentHostRefs): SessionPersistence {
   const endLearnerSession = useCallback((sessionId: string) => {
     learnerBookkeepingRef.current = learnerBookkeepingRef.current.catch(() => {}).then(async () => {
       try {
-        await keatingStorage.recordSessionEnd([], sessionId);
+        await keatingStorage.recordSessionEnd(sessionId);
       } catch (error) {
         console.warn("Failed to record session end:", error);
       }

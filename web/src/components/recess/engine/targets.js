@@ -4,7 +4,8 @@
 const ARM_TIME = 0.4;
 const TIME_LIMIT = 9;
 const CALM_LIMIT = 12;
-const RESOLVE_HOLD = 1.35;
+/** Time left to aim once a long question has been read. */
+const AIM_TIME = 4;
 const SHOT_PAD = 8;
 
 function layoutTargets(G, n) {
@@ -77,9 +78,9 @@ function resolveTargetGate(G, Gt, pickIdx) {
   if (hit && Gt.targets[pickIdx]) Gt.targets[pickIdx].flash = 1;
   if (!ok && Gt.targets[okIdx]) Gt.targets[okIdx].flash = 0.7;
 
-  G.res.gates.push({ q: Gt.q, right, picked, ok, kind: Gt.kind, id: Gt.id });
+  G.recordGate(Gt, { q: Gt.q, right, picked, ok, kind: Gt.kind, id: Gt.id });
   if (ok) {
-    const pts = 1000 * G.mult;
+    const pts = G.gatePoints(Gt);
     G.score += pts;
     G.P.pw += 22;
     for (let k = 0; k < 14; k++) G.addPick("s", rx + G.rnd(-45, 45), ry + G.rnd(-24, 24), true);
@@ -90,7 +91,10 @@ function resolveTargetGate(G, Gt, pickIdx) {
   syncTargetLayer(G, Gt);
 }
 
-export function startTargetGate(G, q, order) {
+const timeLimit = (G, Gt) => Math.max(G.calm ? CALM_LIMIT : TIME_LIMIT, Gt.read + AIM_TIME);
+
+/** `read` is how long the question and its answers take to read, in seconds. */
+export function startTargetGate(G, q, order, read = 0) {
   const a = order.map((j) => ({ t: q.a[j], ok: j === 0 }));
   const Gt = {
     mode: "targets",
@@ -101,6 +105,7 @@ export function startTargetGate(G, q, order) {
     okIdx: a.findIndex((item) => item.ok),
     st: 0,
     t: 0,
+    read,
     // Time to read the question before any shot counts; shots already flying never answer it.
     arm: Math.max(ARM_TIME, q.image ? 2.4 : 1.2), // a picture takes longer to read
     pick: -1,
@@ -142,9 +147,8 @@ export function updateTargetGate(G, dt) {
   }
 
   if (Gt.st === 0) {
-    const limit = G.calm ? CALM_LIMIT : TIME_LIMIT;
-    if (G.state === "play" && Gt.t >= limit) resolveTargetGate(G, Gt, -1);
-  } else if (Gt.t > RESOLVE_HOLD) {
+    if (G.state === "play" && Gt.t >= timeLimit(G, Gt)) resolveTargetGate(G, Gt, -1);
+  } else if (Gt.t > G.gateHold(Boolean(Gt.a[Gt.pick]?.ok))) {
     G.gates = null;
     if (G.o.ask) G.o.ask(null);
   }
@@ -190,8 +194,7 @@ export function drawTargetGate(G, c, em, pal) {
 
   const TAU = G.TAU, clamp = G.clamp;
   const hasDom = Boolean(G.o.targetLayer);
-  const limit = G.calm ? CALM_LIMIT : TIME_LIMIT;
-  const rem = Gt.st === 0 ? clamp(1 - Gt.t / limit, 0, 1) : 0;
+  const rem = Gt.st === 0 ? clamp(1 - Gt.t / timeLimit(G, Gt), 0, 1) : 0;
   const enter = Gt.st === 0 ? (G.calm ? 1 : clamp(Gt.t / ARM_TIME, 0, 1)) : 1;
   const live = Gt.st === 0 && Gt.t >= Gt.arm;
 

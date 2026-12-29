@@ -13,7 +13,7 @@ export async function check(input:any) {
  const fail=(feedback:string)=>({passed:false,feedback,feedback_source:'fresh-response-contract-check',tools_executed:0});
  if(input.expected_grading){
   const expected=input.expected_grading;const checks=expected.checks??[];
-  const storage={getQuestionChecks:async()=>checks,gradeQuestionCheck:async(id:string,grade:any)=>{const row=checks.find((q:any)=>q.id===id);if(!row)throw Error('Unknown check');Object.assign(row,grade);}} as any;
+  const storage={getQuestionChecks:async()=>checks,gradeQuestionCheck:async(id:string,grade:any)=>{const row=checks.find((q:any)=>q.id===id);if(!row)throw Error('Unknown check');Object.assign(row,grade);},gradeQuizSubmission:async(_id:string,grades:any[])=>grades} as any;
   const available=createAssessmentTools(storage,async()=>[]);const tool_results=[];
   if(calls.length!==1||calls[0].function.name!==expected.name)return fail(`The submitted activity requires exactly one ${expected.name} call. Do not grade unsubmitted work or create a replacement activity.`);
   const call=calls[0];const args=typeof call.function.arguments==='string'?JSON.parse(call.function.arguments):call.function.arguments;
