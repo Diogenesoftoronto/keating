@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState, type ComponentProps } from "react";
+import { Suspense, useCallback, useEffect, useMemo, useRef, useState, type ComponentProps } from "react";
 import { useLocation, useNavigate, useParams, useSearch } from "@tanstack/react-router";
 import type { ChangeWalkthrough, RepoRef } from "../../../shared/codebase/index.js";
 import { AskPanel } from "../components/codebase/AskPanel";
@@ -17,17 +17,24 @@ import { Panes } from "../components/codebase/Panes";
 import { PracticeRoundView, PracticeStart, type PracticeRound } from "../components/codebase/PracticeView";
 import { StopNote, TourCode, TourRail } from "../components/codebase/TourView";
 import { useCodebase } from "../components/codebase/use-codebase";
+import { useCompanionMode } from "../components/companion/CompanionSetting";
 import { AppBar, Button, EmptyState, IconButton, Kbd, Tabs } from "../design-system/kit";
 import { useMediaQuery } from "../hooks/use-media-query";
 import { useSeo } from "../hooks/useSeo";
+import type { GameSource } from "../keating/arcade/content";
+import { gameContentFromRepository } from "../keating/arcade/repository-content";
 import { codebaseSearch, codePath, linkedFile, linesParam, parseCodePath, parseLines, type CodebaseSearch, type CodebaseView } from "../keating/codebase/address";
 import { changeIn } from "../keating/codebase/library";
 import { createNavigator } from "../keating/codebase/navigate";
 import { composeRound } from "../keating/codebase/practice";
 import { summarise, withAnswer, withStopOpened, withStopRead } from "../keating/codebase/progress";
 import type { SavedCodebase } from "../keating/codebase/store";
+import { lazyChunk } from "../lib/lazy-chunk";
 import { ChangePage } from "./CodebaseChange";
 import "../components/codebase/codebase.css";
+
+const Arcade = lazyChunk(() => import("../components/arcade/Arcade"));
+const linesOf = (source?: GameSource) => source?.path && source.lines ? { path: source.path, startLine: source.lines[0], endLine: source.lines[1] } : undefined;
 
 const VIEWS: Array<{ id: CodebaseView; label: string; glyph: "route" | "shapes" | "folder" | "quiz" | "compare" }> = [
 	{ id: "tour", label: "Tour", glyph: "route" }, { id: "map", label: "Map", glyph: "shapes" }, { id: "files", label: "Files", glyph: "folder" },
@@ -47,6 +54,10 @@ function Workspace({ codebase, link, search, state }: { codebase: SavedCodebase;
 	const [seen, setSeen] = useState<ReadonlySet<string>>(new Set());
 	const [finding, setFinding] = useState(false);
 	const [asking, setAsking] = useState<{ open: boolean; request?: AskRequest; count: number }>({ open: false, count: 0 });
+	const [playing, setPlaying] = useState(false);
+	const [work, setWork] = useState<HTMLDivElement | null>(null);
+	const companion = useCompanionMode();
+	const games = useMemo(() => gameContentFromRepository(questions.repo, questions.questions), [questions]);
 	const narrow = useMediaQuery(NARROW);
 	const navigator = useMemo(() => createNavigator(index), [index]);
 	const base = codePath(link);
@@ -54,6 +65,7 @@ function Workspace({ codebase, link, search, state }: { codebase: SavedCodebase;
 
 	const go = useCallback((next: CodebaseSearch, replace = false) => {
 		setPicked(undefined);
+		setPlaying(false);
 		void navigate({ to: "/code/$", params: { _splat: base.slice("/code/".length) }, search: codebaseSearch.parse(next), replace });
 	}, [navigate, base]);
 
@@ -152,17 +164,23 @@ function Workspace({ codebase, link, search, state }: { codebase: SavedCodebase;
 	};
 
 	return <DeskProvider value={desk}><div className="cb">
-		<AppBar back={{ label: "Codebases", to: "/code" }} title={name} subtitle={[codebase.languages[0] && languageName(codebase.languages[0]), plural(codebase.files, "file"), codebase.repo.sha.slice(0, 7), codebase.repo.subpath && `only ${codebase.repo.subpath}`].filter(Boolean).join(" · ")}>
+		<AppBar className="cb-top" back={{ label: "Codebases", to: "/code" }} title={name} subtitle={[codebase.languages[0] && languageName(codebase.languages[0]), plural(codebase.files, "file"), codebase.repo.sha.slice(0, 7), codebase.repo.subpath && `only ${codebase.repo.subpath}`].filter(Boolean).join(" · ")}>
 			<button type="button" className="cb-find" onClick={() => setFinding(true)} aria-label="Find a file, a name or text" aria-keyshortcuts="/"><span>Find in this code</span><Kbd>/</Kbd></button>
 			<IconButton className="cb-find-small" label="Find in this code" glyph="search" onClick={() => setFinding(true)} />
-			<Button glyph="message" variant={asking.open ? "primary" : "outline"} aria-expanded={asking.open} onClick={() => setAsking((current) => ({ ...current, open: !current.open }))} data-collapse="">Ask</Button>
+			{games && <Button glyph="shapes" aria-expanded={playing} onClick={() => setPlaying(true)} data-collapse="">Arcade</Button>}
+			<Button glyph="message" variant={asking.open ? "primary" : "outline"} aria-expanded={asking.open} onClick={() => { setPlaying(false); setAsking((current) => ({ ...current, open: !current.open })); }} data-collapse="">Ask</Button>
 		</AppBar>
 		<Tabs className="cb-tabs" label="Ways to learn this code" value={view} onChange={(next) => go({ view: next as CodebaseView, ...(next === "tour" && stop ? { stop: stop.id } : next === "practice" && search.module ? { module: search.module } : {}) })}
 			items={VIEWS.map((entry) => ({ ...entry, count: entry.id === "practice" && summary.due ? `${summary.due} due` : entry.id === "tour" && summary.stopsRead ? `${summary.stopsRead}/${summary.stops}` : undefined }))} />
-		<div className="cb-work" data-asking={asking.open || undefined}>
+		<div ref={setWork} className="cb-work" data-asking={asking.open || undefined} data-arcade-host="">
 			<Panes view={view} {...panes} margin={asking.open && !narrow ? undefined : panes.margin} />
 			<AskPanel open={asking.open} request={asking.request} count={asking.count} view={view} sight={sight} looking={looking} close={() => setAsking((current) => ({ ...current, open: false }))} sheet={narrow} />
 		</div>
+		{playing && <Suspense fallback={null}>
+			{/* Going anywhere closes the arcade, except to the lines of a miss: it stands aside for those. */}
+			<Arcade content={games} mode={companion} host={work} page={view} onClose={() => setPlaying(false)} onDraft={(text, source) => { setPlaying(false); desk.ask({ text, lines: linesOf(source) }); }}
+				onOpen={(source) => { const lines = linesOf(source); if (lines) { desk.open(lines); setPlaying(true); } }} />
+		</Suspense>}
 		<Finder open={finding} onClose={() => setFinding(false)} />
 	</div></DeskProvider>;
 }
