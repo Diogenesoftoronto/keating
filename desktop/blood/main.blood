@@ -3,8 +3,10 @@
 namespace keating
 
 const APP_ID: str = "help.keating.desktop"
+const SUM_FONT: str = "NotoSansMath-Regular.ttf"
 /// Keating's typefaces, which come with the app. Everything else is written in the system's own.
-const FONTS: [str; 7] = [
+const FONTS: [str; 8] = [
+    SUM_FONT,
     "KeatingBroadside-Regular.ttf", "KeatingMargin-Regular.ttf", "JetBrainsMono-Regular.ttf", "JetBrainsMono-Medium.ttf", "JetBrainsMono-SemiBold.ttf",
     "JetBrainsMono-Bold.ttf", "SpaceMono-Regular.ttf",
 ]
@@ -75,8 +77,11 @@ priv fn run() needs { std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.Net, std
     let system = resource(places.resources, "tutor.md")?
     let model = read_model(std.json.Value.parse(remembered.model) ?? .Null, known)
     let zone = std.sys.Clock.zone_offset(std.sys.Clock.wall()) ?? 0
-    let app = App.new(known, opening_calls(places, secret), system, model, remembered.theme, zone)
-    let fonts = [std.path.join(std.path.join(places.resources, "fonts"), name) for name in FONTS]
+    let folder = std.path.join(places.resources, "fonts")
+    // Without this one the app still starts, and writes sums in plain words.
+    let sums = if move (try std.sys.Fs.read(std.path.join(folder, SUM_FONT))).ok() is .Some(bytes) { SumFont.read(bytes) } else { SumFont.none() }
+    let app = App.new(known, opening_calls(places, secret), system, model, remembered.theme, move sums, zone)
+    let fonts = [std.path.join(folder, name) for name in FONTS]
     Window.open(WindowOptions { id: APP_ID, title: "Keating", size: remembered.size, fonts, shortcuts: shortcuts() })?
     defer Window.close()
     Window.colours(app.colours())

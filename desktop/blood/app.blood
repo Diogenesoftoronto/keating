@@ -160,6 +160,7 @@ pub struct App {
     /// The model for the next lesson.
     model: Option<Model>,
     theme: Theme,
+    sums: SumFont,
     /// Whether the learner's desktop is dark.
     priv dark: bool,
     priv system: str,
@@ -176,11 +177,11 @@ pub fn shortcuts() -> Vec<str> { ["Ctrl+N", "Ctrl+comma", "F11", "Ctrl+Q", "Ctrl
 
 /// `opening` is asked of the host as soon as it runs. `system` is what the tutor is told, and `model` the one that
 /// was used last.
-pub fn App.new(move known: Vec<Provider>, move opening: Vec<HostCall>, system: str, model: Option<Model>, theme: Theme, zone: i64) -> App {
+pub fn App.new(move known: Vec<Provider>, move opening: Vec<HostCall>, system: str, model: Option<Model>, theme: Theme, move sums: SumFont, zone: i64) -> App {
     App {
         known, zone, page: .Lesson, broken: "", ready: false, rows: [], lessons: std.Map.new(), pieces: std.Map.new(), open: "", dropping: "", fields: std.Map.new(),
         answers: std.Map.new(), touched: std.Map.new(), running: [], problems: std.Map.new(), keys: .None, lasting: true, key_problem: "", key_provider: "",
-        models: std.Map.new(), model: model.clone(), theme, dark: false, system: system.clone(), needed: std.Map.new(), sequence: 0, opening, credential_orders: 0, full_screen: false, closing: false,
+        models: std.Map.new(), model: model.clone(), theme, sums, dark: false, system: system.clone(), needed: std.Map.new(), sequence: 0, opening, credential_orders: 0, full_screen: false, closing: false,
     }
 }
 
@@ -351,6 +352,7 @@ priv fn App.hand_in(mut a: App, document: str, node: str, moment: Moment) -> Vec
                 acts.append_move(a.begin_reply(id))
                 // What was right stands on the card now, and the tutor's words will follow below.
                 acts.push(.Reveal { key: "thread:$id" })
+                acts.push(.Focus { key: "ask" })
                 return acts
             }
         }
@@ -437,7 +439,9 @@ priv fn App.on_wish(mut a: App, move wish: Wish, moment: Moment) -> Vec<Act> {
         },
         .AskAgain => {
             let id = a.open.clone()
-            a.begin_reply(id)
+            let acts = a.begin_reply(id)
+            acts.push(.Focus { key: "ask" })
+            acts
         },
         .OpenSettings => {
             a.page = .Settings

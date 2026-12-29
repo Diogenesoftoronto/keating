@@ -65,7 +65,12 @@ priv fn small(words: str, digits: str, others: [(str, str)]) -> Option<str> {
     .Some(out)
 }
 
-priv fn in_brackets(words: str) -> str { if words.len() <= 2 { words.clone() } else { "($words)" } }
+/// One or two signs need no brackets.
+priv fn in_brackets(words: str) -> str {
+    let count: u64 = 0
+    for _ in words.chars() { count += 1 }
+    if count <= 2 { words.clone() } else { "($words)" }
+}
 
 /// What a sum says, in one line of text.
 pub fn sum_words(source: str) -> str {

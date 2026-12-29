@@ -171,7 +171,7 @@ priv fn App.tutor_part(a: App, lesson: Lesson, segments: Vec<Segment>) -> Option
     let parts: Vec<Part> = []
     for segment in segments {
         match segment {
-            .Prose { text: words } => parts.push(markdown(words)),
+            .Prose { text: words } => parts.push(markdown(words, a.sums)),
             .Broken { .. } => parts.push(text("Your tutor wrote something here that Keating cannot read. Ask for it again.", "note warning")),
             .Activity { document, whole } => {
                 if !document.title.is_empty() { parts.push(heading(document.title, "heading2", 2)) }
@@ -188,23 +188,26 @@ priv fn App.tutor_part(a: App, lesson: Lesson, segments: Vec<Segment>) -> Option
 
 priv fn App.node_part(a: App, lesson: Lesson, document: Document, node: Node, whole: bool) -> Part {
     match node {
-        .Words { markdown: words, .. } => markdown(words),
+        .Words { markdown: words, .. } => markdown(words, a.sums),
         .Callout { markdown: words, tone, title, .. } => {
             let parts: Vec<Part> = if title.is_empty() { [] } else { [label(title, "strong")] }
-            parts.push(markdown(words))
+            parts.push(markdown(words, a.sums))
             column(if tone == "warning" { "note warning gap4" } else { "note gap4" }, parts)
         },
         .Questions { id, topic, intro, questions } => a.questions_card(lesson, document, id, topic, intro, questions, whole),
         .Quiz { id, title, questions, .. } => a.quiz_card(lesson, document, id, title, questions, whole),
         .Plan { title, overview, steps, .. } => plan_card(title, overview, steps),
-        .Map { title, source, .. } => column("card gap12", [label("MAP", "eyebrow"), heading(if title.is_empty() { "How it fits together" } else { title }, "heading3", 3), code_block(source, "")]),
+        .Map { title, source, .. } => {
+            let drawn = map_drawing(source)
+            column("card gap12", [label("MAP", "eyebrow"), heading(if title.is_empty() { "How it fits together" } else { title }, "heading3", 3), if drawn is .Some(map) { map.clone() } else { code_block(source, "") }])
+        },
         .Deck { title, cards, .. } => {
             let parts: Vec<Part> = [label("FLASHCARDS", "eyebrow"), heading(title, "heading3", 3)]
             for card in cards { parts.push(column("under gap4", [inline_text(card.front, "strong"), inline_text(card.back, "soft")]).with_key(card.id)) }
             column("card gap12", parts)
         },
         .Picture { title, alt, address, .. } => column("card gap8", [heading(title, "heading3", 3), text(alt, "reading soft"), row("", [button("Open the picture", "plain", .Browse { address: address.clone() })])]),
-        .Notes { title, words, .. } => column("card gap8", [label("NOTES", "eyebrow"), heading(title, "heading3", 3), markdown(words)]),
+        .Notes { title, words, .. } => column("card gap8", [label("NOTES", "eyebrow"), heading(title, "heading3", 3), markdown(words, a.sums)]),
         .Elsewhere { component, title, .. } => column("card gap4", [
             label(if title.is_empty() { component } else { title }, "strong"),
             text("This desktop app cannot show this kind of activity yet. It is kept in the lesson, and Keating's web app shows it.", "small soft"),

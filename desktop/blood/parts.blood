@@ -5,7 +5,7 @@ namespace keating
 /// `native/window.h` says how each behaves.
 @derive(Copy, Eq, Show)
 pub enum Kind {
-    Column, Row, Wrap, Pile, Table, Middle, Scroll, Sideways, Text, Button, Radio, Check, Field, Secret, Editor, Slider, Icon, Canvas, Busy,
+    Column, Row, Wrap, Pile, Table, Middle, Scroll, Sideways, Text, Button, Radio, Check, Field, Secret, Editor, Slider, Icon, Canvas, Busy, Picture,
     /// Whatever is shown under this key stays as it is.
     Kept,
 }
@@ -104,6 +104,7 @@ pub fn Kind.code(k: Kind) -> i32 {
         .Icon => 17,
         .Canvas => 18,
         .Busy => 19,
+        .Picture => 20,
     }
 }
 

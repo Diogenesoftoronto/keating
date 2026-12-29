@@ -205,6 +205,38 @@ static void kw_wrap_class_init(KwWrapClass *class) {
 
 static void kw_wrap_init(KwWrap *self) {}
 
+// ---- One part as wide as it likes to be ----
+
+// Inside of a sideways scroll there is no width to fit in. Without this, words would be measured at their narrowest
+// and ask for the height that belongs to that.
+
+typedef struct { GtkLayoutManager parent; } KwLoose;
+typedef struct { GtkLayoutManagerClass parent; } KwLooseClass;
+G_DEFINE_TYPE(KwLoose, kw_loose, GTK_TYPE_LAYOUT_MANAGER)
+
+static void kw_loose_measure(GtkLayoutManager *layout, GtkWidget *widget, GtkOrientation way, int other, int *least, int *best, int *least_line, int *best_line) {
+	GtkWidget *child = gtk_widget_get_first_child(widget);
+	*least = *best = 0;
+	if (!child) return;
+	int width;
+	gtk_widget_measure(child, GTK_ORIENTATION_HORIZONTAL, -1, NULL, &width, NULL, NULL);
+	if (way == GTK_ORIENTATION_HORIZONTAL) *least = *best = width;
+	else gtk_widget_measure(child, way, MAX(width, other), least, best, NULL, NULL);
+}
+
+static void kw_loose_allocate(GtkLayoutManager *layout, GtkWidget *widget, int width, int height, int line) {
+	GtkWidget *child = gtk_widget_get_first_child(widget);
+	if (child) gtk_widget_allocate(child, width, height, line, NULL);
+}
+
+static void kw_loose_class_init(KwLooseClass *class) {
+	GTK_LAYOUT_MANAGER_CLASS(class)->get_request_mode = height_for_width;
+	GTK_LAYOUT_MANAGER_CLASS(class)->measure = kw_loose_measure;
+	GTK_LAYOUT_MANAGER_CLASS(class)->allocate = kw_loose_allocate;
+}
+
+static void kw_loose_init(KwLoose *self) {}
+
 // ---- Drawings ----
 
 // What KW_SHAPES says is in window.h.
@@ -220,7 +252,8 @@ static void best_size(GtkWidget *child, int *width, int *height) {
 static void kw_drawing_measure(GtkWidget *widget, GtkOrientation way, int other, int *least, int *best, int *least_line, int *best_line) {
 	Part *own = ((KwDrawing *)widget)->part;
 	int width = 0, height = 0;
-	if (own && own->kind == KW_CANVAS && own->shapes) sscanf(own->shapes, "size %d %d", &width, &height);
+	double wanted, tall;
+	if (own && own->kind != KW_ICON && own->shapes && sscanf(own->shapes, "size %lf %lf", &wanted, &tall) == 2) width = ceil(wanted), height = ceil(tall);
 	for (GtkWidget *child = gtk_widget_get_first_child(widget); child; child = gtk_widget_get_next_sibling(child)) {
 		Part *part = g_object_get_data(G_OBJECT(child), "part");
 		int wide, high;
@@ -253,6 +286,7 @@ static void draw_path(GtkSnapshot *snapshot, const char *text, const GdkRGBA *wi
 	gtk_snapshot_append_stroke(snapshot, path, stroke, with);
 }
 
+// `side` is where x stands in the words. Without one, y is the line they stand on.
 static void draw_words(GtkWidget *widget, GtkSnapshot *snapshot, const char *text, const GdkRGBA *with, double size, double x, double y, const char *side) {
 	g_autoptr(PangoLayout) layout = gtk_widget_create_pango_layout(widget, text);
 	PangoFontDescription *font = pango_font_description_copy(pango_context_get_font_description(pango_layout_get_context(layout)));
@@ -261,16 +295,32 @@ static void draw_words(GtkWidget *widget, GtkSnapshot *snapshot, const char *tex
 	pango_font_description_free(font);
 	int width, height;
 	pango_layout_get_pixel_size(layout, &width, &height);
-	if (g_str_equal(side, "middle")) x -= width / 2.0;
-	if (g_str_equal(side, "end")) x -= width;
+	if (side && g_str_equal(side, "middle")) x -= width / 2.0;
+	if (side && g_str_equal(side, "end")) x -= width;
 	gtk_snapshot_save(snapshot);
-	gtk_snapshot_translate(snapshot, &GRAPHENE_POINT_INIT(x, y - height / 2.0));
+	gtk_snapshot_translate(snapshot, &GRAPHENE_POINT_INIT(x, side ? y - height / 2.0 : y - pango_layout_get_baseline(layout) / (double)PANGO_SCALE));
 	gtk_snapshot_append_layout(snapshot, layout, with);
 	gtk_snapshot_restore(snapshot);
 }
 
-static void draw_shape(GtkWidget *widget, GtkSnapshot *snapshot, const char *line) {
+static void draw_glyph(GtkWidget *widget, GtkSnapshot *snapshot, const char *face, const GdkRGBA *with, double size, double x, double y, unsigned number) {
+	PangoFontDescription *wanted = pango_font_description_new();
+	pango_font_description_set_family(wanted, face);
+	pango_font_description_set_absolute_size(wanted, size * PANGO_SCALE);
+	g_autoptr(PangoFont) font = pango_context_load_font(gtk_widget_get_pango_context(widget), wanted);
+	pango_font_description_free(wanted);
+	if (!font) return;
+	PangoGlyphString *one = pango_glyph_string_new();
+	pango_glyph_string_set_size(one, 1);
+	one->glyphs[0] = (PangoGlyphInfo){ .glyph = number, .attr.is_cluster_start = 1 };
+	g_autoptr(GskRenderNode) node = gsk_text_node_new(font, one, with, &GRAPHENE_POINT_INIT(x, y));
+	pango_glyph_string_free(one);
+	if (node) gtk_snapshot_append_node(snapshot, node);
+}
+
+static void draw_shape(GtkWidget *widget, GtkSnapshot *snapshot, const char *line, const char **face) {
 	char name[32], side[8];
+	unsigned number;
 	double thickness, size, x, y;
 	int rest = 0;
 	if (sscanf(line, "fill %31s %n", name, &rest) == 1 && rest) draw_path(snapshot, line + rest, colour(name), 0, FALSE);
@@ -278,6 +328,9 @@ static void draw_shape(GtkWidget *widget, GtkSnapshot *snapshot, const char *lin
 	else if (sscanf(line, "dashes %31s %lf %n", name, &thickness, &rest) == 2 && rest) draw_path(snapshot, line + rest, colour(name), thickness, TRUE);
 	else if (sscanf(line, "words %31s %lf %lf %lf %7s %n", name, &size, &x, &y, side, &rest) == 5 && rest)
 		draw_words(widget, snapshot, line + rest, colour(name), size, x, y, side);
+	else if (sscanf(line, "base %31s %lf %lf %lf %n", name, &size, &x, &y, &rest) == 4 && rest) draw_words(widget, snapshot, line + rest, colour(name), size, x, y, NULL);
+	else if (sscanf(line, "glyph %31s %lf %lf %lf %u", name, &size, &x, &y, &number) == 5) draw_glyph(widget, snapshot, *face, colour(name), size, x, y, number);
+	else if (g_str_has_prefix(line, "face ")) *face = line + 5;
 }
 
 static void kw_drawing_snapshot(GtkWidget *widget, GtkSnapshot *snapshot) {
@@ -295,7 +348,8 @@ static void kw_drawing_snapshot(GtkWidget *widget, GtkSnapshot *snapshot) {
 		gtk_snapshot_restore(snapshot);
 	} else if (part && part->shapes) {
 		g_auto(GStrv) lines = g_strsplit(part->shapes, "\n", -1);
-		for (char **line = lines; *line; line++) draw_shape(widget, snapshot, *line);
+		const char *face = "sans";
+		for (char **line = lines; *line; line++) draw_shape(widget, snapshot, *line, &face);
 	}
 	GTK_WIDGET_CLASS(kw_drawing_parent_class)->snapshot(widget, snapshot);
 }
@@ -604,7 +658,7 @@ void kw_colours(const uint8_t *text, size_t len, int32_t dark) {
 	g_hash_table_iter_init(&each, parts);
 	while (g_hash_table_iter_next(&each, NULL, (gpointer *)&part)) {
 		if (part->kind == KW_TEXT && part->marks) write_words(part);
-		if (part->kind == KW_CANVAS) gtk_widget_queue_draw(part->inside);
+		if (part->kind == KW_CANVAS || part->kind == KW_PICTURE) gtk_widget_queue_draw(part->inside);
 	}
 }
 
@@ -689,7 +743,7 @@ static GtkWidget *new_button(Part *part, GtkAccessibleRole role) {
 
 static GtkWidget *new_scroll(Part *part, gboolean down) {
 	GtkWidget *scroll = gtk_scrolled_window_new();
-	part->inside = new_box(gtk_bin_layout_new());
+	part->inside = new_box(down ? gtk_bin_layout_new() : g_object_new(kw_loose_get_type(), NULL));
 	gtk_scrolled_window_set_policy(GTK_SCROLLED_WINDOW(scroll), down ? GTK_POLICY_NEVER : GTK_POLICY_AUTOMATIC, down ? GTK_POLICY_AUTOMATIC : GTK_POLICY_NEVER);
 	gtk_scrolled_window_set_child(GTK_SCROLLED_WINDOW(scroll), part->inside);
 	if (down) {
@@ -767,7 +821,8 @@ static GtkWidget *new_busy(void) {
 }
 
 static GtkWidget *new_drawing(Part *part) {
-	KwDrawing *drawing = g_object_new(kw_drawing_get_type(), "accessible-role", part->kind == KW_ICON ? GTK_ACCESSIBLE_ROLE_PRESENTATION : GTK_ACCESSIBLE_ROLE_GROUP, NULL);
+	KwDrawing *drawing = g_object_new(kw_drawing_get_type(), "accessible-role",
+		part->kind == KW_ICON ? GTK_ACCESSIBLE_ROLE_PRESENTATION : part->kind == KW_PICTURE ? GTK_ACCESSIBLE_ROLE_IMG : GTK_ACCESSIBLE_ROLE_GROUP, NULL);
 	drawing->part = part;
 	return GTK_WIDGET(drawing);
 }
@@ -790,7 +845,8 @@ static GtkWidget *new_widget(Part *part) {
 	case KW_EDITOR: return new_editor(part);
 	case KW_SLIDER: return new_slider(part);
 	case KW_ICON:
-	case KW_CANVAS: return new_drawing(part);
+	case KW_CANVAS:
+	case KW_PICTURE: return new_drawing(part);
 	case KW_BUSY: return new_busy();
 	default: return new_box(gtk_box_layout_new(GTK_ORIENTATION_VERTICAL));
 	}
@@ -960,6 +1016,7 @@ static void set_text(Part *part, int32_t what, int number) {
 		if (!gtk_widget_get_realized(part->widget)) g_object_set(part->widget, "accessible-role", GTK_ACCESSIBLE_ROLE_HEADING, NULL);
 		gtk_accessible_update_property(GTK_ACCESSIBLE(part->widget), GTK_ACCESSIBLE_PROPERTY_LEVEL, number, -1);
 	} else if (what == KW_SELECTS) gtk_label_set_selectable(label, number);
+	else if (what == KW_WIDEST) gtk_label_set_max_width_chars(label, number ? number : -1);
 	else if (what == KW_LINES) {
 		gtk_label_set_ellipsize(label, number ? PANGO_ELLIPSIZE_END : PANGO_ELLIPSIZE_NONE);
 		gtk_label_set_lines(label, number ? number : -1);

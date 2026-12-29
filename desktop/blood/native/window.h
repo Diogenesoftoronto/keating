@@ -79,6 +79,7 @@ enum {
 	KW_ICON = 17,    // KW_SHAPES has paths, as in SVG, in a square of 24, one a line. They are drawn as lines, or filled behind a "=".
 	KW_CANVAS = 18,  // KW_SHAPES is a list, drawn behind the parts, which stand at KW_X and KW_Y
 	KW_BUSY = 19,    // something goes on
+	KW_PICTURE = 20, // like a canvas, without parts. A screen reader takes it for one thing, with KW_NAME.
 };
 
 // The root is part 0. It is there from the start and holds one part.
@@ -104,7 +105,10 @@ enum {
 //   fill <colour> <path>
 //   line <colour> <thickness> <path>
 //   dashes <colour> <thickness> <path>
-//   words <colour> <size> <x> <y> <start, middle or end> <text to the end of the line>
+//   words <colour> <size> <x> <y> <start, middle or end> <text to the end of the line>    y is their middle
+//   base <colour> <size> <x> <y> <text to the end of the line>    y is the line they stand on
+//   face <name>    the typeface of the glyphs that follow
+//   glyph <colour> <size> <x> <y> <its number in the typeface>    y is the line it stands on
 void kw_say(uint32_t part, int32_t what, const uint8_t *text, size_t len);
 
 enum {
@@ -113,7 +117,7 @@ enum {
 	KW_GROWS = 3,    // 1 takes the width that is left, 2 the height, 3 both
 	KW_ACROSS = 4,   // where it stands when its place is wider: one of the sides below
 	KW_DOWN = 5,     // the same for a higher place
-	KW_WIDEST = 6,
+	KW_WIDEST = 6,   // for KW_MIDDLE in pixels, for words in letters: they would rather break into lines than be wider
 	KW_WIDTH = 7,    // at least this
 	KW_HEIGHT = 8,   // at least this
 	KW_TALLEST = 9,  // an editor grows with its text up to this
