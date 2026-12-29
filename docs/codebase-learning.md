@@ -61,6 +61,8 @@ keating codebase why src/cli/main.ts                 # why a file is there, in p
 
 All but `search` and `why` save what they made in `.keating/outputs/codebases/`, in a folder for each repository: `index.json`, `tour.md`, `quiz.md`, `course.md`, `story.md` and `changes.md`. The quiz, the course and the story are saved as data too. None of the commands starts a model.
 
+The course of a folder also says why the code is the way it is, who makes it and where it is going, because the folder has its history with it. A forge is asked for nothing extra, so for a repository there, run `keating codebase story` first. The next course then uses what it saved.
+
 A folder is read as git sees it: tracked files and new ones, without those that git ignores. `why` works only for a project on this computer. What was read from a forge is kept in `.keating/cache/codebases/` for an hour, but `index` and `diff` always look for something newer. `GITHUB_TOKEN` raises the number of questions that GitHub answers. It is sent to GitHub only.
 
 The page that `quiz` or `course` saves does not mark your answers and does not ask again. The web app does both. To talk about the code in the terminal, open `keating tui` in the project and send a file along with your question, as [the tutorial](TUTORIAL.md#learn-from-a-repository) shows.
