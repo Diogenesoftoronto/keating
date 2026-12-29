@@ -45,7 +45,7 @@
   isolation: isolate;
   place-self: center;
   width: 100%;
-  max-width: 430px;
+  max-width: 410px;
   aspect-ratio: 4 / 3;
   overflow: hidden;
   pointer-events: none;
@@ -97,13 +97,12 @@
   gap: 1.2cqi;
   inset: 19% 23% 26% 10%;
   transform: rotate(16deg);
-  font: 700 clamp(10px, 4.4cqi, 15px)/1.15 var(--arc-serif);
+  font: 700 clamp(.5rem, 4.4cqi, .72rem)/1.15 var(--arc-serif);
   color: #26190c;
   text-align: center;
-  text-shadow: 0 0 3px #ffebc2;
 }
 .moth-wing--right .moth-words { inset-inline: 23% 10%; transform: rotate(-16deg); }
-.moth-words span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.moth-words span { justify-self: center; max-width: 100%; min-width: 0; background: #ffe6b7; border-radius: 1px; padding-inline: 2px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .moth-stars { display: none; position: absolute; inset: -18% -22% auto; color: #ffe594; font: bold 7cqi/1 var(--arc-serif); text-align: center; text-shadow: 0 1px 4px #642706; }
 .moth[data-mood="1"] { --flap: .46s; }
 .moth[data-mood="2"] { --flap: .27s; }
@@ -132,11 +131,11 @@
   animation: moth-fall .7s ease-in backwards;
 }
 @keyframes moth-fall { from { transform: translateY(-23cqi) rotate(0); opacity: 0; } 20% { opacity: 1; } 88% { transform: translateY(1cqi) rotate(240deg); } }
-.moth-tool { position: absolute; isolation: isolate; left: 4%; bottom: 4%; width: 22%; transform-origin: 50% 95%; opacity: 0; animation: moth-use 1.25s both; }
+.moth-tool { position: absolute; isolation: isolate; left: 4%; bottom: 4%; width: min(22%, 56px); transform-origin: 50% 95%; opacity: 0; animation: moth-use 1.25s both; }
 .moth-tool img { height: auto; }
 .moth-tool::before { content: ""; position: absolute; z-index: -1; inset: -80%; background: radial-gradient(closest-side, #ffd478, transparent); }
 .moth-tool[data-tool="smoke"]::before { background: radial-gradient(closest-side, #f7f4e7, transparent); animation: moth-puff 1.2s ease-out both; }
-.moth-tool[data-tool="tape"] { left: 30%; width: 20%; animation-name: moth-tape; }
+.moth-tool[data-tool="tape"] { left: 30%; width: min(20%, 70px); animation-name: moth-tape; }
 .moth-tool[data-tool="tape"]::before { inset: 75% 15% 6% auto; width: 110%; background: #f8c960; }
 @keyframes moth-use { 0%, to { transform: scale(.65); opacity: 0; } 17% { transform: rotate(-8deg) scale(1.1); opacity: 1; } 30%, 76% { transform: none; opacity: 1; } }
 @keyframes moth-puff { from { transform: scale(.25); } to { transform: translate(40%, -50%) scale(1.35); opacity: 0; } }
@@ -318,6 +317,7 @@
   .bm-dust-bar i, .bm-sparks i[data-on] { background: Highlight; }
   .bm-bite[data-marked] { outline: 3px solid Highlight; }
   .bm-hole { border: 2px dashed CanvasText; }
+  .moth-words span { background: Canvas; color: CanvasText; }
   .bm-slip { border: 1px solid ButtonText; }
   .bm-sure[aria-pressed="true"] { forced-color-adjust: none; border-color: Highlight; background: Highlight; color: HighlightText; }
   .bm-sure[aria-pressed="true"] kbd { border-color: HighlightText; color: HighlightText; }
