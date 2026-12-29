@@ -1,0 +1,179 @@
+{
+  "about": "What the workspace answers. Each group starts with a new workspace holding `tree` and runs its steps in order. `result` is the whole answer, `includes` a part of it, `error` the message, and `fails` a refusal by the system, where the wording is the shell's own and must not contain a path from outside the workspace. {\"$any\": true} stands for any value. `as` keeps the answer's processId under that name, for {name} in later steps; `eventually` repeats the step until the part matches. Groups marked `posix` need a POSIX shell.",
+  "groups": [
+    {
+      "name": "files",
+      "tree": {},
+      "steps": [
+        { "operation": "runtime.ping", "result": { "ok": true, "projectRoot": { "$any": true }, "kind": "desktop-native", "timestamp": { "$any": true } } },
+        { "operation": "fs.list", "result": [] },
+        { "operation": "fs.write", "payload": { "path": "/workspace/src/a.txt", "content": "one two" }, "result": { "ok": true, "path": "src/a.txt", "bytes": 7 } },
+        { "operation": "fs.read", "payload": { "path": "src/a.txt" }, "result": { "path": "src/a.txt", "content": "one two", "encoding": "utf8" } },
+        { "operation": "fs.list", "payload": { "path": "src" }, "result": [{ "name": "a.txt", "path": "src/a.txt", "isDir": false, "size": 7 }] },
+        { "operation": "fs.list", "payload": {}, "result": [{ "name": "src", "path": "src", "isDir": true, "size": { "$any": true } }] },
+        { "operation": "fs.edit", "payload": { "path": "src/a.txt", "search": "two", "replace": "$& three" }, "result": { "ok": true, "path": "src/a.txt", "bytes": 12 } },
+        { "operation": "fs.read", "payload": { "path": "src/a.txt" }, "includes": { "content": "one $& three" } },
+        { "operation": "fs.edit", "payload": { "path": "src/a.txt", "search": "missing", "replace": "x" }, "error": "Edit search must match exactly once." },
+        { "operation": "fs.edit", "payload": { "path": "src/a.txt", "search": "e", "replace": "x" }, "error": "Edit search must match exactly once." },
+        { "operation": "fs.edit", "payload": { "path": "src/a.txt", "search": "", "replace": "x" }, "error": "Edit search must match exactly once." },
+        { "operation": "fs.edit", "payload": { "path": "src/a.txt", "search": "one" }, "error": "Replacement is invalid or too large." },
+        { "operation": "fs.write", "payload": { "path": "src/a.txt", "content": "aaa" }, "includes": { "bytes": 3 } },
+        { "operation": "fs.edit", "payload": { "path": "src/a.txt", "search": "aa", "replace": "b" }, "error": "Edit search must match exactly once." },
+        { "operation": "fs.write", "payload": { "path": "src/a.txt", "content": "new", "exclusive": true }, "fails": true },
+        { "operation": "fs.write", "payload": { "path": "src/b.txt", "content": "new", "exclusive": true }, "includes": { "bytes": 3 } },
+        { "operation": "fs.write", "payload": { "path": "src", "content": "x" }, "fails": true },
+        { "operation": "fs.write", "payload": { "path": "src/a.txt/b.txt", "content": "x" }, "fails": true },
+        { "operation": "fs.write", "payload": { "path": "../a.txt", "content": "x" }, "error": "Path must stay inside the desktop workspace." },
+        { "operation": "fs.write", "payload": { "content": "x" }, "error": "Path must stay inside the desktop workspace." },
+        { "operation": "fs.write", "payload": { "path": "src/c.txt" }, "error": "File content is invalid or too large." },
+        { "operation": "fs.write", "payload": { "path": "src/c.txt", "content": "a\u0000b" }, "error": "File content is invalid or too large." },
+        { "operation": "fs.read", "payload": { "path": "src" }, "error": "Read requires a regular file at most 1 MiB." },
+        { "operation": "fs.read", "payload": { "path": "src/none.txt" }, "fails": true },
+        { "operation": "fs.read", "payload": {}, "error": "Path must stay inside the desktop workspace." },
+        { "operation": "fs.list", "payload": { "path": "src/a.txt" }, "fails": true },
+        { "operation": "fs.list", "payload": { "path": "none" }, "fails": true },
+        { "operation": "fs.mkdir", "payload": { "path": "one/two" }, "result": { "ok": true, "path": "one/two" } },
+        { "operation": "fs.mkdir", "payload": { "path": "one/two" }, "result": { "ok": true, "path": "one/two" } },
+        { "operation": "fs.mkdir", "payload": { "path": "src/a.txt" }, "fails": true },
+        { "operation": "fs.delete", "payload": { "path": "one" }, "fails": true },
+        { "operation": "fs.delete", "payload": { "path": "one", "recursive": true }, "result": { "ok": true, "path": "one" } },
+        { "operation": "fs.delete", "payload": { "path": "one", "recursive": true }, "fails": true },
+        { "operation": "fs.delete", "payload": { "path": "src/a.txt" }, "result": { "ok": true, "path": "src/a.txt" } },
+        { "operation": "fs.delete", "payload": { "path": "/workspace", "recursive": true }, "error": "Path must stay inside the desktop workspace." }
+      ]
+    },
+    {
+      "name": "bytes",
+      "tree": {},
+      "steps": [
+        { "operation": "fs.write", "payload": { "path": "raw", "content": "//4=", "encoding": "base64" }, "result": { "ok": true, "path": "raw", "bytes": 2 } },
+        { "operation": "fs.read", "payload": { "path": "raw" }, "fails": true },
+        { "operation": "fs.read", "payload": { "path": "raw", "encoding": "utf8" }, "fails": true },
+        { "operation": "fs.read", "payload": { "path": "raw", "encoding": "base64" }, "result": { "path": "raw", "content": "//4=", "encoding": "base64" } },
+        { "operation": "fs.write", "payload": { "path": "loose", "content": "_\n_4", "encoding": "base64" }, "includes": { "bytes": 2 } },
+        { "operation": "fs.read", "payload": { "path": "loose", "encoding": "base64" }, "includes": { "content": "//4=" } },
+        { "operation": "fs.write", "payload": { "path": "mark", "content": "77u/aGk=", "encoding": "base64" }, "includes": { "bytes": 5 } },
+        { "operation": "fs.read", "payload": { "path": "mark" }, "includes": { "content": "hi", "encoding": "utf8" } },
+        { "operation": "fs.write", "payload": { "path": "full", "content": { "$repeat": ["x", 1048576] } }, "includes": { "bytes": 1048576 } },
+        { "operation": "fs.write", "payload": { "path": "over", "content": { "$repeat": ["x", 1048577] } }, "error": "File exceeds 1 MiB write limit." },
+        { "operation": "fs.write", "payload": { "path": "over", "content": { "$repeat": ["é", 1048577] } }, "error": "File content is invalid or too large." },
+        { "operation": "fs.read", "payload": { "path": "over" }, "fails": true }
+      ]
+    },
+    {
+      "name": "names in the order a person expects",
+      "tree": { "b.txt": "", "C.txt": "", "a.txt": "", "10.txt": "", "9.txt": "", "_draft.txt": "", "é.txt": "", "f.txt": "" },
+      "steps": [
+        { "operation": "fs.list", "includes": [{ "name": "_draft.txt" }, { "name": "10.txt" }, { "name": "9.txt" }, { "name": "a.txt" }, { "name": "b.txt" }, { "name": "C.txt" }, { "name": "é.txt" }, { "name": "f.txt" }] }
+      ]
+    },
+    {
+      "name": "links",
+      "tree": { "notes": null, "notes/a.md": "tides", "inner": { "link": "notes" }, "out": null, "out/escape": { "link": "{outside}" } },
+      "steps": [
+        { "operation": "fs.read", "payload": { "path": "inner/a.md" }, "includes": { "path": "inner/a.md", "content": "tides" } },
+        { "operation": "fs.list", "payload": { "path": "inner" }, "result": [{ "name": "a.md", "path": "inner/a.md", "isDir": false, "size": 5 }] },
+        { "operation": "fs.list", "payload": { "path": "out" }, "error": "Symlink points outside the desktop workspace." },
+        { "operation": "fs.read", "payload": { "path": "out/escape/secret.txt" }, "error": "Symlink points outside the desktop workspace." },
+        { "operation": "fs.write", "payload": { "path": "out/escape/new.txt", "content": "x" }, "error": "Symlink points outside the desktop workspace." },
+        { "operation": "fs.mkdir", "payload": { "path": "out/escape/new" }, "error": "Symlink points outside the desktop workspace." },
+        { "operation": "fs.delete", "payload": { "path": "out/escape", "recursive": true }, "error": "Symlink points outside the desktop workspace." },
+        { "operation": "shell.exec", "payload": { "command": "true", "cwd": "out/escape" }, "error": "Symlink points outside the desktop workspace." },
+        { "operation": "fs.delete", "payload": { "path": "inner" }, "result": { "ok": true, "path": "inner" } },
+        { "operation": "fs.read", "payload": { "path": "notes/a.md" }, "includes": { "content": "tides" } }
+      ]
+    },
+    {
+      "name": "requests that make no sense",
+      "tree": { "a.txt": "x" },
+      "steps": [
+        { "operation": "fs.rename", "error": "Unsupported native operation." },
+        { "operation": "", "error": "Unsupported native operation." },
+        { "operation": "constructor", "error": "Unsupported native operation." },
+        { "operation": "fs.list", "payload": "src", "error": "Native payload must be an object." },
+        { "operation": "fs.list", "payload": [], "error": "Native payload must be an object." },
+        { "operation": "fs.list", "payload": null, "includes": [{ "name": "a.txt" }] },
+        { "operation": "shell.exec", "error": "Command is invalid or too large." },
+        { "operation": "shell.exec", "payload": { "command": "  " }, "error": "Command must not be empty." },
+        { "operation": "shell.exec", "payload": { "command": "echo\u0000x" }, "error": "Command is invalid or too large." },
+        { "operation": "shell.exec", "payload": { "command": { "$repeat": ["x", 65537] } }, "error": "Command is invalid or too large." },
+        { "operation": "shell.exec", "payload": { "command": "echo", "args": "x" }, "error": "Command arguments are invalid." },
+        { "operation": "shell.exec", "payload": { "command": "echo", "args": { "$fill": ["x", 257] } }, "error": "Command arguments are invalid." },
+        { "operation": "shell.exec", "payload": { "command": "echo", "args": [1] }, "error": "Argument is invalid or too large." },
+        { "operation": "shell.exec", "payload": { "command": "echo", "args": ["a\u0000"] }, "error": "Argument is invalid or too large." },
+        { "operation": "shell.exec", "payload": { "command": "echo", "args": ["ok"], "shell": true }, "error": "Shell command cannot also provide arguments." },
+        { "operation": "shell.exec", "payload": { "command": "echo", "shell": "yes" }, "error": "Shell mode must be boolean." },
+        { "operation": "shell.exec", "payload": { "command": "echo", "stdinClosed": 1 }, "error": "stdinClosed must be boolean." },
+        { "operation": "shell.exec", "payload": { "command": "echo", "timeoutMs": 0 }, "error": "Timeout must be between 1 and 1800000 milliseconds." },
+        { "operation": "shell.exec", "payload": { "command": "echo", "timeoutMs": 1800001 }, "error": "Timeout must be between 1 and 1800000 milliseconds." },
+        { "operation": "shell.exec", "payload": { "command": "echo", "timeoutMs": "50" }, "error": "Timeout must be between 1 and 1800000 milliseconds." },
+        { "operation": "shell.exec", "payload": { "command": "echo", "cwd": ".." }, "error": "Path must stay inside the desktop workspace." },
+        { "operation": "shell.exec", "payload": { "command": "echo", "cwd": "a.txt" }, "fails": true },
+        { "operation": "shell.exec", "payload": { "command": "echo", "env": { "A B": "x" } }, "error": "Environment key is invalid." },
+        { "operation": "shell.exec", "payload": { "command": "keating-no-such-program" }, "fails": true },
+        { "operation": "process.list", "result": [] },
+        { "operation": "process.poll", "error": "Process id is invalid or too large." },
+        { "operation": "process.poll", "payload": { "processId": "none" }, "error": "Native process no longer exists." },
+        { "operation": "process.write", "payload": { "processId": "none", "input": "x" }, "error": "Native process no longer exists." },
+        { "operation": "process.stop", "payload": { "processId": "none" }, "error": "Native process no longer exists." }
+      ]
+    },
+    {
+      "name": "programs",
+      "posix": true,
+      "tree": { "notes": null, "notes/a.md": "tides" },
+      "steps": [
+        {
+          "operation": "shell.exec", "payload": { "command": "printf", "args": ["%s|%s", "$(whoami)", "; ls"] },
+          "result": { "processId": { "$any": true }, "stdout": "$(whoami)|; ls", "stderr": "", "exitCode": 0, "running": false, "timedOut": false, "truncated": false, "command": "printf", "args": ["%s|%s", "$(whoami)", "; ls"], "durationMs": { "$any": true }, "signal": null, "stdoutTruncated": false, "stderrTruncated": false }
+        },
+        { "operation": "shell.exec", "payload": { "command": "printf out; printf err >&2; exit 3", "shell": true }, "includes": { "stdout": "out", "stderr": "err", "exitCode": 3, "args": [] } },
+        { "operation": "shell.exec", "payload": { "command": "cat a.md", "shell": true, "cwd": "notes" }, "includes": { "stdout": "tides", "exitCode": 0 } },
+        { "operation": "shell.exec", "payload": { "command": "printf %s \"$GREETING\"", "shell": true, "env": { "GREETING": "hello" } }, "includes": { "stdout": "hello" } },
+        { "operation": "shell.exec", "payload": { "command": "cat" }, "includes": { "stdout": "", "exitCode": 0 } },
+        { "operation": "shell.exec", "payload": { "command": "kill -TERM $$", "shell": true }, "includes": { "exitCode": -1, "signal": "SIGTERM", "timedOut": false } },
+        { "operation": "shell.exec", "payload": { "command": "sleep", "args": ["30"], "timeoutMs": 50 }, "includes": { "timedOut": true, "running": false, "exitCode": -1, "signal": "SIGKILL" } },
+        { "name": "a program left behind does not keep the answer waiting", "operation": "shell.exec", "payload": { "command": "sleep 30 & printf started", "shell": true, "timeoutMs": 20000 }, "includes": { "stdout": "started", "exitCode": 0, "timedOut": false } },
+        { "operation": "shell.exec", "payload": { "command": "printf '\\360\\237'; sleep 0.1; printf '\\214\\261'", "shell": true }, "includes": { "stdout": "🌱" } },
+        { "operation": "shell.exec", "payload": { "command": "printf 'a\\377b'", "shell": true }, "includes": { "stdout": "a\ufffdb" } },
+        { "operation": "shell.exec", "payload": { "command": "head -c 1048577 /dev/zero | tr '\\0' x", "shell": true }, "includes": { "stdout": { "$repeat": ["x", 1048576] }, "truncated": true, "stdoutTruncated": true, "stderrTruncated": false } },
+        { "operation": "process.list", "result": [] },
+
+        { "operation": "process.start", "payload": { "command": "cat" }, "as": "cat", "includes": {} },
+        { "operation": "process.write", "payload": { "processId": "{cat}", "input": "hello" }, "result": { "ok": true } },
+        { "operation": "process.poll", "payload": { "processId": "{cat}" }, "eventually": { "stdout": "hello", "running": true, "exitCode": null, "signal": null } },
+        { "operation": "process.write", "payload": { "processId": "{cat}", "input": { "$repeat": ["x", 65537] } }, "error": "Process input is invalid or too large." },
+        { "operation": "process.write", "payload": { "processId": "{cat}" }, "error": "Process input is invalid or too large." },
+        { "operation": "process.list", "result": [{ "processId": "{cat}", "exitCode": null, "running": true, "timedOut": false, "truncated": false, "command": "cat", "args": [], "durationMs": { "$any": true }, "signal": null, "stdoutTruncated": false, "stderrTruncated": false }] },
+        { "operation": "process.stop", "payload": { "processId": "{cat}" }, "includes": { "stdout": "hello", "running": false, "exitCode": -1, "signal": "SIGKILL" } },
+        { "operation": "process.stop", "payload": { "processId": "{cat}" }, "includes": { "running": false } },
+        { "operation": "process.write", "payload": { "processId": "{cat}", "input": "x" }, "error": "Process has exited." },
+        { "operation": "process.poll", "payload": { "processId": "{cat}" }, "includes": { "running": false, "stdout": "hello" } },
+
+        { "operation": "process.start", "payload": { "command": "cat", "stdinClosed": true }, "as": "closed", "includes": {} },
+        { "operation": "process.poll", "payload": { "processId": "{closed}" }, "eventually": { "running": false, "exitCode": 0 } },
+        { "operation": "process.start", "payload": { "command": "sleep", "args": ["30"], "timeoutMs": 50 }, "as": "slow", "includes": {} },
+        { "operation": "process.poll", "payload": { "processId": "{slow}" }, "eventually": { "running": false, "timedOut": true } }
+      ]
+    },
+    {
+      "name": "at most eight programs at once",
+      "posix": true,
+      "tree": {},
+      "steps": [
+        { "operation": "process.start", "payload": { "command": "sleep", "args": ["30"] }, "as": "one", "includes": {} },
+        { "operation": "process.start", "payload": { "command": "sleep", "args": ["30"] }, "includes": {} },
+        { "operation": "process.start", "payload": { "command": "sleep", "args": ["30"] }, "includes": {} },
+        { "operation": "process.start", "payload": { "command": "sleep", "args": ["30"] }, "includes": {} },
+        { "operation": "process.start", "payload": { "command": "sleep", "args": ["30"] }, "includes": {} },
+        { "operation": "process.start", "payload": { "command": "sleep", "args": ["30"] }, "includes": {} },
+        { "operation": "process.start", "payload": { "command": "sleep", "args": ["30"] }, "includes": {} },
+        { "operation": "process.start", "payload": { "command": "sleep", "args": ["30"] }, "includes": {} },
+        { "operation": "process.start", "payload": { "command": "sleep", "args": ["30"] }, "error": "Too many native processes. Stop a process before starting another." },
+        { "operation": "shell.exec", "payload": { "command": "true" }, "error": "Too many native processes. Stop a process before starting another." },
+        { "operation": "process.stop", "payload": { "processId": "{one}" }, "includes": { "running": false } },
+        { "operation": "shell.exec", "payload": { "command": "true" }, "includes": { "exitCode": 0 } }
+      ]
+    }
+  ]
+}

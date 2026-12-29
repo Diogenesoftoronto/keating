@@ -1,0 +1,28 @@
+{
+  "about": "What a page may use of the computer. Only the main frame of the app's own origin, in the app's own window, may use the camera and the microphone. `media` lists what was asked for; a request that names nothing, or something unknown, is refused. The screen is always refused.",
+  "appOrigin": "http://127.0.0.1:43117",
+  "cases": [
+    { "permission": "media", "origin": "http://127.0.0.1:43117", "mainFrame": true, "ownWindow": true, "media": ["audio"], "allow": true },
+    { "permission": "media", "origin": "http://127.0.0.1:43117/chat", "mainFrame": true, "ownWindow": true, "media": ["video"], "allow": true },
+    { "permission": "media", "origin": "http://127.0.0.1:43117/", "mainFrame": true, "ownWindow": true, "media": ["audio", "video"], "allow": true },
+    { "permission": "media", "origin": "http://127.0.0.1:43117", "mainFrame": false, "ownWindow": true, "media": ["audio"], "allow": false },
+    { "permission": "media", "origin": "http://127.0.0.1:43117", "mainFrame": true, "ownWindow": false, "media": ["audio"], "allow": false },
+    { "permission": "media", "origin": "http://127.0.0.1:43118", "mainFrame": true, "ownWindow": true, "media": ["audio"], "allow": false },
+    { "permission": "media", "origin": "http://localhost:43117", "mainFrame": true, "ownWindow": true, "media": ["audio"], "allow": false },
+    { "permission": "media", "origin": "https://127.0.0.1:43117", "mainFrame": true, "ownWindow": true, "media": ["audio"], "allow": false },
+    { "permission": "media", "origin": "https://example.com", "mainFrame": true, "ownWindow": true, "media": ["video"], "allow": false },
+    { "permission": "media", "origin": "null", "mainFrame": true, "ownWindow": true, "media": ["audio"], "allow": false },
+    { "permission": "media", "origin": "", "mainFrame": true, "ownWindow": true, "media": ["audio"], "allow": false },
+    { "permission": "media", "mainFrame": true, "ownWindow": true, "media": ["audio"], "allow": false },
+    { "permission": "media", "origin": "http://127.0.0.1:43117", "mainFrame": true, "ownWindow": true, "media": [], "allow": false },
+    { "permission": "media", "origin": "http://127.0.0.1:43117", "mainFrame": true, "ownWindow": true, "allow": false },
+    { "permission": "media", "origin": "http://127.0.0.1:43117", "mainFrame": true, "ownWindow": true, "media": ["audio", "unknown"], "allow": false },
+    { "permission": "display-capture", "origin": "http://127.0.0.1:43117", "mainFrame": true, "ownWindow": true, "media": ["video"], "allow": false },
+    { "permission": "geolocation", "origin": "http://127.0.0.1:43117", "mainFrame": true, "ownWindow": true, "allow": false },
+    { "permission": "notifications", "origin": "http://127.0.0.1:43117", "mainFrame": true, "ownWindow": true, "allow": false },
+    { "permission": "clipboard-read", "origin": "http://127.0.0.1:43117", "mainFrame": true, "ownWindow": true, "allow": false },
+    { "permission": "midi", "origin": "http://127.0.0.1:43117", "mainFrame": true, "ownWindow": true, "allow": false },
+    { "permission": "usb", "origin": "http://127.0.0.1:43117", "mainFrame": true, "ownWindow": true, "allow": false },
+    { "permission": "openExternal", "origin": "http://127.0.0.1:43117", "mainFrame": true, "ownWindow": true, "allow": false }
+  ]
+}
