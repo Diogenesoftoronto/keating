@@ -71,7 +71,7 @@
 }
 .moth-wing {
   position: absolute;
-  inset: 4% auto 5% 0;
+  inset: 16% auto 7% 0;
   width: 45%;
   transform-origin: 100% 67%;
   animation: moth-flap var(--flap, .72s) ease-in-out infinite alternate;
@@ -124,7 +124,6 @@
 @keyframes moth-feast { 24%, 58% { transform: translateY(12%) rotate(5deg); } 42% { transform: translateY(1%); } to { transform: translateY(7%) rotate(-3deg) scale(1.07); } }
 .moth-crumbs i {
   position: absolute;
-  width: max(2px, 1.45cqi);
   aspect-ratio: 1.4;
   background: #ffd97f;
   box-shadow: 0 1px 1px #5b2f12;
@@ -256,8 +255,8 @@
 .bm-sure[aria-pressed="true"] kbd { border-color: #7a5410; color: #201703; background: transparent; }
 .bm-tool { grid-template-columns: auto auto minmax(0, 1fr) auto; }
 .bm-tool b, .bm-sure b { overflow-wrap: anywhere; }
-.bm-prop { display: grid; place-items: center; width: 32px; height: 34px; }
-.bm-prop img { object-fit: contain; }
+.bm-prop { display: grid; grid-template: minmax(0, 1fr) / minmax(0, 1fr); place-items: center; width: 32px; height: 34px; }
+.bm-prop img { min-height: 0; object-fit: contain; }
 .bm-prop img[data-ready] + svg { display: none; }
 .bm-tool[aria-disabled] .bm-prop { filter: saturate(.4); }
 .bm-tool:not([aria-disabled]):active .bm-prop { transform: scale(.88); }
@@ -282,6 +281,7 @@
   .bm { grid-template: "night page" minmax(min-content, 1fr) "desk desk" auto / minmax(340px, 38%) minmax(0, 1fr); }
   .bm-night { grid-area: night; overflow: visible; grid-template: "moth" auto "news" auto "dust" auto / minmax(0, 1fr); padding: 14px 0; row-gap: 14px; }
   .bm-news, .bm-dust { margin-inline: 26px; }
+  .moth { border-radius: 4px; box-shadow: 0 0 0 1px #b38c53, 0 0 0 5px #302416, 0 5px 14px #0008; }
   .arcade .bm-page { grid-area: page; padding: 20px 28px; gap: 12px; }
   .bm-desk { grid-area: desk; }
   .bm-tools { grid-template-columns: minmax(0, 1.15fr) auto repeat(3, minmax(0, 1fr)); max-width: 1080px; }
@@ -295,7 +295,7 @@
   .bm-prop { width: 24px; height: 24px; }
   .bm-price i { height: 7px; width: 7px; }
   .arcade .bm-page { padding: 8px 10px; gap: 6px; }
-  .bm-bite { --bm-pad: 7px; grid-template-columns: 44px minmax(0, 1fr) auto; gap: 9px; min-height: 58px; padding-right: 9px; }
+  .bm-bite { --bm-pad: 7px; grid-template-columns: max(44px, 2.1rem) minmax(0, 1fr) auto; gap: 9px; min-height: 58px; padding-right: 9px; }
   .bm-line { font-size: var(--arc-s); }
   .bm-lands b { font-size: var(--arc-l); }
   .bm-desk { gap: 8px; padding: 9px 10px 10px; }
@@ -307,6 +307,14 @@
   .bm-sure small, .bm-tool small, .bm-sparks small { display: none; }
   .bm-sparks > span { flex-wrap: wrap; justify-content: center; width: 34px; }
   .bm-sparks i { width: 8px; height: 8px; }
+}
+/* At the largest reading size keep Smoke on one line and give the turn count room. */
+@container arcade (max-width: 13rem) {
+  .bm-tools { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  .bm-sure { grid-column: span 2; }
+  .bm-sparks > span { width: auto; }
+  .bm-dust { grid-template-columns: 1fr auto; }
+  .bm-dust-bar { grid-row: 2; grid-column: span 2; }
 }
 /* Without a keyboard there is no key beside the words, so a note goes under them. */
 @media (hover: none) {

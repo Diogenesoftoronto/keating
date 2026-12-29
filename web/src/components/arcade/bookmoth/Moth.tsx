@@ -28,7 +28,8 @@ function Wing({ side, words }: { side: "left" | "right"; words: readonly string[
 function Crumbs({ shed }: { shed: number }) {
   return <div className="moth-crumbs">
     {Array.from({ length: Math.min(48, shed * 2) }, (_, i) => <i key={i} style={{
-      left: `${9 + (i * 37) % 82}%`, bottom: `${3 + (i * 13) % 9}%`,
+      left: `${9 + (i * 37) % 82}%`, bottom: `${3 + (i * i * 7 + i * 6) % 13}%`,
+      width: `max(2px, ${.7 + (i % 4) * .23}cqi)`,
       rotate: `${(i * 41) % 90}deg`, animationDelay: `${(i % 5) * 48}ms`,
     }} />)}
   </div>;
