@@ -1,7 +1,7 @@
 /** The story of a repository: read from git, told in one document, true to what was read. */
 import { describe, expect, test } from "bun:test";
 import fc from "fast-check";
-import { buildStory, checkCitation, createGitLogParser, isStoryOf, parseGitLog, parseGitTags, stepAt, validateCodebaseStory, type BuiltIndex, type CodebaseStory, type HistoryDiscussion, type RepositoryHistory } from "../shared/codebase/index.js";
+import { buildStory, buildStoryQuestions, checkCitation, createGitLogParser, isStoryOf, parseGitLog, parseGitTags, stepAt, validateCodebaseStory, validateQuestionBank, type BuiltIndex, type CodebaseStory, type HistoryDiscussion, type RepositoryHistory } from "../shared/codebase/index.js";
 import { cleanWords } from "../shared/codebase/plain.js";
 import { withoutReferences } from "../shared/codebase/story/text.js";
 import { COMMITS, FILES, gitLog, history, index, sha, TAGS } from "./fixtures/codebase/story-repository.js";
@@ -54,6 +54,11 @@ function check(one: CodebaseStory, read: RepositoryHistory, files: ReadonlyMap<s
     expect(title.length).toBeGreaterThan(0);
     expect(title.length).toBeLessThanOrEqual(62);
   }
+  // Whatever it says, its questions can be asked, and they rest on words that somebody wrote.
+  const questions = buildStoryQuestions(one, built.index);
+  expect(validateQuestionBank({ schemaVersion: 1, repo: one.repo, seed: "keating", questions })).toBe(true);
+  const stated = new Set([...one.moments, ...one.threads].flatMap((told) => [...("problem" in told && told.problem ? [told.problem] : []), ...("turnedDown" in told ? told.turnedDown : []), ...told.reasons.filter(({ basis }) => basis !== "inferred").flatMap(({ quotes }) => quotes)]).map(({ text }) => text));
+  for (const { quotes = [] } of questions) for (const { text } of quotes) expect(stated.has(text)).toBe(true);
   // Eras cover the record from end to end, each beginning where the one before it stopped.
   expect(one.eras.length).toBeLessThanOrEqual(7);
   one.eras.forEach((era, at) => {
