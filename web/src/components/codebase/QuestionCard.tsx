@@ -1,11 +1,13 @@
 import { useCallback, useMemo, useRef, useState } from "react";
-import { sourceCitationLabel, type UiQuestionGroupResponse } from "@keating/learner-contracts";
+import { gradeQuestionResponse, sourceCitationLabel, type UiQuestionGroupResponse } from "@keating/learner-contracts";
 import type { CodebaseQuestion } from "../../../../shared/codebase/index.js";
 import { KeatingGlyph } from "../../design-system/glyphs";
 import { Button } from "../../design-system/kit";
-import { answerText, gradeResponse } from "../../keating/codebase/grade";
+import { answerText } from "../../keating/codebase/grade";
 import { QUESTION_KIND_LABELS } from "../../keating/codebase/practice";
 import { Question } from "../../keating/openui/shared-renderer";
+import { playCue } from "../../keating/sound/cue";
+import { answerCue } from "../../keating/sound/cue-ids";
 import { CodeSpans, withoutCodeSpans } from "../lesson/CodeSpans";
 import { OpenSourceContext, SourceCitations } from "../lesson/SourceCitations";
 import { CodeExcerpt, type CodeTone } from "./code-text";
@@ -65,7 +67,9 @@ export function QuestionCard({ question, answered, onAnswered, next }: QuestionC
 	function check() {
 		const chosen: UiQuestionGroupResponse | undefined = lines ? pickedLine === undefined ? undefined : { questionId: question.question.id, type: "choice", optionIds: [lines.get(pickedLine)!] } : response.current;
 		if (!chosen || (!lines && !ready)) return;
-		settle(gradeResponse(question.question, chosen) ?? 0, answerText(question.question, chosen));
+		const credit = gradeQuestionResponse(question.question, chosen) ?? 0;
+		playCue(answerCue(credit));
+		settle(credit, answerText(question.question, chosen));
 	}
 
 	const tones = useMemo(() => {
