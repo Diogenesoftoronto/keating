@@ -250,14 +250,16 @@ export async function saveProgress(progress: CodebaseProgress): Promise<void> {
 	await finished(transaction);
 }
 
-/** Changes what is stored now, in one go: of two answers that come at the same moment, neither takes the place of the other. */
-export async function changeProgress(key: string, change: (progress: CodebaseProgress | undefined) => CodebaseProgress): Promise<void> {
+/** Changes what is stored now, in one go: of two answers that come at the same moment, neither takes the place of the other. Gives back what is stored then. */
+export async function changeProgress(key: string, change: (progress: CodebaseProgress | undefined) => CodebaseProgress): Promise<CodebaseProgress> {
 	const db = await open();
 	const transaction = db.transaction(PROGRESS, "readwrite");
 	const done = finished(transaction);
 	const store = transaction.objectStore(PROGRESS);
-	store.put(change(await settle<CodebaseProgress | undefined>(store.get(key))));
+	const changed = change(await settle<CodebaseProgress | undefined>(store.get(key)));
+	store.put(changed);
 	await done;
+	return changed;
 }
 
 export async function listProgress(): Promise<Map<string, CodebaseProgress>> {

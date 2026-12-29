@@ -166,7 +166,7 @@ describe("what is already on a learner's device", () => {
 		const again = await openCodebase(linked("acme/serve/tree/feature/x"), offline);
 		expect((await openCodebase(linked("acme/serve/blob/feature/x/src/cli.ts"), offline)).key).toBe("acme/serve");
 		const update = indexer(null);
-		await updateCodebase(again, undefined, { worker: update.worker });
+		await updateCodebase(again, { worker: update.worker });
 		expect(update.asked).toMatchObject([{ kind: "update", target: { forge: "github", owner: "acme", repo: "serve", ref: "feature/x" } }]);
 	});
 });
@@ -214,10 +214,7 @@ describe("reading a repository again", () => {
 		const copy = saved(RADICLE);
 		await saveCodebase(copy);
 		const { asked, worker } = indexer(null);
-		const progress = emptyProgress(RID, SHA, 1);
-		const result = await updateCodebase(copy, progress, { worker });
-		expect(result.codebase).toBe(copy);
-		expect(result.progress).toBe(progress);
+		expect(await updateCodebase(copy, { worker })).toBe(copy);
 		expect(asked).toMatchObject([{ kind: "update", target: { forge: "radicle", repo: RID, id: RID, host: "seed.example.org", ref: null, subpath: "" } }]);
 		await Bun.sleep(5);
 		expect((await listCodebases())[0]!.checkedAt).toBeGreaterThan(1);
@@ -227,7 +224,7 @@ describe("reading a repository again", () => {
 		const newer = "f".repeat(40);
 		const walkthrough = { schemaVersion: 1, repo: { owner: null, name: "rad-ci", sha: newer }, from: SHA, to: newer, title: "One commit", summary: "", steps: [], affected: { modules: [], stops: [], questions: [] } };
 		const { worker } = indexer({ codebase: built({ ...RADICLE, sha: newer, host: "oak.radicle.garden" }), walkthrough });
-		const { codebase } = await updateCodebase(saved(RADICLE), undefined, { worker });
+		const codebase = await updateCodebase(saved(RADICLE), { worker });
 		expect(codebase).toMatchObject({ key: RID, repo: { sha: newer, host: "oak.radicle.garden" }, documents: { updates: [{ to: newer }] } });
 	});
 
