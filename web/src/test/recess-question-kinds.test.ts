@@ -96,6 +96,19 @@ test("the biology lesson grounds compare, why, example, order and odd-one-out in
   expect(new Set(pack.gates.map(item => (item as Kinded).kind)).size).toBe(pack.gates.length);
 });
 
+test("a list's own words read in lower case among the answers, and names keep their capitals", () => {
+  // The tutor only ever wrote "Prophase" with a capital, at the head of an item or a sentence; "metaphase" beside it settles it.
+  const stages = recessQuestionCandidates(cells).filter(item => item.kind === "name" || item.kind === "cloze").flatMap(item => item.a);
+  expect(stages).toContain("prophase");
+  expect(stages.filter(answer => /^\p{Lu}/u.test(answer))).toEqual([]);
+  const people = recessQuestionCandidates([
+    { role: "learner", text: "Who worked out calculus first?" },
+    { role: "tutor", text: "Three people matter here:\n\n1. **Newton** marked rates of change with dots.\n2. **Leibniz** wrote derivatives as fractions.\n3. **Barrow** drew the tangent before either of them.\n\n**Integration** adds up thin slices of area. **Differentiation** measures the slope at a point." },
+  ]).flatMap(item => item.a);
+  expect(people.some(answer => /leibniz/i.test(answer))).toBe(true);
+  expect(people.some(answer => /leibniz|newton|barrow/.test(answer))).toBe(false);
+});
+
 test("a vocabulary lesson asks meanings both ways from the tutor's glosses", () => {
   const questions = recessQuestionCandidates(greetings);
   expectSound(questions);

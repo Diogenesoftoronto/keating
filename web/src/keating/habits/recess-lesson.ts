@@ -341,6 +341,8 @@ interface Term {
   strong: boolean;
   score: number;
   capitalOnly: boolean;
+  /** Seen with a capital where only a name takes one. */
+  named: boolean;
   /** Keys of the terms the tutor set beside or against this one, its most believable wrong answers. */
   kin: Set<string>;
 }
@@ -372,7 +374,7 @@ function extractTerms(tutor: { turn: number; doc: Doc }[], learner: readonly str
   const add = (key: string, text: string, words: number, code = false) => {
     if (!key || terms.has(key)) return terms.get(key);
     const term: Term = { key, text, words, emph: 0, bold: 0, count: 0, turns: new Set(), learner: 0, first: order++, code,
-      strong: false, score: 0, capitalOnly: true, kin: new Set() };
+      strong: false, score: 0, capitalOnly: true, named: false, kin: new Set() };
     terms.set(key, term);
     return term;
   };
@@ -417,6 +419,7 @@ function extractTerms(tutor: { turn: number; doc: Doc }[], learner: readonly str
         if (surface.slice(i, i + parts.length).some((word, at) => /^\p{Lu}/u.test(word) && (at > 0 || (surface[i - 1] ?? "|") !== "|"))) name ??= seen;
       }
     }
+    term.named = name !== undefined;
     if (name && term.emph === 0) names.set(term, name);
     term.learner = learnerTokens.reduce((sum, tokens) => sum + countKey(tokens, term.key), 0);
   }
@@ -1621,6 +1624,9 @@ function computeAnalysis(lesson: HabitLesson): RecessLessonAnalysis | null {
   for (const term of terms) for (const other of terms) {
     if (term !== other && (contrasts.has(pairKey(term, other)) || listed.has(pairKey(term, other)))) term.kin.add(other.key);
   }
+  // "Prophase" at the head of a list item may be a name or a word. The item beside it, seen as "metaphase" elsewhere, says which.
+  for (const term of terms) if (term.capitalOnly && !term.named && term.words === 1
+    && terms.some(other => term.kin.has(other.key) && other.words === 1 && !other.capitalOnly)) term.capitalOnly = false;
   const correction = corrections(sentences, terms);
   const orders = sequencesIn(sentences, lists, display);
   // Outside a language lesson, a couple of glossed words are asides and not a vocabulary.
