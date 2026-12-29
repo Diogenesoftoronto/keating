@@ -5,7 +5,7 @@ Keating is a tutor whose teaching you can inspect, test and change. This page sa
 Single parts have their own documents:
 
 - What Keating remembers, how that reaches the tutor, and how a teaching change has to earn its place: [memory and evolution](memory-and-evolution.md)
-- Repositories: [the three forges](codebase-forges.md), [the history of a project](codebase-history.md), [films about code](code-explainers.md)
+- Repositories: [learn a codebase](codebase-learning.md), [its index](codebase-index.md), [the three forges](codebase-forges.md), [the reasons behind the code](codebase-history.md), [films about code](code-explainers.md)
 - Papers: [open papers](open-papers.md)
 - What Keating draws: [visual architecture](VISUAL-ARCHITECTURE.md)
 - The browser's databases: [web storage](web-storage-architecture.md)
@@ -55,7 +55,7 @@ flowchart TD
 | `spikes/flue-host` | Runs every typed chat of the web app inside the page. It is shipped code, in spite of its folder | Yes |
 | `web/server` | Server routes: courses, rooms, sign-in, and proxies for services that refuse a web page | It passes requests on |
 | `mobile/` | The phone app, in React Native, with a database of its own | Yes |
-| `desktop/` | The Electron app, with a local workspace, an encrypted vault for keys and an offline edition | Yes |
+| `desktop/` | The Electron app, with a local workspace, an encrypted vault for keys and an offline edition. Two new apps are being built in `desktop/rust` and `desktop/blood` | Yes |
 
 `shared/` and `src/` never import from `web/`. A rule that more than one client needs belongs in `shared/` or `packages/`, so that there is no second copy to keep in step. The phone app imports one file of the web app, the portable core in `web/src/keating/core.ts`.
 
