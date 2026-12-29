@@ -11,7 +11,8 @@ function drawnFrom({ gx, gy, blink, near, watching }: LivePose): Drawn {
 	};
 }
 
-function draw(c: CanvasRenderingContext2D, stroke: Stroke) {
+/** Puts one mark on a canvas that has been scaled to the 64 by 48 glass. */
+export function drawStroke(c: CanvasRenderingContext2D, stroke: Stroke) {
 	c.fillStyle = c.strokeStyle = `rgb(${stroke.color.join(" ")})`;
 	c.beginPath();
 	switch (stroke.kind) {
@@ -54,7 +55,7 @@ function setOf(face: string): LiveFace {
 			if (!next || next.wipe === "none") classic("eyes");
 			c.save();
 			c.scale(32 / WIDE, 24 / TALL);
-			for (const stroke of next?.strokes ?? []) draw(c, stroke);
+			for (const stroke of next?.strokes ?? []) drawStroke(c, stroke);
 			c.restore();
 		},
 		finish: face === "face:dotmatrix" ? pins : undefined,

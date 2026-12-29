@@ -21,9 +21,10 @@ export function colorsOf(look: CurrentBotLook): PaintColors {
 	};
 }
 
-function kitCell(id: string | undefined): KitCell | null {
+/** The picture of a piece and how it goes on him. Null for a piece that is not worn on his head. */
+export function kitCell(id: string | undefined): KitCell & { sheet: KitSheet } | null {
 	const art = id ? kitPiece(id)?.art : undefined, fit = id ? KIT_FITS[id] : undefined;
-	return art && fit ? { ...fit, url: KIT_SHEETS[art.sheet], cell: art.cell } : null;
+	return art && fit ? { ...fit, sheet: art.sheet, url: KIT_SHEETS[art.sheet], cell: art.cell } : null;
 }
 
 export function sheetJob(sheet: string, look: CurrentBotLook, url = sheetUrl(sheet)): DressJob {

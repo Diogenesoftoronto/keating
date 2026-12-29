@@ -242,3 +242,10 @@ export function paintSheet({ data, width, height }: Pixels, parts: Uint8Array, c
 		data[p] = mixed[0]; data[p + 1] = mixed[1]; data[p + 2] = mixed[2];
 	}
 }
+
+/** What one flat colour of his becomes, for a bot who is modelled instead of drawn. */
+export function paintColor(color: RGB, part: number, colors: PaintColors): RGB {
+	const data = new Uint8ClampedArray([...color, 255]);
+	paintSheet({ data, width: 1, height: 1 }, Uint8Array.of(part), colors);
+	return [data[0]!, data[1]!, data[2]!];
+}

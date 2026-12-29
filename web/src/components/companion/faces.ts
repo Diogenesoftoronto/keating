@@ -40,7 +40,7 @@ const PIN = WIDE / 20;
 const GLYPHS: Record<string, readonly string[]> = {
 	open: ["###", "###", "###", "###"], arch: [".##.", "#..#", "#..#"], lid: ["#..#", ".##."], bar: ["####"],
 	right: ["#..", ".##", "#.."], left: ["..#", "##.", "..#"], round: [".###.", "#...#", "#.#.#", "#...#", ".###."], crossed: ["#.#", ".#.", "#.#"],
-	grin: ["########", ".##rr##.", "..rrrr.."], smile: ["#......#", ".######."], gasp: [".##.", "#..#", ".##."],
+	grin: ["########", ".##rr##.", "..rrrr.."], smile: ["#......#", ".######."], frown: [".######.", "#......#"], gasp: [".##.", "#..#", ".##."],
 };
 const EYES: Record<string, readonly [string, string]> = {
 	a: ["arch", "arch"], w: ["bar", "arch"], o: ["open", "open"], l: ["open", "open"], d: ["lid", "lid"], b: ["bar", "bar"], x: ["right", "left"], r: ["round", "round"], s: ["crossed", "crossed"],
@@ -50,15 +50,15 @@ function strike(glyph: string, cx: number, cy: number): Stroke[] {
 	return rows.flatMap((row, y) => [...row].flatMap((pin, x) => (pin === "." ? [] : [block((left + x + 0.5) * PIN, (top + y + 0.5) * PIN, PIN * 0.92, PIN * 0.92, undefined, pin === "r" ? TONGUE : INK)])));
 }
 
-/** The face a set starts from: the expression, as a letter from the rig, and where its eyes and mouth are. */
-export type Drawn = Pick<RigFrame, "expression" | "eyes" | "mouth">;
+/** The face a set starts from: the expression, as a letter from the rig, and where its eyes and mouth are. No sheet draws his mouth turned down, but a live face can be sad. */
+export type Drawn = Pick<RigFrame, "expression" | "eyes" | "mouth"> & { sad?: boolean };
 /** What a set does with it: how much of the drawn face goes, and what is drawn in its place. */
 export interface Redraw { wipe: "all" | "eyes" | "none"; strokes: Stroke[] }
 
 const SETS: Record<string, (frame: Drawn, beat: number) => Redraw | null> = {
 	"face:dotmatrix": frame => {
 		const { left, right, y, mouth } = features(frame), [first, second] = EYES[frame.expression] ?? EYES.a!;
-		const says = mouth.width < 11 ? "gasp" : mouth.height > 7 ? "grin" : "smile";
+		const says = frame.sad ? "frown" : mouth.width < 11 ? "gasp" : mouth.height > 7 ? "grin" : "smile";
 		return { wipe: "all", strokes: [...strike(first, left, y), ...strike(second, right, y), ...strike(says, mouth.x, mouth.y)] };
 	},
 	// Tall eyes with a catch-light in every frame where his own are open or smiling. Blinks and alarm stay as drawn.
