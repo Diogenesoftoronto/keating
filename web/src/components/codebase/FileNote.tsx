@@ -54,7 +54,7 @@ export function FileNote({ file, line }: { file: IndexedFile; line?: number }) {
 			{questions > 0 && <Button size="sm" glyph="quiz" onClick={() => desk.practise({ path: file.path })}>Quiz me on it ({questions})</Button>}
 			<Button size="sm" variant="ghost" glyph="message" onClick={() => desk.ask({ lines: { path: file.path, startLine: 1, endLine: file.lines } })}>Ask about it</Button>
 		</div>
-		{stops.length > 0 && <section><h4>On the tour</h4><ul className="cb-links">{stops.map((stop) => <li key={stop.id}><button type="button" onClick={() => desk.openStop(stop.id)}><span>{tour.stops.indexOf(stop) + 1}. <CodeSpans text={stop.title} /></span></button></li>)}</ul></section>}
+		{stops.length > 0 && <section><h4>In the course</h4><ul className="cb-links">{stops.map((stop) => <li key={stop.id}><button type="button" onClick={() => desk.openStop(stop.id)}><span><CodeSpans text={stop.title} /></span></button></li>)}</ul></section>}
 		{nodes.length > 0 && <section><h4>In this file</h4><Outline nodes={nodes} path={file.path} line={line} />{file.symbolsOmitted ? <p className="cb-faint">{file.symbolsOmitted} smaller names are not listed.</p> : null}</section>}
 		<Links title="Used by" uses={usedBy(file.path).filter((use) => !tests.has(use.path))} />
 		<Links title="Uses" uses={uses(file.path)} />

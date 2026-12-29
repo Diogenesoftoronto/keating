@@ -45,7 +45,7 @@ export function PracticeStart({ module, onModule, start }: { module?: string; on
 	if (!questions.questions.length) return <EmptyState heading="No questions here" glyph="quiz">Keating found too little structure in this repository to ask about it fairly. You can still read it and ask your own.</EmptyState>;
 	return <div className="cb-start">
 		<header><Eyebrow>Practice</Eyebrow><h2>What do you know about this code?</h2>
-			<p>Every question is settled by lines in the repository, and you see them once you have answered. {tour.stops.some((stop) => progress.stops[stop.id]) ? "Rounds start with what you have read." : <>Reading <button type="button" className="cb-link" onClick={() => show("tour")}>the tour</button> first makes them easier.</>}</p></header>
+			<p>Every question is settled by lines in the repository, and you see them once you have answered. {tour.stops.some((stop) => progress.stops[stop.id]) ? "Rounds start with what you have read." : <>They are easier after a lesson or two of <button type="button" className="cb-link" onClick={() => show("course")}>the course</button>.</>}</p></header>
 		<fieldset className="cb-kinds"><legend>Kinds of question</legend>{QUESTION_KINDS.filter((kind) => counts.get(kind)).map((kind) => {
 			const chosen = kinds.includes(kind);
 			return <Chip as="button" key={kind} selected={chosen} count={counts.get(kind)} title={QUESTION_KIND_LABELS[kind].does} onClick={() => setKinds(chosen ? kinds.filter((other) => other !== kind) : [...kinds, kind])}>{QUESTION_KIND_LABELS[kind].name}</Chip>;

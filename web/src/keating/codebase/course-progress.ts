@@ -1,4 +1,4 @@
-import { passMark, type CheckpointSet, type CodebaseCourse, type CourseLesson, type CourseUnit } from "../../../../shared/codebase/index.js";
+import { overlaps, passMark, restsOn, shows, type CheckpointSet, type CodebaseCourse, type CourseLesson, type CourseUnit } from "../../../../shared/codebase/index.js";
 import { evidenceKindFor, recallOpensAt, type EvidenceKind, type Help } from "../../../../shared/evidence";
 
 /**
@@ -66,7 +66,9 @@ export function withPlace(record: CourseRecord, lesson: string, step: string): C
 // ---- Checkpoints ----
 
 const sittingsOf = (record: CourseRecord, unit: CourseUnit): Sitting[] => record.sittings[unit.id] ?? [];
-export const openSitting = (record: CourseRecord, unit: CourseUnit): Sitting | undefined => sittingsOf(record, unit).find((sitting) => sitting.endedAt === undefined);
+/** The checkpoint that was begun and not ended. One whose questions are gone, because the repository moved on, cannot be gone on with. */
+export const openSitting = (record: CourseRecord, unit: CourseUnit): Sitting | undefined =>
+	sittingsOf(record, unit).find((sitting) => sitting.endedAt === undefined && unit.checkpoint.some((set) => set.id === sitting.set));
 
 /** What a finished sitting came to. */
 export function resultOf(sitting: Sitting): { credit: number; asked: number; needed: number; passed: boolean } {
@@ -85,7 +87,7 @@ const changeSitting = (record: CourseRecord, unit: CourseUnit, change: (sitting:
 /** Begins a checkpoint with a set, unless one is still open. */
 export function withSittingBegun(record: CourseRecord, unit: CourseUnit, set: CheckpointSet, purpose: Sitting["purpose"], now: number): CourseRecord {
 	if (openSitting(record, unit)) return record;
-	return { ...record, sittings: { ...record.sittings, [unit.id]: [...sittingsOf(record, unit), { set: set.id, purpose, at: now, credits: {} }] } };
+	return { ...record, sittings: { ...record.sittings, [unit.id]: [...sittingsOf(record, unit).filter((sitting) => sitting.endedAt !== undefined), { set: set.id, purpose, at: now, credits: {} }] } };
 }
 
 /** Records one answer. The last one of the set ends the sitting. */
@@ -107,6 +109,13 @@ export function withSittingEnded(record: CourseRecord, unit: CourseUnit, now: nu
 		const set = unit.checkpoint.find((one) => one.id === sitting.set);
 		return { ...sitting, endedAt: now, credits: { ...Object.fromEntries((set?.activities ?? []).map((one) => [one.id, 0])), ...sitting.credits } };
 	});
+}
+
+/** Where an open checkpoint stands: its questions, and the place of the one that waits for an answer. */
+export function askedNow({ unit, open }: Pick<UnitStanding, "unit" | "open">): { set: CheckpointSet; position: number } | undefined {
+	const set = open && unit.checkpoint.find((one) => one.id === open.set);
+	const position = set ? set.activities.findIndex((one) => !Object.hasOwn(open!.credits, one.id)) : -1;
+	return set && position >= 0 ? { set, position } : undefined;
 }
 
 // ---- What it amounts to ----
@@ -254,6 +263,17 @@ export function reservedQuestions(course: CodebaseCourse | undefined, record: Co
 		for (const one of unit.checkpoint.flatMap((set) => set.activities)) if (!asked.has(one.id)) reserved.add(one.id);
 	}
 	return reserved;
+}
+
+/** Lessons of a unit to go back to after a sitting: those that opened the code of what was missed come first, then those about the same files. */
+export function lessonsToRevisit(unit: CourseUnit, sitting: Sitting, most = 2): CourseLesson[] {
+	const set = unit.checkpoint.find((one) => one.id === sitting.set);
+	const missed = (set?.activities ?? []).filter((one) => (sitting.credits[one.id] ?? 0) < 1).map(restsOn);
+	const worth = unit.lessons.map((lesson) => {
+		const seen = lesson.activities.flatMap(shows);
+		return { lesson, worth: missed.reduce((sum, lines) => sum + (lines.some((one) => seen.some((other) => overlaps(one, other))) ? 3 : lines.some((one) => seen.some((other) => one.path === other.path)) ? 1 : 0), 0) };
+	});
+	return worth.filter((one) => one.worth > 0).sort((a, b) => b.worth - a.worth).slice(0, most).map((one) => one.lesson);
 }
 
 /** What a finished sitting is evidence of. */

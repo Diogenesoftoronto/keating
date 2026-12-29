@@ -31,3 +31,24 @@ export async function readCourseChange(index: CodebaseIndex, question: CourseCha
 	const { owner, name } = index.repo;
 	return { question, change: await createGitHubSource({ owner: owner!, repo: name }).readChange!({ commit: question.to }, signal) };
 }
+
+/** One stretch of a patch, as the lines before and after it. */
+export interface Hunk {
+	before: { text: string; startLine: number };
+	after: { text: string; startLine: number };
+}
+
+/** The stretches of a unified diff. The lines come with their numbers on both sides of the change. */
+export function hunksOf(patch: string): Hunk[] {
+	const hunks: Array<{ before: string[]; after: string[]; from: number; to: number }> = [];
+	for (const line of patch.split("\n")) {
+		const head = /^@@ -(\d+)(?:,\d+)? \+(\d+)(?:,\d+)? @@/.exec(line);
+		if (head) { hunks.push({ before: [], after: [], from: Number(head[1]), to: Number(head[2]) }); continue; }
+		const hunk = hunks.at(-1);
+		// "\\ No newline at end of file" says something about the line above and is none itself.
+		if (!hunk || line.startsWith("\\")) continue;
+		if (!line.startsWith("+")) hunk.before.push(line.slice(1));
+		if (!line.startsWith("-")) hunk.after.push(line.slice(1));
+	}
+	return hunks.map(({ before, after, from, to }) => ({ before: { text: before.join("\n"), startLine: from }, after: { text: after.join("\n"), startLine: to } }));
+}

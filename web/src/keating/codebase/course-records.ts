@@ -1,4 +1,5 @@
 import type { CardsActivity, CheckpointSet, RepoIdentity } from "../../../../shared/codebase/index.js";
+import { withoutCodeSpans } from "../../components/lesson/CodeSpans";
 import type { FlashcardDeck } from "../flashcard-types";
 import { initialSrsState } from "../srs";
 import { repositoryKey } from "./address";
@@ -63,7 +64,9 @@ export async function keepCards(repo: RepoIdentity, cards: CardsActivity["cards"
 	const store = await storage();
 	const before = await store.getDeckBySlug(deckSlug(repo));
 	const held = new Map(before?.cards.map((card) => [card.id, card]));
-	for (const { id, front, back } of cards) {
+	for (const card of cards) {
+		// Cards are studied in places that show their text as it is.
+		const [id, front, back] = [card.id, withoutCodeSpans(card.front), withoutCodeSpans(card.back)];
 		const known = held.get(id);
 		held.set(id, known ? { ...known, front, back, updatedAt: now } : { id, front, back, tags: ["codebase"], srs: initialSrsState(now), createdAt: now, updatedAt: now });
 	}

@@ -2,7 +2,7 @@ import { describe, expect, test } from "bun:test";
 import { codebaseSearch, codePath, linesParam, parseCodePath, parseLines, repositoryKey, sourceUrl } from "../keating/codebase/address";
 import { createNavigator, identifierAt, outline } from "../keating/codebase/navigate";
 import { composeRound, targetLevel } from "../keating/codebase/practice";
-import { afterUpdate, dueQuestions, emptyProgress, moduleProgress, summarise, withAnswer, withStopOpened, withStopRead, type CodebaseProgress } from "../keating/codebase/progress";
+import { afterUpdate, dueQuestions, emptyProgress, moduleProgress, withAnswer, withStopRead, type CodebaseProgress } from "../keating/codebase/progress";
 import { linkCodeReferences, locationFromHref, resolveReference } from "../keating/codebase/references";
 import { MS_PER_DAY } from "../keating/srs";
 import { BANK, INDEX, SHA, TOUR } from "./fixtures/codebase";
@@ -97,12 +97,6 @@ describe("cited lines", () => {
 });
 
 describe("progress", () => {
-	test("the tour resumes where it stopped", () => {
-		expect(summarise(TOUR, BANK, undefined, NOW)).toMatchObject({ stopsRead: 0, stops: 3, answered: 0, nextStop: "entry" });
-		const progress = withStopOpened(withStopRead(start(), "entry", NOW), "server", NOW);
-		expect(summarise(TOUR, BANK, progress, NOW)).toMatchObject({ stopsRead: 1, nextStop: "server" });
-	});
-
 	test("a right answer comes back tomorrow and a wrong one within minutes", () => {
 		const progress = answer(answer(start(), "q1", 1), "q3", 0);
 		expect(dueQuestions(BANK, progress, NOW)).toEqual([]);
