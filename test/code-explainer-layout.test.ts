@@ -1,7 +1,8 @@
 import { describe, expect, test } from "bun:test";
 import fc from "fast-check";
-import type { CodeExplainerFile, CodeExplainerGraph, CodeExplainerNode } from "../packages/learner-contracts/src/code-explainer.js";
+import type { CodeExplainerFile, CodeExplainerGraph, CodeExplainerMapBox, CodeExplainerMapLevel, CodeExplainerNode } from "../packages/learner-contracts/src/code-explainer.js";
 import { EDGE_LABEL_SIZE, layoutFlow, NODE_PADDING, type FlowPlan, type FlowRect } from "../shared/code-explainer/flow-layout.js";
+import { flightBetween, planMap, type MapPicture, type MapPlan } from "../shared/code-explainer/map-layout.js";
 import { diffRows, placePane, rowsInRanges, windowRows } from "../shared/code-explainer/pane.js";
 import { balanceText, revealHidden, splitCharacters, textWidth, wrapText } from "../shared/code-explainer/text.js";
 import { buildTree, flattenRows } from "../shared/code-explainer/tree.js";
@@ -98,6 +99,93 @@ describe("a flow diagram", () => {
     expect(details(chain(recovery, recovery, recovery, recovery), AREAS[0]!)).toEqual(Array(4).fill("…/stale-build-recovery.ts"));
     // One name too long for any box is no reason to break the others.
     expect(layoutFlow(chain({ label: "read_project_file" }, { label: "x".repeat(40) }), AREAS[0]!).nodes[0]!.label).toEqual(["read_project_file"]);
+  });
+});
+
+describe("a map", () => {
+  const VIEWS = [{ width: 1722, height: 686 }, { width: 1722, height: 578 }];
+  const label = fc.constantFrom("web", "src/main/java/com/acme/serve", "stale-build-recovery.ts", "9 other files", "live-*", "ReallyLongComponentNameWithoutBreaks.stories.tsx", "設定を読みます", "_", "KEATING_WEB_PROJECT_ROOT", "x".repeat(48));
+  const purpose = fc.option(fc.constantFrom("Reads the settings.", "Holds `components`, `keating` and 11 more.", "Defines `getBrowserModelRegistryWithEverythingInIt` and 3 more.", "word ".repeat(28).trim()), { nil: undefined });
+  const box = fc.record({ label, purpose, lines: fc.option(fc.integer({ min: 0, max: 200_000 }), { nil: undefined }) });
+  const flat = fc.record({ rows: fc.array(fc.array(box, { minLength: 1, maxLength: 6 }), { minLength: 1, maxLength: 5 }), links: fc.array(fc.tuple(fc.nat(99), fc.nat(99)), { maxLength: 30 }), open: fc.nat(99) });
+  /** Levels inside each other, each in one box of the one around it, with no more boxes than the contract lets through. */
+  const maps = fc.array(flat, { minLength: 1, maxLength: 4 }).map((levels) => levels.reduceRight<CodeExplainerMapLevel | undefined>((inside, { rows, links, open }, depth) => {
+    const ids = rows.flat().slice(0, 16).map((_, index) => `${depth}.${index}`);
+    let next = 0;
+    return {
+      rows: rows.map((row) => row.flatMap(({ purpose: says, lines, ...own }): CodeExplainerMapBox[] => {
+        const index = next++;
+        return index < ids.length ? [{ id: ids[index]!, ...own, ...(says ? { purpose: says } : {}), ...(lines === undefined ? {} : { lines }), ...(inside && index === open % ids.length ? { inside } : {}) }] : [];
+      })).filter((row) => row.length),
+      links: links.map(([from, to]) => ({ from: ids[from % ids.length]!, to: ids[to % ids.length]! })).filter((link) => link.from !== link.to),
+    };
+  }, undefined)!);
+
+  const shown = ({ x, y, scale }: MapPicture, rect: FlowRect): FlowRect => ({ x: x + rect.x * scale, y: y + rect.y * scale, width: rect.width * scale, height: rect.height * scale });
+  const holds = (outer: FlowRect, inner: FlowRect, slack = 0.6) =>
+    inner.x >= outer.x - slack && inner.y >= outer.y - slack && inner.x + inner.width <= outer.x + outer.width + slack && inner.y + inner.height <= outer.y + outer.height + slack;
+
+  function problemsOfLevel(plan: MapPlan, view: { width: number; height: number }): string[] {
+    const problems: string[] = [];
+    plan.boxes.forEach((own, index) => {
+      if (!holds({ x: 0, y: 0, ...view }, shown(plan.place, own))) problems.push(`${own.id} leaves the view`);
+      for (const other of plan.boxes.slice(index + 1)) if (overlap(own, other)) problems.push(`${own.id} lies on ${other.id}`);
+      const { type } = plan;
+      const words: FlowRect = {
+        ...own.words, height: own.name.length * type.nameLine + own.purpose.length * type.purposeLine,
+        width: Math.max(...own.name.map((line) => textWidth(line, "code", type.name)), ...own.purpose.map((line) => textWidth(line, "code", type.purpose))),
+      };
+      if (!own.name.join("").trim()) problems.push(`${own.id} has no name`);
+      if (!holds(own, words)) problems.push(`the words of ${own.id} leave its box`);
+      const inside = plan.inside.find((level) => level.id === own.id);
+      if (!inside) return;
+      const picture = shown(inside.picture, { x: 0, y: 0, ...view });
+      if (!holds(own, picture)) problems.push(`the picture in ${own.id} leaves its box`);
+      if (overlap(words, picture, 0.6)) problems.push(`the picture in ${own.id} covers its words`);
+      if (picture.width * plan.place.scale < 40) problems.push(`the picture in ${own.id} is too small to see`);
+    });
+    return problems;
+  }
+
+  test("keeps every box in view, its words inside it, and the drawing of what it holds beside them", () => {
+    fc.assert(fc.property(maps, fc.constantFrom(...VIEWS), (whole, view) => {
+      const plans = planMap(whole, "keating", view);
+      for (const plan of plans.values()) expect(problemsOfLevel(plan, view)).toEqual([]);
+      expect(JSON.stringify([...planMap(structuredClone(whole), "keating", view)])).toBe(JSON.stringify([...plans]));
+    }), { numRuns: 120 });
+  }, 60_000);
+
+  test("a small drawing is the level it opens, exactly where that level is drawn", () => {
+    fc.assert(fc.property(maps, (whole) => {
+      const plans = planMap(whole, "keating", VIEWS[0]!);
+      for (const plan of plans.values()) for (const { id, picture } of plan.inside) {
+        const { outer, trail } = plans.get(id)!;
+        expect(outer!.id).toBe(plan.id);
+        expect(trail).toHaveLength(plan.trail.length + 1);
+        const full = shown(plan.place, shown(picture, { x: 0, y: 0, ...VIEWS[0]! }));
+        const drawn = shown(outer!.picture, { x: 0, y: 0, ...VIEWS[0]! });
+        for (const key of ["x", "y", "width", "height"] as const) expect(drawn[key]).toBeCloseTo(full[key], 6);
+      }
+    }), { numRuns: 60 });
+  }, 30_000);
+
+  test("a flight leaves what it has to, takes the shortest way in, and is over in the time it has", () => {
+    const leaf = (id: string): CodeExplainerMapLevel => ({ rows: [[{ id: `${id}.1`, label: "a" }, { id: `${id}.2`, label: "b" }]] });
+    const whole: CodeExplainerMapLevel = { rows: [[{ id: "web", label: "web", inside: { rows: [[{ id: "src", label: "src", inside: leaf("src") }, { id: "test", label: "test", inside: leaf("test") }]] } }, { id: "cli", label: "cli", inside: leaf("cli") }]] };
+    const plans = planMap(whole, "keating", VIEWS[0]!);
+    const way = (from: string, to: string, room = 9) => flightBetween(plans, from, to, room);
+    const names = (hops: ReturnType<typeof way>) => hops.map((hop) => `${hop.inward ? "into" : "out of"} ${hop.inner}`);
+    expect(names(way("", "src"))).toEqual(["into web", "into src"]);
+    expect(names(way("src", "test"))).toEqual(["out of src", "into test"]);
+    expect(names(way("test", "cli"))).toEqual(["out of test", "out of web", "into cli"]);
+    expect(names(way("src", ""))).toEqual(["out of src", "out of web"]);
+    expect(way("src", "src")).toEqual([]);
+    for (const room of [9, 1.1]) {
+      const hops = way("", "src", room);
+      // One stretch starts where the last one ended.
+      hops.slice(1).forEach((hop, index) => expect(hop.at).toBeCloseTo(hops[index]!.at + hops[index]!.duration, 9));
+      expect(hops.at(-1)!.at + hops.at(-1)!.duration).toBeLessThanOrEqual(room + 1e-9);
+    }
   });
 });
 
