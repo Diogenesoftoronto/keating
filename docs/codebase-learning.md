@@ -2,8 +2,9 @@
 
 Keating turns a repository into something to study: a map, a course, questions, short films, a review of any change, and the story of the people who made it. All of that is worked out from the repository itself. A model takes part only when you ask for it.
 
-The first half of this guide says what you can do. The second half is for whoever changes how it works. Four neighbors go further into one thing each:
+The first half of this guide says what you can do. The second half is for whoever changes how it works. Five neighbors go further into one thing each:
 
+- [The index of a codebase](codebase-index.md): every field of it, what is made from it, and how to add a language.
 - [Codebases on GitHub, Tangled and Radicle](codebase-forges.md): what each forge can do, and how to add another.
 - [Why the code is this way](codebase-history.md): where the reasons behind a file, some lines or a change come from.
 - [Code explainers](code-explainers.md): films about code, in the app and as a video file.
@@ -56,7 +57,9 @@ keating codebase why src/cli/main.ts                 # why a file is there, in p
 | `--limit=<n>` | search | How many places to show |
 | `--all` | why | Every change to the place, not only the latest |
 
-`index`, `tour`, `quiz`, `course` and `diff` save what they made in `.keating/outputs/codebases/`, in a folder for each repository. `why` reads a repository on this computer only. None of the commands starts a model. What they read from a forge is kept for an hour, and `GITHUB_TOKEN` raises the number of questions that GitHub answers.
+`index`, `tour`, `quiz`, `course` and `diff` save what they made in `.keating/outputs/codebases/`, in a folder for each repository: `index.json`, `tour.md`, `quiz.md`, `course.md` and `changes.md`, and the quiz and the course also as data. None of the commands starts a model.
+
+A folder is read as git sees it: tracked files and new ones, without those that git ignores. `why` works only for a project on this computer. What was read from a forge is kept in `.keating/cache/codebases/` for an hour, but `index` and `diff` always look for something newer. `GITHUB_TOKEN` raises the number of questions that GitHub answers. It is sent to GitHub only.
 
 The page that `quiz` or `course` saves does not mark your answers and does not ask again. The web app does both. To talk about the code in the terminal, open `keating tui` in the project and send a file along with your question, as [the tutorial](TUTORIAL.md#learn-from-a-repository) shows.
 
@@ -76,22 +79,22 @@ history ──────────> HistoryReader ──> story ──> reas
 
 ### What an index holds
 
-One index describes one repository at one commit. It is JSON, and [`types.ts`](../shared/codebase/types.ts) says what every field means.
+One index describes one repository at one commit. It is JSON, and it holds no code: names, the heads of declarations, and the first sentence of a comment.
 
-- **Of a file:** its category and language, how many lines are code and how many comment, how many branches it has, a hash of its text, its rank and its layer, and the first sentence of its opening comment. The rank says how much of the repository leans on it. The layer is 0 when it leans on nothing.
-- **Of a function, a class or a type:** its lines, its signature, the first sentence of its comment, and how many other files use it.
+- **Of a file:** its category and language, how many lines are code and how many comment, how many branches it has, a hash of its text, its rank and its layer. The rank says how much of the repository leans on it. The layer is 0 when it leans on nothing.
+- **Of a function, a class or a type:** its lines, its signature, and how many other files use it.
 - **Between files:** every import with its line, the packages from outside, the imports that lead nowhere, and which files a test covers.
-- **Of the whole:** its modules, where it starts and what shows that, the main paths from there through the files that matter most, its import cycles, its license, the packages it uses, and what was left out, with the reason.
+- **Of the whole:** its modules, where it starts and what shows that, the main paths from there, its import cycles, its license, and what was left out, with the reason.
 
 A module's purpose is one line, and `purposeSource` says where it is from: the manifest, a README, a doc comment, or worked out from what the module defines.
 
-Keating finds functions, types and imports in TypeScript, JavaScript, Vue, Svelte, Astro, Python, Go, Rust, C, C++, Java, Kotlin, C#, PHP, Swift, Ruby and shell. From Markdown and reStructuredText it takes the headings. A file in another language can be opened and read, but Keating finds nothing in it to ask about. Raise `CODEBASE_ANALYSER_VERSION` when a change to [`analyse/`](../shared/codebase/analyse) can alter an index for the same input.
+Keating finds functions, types and imports in TypeScript, JavaScript, Vue, Svelte, Astro, Python, Go, Rust, C, C++, Java, Kotlin, C#, PHP, Swift, Ruby and shell. From Markdown and reStructuredText it takes the headings. A file in another language can be opened and read, but Keating finds nothing in it to ask about. [The index of a codebase](codebase-index.md) has every field, the calls that are followed in each language, and [how to add one](codebase-index.md#add-a-language).
 
 ### What is made from it
 
 | | How | Where |
 | --- | --- | --- |
-| Tour | 8 to 20 stops, by the size of the repository. Each is a range of real lines, and every step from one to the next is a connection that the code makes. | [`tour.ts`](../shared/codebase/tour.ts) |
+| Tour | At most 10 to 20 stops, by the size of the repository. Each is a range of real lines, and every step from one to the next is a connection that the code makes. | [`tour.ts`](../shared/codebase/tour.ts) |
 | Questions | 40 to 160, by the size of the repository, and fewer where there is little code. A wrong choice is offered only when the code rules it out. For a bug hunt, one thing in a real piece of code is changed. | [`questions.ts`](../shared/codebase/questions.ts), [`mutations.ts`](../shared/codebase/mutations.ts) |
 | Course | Units for finding your way, one path from start to end, up to four main parts, the tests, and making a change. Tour stops become the reading, questions the checks. | [`course.ts`](../shared/codebase/course.ts) |
 | Map | Levels of at most twelve boxes. An arrow is drawn only when lines of code prove it. | [`atlas.ts`](../shared/codebase/atlas.ts), [`atlas-layout.ts`](../shared/codebase/atlas-layout.ts) |
@@ -123,11 +126,11 @@ bun scripts/build-codebase-gallery.ts koan ky     # only these two
 
 It writes `index.json`, `tour.json`, `questions.json`, `course.json` and `story.json` for each repository, and the list `web/public/codebases/index.json`. No model writes any of it.
 
-What it read stays in `.keating/cache/gallery`. After a change to Keating you can therefore make every file again without asking a forge, and a run that met a forge's limit goes on where it stopped. It works through one repository after another, because many of the servers belong to volunteers.
+What it read stays in `.keating/cache/gallery`. So you can make every file again without asking a forge, and a run that met a forge's limit goes on where it stopped. Do that after every change to what an index, a tour, a question or a course says, and read the difference before you commit it: it shows what the change does to nine real projects. The script works through one repository after another, because many of the servers belong to volunteers.
 
 A repository is not published when its own license file says something else than the list, when a document or a citation is not valid, or when its five files are more than 1 MB together after packing. The script then says why and ends with exit code 1. The others are published all the same.
 
-To add a repository, read its license file, add a pick, run the script with its name, and open it in the app before you commit.
+To add a repository, read its license file, add a row to `GALLERY_PICKS`, and run the script with its name. `reason` is one sentence on why it is worth reading. `teaches` is two to four ideas that a learner would look for, and each has to be true of the code at that commit. Open it in the app before you commit.
 
 ## Limits
 
