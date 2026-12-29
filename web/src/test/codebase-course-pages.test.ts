@@ -74,9 +74,7 @@ describe("words for a course", () => {
 	});
 
 	test("count half credit as what it is", () => {
-		const [set] = course.units[0]!.checkpoint;
-		const [one, two] = set!.activities;
-		expect(scoreWords({ [one!.id]: 1, [two!.id]: 0.5 }, set)).toBe(`1 of ${set!.activities.length} right, 1 partly`);
+		expect(scoreWords({ a: 1, b: 0.5, c: 0 })).toBe("1 of 3 right, 1 partly");
 		expect(scoreWords({ a: 1, b: 1 })).toBe("2 of 2 right");
 	});
 

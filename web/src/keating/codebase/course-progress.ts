@@ -1,4 +1,4 @@
-import { overlaps, passMark, restsOn, shows, type CheckpointSet, type CodebaseCourse, type CourseLesson, type CourseUnit } from "../../../../shared/codebase/index.js";
+import { overlaps, passMark, restsOn, shows, type CheckedActivity, type CheckpointSet, type CodebaseCourse, type CourseLesson, type CourseUnit } from "../../../../shared/codebase/index.js";
 import { evidenceKindFor, recallOpensAt, type EvidenceKind, type Help } from "../../../../shared/evidence";
 
 /**
@@ -69,9 +69,10 @@ export function withPlace(record: CourseRecord, lesson: string, step: string): C
 // ---- Checkpoints ----
 
 const sittingsOf = (record: CourseRecord, unit: CourseUnit): Sitting[] => record.sittings[unit.id] ?? [];
+const isAnswered = (credits: Sitting["credits"], one: CheckedActivity): boolean => Object.hasOwn(credits, one.id);
 /** The checkpoint that was begun and not ended. One whose questions are gone, because the repository moved on, cannot be gone on with. */
 export const openSitting = (record: CourseRecord, unit: CourseUnit): Sitting | undefined =>
-	sittingsOf(record, unit).find((sitting) => sitting.endedAt === undefined && unit.checkpoint.some((set) => set.id === sitting.set));
+	sittingsOf(record, unit).find((sitting) => sitting.endedAt === undefined && unit.checkpoint.some((set) => set.id === sitting.set && set.activities.some((one) => !isAnswered(sitting.credits, one))));
 
 /** What a finished sitting came to. */
 export function resultOf(sitting: Sitting): { credit: number; asked: number; needed: number; passed: boolean } {
@@ -93,13 +94,14 @@ export function withSittingBegun(record: CourseRecord, unit: CourseUnit, set: Ch
 	return { ...record, sittings: { ...record.sittings, [unit.id]: [...sittingsOf(record, unit).filter((sitting) => sitting.endedAt !== undefined), { set: set.id, purpose, at: now, credits: {} }] } };
 }
 
-/** Records one answer. The last one of the set ends the sitting. */
+/** Records one answer. The last one of the set ends the sitting. Of the answers before it, those to questions that an update took out of the set no longer count. */
 export function withSittingAnswer(record: CourseRecord, unit: CourseUnit, id: string, credit: number, now: number): CourseRecord {
 	return changeSitting(record, unit, (sitting) => {
 		const set = unit.checkpoint.find((one) => one.id === sitting.set);
 		if (Object.hasOwn(sitting.credits, id)) return sitting;
-		const credits = { ...sitting.credits, [id]: credit };
-		return { ...sitting, credits, ...(set?.activities.every((one) => Object.hasOwn(credits, one.id)) ?? true ? { endedAt: now } : {}) };
+		const given = { ...sitting.credits, [id]: credit };
+		const answered = set?.activities.filter((one) => isAnswered(given, one)) ?? [];
+		return { ...sitting, credits: set ? Object.fromEntries(answered.map((one) => [one.id, given[one.id]!])) : given, ...(answered.length === (set?.activities.length ?? 0) ? { endedAt: now } : {}) };
 	});
 }
 
@@ -110,14 +112,14 @@ export const withSittingHelped = (record: CourseRecord, unit: CourseUnit): Cours
 export function withSittingEnded(record: CourseRecord, unit: CourseUnit, now: number): CourseRecord {
 	return changeSitting(record, unit, (sitting) => {
 		const set = unit.checkpoint.find((one) => one.id === sitting.set);
-		return { ...sitting, endedAt: now, credits: { ...Object.fromEntries((set?.activities ?? []).map((one) => [one.id, 0])), ...sitting.credits } };
+		return { ...sitting, endedAt: now, credits: set ? Object.fromEntries(set.activities.map((one) => [one.id, sitting.credits[one.id] ?? 0])) : sitting.credits };
 	});
 }
 
 /** Where an open checkpoint stands: its questions, and the place of the one that waits for an answer. */
 export function askedNow({ unit, open }: Pick<UnitStanding, "unit" | "open">): { set: CheckpointSet; position: number } | undefined {
 	const set = open && unit.checkpoint.find((one) => one.id === open.set);
-	const position = set ? set.activities.findIndex((one) => !Object.hasOwn(open!.credits, one.id)) : -1;
+	const position = set ? set.activities.findIndex((one) => !isAnswered(open!.credits, one)) : -1;
 	return set && position >= 0 ? { set, position } : undefined;
 }
 
@@ -255,15 +257,17 @@ export function withFinish(record: CourseRecord, course: CodebaseCourse, now: nu
 
 /**
  * Questions no lesson and no practice round may ask yet, because a checkpoint
- * will: those of every set not asked so far, until the unit has been recalled.
+ * will: those of every set not asked so far, until the unit has been recalled,
+ * and those of the set that is resting before it is asked once more.
  */
 export function reservedQuestions(course: CodebaseCourse | undefined, record: CourseRecord | undefined): Set<string> {
 	const reserved = new Set<string>();
 	for (const unit of course?.units ?? []) {
-		const { recalledAt, shownAt } = unitStanding(record, unit);
+		const { recalledAt, shownAt, next } = unitStanding(record, unit);
 		if (recalledAt !== undefined || (shownAt !== undefined && !isRecalled(unit))) continue;
 		const asked = askedIn(record ?? emptyCourse(0), unit);
 		for (const one of unit.checkpoint.flatMap((set) => set.activities)) if (!asked.has(one.id)) reserved.add(one.id);
+		if (next.from > 0) for (const one of next.set.activities) reserved.add(one.id);
 	}
 	return reserved;
 }
@@ -271,7 +275,7 @@ export function reservedQuestions(course: CodebaseCourse | undefined, record: Co
 /** Lessons of a unit to go back to after a sitting: those that opened the code of what was missed come first, then those about the same files. */
 export function lessonsToRevisit(unit: CourseUnit, sitting: Sitting, most = 2): CourseLesson[] {
 	const set = unit.checkpoint.find((one) => one.id === sitting.set);
-	const missed = (set?.activities ?? []).filter((one) => (sitting.credits[one.id] ?? 0) < 1).map(restsOn);
+	const missed = (set?.activities ?? []).filter((one) => (sitting.credits[one.id] ?? 1) < 1).map(restsOn);
 	const worth = unit.lessons.map((lesson) => {
 		const seen = lesson.activities.flatMap(shows);
 		return { lesson, worth: missed.reduce((sum, lines) => sum + (lines.some((one) => seen.some((other) => overlaps(one, other))) ? 3 : lines.some((one) => seen.some((other) => one.path === other.path)) ? 1 : 0), 0) };
