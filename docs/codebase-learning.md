@@ -173,7 +173,7 @@ These are measured on a desktop computer. The time is for the work alone, withou
 | ky | 113 | 125 KB | 0.3 s |
 | hono | 544 | 546 KB | 1.2 s |
 | Alamofire | 501 | 808 KB | 2.7 s |
-| Keating | 1,497 of about 8,600 | 1,496 KB | 2.8 s |
+| Keating | 1,497 of about 9,000 | 1,496 KB | 2.8 s |
 
 A page in a browser took about nine seconds for the last one. That is why the web app does this in a worker.
 
