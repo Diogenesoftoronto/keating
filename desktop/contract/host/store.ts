@@ -19,6 +19,9 @@ const joinInBackground: SwarmFactory = async (topic, replicate) => {
 	};
 };
 
+/** Keeps the store on this computer: nothing is announced and no other device is looked for. */
+const stayAlone: SwarmFactory = () => ({ peerCount: 0, ready: async () => {}, destroy: async () => {}, onPeerChange: () => () => {} });
+
 /** The store itself. What a page may ask of it is the shell's decision, made before it calls. */
 export class StoreService implements HostService {
 	private opening: Promise<{ store: P2PStore; backend: StorageBackendLike }> | undefined;
@@ -50,15 +53,16 @@ export class StoreService implements HostService {
 
 	private async open(params: Record<string, unknown>): Promise<unknown> {
 		if (this.opening) throw new Error("The store is already open.");
-		const { directory, secret, label } = params;
+		const { directory, secret, label, network = true } = params;
 		if (typeof directory !== "string" || !directory) throw new Error("The store needs a directory.");
 		if (typeof secret !== "string" || !/^[0-9a-f]{64}$/.test(secret)) throw new Error("The store needs a secret of 32 bytes.");
+		if (typeof network !== "boolean") throw new Error("Whether the store may use the network must be true or false.");
 		this.opening = (async () => {
 			const store = await P2PStore.open({
 				storageDir: directory,
 				userSecret: new Uint8Array(Buffer.from(secret, "hex")),
 				label: typeof label === "string" ? label : undefined,
-				joinSwarm: joinInBackground,
+				joinSwarm: network ? joinInBackground : stayAlone,
 			});
 			store.onStats(() => { this.announceStats(store); });
 			return { store, backend: createP2PStorageBackend(store) };

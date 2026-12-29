@@ -16,12 +16,10 @@ import { stageProductionDependencies } from "./stage-production-dependencies.mjs
 const desktopRoot = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 const p2pSource = resolve(desktopRoot, "../packages/p2p-core");
 
-export async function stageHost({ destination = join(desktopRoot, "dist/host"), platform = process.platform, arch = process.arch } = {}) {
+/** The host's own code. The native packages stay outside: they find their binaries relative to where they are installed. */
+export async function bundleHost(destination) {
   await rm(destination, { recursive: true, force: true });
   await mkdir(destination, { recursive: true });
-
-  // The native packages stay outside the bundle: they find their own binaries
-  // relative to where they are installed.
   const result = await Bun.build({
     entrypoints: [resolve(desktopRoot, "contract/host/host.ts")],
     outdir: destination, target: "node", format: "esm", splitting: true,
@@ -30,7 +28,10 @@ export async function stageHost({ destination = join(desktopRoot, "dist/host"), 
   });
   if (!result.success) throw new AggregateError(result.logs, "The desktop host could not be bundled.");
   await buildNeedleRuntime(join(destination, "needle-node-runtime.js"));
+}
 
+export async function stageHost({ destination = join(desktopRoot, "dist/host"), platform = process.platform, arch = process.arch } = {}) {
+  await bundleHost(destination);
   const { version, license } = JSON.parse(await readFile(join(desktopRoot, "package.json"), "utf8"));
   await writeFile(join(destination, "package.json"), `${JSON.stringify({ name: "@keating/desktop-host", version, license, private: true, type: "module", main: "host.js" }, null, 2)}\n`);
 
