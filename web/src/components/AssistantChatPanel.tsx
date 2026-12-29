@@ -9,6 +9,7 @@ import { KeatingBot } from "./KeatingBot";
 import { Chip, Prose } from "../design-system/kit";
 import { KeatingGlyph, playGlyph } from "../design-system/glyphs";
 import { ChatStorageLine } from "./chat/storage-line";
+import { ChatSaveTrouble } from "./chat/ChatSaveTrouble";
 import { QuestionFeedbackCues, QuestionFeedbackScope, QuestionFeedbackTip } from "./chat/QuestionFeedback";
 import { clearPendingChatTurn } from "../notorganic-provider/pending-chat-turn";
 import { learnerTurnFailedBeforeSubmission, prepareMessagesForRetry } from "../hooks/session-recovery";
@@ -4163,6 +4164,7 @@ function ThreadComposer({
       </ComposerPrimitive.Root>
       </QuestionFeedbackScope>
       <ChatStorageLine.Consumer>{line => line}</ChatStorageLine.Consumer>
+      <ChatSaveTrouble />
       <div
         className={cx(
           "composer-hint",
