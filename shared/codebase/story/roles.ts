@@ -26,7 +26,7 @@ export interface Roles {
 
 const MOST_ACTIVE = 12;
 
-export function readRoles({ changes, history, index, people, to }: Material): Roles {
+export function readRoles({ activity, changes, history, index, people, root, seam, to }: Material): Roles {
   const work = new Map<Someone, Work>();
   const of = (one: Someone): Work => { const known = work.get(one) ?? { changes: 0, documents: 0, took: 0, reported: 0, areas: new Map<number, number>(), years: new Map<number, number>() }; work.set(one, known); return known; };
   const yearly = new Map<number, number>();
@@ -47,9 +47,29 @@ export function readRoles({ changes, history, index, people, to }: Material): Ro
     for (const reviewer of change.reviewers) of(reviewer).took += 1;
   }
   for (const { kind, author } of history.discussions) { const one = kind === "issue" && author ? people.find(null, author) : null; if (one) of(one).reported += 1; }
+  /* Where only the source counted, its count says who carried a year and who is at work now. */
+  if (activity.length) {
+    yearly.clear();
+    for (const { years } of work.values()) years.clear();
+    if (seam > to - 180 * DAY) lately.clear();
+    for (const { handle, weeks } of activity) {
+      const one = people.find(null, handle);
+      if (!one) continue;
+      const own = of(one);
+      own.changes = Math.max(own.changes, 1);
+      for (const [start, count] of weeks) {
+        const time = Date.parse(start);
+        if (Number.isNaN(time)) continue;
+        const year = new Date(time).getUTCFullYear();
+        yearly.set(year, (yearly.get(year) ?? 0) + count);
+        own.years.set(year, (own.years.get(year) ?? 0) + count);
+        if (seam > to - 180 * DAY && time > to - 180 * DAY && one.kind === "person") lately.set(one, (lately.get(one) ?? 0) + count);
+      }
+    }
+  }
   const releasers = new Map<Someone, number>();
   for (const { author } of history.releases) { const one = author ? people.find(author, author) ?? people.find(author) : null; if (one) releasers.set(one, (releasers.get(one) ?? 0) + 1); }
-  const first = history.complete ? changes.find(({ commit }) => commit.parents === 0) : undefined;
+  const starters = root ? [people.find(root.author, root.handle), ...root.coAuthors.map((name) => people.find(name))] : [];
   /** Who looks after it, when that is on record and does not have to be judged from what people did. */
   const keepers = history.keepers && new Set(history.keepers.flatMap((account) => people.find(null, account) ?? []).filter(({ kind }) => kind === "person"));
   const most = [...lately].sort((a, b) => b[1] - a[1] || a[0].first - b[0].first || compareText(a[0].id, b[0].id)).slice(0, MOST_ACTIVE).map(([one]) => one);
@@ -63,7 +83,7 @@ export function readRoles({ changes, history, index, people, to }: Material): Ro
         // Where nobody is named, whoever makes most of a year's changes, puts out its versions or takes in the work of others looks after it.
         const carried = [...own.years].some(([year, count]) => count >= 8 && count >= yearly.get(year)! * 0.3);
         const isKeeper = keepers ? keepers.has(one) : carried || own.took >= 10 || (releasers.get(one) ?? 0) >= 2;
-        if (first?.makers.includes(one)) roles.push("started");
+        if (starters.includes(one)) roles.push("started");
         if (isKeeper) roles.push("maintains");
         if (own.took >= 3) roles.push("reviews");
         const writes = own.changes - own.documents;

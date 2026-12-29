@@ -5,7 +5,7 @@ import { compareText } from "../hash.js";
 import { splitLines } from "../lex.js";
 import type { CodebaseIndex, FileTexts } from "../types.js";
 import { numbersIn } from "./messages.js";
-import { plainLine } from "./text.js";
+import { plainLine, withoutReferences } from "./text.js";
 
 export interface ChangelogItem {
   /** Exactly as written, without the mark in front. */
@@ -63,7 +63,7 @@ const CHANGELOG = /^(?:changelog|changes|history|news|release[-_ ]?notes?|releas
 export function readChangelogs(files: FileTexts): ChangelogEntry[] {
   const paths = [...files.keys()].filter((path) => CHANGELOG.test(baseName(path)) && !/(?:^|\/)(?:node_modules|vendor|fixtures?|tests?|examples?)\//i.test(path))
     .sort((a, b) => a.split("/").length - b.split("/").length || compareText(a, b)).slice(0, 20);
-  return paths.flatMap((path) => readChangelog(path, files.get(path)!));
+  return paths.flatMap((path) => readChangelog(path, withoutReferences(files.get(path)!)));
 }
 
 function readChangelog(path: string, text: string): ChangelogEntry[] {
@@ -148,7 +148,7 @@ export function readDecisions(files: FileTexts): DecisionRecord[] {
     if (!/\.(?:md|markdown|rst|adoc|txt)$/i.test(path) || /(?:^|\/)(?:readme|index|template)\b/i.test(path) || /template/i.test(baseName(path))) continue;
     const isNamed = RECORD_PATH.test(path);
     if (!isNamed && !/(?:^|\/)\d{2,5}[-_][^/]+$/.test(path)) continue;
-    const text = files.get(path)!;
+    const text = withoutReferences(files.get(path)!);
     const lines = splitLines(text);
     const headings = headingsOf(path, text);
     const [first] = headings;
