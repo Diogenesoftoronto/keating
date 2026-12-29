@@ -235,12 +235,15 @@ function ShelfPicture({ shelf, look, owned }: { shelf: Shelf | "all"; look: Curr
 function PieceCard({ piece, bare, state, worn, look, actions }: {
   piece?: CollectionPiece; bare?: string; state: HabitsSnapshot; worn: CurrentBotLook; look: CurrentBotLook; actions: ReactNode;
 }) {
+  const card = useRef<HTMLElement>(null);
+  // On a narrow screen the card scrolls. Every piece starts at its own name.
+  useEffect(() => { if (card.current) card.current.scrollTop = 0; }, [piece]);
   if (!piece) return <section className="workshop-card" aria-label="About this piece">
     <h3>{bare ?? "The whole collection"}</h3>
     <p>{bare ? "He has nothing on from this shelf. Choose a piece to try it." : `Choose any piece to see it on ${worn.name}. One you haven’t earned can be tried on, and tells you how to keep it.`}</p>
   </section>;
   const owned = ownsPiece(state, piece);
-  return <section className="workshop-card" aria-label="About this piece" data-rarity={piece.rarity}>
+  return <section ref={card} className="workshop-card" aria-label="About this piece" data-rarity={piece.rarity}>
     <header><PiecePicture piece={piece} look={look} /><div>
       <h3>{piece.name}</h3>
       <p className="workshop-rarity">{RARITY_NAMES[piece.rarity]} · No. {String(COLLECTION.indexOf(piece) + 1).padStart(2, "0")}</p>
