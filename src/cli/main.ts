@@ -973,6 +973,12 @@ async function runSelectedCommand(rawArgs: string[]): Promise<void> {
       console.log(relative(cwd, artifact.manifestPath));
       return;
     }
+    case "explain": {
+      if (!args.length) throw commandUsage("explain", "keating explain film.json");
+      const { explainCommand } = await import("../core/code-explainer-command.js");
+      await explainCommand(cwd, args);
+      return;
+    }
     case "verify": {
       const topic = args.join(" ").trim();
       if (!topic) throw commandUsage("verify", "keating verify derivative");

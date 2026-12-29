@@ -29,6 +29,8 @@ const PANE_COLUMNS = 100;
 const rowText = (row: SourceRow): string => row.tokens.map((token) => token.text).join("");
 const IMPORT = /^\s*(?:import|from|use|using|require|#include|export\s+(?:\*|\{[^}]*\})\s+from)\b/;
 const LOOKS_LIKE_CODE = /[a-z\d][A-Z]|_/;
+/** An attribute, a style or a key, such as `data-open-work`. Plain words can have hyphens too, so it only counts where the code has it. */
+const HYPHENATED = /^[\p{L}_][\p{L}\p{N}_]*(?:-[\p{L}\p{N}_]+)+$/u;
 
 /** The first row that uses a name in code rather than in a comment, a string or an import. */
 function rowNaming(rows: readonly SourceRow[], name: string): SourceRow | undefined {
@@ -49,7 +51,8 @@ function mentionsIn({ narration, step, place, links }: Told, rows: readonly Sour
   for (const word of codeExplainerWords(narration)) {
     const cue = barePart(word.text);
     const name = nameIn(word.text);
-    if (!IDENTIFIER.test(name) || cue.length > CODE_EXPLAINER_LIMITS.cue || place.endsWith(name) || !(known.has(name) || LOOKS_LIKE_CODE.test(name))) continue;
+    const isName = HYPHENATED.test(name) || (IDENTIFIER.test(name) && (known.has(name) || LOOKS_LIKE_CODE.test(name)));
+    if (!isName || cue.length > CODE_EXPLAINER_LIMITS.cue || place.endsWith(name)) continue;
     const link = links.find((candidate) => candidate.name && lastPart(candidate.name) === lastPart(name));
     const line = link?.line ?? rowNaming(rows, name)?.line;
     if (line !== undefined && !mentions.some((mention) => mention.line === line)) mentions.push({ cue, name, line, ...(link ? { link } : {}) });
