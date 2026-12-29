@@ -9,10 +9,10 @@
  * repository on GitHub, Tangled or Radicle and `createMemorySource` for text at
  * hand, `buildCodebaseIndex`, `analyseFile` for one file's full outline,
  * citations and quotes (`citeLines`, `checkCitation`, `verifyQuote`),
- * `buildTour`, `buildQuestions`, `diffIndexes` and `buildChangeWalkthrough` for
- * two commits, the gallery catalogue, the shape of a repository's story
- * (`story-types.ts`: its people, reasons and direction), the story itself
- * (`buildStory`, from the `RepositoryHistory` a reader brings back;
+ * `buildTour`, `buildQuestions`, `searchCodebase`, `diffIndexes` and
+ * `buildChangeWalkthrough` for two commits, the gallery catalogue, the shape of
+ * a repository's story (`story-types.ts`: its people, reasons and direction),
+ * the story itself (`buildStory`, from the `RepositoryHistory` a reader brings back;
  * `createGitLogParser` reads git's own log, and `reasonsBehind` says why a single
  * change was made), the sessions recorded behind its commits (`readCheckpoint`,
  * `readSessions`), why one place is the way it is (`createWhyReader` reads the
@@ -22,10 +22,9 @@
  * one is drawn (`layoutPlate`), and the course: units, lessons, activities and
  * checkpoints (`buildCourse`).
  *
- * Landing on this branch, with these signatures:
+ * Landing on this branch, with this signature:
  *
  *   buildChangeQuestions(older: ChangeSide | undefined, newer: ChangeSide, walkthrough: ChangeWalkthrough, options?: { seed?; count? }): QuestionBank
- *   searchCodebase(index: CodebaseIndex, query: string, options?: { files?: FileTexts; limit?: number }): SearchResult[]
  */
 export * from "./types.js";
 export * from "./story-types.js";
@@ -72,6 +71,7 @@ export {
   type RepoFileEntry, type RepoSource, type RepoSourceErrorDetail,
 } from "./source.js";
 export { buildQuestions, type BuildQuestionsOptions } from "./questions.js";
+export { searchCodebase, type SearchOptions } from "./search.js";
 export { buildTour, type BuildTourOptions } from "./tour.js";
 export { validateChangeWalkthrough, validateCodebaseIndex, validateCodebaseTour, validateQuestionBank } from "./validate.js";
 export { authorsWords, isSilent, isTold, saysMore, tellOnce, whatWasSaid, whyChange, whyReview, type Evidence, type Said, type SaidOptions, type WhyChange } from "./why/changes.js";
