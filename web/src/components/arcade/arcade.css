@@ -26,6 +26,8 @@
   inset: 0;
   z-index: 40;
   container: arcade / size;
+  /* Reading code here means reading every sign of it, so no two are drawn as one. */
+  --code-features: "liga" 0;
   color: var(--ink);
   font-family: var(--font-ui);
 }
@@ -83,7 +85,7 @@
 .arcade .katex { font-size: 1.05em; }
 .arc-cut { text-decoration: line-through 2.5px var(--arc-red); color: var(--arc-red); }
 .arc-add { font-family: var(--font-margin); font-weight: 600; font-size: 1.04em; text-decoration: none; color: var(--arc-green); }
-.arc-add.arc-code { font-family: var(--font-code); }
+.arc-add.arc-code { font-family: var(--font-code); font-size: 1em; }
 
 /* ── the list of games ── */
 .arc-hub, .arc-results { width: 100%; max-width: 900px; margin-inline: auto; padding: 22px 28px 40px; }
