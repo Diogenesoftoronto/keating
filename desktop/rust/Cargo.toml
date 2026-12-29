@@ -1,6 +1,6 @@
 [workspace]
 resolver = "3"
-members = ["crates/core"]
+members = ["crates/core", "crates/kit"]
 
 [workspace.package]
 version = "0.0.0" # The app's version is the one in desktop/package.json.
@@ -8,6 +8,10 @@ edition = "2024"
 rust-version = "1.92"
 license = "MPL-2.0"
 publish = false
+
+[workspace.dependencies]
+# GPUI Kit pins the GPUI release it belongs to and hands on all of its names.
+gpui = { package = "gpui-kit", version = "1.2", default-features = false, features = ["assets", "component", "gpui-pre", "syntect", "x11"] }
 
 [workspace.lints.rust]
 unsafe_op_in_unsafe_fn = "deny"

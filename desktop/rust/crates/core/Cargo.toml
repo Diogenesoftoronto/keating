@@ -16,7 +16,6 @@ aes-gcm = { version = "0.11", default-features = false, features = ["aes", "allo
 base64 = "0.23"
 cbc = { version = "0.2", features = ["alloc", "block-padding"] }
 dunce = "1"
-flate2 = "1"
 futures-util = { version = "0.3", default-features = false, features = ["std"] }
 getrandom = "0.4"
 httparse = "1"
@@ -27,17 +26,18 @@ serde_json = { version = "1", features = ["float_roundtrip", "preserve_order", "
 sha1 = "0.11"
 sha2 = "0.11"
 subtle = "2"
-tar = { version = "0.4", default-features = false }
+tempfile = "3"
 tokio = { version = "1", features = ["fs", "io-util", "macros", "net", "process", "rt-multi-thread", "sync", "time"] }
+tokio-util = "0.7"
 unicode-normalization = "0.1"
 url = "2"
 
 [target.'cfg(unix)'.dependencies]
+libc = "0.2"
 rustix = { version = "1", features = ["fs", "process"] }
 
 [target.'cfg(target_os = "linux")'.dependencies]
-reqwest = { version = "0.13", default-features = false, features = ["rustls-no-provider"] }
-rustls = { version = "0.23", default-features = false, features = ["ring", "std", "tls12"] }
+reqwest = { version = "0.13", default-features = false, features = ["rustls"] }
 secret-service = { version = "6", default-features = false, features = ["crypto-rust", "rt-tokio"] }
 zbus = { version = "6", default-features = false, features = ["proxy", "tokio"] }
 
@@ -52,5 +52,4 @@ security-framework = "3"
 windows-sys = { version = "0.61", features = ["Win32_Foundation", "Win32_Security_Cryptography", "Win32_System_JobObjects", "Win32_System_SystemInformation", "Win32_System_Threading"] }
 
 [dev-dependencies]
-tempfile = "3"
 tokio = { version = "1", features = ["test-util"] }

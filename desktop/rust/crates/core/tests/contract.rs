@@ -7,18 +7,17 @@ mod support;
 use std::{collections::BTreeMap, path::Path};
 
 use keating_core::{
-    channel::{Key, Request, answer, event, literal},
-    credentials::{self, CredentialCall},
     environment::{self, Environment},
     failure::Result,
-    json,
-    navigation::{Destination, Origin},
-    permissions::{Media, PermissionRequest, is_allowed},
-    requests::RequestIds,
-    safe_storage, store,
+    links,
+    offline::{
+        catalogue::CATALOGUE,
+        request::{Attachment, Conversation, LabelRequest, Part, TutorRequest, answer_text, read_scores},
+    },
+    safe_storage,
     vault::{Document, Vault, check_id, check_value},
 };
-use serde_json::{Value, json, value::RawValue};
+use serde_json::{Value, json};
 use support::{cases, expand, list, matches, short, text};
 
 #[track_caller]
@@ -35,167 +34,17 @@ fn outcome(result: Result<Value>) -> Value {
     }
 }
 
-fn origin_of(address: &str) -> Origin {
-    let origin = Origin::local(address.rsplit(':').next().unwrap().parse().unwrap());
-    assert_eq!(origin.as_str(), address);
-    origin
-}
-
 #[test]
-fn addresses() {
+fn addresses_for_the_browser() {
     let file = cases("navigation");
-    let app = origin_of(text(&file["appOrigin"]));
-    let place = |destination| match destination {
-        Destination::App => "app".to_owned(),
-        Destination::Browser(address) => address,
-        Destination::Refuse => "refuse".to_owned(),
-    };
-    let problem = |kind: &str, item: &Value, found: String| {
-        (found != text(&item["to"])).then(|| format!("{kind} {}: {found}", item["url"]))
-    };
-    let navigate =
-        list(&file["navigate"]).iter().filter_map(|item| problem("navigate", item, place(app.navigate(text(&item["url"])))));
-    let windows = list(&file["newWindow"])
-        .iter()
-        .filter_map(|item| problem("new window", item, place(app.new_window(text(&item["url"])))));
-    expect_none(navigate.chain(windows));
-}
-
-#[test]
-fn camera_microphone_and_everything_else_a_page_may_ask_for() {
-    let file = cases("permissions");
-    let app = origin_of(text(&file["appOrigin"]));
-    expect_none(list(&file["cases"]).iter().filter_map(|item| {
-        let media: Vec<_> = list(&item["media"])
-            .iter()
-            .map(|kind| match text(kind) {
-                "audio" => Media::Audio,
-                "video" => Media::Video,
-                _ => Media::Unknown,
-            })
-            .collect();
-        let request = PermissionRequest {
-            own_window: item["ownWindow"] == true,
-            main_frame: item["mainFrame"] == true,
-            permission: text(&item["permission"]),
-            origin: item["origin"].as_str(),
-            media: &media,
-        };
-        (is_allowed(&request, &app) != (item["allow"] == true)).then(|| short(item))
+    let app = text(&file["appOrigin"]);
+    // This app shows no page, so the addresses of the web app's own pages mean nothing here.
+    let is_page = |item: &&Value| item["to"] == "app" || text(&item["url"]).starts_with(app);
+    let items = list(&file["navigate"]).iter().chain(list(&file["newWindow"])).filter(|item| !is_page(item));
+    expect_none(items.filter_map(|item| {
+        let found = links::for_browser(text(&item["url"])).unwrap_or_else(|| "refuse".into());
+        (found != text(&item["to"])).then(|| format!("{item}: {found}"))
     }));
-}
-
-#[test]
-fn texts_from_the_channel() {
-    let file = cases("channel");
-    let key = Key::from_hex(text(&file["key"])).unwrap();
-    expect_none(list(&file["cases"]).iter().filter_map(|item| {
-        let message = text(&item["text"]).replace("{key}", text(&file["key"]));
-        let request = key.open(&message).and_then(Request::read);
-        let request = request.map_or(Value::Null, |request| serde_json::to_value(request).unwrap());
-        (request != item["request"]).then(|| format!("{}: {request}", short(item)))
-    }));
-}
-
-#[test]
-fn answers_to_the_page() {
-    for item in list(&cases("channel")["answers"]["cases"]) {
-        let message = &item["message"];
-        let raw = |value: &Value| RawValue::from_string(value.to_string()).unwrap();
-        let sent = match message["event"].as_str() {
-            Some(name) => event(name, &message["payload"]),
-            None if message["ok"] == true => answer(text(&message["id"]), Ok(Some(&raw(&message["result"])))),
-            None => answer(text(&message["id"]), Err(text(&message["error"]["message"]))),
-        };
-        assert_eq!(serde_json::from_str::<Value>(&sent).unwrap(), *message);
-        let literal = literal(&sent);
-        assert!(!literal.contains(['\u{2028}', '\u{2029}', '\n']), "{literal}");
-        assert_eq!(serde_json::from_str::<String>(&literal).unwrap(), sent);
-    }
-    assert_eq!(answer("1", Ok(None)), r#"{"id":"1","ok":true}"#);
-}
-
-#[test]
-fn size_and_shape_of_a_request() {
-    expect_none(list(&cases("payloads")["cases"]).iter().filter_map(|item| {
-        let refusal = json::check_bounds(&expand(&item["value"]).to_string()).err().map(|error| error.to_string());
-        (refusal.as_deref() != item["error"].as_str()).then(|| format!("{}: {refusal:?}", item["name"]))
-    }));
-}
-
-#[test]
-fn request_ids_that_were_used_before() {
-    let file = cases("request-ids");
-    for item in list(&file["cases"]) {
-        let mut ids = RequestIds::new(item["limit"].as_u64().unwrap() as usize);
-        let fresh: Vec<_> = list(&item["ids"]).iter().map(|id| ids.claim(text(id))).collect();
-        assert_eq!(json!(fresh), item["fresh"]);
-    }
-    let mut ids = RequestIds::default();
-    for index in 0..file["limit"].as_u64().unwrap() {
-        assert!(ids.claim(&index.to_string()));
-    }
-    assert!(!ids.claim("0"));
-    assert!(ids.claim("one more"));
-    assert!(ids.claim("0"));
-}
-
-/// Runs requests of one bridge. `read` answers what would reach the service.
-fn requests(list: &[Value], read: impl Fn(&str, &RawValue, Option<&RawValue>) -> Result<Value>) -> Vec<String> {
-    let run = |(index, item): (usize, &Value)| {
-        let raw = |value: &Value| RawValue::from_string(expand(value).to_string()).unwrap();
-        let method = raw(&item["method"]);
-        let params = item.get("params").map(raw);
-        let found = outcome(read(&format!("case-{index}"), &method, params.as_deref()));
-        let expected = match item.get("error") {
-            Some(error) => json!({ "error": error }),
-            None => json!({ "result": expand(&item["call"]) }),
-        };
-        (!matches(&found, &expected, true)).then(|| format!("{}: {}", short(item), short(&found)))
-    };
-    list.iter().enumerate().filter_map(run).collect()
-}
-
-#[test]
-fn what_the_page_may_ask_of_the_store() {
-    let file = cases("store-requests");
-    expect_none(requests(list(&file["cases"]), |id, method, params| {
-        let call = store::Checked::new(id, method, params)?.call()?;
-        let params: Value = serde_json::from_str(&call.params).unwrap();
-        let (name, fields): (_, &[&str]) = match call.operation {
-            name @ ("get" | "has" | "delete") => (name, &["storeName", "key"]),
-            "set" => ("set", &["storeName", "key", "value"]),
-            "keys" => ("keys", &["storeName", "prefix"]),
-            "getAllFromIndex" => ("getAllFromIndex", &["storeName", "indexName", "direction"]),
-            "clear" => ("clear", &["storeName"]),
-            "batch" => ("batch", &["mutations"]),
-            // The Electron app's own name for it.
-            "quota" => ("getQuotaInfo", &[]),
-            name => (name, &[]),
-        };
-        assert!(params.as_object().unwrap().keys().all(|name| fields.contains(&name.as_str())), "{params}");
-        Ok([Value::from(name)].into_iter().chain(fields.iter().map(|field| params[*field].clone())).collect())
-    }));
-    assert_eq!(file["failure"]["message"], store::FAILED);
-    assert_eq!(file["replay"], store::REPLAYED);
-}
-
-#[test]
-fn what_the_page_may_ask_of_the_credential_service() {
-    let file = cases("credentials");
-    expect_none(requests(list(&file["requests"]), |id, method, params| {
-        Ok(match credentials::Checked::new(id, method, params)?.call()? {
-            CredentialCall::Status => json!(["status"]),
-            CredentialCall::Keys => json!(["keys"]),
-            CredentialCall::Clear => json!(["clear"]),
-            CredentialCall::Get(id) => json!(["get", id]),
-            CredentialCall::Has(id) => json!(["has", id]),
-            CredentialCall::Delete(id) => json!(["delete", id]),
-            CredentialCall::Set(id, value) => json!(["set", id, value]),
-        })
-    }));
-    assert_eq!(file["failure"]["message"], credentials::FAILED);
-    assert_eq!(file["replay"], credentials::REPLAYED);
 }
 
 #[test]
@@ -432,6 +281,61 @@ async fn sign_in_requests_on_a_real_socket() {
     expect_none(problems);
 }
 
+/// The cases whose outcome is not the one they name.
+fn wrong(items: &Value, run: impl Fn(&Value) -> Result<Value>) -> Vec<String> {
+    let check = |item: &Value| {
+        let found = outcome(run(item));
+        let is_right = match (item.get("error"), item["valid"].as_bool()) {
+            (Some(error), _) => found == json!({ "error": error }),
+            (None, Some(valid)) => found.get("result").is_some() == valid,
+            (None, None) if item["fails"] == true => found.get("error").is_some(),
+            (None, None) => {
+                let expected = ["result", "lines", "text", "scores"].iter().find_map(|name| item.get(name));
+                found.get("result").is_some_and(|found| matches(found, &expand(expected.unwrap()), true))
+            }
+        };
+        (!is_right).then(|| format!("{}: {}", short(item), short(&found)))
+    };
+    list(items).iter().filter_map(check).collect()
+}
+
+#[test]
+fn questions_for_the_offline_tutor() {
+    let file = cases("offline");
+    expect_none(wrong(&file["requests"], |item| Ok(json!(TutorRequest::read(&expand(&item["request"]))?))));
+    expect_none(wrong(&file["labels"], |item| LabelRequest::read(&expand(&item["request"])).map(|_| Value::Null)));
+    expect_none(wrong(&file["conversations"], |item| {
+        let attachments: Vec<_> = list(&item["media"])
+            .iter()
+            .map(|media| {
+                let path = text(&media["path"]).to_owned();
+                let part = if media["type"] == "image" { Part::Image { path } } else { Part::Audio { path } };
+                Attachment { turn: media["turn"].as_u64().unwrap(), part }
+            })
+            .collect();
+        let lines = Conversation::read(text(&item["prompt"]), &attachments)?.lines();
+        Ok(lines.lines().map(|line| serde_json::from_str::<Value>(line).unwrap()).collect())
+    }));
+    expect_none(wrong(&file["answers"], |item| answer_text(text(&item["raw"])).map(Value::from)));
+    expect_none(wrong(&file["scores"], |item| {
+        Ok(json!(read_scores(text(&item["printed"]), item["count"].as_u64().unwrap() as usize)))
+    }));
+}
+
+#[test]
+fn offline_models() {
+    assert_eq!(CATALOGUE.tutors.len(), 3);
+    assert!(CATALOGUE.tutors[..2].iter().all(|id| CATALOGUE.lite_rt.contains_key(id)));
+    assert_eq!(CATALOGUE.tutors[2], CATALOGUE.bonsai.id);
+    assert_eq!(CATALOGUE.judges, [CATALOGUE.tutors[0].clone(), CATALOGUE.julia.id.clone()]);
+    let bonsai = &CATALOGUE.bonsai;
+    let files = CATALOGUE.lite_rt.values().map(|model| &model.asset).chain([&bonsai.model, &bonsai.projector]);
+    for asset in files.chain(bonsai.runtimes.values()) {
+        assert!(asset.url.starts_with("https://") && asset.url.ends_with(&asset.file), "{asset:?}");
+        assert!(asset.bytes > 0 && asset.sha256.len() == 64, "{asset:?}");
+    }
+}
+
 #[cfg(unix)]
 mod workspace {
     use std::{collections::HashMap, time::Duration};
@@ -542,9 +446,10 @@ mod workspace {
     #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
     async fn operations_and_programs() {
         // The groups have nothing in common, so they need not wait for each other.
-        let groups = list(&cases("workspace-operations")["groups"]).iter().cloned().map(|item| tokio::spawn(group(item)));
+        let file = cases("workspace-operations");
+        let groups: Vec<_> = list(&file["groups"]).iter().cloned().map(|item| tokio::spawn(group(item))).collect();
         let mut problems = Vec::new();
-        for group in groups.collect::<Vec<_>>() {
+        for group in groups {
             problems.extend(group.await.unwrap());
         }
         expect_none(problems);

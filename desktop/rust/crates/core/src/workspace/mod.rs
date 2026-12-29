@@ -23,7 +23,7 @@ mod programs;
 
 use programs::Programs;
 
-/// The largest request of the page, as JSON.
+/// The largest request, as JSON.
 pub const MAX_REQUEST_BYTES: usize = 2 * 1024 * 1024;
 const MAX_FILE_BYTES: usize = 1024 * 1024;
 const STOPPING: &str = "Native runtime is shutting down.";
@@ -48,7 +48,7 @@ impl Workspace {
         &self.root
     }
 
-    /// Where a request's path leads. `value` is what the page wrote, or nothing.
+    /// Where a request's path leads. `value` is what was asked for, or nothing.
     pub fn resolve(&self, value: Option<&Value>, may_be_root: bool) -> Result<PathBuf> {
         paths::resolve(&self.root, value, may_be_root)
     }
@@ -113,7 +113,7 @@ impl Workspace {
     }
 }
 
-/// A text of the page with at most `max` bytes. No name, argument or path of the system can hold a NUL.
+/// A text with at most `max` bytes. No name, argument or path of the system can hold a NUL.
 pub(crate) fn text<'a>(value: Option<&'a Value>, label: &str, max: usize) -> Result<&'a str> {
     match value {
         Some(Value::String(text)) if text.len() <= max && !text.contains('\0') => Ok(text),
@@ -121,7 +121,7 @@ pub(crate) fn text<'a>(value: Option<&'a Value>, label: &str, max: usize) -> Res
     }
 }
 
-/// A switch the page may leave out.
+/// A switch that may be left out.
 fn switch(payload: &Payload, name: &str, problem: &'static str) -> Result<bool> {
     match payload.get(name) {
         None => Ok(false),

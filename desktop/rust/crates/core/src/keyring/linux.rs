@@ -70,13 +70,8 @@ fn kwallet_service() -> Option<String> {
 
 async fn kwallet(service: &str, app: &str, may_ask: bool) -> Outcome<Option<Vec<u8>>> {
     let connection = Connection::session().await?;
-    let wallet = Proxy::new(
-        &connection,
-        format!("org.kde.{service}"),
-        format!("/modules/{service}"),
-        "org.kde.KWallet",
-    )
-    .await?;
+    let wallet =
+        Proxy::new(&connection, format!("org.kde.{service}"), format!("/modules/{service}"), "org.kde.KWallet").await?;
     if !wallet.call::<_, _, bool>("isEnabled", &()).await? {
         return Err("KWallet is turned off.".into());
     }
@@ -98,8 +93,7 @@ async fn kwallet(service: &str, app: &str, may_ask: bool) -> Outcome<Option<Vec<
         return Ok(Some(password.into_bytes()));
     }
     let password = new_password();
-    let written: i32 =
-        wallet.call("writePassword", &(handle, KWALLET_FOLDER, LABEL, password.as_str(), app)).await?;
+    let written: i32 = wallet.call("writePassword", &(handle, KWALLET_FOLDER, LABEL, password.as_str(), app)).await?;
     if written != 0 {
         return Err("KWallet did not keep the password.".into());
     }
