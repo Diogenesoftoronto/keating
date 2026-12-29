@@ -128,15 +128,22 @@ test.concurrent("a link to a file that is not there says so, and marks no other 
 	await close();
 });
 
-test.concurrent("the code of an older update is marked where it is now", async () => {
+test.concurrent("the code of an older update and of its film is marked where it is now", async () => {
 	const { page, close } = await open(`/code/acme/jotter?view=changes&change=${NEW}`, { kept: [kept(latest, { updates: [walk(newer, latest), walk(older, newer)] })] });
 	const step = walk(older, newer).steps.find((one) => one.path === RANK && one.after)!;
 	await page.goto(new URL(`/code/acme/jotter?${new URLSearchParams({ view: "changes", change: NEW, stop: step.id })}`, page.url()).href);
 	await page.getByRole("button", { name: "The file as it is now" }).click();
 	await page.locator("[data-tone=cited]").first().waitFor();
-	const marked: string[] = await page.locator("[data-tone=cited] code").allTextContents();
-	expect(marked.join("\n").trimEnd()).toBe(step.excerpts.after!.trimEnd());
+	const marked = async () => (await page.locator("[data-tone=cited] code").allTextContents() as string[]).join("\n").trimEnd();
+	expect(await marked()).toBe(step.excerpts.after!.trimEnd());
 	expect(address(page).get("lines")).toStartWith(String(step.after!.startLine + 3));
+
+	await page.goto(new URL(`/code/acme/jotter?${new URLSearchParams({ view: "films", film: `change:${NEW.slice(0, 12)}` })}`, page.url()).href);
+	await page.getByText("This film shows commit").waitFor();
+	await page.getByRole("button", { name: new RegExp(`rank\\.ts, lines ${step.after!.startLine} to`) }).click();
+	await page.getByRole("button", { name: "Open the code beside it" }).click();
+	await page.locator("[data-tone=cited]").first().waitFor();
+	expect(await marked()).toBe(step.excerpts.after!.trimEnd());
 	await close();
 });
 
