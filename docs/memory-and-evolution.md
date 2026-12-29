@@ -94,6 +94,7 @@ The CLI, web and mobile apps read the same records, so a rule that exists twice 
 | Which sentences may be remembered | `packages/learner-contracts/src/judgement/memory-admission.ts`, `needle-index.ts` |
 | Which memories a full bank keeps, and what leaves it with a deleted chat | `packages/learner-contracts/src/judgement/memory-bank.ts` |
 | When a topic is due for review | `shared/pedagogy/engagement.ts` |
+| What one card review says about recall | `packages/learner-contracts/src/srs.ts` |
 | Defaults and limits of the teaching policy | `shared/pedagogy/policy.ts` |
 | What a benchmark can say from saved records | `shared/pedagogy/benchmark-real.ts` |
 | Prompt revisions, their scores and the winner | `shared/pedagogy/prompt-proposals.ts` |
@@ -104,9 +105,11 @@ The CLI, web and mobile apps read the same records, so a rule that exists twice 
 
 ## From records to estimates
 
-**Topic profile (web).** It is rebuilt from the records on every read. Mastery is a weighted mean of quiz results (weight 1.2) and graded questions (0.8). Card reviews (0.3 to 1.0, more for longer intervals) carry it only when a topic has neither, and they alone give retention. Ratings (0.25) and remarks (0.1) shade a score that exists and never create one. A topic nobody answered or reviewed has no mastery.
+**Topic profile (web).** It is rebuilt from the records on every read. Mastery is a weighted mean of quiz results (weight 1.2) and graded questions (0.8). Card reviews carry it only when a topic has neither, and they alone give retention. Ratings (0.25) and remarks (0.1) shade a score that exists and never create one. A topic nobody answered or reviewed has no mastery.
 
 **Topic progress (mobile).** Quiz results and graded questions give mastery, card reviews give retention, and nothing else counts.
+
+**Card reviews (web and mobile).** Again, Hard, Good and Easy count as 0.05, 0.45, 0.75 and 0.9. A review weighs 0.3 to 1.0, more the longer the card had been left alone before it, so forgetting a card after a month weighs as much as remembering it.
 
 **Review timing.** Retention is estimated: it starts at the topic's mastery and halves every 7 days, or every 3.5 to 14 days depending on that mastery. A topic is due when the estimate reaches 0.5, and never sooner than one day after it was last seen. A topic without a mastery estimate comes back only when the learner last said it confused them. The CLI reads changed values from `engagement-policy.json`; missing ones keep their default.
 
@@ -197,7 +200,6 @@ Nothing here needs a manual migration.
 - **Records without a writer.** The CLI never records the end of a session, its topics, misconceptions or profile traits. The web stores `evolutions`, `policies` and `improvements` only show older rows: experiments are kept in `keating-teaching-evolution`, and their report appears only in the chat that started them.
 - **Only chats sync between devices.** `web/src/keating/sync/browser-sync.ts` can store and restore an encrypted copy of the learner's records, but nothing in the app starts it. Until then a record moves to another device by export and import.
 - **Tutor notes about the learner.** With `remember_learner_profile` the CLI saves only what it can find as an exact quote in the learner's own words. The web saves the evidence the tutor writes, without that check.
-- **Card scores differ.** The web counts a rating as 0.05, 0.45, 0.75 or 0.9, mobile as a third per step. The same reviews can give different percentages.
 - **Reaction window.** The CLI and mobile read the next remark as a reaction only within ten minutes. The web has no limit.
 - **Accounts.** A connected account's revision replaces the one accepted in the browser. Experiments start from the browser's own persona, not from the account's revision. Local recall on the web uses all chats on the device, whichever account is signed in.
 - **Experiments stop on a damaged revision.** Teaching falls back to the standard; an experiment refuses to run until the saved revision can be verified.

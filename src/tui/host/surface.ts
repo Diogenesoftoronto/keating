@@ -80,7 +80,7 @@ export function createHostSurface(deps: HostSurfaceDeps): HostSurface {
     celebrate: view.celebrate,
     presentSelect,
     presentConfirm(title, message) { return presentSelect(title, ["Yes", "No"], { message }).then((value) => value === undefined ? undefined : value === "Yes"); },
-    presentInput(title, placeholder) { return presentTextInput(title, undefined, placeholder); },
-    presentEditor(title, prefill) { return presentTextInput(title, prefill, "Edit response…"); },
+    presentInput(title, placeholder) { return presentTextInput(title, undefined, placeholder, { keepDraft: true }); },
+    presentEditor(title, prefill) { return presentTextInput(title, prefill, undefined, { keepDraft: true, breaks: "keep" }); },
   };
 }

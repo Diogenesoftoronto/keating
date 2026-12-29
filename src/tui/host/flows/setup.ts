@@ -63,6 +63,7 @@ export async function showSetupWizard(deps: SetupDeps, options: { confirm?: bool
         "Local profile image path\nPNG, JPEG, GIF, BMP, or TIFF · 5 MiB max · read locally",
         state.tuiProfile.avatar.kind === "custom" ? state.tuiProfile.avatar.path : undefined,
         "./portrait.png",
+        { breaks: "drop" },
       );
       if (supplied === undefined) break;
       try {

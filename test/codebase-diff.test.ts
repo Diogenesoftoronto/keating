@@ -7,38 +7,12 @@ import { diffLines, undoPatch } from "../shared/codebase/lines.js";
 import { createMemorySource } from "../shared/codebase/source.js";
 import type { CodebaseIndex, IndexDiff } from "../shared/codebase/types.js";
 import { NOTES, NOTES_NEXT } from "./fixtures/codebase/notes-repository.js";
+import { patchOf, withBreaks } from "./fixtures/codebase/patch.js";
 import { randomRepository } from "./fixtures/codebase/random-repository.js";
 
 type Files = Readonly<Record<string, string>>;
 const read = async (files: Files, limits: BuildIndexOptions["limits"] = {}) => (await buildCodebaseIndex(createMemorySource({ files, name: "jotter" }), { limits })).index;
 const compare = async (before: Files, after: Files) => diffIndexes(await read(before), await read(after));
-
-/** The lines of a text, each with its line break. */
-const withBreaks = (text: string) => text.match(/[^\n]*\n|[^\n]+$/g) ?? [];
-
-/** A unified diff of two texts, as git writes one. */
-function patchOf(before: string, after: string, context: number): string {
-  const [old, fresh] = [withBreaks(before), withBreaks(after)];
-  const hunks = diffLines(old, fresh);
-  const rows: string[] = [];
-  const put = (sign: string, line: string) => { rows.push(`${sign}${line.replace(/\n$/, "")}`); if (!line.endsWith("\n")) rows.push("\\ No newline at end of file"); };
-  for (let at = 0; at < hunks.length;) {
-    let end = at;
-    while (end + 1 < hunks.length && hunks[end + 1]!.from - hunks[end]!.to <= 2 * context) end += 1;
-    const [from, to] = [Math.max(0, hunks[at]!.from - context), Math.min(old.length, hunks[end]!.to + context)];
-    const [newFrom, newTo] = [hunks[at]!.newFrom - (hunks[at]!.from - from), hunks[end]!.newTo + (to - hunks[end]!.to)];
-    rows.push(`@@ -${to > from ? from + 1 : from},${to - from} +${newTo > newFrom ? newFrom + 1 : newFrom},${newTo - newFrom} @@ somewhere`);
-    let line = from;
-    for (const hunk of hunks.slice(at, end + 1)) {
-      while (line < hunk.from) put(" ", old[line++]!);
-      while (line < hunk.to) put("-", old[line++]!);
-      for (let added = hunk.newFrom; added < hunk.newTo; added += 1) put("+", fresh[added]!);
-    }
-    while (line < to) put(" ", old[line++]!);
-    at = end + 1;
-  }
-  return rows.join("\n");
-}
 
 const line = fc.constantFrom("a", "b", "}", "", "x = 1", "foo()", "\\ odd", "@@ -1 +1 @@", "- minus", "+ plus");
 const lines = fc.array(line, { maxLength: 30 });

@@ -38,9 +38,12 @@ declare module "node:os" {
 }
 
 declare module "node:crypto" {
-  export function createHash(algorithm: string): {
-    update(data: string | Uint8Array): { digest(encoding: string): string };
-  };
+  /** A hash takes data piece by piece, or as the end of a stream. */
+  interface Hash extends NodeJS.WritableStream {
+    update(data: string | Uint8Array): Hash;
+    digest(encoding: string): string;
+  }
+  export function createHash(algorithm: string): Hash;
 }
 
 declare module "node:test" {

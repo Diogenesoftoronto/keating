@@ -290,10 +290,9 @@ describe("vim normal mode", () => {
     for (const key of ["i", "o", "a"]) {
       expect(press(vimNormal, key).state.vimState).toBe("insert");
     }
-    expect(press(vimNormal, "a").effects).toEqual([
-      { type: "vim-edit", action: "append" },
-      { type: "vim-mode", mode: "insert" },
-    ]);
+    for (const [key, action] of [["a", "append"], ["o", "open-line"]] as const) {
+      expect(press(vimNormal, key).effects).toEqual([{ type: "vim-edit", action }, { type: "vim-mode", mode: "insert" }]);
+    }
   });
 
   test("movement keys edit without changing mode", () => {

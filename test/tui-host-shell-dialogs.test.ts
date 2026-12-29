@@ -440,16 +440,77 @@ describe("createTuiDialogs", () => {
     });
   });
 
-  test("a text dialog preserves its draft in the composer on cancel", () => using({}, async ({ parts, dialogs, status }) => {
-    const pending = dialogs.presentTextInput("Edit", "my draft");
+  test("an answer left halfway moves to the composer, under what is there", () => using({}, async ({ setup, parts, dialogs, status }) => {
+    const leave = async (typed: string, prefill?: string, keepDraft = true) => {
+      const pending = dialogs.presentTextInput("Your answer", prefill, undefined, { keepDraft, breaks: "keep" });
+      await setup.mockInput.typeText(typed);
+      dialogs.cancel();
+      expect(await pending).toBeUndefined();
+      return parts.input.value;
+    };
+    expect(await leave("my draft")).toBe("my draft");
+    expect(status.content).toBe("What you wrote is in the composer");
+    expect(await leave(" and more", "notes")).toBe("my draft\nnotes and more");
+    status.content = "";
+    // Nothing was written, or it was never meant for the tutor.
+    expect(await leave("", "notes")).toBe("my draft\nnotes and more");
+    expect(await leave("  ")).toBe("my draft\nnotes and more");
+    expect(await leave("Ada", undefined, false)).toBe("my draft\nnotes and more");
+    expect(status.content).toBe("");
+  }));
+
+  test("a passage has room from the start, grows with its text and keeps its lines", () => using({ size: { width: 80, height: 24 } }, async ({ setup, dialogs, screen }) => {
+    const pending = dialogs.presentTextInput("Your answer\nWhy does the proof work?", undefined, undefined, { breaks: "keep" });
+    const box = async () => {
+      const lines = (await screen()).split("\n");
+      const [top, bottom] = [lines.findIndex((line) => line.includes("Your answer")), lines.findIndex((line) => line.includes("↵ done"))];
+      return { rows: bottom - top - 1, words: lines.slice(top + 1, bottom).map((line) => line.replace(/^.*?│|│.*$/g, "").trim()) };
+    };
+    const empty = await box();
+    expect(empty.words).toEqual(["", "Why does the proof work?", "", "› Write here…", "", "", ""]);
+    expect(await screen()).toContain("↵ done   ^J new line   esc close");
+    for (const word of ["one", "two", "three", "four"]) {
+      await setup.mockInput.typeText(word);
+      if (word !== "four") setup.mockInput.pressKey("LINEFEED");
+    }
+    const full = await box();
+    expect(full.words).toEqual(["", "Why does the proof work?", "", "› one", "two", "three", "four", ""]);
+    expect(full.rows).toBe(empty.rows + 1);
+    setup.mockInput.pressEnter();
+    await setup.flush();
+    expect(await pending).toBe("one\ntwo\nthree\nfour");
+  }));
+
+  test.each([[60, 24], [80, 24], [120, 40], [60, 12]])("whatever is written into it, a text dialog keeps its frame at %i by %i", (width, height) => using({ size: { width, height } }, async ({ setup, dialogs, screen }) => {
+    for (const presentation of [{}, { breaks: "keep" }, { secret: true }] as const) {
+      const pending = dialogs.presentTextInput("Rename the session", undefined, undefined, presentation);
+      await setup.mockInput.pasteBracketedText("a rather long name that says what it was about ".repeat(30));
+      const lines = (await screen()).split("\n");
+      const top = lines.findIndex((line) => line.includes("Rename the session"));
+      const [left, right] = [lines[top]!.indexOf("╭"), lines[top]!.lastIndexOf("╮")];
+      const bottom = lines.findIndex((line, row) => row > top && line[left] === "╰");
+      expect(bottom).toBeGreaterThan(top + 1);
+      expect(lines[bottom]).toContain("↵ done");
+      for (const line of lines.slice(top + 1, bottom)) expect([line[left], line[right]]).toEqual(["│", "│"]);
+      dialogs.cancel();
+      await pending;
+    }
+  }));
+
+  test("a long filter stays inside the frame too", () => using({ size: { width: 60, height: 24 } }, async ({ setup, dialogs, screen }) => {
+    const pending = dialogs.presentSelect("Pick", NINE);
+    await setup.mockInput.typeText("nothing that anybody has ever called a thing by any name at all");
+    const lines = (await screen()).split("\n");
+    const top = lines.findIndex((line) => line.includes("Pick"));
+    const right = lines[top]!.lastIndexOf("╮");
+    expect(lines.slice(top + 1, top + 4).map((line) => line[right])).toEqual(["│", "│", "│"]);
+    expect(lines[top + 2]).toContain("0 of 9");
     dialogs.cancel();
-    expect(await pending).toBeUndefined();
-    expect(parts.input.value).toBe("my draft");
-    expect(status.content).toContain("Draft preserved");
+    await pending;
   }));
 
   test("a secret is never drawn, only counted, and never lands in the composer", () => using({}, async ({ setup, parts, dialogs, status, screen }) => {
-    const pending = dialogs.presentTextInput("API key", undefined, "Paste the key", { secret: true, preserveOnCancel: false });
+    const pending = dialogs.presentTextInput("API key", undefined, "Paste the key", { secret: true, breaks: "drop" });
     expect(await screen()).toContain("Paste the key");
     await setup.mockInput.typeText("hunter2");
     await setup.flush();
@@ -558,18 +619,19 @@ describe("applyVimEdit", () => {
       moveCursorRight: () => calls.push("right"),
       moveCursorUp: () => calls.push("up"),
       moveCursorDown: () => calls.push("down"),
-      gotoLineHome: () => calls.push("home"),
-      gotoLineEnd: () => calls.push("end"),
+      gotoLineStart: () => calls.push("home"),
+      gotoLineTextEnd: () => calls.push("end"),
       moveWordForward: () => calls.push("wordf"),
       moveWordBackward: () => calls.push("wordb"),
       deleteChar: () => calls.push("delete"),
+      openLine: () => calls.push("open"),
       undo: () => calls.push("undo"),
     };
     const expected: Array<[Parameters<typeof applyVimEdit>[1], string[]]> = [
       ["move-left", ["left"]], ["move-right", ["right"]], ["append", ["right"]],
       ["move-up", ["up"]], ["move-down", ["down"]], ["line-home", ["home"]], ["line-end", ["end"]],
       ["word-forward", ["wordf"]], ["word-backward", ["wordb"]], ["delete", ["delete"]], ["undo", ["undo"]],
-      ["insert", []], ["open-line", []], ["escape", []],
+      ["open-line", ["open"]], ["insert", []], ["escape", []],
     ];
     for (const [action, effect] of expected) {
       calls.length = 0;

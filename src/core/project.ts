@@ -22,6 +22,7 @@ import { writePromptEvolutionArtifacts } from "./prompt-evolution.js";
 import {
   animationsDir,
   benchmarksDir,
+  codebasesDir,
   currentPolicyPath,
   ensureKeatingDirs,
   evolutionDir,
@@ -610,7 +611,8 @@ export async function listArtifacts(cwd: string): Promise<Array<{ label: string;
     projectsDir(cwd),
     workbooksDir(cwd),
     masteryDir(cwd),
-    exportsDir(cwd)
+    exportsDir(cwd),
+    codebasesDir(cwd)
   ];
   const artifacts: Array<{ label: string; path: string; mtime: number }> = [];
 

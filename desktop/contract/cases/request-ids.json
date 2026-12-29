@@ -1,0 +1,10 @@
+{
+  "about": "Each request id is good for one request. A shell remembers the last `limit` ids of a window (1024 in the app) and refuses one it still knows. `fresh` says for each id, in order, whether it is accepted.",
+  "limit": 1024,
+  "cases": [
+    { "limit": 1024, "ids": ["a", "b", "a", "b", "c"], "fresh": [true, true, false, false, true] },
+    { "limit": 2, "ids": ["a", "b", "c", "a", "c"], "fresh": [true, true, true, true, false] },
+    { "limit": 2, "ids": ["a", "a", "b", "a", "c", "a"], "fresh": [true, false, true, false, true, true] },
+    { "limit": 1, "ids": ["a", "b", "b", "a"], "fresh": [true, true, false, true] }
+  ]
+}
