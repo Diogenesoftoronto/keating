@@ -11,7 +11,7 @@ const COMMON = /^(?:that|this|with|from|into|when|where|which|what|have|been|wer
 /** One word for all its forms: "encodings", "encoder" and "encoded"; "validation" and "validates". */
 const stem = (word: string) => word.replace(/ies$/, "y").replace(/(?<=[^s])s$/, "").replace(/(?<=\w{3})(?:ing|ed|er|or|e)$/, "").replace(/(?<=\w{3})(?:ation|at|ion|ment)$/, "");
 /** The words of a text that say what it is about. */
-const topics = (text: string) => new Set((text.toLowerCase().match(/[\p{L}\p{N}_]{3,}/gu) ?? []).filter((word) => (word.length > 3 || /\d/.test(word)) && !COMMON.test(word)).map(stem));
+export const topics = (text: string) => new Set((text.toLowerCase().match(/[\p{L}\p{N}_]{3,}/gu) ?? []).filter((word) => (word.length > 3 || /\d/.test(word)) && !COMMON.test(word)).map(stem));
 
 /** How many words that say something two texts share. */
 export function shared(one: string, other: string): number {

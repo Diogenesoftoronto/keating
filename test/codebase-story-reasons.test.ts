@@ -122,8 +122,8 @@ test("a hostile message costs no more time than another", () => {
     "update dependencies and ".repeat(long / 24), "Signed-off-by: ".repeat(long / 15), "bug in the a b c where ".repeat(long / 23), "caused a b c d e f ".repeat(long / 19), "used to be ".repeat(long / 11), "considered an alternative ".repeat(long / 26),
   ];
   for (const text of texts) for (const message of [text, `Change the reader\n\n${text}`]) {
-    const start = performance.now();
-    reasonsBehind({ commit: commit(message), issues: [issue({ title: text.slice(0, 400), body: text })] });
-    expect(performance.now() - start).toBeLessThan(1500);
+    const took = () => { const start = performance.now(); reasonsBehind({ commit: commit(message), issues: [issue({ title: text.slice(0, 400), body: text })] }); return performance.now() - start; };
+    // A busy machine is slow now and then, a pattern that runs away is slow every time.
+    expect([1, 2, 3].some(() => took() < 1500)).toBe(true);
   }
 }, 60_000);

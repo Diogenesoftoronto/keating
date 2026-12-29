@@ -79,6 +79,52 @@ describe("where the parts are going", () => {
   });
 });
 
+describe("what is being worked on", () => {
+  const change = (date: string, message: string, paths: readonly string[], more: Partial<HistoryCommit> & { size?: number } = {}): HistoryCommit => {
+    const { size = 40, ...rest } = more;
+    return { ...work(date, [message], paths)[0]!, files: paths.map((path) => ({ path, additions: size, deletions: 4 })), ...rest };
+  };
+  const cards = [
+    change("2025-12-01", "Take cards at the gate (#41)\n\nChildren kept arriving without coins, so the gate has to take cards.\n\nCloses #40", ["src/fares/price.ts", "src/quay/gate.ts"], { size: 120, author: "Jon Oar" }),
+    change("2025-12-04", "Say why a card was refused (#43)\n\nFollows #41.", ["src/fares/price.ts"]),
+    change("2025-12-09", "Fix the change given after a card payment (#44)", ["src/fares/price.ts"]),
+  ];
+  const bridge = [["2025-10-23", "Fix the tide under the old bridge"], ["2025-11-01", "Correct the tide at the new bridge"], ["2025-11-03", "Fix the bridge tide on leap days"]].map(([date, message]) => change(date!, message!, ["src/tides/depth.ts"]));
+  const others = [change("2025-10-20", "Remember which boat came last", ["src/quay/queue.ts"]), change("2025-12-10", "Bump version to 1.4.0", ["package.json"]), change("2025-12-11", "Update dependencies", ["package.json"], { author: "dependabot[bot]" })];
+  const newest = (list: readonly HistoryCommit[]) => [...list].sort((a, b) => a.date < b.date ? 1 : -1);
+  const older = commits.filter(({ date }) => date < "2025-01-01");
+  const now = (more: Partial<RepositoryHistory> = {}) => tell({ commits: newest([...older, ...cards, ...bridge, ...others]), readAt: "2025-12-21T00:00:00Z", ...more }).threads;
+
+  test("puts changes together that go on with each other, and names them by the one that began it or by their place", () => {
+    const [first, second] = now();
+    expect(first).toMatchObject({
+      id: "thread-pull-44", title: "Take cards at the gate", from: "2025-12-01T10:00:00.000Z", to: "2025-12-09T10:00:00.000Z", open: true, people: ["jon-oar", "mira-sand"], modules: ["src/fares"],
+      reasons: [{ basis: "stated", text: "Three changes in eight days, among them one fix.", quotes: [{ text: "Children kept arriving without coins, so the gate has to take cards." }] }],
+    });
+    expect(first!.changes).toEqual([...cards].reverse().map(({ sha: id }) => `commit:${id}`));
+    expect(second).toMatchObject({ title: "Fixes in `depth.ts`", open: false, modules: ["src/tides"], reasons: [] });
+  });
+
+  test("lets the latest single changes of a calm project speak, and leaves out versions, updates and bots", () => {
+    expect(now().map(({ title }) => title)).toEqual(["Take cards at the gate", "Fixes in `depth.ts`"]);
+    const calm = now({ commits: newest([...older, change("2025-09-20", "Add a bell to the gate\n\nNobody heard the last boat because the horn is on the other side.", ["src/quay/gate.ts"]), change("2025-10-20", "Add a lamp to the board", ["src/quay/board.ts"]), change("2025-11-01", "Add a comma", ["src/quay/board.ts"], { size: 1 }), ...others.slice(1)]) });
+    expect(calm.map(({ title }) => title)).toEqual(["Add a lamp to the board", "Add a bell to the gate"]);
+    expect(calm.map(({ reasons }) => reasons.length)).toEqual([0, 1]);
+  });
+
+  test("counts an open pull request as work that goes on, but not in a project that has gone to sleep", () => {
+    const offer = (number: number, title: string, body: string, comments = 0): HistoryDiscussion => ({ ...issue(number, title, { body, comments }), kind: "pull", openedAt: "2025-11-20T00:00:00Z", url: `https://github.com/acme/harbour/pull/${number}` });
+    const discussions = [offer(50, "Correct the tide under the low bridge", "Goes on with the bridge tide."), offer(51, "Print the timetable", "People without a phone cannot see the board, so it should also hang on the wall.", 9), offer(52, "Something quite different", "")];
+    const threads = now({ discussions });
+    expect(threads.find(({ changes }) => changes.includes("pull:50"))).toMatchObject({ open: true, to: "2025-11-20T00:00:00.000Z" });
+    expect(threads.find(({ changes }) => changes.includes("pull:50"))!.changes).toHaveLength(4);
+    expect(threads.find(({ changes }) => changes.includes("pull:51"))).toMatchObject({ title: "Print the timetable", open: true, reasons: [{ basis: "stated" }] });
+    expect(threads.some(({ changes }) => changes.includes("pull:52"))).toBe(false);
+    const asleep = now({ discussions, readAt: "2026-12-01T00:00:00Z" });
+    expect(asleep.some(({ open, changes }) => open || changes.some((id) => id.startsWith("pull:")))).toBe(false);
+  });
+});
+
 describe("what comes next", () => {
   const story = tell({
     discussions: [

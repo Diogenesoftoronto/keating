@@ -72,6 +72,20 @@ function check(one: CodebaseStory, read: RepositoryHistory, files: ReadonlyMap<s
   expect(parts.length).toBeLessThanOrEqual(9);
   expect(new Set(parts.map(({ module }) => module)).size).toBe(parts.length);
   for (const { module, text } of parts) { expect(built.index.modules.some(({ path }) => path === module)).toBe(true); expect(text).toMatch(/^[A-Z`].{10,320}\.$/); }
+  expect(one.threads.length).toBeLessThanOrEqual(12);
+  expect(new Set(one.threads.map(({ id }) => id)).size).toBe(one.threads.length);
+  one.threads.forEach(({ title, from, to, people: makers, modules: parts, reasons, changes }, at) => {
+    if (at) expect(to <= one.threads[at - 1]!.to).toBe(true);
+    expect(from <= to).toBe(true);
+    expect(title.length).toBeGreaterThan(0);
+    expect(title.length).toBeLessThanOrEqual(62);
+    for (const id of makers) expect(people.has(id)).toBe(true);
+    for (const part of parts) expect(built.index.modules.some(({ path }) => path === part)).toBe(true);
+    expect(changes.length).toBeGreaterThan(0);
+    for (const id of changes) expect(sources.get(id)!.kind).toMatch(/^(?:commit|pull)$/);
+    // Only what somebody said is a reason to go on with something.
+    for (const { basis, quotes } of reasons) { expect(basis).not.toBe("inferred"); expect(quotes.length).toBeGreaterThan(0); }
+  });
   const { owners, firstIssues } = one.takingPart;
   for (const id of [...one.direction.wanted, ...firstIssues]) expect(sources.get(id)).toMatchObject({ kind: "issue", state: "open" });
   expect(Math.max(one.direction.wanted.length, one.direction.planned.length, firstIssues.length)).toBeLessThanOrEqual(6);

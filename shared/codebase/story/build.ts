@@ -11,6 +11,7 @@ import { readDirection } from "./direction.js";
 import { readChangelogs, readDecisions } from "./documents.js";
 import { boundsOf, findStretches, nameEras } from "./eras.js";
 import { buildMoments } from "./moments.js";
+import { notesByNumber } from "./notes.js";
 import { buildPulse } from "./pulse.js";
 import { readPurpose } from "./purpose.js";
 import { findReleases } from "./releases.js";
@@ -18,6 +19,7 @@ import { readRoles } from "./roles.js";
 import { createSources } from "./sources.js";
 import { readTakingPart } from "./taking-part.js";
 import { plainLine } from "./text.js";
+import { readThreads } from "./threads.js";
 import { counted } from "./words.js";
 
 export function buildStory(index: CodebaseIndex, files: FileTexts, history: RepositoryHistory): CodebaseStory {
@@ -37,11 +39,12 @@ export function buildStory(index: CodebaseIndex, files: FileTexts, history: Repo
   const roles = readRoles(material);
   const direction = readDirection(material, pulse, sources, changelogs);
   const { takingPart, people: keepers } = readTakingPart(material, sources);
+  const { threads, people: inThreads } = readThreads(material, sources, notesByNumber(changelogs, sources));
 
   /* Everything named so far, each once. */
-  const cited = new Set<string>([...purpose.map(({ source }) => source), ...direction.wanted, ...direction.planned.map(({ source }) => source), ...(takingPart.decisions ? [takingPart.decisions.source] : []), ...takingPart.firstIssues, ...moments.flatMap((moment) => [...moment.sources, ...moment.turnedDown.map(({ source }) => source), ...(moment.problem ? [moment.problem.source] : []), ...moment.reasons.flatMap(({ quotes }) => quotes.map(({ source }) => source))])]);
+  const cited = new Set<string>([...purpose.map(({ source }) => source), ...direction.wanted, ...direction.planned.map(({ source }) => source), ...(takingPart.decisions ? [takingPart.decisions.source] : []), ...takingPart.firstIssues, ...threads.flatMap(({ changes, reasons }) => [...changes, ...reasons.flatMap(({ quotes }) => quotes.map(({ source }) => source))]), ...moments.flatMap((moment) => [...moment.sources, ...moment.turnedDown.map(({ source }) => source), ...(moment.problem ? [moment.problem.source] : []), ...moment.reasons.flatMap(({ quotes }) => quotes.map(({ source }) => source))])]);
   const kept = sources.pick(cited);
-  const named = new Set([...inMoments, ...inEras, ...roles.active, ...keepers]);
+  const named = new Set([...inMoments, ...inEras, ...roles.active, ...keepers, ...inThreads]);
   const byId = new Map([...people.all].map((one) => [one.id, one]));
   for (const { by } of kept) { const one = by ? byId.get(by) : undefined; if (one) named.add(one); }
 
@@ -54,7 +57,7 @@ export function buildStory(index: CodebaseIndex, files: FileTexts, history: Repo
     people: [...named].sort((a, b) => a.first - b.first || compareText(a.id, b.id)).map((one) => roles.describe(one, keepers.has(one))),
     sources: kept,
     eras, moments,
-    threads: [],
+    threads,
     pulse, direction,
     foundations: [],
     takingPart,
