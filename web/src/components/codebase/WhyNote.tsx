@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
 import {
-	asShown, authorsWords, changeName, FORGES, isForge, isSilent, isTold, saysMore, shortNumber, silenceOf, targetOf, whatWasSaid, whyReview,
+	asShown, authorsWords, changeName, FORGES, isForge, isSilent, isTold, saysMore, shortNumber, silenceOf, targetOf, titleOf, whatWasSaid, whyReview,
 	type Discussion as Talk, type IndexedFile, type LocatedRepo, type RepoChange, type CutQuote, type SaidOptions, type StorySource, type ToldChange, type WhyChange,
 } from "../../../../shared/codebase/index.js";
 import { KeatingGlyph } from "../../design-system/glyphs";
@@ -301,7 +301,7 @@ export function AuthorsWords({ change, why }: { change: RepoChange; why: WhyChan
 	const words = authorsWords(change.body);
 	const whole = squeezed(words);
 	const quoted = [...whatWasSaid(why).flatMap(({ quotes }) => quotes), ...why.turnedDown].map(({ text }) => squeezed(text)).filter((text) => whole.includes(text));
-	// "Fixes #12" says nothing once the issue itself is on the page.
-	if (!saysMore(quoted.reduce((left, text) => left.replace(text, ""), whole))) return null;
+	// "Fixes #12" says nothing once the issue itself is on the page, and neither does the title of a merge, which stands above.
+	if (whole === squeezed(titleOf(change)) || !saysMore(quoted.reduce((left, text) => left.replace(text, ""), whole))) return null;
 	return <details className="cw-words" open={!quoted.length}><summary><h3>Everything the author wrote</h3></summary><p className="cb-author-words">{words}</p></details>;
 }
