@@ -1,0 +1,27 @@
+/// Keating's desktop app.
+namespace keating
+
+pub fn main() -> u8 needs { std.sys.Stdio, std.sys.Env } {
+    provide { WindowApi, Window.System } {
+        try {
+            Window.open(WindowOptions { id: "help.keating.desktop", title: "Keating", data: "/tmp/kw/data", cache: "/tmp/kw/cache", shortcuts: ["Ctrl+R"] })?
+            defer Window.close()
+            Window.show("<!doctype html><title>Keating</title><p>Keating is starting.")
+            while true {
+                match Window.next(-1) {
+                    .Close => { return 0 },
+                    .Visit { id, address, .. } => {
+                        std.sys.Stdio.eprintln("visit $address")
+                        Window.answer(id, true)
+                    },
+                    .Arrived { address } => std.sys.Stdio.eprintln("arrived $address"),
+                    .Key { name } => std.sys.Stdio.eprintln("key $name"),
+                    _ => {},
+                }
+            }
+            0
+        } catch {
+            NoScreen {} => { std.sys.Stdio.eprintln("Keating needs a graphical session."); 1 },
+        }
+    }
+}

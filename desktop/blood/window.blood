@@ -1,0 +1,156 @@
+/// The app's window and the page in it. `native/window.h` says what each foreign call means.
+namespace keating
+
+/// The native window layer.
+shareable extern service WindowApi {
+    fn open(id: [u8], title: [u8], data: [u8], cache: [u8], width: i32, height: i32) -> i32 = "kw_open"
+    fn close() -> () = "kw_close"
+    fn next(timeout_ms: i32, mut id: u64, mut flags: u32, mut len: u64) -> i32 = "kw_next"
+    fn text(mut out: [u8]) -> u64 = "kw_text"
+    fn answer(id: u64, yes: i32) -> () = "kw_answer"
+    fn wake() -> () = "kw_wake"
+    fn script(source: [u8], apart: i32) -> () = "kw_script"
+    fn rules(source: [u8]) -> i32 = "kw_rules"
+    fn keys(names: [u8]) -> () = "kw_keys"
+    fn go(address: [u8]) -> () = "kw_go"
+    fn page(html: [u8]) -> () = "kw_page"
+    fn reload() -> () = "kw_reload"
+    fn call(name: [u8], text: [u8]) -> () = "kw_call"
+    fn zoom(percent: i32) -> () = "kw_zoom"
+    fn full_screen(on: i32) -> () = "kw_full_screen"
+    fn raise() -> () = "kw_raise"
+}
+
+const KW_WOKEN: i32 = 1
+const KW_MESSAGE: i32 = 2
+const KW_VISIT: i32 = 3
+const KW_POPUP: i32 = 4
+const KW_ARRIVED: i32 = 5
+const KW_FAILED: i32 = 6
+const KW_PERMISSION: i32 = 7
+const KW_SAVE: i32 = 8
+const KW_KEY: i32 = 9
+const KW_CRASHED: i32 = 10
+const KW_CLOSE: i32 = 11
+const KW_BY_PERSON: u32 = 1
+const KW_STOPPED: u32 = 1
+
+/// What the window reports. An event with an `id` is a question, and waits for `Window.answer`.
+pub enum Event {
+    /// Nothing happened in the time given, or another task rang.
+    Quiet,
+    /// The bridge script posted this.
+    Message { text: str },
+    /// A frame wants to go somewhere. `by_person` tells a click from a script.
+    Visit { id: u64, address: str, by_person: bool },
+    /// The page asked for a new window. None was opened.
+    Popup { address: str },
+    /// This document is now in the window.
+    Arrived { address: str },
+    /// The window did not get there. `stopped` when that was the app's own answer.
+    Failed { address: str, stopped: bool },
+    /// The page at `page` wants what the bits in `wants` name.
+    Permission { id: u64, page: str, wants: u32 },
+    /// Something is to be saved. "Yes" lets the learner choose where.
+    Save { id: u64 },
+    /// One of the shortcuts given to `Window.open`.
+    Key { name: str },
+    /// The process that draws the page is gone.
+    Crashed,
+    /// The learner wants to close the window.
+    Close,
+}
+
+/// How to open the window.
+pub struct WindowOptions {
+    /// The name the desktop knows the app by, as in its `.desktop` file.
+    id: str,
+    title: str,
+    /// Where the page's own storage goes.
+    data: str,
+    cache: str,
+    width: i32 = 1200,
+    height: i32 = 800,
+    /// Keys that reach the app instead of the page.
+    shortcuts: Vec<str>,
+}
+
+/// There is no screen to open a window on.
+@derive(Copy, Eq, Show)
+pub struct NoScreen {}
+
+/// The page's rules were refused, so nothing may be shown.
+@derive(Copy, Eq, Show)
+pub struct RulesRefused {}
+
+/// The one window. Only `wake` may be called from another task.
+pub shareable service Window {
+    fn open(options: WindowOptions) -> () fails { NoScreen }
+    fn close()
+    /// Waits at most `timeout_ms`, or for as long as it takes when that is negative.
+    fn next(timeout_ms: i32) -> Event
+    fn answer(id: u64, yes: bool)
+    /// Ends the current `next`.
+    fn wake()
+    /// Adds a script that runs before the page's own. `apart` gives it a world the page cannot see.
+    fn inject(script: str, apart: bool)
+    /// Limits what any frame may load. See `document_rules`.
+    fn restrict(rules: str) fails { RulesRefused }
+    fn go(address: str)
+    /// Shows a page of the app itself.
+    fn show(html: str)
+    fn reload()
+    /// Calls the page's function with one text.
+    fn call(function: str, text: str)
+    fn zoom(percent: i32)
+    fn full_screen(on: bool)
+    /// Brings the window to the front.
+    fn raise()
+}
+
+priv fn event_text(len: u64) -> str needs { WindowApi } {
+    let bytes = Vec.filled<u8>(len, 0)
+    let _ = WindowApi.text(mut bytes.view_of_mut())
+    std.text.from_utf8_lossy(bytes)
+}
+
+/// The window of this system.
+pub layer Window.System: Window needs { WindowApi } {
+    fn open(options: WindowOptions) -> () fails { NoScreen } {
+        let opened = WindowApi.open(options.id, options.title, options.data, options.cache, options.width, options.height)
+        if opened != 0 { fail NoScreen {} }
+        WindowApi.keys(std.text.join(options.shortcuts, "\n"))
+    }
+    fn close() { WindowApi.close() }
+    fn next(timeout_ms: i32) -> Event {
+        let id: u64 = 0
+        let flags: u32 = 0
+        let len: u64 = 0
+        let kind = WindowApi.next(timeout_ms, mut id, mut flags, mut len)
+        let text = event_text(len)
+        match kind {
+            KW_MESSAGE => .Message { text },
+            KW_VISIT => .Visit { id, address: text, by_person: flags == KW_BY_PERSON },
+            KW_POPUP => .Popup { address: text },
+            KW_ARRIVED => .Arrived { address: text },
+            KW_FAILED => .Failed { address: text, stopped: flags == KW_STOPPED },
+            KW_PERMISSION => .Permission { id, page: text, wants: flags },
+            KW_SAVE => .Save { id },
+            KW_KEY => .Key { name: text },
+            KW_CRASHED => .Crashed,
+            KW_CLOSE => .Close,
+            _ => .Quiet,
+        }
+    }
+    fn answer(id: u64, yes: bool) { WindowApi.answer(id, if yes { 1 } else { 0 }) }
+    fn wake() { WindowApi.wake() }
+    fn inject(script: str, apart: bool) { WindowApi.script(script, if apart { 1 } else { 0 }) }
+    fn restrict(rules: str) fails { RulesRefused } { if WindowApi.rules(rules) != 0 { fail RulesRefused {} } }
+    fn go(address: str) { WindowApi.go(address) }
+    fn show(html: str) { WindowApi.page(html) }
+    fn reload() { WindowApi.reload() }
+    fn call(function: str, text: str) { WindowApi.call(function, text) }
+    fn zoom(percent: i32) { WindowApi.zoom(percent) }
+    fn full_screen(on: bool) { WindowApi.full_screen(if on { 1 } else { 0 }) }
+    fn raise() { WindowApi.raise() }
+}
