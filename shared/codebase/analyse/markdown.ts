@@ -88,42 +88,68 @@ export function restructuredHeadings(text: string): Heading[] {
 /** Headings, list items, tables, quotes, link definitions and directives. */
 const NOT_PROSE = /^(?:#{1,6}(?:\s|$)|<h[1-6]|[-*+]\s|\d+[.)]\s|[|>]|:::|import\s|export\s|\[[^\]]+\]:|={2,}|-{2,}|\.\.\s|:\w+:)/i;
 
+/** A paragraph joined into one line, and the lines it stands on. */
+export interface Paragraph {
+  words: string;
+  startLine: number;
+  endLine: number;
+}
+
 /**
  * The opening prose of a document: its first paragraphs that are not a badge
- * row, list, table, quote or raw HTML, each joined into one line.
+ * row, list, table, quote or raw HTML, each with its lines.
  */
-export function proseParagraphs(text: string, limit: number): string[] {
+export function proseParagraphs(text: string, limit: number): Paragraph[] {
   const lines = splitLines(text);
   const isProse = proseLines(lines);
-  const found: string[] = [];
+  const found: Paragraph[] = [];
   const paragraph: string[] = [];
-  const close = () => {
+  const close = (after: number) => {
+    const startLine = after - paragraph.length + 1;
     const words = paragraph.join(" ").replace(/\s+/g, " ").trim();
     paragraph.length = 0;
     // A row of links is navigation, not a description.
-    if (words && /[.!?:]|\w+\s+\w+\s+\w+\s+\w+/.test(words) && !/^(?:[^.]{1,40}[|•·]){2}/.test(words)) found.push(words);
+    if (words && /[.!?:]|\w+\s+\w+\s+\w+\s+\w+/.test(words) && !/^(?:[^.]{1,40}[|•·]){2}/.test(words)) found.push({ words, startLine, endLine: after });
   };
   for (let at = 0; at < lines.length && found.length < limit; at += 1) {
     const line = lines[at]!.slice(0, MAX_PROSE).trim();
     const words = plainWords(line.replace(/<\/?[a-z][^>]*>/gi, " "));
     const isPlain = isProse[at] && /[A-Za-zÀ-￿]{2}/.test(words) && !NOT_PROSE.test(line) && !/^ {0,3}(?:=+|-{2,}|~{3,})\s*$/.test(lines[at + 1] ?? "")
       && (paragraph.length > 0 || !/^\s{2,}/.test(lines[at]!) || line.startsWith("<"));
-    if (isPlain) paragraph.push(words); else close();
+    if (isPlain) paragraph.push(words); else close(at);
   }
-  close();
+  close(lines.length);
   return found.slice(0, limit);
 }
 
 export function openingParagraph(text: string): string {
-  return proseParagraphs(text, 1)[0] ?? "";
+  return proseParagraphs(text, 1)[0]?.words ?? "";
 }
 
-/** The paragraph that says what the thing is, when one of the first few does; otherwise the first that is not a pointer elsewhere. */
-export function describingParagraph(text: string): string {
+const isPointer = (words: string): boolean => /^(?:see|please|note|check|visit|read|click|if you|for (?:more|the)|looking|to (?:install|get|run)|this (?:readme|page|document)|welcome|want|english|warning|important|deprecated|you can|located|available (?:at|on|from)|download|latest|follow|join)\b/i.test(words) || /https?:\/\/\S+$/.test(words) || (/:$/.test(words) && !/\b(?:is|are) (?:an?|the)\b/.test(words)) || words.length < 20;
+const SAYS_WHAT = /\b(?:is|are|provides?|implements?|helps?|lets?|makes?|enables?|offers?|contains?|aims?|brings?|gives?|for)\b/i;
+
+/**
+ * The paragraphs that say what the thing is, the first of them being the one to
+ * quote: one of the first two that is not a pointer elsewhere, or else the first
+ * that describes something. What directly follows it is kept when it goes on
+ * describing.
+ */
+export function describingParagraphs(text: string): Paragraph[] {
   const paragraphs = proseParagraphs(text, 8);
-  const isPointer = (words: string) => /^(?:see|please|note|check|visit|read|click|if you|for (?:more|the)|looking|to (?:install|get|run)|this (?:readme|page|document)|welcome|want|english|warning|important|deprecated|you can|located|available (?:at|on|from)|download|latest|follow|join)\b/i.test(words) || /https?:\/\/\S+$/.test(words) || (/:$/.test(words) && !/\b(?:is|are) (?:an?|the)\b/.test(words)) || words.length < 20;
-  const says = /\b(?:is|are|provides?|implements?|helps?|lets?|makes?|enables?|offers?|contains?|aims?|brings?|gives?|for)\b/i;
-  return (paragraphs.slice(0, 2).find((words) => !isPointer(words)) ?? paragraphs.find((words) => !isPointer(words) && says.test(words)) ?? paragraphs[0] ?? "").replace(/:$/, ".");
+  const first = paragraphs.slice(0, 2).find(({ words }) => !isPointer(words)) ?? paragraphs.find(({ words }) => !isPointer(words) && SAYS_WHAT.test(words)) ?? paragraphs[0];
+  if (!first) return [];
+  const found = [first];
+  for (const next of paragraphs.slice(paragraphs.indexOf(first) + 1)) {
+    if (found.length === 3 || next.startLine - found.at(-1)!.endLine > 2 || next.endLine - first.startLine >= 12 || isPointer(next.words) || !SAYS_WHAT.test(next.words)) break;
+    found.push(next);
+  }
+  return found;
+}
+
+/** The first of them, as a text of its own. */
+export function describingParagraph(text: string): string {
+  return (describingParagraphs(text)[0]?.words ?? "").replace(/:$/, ".");
 }
 
 export function analyseDocument(text: string, language: string): FileFacts {
