@@ -1,6 +1,7 @@
 import { documentsFromMessage, splitAssistantOpenUiDocuments, TUI_SUBMISSION_MESSAGE } from "./ui/assistant-documents.js";
 import { uiDocumentPresentation } from "./ui/render.js";
 import { toolResultCard } from "../core/cards.js";
+import type { SacredMenuRow } from "./sacred-menu.js";
 import { createTuiPresentationProfile, type TuiPresentationProfile } from "./terminal-profile.js";
 import {
   hasMeaningfulToolResult,
@@ -45,26 +46,30 @@ export const EMPTY_HEADER_STATE: TuiHeaderState = {
 export interface TuiCommand {
   id: "onboarding" | "setup" | "sessions" | "library" | "review" | "courses" | "share" | "settings" | "debug" | "model" | "thinking" | "new-session" | "abort" | "retry" | "shell";
   label: string;
+  /** What the palette files it under. */
+  group: "Study" | "Tutor" | "Keating";
   shortcut?: string;
+  /** Few enough words to stand beside the label at 80 columns. */
   description: string;
 }
 
+/** In the order they are read: what a learner does, how the tutor answers, how Keating is set up. */
 export const TUI_COMMANDS: readonly TuiCommand[] = [
-  { id: "onboarding", label: "Replay onboarding", description: "Reset and replay the keyboard-first Keating tour" },
-  { id: "setup", label: "Profile & setup", description: "Change your name or profile image; configure providers, model, thinking, and runtime defaults" },
-  { id: "sessions", label: "Sessions", shortcut: "Ctrl+S", description: "Resume, rename, or fork a saved learning session" },
-  { id: "library", label: "Library", shortcut: "Ctrl+L", description: "Preview, export, or recoverably remove a saved artifact" },
-  { id: "review", label: "Review", description: "Review due cards and inspect estimated topic urgency" },
-  { id: "courses", label: "Courses", shortcut: "Ctrl+O", description: "Browse local or hosted courses and continue a lesson" },
-  { id: "share", label: "Share session", description: "Publish a read-only web rendering of this session" },
-  { id: "settings", label: "Settings", description: "Inspect capabilities and change real Pi runtime behavior" },
-  { id: "debug", label: "Debug service", description: "Inspect context, runtime events, tools, and Pi process diagnostics" },
-  { id: "model", label: "Select model", shortcut: ":m", description: "Search and select an authenticated Pi model" },
-  { id: "thinking", label: "Change thinking", shortcut: "Ctrl+T", description: "Cycle the reasoning level" },
-  { id: "new-session", label: "New session", shortcut: "Ctrl+N", description: "Start a fresh learning session" },
-  { id: "abort", label: "Stop response", shortcut: "Ctrl+X", description: "Abort the active response" },
-  { id: "retry", label: "Retry last prompt", shortcut: "Ctrl+R", description: "Resend the exact draft preserved after a failed send" },
-  { id: "shell", label: "Classic Pi shell", description: "Switch to the classic Pi interface" },
+  { group: "Study", id: "new-session", label: "New session", shortcut: "Ctrl+N", description: "Start fresh; this one stays saved" },
+  { group: "Study", id: "sessions", label: "Sessions", shortcut: "Ctrl+S", description: "Resume, rename or fork" },
+  { group: "Study", id: "review", label: "Review", description: "Due cards and fading topics" },
+  { group: "Study", id: "courses", label: "Courses", shortcut: "Ctrl+O", description: "Pick up a lesson" },
+  { group: "Study", id: "library", label: "Library", shortcut: "Ctrl+L", description: "Plans, maps, decks and exports" },
+  { group: "Tutor", id: "model", label: "Select model", shortcut: ":m", description: "Choose which model answers" },
+  { group: "Tutor", id: "thinking", label: "Change thinking", shortcut: "Ctrl+T", description: "Cycle the reasoning level" },
+  { group: "Tutor", id: "abort", label: "Stop response", shortcut: "Ctrl+X", description: "End the answer in progress" },
+  { group: "Tutor", id: "retry", label: "Retry last prompt", shortcut: "Ctrl+R", description: "Send the last failed draft again" },
+  { group: "Tutor", id: "share", label: "Share session", description: "Publish a read-only copy" },
+  { group: "Keating", id: "setup", label: "Profile & setup", description: "Your name or profile image, provider" },
+  { group: "Keating", id: "settings", label: "Settings", description: "How the tutor runs, and what to change" },
+  { group: "Keating", id: "onboarding", label: "Replay onboarding", description: "Take the keyboard tour again" },
+  { group: "Keating", id: "debug", label: "Debug service", description: "Context, events, tools, processes" },
+  { group: "Keating", id: "shell", label: "Classic Pi shell", description: "Leave for Pi's own interface" },
 ] as const;
 
 function asRecord(value: unknown): Record<string, unknown> {
@@ -350,4 +355,9 @@ export function transcriptMarkdown(
 
 export function commandOption(command: TuiCommand): string {
   return `${command.label}${command.shortcut ? `  ·  ${command.shortcut}` : ""}  —  ${command.description}`;
+}
+
+/** A command as the palette lists it. */
+export function commandRow({ group, label, description, shortcut }: TuiCommand): SacredMenuRow {
+  return { group, label, detail: description, ...(shortcut ? { hint: shortcut.replace("Ctrl+", "^") } : {}) };
 }

@@ -10,6 +10,16 @@ import type { HostContext } from "../context.js";
 import { busySurfaceNotice } from "./common.js";
 import { showModelPicker, showProviderLogin } from "./provider.js";
 
+/** Pi's thinking levels, least first. */
+const THINKING_MEANS = {
+  off: "answers at once",
+  minimal: "a glance before answering",
+  low: "short questions",
+  medium: "most lessons",
+  high: "proofs and long problems",
+  xhigh: "the hardest ones; slow",
+} as const;
+
 export type SetupDeps = Pick<HostContext, "client" | "controller" | "cwd" | "dialogs" | "openExternalUrl" | "state" | "surface" | "view">;
 
 export async function showSetupWizard(deps: SetupDeps, options: { confirm?: boolean } = {}): Promise<void> {
@@ -34,7 +44,7 @@ export async function showSetupWizard(deps: SetupDeps, options: { confirm?: bool
   const avatarChoice = await presentSelect(
     "Choose your profile image\nUse a built-in portrait, initials, or a local file. Change it later with /setup.",
     ["Built-in learner portrait", "Use my initials", "Choose local image…", "Keep current image"],
-    { initialFocus: "list" },
+    { selected: "Keep current image" },
   );
   let avatar: TuiProfile["avatar"] = state.tuiProfile.avatar;
   if (avatarChoice === "Built-in learner portrait") {
@@ -93,16 +103,26 @@ export async function showSetupWizard(deps: SetupDeps, options: { confirm?: bool
     } else {
       await showModelPicker(deps);
     }
-    const thinking = await presentSelect("Thinking effort", ["off", "minimal", "low", "medium", "high", "xhigh"]);
+    const thinking = await presentSelect("Thinking effort", Object.keys(THINKING_MEANS), {
+      descriptions: new Map(Object.entries(THINKING_MEANS)),
+      selected: state.headerState.thinking,
+    });
     if (thinking) await client.setThinkingLevel(thinking);
-    const defaults = await presentSelect("Runtime behavior", ["Recommended · retry on, compaction on, queues all", "Keep current runtime behavior"]);
-    if (defaults?.startsWith("Recommended")) {
+    const [recommended, keep] = ["Recommended · retry on, compaction on, queues all", "Keep current runtime behavior"] as const;
+    const defaults = await presentSelect("Runtime behavior", [recommended, keep], {
+      rows: new Map([
+        [recommended, { label: "Recommended", detail: "retry on, compaction on, queues sent together" }],
+        [keep, { label: "Keep it as it is", detail: "/settings changes each on its own" }],
+      ]),
+    });
+    if (defaults === recommended) {
       await Promise.all([
         client.setAutoRetry(true),
         client.setAutoCompaction(true),
         client.setSteeringMode("all"),
         client.setFollowUpMode("all"),
       ]);
+      state.autoRetry = true;
     }
     await markTuiOnboardingSeen(cwd, KEATING_VERSION);
     appendEntry({
@@ -113,8 +133,8 @@ export async function showSetupWizard(deps: SetupDeps, options: { confirm?: bool
         `${state.tuiProfile.displayName}'s terminal portrait is ready.`,
         `${models.length} authenticated model${models.length === 1 ? "" : "s"} detected.`,
         thinking ? `Thinking set to ${thinking}.` : "Thinking was not changed.",
-        "Use Ctrl+B for the side panel, :m for models, :p for every command, @path for files, and /setup to run this again.",
-        "Change your name or profile image anytime: type /setup, or open Profile in the side panel (^B).",
+        "Use Ctrl+B for the side panel, :m for models, :p for every command, @path for files.",
+        "Change your name or profile image anytime: type /setup, or open Profile in the side panel (Ctrl+B).",
         "Share publishes only after explicit confirmation and requires KEATING_SHARE_ORIGIN.",
       ].join("\n\n"),
     });

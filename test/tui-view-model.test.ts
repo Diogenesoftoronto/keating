@@ -2,6 +2,7 @@ import { describe, expect, test } from "bun:test";
 
 import {
   TUI_COMMANDS,
+  commandRow,
   sanitizeDiagnostic,
   transcriptEntriesFromMessages,
   transcriptMarkdown,
@@ -85,23 +86,28 @@ describe("TUI view model", () => {
   });
 
   test("exposes the connected product surfaces through the command catalog", () => {
-    expect(TUI_COMMANDS.map((command) => command.id)).toEqual([
-      "onboarding",
-      "setup",
-      "sessions",
-      "library",
-      "review",
-      "courses",
-      "share",
-      "settings",
-      "debug",
-      "model",
-      "thinking",
-      "new-session",
-      "abort",
-      "retry",
-      "shell",
+    expect(TUI_COMMANDS.map(({ group, id }) => `${group} ${id}`)).toEqual([
+      "Study new-session",
+      "Study sessions",
+      "Study review",
+      "Study courses",
+      "Study library",
+      "Tutor model",
+      "Tutor thinking",
+      "Tutor abort",
+      "Tutor retry",
+      "Tutor share",
+      "Keating setup",
+      "Keating settings",
+      "Keating onboarding",
+      "Keating debug",
+      "Keating shell",
     ]);
+    // At 80 columns the palette has this much room beside the longest label.
+    for (const { description } of TUI_COMMANDS) expect(description.length).toBeLessThanOrEqual(40);
+    expect(commandRow(TUI_COMMANDS.find((command) => command.id === "sessions")!)).toEqual({
+      group: "Study", label: "Sessions", detail: "Resume, rename or fork", hint: "^S",
+    });
     expect(TUI_COMMANDS.find((command) => command.id === "setup")).toMatchObject({
       label: "Profile & setup",
       description: expect.stringContaining("name or profile image"),

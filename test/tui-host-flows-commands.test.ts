@@ -3,6 +3,7 @@ import { mkdir, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { attachRecoveryEvents, restorePendingDraft, RUNTIME_DEBUG_EVENT_LIMIT } from "../src/tui/host/flows/recovery.js";
 import { exitToShell, runCommand, runCommandAndRefocus } from "../src/tui/host/flows/commands.js";
+import { composerCommands } from "../src/tui/host/flows/composer-hints.js";
 import { showCommandPalette, showFileReferencePicker, showTranscriptSearch, showUiActions } from "../src/tui/host/flows/pickers.js";
 import { presentPromptOutcome, retryLastPrompt, runExplicitShell, submit } from "../src/tui/host/flows/prompt.js";
 import { showDebug, showSettings } from "../src/tui/host/flows/settings.js";
@@ -52,16 +53,23 @@ describe("showTranscriptSearch / showUiActions", () => {
     harness.script(choose("Beta"));
     await showTranscriptSearch(harness.ctx);
     const dialog = harness.dialogs[0]!;
-    expect(dialog.kind === "select" && dialog.options).toEqual(["1. Alpha · first body", "2. Beta · second body"]);
+    if (dialog.kind !== "select") throw new Error("expected a list");
+    expect(dialog.options).toEqual(["1. Alpha · first body", "2. Beta · second body"]);
+    expect([...dialog.presentation.rows!.values()].map(({ label, detail }) => [label, detail])).toEqual([["Alpha", "first body"], ["Beta", "second body"]]);
+    // Typing looks through whole turns, and answers with the part that matched.
+    expect(dialog.presentation.find!("second").map(({ option, row }) => [option, row.detail])).toEqual([["2. Beta · second body", "second body"]]);
     expect(harness.state.interaction.focusArea).toBe("transcript");
-    expect(harness.status()).toContain("Showing transcript match 2/2");
+    expect(harness.status()).toContain("Entry 2 of 2");
   });
 
-  test("an empty transcript explains instead of opening a dialog", async () => {
+  test("with no conversation yet it explains instead of opening a dialog", async () => {
     harness = await createFlowHarness();
     await showTranscriptSearch(harness.ctx);
+    // The notice itself is not something to search either.
+    await showTranscriptSearch(harness.ctx);
     expect(harness.dialogs).toEqual([]);
-    expect(harness.entryTitles()).toEqual(["Transcript is empty"]);
+    expect(harness.entryTitles()).toEqual(["Transcript is empty", "Transcript is empty"]);
+    expect(harness.ctx.view.atHome()).toBe(true);
   });
 
   test("document actions run the chosen control; no document and read-only are explained", async () => {
@@ -95,9 +103,11 @@ describe("showFileReferencePicker", () => {
     harness.composer.value = "read @notes/es";
     harness.script(choose("essay.md"));
     await showFileReferencePicker(harness.ctx);
-    expect(harness.dialogs[0]!.title).toBe("Attach a project file to this prompt");
+    const dialog = harness.dialogs[0]!;
+    expect(dialog.title).toBe("Attach a project file");
+    expect(dialog.kind === "select" && dialog.presentation.rows!.get("notes/essay.md")).toEqual({ label: "essay.md", detail: "notes" });
     expect(harness.composer.value).toBe("read @notes/essay.md");
-    expect(harness.status()).toContain("will be attached");
+    expect(harness.status()).toContain("@notes/essay.md goes along with the question");
   });
 
   test("no matches leaves the draft alone", async () => {
@@ -106,7 +116,7 @@ describe("showFileReferencePicker", () => {
     await showFileReferencePicker(harness.ctx);
     expect(harness.dialogs).toEqual([]);
     expect(harness.composer.value).toBe("see @zzzz-no-such");
-    expect(harness.status()).toContain("No project files match @zzzz-no-such");
+    expect(harness.status()).toContain("No project file matches @zzzz-no-such");
   });
 });
 
@@ -169,14 +179,79 @@ describe("runCommand", () => {
 });
 
 describe("showSettings / showDebug", () => {
-  test("settings offers the documented actions and toggles retry against the current value", async () => {
-    harness = await createFlowHarness({ client: { getState: async () => ({ autoRetryEnabled: false }) } });
-    harness.script(choose("Toggle automatic retry"));
+  /** What the settings panel showed beside `label`, each time it was drawn. */
+  const values = (label: string) => harness!.dialogs.map((dialog) => (
+    dialog.kind === "select" ? [...dialog.presentation.rows!.values()].find((row) => row.label === label)?.hint : undefined
+  ));
+
+  test("settings stay up while values change in place, without a line in the transcript", async () => {
+    const runtime = { model: { provider: "anthropic", id: "claude-a" }, thinkingLevel: "low", autoCompactionEnabled: true, steeringMode: "all" };
+    harness = await createFlowHarness({
+      client: {
+        getState: async () => ({ ...runtime }),
+        cycleThinkingLevel: async () => { runtime.thinkingLevel = "medium"; return { level: "medium" }; },
+        setAutoCompaction: async (on: boolean) => { runtime.autoCompactionEnabled = on; },
+        setSteeringMode: async (mode: string) => { runtime.steeringMode = mode; },
+      },
+    });
+    harness.script(choose("Cycle thinking"), choose("Toggle automatic compaction"), choose("Toggle steering queue mode"), undefined);
     await showSettings(harness.ctx);
     const dialog = harness.dialogs[0]!;
     expect(dialog.kind === "select" && dialog.options).toEqual([...TUI_SETTINGS_ACTIONS]);
-    expect(harness.entryTitles()).toEqual(["Settings", "Automatic retry changed"]);
-    expect(harness.calls.client.map(([name]) => name)).toContain("setAutoRetry");
+    expect(dialog.kind === "select" && dialog.presentation.rows!.get("Select model")).toMatchObject({ label: "Model", detail: "claude-a" });
+    expect(values("Thinking")).toEqual(["low", "medium", "medium", "medium"]);
+    expect(values("Automatic compaction")).toEqual(["on", "on", "off", "off"]);
+    expect(values("Steering messages")).toEqual(["together", "together", "together", "one by one"]);
+    expect(harness.state.headerState.thinking).toBe("medium");
+    expect(harness.entries()).toEqual([]);
+  });
+
+  test("automatic retry, which Pi does not report, is on until it is turned off here, and that is remembered", async () => {
+    harness = await createFlowHarness();
+    harness.script(choose("Toggle automatic retry"), choose("Toggle automatic retry"), choose("Toggle automatic retry"), undefined);
+    await showSettings(harness.ctx);
+    expect(values("Automatic retry")).toEqual(["default", "off", "on", "off"]);
+    expect(harness.calls.client.filter(([name]) => name === "setAutoRetry")).toEqual([["setAutoRetry", false], ["setAutoRetry", true], ["setAutoRetry", false]]);
+    harness.dialogs.length = 0;
+    harness.script(undefined);
+    await showSettings(harness.ctx);
+    expect(values("Automatic retry")).toEqual(["off"]);
+  });
+
+  test("a change that fails closes the panel and says what happened", async () => {
+    harness = await createFlowHarness({ client: { setAutoCompaction: async () => { throw new Error("rpc down"); } } });
+    harness.script(choose("Toggle automatic compaction"));
+    await showSettings(harness.ctx);
+    expect(harness.entryTitles()).toEqual(["Settings change failed"]);
+  });
+
+  test("capabilities and privacy are printed when asked for", async () => {
+    harness = await createFlowHarness();
+    harness.script(choose("Show capabilities and privacy"));
+    await showSettings(harness.ctx);
+    expect(harness.entries().map(({ title, kind }) => [title, kind])).toEqual([["Settings", "artifact"]]);
+    expect(harness.entries()[0]!.body).toContain("Data and privacy");
+  });
+
+  test("what needs a tutor that is still starting waits for it, unless the learner has moved on", async () => {
+    let up!: () => void;
+    const started = new Promise<void>((resolve) => { up = resolve; });
+    harness = await createFlowHarness({ client: { getState: async () => { await started; harness!.state.starting = false; return {}; } } });
+    harness.state.starting = true;
+    harness.script(undefined);
+    const waiting = showSettings(harness.ctx);
+    expect(harness.status()).toBe("Settings opens once the tutor is up…");
+    expect(harness.dialogs).toEqual([]);
+    up();
+    await waiting;
+    expect(harness.dialogs).toHaveLength(1);
+
+    harness.state.starting = true;
+    const second = showSettings(harness.ctx);
+    harness.composer.value = "What is a limit?";
+    await second;
+    expect(harness.dialogs).toHaveLength(1);
+    expect(harness.composer.value).toBe("What is a limit?");
   });
 
   test("settings can prepare the /shell handoff in the composer", async () => {
@@ -186,15 +261,19 @@ describe("showSettings / showDebug", () => {
     expect(harness.composer.value).toBe("/shell");
   });
 
-  test("debug offers its four views and clears the captured event ring", async () => {
-    harness = await createFlowHarness();
+  test("debug says how much there is of everything, prints what is asked for, and clears the event ring", async () => {
+    harness = await createFlowHarness({ client: { getMessages: async () => [{ role: "user", content: "hi" }], getStderr: () => "warning" } });
     harness.state.runtimeDebugEvents.push({ at: "t", type: "agent_start", summary: "x" } as never);
-    harness.script(choose("Clear captured runtime events"));
+    harness.script(choose("Clear captured runtime events"), choose("Show runtime summary"));
     await showDebug(harness.ctx);
     const dialog = harness.dialogs[0]!;
-    expect(dialog.kind === "select" && dialog.options).toEqual([...TUI_DEBUG_ACTIONS]);
+    if (dialog.kind !== "select") throw new Error("expected a list");
+    expect(dialog.options).toEqual([...TUI_DEBUG_ACTIONS]);
+    expect([...dialog.presentation.rows!.values()].map((row) => row.hint)).toEqual([undefined, "1", "1", "some", undefined]);
     expect(harness.state.runtimeDebugEvents).toEqual([]);
-    expect(harness.entryTitles()).toContain("Runtime event ring cleared");
+    expect(harness.entryTitles()).toEqual(["Runtime event ring cleared"]);
+    await showDebug(harness.ctx);
+    expect(harness.entryTitles()).toEqual(["Runtime event ring cleared", "Debug service"]);
   });
 });
 
@@ -230,6 +309,18 @@ describe("prompt flows", () => {
     harness.script(undefined);
     await submit(harness.ctx, "/commands");
     expect(harness.dialogs[0]!.title).toBe("Keating commands");
+  });
+
+  test("every local command the composer advertises is run here, never sent to Pi", async () => {
+    const elsewhere = new Set(["shell", "onboarding", "setup"]);
+    for (const { name } of composerCommands([]).filter((command) => !elsewhere.has(command.name))) {
+      harness = await createFlowHarness();
+      harness.script(undefined);
+      await submit(harness.ctx, `/${name}`);
+      expect([name, harness.calls.client.some(([method]) => method === "prompt")]).toEqual([name, false]);
+      await harness.destroy();
+      harness = undefined;
+    }
   });
 
   test("/shell exits to the classic interface", async () => {

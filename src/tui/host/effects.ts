@@ -23,6 +23,7 @@ export interface TuiEffectHandlers {
   applyFocus(area: TuiFocusArea): void;
   toggleSidebar(): void;
   showFilePicker(): void;
+  completeCommand(): void;
   beginLeader(): void;
   endLeader(outcome: TuiLeaderOutcome): void;
   paintVimMode(mode: VimState): void;
@@ -45,6 +46,7 @@ export function applyTuiEffect(effect: TuiInteractionEffect, handlers: TuiEffect
     case "focus-apply": return handlers.applyFocus(effect.area);
     case "toggle-sidebar": return handlers.toggleSidebar();
     case "show-file-picker": return handlers.showFilePicker();
+    case "complete-command": return handlers.completeCommand();
     case "leader-begin": return handlers.beginLeader();
     case "leader-end": return handlers.endLeader(effect.outcome);
     case "vim-mode": return handlers.paintVimMode(effect.mode);

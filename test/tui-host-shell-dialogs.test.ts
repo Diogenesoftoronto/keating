@@ -220,6 +220,48 @@ describe("createTuiDialogs", () => {
     expect(await pending).toBe("option 4 even");
   }));
 
+  test("a narrowed list closes ranks but still says where each row came from", () => using({}, async ({ setup, dialogs, screen }) => {
+    const options = NINE.map((option) => option.replace("option", "model"));
+    const rows = new Map(options.map((option, index) => [option, { group: index < 5 ? "Near" : "Far", label: option }]));
+    const pending = dialogs.presentSelect("Pick", options, { rows });
+    const gap = async () => {
+      const lines = (await screen()).split("\n");
+      return lines.findIndex((line) => line.includes("model 6")) - lines.findIndex((line) => line.includes("model 5"));
+    };
+    expect(await gap()).toBe(2);
+    await setup.mockInput.typeText("model");
+    await setup.flush();
+    expect(await gap()).toBe(1);
+    expect(await screen()).toMatch(/Near +model 1/);
+    expect(await screen()).toMatch(/Far +model 6/);
+    dialogs.cancel();
+    await pending;
+  }));
+
+  test("a list can look further than its own rows for what was typed", () => using({}, async ({ setup, dialogs, screen, press }) => {
+    const pending = dialogs.presentSelect("Search", ["one", "two"], {
+      initialFocus: "filter",
+      find: (query) => (query === "deep" ? [{ option: "two", row: { label: "two", detail: "…what lies deep in it" } }] : []),
+    });
+    await setup.mockInput.typeText("deep");
+    await setup.flush();
+    expect(await screen()).toContain("two  …what lies deep in it");
+    await press("RETURN");
+    expect(await pending).toBe("two");
+  }));
+
+  test("the space bar chooses in a list, and types in a filter", () => using({}, async ({ setup, dialogs, press }) => {
+    const card = dialogs.presentSelect("Card", ["Reveal answer", "Stop here"]);
+    await press(" ");
+    expect(await card).toBe("Reveal answer");
+    const pending = dialogs.presentSelect("Pick", NINE);
+    await setup.mockInput.typeText("option 4");
+    await setup.flush();
+    expect(dialogs.isOpen()).toBe(true);
+    await press("RETURN");
+    expect(await pending).toBe("option 4");
+  }));
+
   test("a filter that matches nothing says so and chooses nothing", () => using({}, async ({ setup, dialogs, screen, press }) => {
     const pending = dialogs.presentSelect("Pick", NINE);
     await setup.mockInput.typeText("zebra");
@@ -384,6 +426,7 @@ describe("applyTuiEffects", () => {
       applyFocus: (a) => calls.push(`applyFocus:${a}`),
       toggleSidebar: () => calls.push("toggleSidebar"),
       showFilePicker: () => calls.push("showFilePicker"),
+      completeCommand: () => calls.push("completeCommand"),
       beginLeader: () => calls.push("beginLeader"),
       endLeader: (o) => calls.push(`endLeader:${o.kind}`),
       paintVimMode: (m) => calls.push(`paintVimMode:${m}`),
@@ -409,6 +452,7 @@ describe("applyTuiEffects", () => {
       { type: "focus-apply", area: "sidebar" },
       { type: "toggle-sidebar" },
       { type: "show-file-picker" },
+      { type: "complete-command" },
       { type: "leader-begin" },
       { type: "leader-end", outcome: { kind: "cancel" } },
       { type: "vim-mode", mode: "normal" },
@@ -422,7 +466,7 @@ describe("applyTuiEffects", () => {
     applyTuiEffects(effects, handlers);
     expect(calls).toEqual([
       "abortProviderLogin", "cancelDialog", "scrollDialog:-1", "moveDialogSelection:1", "focusDialog:previous", "setStatus:hi",
-      "applyFocus:sidebar", "toggleSidebar", "showFilePicker", "beginLeader", "endLeader:cancel",
+      "applyFocus:sidebar", "toggleSidebar", "showFilePicker", "completeCommand", "beginLeader", "endLeader:cancel",
       "paintVimMode:normal", "vimEdit:undo", "renderOnboarding", "finishOnboarding:skipped",
       "moveHomeSelection:1", "chooseHomeSelection", "invoke:palette",
     ]);

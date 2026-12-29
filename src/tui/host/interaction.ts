@@ -53,6 +53,8 @@ export interface TuiKeyContext {
   readonly composerAllowsLeader: boolean;
   /** Composer ends in an `@file` reference that Tab should browse. */
   readonly fileReferenceActive: boolean;
+  /** Composer holds the beginning of a slash command that Tab can finish. */
+  readonly commandCompletable: boolean;
   readonly onboardingPageCount: number;
   /** The home screen is up and nothing has been typed: its rows answer to the arrows and Enter. */
   readonly homeHasKeys: boolean;
@@ -76,6 +78,7 @@ export type TuiInteractionEffect =
   | { readonly type: "focus-apply"; readonly area: TuiFocusArea }
   | { readonly type: "toggle-sidebar" }
   | { readonly type: "show-file-picker" }
+  | { readonly type: "complete-command" }
   | { readonly type: "leader-begin" }
   | { readonly type: "leader-end"; readonly outcome: TuiLeaderOutcome }
   | { readonly type: "vim-mode"; readonly mode: VimState }
@@ -229,6 +232,9 @@ const tabStage: KeyStage = ({ state, key, context }) => {
   if (state.focusArea === "sidebar") return done(state);
   if (state.focusArea === "composer" && context.fileReferenceActive) {
     return done(state, "all", [{ type: "show-file-picker" }]);
+  }
+  if (state.focusArea === "composer" && context.commandCompletable) {
+    return done(state, "all", [{ type: "complete-command" }]);
   }
   const area: TuiFocusArea = state.focusArea === "composer" && context.transcriptVisible
     ? "transcript"

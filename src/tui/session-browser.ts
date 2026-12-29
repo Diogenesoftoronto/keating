@@ -40,8 +40,11 @@ function compactText(value: string, maxWidth: number): string {
   return sacredTruncateText(sacredSanitizeText(value), maxWidth);
 }
 
+/** Lists cut a title to the room they have; this only keeps a pasted page from being one. */
+const MAX_TITLE = 80;
+
 function sessionTitle(session: TuiSessionInfo): string {
-  return compactText(session.name || session.firstMessage || session.id, 48) || "Untitled session";
+  return compactText(session.name || session.firstMessage || session.id, MAX_TITLE) || "Untitled session";
 }
 
 export function tuiSessionItems(sessions: readonly TuiSessionInfo[], activePath?: string): TuiSessionItem[] {
@@ -190,8 +193,15 @@ export const SESSION_ACTIONS = [
   "Resume and rename",
   "Fork whole current branch",
   "Fork from an earlier turn",
-  "Cancel",
 ] as const;
+
+/** What each action does, beside it in the list. */
+export const SESSION_ACTION_MEANS: ReadonlyMap<string, string> = new Map(Object.entries({
+  "Resume session": "carry on where it stopped",
+  "Resume and rename": "and give it a name",
+  "Fork whole current branch": "a copy; this one stays as it is",
+  "Fork from an earlier turn": "go back to a question of yours",
+} satisfies Record<(typeof SESSION_ACTIONS)[number], string>));
 
 export function forkMessageOption(message: { entryId: string; text: string }, index: number): string {
   const prefix = `${index + 1}. `;

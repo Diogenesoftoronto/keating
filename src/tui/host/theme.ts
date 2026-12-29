@@ -96,5 +96,13 @@ export function markdownSyntaxStyle(theme: TuiTheme): SyntaxStyle {
     "markup.quote": style("muted", { italic: true }),
     label: style("muted"),
     "punctuation.special": style("muted"),
+    // Rules, table lines and the bar beside a quotation.
+    conceal: style("border"),
+    // Code keeps to three inks as well: what the language says, what is quoted, and what is remarked.
+    keyword: style("info"),
+    string: style("accent"),
+    number: style("accent"),
+    comment: style("muted", { italic: true }),
+    function: style("text", { bold: true }),
   });
 }

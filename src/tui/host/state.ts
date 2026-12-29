@@ -56,6 +56,8 @@ export interface HostState {
   activeUiDocument: UiDocument | null;
   activeUiControls: UiDocumentControl[];
   firstRunHasProvider: boolean | undefined;
+  /** What automatic retry was last set to from here; Pi does not report it. */
+  autoRetry: boolean | null;
   tuiProfile: TuiProfile;
   sidebar: SacredSidebar<string> | null;
   sidebarSessionTree: ReturnType<typeof tuiSessionTreeRows>;
@@ -92,6 +94,7 @@ export function createHostState(init: HostStateInit): HostState {
     activeUiDocument: null,
     activeUiControls: [],
     firstRunHasProvider: undefined,
+    autoRetry: null,
     tuiProfile: init.tuiProfile,
     sidebar: null,
     sidebarSessionTree: [],

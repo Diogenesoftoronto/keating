@@ -1,26 +1,18 @@
 /**
  * Browse, resume, rename and fork saved project sessions.
  */
-import { SESSION_ACTIONS, forkMessageOption, sessionOption, tuiSessionItems } from "../../session-browser.js";
+import { SESSION_ACTIONS, SESSION_ACTION_MEANS, forkMessageOption, sessionOption, sessionRow, tuiSessionItems } from "../../session-browser.js";
 import { sanitizeDiagnostic } from "../../view-model.js";
 import type { HostContext } from "../context.js";
-import { restoreIdleStatus } from "./common.js";
+import { busySurfaceNotice, chooseFrom, restoreIdleStatus } from "./common.js";
 
 export type SessionsDeps = Pick<HostContext, "controller" | "cwd" | "dialogs" | "listSessions" | "sidebar" | "state" | "view">;
 
 export async function showSessions(deps: SessionsDeps): Promise<void> {
-  const { cwd, controller, state, dialogs, sidebar, listSessions } = deps;
+  const { cwd, controller, dialogs, sidebar, listSessions } = deps;
   const { appendEntry, status } = deps.view;
   const { presentSelect, presentTextInput } = dialogs;
-  if (state.busy) {
-    appendEntry({
-      id: `sessions-busy-${Date.now()}`,
-      kind: "notice",
-      title: "Sessions unavailable while responding",
-      body: "Stop the active response with Ctrl+X, then open Sessions again. Your conversation remains saved.",
-    });
-    return;
-  }
+  if (busySurfaceNotice(deps, "Sessions")) return;
   status.content = "Loading project sessions…";
   try {
     const items = tuiSessionItems(await listSessions(cwd), controller.getCurrentSessionPath());
@@ -29,21 +21,19 @@ export async function showSessions(deps: SessionsDeps): Promise<void> {
         id: `sessions-empty-${Date.now()}`,
         kind: "notice",
         title: "No saved sessions",
-        body: "This project has no persisted Pi sessions yet. Send a prompt to create one.",
+        body: "This project has none yet. The first question starts one.",
       });
       return;
     }
-    const sessionOptions = items.map((item, index) => sessionOption(item, index));
-    const selected = await presentSelect("Sessions · active and fork lineage are labelled", sessionOptions);
-    if (selected === undefined) return;
-    const item = items[sessionOptions.indexOf(selected)];
+    const item = await chooseFrom(dialogs, "Sessions · newest first", items, (session, index) => ({
+      option: sessionOption(session, index), row: sessionRow(session),
+    }));
     if (!item) return;
 
-    const action = await presentSelect(
-      `${item.title}${item.parentSessionPath ? " · forked session" : " · original session"}`,
-      [...SESSION_ACTIONS],
-    );
-    if (action === undefined || action === "Cancel") return;
+    const action = await presentSelect(`${item.parentSessionPath ? "Forked session" : "Session"}\n${item.title}`, [...SESSION_ACTIONS], {
+      descriptions: SESSION_ACTION_MEANS,
+    });
+    if (action === undefined) return;
     if (action === "Resume session") {
       await controller.resumeSession(item.path);
       await sidebar.refreshSessions();
@@ -73,10 +63,10 @@ export async function showSessions(deps: SessionsDeps): Promise<void> {
         });
         return;
       }
-      const messageOptions = messages.map(forkMessageOption);
-      const selectedMessage = await presentSelect("Fork from earlier turn · original remains saved", messageOptions);
-      if (selectedMessage === undefined) return;
-      const message = messages[messageOptions.indexOf(selectedMessage)];
+      const message = await chooseFrom(dialogs, "Fork from an earlier turn · the original stays saved", messages, (candidate, index) => ({
+        option: forkMessageOption(candidate, index),
+        row: { lead: `${index + 1}  `.padStart(String(messages.length).length + 2), label: candidate.text.replace(/\s+/g, " ").trim() || `Turn ${index + 1}` },
+      }));
       if (message) {
         await controller.forkFromMessage(message.entryId);
         await sidebar.refreshSessions();

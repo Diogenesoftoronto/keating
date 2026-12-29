@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, test } from "bun:test";
 import { SelectRenderableEvents, TextAttributes } from "@opentui/core";
 import { createTestRenderer } from "@opentui/core/testing";
+import fc from "fast-check";
 import { createTuiTheme } from "../src/tui/host/theme.js";
 import {
   SacredMenuRenderable,
@@ -99,6 +100,40 @@ describe("menuLines", () => {
     const [line] = menuLines([{ label: "New session", detail: "Start a fresh learning session" }], { width: 60, glyphMode: "unicode", query: "SESSION" }).lines;
     expect(line!.cells.filter((cell) => cell.bold).map((cell) => cell.text)).toEqual(["session", "session"]);
     expect(text(line)).toBe("  New session  Start a fresh learning session");
+  });
+
+  test("sets a long group's name above its rows instead of taking their room", () => {
+    const rows = [
+      { group: "Linear transformations", label: "Matrices", hint: "15 min" },
+      { group: "Linear transformations", label: "Composition" },
+      { group: "Bases", label: "Changing the basis" },
+    ];
+    const { lines, bar } = menuLines(rows, { width: 34, glyphMode: "unicode" });
+    expect(lines.map(text)).toEqual([
+      "  Linear transformations",
+      "  Matrices                 15 min",
+      "  Composition",
+      "",
+      "  Bases",
+      "  Changing the basis",
+    ]);
+    expect(lines.map((line) => line.row)).toEqual([null, 0, 1, null, null, 2]);
+    expect(bar).toBe(0);
+  });
+
+  test("says beforehand how many lines it will take and how wide it wants to be", () => {
+    const words = fc.stringMatching(/^[a-z]{1,24}$/);
+    const row = fc.record({
+      group: fc.option(fc.constantFrom("Near", "Far", "A group with a long name"), { nil: undefined }),
+      label: words,
+      detail: fc.option(words, { nil: undefined }),
+      hint: fc.option(fc.constantFrom("^S", "in 3d"), { nil: undefined }),
+    });
+    fc.assert(fc.property(fc.array(row, { minLength: 1, maxLength: 8 }), fc.integer({ min: 20, max: 120 }), (rows, width) => {
+      expect(menuLines(rows, { width, glyphMode: "unicode" }).lines).toHaveLength(menuHeight(rows));
+      const roomy = menuLines(rows, { width: Math.max(menuWidth(rows), 80), glyphMode: "unicode" });
+      expect(roomy.cut.size).toBe(0);
+    }), { numRuns: 200 });
   });
 
   test("speaks ASCII when the terminal does", () => {

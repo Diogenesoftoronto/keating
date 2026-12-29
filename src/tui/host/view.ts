@@ -46,6 +46,8 @@ export interface HostView {
   /** Bring the composer's frame up to date with what Keating is doing. */
   renderActivity(): void;
   idleStatus(): string;
+  /** True while the status line reads out a notice that the home screen has no other place for. */
+  readsAside(): boolean;
   statusLine(hints: string): string;
   synchronizeFocusArea(next: TuiFocusArea): void;
   applyFocusArea(area: TuiFocusArea): void;
@@ -97,6 +99,7 @@ export function createHostView(deps: HostViewDeps): HostView {
   const place = placeName(cwd, homedir());
   let layout: TuiPage = tuiPage(renderer.terminalWidth, renderer.terminalHeight);
   let statusText = "";
+  let aside: string | null = null;
   /** The window has the desktop's focus, as far as the terminal has said. */
   let windowFocused = true;
 
@@ -113,6 +116,7 @@ export function createHostView(deps: HostViewDeps): HostView {
 
   const touring = () => state.interaction.onboarding.active;
   const atHome = () => !touring() && state.streaming === null && state.entries.every(isAside);
+  const readsAside = () => atHome() && statusText === aside;
   const homeHasKeys = () => atHome() && state.interaction.modal === null && state.interaction.focusArea === "composer" && input.value === "";
 
   // --- which surface is up ----------------------------------------------------
@@ -177,7 +181,7 @@ export function createHostView(deps: HostViewDeps): HostView {
     paintComposer();
     home.armed = homeHasKeys();
     if (next === "composer") {
-      if (!state.busy) status.content = idleStatus();
+      if (!state.busy && !readsAside()) status.content = idleStatus();
     } else if (next === "transcript") {
       status.content = statusLine(`↑/↓ scroll · ^F search · tab ${state.sidebar?.visible ? "panel" : "composer"}`);
     } else {
@@ -271,7 +275,7 @@ export function createHostView(deps: HostViewDeps): HostView {
     state.entries.push(entry);
     renderTranscript();
     renderHeader();
-    if (atHome()) status.content = [entry.title, entry.body.trim()].filter(Boolean).join(" · ");
+    if (atHome()) status.content = aside = [entry.title, entry.body.trim()].filter(Boolean).join(" · ");
   };
   const revealEntry = (index: number) => {
     const { entries } = state;
@@ -343,9 +347,10 @@ export function createHostView(deps: HostViewDeps): HostView {
     synchronizeFocusArea, applyFocusArea, setFocusArea, paintVimMode, setVimState,
     vimEdit: (action) => applyVimEdit(input, action),
     renderOnboarding, updateResponsiveLayout, updateHints, modalChanged,
-    atHome, homeHasKeys,
+    atHome, homeHasKeys, readsAside,
     learnHome: (facts) => home.learn(facts),
     moveHomeSelection(direction) {
+      if (readsAside()) status.content = idleStatus();
       home.move(direction);
       home.stage.stir();
     },

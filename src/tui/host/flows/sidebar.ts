@@ -9,9 +9,9 @@ import { sidePanelFits } from "../../page.js";
 import { createSacredSidebar, type SacredSidebarNavigationItem } from "../../sacred-sidebar.js";
 import { sessionTreeRow, tuiSessionTreeRows } from "../../session-browser.js";
 import { TUI_COMMANDS } from "../../view-model.js";
-import type { HostContext, HostSidebarControl } from "../context.js";
+import type { HostSidebarControl } from "../context.js";
 import { runCommand, type CommandDeps } from "./commands.js";
-import { showCommandPalette, type PickerDeps } from "./pickers.js";
+import { showCommandPalette } from "./pickers.js";
 
 /** Hints are the real leader keys; Profile has none, so it shows none. */
 export const SIDEBAR_NAVIGATION: readonly SacredSidebarNavigationItem[] = [
@@ -24,7 +24,7 @@ export const SIDEBAR_NAVIGATION: readonly SacredSidebarNavigationItem[] = [
   { id: "setup", label: "Profile" },
 ];
 
-export type SidebarDeps = CommandDeps & PickerDeps & Pick<HostContext, "theme">;
+export type SidebarDeps = CommandDeps;
 
 /** Where the panel mounts; the shell's outermost box satisfies this. */
 export interface SidebarMount {
@@ -126,7 +126,7 @@ export function createSidebarControl(deps: SidebarDeps, mount: SidebarMount): Ho
 
   const toggle = () => {
     if (!sidePanelFits(renderer.terminalWidth, renderer.terminalHeight)) {
-      status.content = "The side panel needs at least 88 columns × 22 rows. Sessions remain available with :s.";
+      status.content = "The panel needs 88 columns × 22 rows · :s sessions";
       return;
     }
     state.sidebarExpanded = !state.sidebarExpanded;

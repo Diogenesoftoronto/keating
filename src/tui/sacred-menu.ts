@@ -30,7 +30,7 @@ export interface SacredMenuRow {
   readonly detail?: string;
   /** Flush right: a shortcut, an age, a setting's value. */
   readonly hint?: string;
-  /** Printed in the margin beside the first row of each run that shares it. */
+  /** Printed once for each run of rows that share it: in the margin when it is short, above them when it is long. */
   readonly group?: string;
   /** Drawn before the label and never shortened: a tree's branches. */
   readonly lead?: string;
@@ -54,7 +54,7 @@ export interface MenuCell extends ChromeSpan {
 }
 
 export interface MenuLine {
-  /** Index of the row this line belongs to; null for the blank line between groups. */
+  /** Index of the row this line belongs to; null for the space between groups and for a group's name above it. */
   readonly row: number | null;
   readonly cells: readonly MenuCell[];
 }
@@ -81,6 +81,8 @@ const MARKER = 2;
 const GAP = 2;
 /** The group names need a margin; below this much room beside it they are left out. */
 const MIN_ROOM_BESIDE_GROUPS = { plain: 26, detailed: 46 } as const;
+/** Longer than this, a group's name would take the rows' room, and stands above them instead. */
+const MAX_GROUP_BESIDE = 16;
 const MIN_LABEL = 14;
 /** A detail column narrower than this shows only ellipses. */
 const MIN_DETAIL = 12;
@@ -99,6 +101,9 @@ function marked(text: string, query: string, ink: TuiColorRole, x: number): Menu
 }
 
 const widest = (texts: readonly string[]) => Math.max(0, ...texts.map(sacredTextWidth));
+const groupsStandAbove = (rows: readonly SacredMenuRow[]) => widest(rows.map((row) => row.group ?? "")) > MAX_GROUP_BESIDE;
+/** Whether row `index` is the first of a group. */
+const opensGroup = (rows: readonly SacredMenuRow[], index: number) => Boolean(rows[index]!.group) && rows[index]!.group !== rows[index - 1]?.group;
 
 /** Cells a menu would like so that no row is cut. */
 export function menuWidth(rows: readonly SacredMenuRow[]): number {
@@ -112,7 +117,7 @@ export function menuWidth(rows: readonly SacredMenuRow[]): number {
     widest(rows.map((row) => row.hint ?? "")),
   ];
   const words = Math.max(labels, details > 0 ? beside + GAP + details : 0);
-  return (groups > 0 ? 1 + groups + GAP : 0) + MARKER + words + (hints > 0 ? GAP + hints : 0) + 1;
+  return (groups > 0 && !groupsStandAbove(rows) ? 1 + groups + GAP : 0) + MARKER + words + (hints > 0 ? GAP + hints : 0) + 1;
 }
 
 export function menuLines(rows: readonly SacredMenuRow[], options: MenuLayoutOptions): MenuLayout {
@@ -123,7 +128,8 @@ export function menuLines(rows: readonly SacredMenuRow[], options: MenuLayoutOpt
 
   const wantsDetail = rows.some((row) => row.detail);
   const margin = 1 + widest(rows.map((row) => plain(row.group))) + GAP;
-  const grouped = rows.some((row) => row.group) && width - margin >= MIN_ROOM_BESIDE_GROUPS[wantsDetail ? "detailed" : "plain"];
+  const above = groupsStandAbove(rows);
+  const grouped = !above && rows.some((row) => row.group) && width - margin >= MIN_ROOM_BESIDE_GROUPS[wantsDetail ? "detailed" : "plain"];
   const bar = grouped ? margin : 0;
   const hints = widest(rows.map((row) => plain(row.hint)));
   // Only a label with a detail beside it has to end where the details begin.
@@ -145,10 +151,11 @@ export function menuLines(rows: readonly SacredMenuRow[], options: MenuLayoutOpt
       if (sacredTextWidth(text) > limit) cut.add(index);
       return sacredTruncateText(text, limit, glyphMode);
     };
-    const opensGroup = Boolean(row.group) && row.group !== rows[index - 1]?.group;
-    if (opensGroup && index > 0 && !options.dense) lines.push({ row: null, cells: [] });
+    const opens = opensGroup(rows, index);
+    if (opens && index > 0 && !options.dense) lines.push({ row: null, cells: [] });
+    if (opens && above) lines.push({ row: null, cells: [{ x: MARKER, text: sacredTruncateText(plain(row.group), width - MARKER - 1, glyphMode), ink: "muted" }] });
     const cells: MenuCell[] = [];
-    if (grouped && opensGroup) cells.push({ x: 1, text: plain(row.group), ink: "muted" });
+    if (opens && grouped) cells.push({ x: 1, text: plain(row.group), ink: "muted" });
     const start = bar + MARKER;
     const lead = plain(row.lead);
     if (lead) cells.push({ x: start, text: lead, ink: "border" });
@@ -164,9 +171,11 @@ export function menuLines(rows: readonly SacredMenuRow[], options: MenuLayoutOpt
   return { lines, bar, cut };
 }
 
-/** Rows a menu needs to show everything at once, blank lines between groups included. */
+/** Lines a menu needs to show everything at once, with the space between groups. */
 export function menuHeight(rows: readonly SacredMenuRow[]): number {
-  return rows.length + rows.filter((row, index) => index > 0 && row.group && row.group !== rows[index - 1]!.group).length;
+  const groups = rows.filter((_, index) => opensGroup(rows, index)).length;
+  const spaces = groups > 0 && rows[0]!.group ? groups - 1 : groups;
+  return rows.length + spaces + (groupsStandAbove(rows) ? groups : 0);
 }
 
 /**

@@ -19,6 +19,7 @@ const context = (overrides: Partial<TuiKeyContext> = {}): TuiKeyContext => ({
   transcriptVisible: true,
   composerAllowsLeader: true,
   fileReferenceActive: false,
+  commandCompletable: false,
   onboardingPageCount: 4,
   homeHasKeys: false,
   ...overrides,
@@ -253,6 +254,7 @@ describe("focus", () => {
   test("Tab in the composer on a file reference opens the picker", () => {
     const result = press(base, "tab", { fileReferenceActive: true });
     expect(result.effects).toEqual([{ type: "show-file-picker" }]);
+    expect(press(base, "tab", { commandCompletable: true }).effects).toEqual([{ type: "complete-command" }]);
     expect(result.state.focusArea).toBe("composer");
   });
 
@@ -366,6 +368,7 @@ const contextArb: fc.Arbitrary<TuiKeyContext> = fc.record({
   transcriptVisible: fc.boolean(),
   composerAllowsLeader: fc.boolean(),
   fileReferenceActive: fc.boolean(),
+  commandCompletable: fc.boolean(),
   onboardingPageCount: fc.integer({ min: 0, max: 8 }),
   homeHasKeys: fc.boolean(),
 });

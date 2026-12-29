@@ -19,4 +19,19 @@ describe("TUI search primitives", () => {
     expect(results[0]?.entry.id).toBe("a");
     expect(results[0]?.excerpt).toContain("Limits");
   });
+
+  test("asks for every word, puts the exact phrase first, and otherwise keeps the conversation's order", () => {
+    const entry = (id: string, body: string) => ({ id, kind: "assistant" as const, title: "Keating", body });
+    const entries = [
+      entry("apart", "Energy is conserved; motion only moves it around."),
+      entry("neither", "e n e r g y spelled out does not count, nor does motion."),
+      entry("phrase", `${"A long way in, after many other words. ".repeat(4)}The energy of\n motion is what the brakes take away.`),
+      entry("again", "Motion first, then energy."),
+    ];
+    const results = searchTranscript(entries, "  Energy of motion ");
+    expect(results.map((result) => result.entry.id)).toEqual(["phrase"]);
+    expect(results[0]!.excerpt).toMatch(/^….*The energy of motion is what the brakes take away\.$/);
+    expect(searchTranscript(entries, "motion energy").map((result) => [result.entry.id, result.index])).toEqual([["apart", 0], ["phrase", 2], ["again", 3]]);
+    expect(searchTranscript(entries, "   ")).toEqual([]);
+  });
 });

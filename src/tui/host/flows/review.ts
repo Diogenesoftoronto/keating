@@ -1,73 +1,104 @@
 /**
- * Spaced-repetition review: summary, due-card rating and deck generation.
+ * Spaced-repetition review: the due cards one after another, or a deck for a
+ * topic that is fading when no card is due.
  */
 import { flashcardsTopicArtifact } from "../../../core/project.js";
 import { type SrsRating, formatDueIn } from "../../learner-contracts.js";
-import { loadTuiReviewDashboard, rateTuiReviewCard, reviewCardOption } from "../../review.js";
+import { REVIEW_RATINGS, type TuiReviewCard, type TuiReviewDashboard, loadTuiReviewDashboard, rateTuiReviewCard, ratingRows, reviewCardOption, reviewCardRow } from "../../review.js";
 import { sanitizeDiagnostic } from "../../view-model.js";
 import type { HostContext } from "../context.js";
-import { busySurfaceNotice, restoreIdleStatus } from "./common.js";
+import { busySurfaceNotice, chooseFrom, restoreIdleStatus } from "./common.js";
 
 export type ReviewDeps = Pick<HostContext, "cwd" | "dialogs" | "state" | "surface" | "view">;
 
-export async function showReview(deps: ReviewDeps): Promise<void> {
-  const { cwd, surface, dialogs } = deps;
-  const { appendEntry, status } = deps.view;
+const cards = (count: number) => `${count} card${count === 1 ? "" : "s"}`;
+
+/** What came of a round, in one line: how many cards, how they went and when the next one is back. */
+function roundSummary(rated: readonly { rating: number; dueAt: string }[], due: number, now: string): string {
+  const tally = REVIEW_RATINGS.flatMap((option, rating) => {
+    const count = rated.filter((card) => card.rating === rating).length;
+    return count > 0 ? [`${count} ${option.slice(4).toLowerCase()}`] : [];
+  }).join(", ");
+  const next = rated.map((card) => card.dueAt).sort()[0]!;
+  return `${rated.length === due ? cards(due) : `${rated.length} of ${cards(due)}`} · ${tally} · next one ${formatDueIn(next, now)}`;
+}
+
+/** From the card chosen on, a question and an answer at a time, until every due card is done or the learner stops. */
+async function reviewDueCards(deps: ReviewDeps, due: readonly TuiReviewCard[], now: string): Promise<void> {
+  const { cwd, dialogs } = deps;
   const { presentSelect } = dialogs;
+  const first = await chooseFrom(dialogs, `Review · ${cards(due.length)} due, longest overdue first`, due, (card, index) => ({
+    option: reviewCardOption(card, index, now), row: reviewCardRow(card, now),
+  }));
+  if (!first) return;
+  const from = due.indexOf(first);
+  const queue = [...due.slice(from), ...due.slice(0, from)];
+  const rated: { rating: number; dueAt: string }[] = [];
+  try {
+    for (const [index, card] of queue.entries()) {
+      const title = `Card ${index + 1} of ${queue.length}\n${card.front}`;
+      const reveal = await presentSelect(title, ["Reveal answer", "Stop here"], {
+        descriptions: new Map([["Reveal answer", "once you have said it to yourself"]]),
+      });
+      if (reveal !== "Reveal answer") return;
+      const shownAt = new Date().toISOString();
+      const choice = await presentSelect(title, [...REVIEW_RATINGS, "Stop here"], {
+        message: card.back, rows: ratingRows(card, shownAt), selected: "2 · Good",
+      });
+      const rating = REVIEW_RATINGS.findIndex((option) => option === choice);
+      if (rating < 0) return;
+      const { next } = await rateTuiReviewCard(cwd, card, rating as SrsRating, shownAt);
+      rated.push({ rating, dueAt: next.dueAt });
+    }
+  } finally {
+    if (rated.length > 0) {
+      deps.view.appendEntry({
+        id: `review-rated-${Date.now()}`,
+        kind: "notice",
+        title: "Review recorded",
+        body: roundSummary(rated, due.length, new Date().toISOString()),
+      });
+    }
+  }
+}
+
+/** No card is due, but some topics probably need another look: make cards for one, then review them. */
+async function reviewFadingTopic(deps: ReviewDeps, topics: TuiReviewDashboard["dueTopics"]): Promise<void> {
+  const { cwd, surface, dialogs } = deps;
+  const topic = await chooseFrom(dialogs, "Fading topics · an estimate from your local history, not proven mastery", topics, (candidate, index) => ({
+    option: `${index + 1}. ${candidate.title}`,
+    row: {
+      label: candidate.title,
+      detail: `perhaps ${Math.round(candidate.estimatedRetention * 100)}% kept`,
+      hint: `${Math.floor(candidate.daysSinceLastSeen)}d ago`,
+    },
+  }));
+  if (!topic) return;
+  const confirmed = await surface.presentConfirm("Generate review cards?", `Keating writes a deck for ${topic.title} from its local material, without asking a model. The cards are due at once.`);
+  if (!confirmed) return;
+  const generated = await flashcardsTopicArtifact(cwd, topic.slug);
+  deps.view.appendEntry({ id: `review-generated-${Date.now()}`, kind: "notice", title: "Review deck generated", body: generated.flashcardsPath });
+  await showReview(deps);
+}
+
+export async function showReview(deps: ReviewDeps): Promise<void> {
+  const { appendEntry, status } = deps.view;
   if (busySurfaceNotice(deps, "Review")) return;
   status.content = "Loading review queue…";
   try {
     const now = new Date().toISOString();
-    const dashboard = await loadTuiReviewDashboard(cwd, now);
+    const dashboard = await loadTuiReviewDashboard(deps.cwd, now);
+    if (dashboard.dueCards.length > 0) return await reviewDueCards(deps, dashboard.dueCards, now);
+    if (dashboard.dueTopics.length > 0) return await reviewFadingTopic(deps, dashboard.dueTopics);
+    const [next] = dashboard.cards;
     appendEntry({
-      id: `review-summary-${Date.now()}`,
-      kind: "artifact",
-      title: "Review queue",
-      body: [
-        `${dashboard.dueCards.length} observed card${dashboard.dueCards.length === 1 ? "" : "s"} due across ${dashboard.cards.length} saved card${dashboard.cards.length === 1 ? "" : "s"}.`,
-        `${dashboard.dueTopics.length} topic${dashboard.dueTopics.length === 1 ? "" : "s"} estimated due from local learner history.`,
-        "",
-        dashboard.provenance,
-      ].join("\n"),
+      id: `review-empty-${Date.now()}`,
+      kind: "notice",
+      title: "Nothing due",
+      body: next ? `The next of ${cards(dashboard.cards.length)} comes back ${formatDueIn(next.srs.dueAt, now)}.` : "No saved cards or locally estimated topics need review right now.",
     });
-
-    if (dashboard.dueCards.length > 0) {
-      const cardOptions = dashboard.dueCards.map((card, index) => reviewCardOption(card, index, now));
-      const selected = await presentSelect("Due cards · schedule order", cardOptions);
-      if (selected === undefined) return;
-      const card = dashboard.dueCards[cardOptions.indexOf(selected)];
-      if (!card) return;
-      const reveal = await presentSelect(`Question\n${card.front}`, ["Reveal answer", "Cancel"]);
-      if (reveal !== "Reveal answer") return;
-      const ratingOption = await presentSelect(`Answer\n${card.back}`, ["0 · Again", "1 · Hard", "2 · Good", "3 · Easy", "Cancel"]);
-      if (!ratingOption || ratingOption === "Cancel") return;
-      const rating = Number(ratingOption[0]) as SrsRating;
-      const outcome = await rateTuiReviewCard(cwd, card, rating, now);
-      appendEntry({
-        id: `review-rated-${Date.now()}`,
-        kind: "notice",
-        title: "Review recorded",
-        body: `${card.front}\n\nRating: ${ratingOption.slice(4)} · next review ${formatDueIn(outcome.next.dueAt, now)}.`,
-      });
-      return;
-    }
-
-    if (dashboard.dueTopics.length > 0) {
-      const topicOptions = dashboard.dueTopics.map((topic, index) => `${index + 1}. ${topic.title} · estimated retention ${(topic.estimatedRetention * 100).toFixed(0)}% · ${Math.floor(topic.daysSinceLastSeen)}d since seen`);
-      const selected = await presentSelect("No saved due cards · generate a deck for an estimated-due topic", topicOptions);
-      if (selected === undefined) return;
-      const topic = dashboard.dueTopics[topicOptions.indexOf(selected)];
-      if (!topic) return;
-      const confirmed = await surface.presentConfirm("Generate review cards?", `Generate a deterministic local deck for ${topic.title}? Topic urgency is estimated, not proven mastery.`);
-      if (!confirmed) return;
-      const generated = await flashcardsTopicArtifact(cwd, topic.slug);
-      appendEntry({ id: `review-generated-${Date.now()}`, kind: "artifact", title: "Review deck generated", body: `Saved ${generated.flashcardsPath}. Reopen Review to begin the now-due cards.` });
-      return;
-    }
-
-    appendEntry({ id: `review-empty-${Date.now()}`, kind: "notice", title: "Nothing due", body: "No saved cards or locally estimated topics need review right now." });
   } catch (error) {
-    appendEntry({ id: `review-error-${Date.now()}`, kind: "error", title: "Review unavailable", body: `${sanitizeDiagnostic(error)}\n\nNo review state was changed. Repair the local schedule or use /shell, then retry.` });
+    appendEntry({ id: `review-error-${Date.now()}`, kind: "error", title: "Review unavailable", body: `${sanitizeDiagnostic(error)}\n\nNothing else was changed. Repair the local schedule or use /shell, then retry.` });
   } finally {
     restoreIdleStatus(deps);
   }

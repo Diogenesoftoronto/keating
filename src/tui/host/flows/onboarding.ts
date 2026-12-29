@@ -33,8 +33,8 @@ export async function finishOnboarding(deps: OnboardingDeps, outcome: "completed
   try {
     await markTuiOnboardingSeen(cwd, KEATING_VERSION);
     status.content = outcome === "skipped"
-      ? "Tour skipped · /onboarding replays it · Ctrl+P opens every command"
-      : "Ready · ask a real question · @path adds a file · Ctrl+P opens every command";
+      ? "Tour skipped · /onboarding replays it · ^P every command"
+      : "Ready · ask a real question · @ attach a file · ^P every command";
   } catch (error) {
     status.content = `Ready, but tour completion was not saved: ${sanitizeDiagnostic(error, 160)} · /onboarding replays it`;
   }

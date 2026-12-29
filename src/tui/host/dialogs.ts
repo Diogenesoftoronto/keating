@@ -37,6 +37,12 @@ import { createScrollBox } from "./scroll-box.js";
 import { chromeText, type TuiTheme } from "./theme.js";
 import type { HostComposer, HostStatusLine } from "./view.js";
 
+/** One thing to choose: the text the dialog resolves with, and how it is listed. */
+export interface DialogChoice {
+  readonly option: string;
+  readonly row: SacredMenuRow;
+}
+
 export interface SelectPresentationOptions {
   /** "list" leaves the filter out however many options there are; "filter" always offers it. */
   initialFocus?: "filter" | "list";
@@ -46,6 +52,8 @@ export interface SelectPresentationOptions {
   rows?: ReadonlyMap<string, SacredMenuRow>;
   /** Option the list opens on. */
   selected?: string;
+  /** Find options for what was typed, where matching the words of their rows would not do. */
+  find?(query: string): readonly DialogChoice[];
   signal?: AbortSignal;
   /** Text to read before choosing; it scrolls when it is long. */
   message?: string;
@@ -301,13 +309,19 @@ export function createTuiDialogs(deps: TuiDialogDeps): TuiDialogs {
         frame.place(box);
         paintSelection();
       };
+      const everything = () => rows.map((row, index): DialogChoice => ({ option: options[index]!, row }));
+      const matching = (query: string) => filterSearchOptions(
+        rows.map((row, index) => ({ label: row.label, description: `${row.detail ?? ""} ${options[index]}`, value: String(index) })),
+        query,
+      ).map(({ value }): DialogChoice => ({ option: options[Number(value)]!, row: rows[Number(value)]! }));
       const narrow = (query: string) => {
-        const found = filterSearchOptions(rows.map((row, index) => ({ label: row.label, description: `${row.detail ?? ""} ${options[index]}`, value: String(index) })), query);
         const searching = query.trim() !== "";
+        const found = !searching ? everything() : presentation.find?.(query) ?? matching(query);
         list.query = query;
-        // Ranked by how well they match, the rows no longer stand in their groups.
+        // Ranked by how well they match, the rows leave their groups, but still say which they came from.
+        list.dense = searching;
         list.options = found.length > 0
-          ? found.map(({ value }) => menuOption(searching ? { ...rows[Number(value)]!, group: undefined } : rows[Number(value)]!, options[Number(value)]))
+          ? found.map(({ option, row }) => menuOption(row, option))
           : [menuOption({ label: `Nothing matches "${query.trim()}"`, ink: "muted" }, undefined)];
         list.setSelectedIndex(0);
         count.content = searching ? `${found.length} of ${rows.length}` : "";
@@ -346,7 +360,7 @@ export function createTuiDialogs(deps: TuiDialogDeps): TuiDialogs {
       } else {
         const hotkeys = overlayHotkeys(rows);
         list.onKeyDown = (key) => {
-          const index = key.ctrl || key.meta ? undefined : hotkeys.get(key.name.toLowerCase());
+          const index = key.ctrl || key.meta ? undefined : key.name === "space" ? list.getSelectedIndex() : hotkeys.get(key.name.toLowerCase());
           if (index === undefined) return;
           key.preventDefault();
           list.setSelectedIndex(index);

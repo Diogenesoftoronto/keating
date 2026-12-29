@@ -1,12 +1,27 @@
 /**
- * Helpers shared by the OpenTUI host flows: the "busy" refusal notice, the
- * idle-status restore every flow ends with, the Pi command refresh, and the
- * Markdown fence used for source-only previews.
+ * Helpers shared by the OpenTUI host flows: choosing one of a list of things,
+ * the "busy" refusal notice, the idle-status restore every flow ends with, the
+ * Pi command refresh, and the Markdown fence used for source-only previews.
  */
 import type { ComposerCommand } from "../../composer.js";
 import type { HostContext } from "../context.js";
+import type { DialogChoice, SelectPresentationOptions } from "../dialogs.js";
 
 export type CommonDeps = Pick<HostContext, "state" | "view" | "dialogs">;
+
+/** Let the learner choose one of `items`, each listed as `show` says. Resolves with the item, or undefined when cancelled. */
+export async function chooseFrom<T>(
+  { presentSelect }: HostContext["dialogs"],
+  title: string,
+  items: readonly T[],
+  show: (item: T, index: number) => DialogChoice,
+  presentation: Omit<SelectPresentationOptions, "rows"> = {},
+): Promise<T | undefined> {
+  const choices = items.map(show);
+  const options = choices.map(({ option }) => option);
+  const chosen = await presentSelect(title, options, { ...presentation, rows: new Map(choices.map(({ option, row }) => [option, row])) });
+  return chosen === undefined ? undefined : items[options.indexOf(chosen)];
+}
 
 /**
  * Tell the learner a surface cannot open while a response streams.
@@ -23,9 +38,24 @@ export function busySurfaceNotice(deps: Pick<HostContext, "state" | "view">, sur
   return true;
 }
 
-/** Put the idle hints back unless a response or another dialog owns the status line. */
-export function restoreIdleStatus(deps: CommonDeps): void {
-  if (!deps.state.busy && !deps.dialogs.isOpen()) deps.view.status.content = deps.view.idleStatus();
+/**
+ * Wait for a tutor that is still starting before opening something that needs
+ * it. Resolves false when the learner has gone on to something else by then,
+ * so that no dialog opens under their hands.
+ */
+export async function tutorIsUp(deps: CommonDeps & Pick<HostContext, "client">, surfaceName: string): Promise<boolean> {
+  const { client, dialogs, state, view } = deps;
+  if (!state.starting) return true;
+  const draft = view.composer.value;
+  view.status.content = `${surfaceName} opens once the tutor is up…`;
+  // Whatever is asked of the client early is answered when it can be; a start that failed ends the host.
+  await client.getState().catch(() => {});
+  return !state.settled && !state.busy && !dialogs.isOpen() && view.composer.value === draft;
+}
+
+/** Put the idle hints back unless a response, another dialog or something still to be read owns the status line. */
+export function restoreIdleStatus({ dialogs, state, view }: CommonDeps): void {
+  if (!state.busy && !dialogs.isOpen() && !view.readsAside()) view.status.content = view.idleStatus();
 }
 
 /** Re-read Pi's slash commands for composer hints; failures leave the list empty. */

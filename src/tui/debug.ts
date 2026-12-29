@@ -1,4 +1,5 @@
 import type { KeatingPiModel } from "../runtime/pty-rpc-client.js";
+import type { SacredMenuRow } from "./sacred-menu.js";
 import { sanitizeDiagnostic } from "./view-model.js";
 
 export interface TuiDebugEvent {
@@ -105,7 +106,7 @@ export function tuiDebugSummary(input: {
     `Captured event ring: **${input.events.length}** events`,
     `Pi process diagnostics: **${input.processDiagnostics.trim() ? "available" : "empty"}**`,
     "",
-    "Use the debug actions to inspect model-facing messages, recent RPC events, or sanitized process diagnostics. Tool failures also remain visible inline in the transcript.",
+    "The debug service also shows model-facing messages, recent RPC events and sanitized process diagnostics. Tool failures remain visible inline in the transcript.",
   ].join("\n");
 }
 
@@ -151,9 +152,21 @@ export function tuiProcessDiagnosticsMarkdown(diagnostics: string): string {
 }
 
 export const TUI_DEBUG_ACTIONS = [
+  "Show runtime summary",
   "Show model-facing messages",
   "Show recent runtime events",
   "Show Pi process diagnostics",
   "Clear captured runtime events",
-  "Close debug service",
 ] as const;
+
+/** What the debug service can show, with how much there is of it. */
+export function debugRows(found: { messages: number; events: number; processDiagnostics: string }): ReadonlyMap<string, SacredMenuRow> {
+  const rows: Record<(typeof TUI_DEBUG_ACTIONS)[number], SacredMenuRow> = {
+    "Show runtime summary": { group: "Show", label: "Runtime summary", detail: "model, context, queues" },
+    "Show model-facing messages": { group: "Show", label: "Messages", detail: "as the model gets them", hint: String(found.messages) },
+    "Show recent runtime events": { group: "Show", label: "Events", detail: "the latest, newest first", hint: String(found.events) },
+    "Show Pi process diagnostics": { group: "Show", label: "Process diagnostics", detail: "what Pi wrote to stderr", hint: found.processDiagnostics.trim() ? "some" : "none" },
+    "Clear captured runtime events": { group: "Clear", label: "Captured events", detail: "nothing saved is touched" },
+  };
+  return new Map(TUI_DEBUG_ACTIONS.map((action) => [action, rows[action]]));
+}

@@ -10,6 +10,7 @@ import { sacredTextWidth } from "../src/tui/sacred.js";
 
 import {
   SESSION_ACTIONS,
+  SESSION_ACTION_MEANS,
   forkMessageOption,
   listProjectTuiSessions,
   sessionOption,
@@ -89,9 +90,10 @@ describe("OpenTUI session browser presentation", () => {
     ], "/sessions/fork.jsonl");
 
     expect(items.map((item) => item.id)).toEqual(["fork", "older"]);
-    expect(items[0]).toMatchObject({ active: true, title: "Explore the epsilon delta definition with a del…" });
+    const title = "Explore the epsilon delta definition with a deliberately long prompt that must …";
+    expect(items[0]).toMatchObject({ active: true, title });
     expect(sessionOption(items[0]!, 0, new Date("2026-08-11T10:00:00.000Z"))).toBe(
-      "1. Explore the epsilon delta definition with a del… · ACTIVE · fork · 4 messages · 30m",
+      `1. ${title} · ACTIVE · fork · 4 messages · 30m`,
     );
     expect(sessionOption(items[1]!, 1, new Date("2026-08-11T10:00:00.000Z"))).toBe(
       "2. Limits · saved · 1 message · 1d",
@@ -107,8 +109,9 @@ describe("OpenTUI session browser presentation", () => {
       "Resume and rename",
       "Fork whole current branch",
       "Fork from an earlier turn",
-      "Cancel",
     ]);
+    // Each says what it does.
+    expect([...SESSION_ACTION_MEANS.keys()]).toEqual([...SESSION_ACTIONS]);
     expect(forkMessageOption({ entryId: "entry-secret", text: "  Compare   the two approaches\ncarefully  " }, 2)).toBe(
       "3. Compare the two approaches carefully",
     );
@@ -170,7 +173,7 @@ describe("OpenTUI session browser presentation", () => {
       session({ path: "/sessions/wide.jsonl", id: "wide", name: wideName, modified: now }),
     ]);
     expect(item).toBeDefined();
-    expect(sacredTextWidth(item!.title)).toBeLessThanOrEqual(48);
+    expect(sacredTextWidth(item!.title)).toBeLessThanOrEqual(80);
     expect(item!.title).not.toContain("\u001b");
 
     const [row] = tuiSessionTreeRows([item!], item!.path);

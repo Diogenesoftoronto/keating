@@ -5,6 +5,8 @@ import { basename, extname, join, relative, resolve, sep } from "node:path";
 
 import { listArtifacts } from "../core/project.js";
 import { exportsDir, outputsDir, stateDir } from "../core/paths.js";
+import type { SacredMenuRow } from "./sacred-menu.js";
+import { relativeAge } from "./session-browser.js";
 
 const MAX_PREVIEW_BYTES = 512 * 1024;
 const TEXT_EXTENSIONS = new Set([".md", ".mmd", ".txt", ".json", ".jsonl", ".csv", ".tsv", ".html", ".svg", ".typ"]);
@@ -13,6 +15,7 @@ export interface TuiLibraryArtifact {
   label: string;
   path: string;
   kind: "text" | "media" | "binary";
+  modified: Date;
 }
 
 export type TuiArtifactPreview =
@@ -45,11 +48,43 @@ function artifactKind(path: string): TuiLibraryArtifact["kind"] {
 }
 
 export async function listTuiLibraryArtifacts(cwd: string): Promise<TuiLibraryArtifact[]> {
-  return (await listArtifacts(cwd)).map((artifact) => ({ ...artifact, kind: artifactKind(artifact.path) }));
+  const listed = await Promise.all((await listArtifacts(cwd)).map(async (artifact) => {
+    // Something may have been moved or removed since it was listed.
+    const metadata = await lstat(resolve(cwd, artifact.path)).catch(() => null);
+    return metadata && { ...artifact, kind: artifactKind(artifact.path), modified: metadata.mtime };
+  }));
+  return listed.filter((artifact) => artifact !== null);
 }
 
 export function libraryArtifactOption(artifact: TuiLibraryArtifact, index: number): string {
   return `${index + 1}. ${artifact.label} · ${artifact.kind}`;
+}
+
+/** Where in the library an artifact is: "prompt-evolution/runs/a.md" is "runs/a.md" on the "Prompt evolution" shelf. */
+function placeInLibrary(path: string): { shelf: string; file: string } {
+  const [folder = "", ...rest] = path.replaceAll("\\", "/").replace(/^.*?\.keating\/outputs\//, "").split("/");
+  return { shelf: `${folder.charAt(0).toUpperCase()}${folder.slice(1)}`.replaceAll("-", " "), file: rest.join("/") };
+}
+
+/** Artifacts by folder: the folder with the newest one first, and the newest first in each. */
+export function shelvedArtifacts(artifacts: readonly TuiLibraryArtifact[]): TuiLibraryArtifact[] {
+  const shelves = new Map<string, TuiLibraryArtifact[]>();
+  for (const artifact of [...artifacts].sort((left, right) => right.modified.getTime() - left.modified.getTime())) {
+    const { shelf } = placeInLibrary(artifact.path);
+    shelves.set(shelf, [...shelves.get(shelf) ?? [], artifact]);
+  }
+  return [...shelves.values()].flat();
+}
+
+export function libraryArtifactRow(artifact: TuiLibraryArtifact, now = new Date()): SacredMenuRow {
+  const { shelf, file } = placeInLibrary(artifact.path);
+  const size = /\((\d+KB)\)$/.exec(artifact.label)?.[1];
+  return {
+    group: shelf,
+    label: file,
+    detail: [size, artifact.kind === "text" ? "" : artifact.kind].filter(Boolean).join(" · "),
+    hint: relativeAge(artifact.modified, now),
+  };
 }
 
 export async function previewTuiArtifact(cwd: string, artifactPath: string): Promise<TuiArtifactPreview> {

@@ -16,7 +16,7 @@ import { showDebug, showSettings } from "./settings.js";
 import { showSetupWizard } from "./setup.js";
 import { showShareSession } from "./share.js";
 
-export type CommandDeps = Pick<HostContext, "client" | "controller" | "cwd" | "dialogs" | "listSessions" | "openExternalUrl" | "promptRecovery" | "renderer" | "sidebar" | "state" | "surface" | "view">;
+export type CommandDeps = Pick<HostContext, "client" | "controller" | "cwd" | "dialogs" | "listSessions" | "openExternalUrl" | "promptRecovery" | "renderer" | "sidebar" | "state" | "surface" | "theme" | "view">;
 
 export async function exitToShell(deps: CommandDeps): Promise<void> {
   const { client, controller, state, renderer } = deps;

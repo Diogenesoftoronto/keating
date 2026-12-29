@@ -1,53 +1,67 @@
 /**
  * Runtime settings and the read-only debug service.
  */
-import { TUI_DEBUG_ACTIONS, tuiDebugEventsMarkdown, tuiDebugMessagesMarkdown, tuiDebugSummary, tuiProcessDiagnosticsMarkdown } from "../../debug.js";
-import { TUI_SETTINGS_ACTIONS, tuiRuntimeSettings, tuiSettingsMarkdown } from "../../settings.js";
+import { TUI_DEBUG_ACTIONS, debugRows, tuiDebugEventsMarkdown, tuiDebugMessagesMarkdown, tuiDebugSummary, tuiProcessDiagnosticsMarkdown } from "../../debug.js";
+import { TUI_SETTINGS_ACTIONS, type TuiRuntimeSettings, type TuiSettingsAction, settingsRows, tuiRuntimeSettings, tuiSettingsMarkdown } from "../../settings.js";
 import { sanitizeDiagnostic } from "../../view-model.js";
 import type { HostContext } from "../context.js";
-import { busySurfaceNotice, restoreIdleStatus } from "./common.js";
+import { busySurfaceNotice, restoreIdleStatus, tutorIsUp } from "./common.js";
 import { beginOnboarding } from "./onboarding.js";
 import { showModelPicker, showProviderLogin } from "./provider.js";
 
 export type SettingsDeps = Pick<HostContext, "client" | "controller" | "cwd" | "dialogs" | "openExternalUrl" | "state" | "surface" | "view">;
 
+const otherQueueMode = (mode: "all" | "one-at-a-time") => (mode === "all" ? "one-at-a-time" : "all");
+
+async function runtimeSettings({ client, state }: Pick<SettingsDeps, "client" | "state">): Promise<TuiRuntimeSettings> {
+  const [reported, models, commands] = await Promise.allSettled([client.getState(), client.getAvailableModels(), client.getCommands()]);
+  return tuiRuntimeSettings(
+    { autoRetryEnabled: state.autoRetry, ...(reported.status === "fulfilled" ? reported.value : {}) },
+    models.status === "fulfilled" ? models.value.length : 0,
+    commands.status === "fulfilled" ? commands.value.map((command) => command.name) : [],
+  );
+}
+
+/** A panel that stays up while its values change; the other rows close it and go where they lead. */
 export async function showSettings(deps: SettingsDeps): Promise<void> {
-  const { client, controller, dialogs } = deps;
+  const { client, dialogs, state, surface } = deps;
   const { appendEntry, status, composer: input } = deps.view;
-  const { presentSelect } = dialogs;
-  if (busySurfaceNotice(deps, "Settings")) return;
+  if (busySurfaceNotice(deps, "Settings") || !await tutorIsUp(deps, "Settings")) return;
   status.content = "Loading runtime settings…";
   try {
-    const [stateResult, modelsResult, commandsResult] = await Promise.allSettled([
-      client.getState(), client.getAvailableModels(), client.getCommands(),
-    ]);
-    const settings = tuiRuntimeSettings(
-      stateResult.status === "fulfilled" ? stateResult.value : {},
-      modelsResult.status === "fulfilled" ? modelsResult.value.length : 0,
-      commandsResult.status === "fulfilled" ? commandsResult.value.map((command) => command.name) : [],
-    );
-    appendEntry({ id: `settings-summary-${Date.now()}`, kind: "artifact", title: "Settings", body: tuiSettingsMarkdown(settings) });
-    const action = await presentSelect("Terminal settings · changes apply to the real Pi runtime", [...TUI_SETTINGS_ACTIONS]);
-    if (action === undefined || action === "Close settings") return;
-    if (action === "Replay onboarding tour") await beginOnboarding(deps, true);
-    else if (action === "Select model") await showModelPicker(deps);
-    else if (action === "Connect or repair provider") {
-      if (await showProviderLogin(deps)) await showModelPicker(deps);
-    } else if (action === "Cycle thinking") await controller.cycleThinking();
-    else if (action === "Toggle automatic retry") {
-      await client.setAutoRetry(!settings.autoRetry);
-      appendEntry({ id: `settings-retry-${Date.now()}`, kind: "notice", title: "Automatic retry changed", body: settings.autoRetry ? "Off" : "On" });
-    } else if (action === "Toggle automatic compaction") {
-      await client.setAutoCompaction(!settings.autoCompaction);
-      appendEntry({ id: `settings-compaction-${Date.now()}`, kind: "notice", title: "Automatic compaction changed", body: settings.autoCompaction ? "Off" : "On" });
-    } else if (action === "Toggle steering queue mode") {
-      const mode = settings.steeringMode === "all" ? "one-at-a-time" : "all";
-      await client.setSteeringMode(mode);
-      appendEntry({ id: `settings-steering-${Date.now()}`, kind: "notice", title: "Steering queue changed", body: mode });
-    } else if (action === "Toggle follow-up queue mode") {
-      const mode = settings.followUpMode === "all" ? "one-at-a-time" : "all";
-      await client.setFollowUpMode(mode);
-      appendEntry({ id: `settings-followup-${Date.now()}`, kind: "notice", title: "Follow-up queue changed", body: mode });
+    let settings = await runtimeSettings(deps);
+    const changes: Partial<Record<TuiSettingsAction, () => Promise<unknown>>> = {
+      "Select model": () => showModelPicker(deps),
+      "Connect or repair provider": async () => { if (await showProviderLogin(deps)) await showModelPicker(deps); },
+      "Cycle thinking": async () => {
+        const next = await client.cycleThinkingLevel();
+        if (next) surface.setHeaderState({ thinking: next.level });
+      },
+      "Toggle automatic retry": async () => {
+        // Unset it is on, so the first toggle turns it off.
+        const next = settings.autoRetry === false;
+        await client.setAutoRetry(next);
+        state.autoRetry = next;
+      },
+      "Toggle automatic compaction": () => client.setAutoCompaction(!settings.autoCompaction),
+      "Toggle steering queue mode": () => client.setSteeringMode(otherQueueMode(settings.steeringMode)),
+      "Toggle follow-up queue mode": () => client.setFollowUpMode(otherQueueMode(settings.followUpMode)),
+    };
+    const action = await dialogs.presentSelect("Settings · changes take effect at once", [...TUI_SETTINGS_ACTIONS], {
+      rows: settingsRows(settings),
+      initialFocus: "list",
+      async keepOpen(option) {
+        const change = changes[option as TuiSettingsAction];
+        if (!change) return undefined;
+        await change();
+        settings = await runtimeSettings(deps);
+        return settingsRows(settings);
+      },
+    });
+    if (action === "Show capabilities and privacy") {
+      appendEntry({ id: `settings-summary-${Date.now()}`, kind: "artifact", title: "Settings", body: tuiSettingsMarkdown(settings) });
+    } else if (action === "Replay onboarding tour") {
+      await beginOnboarding(deps, true);
     } else if (action === "Open debug service") {
       await showDebug(deps);
     } else if (action === "Prepare /shell code-capability handoff") {
@@ -69,8 +83,7 @@ export async function showSettings(deps: SettingsDeps): Promise<void> {
 export async function showDebug(deps: SettingsDeps): Promise<void> {
   const { client, state, dialogs } = deps;
   const { appendEntry, status } = deps.view;
-  const { presentSelect } = dialogs;
-  if (busySurfaceNotice(deps, "Debug service")) return;
+  if (busySurfaceNotice(deps, "Debug service") || !await tutorIsUp(deps, "The debug service")) return;
   status.content = "Collecting local runtime diagnostics…";
   try {
     const [stateResult, messagesResult, modelsResult, commandsResult, statsResult] = await Promise.allSettled([
@@ -80,34 +93,36 @@ export async function showDebug(deps: SettingsDeps): Promise<void> {
       client.getCommands(),
       client.getSessionStats(),
     ]);
-    const piState = stateResult.status === "fulfilled" ? stateResult.value : {};
     const messages = messagesResult.status === "fulfilled" ? messagesResult.value : [];
-    const models = modelsResult.status === "fulfilled" ? modelsResult.value : [];
-    const commands = commandsResult.status === "fulfilled" ? commandsResult.value : [];
-    const sessionStats = statsResult.status === "fulfilled" ? statsResult.value : undefined;
-    appendEntry({
-      id: `debug-summary-${Date.now()}`,
-      kind: "artifact",
-      title: "Debug service",
-      body: tuiDebugSummary({
-        state: piState,
-        messages,
-        models,
-        commands,
-        sessionStats,
-        events: state.runtimeDebugEvents,
-        processDiagnostics: client.getStderr(),
-      }),
+    const events = state.runtimeDebugEvents;
+    const processDiagnostics = client.getStderr();
+    const action = await dialogs.presentSelect("Debug service · local and read-only", [...TUI_DEBUG_ACTIONS], {
+      rows: debugRows({ messages: messages.length, events: events.length, processDiagnostics }),
+      initialFocus: "list",
     });
-    const action = await presentSelect("Terminal debug service · local and read-only", [...TUI_DEBUG_ACTIONS]);
-    if (action === "Show model-facing messages") {
+    if (action === "Show runtime summary") {
+      appendEntry({
+        id: `debug-summary-${Date.now()}`,
+        kind: "artifact",
+        title: "Debug service",
+        body: tuiDebugSummary({
+          state: stateResult.status === "fulfilled" ? stateResult.value : {},
+          messages,
+          models: modelsResult.status === "fulfilled" ? modelsResult.value : [],
+          commands: commandsResult.status === "fulfilled" ? commandsResult.value : [],
+          sessionStats: statsResult.status === "fulfilled" ? statsResult.value : undefined,
+          events,
+          processDiagnostics,
+        }),
+      });
+    } else if (action === "Show model-facing messages") {
       appendEntry({ id: `debug-messages-${Date.now()}`, kind: "artifact", title: "Model-facing messages", body: tuiDebugMessagesMarkdown(messages) });
     } else if (action === "Show recent runtime events") {
-      appendEntry({ id: `debug-events-${Date.now()}`, kind: "artifact", title: "Runtime events", body: tuiDebugEventsMarkdown(state.runtimeDebugEvents) });
+      appendEntry({ id: `debug-events-${Date.now()}`, kind: "artifact", title: "Runtime events", body: tuiDebugEventsMarkdown(events) });
     } else if (action === "Show Pi process diagnostics") {
       appendEntry({ id: `debug-process-${Date.now()}`, kind: "artifact", title: "Pi process diagnostics", body: tuiProcessDiagnosticsMarkdown(client.getStderr()) });
     } else if (action === "Clear captured runtime events") {
-      state.runtimeDebugEvents.splice(0);
+      events.splice(0);
       appendEntry({ id: `debug-cleared-${Date.now()}`, kind: "notice", title: "Runtime event ring cleared", body: "No session messages, provider credentials, or saved Pi state were changed." });
     }
   } catch (error) {

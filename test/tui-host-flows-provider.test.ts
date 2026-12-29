@@ -12,22 +12,32 @@ const models = [
 ];
 
 describe("showModelPicker", () => {
-  test("offers one row per provider plus the connect row, then selects the chosen model", async () => {
+  test("lists every model under its provider, the one in use first and marked, then selects the chosen one", async () => {
     harness = await createFlowHarness({ client: { getAvailableModels: async () => models } });
-    harness.script(choose("anthropic"), choose("Claude B"));
+    harness.state.headerState = { ...harness.state.headerState, model: "openai/gpt-x" };
+    harness.script("anthropic/claude-b");
     await showModelPicker(harness.ctx);
 
-    const [providerDialog, modelDialog] = harness.dialogs;
-    expect(providerDialog!.kind).toBe("select");
-    const providerOptions = (providerDialog as { options: string[] }).options;
-    expect(providerOptions).toHaveLength(3);
-    expect(providerOptions.at(-1)).toBe("+ Connect or repair a provider");
-    expect((modelDialog as { title: string }).title).toBe("Model · anthropic");
-    expect((modelDialog as { options: string[] }).options).toHaveLength(2);
+    expect(harness.dialogs).toHaveLength(1);
+    const dialog = harness.dialogs[0]!;
+    if (dialog.kind !== "select") throw new Error("expected a list");
+    expect(dialog.title).toBe("Models · 3 configured across 2 providers");
+    expect(dialog.options).toEqual(["openai/gpt-x", "anthropic/claude-a", "anthropic/claude-b", "+ Connect or repair a provider"]);
+    expect([...dialog.presentation.rows!.values()].map(({ group, label, current }) => [group, label, current])).toEqual([
+      ["openai", "GPT X", true], ["anthropic", "Claude A", false], ["anthropic", "Claude B", false], ["More", "Connect or repair a provider", undefined],
+    ]);
     expect(harness.calls.controller).toEqual([["setModel", "anthropic", "claude-b"]]);
   });
 
-  test("cancelling the provider list changes nothing and restores the idle status", async () => {
+  test("the last row leads to connecting a provider", async () => {
+    harness = await createFlowHarness({ client: { getAvailableModels: async () => models } });
+    harness.script(choose("+ Connect"), undefined);
+    await showModelPicker(harness.ctx);
+    expect(harness.dialogs[1]!.title).toBe("Connect or repair a provider");
+    expect(harness.calls.controller).toEqual([]);
+  });
+
+  test("cancelling the list changes nothing and restores the idle status", async () => {
     harness = await createFlowHarness({ client: { getAvailableModels: async () => models } });
     harness.script(undefined);
     await showModelPicker(harness.ctx);
