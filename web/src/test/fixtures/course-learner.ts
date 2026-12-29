@@ -1,4 +1,5 @@
 import { expect } from "bun:test";
+import type { UiQuestion } from "@keating/learner-contracts";
 import type { ArrangeActivity, CheckedActivity, CheckpointSet, CodeActivity, CodebaseQuestion, CourseLesson, TraceActivity, TryActivity } from "../../../../shared/codebase/index.js";
 import { withoutCodeSpans } from "../../components/lesson/CodeSpans";
 
@@ -32,12 +33,19 @@ export class CourseLearner {
 	}
 
 	async #answerQuestion({ kind, code, question }: CodebaseQuestion, right: boolean): Promise<void> {
+		if (kind !== "bug-hunt") return this.answerQuestion(question, right);
+		const line = Number(/\d+/.exec(question.choices!.find((choice) => (choice.id === question.correctAnswer) === right)!.id)![0]);
+		const row = this.#page.locator(".cb-excerpt [role=radio]").nth(line - code!.startLine);
+		expect(await row.innerText()).toStartWith(String(line));
+		return row.click();
+	}
+
+	/** Puts an answer to a question that has a key on its own controls. */
+	async answerQuestion(question: UiQuestion, right: boolean): Promise<void> {
 		const { choices = [], items = [], correctAnswer, correctAnswers = [], correctMatches = [] } = question;
-		if (kind === "bug-hunt") {
-			const line = Number(/\d+/.exec(choices.find((choice) => (choice.id === correctAnswer) === right)!.id)![0]);
-			const row = this.#page.locator(".cb-excerpt [role=radio]").nth(line - code!.startLine);
-			expect(await row.innerText()).toStartWith(String(line));
-			return row.click();
+		if (question.kind === "fill_in") {
+			for (const [at, answer] of correctAnswers.entries()) await this.#page.getByRole("textbox").nth(at).fill(right ? answer : `not ${answer}`);
+			return;
 		}
 		if (question.kind === "multiple_choice") {
 			const at = choices.findIndex((choice) => (choice.id === correctAnswer) === right);
@@ -57,8 +65,10 @@ export class CourseLearner {
 			return;
 		}
 		if (question.kind !== "matching") throw new Error(`No learner knows how to answer ${question.kind}.`);
+		// A match belongs to one row at a time, so a wrong answer gives each row the match of the next.
+		const wanted = right ? correctMatches : [...correctMatches.slice(1), ...correctMatches.slice(0, 1)];
 		for (const [at, item] of items.entries()) {
-			const match = choices.find((choice) => (choice.id === correctMatches[at]) === right)!;
+			const match = choices.find((choice) => choice.id === wanted[at])!;
 			await this.#page.getByRole("combobox", { name: `${question.choiceLabel ?? "Choice"} for ${withoutCodeSpans(item)}`, exact: true }).click();
 			await this.#page.getByRole("option", { name: withoutCodeSpans(match.label), exact: true }).click();
 		}

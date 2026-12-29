@@ -1,0 +1,51 @@
+{
+  "about": "How Electron encrypts a sign-in, so that another shell can read what Electron wrote and write what Electron reads. The formats are Chromium's (components/os_crypt). Every ciphertext here is base64. `refused` must give an error, never a value.",
+  "linux": {
+    "about": "The keyring holds a password as text. Key: PBKDF2 with HMAC-SHA1, salt \"saltysalt\", 1 round, 16 bytes. Cipher: AES-128-CBC with PKCS#7 padding and an IV of 16 spaces, after the prefix v11. The prefix v10 means Chromium's built-in password, which protects nothing: Keating never writes it and never accepts it.",
+    "password": "a2VhdGluZy1jYXNlcyEhIQ==",
+    "key": "63f13c373e6b40c0e44e7d355721dbba",
+    "cases": [
+      {"plaintext":"","ciphertext":"djExeuhLVWR3A02Cp5tZueQbmw=="},
+      {"plaintext":"a key","ciphertext":"djExlVIDRq/fQYUxRPytLqrMUg=="},
+      {"plaintext":"exactly sixteen!","ciphertext":"djExRYswI2cTDcIpy7SPsxuiikybBLzDaLjGbC8A4YMB4ps="},
+      {"plaintext":"clé 🔑 {\"access\":\"x\"}","ciphertext":"djExVThMJFSWgmn46gqgzcDPeMxp6XaP2L5mB3QR4Sob+kI="}
+    ],
+    "refused": [
+      {"name":"Chromium's built-in password","ciphertext":"djEwKVWevVPu1vHlrLL0d4fb0Q=="},
+      {"name":"another password","ciphertext":"djExQBVZ+aZyx1d9zF3Cs0WZ6A=="},
+      {"name":"no prefix","ciphertext":"lVIDRq/fQYUxRPytLqrMUg=="},
+      {"name":"cut short","ciphertext":"djExlVIDRq/fQYUxRPytLqrM"},
+      {"name":"prefix only","ciphertext":"djEx"}
+    ]
+  },
+  "macos": {
+    "about": "The keychain holds the password. As on Linux, with 1003 rounds and the prefix v10.",
+    "password": "a2VhdGluZy1jYXNlcyEhIQ==",
+    "key": "154a19256ca79758bb3dbb0d73ddaa80",
+    "cases": [
+      {"plaintext":"","ciphertext":"djEw9BaXc+9U4RUoZoea612Eng=="},
+      {"plaintext":"a key","ciphertext":"djEwOQJrEMiT8tqB3gQDghP9Qw=="},
+      {"plaintext":"exactly sixteen!","ciphertext":"djEwltAR9xyP/BS/INebHy2EAVINUMAetIx3m7W49Krpyx8="},
+      {"plaintext":"clé 🔑 {\"access\":\"x\"}","ciphertext":"djEwdaYU9ja+tOS/QizTiSbqY1vpRxlmmmOCRzbNAtm+YVc="}
+    ],
+    "refused": [
+      {"name":"another password","ciphertext":"djEwKLD4K0/PjrH++9YO2gfHzA=="},
+      {"name":"another prefix","ciphertext":"djExOQJrEMiT8tqB3gQDghP9Qw=="}
+    ]
+  },
+  "windows": {
+    "about": "`Local State` in the data folder holds os_crypt.encrypted_key: base64 of the letters DPAPI and a key of 32 bytes that Windows protects for this user (CryptProtectData). Cipher: AES-256-GCM. A ciphertext is the prefix v10, a nonce of 12 bytes, the text and a tag of 16 bytes.",
+    "key": "000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f",
+    "cases": [
+      {"plaintext":"","ciphertext":"djEwCgsMDQ4PEBESExQVMkZcfy4wDoJAnb3LoJghhg=="},
+      {"plaintext":"a key","ciphertext":"djEwCgsMDQ4PEBESExQWNbQNHFMUqCjUTc37MtXqDczGBnKE"},
+      {"plaintext":"exactly sixteen!","ciphertext":"djEwCgsMDQ4PEBESExQX2g6C29hvSDpmJDQswWLmv3FFYLuSyBrDRDiuuuUpZ3A="},
+      {"plaintext":"clé 🔑 {\"access\":\"x\"}","ciphertext":"djEwCgsMDQ4PEBESExQY/Ru0tgVBWoJSFv7rQln+0tKC6alZwPXgme/gU4ul3KnIEGHl/3px3A=="}
+    ],
+    "refused": [
+      {"name":"one bit changed","ciphertext":"djEwCgsMDQ4PEBESExQWNbQNHFMUqCjUTc37MtXqDczGBnKF"},
+      {"name":"another prefix","ciphertext":"djIwCgsMDQ4PEBESExQWNbQNHFMUqCjUTc37MtXqDczGBnKE"},
+      {"name":"cut short","ciphertext":"djEwCgsMDQ4PEBESExQWNbQNHFM="}
+    ]
+  }
+}

@@ -80,10 +80,14 @@ export function readFigures(pages: readonly PaperPage[]): PaperFigure[] {
     ? [{ label: block.label, page: page.number, block: at, caption: block.text.replace(/^(?:Supplementary |Extended Data )?\p{L}+\.?\s*(?:[A-Z]?\d{1,3}[A-Z]?|[IVX]{1,4})\s*[.:|]?\s*/u, "") }] : []));
 }
 
+/** How many words one section has to read, without its small print. */
+export function sectionWords(pages: readonly PaperPage[], sections: readonly PaperSection[], index: number): number {
+  return sectionBlocks(pages, sections, index).reduce((count, { block }) => count + (isText(block) || block.kind === "caption" ? block.text.split(/\s+/).length : 0), 0);
+}
+
 /** How many words there are to read, without references and small print. */
 export function countWords(pages: readonly PaperPage[], sections: readonly PaperSection[]): number {
-  return sections.reduce((sum, section, index) => section.back ? sum
-    : sum + sectionBlocks(pages, sections, index).reduce((count, { block }) => count + (isText(block) || block.kind === "caption" ? block.text.split(/\s+/).length : 0), 0), 0);
+  return sections.reduce((sum, section, index) => section.back ? sum : sum + sectionWords(pages, sections, index), 0);
 }
 
 /** Minutes a careful first reading takes, at the pace people keep with technical prose. */

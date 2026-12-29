@@ -44,6 +44,8 @@ const CHANGE = {
 	files: [{ filename: "src/search/rank.ts", status: "modified", additions: 1, deletions: 1, patch: "@@ -14,3 +14,3 @@\n   const age = (now - note.created) / DAY;\n-  return hits * 10 - Math.min(age, 9);\n+  return hits * 5 - Math.min(age, 30);\n }" }],
 };
 const outside = {
+	// The first page would read the story of the repository, which these journeys do without.
+	"https://api.github.com/rate_limit": () => ({ resources: { core: { limit: 60, remaining: 0, reset: MONDAY / 1000 + 3600 } } }),
 	"https://api.github.com/repos/acme/jotter/commits?": () => [CHANGE],
 	[`https://api.github.com/repos/acme/jotter/commits/${CHANGE.sha}`]: () => CHANGE,
 };

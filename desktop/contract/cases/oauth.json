@@ -1,0 +1,82 @@
+{
+  "about": "The listener that receives a sign-in from the browser. It listens on 127.0.0.1 only while a sign-in is waiting.",
+  "providers": {
+    "openai-codex": { "port": 1455, "path": "/auth/callback" },
+    "anthropic": { "port": 53692, "path": "/callback" },
+    "notorganic": { "port": 53693, "path": "/notorganic/callback" }
+  },
+  "states": [
+    { "state": { "$repeat": ["a", 32] }, "valid": true },
+    { "state": { "$repeat": ["a", 512] }, "valid": true },
+    { "state": "AZaz09_-AZaz09_-AZaz09_-AZaz09_-", "valid": true },
+    { "state": { "$repeat": ["a", 31] }, "valid": false },
+    { "state": { "$repeat": ["a", 513] }, "valid": false },
+    { "state": "AZaz09_-AZaz09_-AZaz09_-AZaz09_-\n", "valid": false },
+    { "state": "AZaz09_-AZaz09_-AZaz09_-AZaz09_.", "valid": false },
+    { "state": "", "valid": false },
+    { "state": null, "valid": false }
+  ],
+  "callbacks": {
+    "about": "What the browser asks for, and the address handed to the page. It is always rebuilt under the listener's own origin. null: refused.",
+    "cases": [
+      { "provider": "openai-codex", "target": "/auth/callback?code=abc&state=xyz", "url": "http://127.0.0.1:1455/auth/callback?code=abc&state=xyz" },
+      { "provider": "anthropic", "target": "/callback?code=abc&state=xyz", "url": "http://127.0.0.1:53692/callback?code=abc&state=xyz" },
+      { "provider": "notorganic", "target": "/notorganic/callback?code=abc&state=xyz", "url": "http://127.0.0.1:53693/notorganic/callback?code=abc&state=xyz" },
+      { "provider": "notorganic", "target": "/notorganic/callback?error=access_denied&state=xyz", "url": "http://127.0.0.1:53693/notorganic/callback?error=access_denied&state=xyz" },
+      { "provider": "openai-codex", "target": "/auth/callback?code=a%2Bb%2Fc%3D&scope=openid%20email&state=xyz", "url": "http://127.0.0.1:1455/auth/callback?code=a%2Bb%2Fc%3D&scope=openid+email&state=xyz" },
+      { "provider": "openai-codex", "target": "/auth/callback?code=abc&state=xyz#code=other", "url": "http://127.0.0.1:1455/auth/callback?code=abc&state=xyz" },
+      { "provider": "openai-codex", "target": "/x/../auth/callback?code=abc&state=xyz", "url": "http://127.0.0.1:1455/auth/callback?code=abc&state=xyz" },
+      { "name": "a question of exactly 2 KiB", "provider": "openai-codex", "target": { "$join": ["/auth/callback?state=xyz&code=", { "$repeat": ["a", 2032] }] }, "url": { "$join": ["http://127.0.0.1:1455/auth/callback?state=xyz&code=", { "$repeat": ["a", 2032] }] } },
+      { "name": "one byte more", "provider": "openai-codex", "target": { "$join": ["/auth/callback?state=xyz&code=", { "$repeat": ["a", 2033] }] }, "url": null },
+      { "name": "an address over 4 KiB", "provider": "openai-codex", "target": { "$join": ["/auth/callback?code=abc&state=xyz#", { "$repeat": ["a", 4096] }] }, "url": null },
+      { "provider": "openai-codex", "target": "/callback?code=abc&state=xyz", "url": null },
+      { "provider": "openai-codex", "target": "/auth/callback/?code=abc&state=xyz", "url": null },
+      { "provider": "openai-codex", "target": "/AUTH/callback?code=abc&state=xyz", "url": null },
+      { "provider": "openai-codex", "target": "//evil.example/auth/callback?code=abc&state=xyz", "url": null },
+      { "provider": "openai-codex", "target": "http://127.0.0.1:1455/auth/callback?code=abc&state=xyz", "url": null },
+      { "provider": "openai-codex", "target": "*", "url": null },
+      { "provider": "openai-codex", "target": "", "url": null },
+      { "provider": "openai-codex", "target": "/auth/callback", "url": null },
+      { "provider": "openai-codex", "target": "/auth/callback?code=abc", "url": null },
+      { "provider": "openai-codex", "target": "/auth/callback?state=xyz", "url": null },
+      { "provider": "openai-codex", "target": "/auth/callback?code=&state=xyz", "url": null },
+      { "provider": "openai-codex", "target": "/auth/callback?code=abc&state=", "url": null },
+      { "provider": "openai-codex", "target": "/auth/callback?code=abc&code=def&state=xyz", "url": null },
+      { "provider": "openai-codex", "target": "/auth/callback?code=abc&state=xyz&state=xyz", "url": null },
+      { "provider": "openai-codex", "target": "/auth/callback?code=abc&state=xyz&error=x", "url": null },
+      { "provider": "openai-codex", "target": "/auth/callback?error=access_denied&state=xyz", "url": null },
+      { "provider": "openai-codex", "target": "/auth/callback?code=%zz&state=xyz", "url": null },
+      { "provider": "openai-codex", "target": "/auth/callback?code=abc&state=xyz%", "url": null },
+      { "provider": "notorganic", "target": "/notorganic/callback?error=access_denied&code=abc&state=xyz", "url": null },
+      { "provider": "notorganic", "target": "/notorganic/callback?error=a&error=b&state=xyz", "url": null },
+      { "provider": "notorganic", "target": "/notorganic/callback?error=&state=xyz", "url": null },
+      { "provider": "notorganic", "target": "/notorganic/callback?error=access_denied", "url": null }
+    ]
+  },
+  "attempts": {
+    "about": "One sign-in is good for one callback and for ten minutes. A callback with another state changes nothing. `at` is in milliseconds after the sign-in began.",
+    "cases": [
+      { "steps": [{ "at": 0, "state": "right", "status": 200 }, { "at": 1, "state": "right", "status": 410 }, { "at": 2, "state": "wrong", "status": 410 }] },
+      { "steps": [{ "at": 0, "state": "wrong", "status": 400 }, { "at": 5, "state": "wrong", "status": 400 }, { "at": 10, "state": "right", "status": 200 }] },
+      { "steps": [{ "at": 599999, "state": "right", "status": 200 }] },
+      { "steps": [{ "at": 600000, "state": "right", "status": 410 }] },
+      { "steps": [{ "at": 1, "state": "wrong", "status": 400 }, { "at": 600001, "state": "right", "status": 410 }] }
+    ]
+  },
+  "requests": {
+    "about": "Requests as they arrive on the socket, one connection each, in order, during one openai-codex sign-in. {state} is its state, {other} another valid one. `delivered` marks the only one that reaches the page. Every answer is a fixed page that repeats nothing from the request.",
+    "cases": [
+      { "send": "POST /auth/callback?code=abc&state={state} HTTP/1.1\r\nHost: 127.0.0.1\r\nContent-Length: 0\r\n\r\n", "status": 405 },
+      { "send": "HEAD /auth/callback?code=abc&state={state} HTTP/1.1\r\nHost: 127.0.0.1\r\n\r\n", "status": 405 },
+      { "send": "GET /auth/callback?code=abc&state={state} HTTP/1.1\r\nHost: 127.0.0.1\r\nContent-Length: 4\r\n\r\nbody", "status": 400 },
+      { "send": "GET /auth/callback?code=abc&state={state} HTTP/1.1\r\nHost: 127.0.0.1\r\nTransfer-Encoding: chunked\r\n\r\n0\r\n\r\n", "status": 400 },
+      { "send": "GET /auth/callback?code=abc&state={other} HTTP/1.1\r\nHost: 127.0.0.1\r\n\r\n", "status": 400 },
+      { "send": "GET /auth/callback?code=abc HTTP/1.1\r\nHost: 127.0.0.1\r\n\r\n", "status": 400 },
+      { "send": "GET / HTTP/1.1\r\nHost: 127.0.0.1\r\n\r\n", "status": 400 },
+      { "send": "GET http://127.0.0.1/auth/callback?code=abc&state={state} HTTP/1.1\r\nHost: 127.0.0.1\r\n\r\n", "status": 400 },
+      { "send": "nonsense\r\n\r\n", "status": 400 },
+      { "send": "GET /auth/callback?code=abc&state={state} HTTP/1.1\r\nHost: evil.example\r\nOrigin: https://evil.example\r\nAccept: */*\r\nAccept-Language: en\r\nAccept-Encoding: gzip\r\nConnection: keep-alive\r\nReferer: https://auth.example/\r\nUpgrade-Insecure-Requests: 1\r\nUser-Agent: Browser\r\nSec-Fetch-Site: cross-site\r\nSec-Fetch-Mode: navigate\r\nSec-Fetch-User: ?1\r\nSec-Fetch-Dest: document\r\nSec-CH-UA: x\r\nSec-CH-UA-Mobile: ?0\r\nSec-CH-UA-Platform: x\r\nSec-GPC: 1\r\nPriority: u=0, i\r\nCookie: a=b\r\n\r\n", "status": 200, "delivered": "/auth/callback?code=abc&state={state}" },
+      { "send": "GET /auth/callback?code=abc&state={state} HTTP/1.1\r\nHost: 127.0.0.1\r\n\r\n", "status": 410 }
+    ]
+  }
+}

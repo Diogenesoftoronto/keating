@@ -27,6 +27,9 @@ export function Footer() {
                 <Link to="/code"><T>Codebases</T></Link>
               </li>
               <li>
+                <Link to="/papers"><T>Papers</T></Link>
+              </li>
+              <li>
                 <Link to="/courses"><T>Courses</T></Link>
               </li>
               <li>

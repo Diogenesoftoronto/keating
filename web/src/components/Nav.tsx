@@ -17,6 +17,7 @@ const PUBLIC_NAV_MIN_WIDTH = 960;
 export const appNavLinks = {
   chat: (href: string) => [href, "Chat"] as const,
   codebases: ["/code", "Codebases"],
+  papers: ["/papers", "Papers"],
   courses: ["/courses", "Courses"],
   rooms: ["/rooms", "Rooms"],
   activity: ["/usage", "Usage"],
@@ -65,8 +66,8 @@ export function Nav({ primaryAction = "chat", publication = false }: NavProps) {
   const appNavigation = appOnly || hostname === "chat.keating.help" || isDesktopShell();
   const chatHref = applicationRootHref(hostname, appOnly);
   const primaryLinks = appNavigation
-    ? [appNavLinks.chat(chatHref), appNavLinks.codebases, appNavLinks.courses, appNavLinks.rooms, appNavLinks.activity, ["/bench", "Bench"], ["/coming-up", "Coming up"], ["/live", "Live"]]
-    : [appNavLinks.codebases, appNavLinks.courses, [DOCUMENTATION_URL, "Documentation"], [BLOG_URL, "Blog"], ["/pricing", "Pricing"], ["/download", "Download"]].filter(([to]) => primaryAction !== "download" || to !== "/download");
+    ? [appNavLinks.chat(chatHref), appNavLinks.codebases, appNavLinks.papers, appNavLinks.courses, appNavLinks.rooms, appNavLinks.activity, ["/bench", "Bench"], ["/coming-up", "Coming up"], ["/live", "Live"]]
+    : [appNavLinks.codebases, appNavLinks.papers, appNavLinks.courses, [DOCUMENTATION_URL, "Documentation"], [BLOG_URL, "Blog"], ["/pricing", "Pricing"], ["/download", "Download"]].filter(([to]) => primaryAction !== "download" || to !== "/download");
   const secondaryLinks = appNavigation
     ? [["https://keating.help/", "Keating website"], ["/download", "Download"], ["/pricing", "Pricing"], [DOCUMENTATION_URL, "Documentation"], [BLOG_URL, "Blog"], ["/paper", "Research paper"], ["/learn", "Self-paced courses"], appNavLinks.reviews, ["/review/learning-profile", "Your public profile"], ["/training-data", "Training data"]]
     : [["/learn", "Self-paced courses"], appNavLinks.rooms, ["/coming-up", "Coming up"], ["/live", "Live"], ["/paper", "Research paper"], ["/bench", "Bench"], appNavLinks.activity, ["/training-data", "Training data"]];

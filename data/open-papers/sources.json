@@ -1,0 +1,895 @@
+{
+	"abbott-2016": {
+		"also": [
+			"doi:10.1103/physrevlett.116.061102"
+		],
+		"title": "Observation of Gravitational Waves from a Binary Black Hole Merger",
+		"authors": [
+			"The LIGO Scientific Collaboration",
+			"The Virgo Collaboration"
+		],
+		"year": 2016,
+		"venue": "arXiv",
+		"licence": {
+			"id": "cc-by-4.0",
+			"name": "CC BY 4.0",
+			"url": "https://creativecommons.org/licenses/by/4.0/",
+			"readAt": "https://api.datacite.org/dois/10.48550/arXiv.1602.03837",
+			"checked": "2026-12-29"
+		},
+		"source": "https://arxiv.org/abs/1602.03837",
+		"pdf": {
+			"url": "https://arxiv.org/pdf/1602.03837",
+			"bytes": 935476,
+			"sha256": "e5e864c23d015b69be17e5b5d51b5b462d2829353a867513414b6728f54589c4"
+		}
+	},
+	"ashton-2014": {
+		"also": [
+			"pmc:PMC3917592",
+			"pubmed:24516637"
+		],
+		"title": "Hominin footprints from early Pleistocene deposits at Happisburgh, UK",
+		"authors": [
+			"Nick Ashton",
+			"Simon G Lewis",
+			"Isabelle De Groote",
+			"Sarah M Duffy",
+			"Martin Bates",
+			"Richard Bates",
+			"Peter Hoare",
+			"Mark Lewis",
+			"Simon A Parfitt",
+			"Sylvia Peglar",
+			"Craig Williams",
+			"Chris Stringer"
+		],
+		"year": 2014,
+		"venue": "PLoS ONE",
+		"licence": {
+			"id": "cc-by-4.0",
+			"name": "CC BY 4.0",
+			"url": "https://creativecommons.org/licenses/by/4.0/",
+			"readAt": "https://api.crossref.org/works/10.1371%2Fjournal.pone.0088329",
+			"checked": "2026-12-29"
+		},
+		"source": "https://doi.org/10.1371/journal.pone.0088329",
+		"pdf": {
+			"url": "https://europepmc.org/api/getPdf?pmcid=PMC3917592",
+			"bytes": 8039098,
+			"sha256": "919c977f184c71432c317c4d429f4405a435e76100ea3d2c21f5022d58c8fd40"
+		}
+	},
+	"bartos-2023": {
+		"also": [
+			"doi:10.1080/01621459.2025.2516210"
+		],
+		"title": "Fair coins tend to land on the same side they started: Evidence from 350,757 flips",
+		"authors": [
+			"František Bartoš",
+			"Alexandra Sarafoglou",
+			"Henrik R. Godmann",
+			"Amir Sahrani",
+			"David Klein Leunk",
+			"Pierre Y. Gui",
+			"David Voss",
+			"Kaleem Ullah",
+			"Malte J. Zoubek",
+			"Franziska Nippold",
+			"Frederik Aust",
+			"Felipe F. Vieira",
+			"Chris-Gabriel Islam",
+			"Anton J. Zoubek",
+			"Sara Shabani",
+			"Jonas Petter",
+			"Ingeborg B. Roos",
+			"Adam Finnemann",
+			"Aaron B. Lob",
+			"Madlen F. Hoffstadt",
+			"Jason Nak",
+			"Jill de Ron",
+			"Koen Derks",
+			"Karoline Huth",
+			"Sjoerd Terpstra",
+			"Thomas Bastelica",
+			"Magda Matetovici",
+			"Vincent L. Ott",
+			"Andreea S. Zetea",
+			"Katharina Karnbach",
+			"Michelle C. Donzallaz",
+			"Arne John",
+			"Roy M. Moore",
+			"Franziska Assion",
+			"Riet van Bork",
+			"Theresa E. Leidinger",
+			"Xiaochang Zhao",
+			"Adrian Karami Motaghi",
+			"Ting Pan",
+			"Hannah Armstrong",
+			"Tianqi Peng",
+			"Mara Bialas",
+			"Joyce Y. -C. Pang",
+			"Bohan Fu",
+			"Shujun Yang",
+			"Xiaoyi Lin",
+			"Dana Sleiffer",
+			"Miklos Bognar",
+			"Balazs Aczel",
+			"Eric-Jan Wagenmakers"
+		],
+		"year": 2023,
+		"venue": "arXiv",
+		"licence": {
+			"id": "cc-by-4.0",
+			"name": "CC BY 4.0",
+			"url": "https://creativecommons.org/licenses/by/4.0/",
+			"readAt": "https://api.datacite.org/dois/10.48550/arXiv.2310.04153",
+			"checked": "2026-12-29"
+		},
+		"source": "https://arxiv.org/abs/2310.04153",
+		"pdf": {
+			"url": "https://arxiv.org/pdf/2310.04153",
+			"bytes": 656150,
+			"sha256": "96b8f3990b5123c069b97cad02aa0f55ab39a1a40cdd92b41f5a43b72bc6176c"
+		}
+	},
+	"becker-2025": {
+		"also": [],
+		"title": "Measuring the Impact of Early-2025 AI on Experienced Open-Source Developer Productivity",
+		"authors": [
+			"Joel Becker",
+			"Nate Rush",
+			"Elizabeth Barnes",
+			"David Rein"
+		],
+		"year": 2025,
+		"venue": "arXiv",
+		"licence": {
+			"id": "cc-by-4.0",
+			"name": "CC BY 4.0",
+			"url": "https://creativecommons.org/licenses/by/4.0/",
+			"readAt": "https://api.datacite.org/dois/10.48550/arXiv.2507.09089",
+			"checked": "2026-12-29"
+		},
+		"source": "https://arxiv.org/abs/2507.09089",
+		"pdf": {
+			"url": "https://arxiv.org/pdf/2507.09089",
+			"bytes": 5668559,
+			"sha256": "e34c776c8fd1bf644a549f082f9b4e01190e5c22c9da2226fae6d1b5fb62d7ac"
+		}
+	},
+	"carey-2020": {
+		"also": [
+			"pmc:PMC7392212",
+			"pubmed:32730251"
+		],
+		"title": "Ten simple rules for reading a scientific paper",
+		"authors": [
+			"Maureen A Carey",
+			"Kevin L Steiner",
+			"William A Petri"
+		],
+		"year": 2020,
+		"venue": "PLOS Computational Biology",
+		"licence": {
+			"id": "cc-by-4.0",
+			"name": "CC BY 4.0",
+			"url": "https://creativecommons.org/licenses/by/4.0/",
+			"readAt": "https://api.crossref.org/works/10.1371%2Fjournal.pcbi.1008032",
+			"checked": "2026-12-29"
+		},
+		"source": "https://doi.org/10.1371/journal.pcbi.1008032",
+		"pdf": {
+			"url": "https://europepmc.org/api/getPdf?pmcid=PMC7392212",
+			"bytes": 253727,
+			"sha256": "902729a94a310a65bfa86a48dcab464b3847cb541d1432778abe3d5370fb6ba1"
+		}
+	},
+	"dingemanse-2013": {
+		"also": [
+			"pmc:PMC3832628",
+			"pubmed:24260108"
+		],
+		"title": "Is \"huh?\" a universal word? Conversational infrastructure and the convergent evolution of linguistic items",
+		"authors": [
+			"Mark Dingemanse",
+			"Francisco Torreira",
+			"N J Enfield"
+		],
+		"year": 2013,
+		"venue": "PLoS ONE",
+		"licence": {
+			"id": "cc-by-4.0",
+			"name": "CC BY 4.0",
+			"url": "https://creativecommons.org/licenses/by/4.0/",
+			"readAt": "https://api.crossref.org/works/10.1371%2Fjournal.pone.0078273",
+			"checked": "2026-12-29"
+		},
+		"source": "https://doi.org/10.1371/journal.pone.0078273",
+		"pdf": {
+			"url": "https://europepmc.org/api/getPdf?pmcid=PMC3832628",
+			"bytes": 586467,
+			"sha256": "3e8934ff39b8e1093494b86dd94978777352552873139301e0d4943269a5e4b1"
+		}
+	},
+	"grinschgl-2021": {
+		"also": [
+			"pmc:PMC8358584",
+			"pubmed:33752519"
+		],
+		"title": "Consequences of cognitive offloading: Boosting performance but diminishing memory",
+		"authors": [
+			"Sandra Grinschgl",
+			"Frank Papenmeier",
+			"Hauke S Meyerhoff"
+		],
+		"year": 2021,
+		"venue": "Quarterly Journal of Experimental Psychology",
+		"licence": {
+			"id": "cc-by-4.0",
+			"name": "CC BY 4.0",
+			"url": "https://creativecommons.org/licenses/by/4.0/",
+			"readAt": "https://api.crossref.org/works/10.1177%2F17470218211008060",
+			"checked": "2026-12-29"
+		},
+		"source": "https://doi.org/10.1177/17470218211008060",
+		"pdf": {
+			"url": "https://europepmc.org/api/getPdf?pmcid=PMC8358584",
+			"bytes": 843553,
+			"sha256": "7b24aeb24497983be84ba80d37816594d907d97b34e587ec7127e4137a39501c"
+		}
+	},
+	"hallmann-2017": {
+		"also": [
+			"pmc:PMC5646769",
+			"pubmed:29045418"
+		],
+		"title": "More than 75 percent decline over 27 years in total flying insect biomass in protected areas",
+		"authors": [
+			"Caspar A Hallmann",
+			"Martin Sorg",
+			"Eelke Jongejans",
+			"Henk Siepel",
+			"Nick Hofland",
+			"Heinz Schwan",
+			"Werner Stenmans",
+			"Andreas Müller",
+			"Hubert Sumser",
+			"Thomas Hörren",
+			"Dave Goulson",
+			"Hans de Kroon"
+		],
+		"year": 2017,
+		"venue": "PLOS ONE",
+		"licence": {
+			"id": "cc-by-4.0",
+			"name": "CC BY 4.0",
+			"url": "https://creativecommons.org/licenses/by/4.0/",
+			"readAt": "https://api.crossref.org/works/10.1371%2Fjournal.pone.0185809",
+			"checked": "2026-12-29"
+		},
+		"source": "https://doi.org/10.1371/journal.pone.0185809",
+		"pdf": {
+			"url": "https://europepmc.org/api/getPdf?pmcid=PMC5646769",
+			"bytes": 13474128,
+			"sha256": "888c929659a8841dea7ea6c8a884ad2e5cf0ecc1501b996cad17c5474f038266"
+		}
+	},
+	"harris-2020": {
+		"also": [
+			"pmc:PMC7759461",
+			"pubmed:32939066"
+		],
+		"title": "Array programming with NumPy",
+		"authors": [
+			"Charles R Harris",
+			"K Jarrod Millman",
+			"Stéfan J van der Walt",
+			"Ralf Gommers",
+			"Pauli Virtanen",
+			"David Cournapeau",
+			"Eric Wieser",
+			"Julian Taylor",
+			"Sebastian Berg",
+			"Nathaniel J Smith",
+			"Robert Kern",
+			"Matti Picus",
+			"Stephan Hoyer",
+			"Marten H van Kerkwijk",
+			"Matthew Brett",
+			"Allan Haldane",
+			"Jaime Fernández Del Río",
+			"Mark Wiebe",
+			"Pearu Peterson",
+			"Pierre Gérard-Marchant",
+			"Kevin Sheppard",
+			"Tyler Reddy",
+			"Warren Weckesser",
+			"Hameer Abbasi",
+			"Christoph Gohlke",
+			"Travis E Oliphant"
+		],
+		"year": 2020,
+		"venue": "Nature",
+		"licence": {
+			"id": "cc-by-4.0",
+			"name": "CC BY 4.0",
+			"url": "https://creativecommons.org/licenses/by/4.0/",
+			"readAt": "https://api.crossref.org/works/10.1038%2Fs41586-020-2649-2",
+			"checked": "2026-12-29"
+		},
+		"source": "https://doi.org/10.1038/s41586-020-2649-2",
+		"pdf": {
+			"url": "https://europepmc.org/api/getPdf?pmcid=PMC7759461",
+			"bytes": 1218474,
+			"sha256": "6728d4ba00fcb73e7872b1cb4b05a7a51482a152da6a9464a15d8f6dcdeb8a3d"
+		}
+	},
+	"head-2015": {
+		"also": [
+			"pmc:PMC4359000",
+			"pubmed:25768323"
+		],
+		"title": "The extent and consequences of p-hacking in science",
+		"authors": [
+			"Megan L Head",
+			"Luke Holman",
+			"Rob Lanfear",
+			"Andrew T Kahn",
+			"Michael D Jennions"
+		],
+		"year": 2015,
+		"venue": "PLOS Biology",
+		"licence": {
+			"id": "cc-by-4.0",
+			"name": "CC BY 4.0",
+			"url": "https://creativecommons.org/licenses/by/4.0/",
+			"readAt": "https://api.crossref.org/works/10.1371%2Fjournal.pbio.1002106",
+			"checked": "2026-12-29"
+		},
+		"source": "https://doi.org/10.1371/journal.pbio.1002106",
+		"pdf": {
+			"url": "https://europepmc.org/api/getPdf?pmcid=PMC4359000",
+			"bytes": 579104,
+			"sha256": "769d967609d464d2079e92a0c968ce8eb9d895bcfefd51256e097584eb050a4a"
+		}
+	},
+	"ioannidis-2005": {
+		"also": [
+			"pmc:PMC1182327",
+			"pubmed:16060722"
+		],
+		"title": "Why most published research findings are false",
+		"authors": [
+			"John P A Ioannidis"
+		],
+		"year": 2005,
+		"venue": "PLoS Medicine",
+		"licence": {
+			"id": "cc-by-4.0",
+			"name": "CC BY 4.0",
+			"url": "https://creativecommons.org/licenses/by/4.0/",
+			"readAt": "https://api.crossref.org/works/10.1371%2Fjournal.pmed.0020124",
+			"checked": "2026-12-29"
+		},
+		"source": "https://doi.org/10.1371/journal.pmed.0020124",
+		"pdf": {
+			"url": "https://europepmc.org/api/getPdf?pmcid=PMC1182327",
+			"bytes": 255629,
+			"sha256": "ffc1005680cb620eec4c913437dfabbf311b535cfe16cbaeb2faec1f92afc362"
+		}
+	},
+	"jinek-2013": {
+		"also": [
+			"pmc:PMC3557905",
+			"pubmed:23386978"
+		],
+		"title": "RNA-programmed genome editing in human cells",
+		"authors": [
+			"Martin Jinek",
+			"Alexandra East",
+			"Aaron Cheng",
+			"Steven Lin",
+			"Enbo Ma",
+			"Jennifer Doudna"
+		],
+		"year": 2013,
+		"venue": "eLife",
+		"licence": {
+			"id": "cc-by-3.0",
+			"name": "CC BY 3.0",
+			"url": "https://creativecommons.org/licenses/by/3.0/",
+			"readAt": "https://api.crossref.org/works/10.7554%2Felife.00471",
+			"checked": "2026-12-29"
+		},
+		"source": "https://doi.org/10.7554/elife.00471",
+		"pdf": {
+			"url": "https://europepmc.org/api/getPdf?pmcid=PMC3557905",
+			"bytes": 2285228,
+			"sha256": "a5d01a11b07d50a0fc4f2c11b15cf044c3385c21e588b01c732a3fb39eb7e5f2"
+		}
+	},
+	"jonas-2017": {
+		"also": [
+			"pmc:PMC5230747",
+			"pubmed:28081141"
+		],
+		"title": "Could a Neuroscientist Understand a Microprocessor?",
+		"authors": [
+			"Eric Jonas",
+			"Konrad Paul Kording"
+		],
+		"year": 2017,
+		"venue": "PLOS Computational Biology",
+		"licence": {
+			"id": "cc-by-4.0",
+			"name": "CC BY 4.0",
+			"url": "https://creativecommons.org/licenses/by/4.0/",
+			"readAt": "https://api.crossref.org/works/10.1371%2Fjournal.pcbi.1005268",
+			"checked": "2026-12-29"
+		},
+		"source": "https://doi.org/10.1371/journal.pcbi.1005268",
+		"pdf": {
+			"url": "https://europepmc.org/api/getPdf?pmcid=PMC5230747",
+			"bytes": 3121265,
+			"sha256": "9aa4f4db91746959b880843c05b3d3f5a62b75cba5bfc903d6581bb2ae3c81f6"
+		}
+	},
+	"kaptchuk-2010": {
+		"also": [
+			"pmc:PMC3008733",
+			"pubmed:21203519"
+		],
+		"title": "Placebos without deception: a randomized controlled trial in irritable bowel syndrome",
+		"authors": [
+			"Ted J Kaptchuk",
+			"Elizabeth Friedlander",
+			"John M Kelley",
+			"M Norma Sanchez",
+			"Efi Kokkotou",
+			"Joyce P Singer",
+			"Magda Kowalczykowski",
+			"Franklin G Miller",
+			"Irving Kirsch",
+			"Anthony J Lembo"
+		],
+		"year": 2010,
+		"venue": "PLoS ONE",
+		"licence": {
+			"id": "cc0-1.0",
+			"name": "CC0 1.0",
+			"url": "https://creativecommons.org/publicdomain/zero/1.0/",
+			"readAt": "https://api.crossref.org/works/10.1371%2Fjournal.pone.0015591",
+			"checked": "2026-12-29"
+		},
+		"source": "https://doi.org/10.1371/journal.pone.0015591",
+		"pdf": {
+			"url": "https://europepmc.org/api/getPdf?pmcid=PMC3008733",
+			"bytes": 419864,
+			"sha256": "daf3b9a4bf28c1c01a644f5a8ee8494932472558ea45337e344351c359fa1502"
+		}
+	},
+	"karpicke-2016": {
+		"also": [
+			"pmc:PMC4786565",
+			"pubmed:27014156"
+		],
+		"title": "Retrieval-Based Learning: Positive Effects of Retrieval Practice in Elementary School Children",
+		"authors": [
+			"Jeffrey D Karpicke",
+			"Janell R Blunt",
+			"Megan A Smith"
+		],
+		"year": 2016,
+		"venue": "Frontiers in Psychology",
+		"licence": {
+			"id": "cc-by-4.0",
+			"name": "CC BY 4.0",
+			"url": "https://creativecommons.org/licenses/by/4.0/",
+			"readAt": "https://www.frontiersin.org/journals/psychology/articles/10.3389/fpsyg.2016.00350/full",
+			"checked": "2026-12-29"
+		},
+		"source": "https://doi.org/10.3389/fpsyg.2016.00350",
+		"pdf": {
+			"url": "https://europepmc.org/api/getPdf?pmcid=PMC4786565",
+			"bytes": 879252,
+			"sha256": "43717b184f19d7d2f1b02c7589b2641c69e01cddbffcf4116fde7c79e7237b8d"
+		}
+	},
+	"kohda-2019": {
+		"also": [
+			"pmc:PMC6366756",
+			"pubmed:30730878"
+		],
+		"title": "If a fish can pass the mark test, what are the implications for consciousness and self-awareness testing in animals?",
+		"authors": [
+			"Masanori Kohda",
+			"Takashi Hotta",
+			"Tomohiro Takeyama",
+			"Satoshi Awata",
+			"Hirokazu Tanaka",
+			"Jun-Ya Asai",
+			"Alex L Jordan"
+		],
+		"year": 2019,
+		"venue": "PLOS Biology",
+		"licence": {
+			"id": "cc-by-4.0",
+			"name": "CC BY 4.0",
+			"url": "https://creativecommons.org/licenses/by/4.0/",
+			"readAt": "https://api.crossref.org/works/10.1371%2Fjournal.pbio.3000021",
+			"checked": "2026-12-29"
+		},
+		"source": "https://doi.org/10.1371/journal.pbio.3000021",
+		"pdf": {
+			"url": "https://europepmc.org/api/getPdf?pmcid=PMC6366756",
+			"bytes": 1174946,
+			"sha256": "c053b99a9a69b845b0bcb1cf2c1e737e6d69d15e78f468e0adbaae76bc57b7d5"
+		}
+	},
+	"mora-2011": {
+		"also": [
+			"pmc:PMC3160336",
+			"pubmed:21886479"
+		],
+		"title": "How many species are there on Earth and in the ocean?",
+		"authors": [
+			"Camilo Mora",
+			"Derek P Tittensor",
+			"Sina Adl",
+			"Alastair G B Simpson",
+			"Boris Worm"
+		],
+		"year": 2011,
+		"venue": "PLoS Biology",
+		"licence": {
+			"id": "cc-by-4.0",
+			"name": "CC BY 4.0",
+			"url": "https://creativecommons.org/licenses/by/4.0/",
+			"readAt": "https://api.crossref.org/works/10.1371%2Fjournal.pbio.1001127",
+			"checked": "2026-12-29"
+		},
+		"source": "https://doi.org/10.1371/journal.pbio.1001127",
+		"pdf": {
+			"url": "https://europepmc.org/api/getPdf?pmcid=PMC3160336",
+			"bytes": 447085,
+			"sha256": "d4f53cb333623b0f6e4c5ea3288e753abfbc2ff2efbdef262c64b9d1fb67b51b"
+		}
+	},
+	"murre-2015": {
+		"also": [
+			"pmc:PMC4492928",
+			"pubmed:26148023"
+		],
+		"title": "Replication and Analysis of Ebbinghaus' Forgetting Curve",
+		"authors": [
+			"Jaap M J Murre",
+			"Joeri Dros"
+		],
+		"year": 2015,
+		"venue": "PLOS ONE",
+		"licence": {
+			"id": "cc-by-4.0",
+			"name": "CC BY 4.0",
+			"url": "https://creativecommons.org/licenses/by/4.0/",
+			"readAt": "https://api.crossref.org/works/10.1371%2Fjournal.pone.0120644",
+			"checked": "2026-12-29"
+		},
+		"source": "https://doi.org/10.1371/journal.pone.0120644",
+		"pdf": {
+			"url": "https://europepmc.org/api/getPdf?pmcid=PMC4492928",
+			"bytes": 807435,
+			"sha256": "2407f0f32f73ae944fd57736d6f825b787719f3c0fd6487f07392833ceee9120"
+		}
+	},
+	"newton-2017": {
+		"also": [
+			"pmc:PMC5366351",
+			"pubmed:28396647"
+		],
+		"title": "Evidence-Based Higher Education - Is the Learning Styles 'Myth' Important?",
+		"authors": [
+			"Philip M Newton",
+			"Mahallad Miah"
+		],
+		"year": 2017,
+		"venue": "Frontiers in Psychology",
+		"licence": {
+			"id": "cc-by-4.0",
+			"name": "CC BY 4.0",
+			"url": "https://creativecommons.org/licenses/by/4.0/",
+			"readAt": "https://www.frontiersin.org/journals/psychology/articles/10.3389/fpsyg.2017.00444/full",
+			"checked": "2026-12-29"
+		},
+		"source": "https://doi.org/10.3389/fpsyg.2017.00444",
+		"pdf": {
+			"url": "https://europepmc.org/api/getPdf?pmcid=PMC5366351",
+			"bytes": 1739656,
+			"sha256": "5073856693b5f4cfe902b1233c9fdce99ff8976980176d23ea301d065b7fdf89"
+		}
+	},
+	"prior-2008": {
+		"also": [
+			"pmc:PMC2517622",
+			"pubmed:18715117"
+		],
+		"title": "Mirror-induced behavior in the magpie (Pica pica): evidence of self-recognition",
+		"authors": [
+			"Helmut Prior",
+			"Ariane Schwarz",
+			"Onur Güntürkün"
+		],
+		"year": 2008,
+		"venue": "PLoS Biology",
+		"licence": {
+			"id": "cc-by-4.0",
+			"name": "CC BY 4.0",
+			"url": "https://creativecommons.org/licenses/by/4.0/",
+			"readAt": "https://api.crossref.org/works/10.1371%2Fjournal.pbio.0060202",
+			"checked": "2026-12-29"
+		},
+		"source": "https://doi.org/10.1371/journal.pbio.0060202",
+		"pdf": {
+			"url": "https://europepmc.org/api/getPdf?pmcid=PMC2517622",
+			"bytes": 343253,
+			"sha256": "2e606eeaebe7dbc0d85557f2684be5698803297a771a0f69869408a2f5060eb1"
+		}
+	},
+	"recovery-2021": {
+		"also": [
+			"pmc:PMC7884931",
+			"pubmed:33545096"
+		],
+		"title": "Azithromycin in patients admitted to hospital with COVID-19 (RECOVERY): a randomised, controlled, open-label, platform trial",
+		"authors": [
+			"RECOVERY Collaborative Group"
+		],
+		"year": 2021,
+		"venue": "The Lancet",
+		"licence": {
+			"id": "cc-by-4.0",
+			"name": "CC BY 4.0",
+			"url": "https://creativecommons.org/licenses/by/4.0/",
+			"readAt": "https://api.crossref.org/works/10.1016%2Fs0140-6736(21)00149-5",
+			"checked": "2026-12-29"
+		},
+		"source": "https://doi.org/10.1016/s0140-6736(21)00149-5",
+		"pdf": {
+			"url": "https://europepmc.org/api/getPdf?pmcid=PMC7884931",
+			"bytes": 740319,
+			"sha256": "a9adcf10ad4b184c4741a7588f8044883f46450223dec24df3cbe7ac9cf95468"
+		}
+	},
+	"sender-2016": {
+		"also": [
+			"pmc:PMC4991899",
+			"pubmed:27541692"
+		],
+		"title": "Revised Estimates for the Number of Human and Bacteria Cells in the Body",
+		"authors": [
+			"Ron Sender",
+			"Shai Fuchs",
+			"Ron Milo"
+		],
+		"year": 2016,
+		"venue": "PLOS Biology",
+		"licence": {
+			"id": "cc-by-4.0",
+			"name": "CC BY 4.0",
+			"url": "https://creativecommons.org/licenses/by/4.0/",
+			"readAt": "https://api.crossref.org/works/10.1371%2Fjournal.pbio.1002533",
+			"checked": "2026-12-29"
+		},
+		"source": "https://doi.org/10.1371/journal.pbio.1002533",
+		"pdf": {
+			"url": "https://europepmc.org/api/getPdf?pmcid=PMC4991899",
+			"bytes": 699471,
+			"sha256": "23a547d8c8c95a665e6d2f8b7bdea4d1b0369b8273db5b13fd2b01a3f2b2f09b"
+		}
+	},
+	"sennrich-2015": {
+		"also": [],
+		"title": "Neural Machine Translation of Rare Words with Subword Units",
+		"authors": [
+			"Rico Sennrich",
+			"Barry Haddow",
+			"Alexandra Birch"
+		],
+		"year": 2015,
+		"venue": "arXiv",
+		"licence": {
+			"id": "cc-by-4.0",
+			"name": "CC BY 4.0",
+			"url": "https://creativecommons.org/licenses/by/4.0/",
+			"readAt": "https://api.datacite.org/dois/10.48550/arXiv.1508.07909",
+			"checked": "2026-12-29"
+		},
+		"source": "https://arxiv.org/abs/1508.07909",
+		"pdf": {
+			"url": "https://arxiv.org/pdf/1508.07909",
+			"bytes": 193216,
+			"sha256": "f4e5a6bbbe0d87459997fffe892f8be485e33903cc71f923c2884639fbf96401"
+		}
+	},
+	"settles-2016": {
+		"also": [],
+		"title": "A Trainable Spaced Repetition Model for Language Learning",
+		"authors": [
+			"Burr Settles",
+			"Brendan Meeder"
+		],
+		"year": 2016,
+		"venue": "Proceedings of the 54th Annual Meeting of the Association for Computational Linguistics (Volume 1: Long Papers)",
+		"licence": {
+			"id": "cc-by-4.0",
+			"name": "CC BY 4.0",
+			"url": "https://creativecommons.org/licenses/by/4.0/",
+			"readAt": "https://aclanthology.org/P16-1174/",
+			"checked": "2026-12-29"
+		},
+		"source": "https://aclanthology.org/P16-1174/",
+		"pdf": {
+			"url": "https://aclanthology.org/P16-1174.pdf",
+			"bytes": 444284,
+			"sha256": "99ca9c26aebbaaf449ccdbccb062114bec484ee48a22e679f9b827eab0e1dcd2"
+		}
+	},
+	"shattock-2024": {
+		"also": [
+			"pmc:PMC11140691",
+			"pubmed:38705159"
+		],
+		"title": "Contribution of vaccination to improved survival and health: modelling 50 years of the Expanded Programme on Immunization",
+		"authors": [
+			"Andrew J Shattock",
+			"Helen C Johnson",
+			"So Yoon Sim",
+			"Austin Carter",
+			"Philipp Lambach",
+			"Raymond C W Hutubessy",
+			"Kimberly M Thompson",
+			"Kamran Badizadegan",
+			"Brian Lambert",
+			"Matthew J Ferrari",
+			"Mark Jit",
+			"Han Fu",
+			"Sheetal P Silal",
+			"Rachel A Hounsell",
+			"Richard G White",
+			"Jonathan F Mosser",
+			"Katy A M Gaythorpe",
+			"Caroline L Trotter",
+			"Ann Lindstrand",
+			"Katherine L O'Brien",
+			"Naor Bar-Zeev"
+		],
+		"year": 2024,
+		"venue": "The Lancet",
+		"licence": {
+			"id": "cc-by-3.0-igo",
+			"name": "CC BY 3.0 IGO",
+			"url": "https://creativecommons.org/licenses/by/3.0/igo/",
+			"readAt": "https://api.crossref.org/works/10.1016%2Fs0140-6736(24)00850-x",
+			"checked": "2026-12-29"
+		},
+		"source": "https://doi.org/10.1016/s0140-6736(24)00850-x",
+		"pdf": {
+			"url": "https://europepmc.org/api/getPdf?pmcid=PMC11140691",
+			"bytes": 709497,
+			"sha256": "6cff17e4f290ae476869f008a6845e4bb190db82b17c234d9b8bfe74d0a89be2"
+		}
+	},
+	"wang-2024": {
+		"also": [],
+		"title": "Tutor CoPilot: A Human-AI Approach for Scaling Real-Time Expertise",
+		"authors": [
+			"Rose E. Wang",
+			"Ana T. Ribeiro",
+			"Carly D. Robinson",
+			"Susanna Loeb",
+			"Dora Demszky"
+		],
+		"year": 2024,
+		"venue": "arXiv",
+		"licence": {
+			"id": "cc-by-4.0",
+			"name": "CC BY 4.0",
+			"url": "https://creativecommons.org/licenses/by/4.0/",
+			"readAt": "https://api.datacite.org/dois/10.48550/arXiv.2410.03017",
+			"checked": "2026-12-29"
+		},
+		"source": "https://arxiv.org/abs/2410.03017",
+		"pdf": {
+			"url": "https://arxiv.org/pdf/2410.03017",
+			"bytes": 1993820,
+			"sha256": "90274f5c23ea01d4c3c4921b4abb6b369665a1d23deabb0dd4fb255cd09bfa7f"
+		}
+	},
+	"wei-2022": {
+		"also": [],
+		"title": "Chain-of-Thought Prompting Elicits Reasoning in Large Language Models",
+		"authors": [
+			"Jason Wei",
+			"Xuezhi Wang",
+			"Dale Schuurmans",
+			"Maarten Bosma",
+			"Brian Ichter",
+			"Fei Xia",
+			"Ed Chi",
+			"Quoc Le",
+			"Denny Zhou"
+		],
+		"year": 2022,
+		"venue": "arXiv",
+		"licence": {
+			"id": "cc-by-4.0",
+			"name": "CC BY 4.0",
+			"url": "https://creativecommons.org/licenses/by/4.0/",
+			"readAt": "https://api.datacite.org/dois/10.48550/arXiv.2201.11903",
+			"checked": "2026-12-29"
+		},
+		"source": "https://arxiv.org/abs/2201.11903",
+		"pdf": {
+			"url": "https://arxiv.org/pdf/2201.11903",
+			"bytes": 891773,
+			"sha256": "7d9f878c23b460e4566aa4ec9201b1abfb3b8faefb2b1356e411cb90fef72a12"
+		}
+	},
+	"weinstein-2018": {
+		"also": [
+			"pmc:PMC5780548",
+			"pubmed:29399621"
+		],
+		"title": "Teaching the science of learning",
+		"authors": [
+			"Yana Weinstein",
+			"Christopher R Madan",
+			"Megan A Sumeracki"
+		],
+		"year": 2018,
+		"venue": "Cognitive Research: Principles and Implications",
+		"licence": {
+			"id": "cc-by-4.0",
+			"name": "CC BY 4.0",
+			"url": "https://creativecommons.org/licenses/by/4.0/",
+			"readAt": "https://europepmc.org/api/getPdf?pmcid=PMC5780548",
+			"checked": "2026-12-29"
+		},
+		"source": "https://doi.org/10.1186/s41235-017-0087-y",
+		"pdf": {
+			"url": "https://europepmc.org/api/getPdf?pmcid=PMC5780548",
+			"bytes": 1848693,
+			"sha256": "45b97e958185e4074e1d1bfed82ea7f05a618014fd48a46f592b74c8e71b262f"
+		}
+	},
+	"wilson-2017": {
+		"also": [
+			"pmc:PMC5480810",
+			"pubmed:28640806"
+		],
+		"title": "Good enough practices in scientific computing",
+		"authors": [
+			"Greg Wilson",
+			"Jennifer Bryan",
+			"Karen Cranston",
+			"Justin Kitzes",
+			"Lex Nederbragt",
+			"Tracy K Teal"
+		],
+		"year": 2017,
+		"venue": "PLOS Computational Biology",
+		"licence": {
+			"id": "cc-by-4.0",
+			"name": "CC BY 4.0",
+			"url": "https://creativecommons.org/licenses/by/4.0/",
+			"readAt": "https://api.crossref.org/works/10.1371%2Fjournal.pcbi.1005510",
+			"checked": "2026-12-29"
+		},
+		"source": "https://doi.org/10.1371/journal.pcbi.1005510",
+		"pdf": {
+			"url": "https://europepmc.org/api/getPdf?pmcid=PMC5480810",
+			"bytes": 2061591,
+			"sha256": "ed60d4b71c36d650757c7adfe1d52afb5b6b125b7b747f74f79d5ad80e94c017"
+		}
+	}
+}

@@ -26,11 +26,9 @@ import { OFFLINE_MODEL } from "./offline-contract.js";
 import { DesktopLifecycle } from "./lifecycle.js";
 import { installDesktopPermissionPolicy } from "./permissions.js";
 import { resolveDesktopRuntimePaths } from "./runtime-paths.js";
-import { desktopNavigationExternalUrl } from "./navigation.js";
+import { desktopNavigationDestination, desktopNewWindowDestination } from "./navigation.js";
 import {
 	isSafeDevelopmentOrigin,
-	isSafeExternalUrl,
-	isTrustedAppNavigation,
 	enforceOwnerOnlySecretFile,
 	trustedOrigin,
 } from "./security.js";
@@ -110,21 +108,16 @@ function loadUserSecret(): Uint8Array {
 
 function installNavigationPolicy(window: BrowserWindow, appOrigin: string): void {
 	const denyOrExternalize = (event: { preventDefault(): void }, url: string) => {
-		const websiteUrl = desktopNavigationExternalUrl(url, appOrigin);
-		if (websiteUrl) {
-			event.preventDefault();
-			void shell.openExternal(websiteUrl).catch(() => {});
-			return;
-		}
-		if (isTrustedAppNavigation(url, appOrigin)) return;
+		const destination = desktopNavigationDestination(url, appOrigin);
+		if (destination === "app") return;
 		event.preventDefault();
-		if (isSafeExternalUrl(url)) void shell.openExternal(url).catch(() => {});
+		if (destination) void shell.openExternal(destination.browser).catch(() => {});
 	};
 	window.webContents.on("will-navigate", denyOrExternalize);
 	window.webContents.on("will-redirect", denyOrExternalize);
 	window.webContents.setWindowOpenHandler(({ url }) => {
-		const destination = desktopNavigationExternalUrl(url, appOrigin) ?? url;
-		if (isSafeExternalUrl(destination)) void shell.openExternal(destination).catch(() => {});
+		const destination = desktopNewWindowDestination(url, appOrigin);
+		if (destination) void shell.openExternal(destination.browser).catch(() => {});
 		return { action: "deny" };
 	});
 }

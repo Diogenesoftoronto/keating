@@ -1,3 +1,4 @@
+import { studyTime } from "../../../../../shared/codebase/index.js";
 import { Button } from "../../../design-system/kit";
 import { isBegun } from "../../../keating/codebase/course-progress";
 import { CodeSpans } from "../../lesson/CodeSpans";
@@ -5,7 +6,6 @@ import { useDesk } from "../desk";
 import { plural } from "../labels";
 import { useNext } from "./NextStep";
 import { StudyProvider, useStudy, type CourseStudy } from "./study";
-import { duration, minutesOf } from "./words";
 
 /** Straight to what comes next. The card that explains it is not here, so the words have to do without it. */
 function Onward() {
@@ -32,5 +32,5 @@ function ComesNext() {
 /** What the course is, how much of it has been shown, and what comes next in it. */
 export function CourseInBrief({ study }: { study: CourseStudy }) {
 	const { course, record, standing } = study;
-	return <p className="cb-faint">A course in {plural(course.units.length, "unit")} · {duration(minutesOf(...course.units))}.{standing.shown > 0 && ` ${plural(standing.shown, "unit")} shown.`}{isBegun(record) && <StudyProvider value={study}><ComesNext /></StudyProvider>}</p>;
+	return <p className="cb-faint">A course in {plural(course.units.length, "unit")} · {studyTime(...course.units)}.{standing.shown > 0 && ` ${plural(standing.shown, "unit")} shown.`}{isBegun(record) && <StudyProvider value={study}><ComesNext /></StudyProvider>}</p>;
 }

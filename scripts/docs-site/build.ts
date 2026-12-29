@@ -44,7 +44,7 @@ const root = import.meta.dir;
 const origin = "https://docs.keating.help";
 const app = "https://chat.keating.help/";
 const developerDocs = "https://dev.keating.help";
-const contentFiles = ["getting-started.json", "learning.json"];
+const contentFiles = ["getting-started.json", "codebases.json", "learning.json"];
 const reserved = new Set(["assets", "index", "404", "search", "robots", "sitemap", "favicon"]);
 const escape = (value: string) => value.replaceAll("&", "&amp;").replaceAll("<", "&lt;")
   .replaceAll(">", "&gt;").replaceAll('"', "&quot;").replaceAll("'", "&#39;");

@@ -31,6 +31,8 @@ const NEVER = new Set([".git", "node_modules", ".keating"]);
 export function createLocalSource(directory: string, { ref = null }: LocalSourceOptions = {}): RepoSource {
   let opened: Promise<Required<Omit<RepoSource, "readChange" | "bringsText">>> | undefined;
   const open = () => opened ??= openFolder(resolve(directory), ref);
+  // Asked twice, it says the same, although someone may be at work in the folder.
+  let described: Promise<RepoDescription> | undefined;
   const during = async <T>(signal: AbortSignal | undefined, work: () => Promise<T>): Promise<T> => {
     signal?.throwIfAborted();
     const result = await work();
@@ -38,7 +40,7 @@ export function createLocalSource(directory: string, { ref = null }: LocalSource
     return result;
   };
   return {
-    describe: (signal) => during(signal, async () => (await open()).describe()),
+    describe: (signal) => during(signal, async () => described ??= (await open()).describe()),
     listFiles: (signal) => during(signal, async () => (await open()).listFiles()),
     readText: (path, signal) => during(signal, async () => (await open()).readText(path)),
     listCommits: (limit, signal) => during(signal, async () => (await open()).listCommits(limit)),
@@ -206,7 +208,7 @@ function filesOf(root: string, repository: GitRepository | null) {
       const file = (await list()).get(path);
       if (!file || file.link) throw missing("path", `There is no file ${path} in ${prefix || root}.`);
       if (file.size > LARGEST_TEXT) throw new RepoSourceError({ code: "too_large" }, `${path} is too large to read.`);
-      return withoutMark(await readFile(join(root, path), "utf8"));
+      return withoutMark(await readFile(join(root, path), "utf8").catch(() => { throw new RepoSourceError({ code: "forbidden" }, `${path} cannot be read.`); }));
     },
     listCommits: async (limit: number) => repository && head ? commitsAt(repository, head, limit) : [],
   };
@@ -230,8 +232,8 @@ async function fingerprint(path: string): Promise<string> {
   const file = await lstat(path).catch(() => null);
   if (!file?.isFile()) return file ? "folder or link" : "gone";
   const hash = createHash("sha256");
-  await pipeline(createReadStream(path), hash);
-  return hash.digest("hex");
+  // One that nobody here may read is passed over later, and no reason to refuse the rest.
+  return pipeline(createReadStream(path), hash).then(() => hash.digest("hex"), () => "unreadable");
 }
 
 /** What git knows of, and new files that it does not ignore. */

@@ -1,15 +1,17 @@
 import { describe, expect, test } from "bun:test";
-import { TextRenderable } from "@opentui/core";
+import { TextAttributes, TextRenderable } from "@opentui/core";
 import { createTestRenderer } from "@opentui/core/testing";
 import { createTuiDialogs, type SelectPresentationOptions } from "../src/tui/host/dialogs.js";
 import { applyKeySuppression, applyTuiEffects, type TuiEffectHandlers } from "../src/tui/host/effects.js";
 import type { TuiFocusArea, TuiInteractionEffect } from "../src/tui/host/interaction.js";
 import { createTuiShell } from "../src/tui/host/shell.js";
+import { createHostSurface } from "../src/tui/host/surface.js";
 import { ASCII_BORDER_CHARS, createTuiTheme } from "../src/tui/host/theme.js";
 import { applyVimEdit, type VimEditableInput } from "../src/tui/host/vim-edit.js";
 import { MotionScheduler } from "../src/tui/motion/scheduler.js";
 import { createTuiPresentationProfile, type TuiPresentationProfile } from "../src/tui/terminal-profile.js";
 import { HandClock } from "./tui-hand-clock.js";
+import { createFlowHarness } from "./tui-host-harness.js";
 
 const profile = createTuiPresentationProfile({ NO_COLOR: "1", TERM: "xterm" });
 const still = () => new MotionScheduler({ moving: false });
@@ -349,6 +351,24 @@ describe("createTuiDialogs", () => {
     expect(await pending).toBe("close");
   }));
 
+  test("several choices are marked and taken back in place, and it closes only once something is chosen", () => using({}, async ({ dialogs, screen, press }) => {
+    const { ctx, state, destroy } = await createFlowHarness();
+    try {
+      const pending = createHostSurface({ state, view: ctx.view, dialogs }).presentChoices("Question 1 of 2\nWhich have horns?", ["a · A sheep", "b · A hen", "c · A goat"]);
+      const rows = async () => (await screen()).split("\n").flatMap((line) => /│\s+((?:● )?(?:[abc]  \S.*?|Done.*?))\s*│/.exec(line)?.[1] ?? []);
+      expect(await rows()).toEqual(["a  A sheep", "b  A hen", "c  A goat", expect.stringMatching(/^Done +choose at least one$/)]);
+      await press("d");
+      expect(dialogs.isOpen()).toBe(true);
+      for (const key of ["c", "b", "a", "b"]) await press(key);
+      expect(await rows()).toEqual(["● a  A sheep", "b  A hen", "● c  A goat", expect.stringMatching(/^Done +2 chosen$/)]);
+      await press("d");
+      // In the order they were given, not in the one they were marked in.
+      expect(await pending).toEqual(["a · A sheep", "c · A goat"]);
+    } finally {
+      await destroy();
+    }
+  }));
+
   test("a panel that cannot deal with a choice closes and says why", () => using({}, async ({ dialogs, press, open }) => {
     const pending = dialogs.presentSelect("Settings", ["retry", "close"], { keepOpen: async () => { throw new Error("Pi went away"); } });
     pending.catch(() => {});
@@ -440,16 +460,90 @@ describe("createTuiDialogs", () => {
     });
   });
 
-  test("a text dialog preserves its draft in the composer on cancel", () => using({}, async ({ parts, dialogs, status }) => {
-    const pending = dialogs.presentTextInput("Edit", "my draft");
+  test("an answer left halfway moves to the composer, under what is there", () => using({}, async ({ setup, parts, dialogs, status }) => {
+    const leave = async (typed: string, prefill?: string, keepDraft = true) => {
+      const pending = dialogs.presentTextInput("Your answer", prefill, undefined, { keepDraft, breaks: "keep" });
+      await setup.mockInput.typeText(typed);
+      dialogs.cancel();
+      expect(await pending).toBeUndefined();
+      return parts.input.value;
+    };
+    expect(await leave("my draft")).toBe("my draft");
+    expect(status.content).toBe("What you wrote is in the composer");
+    expect(await leave(" and more", "notes")).toBe("my draft\nnotes and more");
+    status.content = "";
+    // Nothing was written, or it was never meant for the tutor.
+    expect(await leave("", "notes")).toBe("my draft\nnotes and more");
+    expect(await leave("  ")).toBe("my draft\nnotes and more");
+    expect(await leave("Ada", undefined, false)).toBe("my draft\nnotes and more");
+    expect(status.content).toBe("");
+  }));
+
+  test("a passage has room from the start, grows with its text and keeps its lines", () => using({ size: { width: 80, height: 24 } }, async ({ setup, dialogs, screen }) => {
+    const pending = dialogs.presentTextInput("Your answer\nWhy does the proof work?", undefined, undefined, { breaks: "keep" });
+    const box = async () => {
+      const lines = (await screen()).split("\n");
+      const [top, bottom] = [lines.findIndex((line) => line.includes("Your answer")), lines.findIndex((line) => line.includes("↵ done"))];
+      return { rows: bottom - top - 1, words: lines.slice(top + 1, bottom).map((line) => line.replace(/^.*?│|│.*$/g, "").trim()) };
+    };
+    const empty = await box();
+    expect(empty.words).toEqual(["", "Why does the proof work?", "", "› Write here…", "", "", ""]);
+    expect(await screen()).toContain("↵ done   ^J new line   esc close");
+    for (const word of ["one", "two", "three", "four"]) {
+      await setup.mockInput.typeText(word);
+      if (word !== "four") setup.mockInput.pressKey("LINEFEED");
+    }
+    const full = await box();
+    expect(full.words).toEqual(["", "Why does the proof work?", "", "› one", "two", "three", "four", ""]);
+    expect(full.rows).toBe(empty.rows + 1);
+    setup.mockInput.pressEnter();
+    await setup.flush();
+    expect(await pending).toBe("one\ntwo\nthree\nfour");
+  }));
+
+  test("what to keep to while writing stands under the question, and is quieter than it", () => using({ size: { width: 80, height: 24 } }, async ({ setup, dialogs, screen }) => {
+    const pending = dialogs.presentTextInput("Question 2 of 3\nBayes turns a ___ into a ___", undefined, undefined, { breaks: "keep", message: "Write one line for each of the 2 blanks." });
+    const lines = (await screen()).split("\n");
+    const at = (words: string) => lines.findIndex((line) => line.includes(words));
+    expect(at("Write one line")).toBe(at("Bayes turns") + 2);
+    expect(at("Write here…")).toBe(at("Write one line") + 2);
+    const styles = new Map(setup.captureSpans().lines.flatMap(({ spans }) => spans.map(({ text, attributes }) => [text.trim(), attributes] as const)));
+    expect(styles.get("Bayes turns a ___ into a ___")! & TextAttributes.BOLD).toBe(TextAttributes.BOLD);
+    expect(styles.get("Write one line for each of the 2 blanks.")! & TextAttributes.BOLD).toBe(0);
     dialogs.cancel();
-    expect(await pending).toBeUndefined();
-    expect(parts.input.value).toBe("my draft");
-    expect(status.content).toContain("Draft preserved");
+    await pending;
+  }));
+
+  test.each([[60, 24], [80, 24], [120, 40], [60, 12]])("whatever is written into it, a text dialog keeps its frame at %i by %i", (width, height) => using({ size: { width, height } }, async ({ setup, dialogs, screen }) => {
+    for (const presentation of [{}, { breaks: "keep" }, { secret: true }] as const) {
+      const pending = dialogs.presentTextInput("Rename the session", undefined, undefined, presentation);
+      await setup.mockInput.pasteBracketedText("a rather long name that says what it was about ".repeat(30));
+      const lines = (await screen()).split("\n");
+      const top = lines.findIndex((line) => line.includes("Rename the session"));
+      const [left, right] = [lines[top]!.indexOf("╭"), lines[top]!.lastIndexOf("╮")];
+      const bottom = lines.findIndex((line, row) => row > top && line[left] === "╰");
+      expect(bottom).toBeGreaterThan(top + 1);
+      expect(lines[bottom]).toContain("↵ done");
+      for (const line of lines.slice(top + 1, bottom)) expect([line[left], line[right]]).toEqual(["│", "│"]);
+      dialogs.cancel();
+      await pending;
+    }
+  }));
+
+  test("a long filter stays inside the frame too", () => using({ size: { width: 60, height: 24 } }, async ({ setup, dialogs, screen }) => {
+    const pending = dialogs.presentSelect("Pick", NINE);
+    await setup.mockInput.typeText("nothing that anybody has ever called a thing by any name at all");
+    const lines = (await screen()).split("\n");
+    const top = lines.findIndex((line) => line.includes("Pick"));
+    const right = lines[top]!.lastIndexOf("╮");
+    expect(lines.slice(top + 1, top + 4).map((line) => line[right])).toEqual(["│", "│", "│"]);
+    expect(lines[top + 2]).toContain("0 of 9");
+    dialogs.cancel();
+    await pending;
   }));
 
   test("a secret is never drawn, only counted, and never lands in the composer", () => using({}, async ({ setup, parts, dialogs, status, screen }) => {
-    const pending = dialogs.presentTextInput("API key", undefined, "Paste the key", { secret: true, preserveOnCancel: false });
+    const pending = dialogs.presentTextInput("API key", undefined, "Paste the key", { secret: true, breaks: "drop" });
     expect(await screen()).toContain("Paste the key");
     await setup.mockInput.typeText("hunter2");
     await setup.flush();
@@ -558,18 +652,19 @@ describe("applyVimEdit", () => {
       moveCursorRight: () => calls.push("right"),
       moveCursorUp: () => calls.push("up"),
       moveCursorDown: () => calls.push("down"),
-      gotoLineHome: () => calls.push("home"),
-      gotoLineEnd: () => calls.push("end"),
+      gotoLineStart: () => calls.push("home"),
+      gotoLineTextEnd: () => calls.push("end"),
       moveWordForward: () => calls.push("wordf"),
       moveWordBackward: () => calls.push("wordb"),
       deleteChar: () => calls.push("delete"),
+      openLine: () => calls.push("open"),
       undo: () => calls.push("undo"),
     };
     const expected: Array<[Parameters<typeof applyVimEdit>[1], string[]]> = [
       ["move-left", ["left"]], ["move-right", ["right"]], ["append", ["right"]],
       ["move-up", ["up"]], ["move-down", ["down"]], ["line-home", ["home"]], ["line-end", ["end"]],
       ["word-forward", ["wordf"]], ["word-backward", ["wordb"]], ["delete", ["delete"]], ["undo", ["undo"]],
-      ["insert", []], ["open-line", []], ["escape", []],
+      ["open-line", ["open"]], ["insert", []], ["escape", []],
     ];
     for (const [action, effect] of expected) {
       calls.length = 0;
