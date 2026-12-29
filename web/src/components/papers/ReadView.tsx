@@ -3,7 +3,7 @@ import { findQuote, locatePassage, mentionReader, sectionAt } from "../../../../
 import { IconButton, Menu } from "../../design-system/kit";
 import type { Place, SavedPassage } from "../../keating/papers/progress";
 import { withPlace } from "../../keating/papers/progress";
-import { findWords, pageOfSource, placeLabel, sectionName } from "../../keating/papers/reading";
+import { depthOf, findWords, pageOfSource, placeLabel, sectionName } from "../../keating/papers/reading";
 import { captureSelectionQuote, highlightPassage, sourceText } from "../chat/quote-dom";
 import { DocumentViewSwitch } from "../documents/DocumentReader";
 import { usePaperDesk, type PaperTarget } from "./desk";
@@ -95,7 +95,7 @@ export function ReadView({ side, onSide, zoom, onZoom, at, onAt, place, going, c
 		const inText = side === "text";
 		const node = document.getElementById(inText && block !== undefined ? blockId(page, block) : pageId(page));
 		if (!node) return;
-		const down = !inText && block !== undefined ? node.getBoundingClientRect().height * ((pages[page - 1]?.blocks[block]?.box.y ?? 0) / pages[page - 1]!.height) : 0;
+		const down = !inText && block !== undefined ? node.getBoundingClientRect().height * depthOf(pages[page - 1]!, block) : 0;
 		settled.current = performance.now() + 200;
 		box.scrollTop += node.getBoundingClientRect().top + down - box.getBoundingClientRect().top - from;
 	}, [side, pages]);
@@ -118,8 +118,9 @@ export function ReadView({ side, onSide, zoom, onZoom, at, onAt, place, going, c
 		let block = Number(node.dataset.block ?? 0);
 		if (side === "page") {
 			const rect = node.getBoundingClientRect();
-			const down = (line - rect.top) / rect.height * pages[page - 1]!.height;
-			block = Math.max(0, pages[page - 1]!.blocks.findIndex((candidate) => candidate.box.y + candidate.box.height >= down));
+			const { turned, height, blocks } = pages[page - 1]!;
+			const down = (line - rect.top) / rect.height * height;
+			block = turned ? 0 : Math.max(0, blocks.findIndex((candidate) => candidate.box.y + candidate.box.height >= down));
 		}
 		const section = sectionAt(sections, page, block);
 		if (latest.current.at.page !== page || latest.current.at.section !== section) latest.current.onAt({ page, section });

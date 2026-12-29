@@ -1,7 +1,7 @@
 import { memo } from "react";
 import type { PaperPage } from "../../../../shared/papers/index.js";
 import type { PdfPages } from "../../keating/documents/pdf-pages";
-import { quoteAttributes } from "../../keating/papers/reading";
+import { depthOf, printedSize, quoteAttributes } from "../../keating/papers/reading";
 import { DocumentReader } from "../documents/DocumentReader";
 import { SectionEnd } from "./SectionEnd";
 import { pageId, sectionAnchor } from "./PaperText";
@@ -16,8 +16,8 @@ export const PageSheets = memo(function PageSheets({ pages, paperKey, pdf, names
 	ends: ReadonlyMap<number, readonly number[]>;
 }) {
 	return pages.map((page, at) => <article key={page.number} id={pageId(page.number)} data-page={page.number} data-reader-page="" aria-label={`Page ${page.number}`} {...quoteAttributes(paperKey, page.number, names[at]!)}>
-		{(starts.get(page.number) ?? []).map(({ index, block }) => <span key={index} id={sectionAnchor(index)} className="pp-anchor" style={{ position: "absolute", top: `${(page.blocks[block]?.box.y ?? 0) / page.height * 100}%` }} />)}
-		<DocumentReader pages={pdf} page={page} />
+		{(starts.get(page.number) ?? []).map(({ index, block }) => <span key={index} id={sectionAnchor(index)} className="pp-anchor" style={{ position: "absolute", top: `${depthOf(page, block) * 100}%` }} />)}
+		<DocumentReader pages={pdf} page={printedSize(page)} />
 		{(ends.get(page.number) ?? []).map((index) => <SectionEnd key={index} index={index} />)}
 	</article>);
 });

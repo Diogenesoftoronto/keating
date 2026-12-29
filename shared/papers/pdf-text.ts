@@ -10,8 +10,12 @@ type Matrix = ArrayLike<number>;
 export interface PdfTextSource {
   numPages: number;
   getPage(number: number): Promise<{
-    getViewport(options: { scale: number }): { width: number; height: number; transform: Matrix };
+    rotate: number;
+    getViewport(options: { scale: number; rotation: number }): { width: number; height: number; transform: Matrix };
     getTextContent(): Promise<{ items: readonly unknown[] }>;
+    /** Loads the fonts of the page into `commonObjs`, where they have the names the file gives them. */
+    getOperatorList(): Promise<unknown>;
+    commonObjs: { has(font: string): boolean; get(font: string): unknown };
   }>;
   getOutline(): Promise<readonly OutlineItem[] | null>;
   getDestination(name: string): Promise<readonly unknown[] | null>;
@@ -22,12 +26,28 @@ interface TextItem { str: string; transform: Matrix; width: number; fontName: st
 
 const MAX_BOOKMARKS = 600;
 
-/** One page's text with the place of every run, seen upright. Text set sideways, such as a stamp in the margin, is left out. */
-export async function readPageText(pdf: PdfTextSource, number: number): Promise<PageText> {
-  const page = await pdf.getPage(number);
-  const { width, height, transform: view } = page.getViewport({ scale: 1 });
+/**
+ * Signs that the fonts of one large typesetter keep under the codes of other
+ * letters, by the name of the font. Without this, a paper that prints
+ * "5.2±1.0, p<.001" says "5.261.0, p,.001".
+ */
+const SIGN_FONTS: Record<string, Record<string, string>> = {
+  AdvP3D3256: { "6": "±" },
+  AdvP7DA6: { ",": "<", ".": ">", "#": "≤", "$": "≥" },
+  AdvP7DB7: { ",": "~" },
+  AdvPi1: { "6": "×" },
+  AdvPi2: { m: "μ" },
+  AdvP4C4E74: { "\u0001": "·", "\u0002": "−", "\u0014": "≤", "\u0015": "≥", "\u0019": "≈" },
+};
+/** The order TeX has for the same signs. Fonts made with it can lose their names and keep the places. */
+const TEX_SIGNS: Record<string, string> = { "\u0000": "−", "\u0001": "·", "\u0002": "×", "\u0003": "∗", "\u0006": "±", "\u0014": "≤", "\u0015": "≥", "\u0018": "∼", "\u0019": "≈" };
+/** All that a font of signs ever draws. */
+const ONLY_SIGNS = /^[\s,.#$6m\u0000-\u001f]+$/;
+
+/** The runs that stand upright when the page is seen this way. */
+function uprightRuns(items: readonly TextItem[], view: Matrix): TextRun[] {
   const runs: TextRun[] = [];
-  for (const item of (await page.getTextContent()).items as readonly TextItem[]) {
+  for (const item of items) {
     if (typeof item.str !== "string" || item.str === "") continue;
     const own = item.transform;
     const along = view[0]! * own[0]! + view[2]! * own[1]!;
@@ -38,11 +58,66 @@ export async function readPageText(pdf: PdfTextSource, number: number): Promise<
       x: view[0]! * own[4]! + view[2]! * own[5]! + view[4]!, y: view[1]! * own[4]! + view[3]! * own[5]! + view[5]!,
     });
   }
-  return { number, width, height, runs };
+  return runs;
+}
+
+/**
+ * One page's text with the place of every run. Text set sideways, such as a
+ * stamp in the margin, is left out. A page that is mostly set sideways, such as
+ * a wide table, is read as if it had been turned.
+ */
+async function readPageText(pdf: PdfTextSource, number: number): Promise<PageText> {
+  const page = await pdf.getPage(number);
+  const items = (await page.getTextContent()).items as readonly TextItem[];
+  const seen = ([0, 90, 270] as const).map((turned) => {
+    const { width, height, transform } = page.getViewport({ scale: 1, rotation: (page.rotate + turned) % 360 });
+    const runs = uprightRuns(items, transform);
+    return { letters: runs.reduce((sum, run) => sum + run.text.trim().length, 0), text: { number, width, height, ...(turned ? { turned } : {}), runs } };
+  });
+  return seen.reduce((best, next) => next.letters > best.letters ? next : best).text;
+}
+
+/** Puts the signs a page shows in place of the letters its file stores for them. */
+async function withSigns(pdf: PdfTextSource, pages: readonly PageText[]): Promise<PageText[]> {
+  const fonts = new Map<string, { page: number; signs: boolean }>();
+  for (const { number, runs } of pages) {
+    for (const { font, text } of runs) {
+      if (!text.trim() && !/[\u0000-\u0008]/.test(text)) continue;
+      const known = fonts.get(font);
+      const signs = ONLY_SIGNS.test(text);
+      if (!known) fonts.set(font, { page: number, signs });
+      else if (!signs) known.signs = false;
+    }
+  }
+  const names = new Map<string, string>();
+  const doubtful = [...fonts].filter(([, { signs }]) => signs);
+  for (const number of new Set(doubtful.map(([, { page }]) => page))) {
+    try {
+      const page = await pdf.getPage(number);
+      await page.getOperatorList();
+      for (const [font, { page: seen }] of doubtful) if (seen === number && page.commonObjs.has(font)) names.set(font, String((page.commonObjs.get(font) as { name?: unknown }).name).replace(/^[A-Z]{6}\+/, ""));
+    } catch { /* Without its name a font keeps the letters the file has. */ }
+  }
+  const plain = (run: TextRun): TextRun => {
+    const signs = SIGN_FONTS[names.get(run.font) ?? ""];
+    const text = [...run.text].map((letter) => signs?.[letter] ?? TEX_SIGNS[letter] ?? letter).join("");
+    return text === run.text ? run : { ...run, text };
+  };
+  return pages.map((page) => ({ ...page, runs: page.runs.map(plain) }));
+}
+
+/** The text of a whole file and its table of contents. `onPage` hears of each page before it is read, and can stop the reading by throwing. */
+export async function readText(pdf: PdfTextSource, onPage?: (page: number) => void): Promise<{ pages: PageText[]; bookmarks: Bookmark[] }> {
+  const pages: PageText[] = [];
+  for (let number = 1; number <= pdf.numPages; number += 1) {
+    onPage?.(number);
+    pages.push(await readPageText(pdf, number));
+  }
+  return { pages: await withSigns(pdf, pages), bookmarks: await readBookmarks(pdf) };
 }
 
 /** The file's own table of contents, as far as it points at pages that exist. */
-export async function readBookmarks(pdf: PdfTextSource): Promise<Bookmark[]> {
+async function readBookmarks(pdf: PdfTextSource): Promise<Bookmark[]> {
   const out: Bookmark[] = [];
   const walk = async (items: readonly OutlineItem[], depth: number): Promise<void> => {
     for (const item of items) {

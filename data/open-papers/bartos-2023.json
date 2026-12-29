@@ -1,0 +1,213 @@
+{
+  "key": "arxiv:2310.04153",
+  "field": "Statistics",
+  "level": 2,
+  "summary": "A coin toss is the usual example of pure chance. Yet a physical model of how people flip coins says that the side facing up before the toss should have a slight edge. An edge that small is hard to tell from luck, so 48 people flipped coins 350,757 times and wrote down how each one started and landed.",
+  "before": [
+    "Why a small difference from half and half needs very many trials to show",
+    "What a confidence or credible interval is",
+    "What a prior and a posterior are in Bayesian statistics"
+  ],
+  "after": [
+    "Why the physics of a wobbling coin predicts an edge for one side",
+    "Why heads against tails and start against finish are two separate questions",
+    "How evidence for an effect is weighed against evidence that there is none",
+    "What could have misled this experiment, and what the authors did about it"
+  ],
+  "about": {
+    "who": "František Bartoš and many co-authors, most of them in psychology at the University of Amsterdam, who did the work in their spare time. All but three of the co-authors flipped coins themselves.",
+    "why": "In 2007 Diaconis, Holmes and Montgomery argued that a tossed coin wobbles and so spends more time with its starting side up. Older collections of thousands of flips mostly did not note how each one started. One that did, with 40,000 flips by two people, was read as ambiguous."
+  },
+  "sections": {
+    "Introduction": "Explains why a flip follows the laws of motion, what the wobble model adds, and what earlier counts could show.",
+    "Methods": "Says who flipped, how each flip was made and recorded, and how the data were safeguarded.",
+    "Analysis": "Tests for two kinds of bias, then asks whether they differ between people and coins and change with practice.",
+    "Discussion": "Weighs explanations and doubts, and works out what the result would mean for a bet.",
+    "Appendix A: Prior Distributions": "Sets out what was assumed before seeing the data, and why.",
+    "Appendix B: Prior sensitivity analysis": "Checks whether other starting assumptions would change the answers.",
+    "Appendix C: Same-side bias variability by recruitment site": "Asks whether people recruited in different ways flipped differently.",
+    "Appendix D: Frequentist results": "Repeats the main analyses without Bayesian methods.",
+    "Appendix E: Audit": "Describes how the videos were used to check what had been written down."
+  },
+  "terms": [
+    { "term": "precession", "meaning": "A wobble: the axis that the coin spins around changes direction while it is in the air." },
+    { "term": "same-side bias", "meaning": "A tendency to land with the same side up as before the toss." },
+    { "term": "heads-tails bias", "meaning": "A tendency to land on heads more often than tails, or the other way round." },
+    { "term": "credible interval", "meaning": "A range that holds the true value with a stated probability, given the model and what was assumed beforehand." },
+    { "term": "Bayes factor", "meaning": "How many times better one hypothesis predicted the data than another did." },
+    { "term": "prior distribution", "meaning": "What is taken to be plausible about a number before the data are seen." },
+    { "term": "hierarchical model", "meaning": "A model that gives each person or coin its own value and also estimates how those values spread around a common one." },
+    { "term": "heterogeneity", "meaning": "How much people, or coins, differ from one another in the thing measured." }
+  ],
+  "figures": {
+    "Figure 1": "Each dot in the top panel is one person. See where the dots lie beside the line for no bias and the model’s prediction.",
+    "Figure 2": "Now each dot is a coin. Compare how far coins scatter with how far people scatter in Figure 1.",
+    "Figure 3": "Follow the line as the number of flips grows, and note how wide the band becomes to the right.",
+    "Table 1": "Look at how many flips stand behind each person’s share before judging how unusual it is.",
+    "Table 2": "See how unevenly the flips are spread over the coins."
+  },
+  "questions": [
+    {
+      "id": "guess",
+      "kind": "predict",
+      "ask": "The title says that coins tend to land on the side they started. What do you expect about that tendency from one flipper to another?",
+      "options": [
+        "It differs by person, and some show hardly any",
+        "It is much the same for everyone who flips",
+        "It depends on the coin far more than the person",
+        "It grows in each person as they flip more"
+      ],
+      "why": "People differed clearly: some showed little or no edge and others more than the model expected. The coins made little difference, and the edge tended to shrink, not grow, as people flipped more.",
+      "quotes": [
+        "some people appear to have little or no same-side bias, whereas others do display a same-side bias, albeit to a varying degree."
+      ]
+    },
+    {
+      "id": "no-wobble",
+      "kind": "passage",
+      "ask": "A machine flips a coin that turns steadily with no wobble at all. What does the model of Diaconis and colleagues expect of the starting side?",
+      "options": [
+        "It has no edge over the other side",
+        "It keeps an edge of about one in a hundred",
+        "It now loses more often than it wins",
+        "It wins only if the coin started heads up"
+      ],
+      "why": "The edge comes from the wobble, not from the act of tossing. Take the wobble away and the coin spends equal time each way up. The figure of about 51 in 100 rests on how much people were seen to wobble.",
+      "quotes": ["Under the DHM model, this same-side bias is absent only when there is no wobble whatsoever"]
+    },
+    {
+      "id": "swap",
+      "kind": "passage",
+      "ask": "Suppose every person had flipped only their own coin, and no two had the same one. What could not have been told apart?",
+      "options": [
+        "Whether an oddity came from the person or the coin",
+        "Whether a flip started heads up or tails up",
+        "Whether a toss was caught in the hand or dropped",
+        "Whether the edge was larger or smaller than chance"
+      ],
+      "why": "If each person has one coin and each coin one person, anything odd could belong to either. Passing coins around lets the same coin be seen in different hands.",
+      "quotes": ["we encouraged coin tossers to exchange coins, as this potentially allows people-specific effects to be disentangled from coin-specific effects."]
+    },
+    {
+      "id": "both-fair",
+      "kind": "passage",
+      "ask": "A friend argues that if coins favour their starting side, heads should come out ahead of tails or behind. Why need that not happen here?",
+      "options": [
+        "The starting face was sometimes heads and sometimes tails",
+        "The edge is too small to show in any count of heads",
+        "The coins were chosen to weigh the same on both sides",
+        "Tosses that were not caught were repeated until they matched"
+      ],
+      "why": "An edge for whatever side is up helps heads in some flips and tails in others. It would only tip the total towards heads if heads were up at the start more often than tails.",
+      "quotes": [
+        "In each sequence, people randomly (or according to an algorithm) selected a starting position (heads-up or tails-up) of the first coin flip",
+        "when people flip an ordinary coin—with the initial side-up randomly determined—it is equally likely to land heads or tails"
+      ]
+    },
+    {
+      "id": "wider",
+      "kind": "passage",
+      "ask": "A model that keeps each person’s flips apart is less certain about the edge than a single count of all flips. Why?",
+      "options": [
+        "People differ, so more flips from one person say less about others",
+        "The model throws away the flips of the most unusual people",
+        "Some coins may favour heads, and that blurs the edge of the starting side",
+        "The single count leaves out the flips that were not caught"
+      ],
+      "why": "A single count treats every flip as equally telling. Once people are known to differ, a long run from one person mostly says something about that person.",
+      "quotes": ["This credible interval is slightly wider than the one from the simple binomial analysis; this is due to the substantial between-people heterogeneity in"]
+    },
+    {
+      "id": "practice",
+      "kind": "passage",
+      "ask": "People began much more alike than the overall figures suggest. What does this say about the differences between people?",
+      "options": [
+        "Some of the spread came from how much each had practised",
+        "Most of the spread came from the kinds of coin they flipped",
+        "Most of the spread came from mistakes in noting the outcomes",
+        "The spread is larger at the first flip than later on"
+      ],
+      "why": "The edge changed as people flipped, and they flipped very different numbers of coins. Mixing early and late flips makes people look more different than they were at the start.",
+      "quotes": ["This result suggests the large between-people heterogeneity observed in the hierarchical model was confounded to some degree by practice effects."]
+    },
+    {
+      "id": "aware",
+      "kind": "passage",
+      "ask": "The flippers knew what was being tested, which leaves one doubt. What would a new study change to answer it?",
+      "options": [
+        "Hide the aim of the study from those who flip",
+        "Have each person flip many more coins",
+        "Give every person the same kind of coin",
+        "Stop recording which side was up at the start"
+      ],
+      "why": "Someone who knows the hoped-for result might, perhaps without saying so, toss in a way that helps it. The authors think this unlikely, but their design cannot exclude it.",
+      "quotes": [
+        "Therefore it cannot be excluded that some of the participants were able to manipulate the coin flip outcomes in order to produce the same-side bias.",
+        "but future work is needed to disprove it conclusively (e.g., by concealing the aim of the study)."
+      ]
+    },
+    {
+      "id": "argument",
+      "kind": "argument",
+      "ask": "Put the argument of the paper in order.",
+      "steps": [
+        "A wobbling coin should spend more of its flight with the starting side up",
+        "So it should land on that side slightly more often than on the other",
+        "An edge that small calls for very many flips, each with its start noted",
+        "Those flips show the edge, and show too that its size differs between people",
+        "Wobble is each flipper’s own, so such differences fit the model"
+      ],
+      "why": "The mechanism gives the prediction, the size of the prediction sets the size of the experiment, and only the results raise the question of why people differ.",
+      "quotes": [
+        "precession causes the coin to spend more time in the air with the initial side facing up.",
+        "the DHM model predicted that a coin flip should land on the same side as it started with a probability of approximately 51%",
+        "In order to carry out a diagnostic empirical test of the same-side bias hypothesized by DHM, we collected a total of 350,757 coin flips",
+        "the data revealed a substantial degree of between-people variability in the same-side bias",
+        "This variability is arguably consistent with DHM model"
+      ]
+    },
+    {
+      "id": "evidence",
+      "kind": "claims",
+      "ask": "Match each claim with the evidence the paper gives for it.",
+      "pairs": [
+        ["The starting side has an edge", "178,079 of 350,757 flips landed the way they began"],
+        ["Heads and tails come out even", "175,421 of the 350,757 flips landed heads"],
+        ["The edge depends on who is flipping", "Some people sit near chance and others above the model’s figure"],
+        ["The edge fades with practice", "Pooled over people, it falls as the number of flips rises"],
+        ["The outcomes were not miscoded to suit the theory", "Flips coded again from video showed a very similar edge"]
+      ],
+      "why": "Two counts of the same flips answer two different questions. The other claims rest on comparing people, comparing early with late flips, and checking the records against the videos.",
+      "quotes": [
+        "the data feature 178,079 same-side landings out of 350,757 tosses",
+        "we obtained 175,421 heads out of 350,757 tosses",
+        "with the majority of point estimates somewhere in between the chance and the DHM model prediction, and some exceeding the DHM prediction.",
+        "The overall pattern of same-side bias seems to be monotonically decreasing with practice.",
+        "assessing the degree of same-side bias on the original vs. the audited sequences revealed that the original sequences contained a highly similar degree of same-side bias."
+      ]
+    },
+    {
+      "id": "limits",
+      "kind": "limits",
+      "ask": "Which of these do the flips support, and which are still open?",
+      "groups": {
+        "The flips support it": [
+          "Over all these flips, the starting side won a little over half the time",
+          "Some people had a stronger edge than others",
+          "Heads and tails came out about equally often"
+        ],
+        "Still open": [
+          "Whether practice, tiredness or boredom made the edge shrink",
+          "Whether flippers who wobble more have a larger edge",
+          "Whether people who did not know the aim would show the same edge"
+        ]
+      },
+      "why": "Counts settle how often something happened in these flips. They did not measure wobble, could not separate practice from fatigue, and had no flippers who were kept unaware.",
+      "quotes": [
+        "our experiment cannot rule out alternative explanations of the reduction in the same-side bias over time, such as exhaustion, waning attention, etc.",
+        "Future work may attempt to verify whether ‘wobbly tossers’ show a more pronounced same-side bias than ‘stable tossers’",
+        "Therefore it cannot be excluded that some of the participants were able to manipulate the coin flip outcomes in order to produce the same-side bias."
+      ]
+    }
+  ]
+}
