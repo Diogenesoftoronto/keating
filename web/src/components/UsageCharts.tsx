@@ -5,13 +5,14 @@ import { useEffect, useMemo, useState } from "react";
 import { useNavigate } from "@tanstack/react-router";
 import { Card, Chip, Button, Loading, EmptyState } from "../design-system/kit";
 import { keatingStorage } from "../hooks/keating-storage";
-import type {
-	BenchmarkResult,
-	EvolutionResult,
-	FeedbackEntry,
-	ImprovementAttemptRecord,
-	LearnerState,
-	Policy,
+import {
+	benchmarkScoreText,
+	type BenchmarkResult,
+	type EvolutionResult,
+	type FeedbackEntry,
+	type ImprovementAttemptRecord,
+	type LearnerState,
+	type Policy,
 } from "../keating/storage";
 import type { SessionMetadata } from "../types/session";
 import {
@@ -260,7 +261,7 @@ function PolicyGrowthPanel({
 
 	return (
 		<div>
-			<p className="lr-caption">Latest benchmark {latestBenchmark ? latestBenchmark.score?.toFixed(1) ?? "unknown" : "none"} · latest evolution {latestEvolution?.bestScore.toFixed(1) ?? "none"} · {activePolicies}/{policies.length} active policies</p>
+			<p className="lr-caption">Latest benchmark {latestBenchmark ? benchmarkScoreText(latestBenchmark.score, 1) : "none"} · latest evolution {latestEvolution?.bestScore.toFixed(1) ?? "none"} · {activePolicies}/{policies.length} active policies</p>
             <div className={css({ mb: "1rem" })}>
 				{allScores.length === 0 ? (
 					<EmptyState heading="Policy records exist, but no benchmark scores have been recorded yet." />

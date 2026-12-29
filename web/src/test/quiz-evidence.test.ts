@@ -1,7 +1,9 @@
 import { beforeEach, describe, expect, test } from "bun:test";
 import { IDBFactory } from "fake-indexeddb";
 import type { UiAction, UiDocument } from "@keating/learner-contracts";
+import { artifactSourcesFromSavedWork } from "../courses/course-assembly";
 import { createAssessmentTools, createOutcomeCollector } from "../keating/browser-tools/assessment";
+import { createImprovementTools } from "../keating/browser-tools/improvement";
 import { quizRecordsToOutcomes } from "../keating/core";
 import { buildWebFineTuneExportFromSources } from "../keating/export";
 import { quizResultId } from "../keating/openui/quiz-progress";
@@ -92,5 +94,14 @@ describe("the benchmark tool", () => {
 		const text = (await bench.execute("call", {})).content.map((part) => part.type === "text" ? part.text : "").join("");
 		expect(text).toContain("**Overall Score:** unknown");
 		expect((await storage.getBenchmarks())[0]?.score).toBeNull();
+	});
+
+	test("lists a benchmark with an unknown score wherever saved work is shown", async () => {
+		await storage.saveBenchmark(null, "Nothing to score yet.", "tides");
+		const traces = createImprovementTools(storage, {}, async () => []).find((tool) => tool.name === "trace")!;
+		expect(JSON.stringify((await traces.execute("call", {})).content)).toContain("- tides: unknown (");
+		expect((await storage.listArtifacts()).map((artifact) => artifact.label)).toEqual(["Benchmark: tides (unknown)"]);
+		const course = artifactSourcesFromSavedWork({ plans: [], maps: [], animations: [], verifications: [], evolutions: [], promptEvolutions: [], benchmarks: await storage.getBenchmarks() });
+		expect(course[0]?.description).toBe("Saved teaching benchmark · score unknown.");
 	});
 });

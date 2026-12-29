@@ -168,6 +168,10 @@ export interface BenchmarkResult {
 	sessionId?: string;
 }
 
+export function benchmarkScoreText(score: number | null, digits: number): string {
+	return score === null ? "unknown" : score.toFixed(digits);
+}
+
 export interface EvolutionResult {
 	id: string;
 	topic?: string;
@@ -2321,7 +2325,7 @@ export class KeatingStorage {
 			...decks.map((d) => ({ id: d.id, label: `Deck: ${d.title} (${d.cards.length} cards)`, type: "deck", createdAt: d.updatedAt })),
 			...benchmarks.map((b) => ({
 				id: b.id,
-				label: `Benchmark: ${b.topic || "general"} (${b.score.toFixed(2)})`,
+				label: `Benchmark: ${b.topic || "general"} (${benchmarkScoreText(b.score, 2)})`,
 				type: "benchmark",
 				createdAt: b.createdAt,
 			})),
