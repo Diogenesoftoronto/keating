@@ -10,7 +10,7 @@ use keating_core::failure::{Result, told};
 use reqwest::header::{HeaderMap, HeaderName, HeaderValue};
 use serde_json::{Value, json};
 
-use super::{Protocol, Read, Request, data, headers, history, refusal, sign, url};
+use super::{Protocol, Read, Request, data, headers, history, plain_id, refusal, sign, url};
 use crate::{answer::Answer, ask::Ask, json, size, sse};
 
 /// Lets the arguments of a tool arrive piece by piece where a tool cannot ask for it itself.
@@ -168,7 +168,7 @@ fn is_filled(text: &str) -> bool {
 fn messages(ask: &Ask, kept: &Value) -> Vec<Value> {
     let takes_unsigned = ask.model.get("compat")["allowEmptySignature"] == true;
     let mut messages = Vec::new();
-    let history = history::for_provider(ask.messages, ask.model, call_id);
+    let history = history::for_provider(ask.messages, ask.model, |id, _| plain_id(id, 64));
     let mut history = history.iter().map(Cow::as_ref).peekable();
     while let Some(message) = history.next() {
         match message.role() {
@@ -269,12 +269,6 @@ fn tool_result(message: &Message) -> Value {
     json!({ "type": "tool_result", "tool_use_id": id, "content": content, "is_error": message.is_tool_error() })
 }
 
-/// Anthropic takes only plain letters in an id, and at most 64 of them.
-fn call_id(id: &str) -> String {
-    let plain = |letter: char| if letter.is_ascii_alphanumeric() || "_-".contains(letter) { letter } else { '_' };
-    id.chars().map(plain).take(64).collect()
-}
-
 struct Reader {
     asked: Model,
     /// The model that answers, when it is another one, has its own prices.
@@ -356,7 +350,7 @@ impl Reader {
             ),
             ..Usage::default()
         };
-        answer.spend(&self.prices, self.usage);
+        answer.spend(&self.prices, self.usage, 1.0);
     }
 
     fn open_part(&mut self, answer: &mut Answer, value: &Value) {
@@ -369,12 +363,14 @@ impl Reader {
                 at
             }
             "thinking" => {
-                let at = answer.start_thinking(text("signature"));
+                let at = answer.start_thinking();
+                answer.set(at, "thinkingSignature", text("signature"));
                 answer.extend(at, "thinking", text("thinking"));
                 at
             }
             "redacted_thinking" => {
-                let at = answer.start_thinking(text("data"));
+                let at = answer.start_thinking();
+                answer.set(at, "thinkingSignature", text("data"));
                 answer.extend(at, "thinking", "[Reasoning redacted]");
                 answer.set(at, "redacted", true);
                 at
@@ -436,7 +432,7 @@ impl Reader {
         update("cache_creation_input_tokens", &mut self.usage.cache_write);
         let thought = &usage["output_tokens_details"]["thinking_tokens"];
         self.usage.reasoning = thought.as_u64().or(self.usage.reasoning);
-        answer.spend(&self.prices, self.usage);
+        answer.spend(&self.prices, self.usage, 1.0);
         Ok(())
     }
 }

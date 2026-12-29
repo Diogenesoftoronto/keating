@@ -19,7 +19,9 @@ use crate::{
 
 mod anthropic;
 mod completions;
+mod google;
 mod history;
+mod responses;
 
 /// What goes over the network. The key is in the headers, marked so that no
 /// debug output shows it.
@@ -60,6 +62,8 @@ fn protocol(model: &Model) -> Result<&'static dyn Protocol> {
     Ok(match model.api() {
         "openai-completions" => &completions::Completions,
         "anthropic-messages" => &anthropic::Messages,
+        "google-generative-ai" => &google::Gemini,
+        "openai-responses" => &responses::Responses,
         _ => return Err(told("Keating cannot speak with this model's provider yet. Choose another model.")),
     })
 }
@@ -198,6 +202,24 @@ fn refusal(status: u16, error: &Value, page: &str) -> String {
     }
 }
 
+/// The same for OpenAI, whose error is one field of the body. All of the error is shown when its sentence is not
+/// all it says. Gives the error too.
+fn openai_refusal(status: u16, body: &str, prefix: &str) -> (String, Value) {
+    let mut whole: Value = serde_json::from_str(body).unwrap_or_default();
+    let error = whole.get_mut("error").map(Value::take).unwrap_or_default();
+    let said = refusal(status, &error, if whole.is_null() { body } else { "" });
+    let all = error.to_string();
+    let is_object = error.as_object().is_some_and(|fields| !fields.is_empty());
+    let has_more = is_object && !said.contains(&all);
+    let said = match (prefix, has_more) {
+        ("", true) => format!("{status}: {}", cut(&all)),
+        ("", false) => said,
+        (_, true) => format!("{prefix} ({status}): {}", cut(&all)),
+        (_, false) => format!("{prefix} ({status}): {said}"),
+    };
+    (said, error)
+}
+
 /// The sentence in a provider's error, or all of it when it has none.
 fn said(error: &Value) -> Option<String> {
     match &error["message"] {
@@ -220,6 +242,12 @@ fn cut(text: &str) -> String {
         Some(more @ 1..) => format!("{}... [truncated {more} chars]", text::cut(text, MOST)),
         _ => text.to_owned(),
     }
+}
+
+/// An id of plain letters, as most providers want it, and not too long.
+fn plain_id(id: &str, most: usize) -> String {
+    let plain = |letter: char| if letter.is_ascii_alphanumeric() || "_-".contains(letter) { letter } else { '_' };
+    id.chars().map(plain).take(most).collect()
 }
 
 /// Reads one event as JSON.

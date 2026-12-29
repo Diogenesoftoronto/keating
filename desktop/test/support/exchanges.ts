@@ -87,7 +87,13 @@ async function converse(file: ExchangeFile, item: Ask, reply: Reply) {
     for await (const { type, contentIndex, delta } of stream) {
       if (contentIndex !== undefined) changes.push([type, contentIndex, ...(delta === undefined ? [] : [delta])]);
     }
-    return JSON.parse(JSON.stringify({ request, changes, message: await stream.result() }));
+    const message = await stream.result();
+    // Pi numbers the calls that Google left without an id over its whole life; here each answer begins with 1.
+    let number = 0;
+    for (const part of message.content) {
+      if (part.type === "toolCall") part.id = part.id.replace(new RegExp(`(_${file.now}_)\\d+$`), (_: string, name: string) => name + String(++number));
+    }
+    return JSON.parse(JSON.stringify({ request, changes, message }));
   } finally {
     globalThis.fetch = fetch;
     Date.now = clock;

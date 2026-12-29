@@ -12,11 +12,11 @@ use serde_json::{Map, Value};
 const NO_PICTURE: &str = "(image omitted: model does not support images)";
 const NO_TOOL_PICTURE: &str = "(tool image omitted: model does not support images)";
 
-/// `rename` makes an id that the provider accepts from one that another provider made.
+/// `rename` makes an id that the provider accepts from one that another model made, in the answer that it gets.
 pub fn for_provider<'a>(
     messages: &'a [Message],
     model: &Model,
-    rename: impl Fn(&str) -> String,
+    rename: impl Fn(&str, &Message) -> String,
 ) -> Vec<Cow<'a, Message>> {
     let mut history = Vec::with_capacity(messages.len());
     let mut renamed = HashMap::new();
@@ -79,7 +79,7 @@ fn without_pictures<'a>(message: &'a Message, model: &Model, instead: &str) -> C
 fn answer_for<'a>(
     message: &'a Message,
     model: &Model,
-    rename: impl Fn(&str) -> String,
+    rename: impl Fn(&str, &Message) -> String,
     renamed: &mut HashMap<String, String>,
 ) -> Cow<'a, Message> {
     let is_same = message.model() == (model.provider(), model.id()) && message.get("api") == model.api();
@@ -106,7 +106,7 @@ fn answer_for<'a>(
                 "toolCall" if !is_same => {
                     part.as_object_mut().map(|fields: &mut Map<_, _>| fields.shift_remove("thoughtSignature"));
                     let id = part["id"].as_str().unwrap_or_default().to_owned();
-                    let new = rename(&id);
+                    let new = rename(&id, message);
                     part["id"] = new.clone().into();
                     renamed.insert(id, new);
                     Some(part)

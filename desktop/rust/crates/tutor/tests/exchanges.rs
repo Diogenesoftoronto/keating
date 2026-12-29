@@ -181,6 +181,15 @@ fn asks_nobody_without_a_key_and_never_with_a_claude_subscription() {
     assert!(problem.contains("API key") && !problem.contains("oat01"), "{problem}");
 }
 
+#[test]
+fn a_refusal_without_words_names_its_number() {
+    for api in ["openai-completions", "anthropic-messages", "openai-responses", "google-generative-ai"] {
+        let model: Model = read(&json!({ "id": "m", "api": api, "provider": "p" }));
+        let said = Incoming::new(&Ask::new(&model, &[]), 0).unwrap().refusal(503, " ");
+        assert!(said.contains("503 status code (no body)"), "{api}: {said}");
+    }
+}
+
 /// Some servers send the arguments of a tool whole, at its beginning. Pi loses them.
 #[test]
 fn arguments_that_come_whole_are_kept() {
@@ -206,4 +215,14 @@ fn openai_completions() {
 #[test]
 fn anthropic_messages() {
     hold("anthropic-messages");
+}
+
+#[test]
+fn openai_responses() {
+    hold("openai-responses");
+}
+
+#[test]
+fn google_generative_ai() {
+    hold("google-generative-ai");
 }

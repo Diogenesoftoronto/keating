@@ -48,7 +48,7 @@ static PROVIDERS: LazyLock<Vec<Provider>> = LazyLock::new(|| {
     let mut providers = serde_json::from_str::<Recorded>(recorded).expect("the recorded models can be read").providers;
     for provider in &mut providers {
         // Some want an account or a region in their address, or speak a protocol that this app does not know.
-        provider.models.retain(|model| provider::speaks(model));
+        provider.models.retain(provider::speaks);
         if let Some(default) = provider.models.iter().position(|model| model.id() == provider.default) {
             provider.models[..=default].rotate_right(1);
         }

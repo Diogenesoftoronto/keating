@@ -10,4 +10,5 @@ test("the web app finds the recorded models on a learner's own servers", async (
   for (const item of JSON.parse(readFileSync(serversPath, "utf8")).cases) {
     expect(await modelsOnServer(item), item.name).toEqual(item.models);
   }
-});
+  // The web app leaves half a second between two requests.
+}, 60_000);

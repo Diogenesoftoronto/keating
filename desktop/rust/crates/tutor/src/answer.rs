@@ -106,11 +106,9 @@ impl Answer {
         self.change(Change::Text(at, more.to_owned()));
     }
 
-    /// The signature is what the provider wants back together with the thoughts.
-    pub fn start_thinking(&mut self, signature: &str) -> usize {
-        let at = self.start(Change::ThinkingStarted);
-        self.set(at, "thinkingSignature", signature);
-        at
+    /// Its signature, which the provider wants back together with the thoughts, is set by the reader.
+    pub fn start_thinking(&mut self) -> usize {
+        self.start(Change::ThinkingStarted)
     }
 
     pub fn thinking(&mut self, at: usize, more: &str) {
@@ -128,6 +126,22 @@ impl Answer {
             text.push_str(more);
         }
         self.change(Change::ToolCall(at, more.to_owned()));
+    }
+
+    /// Sets the text of the arguments, without telling anybody, and gives what it adds to the text until now.
+    pub fn begin_arguments(&mut self, at: usize, whole: &str) -> String {
+        let Some((_, text)) = self.arguments.iter_mut().find(|(place, _)| *place == at) else { return String::new() };
+        let more = whole.strip_prefix(text.as_str()).unwrap_or_default().to_owned();
+        whole.clone_into(text);
+        more
+    }
+
+    /// Takes over the arguments of a call that the provider sent once more as a whole.
+    pub fn whole_arguments(&mut self, at: usize, whole: &str) {
+        let more = self.begin_arguments(at, whole);
+        if !more.is_empty() {
+            self.change(Change::ToolCall(at, more));
+        }
     }
 
     /// Sets a field that nobody watches, for example a signature.
@@ -159,9 +173,17 @@ impl Answer {
         (!text.is_empty()).then(|| json::arguments(&text))
     }
 
-    pub fn spend(&mut self, model: &Model, mut usage: Usage) {
+    /// `factor`: some providers offer the same tokens for less when there is no hurry, or for more when there is.
+    pub fn spend(&mut self, model: &Model, mut usage: Usage, factor: f64) {
         usage.total_tokens = usage.input + usage.output + usage.cache_read + usage.cache_write;
         usage.cost = model.cost_of(&usage);
+        if factor != 1.0 {
+            let cost = &mut usage.cost;
+            for part in [&mut cost.input, &mut cost.output, &mut cost.cache_read, &mut cost.cache_write] {
+                *part *= factor;
+            }
+            cost.total = cost.input + cost.output + cost.cache_read + cost.cache_write;
+        }
         self.change(Change::Spent(usage));
     }
 

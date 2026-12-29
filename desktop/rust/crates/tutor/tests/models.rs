@@ -57,7 +57,7 @@ async fn server(answer: impl Fn(&str) -> (u16, String) + Send + 'static) -> (Str
 fn the_list_of_the_web_app_with_the_first_choice_in_front() {
     let recorded = contract("models.json");
     let ids: Vec<_> = models::providers().iter().map(|provider| provider.id.as_str()).collect();
-    assert_eq!(ids[0], "anthropic");
+    assert!(ids.starts_with(&["anthropic", "openai", "google"]), "{ids:?}");
     assert!(!ids.contains(&"openai-codex") && !ids.contains(&"github-copilot"), "a pasted key does not help there");
     for provider in models::providers() {
         let entry = list(&recorded["providers"]).iter().find(|entry| entry["id"] == *provider.id).unwrap();
