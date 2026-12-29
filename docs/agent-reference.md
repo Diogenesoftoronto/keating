@@ -50,7 +50,7 @@ keating codebase diff <repository> [<old> [<new>]]     # what a change did, and 
 keating codebase why <file>[:<name>|:<line>[-<line>]]  # why code of this project is there: [--all] [--json]
 ```
 
-A repository is a folder, or an address on GitHub, Tangled or Radicle: `.`, `sindresorhus/ky`, `https://tangled.org/bomb.sh/args`, `rad:z6cFWeWpnZNHh9rUW8phgA3b5yGt`. No model is needed. The [tutorial](TUTORIAL.md#learn-from-a-repository) shows how to learn with these commands. How a forge is read is in [forges](codebase-forges.md), and how `why` finds its reasons is in [why the code is this way](codebase-history.md).
+A repository is a folder, or an address on GitHub, Tangled or Radicle: `.`, `sindresorhus/ky`, `https://tangled.org/bomb.sh/args`, `rad:z6cFWeWpnZNHh9rUW8phgA3b5yGt`. No model is needed. The [tutorial](TUTORIAL.md#learn-from-a-repository) shows how to learn with these commands. [Learn a codebase](codebase-learning.md) is the full guide, the web page included. How a forge is read is in [forges](codebase-forges.md), and how `why` finds its reasons is in [why the code is this way](codebase-history.md).
 
 | Option | For | What it does |
 | --- | --- | --- |

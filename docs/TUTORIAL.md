@@ -177,7 +177,7 @@ To talk about it, open `keating tui` in the project and send a file along with y
 
 In the browser, [chat.keating.help/code](https://chat.keating.help/code/) does the same for a public repository. It checks your answers and asks again later. Address it like this: <https://chat.keating.help/code/sindresorhus/ky>.
 
-All options are in the [agent reference](agent-reference.md#learn-a-repository).
+[Learn a codebase](codebase-learning.md) is the full guide. All options are in the [agent reference](agent-reference.md#learn-a-repository).
 
 ## Read a paper
 
