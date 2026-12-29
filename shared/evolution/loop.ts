@@ -51,6 +51,8 @@ export interface TeachingExperiment {
   holdout: { baseline: EpisodeBenchmark; candidate: EpisodeBenchmark; decision: PromotionDecision } | null;
   reasons: string[];
   wikiRevisionId?: string;
+  /** Present when the named wiki revision does not record what became of this experiment. */
+  wikiImpact?: "not-saved";
 }
 
 interface TeachingSuiteManifest {
@@ -334,7 +336,8 @@ export async function runTeachingEvolution(input: {
         if (report.holdout.decision.accepted) report.status = "accepted";
       }
     } catch (error) {
-      const safeCodes = ["training_execution_incomplete", "validation_execution_incomplete", "holdout_execution_incomplete", "proposal_evidence_invalid", "proposal_unchanged", "skill_budget_exceeded", "experiment_model_changed"];
+      const safeCodes = ["training_execution_incomplete", "validation_execution_incomplete", "holdout_execution_incomplete", "proposal_evidence_invalid", "proposal_unchanged", "skill_budget_exceeded", "experiment_model_changed",
+        "invalid_wiki_or_budget", "invalid_wiki_text", "wiki_patch_budget", "wiki_inspection_budget", "wiki_document_budget"];
       report.status = "failed";
       report.reasons = [error instanceof Error && safeCodes.includes(error.message) ? error.message : "experiment_execution_failed"];
     }
@@ -344,8 +347,11 @@ export async function runTeachingEvolution(input: {
       wiki.impacts.push({ experimentId: report.id, skillId: proposedSkill.id, patternIds: proposedSkill.patternIds ?? [],
         before: incumbent.skills.find(skill => skill.id === proposedSkill!.id) ?? null, after: proposedSkill,
         status: report.status, validationMeanDelta: report.validation?.decision.meanDelta ?? null });
-      state.wikiRevisionId = await saveWiki(input.store, wiki);
-      report.wikiRevisionId = state.wikiRevisionId;
+      // The gates have decided and the holdout may be spent, so a wiki that cannot take the outcome must not lose it.
+      try {
+        state.wikiRevisionId = await saveWiki(input.store, wiki);
+        report.wikiRevisionId = state.wikiRevisionId;
+      } catch { report.wikiImpact = "not-saved"; }
     }
     // Evidence is durable before its revision becomes active. Failed/rejected knowledge persists.
     await input.store.put(`experiments/${report.id}`, report);
@@ -372,7 +378,7 @@ export function teachingExperimentMarkdown(report: TeachingExperiment): string {
     `- Human learning, retention, and transfer: unmeasured`,
     `- Baseline revision: ${report.baselineRevisionId}`,
     `- Candidate revision: ${report.candidateRevisionId ?? "none"}`,
-    `- Wiki revision: ${report.wikiRevisionId ?? "none"}`,
+    `- Wiki revision: ${report.wikiRevisionId ?? "none"}${report.wikiImpact ? "; the outcome of this experiment could not be added" : ""}`,
     ...(report.spendReview ? [`- Spending review: ${report.spendReview.status}; receipt ${report.spendReview.key}. This does not change either promotion gate.`] : []),
     ...(report.frontier ? [`- Frontier selection: ${report.frontier.mode}; ${report.frontier.queued} alternatives left at selection.`,
       `- Prediction receipt: ${report.frontier.selectionKey}; training outcome: ${report.frontier.outcomeKey}.`] : []),
