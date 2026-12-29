@@ -5,6 +5,7 @@ import {
 	type SimulationWeights,
 } from "./core";
 import { learnerWords } from "./learner-words";
+import { quizEvidenceScore } from "./quiz-evidence";
 import type { FeedbackEntry, QuizResultRecord } from "./storage";
 
 export const REWARD_NEUTRAL = 0.5;
@@ -143,13 +144,6 @@ function timestampFromMessageId(messageId?: string): number | null {
 
 function promptKey(context: RewardChatMessage[]): string {
 	return JSON.stringify(context.map((message) => [message.role, message.content]));
-}
-
-function quizScore(record: QuizResultRecord): number {
-	if (typeof record.partialCreditPoints === "number") {
-		return clamp01(record.partialCreditPoints / Math.max(1, record.totalQuestions));
-	}
-	return clamp01(record.score / Math.max(1, record.totalQuestions));
 }
 
 export function computeSessionRewardedTurns({
@@ -298,6 +292,7 @@ function findQuizSignal(
 	if (typeof turn.messageTimestamp !== "number") return null;
 	const candidates = quizResults
 		.filter((record) => {
+			if (quizEvidenceScore(record) === undefined) return false;
 			if (record.sessionId) return record.sessionId === turn.sessionId && record.createdAt >= turn.messageTimestamp!;
 			if (record.topic !== topicFallback) return false;
 			return record.createdAt >= turn.messageTimestamp! && record.createdAt < turn.messageTimestamp! + FEEDBACK_WINDOW_MS;
@@ -315,7 +310,7 @@ function findQuizSignal(
 	const winner = candidates[0];
 	if (!winner) return null;
 	return {
-		score: quizScore(winner),
+		score: quizEvidenceScore(winner)!,
 		joinedBy: winner.sessionId ? "sessionId" : "topicWindow",
 		quizResultId: winner.id,
 	};

@@ -8,6 +8,7 @@ import type {
 } from "./storage";
 import { topicKey, topicLabels } from "../../../shared/pedagogy/topic-slug";
 import type { LearnerGoal } from "./goals";
+import { quizEvidenceScore } from "./quiz-evidence";
 
 type SessionStartStorage = Pick<
 	KeatingStorage,
@@ -81,7 +82,7 @@ export function buildLearnerProfileCoverageGaps(input: {
 
 	const performanceTopics = new Set<string>();
 	input.quizResults
-		.filter((result) => result.totalQuestions > 0 || (result.openEndedGrades?.length ?? 0) > 0)
+		.filter((result) => quizEvidenceScore(result) !== undefined)
 		.forEach((result) => performanceTopics.add(topicKey(result.topic)));
 	input.questionChecks
 		.filter((check) => typeof check.score === "number")

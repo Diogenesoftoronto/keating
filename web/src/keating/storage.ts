@@ -10,6 +10,7 @@ import { studyPriorityKey, topicLabels } from "../../../shared/pedagogy/topic-sl
 import { inferBrowserLearnerTurnSignal, type QuizQuestionGrade } from "./core";
 import { deriveLearnerProfile, type LearnerTopicProfile } from "./learner-profile";
 import { learnerWords } from "./learner-words";
+import { quizEvidenceScore } from "./quiz-evidence";
 import type { Flashcard, FlashcardDeck, FlashcardSrsState, SrsRating } from "./flashcard-types";
 import { applyReview, initialSrsState, type ReviewOutcome } from "./srs";
 import { isPresentationTwin, withoutPresentationTwins } from "./openui/presentation-twins";
@@ -45,6 +46,7 @@ import {
 	verdictCredit,
 } from "@keating/learner-contracts";
 export type { Flashcard, FlashcardDeck, FlashcardSrsState } from "./flashcard-types";
+export { quizEvidenceScore } from "./quiz-evidence";
 
 const DB_NAME = "keating-db";
 const DB_VERSION = 10;
@@ -159,7 +161,8 @@ export interface BenchmarkResult {
 	id: string;
 	topic?: string;
 	createdAt: number;
-	score: number;
+	/** Null when no learner evidence was available to score. */
+	score: number | null;
 	trace?: string;
 	report: string;
 	sessionId?: string;
@@ -334,20 +337,6 @@ export interface QuizResultDetails {
 	timedOutQuestionIds?: string[];
 	examTimedOut?: boolean;
 	pendingGradeQuestionIds?: string[];
-}
-
-/** Convert persisted answer evidence into a normalized 0..1 learner signal. */
-export function quizEvidenceScore(result: QuizResultRecord): number {
-	const grades = (result.openEndedGrades ?? []).filter(grade => !Object.prototype.hasOwnProperty.call(result.mathVerification ?? {}, grade.questionId));
-	const openEndedPoints = grades.reduce((sum, grade) =>
-		sum + verdictCredit(grade.verdict), 0);
-	const totalQuestions = result.totalQuestions + grades.length;
-	const objectivePoints = typeof result.partialCreditPoints === "number"
-		? result.partialCreditPoints
-		: result.score;
-	return totalQuestions > 0
-		? Math.max(0, Math.min(1, (objectivePoints + openEndedPoints) / totalQuestions))
-		: 0;
 }
 
 export interface PromptEvolutionResult {
@@ -958,15 +947,10 @@ export class KeatingStorage {
 				note: entry.evidence,
 				confused: entry.source === "turn-analysis" ? undefined : entry.signal === "confused",
 			})),
-			...quizResults
-				.filter((result) => result.totalQuestions > 0 || (result.openEndedGrades?.length ?? 0) > 0)
-				.map((result) => ({
-				topic: result.topic,
-				kind: "quiz" as const,
-				score: quizEvidenceScore(result),
-				createdAt: result.createdAt,
-				weight: 1.2,
-				})),
+			...quizResults.flatMap((result) => {
+				const score = quizEvidenceScore(result);
+				return score === undefined ? [] : [{ topic: result.topic, kind: "quiz" as const, score, createdAt: result.createdAt, weight: 1.2 }];
+			}),
 			...questionChecks.filter((check): check is QuestionCheckRecord & { score: number } => typeof check.score === "number").map((check) => ({
 				topic: check.topic,
 				kind: "diagnostic" as const,
@@ -1605,7 +1589,7 @@ export class KeatingStorage {
 	}
 
 	// Benchmarks
-	async saveBenchmark(score: number, report: string, topic?: string, trace?: string): Promise<BenchmarkResult> {
+	async saveBenchmark(score: number | null, report: string, topic?: string, trace?: string): Promise<BenchmarkResult> {
 		const benchmark: BenchmarkResult = {
 			id: this.generateId(),
 			topic,

@@ -237,7 +237,7 @@ function PolicyGrowthPanel({
 	}
 
 	const fmtDate = (t: number) => new Date(t).toLocaleDateString(undefined, { month: "short", day: "numeric" });
-	const benchmarkScores = benchmarks.map((b) => ({ kind:"Benchmark" as const, id: b.id, score: b.score, createdAt: b.createdAt }));
+	const benchmarkScores = benchmarks.flatMap((b) => b.score === null ? [] : [{ kind:"Benchmark" as const, id: b.id, score: b.score, createdAt: b.createdAt }]);
 	const evolutionScores = evolutions.map((e) => ({ kind:"Evolution" as const, id: e.id, score: e.bestScore, createdAt: e.createdAt }));
 	const allScores = [...benchmarkScores, ...evolutionScores].sort((a, b) => a.createdAt - b.createdAt);
 	const scoreSignalsAreMeaningful = hasMeaningfulPolicyScores(allScores);
@@ -260,7 +260,7 @@ function PolicyGrowthPanel({
 
 	return (
 		<div>
-			<p className="lr-caption">Latest benchmark {latestBenchmark?.score.toFixed(1) ?? "none"} · latest evolution {latestEvolution?.bestScore.toFixed(1) ?? "none"} · {activePolicies}/{policies.length} active policies</p>
+			<p className="lr-caption">Latest benchmark {latestBenchmark ? latestBenchmark.score?.toFixed(1) ?? "unknown" : "none"} · latest evolution {latestEvolution?.bestScore.toFixed(1) ?? "none"} · {activePolicies}/{policies.length} active policies</p>
             <div className={css({ mb: "1rem" })}>
 				{allScores.length === 0 ? (
 					<EmptyState heading="Policy records exist, but no benchmark scores have been recorded yet." />

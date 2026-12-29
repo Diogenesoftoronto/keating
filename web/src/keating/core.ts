@@ -6,6 +6,7 @@
 import { checkedMathQuestion } from "@keating/learner-contracts";
 import { classifyLearnerTurnSignal } from "../../../shared/pedagogy/learner-turn-signal";
 import { learnerWords } from "./learner-words";
+import { quizEvidenceScore, type QuizEvidence } from "./quiz-evidence";
 import {
 	MIN_REAL_OUTCOMES,
 	blendRealSyntheticScore,
@@ -531,13 +532,13 @@ export function inferBrowserLearnerTurnSignal(text: string, fallbackTopic = "gen
 	};
 }
 
-export function extractBrowserOutcomes(feedbackHistory: Array<{ topic: string; signal: "thumbs-up" | "thumbs-down" | "confused" }>, topicsExplored: string[]): BrowserLearnerOutcome[] {
+export function extractBrowserOutcomes(feedbackHistory: Array<{ topic: string; signal: "thumbs-up" | "thumbs-down" | "confused"; source?: "explicit" | "turn-analysis" }>, topicsExplored: string[]): BrowserLearnerOutcome[] {
 	return feedbackHistory.map((fb) => ({
 		topic: resolveTopic(fb.topic).slug,
 		feedbackSignal: fb.signal,
 		masteryEstimate: topicsExplored.includes(fb.topic) ? 0.6 : 0.4,
 		outcomeScore: feedbackToOutcomeScore(fb.signal),
-		evidenceKind: "explicit-feedback",
+		evidenceKind: fb.source === "turn-analysis" ? "inferred-feedback" : "explicit-feedback",
 	}));
 }
 
@@ -579,14 +580,13 @@ export function extractSessionTurnOutcomes(samples: BenchSessionSample[]): Brows
 }
 
 export function quizRecordsToOutcomes(
-	records: Array<{ topic: string; score: number; totalQuestions: number; sessionId?: string }>,
+	records: Array<QuizEvidence & { topic: string; sessionId?: string }>,
 	modelBySessionId?: Map<string, string>
 ): BrowserLearnerOutcome[] {
 	const outcomes: BrowserLearnerOutcome[] = [];
 	for (const record of records) {
-		if (!Number.isFinite(record.totalQuestions) || !(record.totalQuestions > 0)
-			|| !Number.isFinite(record.score) || record.score < 0 || record.score > record.totalQuestions) continue;
-		const score = clamp(record.score / record.totalQuestions);
+		const score = quizEvidenceScore(record);
+		if (score === undefined) continue;
 		outcomes.push({
 			topic: resolveTopic(record.topic).slug,
 			feedbackSignal: score >= 0.75 ? "thumbs-up" : score < 0.4 ? "thumbs-down" : "confused",
