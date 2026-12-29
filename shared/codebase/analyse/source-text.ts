@@ -161,7 +161,7 @@ const LABEL = /^(?:module (?:dependencies|exports|variables)|dependencies|export
 const FILE_NAME = /^[\w+@./-]+\.\w{1,8}$/;
 
 /** The words of a comment, line by line, without comment markers. */
-function commentLines(raw: string): string[] {
+export function commentLines(raw: string): string[] {
   return raw.split("\n").map((line) => line.trim()
     .replace(/^(?:\/\*[*!]*|\/\/[/!]*|#+!?|--+|;+|"""|'''|=begin|=end)(?=\s|$|[^\s])/, "")
     .replace(/\*+\/$/, "").replace(/^\s*\*+(?!\*)(?=\s|$|[^*])/, "").trim());
@@ -169,17 +169,25 @@ function commentLines(raw: string): string[] {
 
 const ENTITIES: Readonly<Record<string, string>> = { nbsp: " ", amp: "&", lt: "<", gt: ">", quot: '"', "#39": "'" };
 
-/** Plain words from the mark-up used in doc comments. */
+/** `*voice*`, `_voice_`, `**voice**` and `~~voice~~` without their marks; `snake_case`, `__init__`, `2 * 3` and anything in a code span stay. */
+function withoutEmphasis(text: string): string {
+  return text.split(/(`[^`]*`)/).map((part, at) => at % 2 ? part : part
+    .replace(/(\*\*|__(?![a-z]+__)|~~)(?=\S)(.+?)(?<=\S)\1/g, "$2")
+    .replace(/(?<![\w*\\])\*(?=[^\s*])([^*]*[^\s*])\*(?![\w*])/g, "$1")
+    .replace(/(?<![\w\\])_(?=[^\s_])([^_]*[^\s_])_(?!\w)/g, "$1")).join("");
+}
+
+/** Plain words from the mark-up used in documents and doc comments: only code spans stay. */
 export function plainWords(text: string): string {
-  return text.slice(0, MAX_PROSE)
+  return withoutEmphasis(text.slice(0, MAX_PROSE)
     .replace(/&(nbsp|amp|lt|gt|quot|#39);/g, (_, entity: string) => ENTITIES[entity]!)
     .replace(/\{?@inheritdoc\}?|<inheritdoc\s*\/>/gi, "")
     .replace(/\{@(?:link|linkplain|code|literal|see|value)\s+([^}|]+)(?:\|[^}]*)?\}/g, (_, inner: string) => inner.trim())
     .replace(/<see(?:also)?\s+cref="(?:[A-Z]:)?([^"]+)"\s*\/?>/g, "$1").replace(/<(?:paramref|typeparamref)\s+name="([^"]+)"\s*\/?>/g, "$1")
-    .replace(/<\/?[a-zA-Z][^<>]*>/g, " ")
     .replace(/:(?:[a-z]+:)?[a-z]+:`~?([^`<]+?)(?:\s*<[^>]*>)?`/g, "`$1`").replace(/``([^`]+)``/g, "`$1`")
-    .replace(/\[!\[[^\]]*\](?:\([^)]*\)|\[[^\]]*\])?\](?:\([^)]*\)|\[[^\]]*\])?|!\[[^\]]*\](?:\([^)]*\)|\[[^\]]*\])?/g, " ").replace(/\[([^\]]+)\]\((?:[^()]|\([^()]*\))*\)/g, "$1").replace(/\[(`[^`]+`|[\w:]+)\](?:\[[^\]]*\])?/g, "$1")
-    .replace(/(\*\*|__)(?=\S)(.+?)\1/g, "$2").replace(/\s+/g, " ").trim();
+    .replace(/<\/?[a-zA-Z][^<>]*>/g, " ")
+    .replace(/\[!\[[^\]]*\](?:\([^)]*\)|\[[^\]]*\])?\](?:\([^)]*\)|\[[^\]]*\])?|!\[[^\]]*\](?:\([^)]*\)|\[[^\]]*\])?/g, " ").replace(/\[([^\]]+)\]\((?:[^()]|\([^()]*\))*\)/g, "$1").replace(/\[([^[\]]+)\]\[[^[\]]*\]/g, "$1").replace(/\[(`[^`]+`|[\w:]+)\]/g, "$1"))
+    .replace(/\s+/g, " ").replace(/ (?=[.,;](?: |$))/g, "").trim();
 }
 
 const ABBREVIATION = /(?:\b(?:e\.g|i\.e|etc|vs|cf|approx|incl|resp|esp|Dr|Mr|Ms|St|No|Fig|Inc|Ltd|al)|\b[A-Z])\.$/;
@@ -238,7 +246,11 @@ export function leadingComment(source: SourceText, offset: number): { start: num
   const { text, comments } = source;
   let at = commentBefore(source, offset);
   const last = comments[at];
-  if (!last?.own || !/^[ \t]*\n?[ \t]*$/.test(text.slice(last.end, offset))) return null;
+  if (!last?.own) return null;
+  const gap = text.slice(last.end, offset);
+  // A blank line after a `/** … */` block is a habit of some projects; at the top of a file it sets the file's own comment apart.
+  const isLoose = text.startsWith("/**", last.start) && /^[ \t]*\n[ \t]*\n[ \t]*$/.test(gap) && /\S/.test(source.code.slice(0, last.start));
+  if (!isLoose && !/^[ \t]*\n?[ \t]*$/.test(gap)) return null;
   let start = last.start;
   if (!text.startsWith("/*", last.start)) {
     while (at > 0 && comments[at - 1]!.own && !text.startsWith("/*", comments[at - 1]!.start) && /^\n[ \t]*$/.test(text.slice(comments[at - 1]!.end, start))) { at -= 1; start = comments[at]!.start; }
