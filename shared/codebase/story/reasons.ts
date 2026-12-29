@@ -7,16 +7,19 @@
  */
 import { classifyPath } from "../classify.js";
 import type { HistoryCommit, HistoryDiscussion, HistoryFile, HistorySession, StoryBasis, StoryQuote, StoryReason, StoryReasonKind, StorySource } from "../story-types.js";
-import { ALSO, ASIDE, BECAUSE, CAUSE, codeShare, DANGLING, FASTER, HARM, HOW_SECTION, LACK, LIMITS, NO_TROUBLE, OPTIONS_SECTION, PROOF, RESTATES, SPEED, spoken, tellsBefore, TEMPLATE, TROUBLE, wasWeighed, WEIGHED_CUE, WHY_SECTION, WISH } from "./cues.js";
+import { ALSO, ASIDE, BECAUSE, CAUSE, codeShare, DANGLING, DETAIL, FASTER, HARM, HOW, HOW_SECTION, IS_NEW, LACK, LEADS_ON, LIMITS, NO_TROUBLE, OPTIONS_SECTION, PROOF, RESTATES, SPEED, spoken, tellsBefore, TEMPLATE, TROUBLE, TURNS, wasWeighed, WEIGHED_CUE, WHY_SECTION, WISH } from "./cues.js";
 import { kindFromLabels, kindOfTitle, readMessage } from "./messages.js";
 import { createSources, isSameQuote, type Sources } from "./sources.js";
 import { fitQuote, holdsPrivate, isTornOff, quoteAround, readability, readable, sentencesOf, type Sentence } from "./text.js";
+import { likeness, overlap, shared } from "./topics.js";
 import { counted, inWords, span } from "./words.js";
 
 /** One change, with whatever was read about it. */
 export interface Behind {
   /** The commit, or the merge of a pull request. */
   commit: HistoryCommit;
+  /** What kind of change it was, when more is known about that than its title, its labels and its issues say. */
+  kind?: StoryReasonKind | null;
   /** The commits a pull request brought in. */
   commits?: readonly HistoryCommit[];
   pull?: HistoryDiscussion | null;
@@ -57,6 +60,10 @@ interface Told {
   kind: StorySource["kind"];
   /** Written before the change, about how things were then: an issue, or what somebody asked for. Everything else tells of it afterwards. */
   isBefore: boolean;
+  /** Whether it tells of the whole change, of the step that did most of the work, or of one step among several, which may have been taken for a reason of its own. */
+  step: "whole" | "main" | "part";
+  /** Where its first line ends, when that is the title of a commit. */
+  titleEnd: number;
   text: string;
   sentences: Sentence[];
   weight: number;
@@ -72,68 +79,85 @@ interface Found {
   isTrouble: boolean;
 }
 
-const tokens = (text: string) => new Set(text.toLowerCase().match(/[\p{L}\p{N}_]{3,}/gu) ?? []);
+/** Announces reasons: "Why?", "I did this for a couple of reasons:". */
+const LEAD = /^(?:but |so )?why\b.{0,80}\?$|\b(?:reasons?|factors|motivations?)\b[^.]{0,40}:$/i;
 
-/** How much of one text is already in another, from 0 to 1. */
-function overlap(part: string, whole: string): number {
-  const [small, large] = [tokens(part), tokens(whole)];
-  return small.size ? [...small].filter((word) => large.has(word)).length / small.size : 1;
-}
-
-/** How many words that mean something two texts share. */
-function shared(one: string, other: string): number {
-  const about = (text: string) => new Set((text.toLowerCase().match(/[\p{L}\p{N}_]{4,}/gu) ?? []).filter((word) => !/^(?:that|this|with|from|into|when|where|which|what|have|been|were|will|would|could|should|their|there|they|them|then|than|only|also|some|more|most|other|after|before|because|instead|rather|make|makes|made|using|used|does|each|every|over|under|about|same|such|like|just|still|your|because)$/.test(word)).map((word) => word.replace(/(?:ies|es|s|ing|ed)$/, "")));
-  const known = about(other);
-  return [...about(one)].filter((word) => known.has(word)).length;
+/** The paragraphs that answer a question or a promise just before them, and how directly: 2 for the points of a list that was announced. */
+function answersIn(sentences: readonly Sentence[]): ReadonlyMap<number, number> {
+  const found = new Map<number, number>();
+  sentences.forEach(({ text, paragraph, isItem }, at) => {
+    if (!LEAD.test(text)) return;
+    for (const next of sentences.slice(at + 1, at + 40)) if (next.isItem && !isItem) found.set(next.paragraph, 2); else if (next.paragraph === paragraph || next.paragraph === paragraph + 1) found.set(next.paragraph, 1); else break;
+  });
+  return found;
 }
 
 /** The sentences of a text that may carry the reason, the most telling first. */
 function weigh(told: Told, title: string): Found[] {
-  const { text, sentences, isBefore } = told;
+  const { text, sentences, isBefore, step, titleEnd } = told;
   const items = new Set(sentences.filter(({ isItem }) => isItem).map(({ paragraph }) => paragraph)).size;
-  /** Paragraphs that answer a question or a promise just before them: "Why?", "for three reasons:". */
-  const answers = new Set<number>();
-  sentences.forEach(({ text: line, paragraph, isItem }, at) => {
-    if (!/^(?:but |so )?why\b.{0,80}\?$|\b(?:reasons?|factors|motivations?|advantages|benefits|problems)\b[^.]{0,40}:$/i.test(line)) return;
-    for (const next of sentences.slice(at + 1, at + 40)) if (next.paragraph === paragraph || next.paragraph === paragraph + 1 || (next.isItem && !isItem)) answers.add(next.paragraph); else break;
-  });
+  const answers = answersIn(sentences);
   return sentences.slice(0, 80).flatMap((sentence, at): Found[] => {
     const said = spoken(sentence.text);
     const clear = readability(sentence.text);
-    if (!clear || TEMPLATE.test(said)) return [];
-    const [isCause, isWish, isFaster] = [CAUSE.test(said), WISH.test(said), FASTER.test(said)];
+    // Counted from behind the title.
+    const place = titleEnd ? at - 1 : at;
+    const following = sentences[at + 1]?.paragraph === sentence.paragraph ? spoken(sentences[at + 1]!.text) : "";
+    // "We need something like it. However, this was all wrong": the first of them speaks for the other side.
+    const isGranted = !isBefore && TURNS.test(following);
+    if (isGranted && tellsBefore(following) === "trouble") return [];
+    // The title of a commit says what was done. It is heard only when it gives the reason too.
+    if (!clear || TEMPLATE.test(said) || (sentence.end <= titleEnd && !BECAUSE.test(said))) return [];
+    const previous = sentences[at - 1]?.paragraph === sentence.paragraph ? sentences[at - 1] : undefined;
+    // "So we solved this by …" gives the reason near the beginning, where the trouble has just been told, and further down it goes on with what was done.
+    const [isCause, isWish, isFaster] = [CAUSE.test(said) || (place < 4 && previous !== undefined && /^(?:so|thus)\b/i.test(said)), WISH.test(said), FASTER.test(said)];
     const hasTrouble = TROUBLE.test(said) && !NO_TROUBLE.test(said);
-    const [before, previous] = [isBefore ? null : tellsBefore(said, at < 3), sentences[at - 1]];
+    // "Currently only …" in the message of a new feature tells what it cannot do yet.
+    const before = isBefore ? null : tellsBefore(said, place < 3 && !(/^(?:add|support|introduc|implement|new)/i.test(title) && /\bonly\b/i.test(said)));
     // "Before, we usually got it right. But with a path in front, …": the second sentence has the trouble, and is quoted with the first.
-    const isTurn = !isBefore && previous?.paragraph === sentence.paragraph && /^(?:but|however|unfortunately|sadly|this|that|which)\b/i.test(said) && (hasTrouble || LACK.test(said)) && tellsBefore(spoken(previous.text), at < 4) !== null;
+    const isTurn = !isBefore && previous !== undefined && ((/^(?:but|however|unfortunately|sadly|this|that|which)\b/i.test(said) && (hasTrouble || LACK.test(said)) && tellsBefore(spoken(previous.text), place < 4) !== null) || (TURNS.test(said) && tellsBefore(said, true) === "trouble"));
     const isTrouble = isBefore ? hasTrouble : before === "trouble" || isTurn;
     const isLack = isBefore && LACK.test(said);
     if (!isCause && !isTrouble && before === null && !isLack && !isWish && !isFaster) return [];
-    let score = (BECAUSE.test(said) ? 2.8 : isCause ? 2 : 0) + (isTrouble ? isBefore ? 2 : 2.4 : before ? 1.2 : isLack ? 1 : 0) + (isWish ? 1.3 : 0) + (isFaster ? 1 : SPEED.test(said) ? 0.4 : 0);
+    const isGiven = BECAUSE.test(said);
+    let score = (isGiven ? 2.8 : isCause ? 2 : 0) + (isTrouble ? isBefore ? 2 : 2.4 : before ? 1.2 : isLack ? 1 : 0) + (isWish ? 1.3 : 0) + (isFaster ? 1 : SPEED.test(said) ? 0.4 : 0);
     if (ASIDE.test(said)) score -= 4;
     if (!isBefore && PROOF.test(said) && !PROOF.test(title)) score -= 3;
-    if (!isBefore && LIMITS.test(said)) score -= 2.5;
+    // "Probably not the best result" is a verdict on how it was, and no limit of the new.
+    if (!isBefore && LIMITS.test(said) && before === null) score -= 3.5;
     if (ALSO.test(said)) score -= 1.6;
-    if (RESTATES.test(said)) score -= isCause ? 0.8 : 2;
+    if (DETAIL.test(said)) score -= /^in order/i.test(said) ? 3.5 : 1.4;
+    if (!isBefore && (HOW.test(said) || (previous && HOW.test(spoken(previous.text))))) score -= 4;
+    // "Note that … . This means they cannot be moved": the second belongs to the note.
+    if (!isBefore && previous && /^(?:note|nb|btw|by the way)\b/i.test(previous.text) && /^(?:this|that|so|it)\b/i.test(said)) score -= 2;
+    if (RESTATES.test(said.replace(/^(?:[\w./-]+ ){0,2}[\w./-]+: (?=\S)/, "")) && !isTrouble) score -= isGiven ? 0.6 : isCause ? 1.2 : 2;
+    if (isGranted && !isTrouble) score -= 1.8;
+    const about = shared(said, title);
     if (overlap(said, title) > 0.75) score -= 3;
     // A sentence about what the title names is about the change; another may be about a detail of it.
-    else if (!isBefore) score += [-0.5, 0.3, 0.7][shared(said, title)] ?? 0.9;
+    else if (!isBefore) score += about || isTrouble ? [-0.6, 0.3, 0.7][about] ?? 0.9 : place < 3 ? -0.6 : -1.6;
+    // "The web now reads turns through it, which needs …": what the new one does is no wish of anybody's.
+    if (!isBefore && !isCause && !isTrouble && isWish && IS_NEW.test(said)) score -= 1.5;
     score -= Math.max(0, codeShare(sentence.text) - 0.12) * 7;
     // A question, or a sentence whose end is a list or an example that the quote would leave out.
-    if (/\?$/.test(said)) score -= 1.5; else if (/:$/.test(said)) score -= at < 2 ? 0.6 : 1.5;
+    if (LEADS_ON.test(said)) { if (said.length < 90) return []; score -= 2; } else if (/\?$/.test(said)) score -= 1.5; else if (/:$/.test(said)) score -= place < 2 ? 0.6 : 1.5;
     // One item of a long list is a detail of the change, not the reason for it.
-    const isAnswer = answers.has(sentence.paragraph);
-    if (sentence.isItem && items > 3 && !isAnswer) score -= isBefore ? 1 : 2.2;
-    score += isAnswer || WHY_SECTION.test(sentence.section) ? 1.5 : HOW_SECTION.test(sentence.section) ? -1.5 : 0;
+    const answer = answers.get(sentence.paragraph) ?? 0;
+    if (sentence.isItem && !answer && (items > 3 || (!isBefore && !about))) score -= isBefore ? 1 : 2.2;
+    score += answer ? answer + 0.3 : WHY_SECTION.test(sentence.section) ? 1.5 : HOW_SECTION.test(sentence.section) ? -1.5 : 0;
     // People say why at the beginning, and explain how further down.
-    score += at < 2 ? 1.4 : at < 4 ? 0.8 : at < 7 || isAnswer ? 0 : at < 14 ? -0.9 : -2;
+    score += place < 2 ? 1.6 : place < 4 ? 0.8 : answer ? 0 : place < 7 ? -0.2 : place < 14 ? -1.2 : -2.2;
     const quote = quoteAround(text, sentences, at, isCause ? CAUSE : hasTrouble ? TROUBLE : LACK.test(said) ? LACK : isWish ? WISH : SPEED);
     if (quote === null) return [];
     // "If it isn't, …" says nothing without the sentence that names it.
-    if (DANGLING.test(quote)) score -= 2.4; else if (isTornOff(quote, sentences, at)) score -= /^(?:otherwise|but|however|instead|neither|both)\b/i.test(quote) ? 3 : 1.6;
-    if (/^[("'[]?(?:\(|@\w)/.test(quote)) score -= 1.5;
+    const isTorn = isTornOff(quote, sentences, at);
+    if (step !== "whole" && (isTorn || (step === "part" && about < 2))) return [];
+    const plain = quote.replace(/\s+/g, " ");
+    if (DANGLING.test(plain)) score -= 2.4; else if (isTorn) score -= /^(?:otherwise|but|however|instead|neither|both|this is because|(?:i|we) \w+ (?:this|that|it))\b/i.test(plain) ? 3 : 1.6;
+    if (/\b(?:avoid|prevent|fix|solve|address|because of|due to) (?:this|that|it)[.!]?$/i.test(plain) && quote.length < sentence.text.length + 20) score -= 1.6;
+    if (/^[("'[]?(?:\(|@\w)/.test(plain)) score -= 1.5;
     score *= clear * told.weight;
-    return score < 1.4 ? [] : [{ told, text: quote, said, score, isTrouble }];
+    return score < (step === "part" ? about > 2 ? 2.6 : 3.2 : 1.4) ? [] : [{ told, text: quote, said, score, isTrouble }];
   }).sort((a, b) => b.score - a.score);
 }
 
@@ -178,7 +202,7 @@ function besides(kind: StoryReasonKind, { files, added, removed, tests }: Measur
   const what = CALLED[kind].replace("@", part && part !== "." ? ` in \`${part.replaceAll("`", "'")}\`` : "");
   if (!files) return `${what}.`;
   const isNew = added > 30 && added > removed * 4;
-  const size = kind === "simplify" && removed > added ? `${counted(removed - added, "line")} fewer` : `${counted(isNew ? added : added + removed, "line")}${isNew ? "" : " changed"} in ${counted(files, "file")}`;
+  const size = kind === "simplify" && removed > added * 1.3 ? `${counted(removed - added, "line")} fewer` : `${counted(isNew ? added : added + removed, "line")}${isNew ? "" : " changed"} in ${counted(files, "file")}`;
   const many = isNew && added > 60 && left != null && kind !== "undo";
   const today = many ? left > 0.75 ? ", most of them still there today" : left > 0.4 ? ", about half of them still there today" : left < 0.12 ? ", few of them still there today" : "" : "";
   return `${what}: ${size}${today || (tests && kind !== "upkeep" && kind !== "docs" && kind !== "undo" ? `, with ${tests === 1 ? "a test" : "tests"}` : "")}.`;
@@ -200,8 +224,8 @@ const LOOKS: Readonly<Record<StoryReasonKind, string>> = {
 
 /** What the change itself suggests, as a modest sentence. Null when it suggests nothing. */
 export function inferReason(kind: StoryReasonKind | null, changed: readonly HistoryFile[]): StoryReason | null {
-  const { files, kinds, added, removed, tests } = measure(changed);
-  const guess = kind ?? (files && kinds.size === 1 && kinds.has("docs") ? "docs" : files && kinds.size === 1 && kinds.has("test") ? "upkeep" : removed > 20 && removed > added * 2 ? "simplify" : null);
+  const { files, kinds, added, removed, tests, isNew } = measure(changed);
+  const guess = kind ?? (files && kinds.size === 1 && kinds.has("docs") ? "docs" : files && kinds.size === 1 && kinds.has("test") ? "upkeep" : removed > 20 && removed > added * 2 ? "simplify" : isNew ? "need" : null);
   if (guess === null) return null;
   const nobody = `${LOOKS.undo}, and nobody wrote down why.`;
   if (!files) return guess === "undo" ? { kind: guess, basis: "inferred", text: nobody, quotes: [] } : null;
@@ -232,19 +256,36 @@ export function reasonsBehind(change: Behind, sources: Sources = createSources()
   const everyCommit = [commit, ...commits.filter(({ sha }) => sha !== commit.sha)];
   const message = readMessage(commit.message);
   const title = pull ? readMessage(pull.title).title || message.title : message.title;
-  const known = (pull ? kindFromLabels(pull.labels) ?? kindOfTitle(title) : null) ?? message.kind;
+  const known = (pull ? kindFromLabels(pull.labels) ?? kindOfTitle(title) : null) ?? message.kind ?? change.kind ?? null;
+  const linesOf = ({ files = [] }: HistoryCommit) => files.filter(isCode).reduce((sum, { additions, deletions }) => sum + additions + deletions, 0);
+  const lines = everyCommit.reduce((sum, one) => sum + linesOf(one), 0) || 1;
   const size = measure(everyCommit.flatMap(({ files = [] }) => files));
   const quoteds = new Set<string>();
-  const hear = (source: () => string, kind: Told["kind"], isBefore: boolean, raw: string, weight: number): Told => { const text = readable(raw); return { source, kind, isBefore, text, sentences: sentencesOf(text), weight }; };
+  const hear = (source: () => string, kind: Told["kind"], raw: string, weight: number, more: Partial<Pick<Told, "isBefore" | "step" | "titleEnd">> = {}): Told => {
+    const text = readable(raw);
+    return { source, kind, text, weight, sentences: sentencesOf(text, kind === "document"), isBefore: false, step: "whole", titleEnd: 0, ...more };
+  };
 
   const own = new Set(everyCommit.map(({ sha }) => sha));
   const makers: Told[] = [
-    ...sessions.filter((session) => own.has(session.commit)).slice(0, 4).map((session) => hear(() => sources.session(session), "session", true, session.prompts.slice(0, 6).join("\n\n"), 1.15)),
-    ...(pull?.body ? [hear(() => sources.discussion(pull), "pull", false, pull.body, 1.1)] : []),
-    ...everyCommit.slice(0, 40).flatMap((one, at) => { const body = wordsOf(one); return body ? [hear(() => sources.commit(one), "commit", false, body, at === 0 ? 1 : everyCommit.length < 5 ? 0.9 : 0.75)] : []; }),
-    ...notes.slice(0, 6).map(({ text, source, weight = 0.9 }) => hear(source, "document", false, text, weight)),
+    ...sessions.filter((session) => own.has(session.commit)).slice(0, 4).map((session) => hear(() => sources.session(session), "session", session.prompts.slice(0, 6).join("\n\n"), 1.15, { isBefore: true })),
+    ...(pull?.body ? [hear(() => sources.discussion(pull), "pull", pull.body, 1.1)] : []),
+    ...everyCommit.slice(0, 60).flatMap((one, at) => {
+      const words = wordsOf(one);
+      if (!words) return [];
+      const titleEnd = words === one.message ? Math.max(0, words.indexOf("\n")) : 0;
+      if (at === 0 || (everyCommit.length === 2 && commits.length === 1)) return [hear(() => sources.commit(one), "commit", words, 1, { titleEnd })];
+      const step = readMessage(one.message);
+      // One about its tests or its documents, or one that takes back another, never speaks for the whole.
+      if (step.isRoutine || step.reverts || ((step.kind === "upkeep" || step.kind === "docs" || PROOF.test(step.title)) && known !== step.kind)) return [];
+      // The commit named like the change, and the one that did most of it, do.
+      const like = likeness(step.title, title);
+      const isMain = like >= 0.5 || linesOf(one) > lines / 2;
+      return isMain || everyCommit.length < 30 ? [hear(() => sources.commit(one), "commit", words, isMain ? 0.75 + like * 0.25 : 0.7, { titleEnd, step: isMain ? "main" : "part" })] : [];
+    }),
+    ...notes.slice(0, 6).map(({ text, source, weight = 0.9 }) => hear(source, "document", text, weight)),
   ];
-  const askers: Told[] = issues.slice(0, 4).map((issue) => hear(() => sources.discussion(issue), "issue", true, issue.body, 1));
+  const askers: Told[] = issues.slice(0, 4).map((issue) => hear(() => sources.discussion(issue), "issue", issue.body, 1, { isBefore: true }));
   const said = makers.map((told) => weigh(told, title));
   const asked = askers.map((told) => weigh(told, title));
   const quote = (found: Pick<Found, "told" | "text">): StoryQuote => { const source = found.told.source(); quoteds.add(source); return { text: found.text, source }; };
@@ -258,25 +299,21 @@ export function reasonsBehind(change: Behind, sources: Sources = createSources()
     raised = issues.find(({ title: line }) => titleQuote(line)) ?? null;
     if (raised) { const source = sources.discussion(raised); quoteds.add(source); problem = { text: titleQuote(raised.title)!, source }; }
   }
-  const symptom = said.flat().filter(({ told, isTrouble, score }) => told.kind !== "document" && isTrouble && score >= 2).sort((a, b) => b.score - a.score)[0];
 
   /* The reasons: the most telling sentence, and one more when it adds something. */
   const reasons: StoryReason[] = [];
-  const ranked = said.flatMap((list) => list.slice(0, 3)).sort((a, b) => b.score - a.score);
+  const isNews = (found: Found, given: readonly Pick<Found, "text">[]) => ![problem, ...given].some((earlier) => isSameQuote(earlier, found)) && ![problem, ...given].some((earlier) => earlier && overlap(found.text, earlier.text) > 0.6);
+  const ranked = said.flatMap((list) => list.slice(0, 4)).filter(({ score }) => score >= 2.2).sort((a, b) => b.score - a.score);
+  // Of two sentences, the one that tells what went wrong is the problem, and the other says what was done about it.
+  const symptom = problem ? undefined : ranked.find(({ told, isTrouble }) => told.kind !== "document" && isTrouble);
+  const answer = symptom && ranked.find((found) => found !== symptom && !found.isTrouble && found.score >= symptom.score * 0.5 && isNews(found, [symptom]));
+  if (symptom && answer) problem = quote(symptom);
   const given: Found[] = [];
   for (const found of ranked) {
-    if (given.length >= 2 || found.score < (given.length ? Math.max(3, given[0]!.score * 0.72) : 2.2)) break;
-    // A second quote has to stand by itself.
-    if (given[0] && /:$/.test(found.said)) continue;
-    if ([problem, ...given].some((earlier) => isSameQuote(earlier, found)) || (given[0] && overlap(found.text, given[0].text) > 0.6)) continue;
-    given.push(found);
+    if (given.length >= 2 || (given[0] && (found.score < Math.max(3, given[0].score * 0.72) || found.told.step !== "whole" || /:$/.test(found.said)))) break;
+    if (isNews(found, given)) given.push(found);
   }
   const kind = kindOf(known, given.map(({ text }) => text), issues, size);
-  if (!problem && symptom && given.length) {
-    // Of two sentences, the one that tells what went wrong is the problem, and the other says what was done about it.
-    const told = given.findIndex((found) => isSameQuote(found, symptom));
-    if (told < 0 || given.length > 1) { problem = quote(symptom); if (told >= 0) given.splice(told, 1); }
-  }
   if (given.length) reasons.push({ kind, basis: "stated", text: besides(kind, size, part, left), quotes: given.map(quote) });
 
   // A title can hold the whole reason: "Handle errors on sockets so a leaving client cannot crash the server".
@@ -297,7 +334,7 @@ export function reasonsBehind(change: Behind, sources: Sources = createSources()
   if (!reasons.length) { const guess = inferReason(known, everyCommit.flatMap(({ files = [] }) => files)); if (guess) reasons.push(guess); }
 
   const turnedDown: StoryQuote[] = [];
-  const talk = [...makers, ...askers, ...[pull, ...issues].flatMap((discussion) => (discussion?.replies ?? []).slice(0, 30).map(({ body }) => hear(() => sources.discussion(discussion!), discussion!.kind, true, body, 0.9)))];
+  const talk = [...makers, ...askers, ...[pull, ...issues].flatMap((discussion) => (discussion?.replies ?? []).slice(0, 30).map(({ body }) => hear(() => sources.discussion(discussion!), discussion!.kind, body, 0.9, { isBefore: true })))];
   for (const told of talk) told.sentences.forEach((sentence, at) => {
     if (turnedDown.length >= 3 || !(wasWeighed(spoken(sentence.text)) || OPTIONS_SECTION.test(sentence.section)) || readability(sentence.text) < 0.7 || ASIDE.test(sentence.text) || TEMPLATE.test(sentence.text)) return;
     const text = quoteAround(told.text, told.sentences, at, WEIGHED_CUE);
