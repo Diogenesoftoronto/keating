@@ -86,6 +86,7 @@ html[data-reduce-motion="true"] .moth-wing, html[data-reduce-motion="true"] .mot
 html[data-reduce-motion="true"] .moth[data-pose="gone"] { visibility: hidden; }
 
 .bm-page { display: grid; align-content: center; gap: 8px; width: 100%; max-width: 860px; margin: 0 auto; padding: 14px 20px; list-style: none; }
+.bm-page > li { display: grid; }
 .bm-bite {
   --bm-pad: 10px;
   position: relative;
@@ -229,4 +230,12 @@ html[data-reduce-motion="true"] .moth[data-pose="gone"] { visibility: hidden; }
   .bm-sure small, .bm-tool small, .bm-sparks small { display: none; }
   .bm-sparks > span { flex-wrap: wrap; justify-content: center; width: 34px; }
   .bm-sparks i { width: 8px; height: 8px; }
+}
+@media (forced-colors: active) {
+  .bm-dust-bar i, .bm-sparks i[data-on] { background: Highlight; }
+  .bm-bite[data-marked] { outline: 3px solid Highlight; }
+  .bm-hole { border: 2px dashed CanvasText; }
+  .bm-slip { border: 1px solid ButtonText; }
+  .bm-sure[aria-pressed="true"] { forced-color-adjust: none; border-color: Highlight; background: Highlight; color: HighlightText; }
+  .bm-sure[aria-pressed="true"] kbd { border-color: HighlightText; color: HighlightText; }
 }

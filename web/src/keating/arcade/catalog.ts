@@ -25,11 +25,11 @@ export interface GameInfo {
 
 export const ARCADE_GAMES: readonly GameInfo[] = [
   {
-    id: "trace", name: "Trace", play: "Wire the steps in order before the pulse runs out of wire.", trains: ["ordering"], minutes: "2 min",
+    id: "trace", name: "Trace", play: "Wire the steps in order before the pulse runs out of wire.", trains: ["ordering"], minutes: "1–3 min",
     rules: [
       "Pick the step that comes next to run the wire to it. The last step lights the lamp.",
       "The pulse follows your wire. If it meets a loose end, or you pick a wrong step, a fuse blows. Three fuses to a circuit.",
-      "Some steps belong to another circuit. Leave them out.",
+      "Some steps belong to another circuit, so leave them out. A circuit you miss comes round once more at the end.",
     ],
   },
   {

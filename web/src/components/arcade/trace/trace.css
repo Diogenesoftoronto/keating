@@ -24,6 +24,7 @@
 .trace-way::before { content: "→ "; }
 .trace-way[data-back]::before { content: "← "; }
 .trace-way[data-back] { color: var(--arc-amber); }
+.trace-again { padding: 1px 7px; border: 1.5px solid currentColor; border-radius: 3px; font: 700 var(--arc-xs)/1.4 var(--mono-body); color: var(--arc-green); }
 
 .trace-field { position: relative; flex: 1; display: grid; grid-template-rows: auto 1fr auto; }
 /* The lamp lights the whole board. */
@@ -102,7 +103,8 @@
 .trace-node[aria-disabled] { cursor: default; }
 .trace-tag { min-width: 24px; padding: 2px 5px; border: 1px solid var(--arc-line); border-radius: 3px; background: var(--paper); color: var(--ink-soft); font: 700 var(--arc-xs)/1.4 var(--mono-body); text-align: center; font-variant-numeric: tabular-nums; }
 .trace-text { min-width: 0; padding-top: 1px; font: 500 var(--arc-s)/1.42 var(--font-ui); overflow-wrap: anywhere; }
-.trace-note { grid-column: 2; font: 700 var(--arc-xs)/1.3 var(--mono-body); }
+/* On the edge of the card, so nothing on the board moves when it appears. */
+.trace-note { position: absolute; right: 9px; bottom: 0; padding: 0 5px; border: 1.5px solid currentColor; border-radius: 3px; background: var(--paper); font: 700 var(--arc-xs)/1.45 var(--mono-body); translate: 0 55%; }
 .trace-node[data-state="wired"] { border-color: var(--arc-green); background: var(--arc-wash); }
 .trace-node[data-state="wired"]::before, .trace-node[data-state="wired"]::after { border-color: var(--arc-green); background: var(--arc-green); }
 .trace-node[data-state="wired"] .trace-tag { border-color: var(--arc-green); background: var(--arc-green); color: var(--arc-on-green); }
@@ -151,7 +153,6 @@
   /* Too narrow for a tag beside the words, so it sits on the edge of the card. */
   .trace-node { grid-template-columns: minmax(0, 1fr); gap: 4px; padding: 13px 10px 10px 11px; }
   .trace-tag { position: absolute; top: -10px; left: 7px; }
-  .trace-note { grid-column: 1; }
   .trace-bottom { min-height: 74px; }
   .trace-lamp { margin-right: 10px; }
 }
@@ -159,4 +160,8 @@
 @media (hover: none) {
   .trace-node:not([data-state="wired"]) .trace-tag { color: transparent; }
   @container arcade (max-width: 599px) { .trace-node:not([data-state="wired"]) .trace-tag { visibility: hidden; } }
+}
+@media (forced-colors: active) {
+  .trace-node[data-state="wired"] { border-color: Highlight; }
+  .trace-gauge .trace-gauge-bar i span, .trace-gauge[data-urgent] .trace-gauge-bar i span { background: Highlight; }
 }

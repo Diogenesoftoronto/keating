@@ -114,6 +114,9 @@ export function textKey(text: string): string {
   return text.replace(/\*+|`|[“”"]/g, "").replace(/\s+/g, " ").trim().replace(/[.,;:]+$/, "").toLowerCase();
 }
 
+/** In quotation marks, with any that the words already hold turned into single ones. */
+export const quoted = (text: string): string => `“${text.replace(/“/g, "‘").replace(/”/g, "’")}”`;
+
 /** "src/auth/login.ts:12–18", or the quoted words, for a results list. */
 export function gameSourceLabel(source: GameSource | undefined): string | null {
   if (!source) return null;
@@ -147,13 +150,21 @@ function cleanSource(value: unknown): GameSource | undefined {
   return Object.keys(source).length ? source : undefined;
 }
 
-/** The most lines a "which line is wrong" item shows: a number key for each, and no more than fits on a page. */
-export const LISTING_LINES = 9;
+/** The most lines a "which line is wrong" item shows, a key for each, and the fewest that still make a search. */
+const LISTING_LINES = 9, LISTING_LEAST = 5;
+/** What a narrow page has room for, in characters. */
+const LISTING_ROOM = 420;
 
-/** Where a longer listing is cut, so that it keeps line `at` and that line's place in the cut gives nothing away. */
-export function listingStart(id: string, at: number, length: number): number {
-  const before = parseInt(gameItemId("", id).slice(1), 16) % LISTING_LINES;
-  return Math.max(0, Math.min(at - before, length - LISTING_LINES));
+/**
+ * The lines of a listing that are shown: as many around line `at` as the page has room for, so dense code gets
+ * fewer. Where the line falls among them gives nothing away.
+ */
+export function listingCut(id: string, at: number, lines: readonly string[]): readonly [from: number, to: number] {
+  const place = parseInt(gameItemId("", id).slice(1), 16);
+  for (let size = Math.min(LISTING_LINES, lines.length); ; size--) {
+    const from = Math.max(0, Math.min(at - place % size, lines.length - size)), to = from + size;
+    if (size <= LISTING_LEAST || lines.slice(from, to).reduce((room, line) => room + line.trim().length, 0) <= LISTING_ROOM) return [from, to];
+  }
 }
 
 /** Code as a narrow page shows it: tabs as two spaces, without the indentation that all of `lines` share. */
@@ -199,9 +210,9 @@ function cleanItem(value: unknown): GameItem | null {
       const all = raw.lines, wrong = raw.wrong as number, fix = text(raw.fix, 320), prompt = text(raw.prompt);
       if (!Array.isArray(all) || all.length < 2 || !all.every((line): line is string => typeof line === "string" && line.length <= 320)) return null;
       if (!fix || !Number.isInteger(wrong) || !all[wrong]?.trim() || all[wrong].trim() === fix.trim()) return null;
-      const from = listingStart(id, wrong, all.length);
+      const [from, to] = listingCut(id, wrong, all);
       // Blank lines stay: without them, the lines after would be under the wrong numbers.
-      const lines = all.slice(from, from + LISTING_LINES), tidy = raw.format === "code" ? outdent(lines) : (line: string) => line;
+      const lines = all.slice(from, to), tidy = raw.format === "code" ? outdent(lines) : (line: string) => line;
       const decoys = (texts(raw.decoys, 0, 3, 320) ?? []).filter(decoy => distinct([fix, all[wrong], decoy]));
       return {
         ...base, type: "fault", lines: lines.map(tidy), wrong: wrong - from, fix: tidy(fix), ...(prompt ? { prompt } : {}),
@@ -215,8 +226,8 @@ function cleanItem(value: unknown): GameItem | null {
 
 /**
  * Content from outside this module is checked before a game sees it: an item that is malformed, has no
- * single right answer or repeats an id is dropped, never repaired. A long listing is cut to the lines
- * around its wrong one, which keep their numbers. Null when nothing playable is left.
+ * single right answer or repeats an id is dropped, never repaired. A listing longer than a page is cut to the
+ * lines around its wrong one, which keep their numbers. Null when nothing playable is left.
  */
 export function checkGameContent(value: unknown): GameContent | null {
   if (!value || typeof value !== "object") return null;

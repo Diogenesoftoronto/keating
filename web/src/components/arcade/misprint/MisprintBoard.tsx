@@ -1,7 +1,7 @@
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import {
   MISPRINT_PAPER, createMisprint, misprintAdvance, misprintFeed, misprintHud, misprintMark, misprintNext, misprintStrike, misprintSummary,
-  type MisprintSheet, type MisprintState, type PrintedLine,
+  type MisprintSheet, type MisprintState, type PageProof, type PrintedLine,
 } from "../../../keating/arcade/misprint";
 import { recessPlainText } from "../../../keating/habits/recess-lesson";
 import { playCue } from "../../../keating/sound/cue";
@@ -15,6 +15,9 @@ const END_MS = 900;
 /** A line keeps one key for as long as it is on the paper. One more key than lines, so a late press never lands on the line that has just been printed. */
 const LINE_KEYS = 5;
 const lineKey = (key: number) => key % LINE_KEYS + 1;
+/** A listing keeps the numbers its lines have in the file, so its keys are letters: beside those, digits would name the wrong line. */
+const proofKey = (proof: PageProof, index: number) => proof.firstLine === undefined ? String(index + 1) : String.fromCharCode(65 + index);
+const proofNumber = (proof: PageProof, index: number) => (proof.firstLine ?? 1) + index;
 /** A platen turns in steps. */
 const FEED = { duration: 170, easing: "steps(4, end)" };
 /** Points stay on the paper: a line can be right under the roller. */
@@ -31,7 +34,9 @@ const SHEETS: Record<SheetKind, { rule: string; coming: string }> = {
   late: { rule: "Lines you have seen are back, and some have changed. Strike the wrong ones.", coming: "Last, the late edition. Lines come back, and some of them have changed." },
   proof: { rule: "Exactly one line is wrong. Strike it.", coming: "Next, a page proof. Exactly one line on it is wrong." },
 };
-const spoken = (line: { lead?: string; text: string }) => recessPlainText(`${line.lead ? `${line.lead} ` : ""}${line.text}`);
+/** Code is read out as it stands: every sign in it counts. */
+const plain = (text: string, format?: PageProof["format"]) => format === "code" ? text.trim() : recessPlainText(text);
+const spoken = (line: { lead?: string; text: string }, format?: PageProof["format"]) => plain(`${line.lead ? `${line.lead} ` : ""}${line.text}`, format);
 
 export default function MisprintBoard({ content, seed, level, running, timed, calm, effects, onHud, onEnd, say, standing }: BoardProps) {
   const root = useRef<HTMLDivElement>(null);
@@ -97,7 +102,7 @@ export default function MisprintBoard({ content, seed, level, running, timed, ca
       case "sheet":
         setDeparted(null);
         tops.current = new Map();
-        if (event.sheet.type === "proof") say(`Page proof. ${recessPlainText(now.proof!.prompt)}. ${now.proof!.lines.map((line, index) => `Line ${index + 1}: ${spoken(line)}`).join(" ")}`);
+        if (event.sheet.type === "proof") say(`Page proof. ${recessPlainText(now.proof!.prompt)}. ${now.proof!.lines.map((line, index) => `Line ${proofNumber(now.proof!, index)}: ${spoken(line, now.proof!.format)}.`).join(" ")}`);
         break;
       case "print": {
         const line = now.paper.find(item => item.key === event.key);
@@ -132,17 +137,17 @@ export default function MisprintBoard({ content, seed, level, running, timed, ca
         const line = lines.current.get(now.proof!.wrong);
         playCue("arcade.misprint.correct", { pitch: Math.min(12, Math.max(0, event.combo - 1)) });
         if (line) { effects.burst(line, "bad", 18); effects.pop(line, `+${event.points}`, POP_BELOW); }
-        say(`Found it. It should read: ${recessPlainText(now.proof!.fix)}`);
+        say(`Found it. It should read: ${plain(now.proof!.fix, now.proof!.format)}`);
         break;
       }
       case "wrongline":
         playCue("arcade.misprint.wrong");
         effects.shake(4);
-        say(`Line ${event.line + 1} is right. ${inkLeft(event.ink)}`);
+        say(`Line ${proofNumber(now.proof!, event.line)} is right. ${inkLeft(event.ink)}`);
         break;
       case "shown":
         if (now.events.length === 1) { playCue("arcade.misprint.wrong"); effects.shake(4); }
-        say(`It was line ${now.proof!.wrong + 1}. It should read: ${recessPlainText(now.proof!.fix)}`);
+        say(`It was line ${proofNumber(now.proof!, now.proof!.wrong)}. It should read: ${plain(now.proof!.fix, now.proof!.format)}`);
         break;
       case "ink": playCue("arcade.misprint.streak"); say("Five clean strikes: a drop of ink back."); break;
       case "warning": playCue("arcade.misprint.warning"); break;
@@ -163,10 +168,14 @@ export default function MisprintBoard({ content, seed, level, running, timed, ca
         if ((key === "Enter" || key === " ") && !onButton) { event.preventDefault(); act(misprintNext); }
         return;
       }
-      if (/^[1-9]$/.test(key)) {
+      const named = state.phase === "proof" ? proof!.lines.findIndex((_, index) => proofKey(proof!, index) === key.toUpperCase()) : -1;
+      if (named >= 0) {
         event.preventDefault();
-        if (state.phase === "proof") mark(Number(key) - 1);
-        else { const line = state.paper.find(item => lineKey(item.key) === Number(key)); if (line) strike(line.key); }
+        mark(named);
+      } else if (state.phase === "edition" && /^[1-9]$/.test(key)) {
+        event.preventDefault();
+        const line = state.paper.find(item => lineKey(item.key) === Number(key));
+        if (line) strike(line.key);
       } else if (key.toLowerCase() === "f" && state.phase === "edition") {
         event.preventDefault();
         act(misprintFeed);
@@ -217,8 +226,8 @@ export default function MisprintBoard({ content, seed, level, running, timed, ca
               return <li key={index}>
                 <button type="button" className="mp-line" data-mark={shown ? "struck" : tried ? "stet" : state.phase === "proof" ? "open" : "plain"} aria-disabled={state.phase !== "proof" || tried || undefined}
                   ref={element => { if (element) lines.current.set(index, element); else lines.current.delete(index); }} onClick={() => mark(index)}>
-                  <span className="mp-key" aria-hidden="true">{index + 1}</span>
-                  {proof.firstLine !== undefined && <span className="mp-number" aria-hidden="true">{proof.firstLine + index}</span>}
+                  <span className="mp-key" aria-hidden="true">{proofKey(proof, index)}</span>
+                  {proof.firstLine !== undefined && <span className="mp-number" aria-hidden="true">{proofNumber(proof, index)}</span>}
                   <span className="mp-text">
                     {line.lead && <span className="mp-lead"><GameText text={line.lead} /></span>}
                     {shown ? <MarkedText printed={line.text} right={proof.fix} format={proof.format} /> : <GameText text={line.text || " "} format={proof.format} />}
