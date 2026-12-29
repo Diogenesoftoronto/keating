@@ -5,6 +5,59 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## Unreleased
+
+### Learn a codebase
+
+- Paste the address of a public repository on GitHub, Tangled or Radicle at `/code`. Your browser reads it and makes a map you can walk into, a course, questions, films and a review of any change. You need no account and no model for that. Nine repositories are ready to open.
+- Courses teach a project from its own code: follow a call, put a function back in order, find the changed line, run a function in the browser. Only a checkpoint passed without help shows a unit, and it is asked about again at least twelve hours later.
+- The overview tells who makes a project, why, how it got here and where it is going, in the words people left in its commits, issues, pull requests and releases.
+- Ask why a file or some lines are there. Keating quotes whoever wrote the reason down, follows a file to its earlier names, and says so when nobody did.
+- Review a pull request, a patch or a commit in steps: first the problem it answers, then what changed and who depends on it, then questions about it.
+- Type a question into Find in this code to get the places that answer it. The tutor beside the code cites lines for what it says, and a wrong citation is marked.
+- `keating codebase` does the same in the terminal, for a folder of yours too: `index`, `tour`, `quiz`, `course`, `search`, `diff` and `why`.
+
+### Read a paper
+
+- Open a paper by its link, DOI or arXiv number, or choose a PDF, at `/papers`. Its text is set in one column, with the sections, figures and sources at hand.
+- Guess what the authors found before you read it, say a passage in your own words, and answer questions that the paper's own words settle. The tutor cites the page behind what it says.
+- An open index of 29 papers that anyone may share, grouped by the question they help to answer. An AI model wrote its descriptions and questions, no person has gone through them yet, and the page says so.
+
+### Courses, games and review
+
+- `/learn` drafts a course toward a goal of yours, from a topic, a text or a repository. You agree to the plan first. Questions show the passage or the lines that settle them.
+- Three new games are made from a chat, a deck or a repository: put steps in order in Trace, strike wrong lines in Misprint, put missing words back in Bookmoth. What you miss can become flashcards.
+- Recess has painted scenery and recorded sounds, asks its questions with time to read, can be paused, and flies the robot you dressed.
+- A workshop for the robot: earn parts by checked study, try them on, name him and save outfits.
+- Keating has sounds of its own for answers, cards, chat and games. Settings → Interface → Sound turns them down, one kind at a time, or off.
+- Flashcards show formulas and code, and keep their schedule when a deck is rewritten.
+- A missed answer in another language is marked word by word before it is given away.
+
+### Films about code
+
+- The tutor can make a short narrated film about code, in a chat or beside a repository. The lines on screen always come from the code.
+- `keating explain` turns a film into a page that plays from disk, with captions, and into an MP4.
+
+### The terminal app
+
+- `keating tui` is rebuilt as one page in the colors of your terminal. It opens on what there is to do: sessions, cards that are due, courses and questions to start from.
+- It asks every kind of question a quiz can hold, one at a time, and keeps your answers when you leave. Formulas are drawn instead of printed as TeX.
+
+### What Keating remembers
+
+- Only what you wrote yourself counts as yours. Quoted passages, attached files and the tutor's words are no longer taken for something you said or felt.
+- Where nothing was measured, a score says unknown instead of zero.
+- One rule marks an answer everywhere, and the quiz score you see is the one that is recorded.
+- Deleting a chat also deletes the memories, passages and saved judgements that came from it, on the web and on the phone.
+- Learner files that cannot be read are kept, instead of being replaced by an empty one.
+- `keating improve` bases its proposals on what was measured, and prompt revisions are compared by one rule that the report explains.
+
+### Around the app
+
+- The landing page opens a repository or a paper from its address, and lets you look around Flask before you do.
+- New guides for codebases, papers, films, games, the workshop, sounds and the terminal at docs.keating.help, and new pages for developers at dev.keating.help.
+- New desktop apps are being built in `desktop/rust` and `desktop/blood`. Neither is released.
+
 ## 4.2.28
 
 - As you type a question, three small icons show whether it has a clear focus, enough context, and a goal, with a short nudge for what's missing. Tap an icon for a one-line tip. It runs on your device and never blocks sending.

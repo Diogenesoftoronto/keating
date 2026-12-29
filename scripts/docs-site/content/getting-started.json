@@ -12,8 +12,8 @@
         ],
         "bullets": [
           "A question. Open https://chat.keating.help/ and ask about something you want to understand. The rest of this page takes you through it.",
-          "A codebase. Open https://chat.keating.help/code and paste a link to a public repository on GitHub, Tangled or Radicle. Keating reads the code, draws a map of it and makes a course whose questions the code itself settles. To see one at once, open https://chat.keating.help/code/pallets/flask.",
-          "A paper. Open https://chat.keating.help/papers/ and paste a link, a DOI or an arXiv number, or choose a PDF. Keating lays out the text with its sections, sources and figures at hand, asks for your guess before you read, and asks questions that the paper's own words settle. To see one at once, open https://chat.keating.help/papers/arxiv/2201.11903."
+          "A codebase. Open https://chat.keating.help/code and paste a link to a public repository on GitHub, Tangled or Radicle. Keating reads the code, draws a map of it and makes a course whose questions the code itself settles. To begin with one that Keating has already read, open https://chat.keating.help/code/karpathy/micrograd.",
+          "A paper. Open https://chat.keating.help/papers/ and paste a link, a DOI or an arXiv number, or choose a PDF. Keating lays out the text with its sections, sources and figures at hand, asks for your guess before you read, and asks questions that the paper's own words settle. To begin with one from the list of papers that Keating has prepared, open https://chat.keating.help/papers/arxiv/2201.11903."
         ],
         "links": [
           {

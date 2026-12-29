@@ -9,7 +9,15 @@ describe("web CLI help", () => {
     expect(help).toContain("--browser-only-agent");
     expect(help).toContain("--host --allow-local-exec");
     expect(help).toContain("--remote-endpoint=https://sandbox.example.com");
-    expect(help).toContain("--cloud-endpoint=https://keating.help");
+    expect(help).toMatch(/--cloud +Not available yet\./);
+    expect(help).not.toContain("keating web 3000 --cloud");
+  });
+
+  test("says who can reach the server and how to keep it local", () => {
+    const help = webHelpText();
+
+    expect(help).toContain("every network interface and has no password");
+    expect(help).toContain("NITRO_HOST=127.0.0.1 keating web");
   });
 
   test("documents the external protocol and host trust boundary", () => {

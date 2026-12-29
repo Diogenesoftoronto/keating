@@ -119,6 +119,8 @@ keating shell
 
 The sign-in lasts 300 seconds and cannot renew itself, so run `keating login` again when it has run out. It is stored in `.keating/pi-config/auth.json` in the project, readable by you alone, and bound to a key on this computer. Your password is never stored.
 
+If the project is a Git repository, add `.keating/` to its `.gitignore`. Your credentials and your conversations are in that folder, and Keating does not add the line for you.
+
 Over SSH, in CI, or wherever no browser can open, copy the address by hand:
 
 ```bash

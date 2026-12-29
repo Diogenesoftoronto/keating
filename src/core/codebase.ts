@@ -57,18 +57,18 @@ diff compares two branches, tags or commits. With one of them it shows what that
 pull request or a patch, or with its number, it shows that. In a folder of yours, and with neither, it shows what you
 have not committed yet.
 
-  --ref=NAME   Read this branch, tag or commit instead of the newest one.
+  --ref=NAME   Read this branch, tag or commit instead of the newest one. Not for diff, which takes them as words.
   --out=DIR    Where to write. Defaults to .keating/outputs/codebases/<repository>.
-  --json       Print the data, and write nothing.
+  --json       Print the data instead of writing files.
   --count=N    How many questions quiz or diff asks. quiz asks ${QUESTIONS} unless told otherwise.
   --seed=TEXT  Another word gives other questions.
-  --kind=KIND  Only questions of one kind: ${ASKED_KINDS.join(", ")}.
+  --kind=KIND  Only questions of one kind, for quiz: ${ASKED_KINDS.join(", ")}.
   --limit=N    How many places search shows. ${RESULTS} unless told otherwise.
 
 What was read from a forge is kept for an hour, and index always looks for something newer. GitHub answers sixty
 questions an hour from one network, and more to a token in GITHUB_TOKEN.
 
-The guide is docs/codebase-learning.md.`;
+The guide is https://github.com/Diogenesoftoronto/keating/blob/main/docs/codebase-learning.md`;
 
 /* What was asked for */
 
