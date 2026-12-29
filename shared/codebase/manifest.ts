@@ -256,5 +256,5 @@ export function readManifest(path: string, text: string): Manifest | null {
   })();
   if (!found) return null;
   const tidy = (value: string | null, max: number) => { const words = value === null ? "" : plainWords(value.replace(/[\u0000-\u001f\u007f]+/g, " ")); return words ? clip(words, max) : null; };
-  return { ...found, path, dir: directoryOf(path), name: tidy(found.name, 200), description: tidy(found.description, 300) };
+  return { ...found, path, dir: directoryOf(path), name: tidy(found.name, 200), description: tidy(found.description, 300), entries: found.entries.map((entry) => ({ ...entry, name: entry.name.replace(/[\u0000-\u001f\u007f]+/g, "") })) };
 }

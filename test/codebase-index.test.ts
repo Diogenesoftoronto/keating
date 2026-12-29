@@ -260,6 +260,25 @@ describe("the validator accepts whatever the builder makes", () => {
   }, 60_000);
 });
 
+describe("characters nobody can see", () => {
+  test("do not get from the files into the words of the index", async () => {
+    const [low, high] = [String.fromCharCode(1), String.fromCharCode(127)];
+    // A short file full of them would be taken for a binary one, and left out.
+    const rest = Array.from({ length: 40 }, (_, line) => `const line${line} = "${line}";`).join("\n");
+    const files = {
+      "a.ts": `/** Reads ${low}the ${high}file and closes it. */\nexport function read(${low}path: string) {\n  return path;\n}\n${rest}\n`,
+      "b.py": `def one():\n    """Does ${low}one thing well."""\n    return 1\n${rest}\n`,
+      "c.java": `!${low}\nclass Main { int one(int a) { return a; } }\n// ${rest.replaceAll("\n", "\n// ")}\n`,
+      "README.md": `# Title${low} here\n\nThis is ${high}what it does for you.\n\n${"It reads one file and then another. ".repeat(20)}\n`,
+      "package.json": JSON.stringify({ name: `x${low}y`, description: `Does ${low}things`, bin: { [`x${low}`]: "./a.ts" } }),
+    };
+    const { index } = await buildCodebaseIndex(createMemorySource({ files, name: "unseen" }));
+    expect(validateCodebaseIndex(index)).toBe(true);
+    expect(JSON.stringify(index)).not.toMatch(/\\u00(?:01|7f)|\u007f/);
+    expect(index.files.find(({ path }) => path === "a.ts")!.symbols[0]).toMatchObject({ signature: "function read(path: string)", doc: "Reads the file and closes it." });
+  });
+});
+
 describe("the file graph", () => {
   const graphs = fc.integer({ min: 1, max: 12 }).chain((size) => fc.array(
     fc.uniqueArray(fc.tuple(fc.nat(size - 1), fc.boolean()), { maxLength: 5, selector: ([to]) => to }), { minLength: size, maxLength: size },
