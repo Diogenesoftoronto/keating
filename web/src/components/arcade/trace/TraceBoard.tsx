@@ -59,8 +59,8 @@ export default function TraceBoard({ content, seed, level, running, timed, calm,
     };
     measure();
     const observer = new ResizeObserver(measure);
-    observer.observe(root);
-    observer.observe(grid);
+    // A card grows when its tag does, and takes its pins with it.
+    for (const element of [root, grid, ...cards.current.values()]) observer.observe(element);
     return () => observer.disconnect();
   }, [circuit]);
 
