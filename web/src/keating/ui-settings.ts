@@ -278,8 +278,9 @@ export function applyKeatingUiTypography(fontFamily: UiFontFamily) {
 }
 
 export function loadKeatingUiSettings(): KeatingUiSettings {
-	if (typeof localStorage === "undefined") return DEFAULT_UI_SETTINGS;
 	try {
+		// Inside the try, because where a browser blocks storage even this check throws.
+		if (typeof localStorage === "undefined") return DEFAULT_UI_SETTINGS;
 		const raw = localStorage.getItem(STORAGE_KEY);
 		if (!raw) return DEFAULT_UI_SETTINGS;
 		return normalizeSettings(JSON.parse(raw) as LegacyUiSettingsInput);

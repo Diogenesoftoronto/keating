@@ -73,6 +73,15 @@ describe("Keating UI Settings", () => {
 			expect(loadKeatingUiSettings().showModelPicker).toBe(true);
 		});
 
+		it("returns defaults where the browser blocks storage", () => {
+			Object.defineProperty(globalThis, "localStorage", { configurable: true, get() { throw new DOMException("Access is denied for this document.", "SecurityError"); } });
+			try {
+				expect(loadKeatingUiSettings()).toEqual(DEFAULT_UI_SETTINGS);
+			} finally {
+				Object.defineProperty(globalThis, "localStorage", { configurable: true, writable: true, value: mockStorage });
+			}
+		});
+
 		it("returns defaults when localStorage has invalid JSON", () => {
 			localStorage.setItem("keating_ui_settings", "not json");
 			const settings = loadKeatingUiSettings();
