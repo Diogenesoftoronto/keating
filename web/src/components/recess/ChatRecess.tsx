@@ -16,6 +16,7 @@ import { judgeRecessReadiness, recessContinuePrompt, recessReadinessRules, type 
 import { recessReviewDraft } from "../../keating/habits/recess-review";
 import { currentHabitsScope, dispatchHabits, readHabits, subscribeHabits } from "../../keating/habits/store";
 import { useBotLook } from "../companion/use-bot-look";
+import { KeatingBot } from "../KeatingBot";
 import { RecessFlight, RecessIcon, type RecessFlightSettings } from "./RecessFlight";
 import { RecessInlineMarkdown } from "./RecessLessonMarkdown";
 import { KeatingGlyph } from "../../design-system/glyphs";
@@ -524,6 +525,7 @@ export default function ChatRecess({ lesson, sessionId, model, mode, host, onDra
 
     {stage === "log" && result && <div className="recess-log" aria-label="Flight log" data-outcome={result.won ? "won" : result.quit ? "quit" : "lost"}>
       <div className="recess-log-head">
+        <KeatingBot variant="body" state={result.won ? "trophy" : result.quit ? "landing" : "dizzy"} size={76} frame={motionAllowed ? undefined : 7} label="" />
         <strong>{result.won ? winLabel : result.quit ? "Landed early" : "Out of hearts"}</strong>
         <span className="recess-log-stats">
           <span>{result.score.toLocaleString()} points</span>

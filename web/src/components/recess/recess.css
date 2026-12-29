@@ -899,6 +899,10 @@ body .recess-row > button.keating-select.keating-select {
   letter-spacing: -0.01em;
 }
 .recess-log[data-outcome="won"] .recess-log-head strong { color: var(--recess-green); }
+/* The learner's own bot stands beside the score. The log scrolls, so he needs room above for a hat. */
+.recess-log-head:has(> .keating-bot) { display: grid; grid-template-columns: auto minmax(0, 1fr); align-items: start; }
+.recess-log-head > .keating-bot { grid-row: 1 / 3; margin: 15px -8px 0; }
+.recess-log-head > .keating-bot + strong { align-self: end; }
 .recess-log-stats {
   display: inline-flex;
   flex-wrap: wrap;
