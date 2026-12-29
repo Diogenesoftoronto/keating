@@ -1,0 +1,47 @@
+/* A live piece of the app with Keating's question in the margin beside it. */
+.lp :is(.lp-codebases, .lp-papers) > header { max-width: 33rem; }
+.lp :is(.lp-codebases, .lp-papers) .lead { margin-top: .5rem; }
+.lp-example { display: grid; gap: 1.1rem; margin-top: 1.1rem; }
+.lp-example-wait { grid-column: 1 / -1; align-self: center; text-align: center; color: var(--ink-soft); }
+.lp-example-more { justify-self: center; margin-top: -.6rem; }
+
+.lp-margin { min-width: 0; padding-top: .3rem; }
+.lp-margin-ask, .lp-margin-told { display: grid; justify-items: start; gap: .6rem; }
+.lp-margin-told:focus { outline: none; }
+.lp-margin .lp-tutor-question { margin: 0; font-size: max(22px, 1.02rem); line-height: 1.25; text-wrap: pretty; }
+.lp-margin-ask > [role=group] { display: grid; grid-template-columns: minmax(0, 1fr); gap: .3rem; width: 100%; }
+.lp-margin-ask .k-line { justify-content: start; min-height: max(44px, 1.55rem); padding-block: .25rem; background: var(--card); font: 500 max(15px, .6rem)/1.35 var(--font-ui); text-align: start; white-space: normal; }
+.lp-margin-ask .k-line:hover { border-color: var(--green-deep); background: var(--k-wash); }
+.lp-margin-ask .k-line[data-tried] { border-style: dashed; color: var(--ink-soft); text-decoration: line-through; }
+.lp-margin-hint { min-height: 2lh; color: var(--ink-soft); font: max(14px, .56rem)/1.5 var(--font-ui); }
+.lp-margin-said { display: flex; gap: .35rem; font: max(16px, .7rem)/1.45 var(--k-reading); }
+.lp-margin-said svg { flex: none; margin-top: .2em; color: var(--green-deep); }
+.lp-margin code { font-family: var(--font-code); font-size: .95em; overflow-wrap: anywhere; }
+
+/* ── What else is made of it ────────────────────────────────────────────── */
+.lp-piece { display: grid; align-content: center; gap: .4rem; min-width: 0; padding: .6rem .7rem; border: 1px solid var(--line); border-radius: .2rem; background: var(--card); }
+.lp-piece a, .lp-credit a, .lp-example-wait a { color: var(--green-deep); text-decoration: underline; text-underline-offset: .15em; }
+
+/* ── Yours ──────────────────────────────────────────────────────────────── */
+.lp-yours { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.6fr); align-items: center; gap: 1.1rem; margin-top: 1.4rem; }
+.lp-yours h3 { font-size: 1.25rem; line-height: 1.12; text-wrap: balance; }
+.lp-yours .lp-address { grid-template-columns: minmax(0, 1fr) auto; column-gap: .8rem; }
+.lp-yours .lp-first-label, .lp-yours .lp-address > p { grid-column: 1 / -1; }
+.lp-yours .lp-first-actions { grid-area: 2 / 2; }
+.lp-credit { margin-top: .7rem; color: var(--ink-soft); font-size: max(12px, .5rem); }
+
+/* Below this the example needs the whole width. */
+@media (max-width: 1279px) {
+  .lp-example { gap: .9rem; }
+  .lp-margin-ask { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); column-gap: 1.4rem; }
+  .lp-margin-ask > [role=group] { grid-row: span 3; }
+  .lp-margin-hint { min-height: 0; }
+}
+@media (max-width: 800px) {
+  .lp-yours { grid-template-columns: minmax(0, 1fr); gap: .7rem; }
+}
+@media (max-width: 600px) {
+  .lp-margin-ask { grid-template-columns: minmax(0, 1fr); }
+  .lp-margin-ask > [role=group] { grid-row: auto; }
+  .lp-yours .lp-first-actions { grid-area: auto; }
+}

@@ -13,7 +13,7 @@ import { commitId } from "../servers.js";
 import { RepoSourceError } from "../source.js";
 import type { HistoryActivity, HistoryCommit, HistoryDiscussion, HistoryRelease, RepositoryHistory } from "../story-types.js";
 import { isBot } from "./accounts.js";
-import { markMerges, mostTelling, type HistoryReader } from "./history.js";
+import { markMerges, mostTelling, NO_FILES, type HistoryReader } from "./history.js";
 import { readPatches } from "./patch.js";
 import { MAX_READ, plainLine, webAddress } from "./text.js";
 
@@ -110,16 +110,18 @@ export function createGitHubHistoryReader({ owner, repo, sha = null }: GitHubHis
       const discussions = [...new Map([...merged, ...wanted, ...firstIssues, ...discussed].map((one) => [String(one.number), one])).values()];
       const [base, head] = [commits.at(-1)?.sha, commits[0]?.sha];
       const talked = mostTelling(discussions, LEAST_REPLIES).slice(0, DISCUSSED);
-      const [files, , ...replies] = await Promise.all([
+      const [files, began, ...replies] = await Promise.all([
         base && head && base !== head ? attempt("which files the commits changed", ask(`${repository}/compare/${base}...${head}`, signal, { patch: true }).then((reply) => typeof reply?.value === "string" ? readPatches(reply.value) : null), null) : null,
         // A comparison leaves out what it starts from, and the first commit is where everything began.
-        root ? attempt("what the first commit held", ask(`${repository}/commits/${root.sha}`, signal).then((reply) => { root.files = filesIn(reply?.value); }), undefined) : undefined,
+        root ? attempt("what the first commit held", ask(`${repository}/commits/${root.sha}`, signal).then((reply) => filesIn(reply?.value)), null) : null,
         ...talked.map((one) => attempt("what was said about the most discussed changes", ask(`${repository}/issues/${one.number}/comments?per_page=60`, signal).then(repliesIn), [])),
       ]);
       // By now GitHub has often finished counting.
       const activity = counted ?? await attempt(SPREAD, spread(signal), []);
       talked.forEach((one, position) => { if (replies[position]!.length) one.replies = replies[position]!; });
       if (files) for (const commit of commits) { const changed = files.get(commit.sha); if (changed && commit.parents < 2) commit.files = changed; }
+      // On its own it would look as if all the work had gone where the first commit went.
+      if (root && began && (files || commits.length < 2)) root.files = began;
 
       const beginnings = last.length ? last : null;
       if (beginnings) markMerges(beginnings, parents);
@@ -160,7 +162,7 @@ function gapsOf({ latest, first, total, complete, hasFiles, activity, discussion
     else gaps.push(`Only the latest ${number(latest)}${first ? ` and the first ${number(first)}` : ""}${all} commits were read. What came ${first ? "between" : "before"} is told from releases, discussions and the changelog.`, `How much was done in the years ${first ? "between" : "before"} is GitHub's own count. It leaves out merges, and everyone but the hundred accounts with the most commits.`);
     if (activity === "late") gaps.push("GitHub was still counting how the work was spread over the years. It is usually ready a minute later.");
   }
-  if (!hasFiles) gaps.push("Which files the commits changed was not read, so the story cannot say where in the code the work went.");
+  if (!hasFiles) gaps.push(NO_FILES);
   if (discussions >= 60) gaps.push("Of the issues and pull requests, only the most discussed, the most wanted and the latest were read.");
   const list = (some: ReadonlyArray<{ what: string }>) => { const names = [...new Set(some.map(({ what }) => what))]; return names.length < 2 ? names.join("") : `${names.slice(0, -1).join(", ")} and ${names.at(-1)}`; };
   const [limited, failed] = [missed.filter(({ isLimit }) => isLimit), missed.filter(({ isLimit }) => !isLimit)];
@@ -172,7 +174,8 @@ function gapsOf({ latest, first, total, complete, hasFiles, activity, discussion
 function releasesIn(reply: GitHubReply | null): HistoryRelease[] {
   return (Array.isArray(reply?.value) ? reply.value : []).flatMap((value): HistoryRelease[] => {
     if (!isObject(value) || value.draft === true) return [];
-    const [tag, date] = [textOf(value.tag_name), isoTime(value.published_at) ?? isoTime(value.created_at)];
+    // Many a page was made long after its version. What GitHub calls its creation is the time of the tagged commit.
+    const [tag, [date]] = [textOf(value.tag_name), [value.created_at, value.published_at].flatMap((time) => isoTime(time) ?? []).sort((a, b) => Date.parse(a) - Date.parse(b))];
     if (!tag || !date) return [];
     const login = isObject(value.author) ? textOf(value.author.login) : null;
     return [{ tag: plainLine(tag, 120), title: plainLine(textOf(value.name) ?? tag), body: cleanWords((textOf(value.body) ?? "").slice(0, MAX_READ)), url: typeof value.html_url === "string" ? webAddress(value.html_url) : null, date, author: login && !isBot(login, login) ? login : null }];

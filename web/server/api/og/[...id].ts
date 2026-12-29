@@ -20,7 +20,7 @@ function firstMessageText(shared: any): string {
 		const trimmed = String(text).trim();
 		if (trimmed) return trimmed;
 	}
-	return "A Socratic tutoring session on Keating.";
+	return "A lesson with Keating, an AI tutor that asks before it explains.";
 }
 
 export default defineEventHandler(async (event) => {
@@ -40,7 +40,7 @@ export default defineEventHandler(async (event) => {
 	}
 	if (!shared) return fallback();
 
-	const title = String(shared.title ?? "Shared Keating session").slice(0, 120);
+	const title = String(shared.title ?? "A shared lesson").slice(0, 120);
 	const subtitle = firstMessageText(shared).slice(0, 160);
 
 	try {

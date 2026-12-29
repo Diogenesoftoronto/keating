@@ -11,6 +11,7 @@ import { readDirection } from "./direction.js";
 import { readChangelogs, readDecisions } from "./documents.js";
 import { boundsOf, findStretches, nameEras } from "./eras.js";
 import { readFoundations } from "./foundations.js";
+import { NO_FILES } from "./history.js";
 import { homeOf } from "./messages.js";
 import { buildMoments } from "./moments.js";
 import { notesByNumber } from "./notes.js";
@@ -70,7 +71,7 @@ function coverageOf({ history, commits, from, to }: Material): CodebaseStory["co
   const issues = history.discussions.filter(({ kind }) => kind === "issue").length;
   const gaps = history.gaps.map((gap) => plainLine(gap, 300)).filter(Boolean);
   if (!history.complete && commits.length && !gaps.some((gap) => /commit/i.test(gap))) gaps.push(`Only the latest ${counted(commits.length, "commit")} ${commits.length === 1 ? "was" : "were"} read, so the beginnings are missing.`);
-  if (commits.length && !commits.some(({ files }) => files?.length)) gaps.push("Which files each commit changed was not read, so the story cannot say where in the code the work went.");
+  if (commits.length && !commits.some(({ files }) => files?.length)) gaps.push(NO_FILES);
   return {
     commits: commits.length, complete: history.complete, issues, pulls: history.discussions.length - issues, gaps: [...new Set(gaps)].slice(0, 12),
     from: commits.length ? new Date(from).toISOString() : null, to: commits.length ? new Date(to).toISOString() : null,

@@ -13,7 +13,7 @@ export interface SetupAnswers {
 }
 
 const PROVIDERS: SetupChoice[] = [
-  { label: "Not Organic Hosted", value: "notorganic", hint: "Balanced hosted inference; sign in with keating login" },
+  { label: "Not Organic Hosted", value: "notorganic", hint: "Hosted models; sign in with keating login" },
   { label: "OpenRouter (free)", value: "openrouter", hint: "Free models, no credit card required" },
   { label: "Zyphra Cloud", value: "zyphra", hint: "ZAYA1-8B local reasoning model" },
   { label: "Inception", value: "inception", hint: "Mercury 2 text chat" },

@@ -1,44 +1,66 @@
 # Keating
 
-> A Pi-powered hyperteacher scaffold designed to ensure that humans remain the authors of their own understanding. Keating uses the most advanced AI models not to provide answers, but to force the rigorous reconstruction of ideas within the learner's own identity — Socratic method, powered by silicon.
+> An AI tutor that asks before it explains. Start with something you keep looking up, or paste a link to a repository or a paper and learn from the thing itself.
 
-## Overview
+Keating is open source under the MPL 2.0. It runs in a browser at https://chat.keating.help/, in a terminal, and as alpha apps for Windows, macOS, Linux and Android. It costs nothing with a model key of your own or with a model that runs on your device. Its hosted models need an account and credit.
 
-Open source (MIT), runs in the browser or CLI. Supports local inference via WebGPU (Gemma 4 E4B), cloud providers (Google, Anthropic, OpenAI), and custom endpoints (Ollama, llama.cpp, LiteLLM). Includes speech, automated lesson planning, concept maps, animations, quizzes, flashcards, benchmarked self-improvement, and a persistent engagement timeline.
+## What to learn with it
 
-## Get Started
+- A topic: https://chat.keating.help/ asks what you already think, then teaches from there, with quizzes, flashcards, diagrams and interactive pages.
+- A codebase: https://chat.keating.help/code reads a public repository from GitHub, Tangled or Radicle. It makes a course, a map, films and questions that the code settles, shows who made the project and why, and goes through a change with you before you merge it.
+- A paper: https://chat.keating.help/papers opens a paper from arXiv, bioRxiv, medRxiv, PubMed Central, OpenReview, the ACL Anthology, a DOI or a PDF. It asks for your guess first, keeps sources and figures beside the text, and asks questions that the paper's own words settle. An open index offers papers grouped by question.
+- A course: https://chat.keating.help/courses holds courses to take at your own pace or with other people.
+- A lesson or a codebase can also be played, in Recess and in the games of the arcade.
 
-- Website: https://keating.help
-- GitHub: https://github.com/Diogenesoftoronto/keating
-- Paper PDF: https://keating.help/keating-metaharness.pdf
-- Install: https://keating.help/#install
+You can read a codebase or a paper and answer its questions without an account. A conversation with the tutor needs an account, a model key of your own or a model on your device.
 
-## Documentation
+## Open something directly
 
+Put `https://chat.keating.help/code/` in front of a repository's address. A paper opens by its number, after `https://chat.keating.help/papers/arxiv/` or `https://chat.keating.help/papers/doi/`:
+
+- https://chat.keating.help/code/github.com/pallets/flask
+- https://chat.keating.help/papers/arxiv/2201.11903
+- https://chat.keating.help/papers/doi/10.1371/journal.pone.0088329
+
+## Get started
+
+- Website: https://keating.help/
+- Download: https://keating.help/download
+- Pricing: https://keating.help/pricing
+- Terminal: `npm install -g keating` (Node.js 22.19 or newer), or `curl -fsSL https://raw.githubusercontent.com/Diogenesoftoronto/keating/main/scripts/install/install.sh | bash`. Then `keating tui`.
+- Source: https://github.com/Diogenesoftoronto/keating
+- Research paper: https://keating.help/paper
+
+## Guides
+
+- Start your first lesson: https://docs.keating.help/start-here/
+- Learn with Keating: https://docs.keating.help/learning-with-keating/
+- Learn a codebase: https://docs.keating.help/learn-a-codebase/
+- Take the course in a codebase: https://docs.keating.help/codebase-course/
+- Find out who made it, and why: https://docs.keating.help/codebase-story/
+- Review a change before you merge it: https://docs.keating.help/review-a-change/
+- Read a paper: https://docs.keating.help/read-a-paper/
+- Check what you took from a paper: https://docs.keating.help/check-a-paper/
+- Use quizzes and practice: https://docs.keating.help/quizzes-and-practice/
+- Work with courses and sharing: https://docs.keating.help/courses-and-sharing/
+- Study together and continue privately: https://docs.keating.help/study-rooms/
+- Play games made from your lesson: https://docs.keating.help/study-games/
+- Choose and connect a model: https://docs.keating.help/choose-a-model/
+- Prepare an offline tutor: https://docs.keating.help/offline-tutor/
+- Keep control of your learning data: https://docs.keating.help/privacy-and-data/
+- Keating in the terminal: https://docs.keating.help/terminal/
+
+## For developers
+
+- Developer handbook: https://dev.keating.help/
 - Architecture: https://github.com/Diogenesoftoronto/keating/blob/main/docs/ARCHITECTURE.md
-- Visual Architecture: https://github.com/Diogenesoftoronto/keating/blob/main/docs/VISUAL-ARCHITECTURE.md
-- Testing Strategy: https://github.com/Diogenesoftoronto/keating/blob/main/docs/TESTING.md
-- Oxdraw Tutorial: https://github.com/Diogenesoftoronto/keating/blob/main/docs/OXDRAW-TUTORIAL.md
+- Visual architecture: https://github.com/Diogenesoftoronto/keating/blob/main/docs/VISUAL-ARCHITECTURE.md
+- Testing: https://github.com/Diogenesoftoronto/keating/blob/main/docs/TESTING.md
 - Changelog: https://github.com/Diogenesoftoronto/keating/blob/main/CHANGELOG.md
-
-## Core Prompts
-
-- Learn workflow: https://github.com/Diogenesoftoronto/keating/blob/main/pi/prompts/learn.md
-- Diagnose workflow: https://github.com/Diogenesoftoronto/keating/blob/main/pi/prompts/diagnose.md
-- Quiz workflow: https://github.com/Diogenesoftoronto/keating/blob/main/pi/prompts/quiz.md
-- Bridge workflow: https://github.com/Diogenesoftoronto/keating/blob/main/pi/prompts/bridge.md
-- Improve workflow: https://github.com/Diogenesoftoronto/keating/blob/main/pi/prompts/improve.md
-
-## Key Modules
-
-- Core types and domain model: `src/core/types.ts`
-- Teaching policy and benchmark simulation: `src/core/benchmark.ts`
-- Policy evolution with safety gates: `src/core/evolution.ts`
-- Prompt evolution with multi-objective selection: `src/core/prompt-evolution.ts`
-- Lesson plan generator: `src/core/lesson-plan.ts`
-- Animation bundle generator (manim-web): `src/core/animation.ts`
-- Concept map generator (Mermaid / oxdraw): `src/core/map.ts`
-- CLI shell and commands: `src/cli/main.ts`
-- Pi extension entrypoint: `src/pi/hyperteacher-extension.ts`
-- Web chat runtime: `web/src/hooks/useKeatingAgent.ts`
-- Web app entry: `web/src/App.tsx`
+- Teaching prompts: https://github.com/Diogenesoftoronto/keating/tree/main/pi/prompts
+- Reading a repository: `shared/codebase/index.ts`
+- Reading a paper: `shared/papers/index.ts`
+- Lesson plans, concept maps and animations: `src/core/lesson-plan.ts`, `src/core/map.ts`, `src/core/animation.ts`
+- Teaching policy and its changes: `src/core/benchmark.ts`, `src/core/evolution.ts`, `src/core/prompt-evolution.ts`
+- Command line: `src/cli/main.ts`
+- Web app: `web/src/App.tsx`

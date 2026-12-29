@@ -45,24 +45,25 @@ keating codebase index <repository>                    # what is in it, and wher
 keating codebase tour <repository>                     # a tour of how it is built, stop by stop
 keating codebase quiz <repository>                     # questions that lines of its code settle
 keating codebase course <repository>                   # a whole course: lessons, exercises, checkpoints
+keating codebase story <repository>                    # who makes it, why it is so, and where it is going
 keating codebase search <repository> <words>           # find a file, a function or a text
 keating codebase diff <repository> [<old> [<new>]]     # what a change did, and questions about it
 keating codebase why <file>[:<name>|:<line>[-<line>]]  # why code of this project is there: [--all] [--json]
 ```
 
-A repository is a folder, or an address on GitHub, Tangled or Radicle: `.`, `sindresorhus/ky`, `https://tangled.org/bomb.sh/args`, `rad:z6cFWeWpnZNHh9rUW8phgA3b5yGt`. No model is needed. The [tutorial](TUTORIAL.md#learn-from-a-repository) shows how to learn with these commands. How a forge is read is in [forges](codebase-forges.md), and how `why` finds its reasons is in [why the code is this way](codebase-history.md).
+A repository is a folder, or an address on GitHub, Tangled or Radicle: `.`, `sindresorhus/ky`, `https://tangled.org/bomb.sh/args`, `rad:z6cFWeWpnZNHh9rUW8phgA3b5yGt`. No model is needed. The [tutorial](TUTORIAL.md#learn-from-a-repository) shows how to learn with these commands. [Learn a codebase](codebase-learning.md) is the full guide, the web page included. How a forge is read is in [forges](codebase-forges.md), how `why` finds its reasons is in [why the code is this way](codebase-history.md), and what `story` tells is in [the story of a codebase](codebase-story.md).
 
 | Option | For | What it does |
 | --- | --- | --- |
-| `--ref=NAME` | index, tour, quiz, course, search | Reads this branch, tag or commit instead of the newest. |
-| `--out=DIR` | index, tour, quiz, course, diff | Writes there instead of in `.keating/outputs/codebases/<repository>/`. |
+| `--ref=NAME` | index, tour, quiz, course, story, search | Reads this branch, tag or commit instead of the newest. |
+| `--out=DIR` | index, tour, quiz, course, story, diff | Writes there instead of in `.keating/outputs/codebases/<repository>/`. |
 | `--json` | all | Prints the data instead of writing files. |
 | `--count=N` | quiz, diff | How many questions. `quiz` asks 20 unless told otherwise, and 200 at most. |
-| `--seed=TEXT` | quiz, course, diff | Another word gives other questions. |
+| `--seed=TEXT` | quiz, course, story, diff | Another word gives other questions. |
 | `--kind=KIND` | quiz | Only `locate`, `structure`, `trace`, `read` or `bug-hunt`. |
 | `--limit=N` | search | How many places. 10 unless told otherwise, and 100 at most. |
 
-They write `index.json`, `tour.md`, `quiz.md` and `quiz.json`, `course.md` and `course.json`, and `changes.md`. What was read is kept in `.keating/cache/codebases/`, code included, for the last eight repositories. A forge is not asked again for an hour, except by `index`. If `GITHUB_TOKEN` is set, it is sent to GitHub.
+They write `index.json`, `tour.md`, `quiz.md` and `quiz.json`, `course.md` and `course.json`, `story.md` and `story.json`, and `changes.md`. What was read is kept in `.keating/cache/codebases/`, code included, for the last eight repositories. A forge is not asked again for an hour, except by `index`. If `GITHUB_TOKEN` is set, it is sent to GitHub.
 
 ### Look back
 
@@ -77,11 +78,33 @@ keating learning-check show <id>
 keating learning-check list
 keating trace [text]          # files that Keating has made, or those whose path contains the text
 keating policy                # the teaching policy in use
-keating export --finetune     # training data: [--source=all|artifacts|sessions] [--format=chatml|alpaca|both] [--out=DIR] [--no-redact]
+keating export --finetune     # training data, see below
 keating import --finetune <path>
 ```
 
 Whoever answers a learning check says for themselves whether they had help. A check compares answers over time. It does not show what caused a change.
+
+### Export training data
+
+`keating export --finetune` turns your conversations and what Keating made into data for fine-tuning a model:
+
+```bash
+keating export --finetune
+keating export --finetune --source=artifacts --format=chatml
+keating export --finetune --source=sessions --format=alpaca --out=./session-run
+```
+
+| Option | What it does |
+| --- | --- |
+| `--source=all\|artifacts\|sessions` | What to take. Both unless told otherwise. |
+| `--format=chatml\|alpaca\|both` | Which form to write. Both unless told otherwise. |
+| `--out=DIR` | Where to write, instead of `.keating/outputs/exports/<time>/`. |
+| `--no-redact` | Leaves in what looks like a secret. Without it, such text is taken out. |
+| `--min-assistant-chars=N` | Leaves out shorter answers. 80 unless told otherwise. |
+
+It writes `manifest.json`, `train.chatml.jsonl`, `train.alpaca.jsonl`, `corpus.md`, and `rewarded-turns.jsonl` with the turns you rated. Beside them it puts a script to train with, `unsloth_train.py`, its `requirements.txt`, and a `runpod/` folder that runs the script on a rented GPU. Read the data before you give it to anybody: it is made of your own words, and redaction finds only what looks like a key.
+
+`keating import --finetune <path>` turns such data back into conversations. In the web app the same is under Usage, "Prepare a training dataset". See [sharing training datasets](training-dataset-sharing.md).
 
 ### Improve the tutor
 
@@ -280,7 +303,7 @@ These modules of `src/core/` call the configured model:
 
 ### Files under .keating
 
-Everything Keating writes for a project is in `.keating/` in the folder you work in, which Git ignores.
+Everything Keating writes for a project is in `.keating/` in the folder you work in. This repository ignores it in Git. Any other project has to do so itself.
 
 ```text
 .keating/
@@ -290,7 +313,7 @@ Everything Keating writes for a project is in `.keating/` in the folder you work
   outputs/quizzes/, flashcards/, workbooks/, projects/, mastery/, timelines/
   outputs/verifications/
   outputs/explainers/<title>/
-  outputs/codebases/<repository>/  index.json, tour.md, quiz.*, course.*, changes.md
+  outputs/codebases/<repository>/  index.json, tour.md, quiz.*, course.*, story.*, changes.md
   outputs/benchmarks/, evolution/, prompt-evolution/, improvements/, traces/
   outputs/exports/
   sessions/*.jsonl                 conversations

@@ -1,6 +1,6 @@
 # Codebases on GitHub, Tangled and Radicle
 
-Keating opens a public repository from any of three forges: GitHub, [Tangled](https://tangled.org) and [Radicle](https://radicle.network). A learner gets the same course, map, code, questions and change reviews from each of them. There is no account to make and no token to paste, and nothing goes through Keating's own server: the browser asks the forge.
+Keating opens a public repository from any of three forges: GitHub, [Tangled](https://tangled.org) and [Radicle](https://radicle.network). A learner gets the same course, map, code, questions and change reviews from each of them. What those are is in [Learn a codebase](codebase-learning.md). There is no account to make and no token to paste, and nothing goes through Keating's own server: the browser asks the forge.
 
 The code is in [`shared/codebase`](../shared/codebase), which runs in a browser and in Node. [`forge.ts`](../shared/codebase/forge.ts) is the one place that knows how the forges differ, so that no screen or command has to ask which one it is dealing with.
 
@@ -127,9 +127,9 @@ const text = await source.readText("src/index.ts");
 
 ## The gallery
 
-`GALLERY_PICKS` in [`gallery.ts`](../shared/codebase/gallery.ts) lists the repositories chosen for it, three from each forge. Every licence there was read in the repository's own licence file.
+`GALLERY_PICKS` in [`gallery.ts`](../shared/codebase/gallery.ts) lists the repositories that open at once, three from each forge. Every licence there was read in the repository's own licence file.
 
-To build one, open `targetOf(galleryRepo(pick))`, index it, and write `index.json`, `tour.json` and `questions.json` to `web/public/codebases/<galleryFolder(pick)>/`. Refuse a repository whose `index.license.spdx` is not the pick's `license`. The folders are `owner/name`, `tangled.org/handle/name` and `radicle.network/z…`.
+`bun scripts/build-codebase-gallery.ts` makes their files in `web/public/codebases/`. The folders are `owner/name`, `tangled.org/handle/name` and `radicle.network/z…`. It refuses a repository whose licence file says something else than the list. [Learn a codebase](codebase-learning.md#the-gallery) tells what it writes, how to run it, and how to add a repository.
 
 ## Add another forge
 

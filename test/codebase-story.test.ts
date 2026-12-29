@@ -1,7 +1,7 @@
 /** The story of a repository: read from git, told in one document, true to what was read. */
 import { describe, expect, test } from "bun:test";
 import fc from "fast-check";
-import { buildStory, buildStoryQuestions, checkCitation, createGitLogParser, isStoryOf, parseGitLog, parseGitTags, stepAt, validateCodebaseStory, validateQuestionBank, type BuiltIndex, type CodebaseStory, type HistoryDiscussion, type RepositoryHistory } from "../shared/codebase/index.js";
+import { buildStory, buildStoryQuestions, buildStoryUnits, checkCitation, courseProblems, createGitLogParser, isStoryOf, parseGitLog, parseGitTags, stepAt, validateCodebaseStory, validateQuestionBank, type BuiltIndex, type CodebaseStory, type HistoryDiscussion, type RepositoryHistory } from "../shared/codebase/index.js";
 import { cleanWords } from "../shared/codebase/plain.js";
 import { withoutReferences } from "../shared/codebase/story/text.js";
 import { COMMITS, FILES, gitLog, history, index, sha, TAGS } from "./fixtures/codebase/story-repository.js";
@@ -58,7 +58,11 @@ function check(one: CodebaseStory, read: RepositoryHistory, files: ReadonlyMap<s
   const questions = buildStoryQuestions(one, built.index);
   expect(validateQuestionBank({ schemaVersion: 1, repo: one.repo, seed: "keating", questions })).toBe(true);
   const stated = new Set([...one.moments, ...one.threads].flatMap((told) => [...("problem" in told && told.problem ? [told.problem] : []), ...("turnedDown" in told ? told.turnedDown : []), ...told.reasons.filter(({ basis }) => basis !== "inferred").flatMap(({ quotes }) => quotes)]).map(({ text }) => text));
-  for (const { quotes = [] } of questions) for (const { text } of quotes) expect(stated.has(text)).toBe(true);
+  const titles = new Set(one.sources.map(({ title }) => title));
+  for (const { id, quotes = [] } of questions) for (const { text } of quotes) expect((id.startsWith("why-order") ? titles : stated).has(text)).toBe(true);
+  // Its units hold together as a course of their own, however little there is.
+  const units = buildStoryUnits(one, built.index, questions, built.files).map(({ unit }) => unit);
+  expect(courseProblems({ schemaVersion: 1, repo: one.repo, seed: "keating", title: "Postbox", promise: "Say why it exists.", units }, built.index, built.files)).toEqual([]);
   // Eras cover the record from end to end, each beginning where the one before it stopped.
   expect(one.eras.length).toBeLessThanOrEqual(7);
   one.eras.forEach((era, at) => {
@@ -276,6 +280,18 @@ describe("a repository of which only a part was read", () => {
     expect(whole.eras[0]!.summary).toMatch(/^At least /);
   });
 
+  test("calls no version the first, or a new one, on the strength of a late page", () => {
+    // Without its changelog, which knows better.
+    const files = new Map([...built.files].filter(([path]) => path !== "CHANGELOG.md"));
+    const tell = (...versions: Array<[tag: string, date: string]>) => buildStory(built.index, files, { ...history(), releases: versions.map(([tag, date]) => ({ tag, title: tag, body: "- Jobs can wait for a day, because shops close at night.", url: null, date, author: null })) })
+      .moments.filter(({ id }) => id.startsWith("release-")).map(({ id, title }) => [id, /first release/.test(title)]);
+    expect(tell(["v1.0", "2023-04-02T10:00:00Z"], ["v2.0", "2024-03-10T10:05:00Z"])).toEqual([["release-1.0", false], ["release-2.0", false]]);
+    // The page of 1.2 was made after the one of 2.0, and nobody tagged what came before 1.2.
+    expect(tell(["v2.0", "2024-03-10T10:05:00Z"], ["v1.2", "2024-03-12T10:00:00Z"]).map(([id]) => id)).toEqual(["release-2.0"]);
+    expect(tell(["v1.2", "2023-04-02T10:00:00Z"], ["v2.0", "2024-03-10T10:05:00Z"]).map(([id]) => id)).toEqual(["release-2.0"]);
+    expect(tell(["v1.0", "2023-04-02T10:00:00Z"]).length).toBeGreaterThan(0);
+  });
+
   test("tells of the years between from releases and from pull requests known only by their page", () => {
     expect(whole.moments.map(({ id }) => id)).toEqual(expect.arrayContaining(["beginning", "release-1.0", "pull-12", "pull-21", "release-2.0"]));
     const waiting = whole.moments.find(({ id }) => id === "pull-12")!;
@@ -308,6 +324,13 @@ describe("a repository of which only a part was read", () => {
     const old = { ...read, commits: read.commits.map((commit, at) => at === 3 ? { ...commit, date: "2016-05-01T00:00:00Z" } : commit) };
     expect(buildStory(built.index, built.files, old).coverage.from).toBe("2024-02-27T10:00:00.000Z");
   });
+});
+
+test("a README says what it is for under a heading of its own, in bold, or with a link in it", async () => {
+  const purposeOf = async (readme: string) => { const other = await index({ ...FILES, "README.md": readme }); return buildStory(other.index, other.files, history()).purpose.map(({ text }) => text).filter((text) => readme.includes(text)); };
+  expect(await purposeOf("postbox (pb)\n------------\npostbox is a small queue that sends mail for web shops.\n\n[![Build](https://example.com/b.svg)](https://example.com/b)\n")).toEqual(["postbox is a small queue that sends mail for web shops."]);
+  expect(await purposeOf("# Postbox\n\n**A small, quiet queue that sends mail for [web shops](https://example.com/shops).**\n")).toEqual(["**A small, quiet queue that sends mail for [web shops](https://example.com/shops).**"]);
+  expect(await purposeOf("# Postbox\n\n[Postbox](https://example.com) is a framework for sending mail while nobody has to wait.\n\n- [`postbox.api`](https://example.com/api), designed to provide easy access to the queue.\n")).toEqual(["[Postbox](https://example.com) is a framework for sending mail while nobody has to wait."]);
 });
 
 test("a link by reference is quoted as its words", () => {

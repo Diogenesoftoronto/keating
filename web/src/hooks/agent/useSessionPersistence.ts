@@ -16,6 +16,7 @@ import { diagnosticConversationId, openUIDiagnosticStore } from "../../keating/o
 import { keatingLifecycle } from "../../keating/lifecycle";
 import { detectTopicCategoryShift } from "../../keating/topic-shift-hook";
 import { getProviderApiKey } from "../../lib/provider-models";
+import { useKeatingAgentStore } from "../../stores/keating-agent-store";
 import type { SessionData } from "../../types/session";
 import { keatingStorage, sessions, updateSessionTitle } from "../keating-storage";
 import { SessionSaveQueue, SessionSnapshotTracker } from "../session-switch";
@@ -99,7 +100,14 @@ export function useSessionPersistence(refs: AgentHostRefs): SessionPersistence {
           ancestry,
         });
 
-        await sessions.save(record.data, record.metadata);
+        const isOnScreen = () => sessionId === refs.sessionIdRef.current;
+        try {
+          await sessions.save(record.data, record.metadata);
+        } catch (error) {
+          if (isOnScreen()) useKeatingAgentStore.getState().setChatSaveFailed(true);
+          throw error;
+        }
+        if (isOnScreen()) useKeatingAgentStore.getState().setChatSaveFailed(false);
         try {
           const refs = savedNativePageRefs(capturedMessages);
           if (refs.length) void openUIDiagnosticStore.settled().then(() => {

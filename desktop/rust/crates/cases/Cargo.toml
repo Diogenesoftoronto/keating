@@ -1,0 +1,15 @@
+[package]
+name = "keating-cases"
+description = "Holds the Rust app to the cases it shares with the TypeScript in desktop/contract. Only for tests."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+serde.workspace = true
+serde_json.workspace = true

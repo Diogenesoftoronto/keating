@@ -89,18 +89,21 @@ export function findReleases(material: Material, changelogs: readonly ChangelogE
 
   const has = { major: sorted.some(({ numbers }) => numbers[0]! >= 1) };
   const seen = new Set<string>();
+  let highest = 0;
   return sorted.map(({ label, numbers, release, entry, time }, at): ReleaseRecord => {
-    const major = String(numbers[0]);
-    const minor = `${numbers[0]}.${numbers[1] ?? 0}`;
-    // Where only a part was read, the number has to say that nothing came before it.
-    const isFirst = at === 0 && (history.complete || (activity.length > 0 && isFirstNumber(numbers)));
-    const weight = numbers[0]! >= 1 && !seen.has(major) ? "major" as const : !seen.has(minor) ? "minor" as const : "patch" as const;
-    seen.add(major).add(minor);
+    const [major = 0, ...rest] = numbers;
+    const minor = `${major}.${rest[0] ?? 0}`;
+    // Nobody has to give every version a page or a tag, so the number has to say that nothing came before it.
+    const isFirst = at === 0 && isFirstNumber(numbers) && (history.complete || activity.length > 0);
+    // The first version on record can be any, and one of an older line that comes after a newer one begins nothing.
+    const weight = major > highest && (at > 0 || rest.every((part) => part === 0)) ? "major" as const : !seen.has(minor) ? "minor" as const : "patch" as const;
+    highest = Math.max(highest, major);
+    seen.add(minor);
     const items = entry?.items.length ? entry.items : release ? itemsOf(release.body) : [];
     return {
       label, numbers, time, isFirst, weight, items, change: made.get(label) ?? null, intro: entry ? entry.intro : release ? { text: readable(release.body), line: 1, endLine: 1 } : null,
       // The first version read of a longer history is only the first one that was read.
-      isMajor: isFirst || (weight === "major" && (at > 0 || history.complete)) || (weight === "minor" && numbers[0] === 0 && !(has.major && sorted.length > 40)),
+      isMajor: isFirst || (weight === "major" && (at > 0 || history.complete)) || (weight === "minor" && major === 0 && !(has.major && sorted.length > 40)),
       sources: (held) => [...(release && (release.url || release.body || !entry) ? [held.release(release)] : []), ...(entry ? [entrySource(held, entry)] : [])],
       cite: (held, item, above) => entry && (entry.intro === item || entry.items.some((one) => one === item)) ? held.lines("document", entry.path, above ?? item.line, item.endLine, `Version ${entry.version ?? label}`, new Date(time).toISOString()) : held.release(release!),
     };

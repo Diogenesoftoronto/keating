@@ -376,6 +376,8 @@ export function RecessFlight({ pack, lesson, assets, condition, loadout, setting
       sound.unlock();
       game = Recess.create({
         ...assets,
+        // On a slow device his clothes can be ready after take-off. He changes in the air and keeps his size.
+        get sheet() { return assets.sheet; }, get margin() { return assets.margin; }, get equipment() { return assets.equipment; },
         arena: playfield, thread: thread.current, dock: dock.current, bot: bot.current,
         view: view.current, shader: shader.current, gateLayer: lanes.current, targetLayer: targets.current, theme: dark ? "term" : "paper",
         sound, pack: enginePack, calm: settings.calm, control: settings.control, loadout, bombKind: settings.bombKind,
