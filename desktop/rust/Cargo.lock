@@ -4176,8 +4176,13 @@ name = "keating-contracts"
 version = "0.0.0"
 dependencies = [
  "keating-cases",
+ "num-bigint",
+ "num-integer",
+ "regex",
  "serde",
  "serde_json",
+ "unicode-normalization",
+ "url",
 ]
 
 [[package]]
@@ -4218,6 +4223,33 @@ name = "keating-kit"
 version = "0.0.0"
 dependencies = [
  "gpui-kit",
+ "smallvec",
+]
+
+[[package]]
+name = "keating-store"
+version = "0.0.0"
+dependencies = [
+ "keating-contracts",
+ "keating-core",
+ "serde",
+ "serde_json",
+ "tempfile",
+ "tokio",
+]
+
+[[package]]
+name = "keating-tutor"
+version = "0.0.0"
+dependencies = [
+ "keating-cases",
+ "keating-contracts",
+ "keating-core",
+ "reqwest 0.13.6",
+ "serde",
+ "serde_json",
+ "tokio",
+ "tokio-util",
 ]
 
 [[package]]
