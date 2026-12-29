@@ -5,12 +5,9 @@ import {
 	benchmarkToMarkdown,
 	hasEnoughRealData,
 	MIN_REAL_OUTCOMES,
-	mapElitesEvolve,
-	mapElitesToMarkdown,
-	mapElitesToEvolutionRun,
 	DEFAULT_POLICY,
 	DEFAULT_WEIGHTS,
-	clampPolicy,
+	parsePolicy,
 	diagnoseBenchmark,
 	promptEvolutionToMarkdown,
 	generateImprovementProposal,
@@ -39,14 +36,7 @@ const POLICY_FIELDS: Array<keyof Omit<TeacherPolicy, "name">> = [
 ];
 
 export function parsePolicyFromStorage(policy: Policy | null): TeacherPolicy {
-	if (!policy) return DEFAULT_POLICY;
-
-	const parsed = parsePolicyContent(policy.content);
-	return clampPolicy({
-		...DEFAULT_POLICY,
-		...parsed,
-		name: policy.id,
-	});
+	return policy ? { ...parsePolicy(parsePolicyContent(policy.content)), name: policy.id } : DEFAULT_POLICY;
 }
 
 function parsePolicyContent(content: string): Partial<TeacherPolicy> {
@@ -64,22 +54,6 @@ function parsePolicyContent(content: string): Partial<TeacherPolicy> {
 		}
 		return parsed;
 	}
-}
-
-function policyToMarkdown(policy: TeacherPolicy, score: number): string {
-	return [
-		"# Evolved Teaching Policy",
-		"",
-		`Generated: ${new Date().toISOString()}`,
-		`Score: ${score.toFixed(2)}/100`,
-		"",
-		"## Parameters",
-		...POLICY_FIELDS.map((field) => `- ${field}: ${policy[field].toFixed(field === "exerciseCount" ? 0 : 3)}`),
-		"",
-		"```json",
-		JSON.stringify(policy, null, 2),
-		"```",
-	].join("\n");
 }
 
 export function createImprovementTools(
