@@ -49,15 +49,15 @@ async function mount(rows: SacredMenuRow[], options: { width?: number; height?: 
 
 describe("menuLines", () => {
   test("aligns labels, details and hints, and names each group once in the margin", () => {
-    const { lines, bar } = menuLines(ROWS, { width: 64, glyphMode: "unicode" });
+    const { lines, bar } = menuLines(ROWS, { width: 65, glyphMode: "unicode" });
     expect(lines.map((line) => line.row)).toEqual([0, 1, null, 2]);
     expect(lines.map(text)).toEqual([
-      " Study      Review    Due cards, one at a time            3 due",
-      "            Sessions  Resume, rename or fork                 ^S",
+      "  Study      Review    Due cards, one at a time            3 due",
+      "             Sessions  Resume, rename or fork                 ^S",
       "",
-      " Keating    Settings  Runtime behaviour and capabilities",
+      "  Keating    Settings  Runtime behaviour and capabilities",
     ]);
-    expect(bar).toBe(10);
+    expect(bar).toBe(11);
     expect(menuHeight(ROWS)).toBe(lines.length);
   });
 
@@ -76,7 +76,7 @@ describe("menuLines", () => {
     const { lines, cut } = menuLines(rows, { width: menuWidth(rows), glyphMode: "unicode" });
     expect(lines.map(text)).toEqual(["  4 cards due  Limits", "  How can two readings of one poem both be right?"]);
     expect(cut.size).toBe(0);
-    expect(menuLines(rows, { width: 30, glyphMode: "unicode" }).cut).toEqual(new Set([1]));
+    expect(menuLines(rows, { width: 30, glyphMode: "unicode" }).cut).toEqual(new Map([[1, rows[1]!.label]]));
   });
 
   test("at the width it asks for nothing is cut, and labels grow into room the details leave", () => {
@@ -85,6 +85,39 @@ describe("menuLines", () => {
     const { lines, cut } = menuLines(rows.slice(0, 1), { width: 40, glyphMode: "unicode" });
     expect(lines.map(text)).toEqual(["  Limits, revisited  12 messages     2h"]);
     expect(cut.size).toBe(0);
+  });
+
+  test("where everything fits it leaves out neither a group's name nor a short detail", () => {
+    const rows = [
+      { group: "Timelines", label: "due.md", detail: "1KB", hint: "now" },
+      { group: "Flashcards", label: "entropy.md", detail: "1KB", hint: "2d" },
+    ];
+    const { lines, cut } = menuLines(rows, { width: menuWidth(rows), glyphMode: "unicode" });
+    expect(lines.filter((line) => line.row !== null).map(text)).toEqual([
+      "  Timelines     due.md      1KB  now",
+      "  Flashcards    entropy.md  1KB   2d",
+    ]);
+    expect(cut.size).toBe(0);
+  });
+
+  test("keeps in full what it had to cut", () => {
+    const rows = [{ label: "The shape of an argument", detail: "Six short lessons on reasons and objections" }, { label: "Limits", detail: "One" }];
+    expect(menuLines(rows, { width: 60, glyphMode: "unicode" }).cut).toEqual(new Map([[0, rows[0]!.detail]]));
+    expect(menuLines(rows, { width: 20, glyphMode: "unicode" }).cut).toEqual(new Map([
+      [0, "The shape of an argument · Six short lessons on reasons and objections"], [1, "One"],
+    ]));
+  });
+
+  test("moves the hints over for the scroll bar when the rows do not all fit", () => {
+    const hintEnds = (height?: number) => {
+      const { lines } = menuLines(ROWS, { width: 65, height, glyphMode: "unicode" });
+      return Bun.stringWidth(text(lines[0]));
+    };
+    expect(menuHeight(ROWS)).toBe(4);
+    expect([hintEnds(), hintEnds(4), hintEnds(3)]).toEqual([64, 64, 63]);
+    // Run together, the same rows need a line less.
+    expect(menuHeight(ROWS, true)).toBe(3);
+    expect(Bun.stringWidth(text(menuLines(ROWS, { width: 65, height: 3, dense: true, glyphMode: "unicode" }).lines[0]))).toBe(64);
   });
 
   test("keeps a tree's branches whole and never leaves the width", () => {

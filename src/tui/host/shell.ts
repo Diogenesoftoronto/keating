@@ -2,8 +2,9 @@
  * Renderable tree for the OpenTUI host. `createTuiShell` builds and mounts it
  * from a theme; it owns construction only, never behaviour or state.
  *
- *   shell   the terminal, side by side: [side panel when open] desk
- *   desk    holds the page; dialogs lie over it and leave the panel alone
+ *   shell   the terminal, side by side: [side panel when open] desk; dialogs
+ *           lie over both, and stand clear of the panel
+ *   desk    holds the page
  *   page    one column every surface spans, hung from the edges in `../page.ts`:
  *           header, then one of tour, home or workspace, then composer, status;
  *           celebrations play on a layer over all but the header

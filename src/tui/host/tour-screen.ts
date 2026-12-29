@@ -4,14 +4,13 @@
  * on the last. It turns, it never bends.
  */
 import { BoxRenderable, TextRenderable, type CliRenderer } from "@opentui/core";
-import type { CellEncoding } from "../brand/cells.js";
-import { logoEncoding, planMark } from "../brand/logo.js";
+import { planMark } from "../brand/logo.js";
 import { heldFrame } from "../brand/logo-motion.js";
 import { spansFor, statusSpans, type ChromeSpan } from "../chrome.js";
 import { easeInOut, lerp } from "../motion/curve.js";
 import { FrameRenderable } from "../motion/paint.js";
 import type { MotionHandle, MotionScheduler } from "../motion/scheduler.js";
-import { TOUR_FOOT, TOUR_GUTTER, tourKeys, tourLayout, tourProgress, tourText, type TuiOnboardingPage } from "../onboarding.js";
+import { TOUR_FOOT, TOUR_GUTTER, TOUR_TOO_SMALL, tourKeys, tourLayout, tourProgress, tourText, type TuiOnboardingPage } from "../onboarding.js";
 import { PAGE_GLYPH } from "../page.js";
 import { chromeText, type TuiTheme } from "./theme.js";
 
@@ -28,7 +27,6 @@ export class TourScreen {
   readonly root: BoxRenderable;
   private readonly theme: TuiTheme;
   private readonly motion: MotionScheduler;
-  private readonly encoding: CellEncoding;
   private readonly spread: BoxRenderable;
   private readonly mark: FrameRenderable;
   private readonly column: BoxRenderable;
@@ -45,7 +43,6 @@ export class TourScreen {
   constructor(renderer: CliRenderer, { theme, motion }: TourScreenDeps) {
     this.theme = theme;
     this.motion = motion;
-    this.encoding = logoEncoding(theme.profile.design.glyphMode);
     const id = "keating-open-tui-onboarding";
     this.root = new BoxRenderable(renderer, {
       id, width: "100%", flexGrow: 1, flexDirection: "column", visible: false,
@@ -82,7 +79,7 @@ export class TourScreen {
     const page = pages[Math.min(index, pages.length - 1)]!;
     const layout = tourLayout(size, pages);
     const words = (spans: readonly ChromeSpan[]) => chromeText(theme, spansFor(glyphMode, spans));
-    const mark = planMark(layout.mark, this.encoding);
+    const mark = planMark(layout.mark, this.theme.profile.encoding);
     const width = layout.text + (layout.beside ? mark.width + TOUR_GUTTER : 0);
     this.root.visible = true;
     // Whole cells from the edges, so that the mark, the text and the bar stay in line.
@@ -95,14 +92,16 @@ export class TourScreen {
     this.column.width = layout.text;
     this.counter.content = words([{ text: `${index + 1} of ${pages.length}`, ink: "muted" }]);
     this.title.content = words([{ text: page.title, ink: "text", bold: true }]);
-    this.body.content = words(layout.readable ? tourText(page) : [{ text: "Make the window a little larger to read this page.", ink: "muted" }]);
+    this.body.content = words(layout.readable ? tourText(page) : [{ text: TOUR_TOO_SMALL, ink: "text" }]);
+    this.counter.visible = layout.readable;
+    this.title.visible = layout.readable;
     this.markRows = layout.mark;
     this.mark.visible = layout.mark > 0;
     this.turnTo(index, pages.length);
     this.progress.width = width;
     this.keys.width = width;
-    this.progress.content = chromeText(theme, tourProgress(index, pages.length, this.progress.width, glyphMode));
-    this.keys.content = chromeText(theme, statusSpans(tourKeys(index, pages.length), this.keys.width + PAGE_GLYPH, glyphMode).slice(1));
+    this.progress.content = chromeText(theme, tourProgress(index, pages.length, width, glyphMode));
+    this.keys.content = chromeText(theme, statusSpans(tourKeys(index, pages.length), width + PAGE_GLYPH, glyphMode).slice(1));
   }
 
   private turnTo(index: number, count: number): void {
@@ -120,7 +119,7 @@ export class TourScreen {
   private hold(yaw: number): void {
     this.yaw = yaw;
     if (this.markRows === 0) return;
-    const plan = planMark(this.markRows, this.encoding);
+    const plan = planMark(this.markRows, this.theme.profile.encoding);
     this.mark.frame = heldFrame({ plan, width: plan.width, height: plan.height, colorMode: this.theme.profile.design.colorMode }, yaw);
   }
 }

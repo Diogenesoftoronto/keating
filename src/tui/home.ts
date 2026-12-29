@@ -147,7 +147,7 @@ export function weekSpans(studied: ReadonlySet<string>, now: Date, indent = 0): 
   const count = days.filter((day) => studied.has(dayKey(day))).length;
   if (count === 0) return null;
   return [
-    { text: " Studied  ".padEnd(indent), ink: "muted" },
+    { text: "  Studied  ".padEnd(indent), ink: "muted" },
     ...days.map((day): ChromeSpan => (studied.has(dayKey(day))
       ? { text: `${WEEKDAYS[day.getDay()]} `, ink: "accent", bold: true }
       : { text: `${WEEKDAYS[day.getDay()]} `, ink: "rule" })),
@@ -184,7 +184,7 @@ export function homeLayout(page: Pick<TuiPage, "columns" | "rows">, facts: HomeF
   const { columns, rows: room } = page;
   const airy = room >= 26;
   const rows = homeRows(facts, airy ? 8 : room >= 15 ? 5 : room >= 10 ? 4 : Math.max(1, Math.min(4, room)));
-  const list = { width: Math.min(LIST_COLUMNS, columns), height: airy ? menuHeight(rows) : rows.length, dense: !airy };
+  const list = { width: Math.min(LIST_COLUMNS, columns), height: menuHeight(rows, !airy), dense: !airy };
   const { words } = menuLines(rows, { width: list.width, glyphMode: encoding === "ascii" ? "ascii" : "unicode" });
   const week = room >= 20 ? weekSpans(facts.studied, facts.now, words) : null;
   const spare = room - list.height - (week ? 2 : 0);

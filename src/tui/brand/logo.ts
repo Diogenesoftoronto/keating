@@ -24,10 +24,7 @@ const ENCODING_OVERRIDES: Readonly<Record<string, CellEncoding>> = {
  * `KEATING_LOGO_STYLE` (braille, quadrant, half, ascii) overrides the guess
  * for fonts this cannot detect. ASCII mode always wins.
  */
-export function logoEncoding(
-  glyphMode: TerminalGlyphMode,
-  env: Readonly<Record<string, string | undefined>> = process.env,
-): CellEncoding {
+export function logoEncoding(glyphMode: TerminalGlyphMode, env: Readonly<Record<string, string | undefined>>): CellEncoding {
   if (glyphMode === "ascii") return "ascii";
   const override = ENCODING_OVERRIDES[env.KEATING_LOGO_STYLE?.toLowerCase() ?? ""];
   if (override) return override;

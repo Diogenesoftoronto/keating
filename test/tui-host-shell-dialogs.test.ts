@@ -1,4 +1,5 @@
 import { describe, expect, test } from "bun:test";
+import { TextRenderable } from "@opentui/core";
 import { createTestRenderer } from "@opentui/core/testing";
 import { createTuiDialogs, type SelectPresentationOptions } from "../src/tui/host/dialogs.js";
 import { applyKeySuppression, applyTuiEffects, type TuiEffectHandlers } from "../src/tui/host/effects.js";
@@ -7,7 +8,7 @@ import { createTuiShell } from "../src/tui/host/shell.js";
 import { ASCII_BORDER_CHARS, createTuiTheme } from "../src/tui/host/theme.js";
 import { applyVimEdit, type VimEditableInput } from "../src/tui/host/vim-edit.js";
 import { MotionScheduler } from "../src/tui/motion/scheduler.js";
-import { createTuiPresentationProfile } from "../src/tui/terminal-profile.js";
+import { createTuiPresentationProfile, type TuiPresentationProfile } from "../src/tui/terminal-profile.js";
 import { HandClock } from "./tui-hand-clock.js";
 
 const profile = createTuiPresentationProfile({ NO_COLOR: "1", TERM: "xterm" });
@@ -76,10 +77,10 @@ describe("theme", () => {
 });
 
 describe("createTuiDialogs", () => {
-  async function mountDialogs({ focus = "composer", panel = 0, size, motion }: {
-    focus?: TuiFocusArea; panel?: number; size?: { width: number; height: number }; motion?: MotionScheduler;
+  async function mountDialogs({ focus = "composer", panel = 0, size, motion, presentation }: {
+    focus?: TuiFocusArea; panel?: number; size?: { width: number; height: number }; motion?: MotionScheduler; presentation?: TuiPresentationProfile;
   } = {}) {
-    const { setup, theme, motion: scheduler, parts } = await mountShell(size, motion);
+    const { setup, theme, motion: scheduler, parts } = await mountShell(size, motion, presentation);
     const focusLog: TuiFocusArea[] = [];
     let panelWidth = panel;
     let opens = 0;
@@ -89,7 +90,7 @@ describe("createTuiDialogs", () => {
       renderer: setup.renderer,
       theme,
       motion: scheduler,
-      desk: parts.desk,
+      shell: parts.shell,
       panelWidth: () => panelWidth,
       input: parts.input,
       status,
@@ -102,7 +103,7 @@ describe("createTuiDialogs", () => {
       setup, parts, dialogs, focusLog, status,
       counts: () => ({ opens, closes }),
       setPanelWidth: (width: number) => { panelWidth = width; },
-      open: () => parts.desk.getChildren().length - 1,
+      open: () => parts.shell.getChildren().length - 1,
       screen: async () => { await setup.renderOnce(); return setup.captureCharFrame(); },
       press: async (key: Parameters<typeof setup.mockInput.pressKey>[0]) => { setup.mockInput.pressKey(key); await setup.flush(); },
     };
@@ -140,6 +141,23 @@ describe("createTuiDialogs", () => {
     dialogs.cancel();
     await closed;
     expect(focusLog).toEqual(["sidebar", "composer"]);
+  }));
+
+  test("beside an open side panel a dialog keeps to the page, dims the panel with it, and closes when the panel is clicked", () => using({
+    panel: 24, presentation: createTuiPresentationProfile({ TERM: "xterm-256color", COLORTERM: "truecolor", KEATING_THEME: "dark" }),
+  }, async ({ setup, parts, dialogs, screen }) => {
+    parts.shell.add(new TextRenderable(setup.renderer, { content: "Sessions", fg: "#ffffff", width: 24, height: "100%", flexShrink: 0, zIndex: 1 }), 0);
+    const brightness = () => setup.renderer.currentRenderBuffer.buffers.fg[1]!;
+    expect(await screen()).toStartWith("Sessions");
+    expect(brightness()).toBe(255);
+    const pending = dialogs.presentSelect("Pick", ["alpha", "beta"]);
+    const lines = (await screen()).split("\n");
+    const edges = lines.find((line) => line.includes("Pick"))!;
+    // 76 columns are left beside the panel; the frame stands in the middle of them.
+    expect([edges.indexOf("╭") - 24, 100 - edges.indexOf("╮") - 1]).toEqual([16, 16]);
+    expect(brightness()).toBeLessThan(128);
+    await setup.mockMouse.click(3, 10);
+    expect(await pending).toBeUndefined();
   }));
 
   test("an already-aborted signal resolves at once and never shows a dialog", () => using({}, async ({ dialogs, open, counts }) => {
@@ -361,6 +379,26 @@ describe("createTuiDialogs", () => {
     }
     dialogs.cancel();
     await pending;
+  }));
+
+  test("prints what was cut from the selected row in full, from the first frame and only for that row", () => using({ size: { width: 80, height: 24 } }, async ({ dialogs, screen, press }) => {
+    const about = "Six short lessons on reasons, objections and what follows from what.";
+    void dialogs.presentSelect("Courses", ["argument", "limits"], { rows: new Map([
+      ["argument", { label: "The shape of an argument", detail: about, hint: "3 lessons" }],
+      ["limits", { label: "Limits", detail: "Near a point", hint: "1 lesson" }],
+    ]) });
+    expect(await screen()).toContain(about);
+    await press("ARROW_DOWN");
+    expect(await screen()).not.toContain(about);
+    dialogs.cancel();
+  }));
+
+  test("a short terminal gives the cut words one line, and says that there is more", () => using({ size: { width: 80, height: 24 } }, async ({ dialogs, screen }) => {
+    void dialogs.presentSelect("Commands", ["improve"], { rows: new Map([["improve", { label: "/improve", detail: "word ".repeat(40).trim() }]]) });
+    const lines = (await screen()).split("\n").filter((line) => line.includes("word"));
+    expect(lines).toHaveLength(2);
+    expect(lines[1]).toContain("…");
+    dialogs.cancel();
   }));
 
   test("takes keys from its first frame and is at rest when it has unfolded", async () => {

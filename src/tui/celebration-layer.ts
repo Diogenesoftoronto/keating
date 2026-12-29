@@ -4,8 +4,6 @@
  * can go on typing, scrolling and clicking underneath.
  */
 import type { OptimizedBuffer, RenderContext, RenderableOptions } from "@opentui/core";
-import { logoEncoding } from "./brand/logo.js";
-import type { CellEncoding } from "./brand/cells.js";
 import type { Celebration } from "./celebration.js";
 import type { TuiTheme } from "./host/theme.js";
 import { LayerRenderable } from "./motion/paint.js";
@@ -23,7 +21,6 @@ const STEP_BACK = 0.62;
 export class CelebrationLayer extends LayerRenderable {
   private readonly theme: TuiTheme;
   private readonly motion: MotionScheduler;
-  private readonly encoding: CellEncoding;
   /** `elapsed` is null while it stands still because motion is off. */
   private current: { readonly celebration: Celebration; elapsed: number | null } | null = null;
   private track: MotionHandle | null = null;
@@ -32,7 +29,6 @@ export class CelebrationLayer extends LayerRenderable {
     super(ctx, { position: "absolute", left: 0, width: "100%", zIndex: 10, visible: false, ...options });
     this.theme = theme;
     this.motion = motion;
-    this.encoding = logoEncoding(theme.profile.design.glyphMode);
   }
 
   get playing(): boolean {
@@ -76,7 +72,7 @@ export class CelebrationLayer extends LayerRenderable {
     if (!this.current) return;
     const { celebration, elapsed } = this.current;
     const { painter, profile } = this.theme;
-    const field: SparkField = { width: this.width, sky: this.height - 1, encoding: this.encoding, colorMode: profile.design.colorMode };
+    const field: SparkField = { width: this.width, sky: this.height - 1, encoding: this.theme.profile.encoding, colorMode: profile.design.colorMode };
     const shade = finaleShade(field, celebration, elapsed);
     const box = shade > 0 ? finaleBox(field) : null;
     if (box) painter.veil?.(buffer, STEP_BACK * shade, { ...box, x: this.x + box.x, y: this.y + box.y, amount: shade });

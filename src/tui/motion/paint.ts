@@ -25,8 +25,10 @@ export interface FramePainter {
   paint(buffer: OptimizedBuffer, frame: Frame, x: number, y: number, behind?: (column: number, row: number) => boolean): void;
   /**
    * Move everything drawn so far towards the surface: 0 leaves it, 1 hides it.
-   * Under `spot` it is moved as far as `spot.amount` says, and less and less so
-   * around it. Null where the terminal's colours are its own and cannot be mixed.
+   * It loses its colour on the way, so that what is drawn in front has the only
+   * one. Under `spot` it is moved as far as `spot.amount` says, and less and
+   * less so around it. Null where the terminal's colours are its own and cannot
+   * be mixed.
    */
   readonly veil: ((buffer: OptimizedBuffer, amount: number, spot?: VeilSpot) => void) | null;
 }
@@ -96,12 +98,32 @@ function isOpen(buffer: OptimizedBuffer, x: number, y: number): boolean {
   return true;
 }
 
+/** What red, green and blue each add to how bright a colour looks. */
+const LUMINANCE = [0.21, 0.72, 0.07] as const;
+
+/** The colour matrix that leaves `surface` as it is and takes strength and hue from whatever stands out against it. */
+function fading(surface: readonly number[], amount: number): Float32Array {
+  const kept = 1 - amount;
+  const matrix = new Float32Array(16);
+  surface.forEach((level, channel) => {
+    let offset = level;
+    LUMINANCE.forEach((share, source) => {
+      const weight = kept * ((source === channel ? kept : 0) + (amount * share));
+      matrix[(channel * 4) + source] = weight;
+      offset -= weight * surface[source]!;
+    });
+    matrix[(channel * 4) + 3] = offset;
+  });
+  matrix[15] = 1;
+  return matrix;
+}
+
 function createVeil(surface: string | number | undefined): FramePainter["veil"] {
   if (typeof surface !== "string") return null;
   const { r, g, b } = RGBA.fromHex(surface);
-  const towardsSurface = new Float32Array([0, 0, 0, r, 0, 0, 0, g, 0, 0, 0, b, 0, 0, 0, 1]);
+  const towardsSurface = fading([r, g, b], 1);
   return (buffer, amount, spot) => {
-    if (amount > 0) buffer.colorMatrixUniform(towardsSurface, amount);
+    if (amount > 0) buffer.colorMatrixUniform(fading([r, g, b], amount), 1);
     if (!spot || spot.amount <= amount || amount >= 1) return;
     const cells: number[] = [];
     for (let y = Math.max(0, spot.y - SPOT_EDGE.rows); y < Math.min(buffer.height, spot.y + spot.height + SPOT_EDGE.rows); y += 1) {

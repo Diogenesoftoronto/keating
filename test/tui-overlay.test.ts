@@ -77,7 +77,14 @@ describe("overlay geometry", () => {
     const box = overlayBox({ width: 120, height: 40 }, 60, always({ fixed: 0, body: 0, list: 5 }));
     expect(box).toMatchObject({ left: 28, width: 64, height: 9, air: 1, list: 5, body: 0 });
     expect(box.top).toBeLessThan((40 - box.height) / 2);
-    expect(overlayBox({ width: 80, height: 24 }, 60, always({ fixed: 0, body: 0, list: 5 }))).toMatchObject({ height: 7, air: 0 });
+  });
+
+  test("has air inside wherever its rows leave some, and gives it up before it takes the composer", () => {
+    const small = { width: 80, height: 24 };
+    const { rows } = tuiPage(small.width, small.height);
+    const air = (list: number, desk = small) => overlayBox(desk, 60, always({ fixed: 0, body: 0, list })).air;
+    expect([5, rows - 4, rows - 3, rows - 2].map((list) => air(list))).toEqual([1, 1, 0, 0]);
+    expect(air(100, { width: 120, height: 40 })).toBe(1);
   });
 
   test("leaves the composer whole or hides it altogether, never half of it", () => {

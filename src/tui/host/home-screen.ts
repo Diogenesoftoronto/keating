@@ -5,9 +5,8 @@
  * the arrow keys reach the list through `move` and `choose`.
  */
 import { BoxRenderable, SelectRenderableEvents, TextRenderable, type CliRenderer } from "@opentui/core";
-import { logoEncoding, planLogo } from "../brand/logo.js";
+import { planLogo } from "../brand/logo.js";
 import { LogoStage } from "../brand/logo-stage.js";
-import type { CellEncoding } from "../brand/cells.js";
 import { homeLayout, NO_HOME_FACTS, type HomeAction, type HomeFacts, type HomeRow } from "../home.js";
 import { FrameRenderable } from "../motion/paint.js";
 import type { MotionScheduler } from "../motion/scheduler.js";
@@ -28,7 +27,6 @@ export class HomeScreen {
   /** What it says about the learner may be out of date: it came up again, or something was done in front of it. */
   onStale: (() => void) | null = null;
   private readonly theme: TuiTheme;
-  private readonly encoding: CellEncoding;
   private readonly logo: FrameRenderable;
   private readonly menu: SacredMenuRenderable;
   private readonly week: TextRenderable;
@@ -37,7 +35,6 @@ export class HomeScreen {
 
   constructor(renderer: CliRenderer, { theme, motion }: HomeScreenDeps) {
     this.theme = theme;
-    this.encoding = logoEncoding(theme.profile.design.glyphMode);
     this.root = new BoxRenderable(renderer, {
       id: "keating-open-tui-home",
       width: "100%",
@@ -51,7 +48,7 @@ export class HomeScreen {
       painter: theme.painter,
       onMouseDown: () => { this.stage.turn(); },
     });
-    this.stage = new LogoStage(this.logo, motion, planLogo(0, 0, this.encoding), theme.profile.design.colorMode);
+    this.stage = new LogoStage(this.logo, motion, planLogo(0, 0, this.theme.profile.encoding), theme.profile.design.colorMode);
     this.menu = new SacredMenuRenderable(renderer, { id: "keating-open-tui-home-menu", theme, emphasis: "soft", height: 1, flexShrink: 0 });
     // The learner may start typing at any moment, so a click must not take the composer's focus.
     this.menu.focusable = false;
@@ -111,7 +108,7 @@ export class HomeScreen {
 
   private layout(): void {
     if (this.page.columns <= 0 || !this.root.visible) return;
-    const { top, logo, stage, rows, list, week } = homeLayout(this.page, this.facts, this.encoding);
+    const { top, logo, stage, rows, list, week } = homeLayout(this.page, this.facts, this.theme.profile.encoding);
     this.root.paddingTop = top;
     this.logo.visible = logo !== null;
     if (logo) this.stage.fit(logo, stage.width, stage.height);

@@ -1,3 +1,5 @@
+import type { CellEncoding } from "./brand/cells.js";
+import { logoEncoding } from "./brand/logo.js";
 import {
   terminalDesignProfile,
   type DesignThemeName,
@@ -24,6 +26,8 @@ export interface TuiPresentationProfile {
   /** Colour roles for this theme at this colour depth. */
   palette: TuiPalette;
   marks: TuiTerminalMarks;
+  /** What the logo and its animations are drawn with. */
+  encoding: CellEncoding;
 }
 
 function envFlag(value: string | undefined): boolean {
@@ -69,5 +73,6 @@ export function createTuiPresentationProfile(
     marks: glyphMode === "ascii"
       ? { user: ">", assistant: "K", tool: "->", artifact: "#", notice: ".", error: "X" }
       : { user: ">", assistant: "◆", tool: "→", artifact: "▣", notice: "·", error: design.states.error.glyph },
+    encoding: logoEncoding(glyphMode, env),
   };
 }

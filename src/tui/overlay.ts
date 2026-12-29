@@ -106,7 +106,7 @@ export interface OverlayBox {
   readonly list: number;
 }
 
-/** With this many rows to read in, a dialog has room for air and leaves the composer alone. */
+/** With this many rows to read in, a dialog always has room for air and leaves the composer alone. */
 const ROOMY = 20;
 
 /**
@@ -119,11 +119,11 @@ const ROOMY = 20;
  */
 export function overlayBox(desk: OverlayDesk, natural: number, needs: (inside: number) => OverlayNeeds): OverlayBox {
   const page = tuiPage(desk.width, desk.height);
-  const air = page.rows >= ROOMY ? 1 : 0;
-  const around = OVERLAY_FRAME.rows + (2 * air);
-  const total = (wanted: OverlayNeeds) => around + wanted.fixed + wanted.body + wanted.list;
+  const total = (wanted: OverlayNeeds) => OVERLAY_FRAME.rows + wanted.fixed + wanted.body + wanted.list;
   let width = overlayWidth(desk, natural);
   let wanted = needs(width - OVERLAY_FRAME.columns);
+  const air = page.rows >= ROOMY || total(wanted) + 2 <= page.rows ? 1 : 0;
+  const around = OVERLAY_FRAME.rows + (2 * air);
   let first = page.margin + page.header;
   let rows = page.rows;
   const covers = page.rows < ROOMY && total(wanted) > page.rows;

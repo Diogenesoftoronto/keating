@@ -140,7 +140,7 @@ export async function launchOpenTui(cwd: string, initialPrompt?: string, options
     renderer,
     theme,
     motion,
-    desk: parts.desk,
+    shell: parts.shell,
     panelWidth: () => (state.sidebar?.visible ? state.sidebarWidth : 0),
     input: parts.input,
     status: view.status,

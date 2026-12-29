@@ -67,12 +67,14 @@ export interface MenuLayout {
   readonly bar: number;
   /** Column the labels start at. */
   readonly words: number;
-  /** Rows whose words did not all fit. */
-  readonly cut: ReadonlySet<number>;
+  /** What was shortened or left out, in full, by row. */
+  readonly cut: ReadonlyMap<number, string>;
 }
 
 export interface MenuLayoutOptions {
   readonly width: number;
+  /** Lines on screen. Rows that need more of them leave the last column to the scroll bar. */
+  readonly height?: number;
   readonly glyphMode: TerminalGlyphMode;
   /** What was typed to filter the rows; where it occurs is picked out. */
   readonly query?: string;
@@ -83,7 +85,7 @@ export interface MenuLayoutOptions {
 /** The marker and the space after it. */
 const MARKER = 2;
 const GAP = 2;
-/** The group names need a margin; below this much room beside it they are left out. */
+/** The group names need a margin; where rows have to be cut and get less room than this beside it, they are left out. */
 const MIN_ROOM_BESIDE_GROUPS = { plain: 26, detailed: 46 } as const;
 /** Longer than this, a group's name would take the rows' room, and stands above them instead. */
 const MAX_GROUP_BESIDE = 16;
@@ -121,19 +123,22 @@ export function menuWidth(rows: readonly SacredMenuRow[]): number {
     widest(rows.map((row) => row.hint ?? "")),
   ];
   const words = Math.max(labels, details > 0 ? beside + GAP + details : 0);
-  return (groups > 0 && !groupsStandAbove(rows) ? 1 + groups + GAP : 0) + MARKER + words + (hints > 0 ? GAP + hints : 0) + 1;
+  return (groups > 0 && !groupsStandAbove(rows) ? MARKER + groups + GAP : 0) + MARKER + words + (hints > 0 ? GAP + hints : 0) + 1;
 }
 
 export function menuLines(rows: readonly SacredMenuRow[], options: MenuLayoutOptions): MenuLayout {
   const { glyphMode } = options;
-  const width = Math.max(8, Math.floor(options.width));
+  const scrolls = menuHeight(rows, options.dense) > (options.height ?? Infinity);
+  const width = Math.max(8, Math.floor(options.width)) - (scrolls ? 1 : 0);
   const query = options.query?.trim() ?? "";
   const plain = (text: string | undefined) => (glyphMode === "ascii" ? asciiText(text ?? "") : text ?? "");
 
   const wantsDetail = rows.some((row) => row.detail);
-  const margin = 1 + widest(rows.map((row) => plain(row.group))) + GAP;
+  // A group's name starts where the words of a list without groups would.
+  const margin = MARKER + widest(rows.map((row) => plain(row.group))) + GAP;
   const above = groupsStandAbove(rows);
-  const grouped = !above && rows.some((row) => row.group) && width - margin >= MIN_ROOM_BESIDE_GROUPS[wantsDetail ? "detailed" : "plain"];
+  const grouped = !above && rows.some((row) => row.group)
+    && (width >= menuWidth(rows) || width - margin >= MIN_ROOM_BESIDE_GROUPS[wantsDetail ? "detailed" : "plain"]);
   const bar = grouped ? margin : 0;
   const hints = widest(rows.map((row) => plain(row.hint)));
   // Only a label with a detail beside it has to end where the details begin.
@@ -145,29 +150,30 @@ export function menuLines(rows: readonly SacredMenuRow[], options: MenuLayoutOpt
   // Labels get what the details leave over, and half the room where both are long.
   const labelWidth = wantsDetail ? Math.min(labels, Math.max(MIN_LABEL, Math.floor(room * 0.5), room - GAP - details)) : room;
   const detailWidth = room - labelWidth - GAP;
-  const showDetail = wantsDetail && detailWidth >= MIN_DETAIL;
+  const showDetail = wantsDetail && detailWidth >= Math.min(MIN_DETAIL, details);
 
   const start = bar + MARKER;
   const lines: MenuLine[] = [];
-  const cut = new Set<number>();
+  const cut = new Map<number, string>();
   rows.forEach((row, index) => {
-    /** `text` in at most `limit` cells, noting on which row something was left out. */
+    const missed = (text: string) => { cut.set(index, [cut.get(index), text].filter(Boolean).join(" · ")); };
+    /** `text` in at most `limit` cells. */
     const fit = (text: string, limit: number) => {
-      if (sacredTextWidth(text) > limit) cut.add(index);
+      if (sacredTextWidth(text) > limit) missed(text);
       return sacredTruncateText(text, limit, glyphMode);
     };
     const opens = opensGroup(rows, index);
     if (opens && index > 0 && !options.dense) lines.push({ row: null, cells: [] });
     if (opens && above) lines.push({ row: null, cells: [{ x: MARKER, text: sacredTruncateText(plain(row.group), width - MARKER - 1, glyphMode), ink: "muted" }] });
     const cells: MenuCell[] = [];
-    if (opens && grouped) cells.push({ x: 1, text: plain(row.group), ink: "muted" });
+    if (opens && grouped) cells.push({ x: MARKER, text: plain(row.group), ink: "muted" });
     const lead = plain(row.lead);
     if (lead) cells.push({ x: start, text: lead, ink: "border" });
     const labelX = start + sacredTextWidth(lead);
     const label = fit(plain(row.label), Math.max(1, (showDetail && row.detail ? labelWidth : room) - sacredTextWidth(lead)));
     cells.push(...marked(label, query, row.ink ?? "text", labelX));
     if (showDetail && row.detail) cells.push(...marked(fit(plain(row.detail), detailWidth), query, "muted", start + labelWidth + GAP));
-    else if (row.detail) cut.add(index);
+    else if (row.detail) missed(plain(row.detail));
     const hint = plain(row.hint);
     if (hint) cells.push({ x: width - 1 - sacredTextWidth(hint), text: hint, ink: row.hintInk ?? "muted" });
     lines.push({ row: index, cells });
@@ -175,10 +181,10 @@ export function menuLines(rows: readonly SacredMenuRow[], options: MenuLayoutOpt
   return { lines, bar, words: start, cut };
 }
 
-/** Lines a menu needs to show everything at once, with the space between groups. */
-export function menuHeight(rows: readonly SacredMenuRow[]): number {
+/** Lines a menu needs to show everything at once, with the space between groups unless they run together. */
+export function menuHeight(rows: readonly SacredMenuRow[], dense = false): number {
   const groups = rows.filter((_, index) => opensGroup(rows, index)).length;
-  const spaces = groups > 0 && rows[0]!.group ? groups - 1 : groups;
+  const spaces = dense ? 0 : groups > 0 && rows[0]!.group ? groups - 1 : groups;
   return rows.length + spaces + (groupsStandAbove(rows) ? groups : 0);
 }
 
@@ -223,7 +229,7 @@ export class SacredMenuRenderable extends SelectRenderable {
   private fillRole: TuiColorRole = "fill";
   private firstLine = 0;
   private pressed: number | null = null;
-  private layoutOf: { options: SelectOption[]; width: number; query: string; dense: boolean; layout: MenuLayout } | null = null;
+  private layoutOf: { options: SelectOption[]; width: number; height: number; query: string; dense: boolean; layout: MenuLayout } | null = null;
 
   constructor(ctx: RenderContext, { theme, ground = "surface", emphasis = "focus", dense = false, ...options }: SacredMenuRenderableOptions) {
     super(ctx, { wrapSelection: true, showDescription: false, ...options });
@@ -271,12 +277,14 @@ export class SacredMenuRenderable extends SelectRenderable {
   }
 
   private layout(): MenuLayout {
-    const { options, width, queryValue: query, denseValue: dense } = this;
-    if (this.layoutOf?.options !== options || this.layoutOf.width !== width || this.layoutOf.query !== query || this.layoutOf.dense !== dense) {
+    const { options, width, height, queryValue: query, denseValue: dense } = this;
+    let last = this.layoutOf;
+    if (last?.options !== options || last.width !== width || last.height !== height || last.query !== query || last.dense !== dense) {
       const rows = (options as SacredMenuOption[]).map((option) => option.row);
-      this.layoutOf = { options, width, query, dense, layout: menuLines(rows, { width, query, dense, glyphMode: this.theme.profile.design.glyphMode }) };
+      last = { options, width, height, query, dense, layout: menuLines(rows, { width, height, query, dense, glyphMode: this.theme.profile.design.glyphMode }) };
+      this.layoutOf = last;
     }
-    return this.layoutOf.layout;
+    return last.layout;
   }
 
   protected override renderSelf(): void {

@@ -18,11 +18,20 @@ import {
   type Renderable,
 } from "@opentui/core";
 import type { MotionScheduler } from "../motion/scheduler.js";
-import { OVERLAY_FRAME, overlayBox, overlayHotkeys, overlayOptionRow, overlayTitle, type OverlayTitle } from "../overlay.js";
+import {
+  OVERLAY_FRAME,
+  overlayBox,
+  overlayHotkeys,
+  overlayOptionRow,
+  overlayTitle,
+  type OverlayBox,
+  type OverlayNeeds,
+  type OverlayTitle,
+} from "../overlay.js";
 import { PAGE_GLYPH, PAGE_WORDS } from "../page.js";
 import { filterSearchOptions } from "../search.js";
 import { SacredMenuRenderable, menuHeight, menuLines, menuOption, menuWidth, type SacredMenuRow } from "../sacred-menu.js";
-import { asciiText, sacredTextWidth, sacredWrapText } from "../sacred.js";
+import { asciiText, sacredTextWidth, sacredTruncateText, sacredWrapText } from "../sacred.js";
 import { DialogFrame } from "./dialog-frame.js";
 import type { TuiFocusArea } from "./interaction.js";
 import { createScrollBox } from "./scroll-box.js";
@@ -67,9 +76,9 @@ export interface TuiDialogDeps {
   renderer: CliRenderer;
   theme: TuiTheme;
   motion: MotionScheduler;
-  /** The box dialogs lie over and are centred in: the terminal beside the side panel. */
-  desk: Pick<BoxRenderable, "add">;
-  /** Columns the side panel takes from the terminal; 0 while it is closed. */
+  /** The box dialogs lie over: the whole terminal. */
+  shell: Pick<BoxRenderable, "add">;
+  /** Columns the side panel takes from the terminal, 0 while it is closed; dialogs are centred beside it. */
   panelWidth(): number;
   /** Composer input; receives a preserved draft when a text dialog is cancelled. */
   input: Pick<HostComposer, "value">;
@@ -113,18 +122,24 @@ interface LiveDialog {
 
 /** Up to this many options are read at a glance and need no filter. */
 const SHORT_LIST = 7;
-/** Rows kept under a list for the words that did not fit in the selected row. */
+/** Rows kept under a list for the words that did not fit in the selected row; a short terminal keeps one. */
 const MAX_REST = 3;
+const SHORT_TERMINAL = 30;
 
 export function createTuiDialogs(deps: TuiDialogDeps): TuiDialogs {
-  const { renderer, theme, motion, desk, panelWidth, input, status, getFocusArea, setFocusArea, onOpen, onClose } = deps;
+  const { renderer, theme, motion, shell, panelWidth, input, status, getFocusArea, setFocusArea, onOpen, onClose } = deps;
   const { ascii } = theme;
   const plain = (text: string) => (ascii ? asciiText(text) : text);
   const stack: LiveDialog[] = [];
   let returnFocus: TuiFocusArea = "composer";
   let sequence = 0;
 
-  const deskSize = () => ({ width: renderer.terminalWidth - panelWidth(), height: renderer.terminalHeight });
+  /** Fit a dialog into the terminal beside the side panel. */
+  const boxFor = (natural: number, needs: (inside: number) => OverlayNeeds): OverlayBox => {
+    const beside = panelWidth();
+    const box = overlayBox({ width: renderer.terminalWidth - beside, height: renderer.terminalHeight }, natural, needs);
+    return { ...box, left: beside + box.left };
+  };
   const takeKeys = (dialog: LiveDialog) => {
     onOpen(dialog.scroll !== undefined);
     dialog.stops[0].focus();
@@ -173,7 +188,7 @@ export function createTuiDialogs(deps: TuiDialogDeps): TuiDialogs {
     stack.push(dialog);
     signal?.addEventListener("abort", onAbort, { once: true });
     dialog.place();
-    desk.add(frame.root);
+    shell.add(frame.root);
     takeKeys(dialog);
     frame.unfold();
   });
@@ -269,33 +284,44 @@ export function createTuiDialogs(deps: TuiDialogDeps): TuiDialogs {
         options: rows.map((row, index) => menuOption(row, options[index])),
       });
       frame.content.add(list);
-      /** What the selected row had to leave out, in full. */
+      /** What was cut from the selected row, in full. */
       const rest = new TextRenderable(renderer, {
         id: `${id}-rest`, content: "", ...theme.type("muted"), width: "100%", marginTop: 1, marginLeft: PAGE_WORDS - PAGE_GLYPH, flexShrink: 0, visible: false,
       });
       frame.content.add(rest);
 
+      // A renderable's own size is only known once it has been laid out, so what was given out is kept here.
       let inside = 0;
+      let listRows = 0;
       /** The rows on screen, which are fewer than `rows` while something is typed in the filter. */
       let shown: readonly SacredMenuRow[] = rows;
-      const layoutOptions = (width: number) => ({ width, glyphMode: theme.profile.design.glyphMode });
-      const wholeRow = (row: SacredMenuRow, width = inside) => sacredWrapText(
-        plain([row.label, row.detail].filter(Boolean).join(" · ").replace(/\s+/g, " ")),
-        width - (PAGE_WORDS - PAGE_GLYPH) - 1,
-      ).slice(0, MAX_REST);
-      let cut: ReadonlySet<number> = new Set();
+      /** Something is typed in the filter. */
+      let searching = false;
+      /** What is cut, by row, from a list of this size. */
+      const cutFrom = (of: readonly SacredMenuRow[], width: number, height: number) => (
+        menuLines(of, { width, height, dense: searching, glyphMode: theme.profile.design.glyphMode }).cut
+      );
+      const wrapRest = (words: string, width = inside) => {
+        const room = width - (PAGE_WORDS - PAGE_GLYPH) - 1;
+        const most = renderer.terminalHeight < SHORT_TERMINAL ? 1 : MAX_REST;
+        const lines = sacredWrapText(words.replace(/\s+/g, " "), room);
+        return lines.length <= most ? lines
+          : [...lines.slice(0, most - 1), sacredTruncateText(lines.slice(most - 1).join(" "), room, theme.profile.design.glyphMode)];
+      };
+      let cut: ReadonlyMap<number, string> = new Map();
       const paintSelection = () => {
         const at = list.getSelectedIndex();
-        const row = shown[at];
-        list.fill = row?.ink && row.ink !== "muted" ? row.ink : "fill";
-        rest.content = row && cut.has(at) ? wholeRow(row).join("\n") : "";
+        const ink = shown[at]?.ink;
+        list.fill = ink && ink !== "muted" ? ink : "fill";
+        rest.content = wrapRest(cut.get(at) ?? "").join("\n");
       };
       const place = () => {
-        const at = deskSize();
         const longest = Math.max(0, ...message.split("\n").map(sacredTextWidth));
-        const restRows = (width: number) => Math.max(0, ...[...menuLines(rows, layoutOptions(width)).cut].map((index) => wholeRow(rows[index]!, width).length));
+        const restRows = (width: number) => (
+          Math.max(0, ...[...cutFrom(rows, width, renderer.terminalHeight - OVERLAY_FRAME.rows).values()].map((words) => wrapRest(words, width).length))
+        );
         const messageRows = (width: number) => (message ? sacredWrapText(message, width - 4).length : 0);
-        const box = overlayBox(at, Math.max(menuWidth(rows), sacredTextWidth(titled.lead) + 3, longest + 4), (width) => {
+        const box = boxFor(Math.max(menuWidth(rows), sacredTextWidth(titled.lead) + 3, longest + 4), (width) => {
           const below = restRows(width);
           return {
             fixed: lead.rows(width) + (search ? 2 : 0) + (body ? 1 : 0) + (below > 0 ? below + 1 : 0),
@@ -305,13 +331,15 @@ export function createTuiDialogs(deps: TuiDialogDeps): TuiDialogs {
         });
         inside = box.width - OVERLAY_FRAME.columns;
         lead.fit(inside);
-        rest.height = restRows(inside);
-        rest.visible = rest.height > 0;
+        const below = restRows(inside);
+        if (below > 0) rest.height = below;
+        rest.visible = below > 0;
         if (body) body.height = box.body;
-        list.height = box.list;
+        listRows = box.list;
+        list.height = listRows;
         const reading = box.body < messageRows(inside);
         frame.place(box, [...(reading ? ["PgUp/PgDn read"] : search ? ["↑/↓ move"] : []), "↵ choose", "esc close"].join(" · "));
-        cut = menuLines(shown, layoutOptions(inside)).cut;
+        cut = cutFrom(shown, inside, listRows);
         paintSelection();
       };
       const everything = () => rows.map((row, index): DialogChoice => ({ option: options[index]!, row }));
@@ -320,10 +348,10 @@ export function createTuiDialogs(deps: TuiDialogDeps): TuiDialogs {
         query,
       ).map(({ value }): DialogChoice => ({ option: options[Number(value)]!, row: rows[Number(value)]! }));
       const narrow = (query: string) => {
-        const searching = query.trim() !== "";
+        searching = query.trim() !== "";
         const found = !searching ? everything() : presentation.find?.(query) ?? matching(query);
         shown = found.length > 0 ? found.map(({ row }) => row) : [{ label: `Nothing matches "${query.trim()}"`, ink: "muted" }];
-        cut = menuLines(shown, layoutOptions(inside)).cut;
+        cut = cutFrom(shown, inside, listRows);
         list.query = found.length > 0 ? query : "";
         // There is nothing to choose in saying that nothing was found.
         list.emphasis = found.length > 0 ? "always" : "none";
@@ -410,7 +438,7 @@ export function createTuiDialogs(deps: TuiDialogDeps): TuiDialogs {
       return {
         stops: [line],
         place() {
-          const box = overlayBox(deskSize(), Math.max(56, sacredTextWidth(titled.lead) + 3), (width) => ({ fixed: lead.rows(width) + 1, body: 0, list: 0 }));
+          const box = boxFor(Math.max(56, sacredTextWidth(titled.lead) + 3), (width) => ({ fixed: lead.rows(width) + 1, body: 0, list: 0 }));
           lead.fit(box.width - OVERLAY_FRAME.columns);
           frame.place(box, "↵ save · esc close");
         },

@@ -80,7 +80,7 @@ export function tuiOnboardingPages(options: TuiOnboardingOptions = {}): readonly
         ["Ctrl+N", "start a new session"],
         ["Ctrl+B", "show or hide the side panel"],
         ["Ctrl+X", "stop a response"],
-        ["Tab", "move between prompt, transcript and panel"],
+        ["Tab", "move to the transcript or panel"],
         ["Esc", "go back, or close a dialog"],
       ],
     },
@@ -157,6 +157,8 @@ export function tourText(page: TuiOnboardingPage): ChromeSpan[] {
 
 /** Lines the pages are set to. */
 const TOUR_MEASURE = 58;
+/** Stands in for a page there is no room to read. */
+export const TOUR_TOO_SMALL = "Make the window a little larger to read this page.";
 export const TOUR_GUTTER = 4;
 
 export interface TourLayout {
@@ -189,7 +191,7 @@ export function tourLayout({ columns, height }: { columns: number; height: numbe
   }
   const text = Math.max(1, Math.min(TOUR_MEASURE, columns - 4));
   const words = needed(text);
-  if (text < 24 || words > room) return { mark: 0, beside: false, text, rows: Math.max(1, Math.min(room, 5)), readable: false };
+  if (text < 24 || words > room) return { mark: 0, beside: false, text, rows: Math.max(1, Math.min(room, rows(TOUR_TOO_SMALL, text))), readable: false };
   const mark = [9, 7, 5].find((rows) => words + rows + 1 <= room) ?? 0;
   return { mark, beside: false, text, rows: words + (mark > 0 ? mark + 1 : 0), readable: true };
 }

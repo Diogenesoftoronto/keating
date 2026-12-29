@@ -244,6 +244,35 @@ describe("painting", () => {
     }
   });
 
+  test("the veil leaves the ground alone and takes the hue of an accent before its strength", async () => {
+    for (const theme of ["dark", "light"]) {
+      const setup = await createTestRenderer({ width: 4, height: 1 });
+      try {
+        const { palette, ...rest } = profile({ COLORTERM: "truecolor", KEATING_THEME: theme });
+        const painter = createFramePainter({ palette, ...rest });
+        class Veil extends LayerRenderable {
+          protected override renderSelf(buffer: OptimizedBuffer): void {
+            painter.veil!(buffer, 0.6);
+          }
+        }
+        setup.renderer.root.add(new TextRenderable(setup.renderer, { content: "####", fg: palette.accent as string, bg: palette.surface as string }));
+        setup.renderer.root.add(new Veil(setup.renderer, { position: "absolute", left: 0, top: 0, width: 4, height: 1 }));
+        await setup.renderOnce();
+        const { fg, bg } = setup.renderer.currentRenderBuffer.buffers;
+        const [ground, accent] = [palette.surface, palette.accent].map((hex) => RGBA.fromHex(hex as string).toInts());
+        const from = [0, 1, 2].map((channel) => accent![channel]! - ground![channel]!);
+        const veiled = [0, 1, 2].map((channel) => fg[channel]! - ground![channel]!);
+        const spread = (values: number[]) => Math.max(...values) - Math.min(...values);
+        const size = (values: number[]) => Math.hypot(...values);
+        for (const channel of [0, 1, 2]) expect(Math.abs(bg[channel]! - ground![channel]!)).toBeLessThanOrEqual(1);
+        expect(size(veiled) / size(from)).toBeWithin(0.2, 0.45);
+        expect(spread(veiled) / spread(from)).toBeLessThan(0.2);
+      } finally {
+        setup.renderer.destroy();
+      }
+    }
+  });
+
   test("puts a frame on screen, leaves its empty cells to what is underneath, and clips to its box", async () => {
     const setup = await createTestRenderer({ width: 20, height: 4 });
     try {
