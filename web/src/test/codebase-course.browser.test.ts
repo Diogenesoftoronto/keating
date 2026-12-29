@@ -252,7 +252,7 @@ const stepsOf = <Kind extends CodeActivity["kind"]>(kind: Kind) => courseLessons
 const at = (step: { lesson: { id: string }; step: { id: string } }) => page({ lesson: step.lesson.id, step: step.step.id });
 const isHinted = (one: CodeActivity): one is QuestionActivity => one.kind === "question" && one.question.kind !== "bug-hunt" && one.question.question.hint !== undefined;
 
-test.concurrent("an answer says truly what helped with it", async () => {
+test("an answer says truly what helped with it", async () => {
 	const questions = stepsOf("question");
 	const hinted = questions.find(({ step }) => isHinted(step))!;
 	const opened = await visit(at(hinted));
@@ -276,7 +276,7 @@ test.concurrent("an answer says truly what helped with it", async () => {
 	await opened.close();
 });
 
-test.concurrent("a checkpoint offers no hint, and searching the code in between makes it practice", async () => {
+test("a checkpoint offers no hint, and searching the code in between makes it practice", async () => {
 	const unit = course.units.find((one) => one.checkpoint[0]!.activities.some(isHinted))!;
 	const [set] = unit.checkpoint;
 	const opened = await visit(page({ unit: unit.id }));
@@ -301,7 +301,7 @@ test.concurrent("a checkpoint offers no hint, and searching the code in between 
 	await opened.close();
 });
 
-test.concurrent("a step that was answered yesterday is asked again, and its answer stays away until then", async () => {
+test("a step that was answered yesterday is asked again, and its answer stays away until then", async () => {
 	const question = stepsOf("question").find(({ step }) => step.question.kind !== "bug-hunt")!;
 	const board = stepsOf("arrange")[0]!;
 	const trace = stepsOf("trace")[0]!;
@@ -346,7 +346,7 @@ test.concurrent("a step that was answered yesterday is asked again, and its answ
 	await opened.close();
 });
 
-test.concurrent("reading a lesson again starts the wait for questions from memory again", async () => {
+test("reading a lesson again starts the wait for questions from memory again", async () => {
 	const { unit, lesson, step } = stepsOf("read").find(({ unit }) => unit.kind !== "change")!;
 	let opened = await visit(page({ unit: unit.id }));
 	await begin(learnerOn(opened), opened, unit, "Begin");
@@ -366,7 +366,7 @@ test.concurrent("reading a lesson again starts the wait for questions from memor
 	await opened.close();
 });
 
-test.concurrent("an explanation that is half written is still there after a look at the code", async () => {
+test("an explanation that is half written is still there after a look at the code", async () => {
 	const opened = await visit(at(stepsOf("explain")[0]!));
 	const field = opened.page.getByRole("textbox", { name: "Your explanation" });
 	await field.fill("It opens the notes and then");
@@ -378,7 +378,7 @@ test.concurrent("an explanation that is half written is still there after a look
 	await opened.close();
 });
 
-test.concurrent("what is done in one tab outlives an answer in another", async () => {
+test("what is done in one tab outlives an answer in another", async () => {
 	const [one, two] = stepsOf("question") as [ReturnType<typeof stepsOf<"question">>[number], ReturnType<typeof stepsOf<"question">>[number]];
 	const opened = await visit(at(one));
 	await opened.page.getByRole("button", { name: "Check", exact: true }).waitFor();
@@ -394,7 +394,7 @@ test.concurrent("what is done in one tab outlives an answer in another", async (
 	await opened.close();
 });
 
-test.concurrent("practice does not take an answer that was just shown for one that is known", async () => {
+test("practice does not take an answer that was just shown for one that is known", async () => {
 	const { questions } = kept.codebase.documents.questions;
 	const progress = questions.reduce((so, question) => withAnswer(so, question, 0, MONDAY - HOUR), emptyProgress(key, kept.codebase.repo.sha, MONDAY - HOUR));
 	const opened = await visit("/code/acme/jotter?view=practice", { kept: [{ ...kept, progress }] });
