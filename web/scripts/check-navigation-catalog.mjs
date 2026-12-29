@@ -22,4 +22,4 @@ for (const locale of ['en-CA', 'fr-CA']) {
     }
   }
 }
-console.log(`${checked} real gt-react renders passed; 30 source messages × 2 locales × 2 APIs.`);
+console.log(`${checked} real gt-react renders passed; ${Object.keys(source).length} source messages × 2 locales × 2 APIs.`);
