@@ -1,4 +1,4 @@
-//! What the page asks the tutor on this computer, and what its runner reads and prints.
+//! What is asked of the tutor on this computer, and what its runner reads and prints.
 
 use base64::{
     Engine,
@@ -20,11 +20,9 @@ const MAX_MEDIA_BYTES: usize = 20 * 1024 * 1024;
 /// The largest whole number that JavaScript counts exactly.
 const MAX_INTEGER: f64 = 9_007_199_254_740_991.0;
 
-/// Like the page's own check, it lets the unused bits of the last letter pass.
-const BASE64: GeneralPurpose = GeneralPurpose::new(
-    &base64::alphabet::STANDARD,
-    GeneralPurposeConfig::new().with_decode_allow_trailing_bits(true),
-);
+/// Like the web app's check, it lets the unused bits of the last letter pass.
+const BASE64: GeneralPurpose =
+    GeneralPurpose::new(&base64::alphabet::STANDARD, GeneralPurposeConfig::new().with_decode_allow_trailing_bits(true));
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "lowercase")]
@@ -97,7 +95,7 @@ fn integer(value: &Value) -> Option<u64> {
     (number.fract() == 0.0 && (0.0..=MAX_INTEGER).contains(&number)).then_some(number as u64)
 }
 
-/// A value the page may leave out or send as null.
+/// A value that may be left out or null.
 fn given<'a>(fields: &'a Map<String, Value>, name: &str) -> Option<&'a Value> {
     fields.get(name).filter(|value| !value.is_null())
 }
@@ -232,7 +230,7 @@ pub struct Conversation {
 }
 
 impl Conversation {
-    /// Reads the envelope with the earlier turns that the page sends, or a plain question.
+    /// Reads an envelope with the earlier turns, or a plain question.
     pub fn read(prompt: &str, attachments: &[Attachment]) -> Result<Self> {
         let mut conversation = match serde_json::from_str(&whole_letters(prompt)) {
             Ok(Value::Object(envelope)) if envelope.contains_key("conversation") => Self::unpack(&envelope)?,
@@ -294,8 +292,8 @@ fn line(value: &impl Serialize) -> String {
 
 /// The answer in what the runner prints, without the parts in which a model thinks aloud.
 pub fn answer_text(printed: &str) -> Result<String> {
-    let response: Value =
-        serde_json::from_str(printed).map_err(|_| told("The offline tutor gave an answer that Keating cannot read."))?;
+    let response: Value = serde_json::from_str(printed)
+        .map_err(|_| told("The offline tutor gave an answer that Keating cannot read."))?;
     let text = match response.get("content") {
         Some(Value::String(text)) => text.clone(),
         Some(Value::Array(parts)) => parts

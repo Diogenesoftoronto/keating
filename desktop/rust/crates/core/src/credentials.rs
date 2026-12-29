@@ -9,85 +9,22 @@ use std::{
     sync::Arc,
 };
 
-use serde::Serialize;
-use serde_json::{Map, Value, value::RawValue};
+use serde_json::Value;
 use tokio::sync::Mutex;
 
 use crate::{
     failure::{Failure, Result, told},
-    json,
-    requests::{method, name, only, params},
     safe_storage::Key,
     vault::{MAX_ENTRIES, MAX_FILE_BYTES, Vault, check_id, check_value},
 };
 
 /// Where the first versions of the app kept keys as plain text, in the shared store.
 pub const PROVIDER_KEYS_STORE: &str = "provider-keys";
-/// The page's sentence for every failure of the storage itself.
+/// What a learner reads when the storage itself failed.
 pub const FAILED: &str = "Secure credential storage could not complete the request.";
-pub const REPLAYED: &str = "Credential request id has already been used.";
 
-const MAX_METHOD: usize = 64;
-const MAX_REQUESTED_ID: usize = 512;
-
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub enum CredentialCall {
-    Status,
-    Keys,
-    Clear,
-    Get(String),
-    Has(String),
-    Delete(String),
-    Set(String, String),
-}
-
-/// The part of the checks that comes before the request's id counts as used.
-pub struct Checked {
-    method: String,
-    fields: Map<String, Value>,
-}
-
-impl Checked {
-    pub fn new(id: &str, raw_method: &RawValue, raw: Option<&RawValue>) -> Result<Self> {
-        let fields = raw.map(|raw| format!(r#","params":{}"#, raw.get())).unwrap_or_default();
-        json::check_bounds(&format!(r#"{{"id":{},"method":{}{fields}}}"#, json::quoted(id), raw_method.get()))?;
-        let method = method(raw_method);
-        let method = name(Some(&method), "Credential method", MAX_METHOD)?;
-        if !["get", "set", "delete", "keys", "has", "clear", "status"].contains(&method) {
-            return Err(told("Credential method is not supported."));
-        }
-        Ok(Self { method: method.to_owned(), fields: params(raw)? })
-    }
-
-    pub fn call(self) -> Result<CredentialCall> {
-        let fields = &self.fields;
-        let id = || Ok::<_, Failure>(name(fields.get("id"), "Credential id", MAX_REQUESTED_ID)?.to_owned());
-        only(
-            fields,
-            match self.method.as_str() {
-                "get" | "has" | "delete" => &["id"],
-                "set" => &["id", "value"],
-                _ => &[],
-            },
-        )?;
-        Ok(match self.method.as_str() {
-            "get" => CredentialCall::Get(id()?),
-            "has" => CredentialCall::Has(id()?),
-            "delete" => CredentialCall::Delete(id()?),
-            "set" => match (id()?, fields.get("value")) {
-                (id, Some(Value::String(value))) => CredentialCall::Set(id, value.clone()),
-                _ => return Err(told("Credential value is invalid.")),
-            },
-            "keys" => CredentialCall::Keys,
-            "clear" => CredentialCall::Clear,
-            _ => CredentialCall::Status,
-        })
-    }
-}
-
-/// Where credentials are kept, as the page learns it from `status()`.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
-#[serde(rename_all = "lowercase")]
+/// Where credentials are kept.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Persistence {
     /// In the file, encrypted.
     Encrypted,
@@ -245,10 +182,7 @@ impl<K: Keyring, L: LegacyKeys> Credentials<K, L> {
         Ok(())
     }
 
-    async fn on_disk<T: Send + 'static>(
-        &self,
-        work: impl FnOnce(&Vault) -> Result<T> + Send + 'static,
-    ) -> Result<T> {
+    async fn on_disk<T: Send + 'static>(&self, work: impl FnOnce(&Vault) -> Result<T> + Send + 'static) -> Result<T> {
         let vault = self.vault.clone();
         tokio::task::spawn_blocking(move || work(&vault)).await.map_err(Failure::hidden)?
     }
@@ -349,10 +283,7 @@ mod tests {
         // The keyring opens while the app runs: what waited is encrypted at once.
         unlock(&keyring);
         assert_eq!(service.status().await, Ok(Persistence::Encrypted));
-        assert_eq!(
-            Credentials::new(path.clone(), &keyring, &legacy).get("openai").await,
-            Ok(Some("a key".into()))
-        );
+        assert_eq!(Credentials::new(path.clone(), &keyring, &legacy).get("openai").await, Ok(Some("a key".into())));
 
         // Locked again, the encrypted one cannot be read, but it can be removed and it is not lost.
         lock(&keyring);

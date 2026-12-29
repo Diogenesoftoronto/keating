@@ -68,6 +68,7 @@ function Workspace({ paper, opened, state, search, go }: { paper: OpenPaper; ope
 	const [resume, setResume] = useState(begun && !search.page);
 	const [panel, setPanel] = useState<boolean>();
 	const [tab, setTab] = useState<AsideTab>("chat");
+	const [chat, setChat] = useState<string>();
 	const [request, setRequest] = useState<{ what?: PaperRequest; count: number }>({ count: 0 });
 	const [attempt, setAttempt] = useState<Picked>();
 	const [looking, setLooking] = useState<string>();
@@ -105,6 +106,14 @@ function Workspace({ paper, opened, state, search, go }: { paper: OpenPaper; ope
 	const desk = useMemo((): PaperDesk => ({ paper, progress, questions, now, tutor: access === undefined ? undefined : access !== "", change, goTo, openSection, show, ask, practise, help, pace }),
 		[paper, progress, questions, now, access, change, goTo, openSection, show, ask, practise, help, pace]);
 
+	// The address names a chat only to open it. From then on the conversation itself is what counts.
+	useEffect(() => {
+		if (!search.chat) return;
+		setChat(search.chat);
+		setTab("chat");
+		setPanel(true);
+		go({ ...search, chat: undefined }, true);
+	}, [search.chat]);
 	useEffect(() => help.see(asideOpen || (view === "read" && !round)), [help, asideOpen, view, round]);
 	useEffect(() => {
 		const reveal = (event: Event) => {
@@ -187,7 +196,7 @@ function Workspace({ paper, opened, state, search, go }: { paper: OpenPaper; ope
 				</>}
 				{round && <QuestionLayer round={round} change={setRound} close={() => setRound(undefined)} />}
 			</div>
-			<Aside open={asideOpen} close={closePanel} tab={tab} onTab={setTab} access={access} grant={grant} request={request.what} count={request.count} sight={sight} attempt={attempt} settleAttempt={() => setAttempt(undefined)}
+			<Aside open={asideOpen} close={closePanel} chat={chat} onChat={setChat} tab={tab} onTab={setTab} access={access} grant={grant} request={request.what} count={request.count} sight={sight} attempt={attempt} settleAttempt={() => setAttempt(undefined)}
 				pose={(question) => { change((known) => ({ ...known, made: [...known.made, question] })); practise("Written by Keating", [question], "Back to the paper"); }} />
 		</div>
 		{contents && <Sheet open side="bottom" className="pp-contents-sheet" title={`Contents, ${plural(paper.pages.length, "page")}`} onClose={() => setContents(false)}><div className="pp-rail">{rail(true)}</div></Sheet>}

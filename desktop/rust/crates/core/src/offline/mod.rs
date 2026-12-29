@@ -31,7 +31,7 @@ use catalogue::CATALOGUE;
 use litert::LiteRt;
 use request::{LabelRequest, TutorRequest};
 
-/// The page's sentence for a failure that it must not see.
+/// What a learner reads when the real cause belongs in the log.
 pub const FAILED: &str = "The offline tutor could not complete the request.";
 const ANSWER_CANCELLED: &str = "Offline generation cancelled.";
 
@@ -121,7 +121,7 @@ impl<J: Julia> OfflineModels<J> {
         })
     }
 
-    /// Does what the page asks of `keatingOffline`.
+    /// Does what `desktop/contract` lists under `keatingOffline`.
     pub async fn call(&self, method: &str, params: &Map<String, Value>) -> Result<Value> {
         let done = |outcome: Result<()>| outcome.map(|()| Value::Null);
         let request = || params.get("request").unwrap_or(&Value::Null);
@@ -228,9 +228,7 @@ impl<J: Julia> OfflineModels<J> {
         self.bonsai.unload().await;
         self.unload_julia().await;
         let scores = self.mini.score(&request).await;
-        Ok(scores.map_or(Value::Null, |scores| {
-            json!({ "modelId": request.model, "negativeLogLikelihoods": scores })
-        }))
+        Ok(scores.map_or(Value::Null, |scores| json!({ "modelId": request.model, "negativeLogLikelihoods": scores })))
     }
 
     /// Ends every download and every program. Julia ends with the host process.

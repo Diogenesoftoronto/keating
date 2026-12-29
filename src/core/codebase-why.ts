@@ -151,7 +151,7 @@ function fetchCommand(repository: GitRepository, id: string): string | null {
 }
 
 /** Reads what was asked for behind some commits, as far as the records are on this computer. */
-async function readRequests(repository: GitRepository, commits: readonly HistoryCommit[]): Promise<{ sessions: AskedSession[]; missing: MissingRecord[] }> {
+export async function readRequests(repository: GitRepository, commits: readonly HistoryCommit[]): Promise<{ sessions: AskedSession[]; missing: MissingRecord[] }> {
   const named = new Map(commits.map((commit) => [commit, checkpointIds(commit.message)] as const).filter(([, ids]) => ids.length));
   if (!named.size) return { sessions: [], missing: [] };
   const records = await openRecords(repository);
@@ -163,7 +163,7 @@ async function readRequests(repository: GitRepository, commits: readonly History
 }
 
 /** The addresses of commits up to `tip` on the forge the repository is on, and the start of all of them where that is GitHub. */
-async function addressesIn({ home, run }: GitRepository, tip: string) {
+export async function addressesIn({ home, run }: GitRepository, tip: string) {
   const link = home && ((at?: RepoPlace) => forgeLink({ kind: home.forge, owner: home.owner, name: home.repo, id: home.id, host: home.host }, at) ?? null);
   // A commit that was not pushed has no page yet.
   const kept = new Set(link ? (await run(["rev-list", tip, "--not", "--remotes"])).split("\n") : []);
