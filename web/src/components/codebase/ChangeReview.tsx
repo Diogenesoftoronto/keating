@@ -15,10 +15,10 @@ export const STEP_KINDS: Record<ChangeStepKind, string> = {
 };
 
 /** The steps of a change in order, with the ones that have been seen. */
-export function ChangeRail({ walkthrough, current, seen, open }: { walkthrough: ChangeWalkthrough; current: number; seen: ReadonlySet<string>; open(position: number): void }) {
+export function ChangeRail({ walkthrough, current, seen, open, watch }: { walkthrough: ChangeWalkthrough; current: number; seen: ReadonlySet<string>; open(position: number): void; watch(): void }) {
 	const list = useRef<HTMLOListElement>(null);
 	useEffect(() => { list.current?.querySelector("[aria-current]")?.scrollIntoView({ block: "nearest" }); }, [current]);
-	return <nav className="cb-rail" aria-label="Steps of this change"><ol ref={list}>{walkthrough.steps.map((step, position) => <li key={step.id}>
+	return <nav className="cb-rail" aria-label="Steps of this change"><div className="cb-rail-head"><Button size="sm" glyph="play" onClick={watch}>Watch it as a film</Button></div><ol ref={list}>{walkthrough.steps.map((step, position) => <li key={step.id}>
 		<button type="button" aria-current={position === current ? "step" : undefined} data-done={seen.has(step.id) || undefined} onClick={() => open(position)}>
 			<span className="cb-stop-n">{seen.has(step.id) && position !== current ? <KeatingGlyph name="check" size={12} label="Seen" /> : position + 1}</span>
 			<span><b><CodeSpans text={step.title} /></b><small>{STEP_KINDS[step.kind]}</small></span></button></li>)}</ol></nav>;
@@ -45,8 +45,10 @@ export function ChangeCode({ step }: { step: ChangeStep }) {
 }
 
 /** What a step did and why it matters, then a question that checks it landed. */
-export function ChangeNote({ walkthrough, position, questions, open, finish }: {
+export function ChangeNote({ walkthrough, position, questions, open, finish, watching }: {
 	walkthrough: ChangeWalkthrough; position: number; questions: readonly CodebaseQuestion[]; open(position: number): void; finish?: { label: string; run(): void };
+	/** It follows a film, which keeps the focus. */
+	watching?: boolean;
 }) {
 	const desk = useDesk();
 	const step = walkthrough.steps[position]!;
@@ -56,7 +58,7 @@ export function ChangeNote({ walkthrough, position, questions, open, finish }: {
 	const heading = useRef<HTMLHeadingElement>(null);
 	const arrived = useRef(false);
 	useEffect(() => {
-		if (arrived.current) heading.current?.focus({ preventScroll: true });
+		if (arrived.current && !watching) heading.current?.focus({ preventScroll: true });
 		arrived.current = true;
 	}, [step.id]);
 	const lines = step.after ?? step.before;
@@ -69,7 +71,7 @@ export function ChangeNote({ walkthrough, position, questions, open, finish }: {
 		{question && <section className="cb-check" aria-label="Check yourself"><Eyebrow muted>Check yourself</Eyebrow>
 			<QuestionCard key={question.id} question={question} answered={credits[question.id]} onAnswered={(credit) => setCredits((known) => ({ ...known, [question.id]: credit }))} /></section>}
 		<div className="cb-actions">
-			{!last ? <Button variant="primary" glyph="right" onClick={() => open(position + 1)}>Next step</Button> : finish && <Button variant="primary" glyph="quiz" onClick={finish.run}>{finish.label}</Button>}
+			{watching ? <Button glyph="doc" onClick={() => open(position)}>Read this step</Button> : !last ? <Button variant="primary" glyph="right" onClick={() => open(position + 1)}>Next step</Button> : finish && <Button variant="primary" glyph="quiz" onClick={finish.run}>{finish.label}</Button>}
 			<Button variant="ghost" glyph="message" onClick={() => desk.ask({ text: `In this change, ${step.what.replace(/\.$/, "")}. What could it break?`, ...(step.after && lines ? { lines: { path: lines.path, startLine: lines.startLine, endLine: lines.endLine } } : {}) })}>Ask about this</Button>
 		</div>
 	</article>;

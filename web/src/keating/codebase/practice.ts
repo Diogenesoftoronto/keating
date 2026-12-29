@@ -7,6 +7,7 @@ export const QUESTION_KIND_LABELS: Record<QuestionKind, { name: string; does: st
 	trace: { name: "Trace", does: "Follow the path the code takes" },
 	read: { name: "Read", does: "Work out what a name refers to" },
 	"bug-hunt": { name: "Bug hunt", does: "Spot the line that was changed" },
+	why: { name: "Reasons", does: "Say what problem led to something, and what was decided" },
 };
 
 export interface RoundOptions {
