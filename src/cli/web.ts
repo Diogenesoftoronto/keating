@@ -8,6 +8,8 @@ export type WebAgentRuntimeMode = "browser-only" | "host" | "remote" | "cloud";
 
 export interface ServeWebOptions {
   agentRuntimeMode?: WebAgentRuntimeMode;
+  /** Address to listen on. Without one, and without NITRO_HOST, only this computer can reach the server. */
+  listen?: string;
   /**
    * Absolute path to the host directory the web server should treat as the
    * current project root. When set (or when defaulted to the CLI's cwd),
@@ -44,6 +46,15 @@ const WEB_SOURCE_PATHS = [
   "vite.config.ts",
   "nitro.config.ts",
 ];
+
+const ONLY_THIS_COMPUTER = "127.0.0.1";
+const isLoopback = (address: string) => /^(?:localhost|127(?:\.\d{1,3}){3}|::1|\[::1\])$/i.test(address);
+
+/** Where the server listens. It has no password, so it is open to others only when that was asked for. */
+export function listenAddress({ listen }: ServeWebOptions, env: Readonly<Record<string, string | undefined>> = process.env): { address: string; isOpen: boolean } {
+  const address = listen?.trim() || env.NITRO_HOST?.trim() || ONLY_THIS_COMPUTER;
+  return { address, isOpen: !isLoopback(address) };
+}
 
 async function newestMtimeMs(path: string): Promise<number> {
   try {
@@ -126,10 +137,17 @@ export async function serveWeb(port = 3000, options: ServeWebOptions = {}): Prom
     console.warn(`${color.warn}Warning: local exec is enabled. Browser tools can run commands and write files inside ${projectRoot || "the project root"}.${color.reset}`);
   }
 
+  const { address, isOpen } = listenAddress(options);
+  if (isOpen) {
+    console.warn(`${color.warn}Warning: this server has no password. Whoever can reach this computer can open the app and read the files of ${projectRoot || "the project"}.${color.reset}`);
+  }
+
   const env = {
     ...process.env,
     PORT: port.toString(),
     NITRO_PORT: port.toString(),
+    NITRO_HOST: address,
+    KEATING_WEB_ONLY_THIS_COMPUTER: isOpen ? "" : "1",
     KEATING_WEB_AGENT_MODE: mode,
     KEATING_WEB_PROJECT_ROOT: projectRoot,
     KEATING_WEB_PROJECT_NO_IGNORE: noIgnore ? "1" : "",

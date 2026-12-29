@@ -149,6 +149,13 @@ describe("local exec utilities", () => {
       await expect(
         requireLocalExec(fakeLocalExecEvent({ remoteAddress: "192.168.1.5" })),
       ).rejects.toMatchObject({ statusCode: 403 });
+      const named = (host: string) => requireLocalExec(fakeLocalExecEvent({
+        url: `http://${host}/api/local-exec/exec`,
+        headers: { "content-type": "application/json", host, origin: `http://${host}`, "sec-fetch-site": "same-origin" },
+      }));
+      for (const host of ["localhost:3000", "keating.localhost:3000", "[::1]:3000"]) await expect(named(host)).resolves.toBe(root);
+      // Names that were made to point at this computer.
+      for (const host of ["evil.example:3000", "localhost.evil.example:3000", "127.0.0.1.evil.example:3000"]) await expect(named(host)).rejects.toMatchObject({ statusCode: 403, statusMessage: "This is only available at localhost." });
     } finally {
       if (previousEnabled === undefined) delete process.env.KEATING_WEB_LOCAL_EXEC;
       else process.env.KEATING_WEB_LOCAL_EXEC = previousEnabled;
