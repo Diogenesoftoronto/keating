@@ -62,13 +62,19 @@ function Requests({ turn, request, count }: { turn: Turn; request?: AskRequest; 
 	return full ? <p role="alert" className="cb-faint">Take a quote out before adding another.</p> : null;
 }
 
-function starters(desk: CodebaseDesk, change: Conversation["change"]): StarterPrompt[] {
+function starters(desk: CodebaseDesk, change: Conversation["change"], isOverview: boolean): StarterPrompt[] {
 	const domain = "codebase";
 	if (change) return [
 		{ label: "Start here", text: "What did this change do, in plain words?", detail: "then the lines that show it", domain },
 		{ label: "Diagnose", text: "What could this change break?", detail: "from what depends on it", domain },
 		{ label: "Predict", text: "Ask me what I expect it to do first", detail: "you guess, then compare", domain },
 		{ label: "Assess", text: "Test me on this change", detail: "questions settled by the code", domain },
+	];
+	if (isOverview && desk.readStory) return [
+		{ label: "Start here", text: "Why does this project exist, and who makes it?", detail: "in the words of its makers", domain },
+		{ label: "Learn", text: "Which decisions shaped this code, and what problems were behind them?", detail: "with who said so, and when", domain },
+		{ label: "Diagnose", text: "What are they working on now, and why?", detail: "from the latest changes", domain },
+		...(desk.questions.questions.some(({ kind }) => kind === "why") ? [{ label: "Assess" as const, text: "Test me on why this code is the way it is", detail: "questions settled by the record", domain }] : []),
 	];
 	const { index } = desk.navigator;
 	const entry = index.files[index.entryPoints[0]?.file ?? -1];
@@ -88,8 +94,9 @@ function Tutor({ access, conversation }: { access: string; conversation: Convers
 	latest.current = { desk, conversation };
 	const host = useMemo((): TutorHost => ({
 		navigator: desk.navigator, tour: desk.tour, questions: desk.questions, texts: desk.texts, change, history: historyOf(desk.repo),
+		...(desk.readStory ? { story: () => latest.current.desk.readStory!() } : {}),
 		progress: () => latest.current.desk.progress,
-		sight: () => ({ view: latest.current.conversation.view, ...latest.current.conversation.sight, picked: latest.current.conversation.looking }),
+		sight: () => ({ view: latest.current.conversation.view, ...latest.current.conversation.sight, picked: latest.current.conversation.looking, inside: latest.current.desk.inside?.current }),
 		show: (location) => latest.current.desk.open(location),
 		practise(about) {
 			const { questions, progress, practise } = latest.current.desk;
@@ -97,7 +104,7 @@ function Tutor({ access, conversation }: { access: string; conversation: Convers
 			if (round.length) practise({ ...about, only: round.map((question) => question.id) });
 			return round.map((question) => question.question.prompt);
 		},
-	}), [desk.repo, desk.navigator, desk.tour, desk.questions, desk.texts, change]);
+	}), [desk.repo, desk.navigator, desk.tour, desk.questions, desk.texts, desk.readStory === undefined, change]);
 	const { repo } = desk;
 	const about = `codebase:${repositoryKey(repo)}${change ? `#${change.change.number ?? change.change.to}` : ""}`;
 	const document = useMemo((): AgentDocument => ({
@@ -105,7 +112,8 @@ function Tutor({ access, conversation }: { access: string; conversation: Convers
 		prompt: () => tutorPrompt(host, stance), source: { tools: () => tutorTools(host), keeps: TUTOR_KEEPS },
 	}), [about, stance, access, host]);
 	const agent = useKeatingAgent({ document });
-	const prompts = useMemo(() => starters(desk, change), [desk.navigator, change]);
+	const isOverview = conversation.view === "overview";
+	const prompts = useMemo(() => starters(desk, change, isOverview), [desk.navigator, change, isOverview]);
 
 	useEffect(() => {
 		const reveal = (event: Event) => {

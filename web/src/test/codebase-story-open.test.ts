@@ -7,6 +7,7 @@ import { repositoryKey } from "../keating/codebase/address";
 import type { IndexerRequest } from "../keating/codebase/indexer.worker";
 import { openStory, resetCatalogue } from "../keating/codebase/library";
 import { loadStory, loadText, resetCodebaseStore, saveCodebase, saveStory, saveTexts, snapshotId, type SavedCodebase } from "../keating/codebase/store";
+import { createStoryReading } from "../keating/codebase/story-reading";
 import { BANK, INDEX, SHA, TEXTS, TOUR } from "./fixtures/codebase";
 import { STORY } from "./fixtures/codebase-story";
 
@@ -58,6 +59,13 @@ function web({ left, gallery }: { left?: number; gallery?: { sha: string; story?
 	// The site answers an unknown address with its own page.
 	const { fetch, asked } = replay(replies, (url) => url.startsWith("/") ? { text: "<!doctype html>" } : new Error("offline"));
 	return { asked, fetch: fetch as (url: string, init?: { signal?: AbortSignal }) => Promise<Response> };
+}
+
+async function until(isSo: () => boolean) {
+	for (let round = 0; !isSo(); round += 1) {
+		if (round > 200) throw new Error("It never happened.");
+		await new Promise((resolve) => setTimeout(resolve, 5));
+	}
 }
 
 beforeEach(() => {
@@ -156,5 +164,80 @@ describe("reading a history", () => {
 	test("a story is not kept for a repository that is gone", async () => {
 		await openStory(saved(), { ...web(), ...reader(), read: "now" });
 		expect(await loadStory("acme/serve")).toBeUndefined();
+	});
+});
+
+describe("a page that waits for a history", () => {
+	/** Every state it goes through, as a page would show it. */
+	function watched(net: ReturnType<typeof web>, work: ReturnType<typeof reader>) {
+		const reading = createStoryReading(saved(), { ...net, ...work });
+		const seen: string[] = [];
+		reading.subscribe(() => seen.push(reading.current().status));
+		return { reading, seen };
+	}
+
+	test("looks first, and reads once somebody wants it", async () => {
+		const work = reader();
+		const { reading, seen } = watched(web({ left: 60 }), work);
+		expect(reading.current()).toEqual({ status: "looking" });
+		reading.look(false);
+		await until(() => seen.length === 1);
+		expect(work.asked).toEqual([]);
+		reading.look(true);
+		await until(() => reading.current().status === "ready");
+		expect(seen).toEqual(["unread", "reading", "ready"]);
+		expect(reading.current().story?.repo.sha).toBe(SHA);
+		reading.look(true);
+		expect(work.asked).toHaveLength(1);
+	});
+
+	test("whoever asks waits for the reading that is under way, and nothing is read twice", async () => {
+		const work = reader();
+		const { reading } = watched(web({ left: 60 }), work);
+		const [first, second] = await Promise.all([reading.ask(), reading.ask()]);
+		expect(first.story?.repo.sha).toBe(SHA);
+		expect(second).toBe(first);
+		expect(work.asked).toHaveLength(1);
+		expect(reading.current().status).toBe("ready");
+	});
+
+	test("whoever asks while the page starts over is told what came of the later one", async () => {
+		const work = reader();
+		const { reading } = watched(web({ left: 60 }), work);
+		const asked = reading.ask();
+		reading.read();
+		expect((await asked).story?.repo.sha).toBe(SHA);
+		expect(work.asked).toHaveLength(1);
+	});
+
+	test("is told why there is none, and can ask again later", async () => {
+		const work = reader();
+		const net = web({ left: 0 });
+		const { reading } = watched(net, work);
+		expect((await reading.ask()).why).toContain("there are none left");
+		expect(reading.current()).toMatchObject({ status: "unread", why: expect.stringContaining("none left") });
+		const limits = () => net.asked.filter((url) => url === LIMIT).length;
+		expect(limits()).toBe(1);
+		await reading.ask();
+		expect(limits()).toBe(2);
+	});
+
+	test("keeps the story it has when reading it again fails", async () => {
+		const work = reader();
+		let isBroken = false;
+		const reading = createStoryReading(saved(), { ...web({ left: 60 }), worker: () => { if (isBroken) throw new Error("no room"); return work.worker(); } });
+		await reading.ask();
+		isBroken = true;
+		reading.read();
+		await until(() => reading.current().status === "failed");
+		expect((await reading.ask()).story?.repo.sha).toBe(SHA);
+	});
+
+	test("says nothing more once the page is gone", async () => {
+		const { reading, seen } = watched(web({ left: 60 }), reader());
+		const asked = reading.ask();
+		reading.stop();
+		await asked;
+		expect(seen).toEqual([]);
 	});
 });

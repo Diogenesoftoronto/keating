@@ -10,7 +10,7 @@ import { CodeSpans } from "../../lesson/CodeSpans";
 import { CodeProse } from "../CodeProse";
 import { CourseDoor, CourseInBrief } from "../course/CourseDoor";
 import type { CourseStudy } from "../course/study";
-import { useDesk } from "../desk";
+import { useDesk, useSight } from "../desk";
 import { ago, languageName, plural } from "../labels";
 import { Panes } from "../Panes";
 import type { History } from "../use-story";
@@ -194,12 +194,19 @@ export function OverviewPanes({ codebase, study, due, history, at, settle }: Ove
 		return part && <section className="cs-section" data-part={id} aria-labelledby={`cs-${id}`}><h2 id={`cs-${id}`} tabIndex={-1}>{part.name}</h2>{note && <p className="cs-note">{note}</p>}{children}</section>;
 	};
 
-	const chapter = story?.eras.some((era) => era.id === current) ? current : undefined;
+	const chapter = story?.eras.find((era) => era.id === current);
+	const latest = [...opened].at(-1);
+	useSight(
+		`They are reading ${chapter ? `chapter ${story!.eras.indexOf(chapter) + 1} of its history, “${chapter.title}” [${chapter.id}]` : `“${parts.find((part) => part.id === current)?.name}”`}.`,
+		!story && "Its history has not been read yet.",
+		latest !== undefined && boxes.has(latest) && `The turning point they opened last is “${story!.moments.find((moment) => moment.id === latest)!.title}” [${latest}].`,
+		followed !== undefined && `They follow one part through its history: ${atlas.nodes.get(followed)!.path || atlas.nodes.get(followed)!.name}.`,
+	);
 	return <Panes view="overview" sideLabel="On this page" side={<Contents parts={parts} current={current} go={go} />} main={<div className="cs" ref={page}>
 		<Beginning codebase={codebase} study={study} due={due} />
 		{section("time", story
 			? <>
-				{streams.length > 0 && <Timeline story={story} streams={streams} boxesOf={boxesOf} followed={followed} follow={setFollowed} chapter={chapter} openChapter={go} openMoment={(id) => { openMoment(id); settle(id); }} />}
+				{streams.length > 0 && <Timeline story={story} streams={streams} boxesOf={boxesOf} followed={followed} follow={setFollowed} chapter={chapter?.id} openChapter={go} openMoment={(id) => { openMoment(id); settle(id); }} />}
 				{followed !== undefined && <Following box={followed} leave={() => setFollowed(undefined)} />}
 				{story.eras.map((era, position) => <Chapter key={era.id} era={era} number={position + 1} opened={opened} toggle={toggle} shows={(id) => followed === undefined || boxes.get(id)!.has(followed)} showAll={() => setFollowed(undefined)} />)}
 				<Coverage history={history} />
