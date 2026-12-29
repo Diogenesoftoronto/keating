@@ -330,9 +330,12 @@ export function explainFailure(error: unknown, ref: Pick<RepoRef, "forge" | "own
 			return { title: "Too big to read in a page", message: `${said} Run \`keating codebase index\` in a local checkout instead.`, retry: false };
 		case "forbidden":
 			return { title: `${forge} will not share this repository`, message: said, retry: false };
-		case "network":
-			return server ? { title: said.replace(/\.$/, ""), message: `Check your connection and try again in a while. ${SERVERS[server]} Repositories you have opened before work offline.`, retry: true }
+		case "network": {
+			// What did not answer can also be Tangled itself, and there is only one of that.
+			const others = server && said.includes(` ${server} `) ? `${SERVERS[server]} ` : "";
+			return server ? { title: said.replace(/\.$/, ""), message: `Check your connection and try again in a while. ${others}Repositories you have opened before work offline.`, retry: true }
 				: { title: `${forge} could not be reached`, message: "Check your connection and try again. Repositories you have opened before work offline.", retry: true };
+		}
 		default:
 			return { title: "This repository could not be read", message: said, retry: true };
 	}
