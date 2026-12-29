@@ -11,7 +11,7 @@ import { setTimeout as wait } from "node:timers/promises";
 import { codeExplainerSourceLines, isCodeExplainerPath, type CodeExplainerSpec } from "../../packages/learner-contracts/src/code-explainer.js";
 import { isRecord } from "../../packages/learner-contracts/src/validation.js";
 import {
-  compileExplainer, EXPLAINER_COMPOSITION, explainerCaptions, explainerPage, explainerVtt, outlineToSpec, planTiming, readExplainerInput, speakable, spokenTimes,
+  compileExplainer, EXPLAINER_COMPOSITION, explainerCaptions, explainerPage, explainerVtt, GSAP_SOURCE, outlineToSpec, planTiming, readExplainerInput, speakable, spokenTimes,
   type ExplainerTiming,
 } from "../../shared/code-explainer/index.js";
 import { languageOfPath } from "../../shared/codebase/classify.js";
@@ -69,7 +69,9 @@ export async function makeFilm(cwd: string, input: string, options: FilmOptions 
   const timing = options.voice ? await narrate(cwd, folder, spec, options) : planTiming(spec);
   const audio = options.voice ? { audio: NARRATION } : {};
   const files = {
-    "index.html": compileExplainer(spec, timing, audio),
+    // HyperFrames checks every script inside its page for clocks and dice, and GSAP has some of both.
+    "index.html": compileExplainer(spec, timing, { ...audio, gsap: "gsap.js" }),
+    "gsap.js": GSAP_SOURCE,
     "player.html": explainerPage(spec, timing, audio),
     "captions.vtt": explainerVtt(explainerCaptions(spec, timing)),
     "timing.json": json(timing),

@@ -3,10 +3,10 @@
  * frame by frame in headless Chrome. `npx` fetches it when it is first needed.
  * Chrome and ffmpeg have to be there already: nothing here installs them.
  */
-import { execFileSync, spawn } from "node:child_process";
-import { existsSync, readdirSync, renameSync, rmSync } from "node:fs";
+import { execFileSync, spawn, spawnSync } from "node:child_process";
+import { existsSync, mkdtempSync, readdirSync, renameSync, rmSync } from "node:fs";
 import { homedir } from "node:os";
-import { delimiter, join } from "node:path";
+import { basename, delimiter, join } from "node:path";
 
 export const HYPERFRAMES = "hyperframes@0.8.106";
 
@@ -52,6 +52,10 @@ const encodersOf = (ffmpeg: string): string => {
   try { return execFileSync(ffmpeg, ["-hide_banner", "-encoders"], { encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] }); } catch { return ""; }
 };
 
+/** One black frame of 16 by 16 pixels. Some systems ship an ffprobe that lists H.264 and still cannot open it. */
+const FRAME = Buffer.from("AAAAAWdCwArZHsBEAAADAAQAAAMACDxImSAAAAABaMuDyyAAAAFliIQFf///D0UAAULfgA==", "base64");
+const readsVideo = (ffprobe: string): boolean => spawnSync(ffprobe, ["-v", "error", "-f", "h264", "-i", "pipe:0"], { input: FRAME, stdio: ["pipe", "ignore", "ignore"] }).status === 0;
+
 /** What this machine renders with, or everything it lacks and how to get it. */
 export function findRenderer(env: Environment = process.env, home: string = homedir()): Renderer | { missing: string[] } {
   const missing: string[] = [];
@@ -67,6 +71,7 @@ export function findRenderer(env: Environment = process.env, home: string = home
   const ffmpeg = find(["HYPERFRAMES_FFMPEG_PATH", "FFMPEG_PATH"], () => onPath([program("ffmpeg")], env), "ffmpeg was not found. Install it, or set FFMPEG_PATH to it.");
   const ffprobe = find(["HYPERFRAMES_FFPROBE_PATH", "FFPROBE_PATH"], () => onPath([program("ffprobe")], env), "ffprobe was not found. It comes with ffmpeg. Install it, or set FFPROBE_PATH to it.");
   if (ffmpeg && !/\b(?:libx264|h264_videotoolbox)\b/.test(encodersOf(ffmpeg))) missing.push(`${ffmpeg} was built without the libx264 encoder, which HyperFrames uses for MP4. Set FFMPEG_PATH to an ffmpeg that has it.`);
+  if (ffprobe && !readsVideo(ffprobe)) missing.push(`${ffprobe} cannot open H.264 video, which HyperFrames checks its work with. Set FFPROBE_PATH to one from a complete ffmpeg.`);
   if (!onPath([NPX], env)) missing.push("npx was not found. It comes with Node.js.");
   return missing.length ? { missing } : { browser, ffmpeg, ffprobe };
 }
@@ -82,14 +87,15 @@ export interface RenderOptions {
 
 /** Renders `index.html` in a folder to a video of that name beside it. */
 export async function renderFilm(folder: string, name: string, { browser, ffmpeg, ffprobe }: Renderer, { fps, quiet }: RenderOptions): Promise<void> {
-  const draft = `${name}.part.mp4`;
+  // HyperFrames keeps its working files beside its output, so it writes to a folder of its own, which goes whatever happens.
+  const workshop = mkdtempSync(join(folder, ".render-"));
   const env = {
     ...Object.fromEntries(Object.entries(process.env).filter(([variable]) => PASSED.test(variable))),
     HYPERFRAMES_BROWSER_PATH: browser, HYPERFRAMES_FFMPEG_PATH: ffmpeg, HYPERFRAMES_FFPROBE_PATH: ffprobe,
     HYPERFRAMES_NO_TELEMETRY: "1", HYPERFRAMES_NO_UPDATE_CHECK: "1", HYPERFRAMES_NO_AUTO_INSTALL: "1", HYPERFRAMES_SKIP_SKILLS: "1", DO_NOT_TRACK: "1",
   };
   // Every argument is a bare word, because Windows starts npx through a shell.
-  const words = ["--yes", HYPERFRAMES, "render", ".", "--output", draft, "--fps", String(fps), "--strict", "--no-best-effort", ...(quiet ? ["--quiet"] : [])];
+  const words = ["--yes", HYPERFRAMES, "render", ".", "--output", `${basename(workshop)}/film.mp4`, "--fps", String(fps), "--strict", "--no-best-effort"];
   try {
     await new Promise<void>((resolve, reject) => {
       const child = spawn(NPX, words, { cwd: folder, env, shell: windows, stdio: quiet ? ["ignore", "pipe", "pipe"] : ["ignore", "inherit", "inherit"] });
@@ -98,8 +104,8 @@ export async function renderFilm(folder: string, name: string, { browser, ffmpeg
       child.on("error", reject);
       child.on("close", (code) => code === 0 ? resolve() : reject(new Error(`HyperFrames could not render the film.${said.trim() ? `\n${said.trim()}` : ""}`)));
     });
-    renameSync(join(folder, draft), join(folder, `${name}.mp4`));
+    renameSync(join(workshop, "film.mp4"), join(folder, `${name}.mp4`));
   } finally {
-    rmSync(join(folder, draft), { force: true });
+    rmSync(workshop, { recursive: true, force: true });
   }
 }

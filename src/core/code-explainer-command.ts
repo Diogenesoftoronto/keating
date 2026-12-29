@@ -46,7 +46,8 @@ export async function explainCommand(cwd: string, args: readonly string[], tools
   if (!input) throw new Error("explain needs a file. Run keating explain --help.");
   const film = await makeFilm(cwd, input, { out, voice, narrator, onProgress: say });
   const show = (path: string) => relative(cwd, path) || ".";
-  say(`${film.spec.title}: ${film.spec.scenes.length} scenes, ${length(film)}`);
+  const scenes = film.spec.scenes.length;
+  say(`${film.spec.title}: ${scenes} ${scenes === 1 ? "scene" : "scenes"}, ${length(film)}`);
   say(`Watch it in a browser: ${show(film.page)}`);
   say(`Captions: ${show(film.captions)}`);
   if (film.narration) say(`Narration: ${show(film.narration)}`);

@@ -181,7 +181,7 @@ function chapterItem({ title, narration, start, path, startLine, endLine, revisi
 
 /** The spec must have passed `validateCodeExplainerSpec`, and the timing must have been planned for it. */
 export function explainerPage(spec: CodeExplainerSpec, timing: ExplainerTiming, options: ExplainerPageOptions = {}): string {
-  const { css, stage, scripts } = explainerStage(spec, timing, options.audio);
+  const { css, duration, stage, scripts } = explainerStage(spec, timing, options.audio);
   const chapters = explainerChapters(spec, timing);
   return `<!doctype html>
 <html data-captions="on">
@@ -196,7 +196,9 @@ ${css}:root{color-scheme:${spec.theme === "terminal" ? "dark" : "light"}}${CSS}<
 </head>
 <body>
 <div id="pg-frame">
+<main id="explainer" data-duration="${duration}">
 ${stage}
+</main>
 </div>
 <p id="pg-caption"></p>
 <div id="pg-controls" role="group" aria-label="Playback" lang="en">

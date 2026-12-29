@@ -21,6 +21,8 @@ export interface CompileExplainerOptions {
   audio?: string;
   /** `reduced` keeps every fade and replaces movement with cuts. */
   motion?: "full" | "reduced";
+  /** Address of a file with `GSAP_SOURCE`, relative to the document. Without one the document carries GSAP inside it. */
+  gsap?: string;
 }
 
 /** Everything that runs in the document apart from GSAP. It plays the motion list and knows nothing else about the scenes. */
@@ -55,8 +57,8 @@ const PLAYER = `(function () {
 
 const motionEntry = ({ ids, from, to, at, duration, ease }: Motion) => [ids.map((id) => `#${id}`).join(","), from, to, at, duration, ease];
 
-/** The film itself, for a document to put its styles in the head and the rest in the body. */
-export function explainerStage(spec: CodeExplainerSpec, timing: ExplainerTiming, audio?: string): { css: string; stage: string; scripts: string } {
+/** The film itself, for a document to put its styles in the head and the rest in the body. The stage goes inside the element with the id `explainer`. */
+export function explainerStage(spec: CodeExplainerSpec, timing: ExplainerTiming, audio?: string): { css: string; duration: string; stage: string; scripts: string } {
   if (!timingMatches(spec, timing)) throw new Error("The timing was planned for a different script. Plan it again.");
   const track = new MotionTrack();
   const clip = (start: number, duration: number, layer: number) => `data-start="${seconds(start)}" data-duration="${seconds(duration)}" data-track-index="${layer}"`;
@@ -88,11 +90,10 @@ export function explainerStage(spec: CodeExplainerSpec, timing: ExplainerTiming,
   const motions = [...track.motions].sort((left, right) => left.at - right.at).map(motionEntry);
   return {
     css: explainerCss(spec.theme ?? "paper"),
-    stage: `<main id="explainer" data-composition-id="${EXPLAINER_COMPOSITION}" data-start="0" data-duration="${seconds(timing.total)}" data-width="${STAGE.width}" data-height="${STAGE.height}">
-${scenes.join("\n")}
+    duration: seconds(timing.total),
+    stage: `${scenes.join("\n")}
 <ol class="progress">${progress.join("")}</ol>
-${captions.join("\n")}${sound}
-</main>`,
+${captions.join("\n")}${sound}`,
     scripts: `<script type="application/json" id="motion">${JSON.stringify(motions).replace(/</g, "\\u003c")}</script>
 <script>
 ${PLAYER}
@@ -102,7 +103,7 @@ ${PLAYER}
 
 /** The spec must have passed `validateCodeExplainerSpec`, and the timing must have been planned for it. */
 export function compileExplainer(spec: CodeExplainerSpec, timing: ExplainerTiming, options: CompileExplainerOptions = {}): string {
-  const { css, stage, scripts } = explainerStage(spec, timing, options.audio);
+  const { css, duration, stage, scripts } = explainerStage(spec, timing, options.audio);
   return `<!doctype html>
 <html data-captions="on"${options.motion === "reduced" ? ' data-motion="reduced"' : ""}>
 <head>
@@ -111,10 +112,12 @@ export function compileExplainer(spec: CodeExplainerSpec, timing: ExplainerTimin
 <title>${escapeHtml(spec.title)}</title>
 <style>
 ${css}</style>
-<script data-gsap="inline">${GSAP_SOURCE}</script>
+${options.gsap === undefined ? `<script data-gsap="inline">${GSAP_SOURCE}</script>` : `<script src="${escapeHtml(options.gsap)}"></script>`}
 </head>
 <body>
+<main id="explainer" data-composition-id="${EXPLAINER_COMPOSITION}" data-start="0" data-duration="${duration}" data-width="${STAGE.width}" data-height="${STAGE.height}">
 ${stage}
+</main>
 ${scripts}
 </body>
 </html>

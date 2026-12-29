@@ -3,6 +3,7 @@
  * plain data. Pure TypeScript with no Node or browser dependency, so the CLI and
  * the web app build the same document. The full guide is `docs/code-explainers.md`.
  */
+export { GSAP_SOURCE } from "./assets.js";
 export { explainerCaptions, explainerVtt, type ExplainerCaption } from "./captions.js";
 export { chapterAt, explainerChapters, type ExplainerChapter } from "./chapters.js";
 export { changeOutline, tourOutline, type ChangeOutlineOptions, type OutlineWithFiles, type TourOutlineOptions } from "./codebase.js";

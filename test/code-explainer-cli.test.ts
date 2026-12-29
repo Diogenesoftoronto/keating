@@ -3,7 +3,7 @@ import { execFileSync } from "node:child_process";
 import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
-import { codeExplainerSpecIssues, type CodeExplainerSpec } from "../packages/learner-contracts/src/code-explainer.js";
+import { CODE_EXPLAINER_LAYOUTS, codeExplainerSpecIssues, type CodeExplainerSpec } from "../packages/learner-contracts/src/code-explainer.js";
 import { speakable, timingMatches, type ExplainerTiming } from "../shared/code-explainer/index.js";
 import { explainCommand, type ExplainTools } from "../src/core/code-explainer-command.js";
 import { makeFilm, type Narrator } from "../src/core/code-explainer.js";
@@ -48,7 +48,7 @@ describe("keating explain, from a list of places", () => {
     const root = project({ "src/load.ts": SOURCE, "film.json": places });
     const film = await makeFilm(root, "film.json");
     expect(film.folder).toBe(join(root, ".keating/outputs/explainers/the-door-to-the-disk"));
-    expect(readdirSync(film.folder).sort()).toEqual(["captions.vtt", "hyperframes.json", "index.html", "meta.json", "player.html", "spec.json", "timing.json"]);
+    expect(readdirSync(film.folder).sort()).toEqual(["captions.vtt", "gsap.js", "hyperframes.json", "index.html", "meta.json", "player.html", "spec.json", "timing.json"]);
     const spec: CodeExplainerSpec = read(film.folder, "spec.json");
     expect(codeExplainerSpecIssues(spec)).toEqual([]);
     expect(spec.files.map(({ path, language, startLine }) => [path, language, startLine])).toEqual([["src/load.ts", "typescript", 3], ["src/load.ts", "typescript", 8]]);
@@ -59,6 +59,9 @@ describe("keating explain, from a list of places", () => {
     const composition = readFileSync(join(film.folder, "index.html"), "utf8");
     expect(composition).toContain('data-composition-id="code-explainer"');
     expect(composition).not.toContain("<audio");
+    expect(composition).toContain('<script src="gsap.js"></script>');
+    // A folder with two compositions would be rendered with its sound twice.
+    expect(readFileSync(film.page, "utf8")).not.toContain("data-composition-id");
     // The finished spec makes the same film again, byte for byte.
     const again = await makeFilm(root, ".keating/outputs/explainers/the-door-to-the-disk/spec.json", { out: "again" });
     for (const file of ["index.html", "player.html", "captions.vtt", "timing.json", "spec.json"]) expect(readFileSync(join(again.folder, file), "utf8")).toBe(readFileSync(join(film.folder, file), "utf8"));
@@ -308,6 +311,11 @@ describe("the video", () => {
     script(join(bin, "npx"), "exit 0");
     script(join(bin, "chromium"), "exit 0");
     expect(findRenderer(here, home)).toEqual({ missing: [`${ffmpeg} was built without the libx264 encoder, which HyperFrames uses for MP4. Set FFMPEG_PATH to an ffmpeg that has it.`] });
+    // Some Linux systems have both, from a build that cannot open what the first one makes.
+    script(ffmpeg, "echo ' V....D libx264 H.264'");
+    script(ffprobe, "cat > /dev/null; exit 1");
+    expect(findRenderer(here, home)).toEqual({ missing: [`${ffprobe} cannot open H.264 video, which HyperFrames checks its work with. Set FFPROBE_PATH to one from a complete ffmpeg.`] });
+    script(ffprobe, "[ \"$(wc -c)\" -eq 52 ]");
     // A Mac's own encoder does as well.
     for (const encoder of ["h264_videotoolbox", "libx264"]) {
       script(ffmpeg, `echo ' V....D ${encoder} H.264'`);
@@ -325,17 +333,26 @@ describe("the video", () => {
     const root = project();
     const film = join(root, "a film");
     mkdirSync(film);
-    script(join(root, "bin/npx"), 'printf "%s\\n" "$@" > words; env > seen; while [ "$1" != "--output" ]; do shift; done; echo video > "$2"; [ -z "$PRODUCER_FAIL" ] || { echo "no luck" >&2; exit 3; }');
+    script(join(root, "bin/npx"), 'printf "%s\\n" "$@" > words; env > seen; while [ "$1" != "--output" ]; do shift; done; echo video > "$2"; mkdir "$(dirname "$2")/work-1"; [ -z "$PRODUCER_FAIL" ] || { echo "no luck" >&2; exit 3; }');
     Object.assign(process.env, { PATH: `${join(root, "bin")}:${process.env.PATH}`, FAL_KEY: "s3cret", OPENAI_API_KEY: "s3cret", npm_config__authToken: "s3cret" });
     const renderer = { browser: "/browsers/shell", ffmpeg: "/tools/ffmpeg", ffprobe: "/tools/ffprobe" };
     await renderFilm(film, "door", renderer, { fps: 30, quiet: true });
-    expect(readFileSync(join(film, "words"), "utf8").trim().split("\n")).toEqual(["--yes", HYPERFRAMES, "render", ".", "--output", "door.part.mp4", "--fps", "30", "--strict", "--no-best-effort", "--quiet"]);
+    expect(readFileSync(join(film, "words"), "utf8").trim().split("\n")).toEqual(["--yes", HYPERFRAMES, "render", ".", "--output", expect.stringMatching(/^\.render-\w+\/film\.mp4$/), "--fps", "30", "--strict", "--no-best-effort"]);
     const seen = readFileSync(join(film, "seen"), "utf8");
     expect(seen).not.toContain("s3cret");
     for (const line of ["HYPERFRAMES_BROWSER_PATH=/browsers/shell", "HYPERFRAMES_FFMPEG_PATH=/tools/ffmpeg", "HYPERFRAMES_NO_TELEMETRY=1", "HYPERFRAMES_NO_AUTO_INSTALL=1", "DO_NOT_TRACK=1"]) expect(seen).toContain(line);
     expect(readFileSync(join(film, "door.mp4"), "utf8")).toBe("video\n");
     process.env.PRODUCER_FAIL = "1";
     await expect(renderFilm(film, "window", renderer, { fps: 30, quiet: true })).rejects.toThrow("HyperFrames could not render the film.\nno luck");
-    expect(readdirSync(film).filter((file) => file.endsWith(".mp4"))).toEqual(["door.mp4"]);
+    expect(readdirSync(film).sort()).toEqual(["door.mp4", "seen", "words"]);
   });
+});
+
+test("the guide names every layout, and its examples are films", async () => {
+  const guide = readFileSync(join(import.meta.dir, "../docs/code-explainers.md"), "utf8");
+  for (const layout of CODE_EXPLAINER_LAYOUTS) expect(guide).toContain(`| \`${layout}\` | `);
+  const examples = [...guide.matchAll(/```json\n([\s\S]*?)```/g)].map((match) => match[1]!);
+  const root = project(Object.fromEntries(examples.map((example, index) => [`${index}.json`, example])));
+  const films = await Promise.all(examples.map((_, index) => makeFilm(root, `${index}.json`)));
+  expect(films.map((film) => film.spec.scenes.length)).toEqual([5, 1]);
 });

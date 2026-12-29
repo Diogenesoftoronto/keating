@@ -1,0 +1,191 @@
+import { describe, expect, test } from "bun:test";
+import fc from "fast-check";
+import type { CodeExplainerFile, CodeExplainerGraph, CodeExplainerNode } from "../packages/learner-contracts/src/code-explainer.js";
+import { EDGE_LABEL_SIZE, layoutFlow, NODE_PADDING, type FlowPlan, type FlowRect } from "../shared/code-explainer/flow-layout.js";
+import { diffRows, placePane, rowsInRanges, windowRows } from "../shared/code-explainer/pane.js";
+import { balanceText, revealHidden, splitCharacters, textWidth, wrapText } from "../shared/code-explainer/text.js";
+import { buildTree, flattenRows } from "../shared/code-explainer/tree.js";
+
+/** The room a diagram has across a whole scene, and beside a code pane. */
+const AREAS = [{ width: 1728, height: 640 }, { width: 760, height: 700 }];
+
+const overlap = (left: FlowRect, right: FlowRect, slack = 0) =>
+  left.x + slack < right.x + right.width && right.x + slack < left.x + left.width && left.y + slack < right.y + right.height && right.y + slack < left.y + left.height;
+
+function problemsOf(plan: FlowPlan, area: { width: number; height: number }): string[] {
+  const problems: string[] = [];
+  const nodes = new Map(plan.nodes.map((node) => [node.id, node]));
+  const within = (rect: FlowRect, what: string) => {
+    if (rect.x < -0.5 || rect.y < -0.5 || (rect.x + rect.width) * plan.scale > area.width + 0.5 || (rect.y + rect.height) * plan.scale > area.height + 0.5) problems.push(`${what} leaves the picture`);
+  };
+  plan.nodes.forEach((node, index) => {
+    within(node, node.id);
+    for (const other of plan.nodes.slice(index + 1)) if (overlap(node, other)) problems.push(`${node.id} lies on ${other.id}`);
+    for (const line of node.label) if (textWidth(line, "code", plan.size) > node.width - NODE_PADDING * 2 + 0.5) problems.push(`${node.id} is wider than its box`);
+  });
+  const labels = plan.edges.flatMap((edge) => edge.label ? [{ ...edge.label, id: edge.id }] : []);
+  labels.forEach((label, index) => {
+    within(label, `the label of ${label.id}`);
+    for (const node of plan.nodes) if (overlap(label, node, 1)) problems.push(`the label of ${label.id} covers ${node.id}`);
+    for (const other of labels.slice(index + 1)) if (overlap(label, other, 1)) problems.push(`the labels of ${label.id} and ${other.id} meet`);
+    for (const line of label.lines) if (textWidth(line, "code", EDGE_LABEL_SIZE) > label.width) problems.push(`the label of ${label.id} is wider than its box`);
+  });
+  for (const edge of plan.edges) {
+    const [from, to] = [nodes.get(edge.from)!, nodes.get(edge.to)!];
+    const touches = (node: FlowRect, point: { x: number; y: number }) => point.x > node.x - 1 && point.x < node.x + node.width + 1 && point.y > node.y - 1 && point.y < node.y + node.height + 1;
+    if (!touches(from, edge.trace[0]!)) problems.push(`${edge.id} does not start at ${edge.from}`);
+    if (!touches(to, edge.tip)) problems.push(`${edge.id} does not reach ${edge.to}`);
+    for (const node of plan.nodes) {
+      if (node === from || node === to) continue;
+      const inside = { x: node.x + 4, y: node.y + 4, width: node.width - 8, height: node.height - 8 };
+      if (edge.trace.some((point) => touches(inside, point))) problems.push(`${edge.id} runs through ${node.id}`);
+    }
+  }
+  return problems;
+}
+
+describe("a flow diagram", () => {
+  const word = fc.constantFrom("load", "read the file", "Check every path", "projectRoot", "KEATING_WEB_PROJECT_ROOT", "refuse", "a very long description of one step", "応答を返す", "x".repeat(48));
+  const graphs = fc.integer({ min: 1, max: 9 }).chain((count) => fc.record({
+    nodes: fc.array(fc.record({ label: word, symbol: fc.option(fc.constantFrom("main", "Store.save", "recoverFromStaleBuild"), { nil: undefined }), path: fc.option(fc.constantFrom("src/main.ts", "server/routes/files.ts", "web/src/keating/stale-build-recovery.ts"), { nil: undefined }) }), { minLength: count, maxLength: count }),
+    edges: fc.uniqueArray(fc.record({ from: fc.nat(count - 1), to: fc.nat(count - 1), label: fc.option(fc.constantFrom("calls", "one path at a time", "yes"), { nil: undefined }) }), { maxLength: 12, selector: ({ from, to }) => `${from}-${to}` }),
+  })).map(({ nodes, edges }): CodeExplainerGraph => ({
+    nodes: nodes.map((node, index) => ({ id: `n${index}`, ...node })),
+    edges: edges.filter(({ from, to }) => from !== to).map(({ from, to, label }, index) => ({ id: `e${index}`, from: `n${from}`, to: `n${to}`, ...(label ? { label } : {}) })),
+  }));
+
+  test("keeps its nodes apart, its arrows on their nodes and its words in their boxes", () => {
+    fc.assert(fc.property(graphs, fc.constantFrom(...AREAS), (graph, area) => {
+      const plan = layoutFlow(graph, area);
+      expect(problemsOf(plan, area)).toEqual([]);
+    }), { numRuns: 150 });
+  }, 60_000);
+
+  test("keeps every id, in the order they were given, and lands in the same place again", () => {
+    fc.assert(fc.property(graphs, (graph) => {
+      const plan = layoutFlow(graph, AREAS[0]!);
+      expect(plan.nodes.map((node) => node.id)).toEqual(graph.nodes.map((node) => node.id));
+      expect(plan.edges.map(({ id, from, to }) => [id, from, to])).toEqual(graph.edges.map(({ id, from, to }) => [id, from, to]));
+      expect(JSON.stringify(layoutFlow(structuredClone(graph), AREAS[0]!))).toBe(JSON.stringify(plan));
+    }), { numRuns: 40 });
+  }, 30_000);
+
+  test("reads from left to right along a chain, and downwards where there is more height than width", () => {
+    const chain: CodeExplainerGraph = { nodes: ["a", "b", "c"].map((id) => ({ id, label: id })), edges: [{ id: "ab", from: "a", to: "b" }, { id: "bc", from: "b", to: "c" }] };
+    const [across, down] = [layoutFlow(chain, AREAS[0]!), layoutFlow(chain, { width: 420, height: 700 })];
+    expect(across.nodes.map((node) => node.x)).toEqual([...across.nodes.map((node) => node.x)].sort((left, right) => left - right));
+    expect(new Set(across.nodes.map((node) => node.y)).size).toBe(1);
+    expect(down.nodes.map((node) => node.y)).toEqual([...down.nodes.map((node) => node.y)].sort((left, right) => left - right));
+    expect(across.edges.map((edge) => edge.angle)).toEqual([0, 0]);
+    expect(down.edges.map((edge) => edge.angle)).toEqual([90, 90]);
+  });
+
+  test("makes room for whole names, and drops folders before letters", () => {
+    const chain = (...nodes: Array<Omit<CodeExplainerNode, "id">>): CodeExplainerGraph => ({
+      nodes: nodes.map((node, index) => ({ id: `n${index}`, ...node })), edges: nodes.slice(1).map((_, index) => ({ id: `e${index}`, from: `n${index}`, to: `n${index + 1}` })),
+    });
+    const [recovery, files] = [{ label: "notice", path: "web/src/keating/stale-build-recovery.ts" }, { label: "project-files/[...path].ts", path: "web/server/api/project-files/[...path].ts" }];
+    const details = (graph: CodeExplainerGraph, area: { width: number; height: number }) => {
+      const plan = layoutFlow(graph, area);
+      expect(problemsOf(plan, area)).toEqual([]);
+      return plan.nodes.map((node) => node.detail);
+    };
+    const three = chain(recovery, { label: "ask", symbol: "hasOpenWork" }, { label: "main()", symbol: "main", path: "src/cli/main.ts" });
+    expect(details(three, AREAS[0]!)).toEqual(["…/stale-build-recovery.ts", "hasOpenWork", "src/cli/main.ts"]);
+    // Under the name of a file, its folders say more than the name again.
+    expect(details(chain(files, recovery), { width: 260, height: 700 })).toEqual([expect.stringMatching(/^…\/.*api\/$/), expect.stringMatching(/^….+\.ts$/)]);
+    // A row of four has no room for such names, so it folds.
+    expect(details(chain(recovery, recovery, recovery, recovery), AREAS[0]!)).toEqual(Array(4).fill("…/stale-build-recovery.ts"));
+    // One name too long for any box is no reason to break the others.
+    expect(layoutFlow(chain({ label: "read_project_file" }, { label: "x".repeat(40) }), AREAS[0]!).nodes[0]!.label).toEqual(["read_project_file"]);
+  });
+});
+
+describe("text", () => {
+  const texts = fc.oneof(fc.string({ maxLength: 120, unit: "grapheme" }), fc.array(fc.constantFrom("KEATING_WEB_PROJECT_ROOT", "the", "server/routes/api/keating/web-runtime.get.ts", "👩‍👩‍👧‍👦", "e\u0301clair", "設定を読みます", "x".repeat(90), "a"), { maxLength: 16 }).map((words) => words.join(" ")));
+
+  test("loses nothing when it wraps, and no line is wider than its column", () => {
+    fc.assert(fc.property(texts, fc.integer({ min: 20, max: 700 }), fc.constantFrom("code", "display"), (text, width, font) => {
+      for (const wrap of [wrapText, balanceText]) {
+        const lines = wrap(text, font as "code", 30, width);
+        expect(lines.join("").replace(/\s+/g, "")).toBe(text.replace(/\s+/g, ""));
+        for (const line of lines) expect(textWidth(line, font as "code", 30) <= width || splitCharacters(line).length === 1).toBe(true);
+      }
+      expect(balanceText(text, font as "code", 30, width)).toHaveLength(wrapText(text, font as "code", 30, width).length);
+    }), { numRuns: 300 });
+  });
+
+  test("never cuts a letter from its accent, or a family from itself", () => {
+    expect(splitCharacters("e\u0301👩‍👩‍👧‍👦👍🏽x")).toEqual(["e\u0301", "👩‍👩‍👧‍👦", "👍🏽", "x"]);
+  });
+
+  test("shows characters that hide or reorder what is around them", () => {
+    expect(revealHidden("a\u202eb\u200bc\u0000")).toBe("a\ufffdb\ufffdc\ufffd");
+    expect(revealHidden("tab\tand line\n")).toBe("tab\tand line\n");
+  });
+});
+
+describe("a code pane", () => {
+  const numbered = (first: number, last: number) => Array.from({ length: last - first + 1 }, (_, index) => `  const line${first + index} = ${first + index};`).join("\n");
+  const file = (more: Partial<CodeExplainerFile> & { source: string }): CodeExplainerFile => ({ path: "src/a.ts", language: "typescript", ...more });
+  const textOf = (html: string) => html.replace(/<[^>]+>/g, "");
+
+  test("numbers its lines as the file does, from an excerpt too, and lights the rows a range names", () => {
+    const files = [file({ source: numbered(101, 140), startLine: 101 }), file({ source: numbered(1, 20) })];
+    const rows = windowRows(files, { path: "src/a.ts", startLine: 110, endLine: 125 });
+    expect(rows.map((row) => row.line)).toEqual(Array.from({ length: 16 }, (_, index) => 110 + index));
+    const pane = placePane(rows, { width: 1300, height: 700 }, false);
+    expect(textOf(pane.rows[0]!.html)).toBe("const line110 = 110;");
+    const lit = rowsInRanges(pane.rows, [{ startLine: 112, endLine: 113 }, { startLine: 125, endLine: 140 }]);
+    expect(lit.map((row) => pane.rows[row]!.line)).toEqual([112, 113, 125]);
+  });
+
+  test("shows a change once: what stayed, what went and what came, each side with its own numbers", () => {
+    const files = [
+      file({ source: "one();\ntwo();\nthree();\nfour();", startLine: 11, revision: "before" }),
+      file({ source: "zero();\none();\nTWO();\nthree();\nfour();", startLine: 20 }),
+    ];
+    const rows = diffRows(files, { before: { path: "src/a.ts", startLine: 11, endLine: 14 }, after: { path: "src/a.ts", startLine: 20, endLine: 24 } });
+    const shown = rows.map(({ side, line, oldLine, tokens }) => [side, line, oldLine, tokens.map((token) => token.text).join("")]);
+    expect(shown).toEqual([["added", 20, undefined, "zero();"], ["context", 21, 11, "one();"], ["removed", 12, undefined, "two();"], ["added", 22, undefined, "TWO();"], ["context", 23, 13, "three();"], ["context", 24, 14, "four();"]]);
+    const pane = placePane(rows, { width: 1300, height: 700 }, true);
+    expect(rowsInRanges(pane.rows, [{ startLine: 12, endLine: 13 }], "before")).toEqual([2, 4]);
+    expect(rowsInRanges(pane.rows, [{ startLine: 22, endLine: 23 }], "after")).toEqual([3, 4]);
+  });
+
+  test("breaks a long line instead of cutting it off, unless nobody would read it to its end", () => {
+    const call = (count: number) => `call(${Array.from({ length: count }, (_, index) => `argument${index}`).join(", ")});`;
+    const at = (line: string) => placePane(windowRows([file({ source: `short();\n${line}` })], { path: "src/a.ts", startLine: 1, endLine: 2 }), { width: 900, height: 700 }, false);
+    const pane = at(call(12));
+    expect(pane.wrapped).toBe(1);
+    expect(pane.rows[1]!.height).toBeGreaterThan(pane.lineHeight * 2);
+    expect(textOf(pane.rows[1]!.html).replace(/\s/g, "")).toBe(call(12).replace(/\s/g, ""));
+    expect(pane.height).toBe(pane.rows.reduce((sum, row) => sum + row.height, 0));
+    expect(textOf(at(call(300)).rows[1]!.html)).toEndWith("…");
+  });
+});
+
+describe("a file tree", () => {
+  const paths = fc.uniqueArray(fc.array(fc.constantFrom("src", "server", "api", "cli", "web", "a", "b", "main.ts", "index.ts", "x y.md", "設定.ts"), { minLength: 1, maxLength: 5 }).map((names) => names.join("/")), { minLength: 1, maxLength: 60 })
+    // A path is a file or a folder, never both.
+    .map((found) => found.filter((path) => !found.some((other) => other.startsWith(`${path}/`))));
+
+  test("shows what a scene talks about, keeps to its height, and says how many files it left out", () => {
+    fc.assert(fc.property(paths, fc.nat(59), fc.integer({ min: 12, max: 24 }), (all, pick, maximumRows) => {
+      const focus = [all[pick % all.length]!];
+      const rows = flattenRows(buildTree(all, focus, { maximumRows }));
+      expect(rows.length).toBeLessThanOrEqual(maximumRows);
+      expect(rows.map((row) => row.path)).toContain(focus[0]!);
+      const listed = rows.filter((row) => row.kind !== "more").map((row) => row.path);
+      expect(new Set(listed).size).toBe(listed.length);
+      for (const row of rows) if (row.kind === "file") expect(all).toContain(row.path);
+    }), { numRuns: 200 });
+  });
+
+  test("lists what changed before what only stands beside it", () => {
+    const beside = Array.from({ length: 30 }, (_, index) => `src/aa${index}.ts`);
+    const rows = flattenRows(buildTree([...beside, "src/zz.ts", "src/main.ts"], ["src/main.ts"], { maximumRows: 8, changes: new Map([["src/zz.ts", "changed"]]) }));
+    expect(rows.map((row) => row.path)).toContain("src/zz.ts");
+    expect(rows.length).toBeLessThanOrEqual(8);
+  });
+});
