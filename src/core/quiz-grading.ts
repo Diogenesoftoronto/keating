@@ -1,6 +1,7 @@
 /** Durable CLI quiz submissions, independent proxy proposals, and immutable explicit reviews. */
 import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { dirname, join } from "node:path";
+import { verdictCredit } from "../../packages/learner-contracts/src/index.js";
 import type { Quiz } from "./quiz.js";
 import type { CliGradingReceipt } from "../judgement/cli-grading.js";
 import { stateDir } from "./paths.js";
@@ -67,7 +68,7 @@ export async function finalizeCliQuizReview(cwd: string, id: string, grades: Cli
   const pending = record.submission.quiz.questions.filter((question) => !Object.hasOwn(exact, question.id));
   if (Object.keys(grades).length !== pending.length || pending.some((question) => !grades[question.id]
     || !["correct", "incorrect", "partial"].includes(grades[question.id]!.verdict))) throw new Error("quiz_review_incomplete_or_overrides_exact");
-  const correct = Object.values(exact).filter(Boolean).length + Object.values(grades).reduce((sum, grade) => sum + (grade.verdict === "correct" ? 1 : grade.verdict === "partial" ? 0.5 : 0), 0);
+  const correct = Object.values(exact).filter(Boolean).length + Object.values(grades).reduce((sum, grade) => sum + verdictCredit(grade.verdict), 0);
   const review: CliQuizFinalReview = { schemaVersion: 1, reviewedAt: new Date().toISOString(), source: "explicit-review", grades: Object.fromEntries(Object.entries(grades).map(([id, grade]) => [id, record.submission.pendingMathIds.includes(id) ? { ...grade, note: `Not independently checked. ${grade.note ?? "Explicit reviewer verdict."}` } : grade])),
     score: { correct, total: Object.keys(exact).length + pending.length } };
   await writeOnce(`${cliQuizRecordPath(cwd, id)}.review.json`, review);
