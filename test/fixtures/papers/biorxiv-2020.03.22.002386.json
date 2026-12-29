@@ -1,0 +1,52 @@
+{
+ "messages": [
+  {
+   "status": "ok",
+   "category": "all"
+  }
+ ],
+ "collection": [
+  {
+   "title": "A SARS-CoV-2-Human Protein-Protein Interaction Map Reveals Drug Targets and Potential Drug-Repurposing",
+   "authors": "Gordon, D. E.; Jang, G. M.; Bouhaddou, M.",
+   "doi": "10.1101/2020.03.22.002386",
+   "date": "2020-03-22",
+   "version": "1",
+   "type": "new results",
+   "license": "cc_by",
+   "category": "systems biology",
+   "jatsxml": "https://www.biorxiv.org/content/early/2020/03/22/2020.03.22.002386.source.xml",
+   "abstract": "An outbreak of the novel coronavirus SARS-CoV-2, the causative agent of COVID-19 respiratory disease, has infected over 290,000 people since the end of 2019, killed over 12,000, and caused worldwide social and economic disruption1,2. There are currently no antiviral drugs with proven efficacy nor are there vaccines for its prevention. Unfortunately, the scientific community has little knowledge of the molecular details of SARS-CoV-2 infection. To illuminate this, we cloned, tagged and expressed 26 of the 29 viral proteins in human cells and identified the human proteins physically associated with each using affinity-purification mass spectrometry (AP-MS), which identified 332 high confidence SARS-CoV-2-human protein-protein interactions (PPIs). Among these, we identify 66 druggable human proteins or host factors targeted by 69 existing FDA-approved drugs, drugs in clinical trials and/or preclinical compounds, that we are currently evaluating for efficacy in live SARS-CoV-2 infection assays. The identification of host dependency factors mediating virus infection may provide key insights into effective molecular targets for developing broadly acting antiviral therapeutics against SARS-CoV-2 and other deadly coronavirus strains.",
+   "published": "10.1038/s41586-020-2286-9",
+   "server": "bioRxiv"
+  },
+  {
+   "title": "A SARS-CoV-2-Human Protein-Protein Interaction Map Reveals Drug Targets and Potential Drug-Repurposing",
+   "authors": "Gordon, D. E.; Jang, G. M.; Bouhaddou, M.",
+   "doi": "10.1101/2020.03.22.002386",
+   "date": "2020-03-23",
+   "version": "2",
+   "type": "new results",
+   "license": "cc_by",
+   "category": "systems biology",
+   "jatsxml": "https://www.biorxiv.org/content/early/2020/03/23/2020.03.22.002386.source.xml",
+   "abstract": "An outbreak of the novel coronavirus SARS-CoV-2, the causative agent of COVID-19 respiratory disease, has infected over 290,000 people since the end of 2019, killed over 12,000, and caused worldwide social and economic disruption1,2. There are currently no antiviral drugs with proven efficacy nor are there vaccines for its prevention. Unfortunately, the scientific community has little knowledge of the molecular details of SARS-CoV-2 infection. To illuminate this, we cloned, tagged and expressed 26 of the 29 viral proteins in human cells and identified the human proteins physically associated with each using affinity-purification mass spectrometry (AP-MS), which identified 332 high confidence SARS-CoV-2-human protein-protein interactions (PPIs). Among these, we identify 66 druggable human proteins or host factors targeted by 69 existing FDA-approved drugs, drugs in clinical trials and/or preclinical compounds, that we are currently evaluating for efficacy in live SARS-CoV-2 infection assays. The identification of host dependency factors mediating virus infection may provide key insights into effective molecular targets for developing broadly acting antiviral therapeutics against SARS-CoV-2 and other deadly coronavirus strains.",
+   "published": "10.1038/s41586-020-2286-9",
+   "server": "bioRxiv"
+  },
+  {
+   "title": "A SARS-CoV-2-Human Protein-Protein Interaction Map Reveals Drug Targets and Potential Drug-Repurposing",
+   "authors": "Gordon, D. E.; Jang, G. M.; Bouhaddou, M.",
+   "doi": "10.1101/2020.03.22.002386",
+   "date": "2020-03-27",
+   "version": "3",
+   "type": "new results",
+   "license": "cc_by",
+   "category": "systems biology",
+   "jatsxml": "https://www.biorxiv.org/content/early/2020/03/27/2020.03.22.002386.source.xml",
+   "abstract": "An outbreak of the novel coronavirus SARS-CoV-2, the causative agent of COVID-19 respiratory disease, has infected over 290,000 people since the end of 2019, killed over 12,000, and caused worldwide social and economic disruption1,2. There are currently no antiviral drugs with proven efficacy nor are there vaccines for its prevention. Unfortunately, the scientific community has little knowledge of the molecular details of SARS-CoV-2 infection. To illuminate this, we cloned, tagged and expressed 26 of the 29 viral proteins in human cells and identified the human proteins physically associated with each using affinity-purification mass spectrometry (AP-MS), which identified 332 high confidence SARS-CoV-2-human protein-protein interactions (PPIs). Among these, we identify 66 druggable human proteins or host factors targeted by 69 existing FDA-approved drugs, drugs in clinical trials and/or preclinical compounds, that we are currently evaluating for efficacy in live SARS-CoV-2 infection assays. The identification of host dependency factors mediating virus infection may provide key insights into effective molecular targets for developing broadly acting antiviral therapeutics against SARS-CoV-2 and other deadly coronavirus strains.",
+   "published": "10.1038/s41586-020-2286-9",
+   "server": "bioRxiv"
+  }
+ ]
+}

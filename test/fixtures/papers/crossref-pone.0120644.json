@@ -1,0 +1,81 @@
+{
+ "status": "ok",
+ "message": {
+  "DOI": "10.1371/journal.pone.0120644",
+  "type": "journal-article",
+  "title": [
+   "Replication and Analysis of Ebbinghaus’ Forgetting Curve"
+  ],
+  "subtitle": [],
+  "author": [
+   {
+    "given": "Jaap M. J.",
+    "family": "Murre",
+    "sequence": "first",
+    "affiliation": [],
+    "role": [
+     {
+      "vocabulary": "crossref",
+      "role": "author"
+     }
+    ]
+   },
+   {
+    "given": "Joeri",
+    "family": "Dros",
+    "sequence": "additional",
+    "affiliation": [],
+    "role": [
+     {
+      "vocabulary": "crossref",
+      "role": "author"
+     }
+    ]
+   }
+  ],
+  "container-title": [
+   "PLOS ONE"
+  ],
+  "issued": {
+   "date-parts": [
+    [
+     2015,
+     7,
+     6
+    ]
+   ]
+  },
+  "published": {
+   "date-parts": [
+    [
+     2015,
+     7,
+     6
+    ]
+   ]
+  },
+  "license": [
+   {
+    "start": {
+     "date-parts": [
+      [
+       2015,
+       7,
+       6
+      ]
+     ],
+     "date-time": "2015-07-06T00:00:00Z",
+     "timestamp": 1436140800000
+    },
+    "content-version": "vor",
+    "delay-in-days": 0,
+    "URL": "http://creativecommons.org/licenses/by/4.0/"
+   }
+  ],
+  "resource": {
+   "primary": {
+    "URL": "https://dx.plos.org/10.1371/journal.pone.0120644"
+   }
+  }
+ }
+}
