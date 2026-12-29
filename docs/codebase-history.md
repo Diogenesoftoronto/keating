@@ -10,10 +10,14 @@ What people wrote is what they meant to do. The code is what they did. A learner
 
 | Where | What a learner can ask |
 | --- | --- |
-| Beside the code, on the map and in the files | "Why is this file here?" With a function or some lines in focus also "Why is `retry` here?" The answer lists the changes that made it what it is, newest first. |
+| Beside the code, on the map and in the files | "Why is this file here?" With a function or some lines in focus also "Why is `retry` here?" |
 | At the top of a change review | The problem the change answers, what was asked for and what its author says, all before what the change did. It is read when the review opens. |
 | From the tutor | Any question about intent, such as "who decided this?" The tutor looks it up with its `why_code` tool and quotes what it finds. |
-| On the command line | `keating codebase why src/queue.ts:38`, for a repository on this computer. |
+| On the command line | `keating codebase why src/queue.ts:retry`, for a repository on this computer. |
+
+The answer about a file, a function or a class begins with the change it came with, because that one says why it is there. Then come the changes since, newest first. Other lines have no such beginning, so their answer is the list of the changes that wrote them.
+
+A function is often older than every line in it. For half of the functions in `lib/response.js` of express, none of today's lines are from the change that brought the function. Somebody who asks only who wrote the lines never hears why it is there. So Keating looks for the function itself in the earlier versions of the file.
 
 ## Whose words they are
 
@@ -74,12 +78,14 @@ What was read is kept on the device with the repository, so that it is not asked
 ## On the command line
 
 ```text
-$ keating codebase why src/queue.ts:38
+$ keating codebase why src/queue.ts:retry
 
-src/queue.ts, line 38
+Queue.retry, lines 35 to 38 of src/queue.ts
+
+Why it is here:
 
 Retry failed jobs
-  6131b31, Tomas Reyes, 1 March 2025, line 38
+  6131b31, Tomas Reyes, 1 March 2025
   What was asked for (Claude Code, 1 March 2025):
     Retry a job three times before giving up. We lost four orders last night
     because the database restarted while they were running, and nobody noticed
@@ -87,11 +93,20 @@ Retry failed jobs
   The commit message says:
     A job that failed once was lost without a word, because the worker stopped
     at the first error.
+
+Why it changed since:
+
+Wait longer after each failure
+  a31742f, Mira Olsen, 20 May 2025, lines 35 to 37
+  The commit message says:
+    The database needs up to a minute to come back, and three tries were over in
+    a second.
 ```
 
 | | |
 | --- | --- |
 | `src/queue.ts` | Why the file is there, and why it changed since |
+| `src/queue.ts:retry` | The same for a function, a class or anything else it declares. `Queue.retry` where several have that name |
 | `src/queue.ts:35` | One line |
 | `src/queue.ts:35-48` | Several lines |
 | `--all` | Every change, not only the latest five with a reason and the latest five without |
@@ -107,7 +122,7 @@ shares its records, this brings the latest here:
   git fetch origin refs/entire/checkpoints/EF/01JNKZ6Y4Q8W3T5R7V9XABCDEF:refs/entire/checkpoints/EF/01JNKZ6Y4Q8W3T5R7V9XABCDEF
 ```
 
-`--json` prints a `WhyAnswer`, which [`codebase-why.ts`](../src/core/codebase-why.ts) describes field by field. In short: `changes` holds the changes, newest first, each with its `commit`, `author`, `date`, `lines` and `said`. `said` holds the quotes, each with its `kind` (`session`, `commit`), `label`, `by` and `date`. `hasReason` says whether Keating found a reason, and `guess` holds a guess, apart from what people wrote.
+`--json` prints a `WhyAnswer`, which [`codebase-why.ts`](../src/core/codebase-why.ts) describes field by field. In short: `changes` holds the changes, newest first, each with its `commit`, `author`, `date`, `lines` and `said`. `said` holds the quotes, each with its `kind` (`session`, `commit`), `label`, `by` and `date`. `hasReason` says whether Keating found a reason, and `guess` holds a guess, apart from what people wrote. For a function, `declares.cameWith` names the commit it came with.
 
 ## What is read, and what is not
 
@@ -118,9 +133,10 @@ shares its records, this brings the latest here:
 
 ## What does not work
 
-- **Other forges in the browser.** Only GitHub can say so far what changed one file. On Tangled and Radicle there is no note beside the code, and a review quotes what its author wrote, without the issue or the request. The command line works for any repository.
+- **Other forges in the browser.** Keating can ask only GitHub so far which changes a file has seen. On Tangled and Radicle there is no note beside the code, and a review quotes what its author wrote, without the issue or the request. The command line works for any repository.
 - **Earlier names of a file.** In the browser, a file's history begins with the name it has now. The command line follows it further back.
 - **Lines are sometimes given to the wrong change.** A browser has no `git blame`, so Keating compares earlier versions of the file ([`lines.ts`](../shared/codebase/why/lines.ts)). For ripgrep, click and express it named the same change as `git blame -w -M` for 97, 94 and 90 of 100 lines. The command line uses `git blame` itself.
+- **A function with a new name counts as new.** The answer then begins with the change that renamed it. What its lines were part of before is told under "Some of its lines are older than that".
 - **Reasons that are put in other words.** Keating knows the usual ways of giving a reason in English. It misses others, and those in other languages. That is why it says that it found no reason, and not that there is none.
 - **Requests that belong to something else.** Sharing words is not proof. Two pieces of work about the same thing in one session can be taken for one.
 
@@ -131,7 +147,8 @@ shares its records, this brings the latest here:
 | [`shared/codebase/entire.ts`](../shared/codebase/entire.ts) | Finds a commit's records and reads them (`checkpointIds`, `readSessions`) |
 | [`shared/codebase/github-history.ts`](../shared/codebase/github-history.ts) | Asks GitHub, and checks what it answers |
 | [`shared/codebase/why/reader.ts`](../shared/codebase/why/reader.ts) | `WhyReader`: the changes to a file, an earlier version of it, what was said about a change, and what was asked for |
-| [`shared/codebase/why/lines.ts`](../shared/codebase/why/lines.ts) | `traceLines`: the changes that wrote some lines |
+| [`shared/codebase/why/lines.ts`](../shared/codebase/why/lines.ts) | `traceLines`: the changes that wrote some lines, and the one that a function came with |
+| [`shared/codebase/why/declaration.ts`](../shared/codebase/why/declaration.ts) | `declaredAt`: what some lines declare, and whether an earlier version of the file declares it too |
 | [`shared/codebase/why/changes.ts`](../shared/codebase/why/changes.ts) | `whyChange`, `whyReview` and `whatWasSaid`: who said what about a change, in order |
 | [`web/src/keating/codebase/history.ts`](../web/src/keating/codebase/history.ts) | What has been read so far, shared by the note, the review and the tutor, and kept on the device |
 | [`web/src/components/codebase/WhyNote.tsx`](../web/src/components/codebase/WhyNote.tsx) | The note beside the code and the top of a review |

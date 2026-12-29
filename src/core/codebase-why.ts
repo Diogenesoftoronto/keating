@@ -312,7 +312,7 @@ export function tellWhy({ path, lines, declares, changes, uncommitted, missingRe
   return parts.join("\n\n");
 }
 
-const HELP = `Usage: keating codebase why <path>[:<name> or :<line>[-<line>]] [--all] [--json]
+const HELP = `Usage: keating codebase why <file>[:<name>|:<line>[-<line>]] [--all] [--json]
 
 Tells why a file, or a part of it, is the way it is, in the words of whoever asked for it or wrote it.
 

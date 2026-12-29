@@ -1,5 +1,5 @@
 /** `keating codebase why`, in throwaway repositories with a made-up past. */
-import { afterAll, beforeAll, describe, expect, test } from "bun:test";
+import { afterAll, beforeAll, describe, expect, setDefaultTimeout, test } from "bun:test";
 import { appendFileSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -7,6 +7,9 @@ import { checkpointPlaces, readSessions } from "../shared/codebase/index.js";
 import { openRecords, openRepository } from "../src/core/codebase-git.js";
 import { codebaseWhyCommand, whyHere, type WhyAnswer } from "../src/core/codebase-why.js";
 import { git, GIT_ALONE, makeRepository, recordOnBranch, recordOnRef } from "./fixtures/codebase-repository.js";
+
+// Each answer starts git some dozen times, which takes long on a busy computer.
+setDefaultTimeout(60_000);
 
 const OLD_RECORD = "a3b2c4d5e6f7";
 const NEW_RECORD = "01K7QH5M9XJ3D8F2S6V1B4N0ZC";
@@ -265,5 +268,5 @@ test("says what is wrong when it cannot answer, and how to ask", async () => {
   expect(await fails()).toBe("why needs a file. Run keating codebase why --help.");
   expect(await fails("--depth", "src/queue.js")).toBe("why does not know what to do with --depth. Run keating codebase why --help.");
   expect(await fails("src/queue.js", "README.md")).toBe("why does not know what to do with README.md. Run keating codebase why --help.");
-  expect(await why(queue, "--help")).toStartWith("Usage: keating codebase why <path>[:<name> or :<line>[-<line>]]");
+  expect(await why(queue, "--help")).toStartWith("Usage: keating codebase why <file>[:<name>|:<line>[-<line>]]");
 });

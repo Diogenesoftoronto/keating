@@ -14,7 +14,7 @@ export const extensionCommandSpecs: CommandSpec[] = [
 	{ name: "map",          args: "<topic>",        section: "Teaching",      description: "Generate a Mermaid concept map." },
 	{ name: "animate",      args: "<topic>",        section: "Teaching",      description: "Generate a Hyperframes animation bundle." },
 	{ name: "explain",      args: "<film.json> [options]", section: "Teaching", description: "Make a narrated film about code from an outline or a spec.", cliOnly: true },
-	{ name: "codebase",     args: "why <file>[:<line>[-<line>]]", section: "Teaching", description: "Say why code is there, in the words of whoever asked for it or wrote it.", cliOnly: true },
+	{ name: "codebase",     args: "why <file>[:<name>|:<line>[-<line>]]", section: "Teaching", description: "Say why code is there, in the words of whoever asked for it or wrote it.", cliOnly: true },
 	{ name: "learn",        args: "<topic>",        section: "Teaching",      description: "Start a Socratic teaching session.", shellOnly: true },
 	{ name: "diagnose",     args: "<topic>",        section: "Teaching",      description: "Map prerequisites and knowledge gaps.", shellOnly: true },
 	{ name: "quiz",         args: "<topic>",        section: "Assessment",    description: "Generate retrieval practice questions." },
