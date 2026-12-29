@@ -171,7 +171,9 @@ export function Question({ node, receipt, disabled, onAction, groupResponse, hid
 		? order
 		: rows
 			? (node.items ?? []).map((item, index) => ({ item, optionId: rowSelections[index] ?? "", ...(node.requireReasons ? { reason: rowReasons[index] ?? "" } : {}) }))
-			: blanks ? blankAnswers : node.choices ? selected : answer;
+			: blanks ? blankAnswers : answer;
+	// Their own words, where the question takes them, instead of one of its choices.
+	const choosing = !!node.choices && !rows && !ordering && (selected.length > 0 || !node.allowText);
 	const ready = responseReady(node, answer, selected, blankAnswers, rowSelections, rowReasons, order);
 	const completed = receipt?.state === "completed" || completedOverride;
 	const groupValue = responseForQuestion(node, answer, selected, blankAnswers, rowSelections, rowReasons, order);
@@ -179,7 +181,7 @@ export function Question({ node, receipt, disabled, onAction, groupResponse, hid
 		onResponseChange?.(groupValue, ready);
 	}, [groupValue, onResponseChange, ready]);
 	const submit = () => onAction?.({
-		intent: node.choices && !rows && !ordering
+		intent: choosing
 			? { type: "choose-option", nodeId: node.id, optionIds: selected }
 			: { type: "submit-answer", nodeId: node.id, answer: payload },
 		humanFriendlyMessage: `Answered: ${node.prompt}`,

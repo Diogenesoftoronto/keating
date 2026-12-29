@@ -1,5 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import type { AppendMessage } from "@assistant-ui/react";
+import type { QuizResult } from "../components/QuizRenderer";
+import type { Quiz } from "../keating/core";
 import {
   canonicalActionReceiptId,
   LearnerDeliveryQueue,
@@ -14,6 +16,7 @@ import {
   quizReframeText,
   quizRemediationText,
   quizSubmissionText,
+  quizSubmittedDetail,
   type QuizSubmissionDetail,
 } from "../components/chat/quiz-conversation";
 import {
@@ -143,14 +146,23 @@ describe("composer attachments", () => {
 });
 
 describe("quiz conversation text", () => {
+  test("a right answer to a question with several choices reaches the tutor as right", () => {
+    const question = { type: "multi_select", level: "recall", explanation: "", options: ["2", "3", "4"], correctAnswer: "2,3", correctAnswers: ["2", "3"] };
+    const quiz = { topic: "Primes", slug: "primes", questions: [{ ...question, id: "both", question: "Which are prime?" }, { ...question, id: "one", question: "Which are prime again?" }] } as unknown as Quiz;
+    const text = quizSubmissionText(quizSubmittedDetail(quiz, { resultId: "r", answers: { both: "3,2", one: "3" }, score: 1, partialCreditPoints: 1,
+      partialCredits: { both: 1, one: 0 }, timing: { totalMs: 1, perQuestionMs: {} }, flagged: [] } as unknown as QuizResult))!;
+    expect(text).toContain('Which are prime? → my answer: "3,2" ✓');
+    expect(text).toContain('Which are prime again? → my answer: "3" ✗');
+  });
+
   const detail: QuizSubmissionDetail = {
     resultId: "r-1",
     quizId: "q",
     topic: "Fractions",
     total: 3,
     score: 1,
-    partialCreditPoints: 1.5,
-    partialCredits: { b: 0.5 },
+    partialCreditPoints: 1,
+    partialCredits: { a: 1, b: 0 },
     flagged: ["c"],
     timedOutQuestionIds: ["c"],
     timing: { totalMs: 65_000, perQuestionMs: { a: 4_000, b: 20_000, c: 41_000 } },
@@ -168,13 +180,12 @@ describe("quiz conversation text", () => {
     const lines = body!.split("\n");
     expect(lines[0]).toBe('I finished the quiz on "Fractions".');
     expect(lines[1]).toStartWith("Objective score: 1/2 (1 open-ended pending your review) in ");
-    expect(lines[2]).toBe("Partial-credit points: 1.50/2.");
-    expect(lines[3]).toStartWith('- 1/2 + 1/2? → my answer: "1" ✓');
-    expect(lines[4]).toStartWith('- 1/3 + 1/3? → my answer: "1/3" ✗ (partial credit: 50%)');
-    expect(lines[5]).toStartWith('- [open-ended id=c] Explain halves → my answer: "(blank)" (reference: "two equal parts")');
-    expect(lines[5]).toEndWith("[timed out]");
-    expect(lines[6]).toContain('result_id "r-1"');
-    expect(lines[7]).toBe("Bookmarked 1 question for review.");
+    expect(lines[2]).toStartWith('- 1/2 + 1/2? → my answer: "1" ✓');
+    expect(lines[3]).toStartWith('- 1/3 + 1/3? → my answer: "1/3" ✗');
+    expect(lines[4]).toStartWith('- [open-ended id=c] Explain halves → my answer: "(blank)" (reference: "two equal parts")');
+    expect(lines[4]).toEndWith("[timed out]");
+    expect(lines[5]).toContain('result_id "r-1"');
+    expect(lines[6]).toBe("Bookmarked 1 question for review.");
     expect(lines.at(-1)).toBe("Please review my answers and timing, then guide what to work on next.");
     const payload = JSON.parse(JSON.parse(tag!.slice("<keating-quiz-result json=".length, -" />".length)));
     expect(payload).toMatchObject({ id: "r-1", timestamp: 42, quiz: { slug: "q", topic: "Fractions" }, result: { score: 1, flagged: ["c"] } });

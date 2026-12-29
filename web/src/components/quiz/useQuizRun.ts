@@ -8,7 +8,7 @@ import { usePostHog } from "@posthog/react";
 import { useCallback, useEffect, useMemo, useRef, useState, useTransition } from "react";
 import type { QuizResult, QuizRendererProps } from "../QuizRenderer";
 import { uniqueQuizQuestions } from "./game";
-import { isOpenEnded, countAnswered, summarizeQuizScores } from "./quiz-scoring";
+import { countAnswered, summarizeQuizScores } from "./quiz-scoring";
 import { clampQuestionIndex, isValidQuestionIndex, timeoutAdvance } from "./quiz-session";
 import { createQuizResultId } from "./quiz-result-id";
 import { quizStorage, useQuizBookmarks, useQuizShaderPreset, useTopicStats } from "./useQuizPreferences";
@@ -40,20 +40,16 @@ export function useQuizRun({ quiz, onSubmit, topicStats, defaultShaderPreset }: 
 		[questions, skippedIds],
 	);
 	const totalVisible = visibleQuestions.length;
-	const scorableQuestions = useMemo(
-		() => visibleQuestions.filter((question) => !isOpenEnded(question)),
-		[visibleQuestions],
+	const { partialCredits, pendingIds, rawScore, partialCreditPoints, percent } = useMemo(
+		() => summarizeQuizScores(visibleQuestions, answers),
+		[answers, visibleQuestions],
 	);
-	const pendingReviewCount = totalVisible - scorableQuestions.length;
-	const totalScored = scorableQuestions.length;
+	const pendingReviewCount = pendingIds.length;
+	const totalScored = totalVisible - pendingReviewCount;
 
 	const timing = useQuizTimingState({ visibleQuestions, current, firstQuestion: questions[0] });
 	const { currentQuestion, timeLimit, timeRemaining, questionTimer, accrueCurrent, recordTimeout, finishTiming, resetTiming, isQuestionLocked } = timing;
 
-	const { partialCredits, rawScore, partialCreditPoints, percent } = useMemo(
-		() => summarizeQuizScores(scorableQuestions, answers),
-		[answers, scorableQuestions],
-	);
 	const answeredCount = countAnswered(visibleQuestions, answers);
 	const allAnswered = totalVisible > 0 && answeredCount === totalVisible;
 
@@ -87,10 +83,10 @@ export function useQuizRun({ quiz, onSubmit, topicStats, defaultShaderPreset }: 
 			timing: submittedTiming,
 			flaggedQuestionIds: bookmarkIds,
 			timedOutQuestionIds,
-			pendingGradeQuestionIds: questions.filter(isOpenEnded).map((question) => question.id),
+			pendingGradeQuestionIds: pendingIds,
 		}).catch(() => {});
 		window.speechSynthesis?.cancel();
-	}, [answers, bookmarkIds, finishTiming, onSubmit, partialCreditPoints, partialCredits, posthog, questions, quiz.slug, rawScore, timing.timedOutIdsRef, totalScored, totalVisible]);
+	}, [answers, bookmarkIds, finishTiming, onSubmit, partialCreditPoints, partialCredits, pendingIds, posthog, questions.length, quiz.slug, rawScore, timing.timedOutIdsRef, totalScored, totalVisible]);
 
 	const resetRun = useCallback(() => {
 		setAnswers({});
@@ -180,7 +176,6 @@ export function useQuizRun({ quiz, onSubmit, topicStats, defaultShaderPreset }: 
 		finalTiming: timing.finalTimingRef.current,
 		timedOutIds: timing.timedOutIds,
 		rawScore,
-		partialCreditPoints,
 		percent,
 		answeredCount,
 		allAnswered,

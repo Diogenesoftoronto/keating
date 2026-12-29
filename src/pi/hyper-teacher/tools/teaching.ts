@@ -1,7 +1,7 @@
 import { wrapTextWithAnsi } from "@earendil-works/pi-tui";
 import { randomUUID } from "node:crypto";
 import { relative } from "node:path";
-import { mathQuestionCredit, objectiveCredit, verdictCredit, type UiAction, type UiDocument } from "../../../../packages/learner-contracts/src/index.js";
+import { objectiveCredit, quizCardCredit, verdictCredit, type UiAction, type UiDocument } from "../../../../packages/learner-contracts/src/index.js";
 import {
   animateTopicArtifact,
   mapTopicArtifact,
@@ -186,20 +186,10 @@ export const teachingTools = [
         const openEndedIds: string[] = [];
         const pendingMathIds: string[] = [];
         for (const q of quiz.questions) {
-          if (q.mathProblem) {
-            const credit = mathQuestionCredit(q, rawAnswers[q.id] ?? "");
-            if (credit === undefined) { pendingMathIds.push(q.id); openEndedIds.push(q.id); }
-            else objectiveResults[q.id] = credit === 1;
-            continue;
-          }
-          const isObjective = q.type === "multiple_choice" || q.type === "true_false" || q.type === "fill_in";
-          if (isObjective) {
-            const expected = (quiz.answerKey.get(q.id) ?? "").trim().toLowerCase();
-            const given = (rawAnswers[q.id] ?? "").trim().toLowerCase();
-            objectiveResults[q.id] = given.length > 0 && given === expected;
-          } else {
-            openEndedIds.push(q.id);
-          }
+          const credit = quizCardCredit(q, rawAnswers[q.id] ?? "");
+          if (credit !== undefined) { objectiveResults[q.id] = credit === 1; continue; }
+          if (q.mathProblem) pendingMathIds.push(q.id);
+          openEndedIds.push(q.id);
         }
         if (cliGradingEnabled()) {
           const resultId = `quiz-${randomUUID()}`;

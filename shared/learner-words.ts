@@ -19,7 +19,7 @@ const ACTIVITY_REPORT = [
 	/^I finished the quiz\b[\s\S]*<keating-quiz-result json=/,
 	/^I finished the quiz on [^\n]*\. Score: \d[^\n]* guide what to study next\.\s*$/,
 	/^(?:I'm submitting my work on the interactive assignment|I finished the interactive exercise|Here is what I found in the interactive page) “[^\n]*”\.\n\nResult: /,
-	/^I finished the [^\n]* quiz: \d+\/\d+ correct \(\d+% with partial credit\)\./,
+	/^I finished the [^\n]* quiz: \d+\/\d+ correct(?: \(\d+% with partial credit\)\.|(?:, \d+ for you to judge)?\.\n)/,
 	/^Here are my answers(?: about [^\n]*)?:\n\n- [\s\S]*\n\nUse these to pitch the next step at the right level\.\s*$/,
 ];
 

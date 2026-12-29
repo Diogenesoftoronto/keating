@@ -1271,7 +1271,7 @@ export function validateUiActionAgainstDocument(action: unknown, document: unkno
         return question.kind !== "matching" || question.uniqueMatches === false
           || new Set(action.answer.map((row) => row.optionId)).size === action.answer.length;
       }
-      return question.choices === undefined && typeof action.answer === "string";
+      return (question.choices === undefined || question.allowText === true) && typeof action.answer === "string";
     }
     case "choose-option": {
       if (!question?.choices || question.choices.length === 0) return false;
@@ -1333,9 +1333,8 @@ function responseTypeForQuestion(question: UiQuestion): UiQuestionGroupResponse[
   if (question.kind === "ordering") return "order";
   if (question.kind === "classification" || question.kind === "matching") return "rows";
   if (question.kind === "blanks" || question.kind === "fill_in") return "blanks";
-  if (question.choices !== undefined || question.kind === "choice" || question.kind === "multiple_choice"
-    || question.kind === "multi_select" || question.kind === "true_false" || question.kind === "dropdown") return "choice";
-  return "text";
+  // One that offers nothing to choose from can only be answered in words, whatever its kind says.
+  return question.choices !== undefined ? "choice" : "text";
 }
 
 function validateQuestionGroupResponsesAgainstQuestions(

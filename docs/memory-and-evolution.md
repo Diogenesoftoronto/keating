@@ -89,7 +89,7 @@ The CLI, web and mobile apps read the same records, so a rule that exists twice 
 
 | Concept | Where it is decided |
 | --- | --- |
-| Credit for a structured answer, and the value of a teacher's verdict | `packages/learner-contracts/src/objective-quiz.ts` |
+| Credit for a structured answer, and the value of a teacher's verdict | `packages/learner-contracts/src/objective-quiz.ts`; `quiz-card.ts` reads a quiz card's answers for it |
 | Which name and key a topic has | `shared/pedagogy/topic-slug.ts` |
 | Which part of a message the learner wrote, and whether a note quotes it | `shared/learner-words.ts` |
 | Which remark counts as a reaction | `shared/pedagogy/learner-turn-signal.ts` |

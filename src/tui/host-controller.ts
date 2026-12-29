@@ -14,7 +14,8 @@ import {
   UI_CONTRACT_VERSION,
   applyReview,
   initialSrsState,
-  objectiveCredit,
+  answerForQuizResponse,
+  gradeQuestionResponse,
   validateUiActionCorrelation,
   type SrsRating,
   type UiAction,
@@ -31,7 +32,6 @@ import {
   type UiStudyPlanItem,
 } from "./learner-contracts.js";
 import { adaptToolResultToUiDocument, adaptUiDocument } from "./ui/adapter.js";
-import { answerForQuizResponse } from "./ui/answers.js";
 import { PI_UI_ACTION_RESULT_PREFIX } from "./ui/rpc-action-transport.js";
 import { uiDocumentPresentation } from "./ui/render.js";
 import { carriesUiDocument, documentsFromMessage, splitAssistantOpenUiDocuments, TUI_SUBMISSION_MESSAGE } from "./ui/assistant-documents.js";
@@ -1080,7 +1080,7 @@ export class HostController {
     const partialCredits: Record<string, number> = {};
     const pendingGradeQuestionIds: string[] = [];
     for (const [index, question] of node.questions.entries()) {
-      const credit = question.mathProblem ? undefined : objectiveCredit(question, answers[index]!.answer);
+      const credit = gradeQuestionResponse(question, sitting.responses[index]!);
       if (credit === undefined) pendingGradeQuestionIds.push(question.id);
       partialCredits[question.id] = credit ?? 0;
     }

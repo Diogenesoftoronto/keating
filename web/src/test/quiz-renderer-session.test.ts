@@ -13,7 +13,7 @@ import {
 	timeoutAdvance,
 	toggleBookmarkId,
 } from "../components/quiz/quiz-session";
-import { formatCountdown, formatDuration, quizQuestionEntryClass, showsBinaryResult, stableQuizSeed } from "../components/quiz/quiz-presentation";
+import { formatCountdown, formatDuration, quizQuestionEntryClass, stableQuizSeed } from "../components/quiz/quiz-presentation";
 import type { QuizQuestion } from "../keating/core";
 
 const question = (id: string, extra: Partial<QuizQuestion> = {}): QuizQuestion =>
@@ -178,11 +178,9 @@ describe("presentation", () => {
 		expect(formatCountdown(61.2)).toBe("1:02");
 		expect(formatCountdown(-3)).toBe("0:00");
 	});
-	test("entry class and binary-result rule", () => {
+	test("entry class", () => {
 		expect(quizQuestionEntryClass("still")).toBe("quiz-question-enter");
 		expect(quizQuestionEntryClass("solar")).toBe("quiz-question-enter-solar");
-		expect(showsBinaryResult(question("a"))).toBe(true);
-		expect(showsBinaryResult(question("a", { type: "short_answer" }))).toBe(false);
 	});
 	test("seed is deterministic and bounded", () => {
 		fc.assert(
