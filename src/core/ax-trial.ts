@@ -95,39 +95,20 @@ export class PolicyTrial implements KeatingTrial {
 // Conversion helpers
 // ---------------------------------------------------------------------------
 
-/**
- * Build a TeacherPolicy from a trial's suggested parameters.
- * Missing fields fall back to DEFAULT_POLICY.
- */
-export function trialToPolicy(trial: KeatingTrial, label: string): TeacherPolicy {
-  const params = trial.params;
-  return clampPolicy({
-    name: label,
-    analogyDensity:        params.analogyDensity        ?? DEFAULT_POLICY.analogyDensity,
-    socraticRatio:         params.socraticRatio         ?? DEFAULT_POLICY.socraticRatio,
-    formalism:             params.formalism             ?? DEFAULT_POLICY.formalism,
-    retrievalPractice:     params.retrievalPractice     ?? DEFAULT_POLICY.retrievalPractice,
-    exerciseCount:         params.exerciseCount         ?? DEFAULT_POLICY.exerciseCount,
-    diagramBias:           params.diagramBias           ?? DEFAULT_POLICY.diagramBias,
-    reflectionBias:        params.reflectionBias        ?? DEFAULT_POLICY.reflectionBias,
-    interdisciplinaryBias: params.interdisciplinaryBias ?? DEFAULT_POLICY.interdisciplinaryBias,
-    challengeRate:         params.challengeRate         ?? DEFAULT_POLICY.challengeRate
-  });
+/** Asks a trial for every value in a search space. A trial records what it is asked for, so its params are what was scored. */
+function suggested(trial: KeatingTrial, space: readonly ParamRange[]): Record<string, number> {
+  return Object.fromEntries(space.map(({ name, type, low, high }) =>
+    [name, type === "int" ? trial.suggestInt(name, low, high) : trial.suggestFloat(name, low, high)]));
 }
 
-/**
- * Build SimulationWeights from a trial's suggested parameters.
- * Missing fields fall back to DEFAULT_WEIGHTS.
- */
+/** Build a TeacherPolicy from the values a trial suggests. */
+export function trialToPolicy(trial: KeatingTrial, label: string): TeacherPolicy {
+  return clampPolicy({ ...DEFAULT_POLICY, ...suggested(trial, POLICY_PARAM_SPACE), name: label });
+}
+
+/** Build SimulationWeights from the values a trial suggests. */
 export function trialToWeights(trial: KeatingTrial): SimulationWeights {
-  const params = trial.params;
-  return clampWeights({
-    masteryGain:  params.masteryGain  ?? DEFAULT_WEIGHTS.masteryGain,
-    retention:    params.retention    ?? DEFAULT_WEIGHTS.retention,
-    engagement:   params.engagement   ?? DEFAULT_WEIGHTS.engagement,
-    transfer:     params.transfer     ?? DEFAULT_WEIGHTS.transfer,
-    confusion:    params.confusion    ?? DEFAULT_WEIGHTS.confusion
-  });
+  return clampWeights({ ...DEFAULT_WEIGHTS, ...suggested(trial, WEIGHT_PARAM_SPACE) });
 }
 
 /**
@@ -231,9 +212,8 @@ export async function optimize(
 
   // Pick "best" by simple mean of scores
   const best = paretoFront.sort((a, b) => {
-    const meanA = mean(Object.values(a.scores));
-    const meanB = mean(Object.values(b.scores));
-    return meanB - meanA;
+    const difference = mean(Object.values(a.scores)) - mean(Object.values(b.scores));
+    return options.direction === "maximize" ? -difference : difference;
   })[0] || trials[0];
 
   return {

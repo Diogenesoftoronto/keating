@@ -1,5 +1,11 @@
 # Keating Self-Modifying Agent Architecture Plan
 
+> **Status:** a plan written around version 1.1 (June 2026), kept for its reasoning. Where it describes evolution or memory, read it as history:
+>
+> - Today the CLI and the web app test a teaching change on fresh tutor episodes and activate it only after two independent gates. `evolve` on the CLI saves untested proposals, and nothing picks a policy with MAP-Elites or PROSPER any more.
+> - `bench` summarizes saved records, which a mutation cannot change. It cannot be the "validate" step below; that takes a teaching experiment.
+> - Current behaviour: [memory and evolution](memory-and-evolution.md) and [teaching evolution](teaching-evolution.md).
+
 ## Overview & Origin
 
 This document captures the architectural thinking around making Keating's browser agent capable of maximum self-modification — editing its own prompts, policy, operational protocol, core logic, and tool definitions at runtime — with safe checkpoint/rollback semantics. The plan emerged from three converging ideas:
@@ -28,7 +34,7 @@ The result is now a staged architecture. Keating v1 establishes the serving and 
 
 ---
 
-## Current State Analysis
+## State When This Was Written (June 2026)
 
 ### v1 Serving Contract
 

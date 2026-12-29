@@ -72,7 +72,6 @@ export function createImprovementTools(
 				: "Teaching experiments are unavailable in this host. No teaching revision was changed."
 		),
 
-			// quiz - Generate retrieval practice questions
 		createTool(
 			"policy",
 			"Show the current active teaching policy parameters.",
@@ -85,7 +84,7 @@ export function createImprovementTools(
 			}
 		),
 
-		// outputs - Browse artifacts
+		// auto_improve - Run a gated teaching experiment
 		createTool(
 			"auto_improve",
 			"Run a bounded teaching experiment: fresh training episodes, one skill proposal, paired validation, and an independent holdout. Accepted experimental skills apply to subsequent sessions. Human retention and transfer remain unmeasured until assessed.",
@@ -242,9 +241,9 @@ export function createImprovementCapabilityTools(registry: ToolRegistry): AgentT
 		),
 		createTool(
 			"request_teaching_improvement",
-			"Direct a safeguarded teaching-improvement run after the active teaching moment. State the evidence-backed hypothesis and whether policy, prompt, or both should change.",
+			"Direct one safeguarded teaching-improvement run after the active teaching moment. State the evidence-backed hypothesis. The current conversation keeps its teaching.",
 			{
-				scope: { type: "string", enum: ["policy", "prompt", "both"], description: "Which teaching surface may change." },
+				scope: { type: "string", enum: ["policy", "prompt", "both"], description: "policy or both: test one new teaching skill and use it from the next session on, only when two independent gates pass. prompt: save a proposed prompt without activating it." },
 				hypothesis: { type: "string", description: "Required, falsifiable explanation of what should improve and why." },
 				topic: { type: "string", description: "Optional topic scope." },
 				target_objectives: { type: "array", items: { type: "string" }, description: "Optional evaluation objectives to emphasize in the report." },

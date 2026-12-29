@@ -9,6 +9,7 @@ Short entry points into the repository documentation.
 - [Tutorial](TUTORIAL.md)
 - [Visual Architecture](VISUAL-ARCHITECTURE.md)
 - [Agent Reference](agent-reference.md)
+- [Memory and Evolution](memory-and-evolution.md)
 - [Diagram](diagram.md)
 - [Openui Opentui Architecture](openui-opentui-architecture.md)
 - [Self Modifying Agent Architecture](self-modifying-agent-architecture.md)
